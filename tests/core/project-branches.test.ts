@@ -14,12 +14,10 @@ test('WT18 REPO-01.02 catálogo deriva o nome da pasta inclusive no legado',asyn
   try {
     git(root,'init','-q','-b','main',path);git(path,'commit','-qm','base','--allow-empty')
     const {id}=await dispatch(store,command('project.save',target,{path,reference:'main',name:'Nome arbitrário'}))
-    const group=await dispatch(store,command('group.save',target,{name:'Legado',projectIds:[id]}))
     expect((await dispatch(store,command('catalog.list',target))).projects).toMatchObject([{id,name:basename(path)}])
     store.sql.prepare("UPDATE projects SET name='Apelido antigo',reference='tag-legada' WHERE id=?").run(String(id))
     store.close();store=new Store(db,'local')
     expect((await dispatch(store,command('catalog.list',target))).projects).toMatchObject([{id,path,name:basename(path),reference:'tag-legada'}])
-    expect((await dispatch(store,command('group.apply',target,{groupId:group.id}))).selection).toEqual([{projectId:id,reference:'tag-legada'}])
   }finally{store.close();rmSync(root,{recursive:true,force:true})}
 })
 test('WT18 REPO-01.05 cadastro só aceita branch válida da lista',async()=>{

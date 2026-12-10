@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { copyFile, lstat, mkdir, readFile, realpath, rename, stat, unlink } from 'node:fs/promises'
-import { dirname, isAbsolute, join, relative, sep, win32 } from 'node:path'
+import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import type { Store } from '../storage/database'
 import { editedSinceCheckout } from './retry'
 import { isRecord } from '@mirai/contracts'
@@ -13,7 +13,7 @@ function checkInside(root:string,path:string,entry:string) {
 
 async function confined(root:string,entry:string,destination=false) {
   const parts = entry.split(/[\\/]/)
-  if (!entry || isAbsolute(entry) || win32.parse(entry).root || parts.some(p=>!p || p==='.' || p==='..' || p.toLowerCase()==='.git')) {
+  if (!entry || isAbsolute(entry) || parts.some(p=>!p || p==='.' || p==='..' || p.toLowerCase()==='.git')) {
     throw Error('Caminho de manifesto inválido: '+entry)
   }
   let path = root

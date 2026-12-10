@@ -37,16 +37,14 @@ export async function discover(dataDir: string): Promise<Socket | undefined> {
 export async function connectService(options: ConnectionOptions): Promise<Socket> {
   const existing = await discover(options.dataDir)
   if (existing) return existing
-  // Chromium leaves profile locks and debugging pipes inheritable on POSIX. A detached
-  // daemon must release all of them so the window can close and reopen independently.
-  const fromElectron = process.versions.electron && process.platform !== 'win32'
+  const fromElectron = process.versions.electron
   const nullFd = fromElectron ? openSync('/dev/null', 'r+') : undefined
   let child: ChildProcess
   try {
     const stdio = nullFd === undefined ? 'ignore' :
       Array<number>(Math.max(...readdirSync('/dev/fd').map(Number)) + 1).fill(nullFd)
     child = spawn(options.runtime ?? process.execPath, [options.program, '--serve', options.environmentId, options.dataDir],
-      { detached: true, stdio, windowsHide: true })
+      { detached: true, stdio })
   } finally { if (nullFd !== undefined) closeSync(nullFd) }
   let launchError: Error | undefined
   child.once('error', error => { launchError = error })

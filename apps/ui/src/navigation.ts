@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { sessionAccessMode, type AccessMode, command, type DesktopApi, type Event, isRecord, type Target } from '@mirai/contracts'
 
 declare global { interface Window { mirai?: DesktopApi } }
-export interface Session { accessMode:AccessMode; provider:string; assignment?:{goal:string;intent:string;state:string;names:string[]};conflict?:Event;authorization?:Event; key: string; target: Target; title: string; role: string; messages: Event[]; question?: Event; status?: string; cwd?: string; previous?: boolean; historyAllowed?: boolean; intervention?: boolean }
+export interface Session { accessMode:AccessMode; assignment?:{goal:string;intent:string;state:string;names:string[]};conflict?:Event;authorization?:Event; key: string; target: Target; title: string; role: string; messages: Event[]; question?: Event; status?: string; cwd?: string; previous?: boolean; historyAllowed?: boolean; intervention?: boolean }
 export function sessionKey(target: Target) {
   return JSON.stringify([target.environmentId, target.workspaceId ?? '', target.sessionId ?? ''])
 }
@@ -15,7 +15,7 @@ export function projectSessions(events: Event[]): Session[] {
       const previous = sessions.get(key)
       sessions.set(key, { key, target: event.target, title: String(event.payload.title ?? event.target.sessionId),
         accessMode:sessionAccessMode(event.payload.accessMode,event.payload.role==='additional'?'workspace-write':'read-only'),
-        provider:event.payload.provider==='claude'?'claude':'codex',cwd: String(event.payload.cwd ?? ''), role: String(event.payload.role ?? 'additional'), messages: previous?.messages ?? [] })
+        cwd: String(event.payload.cwd ?? ''), role: String(event.payload.role ?? 'additional'), messages: previous?.messages ?? [] })
     }
     const session = sessions.get(key)
     if (!session) continue
@@ -56,7 +56,7 @@ export function projectSessions(events: Event[]): Session[] {
   }
   return [...sessions.values()]
 }
-interface EnvironmentView { id: string; label: string; connected?: boolean; error?:string; events: Event[] }
+interface EnvironmentView { id: string; connected?: boolean; error?:string; events: Event[] }
 export function useEnvironments() {
   const [environments, setEnvironments] = useState<EnvironmentView[]>([])
   const [loading, setLoading] = useState(true)
@@ -69,8 +69,8 @@ export function useEnvironments() {
         if (!api) return
         const { environments: raw } = await api.command(command('desktop.environments', { environmentId: 'desktop' }))
         if (!active || !Array.isArray(raw)) return
-        const entries = raw.flatMap(env => isRecord(env) && typeof env.id === 'string' && typeof env.label === 'string'
-          ? [{ id: env.id, label: env.label, events: [] }] : [])
+        const entries = raw.flatMap(env => isRecord(env) && typeof env.id === 'string'
+          ? [{ id: env.id, events: [] }] : [])
         setEnvironments(entries)
         for (const env of entries) stops.push(api.subscribe(env.id, 0, update => {
           if (!active || update.environmentId !== env.id) return

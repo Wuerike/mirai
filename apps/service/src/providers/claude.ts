@@ -4,7 +4,18 @@ import type { query, getSessionMessages, Query, SDKUserMessage } from '@anthropi
 import { z } from 'zod'
 import { isRecord, type AccessMode, type Data } from '@mirai/contracts'
 import { nativeTools } from '../environment/native'
-import type { ProviderEvent } from './codex'
+
+export interface ProviderEvent {
+  kind: 'started' | 'message' | 'completed' | 'tool' | 'disconnected' | 'compacted'
+  threadId: string
+  turnId?: string
+  text?: string
+  status?: string
+  requestId?: string | number
+  tool?: string
+  callId?: string
+  args?: Data
+}
 
 export type ClaudeTransport = {query:typeof query;getSessionMessages:typeof getSessionMessages}
 export class Claude {
@@ -116,7 +127,6 @@ export class Claude {
     if(this.active && !turns.some(t=>t.id===this.active?.id)) turns.push({id:this.active.id,status:'inProgress',items:[]})
     return turns
   }
-  answer() {throw Error('Responda à pergunta pela conversa Claude')}
   toolResult(id:number|string,text:string,success:boolean) {
     this.callbacks.get(String(id))?.({content:[{type:'text',text}],isError:!success})
     this.callbacks.delete(String(id))

@@ -1,39 +1,27 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {invoke} from './request'
 import {CloneForm} from './CloneForm'
 export {invoke} from './request'
 
 export interface Project { id: string; name: string; reference: string; path: string; environmentId: string }
 export interface Selection { projectId: string; reference: string }
-interface Group { id: string; name: string }
-export interface CatalogData { projects: Project[]; groups: Group[] }
+export interface CatalogData { projects: Project[] }
 
 export function useCatalog(environmentId: string) {
-  const [catalog, setCatalog] = useState<CatalogData>({projects:[],groups:[]})
+  const [catalog, setCatalog] = useState<CatalogData>({projects:[]})
   const [error, setError] = useState('')
   const refresh = useCallback(async () => {
     const data = await invoke(environmentId,'catalog.list')
-    setCatalog({projects:data.projects as Project[],groups:data.groups as Group[]})
+    setCatalog({projects:data.projects as Project[]})
   },[environmentId])
   useEffect(() => { void refresh().catch(err => setError(String(err))) },[refresh])
   return {catalog,error,setError,refresh}
 }
 
-export function ProjectPicker({environmentId, catalog, selection, change, editReferences=true, onError}: {
-  environmentId:string; catalog:CatalogData; selection:Selection[]; change:(entries:Selection[])=>void
-  editReferences?:boolean; onError:(error:string)=>void
+export function ProjectPicker({catalog, selection, change, editReferences=true}: {
+  catalog:CatalogData; selection:Selection[]; change:(entries:Selection[])=>void; editReferences?:boolean
 }) {
-  const [loading, setLoading] = useState(false)
-  async function group(id: string) {
-    if (!id) return
-    setLoading(true)
-    try { change((await invoke(environmentId,'group.apply',{groupId:id})).selection as Selection[]) }
-    catch (err) { onError(String(err)) } finally { setLoading(false) }
-  }
-  return <fieldset disabled={loading}><legend>Seleção de projetos</legend>
-    {catalog.groups.length > 0 && <label>Usar grupo<select value="" onChange={e => void group(e.target.value)}>
-      <option value="">Escolher grupo</option>{catalog.groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
-    </select></label>}
+  return <fieldset><legend>Seleção de projetos</legend>
     {!catalog.projects.length && <p className="field-hint">Nenhum projeto disponível.</p>}
     {catalog.projects.map(project => {
       const picked = selection.find(s => s.projectId === project.id)
@@ -47,32 +35,16 @@ export function ProjectPicker({environmentId, catalog, selection, change, editRe
   </fieldset>
 }
 
-export function Catalog({environmentId,label}: {environmentId:string; label:string}) {
-  const {catalog,error,setError,refresh} = useCatalog(environmentId)
-  const [selection, setSelection] = useState<Selection[]>([])
-  async function save(e: FormEvent<HTMLFormElement>, action: string) {
-    e.preventDefault()
-    const form = e.currentTarget
-    const payload = Object.fromEntries(new FormData(form))
-    try {
-      await invoke(environmentId,action,action === 'group.save' ? {...payload,projectIds:selection.map(s=>s.projectId)} : payload)
-      setError(''); form.reset(); await refresh()
-    } catch (err) { setError(String(err)) }
-  }
-  return <section className="management catalog" aria-label="Projetos e grupos">
-    <div className="catalog-layout"><section className="catalog-projects"><h3>Cadastrar projeto</h3>
+export function Catalog({environmentId}: {environmentId:string}) {
+  const {catalog,error,refresh} = useCatalog(environmentId)
+  return <section className="management catalog" aria-label="Projetos">
+    <section className="catalog-projects"><h3>Cadastrar projeto</h3>
     <CloneForm environmentId={environmentId} onSaved={refresh}/>
-    </section><section className="catalog-groups">
-    <form onSubmit={e => void save(e,'group.save')}><h3>Grupos</h3>
-      <label>Nome do grupo<input name="name" required list="group-names"/></label>
-      <datalist id="group-names">{catalog.groups.map(g=><option key={g.id} value={g.name}/>)}</datalist>
-      <ProjectPicker environmentId={environmentId} catalog={catalog} selection={selection} change={setSelection} editReferences={false} onError={setError}/>
-      <button type="submit">Salvar grupo</button></form>
-    </section></div>
+    </section>
     <section className="catalog-list" aria-label="Clones cadastrados"><h3>Clones cadastrados</h3>
       {catalog.projects.length ? catalog.projects.map(p => <article key={p.id}>
-        <div><strong>{p.name}</strong><code>{p.path}</code></div><span>{label}</span><code>{p.reference}</code>
-      </article>) : <p className="field-hint">Os projetos cadastrados neste ambiente aparecem aqui.</p>}
+        <div><strong>{p.name}</strong><code>{p.path}</code></div><code>{p.reference}</code>
+      </article>) : <p className="field-hint">Os projetos cadastrados aparecem aqui.</p>}
     </section>
     {error && <p role="alert">{error}</p>}
   </section>

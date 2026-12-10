@@ -45,9 +45,8 @@ function location(store:Store,target:Target) {
 export function terminal(store:Store, req:Command) {
   const {action,target,payload}=req
   if(action==='terminal.languages'){
-    const shell=basename(nativeTools().shell).toLowerCase().replace(/\.exe$/,'')
-    const languages=shell==='powershell' || shell==='pwsh' ? ['powershell','pwsh','ps1'] :
-      ['bash','sh','dash','ksh','zsh'].includes(shell) ? ['shell','sh',shell] : [shell]
+    const shell=basename(nativeTools().shell).toLowerCase()
+    const languages=['bash','sh','dash','ksh','zsh'].includes(shell) ? ['shell','sh',shell] : [shell]
     return {languages}
   }
   let pool=sessions.get(store)

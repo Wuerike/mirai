@@ -55,9 +55,7 @@ export function App() {
   const [opening, setOpening] = useState(false)
   const [template,setTemplate]=useState<Activity>()
   const [panel, setPanel] = useState<'catalog'|'activity'>()
-  const [environment, setEnvironment] = useState('')
-  const available = environments.filter(env => env.connected)
-  const chosen = available.find(env => env.id === environment) ?? available[0]
+  const chosen = environments.find(env => env.connected)
   const sessions = useMemo(() => environments.flatMap(env => projectSessions(env.events)), [environments])
   const restored = useMemo(()=>environments.flatMap(env=>env.events.filter(e=>e.kind==='navigation.selected'))
     .sort((a,b)=>Number(b.payload.time)-Number(a.payload.time) || b.sequence-a.sequence)[0],[environments])
@@ -98,7 +96,6 @@ export function App() {
   const currentEnv = environments.find(env => env.id === current?.target.environmentId)
   function openPanel(value:'catalog'|'activity',origin?:Activity) {
     setTemplate(origin)
-    setEnvironment(origin?.target.environmentId ?? (value === 'activity' ? defaults.environmentId || currentEnv?.id || '' : currentEnv?.id ?? ''))
     setDrawer(undefined);setPanel(value)
   }
   const uncertain = new Map<string, Event>()
@@ -130,18 +127,18 @@ export function App() {
       <nav aria-label="Conversas">
         <div className="nav-actions">
           <button type="button" className="new-activity" aria-current={panel==='activity' ? 'page' : undefined} disabled={!connected} onClick={() => openPanel('activity')}><Icon name="add"/>Nova atividade</button>
-          <button type="button" aria-current={panel==='catalog' ? 'page' : undefined} disabled={!connected} onClick={() => openPanel('catalog')}><Icon name="layers"/>Projetos e grupos</button>
+          <button type="button" aria-current={panel==='catalog' ? 'page' : undefined} disabled={!connected} onClick={() => openPanel('catalog')}><Icon name="layers"/>Projetos</button>
         </div>
         <section className="nav-group" aria-label="Atividades"><h2>Atividades</h2>
         {!activities.some(a=>!a.archived) && <p className="nav-empty">Nenhuma atividade</p>}
         {activities.filter(a=>!a.archived).map(a=><ActivityButton key={sessionKey(a.target)} activity={a} active={exploring && activity===a}
-          label={a.title+(a.archived?' · Arquivada':'')+(environments.length>1?' · '+environments.find(env=>env.id===a.target.environmentId)?.label:'')}
+          label={a.title+(a.archived?' · Arquivada':'')+''}
           connected={!!environments.find(env=>env.id===a.target.environmentId)?.connected} visit={()=>navigate(a.target,true)} reuse={()=>openPanel('activity',a)}/>)}</section>
         <button type="button" aria-expanded={archives} onClick={()=>setArchives(!archives)}><Icon name="folder"/>Arquivadas</button>
         {archives && <section className="nav-group" aria-label="Atividades arquivadas">
           {!activities.some(a=>a.archived) && <p className="nav-empty">Nenhuma atividade arquivada</p>}
           {activities.filter(a=>a.archived).map(a=><div key={sessionKey(a.target)}>
-            <button type="button" onClick={()=>navigate(a.target,true)}><Icon name="folder"/>{a.title}{environments.length>1 && ' · '+environments.find(env=>env.id===a.target.environmentId)?.label}</button>
+            <button type="button" onClick={()=>navigate(a.target,true)}><Icon name="folder"/>{a.title}</button>
             {a.expiresAt && <small>Excluir em <time dateTime={new Date(a.expiresAt).toISOString()}>{new Date(a.expiresAt).toLocaleString('pt-BR')}</time></small>}
           </div>)}</section>}
         {visibleSessions.length>0 && <section className="nav-group"><h2>Conversas</h2>
@@ -157,26 +154,22 @@ export function App() {
     <header className="workspace-bar">
       <button type="button" className="nav-toggle icon-button" aria-label="Navegação" aria-expanded={drawer==='navigation'} aria-controls="workspace-navigation" onClick={()=>setDrawer(drawer==='navigation'?undefined:'navigation')}><Icon name="menu"/></button>
       <nav className="breadcrumbs" aria-label="Caminho de navegação">
-        <span>{(panel ? chosen?.label : currentEnv?.label) ?? available[0]?.label ?? 'Mirai'}</span>
-        {panel ? <h2>{panel==='catalog' ? 'Projetos e grupos' : 'Nova atividade'}</h2> :
+        {panel ? <h2>{panel==='catalog' ? 'Projetos' : 'Nova atividade'}</h2> :
           opening ? <strong>Abrir conversa</strong> : <>
             {activity && <><span>Atividades</span><WorkspaceDetails key={sessionKey(activity.target)} activity={activity}/></>}
             {!noTab && <h2>{activeDocument ? tabTitle(activeDocument,sessions) : current?.title ?? 'Workspace'}</h2>}
           </>}
       </nav>
-      {showChat && current && <output className="session-provider" aria-label="Provedor da sessão">{current.provider==='claude' ? 'Claude Code' : 'Codex'}</output>}
       {exploring && <button type="button" className="explorer-toggle" aria-expanded={explorerVisible} aria-controls="workspace-explorer" onClick={toggleExplorer}><Icon name="panel"/>Explorador</button>}
     </header>
     <main id="workspace-main" inert={compact && !!drawer} className={showChat ? 'chat-view' : undefined}>
       {scope && strip && !panel && !opening && <WorkspaceTabs key={scopeId} target={scope} strip={strip}
         sessions={visibleSessions} open={openTab} close={id=>void update(scope,{close:id})}/>}
-      {environments.filter(env=>env.error).map(env=><p key={env.id} role="status">{env.label} · {env.error}</p>)}
+      {environments.filter(env=>env.error).map(env=><p key={env.id} role="status">{env.error}</p>)}
       {tabError && <p role="alert">{tabError}</p>}
       {panel && chosen ? <>
-        {panel === 'catalog' && available.length > 1 && <label>Ambiente<select value={chosen.id} onChange={e => setEnvironment(e.target.value)}>
-          {available.map(env => <option key={env.id} value={env.id}>{env.label}</option>)}</select></label>}
-        {panel === 'catalog' ? <Catalog key={chosen.id} environmentId={chosen.id} label={chosen.label}/> :
-          <WorkspaceForm key={template ? sessionKey(template.target) : 'new'} environmentId={chosen.id} environments={available} onEnvironment={setEnvironment} origin={template} cancel={()=>template && navigate(template.target,true)}
+        {panel === 'catalog' ? <Catalog key={chosen.id} environmentId={chosen.id}/> :
+          <WorkspaceForm key={template ? sessionKey(template.target) : 'new'} environmentId={chosen.id} origin={template} cancel={()=>template && navigate(template.target,true)}
             onOpen={navigate}/>}
       </> : activeDocument && !opening ? (activeDocument.kind === 'file' ? <FileView key={JSON.stringify(activeDocument)} file={activeDocument}/> :
         <Tools key={JSON.stringify(activeDocument)} item={activeDocument}/>) : noTab && !opening ? null : current && !opening ? <>
@@ -209,11 +202,7 @@ export function App() {
       </div>
     </aside>}
     {compact && drawer && <button type="button" className="drawer-backdrop" aria-label="Fechar painel" onClick={()=>setDrawer(undefined)}/>}
-    <footer className="status-bar"><Icon name="terminal"/>{environments.length ? environments.map(env => <div className="environment" key={env.id}>
-      <span className={'status-dot' + (env.connected ? ' online' : '')} /><strong>{env.label}</strong>
-      <span>{env.connected === undefined ? 'Conectando' : env.connected ? 'Conectado' : 'Desconectado'}</span>
-    </div>) : <span>{loading ? 'Conectando…' : 'Sem conexão'}</span>}</footer>
-    {sessionDialog && <SessionDialog key={sessionDialog} environments={environments} close={()=>setSessionDialog(undefined)}
+    {sessionDialog && <SessionDialog key={sessionDialog} close={()=>setSessionDialog(undefined)}
       action={{kind:'settings',onSave:setDefaults}}/>}
   </div></SessionDefaultsContext.Provider>
 }

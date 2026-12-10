@@ -5,52 +5,28 @@ arquivos e terminais em uma atividade. Você pode pedir ao agente que altere um
 arquivo, abrir o resultado pelo chat e revisar o diff na mesma janela. Cada
 atividade guarda suas próprias abas quando você muda de tarefa ou reabre o app.
 
-![Uma atividade com conversa e explorador no Mirai](.specs/features/area-de-trabalho/captures/03-conversa-atividade-teste-2.running.png)
-
 ## Instalar
 
-Baixe o instalador do seu sistema na [release mais recente](https://github.com/Wuerike/mirai/releases/latest).
-A instalação inclui o aplicativo e o runtime Node usado pelo serviço local.
-
-| Sistema | Arquivo | Como instalar e abrir |
-| --- | --- | --- |
-| Windows x64 | `Mirai-<versão>-windows-x64.exe` | Execute o instalador e abra **Mirai** no menu Iniciar. A instalação é por usuário. |
-| Debian ou Ubuntu x64 com interface gráfica | `Mirai-<versão>-linux-x64.deb` | Na pasta do download, execute `sudo apt install ./Mirai-*-linux-x64.deb`. Abra **Mirai** pelo menu de aplicativos ou execute `mirai`. |
-| macOS em Apple Silicon | `Mirai-<versão>-macos-arm64.pkg` | Abra o pacote, conclua a instalação e abra **Mirai** em **Aplicativos**. |
-
-Os instaladores Windows e macOS são distribuídos sem assinatura de editor.
-O sistema pode pedir confirmação de procedência. Cada release inclui
+O Mirai roda em Debian ou Ubuntu x64 com interface gráfica. Baixe
+`Mirai-<versão>-linux-x64.deb` na [release mais recente](https://github.com/Wuerike/mirai/releases/latest)
+e, na pasta do download, execute `sudo apt install ./Mirai-*-linux-x64.deb`.
+Abra **Mirai** pelo menu de aplicativos ou execute `mirai`. A instalação inclui
+o aplicativo e o runtime Node usado pelo serviço local. Cada release inclui
 `SHA256SUMS` para conferir os arquivos baixados.
 
 ### Instalar pelo terminal
 
-Na mesma release, baixe `install.ps1` para Windows ou `install.sh` para
-Linux/macOS. Na pasta do download, execute o comando do seu sistema. O script
-baixa o instalador correspondente e verifica seu SHA-256 antes de abri-lo.
-
-**Windows (PowerShell)**
-
-```powershell
-.\install.ps1
-```
-
-**Linux e macOS**
-
-```sh
-sh ./install.sh
-```
-
-Para escolher uma versão específica, use `.\install.ps1 -Version v0.1.0` ou
-`sh ./install.sh v0.1.0`. Para atualizar, feche o Mirai e instale a nova
-versão. Se o app pedir para reiniciar o serviço, conclua os comandos e turnos
-em andamento antes de confirmar.
+Baixe `install.sh` na mesma release e execute `sh ./install.sh`. O script baixa
+o instalador e verifica seu SHA-256 antes de abri-lo. Para escolher uma versão
+específica, use `sh ./install.sh v0.1.0`. Para atualizar, feche o Mirai e
+instale a nova versão. Se o app pedir para reiniciar o serviço, conclua os
+comandos e turnos em andamento antes de confirmar.
 
 ## Criar a primeira atividade
 
-1. Instale o Git no ambiente onde ficam os seus repositórios. Para usar o
-   Codex, instale o CLI e execute `codex login` nesse mesmo ambiente. No
-   Windows, você também pode selecionar uma distribuição WSL instalada.
-2. Abra **Projetos e grupos** e cadastre o caminho de um clone Git que já
+1. Instale o Git e autentique o Claude Code na máquina onde ficam os seus
+   repositórios.
+2. Abra **Projetos** e cadastre o caminho de um clone Git que já
    existe na máquina. Você também pode criar uma atividade sem repositórios.
 3. Em **Nova atividade**, escolha o ambiente, dê um nome à tarefa e selecione
    os repositórios que quer usar.
@@ -91,13 +67,12 @@ npm run test:ui
 ## Gerar e publicar instaladores
 
 Execute `npm run installer` no sistema de destino. O resultado fica em
-`dist/installers/`. O Windows requer Inno Setup 6, o Linux requer `dpkg-deb`
-e o macOS usa `productbuild`. Para gerar apenas a pasta do aplicativo,
+`dist/installers/`. O instalador requer `dpkg-deb`. Para gerar apenas a pasta do aplicativo,
 consulte o [guia de empacotamento](apps/desktop/packaging/README.md).
 
 O GitHub Actions compila e testa cada push em `main` e cada pull request.
 Para distribuir uma versão, atualize as versões dos manifests e o lockfile,
 envie a alteração e crie uma tag `vX.Y.Z` correspondente ao `package.json`
 da raiz. Você também pode executar **Distribuir instaladores** manualmente
-em `main`. Após os testes e os três builds passarem, o workflow publica os
+em `main`. Após os testes e o build passarem, o workflow publica os
 instaladores, os scripts e os checksums no GitHub Releases.

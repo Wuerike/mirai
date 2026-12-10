@@ -12,7 +12,7 @@ function setup() {
   const dir=mkdtempSync(join(tmpdir(),'mirai-restore-'))
   const file=join(dir,'db')
   vi.stubEnv('MIRAI_WORKSPACE_ROOT',join(dir,'activities'))
-  vi.stubEnv('MIRAI_CODEX_PATH',resolve('tests/fixtures/codex.mjs'))
+  vi.stubEnv('MIRAI_CLAUDE_PATH',resolve('tests/fixtures/claude-cli.mjs'))
   const env={environmentId:'local'}
   const state={
     store:new Store(file,env.environmentId),
@@ -46,23 +46,6 @@ test('WS-11 restaura uma principal e a navegação',async ()=>{
   } finally {s.close()}
 })
 
-test('reabre a principal vazia quando o Codex ainda não gravou a thread',async ()=>{
-  const s=setup()
-  try {
-    const target=await s.create('Vazia')
-    const initial=chatsFor(s.store).session(target)
-    s.reopen()
-    rmSync(join(initial.cwd,initial.thread_id+'.json'))
-    await restorePrincipals(chatsFor(s.store))
-    const restored=chatsFor(s.store).session(target)
-    expect(restored.thread_id).not.toBe(initial.thread_id)
-    expect(s.store.events(0).filter(e=>e.kind==='provider.replaced')).toMatchObject([{target,payload:{previous:initial.thread_id,thread:restored.thread_id,reason:'empty'}}])
-    expect(s.store.events(0).filter(e=>e.kind==='provider.intervention')).toHaveLength(0)
-    await s.send(target,'Pronta')
-    await expect.poll(()=>s.store.events(0).some(e=>e.target.conversationId===target.conversationId && e.payload.role==='assistant' && e.payload.text==='Pronta')).toBe(true)
-  }finally{s.close()}
-})
-
 test('WS-12 conserva papel da principal após clear e new',async ()=>{
   const s=setup()
   try {
@@ -94,9 +77,6 @@ test('WS-13 exige aceite para ler histórico descartado',async ()=>{
     await s.send(first,'segredo-7a019')
     await expect.poll(()=>s.store.events(0).filter(e=>e.payload.text==='segredo-7a019')).toHaveLength(2)
     const second=(await s.send(first,'/new')).target as Target
-    const session=chatsFor(s.store).session(second)
-    const {turns}=JSON.parse(readFileSync(join(session.cwd,session.thread_id+'.json'),'utf8'))
-    expect(turns).toEqual([])
     const responses=()=>s.store.events(0).filter(e=>e.target.conversationId===second.conversationId && e.payload.role==='assistant').map(e=>String(e.payload.text))
     await s.send(second,'consultar histórico pelo agente')
     await expect.poll(responses).toEqual(['Autorize a leitura das conversas anteriores nesta sessão.'])

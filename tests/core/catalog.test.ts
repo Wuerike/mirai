@@ -11,7 +11,7 @@ import { Store } from '../../apps/service/src/storage/database'
 test('cadastro reabre os clones e referências de cada ambiente', async () => {
   const root = mkdtempSync(join(tmpdir(), 'mirai-catalog-'))
   try {
-    for (const id of ['linux', 'wsl']) {
+    for (const id of ['linux', 'outro']) {
       const path = join(root, id)
       execFileSync('git', ['init', '-q', path])
       let store = new Store(join(root, id+'.sqlite'), id)

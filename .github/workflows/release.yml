@@ -40,9 +40,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: windows-2022, asset: windows-x64.exe }
           - { runner: ubuntu-24.04, asset: linux-x64.deb }
-          - { runner: macos-15, asset: macos-arm64.pkg }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     steps:
@@ -80,8 +78,8 @@ jobs:
         working-directory: dist/installers
         shell: bash
         run: |
-          cp ../../scripts/install/install.{sh,ps1} .
-          files=("Mirai-${TAG#v}-windows-x64.exe" "Mirai-${TAG#v}-linux-x64.deb" "Mirai-${TAG#v}-macos-arm64.pkg" install.sh install.ps1)
+          cp ../../scripts/install/install.sh .
+          files=("Mirai-${TAG#v}-linux-x64.deb" install.sh)
           sha256sum "${files[@]}" > SHA256SUMS
           if git ls-remote --exit-code origin "refs/tags/$TAG" > /dev/null; then
             git fetch origin "refs/tags/$TAG"

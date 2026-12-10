@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { command, type Target } from '@mirai/contracts'
 import { test, expect, type DesktopFixture } from './fixture'
@@ -18,7 +18,7 @@ async function setup(desktop:DesktopFixture, titles:string[]) {
   writeFileSync(join(clone,'app.mjs'),`
     import {readFileSync,writeFileSync} from 'node:fs'
     const config=readFileSync('config-local','utf8')
-    writeFileSync('resultado.json',JSON.stringify({cwd:process.cwd(),config,parent:process.ppid,distribution:process.env.WSL_DISTRO_NAME}))
+    writeFileSync('resultado.json',JSON.stringify({cwd:process.cwd(),config,parent:process.ppid}))
     console.log('APP:'+config)`)
   git(clone,'add','.'); git(clone,'commit','-qm','base')
   git(desktop.dataDir,'clone','-q','--bare',clone,clone+'.git')
@@ -76,31 +76,4 @@ test('TREE-14 abre as três ferramentas na worktree escolhida', async ({page,des
   expect(JSON.parse(readFileSync(join(paths[0],'resultado.json'),'utf8')).parent).toBe(pid)
   expect(git(clone,'status','--porcelain')).toBe('')
   expect(readFileSync(join(clone,'linha.txt'),'utf8')).toBe('original\n')
-})
-
-test.describe('Distribuição WSL', () => {
-  test.use({wslDistribution:process.env.WSL_DISTRO_NAME || 'Mirai Teste'})
-  test('PORT-01 roteia ações para a distribuição do workspace', async ({page,desktop}) => {
-    const {paths:[path],clone} = await setup(desktop,['No WSL'])
-    await page.goto('/')
-    await page.getByRole('button',{name:'No WSL',exact:true}).click()
-    await page.getByLabel('Mensagem',{exact:true}).fill('identificar ambiente de execução')
-    await page.getByRole('button',{name:'Enviar',exact:true}).click()
-    await expect(page.getByRole('log')).toContainText(JSON.stringify({
-      cwd:dirname(dirname(path)),platform:process.platform,distribution:process.env.WSL_DISTRO_NAME
-    }))
-    const row = project(page)
-    await row.getByRole('button',{name:'Diff',exact:true}).click()
-    await expect(page.getByRole('main').locator('pre')).toContainText('+No WSL')
-    await row.getByRole('button',{name:'Terminal',exact:true}).click()
-    await runApp(page)
-    const result=JSON.parse(readFileSync(join(path,'resultado.json'),'utf8'))
-    expect(result.cwd).toBe(path)
-    if (process.env.WSL_DISTRO_NAME) expect(result.distribution).toBe(desktop.environmentId.slice(4))
-    await row.getByRole('button',{name:'VS Code',exact:true}).click()
-    await expect(row.getByRole('status')).toContainText('VS Code')
-    expect(calls(desktop)).toEqual([{cwd:path,args:['--new-window','--remote',desktop.environmentId.replace('wsl:','wsl+'),path]}])
-    expect(desktop.bridgeArgs[0].slice(0,3)).toEqual(['--distribution',desktop.environmentId.slice(4),'--exec'])
-    if (process.env.WSL_DISTRO_NAME) expect(clone).toMatch(/^\/mnt\/c\//)
-  })
 })

@@ -51,18 +51,17 @@ function openWindow() {
 app.whenReady().then(async () => {
   const program = app.isPackaged ? join(process.resourcesPath, 'service', 'main.cjs') : join(__dirname, '../service/main.cjs')
   const runtime = app.isPackaged
-    ? join(process.resourcesPath, 'runtimes', `${process.platform}-${process.arch}`, 'bin', process.platform === 'win32' ? 'node.exe' : 'node')
+    ? join(process.resourcesPath, 'runtimes', `linux-${process.arch}`, 'bin', 'node')
     : 'node'
-  const gateway = new Gateway(await desktopEnvironments({platform:process.platform,userData:app.getPath('userData'),program,runtime,
-    confirmRestart:async label=>{
+  const gateway = new Gateway(desktopEnvironments({userData:app.getPath('userData'),program,runtime,
+    confirmRestart:async ()=>{
       const {response}=await dialog.showMessageBox({
-        type:'question',title:'Atualização do Mirai',message:'Reiniciar o serviço de '+label+' para aplicar a atualização?',
+        type:'question',title:'Atualização do Mirai',message:'Reiniciar o serviço para aplicar a atualização?',
         detail:'Terminais e turnos de agentes em execução neste ambiente podem ser interrompidos. As atividades e conversas salvas serão preservadas.',
         buttons:['Agora não','Reiniciar serviço'],defaultId:0,cancelId:0,
       })
       return response===1
-    },
-    wslProgram:program,wslRuntime:app.isPackaged ? join(process.resourcesPath,'runtimes',`linux-${process.arch}`,'bin','node') : 'node'}))
+    }}))
   ipcMain.handle('mirai:command', (event, request) => { verified(event); return gateway.request(request) })
   ipcMain.handle('mirai:subscribe', (event, id, env, after) => {
     const subscriptions = verified(event)
@@ -78,6 +77,5 @@ app.whenReady().then(async () => {
   app.on('window-all-closed', () => gateway.dispose())
   app.once('will-quit', () => gateway.dispose())
   openWindow()
-  app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) openWindow() })
 })
-app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
+app.on('window-all-closed', () => app.quit())

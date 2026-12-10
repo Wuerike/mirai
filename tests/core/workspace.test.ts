@@ -12,7 +12,7 @@ afterEach(()=>vi.unstubAllEnvs())
 test('WS-07 deriva só a seleção da atividade original', async () => {
   const dir = mkdtempSync(join(tmpdir(),'mirai-source-'))
   vi.stubEnv('MIRAI_WORKSPACE_ROOT',join(dir,'workspaces'))
-  vi.stubEnv('MIRAI_CODEX_PATH',resolve('tests/fixtures/codex.mjs'))
+  vi.stubEnv('MIRAI_CLAUDE_PATH',resolve('tests/fixtures/claude-cli.mjs'))
   const target = {environmentId:'local'}
   const store = new Store(join(dir,'db'),target.environmentId)
   try {
@@ -23,13 +23,11 @@ test('WS-07 deriva só a seleção da atividade original', async () => {
       const {id} = await dispatch(store,command('project.save',target,{path,name,reference:'origin/main'}))
       ids.push(id)
     }
-    const {id:groupId} = await dispatch(store,command('group.save',target,{name:'Fluxo',projectIds:ids}))
-    const group = await dispatch(store,command('group.apply',target,{groupId}))
-    const first = await dispatch(store,command('workspace.create',target,{title:'Original',selection:group.selection}))
+    const selection = ids.map(projectId=>({projectId,reference:'origin/main'}))
+    const first = await dispatch(store,command('workspace.create',target,{title:'Original',selection}))
     const original = first.target as Target
     writeFileSync(join(String(first.path),'nota.md'),'dado privado')
     await dispatch(store,command('chat.send',original,{text:'histórico privado'}))
-    await dispatch(store,command('group.save',target,{name:'Fluxo',projectIds:[]}))
     const copy = await dispatch(store,command('workspace.selection',original))
     expect(copy.selection).toEqual(ids.map(projectId=>({projectId,reference:'origin/main'})))
     const final = [{projectId:ids[1],reference:'origin/hotfix'}]
@@ -51,7 +49,7 @@ test('recupera criação interrompida sem duplicar pasta ou principal', async ()
   const root = join(dir,'activities')
   writeFileSync(root,'ocupado')
   vi.stubEnv('MIRAI_WORKSPACE_ROOT',root)
-  vi.stubEnv('MIRAI_CODEX_PATH',resolve('tests/fixtures/codex.mjs'))
+  vi.stubEnv('MIRAI_CLAUDE_PATH',resolve('tests/fixtures/claude-cli.mjs'))
   let store = new Store(join(dir,'db'),'local')
   const req = command('workspace.create',{environmentId:'local'},{title:'Assunto',selection:[]})
   try {

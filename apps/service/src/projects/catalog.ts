@@ -32,7 +32,7 @@ export function cloneBranches(raw:unknown) {
   const requested=textField(raw,'Caminho')
   if(!isAbsolute(requested))throw Error('Informe o caminho absoluto do clone')
   const path=realpathSync(requested)
-  const git=(...args:string[])=>execFileSync(nativeTools().git,['-C',path,...args],{encoding:'utf8',windowsHide:true,
+  const git=(...args:string[])=>execFileSync(nativeTools().git,['-C',path,...args],{encoding:'utf8',
     stdio:['ignore','pipe','pipe']}).trimEnd()
   if(realpathSync(git('rev-parse','--show-toplevel'))!==path)throw Error('Informe a raiz do clone Git')
   const names=git('for-each-ref','--format=%(refname)%00%(symref)','refs/heads','refs/remotes')

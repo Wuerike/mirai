@@ -7,7 +7,7 @@ import { expect } from './fixture'
 export async function register(page: Page, base: string, name: string, reference: string) {
   const path = join(base,name)
   execFileSync('git',['init','-q',path])
-  await page.getByRole('button',{name:'Projetos e grupos'}).click()
+  await page.getByRole('button',{name:'Projetos'}).click()
   trackBranch(path,reference)
   await page.getByLabel('Caminho do clone').fill(path)
   await page.getByLabel('Referência padrão').selectOption(reference)

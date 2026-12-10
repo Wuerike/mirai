@@ -74,7 +74,7 @@ async function scenario(provider:string) {
   try {
     service=await startService(root)
     const created=await deadline(service.client.request(command('workspace.create',environment,{
-      title:'CSV',selection:[],provider,accessMode:'workspace-write',
+      title:'CSV',selection:[],accessMode:'workspace-write',
     })),provider+' ao iniciar')
     const target=created.target as Target, path=join(String(created.path),'numeros.csv')
     const firstThread=thread(target)
@@ -86,7 +86,6 @@ async function scenario(provider:string) {
     console.log(provider+' criou numeros.csv com os bytes esperados.')
     await service.close(); service=undefined
 
-    // This disk-only challenge distinguishes a fresh read from recalling the first prompt.
     const challenge=String(randomInt(10000000,99999999))
     appendFileSync(path,challenge+'\n')
     service=await startService(root)
@@ -101,8 +100,8 @@ async function scenario(provider:string) {
 }
 
 async function main() {
-  await scenario('codex')
-  console.log('PASS WT6 AGENT-01.06 Codex escreve e relê CSV sem projeto')
+  await scenario('claude')
+  console.log('PASS WT6 AGENT-01.06 Claude escreve e relê CSV sem projeto')
 }
 
 void main().catch(error=>{console.error(error.message);process.exitCode=1})

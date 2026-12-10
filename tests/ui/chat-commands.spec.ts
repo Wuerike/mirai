@@ -7,9 +7,9 @@ import {expect,test,type DesktopFixture} from './fixture'
 async function setup(page:Page,desktop:DesktopFixture) {
   const result=await desktop.request(command('workspace.create',{environmentId:desktop.environmentId},{title:'Scripts',selection:[]}))
   const target=result.target as Target
-  const marker=join(String(result.path),'executado.txt'), windows=process.platform==='win32'
-  const cmd=windows?"'primeira' | Add-Content executado.txt\n'segunda' | Add-Content executado.txt":'echo primeira >> executado.txt\necho segunda >> executado.txt'
-  const text='```'+(windows?'powershell':'sh')+'\n'+cmd+'\n```\n\n```js\nconst x = 4\n```'
+  const marker=join(String(result.path),'executado.txt')
+  const cmd='echo primeira >> executado.txt\necho segunda >> executado.txt'
+  const text='```sh\n'+cmd+'\n```\n\n```js\nconst x = 4\n```'
   desktop.store.append(command('chat.send',target),'chat.message',{role:'assistant',text})
   await page.goto('/')
   const block=page.getByRole('log').locator('.code-block').first()
@@ -70,7 +70,7 @@ test('WT17 TERM-01.04 executar abre novo terminal na origem a cada gesto',async(
 test('WT17 comando da principal abre shell na pasta dessa sessão',async({page,desktop})=>{
   const {target,path}=await desktop.request(command('workspace.create',{environmentId:desktop.environmentId},{title:'Comandos',selection:[]}))
   const session=target as Target
-  desktop.store.append(command('chat.send',session),'chat.message',{role:'assistant',text:'```'+(process.platform==='win32'?'powershell':'sh')+'\necho exemplo\n```'})
+  desktop.store.append(command('chat.send',session),'chat.message',{role:'assistant',text:'```sh\necho exemplo\n```'})
   await page.goto('/');await page.getByRole('button',{name:'Comandos',exact:true}).click()
   await page.getByRole('button',{name:'Revisar no terminal'}).click()
   await expect(page.getByLabel('Comando para revisar')).toHaveValue('echo exemplo')

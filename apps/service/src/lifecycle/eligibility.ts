@@ -24,7 +24,7 @@ export function candidates(store:Store,target:Target):Candidate[] {
 
 // Inspection and final removal use the same synchronous Git calls under a SQLite write reservation.
 export function localGit(cwd:string,...args:string[]) {
-  return execFileSync(nativeTools().git,['-C',cwd,...args],{encoding:'utf8',windowsHide:true,timeout:30000,
+  return execFileSync(nativeTools().git,['-C',cwd,...args],{encoding:'utf8',timeout:30000,
     stdio:['ignore','pipe','pipe'],env:{...process.env,GIT_OPTIONAL_LOCKS:'0',GIT_TERMINAL_PROMPT:'0'}})
 }
 export function checkoutRegistration(item:Candidate) {

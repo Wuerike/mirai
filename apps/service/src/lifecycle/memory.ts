@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
-import { providerFor, sessionProvider } from '../providers/router'
+import { Claude } from '../providers/claude'
 import { finishArchive, markArchived } from './archive'
 import type { Chats } from '../sessions/delegate'
 
@@ -22,7 +22,6 @@ export function recoverMemory(store:Store) {
 }
 
 async function summarize(store:Store, workspace:string, operation:string) {
-  const principal = store.sql.prepare("SELECT provider FROM chat_sessions WHERE workspace=? AND role='principal'").get(workspace)!
   const transcript = store.sql.prepare(`SELECT s.title,json_extract(e.target,'$.conversationId') AS conversa,
     e.kind,json_extract(e.payload,'$.role') AS papel,json_extract(e.payload,'$.text') AS texto,
     json_extract(e.payload,'$.questions') AS perguntas FROM events e
@@ -33,10 +32,10 @@ async function summarize(store:Store, workspace:string, operation:string) {
   let finish!:(draft:string)=>void, fail!:(error:Error)=>void
   const completed=new Promise<string>((resolve,reject)=>{finish=resolve;fail=reject})
   const messages:string[]=[]
-  const app=providerFor(sessionProvider(principal.provider),cwd,event=>{
+  const app=new Claude(cwd,event=>{
     if (event.kind==='message' && event.text) messages.push(event.text)
     if (event.kind==='completed' && event.status==='completed' && messages.length) finish(messages.join('\n\n'))
-    else if (event.kind==='completed' || event.kind==='disconnected' || event.kind==='question' || event.kind==='tool')
+    else if (event.kind==='completed' || event.kind==='disconnected' || event.kind==='tool')
       fail(Error(event.text || 'O provedor não gerou um resumo'))
   },true)
   const timeout=setTimeout(()=>fail(Error('O provedor excedeu o tempo de geração')),180000)

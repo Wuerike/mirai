@@ -5,14 +5,11 @@ import { resolve, join } from 'node:path'
 import { command, type Command, type Data, type DesktopApi, type StreamUpdate } from '@mirai/contracts'
 import { connectService, LineClient } from '../../apps/service/src/client'
 import { Store } from '../../apps/service/src/storage/database'
-import { spawn } from 'node:child_process'
-import { openWslBridge } from '../../apps/desktop/src/wslBridge'
 import { Gateway } from '../../apps/desktop/src/gateway'
 
 export interface DesktopFixture {
   environmentId: string
   browserCommands: Command[]
-  bridgeArgs: string[][]
   dataDir: string
   store: Store
   request: (req: Command) => Promise<Data>
@@ -27,35 +24,20 @@ type BrowserBindings = {
   miraiUpdate: (id: string, update: StreamUpdate) => void
 }
 
-export const test = base.extend<{ desktop: DesktopFixture; wslDistribution:string; defaultWorkspaceRoot:boolean; secondEnvironment:boolean; referenceScreens:boolean }>({
+export const test = base.extend<{ desktop: DesktopFixture; defaultWorkspaceRoot:boolean; referenceScreens:boolean }>({
   referenceScreens:[false,{option:true}],
-  secondEnvironment: [false,{option:true}],
-  wslDistribution: ['', {option:true}],
   defaultWorkspaceRoot: [false, {option:true}],
-  desktop: async ({ page, wslDistribution, defaultWorkspaceRoot, secondEnvironment, referenceScreens }, use) => {
-    const base = wslDistribution && process.env.WSL_DISTRO_NAME ? '/mnt/c/Windows/Temp' : tmpdir()
-    const dataDir = mkdtempSync(join(base, 'mirai-ui-'))
-    const environmentId = wslDistribution ? 'wsl:'+wslDistribution : 'test:local'
+  desktop: async ({ page, defaultWorkspaceRoot, referenceScreens }, use) => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'mirai-ui-'))
+    const environmentId = 'test:local'
     const program = resolve(defaultWorkspaceRoot ? 'tests/fixtures/service-home.cjs' : 'dist/service/main.cjs')
-    const bridgeArgs:string[][] = []
     const store = new Store(join(dataDir, 'mirai.sqlite'), environmentId)
     let available = true
-    const gateway = new Gateway([{ id: environmentId, label: referenceScreens?'Windows':'Ambiente de teste', connect: async () => {
+    const gateway = new Gateway([{ id: environmentId, connect: async () => {
       if (!available) throw Error('Transporte indisponível')
-      if (wslDistribution) {
-        const bridge = openWslBridge(wslDistribution, {program,runtime:process.execPath,dataDir},
-          (exe,args) => {
-            bridgeArgs.push(args)
-            return process.platform === 'win32' ? spawn(exe,args) : spawn(args[3],args.slice(4))
-          })
-        return bridge.client
-      }
       const socket = await connectService({ environmentId, dataDir, program })
       return new LineClient(socket, socket)
-    } },...(secondEnvironment ? [{id:'test:other',label:'Segundo ambiente',connect:async()=>{
-      const socket=await connectService({environmentId:'test:other',dataDir:join(dataDir,'other'),program})
-      return new LineClient(socket,socket)
-    }}] : [])])
+    } }])
     const subscriptions = new Map<string, () => void>()
     const previousEditor = process.env.MIRAI_VSCODE_PATH
     const editor = join(dataDir,'code')
@@ -68,11 +50,8 @@ export const test = base.extend<{ desktop: DesktopFixture; wslDistribution:strin
     process.env.MIRAI_WORKSPACE_ROOT = join(dataDir,'workspaces')
     const previousClaude=process.env.MIRAI_CLAUDE_PATH
     process.env.MIRAI_CLAUDE_PATH=resolve('tests/fixtures/claude-cli.mjs')
-    const previousCodex = process.env.MIRAI_CODEX_PATH
-    process.env.MIRAI_CODEX_PATH = resolve('tests/fixtures/codex.mjs')
     const previousThreads=process.env.MIRAI_FIXTURE_THREADS
     if(referenceScreens)process.env.MIRAI_FIXTURE_THREADS=dataDir
-    const otherPid=secondEnvironment && (await gateway.request(command('system.info',{environmentId:'test:other'}))).pid
     let { pid } = await gateway.request(command('system.info', { environmentId }))
     try {
       const browserCommands:Command[]=[]
@@ -101,7 +80,7 @@ export const test = base.extend<{ desktop: DesktopFixture; wslDistribution:strin
           },
         }
       })
-      await use({ environmentId, dataDir, bridgeArgs, browserCommands, store, request: req => gateway.request(req), restart: async()=>{
+      await use({ environmentId, dataDir, browserCommands, store, request: req => gateway.request(req), restart: async()=>{
         const previous=pid
         gateway.dispose();process.kill(Number(previous))
         await expect.poll(async()=>{
@@ -119,12 +98,9 @@ export const test = base.extend<{ desktop: DesktopFixture; wslDistribution:strin
       else process.env.MIRAI_WORKSPACE_ROOT = previousRoot
       if(previousClaude===undefined) delete process.env.MIRAI_CLAUDE_PATH
       else process.env.MIRAI_CLAUDE_PATH=previousClaude
-      if (previousCodex === undefined) delete process.env.MIRAI_CODEX_PATH
-      else process.env.MIRAI_CODEX_PATH = previousCodex
       for (const stop of subscriptions.values()) stop()
       gateway.dispose()
       store.close()
-      if(otherPid)process.kill(Number(otherPid))
       process.kill(Number(pid))
       rmSync(dataDir, { recursive: true, force: true })
     }

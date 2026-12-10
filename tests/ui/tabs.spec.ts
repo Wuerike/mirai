@@ -115,7 +115,7 @@ test('WT11 HEAD-01.06 cabeçalho textual omite ícone variável e caminhos inter
   const trail=page.getByRole('navigation',{name:'Caminho de navegação'})
   async function segments(names:string[]){
     await expect(trail).toHaveCount(1)
-    await expect(trail.locator(':scope > *')).toHaveText(['Ambiente de teste',...names])
+    await expect(trail.locator(':scope > *')).toHaveText(names)
     await expect(trail.locator(':scope > svg, :scope > :first-child svg')).toHaveCount(0)
     await expect(page.locator('.workspace-bar')).not.toContainText(desktop.dataDir)
     await expect(page.locator('main header.conversation-header')).toHaveCount(0)
@@ -125,7 +125,7 @@ test('WT11 HEAD-01.06 cabeçalho textual omite ícone variável e caminhos inter
   await file(page,'Alfa.md')
   await segments(['Atividades','Teste-2','Alfa.md'])
   await expect(page.getByRole('button',{name:'Salvar arquivo'})).toBeVisible()
-  for(const panel of ['Nova atividade','Projetos e grupos']){
+  for(const panel of ['Nova atividade','Projetos']){
     await page.getByRole('button',{name:panel,exact:true}).click()
     await segments([panel])
     await expect(page.getByRole('heading',{name:panel,exact:true})).toHaveCount(1)

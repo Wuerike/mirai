@@ -10,7 +10,7 @@ import { readyTrees } from '../../apps/service/src/delegations/assign'
 
 async function activity(count=1) {
   const root=mkdtempSync(join(tmpdir(),'mirai-assign-')), env={environmentId:'test'}
-  vi.stubEnv('MIRAI_WORKSPACE_ROOT',join(root,'activities'));vi.stubEnv('MIRAI_CODEX_PATH',resolve('tests/fixtures/codex.mjs'))
+  vi.stubEnv('MIRAI_WORKSPACE_ROOT',join(root,'activities'));vi.stubEnv('MIRAI_CLAUDE_PATH',resolve('tests/fixtures/claude-cli.mjs'))
   const state={store:new Store(join(root,'db'),'test')}
   const run=(action:string,target:Target,payload:Data={})=>dispatch(state.store,command(action,target,payload))
   const selection=[]
@@ -68,11 +68,11 @@ test('DEL-05 encaminha à mesma sessão da resposta direta',async()=>{
     const other=await a.start('Observadora','read',[],'Observar')
     await expect.poll(()=>pendingQuestion(a.state.store,child.conversationId!)?.questions).toMatchObject([{question:'Qual o dado?'}])
     a.reopen()
-    expect(pendingQuestion(a.state.store,child.conversationId!)?.requestId).toBe('question')
-    await a.run('chat.answer',child,{requestId:'question',text:'orientação direta'})
+    const requestId=String(pendingQuestion(a.state.store,child.conversationId!)?.requestId)
+    await a.run('chat.answer',child,{requestId,text:'orientação direta'})
     expect(pendingQuestion(a.state.store,child.conversationId!)).toBeUndefined()
     await a.run('chat.send',child,{text:'pergunta do contrato'})
-    await expect.poll(()=>pendingQuestion(a.state.store,child.conversationId!)?.requestId).toBe('question')
+    await expect.poll(()=>pendingQuestion(a.state.store,child.conversationId!)?.requestId).toBeDefined()
     const foreign=(await a.run('workspace.create',{environmentId:'test'},{title:'Outra',selection:[]})).target as Target
     await expect(a.run('assignment.forward',foreign,{delegationId:child.delegationId,text:'intrusa'})).rejects.toThrow(/outra principal/)
     await a.run('chat.send',a.target,{text:'encaminhar '+JSON.stringify({delegationId:child.delegationId,text:'orientação encaminhada'})})
@@ -98,7 +98,7 @@ test('DEL-06 permite revisão durante outra edição',async()=>{
       await a.run('chat.send',reader,{text:'arquivo '+JSON.stringify({operation:'read',path:'codigo'})})
       await expect.poll(()=>a.state.store.events(0).filter(e=>e.target.sessionId===reader.sessionId && e.payload.role==='assistant' && String(e.payload.text).includes('"content":"original"')).length).toBe(i+1)
       const session=chatsFor(a.state.store).session(reader),thread=JSON.parse(readFileSync(join(tree.path,session.thread_id+'.json'),'utf8'))
-      expect(thread.policy).toMatchObject({sandbox:'read-only',approvalPolicy:'never',config:{features:{shell_tool:false,multi_agent:false,apps:false,plugins:false},mcp_servers:{external:{enabled:false}}}})
+      expect(thread.mode).toBe('dontAsk')
       await a.run('chat.send',reader,{text:'arquivo '+JSON.stringify({operation:'write',path:'codigo',content:'indevida'})})
       await expect.poll(()=>a.state.store.events(0).filter(e=>e.target.sessionId===reader.sessionId && String(e.payload.text).startsWith('Somente leitura')).length).toBe(i+1)
       expect(readFileSync(join(tree.path,'codigo'),'utf8')).toBe('original')

@@ -35,7 +35,7 @@ test('WT13 TABS-01.06 reabrir terminal oculto recupera o mesmo processo',async({
   const output=join(path,'reaberto.pid')
   const input=page.getByRole('textbox',{name:'Entrada do terminal'})
   await expect(input).toBeFocused()
-  await input.pressSequentially(process.platform==='win32' ? '[IO.File]::WriteAllText("$pwd/reaberto.pid","$PID")' : 'echo $$ > reaberto.pid')
+  await input.pressSequentially('echo $$ > reaberto.pid')
   await input.press('Enter')
   await expect.poll(()=>existsSync(output) ? readFileSync(output,'utf8').trim() : '').toBe(String(first.pid))
 })

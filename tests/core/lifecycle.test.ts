@@ -18,7 +18,7 @@ function setup() {
   const dir=mkdtempSync(join(tmpdir(),'mirai-life-'))
   const file=join(dir,'db')
   vi.stubEnv('MIRAI_WORKSPACE_ROOT',join(dir,'activities'))
-  vi.stubEnv('MIRAI_CODEX_PATH',resolve('tests/fixtures/codex.mjs'))
+  vi.stubEnv('MIRAI_CLAUDE_PATH',resolve('tests/fixtures/claude-cli.mjs'))
   const env={environmentId:'local'}
   const state={
     dir,
@@ -96,7 +96,7 @@ test('LIFE-06 encerra sem memória após dispensa ou descarte',async()=>{
       expect(s.store.events(0).some(e=>e.kind==='workspace.archived' && e.target.workspaceId===t.workspaceId)).toBe(true)
     }
     const t=await s.create('Falha')
-    vi.stubEnv('MIRAI_CODEX_PATH','/missing/mirai-test-codex')
+    vi.stubEnv('MIRAI_CLAUDE_PATH','/missing/mirai-test-claude')
     expect(await dispatch(s.store,command('memory.generate',t,{authorized:true}))).toMatchObject({state:'failed',draft:null,approved:null})
     await dispatch(s.store,command('memory.dismiss',t))
     expect(await dispatch(s.store,command('memory.read',t))).toMatchObject({state:'dismissed',approved:null})

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { chmodSync,copyFileSync,existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync } from 'node:fs'
-import { homedir,tmpdir } from 'node:os'
+import { existsSync,mkdtempSync,readFileSync,rmSync,writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { _electron,expect,type ElectronApplication,type Page } from '@playwright/test'
@@ -8,21 +8,16 @@ import { command,type Command,type Target,type Data } from '@mirai/contracts'
 import { project,git } from '../fixtures/lifecycle'
 
 async function run() {
-  const root=mkdtempSync(join(tmpdir(),'mirai-live-cycle-')),profile=join(root,'desktop'),provider=join(root,'provider')
+  const root=mkdtempSync(join(tmpdir(),'mirai-live-cycle-')),profile=join(root,'desktop')
   let app:ElectronApplication|undefined,pid:number|undefined,page:Page
-  const environmentId='native:'+process.platform
+  const environmentId='local'
   const invoke=(req:Command)=>page.evaluate(input=>window.mirai!.command(input),req)
   const open=async()=>{
-    app=await _electron.launch({args:['.','--user-data-dir='+profile],env:{...process.env,CODEX_HOME:provider,
-      MIRAI_WORKSPACE_ROOT:join(root,'atividades'),MIRAI_CODEX_PATH:'codex'} as Record<string,string>})
+    app=await _electron.launch({args:['.','--user-data-dir='+profile],env:{...process.env,MIRAI_WORKSPACE_ROOT:join(root,'atividades')} as Record<string,string>})
     page=await app.firstWindow()
     pid=Number((await invoke(command('system.info',{environmentId}))).pid)
   }
   try {
-    mkdirSync(provider,{mode:0o700})
-    copyFileSync(join(process.env.CODEX_HOME ?? join(homedir(),'.codex'),'auth.json'),join(provider,'auth.json'))
-    chmodSync(join(provider,'auth.json'),0o600)
-    writeFileSync(join(provider,'config.toml'),'model = '+JSON.stringify(process.env.MIRAI_PROOF_MODEL ?? 'gpt-6.2-astra')+'\nmodel_reasoning_effort = "low"\n')
     await open()
     const selection=await Promise.all(['API','Web'].map(name=>project(root,name,environmentId,invoke)))
     const result=await invoke(command('workspace.create',{environmentId},{title:'Investigação de retenção',selection}))

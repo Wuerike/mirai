@@ -1,49 +1,32 @@
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { spawn } from 'node:child_process'
 import { expect, test, vi } from 'vitest'
 import { command, SERVICE_API_REVISION } from '@mirai/contracts'
 import { desktopEnvironments } from '../../apps/desktop/src/environments'
-import { openWslBridge } from '../../apps/desktop/src/wslBridge'
 import { connectService, LineClient } from '../../apps/service/src/client'
-import { isWindowsServiceCommand, retireService } from '../../apps/service/src/upgrade'
+import { retireService } from '../../apps/service/src/upgrade'
 import { Store } from '../../apps/service/src/storage/database'
-
-test('identifica o processo Windows pelo comando de serviço e pelo perfil confirmado',()=>{
-  const profile=String.raw`C:\Users\Pessoa São Paulo\AppData\Roaming\Mirai\service\win32`
-  const line=String.raw`"C:\Mirai Beta\bin\node.exe" "C:\Mirai Beta\resources\service\main.cjs" --serve native:win32 "`+profile+'"'
-  expect(isWindowsServiceCommand(line,'native:win32',profile.toLowerCase())).toBe(true)
-  expect(isWindowsServiceCommand(line.replace('--serve','--bridge'),'native:win32',profile)).toBe(false)
-  expect(isWindowsServiceCommand(line,'native:win32',profile+'-vizinho')).toBe(false)
-  expect(isWindowsServiceCommand(line,'wsl:Ubuntu',profile)).toBe(false)
-})
 
 function stopTestProcess(pid:number) {
   try { process.kill(pid) }
   catch(error){ if((error as NodeJS.ErrnoException).code!=='ESRCH') throw error }
 }
 
-for (const useWsl of [false,true]) {
-  test('atualização preserva o perfil e exige confirmação no serviço '+(useWsl?'WSL':'nativo'),async()=>{
+test('atualização preserva o perfil e exige confirmação no serviço',async()=>{
     const root=mkdtempSync(join(tmpdir(),'mirai update '))
     const program=resolve('dist/service/main.cjs')
     const runtime=process.execPath
-    const environmentId=useWsl ? 'wsl:Ubuntu Teste' : 'native:'+process.platform
+    const environmentId='local'
     const target={environmentId}
-    const dataDir=useWsl ? join(root,'WSL com espaço') : join(root,'service',process.platform)
+    const dataDir=join(root,'service')
     mkdirSync(dataDir,{recursive:true})
     const existing=new Store(join(dataDir,'mirai.sqlite'),environmentId)
     existing.append(command('fixture.seed',target),'fixture.saved',{marker:'persistido'})
     existing.close()
-    const confirmRestart=vi.fn(async(_label:string)=>false)
+    const confirmRestart=vi.fn(async()=>false)
     const connect=async()=>{
-      const envs=await desktopEnvironments({platform:useWsl?'win32':process.platform,userData:root,program,runtime,wslProgram:program,wslRuntime:runtime,confirmRestart},
-        async options=>[{id:environmentId,label:'Ubuntu Teste',connect:async(approvedPid?:number)=>
-          openWslBridge('Ubuntu Teste',{...options,dataDir,approvedPid},(_exe,args)=>
-            process.platform==='win32'
-              ? spawn(runtime,[program,approvedPid?'--bridge-update':'--bridge',environmentId,dataDir,...(approvedPid?[String(approvedPid)]:[])])
-              : spawn(args[3],args.slice(4))).client}])
+      const envs=desktopEnvironments({userData:root,program,runtime,confirmRestart})
       return envs.find(env=>env.id===environmentId)!
     }
     const pids=new Set<number>()
@@ -82,5 +65,4 @@ for (const useWsl of [false,true]) {
       for(const pid of pids)stopTestProcess(pid)
       rmSync(root,{recursive:true,force:true})
     }
-  },30000)
-}
+},30000)

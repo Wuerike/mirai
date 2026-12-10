@@ -1,7 +1,6 @@
 import { expect, test } from 'vitest'
-import { Claude } from '../../apps/service/src/providers/claude'
+import { Claude, type ProviderEvent } from '../../apps/service/src/providers/claude'
 import { claudeTransport } from '../fixtures/claudeTransport'
-import type { ProviderEvent } from '../../apps/service/src/providers/codex'
 import { assignmentTools } from '../../apps/service/src/delegations/assign'
 
 test('Claude inicia e retoma com ferramentas explícitas, reconhece o turno e consulta a transcrição', async () => {

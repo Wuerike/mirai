@@ -16,8 +16,8 @@ test('a janela isolada aceita apenas o arquivo e o frame autorizados', () => {
 })
 test('reabrir a ponte retoma o mesmo serviço e somente o ambiente cadastrado', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'mirai desktop '))
-  const target = { environmentId: 'native:linux' }
-  const local = () => new Gateway([{ id: target.environmentId, label: 'Linux', connect: async () => {
+  const target = { environmentId: 'local' }
+  const local = () => new Gateway([{ id: target.environmentId, connect: async () => {
     const socket = await connectService({ ...target, dataDir, program: resolve('dist/service/main.cjs') })
     return new LineClient(socket, socket)
   } }])

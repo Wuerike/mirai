@@ -16,10 +16,9 @@ test('a navegação mantém o evento atrasado no chat de origem', async ({ page,
   await expect(page.getByRole('main')).toContainText('Resposta tardia exclusiva')
   await expect(page.getByRole('main')).not.toContainText('Mensagem da pesquisa')
 })
-test('a interface distingue ambiente conectado vazio e perda de conexão', async ({ page, desktop }) => {
+test('a interface distingue serviço conectado vazio e perda de conexão', async ({ page, desktop }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Nenhuma conversa' })).toBeVisible()
-  await expect(page.getByText('Conectado', { exact: true })).toBeVisible()
   desktop.disconnect()
   await expect(page.getByRole('heading', { name: 'Serviço desconectado' })).toBeVisible()
 })

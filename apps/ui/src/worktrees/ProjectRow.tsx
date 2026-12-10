@@ -72,8 +72,8 @@ function AddProjects({target,projects,close}:{target:Target;projects:WorkspacePr
     catch(err) {setError(String(err))} finally {setBusy(false)}
   }
   return <form onSubmit={add}>
-    <ProjectPicker environmentId={target.environmentId} catalog={{...catalog,projects:catalog.projects.filter(p=>!existing.has(p.id))}}
-      selection={selection} change={entries=>setSelection(entries.filter(e=>!existing.has(e.projectId)))} onError={setError}/>
+    <ProjectPicker catalog={{...catalog,projects:catalog.projects.filter(p=>!existing.has(p.id))}}
+      selection={selection} change={entries=>setSelection(entries.filter(e=>!existing.has(e.projectId)))}/>
     <button type="submit" disabled={busy || !selection.length}>Confirmar inclusão</button>
     <button type="button" onClick={close}>Cancelar</button>
     {error && <p role="alert">{error}</p>}

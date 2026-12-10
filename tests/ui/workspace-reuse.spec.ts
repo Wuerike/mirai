@@ -6,15 +6,14 @@ import type {Page} from '@playwright/test'
 import {git,project} from '../fixtures/lifecycle'
 import {expect,test,type DesktopFixture} from './fixture'
 
-test.use({secondEnvironment:true})
-const env={environmentId:'test:other'}
-const sourceName='Origem · Segundo ambiente'
+const env={environmentId:'test:local'}
+const sourceName='Origem'
 const title='Derivada'
 
 function storedSetup(desktop:DesktopFixture,workspaceId:string){
-  const db=new DatabaseSync(join(desktop.dataDir,'other','mirai.sqlite'),{readOnly:true})
+  const db=new DatabaseSync(join(desktop.dataDir,'mirai.sqlite'),{readOnly:true})
   try {
-    const principal=db.prepare(`SELECT w.title,s.provider,s.accessMode FROM workspaces w
+    const principal=db.prepare(`SELECT w.title,s.accessMode FROM workspaces w
       JOIN chat_sessions s ON s.workspace=w.id AND s.role='principal' WHERE w.id=?`).get(workspaceId)
     const selection=db.prepare('SELECT project_id AS projectId,reference FROM inclusions WHERE workspace_id=? ORDER BY rowid').all(workspaceId)
     return {...principal,selection}
@@ -36,14 +35,14 @@ async function origin(page:Page,desktop:DesktopFixture){
   writeFileSync(join(clone,'base.txt'),'Revisão da API para a derivada')
   git(clone,'commit','-qam','Base alternativa');git(clone,'push','-q','origin','hotfix')
   const hotfixCommit=git(clone,'rev-parse','HEAD')
-  const w=await desktop.request(command('workspace.create',env,{title:'Origem',selection:repos,provider:'codex',accessMode:'full-access'}))
+  const w=await desktop.request(command('workspace.create',env,{title:'Origem',selection:repos,accessMode:'full-access'}))
   const target=w.target as Target
   const trees=async(destination:Target)=>(await desktop.request(command('workspace.projects',destination))).projects as {
     path:string;worktreeId:string;projectId:string;reference:string;commit:string;state:string
   }[]
   await expect.poll(async()=>(await trees(target)).filter(t=>t.state==='Pronta').length).toBe(2)
   await page.addInitScript(environmentId=>localStorage.setItem('mirai.sessionDefaults.v1',JSON.stringify({
-    provider:'claude',accessMode:'read-only',environmentId,
+    accessMode:'read-only',environmentId,
   })),desktop.environmentId)
   await page.goto('/')
   return {w,target,trees,repos,hotfixCommit}
@@ -58,13 +57,11 @@ async function editSetup(page:Page){
   await form.getByLabel('Título da atividade').fill(title)
   await form.getByRole('checkbox',{name:'Site',exact:true}).uncheck()
   await form.getByLabel('Referência de API').fill('origin/hotfix')
-  await form.getByLabel('Provedor da principal').selectOption('claude')
   await form.getByLabel('Modo de acesso da principal').selectOption('workspace-write')
   await expect(form.getByLabel('Título da atividade')).toHaveValue(title)
   await expect(form.getByRole('checkbox',{name:'API',exact:true})).toBeChecked()
   await expect(form.getByRole('checkbox',{name:'Site',exact:true})).not.toBeChecked()
   await expect(form.getByLabel('Referência de API')).toHaveValue('origin/hotfix')
-  await expect(form.getByLabel('Provedor da principal')).toHaveValue('claude')
   await expect(form.getByLabel('Modo de acesso da principal')).toHaveValue('workspace-write')
 }
 async function createdEvent(desktop:DesktopFixture,title:string){
@@ -73,32 +70,29 @@ async function createdEvent(desktop:DesktopFixture,title:string){
   expect(event).toBeDefined()
   return event!
 }
-test('WT20 REUSE-01.01 menu de contexto preenche ambiente projetos e referências',async({page,desktop})=>{
+test('WT20 REUSE-01.01 menu de contexto preenche projetos e referências',async({page,desktop})=>{
   const {repos}=await origin(page,desktop)
   const {projects}=await desktop.request(command('catalog.list',env))
   expect(projects).toMatchObject(repos.map(r=>({id:r.projectId,reference:'origin/main'})))
   await reuse(page)
-  await expect(page.getByRole('combobox',{name:'Ambiente',exact:true})).toHaveValue(env.environmentId)
-  await expect(page.getByRole('navigation',{name:'Caminho de navegação'})).toContainText('Segundo ambiente')
   for(const name of ['API','Site']){
     await expect(page.getByRole('checkbox',{name,exact:true})).toBeChecked()
     await expect(page.getByLabel('Referência de '+name)).toHaveValue('origin/base-da-origem')
   }
 })
-test('WT20 REUSE-01.02 nova principal herda provedor e YOLO editáveis',async({page,desktop})=>{
+test('WT20 REUSE-01.02 nova principal herda YOLO editável',async({page,desktop})=>{
   await origin(page,desktop);await reuse(page)
-  const mode=page.getByLabel('Modo de acesso da principal'),provider=page.getByLabel('Provedor da principal')
-  await expect(mode).toHaveValue('full-access');await expect(provider).toHaveValue('codex')
-  await mode.selectOption('read-only');await provider.selectOption('claude')
-  await expect(mode).toHaveValue('read-only');await expect(provider).toHaveValue('claude')
+  const mode=page.getByLabel('Modo de acesso da principal')
+  await expect(mode).toHaveValue('full-access')
+  await mode.selectOption('read-only')
+  await expect(mode).toHaveValue('read-only')
 })
 test('WT20 REUSE-01.03 edições ficam no rascunho até a confirmação',async({page,desktop})=>{
   const {target,repos}=await origin(page,desktop);await reuse(page)
   await editSetup(page)
-  const original={title:'Origem',provider:'codex',accessMode:'full-access',selection:repos}
+  const original={title:'Origem',accessMode:'full-access',selection:repos}
   expect(storedSetup(desktop,target.workspaceId!)).toEqual(original)
   expect((await desktop.request(command('workspace.list',env))).workspaces).toHaveLength(1)
-  expect((await desktop.request(command('workspace.list',{environmentId:desktop.environmentId}))).workspaces).toEqual([])
   await page.getByRole('button',{name:'Cancelar',exact:true}).click()
   await expect(page.getByRole('region',{name:'Nova atividade'})).toHaveCount(0)
   expect((await desktop.request(command('workspace.list',env))).workspaces).toHaveLength(1)
@@ -114,8 +108,8 @@ test('WT20 REUSE-01.04 criação confirmada tem nova principal e worktrees próp
   expect(created.target.workspaceId).not.toBe(target.workspaceId)
   expect(created.target.environmentId).toBe(env.environmentId)
   const selection=[{projectId:repos[0].projectId,reference:'origin/hotfix'}]
-  expect(storedSetup(desktop,created.target.workspaceId!)).toEqual({title,provider:'claude',accessMode:'workspace-write',selection})
-  expect(storedSetup(desktop,target.workspaceId!)).toEqual({title:'Origem',provider:'codex',accessMode:'full-access',selection:repos})
+  expect(storedSetup(desktop,created.target.workspaceId!)).toEqual({title,accessMode:'workspace-write',selection})
+  expect(storedSetup(desktop,target.workspaceId!)).toEqual({title:'Origem',accessMode:'full-access',selection:repos})
   await expect.poll(async()=>(await trees(created.target)).filter(t=>t.state==='Pronta').length).toBe(1)
   const checkout=await trees(created.target)
   expect(checkout).toMatchObject([{...selection[0],commit:hotfixCommit}])
@@ -124,7 +118,6 @@ test('WT20 REUSE-01.04 criação confirmada tem nova principal e worktrees próp
   expect(git(newTree.path,'rev-parse','HEAD')).toBe(hotfixCommit)
   expect(readFileSync(join(newTree.path,'base.txt'),'utf8')).toBe('Revisão da API para a derivada')
   expect((await desktop.request(command('workspace.list',env))).workspaces).toHaveLength(2)
-  expect((await desktop.request(command('workspace.list',{environmentId:desktop.environmentId}))).workspaces).toEqual([])
 })
 test('WT20 REUSE-01.05 histórico contexto e arquivos locais permanecem na origem',async({page,desktop})=>{
   const {w,target,trees}=await origin(page,desktop)
@@ -144,7 +137,6 @@ test('WT20 REUSE-01.05 histórico contexto e arquivos locais permanecem na orige
 })
 test('WT20 REUSE-01.06 criação direta não oferece Partir de atividade',async({page,desktop})=>{
   await origin(page,desktop);await page.getByRole('button',{name:'Nova atividade',exact:true}).click()
-  await page.getByRole('combobox',{name:'Ambiente',exact:true}).selectOption(env.environmentId)
   await expect(page.getByLabel('Partir de atividade')).toHaveCount(0)
   await expect(page.getByRole('checkbox',{name:'API',exact:true})).not.toBeChecked()
   await expect(page.getByLabel('Modo de acesso da principal')).toHaveValue('read-only')

@@ -7,7 +7,7 @@ const {tmpdir} = require('node:os')
 const {randomUUID} = require('node:crypto')
 const [, , , environmentId, profile] = process.argv
 const token=randomUUID(), name='mirai-test-'+randomUUID()
-const path=process.platform==='win32' ? '\\\\.\\pipe\\'+name : join(tmpdir(),name+'.sock')
+const path=join(tmpdir(),name+'.sock')
 mkdirSync(profile,{recursive:true})
 const server=createServer(socket=>{
   let authenticated=false

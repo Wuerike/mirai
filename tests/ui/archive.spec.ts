@@ -6,8 +6,8 @@ import {project,git} from '../fixtures/lifecycle'
 import {test,expect,type DesktopFixture} from './fixture'
 const label='Excluir após (dias)', preference='Prazo padrão de exclusão (dias)'
 const button=(page:Page,name:string)=>page.getByRole('button',{name,exact:true})
-async function make(desktop:DesktopFixture,title='Teste',environmentId=desktop.environmentId){
-  return (await desktop.request(command('workspace.create',{environmentId},{title,selection:[]}))).target as Target
+async function make(desktop:DesktopFixture,title='Teste'){
+  return (await desktop.request(command('workspace.create',{environmentId:desktop.environmentId},{title,selection:[]}))).target as Target
 }
 async function panel(page:Page){
   await button(page,'Encerramento e limpeza').click()
@@ -33,16 +33,13 @@ test('WT26 ARCH-01.03 arquivada oferece Excluir agora',async({page,desktop})=>{
 test('WT26 ARCH-01.05 primeiro arquivamento sugere 15 dias',async({page,desktop})=>{
   await make(desktop);await page.goto('/');await panel(page);await expect(page.getByLabel(label)).toHaveValue('15')
 })
-test.describe('Preferências do perfil',()=>{
-  test.use({secondEnvironment:true})
-  test('WT26 ARCH-01.06 prazo global preenche o formulário em dois ambientes',async({page,desktop})=>{
-    await make(desktop,'Primeira');await make(desktop,'Segunda','test:other')
-    await page.goto('/');await defaults(page,'22');await page.reload()
-    for(const title of ['Primeira','Segunda']){
-      await page.getByRole('button',{name:new RegExp('^'+title+' ·')}).click()
-      await panel(page);await expect(page.getByLabel(label)).toHaveValue('22');await button(page,'Fechar').click()
-    }
-  })
+test('WT26 ARCH-01.06 prazo global preenche o formulário de cada atividade',async({page,desktop})=>{
+  await make(desktop,'Primeira');await make(desktop,'Segunda')
+  await page.goto('/');await defaults(page,'22');await page.reload()
+  for(const title of ['Primeira','Segunda']){
+    await page.getByRole('button',{name:title,exact:true}).click()
+    await panel(page);await expect(page.getByLabel(label)).toHaveValue('22');await button(page,'Fechar').click()
+  }
 })
 test('WT26 ARCH-01.08 editar prazo da atividade conserva preferência global',async({page,desktop})=>{
   const t=await make(desktop);await page.goto('/');await defaults(page,'19');await panel(page)

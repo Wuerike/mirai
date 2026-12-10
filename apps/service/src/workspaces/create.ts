@@ -3,7 +3,6 @@ import { mkdirSync, readFileSync, writeFileSync, lstatSync, unlinkSync } from 'n
 import { join } from 'node:path'
 import { sessionAccessMode, type Command, type Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
-import { sessionProvider } from '../providers/router'
 import { Chats, textField } from '../sessions/delegate'
 import { recordOwnership } from '../lifecycle/removeActivityDisk'
 import { initCatalog } from '../projects/catalog'
@@ -24,7 +23,7 @@ export function workspaceSelection(store: Store, req: Command) {
   initWorkspaces(store)
   const id = textField(req.target.workspaceId,'Atividade')
   if (!store.sql.prepare('SELECT id FROM workspaces WHERE id=? AND ready=1').get(id)) throw Error('Atividade desconhecida')
-  const principal=store.sql.prepare("SELECT provider,accessMode FROM chat_sessions WHERE workspace=? AND role='principal'").get(id)
+  const principal=store.sql.prepare("SELECT accessMode FROM chat_sessions WHERE workspace=? AND role='principal'").get(id)
   return {...principal,selection:store.sql.prepare('SELECT project_id AS projectId,reference FROM inclusions WHERE workspace_id=? ORDER BY rowid').all(id) }
 }
 
@@ -61,7 +60,7 @@ function finishCreation(chats: Chats, id: string) {
       const req = {version:1 as const,target,action:'workspace.create',operationId:String(row.operation),payload:{}}
       const operation = store.sql.prepare('SELECT request FROM operations WHERE id=?').get(row.operation)
       const source: Command = JSON.parse(String(operation!.request))
-      const principal=chats.createPrincipal({...req,payload:{provider:source.payload.provider,accessMode:source.payload.accessMode}},id,cwd)
+      const principal=chats.createPrincipal({...req,payload:{accessMode:source.payload.accessMode}},id,cwd)
       store.append({...req,target:principal.target},'workspace.created',{title:row.title,path:cwd})
       recordOwnership(store,id,cwd)
       store.sql.prepare('UPDATE workspaces SET ready=1 WHERE id=?').run(id)
@@ -86,7 +85,6 @@ export async function createWorkspace(chats: Chats, req: Command) {
   const store = chats.store
   initWorkspaces(store)
   const {id} = store.once(req,() => {
-    sessionProvider(req.payload.provider)
     sessionAccessMode(req.payload.accessMode,'workspace-write')
     const title = textField(req.payload.title,'Título')
     const id = randomUUID()

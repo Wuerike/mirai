@@ -10,7 +10,6 @@ import { launchEditor } from './environment/editor'
 
 import { catalog, cloneBranches, cloneFolders, saveProject } from './projects/catalog'
 
-import { groups, saveGroup, applyGroup } from './projects/groups'
 
 import { workspaceTabs } from './workspaces/tabs'
 import { activityFolder, workspaceRoot } from './workspaces/folder'
@@ -60,7 +59,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
       return fileDraft(store,request)
     case 'files.hold':
     case 'files.release': return holdFile(store,request,owner)
-    case 'editor.open': return launchEditor(readyCheckout(store, request.target).path, store.environmentId)
+    case 'editor.open': return launchEditor(readyCheckout(store, request.target).path)
     case 'terminal.languages':
     case 'terminal.submitReview':
     case 'terminal.create':
@@ -103,9 +102,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
       if (typeof request.payload.title !== 'string') throw Error('Título inválido')
       return {path: activityFolder(workspaceRoot(),request.payload.title)}
     }
-    case 'catalog.list': return { ...catalog(store), groups: groups(store) }
-    case 'group.save': return saveGroup(store, request)
-    case 'group.apply': return applyGroup(store, request)
+    case 'catalog.list': return catalog(store)
     case 'project.folders': return cloneFolders(request.payload.path)
     case 'project.branches': return cloneBranches(request.payload.path)
     case 'project.save': return saveProject(store, request)

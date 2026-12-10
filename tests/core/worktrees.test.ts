@@ -16,7 +16,7 @@ function git(cwd:string,...args:string[]) {
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(),'mirai-worktree-'))
   vi.stubEnv('MIRAI_WORKSPACE_ROOT',join(dir,'activities'))
-  vi.stubEnv('MIRAI_CODEX_PATH',resolve('tests/fixtures/codex.mjs'))
+  vi.stubEnv('MIRAI_CLAUDE_PATH',resolve('tests/fixtures/claude-cli.mjs'))
   const store = new Store(join(dir,'db'),target.environmentId)
   async function project(name:string) {
     const path = join(dir,name)
@@ -363,15 +363,13 @@ test('reabre o mesmo pseudoterminal interativo na worktree e aplica o tamanho in
     id = open.id
     const send = (action:string,payload:Record<string,unknown>={}) => dispatch(f.store,command(action,destination!,{id,...payload}))
     await send('terminal.resize',{cols:91,rows:37})
-    const input = process.platform === 'win32'
-      ? '$miraiSaved = 6*7; Write-Output ("MIRAI=" + $miraiSaved + "," + $Host.UI.RawUI.WindowSize.Height + "," + $Host.UI.RawUI.WindowSize.Width); (Get-Location).Path'
-      : 'MIRAI_SAVED=$((6*7)); test -t 0 && test -t 1 && printf "MIRAI=%s,%s\\n" "$MIRAI_SAVED" "$(stty size)"; pwd'
+    const input = 'MIRAI_SAVED=$((6*7)); test -t 0 && test -t 1 && printf "MIRAI=%s,%s\\n" "$MIRAI_SAVED" "$(stty size)"; pwd'
     await send('terminal.write',{input:input+'\r'})
     const output = () => send('terminal.read',{after:0}).then(r=>r.output)
-    await expect.poll(output).toContain(process.platform === 'win32' ? 'MIRAI=42,37,91' : 'MIRAI=42,37 91')
+    await expect.poll(output).toContain('MIRAI=42,37 91')
     await expect.poll(output).toContain(String(checkout.path))
     expect(await dispatch(f.store,command('terminal.open',destination))).toMatchObject({id,pid:open.pid})
-    await send('terminal.write',{input:(process.platform === 'win32' ? 'Write-Output ("RETORNO=" + $miraiSaved)' : 'echo RETORNO=$MIRAI_SAVED')+'\r'})
+    await send('terminal.write',{input:'echo RETORNO=$MIRAI_SAVED\r'})
     await expect.poll(output).toContain('RETORNO=42')
     await expect(dispatch(f.store,command('terminal.read',{...destination,workspaceId:'outra'},{id,after:0}))).rejects.toThrow()
   } finally {

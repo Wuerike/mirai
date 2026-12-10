@@ -33,7 +33,7 @@ test('WT15 CHAT-01.03 código reconhecido tem realce e cópia isolada',async({pa
 })
 test('WT15 CHAT-01.06 mensagem renderizada não executa script nem comando',async({page,desktop})=>{
   const executionMarker='renderizou-shell.txt'
-  const shell=process.platform==='win32' ? 'powershell' : 'bash'
+  const shell='bash'
   const text='<script>document.title="conteúdo executado"</script>\n\n```'+shell+'\necho PARADO > '+executionMarker+'\n```'
   const log=await message(page,desktop,text)
   const {workspaces}=await desktop.request(command('workspace.list',{environmentId:desktop.environmentId}))

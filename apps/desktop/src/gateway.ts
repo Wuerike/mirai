@@ -1,7 +1,7 @@
 import { command, type Data, parseCommand, parseEvent, type StreamUpdate } from '@mirai/contracts'
 import type { LineClient } from '../../service/src/client'
 
-export interface Environment { id: string; label: string; connect: () => Promise<LineClient> }
+export interface Environment { id: string; connect: () => Promise<LineClient> }
 
 export function windowOptions(preload: string) {
   return { width: 1280, height: 840, minWidth: 700, minHeight: 480,
@@ -19,7 +19,7 @@ export class Gateway {
   async request(input: unknown): Promise<Data> {
     const req = parseCommand(input)
     if (req.action === 'desktop.environments' && req.target.environmentId === 'desktop') {
-      return { environments: this.environments.map(({ id, label }) => ({ id, label })) }
+      return { environments: this.environments.map(({ id }) => ({ id })) }
     }
     const env = this.environments.find(item => item.id === req.target.environmentId)
     if (!env) throw Error('Ambiente indisponível')

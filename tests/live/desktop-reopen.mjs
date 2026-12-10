@@ -16,7 +16,7 @@ function stopTestService(pid) {
 }
 async function open() {
   app=await _electron.launch({args:['.',`--user-data-dir=${profile}`],timeout:15000,env:{...process.env,
-    MIRAI_WORKSPACE_ROOT:join(profile,'atividades'),MIRAI_CODEX_PATH:resolve('tests/fixtures/codex.mjs')}})
+    MIRAI_WORKSPACE_ROOT:join(profile,'atividades'),MIRAI_CLAUDE_PATH:resolve('tests/fixtures/claude-cli.mjs')}})
   page=await app.firstWindow({timeout:15000})
   await page.getByRole('heading',{name:'Mirai',exact:true}).waitFor()
   return page.evaluate(async()=>{
@@ -54,7 +54,7 @@ try{
   await page.getByRole('button',{name:'Fechar aba Terminal · '+hidden.pid,exact:true}).click()
   const visible=await shell()
   let input=page.getByRole('textbox',{name:'Entrada do terminal'})
-  await input.pressSequentially(process.platform==='win32' ? "'uma' | Add-Content execucoes.txt" : "echo uma >> execucoes.txt")
+  await input.pressSequentially("echo uma >> execucoes.txt")
   await input.press('Enter')
   await expect.poll(()=>readFileSync(marker,'utf8').trim()).toBe('uma')
   await choose('Arquivo','nota.txt')
@@ -79,7 +79,7 @@ try{
   input=page.getByRole('textbox',{name:'Entrada do terminal'})
   await expect(input).toBeFocused()
   const pidFile=join(created.path,'pid.txt')
-  await input.pressSequentially(process.platform==='win32' ? '[IO.File]::WriteAllText("$pwd/pid.txt","$PID")' : 'echo $$ > pid.txt')
+  await input.pressSequentially('echo $$ > pid.txt')
   await input.press('Enter')
   await expect.poll(()=>{try{return readFileSync(pidFile,'utf8').trim()}catch{return ''}}).toBe(String(visible.pid))
   assert.equal(readFileSync(marker,'utf8').trim(),'uma')

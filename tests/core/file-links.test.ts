@@ -1,7 +1,8 @@
 import {test,expect} from 'vitest'
 import {resolveLinkPath} from '../../apps/service/src/files/links'
-test('WT16 normaliza caminhos Windows e WSL no ambiente da sessão',()=>{
-  expect(resolveLinkPath('C:\\Mirai\\atv','file:///C:/Mirai/atv/nota%20A.md#L4',true)).toBe('C:\\Mirai\\atv\\nota A.md')
-  expect(resolveLinkPath('C:\\Mirai\\atv','C:%5CMirai%5Catv%5Cnota.md',true)).toBe('C:\\Mirai\\atv\\nota.md')
-  expect(resolveLinkPath('/mnt/c/Mirai/atv','/mnt/c/Mirai/atv/nota.md',false)).toBe('/mnt/c/Mirai/atv/nota.md')
+test('WT16 resolve links de arquivo na pasta da sessão',()=>{
+  expect(resolveLinkPath('/tmp/atv','file:///tmp/atv/nota%20A.md#L4')).toBe('/tmp/atv/nota A.md')
+  expect(resolveLinkPath('/tmp/atv','nota%20B.md')).toBe('/tmp/atv/nota B.md')
+  expect(resolveLinkPath('/tmp/atv','/tmp/atv/nota.md')).toBe('/tmp/atv/nota.md')
+  expect(()=>resolveLinkPath('/tmp/atv','C:%5Cnota.md')).toThrow('Caminho inválido')
 })

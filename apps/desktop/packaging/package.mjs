@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { packager } from '@electron/packager'
 import { execFileSync } from 'node:child_process'
-import { packageTargets } from './targets.ts'
+import { packageTarget } from './targets.ts'
 import { verifyPackage } from './verify.mjs'
 
-const [platform=process.platform,arch=process.arch]=process.argv.slice(2)
-const targets=packageTargets(platform,arch)
+const platform='linux',arch=process.arch
+const target=packageTarget(arch)
 const root=resolve('.'),manifest=JSON.parse(await readFile('package.json')),lock=JSON.parse(await readFile('package-lock.json'))
 const temp=await mkdtemp(join(tmpdir(),'mirai-package-'))
 const app=join(temp,'app'),service=join(temp,'service'),modules=join(service,'node_modules'),runtimes=join(temp,'runtimes')
@@ -41,21 +41,16 @@ try {
   await cp('dist/service/main.cjs',join(service,'main.cjs'))
   // The SDK root entry embeds its JS peers. Its CLI and the PTY addon resolve their native packages at runtime.
   for(const name of ['@lydell/node-pty','@anthropic-ai/claude-agent-sdk']) await install(name)
-  for(const target of targets) {
-    console.log('Preparando serviço',target.platform,target.arch)
-    for(const name of [target.pty,target.sdk]) await install(name)
-    const archive=join(temp,'node-'+target.platform)
-    await extract(target.runtimePackage+'@'+nodeVersion,archive)
-    const destination=join(runtimes,target.platform+'-'+arch)
-    await mkdir(join(destination,'bin'),{recursive:true})
-    await cp(join(archive,'bin',target.binary),join(destination,'bin',target.binary))
-    if(target.platform!=='win32') await cp(join(archive,'LICENSE'),join(destination,'LICENSE'))
-  }
-  if(platform==='win32') await cp(join(runtimes,'linux-'+arch,'LICENSE'),join(runtimes,'win32-'+arch,'LICENSE'))
+  for(const name of [target.pty,target.sdk]) await install(name)
+  const archive=join(temp,'node-linux')
+  await extract(target.runtimePackage+'@'+nodeVersion,archive)
+  const destination=join(runtimes,'linux-'+arch)
+  await mkdir(join(destination,'bin'),{recursive:true})
+  await cp(join(archive,'bin','node'),join(destination,'bin','node'))
+  await cp(join(archive,'LICENSE'),join(destination,'LICENSE'))
   const [product]=await packager({dir:app,out:join(root,'dist','packages'),name:'Mirai',platform,arch,
     electronVersion:manifest.devDependencies.electron,appVersion:manifest.version,appBundleId:'dev.mirai.desktop',
-    overwrite:true,asar:false,prune:false,extraResource:[service,runtimes],
-    ...(platform==='darwin' && process.platform==='darwin'?{osxSign:{identity:'-',identityValidation:false}}:{})})
-  await verifyPackage(product,platform,arch,manifest.version,nodeVersion)
+    overwrite:true,asar:false,prune:false,extraResource:[service,runtimes]})
+  await verifyPackage(product,arch,manifest.version,nodeVersion)
   console.log('Distribuição:',product)
 } finally {await rm(temp,{recursive:true,force:true})}

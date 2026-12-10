@@ -5,9 +5,7 @@ import { accessModes, command, sessionAccessMode, type AccessMode, type Command,
 import { initAccess, fileTool, sessionFile, decideAccess, requiresMediatedTools } from '../delegations/writeAccess'
 import { askTool, forwardTool, pendingTool, questionsFor, initQuestions, recordQuestion, resolveQuestion, pendingQuestion, forwardGuidance } from '../delegations/questions'
 import { assignment, assignmentTools, completeAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
-import { providerFor,sessionProvider,type Provider,type ProviderName } from '../providers/router'
-import type { ClaudeTransport } from '../providers/claude'
-import type { ProviderEvent } from '../providers/codex'
+import { Claude, type ClaudeTransport, type ProviderEvent } from '../providers/claude'
 import { Deliveries } from './delivery'
 import type { Store } from '../storage/database'
 
@@ -18,7 +16,6 @@ import { archived, initArchive } from '../lifecycle/archive'
 
 export interface ChatSession {
   accessMode:AccessMode
-  provider:ProviderName
   id: string; workspace: string; conversation: string; cwd: string; title: string
   role: 'principal' | 'additional'; parent: string | null; delegation: string | null; thread_id: string | null
 }
@@ -37,21 +34,13 @@ export class Chats {
   readonly deliveries: Deliveries
   private locks = new Map<string, Promise<unknown>>()
   private closed = false
-  private connections = new Map<string, Promise<Provider>>()
-  private questions = new Map<string, ProviderEvent>()
-  constructor(readonly store: Store, private executable?: string,private claudeTransport?:ClaudeTransport) {
+  private connections = new Map<string, Promise<Claude>>()
+  constructor(readonly store: Store, private claudeTransport?:ClaudeTransport) {
     store.sql.exec(`CREATE TABLE IF NOT EXISTS chat_sessions (
       id TEXT PRIMARY KEY, workspace TEXT NOT NULL, conversation TEXT NOT NULL UNIQUE, cwd TEXT NOT NULL,
-      title TEXT NOT NULL, role TEXT NOT NULL, parent TEXT REFERENCES chat_sessions(id), delegation TEXT UNIQUE, thread_id TEXT
+      title TEXT NOT NULL, role TEXT NOT NULL, parent TEXT REFERENCES chat_sessions(id), delegation TEXT UNIQUE, thread_id TEXT,
+      accessMode TEXT NOT NULL
     )`)
-    if (!store.sql.prepare('PRAGMA table_info(chat_sessions)').all().some(col=>col.name==='provider'))
-      store.sql.exec("ALTER TABLE chat_sessions ADD COLUMN provider TEXT NOT NULL DEFAULT 'codex'")
-    if (!store.sql.prepare('PRAGMA table_info(chat_sessions)').all().some(col=>col.name==='accessMode')) {
-      store.transaction(()=>{
-        store.sql.exec("ALTER TABLE chat_sessions ADD COLUMN accessMode TEXT NOT NULL DEFAULT 'read-only'")
-        store.sql.exec("UPDATE chat_sessions SET accessMode='workspace-write' WHERE role='additional'")
-      })
-    }
     initMemory(store)
     initArchive(store)
     initQuestions(store)
@@ -97,12 +86,12 @@ export class Chats {
   private create(request: Command, cwd: string, title: string, parent?: ChatSession, workspace?: string) {
     const role: ChatSession['role'] = parent ? 'additional' : 'principal'
     const accessMode = sessionAccessMode(request.payload.accessMode, parent?.accessMode ?? 'workspace-write')
-    const session: ChatSession = { accessMode, provider:sessionProvider(request.payload.provider ?? parent?.provider), id: randomUUID(), workspace: parent?.workspace ?? workspace ?? randomUUID(), conversation: randomUUID(),
+    const session: ChatSession = { accessMode, id: randomUUID(), workspace: parent?.workspace ?? workspace ?? randomUUID(), conversation: randomUUID(),
       title, cwd, role, parent: parent?.id ?? null, delegation: parent ? request.operationId : null, thread_id: null }
-    this.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,role,parent,delegation,thread_id,provider,accessMode) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
-      .run(session.id, session.workspace, session.conversation, cwd, title, session.role, session.parent, session.delegation, null, session.provider, accessMode)
+    this.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,role,parent,delegation,thread_id,accessMode) VALUES(?,?,?,?,?,?,?,?,?,?)')
+      .run(session.id, session.workspace, session.conversation, cwd, title, session.role, session.parent, session.delegation, null, accessMode)
     const target = this.target(session)
-    this.store.append({ ...request, target }, 'session.opened', { title, cwd, role: session.role,provider:session.provider,accessMode })
+    this.store.append({ ...request, target }, 'session.opened', { title, cwd, role: session.role,accessMode })
     return { target }
   }
 
@@ -115,7 +104,7 @@ export class Chats {
     return result
   }
 
-  async connect(session: ChatSession): Promise<Provider> {
+  async connect(session: ChatSession): Promise<Claude> {
     if (archived(this.store,session.workspace)) return Promise.reject(Error('Atividade arquivada'))
     const restricted=requiresMediatedTools(this,session)
     const current = this.connections.get(session.id)
@@ -127,7 +116,6 @@ export class Chats {
       if (this.connections.get(session.id) !== connection) return
       if (event.kind === 'disconnected') {
         this.connections.delete(session.id)
-        this.questions.delete(session.id)
         this.store.append(command('provider.disconnect', target), 'provider.disconnected', { text: event.text })
         if (opened) {
           this.store.append(command('provider.reconnect',target),'provider.reconnecting',{})
@@ -135,22 +123,18 @@ export class Chats {
         }
       } else if (session.thread_id === event.threadId) this.onEvent(session, app, event)
     }
-    const app=providerFor(session.provider,session.cwd,receive,restricted,this.executable,this.claudeTransport,session.accessMode)
+    const app=new Claude(session.cwd,receive,restricted,this.claudeTransport,session.accessMode)
     const hasPrevious = this.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=? LIMIT 1').get(session.id)
-    const unused = !!session.thread_id && !this.store.sql.prepare(`SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=?
-      AND (kind IN ('chat.message','chat.question','turn.started','turn.completed') OR kind LIKE 'delivery.%') LIMIT 1`).get(session.conversation)
     const accessInstructions = session.accessMode==='read-only' ? 'Mirai access: read only.' : session.parent ?
       'Mirai grants file edits only for reserved assignment directories. Use mirai_file and respect its authorization result.' :
       'The person enabled editing in this Mirai session. Use the Mirai workspace API mirai_file (write, read, list) with a relative path to create, update or inspect files in this activity. Mirai validates the destination and permission for each request.'
     const roleInstructions = session.parent ? 'Use mirai_file to inspect the assigned directory and perform authorized file edits. Use this chat for the delegated task. If you need the person to decide, call mirai_ask and end the turn until answered. Once the task is complete, call mirai_result with the final result exactly once.' :
         'You are the primary chat. Whenever asked to delegate, call mirai_delegate. End that turn after dispatch. A later turn brings the result.' + (hasPrevious ? ' Start from this conversation and workspace files. Only use mirai_history to consult earlier conversations after explicit permission. Never retrieve history through shell, provider storage, or another session.' : '')
     const connection = app.open(session.thread_id ?? undefined, session.parent ? [finishTool,askTool,fileTool] : [fileTool,...assignmentTools,forwardTool,pendingTool,...(hasPrevious ? [historyTool] : [])],
-      roleInstructions+' '+accessInstructions, unused)
+      roleInstructions+' '+accessInstructions)
       .then(thread => {
         if (this.closed || this.connections.get(session.id)!==connection) {app.close(); throw Error('Conexão encerrada')}
         opened = true
-        if (session.thread_id && session.thread_id !== thread)
-          this.store.append(command('provider.resume',target),'provider.replaced',{previous:session.thread_id,thread,reason:'empty'})
         session.thread_id = thread
         this.store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run(thread, session.id)
         return app
@@ -172,7 +156,7 @@ export class Chats {
 
   allowHistory(request:Command) {return allowHistory(this,request)}
 
-  protected onEvent(session: ChatSession, app: Provider, event: ProviderEvent) {
+  protected onEvent(session: ChatSession, app: Claude, event: ProviderEvent) {
     const target = { ...this.target(session), ...(event.turnId ? {turnId: event.turnId} : {}) }
     const req = command('provider.event', target)
     if (event.kind === 'message') this.store.append(req, 'chat.message', { role: 'assistant', text: event.text })
@@ -180,10 +164,6 @@ export class Chats {
       { status: event.status, text: event.text })
     if (event.kind === 'completed' && session.role === 'principal') void this.deliveries.flush(true, session.id)
     if (event.kind === 'compacted') this.store.append(req, 'thread.compacted', {})
-    if (event.kind === 'question') {
-      this.questions.set(session.id, event)
-      recordQuestion(this.store,req,event.requestId!,event.questions ?? [])
-    }
     if (event.kind === 'tool' && event.requestId !== undefined) {
       const id = event.requestId
       const result=session.parent ? this.serial(target,()=>this.tool(session,event),'tool') : this.tool(session,event)
@@ -218,7 +198,7 @@ export class Chats {
       return 'Resultado registrado para a principal.'
     }
     if (origin.role !== 'principal' || event.tool !== 'mirai_delegate' || !event.callId ||
-        Object.keys(args).some(key => !['title','instruction','intent','worktreeIds','provider','accessMode'].includes(key))) throw Error('Destino de delegação inválido')
+        Object.keys(args).some(key => !['title','instruction','intent','worktreeIds','accessMode'].includes(key))) throw Error('Destino de delegação inválido')
     const request = command('assignment.start',this.target(origin),args,event.callId)
     const {target} = await startAssignment(this,request)
     return JSON.stringify({ sessionId: target.sessionId, delegationId: target.delegationId })
@@ -241,7 +221,6 @@ export class Chats {
         if (current.thread_id) return result
         const old=this.connections.get(current.id)
         this.connections.delete(current.id)
-        this.questions.delete(current.id)
         if (old) await old.then(app=>app.close(),()=>{})
         await this.connect(current)
         void this.deliveries.flush(false,current.id)
@@ -267,15 +246,8 @@ export class Chats {
     })
     if (!fresh) return intent
     try {
-      if (question && question.requestId !== undefined) {
-        const replies = request.payload.answers as Record<string,string> | undefined
-        const answers = Object.fromEntries((question.questions ?? []).map(q =>
-          [String(q.id), { answers: [textField(replies?.[String(q.id)] ?? text, 'Resposta')] }]))
-        if (this.questions.get(session.id)?.requestId===question.requestId) app.answer(question.requestId, answers)
-        else await app.send(this.session(request.target).thread_id!,text,request.operationId)
-        this.questions.delete(session.id)
-        resolveQuestion(this.store,request,question.requestId)
-      } else await app.send(session.thread_id ?? this.session(request.target).thread_id!, text, request.operationId)
+      await app.send(session.thread_id ?? this.session(request.target).thread_id!, text, request.operationId)
+      if (question && question.requestId !== undefined) resolveQuestion(this.store,request,question.requestId)
     } catch (error) {
       this.store.append(request, 'chat.failed', { text: String(error) })
       throw error
@@ -286,7 +258,6 @@ export class Chats {
   disconnectSession(id:string) {
     const connection=this.connections.get(id)
     this.connections.delete(id)
-    this.questions.delete(id)
     if (connection) void connection.then(app=>app.close(),()=>{})
   }
 
