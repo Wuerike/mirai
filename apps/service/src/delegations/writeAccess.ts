@@ -18,6 +18,18 @@ function destinations(row:Assignment,session:ChatSession) {
   return trees.length ? trees.map(t=>({id:t.id,name:t.name,path:t.path})) : [{id:'root-'+session.workspace,name:'Raiz da atividade',path:session.cwd}]
 }
 
+export function requiresMediatedTools(chats:Chats,session:ChatSession) {
+  if (!session.delegation) return false
+  const row=assignment(chats.store,session.delegation)
+  if (!row || ['declined','cancelled'].includes(row.state) || (row.state==='blocked' && row.intent==='edit'))
+    throw Error('Atribuição indisponível para este turno')
+  if (row.intent!=='edit' || row.state!=='active') return true
+  const reserved=chats.store.sql.prepare('SELECT tree FROM write_reservations WHERE job=?').all(row.id)
+  if (!destinations(row,session).every(tree=>reserved.some(entry=>entry.tree===tree.id)))
+    throw Error('Edição indisponível sem reserva da atribuição')
+  return session.accessMode!=='full-access'
+}
+
 function blockers(chats:Chats,row:Assignment,session:ChatSession) {
   const sql=chats.store.sql, found=[]
   for (const tree of destinations(row,session).sort((a,b)=>a.id.localeCompare(b.id))) {
@@ -57,6 +69,7 @@ export function releaseAccess(chats:Chats,session:ChatSession) {
 export async function decideAccess(chats:Chats,req:Command) {
   const session=chats.session(req.target)
   if (!session.delegation) throw Error('Selecione a adicional')
+  let refreshProvider=false
   chats.store.once(req,()=>{
     if (req.action!=='assignment.end' && archived(chats.store,session.workspace)) throw Error('Atividade arquivada')
     const sql=chats.store.sql,row=assignment(chats.store,session.delegation!)!
@@ -86,9 +99,13 @@ export async function decideAccess(chats:Chats,req:Command) {
         }
       } else throw Error('Decisão inválida')
     }
+    const current=assignment(chats.store,row.id)!
+    refreshProvider = session.accessMode==='full-access' && (req.action==='assignment.end' ||
+      (current.state==='active' && current.intent==='edit' && (row.intent!=='edit' || row.state!=='active')))
     assignmentEvent(chats,session)
     return {target:req.target}
   })
+  if (refreshProvider) chats.disconnectSession(session.id)
   const current=assignment(chats.store,session.delegation)!
   if (current.state==='active' && current.intent==='edit') await chats.send(command('chat.send',chats.target(session),{text:current.goal},'instruction-'+current.id))
   return {target:chats.target(session),state:current.state,intent:current.intent}
@@ -105,7 +122,7 @@ export async function sessionFile(chats:Chats,session:ChatSession,args:Data) {
   if (session.delegation && (!row || !['active','blocked'].includes(row.state))) throw Error('Atribuição encerrada')
   const trees:AssignmentTree[]=row ? JSON.parse(row.trees) : readyTrees(chats,session.workspace)
   const tree=args.worktreeId ? trees.find(t=>t.id===args.worktreeId) : row ? trees[0] : undefined
-  const root = row || tree ? undefined : session.cwd
+  const root = tree ? undefined : session.cwd
   if (args.worktreeId && !tree) throw Error('Worktree fora da atribuição')
   const target:Target={...chats.target(session),...(tree ? {worktreeId:tree.id,projectId:tree.projectId} : {})}
   const operation=textField(args.operation,'Operação'), path=args.path

@@ -6,6 +6,7 @@ import { command, type Target } from '@mirai/contracts'
 import { Chats } from '../../apps/service/src/sessions/delegate'
 import { Store } from '../../apps/service/src/storage/database'
 import { createWorkspace } from '../../apps/service/src/workspaces/create'
+import { startAssignment } from '../../apps/service/src/delegations/assign'
 import { openGlobal } from '../../apps/service/src/globals/sessions'
 import { createFromGlobal } from '../../apps/service/src/globals/createWorkspace'
 import { claudeTransport } from '../fixtures/claudeTransport'
@@ -141,3 +142,24 @@ test('WT3 AGENT-01.08 os dois provedores reaplicam modo na retomada',async()=>{
     }
   } finally {a.close()}
 },30000)
+
+test('WT4 Claude renegocia ferramentas na mesma delegada após a autorização',async()=>{
+  const a=setup()
+  try {
+    const {target}=await createWorkspace(a.chats,command('workspace.create',environment,{title:'Reserva',selection:[]}))
+    const start=async(title:string,intent:string)=>(await startAssignment(a.chats,command('assignment.start',target,
+      {title,intent,provider:'claude',instruction:'Examinar arquivo',accessMode:'full-access'}))).target
+    await start('Editora','edit')
+    expect(a.sdk.options.at(-1)?.permissionMode).toBe('bypassPermissions')
+    const child=await start('Revisora','read'), thread=a.chats.session(child).thread_id
+    expect(a.sdk.options.at(-1)).toMatchObject({permissionMode:'dontAsk',tools:[]})
+    await a.chats.access(command('assignment.promote',child))
+    const edit='arquivo '+JSON.stringify({operation:'write',path:'nota',content:'autorizada'})
+    expect(await say(a,child,edit)).toMatch(/Somente leitura/)
+    const token=a.store.events(0).findLast(e=>e.kind==='assignment.conflict')!.payload.token
+    await a.chats.access(command('assignment.decide',child,{decision:'allow',token}))
+    await say(a,child,edit)
+    expect(a.sdk.options.at(-1)).toMatchObject({permissionMode:'bypassPermissions',resume:thread})
+    expect(readFileSync(join(a.chats.session(child).cwd,'nota'),'utf8')).toBe('autorizada')
+  } finally {a.close()}
+})

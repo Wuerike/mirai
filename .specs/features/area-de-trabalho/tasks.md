@@ -175,8 +175,8 @@ T26 → T27
 
 **Done when**:
 
-- [ ] Cobrir criação, promoção de revisão a edição e retomada. Enquanto houver conflito, impedir iniciar ferramentas de escrita; aceitar ou recusar na conversa existente.
-- [ ] Comprovar 1 critério identificado acima e passar o gate com testes realmente selecionados.
+- [x] Cobrir criação, promoção de revisão a edição e retomada. Enquanto houver conflito, impedir iniciar ferramentas de escrita; aceitar ou recusar na conversa existente.
+- [x] Comprovar 1 critério identificado acima e passar o gate com testes realmente selecionados.
 
 ### T5: Expor o modo na criação e nas configurações
 

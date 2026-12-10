@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { isAbsolute } from 'node:path'
 import { realpathSync, statSync } from 'node:fs'
-import { command, sessionAccessMode, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
-import { initAccess, fileTool, sessionFile, decideAccess } from '../delegations/writeAccess'
+import { accessModes, command, sessionAccessMode, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
+import { initAccess, fileTool, sessionFile, decideAccess, requiresMediatedTools } from '../delegations/writeAccess'
 import { askTool, forwardTool, pendingTool, questionsFor, initQuestions, recordQuestion, resolveQuestion, pendingQuestion, forwardGuidance } from '../delegations/questions'
 import { assignment, assignmentTools, completeAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
 import { globalTool, globalTools } from '../globals/createWorkspace'
@@ -119,8 +119,9 @@ export class Chats {
     return result
   }
 
-  connect(session: ChatSession): Promise<Provider> {
+  async connect(session: ChatSession): Promise<Provider> {
     if (archived(this.store,session.workspace)) return Promise.reject(Error('Atividade arquivada'))
+    const restricted=requiresMediatedTools(this,session)
     const current = this.connections.get(session.id)
     if (current) return current
     const target = this.target(session)
@@ -138,7 +139,7 @@ export class Chats {
         }
       } else if (session.thread_id === event.threadId) this.onEvent(session, app, event)
     }
-    const app=providerFor(session.provider,session.cwd,receive,session.role==='additional',this.executable,this.claudeTransport,session.accessMode)
+    const app=providerFor(session.provider,session.cwd,receive,restricted,this.executable,this.claudeTransport,session.accessMode)
     const hasPrevious = this.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=? LIMIT 1').get(session.id)
     const unused = !!session.thread_id && !this.store.sql.prepare(`SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=?
       AND (kind IN ('chat.message','chat.question','turn.started','turn.completed') OR kind LIKE 'delivery.%') LIMIT 1`).get(session.conversation)
@@ -146,7 +147,7 @@ export class Chats {
       session.role === 'global' ? 'You are an independent global conversation for this environment. Use mirai_catalog and mirai_create_workspace for activity creation.' : session.parent ? 'Use mirai_file to inspect the assigned directory and perform authorized file edits. Use this chat for the delegated task. If you need the person to decide, call mirai_ask and end the turn until answered. Once the task is complete, call mirai_result with the final result exactly once.' :
         'You are the primary chat. Whenever asked to delegate, call mirai_delegate. End that turn after dispatch. A later turn brings the result.' + (hasPrevious ? ' Start from this conversation and workspace files. Only use mirai_history to consult earlier conversations after explicit permission. Never retrieve history through shell, provider storage, or another session.' : ''), unused)
       .then(thread => {
-        if (this.closed) {app.close(); throw Error('Serviço encerrado')}
+        if (this.closed || this.connections.get(session.id)!==connection) {app.close(); throw Error('Conexão encerrada')}
         opened = true
         if (session.thread_id && session.thread_id !== thread)
           this.store.append(command('provider.resume',target),'provider.replaced',{previous:session.thread_id,thread,reason:'empty'})
@@ -192,7 +193,12 @@ export class Chats {
   }
 
   protected async tool(origin: ChatSession, event: ProviderEvent): Promise<string> {
-    const args = event.args ?? {}
+    let args = event.args ?? {}
+    if (event.tool==='mirai_delegate' || event.tool==='mirai_create_workspace') {
+      const accessMode=sessionAccessMode(args.accessMode,origin.accessMode)
+      if (accessModes.indexOf(accessMode)>accessModes.indexOf(origin.accessMode)) throw Error('Escolha esse modo de acesso no formulário de criação da sessão.')
+      args={...args,accessMode}
+    }
     if (event.tool==='mirai_file') return sessionFile(this,origin,args)
     if (origin.parent && ['cancelled','declined'].includes(assignment(this.store,origin.delegation!)?.state ?? '')) throw Error('Atribuição encerrada')
     if (origin.parent && event.tool==='mirai_ask' && event.callId) {
@@ -248,11 +254,9 @@ export class Chats {
 
   private async sendNow(request: Command): Promise<Data> {
     const session = this.session(request.target)
-    const job=session.delegation && assignment(this.store,session.delegation)
-    if (job && ['blocked','declined','cancelled'].includes(job.state) && !(job.state==='blocked' && job.intent==='read'))
-      throw Error('Atribuição indisponível para este turno')
     const text = textField(request.payload.text, 'Mensagem')
     const app = await this.connect(session)
+    requiresMediatedTools(this,session)
     const question = pendingQuestion(this.store,session.conversation)
     let fresh = false
     const intent = this.store.once(request, () => {
@@ -280,13 +284,16 @@ export class Chats {
     return intent
   }
 
+  disconnectSession(id:string) {
+    const connection=this.connections.get(id)
+    this.connections.delete(id)
+    this.questions.delete(id)
+    if (connection) void connection.then(app=>app.close(),()=>{})
+  }
+
   disconnectWorkspace(workspace: string) {
     for (const row of this.store.sql.prepare('SELECT id FROM chat_sessions WHERE workspace=?').all(workspace)) {
-      const id = String(row.id)
-      const connection = this.connections.get(id)
-      this.connections.delete(id)
-      this.questions.delete(id)
-      if (connection) void connection.then(app => app.close(), () => {})
+      this.disconnectSession(String(row.id))
     }
   }
 

@@ -69,7 +69,11 @@ export async function startAssignment(chats:Chats,req:Command) {
 
 export function completeAssignment(chats:Chats,session:ChatSession) {
   const updated=chats.store.sql.prepare("UPDATE assignments SET state='completed' WHERE id=? AND state<>'completed'").run(session.delegation!)
-  if (updated.changes) {releaseAccess(chats,session);assignmentEvent(chats,session)}
+  if (updated.changes) {
+    releaseAccess(chats,session)
+    if (session.accessMode==='full-access') chats.disconnectSession(session.id)
+    assignmentEvent(chats,session)
+  }
 }
 
 export async function recoverAssignments(chats:Chats) {

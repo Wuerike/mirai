@@ -162,3 +162,37 @@ test('DEL-10 registra quem autorizou antes da escrita',async()=>{
     expect(a.state.store.sql.prepare('SELECT * FROM write_reservations').all()).toEqual([])
   } finally {a.close()}
 })
+
+test('WT4 AGENT-01.03 segunda delegada aguarda autorização antes de escrever',async()=>{
+  const a=await activity(),[tree]=a.trees
+  try {
+    const file=join(tree.path,'disputa.txt')
+    const start=async(title:string,intent:string,goal:string)=>(await a.run('assignment.start',a.target,{
+      title,intent,instruction:goal,accessMode:'full-access',worktreeIds:[tree.id]
+    })).target as Target
+    const goal=(content:string)=>'native-write '+JSON.stringify({path:'disputa.txt',content})
+    const first=await start('Primeira','edit',goal('primeira'))
+    await expect.poll(()=>existsSync(file)&&readFileSync(file,'utf8')).toBe('primeira')
+    const second=await start('Segunda','edit',goal('segunda'))
+    const dispute=(target:Target)=>a.state.store.events(0).findLast(e=>e.kind==='assignment.conflict' && e.target.sessionId===target.sessionId)!
+    expect(dispute(second).payload.blockers).toMatchObject([{target:first,tree:{id:tree.id}}])
+    a.reopen()
+    await expect(chatsFor(a.state.store).reconnect(second)).rejects.toThrow(/indisponível|bloqueada/)
+    await expect(a.run('chat.send',second,{text:goal('antes')})).rejects.toThrow()
+    expect(readFileSync(file,'utf8')).toBe('primeira')
+    await a.run('assignment.decide',second,{decision:'deny',token:dispute(second).payload.token})
+    expect(chatsFor(a.state.store).session(second).thread_id).toBeNull()
+    const review=await start('Revisora','read',goal('revisão'))
+    const thread=chatsFor(a.state.store).session(review).thread_id
+    await a.run('assignment.promote',review)
+    await a.run('chat.send',review,{text:goal('durante')})
+    expect(readFileSync(file,'utf8')).toBe('primeira')
+    a.reopen()
+    await a.run('assignment.decide',review,{decision:'allow',token:dispute(review).payload.token})
+    await a.run('chat.send',review,{text:goal('autorizada')})
+    await expect.poll(()=>readFileSync(file,'utf8')).toBe('autorizada')
+    expect(chatsFor(a.state.store).session(review).thread_id).toBe(thread)
+    await a.run('assignment.end',review)
+    await expect(chatsFor(a.state.store).reconnect(review)).rejects.toThrow()
+  } finally {a.close()}
+})
