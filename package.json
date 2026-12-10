@@ -25,7 +25,8 @@
     "test:live": "node tests/live/run.mjs",
     "setup:browser": "playwright install --with-deps chromium",
     "prepackage:local": "npm run build",
-    "package:local": "node apps/desktop/packaging/package.mjs"
+    "package:local": "node apps/desktop/packaging/package.mjs",
+    "installer": "npm run package:local && node apps/desktop/packaging/installer.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

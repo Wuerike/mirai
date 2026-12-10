@@ -1,0 +1,90 @@
+name: Distribuir instaladores
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirai-release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Conferir versão
+        id: version
+        shell: bash
+        run: |
+          tag="v$(node -p 'require("./package.json").version')"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_REF" != "refs/heads/main" && "$GITHUB_REF" != "refs/tags/$tag" ]]; then
+            echo "Escolha main ou a tag $tag." >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  check:
+    uses: ./.github/workflows/ci.yml
+
+  installer:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-2022, asset: windows-x64.exe }
+          - { runner: ubuntu-24.04, asset: linux-x64.deb }
+          - { runner: macos-15, asset: macos-arm64.pkg }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.21.0
+          cache: npm
+      - run: npm ci
+      - run: npm run installer
+      - uses: actions/upload-artifact@v6
+        with:
+          name: mirai-${{ matrix.asset }}
+          path: dist/installers/Mirai-*-${{ matrix.asset }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    needs: [version, check, installer]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with:
+          path: dist/installers
+          pattern: mirai-*
+          merge-multiple: true
+      - name: Publicar no GitHub Releases
+        working-directory: dist/installers
+        shell: bash
+        run: |
+          cp ../../scripts/install/install.{sh,ps1} .
+          files=("Mirai-${TAG#v}-windows-x64.exe" "Mirai-${TAG#v}-linux-x64.deb" "Mirai-${TAG#v}-macos-arm64.pkg" install.sh install.ps1)
+          sha256sum "${files[@]}" > SHA256SUMS
+          if git ls-remote --exit-code origin "refs/tags/$TAG" > /dev/null; then
+            git fetch origin "refs/tags/$TAG"
+            test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$GITHUB_SHA"
+          fi
+          gh release create "$TAG" "${files[@]}" SHA256SUMS --target "$GITHUB_SHA" --title "Mirai $TAG" --generate-notes

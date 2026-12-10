@@ -1,0 +1,26 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+
+const { platform, arch } = process
+const { version } = JSON.parse(readFileSync('package.json', 'utf8'))
+const product = resolve('dist/packages', `Mirai-${platform}-${arch}`)
+const output = resolve('dist/installers')
+const recipes = resolve('apps/desktop/packaging/installers')
+mkdirSync(output, { recursive: true })
+const run = (tool, args) => execFileSync(tool, args, { stdio: 'inherit' })
+
+if (platform === 'win32' && arch === 'x64') {
+  const compiler = join(process.env['ProgramFiles(x86)'], 'Inno Setup 6', 'ISCC.exe')
+  run(existsSync(compiler) ? compiler : 'ISCC.exe', [
+    '/DAppVersion=' + version, '/DSourceDir=' + product, '/DOutputDir=' + output,
+    join(recipes, 'windows.iss'),
+  ])
+} else if (platform === 'darwin' && arch === 'arm64') {
+  run('productbuild', ['--component', join(product, 'Mirai.app'), '/Applications',
+    '--version', version, join(output, `Mirai-${version}-macos-arm64.pkg`)])
+} else if (platform === 'linux' && arch === 'x64') {
+  run('sh', [join(recipes, 'linux.sh'), product, output, version])
+} else {
+  throw Error(`Sem instalador para ${platform} ${arch}`)
+}
