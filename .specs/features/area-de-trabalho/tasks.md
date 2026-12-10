@@ -189,8 +189,8 @@ T26 → T27
 
 **Done when**:
 
-- [ ] Aplicar o padrão na criação direta de principal, global e adicional. Mostrar o modo efetivo e permitir escolher outro inclusive na criação delegada pela principal.
-- [ ] Comprovar 4 critérios identificados acima e passar o gate com testes realmente selecionados.
+- [x] Aplicar o padrão na criação direta de principal, global e adicional. Mostrar o modo efetivo e permitir escolher outro inclusive na criação delegada pela principal.
+- [x] Comprovar 4 critérios identificados acima e passar o gate com testes realmente selecionados.
 
 ### T6: Comprovar o CSV pelos dois provedores
 

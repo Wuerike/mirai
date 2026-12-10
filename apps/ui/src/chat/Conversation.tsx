@@ -1,4 +1,5 @@
-import { SessionDefaultsContext, useSessionProvider } from '../sessions/defaults'
+import { AccessModePicker,modeLabels } from '../sessions/AccessModePicker'
+import { SessionDefaultsContext, useSessionAccessMode, useSessionProvider } from '../sessions/defaults'
 import { useContext, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { command, isRecord, type Event, type Target } from '@mirai/contracts'
 import { ProviderPicker, providerLabel } from '../sessions/ProviderPicker'
@@ -16,6 +17,7 @@ export function Conversation({ session, connected, archived, previousMessages }:
     if (session.messages.length && history.current && follow.current) history.current.scrollTop = history.current.scrollHeight
   }, [session.messages.length])
   const job=session.assignment
+  const effectiveMode=job && (job.state!=='active' || job.intent!=='edit') ? 'read-only' : session.accessMode
   const available=!job || job.state==='active' || (job.intent==='read' && job.state==='blocked')
   const question = session.question
   const questions = Array.isArray(question?.payload.questions) ? question.payload.questions.filter(isRecord) : []
@@ -64,7 +66,7 @@ export function Conversation({ session, connected, archived, previousMessages }:
       </label>) : <div className="draft-label"><label htmlFor="chat-message">Mensagem</label><textarea id="chat-message" required rows={2} placeholder="Escreva uma mensagem…" value={draft} onChange={e => setDraft(e.target.value)}/></div>}
       {session.status && <span role="status">{session.status}</span>}
       {error && <p role="alert">{error}</p>}
-      <div className="composer-actions"><span><Icon name="terminal"/>{providerLabel(session.provider)}</span>
+      <div className="composer-actions"><span><Icon name="terminal"/>{providerLabel(session.provider)} · <output aria-label="Modo de acesso da sessão">{modeLabels[effectiveMode]}</output></span>
       <button type="submit" disabled={!connected || busy || !available || (questions.length ? questions.some(q => !answers[String(q.id)]?.trim()) : !draft.trim())}>
         {question ? 'Responder' : 'Enviar'}<Icon name="send"/>
       </button></div>
@@ -75,6 +77,7 @@ export function Conversation({ session, connected, archived, previousMessages }:
 export function OpenChat({ environments, onOpen }: {
   environments: {id:string; label:string; connected?:boolean}[]; onOpen: (target: Target) => void
 }) {
+  const [accessMode,setAccessMode]=useSessionAccessMode()
   const [provider,setProvider]=useSessionProvider()
   const [directory, setDirectory] = useState('')
   const defaults = useContext(SessionDefaultsContext)
@@ -88,7 +91,7 @@ export function OpenChat({ environments, onOpen }: {
     if (!selected || busy) return
     setBusy(true); setError('')
     try {
-      const result = await window.mirai!.command(command('chat.open', { environmentId: selected.id }, { cwd: directory,provider }))
+      const result = await window.mirai!.command(command('chat.open', { environmentId: selected.id }, { cwd: directory,provider,accessMode }))
       onOpen(result.target as Target)
     } catch (err) { setError(String(err)) } finally { setBusy(false) }
   }
@@ -96,6 +99,7 @@ export function OpenChat({ environments, onOpen }: {
     {available.length > 1 && <label>Ambiente<select value={selected?.id} onChange={e => choose(e.target.value)}>
       {available.map(env => <option key={env.id} value={env.id}>{env.label}</option>)}</select></label>}
     <ProviderPicker label="Provedor da principal" value={provider} onChange={setProvider}/>
+    <AccessModePicker label="Modo de acesso da principal" value={accessMode} onChange={setAccessMode}/>
     <label>Pasta do workspace<input required value={directory} placeholder="Caminho absoluto no ambiente"
       onChange={e => setDirectory(e.target.value)}/></label>
     <button type="submit" disabled={!selected || !directory.trim() || busy}>Abrir conversa principal</button>

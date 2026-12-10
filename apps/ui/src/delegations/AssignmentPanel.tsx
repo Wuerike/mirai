@@ -1,10 +1,12 @@
-import { useSessionProvider } from '../sessions/defaults'
+import { AccessModePicker } from '../sessions/AccessModePicker'
+import { useSessionAccessMode, useSessionProvider } from '../sessions/defaults'
 import { useState, type FormEvent } from 'react'
 import { command, isRecord, type Target } from '@mirai/contracts'
 import { ProviderPicker } from '../sessions/ProviderPicker'
 import type { Session } from '../navigation'
 
 export function NewAssignment({primary,tree,onOpen}:{primary:Target;tree?:{id:string;name:string};onOpen:(target:Target)=>void}) {
+  const [accessMode,setAccessMode]=useSessionAccessMode()
   const [provider,setProvider]=useSessionProvider()
   const [open,setOpen]=useState(false),[title,setTitle]=useState(''),[instruction,setInstruction]=useState('')
   const [intent,setIntent]=useState('read'),[busy,setBusy]=useState(false),[error,setError]=useState('')
@@ -13,7 +15,7 @@ export function NewAssignment({primary,tree,onOpen}:{primary:Target;tree?:{id:st
     if (busy) return
     setBusy(true);setError('')
     try {
-      const result=await window.mirai!.command(command('assignment.start',primary,{title,instruction,intent,provider,worktreeIds:tree ? [tree.id] : []}))
+      const result=await window.mirai!.command(command('assignment.start',primary,{title,instruction,intent,provider,accessMode,worktreeIds:tree ? [tree.id] : []}))
       setOpen(false);setTitle('');setInstruction('');onOpen(result.target as Target)
     } catch(err) {setError(String(err))} finally {setBusy(false)}
   }
@@ -22,11 +24,12 @@ export function NewAssignment({primary,tree,onOpen}:{primary:Target;tree?:{id:st
     <label>Nome da sessão<input value={title} required onChange={e=>setTitle(e.target.value)}/></label>
     <label>Tarefa<textarea value={instruction} required onChange={e=>setInstruction(e.target.value)}/></label>
     <ProviderPicker label="Provedor da adicional" value={provider} onChange={setProvider}/>
+    <AccessModePicker label="Modo de acesso da adicional" value={accessMode} onChange={setAccessMode}/>
     <label>Intenção<select value={intent} onChange={e=>setIntent(e.target.value)}><option value="read">Revisão</option><option value="edit">Edição</option></select></label>
     <button type="submit" disabled={busy || !title.trim() || !instruction.trim()}>Iniciar adicional</button>
     <button type="button" disabled={busy} onClick={()=>setOpen(false)}>Cancelar</button>
     {error && <p role="alert">{error}</p>}
-  </form> : <button type="button" onClick={()=>{setProvider(undefined);setOpen(true)}}>Nova adicional · {where}</button>
+  </form> : <button type="button" onClick={()=>{setProvider(undefined);setAccessMode(undefined);setOpen(true)}}>Nova adicional · {where}</button>
 }
 
 const labels:Record<string,string>={active:'Em andamento',blocked:'Aguarda decisão de edição',completed:'Concluída',cancelled:'Encerrada',declined:'Edição recusada'}
@@ -64,7 +67,7 @@ export function AssignmentPanel({session,onOpen,own=true,archived}:{archived?:bo
       <button type="button" disabled={busy} onClick={()=>void act('assignment.decide','allow')}>Autorizar segunda edição</button>
       <button type="button" disabled={busy} onClick={()=>void act('assignment.decide','deny')}>Recusar segunda edição</button>
     </div>}
-    {own && !archived && job.intent==='read' && job.state==='active' &&
+    {own && !archived && job.intent==='read' && job.state==='active' && session.accessMode!=='read-only' &&
       <button type="button" disabled={busy} onClick={()=>void act('assignment.promote')}>Permitir edição</button>}
     {own && ['active','blocked'].includes(job.state) &&
       <button type="button" disabled={busy} onClick={()=>void act('assignment.end')}>Encerrar atribuição</button>}

@@ -1,4 +1,4 @@
-import { command, type Command, type Target } from '@mirai/contracts'
+import { accessModes, command, type Command, type Target } from '@mirai/contracts'
 import { type Chats, type ChatSession, textField } from '../sessions/delegate'
 import { archived } from '../lifecycle/archive'
 import { requestEdit, releaseAccess } from './writeAccess'
@@ -11,7 +11,7 @@ export const assignmentTools = [
   {type:'function',name:'mirai_delegate',description:'Delegate a task within this workspace. Select read (review) or edit and ready worktree IDs from mirai_worktrees. No IDs means the activity root.',
     inputSchema:{type:'object',additionalProperties:false,required:['title','instruction'],properties:{
       provider:{type:'string',enum:['codex','claude'],description:'Provider for this additional session. Defaults to the primary provider.'},
-      title:{type:'string'},instruction:{type:'string'},intent:{type:'string',enum:['read','edit']},
+      accessMode:{type:'string',enum:[...accessModes]},title:{type:'string'},instruction:{type:'string'},intent:{type:'string',enum:['read','edit']},
       worktreeIds:{type:'array',items:{type:'string'}},
     }}},
   {type:'function',name:'mirai_worktrees',description:'List ready worktrees in this workspace with their names, paths and IDs.',

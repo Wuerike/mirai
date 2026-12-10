@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, useState, type FormEvent } from 'react'
 import { command, type Target } from '@mirai/contracts'
+import { AccessModePicker } from './AccessModePicker'
 import { ProviderPicker } from './ProviderPicker'
 import { SessionDefaultsContext, storeSessionDefaults, type SessionDefaults } from './defaults'
 
@@ -12,13 +13,14 @@ export function SessionDialog({environments, action, close}: {
 }) {
   const setup = action.kind === 'settings'
   const defaults = useContext(SessionDefaultsContext)
+  const [accessMode,setAccessMode]=useState(defaults.accessMode)
   const [provider, setProvider] = useState(defaults.provider)
   const firstAvailable = environments.find(env => env.connected)?.id ?? ''
   const [environmentId, setEnvironment] = useState(defaults.environmentId || (setup ? '' : firstAvailable))
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
-  const attempt = useRef<{environmentId: string; provider: string; id: string} | undefined>(undefined)
+  const attempt = useRef<{environmentId: string; provider: string; accessMode:string; id: string} | undefined>(undefined)
   const selected = environments.find(env => env.id === environmentId)
   const title = setup ? 'Configurações do Mirai' : 'Nova global'
 
@@ -35,15 +37,15 @@ export function SessionDialog({environments, action, close}: {
     setBusy(true)
     try {
       if (action.kind === 'settings') {
-        const value = {environmentId, provider}
+        const value = {environmentId, provider, accessMode}
         storeSessionDefaults(value)
         action.onSave(value)
       } else {
         if (!selected?.connected) return
-        if (attempt.current?.environmentId !== environmentId || attempt.current.provider !== provider) {
-          attempt.current = {environmentId, provider, id: crypto.randomUUID()}
+        if (attempt.current?.environmentId !== environmentId || attempt.current.provider !== provider || attempt.current.accessMode !== accessMode) {
+          attempt.current = {environmentId, provider, accessMode, id: crypto.randomUUID()}
         }
-        const result = await window.mirai!.command(command('global.open', {environmentId}, {provider}, attempt.current.id))
+        const result = await window.mirai!.command(command('global.open', {environmentId}, {provider,accessMode}, attempt.current.id))
         action.onOpen(result.target as Target)
       }
       close()
@@ -65,6 +67,7 @@ export function SessionDialog({environments, action, close}: {
           </option>)}
         </select></label>
         <ProviderPicker label={setup ? 'Provedor padrão' : 'Provedor'} value={provider} onChange={setProvider}/>
+        <AccessModePicker label={setup ? 'Modo de acesso padrão' : 'Modo de acesso'} value={accessMode} onChange={setAccessMode}/>
       </fieldset>
       {!setup && !selected?.connected && <p role="status">Escolha um ambiente conectado para abrir a conversa.</p>}
       {error && <p role="alert">{error}</p>}

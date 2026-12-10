@@ -1,7 +1,8 @@
+import { type AccessMode, accessModes } from '@mirai/contracts'
 import { createContext, useContext, useState } from 'react'
 
-export interface SessionDefaults { provider: string; environmentId: string }
-const initialDefaults: SessionDefaults = {provider: 'codex', environmentId: ''}
+export interface SessionDefaults { accessMode:AccessMode; provider: string; environmentId: string }
+const initialDefaults: SessionDefaults = {accessMode:'workspace-write', provider: 'codex', environmentId: ''}
 const storageKey = 'mirai.sessionDefaults.v1'
 export const SessionDefaultsContext = createContext(initialDefaults)
 
@@ -10,6 +11,7 @@ export function readSessionDefaults(): SessionDefaults {
     const value = JSON.parse(localStorage.getItem(storageKey) ?? 'null')
     return {
       provider: value?.provider === 'claude' ? 'claude' : 'codex',
+      accessMode: accessModes.find(mode=>mode===value?.accessMode) ?? initialDefaults.accessMode,
       environmentId: typeof value?.environmentId === 'string' ? value.environmentId : '',
     }
   } catch { return initialDefaults }
@@ -23,4 +25,10 @@ export function useSessionProvider() {
   const defaults = useContext(SessionDefaultsContext)
   const [override, setOverride] = useState<string>()
   return [override ?? defaults.provider, setOverride] as const
+}
+
+export function useSessionAccessMode() {
+  const defaults=useContext(SessionDefaultsContext)
+  const [override,setOverride]=useState<AccessMode>()
+  return [override ?? defaults.accessMode,setOverride] as const
 }

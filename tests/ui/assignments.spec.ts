@@ -20,10 +20,11 @@ async function activity(page:Page,d:DesktopFixture) {
   }
   return {root:String(created.path),tree,start}
 }
-async function create(page:Page,scope:string,title:string,intent:string,goal:string) {
+async function create(page:Page,scope:string,title:string,intent:string,goal:string,accessMode?:string) {
   await page.getByRole('button',{name:'Nova adicional · '+scope,exact:true}).click()
   const form=page.getByRole('form',{name:'Nova adicional em '+scope})
   await form.getByLabel('Nome da sessão').fill(title);await form.getByLabel('Tarefa').fill(goal)
+  if(accessMode) await form.getByLabel('Modo de acesso da adicional').selectOption(accessMode)
   await form.getByLabel('Intenção').selectOption(intent)
   await form.getByRole('button',{name:'Iniciar adicional',exact:true}).click()
   await expect(page.getByRole('heading',{name:title,exact:true})).toBeVisible()
@@ -124,4 +125,27 @@ test('DEL-11 recusar preserva somente a edição original',async({page,desktop})
   expect(desktop.store.sql.prepare('SELECT job FROM write_reservations').all()).toEqual([{job:a.original.delegationId}])
   expect(existsSync(a.file)).toBe(false)
   expect(desktop.store.events(0).some(e=>e.target.sessionId===a.second.sessionId && e.kind==='turn.started')).toBe(false)
+})
+
+test('WT5 AGENT-01.01 YOLO disponível na criação delegada',async({page,desktop})=>{
+  await activity(page,desktop)
+  await create(page,'API','Editar API','edit','Avaliar arquivos','full-access')
+  await expect(page.getByLabel('Modo de acesso da sessão')).toHaveText('Acesso total (YOLO)')
+  expect(desktop.store.events(0).findLast(e=>e.kind==='session.opened')?.payload).toMatchObject({role:'additional',accessMode:'full-access'})
+})
+
+test('WT5 AGENT-01.02 duas delegadas em YOLO mostram conflito',async({page,desktop})=>{
+  const a=await activity(page,desktop)
+  await create(page,'API','Primeira YOLO','edit','Editar rota','full-access')
+  const goal='native-write '+JSON.stringify({path:'concorrente.txt',content:'autorizada'})
+  await create(page,'API','Segunda YOLO','edit',goal,'full-access')
+  const panel=page.getByRole('region',{name:'Atribuição Segunda YOLO'})
+  await expect(panel.getByRole('heading',{name:'Conflito de edição'})).toBeVisible()
+  await expect(panel).toContainText('API · Primeira YOLO · Editar rota')
+  await expect(panel).toContainText(goal)
+  const file=join(a.tree.path,'concorrente.txt')
+  expect(existsSync(file)).toBe(false)
+  await panel.getByRole('button',{name:'Autorizar segunda edição'}).click()
+  await expect.poll(()=>existsSync(file)&&readFileSync(file,'utf8')).toBe('autorizada')
+  expect(desktop.store.events(0).filter(e=>e.kind==='session.opened' && e.payload.role==='additional').map(e=>e.payload.accessMode)).toEqual(['full-access','full-access'])
 })

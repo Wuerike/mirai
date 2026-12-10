@@ -1,7 +1,8 @@
-import { useSessionProvider } from '../sessions/defaults'
+import { AccessModePicker } from '../sessions/AccessModePicker'
+import { useSessionAccessMode, useSessionProvider } from '../sessions/defaults'
 import { Icon } from '../Icon'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { command, type Event, type Target } from '@mirai/contracts'
+import { command, type AccessMode, type Event, type Target } from '@mirai/contracts'
 import { ProviderPicker } from '../sessions/ProviderPicker'
 import { invoke, ProjectPicker, type Selection, useCatalog } from '../projects/Catalog'
 
@@ -38,14 +39,16 @@ interface WorkspaceFormProps {
 
 export function WorkspaceForm(props: WorkspaceFormProps) {
   const [title, setTitle] = useState('')
+  const [accessMode,setAccessMode]=useSessionAccessMode()
   const [provider, setProvider] = useSessionProvider()
   const focusEnvironment = useRef(false)
   return <ActivityForm key={props.environmentId} {...props} title={title} setTitle={setTitle}
-    provider={provider} setProvider={setProvider} focusEnvironment={focusEnvironment}/>
+    accessMode={accessMode} setAccessMode={setAccessMode} provider={provider} setProvider={setProvider} focusEnvironment={focusEnvironment}/>
 }
 
-function ActivityForm({environmentId, environments, onEnvironment, activities, onOpen, title, setTitle, provider, setProvider, focusEnvironment}: WorkspaceFormProps & {
+function ActivityForm({environmentId, environments, onEnvironment, activities, onOpen, title, setTitle, provider, setProvider, accessMode,setAccessMode, focusEnvironment}: WorkspaceFormProps & {
   title: string; setTitle: (title: string) => void
+  accessMode:AccessMode; setAccessMode:(mode:AccessMode)=>void
   provider: string; setProvider: (provider: string) => void
   focusEnvironment: {current: boolean}
 }) {
@@ -72,11 +75,11 @@ function ActivityForm({environmentId, environments, onEnvironment, activities, o
   async function submit(e:FormEvent) {
     e.preventDefault()
     if (busy || !title.trim() || preview.title !== title) return
-    const key = JSON.stringify([environmentId,title,selection,provider])
+    const key = JSON.stringify([environmentId,title,selection,provider,accessMode])
     if (previous.current?.key !== key) previous.current = {key,id:crypto.randomUUID()}
     setBusy(true)
     try {
-      const r = await window.mirai!.command(command('workspace.create',{environmentId},{title,selection,provider},previous.current.id))
+      const r = await window.mirai!.command(command('workspace.create',{environmentId},{title,selection,provider,accessMode},previous.current.id))
       onOpen(r.target as Target)
     } catch(err) {setError(String(err))} finally {setBusy(false)}
   }
@@ -88,6 +91,7 @@ function ActivityForm({environmentId, environments, onEnvironment, activities, o
     </select></label>}
     <div className="activity-session-fields">
       <ProviderPicker label="Provedor da principal" value={provider} onChange={setProvider}/>
+      <AccessModePicker label="Modo de acesso da principal" value={accessMode} onChange={setAccessMode}/>
       {environments.length > 1 && <label>Ambiente<select value={environmentId} disabled={busy}
         ref={element => {
           if (element && focusEnvironment.current) { element.focus(); focusEnvironment.current = false }

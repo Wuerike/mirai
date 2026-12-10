@@ -1,4 +1,4 @@
-import { command, type Command, type Data, type Target } from '@mirai/contracts'
+import { accessModes, command, type Command, type Data, type Target } from '@mirai/contracts'
 import { catalog } from '../projects/catalog'
 import { groups, applyGroup } from '../projects/groups'
 import type { Chats, ChatSession } from '../sessions/delegate'
@@ -9,7 +9,7 @@ export const globalTools = [
     inputSchema:{type:'object',properties:{},additionalProperties:false} },
   { type:'function',name:'mirai_create_workspace',description:'Create an activity with registered projects and base references from mirai_catalog. Include objective and relevant context only when the person requested work.',
     inputSchema:{type:'object',required:['title','selection'],additionalProperties:false,properties:{
-      title:{type:'string'},provider:{type:'string',enum:['codex','claude']},objective:{type:'string'},context:{type:'string'},selection:{type:'array',items:{
+      accessMode:{type:'string',enum:[...accessModes]},title:{type:'string'},provider:{type:'string',enum:['codex','claude']},objective:{type:'string'},context:{type:'string'},selection:{type:'array',items:{
         type:'object',required:['projectId','reference'],properties:{projectId:{type:'string'},reference:{type:'string'}},additionalProperties:false}},
     }} },
 ]
