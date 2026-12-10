@@ -1,0 +1,261 @@
+{
+  "schema": 1,
+  "promote_threshold": 2,
+  "window_days": 45,
+  "quarantine_threshold": 2,
+  "next_id": 15,
+  "lessons": [
+    {
+      "id": "L-001",
+      "key": "ac_gap::vincule entregas sem tentativa a sessao estavel e resolva a conversa ao despachar apos um reset",
+      "text": "Vincule entregas sem tentativa à sessão estável e resolva a conversa ao despachar após um reset.",
+      "signal": "ac_gap",
+      "scope": "entregas",
+      "status": "candidate",
+      "features": [
+        "mirai"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C3 (entregas)"
+      ],
+      "created": "2026-12-10T08:13:10Z",
+      "last_seen": "2026-12-10T08:13:10Z"
+    },
+    {
+      "id": "L-002",
+      "key": "ac_gap::na conferencia de envio incerto mantenha o historico do destinatario original e valide o alvo de qualquer reenvio autorizado",
+      "text": "Na conferência de envio incerto, mantenha o histórico do destinatário original e valide o alvo de qualquer reenvio autorizado.",
+      "signal": "ac_gap",
+      "scope": "entregas",
+      "status": "candidate",
+      "features": [
+        "mirai"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C6 (entregas)"
+      ],
+      "created": "2026-12-10T08:13:11Z",
+      "last_seen": "2026-12-10T08:13:11Z"
+    },
+    {
+      "id": "L-003",
+      "key": "ac_gap::ao testar fallback git inclua head de um clone sem remoto em uma branch com nome proprio",
+      "text": "Ao testar fallback Git, inclua HEAD de um clone sem remoto em uma branch com nome próprio.",
+      "signal": "ac_gap",
+      "scope": "worktrees",
+      "status": "candidate",
+      "features": [
+        "mirai"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C30 (worktrees)"
+      ],
+      "created": "2026-12-10T08:13:11Z",
+      "last_seen": "2026-12-10T08:13:11Z"
+    },
+    {
+      "id": "L-004",
+      "key": "weak_test::para provar a base escolhida de um checkout use commits e conteudos diferentes nas referencias candidatas",
+      "text": "Para provar a base escolhida de um checkout, use commits e conteúdos diferentes nas referências candidatas.",
+      "signal": "weak_test",
+      "scope": "worktrees",
+      "status": "candidate",
+      "features": [
+        "mirai"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C19 (worktrees)"
+      ],
+      "created": "2026-12-10T08:13:11Z",
+      "last_seen": "2026-12-10T08:13:11Z"
+    },
+    {
+      "id": "L-005",
+      "key": "weak_test::exercite a transicao para pronta com um manifesto completo e confira todos os arquivos obrigatorios no checkout",
+      "text": "Exercite a transição para Pronta com um manifesto completo e confira todos os arquivos obrigatórios no checkout.",
+      "signal": "weak_test",
+      "scope": "worktrees",
+      "status": "candidate",
+      "features": [
+        "mirai"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C35 (worktrees)"
+      ],
+      "created": "2026-12-10T08:13:11Z",
+      "last_seen": "2026-12-10T08:13:11Z"
+    },
+    {
+      "id": "L-006",
+      "key": "weak_test::comprove que um projeto pronto continua utilizavel abrindo e gravando seu arquivo pela interface",
+      "text": "Comprove que um projeto pronto continua utilizável abrindo e gravando seu arquivo pela interface.",
+      "signal": "weak_test",
+      "scope": "interface",
+      "status": "candidate",
+      "features": [
+        "mirai"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C37 (interface)"
+      ],
+      "created": "2026-12-10T08:13:11Z",
+      "last_seen": "2026-12-10T08:13:11Z"
+    },
+    {
+      "id": "L-007",
+      "key": "weak_test::exercite o catalogo pela ferramenta da conversa global e a raiz padrao em um diretorio pessoal temporario",
+      "text": "Exercite o catálogo pela ferramenta da conversa global e a raiz padrão em um diretório pessoal temporário.",
+      "signal": "weak_test",
+      "scope": "globais",
+      "status": "candidate",
+      "features": [
+        "mirai"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C40 (globais)"
+      ],
+      "created": "2026-12-10T08:13:11Z",
+      "last_seen": "2026-12-10T08:13:11Z"
+    },
+    {
+      "id": "L-008",
+      "key": "weak_test::reinicie o servico e o cliente ao provar a retomada dos historicos de conversas globais",
+      "text": "Reinicie o serviço e o cliente ao provar a retomada dos históricos de conversas globais.",
+      "signal": "weak_test",
+      "scope": "globais",
+      "status": "candidate",
+      "features": [
+        "mirai"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C45 (globais)"
+      ],
+      "created": "2026-12-10T08:13:11Z",
+      "last_seen": "2026-12-10T08:13:11Z"
+    },
+    {
+      "id": "L-009",
+      "key": "weak_test::exercite a mesma tentativa de escrita antes durante e depois da promocao de uma revisora",
+      "text": "Exercite a mesma tentativa de escrita antes, durante e depois da promoção de uma revisora.",
+      "signal": "weak_test",
+      "scope": "delegações",
+      "status": "candidate",
+      "features": [
+        "mirai"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C52 (delegações)"
+      ],
+      "created": "2026-12-10T08:13:11Z",
+      "last_seen": "2026-12-10T08:13:11Z"
+    },
+    {
+      "id": "L-010",
+      "key": "weak_test::confira a autorizacao completa das tarefas e worktrees conflitantes e a ordem entre o aceite e a primeira escrita",
+      "text": "Confira a autorização completa das tarefas e worktrees conflitantes e a ordem entre o aceite e a primeira escrita.",
+      "signal": "weak_test",
+      "scope": "delegações",
+      "status": "candidate",
+      "features": [
+        "mirai"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C55 (delegações)"
+      ],
+      "created": "2026-12-10T08:13:11Z",
+      "last_seen": "2026-12-10T08:13:11Z"
+    },
+    {
+      "id": "L-011",
+      "key": "weak_test::depois de escolher o provedor na interface confira o destinatario da mensagem e a resposta no transporte do adaptador",
+      "text": "Depois de escolher o provedor na interface, confira o destinatário da mensagem e a resposta no transporte do adaptador.",
+      "signal": "weak_test",
+      "scope": "provedores",
+      "status": "candidate",
+      "features": [
+        "mirai"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C61 (provedores)"
+      ],
+      "created": "2026-12-10T08:13:11Z",
+      "last_seen": "2026-12-10T08:13:11Z"
+    },
+    {
+      "id": "L-012",
+      "key": "weak_test::ao reabrir uma memoria aprovada confira a identidade e o estado da atividade a que ela pertence",
+      "text": "Ao reabrir uma memória aprovada, confira a identidade e o estado da atividade a que ela pertence.",
+      "signal": "weak_test",
+      "scope": "memória",
+      "status": "candidate",
+      "features": [
+        "mirai"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C68 (memória)"
+      ],
+      "created": "2026-12-10T08:13:11Z",
+      "last_seen": "2026-12-10T08:13:11Z"
+    },
+    {
+      "id": "L-013",
+      "key": "weak_test::exercite a acao de limpeza e confira os arquivos no disco enquanto uma memoria aguarda revisao",
+      "text": "Exercite a ação de limpeza e confira os arquivos no disco enquanto uma memória aguarda revisão.",
+      "signal": "weak_test",
+      "scope": "limpeza",
+      "status": "candidate",
+      "features": [
+        "mirai"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C70 (limpeza)"
+      ],
+      "created": "2026-12-10T08:13:11Z",
+      "last_seen": "2026-12-10T08:13:11Z"
+    },
+    {
+      "id": "L-014",
+      "key": "weak_test::registre o impedimento de uma limpeza agendada e teste ciclos repetidos que encontram o mesmo bloqueio",
+      "text": "Registre o impedimento de uma limpeza agendada e teste ciclos repetidos que encontram o mesmo bloqueio.",
+      "signal": "weak_test",
+      "scope": "limpeza",
+      "status": "candidate",
+      "features": [
+        "mirai"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C72 (limpeza)"
+      ],
+      "created": "2026-12-10T08:13:11Z",
+      "last_seen": "2026-12-10T08:13:11Z"
+    }
+  ]
+}
