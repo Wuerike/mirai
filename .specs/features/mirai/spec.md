@@ -230,8 +230,8 @@ Cada ID corresponde ao critério numerado na história indicada. P1 identifica o
 | PROJ-03 | Projetos e grupos | 3 | Implementado e verificado localmente |
 | PROJ-04 | Projetos e grupos | 4 | Implementado e verificado localmente |
 | WS-01 | Atividades, arquivos e retomada | 1 | In Tasks |
-| WS-02 | Atividades, arquivos e retomada | 2 | In Tasks |
-| WS-03 | Atividades, arquivos e retomada | 3 | In Tasks |
+| WS-02 | Atividades, arquivos e retomada | 2 | Implementado e verificado localmente |
+| WS-03 | Atividades, arquivos e retomada | 3 | Implementado e verificado localmente |
 | WS-04 | Atividades, arquivos e retomada | 4 | In Tasks |
 | WS-05 | Atividades, arquivos e retomada | 5 | In Tasks |
 | WS-06 | Atividades, arquivos e retomada | 6 | In Tasks |

@@ -428,8 +428,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Conferir prévia e reserva com títulos acentuados, vazios após conversão e longos. Disputar o mesmo caminho, respeitando sufixo e limite de 64 caracteres.
-- [ ] Passam pelo menos 2 testes específicos deste componente, incluindo WS-02, WS-03.
+- [x] Conferir prévia e reserva com títulos acentuados, vazios após conversão e longos. Disputar o mesmo caminho, respeitando sufixo e limite de 64 caracteres.
+- [x] Passam pelo menos 2 testes específicos deste componente, incluindo WS-02, WS-03.
 
 ### T17: Criar a atividade com a seleção confirmada
 
