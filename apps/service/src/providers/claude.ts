@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { PassThrough } from 'node:stream'
-import type { query, getSessionMessages, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { query, getSessionInfo, getSessionMessages, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import { isRecord, type AccessMode, type Data } from '@mirai/contracts'
 import { nativeTools } from '../environment/native'
@@ -17,7 +17,7 @@ export interface ProviderEvent {
   args?: Data
 }
 
-export type ClaudeTransport = {query:typeof query;getSessionMessages:typeof getSessionMessages}
+export type ClaudeTransport = {query:typeof query;getSessionMessages:typeof getSessionMessages;getSessionInfo:typeof getSessionInfo}
 export class Claude {
   private thread=''
   private active?: {id:string; accepted:()=>void; reject:(err:Error)=>void;finished:Promise<void>;finish:()=>void}
@@ -49,8 +49,9 @@ export class Claude {
     const fullAccess=!this.restricted && this.accessMode==='full-access'
     const mode=fullAccess ? 'bypassPermissions' : 'dontAsk'
     const native=this.restricted ? [] : ['Read','Glob','Grep']
+    const resume=id && await this.sdk.getSessionInfo(id) ? id : undefined
     this.process=this.sdk.query({prompt:this.stream as AsyncIterable<SDKUserMessage>,options:{
-      cwd:environment.cwd(this.cwd),...(id ? {resume:id} : {sessionId:this.thread}),systemPrompt:instructions,
+      cwd:environment.cwd(this.cwd),...(resume ? {resume} : {sessionId:this.thread}),systemPrompt:instructions,
       pathToClaudeCodeExecutable:environment.claude,tools:fullAccess ? {type:'preset',preset:'claude_code'} : native,strictMcpConfig:true,settingSources:[],skills:[],
       settings:{disableAllHooks:true},plugins:[],verbatimPrompts:true,permissionMode:mode,allowDangerouslySkipPermissions:fullAccess,
       allowedTools:[...native,...tools.map(t=>'mcp__mirai__'+t.name)],
