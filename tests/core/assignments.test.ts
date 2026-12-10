@@ -57,3 +57,28 @@ test('DEL-12 conserva resultado na delegação após reset',async()=>{
     expect(a.state.store.events(0).findLast(e=>e.kind==='assignment.updated')?.payload.state).toBe('completed')
   } finally {a.close()}
 })
+
+import { pendingQuestion } from '../../apps/service/src/delegations/questions'
+
+test('DEL-05 encaminha à mesma sessão da resposta direta',async()=>{
+  const a=await activity(0)
+  try {
+    const child=await a.start('Dúvida','read',[],'pergunta do contrato')
+    const other=await a.start('Observadora','read',[],'Observar')
+    await expect.poll(()=>pendingQuestion(a.state.store,child.conversationId!)?.questions).toMatchObject([{question:'Qual o dado?'}])
+    a.reopen()
+    expect(pendingQuestion(a.state.store,child.conversationId!)?.requestId).toBe('question')
+    await a.run('chat.answer',child,{requestId:'question',text:'orientação direta'})
+    expect(pendingQuestion(a.state.store,child.conversationId!)).toBeUndefined()
+    await a.run('chat.send',child,{text:'pergunta do contrato'})
+    await expect.poll(()=>pendingQuestion(a.state.store,child.conversationId!)?.requestId).toBe('question')
+    const foreign=(await a.run('workspace.create',{environmentId:'test'},{title:'Outra',selection:[]})).target as Target
+    await expect(a.run('assignment.forward',foreign,{delegationId:child.delegationId,text:'intrusa'})).rejects.toThrow(/outra principal/)
+    await a.run('chat.send',a.target,{text:'encaminhar '+JSON.stringify({delegationId:child.delegationId,text:'orientação encaminhada'})})
+    await expect.poll(()=>a.state.store.events(0).filter(e=>e.kind==='chat.answered' && e.target.sessionId===child.sessionId)).toHaveLength(2)
+    const answers=a.state.store.events(0).filter(e=>e.kind==='chat.message' && e.payload.role==='user' && String(e.payload.text).startsWith('orientação'))
+    expect(answers.map(e=>[e.target,e.payload.text])).toEqual([[child,'orientação direta'],[child,'orientação encaminhada']])
+    await expect.poll(()=>a.state.store.events(0).find(e=>e.kind==='delivery.queued' && e.target.sessionId===child.sessionId)?.payload.text).toBe('orientação encaminhada')
+    expect(a.state.store.events(0).filter(e=>e.target.sessionId===other.sessionId && e.kind==='chat.answered')).toEqual([])
+  } finally {a.close()}
+})

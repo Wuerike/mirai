@@ -40,7 +40,7 @@ export function projectSessions(events: Event[]): Session[] {
     }
     if (event.kind === 'chat.message') session.messages.push(event)
     if (event.kind === 'chat.question') session.question = event
-    if (event.kind === 'chat.answered' || event.kind === 'provider.disconnected') session.question = undefined
+    if (event.kind === 'chat.answered' && event.payload.requestId === session.question?.payload.requestId) session.question = undefined
     if (event.kind === 'turn.started') session.status = 'Em andamento'
     if (event.kind === 'turn.completed') session.status = event.payload.status === 'completed' ? undefined : String(event.payload.text ?? event.payload.status)
     if (!session.intervention && (event.kind === 'chat.failed' || event.kind === 'provider.disconnected')) session.status = String(event.payload.text)

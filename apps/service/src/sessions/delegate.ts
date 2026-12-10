@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { isAbsolute } from 'node:path'
 import { realpathSync, statSync } from 'node:fs'
 import { command, type Command, type Data, type Target } from '@mirai/contracts'
+import { askTool, forwardTool, pendingTool, questionsFor, initQuestions, recordQuestion, resolveQuestion, pendingQuestion, forwardGuidance } from '../delegations/questions'
 import { assignmentTools, completeAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
 import { globalTool, globalTools } from '../globals/createWorkspace'
 import { Codex, type ProviderEvent } from '../providers/codex'
@@ -36,6 +37,7 @@ export class Chats {
       id TEXT PRIMARY KEY, workspace TEXT NOT NULL, conversation TEXT NOT NULL UNIQUE, cwd TEXT NOT NULL,
       title TEXT NOT NULL, role TEXT NOT NULL, parent TEXT REFERENCES chat_sessions(id), delegation TEXT UNIQUE, thread_id TEXT
     )`)
+    initQuestions(store)
     initAssignments(store)
     initRestore(store)
     this.deliveries = new Deliveries(store, (target, action) => this.serial(target, async () => {
@@ -118,8 +120,8 @@ export class Chats {
     const hasPrevious = this.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=? LIMIT 1').get(session.id)
     const unused = !!session.thread_id && !this.store.sql.prepare(`SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=?
       AND (kind IN ('chat.message','chat.question','turn.started','turn.completed') OR kind LIKE 'delivery.%') LIMIT 1`).get(session.conversation)
-    const connection = app.open(session.thread_id ?? undefined, session.role === 'global' ? globalTools : session.parent ? [finishTool] : hasPrevious ? [...assignmentTools,historyTool] : assignmentTools,
-      session.role === 'global' ? 'You are an independent global conversation for this environment. Use mirai_catalog and mirai_create_workspace for activity creation.' : session.parent ? 'Use this chat for the delegated task. Ask the person directly here if needed. Once the task is complete, call mirai_result with the final result exactly once.' :
+    const connection = app.open(session.thread_id ?? undefined, session.role === 'global' ? globalTools : session.parent ? [finishTool,askTool] : [...assignmentTools,forwardTool,pendingTool,...(hasPrevious ? [historyTool] : [])],
+      session.role === 'global' ? 'You are an independent global conversation for this environment. Use mirai_catalog and mirai_create_workspace for activity creation.' : session.parent ? 'Use this chat for the delegated task. If you need the person to decide, call mirai_ask and end the turn until answered. Once the task is complete, call mirai_result with the final result exactly once.' :
         'You are the primary chat. Whenever asked to delegate, call mirai_delegate. End that turn after dispatch. A later turn brings the result.' + (hasPrevious ? ' Start from this conversation and workspace files. Only use mirai_history to consult earlier conversations after explicit permission. Never retrieve history through shell, provider storage, or another session.' : ''), unused)
       .then(thread => {
         if (this.closed) {app.close(); throw Error('Serviço encerrado')}
@@ -157,8 +159,7 @@ export class Chats {
     if (event.kind === 'compacted') this.store.append(req, 'thread.compacted', {})
     if (event.kind === 'question') {
       this.questions.set(session.id, event)
-      this.store.append(req, 'chat.question', { questions: event.questions, requestId: event.requestId })
-      for (const q of event.questions ?? []) this.store.append(req, 'chat.message', { role: 'assistant', text: q.question })
+      recordQuestion(this.store,req,event.requestId!,event.questions ?? [])
     }
     if (event.kind === 'tool' && event.requestId !== undefined) {
       const id = event.requestId
@@ -169,6 +170,13 @@ export class Chats {
 
   protected async tool(origin: ChatSession, event: ProviderEvent): Promise<string> {
     const args = event.args ?? {}
+    if (origin.parent && event.tool==='mirai_ask' && event.callId) {
+      recordQuestion(this.store,command('assignment.ask',this.target(origin)),event.callId,[{id:'answer',question:textField(args.question,'Pergunta')}])
+      return 'Pergunta registrada. Encerre o turno e aguarde a resposta.'
+    }
+    if (origin.role==='principal' && event.tool==='mirai_questions') return JSON.stringify(questionsFor(this,origin))
+    if (origin.role==='principal' && event.tool==='mirai_forward' && event.callId)
+      return JSON.stringify(await forwardGuidance(this,command('assignment.forward',this.target(origin),args,event.callId)))
     if (origin.role==='principal' && event.tool==='mirai_worktrees') return JSON.stringify(readyTrees(this,origin.workspace))
     if (origin.role === 'global') return globalTool(this,origin,String(event.tool),args,String(event.callId ?? ''))
     if (origin.role === 'principal' && event.tool === 'mirai_history') return previousMessages(this,origin)
@@ -210,11 +218,11 @@ export class Chats {
     const session = this.session(request.target)
     const text = textField(request.payload.text, 'Mensagem')
     const app = await this.connect(session)
-    const question = this.questions.get(session.id)
-    if (request.action === 'chat.answer' && (!question || request.payload.requestId !== question.requestId))
-      throw Error('Esta pergunta já foi encerrada. Confira a conversa antes de enviar outra mensagem.')
+    const question = pendingQuestion(this.store,session.conversation)
     let fresh = false
     const intent = this.store.once(request, () => {
+      if (request.action==='chat.answer' && (!question || request.payload.requestId!==question.requestId))
+        throw Error('Esta pergunta já foi encerrada. Confira a conversa antes de enviar outra mensagem.')
       fresh = true
       this.store.append(request, 'chat.message', { role: 'user', text })
       return { accepted: true }
@@ -225,9 +233,10 @@ export class Chats {
         const replies = request.payload.answers as Record<string,string> | undefined
         const answers = Object.fromEntries((question.questions ?? []).map(q =>
           [String(q.id), { answers: [textField(replies?.[String(q.id)] ?? text, 'Resposta')] }]))
-        app.answer(question.requestId, answers)
+        if (this.questions.get(session.id)?.requestId===question.requestId) app.answer(question.requestId, answers)
+        else await app.send(this.session(request.target).thread_id!,text,request.operationId)
         this.questions.delete(session.id)
-        this.store.append(request, 'chat.answered', { requestId: question.requestId })
+        resolveQuestion(this.store,request,question.requestId)
       } else await app.send(session.thread_id ?? this.session(request.target).thread_id!, text, request.operationId)
     } catch (error) {
       this.store.append(request, 'chat.failed', { text: String(error) })

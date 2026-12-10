@@ -55,7 +55,11 @@ for await (const line of createInterface({ input: process.stdin })) {
     turn.items.push(item); turn.status = 'completed'; writeFileSync(file, JSON.stringify(thread))
     note('item/completed', { ...dest, item }); note('turn/completed', { threadId: thread.id, turn })
   }
-  if (input.startsWith('criar atividade ')) {
+  if (input.startsWith('encaminhar ')) {
+    const tool=thread.tools.find(t=>t.name==='mirai_forward')
+    write({id:'forward',method:'item/tool/call',params:{...dest,callId:randomUUID(),tool:tool?.name,arguments:JSON.parse(input.slice(11))}})
+    replyTo=result=>finish(result.contentItems[0].text)
+  } else if (input.startsWith('criar atividade ')) {
     const tool = thread.tools.find(t=>t.name==='mirai_create_workspace')
     write({id:'create',method:'item/tool/call',params:{...dest,callId:randomUUID(),tool:tool?.name,arguments:JSON.parse(input.slice(16))}})
     replyTo = result => finish(result.contentItems[0].text)

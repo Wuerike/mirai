@@ -710,8 +710,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Reiniciar com pergunta pendente. Resposta direta e orientação encaminhada pela principal alcançam o mesmo destinatário.
-- [ ] Passa pelo menos um teste específico deste componente, incluindo DEL-05.
+- [x] Reiniciar com pergunta pendente. Resposta direta e orientação encaminhada pela principal alcançam o mesmo destinatário.
+- [x] Passa pelo menos um teste específico deste componente, incluindo DEL-05.
 
 ### T37: Reservar edições concorrentes
 

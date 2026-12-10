@@ -1,0 +1,46 @@
+import { command, type Command, type Data } from '@mirai/contracts'
+import type { Store } from '../storage/database'
+import { type Chats, type ChatSession, textField } from '../sessions/delegate'
+
+export const askTool = {type:'function',name:'mirai_ask',description:'Ask the person a question. End this turn after registering it and wait for their next message.',
+  inputSchema:{type:'object',properties:{question:{type:'string'}},required:['question'],additionalProperties:false}}
+export const forwardTool = {type:'function',name:'mirai_forward',description:'Forward the person’s guidance to the original additional chat in this workspace.',
+  inputSchema:{type:'object',properties:{delegationId:{type:'string'},text:{type:'string'}},required:['delegationId','text'],additionalProperties:false}}
+export const pendingTool = {type:'function',name:'mirai_questions',description:'List pending questions and delegation IDs in this primary session.',
+  inputSchema:{type:'object',properties:{},additionalProperties:false}}
+
+export function initQuestions(store:Store) {
+  store.sql.exec(`CREATE TABLE IF NOT EXISTS pending_questions(conversation TEXT PRIMARY KEY,request TEXT NOT NULL,questions TEXT NOT NULL)`)
+}
+
+export function pendingQuestion(store:Store,conversation:string):{requestId:string|number;questions:Data[]}|undefined {
+  const row=store.sql.prepare('SELECT * FROM pending_questions WHERE conversation=?').get(conversation)
+  if(row) return {requestId:JSON.parse(String(row.request)),questions:JSON.parse(String(row.questions))}
+}
+export function recordQuestion(store:Store,req:Command,requestId:string|number,questions:Data[]) {
+  store.transaction(()=>{
+    store.sql.prepare('INSERT OR REPLACE INTO pending_questions VALUES(?,?,?)').run(req.target.conversationId!,JSON.stringify(requestId),JSON.stringify(questions))
+    store.append(req,'chat.question',{requestId,questions})
+    for(const q of questions) store.append(req,'chat.message',{role:'assistant',text:q.question})
+  })
+}
+export function resolveQuestion(store:Store,req:Command,id:string|number) {
+  store.transaction(()=>{
+    const removed=store.sql.prepare('DELETE FROM pending_questions WHERE conversation=? AND request=?').run(req.target.conversationId!,JSON.stringify(id))
+    if(removed.changes) store.append(req,'chat.answered',{requestId:id})
+  })
+}
+export function questionsFor(chats:Chats,origin:ChatSession) {
+  return chats.store.sql.prepare(`SELECT s.delegation AS delegationId,s.title,q.questions FROM pending_questions q
+    JOIN chat_sessions s ON s.conversation=q.conversation WHERE s.parent=? AND s.workspace=?`).all(origin.id,origin.workspace)
+    .map(row=>({...row,questions:JSON.parse(String(row.questions))}))
+}
+export async function forwardGuidance(chats:Chats,req:Command) {
+  const origin=chats.session(req.target)
+  const child=chats.store.sql.prepare('SELECT * FROM chat_sessions WHERE delegation=? AND parent=? AND workspace=?')
+    .get(textField(req.payload.delegationId,'Delegação'),origin.id,origin.workspace) as unknown as ChatSession|undefined
+  if (origin.role!=='principal' || !child) throw Error('Delegação de outra principal')
+  const target=chats.target(child),text=textField(req.payload.text,'Orientação')
+  await chats.send(command('chat.send',target,{text},'forward-'+req.operationId))
+  return {target}
+}
