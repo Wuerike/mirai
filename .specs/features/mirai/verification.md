@@ -1,0 +1,116 @@
+# Mirai verification
+
+**Verdict**: FAIL
+**Proofs**: `proofs.md` at 31c733e
+**Verifier**: independent sub-agent (author != verifier)
+
+## Checks
+
+| Check | Test | Holds |
+| --- | --- | --- |
+| C1 | `tests/ui/chat.spec.ts:22` `CHAT-01 abre dois chats após a delegação` | yes |
+| C2 | `tests/ui/chat.spec.ts:30` `CHAT-02 responde à adicional no próprio chat` | yes |
+| C3 | `tests/core/delivery.test.ts:42` `CHAT-03 entrega um resultado em um turno da principal` | no - F1. A principal simulada está livre durante toda a entrega. |
+| C4 | `tests/core/delivery.test.ts:55` `CHAT-04 reconcilia confirmação perdida sem duplicação` | yes - reconcilia um envio externo após perda de confirmação e reabertura. |
+| C5 | `tests/core/delivery.test.ts:64` `CHAT-05 suspende reenvios de uma entrega incerta` | yes - conta as tentativas antes e depois da reabertura. |
+| C6 | `tests/ui/chat.spec.ts:46` `CHAT-06 abre a conversa da entrega incerta` | no - F2. A conferência só acontece antes de qualquer reset. |
+| C7 | `tests/ui/chat.spec.ts:59` `CHAT-07 preserva o destino ao trocar de chat` | yes |
+| C8 | `tests/ui/catalog.spec.ts:4` `PROJ-01 reabre cadastro com ambiente caminho e referência` | yes |
+| C9 | `tests/ui/catalog.spec.ts:12` `PROJ-02 preenche a referência padrão do projeto` | yes |
+| C10 | `tests/ui/catalog.spec.ts:19` `PROJ-03 seleciona os projetos do grupo` | yes |
+| C11 | `tests/core/groups.test.ts:10` `PROJ-04 alterar grupo preserva seleção anterior` | yes |
+| C12 | `tests/ui/workspace.spec.ts:15` `WS-01 mostra o caminho antes de confirmar` | yes |
+| C13 | `tests/core/folder.test.ts:9` `WS-02 normaliza título vazio acentuado e longo` | yes - compara os componentes normalizados e o limite de 64. |
+| C14 | `tests/core/folder.test.ts:21` `WS-03 reserva sufixos livres sob concorrência` | yes - disputa a reserva em três processos e atravessa o sufixo de dois dígitos. |
+| C15 | `tests/ui/workspace.spec.ts:21` `WS-04 abre principal na raiz sem repos` | yes |
+| C16 | `tests/ui/workspace.spec.ts:32` `WS-05 renomeia sem mudar a pasta` | yes |
+| C17 | `tests/ui/workspace.spec.ts:44` `WS-06 usa só a seleção e as referências confirmadas` | yes |
+| C18 | `tests/core/workspace.test.ts:11` `WS-07 deriva só a seleção da atividade original` | yes |
+| C19 | `tests/ui/worktrees.spec.ts:30` `WS-08 acrescenta repo mantendo notas e conversas` | no - F4. As duas referências do novo projeto apontam para o mesmo commit. |
+| C20 | `tests/ui/worktrees.spec.ts:112` `WS-09 abre o arquivo escolhido com caminho visível` | yes |
+| C21 | `tests/core/worktrees.test.ts:279` `WS-10 mantém nota da raiz fora do Git` | yes |
+| C22 | `tests/core/restore.test.ts:27` `WS-11 restaura uma principal e a navegação` | yes - reabre SQLite e os provedores e verifica tanto a principal de cada atividade quanto a adicional selecionada. |
+| C23 | `tests/core/restore.test.ts:66` `WS-12 conserva papel da principal após clear e new` | yes - confere os dois comandos e os três identificadores externos. |
+| C24 | `tests/core/restore.test.ts:90` `WS-13 exige aceite para ler histórico descartado` | yes |
+| C25 | `tests/core/restore.test.ts:113` `WS-14 reconecta e sinaliza falha da sessão` | yes |
+| C26 | `tests/core/worktrees.test.ts:37` `TREE-01 inicia todos os repos ao confirmar` | yes |
+| C27 | `tests/core/worktrees.test.ts:53` `TREE-02 deduplica inclusão e worktree concorrentes` | yes |
+| C28 | `tests/core/worktrees.test.ts:113` `TREE-03 cria nova branch no commit remoto resolvido` | yes - confere branch, commit e caminho dos dois checkouts por Git. |
+| C29 | `tests/core/worktrees.test.ts:134` `TREE-04 preserva índice arquivos e branch do clone` | yes |
+| C30 | `tests/ui/worktrees.spec.ts:49` `TREE-05 pede escolha explícita para usar commit local` | no - F3. A referência local testada é origin/main. HEAD também pode ser escolhido. |
+| C31 | `tests/ui/worktrees.spec.ts:63` `TREE-06 oferece nova tentativa sem referência local` | yes |
+| C32 | `tests/core/worktrees.test.ts:159` `TREE-07 copia cada arquivo do manifesto da worktree` | yes |
+| C33 | `tests/core/worktrees.test.ts:176` `TREE-08 rejeita escape por links nas duas raízes` | yes - testa links estáveis na origem e no destino e o conteúdo externo. |
+| C34 | `tests/core/worktrees.test.ts:198` `TREE-09 identifica o arquivo ausente` | yes |
+| C35 | `tests/core/worktrees.test.ts:209` `TREE-10 só marca pronta após as cópias necessárias` | no - F5. O único caso positivo da prova selecionada dispensa o manifesto. |
+| C36 | `tests/core/worktrees.test.ts:225` `TREE-11 retoma a mesma worktree preservando edição local` | yes |
+| C37 | `tests/ui/worktrees.spec.ts:77` `TREE-12 mantém pronto utilizável ao lado da falha` | no - F6. O processo do teste altera diretamente o checkout disponível. |
+| C38 | `tests/ui/worktrees.spec.ts:100` `TREE-13 exibe referência e commit fixado` | yes |
+| C39 | `tests/ui/tools.spec.ts:50` `TREE-14 abre as três ferramentas na worktree escolhida` | yes |
+| C40 | `tests/ui/globals.spec.ts:16` `GLOB-01 abre globais independentes na raiz do ambiente` | no - F7. O teste substitui a raiz e não consulta a lista de workspaces pela global. |
+| C41 | `tests/core/globals.test.ts:38` `GLOB-02 usa o cadastro e a regra de criação da interface` | yes |
+| C42 | `tests/ui/globals.spec.ts:28` `GLOB-03 abre principal com tarefa contexto e bases` | yes |
+| C43 | `tests/ui/globals.spec.ts:39` `GLOB-04 abre principal sem iniciar tarefa implícita` | yes |
+| C44 | `tests/core/globals.test.ts:61` `GLOB-05 retoma criação e reconhece entrega inicial` | yes |
+| C45 | `tests/ui/globals.spec.ts:48` `GLOB-06 recupera identidades e históricos das globais` | no - F8. A recarga do navegador mantém o mesmo serviço e suas conexões. |
+| C46 | `tests/ui/assignments.spec.ts:32` `DEL-01 inicia adicional na raiz ou na linha do projeto` | yes |
+| C47 | `tests/core/assignments.test.ts:33` `DEL-02 vincula intenção e destino ao mesmo workspace` | yes |
+| C48 | `tests/ui/assignments.spec.ts:41` `DEL-03 exibe sessão tarefa worktree intenção e estado` | yes |
+| C49 | `tests/ui/assignments.spec.ts:48` `DEL-04 reencontra a pergunta na sidebar e na delegação` | yes |
+| C50 | `tests/core/assignments.test.ts:63` `DEL-05 encaminha à mesma sessão da resposta direta` | yes |
+| C51 | `tests/core/assignments.test.ts:89` `DEL-06 permite revisão durante outra edição` | yes |
+| C52 | `tests/ui/assignments.spec.ts:62` `DEL-07 verifica conflito ao permitir edição` | no - F9. Verifica a reserva e a indicação na interface. Nenhuma escrita é tentada nesse chat antes e depois da promoção. |
+| C53 | `tests/ui/assignments.spec.ts:85` `DEL-08 bloqueia a segunda escrita e identifica as tarefas` | yes |
+| C54 | `tests/ui/assignments.spec.ts:95` `DEL-09 abre a sessão que ocupa a worktree` | yes |
+| C55 | `tests/core/assignments.test.ts:109` `DEL-10 registra quem autorizou antes da escrita` | no - F10. A autorização de duas worktrees só precisa incluir o primeiro bloqueio para a prova passar. |
+| C56 | `tests/ui/assignments.spec.ts:102` `DEL-11 recusar preserva somente a edição original` | yes |
+| C57 | `tests/core/assignments.test.ts:48` `DEL-12 conserva resultado na delegação após reset` | yes |
+| C58 | `tests/ui/tools.spec.ts:82` `PORT-01 roteia ações para a distribuição do workspace` | yes - prova local com ponte WSL e provedor de contrato. A execução Windows nativa depende do ensaio externo. |
+| C59 | `tests/core/native.test.ts:5` `PORT-02 seleciona ferramentas e diretórios dos três alvos nativos` | yes - contrato local das três plataformas, conforme a cobertura aprovada. |
+| C60 | `tests/core/environments.test.ts:11` `PORT-03 separa destinos Windows e WSL coexistentes` | yes - contrato de roteamento com dois processos distintos e destino cruzado recusado. |
+| C61 | `tests/ui/providers.spec.ts:3` `PORT-04 guarda o provedor escolhido por sessão` | no - F11. A sessão Claude fica bloqueada e o teste só consulta rótulos e linhas de cadastro. |
+| C62 | `tests/core/provider-router.test.ts:22` `PORT-05 entrega resultado entre provedores nos dois sentidos` | yes - contratos dos dois adaptadores com origem e destino invertidos. |
+| C63 | `tests/core/provider-router.test.ts:46` `PORT-06 mantém pergunta e autorização em delegação mista` | yes - contratos dos dois adaptadores com arquivo real, conflito e orientação. |
+| C64 | `tests/ui/lifecycle.spec.ts:16` `LIFE-01 mostra o projeto alvo antes da remoção` | yes |
+| C65 | `tests/core/lifecycle.test.ts:162` `LIFE-02 remove somente a inclusão e worktree selecionadas` | yes |
+| C66 | `tests/core/lifecycle.test.ts:32` `LIFE-03 arquiva sem restaurar a principal como ativa` | yes |
+| C67 | `tests/core/lifecycle.test.ts:50` `LIFE-04 inclui chats anteriores ao reset na revisão autorizada` | yes |
+| C68 | `tests/core/lifecycle.test.ts:70` `LIFE-05 salva somente a versão aprovada` | no - F12. Confere o texto persistido para a atividade, mas omite seu estado de arquivamento. |
+| C69 | `tests/core/lifecycle.test.ts:82` `LIFE-06 encerra sem memória após dispensa ou descarte` | yes |
+| C70 | `tests/core/lifecycle.test.ts:110` `LIFE-07 protege worktrees durante revisão da memória` | no - F13. A prova consulta a prévia durante a revisão e nunca aciona a limpeza. |
+| C71 | `tests/ui/lifecycle.spec.ts:42` `LIFE-08 exibe prévia antes da limpeza manual` | yes |
+| C72 | `tests/core/lifecycle.test.ts:122` `LIFE-09 preserva checkout ocupado ou com arquivo local` | no - F14. A prova inspeciona motivos na prévia e uma remoção individual. A limpeza automática descarta o motivo. |
+| C73 | `tests/core/lifecycle.test.ts:183` `LIFE-10 preserva branch clone notas chats e memória` | yes |
+| C74 | `tests/core/lifecycle.test.ts:234` `LIFE-11 exige ativação e prazo para limpeza automática` | yes |
+| C75 | `tests/core/lifecycle.test.ts:253` `LIFE-12 limpa somente elegíveis no vencimento` | yes |
+| C76 | `tests/core/lifecycle.test.ts:278` `LIFE-13 reavalia elegibilidade após prazo vencido fechado` | yes - reabre com um arquivo ignorado criado enquanto o aplicativo estava fechado. |
+| C77 | `tests/core/lifecycle.test.ts:208` `LIFE-14 retoma limpeza sem repetir a remoção` | yes - interrompe após o Git e antes do commit SQLite e muda a elegibilidade do próximo checkout. |
+
+## Findings
+
+| Finding | Evidence | Fix | Closed |
+| --- | --- | --- | --- |
+| F1 — Resultado pendente se perde entre conclusão e reset (C3) | Experimento A abaixo. O destino da fila inclui a conversa expirada e flush continua chamando session(target). | Testar a ordem conclusão → fila → reset e completar exatamente um turno mantendo o pedido de origem. Preservar a distinção entre entregas ainda sem tentativa e envios incertos. | |
+| F2 — Conferência de entrega incerta inacessível após reset (C6) | Experimento B abaixo. App.tsx agrupa a conferência por sessionKey, que exclui conversationId. O formulário envia a identidade atual. | Abrir o histórico do destino original no painel de conferência, aplicar a decisão à entrega pertinente e testar as duas decisões sem reenvio automático. | |
+| F3 — Um HEAD local válido é informado como indisponível (C30) | Experimento C abaixo. resolveBase.ts monta refs/heads/HEAD e refs/remotes/origin/HEAD e ignora o HEAD real do clone neste caso. | Resolver HEAD local, exibir o hash para escolha explícita e testar com branch de nome diferente de main e sem remoto. | |
+| F4 — A prova de inclusão não distingue o checkout da referência selecionada (C19) | WS-08 cria outra no mesmo commit de main e testa o rótulo da referência. | Colocar um commit exclusivo em outra e verificar o HEAD ou o arquivo exclusivo no checkout adicionado. | |
+| F5 — Prontidão após a última cópia não é observada na prova selecionada (C35) | TREE-10 confere Pronta sem manifesto e Falhou com manifesto incompleto. TREE-07 cobre separadamente o conteúdo de um manifesto completo. | Acrescentar à prova selecionada a conclusão com todos os arquivos obrigatórios e verificar a prontidão e os arquivos. | |
+| F6 — Uso do projeto pronto ocorre fora do cliente na prova C37 | TREE-12 abre detalhes e usa writeFileSync no processo Playwright. Desabilitar a abertura de arquivos do projeto nessas condições preservaria a prova. | Ler ou salvar um arquivo por uma ação do projeto pronto enquanto os outros três estados coexistem. | |
+| F7 — Acesso da global à lista de atividades e raiz padrão sem prova em C40 | GLOB-01 baseia a asserção em MIRAI_WORKSPACE_ROOT e não solicita mirai_catalog. | Criar uma atividade e solicitar a lista à global, conferindo identidade e seleção. Verificar a raiz WSL padrão usando um home temporário. | |
+| F8 — A prova selecionada de retomada de globais recarrega só o navegador (C45) | GLOB-06 reabre a página. O teste complementar em core/globals.test.ts reabre o banco fora da interface. | Reiniciar o serviço pela fixture antes da recarga e conferir os destinos e históricos nas duas globais. | |
+| F9 — A prova selecionada não testa escrita pela sessão promovida (C52) | DEL-07 consulta reservas e rótulos. PORT-06 testa separadamente a escrita real através de atribuições mistas. | Pedir a escrita ao mesmo chat antes da promoção, durante a decisão e após autorização e comparar o arquivo. | |
+| F10 — A prova aceita autorização com bloqueios omitidos (C55) | DEL-10 cria dois bloqueios, mas usa arrayContaining apenas para o primeiro depois de autorizar. | Comparar todas as atribuições e worktrees autorizadas com o conjunto exibido no conflito e conferir a ordem antes da escrita. | |
+| F11 — A escolha de provedor na interface não é exercitada no transporte Claude (C61) | PORT-04 deixa a segunda edição bloqueada e consulta os rótulos e a coluna provider. PORT-05 exercita os adaptadores em outro ponto de entrada. | Usar sessões que possam iniciar, enviar uma mensagem em cada uma e observar o provedor de contrato selecionado no mesmo percurso da interface. | |
+| F12 — Estado de arquivamento da memória aprovada não é verificado em C68 | LIFE-05 compara apenas memory.read após reabrir o banco. | Conferir a identidade e o estado arquivado da atividade que contém a versão revisada. | |
+| F13 — Preservação durante revisão de memória só é avaliada pela prévia (C70) | LIFE-07 inspeciona reason antes e depois de dispensar. A UI de LIFE-08 esconde confirmar enquanto há revisão. | Tentar executar a limpeza enquanto o rascunho está em revisão e verificar a integridade dos arquivos antes de aprovar ou dispensar. | |
+| F14 — A limpeza por prazo descarta o impedimento detectado (C72) | CleanupScheduler.check filtra por impediment antes de chamar removeTrees. Uma worktree impedida não recebe motivo no resultado da execução automática. LIFE-09 só consulta a prévia desses casos. | Tornar o motivo da última verificação automática consultável e testar preservação e identificação do impedimento na remoção individual, na limpeza manual e na automática. Evitar repetição ilimitada do mesmo registro. | |
+
+## Independent examples
+
+Os exemplos usaram o serviço TypeScript de produção em 31c733e, SQLite temporário e o processo de contrato Codex. A resolução de referências usou Git real. Nenhuma prova agrupada foi reexecutada.
+
+- **A.** A principal manteve um turno aberto. A adicional respondeu com violeta-418 e concluiu. O banco registrou queued. Após /new e um turno completo na nova conversa, o banco continuou em queued, o serviço registrou Destino de conversa inválido e o total de entregas foi zero.
+- **B.** Um envio de âmbar-206 perdeu a confirmação e entrou em uncertain. Após /new, a ação de autorizar reenvio com a principal que o formulário exibe retornou Entrega incerta não pertence à conversa. O pedido permaneceu incerto.
+- **C.** Um clone sem remoto, na branch release e com um commit, aceitou git rev-parse HEAD. O projeto foi cadastrado com referência HEAD. A preparação devolveu Falhou e localCommit nulo. A tela deveria oferecer o hash para escolha.
+
+Os contratos de Claude Code e macOS seguem o tipo de verificação aprovado. O relatório não os contabiliza como percursos reais.
