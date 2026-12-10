@@ -9,6 +9,9 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { _electron, type ElectronApplication, type Page } from '@playwright/test'
 import { command, type Event, type Target } from '@mirai/contracts'
 import { Codex, type ProviderEvent } from '../../apps/service/src/providers/codex'
+import { Chats } from '../../apps/service/src/sessions/delegate'
+import { Store } from '../../apps/service/src/storage/database'
+import { restorePrincipals } from '../../apps/service/src/sessions/restore'
 import { assertChatProof } from './chat-proof'
 
 const timeout = 150_000
@@ -134,12 +137,31 @@ async function main() {
     const workspace = join(root,'workspace'); mkdirSync(workspace)
     const probes = join(root,'provas'); mkdirSync(probes)
     const reset = async () => {
-      const first = new Codex(probes,() => {}), fresh = new Codex(probes,() => {})
+      const store = new Store(join(root,'reset.sqlite'),'local')
+      let sessions = new Chats(store)
       try {
-        const original = await first.open(), clean = await fresh.open()
-        assert.notEqual(clean,original)
-        console.log('RESET passou no provedor: thread/start criou outra identidade. Reset da sessão do Mirai pertence à T19.')
-      } finally { first.close(); fresh.close() }
+        const first = await sessions.open(command('chat.open',{environmentId:'local'},{cwd:probes}))
+        let current = first.target
+        const threads = new Set([sessions.session(current).thread_id])
+        for (const text of ['/clear','/new']) {
+          const previous = sessions.session(current)
+          const result = await sessions.send(command('chat.send',current,{text}))
+          current = result.target as Target
+          assert.equal(current.sessionId,first.target.sessionId)
+          assert.equal(current.workspaceId,first.target.workspaceId)
+          assert.notEqual(current.conversationId,previous.conversation)
+          assert.equal(sessions.session(current).role,'principal')
+          assert.equal(store.sql.prepare('SELECT thread_id FROM previous_conversations WHERE conversation=?').get(previous.conversation)?.thread_id,previous.thread_id)
+          threads.add(sessions.session(current).thread_id)
+        }
+        assert.equal(threads.size,3)
+        sessions.close()
+        sessions = new Chats(store)
+        await restorePrincipals(sessions)
+        assert.ok(store.events(0).some(e=>e.kind==='provider.restored' && e.target.conversationId===current.conversationId),
+          'Retomada da principal após reabrir o serviço: ' + String(store.events(0).find(e=>e.kind==='provider.intervention')?.payload.text))
+        console.log('RESET passou no Mirai: /clear e /new abriram três threads Codex distintas na mesma principal e preservaram os vínculos.')
+      } finally { sessions.close(); store.close() }
     }
     const phase = process.argv[3]
     if (phase && !['chat','lifecycle'].includes(phase)) throw Error('Fase de ensaio inválida')

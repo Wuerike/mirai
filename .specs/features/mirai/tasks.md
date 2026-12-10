@@ -470,8 +470,10 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Restabelecer uma principal por atividade ativa e a seleção da UI. Reset troca a conversa, conserva os vínculos e só consulta histórico anterior após aceite. Expor falha de reconexão.
-- [ ] Passam pelo menos 4 testes específicos deste componente, incluindo WS-11, WS-12, WS-13, WS-14.
+- [x] Restabelecer uma principal por atividade ativa e a seleção da UI. Reset troca a conversa, conserva os vínculos e só consulta histórico anterior após aceite. Expor falha de reconexão.
+- [x] Passam pelo menos 4 testes específicos deste componente, incluindo WS-11, WS-12, WS-13, WS-14.
+
+**Ensaio de 10/12/2026.** No WSL2 com Electron 45.7.0 via WSLg e Codex CLI 0.175.0, `npm run test:live -- codex-chat` passou com a implementação de T19 sobre `7fbc275`. A mesma principal conservou os três vínculos reais após `/clear` e `/new`. Ao reabrir uma conversa vazia o provedor indicou `no rollout found`. O serviço passou a iniciar outra thread apenas quando o Codex informa essa ausência e o registro local confirma que a conversa nunca recebeu turno, mensagem ou entrega. A prova da adicional passou em gpt-6.2-astra com a reabertura da janela, os dois cortes de confirmação e um único turno de resultado. A retomada e a compactação passaram em gpt-6.2-sol. A recuperação automática de queda do agente e a autorização para leitura do histórico foram exercitadas com processo de teste no contrato Codex.
 
 ### T20: Acrescentar inclusões e iniciar preparação
 
@@ -1172,4 +1174,4 @@ Proof: run core | ✓ LIFE-14 retoma limpeza sem repetir a remoção
 
 **Settled mid-build:** Execução sequencial autorizada em lotes. As decisões de produto e arquitetura constam no [contexto](context.md).
 **Dispatched:** base T1–T7 @ 6f903d7 (returned, 431fb50). chat T8–T12 @ 431fb50 (returned, 047458b). projetos T13–T19 @ 047458b (em execução).
-**Walked:** Chat Codex em Electron/WSLg. A partir da tela vazia, indicar uma pasta, abrir Principal, delegar para Pesquisa, responder na adicional, reabrir a janela, conferir a entrega na principal e autorizar o reenvio. A principal usou o dado e o histórico mostrou um turno de resultado. Demais histórias pendentes.
+**Walked:** Chat Codex em Electron/WSLg. A partir da tela vazia, indicar uma pasta, abrir Principal, delegar para Pesquisa, responder na adicional, reabrir a janela, conferir a entrega na principal e autorizar o reenvio. A principal usou o dado e o histórico mostrou um turno de resultado. Projetos e atividades percorridos no navegador com o serviço local. Cadastrar projetos e um grupo, abrir Nova atividade, aplicar o grupo ou partir de outra atividade, editar referências, criar, renomear e reabrir. Selecionar a adicional, recarregar, voltar à principal, usar /new e autorizar a consulta ao histórico. Demais histórias pendentes.

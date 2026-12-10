@@ -87,14 +87,21 @@ export class Codex {
       (message.method === 'item/completed' && isRecord(p.item) && p.item.type === 'contextCompaction')) this.emit({ ...dest, kind: 'compacted' })
   }
 
-  async open(threadId?: string, dynamicTools: Data[] = [], developerInstructions?: string) {
+  async open(threadId?: string, dynamicTools: Data[] = [], developerInstructions?: string, replaceMissingEmpty = false) {
     const info = await this.rpc('initialize', { clientInfo: { name: 'mirai', title: 'Mirai', version: '0.1.0' }, capabilities: { experimentalApi: true } })
     if (typeof info.userAgent !== 'string') throw Error('Inicialização Codex incompatível')
     this.write({ method: 'initialized' })
     const params = { cwd: this.cwd, approvalPolicy: 'never', sandbox: 'read-only', developerInstructions }
-    const response = threadId ? await this.rpc('thread/resume', { ...params, threadId }) :
-      await this.rpc('thread/start', { ...params, dynamicTools, ephemeral: false, historyMode: 'legacy' })
-    if (!isRecord(response.thread) || typeof response.thread.id !== 'string' || (threadId && threadId !== response.thread.id))
+    let expected = threadId
+    const start = () => this.rpc('thread/start', { ...params, dynamicTools, ephemeral: false, historyMode: 'legacy' })
+    let response: Data
+    try { response = threadId ? await this.rpc('thread/resume', { ...params, threadId }) : await start() }
+    catch (error) {
+      if (!threadId || !replaceMissingEmpty || !(error instanceof Error) || !error.message.startsWith('no rollout found for thread id ')) throw error
+      expected = undefined
+      response = await start()
+    }
+    if (!isRecord(response.thread) || typeof response.thread.id !== 'string' || (expected && expected !== response.thread.id))
       throw Error('Conversa Codex incompatível')
     this.thread = response.thread.id
     return this.thread

@@ -23,6 +23,9 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (method === 'thread/start' || method === 'thread/resume') {
     const key = params.threadId ?? randomUUID()
     file = join(params.cwd, key + '.json')
+    if (method === 'thread/resume' && !existsSync(file)) {
+      write({id,error:{code:-32600,message:'no rollout found for thread id '+key}}); continue
+    }
     thread = method === 'thread/resume' ? JSON.parse(readFileSync(file, 'utf8')) :
       { id: key, cwd: params.cwd, tools: params.dynamicTools ?? [], turns: [] }
     writeFileSync(file, JSON.stringify(thread)); reply({ thread }); continue
@@ -52,7 +55,11 @@ for await (const line of createInterface({ input: process.stdin })) {
     turn.items.push(item); turn.status = 'completed'; writeFileSync(file, JSON.stringify(thread))
     note('item/completed', { ...dest, item }); note('turn/completed', { threadId: thread.id, turn })
   }
-  if (input === 'pergunta do contrato') {
+  if (input === 'consultar histórico pelo agente') {
+    if (!thread.tools.some(t=>t.name==='mirai_history')) throw Error('Ferramenta de histórico ausente')
+    write({id:'history',method:'item/tool/call',params:{...dest,callId:randomUUID(),tool:'mirai_history',arguments:{}}})
+    replyTo = response => finish(response.contentItems[0].text)
+  } else if (input === 'pergunta do contrato') {
     write({ id: 'question', method: 'item/tool/requestUserInput', params: { ...dest, questions: [{ id: 'token', question: 'Qual o dado?' }] } })
     replyTo = result => {
       const answer = result.answers.token.answers[0]

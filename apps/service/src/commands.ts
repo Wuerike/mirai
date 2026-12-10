@@ -11,6 +11,8 @@ import { activityFolder, workspaceRoot } from './workspaces/folder'
 
 import { createWorkspace, renameWorkspace, listWorkspaces, workspaceSelection } from './workspaces/create'
 
+import { selectSession, readNavigation } from './sessions/restore'
+
 const sessions = new WeakMap<Store, Chats>()
 export function chatsFor(store: Store) {
   let chats = sessions.get(store)
@@ -34,6 +36,10 @@ export async function dispatch(store: Store, request: Command): Promise<Data> {
     case 'group.apply': return applyGroup(store, request)
     case 'project.save': return saveProject(store, request)
     case 'delivery.decide': return chatsFor(store).deliveries.decide(request)
+    case 'navigation.select': return selectSession(chatsFor(store),request)
+    case 'navigation.read': return readNavigation(chatsFor(store))
+    case 'chat.allowHistory': return chatsFor(store).allowHistory(request)
+    case 'chat.reconnect': return chatsFor(store).reconnect(request.target)
     case 'chat.open': return chatsFor(store).open(request)
     case 'chat.answer':
     case 'chat.send': return chatsFor(store).send(request)

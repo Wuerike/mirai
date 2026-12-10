@@ -9,6 +9,10 @@ export function projectActivities(events:Event[]) {
     const id = event.target.workspaceId
     if (!id) continue
     if (event.kind === 'workspace.created') activities.set(id,{id,title:String(event.payload.title),path:String(event.payload.path),target:event.target})
+    if (event.kind === 'session.reset') {
+      const a = activities.get(id)
+      if (a && a.target.sessionId === event.target.sessionId) a.target=event.target
+    }
     if (event.kind === 'workspace.renamed') {
       const a = activities.get(id)
       if (a) a.title = String(event.payload.title)

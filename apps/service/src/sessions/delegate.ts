@@ -6,6 +6,8 @@ import { Codex, type ProviderEvent } from '../providers/codex'
 import { Deliveries } from './delivery'
 import type { Store } from '../storage/database'
 
+import { allowHistory, archiveConversation, initRestore, previousMessages } from './restore'
+
 export interface ChatSession {
   id: string; workspace: string; conversation: string; cwd: string; title: string
   role: 'principal' | 'additional'; parent: string | null; delegation: string | null; thread_id: string | null
@@ -19,6 +21,9 @@ const delegateTool = { type: 'function', name: 'mirai_delegate', description: 'D
   inputSchema: { type: 'object', additionalProperties: false, required: ['title', 'instruction'], properties: {
     title: { type: 'string' }, instruction: { type: 'string' },
   } } }
+
+const historyTool = { type:'function',name:'mirai_history',description:'Read the previous conversations of this primary session after explicit permission in Mirai.',
+  inputSchema:{type:'object',properties:{},additionalProperties:false} }
 
 const finishTool = { type: 'function', name: 'mirai_result', description: 'Complete this delegation and deliver its final result to the primary chat.',
   inputSchema: { type: 'object', additionalProperties: false, required: ['result'], properties: { result: { type: 'string' } } } }
@@ -34,6 +39,7 @@ export class Chats {
       id TEXT PRIMARY KEY, workspace TEXT NOT NULL, conversation TEXT NOT NULL UNIQUE, cwd TEXT NOT NULL,
       title TEXT NOT NULL, role TEXT NOT NULL, parent TEXT REFERENCES chat_sessions(id), delegation TEXT UNIQUE, thread_id TEXT
     )`)
+    initRestore(store)
     this.deliveries = new Deliveries(store, (target, action) => this.serial(target, async () => {
       const session = this.session(target)
       const app = await this.connect(session)
@@ -89,25 +95,51 @@ export class Chats {
     const current = this.connections.get(session.id)
     if (current) return current
     const target = this.target(session)
+    let opened = false
     const app = new Codex(session.cwd, event => {
       if (this.closed) return
+      if (this.connections.get(session.id) !== connection) return
       if (event.kind === 'disconnected') {
         this.connections.delete(session.id)
         this.questions.delete(session.id)
         this.store.append(command('provider.disconnect', target), 'provider.disconnected', { text: event.text })
+        if (opened) {
+          this.store.append(command('provider.reconnect',target),'provider.reconnecting',{})
+          void this.reconnect(target).catch(()=>{})
+        }
       } else if (session.thread_id === event.threadId) this.onEvent(session, app, event)
     }, this.executable)
-    const connection = app.open(session.thread_id ?? undefined, session.parent ? [finishTool] : [delegateTool],
+    const hasPrevious = this.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=? LIMIT 1').get(session.id)
+    const unused = !!session.thread_id && !this.store.sql.prepare(`SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=?
+      AND (kind IN ('chat.message','chat.question','turn.started','turn.completed') OR kind LIKE 'delivery.%') LIMIT 1`).get(session.conversation)
+    const connection = app.open(session.thread_id ?? undefined, session.parent ? [finishTool] : hasPrevious ? [delegateTool,historyTool] : [delegateTool],
       session.parent ? 'Use this chat for the delegated task. Ask the person directly here if needed. Once the task is complete, call mirai_result with the final result exactly once.' :
-        'You are the primary chat. Whenever asked to delegate, call mirai_delegate. End that turn after dispatch. A later turn brings the result.')
+        'You are the primary chat. Whenever asked to delegate, call mirai_delegate. End that turn after dispatch. A later turn brings the result.' + (hasPrevious ? ' Start from this conversation and workspace files. Only use mirai_history to consult earlier conversations after explicit permission. Never retrieve history through shell, provider storage, or another session.' : ''), unused)
       .then(thread => {
+        if (this.closed) {app.close(); throw Error('Serviço encerrado')}
+        opened = true
+        if (session.thread_id && session.thread_id !== thread)
+          this.store.append(command('provider.resume',target),'provider.replaced',{previous:session.thread_id,thread,reason:'empty'})
         session.thread_id = thread
         this.store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run(thread, session.id)
         return app
-      }).catch(error => { app.close(); throw error })
+      }).catch(error => {
+        if (this.connections.get(session.id) === connection) this.connections.delete(session.id)
+        app.close()
+        if (!this.closed) this.store.append(command('provider.reconnect',target),'provider.intervention',{text:String(error)})
+        throw error
+      })
     this.connections.set(session.id, connection)
     return connection
   }
+
+  async reconnect(target:Target) {
+    await this.connect(this.session(target))
+    this.store.append(command('provider.reconnect',target),'provider.reconnected',{})
+    return {connected:true}
+  }
+
+  allowHistory(request:Command) {return allowHistory(this,request)}
 
   protected onEvent(session: ChatSession, app: Codex, event: ProviderEvent) {
     const target = { ...this.target(session), ...(event.turnId ? {turnId: event.turnId} : {}) }
@@ -131,6 +163,7 @@ export class Chats {
 
   protected async tool(origin: ChatSession, event: ProviderEvent): Promise<string> {
     const args = event.args ?? {}
+    if (origin.role === 'principal' && event.tool === 'mirai_history') return previousMessages(this,origin)
     if (origin.parent && event.tool === 'mirai_result') {
       const parent = this.store.sql.prepare('SELECT * FROM chat_sessions WHERE id=? AND workspace=?').get(origin.parent, origin.workspace) as unknown as ChatSession
       if (!parent || parent.role !== 'principal' || Object.keys(args).some(k => k !== 'result')) throw Error('Destino do resultado inválido')
@@ -148,7 +181,24 @@ export class Chats {
     return JSON.stringify({ sessionId: target.sessionId, delegationId: target.delegationId })
   }
 
-  send(request: Command): Promise<Data> { return this.serial(request.target, () => this.sendNow(request)) }
+  send(request: Command): Promise<Data> {
+    if (request.action === 'chat.send' && ['/clear','/new'].includes(String(request.payload.text).trim())) {
+      return this.serial(request.target,async () => {
+        const result=archiveConversation(this,request)
+        const active=this.store.sql.prepare('SELECT conversation FROM chat_sessions WHERE id=?').get(result.target.sessionId!)
+        if (active?.conversation !== result.target.conversationId) return result
+        const current=this.session(result.target)
+        if (current.thread_id) return result
+        const old=this.connections.get(current.id)
+        this.connections.delete(current.id)
+        this.questions.delete(current.id)
+        if (old) await old.then(app=>app.close(),()=>{})
+        await this.connect(current)
+        return result
+      })
+    }
+    return this.serial(request.target, () => this.sendNow(request))
+  }
 
   private async sendNow(request: Command): Promise<Data> {
     const session = this.session(request.target)

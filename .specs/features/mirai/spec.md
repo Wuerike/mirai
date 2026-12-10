@@ -239,10 +239,10 @@ Cada ID corresponde ao critério numerado na história indicada. P1 identifica o
 | WS-08 | Atividades, arquivos e retomada | 8 | In Tasks |
 | WS-09 | Atividades, arquivos e retomada | 9 | In Tasks |
 | WS-10 | Atividades, arquivos e retomada | 10 | In Tasks |
-| WS-11 | Atividades, arquivos e retomada | 11 | In Tasks |
-| WS-12 | Atividades, arquivos e retomada | 12 | In Tasks |
-| WS-13 | Atividades, arquivos e retomada | 13 | In Tasks |
-| WS-14 | Atividades, arquivos e retomada | 14 | In Tasks |
+| WS-11 | Atividades, arquivos e retomada | 11 | Implementado e verificado localmente |
+| WS-12 | Atividades, arquivos e retomada | 12 | Implementado e verificado localmente |
+| WS-13 | Atividades, arquivos e retomada | 13 | Implementado e verificado localmente |
+| WS-14 | Atividades, arquivos e retomada | 14 | Implementado e verificado localmente |
 | TREE-01 | Preparação e uso das worktrees | 1 | In Tasks |
 | TREE-02 | Preparação e uso das worktrees | 2 | In Tasks |
 | TREE-03 | Preparação e uso das worktrees | 3 | In Tasks |

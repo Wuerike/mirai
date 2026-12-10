@@ -26,7 +26,17 @@ export function Conversation({ session, connected, uncertain }: { session: Sessi
     try { await window.mirai!.command(command('delivery.decide', session.target, { delegationId: id, decision })) }
     catch (err) { setError(String(err)) } finally { setBusy(false) }
   }
+  async function sessionAction(action: string) {
+    setBusy(true); setError('')
+    try { await window.mirai!.command(command(action,session.target)) }
+    catch (err) {setError(String(err))} finally {setBusy(false)}
+  }
   return <>
+    {session.previous && !session.historyAllowed && <div className="review">
+      <button type="button" disabled={!connected || busy} onClick={()=>void sessionAction('chat.allowHistory')}>Permitir leitura das conversas anteriores</button>
+    </div>}
+    {session.intervention && <div className="review"><button type="button" disabled={!connected || busy}
+      onClick={()=>void sessionAction('chat.reconnect')}>Reconectar agente</button></div>}
     <section className="messages" aria-label="Mensagens" role="log">
       {session.messages.length ? session.messages.map(event => <article key={event.sequence}>
         <strong>{event.payload.role === 'user' ? 'Você' : event.payload.role === 'result' ? 'Resultado da adicional' : 'Codex'}</strong>

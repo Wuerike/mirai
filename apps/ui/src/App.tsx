@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { projectSessions, sessionKey, useEnvironments } from './navigation'
 import { Conversation, OpenChat } from './chat/Conversation'
-import type { Event } from '@mirai/contracts'
+import { command, type Event, type Target } from '@mirai/contracts'
 import { Catalog } from './projects/Catalog'
 import { WorkspaceForm, WorkspaceDetails, projectActivities } from './workspaces/WorkspaceForm'
 import './app.css'
@@ -15,9 +15,16 @@ export function App() {
   const available = environments.filter(env => env.connected)
   const chosen = available.find(env => env.id === environment) ?? available[0]
   const sessions = useMemo(() => environments.flatMap(env => projectSessions(env.events)), [environments])
-  const current = sessions.find(session => session.key === selected) ?? sessions[0]
+  const restored = useMemo(()=>environments.flatMap(env=>env.events.filter(e=>e.kind==='navigation.selected'))
+    .sort((a,b)=>Number(b.payload.time)-Number(a.payload.time) || b.sequence-a.sequence)[0],[environments])
+  const current = sessions.find(session => session.key === (selected ?? (restored && sessionKey(restored.target)))) ?? sessions[0]
+  function navigate(target:Target) {
+    select(sessionKey(target));setPanel(undefined);setOpening(false)
+    if (target.conversationId) void window.mirai!.command(command('navigation.select',target)).catch(err=>console.error(String(err)))
+  }
   const activities = useMemo(()=>environments.flatMap(env=>projectActivities(env.events)),[environments])
   const activity = activities.find(a=>a.id===current?.target.workspaceId && a.target.environmentId===current.target.environmentId)
+  const visibleSessions = activity ? sessions.filter(s=>s.target.workspaceId===activity.id && s.target.environmentId===activity.target.environmentId) : sessions
   const connected = environments.some(env => env.connected)
   const waiting = loading || environments.some(env => env.connected === undefined)
   const currentEnv = environments.find(env => env.id === current?.target.environmentId)
@@ -35,17 +42,17 @@ export function App() {
       <nav aria-label="Conversas">
         <button type="button" disabled={!connected} onClick={() => setPanel('catalog')}>Projetos e grupos</button>
         <button type="button" disabled={!connected} onClick={() => setPanel('activity')}>Nova atividade</button>
-        <h2>Atividades</h2>
+        {activities.length>0 && <h2>Atividades</h2>}
         {activities.map(a=><button type="button" key={sessionKey(a.target)}
-          onClick={()=>{setPanel(undefined);select(sessionKey(a.target));setOpening(false)}}>{a.title}</button>)}
+          onClick={()=>navigate(a.target)}>{a.title}</button>)}
         <h2>Conversas</h2>
-        {sessions.map(session => <button type="button" key={session.key}
+        {visibleSessions.map(session => <button type="button" key={session.key}
           aria-current={session.key === current?.key ? 'page' : undefined}
-          onClick={() => { setPanel(undefined); select(session.key); setOpening(false) }}>
+          onClick={() => navigate(session.target)}>
           <span className="session-mark" aria-hidden="true" />{session.title}
         </button>)}
         {sessions.length > 0 && <button type="button" onClick={() => {setPanel(undefined); setOpening(true)}}>Abrir outra conversa</button>}
-        {reviews.map(event => <button type="button" key={event.operationId} onClick={() => { setPanel(undefined); select(sessionKey(event.target)); setOpening(false) }}>Conferir na principal</button>)}
+        {reviews.map(event => <button type="button" key={event.operationId} onClick={() => navigate(event.target)}>Conferir na principal</button>)}
       </nav>
       <footer>
         {environments.length ? environments.map(env => <div className="environment" key={env.id}>
@@ -61,7 +68,7 @@ export function App() {
           {available.map(env => <option key={env.id} value={env.id}>{env.label}</option>)}</select></label>}
         {panel === 'catalog' ? <Catalog key={chosen.id} environmentId={chosen.id} label={chosen.label}/> :
           <WorkspaceForm key={chosen.id} environmentId={chosen.id} activities={activities.filter(a=>a.target.environmentId===chosen.id)}
-            onOpen={target=>{select(sessionKey(target));setOpening(false);setPanel(undefined)}}/>}
+            onOpen={navigate}/>}
       </> : current && !opening ? <>
         <header className="conversation-header">
           <div className="path">{currentEnv?.label}{(current.cwd || current.target.workspaceId) && ` / ${current.cwd || current.target.workspaceId}`}</div>
@@ -69,11 +76,11 @@ export function App() {
           <h2>{current.title}</h2>
           {currentEnv?.connected === false && <p role="status">Serviço desconectado</p>}
         </header>
-        <Conversation key={current.key} session={current} connected={!!currentEnv?.connected}
+        <Conversation key={current.target.conversationId ?? current.key} session={current} connected={!!currentEnv?.connected}
           uncertain={reviews.filter(event => sessionKey(event.target) === current.key)} />
       </> : <section className="empty-state">
         <h2>{waiting ? 'Conectando…' : connected ? opening ? 'Abrir conversa' : 'Nenhuma conversa' : 'Serviço desconectado'}</h2>
-        {connected && <OpenChat environments={environments} onOpen={target => { select(sessionKey(target)); setOpening(false) }} />}
+        {connected && <OpenChat environments={environments} onOpen={navigate} />}
       </section>}
     </main>
   </div>
