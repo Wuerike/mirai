@@ -48,7 +48,7 @@ export function Conversation({ session, connected, archived, previousMessages }:
     <section className="messages" aria-label="Mensagens" role="log">
       {session.messages.length ? session.messages.map(event => <article key={event.sequence} className={event.payload.role === 'user' ? 'user-message' : 'agent-message'}>
         <strong>{event.payload.role === 'user' ? 'Você' : event.payload.role === 'result' ? 'Resultado da adicional' : providerLabel(session.provider)}</strong>
-        <div>{String(event.payload.text ?? '')}</div></article>) : <div className="chat-start"><span className="chat-symbol"><Icon name="chat"/></span><h3>Converse com {providerLabel(session.provider)}</h3><p>Nenhuma mensagem nesta conversa.</p></div>}
+        <div>{String(event.payload.text ?? '')}</div></article>) : <div className="chat-start"><span className="chat-symbol"><Icon name="chat"/></span><h3>Nenhuma mensagem nesta conversa.</h3></div>}
     </section>
     {!!previousMessages?.length && <details className="messages"><summary>Conversas anteriores ao reset</summary>
       {previousMessages.map(e=><article key={e.sequence}><strong>{e.payload.role==='user'?'Você':providerLabel(session.provider)}</strong><div>{String(e.payload.text)}</div></article>)}

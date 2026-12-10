@@ -20,9 +20,11 @@ export function App() {
   const [explorerPinned, setExplorerPinned] = useState(true)
   useEffect(() => {
     const media = window.matchMedia('(max-width: 1040px)')
+    const mobile = window.matchMedia('(max-width: 720px)')
     const update = () => { setCompact(media.matches); setDrawer(undefined) }
     media.addEventListener('change', update)
-    return () => media.removeEventListener('change', update)
+    mobile.addEventListener('change', update)
+    return () => { media.removeEventListener('change', update); mobile.removeEventListener('change', update) }
   }, [])
   useEffect(() => {
     if (!drawer) return

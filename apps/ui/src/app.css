@@ -115,8 +115,8 @@ legend { color: var(--muted); padding: 0 5px; font-size: 12px; }
 .workspace-projects summary { padding: 5px 0; color: var(--muted); }
 .workspace-projects dt { color: var(--muted); }
 .workspace-projects dd { margin: 2px 0 8px; }
-.file-browser button[aria-expanded]::before { content: '›'; font-size: 17px; line-height: 1; color: var(--muted); }
-.file-browser button[aria-expanded=true]::before { transform: rotate(90deg); }
+.file-browser button[aria-expanded]::before { content: ''; width: 6px; height: 6px; border: solid var(--muted); border-width: 1px 1px 0 0; transform: rotate(45deg); margin: 0 3px; }
+.file-browser button[aria-expanded=true]::before { transform: rotate(135deg); }
 .file-browser section { margin-left: 12px; border-left: 1px solid var(--line); padding-left: 8px; }
 .tool-actions { display: flex; flex-wrap: wrap; gap: 4px; margin: 5px 0; }
 .tool-actions button { width: auto; padding: 4px 7px; min-height: 27px; font-size: 12px; border-color: var(--line); }
@@ -180,7 +180,7 @@ legend { color: var(--muted); padding: 0 5px; font-size: 12px; }
 .chat-symbol { width: 46px; height: 46px; margin: 0 auto 15px; display: grid; place-items: center; border: 1px solid #3a4640; border-radius: 12px; color: var(--accent); background: #202824; }
 .chat-symbol .icon { width: 23px; height: 23px; }
 .chat-start h3 { color: var(--text); font-size: 22px; letter-spacing: -.035em; font-weight: 580; }
-.chat-start p { margin-top: 4px; }
+
 .composer {
   flex: 0 0 auto; max-height: 45dvh; overflow: auto; width: min(calc(100% - 40px),735px);
   margin: 12px auto 20px; padding: 13px 14px 10px; gap: 8px; background: var(--raised);
