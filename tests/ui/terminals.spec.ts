@@ -2,7 +2,7 @@ import {command,type Target} from '@mirai/contracts'
 import type {Page} from '@playwright/test'
 import {expect,test,type DesktopFixture} from './fixture'
 
-export async function newShell(page:Page) {
+async function newShell(page:Page) {
   await page.getByRole('button',{name:'Nova aba',exact:true}).click()
   const picker=page.getByRole('dialog',{name:'Nova aba'})
   await picker.getByRole('button',{name:'Terminal',exact:true}).click()

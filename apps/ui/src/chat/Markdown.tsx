@@ -1,4 +1,6 @@
-import {Fragment,useState,type ReactNode} from 'react'
+import {useState} from 'react'
+import {Fragment,jsx,jsxs} from 'react/jsx-runtime'
+import {toJsxRuntime} from 'hast-util-to-jsx-runtime'
 import ReactMarkdown,{defaultUrlTransform} from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {createLowlight,common} from 'lowlight'
@@ -29,11 +31,6 @@ function marks() {
   return transform
 }
 
-function syntax(nodes:RootContent[]):ReactNode {
-  return nodes.map((node,index)=>node.type==='text' ? <Fragment key={index}>{node.value}</Fragment> :
-    node.type==='element' ? <span key={index} className={(node.properties.className as string[]).join(' ')}>{syntax(node.children)}</span> : null)
-}
-
 type CommandActions={languages:string[];runCommand:(content:string,intent:'review'|'execute')=>Promise<void>}
 function CodeBlock({node,languages,runCommand}:CommandActions & {node?:Element}) {
   const [status,setStatus]=useState('')
@@ -54,7 +51,7 @@ function CodeBlock({node,languages,runCommand}:CommandActions & {node?:Element})
       <button type="button" className="icon-button" aria-label="Revisar no terminal" title="Revisar no terminal" onClick={()=>void run('review')}><Icon name="edit"/></button>
       <button type="button" className="icon-button" aria-label="Executar no terminal" title="Executar no terminal" onClick={()=>void run('execute')}><Icon name="play"/></button>
     </>}</div>
-    <pre><code>{language && highlighter.registered(language)?syntax(highlighter.highlight(language,content).children):content}</code></pre>
+    <pre><code>{language && highlighter.registered(language)?toJsxRuntime(highlighter.highlight(language,content),{Fragment,jsx,jsxs}):content}</code></pre>
     {status && <span role="status">{status}</span>}</div>
 }
 
