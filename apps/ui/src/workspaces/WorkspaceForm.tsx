@@ -3,7 +3,7 @@ import { command, type Event, type Target } from '@mirai/contracts'
 import { ProviderPicker } from '../sessions/ProviderPicker'
 import { invoke, ProjectPicker, type Selection, useCatalog } from '../projects/Catalog'
 
-export interface Activity { id:string; title:string; path:string; target:Target }
+export interface Activity { archived?:boolean; id:string; title:string; path:string; target:Target }
 export function projectActivities(events:Event[]) {
   const activities = new Map<string,Activity>()
   for (const event of events) {
@@ -13,6 +13,10 @@ export function projectActivities(events:Event[]) {
     if (event.kind === 'session.reset') {
       const a = activities.get(id)
       if (a && a.target.sessionId === event.target.sessionId) a.target=event.target
+    }
+    if (event.kind==='workspace.archived') {
+      const a=activities.get(id)
+      if (a) a.archived=true
     }
     if (event.kind === 'workspace.renamed') {
       const a = activities.get(id)

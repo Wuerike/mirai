@@ -3,7 +3,7 @@ import { command, isRecord, type Event, type Target } from '@mirai/contracts'
 import { ProviderPicker, providerLabel } from '../sessions/ProviderPicker'
 import type { Session } from '../navigation'
 
-export function Conversation({ session, connected, uncertain }: { session: Session; connected: boolean; uncertain: Event[] }) {
+export function Conversation({ session, connected, uncertain, archived, previousMessages }: { archived?:boolean;previousMessages?:Event[];session: Session; connected: boolean; uncertain: Event[] }) {
   const [draft, setDraft] = useState('')
   const [answers, setAnswers] = useState<Record<string,string>>({})
   const [error, setError] = useState('')
@@ -35,23 +35,26 @@ export function Conversation({ session, connected, uncertain }: { session: Sessi
     catch (err) {setError(String(err))} finally {setBusy(false)}
   }
   return <>
-    {session.previous && !session.historyAllowed && <div className="review">
+    {!archived && session.previous && !session.historyAllowed && <div className="review">
       <button type="button" disabled={!connected || busy} onClick={()=>void sessionAction('chat.allowHistory')}>Permitir leitura das conversas anteriores</button>
     </div>}
-    {session.intervention && <div className="review"><button type="button" disabled={!connected || busy}
+    {!archived && session.intervention && <div className="review"><button type="button" disabled={!connected || busy}
       onClick={()=>void sessionAction('chat.reconnect')}>Reconectar agente</button></div>}
     <section className="messages" aria-label="Mensagens" role="log">
       {session.messages.length ? session.messages.map(event => <article key={event.sequence}>
         <strong>{event.payload.role === 'user' ? 'Você' : event.payload.role === 'result' ? 'Resultado da adicional' : providerLabel(session.provider)}</strong>
         <div>{String(event.payload.text ?? '')}</div></article>) : <p>Nenhuma mensagem nesta conversa.</p>}
     </section>
-    {uncertain.map(event => <section className="review" key={event.sequence}>
+    {!!previousMessages?.length && <details className="messages"><summary>Conversas anteriores ao reset</summary>
+      {previousMessages.map(e=><article key={e.sequence}><strong>{e.payload.role==='user'?'Você':providerLabel(session.provider)}</strong><div>{String(e.payload.text)}</div></article>)}
+    </details>}
+    {!archived && uncertain.map(event => <section className="review" key={event.sequence}>
       <h3>Entrega incerta</h3>
       <p>Confira as mensagens desta conversa antes de decidir sobre o resultado.</p>
       <button type="button" disabled={!connected || busy} onClick={() => void decide(event.payload.delegationId, 'received')}>Já recebi o resultado</button>
       <button type="button" disabled={!connected || busy} onClick={() => void decide(event.payload.delegationId, 'resend')}>Autorizar reenvio</button>
     </section>)}
-    <form className="composer" onSubmit={send}>
+    {!archived && <form className="composer" onSubmit={send}>
       {questions.length ? questions.map(q => <label key={String(q.id)}>{String(q.question)}
         <input required type={q.isSecret ? 'password' : 'text'} list={'options-' + q.id}
           value={answers[String(q.id)] ?? ''} onChange={e => setAnswers({ ...answers, [String(q.id)]: e.target.value })}/>
@@ -63,7 +66,7 @@ export function Conversation({ session, connected, uncertain }: { session: Sessi
       <button type="submit" disabled={!connected || busy || !available || (questions.length ? questions.some(q => !answers[String(q.id)]?.trim()) : !draft.trim())}>
         {question ? 'Responder' : 'Enviar'}
       </button>
-    </form>
+    </form>}
   </>
 }
 

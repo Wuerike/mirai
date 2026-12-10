@@ -19,9 +19,11 @@ export interface WorkspaceProject extends Selection {
   error:string|null
 }
 
+import { RemoveProject } from '../lifecycle/ArchivePanel'
+
 type OpenItem = (item:WorkspaceItem)=>void
 
-function ProjectRow({target,project,onOpen,primary,onChat}:{target:Target;project:WorkspaceProject;onOpen:OpenItem;primary:Target;onChat:(t:Target)=>void}) {
+function ProjectRow({target,project,onOpen,primary,onChat,archived}:{archived?:boolean;target:Target;project:WorkspaceProject;onOpen:OpenItem;primary:Target;onChat:(t:Target)=>void}) {
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState('')
   const checkout = {...target,projectId:project.projectId,worktreeId:project.worktreeId}
@@ -36,10 +38,10 @@ function ProjectRow({target,project,onOpen,primary,onChat}:{target:Target;projec
   return <li aria-label={project.name}>
     <strong>{project.name} · {project.reference}</strong>
     <span>{waiting ? 'Aguarda escolha' : project.state==='pending' ? 'Preparando' : project.state}</span>
-    {waiting && <><code>{project.localCommit}</code>
+    {!archived && waiting && <><code>{project.localCommit}</code>
       <button type="button" disabled={busy} onClick={()=>void act('worktree.useLocal')}>Usar commit local</button></>}
     {project.error && <p>{project.error}</p>}
-    {(waiting || project.state==='Falhou') &&
+    {!archived && (waiting || project.state==='Falhou') &&
       <button type="button" disabled={busy} onClick={()=>void act('worktree.retry')}>Tentar novamente</button>}
     {project.state==='Pronta' && <details>
       <summary>Detalhes do checkout</summary>
@@ -48,8 +50,9 @@ function ProjectRow({target,project,onOpen,primary,onChat}:{target:Target;projec
         <dt>Caminho do checkout</dt><dd><code>{project.path}</code></dd></dl>
     </details>}
     {project.state==='Pronta' && <><FileBrowser target={checkout} label={'Arquivos de '+project.name} onFile={onOpen}/>
-      <NewAssignment primary={primary} tree={{id:project.worktreeId,name:project.name}} onOpen={onChat}/>
+      {!archived && <NewAssignment primary={primary} tree={{id:project.worktreeId,name:project.name}} onOpen={onChat}/>}
       <ToolButtons target={checkout} name={project.name} path={project.path!} open={onOpen}/></>}
+    {!archived && <RemoveProject name={project.name} path={project.path} target={checkout}/>}
     {error && <p role="alert">{error}</p>}
   </li>
 }
@@ -89,11 +92,11 @@ export function WorkspaceProjects({activity,revision,onOpen,onChat}:{activity:Ac
     return ()=>{active=false}
   },[workspaceId,environmentId,revision])
   const target = {environmentId,workspaceId}
-  return <section className="workspace-projects"><NewAssignment primary={activity.target} onOpen={onChat}/><FileBrowser target={target} label="Arquivos da atividade" onFile={onOpen}/><h2>Projetos</h2>
+  return <section className="workspace-projects">{!activity.archived && <NewAssignment primary={activity.target} onOpen={onChat}/>}<FileBrowser target={target} label="Arquivos da atividade" onFile={onOpen}/><h2>Projetos</h2>
     {projects.length>0 && <ul aria-label="Projetos da atividade">{projects.map(p=>
-      <ProjectRow key={p.projectId} target={target} project={p} onOpen={onOpen} primary={activity.target} onChat={onChat}/>)}</ul>}
-    {adding ? <AddProjects target={target} projects={projects} close={()=>setAdding(false)}/> :
-      <button type="button" onClick={()=>setAdding(true)}>Acrescentar projeto</button>}
+      <ProjectRow archived={activity.archived} key={p.projectId} target={target} project={p} onOpen={onOpen} primary={activity.target} onChat={onChat}/>)}</ul>}
+    {!activity.archived && (adding ? <AddProjects target={target} projects={projects} close={()=>setAdding(false)}/> :
+      <button type="button" onClick={()=>setAdding(true)}>Acrescentar projeto</button>)}
     {error && <p role="alert">{error}</p>}
   </section>
 }

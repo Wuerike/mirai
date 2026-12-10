@@ -218,6 +218,7 @@ export class Chats {
   }
 
   send(request: Command): Promise<Data> {
+    if (request.target.workspaceId && archived(this.store,request.target.workspaceId)) return Promise.reject(Error('Atividade arquivada'))
     if (request.action === 'chat.send' && ['/clear','/new'].includes(String(request.payload.text).trim())) {
       return this.serial(request.target,async () => {
         const result=archiveConversation(this,request)

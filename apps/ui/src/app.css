@@ -74,3 +74,14 @@ main button:disabled { opacity: .55; cursor: default; }
 .assignment-panel button { margin: 4px 6px 4px 0; }
 .assignment-panel .review { margin: 8px 0; padding: 12px; }
 .workspace-projects form textarea { width: 100%; }
+
+.lifecycle { width: min(540px, 94vw); max-height: 88vh; overflow: auto; padding: 22px; background: #1c2120; color: #ecedee; border: 1px solid #506358; border-radius: 8px; }
+.lifecycle::backdrop { background: #080b0bd9; }
+.lifecycle header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.sidebar .lifecycle h2 { margin: 0; color: inherit; font-size: 20px; }
+.sidebar .lifecycle button { border: 1px solid #607c6a; width: auto; color: #d6f4df; margin: 6px 0; }
+.lifecycle fieldset, .lifecycle section { margin-top: 16px; padding: 12px; border: 1px solid #48514c; border-radius: 5px; }
+.lifecycle textarea, .lifecycle input[type="number"] { display: block; width: 100%; padding: 8px; margin: 6px 0; }
+.lifecycle textarea { resize: vertical; }
+.lifecycle code, .lifecycle p { display: block; overflow-wrap: anywhere; white-space: pre-wrap; }
+.lifecycle li { margin: 7px 0; }

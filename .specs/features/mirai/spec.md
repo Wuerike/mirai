@@ -281,20 +281,20 @@ Cada ID corresponde ao critério numerado na história indicada. P1 identifica o
 | PORT-04 | Provedores e ambientes | 4 | Implementado e verificado por contrato local |
 | PORT-05 | Provedores e ambientes | 5 | Implementado e verificado por contrato local |
 | PORT-06 | Provedores e ambientes | 6 | Implementado e verificado por contrato local |
-| LIFE-01 | Remoção, encerramento e memória | 1 | In Tasks |
-| LIFE-02 | Remoção, encerramento e memória | 2 | In Tasks |
-| LIFE-03 | Remoção, encerramento e memória | 3 | In Tasks |
-| LIFE-04 | Remoção, encerramento e memória | 4 | In Tasks |
-| LIFE-05 | Remoção, encerramento e memória | 5 | In Tasks |
-| LIFE-06 | Remoção, encerramento e memória | 6 | In Tasks |
-| LIFE-07 | Remoção, encerramento e memória | 7 | In Tasks |
-| LIFE-08 | Remoção, encerramento e memória | 8 | In Tasks |
-| LIFE-09 | Remoção, encerramento e memória | 9 | In Tasks |
-| LIFE-10 | Remoção, encerramento e memória | 10 | In Tasks |
-| LIFE-11 | Remoção, encerramento e memória | 11 | In Tasks |
-| LIFE-12 | Remoção, encerramento e memória | 12 | In Tasks |
-| LIFE-13 | Remoção, encerramento e memória | 13 | In Tasks |
-| LIFE-14 | Remoção, encerramento e memória | 14 | In Tasks |
+| LIFE-01 | Remoção, encerramento e memória | 1 | Implementado e verificado localmente |
+| LIFE-02 | Remoção, encerramento e memória | 2 | Implementado e verificado localmente |
+| LIFE-03 | Remoção, encerramento e memória | 3 | Implementado e verificado localmente |
+| LIFE-04 | Remoção, encerramento e memória | 4 | Implementado e verificado localmente |
+| LIFE-05 | Remoção, encerramento e memória | 5 | Implementado e verificado localmente |
+| LIFE-06 | Remoção, encerramento e memória | 6 | Implementado e verificado localmente |
+| LIFE-07 | Remoção, encerramento e memória | 7 | Implementado e verificado localmente |
+| LIFE-08 | Remoção, encerramento e memória | 8 | Implementado e verificado localmente |
+| LIFE-09 | Remoção, encerramento e memória | 9 | Implementado e verificado localmente |
+| LIFE-10 | Remoção, encerramento e memória | 10 | Implementado e verificado localmente |
+| LIFE-11 | Remoção, encerramento e memória | 11 | Implementado e verificado localmente |
+| LIFE-12 | Remoção, encerramento e memória | 12 | Implementado e verificado localmente |
+| LIFE-13 | Remoção, encerramento e memória | 13 | Implementado e verificado localmente |
+| LIFE-14 | Remoção, encerramento e memória | 14 | Implementado e verificado localmente |
 
 ## Sources
 
@@ -307,4 +307,4 @@ Cada ID corresponde ao critério numerado na história indicada. P1 identifica o
 - [ ] Duas atividades abrem o mesmo projeto no VS Code em caminhos distintos, com branches e diffs independentes. A aplicação roda com a configuração copiada e o clone original mantém sua branch e arquivos.
 - [x] Em atividade real no WSL, a pessoa acompanha três adicionais, responde a uma delas e confere o resultado e a autorização da edição concorrente.
 - [ ] Os percursos de chat, Git, terminal e editor passam em cada ambiente suportado, com evidência de delegação entre Codex e Claude Code nos dois sentidos.
-- [ ] A atividade arquivada conserva artefatos, branches, chats e memória aprovada. Uma limpeza vencida recupera espaço das worktrees elegíveis e identifica as que ainda têm trabalho a preservar.
+- [x] A atividade arquivada conserva artefatos, branches, chats e memória aprovada. Uma limpeza vencida recupera espaço das worktrees elegíveis e identifica as que ainda têm trabalho a preservar.

@@ -3,6 +3,7 @@ import { isRecord, type Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { textField } from '../sessions/delegate'
 
+import { archived } from '../lifecycle/archive'
 import { copyManifest } from './copyManifest'
 import { createCheckout, checkoutLocation } from './checkout'
 import { resolveBase } from './resolveBase'
@@ -100,6 +101,7 @@ export function recoverPreparations(store:Store) {
 export function retryPreparation(store:Store,req:Command) {
   const result = store.once(req,()=>{
     const workspace = textField(req.target.workspaceId,'Atividade')
+    if (archived(store,workspace)) throw Error('Atividade arquivada')
     const project = textField(req.target.projectId,'Projeto')
     const row = store.sql.prepare(`SELECT w.*,i.state FROM worktrees w JOIN inclusions i USING(workspace_id,project_id)
       WHERE w.workspace_id=? AND w.project_id=?`).get(workspace,project)
@@ -131,6 +133,7 @@ export function listWorkspaceProjects(store:Store,req:Command) {
 export function addProjects(store:Store,req:Command) {
   const workspace = textField(req.target.workspaceId,'Atividade')
   const result = store.once(req,()=>{
+    if (archived(store,workspace)) throw Error('Atividade arquivada')
     if (!store.sql.prepare('SELECT id FROM workspaces WHERE id=? AND ready=1').get(workspace)) throw Error('Atividade desconhecida')
     insertSelection(store,workspace,req.payload.selection)
     return {workspaceId:workspace}

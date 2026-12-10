@@ -40,7 +40,7 @@ export function AssignmentSummary({session}:{session:Session}) {
   </div>
 }
 
-export function AssignmentPanel({session,onOpen,own=true}:{session:Session;onOpen:(target:Target)=>void;own?:boolean}) {
+export function AssignmentPanel({session,onOpen,own=true,archived}:{archived?:boolean;session:Session;onOpen:(target:Target)=>void;own?:boolean}) {
   const [error,setError]=useState(''),[busy,setBusy]=useState(false)
   const job=session.assignment
   if (!job) return null
@@ -54,7 +54,7 @@ export function AssignmentPanel({session,onOpen,own=true}:{session:Session;onOpe
   return <section className="assignment-panel" aria-label={'Atribuição '+session.title}>
     <AssignmentSummary session={session}/>
     {session.authorization && <p>Edição autorizada por {String(session.authorization.payload.actor)} · {new Date(Number(session.authorization.payload.time)).toLocaleString()}</p>}
-    {blockers.length>0 && <div className="review"><h3>Conflito de edição</h3>
+    {!archived && blockers.length>0 && <div className="review"><h3>Conflito de edição</h3>
       <p>{session.title} · {job.goal}</p>
       {blockers.map(b=><div key={JSON.stringify([b.tree,b.target])}>
         <p>{isRecord(b.tree) && String(b.tree.name)} · {String(b.title)} · {String(b.goal)}</p>
@@ -63,7 +63,7 @@ export function AssignmentPanel({session,onOpen,own=true}:{session:Session;onOpe
       <button type="button" disabled={busy} onClick={()=>void act('assignment.decide','allow')}>Autorizar segunda edição</button>
       <button type="button" disabled={busy} onClick={()=>void act('assignment.decide','deny')}>Recusar segunda edição</button>
     </div>}
-    {own && job.intent==='read' && job.state==='active' &&
+    {own && !archived && job.intent==='read' && job.state==='active' &&
       <button type="button" disabled={busy} onClick={()=>void act('assignment.promote')}>Permitir edição</button>}
     {own && ['active','blocked'].includes(job.state) &&
       <button type="button" disabled={busy} onClick={()=>void act('assignment.end')}>Encerrar atribuição</button>}

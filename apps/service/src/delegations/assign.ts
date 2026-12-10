@@ -1,5 +1,6 @@
 import { command, type Command, type Target } from '@mirai/contracts'
 import { type Chats, type ChatSession, textField } from '../sessions/delegate'
+import { archived } from '../lifecycle/archive'
 import { requestEdit, releaseAccess } from './writeAccess'
 import type { Store } from '../storage/database'
 
@@ -41,6 +42,7 @@ export function assignmentEvent(chats:Chats,session:ChatSession) {
 
 export async function startAssignment(chats:Chats,req:Command) {
   const origin=chats.session(req.target)
+  if (archived(chats.store,origin.workspace)) throw Error('Atividade arquivada')
   if (origin.role!=='principal') throw Error('Destino de delegação inválido')
   const {target}=chats.store.once(req,()=>{
     const ids=req.payload.worktreeIds ?? []

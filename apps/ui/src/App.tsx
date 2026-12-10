@@ -9,6 +9,7 @@ import { FileView } from './files/FileView'
 import { Tools, type WorkspaceItem } from './worktrees/Tools'
 import { AssignmentPanel, AssignmentSummary } from './delegations/AssignmentPanel'
 import { GlobalChats, GlobalActivity } from './globals/GlobalChats'
+import { ArchivePanel } from './lifecycle/ArchivePanel'
 import './app.css'
 
 export function App() {
@@ -56,9 +57,11 @@ export function App() {
         <GlobalChats environments={available} sessions={sessions.filter(s=>s.role==='global')} current={current?.key} onOpen={navigate}/>
         {activities.length>0 && <h2>Atividades</h2>}
         {activities.map(a=><button type="button" key={sessionKey(a.target)}
-          onClick={()=>navigate(a.target)}>{a.title}{environments.length>1 && ' · '+environments.find(env=>env.id===a.target.environmentId)?.label}</button>)}
+          onClick={()=>navigate(a.target)}>{a.title}{a.archived && ' · Arquivada'}{environments.length>1 && ' · '+environments.find(env=>env.id===a.target.environmentId)?.label}</button>)}
         {activity && !panel && !opening && <WorkspaceProjects key={sessionKey(activity.target)} activity={activity} onOpen={setDocument} onChat={navigate}
           revision={currentEnv?.events.findLast(e=>e.target.workspaceId===activity.id && e.kind.startsWith('worktree.'))?.sequence ?? 0}/>}
+        {activity && !panel && !opening && <ArchivePanel key={"archive-"+sessionKey(activity.target)} activity={activity}
+          revision={currentEnv?.events.findLast(e=>e.target.workspaceId===activity.id && e.kind==='memory.updated')?.sequence ?? 0}/>}
         <h2>Conversas</h2>
         {visibleSessions.filter(s=>s.role!=='global').map(session => <div key={session.key}><button type="button" 
           aria-current={!activeDocument && session.key === current?.key ? 'page' : undefined}
@@ -92,12 +95,14 @@ export function App() {
           <output aria-label="Provedor da sessão">{current.provider==='claude' ? 'Claude Code' : 'Codex'}</output>
           {currentEnv?.connected === false && <p role="status">Serviço desconectado</p>}
         </header>
-        {current.assignment && <AssignmentPanel key={current.key} session={current} onOpen={navigate}/>}
+        {current.assignment && <AssignmentPanel archived={activity?.archived} key={current.key} session={current} onOpen={navigate}/>}
         {current.role==='principal' && visibleSessions.filter(s=>s.target.workspaceId===current.target.workspaceId && s.target.environmentId===current.target.environmentId && s.conflict)
-          .map(s=><AssignmentPanel key={s.key} session={s} onOpen={navigate} own={false}/>)}
+          .map(s=><AssignmentPanel archived={activity?.archived} key={s.key} session={s} onOpen={navigate} own={false}/>)}
         {current.role==='global' && <GlobalActivity key={current.key} onOpen={navigate}
           event={currentEnv?.events.findLast(e=>e.kind==='global.created' && e.target.conversationId===current.target.conversationId)}/>}
-        <Conversation key={current.target.conversationId ?? current.key} session={current} connected={!!currentEnv?.connected}
+        <Conversation key={current.target.conversationId ?? current.key} session={current} connected={!!currentEnv?.connected} archived={activity?.archived}
+          previousMessages={activity?.archived && current.previous ? currentEnv?.events.filter(e=>e.kind==='chat.message' &&
+            e.target.sessionId===current.target.sessionId && e.target.conversationId!==current.target.conversationId) : undefined}
           uncertain={reviews.filter(event => sessionKey(event.target) === current.key)} />
       </> : <section className="empty-state">
         <h2>{waiting ? 'Conectando…' : connected ? opening ? 'Abrir conversa' : 'Nenhuma conversa' : 'Serviço desconectado'}</h2>

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { userInfo } from 'node:os'
 import { command, type Command, type Data, type Target } from '@mirai/contracts'
+import { archived } from '../lifecycle/archive'
 import { activityFiles } from '../files/files'
 import type { Store } from '../storage/database'
 import { type Chats,type ChatSession,textField } from '../sessions/delegate'
@@ -57,6 +58,7 @@ export async function decideAccess(chats:Chats,req:Command) {
   const session=chats.session(req.target)
   if (!session.delegation) throw Error('Selecione a adicional')
   chats.store.once(req,()=>{
+    if (req.action!=='assignment.end' && archived(chats.store,session.workspace)) throw Error('Atividade arquivada')
     const sql=chats.store.sql,row=assignment(chats.store,session.delegation!)!
     if (!row || !['active','blocked'].includes(row.state)) throw Error('Atribuição encerrada')
     if (req.action==='assignment.end') {

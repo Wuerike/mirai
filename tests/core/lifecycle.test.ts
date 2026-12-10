@@ -135,6 +135,12 @@ test('LIFE-09 preserva checkout ocupado ou com arquivo local',async()=>{
       expect(await reason()).toContain(file)
       unlinkSync(join(tree.path,file))
     }
+    await s.send(activity,'aguardar liberação')
+    await expect.poll(reason).toContain('Principal')
+    const stale=command('worktree.remove',tree.target,{confirmed:true})
+    expect((await dispatch(s.store,stale)).items).toMatchObject([{state:'preserved',reason:expect.stringContaining('Principal')}])
+    writeFileSync(join(chatsFor(s.store).session(activity).cwd,'release-turn'),'fim')
+    await expect.poll(reason).toBe(null)
     const owner={}
     await dispatch(s.store,command('files.hold',tree.target,{editorId:'editor',path:'base.txt'}),owner)
     expect(await reason()).toContain('Arquivo em uso: base.txt')
