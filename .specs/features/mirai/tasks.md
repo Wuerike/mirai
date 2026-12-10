@@ -347,8 +347,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Responder com dado exclusivo na adicional, trocar de chat durante o envio e abrir o destinatário do pedido incerto. A principal usa o resultado sem retransmissão manual.
-- [ ] Passam pelo menos 4 testes específicos deste componente, incluindo CHAT-01, CHAT-02, CHAT-06, CHAT-07.
+- [x] Responder com dado exclusivo na adicional, trocar de chat durante o envio e abrir o destinatário do pedido incerto. A principal usa o resultado sem retransmissão manual.
+- [x] Passam pelo menos 4 testes específicos deste componente, incluindo CHAT-01, CHAT-02, CHAT-06, CHAT-07.
 
 ### T12: Executar a prova de duas conversas
 

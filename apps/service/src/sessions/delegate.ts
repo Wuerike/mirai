@@ -150,6 +150,9 @@ export class Chats {
     const session = this.session(request.target)
     const text = textField(request.payload.text, 'Mensagem')
     const app = await this.connect(session)
+    const question = this.questions.get(session.id)
+    if (request.action === 'chat.answer' && (!question || request.payload.requestId !== question.requestId))
+      throw Error('Esta pergunta já foi encerrada. Confira a conversa antes de enviar outra mensagem.')
     let fresh = false
     const intent = this.store.once(request, () => {
       fresh = true
@@ -157,7 +160,6 @@ export class Chats {
       return { accepted: true }
     })
     if (!fresh) return intent
-    const question = this.questions.get(session.id)
     try {
       if (question && question.requestId !== undefined) {
         const replies = request.payload.answers as Record<string,string> | undefined

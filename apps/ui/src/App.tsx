@@ -1,15 +1,26 @@
 import { useMemo, useState } from 'react'
-import { projectSessions, useEnvironments } from './navigation'
+import { projectSessions, sessionKey, useEnvironments } from './navigation'
+import { Conversation, OpenChat } from './chat/Conversation'
+import type { Event } from '@mirai/contracts'
 import './app.css'
 
 export function App() {
   const { environments, loading } = useEnvironments()
   const [selected, select] = useState<string>()
+  const [opening, setOpening] = useState(false)
   const sessions = useMemo(() => environments.flatMap(env => projectSessions(env.events)), [environments])
   const current = sessions.find(session => session.key === selected) ?? sessions[0]
   const connected = environments.some(env => env.connected)
   const waiting = loading || environments.some(env => env.connected === undefined)
   const currentEnv = environments.find(env => env.id === current?.target.environmentId)
+  const uncertain = new Map<string, Event>()
+  for (const env of environments) for (const event of env.events) {
+    if (!event.kind.startsWith('delivery.')) continue
+    const id = JSON.stringify([env.id,event.payload.delegationId])
+    if (event.kind === 'delivery.uncertain') uncertain.set(id,event)
+    if (event.kind === 'delivery.delivered' || event.kind === 'delivery.queued') uncertain.delete(id)
+  }
+  const reviews = [...uncertain.values()]
   return <div className="shell">
     <aside className="sidebar">
       <header className="brand"><span className="brand-mark" aria-hidden="true" /><h1>Mirai</h1></header>
@@ -17,9 +28,11 @@ export function App() {
         <h2>Conversas</h2>
         {sessions.map(session => <button type="button" key={session.key}
           aria-current={session.key === current?.key ? 'page' : undefined}
-          onClick={() => select(session.key)}>
+          onClick={() => { select(session.key); setOpening(false) }}>
           <span className="session-mark" aria-hidden="true" />{session.title}
         </button>)}
+        {sessions.length > 0 && <button type="button" onClick={() => setOpening(true)}>Abrir outra conversa</button>}
+        {reviews.map(event => <button type="button" key={event.operationId} onClick={() => { select(sessionKey(event.target)); setOpening(false) }}>Conferir na principal</button>)}
       </nav>
       <footer>
         {environments.length ? environments.map(env => <div className="environment" key={env.id}>
@@ -30,18 +43,17 @@ export function App() {
       </footer>
     </aside>
     <main>
-      {current ? <>
+      {current && !opening ? <>
         <header className="conversation-header">
-          <div className="path">{currentEnv?.label}{current.target.workspaceId && ` / ${current.target.workspaceId}`}</div>
+          <div className="path">{currentEnv?.label}{(current.cwd || current.target.workspaceId) && ` / ${current.cwd || current.target.workspaceId}`}</div>
           <h2>{current.title}</h2>
           {currentEnv?.connected === false && <p role="status">Serviço desconectado</p>}
         </header>
-        <section className="messages" aria-label="Mensagens">
-          {current.messages.length ? current.messages.map(event => <article key={event.sequence}>{String(event.payload.text ?? '')}</article>) : <p>Nenhuma mensagem nesta conversa.</p>}
-        </section>
+        <Conversation key={current.key} session={current} connected={!!currentEnv?.connected}
+          uncertain={reviews.filter(event => sessionKey(event.target) === current.key)} />
       </> : <section className="empty-state">
-        <h2>{waiting ? 'Conectando…' : connected ? 'Nenhuma conversa' : 'Serviço desconectado'}</h2>
-        {connected && <p>As conversas dos seus workspaces aparecem aqui.</p>}
+        <h2>{waiting ? 'Conectando…' : connected ? opening ? 'Abrir conversa' : 'Nenhuma conversa' : 'Serviço desconectado'}</h2>
+        {connected && <OpenChat environments={environments} onOpen={target => { select(sessionKey(target)); setOpening(false) }} />}
       </section>}
     </main>
   </div>

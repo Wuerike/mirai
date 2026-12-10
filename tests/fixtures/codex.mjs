@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { createInterface } from 'node:readline'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync, existsSync, unlinkSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 
@@ -31,6 +31,10 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (method !== 'turn/start') process.exit(4)
   const input = params.input[0].text
   if (input === 'encerrar processo') process.exit(33)
+  if (input.startsWith('[Mirai · resultado') && existsSync(join(thread.cwd,'lose-confirmation'))) {
+    unlinkSync(join(thread.cwd,'lose-confirmation'))
+    write({ id, error: { code: -32000, message: 'Confirmação perdida' } }); continue
+  }
   const turn = { id: randomUUID(), status: 'inProgress', items: [{ type: 'userMessage', id: params.clientUserMessageId, content: params.input }] }
   const dest = { threadId: thread.id, turnId: turn.id }
   thread.turns.push(turn); writeFileSync(file, JSON.stringify(thread))
@@ -42,7 +46,12 @@ for await (const line of createInterface({ input: process.stdin })) {
   }
   if (input === 'pergunta do contrato') {
     write({ id: 'question', method: 'item/tool/requestUserInput', params: { ...dest, questions: [{ id: 'token', question: 'Qual o dado?' }] } })
-    replyTo = result => finish(result.answers.token.answers[0])
+    replyTo = result => {
+      const answer = result.answers.token.answers[0]
+      if (!thread.tools.some(t => t.name === 'mirai_result')) { finish(answer); return }
+      write({ id: 'result', method: 'item/tool/call', params: { ...dest, callId: randomUUID(), tool: 'mirai_result', arguments: { result: answer } } })
+      replyTo = response => finish(response.success ? 'Concluí com ' + answer : response.contentItems[0].text)
+    }
   } else if (input.startsWith('delegar')) {
     const tool = thread.tools.find(t => t.name === 'mirai_delegate')
     if (!tool) throw Error('Ferramenta mirai_delegate ausente')
@@ -50,5 +59,8 @@ for await (const line of createInterface({ input: process.stdin })) {
     if (input === 'delegar alheio') args.workspaceId = 'alheio'
     write({ id: 'delegate', method: 'item/tool/call', params: { ...dest, callId: randomUUID(), tool: tool.name, arguments: args } })
     replyTo = result => finish(result.success ? 'Delegação enviada' : result.contentItems[0].text)
+  } else if (input.startsWith('[Mirai · resultado')) finish('Recebi ' + input.split('\n').slice(1).join('\n'))
+  else if (input === 'aguardar liberação') {
+    const wait = setInterval(() => { if (existsSync(join(thread.cwd,'release-turn'))) { clearInterval(wait); finish('Resposta tardia da principal') } }, 50)
   } else finish(input)
 }

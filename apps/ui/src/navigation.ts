@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { command, type DesktopApi, type Event, isRecord, type Target } from '@mirai/contracts'
 
 declare global { interface Window { mirai?: DesktopApi } }
-export interface Session { key: string; target: Target; title: string; role: string; messages: Event[] }
+export interface Session { key: string; target: Target; title: string; role: string; messages: Event[]; question?: Event; status?: string; cwd?: string }
 export function sessionKey(target: Target) {
   return JSON.stringify([target.environmentId, target.workspaceId ?? '', target.sessionId ?? ''])
 }
@@ -14,9 +14,16 @@ export function projectSessions(events: Event[]): Session[] {
     if (event.kind === 'session.opened') {
       const previous = sessions.get(key)
       sessions.set(key, { key, target: event.target, title: String(event.payload.title ?? event.target.sessionId),
-        role: String(event.payload.role ?? 'additional'), messages: previous?.messages ?? [] })
+        cwd: String(event.payload.cwd ?? ''), role: String(event.payload.role ?? 'additional'), messages: previous?.messages ?? [] })
     }
-    if (event.kind === 'chat.message') sessions.get(key)?.messages.push(event)
+    const session = sessions.get(key)
+    if (!session) continue
+    if (event.kind === 'chat.message') session.messages.push(event)
+    if (event.kind === 'chat.question') session.question = event
+    if (event.kind === 'chat.answered' || event.kind === 'provider.disconnected') session.question = undefined
+    if (event.kind === 'turn.started') session.status = 'Em andamento'
+    if (event.kind === 'turn.completed') session.status = event.payload.status === 'completed' ? undefined : String(event.payload.text ?? event.payload.status)
+    if (event.kind === 'chat.failed' || event.kind === 'provider.disconnected') session.status = String(event.payload.text)
   }
   return [...sessions.values()]
 }

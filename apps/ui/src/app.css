@@ -28,3 +28,14 @@ button:focus-visible { outline: 2px solid #a2d9bc; outline-offset: 2px; }
 .conversation-header h2 { margin: 7px 0 0; font-size: 22px; }
 .messages { padding: 22px 32px; max-width: 920px; margin: 0 auto; }
 .messages article { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; padding: 14px 0; border-bottom: 1px solid #303538; }
+.composer, .review, .open-chat { display: grid; gap: 12px; }
+.composer, .review { max-width: 920px; margin: 0 auto; padding: 16px 32px 24px; }
+.open-chat { width: min(400px, 70vw); margin: 24px auto; text-align: left; }
+main label { display: grid; gap: 7px; font-size: 14px; color: #ced4d0; }
+main input, main textarea, main select { width: 100%; border: 1px solid #59615c; background: #1e2322; padding: 10px; color: #edf2ef; border-radius: 5px; }
+main textarea { resize: vertical; }
+main button { justify-self: start; border-radius: 5px; border: 1px solid #82ae93; background: #a8d5b6; color: #14251b; cursor: pointer; padding: 8px 16px; }
+main button:disabled { opacity: .55; cursor: default; }
+.messages strong { color: #a2c8b0; font-size: 12px; font-weight: 550; }
+.review { background: #302b23; }
+.review h3, .review p { margin: 0; }

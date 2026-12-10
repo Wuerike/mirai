@@ -34,6 +34,8 @@ export const test = base.extend<{ desktop: DesktopFixture }>({
       return new LineClient(socket, socket)
     } }])
     const subscriptions = new Map<string, () => void>()
+    const previousCodex = process.env.MIRAI_CODEX_PATH
+    process.env.MIRAI_CODEX_PATH = resolve('tests/fixtures/codex.mjs')
     const { pid } = await gateway.request(command('system.info', { environmentId }))
     try {
       await page.exposeFunction('miraiInvoke', (req: Command) => gateway.request(req))
@@ -60,6 +62,8 @@ export const test = base.extend<{ desktop: DesktopFixture }>({
       })
       await use({ environmentId, dataDir, store, request: req => gateway.request(req), disconnect: () => { available = false; gateway.dispose() } })
     } finally {
+      if (previousCodex === undefined) delete process.env.MIRAI_CODEX_PATH
+      else process.env.MIRAI_CODEX_PATH = previousCodex
       for (const stop of subscriptions.values()) stop()
       gateway.dispose()
       store.close()

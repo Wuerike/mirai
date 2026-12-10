@@ -15,6 +15,7 @@ export async function dispatch(store: Store, request: Command): Promise<Data> {
   switch (request.action) {
     case 'delivery.decide': return chatsFor(store).deliveries.decide(request)
     case 'chat.open': return chatsFor(store).open(request)
+    case 'chat.answer':
     case 'chat.send': return chatsFor(store).send(request)
     case 'system.info':
       return { pid: process.pid, environmentId: store.environmentId }
