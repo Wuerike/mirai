@@ -2,7 +2,7 @@ import { useCallback,useRef,useState } from 'react'
 import {command,tabKey,type Target,type TabStrip,type WorkspaceTab} from '@mirai/contracts'
 
 export function stripKey(target:Target) {
-  return target.workspaceId ? JSON.stringify([target.environmentId,target.workspaceId]) : 'globals'
+  return JSON.stringify([target.environmentId,target.workspaceId])
 }
 type Edit = {open:WorkspaceTab} | {close:string}
 function apply(state:TabStrip,edit:Edit):TabStrip {
@@ -36,17 +36,9 @@ export function useTabStrips() {
     if(edit)setStrips(previous=>previous[key] ? {...previous,[key]:apply(previous[key],edit)} : previous)
     const job=(queues.current.get(key) ?? Promise.resolve()).catch(()=>{}).then(async()=>{
       async function change(){
-        const global=key==='globals'
-        const profileKey='mirai.global-tabs'
-        const stored=global && localStorage.getItem(profileKey)
-        const state:TabStrip=global ? stored ? JSON.parse(stored) : {tabs:[],selected:null,revision:0}
-          : await window.mirai!.command(command('tabs.read',target)) as TabStrip
+        const state=await window.mirai!.command(command('tabs.read',target)) as TabStrip
         let next=edit ? apply(state,edit) : state
-        if(global && !stored && !edit && target.sessionId) next=apply(state,{open:{kind:'session',target}})
-        if(next!==state){
-          if(global) localStorage.setItem(profileKey,JSON.stringify(next))
-          else next=await window.mirai!.command(command('tabs.save',target,next)) as TabStrip
-        }
+        if(next!==state) next=await window.mirai!.command(command('tabs.save',target,next)) as TabStrip
         if(generations.current.get(key)===generation)setStrips(previous=>({...previous,[key]:next}))
         setError('')
       }
@@ -56,7 +48,7 @@ export function useTabStrips() {
       }
     }).catch(async err=>{
       setError(String(err))
-      if(target.workspaceId && generations.current.get(key)===generation){
+      if(generations.current.get(key)===generation){
         try {
           const actual=await window.mirai!.command(command('tabs.read',target)) as TabStrip
           if(generations.current.get(key)===generation)setStrips(previous=>({...previous,[key]:actual}))

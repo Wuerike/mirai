@@ -43,7 +43,7 @@ function Picker({target,sessions,open,dismiss}:{target:Target;sessions:Session[]
 export function WorkspaceTabs({strip,target,sessions,open,close}:{strip:TabStrip;target:Target;sessions:Session[];open:(tab:WorkspaceTab)=>void;close:(key:string)=>void}) {
   const [picker,setPicker]=useState(false)
   const list=useRef<HTMLDivElement>(null)
-  return <div className="workspace-tabs"><div role="tablist" ref={list} aria-label={target.workspaceId?'Abas da atividade':'Abas de Globais'}>
+  return <div className="workspace-tabs"><div role="tablist" ref={list} aria-label="Abas da atividade">
     {strip.tabs.map((tab,i)=>{
       const id=tabKey(tab),title=tabTitle(tab,sessions)
       return <div key={id} className="workspace-tab" data-selected={id===strip.selected}>

@@ -23,8 +23,6 @@ import { addProjects, retryPreparation, listWorkspaceProjects } from './worktree
 
 import { forwardGuidance } from './delegations/questions'
 import { startAssignment } from './delegations/assign'
-import { createFromGlobal } from './globals/createWorkspace'
-import { openGlobal, listGlobals } from './globals/sessions'
 
 import { fileDraft } from './files/drafts'
 import { holdFile } from './files/use'
@@ -50,9 +48,6 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'assignment.decide': return chatsFor(store).access(request)
     case 'assignment.forward': return forwardGuidance(chatsFor(store),request)
     case 'assignment.start': return startAssignment(chatsFor(store),request)
-    case 'global.open': return openGlobal(chatsFor(store), request)
-    case 'global.create': return createFromGlobal(chatsFor(store), request)
-    case 'global.list': return listGlobals(chatsFor(store))
     case 'cleanup.policy': return cleanupPolicy(store)
     case 'cleanup.setPolicy': return setPolicy(store,request)
     case 'worktree.remove':

@@ -67,15 +67,14 @@ test('WT17 TERM-01.04 executar abre novo terminal na origem a cada gesto',async(
   expect(readFileSync(marker,'utf8').trim().split(/\r?\n/)).toEqual(['primeira','segunda','primeira','segunda'])
 })
 
-test('WT17 comando de global abre shell na pasta dessa sessão',async({page,desktop})=>{
-  const {target}=await desktop.request(command('global.open',{environmentId:desktop.environmentId}))
+test('WT17 comando da principal abre shell na pasta dessa sessão',async({page,desktop})=>{
+  const {target,path}=await desktop.request(command('workspace.create',{environmentId:desktop.environmentId},{title:'Comandos',selection:[]}))
   const session=target as Target
   desktop.store.append(command('chat.send',session),'chat.message',{role:'assistant',text:'```'+(process.platform==='win32'?'powershell':'sh')+'\necho exemplo\n```'})
-  await page.goto('/');await page.getByRole('button',{name:'Global 1',exact:true}).click()
+  await page.goto('/');await page.getByRole('button',{name:'Comandos',exact:true}).click()
   await page.getByRole('button',{name:'Revisar no terminal'}).click()
   await expect(page.getByLabel('Comando para revisar')).toHaveValue('echo exemplo')
   const {terminals}=await desktop.request(command('terminal.list',session))
-  const {globals}=await desktop.request(command('global.list',{environmentId:desktop.environmentId}))
-  expect(terminals).toMatchObject([{path:(globals as {cwd:string}[])[0].cwd}])
-  await expect(page.getByRole('tablist',{name:'Abas de Globais'}).getByRole('tab')).toHaveCount(2)
+  expect(terminals).toMatchObject([{path}])
+  await expect(page.getByRole('tablist',{name:'Abas da atividade'}).getByRole('tab')).toHaveCount(2)
 })

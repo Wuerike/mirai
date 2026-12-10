@@ -33,8 +33,8 @@ function location(store:Store,target:Target) {
   if(target.workspaceId && archived(store,target.workspaceId)) throw Error('Atividade arquivada')
   if(target.projectId || target.worktreeId) return readyCheckout(store,target).path
   if(target.sessionId) {
-    const row=store.sql.prepare('SELECT workspace,role,cwd FROM chat_sessions WHERE id=?').get(target.sessionId)
-    if(!row || (row.role==='global' ? undefined : row.workspace)!==target.workspaceId) throw Error('Sessão indisponível')
+    const row=store.sql.prepare('SELECT workspace,cwd FROM chat_sessions WHERE id=?').get(target.sessionId)
+    if(!row || row.workspace!==target.workspaceId) throw Error('Sessão indisponível')
     return String(row.cwd)
   }
   const row=store.sql.prepare('SELECT path FROM workspaces WHERE id=? AND ready=1').get(target.workspaceId ?? '')

@@ -21,12 +21,6 @@ async function two(page:Page,desktop:DesktopFixture) {
   await file(page,'Alfa.md')
   await page.getByRole('button',{name:'Beta',exact:true}).click()
 }
-async function globals(page:Page,desktop:DesktopFixture) {
-  for(let i=0;i<2;i++) await desktop.request(command('global.open',{environmentId:desktop.environmentId}))
-  await page.goto('/')
-  await page.getByRole('button',{name:'Global 1',exact:true}).click()
-  await page.getByRole('button',{name:'Global 2',exact:true}).click()
-}
 test('WT9 TABS-01.01 selecionar B troca para as abas de B',async({page,desktop})=>{
   await two(page,desktop)
   await file(page,'Beta.md')
@@ -52,19 +46,6 @@ test('WT9 TABS-01.04 fechar aba remove o item do conjunto persistido',async({pag
   expect(await desktop.request(command('tabs.read',target))).toMatchObject({tabs:[{kind:'session'}]})
   await page.reload()
   await expect(page.getByRole('tab',{name:'Principal'})).toHaveAttribute('aria-selected','true')
-})
-test('WT9 TABS-01.11 duas globais compartilham uma faixa',async({page,desktop})=>{
-  await globals(page,desktop)
-  const strip=page.getByRole('tablist',{name:'Abas de Globais'})
-  await expect(strip.getByRole('tab')).toHaveText(['Global 1','Global 2'])
-  await expect(strip.getByRole('tab',{name:'Global 2'})).toHaveAttribute('aria-selected','true')
-})
-test('WT9 TABS-01.12 faixa global sobrevive à visita à atividade',async({page,desktop})=>{
-  await create(desktop,'Alfa');await globals(page,desktop)
-  await page.getByRole('button',{name:'Alfa',exact:true}).click()
-  await expect(page.getByRole('tablist',{name:'Abas da atividade'})).toBeVisible()
-  await page.getByRole('button',{name:'Global 1',exact:true}).click()
-  await expect(page.getByRole('tab')).toHaveText(['Global 1','Global 2'])
 })
 test('WT9 TABS-01.16 mais oferece sessão arquivo e terminal',async({page,desktop})=>{
   await create(desktop,'Alfa');await page.goto('/')
@@ -130,7 +111,6 @@ test('WT10 TABS-01.19 rascunho permanece ao trocar de aba e atividade',async({pa
 test('WT11 HEAD-01.06 cabeçalho textual omite ícone variável e caminhos internos',async({page,desktop})=>{
   const target=await create(desktop,'Alfa')
   await desktop.request(command('workspace.rename',target,{title:'Teste-2'}))
-  await desktop.request(command('global.open',{environmentId:desktop.environmentId}))
   await page.goto('/')
   const trail=page.getByRole('navigation',{name:'Caminho de navegação'})
   async function segments(names:string[]){
@@ -145,8 +125,6 @@ test('WT11 HEAD-01.06 cabeçalho textual omite ícone variável e caminhos inter
   await file(page,'Alfa.md')
   await segments(['Atividades','Teste-2','Alfa.md'])
   await expect(page.getByRole('button',{name:'Salvar arquivo'})).toBeVisible()
-  await page.getByRole('button',{name:'Global 1',exact:true}).click()
-  await segments(['Globais','Global 1'])
   for(const panel of ['Nova atividade','Projetos e grupos']){
     await page.getByRole('button',{name:panel,exact:true}).click()
     await segments([panel])

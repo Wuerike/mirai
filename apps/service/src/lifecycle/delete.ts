@@ -30,7 +30,7 @@ export function deleteWorkspace(store:Store,req:Command) {
     for(const table of ['cleanup_jobs','deleted_checkouts','activity_memory','workspace_ownership','workspace_deletions']){
       if(sql.prepare('SELECT 1 FROM sqlite_master WHERE name=?').get(table))run('DELETE FROM '+table+' WHERE workspace=?1')
     }
-    // Scope by structured identifiers. Free text in another activity or global can mention this ID.
+    // Scope by structured identifiers. Free text in another activity can mention this ID.
     const references=(column:string)=>"EXISTS (SELECT 1 FROM json_tree("+column+") WHERE key='workspaceId' AND atom=?1)"
     run(`INSERT OR IGNORE INTO retired_operations SELECT id FROM operations WHERE id=(SELECT operation FROM workspaces WHERE id=?1)
       OR ${references('request')} OR ${references('result')}`)

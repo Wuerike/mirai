@@ -5,7 +5,6 @@ import { accessModes, command, sessionAccessMode, type AccessMode, type Command,
 import { initAccess, fileTool, sessionFile, decideAccess, requiresMediatedTools } from '../delegations/writeAccess'
 import { askTool, forwardTool, pendingTool, questionsFor, initQuestions, recordQuestion, resolveQuestion, pendingQuestion, forwardGuidance } from '../delegations/questions'
 import { assignment, assignmentTools, completeAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
-import { globalTool, globalTools } from '../globals/createWorkspace'
 import { providerFor,sessionProvider,type Provider,type ProviderName } from '../providers/router'
 import type { ClaudeTransport } from '../providers/claude'
 import type { ProviderEvent } from '../providers/codex'
@@ -21,7 +20,7 @@ export interface ChatSession {
   accessMode:AccessMode
   provider:ProviderName
   id: string; workspace: string; conversation: string; cwd: string; title: string
-  role: 'principal' | 'additional' | 'global'; parent: string | null; delegation: string | null; thread_id: string | null
+  role: 'principal' | 'additional'; parent: string | null; delegation: string | null; thread_id: string | null
 }
 export function textField(value: unknown, label: string): string {
   if (typeof value !== 'string' || !value.trim()) throw Error(label + ' inválido')
@@ -76,13 +75,13 @@ export class Chats {
   }
 
   target(session: ChatSession): Target {
-    return { environmentId: this.store.environmentId, ...(session.role === 'global' ? {} : {workspaceId: session.workspace}), sessionId: session.id,
+    return { environmentId: this.store.environmentId, workspaceId: session.workspace, sessionId: session.id,
       conversationId: session.conversation, ...(session.delegation ? { delegationId: session.delegation } : {}) }
   }
 
   session(target: Target): ChatSession {
     const row = this.store.sql.prepare('SELECT * FROM chat_sessions WHERE id=?').get(target.sessionId ?? '') as unknown as ChatSession | undefined
-    if (!row || target.environmentId !== this.store.environmentId || (row.role === 'global' ? undefined : row.workspace) !== target.workspaceId ||
+    if (!row || target.environmentId !== this.store.environmentId || row.workspace !== target.workspaceId ||
       row.conversation !== target.conversationId || (target.delegationId ?? null) !== row.delegation) throw Error('Destino de conversa inválido')
     return row
   }
@@ -95,12 +94,9 @@ export class Chats {
     return this.create(request,cwd,title,parent)
   }
 
-  createGlobal(request: Command, cwd: string, title: string) {
-    return this.create(request, cwd, title, undefined, undefined, 'global')
-  }
-
-  private create(request: Command, cwd: string, title: string, parent?: ChatSession, workspace?: string, role: ChatSession['role'] = parent ? 'additional' : 'principal') {
-    const accessMode = sessionAccessMode(request.payload.accessMode, parent?.accessMode ?? (role==='global' ? 'read-only' : 'workspace-write'))
+  private create(request: Command, cwd: string, title: string, parent?: ChatSession, workspace?: string) {
+    const role: ChatSession['role'] = parent ? 'additional' : 'principal'
+    const accessMode = sessionAccessMode(request.payload.accessMode, parent?.accessMode ?? 'workspace-write')
     const session: ChatSession = { accessMode, provider:sessionProvider(request.payload.provider ?? parent?.provider), id: randomUUID(), workspace: parent?.workspace ?? workspace ?? randomUUID(), conversation: randomUUID(),
       title, cwd, role, parent: parent?.id ?? null, delegation: parent ? request.operationId : null, thread_id: null }
     this.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,role,parent,delegation,thread_id,provider,accessMode) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
@@ -146,9 +142,9 @@ export class Chats {
     const accessInstructions = session.accessMode==='read-only' ? 'Mirai access: read only.' : session.parent ?
       'Mirai grants file edits only for reserved assignment directories. Use mirai_file and respect its authorization result.' :
       'The person enabled editing in this Mirai session. Use the Mirai workspace API mirai_file (write, read, list) with a relative path to create, update or inspect files in this activity. Mirai validates the destination and permission for each request.'
-    const roleInstructions = session.role === 'global' ? 'You are an independent global conversation for this environment. Use mirai_catalog and mirai_create_workspace for activity creation.' : session.parent ? 'Use mirai_file to inspect the assigned directory and perform authorized file edits. Use this chat for the delegated task. If you need the person to decide, call mirai_ask and end the turn until answered. Once the task is complete, call mirai_result with the final result exactly once.' :
+    const roleInstructions = session.parent ? 'Use mirai_file to inspect the assigned directory and perform authorized file edits. Use this chat for the delegated task. If you need the person to decide, call mirai_ask and end the turn until answered. Once the task is complete, call mirai_result with the final result exactly once.' :
         'You are the primary chat. Whenever asked to delegate, call mirai_delegate. End that turn after dispatch. A later turn brings the result.' + (hasPrevious ? ' Start from this conversation and workspace files. Only use mirai_history to consult earlier conversations after explicit permission. Never retrieve history through shell, provider storage, or another session.' : '')
-    const connection = app.open(session.thread_id ?? undefined, session.role === 'global' ? [...globalTools,fileTool] : session.parent ? [finishTool,askTool,fileTool] : [fileTool,...assignmentTools,forwardTool,pendingTool,...(hasPrevious ? [historyTool] : [])],
+    const connection = app.open(session.thread_id ?? undefined, session.parent ? [finishTool,askTool,fileTool] : [fileTool,...assignmentTools,forwardTool,pendingTool,...(hasPrevious ? [historyTool] : [])],
       roleInstructions+' '+accessInstructions, unused)
       .then(thread => {
         if (this.closed || this.connections.get(session.id)!==connection) {app.close(); throw Error('Conexão encerrada')}
@@ -198,7 +194,7 @@ export class Chats {
 
   protected async tool(origin: ChatSession, event: ProviderEvent): Promise<string> {
     let args = event.args ?? {}
-    if (event.tool==='mirai_delegate' || event.tool==='mirai_create_workspace') {
+    if (event.tool==='mirai_delegate') {
       const accessMode=sessionAccessMode(args.accessMode,origin.accessMode)
       if (accessModes.indexOf(accessMode)>accessModes.indexOf(origin.accessMode)) throw Error('Escolha esse modo de acesso no formulário de criação da sessão.')
       args={...args,accessMode}
@@ -213,7 +209,6 @@ export class Chats {
     if (origin.role==='principal' && event.tool==='mirai_forward' && event.callId)
       return JSON.stringify(await forwardGuidance(this,command('assignment.forward',this.target(origin),args,event.callId)))
     if (origin.role==='principal' && event.tool==='mirai_worktrees') return JSON.stringify(readyTrees(this,origin.workspace))
-    if (origin.role === 'global') return globalTool(this,origin,String(event.tool),args,String(event.callId ?? ''))
     if (origin.role === 'principal' && event.tool === 'mirai_history') return previousMessages(this,origin)
     if (origin.parent && event.tool === 'mirai_result') {
       const parent = this.store.sql.prepare('SELECT * FROM chat_sessions WHERE id=? AND workspace=?').get(origin.parent, origin.workspace) as unknown as ChatSession

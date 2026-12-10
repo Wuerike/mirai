@@ -7,8 +7,6 @@ import { Chats } from '../../apps/service/src/sessions/delegate'
 import { Store } from '../../apps/service/src/storage/database'
 import { createWorkspace } from '../../apps/service/src/workspaces/create'
 import { startAssignment } from '../../apps/service/src/delegations/assign'
-import { openGlobal } from '../../apps/service/src/globals/sessions'
-import { createFromGlobal } from '../../apps/service/src/globals/createWorkspace'
 import { claudeTransport } from '../fixtures/claudeTransport'
 
 const environment = {environmentId:'teste'}
@@ -27,18 +25,17 @@ function setup() {
   }}
 }
 
-test('WT1 criação direta e pela global conservam o modo após reset e reabertura', async()=>{
+test('WT1 criação direta e de atividade conservam o modo após reset e reabertura', async()=>{
   const a=setup()
   try {
     const direct=await a.chats.open(command('chat.open',environment,{cwd:a.root,accessMode:'read-only'}))
-    const global=await openGlobal(a.chats,command('global.open',environment,{accessMode:'full-access'}))
-    const req=command('global.create',global.target,{title:'CSV',selection:[],accessMode:'workspace-write'})
-    const created=await createFromGlobal(a.chats,req)
-    expect((await createFromGlobal(a.chats,req)).target).toEqual(created.target)
+    const req=command('workspace.create',environment,{title:'CSV',selection:[],accessMode:'workspace-write'})
+    const created=await createWorkspace(a.chats,req)
+    expect((await createWorkspace(a.chats,req)).target).toEqual(created.target)
     const next=(await a.chats.send(command('chat.send',created.target,{text:'/new'}))).target as Target
     a.restart()
-    expect([direct.target,global.target,next].map(target=>a.chats.session(target).accessMode))
-      .toEqual(['read-only','full-access','workspace-write'])
+    expect([direct.target,next].map(target=>a.chats.session(target).accessMode))
+      .toEqual(['read-only','workspace-write'])
   } finally {a.close()}
 })
 

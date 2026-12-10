@@ -68,20 +68,18 @@ async function run() {
     page=await app.firstWindow();page.setDefaultTimeout(timeout)
     console.log('Electron',await app.evaluate(()=>process.versions.electron))
     pid=Number((await invoke('system.info',envTarget)).pid)
-    const checkouts=new Map<string,string>()
+    const checkouts=new Map<string,string>(),projectIds:string[]=[]
     for(const name of ['API','Web','Jobs']) {
       const clone=join(root,name);git(root,'init','-q','-b','main',clone)
       writeFileSync(join(clone,'app.cjs'),'console.log('+JSON.stringify('sinal-'+name)+')\n')
       git(clone,'add','app.cjs');git(clone,'commit','-qm','Aplicativo de teste')
       git(root,'clone','-q','--bare',clone,clone+'.git');git(clone,'remote','add','origin',clone+'.git')
       git(clone,'fetch','-q','origin')
-      await invoke('project.save',envTarget,{name,path:clone,reference:'origin/main'})
+      projectIds.push(String((await invoke('project.save',envTarget,{name,path:clone,reference:'origin/main'})).id))
     }
-    await page.getByRole('button',{name:'Nova global',exact:true}).click()
-    await page.getByRole('dialog',{name:'Nova global'}).getByRole('button',{name:'Abrir conversa'}).click()
-    await page.getByRole('heading',{name:'Global 1',exact:true}).waitFor()
-    await send('Use apenas ferramentas Mirai. Consulte mirai_catalog. Crie UMA atividade chamada Ensaio usando API, Web e Jobs em origin/main. Passe à principal o objetivo "Confirme o início do ensaio e aguarde minhas instruções" e o contexto "Três apps temporários".')
-    const global=await event(e=>e.kind==='global.created','criação pela global'),main=global.payload.destination as Target
+    const main=(await invoke('workspace.create',envTarget,{title:'Ensaio',selection:projectIds.map(projectId=>({projectId,reference:'origin/main'}))})).target as Target
+    await page.reload();await open('Ensaio')
+    await send('Confirme o início do ensaio e aguarde minhas instruções. Contexto: três apps temporários.')
     await event(e=>e.target.sessionId===main.sessionId && e.kind==='turn.completed','instrução inicial na principal')
     const projects=await until(async()=>{
       const rows=(await invoke('workspace.projects',main)).projects as {name:string;state:string;path:string;worktreeId:string;projectId:string}[]
@@ -94,7 +92,7 @@ async function run() {
       await until(async()=>String((await invoke('terminal.read',target,{id})).output).includes('sinal-'+p.name) ? true : undefined,'PID/PTY '+p.name)
       await invoke('terminal.close',target,{id});checkouts.set(p.name,p.path)
     }
-    console.log('Global criou uma principal com contexto. Três apps executaram nos seus checkouts.')
+    console.log('Atividade criada com uma principal. Três apps executaram nos seus checkouts.')
     const tree=(name:string)=>projects.find(p=>p.name===name)!.worktreeId
     await open('Principal')
     await send('Chame mirai_delegate uma vez: title="Original", intent="edit", worktreeIds='+JSON.stringify([tree('API'),tree('Web')])+'. instruction: "Use mirai_file para ler app.cjs no destino padrão. Chame mirai_ask com a pergunta Posso concluir a edição original? Encerre o turno e aguarde resposta humana; somente depois da resposta chame mirai_result com o sinal lido e a orientação." Encerre seu turno após delegar.')

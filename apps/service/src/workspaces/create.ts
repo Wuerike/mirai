@@ -9,7 +9,6 @@ import { recordOwnership } from '../lifecycle/removeActivityDisk'
 import { initCatalog } from '../projects/catalog'
 import { activityFolder, workspaceRoot } from './folder'
 
-import { recordGlobalCreation } from '../globals/createWorkspace'
 import { initWorktrees, insertSelection, startPending } from '../worktrees/prepare'
 
 export function initWorkspaces(store: Store) {
@@ -64,7 +63,6 @@ function finishCreation(chats: Chats, id: string) {
       const source: Command = JSON.parse(String(operation!.request))
       const principal=chats.createPrincipal({...req,payload:{provider:source.payload.provider,accessMode:source.payload.accessMode}},id,cwd)
       store.append({...req,target:principal.target},'workspace.created',{title:row.title,path:cwd})
-      if (source.action === 'global.create') recordGlobalCreation(chats,source,principal.target)
       recordOwnership(store,id,cwd)
       store.sql.prepare('UPDATE workspaces SET ready=1 WHERE id=?').run(id)
     })

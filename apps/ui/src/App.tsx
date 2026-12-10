@@ -13,7 +13,6 @@ import { FileView } from './files/FileView'
 import { Terminals } from './worktrees/Terminals'
 import { Tools } from './worktrees/Tools'
 import { AssignmentPanel, AssignmentSummary } from './delegations/AssignmentPanel'
-import { GlobalChats, GlobalActivity } from './globals/GlobalChats'
 import { ArchivePanel } from './lifecycle/ArchivePanel'
 import { Icon } from './Icon'
 import { SessionDefaultsContext, readSessionDefaults } from './sessions/defaults'
@@ -22,7 +21,7 @@ import './app.css'
 
 export function App() {
   const [defaults, setDefaults] = useState(readSessionDefaults)
-  const [sessionDialog, setSessionDialog] = useState<'settings'|'global'>()
+  const [sessionDialog, setSessionDialog] = useState<'settings'>()
   const [compact, setCompact] = useState(() => window.innerWidth <= 1040)
   const [drawer, setDrawer] = useState<'navigation'|'explorer'>()
   const [explorerPinned, setExplorerPinned] = useState(true)
@@ -71,7 +70,7 @@ export function App() {
   }
   const activities = useMemo(()=>environments.flatMap(env=>projectActivities(env.events)),[environments])
   const activity = activities.find(a=>a.id===source?.target.workspaceId && a.target.environmentId===source.target.environmentId)
-  const scope=activity?.target ?? (source?.role==='global' ? source.target : undefined)
+  const scope=activity?.target
   const scopeId=scope && stripKey(scope)
   const strip=scopeId ? strips[scopeId] : undefined
   const tab=strip?.tabs.find(t=>tabKey(t)===strip.selected)
@@ -145,14 +144,13 @@ export function App() {
             <button type="button" onClick={()=>navigate(a.target,true)}><Icon name="folder"/>{a.title}{environments.length>1 && ' · '+environments.find(env=>env.id===a.target.environmentId)?.label}</button>
             {a.expiresAt && <small>Excluir em <time dateTime={new Date(a.expiresAt).toISOString()}>{new Date(a.expiresAt).toLocaleString('pt-BR')}</time></small>}
           </div>)}</section>}
-        {visibleSessions.some(s=>s.role!=='global') && <section className="nav-group"><h2>Conversas</h2>
-        {visibleSessions.filter(s=>s.role!=='global').map(session => <div key={session.key}><button type="button"
+        {visibleSessions.length>0 && <section className="nav-group"><h2>Conversas</h2>
+        {visibleSessions.map(session => <div key={session.key}><button type="button"
           aria-current={session.key === showSession ? 'page' : undefined}
           onClick={() => navigate(session.target)}><Icon name="chat"/><span>{session.title}</span>
         </button><AssignmentSummary session={session}/></div>)}</section>}
         {sessions.length > 0 && <button type="button" onClick={() => {setDrawer(undefined); setPanel(undefined); setOpening(true)}}><Icon name="add"/>Abrir outra conversa</button>}
         {reviews.map(event => <button type="button" key={event.operationId} onClick={() => openReview(event)}>Conferir na principal</button>)}
-        <GlobalChats onCreate={()=>setSessionDialog('global')} environments={environments} sessions={sessions.filter(s=>s.role==='global')} current={showSession || undefined} onOpen={navigate}/>
       </nav>
       <button className="settings-link" type="button" aria-haspopup="dialog" onClick={()=>setSessionDialog('settings')}><Icon name="settings"/>Configurações</button>
     </aside>
@@ -163,7 +161,6 @@ export function App() {
         {panel ? <h2>{panel==='catalog' ? 'Projetos e grupos' : 'Nova atividade'}</h2> :
           opening ? <strong>Abrir conversa</strong> : <>
             {activity && <><span>Atividades</span><WorkspaceDetails key={sessionKey(activity.target)} activity={activity}/></>}
-            {current?.role==='global' && <span>Globais</span>}
             {!noTab && <h2>{activeDocument ? tabTitle(activeDocument,sessions) : current?.title ?? 'Workspace'}</h2>}
           </>}
       </nav>
@@ -172,7 +169,7 @@ export function App() {
     </header>
     <main id="workspace-main" inert={compact && !!drawer} className={showChat ? 'chat-view' : undefined}>
       {scope && strip && !panel && !opening && <WorkspaceTabs key={scopeId} target={scope} strip={strip}
-        sessions={activity ? visibleSessions : sessions.filter(s=>s.role==='global')} open={openTab} close={id=>void update(scope,{close:id})}/>}
+        sessions={visibleSessions} open={openTab} close={id=>void update(scope,{close:id})}/>}
       {environments.filter(env=>env.error).map(env=><p key={env.id} role="status">{env.label} · {env.error}</p>)}
       {tabError && <p role="alert">{tabError}</p>}
       {panel && chosen ? <>
@@ -187,8 +184,6 @@ export function App() {
         {current.assignment && <AssignmentPanel archived={activity?.archived} key={current.key} session={current} onOpen={navigate}/>}
         {current.role==='principal' && visibleSessions.filter(s=>s.target.workspaceId===current.target.workspaceId && s.target.environmentId===current.target.environmentId && s.conflict)
           .map(s=><AssignmentPanel archived={activity?.archived} key={s.key} session={s} onOpen={navigate} own={false}/>)}
-        {current.role==='global' && <GlobalActivity key={current.key} onOpen={navigate}
-          event={currentEnv?.events.findLast(e=>e.kind==='global.created' && e.target.conversationId===current.target.conversationId)}/>}
         {reviewing && review && !activity?.archived ? <DeliveryReview key={reviewing.sequence} delivery={reviewing} approved={review.approved}
           current={current.target} connected={!!currentEnv?.connected} onRefresh={()=>openReview(reviewing)}
           messages={currentEnv?.events.filter(e=>e.kind==='chat.message' && sessionKey(e.target)===current.key &&
@@ -219,6 +214,6 @@ export function App() {
       <span>{env.connected === undefined ? 'Conectando' : env.connected ? 'Conectado' : 'Desconectado'}</span>
     </div>) : <span>{loading ? 'Conectando…' : 'Sem conexão'}</span>}</footer>
     {sessionDialog && <SessionDialog key={sessionDialog} environments={environments} close={()=>setSessionDialog(undefined)}
-      action={sessionDialog==='settings' ? {kind:'settings',onSave:setDefaults} : {kind:'global',onOpen:navigate}}/>}
+      action={{kind:'settings',onSave:setDefaults}}/>}
   </div></SessionDefaultsContext.Provider>
 }
