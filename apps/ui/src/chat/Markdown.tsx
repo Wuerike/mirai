@@ -4,29 +4,41 @@ import {toJsxRuntime} from 'hast-util-to-jsx-runtime'
 import ReactMarkdown,{defaultUrlTransform} from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {createLowlight,common} from 'lowlight'
-import type {Element,Root,RootContent} from 'hast'
+import type {Element,ElementContent,Root} from 'hast'
 import {Icon} from '../Icon'
 
 const highlighter=createLowlight(common)
 
 function marks() {
+  // Keep delimiter pairs within one inline context. Emphasis and other inline
+  // elements between the delimiters retain their own Markdown semantics.
   function transform(parent:Root|Element) {
-    const children:RootContent[]=[]
-    for(const child of parent.children){
-      if(child.type==='text'){
-        let start=0
-        for(const match of child.value.matchAll(/==([^=\n]+?)==/g)){
-          children.push({type:'text',value:child.value.slice(start,match.index)},{
-            type:'element',tagName:'mark',properties:{},children:[{type:'text',value:match[1]}]})
-          start=match.index+match[0].length
+    for (const child of parent.children) {
+      if (child.type==='element' && child.tagName!=='code' && child.tagName!=='pre') transform(child)
+    }
+    if (parent.type!=='element' || !parent.children.some(child=>child.type==='text' && child.value.includes('=='))) return
+    const output:ElementContent[]=[]
+    let marked:ElementContent[]|undefined
+    for (const child of parent.children) {
+      if (child.type!=='text') {
+        (marked ?? output).push(child)
+        continue
+      }
+      const pieces=child.value.split('==')
+      for (const [index,piece] of pieces.entries()) {
+        if (index>0) {
+          if (marked===undefined) marked=[]
+          else {
+            if (marked.length) output.push({type:'element',tagName:'mark',properties:{},children:marked})
+            else output.push({type:'text',value:'===='})
+            marked=undefined
+          }
         }
-        children.push({type:'text',value:child.value.slice(start)})
-      }else{
-        if(child.type==='element' && !['code','pre'].includes(child.tagName))transform(child)
-        children.push(child)
+        if (piece) (marked ?? output).push({type:'text',value:piece})
       }
     }
-    parent.children=children as Element['children']
+    if (marked!==undefined) output.push({type:'text',value:'=='},...marked)
+    parent.children=output
   }
   return transform
 }
