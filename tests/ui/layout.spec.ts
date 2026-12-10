@@ -76,7 +76,7 @@ test.describe('Capturas da área de trabalho',()=>{
     await expect(page.getByLabel('Título da atividade')).toHaveValue('')
     await capture('01-nova-atividade',1093,671,['Nova atividade'])
     await button('Projetos').click()
-    await expect(page.getByRole('button',{name:'Salvar projeto'})).toBeVisible()
+    await expect(page.getByRole('button',{name:'Escolher pastas'})).toBeVisible()
     await capture('02-projetos',1948,772,['Projetos'])
     await button('Teste-2').click()
     await expect(page.getByRole('tab',{name:'Principal',exact:true})).toHaveAttribute('aria-selected','true')

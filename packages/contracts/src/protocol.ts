@@ -80,6 +80,7 @@ export function parseEvent(input: unknown): Event {
 export type StreamUpdate = { environmentId: string; connected: boolean; events: Event[]; error?: string }
 export interface DesktopApi {
   command: (request: Command) => Promise<Data>
+  pickFolders: () => Promise<string[]>
   subscribe: (environmentId: string, after: number, receive: (update: StreamUpdate) => void) => () => void
 }
 

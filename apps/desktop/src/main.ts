@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { desktopEnvironments } from './environments'
 import { assertSender, Gateway, windowOptions } from './gateway'
+import { pickFolders } from './folders'
 
 const ui = join(__dirname, '../ui/index.html')
 const origin = pathToFileURL(ui).href
@@ -63,6 +64,7 @@ app.whenReady().then(async () => {
       return response===1
     }}))
   ipcMain.handle('mirai:command', (event, request) => { verified(event); return gateway.request(request) })
+  ipcMain.handle('mirai:pickFolders', event => { verified(event); return pickFolders() })
   ipcMain.handle('mirai:subscribe', (event, id, env, after) => {
     const subscriptions = verified(event)
     if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id) || subscriptions.has(id)) throw Error('Assinatura inválida')

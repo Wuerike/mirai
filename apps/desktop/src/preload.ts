@@ -3,6 +3,7 @@ import { type DesktopApi, parseCommand, type StreamUpdate } from '@mirai/contrac
 
 const api: DesktopApi = {
   command: request => ipcRenderer.invoke('mirai:command', parseCommand(request)),
+  pickFolders: () => ipcRenderer.invoke('mirai:pickFolders'),
   subscribe(environmentId, after, receive) {
     const id = crypto.randomUUID()
     const channel = `mirai:stream:${id}`

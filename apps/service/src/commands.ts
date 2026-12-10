@@ -8,7 +8,7 @@ import { checkoutDiff } from './worktrees/diff'
 import { terminal } from './environment/terminal'
 import { launchEditor } from './environment/editor'
 
-import { catalog, cloneBranches, cloneFolders, saveProject } from './projects/catalog'
+import { catalog, cloneBranches, saveProject } from './projects/catalog'
 
 
 import { workspaceTabs } from './workspaces/tabs'
@@ -103,7 +103,6 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
       return {path: activityFolder(workspaceRoot(),request.payload.title)}
     }
     case 'catalog.list': return catalog(store)
-    case 'project.folders': return cloneFolders(request.payload.path)
     case 'project.branches': return cloneBranches(request.payload.path)
     case 'project.save': return saveProject(store, request)
     case 'delivery.decide': return chatsFor(store).deliveries.decide(request)

@@ -44,7 +44,7 @@ test('WS-05 renomeia sem mudar a pasta', async ({page,desktop})=>{
 })
 test('WS-06 usa só a seleção e as referências confirmadas', async ({page,desktop})=>{
   await page.goto('/')
-  for (const name of ['API','Site']) await register(page,desktop.dataDir,name,'origin/main')
+  for (const name of ['API','Site']) await register(page,desktop,name,'origin/main')
   await draft(page,'Base')
   for (const name of ['API','Site']) await page.getByRole('checkbox',{name,exact:true}).check()
   await create(page,'Base')

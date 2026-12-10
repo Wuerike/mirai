@@ -1,8 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import {homedir} from 'node:os'
-import {readdir,realpath} from 'node:fs/promises'
 import { realpathSync } from 'node:fs'
-import { basename,dirname,join,isAbsolute } from 'node:path'
+import { basename,isAbsolute } from 'node:path'
 import { nativeTools } from '../environment/native'
 import { execFileSync } from 'node:child_process'
 import type { Command } from '@mirai/contracts'
@@ -41,7 +39,8 @@ export function cloneBranches(raw:unknown) {
   const unique=new Set<string>(),ambiguous=new Set<string>()
   for(const name of names){if(unique.has(short(name)))ambiguous.add(short(name));unique.add(short(name))}
   const branches=names.map(name=>ambiguous.has(short(name))?name:short(name)).sort()
-  return {path,name:basename(path),branches}
+  const head=git('branch','--show-current')
+  return {path,name:basename(path),branches,current:branches.includes(head)?head:''}
 }
 
 export function saveProject(store: Store, request: Command) {
@@ -56,14 +55,4 @@ export function saveProject(store: Store, request: Command) {
       DO UPDATE SET name=excluded.name, reference=excluded.reference`).run(id,name,path,reference)
     return {id}
   })
-}
-
-export async function cloneFolders(raw:unknown){
-  const requested=raw==='' || raw===undefined?homedir():textField(raw,'Caminho')
-  if(!isAbsolute(requested))throw Error('Informe o caminho absoluto da pasta')
-  const path=await realpath(requested)
-  const entries=await readdir(path,{withFileTypes:true})
-  const directories=entries.filter(entry=>entry.isDirectory() && entry.name!=='.git')
-    .map(entry=>({name:entry.name,path:join(path,entry.name)})).sort((a,b)=>a.name.localeCompare(b.name))
-  return {path,parent:dirname(path),directories}
 }

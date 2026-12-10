@@ -15,12 +15,14 @@ export interface DesktopFixture {
   request: (req: Command) => Promise<Data>
   restart: () => Promise<void>
   disconnect: () => void
+  pick: (paths: string[]) => void
 }
 type BrowserBindings = {
   mirai: DesktopApi
   miraiInvoke: DesktopApi['command']
   miraiListen: (id: string, env: string, after: number) => Promise<void>
   miraiStop: (id: string) => Promise<void>
+  miraiPick: () => Promise<string[]>
   miraiUpdate: (id: string, update: StreamUpdate) => void
 }
 
@@ -65,6 +67,8 @@ export const test = base.extend<{ desktop: DesktopFixture; defaultWorkspaceRoot:
             [id, update] as const).catch(() => { subscriptions.get(id)?.(); subscriptions.delete(id) })
         }))
       })
+      let picks:string[] = []
+      await page.exposeFunction('miraiPick', () => picks)
       await page.exposeFunction('miraiStop', (id: string) => { subscriptions.get(id)?.(); subscriptions.delete(id) })
       await page.addInitScript(() => {
         const w = window as unknown as BrowserBindings
@@ -72,6 +76,7 @@ export const test = base.extend<{ desktop: DesktopFixture; defaultWorkspaceRoot:
         w.miraiUpdate = (id, update) => listeners.get(id)?.(update)
         w.mirai = {
           command: req => w.miraiInvoke(req),
+          pickFolders: () => w.miraiPick(),
           subscribe(env, after, receive) {
             const id = crypto.randomUUID()
             listeners.set(id, receive)
@@ -80,7 +85,7 @@ export const test = base.extend<{ desktop: DesktopFixture; defaultWorkspaceRoot:
           },
         }
       })
-      await use({ environmentId, dataDir, browserCommands, store, request: req => gateway.request(req), restart: async()=>{
+      await use({ environmentId, dataDir, pick: paths => { picks = paths }, browserCommands, store, request: req => gateway.request(req), restart: async()=>{
         const previous=pid
         gateway.dispose();process.kill(Number(previous))
         await expect.poll(async()=>{
