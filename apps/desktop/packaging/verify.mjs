@@ -100,10 +100,19 @@ export async function verifyPackage(product,platform,arch,version,nodeVersion) {
   let app,pid
   try {
     app=await _electron.launch({executablePath:executable,args:['--user-data-dir='+profile],timeout:30000})
-    const page=await app.firstWindow()
+    const page=await app.firstWindow({timeout:30000})
     await page.getByRole('heading',{name:'Nenhuma conversa',exact:true}).waitFor({timeout:30000})
     const info=await page.evaluate(environmentId=>window.mirai.command({version:1,operationId:crypto.randomUUID(),action:'system.info',target:{environmentId},payload:{}}),'native:'+platform)
     assert.equal(info.environmentId,'native:'+platform);pid=Number(info.pid);assert.ok(pid>0)
     console.log('Janela do pacote conectada ao serviço',info.environmentId)
-  } finally {if(app) await app.close();if(pid) process.kill(pid);await rm(profile,{recursive:true,force:true,maxRetries:8,retryDelay:150})}
+  } finally {
+    if(pid) process.kill(pid)
+    if(app) {
+      let timedOut=false
+      const timer=setTimeout(()=>{ timedOut=true;app.process().kill('SIGKILL') },30000)
+      try { await app.close() } finally {clearTimeout(timer)}
+      assert.ok(!timedOut,'A janela de teste não encerrou em 30 segundos')
+    }
+    await rm(profile,{recursive:true,force:true,maxRetries:8,retryDelay:150})
+  }
 }

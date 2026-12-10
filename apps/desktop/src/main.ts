@@ -7,6 +7,8 @@ import { assertSender, Gateway, windowOptions } from './gateway'
 const ui = join(__dirname, '../ui/index.html')
 const origin = pathToFileURL(ui).href
 const windows = new Map<number, Map<string, () => void>>()
+let quitting = false
+app.on('before-quit', () => { quitting = true })
 
 function verified(event: IpcMainInvokeEvent) {
   const subscriptions = windows.get(event.sender.id)
@@ -24,8 +26,11 @@ function openWindow() {
     if(flushing)return
     flushing=true
     void contents.executeJavaScript('window.miraiFlushEdits?.()').then(()=>{
-      readyToClose=true;window.close()
+      readyToClose=true
+      if (quitting) app.quit()
+      else window.close()
     }).catch(error=>{
+      quitting=false
       dialog.showErrorBox('Não foi possível guardar o rascunho',String(error))
     }).finally(()=>{flushing=false})
   })
