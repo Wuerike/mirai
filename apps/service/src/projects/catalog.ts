@@ -32,15 +32,19 @@ export function cloneBranches(raw:unknown) {
   const path=realpathSync(requested)
   const git=(...args:string[])=>execFileSync(nativeTools().git,['-C',path,...args],{encoding:'utf8',
     stdio:['ignore','pipe','pipe']}).trimEnd()
-  if(realpathSync(git('rev-parse','--show-toplevel'))!==path)throw Error('Informe a raiz do clone Git')
+  let top=''
+  try { top=git('rev-parse','--show-toplevel') } catch { throw Error('Não é um repositório Git') }
+  if(realpathSync(top)!==path)throw Error('Informe a raiz do clone Git')
   const names=git('for-each-ref','--format=%(refname)%00%(symref)','refs/heads','refs/remotes')
     .split(/\r?\n/).filter(Boolean).map(line=>line.split('\0')).filter(([,symref])=>!symref).map(([ref])=>ref)
   const short=(ref:string)=>ref.replace(/^refs\/(heads|remotes)\//,'')
   const unique=new Set<string>(),ambiguous=new Set<string>()
   for(const name of names){if(unique.has(short(name)))ambiguous.add(short(name));unique.add(short(name))}
   const branches=names.map(name=>ambiguous.has(short(name))?name:short(name)).sort()
+  const remote=git('for-each-ref','--format=%(symref:short)','refs/remotes/origin/HEAD')
   const head=git('branch','--show-current')
-  return {path,name:basename(path),branches,current:branches.includes(head)?head:''}
+  const preferred=[remote,head].find(branch=>branches.includes(branch)) ?? ''
+  return {path,name:basename(path),branches,defaultBranch:preferred}
 }
 
 export function saveProject(store: Store, request: Command) {
@@ -54,5 +58,18 @@ export function saveProject(store: Store, request: Command) {
     store.sql.prepare(`INSERT INTO projects VALUES (?,?,?,?) ON CONFLICT(path)
       DO UPDATE SET name=excluded.name, reference=excluded.reference`).run(id,name,path,reference)
     return {id}
+  })
+}
+
+export function removeProject(store: Store, request: Command) {
+  initCatalog(store)
+  return store.once(request,()=>{
+    const id=textField(request.payload.projectId,'Projeto')
+    if(!store.sql.prepare('SELECT id FROM projects WHERE id=?').get(id))throw Error('Projeto desconhecido')
+    const used=store.sql.prepare("SELECT 1 FROM sqlite_master WHERE name='inclusions'").get() &&
+      store.sql.prepare('SELECT COUNT(DISTINCT workspace_id) AS n FROM inclusions WHERE project_id=?').get(id)!.n
+    if(used)throw Error('Projeto em uso por '+used+(Number(used)>1?' atividades':' atividade'))
+    store.sql.prepare('DELETE FROM projects WHERE id=?').run(id)
+    return {removed:true}
   })
 }

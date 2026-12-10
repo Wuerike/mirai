@@ -2,7 +2,9 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { type DesktopApi, parseCommand, type StreamUpdate } from '@mirai/contracts'
 
 const api: DesktopApi = {
-  command: request => ipcRenderer.invoke('mirai:command', parseCommand(request)),
+  command: request => ipcRenderer.invoke('mirai:command', parseCommand(request)).catch(error => {
+    throw Error(String(error.message).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+  }),
   pickFolders: () => ipcRenderer.invoke('mirai:pickFolders'),
   subscribe(environmentId, after, receive) {
     const id = crypto.randomUUID()

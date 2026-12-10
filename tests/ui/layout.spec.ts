@@ -105,3 +105,14 @@ test.describe('Capturas da área de trabalho',()=>{
     await expect(page.getByRole('region',{name:'Atividades arquivadas'}).getByRole('button',{name:'Nova investigação'})).toBeVisible()
   })
 })
+test('Nova atividade e Projetos têm a mesma largura e ficam centralizados',async({page,desktop:_})=>{
+  await page.setViewportSize({width:1600,height:900});await page.goto('/')
+  const box=async(name:string)=>{
+    await page.getByRole('button',{name,exact:true}).click()
+    const panel=(await page.getByRole('region',{name,exact:true}).boundingBox())!,main=(await page.getByRole('main').boundingBox())!
+    return {width:panel.width,left:panel.x-main.x,right:main.x+main.width-panel.x-panel.width}
+  }
+  const activity=await box('Nova atividade'),projects=await box('Projetos')
+  expect(activity).toEqual(projects)
+  expect(Math.abs(activity.left-activity.right)).toBeLessThan(2)
+})

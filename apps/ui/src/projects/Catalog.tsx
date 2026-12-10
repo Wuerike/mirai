@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import {invoke} from './request'
-import {CloneForm} from './CloneForm'
+import {clip,CloneForm} from './CloneForm'
 export {invoke} from './request'
 
 export interface Project { id: string; name: string; reference: string; path: string; environmentId: string }
@@ -35,16 +35,39 @@ export function ProjectPicker({catalog, selection, change, editReferences=true}:
   </fieldset>
 }
 
+function ProjectEntry({project,environmentId,refresh}:{project:Project;environmentId:string;refresh:()=>Promise<void>}) {
+  const [branches,setBranches]=useState<string[]>([project.reference])
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState('')
+  useEffect(()=>{
+    let active=true
+    void invoke(environmentId,'project.branches',{path:project.path}).then(data=>{if(active)setBranches(data.branches as string[])})
+      .catch(err=>{if(active)setError((err as Error).message)})
+    return ()=>{active=false}
+  },[environmentId,project.path])
+  async function run(action:()=>Promise<unknown>){
+    setBusy(true);setError('')
+    try { await action(); await refresh() } catch(err) { setError((err as Error).message) } finally { setBusy(false) }
+  }
+  return <article className="clone-entry">
+    <div><strong>{project.name}</strong><code>{project.path}</code>{error && <p role="alert">{error}</p>}</div>
+    <select aria-label={'Branch padrão de '+project.name} title={project.reference} value={project.reference} disabled={busy}
+      onChange={e=>{const reference=e.target.value;void run(()=>invoke(environmentId,'project.save',{path:project.path,reference}))}}>
+      {(branches.includes(project.reference) ? branches : [project.reference,...branches]).map(branch=>
+        <option key={branch} value={branch} title={branch}>{clip(branch)}</option>)}
+    </select>
+    <button type="button" disabled={busy} onClick={()=>void run(()=>invoke(environmentId,'project.remove',{projectId:project.id}))}>Remover</button>
+  </article>
+}
+
 export function Catalog({environmentId}: {environmentId:string}) {
   const {catalog,error,refresh} = useCatalog(environmentId)
   return <section className="management catalog" aria-label="Projetos">
     <section className="catalog-projects"><h3>Cadastrar projeto</h3>
-    <CloneForm environmentId={environmentId} onSaved={refresh}/>
+    <CloneForm environmentId={environmentId} registered={catalog.projects.map(p=>p.path)} onSaved={refresh}/>
     </section>
     <section className="catalog-list" aria-label="Clones cadastrados"><h3>Clones cadastrados</h3>
-      {catalog.projects.length ? catalog.projects.map(p => <article key={p.id}>
-        <div><strong>{p.name}</strong><code>{p.path}</code></div><code>{p.reference}</code>
-      </article>) : <p className="field-hint">Os projetos cadastrados aparecem aqui.</p>}
+      {catalog.projects.length ? catalog.projects.map(p => <ProjectEntry key={p.id} project={p} environmentId={environmentId} refresh={refresh}/>) : <p className="field-hint">Os projetos cadastrados aparecem aqui.</p>}
     </section>
     {error && <p role="alert">{error}</p>}
   </section>
