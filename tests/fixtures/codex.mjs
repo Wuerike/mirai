@@ -1,0 +1,47 @@
+#!/usr/bin/env node
+import { createInterface } from 'node:readline'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
+
+const write = message => process.stdout.write(JSON.stringify(message) + '\n')
+const note = (method, params) => write({ method, params })
+let initialized = false
+let thread
+let file
+let replyTo
+for await (const line of createInterface({ input: process.stdin })) {
+  const { method, id, params, result } = JSON.parse(line)
+  const reply = value => write({ id, result: value })
+  if (result && replyTo) { const callback = replyTo; replyTo = undefined; callback(result); continue }
+  if (method === 'initialize' && params.capabilities.experimentalApi && params.clientInfo.version) {
+    reply({ userAgent: 'codex/1.0.0', platformOs: 'linux' }); continue
+  }
+  if (method === 'initialized') { initialized = true; continue }
+  if (!initialized) process.exit(2)
+  if (method === 'thread/start' || method === 'thread/resume') {
+    const key = params.threadId ?? randomUUID()
+    file = join(params.cwd, key + '.json')
+    thread = method === 'thread/resume' ? JSON.parse(readFileSync(file, 'utf8')) :
+      { id: key, cwd: params.cwd, tools: params.dynamicTools ?? [], turns: [] }
+    writeFileSync(file, JSON.stringify(thread)); reply({ thread }); continue
+  }
+  if (params.threadId !== thread.id) process.exit(3)
+  if (method === 'thread/read') { reply({ thread }); continue }
+  if (method !== 'turn/start') process.exit(4)
+  const input = params.input[0].text
+  if (input === 'encerrar processo') process.exit(33)
+  const turn = { id: randomUUID(), status: 'inProgress', items: [{ type: 'userMessage', id: params.clientUserMessageId, content: params.input }] }
+  const dest = { threadId: thread.id, turnId: turn.id }
+  thread.turns.push(turn); writeFileSync(file, JSON.stringify(thread))
+  reply({ turn }); note('turn/started', { threadId: thread.id, turn })
+  const finish = text => {
+    const item = { type: 'agentMessage', id: randomUUID(), text }
+    turn.items.push(item); turn.status = 'completed'; writeFileSync(file, JSON.stringify(thread))
+    note('item/completed', { ...dest, item }); note('turn/completed', { threadId: thread.id, turn })
+  }
+  if (input === 'pergunta do contrato') {
+    write({ id: 'question', method: 'item/tool/requestUserInput', params: { ...dest, questions: [{ id: 'token', question: 'Qual o dado?' }] } })
+    replyTo = result => finish(result.answers.token.answers[0])
+  } else finish(input)
+}

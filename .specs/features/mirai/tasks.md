@@ -305,8 +305,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Usar App Server real em produção, negociar versão e converter eventos de thread, turno, pergunta e resultado. Exercitar erro do processo e retomada com o ID persistido.
-- [ ] Passa pelo menos um teste específico deste componente.
+- [x] Usar App Server real em produção, negociar versão e converter eventos de thread, turno, pergunta e resultado. Exercitar erro do processo e retomada com o ID persistido.
+- [x] Passa pelo menos um teste específico deste componente.
 
 ### T9: Despachar uma delegação pela principal
 
@@ -1160,5 +1160,5 @@ Proof: run core | ✓ LIFE-14 retoma limpeza sem repetir a remoção
 ## Handoff
 
 **Settled mid-build:** Execução sequencial autorizada em lotes. As decisões de produto e arquitetura constam no [contexto](context.md).
-**Dispatched:** base T1–T7 @ 6f903d7 (em execução).
+**Dispatched:** base T1–T7 @ 6f903d7 (returned, 431fb50). chat T8–T12 @ 431fb50 (em execução).
 **Walked:** Percursos ainda pendentes. Registrar os cenários observados por ambiente e provedor.
