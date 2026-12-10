@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { command, type Data } from '@mirai/contracts'
 
 export interface Project { id: string; name: string; reference: string; path: string; environmentId: string }
@@ -12,15 +12,12 @@ export function invoke(environmentId: string, action: string, payload: Data = {}
 export function useCatalog(environmentId: string) {
   const [catalog, setCatalog] = useState<CatalogData>({projects:[],groups:[]})
   const [error, setError] = useState('')
-  const [revision, refresh] = useState(0)
-  useEffect(() => {
-    let active = true
-    invoke(environmentId,'catalog.list').then(data => {
-      if (active) setCatalog({ projects:data.projects as Project[], groups:data.groups as Group[] })
-    }).catch(err => { if (active) setError(String(err)) })
-    return () => { active = false }
-  },[environmentId,revision])
-  return {catalog, error, setError, refresh: () => refresh(n => n+1)}
+  const refresh = useCallback(async () => {
+    const data = await invoke(environmentId,'catalog.list')
+    setCatalog({projects:data.projects as Project[],groups:data.groups as Group[]})
+  },[environmentId])
+  useEffect(() => { void refresh().catch(err => setError(String(err))) },[refresh])
+  return {catalog,error,setError,refresh}
 }
 
 export function ProjectPicker({environmentId, catalog, selection, change, editReferences=true, onError}: {
@@ -59,7 +56,7 @@ export function Catalog({environmentId,label}: {environmentId:string; label:stri
     const payload = Object.fromEntries(new FormData(form))
     try {
       await invoke(environmentId,action,action === 'group.save' ? {...payload,projectIds:selection.map(s=>s.projectId)} : payload)
-      setError(''); form.reset(); refresh()
+      setError(''); form.reset(); await refresh()
     } catch (err) { setError(String(err)) }
   }
   return <section className="management"><h2>Projetos e grupos</h2>
@@ -67,7 +64,7 @@ export function Catalog({environmentId,label}: {environmentId:string; label:stri
       <label>Nome do projeto<input name="name" required/></label>
       <label>Caminho do clone<input name="path" required/></label>
       <label>Referência padrão<input name="reference" required placeholder="origin/main"/></label>
-      <button>Salvar projeto</button></form>
+      <button type="submit">Salvar projeto</button></form>
     <section aria-label="Clones cadastrados">{catalog.projects.map(p => <article key={p.id}>
       <strong>{p.name}</strong><span>{label}</span><code>{p.path}</code><span>{p.reference}</span>
     </article>)}</section>
@@ -75,15 +72,8 @@ export function Catalog({environmentId,label}: {environmentId:string; label:stri
       <label>Nome do grupo<input name="name" required list="group-names"/></label>
       <datalist id="group-names">{catalog.groups.map(g=><option key={g.id} value={g.name}/>)}</datalist>
       <ProjectPicker environmentId={environmentId} catalog={catalog} selection={selection} change={setSelection} editReferences={false} onError={setError}/>
-      <button>Salvar grupo</button></form>
+      <button type="submit">Salvar grupo</button></form>
     {error && <p role="alert">{error}</p>}
   </section>
 }
 
-export function ActivitySelection({environmentId}: {environmentId:string}) {
-  const {catalog,error,setError} = useCatalog(environmentId)
-  const [selection, setSelection] = useState<Selection[]>([])
-  return <section className="management"><h2>Nova atividade</h2>
-    <ProjectPicker environmentId={environmentId} catalog={catalog} selection={selection} change={setSelection} onError={setError}/>
-    {error && <p role="alert">{error}</p>}</section>
-}

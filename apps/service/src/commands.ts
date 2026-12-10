@@ -9,7 +9,7 @@ import { groups, saveGroup, applyGroup } from './projects/groups'
 
 import { activityFolder, workspaceRoot } from './workspaces/folder'
 
-import { createWorkspace, listWorkspaces, workspaceSelection } from './workspaces/create'
+import { createWorkspace, renameWorkspace, listWorkspaces, workspaceSelection } from './workspaces/create'
 
 const sessions = new WeakMap<Store, Chats>()
 export function chatsFor(store: Store) {
@@ -21,6 +21,7 @@ export function chatsFor(store: Store) {
 export async function dispatch(store: Store, request: Command): Promise<Data> {
   store.checkTarget(request)
   switch (request.action) {
+    case 'workspace.rename': return renameWorkspace(store,request)
     case 'workspace.create': return createWorkspace(chatsFor(store),request)
     case 'workspace.selection': return workspaceSelection(store, request)
     case 'workspace.list': return listWorkspaces(store)

@@ -456,8 +456,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Exibir a prévia, permitir retirar um projeto e mudar a referência antes de criar. Renomear preserva o caminho e a grafia digitada.
-- [ ] Passam pelo menos 4 testes específicos deste componente, incluindo WS-01, WS-04, WS-05, WS-06.
+- [x] Exibir a prévia, permitir retirar um projeto e mudar a referência antes de criar. Renomear preserva o caminho e a grafia digitada.
+- [x] Passam pelo menos 4 testes específicos deste componente, incluindo WS-01, WS-04, WS-05, WS-06.
 
 ### T19: Restaurar sessões e navegação
 

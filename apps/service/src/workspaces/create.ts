@@ -91,3 +91,14 @@ export async function createWorkspace(chats: Chats, req: Command) {
   await chats.connect(chats.session(result.target))
   return result
 }
+
+export function renameWorkspace(store: Store, req: Command) {
+  return store.once(req,() => {
+    const id = textField(req.target.workspaceId,'Atividade')
+    const title = textField(req.payload.title,'Título')
+    const updated = store.sql.prepare('UPDATE workspaces SET title=? WHERE id=? AND ready=1').run(title,id)
+    if (!updated.changes) throw Error('Atividade desconhecida')
+    store.append(req,'workspace.renamed',{title})
+    return {title}
+  })
+}
