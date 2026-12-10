@@ -52,6 +52,7 @@ export function App() {
   const [review,setReview] = useState<{sequence:number;approved:Target}>()
   const [selected, select] = useState<string>()
   const {strips,update,error:tabError}=useTabStrips()
+  const [archives,setArchives]=useState(false)
   const [opening, setOpening] = useState(false)
   const [template,setTemplate]=useState<Activity>()
   const [panel, setPanel] = useState<'catalog'|'activity'>()
@@ -132,11 +133,18 @@ export function App() {
           <button type="button" className="new-activity" aria-current={panel==='activity' ? 'page' : undefined} disabled={!connected} onClick={() => openPanel('activity')}><Icon name="add"/>Nova atividade</button>
           <button type="button" aria-current={panel==='catalog' ? 'page' : undefined} disabled={!connected} onClick={() => openPanel('catalog')}><Icon name="layers"/>Projetos e grupos</button>
         </div>
-        <section className="nav-group"><h2>Atividades</h2>
-        {!activities.length && <p className="nav-empty">Nenhuma atividade</p>}
-        {activities.map(a=><ActivityButton key={sessionKey(a.target)} activity={a} active={exploring && activity===a}
+        <section className="nav-group" aria-label="Atividades"><h2>Atividades</h2>
+        {!activities.some(a=>!a.archived) && <p className="nav-empty">Nenhuma atividade</p>}
+        {activities.filter(a=>!a.archived).map(a=><ActivityButton key={sessionKey(a.target)} activity={a} active={exploring && activity===a}
           label={a.title+(a.archived?' · Arquivada':'')+(environments.length>1?' · '+environments.find(env=>env.id===a.target.environmentId)?.label:'')}
           connected={!!environments.find(env=>env.id===a.target.environmentId)?.connected} visit={()=>navigate(a.target,true)} reuse={()=>openPanel('activity',a)}/>)}</section>
+        <button type="button" aria-expanded={archives} onClick={()=>setArchives(!archives)}><Icon name="folder"/>Arquivadas</button>
+        {archives && <section className="nav-group" aria-label="Atividades arquivadas">
+          {!activities.some(a=>a.archived) && <p className="nav-empty">Nenhuma atividade arquivada</p>}
+          {activities.filter(a=>a.archived).map(a=><div key={sessionKey(a.target)}>
+            <button type="button" onClick={()=>navigate(a.target,true)}><Icon name="folder"/>{a.title}{environments.length>1 && ' · '+environments.find(env=>env.id===a.target.environmentId)?.label}</button>
+            {a.expiresAt && <small>Excluir em <time dateTime={new Date(a.expiresAt).toISOString()}>{new Date(a.expiresAt).toLocaleString('pt-BR')}</time></small>}
+          </div>)}</section>}
         {visibleSessions.some(s=>s.role!=='global') && <section className="nav-group"><h2>Conversas</h2>
         {visibleSessions.filter(s=>s.role!=='global').map(session => <div key={session.key}><button type="button"
           aria-current={session.key === showSession ? 'page' : undefined}

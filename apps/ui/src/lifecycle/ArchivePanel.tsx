@@ -1,4 +1,5 @@
-import { useCallback,useEffect,useRef,useState,type ReactNode } from 'react'
+import { SessionDefaultsContext } from '../sessions/defaults'
+import { useContext,useCallback,useEffect,useRef,useState,type ReactNode } from 'react'
 import { command,type Target } from '@mirai/contracts'
 import type { Activity } from '../workspaces/WorkspaceForm'
 
@@ -56,10 +57,21 @@ export function RemoveProject({name,path,target}:{name:string;path:string|null;t
 type Memory={state:string;draft:string|null;approved:string|null;error:string|null}
 function ActivityArchive({activity,revision}:{activity:Activity;revision:number}) {
   const {target}=activity
+  const {workspaceId,environmentId}=target
+  const defaults=useContext(SessionDefaultsContext)
+  const [retention,setRetention]=useState(String(defaults.archiveDays))
+  const [pending,setPending]=useState<{action:string;token:string;issues:{kind:string;name:string}[]}>()
+  const [generation,setGeneration]=useState('')
+  useEffect(()=>{
+    if(!activity.archived){setGeneration('');return}
+    let mounted=true
+    void window.mirai!.command(command('archive.state',{environmentId,workspaceId})).then(result=>{if(mounted)setGeneration(String(result.generation ?? ''))})
+      .catch(err=>{if(mounted)setError(String(err))})
+    return ()=>{mounted=false}
+  },[environmentId,workspaceId,activity.archived])
   const [memory,setMemory]=useState<Memory>()
   const [text,setText]=useState(''),[days,setDays]=useState(''),[enabled,setEnabled]=useState(false)
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[policySaved,setPolicySaved]=useState(false)
-  const {workspaceId,environmentId}=target
   const lastDraft=useRef<string|null>(null)
   const showMemory=useCallback((value:Memory)=>{
     setMemory(value)
@@ -82,10 +94,26 @@ function ActivityArchive({activity,revision}:{activity:Activity;revision:number}
     }).catch(err=>{if(active)setError(String(err))})
     return ()=>{active=false}
   },[environmentId])
-  async function decide(action:string) {
+  async function decide(action:string,token?:string) {
     setBusy(true);setError('')
     try {
-      await window.mirai!.command(command(action,target,action==='memory.generate'?{authorized:true}:action==='memory.approve'?{text}:{}))
+      let payload:Record<string,unknown>={}
+      if(!activity.archived){
+        if(!Number.isSafeInteger(Number(retention)) || Number(retention)<1)throw Error('Informe um prazo positivo em dias inteiros')
+        if(!token){
+          const preview=await window.mirai!.command(command('archive.preview',target))
+          const issues=preview.issues as {kind:string;name:string}[]
+          token=String(preview.token)
+          if(issues.length){setPending({action,token,issues});return}
+        }
+        payload={token,days:Number(retention)}
+      }
+      setPending(undefined)
+      if(action==='memory.generate')payload.authorized=true
+      if(action==='memory.approve')payload.text=text
+      if(action==='workspace.restore' || action==='workspace.delete')payload.generation=generation
+      await window.mirai!.command(command(action,target,payload))
+      if(action==='workspace.delete')return
       const result=await window.mirai!.command(command('memory.read',target))
       showMemory(result as Memory)
     } catch(err) {setError(String(err))} finally {setBusy(false)}
@@ -98,7 +126,16 @@ function ActivityArchive({activity,revision}:{activity:Activity;revision:number}
   const state=memory?.state
   return <>
     <p>{activity.title} · {activity.archived?'Arquivada':'Ativa'}</p>
-    <section aria-label="Memória da atividade">
+    {!activity.archived && <label>Excluir após (dias)<input type="number" min={1} step={1} required disabled={!!pending} value={retention} onChange={event=>setRetention(event.target.value)}/></label>}
+    {pending && <section aria-label="Pendências do arquivamento"><h3>Confirmar arquivamento</h3>
+      <ul>{pending.issues.map(issue=><li key={JSON.stringify(issue)}>{{file:'Arquivo aberto',draft:'Rascunho',change:'Alteração local',branch:'Branch com commits não integrados',terminal:'Será encerrado',inspection:'Verificação indisponível'}[issue.kind]} · {issue.name}</li>)}</ul>
+      <button type="button" disabled={busy} onClick={()=>void decide(pending.action,pending.token)}>Confirmar arquivamento</button>
+      <button type="button" onClick={()=>setPending(undefined)}>Cancelar arquivamento</button></section>}
+    {activity.archived && <section aria-label="Ações da atividade arquivada">
+      {activity.expiresAt && <p>Exclusão agendada para {new Date(activity.expiresAt).toLocaleString('pt-BR')}</p>}
+      <button type="button" disabled={busy || !generation} onClick={()=>void decide('workspace.restore')}>Desarquivar</button>
+      <button type="button" disabled={busy || !generation} onClick={()=>void decide('workspace.delete')}>Excluir agora</button></section>}
+    {!pending && <section aria-label="Memória da atividade">
       {state==='none' && !activity.archived && <p>Ao arquivar, as conversas e os arquivos continuam disponíveis.</p>}
       {(state==='none' || state==='failed') && <>
         <p>A memória usa todas as conversas desta atividade, inclusive as anteriores aos resets.</p>
@@ -111,8 +148,9 @@ function ActivityArchive({activity,revision}:{activity:Activity;revision:number}
         <button type="button" disabled={busy || !text.trim()} onClick={()=>void decide('memory.approve')}>Aprovar memória</button>
         <button type="button" disabled={busy} onClick={()=>void decide('memory.dismiss')}>Descartar rascunho</button></>}
       {state==='approved' && <><h3>Memória aprovada</h3><p>{memory?.approved}</p></>}
-      {state==='dismissed' && <p>Arquivada sem memória.</p>}
-    </section>
+      {state==='dismissed' && activity.archived && <p>Arquivada sem memória.</p>}
+      {!activity.archived && (state==='approved' || state==='dismissed') && <button type="button" disabled={busy} onClick={()=>void decide('workspace.archive')}>Arquivar atividade</button>}
+    </section>}
     {activity.archived && <Cleanup target={{workspaceId,environmentId}}/>}
     <form onSubmit={policy}><fieldset><legend>Limpeza automática neste ambiente</legend>
       <label><input type="checkbox" checked={enabled} onChange={e=>{setEnabled(e.target.checked);setPolicySaved(false)}}/>Ativar limpeza por prazo</label>

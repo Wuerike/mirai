@@ -31,7 +31,7 @@ import { holdFile } from './files/use'
 import { cleanupPolicy,setPolicy } from './lifecycle/scheduler'
 import { removeTrees,preview } from './lifecycle/remove'
 import { generateMemory, decideMemory, memoryState } from './lifecycle/memory'
-import { archived, archiveWorkspace, finishArchive, restoreWorkspace } from './lifecycle/archive'
+import { archiveState, archived, archiveWorkspace, finishArchive, restoreWorkspace } from './lifecycle/archive'
 import { deleteWorkspace } from './lifecycle/delete'
 import { archivePreview } from './lifecycle/archivePreview'
 
@@ -93,6 +93,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
       await finishArchive(chatsFor(store),request.target.workspaceId!)
       return result
     }
+    case 'archive.state': return archiveState(store,request.target.workspaceId ?? '') ?? {}
     case 'archive.preview': return archivePreview(store,request.target)
     case 'workspace.delete': return deleteWorkspace(store,request)
     case 'workspace.restore': return restoreWorkspace(store,request)

@@ -55,6 +55,7 @@ test('LIFE-08 exibe prévia antes da limpeza manual',async({page,desktop})=>{
   await dialog.getByRole('button',{name:'Salvar prazo'}).click()
   await expect(dialog).toContainText('Preferência salva')
   await dialog.getByRole('button',{name:'Autorizar e gerar memória'}).click()
+  await dialog.getByRole('button',{name:'Confirmar arquivamento'}).click()
   const draft=dialog.getByLabel('Rascunho da memória')
   await expect(draft).toHaveValue(/investigar dados/)
   await dialog.getByRole('button',{name:'Ver prévia da limpeza'}).click()

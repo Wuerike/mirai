@@ -13,6 +13,7 @@ export function SessionDialog({environments, action, close}: {
 }) {
   const setup = action.kind === 'settings'
   const defaults = useContext(SessionDefaultsContext)
+  const [archiveDays,setArchiveDays]=useState(String(defaults.archiveDays))
   const [accessMode,setAccessMode]=useState(defaults.accessMode)
   const [provider, setProvider] = useState(defaults.provider)
   const firstAvailable = environments.find(env => env.connected)?.id ?? ''
@@ -37,7 +38,7 @@ export function SessionDialog({environments, action, close}: {
     setBusy(true)
     try {
       if (action.kind === 'settings') {
-        const value = {environmentId, provider, accessMode}
+        const value = {environmentId, provider, accessMode,archiveDays:Number(archiveDays)}
         storeSessionDefaults(value)
         action.onSave(value)
       } else {
@@ -56,7 +57,7 @@ export function SessionDialog({environments, action, close}: {
   return <dialog ref={dialog} className="session-dialog" aria-labelledby="session-dialog-title"
     onCancel={event => {event.preventDefault(); if (!busy) close()}}>
     <h2 id="session-dialog-title">{title}</h2>
-    <p>{setup ? 'Escolha os padrões para novas sessões.' : 'Estas escolhas valem apenas para esta conversa.'}</p>
+    <p>{setup ? 'Escolha os padrões de sessão e arquivamento.' : 'Estas escolhas valem apenas para esta conversa.'}</p>
     <form onSubmit={submit}>
       <fieldset disabled={busy}>
         <label>{setup ? 'Ambiente padrão' : 'Ambiente'}<select value={environmentId} onChange={e => setEnvironment(e.target.value)}>
@@ -68,6 +69,7 @@ export function SessionDialog({environments, action, close}: {
         </select></label>
         <ProviderPicker label={setup ? 'Provedor padrão' : 'Provedor'} value={provider} onChange={setProvider}/>
         <AccessModePicker label={setup ? 'Modo de acesso padrão' : 'Modo de acesso'} value={accessMode} onChange={setAccessMode}/>
+        {setup && <label>Prazo padrão de exclusão (dias)<input type="number" min={1} step={1} required value={archiveDays} onChange={e=>setArchiveDays(e.target.value)}/></label>}
       </fieldset>
       {!setup && !selected?.connected && <p role="status">Escolha um ambiente conectado para abrir a conversa.</p>}
       {error && <p role="alert">{error}</p>}

@@ -1,8 +1,8 @@
 import { type AccessMode, accessModes } from '@mirai/contracts'
 import { createContext, useContext, useState } from 'react'
 
-export interface SessionDefaults { accessMode:AccessMode; provider: string; environmentId: string }
-const initialDefaults: SessionDefaults = {accessMode:'workspace-write', provider: 'codex', environmentId: ''}
+export interface SessionDefaults { archiveDays:number; accessMode:AccessMode; provider: string; environmentId: string }
+const initialDefaults: SessionDefaults = {archiveDays:15,accessMode:'workspace-write', provider: 'codex', environmentId: ''}
 const storageKey = 'mirai.sessionDefaults.v1'
 export const SessionDefaultsContext = createContext(initialDefaults)
 
@@ -10,6 +10,7 @@ export function readSessionDefaults(): SessionDefaults {
   try {
     const value = JSON.parse(localStorage.getItem(storageKey) ?? 'null')
     return {
+      archiveDays:Number.isSafeInteger(value?.archiveDays) && value.archiveDays>0 ? value.archiveDays : 15,
       provider: value?.provider === 'claude' ? 'claude' : 'codex',
       accessMode: accessModes.find(mode=>mode===value?.accessMode) ?? initialDefaults.accessMode,
       environmentId: typeof value?.environmentId === 'string' ? value.environmentId : '',

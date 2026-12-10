@@ -6,7 +6,7 @@ import { command, type AccessMode, type Event, type Target } from '@mirai/contra
 import { ProviderPicker } from '../sessions/ProviderPicker'
 import { invoke, ProjectPicker, type Selection, useCatalog } from '../projects/Catalog'
 
-export interface Activity { archived?:boolean; id:string; title:string; path:string; target:Target }
+export interface Activity { archived?:boolean; expiresAt?:number; id:string; title:string; path:string; target:Target }
 export function projectActivities(events:Event[]) {
   const activities = new Map<string,Activity>()
   for (const event of events) {
@@ -19,8 +19,13 @@ export function projectActivities(events:Event[]) {
     }
     if (event.kind==='workspace.archived') {
       const a=activities.get(id)
-      if (a) a.archived=true
+      if (a){a.archived=true;a.expiresAt=typeof event.payload.expiresAt==='number'?event.payload.expiresAt:undefined}
     }
+    if(event.kind==='workspace.restored'){
+      const a=activities.get(id)
+      if(a){a.archived=false;a.expiresAt=undefined}
+    }
+    if(event.kind==='workspace.deleted')activities.delete(id)
     if (event.kind === 'workspace.renamed') {
       const a = activities.get(id)
       if (a) a.title = String(event.payload.title)

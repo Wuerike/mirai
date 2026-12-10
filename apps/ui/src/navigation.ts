@@ -78,7 +78,10 @@ export function useEnvironments() {
             if (item.id !== env.id) return item
             const last = item.events.at(-1)?.sequence ?? 0
             const events = update.events.filter(event => event.target.environmentId === env.id && event.sequence > last)
-            return { ...item, connected: update.connected, events: [...item.events, ...events] }
+            const removed=new Set(events.filter(e=>e.kind==='workspace.deleted').map(e=>e.target.workspaceId))
+            const history=[...item.events,...events]
+            return { ...item, connected: update.connected, events: removed.size ? history.filter(e=>e.kind==='workspace.deleted' ||
+              (!removed.has(e.target.workspaceId) && !(isRecord(e.payload.destination) && removed.has(String(e.payload.destination.workspaceId))))):history }
           }))
         }))
       } catch { if (active) setEnvironments([]) }

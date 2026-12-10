@@ -26,10 +26,11 @@ type BrowserBindings = {
   miraiUpdate: (id: string, update: StreamUpdate) => void
 }
 
-export const test = base.extend<{ desktop: DesktopFixture; wslDistribution:string; defaultWorkspaceRoot:boolean }>({
+export const test = base.extend<{ desktop: DesktopFixture; wslDistribution:string; defaultWorkspaceRoot:boolean; secondEnvironment:boolean }>({
+  secondEnvironment: [false,{option:true}],
   wslDistribution: ['', {option:true}],
   defaultWorkspaceRoot: [false, {option:true}],
-  desktop: async ({ page, wslDistribution, defaultWorkspaceRoot }, use) => {
+  desktop: async ({ page, wslDistribution, defaultWorkspaceRoot, secondEnvironment }, use) => {
     const base = wslDistribution && process.env.WSL_DISTRO_NAME ? '/mnt/c/Windows/Temp' : tmpdir()
     const dataDir = mkdtempSync(join(base, 'mirai-ui-'))
     const environmentId = wslDistribution ? 'wsl:'+wslDistribution : 'test:local'
@@ -49,7 +50,10 @@ export const test = base.extend<{ desktop: DesktopFixture; wslDistribution:strin
       }
       const socket = await connectService({ environmentId, dataDir, program })
       return new LineClient(socket, socket)
-    } }])
+    } },...(secondEnvironment ? [{id:'test:other',label:'Segundo ambiente',connect:async()=>{
+      const socket=await connectService({environmentId:'test:other',dataDir:join(dataDir,'other'),program})
+      return new LineClient(socket,socket)
+    }}] : [])])
     const subscriptions = new Map<string, () => void>()
     const previousEditor = process.env.MIRAI_VSCODE_PATH
     const editor = join(dataDir,'code')
@@ -64,6 +68,7 @@ export const test = base.extend<{ desktop: DesktopFixture; wslDistribution:strin
     process.env.MIRAI_CLAUDE_PATH=resolve('tests/fixtures/claude-cli.mjs')
     const previousCodex = process.env.MIRAI_CODEX_PATH
     process.env.MIRAI_CODEX_PATH = resolve('tests/fixtures/codex.mjs')
+    const otherPid=secondEnvironment && (await gateway.request(command('system.info',{environmentId:'test:other'}))).pid
     let { pid } = await gateway.request(command('system.info', { environmentId }))
     try {
       await page.exposeFunction('miraiInvoke', (req: Command) => gateway.request(req))
@@ -109,6 +114,7 @@ export const test = base.extend<{ desktop: DesktopFixture; wslDistribution:strin
       for (const stop of subscriptions.values()) stop()
       gateway.dispose()
       store.close()
+      if(otherPid)process.kill(Number(otherPid))
       process.kill(Number(pid))
       rmSync(dataDir, { recursive: true, force: true })
     }

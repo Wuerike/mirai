@@ -491,8 +491,8 @@ T26 → T27
 
 **Done when**:
 
-- [ ] Retirar arquivadas da navegação ativa, exibir vencimento e restaurar ou excluir agora. Usar o padrão global atual no formulário e permitir substituição apenas naquele arquivamento. Mostrar prévia e testar confirmar ou cancelar com terminais reais.
-- [ ] Comprovar 12 critérios identificados acima e passar o gate com testes realmente selecionados.
+- [x] Retirar arquivadas da navegação ativa, exibir vencimento e restaurar ou excluir agora. Usar o padrão global atual no formulário e permitir substituição apenas naquele arquivamento. Mostrar prévia e testar confirmar ou cancelar com terminais reais.
+- [x] Comprovar 12 critérios identificados acima e passar o gate com testes realmente selecionados.
 
 ### T27: Conferir os fluxos visuais integrados
 
