@@ -612,8 +612,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Iniciar pseudoterminal no checkout, encaminhar entrada e saída e redimensionar. A troca de visualização permite reencontrar o terminal.
-- [ ] Passa pelo menos um teste específico deste componente.
+- [x] Iniciar pseudoterminal no checkout, encaminhar entrada e saída e redimensionar. A troca de visualização permite reencontrar o terminal.
+- [x] Passa pelo menos um teste específico deste componente.
 
 ### T30: Abrir o editor no destino correto
 

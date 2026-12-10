@@ -11,6 +11,7 @@ import { chatsFor, dispatch } from './commands'
 import { Store } from './storage/database'
 
 import { recoverPreparations } from './worktrees/prepare'
+import { closeTerminals } from './environment/terminal'
 import { recoverWorkspaces } from './workspaces/create'
 
 import { restorePrincipals } from './sessions/restore'
@@ -60,6 +61,6 @@ export async function serve(environmentId: string, dataDir: string) {
     const temp = join(dataDir, 'endpoint.' + token + '.json')
     await writeFile(temp, JSON.stringify({ path, token, version: PROTOCOL_VERSION }), { mode: 0o600 })
     await rename(temp, join(dataDir, 'endpoint.json'))
-    for (const signal of ['SIGINT','SIGTERM']) process.once(signal, () => { server.close(); process.exit(0) })
+    for (const signal of ['SIGINT','SIGTERM']) process.once(signal, () => { server.close(); closeTerminals(store); process.exit(0) })
   } finally { registry.close() }
 }

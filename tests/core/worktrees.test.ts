@@ -336,3 +336,35 @@ test('separa os diffs de commits, índice e arquivos locais de duas atividades',
     expect(git(clone,'status','--porcelain')).toBe('')
   } finally { f.close() }
 })
+
+test('reabre o mesmo pseudoterminal interativo na worktree e aplica o tamanho informado', async () => {
+  const f = fixture()
+  let destination:Target|undefined
+  let id:unknown
+  try {
+    const project = await f.project('App terminal')
+    publish(f.dir,join(f.dir,'App terminal'))
+    const activity = await f.create([project])
+    await expect.poll(() => f.row(activity,project.projectId).state).toBe('Pronta')
+    const checkout = f.row(activity,project.projectId)
+    destination = {...activity,projectId:project.projectId,worktreeId:String(checkout.id)}
+    const open = await dispatch(f.store,command('terminal.open',destination))
+    id = open.id
+    const send = (action:string,payload:Record<string,unknown>={}) => dispatch(f.store,command(action,destination!,{id,...payload}))
+    await send('terminal.resize',{cols:91,rows:37})
+    const input = process.platform === 'win32'
+      ? '$miraiSaved = 6*7; Write-Output ("MIRAI=" + $miraiSaved + "," + $Host.UI.RawUI.WindowSize.Height + "," + $Host.UI.RawUI.WindowSize.Width); (Get-Location).Path'
+      : 'MIRAI_SAVED=$((6*7)); test -t 0 && test -t 1 && printf "MIRAI=%s,%s\\n" "$MIRAI_SAVED" "$(stty size)"; pwd'
+    await send('terminal.write',{input:input+'\r'})
+    const output = () => send('terminal.read',{after:0}).then(r=>r.output)
+    await expect.poll(output).toContain(process.platform === 'win32' ? 'MIRAI=42,37,91' : 'MIRAI=42,37 91')
+    await expect.poll(output).toContain(String(checkout.path))
+    expect(await dispatch(f.store,command('terminal.open',destination))).toMatchObject({id,pid:open.pid})
+    await send('terminal.write',{input:(process.platform === 'win32' ? 'Write-Output ("RETORNO=" + $miraiSaved)' : 'echo RETORNO=$MIRAI_SAVED')+'\r'})
+    await expect.poll(output).toContain('RETORNO=42')
+    await expect(dispatch(f.store,command('terminal.read',{...destination,workspaceId:'outra'},{id,after:0}))).rejects.toThrow()
+  } finally {
+    if (destination && id) await dispatch(f.store,command('terminal.close',destination,{id}))
+    f.close()
+  }
+})
