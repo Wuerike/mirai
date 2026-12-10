@@ -118,8 +118,16 @@ test('LIFE-07 protege worktrees durante revisão da memória',async()=>{
     const inspect=async()=> (await dispatch(s.store,command('cleanup.preview',tree.target))).items
     await dispatch(s.store,command('memory.generate',activity,{authorized:true}))
     expect(await inspect()).toMatchObject([{id:tree.worktreeId,reason:expect.stringContaining('Memória')}])
+    const clean=()=>dispatch(s.store,command('cleanup.confirm',activity,{confirmed:true,worktreeIds:[tree.worktreeId]}))
+    const file=join(tree.path,'base.txt')
+    const before=readFileSync(file)
+    expect((await clean()).items).toEqual([{id:tree.worktreeId,state:'preserved',reason:expect.stringContaining('Memória')}])
+    expect(readFileSync(file)).toEqual(before)
+    expect(git(tree.path,'branch','--show-current')).toBe(tree.branch)
     await dispatch(s.store,command('memory.dismiss',activity))
     expect(await inspect()).toMatchObject([{id:tree.worktreeId,reason:null}])
+    expect((await clean()).items).toEqual([{id:tree.worktreeId,state:'done',reason:null}])
+    expect(existsSync(tree.path)).toBe(false)
   } finally {s.close()}
 })
 
