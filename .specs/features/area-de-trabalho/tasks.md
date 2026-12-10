@@ -291,8 +291,8 @@ T26 → T27
 
 **Done when**:
 
-- [ ] Criar vários PTYs na mesma pasta, inclusive raiz sem projetos e diretório de global; listar, reconectar por cursor e encerrar por identidade. Respeitar o ambiente e a atividade; retry de criação não duplica shell.
-- [ ] Comprovar 1 critério identificado acima e passar o gate com testes realmente selecionados.
+- [x] Criar vários PTYs na mesma pasta, inclusive raiz sem projetos e diretório de global; listar, reconectar por cursor e encerrar por identidade. Respeitar o ambiente e a atividade; retry de criação não duplica shell.
+- [x] Comprovar 1 critério identificado acima e passar o gate com testes realmente selecionados.
 
 ### T13: Integrar os terminais ao explorador e às abas
 
@@ -758,5 +758,5 @@ Proof: run ui | ✓ WT20 REUSE-01.06 criação direta não oferece Partir de ati
 ## Handoff
 
 **Settled mid-build:** Em 2026-12-10, o usuário delimitou a prova autenticada de T6: “eu nao tenho login para o claude, vamos seguir só com a validação do codex”. O suporte ao Claude permanece no produto. Lotes previstos por fases: T1–T6, T7–T11, T12–T20, T21–T27.
-**Dispatched:** Lote agentes (T1–T6), base 59a1bbf, retornou. T1–T5 concluídas em e58b3a6, e5a2b10, c3ff5a2, 30043f5 e ebd14d4. Correção validada da instrução de escrita em 9c0fd4b. T6 concluída com o Codex autenticado. Lote de abas T7–T11 despachado após T6.
+**Dispatched:** Lote agentes (T1–T6), base 59a1bbf, retornou. T1–T5 concluídas em e58b3a6, e5a2b10, c3ff5a2, 30043f5 e ebd14d4. Correção validada da instrução de escrita em 9c0fd4b. T6 concluída com o Codex autenticado. Lote de abas T7–T11 concluído em 163d301, 697fb2a, 5273cf6, 4bca3bd e 241219e. Lote de terminais, chat e catálogo T12–T20 despachado em 241219e.
 **Walked:** T6 com o Codex real no WSL: criou numeros.csv com a coluna numero e o valor 1953, retomou o mesmo thread após reinício do serviço, leu um valor aleatório presente apenas em disco e acrescentou 2026. Conteúdo final conferido em disco. O Claude devolveu “Not logged in · Please run /login”. O ensaio foi repetido com Codex após a decisão de escopo e terminou com PASS WT6. As cinco capturas de referência anteriores à mudança foram reproduzidas no Electron no perfil de teste.

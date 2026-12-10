@@ -1,11 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import { spawn, type IPty } from '@lydell/node-pty'
-import type { Command } from '@mirai/contracts'
+import type { Command,Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { nativeTools } from './native'
 import { readyCheckout } from '../files/files'
+import { archived } from '../lifecycle/archive'
 
-interface Session {id:string; pty:IPty; end:number; history:string; exitCode?:number}
+interface Session {
+  id:string; pty:IPty; target:Target; path:string; name:string
+  end:number; history:string; exitCode?:number; closing?:boolean
+}
 const sessions = new WeakMap<Store,Map<string,Session>>()
 const maxHistory = 512 * 1024
 
@@ -14,42 +18,72 @@ function dimension(value:unknown) {
   return value
 }
 
-export function terminal(store:Store, {action,target,payload}:Command) {
-  const {path} = readyCheckout(store,target)
-  const checkout = target.worktreeId!
-  let pool = sessions.get(store)
-  if (!pool) {pool=new Map();sessions.set(store,pool)}
-  let session = pool.get(checkout)
-  if (action === 'terminal.open') {
-    if (!session || session.exitCode !== undefined) {
-      const tools=nativeTools()
-      const pty = spawn(tools.shell,[],{cwd:tools.cwd(path),name:'xterm-256color',cols:80,rows:24,env:process.env})
-      const created:Session = {id:randomUUID(),pty,end:0,history:''}
-      pty.onData(data => {
-        created.history = (created.history + data).slice(-maxHistory)
-        created.end += data.length
-      })
-      pty.onExit(({exitCode}) => {created.exitCode=exitCode})
-      pool.set(checkout,created)
-      session=created
-    }
-    return {id:session.id,pid:session.pty.pid,path}
+function info(session:Session) {
+  return {id:session.id,pid:session.pty.pid,path:session.path,name:session.name,target:session.target}
+}
+function sameScope(s:Session,target:Target) {
+  return s.target.workspaceId===target.workspaceId && (!!target.workspaceId || s.target.sessionId===target.sessionId)
+}
+export function openTerminals(store:Store,target:Target) {
+  return Array.from(sessions.get(store)?.values() ?? []).filter(s=>sameScope(s,target) && s.exitCode===undefined && !s.closing).map(info)
+}
+
+function location(store:Store,target:Target) {
+  if(target.workspaceId && archived(store,target.workspaceId)) throw Error('Atividade arquivada')
+  if(target.projectId || target.worktreeId) return readyCheckout(store,target).path
+  if(target.sessionId) {
+    const row=store.sql.prepare('SELECT workspace,role,cwd FROM chat_sessions WHERE id=?').get(target.sessionId)
+    if(!row || (row.role==='global' ? undefined : row.workspace)!==target.workspaceId) throw Error('Sessão indisponível')
+    return String(row.cwd)
   }
-  if (!session || payload.id !== session.id) throw Error('Terminal indisponível neste checkout')
-  if (action === 'terminal.read') {
-    const after = payload.after ?? 0
-    if (typeof after!=='number' || !Number.isSafeInteger(after) || after<0 || after>session.end) throw Error('Cursor inválido')
-    const start = session.end - session.history.length
+  const row=store.sql.prepare('SELECT path FROM workspaces WHERE id=? AND ready=1').get(target.workspaceId ?? '')
+  if(!row) throw Error('Atividade indisponível')
+  return String(row.path)
+}
+
+export function terminal(store:Store, req:Command) {
+  const {action,target,payload}=req
+  let pool=sessions.get(store)
+  if(!pool){pool=new Map();sessions.set(store,pool)}
+  if(action==='terminal.list')return {terminals:openTerminals(store,target)}
+  if(action==='terminal.create' || action==='terminal.open') {
+    const path=location(store,target)
+    // The original API reattaches a checkout terminal. New callers create a distinct one.
+    if(action==='terminal.open') {
+      const existing=openTerminals(store,target).find(s=>s.path===path)
+      if(existing)return existing
+    }
+    const registry=pool
+    return store.once(req,()=>{
+      const tools=nativeTools()
+      const pty=spawn(tools.shell,[],{cwd:tools.cwd(path),name:'xterm-256color',cols:80,rows:24,env:process.env})
+      const created:Session={id:randomUUID(),pty,end:0,history:'',path,target,name:String(pty.pid)}
+      pty.onData(data=>{
+        created.history=(created.history+data).slice(-maxHistory)
+        created.end+=data.length
+      })
+      pty.onExit(({exitCode})=>{created.exitCode=exitCode;if(created.closing)registry.delete(created.id)})
+      registry.set(created.id,created)
+      return info(created)
+    })
+  }
+  const session=pool.get(String(payload.id))
+  if(!session || !sameScope(session,target) || (target.worktreeId && target.worktreeId!==session.target.worktreeId))
+    throw Error('Terminal indisponível neste destino')
+  if(action==='terminal.read') {
+    const after=payload.after ?? 0
+    if(typeof after!=='number' || !Number.isSafeInteger(after) || after<0 || after>session.end)throw Error('Cursor inválido')
+    const start=session.end-session.history.length
     return {output:session.history.slice(Math.max(0,after-start)),end:session.end,exitCode:session.exitCode}
   }
-  if (action === 'terminal.close') {
-    if (session.exitCode === undefined) session.pty.kill()
-    if (session.exitCode !== undefined) pool.delete(checkout)
-  } else {
-    if (session.exitCode !== undefined) throw Error('Terminal encerrado')
-    if (action === 'terminal.resize') session.pty.resize(dimension(payload.cols),dimension(payload.rows))
-    if (action === 'terminal.write') {
-      if (typeof payload.input !== 'string') throw Error('Entrada de terminal inválida')
+  if(action==='terminal.close'){
+    if(!session.closing && session.exitCode===undefined){session.pty.kill();session.closing=true}
+    else if(session.exitCode!==undefined)pool.delete(session.id)
+  }else{
+    if(session.closing || session.exitCode!==undefined)throw Error('Terminal encerrado')
+    if(action==='terminal.resize')session.pty.resize(dimension(payload.cols),dimension(payload.rows))
+    if(action==='terminal.write'){
+      if(typeof payload.input!=='string')throw Error('Entrada de terminal inválida')
       session.pty.write(payload.input)
     }
   }
@@ -57,13 +91,10 @@ export function terminal(store:Store, {action,target,payload}:Command) {
 }
 
 export function terminalInUse(store:Store,id:string) {
-  const session=sessions.get(store)?.get(id)
-  return !!session && session.exitCode===undefined
+  return Array.from(sessions.get(store)?.values() ?? []).some(s=>s.target.worktreeId===id && s.exitCode===undefined)
 }
 
 export function closeTerminals(store:Store) {
-  for (const session of sessions.get(store)?.values() ?? []) {
-    if (session.exitCode === undefined) session.pty.kill()
-  }
+  for(const session of sessions.get(store)?.values() ?? []) if(session.exitCode===undefined)session.pty.kill()
   sessions.delete(store)
 }
