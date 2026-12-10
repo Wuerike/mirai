@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { providerFor, sessionProvider } from '../providers/router'
-import { markArchived } from './archive'
+import { finishArchive, markArchived } from './archive'
 import type { Chats } from '../sessions/delegate'
 
 export function initMemory(store:Store) {
@@ -63,7 +63,7 @@ export async function generateMemory(chats:Chats, req:Command) {
     return {}
   })
   if (start) {
-    chats.disconnectWorkspace(workspace)
+    await finishArchive(chats,workspace)
     let draft:string|null=null, error:string|null=null
     try {draft=await summarize(store,workspace,req.operationId)}
     catch (cause) {error=String(cause)}

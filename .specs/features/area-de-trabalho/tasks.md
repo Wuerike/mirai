@@ -6,7 +6,7 @@
 
 **Build**: `npm run check`
 **Run core**: `npm run test:core -- --reporter=verbose`
-**Run ui**: `npm run test:ui -- --reporter=list`
+**Run ui**: `npm run test:ui -- --workers=1 --reporter=list`
 **Run live**: `npm run test:live -- agent-files`
 **Run desktop**: `node tests/live/desktop-reopen.mjs`
 
@@ -435,8 +435,8 @@ T26 → T27
 
 **Done when**:
 
-- [ ] Gravar vencimento confirmado e geração do arquivamento, encerrar agentes e terminais no aceite e recuperar interrupções. Desarquivar cancela o agendamento. Ligar também às entradas por memória. Testar cancelar e restaurar em corrida.
-- [ ] Comprovar 4 critérios identificados acima e passar o gate com testes realmente selecionados.
+- [x] Gravar vencimento confirmado e geração do arquivamento, encerrar agentes e terminais no aceite e recuperar interrupções. Desarquivar cancela o agendamento. Ligar também às entradas por memória. Testar cancelar e restaurar em corrida.
+- [x] Comprovar 4 critérios identificados acima e passar o gate com testes realmente selecionados.
 
 ### T23: Remover somente a pasta e as worktrees pertencentes à atividade
 

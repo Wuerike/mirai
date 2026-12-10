@@ -120,3 +120,15 @@ export function closeTerminals(store:Store) {
   for(const session of sessions.get(store)?.values() ?? []) if(session.exitCode===undefined)session.pty.kill()
   sessions.delete(store)
 }
+
+export async function endWorkspaceTerminals(store:Store,id:string) {
+  const pool=sessions.get(store)
+  if(!pool)return
+  await Promise.all([...pool.values()].filter(s=>s.target.workspaceId===id && s.exitCode===undefined).map(session=>
+    new Promise<void>((resolve,reject)=>{
+      const timer=setTimeout(()=>{listener.dispose();reject(Error('O terminal continua em execução'))},10000)
+      const listener=session.pty.onExit(()=>{clearTimeout(timer);listener.dispose();pool.delete(session.id);resolve()})
+      session.closing=true
+      session.pty.kill()
+    })))
+}

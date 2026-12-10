@@ -1,25 +1,64 @@
+import { randomUUID } from 'node:crypto'
 import type { Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import type { Chats } from '../sessions/delegate'
+import { endWorkspaceTerminals } from '../environment/terminal'
+import { archivePreview } from './archivePreview'
 
-export function initArchive(store: Store) {
+export function initArchive(store:Store) {
   store.sql.exec('CREATE TABLE IF NOT EXISTS archived_workspaces (workspace_id TEXT PRIMARY KEY, archived_at INTEGER NOT NULL)')
+  const columns=store.sql.prepare('PRAGMA table_info(archived_workspaces)').all().map(c=>c.name)
+  if(!columns.includes('expires_at'))store.sql.exec('ALTER TABLE archived_workspaces ADD COLUMN expires_at INTEGER')
+  if(!columns.includes('generation'))store.sql.exec('ALTER TABLE archived_workspaces ADD COLUMN generation TEXT')
+  store.sql.exec("UPDATE archived_workspaces SET generation=lower(hex(randomblob(16))) WHERE generation IS NULL")
+}
+export function archiveState(store:Store,id:string){
+  if(!store.sql.prepare("SELECT 1 FROM sqlite_master WHERE name='archived_workspaces'").get())return undefined
+  return store.sql.prepare('SELECT archived_at AS archivedAt,expires_at AS expiresAt,generation FROM archived_workspaces WHERE workspace_id=?').get(id)
+}
+export function archived(store:Store,workspace:string){return !!archiveState(store,workspace)}
+
+export function markArchived(store:Store,req:Command) {
+  const id=req.target.workspaceId ?? ''
+  const existing=archiveState(store,id)
+  if(existing)return existing
+  const days=req.payload.days ?? 15, time=Date.now()
+  if(typeof days!=='number' || !Number.isInteger(days) || days<1 || !Number.isSafeInteger(time+days*86400000) || time+days*86400000>8.64e15)throw Error('Informe um prazo positivo em dias inteiros')
+  const preview=archivePreview(store,{environmentId:store.environmentId,workspaceId:id})
+  if((preview.issues.length || req.payload.token!==undefined) && req.payload.token!==preview.token)throw Error('Confira as pendências atuais e confirme o arquivamento')
+  const generation=randomUUID(),expiresAt=time+days*86400000
+  store.sql.prepare('INSERT INTO archived_workspaces(workspace_id,archived_at,expires_at,generation) VALUES(?,?,?,?)').run(id,time,expiresAt,generation)
+  store.append(req,'workspace.archived',{time,expiresAt,generation})
+  return {archivedAt:time,expiresAt,generation}
 }
 
-export function archived(store: Store, workspace: string) {
-  return !!store.sql.prepare('SELECT 1 FROM archived_workspaces WHERE workspace_id=?').get(workspace)
+const stopping=new WeakMap<Store,Map<string,Promise<void>>>()
+export async function finishArchive(chats:Chats,id:string) {
+  const store=chats.store
+  if(!archived(store,id))return
+  let jobs=stopping.get(store)
+  if(!jobs){jobs=new Map();stopping.set(store,jobs)}
+  const previous=jobs.get(id)
+  if(previous)return previous
+  chats.disconnectWorkspace(id)
+  const job=endWorkspaceTerminals(store,id)
+  jobs.set(id,job)
+  try{await job}finally{jobs.delete(id)}
 }
-
-export function markArchived(store:Store, req:Command) {
-  const id = req.target.workspaceId ?? ''
-  if (!store.sql.prepare('SELECT id FROM workspaces WHERE id=? AND ready=1').get(id)) throw Error('Atividade desconhecida')
-  const time = Date.now()
-  const inserted = store.sql.prepare('INSERT OR IGNORE INTO archived_workspaces VALUES(?,?)').run(id,time)
-  if (inserted.changes) store.append(req,'workspace.archived',{time})
-}
-
-export function archiveWorkspace(chats:Chats, req:Command) {
-  const result = chats.store.once(req,()=>{markArchived(chats.store,req);return {archived:true}})
-  chats.disconnectWorkspace(req.target.workspaceId!)
+export async function archiveWorkspace(chats:Chats,req:Command) {
+  const result=chats.store.once(req,()=>({...markArchived(chats.store,req),archived:true}))
+  if(result.generation===archiveState(chats.store,req.target.workspaceId!)?.generation)await finishArchive(chats,req.target.workspaceId!)
   return result
+}
+export function restoreWorkspace(store:Store,req:Command) {
+  const id=req.target.workspaceId ?? ''
+  return store.once(req,()=>{
+    const state=archiveState(store,id)
+    if(!state || req.payload.generation!==state.generation || stopping.get(store)?.has(id))throw Error('O estado do arquivamento mudou')
+    if(store.sql.prepare("SELECT 1 FROM sqlite_master WHERE name='workspace_deletions'").get() &&
+       store.sql.prepare('SELECT 1 FROM workspace_deletions WHERE workspace=?').get(id))throw Error('Exclusão em andamento')
+    store.sql.prepare('DELETE FROM archived_workspaces WHERE workspace_id=?').run(id)
+    store.append(req,'workspace.restored',{})
+    return {archived:false}
+  })
 }

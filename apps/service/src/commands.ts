@@ -31,7 +31,7 @@ import { holdFile } from './files/use'
 import { cleanupPolicy,setPolicy } from './lifecycle/scheduler'
 import { removeTrees,preview } from './lifecycle/remove'
 import { generateMemory, decideMemory, memoryState } from './lifecycle/memory'
-import { archiveWorkspace } from './lifecycle/archive'
+import { archived, archiveWorkspace, finishArchive, restoreWorkspace } from './lifecycle/archive'
 import { archivePreview } from './lifecycle/archivePreview'
 
 const sessions = new WeakMap<Store, Chats>()
@@ -57,9 +57,11 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'worktree.remove':
     case 'cleanup.confirm': return removeTrees(store,request)
     case 'cleanup.preview': return preview(store,request.target)
-    case 'draft.read':
+    case 'draft.read': return fileDraft(store,request)
     case 'draft.put':
-    case 'draft.save': return fileDraft(store,request)
+    case 'draft.save':
+      if(request.target.workspaceId && archived(store,request.target.workspaceId))throw Error('Atividade arquivada')
+      return fileDraft(store,request)
     case 'files.hold':
     case 'files.release': return holdFile(store,request,owner)
     case 'editor.open': return launchEditor(readyCheckout(store, request.target).path, store.environmentId)
@@ -87,10 +89,11 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'memory.approve':
     case 'memory.dismiss': {
       const result=decideMemory(store,request)
-      chatsFor(store).disconnectWorkspace(request.target.workspaceId!)
+      await finishArchive(chatsFor(store),request.target.workspaceId!)
       return result
     }
     case 'archive.preview': return archivePreview(store,request.target)
+    case 'workspace.restore': return restoreWorkspace(store,request)
     case 'workspace.archive': return archiveWorkspace(chatsFor(store),request)
     case 'tabs.read':
     case 'tabs.save': return workspaceTabs(store, request)

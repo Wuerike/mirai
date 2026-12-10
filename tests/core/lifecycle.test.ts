@@ -116,7 +116,7 @@ test('LIFE-07 protege worktrees durante revisão da memória',async()=>{
   try {
     const {activity,rows:[tree]}=await trees(s,['Web'])
     const inspect=async()=> (await dispatch(s.store,command('cleanup.preview',tree.target))).items
-    await dispatch(s.store,command('memory.generate',activity,{authorized:true}))
+    await dispatch(s.store,command('memory.generate',activity,{authorized:true,token:(await dispatch(s.store,command('archive.preview',activity))).token}))
     expect(await inspect()).toMatchObject([{id:tree.worktreeId,reason:expect.stringContaining('Memória')}])
     const clean=()=>dispatch(s.store,command('cleanup.confirm',activity,{confirmed:true,worktreeIds:[tree.worktreeId]}))
     const file=join(tree.path,'base.txt')
@@ -180,7 +180,7 @@ test('LIFE-09 preserva checkout ocupado ou com arquivo local',async()=>{
       verifyFiles()
     }
 
-    await dispatch(s.store,command('workspace.archive',activity))
+    await dispatch(s.store,command('workspace.archive',activity,{days:365,token:(await dispatch(s.store,command('archive.preview',activity))).token}))
     const manual=await dispatch(s.store,command('cleanup.confirm',activity,{confirmed:true,worktreeIds:[tree.worktreeId,local.worktreeId]}))
     expect(manual.items).toEqual(expected)
     verifyFiles()
@@ -258,7 +258,7 @@ test('LIFE-10 preserva branch clone notas chats e memória',async()=>{
     writeFileSync(join(clone,'base.txt'),'edição no clone')
     for(const file of ['nota.md','resultado.json']) writeFileSync(join(root,file),file)
     await s.send(activity,'discutimos o resultado')
-    await dispatch(s.store,command('memory.generate',activity,{authorized:true}))
+    await dispatch(s.store,command('memory.generate',activity,{authorized:true,token:(await dispatch(s.store,command('archive.preview',activity))).token}))
     await dispatch(s.store,command('memory.approve',activity,{text:'Decisão registrada'}))
     const result=await dispatch(s.store,command('cleanup.confirm',activity,{confirmed:true,worktreeIds:[tree.worktreeId]}))
     expect(result.items).toMatchObject([{state:'done'}])
@@ -276,7 +276,7 @@ test('LIFE-14 retoma limpeza sem repetir a remoção',async()=>{
   const s=setup()
   try {
     const {activity,rows:[a,b,c]}=await trees(s,['API','Web','Jobs'])
-    await dispatch(s.store,command('workspace.archive',activity))
+    await dispatch(s.store,command('workspace.archive',activity,{days:365,token:(await dispatch(s.store,command('archive.preview',activity))).token}))
     const req=command('cleanup.confirm',activity,{confirmed:true,worktreeIds:[a.worktreeId,b.worktreeId,c.worktreeId]})
     queueCleanup(s.store,req)
     // Stop just after the first Git removal, before its SQLite commit.
@@ -303,7 +303,7 @@ test('LIFE-11 exige ativação e prazo para limpeza automática',async()=>{
   let detach:(()=>void)|undefined
   try {
     const {activity,rows:[tree]}=await trees(s,['API'])
-    await dispatch(s.store,command('workspace.archive',activity))
+    await dispatch(s.store,command('workspace.archive',activity,{days:365,token:(await dispatch(s.store,command('archive.preview',activity))).token}))
     expect(await dispatch(s.store,command('cleanup.policy',activity))).toEqual({days:null})
     for(const days of [0,-2,0.5,'7']) await expect(dispatch(s.store,command('cleanup.setPolicy',activity,{days}))).rejects.toThrow('prazo')
     vi.useFakeTimers();vi.setSystemTime(Date.now()+100*day)
@@ -327,7 +327,7 @@ test('LIFE-12 limpa somente elegíveis no vencimento',async()=>{
     await expect.poll(async()=>(await activeProject()).state).toBe('Pronta')
     writeFileSync(join(dirty.path,'ignorado'),'perfil')
     vi.useFakeTimers()
-    await dispatch(s.store,command('workspace.archive',activity))
+    await dispatch(s.store,command('workspace.archive',activity,{days:365,token:(await dispatch(s.store,command('archive.preview',activity))).token}))
     await dispatch(s.store,command('cleanup.setPolicy',activity,{days:3}))
     vi.setSystemTime(Date.now()+3*day-2)
     detach=new CleanupScheduler(s.store).attach()
@@ -348,7 +348,7 @@ test('LIFE-13 reavalia elegibilidade após prazo vencido fechado',async()=>{
   try {
     const {activity,rows:[dirty,clean]}=await trees(s,['API','Web'])
     vi.useFakeTimers()
-    await dispatch(s.store,command('workspace.archive',activity))
+    await dispatch(s.store,command('workspace.archive',activity,{days:365,token:(await dispatch(s.store,command('archive.preview',activity))).token}))
     await dispatch(s.store,command('cleanup.setPolicy',activity,{days:1}))
     const closeWindow=new CleanupScheduler(s.store).attach()
     vi.advanceTimersByTime(1)
@@ -381,4 +381,48 @@ test('WT21 ARCH-01.14 prévia identifica arquivo aberto alterações e branch se
     git(tree.path,'update-ref','-d','refs/remotes/origin/main')
     expect((await dispatch(s.store,command('archive.preview',activity))).issues).toContainEqual(expect.objectContaining({kind:'inspection',name:'Web'}))
   } finally {s.close()}
+})
+
+test('WT22 ARCH-01.01 vencimento parte do instante do arquivamento',async()=>{
+  const s=setup()
+  try{
+    const t=await s.create('Prazo'),before=Date.now()
+    const r=await dispatch(s.store,command('workspace.archive',t))
+    expect(Number(r.archivedAt)).toBeGreaterThanOrEqual(before)
+    expect(r.expiresAt).toBe(Number(r.archivedAt)+15*day)
+  }finally{s.close()}
+})
+test('WT22 ARCH-01.02 restaurar cancela a geração agendada',async()=>{
+  const s=setup()
+  try{
+    const t=await s.create('Restaurar'), req=command('workspace.archive',t,{days:2})
+    const first=await dispatch(s.store,req)
+    await dispatch(s.store,command('workspace.restore',t,{generation:first.generation}))
+    expect(s.store.sql.prepare('SELECT * FROM archived_workspaces WHERE workspace_id=?').get(t.workspaceId!)).toBeUndefined()
+    const second=await dispatch(s.store,command('workspace.archive',t,{days:3}))
+    expect(second.generation).not.toBe(first.generation)
+    await expect(dispatch(s.store,command('workspace.restore',t,{generation:first.generation}))).rejects.toThrow()
+  }finally{s.close()}
+})
+test('WT22 ARCH-01.07 prazo escolhido determina o vencimento individual',async()=>{
+  const s=setup()
+  try{
+    const t=await s.create('Prazo próprio')
+    const r=await dispatch(s.store,command('workspace.archive',t,{days:7}))
+    expect(r.expiresAt).toBe(Number(r.archivedAt)+7*day)
+  }finally{s.close()}
+})
+test('WT22 ARCH-01.19 confirmar encerra apenas terminais da atividade',async()=>{
+  const s=setup()
+  try{
+    const a=await s.create('A'),b=await s.create('B')
+    const shell=await dispatch(s.store,command('terminal.create',a))
+    const neighbor=await dispatch(s.store,command('terminal.create',b))
+    await expect(dispatch(s.store,command('workspace.archive',a))).rejects.toThrow('pendências')
+    const {token}=await dispatch(s.store,command('archive.preview',a))
+    await dispatch(s.store,command('workspace.archive',a,{token}))
+    expect(()=>process.kill(Number(shell.pid),0)).toThrow()
+    expect((await dispatch(s.store,command('terminal.list',b))).terminals).toMatchObject([{pid:neighbor.pid}])
+    await dispatch(s.store,command('terminal.close',b,{id:neighbor.id}))
+  }finally{s.close()}
 })
