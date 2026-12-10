@@ -1,13 +1,15 @@
+import { stripKey, useTabStrips } from './tabs/useTabStrips'
+import { WorkspaceTabs } from './tabs/WorkspaceTabs'
 import { useEffect, useMemo, useState } from 'react'
 import { projectSessions, sessionKey, useEnvironments } from './navigation'
 import { DeliveryReview } from './chat/DeliveryReview'
 import { Conversation, OpenChat } from './chat/Conversation'
-import { command, type Event, type Target } from '@mirai/contracts'
+import { command, tabKey, type WorkspaceTab, type Event, type Target } from '@mirai/contracts'
 import { Catalog } from './projects/Catalog'
 import { WorkspaceForm, WorkspaceDetails, projectActivities } from './workspaces/WorkspaceForm'
 import { WorkspaceProjects } from './worktrees/ProjectRow'
 import { FileView } from './files/FileView'
-import { Tools, type WorkspaceItem } from './worktrees/Tools'
+import { Tools } from './worktrees/Tools'
 import { AssignmentPanel, AssignmentSummary } from './delegations/AssignmentPanel'
 import { GlobalChats, GlobalActivity } from './globals/GlobalChats'
 import { ArchivePanel } from './lifecycle/ArchivePanel'
@@ -47,7 +49,7 @@ export function App() {
   const { environments, loading } = useEnvironments()
   const [review,setReview] = useState<{sequence:number;approved:Target}>()
   const [selected, select] = useState<string>()
-  const [document, setDocument] = useState<WorkspaceItem>()
+  const {strips,update,error:tabError}=useTabStrips()
   const [opening, setOpening] = useState(false)
   const [panel, setPanel] = useState<'catalog'|'activity'>()
   const [environment, setEnvironment] = useState('')
@@ -56,14 +58,33 @@ export function App() {
   const sessions = useMemo(() => environments.flatMap(env => projectSessions(env.events)), [environments])
   const restored = useMemo(()=>environments.flatMap(env=>env.events.filter(e=>e.kind==='navigation.selected'))
     .sort((a,b)=>Number(b.payload.time)-Number(a.payload.time) || b.sequence-a.sequence)[0],[environments])
-  const current = sessions.find(session => session.key === (selected ?? (restored && sessionKey(restored.target)))) ?? sessions[0]
-  function navigate(target:Target) {
-    setDrawer(undefined);setReview(undefined);setDocument(undefined);select(sessionKey(target));setPanel(undefined);setOpening(false)
+  const source = sessions.find(session => session.key === (selected ?? (restored && sessionKey(restored.target)))) ?? sessions[0]
+  function navigate(target:Target, visit=false) {
+    if((activities.some(a=>a.id===target.workspaceId && a.target.environmentId===target.environmentId) || !target.workspaceId) && !visit)
+      void update(target,{open:{kind:'session',target}})
+    setDrawer(undefined);setReview(undefined);select(sessionKey(target));setPanel(undefined);setOpening(false)
     if (target.conversationId) void window.mirai!.command(command('navigation.select',target)).catch(err=>console.error(String(err)))
   }
   const activities = useMemo(()=>environments.flatMap(env=>projectActivities(env.events)),[environments])
-  const activity = activities.find(a=>a.id===current?.target.workspaceId && a.target.environmentId===current.target.environmentId)
-  const activeDocument = document?.target.workspaceId===activity?.id && document?.target.environmentId===activity?.target.environmentId ? document : undefined
+  const activity = activities.find(a=>a.id===source?.target.workspaceId && a.target.environmentId===source.target.environmentId)
+  const scope=activity?.target ?? (source?.role==='global' ? source.target : undefined)
+  const scopeId=scope && stripKey(scope)
+  const strip=scopeId ? strips[scopeId] : undefined
+  const tab=strip?.tabs.find(t=>tabKey(t)===strip.selected)
+  const current=tab?.kind==='session' ? sessions.find(s=>s.key===sessionKey(tab.target)) ?? source : source
+  const activeDocument=tab && tab.kind!=='session' ? tab : undefined
+  const noTab=!!strip && !tab
+  const scopeConnected=environments.find(e=>e.id===scope?.environmentId)?.connected
+  useEffect(()=>{
+    if(scope && scopeConnected)void update(scope)
+  },[scope,scopeConnected,update])
+  function openTab(item:WorkspaceTab){
+    setDrawer(undefined); setReview(undefined)
+    if(item.kind==='session'){
+      const session=sessions.find(s=>s.key===sessionKey(item.target))
+      if(session)navigate(session.target)
+    }else if(scope)void update(scope,{open:item})
+  }
   const visibleSessions = activity ? sessions.filter(s=>s.target.workspaceId===activity.id && s.target.environmentId===activity.target.environmentId) : sessions
   const connected = environments.some(env => env.connected)
   const waiting = loading || environments.some(env => env.connected === undefined)
@@ -89,7 +110,7 @@ export function App() {
   }
   const exploring = !!activity && !panel && !opening
   const explorerVisible = exploring && (compact ? drawer === 'explorer' : explorerPinned)
-  const showChat = !panel && !opening && !activeDocument && !!current
+  const showChat = !panel && !opening && !activeDocument && !noTab && !!current
   const showSession = showChat && current?.key
   function toggleExplorer() {
     if (compact) setDrawer(drawer === 'explorer' ? undefined : 'explorer')
@@ -107,7 +128,7 @@ export function App() {
         {!activities.length && <p className="nav-empty">Nenhuma atividade</p>}
         {activities.map(a=><button type="button" key={sessionKey(a.target)}
           className={exploring && activity===a ? 'active-workspace' : undefined}
-          onClick={()=>navigate(a.target)}><Icon name="folder"/><span>{a.title}{a.archived && ' · Arquivada'}{environments.length>1 && ' · '+environments.find(env=>env.id===a.target.environmentId)?.label}</span></button>)}</section>
+          onClick={()=>navigate(a.target,true)}><Icon name="folder"/><span>{a.title}{a.archived && ' · Arquivada'}{environments.length>1 && ' · '+environments.find(env=>env.id===a.target.environmentId)?.label}</span></button>)}</section>
         {visibleSessions.some(s=>s.role!=='global') && <section className="nav-group"><h2>Conversas</h2>
         {visibleSessions.filter(s=>s.role!=='global').map(session => <div key={session.key}><button type="button"
           aria-current={session.key === showSession ? 'page' : undefined}
@@ -127,6 +148,9 @@ export function App() {
       {exploring && <button type="button" className="explorer-toggle" aria-expanded={explorerVisible} aria-controls="workspace-explorer" onClick={toggleExplorer}><Icon name="panel"/>Explorador</button>}
     </header>
     <main id="workspace-main" inert={compact && !!drawer} className={showChat ? 'chat-view' : undefined}>
+      {scope && strip && !panel && !opening && <WorkspaceTabs key={scopeId} target={scope} strip={strip}
+        sessions={activity ? visibleSessions : sessions.filter(s=>s.role==='global')} open={openTab} close={id=>void update(scope,{close:id})}/>}
+      {tabError && <p role="alert">{tabError}</p>}
       {panel && chosen ? <>
         {panel === 'catalog' && available.length > 1 && <label>Ambiente<select value={chosen.id} onChange={e => setEnvironment(e.target.value)}>
           {available.map(env => <option key={env.id} value={env.id}>{env.label}</option>)}</select></label>}
@@ -134,7 +158,7 @@ export function App() {
           <WorkspaceForm environmentId={chosen.id} environments={available} onEnvironment={setEnvironment} activities={activities.filter(a=>a.target.environmentId===chosen.id)}
             onOpen={navigate}/>}
       </> : activeDocument && !opening ? (activeDocument.kind === 'file' ? <FileView key={JSON.stringify(activeDocument)} file={activeDocument}/> :
-        <Tools key={JSON.stringify(activeDocument)} item={activeDocument}/>) : current && !opening ? <>
+        <Tools key={JSON.stringify(activeDocument)} item={activeDocument}/>) : noTab && !opening ? null : current && !opening ? <>
         <header className="conversation-header">
           <div className="session-heading"><Icon name="chat"/>
           {activity && <WorkspaceDetails key={sessionKey(activity.target)} activity={activity}/>}<h2>{current.title}</h2></div>
@@ -163,7 +187,7 @@ export function App() {
     {exploring && <aside id="workspace-explorer" aria-label="Explorador da atividade" className="explorer" hidden={!explorerVisible}>
       <header className="explorer-heading"><Icon name="panel"/><strong>Explorador</strong><button type="button" aria-label="Recolher explorador" className="icon-button" onClick={toggleExplorer}><Icon name="close"/></button></header>
       <div className="explorer-content">
-        <WorkspaceProjects key={sessionKey(activity.target)} activity={activity} onOpen={item=>{setDocument(item);setDrawer(undefined)}} onChat={navigate}
+        <WorkspaceProjects key={sessionKey(activity.target)} activity={activity} onOpen={openTab} onChat={navigate}
           revision={currentEnv?.events.findLast(e=>e.target.workspaceId===activity.id && e.kind.startsWith('worktree.'))?.sequence ?? 0}/>
         <ArchivePanel key={'archive-'+sessionKey(activity.target)} activity={activity}
           revision={currentEnv?.events.findLast(e=>e.target.workspaceId===activity.id && e.kind==='memory.updated')?.sequence ?? 0}/>

@@ -247,8 +247,8 @@ T26 → T27
 
 **Done when**:
 
-- [ ] Ligar sessões, explorador, arquivos, diffs, globais e seletor + ao modelo de abas. Testar reabrir o mesmo item, fechar o último, navegar por teclado e restaurar faixas ao reconectar.
-- [ ] Comprovar 8 critérios identificados acima e passar o gate com testes realmente selecionados.
+- [x] Ligar sessões, explorador, arquivos, diffs, globais e seletor + ao modelo de abas. Testar reabrir o mesmo item, fechar o último, navegar por teclado e restaurar faixas ao reconectar.
+- [x] Comprovar 8 critérios identificados acima e passar o gate com testes realmente selecionados.
 
 ### T10: Restaurar o editor com rascunho pendente
 

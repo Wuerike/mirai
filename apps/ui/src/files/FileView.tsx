@@ -3,10 +3,10 @@ import { command, type Target } from '@mirai/contracts'
 
 export interface OpenFile { kind:'file'; target:Target; path:string }
 type Entry = {name:string; directory:boolean}
-type BrowserProps = {target:Target; label:string; onFile:(file:OpenFile)=>void}
+type BrowserProps = {initialExpanded?:boolean;target:Target; label:string; onFile:(file:OpenFile)=>void}
 
-export function FileBrowser({target,label,onFile}:BrowserProps) {
-  const [expanded,setExpanded] = useState(false)
+export function FileBrowser({target,label,onFile,initialExpanded=false}:BrowserProps) {
+  const [expanded,setExpanded] = useState(initialExpanded)
   const [directory,setDirectory] = useState('')
   const [entries,setEntries] = useState<Entry[]>([])
   const [name,setName] = useState('')

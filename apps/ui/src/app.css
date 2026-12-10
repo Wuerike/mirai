@@ -233,3 +233,18 @@ legend { color: var(--muted); padding: 0 5px; font-size: 12px; }
 .session-dialog fieldset { display: grid; gap: 14px; border: 0; padding: 0; }
 .session-dialog footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
 .session-dialog form > p { margin-top: 10px; }
+.workspace-tabs { display:flex; align-items:center; gap:3px; min-width:0; padding:3px 8px 0; background:var(--side); border-bottom:1px solid var(--line); }
+.workspace-tabs [role=tablist] { display:flex; min-width:0; overflow-x:auto; }
+.workspace-tab { display:flex; align-items:center; flex:none; border-bottom:2px solid transparent; }
+.workspace-tab[data-selected=true] { background:var(--raised); border-color:var(--accent); }
+.workspace-tab [role=tab] { background:transparent; border:0; border-radius:0; max-width:200px; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.workspace-tab .icon-button { width:24px; min-height:26px; }
+.workspace-tab .icon { width:13px; }
+.tab-picker { width:min(410px,92vw); max-height:75dvh; background:var(--raised); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:16px; }
+.tab-picker::backdrop { background:#0008; }
+.picker-heading,.picker-types { display:flex; align-items:center; gap:6px; }
+.picker-heading { justify-content:space-between; margin-bottom:14px; }
+.picker-heading h2 { font-size:17px; }
+.picker-types [aria-pressed=true] { background:var(--selected); color:var(--accent); }
+.picker-items { display:grid; gap:4px; margin-top:14px; }
+.picker-items > button { justify-content:flex-start; }
