@@ -1,0 +1,59 @@
+import { test, expect, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join,resolve } from 'node:path'
+import { command,type Target,type Data } from '@mirai/contracts'
+import { Store } from '../../apps/service/src/storage/database'
+import { chatsFor,dispatch } from '../../apps/service/src/commands'
+import { readyTrees } from '../../apps/service/src/delegations/assign'
+
+async function activity(count=1) {
+  const root=mkdtempSync(join(tmpdir(),'mirai-assign-')), env={environmentId:'test'}
+  vi.stubEnv('MIRAI_WORKSPACE_ROOT',join(root,'activities'));vi.stubEnv('MIRAI_CODEX_PATH',resolve('tests/fixtures/codex.mjs'))
+  const state={store:new Store(join(root,'db'),'test')}
+  const run=(action:string,target:Target,payload:Data={})=>dispatch(state.store,command(action,target,payload))
+  const selection=[]
+  for(let n=0;n<count;n++) {
+    const name='App '+n,path=join(root,name)
+    execFileSync('git',['init','-q','-b','main',path])
+    execFileSync('git',['-C',path,'-c','user.name=Mirai','-c','user.email=mirai@example.test','commit','--allow-empty','-qm','base'])
+    execFileSync('git',['clone','--bare','-q',path,path+'.git']);execFileSync('git',['-C',path,'remote','add','origin',path+'.git'])
+    const {id}=await run('project.save',env,{name,path,reference:'origin/main'})
+    selection.push({projectId:id,reference:'origin/main'})
+  }
+  const target=(await run('workspace.create',env,{title:'Atividade',selection})).target as Target
+  await expect.poll(()=>readyTrees(chatsFor(state.store),target.workspaceId!)).toHaveLength(count)
+  const trees=readyTrees(chatsFor(state.store),target.workspaceId!)
+  const start=async(title:string,intent:string,ids:string[],instruction:string)=>(await run('assignment.start',target,{title,intent,worktreeIds:ids,instruction})).target as Target
+  const reopen=()=>{chatsFor(state.store).close();state.store.close();state.store=new Store(join(root,'db'),'test')}
+  return {state,run,target,trees,start,reopen,close:()=>{chatsFor(state.store).close();state.store.close();vi.unstubAllEnvs();rmSync(root,{recursive:true,force:true})}}
+}
+
+test('DEL-02 vincula intenção e destino ao mesmo workspace',async()=>{
+  const a=await activity()
+  try {
+    const [tree]=a.trees
+    const child=await a.start('Rever API','read',[tree.id],'Examinar respostas')
+    const root=await a.start('Contexto','read',[],'Ler notas')
+    expect(chatsFor(a.state.store).session(child)).toMatchObject({cwd:tree.path,workspace:a.target.workspaceId,parent:a.target.sessionId})
+    expect(chatsFor(a.state.store).session(root).cwd).toBe(chatsFor(a.state.store).session(a.target).cwd)
+    expect(a.state.store.events(0).find(e=>e.kind==='assignment.updated' && e.target.delegationId===child.delegationId)?.payload)
+      .toMatchObject({goal:'Examinar respostas',intent:'read',trees:[tree],state:'active'})
+    const other=(await a.run('workspace.create',{environmentId:'test'},{title:'Outra',selection:[]})).target as Target
+    await expect(a.run('assignment.start',other,{title:'Invasora',instruction:'Outro checkout',worktreeIds:[tree.id]})).rejects.toThrow(/indisponível/)
+  } finally {a.close()}
+})
+
+test('DEL-12 conserva resultado na delegação após reset',async()=>{
+  const a=await activity(0)
+  try {
+    const child=await a.start('Pesquisa','read',[],'pergunta do contrato')
+    await expect.poll(()=>a.state.store.events(0).some(e=>e.kind==='chat.question')).toBe(true)
+    const current=(await a.run('chat.send',a.target,{text:'/new'})).target as Target
+    await a.run('chat.send',child,{text:'prova-azul'})
+    await expect.poll(()=>a.state.store.events(0).filter(e=>e.kind==='delivery.delivered')).toMatchObject([{target:current,payload:{delegationId:child.delegationId}}])
+    expect(a.state.store.events(0).filter(e=>e.kind==='delivery.queued')).toMatchObject([{target:child,payload:{destination:current}}])
+    expect(a.state.store.events(0).findLast(e=>e.kind==='assignment.updated')?.payload.state).toBe('completed')
+  } finally {a.close()}
+})

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { isAbsolute } from 'node:path'
 import { realpathSync, statSync } from 'node:fs'
 import { command, type Command, type Data, type Target } from '@mirai/contracts'
+import { assignmentTools, completeAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
 import { globalTool, globalTools } from '../globals/createWorkspace'
 import { Codex, type ProviderEvent } from '../providers/codex'
 import { Deliveries } from './delivery'
@@ -17,11 +18,6 @@ export function textField(value: unknown, label: string): string {
   if (typeof value !== 'string' || !value.trim()) throw Error(label + ' inválido')
   return value
 }
-
-const delegateTool = { type: 'function', name: 'mirai_delegate', description: 'Delegate a task to a new additional chat in this workspace. The result will arrive in a later turn.',
-  inputSchema: { type: 'object', additionalProperties: false, required: ['title', 'instruction'], properties: {
-    title: { type: 'string' }, instruction: { type: 'string' },
-  } } }
 
 const historyTool = { type:'function',name:'mirai_history',description:'Read the previous conversations of this primary session after explicit permission in Mirai.',
   inputSchema:{type:'object',properties:{},additionalProperties:false} }
@@ -40,6 +36,7 @@ export class Chats {
       id TEXT PRIMARY KEY, workspace TEXT NOT NULL, conversation TEXT NOT NULL UNIQUE, cwd TEXT NOT NULL,
       title TEXT NOT NULL, role TEXT NOT NULL, parent TEXT REFERENCES chat_sessions(id), delegation TEXT UNIQUE, thread_id TEXT
     )`)
+    initAssignments(store)
     initRestore(store)
     this.deliveries = new Deliveries(store, (target, action) => this.serial(target, async () => {
       const session = this.session(target)
@@ -71,6 +68,10 @@ export class Chats {
 
   createPrincipal(request: Command, workspace: string, cwd: string) {
     return this.create(request,cwd,'Principal',undefined,workspace)
+  }
+
+  createAdditional(request:Command,cwd:string,title:string,parent:ChatSession) {
+    return this.create(request,cwd,title,parent)
   }
 
   createGlobal(request: Command, cwd: string, title: string) {
@@ -117,7 +118,7 @@ export class Chats {
     const hasPrevious = this.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=? LIMIT 1').get(session.id)
     const unused = !!session.thread_id && !this.store.sql.prepare(`SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=?
       AND (kind IN ('chat.message','chat.question','turn.started','turn.completed') OR kind LIKE 'delivery.%') LIMIT 1`).get(session.conversation)
-    const connection = app.open(session.thread_id ?? undefined, session.role === 'global' ? globalTools : session.parent ? [finishTool] : hasPrevious ? [delegateTool,historyTool] : [delegateTool],
+    const connection = app.open(session.thread_id ?? undefined, session.role === 'global' ? globalTools : session.parent ? [finishTool] : hasPrevious ? [...assignmentTools,historyTool] : assignmentTools,
       session.role === 'global' ? 'You are an independent global conversation for this environment. Use mirai_catalog and mirai_create_workspace for activity creation.' : session.parent ? 'Use this chat for the delegated task. Ask the person directly here if needed. Once the task is complete, call mirai_result with the final result exactly once.' :
         'You are the primary chat. Whenever asked to delegate, call mirai_delegate. End that turn after dispatch. A later turn brings the result.' + (hasPrevious ? ' Start from this conversation and workspace files. Only use mirai_history to consult earlier conversations after explicit permission. Never retrieve history through shell, provider storage, or another session.' : ''), unused)
       .then(thread => {
@@ -168,22 +169,21 @@ export class Chats {
 
   protected async tool(origin: ChatSession, event: ProviderEvent): Promise<string> {
     const args = event.args ?? {}
+    if (origin.role==='principal' && event.tool==='mirai_worktrees') return JSON.stringify(readyTrees(this,origin.workspace))
     if (origin.role === 'global') return globalTool(this,origin,String(event.tool),args,String(event.callId ?? ''))
     if (origin.role === 'principal' && event.tool === 'mirai_history') return previousMessages(this,origin)
     if (origin.parent && event.tool === 'mirai_result') {
       const parent = this.store.sql.prepare('SELECT * FROM chat_sessions WHERE id=? AND workspace=?').get(origin.parent, origin.workspace) as unknown as ChatSession
       if (!parent || parent.role !== 'principal' || Object.keys(args).some(k => k !== 'result')) throw Error('Destino do resultado inválido')
       this.deliveries.queue(this.target(origin), this.target(parent), textField(args.result, 'Resultado'))
+      completeAssignment(this,origin)
       void this.deliveries.flush()
       return 'Resultado registrado para a principal.'
     }
     if (origin.role !== 'principal' || event.tool !== 'mirai_delegate' || !event.callId ||
-        Object.keys(args).some(key => !['title','instruction'].includes(key))) throw Error('Destino de delegação inválido')
-    const title = textField(args.title, 'Título')
-    const text = textField(args.instruction, 'Instrução')
-    const request = command('chat.delegate', { ...this.target(origin), turnId: event.turnId }, { title, text }, event.callId)
-    const { target } = this.store.once(request, () => this.create(request, origin.cwd, title, origin)) as { target: Target }
-    await this.send(command('chat.send', target, { text }, 'instruction-' + event.callId))
+        Object.keys(args).some(key => !['title','instruction','intent','worktreeIds'].includes(key))) throw Error('Destino de delegação inválido')
+    const request = command('assignment.start',this.target(origin),args,event.callId)
+    const {target} = await startAssignment(this,request)
     return JSON.stringify({ sessionId: target.sessionId, delegationId: target.delegationId })
   }
 

@@ -696,8 +696,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Iniciar adicional pela raiz ou linha de repo pronto. Validar worktrees do workspace e entregar resultado vinculado mesmo após reset da principal.
-- [ ] Passam pelo menos 2 testes específicos deste componente, incluindo DEL-02, DEL-12.
+- [x] Iniciar adicional pela raiz ou linha de repo pronto. Validar worktrees do workspace e entregar resultado vinculado mesmo após reset da principal.
+- [x] Passam pelo menos 2 testes específicos deste componente, incluindo DEL-02, DEL-12.
 
 ### T36: Persistir perguntas e orientações
 

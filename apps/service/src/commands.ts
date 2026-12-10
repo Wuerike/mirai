@@ -19,6 +19,7 @@ import { selectSession, readNavigation } from './sessions/restore'
 
 import { addProjects, retryPreparation, listWorkspaceProjects } from './worktrees/prepare'
 
+import { startAssignment } from './delegations/assign'
 import { createFromGlobal } from './globals/createWorkspace'
 import { openGlobal, listGlobals } from './globals/sessions'
 
@@ -32,6 +33,7 @@ export function chatsFor(store: Store) {
 export async function dispatch(store: Store, request: Command): Promise<Data> {
   store.checkTarget(request)
   switch (request.action) {
+    case 'assignment.start': return startAssignment(chatsFor(store),request)
     case 'global.open': return openGlobal(chatsFor(store), request)
     case 'global.create': return createFromGlobal(chatsFor(store), request)
     case 'global.list': return listGlobals(chatsFor(store))
