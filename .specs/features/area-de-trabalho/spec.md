@@ -158,7 +158,7 @@ Pedir ao agente um CSV, abri-lo pelo link da resposta, alternar entre conversa, 
 | AGENT-01 | Escolher o modo da sessão e escrever na atividade | Implemented |
 | ARCH-01 | Gerenciar atividades arquivadas | Implemented |
 | TABS-01 | Retomar abas, terminais e rascunhos | Implemented |
-| HEAD-01 | Orientar-se pelo cabeçalho | Implemented, visual review open |
+| HEAD-01 | Orientar-se pelo cabeçalho | Implemented |
 | CHAT-01 | Ler a resposta do agente e abrir arquivos | Implemented |
 | TERM-01 | Usar um comando sugerido no chat | Implemented |
 | REPO-01 | Cadastrar um clone em Projetos e grupos | Implemented |
@@ -174,6 +174,9 @@ As capturas identificam o estado original de cada tela. O pedido especifica as m
 | Conversa de atividade, arquivo e conversa global | Reunir os níveis do título e retirar o caminho interno. As sessões e os arquivos passam a ter abas. | y - AD-002 |
 | Nova atividade e navegação lateral | Retirar “Partir de atividade”. Expor a ação na atividade existente. Separar as atividades arquivadas. | y - AD-002 |
 | Projetos e grupos | Derivar o nome da pasta, selecionar o clone e escolher uma branch na lista. | y - AD-002 |
+| Conversa de atividade e global em largura estreita | Manter a lateral recolhível e o botão Navegação nas larguras de 649 e 701 px. | y - AD-004 |
+
+As referências foram fornecidas para avaliar as inconsistências nos cabeçalhos. A conferência de C53–C57 verifica a trilha, as abas aplicáveis e o acesso às ações de cada tela. A revisão documenta à parte as diferenças de recorte, moldura nativa e dados do perfil de teste.
 
 ## Sources
 

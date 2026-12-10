@@ -25,10 +25,18 @@
 - **Reason**: À pergunta “Qual comportamento você prefere?”, a pessoa respondeu “1”, escolhendo “Guardar junto da atividade”. O arquivamento e a exclusão consultam os mesmos registros que a interface restaura.
 - **Trade-off**: A restauração da atividade aguarda a conexão com o ambiente de origem.
 
+### AD-004 — Navegação em janelas estreitas
+
+- **Status**: active (AD-004)
+
+- **Decision**: A lateral inicia recolhida e abre pelo botão Navegação, preservando o espaço do chat.
+- **Reason**: A pessoa respondeu “1” à opção “Manter a lateral recolhível, dando mais espaço ao chat”.
+- **Scope**: Conversa principal e global nas larguras das referências de 649 e 701 px.
+
 ## Handoff
 
 - **Feature**: .specs/features/area-de-trabalho
 - **Completed**: T1–T27 e correções dos dez achados do revisor. O ensaio autenticado usa o Codex por escolha do usuário.
-- **Visual review**: O revisor independente conferiu as cinco trilhas. A comparação das telas inteiras aponta diferenças de recorte, moldura e navegação responsiva. O usuário recebeu uma pergunta sobre o comportamento da lateral nas janelas de 649 e 701 px.
-- **Next step**: Concluir a decisão visual e rever os estados afetados.
+- **Visual review**: O revisor independente conferiu as cinco trilhas. A comparação das telas inteiras aponta diferenças de recorte, moldura e navegação responsiva. O usuário escolheu manter a lateral recolhível (AD-004).
+- **Next step**: Verificação final das capturas segundo AD-004.
 - **Branch**: master

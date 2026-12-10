@@ -52,6 +52,17 @@ test.describe('Capturas da área de trabalho',()=>{
     for(let i=0;i<5;i++)await desktop.request(command('global.open',env))
     const button=(name:string)=>page.getByRole('button',{name,exact:true})
     const crumb=page.getByRole('navigation',{name:'Caminho de navegação'})
+    async function checkCompactNavigation() {
+      const toggle=button('Navegação')
+      const sidebar=page.getByRole('complementary',{name:'Navegação',exact:true})
+      await expect(toggle).toHaveAttribute('aria-expanded','false')
+      await expect(sidebar).toBeHidden()
+      await toggle.click()
+      await expect(sidebar.getByRole('button',{name:'Projetos e grupos'})).toBeInViewport()
+      await page.keyboard.press('Escape')
+      await expect(sidebar).toBeHidden()
+      await expect(toggle).toBeFocused()
+    }
     async function capture(name:string,width:number,height:number,segments:string[]){
       await page.setViewportSize({width,height})
       await expect(crumb).toHaveCount(1)
@@ -73,6 +84,7 @@ test.describe('Capturas da área de trabalho',()=>{
     await button('Teste-2 · Windows').click()
     await expect(page.getByRole('tab',{name:'Principal',exact:true})).toHaveAttribute('aria-selected','true')
     await capture('03-conversa-atividade-teste-2',649,544,['Windows','Atividades','Teste-2','Principal'])
+    await checkCompactNavigation()
     await page.getByLabel('Mensagem',{exact:true}).fill('Crie numeros.csv com a coluna numero e o valor 1953.')
     await button('Enviar').click()
     await page.getByRole('link',{name:'numeros.csv'}).click()
@@ -89,6 +101,7 @@ test.describe('Capturas da área de trabalho',()=>{
     expect(readFileSync(join(String(activity.path),'numeros.csv'),'utf8')).toBe('numero\n1953\n2026\n')
     await button('Global 1 · Windows').click();await expect(page.getByRole('tab',{name:'Global 1'})).toHaveAttribute('aria-selected','true')
     await capture('05-sessão-global',701,748,['Windows','Globais','Global 1'])
+    await checkCompactNavigation()
     await page.setViewportSize({width:1280,height:800});await button('Teste-2 · Windows').click({button:'right'})
     await page.getByRole('menuitem',{name:'Nova atividade com estes repositórios…'}).click()
     await page.getByLabel('Título da atividade').fill('Nova investigação');await button('Criar atividade').click()
