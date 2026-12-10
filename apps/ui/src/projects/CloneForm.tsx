@@ -16,7 +16,7 @@ export function clip(text:string){
 
 interface Entry {path:string;name:string;branches:string[];reference:string;error?:string}
 
-export function CloneForm({environmentId,registered,onSaved}:{environmentId:string;registered:string[];onSaved:()=>Promise<void>}){
+export function CloneForm({environmentId,registered,onSaved}:{environmentId:string;registered:string[];onSaved:(paths:string[])=>Promise<void>}){
   const [entries,setEntries]=useState<Entry[]>([])
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
@@ -45,14 +45,14 @@ export function CloneForm({environmentId,registered,onSaved}:{environmentId:stri
     event.preventDefault()
     if(busy)return
     setBusy(true);setError('')
-    const remaining:Entry[]=[]
+    const remaining:Entry[]=[],saved:string[]=[]
     for(const entry of entries){
       if(entry.error){remaining.push(entry);continue}
-      try { await invoke(environmentId,'project.save',{path:entry.path,reference:entry.reference}) }
+      try { await invoke(environmentId,'project.save',{path:entry.path,reference:entry.reference}); saved.push(entry.path) }
       catch(err) { remaining.push({...entry,error:(err as Error).message}) }
     }
     setEntries(remaining)
-    try { await onSaved() } finally { setBusy(false) }
+    try { await onSaved(remaining.length ? [] : saved) } finally { setBusy(false) }
   }
   return <form onSubmit={save}>
     <button type="button" className="folder-trigger" disabled={busy} onClick={()=>void pick()}><Icon name="folder"/>Escolher pastas</button>

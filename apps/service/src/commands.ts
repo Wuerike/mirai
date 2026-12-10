@@ -8,13 +8,13 @@ import { checkoutDiff } from './worktrees/diff'
 import { terminal } from './environment/terminal'
 import { launchEditor } from './environment/editor'
 
-import { catalog, cloneBranches, removeProject, saveProject } from './projects/catalog'
+import { catalog, cloneBranches, fetchBranches, openPulls, projectDetails, pullBranch, removeProject, saveProject } from './projects/catalog'
 
 
 import { workspaceTabs } from './workspaces/tabs'
 import { activityFolder, workspaceRoot } from './workspaces/folder'
 
-import { createWorkspace, renameWorkspace, listWorkspaces, workspaceSelection } from './workspaces/create'
+import { createWorkspace, renameWorkspace, listWorkspaces } from './workspaces/create'
 
 import { selectSession, readNavigation } from './sessions/restore'
 
@@ -96,7 +96,6 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'tabs.save': return workspaceTabs(store, request)
     case 'workspace.rename': return renameWorkspace(store,request)
     case 'workspace.create': return createWorkspace(chatsFor(store),request)
-    case 'workspace.selection': return workspaceSelection(store, request)
     case 'workspace.list': return listWorkspaces(store)
     case 'workspace.preview': {
       if (typeof request.payload.title !== 'string') throw Error('Título inválido')
@@ -104,6 +103,11 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     }
     case 'catalog.list': return catalog(store)
     case 'project.branches': return cloneBranches(request.payload.path)
+    case 'project.details': return projectDetails(request.payload.path,request.payload.reference)
+    case 'project.pulls': return openPulls(request.payload.path)
+    case 'project.fetch': return fetchBranches(request.payload.path,request.payload.reference)
+    case 'project.pull': return pullBranch(request.payload.path,request.payload.reference)
+    case 'project.editor': return launchEditor(cloneBranches(request.payload.path).path)
     case 'project.save': return saveProject(store, request)
     case 'project.remove': return removeProject(store, request)
     case 'delivery.decide': return chatsFor(store).deliveries.decide(request)
@@ -111,7 +115,6 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'navigation.read': return readNavigation(chatsFor(store))
     case 'chat.allowHistory': return chatsFor(store).allowHistory(request)
     case 'chat.reconnect': return chatsFor(store).reconnect(request.target)
-    case 'chat.open': return chatsFor(store).open(request)
     case 'chat.answer':
     case 'chat.send': return chatsFor(store).send(request)
     case 'system.info':

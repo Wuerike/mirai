@@ -26,7 +26,7 @@ comandos e turnos em andamento antes de confirmar.
 
 1. Instale o Git e autentique o Claude Code na máquina onde ficam os seus
    repositórios.
-2. Abra **Projetos** e cadastre o caminho de um clone Git que já
+2. Abra **Projetos** no rodapé da barra lateral e cadastre o caminho de um clone Git que já
    existe na máquina. Você também pode criar uma atividade sem repositórios.
 3. Em **Nova atividade**, escolha o ambiente, dê um nome à tarefa e selecione
    os repositórios que quer usar.

@@ -1,3 +1,4 @@
+import { Icon } from '../Icon'
 import { AccessModePicker } from '../sessions/AccessModePicker'
 import { useSessionAccessMode } from '../sessions/defaults'
 import { useState, type FormEvent } from 'react'
@@ -30,6 +31,15 @@ export function NewAssignment({primary,tree,onOpen}:{primary:Target;tree?:{id:st
 }
 
 const labels:Record<string,string>={active:'Em andamento',blocked:'Aguarda decisão de edição',completed:'Concluída',cancelled:'Encerrada',declined:'Edição recusada'}
+
+export function SessionLink({session,current,open}:{session:Session;current:boolean;open:()=>void}) {
+  const job=session.assignment
+  const status=session.question ? 'Pergunta pendente' : job && (labels[job.state] ?? job.state)
+  return <button type="button" className="nav-session" aria-current={current ? 'page' : undefined} onClick={open}>
+    <Icon name="chat"/><span className="nav-session-title">{session.title}</span>
+    {status && <small className={session.question || job?.state==='blocked' ? 'nav-status attention' : 'nav-status'}>{status}</small>}
+  </button>
+}
 
 export function AssignmentSummary({session}:{session:Session}) {
   const job=session.assignment

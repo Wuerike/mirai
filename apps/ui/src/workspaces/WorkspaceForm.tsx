@@ -2,7 +2,7 @@ import { AccessModePicker } from '../sessions/AccessModePicker'
 import { useSessionAccessMode } from '../sessions/defaults'
 import { Icon } from '../Icon'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { command, type AccessMode, type Event, type Target } from '@mirai/contracts'
+import { command, type Event, type Target } from '@mirai/contracts'
 import { invoke, ProjectPicker, type Selection, useCatalog } from '../projects/Catalog'
 
 export interface Activity { archived?:boolean; expiresAt?:number; id:string; title:string; path:string; target:Target }
@@ -33,43 +33,11 @@ export function projectActivities(events:Event[]) {
   return [...activities.values()]
 }
 
-interface WorkspaceFormProps {
-  environmentId: string
-  origin?:Activity
-  cancel:()=>void
-  onOpen: (target: Target) => void
-}
-
-export function WorkspaceForm(props: WorkspaceFormProps) {
-  const [seed,setSeed]=useState<Seed>()
-  const [error,setError]=useState('')
-  const target=props.origin?.target
-  useEffect(()=>{
-    if(!target)return
-    let active=true
-    void window.mirai!.command(command('workspace.selection',target)).then(data=>{
-      if(active)setSeed(data as Seed)
-    }).catch(err=>{if(active)setError(String(err))})
-    return ()=>{active=false}
-  },[target])
-  if(props.origin && !seed)return <section aria-label="Nova atividade">{error ? <p role="alert">{error}</p> : <p role="status">Carregando repositórios…</p>}
-    <button type="button" onClick={props.cancel}>Cancelar</button></section>
-  return <ConfiguredForm {...props} seed={seed}/>
-}
-type Seed={accessMode:AccessMode;selection:Selection[]}
-function ConfiguredForm(props:WorkspaceFormProps & {seed?:Seed}){
+export function WorkspaceForm({environmentId, onOpen}: {environmentId: string; onOpen: (target: Target) => void}) {
   const [title, setTitle] = useState('')
-  const [accessMode,setAccessMode]=useSessionAccessMode(props.seed?.accessMode)
-  return <ActivityForm initialSelection={props.origin?.target.environmentId===props.environmentId ? props.seed?.selection : undefined} key={props.environmentId} {...props} title={title} setTitle={setTitle}
-    accessMode={accessMode} setAccessMode={setAccessMode}/>
-}
-
-function ActivityForm({environmentId, initialSelection, origin,cancel,onOpen, title, setTitle, accessMode,setAccessMode}: WorkspaceFormProps & {
-  initialSelection?:Selection[];title: string; setTitle: (title: string) => void
-  accessMode:AccessMode; setAccessMode:(mode:AccessMode)=>void
-}) {
+  const [accessMode,setAccessMode]=useSessionAccessMode()
   const {catalog,error,setError} = useCatalog(environmentId)
-  const [selection,setSelection] = useState<Selection[]>(initialSelection ?? [])
+  const [selection,setSelection] = useState<Selection[]>([])
   const [preview,setPreview] = useState({title:'',path:''})
   const [busy,setBusy] = useState(false)
   const previous = useRef<{key:string;id:string} | undefined>(undefined)
@@ -99,7 +67,6 @@ function ActivityForm({environmentId, initialSelection, origin,cancel,onOpen, ti
     </div>
     <ProjectPicker catalog={catalog} selection={selection} change={setSelection}/>
     <button type="submit" disabled={busy || !title.trim() || preview.title !== title}>Criar atividade</button>
-    {origin && <button type="button" onClick={cancel} disabled={busy}>Cancelar</button>}
     {error && <p role="alert">{error}</p>}
   </form></section>
 }

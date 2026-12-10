@@ -7,6 +7,7 @@ export function nativeTools(env:NodeJS.ProcessEnv=process.env) {
       return normalize(value)
     },
     git:'git',
+    gh:'gh',
     shell:env.SHELL || '/bin/sh',
     editor:env.MIRAI_VSCODE_PATH || 'code',
     claude:env.MIRAI_CLAUDE_PATH || undefined,

@@ -1,31 +1,31 @@
 import { stripKey, useTabStrips } from './tabs/useTabStrips'
 import { tabTitle, WorkspaceTabs } from './tabs/WorkspaceTabs'
-import { useEffect, useMemo, useState } from 'react'
+import { type CSSProperties, useEffect, useMemo, useState } from 'react'
 import { projectSessions, sessionKey, useEnvironments } from './navigation'
 import { DeliveryReview } from './chat/DeliveryReview'
-import { Conversation, OpenChat } from './chat/Conversation'
+import { Conversation } from './chat/Conversation'
 import { Home } from './Home'
 import { command, tabKey, type WorkspaceTab, type Event, type Target } from '@mirai/contracts'
-import { Catalog } from './projects/Catalog'
-import { ActivityButton } from './workspaces/ActivityButton'
+import { ProjectAdd, ProjectDetail, ProjectList, useCatalog } from './projects/Catalog'
 import { WorkspaceForm, WorkspaceDetails, projectActivities, type Activity } from './workspaces/WorkspaceForm'
 import { WorkspaceProjects } from './worktrees/ProjectRow'
 import { FileView } from './files/FileView'
 import { Terminals } from './worktrees/Terminals'
 import { Tools } from './worktrees/Tools'
-import { AssignmentPanel, AssignmentSummary } from './delegations/AssignmentPanel'
+import { AssignmentPanel, SessionLink } from './delegations/AssignmentPanel'
 import { ArchivePanel } from './lifecycle/ArchivePanel'
 import { Icon } from './Icon'
 import { SessionDefaultsContext, readSessionDefaults } from './sessions/defaults'
-import { SessionDialog } from './sessions/SessionDialog'
+import { SettingsDetail, SettingsList, settingsTitle, type SettingsPage } from './settings/Settings'
+import { SidebarResizer, useSidebarWidth } from './SidebarResizer'
 import './app.css'
 
 export function App() {
   const [defaults, setDefaults] = useState(readSessionDefaults)
-  const [sessionDialog, setSessionDialog] = useState<'settings'>()
   const [compact, setCompact] = useState(() => window.innerWidth <= 1040)
   const [drawer, setDrawer] = useState<'navigation'|'explorer'>()
   const [explorerPinned, setExplorerPinned] = useState(true)
+  const [sideWidth, setSideWidth] = useSidebarWidth()
   useEffect(() => {
     const media = window.matchMedia('(max-width: 1040px)')
     const mobile = window.matchMedia('(max-width: 720px)')
@@ -52,12 +52,18 @@ export function App() {
   const [review,setReview] = useState<{sequence:number;approved:Target}>()
   const [selected, select] = useState<string>()
   const {strips,update,error:tabError}=useTabStrips()
-  const [archives,setArchives]=useState(false)
-  const [opening, setOpening] = useState(false)
-  const [template,setTemplate]=useState<Activity>()
-  const [panel, setPanel] = useState<'catalog'|'activity'>()
+  const [panel, setPanel] = useState<'activity'>()
   const [home, setHome] = useState(false)
+  const [section, setSection] = useState<'activities'|'projects'|'archive'|'settings'>('activities')
+  const [settingsPage, setSettingsPage] = useState<SettingsPage>('sessions')
+  const [projectId, setProjectId] = useState<string>()
+  const [adding, setAdding] = useState(false)
   const chosen = environments.find(env => env.connected)
+  const view = section==='projects' && !chosen ? 'activities' : section
+  const projectsView = view==='projects' && !!chosen
+  const settingsView = view==='settings'
+  const {catalog,loaded,error:catalogError,refresh:refreshCatalog} = useCatalog(chosen?.id)
+  const project = catalog.projects.find(p=>p.id===projectId) ?? catalog.projects[0]
   const sessions = useMemo(() => environments.flatMap(env => projectSessions(env.events)), [environments])
   const restored = useMemo(()=>environments.flatMap(env=>env.events.filter(e=>e.kind==='navigation.selected'))
     .sort((a,b)=>Number(b.payload.time)-Number(a.payload.time) || b.sequence-a.sequence)[0],[environments])
@@ -66,7 +72,8 @@ export function App() {
   function navigate(target:Target, visit=false) {
     if((activities.some(a=>a.id===target.workspaceId && a.target.environmentId===target.environmentId) || !target.workspaceId) && !visit)
       void update(target,{open:{kind:'session',target}})
-    setDrawer(undefined);setReview(undefined);select(sessionKey(target));setPanel(undefined);setOpening(false);setHome(false)
+    setDrawer(undefined);setReview(undefined);select(sessionKey(target));setPanel(undefined);setHome(false)
+    setSection(activities.find(a=>a.id===target.workspaceId && a.target.environmentId===target.environmentId)?.archived ? 'archive' : 'activities')
     if (target.conversationId) void window.mirai!.command(command('navigation.select',target)).catch(err=>console.error(String(err)))
   }
   const activities = useMemo(()=>environments.flatMap(env=>projectActivities(env.events)),[environments])
@@ -94,15 +101,19 @@ export function App() {
     }
   }
   const visibleSessions = activity ? sessions.filter(s=>s.target.workspaceId===activity.id && s.target.environmentId===activity.target.environmentId) : sessions
+  const active = activities.filter(a=>!a.archived), archived = activities.filter(a=>a.archived)
   const connected = environments.some(env => env.connected)
   const waiting = loading || environments.some(env => env.connected === undefined)
   const currentEnv = environments.find(env => env.id === current?.target.environmentId)
-  function openPanel(value:'catalog'|'activity',origin?:Activity) {
-    setTemplate(origin)
-    setDrawer(undefined);setPanel(value)
+  function openPanel(value:'activity') {
+    setDrawer(undefined);setPanel(value);setSection('activities')
+  }
+  function openProjects(add=false) {
+    setDrawer(undefined);setSection('projects');setAdding(add)
+    void refreshCatalog().catch(()=>{})
   }
   function goHome() {
-    setDrawer(undefined);setPanel(undefined);setOpening(false);setReview(undefined);select(undefined);setHome(true)
+    setDrawer(undefined);setPanel(undefined);setReview(undefined);select(undefined);setHome(true);setSection('activities')
   }
   const uncertain = new Map<string, Event>()
   for (const env of environments) for (const event of env.events) {
@@ -119,66 +130,88 @@ export function App() {
     navigate(principal.target)
     setReview({sequence:event.sequence,approved:principal.target})
   }
-  const exploring = !!activity && !panel && !opening
+  function entry(a:Activity) {
+    const open=!panel && activity===a
+    return <div key={sessionKey(a.target)} className="nav-activity">
+      <button type="button" className={open ? 'active-workspace' : undefined} onClick={()=>navigate(a.target,true)}><Icon name="folder"/>
+        <span className="nav-activity-title">{a.title}
+          {a.archived && a.expiresAt && <small>Excluir em <time dateTime={new Date(a.expiresAt).toISOString()}>{new Date(a.expiresAt).toLocaleDateString('pt-BR')}</time></small>}</span></button>
+      {open && <div className="nav-sessions">
+        {visibleSessions.map(session=><SessionLink key={session.key} session={session} current={session.key===showSession} open={()=>navigate(session.target)}/>)}
+        {reviews.filter(event=>event.target.workspaceId===a.id).map(event=><button type="button" className="nav-attention" key={event.operationId} onClick={()=>openReview(event)}>Conferir na principal</button>)}
+      </div>}
+    </div>
+  }
+  const attention = reviews.length>0 || sessions.some(s=>s.question || s.assignment?.state==='blocked')
+  const rail:{id:typeof view;label:string;icon:'tasks'|'project'|'archive';disabled?:boolean;badge?:boolean;open:()=>void}[] = [
+    {id:'activities',label:attention ? 'Atividades: há itens pedindo sua atenção' : 'Atividades',icon:'tasks',badge:attention,open:()=>{setDrawer(undefined);setSection('activities')}},
+    {id:'projects',label:'Projetos',icon:'project',disabled:!connected,open:()=>openProjects()},
+    {id:'archive',label:'Arquivo',icon:'archive',open:()=>{setDrawer(undefined);setSection('archive')}},
+  ]
+  const archiveEmpty = view==='archive' && !activity?.archived
+  const browsing = view==='activities' || (view==='archive' && !!activity?.archived)
+  const exploring = !!activity && !panel && browsing
   const explorerVisible = exploring && (compact ? drawer === 'explorer' : explorerPinned)
-  const showChat = !panel && !opening && !activeDocument && !noTab && !!current
+  const showChat = !panel && browsing && !activeDocument && !noTab && !!current
   const showSession = showChat && current?.key
   function toggleExplorer() {
     if (compact) setDrawer(drawer === 'explorer' ? undefined : 'explorer')
     else setExplorerPinned(!explorerPinned)
   }
-  return <SessionDefaultsContext.Provider value={defaults}><div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')}>
+  return <SessionDefaultsContext.Provider value={defaults}><div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')} style={{'--side-width':sideWidth+'px'} as CSSProperties}>
     <aside className="sidebar" id="workspace-navigation" inert={compact && drawer==='explorer'} aria-label="Navegação">
-      <header className="brand"><button type="button" className="brand-link" onClick={goHome}><span className="brand-mark" aria-hidden="true" /><h1>Mirai</h1></button></header>
-      <nav aria-label="Conversas">
-        <div className="nav-actions">
-          <button type="button" className="new-activity" aria-current={panel==='activity' ? 'page' : undefined} disabled={!connected} onClick={() => openPanel('activity')}><Icon name="add"/>Nova atividade</button>
-          <button type="button" aria-current={panel==='catalog' ? 'page' : undefined} disabled={!connected} onClick={() => openPanel('catalog')}><Icon name="layers"/>Projetos</button>
-        </div>
-        <section className="nav-group" aria-label="Atividades"><h2>Atividades</h2>
-        {!activities.some(a=>!a.archived) && <p className="nav-empty">Nenhuma atividade</p>}
-        {activities.filter(a=>!a.archived).map(a=><ActivityButton key={sessionKey(a.target)} activity={a} active={exploring && activity===a}
-          label={a.title+(a.archived?' · Arquivada':'')+''}
-          connected={!!environments.find(env=>env.id===a.target.environmentId)?.connected} visit={()=>navigate(a.target,true)} reuse={()=>openPanel('activity',a)}/>)}</section>
-        <button type="button" aria-expanded={archives} onClick={()=>setArchives(!archives)}><Icon name="folder"/>Arquivadas</button>
-        {archives && <section className="nav-group" aria-label="Atividades arquivadas">
-          {!activities.some(a=>a.archived) && <p className="nav-empty">Nenhuma atividade arquivada</p>}
-          {activities.filter(a=>a.archived).map(a=><div key={sessionKey(a.target)}>
-            <button type="button" onClick={()=>navigate(a.target,true)}><Icon name="folder"/>{a.title}</button>
-            {a.expiresAt && <small>Excluir em <time dateTime={new Date(a.expiresAt).toISOString()}>{new Date(a.expiresAt).toLocaleString('pt-BR')}</time></small>}
-          </div>)}</section>}
-        {visibleSessions.length>0 && <section className="nav-group"><h2>Conversas</h2>
-        {visibleSessions.map(session => <div key={session.key}><button type="button"
-          aria-current={session.key === showSession ? 'page' : undefined}
-          onClick={() => navigate(session.target)}><Icon name="chat"/><span>{session.title}</span>
-        </button><AssignmentSummary session={session}/></div>)}</section>}
-        {sessions.length > 0 && <button type="button" onClick={() => {setDrawer(undefined); setPanel(undefined); setOpening(true)}}><Icon name="add"/>Abrir outra conversa</button>}
-        {reviews.map(event => <button type="button" key={event.operationId} onClick={() => openReview(event)}>Conferir na principal</button>)}
+      <nav className="activity-rail" aria-label="Seções">
+        <button type="button" className="rail-brand" aria-label="Mirai: início" title="Mirai" onClick={goHome}><span className="brand-mark" aria-hidden="true"/></button>
+        {rail.map(item=><button type="button" key={item.id} aria-label={item.label} title={item.label} aria-current={view===item.id ? 'page' : undefined}
+          disabled={item.disabled} onClick={item.open}><Icon name={item.icon}/>{item.badge && <span className="rail-badge" aria-hidden="true"/>}</button>)}
+        <button type="button" className="rail-settings" aria-label="Configurações" title="Configurações" aria-current={settingsView ? 'page' : undefined}
+          onClick={()=>{setDrawer(undefined);setSection('settings')}}><Icon name="settings"/></button>
       </nav>
-      <button className="settings-link" type="button" aria-haspopup="dialog" onClick={()=>setSessionDialog('settings')}><Icon name="settings"/>Configurações</button>
+      <div className="sidebar-panel"><nav aria-label={projectsView ? 'Projetos' : view==='archive' ? 'Arquivo' : settingsView ? 'Configurações' : 'Conversas'}><div key={view} className="nav-swap">
+        {settingsView ? <SettingsList defaults={defaults} selected={settingsPage} select={page=>{setSettingsPage(page);setDrawer(undefined)}}/> :
+        projectsView ? <ProjectList projects={catalog.projects} selected={project?.id} adding={adding}
+          select={id=>{setProjectId(id);setAdding(false);setDrawer(undefined)}} add={()=>openProjects(true)}/> :
+        view==='archive' ? <section className="nav-group" aria-label="Arquivo"><div className="nav-heading"><h2>Arquivo<span className="nav-count">{archived.length}</span></h2></div>
+          {!archived.length && <p className="nav-empty">Nenhuma atividade arquivada</p>}
+          {archived.map(entry)}
+        </section> :
+        <section className="nav-group" aria-label="Atividades"><div className="nav-heading"><h2>Atividades<span className="nav-count">{active.length}</span></h2>
+          <button type="button" className="nav-add" aria-label="Nova atividade" title="Nova atividade" aria-current={panel==='activity' ? 'page' : undefined}
+            disabled={!connected} onClick={() => openPanel('activity')}><Icon name="add"/></button></div>
+          {!active.length && <p className="nav-empty">Nenhuma atividade ainda</p>}
+          {active.map(entry)}
+        </section>}
+      </div></nav></div>
     </aside>
+    <SidebarResizer width={sideWidth} resize={setSideWidth}/>
     <header className="workspace-bar">
       <button type="button" className="nav-toggle icon-button" aria-label="Navegação" aria-expanded={drawer==='navigation'} aria-controls="workspace-navigation" onClick={()=>setDrawer(drawer==='navigation'?undefined:'navigation')}><Icon name="menu"/></button>
       <nav className="breadcrumbs" aria-label="Caminho de navegação">
-        {panel ? <h2>{panel==='catalog' ? 'Projetos' : 'Nova atividade'}</h2> :
-          opening ? <strong>Abrir conversa</strong> : <>
-            {activity && <><span>Atividades</span><WorkspaceDetails key={sessionKey(activity.target)} activity={activity}/></>}
+        {settingsView ? <><span>Configurações</span><h2>{settingsTitle(settingsPage)}</h2></> : projectsView ? <><span>Projetos</span><h2>{adding || !project ? 'Adicionar projetos' : project.name}</h2></> : panel ? <h2>Nova atividade</h2> : archiveEmpty ? <h2>Arquivo</h2> : <>
+            {activity && <><span>{activity.archived ? 'Arquivo' : 'Atividades'}</span><WorkspaceDetails key={sessionKey(activity.target)} activity={activity}/></>}
             {!noTab && <h2>{activeDocument ? tabTitle(activeDocument,sessions) : current?.title ?? 'Início'}</h2>}
           </>}
       </nav>
       {exploring && <button type="button" className="explorer-toggle" aria-expanded={explorerVisible} aria-controls="workspace-explorer" onClick={toggleExplorer}><Icon name="panel"/>Explorador</button>}
     </header>
     <main id="workspace-main" inert={compact && !!drawer} className={showChat ? 'chat-view' : undefined}>
-      {scope && strip && !panel && !opening && <WorkspaceTabs key={scopeId} target={scope} strip={strip}
+      {scope && strip && !panel && browsing && <WorkspaceTabs key={scopeId} target={scope} strip={strip}
         sessions={visibleSessions} open={openTab} close={id=>void update(scope,{close:id})}/>}
       {environments.filter(env=>env.error).map(env=><p key={env.id} role="status">{env.error}</p>)}
       {tabError && <p role="alert">{tabError}</p>}
-      {panel && chosen ? <>
-        {panel === 'catalog' ? <Catalog key={chosen.id} environmentId={chosen.id}/> :
-          <WorkspaceForm key={template ? sessionKey(template.target) : 'new'} environmentId={chosen.id} origin={template} cancel={()=>template && navigate(template.target,true)}
-            onOpen={navigate}/>}
-      </> : activeDocument && !opening ? (activeDocument.kind === 'file' ? <FileView key={JSON.stringify(activeDocument)} file={activeDocument}/> :
-        <Tools key={JSON.stringify(activeDocument)} item={activeDocument}/>) : noTab && !opening ? null : current && !opening ? <>
+      {catalogError && projectsView && <p role="alert">{catalogError}</p>}
+      {settingsView ? <SettingsDetail key={settingsPage} page={settingsPage} defaults={defaults} save={setDefaults}/> : projectsView ? loaded && (adding || !project ? <ProjectAdd environmentId={chosen.id} registered={catalog.projects.map(p=>p.path)}
+          onSaved={async paths=>{
+            const saved=(await refreshCatalog()).find(p=>p.path===paths.at(-1))
+            if(saved){setProjectId(saved.id);setAdding(false)}
+          }}/> :
+          <ProjectDetail key={project.id} project={project} environmentId={chosen.id} refresh={refreshCatalog} activities={activities}
+            openActivity={a=>navigate(a.target,true)}/>) :
+      panel && chosen ? <WorkspaceForm environmentId={chosen.id} onOpen={navigate}/> : archiveEmpty ? <section className="empty-state">
+        <div className="empty-intro"><Icon name="archive"/><h2>Arquivo</h2>
+          <p className="field-hint">{archived.length ? 'Escolha uma atividade arquivada na barra lateral para rever as conversas.' : 'Atividades arquivadas aparecem aqui até serem excluídas.'}</p></div>
+      </section> : activeDocument ? (activeDocument.kind === 'file' ? <FileView key={JSON.stringify(activeDocument)} file={activeDocument}/> :
+        <Tools key={JSON.stringify(activeDocument)} item={activeDocument}/>) : noTab ? null : current ? <>
         {currentEnv?.connected === false && <p role="status">Serviço desconectado</p>}
         {current.assignment && <AssignmentPanel archived={activity?.archived} key={current.key} session={current} onOpen={navigate}/>}
         {current.role==='principal' && visibleSessions.filter(s=>s.target.workspaceId===current.target.workspaceId && s.target.environmentId===current.target.environmentId && s.conflict)
@@ -190,12 +223,8 @@ export function App() {
           previousMessages={activity?.archived && current.previous ? currentEnv?.events.filter(e=>e.kind==='chat.message' &&
             e.target.sessionId===current.target.sessionId && e.target.conversationId!==current.target.conversationId) : undefined} />}
         {current.cwd && <details className="resource-location" key={"location-"+current.key}><summary>Local da sessão</summary><code className="path">{current.cwd}</code></details>}
-      </> : connected && !opening ? <Home onActivity={()=>openPanel('activity')} onProjects={()=>openPanel('catalog')}
-        onFolder={()=>{setDrawer(undefined);setPanel(undefined);setOpening(true)}}/> : <section className="empty-state">
-        <div className="empty-intro"><Icon name="terminal"/>
-        <h2>{waiting ? 'Conectando…' : connected ? 'Abrir conversa' : 'Serviço desconectado'}</h2>
-        {connected && <p>Abra uma pasta para iniciar uma conversa com o agente de sua escolha.</p>}</div>
-        {connected && <OpenChat environments={environments} onOpen={navigate} />}
+      </> : connected ? <Home onActivity={()=>openPanel('activity')} onProjects={()=>openProjects(true)}/> : <section className="empty-state">
+        <div className="empty-intro"><Icon name="terminal"/><h2>{waiting ? 'Conectando…' : 'Serviço desconectado'}</h2></div>
       </section>}
     </main>
     {exploring && <aside id="workspace-explorer" aria-label="Explorador da atividade" className="explorer" hidden={!explorerVisible}>
@@ -209,7 +238,5 @@ export function App() {
       </div>
     </aside>}
     {compact && drawer && <button type="button" className="drawer-backdrop" aria-label="Fechar painel" onClick={()=>setDrawer(undefined)}/>}
-    {sessionDialog && <SessionDialog key={sessionDialog} close={()=>setSessionDialog(undefined)}
-      action={{kind:'settings',onSave:setDefaults}}/>}
   </div></SessionDefaultsContext.Provider>
 }

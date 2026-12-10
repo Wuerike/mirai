@@ -20,8 +20,8 @@ export function storeSessionDefaults(defaults: SessionDefaults) {
   localStorage.setItem(storageKey, JSON.stringify(defaults))
 }
 
-export function useSessionAccessMode(initial?:AccessMode) {
+export function useSessionAccessMode() {
   const defaults=useContext(SessionDefaultsContext)
-  const [override,setOverride]=useState<AccessMode|undefined>(initial)
+  const [override,setOverride]=useState<AccessMode>()
   return [override ?? defaults.accessMode,setOverride] as const
 }

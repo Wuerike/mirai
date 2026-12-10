@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { desktopEnvironments } from './environments'
@@ -44,7 +44,10 @@ function openWindow() {
   }
   contents.on('did-start-navigation', (details) => { if (details.isMainFrame && !details.isSameDocument) clear() })
   contents.on('will-navigate', (event) => { if (event.url !== origin) event.preventDefault() })
-  contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  contents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
   contents.once('destroyed', () => { clear(); windows.delete(id) })
   void window.loadFile(ui)
 }

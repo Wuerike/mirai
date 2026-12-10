@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { sessionAccessMode, type AccessMode, command, type DesktopApi, type Event, isRecord, type Target } from '@mirai/contracts'
 
 declare global { interface Window { mirai?: DesktopApi } }
-export interface Session { accessMode:AccessMode; assignment?:{goal:string;intent:string;state:string;names:string[]};conflict?:Event;authorization?:Event; key: string; target: Target; title: string; role: string; messages: Event[]; question?: Event; status?: string; cwd?: string; previous?: boolean; historyAllowed?: boolean; intervention?: boolean }
+export interface Session { accessMode:AccessMode; assignment?:{goal:string;intent:string;state:string;names:string[]};conflict?:Event;authorization?:Event; key: string; target: Target; title: string; role: string; messages: Event[]; question?: Event; status?: string; cwd?: string; previous?: boolean; historyAllowed?: boolean; failure?: string }
 export function sessionKey(target: Target) {
   return JSON.stringify([target.environmentId, target.workspaceId ?? '', target.sessionId ?? ''])
 }
@@ -26,7 +26,7 @@ export function projectSessions(events: Event[]): Session[] {
       session.status = undefined
       session.previous = true
       session.historyAllowed = false
-      session.intervention = false
+      session.failure = undefined
     }
     if (event.target.conversationId !== session.target.conversationId) continue
     if (event.kind==='assignment.conflict') session.conflict=event
@@ -40,19 +40,19 @@ export function projectSessions(events: Event[]): Session[] {
     if (event.kind === 'history.allowed') session.historyAllowed = true
     if (event.kind === 'provider.reconnecting') session.status = 'Reconectando ao agente…'
     if (event.kind === 'provider.intervention') {
-      session.status = 'Falha ao reconectar. ' + String(event.payload.text)
-      session.intervention = true
+      session.status = undefined
+      session.failure = String(event.payload.text ?? '').replace(/^Error: /,'')
     }
     if (event.kind === 'provider.restored' || event.kind === 'provider.reconnected') {
       session.status = undefined
-      session.intervention = false
+      session.failure = undefined
     }
     if (event.kind === 'chat.message') session.messages.push(event)
     if (event.kind === 'chat.question') session.question = event
     if (event.kind === 'chat.answered' && event.payload.requestId === session.question?.payload.requestId) session.question = undefined
     if (event.kind === 'turn.started') session.status = 'Em andamento'
     if (event.kind === 'turn.completed') session.status = event.payload.status === 'completed' ? undefined : String(event.payload.text ?? event.payload.status)
-    if (!session.intervention && (event.kind === 'chat.failed' || event.kind === 'provider.disconnected')) session.status = String(event.payload.text)
+    if (!session.failure && (event.kind === 'chat.failed' || event.kind === 'provider.disconnected')) session.status = String(event.payload.text)
   }
   return [...sessions.values()]
 }

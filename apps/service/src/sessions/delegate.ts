@@ -1,6 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { isAbsolute } from 'node:path'
-import { realpathSync, statSync } from 'node:fs'
 import { accessModes, command, sessionAccessMode, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
 import { initAccess, fileTool, sessionFile, decideAccess, requiresMediatedTools } from '../delegations/writeAccess'
 import { askTool, forwardTool, pendingTool, questionsFor, initQuestions, recordQuestion, resolveQuestion, pendingQuestion, forwardGuidance } from '../delegations/questions'
@@ -76,32 +74,23 @@ export class Chats {
   }
 
   createPrincipal(request: Command, workspace: string, cwd: string) {
-    return this.create(request,cwd,'Principal',undefined,workspace)
+    return this.create(request,cwd,'Principal',workspace)
   }
 
   createAdditional(request:Command,cwd:string,title:string,parent:ChatSession) {
-    return this.create(request,cwd,title,parent)
+    return this.create(request,cwd,title,parent.workspace,parent)
   }
 
-  private create(request: Command, cwd: string, title: string, parent?: ChatSession, workspace?: string) {
+  private create(request: Command, cwd: string, title: string, workspace: string, parent?: ChatSession) {
     const role: ChatSession['role'] = parent ? 'additional' : 'principal'
     const accessMode = sessionAccessMode(request.payload.accessMode, parent?.accessMode ?? 'workspace-write')
-    const session: ChatSession = { accessMode, id: randomUUID(), workspace: parent?.workspace ?? workspace ?? randomUUID(), conversation: randomUUID(),
+    const session: ChatSession = { accessMode, id: randomUUID(), workspace, conversation: randomUUID(),
       title, cwd, role, parent: parent?.id ?? null, delegation: parent ? request.operationId : null, thread_id: null }
     this.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,role,parent,delegation,thread_id,accessMode) VALUES(?,?,?,?,?,?,?,?,?,?)')
       .run(session.id, session.workspace, session.conversation, cwd, title, session.role, session.parent, session.delegation, null, accessMode)
     const target = this.target(session)
     this.store.append({ ...request, target }, 'session.opened', { title, cwd, role: session.role,accessMode })
     return { target }
-  }
-
-  async open(request: Command): Promise<{target: Target}> {
-    const path = textField(request.payload.cwd, 'Caminho')
-    if (!isAbsolute(path) || !statSync(path).isDirectory()) throw Error('Escolha o caminho absoluto de uma pasta')
-    const cwd = realpathSync(path)
-    const result = this.store.once(request, () => this.create(request, cwd, 'Principal')) as {target: Target}
-    await this.connect(this.session(result.target))
-    return result
   }
 
   async connect(session: ChatSession): Promise<Claude> {
