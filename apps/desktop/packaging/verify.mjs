@@ -82,7 +82,11 @@ export async function verifyPackage(product,platform,arch,version,nodeVersion) {
         const sdk=await import('@anthropic-ai/claude-agent-sdk')
         if(typeof sdk.query!=='function') process.exit(1)
         const pty=require('@lydell/node-pty').spawn(process.execPath,['-e','console.log("PTY-OK")'],{cwd:process.cwd()})
-        let data='';pty.onData(s=>data+=s);pty.onExit(e=>{if(e.exitCode || !data.includes('PTY-OK'))process.exit(1);console.log('PTY-OK')})
+        let data='';pty.onData(s=>data+=s);pty.onExit(e=>{
+          if(e.exitCode || !data.includes('PTY-OK'))process.exit(1)
+          // ConPTY can keep its worker alive after the child has exited.
+          process.stdout.write('PTY-OK',()=>process.exit(0))
+        })
       })()`]),'PTY-OK')
       if(platform==='win32' && t.platform==='linux') {
         await verifyBridge(node,join(service,'main.cjs'))
@@ -101,5 +105,5 @@ export async function verifyPackage(product,platform,arch,version,nodeVersion) {
     const info=await page.evaluate(environmentId=>window.mirai.command({version:1,operationId:crypto.randomUUID(),action:'system.info',target:{environmentId},payload:{}}),'native:'+platform)
     assert.equal(info.environmentId,'native:'+platform);pid=Number(info.pid);assert.ok(pid>0)
     console.log('Janela do pacote conectada ao serviço',info.environmentId)
-  } finally {if(app) await app.close();if(pid) process.kill(pid);await rm(profile,{recursive:true,force:true})}
+  } finally {if(app) await app.close();if(pid) process.kill(pid);await rm(profile,{recursive:true,force:true,maxRetries:8,retryDelay:150})}
 }
