@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { command,type Target } from '@mirai/contracts'
@@ -70,11 +71,23 @@ test('GLOB-06 recupera identidades e históricos das globais',async({page,deskto
   await page.goto('/')
   for(const n of [1,2]){await openGlobal(page,n);await send(page,'histórico '+n);await expect(page.getByRole('log')).toContainText('Codex')}
   const ids=desktop.store.events(0).filter(e=>e.kind==='session.opened').map(e=>e.target)
+  const threads=ids.map(target=>desktop.store.sql.prepare('SELECT cwd,thread_id FROM chat_sessions WHERE id=?').get(target.sessionId!)!)
+  await desktop.restart()
   await page.reload()
   for(const n of [1,2]) {
     await page.getByRole('button',{name:'Global '+n,exact:true}).click()
     await expect(page.getByRole('log')).toContainText('histórico '+n)
     await expect(page.getByRole('log')).not.toContainText('histórico '+(3-n))
-    await expect.poll(()=>desktop.store.events(0).findLast(e=>e.kind==='navigation.selected')?.target).toEqual(ids[n-1])
+    const target=ids[n-1], thread=threads[n-1]
+    await expect.poll(()=>desktop.store.events(0).findLast(e=>e.kind==='navigation.selected')?.target).toEqual(target)
+    await send(page,'depois do reinício '+n)
+    const responses=page.getByRole('log').locator('article').filter({has:page.getByText('Codex',{exact:true})})
+    await expect(responses).toHaveCount(2)
+    await expect(responses.last()).toContainText('depois do reinício '+n)
+    const history=JSON.parse(readFileSync(join(String(thread.cwd),String(thread.thread_id)+'.json'),'utf8'))
+    expect(history.turns.map((turn:{items:{content:{text:string}[]}[]})=>turn.items[0].content[0].text))
+      .toEqual(['histórico '+n,'depois do reinício '+n])
+    expect(desktop.store.sql.prepare('SELECT conversation,thread_id FROM chat_sessions WHERE id=?').get(target.sessionId!))
+      .toEqual({conversation:target.conversationId,thread_id:thread.thread_id})
   }
 })
