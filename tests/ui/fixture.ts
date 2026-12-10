@@ -11,6 +11,7 @@ import { Gateway } from '../../apps/desktop/src/gateway'
 
 export interface DesktopFixture {
   environmentId: string
+  browserCommands: Command[]
   bridgeArgs: string[][]
   dataDir: string
   store: Store
@@ -74,7 +75,11 @@ export const test = base.extend<{ desktop: DesktopFixture; wslDistribution:strin
     const otherPid=secondEnvironment && (await gateway.request(command('system.info',{environmentId:'test:other'}))).pid
     let { pid } = await gateway.request(command('system.info', { environmentId }))
     try {
-      await page.exposeFunction('miraiInvoke', (req: Command) => gateway.request(req))
+      const browserCommands:Command[]=[]
+      await page.exposeFunction('miraiInvoke', (req:Command)=>{
+        browserCommands.push(req)
+        return gateway.request(req)
+      })
       await page.exposeFunction('miraiListen', (id: string, env: string, after: number) => {
         subscriptions.set(id, gateway.subscribe(env, after, update => {
           void page.evaluate(([key, value]) => (window as unknown as BrowserBindings).miraiUpdate(key, value),
@@ -96,7 +101,7 @@ export const test = base.extend<{ desktop: DesktopFixture; wslDistribution:strin
           },
         }
       })
-      await use({ environmentId, dataDir, bridgeArgs, store, request: req => gateway.request(req), restart: async()=>{
+      await use({ environmentId, dataDir, bridgeArgs, browserCommands, store, request: req => gateway.request(req), restart: async()=>{
         const previous=pid
         gateway.dispose();process.kill(Number(previous))
         await expect.poll(async()=>{
