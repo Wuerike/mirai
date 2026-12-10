@@ -1,4 +1,4 @@
-import type { Command, Data } from '@mirai/contracts'
+import { SERVICE_API_REVISION, type Command, type Data } from '@mirai/contracts'
 import type { Store } from './storage/database'
 
 import { Chats } from './sessions/delegate'
@@ -123,10 +123,10 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'chat.answer':
     case 'chat.send': return chatsFor(store).send(request)
     case 'system.info':
-      return { pid: process.pid, environmentId: store.environmentId }
+      return { pid: process.pid, environmentId: store.environmentId, apiRevision: SERVICE_API_REVISION }
     case 'events.read':
       return { events: store.events(Number(request.payload.after ?? 0)) }
     default:
-      throw Error('Comando desconhecido')
+      throw Error('Comando desconhecido: ' + request.action)
   }
 }

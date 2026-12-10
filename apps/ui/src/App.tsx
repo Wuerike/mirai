@@ -173,6 +173,7 @@ export function App() {
     <main id="workspace-main" inert={compact && !!drawer} className={showChat ? 'chat-view' : undefined}>
       {scope && strip && !panel && !opening && <WorkspaceTabs key={scopeId} target={scope} strip={strip}
         sessions={activity ? visibleSessions : sessions.filter(s=>s.role==='global')} open={openTab} close={id=>void update(scope,{close:id})}/>}
+      {environments.filter(env=>env.error).map(env=><p key={env.id} role="status">{env.label} · {env.error}</p>)}
       {tabError && <p role="alert">{tabError}</p>}
       {panel && chosen ? <>
         {panel === 'catalog' && available.length > 1 && <label>Ambiente<select value={chosen.id} onChange={e => setEnvironment(e.target.value)}>

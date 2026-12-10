@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect, test } from 'vitest'
-import { command } from '@mirai/contracts'
+import { command, SERVICE_API_REVISION } from '@mirai/contracts'
 import { decodeDistributions, openWslBridge, wslInvocation } from '../../apps/desktop/src/wslBridge'
 
 test('a ponte preserva a distro explícita e caminhos como argumentos individuais', () => {
@@ -29,7 +29,7 @@ test('derrubar o transporte stdio preserva o PID e os eventos na distribuição'
     expect(pid).toBeGreaterThan(0)
     bridge.process.kill()
     bridge = start()
-    expect(await bridge.client.request(command('system.info', target))).toEqual({ pid, ...target })
+    expect(await bridge.client.request(command('system.info', target))).toEqual({ pid, ...target, apiRevision: SERVICE_API_REVISION })
     expect((await bridge.client.request(command('events.read', target))).events).toEqual([
       expect.objectContaining({ sequence: 1, kind: 'service.started', target })
     ])

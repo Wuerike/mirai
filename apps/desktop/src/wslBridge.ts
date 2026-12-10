@@ -1,9 +1,9 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { promisify } from 'node:util'
 import { LineClient } from '../../service/src/client'
-import type { Environment } from './gateway'
+import type { ServiceEnvironment } from './environments'
 
-export interface WslOptions { program: string; runtime: string; dataDir?: string }
+export interface WslOptions { program: string; runtime: string; dataDir?: string; approvedPid?:number }
 export function decodeDistributions(bytes: Buffer): string[] {
   const encoding = bytes.includes(0) ? 'utf16le' : 'utf8'
   return bytes.toString(encoding).replace(/^\uFEFF/, '').split(/\r?\n/).map(line => line.trim()).filter(Boolean)
@@ -23,13 +23,14 @@ if [ -s "$HOME/.nvm/nvm.sh" ] && { ! command -v codex >/dev/null 2>&1 || ! comma
   . "$HOME/.nvm/nvm.sh"
   set -u
 fi
+if [ -n "\${5:-}" ]; then exec "$runtime" "$program" --bridge-update "$3" "$4" "$5"; fi
 if [ -n "$4" ]; then exec "$runtime" "$program" --bridge "$3" "$4"; fi
 exec "$runtime" "$program" --bridge "$3"
 `
 export function wslInvocation(distribution: string, options: WslOptions) {
   if (!distribution.trim() || /[\r\n\0]/.test(distribution)) throw Error('Distribuição inválida')
   return ['--distribution', distribution, '--exec', '/bin/sh', '-c', launch, 'mirai-wsl',
-    options.program, options.runtime, `wsl:${distribution}`, options.dataDir ?? '']
+    options.program, options.runtime, `wsl:${distribution}`, options.dataDir ?? '', ...(options.approvedPid===undefined ? [] : [String(options.approvedPid)])]
 }
 export function openWslBridge(distribution: string, options: WslOptions,
   start: (file: string, args: string[]) => ChildProcessWithoutNullStreams =
@@ -42,12 +43,12 @@ export function openWslBridge(distribution: string, options: WslOptions,
   child.once('exit', code => client.close(Error(diagnostic.trim() || `Ponte WSL encerrada (${code})`)))
   return { process: child, client }
 }
-export async function discoverWsl(options: WslOptions): Promise<Environment[]> {
+export async function discoverWsl(options: WslOptions): Promise<ServiceEnvironment[]> {
   try {
     const { stdout } = await promisify(execFile)('wsl.exe', ['--list', '--quiet'], { encoding: 'buffer', windowsHide: true, timeout: 5000 })
     return decodeDistributions(stdout).map(distribution => ({
       id: `wsl:${distribution}`, label: `${distribution} (WSL)`,
-      connect: async () => openWslBridge(distribution, options).client,
+      connect: async approvedPid => openWslBridge(distribution, {...options,approvedPid}).client,
     }))
   } catch { return [] } // WSL is optional on a native Windows installation.
 }

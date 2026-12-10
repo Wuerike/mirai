@@ -56,7 +56,7 @@ export function projectSessions(events: Event[]): Session[] {
   }
   return [...sessions.values()]
 }
-interface EnvironmentView { id: string; label: string; connected?: boolean; events: Event[] }
+interface EnvironmentView { id: string; label: string; connected?: boolean; error?:string; events: Event[] }
 export function useEnvironments() {
   const [environments, setEnvironments] = useState<EnvironmentView[]>([])
   const [loading, setLoading] = useState(true)
@@ -80,7 +80,7 @@ export function useEnvironments() {
             const events = update.events.filter(event => event.target.environmentId === env.id && event.sequence > last)
             const removed=new Set(events.filter(e=>e.kind==='workspace.deleted').map(e=>e.target.workspaceId))
             const history=[...item.events,...events]
-            return { ...item, connected: update.connected, events: removed.size ? history.filter(e=>e.kind==='workspace.deleted' ||
+            return { ...item, connected: update.connected, error:update.connected ? undefined : update.error, events: removed.size ? history.filter(e=>e.kind==='workspace.deleted' ||
               (!removed.has(e.target.workspaceId) && !(isRecord(e.payload.destination) && removed.has(String(e.payload.destination.workspaceId))))):history }
           }))
         }))

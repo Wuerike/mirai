@@ -49,6 +49,14 @@ app.whenReady().then(async () => {
     ? join(process.resourcesPath, 'runtimes', `${process.platform}-${process.arch}`, 'bin', process.platform === 'win32' ? 'node.exe' : 'node')
     : 'node'
   const gateway = new Gateway(await desktopEnvironments({platform:process.platform,userData:app.getPath('userData'),program,runtime,
+    confirmRestart:async label=>{
+      const {response}=await dialog.showMessageBox({
+        type:'question',title:'Atualização do Mirai',message:'Reiniciar o serviço de '+label+' para aplicar a atualização?',
+        detail:'Terminais e turnos de agentes em execução neste ambiente podem ser interrompidos. As atividades e conversas salvas serão preservadas.',
+        buttons:['Agora não','Reiniciar serviço'],defaultId:0,cancelId:0,
+      })
+      return response===1
+    },
     wslProgram:program,wslRuntime:app.isPackaged ? join(process.resourcesPath,'runtimes',`linux-${process.arch}`,'bin','node') : 'node'}))
   ipcMain.handle('mirai:command', (event, request) => { verified(event); return gateway.request(request) })
   ipcMain.handle('mirai:subscribe', (event, id, env, after) => {
