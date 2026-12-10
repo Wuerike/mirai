@@ -163,3 +163,26 @@ test('WT4 Claude renegocia ferramentas na mesma delegada após a autorização',
     expect(readFileSync(join(a.chats.session(child).cwd,'nota'),'utf8')).toBe('autorizada')
   } finally {a.close()}
 })
+
+test('WT2 a principal informa ao Codex a autorização de mirai_file no início e na retomada',async()=>{
+  const a=setup()
+  try {
+    for (const accessMode of ['workspace-write','read-only']) {
+      const {target,path}=await createWorkspace(a.chats,command('workspace.create',environment,{title:'Arquivo',accessMode,selection:[]}))
+      const id=a.chats.session(target).thread_id
+      for(const resume of [false,true]) {
+        if(resume) {a.restart(); await a.chats.reconnect(target)}
+        const thread=JSON.parse(readFileSync(join(path,id+'.json'),'utf8'))
+        const instructions=thread.developerInstructions
+        expect(thread.tools.map((tool:{name:string})=>tool.name)).toContain('mirai_file')
+        if(accessMode==='workspace-write') {
+          expect(instructions).toMatch(/enabled editing/i)
+          expect(instructions).toMatch(/mirai_file.*write/i)
+        } else {
+          expect(instructions).toMatch(/read[ -]only/i)
+          expect(instructions).not.toMatch(/enabled editing/i)
+        }
+      }
+    }
+  } finally {a.close()}
+})

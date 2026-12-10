@@ -111,7 +111,7 @@ export async function decideAccess(chats:Chats,req:Command) {
   return {target:chats.target(session),state:current.state,intent:current.intent}
 }
 
-export const fileTool={type:'function',name:'mirai_file',description:'List a directory or read a file in the assigned workspace. Use write for a complete UTF-8 file only after Mirai grants edit access. Leave worktreeId empty for the primary assigned directory.',
+export const fileTool={type:'function',name:'mirai_file',description:'Read and list files in the Mirai activity. With edit access, write creates or replaces a complete UTF-8 file. Mirai checks edit access and delegation reservations on every write. Paths are relative. Omit worktreeId for the activity root or the first assigned worktree.',
   inputSchema:{type:'object',required:['operation','path'],additionalProperties:false,properties:{
     operation:{type:'string',enum:['list','read','write']},path:{type:'string'},worktreeId:{type:'string'},content:{type:'string'},
   }}}

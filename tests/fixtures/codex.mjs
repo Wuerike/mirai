@@ -32,6 +32,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     }
     thread = method === 'thread/resume' ? JSON.parse(readFileSync(file, 'utf8')) :
       { id: key, cwd: params.cwd, tools: params.dynamicTools ?? [], turns: [] }
+    thread.developerInstructions=params.developerInstructions
     thread.policy={sandbox:params.sandbox,approvalPolicy:params.approvalPolicy,config:params.config,environments:params.environments}
     writeFileSync(file, JSON.stringify(thread)); reply({ thread, approvalPolicy:params.approvalPolicy,sandbox:{type:params.sandbox==='danger-full-access' && !existsSync(join(params.cwd,'.wrong-policy')) ? 'dangerFullAccess' : 'readOnly',networkAccess:false} }); continue
   }
