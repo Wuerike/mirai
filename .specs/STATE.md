@@ -26,3 +26,12 @@
 - **Trade-off**: A restauração da atividade aguarda a conexão com o ambiente de origem.
 
 ## Handoff
+
+- **Feature**: .specs/features/area-de-trabalho
+- **Phase / Task**: Phase 1, T6
+- **Completed**: T1–T5
+- **In-progress**: `tests/live/agent-files.ts`, ensaio real de escrita por ambos os provedores.
+- **Next step**: Reexecutar `npm run test:live -- agent-files` após autenticação do Claude no ambiente Linux. Se o usuário aceitar antecipar as abas, registrar a decisão e iniciar T7–T11 preservando a prova pendente de T6.
+- **Blockers**: O Claude do serviço devolveu “Not logged in · Please run /login”. Codex real passou. A sequência aprovada prevê concluir o lote antes de iniciar o próximo.
+- **Uncommitted files**: `tests/live/agent-files.ts`, `tests/live/run.mjs`.
+- **Branch**: master

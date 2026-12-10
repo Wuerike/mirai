@@ -758,5 +758,5 @@ Proof: run ui | ✓ WT20 REUSE-01.06 criação direta não oferece Partir de ati
 ## Handoff
 
 **Settled mid-build:** Aprovação registrada. Lotes previstos por fases: T1–T6, T7–T11, T12–T20, T21–T27.
-**Dispatched:** Lote agentes (T1–T6), base 59a1bbf, em execução.
-**Walked:** Percursos definidos no desenho, pendentes da implementação.
+**Dispatched:** Lote agentes (T1–T6), base 59a1bbf, retornou. T1–T5 concluídas em e58b3a6, e5a2b10, c3ff5a2, 30043f5 e ebd14d4. Correção validada da instrução de escrita em 9c0fd4b. T6 em aberto. Próximo lote T7–T11.
+**Walked:** T6 com o Codex real no WSL: criou numeros.csv com a coluna numero e o valor 1953, retomou o mesmo thread após reinício do serviço, leu um valor aleatório presente apenas em disco e acrescentou 2026. Conteúdo final conferido em disco. O Claude devolveu “Not logged in · Please run /login”. O cenário local de T6 está preparado para nova execução. As cinco capturas de referência anteriores à mudança foram reproduzidas no Electron no perfil de teste.

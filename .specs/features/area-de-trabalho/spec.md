@@ -155,7 +155,7 @@ Pedir ao agente um CSV, abri-lo pelo link da resposta, alternar entre conversa, 
 
 | Requirement ID | Story | Status |
 | --- | --- | --- |
-| AGENT-01 | Escolher o modo da sessão e escrever na atividade | Pending |
+| AGENT-01 | Escolher o modo da sessão e escrever na atividade | Implementing |
 | ARCH-01 | Gerenciar atividades arquivadas | Pending |
 | TABS-01 | Retomar abas, terminais e rascunhos | Pending |
 | HEAD-01 | Orientar-se pelo cabeçalho | Pending |
