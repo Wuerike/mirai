@@ -219,8 +219,8 @@ T26 → T27
 
 **Done when**:
 
-- [ ] Migrar uma base existente e tratar ordem, seleção, operações repetidas e nomes homônimos. Mutações validam o destino e a revisão. Reconectar sem perder o conjunto.
-- [ ] Executar pelo menos dois casos próprios, sucesso e falha ou repetição e passar o gate com testes realmente selecionados.
+- [x] Migrar uma base existente e tratar ordem, seleção, operações repetidas e nomes homônimos. Mutações validam o destino e a revisão. Reconectar sem perder o conjunto.
+- [x] Executar pelo menos dois casos próprios, sucesso e falha ou repetição e passar o gate com testes realmente selecionados.
 
 ### T8: Persistir rascunhos com revisão
 

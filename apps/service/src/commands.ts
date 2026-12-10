@@ -11,6 +11,7 @@ import { catalog, saveProject } from './projects/catalog'
 
 import { groups, saveGroup, applyGroup } from './projects/groups'
 
+import { workspaceTabs } from './workspaces/tabs'
 import { activityFolder, workspaceRoot } from './workspaces/folder'
 
 import { createWorkspace, renameWorkspace, listWorkspaces, workspaceSelection } from './workspaces/create'
@@ -79,6 +80,8 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
       return result
     }
     case 'workspace.archive': return archiveWorkspace(chatsFor(store),request)
+    case 'tabs.read':
+    case 'tabs.save': return workspaceTabs(store, request)
     case 'workspace.rename': return renameWorkspace(store,request)
     case 'workspace.create': return createWorkspace(chatsFor(store),request)
     case 'workspace.selection': return workspaceSelection(store, request)

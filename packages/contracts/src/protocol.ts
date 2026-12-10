@@ -80,3 +80,15 @@ export interface DesktopApi {
   command: (request: Command) => Promise<Data>
   subscribe: (environmentId: string, after: number, receive: (update: StreamUpdate) => void) => () => void
 }
+
+export type WorkspaceTab =
+  | {kind:'session'; target:Target}
+  | {kind:'file'; target:Target; path:string}
+  | {kind:'terminal'|'diff'; target:Target; name:string; path:string; terminalId?:string}
+
+export type TabStrip = {tabs:WorkspaceTab[]; selected:string|null; revision:number}
+export function tabKey(tab:WorkspaceTab) {
+  const {environmentId,workspaceId,projectId,worktreeId,sessionId}=tab.target
+  return JSON.stringify([tab.kind,environmentId,workspaceId,projectId,worktreeId,
+    tab.kind==='session' ? sessionId : tab.kind==='file' ? tab.path : tab.terminalId])
+}
