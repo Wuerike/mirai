@@ -2,6 +2,7 @@ import type { Command, Data } from '@mirai/contracts'
 import type { Store } from './storage/database'
 
 import { Chats } from './sessions/delegate'
+import {resolveFileLink} from './files/links'
 import { activityFiles, readyCheckout } from './files/files'
 import { checkoutDiff } from './worktrees/diff'
 import { terminal } from './environment/terminal'
@@ -69,6 +70,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'terminal.read':
     case 'terminal.close': return terminal(store, request)
     case 'worktree.diff': return checkoutDiff(store, request.target)
+    case 'files.resolveLink': return resolveFileLink(store,request)
     case 'files.list':
     case 'files.read':
     case 'files.create':

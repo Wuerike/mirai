@@ -1,5 +1,5 @@
 import {Fragment,useState,type ReactNode} from 'react'
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown,{defaultUrlTransform} from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {createLowlight,common} from 'lowlight'
 import type {Element,Root,RootContent} from 'hast'
@@ -50,7 +50,13 @@ function CodeBlock({node}:{node?:Element}) {
     {status && <span role="status">{status}</span>}</div>
 }
 
-export function Markdown({text}:{text:string}){
+export function Markdown({text,onFile}:{text:string;onFile:(href:string)=>Promise<void>}){
+  const [failure,setFailure]=useState('')
   return <div className="chat-markdown"><ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[marks]} skipHtml
-    components={{pre:({node})=><CodeBlock node={node}/>,img:({alt})=><span>{alt}</span>}}>{text}</ReactMarkdown></div>
+    urlTransform={url=>/^(?:file:|[a-z]:(?:[\\/]|%5c))/i.test(url) ? url : defaultUrlTransform(url)}
+    components={{a:({href,children})=>{
+      if(!href)return <span>{children}</span>
+      if(/^(?:https?:|mailto:|\/\/)/i.test(href))return <a href={href} target="_blank" rel="noreferrer">{children}</a>
+      return <a href={href} onClick={e=>{e.preventDefault();setFailure('');void onFile(href).catch(()=>setFailure('Arquivo indisponível: '+href))}}>{children}</a>
+    },pre:({node})=><CodeBlock node={node}/>,img:({alt})=><span>{alt}</span>}}>{text}</ReactMarkdown>{failure && <p role="alert">{failure}</p>}</div>
 }

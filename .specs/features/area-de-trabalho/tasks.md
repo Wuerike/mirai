@@ -347,8 +347,8 @@ T26 → T27
 
 **Done when**:
 
-- [ ] Normalizar caminhos no ambiente correto, reutilizar a validação de escopo e abrir ou focar a aba certa. Cobrir relativos e absolutos Windows/WSL, nomes repetidos, links inválidos e arquivo removido.
-- [ ] Comprovar 2 critérios identificados acima e passar o gate com testes realmente selecionados.
+- [x] Normalizar caminhos no ambiente correto, reutilizar a validação de escopo e abrir ou focar a aba certa. Cobrir relativos e absolutos Windows/WSL, nomes repetidos, links inválidos e arquivo removido.
+- [x] Comprovar 2 critérios identificados acima e passar o gate com testes realmente selecionados.
 
 ### T17: Ligar ações de comando ao terminal novo
 
