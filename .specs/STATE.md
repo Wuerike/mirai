@@ -37,6 +37,5 @@
 
 - **Feature**: .specs/features/area-de-trabalho
 - **Completed**: T1–T27 e correções dos dez achados do revisor. O ensaio autenticado usa o Codex por escolha do usuário.
-- **Visual review**: O revisor independente conferiu as cinco trilhas. A comparação das telas inteiras aponta diferenças de recorte, moldura e navegação responsiva. O usuário escolheu manter a lateral recolhível (AD-004).
-- **Next step**: Verificação final das capturas segundo AD-004.
+- **Visual review**: O revisor independente conferiu as cinco trilhas. A comparação das telas inteiras aponta diferenças de recorte, moldura e navegação responsiva. A segunda revisão independente confirmou os cabeçalhos e a lateral recolhível pelo botão Navegação em 649 e 701 px (AD-004).
 - **Branch**: master

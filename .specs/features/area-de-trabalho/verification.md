@@ -1,9 +1,9 @@
 # Mirai workspace verification
 
-**Verdict**: As dez constatações da primeira rodada têm correções e provas identificadas abaixo. A comparação visual integral continua aberta.
+**Verdict**: As dez constatações da primeira rodada têm correções e provas identificadas abaixo. A segunda rodada confirmou HEAD-01 nas cinco telas e AD-004 nas duas janelas estreitas. A tabela em screens.md registra as diferenças de enquadramento e plataforma.
 
 **Primeira rodada**: FAIL em 31b4d8a. A tabela Checks conserva o julgamento do revisor sobre aquele commit. A coluna Closed identifica as correções posteriores.
-**Proofs**: `proofs.md` at 31b4d8a
+**Proofs**: O relatório proofs.md registra a execução mais recente e o commit testado.
 **Verifier**: independent sub-agent (author != verifier)
 
 Revisei o intervalo `59a1bbf..31b4d8a`. A prévia de arquivamento deixou passar uma edição sem confirmação e o chat perdeu o destaque de duas frases válidas. Os grupos de testes e o build passaram nesse commit. Na primeira rodada, `screens.md` confirmou as cinco trilhas e registrou diferenças nas cinco imagens.
