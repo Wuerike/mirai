@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { spawn, type IPty } from '@lydell/node-pty'
 import type { Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
+import { nativeTools } from './native'
 import { readyCheckout } from '../files/files'
 
 interface Session {id:string; pty:IPty; end:number; history:string; exitCode?:number}
@@ -21,8 +22,8 @@ export function terminal(store:Store, {action,target,payload}:Command) {
   let session = pool.get(checkout)
   if (action === 'terminal.open') {
     if (!session || session.exitCode !== undefined) {
-      const shell = process.platform === 'win32' ? 'powershell.exe' : process.env.SHELL || '/bin/sh'
-      const pty = spawn(shell,[],{cwd:path,name:'xterm-256color',cols:80,rows:24,env:process.env})
+      const tools=nativeTools()
+      const pty = spawn(tools.shell,[],{cwd:tools.cwd(path),name:'xterm-256color',cols:80,rows:24,env:process.env})
       const created:Session = {id:randomUUID(),pty,end:0,history:''}
       pty.onData(data => {
         created.history = (created.history + data).slice(-maxHistory)

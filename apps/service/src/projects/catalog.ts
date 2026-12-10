@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
+import { nativeTools } from '../environment/native'
 import { execFileSync } from 'node:child_process'
 import type { Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
@@ -25,7 +26,7 @@ export function saveProject(store: Store, request: Command) {
     const raw = textField(request.payload.path, 'Caminho')
     if (!isAbsolute(raw)) throw Error('Informe o caminho absoluto do clone')
     const path = realpathSync(raw)
-    const top = execFileSync('git', ['-C',path,'rev-parse','--show-toplevel'], {encoding:'utf8'}).trimEnd()
+    const top = execFileSync(nativeTools().git, ['-C',path,'rev-parse','--show-toplevel'], {encoding:'utf8'}).trimEnd()
     if (realpathSync(top) !== path) throw Error('Informe a raiz do clone Git')
     const existing = store.sql.prepare('SELECT id FROM projects WHERE path=?').get(path)
     const id = String(existing?.id ?? randomUUID())

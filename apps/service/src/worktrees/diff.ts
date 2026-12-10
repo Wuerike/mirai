@@ -1,3 +1,4 @@
+import { nativeTools } from '../environment/native'
 import { execFile } from 'node:child_process'
 import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -9,7 +10,7 @@ import { readyCheckout } from '../files/files'
 const exec = promisify(execFile)
 export async function checkoutDiff(store:Store, target:Target) {
   const {path,commit} = readyCheckout(store,target)
-  const run = (args:string[]) => exec('git',args,{cwd:path,encoding:'utf8',windowsHide:true,timeout:30000,maxBuffer:16*1024*1024})
+  const run = (args:string[]) => exec(nativeTools().git,args,{cwd:path,encoding:'utf8',windowsHide:true,timeout:30000,maxBuffer:16*1024*1024})
   const diff = ['diff','--no-ext-diff','--no-textconv','--no-color']
   const [committed,staged,unstaged,untracked] = await Promise.all([
     run([...diff,commit,'HEAD','--']),run([...diff,'--cached','HEAD','--']),

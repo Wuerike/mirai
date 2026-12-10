@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
+import { nativeTools } from '../environment/native'
 import { isRecord, type Data } from '@mirai/contracts'
 
 export interface ProviderEvent {
@@ -22,8 +23,9 @@ export class Codex {
   private failure?: Error
   private thread = ''
   constructor(private cwd: string, private emit: (event: ProviderEvent) => void,
-    executable = process.env.MIRAI_CODEX_PATH ?? 'codex', private restricted = false) {
-    this.child = spawn(executable, ['app-server', '--listen', 'stdio://'], { cwd, stdio: 'pipe', windowsHide: true })
+    executable?:string, private restricted = false) {
+    const tools=nativeTools(),launch=executable ? {file:executable,args:[]} : tools.codex
+    this.child = spawn(launch.file, [...launch.args,'app-server', '--listen', 'stdio://'], { cwd:tools.cwd(cwd), stdio: 'pipe', windowsHide: true })
     this.child.stderr.resume()
     const lines = createInterface({ input: this.child.stdout })
     lines.on('line', line => {

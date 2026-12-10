@@ -812,8 +812,8 @@ Na primeira execução, o Codex informou que a thread recém-criada ainda não t
 
 **Done when**:
 
-- [ ] Resolver diretório, agentes, Git, PTY e VS Code nos executores Windows, Linux e macOS. Cobrir nomes com espaços e falha de executável ausente.
-- [ ] Passa pelo menos um teste específico deste componente, incluindo PORT-02.
+- [x] Resolver diretório, agentes, Git, PTY e VS Code nos executores Windows, Linux e macOS. Cobrir nomes com espaços e falha de executável ausente.
+- [x] Passa pelo menos um teste específico deste componente, incluindo PORT-02.
 
 ### T44: Conectar múltiplos ambientes à janela
 

@@ -276,7 +276,7 @@ Cada ID corresponde ao critério numerado na história indicada. P1 identifica o
 | DEL-11 | Sessões adicionais e concorrência | 11 | Implementado e verificado localmente |
 | DEL-12 | Sessões adicionais e concorrência | 12 | Implementado e verificado localmente |
 | PORT-01 | Provedores e ambientes | 1 | Implementado e verificado localmente |
-| PORT-02 | Provedores e ambientes | 2 | In Tasks |
+| PORT-02 | Provedores e ambientes | 2 | Implementado e verificado por contrato local |
 | PORT-03 | Provedores e ambientes | 3 | In Tasks |
 | PORT-04 | Provedores e ambientes | 4 | Implementado e verificado por contrato local |
 | PORT-05 | Provedores e ambientes | 5 | Implementado e verificado por contrato local |

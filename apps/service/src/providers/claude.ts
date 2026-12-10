@@ -3,6 +3,7 @@ import { PassThrough } from 'node:stream'
 import type { query, getSessionMessages, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import { isRecord, type Data } from '@mirai/contracts'
+import { nativeTools } from '../environment/native'
 import type { ProviderEvent } from './codex'
 
 export type ClaudeTransport = {query:typeof query;getSessionMessages:typeof getSessionMessages}
@@ -33,10 +34,11 @@ export class Claude {
         })
       })
     })
+    const environment=nativeTools()
     const native=this.restricted ? [] : ['Read','Glob','Grep']
     this.process=this.sdk.query({prompt:this.stream as AsyncIterable<SDKUserMessage>,options:{
-      cwd:this.cwd,...(id ? {resume:id} : {sessionId:this.thread}),systemPrompt:instructions,
-      pathToClaudeCodeExecutable:process.env.MIRAI_CLAUDE_PATH,tools:native,strictMcpConfig:true,settingSources:[],skills:[],
+      cwd:environment.cwd(this.cwd),...(id ? {resume:id} : {sessionId:this.thread}),systemPrompt:instructions,
+      pathToClaudeCodeExecutable:environment.claude,tools:native,strictMcpConfig:true,settingSources:[],skills:[],
       settings:{disableAllHooks:true},plugins:[],verbatimPrompts:true,permissionMode:'dontAsk',
       allowedTools:[...native,...tools.map(t=>'mcp__mirai__'+t.name)],
       mcpServers:{mirai:createSdkMcpServer({name:'mirai',tools})},extraArgs:{'replay-user-messages':null},
