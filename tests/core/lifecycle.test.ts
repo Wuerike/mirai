@@ -408,23 +408,37 @@ test('WT21 ARCH-01.14 prévia identifica arquivo aberto alterações e branch se
 test('WT22 ARCH-01.01 vencimento parte do instante do arquivamento',async()=>{
   const s=setup()
   try{
-    const t=await s.create('Prazo'),before=Date.now()
+    const t=await s.create('Prazo'),instant=Date.UTC(2032,4,21,10,17,39,237)
+    vi.useFakeTimers();vi.setSystemTime(instant)
     const r=await dispatch(s.store,command('workspace.archive',t))
-    expect(Number(r.archivedAt)).toBeGreaterThanOrEqual(before)
-    expect(r.expiresAt).toBe(Number(r.archivedAt)+15*day)
-  }finally{s.close()}
+    expect(r.archivedAt).toBe(instant)
+    expect(r.expiresAt).toBe(instant+15*day)
+  }finally{vi.useRealTimers();s.close()}
 })
 test('WT22 ARCH-01.02 restaurar cancela a geração agendada',async()=>{
   const s=setup()
   try{
     const t=await s.create('Restaurar'), req=command('workspace.archive',t,{days:2})
+    const root=chatsFor(s.store).session(t).cwd
+    const untouched=await s.create('Restaurada ativa'),activeRoot=chatsFor(s.store).session(untouched).cwd
+    const instant=Date.UTC(2032,4,21,10,17,39,237)
+    vi.useFakeTimers();vi.setSystemTime(instant)
     const first=await dispatch(s.store,req)
+    const active=await dispatch(s.store,command('workspace.archive',untouched,{days:2}))
+    await dispatch(s.store,command('workspace.restore',untouched,{generation:active.generation}))
     await dispatch(s.store,command('workspace.restore',t,{generation:first.generation}))
     expect(s.store.sql.prepare('SELECT * FROM archived_workspaces WHERE workspace_id=?').get(t.workspaceId!)).toBeUndefined()
     const second=await dispatch(s.store,command('workspace.archive',t,{days:3}))
     expect(second.generation).not.toBe(first.generation)
     await expect(dispatch(s.store,command('workspace.restore',t,{generation:first.generation}))).rejects.toThrow()
-  }finally{s.close()}
+    new CleanupScheduler(s.store)
+    vi.setSystemTime(instant+2*day);vi.advanceTimersByTime(1)
+    expect(existsSync(activeRoot)).toBe(true);expect(existsSync(root)).toBe(true)
+    expect(s.store.sql.prepare('SELECT generation,expires_at FROM archived_workspaces WHERE workspace_id=?').get(t.workspaceId!))
+      .toEqual({generation:second.generation,expires_at:instant+3*day})
+    vi.setSystemTime(instant+3*day);vi.advanceTimersByTime(60001)
+    expect(existsSync(activeRoot)).toBe(true);expect(existsSync(root)).toBe(false)
+  }finally{vi.useRealTimers();s.close()}
 })
 test('WT22 ARCH-01.07 prazo escolhido determina o vencimento individual',async()=>{
   const s=setup()

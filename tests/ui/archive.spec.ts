@@ -53,8 +53,12 @@ test('WT26 ARCH-01.08 editar prazo da atividade conserva preferência global',as
   await button(page,'Configurações').click();await expect(page.getByLabel(preference)).toHaveValue('19')
 })
 test('WT26 ARCH-01.09 alterar padrão preserva vencimento anterior',async({page,desktop})=>{
-  const t=await archive(page,desktop),read=()=>desktop.store.sql.prepare('SELECT expires_at FROM archived_workspaces WHERE workspace_id=?').get(t.workspaceId!)!.expires_at
-  const fixed=read();await button(page,'Fechar').click();await defaults(page,'32');expect(read()).toBe(fixed)
+  const rows=await archivePair(page,desktop)
+  await defaults(page,'32')
+  for(const row of rows){
+    expect(desktop.store.sql.prepare('SELECT expires_at FROM archived_workspaces WHERE workspace_id=?').get(row.id)?.expires_at).toBe(row.expires)
+  }
+  await checkListedDates(page,rows)
 })
 async function withFile(page:Page,desktop:DesktopFixture){
   const t=await make(desktop),root=desktop.store.sql.prepare('SELECT path FROM workspaces WHERE id=?').get(t.workspaceId!)!.path as string
@@ -126,8 +130,34 @@ test('WT26 ARCH-01.22 restaurar devolve atividade à navegação ativa',async({p
   await archive(page,desktop);await button(page,'Desarquivar').click();await button(page,'Fechar').click()
   await expect(page.getByRole('region',{name:'Atividades',exact:true}).getByRole('button',{name:'Teste'})).toBeVisible()
 })
+async function archivePair(page:Page,desktop:DesktopFixture){
+  const first=await make(desktop,'Prazo sugerido'),second=await make(desktop,'Prazo próprio')
+  await page.goto('/')
+  const rows=[]
+  for(const {title,t,days} of [{title:'Prazo sugerido',t:first,days:15},{title:'Prazo próprio',t:second,days:3}]){
+    await button(page,title).click();await panel(page)
+    if(days===3)await page.getByLabel(label).fill(String(days))
+    await button(page,'Arquivar sem memória').click();await expect(button(page,'Desarquivar')).toBeVisible()
+    const archived=desktop.store.sql.prepare('SELECT archived_at,expires_at FROM archived_workspaces WHERE workspace_id=?').get(t.workspaceId!)!
+    const expires=Number(archived.archived_at)+days*86400000
+    expect(archived.expires_at).toBe(expires)
+    rows.push({title,id:t.workspaceId!,expires});await button(page,'Fechar').click()
+  }
+  return rows
+}
+
+async function checkListedDates(page:Page,rows:{title:string;expires:number}[]){
+  await button(page,'Arquivadas').click()
+  const list=page.getByRole('region',{name:'Atividades arquivadas'})
+  for(const row of rows){
+    const item=list.locator('div').filter({has:page.getByRole('button',{name:row.title,exact:true})})
+    const date=item.locator('time')
+    await expect(date).toBeVisible()
+    const formatted=await page.evaluate(value=>new Date(value).toLocaleString('pt-BR'),row.expires)
+    await expect(date).toHaveText(formatted)
+    await expect(date).toHaveAttribute('datetime',new Date(row.expires).toISOString())
+  }
+}
 test('WT26 ARCH-01.23 Arquivadas mostra o vencimento individual',async({page,desktop})=>{
-  await archive(page,desktop);await button(page,'Fechar').click();await button(page,'Arquivadas').click()
-  const iso=new Date(Number(desktop.store.sql.prepare('SELECT expires_at FROM archived_workspaces').get()!.expires_at)).toISOString()
-  await expect(page.getByRole('region',{name:'Atividades arquivadas'}).locator('time')).toHaveAttribute('datetime',iso)
+  await checkListedDates(page,await archivePair(page,desktop))
 })
