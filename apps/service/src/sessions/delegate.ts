@@ -6,6 +6,7 @@ import { initAccess, fileTool, assignedFile, decideAccess } from '../delegations
 import { askTool, forwardTool, pendingTool, questionsFor, initQuestions, recordQuestion, resolveQuestion, pendingQuestion, forwardGuidance } from '../delegations/questions'
 import { assignment, assignmentTools, completeAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
 import { globalTool, globalTools } from '../globals/createWorkspace'
+import { Claude, type ClaudeTransport } from '../providers/claude'
 import { Codex, type ProviderEvent } from '../providers/codex'
 import { Deliveries } from './delivery'
 import type { Store } from '../storage/database'
@@ -13,9 +14,16 @@ import type { Store } from '../storage/database'
 import { allowHistory, archiveConversation, initRestore, previousMessages } from './restore'
 
 export interface ChatSession {
+  provider:'codex'|'claude'
   id: string; workspace: string; conversation: string; cwd: string; title: string
   role: 'principal' | 'additional' | 'global'; parent: string | null; delegation: string | null; thread_id: string | null
 }
+export function sessionProvider(value:unknown):ChatSession['provider'] {
+  if (value==='claude' || value==='codex') return value
+  if (value===undefined) return 'codex'
+  throw Error('Provedor desconhecido')
+}
+type Provider=Codex|Claude
 export function textField(value: unknown, label: string): string {
   if (typeof value !== 'string' || !value.trim()) throw Error(label + ' inválido')
   return value
@@ -31,13 +39,15 @@ export class Chats {
   readonly deliveries: Deliveries
   private locks = new Map<string, Promise<unknown>>()
   private closed = false
-  private connections = new Map<string, Promise<Codex>>()
+  private connections = new Map<string, Promise<Provider>>()
   private questions = new Map<string, ProviderEvent>()
-  constructor(readonly store: Store, private executable?: string) {
+  constructor(readonly store: Store, private executable?: string,private claudeTransport?:ClaudeTransport) {
     store.sql.exec(`CREATE TABLE IF NOT EXISTS chat_sessions (
       id TEXT PRIMARY KEY, workspace TEXT NOT NULL, conversation TEXT NOT NULL UNIQUE, cwd TEXT NOT NULL,
       title TEXT NOT NULL, role TEXT NOT NULL, parent TEXT REFERENCES chat_sessions(id), delegation TEXT UNIQUE, thread_id TEXT
     )`)
+    if (!store.sql.prepare('PRAGMA table_info(chat_sessions)').all().some(col=>col.name==='provider'))
+      store.sql.exec("ALTER TABLE chat_sessions ADD COLUMN provider TEXT NOT NULL DEFAULT 'codex'")
     initQuestions(store)
     initAssignments(store)
     initAccess(store)
@@ -83,12 +93,12 @@ export class Chats {
   }
 
   private create(request: Command, cwd: string, title: string, parent?: ChatSession, workspace?: string, role: ChatSession['role'] = parent ? 'additional' : 'principal') {
-    const session: ChatSession = { id: randomUUID(), workspace: parent?.workspace ?? workspace ?? randomUUID(), conversation: randomUUID(),
+    const session: ChatSession = { provider:sessionProvider(request.payload.provider ?? parent?.provider), id: randomUUID(), workspace: parent?.workspace ?? workspace ?? randomUUID(), conversation: randomUUID(),
       title, cwd, role, parent: parent?.id ?? null, delegation: parent ? request.operationId : null, thread_id: null }
-    this.store.sql.prepare('INSERT INTO chat_sessions VALUES(?,?,?,?,?,?,?,?,?)')
-      .run(session.id, session.workspace, session.conversation, cwd, title, session.role, session.parent, session.delegation, null)
+    this.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,role,parent,delegation,thread_id,provider) VALUES(?,?,?,?,?,?,?,?,?,?)')
+      .run(session.id, session.workspace, session.conversation, cwd, title, session.role, session.parent, session.delegation, null, session.provider)
     const target = this.target(session)
-    this.store.append({ ...request, target }, 'session.opened', { title, cwd, role: session.role })
+    this.store.append({ ...request, target }, 'session.opened', { title, cwd, role: session.role,provider:session.provider })
     return { target }
   }
 
@@ -101,12 +111,12 @@ export class Chats {
     return result
   }
 
-  connect(session: ChatSession): Promise<Codex> {
+  connect(session: ChatSession): Promise<Provider> {
     const current = this.connections.get(session.id)
     if (current) return current
     const target = this.target(session)
     let opened = false
-    const app = new Codex(session.cwd, event => {
+    const receive = (event:ProviderEvent) => {
       if (this.closed) return
       if (this.connections.get(session.id) !== connection) return
       if (event.kind === 'disconnected') {
@@ -118,7 +128,9 @@ export class Chats {
           void this.reconnect(target).catch(()=>{})
         }
       } else if (session.thread_id === event.threadId) this.onEvent(session, app, event)
-    }, this.executable, session.role==='additional')
+    }
+    const app=session.provider==='claude' ? new Claude(session.cwd,receive,session.role==='additional',this.claudeTransport) :
+      new Codex(session.cwd,receive,this.executable,session.role==='additional')
     const hasPrevious = this.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=? LIMIT 1').get(session.id)
     const unused = !!session.thread_id && !this.store.sql.prepare(`SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=?
       AND (kind IN ('chat.message','chat.question','turn.started','turn.completed') OR kind LIKE 'delivery.%') LIMIT 1`).get(session.conversation)
@@ -151,7 +163,7 @@ export class Chats {
 
   allowHistory(request:Command) {return allowHistory(this,request)}
 
-  protected onEvent(session: ChatSession, app: Codex, event: ProviderEvent) {
+  protected onEvent(session: ChatSession, app: Provider, event: ProviderEvent) {
     const target = { ...this.target(session), ...(event.turnId ? {turnId: event.turnId} : {}) }
     const req = command('provider.event', target)
     if (event.kind === 'message') this.store.append(req, 'chat.message', { role: 'assistant', text: event.text })
