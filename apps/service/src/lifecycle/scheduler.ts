@@ -1,6 +1,8 @@
-import type { Command } from '@mirai/contracts'
+import { command, type Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { candidates } from './eligibility'
+import { deleteWorkspace } from './delete'
+import { initDeletion } from './removeActivityDisk'
 import { inspectExpired } from './remove'
 
 const day=86400000
@@ -28,24 +30,33 @@ export function setPolicy(store:Store,req:Command) {
 export class CleanupScheduler {
   private clients=0
   private timer?:ReturnType<typeof setTimeout>
-  constructor(private store:Store) {managers.set(store,this)}
+  constructor(private store:Store) {managers.set(store,this);this.refresh()}
 
   attach() {
     if (++this.clients===1) this.refresh()
     return ()=>{
-      if (!--this.clients) {clearTimeout(this.timer);this.timer=undefined}
+      this.clients--
     }
   }
   refresh() {
-    if (!this.clients) return
     clearTimeout(this.timer)
     this.timer=setTimeout(()=>this.check(),0)
     this.timer.unref()
   }
   private check() {
-    if (!this.clients || !this.store.sql.isOpen) return
+    if (!this.store.sql.isOpen || managers.get(this.store)!==this) return
     let wait=60000
     try {
+      initDeletion(this.store)
+      const archiveRows=this.store.sql.prepare(`SELECT a.workspace_id,a.generation,a.expires_at,d.step FROM archived_workspaces a
+        LEFT JOIN workspace_deletions d ON d.workspace=a.workspace_id WHERE a.expires_at IS NOT NULL OR d.step IS NOT NULL`).all()
+      for(const row of archiveRows){
+        const left=Number(row.expires_at)-Date.now()
+        if(!row.step && left>0){wait=Math.min(wait,left);continue}
+        try{deleteWorkspace(this.store,command('workspace.expire',{environmentId:this.store.environmentId,workspaceId:String(row.workspace_id)},{generation:row.generation}))}
+        catch(error){console.error('Exclusão pendente da atividade',row.workspace_id,String(error))}
+      }
+      if(!this.clients)return
       const {days}=cleanupPolicy(this.store)
       if (days===null) return
       const now=Date.now()

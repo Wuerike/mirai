@@ -477,8 +477,8 @@ T26 → T27
 
 **Done when**:
 
-- [ ] Acordar na inicialização e no próximo vencimento; executar o mesmo fluxo da ação manual. Conservar política anterior das worktrees e arquivos legados sem vencimento. Testar serviço sem cliente, timer atrasado e desarquivamento.
-- [ ] Comprovar 5 critérios identificados acima e passar o gate com testes realmente selecionados.
+- [x] Acordar na inicialização e no próximo vencimento; executar o mesmo fluxo da ação manual. Conservar política anterior das worktrees e arquivos legados sem vencimento. Testar serviço sem cliente, timer atrasado e desarquivamento.
+- [x] Comprovar 5 critérios identificados acima e passar o gate com testes realmente selecionados.
 
 ### T26: Exibir arquivadas, prazo e ações de ciclo de vida
 

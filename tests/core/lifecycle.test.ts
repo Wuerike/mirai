@@ -494,3 +494,53 @@ test('WT24 ARCH-01.04 exclusão manual conclui antes do vencimento',async()=>{
     await expect(dispatch(s.store,req)).rejects.toThrow('excluída')
   }finally{s.close()}
 })
+
+test.each([
+  ['10','remoção manual e por prazo apaga a raiz e checkouts'],
+  ['11','remoção manual e por prazo expurga conversas da atividade'],
+  ['12','clone original conserva arquivos branch e mudanças locais'],
+  ['13','todas as referências de branches mantêm o mesmo commit'],
+  ['17','pendências aceitas permitem exclusão manual e automática'],
+])('WT25 ARCH-01.%s %s',async()=>{
+  for(const automatic of [false,true]){
+    const s=setup()
+    try{
+      const {activity,rows:[tree]}=await trees(s,['API'])
+      const root=chatsFor(s.store).session(activity).cwd,clone=join(s.dir,'API')
+      git(tree.path,'commit','--allow-empty','-qm','não integrado')
+      writeFileSync(join(tree.path,'novo'),'pendência')
+      writeFileSync(join(clone,'base.txt'),'edição local')
+      writeFileSync(join(root,'arquivos'),'conteúdo')
+      const refs=git(clone,'for-each-ref','--format=%(refname) %(objectname)'),branch=git(clone,'branch','--show-current')
+      const preview=await dispatch(s.store,command('archive.preview',activity))
+      expect(preview.issues).toContainEqual(expect.objectContaining({name:'novo'}))
+      const r=await dispatch(s.store,command('workspace.archive',activity,{days:1,token:preview.token}))
+      if(automatic){
+        vi.useFakeTimers();vi.setSystemTime(Number(r.expiresAt)-2)
+        const manager=new CleanupScheduler(s.store)
+        const detach=manager.attach();vi.advanceTimersByTime(1);detach()
+        expect(existsSync(root)).toBe(true)
+        vi.advanceTimersByTime(2)
+      }else await dispatch(s.store,command('workspace.delete',activity,{generation:r.generation}))
+      expect(existsSync(root)).toBe(false);expect(existsSync(tree.path)).toBe(false)
+      expect(s.store.sql.prepare('SELECT id FROM chat_sessions WHERE workspace=?').all(activity.workspaceId!)).toEqual([])
+      expect(s.store.events(0).filter(e=>e.target.workspaceId===activity.workspaceId).map(e=>e.kind)).toEqual(['workspace.deleted'])
+      expect(git(clone,'for-each-ref','--format=%(refname) %(objectname)')).toBe(refs)
+      expect(git(clone,'branch','--show-current')).toBe(branch)
+      expect(readFileSync(join(clone,'base.txt'),'utf8')).toBe('edição local')
+    }finally{vi.useRealTimers();s.close()}
+  }
+})
+test('WT25 serviço iniciado sem cliente exclui vencida e mantém arquivamento legado sem prazo',async()=>{
+  const s=setup()
+  try{
+    const a=await s.create('Vencida'),b=await s.create('Legada')
+    const path=chatsFor(s.store).session(a).cwd,legacy=chatsFor(s.store).session(b).cwd
+    const r=await dispatch(s.store,command('workspace.archive',a,{days:1}))
+    await dispatch(s.store,command('workspace.archive',b))
+    s.store.sql.prepare('UPDATE archived_workspaces SET expires_at=NULL WHERE workspace_id=?').run(b.workspaceId!)
+    s.reopen();vi.useFakeTimers();vi.setSystemTime(Number(r.expiresAt)+day)
+    new CleanupScheduler(s.store);vi.advanceTimersByTime(1)
+    expect(existsSync(path)).toBe(false);expect(existsSync(legacy)).toBe(true)
+  }finally{vi.useRealTimers();s.close()}
+})

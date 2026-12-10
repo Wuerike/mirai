@@ -3,7 +3,7 @@ import { lstatSync, readdirSync, realpathSync, renameSync, rmSync } from 'node:f
 import type { Store } from '../storage/database'
 import { archiveState } from './archive'
 import { checkoutRegistration, localGit, type Candidate } from './eligibility'
-import { openTerminals } from '../environment/terminal'
+import { hasWorkspaceProcess } from '../environment/terminal'
 
 export function initDeletion(store:Store){
   store.sql.exec(`CREATE TABLE IF NOT EXISTS workspace_ownership(workspace TEXT PRIMARY KEY, identity TEXT NOT NULL);
@@ -70,8 +70,7 @@ export function removeActivityDisk(store:Store,id:string,generation:string) {
   if(job && job.generation!==generation)throw Error('Exclusão de outro arquivamento')
   let step=String(job?.step ?? 'inspect')
   if(step==='disk-done')return
-  const active={environmentId:store.environmentId,workspaceId:id}
-  if(openTerminals(store,active).length || store.sql.prepare("SELECT 1 FROM inclusions WHERE workspace_id=? AND state IN ('pending','Preparando')").get(id))
+  if(hasWorkspaceProcess(store,id) || store.sql.prepare("SELECT 1 FROM inclusions WHERE workspace_id=? AND state IN ('pending','Preparando')").get(id))
     throw Error('A atividade ainda tem processos em execução')
   const exists=(name:string)=>!!lstatSync(name,{throwIfNoEntry:false})
   const checkOwner=(name:string)=>{if(identity(name)!==owner.identity)throw Error('A identidade da pasta da atividade mudou')}

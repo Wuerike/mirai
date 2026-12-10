@@ -121,6 +121,10 @@ export function closeTerminals(store:Store) {
   sessions.delete(store)
 }
 
+export function hasWorkspaceProcess(store:Store,id:string){
+  return [...(sessions.get(store)?.values() ?? [])].some(session=>session.target.workspaceId===id && session.exitCode===undefined)
+}
+
 export async function endWorkspaceTerminals(store:Store,id:string) {
   const pool=sessions.get(store)
   if(!pool)return
