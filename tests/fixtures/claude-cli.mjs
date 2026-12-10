@@ -12,6 +12,8 @@ for await (const line of createInterface({input:process.stdin})) {
     send({type:'control_response',response:{request_id:event.request_id,subtype:'success',response:{
       commands:[],agents:[],models:[],output_style:'default',available_output_styles:['default'],account:{},
     }}})
+  } else if(event.type==='control_request' && event.request.subtype==='set_permission_mode') {
+    send({type:'control_response',response:{request_id:event.request_id,subtype:'success',response:{mode:event.request.mode}}})
   } else if(event.type==='user') {
     if(event.session_id!==session) throw Error('Destino de mensagem Claude inválido')
     const text=event.message.content

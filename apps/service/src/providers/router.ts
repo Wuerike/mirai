@@ -12,5 +12,5 @@ export type Provider=Codex|Claude
 
 export function providerFor(provider:ProviderName,cwd:string,receive:(event:ProviderEvent)=>void,restricted:boolean,
   codexExecutable?:string,claudeTransport?:ClaudeTransport,accessMode?:AccessMode):Provider {
-  return provider==='claude' ? new Claude(cwd,receive,restricted,claudeTransport) : new Codex(cwd,receive,codexExecutable,restricted,accessMode)
+  return provider==='claude' ? new Claude(cwd,receive,restricted,claudeTransport,accessMode) : new Codex(cwd,receive,codexExecutable,restricted,accessMode)
 }

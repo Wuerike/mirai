@@ -96,3 +96,48 @@ test('WT2 Codex negocia YOLO no início e na retomada e rejeita resposta diverge
     await expect(a.chats.reconnect(target)).rejects.toThrow(/isolamento|modo/)
   } finally {a.close()}
 })
+
+test('WT3 AGENT-01.07 ambos os provedores preservam arquivo em leitura',async()=>{
+  const a=setup()
+  try {
+    for(const provider of ['codex','claude']) {
+      const {path,target}=await createWorkspace(a.chats,command('workspace.create',environment,{title:provider,provider,accessMode:'read-only',selection:[]}))
+      const file=join(path,'numeros.csv')
+      writeFileSync(file,'numero\n1953\n')
+      expect(await say(a,target,'arquivo '+JSON.stringify({operation:'write',path:'numeros.csv',content:'mudança'}))).toMatch(/Somente leitura/)
+      expect(readFileSync(file,'utf8')).toBe('numero\n1953\n')
+      if (provider==='claude') expect(a.sdk.options.at(-1)).toMatchObject({tools:['Read','Glob','Grep'],permissionMode:'dontAsk',strictMcpConfig:true})
+      else expect(JSON.parse(readFileSync(join(path,a.chats.session(target).thread_id+'.json'),'utf8')).policy).toMatchObject({
+        sandbox:'read-only',config:{mcp_servers:{external:{enabled:false}},features:{shell_tool:false}}})
+    }
+  } finally {a.close()}
+})
+
+test('WT3 AGENT-01.08 os dois provedores reaplicam modo na retomada',async()=>{
+  const a=setup()
+  try {
+    for(const provider of ['claude','codex']) for (const accessMode of ['workspace-write','read-only','full-access']) {
+      const {path,target}=await createWorkspace(a.chats,command('workspace.create',environment,{title:provider+accessMode,provider,accessMode,selection:[]}))
+      const thread=a.chats.session(target).thread_id!
+      await say(a,target,'Primeiro turno')
+      a.restart()
+      await a.chats.reconnect(target)
+      expect(a.chats.session(target).thread_id).toBe(thread)
+      const limited=accessMode!=='full-access'
+      if(provider==='claude') expect(a.sdk.options.at(-1)).toMatchObject({resume:thread,
+        permissionMode:limited?'dontAsk':'bypassPermissions',tools:limited?['Read','Glob','Grep']:{type:'preset',preset:'claude_code'}})
+      else expect(JSON.parse(readFileSync(join(path,thread+'.json'),'utf8')).policy.sandbox).toBe(limited?'read-only':'danger-full-access')
+      const csv='numero\n1953\n', file=join(path,'numeros.csv')
+      await say(a,target,'arquivo '+JSON.stringify({operation:'write',path:'numeros.csv',content:csv}))
+      if(accessMode==='read-only') expect(existsSync(file)).toBe(false)
+      else {
+        expect(readFileSync(file,'utf8')).toBe(csv)
+        expect(JSON.parse(String(await say(a,target,'arquivo '+JSON.stringify({operation:'read',path:'numeros.csv'})))).content).toBe(csv)
+      }
+      if(accessMode==='workspace-write') {
+        await say(a,target,'arquivo '+JSON.stringify({operation:'write',path:'../externo.csv',content:'fora'}))
+        expect(existsSync(join(path,'..','externo.csv'))).toBe(false)
+      }
+    }
+  } finally {a.close()}
+},30000)

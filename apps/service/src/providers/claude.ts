@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { PassThrough } from 'node:stream'
 import type { query, getSessionMessages, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
-import { isRecord, type Data } from '@mirai/contracts'
+import { isRecord, type AccessMode, type Data } from '@mirai/contracts'
 import { nativeTools } from '../environment/native'
 import type { ProviderEvent } from './codex'
 
@@ -15,7 +15,7 @@ export class Claude {
   private closed=false
   private callbacks=new Map<string,(response:{content:{type:'text';text:string}[];isError:boolean})=>void>()
   constructor(private cwd:string,private emit:(e:ProviderEvent)=>void,private restricted:boolean,
-    private sdk?:ClaudeTransport) {}
+    private sdk?:ClaudeTransport, private accessMode:AccessMode='read-only') {}
 
   async open(id?:string, definitions:Data[]=[], instructions?:string) {
     const sdk=await import('@anthropic-ai/claude-agent-sdk')
@@ -35,15 +35,19 @@ export class Claude {
       })
     })
     const environment=nativeTools()
+    const fullAccess=!this.restricted && this.accessMode==='full-access'
+    const mode=fullAccess ? 'bypassPermissions' : 'dontAsk'
     const native=this.restricted ? [] : ['Read','Glob','Grep']
     this.process=this.sdk.query({prompt:this.stream as AsyncIterable<SDKUserMessage>,options:{
       cwd:environment.cwd(this.cwd),...(id ? {resume:id} : {sessionId:this.thread}),systemPrompt:instructions,
-      pathToClaudeCodeExecutable:environment.claude,tools:native,strictMcpConfig:true,settingSources:[],skills:[],
-      settings:{disableAllHooks:true},plugins:[],verbatimPrompts:true,permissionMode:'dontAsk',
+      pathToClaudeCodeExecutable:environment.claude,tools:fullAccess ? {type:'preset',preset:'claude_code'} : native,strictMcpConfig:true,settingSources:[],skills:[],
+      settings:{disableAllHooks:true},plugins:[],verbatimPrompts:true,permissionMode:mode,allowDangerouslySkipPermissions:fullAccess,
       allowedTools:[...native,...tools.map(t=>'mcp__mirai__'+t.name)],
       mcpServers:{mirai:createSdkMcpServer({name:'mirai',tools})},extraArgs:{'replay-user-messages':null},
     }})
     await this.process.initializationResult()
+    const effective=await this.process.setPermissionMode(mode)
+    if (effective?.mode!==mode) throw Error('O Claude não confirmou o modo de acesso solicitado')
     void this.consume(this.process)
     return this.thread
   }

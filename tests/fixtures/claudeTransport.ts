@@ -23,6 +23,10 @@ export function claudeTransport() {
         client=current
         return {} as Awaited<ReturnType<Query['initializationResult']>>
       }
+      stream.setPermissionMode=async mode=>{
+        if(mode!==configuration.permissionMode) throw Error('Modo do processo divergente')
+        return {mode}
+      }
       stream.close=()=>{output.end()}
       void (async()=>{
         if(typeof prompt==='string') throw Error('Esperado streaming de entrada')

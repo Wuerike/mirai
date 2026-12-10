@@ -161,8 +161,8 @@ T26 → T27
 
 **Done when**:
 
-- [ ] Negociar ferramentas coerentes com o papel e o modo. Provar que escrita limitada permite o CSV na raiz, inclusive sem repo, e rejeita destino fora dela.
-- [ ] Comprovar 2 critérios identificados acima e passar o gate com testes realmente selecionados.
+- [x] Negociar ferramentas coerentes com o papel e o modo. Provar que escrita limitada permite o CSV na raiz, inclusive sem repo, e rejeita destino fora dela.
+- [x] Comprovar 2 critérios identificados acima e passar o gate com testes realmente selecionados.
 
 ### T4: Reservar a edição antes do turno delegado
 
