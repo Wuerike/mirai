@@ -319,8 +319,8 @@ T26 → T27
 
 **Done when**:
 
-- [ ] Ampliar o ensaio existente. Observar PID e saída de dois shells, manter uma aba fechada, sair completamente e reabrir. Conferir conjunto, rascunho e terminações; usar marcador gravado uma única vez.
-- [ ] Comprovar 5 critérios identificados acima e passar o gate com testes realmente selecionados.
+- [x] Ampliar o ensaio existente. Observar PID e saída de dois shells, manter uma aba fechada, sair completamente e reabrir. Conferir conjunto, rascunho e terminações; usar marcador gravado uma única vez.
+- [x] Comprovar 5 critérios identificados acima e passar o gate com testes realmente selecionados.
 
 ### T15: Renderizar respostas em Markdown
 
