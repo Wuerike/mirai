@@ -219,6 +219,14 @@ test('TREE-10 só marca pronta após as cópias necessárias',async()=>{
     await expect.poll(()=>f.row(activity,partial.projectId).state).toBe('Falhou')
     expect(readFileSync(join(String(f.row(activity,partial.projectId).path),'primeiro'),'utf8')).toBe('copiado')
     expect(f.store.events(0).filter(e=>e.target.projectId===partial.projectId && e.payload.state==='Pronta')).toEqual([])
+    const checkout = String(f.row(activity,partial.projectId).path)
+    expect(existsSync(join(checkout,'segundo'))).toBe(false)
+    writeFileSync(join(clone,'segundo'),'última cópia obrigatória')
+    await dispatch(f.store,command('worktree.retry',{...activity,projectId:partial.projectId}))
+    await expect.poll(()=>f.row(activity,partial.projectId).state).toBe('Pronta')
+    expect(readFileSync(join(checkout,'primeiro'),'utf8')).toBe('copiado')
+    expect(readFileSync(join(checkout,'segundo'),'utf8')).toBe('última cópia obrigatória')
+    expect(f.store.events(0).filter(e=>e.target.projectId===partial.projectId && e.payload.state==='Pronta')).toHaveLength(1)
   } finally { f.close() }
 })
 
