@@ -333,8 +333,8 @@ T26 → T27
 
 **Done when**:
 
-- [ ] Usar parser GFM, realce e marca-texto em nós de prosa. Conferir semântica, código literal, cópia por bloco e inércia de scripts ou comandos, inclusive em histórico restaurado.
-- [ ] Comprovar 4 critérios identificados acima e passar o gate com testes realmente selecionados.
+- [x] Usar parser GFM, realce e marca-texto em nós de prosa. Conferir semântica, código literal, cópia por bloco e inércia de scripts ou comandos, inclusive em histórico restaurado.
+- [x] Comprovar 4 critérios identificados acima e passar o gate com testes realmente selecionados.
 
 ### T16: Resolver links de arquivo na conversa de origem
 

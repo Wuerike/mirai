@@ -1,4 +1,5 @@
 const paths = {
+  copy:'M8 8h12v13H8zM5 17H3V3h12v2',
   settings: 'M4 7h7m4 0h5M4 17h2m4 0h10M15 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm-5 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
   add: 'M12 5v14M5 12h14',
   folder: 'M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z',

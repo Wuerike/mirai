@@ -176,9 +176,9 @@ legend { color: var(--muted); padding: 0 5px; font-size: 12px; }
 .messages { width: min(100%, 800px); margin-inline: auto; padding: 22px clamp(16px,3vw,40px); }
 .messages[role=log] { flex: 1; display: flex; flex-direction: column; gap: 24px; }
 .messages article { font-size: 15px; line-height: 1.65; }
-.messages strong { display: block; margin-bottom: 5px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.messages article > strong { display: block; margin-bottom: 5px; font-size: 12px; color: var(--muted); font-weight: 600; }
 .messages .user-message { align-self: end; max-width: 88%; padding: 10px 15px; border-radius: 10px 10px 3px 10px; background: #262c2e; }
-.messages .agent-message strong { color: var(--accent); }
+.messages .agent-message > strong { color: var(--accent); }
 .chat-start { text-align: center; margin: auto; color: var(--muted); }
 .chat-symbol { width: 46px; height: 46px; margin: 0 auto 15px; display: grid; place-items: center; border: 1px solid #3a4640; border-radius: 12px; color: var(--accent); background: #202824; }
 .chat-symbol .icon { width: 23px; height: 23px; }
@@ -254,3 +254,21 @@ legend { color: var(--muted); padding: 0 5px; font-size: 12px; }
 
 .workspace-terminals > div { display:flex; align-items:center; justify-content:space-between; gap:4px }
 .workspace-terminals > div > button:first-child { display:flex; align-items:center; gap:7px }
+
+.chat-markdown { overflow-wrap:anywhere; white-space:normal }
+.chat-markdown :is(p,ul,ol,blockquote,pre,table) { margin: .55em 0 }
+.chat-markdown :first-child { margin-top:0 }
+.chat-markdown :last-child { margin-bottom:0 }
+.chat-markdown mark { background:#514521; color:#ffecab; border-radius:2px; padding:0 .1em }
+.chat-markdown blockquote { border-inline-start:3px solid var(--accent); padding-inline-start:.8em }
+.chat-markdown table { border-collapse:collapse; display:block; overflow:auto }
+.chat-markdown :is(td,th) { padding:.25em .65em; border:1px solid var(--border) }
+.chat-markdown code { font-family:var(--mono); font-size:.94em }
+.code-block { margin:10px 0; border:1px solid var(--border); border-radius:6px; overflow:hidden; background:#15191b }
+.code-controls { display:flex; align-items:center; gap:3px; padding:2px 7px; background:var(--raised); font:12px var(--mono) }
+.code-controls > span { margin-right:auto }
+.code-block pre { padding:11px; overflow:auto; white-space:pre; margin:0 }
+.code-block .hljs-keyword,.code-block .hljs-selector-tag { color:#d2a6f3 }
+.code-block .hljs-string,.code-block .hljs-attr { color:#a8d8a0 }
+.code-block .hljs-number,.code-block .hljs-literal { color:#e7ba87 }
+.code-block .hljs-comment { color:#99a5a3 }
