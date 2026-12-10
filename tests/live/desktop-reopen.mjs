@@ -80,9 +80,16 @@ try{
   assert.deepEqual(terminals.map(t=>[t.id,t.pid]),[hidden,visible].map(t=>[t.id,t.pid]))
   console.log('PASS WT14 TABS-01.14 reconexão chega ao PID original sem repetir comando')
   for(const t of terminals)await request('terminal.close',{id:t.id})
+  await expect.poll(()=>terminals.every(t=>{
+    try{process.kill(t.pid,0);return false}
+    catch(error){if(error.code!=='ESRCH')throw error;return true}
+  })).toBe(true)
+  assert.equal((await request('system.info')).pid,pid)
   console.log('Electron reabriu a janela isolada e reencontrou o mesmo serviço.')
 } finally {
   if(app && app.process().exitCode===null)await app.close()
-  if(pid)process.kill(pid)
+  if(pid){
+    try{process.kill(pid)}catch(error){if(error.code!=='ESRCH')throw error}
+  }
   rmSync(profile,{recursive:true,force:true})
 }
