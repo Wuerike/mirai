@@ -228,7 +228,7 @@ Cada ID corresponde ao critério numerado na história indicada. P1 identifica o
 | PROJ-01 | Projetos e grupos | 1 | In Tasks |
 | PROJ-02 | Projetos e grupos | 2 | In Tasks |
 | PROJ-03 | Projetos e grupos | 3 | In Tasks |
-| PROJ-04 | Projetos e grupos | 4 | In Tasks |
+| PROJ-04 | Projetos e grupos | 4 | Implementado e verificado localmente |
 | WS-01 | Atividades, arquivos e retomada | 1 | In Tasks |
 | WS-02 | Atividades, arquivos e retomada | 2 | In Tasks |
 | WS-03 | Atividades, arquivos e retomada | 3 | In Tasks |

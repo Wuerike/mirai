@@ -5,6 +5,8 @@ import { Chats } from './sessions/delegate'
 
 import { catalog, saveProject } from './projects/catalog'
 
+import { groups, saveGroup, applyGroup } from './projects/groups'
+
 const sessions = new WeakMap<Store, Chats>()
 export function chatsFor(store: Store) {
   let chats = sessions.get(store)
@@ -15,7 +17,9 @@ export function chatsFor(store: Store) {
 export async function dispatch(store: Store, request: Command): Promise<Data> {
   store.checkTarget(request)
   switch (request.action) {
-    case 'catalog.list': return catalog(store)
+    case 'catalog.list': return { ...catalog(store), groups: groups(store) }
+    case 'group.save': return saveGroup(store, request)
+    case 'group.apply': return applyGroup(store, request)
     case 'project.save': return saveProject(store, request)
     case 'delivery.decide': return chatsFor(store).deliveries.decide(request)
     case 'chat.open': return chatsFor(store).open(request)

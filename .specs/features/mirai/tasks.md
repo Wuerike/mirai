@@ -400,8 +400,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Editar o grupo após a primeira seleção e demonstrar cópias independentes com a composição de cada momento.
-- [ ] Passa pelo menos um teste específico deste componente, incluindo PROJ-04.
+- [x] Editar o grupo após a primeira seleção e demonstrar cópias independentes com a composição de cada momento.
+- [x] Passa pelo menos um teste específico deste componente, incluindo PROJ-04.
 
 ### T15: Editar o cadastro na interface
 
