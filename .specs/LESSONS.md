@@ -98,6 +98,66 @@ Seen once or not yet corroborated. Tracked, not trusted.
 - evidence: C72 (limpeza)
 - last seen: 2026-12-10T08:13:11Z
 
+### L-015 - Verifique os caminhos que o índice Git omite antes de autorizar a exclusão de uma worktree.
+- signal: `ac_gap` · recurrence: 1 feature(s) · scope: `arquivamento` · harmful: 0
+- features: area-de-trabalho
+- evidence: F1, C22 (arquivamento)
+- last seen: 2026-12-10T16:37:15Z
+
+### L-016 - Teste delimitadores de destaque com sinais de igualdade e com elementos de ênfase no interior da frase.
+- signal: `ac_gap` · recurrence: 1 feature(s) · scope: `chat` · harmful: 0
+- features: area-de-trabalho
+- evidence: F2, C60 (chat)
+- last seen: 2026-12-10T16:37:15Z
+
+### L-017 - Verifique criação e substituição do mesmo arquivo por meio do contrato público de edição de cada adaptador.
+- signal: `weak_test` · recurrence: 1 feature(s) · scope: `provedores` · harmful: 0
+- features: area-de-trabalho
+- evidence: F3, C6 (provedores)
+- last seen: 2026-12-10T16:37:15Z
+
+### L-018 - Atravesse o prazo antigo com um relógio controlado e confira os vencimentos individuais após restaurar ou reprogramar.
+- signal: `weak_test` · recurrence: 1 feature(s) · scope: `arquivamento` · harmful: 0
+- features: area-de-trabalho
+- evidence: F4, C9 (arquivamento)
+- last seen: 2026-12-10T16:37:15Z
+
+### L-019 - Prepare duas faixas distintas antes de conferir ordem, seleção e conteúdo ao alternar atividades.
+- signal: `weak_test` · recurrence: 1 feature(s) · scope: `abas` · harmful: 0
+- features: area-de-trabalho
+- evidence: F5, C32 (abas)
+- last seen: 2026-12-10T16:37:16Z
+
+### L-020 - Envie um comando pelo terminal reaberto para conferir a identidade do processo e teste o isolamento com uma atividade vizinha.
+- signal: `weak_test` · recurrence: 1 feature(s) · scope: `terminais` · harmful: 0
+- features: area-de-trabalho
+- evidence: F6, C37 (terminais)
+- last seen: 2026-12-10T16:37:16Z
+
+### L-021 - Use um efeito persistente em pasta temporária para detectar se renderizar uma mensagem chegou a executar um comando.
+- signal: `weak_test` · recurrence: 1 feature(s) · scope: `chat` · harmful: 0
+- features: area-de-trabalho
+- evidence: F7, C64 (chat)
+- last seen: 2026-12-10T16:37:16Z
+
+### L-022 - Abra um shell na mesma pasta antes de verificar se a revisão de outro comando cria um processo distinto.
+- signal: `weak_test` · recurrence: 1 feature(s) · scope: `terminais` · harmful: 0
+- features: area-de-trabalho
+- evidence: F8, C67 (terminais)
+- last seen: 2026-12-10T16:37:16Z
+
+### L-023 - Selecione o segundo de dois ambientes e confira em qual serviço as consultas e a gravação ocorreram.
+- signal: `weak_test` · recurrence: 1 feature(s) · scope: `catálogo` · harmful: 0
+- features: area-de-trabalho
+- evidence: F9, C69 (catálogo)
+- last seen: 2026-12-10T16:37:16Z
+
+### L-024 - Use referências de origem diferentes do padrão e confira origem e destino após cancelar ou confirmar a criação.
+- signal: `weak_test` · recurrence: 1 feature(s) · scope: `atividades` · harmful: 0
+- features: area-de-trabalho
+- evidence: F10, C74 (atividades)
+- last seen: 2026-12-10T16:37:16Z
+
 ## Quarantined (failed when applied - ignore)
 
 A confirmed lesson that recurred alongside failure. Kept for the maintainer to review.

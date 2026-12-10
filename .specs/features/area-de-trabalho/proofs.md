@@ -1,9 +1,9 @@
 # area-de-trabalho proofs
 
-**HEAD**: 31b4d8a
+**HEAD**: 8700c8d
 **Tree**: clean
 **Shell**: /bin/sh
-**Result**: 75 pass, 5 fail
+**Result**: 81 pass, 0 fail
 
 | Check | Proof | Result |
 | --- | --- | --- |
@@ -13,6 +13,7 @@
 | C4 | `run ui / ✓ WT5 AGENT-01.04 configurações oferecem os três modos` | pass |
 | C5 | `run ui / ✓ WT5 AGENT-01.05 criação direta permite substituir a preferência` | pass |
 | C6 | `run live / PASS WT6 AGENT-01.06 Codex escreve e relê CSV sem projeto` | pass |
+| C6 | `run core / ✓ WT3 AGENT-01.06 contrato da principal Claude cria relê e modifica CSV sem projetos` | pass |
 | C7 | `run core / ✓ WT3 AGENT-01.07 ambos os provedores preservam arquivo em leitura` | pass |
 | C8 | `run core / ✓ WT3 AGENT-01.08 os dois provedores reaplicam modo na retomada` | pass |
 | C9 | `run core / ✓ WT22 ARCH-01.01 vencimento parte do instante do arquivamento` | pass |
@@ -59,11 +60,11 @@
 | C50 | `run ui / ✓ WT10 TABS-01.19 rascunho permanece ao trocar de aba e atividade` | pass |
 | C51 | `run ui / ✓ WT9 TABS-01.20 seletor abre ou foca sem perder abas irmãs` | pass |
 | C52 | `run ui / ✓ WT9 TABS-01.21 mais continua disponível na faixa vazia` | pass |
-| C53 | `browser captures/01-nova-atividade.running.png` | **not judged** (screens.md) |
-| C54 | `browser captures/02-projetos-e-grupos.running.png` | **not judged** (screens.md) |
-| C55 | `browser captures/03-conversa-atividade-teste-2.running.png` | **not judged** (screens.md) |
-| C56 | `browser captures/04-arquivo-csv-atividade-teste-2.running.png` | **not judged** (screens.md) |
-| C57 | `browser captures/05-sessão-global.running.png` | **not judged** (screens.md) |
+| C53 | `browser captures/01-nova-atividade.running.png` | pass |
+| C54 | `browser captures/02-projetos-e-grupos.running.png` | pass |
+| C55 | `browser captures/03-conversa-atividade-teste-2.running.png` | pass |
+| C56 | `browser captures/04-arquivo-csv-atividade-teste-2.running.png` | pass |
+| C57 | `browser captures/05-sessão-global.running.png` | pass |
 | C58 | `run ui / ✓ WT11 HEAD-01.06 cabeçalho textual omite ícone variável e caminhos internos` | pass |
 | C59 | `run ui / ✓ WT15 CHAT-01.01 Markdown renderiza a semântica dos sete formatos` | pass |
 | C60 | `run ui / ✓ WT15 CHAT-01.02 frase entre marcas ganha destaque` | pass |
@@ -94,48 +95,48 @@
 
 ```
 
-  ✓  87 tests/ui/workspace.spec.ts:45:1 › WS-06 usa só a seleção e as referências confirmadas (2.3s)
-  ✓  88 tests/ui/workspace.spec.ts:65:1 › retoma a adicional selecionada e abre uma principal limpa depois do reset (2.6s)
-  ✓  89 tests/ui/worktrees.spec.ts:33:1 › WS-08 acrescenta repo mantendo notas e conversas (1.8s)
-  ✓  90 tests/ui/worktrees.spec.ts:65:1 › TREE-05 pede escolha explícita para usar commit local (1.8s)
-  ✓  91 tests/ui/worktrees.spec.ts:90:1 › TREE-06 oferece nova tentativa sem referência local (1.2s)
-  ✓  92 tests/ui/worktrees.spec.ts:104:1 › TREE-12 mantém pronto utilizável ao lado da falha (1.8s)
+  ✓  87 tests/ui/workspace.spec.ts:45:1 › WS-06 usa só a seleção e as referências confirmadas (2.5s)
+  ✓  88 tests/ui/workspace.spec.ts:65:1 › retoma a adicional selecionada e abre uma principal limpa depois do reset (2.5s)
+  ✓  89 tests/ui/worktrees.spec.ts:33:1 › WS-08 acrescenta repo mantendo notas e conversas (1.9s)
+  ✓  90 tests/ui/worktrees.spec.ts:65:1 › TREE-05 pede escolha explícita para usar commit local (2.1s)
+  ✓  91 tests/ui/worktrees.spec.ts:90:1 › TREE-06 oferece nova tentativa sem referência local (1.3s)
+  ✓  92 tests/ui/worktrees.spec.ts:104:1 › TREE-12 mantém pronto utilizável ao lado da falha (1.9s)
   ✓  93 tests/ui/worktrees.spec.ts:138:1 › TREE-13 exibe referência e commit fixado (1.2s)
-  ✓  94 tests/ui/worktrees.spec.ts:150:1 › WS-09 abre o arquivo escolhido com caminho visível (2.0s)
+  ✓  94 tests/ui/worktrees.spec.ts:150:1 › WS-09 abre o arquivo escolhido com caminho visível (1.8s)
 
-  94 passed (2.8m)
-[WebServer] (node:538099) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+  94 passed (3.1m)
+[WebServer] (node:585515) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
 [WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
-(node:538124) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(node:585542) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
 (Use `node --trace-warnings ...` to show where the warning was created)
 ```
 
 `Run core` - exit 0
 
 ```
- ✓ tests/core/lifecycle.test.ts > WT24 ARCH-01.04 exclusão manual conclui antes do vencimento 871ms
- ✓ tests/core/file-links.test.ts > WT16 normaliza caminhos Windows e WSL no ambiente da sessão 2ms
- ✓ tests/core/lifecycle.test.ts > WT25 ARCH-01.10 remoção manual e por prazo apaga a raiz e checkouts 1413ms
- ✓ tests/core/workspace-terminals.test.ts > WT12 TABS-01.07 encerrar terminal finaliza somente o PID escolhido 21ms
- ✓ tests/core/platforms.test.ts > matriz distingue Linux nativo, WSLg, alvo ausente e erro observado 1ms
- ✓ tests/core/lifecycle.test.ts > WT25 ARCH-01.11 remoção manual e por prazo expurga conversas da atividade 900ms
- ✓ tests/core/lifecycle.test.ts > WT25 ARCH-01.12 clone original conserva arquivos branch e mudanças locais 833ms
- ✓ tests/core/lifecycle.test.ts > WT25 ARCH-01.13 todas as referências de branches mantêm o mesmo commit 844ms
- ✓ tests/core/lifecycle.test.ts > WT25 ARCH-01.17 pendências aceitas permitem exclusão manual e automática 954ms
- ✓ tests/core/lifecycle.test.ts > WT25 serviço iniciado sem cliente exclui vencida e mantém arquivamento legado sem prazo 203ms
+ ✓ tests/core/workspace-tabs.test.ts > WT7 recusa revisão obsoleta, destinos estrangeiros e seleção inválida sem perder abas 7ms
+ ✓ tests/core/packaging.test.ts > pacote Windows inclui Node e módulos nativos para o serviço e a distribuição Linux 3ms
+ ✓ tests/core/lifecycle.test.ts > WT25 ARCH-01.10 remoção manual e por prazo apaga a raiz e checkouts 1223ms
+ ✓ tests/core/platforms.test.ts > matriz distingue Linux nativo, WSLg, alvo ausente e erro observado 2ms
+ ✓ tests/core/lifecycle.test.ts > WT25 ARCH-01.11 remoção manual e por prazo expurga conversas da atividade 1097ms
+ ✓ tests/core/workspace-terminals.test.ts > WT12 TABS-01.07 encerrar terminal finaliza somente o PID escolhido 41ms
+ ✓ tests/core/lifecycle.test.ts > WT25 ARCH-01.12 clone original conserva arquivos branch e mudanças locais 1287ms
+ ✓ tests/core/lifecycle.test.ts > WT25 ARCH-01.13 todas as referências de branches mantêm o mesmo commit 1568ms
+ ✓ tests/core/lifecycle.test.ts > WT25 ARCH-01.17 pendências aceitas permitem exclusão manual e automática 1785ms
+ ✓ tests/core/lifecycle.test.ts > WT25 serviço iniciado sem cliente exclui vencida e mantém arquivamento legado sem prazo 316ms
 
  Test Files  32 passed (32)
-      Tests  103 passed (103)
-   Start at  13:04:57
-   Duration  28.73s (transform 17.90s, setup 0ms, collect 104.55s, tests 54.56s, environment 8ms, prepare 60.50s)
+      Tests  105 passed (105)
+   Start at  13:35:01
+   Duration  35.40s (transform 18.37s, setup 0ms, collect 127.12s, tests 63.55s, environment 7ms, prepare 71.62s)
 ```
 
 `Run live` - exit 0
 
 ```
-../../dist/ui/assets/TerminalView-DlJ1mEwN.js   332.66 kB │ gzip:  84.39 kB
-../../dist/ui/assets/index-BBbtyRPp.js          638.34 kB │ gzip: 195.08 kB
-✓ built in 8.23s
+../../dist/ui/assets/TerminalView-Bn-HCMqO.js   332.66 kB │ gzip:  84.39 kB
+../../dist/ui/assets/index-B-0uxEkz.js          638.55 kB │ gzip: 195.17 kB
+✓ built in 9.68s
 
 > mirai@0.1.0 test:live
 > node tests/live/run.mjs agent-files
