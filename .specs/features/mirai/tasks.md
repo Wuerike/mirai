@@ -5,7 +5,7 @@
 Implementar com a skill `tlc-spec-driven`, em sequência, com um commit por tarefa incluindo os seus testes. Os locais abaixo identificam o componente principal. Cada tarefa inclui ligar o componente ao ponto de entrada usado pela pessoa, ajustar os contratos necessários e verificar o resultado pelo caminho de produção.
 
 **Design**: [Arquitetura do Mirai](design.md)
-**Status**: Approved
+**Status**: In Progress
 **Approved**: 2026-12-10 - user: "aprovo, com subagentes"
 **Build**: `(test -f package.json && npm run check) || (test ! -e package.json && test ! -d apps && test ! -d packages && test -z "$(git log -1 --format=%H -- package.json)" && git diff --check)`
 **Run core**: `npm run test:core -- --reporter=verbose`
@@ -207,8 +207,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Uma instalação reproduzível compila os três pontos de entrada, executa lint e typecheck e descobre os testes de fumaça do serviço e da interface.
-- [ ] Passam pelo menos 2 testes específicos deste componente.
+- [x] Uma instalação reproduzível compila os três pontos de entrada, executa lint e typecheck e descobre os testes de fumaça do serviço e da interface.
+- [x] Passam pelo menos 2 testes específicos deste componente.
 
 ### T2: Definir o protocolo local
 
@@ -1160,5 +1160,5 @@ Proof: run core | ✓ LIFE-14 retoma limpeza sem repetir a remoção
 ## Handoff
 
 **Settled mid-build:** Execução sequencial autorizada em lotes. As decisões de produto e arquitetura constam no [contexto](context.md).
-**Dispatched:** Nenhum.
+**Dispatched:** base T1–T7 @ 6f903d7 (em execução).
 **Walked:** Percursos ainda pendentes. Registrar os cenários observados por ambiente e provedor.
