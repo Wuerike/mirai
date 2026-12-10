@@ -584,8 +584,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Criar e abrir arquivos pela árvore. Exibir na área central o conteúdo e o caminho do item escolhido com dois arquivos homônimos.
-- [ ] Passa pelo menos um teste específico deste componente, incluindo WS-09.
+- [x] Criar e abrir arquivos pela árvore. Exibir na área central o conteúdo e o caminho do item escolhido com dois arquivos homônimos.
+- [x] Passa pelo menos um teste específico deste componente, incluindo WS-09.
 
 ### T28: Ler diffs do checkout selecionado
 

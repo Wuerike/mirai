@@ -108,3 +108,34 @@ test('TREE-13 exibe referência e commit fixado',async({page,desktop})=>{
   await expect(item).toContainText('origin/main')
   await expect(item.locator('dt', {hasText:'Commit fixado'}).locator('+ dd')).toHaveText(base)
 })
+
+test('WS-09 abre o arquivo escolhido com caminho visível', async ({page,desktop}) => {
+  const app = await repo(desktop, 'Aplicação', 'online')
+  const activity = await openActivity(page,desktop,[app])
+  const project = row(page,'Aplicação')
+  await expect(project).toContainText('Pronta')
+  await project.getByText('Detalhes do checkout').click()
+  const checkout = await project.locator('dt', {hasText:'Caminho do checkout'}).locator('+ dd').innerText()
+  for (const [location, path, content] of [
+    ['Arquivos da atividade', activity.path, 'resultado'],
+    ['Arquivos de Aplicação', checkout, 'código'],
+  ]) {
+    await page.getByRole('button', {name:location, exact:true}).click()
+    const tree = page.getByRole('region', {name:location, exact:true})
+    await tree.getByRole('button', {name:'Novo arquivo'}).click()
+    await tree.getByRole('textbox', {name:'Nome do arquivo'}).fill('notas.md')
+    await tree.getByRole('button', {name:'Criar',exact:true}).click()
+    await expect(page.getByRole('main').getByText(join(path,'notas.md'), {exact:true})).toBeVisible()
+    await page.getByLabel('Conteúdo do arquivo').fill(content)
+    await page.getByRole('button', {name:'Salvar arquivo'}).click()
+    await expect.poll(() => readFileSync(join(path,'notas.md'), 'utf8')).toBe(content)
+  }
+  for (const [location,path,content] of [
+    ['Arquivos da atividade', activity.path, 'resultado'],
+    ['Arquivos de Aplicação', checkout, 'código'],
+  ]) {
+    await page.getByRole('region', {name:location, exact:true}).getByRole('button',{name:'notas.md',exact:true}).click()
+    await expect(page.getByLabel('Conteúdo do arquivo')).toHaveValue(content)
+    await expect(page.getByRole('main').getByText(join(path,'notas.md'), {exact:true})).toBeVisible()
+  }
+})

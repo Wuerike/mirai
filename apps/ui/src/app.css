@@ -56,3 +56,8 @@ main button:disabled { opacity: .55; cursor: default; }
 .workspace-projects fieldset { min-width: 0; border: 1px solid #48514c; border-radius: 5px; }
 .workspace-projects label { display: block; margin: 4px 0; }
 .workspace-projects input:not([type="checkbox"]), .workspace-projects select { width: 100%; }
+.file-browser section { margin: 0 0 12px 10px; padding-left: 8px; border-left: 1px solid #425349; }
+.file-browser section button { font-size: 13px; padding: 5px 8px; overflow-wrap: anywhere; }
+.file-editor { display: grid; gap: 12px; padding: 20px 32px; }
+.file-editor textarea { min-height: 48vh; font-family: monospace; tab-size: 4; line-height: 1.5; }
+.file-view .path { overflow-wrap: anywhere; }

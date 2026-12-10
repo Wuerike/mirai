@@ -5,11 +5,13 @@ import { command, type Event, type Target } from '@mirai/contracts'
 import { Catalog } from './projects/Catalog'
 import { WorkspaceForm, WorkspaceDetails, projectActivities } from './workspaces/WorkspaceForm'
 import { WorkspaceProjects } from './worktrees/ProjectRow'
+import { FileView, type OpenFile } from './files/FileView'
 import './app.css'
 
 export function App() {
   const { environments, loading } = useEnvironments()
   const [selected, select] = useState<string>()
+  const [document, setDocument] = useState<OpenFile>()
   const [opening, setOpening] = useState(false)
   const [panel, setPanel] = useState<'catalog'|'activity'>()
   const [environment, setEnvironment] = useState('')
@@ -20,11 +22,12 @@ export function App() {
     .sort((a,b)=>Number(b.payload.time)-Number(a.payload.time) || b.sequence-a.sequence)[0],[environments])
   const current = sessions.find(session => session.key === (selected ?? (restored && sessionKey(restored.target)))) ?? sessions[0]
   function navigate(target:Target) {
-    select(sessionKey(target));setPanel(undefined);setOpening(false)
+    setDocument(undefined);select(sessionKey(target));setPanel(undefined);setOpening(false)
     if (target.conversationId) void window.mirai!.command(command('navigation.select',target)).catch(err=>console.error(String(err)))
   }
   const activities = useMemo(()=>environments.flatMap(env=>projectActivities(env.events)),[environments])
   const activity = activities.find(a=>a.id===current?.target.workspaceId && a.target.environmentId===current.target.environmentId)
+  const activeDocument = document?.target.workspaceId===activity?.id && document?.target.environmentId===activity?.target.environmentId ? document : undefined
   const visibleSessions = activity ? sessions.filter(s=>s.target.workspaceId===activity.id && s.target.environmentId===activity.target.environmentId) : sessions
   const connected = environments.some(env => env.connected)
   const waiting = loading || environments.some(env => env.connected === undefined)
@@ -46,7 +49,7 @@ export function App() {
         {activities.length>0 && <h2>Atividades</h2>}
         {activities.map(a=><button type="button" key={sessionKey(a.target)}
           onClick={()=>navigate(a.target)}>{a.title}</button>)}
-        {activity && !panel && !opening && <WorkspaceProjects key={sessionKey(activity.target)} activity={activity}
+        {activity && !panel && !opening && <WorkspaceProjects key={sessionKey(activity.target)} activity={activity} onFile={setDocument}
           revision={currentEnv?.events.findLast(e=>e.target.workspaceId===activity.id && e.kind.startsWith('worktree.'))?.sequence ?? 0}/>}
         <h2>Conversas</h2>
         {visibleSessions.map(session => <button type="button" key={session.key}
@@ -72,7 +75,7 @@ export function App() {
         {panel === 'catalog' ? <Catalog key={chosen.id} environmentId={chosen.id} label={chosen.label}/> :
           <WorkspaceForm key={chosen.id} environmentId={chosen.id} activities={activities.filter(a=>a.target.environmentId===chosen.id)}
             onOpen={navigate}/>}
-      </> : current && !opening ? <>
+      </> : activeDocument && !opening ? <FileView key={JSON.stringify(activeDocument)} file={activeDocument}/> : current && !opening ? <>
         <header className="conversation-header">
           <div className="path">{currentEnv?.label}{(current.cwd || current.target.workspaceId) && ` / ${current.cwd || current.target.workspaceId}`}</div>
           {activity && <WorkspaceDetails key={activity.id} activity={activity}/>}
