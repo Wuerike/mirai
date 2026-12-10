@@ -13,6 +13,7 @@ export function chatsFor(store: Store) {
 export async function dispatch(store: Store, request: Command): Promise<Data> {
   store.checkTarget(request)
   switch (request.action) {
+    case 'delivery.decide': return chatsFor(store).deliveries.decide(request)
     case 'chat.open': return chatsFor(store).open(request)
     case 'chat.send': return chatsFor(store).send(request)
     case 'system.info':

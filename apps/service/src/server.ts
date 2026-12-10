@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline'
 import { DatabaseSync } from 'node:sqlite'
 import { command, failure, parseCommand, PROTOCOL_VERSION, success } from '@mirai/contracts'
 import { discover } from './client'
-import { dispatch } from './commands'
+import { chatsFor, dispatch } from './commands'
 import { Store } from './storage/database'
 
 function serveClient(socket: Socket, store: Store, token: string) {
@@ -38,6 +38,7 @@ export async function serve(environmentId: string, dataDir: string) {
     const existing = await discover(dataDir)
     if (existing) { existing.destroy(); return }
     const store = new Store(join(dataDir, 'mirai.sqlite'), environmentId)
+    void chatsFor(store).deliveries.flush(true)
     const token = randomUUID()
     const socketName = 'mirai-' + randomUUID()
     const path = process.platform === 'win32' ? '\\\\.\\pipe\\' + socketName : join(tmpdir(), socketName + '.sock')

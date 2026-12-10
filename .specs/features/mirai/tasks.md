@@ -333,8 +333,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Perder a confirmação antes e depois da entrega, reiniciar o serviço e conferir os turnos no destino. Com evidência, recuperar o resultado uma vez. Sem evidência, suspender o reenvio.
-- [ ] Passam pelo menos 3 testes específicos deste componente, incluindo CHAT-03, CHAT-04, CHAT-05.
+- [x] Perder a confirmação antes e depois da entrega, reiniciar o serviço e conferir os turnos no destino. Com evidência, recuperar o resultado uma vez. Sem evidência, suspender o reenvio.
+- [x] Passam pelo menos 3 testes específicos deste componente, incluindo CHAT-03, CHAT-04, CHAT-05.
 
 ### T11: Operar os dois chats na interface
 

@@ -3,6 +3,7 @@ import { isAbsolute } from 'node:path'
 import { realpathSync, statSync } from 'node:fs'
 import { command, type Command, type Data, type Target } from '@mirai/contracts'
 import { Codex, type ProviderEvent } from '../providers/codex'
+import { Deliveries } from './delivery'
 import type { Store } from '../storage/database'
 
 export interface ChatSession {
@@ -19,7 +20,12 @@ const delegateTool = { type: 'function', name: 'mirai_delegate', description: 'D
     title: { type: 'string' }, instruction: { type: 'string' },
   } } }
 
+const finishTool = { type: 'function', name: 'mirai_result', description: 'Complete this delegation and deliver its final result to the primary chat.',
+  inputSchema: { type: 'object', additionalProperties: false, required: ['result'], properties: { result: { type: 'string' } } } }
+
 export class Chats {
+  readonly deliveries: Deliveries
+  private locks = new Map<string, Promise<unknown>>()
   private closed = false
   private connections = new Map<string, Promise<Codex>>()
   private questions = new Map<string, ProviderEvent>()
@@ -28,6 +34,20 @@ export class Chats {
       id TEXT PRIMARY KEY, workspace TEXT NOT NULL, conversation TEXT NOT NULL UNIQUE, cwd TEXT NOT NULL,
       title TEXT NOT NULL, role TEXT NOT NULL, parent TEXT REFERENCES chat_sessions(id), delegation TEXT UNIQUE, thread_id TEXT
     )`)
+    this.deliveries = new Deliveries(store, (target, action) => this.serial(target, async () => {
+      const session = this.session(target)
+      const app = await this.connect(session)
+      const thread = this.session(target).thread_id!
+      return action({ history: () => app.history(thread), send: (text, id) => app.send(thread, text, id) })
+    }))
+  }
+
+  private async serial<T>(target: Target, run: () => Promise<T>): Promise<T> {
+    const key = target.sessionId!
+    const previous = this.locks.get(key) ?? Promise.resolve()
+    const current = previous.then(run, run)
+    this.locks.set(key, current)
+    try { return await current } finally { if (this.locks.get(key) === current) this.locks.delete(key) }
   }
 
   target(session: ChatSession): Target {
@@ -73,8 +93,8 @@ export class Chats {
         this.store.append(command('provider.disconnect', target), 'provider.disconnected', { text: event.text })
       } else if (session.thread_id === event.threadId) this.onEvent(session, app, event)
     }, this.executable)
-    const connection = app.open(session.thread_id ?? undefined, session.parent ? [] : [delegateTool],
-      session.parent ? 'Use this chat for the delegated task. Ask the person directly here if needed.' :
+    const connection = app.open(session.thread_id ?? undefined, session.parent ? [finishTool] : [delegateTool],
+      session.parent ? 'Use this chat for the delegated task. Ask the person directly here if needed. Once the task is complete, call mirai_result with the final result exactly once.' :
         'You are the primary chat. Whenever asked to delegate, call mirai_delegate. End that turn after dispatch. A later turn brings the result.')
       .then(thread => {
         session.thread_id = thread
@@ -91,6 +111,7 @@ export class Chats {
     if (event.kind === 'message') this.store.append(req, 'chat.message', { role: 'assistant', text: event.text })
     if (event.kind === 'started' || event.kind === 'completed') this.store.append(req, 'turn.' + event.kind,
       { status: event.status, text: event.text })
+    if (event.kind === 'completed' && session.role === 'principal') void this.deliveries.flush()
     if (event.kind === 'compacted') this.store.append(req, 'thread.compacted', {})
     if (event.kind === 'question') {
       this.questions.set(session.id, event)
@@ -106,6 +127,13 @@ export class Chats {
 
   protected async tool(origin: ChatSession, event: ProviderEvent): Promise<string> {
     const args = event.args ?? {}
+    if (origin.parent && event.tool === 'mirai_result') {
+      const parent = this.store.sql.prepare('SELECT * FROM chat_sessions WHERE id=? AND workspace=?').get(origin.parent, origin.workspace) as unknown as ChatSession
+      if (!parent || parent.role !== 'principal' || Object.keys(args).some(k => k !== 'result')) throw Error('Destino do resultado inválido')
+      this.deliveries.queue(this.target(origin), this.target(parent), textField(args.result, 'Resultado'))
+      void this.deliveries.flush()
+      return 'Resultado registrado para a principal.'
+    }
     if (origin.role !== 'principal' || event.tool !== 'mirai_delegate' || !event.callId ||
         Object.keys(args).some(key => !['title','instruction'].includes(key))) throw Error('Destino de delegação inválido')
     const title = textField(args.title, 'Título')
@@ -116,7 +144,9 @@ export class Chats {
     return JSON.stringify({ sessionId: target.sessionId, delegationId: target.delegationId })
   }
 
-  async send(request: Command): Promise<Data> {
+  send(request: Command): Promise<Data> { return this.serial(request.target, () => this.sendNow(request)) }
+
+  private async sendNow(request: Command): Promise<Data> {
     const session = this.session(request.target)
     const text = textField(request.payload.text, 'Mensagem')
     const app = await this.connect(session)
