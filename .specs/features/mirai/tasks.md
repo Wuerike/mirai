@@ -528,8 +528,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Ler o manifesto da worktree, copiar todos os arquivos e rejeitar escapes por link nas duas raízes. Sem manifesto, o checkout basta. Identificar arquivo ausente.
-- [ ] Passam pelo menos 4 testes específicos deste componente, incluindo TREE-07, TREE-08, TREE-09, TREE-10.
+- [x] Ler o manifesto da worktree, copiar todos os arquivos e rejeitar escapes por link nas duas raízes. Sem manifesto, o checkout basta. Identificar arquivo ausente.
+- [x] Passam pelo menos 4 testes específicos deste componente, incluindo TREE-07, TREE-08, TREE-09, TREE-10.
 
 ### T24: Retomar uma preparação interrompida
 

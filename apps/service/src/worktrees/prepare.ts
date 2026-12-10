@@ -3,6 +3,7 @@ import { isRecord, type Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { textField } from '../sessions/delegate'
 
+import { copyManifest } from './copyManifest'
 import { createCheckout, checkoutLocation } from './checkout'
 import { resolveBase } from './resolveBase'
 
@@ -77,7 +78,10 @@ async function prepare(store:Store,id:string,operationId:string) {
     const location = row.path ? {path:String(row.path),branch:String(row.branch)} : checkoutLocation(workspace,String(row.name),id)
     store.sql.prepare('UPDATE worktrees SET path=?,branch=? WHERE id=?').run(location.path,location.branch,id)
     await createCheckout(String(row.clone),workspace,location.path,location.branch,commit)
-    if (store.sql.isOpen) store.append({target,operationId},'worktree.checkout',location)
+    if (!store.sql.isOpen) return
+    store.append({target,operationId},'worktree.checkout',location)
+    await copyManifest(String(row.clone),location.path)
+    setState('Pronta',commit,null,null)
   } catch (err) { setState('Falhou',commit,null,err instanceof Error ? err.message : String(err)) }
 }
 

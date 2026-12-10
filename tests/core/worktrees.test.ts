@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, renameSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, renameSync, readFileSync, writeFileSync, mkdirSync, symlinkSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -145,5 +145,74 @@ test('TREE-04 preserva índice arquivos e branch do clone',async()=>{
     expect(readFileSync(join(clone,'site.txt'),'utf8')).toBe('arquivo')
     expect(readFileSync(join(clone,'rascunho'),'utf8')).toBe('não rastreado')
     expect(readFileSync(join(String(f.row(activity,project.projectId).path),'site.txt'),'utf8')).toBe('base')
+  } finally { f.close() }
+})
+
+function manifest(clone:string,files:string[]) {
+  writeFileSync(join(clone,'mirai.json'),JSON.stringify({worktree:{copyFromLocalClone:files}}))
+}
+test('TREE-07 copia cada arquivo do manifesto da worktree',async()=>{
+  const f = fixture()
+  try {
+    const project = await f.project('Site'), clone = join(f.dir,'Site')
+    manifest(clone,['.env.local','config/dev.json'])
+    publish(f.dir,clone)
+    manifest(clone,['outro'])
+    writeFileSync(join(clone,'.env.local'),'local')
+    mkdirSync(join(clone,'config')); writeFileSync(join(clone,'config/dev.json'),'segundo')
+    const activity = await f.create([project])
+    await expect.poll(()=>f.row(activity,project.projectId).state).toBe('Pronta')
+    const path = String(f.row(activity,project.projectId).path)
+    expect(readFileSync(join(path,'.env.local'),'utf8')).toBe('local')
+    expect(readFileSync(join(path,'config/dev.json'),'utf8')).toBe('segundo')
+  } finally { f.close() }
+})
+
+test('TREE-08 rejeita escape por links nas duas raízes',async()=>{
+  const f = fixture()
+  try {
+    const outside = join(f.dir,'fora')
+    mkdirSync(outside);writeFileSync(join(outside,'secret'),'intacto')
+    const source = await f.project('Origem'), dest = await f.project('Destino')
+    const a = join(f.dir,'Origem'), b = join(f.dir,'Destino')
+    manifest(a,['config/secret']);publish(f.dir,a)
+    symlinkSync(outside,join(a,'config'),'dir')
+    manifest(b,['config/secret']);symlinkSync(outside,join(b,'config'),'dir')
+    publish(f.dir,b);rmSync(join(b,'config'));mkdirSync(join(b,'config'))
+    writeFileSync(join(b,'config/secret'),'não escrever fora')
+    const activity = await f.create([source,dest])
+    for (const p of [source,dest]) {
+      await expect.poll(()=>f.row(activity,p.projectId).state).toBe('Falhou')
+      expect(f.row(activity,p.projectId).error).toContain('config/secret')
+    }
+    expect(existsSync(join(String(f.row(activity,source.projectId).path),'config/secret'))).toBe(false)
+    expect(readFileSync(join(outside,'secret'),'utf8')).toBe('intacto')
+  } finally { f.close() }
+})
+
+test('TREE-09 identifica o arquivo ausente',async()=>{
+  const f = fixture()
+  try {
+    const p = await f.project('Config'), clone = join(f.dir,'Config')
+    manifest(clone,['segredos/dev.env']);publish(f.dir,clone)
+    const activity = await f.create([p])
+    await expect.poll(()=>f.row(activity,p.projectId).state).toBe('Falhou')
+    expect(f.row(activity,p.projectId).error).toContain('segredos/dev.env')
+  } finally { f.close() }
+})
+
+test('TREE-10 só marca pronta após as cópias necessárias',async()=>{
+  const f = fixture()
+  try {
+    const empty = await f.project('Simples'), partial = await f.project('Parcial')
+    publish(f.dir,join(f.dir,'Simples'))
+    const clone = join(f.dir,'Parcial')
+    manifest(clone,['primeiro','segundo']);publish(f.dir,clone)
+    writeFileSync(join(clone,'primeiro'),'copiado')
+    const activity = await f.create([empty,partial])
+    await expect.poll(()=>f.row(activity,empty.projectId).state).toBe('Pronta')
+    await expect.poll(()=>f.row(activity,partial.projectId).state).toBe('Falhou')
+    expect(readFileSync(join(String(f.row(activity,partial.projectId).path),'primeiro'),'utf8')).toBe('copiado')
+    expect(f.store.events(0).filter(e=>e.target.projectId===partial.projectId && e.payload.state==='Pronta')).toEqual([])
   } finally { f.close() }
 })
