@@ -1,0 +1,30 @@
+:root { font-family: "Inter", "Segoe UI", sans-serif; color: #ecedee; background: #181b1e; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+button, input, textarea { font: inherit; }
+.shell { display: grid; grid-template-columns: clamp(190px, 22vw, 280px) minmax(0, 1fr); height: 100dvh; }
+.sidebar { background: #111416; border-right: 1px solid #34383a; display: flex; flex-direction: column; min-height: 0; }
+.brand { min-height: 72px; padding: 16px 22px; display: flex; align-items: center; gap: 10px; }
+.brand h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.045em; }
+.brand-mark { width: 19px; height: 19px; border: 3px solid #9ddcba; border-radius: 5px; transform: rotate(-12deg); box-shadow: inset -4px -4px 0 #4c866a; }
+.sidebar nav { padding: 14px 12px; overflow: auto; flex: 1; }
+.sidebar h2 { margin: 0 10px 12px; font-size: 12px; letter-spacing: .025em; color: #afb6b8; }
+.sidebar button { display: flex; width: 100%; align-items: center; gap: 9px; text-align: left; padding: 9px 11px; margin: 3px 0; border: 1px solid transparent; border-radius: 5px; background: transparent; color: #ced2d2; cursor: pointer; }
+.sidebar button:hover { background: #23292b; }
+.sidebar button[aria-current] { background: #25362e; border-color: #344c40; color: #d6f4df; }
+button:focus-visible { outline: 2px solid #a2d9bc; outline-offset: 2px; }
+.session-mark { width: 12px; height: 10px; border: 1px solid currentColor; border-radius: 3px 3px 3px 0; flex-shrink: 0; }
+.sidebar footer { padding: 14px; border-top: 1px solid #33383a; font-size: 12px; color: #b6bebf; }
+.environment { display: flex; align-items: center; gap: 7px; line-height: 1.8; }
+.environment small { margin-left: auto; color: #a9b1b0; }
+.status-dot { width: 7px; height: 7px; background: #a88074; border-radius: 50%; }
+.status-dot.online { background: #88bd9d; }
+.shell > main { min-width: 0; overflow: auto; }
+.empty-state { display: grid; align-content: center; justify-content: center; min-height: 100%; padding: 24px; text-align: center; }
+.empty-state h2 { margin: 0; font-size: 22px; letter-spacing: -.04em; font-weight: 580; }
+.empty-state p, .messages > p { font-size: 14px; color: #afb6b8; }
+.conversation-header { padding: 20px 32px 16px; border-bottom: 1px solid #35393a; }
+.path { font-size: 12px; color: #a4b3ab; }
+.conversation-header h2 { margin: 7px 0 0; font-size: 22px; }
+.messages { padding: 22px 32px; max-width: 920px; margin: 0 auto; }
+.messages article { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; padding: 14px 0; border-bottom: 1px solid #303538; }

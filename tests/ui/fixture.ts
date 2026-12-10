@@ -1,0 +1,71 @@
+import { test as base, expect } from '@playwright/test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { resolve, join } from 'node:path'
+import { command, type Command, type Data, type DesktopApi, type StreamUpdate } from '@mirai/contracts'
+import { connectService, LineClient } from '../../apps/service/src/client'
+import { Store } from '../../apps/service/src/storage/database'
+import { Gateway } from '../../apps/desktop/src/gateway'
+
+interface DesktopFixture {
+  environmentId: string
+  dataDir: string
+  store: Store
+  request: (req: Command) => Promise<Data>
+  disconnect: () => void
+}
+type BrowserBindings = {
+  mirai: DesktopApi
+  miraiInvoke: DesktopApi['command']
+  miraiListen: (id: string, env: string, after: number) => Promise<void>
+  miraiStop: (id: string) => Promise<void>
+  miraiUpdate: (id: string, update: StreamUpdate) => void
+}
+
+export const test = base.extend<{ desktop: DesktopFixture }>({
+  desktop: async ({ page }, use) => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'mirai-ui-'))
+    const environmentId = 'test:local'
+    const store = new Store(join(dataDir, 'mirai.sqlite'), environmentId)
+    let available = true
+    const gateway = new Gateway([{ id: environmentId, label: 'Ambiente de teste', connect: async () => {
+      if (!available) throw Error('Transporte indisponível')
+      const socket = await connectService({ environmentId, dataDir, program: resolve('dist/service/main.cjs') })
+      return new LineClient(socket, socket)
+    } }])
+    const subscriptions = new Map<string, () => void>()
+    const { pid } = await gateway.request(command('system.info', { environmentId }))
+    try {
+      await page.exposeFunction('miraiInvoke', (req: Command) => gateway.request(req))
+      await page.exposeFunction('miraiListen', (id: string, env: string, after: number) => {
+        subscriptions.set(id, gateway.subscribe(env, after, update => {
+          void page.evaluate(([key, value]) => (window as unknown as BrowserBindings).miraiUpdate(key, value),
+            [id, update] as const).catch(() => { subscriptions.get(id)?.(); subscriptions.delete(id) })
+        }))
+      })
+      await page.exposeFunction('miraiStop', (id: string) => { subscriptions.get(id)?.(); subscriptions.delete(id) })
+      await page.addInitScript(() => {
+        const w = window as unknown as BrowserBindings
+        const listeners = new Map<string, (update: StreamUpdate) => void>()
+        w.miraiUpdate = (id, update) => listeners.get(id)?.(update)
+        w.mirai = {
+          command: req => w.miraiInvoke(req),
+          subscribe(env, after, receive) {
+            const id = crypto.randomUUID()
+            listeners.set(id, receive)
+            void w.miraiListen(id, env, after)
+            return () => { listeners.delete(id); void w.miraiStop(id) }
+          },
+        }
+      })
+      await use({ environmentId, dataDir, store, request: req => gateway.request(req), disconnect: () => { available = false; gateway.dispose() } })
+    } finally {
+      for (const stop of subscriptions.values()) stop()
+      gateway.dispose()
+      store.close()
+      process.kill(Number(pid))
+      rmSync(dataDir, { recursive: true, force: true })
+    }
+  },
+})
+export { expect }

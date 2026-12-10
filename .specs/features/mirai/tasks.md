@@ -291,8 +291,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Navegar entre sessões identificadas, apresentar estado vazio ou desconectado e associar eventos atrasados ao item de origem.
-- [ ] Passa pelo menos um teste específico deste componente.
+- [x] Navegar entre sessões identificadas, apresentar estado vazio ou desconectado e associar eventos atrasados ao item de origem.
+- [x] Passa pelo menos um teste específico deste componente.
 
 ### T8: Implementar o adaptador Codex
 

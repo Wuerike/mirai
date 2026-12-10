@@ -11,6 +11,7 @@
     "ui": "vite apps/ui --host 127.0.0.1",
     "pretest:core": "npm run build:node",
     "test:core": "vitest run",
+    "pretest:ui": "npm run build:node",
     "test:ui": "playwright test",
     "setup:browser": "playwright install --with-deps chromium"
   },
