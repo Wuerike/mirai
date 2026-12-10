@@ -257,24 +257,24 @@ Cada ID corresponde ao critério numerado na história indicada. P1 identifica o
 | TREE-12 | Preparação e uso das worktrees | 12 | Implementado e verificado localmente |
 | TREE-13 | Preparação e uso das worktrees | 13 | Implementado e verificado localmente |
 | TREE-14 | Preparação e uso das worktrees | 14 | Implementado e verificado localmente |
-| GLOB-01 | Conversas globais | 1 | In Tasks |
-| GLOB-02 | Conversas globais | 2 | In Tasks |
-| GLOB-03 | Conversas globais | 3 | In Tasks |
-| GLOB-04 | Conversas globais | 4 | In Tasks |
-| GLOB-05 | Conversas globais | 5 | In Tasks |
-| GLOB-06 | Conversas globais | 6 | In Tasks |
-| DEL-01 | Sessões adicionais e concorrência | 1 | In Tasks |
-| DEL-02 | Sessões adicionais e concorrência | 2 | In Tasks |
-| DEL-03 | Sessões adicionais e concorrência | 3 | In Tasks |
-| DEL-04 | Sessões adicionais e concorrência | 4 | In Tasks |
-| DEL-05 | Sessões adicionais e concorrência | 5 | In Tasks |
-| DEL-06 | Sessões adicionais e concorrência | 6 | In Tasks |
-| DEL-07 | Sessões adicionais e concorrência | 7 | In Tasks |
-| DEL-08 | Sessões adicionais e concorrência | 8 | In Tasks |
-| DEL-09 | Sessões adicionais e concorrência | 9 | In Tasks |
-| DEL-10 | Sessões adicionais e concorrência | 10 | In Tasks |
-| DEL-11 | Sessões adicionais e concorrência | 11 | In Tasks |
-| DEL-12 | Sessões adicionais e concorrência | 12 | In Tasks |
+| GLOB-01 | Conversas globais | 1 | Implementado e verificado localmente |
+| GLOB-02 | Conversas globais | 2 | Implementado e verificado localmente |
+| GLOB-03 | Conversas globais | 3 | Implementado e verificado localmente |
+| GLOB-04 | Conversas globais | 4 | Implementado e verificado localmente |
+| GLOB-05 | Conversas globais | 5 | Implementado e verificado localmente |
+| GLOB-06 | Conversas globais | 6 | Implementado e verificado localmente |
+| DEL-01 | Sessões adicionais e concorrência | 1 | Implementado e verificado localmente |
+| DEL-02 | Sessões adicionais e concorrência | 2 | Implementado e verificado localmente |
+| DEL-03 | Sessões adicionais e concorrência | 3 | Implementado e verificado localmente |
+| DEL-04 | Sessões adicionais e concorrência | 4 | Implementado e verificado localmente |
+| DEL-05 | Sessões adicionais e concorrência | 5 | Implementado e verificado localmente |
+| DEL-06 | Sessões adicionais e concorrência | 6 | Implementado e verificado localmente |
+| DEL-07 | Sessões adicionais e concorrência | 7 | Implementado e verificado localmente |
+| DEL-08 | Sessões adicionais e concorrência | 8 | Implementado e verificado localmente |
+| DEL-09 | Sessões adicionais e concorrência | 9 | Implementado e verificado localmente |
+| DEL-10 | Sessões adicionais e concorrência | 10 | Implementado e verificado localmente |
+| DEL-11 | Sessões adicionais e concorrência | 11 | Implementado e verificado localmente |
+| DEL-12 | Sessões adicionais e concorrência | 12 | Implementado e verificado localmente |
 | PORT-01 | Provedores e ambientes | 1 | Implementado e verificado localmente |
 | PORT-02 | Provedores e ambientes | 2 | In Tasks |
 | PORT-03 | Provedores e ambientes | 3 | In Tasks |
@@ -305,6 +305,6 @@ Cada ID corresponde ao critério numerado na história indicada. P1 identifica o
 
 - [x] Na demonstração do chat, a principal usa exatamente uma vez o dado fornecido exclusivamente à adicional. Se a entrega ficar incerta, a pessoa consegue conferir o destinatário e o Mirai suspende o reenvio automático.
 - [ ] Duas atividades abrem o mesmo projeto no VS Code em caminhos distintos, com branches e diffs independentes. A aplicação roda com a configuração copiada e o clone original mantém sua branch e arquivos.
-- [ ] Em atividade real no WSL, a pessoa acompanha três adicionais, responde a uma delas e confere o resultado e a autorização da edição concorrente.
+- [x] Em atividade real no WSL, a pessoa acompanha três adicionais, responde a uma delas e confere o resultado e a autorização da edição concorrente.
 - [ ] Os percursos de chat, Git, terminal e editor passam em cada ambiente suportado, com evidência de delegação entre Codex e Claude Code nos dois sentidos.
 - [ ] A atividade arquivada conserva artefatos, branches, chats e memória aprovada. Uma limpeza vencida recupera espaço das worktrees elegíveis e identifica as que ainda têm trabalho a preservar.

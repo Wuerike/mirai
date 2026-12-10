@@ -136,7 +136,13 @@ export class Codex {
   }
 
   async history(threadId: string): Promise<Data[]> {
-    const { thread } = await this.rpc('thread/read', { threadId, includeTurns: true })
+    let response:Data
+    try {response=await this.rpc('thread/read', {threadId,includeTurns:true})}
+    catch(error) {
+      if (error instanceof Error && error.message===`thread ${threadId} is not materialized yet; includeTurns is unavailable before first user message`) return []
+      throw error
+    }
+    const {thread}=response
     if (!isRecord(thread) || thread.id !== threadId || !Array.isArray(thread.turns)) throw Error('Histórico Codex indisponível')
     return thread.turns.filter(isRecord)
   }

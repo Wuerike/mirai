@@ -43,3 +43,30 @@ test('o transporte do ensaio corta a confirmação antes e depois de um único t
     expect(readFileSync(marker,'utf8')).toBe('forwarded')
   } finally { provider.close(); process.env.PATH = path; rmSync(dir,{recursive:true,force:true}) }
 })
+
+import { assertWorkspaceProof } from '../live/workspace-proof'
+
+test('a prova de atividade rejeita autorização posterior e entrega em workspace alheio',()=>{
+  const main={environmentId:'wsl',workspaceId:'activity',sessionId:'main',conversationId:'main-chat'}
+  const [original,review,third]=['original','review','third'].map(id=>({...main,sessionId:id,conversationId:id+'-chat',delegationId:'job-'+id}))
+  const events:Event[]=[]
+  function add(kind:string,target:typeof main,payload:Record<string,unknown>) {
+    events.push({sequence:events.length+1,kind,target,operationId:'op-'+events.length,payload})
+  }
+  add('assignment.conflict',review,{})
+  add('assignment.authorized',review,{actor:'tester',blockers:[{target:original}]})
+  add('chat.message',review,{role:'user',text:'token'})
+  add('chat.message',original,{role:'user',text:'concluir'})
+  events[events.length-1].operationId='forward-request'
+  add('chat.answered',original,{})
+  events[events.length-1].operationId='forward-request'
+  for(const job of [original,review,third]) {
+    add('assignment.updated',job,{state:'completed'});add('delivery.delivered',main,{delegationId:job.delegationId})
+  }
+  add('chat.message',main,{role:'result',text:'token'})
+  const check=(rows:Event[])=>assertWorkspaceProof(rows,main,original,review,third,'token','tester','concluir')
+  expect(()=>check(events)).not.toThrow()
+  expect(()=>check(events.map(e=>e.kind==='assignment.authorized' ? {...e,sequence:10} : e))).toThrow()
+  expect(()=>check(events.map(e=>e.kind==='assignment.authorized' ? {...e,payload:{...e.payload,actor:'agent'}} : e))).toThrow()
+  expect(()=>check(events.map(e=>e.kind==='delivery.delivered' ? {...e,target:{...main,workspaceId:'other'}} : e))).toThrow()
+})

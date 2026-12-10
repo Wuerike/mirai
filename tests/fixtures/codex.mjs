@@ -39,6 +39,9 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (method === 'thread/compact/start') {
     reply({}); note('item/completed',{ threadId:thread.id, turnId:randomUUID(), item:{type:'contextCompaction',id:randomUUID()} }); continue
   }
+  if (method==='thread/read' && thread.turns.length===0) {
+    write({id,error:{code:-32600,message:'thread '+thread.id+' is not materialized yet; includeTurns is unavailable before first user message'}});continue
+  }
   if (method === 'thread/read') { reply({ thread: {...thread, turns: thread.turns.filter(t => t.id !== hiddenTurn)} }); continue }
   if (method !== 'turn/start') process.exit(4)
   const input = params.input[0].text
