@@ -1,8 +1,10 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync, renameSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join,resolve } from 'node:path'
 import { command,type Target } from '@mirai/contracts'
+import { git,project } from '../fixtures/lifecycle'
+import { releaseFiles } from '../../apps/service/src/files/use'
 import { Store } from '../../apps/service/src/storage/database'
 import { dispatch,chatsFor } from '../../apps/service/src/commands'
 import { restorePrincipals } from '../../apps/service/src/sessions/restore'
@@ -15,8 +17,9 @@ function setup() {
   vi.stubEnv('MIRAI_CODEX_PATH',resolve('tests/fixtures/codex.mjs'))
   const env={environmentId:'local'}
   const state={
+    dir,
     store:new Store(file,env.environmentId),
-    async create(title:string) { return (await dispatch(state.store,command('workspace.create',env,{title,selection:[]}))).target as Target },
+    async create(title:string,selection:unknown[]=[]) { return (await dispatch(state.store,command('workspace.create',env,{title,selection}))).target as Target },
     send(target:Target,text:string) { return dispatch(state.store,command('chat.send',target,{text})) },
     reopen() { chatsFor(state.store).close();state.store.close();state.store=new Store(file,env.environmentId) },
     close() { chatsFor(state.store).close();state.store.close();rmSync(dir,{recursive:true,force:true}) },
@@ -89,5 +92,61 @@ test('LIFE-06 encerra sem memória após dispensa ou descarte',async()=>{
     expect(await dispatch(s.store,command('memory.generate',t,{authorized:true}))).toMatchObject({state:'failed',draft:null,approved:null})
     await dispatch(s.store,command('memory.dismiss',t))
     expect(await dispatch(s.store,command('memory.read',t))).toMatchObject({state:'dismissed',approved:null})
+  } finally {s.close()}
+})
+
+type ActivityFixture=ReturnType<typeof setup>
+async function trees(s:ActivityFixture,names:string[]) {
+  const selection=[]
+  for(const name of names) selection.push(await project(s.dir,name,'local',req=>dispatch(s.store,req)))
+  const activity=await s.create('Investigação',selection)
+  const list=async()=> (await dispatch(s.store,command('workspace.projects',activity))).projects as {worktreeId:string;projectId:string;path:string;state:string;branch:string}[]
+  await expect.poll(async()=>(await list()).map(row=>row.state)).toEqual(names.map(()=>'Pronta'))
+  return {activity,selection,rows:(await list()).map(row=>({...row,target:{...activity,projectId:row.projectId,worktreeId:row.worktreeId}}))}
+}
+
+test('LIFE-07 protege worktrees durante revisão da memória',async()=>{
+  const s=setup()
+  try {
+    const {activity,rows:[tree]}=await trees(s,['Web'])
+    const inspect=async()=> (await dispatch(s.store,command('cleanup.preview',tree.target))).items
+    await dispatch(s.store,command('memory.generate',activity,{authorized:true}))
+    expect(await inspect()).toMatchObject([{id:tree.worktreeId,reason:expect.stringContaining('Memória')}])
+    await dispatch(s.store,command('memory.dismiss',activity))
+    expect(await inspect()).toMatchObject([{id:tree.worktreeId,reason:null}])
+  } finally {s.close()}
+})
+
+test('LIFE-09 preserva checkout ocupado ou com arquivo local',async()=>{
+  const s=setup()
+  try {
+    const {activity,rows:[tree]}=await trees(s,['API'])
+    const reason=async()=>((await dispatch(s.store,command('cleanup.preview',tree.target))).items as {reason:string|null}[])[0].reason
+    expect(await reason()).toBe(null)
+    writeFileSync(join(tree.path,'base.txt'),'editado')
+    expect(await reason()).toContain('base.txt')
+    git(tree.path,'add','base.txt')
+    expect(await reason()).toContain('base.txt')
+    git(tree.path,'restore','--staged','base.txt');git(tree.path,'restore','base.txt')
+    for(const file of ['novo','ignorado']) {
+      writeFileSync(join(tree.path,file),'preservar')
+      expect(await reason()).toContain(file)
+      unlinkSync(join(tree.path,file))
+    }
+    const owner={}
+    await dispatch(s.store,command('files.hold',tree.target,{editorId:'editor',path:'base.txt'}),owner)
+    expect(await reason()).toContain('Arquivo em uso: base.txt')
+    releaseFiles(s.store,owner)
+    const terminal=await dispatch(s.store,command('terminal.open',tree.target))
+    expect(await reason()).toContain('Terminal')
+    await dispatch(s.store,command('terminal.close',tree.target,{id:terminal.id}))
+    await expect.poll(reason).toBe(null)
+    const job=await dispatch(s.store,command('assignment.start',activity,{title:'Revisão',instruction:'Verificar',intent:'read',worktreeIds:[tree.worktreeId]}))
+    expect(await reason()).toContain('Tarefa em uso: Revisão')
+    await dispatch(s.store,command('assignment.end',job.target as Target))
+    // The fixture provider keeps its own transcript in the checkout, so this file is local work too.
+    expect(await reason()).toContain('Trabalho local')
+    renameSync(tree.path,tree.path+'.movida')
+    expect(await reason()).toContain('inspecionar')
   } finally {s.close()}
 })

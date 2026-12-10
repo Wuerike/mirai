@@ -24,6 +24,8 @@ import { startAssignment } from './delegations/assign'
 import { createFromGlobal } from './globals/createWorkspace'
 import { openGlobal, listGlobals } from './globals/sessions'
 
+import { holdFile } from './files/use'
+import { preview } from './lifecycle/eligibility'
 import { generateMemory, decideMemory, memoryState } from './lifecycle/memory'
 import { archiveWorkspace } from './lifecycle/archive'
 
@@ -34,7 +36,7 @@ export function chatsFor(store: Store) {
   return chats
 }
 
-export async function dispatch(store: Store, request: Command): Promise<Data> {
+export async function dispatch(store: Store, request: Command, owner:object=store): Promise<Data> {
   store.checkTarget(request)
   switch (request.action) {
     case 'assignment.end':
@@ -45,6 +47,9 @@ export async function dispatch(store: Store, request: Command): Promise<Data> {
     case 'global.open': return openGlobal(chatsFor(store), request)
     case 'global.create': return createFromGlobal(chatsFor(store), request)
     case 'global.list': return listGlobals(chatsFor(store))
+    case 'cleanup.preview': return preview(store,request.target)
+    case 'files.hold':
+    case 'files.release': return holdFile(store,request,owner)
     case 'editor.open': return launchEditor(readyCheckout(store, request.target).path, store.environmentId)
     case 'terminal.open':
     case 'terminal.write':

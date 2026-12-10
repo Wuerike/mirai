@@ -911,8 +911,8 @@ Na primeira execução, o Codex informou que a thread recém-criada ainda não t
 
 **Done when**:
 
-- [ ] Variar tarefa em uso, revisão de memória, alterações staged e unstaged, arquivos ignorados e não rastreados, erro de inspeção e checkout limpo. Apresentar o impedimento por worktree.
-- [ ] Passam pelo menos 2 testes específicos deste componente, incluindo LIFE-07, LIFE-09.
+- [x] Variar tarefa em uso, revisão de memória, alterações staged e unstaged, arquivos ignorados e não rastreados, erro de inspeção e checkout limpo. Apresentar o impedimento por worktree.
+- [x] Passam pelo menos 2 testes específicos deste componente, incluindo LIFE-07, LIFE-09.
 
 ### T50: Remover worktrees preservando o trabalho
 

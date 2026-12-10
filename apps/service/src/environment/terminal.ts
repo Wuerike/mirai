@@ -44,7 +44,7 @@ export function terminal(store:Store, {action,target,payload}:Command) {
   }
   if (action === 'terminal.close') {
     if (session.exitCode === undefined) session.pty.kill()
-    pool.delete(checkout)
+    if (session.exitCode !== undefined) pool.delete(checkout)
   } else {
     if (session.exitCode !== undefined) throw Error('Terminal encerrado')
     if (action === 'terminal.resize') session.pty.resize(dimension(payload.cols),dimension(payload.rows))
@@ -54,6 +54,11 @@ export function terminal(store:Store, {action,target,payload}:Command) {
     }
   }
   return {}
+}
+
+export function terminalInUse(store:Store,id:string) {
+  const session=sessions.get(store)?.get(id)
+  return !!session && session.exitCode===undefined
 }
 
 export function closeTerminals(store:Store) {

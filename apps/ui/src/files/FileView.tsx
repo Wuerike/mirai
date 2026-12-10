@@ -62,10 +62,15 @@ export function FileView({file}:{file:OpenFile}) {
   const [busy,setBusy] = useState(false)
   useEffect(()=>{
     let active = true
-    void window.mirai!.command(command('files.read',file.target,{path:file.path})).then(result => {
+    const editorId=crypto.randomUUID()
+    const lease=(action:string)=>window.mirai!.command(command(action,file.target,{path:file.path,editorId}))
+    const hold=file.target.worktreeId ? lease('files.hold') : Promise.resolve()
+    const release=()=>{if(file.target.worktreeId) void hold.then(()=>lease('files.release')).catch(()=>{})}
+    window.addEventListener('pagehide',release)
+    void hold.then(()=>window.mirai!.command(command('files.read',file.target,{path:file.path}))).then(result => {
       if (active) {setAbsolute(String(result.path));setContent(String(result.content));setSaved(String(result.content))}
     }).catch(err=>{if(active) setError(String(err))})
-    return ()=>{active=false}
+    return ()=>{active=false;window.removeEventListener('pagehide',release);release()}
   },[file])
   async function save() {
     setBusy(true);setError('')

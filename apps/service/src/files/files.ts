@@ -1,5 +1,6 @@
 import { lstat, open, readdir, realpath, rename, unlink } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
+import { holdFile } from './use'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import type { Command, Target } from '@mirai/contracts'
@@ -13,7 +14,16 @@ export function readyCheckout(store: Store, target: Target) {
   return {path: String(row.path), commit: String(row.commit_id)}
 }
 
-export async function activityFiles(store: Store, {action, target, payload}: Command) {
+export async function activityFiles(store:Store,req:Command) {
+  if (!req.target.worktreeId) return accessFile(store,req)
+  const editorId=randomUUID()
+  const payload={editorId,path:req.payload.path ?? ''}
+  holdFile(store,{...req,action:'files.hold',payload},req)
+  try {return await accessFile(store,req)}
+  finally {holdFile(store,{...req,action:'files.release',payload},req)}
+}
+
+async function accessFile(store: Store, {action, target, payload}: Command) {
   const project = target.projectId !== undefined || target.worktreeId !== undefined
   const root = project ? readyCheckout(store, target).path :
     store.sql.prepare('SELECT path FROM workspaces WHERE id=? AND ready=1').get(target.workspaceId ?? '')?.path

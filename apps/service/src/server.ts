@@ -10,6 +10,7 @@ import { discover } from './client'
 import { chatsFor, dispatch } from './commands'
 import { Store } from './storage/database'
 
+import { releaseFiles } from './files/use'
 import { recoverMemory } from './lifecycle/memory'
 import { recoverAssignments } from './delegations/assign'
 import { recoverPreparations } from './worktrees/prepare'
@@ -19,6 +20,7 @@ import { recoverWorkspaces } from './workspaces/create'
 import { restorePrincipals } from './sessions/restore'
 
 function serveClient(socket: Socket, store: Store, token: string) {
+  socket.once('close',()=>releaseFiles(store,socket))
   let authenticated = false
   socket.on('error', () => socket.destroy())
   const lines = createInterface({ input: socket })
@@ -31,7 +33,7 @@ function serveClient(socket: Socket, store: Store, token: string) {
         return
       }
       const request = parseCommand(message)
-      void dispatch(store, request).then(data => success(request, data), error => failure(request, String(error.message ?? error)))
+      void dispatch(store, request, socket).then(data => success(request, data), error => failure(request, String(error.message ?? error)))
         .then(reply => { if (!socket.destroyed) socket.write(JSON.stringify(reply) + '\n') })
     } catch { socket.destroy() }
   })
