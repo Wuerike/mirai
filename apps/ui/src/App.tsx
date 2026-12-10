@@ -4,6 +4,7 @@ import { Conversation, OpenChat } from './chat/Conversation'
 import { command, type Event, type Target } from '@mirai/contracts'
 import { Catalog } from './projects/Catalog'
 import { WorkspaceForm, WorkspaceDetails, projectActivities } from './workspaces/WorkspaceForm'
+import { WorkspaceProjects } from './worktrees/ProjectRow'
 import './app.css'
 
 export function App() {
@@ -45,6 +46,8 @@ export function App() {
         {activities.length>0 && <h2>Atividades</h2>}
         {activities.map(a=><button type="button" key={sessionKey(a.target)}
           onClick={()=>navigate(a.target)}>{a.title}</button>)}
+        {activity && !panel && !opening && <WorkspaceProjects key={sessionKey(activity.target)} activity={activity}
+          revision={currentEnv?.events.findLast(e=>e.target.workspaceId===activity.id && e.kind.startsWith('worktree.'))?.sequence ?? 0}/>}
         <h2>Conversas</h2>
         {visibleSessions.map(session => <button type="button" key={session.key}
           aria-current={session.key === current?.key ? 'page' : undefined}

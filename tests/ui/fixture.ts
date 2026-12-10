@@ -7,7 +7,7 @@ import { connectService, LineClient } from '../../apps/service/src/client'
 import { Store } from '../../apps/service/src/storage/database'
 import { Gateway } from '../../apps/desktop/src/gateway'
 
-interface DesktopFixture {
+export interface DesktopFixture {
   environmentId: string
   dataDir: string
   store: Store

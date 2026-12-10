@@ -236,26 +236,26 @@ Cada ID corresponde ao critério numerado na história indicada. P1 identifica o
 | WS-05 | Atividades, arquivos e retomada | 5 | Implementado e verificado localmente |
 | WS-06 | Atividades, arquivos e retomada | 6 | Implementado e verificado localmente |
 | WS-07 | Atividades, arquivos e retomada | 7 | Implementado e verificado localmente |
-| WS-08 | Atividades, arquivos e retomada | 8 | In Tasks |
+| WS-08 | Atividades, arquivos e retomada | 8 | Implementado e verificado localmente |
 | WS-09 | Atividades, arquivos e retomada | 9 | In Tasks |
 | WS-10 | Atividades, arquivos e retomada | 10 | In Tasks |
 | WS-11 | Atividades, arquivos e retomada | 11 | Implementado e verificado localmente |
 | WS-12 | Atividades, arquivos e retomada | 12 | Implementado e verificado localmente |
 | WS-13 | Atividades, arquivos e retomada | 13 | Implementado e verificado localmente |
 | WS-14 | Atividades, arquivos e retomada | 14 | Implementado e verificado localmente |
-| TREE-01 | Preparação e uso das worktrees | 1 | In Tasks |
-| TREE-02 | Preparação e uso das worktrees | 2 | In Tasks |
-| TREE-03 | Preparação e uso das worktrees | 3 | In Tasks |
-| TREE-04 | Preparação e uso das worktrees | 4 | In Tasks |
-| TREE-05 | Preparação e uso das worktrees | 5 | In Tasks |
-| TREE-06 | Preparação e uso das worktrees | 6 | In Tasks |
-| TREE-07 | Preparação e uso das worktrees | 7 | In Tasks |
-| TREE-08 | Preparação e uso das worktrees | 8 | In Tasks |
-| TREE-09 | Preparação e uso das worktrees | 9 | In Tasks |
-| TREE-10 | Preparação e uso das worktrees | 10 | In Tasks |
-| TREE-11 | Preparação e uso das worktrees | 11 | In Tasks |
-| TREE-12 | Preparação e uso das worktrees | 12 | In Tasks |
-| TREE-13 | Preparação e uso das worktrees | 13 | In Tasks |
+| TREE-01 | Preparação e uso das worktrees | 1 | Implementado e verificado localmente |
+| TREE-02 | Preparação e uso das worktrees | 2 | Implementado e verificado localmente |
+| TREE-03 | Preparação e uso das worktrees | 3 | Implementado e verificado localmente |
+| TREE-04 | Preparação e uso das worktrees | 4 | Implementado e verificado localmente |
+| TREE-05 | Preparação e uso das worktrees | 5 | Implementado e verificado localmente |
+| TREE-06 | Preparação e uso das worktrees | 6 | Implementado e verificado localmente |
+| TREE-07 | Preparação e uso das worktrees | 7 | Implementado e verificado localmente |
+| TREE-08 | Preparação e uso das worktrees | 8 | Implementado e verificado localmente |
+| TREE-09 | Preparação e uso das worktrees | 9 | Implementado e verificado localmente |
+| TREE-10 | Preparação e uso das worktrees | 10 | Implementado e verificado localmente |
+| TREE-11 | Preparação e uso das worktrees | 11 | Implementado e verificado localmente |
+| TREE-12 | Preparação e uso das worktrees | 12 | Implementado e verificado localmente |
+| TREE-13 | Preparação e uso das worktrees | 13 | Implementado e verificado localmente |
 | TREE-14 | Preparação e uso das worktrees | 14 | In Tasks |
 | GLOB-01 | Conversas globais | 1 | In Tasks |
 | GLOB-02 | Conversas globais | 2 | In Tasks |

@@ -55,8 +55,12 @@ test('TREE-02 deduplica inclusão e worktree concorrentes',async()=>{
   try {
     const activity = await f.create([])
     const project = await f.project('API')
+    const clone = join(f.dir,'API')
+    publish(f.dir,clone)
     const add = () => dispatch(f.store,command('workspace.addProjects',activity,{selection:[project,project]}))
     await Promise.all([add(),add()])
+    await expect.poll(()=>f.row(activity,project.projectId).state).toBe('Pronta')
+    expect(git(clone,'worktree','list','--porcelain').match(/^worktree /gm)).toHaveLength(2)
     expect((await dispatch(f.store,command('workspace.selection',activity))).selection).toEqual([project])
     expect(f.store.sql.prepare('SELECT project_id FROM worktrees').all()).toEqual([{project_id:project.projectId}])
     expect(f.store.events(0).filter(e=>e.kind==='worktree.started')).toHaveLength(1)

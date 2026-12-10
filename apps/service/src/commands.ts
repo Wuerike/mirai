@@ -13,7 +13,7 @@ import { createWorkspace, renameWorkspace, listWorkspaces, workspaceSelection } 
 
 import { selectSession, readNavigation } from './sessions/restore'
 
-import { addProjects, retryPreparation } from './worktrees/prepare'
+import { addProjects, retryPreparation, listWorkspaceProjects } from './worktrees/prepare'
 
 const sessions = new WeakMap<Store, Chats>()
 export function chatsFor(store: Store) {
@@ -27,6 +27,7 @@ export async function dispatch(store: Store, request: Command): Promise<Data> {
   switch (request.action) {
     case 'worktree.retry':
     case 'worktree.useLocal': return retryPreparation(store,request)
+    case 'workspace.projects': return listWorkspaceProjects(store,request)
     case 'workspace.addProjects': return addProjects(store,request)
     case 'workspace.rename': return renameWorkspace(store,request)
     case 'workspace.create': return createWorkspace(chatsFor(store),request)

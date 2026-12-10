@@ -46,3 +46,13 @@ main button:disabled { opacity: .55; cursor: default; }
 .management article { padding: 12px 0; border-bottom: 1px solid #35393a; overflow-wrap: anywhere; }
 .management .check-row { display: flex; align-items: center; padding: 6px 0; }
 .check-row input { width: auto; }
+.workspace-projects { margin: 18px 0; }
+.workspace-projects ul { list-style: none; padding: 0 8px; }
+.workspace-projects li { padding: 9px 2px; border-top: 1px solid #34383a; font-size: 13px; overflow-wrap: anywhere; }
+.workspace-projects li > span, .workspace-projects li > code { display: block; margin: 4px 0; color: #b9c5bf; }
+.workspace-projects summary { padding: 6px 0; cursor: pointer; }
+.workspace-projects dd { margin: 2px 0 6px; }
+.workspace-projects dt { color: #a4b3ab; }
+.workspace-projects fieldset { min-width: 0; border: 1px solid #48514c; border-radius: 5px; }
+.workspace-projects label { display: block; margin: 4px 0; }
+.workspace-projects input:not([type="checkbox"]), .workspace-projects select { width: 100%; }

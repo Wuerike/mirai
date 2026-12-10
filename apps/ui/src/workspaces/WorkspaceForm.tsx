@@ -69,15 +69,8 @@ export function WorkspaceForm({environmentId, activities, onOpen}: {environmentI
 export function WorkspaceDetails({activity}: {activity:Activity}) {
   const [renaming,setRenaming] = useState(false)
   const [title,setTitle] = useState(activity.title)
-  const [selection,setSelection] = useState<Selection[]>([])
-  const {catalog,error,setError} = useCatalog(activity.target.environmentId)
+  const [error,setError] = useState('')
   const {id,target:{environmentId}} = activity
-  useEffect(()=>{
-    let active=true
-    void window.mirai!.command(command('workspace.selection',{environmentId,workspaceId:id}))
-      .then(r=>{if(active) setSelection(r.selection as Selection[])}).catch(err=>{if(active) setError(String(err))})
-    return ()=>{active=false}
-  },[id,environmentId,setError])
   async function rename(e:FormEvent) {
     e.preventDefault()
     try { await window.mirai!.command(command('workspace.rename',{environmentId,workspaceId:id},{title})); setRenaming(false) }
@@ -87,7 +80,5 @@ export function WorkspaceDetails({activity}: {activity:Activity}) {
     {renaming ? <form onSubmit={rename}><label>Novo título<input required value={title} onChange={e=>setTitle(e.target.value)}/></label>
       <button type="submit">Salvar título</button></form> :
       <button type="button" onClick={()=>{setTitle(activity.title);setRenaming(true)}}>Renomear atividade</button>}
-    {selection.length>0 && <ul aria-label="Projetos da atividade">{selection.map(s=><li key={s.projectId}>
-      {catalog.projects.find(p=>p.id===s.projectId)?.name} · {s.reference}</li>)}</ul>}
     {error && <p role="alert">{error}</p>}</section>
 }

@@ -103,6 +103,7 @@ export function retryPreparation(store:Store,req:Command) {
     const project = textField(req.target.projectId,'Projeto')
     const row = store.sql.prepare(`SELECT w.*,i.state FROM worktrees w JOIN inclusions i USING(workspace_id,project_id)
       WHERE w.workspace_id=? AND w.project_id=?`).get(workspace,project)
+    if (req.target.worktreeId && req.target.worktreeId!==row?.id) throw Error('Worktree de outro projeto')
     if (!row || !['AguardaEscolha','Falhou'].includes(String(row.state))) throw Error('Projeto fora do estado de nova tentativa')
     if (req.action==='worktree.useLocal') {
       if (row.state!=='AguardaEscolha' || !row.local_commit || row.local_commit!==req.payload.commit) throw Error('Commit diferente da escolha disponível')
@@ -116,6 +117,15 @@ export function retryPreparation(store:Store,req:Command) {
   const state = store.sql.prepare('SELECT i.state FROM worktrees w JOIN inclusions i USING(workspace_id,project_id) WHERE w.id=?').get(String(result.id))
   if (state?.state==='Preparando') schedulePreparation(store,String(result.id),req.operationId)
   return result
+}
+
+export function listWorkspaceProjects(store:Store,req:Command) {
+  const workspace = textField(req.target.workspaceId,'Atividade')
+  const projects = store.sql.prepare(`SELECT i.project_id AS projectId,w.id AS worktreeId,p.name,i.reference,i.state,
+    w.path,w.branch,w.commit_id AS "commit",w.local_commit AS localCommit,w.error
+    FROM inclusions i JOIN projects p ON p.id=i.project_id LEFT JOIN worktrees w USING(workspace_id,project_id)
+    WHERE i.workspace_id=? ORDER BY i.rowid`).all(workspace)
+  return {projects}
 }
 
 export function addProjects(store:Store,req:Command) {

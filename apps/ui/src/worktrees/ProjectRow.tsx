@@ -1,0 +1,88 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { command, type Target } from '@mirai/contracts'
+import { ProjectPicker, useCatalog, type Selection } from '../projects/Catalog'
+import type { Activity } from '../workspaces/WorkspaceForm'
+
+export interface WorkspaceProject extends Selection {
+  worktreeId:string
+  name:string
+  state:string
+  path:string|null
+  branch:string|null
+  commit:string|null
+  localCommit:string|null
+  error:string|null
+}
+
+function ProjectRow({target,project}:{target:Target;project:WorkspaceProject}) {
+  const [busy,setBusy] = useState(false)
+  const [error,setError] = useState('')
+  const waiting = project.state==='AguardaEscolha'
+  async function act(action:'worktree.retry'|'worktree.useLocal') {
+    setBusy(true);setError('')
+    try {
+      await window.mirai!.command(command(action,{...target,projectId:project.projectId,worktreeId:project.worktreeId},
+        action==='worktree.useLocal' ? {commit:project.localCommit} : {}))
+    } catch(err) {setError(String(err))} finally {setBusy(false)}
+  }
+  return <li aria-label={project.name}>
+    <strong>{project.name} · {project.reference}</strong>
+    <span>{waiting ? 'Aguarda escolha' : project.state==='pending' ? 'Preparando' : project.state}</span>
+    {waiting && <><code>{project.localCommit}</code>
+      <button type="button" disabled={busy} onClick={()=>void act('worktree.useLocal')}>Usar commit local</button></>}
+    {project.error && <p>{project.error}</p>}
+    {(waiting || project.state==='Falhou') &&
+      <button type="button" disabled={busy} onClick={()=>void act('worktree.retry')}>Tentar novamente</button>}
+    {project.state==='Pronta' && <details>
+      <summary>Detalhes do checkout</summary>
+      <dl><dt>Commit fixado</dt><dd><code>{project.commit}</code></dd>
+        <dt>Branch de trabalho</dt><dd>{project.branch}</dd>
+        <dt>Caminho do checkout</dt><dd><code>{project.path}</code></dd></dl>
+    </details>}
+    {error && <p role="alert">{error}</p>}
+  </li>
+}
+
+function AddProjects({target,projects,close}:{target:Target;projects:WorkspaceProject[];close:()=>void}) {
+  const {catalog,error,setError} = useCatalog(target.environmentId)
+  const [selection,setSelection] = useState<Selection[]>([])
+  const [busy,setBusy] = useState(false)
+  const existing = new Set(projects.map(p=>p.projectId))
+  async function add(e:FormEvent) {
+    e.preventDefault()
+    if (busy || !selection.length) return
+    setBusy(true)
+    try { await window.mirai!.command(command('workspace.addProjects',target,{selection})); close() }
+    catch(err) {setError(String(err))} finally {setBusy(false)}
+  }
+  return <form onSubmit={add}>
+    <ProjectPicker environmentId={target.environmentId} catalog={{...catalog,projects:catalog.projects.filter(p=>!existing.has(p.id))}}
+      selection={selection} change={entries=>setSelection(entries.filter(e=>!existing.has(e.projectId)))} onError={setError}/>
+    <button type="submit" disabled={busy || !selection.length}>Confirmar inclusão</button>
+    <button type="button" onClick={close}>Cancelar</button>
+    {error && <p role="alert">{error}</p>}
+  </form>
+}
+
+export function WorkspaceProjects({activity,revision}:{activity:Activity;revision:number}) {
+  const [projects,setProjects] = useState<WorkspaceProject[]>([])
+  const [adding,setAdding] = useState(false)
+  const [error,setError] = useState('')
+  const {id:workspaceId,target:{environmentId}} = activity
+  useEffect(()=>{
+    let active=true
+    // The latest event sequence invalidates the snapshot after an asynchronous preparation changes state.
+    void window.mirai!.command(command('workspace.projects',{workspaceId,environmentId},{revision})).then(r=>{
+      if (active) {setProjects(r.projects as WorkspaceProject[]);setError('')}
+    }).catch(err=>{if(active) setError(String(err))})
+    return ()=>{active=false}
+  },[workspaceId,environmentId,revision])
+  const target = {environmentId,workspaceId}
+  return <section className="workspace-projects"><h2>Projetos</h2>
+    {projects.length>0 && <ul aria-label="Projetos da atividade">{projects.map(p=>
+      <ProjectRow key={p.projectId} target={target} project={p}/>)}</ul>}
+    {adding ? <AddProjects target={target} projects={projects} close={()=>setAdding(false)}/> :
+      <button type="button" onClick={()=>setAdding(true)}>Acrescentar projeto</button>}
+    {error && <p role="alert">{error}</p>}
+  </section>
+}
