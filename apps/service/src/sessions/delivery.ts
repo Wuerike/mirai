@@ -9,7 +9,7 @@ interface Destination {
 }
 type WithDestination = (target: Target, action: (destination: Destination) => Promise<void>) => Promise<void>
 interface Delivery {
-  id: string; origin: string; target: string; operation: string; text: string; state: 'queued' | 'sending' | 'delivered' | 'uncertain'
+  id: string; origin: string; target: string; approved_target: string | null; operation: string; text: string; state: 'queued' | 'sending' | 'delivered' | 'uncertain'
 }
 
 export class Deliveries {
@@ -18,6 +18,8 @@ export class Deliveries {
     store.sql.exec(`CREATE TABLE IF NOT EXISTS chat_deliveries (
       id TEXT PRIMARY KEY, origin TEXT NOT NULL, target TEXT NOT NULL, operation TEXT NOT NULL UNIQUE, text TEXT NOT NULL,
       state TEXT NOT NULL)`)
+    if (!store.sql.prepare('PRAGMA table_info(chat_deliveries)').all().some(column=>column.name==='approved_target'))
+      store.sql.exec('ALTER TABLE chat_deliveries ADD COLUMN approved_target TEXT')
   }
 
   queue(origin: Target, target: Target, text: string, onQueued?:()=>void) {
@@ -29,7 +31,7 @@ export class Deliveries {
         if (!isDeepStrictEqual(JSON.parse(existing.origin), origin) || existing.text !== text) throw Error('Resultado já registrado')
         return
       }
-      this.store.sql.prepare('INSERT INTO chat_deliveries VALUES(?,?,?,?,?,?)')
+      this.store.sql.prepare('INSERT INTO chat_deliveries(id,origin,target,operation,text,state) VALUES(?,?,?,?,?,?)')
         .run(origin.delegationId!, JSON.stringify(origin), JSON.stringify(target), randomUUID(), text, 'queued')
       onQueued?.()
       this.store.append(command('chat.result', origin), 'delivery.queued', { delegationId: origin.delegationId, destination: target, text })
@@ -38,7 +40,7 @@ export class Deliveries {
 
   queueInitial(request: Command, target: Target, text: string) {
     const id = 'initial-' + request.operationId
-    this.store.sql.prepare('INSERT INTO chat_deliveries VALUES(?,?,?,?,?,?)')
+    this.store.sql.prepare('INSERT INTO chat_deliveries(id,origin,target,operation,text,state) VALUES(?,?,?,?,?,?)')
       .run(id,JSON.stringify(request.target),JSON.stringify(target),randomUUID(),text,'queued')
     this.store.append({...request,target},'delivery.queued',{delegationId:id,source:request.target})
   }
@@ -54,7 +56,11 @@ export class Deliveries {
 
   private change(row: Delivery, state: Delivery['state'], detail: Data = {}) {
     this.store.transaction(() => {
-      const result = this.store.sql.prepare('UPDATE chat_deliveries SET state=? WHERE id=? AND state=?').run(state, row.id, row.state)
+      const targetJson = state === 'sending' ? row.approved_target ?? row.target : row.target
+      const result = this.store.sql.prepare('UPDATE chat_deliveries SET state=?,target=?,approved_target=NULL WHERE id=? AND state=? AND approved_target IS ?')
+        .run(state,targetJson,row.id,row.state,row.approved_target)
+      row.target = targetJson
+      row.approved_target = null
       if (!result.changes) throw Error('Estado da entrega mudou')
       const target = JSON.parse(row.target) as Target
       const request = command('chat.result', target, {}, row.operation)
@@ -80,7 +86,7 @@ export class Deliveries {
       const rows = this.store.sql.prepare("SELECT * FROM chat_deliveries WHERE (state IN ('queued','sending') OR (state='uncertain' AND ?=1)) AND (? IS NULL OR json_extract(target,'$.sessionId')=?) ORDER BY rowid").all(Number(recover), sessionId ?? null, sessionId ?? null) as unknown as Delivery[]
       for (const row of rows) {
         try {
-          await this.withDestination(JSON.parse(row.target), async dest => {
+          await this.withDestination(JSON.parse(row.approved_target ?? row.target), async dest => {
             if (row.state !== 'queued') { await this.reconcile(row, dest); return }
             const turns = await dest.history()
             if (turns.some(turn => turn.status === 'inProgress')) return
@@ -107,7 +113,14 @@ export class Deliveries {
       if (!row || row.state !== 'uncertain' || !isDeepStrictEqual(JSON.parse(row.target), request.target))
         throw Error('Entrega incerta não pertence à conversa')
       if (request.payload.decision === 'received') this.changeHuman(row, 'delivered', request)
-      else if (request.payload.decision === 'resend') this.changeHuman(row, 'queued', request)
+      else if (request.payload.decision === 'resend') {
+        const principal = this.store.sql.prepare("SELECT conversation FROM chat_sessions WHERE id=? AND role='principal' AND workspace=?")
+          .get(request.target.sessionId ?? '', request.target.workspaceId ?? '')
+        const approved = { ...request.target, conversationId: principal?.conversation }
+        if (!principal || !isDeepStrictEqual(approved, request.payload.destination ?? request.target))
+          throw Error('A conversa principal mudou. Confira o destino e autorize novamente.')
+        this.changeHuman(row,'queued',request,JSON.stringify(approved))
+      }
       else throw Error('Decisão inválida')
       return { accepted: true }
     })
@@ -115,9 +128,26 @@ export class Deliveries {
     return { accepted: true }
   }
 
+  // The reset and the change to delivery state share the transaction in archiveConversation.
+  resetTarget(previous: Target, current: Target) {
+    const db = this.store.sql
+    db.prepare(`UPDATE chat_deliveries SET target=? WHERE state='queued'
+      AND json_extract(target,'$.sessionId')=? AND json_extract(target,'$.conversationId')=?
+      AND NOT EXISTS (SELECT 1 FROM events WHERE operation_id=chat_deliveries.operation AND kind='delivery.sending')`)
+      .run(JSON.stringify(current),previous.sessionId!,previous.conversationId!)
+    const waiting = db.prepare(`SELECT * FROM chat_deliveries WHERE state='queued'
+      AND json_extract(approved_target,'$.sessionId')=? AND json_extract(approved_target,'$.conversationId')=?`)
+      .all(previous.sessionId!,previous.conversationId!) as unknown as Delivery[]
+    for (const row of waiting) {
+      db.prepare("UPDATE chat_deliveries SET approved_target=NULL,state='uncertain' WHERE id=?").run(row.id)
+      this.store.append(command('chat.result',JSON.parse(row.target),{},row.operation),'delivery.uncertain',
+        {delegationId:row.id,source:JSON.parse(row.origin),text:'O destino autorizado mudou antes do reenvio.'})
+    }
+  }
+
   // store.once holds the transaction across the decision and the command receipt.
-  private changeHuman(row: Delivery, state: string, request: Command) {
-    this.store.sql.prepare('UPDATE chat_deliveries SET state=? WHERE id=?').run(state, row.id)
-    this.store.append(request, 'delivery.' + state, { delegationId: row.id, evidence: 'human' })
+  private changeHuman(row: Delivery, state: string, request: Command, approved: string | null = null) {
+    this.store.sql.prepare('UPDATE chat_deliveries SET state=?,approved_target=? WHERE id=?').run(state,approved,row.id)
+    this.store.append(request, 'delivery.' + state, { delegationId: row.id, evidence: 'human', ...(approved ? {destination:JSON.parse(approved)} : {}) })
   }
 }

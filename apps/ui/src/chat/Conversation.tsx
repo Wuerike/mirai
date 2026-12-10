@@ -3,7 +3,7 @@ import { command, isRecord, type Event, type Target } from '@mirai/contracts'
 import { ProviderPicker, providerLabel } from '../sessions/ProviderPicker'
 import type { Session } from '../navigation'
 
-export function Conversation({ session, connected, uncertain, archived, previousMessages }: { archived?:boolean;previousMessages?:Event[];session: Session; connected: boolean; uncertain: Event[] }) {
+export function Conversation({ session, connected, archived, previousMessages }: { archived?:boolean;previousMessages?:Event[];session: Session; connected: boolean;  }) {
   const [draft, setDraft] = useState('')
   const [answers, setAnswers] = useState<Record<string,string>>({})
   const [error, setError] = useState('')
@@ -24,11 +24,6 @@ export function Conversation({ session, connected, uncertain, archived, previous
     } catch (err) { setError(String(err)) }
     finally { setBusy(false) }
   }
-  async function decide(id: unknown, decision: string) {
-    setBusy(true); setError('')
-    try { await window.mirai!.command(command('delivery.decide', session.target, { delegationId: id, decision })) }
-    catch (err) { setError(String(err)) } finally { setBusy(false) }
-  }
   async function sessionAction(action: string) {
     setBusy(true); setError('')
     try { await window.mirai!.command(command(action,session.target)) }
@@ -48,12 +43,6 @@ export function Conversation({ session, connected, uncertain, archived, previous
     {!!previousMessages?.length && <details className="messages"><summary>Conversas anteriores ao reset</summary>
       {previousMessages.map(e=><article key={e.sequence}><strong>{e.payload.role==='user'?'Você':providerLabel(session.provider)}</strong><div>{String(e.payload.text)}</div></article>)}
     </details>}
-    {!archived && uncertain.map(event => <section className="review" key={event.sequence}>
-      <h3>Entrega incerta</h3>
-      <p>Confira as mensagens desta conversa antes de decidir sobre o resultado.</p>
-      <button type="button" disabled={!connected || busy} onClick={() => void decide(event.payload.delegationId, 'received')}>Já recebi o resultado</button>
-      <button type="button" disabled={!connected || busy} onClick={() => void decide(event.payload.delegationId, 'resend')}>Autorizar reenvio</button>
-    </section>)}
     {!archived && <form className="composer" onSubmit={send}>
       {questions.length ? questions.map(q => <label key={String(q.id)}>{String(q.question)}
         <input required type={q.isSecret ? 'password' : 'text'} list={'options-' + q.id}

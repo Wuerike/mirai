@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { projectSessions, sessionKey, useEnvironments } from './navigation'
+import { DeliveryReview } from './chat/DeliveryReview'
 import { Conversation, OpenChat } from './chat/Conversation'
 import { command, type Event, type Target } from '@mirai/contracts'
 import { Catalog } from './projects/Catalog'
@@ -14,6 +15,7 @@ import './app.css'
 
 export function App() {
   const { environments, loading } = useEnvironments()
+  const [review,setReview] = useState<{sequence:number;approved:Target}>()
   const [selected, select] = useState<string>()
   const [document, setDocument] = useState<WorkspaceItem>()
   const [opening, setOpening] = useState(false)
@@ -26,7 +28,7 @@ export function App() {
     .sort((a,b)=>Number(b.payload.time)-Number(a.payload.time) || b.sequence-a.sequence)[0],[environments])
   const current = sessions.find(session => session.key === (selected ?? (restored && sessionKey(restored.target)))) ?? sessions[0]
   function navigate(target:Target) {
-    setDocument(undefined);select(sessionKey(target));setPanel(undefined);setOpening(false)
+    setReview(undefined);setDocument(undefined);select(sessionKey(target));setPanel(undefined);setOpening(false)
     if (target.conversationId) void window.mirai!.command(command('navigation.select',target)).catch(err=>console.error(String(err)))
   }
   const activities = useMemo(()=>environments.flatMap(env=>projectActivities(env.events)),[environments])
@@ -48,6 +50,13 @@ export function App() {
     if (event.kind === 'delivery.delivered' || event.kind === 'delivery.queued') uncertain.delete(id)
   }
   const reviews = [...uncertain.values()]
+  const reviewing = reviews.find(e=>e.sequence===review?.sequence && sessionKey(e.target)===current?.key)
+  function openReview(event:Event) {
+    const principal = sessions.find(s=>s.key===sessionKey(event.target))
+    if (!principal) return
+    navigate(principal.target)
+    setReview({sequence:event.sequence,approved:principal.target})
+  }
   return <div className="shell">
     <aside className="sidebar">
       <header className="brand"><span className="brand-mark" aria-hidden="true" /><h1>Mirai</h1></header>
@@ -69,7 +78,7 @@ export function App() {
           <span className="session-mark" aria-hidden="true" />{session.title}
         </button><AssignmentSummary session={session}/></div>)}
         {sessions.length > 0 && <button type="button" onClick={() => {setPanel(undefined); setOpening(true)}}>Abrir outra conversa</button>}
-        {reviews.map(event => <button type="button" key={event.operationId} onClick={() => navigate(event.target)}>Conferir na principal</button>)}
+        {reviews.map(event => <button type="button" key={event.operationId} onClick={() => openReview(event)}>Conferir na principal</button>)}
       </nav>
       <footer>
         {environments.length ? environments.map(env => <div className="environment" key={env.id}>
@@ -100,10 +109,12 @@ export function App() {
           .map(s=><AssignmentPanel archived={activity?.archived} key={s.key} session={s} onOpen={navigate} own={false}/>)}
         {current.role==='global' && <GlobalActivity key={current.key} onOpen={navigate}
           event={currentEnv?.events.findLast(e=>e.kind==='global.created' && e.target.conversationId===current.target.conversationId)}/>}
-        <Conversation key={current.target.conversationId ?? current.key} session={current} connected={!!currentEnv?.connected} archived={activity?.archived}
+        {reviewing && review && !activity?.archived ? <DeliveryReview key={reviewing.sequence} delivery={reviewing} approved={review.approved}
+          current={current.target} connected={!!currentEnv?.connected} onRefresh={()=>openReview(reviewing)}
+          messages={currentEnv?.events.filter(e=>e.kind==='chat.message' && sessionKey(e.target)===current.key &&
+            e.target.conversationId===reviewing.target.conversationId) ?? []} /> : <Conversation key={current.target.conversationId ?? current.key} session={current} connected={!!currentEnv?.connected} archived={activity?.archived}
           previousMessages={activity?.archived && current.previous ? currentEnv?.events.filter(e=>e.kind==='chat.message' &&
-            e.target.sessionId===current.target.sessionId && e.target.conversationId!==current.target.conversationId) : undefined}
-          uncertain={reviews.filter(event => sessionKey(event.target) === current.key)} />
+            e.target.sessionId===current.target.sessionId && e.target.conversationId!==current.target.conversationId) : undefined} />}
       </> : <section className="empty-state">
         <h2>{waiting ? 'Conectando…' : connected ? opening ? 'Abrir conversa' : 'Nenhuma conversa' : 'Serviço desconectado'}</h2>
         {connected && <OpenChat environments={environments} onOpen={navigate} />}

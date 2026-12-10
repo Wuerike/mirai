@@ -33,12 +33,7 @@ export function archiveConversation(chats:Chats, req:Command) {
     const conversation=randomUUID()
     sql.prepare('UPDATE chat_sessions SET conversation=?,thread_id=NULL WHERE id=?').run(conversation,current.id)
     const target={...chats.target(current),conversationId:conversation}
-    // No external turn exists for an unattempted result. An uncertain or previously attempted
-    // delivery keeps its original conversation for reconciliation and human review.
-    sql.prepare(`UPDATE chat_deliveries SET target=? WHERE state='queued'
-      AND json_extract(target,'$.sessionId')=? AND json_extract(target,'$.conversationId')=?
-      AND NOT EXISTS (SELECT 1 FROM events WHERE operation_id=chat_deliveries.operation AND kind='delivery.sending')`)
-      .run(JSON.stringify(target),current.id,current.conversation)
+    chats.deliveries.resetTarget(chats.target(current),target)
     chats.store.append({...req,target},'session.reset',{previous:current.conversation})
     return {target}
   }) as {target:Target}
