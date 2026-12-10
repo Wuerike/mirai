@@ -386,8 +386,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Reabrir o cadastro de dois ambientes e obter o caminho e a referência padrão do clone correto.
-- [ ] Passa pelo menos um teste específico deste componente.
+- [x] Reabrir o cadastro de dois ambientes e obter o caminho e a referência padrão do clone correto.
+- [x] Passa pelo menos um teste específico deste componente.
 
 ### T14: Salvar e aplicar grupos
 
@@ -1171,5 +1171,5 @@ Proof: run core | ✓ LIFE-14 retoma limpeza sem repetir a remoção
 ## Handoff
 
 **Settled mid-build:** Execução sequencial autorizada em lotes. As decisões de produto e arquitetura constam no [contexto](context.md).
-**Dispatched:** base T1–T7 @ 6f903d7 (returned, 431fb50). chat T8–T12 @ 431fb50 (em execução).
+**Dispatched:** base T1–T7 @ 6f903d7 (returned, 431fb50). chat T8–T12 @ 431fb50 (returned, 047458b). projetos T13–T19 @ 047458b (em execução).
 **Walked:** Chat Codex em Electron/WSLg. A partir da tela vazia, indicar uma pasta, abrir Principal, delegar para Pesquisa, responder na adicional, reabrir a janela, conferir a entrega na principal e autorizar o reenvio. A principal usou o dado e o histórico mostrou um turno de resultado. Demais histórias pendentes.
