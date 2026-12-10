@@ -50,6 +50,7 @@ app.whenReady().then(async () => {
     subscriptions.get(id)?.()
     subscriptions.delete(id)
   })
+  app.on('window-all-closed', () => gateway.dispose())
   app.once('before-quit', () => gateway.dispose())
   openWindow()
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) openWindow() })

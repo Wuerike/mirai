@@ -10,6 +10,7 @@ import { discover } from './client'
 import { chatsFor, dispatch } from './commands'
 import { Store } from './storage/database'
 
+import { CleanupScheduler } from './lifecycle/scheduler'
 import { initCleanup,recoverCleanup } from './lifecycle/remove'
 import { releaseFiles } from './files/use'
 import { recoverMemory } from './lifecycle/memory'
@@ -20,8 +21,9 @@ import { recoverWorkspaces } from './workspaces/create'
 
 import { restorePrincipals } from './sessions/restore'
 
-function serveClient(socket: Socket, store: Store, token: string) {
-  socket.once('close',()=>releaseFiles(store,socket))
+function serveClient(socket: Socket, store: Store, token: string, scheduler:CleanupScheduler) {
+  let detach:(()=>void)|undefined
+  socket.once('close',()=>{releaseFiles(store,socket);detach?.()})
   let authenticated = false
   socket.on('error', () => socket.destroy())
   const lines = createInterface({ input: socket })
@@ -34,6 +36,7 @@ function serveClient(socket: Socket, store: Store, token: string) {
         return
       }
       const request = parseCommand(message)
+      detach ??= scheduler.attach()
       void dispatch(store, request, socket).then(data => success(request, data), error => failure(request, String(error.message ?? error)))
         .then(reply => { if (!socket.destroyed) socket.write(JSON.stringify(reply) + '\n') })
     } catch { socket.destroy() }
@@ -60,7 +63,8 @@ export async function serve(environmentId: string, dataDir: string) {
     const token = randomUUID()
     const socketName = 'mirai-' + randomUUID()
     const path = process.platform === 'win32' ? '\\\\.\\pipe\\' + socketName : join(tmpdir(), socketName + '.sock')
-    const server = createServer(socket => serveClient(socket, store, token))
+    const scheduler=new CleanupScheduler(store)
+    const server = createServer(socket => serveClient(socket, store, token, scheduler))
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject)
       server.listen(path, resolve)

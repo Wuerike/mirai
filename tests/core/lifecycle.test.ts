@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync, renameSync, unlinkSync, existsSync,
 import { tmpdir } from 'node:os'
 import { join,resolve } from 'node:path'
 import { command,type Target } from '@mirai/contracts'
+import { CleanupScheduler } from '../../apps/service/src/lifecycle/scheduler'
 import { queueCleanup,recoverCleanup } from '../../apps/service/src/lifecycle/remove'
 import { git,project } from '../fixtures/lifecycle'
 import { releaseFiles } from '../../apps/service/src/files/use'
@@ -221,4 +222,73 @@ test('LIFE-14 retoma limpeza sem repetir a remoção',async()=>{
     expect(existsSync(c.path)).toBe(false)
     expect(s.store.events(0).filter(e=>e.kind==='worktree.removed')).toHaveLength(2)
   } finally {s.close()}
+})
+
+const day=86400000
+test('LIFE-11 exige ativação e prazo para limpeza automática',async()=>{
+  const s=setup()
+  let detach:(()=>void)|undefined
+  try {
+    const {activity,rows:[tree]}=await trees(s,['API'])
+    await dispatch(s.store,command('workspace.archive',activity))
+    expect(await dispatch(s.store,command('cleanup.policy',activity))).toEqual({days:null})
+    for(const days of [0,-2,0.5,'7']) await expect(dispatch(s.store,command('cleanup.setPolicy',activity,{days}))).rejects.toThrow('prazo')
+    vi.useFakeTimers();vi.setSystemTime(Date.now()+100*day)
+    detach=new CleanupScheduler(s.store).attach()
+    vi.advanceTimersByTime(60001)
+    expect(existsSync(tree.path)).toBe(true)
+    await dispatch(s.store,command('cleanup.setPolicy',activity,{days:7}))
+    await dispatch(s.store,command('cleanup.setPolicy',activity,{days:null}))
+    vi.advanceTimersByTime(60001)
+    expect(existsSync(tree.path)).toBe(true)
+  } finally {detach?.();vi.useRealTimers();s.close()}
+})
+
+test('LIFE-12 limpa somente elegíveis no vencimento',async()=>{
+  const s=setup()
+  let detach:(()=>void)|undefined
+  try {
+    const {activity,rows:[clean,dirty],selection}=await trees(s,['API','Web'])
+    const active=await s.create('Em andamento',[selection[0]])
+    const activeProject=async()=>((await dispatch(s.store,command('workspace.projects',active))).projects as {state:string;path:string}[])[0]
+    await expect.poll(async()=>(await activeProject()).state).toBe('Pronta')
+    writeFileSync(join(dirty.path,'ignorado'),'perfil')
+    vi.useFakeTimers()
+    await dispatch(s.store,command('workspace.archive',activity))
+    await dispatch(s.store,command('cleanup.setPolicy',activity,{days:3}))
+    vi.setSystemTime(Date.now()+3*day-2)
+    detach=new CleanupScheduler(s.store).attach()
+    vi.advanceTimersByTime(1)
+    expect(existsSync(clean.path)).toBe(true)
+    vi.advanceTimersByTime(1)
+    expect(existsSync(clean.path)).toBe(false)
+    expect(existsSync((await activeProject()).path)).toBe(true)
+    expect(readFileSync(join(dirty.path,'ignorado'),'utf8')).toBe('perfil')
+    vi.advanceTimersByTime(60001)
+    expect(s.store.events(0).filter(e=>e.kind==='worktree.removed')).toHaveLength(1)
+  } finally {detach?.();vi.useRealTimers();s.close()}
+})
+
+test('LIFE-13 reavalia elegibilidade após prazo vencido fechado',async()=>{
+  const s=setup()
+  let detach:(()=>void)|undefined
+  try {
+    const {activity,rows:[dirty,clean]}=await trees(s,['API','Web'])
+    vi.useFakeTimers()
+    await dispatch(s.store,command('workspace.archive',activity))
+    await dispatch(s.store,command('cleanup.setPolicy',activity,{days:1}))
+    const closeWindow=new CleanupScheduler(s.store).attach()
+    vi.advanceTimersByTime(1)
+    closeWindow()
+    vi.advanceTimersByTime(day+1)
+    expect(existsSync(dirty.path)).toBe(true)
+    expect(existsSync(clean.path)).toBe(true)
+    writeFileSync(join(dirty.path,'ignorado'),'durante o fechamento')
+    s.reopen()
+    detach=new CleanupScheduler(s.store).attach()
+    vi.advanceTimersByTime(1)
+    expect(readFileSync(join(dirty.path,'ignorado'),'utf8')).toBe('durante o fechamento')
+    expect(existsSync(clean.path)).toBe(false)
+    expect(await dispatch(s.store,command('cleanup.policy',activity))).toEqual({days:1})
+  } finally {detach?.();vi.useRealTimers();s.close()}
 })

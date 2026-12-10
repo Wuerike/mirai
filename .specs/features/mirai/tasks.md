@@ -939,8 +939,8 @@ Na primeira execução, o Codex informou que a thread recém-criada ainda não t
 
 **Done when**:
 
-- [ ] Com relógio controlado, testar desativado, instante anterior, vencimento em uso, reabertura após vencer e repetição. A remoção explícita em atividade ativa continua manual.
-- [ ] Passam pelo menos 3 testes específicos deste componente, incluindo LIFE-11, LIFE-12, LIFE-13.
+- [x] Com relógio controlado, testar desativado, instante anterior, vencimento em uso, reabertura após vencer e repetição. A remoção explícita em atividade ativa continua manual.
+- [x] Passam pelo menos 3 testes específicos deste componente, incluindo LIFE-11, LIFE-12, LIFE-13.
 
 ### T52: Operar encerramento e limpeza na interface
 
