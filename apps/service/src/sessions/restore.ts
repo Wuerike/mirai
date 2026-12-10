@@ -61,7 +61,7 @@ export function previousMessages(chats:Chats, session:ChatSession) {
 }
 
 export async function restorePrincipals(chats:Chats) {
-  const rows=chats.store.sql.prepare("SELECT * FROM chat_sessions WHERE role='principal'").all() as unknown as ChatSession[]
+  const rows=chats.store.sql.prepare("SELECT * FROM chat_sessions WHERE role='principal' AND workspace NOT IN (SELECT workspace_id FROM archived_workspaces)").all() as unknown as ChatSession[]
   await Promise.all(rows.map(async row=>{
     try { await chats.connect(row); chats.store.append(command('chat.resume',chats.target(row)),'provider.restored',{}) }
     catch { /* connect persists the intervention in the affected session. */ }

@@ -14,6 +14,8 @@ import type { Store } from '../storage/database'
 
 import { allowHistory, archiveConversation, initRestore, previousMessages } from './restore'
 
+import { archived, initArchive } from '../lifecycle/archive'
+
 export interface ChatSession {
   provider:ProviderName
   id: string; workspace: string; conversation: string; cwd: string; title: string
@@ -43,6 +45,7 @@ export class Chats {
     )`)
     if (!store.sql.prepare('PRAGMA table_info(chat_sessions)').all().some(col=>col.name==='provider'))
       store.sql.exec("ALTER TABLE chat_sessions ADD COLUMN provider TEXT NOT NULL DEFAULT 'codex'")
+    initArchive(store)
     initQuestions(store)
     initAssignments(store)
     initAccess(store)
@@ -107,6 +110,7 @@ export class Chats {
   }
 
   connect(session: ChatSession): Promise<Provider> {
+    if (archived(this.store,session.workspace)) return Promise.reject(Error('Atividade arquivada'))
     const current = this.connections.get(session.id)
     if (current) return current
     const target = this.target(session)
@@ -262,6 +266,16 @@ export class Chats {
       throw error
     }
     return intent
+  }
+
+  disconnectWorkspace(workspace: string) {
+    for (const row of this.store.sql.prepare('SELECT id FROM chat_sessions WHERE workspace=?').all(workspace)) {
+      const id = String(row.id)
+      const connection = this.connections.get(id)
+      this.connections.delete(id)
+      this.questions.delete(id)
+      if (connection) void connection.then(app => app.close(), () => {})
+    }
   }
 
   close() { this.closed = true; for (const connection of this.connections.values()) void connection.then(app => app.close(), () => {}) }
