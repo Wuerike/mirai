@@ -89,7 +89,7 @@ export function App() {
           <div className="path">{currentEnv?.label}{(current.cwd || current.target.workspaceId) && ` / ${current.cwd || current.target.workspaceId}`}</div>
           {activity && <WorkspaceDetails key={activity.id} activity={activity}/>}
           <h2>{current.title}</h2>
-          <span aria-label="Provedor da sessão">{current.provider==='claude' ? 'Claude Code' : 'Codex'}</span>
+          <output aria-label="Provedor da sessão">{current.provider==='claude' ? 'Claude Code' : 'Codex'}</output>
           {currentEnv?.connected === false && <p role="status">Serviço desconectado</p>}
         </header>
         {current.assignment && <AssignmentPanel key={current.key} session={current} onOpen={navigate}/>}

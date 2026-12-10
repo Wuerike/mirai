@@ -18,8 +18,10 @@ linux_path() {
 }
 program=$(linux_path "$1")
 runtime=$(linux_path "$2")
-if [ "$runtime" = node ] && ! command -v node >/dev/null 2>&1 && [ -s "$HOME/.nvm/nvm.sh" ]; then
+if [ -s "$HOME/.nvm/nvm.sh" ] && { ! command -v codex >/dev/null 2>&1 || ! command -v node >/dev/null 2>&1; }; then
+  set +u
   . "$HOME/.nvm/nvm.sh"
+  set -u
 fi
 if [ -n "$4" ]; then exec "$runtime" "$program" --bridge "$3" "$4"; fi
 exec "$runtime" "$program" --bridge "$3"

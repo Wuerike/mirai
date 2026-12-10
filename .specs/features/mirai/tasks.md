@@ -840,8 +840,10 @@ Na primeira execução, o Codex informou que a thread recém-criada ainda não t
 
 **Done when**:
 
-- [ ] Definir pacotes reais para Windows, Linux e macOS, incluindo o serviço e seu runtime, dependências de PTY por alvo e ponte WSL no Windows. Inspecionar o conteúdo do pacote gerado localmente.
-- [ ] Passa pelo menos um teste específico deste componente.
+- [x] Definir pacotes reais para Windows, Linux e macOS, incluindo o serviço e seu runtime, dependências de PTY por alvo e ponte WSL no Windows. Inspecionar o conteúdo do pacote gerado localmente.
+- [x] Passa pelo menos um teste específico deste componente.
+
+**Distribuição local de 10/12/2026.** Electron 45.7.0, Node 24.21.0, Claude Agent SDK 0.3.337. O pacote Linux x64 abriu em WSLg com perfil temporário e consultou o serviço pelo preload. O Node incluído carregou o PTY e executou um processo. No pacote Windows x64, os cabeçalhos PE e ELF confirmaram o sistema e a arquitetura dos binários nativos. A ponte Linux desse pacote iniciou o serviço por stdio e devolveu seu PID no WSL. A janela Windows e o aplicativo macOS aguardam execução nativa. As instruções de geração e abertura estão em [Distribuição local](../../../apps/desktop/packaging/README.md).
 
 ### T46: Executar a matriz de alvos disponíveis
 
