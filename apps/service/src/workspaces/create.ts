@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync, lstatSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { type Command, type Target } from '@mirai/contracts'
+import { sessionAccessMode, type Command, type Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { sessionProvider } from '../providers/router'
 import { Chats, textField } from '../sessions/delegate'
@@ -60,7 +60,7 @@ function finishCreation(chats: Chats, id: string) {
       const req = {version:1 as const,target,action:'workspace.create',operationId:String(row.operation),payload:{}}
       const operation = store.sql.prepare('SELECT request FROM operations WHERE id=?').get(row.operation)
       const source: Command = JSON.parse(String(operation!.request))
-      const principal=chats.createPrincipal({...req,payload:{provider:source.payload.provider}},id,cwd)
+      const principal=chats.createPrincipal({...req,payload:{provider:source.payload.provider,accessMode:source.payload.accessMode}},id,cwd)
       store.append({...req,target:principal.target},'workspace.created',{title:row.title,path:cwd})
       if (source.action === 'global.create') recordGlobalCreation(chats,source,principal.target)
       store.sql.prepare('UPDATE workspaces SET ready=1 WHERE id=?').run(id)
@@ -86,6 +86,7 @@ export async function createWorkspace(chats: Chats, req: Command) {
   initWorkspaces(store)
   const {id} = store.once(req,() => {
     sessionProvider(req.payload.provider)
+    sessionAccessMode(req.payload.accessMode,'workspace-write')
     const title = textField(req.payload.title,'Título')
     const id = randomUUID()
     store.sql.prepare('INSERT INTO workspaces(id,title,root,operation) VALUES(?,?,?,?)').run(id,title,workspaceRoot(),req.operationId)

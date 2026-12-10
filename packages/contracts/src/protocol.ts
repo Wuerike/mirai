@@ -1,5 +1,13 @@
 export const PROTOCOL_VERSION = 1 as const
 
+export const accessModes = ['read-only','workspace-write','full-access'] as const
+export type AccessMode = typeof accessModes[number]
+export function sessionAccessMode(value: unknown, fallback: AccessMode): AccessMode {
+  if (value === undefined) return fallback
+  for (const mode of accessModes) if (value === mode) return mode
+  throw Error('Modo de acesso desconhecido')
+}
+
 export type Data = Record<string, unknown>
 const targetKeys = ['environmentId', 'workspaceId', 'sessionId', 'conversationId', 'turnId', 'delegationId', 'projectId', 'worktreeId'] as const
 export type Target = { environmentId: string } & Partial<Record<(typeof targetKeys)[number], string>>

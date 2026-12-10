@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { isAbsolute } from 'node:path'
 import { realpathSync, statSync } from 'node:fs'
-import { command, type Command, type Data, type Target } from '@mirai/contracts'
+import { command, sessionAccessMode, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
 import { initAccess, fileTool, assignedFile, decideAccess } from '../delegations/writeAccess'
 import { askTool, forwardTool, pendingTool, questionsFor, initQuestions, recordQuestion, resolveQuestion, pendingQuestion, forwardGuidance } from '../delegations/questions'
 import { assignment, assignmentTools, completeAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
@@ -18,6 +18,7 @@ import { initMemory } from '../lifecycle/memory'
 import { archived, initArchive } from '../lifecycle/archive'
 
 export interface ChatSession {
+  accessMode:AccessMode
   provider:ProviderName
   id: string; workspace: string; conversation: string; cwd: string; title: string
   role: 'principal' | 'additional' | 'global'; parent: string | null; delegation: string | null; thread_id: string | null
@@ -46,6 +47,12 @@ export class Chats {
     )`)
     if (!store.sql.prepare('PRAGMA table_info(chat_sessions)').all().some(col=>col.name==='provider'))
       store.sql.exec("ALTER TABLE chat_sessions ADD COLUMN provider TEXT NOT NULL DEFAULT 'codex'")
+    if (!store.sql.prepare('PRAGMA table_info(chat_sessions)').all().some(col=>col.name==='accessMode')) {
+      store.transaction(()=>{
+        store.sql.exec("ALTER TABLE chat_sessions ADD COLUMN accessMode TEXT NOT NULL DEFAULT 'read-only'")
+        store.sql.exec("UPDATE chat_sessions SET accessMode='workspace-write' WHERE role='additional'")
+      })
+    }
     initMemory(store)
     initArchive(store)
     initQuestions(store)
@@ -93,12 +100,13 @@ export class Chats {
   }
 
   private create(request: Command, cwd: string, title: string, parent?: ChatSession, workspace?: string, role: ChatSession['role'] = parent ? 'additional' : 'principal') {
-    const session: ChatSession = { provider:sessionProvider(request.payload.provider ?? parent?.provider), id: randomUUID(), workspace: parent?.workspace ?? workspace ?? randomUUID(), conversation: randomUUID(),
+    const accessMode = sessionAccessMode(request.payload.accessMode, parent?.accessMode ?? (role==='global' ? 'read-only' : 'workspace-write'))
+    const session: ChatSession = { accessMode, provider:sessionProvider(request.payload.provider ?? parent?.provider), id: randomUUID(), workspace: parent?.workspace ?? workspace ?? randomUUID(), conversation: randomUUID(),
       title, cwd, role, parent: parent?.id ?? null, delegation: parent ? request.operationId : null, thread_id: null }
-    this.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,role,parent,delegation,thread_id,provider) VALUES(?,?,?,?,?,?,?,?,?,?)')
-      .run(session.id, session.workspace, session.conversation, cwd, title, session.role, session.parent, session.delegation, null, session.provider)
+    this.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,role,parent,delegation,thread_id,provider,accessMode) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+      .run(session.id, session.workspace, session.conversation, cwd, title, session.role, session.parent, session.delegation, null, session.provider, accessMode)
     const target = this.target(session)
-    this.store.append({ ...request, target }, 'session.opened', { title, cwd, role: session.role,provider:session.provider })
+    this.store.append({ ...request, target }, 'session.opened', { title, cwd, role: session.role,provider:session.provider,accessMode })
     return { target }
   }
 
@@ -205,7 +213,7 @@ export class Chats {
       return 'Resultado registrado para a principal.'
     }
     if (origin.role !== 'principal' || event.tool !== 'mirai_delegate' || !event.callId ||
-        Object.keys(args).some(key => !['title','instruction','intent','worktreeIds','provider'].includes(key))) throw Error('Destino de delegação inválido')
+        Object.keys(args).some(key => !['title','instruction','intent','worktreeIds','provider','accessMode'].includes(key))) throw Error('Destino de delegação inválido')
     const request = command('assignment.start',this.target(origin),args,event.callId)
     const {target} = await startAssignment(this,request)
     return JSON.stringify({ sessionId: target.sessionId, delegationId: target.delegationId })

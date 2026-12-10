@@ -133,8 +133,8 @@ T26 → T27
 
 **Done when**:
 
-- [ ] Persistir o modo na criação direta, criação global de atividade, reset e retomada. Verificar migração de banco anterior e ausência de escalonamento para sessões legadas.
-- [ ] Executar pelo menos dois casos próprios, sucesso e falha ou repetição e passar o gate com testes realmente selecionados.
+- [x] Persistir o modo na criação direta, criação global de atividade, reset e retomada. Verificar migração de banco anterior e ausência de escalonamento para sessões legadas.
+- [x] Executar pelo menos dois casos próprios, sucesso e falha ou repetição e passar o gate com testes realmente selecionados.
 
 ### T2: Aplicar o modo no adaptador Codex
 
@@ -758,5 +758,5 @@ Proof: run ui | ✓ WT20 REUSE-01.06 criação direta não oferece Partir de ati
 ## Handoff
 
 **Settled mid-build:** Aprovação registrada. Lotes previstos por fases: T1–T6, T7–T11, T12–T20, T21–T27.
-**Dispatched:** Nenhum agente despachado.
+**Dispatched:** Lote agentes (T1–T6), base 59a1bbf, em execução.
 **Walked:** Percursos definidos no desenho, pendentes da implementação.
