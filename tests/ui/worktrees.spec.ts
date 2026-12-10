@@ -48,16 +48,27 @@ test('WS-08 acrescenta repo mantendo notas e conversas',async({page,desktop})=>{
 
 test('TREE-05 pede escolha explícita para usar commit local',async({page,desktop})=>{
   const p = await repo(desktop,'Local','offline'), commit = git(p.path,'rev-parse','HEAD')
-  const activity = await openActivity(page,desktop,[p]), item = row(page,'Local')
-  await expect(item).toContainText('Aguarda escolha')
-  await expect(item).toContainText(commit)
-  await expect(item.getByRole('button',{name:'Tentar novamente'})).toBeVisible()
+  const head = await repo(desktop,'HEAD local','offline')
+  git(head.path,'branch','-m','release')
+  expect(git(head.path,'remote')).toBe('')
+  expect(git(head.path,'branch','--show-current')).toBe('release')
+  const headCommit = git(head.path,'rev-parse','HEAD')
+  const activity = await openActivity(page,desktop,[p,{...head,reference:'HEAD'}])
+  for (const [name,hash] of [['Local',commit],['HEAD local',headCommit]]) {
+    const item = row(page,name)
+    await expect(item).toContainText('Aguarda escolha')
+    await expect(item).toContainText(hash)
+    await expect(item.getByRole('button',{name:'Tentar novamente'})).toBeVisible()
+  }
   expect(existsSync(join(activity.path,'worktrees'))).toBe(false)
-  git(p.path,'commit','-q','--allow-empty','-m','novo')
-  await item.getByRole('button',{name:'Usar commit local'}).click()
-  await expect(item).toContainText('Pronta')
-  await item.getByText('Detalhes do checkout').click()
-  expect(git(await item.locator('dt', {hasText:'Caminho do checkout'}).locator('+ dd').innerText(),'rev-parse','HEAD')).toBe(commit)
+  for (const [name,clone,shown] of [['Local',p.path,commit],['HEAD local',head.path,headCommit]]) {
+    git(clone,'commit','-q','--allow-empty','-m','novo')
+    const item = row(page,name)
+    await item.getByRole('button',{name:'Usar commit local'}).click()
+    await expect(item).toContainText('Pronta')
+    await item.getByText('Detalhes do checkout').click()
+    expect(git(await item.locator('dt', {hasText:'Caminho do checkout'}).locator('+ dd').innerText(),'rev-parse','HEAD')).toBe(shown)
+  }
 })
 
 test('TREE-06 oferece nova tentativa sem referência local',async({page,desktop})=>{

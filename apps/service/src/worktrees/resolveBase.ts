@@ -24,7 +24,7 @@ export async function resolveBase(clone:string,reference:string,id:string) {
     await git(clone,'update-ref','-d',temporaryRef)
     return {commit}
   } catch {
-    const candidates = source.startsWith('refs/') || literalSha ? [source] :
+    const candidates = source.startsWith('refs/') || literalSha || reference === 'HEAD' ? [source] :
       qualified ? ['refs/remotes/'+remote+'/'+source,'refs/heads/'+source] :
         ['refs/heads/'+source,'refs/remotes/'+remote+'/'+source,'refs/tags/'+source]
     for (const ref of candidates) {
