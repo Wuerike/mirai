@@ -235,8 +235,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Migrar um SQLite em disco, reabrir e recuperar os mesmos eventos ordenados e destinos sem repetir chaves de operação.
-- [ ] Passa pelo menos um teste específico deste componente.
+- [x] Migrar um SQLite em disco, reabrir e recuperar os mesmos eventos ordenados e destinos sem repetir chaves de operação.
+- [x] Passa pelo menos um teste específico deste componente.
 
 ### T4: Iniciar ou reencontrar o serviço por ambiente
 

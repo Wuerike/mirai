@@ -1,0 +1,80 @@
+import { DatabaseSync } from 'node:sqlite'
+import { mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
+import { type Command, type Data, type Event, parseEvent } from '@mirai/contracts'
+
+export class Store {
+  readonly sql: DatabaseSync
+  readonly environmentId: string
+
+  constructor(file: string, environmentId: string) {
+    this.environmentId = environmentId
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+    this.sql = new DatabaseSync(file)
+    this.sql.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON')
+    try {
+      this.transaction(() => {
+        const version = this.sql.prepare('PRAGMA user_version').get()?.user_version
+        if (version === 0) {
+          this.sql.exec(`
+            CREATE TABLE environment (id TEXT PRIMARY KEY);
+            CREATE TABLE operations (id TEXT PRIMARY KEY, request TEXT NOT NULL, result TEXT NOT NULL);
+            CREATE TABLE events (
+              sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+              operation_id TEXT NOT NULL, target TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL
+            );
+            CREATE INDEX session_events ON events(json_extract(target, '$.sessionId'), sequence);
+            PRAGMA user_version=1;
+          `)
+          this.sql.prepare('INSERT INTO environment(id) VALUES (?)').run(environmentId)
+        } else if (version !== 1) throw new Error('Versão do banco incompatível')
+        if (this.sql.prepare('SELECT id FROM environment').get()?.id !== environmentId) throw new Error('Banco de outro ambiente')
+      })
+    } catch (error) { this.sql.close(); throw error }
+  }
+
+  transaction<T>(apply: () => T): T {
+    this.sql.exec('BEGIN IMMEDIATE')
+    try {
+      const result = apply()
+      this.sql.exec('COMMIT')
+      return result
+    } catch (error) { this.sql.exec('ROLLBACK'); throw error }
+  }
+
+  checkTarget(request: Pick<Command, 'target'>) {
+    if (request.target.environmentId !== this.environmentId) throw new Error('Destino de outro ambiente')
+  }
+
+  once(request: Command, apply: () => Data): Data {
+    this.checkTarget(request)
+    return this.transaction(() => {
+      const row = this.sql.prepare('SELECT request, result FROM operations WHERE id = ?').get(request.operationId)
+      if (row) {
+        if (!isDeepStrictEqual(JSON.parse(String(row.request)), request)) throw new Error('Chave da operação já utilizada em outro pedido')
+        return JSON.parse(String(row.result))
+      }
+      const result = apply()
+      this.sql.prepare('INSERT INTO operations VALUES (?, ?, ?)').run(request.operationId, JSON.stringify(request), JSON.stringify(result))
+      return result
+    })
+  }
+
+  append(request: Pick<Command, 'operationId' | 'target'>, kind: string, payload: Data): Event {
+    this.checkTarget(request)
+    const event = parseEvent({ sequence: 1, operationId: request.operationId, target: request.target, kind, payload })
+    const result = this.sql.prepare('INSERT INTO events(operation_id, target, kind, payload) VALUES (?, ?, ?, ?)')
+      .run(event.operationId, JSON.stringify(event.target), kind, JSON.stringify(payload))
+    return { ...event, sequence: Number(result.lastInsertRowid) }
+  }
+
+  events(after: number, limit = 256): Event[] {
+    if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 2048) throw new Error('Cursor inválido')
+    return this.sql.prepare('SELECT * FROM events WHERE sequence > ? ORDER BY sequence LIMIT ?').all(after, limit)
+      .map(row => parseEvent({ sequence: row.sequence, operationId: row.operation_id, kind: row.kind,
+        target: JSON.parse(String(row.target)), payload: JSON.parse(String(row.payload)) }))
+  }
+
+  close() { this.sql.close() }
+}
