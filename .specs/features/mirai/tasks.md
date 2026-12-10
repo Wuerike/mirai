@@ -668,8 +668,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Reutilizar a criação da UI. Repetir a solicitação antes e depois de entregar contexto e contar um workspace e zero ou uma instrução inicial conforme o pedido.
-- [ ] Passam pelo menos 2 testes específicos deste componente, incluindo GLOB-02, GLOB-05.
+- [x] Reutilizar a criação da UI. Repetir a solicitação antes e depois de entregar contexto e contar um workspace e zero ou uma instrução inicial conforme o pedido.
+- [x] Passam pelo menos 2 testes específicos deste componente, incluindo GLOB-02, GLOB-05.
 
 ### T34: Expor globais na navegação
 

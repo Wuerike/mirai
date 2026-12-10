@@ -35,12 +35,20 @@ export class Deliveries {
     })
   }
 
+  queueInitial(request: Command, target: Target, text: string) {
+    const id = 'initial-' + request.operationId
+    this.store.sql.prepare('INSERT INTO chat_deliveries VALUES(?,?,?,?,?,?)')
+      .run(id,JSON.stringify(request.target),JSON.stringify(target),randomUUID(),text,'queued')
+    this.store.append({...request,target},'delivery.queued',{delegationId:id,source:request.target})
+  }
+
   private get(id: string) {
     return this.store.sql.prepare('SELECT * FROM chat_deliveries WHERE id=?').get(id) as unknown as Delivery | undefined
   }
 
   private message(row: Delivery) {
-    return `[Mirai · resultado ${row.id} · ${row.operation}]\n${row.text}`
+    const label = JSON.parse(row.origin).delegationId ? 'resultado' : 'instrução inicial'
+    return `[Mirai · ${label} ${row.id} · ${row.operation}]\n${row.text}`
   }
 
   private change(row: Delivery, state: Delivery['state'], detail: Data = {}) {
@@ -50,7 +58,7 @@ export class Deliveries {
       const target = JSON.parse(row.target) as Target
       const request = command('chat.result', target, {}, row.operation)
       this.store.append(request, 'delivery.' + state, { delegationId: row.id, source: JSON.parse(row.origin), ...detail })
-      if (state === 'delivered') this.store.append(request, 'chat.message', { role: 'result', text: row.text, delegationId: row.id })
+      if (state === 'delivered') this.store.append(request, 'chat.message', { role: JSON.parse(row.origin).delegationId ? 'result' : 'user', text: row.text, delegationId: row.id })
       row.state = state
     })
   }

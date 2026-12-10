@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { isAbsolute } from 'node:path'
 import { realpathSync, statSync } from 'node:fs'
 import { command, type Command, type Data, type Target } from '@mirai/contracts'
+import { globalTool, globalTools } from '../globals/createWorkspace'
 import { Codex, type ProviderEvent } from '../providers/codex'
 import { Deliveries } from './delivery'
 import type { Store } from '../storage/database'
@@ -116,8 +117,8 @@ export class Chats {
     const hasPrevious = this.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=? LIMIT 1').get(session.id)
     const unused = !!session.thread_id && !this.store.sql.prepare(`SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=?
       AND (kind IN ('chat.message','chat.question','turn.started','turn.completed') OR kind LIKE 'delivery.%') LIMIT 1`).get(session.conversation)
-    const connection = app.open(session.thread_id ?? undefined, session.role === 'global' ? [] : session.parent ? [finishTool] : hasPrevious ? [delegateTool,historyTool] : [delegateTool],
-      session.role === 'global' ? 'You are an independent global conversation for this environment.' : session.parent ? 'Use this chat for the delegated task. Ask the person directly here if needed. Once the task is complete, call mirai_result with the final result exactly once.' :
+    const connection = app.open(session.thread_id ?? undefined, session.role === 'global' ? globalTools : session.parent ? [finishTool] : hasPrevious ? [delegateTool,historyTool] : [delegateTool],
+      session.role === 'global' ? 'You are an independent global conversation for this environment. Use mirai_catalog and mirai_create_workspace for activity creation.' : session.parent ? 'Use this chat for the delegated task. Ask the person directly here if needed. Once the task is complete, call mirai_result with the final result exactly once.' :
         'You are the primary chat. Whenever asked to delegate, call mirai_delegate. End that turn after dispatch. A later turn brings the result.' + (hasPrevious ? ' Start from this conversation and workspace files. Only use mirai_history to consult earlier conversations after explicit permission. Never retrieve history through shell, provider storage, or another session.' : ''), unused)
       .then(thread => {
         if (this.closed) {app.close(); throw Error('Serviço encerrado')}
@@ -167,6 +168,7 @@ export class Chats {
 
   protected async tool(origin: ChatSession, event: ProviderEvent): Promise<string> {
     const args = event.args ?? {}
+    if (origin.role === 'global') return globalTool(this,origin,String(event.tool),args,String(event.callId ?? ''))
     if (origin.role === 'principal' && event.tool === 'mirai_history') return previousMessages(this,origin)
     if (origin.parent && event.tool === 'mirai_result') {
       const parent = this.store.sql.prepare('SELECT * FROM chat_sessions WHERE id=? AND workspace=?').get(origin.parent, origin.workspace) as unknown as ChatSession

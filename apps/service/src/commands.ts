@@ -19,6 +19,7 @@ import { selectSession, readNavigation } from './sessions/restore'
 
 import { addProjects, retryPreparation, listWorkspaceProjects } from './worktrees/prepare'
 
+import { createFromGlobal } from './globals/createWorkspace'
 import { openGlobal, listGlobals } from './globals/sessions'
 
 const sessions = new WeakMap<Store, Chats>()
@@ -32,6 +33,7 @@ export async function dispatch(store: Store, request: Command): Promise<Data> {
   store.checkTarget(request)
   switch (request.action) {
     case 'global.open': return openGlobal(chatsFor(store), request)
+    case 'global.create': return createFromGlobal(chatsFor(store), request)
     case 'global.list': return listGlobals(chatsFor(store))
     case 'editor.open': return launchEditor(readyCheckout(store, request.target).path, store.environmentId)
     case 'terminal.open':

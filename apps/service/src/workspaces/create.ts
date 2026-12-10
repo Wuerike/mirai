@@ -7,6 +7,7 @@ import { Chats, textField } from '../sessions/delegate'
 import { initCatalog } from '../projects/catalog'
 import { activityFolder, workspaceRoot } from './folder'
 
+import { recordGlobalCreation } from '../globals/createWorkspace'
 import { initWorktrees, insertSelection, startPending } from '../worktrees/prepare'
 
 export function initWorkspaces(store: Store) {
@@ -58,6 +59,9 @@ function finishCreation(chats: Chats, id: string) {
       const req = {version:1 as const,target,action:'workspace.create',operationId:String(row.operation),payload:{}}
       const principal = chats.createPrincipal(req,id,cwd)
       store.append({...req,target:principal.target},'workspace.created',{title:row.title,path:cwd})
+      const operation = store.sql.prepare('SELECT request FROM operations WHERE id=?').get(row.operation)
+      const source: Command = JSON.parse(String(operation!.request))
+      if (source.action === 'global.create') recordGlobalCreation(chats,source,principal.target)
       store.sql.prepare('UPDATE workspaces SET ready=1 WHERE id=?').run(id)
     })
     unlinkSync(join(cwd,'.mirai-reserva'))
