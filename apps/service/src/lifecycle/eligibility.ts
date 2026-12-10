@@ -70,7 +70,3 @@ export function impediment(store:Store,item:Candidate):string|null {
     return null
   } catch {return 'Não foi possível inspecionar o checkout'}
 }
-
-export function preview(store:Store,target:Target) {
-  return {items:candidates(store,target).map(item=>({id:item.id,projectId:item.projectId,name:item.name,path:item.path,reason:impediment(store,item)}))}
-}

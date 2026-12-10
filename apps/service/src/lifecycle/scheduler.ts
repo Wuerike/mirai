@@ -1,7 +1,7 @@
-import { command,type Command } from '@mirai/contracts'
+import type { Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
-import { candidates,impediment } from './eligibility'
-import { removeTrees } from './remove'
+import { candidates } from './eligibility'
+import { inspectExpired } from './remove'
 
 const day=86400000
 const managers=new WeakMap<Store,CleanupScheduler>()
@@ -55,8 +55,7 @@ export class CleanupScheduler {
         const left=Number(row.archived_at)+days*day-now
         if (left>0) {wait=Math.min(wait,left);continue}
         const target={environmentId:this.store.environmentId,workspaceId:String(row.workspace_id)}
-        const ids=candidates(this.store,target).filter(item=>!impediment(this.store,item)).map(item=>item.id)
-        if(ids.length) removeTrees(this.store,command('cleanup.expired',target,{confirmed:true,worktreeIds:ids}))
+        for(const item of candidates(this.store,target)) inspectExpired(this.store,item)
       }
     } catch(error) {console.error('Verificação de limpeza pendente',error)}
     finally {

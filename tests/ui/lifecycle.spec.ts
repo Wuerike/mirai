@@ -40,7 +40,7 @@ test('LIFE-01 mostra o projeto alvo antes da remoção',async({page,desktop})=>{
 })
 
 test('LIFE-08 exibe prévia antes da limpeza manual',async({page,desktop})=>{
-  const {rows:[clean,dirty],path}=await setup(desktop,['API','Web'])
+  const {target,rows:[clean,dirty],path}=await setup(desktop,['API','Web'])
   writeFileSync(join(path,'nota.md'),'resultado fora do checkout')
   writeFileSync(join(dirty.path,'ignorado'),'perfil local')
   await page.goto('/')
@@ -71,6 +71,7 @@ test('LIFE-08 exibe prévia antes da limpeza manual',async({page,desktop})=>{
   await dialog.getByRole('button',{name:'Confirmar limpeza'}).click()
   await expect(dialog).toContainText('Worktrees removidas: 1')
   await dialog.getByRole('button',{name:'Fechar'}).click()
+  desktop.store.sql.prepare('UPDATE archived_workspaces SET archived_at=? WHERE workspace_id=?').run(Date.now()-15*86400000,target.workspaceId!)
   await desktop.restart()
   await page.reload()
   await expect(page.getByRole('log')).toContainText('investigar dados')
@@ -78,6 +79,8 @@ test('LIFE-08 exibe prévia antes da limpeza manual',async({page,desktop})=>{
   await page.getByRole('button',{name:'Encerramento e limpeza'}).click()
   await expect(dialog).toContainText('Decisão revisada na interface')
   await expect(dialog.getByLabel('Dias após o arquivamento')).toHaveValue('14')
+  await dialog.getByRole('button',{name:'Ver prévia da limpeza'}).click()
+  await expect(dialog).toContainText('Última limpeza automática · Trabalho local: ignorado')
   await dialog.getByRole('button',{name:'Fechar'}).click()
   await page.getByRole('button',{name:'Arquivos da atividade'}).click()
   await page.getByRole('button',{name:'nota.md'}).click()

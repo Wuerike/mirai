@@ -10,7 +10,7 @@ function Dialog({title,close,children}:{title:string;close:()=>void;children:Rea
   </dialog>
 }
 
-type Item={id:string;projectId:string;name:string;path:string|null;reason:string|null}
+type Item={id:string;projectId:string;name:string;path:string|null;reason:string|null;lastAutomaticReason:string|null}
 function Cleanup({target}:{target:Target}) {
   const [items,setItems]=useState<Item[]>()
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[feedback,setFeedback]=useState('')
@@ -36,7 +36,8 @@ function Cleanup({target}:{target:Target}) {
     <button type="button" disabled={busy} onClick={()=>void act(false)}>{individual?'Verificar remoção':'Ver prévia da limpeza'}</button>
     {items && <><h3>Prévia da remoção</h3>
       {items.length ? <ul>{items.map(row=><li key={row.id}><strong>{row.name}</strong>
-        <code>{row.path ?? 'Sem checkout em disco'}</code>{row.reason ? 'Preservada · '+row.reason : 'Será removida'}</li>)}</ul> : <p>Nenhuma worktree para recolher.</p>}
+        <code>{row.path ?? 'Sem checkout em disco'}</code>{row.reason ? 'Preservada · '+row.reason : 'Será removida'}
+        {row.lastAutomaticReason && <p>Última limpeza automática · {row.lastAutomaticReason}</p>}</li>)}</ul> : <p>Nenhuma worktree para recolher.</p>}
       {items.some(row=>!row.reason) && <button type="button" disabled={busy} onClick={()=>void act(true)}>
         {individual?'Confirmar remoção':'Confirmar limpeza'}</button>}
     </>}

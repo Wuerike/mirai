@@ -26,8 +26,7 @@ import { openGlobal, listGlobals } from './globals/sessions'
 
 import { holdFile } from './files/use'
 import { cleanupPolicy,setPolicy } from './lifecycle/scheduler'
-import { removeTrees } from './lifecycle/remove'
-import { preview } from './lifecycle/eligibility'
+import { removeTrees,preview } from './lifecycle/remove'
 import { generateMemory, decideMemory, memoryState } from './lifecycle/memory'
 import { archiveWorkspace } from './lifecycle/archive'
 

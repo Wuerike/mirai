@@ -1,15 +1,15 @@
 import { lstatSync } from 'node:fs'
-import { command,type Command } from '@mirai/contracts'
+import { command,type Command,type Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { archived } from './archive'
-import { candidates, checkoutRegistration, impediment, localGit } from './eligibility'
+import { candidates, checkoutRegistration, impediment, localGit,type Candidate } from './eligibility'
 
 export function initCleanup(store:Store) {
   store.sql.exec(`CREATE TABLE IF NOT EXISTS cleanup_jobs(operation TEXT NOT NULL,tree TEXT NOT NULL,workspace TEXT NOT NULL,
     project TEXT NOT NULL,individual INTEGER NOT NULL,state TEXT NOT NULL,reason TEXT,PRIMARY KEY(operation,tree))`)
 }
 
-interface Job {operation:string;tree:string;workspace:string;project:string;individual:number;state:string}
+interface Job {operation:string;tree:string;workspace:string;project:string;individual:number;state:string;reason:string|null}
 export function queueCleanup(store:Store,req:Command) {
   initCleanup(store)
   const workspace=req.target.workspaceId ?? '', individual=req.action==='worktree.remove'
@@ -51,7 +51,7 @@ function processJob(store:Store,job:Job) {
     } catch(error) {reason='Falha ao remover pelo Git: '+String(error)}
     if (reason) {
       update.run('preserved',reason,job.operation,job.tree)
-      store.append(req,'worktree.preserved',{reason})
+      if (reason!==job.reason) store.append(req,'worktree.preserved',{reason})
       return
     }
     if (job.individual) {
@@ -76,4 +76,25 @@ export function removeTrees(store:Store,req:Command) {
   queueCleanup(store,req)
   recoverCleanup(store,req.operationId)
   return {items:store.sql.prepare('SELECT tree AS id,state,reason FROM cleanup_jobs WHERE operation=? ORDER BY rowid').all(req.operationId)}
+}
+
+function automaticOperation(tree:string) { return 'cleanup.expired-'+tree }
+
+export function inspectExpired(store:Store,item:Candidate) {
+  initCleanup(store)
+  const operation=automaticOperation(item.id)
+  const previous=store.sql.prepare('SELECT state,reason FROM cleanup_jobs WHERE operation=? AND tree=?').get(operation,item.id)
+  if(previous?.state==='preserved' && previous.reason===impediment(store,item)) return
+  const target={environmentId:store.environmentId,workspaceId:item.workspace}
+  queueCleanup(store,command('cleanup.expired',target,{confirmed:true,worktreeIds:[item.id]},operation))
+  // Retry the same durable job. Keep its previous reason until this check finishes.
+  store.sql.prepare("UPDATE cleanup_jobs SET state='queued' WHERE operation=? AND tree=? AND state='preserved'").run(operation,item.id)
+  recoverCleanup(store,operation)
+}
+
+export function preview(store:Store,target:Target) {
+  initCleanup(store)
+  const last=store.sql.prepare('SELECT reason FROM cleanup_jobs WHERE operation=? AND tree=?')
+  return {items:candidates(store,target).map(item=>({id:item.id,projectId:item.projectId,name:item.name,path:item.path,
+    reason:impediment(store,item),lastAutomaticReason:last.get(automaticOperation(item.id),item.id)?.reason ?? null}))}
 }

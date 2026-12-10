@@ -133,8 +133,9 @@ test('LIFE-07 protege worktrees durante revisão da memória',async()=>{
 
 test('LIFE-09 preserva checkout ocupado ou com arquivo local',async()=>{
   const s=setup()
+  let detach:(()=>void)|undefined
   try {
-    const {activity,rows:[tree]}=await trees(s,['API'])
+    const {activity,rows:[tree,local]}=await trees(s,['API','Web'])
     const reason=async()=>((await dispatch(s.store,command('cleanup.preview',tree.target))).items as {reason:string|null}[])[0].reason
     expect(await reason()).toBe(null)
     writeFileSync(join(tree.path,'base.txt'),'editado')
@@ -163,12 +164,66 @@ test('LIFE-09 preserva checkout ocupado ou com arquivo local',async()=>{
     await expect.poll(reason).toBe(null)
     const job=await dispatch(s.store,command('assignment.start',activity,{title:'Revisão',instruction:'Verificar',intent:'read',worktreeIds:[tree.worktreeId]}))
     expect(await reason()).toContain('Tarefa em uso: Revisão')
+    const file=join(local.path,'ignorado')
+    writeFileSync(file,'configuração particular')
+    const expected=[
+      {id:tree.worktreeId,state:'preserved',reason:'Tarefa em uso: Revisão'},
+      {id:local.worktreeId,state:'preserved',reason:'Trabalho local: ignorado'},
+    ]
+    const verifyFiles=()=>{
+      expect(readFileSync(join(tree.path,'base.txt'),'utf8')).toBe('base\n')
+      expect(readFileSync(file,'utf8')).toBe('configuração particular')
+    }
+    for(const [index,row] of [tree,local].entries()) {
+      const result=await dispatch(s.store,command('worktree.remove',row.target,{confirmed:true}))
+      expect(result.items).toEqual([expected[index]])
+      verifyFiles()
+    }
+
+    await dispatch(s.store,command('workspace.archive',activity))
+    const manual=await dispatch(s.store,command('cleanup.confirm',activity,{confirmed:true,worktreeIds:[tree.worktreeId,local.worktreeId]}))
+    expect(manual.items).toEqual(expected)
+    verifyFiles()
+
+    await dispatch(s.store,command('cleanup.setPolicy',activity,{days:1}))
+    vi.useFakeTimers()
+    vi.setSystemTime(Date.now()+day+1)
+    detach=new CleanupScheduler(s.store).attach()
+    vi.advanceTimersByTime(1)
+    const automatic=()=>dispatch(s.store,command('cleanup.preview',activity)).then(result=>result.items)
+    expect(await automatic()).toMatchObject(expected.map(row=>({id:row.id,lastAutomaticReason:row.reason})))
+    verifyFiles()
+    const counts=()=>['cleanup_jobs','events','operations'].map(table=>s.store.sql.prepare('SELECT count(*) AS n FROM '+table).get()!.n)
+    const firstCheck=counts()
+    vi.advanceTimersByTime(180000)
+    expect(counts()).toEqual(firstCheck)
+    verifyFiles()
+    // Clear the first blocker between checks. A fresh preview must still report what the scheduler actually saw.
+    unlinkSync(file)
+    writeFileSync(join(local.path,'novo'),'trabalho mais recente')
+    expect(await automatic()).toMatchObject([{}, {id:local.worktreeId,reason:'Trabalho local: novo',lastAutomaticReason:'Trabalho local: ignorado'}])
+    vi.advanceTimersByTime(60000)
+    detach();detach=undefined;vi.useRealTimers()
+    s.reopen()
+    expect(await automatic()).toMatchObject([
+      {id:tree.worktreeId,lastAutomaticReason:'Tarefa em uso: Revisão'},
+      {id:local.worktreeId,lastAutomaticReason:'Trabalho local: novo'},
+    ])
+    expect(readFileSync(join(local.path,'novo'),'utf8')).toBe('trabalho mais recente')
+    unlinkSync(join(local.path,'novo'))
+    vi.useFakeTimers()
+    vi.setSystemTime(Date.now()+day+1)
+    detach=new CleanupScheduler(s.store).attach()
+    vi.advanceTimersByTime(1)
+    expect(existsSync(local.path)).toBe(false)
+    expect(readFileSync(join(tree.path,'base.txt'),'utf8')).toBe('base\n')
+    detach();detach=undefined;vi.useRealTimers()
     await dispatch(s.store,command('assignment.end',job.target as Target))
     // The fixture provider keeps its own transcript in the checkout, so this file is local work too.
     expect(await reason()).toContain('Trabalho local')
     renameSync(tree.path,tree.path+'.movida')
     expect(await reason()).toContain('inspecionar')
-  } finally {s.close()}
+  } finally {detach?.();vi.useRealTimers();s.close()}
 })
 
 test('LIFE-02 remove somente a inclusão e worktree selecionadas',async()=>{
