@@ -1,0 +1,56 @@
+import { randomUUID } from 'node:crypto'
+import { createServer, type Socket } from 'node:net'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { mkdir, rename, writeFile, chmod } from 'node:fs/promises'
+import { createInterface } from 'node:readline'
+import { DatabaseSync } from 'node:sqlite'
+import { command, failure, parseCommand, PROTOCOL_VERSION, success } from '@mirai/contracts'
+import { discover } from './client'
+import { dispatch } from './commands'
+import { Store } from './storage/database'
+
+function serveClient(socket: Socket, store: Store, token: string) {
+  let authenticated = false
+  socket.on('error', () => socket.destroy())
+  const lines = createInterface({ input: socket })
+  lines.on('line', line => {
+    try {
+      const message = JSON.parse(line)
+      if (!authenticated) {
+        if (message?.token !== token || message.version !== PROTOCOL_VERSION) throw Error('Acesso inválido')
+        authenticated = true
+        return
+      }
+      const request = parseCommand(message)
+      void dispatch(store, request).then(data => success(request, data), error => failure(request, String(error.message ?? error)))
+        .then(reply => { if (!socket.destroyed) socket.write(JSON.stringify(reply) + '\n') })
+    } catch { socket.destroy() }
+  })
+}
+
+export async function serve(environmentId: string, dataDir: string) {
+  await mkdir(dataDir, { recursive: true, mode: 0o700 })
+  // The SQLite write lock serializes discovery and publication and is released by the OS on crash.
+  const registry = new DatabaseSync(join(dataDir, 'registry.sqlite'))
+  registry.exec('PRAGMA busy_timeout=10000; BEGIN IMMEDIATE')
+  try {
+    const existing = await discover(dataDir)
+    if (existing) { existing.destroy(); return }
+    const store = new Store(join(dataDir, 'mirai.sqlite'), environmentId)
+    const token = randomUUID()
+    const socketName = 'mirai-' + randomUUID()
+    const path = process.platform === 'win32' ? '\\\\.\\pipe\\' + socketName : join(tmpdir(), socketName + '.sock')
+    const server = createServer(socket => serveClient(socket, store, token))
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(path, resolve)
+    })
+    if (process.platform !== 'win32') await chmod(path, 0o600)
+    store.append(command('service.start', { environmentId }), 'service.started', { pid: process.pid })
+    const temp = join(dataDir, 'endpoint.' + token + '.json')
+    await writeFile(temp, JSON.stringify({ path, token, version: PROTOCOL_VERSION }), { mode: 0o600 })
+    await rename(temp, join(dataDir, 'endpoint.json'))
+    for (const signal of ['SIGINT','SIGTERM']) process.once(signal, () => { server.close(); process.exit(0) })
+  } finally { registry.close() }
+}

@@ -249,8 +249,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Duas conexões simultâneas usam a mesma instância. Desanexar um cliente mantém o processo e uma nova conexão recupera eventos.
-- [ ] Passa pelo menos um teste específico deste componente.
+- [x] Duas conexões simultâneas usam a mesma instância. Desanexar um cliente mantém o processo e uma nova conexão recupera eventos.
+- [x] Passa pelo menos um teste específico deste componente.
 
 ### T5: Conectar a janela pelo preload
 
