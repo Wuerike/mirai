@@ -11,4 +11,18 @@
 - **Date**: 2026-12-10
 - **Status**: active
 
+### AD-002 — Navegação e formulários da área de trabalho
+
+- **Status**: active (AD-002)
+- **Decision**: As cinco capturas de cabeçalhos registram as telas de origem. O pedido determina as diferenças para a nova área de trabalho: uma trilha textual por tela, abas por atividade, arquivadas em seção própria e formulários simplificados de criação e cadastro.
+- **Reason**: A pessoa pediu “poderia ser sempre 1 header que vai adicionado `/` e criando os subniveis”, “eu evitaria listar ali os paths \"internos\" do mirai”, “Em Nova atividade remover \"Partir de atividade\"” e “Remover \"Nome do projeto\"”. Na discussão escolheu usar o nome da pasta do clone e selecionar a referência padrão em uma lista.
+- **Scope**: Área de trabalho desktop. As decisões de interação e as diferenças de cada captura estão na especificação da área de trabalho.
+
+### AD-003 — Persistência da área de trabalho
+
+- **Status**: active (AD-003)
+- **Decision**: Abas e rascunhos de atividade pertencem ao SQLite do serviço do ambiente. O perfil desktop guarda a faixa de Globais e as preferências globais.
+- **Reason**: À pergunta “Qual comportamento você prefere?”, a pessoa respondeu “1”, escolhendo “Guardar junto da atividade”. O arquivamento e a exclusão consultam os mesmos registros que a interface restaura.
+- **Trade-off**: A restauração da atividade aguarda a conexão com o ambiente de origem.
+
 ## Handoff
