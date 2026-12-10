@@ -139,7 +139,9 @@ export function App() {
           previousMessages={activity?.archived && current.previous ? currentEnv?.events.filter(e=>e.kind==='chat.message' &&
             e.target.sessionId===current.target.sessionId && e.target.conversationId!==current.target.conversationId) : undefined} />}
       </> : <section className="empty-state">
+        <div className="empty-intro"><Icon name="terminal"/>
         <h2>{waiting ? 'Conectando…' : connected ? opening ? 'Abrir conversa' : 'Nenhuma conversa' : 'Serviço desconectado'}</h2>
+        {connected && <p>Abra uma pasta para iniciar uma conversa com o agente de sua escolha.</p>}</div>
         {connected && <OpenChat environments={environments} onOpen={navigate} />}
       </section>}
     </main>

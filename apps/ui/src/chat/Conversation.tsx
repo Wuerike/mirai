@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { command, isRecord, type Event, type Target } from '@mirai/contracts'
 import { ProviderPicker, providerLabel } from '../sessions/ProviderPicker'
+import { Icon } from '../Icon'
 import type { Session } from '../navigation'
 
 export function Conversation({ session, connected, archived, previousMessages }: { archived?:boolean;previousMessages?:Event[];session: Session; connected: boolean;  }) {
@@ -8,6 +9,11 @@ export function Conversation({ session, connected, archived, previousMessages }:
   const [answers, setAnswers] = useState<Record<string,string>>({})
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const history = useRef<HTMLDivElement>(null)
+  const follow = useRef(true)
+  useLayoutEffect(() => {
+    if (history.current && follow.current) history.current.scrollTop = history.current.scrollHeight
+  }, [session.messages.length])
   const job=session.assignment
   const available=!job || job.state==='active' || (job.intent==='read' && job.state==='blocked')
   const question = session.question
@@ -29,34 +35,40 @@ export function Conversation({ session, connected, archived, previousMessages }:
     try { await window.mirai!.command(command(action,session.target)) }
     catch (err) {setError(String(err))} finally {setBusy(false)}
   }
-  return <>
+  return <section className="conversation-body" aria-label="Conversa">
+    <div className="history-scroll" ref={history} onScroll={event=>{
+      const el = event.currentTarget
+      follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
+    }}>
     {!archived && session.previous && !session.historyAllowed && <div className="review">
       <button type="button" disabled={!connected || busy} onClick={()=>void sessionAction('chat.allowHistory')}>Permitir leitura das conversas anteriores</button>
     </div>}
     {!archived && session.intervention && <div className="review"><button type="button" disabled={!connected || busy}
       onClick={()=>void sessionAction('chat.reconnect')}>Reconectar agente</button></div>}
     <section className="messages" aria-label="Mensagens" role="log">
-      {session.messages.length ? session.messages.map(event => <article key={event.sequence}>
+      {session.messages.length ? session.messages.map(event => <article key={event.sequence} className={event.payload.role === 'user' ? 'user-message' : 'agent-message'}>
         <strong>{event.payload.role === 'user' ? 'Você' : event.payload.role === 'result' ? 'Resultado da adicional' : providerLabel(session.provider)}</strong>
-        <div>{String(event.payload.text ?? '')}</div></article>) : <p>Nenhuma mensagem nesta conversa.</p>}
+        <div>{String(event.payload.text ?? '')}</div></article>) : <div className="chat-start"><span className="chat-symbol"><Icon name="chat"/></span><h3>Converse com {providerLabel(session.provider)}</h3><p>Nenhuma mensagem nesta conversa.</p></div>}
     </section>
     {!!previousMessages?.length && <details className="messages"><summary>Conversas anteriores ao reset</summary>
       {previousMessages.map(e=><article key={e.sequence}><strong>{e.payload.role==='user'?'Você':providerLabel(session.provider)}</strong><div>{String(e.payload.text)}</div></article>)}
     </details>}
+    </div>
     {!archived && <form className="composer" onSubmit={send}>
       {questions.length ? questions.map(q => <label key={String(q.id)}>{String(q.question)}
         <input required type={q.isSecret ? 'password' : 'text'} list={'options-' + q.id}
           value={answers[String(q.id)] ?? ''} onChange={e => setAnswers({ ...answers, [String(q.id)]: e.target.value })}/>
         {Array.isArray(q.options) && <datalist id={'options-' + q.id}>{q.options.filter(isRecord).map(o =>
           <option key={String(o.label)} value={String(o.label)} />)}</datalist>}
-      </label>) : <label>Mensagem<textarea required rows={3} value={draft} onChange={e => setDraft(e.target.value)}/></label>}
+      </label>) : <label className="draft-label">Mensagem<textarea required rows={2} placeholder="Escreva uma mensagem…" value={draft} onChange={e => setDraft(e.target.value)}/></label>}
       {session.status && <span role="status">{session.status}</span>}
       {error && <p role="alert">{error}</p>}
+      <div className="composer-actions"><span><Icon name="terminal"/>{providerLabel(session.provider)}</span>
       <button type="submit" disabled={!connected || busy || !available || (questions.length ? questions.some(q => !answers[String(q.id)]?.trim()) : !draft.trim())}>
-        {question ? 'Responder' : 'Enviar'}
-      </button>
+        {question ? 'Responder' : 'Enviar'}<Icon name="send"/>
+      </button></div>
     </form>}
-  </>
+  </section>
 }
 
 export function OpenChat({ environments, onOpen }: {
