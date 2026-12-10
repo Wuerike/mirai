@@ -3,7 +3,8 @@ import { mkdirSync, readFileSync, writeFileSync, lstatSync, unlinkSync } from 'n
 import { join } from 'node:path'
 import { type Command, type Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
-import { Chats, textField, sessionProvider } from '../sessions/delegate'
+import { sessionProvider } from '../providers/router'
+import { Chats, textField } from '../sessions/delegate'
 import { initCatalog } from '../projects/catalog'
 import { activityFolder, workspaceRoot } from './folder'
 

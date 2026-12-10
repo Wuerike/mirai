@@ -14,11 +14,11 @@ export function claudeTransport() {
       const thread=(configuration.resume ?? configuration.sessionId)!
       const output=new PassThrough({objectMode:true})
       const stream=output as unknown as Query
+      const current=new Client({name:'teste',version:'1'})
       stream.initializationResult=async()=>{
         const server=configuration.mcpServers!.mirai
         if(server.type!=='sdk') throw Error('MCP do SDK ausente')
         const [a,b]=InMemoryTransport.createLinkedPair()
-        const current=new Client({name:'teste',version:'1'})
         await Promise.all([current.connect(a),server.instance.connect(b)])
         client=current
         return {} as Awaited<ReturnType<Query['initializationResult']>>
@@ -30,7 +30,23 @@ export function claudeTransport() {
           const msg={...input,session_id:thread,uuid:input.uuid!}
           messages.push({...msg,parent_agent_id:null})
           output.write({...msg,isReplay:true})
-          output.write({type:'assistant',session_id:thread,uuid:randomUUID(),message:{content:[{type:'text',text:input.message.content}]}})
+          const text=String(input.message.content)
+          const call=async(name:string,args:Record<string,unknown>)=>{
+            const result=await current.callTool({name,arguments:args,_meta:{'claudecode/toolUseId':randomUUID()}})
+            return (result.content as {text:string}[])[0].text
+          }
+          let response=text
+          if(text.startsWith('delegar ')) response=await call('mirai_delegate',JSON.parse(text.slice(8)))
+          if(text.startsWith('encaminhar ')) response=await call('mirai_forward',JSON.parse(text.slice(11)))
+          if(text.startsWith('arquivo ')) response=await call('mirai_file',JSON.parse(text.slice(8)))
+          if(text==='pergunta do contrato') response=await call('mirai_ask',{question:'Qual o dado?'})
+          if(text.startsWith('confirmação ') || text==='orientação correta') response=await call('mirai_result',{result:text})
+          if(output.writableEnded) break
+          const reply={type:'assistant',session_id:thread,uuid:randomUUID(),message:{content:[{type:'text',text:response}]}}
+          output.write({...reply,session_id:randomUUID()})
+          output.write({...reply,uuid:randomUUID(),user_message_uuid:randomUUID(),message:{content:[{type:'text',text:'turno anterior'}]}})
+          output.write(reply)
+          output.write(reply)
           output.write({type:'result',session_id:thread,uuid:randomUUID(),subtype:'success',is_error:false})
         }
       })()

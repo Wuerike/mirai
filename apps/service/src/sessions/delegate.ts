@@ -6,24 +6,19 @@ import { initAccess, fileTool, assignedFile, decideAccess } from '../delegations
 import { askTool, forwardTool, pendingTool, questionsFor, initQuestions, recordQuestion, resolveQuestion, pendingQuestion, forwardGuidance } from '../delegations/questions'
 import { assignment, assignmentTools, completeAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
 import { globalTool, globalTools } from '../globals/createWorkspace'
-import { Claude, type ClaudeTransport } from '../providers/claude'
-import { Codex, type ProviderEvent } from '../providers/codex'
+import { providerFor,sessionProvider,type Provider,type ProviderName } from '../providers/router'
+import type { ClaudeTransport } from '../providers/claude'
+import type { ProviderEvent } from '../providers/codex'
 import { Deliveries } from './delivery'
 import type { Store } from '../storage/database'
 
 import { allowHistory, archiveConversation, initRestore, previousMessages } from './restore'
 
 export interface ChatSession {
-  provider:'codex'|'claude'
+  provider:ProviderName
   id: string; workspace: string; conversation: string; cwd: string; title: string
   role: 'principal' | 'additional' | 'global'; parent: string | null; delegation: string | null; thread_id: string | null
 }
-export function sessionProvider(value:unknown):ChatSession['provider'] {
-  if (value==='claude' || value==='codex') return value
-  if (value===undefined) return 'codex'
-  throw Error('Provedor desconhecido')
-}
-type Provider=Codex|Claude
 export function textField(value: unknown, label: string): string {
   if (typeof value !== 'string' || !value.trim()) throw Error(label + ' inválido')
   return value
@@ -60,8 +55,8 @@ export class Chats {
     }))
   }
 
-  private async serial<T>(target: Target, run: () => Promise<T>): Promise<T> {
-    const key = target.sessionId!
+  private async serial<T>(target: Target, run: () => Promise<T>, purpose='chat'): Promise<T> {
+    const key = JSON.stringify([purpose,target.sessionId])
     const previous = this.locks.get(key) ?? Promise.resolve()
     const current = previous.then(run, run)
     this.locks.set(key, current)
@@ -129,8 +124,7 @@ export class Chats {
         }
       } else if (session.thread_id === event.threadId) this.onEvent(session, app, event)
     }
-    const app=session.provider==='claude' ? new Claude(session.cwd,receive,session.role==='additional',this.claudeTransport) :
-      new Codex(session.cwd,receive,this.executable,session.role==='additional')
+    const app=providerFor(session.provider,session.cwd,receive,session.role==='additional',this.executable,this.claudeTransport)
     const hasPrevious = this.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=? LIMIT 1').get(session.id)
     const unused = !!session.thread_id && !this.store.sql.prepare(`SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=?
       AND (kind IN ('chat.message','chat.question','turn.started','turn.completed') OR kind LIKE 'delivery.%') LIMIT 1`).get(session.conversation)
@@ -177,7 +171,7 @@ export class Chats {
     }
     if (event.kind === 'tool' && event.requestId !== undefined) {
       const id = event.requestId
-      const result=session.parent ? this.serial(target,()=>this.tool(session,event)) : this.tool(session,event)
+      const result=session.parent ? this.serial(target,()=>this.tool(session,event),'tool') : this.tool(session,event)
       void result.then(result => app.toolResult(id, result, true),
         error => app.toolResult(id, (error as Error).message, false)).catch(() => {})
     }
@@ -205,7 +199,7 @@ export class Chats {
       return 'Resultado registrado para a principal.'
     }
     if (origin.role !== 'principal' || event.tool !== 'mirai_delegate' || !event.callId ||
-        Object.keys(args).some(key => !['title','instruction','intent','worktreeIds'].includes(key))) throw Error('Destino de delegação inválido')
+        Object.keys(args).some(key => !['title','instruction','intent','worktreeIds','provider'].includes(key))) throw Error('Destino de delegação inválido')
     const request = command('assignment.start',this.target(origin),args,event.callId)
     const {target} = await startAssignment(this,request)
     return JSON.stringify({ sessionId: target.sessionId, delegationId: target.delegationId })
@@ -213,7 +207,7 @@ export class Chats {
 
   access(request:Command) {
     // Completion and file tools share the session lock with cancellation. Starting a turn takes its own lock.
-    if(request.action==='assignment.end') return this.serial(request.target,()=>decideAccess(this,request))
+    if(request.action==='assignment.end') return this.serial(request.target,()=>decideAccess(this,request),'tool')
     return decideAccess(this,request)
   }
 

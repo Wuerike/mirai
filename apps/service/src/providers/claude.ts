@@ -8,7 +8,7 @@ import type { ProviderEvent } from './codex'
 export type ClaudeTransport = {query:typeof query;getSessionMessages:typeof getSessionMessages}
 export class Claude {
   private thread=''
-  private active?: {id:string; accepted:()=>void; reject:(err:Error)=>void}
+  private active?: {id:string; accepted:()=>void; reject:(err:Error)=>void;finished:Promise<void>;finish:()=>void}
   private stream=new PassThrough({objectMode:true})
   private process?: Query
   private closed=false
@@ -56,6 +56,7 @@ export class Claude {
         const turn=this.active
         if(event.type==='system' && event.subtype==='compact_boundary') this.emit({kind:'compacted',threadId:this.thread})
         if(!turn) continue
+        if('user_message_uuid' in event && event.user_message_uuid && event.user_message_uuid!==turn.id) continue
         const dest={threadId:this.thread,turnId:turn.id}
         if(event.type==='user' && event.uuid===turn.id) turn.accepted()
         if(event.type==='assistant') {
@@ -64,6 +65,7 @@ export class Claude {
         }
         if(event.type==='result') {
           this.active=undefined
+          turn.finish()
           if(event.is_error) turn.reject(Error('Falha no turno Claude: '+event.subtype))
           else turn.accepted()
           this.emit({...dest,kind:'completed',status:event.is_error?'failed':'completed',
@@ -79,13 +81,15 @@ export class Claude {
     }
   }
 
-  send(thread:string,text:string,_operationId:string):Promise<string> {
-    if(this.closed || thread!==this.thread || !this.process) return Promise.reject(Error('Sessão Claude indisponível'))
-    if(this.active) return Promise.reject(Error('Aguarde o turno Claude em andamento'))
+  async send(thread:string,text:string,_operationId:string):Promise<string> {
+    while(this.active && !this.closed) await this.active.finished
+    if(this.closed || thread!==this.thread || !this.process) throw Error('Sessão Claude indisponível')
     const id=randomUUID()
+    let finish!:()=>void
+    const finished=new Promise<void>(resolve=>{finish=resolve})
     return new Promise((resolve,reject)=>{
       let acknowledged=false
-      this.active={id,reject,accepted:()=>{
+      this.active={id,reject,finished,finish,accepted:()=>{
         if(acknowledged) return
         acknowledged=true
         this.emit({kind:'started',threadId:thread,turnId:id,status:'inProgress'})
@@ -114,6 +118,7 @@ export class Claude {
   close() {
     this.closed=true
     this.active?.reject(Error('Conexão Claude encerrada'))
+    this.active?.finish()
     for(const id of this.callbacks.keys()) this.toolResult(id,'Conexão encerrada',false)
     this.stream.end()
     this.process?.close()

@@ -9,7 +9,7 @@ export const globalTools = [
     inputSchema:{type:'object',properties:{},additionalProperties:false} },
   { type:'function',name:'mirai_create_workspace',description:'Create an activity with registered projects and base references from mirai_catalog. Include objective and relevant context only when the person requested work.',
     inputSchema:{type:'object',required:['title','selection'],additionalProperties:false,properties:{
-      title:{type:'string'},objective:{type:'string'},context:{type:'string'},selection:{type:'array',items:{
+      title:{type:'string'},provider:{type:'string',enum:['codex','claude']},objective:{type:'string'},context:{type:'string'},selection:{type:'array',items:{
         type:'object',required:['projectId','reference'],properties:{projectId:{type:'string'},reference:{type:'string'}},additionalProperties:false}},
     }} },
 ]

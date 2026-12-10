@@ -94,7 +94,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   } else if (input.startsWith('delegar')) {
     const tool = thread.tools.find(t => t.name === 'mirai_delegate')
     if (!tool) throw Error('Ferramenta mirai_delegate ausente')
-    const args = { instruction: 'pergunta do contrato', title: 'Pesquisa' }
+    const args = input.startsWith('delegar {') ? JSON.parse(input.slice(8)) : { instruction: 'pergunta do contrato', title: 'Pesquisa' }
     if (input === 'delegar alheio') args.workspaceId = 'alheio'
     write({ id: 'delegate', method: 'item/tool/call', params: { ...dest, callId: randomUUID(), tool: tool.name, arguments: args } })
     replyTo = result => finish(result.success ? 'Delegação enviada' : result.contentItems[0].text)

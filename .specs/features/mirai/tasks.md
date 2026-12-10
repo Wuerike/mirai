@@ -798,8 +798,8 @@ Na primeira execução, o Codex informou que a thread recém-criada ainda não t
 
 **Done when**:
 
-- [ ] Exercitar os dois adaptadores reais com transportes controlados nos dois sentidos, inclusive pergunta pendente, conflito, reset e resultado.
-- [ ] Passam pelo menos 2 testes específicos deste componente, incluindo PORT-05, PORT-06.
+- [x] Exercitar os dois adaptadores reais com transportes controlados nos dois sentidos, inclusive pergunta pendente, conflito, reset e resultado.
+- [x] Passam pelo menos 2 testes específicos deste componente, incluindo PORT-05, PORT-06.
 
 ### T43: Executar ferramentas nos três sistemas nativos
 

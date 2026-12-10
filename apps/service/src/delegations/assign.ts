@@ -9,6 +9,7 @@ export interface Assignment {id:string;session_id:string;goal:string;intent:'rea
 export const assignmentTools = [
   {type:'function',name:'mirai_delegate',description:'Delegate a task within this workspace. Select read (review) or edit and ready worktree IDs from mirai_worktrees. No IDs means the activity root.',
     inputSchema:{type:'object',additionalProperties:false,required:['title','instruction'],properties:{
+      provider:{type:'string',enum:['codex','claude'],description:'Provider for this additional session. Defaults to the primary provider.'},
       title:{type:'string'},instruction:{type:'string'},intent:{type:'string',enum:['read','edit']},
       worktreeIds:{type:'array',items:{type:'string'}},
     }}},
