@@ -7,6 +7,13 @@ import { _electron, expect } from '@playwright/test'
 
 const profile=mkdtempSync(join(tmpdir(),'mirai-electron-'))
 let app,page,pid,target
+function stopTestService(pid) {
+  try {
+    process.kill(pid)
+  } catch (error) {
+    if (error.code !== 'ESRCH') throw error
+  }
+}
 async function open() {
   app=await _electron.launch({args:['.',`--user-data-dir=${profile}`],timeout:15000,env:{...process.env,
     MIRAI_WORKSPACE_ROOT:join(profile,'atividades'),MIRAI_CODEX_PATH:resolve('tests/fixtures/codex.mjs')}})
@@ -88,8 +95,9 @@ try{
   console.log('Electron reabriu a janela isolada e reencontrou o mesmo serviço.')
 } finally {
   if(app && app.process().exitCode===null)await app.close()
-  if(pid){
-    try{process.kill(pid)}catch(error){if(error.code!=='ESRCH')throw error}
+  try {
+    if (pid) stopTestService(pid)
+  } finally {
+    rmSync(profile,{recursive:true,force:true})
   }
-  rmSync(profile,{recursive:true,force:true})
 }
