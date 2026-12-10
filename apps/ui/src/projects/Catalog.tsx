@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { command, type Data } from '@mirai/contracts'
+import {invoke} from './request'
+import {CloneForm} from './CloneForm'
+export {invoke} from './request'
 
 export interface Project { id: string; name: string; reference: string; path: string; environmentId: string }
 export interface Selection { projectId: string; reference: string }
 interface Group { id: string; name: string }
 export interface CatalogData { projects: Project[]; groups: Group[] }
 
-export function invoke(environmentId: string, action: string, payload: Data = {}) {
-  return window.mirai!.command(command(action,{environmentId},payload))
-}
 export function useCatalog(environmentId: string) {
   const [catalog, setCatalog] = useState<CatalogData>({projects:[],groups:[]})
   const [error, setError] = useState('')
@@ -62,11 +61,7 @@ export function Catalog({environmentId,label}: {environmentId:string; label:stri
   }
   return <section className="management catalog" aria-label="Projetos e grupos">
     <div className="catalog-layout"><section className="catalog-projects"><h3>Cadastrar projeto</h3>
-    <form onSubmit={e => void save(e,'project.save')}>
-      <label>Nome do projeto<input name="name" required/></label>
-      <label>Caminho do clone<input name="path" required/></label>
-      <label>Referência padrão<input name="reference" required placeholder="origin/main"/></label>
-      <button type="submit">Salvar projeto</button></form>
+    <CloneForm environmentId={environmentId} onSaved={refresh}/>
     </section><section className="catalog-groups">
     <form onSubmit={e => void save(e,'group.save')}><h3>Grupos</h3>
       <label>Nome do grupo<input name="name" required list="group-names"/></label>

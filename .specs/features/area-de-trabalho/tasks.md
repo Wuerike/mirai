@@ -391,8 +391,8 @@ T26 → T27
 
 **Done when**:
 
-- [ ] Resolver o picker no ambiente selecionado, validar raiz Git e carregar branches somente do clone atual. Remover Nome do projeto; cobrir cancelamento, troca rápida de ambiente, falha de leitura e lista vazia.
-- [ ] Comprovar 3 critérios identificados acima e passar o gate com testes realmente selecionados.
+- [x] Resolver o picker no ambiente selecionado, validar raiz Git e carregar branches somente do clone atual. Remover Nome do projeto; cobrir cancelamento, troca rápida de ambiente, falha de leitura e lista vazia.
+- [x] Comprovar 3 critérios identificados acima e passar o gate com testes realmente selecionados.
 
 ### T20: Abrir criação a partir da atividade de origem
 
