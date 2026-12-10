@@ -34,7 +34,7 @@ Pedir ao agente um CSV, abri-lo pelo link da resposta, alternar entre conversa, 
 7. WHILE a sessão estiver em “Somente leitura” o Mirai SHALL impedir a alteração de arquivos pelo agente.
 8. WHEN o Mirai retoma uma sessão já configurada THEN o Mirai SHALL reaplicar o modo salvo para aquela sessão.
 
-**Independent Test** — Em cada provedor, solicitar à principal que grave a coluna `numero` com o valor `1953` em `numeros.csv` e confira seu conteúdo. Conferir o arquivo no disco da atividade antes e depois de retomar a sessão.
+**Independent Test** — Com o Codex autenticado, solicitar à principal que grave a coluna `numero` com o valor `1953` em `numeros.csv` e confira seu conteúdo. Conferir o arquivo no disco da atividade antes e depois de retomar a sessão. O usuário escolheu validar o percurso real apenas no Codex. Os testes de contrato do adaptador Claude continuam aplicáveis.
 
 ### P1. Gerenciar atividades arquivadas
 

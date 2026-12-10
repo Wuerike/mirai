@@ -28,10 +28,7 @@
 ## Handoff
 
 - **Feature**: .specs/features/area-de-trabalho
-- **Phase / Task**: Phase 1, T6
-- **Completed**: T1–T5
-- **In-progress**: `tests/live/agent-files.ts`, ensaio real de escrita por ambos os provedores.
-- **Next step**: Reexecutar `npm run test:live -- agent-files` após autenticação do Claude no ambiente Linux. Se o usuário aceitar antecipar as abas, registrar a decisão e iniciar T7–T11 preservando a prova pendente de T6.
-- **Blockers**: O Claude do serviço devolveu “Not logged in · Please run /login”. Codex real passou. A sequência aprovada prevê concluir o lote antes de iniciar o próximo.
-- **Uncommitted files**: `tests/live/agent-files.ts`, `tests/live/run.mjs`.
+- **Phase / Task**: Phase 2, T7–T11
+- **Completed**: T1–T6. Codex autenticado criou, releu e alterou o CSV após reinício do serviço. O usuário escolheu validar o percurso real apenas no Codex.
+- **Next step**: Implementar abas, rascunhos e cabeçalho.
 - **Branch**: master

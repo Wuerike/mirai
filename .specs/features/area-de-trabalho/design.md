@@ -62,7 +62,7 @@ flowchart LR
 
 ## Verification
 
-- **Escrita do agente.** Criar e reler o CSV usando a principal de cada provedor. Em seguida, abrir o arquivo pelo link na resposta.
+- **Escrita do agente.** Criar e reler o CSV usando a principal autenticada do Codex. Em seguida, abrir o arquivo pelo link na resposta.
 - **Persistência.** Editar um arquivo, iniciar dois terminais na mesma pasta e fechar a aba de um deles. Sair do Electron, reabrir e conferir as duas identidades de processo, as abas restauradas e o rascunho. Conferir o arquivo em disco antes e depois de salvar.
 - **Exclusão.** Usar clones e atividades temporários. Comparar branch, referências Git e alterações locais do clone antes e depois de excluir a atividade, por ação manual e por vencimento. Exercitar cancelamento, desarquivamento e recuperação de exclusão interrompida.
 - **Interface.** Percorrer as cinco telas das capturas em seus tamanhos originais. Conferir uma trilha por tela, leitura dos títulos, foco da aba, ação de salvar e acesso ao explorador.

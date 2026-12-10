@@ -15,7 +15,7 @@
 | Camada | Teste exigido | Resultado que deve ser observado | Local | Comando |
 | --- | --- | --- | --- | --- |
 | Serviço, persistência e Git | Integração Vitest | Estado no SQLite, efeitos em arquivos e refs, concorrência, replay, recuperação e leitura legada | `tests/core/` | `npm run test:core` |
-| Provedores | Contrato e percurso real | Pedidos de início/retomada e efeito das permissões; criação e releitura do CSV por ambas as principais reais | `tests/core/`, `tests/live/` | Grupos core e live |
+| Provedores | Contrato e percurso real | Pedidos de início/retomada e efeito das permissões; criação e releitura do CSV pela principal real do Codex | `tests/core/`, `tests/live/` | Grupos core e live |
 | Interface e gateway | Playwright com serviço temporário | Ação via seletor acessível, estado do serviço e resultado após reconexão, com fluxos de erro e cancelamento | `tests/ui/` | `npm run test:ui` |
 | Ciclo de vida do desktop | Electron real | Reabrir o mesmo perfil, verificar PIDs dos shells, saída e marcador gravado uma vez, recuperar rascunho e faixa | `tests/live/desktop-reopen.mjs` | Grupo desktop |
 | Cinco estados visuais | Playwright e revisão independente | Capturas no tamanho de origem e navegação por teclado. Aplicar as diferenças aprovadas para cada estado | `captures/` | Gate visual em T27 |
@@ -25,7 +25,7 @@ A matriz segue `package.json`, `vitest.config.ts`, `playwright.config.ts` e as p
 
 ## Gate Check Commands
 
-Os filtros `WT<n> ` identificam a tarefa nos títulos de teste. Incluir o espaço final para que WT1 não selecione WT10. Os títulos e linhas abaixo são **previstos para os testes a implementar**. Conferir a saída do executor antes de concluir cada tarefa. Nos cenários live e desktop, emitir cada linha PASS somente após a respectiva asserção, encerrar com erro em qualquer falha. Uma prova dos dois provedores requer os dois resultados.
+Os filtros `WT<n> ` identificam a tarefa nos títulos de teste. Incluir o espaço final para que WT1 não selecione WT10. Os títulos e linhas abaixo são **previstos para os testes a implementar**. Conferir a saída do executor antes de concluir cada tarefa. Nos cenários live e desktop, emitir cada linha PASS somente após a respectiva asserção, encerrar com erro em qualquer falha. O ensaio autenticado de C6 cobre Codex por decisão do usuário. A cobertura do Claude vem dos testes de adaptador.
 
 | Gate | Comando | Critério |
 | --- | --- | --- |
@@ -192,19 +192,19 @@ T26 → T27
 - [x] Aplicar o padrão na criação direta de principal, global e adicional. Mostrar o modo efetivo e permitir escolher outro inclusive na criação delegada pela principal.
 - [x] Comprovar 4 critérios identificados acima e passar o gate com testes realmente selecionados.
 
-### T6: Comprovar o CSV pelos dois provedores
+### T6: Comprovar o CSV pelo Codex
 
 **Reuses**: executor tests/live/run.mjs e serviços em perfis temporários.
 **Where**: `tests/live/agent-files.ts`
 **Depends on**: T2, T3, T5
 **Requirement**: AGENT-01
-**Tests**: Percurso com os dois provedores e arquivos reais. Checks C6.
+**Tests**: Percurso com o Codex autenticado e arquivos reais. Checks C6.
 **Gate**: `npm run test:live -- agent-files`
 
 **Done when**:
 
-- [ ] Adicionar cenário ao executor live. Cada provedor cria, relê e altera numeros.csv via conversa; conferir bytes na pasta temporária e retomar a sessão. Gravar resultado por provedor.
-- [ ] Comprovar 1 critério identificado acima e passar o gate com testes realmente selecionados.
+- [x] Adicionar cenário ao executor live. O Codex cria, relê e altera numeros.csv via conversa; conferir bytes na pasta temporária e retomar a sessão. Gravar o resultado do Codex.
+- [x] Comprovar 1 critério identificado acima e passar o gate com testes realmente selecionados.
 
 ### Phase 2: Abas, rascunhos e cabeçalho
 
@@ -534,7 +534,7 @@ Proof: run ui | ✓ WT5 AGENT-01.04 configurações oferecem os três modos
 Proof: run ui | ✓ WT5 AGENT-01.05 criação direta permite substituir a preferência
 
 **C6** - Enquanto a principal estiver no modo “Editar na atividade” o Mirai deve permitir que Codex e Claude Code criem, releiam e modifiquem arquivos na própria pasta da atividade, inclusive em uma atividade sem projetos. (AGENT-01, AC 6, T6)
-Proof: run live | PASS WT6 AGENT-01.06 dois provedores escrevem e releem CSV sem projeto
+Proof: run live | PASS WT6 AGENT-01.06 Codex escreve e relê CSV sem projeto
 
 **C7** - Enquanto a sessão estiver em “Somente leitura” o Mirai deve impedir a alteração de arquivos pelo agente. (AGENT-01, AC 7, T3)
 Proof: run core | ✓ WT3 AGENT-01.07 ambos os provedores preservam arquivo em leitura
@@ -757,6 +757,6 @@ Proof: run ui | ✓ WT20 REUSE-01.06 criação direta não oferece Partir de ati
 
 ## Handoff
 
-**Settled mid-build:** Aprovação registrada. Lotes previstos por fases: T1–T6, T7–T11, T12–T20, T21–T27.
-**Dispatched:** Lote agentes (T1–T6), base 59a1bbf, retornou. T1–T5 concluídas em e58b3a6, e5a2b10, c3ff5a2, 30043f5 e ebd14d4. Correção validada da instrução de escrita em 9c0fd4b. T6 em aberto. Próximo lote T7–T11.
-**Walked:** T6 com o Codex real no WSL: criou numeros.csv com a coluna numero e o valor 1953, retomou o mesmo thread após reinício do serviço, leu um valor aleatório presente apenas em disco e acrescentou 2026. Conteúdo final conferido em disco. O Claude devolveu “Not logged in · Please run /login”. O cenário local de T6 está preparado para nova execução. As cinco capturas de referência anteriores à mudança foram reproduzidas no Electron no perfil de teste.
+**Settled mid-build:** Em 2026-12-10, o usuário delimitou a prova autenticada de T6: “eu nao tenho login para o claude, vamos seguir só com a validação do codex”. O suporte ao Claude permanece no produto. Lotes previstos por fases: T1–T6, T7–T11, T12–T20, T21–T27.
+**Dispatched:** Lote agentes (T1–T6), base 59a1bbf, retornou. T1–T5 concluídas em e58b3a6, e5a2b10, c3ff5a2, 30043f5 e ebd14d4. Correção validada da instrução de escrita em 9c0fd4b. T6 concluída com o Codex autenticado. Lote de abas T7–T11 despachado após T6.
+**Walked:** T6 com o Codex real no WSL: criou numeros.csv com a coluna numero e o valor 1953, retomou o mesmo thread após reinício do serviço, leu um valor aleatório presente apenas em disco e acrescentou 2026. Conteúdo final conferido em disco. O Claude devolveu “Not logged in · Please run /login”. O ensaio foi repetido com Codex após a decisão de escopo e terminou com PASS WT6. As cinco capturas de referência anteriores à mudança foram reproduzidas no Electron no perfil de teste.
