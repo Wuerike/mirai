@@ -26,26 +26,28 @@ type BrowserBindings = {
   miraiUpdate: (id: string, update: StreamUpdate) => void
 }
 
-export const test = base.extend<{ desktop: DesktopFixture; wslDistribution:string }>({
+export const test = base.extend<{ desktop: DesktopFixture; wslDistribution:string; defaultWorkspaceRoot:boolean }>({
   wslDistribution: ['', {option:true}],
-  desktop: async ({ page, wslDistribution }, use) => {
+  defaultWorkspaceRoot: [false, {option:true}],
+  desktop: async ({ page, wslDistribution, defaultWorkspaceRoot }, use) => {
     const base = wslDistribution && process.env.WSL_DISTRO_NAME ? '/mnt/c/Windows/Temp' : tmpdir()
     const dataDir = mkdtempSync(join(base, 'mirai-ui-'))
     const environmentId = wslDistribution ? 'wsl:'+wslDistribution : 'test:local'
+    const program = resolve(defaultWorkspaceRoot ? 'tests/fixtures/service-home.cjs' : 'dist/service/main.cjs')
     const bridgeArgs:string[][] = []
     const store = new Store(join(dataDir, 'mirai.sqlite'), environmentId)
     let available = true
     const gateway = new Gateway([{ id: environmentId, label: 'Ambiente de teste', connect: async () => {
       if (!available) throw Error('Transporte indisponível')
       if (wslDistribution) {
-        const bridge = openWslBridge(wslDistribution, {program:resolve('dist/service/main.cjs'),runtime:process.execPath,dataDir},
+        const bridge = openWslBridge(wslDistribution, {program,runtime:process.execPath,dataDir},
           (exe,args) => {
             bridgeArgs.push(args)
             return process.platform === 'win32' ? spawn(exe,args) : spawn(args[3],args.slice(4))
           })
         return bridge.client
       }
-      const socket = await connectService({ environmentId, dataDir, program: resolve('dist/service/main.cjs') })
+      const socket = await connectService({ environmentId, dataDir, program })
       return new LineClient(socket, socket)
     } }])
     const subscriptions = new Map<string, () => void>()

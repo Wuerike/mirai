@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { command } from '@mirai/contracts'
+import { command,type Target } from '@mirai/contracts'
 import { test, expect } from './fixture'
 
 async function openGlobal(page:Page,number:number) {
@@ -13,16 +13,37 @@ async function send(page:Page,text:string) {
   await page.getByRole('button',{name:'Enviar',exact:true}).click()
 }
 
-test('GLOB-01 abre globais independentes na raiz do ambiente',async({page,desktop})=>{
-  await page.goto('/');await openGlobal(page,1)
-  await expect(page.locator('main .path')).toContainText(desktop.dataDir)
-  await send(page,'nota da primeira')
-  await openGlobal(page,2)
-  await expect(page.getByRole('log')).toHaveText('Nenhuma mensagem nesta conversa.')
-  await expect(page.locator('main .path')).toContainText(desktop.dataDir)
-  const rows=desktop.store.events(0).filter(e=>e.payload.role==='global')
-  expect(new Set(rows.map(e=>e.target.conversationId)).size).toBe(2)
-  expect(rows.map(e=>e.payload.cwd)).toEqual([desktop.dataDir,desktop.dataDir])
+test.describe('Global na distribuição',()=>{
+  test.use({defaultWorkspaceRoot:true,wslDistribution:'Ubuntu'})
+
+  test('GLOB-01 abre globais independentes na raiz do ambiente',async({page,desktop})=>{
+    const environment={environmentId:desktop.environmentId}
+    const expectedRoot=join(desktop.dataDir,'test-home','mirai')
+    const clone=join(desktop.dataDir,'api')
+    execFileSync('git',['init','-q',clone])
+    const {id:projectId}=await desktop.request(command('project.save',environment,{path:clone,name:'API do catálogo',reference:'origin/main'}))
+    const selection=[{projectId,reference:'origin/revisao'}]
+    const activity=await desktop.request(command('workspace.create',environment,{title:'Investigar API',selection}))
+    const workspaceId=(activity.target as Target).workspaceId
+    await page.goto('/');await openGlobal(page,1)
+    await expect(page.locator('main .path')).toContainText(expectedRoot)
+    await send(page,'consultar catálogo de atividades')
+    const answer=page.getByRole('log').locator('article').filter({has:page.getByText('Codex',{exact:true})}).last().locator('div')
+    await expect(answer).toContainText('Investigar API')
+    const catalog=JSON.parse(await answer.innerText())
+    expect(catalog.workspaces).toEqual([{id:workspaceId,title:'Investigar API',path:activity.path,selection}])
+    expect(catalog.projects).toMatchObject([{id:projectId,name:'API do catálogo',path:clone}])
+    await send(page,'nota da primeira')
+    await openGlobal(page,2)
+    await expect(page.getByRole('log')).toHaveText('Nenhuma mensagem nesta conversa.')
+    await expect(page.locator('main .path')).toContainText(expectedRoot)
+    const rows=desktop.store.events(0).filter(e=>e.kind==='session.opened' && e.payload.role==='global')
+    expect(new Set(rows.map(e=>e.target.conversationId)).size).toBe(2)
+    expect(rows.map(e=>e.payload.cwd)).toEqual([expectedRoot,expectedRoot])
+    await send(page,'identificar ambiente de execução')
+    await expect(answer).toContainText('"cwd"')
+    expect(JSON.parse(await answer.innerText()).cwd).toBe(expectedRoot)
+  })
 })
 
 test('GLOB-03 abre principal com tarefa contexto e bases',async({page,desktop})=>{
