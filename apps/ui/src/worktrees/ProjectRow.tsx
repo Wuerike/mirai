@@ -3,7 +3,9 @@ import { command, type Target } from '@mirai/contracts'
 import { ProjectPicker, useCatalog, type Selection } from '../projects/Catalog'
 import type { Activity } from '../workspaces/WorkspaceForm'
 
-import { FileBrowser, type OpenFile } from '../files/FileView'
+import { FileBrowser } from '../files/FileView'
+
+import { ToolButtons, type WorkspaceItem } from './Tools'
 
 export interface WorkspaceProject extends Selection {
   worktreeId:string
@@ -16,11 +18,12 @@ export interface WorkspaceProject extends Selection {
   error:string|null
 }
 
-type FileAction = (file:OpenFile)=>void
+type OpenItem = (item:WorkspaceItem)=>void
 
-function ProjectRow({target,project,onFile}:{target:Target;project:WorkspaceProject;onFile:FileAction}) {
+function ProjectRow({target,project,onOpen}:{target:Target;project:WorkspaceProject;onOpen:OpenItem}) {
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState('')
+  const checkout = {...target,projectId:project.projectId,worktreeId:project.worktreeId}
   const waiting = project.state==='AguardaEscolha'
   async function act(action:'worktree.retry'|'worktree.useLocal') {
     setBusy(true);setError('')
@@ -43,8 +46,8 @@ function ProjectRow({target,project,onFile}:{target:Target;project:WorkspaceProj
         <dt>Branch de trabalho</dt><dd>{project.branch}</dd>
         <dt>Caminho do checkout</dt><dd><code>{project.path}</code></dd></dl>
     </details>}
-    {project.state==='Pronta' && <FileBrowser target={{...target,projectId:project.projectId,worktreeId:project.worktreeId}}
-      label={'Arquivos de '+project.name} onFile={onFile}/>}
+    {project.state==='Pronta' && <><FileBrowser target={checkout} label={'Arquivos de '+project.name} onFile={onOpen}/>
+      <ToolButtons target={checkout} name={project.name} path={project.path!} open={onOpen}/></>}
     {error && <p role="alert">{error}</p>}
   </li>
 }
@@ -70,7 +73,7 @@ function AddProjects({target,projects,close}:{target:Target;projects:WorkspacePr
   </form>
 }
 
-export function WorkspaceProjects({activity,revision,onFile}:{activity:Activity;revision:number;onFile:FileAction}) {
+export function WorkspaceProjects({activity,revision,onOpen}:{activity:Activity;revision:number;onOpen:OpenItem}) {
   const [projects,setProjects] = useState<WorkspaceProject[]>([])
   const [adding,setAdding] = useState(false)
   const [error,setError] = useState('')
@@ -84,9 +87,9 @@ export function WorkspaceProjects({activity,revision,onFile}:{activity:Activity;
     return ()=>{active=false}
   },[workspaceId,environmentId,revision])
   const target = {environmentId,workspaceId}
-  return <section className="workspace-projects"><FileBrowser target={target} label="Arquivos da atividade" onFile={onFile}/><h2>Projetos</h2>
+  return <section className="workspace-projects"><FileBrowser target={target} label="Arquivos da atividade" onFile={onOpen}/><h2>Projetos</h2>
     {projects.length>0 && <ul aria-label="Projetos da atividade">{projects.map(p=>
-      <ProjectRow key={p.projectId} target={target} project={p} onFile={onFile}/>)}</ul>}
+      <ProjectRow key={p.projectId} target={target} project={p} onOpen={onOpen}/>)}</ul>}
     {adding ? <AddProjects target={target} projects={projects} close={()=>setAdding(false)}/> :
       <button type="button" onClick={()=>setAdding(true)}>Acrescentar projeto</button>}
     {error && <p role="alert">{error}</p>}

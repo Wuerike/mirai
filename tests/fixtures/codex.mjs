@@ -55,7 +55,9 @@ for await (const line of createInterface({ input: process.stdin })) {
     turn.items.push(item); turn.status = 'completed'; writeFileSync(file, JSON.stringify(thread))
     note('item/completed', { ...dest, item }); note('turn/completed', { threadId: thread.id, turn })
   }
-  if (input === 'consultar histórico pelo agente') {
+  if (input === 'identificar ambiente de execução') {
+    finish(JSON.stringify({cwd:process.cwd(),platform:process.platform,distribution:process.env.WSL_DISTRO_NAME}))
+  } else if (input === 'consultar histórico pelo agente') {
     if (!thread.tools.some(t=>t.name==='mirai_history')) throw Error('Ferramenta de histórico ausente')
     write({id:'history',method:'item/tool/call',params:{...dest,callId:randomUUID(),tool:'mirai_history',arguments:{}}})
     replyTo = response => finish(response.contentItems[0].text)

@@ -256,7 +256,7 @@ Cada ID corresponde ao critério numerado na história indicada. P1 identifica o
 | TREE-11 | Preparação e uso das worktrees | 11 | Implementado e verificado localmente |
 | TREE-12 | Preparação e uso das worktrees | 12 | Implementado e verificado localmente |
 | TREE-13 | Preparação e uso das worktrees | 13 | Implementado e verificado localmente |
-| TREE-14 | Preparação e uso das worktrees | 14 | In Tasks |
+| TREE-14 | Preparação e uso das worktrees | 14 | Implementado e verificado localmente |
 | GLOB-01 | Conversas globais | 1 | In Tasks |
 | GLOB-02 | Conversas globais | 2 | In Tasks |
 | GLOB-03 | Conversas globais | 3 | In Tasks |
@@ -275,7 +275,7 @@ Cada ID corresponde ao critério numerado na história indicada. P1 identifica o
 | DEL-10 | Sessões adicionais e concorrência | 10 | In Tasks |
 | DEL-11 | Sessões adicionais e concorrência | 11 | In Tasks |
 | DEL-12 | Sessões adicionais e concorrência | 12 | In Tasks |
-| PORT-01 | Provedores e ambientes | 1 | In Tasks |
+| PORT-01 | Provedores e ambientes | 1 | Implementado e verificado localmente |
 | PORT-02 | Provedores e ambientes | 2 | In Tasks |
 | PORT-03 | Provedores e ambientes | 3 | In Tasks |
 | PORT-04 | Provedores e ambientes | 4 | In Tasks |

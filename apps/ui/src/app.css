@@ -61,3 +61,9 @@ main button:disabled { opacity: .55; cursor: default; }
 .file-editor { display: grid; gap: 12px; padding: 20px 32px; }
 .file-editor textarea { min-height: 48vh; font-family: monospace; tab-size: 4; line-height: 1.5; }
 .file-view .path { overflow-wrap: anywhere; }
+.tool-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.sidebar .tool-actions button { width: auto; border: 1px solid #435248; font-size: 12px; padding: 5px 7px; }
+.diff-view, .terminal-view { padding: 20px 32px; }
+.diff-view pre { overflow: auto; padding: 16px; background: #111416; line-height: 1.5; font-size: 13px; }
+.diff-view h3 { font-size: 15px; }
+.terminal-host { width: 100%; height: max(240px, calc(100dvh - 156px)); background: #111416; padding: 8px; }

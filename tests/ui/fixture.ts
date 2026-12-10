@@ -1,14 +1,17 @@
 import { test as base, expect } from '@playwright/test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 import { command, type Command, type Data, type DesktopApi, type StreamUpdate } from '@mirai/contracts'
 import { connectService, LineClient } from '../../apps/service/src/client'
 import { Store } from '../../apps/service/src/storage/database'
+import { spawn } from 'node:child_process'
+import { openWslBridge } from '../../apps/desktop/src/wslBridge'
 import { Gateway } from '../../apps/desktop/src/gateway'
 
 export interface DesktopFixture {
   environmentId: string
+  bridgeArgs: string[][]
   dataDir: string
   store: Store
   request: (req: Command) => Promise<Data>
@@ -22,18 +25,36 @@ type BrowserBindings = {
   miraiUpdate: (id: string, update: StreamUpdate) => void
 }
 
-export const test = base.extend<{ desktop: DesktopFixture }>({
-  desktop: async ({ page }, use) => {
-    const dataDir = mkdtempSync(join(tmpdir(), 'mirai-ui-'))
-    const environmentId = 'test:local'
+export const test = base.extend<{ desktop: DesktopFixture; wslDistribution:string }>({
+  wslDistribution: ['', {option:true}],
+  desktop: async ({ page, wslDistribution }, use) => {
+    const base = wslDistribution && process.env.WSL_DISTRO_NAME ? '/mnt/c/Windows/Temp' : tmpdir()
+    const dataDir = mkdtempSync(join(base, 'mirai-ui-'))
+    const environmentId = wslDistribution ? 'wsl:'+wslDistribution : 'test:local'
+    const bridgeArgs:string[][] = []
     const store = new Store(join(dataDir, 'mirai.sqlite'), environmentId)
     let available = true
     const gateway = new Gateway([{ id: environmentId, label: 'Ambiente de teste', connect: async () => {
       if (!available) throw Error('Transporte indisponível')
+      if (wslDistribution) {
+        const bridge = openWslBridge(wslDistribution, {program:resolve('dist/service/main.cjs'),runtime:process.execPath,dataDir},
+          (exe,args) => {
+            bridgeArgs.push(args)
+            return process.platform === 'win32' ? spawn(exe,args) : spawn(args[3],args.slice(4))
+          })
+        return bridge.client
+      }
       const socket = await connectService({ environmentId, dataDir, program: resolve('dist/service/main.cjs') })
       return new LineClient(socket, socket)
     } }])
     const subscriptions = new Map<string, () => void>()
+    const previousEditor = process.env.MIRAI_VSCODE_PATH
+    const editor = join(dataDir,'code')
+    writeFileSync(editor, [
+      '#!/usr/bin/env node', "const fs = require('node:fs')", "const path = require('node:path')",
+      "fs.appendFileSync(path.join(__dirname,'editor.jsonl'),JSON.stringify({cwd:process.cwd(),args:process.argv.slice(2)})+'\\n')",
+    ].join('\n'),{mode:0o700})
+    process.env.MIRAI_VSCODE_PATH = editor
     const previousRoot = process.env.MIRAI_WORKSPACE_ROOT
     process.env.MIRAI_WORKSPACE_ROOT = join(dataDir,'workspaces')
     const previousCodex = process.env.MIRAI_CODEX_PATH
@@ -62,8 +83,11 @@ export const test = base.extend<{ desktop: DesktopFixture }>({
           },
         }
       })
-      await use({ environmentId, dataDir, store, request: req => gateway.request(req), disconnect: () => { available = false; gateway.dispose() } })
+      await use({ environmentId, dataDir, bridgeArgs, store, request: req => gateway.request(req), disconnect: () => { available = false; gateway.dispose() } })
     } finally {
+      available = false
+      if (previousEditor === undefined) delete process.env.MIRAI_VSCODE_PATH
+      else process.env.MIRAI_VSCODE_PATH = previousEditor
       if (previousRoot === undefined) delete process.env.MIRAI_WORKSPACE_ROOT
       else process.env.MIRAI_WORKSPACE_ROOT = previousRoot
       if (previousCodex === undefined) delete process.env.MIRAI_CODEX_PATH

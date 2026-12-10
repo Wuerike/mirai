@@ -5,13 +5,14 @@ import { command, type Event, type Target } from '@mirai/contracts'
 import { Catalog } from './projects/Catalog'
 import { WorkspaceForm, WorkspaceDetails, projectActivities } from './workspaces/WorkspaceForm'
 import { WorkspaceProjects } from './worktrees/ProjectRow'
-import { FileView, type OpenFile } from './files/FileView'
+import { FileView } from './files/FileView'
+import { Tools, type WorkspaceItem } from './worktrees/Tools'
 import './app.css'
 
 export function App() {
   const { environments, loading } = useEnvironments()
   const [selected, select] = useState<string>()
-  const [document, setDocument] = useState<OpenFile>()
+  const [document, setDocument] = useState<WorkspaceItem>()
   const [opening, setOpening] = useState(false)
   const [panel, setPanel] = useState<'catalog'|'activity'>()
   const [environment, setEnvironment] = useState('')
@@ -49,11 +50,11 @@ export function App() {
         {activities.length>0 && <h2>Atividades</h2>}
         {activities.map(a=><button type="button" key={sessionKey(a.target)}
           onClick={()=>navigate(a.target)}>{a.title}</button>)}
-        {activity && !panel && !opening && <WorkspaceProjects key={sessionKey(activity.target)} activity={activity} onFile={setDocument}
+        {activity && !panel && !opening && <WorkspaceProjects key={sessionKey(activity.target)} activity={activity} onOpen={setDocument}
           revision={currentEnv?.events.findLast(e=>e.target.workspaceId===activity.id && e.kind.startsWith('worktree.'))?.sequence ?? 0}/>}
         <h2>Conversas</h2>
         {visibleSessions.map(session => <button type="button" key={session.key}
-          aria-current={session.key === current?.key ? 'page' : undefined}
+          aria-current={!activeDocument && session.key === current?.key ? 'page' : undefined}
           onClick={() => navigate(session.target)}>
           <span className="session-mark" aria-hidden="true" />{session.title}
         </button>)}
@@ -75,7 +76,8 @@ export function App() {
         {panel === 'catalog' ? <Catalog key={chosen.id} environmentId={chosen.id} label={chosen.label}/> :
           <WorkspaceForm key={chosen.id} environmentId={chosen.id} activities={activities.filter(a=>a.target.environmentId===chosen.id)}
             onOpen={navigate}/>}
-      </> : activeDocument && !opening ? <FileView key={JSON.stringify(activeDocument)} file={activeDocument}/> : current && !opening ? <>
+      </> : activeDocument && !opening ? (activeDocument.kind === 'file' ? <FileView key={JSON.stringify(activeDocument)} file={activeDocument}/> :
+        <Tools key={JSON.stringify(activeDocument)} item={activeDocument}/>) : current && !opening ? <>
         <header className="conversation-header">
           <div className="path">{currentEnv?.label}{(current.cwd || current.target.workspaceId) && ` / ${current.cwd || current.target.workspaceId}`}</div>
           {activity && <WorkspaceDetails key={activity.id} activity={activity}/>}
