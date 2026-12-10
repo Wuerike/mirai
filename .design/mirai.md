@@ -38,6 +38,8 @@ O Mirai organiza o trabalho local por atividade. Uma investigação pode começa
 
 **Referências de interface.** Orca e T3 (referências para o desenho e os fluxos de operação) orientam a relação entre sidebar, arquivos e chat na área central. O VS Code inspira a organização visual. O Maestri inspira a persistência dos workspaces. O canvas fica fora do desenho escolhido.
 
+Na revisão de cada tela, use três verificações concretas. A pessoa consegue identificar a atividade, o projeto e a worktree antes de executar uma ação, como no [Orca](https://orca.dev/docs/first-session)? Consegue alternar de conversa, ler o histórico e escrever sem perder o contexto, como no [T3 Code](https://t3.codes/docs/thread-sidebar)? Consegue recolher o explorador e recuperar o espaço para o chat ou arquivo, como no [VS Code](https://code.visualstudio.com/docs/editing/getting-started/userinterface)? Compare esses percursos em uma atividade com dados e na largura mínima da janela.
+
 | Depois do primeiro marco | Motivo ou condição de retomada |
 |---|---|
 | Claude Code como segunda integração. Windows, Linux e macOS nativos. | São requisitos do produto. Cada combinação suportada precisa passar pelo fluxo real de chat, Git, terminal e editor. |

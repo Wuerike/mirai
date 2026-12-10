@@ -156,7 +156,7 @@ export function App() {
       </section>}
     </main>
     {exploring && <aside id="workspace-explorer" aria-label="Explorador da atividade" className="explorer" hidden={!explorerVisible}>
-      <header className="explorer-heading"><Icon name="panel"/><strong>Explorador</strong><button aria-label="Recolher explorador" className="icon-button" onClick={toggleExplorer}><Icon name="close"/></button></header>
+      <header className="explorer-heading"><Icon name="panel"/><strong>Explorador</strong><button type="button" aria-label="Recolher explorador" className="icon-button" onClick={toggleExplorer}><Icon name="close"/></button></header>
       <div className="explorer-content">
         <WorkspaceProjects key={sessionKey(activity.target)} activity={activity} onOpen={item=>{setDocument(item);setDrawer(undefined)}} onChat={navigate}
           revision={currentEnv?.events.findLast(e=>e.target.workspaceId===activity.id && e.kind.startsWith('worktree.'))?.sequence ?? 0}/>
@@ -164,7 +164,7 @@ export function App() {
           revision={currentEnv?.events.findLast(e=>e.target.workspaceId===activity.id && e.kind==='memory.updated')?.sequence ?? 0}/>
       </div>
     </aside>}
-    {compact && drawer && <button className="drawer-backdrop" aria-label="Fechar painel" onClick={()=>setDrawer(undefined)}/>}
+    {compact && drawer && <button type="button" className="drawer-backdrop" aria-label="Fechar painel" onClick={()=>setDrawer(undefined)}/>}
     <footer className="status-bar"><Icon name="terminal"/>{environments.length ? environments.map(env => <div className="environment" key={env.id}>
       <span className={'status-dot' + (env.connected ? ' online' : '')} /><strong>{env.label}</strong>
       <span>{env.connected === undefined ? 'Conectando' : env.connected ? 'Conectado' : 'Desconectado'}</span>

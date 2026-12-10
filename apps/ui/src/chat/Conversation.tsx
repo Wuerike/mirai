@@ -12,7 +12,7 @@ export function Conversation({ session, connected, archived, previousMessages }:
   const history = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   useLayoutEffect(() => {
-    if (history.current && follow.current) history.current.scrollTop = history.current.scrollHeight
+    if (session.messages.length && history.current && follow.current) history.current.scrollTop = history.current.scrollHeight
   }, [session.messages.length])
   const job=session.assignment
   const available=!job || job.state==='active' || (job.intent==='read' && job.state==='blocked')
@@ -60,7 +60,7 @@ export function Conversation({ session, connected, archived, previousMessages }:
           value={answers[String(q.id)] ?? ''} onChange={e => setAnswers({ ...answers, [String(q.id)]: e.target.value })}/>
         {Array.isArray(q.options) && <datalist id={'options-' + q.id}>{q.options.filter(isRecord).map(o =>
           <option key={String(o.label)} value={String(o.label)} />)}</datalist>}
-      </label>) : <label className="draft-label">Mensagem<textarea required rows={2} placeholder="Escreva uma mensagem…" value={draft} onChange={e => setDraft(e.target.value)}/></label>}
+      </label>) : <div className="draft-label"><label htmlFor="chat-message">Mensagem</label><textarea id="chat-message" required rows={2} placeholder="Escreva uma mensagem…" value={draft} onChange={e => setDraft(e.target.value)}/></div>}
       {session.status && <span role="status">{session.status}</span>}
       {error && <p role="alert">{error}</p>}
       <div className="composer-actions"><span><Icon name="terminal"/>{providerLabel(session.provider)}</span>
