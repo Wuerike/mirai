@@ -319,8 +319,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Uma chamada da ferramenta da principal cria uma adicional no mesmo workspace e entrega a instrução no diretório de teste. Rejeitar destino alheio.
-- [ ] Passa pelo menos um teste específico deste componente.
+- [x] Uma chamada da ferramenta da principal cria uma adicional no mesmo workspace e entrega a instrução no diretório de teste. Rejeitar destino alheio.
+- [x] Passa pelo menos um teste específico deste componente.
 
 ### T10: Entregar o resultado uma vez
 

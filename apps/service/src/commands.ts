@@ -1,9 +1,20 @@
 import type { Command, Data } from '@mirai/contracts'
 import type { Store } from './storage/database'
 
+import { Chats } from './sessions/delegate'
+
+const sessions = new WeakMap<Store, Chats>()
+export function chatsFor(store: Store) {
+  let chats = sessions.get(store)
+  if (!chats) { chats = new Chats(store); sessions.set(store, chats) }
+  return chats
+}
+
 export async function dispatch(store: Store, request: Command): Promise<Data> {
   store.checkTarget(request)
   switch (request.action) {
+    case 'chat.open': return chatsFor(store).open(request)
+    case 'chat.send': return chatsFor(store).send(request)
     case 'system.info':
       return { pid: process.pid, environmentId: store.environmentId }
     case 'events.read':
