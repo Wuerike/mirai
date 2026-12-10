@@ -2,12 +2,17 @@ import { useMemo, useState } from 'react'
 import { projectSessions, sessionKey, useEnvironments } from './navigation'
 import { Conversation, OpenChat } from './chat/Conversation'
 import type { Event } from '@mirai/contracts'
+import { Catalog, ActivitySelection } from './projects/Catalog'
 import './app.css'
 
 export function App() {
   const { environments, loading } = useEnvironments()
   const [selected, select] = useState<string>()
   const [opening, setOpening] = useState(false)
+  const [panel, setPanel] = useState<'catalog'|'activity'>()
+  const [environment, setEnvironment] = useState('')
+  const available = environments.filter(env => env.connected)
+  const chosen = available.find(env => env.id === environment) ?? available[0]
   const sessions = useMemo(() => environments.flatMap(env => projectSessions(env.events)), [environments])
   const current = sessions.find(session => session.key === selected) ?? sessions[0]
   const connected = environments.some(env => env.connected)
@@ -25,14 +30,16 @@ export function App() {
     <aside className="sidebar">
       <header className="brand"><span className="brand-mark" aria-hidden="true" /><h1>Mirai</h1></header>
       <nav aria-label="Conversas">
+        <button type="button" disabled={!connected} onClick={() => setPanel('catalog')}>Projetos e grupos</button>
+        <button type="button" disabled={!connected} onClick={() => setPanel('activity')}>Nova atividade</button>
         <h2>Conversas</h2>
         {sessions.map(session => <button type="button" key={session.key}
           aria-current={session.key === current?.key ? 'page' : undefined}
-          onClick={() => { select(session.key); setOpening(false) }}>
+          onClick={() => { setPanel(undefined); select(session.key); setOpening(false) }}>
           <span className="session-mark" aria-hidden="true" />{session.title}
         </button>)}
-        {sessions.length > 0 && <button type="button" onClick={() => setOpening(true)}>Abrir outra conversa</button>}
-        {reviews.map(event => <button type="button" key={event.operationId} onClick={() => { select(sessionKey(event.target)); setOpening(false) }}>Conferir na principal</button>)}
+        {sessions.length > 0 && <button type="button" onClick={() => {setPanel(undefined); setOpening(true)}}>Abrir outra conversa</button>}
+        {reviews.map(event => <button type="button" key={event.operationId} onClick={() => { setPanel(undefined); select(sessionKey(event.target)); setOpening(false) }}>Conferir na principal</button>)}
       </nav>
       <footer>
         {environments.length ? environments.map(env => <div className="environment" key={env.id}>
@@ -43,7 +50,12 @@ export function App() {
       </footer>
     </aside>
     <main>
-      {current && !opening ? <>
+      {panel && chosen ? <>
+        {available.length > 1 && <label>Ambiente<select value={chosen.id} onChange={e => setEnvironment(e.target.value)}>
+          {available.map(env => <option key={env.id} value={env.id}>{env.label}</option>)}</select></label>}
+        {panel === 'catalog' ? <Catalog key={chosen.id} environmentId={chosen.id} label={chosen.label}/> :
+          <ActivitySelection key={chosen.id} environmentId={chosen.id}/>}
+      </> : current && !opening ? <>
         <header className="conversation-header">
           <div className="path">{currentEnv?.label}{(current.cwd || current.target.workspaceId) && ` / ${current.cwd || current.target.workspaceId}`}</div>
           <h2>{current.title}</h2>

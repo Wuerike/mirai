@@ -414,8 +414,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Cadastrar clone e grupo pela UI, reabrir a tela e escolher o grupo para uma atividade.
-- [ ] Passam pelo menos 3 testes específicos deste componente, incluindo PROJ-01, PROJ-02, PROJ-03.
+- [x] Cadastrar clone e grupo pela UI, reabrir a tela e escolher o grupo para uma atividade.
+- [x] Passam pelo menos 3 testes específicos deste componente, incluindo PROJ-01, PROJ-02, PROJ-03.
 
 ### T16: Reservar a pasta de atividade
 

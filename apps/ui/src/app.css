@@ -39,3 +39,10 @@ main button:disabled { opacity: .55; cursor: default; }
 .messages strong { color: #a2c8b0; font-size: 12px; font-weight: 550; }
 .review { background: #302b23; }
 .review h3, .review p { margin: 0; }
+.management { max-width: 760px; padding: 20px 32px 32px; }
+.management form, .management fieldset, .management article { display: grid; gap: 12px; }
+.management form { margin: 20px 0; }
+.management fieldset { border: 1px solid #48514c; border-radius: 5px; padding: 14px; }
+.management article { padding: 12px 0; border-bottom: 1px solid #35393a; overflow-wrap: anywhere; }
+.management .check-row { display: flex; align-items: center; padding: 6px 0; }
+.check-row input { width: auto; }
