@@ -442,8 +442,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Criar com zero ou vários repos, grupo ou seleção de origem. Persistir uma principal na raiz, manter apenas os repos confirmados e recuperar criação interrompida.
-- [ ] Passa pelo menos um teste específico deste componente, incluindo WS-07.
+- [x] Criar com zero ou vários repos, grupo ou seleção de origem. Persistir uma principal na raiz, manter apenas os repos confirmados e recuperar criação interrompida.
+- [x] Passa pelo menos um teste específico deste componente, incluindo WS-07.
 
 ### T18: Abrir e renomear atividades na interface
 

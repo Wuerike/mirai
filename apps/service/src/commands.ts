@@ -9,6 +9,8 @@ import { groups, saveGroup, applyGroup } from './projects/groups'
 
 import { activityFolder, workspaceRoot } from './workspaces/folder'
 
+import { createWorkspace, listWorkspaces, workspaceSelection } from './workspaces/create'
+
 const sessions = new WeakMap<Store, Chats>()
 export function chatsFor(store: Store) {
   let chats = sessions.get(store)
@@ -19,6 +21,9 @@ export function chatsFor(store: Store) {
 export async function dispatch(store: Store, request: Command): Promise<Data> {
   store.checkTarget(request)
   switch (request.action) {
+    case 'workspace.create': return createWorkspace(chatsFor(store),request)
+    case 'workspace.selection': return workspaceSelection(store, request)
+    case 'workspace.list': return listWorkspaces(store)
     case 'workspace.preview': {
       if (typeof request.payload.title !== 'string') throw Error('Título inválido')
       return {path: activityFolder(workspaceRoot(),request.payload.title)}

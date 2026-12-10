@@ -1,0 +1,93 @@
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, readFileSync, writeFileSync, lstatSync, unlinkSync } from 'node:fs'
+import { join } from 'node:path'
+import { isRecord, type Command, type Target } from '@mirai/contracts'
+import type { Store } from '../storage/database'
+import { Chats, textField } from '../sessions/delegate'
+import { initCatalog } from '../projects/catalog'
+import { activityFolder, workspaceRoot } from './folder'
+
+export function initWorkspaces(store: Store) {
+  initCatalog(store)
+  store.sql.exec(`CREATE TABLE IF NOT EXISTS workspaces (id TEXT PRIMARY KEY, title TEXT NOT NULL, root TEXT NOT NULL,
+    path TEXT UNIQUE, ready INTEGER NOT NULL DEFAULT 0, operation TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS inclusions (workspace_id TEXT NOT NULL REFERENCES workspaces,project_id TEXT NOT NULL REFERENCES projects,
+      reference TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'pending',PRIMARY KEY(workspace_id,project_id));`)
+}
+
+export function workspaceSelection(store: Store, req: Command) {
+  initWorkspaces(store)
+  const id = textField(req.target.workspaceId,'Atividade')
+  if (!store.sql.prepare('SELECT id FROM workspaces WHERE id=? AND ready=1').get(id)) throw Error('Atividade desconhecida')
+  return { selection:store.sql.prepare('SELECT project_id AS projectId,reference FROM inclusions WHERE workspace_id=? ORDER BY rowid').all(id) }
+}
+
+export function listWorkspaces(store: Store) {
+  initWorkspaces(store)
+  return { workspaces:store.sql.prepare('SELECT id,title,path FROM workspaces WHERE ready=1 ORDER BY rowid').all() }
+}
+
+function ownedFolder(path: string, id: string) {
+  if (!lstatSync(path,{throwIfNoEntry:false})?.isDirectory()) return false
+  const marker = join(path,'.mirai-reserva')
+  return lstatSync(marker,{throwIfNoEntry:false})?.isFile() && readFileSync(marker,'utf8') === id
+}
+
+function finishCreation(chats: Chats, id: string) {
+  const store = chats.store
+  const row = store.sql.prepare('SELECT * FROM workspaces WHERE id=?').get(id)!
+  let path = row.path && String(row.path)
+  if (!row.ready) {
+    if (!path || !ownedFolder(String(path),id)) {
+      mkdirSync(String(row.root),{recursive:true,mode:0o700})
+      for (;;) {
+        path = activityFolder(String(row.root),String(row.title),false,candidate =>
+          !!store.sql.prepare('SELECT id FROM workspaces WHERE path=? AND id<>?').get(candidate,id))
+        store.sql.prepare('UPDATE workspaces SET path=? WHERE id=?').run(path,id)
+        try { mkdirSync(path,{mode:0o700}); break }
+        catch (err) { if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err }
+      }
+      writeFileSync(join(path,'.mirai-reserva'),id,{flag:'wx',mode:0o600})
+    }
+    const cwd = String(path)
+    store.transaction(() => {
+      const target = {environmentId:store.environmentId,workspaceId:id}
+      const req = {version:1 as const,target,action:'workspace.create',operationId:String(row.operation),payload:{}}
+      const principal = chats.createPrincipal(req,id,cwd)
+      store.append({...req,target:principal.target},'workspace.created',{title:row.title,path:cwd})
+      store.sql.prepare('UPDATE workspaces SET ready=1 WHERE id=?').run(id)
+    })
+    unlinkSync(join(cwd,'.mirai-reserva'))
+  }
+  const principal = store.sql.prepare("SELECT id,conversation FROM chat_sessions WHERE workspace=? AND role='principal'").get(id)!
+  const target: Target = {environmentId:store.environmentId,workspaceId:id,sessionId:String(principal.id),conversationId:String(principal.conversation)}
+  return {target,path:String(path)}
+}
+
+export function recoverWorkspaces(chats: Chats) {
+  initWorkspaces(chats.store)
+  for (const row of chats.store.sql.prepare('SELECT id FROM workspaces WHERE ready=0').all()) {
+    try { finishCreation(chats,String(row.id)) }
+    catch (err) { console.error('Falha ao recuperar atividade %s: %s',row.id,String(err)) }
+  }
+}
+
+export async function createWorkspace(chats: Chats, req: Command) {
+  const store = chats.store
+  initWorkspaces(store)
+  const {id} = store.once(req,() => {
+    const title = textField(req.payload.title,'Título')
+    if (!Array.isArray(req.payload.selection)) throw Error('Seleção inválida')
+    const id = randomUUID()
+    store.sql.prepare('INSERT INTO workspaces(id,title,root,operation) VALUES(?,?,?,?)').run(id,title,workspaceRoot(),req.operationId)
+    const add = store.sql.prepare('INSERT INTO inclusions(workspace_id,project_id,reference) VALUES(?,?,?)')
+    for (const entry of req.payload.selection) {
+      if (!isRecord(entry)) throw Error('Projeto inválido')
+      add.run(id,textField(entry.projectId,'Projeto'),textField(entry.reference,'Referência'))
+    }
+    return {id}
+  })
+  const result = finishCreation(chats,String(id))
+  await chats.connect(chats.session(result.target))
+  return result
+}

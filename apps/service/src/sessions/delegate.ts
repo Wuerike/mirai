@@ -62,8 +62,12 @@ export class Chats {
     return row
   }
 
-  private create(request: Command, cwd: string, title: string, parent?: ChatSession) {
-    const session: ChatSession = { id: randomUUID(), workspace: parent?.workspace ?? randomUUID(), conversation: randomUUID(),
+  createPrincipal(request: Command, workspace: string, cwd: string) {
+    return this.create(request,cwd,'Principal',undefined,workspace)
+  }
+
+  private create(request: Command, cwd: string, title: string, parent?: ChatSession, workspace?: string) {
+    const session: ChatSession = { id: randomUUID(), workspace: parent?.workspace ?? workspace ?? randomUUID(), conversation: randomUUID(),
       title, cwd, role: parent ? 'additional' : 'principal', parent: parent?.id ?? null, delegation: parent ? request.operationId : null, thread_id: null }
     this.store.sql.prepare('INSERT INTO chat_sessions VALUES(?,?,?,?,?,?,?,?,?)')
       .run(session.id, session.workspace, session.conversation, cwd, title, session.role, session.parent, session.delegation, null)

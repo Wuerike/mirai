@@ -10,6 +10,8 @@ import { discover } from './client'
 import { chatsFor, dispatch } from './commands'
 import { Store } from './storage/database'
 
+import { recoverWorkspaces } from './workspaces/create'
+
 function serveClient(socket: Socket, store: Store, token: string) {
   let authenticated = false
   socket.on('error', () => socket.destroy())
@@ -38,6 +40,7 @@ export async function serve(environmentId: string, dataDir: string) {
     const existing = await discover(dataDir)
     if (existing) { existing.destroy(); return }
     const store = new Store(join(dataDir, 'mirai.sqlite'), environmentId)
+    recoverWorkspaces(chatsFor(store))
     void chatsFor(store).deliveries.flush(true)
     const token = randomUUID()
     const socketName = 'mirai-' + randomUUID()
