@@ -784,8 +784,8 @@ Na primeira execução, o Codex informou que a thread recém-criada ainda não t
 
 **Done when**:
 
-- [ ] Escolher Codex para uma sessão e Claude Code para outra no mesmo workspace. Após reabrir, confirmar a escolha entregue ao serviço para cada sessão.
-- [ ] Passa pelo menos um teste específico deste componente, incluindo PORT-04.
+- [x] Escolher Codex para uma sessão e Claude Code para outra no mesmo workspace. Após reabrir, confirmar a escolha entregue ao serviço para cada sessão.
+- [x] Passa pelo menos um teste específico deste componente, incluindo PORT-04.
 
 ### T42: Encaminhar delegações entre provedores
 

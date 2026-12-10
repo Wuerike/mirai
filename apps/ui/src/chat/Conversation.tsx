@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { command, isRecord, type Event, type Target } from '@mirai/contracts'
+import { ProviderPicker, providerLabel } from '../sessions/ProviderPicker'
 import type { Session } from '../navigation'
 
 export function Conversation({ session, connected, uncertain }: { session: Session; connected: boolean; uncertain: Event[] }) {
@@ -41,7 +42,7 @@ export function Conversation({ session, connected, uncertain }: { session: Sessi
       onClick={()=>void sessionAction('chat.reconnect')}>Reconectar agente</button></div>}
     <section className="messages" aria-label="Mensagens" role="log">
       {session.messages.length ? session.messages.map(event => <article key={event.sequence}>
-        <strong>{event.payload.role === 'user' ? 'Você' : event.payload.role === 'result' ? 'Resultado da adicional' : 'Codex'}</strong>
+        <strong>{event.payload.role === 'user' ? 'Você' : event.payload.role === 'result' ? 'Resultado da adicional' : providerLabel(session.provider)}</strong>
         <div>{String(event.payload.text ?? '')}</div></article>) : <p>Nenhuma mensagem nesta conversa.</p>}
     </section>
     {uncertain.map(event => <section className="review" key={event.sequence}>
@@ -69,6 +70,7 @@ export function Conversation({ session, connected, uncertain }: { session: Sessi
 export function OpenChat({ environments, onOpen }: {
   environments: {id:string; label:string; connected?:boolean}[]; onOpen: (target: Target) => void
 }) {
+  const [provider,setProvider]=useState('codex')
   const [directory, setDirectory] = useState('')
   const [environment, choose] = useState('')
   const [error, setError] = useState('')
@@ -80,13 +82,14 @@ export function OpenChat({ environments, onOpen }: {
     if (!selected || busy) return
     setBusy(true); setError('')
     try {
-      const result = await window.mirai!.command(command('chat.open', { environmentId: selected.id }, { cwd: directory }))
+      const result = await window.mirai!.command(command('chat.open', { environmentId: selected.id }, { cwd: directory,provider }))
       onOpen(result.target as Target)
     } catch (err) { setError(String(err)) } finally { setBusy(false) }
   }
   return <form className="open-chat" onSubmit={open}>
     {available.length > 1 && <label>Ambiente<select value={selected?.id} onChange={e => choose(e.target.value)}>
       {available.map(env => <option key={env.id} value={env.id}>{env.label}</option>)}</select></label>}
+    <ProviderPicker label="Provedor da principal" value={provider} onChange={setProvider}/>
     <label>Pasta do workspace<input required value={directory} placeholder="Caminho absoluto no ambiente"
       onChange={e => setDirectory(e.target.value)}/></label>
     <button type="submit" disabled={!selected || !directory.trim() || busy}>Abrir conversa principal</button>

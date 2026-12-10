@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { command, type DesktopApi, type Event, isRecord, type Target } from '@mirai/contracts'
 
 declare global { interface Window { mirai?: DesktopApi } }
-export interface Session { assignment?:{goal:string;intent:string;state:string;names:string[]};conflict?:Event;authorization?:Event; key: string; target: Target; title: string; role: string; messages: Event[]; question?: Event; status?: string; cwd?: string; previous?: boolean; historyAllowed?: boolean; intervention?: boolean }
+export interface Session { provider:string; assignment?:{goal:string;intent:string;state:string;names:string[]};conflict?:Event;authorization?:Event; key: string; target: Target; title: string; role: string; messages: Event[]; question?: Event; status?: string; cwd?: string; previous?: boolean; historyAllowed?: boolean; intervention?: boolean }
 export function sessionKey(target: Target) {
   return JSON.stringify([target.environmentId, target.workspaceId ?? '', target.sessionId ?? ''])
 }
@@ -14,7 +14,7 @@ export function projectSessions(events: Event[]): Session[] {
     if (event.kind === 'session.opened') {
       const previous = sessions.get(key)
       sessions.set(key, { key, target: event.target, title: String(event.payload.title ?? event.target.sessionId),
-        cwd: String(event.payload.cwd ?? ''), role: String(event.payload.role ?? 'additional'), messages: previous?.messages ?? [] })
+        provider:event.payload.provider==='claude'?'claude':'codex',cwd: String(event.payload.cwd ?? ''), role: String(event.payload.role ?? 'additional'), messages: previous?.messages ?? [] })
     }
     const session = sessions.get(key)
     if (!session) continue

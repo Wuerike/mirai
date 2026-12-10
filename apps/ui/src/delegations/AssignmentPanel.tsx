@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { command, isRecord, type Target } from '@mirai/contracts'
+import { ProviderPicker } from '../sessions/ProviderPicker'
 import type { Session } from '../navigation'
 
 export function NewAssignment({primary,tree,onOpen}:{primary:Target;tree?:{id:string;name:string};onOpen:(target:Target)=>void}) {
+  const [provider,setProvider]=useState('codex')
   const [open,setOpen]=useState(false),[title,setTitle]=useState(''),[instruction,setInstruction]=useState('')
   const [intent,setIntent]=useState('read'),[busy,setBusy]=useState(false),[error,setError]=useState('')
   async function submit(event:FormEvent) {
@@ -10,7 +12,7 @@ export function NewAssignment({primary,tree,onOpen}:{primary:Target;tree?:{id:st
     if (busy) return
     setBusy(true);setError('')
     try {
-      const result=await window.mirai!.command(command('assignment.start',primary,{title,instruction,intent,worktreeIds:tree ? [tree.id] : []}))
+      const result=await window.mirai!.command(command('assignment.start',primary,{title,instruction,intent,provider,worktreeIds:tree ? [tree.id] : []}))
       setOpen(false);setTitle('');setInstruction('');onOpen(result.target as Target)
     } catch(err) {setError(String(err))} finally {setBusy(false)}
   }
@@ -18,6 +20,7 @@ export function NewAssignment({primary,tree,onOpen}:{primary:Target;tree?:{id:st
   return open ? <form onSubmit={submit} aria-label={'Nova adicional em '+where}>
     <label>Nome da sessão<input value={title} required onChange={e=>setTitle(e.target.value)}/></label>
     <label>Tarefa<textarea value={instruction} required onChange={e=>setInstruction(e.target.value)}/></label>
+    <ProviderPicker label="Provedor da adicional" value={provider} onChange={setProvider}/>
     <label>Intenção<select value={intent} onChange={e=>setIntent(e.target.value)}><option value="read">Revisão</option><option value="edit">Edição</option></select></label>
     <button type="submit" disabled={busy || !title.trim() || !instruction.trim()}>Iniciar adicional</button>
     <button type="button" disabled={busy} onClick={()=>setOpen(false)}>Cancelar</button>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { command, type Event, type Target } from '@mirai/contracts'
+import { ProviderPicker } from '../sessions/ProviderPicker'
 import { invoke, ProjectPicker, type Selection, useCatalog } from '../projects/Catalog'
 
 export interface Activity { id:string; title:string; path:string; target:Target }
@@ -23,6 +24,7 @@ export function projectActivities(events:Event[]) {
 
 export function WorkspaceForm({environmentId, activities, onOpen}: {environmentId:string;activities:Activity[];onOpen:(t:Target)=>void}) {
   const {catalog,error,setError} = useCatalog(environmentId)
+  const [provider,setProvider]=useState('codex')
   const [selection,setSelection] = useState<Selection[]>([])
   const [title,setTitle] = useState('')
   const [preview,setPreview] = useState({title:'',path:''})
@@ -46,11 +48,11 @@ export function WorkspaceForm({environmentId, activities, onOpen}: {environmentI
   async function submit(e:FormEvent) {
     e.preventDefault()
     if (busy || !title.trim() || preview.title !== title) return
-    const key = JSON.stringify([environmentId,title,selection])
+    const key = JSON.stringify([environmentId,title,selection,provider])
     if (previous.current?.key !== key) previous.current = {key,id:crypto.randomUUID()}
     setBusy(true)
     try {
-      const r = await window.mirai!.command(command('workspace.create',{environmentId},{title,selection},previous.current.id))
+      const r = await window.mirai!.command(command('workspace.create',{environmentId},{title,selection,provider},previous.current.id))
       onOpen(r.target as Target)
     } catch(err) {setError(String(err))} finally {setBusy(false)}
   }
@@ -60,6 +62,7 @@ export function WorkspaceForm({environmentId, activities, onOpen}: {environmentI
     {activities.length>0 && <label>Partir de atividade<select disabled={busy} value="" onChange={e=>void source(e.target.value)}>
       <option value="">Escolher atividade</option>{activities.map(a=><option key={a.id} value={a.id}>{a.title}</option>)}
     </select></label>}
+    <ProviderPicker label="Provedor da principal" value={provider} onChange={setProvider}/>
     <ProjectPicker environmentId={environmentId} catalog={catalog} selection={selection} change={setSelection} onError={setError}/>
     <button type="submit" disabled={busy || !title.trim() || preview.title !== title}>Criar atividade</button>
     {error && <p role="alert">{error}</p>}

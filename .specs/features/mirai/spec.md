@@ -278,7 +278,7 @@ Cada ID corresponde ao critério numerado na história indicada. P1 identifica o
 | PORT-01 | Provedores e ambientes | 1 | Implementado e verificado localmente |
 | PORT-02 | Provedores e ambientes | 2 | In Tasks |
 | PORT-03 | Provedores e ambientes | 3 | In Tasks |
-| PORT-04 | Provedores e ambientes | 4 | In Tasks |
+| PORT-04 | Provedores e ambientes | 4 | Implementado e verificado por contrato local |
 | PORT-05 | Provedores e ambientes | 5 | In Tasks |
 | PORT-06 | Provedores e ambientes | 6 | In Tasks |
 | LIFE-01 | Remoção, encerramento e memória | 1 | In Tasks |
