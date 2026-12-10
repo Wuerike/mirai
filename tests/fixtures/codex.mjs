@@ -82,6 +82,8 @@ for await (const line of createInterface({ input: process.stdin })) {
     const tool = thread.tools.find(t=>t.name==='mirai_create_workspace')
     write({id:'create',method:'item/tool/call',params:{...dest,callId:randomUUID(),tool:tool?.name,arguments:JSON.parse(input.slice(16))}})
     replyTo = result => finish(result.contentItems[0].text)
+  } else if (input.startsWith('Consultar transporte ')) {
+    finish('Codex RPC · '+thread.id+' · '+input)
   } else if (input === 'identificar ambiente de execução') {
     finish(JSON.stringify({cwd:process.cwd(),platform:process.platform,distribution:process.env.WSL_DISTRO_NAME}))
   } else if (input === 'consultar histórico pelo agente') {

@@ -60,6 +60,8 @@ export const test = base.extend<{ desktop: DesktopFixture; wslDistribution:strin
     process.env.MIRAI_VSCODE_PATH = editor
     const previousRoot = process.env.MIRAI_WORKSPACE_ROOT
     process.env.MIRAI_WORKSPACE_ROOT = join(dataDir,'workspaces')
+    const previousClaude=process.env.MIRAI_CLAUDE_PATH
+    process.env.MIRAI_CLAUDE_PATH=resolve('tests/fixtures/claude-cli.mjs')
     const previousCodex = process.env.MIRAI_CODEX_PATH
     process.env.MIRAI_CODEX_PATH = resolve('tests/fixtures/codex.mjs')
     let { pid } = await gateway.request(command('system.info', { environmentId }))
@@ -100,6 +102,8 @@ export const test = base.extend<{ desktop: DesktopFixture; wslDistribution:strin
       else process.env.MIRAI_VSCODE_PATH = previousEditor
       if (previousRoot === undefined) delete process.env.MIRAI_WORKSPACE_ROOT
       else process.env.MIRAI_WORKSPACE_ROOT = previousRoot
+      if(previousClaude===undefined) delete process.env.MIRAI_CLAUDE_PATH
+      else process.env.MIRAI_CLAUDE_PATH=previousClaude
       if (previousCodex === undefined) delete process.env.MIRAI_CODEX_PATH
       else process.env.MIRAI_CODEX_PATH = previousCodex
       for (const stop of subscriptions.values()) stop()
