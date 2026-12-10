@@ -738,8 +738,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Exibir intenção, tarefa, pergunta e worktree. Abrir a sessão ocupada, recusar ou autorizar na conversa em uso, inclusive pelo controle Permitir edição.
-- [ ] Passam pelo menos 7 testes específicos deste componente, incluindo DEL-01, DEL-03, DEL-04, DEL-07, DEL-08, DEL-09, DEL-11.
+- [x] Exibir intenção, tarefa, pergunta e worktree. Abrir a sessão ocupada, recusar ou autorizar na conversa em uso, inclusive pelo controle Permitir edição.
+- [x] Passam pelo menos 7 testes específicos deste componente, incluindo DEL-01, DEL-03, DEL-04, DEL-07, DEL-08, DEL-09, DEL-11.
 
 ### T39: Exercitar a atividade completa no WSL
 

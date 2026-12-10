@@ -67,3 +67,10 @@ main button:disabled { opacity: .55; cursor: default; }
 .diff-view pre { overflow: auto; padding: 16px; background: #111416; line-height: 1.5; font-size: 13px; }
 .diff-view h3 { font-size: 15px; }
 .terminal-host { width: 100%; height: max(240px, calc(100dvh - 156px)); background: #111416; padding: 8px; }
+
+.assignment-summary { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.sidebar .assignment-summary { margin: 0 10px 12px 30px; font-size: 12px; color: #b9c5bf; }
+.assignment-panel { padding: 12px 32px; }
+.assignment-panel button { margin: 4px 6px 4px 0; }
+.assignment-panel .review { margin: 8px 0; padding: 12px; }
+.workspace-projects form textarea { width: 100%; }

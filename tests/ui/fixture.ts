@@ -15,6 +15,7 @@ export interface DesktopFixture {
   dataDir: string
   store: Store
   request: (req: Command) => Promise<Data>
+  restart: () => Promise<void>
   disconnect: () => void
 }
 type BrowserBindings = {
@@ -59,7 +60,7 @@ export const test = base.extend<{ desktop: DesktopFixture; wslDistribution:strin
     process.env.MIRAI_WORKSPACE_ROOT = join(dataDir,'workspaces')
     const previousCodex = process.env.MIRAI_CODEX_PATH
     process.env.MIRAI_CODEX_PATH = resolve('tests/fixtures/codex.mjs')
-    const { pid } = await gateway.request(command('system.info', { environmentId }))
+    let { pid } = await gateway.request(command('system.info', { environmentId }))
     try {
       await page.exposeFunction('miraiInvoke', (req: Command) => gateway.request(req))
       await page.exposeFunction('miraiListen', (id: string, env: string, after: number) => {
@@ -83,7 +84,14 @@ export const test = base.extend<{ desktop: DesktopFixture; wslDistribution:strin
           },
         }
       })
-      await use({ environmentId, dataDir, bridgeArgs, store, request: req => gateway.request(req), disconnect: () => { available = false; gateway.dispose() } })
+      await use({ environmentId, dataDir, bridgeArgs, store, request: req => gateway.request(req), restart: async()=>{
+        const previous=pid
+        gateway.dispose();process.kill(Number(previous))
+        await expect.poll(async()=>{
+          try {pid=(await gateway.request(command('system.info',{environmentId}))).pid;return pid!==previous}
+          catch{return false}
+        }).toBe(true)
+      }, disconnect: () => { available = false; gateway.dispose() } })
     } finally {
       available = false
       if (previousEditor === undefined) delete process.env.MIRAI_VSCODE_PATH

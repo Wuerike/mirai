@@ -7,6 +7,7 @@ import { WorkspaceForm, WorkspaceDetails, projectActivities } from './workspaces
 import { WorkspaceProjects } from './worktrees/ProjectRow'
 import { FileView } from './files/FileView'
 import { Tools, type WorkspaceItem } from './worktrees/Tools'
+import { AssignmentPanel, AssignmentSummary } from './delegations/AssignmentPanel'
 import { GlobalChats, GlobalActivity } from './globals/GlobalChats'
 import './app.css'
 
@@ -52,14 +53,14 @@ export function App() {
         {activities.length>0 && <h2>Atividades</h2>}
         {activities.map(a=><button type="button" key={sessionKey(a.target)}
           onClick={()=>navigate(a.target)}>{a.title}</button>)}
-        {activity && !panel && !opening && <WorkspaceProjects key={sessionKey(activity.target)} activity={activity} onOpen={setDocument}
+        {activity && !panel && !opening && <WorkspaceProjects key={sessionKey(activity.target)} activity={activity} onOpen={setDocument} onChat={navigate}
           revision={currentEnv?.events.findLast(e=>e.target.workspaceId===activity.id && e.kind.startsWith('worktree.'))?.sequence ?? 0}/>}
         <h2>Conversas</h2>
-        {visibleSessions.filter(s=>s.role!=='global').map(session => <button type="button" key={session.key}
+        {visibleSessions.filter(s=>s.role!=='global').map(session => <div key={session.key}><button type="button" 
           aria-current={!activeDocument && session.key === current?.key ? 'page' : undefined}
           onClick={() => navigate(session.target)}>
           <span className="session-mark" aria-hidden="true" />{session.title}
-        </button>)}
+        </button><AssignmentSummary session={session}/></div>)}
         {sessions.length > 0 && <button type="button" onClick={() => {setPanel(undefined); setOpening(true)}}>Abrir outra conversa</button>}
         {reviews.map(event => <button type="button" key={event.operationId} onClick={() => navigate(event.target)}>Conferir na principal</button>)}
       </nav>
@@ -86,6 +87,9 @@ export function App() {
           <h2>{current.title}</h2>
           {currentEnv?.connected === false && <p role="status">Serviço desconectado</p>}
         </header>
+        {current.assignment && <AssignmentPanel key={current.key} session={current} onOpen={navigate}/>}
+        {current.role==='principal' && visibleSessions.filter(s=>s.target.workspaceId===current.target.workspaceId && s.target.environmentId===current.target.environmentId && s.conflict)
+          .map(s=><AssignmentPanel key={s.key} session={s} onOpen={navigate} own={false}/>)}
         {current.role==='global' && <GlobalActivity key={current.key} onOpen={navigate}
           event={currentEnv?.events.findLast(e=>e.kind==='global.created' && e.target.conversationId===current.target.conversationId)}/>}
         <Conversation key={current.target.conversationId ?? current.key} session={current} connected={!!currentEnv?.connected}

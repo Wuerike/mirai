@@ -7,6 +7,8 @@ export function Conversation({ session, connected, uncertain }: { session: Sessi
   const [answers, setAnswers] = useState<Record<string,string>>({})
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const job=session.assignment
+  const available=!job || job.state==='active' || (job.intent==='read' && job.state==='blocked')
   const question = session.question
   const questions = Array.isArray(question?.payload.questions) ? question.payload.questions.filter(isRecord) : []
   async function send(event: FormEvent) {
@@ -57,7 +59,7 @@ export function Conversation({ session, connected, uncertain }: { session: Sessi
       </label>) : <label>Mensagem<textarea required rows={3} value={draft} onChange={e => setDraft(e.target.value)}/></label>}
       {session.status && <span role="status">{session.status}</span>}
       {error && <p role="alert">{error}</p>}
-      <button type="submit" disabled={!connected || busy || (questions.length ? questions.some(q => !answers[String(q.id)]?.trim()) : !draft.trim())}>
+      <button type="submit" disabled={!connected || busy || !available || (questions.length ? questions.some(q => !answers[String(q.id)]?.trim()) : !draft.trim())}>
         {question ? 'Responder' : 'Enviar'}
       </button>
     </form>

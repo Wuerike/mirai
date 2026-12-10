@@ -3,6 +3,7 @@ import { command, type Target } from '@mirai/contracts'
 import { ProjectPicker, useCatalog, type Selection } from '../projects/Catalog'
 import type { Activity } from '../workspaces/WorkspaceForm'
 
+import { NewAssignment } from '../delegations/AssignmentPanel'
 import { FileBrowser } from '../files/FileView'
 
 import { ToolButtons, type WorkspaceItem } from './Tools'
@@ -20,7 +21,7 @@ export interface WorkspaceProject extends Selection {
 
 type OpenItem = (item:WorkspaceItem)=>void
 
-function ProjectRow({target,project,onOpen}:{target:Target;project:WorkspaceProject;onOpen:OpenItem}) {
+function ProjectRow({target,project,onOpen,primary,onChat}:{target:Target;project:WorkspaceProject;onOpen:OpenItem;primary:Target;onChat:(t:Target)=>void}) {
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState('')
   const checkout = {...target,projectId:project.projectId,worktreeId:project.worktreeId}
@@ -47,6 +48,7 @@ function ProjectRow({target,project,onOpen}:{target:Target;project:WorkspaceProj
         <dt>Caminho do checkout</dt><dd><code>{project.path}</code></dd></dl>
     </details>}
     {project.state==='Pronta' && <><FileBrowser target={checkout} label={'Arquivos de '+project.name} onFile={onOpen}/>
+      <NewAssignment primary={primary} tree={{id:project.worktreeId,name:project.name}} onOpen={onChat}/>
       <ToolButtons target={checkout} name={project.name} path={project.path!} open={onOpen}/></>}
     {error && <p role="alert">{error}</p>}
   </li>
@@ -73,7 +75,7 @@ function AddProjects({target,projects,close}:{target:Target;projects:WorkspacePr
   </form>
 }
 
-export function WorkspaceProjects({activity,revision,onOpen}:{activity:Activity;revision:number;onOpen:OpenItem}) {
+export function WorkspaceProjects({activity,revision,onOpen,onChat}:{activity:Activity;revision:number;onOpen:OpenItem;onChat:(t:Target)=>void}) {
   const [projects,setProjects] = useState<WorkspaceProject[]>([])
   const [adding,setAdding] = useState(false)
   const [error,setError] = useState('')
@@ -87,9 +89,9 @@ export function WorkspaceProjects({activity,revision,onOpen}:{activity:Activity;
     return ()=>{active=false}
   },[workspaceId,environmentId,revision])
   const target = {environmentId,workspaceId}
-  return <section className="workspace-projects"><FileBrowser target={target} label="Arquivos da atividade" onFile={onOpen}/><h2>Projetos</h2>
+  return <section className="workspace-projects"><NewAssignment primary={activity.target} onOpen={onChat}/><FileBrowser target={target} label="Arquivos da atividade" onFile={onOpen}/><h2>Projetos</h2>
     {projects.length>0 && <ul aria-label="Projetos da atividade">{projects.map(p=>
-      <ProjectRow key={p.projectId} target={target} project={p} onOpen={onOpen}/>)}</ul>}
+      <ProjectRow key={p.projectId} target={target} project={p} onOpen={onOpen} primary={activity.target} onChat={onChat}/>)}</ul>}
     {adding ? <AddProjects target={target} projects={projects} close={()=>setAdding(false)}/> :
       <button type="button" onClick={()=>setAdding(true)}>Acrescentar projeto</button>}
     {error && <p role="alert">{error}</p>}
