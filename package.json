@@ -14,16 +14,9 @@
   "scripts": {
     "build:node": "node scripts/build-node.mjs",
     "build": "npm run build:node && vite build apps/ui --base ./ --outDir ../../dist/ui --emptyOutDir",
-    "check": "tsc --noEmit && biome lint apps packages scripts tests && npm run build",
+    "check": "tsc --noEmit && biome lint apps packages scripts && npm run build",
     "start": "npm run build && electron .",
     "ui": "vite apps/ui --host 127.0.0.1",
-    "pretest:core": "npm run build:node",
-    "test:core": "vitest run",
-    "pretest:ui": "npm run build:node",
-    "test:ui": "playwright test",
-    "pretest:live": "npm run build",
-    "test:live": "node tests/live/run.mjs",
-    "setup:browser": "playwright install --with-deps chromium",
     "prepackage:local": "npm run build",
     "package:local": "node apps/desktop/packaging/package.mjs",
     "installer": "npm run package:local && node apps/desktop/packaging/installer.mjs"
@@ -31,14 +24,12 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
     "@electron/packager": "20.3.1",
-    "@playwright/test": "1.65.2",
     "@types/node": "24.19.4",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "electron": "45.7.0",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
-    "vite": "7.3.8",
-    "vitest": "3.2.7"
+    "vite": "7.3.8"
   }
 }

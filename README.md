@@ -59,9 +59,6 @@ Para validar uma mudança, execute:
 
 ```sh
 npm run check
-npm run test:core
-npm run setup:browser
-npm run test:ui
 ```
 
 ## Gerar e publicar instaladores

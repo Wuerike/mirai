@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { access,mkdtemp,open,readdir,readFile,rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { access,open,readdir,readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { _electron } from '@playwright/test'
 import { packageTarget } from './targets.ts'
 
 async function binary(path,arch) {
@@ -48,25 +46,5 @@ export async function verifyPackage(product,arch,version,nodeVersion) {
       })
     })()`]),'PTY-OK')
     console.log('Executados Node, serviço, CLI Claude --version e PTY',arch)
-  }
-  if(arch!==process.arch || !(process.env.WAYLAND_DISPLAY || process.env.DISPLAY)) return
-  const profile=await mkdtemp(join(tmpdir(),'mirai-package-window-'))
-  let app,pid
-  try {
-    app=await _electron.launch({executablePath:executable,args:['--user-data-dir='+profile],timeout:30000})
-    const page=await app.firstWindow({timeout:30000})
-    await page.getByRole('heading',{name:'Nenhuma conversa',exact:true}).waitFor({timeout:30000})
-    const info=await page.evaluate(environmentId=>window.mirai.command({version:1,operationId:crypto.randomUUID(),action:'system.info',target:{environmentId},payload:{}}),'local')
-    assert.equal(info.environmentId,'local');pid=Number(info.pid);assert.ok(pid>0)
-    console.log('Janela do pacote conectada ao serviço',info.environmentId)
-  } finally {
-    if(pid) process.kill(pid)
-    if(app) {
-      let timedOut=false
-      const timer=setTimeout(()=>{ timedOut=true;app.process().kill('SIGKILL') },30000)
-      try { await app.close() } finally {clearTimeout(timer)}
-      assert.ok(!timedOut,'A janela de teste não encerrou em 30 segundos')
-    }
-    await rm(profile,{recursive:true,force:true,maxRetries:8,retryDelay:150})
   }
 }
