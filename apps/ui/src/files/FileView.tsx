@@ -78,10 +78,12 @@ export function FileView({file}:{file:OpenFile}) {
     catch(err) {setError(String(err))} finally {setBusy(false)}
   }
   return <section className="file-view">
-    <header className="conversation-header"><div className="path">{absolute}</div><h2>{file.path.split('/').at(-1)}</h2></header>
+    <header className="conversation-header file-heading">
+      <div><h2>{file.path.split('/').at(-1)}</h2><div className="path">{absolute}</div></div>
+      {absolute && <button type="button" disabled={busy || saved===content} onClick={()=>void save()}>Salvar arquivo</button>}
+    </header>
     {absolute && <div className="file-editor"><label>Conteúdo do arquivo
-      <textarea spellCheck={false} value={content} onChange={e=>setContent(e.target.value)}/></label>
-      <button type="button" disabled={busy || saved===content} onClick={()=>void save()}>Salvar arquivo</button></div>}
+      <textarea spellCheck={false} value={content} onChange={e=>setContent(e.target.value)}/></label></div>}
     {error && <p role="alert">{error}</p>}
   </section>
 }

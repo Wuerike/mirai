@@ -141,11 +141,19 @@ legend { color: var(--muted); padding: 0 5px; font-size: 12px; }
 .session-heading h2 { overflow-wrap: anywhere; }
 .conversation-header output { border: 1px solid var(--line); padding: 2px 7px; font-size: 12px; border-radius: 4px; color: #d8dce1; }
 .conversation-header .path { grid-column: 1/-1; }
-.file-editor,.terminal-view,.diff-view { padding: 18px 24px; }
-.file-editor { display: grid; gap: 12px; }
-.file-editor textarea,.diff-view pre { font: 14px/1.6 var(--mono); background: #141619; }
-.file-editor textarea { min-height: 50dvh; tab-size: 4; }
-.file-editor button { justify-self: start; }
+.terminal-view,.diff-view { padding: 18px 24px; }
+.file-view { height: 100%; display: flex; flex-direction: column; }
+.file-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.file-heading > div { min-width: 0; }
+.file-heading button { flex-shrink: 0; }
+.file-editor { flex: 1; min-height: 160px; display: flex; padding: 15px 24px; }
+.file-editor label { width: 100%; grid-template-rows: auto minmax(0,1fr); }
+.file-editor textarea,.diff-view pre { font: 14px/1.65 var(--mono); }
+.file-editor textarea { resize: none; padding: 12px 0; border: 0; border-radius: 0; background: transparent; tab-size: 4; }
+.file-editor textarea:focus-visible { outline-offset: 4px; }
+.diff-view pre { background: #141619; }
+.diff-view section,.diff-view > p { margin-top: 18px; }
+.diff-view h3 { font-size: 14px; }
 .diff-view pre { overflow: auto; padding: 16px; }
 .terminal-host { height: max(240px,calc(100dvh - 235px)); padding: 6px; background: #111416; }
 .messages,.composer { padding: 18px 24px; }
