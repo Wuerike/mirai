@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join,resolve } from 'node:path'
 import { command,type Target } from '@mirai/contracts'
 import { mkdirSync,symlinkSync } from 'node:fs'
-import { removeActivityDisk } from '../../apps/service/src/lifecycle/removeActivityDisk'
+import { assertNoLinuxMounts, removeActivityDisk } from '../../apps/service/src/lifecycle/removeActivityDisk'
 import { CleanupScheduler } from '../../apps/service/src/lifecycle/scheduler'
 import { queueCleanup,recoverCleanup } from '../../apps/service/src/lifecycle/remove'
 import { git,project } from '../fixtures/lifecycle'
@@ -461,6 +461,14 @@ test('WT22 ARCH-01.19 confirmar encerra apenas terminais da atividade',async()=>
     expect((await dispatch(s.store,command('terminal.list',b))).terminals).toMatchObject([{pid:neighbor.pid}])
     await dispatch(s.store,command('terminal.close',b,{id:neighbor.id}))
   }finally{s.close()}
+})
+
+test('WT23 protege montagens bind de mesmo dispositivo antes de excluir a atividade',()=>{
+  const inventory=String.raw`40 1 8:2 / / rw - ext4 /dev/sda2 rw
+41 40 8:2 /clone/documentos /mirai/atividade/dados\040do\040clone rw - ext4 /dev/sda2 rw`
+  expect(()=>assertNoLinuxMounts('/mirai/atividade',inventory)).toThrow('dados do clone')
+  expect(()=>assertNoLinuxMounts('/mirai/atividade/dados do clone',inventory)).toThrow('Volume independente')
+  expect(()=>assertNoLinuxMounts('/mirai/atividade-2',inventory)).not.toThrow()
 })
 
 test('WT23 protege clone cadastrado dentro da atividade e pasta substituída',async()=>{

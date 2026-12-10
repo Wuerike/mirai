@@ -1,5 +1,5 @@
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { lstatSync, readdirSync, realpathSync, renameSync, rmSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
+import { lstatSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync } from 'node:fs'
 import type { Store } from '../storage/database'
 import { archiveState } from './archive'
 import { checkoutRegistration, localGit, type Candidate } from './eligibility'
@@ -47,6 +47,20 @@ function assertInventory(store:Store,id:string,path:string) {
     if([original,canonical].some(p=>contains(path,p) || contains(p,path)))throw Error('A remoção atingiria outro clone ou atividade')
   }
 }
+// Bind mounts on Linux can share the parent device number while exposing files elsewhere.
+export function assertNoLinuxMounts(root:string, mountinfo:string) {
+  for (const line of mountinfo.trimEnd().split('\n')) {
+    const field=line.split(' ')[4]
+    if (!field) throw Error('Não foi possível verificar as montagens da atividade')
+    const mounted=field.replace(/\\([0-7]{3})/g,(_,octal:string)=>String.fromCharCode(Number.parseInt(octal,8)))
+    const child=posix.relative(root,mounted)
+    if (!child || (child!=='..' && !child.startsWith('../') && !posix.isAbsolute(child)))
+      throw Error('Volume independente na atividade: '+mounted)
+  }
+}
+function checkMounts(root:string) {
+  if (process.platform==='linux') assertNoLinuxMounts(root,readFileSync('/proc/self/mountinfo','utf8'))
+}
 function inspectContents(dir:string,trees:Set<string>,device:bigint){
   const entries=readdirSync(dir)
   if(entries.includes('HEAD') && entries.includes('objects') && entries.includes('refs'))throw Error('Repositório independente na atividade: '+dir)
@@ -75,6 +89,8 @@ export function removeActivityDisk(store:Store,id:string,generation:string) {
   const exists=(name:string)=>!!lstatSync(name,{throwIfNoEntry:false})
   const checkOwner=(name:string)=>{if(identity(name)!==owner.identity)throw Error('A identidade da pasta da atividade mudou')}
   const save=(value:string)=>{store.sql.prepare('INSERT INTO workspace_deletions VALUES(?,?,?) ON CONFLICT(workspace) DO UPDATE SET step=excluded.step').run(id,generation,value);step=value}
+  checkMounts(path)
+  checkMounts(trash)
   assertInventory(store,id,path)
   assertInventory(store,id,trash)
   const items=store.sql.prepare(`SELECT w.id,w.project_id AS projectId,w.workspace_id AS workspace,w.path,w.branch,
@@ -119,6 +135,7 @@ export function removeActivityDisk(store:Store,id:string,generation:string) {
   if(step==='removing'){
     if(exists(trash)){
       checkOwner(trash)
+      checkMounts(trash)
       inspectContents(trash,new Set(),lstatSync(trash,{bigint:true}).dev)
       rmSync(trash,{recursive:true})
     }
