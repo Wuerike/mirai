@@ -10,7 +10,7 @@ import { allowHistory, archiveConversation, initRestore, previousMessages } from
 
 export interface ChatSession {
   id: string; workspace: string; conversation: string; cwd: string; title: string
-  role: 'principal' | 'additional'; parent: string | null; delegation: string | null; thread_id: string | null
+  role: 'principal' | 'additional' | 'global'; parent: string | null; delegation: string | null; thread_id: string | null
 }
 export function textField(value: unknown, label: string): string {
   if (typeof value !== 'string' || !value.trim()) throw Error(label + ' inválido')
@@ -57,13 +57,13 @@ export class Chats {
   }
 
   target(session: ChatSession): Target {
-    return { environmentId: this.store.environmentId, workspaceId: session.workspace, sessionId: session.id,
+    return { environmentId: this.store.environmentId, ...(session.role === 'global' ? {} : {workspaceId: session.workspace}), sessionId: session.id,
       conversationId: session.conversation, ...(session.delegation ? { delegationId: session.delegation } : {}) }
   }
 
   session(target: Target): ChatSession {
     const row = this.store.sql.prepare('SELECT * FROM chat_sessions WHERE id=?').get(target.sessionId ?? '') as unknown as ChatSession | undefined
-    if (!row || target.environmentId !== this.store.environmentId || row.workspace !== target.workspaceId ||
+    if (!row || target.environmentId !== this.store.environmentId || (row.role === 'global' ? undefined : row.workspace) !== target.workspaceId ||
       row.conversation !== target.conversationId || (target.delegationId ?? null) !== row.delegation) throw Error('Destino de conversa inválido')
     return row
   }
@@ -72,9 +72,13 @@ export class Chats {
     return this.create(request,cwd,'Principal',undefined,workspace)
   }
 
-  private create(request: Command, cwd: string, title: string, parent?: ChatSession, workspace?: string) {
+  createGlobal(request: Command, cwd: string, title: string) {
+    return this.create(request, cwd, title, undefined, undefined, 'global')
+  }
+
+  private create(request: Command, cwd: string, title: string, parent?: ChatSession, workspace?: string, role: ChatSession['role'] = parent ? 'additional' : 'principal') {
     const session: ChatSession = { id: randomUUID(), workspace: parent?.workspace ?? workspace ?? randomUUID(), conversation: randomUUID(),
-      title, cwd, role: parent ? 'additional' : 'principal', parent: parent?.id ?? null, delegation: parent ? request.operationId : null, thread_id: null }
+      title, cwd, role, parent: parent?.id ?? null, delegation: parent ? request.operationId : null, thread_id: null }
     this.store.sql.prepare('INSERT INTO chat_sessions VALUES(?,?,?,?,?,?,?,?,?)')
       .run(session.id, session.workspace, session.conversation, cwd, title, session.role, session.parent, session.delegation, null)
     const target = this.target(session)
@@ -112,8 +116,8 @@ export class Chats {
     const hasPrevious = this.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=? LIMIT 1').get(session.id)
     const unused = !!session.thread_id && !this.store.sql.prepare(`SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=?
       AND (kind IN ('chat.message','chat.question','turn.started','turn.completed') OR kind LIKE 'delivery.%') LIMIT 1`).get(session.conversation)
-    const connection = app.open(session.thread_id ?? undefined, session.parent ? [finishTool] : hasPrevious ? [delegateTool,historyTool] : [delegateTool],
-      session.parent ? 'Use this chat for the delegated task. Ask the person directly here if needed. Once the task is complete, call mirai_result with the final result exactly once.' :
+    const connection = app.open(session.thread_id ?? undefined, session.role === 'global' ? [] : session.parent ? [finishTool] : hasPrevious ? [delegateTool,historyTool] : [delegateTool],
+      session.role === 'global' ? 'You are an independent global conversation for this environment.' : session.parent ? 'Use this chat for the delegated task. Ask the person directly here if needed. Once the task is complete, call mirai_result with the final result exactly once.' :
         'You are the primary chat. Whenever asked to delegate, call mirai_delegate. End that turn after dispatch. A later turn brings the result.' + (hasPrevious ? ' Start from this conversation and workspace files. Only use mirai_history to consult earlier conversations after explicit permission. Never retrieve history through shell, provider storage, or another session.' : ''), unused)
       .then(thread => {
         if (this.closed) {app.close(); throw Error('Serviço encerrado')}

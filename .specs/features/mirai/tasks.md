@@ -654,8 +654,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Abrir duas globais independentes no diretório do ambiente. Após reinício, recuperar a lista, os IDs e os históricos.
-- [ ] Passa pelo menos um teste específico deste componente.
+- [x] Abrir duas globais independentes no diretório do ambiente. Após reinício, recuperar a lista, os IDs e os históricos.
+- [x] Passa pelo menos um teste específico deste componente.
 
 ### T33: Criar workspace a partir de uma global
 
@@ -1173,5 +1173,5 @@ Proof: run core | ✓ LIFE-14 retoma limpeza sem repetir a remoção
 ## Handoff
 
 **Settled mid-build:** Execução sequencial autorizada em lotes. As decisões de produto e arquitetura constam no [contexto](context.md).
-**Dispatched:** base T1–T7 @ 6f903d7 (returned, 431fb50). chat T8–T12 @ 431fb50 (returned, 047458b). projetos T13–T19 @ 047458b (returned, bdc6e0b). worktrees T20–T25 @ bdc6e0b (returned, ee36368). ferramentas T26–T31 @ ee36368 (em execução).
+**Dispatched:** base T1–T7 @ 6f903d7 (returned, 431fb50). chat T8–T12 @ 431fb50 (returned, 047458b). projetos T13–T19 @ 047458b (returned, bdc6e0b). worktrees T20–T25 @ bdc6e0b (returned, ee36368). ferramentas T26–T31 @ ee36368 (returned, 6539116). coordenacao T32–T39 @ 6539116 (em execução).
 **Walked:** Chat Codex em Electron/WSLg. A partir da tela vazia, indicar uma pasta, abrir Principal, delegar para Pesquisa, responder na adicional, reabrir a janela, conferir a entrega na principal e autorizar o reenvio. A principal usou o dado e o histórico mostrou um turno de resultado. Projetos e atividades percorridos no navegador com o serviço local. Cadastrar projetos e um grupo, abrir Nova atividade, aplicar o grupo ou partir de outra atividade, editar referências, criar, renomear e reabrir. Selecionar a adicional, recarregar, voltar à principal, usar /new e autorizar a consulta ao histórico. Na barra lateral da atividade, acrescentar um projeto escolhendo outra referência, inspecionar o commit e o caminho de um checkout pronto, aceitar o hash local e repetir uma tentativa depois de restabelecer o remoto. O checkout pronto permaneceu utilizável com os demais projetos em preparação, falha e espera. O lançador real do VS Code recebeu `--new-window --remote wsl+Ubuntu` e uma worktree Git temporária com espaço no caminho. A CLI Windows instalada saiu com código 126 ao tentar executar `Code.exe` pelo WSL, com `Exec format error` na linha 62 de `bin/code`. A janela gráfica permanece pendente de confirmação. Na árvore da atividade e do projeto, criar e reabrir arquivos homônimos com caminhos distintos. Alternar entre duas atividades, consultar os diffs, executar no PTY um app que usa a configuração copiada e voltar ao mesmo processo. Conferir na CLI de teste os dois destinos do editor. Na distribuição Ubuntu, usar o caminho Linux da ponte de produção para acessar um clone em `/mnt/c/`; o agente de contrato e o terminal informaram seus diretórios no ambiente do workspace. Nesse ensaio a chamada Windows a `wsl.exe` foi substituída na fronteira de lançamento. Demais histórias pendentes.
