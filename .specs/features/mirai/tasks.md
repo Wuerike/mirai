@@ -1,0 +1,1164 @@
+# Mirai Tasks
+
+## Execution Protocol
+
+Implementar com a skill `tlc-spec-driven`, em sequência, com um commit por tarefa incluindo os seus testes. Os locais abaixo identificam o componente principal. Cada tarefa inclui ligar o componente ao ponto de entrada usado pela pessoa, ajustar os contratos necessários e verificar o resultado pelo caminho de produção.
+
+**Design**: [Arquitetura do Mirai](design.md)
+**Status**: Approved
+**Approved**: 2026-12-10 - user: "aprovo, com subagentes"
+**Build**: `(test -f package.json && npm run check) || (test ! -e package.json && test ! -d apps && test ! -d packages && test -z "$(git log -1 --format=%H -- package.json)" && git diff --check)`
+**Run core**: `npm run test:core -- --reporter=verbose`
+**Run ui**: `npm run test:ui -- --reporter=list`
+
+## Test Coverage Matrix
+
+O repositório começa com documentos de produto. A pessoa aprovou a criação dos comandos junto com a primeira tarefa. Usar npm workspaces, TypeScript, Vitest e Playwright. Fixar versões compatíveis, lockfile e pré-requisitos de navegador ao preparar o projeto.
+
+| Camada | Teste | O que demonstra | Local | Comando previsto |
+| --- | --- | --- | --- | --- |
+| Regras e eventos | Unitário | Transições, limites, destino e decisões sobre escrita | Testes Vitest junto aos módulos | `npm run test:core` |
+| Processo Node, SQLite e Git | Integração | Processo real, banco temporário em disco, reinício, Git temporário, arquivos modificados e falhas parciais | Testes de integração por componente | `npm run test:core` |
+| Adaptadores | Contrato | Adaptador de produção com substituição apenas na fronteira do SDK, transporte ou processo externo. Conferir pedidos enviados e eventos observados. | Testes dos adaptadores | `npm run test:core` |
+| React e cliente desktop | Interface | Ações, destino e estado após recarga pelo cliente real. Usar React com serviço Node temporário e ponte de teste no navegador. Testar preload e Electron reais nos ensaios de desktop disponíveis. | `tests/ui/` | `npm run test:ui` |
+| Distribuição | Build e integração | Compilar os pontos de entrada e inspecionar conteúdo e inicialização dos pacotes locais | `apps/desktop/packaging/` | `npm run package:local` |
+| Alvos reais | Percurso integrado | Identificar a combinação executada e o que aconteceu. Claude Code e macOS terão implementação e testes de contrato locais. O E2E real desses alvos segue pendente neste ambiente. | `tests/live/` | `npm run test:live -- <cenário>` |
+
+## Gate Check Commands
+
+| Gate | Comando e resultado esperado |
+| --- | --- |
+| quick | `npm run test:core` executa regras, contratos e integrações disponíveis sem depender de credenciais externas. |
+| full | `npm run test:core && npm run test:ui` executa os testes locais e a interface. |
+| build | `npm run check` executa compilação, typecheck e lint. A tarefa de pacote também executa `npm run package:local`. |
+| live | `npm run test:live -- codex-chat`, `npm run test:live -- workspace-wsl` e `npm run test:live -- platforms` selecionam os ensaios quando implementados. Um erro observado reprova o cenário. Pré-requisito ausente gera registro de pendência com motivo. |
+
+Antes de T1, o ramo de bootstrap do comando Build aceita apenas a árvore sem aplicação, sem manifesto prévio e com diff válido. A partir de T1 o build exige `npm run check`. Os scripts de T1 encadeiam os executores. Cada cenário real ganha seu corpo na tarefa indicada. As linhas de prova em Checks especificam os títulos esperados nos relatórios de testes futuros. Conferir títulos e marcadores contra a saída real durante a implementação. Uma prova de contrato estabelece o comportamento local do adaptador. O aceite real por plataforma usa a matriz do design.
+
+## Execution Plan
+
+As fases seguem a ordem do produto. Cada seta identifica uma dependência direta, inclusive quando a tarefa de origem pertence a uma fase anterior.
+
+### Phase 1: Base do cliente e do serviço
+
+Tarefas T1 a T7.
+
+```
+T1 → T2
+T2 → T3
+T2 → T4
+T3 → T4
+T4 → T5
+T4 → T6
+T5 → T6
+T5 → T7
+```
+
+### Phase 2: Chat Codex e reconexão
+
+Tarefas T8 a T12.
+
+```
+T2 → T8
+T4 → T8
+T3 → T9
+T8 → T9
+T9 → T10
+T7 → T11
+T10 → T11
+T6 → T12
+T11 → T12
+```
+
+### Phase 3: Cadastro e criação de atividades
+
+Tarefas T13 a T19.
+
+```
+T3 → T13
+T13 → T14
+T7 → T15
+T14 → T15
+T4 → T16
+T9 → T17
+T14 → T17
+T16 → T17
+T15 → T18
+T17 → T18
+T10 → T19
+T17 → T19
+T18 → T19
+```
+
+### Phase 4: Preparação Git
+
+Tarefas T20 a T25.
+
+```
+T17 → T20
+T20 → T21
+T21 → T22
+T22 → T23
+T23 → T24
+T18 → T25
+T24 → T25
+```
+
+### Phase 5: Ferramentas do workspace
+
+Tarefas T26 a T31.
+
+```
+T17 → T26
+T22 → T26
+T26 → T27
+T22 → T28
+T4 → T29
+T22 → T29
+T6 → T30
+T22 → T30
+T25 → T31
+T28 → T31
+T29 → T31
+T30 → T31
+```
+
+### Phase 6: Globais e delegações
+
+Tarefas T32 a T39.
+
+```
+T8 → T32
+T19 → T32
+T17 → T33
+T32 → T33
+T10 → T33
+T11 → T34
+T33 → T34
+T9 → T35
+T19 → T35
+T25 → T35
+T10 → T36
+T35 → T36
+T35 → T37
+T8 → T37
+T11 → T38
+T36 → T38
+T37 → T38
+T31 → T39
+T34 → T39
+T38 → T39
+```
+
+### Phase 7: Claude Code e ambientes nativos
+
+Tarefas T40 a T46.
+
+```
+T8 → T40
+T37 → T40
+T35 → T41
+T40 → T41
+T10 → T42
+T36 → T42
+T37 → T42
+T40 → T42
+T41 → T42
+T29 → T43
+T30 → T43
+T40 → T43
+T6 → T44
+T43 → T44
+T44 → T45
+T39 → T46
+T42 → T46
+T45 → T46
+```
+
+### Phase 8: Arquivamento, memória e limpeza
+
+Tarefas T47 a T52.
+
+```
+T19 → T47
+T47 → T48
+T42 → T48
+T37 → T49
+T48 → T49
+T24 → T50
+T49 → T50
+T50 → T51
+T47 → T52
+T48 → T52
+T50 → T52
+T51 → T52
+```
+
+## Task Breakdown
+
+### T1: Preparar o projeto TypeScript
+
+**What**: Preparar o projeto TypeScript.
+**Where**: `package.json`
+**Depends on**: None
+**Requirement**: CHAT-01
+**Tests**: integration + ui (fumaça dos pontos de entrada)
+**Gate**: build — `npm run check`
+
+**Done when**:
+
+- [ ] Uma instalação reproduzível compila os três pontos de entrada, executa lint e typecheck e descobre os testes de fumaça do serviço e da interface.
+- [ ] Passam pelo menos 2 testes específicos deste componente.
+
+### T2: Definir o protocolo local
+
+**What**: Definir o protocolo local.
+**Where**: `packages/contracts/src/protocol.ts`
+**Depends on**: T1
+**Requirement**: CHAT-07, PORT-03
+**Tests**: unit
+**Gate**: quick — `npm run test:core`
+
+**Done when**:
+
+- [ ] Rejeitar comandos inválidos, versões incompatíveis e respostas que não correspondam à operação e ao ambiente.
+- [ ] Passa pelo menos um teste específico deste componente.
+
+### T3: Persistir eventos e destinos
+
+**What**: Persistir eventos e destinos.
+**Where**: `apps/service/src/storage/database.ts`
+**Depends on**: T2
+**Requirement**: CHAT-03, CHAT-07, WS-11
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Migrar um SQLite em disco, reabrir e recuperar os mesmos eventos ordenados e destinos sem repetir chaves de operação.
+- [ ] Passa pelo menos um teste específico deste componente.
+
+### T4: Iniciar ou reencontrar o serviço por ambiente
+
+**What**: Iniciar ou reencontrar o serviço por ambiente.
+**Where**: `apps/service/src/server.ts`
+**Depends on**: T2, T3
+**Requirement**: CHAT-07, WS-14, PORT-03
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Duas conexões simultâneas usam a mesma instância. Desanexar um cliente mantém o processo e uma nova conexão recupera eventos.
+- [ ] Passa pelo menos um teste específico deste componente.
+
+### T5: Conectar a janela pelo preload
+
+**What**: Conectar a janela pelo preload.
+**Where**: `apps/desktop/src/main.ts`
+**Depends on**: T4
+**Requirement**: CHAT-01, PORT-03
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Abrir a janela com o renderer isolado, validar origem e expor somente comandos e assinatura do protocolo. Reabrir a janela sem reiniciar o serviço.
+- [ ] Passa pelo menos um teste específico deste componente.
+
+### T6: Ligar o cliente Windows ao WSL
+
+**What**: Ligar o cliente Windows ao WSL.
+**Where**: `apps/desktop/src/wslBridge.ts`
+**Depends on**: T4, T5
+**Requirement**: PORT-01, PORT-03
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Escolher distribuição explícita, iniciar a ponte e recuperar o mesmo serviço após queda do transporte. Verificar caminhos Linux e em /mnt/c/ com espaços.
+- [ ] Passa pelo menos um teste específico deste componente.
+
+### T7: Montar a navegação React
+
+**What**: Montar a navegação React.
+**Where**: `apps/ui/src/App.tsx`
+**Depends on**: T5
+**Requirement**: CHAT-01, CHAT-07
+**Tests**: e2e (Playwright)
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Navegar entre sessões identificadas, apresentar estado vazio ou desconectado e associar eventos atrasados ao item de origem.
+- [ ] Passa pelo menos um teste específico deste componente.
+
+### T8: Implementar o adaptador Codex
+
+**What**: Implementar o adaptador Codex.
+**Where**: `apps/service/src/providers/codex.ts`
+**Depends on**: T2, T4
+**Requirement**: CHAT-01, CHAT-02, WS-12, WS-14
+**Tests**: integration (contrato)
+**Gate**: quick — `npm run test:core`
+
+**Done when**:
+
+- [ ] Usar App Server real em produção, negociar versão e converter eventos de thread, turno, pergunta e resultado. Exercitar erro do processo e retomada com o ID persistido.
+- [ ] Passa pelo menos um teste específico deste componente.
+
+### T9: Despachar uma delegação pela principal
+
+**What**: Despachar uma delegação pela principal.
+**Where**: `apps/service/src/sessions/delegate.ts`
+**Depends on**: T3, T8
+**Requirement**: CHAT-01, DEL-02
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Uma chamada da ferramenta da principal cria uma adicional no mesmo workspace e entrega a instrução no diretório de teste. Rejeitar destino alheio.
+- [ ] Passa pelo menos um teste específico deste componente.
+
+### T10: Entregar o resultado uma vez
+
+**What**: Entregar o resultado uma vez.
+**Where**: `apps/service/src/sessions/delivery.ts`
+**Depends on**: T9
+**Requirement**: CHAT-03, CHAT-04, CHAT-05
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Perder a confirmação antes e depois da entrega, reiniciar o serviço e conferir os turnos no destino. Com evidência, recuperar o resultado uma vez. Sem evidência, suspender o reenvio.
+- [ ] Passam pelo menos 3 testes específicos deste componente, incluindo CHAT-03, CHAT-04, CHAT-05.
+
+### T11: Operar os dois chats na interface
+
+**What**: Operar os dois chats na interface.
+**Where**: `apps/ui/src/chat/Conversation.tsx`
+**Depends on**: T7, T10
+**Requirement**: CHAT-01, CHAT-02, CHAT-06, CHAT-07
+**Tests**: e2e (Playwright)
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Responder com dado exclusivo na adicional, trocar de chat durante o envio e abrir o destinatário do pedido incerto. A principal usa o resultado sem retransmissão manual.
+- [ ] Passam pelo menos 4 testes específicos deste componente, incluindo CHAT-01, CHAT-02, CHAT-06, CHAT-07.
+
+### T12: Executar a prova de duas conversas
+
+**What**: Executar a prova de duas conversas.
+**Where**: `tests/live/codex-chat.ts`
+**Depends on**: T6, T11
+**Requirement**: CHAT-01, CHAT-02, CHAT-03, CHAT-04, CHAT-05
+**Tests**: integration + percurso real por disponibilidade
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Produzir um roteiro repetível que confira o destinatário e conte resultados. Exercitar perda de confirmação e registrar separadamente reset, compactação, retomada e o resultado do ensaio real.
+- [ ] Passa pelo menos um teste específico deste componente. O ensaio registra resultado e ambiente separadamente.
+
+### T13: Cadastrar clones e referências
+
+**What**: Cadastrar clones e referências.
+**Where**: `apps/service/src/projects/catalog.ts`
+**Depends on**: T3
+**Requirement**: PROJ-01, PROJ-02
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Reabrir o cadastro de dois ambientes e obter o caminho e a referência padrão do clone correto.
+- [ ] Passa pelo menos um teste específico deste componente.
+
+### T14: Salvar e aplicar grupos
+
+**What**: Salvar e aplicar grupos.
+**Where**: `apps/service/src/projects/groups.ts`
+**Depends on**: T13
+**Requirement**: PROJ-03, PROJ-04
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Editar o grupo após a primeira seleção e demonstrar cópias independentes com a composição de cada momento.
+- [ ] Passa pelo menos um teste específico deste componente, incluindo PROJ-04.
+
+### T15: Editar o cadastro na interface
+
+**What**: Editar o cadastro na interface.
+**Where**: `apps/ui/src/projects/Catalog.tsx`
+**Depends on**: T7, T14
+**Requirement**: PROJ-01, PROJ-02, PROJ-03
+**Tests**: e2e (Playwright)
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Cadastrar clone e grupo pela UI, reabrir a tela e escolher o grupo para uma atividade.
+- [ ] Passam pelo menos 3 testes específicos deste componente, incluindo PROJ-01, PROJ-02, PROJ-03.
+
+### T16: Reservar a pasta de atividade
+
+**What**: Reservar a pasta de atividade.
+**Where**: `apps/service/src/workspaces/folder.ts`
+**Depends on**: T4
+**Requirement**: WS-01, WS-02, WS-03
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Conferir prévia e reserva com títulos acentuados, vazios após conversão e longos. Disputar o mesmo caminho, respeitando sufixo e limite de 64 caracteres.
+- [ ] Passam pelo menos 2 testes específicos deste componente, incluindo WS-02, WS-03.
+
+### T17: Criar a atividade com a seleção confirmada
+
+**What**: Criar a atividade com a seleção confirmada.
+**Where**: `apps/service/src/workspaces/create.ts`
+**Depends on**: T9, T14, T16
+**Requirement**: WS-04, WS-06, WS-07, TREE-02
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Criar com zero ou vários repos, grupo ou seleção de origem. Persistir uma principal na raiz, manter apenas os repos confirmados e recuperar criação interrompida.
+- [ ] Passa pelo menos um teste específico deste componente, incluindo WS-07.
+
+### T18: Abrir e renomear atividades na interface
+
+**What**: Abrir e renomear atividades na interface.
+**Where**: `apps/ui/src/workspaces/WorkspaceForm.tsx`
+**Depends on**: T15, T17
+**Requirement**: WS-01, WS-04, WS-05, WS-06, WS-07
+**Tests**: e2e (Playwright)
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Exibir a prévia, permitir retirar um projeto e mudar a referência antes de criar. Renomear preserva o caminho e a grafia digitada.
+- [ ] Passam pelo menos 4 testes específicos deste componente, incluindo WS-01, WS-04, WS-05, WS-06.
+
+### T19: Restaurar sessões e navegação
+
+**What**: Restaurar sessões e navegação.
+**Where**: `apps/service/src/sessions/restore.ts`
+**Depends on**: T10, T17, T18
+**Requirement**: WS-11, WS-12, WS-13, WS-14
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Restabelecer uma principal por atividade ativa e a seleção da UI. Reset troca a conversa, conserva os vínculos e só consulta histórico anterior após aceite. Expor falha de reconexão.
+- [ ] Passam pelo menos 4 testes específicos deste componente, incluindo WS-11, WS-12, WS-13, WS-14.
+
+### T20: Acrescentar inclusões e iniciar preparação
+
+**What**: Acrescentar inclusões e iniciar preparação.
+**Where**: `apps/service/src/worktrees/prepare.ts`
+**Depends on**: T17
+**Requirement**: WS-08, TREE-01, TREE-02, TREE-12
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Confirmar cinco repos, inclusive um repetido. Preparar cada inclusão uma vez. Incluir depois um sexto repo enquanto outra inclusão aguarda escolha.
+- [ ] Passam pelo menos 2 testes específicos deste componente, incluindo TREE-01, TREE-02.
+
+### T21: Resolver a referência remota ou local
+
+**What**: Resolver a referência remota ou local.
+**Where**: `apps/service/src/worktrees/resolveBase.ts`
+**Depends on**: T20
+**Requirement**: TREE-05, TREE-06, TREE-13
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Usar um remoto Git temporário. Simular falha com e sem ref local e só usar o commit local exibido após escolha explícita.
+- [ ] Passa pelo menos um teste específico deste componente.
+
+### T22: Criar checkout e branch de trabalho
+
+**What**: Criar checkout e branch de trabalho.
+**Where**: `apps/service/src/worktrees/checkout.ts`
+**Depends on**: T21
+**Requirement**: TREE-03, TREE-04, TREE-13
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Duas atividades com a mesma base produzem branches e caminhos distintos. Comparar HEAD, índice e arquivos de um clone sujo antes e depois.
+- [ ] Passam pelo menos 2 testes específicos deste componente, incluindo TREE-03, TREE-04.
+
+### T23: Aplicar o manifesto de arquivos locais
+
+**What**: Aplicar o manifesto de arquivos locais.
+**Where**: `apps/service/src/worktrees/copyManifest.ts`
+**Depends on**: T22
+**Requirement**: TREE-07, TREE-08, TREE-09, TREE-10
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Ler o manifesto da worktree, copiar todos os arquivos e rejeitar escapes por link nas duas raízes. Sem manifesto, o checkout basta. Identificar arquivo ausente.
+- [ ] Passam pelo menos 4 testes específicos deste componente, incluindo TREE-07, TREE-08, TREE-09, TREE-10.
+
+### T24: Retomar uma preparação interrompida
+
+**What**: Retomar uma preparação interrompida.
+**Where**: `apps/service/src/worktrees/retry.ts`
+**Depends on**: T23
+**Requirement**: TREE-10, TREE-11, TREE-12
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Interromper após checkout e após a primeira cópia. Nova tentativa conserva edições feitas no intervalo e só publica Pronta ao concluir as cópias.
+- [ ] Passa pelo menos um teste específico deste componente, incluindo TREE-11.
+
+### T25: Apresentar estado e ações por inclusão
+
+**What**: Apresentar estado e ações por inclusão.
+**Where**: `apps/ui/src/worktrees/ProjectRow.tsx`
+**Depends on**: T18, T24
+**Requirement**: WS-08, TREE-05, TREE-06, TREE-12, TREE-13
+**Tests**: e2e (Playwright)
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Adicionar projeto, inspecionar ref e commit, usar a ref local ou tentar novamente pela linha correta enquanto outros projetos continuam disponíveis.
+- [ ] Passam pelo menos 5 testes específicos deste componente, incluindo WS-08, TREE-05, TREE-06, TREE-12, TREE-13.
+
+### T26: Operar arquivos da atividade
+
+**What**: Operar arquivos da atividade.
+**Where**: `apps/service/src/files/files.ts`
+**Depends on**: T17, T22
+**Requirement**: WS-09, WS-10
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Criar, ler e salvar uma nota na raiz e um arquivo na worktree selecionada. Conferir que o Git lista somente o arquivo do repo.
+- [ ] Passa pelo menos um teste específico deste componente, incluindo WS-10.
+
+### T27: Navegar e abrir arquivos
+
+**What**: Navegar e abrir arquivos.
+**Where**: `apps/ui/src/files/FileView.tsx`
+**Depends on**: T26
+**Requirement**: WS-09, WS-10
+**Tests**: e2e (Playwright)
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Criar e abrir arquivos pela árvore. Exibir na área central o conteúdo e o caminho do item escolhido com dois arquivos homônimos.
+- [ ] Passa pelo menos um teste específico deste componente, incluindo WS-09.
+
+### T28: Ler diffs do checkout selecionado
+
+**What**: Ler diffs do checkout selecionado.
+**Where**: `apps/service/src/worktrees/diff.ts`
+**Depends on**: T22
+**Requirement**: TREE-14
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Produzir conteúdo diferente na mesma linha em duas worktrees e retornar o diff do destino indicado.
+- [ ] Passa pelo menos um teste específico deste componente.
+
+### T29: Manter terminal no ambiente da atividade
+
+**What**: Manter terminal no ambiente da atividade.
+**Where**: `apps/service/src/environment/terminal.ts`
+**Depends on**: T4, T22
+**Requirement**: TREE-14, PORT-01
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Iniciar pseudoterminal no checkout, encaminhar entrada e saída e redimensionar. A troca de visualização permite reencontrar o terminal.
+- [ ] Passa pelo menos um teste específico deste componente.
+
+### T30: Abrir o editor no destino correto
+
+**What**: Abrir o editor no destino correto.
+**Where**: `apps/service/src/environment/editor.ts`
+**Depends on**: T6, T22
+**Requirement**: TREE-14, PORT-01
+**Tests**: integration (contrato)
+**Gate**: quick — `npm run test:core`
+
+**Done when**:
+
+- [ ] Enviar argumentos distintos para paths com espaços. Cobrir lançamento VS Code no WSL e falha de localização do executável.
+- [ ] Passa pelo menos um teste específico deste componente.
+
+### T31: Integrar diff, terminal e editor à sidebar
+
+**What**: Integrar diff, terminal e editor à sidebar.
+**Where**: `apps/ui/src/worktrees/Tools.tsx`
+**Depends on**: T25, T28, T29, T30
+**Requirement**: TREE-14, PORT-01
+**Tests**: e2e (Playwright)
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Abrir as três ações alternando entre duas atividades. Conferir diff e diretório no terminal e a chamada ao editor. Rodar a aplicação de teste com a configuração copiada.
+- [ ] Passam pelo menos 2 testes específicos deste componente, incluindo TREE-14, PORT-01.
+
+### T32: Criar conversas globais recuperáveis
+
+**What**: Criar conversas globais recuperáveis.
+**Where**: `apps/service/src/globals/sessions.ts`
+**Depends on**: T8, T19
+**Requirement**: GLOB-01, GLOB-06
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Abrir duas globais independentes no diretório do ambiente. Após reinício, recuperar a lista, os IDs e os históricos.
+- [ ] Passa pelo menos um teste específico deste componente.
+
+### T33: Criar workspace a partir de uma global
+
+**What**: Criar workspace a partir de uma global.
+**Where**: `apps/service/src/globals/createWorkspace.ts`
+**Depends on**: T17, T32, T10
+**Requirement**: GLOB-02, GLOB-03, GLOB-04, GLOB-05
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Reutilizar a criação da UI. Repetir a solicitação antes e depois de entregar contexto e contar um workspace e zero ou uma instrução inicial conforme o pedido.
+- [ ] Passam pelo menos 2 testes específicos deste componente, incluindo GLOB-02, GLOB-05.
+
+### T34: Expor globais na navegação
+
+**What**: Expor globais na navegação.
+**Where**: `apps/ui/src/globals/GlobalChats.tsx`
+**Depends on**: T11, T33
+**Requirement**: GLOB-01, GLOB-03, GLOB-04, GLOB-06
+**Tests**: e2e (Playwright)
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Abrir duas globais, criar por conversa e entrar na principal na raiz. Voltar à global original após alternar atividade.
+- [ ] Passam pelo menos 4 testes específicos deste componente, incluindo GLOB-01, GLOB-03, GLOB-04, GLOB-06.
+
+### T35: Iniciar adicionais e acompanhar atribuições
+
+**What**: Iniciar adicionais e acompanhar atribuições.
+**Where**: `apps/service/src/delegations/assign.ts`
+**Depends on**: T9, T19, T25
+**Requirement**: DEL-01, DEL-02, DEL-12
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Iniciar adicional pela raiz ou linha de repo pronto. Validar worktrees do workspace e entregar resultado vinculado mesmo após reset da principal.
+- [ ] Passam pelo menos 2 testes específicos deste componente, incluindo DEL-02, DEL-12.
+
+### T36: Persistir perguntas e orientações
+
+**What**: Persistir perguntas e orientações.
+**Where**: `apps/service/src/delegations/questions.ts`
+**Depends on**: T10, T35
+**Requirement**: DEL-04, DEL-05
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Reiniciar com pergunta pendente. Resposta direta e orientação encaminhada pela principal alcançam o mesmo destinatário.
+- [ ] Passa pelo menos um teste específico deste componente, incluindo DEL-05.
+
+### T37: Reservar edições concorrentes
+
+**What**: Reservar edições concorrentes.
+**Where**: `apps/service/src/delegations/writeAccess.ts`
+**Depends on**: T35, T8
+**Requirement**: DEL-06, DEL-07, DEL-08, DEL-10, DEL-11
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Disputar a mesma worktree simultaneamente e múltiplas worktrees em ordem inversa. Registrar autorização humana antes de liberar e manter a original após recusa. Revalidar promoção com ferramentas efetivamente restritas.
+- [ ] Passam pelo menos 2 testes específicos deste componente, incluindo DEL-06, DEL-10.
+
+### T38: Decidir conflitos no chat e na sidebar
+
+**What**: Decidir conflitos no chat e na sidebar.
+**Where**: `apps/ui/src/delegations/AssignmentPanel.tsx`
+**Depends on**: T11, T36, T37
+**Requirement**: DEL-01, DEL-03, DEL-04, DEL-07, DEL-08, DEL-09, DEL-10, DEL-11
+**Tests**: e2e (Playwright)
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Exibir intenção, tarefa, pergunta e worktree. Abrir a sessão ocupada, recusar ou autorizar na conversa em uso, inclusive pelo controle Permitir edição.
+- [ ] Passam pelo menos 7 testes específicos deste componente, incluindo DEL-01, DEL-03, DEL-04, DEL-07, DEL-08, DEL-09, DEL-11.
+
+### T39: Exercitar a atividade completa no WSL
+
+**What**: Exercitar a atividade completa no WSL.
+**Where**: `tests/live/workspace-wsl.ts`
+**Depends on**: T31, T34, T38
+**Requirement**: GLOB-03, DEL-03, DEL-05, DEL-10, DEL-12
+**Tests**: integration + percurso real por disponibilidade
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Usar três apps, responder a uma adicional, disputar edição e conferir autoria, destino e resultados na principal. Registrar ambiente e o que a pessoa pôde demonstrar.
+- [ ] Passa pelo menos um teste específico deste componente. O ensaio registra resultado e ambiente separadamente.
+
+### T40: Implementar o adaptador Claude Code
+
+**What**: Implementar o adaptador Claude Code.
+**Where**: `apps/service/src/providers/claude.ts`
+**Depends on**: T8, T37
+**Requirement**: PORT-04, PORT-05, PORT-06
+**Tests**: integration (contrato)
+**Gate**: quick — `npm run test:core`
+
+**Done when**:
+
+- [ ] Integrar o SDK de produção com criação, retomada por ID, streaming, ferramenta de delegação e permissões. Usar fixtures no limite do SDK e verificar a configuração real de ferramentas.
+- [ ] Passa pelo menos um teste específico deste componente.
+
+### T41: Selecionar provedor por sessão
+
+**What**: Selecionar provedor por sessão.
+**Where**: `apps/ui/src/sessions/ProviderPicker.tsx`
+**Depends on**: T35, T40
+**Requirement**: PORT-04
+**Tests**: e2e (Playwright)
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Escolher Codex para uma sessão e Claude Code para outra no mesmo workspace. Após reabrir, confirmar a escolha entregue ao serviço para cada sessão.
+- [ ] Passa pelo menos um teste específico deste componente, incluindo PORT-04.
+
+### T42: Encaminhar delegações entre provedores
+
+**What**: Encaminhar delegações entre provedores.
+**Where**: `apps/service/src/providers/router.ts`
+**Depends on**: T10, T36, T37, T40, T41
+**Requirement**: PORT-04, PORT-05, PORT-06
+**Tests**: integration (contrato)
+**Gate**: quick — `npm run test:core`
+
+**Done when**:
+
+- [ ] Exercitar os dois adaptadores reais com transportes controlados nos dois sentidos, inclusive pergunta pendente, conflito, reset e resultado.
+- [ ] Passam pelo menos 2 testes específicos deste componente, incluindo PORT-05, PORT-06.
+
+### T43: Executar ferramentas nos três sistemas nativos
+
+**What**: Executar ferramentas nos três sistemas nativos.
+**Where**: `apps/service/src/environment/native.ts`
+**Depends on**: T29, T30, T40
+**Requirement**: PORT-02
+**Tests**: integration (contrato)
+**Gate**: quick — `npm run test:core`
+
+**Done when**:
+
+- [ ] Resolver diretório, agentes, Git, PTY e VS Code nos executores Windows, Linux e macOS. Cobrir nomes com espaços e falha de executável ausente.
+- [ ] Passa pelo menos um teste específico deste componente, incluindo PORT-02.
+
+### T44: Conectar múltiplos ambientes à janela
+
+**What**: Conectar múltiplos ambientes à janela.
+**Where**: `apps/desktop/src/environments.ts`
+**Depends on**: T6, T43
+**Requirement**: PORT-02, PORT-03
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Abrir workspaces Windows e WSL com o mesmo nome. Confirmar que comandos e eventos ficam no ambiente original mesmo após alternar a seleção.
+- [ ] Passa pelo menos um teste específico deste componente, incluindo PORT-03.
+
+### T45: Empacotar a aplicação e o serviço
+
+**What**: Empacotar a aplicação e o serviço.
+**Where**: `apps/desktop/packaging`
+**Depends on**: T44
+**Requirement**: PORT-01, PORT-02, PORT-03
+**Tests**: integration (conteúdo e inicialização do pacote)
+**Gate**: build — `npm run check` e `npm run package:local`
+
+**Done when**:
+
+- [ ] Definir pacotes reais para Windows, Linux e macOS, incluindo o serviço e seu runtime, dependências de PTY por alvo e ponte WSL no Windows. Inspecionar o conteúdo do pacote gerado localmente.
+- [ ] Passa pelo menos um teste específico deste componente.
+
+### T46: Executar a matriz de alvos disponíveis
+
+**What**: Executar a matriz de alvos disponíveis.
+**Where**: `tests/live/platforms.ts`
+**Depends on**: T39, T42, T45
+**Requirement**: PORT-01, PORT-02, PORT-03, PORT-04, PORT-05, PORT-06
+**Tests**: integration + percurso real por disponibilidade
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Selecionar provedor e ambiente explicitamente. Registrar versão, checkout, terminal, editor e chat que participaram. Diferenciar falha observada de alvo indisponível e incluir o roteiro para macOS e Claude Code.
+- [ ] Passa pelo menos um teste específico deste componente. O ensaio registra resultado e ambiente separadamente.
+
+### T47: Arquivar o workspace
+
+**What**: Arquivar o workspace.
+**Where**: `apps/service/src/lifecycle/archive.ts`
+**Depends on**: T19
+**Requirement**: LIFE-03, LIFE-06
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Arquivar, reiniciar e abrir as notas e conversas. A principal arquivada permanece fora da restauração das ativas.
+- [ ] Passa pelo menos um teste específico deste componente, incluindo LIFE-03.
+
+### T48: Gerar e revisar a memória da atividade
+
+**What**: Gerar e revisar a memória da atividade.
+**Where**: `apps/service/src/lifecycle/memory.ts`
+**Depends on**: T47, T42
+**Requirement**: LIFE-04, LIFE-05, LIFE-06, LIFE-07
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Após autorização, reunir todos os chats daquele workspace, incluindo resets, e guardar somente o texto aprovado. Exercitar dispensa, falha de geração e retomada de revisão.
+- [ ] Passam pelo menos 3 testes específicos deste componente, incluindo LIFE-04, LIFE-05, LIFE-06.
+
+### T49: Calcular elegibilidade de remoção
+
+**What**: Calcular elegibilidade de remoção.
+**Where**: `apps/service/src/lifecycle/eligibility.ts`
+**Depends on**: T37, T48
+**Requirement**: LIFE-07, LIFE-09, LIFE-10
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Variar tarefa em uso, revisão de memória, alterações staged e unstaged, arquivos ignorados e não rastreados, erro de inspeção e checkout limpo. Apresentar o impedimento por worktree.
+- [ ] Passam pelo menos 2 testes específicos deste componente, incluindo LIFE-07, LIFE-09.
+
+### T50: Remover worktrees preservando o trabalho
+
+**What**: Remover worktrees preservando o trabalho.
+**Where**: `apps/service/src/lifecycle/remove.ts`
+**Depends on**: T24, T49
+**Requirement**: LIFE-02, LIFE-09, LIFE-10, LIFE-14
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Revalidar sob reserva, remover com Git e reconciliar interrupção em cada fronteira entre Git e banco. Preservar branches, arquivos livres e outras atividades.
+- [ ] Passam pelo menos 3 testes específicos deste componente, incluindo LIFE-02, LIFE-10, LIFE-14.
+
+### T51: Agendar limpeza por prazo de arquivamento
+
+**What**: Agendar limpeza por prazo de arquivamento.
+**Where**: `apps/service/src/lifecycle/scheduler.ts`
+**Depends on**: T50
+**Requirement**: LIFE-11, LIFE-12, LIFE-13, LIFE-14
+**Tests**: integration
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Com relógio controlado, testar desativado, instante anterior, vencimento em uso, reabertura após vencer e repetição. A remoção explícita em atividade ativa continua manual.
+- [ ] Passam pelo menos 3 testes específicos deste componente, incluindo LIFE-11, LIFE-12, LIFE-13.
+
+### T52: Operar encerramento e limpeza na interface
+
+**What**: Operar encerramento e limpeza na interface.
+**Where**: `apps/ui/src/lifecycle/ArchivePanel.tsx`
+**Depends on**: T47, T48, T50, T51
+**Requirement**: LIFE-01, LIFE-03, LIFE-04, LIFE-05, LIFE-06, LIFE-08, LIFE-09, LIFE-11
+**Tests**: e2e (Playwright)
+**Gate**: full — `npm run test:core && npm run test:ui`
+
+**Done when**:
+
+- [ ] Exibir alvo e prévia da limpeza, motivo dos itens preservados, autorização e edição do resumo, arquivos arquivados e ajuste do prazo em dias.
+- [ ] Passam pelo menos 2 testes específicos deste componente, incluindo LIFE-01, LIFE-08.
+
+## Checks
+
+**C1** - WHEN a principal delega uma tarefa THEN o Mirai SHALL abrir uma conversa adicional identificável com a instrução da principal. (CHAT-01, AC 1, T11)
+Proof: run ui | ✓ CHAT-01 abre dois chats após a delegação
+
+**C2** - WHEN a pessoa responde à pergunta no chat adicional THEN o Mirai SHALL entregar a resposta à sessão adicional que fez a pergunta. (CHAT-02, AC 2, T11)
+Proof: run ui | ✓ CHAT-02 responde à adicional no próprio chat
+
+**C3** - WHEN a adicional conclui a tarefa THEN a principal SHALL usar o resultado em um único turno vinculado ao pedido de origem. (CHAT-03, AC 3, T10)
+Proof: run core | ✓ CHAT-03 entrega um resultado em um turno da principal
+
+**C4** - IF a conexão cai após o envio e há evidência da entrega THEN o Mirai SHALL associar a entrega existente ao pedido original uma única vez. (CHAT-04, AC 4, T10)
+Proof: run core | ✓ CHAT-04 reconcilia confirmação perdida sem duplicação
+
+**C5** - IF a entrega permanece incerta após reconexão THEN o Mirai SHALL manter o pedido pendente de conferência humana, com zero reenvios automáticos. (CHAT-05, AC 5, T10)
+Proof: run core | ✓ CHAT-05 suspende reenvios de uma entrega incerta
+
+**C6** - WHEN a pessoa abre uma entrega incerta THEN o Mirai SHALL mostrar a conversa de destino para conferir o ocorrido e decidir se ainda precisa de envio. (CHAT-06, AC 6, T11)
+Proof: run ui | ✓ CHAT-06 abre a conversa da entrega incerta
+
+**C7** - WHEN a pessoa alterna de chat durante o processamento THEN o Mirai SHALL continuar associando cada resposta ao destino original. (CHAT-07, AC 7, T11)
+Proof: run ui | ✓ CHAT-07 preserva o destino ao trocar de chat
+
+**C8** - WHEN a pessoa reabre o cadastro THEN o Mirai SHALL exibir cada clone registrado com seu ambiente, caminho e referência padrão. (PROJ-01, AC 1, T15)
+Proof: run ui | ✓ PROJ-01 reabre cadastro com ambiente caminho e referência
+
+**C9** - WHEN a pessoa escolhe um projeto THEN o Mirai SHALL preencher a seleção com a referência padrão cadastrada. (PROJ-02, AC 2, T15)
+Proof: run ui | ✓ PROJ-02 preenche a referência padrão do projeto
+
+**C10** - WHEN a pessoa escolhe um grupo nomeado THEN o Mirai SHALL preencher a seleção com os projetos desse grupo. (PROJ-03, AC 3, T15)
+Proof: run ui | ✓ PROJ-03 seleciona os projetos do grupo
+
+**C11** - WHEN a pessoa altera um grupo já utilizado THEN o Mirai SHALL preservar a seleção das atividades criadas anteriormente. (PROJ-04, AC 4, T14)
+Proof: run core | ✓ PROJ-04 alterar grupo preserva seleção anterior
+
+**C12** - WHEN a pessoa informa um título THEN o Mirai SHALL mostrar o caminho de criação antes da confirmação. (WS-01, AC 1, T18)
+Proof: run ui | ✓ WS-01 mostra o caminho antes de confirmar
+
+**C13** - The Mirai SHALL gerar o componente final do caminho em minúsculas, sem acentos, com palavras separadas por hífen e até 64 caracteres, usando `workspace` quando a conversão resultar vazia. (WS-02, AC 2, T16)
+Proof: run core | ✓ WS-02 normaliza título vazio acentuado e longo
+
+**C14** - IF o nome estiver ocupado THEN o Mirai SHALL usar o primeiro sufixo disponível a partir de `-2`, respeitando os 64 caracteres inclusive em criações simultâneas. (WS-03, AC 3, T16)
+Proof: run core | ✓ WS-03 reserva sufixos livres sob concorrência
+
+**C15** - WHEN a pessoa confirma uma atividade com zero projetos THEN o Mirai SHALL abrir a principal na pasta própria da atividade. (WS-04, AC 4, T18)
+Proof: run ui | ✓ WS-04 abre principal na raiz sem repos
+
+**C16** - WHEN a pessoa renomeia a atividade THEN o Mirai SHALL exibir o novo título com a grafia digitada e manter o caminho original. (WS-05, AC 5, T18)
+Proof: run ui | ✓ WS-05 renomeia sem mudar a pasta
+
+**C17** - WHEN a pessoa confirma a seleção após retirar projetos ou trocar suas referências THEN o Mirai SHALL aplicar apenas a seleção final àquela atividade. (WS-06, AC 6, T18)
+Proof: run ui | ✓ WS-06 usa só a seleção e as referências confirmadas
+
+**C18** - WHEN a pessoa parte de outro workspace THEN o Mirai SHALL usar somente a seleção atual de projetos como ponto de partida para novos checkouts. (WS-07, AC 7, T17)
+Proof: run core | ✓ WS-07 deriva só a seleção da atividade original
+
+**C19** - WHEN a pessoa acrescenta um projeto THEN o Mirai SHALL iniciar a preparação na referência confirmada, preservando os arquivos e conversas da atividade. (WS-08, AC 8, T25)
+Proof: run ui | ✓ WS-08 acrescenta repo mantendo notas e conversas
+
+**C20** - WHEN a pessoa cria ou abre um arquivo na raiz ou em um projeto pronto THEN o Mirai SHALL abrir o arquivo do local escolhido na área central com o caminho visível. (WS-09, AC 9, T27)
+Proof: run ui | ✓ WS-09 abre o arquivo escolhido com caminho visível
+
+**C21** - The Mirai SHALL manter notas e resultados salvos fora de `worktrees/` fora dos checkouts Git dos projetos. (WS-10, AC 10, T26)
+Proof: run core | ✓ WS-10 mantém nota da raiz fora do Git
+
+**C22** - WHEN a pessoa reabre o Mirai THEN o Mirai SHALL restabelecer exatamente uma principal por workspace ativo e a navegação na atividade e conversa selecionadas. (WS-11, AC 11, T19)
+Proof: run core | ✓ WS-11 restaura uma principal e a navegação
+
+**C23** - WHEN a pessoa usa `/clear` ou `/new` THEN o Mirai SHALL preservar o papel da principal e o vínculo com as conversas anteriores mesmo que o identificador do provedor mude. (WS-12, AC 12, T19)
+Proof: run core | ✓ WS-12 conserva papel da principal após clear e new
+
+**C24** - WHILE a pessoa não tiver pedido ou aceitado a leitura do histórico anterior ao reset, a principal SHALL usar apenas o contexto atual e os arquivos disponíveis. (WS-13, AC 13, T19)
+Proof: run core | ✓ WS-13 exige aceite para ler histórico descartado
+
+**C25** - IF o agente cair durante o uso THEN o Mirai SHALL tentar reconectar a sessão e indicar naquela sessão quando a recuperação exigir intervenção. (WS-14, AC 14, T19)
+Proof: run core | ✓ WS-14 reconecta e sinaliza falha da sessão
+
+**C26** - WHEN a pessoa confirma vários projetos THEN o Mirai SHALL iniciar a preparação de cada inclusão independentemente de abrir sua pasta. (TREE-01, AC 1, T20)
+Proof: run core | ✓ TREE-01 inicia todos os repos ao confirmar
+
+**C27** - The Mirai SHALL manter uma inclusão por par workspace–projeto e no máximo uma worktree por inclusão. (TREE-02, AC 2, T20)
+Proof: run core | ✓ TREE-02 deduplica inclusão e worktree concorrentes
+
+**C28** - WHEN o remoto fornece a referência escolhida THEN o Mirai SHALL criar a worktree sob `worktrees/` em uma nova branch de trabalho baseada no commit resolvido. (TREE-03, AC 3, T22)
+Proof: run core | ✓ TREE-03 cria nova branch no commit remoto resolvido
+
+**C29** - The Mirai SHALL preservar a branch e os arquivos em uso no clone cadastrado durante a preparação. (TREE-04, AC 4, T22)
+Proof: run core | ✓ TREE-04 preserva índice arquivos e branch do clone
+
+**C30** - IF o remoto falhar e houver referência local utilizável THEN o Mirai SHALL mostrar o commit local em AguardaEscolha com as ações de usar aquele commit ou tentar novamente. (TREE-05, AC 5, T25)
+Proof: run ui | ✓ TREE-05 pede escolha explícita para usar commit local
+
+**C31** - IF o remoto falhar sem referência local utilizável THEN o Mirai SHALL marcar o projeto como Falhou e permitir nova tentativa. (TREE-06, AC 6, T25)
+Proof: run ui | ✓ TREE-06 oferece nova tentativa sem referência local
+
+**C32** - WHEN a preparação encontra `mirai.json` na raiz da worktree THEN o Mirai SHALL copiar cada arquivo de `worktree.copyFromLocalClone` do clone para o mesmo caminho relativo no checkout. (TREE-07, AC 7, T23)
+Proof: run core | ✓ TREE-07 copia cada arquivo do manifesto da worktree
+
+**C33** - IF um caminho do manifesto escapar da origem ou do destino após resolver links THEN o Mirai SHALL rejeitar a cópia desse caminho. (TREE-08, AC 8, T23)
+Proof: run core | ✓ TREE-08 rejeita escape por links nas duas raízes
+
+**C34** - IF um arquivo obrigatório estiver ausente THEN o Mirai SHALL identificar o caminho faltante no estado de falha do projeto. (TREE-09, AC 9, T23)
+Proof: run core | ✓ TREE-09 identifica o arquivo ausente
+
+**C35** - WHEN o checkout e todas as cópias obrigatórias estiverem concluídos THEN o Mirai SHALL marcar a inclusão como pronta, inclusive quando o checkout dispensar manifesto. (TREE-10, AC 10, T23)
+Proof: run core | ✓ TREE-10 só marca pronta após as cópias necessárias
+
+**C36** - WHEN a pessoa tenta de novo após preparação parcial THEN o Mirai SHALL retomar a mesma inclusão preservando a worktree criada e as alterações locais. (TREE-11, AC 11, T24)
+Proof: run core | ✓ TREE-11 retoma a mesma worktree preservando edição local
+
+**C37** - WHILE um projeto estiver em preparação, falha ou espera, o Mirai SHALL manter utilizáveis os projetos já prontos. (TREE-12, AC 12, T25)
+Proof: run ui | ✓ TREE-12 mantém pronto utilizável ao lado da falha
+
+**C38** - WHEN a pessoa consulta uma worktree pronta THEN o Mirai SHALL mostrar a referência de origem e o commit fixado na preparação. (TREE-13, AC 13, T25)
+Proof: run ui | ✓ TREE-13 exibe referência e commit fixado
+
+**C39** - WHEN a pessoa abre o diff, o terminal ou o VS Code para um projeto pronto THEN o Mirai SHALL usar o checkout da atividade e o ambiente desse workspace em cada ação. (TREE-14, AC 14, T31)
+Proof: run ui | ✓ TREE-14 abre as três ferramentas na worktree escolhida
+
+**C40** - WHEN a pessoa abre uma nova global no WSL THEN o Mirai SHALL iniciar a sessão em `~/mirai/` com histórico próprio e acesso à lista de workspaces. (GLOB-01, AC 1, T34)
+Proof: run ui | ✓ GLOB-01 abre globais independentes na raiz do ambiente
+
+**C41** - WHEN a global cria uma atividade THEN o Mirai SHALL aplicar o mesmo cadastro, seleção e regra de caminho usados pela interface. (GLOB-02, AC 2, T33)
+Proof: run core | ✓ GLOB-02 usa o cadastro e a regra de criação da interface
+
+**C42** - WHEN o pedido de criação inclui trabalho THEN o Mirai SHALL abrir a principal com objetivo, contexto relevante, projetos e referências da atividade. (GLOB-03, AC 3, T34)
+Proof: run ui | ✓ GLOB-03 abre principal com tarefa contexto e bases
+
+**C43** - WHEN o pedido solicita somente criar a atividade THEN o Mirai SHALL abrir a principal na raiz aguardando a primeira instrução. (GLOB-04, AC 4, T34)
+Proof: run ui | ✓ GLOB-04 abre principal sem iniciar tarefa implícita
+
+**C44** - WHEN uma criação global é retomada THEN o Mirai SHALL reencontrar a mesma atividade e reconhecer a mensagem inicial já entregue. (GLOB-05, AC 5, T33)
+Proof: run core | ✓ GLOB-05 retoma criação e reconhece entrega inicial
+
+**C45** - WHEN a pessoa reabre o Mirai THEN o Mirai SHALL disponibilizar cada conversa global existente com a respectiva identidade e histórico. (GLOB-06, AC 6, T34)
+Proof: run ui | ✓ GLOB-06 recupera identidades e históricos das globais
+
+**C46** - WHEN a pessoa inicia uma adicional na sidebar THEN o Mirai SHALL usar a raiz da atividade ou a worktree pronta correspondente à linha acionada. (DEL-01, AC 1, T38)
+Proof: run ui | ✓ DEL-01 inicia adicional na raiz ou na linha do projeto
+
+**C47** - WHEN a principal distribui uma atribuição THEN o Mirai SHALL vincular objetivo, intenção e worktrees à sessão de destino no mesmo workspace. (DEL-02, AC 2, T35)
+Proof: run core | ✓ DEL-02 vincula intenção e destino ao mesmo workspace
+
+**C48** - WHILE uma atribuição estiver em andamento, o Mirai SHALL identificar sessão, tarefa, worktree, intenção e estado na sidebar. (DEL-03, AC 3, T38)
+Proof: run ui | ✓ DEL-03 exibe sessão tarefa worktree intenção e estado
+
+**C49** - WHEN uma adicional pede uma decisão THEN o Mirai SHALL indicar a pergunta na sidebar e na delegação, inclusive após reinício enquanto a pergunta estiver pendente. (DEL-04, AC 4, T38)
+Proof: run ui | ✓ DEL-04 reencontra a pergunta na sidebar e na delegação
+
+**C50** - WHEN a pessoa pede à principal que encaminhe uma orientação THEN o Mirai SHALL entregá-la à mesma sessão que receberia a resposta direta. (DEL-05, AC 5, T36)
+Proof: run core | ✓ DEL-05 encaminha à mesma sessão da resposta direta
+
+**C51** - WHEN uma sessão revisa uma worktree com edição em curso THEN o Mirai SHALL permitir a leitura. (DEL-06, AC 6, T37)
+Proof: run core | ✓ DEL-06 permite revisão durante outra edição
+
+**C52** - IF o provedor não interceptar com segurança a mudança de leitura para edição THEN o Mirai SHALL manter a sessão em leitura até a pessoa acionar **Permitir edição** no próprio chat e passar pela verificação de conflito. (DEL-07, AC 7, T38)
+Proof: run ui | ✓ DEL-07 verifica conflito ao permitir edição
+
+**C53** - IF duas atribuições de edição concorrerem pela mesma worktree THEN o Mirai SHALL bloquear a segunda antes da escrita e apresentar à pessoa a worktree e as duas tarefas na conversa em uso. (DEL-08, AC 8, T38)
+Proof: run ui | ✓ DEL-08 bloqueia a segunda escrita e identifica as tarefas
+
+**C54** - WHEN a pessoa abre a sessão em andamento pelo aviso THEN o Mirai SHALL mostrar o chat da tarefa que já ocupa a worktree. (DEL-09, AC 9, T38)
+Proof: run ui | ✓ DEL-09 abre a sessão que ocupa a worktree
+
+**C55** - WHEN a pessoa autoriza a segunda edição THEN o Mirai SHALL vincular a autorização humana às atribuições em conflito antes de liberar a segunda escrita. (DEL-10, AC 10, T37)
+Proof: run core | ✓ DEL-10 registra quem autorizou antes da escrita
+
+**C56** - WHEN a pessoa recusa a segunda edição THEN o Mirai SHALL manter somente a edição original em andamento. (DEL-11, AC 11, T38)
+Proof: run ui | ✓ DEL-11 recusar preserva somente a edição original
+
+**C57** - WHEN a adicional conclui após troca da conversa principal THEN o Mirai SHALL disponibilizar o resultado no workspace vinculado à delegação de origem. (DEL-12, AC 12, T35)
+Proof: run core | ✓ DEL-12 conserva resultado na delegação após reset
+
+**C58** - WHEN a pessoa trabalha pelo Windows com executor WSL THEN o Mirai SHALL executar Git, agentes e terminal na distribuição do workspace, inclusive para clones acessíveis por `/mnt/c/`. (PORT-01, AC 1, T31)
+Proof: run ui | ✓ PORT-01 roteia ações para a distribuição do workspace
+
+**C59** - WHEN a pessoa abre um workspace nativo em Windows, Linux ou macOS THEN o Mirai SHALL executar o percurso de chat, worktree, terminal e editor nesse ambiente. (PORT-02, AC 2, T43)
+Proof: run core | ✓ PORT-02 seleciona ferramentas e diretórios dos três alvos nativos
+
+**C60** - WHEN workspaces Windows nativo e WSL coexistem na mesma máquina THEN o Mirai SHALL resolver cada ação no ambiente da atividade destinatária. (PORT-03, AC 3, T44)
+Proof: run core | ✓ PORT-03 separa destinos Windows e WSL coexistentes
+
+**C61** - WHEN a pessoa cria uma sessão de workspace com Codex ou Claude Code THEN o Mirai SHALL usar o provedor escolhido para aquela sessão independentemente do provedor das demais. (PORT-04, AC 4, T41)
+Proof: run ui | ✓ PORT-04 guarda o provedor escolhido por sessão
+
+**C62** - WHEN a principal delega a uma adicional de outro provedor THEN o Mirai SHALL entregar o resultado à delegação de origem tanto de Codex para Claude Code quanto no sentido inverso. (PORT-05, AC 5, T42)
+Proof: run core | ✓ PORT-05 entrega resultado entre provedores nos dois sentidos
+
+**C63** - WHILE houver uma pergunta ou conflito em sessões de provedores diferentes, o Mirai SHALL aplicar as mesmas regras de destino e autorização humana usadas na delegação com um único provedor. (PORT-06, AC 6, T42)
+Proof: run core | ✓ PORT-06 mantém pergunta e autorização em delegação mista
+
+**C64** - WHEN a pessoa solicita remover um projeto de uma atividade ativa THEN o Mirai SHALL mostrar o projeto e a worktree afetados antes da confirmação manual. (LIFE-01, AC 1, T52)
+Proof: run ui | ✓ LIFE-01 mostra o projeto alvo antes da remoção
+
+**C65** - WHEN a pessoa confirma a remoção de um projeto elegível THEN o Mirai SHALL retirar a inclusão e a worktree somente daquela atividade, preservando o cadastro do clone. (LIFE-02, AC 2, T50)
+Proof: run core | ✓ LIFE-02 remove somente a inclusão e worktree selecionadas
+
+**C66** - WHEN a pessoa encerra a atividade THEN o Mirai SHALL arquivá-la com arquivos e chats acessíveis e deixar de restabelecer sua principal como ativa. (LIFE-03, AC 3, T47)
+Proof: run core | ✓ LIFE-03 arquiva sem restaurar a principal como ativa
+
+**C67** - WHEN a pessoa autoriza gerar a memória THEN o Mirai SHALL oferecer um rascunho para revisão considerando todas as conversas associadas à atividade, inclusive as anteriores a resets. (LIFE-04, AC 4, T48)
+Proof: run core | ✓ LIFE-04 inclui chats anteriores ao reset na revisão autorizada
+
+**C68** - WHEN a pessoa aprova o texto revisado THEN o Mirai SHALL guardar essa versão com a atividade arquivada. (LIFE-05, AC 5, T48)
+Proof: run core | ✓ LIFE-05 salva somente a versão aprovada
+
+**C69** - WHEN a pessoa dispensa o resumo ou descarta o rascunho THEN o Mirai SHALL permitir encerrar sem salvar memória. (LIFE-06, AC 6, T48)
+Proof: run core | ✓ LIFE-06 encerra sem memória após dispensa ou descarte
+
+**C70** - WHILE a memória solicitada estiver em revisão, o Mirai SHALL preservar os arquivos de trabalho até a aprovação ou dispensa do resumo. (LIFE-07, AC 7, T49)
+Proof: run core | ✓ LIFE-07 protege worktrees durante revisão da memória
+
+**C71** - WHEN a pessoa solicita limpeza manual THEN o Mirai SHALL apresentar as worktrees previstas para remoção antes de pedir confirmação. (LIFE-08, AC 8, T52)
+Proof: run ui | ✓ LIFE-08 exibe prévia antes da limpeza manual
+
+**C72** - IF houver tarefa usando a worktree ou arquivo local que seria perdido THEN o Mirai SHALL preservar a worktree e identificar o impedimento, tanto na remoção individual quanto na limpeza manual ou automática. (LIFE-09, AC 9, T49)
+Proof: run core | ✓ LIFE-09 preserva checkout ocupado ou com arquivo local
+
+**C73** - The Mirai SHALL preservar branches, clone cadastrado, notas, resultados fora das worktrees, conversas e memória aprovada ao limpar worktrees. (LIFE-10, AC 10, T50)
+Proof: run core | ✓ LIFE-10 preserva branch clone notas chats e memória
+
+**C74** - WHILE a pessoa não ativar a limpeza automática com prazo em dias, o Mirai SHALL executar limpeza apenas por ação manual. (LIFE-11, AC 11, T51)
+Proof: run core | ✓ LIFE-11 exige ativação e prazo para limpeza automática
+
+**C75** - WHEN o prazo configurado desde o arquivamento vencer com o Mirai aberto THEN o Mirai SHALL recolher somente as worktrees elegíveis das atividades vencidas. (LIFE-12, AC 12, T51)
+Proof: run core | ✓ LIFE-12 limpa somente elegíveis no vencimento
+
+**C76** - WHEN o Mirai reabre após o vencimento de um prazo ativo THEN o Mirai SHALL verificar novamente a elegibilidade antes de recolher as worktrees vencidas. (LIFE-13, AC 13, T51)
+Proof: run core | ✓ LIFE-13 reavalia elegibilidade após prazo vencido fechado
+
+**C77** - WHEN uma limpeza interrompida for retomada THEN o Mirai SHALL reconhecer as worktrees já removidas e reavaliar as que ainda existem. (LIFE-14, AC 14, T50)
+Proof: run core | ✓ LIFE-14 retoma limpeza sem repetir a remoção
+
+## Handoff
+
+**Settled mid-build:** Execução sequencial autorizada em lotes. As decisões de produto e arquitetura constam no [contexto](context.md).
+**Dispatched:** Nenhum.
+**Walked:** Percursos ainda pendentes. Registrar os cenários observados por ambiente e provedor.
