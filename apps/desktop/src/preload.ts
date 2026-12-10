@@ -1,0 +1,22 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import { type DesktopApi, parseCommand, type StreamUpdate } from '@mirai/contracts'
+
+const api: DesktopApi = {
+  command: request => ipcRenderer.invoke('mirai:command', parseCommand(request)),
+  subscribe(environmentId, after, receive) {
+    const id = crypto.randomUUID()
+    const channel = `mirai:stream:${id}`
+    const listener = (_event: unknown, update: StreamUpdate) => receive(update)
+    ipcRenderer.on(channel, listener)
+    let active = true
+    void ipcRenderer.invoke('mirai:subscribe', id, environmentId, after).catch(error => {
+      if (active) receive({ environmentId, connected: false, error: String(error), events: [] })
+    })
+    return () => {
+      active = false
+      ipcRenderer.removeListener(channel, listener)
+      void ipcRenderer.invoke('mirai:unsubscribe', id).catch(() => {})
+    }
+  },
+}
+contextBridge.exposeInMainWorld('mirai', api)

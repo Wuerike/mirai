@@ -66,3 +66,9 @@ export function parseEvent(input: unknown): Event {
     throw new Error('Evento inválido')
   return { sequence: input.sequence, operationId: input.operationId, target: input.target, kind: input.kind, payload: input.payload }
 }
+
+export type StreamUpdate = { environmentId: string; connected: boolean; events: Event[]; error?: string }
+export interface DesktopApi {
+  command: (request: Command) => Promise<Data>
+  subscribe: (environmentId: string, after: number, receive: (update: StreamUpdate) => void) => () => void
+}

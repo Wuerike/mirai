@@ -1,5 +1,6 @@
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { createConnection, type Socket } from 'node:net'
+import { closeSync, openSync, readdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -36,8 +37,17 @@ export async function discover(dataDir: string): Promise<Socket | undefined> {
 export async function connectService(options: ConnectionOptions): Promise<Socket> {
   const existing = await discover(options.dataDir)
   if (existing) return existing
-  const child = spawn(options.runtime ?? process.execPath, [options.program, '--serve', options.environmentId, options.dataDir],
-    { detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
+  // Chromium leaves profile locks and debugging pipes inheritable on POSIX. A detached
+  // daemon must release all of them so the window can close and reopen independently.
+  const fromElectron = process.versions.electron && process.platform !== 'win32'
+  const nullFd = fromElectron ? openSync('/dev/null', 'r+') : undefined
+  let child: ChildProcess
+  try {
+    const stdio = nullFd === undefined ? 'ignore' :
+      Array<number>(Math.max(...readdirSync('/dev/fd').map(Number)) + 1).fill(nullFd)
+    child = spawn(options.runtime ?? process.execPath, [options.program, '--serve', options.environmentId, options.dataDir],
+      { detached: true, stdio, windowsHide: true })
+  } finally { if (nullFd !== undefined) closeSync(nullFd) }
   let launchError: Error | undefined
   child.once('error', error => { launchError = error })
   child.unref()
@@ -73,6 +83,8 @@ export class LineClient {
     input.on('error', error => this.close(error))
     output.on('error', error => this.close(error))
   }
+
+  get disconnected() { return this.closed }
 
   request(command: Command): Promise<Data> {
     if (this.closed) return Promise.reject(Error('Serviço desconectado'))

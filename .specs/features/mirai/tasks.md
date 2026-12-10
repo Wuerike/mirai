@@ -263,8 +263,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Abrir a janela com o renderer isolado, validar origem e expor somente comandos e assinatura do protocolo. Reabrir a janela sem reiniciar o serviço.
-- [ ] Passa pelo menos um teste específico deste componente.
+- [x] Abrir a janela com o renderer isolado, validar origem e expor somente comandos e assinatura do protocolo. Reabrir a janela sem reiniciar o serviço.
+- [x] Passa pelo menos um teste específico deste componente.
 
 ### T6: Ligar o cliente Windows ao WSL
 
