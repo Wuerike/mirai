@@ -70,11 +70,15 @@ test('LIFE-04 inclui chats anteriores ao reset na revisão autorizada',async()=>
 test('LIFE-05 salva somente a versão aprovada',async()=>{
   const s=setup()
   try {
-    const t=await s.create('Memória')
+    const t=await s.create('Memória'), other=await s.create('Outra atividade')
     await s.send(t,'observação inicial')
     await dispatch(s.store,command('memory.generate',t,{authorized:true}))
     await dispatch(s.store,command('memory.approve',t,{text:'Conclusão revisada'}))
     s.reopen()
+    const archives=s.store.sql.prepare(`SELECT w.id,w.title,m.approved FROM workspaces w
+      JOIN archived_workspaces a ON a.workspace_id=w.id JOIN activity_memory m ON m.workspace=w.id`).all()
+    expect(archives).toEqual([{id:t.workspaceId,title:'Memória',approved:'Conclusão revisada'}])
+    expect(await dispatch(s.store,command('memory.read',other))).toMatchObject({state:'none',approved:null})
     expect(await dispatch(s.store,command('memory.read',t))).toMatchObject({state:'approved',approved:'Conclusão revisada',draft:null})
   } finally {s.close()}
 })
