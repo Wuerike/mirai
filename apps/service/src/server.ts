@@ -10,6 +10,7 @@ import { discover } from './client'
 import { chatsFor, dispatch } from './commands'
 import { Store } from './storage/database'
 
+import { recoverPreparations } from './worktrees/prepare'
 import { recoverWorkspaces } from './workspaces/create'
 
 import { restorePrincipals } from './sessions/restore'
@@ -43,6 +44,7 @@ export async function serve(environmentId: string, dataDir: string) {
     if (existing) { existing.destroy(); return }
     const store = new Store(join(dataDir, 'mirai.sqlite'), environmentId)
     recoverWorkspaces(chatsFor(store))
+    recoverPreparations(store)
     void restorePrincipals(chatsFor(store))
     void chatsFor(store).deliveries.flush(true)
     const token = randomUUID()

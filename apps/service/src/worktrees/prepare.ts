@@ -11,7 +11,10 @@ export function initWorktrees(store:Store) {
   store.sql.exec(`CREATE TABLE IF NOT EXISTS worktrees (
     id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NOT NULL,
     UNIQUE(workspace_id,project_id), FOREIGN KEY(workspace_id,project_id) REFERENCES inclusions
-  )`)
+  );
+    CREATE TABLE IF NOT EXISTS worktree_copies (
+      worktree_id TEXT NOT NULL REFERENCES worktrees(id),entry TEXT NOT NULL, PRIMARY KEY(worktree_id,entry)
+    )`)
   const columns = new Set(store.sql.prepare('PRAGMA table_info(worktrees)').all().map(c=>c.name))
   for (const name of ['commit_id','local_commit','error','path','branch']) {
     if (!columns.has(name)) store.sql.exec('ALTER TABLE worktrees ADD COLUMN '+name+' TEXT')
@@ -77,12 +80,21 @@ async function prepare(store:Store,id:string,operationId:string) {
     const workspace = String(row.workspace_path)
     const location = row.path ? {path:String(row.path),branch:String(row.branch)} : checkoutLocation(workspace,String(row.name),id)
     store.sql.prepare('UPDATE worktrees SET path=?,branch=? WHERE id=?').run(location.path,location.branch,id)
-    await createCheckout(String(row.clone),workspace,location.path,location.branch,commit)
+    const resuming = await createCheckout(String(row.clone),workspace,location.path,location.branch,commit)
     if (!store.sql.isOpen) return
     store.append({target,operationId},'worktree.checkout',location)
-    await copyManifest(String(row.clone),location.path)
+    await copyManifest(store,id,String(row.clone),location.path,commit,resuming)
     setState('Pronta',commit,null,null)
   } catch (err) { setState('Falhou',commit,null,err instanceof Error ? err.message : String(err)) }
+}
+
+export function recoverPreparations(store:Store) {
+  for (const w of store.sql.prepare('SELECT id,operation FROM workspaces WHERE ready=1').all()) {
+    startPending(store,String(w.id),String(w.operation))
+    const pending = store.sql.prepare(`SELECT w.id FROM worktrees w JOIN inclusions i USING(workspace_id,project_id)
+      WHERE w.workspace_id=? AND i.state='Preparando'`).all(w.id)
+    for (const row of pending) schedulePreparation(store,String(row.id),String(w.operation))
+  }
 }
 
 export function retryPreparation(store:Store,req:Command) {

@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import { afterEach, expect, test, vi } from 'vitest'
 import { command, type Target } from '@mirai/contracts'
 import { dispatch, chatsFor } from '../../apps/service/src/commands'
+import { recoverPreparations } from '../../apps/service/src/worktrees/prepare'
 import { Store } from '../../apps/service/src/storage/database'
 
 const target = {environmentId:'local'}
@@ -214,5 +215,59 @@ test('TREE-10 só marca pronta após as cópias necessárias',async()=>{
     await expect.poll(()=>f.row(activity,partial.projectId).state).toBe('Falhou')
     expect(readFileSync(join(String(f.row(activity,partial.projectId).path),'primeiro'),'utf8')).toBe('copiado')
     expect(f.store.events(0).filter(e=>e.target.projectId===partial.projectId && e.payload.state==='Pronta')).toEqual([])
+  } finally { f.close() }
+})
+
+test('TREE-11 retoma a mesma worktree preservando edição local',async()=>{
+  const f = fixture()
+  try {
+    for (const completed of [0,1]) {
+      const name = 'Retomar'+completed, project = await f.project(name), clone = join(f.dir,name)
+      manifest(clone,['.env','config']);publish(f.dir,clone)
+      if (completed) writeFileSync(join(clone,'.env'),'versão inicial')
+      const activity = await f.create([project],name)
+      await expect.poll(()=>f.row(activity,project.projectId).state).toBe('Falhou')
+      const before = f.row(activity,project.projectId), checkout = String(before.path)
+      expect(before.error).toContain(completed ? 'config' : '.env')
+      writeFileSync(join(checkout,'.env'),'edição no checkout')
+      writeFileSync(join(checkout,'nota'),'outro trabalho')
+      writeFileSync(join(clone,'.env'),'versão posterior')
+      writeFileSync(join(clone,'config'),'arquivo recuperado')
+      if (completed) {
+        // An abrupt stop after the first copy leaves the durable operation in Preparando.
+        f.store.sql.prepare("UPDATE inclusions SET state='Preparando' WHERE workspace_id=?").run(activity.workspaceId!)
+        const reopened = new Store(join(f.dir,'db'),target.environmentId)
+        try {
+          recoverPreparations(reopened)
+          await expect.poll(()=>f.row(activity,project.projectId).state).toBe('Pronta')
+        } finally { reopened.close() }
+      } else {
+        await dispatch(f.store,command('worktree.retry',{...activity,projectId:project.projectId}))
+        await expect.poll(()=>f.row(activity,project.projectId).state).toBe('Pronta')
+      }
+      expect(f.row(activity,project.projectId)).toMatchObject({id:before.id,path:before.path,branch:before.branch,commit_id:before.commit_id})
+      expect(readFileSync(join(checkout,'.env'),'utf8')).toBe('edição no checkout')
+      expect(readFileSync(join(checkout,'config'),'utf8')).toBe('arquivo recuperado')
+      expect(readFileSync(join(checkout,'nota'),'utf8')).toBe('outro trabalho')
+      expect(git(clone,'worktree','list','--porcelain').match(/^worktree /gm)).toHaveLength(2)
+    }
+  } finally { f.close() }
+})
+
+test('recusa retomada se a worktree tiver mudado de branch',async()=>{
+  const f = fixture()
+  try {
+    const p = await f.project('Inspecionar'), clone = join(f.dir,'Inspecionar')
+    manifest(clone,['segredo']);publish(f.dir,clone)
+    const activity = await f.create([p])
+    await expect.poll(()=>f.row(activity,p.projectId).state).toBe('Falhou')
+    const checkout = String(f.row(activity,p.projectId).path)
+    git(checkout,'switch','-q','-c','outra')
+    writeFileSync(join(clone,'segredo'),'fora da outra branch')
+    await dispatch(f.store,command('worktree.retry',{...activity,projectId:p.projectId}))
+    await expect.poll(()=>f.row(activity,p.projectId).state).toBe('Falhou')
+    expect(f.row(activity,p.projectId).error).toContain('branch')
+    expect(git(checkout,'branch','--show-current')).toBe('outra')
+    expect(existsSync(join(checkout,'segredo'))).toBe(false)
   } finally { f.close() }
 })

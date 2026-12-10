@@ -1,5 +1,6 @@
-import { mkdir, realpath, lstat } from 'node:fs/promises'
+import { mkdir, realpath } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
+import { existingCheckout } from './retry'
 import { git } from './resolveBase'
 
 export function checkoutLocation(workspace:string,projectName:string,id:string) {
@@ -13,9 +14,11 @@ export async function createCheckout(clone:string,workspace:string,path:string,b
   if (resolve(dirname(path))!==resolve(workspace,'worktrees')) throw Error('Checkout fora da atividade')
   await mkdir(parent,{recursive:true})
   if (await realpath(parent)!==parent) throw Error('Diretório de worktrees aponta para fora da atividade')
-  try {
-    await lstat(path)
-    throw Error('Caminho da worktree já ocupado')
-  } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err }
-  await git(clone,'worktree','add','-b',branch,'--',path,commit)
+  if (await existingCheckout(clone,path,branch)) return true
+  // Git may have created the branch before the previous process stopped.
+  const prior = await git(clone,'rev-parse','--verify','refs/heads/'+branch+'^{commit}').catch(()=>null)
+  if (prior && prior!==commit) throw Error('A branch reservada aponta para outro commit')
+  if (prior) await git(clone,'worktree','add','--',path,branch)
+  else await git(clone,'worktree','add','-b',branch,'--',path,commit)
+  return false
 }

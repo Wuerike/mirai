@@ -542,8 +542,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Interromper após checkout e após a primeira cópia. Nova tentativa conserva edições feitas no intervalo e só publica Pronta ao concluir as cópias.
-- [ ] Passa pelo menos um teste específico deste componente, incluindo TREE-11.
+- [x] Interromper após checkout e após a primeira cópia. Nova tentativa conserva edições feitas no intervalo e só publica Pronta ao concluir as cópias.
+- [x] Passa pelo menos um teste específico deste componente, incluindo TREE-11.
 
 ### T25: Apresentar estado e ações por inclusão
 
