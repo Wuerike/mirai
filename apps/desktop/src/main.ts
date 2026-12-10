@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { connectService, LineClient } from '../../service/src/client'
+import { discoverWsl } from './wslBridge'
 import { assertSender, Gateway, windowOptions } from './gateway'
 
 const ui = join(__dirname, '../ui/index.html')
@@ -31,16 +32,19 @@ function openWindow() {
   void window.loadFile(ui)
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   const environmentId = `native:${process.platform}`
-  const program = join(__dirname, '../service/main.cjs')
+  const program = app.isPackaged ? join(process.resourcesPath, 'service', 'main.cjs') : join(__dirname, '../service/main.cjs')
   const runtime = app.isPackaged
     ? join(process.resourcesPath, 'runtimes', `${process.platform}-${process.arch}`, 'bin', process.platform === 'win32' ? 'node.exe' : 'node')
     : 'node'
+  const wsl = process.platform === 'win32' ? await discoverWsl({
+    program, runtime: app.isPackaged ? join(process.resourcesPath, 'runtimes', `linux-${process.arch}`, 'bin', 'node') : 'node',
+  }) : []
   const gateway = new Gateway([{ id: environmentId, label: process.platform, connect: async () => {
     const socket = await connectService({ environmentId, dataDir: join(app.getPath('userData'), 'service', process.platform), program, runtime })
     return new LineClient(socket, socket)
-  } }])
+  } }, ...wsl])
   ipcMain.handle('mirai:command', (event, request) => { verified(event); return gateway.request(request) })
   ipcMain.handle('mirai:subscribe', (event, id, env, after) => {
     const subscriptions = verified(event)

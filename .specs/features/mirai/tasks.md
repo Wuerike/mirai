@@ -277,8 +277,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Escolher distribuição explícita, iniciar a ponte e recuperar o mesmo serviço após queda do transporte. Verificar caminhos Linux e em /mnt/c/ com espaços.
-- [ ] Passa pelo menos um teste específico deste componente.
+- [x] Escolher distribuição explícita, iniciar a ponte e recuperar o mesmo serviço após queda do transporte. Verificar caminhos Linux e em /mnt/c/ com espaços.
+- [x] Passa pelo menos um teste específico deste componente.
 
 ### T7: Montar a navegação React
 
