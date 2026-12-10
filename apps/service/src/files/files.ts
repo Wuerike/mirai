@@ -14,8 +14,8 @@ export function readyCheckout(store: Store, target: Target) {
   return {path: String(row.path), commit: String(row.commit_id)}
 }
 
-export async function activityFiles(store:Store,req:Command) {
-  if (!req.target.worktreeId) return accessFile(store,req)
+export async function activityFiles(store:Store,req:Command,sessionRoot?:string) {
+  if (!req.target.worktreeId) return accessFile(store,req,sessionRoot)
   const editorId=randomUUID()
   const payload={editorId,path:req.payload.path ?? ''}
   holdFile(store,{...req,action:'files.hold',payload},req)
@@ -23,9 +23,9 @@ export async function activityFiles(store:Store,req:Command) {
   finally {holdFile(store,{...req,action:'files.release',payload},req)}
 }
 
-async function accessFile(store: Store, {action, target, payload}: Command) {
+async function accessFile(store: Store, {action, target, payload}: Command,sessionRoot?:string) {
   const project = target.projectId !== undefined || target.worktreeId !== undefined
-  const root = project ? readyCheckout(store, target).path :
+  const root = project ? readyCheckout(store, target).path : sessionRoot ??
     store.sql.prepare('SELECT path FROM workspaces WHERE id=? AND ready=1').get(target.workspaceId ?? '')?.path
   if (typeof root !== 'string') throw Error('Atividade indisponível')
   const path = payload.path ?? ''

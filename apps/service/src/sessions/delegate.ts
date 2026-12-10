@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { isAbsolute } from 'node:path'
 import { realpathSync, statSync } from 'node:fs'
 import { command, sessionAccessMode, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
-import { initAccess, fileTool, assignedFile, decideAccess } from '../delegations/writeAccess'
+import { initAccess, fileTool, sessionFile, decideAccess } from '../delegations/writeAccess'
 import { askTool, forwardTool, pendingTool, questionsFor, initQuestions, recordQuestion, resolveQuestion, pendingQuestion, forwardGuidance } from '../delegations/questions'
 import { assignment, assignmentTools, completeAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
 import { globalTool, globalTools } from '../globals/createWorkspace'
@@ -138,11 +138,11 @@ export class Chats {
         }
       } else if (session.thread_id === event.threadId) this.onEvent(session, app, event)
     }
-    const app=providerFor(session.provider,session.cwd,receive,session.role==='additional',this.executable,this.claudeTransport)
+    const app=providerFor(session.provider,session.cwd,receive,session.role==='additional',this.executable,this.claudeTransport,session.accessMode)
     const hasPrevious = this.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=? LIMIT 1').get(session.id)
     const unused = !!session.thread_id && !this.store.sql.prepare(`SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=?
       AND (kind IN ('chat.message','chat.question','turn.started','turn.completed') OR kind LIKE 'delivery.%') LIMIT 1`).get(session.conversation)
-    const connection = app.open(session.thread_id ?? undefined, session.role === 'global' ? globalTools : session.parent ? [finishTool,askTool,fileTool] : [...assignmentTools,forwardTool,pendingTool,...(hasPrevious ? [historyTool] : [])],
+    const connection = app.open(session.thread_id ?? undefined, session.role === 'global' ? [...globalTools,fileTool] : session.parent ? [finishTool,askTool,fileTool] : [fileTool,...assignmentTools,forwardTool,pendingTool,...(hasPrevious ? [historyTool] : [])],
       session.role === 'global' ? 'You are an independent global conversation for this environment. Use mirai_catalog and mirai_create_workspace for activity creation.' : session.parent ? 'Use mirai_file to inspect the assigned directory and perform authorized file edits. Use this chat for the delegated task. If you need the person to decide, call mirai_ask and end the turn until answered. Once the task is complete, call mirai_result with the final result exactly once.' :
         'You are the primary chat. Whenever asked to delegate, call mirai_delegate. End that turn after dispatch. A later turn brings the result.' + (hasPrevious ? ' Start from this conversation and workspace files. Only use mirai_history to consult earlier conversations after explicit permission. Never retrieve history through shell, provider storage, or another session.' : ''), unused)
       .then(thread => {
@@ -193,7 +193,7 @@ export class Chats {
 
   protected async tool(origin: ChatSession, event: ProviderEvent): Promise<string> {
     const args = event.args ?? {}
-    if (origin.parent && event.tool==='mirai_file') return assignedFile(this,origin,args)
+    if (event.tool==='mirai_file') return sessionFile(this,origin,args)
     if (origin.parent && ['cancelled','declined'].includes(assignment(this.store,origin.delegation!)?.state ?? '')) throw Error('Atribuição encerrada')
     if (origin.parent && event.tool==='mirai_ask' && event.callId) {
       recordQuestion(this.store,command('assignment.ask',this.target(origin)),event.callId,[{id:'answer',question:textField(args.question,'Pergunta')}])

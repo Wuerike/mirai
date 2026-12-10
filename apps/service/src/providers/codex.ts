@@ -1,7 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { nativeTools } from '../environment/native'
-import { isRecord, type Data } from '@mirai/contracts'
+import { isRecord, type AccessMode, type Data } from '@mirai/contracts'
 
 export interface ProviderEvent {
   kind: 'started' | 'message' | 'completed' | 'question' | 'tool' | 'disconnected' | 'compacted'
@@ -23,7 +23,7 @@ export class Codex {
   private failure?: Error
   private thread = ''
   constructor(private cwd: string, private emit: (event: ProviderEvent) => void,
-    executable?:string, private restricted = false) {
+    executable?:string, private restricted = false, private accessMode: AccessMode = 'read-only') {
     const tools=nativeTools(),launch=executable ? {file:executable,args:[]} : tools.codex
     this.child = spawn(launch.file, [...launch.args,'app-server', '--listen', 'stdio://'], { cwd:tools.cwd(cwd), stdio: 'pipe', windowsHide: true })
     this.child.stderr.resume()
@@ -94,7 +94,8 @@ export class Codex {
     if (typeof info.userAgent !== 'string') throw Error('Inicialização Codex incompatível')
     this.write({ method: 'initialized' })
     let config: Data|undefined
-    if (this.restricted) {
+    const mediated = this.restricted || this.accessMode !== 'full-access'
+    if (mediated) {
       const response=await this.rpc('config/read',{cwd:this.cwd,includeLayers:false})
       if (!isRecord(response.config)) throw Error('Configuração de ferramentas Codex indisponível')
       const servers=response.config.mcp_servers
@@ -104,7 +105,7 @@ export class Codex {
       config={mcp_servers:Object.fromEntries(Object.keys(servers ?? {}).map(key=>[key,{enabled:false}])),
         features:Object.fromEntries(features.map(key=>[key,false])),web_search:'disabled'}
     }
-    const params = { ...(this.restricted ? {config,environments:[],selectedCapabilityRoots:[]} : {}), cwd: this.cwd, approvalPolicy: 'never', sandbox: 'read-only', developerInstructions }
+    const params = { ...(mediated ? {config,environments:[],selectedCapabilityRoots:[]} : {}), cwd: this.cwd, approvalPolicy: 'never', sandbox: mediated ? 'read-only' : 'danger-full-access', developerInstructions }
     let expected = threadId
     const start = () => this.rpc('thread/start', { ...params, dynamicTools, ephemeral: false, historyMode: 'legacy' })
     let response: Data
@@ -116,9 +117,10 @@ export class Codex {
     }
     if (!isRecord(response.thread) || typeof response.thread.id !== 'string' || (expected && expected !== response.thread.id))
       throw Error('Conversa Codex incompatível')
-    if (this.restricted) {
-      if (response.approvalPolicy!=='never' || !isRecord(response.sandbox) || response.sandbox.type!=='readOnly' || response.sandbox.networkAccess!==false)
-        throw Error('O provedor não confirmou o isolamento de leitura')
+    if (response.approvalPolicy!=='never' || !isRecord(response.sandbox) ||
+        response.sandbox.type!==(mediated ? 'readOnly' : 'dangerFullAccess') || (mediated && response.sandbox.networkAccess!==false))
+      throw Error('O provedor não confirmou o modo de acesso solicitado')
+    if (mediated) {
       let cursor:unknown
       do {
         const page=await this.rpc('mcpServerStatus/list',{threadId:response.thread.id,detail:'full',cursor})

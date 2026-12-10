@@ -5,7 +5,7 @@ import { archived } from '../lifecycle/archive'
 import { activityFiles } from '../files/files'
 import type { Store } from '../storage/database'
 import { type Chats,type ChatSession,textField } from '../sessions/delegate'
-import { assignment,assignmentEvent,type Assignment,type AssignmentTree } from './assign'
+import { assignment,assignmentEvent,readyTrees,type Assignment,type AssignmentTree } from './assign'
 
 export function initAccess(store:Store) {
   store.sql.exec(`CREATE TABLE IF NOT EXISTS write_reservations (tree TEXT NOT NULL,job TEXT REFERENCES assignments(id),PRIMARY KEY(tree,job));
@@ -99,17 +99,19 @@ export const fileTool={type:'function',name:'mirai_file',description:'List a dir
     operation:{type:'string',enum:['list','read','write']},path:{type:'string'},worktreeId:{type:'string'},content:{type:'string'},
   }}}
 
-export async function assignedFile(chats:Chats,session:ChatSession,args:Data) {
-  const row=assignment(chats.store,session.delegation!)
-  if (!row || !['active','blocked'].includes(row.state)) throw Error('Atribuição encerrada')
-  const trees:AssignmentTree[]=JSON.parse(row.trees)
-  const tree=args.worktreeId ? trees.find(t=>t.id===args.worktreeId) : trees[0]
+export async function sessionFile(chats:Chats,session:ChatSession,args:Data) {
+  if (archived(chats.store,session.workspace)) throw Error('Atividade arquivada')
+  const row=session.delegation ? assignment(chats.store,session.delegation) : undefined
+  if (session.delegation && (!row || !['active','blocked'].includes(row.state))) throw Error('Atribuição encerrada')
+  const trees:AssignmentTree[]=row ? JSON.parse(row.trees) : readyTrees(chats,session.workspace)
+  const tree=args.worktreeId ? trees.find(t=>t.id===args.worktreeId) : row ? trees[0] : undefined
+  const root = row || tree ? undefined : session.cwd
   if (args.worktreeId && !tree) throw Error('Worktree fora da atribuição')
   const target:Target={...chats.target(session),...(tree ? {worktreeId:tree.id,projectId:tree.projectId} : {})}
   const operation=textField(args.operation,'Operação'), path=args.path
-  if (operation==='read' || operation==='list') return JSON.stringify(await activityFiles(chats.store,command('files.'+operation,target,{path})))
+  if (operation==='read' || operation==='list') return JSON.stringify(await activityFiles(chats.store,command('files.'+operation,target,{path}),root))
   if (operation!=='write' || typeof args.content!=='string') throw Error('Escrita inválida')
-  if (!chats.store.sql.prepare('SELECT 1 FROM write_reservations WHERE job=? AND tree=?').get(row.id,tree?.id ?? 'root-'+session.workspace))
+  if (session.accessMode==='read-only' || (row && !chats.store.sql.prepare('SELECT 1 FROM write_reservations WHERE job=? AND tree=?').get(row.id,tree?.id ?? 'root-'+session.workspace)))
     throw Error('Somente leitura. A pessoa pode permitir edição neste chat.')
-  return JSON.stringify(await activityFiles(chats.store,command('files.replace',target,{path,content:args.content})))
+  return JSON.stringify(await activityFiles(chats.store,command('files.replace',target,{path,content:args.content}),root))
 }

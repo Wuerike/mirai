@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { command, type Target } from '@mirai/contracts'
@@ -53,5 +53,46 @@ test('WT1 migra principal legada para leitura e rejeita modo desconhecido antes 
     expect(a.store.sql.prepare('SELECT * FROM workspaces').all()).toHaveLength(0)
     const fresh=await createWorkspace(a.chats,command('workspace.create',environment,{title:'Nova',selection:[]}))
     expect(a.chats.session(fresh.target).accessMode).toBe('workspace-write')
+  } finally {a.close()}
+})
+
+async function say(a:ReturnType<typeof setup>,target:Target,text:string) {
+  const after=a.store.events(0).at(-1)!.sequence
+  await a.chats.send(command('chat.send',target,{text}))
+  await expect.poll(()=>a.store.events(after).some(event=>event.kind==='turn.completed' && event.target.sessionId===target.sessionId)).toBe(true)
+  return a.store.events(after).findLast(event=>event.kind==='chat.message' && event.payload.role==='assistant' && event.target.sessionId===target.sessionId)?.payload.text
+}
+
+test('WT2 Codex restringe escrita à raiz e nega escrita em leitura',async()=>{
+  const a=setup()
+  try {
+    for (const accessMode of ['workspace-write','read-only']) {
+      const {path,target}=await createWorkspace(a.chats,command('workspace.create',environment,{title:accessMode,accessMode,selection:[]}))
+      const file=join(path,'modos.csv')
+      writeFileSync(file,'original')
+      const write=(path:string)=>say(a,target,'arquivo '+JSON.stringify({operation:'write',path,content:'alterado'}))
+      await write('modos.csv')
+      expect(readFileSync(file,'utf8')).toBe(accessMode==='read-only'?'original':'alterado')
+      expect(JSON.parse(String(await say(a,target,'arquivo '+JSON.stringify({operation:'read',path:'modos.csv'})))).content).toBe(readFileSync(file,'utf8'))
+      await write('../fora.csv')
+      expect(existsSync(join(path,'..','fora.csv'))).toBe(false)
+    }
+  } finally {a.close()}
+})
+
+test('WT2 Codex negocia YOLO no início e na retomada e rejeita resposta divergente',async()=>{
+  const a=setup()
+  try {
+    const {target,path}=await createWorkspace(a.chats,command('workspace.create',environment,{title:'YOLO',accessMode:'full-access',selection:[]}))
+    const original=a.chats.session(target).thread_id!
+    for(const content of ['início','retomada']) {
+      if(content==='retomada') a.restart()
+      await say(a,target,'native-write '+JSON.stringify({path:'../externo.csv',content}))
+      expect(readFileSync(join(path,'..','externo.csv'),'utf8')).toBe(content)
+      expect(a.chats.session(target).thread_id).toBe(original)
+    }
+    a.restart()
+    writeFileSync(join(path,'.wrong-policy'),'')
+    await expect(a.chats.reconnect(target)).rejects.toThrow(/isolamento|modo/)
   } finally {a.close()}
 })

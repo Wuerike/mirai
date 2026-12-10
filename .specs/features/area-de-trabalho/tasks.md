@@ -147,8 +147,8 @@ T26 → T27
 
 **Done when**:
 
-- [ ] Usar a mesma política em início e retomada. Verificar leitura, escrita limitada e YOLO pelos efeitos em arquivos de teste e pelo contrato do provedor.
-- [ ] Executar pelo menos dois casos próprios, sucesso e falha ou repetição e passar o gate com testes realmente selecionados.
+- [x] Usar a mesma política em início e retomada. Verificar leitura, escrita limitada e YOLO pelos efeitos em arquivos de teste e pelo contrato do provedor.
+- [x] Executar pelo menos dois casos próprios, sucesso e falha ou repetição e passar o gate com testes realmente selecionados.
 
 ### T3: Aplicar o modo no adaptador Claude
 
