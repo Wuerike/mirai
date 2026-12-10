@@ -3,9 +3,9 @@ import type { Target } from '@mirai/contracts'
 import { openTerminals } from '../environment/terminal'
 import { openFilePaths } from '../files/use'
 import type { Store } from '../storage/database'
-import { candidates, checkoutRegistration, localGit } from './eligibility'
+import { candidates, checkoutRegistration, localGit, uncheckedPaths } from './eligibility'
 
-export interface ArchiveIssue { kind:'file'|'draft'|'change'|'branch'|'terminal'|'inspection'; name:string; project?:string }
+export interface ArchiveIssue { kind:'file'|'draft'|'change'|'branch'|'terminal'|'inspection'|'unchecked'; name:string; project?:string }
 
 export function archivePreview(store:Store,target:Target) {
   const id=target.workspaceId ?? ''
@@ -25,7 +25,8 @@ export function archivePreview(store:Store,target:Target) {
     if(!item.path && ['Falhou','AguardaEscolha'].includes(item.state))continue
     try{
       if(!item.path || !checkoutRegistration(item)?.includes('branch refs/heads/'+item.branch))throw Error('Checkout indisponível')
-      const status=localGit(item.path,'status','--porcelain=v1','--no-renames','-z','--untracked-files=all','--ignored')
+      for(const name of uncheckedPaths(item.path))issues.push({kind:'unchecked',name,project:item.id})
+      const status=localGit(item.path,'-c','core.fsmonitor=false','-c','core.untrackedCache=false','status','--porcelain=v1','--no-renames','-z','--untracked-files=all','--ignore-submodules=none','--ignored')
       for(const entry of status.split('\0').filter(Boolean))issues.push({kind:'change',name:entry.slice(3),project:item.id})
       const row=store.sql.prepare('SELECT reference FROM inclusions WHERE workspace_id=? AND project_id=?').get(id,item.projectId)!
       const base=localGit(item.clone,'rev-parse','--verify','--end-of-options',String(row.reference)+'^{commit}').trim()

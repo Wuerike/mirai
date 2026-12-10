@@ -128,7 +128,7 @@ function ActivityArchive({activity,revision}:{activity:Activity;revision:number}
     <p>{activity.title} · {activity.archived?'Arquivada':'Ativa'}</p>
     {!activity.archived && <label>Excluir após (dias)<input type="number" min={1} step={1} required disabled={!!pending} value={retention} onChange={event=>setRetention(event.target.value)}/></label>}
     {pending && <section aria-label="Pendências do arquivamento"><h3>Confirmar arquivamento</h3>
-      <ul>{pending.issues.map(issue=><li key={JSON.stringify(issue)}>{{file:'Arquivo aberto',draft:'Rascunho',change:'Alteração local',branch:'Branch com commits não integrados',terminal:'Será encerrado',inspection:'Verificação indisponível'}[issue.kind]} · {issue.name}</li>)}</ul>
+      <ul>{pending.issues.map(issue=><li key={JSON.stringify(issue)}>{{unchecked:'Arquivo fora da verificação do Git',file:'Arquivo aberto',draft:'Rascunho',change:'Alteração local',branch:'Branch com commits não integrados',terminal:'Será encerrado',inspection:'Verificação indisponível'}[issue.kind]} · {issue.name}</li>)}</ul>
       <button type="button" disabled={busy} onClick={()=>void decide(pending.action,pending.token)}>Confirmar arquivamento</button>
       <button type="button" onClick={()=>setPending(undefined)}>Cancelar arquivamento</button></section>}
     {activity.archived && <section aria-label="Ações da atividade arquivada">

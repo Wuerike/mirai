@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {command,type Target} from '@mirai/contracts'
 import type {Page} from '@playwright/test'
+import {project,git} from '../fixtures/lifecycle'
 import {test,expect,type DesktopFixture} from './fixture'
 const label='Excluir após (dias)', preference='Prazo padrão de exclusão (dias)'
 const button=(page:Page,name:string)=>page.getByRole('button',{name,exact:true})
@@ -64,7 +65,25 @@ async function withFile(page:Page,desktop:DesktopFixture){
   return t
 }
 test('WT26 ARCH-01.15 pendências identificadas exigem confirmação',async({page,desktop})=>{
-  const t=await withFile(page,desktop);await expect(page.getByRole('dialog')).toContainText('pendente.txt')
+  const repo=await project(desktop.dataDir,'Git local',desktop.environmentId,desktop.request)
+  const {target}=await desktop.request(command('workspace.create',{environmentId:desktop.environmentId},{title:'Arquivar',selection:[repo]}))
+  const t=target as Target
+  const tree=async()=>((await desktop.request(command('workspace.projects',t))).projects as {state:string;path:string}[])[0]
+  await expect.poll(async()=>(await tree()).state).toBe('Pronta')
+  const cwd=(await tree()).path
+  git(cwd,'update-index','--assume-unchanged','base.txt');writeFileSync(join(cwd,'base.txt'),'edição local')
+  git(cwd,'update-index','--skip-worktree','.gitignore');writeFileSync(join(cwd,'.gitignore'),'outro\n')
+  expect(git(cwd,'status','--porcelain')).toBe('')
+  await page.goto('/');await panel(page);await button(page,'Arquivar sem memória').click()
+  await expect(page.getByRole('dialog')).toContainText('Arquivo fora da verificação do Git · base.txt')
+  await expect(page.getByRole('dialog')).toContainText('Arquivo fora da verificação do Git · .gitignore')
+  await button(page,'Cancelar arquivamento').click();await button(page,'Fechar').click()
+  const root=desktop.store.sql.prepare('SELECT path FROM workspaces WHERE id=?').get(t.workspaceId!)!.path as string
+  writeFileSync(join(root,'pendente.txt'),'arquivo aberto')
+  await button(page,'Arquivos da atividade').click();await button(page,'pendente.txt').click()
+  await expect(page.getByLabel('Conteúdo do arquivo')).toHaveValue('arquivo aberto')
+  await panel(page);await button(page,'Arquivar sem memória').click()
+  await expect(page.getByRole('dialog')).toContainText('Arquivo aberto · pendente.txt')
   expect(desktop.store.sql.prepare('SELECT * FROM archived_workspaces').all()).toEqual([])
   await button(page,'Confirmar arquivamento').click();await expect(button(page,'Desarquivar')).toBeVisible()
   expect(desktop.store.sql.prepare('SELECT workspace_id FROM archived_workspaces').get()?.workspace_id).toBe(t.workspaceId)

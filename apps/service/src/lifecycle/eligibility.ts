@@ -32,6 +32,10 @@ export function checkoutRegistration(item:Candidate) {
     .map(record=>record.split('\0')).find(fields=>fields[0]?.startsWith('worktree ') && resolve(fields[0].slice(9))===resolve(item.path!))
 }
 
+export function uncheckedPaths(path:string) {
+  return localGit(path,'ls-files','-v','-z').split('\0').filter(entry=>/^[a-zS] /.test(entry)).map(entry=>entry.slice(2))
+}
+
 export function impediment(store:Store,item:Candidate):string|null {
   if (['generating','review','failed'].includes(String(memoryState(store,item.workspace).state))) return 'Memória aguardando revisão ou dispensa'
   if (item.state==='Preparando' || item.state==='pending') return 'Preparação em andamento'
@@ -62,8 +66,8 @@ export function impediment(store:Store,item:Candidate):string|null {
         realpathSync(localGit(path,'rev-parse','--path-format=absolute','--git-common-dir').trimEnd())!==
         realpathSync(localGit(item.clone,'rev-parse','--path-format=absolute','--git-common-dir').trimEnd())) return 'A identidade ou a branch da worktree mudou'
     if (registration.some(field=>field==='locked' || field.startsWith('locked '))) return 'Worktree bloqueada pelo Git'
-    const flags=localGit(path,'ls-files','-v','-z').split('\0').find(entry=>/^[a-zS] /.test(entry))
-    if (flags) return 'Arquivo fora da verificação do Git: '+flags.slice(2)
+    const [unchecked]=uncheckedPaths(path)
+    if (unchecked) return 'Arquivo fora da verificação do Git: '+unchecked
     const status=localGit(path,'-c','core.fsmonitor=false','-c','core.untrackedCache=false','status','--porcelain=v1','-z',
       '--untracked-files=all','--ignored','--ignore-submodules=none')
     if (status) return 'Trabalho local: '+status.split('\0')[0].slice(3)

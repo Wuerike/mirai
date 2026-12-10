@@ -372,6 +372,26 @@ test('WT21 ARCH-01.14 prévia identifica arquivo aberto alterações e branch se
   const s=setup()
   try {
     const {activity,rows:[tree]}=await trees(s,['Web'])
+    writeFileSync(join(tree.path,'sparse.txt'),'base')
+    git(tree.path,'add','sparse.txt');git(tree.path,'commit','-qm','segundo arquivo')
+    git(tree.path,'update-ref','refs/remotes/origin/main',git(tree.path,'rev-parse','HEAD'))
+    git(tree.path,'update-index','--assume-unchanged','base.txt')
+    git(tree.path,'update-index','--skip-worktree','sparse.txt')
+    writeFileSync(join(tree.path,'base.txt'),'fora do status')
+    writeFileSync(join(tree.path,'sparse.txt'),'edição omitida')
+    const flags=git(tree.path,'ls-files','-v')
+    expect(git(tree.path,'status','--porcelain')).toBe('')
+    const indexPath=git(tree.path,'rev-parse','--path-format=absolute','--git-path','index')
+    const index=readFileSync(indexPath)
+    const flagged=await dispatch(s.store,command('archive.preview',activity))
+    expect(flagged.issues).toEqual([
+      {kind:'unchecked',name:'base.txt',project:tree.worktreeId},
+      {kind:'unchecked',name:'sparse.txt',project:tree.worktreeId},
+    ])
+    await expect(dispatch(s.store,command('workspace.archive',activity))).rejects.toThrow('pendências')
+    expect(readFileSync(indexPath)).toEqual(index)
+    expect(git(tree.path,'ls-files','-v')).toBe(flags)
+    git(tree.path,'update-index','--no-assume-unchanged','base.txt')
     git(tree.path,'commit','--allow-empty','-qm','pendente')
     writeFileSync(join(tree.path,'base.txt'),'editado')
     writeFileSync(join(tree.path,'novo.txt'),'novo')
