@@ -682,8 +682,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Abrir duas globais, criar por conversa e entrar na principal na raiz. Voltar à global original após alternar atividade.
-- [ ] Passam pelo menos 4 testes específicos deste componente, incluindo GLOB-01, GLOB-03, GLOB-04, GLOB-06.
+- [x] Abrir duas globais, criar por conversa e entrar na principal na raiz. Voltar à global original após alternar atividade.
+- [x] Passam pelo menos 4 testes específicos deste componente, incluindo GLOB-01, GLOB-03, GLOB-04, GLOB-06.
 
 ### T35: Iniciar adicionais e acompanhar atribuições
 
