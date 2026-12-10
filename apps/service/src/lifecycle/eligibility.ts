@@ -15,7 +15,7 @@ export function candidates(store:Store,target:Target):Candidate[] {
   const rows=store.sql.prepare(`SELECT w.id,w.project_id AS projectId,w.workspace_id AS workspace,p.name,
     w.path,w.branch,p.path AS clone,a.path AS root,i.state FROM worktrees w JOIN projects p ON p.id=w.project_id
     JOIN workspaces a ON a.id=w.workspace_id JOIN inclusions i USING(workspace_id,project_id)
-    WHERE w.workspace_id=? ORDER BY i.rowid`).all(target.workspaceId ?? '') as unknown as Candidate[]
+    WHERE w.workspace_id=? AND i.state<>'Recolhida' ORDER BY i.rowid`).all(target.workspaceId ?? '') as unknown as Candidate[]
   if (!target.worktreeId && !target.projectId) return rows
   const row=rows.find(r=>r.id===target.worktreeId && r.projectId===target.projectId)
   if (!row) throw Error('Worktree indisponível nesta atividade')

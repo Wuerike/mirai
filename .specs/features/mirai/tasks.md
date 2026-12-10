@@ -925,8 +925,8 @@ Na primeira execução, o Codex informou que a thread recém-criada ainda não t
 
 **Done when**:
 
-- [ ] Revalidar sob reserva, remover com Git e reconciliar interrupção em cada fronteira entre Git e banco. Preservar branches, arquivos livres e outras atividades.
-- [ ] Passam pelo menos 3 testes específicos deste componente, incluindo LIFE-02, LIFE-10, LIFE-14.
+- [x] Revalidar sob reserva, remover com Git e reconciliar interrupção em cada fronteira entre Git e banco. Preservar branches, arquivos livres e outras atividades.
+- [x] Passam pelo menos 3 testes específicos deste componente, incluindo LIFE-02, LIFE-10, LIFE-14.
 
 ### T51: Agendar limpeza por prazo de arquivamento
 

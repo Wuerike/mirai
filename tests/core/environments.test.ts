@@ -31,7 +31,7 @@ test('PORT-03 separa destinos Windows e WSL coexistentes',async()=>{
     await run('workspace.rename',targets[0],{title:'Somente Windows'})
     await run('chat.send',targets[1],{text:'Somente Ubuntu'})
     await expect.poll(()=>updates[1].some(e=>e.payload.role==='assistant' && e.payload.text==='Somente Ubuntu')).toBe(true)
-    expect(updates[0].some(e=>e.kind==='workspace.renamed' && e.payload.title==='Somente Windows')).toBe(true)
+    await expect.poll(()=>updates[0].some(e=>e.kind==='workspace.renamed' && e.payload.title==='Somente Windows')).toBe(true)
     for(const [i,target] of targets.entries()) {
       expect(updates[i].every(e=>e.target.environmentId===target.environmentId)).toBe(true)
       expect((await run('workspace.list',target)).workspaces).toMatchObject([{id:target.workspaceId,title:i?'Entrega':'Somente Windows'}])

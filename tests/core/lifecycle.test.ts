@@ -1,8 +1,9 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync, renameSync, unlinkSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync, renameSync, unlinkSync, existsSync,readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join,resolve } from 'node:path'
 import { command,type Target } from '@mirai/contracts'
+import { queueCleanup,recoverCleanup } from '../../apps/service/src/lifecycle/remove'
 import { git,project } from '../fixtures/lifecycle'
 import { releaseFiles } from '../../apps/service/src/files/use'
 import { Store } from '../../apps/service/src/storage/database'
@@ -148,5 +149,76 @@ test('LIFE-09 preserva checkout ocupado ou com arquivo local',async()=>{
     expect(await reason()).toContain('Trabalho local')
     renameSync(tree.path,tree.path+'.movida')
     expect(await reason()).toContain('inspecionar')
+  } finally {s.close()}
+})
+
+test('LIFE-02 remove somente a inclusão e worktree selecionadas',async()=>{
+  const s=setup()
+  try {
+    const {activity,rows:[api,web],selection}=await trees(s,['API','Web'])
+    const other=await s.create('Outra',[selection[0]])
+    const otherRow=async()=> ((await dispatch(s.store,command('workspace.projects',other))).projects as {state:string;path:string}[])[0]
+    await expect.poll(async()=>(await otherRow()).state).toBe('Pronta')
+    const req=command('worktree.remove',api.target,{confirmed:true})
+    await expect(dispatch(s.store,command('worktree.remove',api.target))).rejects.toThrow('Confirme')
+    await expect(dispatch(s.store,command('worktree.remove',{...api.target,workspaceId:other.workspaceId},{confirmed:true}))).rejects.toThrow()
+    const result=await dispatch(s.store,req)
+    expect(result.items).toMatchObject([{state:'done'}])
+    expect(await dispatch(s.store,req)).toEqual(result)
+    expect(existsSync(api.path)).toBe(false)
+    expect(existsSync((await otherRow()).path)).toBe(true)
+    expect(existsSync(web.path)).toBe(true)
+    expect((await dispatch(s.store,command('workspace.selection',activity))).selection).toEqual([selection[1]])
+    expect((await dispatch(s.store,command('catalog.list',activity))).projects).toHaveLength(2)
+  } finally {s.close()}
+})
+
+test('LIFE-10 preserva branch clone notas chats e memória',async()=>{
+  const s=setup()
+  try {
+    const {activity,rows:[tree]}=await trees(s,['API'])
+    const root=chatsFor(s.store).session(activity).cwd, clone=join(s.dir,'API')
+    writeFileSync(join(tree.path,'base.txt'),'resultado no Git')
+    git(tree.path,'commit','-qam','resultado')
+    const hash=git(tree.path,'rev-parse','HEAD')
+    writeFileSync(join(clone,'base.txt'),'edição no clone')
+    for(const file of ['nota.md','resultado.json']) writeFileSync(join(root,file),file)
+    await s.send(activity,'discutimos o resultado')
+    await dispatch(s.store,command('memory.generate',activity,{authorized:true}))
+    await dispatch(s.store,command('memory.approve',activity,{text:'Decisão registrada'}))
+    const result=await dispatch(s.store,command('cleanup.confirm',activity,{confirmed:true,worktreeIds:[tree.worktreeId]}))
+    expect(result.items).toMatchObject([{state:'done'}])
+    expect(existsSync(tree.path)).toBe(false)
+    expect(git(clone,'rev-parse',tree.branch)).toBe(hash)
+    expect(git(clone,'branch','--show-current')).toBe('main')
+    expect(readFileSync(join(clone,'base.txt'),'utf8')).toBe('edição no clone')
+    for(const file of ['nota.md','resultado.json']) expect(readFileSync(join(root,file),'utf8')).toBe(file)
+    expect(s.store.events(0).some(e=>e.target.workspaceId===activity.workspaceId && e.kind==='chat.message' && e.payload.text==='discutimos o resultado')).toBe(true)
+    expect(await dispatch(s.store,command('memory.read',activity))).toMatchObject({approved:'Decisão registrada'})
+  } finally {s.close()}
+})
+
+test('LIFE-14 retoma limpeza sem repetir a remoção',async()=>{
+  const s=setup()
+  try {
+    const {activity,rows:[a,b,c]}=await trees(s,['API','Web','Jobs'])
+    await dispatch(s.store,command('workspace.archive',activity))
+    const req=command('cleanup.confirm',activity,{confirmed:true,worktreeIds:[a.worktreeId,b.worktreeId,c.worktreeId]})
+    queueCleanup(s.store,req)
+    // Stop just after the first Git removal, before its SQLite commit.
+    s.store.sql.exec("CREATE TRIGGER interrupt_cleanup BEFORE UPDATE OF state ON inclusions WHEN NEW.state='Recolhida' BEGIN SELECT RAISE(ABORT,'interrupção'); END")
+    expect(()=>recoverCleanup(s.store)).toThrow('interrupção')
+    expect(existsSync(a.path)).toBe(false)
+    expect(existsSync(b.path)).toBe(true)
+    writeFileSync(join(b.path,'ignorado'),'trabalho salvo após a prévia')
+    s.reopen()
+    s.store.sql.exec('DROP TRIGGER interrupt_cleanup')
+    recoverCleanup(s.store)
+    expect((await dispatch(s.store,req)).items).toEqual([
+      {id:a.worktreeId,state:'done',reason:null},{id:b.worktreeId,state:'preserved',reason:expect.stringContaining('ignorado')},
+      {id:c.worktreeId,state:'done',reason:null}])
+    expect(readFileSync(join(b.path,'ignorado'),'utf8')).toBe('trabalho salvo após a prévia')
+    expect(existsSync(c.path)).toBe(false)
+    expect(s.store.events(0).filter(e=>e.kind==='worktree.removed')).toHaveLength(2)
   } finally {s.close()}
 })

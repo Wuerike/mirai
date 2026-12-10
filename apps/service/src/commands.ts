@@ -25,6 +25,7 @@ import { createFromGlobal } from './globals/createWorkspace'
 import { openGlobal, listGlobals } from './globals/sessions'
 
 import { holdFile } from './files/use'
+import { removeTrees } from './lifecycle/remove'
 import { preview } from './lifecycle/eligibility'
 import { generateMemory, decideMemory, memoryState } from './lifecycle/memory'
 import { archiveWorkspace } from './lifecycle/archive'
@@ -47,6 +48,8 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'global.open': return openGlobal(chatsFor(store), request)
     case 'global.create': return createFromGlobal(chatsFor(store), request)
     case 'global.list': return listGlobals(chatsFor(store))
+    case 'worktree.remove':
+    case 'cleanup.confirm': return removeTrees(store,request)
     case 'cleanup.preview': return preview(store,request.target)
     case 'files.hold':
     case 'files.release': return holdFile(store,request,owner)

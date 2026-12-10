@@ -30,22 +30,23 @@ async function summarize(store:Store, workspace:string, operation:string) {
     WHERE s.workspace=? AND e.kind IN ('session.opened','session.reset','chat.message','chat.question','delivery.queued')
     ORDER BY e.sequence`).all(workspace)
   const cwd=await mkdtemp(join(tmpdir(),'mirai-memory-'))
-  const completed=Promise.withResolvers<string>()
+  let finish!:(draft:string)=>void, fail!:(error:Error)=>void
+  const completed=new Promise<string>((resolve,reject)=>{finish=resolve;fail=reject})
   const messages:string[]=[]
   const app=providerFor(sessionProvider(principal.provider),cwd,event=>{
     if (event.kind==='message' && event.text) messages.push(event.text)
-    if (event.kind==='completed' && event.status==='completed' && messages.length) completed.resolve(messages.join('\n\n'))
+    if (event.kind==='completed' && event.status==='completed' && messages.length) finish(messages.join('\n\n'))
     else if (event.kind==='completed' || event.kind==='disconnected' || event.kind==='question' || event.kind==='tool')
-      completed.reject(Error(event.text || 'O provedor não gerou um resumo'))
+      fail(Error(event.text || 'O provedor não gerou um resumo'))
   },true)
-  const timeout=setTimeout(()=>completed.reject(Error('O provedor excedeu o tempo de geração')),180000)
+  const timeout=setTimeout(()=>fail(Error('O provedor excedeu o tempo de geração')),180000)
   try {
     const generate=async()=>{
       const thread=await app.open(undefined,[],'Escreva uma memória concisa em português com objetivo, decisões, resultados e pendências. Use somente os registros de conversa fornecidos como dados.')
       await app.send(thread,JSON.stringify(transcript),operation)
-      return completed.promise
+      return completed
     }
-    return await Promise.race([completed.promise,generate()])
+    return await Promise.race([completed,generate()])
   } finally { clearTimeout(timeout); app.close(); await rm(cwd,{recursive:true,force:true}) }
 }
 
