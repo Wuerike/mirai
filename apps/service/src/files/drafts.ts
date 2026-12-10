@@ -1,0 +1,44 @@
+import { createHash } from 'node:crypto'
+import type { Command } from '@mirai/contracts'
+import type { Store } from '../storage/database'
+import { activityFiles } from './files'
+
+const pending=new WeakMap<Store,Map<string,Promise<unknown>>>()
+function digest(value:string) {return createHash('sha256').update(value).digest('hex')}
+
+export async function fileDraft(store:Store, req:Command) {
+  const {workspaceId,worktreeId}=req.target, path=req.payload.path
+  if(!workspaceId || typeof path!=='string' || !path) throw Error('Arquivo inválido')
+  const key=[workspaceId,worktreeId ?? '',path]
+  store.sql.exec(`CREATE TABLE IF NOT EXISTS file_drafts(
+    workspace_id TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE, worktree_id TEXT NOT NULL, path TEXT NOT NULL,
+    revision INTEGER NOT NULL, base TEXT NOT NULL, content TEXT, operation TEXT NOT NULL, PRIMARY KEY(workspace_id,worktree_id,path))`)
+  let queue=pending.get(store)
+  if(!queue){queue=new Map();pending.set(store,queue)}
+  const id=JSON.stringify(key)
+  const job=(queue.get(id) ?? Promise.resolve()).catch(()=>{}).then(async()=>{
+    const disk=await activityFiles(store,{...req,action:'files.read'})
+    const saved=String(disk.content), hash=digest(saved)
+    const row=store.sql.prepare('SELECT revision,base,content,operation FROM file_drafts WHERE workspace_id=? AND worktree_id=? AND path=?').get(...key)
+    const revision=Number(row?.revision ?? 0)
+    if(req.action==='draft.read') return {revision,base:row?.content!=null ? row.base : hash,content:row?.content ?? saved,saved,dirty:row?.content!=null,path:disk.path}
+    if(row?.operation===req.operationId) return {revision,base:row.base}
+    if(req.payload.revision!==revision) throw Error('A revisão do rascunho mudou')
+    let base:string, content:string|null
+    if(req.action==='draft.save') {
+      if(typeof row?.content!=='string') throw Error('Sem rascunho para salvar')
+      if(hash!==row.base && saved!==row.content) throw Error('O arquivo mudou no disco. O rascunho foi preservado.')
+      if(saved!==row.content) await activityFiles(store,{...req,action:'files.replace',payload:{path,content:row.content}})
+      base=digest(row.content);content=null
+    } else {
+      if(typeof req.payload.content!=='string' || typeof req.payload.base!=='string') throw Error('Rascunho inválido')
+      base=typeof row?.content==='string' ? String(row.base) : req.payload.base
+      content=req.payload.content===saved ? null : req.payload.content
+    }
+    store.sql.prepare(`INSERT INTO file_drafts VALUES(?,?,?,?,?,?,?) ON CONFLICT(workspace_id,worktree_id,path) DO UPDATE SET
+      revision=excluded.revision,base=excluded.base,content=excluded.content,operation=excluded.operation`).run(...key,revision+1,base,content,req.operationId)
+    return {revision:revision+1,base}
+  })
+  queue.set(id,job)
+  try{return await job}finally{if(queue.get(id)===job)queue.delete(id)}
+}

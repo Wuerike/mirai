@@ -233,8 +233,8 @@ T26 → T27
 
 **Done when**:
 
-- [ ] Chave por ambiente, atividade, checkout e arquivo; testar escrita fora de ordem, concorrência com Salvar e mudança externa no arquivo. Evitar cópias do texto no log de operações.
-- [ ] Executar pelo menos dois casos próprios, sucesso e falha ou repetição e passar o gate com testes realmente selecionados.
+- [x] Chave por ambiente, atividade, checkout e arquivo; testar escrita fora de ordem, concorrência com Salvar e mudança externa no arquivo. Evitar cópias do texto no log de operações.
+- [x] Executar pelo menos dois casos próprios, sucesso e falha ou repetição e passar o gate com testes realmente selecionados.
 
 ### T9: Abrir recursos e alternar entre faixas
 

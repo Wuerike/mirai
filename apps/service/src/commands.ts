@@ -25,6 +25,7 @@ import { startAssignment } from './delegations/assign'
 import { createFromGlobal } from './globals/createWorkspace'
 import { openGlobal, listGlobals } from './globals/sessions'
 
+import { fileDraft } from './files/drafts'
 import { holdFile } from './files/use'
 import { cleanupPolicy,setPolicy } from './lifecycle/scheduler'
 import { removeTrees,preview } from './lifecycle/remove'
@@ -54,6 +55,9 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'worktree.remove':
     case 'cleanup.confirm': return removeTrees(store,request)
     case 'cleanup.preview': return preview(store,request.target)
+    case 'draft.read':
+    case 'draft.put':
+    case 'draft.save': return fileDraft(store,request)
     case 'files.hold':
     case 'files.release': return holdFile(store,request,owner)
     case 'editor.open': return launchEditor(readyCheckout(store, request.target).path, store.environmentId)
