@@ -826,8 +826,8 @@ Na primeira execução, o Codex informou que a thread recém-criada ainda não t
 
 **Done when**:
 
-- [ ] Abrir workspaces Windows e WSL com o mesmo nome. Confirmar que comandos e eventos ficam no ambiente original mesmo após alternar a seleção.
-- [ ] Passa pelo menos um teste específico deste componente, incluindo PORT-03.
+- [x] Abrir workspaces Windows e WSL com o mesmo nome. Confirmar que comandos e eventos ficam no ambiente original mesmo após alternar a seleção.
+- [x] Passa pelo menos um teste específico deste componente, incluindo PORT-03.
 
 ### T45: Empacotar a aplicação e o serviço
 

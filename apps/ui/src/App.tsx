@@ -35,6 +35,10 @@ export function App() {
   const connected = environments.some(env => env.connected)
   const waiting = loading || environments.some(env => env.connected === undefined)
   const currentEnv = environments.find(env => env.id === current?.target.environmentId)
+  function openPanel(value:'catalog'|'activity') {
+    setEnvironment(currentEnv?.id ?? available[0]?.id ?? '')
+    setPanel(value)
+  }
   const uncertain = new Map<string, Event>()
   for (const env of environments) for (const event of env.events) {
     if (!event.kind.startsWith('delivery.')) continue
@@ -47,12 +51,12 @@ export function App() {
     <aside className="sidebar">
       <header className="brand"><span className="brand-mark" aria-hidden="true" /><h1>Mirai</h1></header>
       <nav aria-label="Conversas">
-        <button type="button" disabled={!connected} onClick={() => setPanel('catalog')}>Projetos e grupos</button>
-        <button type="button" disabled={!connected} onClick={() => setPanel('activity')}>Nova atividade</button>
+        <button type="button" disabled={!connected} onClick={() => openPanel('catalog')}>Projetos e grupos</button>
+        <button type="button" disabled={!connected} onClick={() => openPanel('activity')}>Nova atividade</button>
         <GlobalChats environments={available} sessions={sessions.filter(s=>s.role==='global')} current={current?.key} onOpen={navigate}/>
         {activities.length>0 && <h2>Atividades</h2>}
         {activities.map(a=><button type="button" key={sessionKey(a.target)}
-          onClick={()=>navigate(a.target)}>{a.title}</button>)}
+          onClick={()=>navigate(a.target)}>{a.title}{environments.length>1 && ' · '+environments.find(env=>env.id===a.target.environmentId)?.label}</button>)}
         {activity && !panel && !opening && <WorkspaceProjects key={sessionKey(activity.target)} activity={activity} onOpen={setDocument} onChat={navigate}
           revision={currentEnv?.events.findLast(e=>e.target.workspaceId===activity.id && e.kind.startsWith('worktree.'))?.sequence ?? 0}/>}
         <h2>Conversas</h2>
