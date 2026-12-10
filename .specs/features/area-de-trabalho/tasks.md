@@ -377,8 +377,8 @@ T26 → T27
 
 **Done when**:
 
-- [ ] Listar heads locais e remotas do clone selecionado e validar a seleção no cadastro. Manter o ID, os grupos e o uso de referências já salvas. Testar repo sem branches, referência removida e alias remoto.
-- [ ] Comprovar 2 critérios identificados acima e passar o gate com testes realmente selecionados.
+- [x] Listar heads locais e remotas do clone selecionado e validar a seleção no cadastro. Manter o ID, os grupos e o uso de referências já salvas. Testar repo sem branches, referência removida e alias remoto.
+- [x] Comprovar 2 critérios identificados acima e passar o gate com testes realmente selecionados.
 
 ### T19: Selecionar diretório no ambiente do catálogo
 

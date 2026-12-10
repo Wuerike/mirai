@@ -10,6 +10,7 @@ async function activity(page:Page,d:DesktopFixture) {
   execFileSync('git',['init','-q','-b','main',path])
   execFileSync('git',['-C',path,'-c','user.name=Mirai','-c','user.email=mirai@example.test','commit','--allow-empty','-qm','base'])
   execFileSync('git',['clone','--bare','-q',path,path+'.git']);execFileSync('git',['-C',path,'remote','add','origin',path+'.git'])
+  execFileSync('git',['-C',path,'fetch','-q','origin'])
   const {id}=await d.request(command('project.save',env,{name:'API',path,reference:'origin/main'}))
   const created=await d.request(command('workspace.create',env,{title:'Investigação',selection:[{projectId:id,reference:'origin/main'}]}))
   await page.goto('/')

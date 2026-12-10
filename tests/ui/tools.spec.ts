@@ -23,6 +23,7 @@ async function setup(desktop:DesktopFixture, titles:string[]) {
   git(clone,'add','.'); git(clone,'commit','-qm','base')
   git(desktop.dataDir,'clone','-q','--bare',clone,clone+'.git')
   git(clone,'remote','add','origin',clone+'.git')
+  git(clone,'fetch','-q','origin')
   const target = {environmentId:desktop.environmentId}
   const {id} = await desktop.request(command('project.save',target,{name:'Aplicação',path:clone,reference:'origin/main'}))
   const paths:string[] = []
@@ -45,7 +46,7 @@ async function runApp(page:Page) {
   await page.keyboard.press('Enter')
   await expect(page.getByRole('region',{name:'Terminal interativo'})).toContainText('APP:perfil-84')
 }
-const project = (page:Page) => page.getByRole('listitem',{name:'Aplicação',exact:true})
+const project = (page:Page) => page.getByRole('listitem',{name:'App compartilhada',exact:true})
 const calls = (desktop:DesktopFixture) => readFileSync(join(desktop.dataDir,'editor.jsonl'),'utf8').trim().split('\n').map(line=>JSON.parse(line))
 test('TREE-14 abre as três ferramentas na worktree escolhida', async ({page,desktop}) => {
   const titles = ['Coral','Azul']

@@ -1,3 +1,4 @@
+import {trackBranch} from '../fixtures/catalog'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, renameSync, readFileSync, writeFileSync, mkdirSync, symlinkSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -20,7 +21,9 @@ function fixture() {
   async function project(name:string) {
     const path = join(dir,name)
     execFileSync('git',['init','-q','-b','main',path])
+    const dropTracking=trackBranch(path,'origin/main')
     const result = await dispatch(store,command('project.save',target,{name,path,reference:'origin/main'}))
+    dropTracking()
     return {projectId:String(result.id),reference:'origin/main'}
   }
   async function create(selection:unknown[],title='Atividade') {

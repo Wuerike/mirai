@@ -1,3 +1,4 @@
+import {trackBranch} from '../fixtures/catalog'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -18,6 +19,7 @@ test('WS-07 deriva só a seleção da atividade original', async () => {
     const ids = []
     for (const name of ['Site','API']) {
       const path = join(dir,name); execFileSync('git',['init','-q',path])
+      trackBranch(path,'origin/main')
       const {id} = await dispatch(store,command('project.save',target,{path,name,reference:'origin/main'}))
       ids.push(id)
     }

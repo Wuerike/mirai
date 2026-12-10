@@ -109,6 +109,7 @@ async function run() {
     writeFileSync(join(clone,'sinal.txt'),marker)
     git('add','sinal.txt');git('-c','user.name=Mirai','-c','user.email=mirai@example.test','commit','-qm','Ensaio')
     git('clone','-q','--bare','.',linux(clone+'.git'));git('remote','add','origin',linux(clone+'.git'))
+    git('fetch','-q','origin')
     const project=await cmd('project.save',target,{name:'App',path:linux(clone),reference:'origin/main'})
     const workspace=await cmd('workspace.create',target,{title:'Ensaio',provider,selection:[{projectId:project.id,reference:'origin/main'}]})
     const main=workspace.target as Target

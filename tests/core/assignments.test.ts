@@ -19,6 +19,7 @@ async function activity(count=1) {
     execFileSync('git',['init','-q','-b','main',path])
     execFileSync('git',['-C',path,'-c','user.name=Mirai','-c','user.email=mirai@example.test','commit','--allow-empty','-qm','base'])
     execFileSync('git',['clone','--bare','-q',path,path+'.git']);execFileSync('git',['-C',path,'remote','add','origin',path+'.git'])
+    execFileSync('git',['-C',path,'fetch','-q','origin'])
     const {id}=await run('project.save',env,{name,path,reference:'origin/main'})
     selection.push({projectId:id,reference:'origin/main'})
   }

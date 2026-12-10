@@ -1,3 +1,4 @@
+import {trackBranch} from '../fixtures/catalog'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join, resolve } from 'node:path'
@@ -18,6 +19,7 @@ test('PROJ-04 alterar grupo preserva seleção anterior', async () => {
     for (const name of ['API','Site']) {
       const path = join(root,name)
       execFileSync('git',['init','-q',path])
+      trackBranch(path,'origin/'+name)
       const { id } = await dispatch(store,command('project.save',target,{name,path,reference:'origin/'+name}))
       ids.push(String(id))
     }

@@ -1,3 +1,4 @@
+import {trackBranch} from '../fixtures/catalog'
 import { test, expect, vi } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -43,7 +44,8 @@ test('GLOB-02 usa o cadastro e a regra de criação da interface',async()=>{
     const {target}=await openGlobal(chatsFor(store),command('global.open',env))
     const path=join(root,'app')
     execFileSync('git',['init','-q',path])
-    const {id}=await dispatch(store,command('project.save',env,{name:'App',path,reference:'HEAD'}))
+    trackBranch(path,'origin/main')
+    const {id}=await dispatch(store,command('project.save',env,{name:'App',path,reference:'origin/main'}))
     const payload={title:'Atividade única',selection:[{projectId:id,reference:'HEAD'}]}
     const first=await dispatch(store,command('workspace.create',env,payload))
     await dispatch(store,command('chat.send',target,{text:'criar atividade '+JSON.stringify(payload)}))

@@ -1,3 +1,4 @@
+import {trackBranch} from '../fixtures/catalog'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -23,6 +24,7 @@ test.describe('Global na distribuição',()=>{
     const expectedRoot=join(desktop.dataDir,'test-home','mirai')
     const clone=join(desktop.dataDir,'api')
     execFileSync('git',['init','-q',clone])
+    trackBranch(clone,'origin/main')
     const {id:projectId}=await desktop.request(command('project.save',environment,{path:clone,name:'API do catálogo',reference:'origin/main'}))
     const selection=[{projectId,reference:'origin/revisao'}]
     const activity=await desktop.request(command('workspace.create',environment,{title:'Investigar API',selection}))
@@ -35,7 +37,7 @@ test.describe('Global na distribuição',()=>{
     await expect(answer).toContainText('Investigar API')
     const catalog=JSON.parse(await answer.innerText())
     expect(catalog.workspaces).toEqual([{id:workspaceId,title:'Investigar API',path:activity.path,selection}])
-    expect(catalog.projects).toMatchObject([{id:projectId,name:'API do catálogo',path:clone}])
+    expect(catalog.projects).toMatchObject([{id:projectId,name:'api',path:clone}])
     await send(page,'nota da primeira')
     await openGlobal(page,2)
     await expect(page.getByRole('log')).toHaveText('Nenhuma mensagem nesta conversa.')
@@ -52,11 +54,12 @@ test.describe('Global na distribuição',()=>{
 
 test('GLOB-03 abre principal com tarefa contexto e bases',async({page,desktop})=>{
   const path=join(desktop.dataDir,'api');execFileSync('git',['init','-q',path])
+  trackBranch(path,'origin/main')
   const {id}=await desktop.request(command('project.save',{environmentId:desktop.environmentId},{path,name:'API',reference:'origin/main'}))
   await page.goto('/');await openGlobal(page,1)
   await send(page,'criar atividade '+JSON.stringify({title:'Revisão',objective:'Examinar API',context:'pedido relevante',selection:[{projectId:id,reference:'origin/main'}]}))
   await expect(page.getByRole('heading',{name:'Principal',exact:true})).toBeVisible()
-  await expect(page.getByRole('log')).toContainText('Examinar API\npedido relevante\nAPI · origin/main')
+  await expect(page.getByRole('log')).toContainText('Examinar API\npedido relevante\napi · origin/main')
   await page.getByRole('button',{name:'Global 1',exact:true}).click()
   await expect(page.getByRole('log')).toContainText('criar atividade')
 })

@@ -74,6 +74,7 @@ async function run() {
       writeFileSync(join(clone,'app.cjs'),'console.log('+JSON.stringify('sinal-'+name)+')\n')
       git(clone,'add','app.cjs');git(clone,'commit','-qm','Aplicativo de teste')
       git(root,'clone','-q','--bare',clone,clone+'.git');git(clone,'remote','add','origin',clone+'.git')
+      git(clone,'fetch','-q','origin')
       await invoke('project.save',envTarget,{name,path:clone,reference:'origin/main'})
     }
     await page.getByRole('button',{name:'Nova global',exact:true}).click()

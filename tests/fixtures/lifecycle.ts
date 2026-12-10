@@ -16,6 +16,7 @@ export async function project(dir:string,name:string,environmentId:string,reques
   git(clone,'commit','-qm','base')
   git(dir,'clone','-q','--bare',clone,clone+'.git')
   git(clone,'remote','add','origin',clone+'.git')
+  git(clone,'fetch','-q','origin')
   const reference='origin/main'
   const {id}=await request(command('project.save',{environmentId},{name,path:clone,reference}))
   return {projectId:String(id),reference}

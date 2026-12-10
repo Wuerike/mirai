@@ -1,3 +1,4 @@
+import {trackBranch} from '../fixtures/catalog'
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -16,7 +17,9 @@ async function repo(desktop:DesktopFixture,name:string,mode:'online'|'offline'|'
     git(desktop.dataDir,'clone','-q','--bare',path,path+'.git')
     git(path,'remote','add','origin',path+'.git')
   }
+  const dropTracking=trackBranch(path,reference)
   const {id} = await desktop.request(command('project.save',{environmentId:desktop.environmentId},{name,reference,path}))
+  dropTracking()
   return {projectId:String(id),reference,path}
 }
 async function openActivity(page:Page,desktop:DesktopFixture,selection:unknown[]) {

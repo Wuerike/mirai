@@ -1,3 +1,4 @@
+import {trackBranch} from '../fixtures/catalog'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
@@ -14,13 +15,14 @@ test('cadastro reabre os clones e referências de cada ambiente', async () => {
       const path = join(root, id)
       execFileSync('git', ['init', '-q', path])
       let store = new Store(join(root, id+'.sqlite'), id)
+      trackBranch(path,'origin/'+id)
       const entry = { name: 'API', path, reference: 'origin/'+id }
       try {
         const saved = await dispatch(store, command('project.save', {environmentId:id}, entry))
         store.close()
         store = new Store(join(root,id+'.sqlite'),id)
         expect((await dispatch(store,command('catalog.list',{environmentId:id}))).projects)
-          .toEqual([{id:saved.id, environmentId:id, ...entry}])
+          .toEqual([{id:saved.id, environmentId:id, ...entry,name:id}])
       } finally { store.close() }
     }
   } finally { rmSync(root,{recursive:true,force:true}) }
