@@ -5,6 +5,7 @@ import { sessionAccessMode, type Command, type Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { sessionProvider } from '../providers/router'
 import { Chats, textField } from '../sessions/delegate'
+import { recordOwnership } from '../lifecycle/removeActivityDisk'
 import { initCatalog } from '../projects/catalog'
 import { activityFolder, workspaceRoot } from './folder'
 
@@ -64,6 +65,7 @@ function finishCreation(chats: Chats, id: string) {
       const principal=chats.createPrincipal({...req,payload:{provider:source.payload.provider,accessMode:source.payload.accessMode}},id,cwd)
       store.append({...req,target:principal.target},'workspace.created',{title:row.title,path:cwd})
       if (source.action === 'global.create') recordGlobalCreation(chats,source,principal.target)
+      recordOwnership(store,id,cwd)
       store.sql.prepare('UPDATE workspaces SET ready=1 WHERE id=?').run(id)
     })
     unlinkSync(join(cwd,'.mirai-reserva'))

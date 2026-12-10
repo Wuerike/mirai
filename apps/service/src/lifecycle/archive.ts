@@ -3,6 +3,7 @@ import type { Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import type { Chats } from '../sessions/delegate'
 import { endWorkspaceTerminals } from '../environment/terminal'
+import { adoptLegacyFolder } from './removeActivityDisk'
 import { archivePreview } from './archivePreview'
 
 export function initArchive(store:Store) {
@@ -26,6 +27,7 @@ export function markArchived(store:Store,req:Command) {
   if(typeof days!=='number' || !Number.isInteger(days) || days<1 || !Number.isSafeInteger(time+days*86400000) || time+days*86400000>8.64e15)throw Error('Informe um prazo positivo em dias inteiros')
   const preview=archivePreview(store,{environmentId:store.environmentId,workspaceId:id})
   if((preview.issues.length || req.payload.token!==undefined) && req.payload.token!==preview.token)throw Error('Confira as pendências atuais e confirme o arquivamento')
+  adoptLegacyFolder(store,id)
   const generation=randomUUID(),expiresAt=time+days*86400000
   store.sql.prepare('INSERT INTO archived_workspaces(workspace_id,archived_at,expires_at,generation) VALUES(?,?,?,?)').run(id,time,expiresAt,generation)
   store.append(req,'workspace.archived',{time,expiresAt,generation})

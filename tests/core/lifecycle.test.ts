@@ -3,6 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync, renameSync, unlinkSync, existsSync,
 import { tmpdir } from 'node:os'
 import { join,resolve } from 'node:path'
 import { command,type Target } from '@mirai/contracts'
+import { mkdirSync,symlinkSync } from 'node:fs'
+import { removeActivityDisk } from '../../apps/service/src/lifecycle/removeActivityDisk'
 import { CleanupScheduler } from '../../apps/service/src/lifecycle/scheduler'
 import { queueCleanup,recoverCleanup } from '../../apps/service/src/lifecycle/remove'
 import { git,project } from '../fixtures/lifecycle'
@@ -424,5 +426,43 @@ test('WT22 ARCH-01.19 confirmar encerra apenas terminais da atividade',async()=>
     expect(()=>process.kill(Number(shell.pid),0)).toThrow()
     expect((await dispatch(s.store,command('terminal.list',b))).terminals).toMatchObject([{pid:neighbor.pid}])
     await dispatch(s.store,command('terminal.close',b,{id:neighbor.id}))
+  }finally{s.close()}
+})
+
+test('WT23 protege clone cadastrado dentro da atividade e pasta substituída',async()=>{
+  const s=setup()
+  try{
+    const t=await s.create('Possui clone'),root=chatsFor(s.store).session(t).cwd
+    await project(root,'Clone vital','local',req=>dispatch(s.store,req))
+    const clone=join(root,'Clone vital'),before=git(clone,'rev-parse','HEAD')
+    const archive=await dispatch(s.store,command('workspace.archive',t))
+    expect(()=>removeActivityDisk(s.store,t.workspaceId!,String(archive.generation))).toThrow('clone')
+    expect(git(clone,'rev-parse','HEAD')).toBe(before)
+    expect(readFileSync(join(clone,'base.txt'),'utf8')).toBe('base\n')
+    const other=await s.create('Troca'),original=chatsFor(s.store).session(other).cwd
+    const archived=await dispatch(s.store,command('workspace.archive',other))
+    renameSync(original,original+'.original');mkdirSync(original);writeFileSync(join(original,'vizinho'),'preservar')
+    expect(()=>removeActivityDisk(s.store,other.workspaceId!,String(archived.generation))).toThrow('identidade')
+    expect(readFileSync(join(original,'vizinho'),'utf8')).toBe('preservar')
+  }finally{s.close()}
+})
+test('WT23 retoma depois dos efeitos Git e rename preservando branch e alvos de links',async()=>{
+  const s=setup()
+  try{
+    const {activity,rows:[tree]}=await trees(s,['Web']),root=chatsFor(s.store).session(activity).cwd
+    git(tree.path,'commit','--allow-empty','-qm','pendência local')
+    const hash=git(tree.path,'rev-parse','HEAD'),clone=join(s.dir,'Web'),external=join(clone,'base.txt')
+    symlinkSync(external,join(root,'apenas-link'))
+    const {token}=await dispatch(s.store,command('archive.preview',activity))
+    const {generation}=await dispatch(s.store,command('workspace.archive',activity,{token}))
+    const remove=()=>removeActivityDisk(s.store,activity.workspaceId!,String(generation))
+    for(const step of ['moving','removing','disk-done']){
+      s.store.sql.exec(`CREATE TRIGGER interrupt BEFORE UPDATE OF step ON workspace_deletions WHEN NEW.step='${step}' BEGIN SELECT RAISE(ABORT,'interrupção'); END`)
+      expect(remove).toThrow('interrupção')
+      s.store.sql.exec('DROP TRIGGER interrupt')
+      s.reopen()
+    }
+    remove();expect(existsSync(root)).toBe(false)
+    expect(readFileSync(external,'utf8')).toBe('base\n');expect(git(clone,'rev-parse',tree.branch)).toBe(hash)
   }finally{s.close()}
 })

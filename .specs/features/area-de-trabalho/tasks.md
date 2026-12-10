@@ -449,8 +449,8 @@ T26 → T27
 
 **Done when**:
 
-- [ ] Implementar as etapas recuperáveis de remoção física comuns à exclusão manual e por prazo. Verificar identidade e registro Git, testar links, clone vizinho, branches com commits e retomada após cada efeito em disco.
-- [ ] Executar pelo menos dois casos próprios, sucesso e falha ou repetição e passar o gate com testes realmente selecionados.
+- [x] Implementar as etapas recuperáveis de remoção física comuns à exclusão manual e por prazo. Verificar identidade e registro Git, testar links, clone vizinho, branches com commits e retomada após cada efeito em disco.
+- [x] Executar pelo menos dois casos próprios, sucesso e falha ou repetição e passar o gate com testes realmente selecionados.
 
 ### T24: Expurgar dados da atividade e concluir a exclusão
 
