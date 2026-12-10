@@ -10,7 +10,7 @@ async function draft(page: Page,title:string) {
 }
 async function create(page:Page,title:string) {
   await page.getByRole('button',{name:'Criar atividade'}).click()
-  await expect(page.getByRole('main').getByRole('heading',{name:title,exact:true})).toBeVisible()
+  await expect(page.getByRole('navigation',{name:'Caminho de navegação'}).getByRole('heading',{name:title,exact:true})).toBeVisible()
 }
 test('WS-01 mostra o caminho antes de confirmar', async ({page,desktop})=>{
   await page.goto('/')
@@ -20,7 +20,7 @@ test('WS-01 mostra o caminho antes de confirmar', async ({page,desktop})=>{
 })
 test('WS-04 abre principal na raiz sem repos', async ({page,desktop})=>{
   await page.goto('/');await draft(page,'Investigação');await create(page,'Investigação')
-  await expect(page.getByRole('main').getByRole('heading',{name:'Principal',exact:true})).toBeVisible()
+  await expect(page.getByRole('navigation',{name:'Caminho de navegação'}).getByRole('heading',{name:'Principal',exact:true})).toBeVisible()
   await page.getByLabel('Mensagem',{exact:true}).fill('Local de trabalho')
   await page.getByRole('button',{name:'Enviar',exact:true}).click()
   await expect(page.getByRole('log').getByText('Local de trabalho',{exact:true})).toHaveCount(2)
@@ -35,10 +35,11 @@ test('WS-05 renomeia sem mudar a pasta', async ({page,desktop})=>{
   const name = 'Plano  ÁGIL'
   await page.getByLabel('Novo título').fill(name)
   await page.getByRole('button',{name:'Salvar título'}).click()
-  await expect(page.getByRole('main').locator('h2').first()).toHaveJSProperty('textContent',name)
+  await expect(page.getByRole('navigation',{name:'Caminho de navegação'}).locator('h2').first()).toHaveJSProperty('textContent',name)
   await page.reload()
-  await expect(page.getByRole('main').locator('h2').first()).toHaveJSProperty('textContent',name)
+  await expect(page.getByRole('navigation',{name:'Caminho de navegação'}).locator('h2').first()).toHaveJSProperty('textContent',name)
   expect(readdirSync(join(desktop.dataDir,'workspaces'))).toEqual(['um'])
+  await page.getByText('Local da sessão',{exact:true}).click()
   await expect(page.getByRole('main')).toContainText(join(desktop.dataDir,'workspaces','um'))
 })
 test('WS-06 usa só a seleção e as referências confirmadas', async ({page,desktop})=>{
@@ -68,7 +69,7 @@ test('retoma a adicional selecionada e abre uma principal limpa depois do reset'
   await page.getByRole('button',{name:'Pesquisa',exact:true}).click()
   await expect(page.getByRole('main')).toContainText('Qual o dado?')
   await page.reload()
-  await expect(page.getByRole('main').getByRole('heading',{name:'Pesquisa'})).toBeVisible()
+  await expect(page.getByRole('navigation',{name:'Caminho de navegação'}).getByRole('heading',{name:'Pesquisa'})).toBeVisible()
   await page.getByRole('button',{name:'Principal',exact:true}).click()
   await expect(page.getByRole('log')).toContainText('Delegação enviada')
   await send('/new')
@@ -78,7 +79,7 @@ test('retoma a adicional selecionada e abre uma principal limpa depois do reset'
   await send('consultar histórico pelo agente')
   await expect(page.getByRole('log')).toContainText('Delegação enviada')
   await page.reload()
-  await expect(page.getByRole('main').getByRole('heading',{name:'Principal'})).toBeVisible()
+  await expect(page.getByRole('navigation',{name:'Caminho de navegação'}).getByRole('heading',{name:'Principal'})).toBeVisible()
   await expect(page.getByRole('log')).toContainText('Delegação enviada')
   expect(desktop.store.events(0).filter(e=>e.kind==='session.reset')).toHaveLength(1)
 })

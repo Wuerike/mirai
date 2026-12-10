@@ -83,17 +83,17 @@ export function FileView({file}:{file:OpenFile}) {
     catch(err) {setError(String(err))} finally {setBusy(false)}
   }
   return <section className="file-view">
-    <header className="conversation-header file-heading">
-      <div><h2>{file.path.split('/').at(-1)}</h2><div className="path">{absolute}</div></div>
+    <div className="editor-actions">
       {absolute && content!==saved && <span role="status">Não salvo</span>}
       {absolute && <button type="button" disabled={busy || saved===content} onClick={()=>void save()}>Salvar arquivo</button>}
-    </header>
+    </div>
     {absolute && <div className="file-editor"><label>Conteúdo do arquivo
       <textarea spellCheck={false} value={content} disabled={busy} onChange={e=>{
         const text=e.target.value
         setContent(text);setError('')
         void writeDraft(file,text,version.current).catch(err=>setError(String(err)))
       }}/></label></div>}
+    {absolute && <details className="resource-location"><summary>Local do arquivo</summary><code className="path">{absolute}</code></details>}
     {error && <p role="alert">{error}</p>}
   </section>
 }

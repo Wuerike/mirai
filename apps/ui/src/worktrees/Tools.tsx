@@ -43,8 +43,7 @@ function DiffView({target}:{target:Target}) {
 }
 
 export function Tools({item}:{item:CheckoutTool}) {
-  return <section><header className="conversation-header"><div className="path">{item.path}</div>
-    <h2>{item.kind==='diff' ? 'Diff' : 'Terminal'} · {item.name}</h2></header>
+  return <section>
     {item.kind==='diff' ? <DiffView target={item.target}/> :
       <Suspense fallback={<p role="status">Abrindo terminal…</p>}><TerminalView target={item.target}/></Suspense>}
   </section>

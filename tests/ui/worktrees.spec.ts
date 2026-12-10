@@ -117,6 +117,7 @@ test('TREE-12 mantém pronto utilizável ao lado da falha',async({page,desktop})
   await files.getByRole('button',{name:'Novo arquivo'}).click()
   await files.getByRole('textbox',{name:'Nome do arquivo'}).fill('correcao')
   await files.getByRole('button',{name:'Criar',exact:true}).click()
+  await page.getByText('Local do arquivo',{exact:true}).click()
   await expect(page.getByRole('main').getByText(join(path,'correcao'),{exact:true})).toBeVisible()
   await page.getByLabel('Conteúdo do arquivo').fill('trabalho independente')
   await page.getByRole('button',{name:'Salvar arquivo'}).click()
@@ -159,6 +160,7 @@ test('WS-09 abre o arquivo escolhido com caminho visível', async ({page,desktop
     await tree.getByRole('button', {name:'Novo arquivo'}).click()
     await tree.getByRole('textbox', {name:'Nome do arquivo'}).fill('notas.md')
     await tree.getByRole('button', {name:'Criar',exact:true}).click()
+    await page.getByText('Local do arquivo',{exact:true}).click()
     await expect(page.getByRole('main').getByText(join(path,'notas.md'), {exact:true})).toBeVisible()
     await page.getByLabel('Conteúdo do arquivo').fill(content)
     await page.getByRole('button', {name:'Salvar arquivo'}).click()
@@ -170,6 +172,7 @@ test('WS-09 abre o arquivo escolhido com caminho visível', async ({page,desktop
   ]) {
     await page.getByRole('region', {name:location, exact:true}).getByRole('button',{name:'notas.md',exact:true}).click()
     await expect(page.getByLabel('Conteúdo do arquivo')).toHaveValue(content)
+    await page.getByText('Local do arquivo',{exact:true}).click()
     await expect(page.getByRole('main').getByText(join(path,'notas.md'), {exact:true})).toBeVisible()
   }
 })

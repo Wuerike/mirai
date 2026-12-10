@@ -1,5 +1,5 @@
 import { stripKey, useTabStrips } from './tabs/useTabStrips'
-import { WorkspaceTabs } from './tabs/WorkspaceTabs'
+import { tabTitle, WorkspaceTabs } from './tabs/WorkspaceTabs'
 import { useEffect, useMemo, useState } from 'react'
 import { projectSessions, sessionKey, useEnvironments } from './navigation'
 import { DeliveryReview } from './chat/DeliveryReview'
@@ -142,9 +142,16 @@ export function App() {
     </aside>
     <header className="workspace-bar">
       <button type="button" className="nav-toggle icon-button" aria-label="Navegação" aria-expanded={drawer==='navigation'} aria-controls="workspace-navigation" onClick={()=>setDrawer(drawer==='navigation'?undefined:'navigation')}><Icon name="menu"/></button>
-      <Icon name={panel==='catalog'?'layers':exploring?'folder':'terminal'}/>
-      <span className="breadcrumb-root">{(panel ? chosen?.label : currentEnv?.label) ?? available[0]?.label ?? 'Mirai'}</span><span aria-hidden="true">/</span>
-      <strong>{panel==='catalog'?'Projetos e grupos':panel==='activity'?'Nova atividade':opening?'Abrir conversa':(activity ? 'Atividades' : current?.title ?? 'Workspace')}</strong>
+      <nav className="breadcrumbs" aria-label="Caminho de navegação">
+        <span>{(panel ? chosen?.label : currentEnv?.label) ?? available[0]?.label ?? 'Mirai'}</span>
+        {panel ? <h2>{panel==='catalog' ? 'Projetos e grupos' : 'Nova atividade'}</h2> :
+          opening ? <strong>Abrir conversa</strong> : <>
+            {activity && <><span>Atividades</span><WorkspaceDetails key={sessionKey(activity.target)} activity={activity}/></>}
+            {current?.role==='global' && <span>Globais</span>}
+            {!noTab && <h2>{activeDocument ? tabTitle(activeDocument,sessions) : current?.title ?? 'Workspace'}</h2>}
+          </>}
+      </nav>
+      {showChat && current && <output className="session-provider" aria-label="Provedor da sessão">{current.provider==='claude' ? 'Claude Code' : 'Codex'}</output>}
       {exploring && <button type="button" className="explorer-toggle" aria-expanded={explorerVisible} aria-controls="workspace-explorer" onClick={toggleExplorer}><Icon name="panel"/>Explorador</button>}
     </header>
     <main id="workspace-main" inert={compact && !!drawer} className={showChat ? 'chat-view' : undefined}>
@@ -159,13 +166,7 @@ export function App() {
             onOpen={navigate}/>}
       </> : activeDocument && !opening ? (activeDocument.kind === 'file' ? <FileView key={JSON.stringify(activeDocument)} file={activeDocument}/> :
         <Tools key={JSON.stringify(activeDocument)} item={activeDocument}/>) : noTab && !opening ? null : current && !opening ? <>
-        <header className="conversation-header">
-          <div className="session-heading"><Icon name="chat"/>
-          {activity && <WorkspaceDetails key={sessionKey(activity.target)} activity={activity}/>}<h2>{current.title}</h2></div>
-          <output aria-label="Provedor da sessão">{current.provider==='claude' ? 'Claude Code' : 'Codex'}</output>
-          {(current.cwd || current.target.workspaceId) && <div className="path" title={current.cwd || current.target.workspaceId}>{current.cwd || current.target.workspaceId}</div>}
-          {currentEnv?.connected === false && <p role="status">Serviço desconectado</p>}
-        </header>
+        {currentEnv?.connected === false && <p role="status">Serviço desconectado</p>}
         {current.assignment && <AssignmentPanel archived={activity?.archived} key={current.key} session={current} onOpen={navigate}/>}
         {current.role==='principal' && visibleSessions.filter(s=>s.target.workspaceId===current.target.workspaceId && s.target.environmentId===current.target.environmentId && s.conflict)
           .map(s=><AssignmentPanel archived={activity?.archived} key={s.key} session={s} onOpen={navigate} own={false}/>)}
@@ -177,6 +178,7 @@ export function App() {
             e.target.conversationId===reviewing.target.conversationId) ?? []} /> : <Conversation key={current.target.conversationId ?? current.key} session={current} connected={!!currentEnv?.connected} archived={activity?.archived}
           previousMessages={activity?.archived && current.previous ? currentEnv?.events.filter(e=>e.kind==='chat.message' &&
             e.target.sessionId===current.target.sessionId && e.target.conversationId!==current.target.conversationId) : undefined} />}
+        {current.cwd && <details className="resource-location" key={"location-"+current.key}><summary>Local da sessão</summary><code className="path">{current.cwd}</code></details>}
       </> : <section className="empty-state">
         <div className="empty-intro"><Icon name="terminal"/>
         <h2>{waiting ? 'Conectando…' : connected ? opening ? 'Abrir conversa' : 'Nenhuma conversa' : 'Serviço desconectado'}</h2>

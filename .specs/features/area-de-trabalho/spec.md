@@ -157,8 +157,8 @@ Pedir ao agente um CSV, abri-lo pelo link da resposta, alternar entre conversa, 
 | --- | --- | --- |
 | AGENT-01 | Escolher o modo da sessão e escrever na atividade | Implementing |
 | ARCH-01 | Gerenciar atividades arquivadas | Pending |
-| TABS-01 | Retomar abas, terminais e rascunhos | Pending |
-| HEAD-01 | Orientar-se pelo cabeçalho | Pending |
+| TABS-01 | Retomar abas, terminais e rascunhos | Implementing |
+| HEAD-01 | Orientar-se pelo cabeçalho | Implementing |
 | CHAT-01 | Ler a resposta do agente e abrir arquivos | Pending |
 | TERM-01 | Usar um comando sugerido no chat | Pending |
 | REPO-01 | Cadastrar um clone em Projetos e grupos | Pending |

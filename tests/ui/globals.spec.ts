@@ -28,6 +28,7 @@ test.describe('Global na distribuição',()=>{
     const activity=await desktop.request(command('workspace.create',environment,{title:'Investigar API',selection}))
     const workspaceId=(activity.target as Target).workspaceId
     await page.goto('/');await openGlobal(page,1)
+    await page.getByText('Local da sessão',{exact:true}).click()
     await expect(page.locator('main .path')).toContainText(expectedRoot)
     await send(page,'consultar catálogo de atividades')
     const answer=page.getByRole('log').locator('article').filter({has:page.getByText('Codex',{exact:true})}).last().locator('div')
@@ -38,6 +39,7 @@ test.describe('Global na distribuição',()=>{
     await send(page,'nota da primeira')
     await openGlobal(page,2)
     await expect(page.getByRole('log')).toHaveText('Nenhuma mensagem nesta conversa.')
+    await page.getByText('Local da sessão',{exact:true}).click()
     await expect(page.locator('main .path')).toContainText(expectedRoot)
     const rows=desktop.store.events(0).filter(e=>e.kind==='session.opened' && e.payload.role==='global')
     expect(new Set(rows.map(e=>e.target.conversationId)).size).toBe(2)
@@ -63,6 +65,7 @@ test('GLOB-04 abre principal sem iniciar tarefa implícita',async({page,desktop}
   await page.goto('/');await openGlobal(page,1)
   await send(page,'criar atividade '+JSON.stringify({title:'Aguardar',selection:[]}))
   await expect(page.getByRole('heading',{name:'Aguardar',exact:true})).toBeVisible()
+  await page.getByText('Local da sessão',{exact:true}).click()
   await expect(page.locator('main .path')).toContainText(join(desktop.dataDir,'workspaces','aguardar'))
   await expect(page.getByRole('log')).toHaveText('Nenhuma mensagem nesta conversa.')
   expect(desktop.store.events(0).filter(e=>e.target.workspaceId && e.kind==='turn.started')).toEqual([])

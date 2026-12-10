@@ -111,3 +111,30 @@ test('WT10 TABS-01.19 rascunho permanece ao trocar de aba e atividade',async({pa
   await expect(content).toHaveValue('Rascunho isolado')
   await expect(page.getByText('Não salvo',{exact:true})).toBeVisible()
 })
+
+test('WT11 HEAD-01.06 cabeçalho textual omite ícone variável e caminhos internos',async({page,desktop})=>{
+  const target=await create(desktop,'Alfa')
+  await desktop.request(command('workspace.rename',target,{title:'Teste-2'}))
+  await desktop.request(command('global.open',{environmentId:desktop.environmentId}))
+  await page.goto('/')
+  const trail=page.getByRole('navigation',{name:'Caminho de navegação'})
+  async function segments(names:string[]){
+    await expect(trail).toHaveCount(1)
+    await expect(trail.locator(':scope > *')).toHaveText(['Ambiente de teste',...names])
+    await expect(trail.locator(':scope > svg, :scope > :first-child svg')).toHaveCount(0)
+    await expect(page.locator('.workspace-bar')).not.toContainText(desktop.dataDir)
+    await expect(page.locator('main header.conversation-header')).toHaveCount(0)
+  }
+  await page.getByRole('button',{name:'Teste-2',exact:true}).click()
+  await segments(['Atividades','Teste-2','Principal'])
+  await file(page,'Alfa.md')
+  await segments(['Atividades','Teste-2','Alfa.md'])
+  await expect(page.getByRole('button',{name:'Salvar arquivo'})).toBeVisible()
+  await page.getByRole('button',{name:'Global 1',exact:true}).click()
+  await segments(['Globais','Global 1'])
+  for(const panel of ['Nova atividade','Projetos e grupos']){
+    await page.getByRole('button',{name:panel,exact:true}).click()
+    await segments([panel])
+    await expect(page.getByRole('heading',{name:panel,exact:true})).toHaveCount(1)
+  }
+})

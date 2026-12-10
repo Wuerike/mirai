@@ -60,7 +60,7 @@ export function Catalog({environmentId,label}: {environmentId:string; label:stri
       setError(''); form.reset(); await refresh()
     } catch (err) { setError(String(err)) }
   }
-  return <section className="management catalog"><h2>Projetos e grupos</h2>
+  return <section className="management catalog" aria-label="Projetos e grupos">
     <div className="catalog-layout"><section className="catalog-projects"><h3>Cadastrar projeto</h3>
     <form onSubmit={e => void save(e,'project.save')}>
       <label>Nome do projeto<input name="name" required/></label>

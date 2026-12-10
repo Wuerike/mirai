@@ -275,8 +275,8 @@ T26 → T27
 
 **Done when**:
 
-- [ ] Usar o recurso selecionado para compor uma só trilha. Preservar controles do editor, sessão, navegação e explorador. Cobrir títulos que diferem da pasta e os cinco estados de captura.
-- [ ] Comprovar 1 critério identificado acima e passar o gate com testes realmente selecionados.
+- [x] Usar o recurso selecionado para compor uma só trilha. Preservar controles do editor, sessão, navegação e explorador. Cobrir títulos que diferem da pasta e os cinco estados de captura.
+- [x] Comprovar 1 critério identificado acima e passar o gate com testes realmente selecionados.
 
 ### Phase 3: Terminais e chat
 

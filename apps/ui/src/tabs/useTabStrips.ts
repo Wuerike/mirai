@@ -28,8 +28,12 @@ export function useTabStrips() {
   const [strips,setStrips]=useState<Record<string,TabStrip>>({})
   const [error,setError]=useState('')
   const queues=useRef(new Map<string,Promise<void>>())
+  const generations=useRef(new Map<string,number>())
   const update=useCallback((target:Target,edit?:Edit)=>{
     const key=stripKey(target)
+    const generation=(generations.current.get(key) ?? 0)+1
+    generations.current.set(key,generation)
+    if(edit)setStrips(previous=>previous[key] ? {...previous,[key]:apply(previous[key],edit)} : previous)
     const job=(queues.current.get(key) ?? Promise.resolve()).catch(()=>{}).then(async()=>{
       async function change(){
         const global=key==='globals'
@@ -43,14 +47,22 @@ export function useTabStrips() {
           if(global) localStorage.setItem(profileKey,JSON.stringify(next))
           else next=await window.mirai!.command(command('tabs.save',target,next)) as TabStrip
         }
-        setStrips(previous=>({...previous,[key]:next}))
+        if(generations.current.get(key)===generation)setStrips(previous=>({...previous,[key]:next}))
         setError('')
       }
       try {await change()} catch(error){
         if(String(error).includes('revisão')) await change()
         else throw error
       }
-    }).catch(err=>setError(String(err))).finally(()=>{if(queues.current.get(key)===job)queues.current.delete(key);pending.delete(job)})
+    }).catch(async err=>{
+      setError(String(err))
+      if(target.workspaceId && generations.current.get(key)===generation){
+        try {
+          const actual=await window.mirai!.command(command('tabs.read',target)) as TabStrip
+          if(generations.current.get(key)===generation)setStrips(previous=>({...previous,[key]:actual}))
+        } catch { /* Keep the locally visible strip until the service reconnects. */ }
+      }
+    }).finally(()=>{if(queues.current.get(key)===job)queues.current.delete(key);pending.delete(job)})
     pending.add(job)
     queues.current.set(key,job)
     return job

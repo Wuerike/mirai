@@ -127,22 +127,20 @@ legend { color: var(--muted); padding: 0 5px; font-size: 12px; }
 .lifecycle h2 { font-size: 19px; }.lifecycle h3 { font-size: 15px; }
 .lifecycle section,.lifecycle fieldset { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
 .lifecycle button,.lifecycle textarea,.lifecycle input { margin: 4px 0; }.lifecycle code,.lifecycle p { white-space: pre-wrap; overflow-wrap: anywhere; }
-.conversation-header { padding: 16px 24px; border-bottom: 1px solid var(--line); }
-.conversation-header h2 { font-weight: 600; font-size: 20px; letter-spacing: -.025em; }
-.chat-view > .conversation-header { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 3px 12px; }
-.session-heading,.workspace-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.session-heading > .icon { color: var(--muted); }
-.workspace-title h2 { font-size: 14px; color: var(--muted); }
-.workspace-title { gap: 2px; }
-.workspace-title::after { content: '/'; margin: 0 4px; color: var(--muted); }
-.session-heading h2 { overflow-wrap: anywhere; }
-.conversation-header output { border: 1px solid var(--line); padding: 2px 7px; font-size: 12px; border-radius: 4px; color: #d8dce1; }
-.conversation-header .path { grid-column: 1/-1; }
+.breadcrumbs { display:flex; align-items:center; min-width:0; gap:0; white-space:nowrap; overflow-x:auto; scrollbar-width:none; }
+.breadcrumbs > * { display:inline-flex; align-items:center; font:inherit; flex:none; }
+.breadcrumbs > * + *::before { content:'/' / ''; color:var(--muted); font-weight:400; margin:0 9px; }
+.breadcrumbs h2 { font-size:inherit; font-weight:550; }
+.breadcrumbs > :last-child { color:var(--text); }
+.breadcrumbs .workspace-title { gap:3px; }
+.breadcrumbs .workspace-title .icon-button { min-height:25px; width:25px; }
+.session-provider { font-size:11px; color:var(--muted); margin-left:auto; }
+.session-provider + .explorer-toggle { margin-left:0; }
+.editor-actions { display:flex; justify-content:flex-end; align-items:center; gap:10px; padding:8px 24px 0; }
+.resource-location { padding:2px 24px 5px; color:var(--muted); font-size:11px; }
+.resource-location code { overflow-wrap:anywhere; }
 .terminal-view,.diff-view { padding: 18px 24px; }
-.file-view { height: 100%; display: flex; flex-direction: column; }
-.file-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
-.file-heading > div { min-width: 0; }
-.file-heading button { flex-shrink: 0; }
+.file-view { min-height: calc(100% - 39px); display: flex; flex-direction: column; }
 .file-editor { flex: 1; min-height: 160px; display: flex; padding: 15px 24px; }
 .file-editor label { width: 100%; grid-template-rows: auto minmax(0,1fr); }
 .file-editor textarea,.diff-view pre { font: 14px/1.65 var(--mono); }
@@ -169,7 +167,7 @@ legend { color: var(--muted); padding: 0 5px; font-size: 12px; }
   .shell.nav-open .sidebar { display: flex; position: absolute; z-index: 4; inset: 48px auto 26px 0; width: min(255px,85vw); }
   .workspace-bar .nav-toggle { display: inline-flex; }
   .workspace-bar { padding: 0 10px; gap: 7px; }
-  .conversation-header { padding: 12px 16px; }
+  .session-provider { display:none; }
 }
 .chat-view { display: flex; flex-direction: column; }
 .chat-view > :not(.conversation-body) { flex: 0 0 auto; }
@@ -209,7 +207,7 @@ legend { color: var(--muted); padding: 0 5px; font-size: 12px; }
   .chat-start h3 { font-size: 19px; }
 }
 .management.catalog { width: min(100%,1080px); margin: 0 auto; }
-.catalog-layout { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(24px,4vw,54px); margin-top: 32px; }
+.catalog-layout { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(24px,4vw,54px); }
 .catalog h3 { margin: 0; font-size: 16px; font-weight: 600; }
 .catalog-layout form { margin: 14px 0 0; }
 .catalog-groups { padding-left: clamp(16px,3vw,42px); border-left: 1px solid var(--line); }
@@ -248,3 +246,8 @@ legend { color: var(--muted); padding: 0 5px; font-size: 12px; }
 .picker-types [aria-pressed=true] { background:var(--selected); color:var(--accent); }
 .picker-items { display:grid; gap:4px; margin-top:14px; }
 .picker-items > button { justify-content:flex-start; }
+
+.rename-dialog { width:min(360px,90vw); border:1px solid var(--line); border-radius:8px; background:var(--raised); color:var(--text); padding:18px; }
+.rename-dialog::backdrop { background:#0008; }
+.rename-dialog form { display:flex; flex-wrap:wrap; gap:10px; }
+.rename-dialog label { width:100%; }

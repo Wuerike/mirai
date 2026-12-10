@@ -8,7 +8,7 @@ async function open(page: Page, dir: string) {
   await page.goto('/')
   await page.getByLabel('Pasta do workspace').fill(dir)
   await page.getByRole('button', {name:'Abrir conversa principal'}).click()
-  await expect(page.getByRole('main').getByRole('heading', {name:'Principal'})).toBeVisible()
+  await expect(page.getByRole('navigation',{name:'Caminho de navegação'}).getByRole('heading', {name:'Principal'})).toBeVisible()
 }
 async function send(page: Page, text: string) {
   await page.getByLabel('Mensagem', {exact:true}).fill(text)
@@ -50,7 +50,7 @@ test('CHAT-06 abre a conversa da entrega incerta', async ({ page,desktop }) => {
   await page.getByLabel('Qual o dado?').fill('dado incerto')
   await page.getByRole('button',{name:'Responder'}).click()
   await page.getByRole('button',{name:'Conferir na principal'}).click()
-  await expect(page.getByRole('main').getByRole('heading',{name:'Principal'})).toBeVisible()
+  await expect(page.getByRole('navigation',{name:'Caminho de navegação'}).getByRole('heading',{name:'Principal'})).toBeVisible()
   await expect(page.getByRole('main')).toContainText('Entrega incerta')
   await expect(page.getByRole('main')).not.toContainText('Recebi dado incerto')
   await page.getByRole('button',{name:'Autorizar reenvio'}).click()

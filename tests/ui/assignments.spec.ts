@@ -33,8 +33,10 @@ async function create(page:Page,scope:string,title:string,intent:string,goal:str
 test('DEL-01 inicia adicional na raiz ou na linha do projeto',async({page,desktop})=>{
   const a=await activity(page,desktop)
   await create(page,'raiz','Documentar','read','Ler notas')
+  await page.getByText('Local da sessão',{exact:true}).click()
   await expect(page.locator('main .path')).toContainText(a.root)
   await create(page,'API','Inspecionar','read','Listar handlers')
+  await page.getByText('Local da sessão',{exact:true}).click()
   await expect(page.locator('main .path')).toContainText(a.tree.path)
   expect(desktop.store.events(0).filter(e=>e.kind==='session.opened' && e.payload.role==='additional').map(e=>e.payload.cwd)).toEqual([a.root,a.tree.path])
 })
