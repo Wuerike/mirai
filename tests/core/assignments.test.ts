@@ -114,16 +114,43 @@ test('DEL-10 registra quem autorizou antes da escrita',async()=>{
     const conflicts=a.state.store.events(0).filter(e=>e.kind==='assignment.conflict')
     expect(conflicts).toHaveLength(1)
     expect(conflicts[0].target).toEqual(other)
+    const expectedBlockers=[first,second].map(({id,name,path})=>({tree:{id,name,path},goal:'Trabalhar',title:'Original',target:writer}))
+    expect(conflicts[0].payload.goal).toBe(goal)
     expect(conflicts[0].payload.blockers).toHaveLength(2)
+    expect(conflicts[0].payload.blockers).toEqual(expect.arrayContaining(expectedBlockers))
     expect(a.state.store.events(0).some(e=>e.kind==='turn.started' && e.target.sessionId===other.sessionId)).toBe(false)
     expect(chatsFor(a.state.store).session(other).thread_id).toBeNull()
     expect(existsSync(join(second.path,'segunda'))).toBe(false)
     a.reopen()
     expect(a.state.store.sql.prepare('SELECT job FROM write_reservations').all()).toEqual([{job:writer.delegationId},{job:writer.delegationId}])
     await expect(a.run('assignment.decide',other,{decision:'allow',token:'velho'})).rejects.toThrow(/desatualizada/)
-    await a.run('assignment.decide',other,{decision:'allow',token:conflicts[0].payload.token})
+    expect(a.state.store.sql.prepare('SELECT * FROM edit_authorizations').all()).toEqual([])
+    expect(existsSync(join(second.path,'segunda'))).toBe(false)
+    const decision=command('assignment.decide',other,{decision:'allow',token:conflicts[0].payload.token})
+    const before=Date.now()
+    await dispatch(a.state.store,decision)
     await expect.poll(()=>existsSync(join(second.path,'segunda'))).toBe(true)
+    const written=JSON.stringify({path:join(second.path,'segunda')})
+    await expect.poll(()=>a.state.store.events(0).some(e=>e.target.sessionId===other.sessionId && e.payload.role==='assistant' && e.payload.text===written)).toBe(true)
     const events=a.state.store.events(0), approved=events.find(e=>e.kind==='assignment.authorized')!
+    expect(approved.target).toEqual(other)
+    expect(approved.operationId).toBe(decision.operationId)
+    expect(approved.payload.blockers).toEqual(conflicts[0].payload.blockers)
+    expect(approved.payload.time).toBeGreaterThanOrEqual(before)
+    expect(approved.payload.time).toBeLessThanOrEqual(Date.now())
+    const [audit]=a.state.store.sql.prepare('SELECT * FROM edit_authorizations').all()
+    expect({...audit,blockers:JSON.parse(String(audit.blockers))}).toEqual({id:decision.operationId,job:other.delegationId,
+      actor:userInfo().username,time:approved.payload.time,blockers:conflicts[0].payload.blockers})
+    const actualReservations=a.state.store.sql.prepare('SELECT tree,job FROM write_reservations').all()
+    expect(actualReservations).toHaveLength(4)
+    expect(actualReservations).toEqual(expect.arrayContaining(ids.flatMap(tree=>[writer,other].map(t=>({tree,job:t.delegationId})))))
+    const timeline=events.filter(e=>e.target.delegationId===other.delegationId &&
+      (e.kind==='assignment.conflict' || e.kind==='assignment.authorized' || e.kind==='assignment.updated' || e.kind==='turn.started' ||
+        (e.kind==='chat.message' && [goal,written].includes(String(e.payload.text)))))
+    expect(timeline.map(e=>[e.kind,e.payload.state ?? e.payload.role])).toEqual([
+      ['assignment.conflict',undefined],['assignment.updated','blocked'],['assignment.authorized',undefined],
+      ['assignment.updated','active'],['chat.message','user'],['turn.started',undefined],['chat.message','assistant'],
+    ])
     expect(approved.payload).toMatchObject({actor:userInfo().username,delegationId:other.delegationId,time:expect.any(Number),
       blockers:expect.arrayContaining([{tree:{id:first.id,name:first.name,path:first.path},goal:'Trabalhar',title:'Original',target:writer}])})
     expect(events.find(e=>e.target.sessionId===other.sessionId && e.kind==='turn.started')!.sequence).toBeGreaterThan(approved.sequence)
