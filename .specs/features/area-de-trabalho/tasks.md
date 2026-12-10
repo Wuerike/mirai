@@ -261,8 +261,8 @@ T26 → T27
 
 **Done when**:
 
-- [ ] Integrar edição, troca, saída normal e confirmação de persistência antes de fechar a janela. Conferir o texto Não salvo e os bytes em disco antes e depois de Salvar.
-- [ ] Comprovar 2 critérios identificados acima e passar o gate com testes realmente selecionados.
+- [x] Integrar edição, troca, saída normal e confirmação de persistência antes de fechar a janela. Conferir o texto Não salvo e os bytes em disco antes e depois de Salvar.
+- [x] Comprovar 2 critérios identificados acima e passar o gate com testes realmente selecionados.
 
 ### T11: Unificar a trilha de navegação
 

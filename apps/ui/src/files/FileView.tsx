@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { loadEditor, saveDraft, writeDraft } from './editorDrafts'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { command, type Target } from '@mirai/contracts'
 
 export interface OpenFile { kind:'file'; target:Target; path:string }
@@ -58,6 +59,7 @@ export function FileView({file}:{file:OpenFile}) {
   const [content,setContent] = useState('')
   const [saved,setSaved] = useState('')
   const [absolute,setAbsolute] = useState('')
+  const version=useRef({revision:0,base:''})
   const [error,setError] = useState('')
   const [busy,setBusy] = useState(false)
   useEffect(()=>{
@@ -67,23 +69,31 @@ export function FileView({file}:{file:OpenFile}) {
     const hold=file.target.worktreeId ? lease('files.hold') : Promise.resolve()
     const release=()=>{if(file.target.worktreeId) void hold.then(()=>lease('files.release')).catch(()=>{})}
     window.addEventListener('pagehide',release)
-    void hold.then(()=>window.mirai!.command(command('files.read',file.target,{path:file.path}))).then(result => {
-      if (active) {setAbsolute(String(result.path));setContent(String(result.content));setSaved(String(result.content))}
+    void hold.then(()=>loadEditor(file)).then(result => {
+      if (active) {
+        version.current={revision:result.revision,base:result.base}
+        setAbsolute(result.path);setContent(result.content);setSaved(result.saved)
+      }
     }).catch(err=>{if(active) setError(String(err))})
     return ()=>{active=false;window.removeEventListener('pagehide',release);release()}
   },[file])
   async function save() {
     setBusy(true);setError('')
-    try {await window.mirai!.command(command('files.save',file.target,{path:file.path,content})); setSaved(content)}
+    try {await saveDraft(file,version.current); setSaved(content)}
     catch(err) {setError(String(err))} finally {setBusy(false)}
   }
   return <section className="file-view">
     <header className="conversation-header file-heading">
       <div><h2>{file.path.split('/').at(-1)}</h2><div className="path">{absolute}</div></div>
+      {absolute && content!==saved && <span role="status">Não salvo</span>}
       {absolute && <button type="button" disabled={busy || saved===content} onClick={()=>void save()}>Salvar arquivo</button>}
     </header>
     {absolute && <div className="file-editor"><label>Conteúdo do arquivo
-      <textarea spellCheck={false} value={content} onChange={e=>setContent(e.target.value)}/></label></div>}
+      <textarea spellCheck={false} value={content} disabled={busy} onChange={e=>{
+        const text=e.target.value
+        setContent(text);setError('')
+        void writeDraft(file,text,version.current).catch(err=>setError(String(err)))
+      }}/></label></div>}
     {error && <p role="alert">{error}</p>}
   </section>
 }

@@ -19,6 +19,11 @@ function apply(state:TabStrip,edit:Edit):TabStrip {
   return {...state,tabs,selected:edit.close!==state.selected ? state.selected : neighbor ? tabKey(neighbor) : null}
 }
 
+const pending=new Set<Promise<void>>()
+export async function flushTabs() {
+  while(pending.size)await Promise.all([...pending])
+}
+
 export function useTabStrips() {
   const [strips,setStrips]=useState<Record<string,TabStrip>>({})
   const [error,setError]=useState('')
@@ -45,7 +50,8 @@ export function useTabStrips() {
         if(String(error).includes('revisão')) await change()
         else throw error
       }
-    }).catch(err=>setError(String(err))).finally(()=>{if(queues.current.get(key)===job)queues.current.delete(key)})
+    }).catch(err=>setError(String(err))).finally(()=>{if(queues.current.get(key)===job)queues.current.delete(key);pending.delete(job)})
+    pending.add(job)
     queues.current.set(key,job)
     return job
   },[])

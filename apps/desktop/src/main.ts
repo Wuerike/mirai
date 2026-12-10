@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { desktopEnvironments } from './environments'
@@ -17,6 +17,18 @@ function verified(event: IpcMainInvokeEvent) {
 function openWindow() {
   const window = new BrowserWindow(windowOptions(join(__dirname, 'preload.cjs')))
   const contents = window.webContents
+  let readyToClose=false, flushing=false
+  window.on('close',event=>{
+    if(readyToClose || contents.isDestroyed() || contents.isCrashed() || contents.getURL()!==origin) return
+    event.preventDefault()
+    if(flushing)return
+    flushing=true
+    void contents.executeJavaScript('window.miraiFlushEdits?.()').then(()=>{
+      readyToClose=true;window.close()
+    }).catch(error=>{
+      dialog.showErrorBox('Não foi possível guardar o rascunho',String(error))
+    }).finally(()=>{flushing=false})
+  })
   const id = contents.id
   const subscriptions = new Map<string, () => void>()
   windows.set(id, subscriptions)
@@ -51,7 +63,7 @@ app.whenReady().then(async () => {
     subscriptions.delete(id)
   })
   app.on('window-all-closed', () => gateway.dispose())
-  app.once('before-quit', () => gateway.dispose())
+  app.once('will-quit', () => gateway.dispose())
   openWindow()
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) openWindow() })
 })
