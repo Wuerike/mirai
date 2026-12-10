@@ -1,5 +1,7 @@
 import {command,type Target} from '@mirai/contracts'
 import type {Page} from '@playwright/test'
+import {existsSync,readFileSync} from 'node:fs'
+import {join} from 'node:path'
 import {expect,test,type DesktopFixture} from './fixture'
 
 async function newShell(page:Page) {
@@ -10,7 +12,7 @@ async function newShell(page:Page) {
   await expect(page.getByRole('region',{name:'Terminal interativo'})).toBeVisible()
 }
 async function setup(page:Page,desktop:DesktopFixture){
-  const {target}=await desktop.request(command('workspace.create',{environmentId:desktop.environmentId},{title:'Shells',selection:[]}))
+  const {target,path}=await desktop.request(command('workspace.create',{environmentId:desktop.environmentId},{title:'Shells',selection:[]}))
   await page.goto('/');await newShell(page)
   const list=async()=>(await desktop.request(command('terminal.list',target as Target))).terminals as {id:string;pid:number}[]
   const [first]=await list()
@@ -18,7 +20,7 @@ async function setup(page:Page,desktop:DesktopFixture){
   const title='Terminal · '+first.pid
   const hide=()=>page.getByRole('button',{name:'Fechar aba '+title,exact:true}).click()
   const reopen=()=>rows.getByRole('button',{name:title,exact:true}).click()
-  return {first,list,rows,title,hide,reopen}
+  return {first,list,rows,title,hide,reopen,path:String(path)}
 }
 test('WT13 TABS-01.05 fechar aba mantém shell em execução',async({page,desktop})=>{
   const {hide,first,list,title}=await setup(page,desktop)
@@ -26,15 +28,25 @@ test('WT13 TABS-01.05 fechar aba mantém shell em execução',async({page,deskto
   expect((await list())[0]).toMatchObject(first);expect(()=>process.kill(first.pid,0)).not.toThrow()
 })
 test('WT13 TABS-01.06 reabrir terminal oculto recupera o mesmo processo',async({page,desktop})=>{
-  const {first,hide,reopen,list,title}=await setup(page,desktop)
+  const {first,hide,reopen,list,title,path}=await setup(page,desktop)
   await hide();await reopen()
   await expect(page.getByRole('tab',{name:title})).toHaveAttribute('aria-selected','true')
   expect(await list()).toEqual([first]);expect(()=>process.kill(first.pid,0)).not.toThrow()
+  const output=join(path,'reaberto.pid')
+  const input=page.getByRole('textbox',{name:'Entrada do terminal'})
+  await expect(input).toBeFocused()
+  await input.pressSequentially(process.platform==='win32' ? '[IO.File]::WriteAllText("$pwd/reaberto.pid","$PID")' : 'echo $$ > reaberto.pid')
+  await input.press('Enter')
+  await expect.poll(()=>existsSync(output) ? readFileSync(output,'utf8').trim() : '').toBe(String(first.pid))
 })
 test('WT13 TABS-01.08 explorador lista terminais visíveis e ocultos da atividade',async({page,desktop})=>{
   const {hide,first,list,rows}=await setup(page,desktop)
+  const other=await desktop.request(command('workspace.create',{environmentId:desktop.environmentId},{title:'Vizinha',selection:[]}))
+  const foreign=await desktop.request(command('terminal.create',other.target as Target))
   await hide();await newShell(page)
   const processes=await list();expect(processes).toHaveLength(2)
+  expect(processes.map(terminal=>terminal.id)).not.toContain(foreign.id)
+  await expect(rows.getByRole('button',{name:'Terminal · '+foreign.pid,exact:true})).toHaveCount(0)
   for(const s of processes)await expect(rows.getByRole('button',{name:'Terminal · '+s.pid,exact:true})).toBeVisible()
   await expect(page.getByRole('tab',{name:'Terminal · '+first.pid})).toHaveCount(0)
 })

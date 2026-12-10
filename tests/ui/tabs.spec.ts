@@ -29,14 +29,19 @@ async function globals(page:Page,desktop:DesktopFixture) {
 }
 test('WT9 TABS-01.01 selecionar B troca para as abas de B',async({page,desktop})=>{
   await two(page,desktop)
-  await expect(page.getByRole('tab')).toHaveCount(1)
-  await expect(page.getByRole('tab',{name:'Principal'})).toHaveAttribute('aria-selected','true')
+  await file(page,'Beta.md')
+  await page.getByRole('button',{name:'Alfa',exact:true}).click()
+  await expect(page.getByRole('tab')).toHaveText(['Principal','Alfa.md'])
+  await page.getByRole('button',{name:'Beta',exact:true}).click()
+  await expect(page.getByRole('tab')).toHaveText(['Principal','Beta.md'])
+  await expect(page.getByRole('tab',{name:'Beta.md'})).toHaveAttribute('aria-selected','true')
+  await expect(page.getByLabel('Conteúdo do arquivo')).toHaveValue('Beta')
 })
 test('WT9 TABS-01.02 retornar a A restaura as abas de A',async({page,desktop})=>{
   await two(page,desktop)
   await file(page,'Beta.md')
   await page.getByRole('button',{name:'Alfa',exact:true}).click()
-  await expect(page.getByRole('tab')).toHaveCount(2)
+  await expect(page.getByRole('tab')).toHaveText(['Principal','Alfa.md'])
   await expect(page.getByRole('tab',{name:'Alfa.md'})).toHaveAttribute('aria-selected','true')
   await expect(page.getByLabel('Conteúdo do arquivo')).toHaveValue('Alfa')
 })
@@ -79,6 +84,16 @@ test('WT9 TABS-01.20 seletor abre ou foca sem perder abas irmãs',async({page,de
   await tab.focus();await page.keyboard.press('ArrowLeft')
   await expect(page.getByRole('tab',{name:'Principal'})).toBeFocused()
   await expect(page.getByRole('tab',{name:'Principal'})).toHaveAttribute('aria-selected','true')
+  await page.getByRole('button',{name:'Fechar aba Principal'}).click()
+  for (let visit=0;visit<2;visit++) {
+    await page.getByRole('tab',{name:'Alfa.md'}).click()
+    await page.getByRole('button',{name:'Nova aba'}).click()
+    const picker=page.getByRole('dialog',{name:'Nova aba'})
+    await picker.getByRole('button',{name:'Sessão',exact:true}).click()
+    await picker.getByRole('button',{name:'Principal',exact:true}).click()
+    await expect(page.getByRole('tab')).toHaveText(['Alfa.md','Principal'])
+    await expect(page.getByRole('tab',{name:'Principal'})).toHaveAttribute('aria-selected','true')
+  }
 })
 test('WT9 TABS-01.21 mais continua disponível na faixa vazia',async({page,desktop})=>{
   await create(desktop,'Alfa');await page.goto('/')
