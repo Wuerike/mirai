@@ -231,6 +231,7 @@ export class Chats {
         this.questions.delete(current.id)
         if (old) await old.then(app=>app.close(),()=>{})
         await this.connect(current)
+        void this.deliveries.flush(false,current.id)
         return result
       })
     }

@@ -1,9 +1,10 @@
 import { test, expect } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
-import type { Data, Target } from '@mirai/contracts'
+import { command, type Data, type Target } from '@mirai/contracts'
 import { Store } from '../../apps/service/src/storage/database'
+import { Chats } from '../../apps/service/src/sessions/delegate'
 import { Deliveries } from '../../apps/service/src/sessions/delivery'
 
 function fixture(fault: 'none' | 'before' | 'after') {
@@ -51,6 +52,36 @@ test('CHAT-03 entrega um resultado em um turno da principal', async () => {
     ] }])
     expect(f.events().filter(e => e.kind === 'delivery.delivered')).toMatchObject([{target:f.target,payload:{delegationId:'job-1',turnId:'turn-main'}}])
   } finally { f.close() }
+  const cwd = mkdtempSync(join(tmpdir(),'mirai-queued-reset-'))
+  const store = new Store(join(cwd,'store.sqlite'),'env')
+  const chats = new Chats(store,resolve('tests/fixtures/codex.mjs'))
+  try {
+    const {target} = await chats.open(command('chat.open',{environmentId:'env'},{cwd}))
+    const originalThread = chats.session(target).thread_id!
+    await chats.send(command('chat.send',target,{text:'delegar'}))
+    await expect.poll(() => store.events(0).some(e=>e.kind==='chat.question')).toBe(true)
+    const child = store.events(0).find(e=>e.kind==='session.opened' && e.payload.role==='additional')!.target
+    await chats.send(command('chat.send',target,{text:'aguardar liberação'}))
+    await chats.send(command('chat.send',child,{text:'violeta-418'}))
+    await expect.poll(() => store.events(0).some(e=>e.kind==='delivery.queued')).toBe(true)
+    await chats.deliveries.flush()
+    expect(store.events(0).filter(e=>e.kind==='delivery.sending')).toHaveLength(0)
+    const reset = await chats.send(command('chat.send',target,{text:'/new'}))
+    const current = reset.target as Target
+    expect(current.sessionId).toBe(target.sessionId)
+    expect(current.conversationId).not.toBe(target.conversationId)
+    await expect.poll(() => store.events(0).filter(e=>e.kind==='chat.message' && e.target.conversationId===current.conversationId)
+      .map(e=>e.payload.text)).toContain('Recebi violeta-418')
+    await chats.deliveries.flush(true)
+    const history = (id:string) => JSON.parse(readFileSync(join(cwd,id+'.json'),'utf8')).turns as Data[]
+    expect(history(originalThread)).toHaveLength(2)
+    const [turn] = history(chats.session(current).thread_id!)
+    expect(history(chats.session(current).thread_id!)).toHaveLength(1)
+    expect(turn.items).toMatchObject([{content:[{text:expect.stringContaining('violeta-418')}]},{text:'Recebi violeta-418'}])
+    expect(store.events(0).filter(e=>e.kind==='delivery.delivered')).toMatchObject([
+      {target:current,payload:{source:child,delegationId:child.delegationId,turnId:turn.id}},
+    ])
+  } finally {chats.close();store.close();rmSync(cwd,{recursive:true,force:true})}
 })
 test('CHAT-04 reconcilia confirmação perdida sem duplicação', async () => {
   const f = fixture('after')
