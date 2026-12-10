@@ -98,6 +98,26 @@ test('WT2 Codex negocia YOLO no início e na retomada e rejeita resposta diverge
   } finally {a.close()}
 })
 
+test('WT3 AGENT-01.06 contrato da principal Claude cria relê e modifica CSV sem projetos', async () => {
+  const a = setup()
+  try {
+    const {path, target} = await createWorkspace(a.chats, command('workspace.create', environment, {
+      title: 'CSV', provider: 'claude', accessMode: 'workspace-write', selection: [],
+    }))
+    const filename = 'numeros.csv'
+    const csv = 'numero\n1953\n'
+    const updated = csv + '2026\n'
+    const write = (content:string) => say(a, target, 'arquivo ' + JSON.stringify({operation:'write', path:filename, content}))
+    const read = () => say(a, target, 'arquivo ' + JSON.stringify({operation:'read', path:filename}))
+    await write(csv)
+    expect(JSON.parse(String(await read())).content).toBe(csv)
+    expect(readFileSync(join(path, filename), 'utf8')).toBe(csv)
+    await write(updated)
+    expect(JSON.parse(String(await read())).content).toBe(updated)
+    expect(readFileSync(join(path, filename), 'utf8')).toBe(updated)
+  } finally { a.close() }
+})
+
 test('WT3 AGENT-01.07 ambos os provedores preservam arquivo em leitura',async()=>{
   const a=setup()
   try {
