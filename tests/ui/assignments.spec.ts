@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { command,type Target } from '@mirai/contracts'
 import type { Page } from '@playwright/test'
@@ -63,13 +63,30 @@ test('DEL-07 verifica conflito ao permitir edição',async({page,desktop})=>{
   const a=await activity(page,desktop)
   await a.start('Ocupante','edit','Alterar handler');const reader=await a.start('Revisora','read','Conferir retorno')
   await page.getByRole('button',{name:'Revisora',exact:true}).click()
+  const file=join(a.tree.path,'handler.ts')
+  writeFileSync(file,'original')
+  async function attempt(content:string) {
+    const text='arquivo '+JSON.stringify({operation:'write',worktreeId:a.tree.worktreeId,path:'handler.ts',content})
+    await page.getByLabel('Mensagem',{exact:true}).fill(text)
+    await page.getByRole('button',{name:'Enviar',exact:true}).click()
+  }
+  const denials=page.getByRole('log').getByText('Somente leitura. A pessoa pode permitir edição neste chat.',{exact:true})
+  await attempt('antes')
+  await expect(denials).toHaveCount(1)
+  expect(readFileSync(file,'utf8')).toBe('original')
   await page.getByRole('button',{name:'Permitir edição'}).click()
   const panel=page.getByRole('region',{name:'Atribuição Revisora'})
   await expect(panel).toContainText('Aguarda decisão de edição');await expect(panel).toContainText('API · Ocupante · Alterar handler')
   expect(desktop.store.sql.prepare('SELECT * FROM write_reservations WHERE job=?').all(reader.delegationId!)).toEqual([])
+  await attempt('durante')
+  await expect(denials).toHaveCount(2)
+  expect(readFileSync(file,'utf8')).toBe('original')
   await panel.getByRole('button',{name:'Autorizar segunda edição'}).click()
   await expect(panel).toContainText('Edição autorizada por')
   await expect(panel).toContainText('API · Edição · Em andamento')
+  await attempt('depois')
+  await expect(page.getByRole('log').getByText(JSON.stringify({path:file}),{exact:true})).toBeVisible()
+  expect(readFileSync(file,'utf8')).toBe('depois')
 })
 
 async function dispute(page:Page,d:DesktopFixture) {
