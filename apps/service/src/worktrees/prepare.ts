@@ -3,11 +3,17 @@ import { isRecord, type Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { textField } from '../sessions/delegate'
 
+import { resolveBase } from './resolveBase'
+
 export function initWorktrees(store:Store) {
   store.sql.exec(`CREATE TABLE IF NOT EXISTS worktrees (
     id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NOT NULL,
     UNIQUE(workspace_id,project_id), FOREIGN KEY(workspace_id,project_id) REFERENCES inclusions
   )`)
+  const columns = new Set(store.sql.prepare('PRAGMA table_info(worktrees)').all().map(c=>c.name))
+  for (const name of ['commit_id','local_commit','error']) {
+    if (!columns.has(name)) store.sql.exec('ALTER TABLE worktrees ADD COLUMN '+name+' TEXT')
+  }
 }
 
 export function insertSelection(store:Store, workspace:string, selection:unknown) {
@@ -24,14 +30,69 @@ export function startPending(store:Store, workspaceId:string, operationId:string
   const pending = store.sql.prepare("SELECT project_id FROM inclusions WHERE workspace_id=? AND state='pending'").all(workspaceId)
   for (const row of pending) {
     const projectId = String(row.project_id)
-    store.transaction(()=>{
+    const id = store.transaction(()=>{
       const claimed = store.sql.prepare("UPDATE inclusions SET state='Preparando' WHERE workspace_id=? AND project_id=? AND state='pending'").run(workspaceId,projectId)
       if (!claimed.changes) return
       const worktreeId = randomUUID()
       store.sql.prepare('INSERT INTO worktrees(id,workspace_id,project_id) VALUES(?,?,?)').run(worktreeId,workspaceId,projectId)
       store.append({operationId,target:{environmentId:store.environmentId,workspaceId,projectId,worktreeId}},'worktree.started',{})
+      return worktreeId
+    })
+    if (id) schedulePreparation(store,id,operationId)
+  }
+}
+
+const running = new WeakMap<Store,Set<string>>()
+function schedulePreparation(store:Store,id:string,operationId:string) {
+  let jobs = running.get(store)
+  if (!jobs) { jobs = new Set(); running.set(store,jobs) }
+  if (jobs.has(id)) return
+  jobs.add(id)
+  void prepare(store,id,operationId).finally(()=>jobs.delete(id))
+}
+
+async function prepare(store:Store,id:string,operationId:string) {
+  const row = store.sql.prepare(`SELECT w.*,i.reference,p.path AS clone FROM worktrees w
+    JOIN inclusions i USING(workspace_id,project_id) JOIN projects p ON p.id=w.project_id WHERE w.id=?`).get(id)!
+  const target = {environmentId:store.environmentId,workspaceId:String(row.workspace_id),projectId:String(row.project_id),worktreeId:id}
+  function setState(state:string,commit:string|null,local:string|null,error:string|null) {
+    if (!store.sql.isOpen) return
+    store.transaction(()=>{
+      store.sql.prepare('UPDATE worktrees SET commit_id=?,local_commit=?,error=? WHERE id=?').run(commit,local,error,id)
+      store.sql.prepare('UPDATE inclusions SET state=? WHERE workspace_id=? AND project_id=?').run(state,target.workspaceId,target.projectId)
+      store.append({target,operationId},'worktree.updated',{state})
     })
   }
+  let commit = row.commit_id ? String(row.commit_id) : null
+  try {
+    if (!commit) {
+      const base = await resolveBase(String(row.clone),String(row.reference),id)
+      if (!base.commit) { setState('AguardaEscolha',null,base.localCommit!,null); return }
+      commit = base.commit
+    }
+    setState('Preparando',commit,null,null)
+  } catch (err) { setState('Falhou',commit,null,err instanceof Error ? err.message : String(err)) }
+}
+
+export function retryPreparation(store:Store,req:Command) {
+  const result = store.once(req,()=>{
+    const workspace = textField(req.target.workspaceId,'Atividade')
+    const project = textField(req.target.projectId,'Projeto')
+    const row = store.sql.prepare(`SELECT w.*,i.state FROM worktrees w JOIN inclusions i USING(workspace_id,project_id)
+      WHERE w.workspace_id=? AND w.project_id=?`).get(workspace,project)
+    if (!row || !['AguardaEscolha','Falhou'].includes(String(row.state))) throw Error('Projeto fora do estado de nova tentativa')
+    if (req.action==='worktree.useLocal') {
+      if (row.state!=='AguardaEscolha' || !row.local_commit || row.local_commit!==req.payload.commit) throw Error('Commit diferente da escolha disponível')
+      store.sql.prepare('UPDATE worktrees SET commit_id=local_commit WHERE id=?').run(row.id)
+    }
+    store.sql.prepare('UPDATE worktrees SET error=NULL,local_commit=NULL WHERE id=?').run(row.id)
+    store.sql.prepare("UPDATE inclusions SET state='Preparando' WHERE workspace_id=? AND project_id=?").run(workspace,project)
+    store.append(req,'worktree.updated',{state:'Preparando'})
+    return {id:row.id}
+  })
+  const state = store.sql.prepare('SELECT i.state FROM worktrees w JOIN inclusions i USING(workspace_id,project_id) WHERE w.id=?').get(String(result.id))
+  if (state?.state==='Preparando') schedulePreparation(store,String(result.id),req.operationId)
+  return result
 }
 
 export function addProjects(store:Store,req:Command) {

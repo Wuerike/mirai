@@ -500,8 +500,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Usar um remoto Git temporário. Simular falha com e sem ref local e só usar o commit local exibido após escolha explícita.
-- [ ] Passa pelo menos um teste específico deste componente.
+- [x] Usar um remoto Git temporário. Simular falha com e sem ref local e só usar o commit local exibido após escolha explícita.
+- [x] Passa pelo menos um teste específico deste componente.
 
 ### T22: Criar checkout e branch de trabalho
 
