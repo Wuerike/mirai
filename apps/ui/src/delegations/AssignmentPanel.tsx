@@ -1,10 +1,11 @@
+import { useSessionProvider } from '../sessions/defaults'
 import { useState, type FormEvent } from 'react'
 import { command, isRecord, type Target } from '@mirai/contracts'
 import { ProviderPicker } from '../sessions/ProviderPicker'
 import type { Session } from '../navigation'
 
 export function NewAssignment({primary,tree,onOpen}:{primary:Target;tree?:{id:string;name:string};onOpen:(target:Target)=>void}) {
-  const [provider,setProvider]=useState('codex')
+  const [provider,setProvider]=useSessionProvider()
   const [open,setOpen]=useState(false),[title,setTitle]=useState(''),[instruction,setInstruction]=useState('')
   const [intent,setIntent]=useState('read'),[busy,setBusy]=useState(false),[error,setError]=useState('')
   async function submit(event:FormEvent) {
@@ -25,7 +26,7 @@ export function NewAssignment({primary,tree,onOpen}:{primary:Target;tree?:{id:st
     <button type="submit" disabled={busy || !title.trim() || !instruction.trim()}>Iniciar adicional</button>
     <button type="button" disabled={busy} onClick={()=>setOpen(false)}>Cancelar</button>
     {error && <p role="alert">{error}</p>}
-  </form> : <button type="button" onClick={()=>setOpen(true)}>Nova adicional · {where}</button>
+  </form> : <button type="button" onClick={()=>{setProvider(undefined);setOpen(true)}}>Nova adicional · {where}</button>
 }
 
 const labels:Record<string,string>={active:'Em andamento',blocked:'Aguarda decisão de edição',completed:'Concluída',cancelled:'Encerrada',declined:'Edição recusada'}

@@ -7,6 +7,7 @@ import { test, expect } from './fixture'
 
 async function openGlobal(page:Page,number:number) {
   await page.getByRole('button',{name:'Nova global',exact:true}).click()
+  await page.getByRole('dialog',{name:'Nova global'}).getByRole('button',{name:'Abrir conversa'}).click()
   await expect(page.getByRole('heading',{name:'Global '+number,exact:true})).toBeVisible()
 }
 async function send(page:Page,text:string) {

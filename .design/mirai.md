@@ -247,6 +247,7 @@ A primeira fatia usa uma pasta de teste. As três seguintes validam a experiênc
 
 | Pedido | Resultado |
 |---|---|
+| Selecionar **Nova global** na sidebar. | Um único diálogo abre com ambiente e provedor definidos em **Configurações**. A pessoa pode trocá-los para esta conversa. **Abrir conversa** cria a sessão, e **Cancelar** preserva os padrões e o histórico. |
 | Abrir outra global enquanto uma conversa está em andamento. | A nova conversa tem histórico próprio e visão de todos os workspaces. |
 | “Investigue a falha no checkout com API e app em main.” | O novo workspace abre na principal. Ela recebe a tarefa, o contexto relevante da discussão e os repos e referências escolhidos. |
 | “Crie um workspace com API e app.” | A principal abre na raiz, disponível para a primeira instrução. |

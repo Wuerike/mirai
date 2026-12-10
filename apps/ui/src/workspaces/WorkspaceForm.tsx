@@ -1,3 +1,4 @@
+import { useSessionProvider } from '../sessions/defaults'
 import { Icon } from '../Icon'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { command, type Event, type Target } from '@mirai/contracts'
@@ -27,11 +28,29 @@ export function projectActivities(events:Event[]) {
   return [...activities.values()]
 }
 
-export function WorkspaceForm({environmentId, activities, onOpen}: {environmentId:string;activities:Activity[];onOpen:(t:Target)=>void}) {
+interface WorkspaceFormProps {
+  environmentId: string
+  environments: {id: string; label: string}[]
+  onEnvironment: (id: string) => void
+  activities: Activity[]
+  onOpen: (target: Target) => void
+}
+
+export function WorkspaceForm(props: WorkspaceFormProps) {
+  const [title, setTitle] = useState('')
+  const [provider, setProvider] = useSessionProvider()
+  const focusEnvironment = useRef(false)
+  return <ActivityForm key={props.environmentId} {...props} title={title} setTitle={setTitle}
+    provider={provider} setProvider={setProvider} focusEnvironment={focusEnvironment}/>
+}
+
+function ActivityForm({environmentId, environments, onEnvironment, activities, onOpen, title, setTitle, provider, setProvider, focusEnvironment}: WorkspaceFormProps & {
+  title: string; setTitle: (title: string) => void
+  provider: string; setProvider: (provider: string) => void
+  focusEnvironment: {current: boolean}
+}) {
   const {catalog,error,setError} = useCatalog(environmentId)
-  const [provider,setProvider]=useState('codex')
   const [selection,setSelection] = useState<Selection[]>([])
-  const [title,setTitle] = useState('')
   const [preview,setPreview] = useState({title:'',path:''})
   const [busy,setBusy] = useState(false)
   const previous = useRef<{key:string;id:string} | undefined>(undefined)
@@ -67,7 +86,16 @@ export function WorkspaceForm({environmentId, activities, onOpen}: {environmentI
     {activities.length>0 && <label>Partir de atividade<select disabled={busy} value="" onChange={e=>void source(e.target.value)}>
       <option value="">Escolher atividade</option>{activities.map(a=><option key={a.id} value={a.id}>{a.title}</option>)}
     </select></label>}
-    <ProviderPicker label="Provedor da principal" value={provider} onChange={setProvider}/>
+    <div className="activity-session-fields">
+      <ProviderPicker label="Provedor da principal" value={provider} onChange={setProvider}/>
+      {environments.length > 1 && <label>Ambiente<select value={environmentId} disabled={busy}
+        ref={element => {
+          if (element && focusEnvironment.current) { element.focus(); focusEnvironment.current = false }
+        }}
+        onChange={e => { focusEnvironment.current = true; onEnvironment(e.target.value) }}>
+        {environments.map(env => <option key={env.id} value={env.id}>{env.label}</option>)}
+      </select></label>}
+    </div>
     <ProjectPicker environmentId={environmentId} catalog={catalog} selection={selection} change={setSelection} onError={setError}/>
     <button type="submit" disabled={busy || !title.trim() || preview.title !== title}>Criar atividade</button>
     {error && <p role="alert">{error}</p>}

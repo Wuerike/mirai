@@ -56,10 +56,6 @@ code, pre { font-family: var(--mono); }
 .nav-empty { color: var(--muted); font-size: 13px; padding: 4px 11px; }
 .sidebar nav [aria-current=page],.sidebar nav .active-workspace { background: var(--selected); color: #d5f1e0; }
 .sidebar nav button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.global-controls { margin: 0 7px 6px; }
-.global-controls label { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
-.global-controls select { width: auto; max-width: 50%; min-height: 28px; padding: 2px 4px; }
-.global-controls button { margin-top: 4px; }
 .workspace-bar,.explorer-heading { display: flex; align-items: center; gap: 10px; font-size: 13px; }
 .workspace-bar { grid-area: bar; padding: 0 18px; min-width: 0; border-bottom: 1px solid var(--line); background: #181b1e; color: var(--muted); }
 .workspace-bar strong { font-weight: 550; color: var(--text); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -95,6 +91,7 @@ button[type=submit]:hover:not(:disabled) { background: #c0e7d0; }
 .open-chat { width: min(380px,100%); min-width: min(340px,65vw); margin-top: 24px; display: grid; gap: 16px; }
 .management { width: min(100%,840px); padding: clamp(24px,4vw,60px); }
 .management form { display: grid; gap: 16px; margin: 24px 0; }
+.activity-session-fields { display: grid; gap: 12px; width: min(100%, 320px); }
 .management form h3 { font-size: 17px; }
 fieldset { min-width: 0; margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: 6px; }
 legend { color: var(--muted); padding: 0 5px; font-size: 12px; }
@@ -227,3 +224,12 @@ legend { color: var(--muted); padding: 0 5px; font-size: 12px; }
   .catalog-layout { grid-template-columns: 1fr; }
   .catalog-groups { border-left: 0; border-top: 1px solid var(--line); padding: 20px 0 0; }
 }
+
+.settings-link { flex-shrink: 0; margin: auto 12px 12px; justify-content: flex-start; color: var(--muted); background: transparent; border-color: transparent; }
+.session-dialog { width: min(390px,calc(100vw - 32px)); max-height: 88dvh; overflow: auto; padding: 22px; color: var(--text); background: var(--raised); border: 1px solid #4a5056; border-radius: 10px; }
+.session-dialog::backdrop { background: #050609aa; }
+.session-dialog h2 { font-size: 20px; }
+.session-dialog > p { color: var(--muted); margin: 4px 0 18px; }
+.session-dialog fieldset { display: grid; gap: 14px; border: 0; padding: 0; }
+.session-dialog footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+.session-dialog form > p { margin-top: 10px; }

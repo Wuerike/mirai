@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { SessionDefaultsContext, useSessionProvider } from '../sessions/defaults'
+import { useContext, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { command, isRecord, type Event, type Target } from '@mirai/contracts'
 import { ProviderPicker, providerLabel } from '../sessions/ProviderPicker'
 import { Icon } from '../Icon'
@@ -74,13 +75,14 @@ export function Conversation({ session, connected, archived, previousMessages }:
 export function OpenChat({ environments, onOpen }: {
   environments: {id:string; label:string; connected?:boolean}[]; onOpen: (target: Target) => void
 }) {
-  const [provider,setProvider]=useState('codex')
+  const [provider,setProvider]=useSessionProvider()
   const [directory, setDirectory] = useState('')
-  const [environment, choose] = useState('')
+  const defaults = useContext(SessionDefaultsContext)
+  const [environment, choose] = useState<string>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const available = environments.filter(env => env.connected)
-  const selected = available.find(env => env.id === environment) ?? available[0]
+  const selected = available.find(env => env.id === (environment ?? defaults.environmentId)) ?? available[0]
   async function open(event: FormEvent) {
     event.preventDefault()
     if (!selected || busy) return

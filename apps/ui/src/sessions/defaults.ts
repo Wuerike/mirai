@@ -1,0 +1,26 @@
+import { createContext, useContext, useState } from 'react'
+
+export interface SessionDefaults { provider: string; environmentId: string }
+const initialDefaults: SessionDefaults = {provider: 'codex', environmentId: ''}
+const storageKey = 'mirai.sessionDefaults.v1'
+export const SessionDefaultsContext = createContext(initialDefaults)
+
+export function readSessionDefaults(): SessionDefaults {
+  try {
+    const value = JSON.parse(localStorage.getItem(storageKey) ?? 'null')
+    return {
+      provider: value?.provider === 'claude' ? 'claude' : 'codex',
+      environmentId: typeof value?.environmentId === 'string' ? value.environmentId : '',
+    }
+  } catch { return initialDefaults }
+}
+
+export function storeSessionDefaults(defaults: SessionDefaults) {
+  localStorage.setItem(storageKey, JSON.stringify(defaults))
+}
+
+export function useSessionProvider() {
+  const defaults = useContext(SessionDefaultsContext)
+  const [override, setOverride] = useState<string>()
+  return [override ?? defaults.provider, setOverride] as const
+}

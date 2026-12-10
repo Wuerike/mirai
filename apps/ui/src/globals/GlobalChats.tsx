@@ -1,26 +1,15 @@
 import { Icon } from '../Icon'
-import { useEffect, useRef, useState } from 'react'
-import { command, type Event, type Target } from '@mirai/contracts'
-import { ProviderPicker } from '../sessions/ProviderPicker'
+import { useEffect, useRef } from 'react'
+import type { Event, Target } from '@mirai/contracts'
 import type { Session } from '../navigation'
 
-export function GlobalChats({environments,sessions,current,onOpen}: {
-  environments:{id:string;label:string}[];sessions:Session[];current?:string;onOpen:(target:Target)=>void
+export function GlobalChats({environments,sessions,current,onOpen,onCreate}: {
+  environments:{id:string;label:string;connected?:boolean}[];sessions:Session[];current?:string;onOpen:(target:Target)=>void;onCreate:()=>void
 }) {
-  const [provider,setProvider]=useState('codex')
-  const [busy,setBusy]=useState(false), [error,setError]=useState('')
-  async function open(environmentId:string) {
-    setBusy(true);setError('')
-    try { const result=await window.mirai!.command(command('global.open',{environmentId},{provider}));onOpen(result.target as Target) }
-    catch(err){setError(String(err))} finally{setBusy(false)}
-  }
   return <section className="nav-group globals" aria-label="Conversas globais"><h2>Globais</h2>
-    <div className="global-controls"><ProviderPicker label="Provedor da nova global" value={provider} onChange={setProvider}/>
-    {environments.map(env=><button type="button" key={env.id} disabled={busy} onClick={()=>void open(env.id)}>
-      <Icon name="add"/>Nova global{environments.length>1 ? ' · '+env.label : ''}</button>)}</div>
+    <button type="button" aria-haspopup="dialog" disabled={!environments.some(env=>env.connected)} onClick={onCreate}><Icon name="add"/>Nova global</button>
     {sessions.map(s=><button type="button" key={s.key} aria-current={current===s.key ? 'page' : undefined}
-      onClick={()=>onOpen(s.target)}><Icon name="globe"/>{s.title}{environments.length>1 ? ' · '+s.target.environmentId : ''}</button>)}
-    {error && <p role="alert">{error}</p>}
+      onClick={()=>onOpen(s.target)}><Icon name="globe"/>{s.title}{environments.length>1 ? ' · '+(environments.find(env=>env.id===s.target.environmentId)?.label ?? s.target.environmentId) : ''}</button>)}
   </section>
 }
 

@@ -77,6 +77,7 @@ async function run() {
       await invoke('project.save',envTarget,{name,path:clone,reference:'origin/main'})
     }
     await page.getByRole('button',{name:'Nova global',exact:true}).click()
+    await page.getByRole('dialog',{name:'Nova global'}).getByRole('button',{name:'Abrir conversa'}).click()
     await page.getByRole('heading',{name:'Global 1',exact:true}).waitFor()
     await send('Use apenas ferramentas Mirai. Consulte mirai_catalog. Crie UMA atividade chamada Ensaio usando API, Web e Jobs em origin/main. Passe à principal o objetivo "Confirme o início do ensaio e aguarde minhas instruções" e o contexto "Três apps temporários".')
     const global=await event(e=>e.kind==='global.created','criação pela global'),main=global.payload.destination as Target

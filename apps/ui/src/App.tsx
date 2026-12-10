@@ -12,9 +12,13 @@ import { AssignmentPanel, AssignmentSummary } from './delegations/AssignmentPane
 import { GlobalChats, GlobalActivity } from './globals/GlobalChats'
 import { ArchivePanel } from './lifecycle/ArchivePanel'
 import { Icon } from './Icon'
+import { SessionDefaultsContext, readSessionDefaults } from './sessions/defaults'
+import { SessionDialog } from './sessions/SessionDialog'
 import './app.css'
 
 export function App() {
+  const [defaults, setDefaults] = useState(readSessionDefaults)
+  const [sessionDialog, setSessionDialog] = useState<'settings'|'global'>()
   const [compact, setCompact] = useState(() => window.innerWidth <= 1040)
   const [drawer, setDrawer] = useState<'navigation'|'explorer'>()
   const [explorerPinned, setExplorerPinned] = useState(true)
@@ -65,7 +69,7 @@ export function App() {
   const waiting = loading || environments.some(env => env.connected === undefined)
   const currentEnv = environments.find(env => env.id === current?.target.environmentId)
   function openPanel(value:'catalog'|'activity') {
-    setEnvironment(currentEnv?.id ?? available[0]?.id ?? '')
+    setEnvironment(value === 'activity' ? defaults.environmentId || currentEnv?.id || '' : currentEnv?.id ?? '')
     setDrawer(undefined);setPanel(value)
   }
   const uncertain = new Map<string, Event>()
@@ -91,7 +95,7 @@ export function App() {
     if (compact) setDrawer(drawer === 'explorer' ? undefined : 'explorer')
     else setExplorerPinned(!explorerPinned)
   }
-  return <div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')}>
+  return <SessionDefaultsContext.Provider value={defaults}><div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')}>
     <aside className="sidebar" id="workspace-navigation" inert={compact && drawer==='explorer'} aria-label="Navegação">
       <header className="brand"><span className="brand-mark" aria-hidden="true" /><h1>Mirai</h1></header>
       <nav aria-label="Conversas">
@@ -111,8 +115,9 @@ export function App() {
         </button><AssignmentSummary session={session}/></div>)}</section>}
         {sessions.length > 0 && <button type="button" onClick={() => {setDrawer(undefined); setPanel(undefined); setOpening(true)}}><Icon name="add"/>Abrir outra conversa</button>}
         {reviews.map(event => <button type="button" key={event.operationId} onClick={() => openReview(event)}>Conferir na principal</button>)}
-        <GlobalChats environments={available} sessions={sessions.filter(s=>s.role==='global')} current={showSession || undefined} onOpen={navigate}/>
+        <GlobalChats onCreate={()=>setSessionDialog('global')} environments={environments} sessions={sessions.filter(s=>s.role==='global')} current={showSession || undefined} onOpen={navigate}/>
       </nav>
+      <button className="settings-link" type="button" aria-haspopup="dialog" onClick={()=>setSessionDialog('settings')}><Icon name="settings"/>Configurações</button>
     </aside>
     <header className="workspace-bar">
       <button type="button" className="nav-toggle icon-button" aria-label="Navegação" aria-expanded={drawer==='navigation'} aria-controls="workspace-navigation" onClick={()=>setDrawer(drawer==='navigation'?undefined:'navigation')}><Icon name="menu"/></button>
@@ -123,10 +128,10 @@ export function App() {
     </header>
     <main id="workspace-main" inert={compact && !!drawer} className={showChat ? 'chat-view' : undefined}>
       {panel && chosen ? <>
-        {available.length > 1 && <label>Ambiente<select value={chosen.id} onChange={e => setEnvironment(e.target.value)}>
+        {panel === 'catalog' && available.length > 1 && <label>Ambiente<select value={chosen.id} onChange={e => setEnvironment(e.target.value)}>
           {available.map(env => <option key={env.id} value={env.id}>{env.label}</option>)}</select></label>}
         {panel === 'catalog' ? <Catalog key={chosen.id} environmentId={chosen.id} label={chosen.label}/> :
-          <WorkspaceForm key={chosen.id} environmentId={chosen.id} activities={activities.filter(a=>a.target.environmentId===chosen.id)}
+          <WorkspaceForm environmentId={chosen.id} environments={available} onEnvironment={setEnvironment} activities={activities.filter(a=>a.target.environmentId===chosen.id)}
             onOpen={navigate}/>}
       </> : activeDocument && !opening ? (activeDocument.kind === 'file' ? <FileView key={JSON.stringify(activeDocument)} file={activeDocument}/> :
         <Tools key={JSON.stringify(activeDocument)} item={activeDocument}/>) : current && !opening ? <>
@@ -169,5 +174,7 @@ export function App() {
       <span className={'status-dot' + (env.connected ? ' online' : '')} /><strong>{env.label}</strong>
       <span>{env.connected === undefined ? 'Conectando' : env.connected ? 'Conectado' : 'Desconectado'}</span>
     </div>) : <span>{loading ? 'Conectando…' : 'Sem conexão'}</span>}</footer>
-  </div>
+    {sessionDialog && <SessionDialog key={sessionDialog} environments={environments} close={()=>setSessionDialog(undefined)}
+      action={sessionDialog==='settings' ? {kind:'settings',onSave:setDefaults} : {kind:'global',onOpen:navigate}}/>}
+  </div></SessionDefaultsContext.Provider>
 }
