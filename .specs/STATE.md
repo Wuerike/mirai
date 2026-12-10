@@ -28,7 +28,7 @@
 ## Handoff
 
 - **Feature**: .specs/features/area-de-trabalho
-- **Phase / Task**: Phase 2, T7–T11
-- **Completed**: T1–T6. Codex autenticado criou, releu e alterou o CSV após reinício do serviço. O usuário escolheu validar o percurso real apenas no Codex.
-- **Next step**: Implementar abas, rascunhos e cabeçalho.
+- **Completed**: T1–T27 e correções dos dez achados do revisor. O ensaio autenticado usa o Codex por escolha do usuário.
+- **Visual review**: O revisor independente conferiu as cinco trilhas. A comparação das telas inteiras aponta diferenças de recorte, moldura e navegação responsiva. O usuário recebeu uma pergunta sobre o comportamento da lateral nas janelas de 649 e 701 px.
+- **Next step**: Concluir a decisão visual e rever os estados afetados.
 - **Branch**: master
