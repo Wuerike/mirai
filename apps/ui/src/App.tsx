@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { projectSessions, sessionKey, useEnvironments } from './navigation'
 import { DeliveryReview } from './chat/DeliveryReview'
 import { Conversation, OpenChat } from './chat/Conversation'
+import { Home } from './Home'
 import { command, tabKey, type WorkspaceTab, type Event, type Target } from '@mirai/contracts'
 import { Catalog } from './projects/Catalog'
 import { ActivityButton } from './workspaces/ActivityButton'
@@ -55,15 +56,17 @@ export function App() {
   const [opening, setOpening] = useState(false)
   const [template,setTemplate]=useState<Activity>()
   const [panel, setPanel] = useState<'catalog'|'activity'>()
+  const [home, setHome] = useState(false)
   const chosen = environments.find(env => env.connected)
   const sessions = useMemo(() => environments.flatMap(env => projectSessions(env.events)), [environments])
   const restored = useMemo(()=>environments.flatMap(env=>env.events.filter(e=>e.kind==='navigation.selected'))
     .sort((a,b)=>Number(b.payload.time)-Number(a.payload.time) || b.sequence-a.sequence)[0],[environments])
-  const source = sessions.find(session => session.key === (selected ?? (restored && sessionKey(restored.target)))) ?? sessions[0]
+  const wanted = selected ?? (home ? undefined : restored && sessionKey(restored.target))
+  const source = sessions.find(session => session.key === wanted)
   function navigate(target:Target, visit=false) {
     if((activities.some(a=>a.id===target.workspaceId && a.target.environmentId===target.environmentId) || !target.workspaceId) && !visit)
       void update(target,{open:{kind:'session',target}})
-    setDrawer(undefined);setReview(undefined);select(sessionKey(target));setPanel(undefined);setOpening(false)
+    setDrawer(undefined);setReview(undefined);select(sessionKey(target));setPanel(undefined);setOpening(false);setHome(false)
     if (target.conversationId) void window.mirai!.command(command('navigation.select',target)).catch(err=>console.error(String(err)))
   }
   const activities = useMemo(()=>environments.flatMap(env=>projectActivities(env.events)),[environments])
@@ -98,6 +101,9 @@ export function App() {
     setTemplate(origin)
     setDrawer(undefined);setPanel(value)
   }
+  function goHome() {
+    setDrawer(undefined);setPanel(undefined);setOpening(false);setReview(undefined);select(undefined);setHome(true)
+  }
   const uncertain = new Map<string, Event>()
   for (const env of environments) for (const event of env.events) {
     if (!event.kind.startsWith('delivery.')) continue
@@ -123,7 +129,7 @@ export function App() {
   }
   return <SessionDefaultsContext.Provider value={defaults}><div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')}>
     <aside className="sidebar" id="workspace-navigation" inert={compact && drawer==='explorer'} aria-label="Navegação">
-      <header className="brand"><span className="brand-mark" aria-hidden="true" /><h1>Mirai</h1></header>
+      <header className="brand"><button type="button" className="brand-link" onClick={goHome}><span className="brand-mark" aria-hidden="true" /><h1>Mirai</h1></button></header>
       <nav aria-label="Conversas">
         <div className="nav-actions">
           <button type="button" className="new-activity" aria-current={panel==='activity' ? 'page' : undefined} disabled={!connected} onClick={() => openPanel('activity')}><Icon name="add"/>Nova atividade</button>
@@ -157,7 +163,7 @@ export function App() {
         {panel ? <h2>{panel==='catalog' ? 'Projetos' : 'Nova atividade'}</h2> :
           opening ? <strong>Abrir conversa</strong> : <>
             {activity && <><span>Atividades</span><WorkspaceDetails key={sessionKey(activity.target)} activity={activity}/></>}
-            {!noTab && <h2>{activeDocument ? tabTitle(activeDocument,sessions) : current?.title ?? 'Workspace'}</h2>}
+            {!noTab && <h2>{activeDocument ? tabTitle(activeDocument,sessions) : current?.title ?? 'Início'}</h2>}
           </>}
       </nav>
       {exploring && <button type="button" className="explorer-toggle" aria-expanded={explorerVisible} aria-controls="workspace-explorer" onClick={toggleExplorer}><Icon name="panel"/>Explorador</button>}
@@ -184,9 +190,10 @@ export function App() {
           previousMessages={activity?.archived && current.previous ? currentEnv?.events.filter(e=>e.kind==='chat.message' &&
             e.target.sessionId===current.target.sessionId && e.target.conversationId!==current.target.conversationId) : undefined} />}
         {current.cwd && <details className="resource-location" key={"location-"+current.key}><summary>Local da sessão</summary><code className="path">{current.cwd}</code></details>}
-      </> : <section className="empty-state">
+      </> : connected && !opening ? <Home onActivity={()=>openPanel('activity')} onProjects={()=>openPanel('catalog')}
+        onFolder={()=>{setDrawer(undefined);setPanel(undefined);setOpening(true)}}/> : <section className="empty-state">
         <div className="empty-intro"><Icon name="terminal"/>
-        <h2>{waiting ? 'Conectando…' : connected ? opening ? 'Abrir conversa' : 'Nenhuma conversa' : 'Serviço desconectado'}</h2>
+        <h2>{waiting ? 'Conectando…' : connected ? 'Abrir conversa' : 'Serviço desconectado'}</h2>
         {connected && <p>Abra uma pasta para iniciar uma conversa com o agente de sua escolha.</p>}</div>
         {connected && <OpenChat environments={environments} onOpen={navigate} />}
       </section>}
