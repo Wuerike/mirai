@@ -221,8 +221,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Rejeitar comandos inválidos, versões incompatíveis e respostas que não correspondam à operação e ao ambiente.
-- [ ] Passa pelo menos um teste específico deste componente.
+- [x] Rejeitar comandos inválidos, versões incompatíveis e respostas que não correspondam à operação e ao ambiente.
+- [x] Passa pelo menos um teste específico deste componente.
 
 ### T3: Persistir eventos e destinos
 

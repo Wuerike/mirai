@@ -1,0 +1,68 @@
+export const PROTOCOL_VERSION = 1 as const
+
+export type Data = Record<string, unknown>
+const targetKeys = ['environmentId', 'workspaceId', 'sessionId', 'conversationId', 'turnId', 'delegationId', 'projectId', 'worktreeId'] as const
+export type Target = { environmentId: string } & Partial<Record<(typeof targetKeys)[number], string>>
+
+export interface Command {
+  version: typeof PROTOCOL_VERSION
+  operationId: string
+  target: Target
+  action: string
+  payload: Data
+}
+export interface Event {
+  sequence: number
+  operationId: string
+  target: Target
+  kind: string
+  payload: Data
+}
+export type Reply = Pick<Command, 'version' | 'operationId' | 'target'> &
+  ({ ok: true; result: Data } | { ok: false; error: string })
+
+export function isRecord(value: unknown): value is Data {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+function isId(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= 256 && !/[\r\n]/.test(value)
+}
+export function isTarget(value: unknown): value is Target {
+  return isRecord(value) && isId(value.environmentId) &&
+    Object.entries(value).every(([key, id]) => targetKeys.some(field => field === key) && isId(id))
+}
+function isAction(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)+$/.test(value)
+}
+export function command(action: string, target: Target, payload: Data = {}, operationId: string = crypto.randomUUID()): Command {
+  return parseCommand({ version: PROTOCOL_VERSION, operationId, action, target, payload })
+}
+export function parseCommand(input: unknown): Command {
+  if (!isRecord(input) || input.version !== PROTOCOL_VERSION || !isId(input.operationId) ||
+    !isTarget(input.target) || !isAction(input.action) || !isRecord(input.payload)) throw new Error('Comando inválido ou versão incompatível')
+  return { version: PROTOCOL_VERSION, operationId: input.operationId, target: input.target, action: input.action, payload: input.payload }
+}
+function correlation(request: Command) {
+  return { version: PROTOCOL_VERSION, operationId: request.operationId, target: request.target }
+}
+export function success(request: Command, result: Data): Reply {
+  return { ...correlation(request), ok: true, result }
+}
+export function failure(request: Command, error: string): Reply {
+  return { ...correlation(request), ok: false, error }
+}
+export function parseReply(value: unknown, request: Command): Reply {
+  if (!isRecord(value) || value.version !== PROTOCOL_VERSION || value.operationId !== request.operationId || !isTarget(value.target))
+    throw new Error('Resposta incompatível com a operação')
+  const target = value.target
+  if (targetKeys.some(key => target[key] !== request.target[key])) throw new Error('Destino da resposta incompatível')
+  if (value.ok === true && isRecord(value.result)) return success(request, value.result)
+  if (value.ok === false && typeof value.error === 'string') return failure(request, value.error)
+  throw new Error('Resposta inválida')
+}
+export function parseEvent(input: unknown): Event {
+  if (!isRecord(input) || typeof input.sequence !== 'number' || !Number.isSafeInteger(input.sequence) || input.sequence < 1 ||
+      !isId(input.operationId) || !isTarget(input.target) || !isAction(input.kind) || !isRecord(input.payload))
+    throw new Error('Evento inválido')
+  return { sequence: input.sequence, operationId: input.operationId, target: input.target, kind: input.kind, payload: input.payload }
+}
