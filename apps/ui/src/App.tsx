@@ -72,7 +72,7 @@ export function App() {
         {activity && !panel && !opening && <ArchivePanel key={"archive-"+sessionKey(activity.target)} activity={activity}
           revision={currentEnv?.events.findLast(e=>e.target.workspaceId===activity.id && e.kind==='memory.updated')?.sequence ?? 0}/>}
         <h2>Conversas</h2>
-        {visibleSessions.filter(s=>s.role!=='global').map(session => <div key={session.key}><button type="button" 
+        {visibleSessions.filter(s=>s.role!=='global').map(session => <div key={session.key}><button type="button"
           aria-current={!activeDocument && session.key === current?.key ? 'page' : undefined}
           onClick={() => navigate(session.target)}>
           <span className="session-mark" aria-hidden="true" />{session.title}

@@ -76,4 +76,3 @@ export function Catalog({environmentId,label}: {environmentId:string; label:stri
     {error && <p role="alert">{error}</p>}
   </section>
 }
-
