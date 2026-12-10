@@ -7,7 +7,9 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/DEBIAN" "$stage/opt/mirai" "$stage/usr/share/applications" "$stage/usr/bin"
 cp -a "$product/." "$stage/opt/mirai/"
-chmod -R go-w "$stage/opt/mirai"
+# mktemp -d is 0700 and cp -a copies the product dir mode; installed dirs must be world-readable
+chmod 755 "$stage"
+chmod -R go-w,a+rX "$stage/opt/mirai"
 chmod 4755 "$stage/opt/mirai/chrome-sandbox"
 ln -s /opt/mirai/Mirai "$stage/usr/bin/mirai"
 cat > "$stage/usr/share/applications/dev.mirai.desktop" <<'DESKTOP'
