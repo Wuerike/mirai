@@ -514,8 +514,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Duas atividades com a mesma base produzem branches e caminhos distintos. Comparar HEAD, índice e arquivos de um clone sujo antes e depois.
-- [ ] Passam pelo menos 2 testes específicos deste componente, incluindo TREE-03, TREE-04.
+- [x] Duas atividades com a mesma base produzem branches e caminhos distintos. Comparar HEAD, índice e arquivos de um clone sujo antes e depois.
+- [x] Passam pelo menos 2 testes específicos deste componente, incluindo TREE-03, TREE-04.
 
 ### T23: Aplicar o manifesto de arquivos locais
 

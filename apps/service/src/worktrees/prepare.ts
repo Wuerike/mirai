@@ -3,6 +3,7 @@ import { isRecord, type Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { textField } from '../sessions/delegate'
 
+import { createCheckout, checkoutLocation } from './checkout'
 import { resolveBase } from './resolveBase'
 
 export function initWorktrees(store:Store) {
@@ -11,7 +12,7 @@ export function initWorktrees(store:Store) {
     UNIQUE(workspace_id,project_id), FOREIGN KEY(workspace_id,project_id) REFERENCES inclusions
   )`)
   const columns = new Set(store.sql.prepare('PRAGMA table_info(worktrees)').all().map(c=>c.name))
-  for (const name of ['commit_id','local_commit','error']) {
+  for (const name of ['commit_id','local_commit','error','path','branch']) {
     if (!columns.has(name)) store.sql.exec('ALTER TABLE worktrees ADD COLUMN '+name+' TEXT')
   }
 }
@@ -52,8 +53,8 @@ function schedulePreparation(store:Store,id:string,operationId:string) {
 }
 
 async function prepare(store:Store,id:string,operationId:string) {
-  const row = store.sql.prepare(`SELECT w.*,i.reference,p.path AS clone FROM worktrees w
-    JOIN inclusions i USING(workspace_id,project_id) JOIN projects p ON p.id=w.project_id WHERE w.id=?`).get(id)!
+  const row = store.sql.prepare(`SELECT w.*,i.reference,p.path AS clone,p.name,a.path AS workspace_path FROM worktrees w
+    JOIN inclusions i USING(workspace_id,project_id) JOIN projects p ON p.id=w.project_id JOIN workspaces a ON a.id=w.workspace_id WHERE w.id=?`).get(id)!
   const target = {environmentId:store.environmentId,workspaceId:String(row.workspace_id),projectId:String(row.project_id),worktreeId:id}
   function setState(state:string,commit:string|null,local:string|null,error:string|null) {
     if (!store.sql.isOpen) return
@@ -70,7 +71,13 @@ async function prepare(store:Store,id:string,operationId:string) {
       if (!base.commit) { setState('AguardaEscolha',null,base.localCommit!,null); return }
       commit = base.commit
     }
+    if (!store.sql.isOpen) return
     setState('Preparando',commit,null,null)
+    const workspace = String(row.workspace_path)
+    const location = row.path ? {path:String(row.path),branch:String(row.branch)} : checkoutLocation(workspace,String(row.name),id)
+    store.sql.prepare('UPDATE worktrees SET path=?,branch=? WHERE id=?').run(location.path,location.branch,id)
+    await createCheckout(String(row.clone),workspace,location.path,location.branch,commit)
+    if (store.sql.isOpen) store.append({target,operationId},'worktree.checkout',location)
   } catch (err) { setState('Falhou',commit,null,err instanceof Error ? err.message : String(err)) }
 }
 

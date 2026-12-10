@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, renameSync } from 'node:fs'
+import { mkdtempSync, rmSync, renameSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -93,5 +93,57 @@ test('resolve o remoto atualizado e fixa o commit local somente após escolha ex
     git(join(f.dir,'Ausente'),'remote','add','origin',join(f.dir,'moved.git'))
     await dispatch(f.store,command('worktree.retry',{...activity,projectId:missing.projectId}))
     await expect.poll(()=>f.row(activity,missing.projectId).commit_id).toBe(git(producer,'rev-parse','HEAD'))
+  } finally { f.close() }
+})
+
+function publish(dir:string,clone:string) {
+  git(clone,'add','.')
+  git(clone,'commit','-q','--allow-empty','-m','base')
+  const bare = clone+'.git'
+  git(dir,'clone','-q','--bare',clone,bare)
+  git(clone,'remote','add','origin',bare)
+  return git(clone,'rev-parse','HEAD')
+}
+
+test('TREE-03 cria nova branch no commit remoto resolvido',async()=>{
+  const f = fixture()
+  try {
+    const project = await f.project('API')
+    const clone = join(f.dir,'API'), base = publish(f.dir,clone)
+    const activities = await Promise.all([f.create([project],'A'),f.create([project],'B')])
+    await expect.poll(()=>f.store.events(0).filter(e=>e.kind==='worktree.checkout').length).toBe(2)
+    const rows = activities.map(a=>f.row(a,project.projectId))
+    expect(new Set(rows.map(r=>r.branch)).size).toBe(2)
+    expect(new Set(rows.map(r=>r.path)).size).toBe(2)
+    for (const [i,r] of rows.entries()) {
+      expect(String(r.path).startsWith(join(f.dir,'activities',i===0?'a':'b','worktrees')+'/')).toBe(true)
+      expect(git(String(r.path),'rev-parse','HEAD')).toBe(base)
+      expect(git(String(r.path),'branch','--show-current')).toBe(r.branch)
+      expect(r.branch).not.toBe('main')
+      expect(r.commit_id).toBe(base)
+    }
+    expect(git(clone,'worktree','list','--porcelain').match(/^worktree /gm)).toHaveLength(3)
+  } finally { f.close() }
+})
+
+test('TREE-04 preserva índice arquivos e branch do clone',async()=>{
+  const f = fixture()
+  try {
+    const project = await f.project('Site'), clone = join(f.dir,'Site')
+    writeFileSync(join(clone,'site.txt'),'base')
+    const base = publish(f.dir,clone)
+    git(clone,'switch','-q','-c','edicoes')
+    writeFileSync(join(clone,'site.txt'),'index'); git(clone,'add','site.txt')
+    writeFileSync(join(clone,'site.txt'),'arquivo')
+    writeFileSync(join(clone,'rascunho'),'não rastreado')
+    const index = readFileSync(join(clone,'.git','index'))
+    const activity = await f.create([project])
+    await expect.poll(()=>f.store.events(0).filter(e=>e.kind==='worktree.checkout').length).toBe(1)
+    expect(readFileSync(join(clone,'.git','index'))).toEqual(index)
+    expect(git(clone,'branch','--show-current')).toBe('edicoes')
+    expect(git(clone,'rev-parse','HEAD')).toBe(base)
+    expect(readFileSync(join(clone,'site.txt'),'utf8')).toBe('arquivo')
+    expect(readFileSync(join(clone,'rascunho'),'utf8')).toBe('não rastreado')
+    expect(readFileSync(join(String(f.row(activity,project.projectId).path),'site.txt'),'utf8')).toBe('base')
   } finally { f.close() }
 })
