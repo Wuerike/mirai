@@ -28,9 +28,17 @@ export function App() {
   }, [])
   useEffect(() => {
     if (!drawer) return
-    function dismiss(event: KeyboardEvent) { if (event.key === 'Escape') setDrawer(undefined) }
+    const opener = window.document.activeElement
+    const container = window.document.getElementById(drawer === 'navigation' ? 'workspace-navigation' : 'workspace-explorer')
+    container?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
+    function dismiss(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !window.document.querySelector('dialog[open]')) setDrawer(undefined)
+    }
     window.addEventListener('keydown', dismiss)
-    return () => window.removeEventListener('keydown', dismiss)
+    return () => {
+      window.removeEventListener('keydown', dismiss)
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
+    }
   }, [drawer])
   const { environments, loading } = useEnvironments()
   const [review,setReview] = useState<{sequence:number;approved:Target}>()
@@ -84,7 +92,7 @@ export function App() {
     else setExplorerPinned(!explorerPinned)
   }
   return <div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')}>
-    <aside className="sidebar" id="workspace-navigation" aria-label="Navegação">
+    <aside className="sidebar" id="workspace-navigation" inert={compact && drawer==='explorer'} aria-label="Navegação">
       <header className="brand"><span className="brand-mark" aria-hidden="true" /><h1>Mirai</h1></header>
       <nav aria-label="Conversas">
         <div className="nav-actions">
@@ -113,7 +121,7 @@ export function App() {
       <strong>{panel==='catalog'?'Projetos e grupos':panel==='activity'?'Nova atividade':opening?'Abrir conversa':(activity ? 'Atividades' : current?.title ?? 'Workspace')}</strong>
       {exploring && <button type="button" className="explorer-toggle" aria-expanded={explorerVisible} aria-controls="workspace-explorer" onClick={toggleExplorer}><Icon name="panel"/>Explorador</button>}
     </header>
-    <main id="workspace-main" className={showChat ? 'chat-view' : undefined}>
+    <main id="workspace-main" inert={compact && !!drawer} className={showChat ? 'chat-view' : undefined}>
       {panel && chosen ? <>
         {available.length > 1 && <label>Ambiente<select value={chosen.id} onChange={e => setEnvironment(e.target.value)}>
           {available.map(env => <option key={env.id} value={env.id}>{env.label}</option>)}</select></label>}
