@@ -486,8 +486,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Confirmar cinco repos, inclusive um repetido. Preparar cada inclusão uma vez. Incluir depois um sexto repo enquanto outra inclusão aguarda escolha.
-- [ ] Passam pelo menos 2 testes específicos deste componente, incluindo TREE-01, TREE-02.
+- [x] Confirmar cinco repos, inclusive um repetido. Preparar cada inclusão uma vez. Incluir depois um sexto repo enquanto outra inclusão aguarda escolha.
+- [x] Passam pelo menos 2 testes específicos deste componente, incluindo TREE-01, TREE-02.
 
 ### T21: Resolver a referência remota ou local
 
@@ -1173,5 +1173,5 @@ Proof: run core | ✓ LIFE-14 retoma limpeza sem repetir a remoção
 ## Handoff
 
 **Settled mid-build:** Execução sequencial autorizada em lotes. As decisões de produto e arquitetura constam no [contexto](context.md).
-**Dispatched:** base T1–T7 @ 6f903d7 (returned, 431fb50). chat T8–T12 @ 431fb50 (returned, 047458b). projetos T13–T19 @ 047458b (em execução).
+**Dispatched:** base T1–T7 @ 6f903d7 (returned, 431fb50). chat T8–T12 @ 431fb50 (returned, 047458b). projetos T13–T19 @ 047458b (returned, bdc6e0b). worktrees T20–T25 @ bdc6e0b (em execução).
 **Walked:** Chat Codex em Electron/WSLg. A partir da tela vazia, indicar uma pasta, abrir Principal, delegar para Pesquisa, responder na adicional, reabrir a janela, conferir a entrega na principal e autorizar o reenvio. A principal usou o dado e o histórico mostrou um turno de resultado. Projetos e atividades percorridos no navegador com o serviço local. Cadastrar projetos e um grupo, abrir Nova atividade, aplicar o grupo ou partir de outra atividade, editar referências, criar, renomear e reabrir. Selecionar a adicional, recarregar, voltar à principal, usar /new e autorizar a consulta ao histórico. Demais histórias pendentes.

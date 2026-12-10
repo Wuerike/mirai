@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync, lstatSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { isRecord, type Command, type Target } from '@mirai/contracts'
+import { type Command, type Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { Chats, textField } from '../sessions/delegate'
 import { initCatalog } from '../projects/catalog'
 import { activityFolder, workspaceRoot } from './folder'
+
+import { initWorktrees, insertSelection, startPending } from '../worktrees/prepare'
 
 export function initWorkspaces(store: Store) {
   initCatalog(store)
@@ -13,6 +15,7 @@ export function initWorkspaces(store: Store) {
     path TEXT UNIQUE, ready INTEGER NOT NULL DEFAULT 0, operation TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS inclusions (workspace_id TEXT NOT NULL REFERENCES workspaces,project_id TEXT NOT NULL REFERENCES projects,
       reference TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'pending',PRIMARY KEY(workspace_id,project_id));`)
+  initWorktrees(store)
 }
 
 export function workspaceSelection(store: Store, req: Command) {
@@ -59,6 +62,7 @@ function finishCreation(chats: Chats, id: string) {
     })
     unlinkSync(join(cwd,'.mirai-reserva'))
   }
+  startPending(store,id,String(row.operation))
   const principal = store.sql.prepare("SELECT id,conversation FROM chat_sessions WHERE workspace=? AND role='principal'").get(id)!
   const target: Target = {environmentId:store.environmentId,workspaceId:id,sessionId:String(principal.id),conversationId:String(principal.conversation)}
   return {target,path:String(path)}
@@ -77,14 +81,9 @@ export async function createWorkspace(chats: Chats, req: Command) {
   initWorkspaces(store)
   const {id} = store.once(req,() => {
     const title = textField(req.payload.title,'Título')
-    if (!Array.isArray(req.payload.selection)) throw Error('Seleção inválida')
     const id = randomUUID()
     store.sql.prepare('INSERT INTO workspaces(id,title,root,operation) VALUES(?,?,?,?)').run(id,title,workspaceRoot(),req.operationId)
-    const add = store.sql.prepare('INSERT INTO inclusions(workspace_id,project_id,reference) VALUES(?,?,?)')
-    for (const entry of req.payload.selection) {
-      if (!isRecord(entry)) throw Error('Projeto inválido')
-      add.run(id,textField(entry.projectId,'Projeto'),textField(entry.reference,'Referência'))
-    }
+    insertSelection(store,id,req.payload.selection)
     return {id}
   })
   const result = finishCreation(chats,String(id))

@@ -13,6 +13,8 @@ import { createWorkspace, renameWorkspace, listWorkspaces, workspaceSelection } 
 
 import { selectSession, readNavigation } from './sessions/restore'
 
+import { addProjects } from './worktrees/prepare'
+
 const sessions = new WeakMap<Store, Chats>()
 export function chatsFor(store: Store) {
   let chats = sessions.get(store)
@@ -23,6 +25,7 @@ export function chatsFor(store: Store) {
 export async function dispatch(store: Store, request: Command): Promise<Data> {
   store.checkTarget(request)
   switch (request.action) {
+    case 'workspace.addProjects': return addProjects(store,request)
     case 'workspace.rename': return renameWorkspace(store,request)
     case 'workspace.create': return createWorkspace(chatsFor(store),request)
     case 'workspace.selection': return workspaceSelection(store, request)
