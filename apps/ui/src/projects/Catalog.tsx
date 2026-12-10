@@ -35,6 +35,7 @@ export function ProjectPicker({environmentId, catalog, selection, change, editRe
     {catalog.groups.length > 0 && <label>Usar grupo<select value="" onChange={e => void group(e.target.value)}>
       <option value="">Escolher grupo</option>{catalog.groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
     </select></label>}
+    {!catalog.projects.length && <p className="field-hint">Nenhum projeto disponível.</p>}
     {catalog.projects.map(project => {
       const picked = selection.find(s => s.projectId === project.id)
       return <div key={project.id}><label className="check-row"><input type="checkbox" checked={!!picked}
@@ -59,20 +60,25 @@ export function Catalog({environmentId,label}: {environmentId:string; label:stri
       setError(''); form.reset(); await refresh()
     } catch (err) { setError(String(err)) }
   }
-  return <section className="management"><h2>Projetos e grupos</h2>
+  return <section className="management catalog"><h2>Projetos e grupos</h2>
+    <div className="catalog-layout"><section className="catalog-projects"><h3>Cadastrar projeto</h3>
     <form onSubmit={e => void save(e,'project.save')}>
       <label>Nome do projeto<input name="name" required/></label>
       <label>Caminho do clone<input name="path" required/></label>
       <label>Referência padrão<input name="reference" required placeholder="origin/main"/></label>
       <button type="submit">Salvar projeto</button></form>
-    <section aria-label="Clones cadastrados">{catalog.projects.map(p => <article key={p.id}>
-      <strong>{p.name}</strong><span>{label}</span><code>{p.path}</code><span>{p.reference}</span>
-    </article>)}</section>
+    </section><section className="catalog-groups">
     <form onSubmit={e => void save(e,'group.save')}><h3>Grupos</h3>
       <label>Nome do grupo<input name="name" required list="group-names"/></label>
       <datalist id="group-names">{catalog.groups.map(g=><option key={g.id} value={g.name}/>)}</datalist>
       <ProjectPicker environmentId={environmentId} catalog={catalog} selection={selection} change={setSelection} editReferences={false} onError={setError}/>
       <button type="submit">Salvar grupo</button></form>
+    </section></div>
+    <section className="catalog-list" aria-label="Clones cadastrados"><h3>Clones cadastrados</h3>
+      {catalog.projects.length ? catalog.projects.map(p => <article key={p.id}>
+        <div><strong>{p.name}</strong><code>{p.path}</code></div><span>{label}</span><code>{p.reference}</code>
+      </article>) : <p className="field-hint">Os projetos cadastrados neste ambiente aparecem aqui.</p>}
+    </section>
     {error && <p role="alert">{error}</p>}
   </section>
 }

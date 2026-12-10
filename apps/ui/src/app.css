@@ -203,3 +203,19 @@ legend { color: var(--muted); padding: 0 5px; font-size: 12px; }
   .composer { width: calc(100% - 24px); margin: 8px 12px 12px; }
   .chat-start h3 { font-size: 19px; }
 }
+.management.catalog { width: min(100%,1080px); margin: 0 auto; }
+.catalog-layout { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(24px,4vw,54px); margin-top: 32px; }
+.catalog h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.catalog-layout form { margin: 14px 0 0; }
+.catalog-groups { padding-left: clamp(16px,3vw,42px); border-left: 1px solid var(--line); }
+.catalog-groups form { margin: 0; }
+.catalog-list { margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--line); }
+.catalog-list article { grid-template-columns: minmax(0,1fr) auto auto; align-items: center; gap: 14px; }
+.catalog-list article div { display: grid; }
+.catalog-list h3 { margin-bottom: 10px; }
+.catalog-list code,.field-hint { color: var(--muted); font-size: 13px; }
+.management output:empty { display: none; }
+@media (max-width:990px) {
+  .catalog-layout { grid-template-columns: 1fr; }
+  .catalog-groups { border-left: 0; border-top: 1px solid var(--line); padding: 20px 0 0; }
+}
