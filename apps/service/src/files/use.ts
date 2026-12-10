@@ -26,3 +26,7 @@ export function holdFile(store:Store,req:Command,owner:object) {
   }
   return {}
 }
+
+export function openFilePaths(store:Store,tree:string) {
+  return Array.from(editors.get(store)?.values() ?? []).filter(file=>file.tree===tree).map(file=>file.path)
+}

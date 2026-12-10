@@ -1,0 +1,40 @@
+import { createHash } from 'node:crypto'
+import type { Target } from '@mirai/contracts'
+import { openTerminals } from '../environment/terminal'
+import { openFilePaths } from '../files/use'
+import type { Store } from '../storage/database'
+import { candidates, checkoutRegistration, localGit } from './eligibility'
+
+export interface ArchiveIssue { kind:'file'|'draft'|'change'|'branch'|'terminal'|'inspection'; name:string; project?:string }
+
+export function archivePreview(store:Store,target:Target) {
+  const id=target.workspaceId ?? ''
+  if(!store.sql.prepare('SELECT 1 FROM workspaces WHERE id=? AND ready=1').get(id))throw Error('Atividade indisponível')
+  const issues:ArchiveIssue[]=[]
+  const table=(name:string)=>store.sql.prepare('SELECT 1 FROM sqlite_master WHERE type=\'table\' AND name=?').get(name)
+  if(table('workspace_tabs')){
+    const tabs=store.sql.prepare('SELECT tabs FROM workspace_tabs WHERE workspace_id=?').get(id)
+    for(const tab of JSON.parse(String(tabs?.tabs ?? '[]')))if(tab.kind==='file')issues.push({kind:'file',name:tab.path,project:tab.target.worktreeId})
+  }
+  if(table('file_drafts')){
+    for(const draft of store.sql.prepare('SELECT path,worktree_id FROM file_drafts WHERE workspace_id=? AND content IS NOT NULL').all(id))
+      issues.push({kind:'draft',name:String(draft.path),project:String(draft.worktree_id) || undefined})
+  }
+  for(const item of candidates(store,target)){
+    for(const name of openFilePaths(store,item.id))issues.push({kind:'file',name,project:item.id})
+    if(!item.path && ['Falhou','AguardaEscolha'].includes(item.state))continue
+    try{
+      if(!item.path || !checkoutRegistration(item)?.includes('branch refs/heads/'+item.branch))throw Error('Checkout indisponível')
+      const status=localGit(item.path,'status','--porcelain=v1','--no-renames','-z','--untracked-files=all','--ignored')
+      for(const entry of status.split('\0').filter(Boolean))issues.push({kind:'change',name:entry.slice(3),project:item.id})
+      const row=store.sql.prepare('SELECT reference FROM inclusions WHERE workspace_id=? AND project_id=?').get(id,item.projectId)!
+      const base=localGit(item.clone,'rev-parse','--verify','--end-of-options',String(row.reference)+'^{commit}').trim()
+      if(Number(localGit(item.path,'rev-list','--count',base+'..HEAD'))>0)issues.push({kind:'branch',name:item.branch!,project:item.id})
+    }catch{issues.push({kind:'inspection',name:item.name,project:item.id})}
+  }
+  for(const term of openTerminals(store,target))issues.push({kind:'terminal',name:'Terminal · '+term.pid,project:term.id})
+  const unique=[...new Map(issues.map(issue=>[JSON.stringify(issue),issue])).values()]
+  const generation=store.sql.prepare("SELECT MAX(sequence) AS revision FROM events WHERE json_extract(target,'$.workspaceId')=? AND kind IN ('workspace.archived','workspace.restored')").get(id)?.revision
+  const token=createHash('sha256').update(JSON.stringify([id,generation,unique])).digest('hex')
+  return {issues:unique,token}
+}

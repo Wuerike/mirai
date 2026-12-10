@@ -365,3 +365,20 @@ test('LIFE-13 reavalia elegibilidade após prazo vencido fechado',async()=>{
     expect(await dispatch(s.store,command('cleanup.policy',activity))).toEqual({days:1})
   } finally {detach?.();vi.useRealTimers();s.close()}
 })
+
+test('WT21 ARCH-01.14 prévia identifica arquivo aberto alterações e branch sem merge',async()=>{
+  const s=setup()
+  try {
+    const {activity,rows:[tree]}=await trees(s,['Web'])
+    git(tree.path,'commit','--allow-empty','-qm','pendente')
+    writeFileSync(join(tree.path,'base.txt'),'editado')
+    writeFileSync(join(tree.path,'novo.txt'),'novo')
+    await dispatch(s.store,command('files.hold',tree.target,{editorId:'arquivo',path:'editor.txt'}))
+    const preview=await dispatch(s.store,command('archive.preview',activity))
+    expect(preview.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({kind:'file',name:'editor.txt'}),expect.objectContaining({kind:'change',name:'base.txt'}),
+      expect.objectContaining({kind:'change',name:'novo.txt'}),expect.objectContaining({kind:'branch',name:tree.branch})]))
+    git(tree.path,'update-ref','-d','refs/remotes/origin/main')
+    expect((await dispatch(s.store,command('archive.preview',activity))).issues).toContainEqual(expect.objectContaining({kind:'inspection',name:'Web'}))
+  } finally {s.close()}
+})
