@@ -1,3 +1,4 @@
+import { Icon } from '../Icon'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { command, type Event, type Target } from '@mirai/contracts'
 import { ProviderPicker } from '../sessions/ProviderPicker'
@@ -83,9 +84,9 @@ export function WorkspaceDetails({activity}: {activity:Activity}) {
     try { await window.mirai!.command(command('workspace.rename',{environmentId,workspaceId:id},{title})); setRenaming(false) }
     catch(err) {setError(String(err))}
   }
-  return <section><h2>{activity.title}</h2>
+  return <section className="workspace-title"><h2>{activity.title}</h2>
     {renaming ? <form onSubmit={rename}><label>Novo título<input required value={title} onChange={e=>setTitle(e.target.value)}/></label>
       <button type="submit">Salvar título</button></form> :
-      <button type="button" onClick={()=>{setTitle(activity.title);setRenaming(true)}}>Renomear atividade</button>}
+      <button className="icon-button" type="button" aria-label="Renomear atividade" title="Renomear atividade" onClick={()=>{setTitle(activity.title);setRenaming(true)}}><Icon name="edit"/></button>}
     {error && <p role="alert">{error}</p>}</section>
 }

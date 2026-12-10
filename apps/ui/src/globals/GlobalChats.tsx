@@ -1,3 +1,4 @@
+import { Icon } from '../Icon'
 import { useEffect, useRef, useState } from 'react'
 import { command, type Event, type Target } from '@mirai/contracts'
 import { ProviderPicker } from '../sessions/ProviderPicker'
@@ -13,12 +14,12 @@ export function GlobalChats({environments,sessions,current,onOpen}: {
     try { const result=await window.mirai!.command(command('global.open',{environmentId},{provider}));onOpen(result.target as Target) }
     catch(err){setError(String(err))} finally{setBusy(false)}
   }
-  return <section aria-label="Conversas globais"><h2>Globais</h2>
-    <ProviderPicker label="Provedor da nova global" value={provider} onChange={setProvider}/>
+  return <section className="nav-group globals" aria-label="Conversas globais"><h2>Globais</h2>
+    <div className="global-controls"><ProviderPicker label="Provedor da nova global" value={provider} onChange={setProvider}/>
     {environments.map(env=><button type="button" key={env.id} disabled={busy} onClick={()=>void open(env.id)}>
-      Nova global{environments.length>1 ? ' · '+env.label : ''}</button>)}
+      <Icon name="add"/>Nova global{environments.length>1 ? ' · '+env.label : ''}</button>)}</div>
     {sessions.map(s=><button type="button" key={s.key} aria-current={current===s.key ? 'page' : undefined}
-      onClick={()=>onOpen(s.target)}>{s.title}{environments.length>1 ? ' · '+s.target.environmentId : ''}</button>)}
+      onClick={()=>onOpen(s.target)}><Icon name="globe"/>{s.title}{environments.length>1 ? ' · '+s.target.environmentId : ''}</button>)}
     {error && <p role="alert">{error}</p>}
   </section>
 }

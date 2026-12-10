@@ -1,3 +1,4 @@
+import { Icon } from '../Icon'
 import { useEffect, useState, type FormEvent } from 'react'
 import { command, type Target } from '@mirai/contracts'
 import { ProjectPicker, useCatalog, type Selection } from '../projects/Catalog'
@@ -36,8 +37,9 @@ function ProjectRow({target,project,onOpen,primary,onChat,archived}:{archived?:b
     } catch(err) {setError(String(err))} finally {setBusy(false)}
   }
   return <li aria-label={project.name}>
-    <strong>{project.name} · {project.reference}</strong>
-    <span>{waiting ? 'Aguarda escolha' : project.state==='pending' ? 'Preparando' : project.state}</span>
+    <div className="project-identity"><Icon name="branch"/><div>
+    <strong>{project.name}</strong><code>{project.reference}</code></div></div>
+    <span className="checkout-state">{waiting ? 'Aguarda escolha' : project.state==='pending' ? 'Preparando' : project.state}</span>
     {!archived && waiting && <><code>{project.localCommit}</code>
       <button type="button" disabled={busy} onClick={()=>void act('worktree.useLocal')}>Usar commit local</button></>}
     {project.error && <p>{project.error}</p>}
@@ -92,7 +94,7 @@ export function WorkspaceProjects({activity,revision,onOpen,onChat}:{activity:Ac
     return ()=>{active=false}
   },[workspaceId,environmentId,revision])
   const target = {environmentId,workspaceId}
-  return <section className="workspace-projects">{!activity.archived && <NewAssignment primary={activity.target} onOpen={onChat}/>}<FileBrowser target={target} label="Arquivos da atividade" onFile={onOpen}/><h2>Projetos</h2>
+  return <section className="workspace-projects"><h2>Atividade</h2>{!activity.archived && <NewAssignment primary={activity.target} onOpen={onChat}/>}<FileBrowser target={target} label="Arquivos da atividade" onFile={onOpen}/><h2>Projetos</h2>
     {projects.length>0 && <ul aria-label="Projetos da atividade">{projects.map(p=>
       <ProjectRow archived={activity.archived} key={p.projectId} target={target} project={p} onOpen={onOpen} primary={activity.target} onChat={onChat}/>)}</ul>}
     {!activity.archived && (adding ? <AddProjects target={target} projects={projects} close={()=>setAdding(false)}/> :

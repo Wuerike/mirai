@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { projectSessions, sessionKey, useEnvironments } from './navigation'
 import { DeliveryReview } from './chat/DeliveryReview'
 import { Conversation, OpenChat } from './chat/Conversation'
@@ -11,9 +11,25 @@ import { Tools, type WorkspaceItem } from './worktrees/Tools'
 import { AssignmentPanel, AssignmentSummary } from './delegations/AssignmentPanel'
 import { GlobalChats, GlobalActivity } from './globals/GlobalChats'
 import { ArchivePanel } from './lifecycle/ArchivePanel'
+import { Icon } from './Icon'
 import './app.css'
 
 export function App() {
+  const [compact, setCompact] = useState(() => window.innerWidth <= 1040)
+  const [drawer, setDrawer] = useState<'navigation'|'explorer'>()
+  const [explorerPinned, setExplorerPinned] = useState(true)
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 1040px)')
+    const update = () => { setCompact(media.matches); setDrawer(undefined) }
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+  useEffect(() => {
+    if (!drawer) return
+    function dismiss(event: KeyboardEvent) { if (event.key === 'Escape') setDrawer(undefined) }
+    window.addEventListener('keydown', dismiss)
+    return () => window.removeEventListener('keydown', dismiss)
+  }, [drawer])
   const { environments, loading } = useEnvironments()
   const [review,setReview] = useState<{sequence:number;approved:Target}>()
   const [selected, select] = useState<string>()
@@ -28,7 +44,7 @@ export function App() {
     .sort((a,b)=>Number(b.payload.time)-Number(a.payload.time) || b.sequence-a.sequence)[0],[environments])
   const current = sessions.find(session => session.key === (selected ?? (restored && sessionKey(restored.target)))) ?? sessions[0]
   function navigate(target:Target) {
-    setReview(undefined);setDocument(undefined);select(sessionKey(target));setPanel(undefined);setOpening(false)
+    setDrawer(undefined);setReview(undefined);setDocument(undefined);select(sessionKey(target));setPanel(undefined);setOpening(false)
     if (target.conversationId) void window.mirai!.command(command('navigation.select',target)).catch(err=>console.error(String(err)))
   }
   const activities = useMemo(()=>environments.flatMap(env=>projectActivities(env.events)),[environments])
@@ -40,7 +56,7 @@ export function App() {
   const currentEnv = environments.find(env => env.id === current?.target.environmentId)
   function openPanel(value:'catalog'|'activity') {
     setEnvironment(currentEnv?.id ?? available[0]?.id ?? '')
-    setPanel(value)
+    setDrawer(undefined);setPanel(value)
   }
   const uncertain = new Map<string, Event>()
   for (const env of environments) for (const event of env.events) {
@@ -57,38 +73,45 @@ export function App() {
     navigate(principal.target)
     setReview({sequence:event.sequence,approved:principal.target})
   }
-  return <div className="shell">
-    <aside className="sidebar">
+  const exploring = !!activity && !panel && !opening
+  const explorerVisible = exploring && (compact ? drawer === 'explorer' : explorerPinned)
+  const showChat = !panel && !opening && !activeDocument && !!current
+  const showSession = showChat && current?.key
+  function toggleExplorer() {
+    if (compact) setDrawer(drawer === 'explorer' ? undefined : 'explorer')
+    else setExplorerPinned(!explorerPinned)
+  }
+  return <div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')}>
+    <aside className="sidebar" id="workspace-navigation" aria-label="Navegação">
       <header className="brand"><span className="brand-mark" aria-hidden="true" /><h1>Mirai</h1></header>
       <nav aria-label="Conversas">
-        <button type="button" disabled={!connected} onClick={() => openPanel('catalog')}>Projetos e grupos</button>
-        <button type="button" disabled={!connected} onClick={() => openPanel('activity')}>Nova atividade</button>
-        <GlobalChats environments={available} sessions={sessions.filter(s=>s.role==='global')} current={current?.key} onOpen={navigate}/>
-        {activities.length>0 && <h2>Atividades</h2>}
+        <div className="nav-actions">
+          <button type="button" className="new-activity" aria-current={panel==='activity' ? 'page' : undefined} disabled={!connected} onClick={() => openPanel('activity')}><Icon name="add"/>Nova atividade</button>
+          <button type="button" aria-current={panel==='catalog' ? 'page' : undefined} disabled={!connected} onClick={() => openPanel('catalog')}><Icon name="layers"/>Projetos e grupos</button>
+        </div>
+        <section className="nav-group"><h2>Atividades</h2>
+        {!activities.length && <p className="nav-empty">Nenhuma atividade</p>}
         {activities.map(a=><button type="button" key={sessionKey(a.target)}
-          onClick={()=>navigate(a.target)}>{a.title}{a.archived && ' · Arquivada'}{environments.length>1 && ' · '+environments.find(env=>env.id===a.target.environmentId)?.label}</button>)}
-        {activity && !panel && !opening && <WorkspaceProjects key={sessionKey(activity.target)} activity={activity} onOpen={setDocument} onChat={navigate}
-          revision={currentEnv?.events.findLast(e=>e.target.workspaceId===activity.id && e.kind.startsWith('worktree.'))?.sequence ?? 0}/>}
-        {activity && !panel && !opening && <ArchivePanel key={"archive-"+sessionKey(activity.target)} activity={activity}
-          revision={currentEnv?.events.findLast(e=>e.target.workspaceId===activity.id && e.kind==='memory.updated')?.sequence ?? 0}/>}
-        <h2>Conversas</h2>
+          className={exploring && activity===a ? 'active-workspace' : undefined}
+          onClick={()=>navigate(a.target)}><Icon name="folder"/><span>{a.title}{a.archived && ' · Arquivada'}{environments.length>1 && ' · '+environments.find(env=>env.id===a.target.environmentId)?.label}</span></button>)}</section>
+        {visibleSessions.some(s=>s.role!=='global') && <section className="nav-group"><h2>Conversas</h2>
         {visibleSessions.filter(s=>s.role!=='global').map(session => <div key={session.key}><button type="button"
-          aria-current={!activeDocument && session.key === current?.key ? 'page' : undefined}
-          onClick={() => navigate(session.target)}>
-          <span className="session-mark" aria-hidden="true" />{session.title}
-        </button><AssignmentSummary session={session}/></div>)}
-        {sessions.length > 0 && <button type="button" onClick={() => {setPanel(undefined); setOpening(true)}}>Abrir outra conversa</button>}
+          aria-current={session.key === showSession ? 'page' : undefined}
+          onClick={() => navigate(session.target)}><Icon name="chat"/><span>{session.title}</span>
+        </button><AssignmentSummary session={session}/></div>)}</section>}
+        {sessions.length > 0 && <button type="button" onClick={() => {setDrawer(undefined); setPanel(undefined); setOpening(true)}}><Icon name="add"/>Abrir outra conversa</button>}
         {reviews.map(event => <button type="button" key={event.operationId} onClick={() => openReview(event)}>Conferir na principal</button>)}
+        <GlobalChats environments={available} sessions={sessions.filter(s=>s.role==='global')} current={showSession || undefined} onOpen={navigate}/>
       </nav>
-      <footer>
-        {environments.length ? environments.map(env => <div className="environment" key={env.id}>
-          <span className={'status-dot' + (env.connected ? ' online' : '')} />
-          <span>{env.label}</span>
-          <small>{env.connected === undefined ? 'Conectando' : env.connected ? 'Conectado' : 'Desconectado'}</small>
-        </div>) : <span>{loading ? 'Conectando…' : 'Sem conexão'}</span>}
-      </footer>
     </aside>
-    <main>
+    <header className="workspace-bar">
+      <button type="button" className="nav-toggle icon-button" aria-label="Navegação" aria-expanded={drawer==='navigation'} aria-controls="workspace-navigation" onClick={()=>setDrawer(drawer==='navigation'?undefined:'navigation')}><Icon name="menu"/></button>
+      <Icon name={panel==='catalog'?'layers':exploring?'folder':'terminal'}/>
+      <span className="breadcrumb-root">{(panel ? chosen?.label : currentEnv?.label) ?? available[0]?.label ?? 'Mirai'}</span><span aria-hidden="true">/</span>
+      <strong>{panel==='catalog'?'Projetos e grupos':panel==='activity'?'Nova atividade':opening?'Abrir conversa':(activity ? 'Atividades' : current?.title ?? 'Workspace')}</strong>
+      {exploring && <button type="button" className="explorer-toggle" aria-expanded={explorerVisible} aria-controls="workspace-explorer" onClick={toggleExplorer}><Icon name="panel"/>Explorador</button>}
+    </header>
+    <main id="workspace-main" className={showChat ? 'chat-view' : undefined}>
       {panel && chosen ? <>
         {available.length > 1 && <label>Ambiente<select value={chosen.id} onChange={e => setEnvironment(e.target.value)}>
           {available.map(env => <option key={env.id} value={env.id}>{env.label}</option>)}</select></label>}
@@ -98,10 +121,10 @@ export function App() {
       </> : activeDocument && !opening ? (activeDocument.kind === 'file' ? <FileView key={JSON.stringify(activeDocument)} file={activeDocument}/> :
         <Tools key={JSON.stringify(activeDocument)} item={activeDocument}/>) : current && !opening ? <>
         <header className="conversation-header">
-          <div className="path">{currentEnv?.label}{(current.cwd || current.target.workspaceId) && ` / ${current.cwd || current.target.workspaceId}`}</div>
-          {activity && <WorkspaceDetails key={activity.id} activity={activity}/>}
-          <h2>{current.title}</h2>
+          <div className="session-heading"><Icon name="chat"/>
+          {activity && <WorkspaceDetails key={sessionKey(activity.target)} activity={activity}/>}<h2>{current.title}</h2></div>
           <output aria-label="Provedor da sessão">{current.provider==='claude' ? 'Claude Code' : 'Codex'}</output>
+          {(current.cwd || current.target.workspaceId) && <div className="path" title={current.cwd || current.target.workspaceId}>{current.cwd || current.target.workspaceId}</div>}
           {currentEnv?.connected === false && <p role="status">Serviço desconectado</p>}
         </header>
         {current.assignment && <AssignmentPanel archived={activity?.archived} key={current.key} session={current} onOpen={navigate}/>}
@@ -120,5 +143,19 @@ export function App() {
         {connected && <OpenChat environments={environments} onOpen={navigate} />}
       </section>}
     </main>
+    {exploring && <aside id="workspace-explorer" aria-label="Explorador da atividade" className="explorer" hidden={!explorerVisible}>
+      <header className="explorer-heading"><Icon name="panel"/><strong>Explorador</strong><button aria-label="Recolher explorador" className="icon-button" onClick={toggleExplorer}><Icon name="close"/></button></header>
+      <div className="explorer-content">
+        <WorkspaceProjects key={sessionKey(activity.target)} activity={activity} onOpen={item=>{setDocument(item);setDrawer(undefined)}} onChat={navigate}
+          revision={currentEnv?.events.findLast(e=>e.target.workspaceId===activity.id && e.kind.startsWith('worktree.'))?.sequence ?? 0}/>
+        <ArchivePanel key={'archive-'+sessionKey(activity.target)} activity={activity}
+          revision={currentEnv?.events.findLast(e=>e.target.workspaceId===activity.id && e.kind==='memory.updated')?.sequence ?? 0}/>
+      </div>
+    </aside>}
+    {compact && drawer && <button className="drawer-backdrop" aria-label="Fechar painel" onClick={()=>setDrawer(undefined)}/>}
+    <footer className="status-bar"><Icon name="terminal"/>{environments.length ? environments.map(env => <div className="environment" key={env.id}>
+      <span className={'status-dot' + (env.connected ? ' online' : '')} /><strong>{env.label}</strong>
+      <span>{env.connected === undefined ? 'Conectando' : env.connected ? 'Conectado' : 'Desconectado'}</span>
+    </div>) : <span>{loading ? 'Conectando…' : 'Sem conexão'}</span>}</footer>
   </div>
 }
