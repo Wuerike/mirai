@@ -238,7 +238,7 @@ Cada ID corresponde ao critério numerado na história indicada. P1 identifica o
 | WS-07 | Atividades, arquivos e retomada | 7 | Implementado e verificado localmente |
 | WS-08 | Atividades, arquivos e retomada | 8 | Implementado e verificado localmente |
 | WS-09 | Atividades, arquivos e retomada | 9 | In Tasks |
-| WS-10 | Atividades, arquivos e retomada | 10 | In Tasks |
+| WS-10 | Atividades, arquivos e retomada | 10 | Implementado e verificado localmente |
 | WS-11 | Atividades, arquivos e retomada | 11 | Implementado e verificado localmente |
 | WS-12 | Atividades, arquivos e retomada | 12 | Implementado e verificado localmente |
 | WS-13 | Atividades, arquivos e retomada | 13 | Implementado e verificado localmente |

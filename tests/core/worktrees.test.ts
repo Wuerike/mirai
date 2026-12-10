@@ -275,3 +275,30 @@ test('recusa retomada se a worktree tiver mudado de branch',async()=>{
     expect(existsSync(join(checkout,'segredo'))).toBe(false)
   } finally { f.close() }
 })
+
+test('WS-10 mantém nota da raiz fora do Git', async () => {
+  const f = fixture()
+  try {
+    const project = await f.project('App')
+    const clone = join(f.dir, 'App')
+    publish(f.dir, clone)
+    const activity = await f.create([project])
+    await expect.poll(() => f.row(activity, project.projectId).state).toBe('Pronta')
+    const checkout = f.row(activity, project.projectId)
+    const projectTarget = {...activity, projectId: project.projectId, worktreeId: String(checkout.id)}
+    for (const [destination, content] of [[activity, 'nota'], [projectTarget, 'código']] as const) {
+      await dispatch(f.store, command('files.create', destination, {path: 'item.md'}))
+      await dispatch(f.store, command('files.save', destination, {path: 'item.md', content}))
+      expect((await dispatch(f.store, command('files.read', destination, {path: 'item.md'}))).content).toBe(content)
+      expect((await dispatch(f.store, command('files.list', destination)).then(r => r.entries))).toContainEqual({name: 'item.md', directory: false})
+    }
+    expect(git(String(checkout.path), 'status', '--porcelain')).toBe('?? item.md')
+    expect(git(clone, 'status', '--porcelain')).toBe('')
+    const root = String(f.store.sql.prepare('SELECT path FROM workspaces WHERE id=?').get(activity.workspaceId!)!.path)
+    expect(readFileSync(join(root, 'item.md'), 'utf8')).toBe('nota')
+    symlinkSync(clone, join(root, 'fora'), 'dir')
+    for (const path of ['../item.md', 'fora/arquivo', 'worktrees/item.md', '.git/config'])
+      await expect(dispatch(f.store, command('files.create', activity, {path}))).rejects.toThrow()
+    await expect(dispatch(f.store, command('files.read', {...projectTarget, workspaceId:'outra'}, {path:'item.md'}))).rejects.toThrow()
+  } finally { f.close() }
+})

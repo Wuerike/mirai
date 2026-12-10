@@ -2,6 +2,7 @@ import type { Command, Data } from '@mirai/contracts'
 import type { Store } from './storage/database'
 
 import { Chats } from './sessions/delegate'
+import { activityFiles } from './files/files'
 
 import { catalog, saveProject } from './projects/catalog'
 
@@ -25,6 +26,10 @@ export function chatsFor(store: Store) {
 export async function dispatch(store: Store, request: Command): Promise<Data> {
   store.checkTarget(request)
   switch (request.action) {
+    case 'files.list':
+    case 'files.read':
+    case 'files.create':
+    case 'files.save': return activityFiles(store, request)
     case 'worktree.retry':
     case 'worktree.useLocal': return retryPreparation(store,request)
     case 'workspace.projects': return listWorkspaceProjects(store,request)
