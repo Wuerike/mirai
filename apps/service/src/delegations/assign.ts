@@ -1,5 +1,6 @@
 import { command, type Command, type Target } from '@mirai/contracts'
 import { type Chats, type ChatSession, textField } from '../sessions/delegate'
+import { requestEdit, releaseAccess } from './writeAccess'
 import type { Store } from '../storage/database'
 
 export interface AssignmentTree {id:string;name:string;path:string;projectId:string}
@@ -54,6 +55,7 @@ export async function startAssignment(chats:Chats,req:Command) {
     if (intent!=='read' && intent!=='edit') throw Error('Intenção inválida')
     const {target}=chats.createAdditional(req,trees[0]?.path ?? origin.cwd,title,origin)
     chats.store.sql.prepare('INSERT INTO assignments VALUES(?,?,?,?,?,?)').run(target.delegationId!,target.sessionId!,goal,intent,'active',JSON.stringify(trees))
+    if (intent==='edit') requestEdit(chats,chats.session(target))
     assignmentEvent(chats,chats.session(target))
     return {target}
   }) as {target:Target}
@@ -64,5 +66,15 @@ export async function startAssignment(chats:Chats,req:Command) {
 
 export function completeAssignment(chats:Chats,session:ChatSession) {
   const updated=chats.store.sql.prepare("UPDATE assignments SET state='completed' WHERE id=? AND state<>'completed'").run(session.delegation!)
-  if (updated.changes) assignmentEvent(chats,session)
+  if (updated.changes) {releaseAccess(chats,session);assignmentEvent(chats,session)}
+}
+
+export async function recoverAssignments(chats:Chats) {
+  const pending=chats.store.sql.prepare(`SELECT s.*,a.goal FROM assignments a JOIN chat_sessions s ON a.session_id=s.id
+    WHERE a.state='active' AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.id='instruction-'||a.id)`).all()
+  for(const row of pending) {
+    const target=chats.target(row as unknown as ChatSession)
+    try {await chats.send(command('chat.send',target,{text:row.goal},'instruction-'+row.delegation))}
+    catch(error) {chats.store.append(command('assignment.recover',target),'assignment.failed',{text:String(error)})}
+  }
 }

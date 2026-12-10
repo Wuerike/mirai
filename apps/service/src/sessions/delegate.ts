@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { isAbsolute } from 'node:path'
 import { realpathSync, statSync } from 'node:fs'
 import { command, type Command, type Data, type Target } from '@mirai/contracts'
+import { initAccess, fileTool, assignedFile, decideAccess } from '../delegations/writeAccess'
 import { askTool, forwardTool, pendingTool, questionsFor, initQuestions, recordQuestion, resolveQuestion, pendingQuestion, forwardGuidance } from '../delegations/questions'
-import { assignmentTools, completeAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
+import { assignment, assignmentTools, completeAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
 import { globalTool, globalTools } from '../globals/createWorkspace'
 import { Codex, type ProviderEvent } from '../providers/codex'
 import { Deliveries } from './delivery'
@@ -39,6 +40,7 @@ export class Chats {
     )`)
     initQuestions(store)
     initAssignments(store)
+    initAccess(store)
     initRestore(store)
     this.deliveries = new Deliveries(store, (target, action) => this.serial(target, async () => {
       const session = this.session(target)
@@ -116,12 +118,12 @@ export class Chats {
           void this.reconnect(target).catch(()=>{})
         }
       } else if (session.thread_id === event.threadId) this.onEvent(session, app, event)
-    }, this.executable)
+    }, this.executable, session.role==='additional')
     const hasPrevious = this.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=? LIMIT 1').get(session.id)
     const unused = !!session.thread_id && !this.store.sql.prepare(`SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=?
       AND (kind IN ('chat.message','chat.question','turn.started','turn.completed') OR kind LIKE 'delivery.%') LIMIT 1`).get(session.conversation)
-    const connection = app.open(session.thread_id ?? undefined, session.role === 'global' ? globalTools : session.parent ? [finishTool,askTool] : [...assignmentTools,forwardTool,pendingTool,...(hasPrevious ? [historyTool] : [])],
-      session.role === 'global' ? 'You are an independent global conversation for this environment. Use mirai_catalog and mirai_create_workspace for activity creation.' : session.parent ? 'Use this chat for the delegated task. If you need the person to decide, call mirai_ask and end the turn until answered. Once the task is complete, call mirai_result with the final result exactly once.' :
+    const connection = app.open(session.thread_id ?? undefined, session.role === 'global' ? globalTools : session.parent ? [finishTool,askTool,fileTool] : [...assignmentTools,forwardTool,pendingTool,...(hasPrevious ? [historyTool] : [])],
+      session.role === 'global' ? 'You are an independent global conversation for this environment. Use mirai_catalog and mirai_create_workspace for activity creation.' : session.parent ? 'Use mirai_file to inspect the assigned directory and perform authorized file edits. Use this chat for the delegated task. If you need the person to decide, call mirai_ask and end the turn until answered. Once the task is complete, call mirai_result with the final result exactly once.' :
         'You are the primary chat. Whenever asked to delegate, call mirai_delegate. End that turn after dispatch. A later turn brings the result.' + (hasPrevious ? ' Start from this conversation and workspace files. Only use mirai_history to consult earlier conversations after explicit permission. Never retrieve history through shell, provider storage, or another session.' : ''), unused)
       .then(thread => {
         if (this.closed) {app.close(); throw Error('Serviço encerrado')}
@@ -163,13 +165,16 @@ export class Chats {
     }
     if (event.kind === 'tool' && event.requestId !== undefined) {
       const id = event.requestId
-      void this.tool(session, event).then(result => app.toolResult(id, result, true),
+      const result=session.parent ? this.serial(target,()=>this.tool(session,event)) : this.tool(session,event)
+      void result.then(result => app.toolResult(id, result, true),
         error => app.toolResult(id, (error as Error).message, false)).catch(() => {})
     }
   }
 
   protected async tool(origin: ChatSession, event: ProviderEvent): Promise<string> {
     const args = event.args ?? {}
+    if (origin.parent && event.tool==='mirai_file') return assignedFile(this,origin,args)
+    if (origin.parent && ['cancelled','declined'].includes(assignment(this.store,origin.delegation!)?.state ?? '')) throw Error('Atribuição encerrada')
     if (origin.parent && event.tool==='mirai_ask' && event.callId) {
       recordQuestion(this.store,command('assignment.ask',this.target(origin)),event.callId,[{id:'answer',question:textField(args.question,'Pergunta')}])
       return 'Pergunta registrada. Encerre o turno e aguarde a resposta.'
@@ -183,8 +188,7 @@ export class Chats {
     if (origin.parent && event.tool === 'mirai_result') {
       const parent = this.store.sql.prepare('SELECT * FROM chat_sessions WHERE id=? AND workspace=?').get(origin.parent, origin.workspace) as unknown as ChatSession
       if (!parent || parent.role !== 'principal' || Object.keys(args).some(k => k !== 'result')) throw Error('Destino do resultado inválido')
-      this.deliveries.queue(this.target(origin), this.target(parent), textField(args.result, 'Resultado'))
-      completeAssignment(this,origin)
+      this.deliveries.queue(this.target(origin), this.target(parent), textField(args.result, 'Resultado'),()=>completeAssignment(this,origin))
       void this.deliveries.flush()
       return 'Resultado registrado para a principal.'
     }
@@ -193,6 +197,12 @@ export class Chats {
     const request = command('assignment.start',this.target(origin),args,event.callId)
     const {target} = await startAssignment(this,request)
     return JSON.stringify({ sessionId: target.sessionId, delegationId: target.delegationId })
+  }
+
+  access(request:Command) {
+    // Completion and file tools share the session lock with cancellation. Starting a turn takes its own lock.
+    if(request.action==='assignment.end') return this.serial(request.target,()=>decideAccess(this,request))
+    return decideAccess(this,request)
   }
 
   send(request: Command): Promise<Data> {
@@ -216,6 +226,9 @@ export class Chats {
 
   private async sendNow(request: Command): Promise<Data> {
     const session = this.session(request.target)
+    const job=session.delegation && assignment(this.store,session.delegation)
+    if (job && ['blocked','declined','cancelled'].includes(job.state) && !(job.state==='blocked' && job.intent==='read'))
+      throw Error('Atribuição indisponível para este turno')
     const text = textField(request.payload.text, 'Mensagem')
     const app = await this.connect(session)
     const question = pendingQuestion(this.store,session.conversation)

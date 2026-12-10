@@ -82,3 +82,56 @@ test('DEL-05 encaminha à mesma sessão da resposta direta',async()=>{
     expect(a.state.store.events(0).filter(e=>e.target.sessionId===other.sessionId && e.kind==='chat.answered')).toEqual([])
   } finally {a.close()}
 })
+
+import { existsSync,readFileSync,writeFileSync } from 'node:fs'
+import { userInfo } from 'node:os'
+
+test('DEL-06 permite revisão durante outra edição',async()=>{
+  const a=await activity(),[tree]=a.trees
+  try {
+    const writer=await a.start('Original','edit',[tree.id],'Trabalhar')
+    const reader=await a.start('Revisar','read',[tree.id],'Revisar')
+    writeFileSync(join(tree.path,'codigo'),'original')
+    for (let i=0;i<2;i++) {
+      if (i) a.reopen()
+      await a.run('chat.send',reader,{text:'arquivo '+JSON.stringify({operation:'read',path:'codigo'})})
+      await expect.poll(()=>a.state.store.events(0).filter(e=>e.target.sessionId===reader.sessionId && e.payload.role==='assistant' && String(e.payload.text).includes('"content":"original"')).length).toBe(i+1)
+      const session=chatsFor(a.state.store).session(reader),thread=JSON.parse(readFileSync(join(tree.path,session.thread_id+'.json'),'utf8'))
+      expect(thread.policy).toMatchObject({sandbox:'read-only',approvalPolicy:'never',config:{features:{shell_tool:false,multi_agent:false,apps:false,plugins:false},mcp_servers:{external:{enabled:false}}}})
+      await a.run('chat.send',reader,{text:'arquivo '+JSON.stringify({operation:'write',path:'codigo',content:'indevida'})})
+      await expect.poll(()=>a.state.store.events(0).filter(e=>e.target.sessionId===reader.sessionId && String(e.payload.text).startsWith('Somente leitura')).length).toBe(i+1)
+      expect(readFileSync(join(tree.path,'codigo'),'utf8')).toBe('original')
+    }
+    expect(a.state.store.sql.prepare('SELECT job FROM write_reservations').all()).toEqual([{job:writer.delegationId}])
+  } finally {a.close()}
+})
+
+test('DEL-10 registra quem autorizou antes da escrita',async()=>{
+  const a=await activity(2), [first,second]=a.trees,ids=[first.id,second.id]
+  try {
+    const goal='arquivo '+JSON.stringify({operation:'write',path:'segunda',content:'autorizada'})
+    const [writer,other]=await Promise.all([a.start('Original','edit',ids,'Trabalhar'),a.start('Segunda','edit',[...ids].reverse(),goal)])
+    const conflicts=a.state.store.events(0).filter(e=>e.kind==='assignment.conflict')
+    expect(conflicts).toHaveLength(1)
+    expect(conflicts[0].target).toEqual(other)
+    expect(conflicts[0].payload.blockers).toHaveLength(2)
+    expect(a.state.store.events(0).some(e=>e.kind==='turn.started' && e.target.sessionId===other.sessionId)).toBe(false)
+    expect(chatsFor(a.state.store).session(other).thread_id).toBeNull()
+    expect(existsSync(join(second.path,'segunda'))).toBe(false)
+    a.reopen()
+    expect(a.state.store.sql.prepare('SELECT job FROM write_reservations').all()).toEqual([{job:writer.delegationId},{job:writer.delegationId}])
+    await expect(a.run('assignment.decide',other,{decision:'allow',token:'velho'})).rejects.toThrow(/desatualizada/)
+    await a.run('assignment.decide',other,{decision:'allow',token:conflicts[0].payload.token})
+    await expect.poll(()=>existsSync(join(second.path,'segunda'))).toBe(true)
+    const events=a.state.store.events(0), approved=events.find(e=>e.kind==='assignment.authorized')!
+    expect(approved.payload).toMatchObject({actor:userInfo().username,delegationId:other.delegationId,time:expect.any(Number),
+      blockers:expect.arrayContaining([{tree:{id:first.id,name:first.name,path:first.path},goal:'Trabalhar',title:'Original',target:writer}])})
+    expect(events.find(e=>e.target.sessionId===other.sessionId && e.kind==='turn.started')!.sequence).toBeGreaterThan(approved.sequence)
+    expect(readFileSync(join(second.path,'segunda'),'utf8')).toBe('autorizada')
+    expect(existsSync(join(first.path,'segunda'))).toBe(false)
+    await a.run('chat.send',other,{text:'concluir feito'})
+    await expect.poll(()=>a.state.store.sql.prepare('SELECT count(*) AS n FROM write_reservations WHERE job=?').get(other.delegationId!)?.n).toBe(0)
+    await a.run('assignment.end',writer)
+    expect(a.state.store.sql.prepare('SELECT * FROM write_reservations').all()).toEqual([])
+  } finally {a.close()}
+})

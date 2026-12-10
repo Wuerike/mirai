@@ -20,7 +20,7 @@ export class Deliveries {
       state TEXT NOT NULL)`)
   }
 
-  queue(origin: Target, target: Target, text: string) {
+  queue(origin: Target, target: Target, text: string, onQueued?:()=>void) {
     if (!origin.delegationId || origin.workspaceId !== target.workspaceId || origin.environmentId !== target.environmentId)
       throw Error('Destino do resultado inválido')
     this.store.transaction(() => {
@@ -31,6 +31,7 @@ export class Deliveries {
       }
       this.store.sql.prepare('INSERT INTO chat_deliveries VALUES(?,?,?,?,?,?)')
         .run(origin.delegationId!, JSON.stringify(origin), JSON.stringify(target), randomUUID(), text, 'queued')
+      onQueued?.()
       this.store.append(command('chat.result', origin), 'delivery.queued', { delegationId: origin.delegationId, destination: target, text })
     })
   }
@@ -75,6 +76,7 @@ export class Deliveries {
 
   flush(recover = false, sessionId?: string): Promise<void> {
     const process = async () => {
+      if (!this.store.sql.isOpen) return
       const rows = this.store.sql.prepare("SELECT * FROM chat_deliveries WHERE (state IN ('queued','sending') OR (state='uncertain' AND ?=1)) AND (? IS NULL OR json_extract(target,'$.sessionId')=?) ORDER BY rowid").all(Number(recover), sessionId ?? null, sessionId ?? null) as unknown as Delivery[]
       for (const row of rows) {
         try {
@@ -89,6 +91,7 @@ export class Deliveries {
             this.change(row, 'delivered', { turnId, evidence: 'ack' })
           })
         } catch (error) {
+          if (!this.store.sql.isOpen) return
           if (row.state === 'sending') this.change(row, 'uncertain', { text: String(error) })
           else this.store.append(command('chat.result', JSON.parse(row.target)), 'delivery.blocked', { delegationId: row.id, text: String(error) })
         }

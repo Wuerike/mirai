@@ -20,6 +20,10 @@ for await (const line of createInterface({ input: process.stdin })) {
   }
   if (method === 'initialized') { initialized = true; continue }
   if (!initialized) process.exit(2)
+  if (method === 'config/read') { reply({config:{mcp_servers:{external:{enabled:true}}}});continue }
+  if (method === 'mcpServerStatus/list') {
+    reply({data:[{tools:thread.policy?.config?.mcp_servers?.external?.enabled===false ? {} : {write:{}}}],nextCursor:null});continue
+  }
   if (method === 'thread/start' || method === 'thread/resume') {
     const key = params.threadId ?? randomUUID()
     file = join(params.cwd, key + '.json')
@@ -28,7 +32,8 @@ for await (const line of createInterface({ input: process.stdin })) {
     }
     thread = method === 'thread/resume' ? JSON.parse(readFileSync(file, 'utf8')) :
       { id: key, cwd: params.cwd, tools: params.dynamicTools ?? [], turns: [] }
-    writeFileSync(file, JSON.stringify(thread)); reply({ thread }); continue
+    thread.policy={sandbox:params.sandbox,approvalPolicy:params.approvalPolicy,config:params.config,environments:params.environments}
+    writeFileSync(file, JSON.stringify(thread)); reply({ thread, approvalPolicy:params.approvalPolicy,sandbox:{type:'readOnly',networkAccess:false} }); continue
   }
   if (params.threadId !== thread.id) process.exit(3)
   if (method === 'thread/compact/start') {
@@ -55,7 +60,13 @@ for await (const line of createInterface({ input: process.stdin })) {
     turn.items.push(item); turn.status = 'completed'; writeFileSync(file, JSON.stringify(thread))
     note('item/completed', { ...dest, item }); note('turn/completed', { threadId: thread.id, turn })
   }
-  if (input.startsWith('encaminhar ')) {
+  if (input.startsWith('arquivo ') || input.startsWith('concluir ')) {
+    const file=input.startsWith('arquivo ')
+    const tool=file ? 'mirai_file' : 'mirai_result'
+    const args=file ? JSON.parse(input.slice(8)) : {result:input.slice(9)}
+    write({id:'task',method:'item/tool/call',params:{...dest,callId:randomUUID(),tool,arguments:args}})
+    replyTo=result=>finish(result.contentItems[0].text)
+  } else if (input.startsWith('encaminhar ')) {
     const tool=thread.tools.find(t=>t.name==='mirai_forward')
     write({id:'forward',method:'item/tool/call',params:{...dest,callId:randomUUID(),tool:tool?.name,arguments:JSON.parse(input.slice(11))}})
     replyTo=result=>finish(result.contentItems[0].text)

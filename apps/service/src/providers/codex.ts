@@ -22,7 +22,7 @@ export class Codex {
   private failure?: Error
   private thread = ''
   constructor(private cwd: string, private emit: (event: ProviderEvent) => void,
-    executable = process.env.MIRAI_CODEX_PATH ?? 'codex') {
+    executable = process.env.MIRAI_CODEX_PATH ?? 'codex', private restricted = false) {
     this.child = spawn(executable, ['app-server', '--listen', 'stdio://'], { cwd, stdio: 'pipe', windowsHide: true })
     this.child.stderr.resume()
     const lines = createInterface({ input: this.child.stdout })
@@ -91,7 +91,18 @@ export class Codex {
     const info = await this.rpc('initialize', { clientInfo: { name: 'mirai', title: 'Mirai', version: '0.1.0' }, capabilities: { experimentalApi: true } })
     if (typeof info.userAgent !== 'string') throw Error('Inicialização Codex incompatível')
     this.write({ method: 'initialized' })
-    const params = { cwd: this.cwd, approvalPolicy: 'never', sandbox: 'read-only', developerInstructions }
+    let config: Data|undefined
+    if (this.restricted) {
+      const response=await this.rpc('config/read',{cwd:this.cwd,includeLayers:false})
+      if (!isRecord(response.config)) throw Error('Configuração de ferramentas Codex indisponível')
+      const servers=response.config.mcp_servers
+      if (servers!=null && !isRecord(servers)) throw Error('Configuração MCP inválida')
+      const features=['shell_tool','unified_exec','multi_agent','multi_agent_v2','runtime_agent_instances','plugins','apps',
+        'hooks','computer_use','browser_use','code_mode_host','code_mode','image_generation','skill_mcp_dependency_install']
+      config={mcp_servers:Object.fromEntries(Object.keys(servers ?? {}).map(key=>[key,{enabled:false}])),
+        features:Object.fromEntries(features.map(key=>[key,false])),web_search:'disabled'}
+    }
+    const params = { ...(this.restricted ? {config,environments:[],selectedCapabilityRoots:[]} : {}), cwd: this.cwd, approvalPolicy: 'never', sandbox: 'read-only', developerInstructions }
     let expected = threadId
     const start = () => this.rpc('thread/start', { ...params, dynamicTools, ephemeral: false, historyMode: 'legacy' })
     let response: Data
@@ -103,6 +114,17 @@ export class Codex {
     }
     if (!isRecord(response.thread) || typeof response.thread.id !== 'string' || (expected && expected !== response.thread.id))
       throw Error('Conversa Codex incompatível')
+    if (this.restricted) {
+      if (response.approvalPolicy!=='never' || !isRecord(response.sandbox) || response.sandbox.type!=='readOnly' || response.sandbox.networkAccess!==false)
+        throw Error('O provedor não confirmou o isolamento de leitura')
+      let cursor:unknown
+      do {
+        const page=await this.rpc('mcpServerStatus/list',{threadId:response.thread.id,detail:'full',cursor})
+        if (!Array.isArray(page.data) || page.data.some(s=>!isRecord(s) || !isRecord(s.tools) || Object.keys(s.tools).length))
+          throw Error('Ferramentas externas disponíveis na sessão restrita')
+        cursor=page.nextCursor
+      } while (cursor)
+    }
     this.thread = response.thread.id
     return this.thread
   }

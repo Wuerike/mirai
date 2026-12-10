@@ -1,5 +1,6 @@
-import { lstat, open, readdir, realpath } from 'node:fs/promises'
+import { lstat, open, readdir, realpath, rename, unlink } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import type { Command, Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
@@ -29,7 +30,7 @@ export async function activityFiles(store: Store, {action, target, payload}: Com
   let full = base
   for (const part of parts) {
     full = join(full, part)
-    if (action === 'files.create' && full === join(base, ...parts)) break
+    if ((action === 'files.create' || action === 'files.replace') && full === join(base, ...parts)) break
     if ((await lstat(full)).isSymbolicLink()) throw Error('Link fora da árvore de arquivos')
   }
   if (action === 'files.list') {
@@ -40,6 +41,18 @@ export async function activityFiles(store: Store, {action, target, payload}: Com
     return {entries, path: full}
   }
   if (!parts.length || await realpath(dirname(full)) !== dirname(full)) throw Error('Arquivo inválido')
+  if (action === 'files.replace') {
+    if (typeof payload.content!=='string') throw Error('Conteúdo inválido')
+    const existing=await lstat(full).catch(err=>{if(err.code!=='ENOENT') throw err})
+    if (existing && !existing.isFile()) throw Error('Selecione um arquivo regular')
+    const temp=join(dirname(full),'.mirai-write-'+randomUUID())
+    const file=await open(temp,'wx',existing ? existing.mode & 0o777 : 0o644)
+    try {
+      try {await file.writeFile(payload.content,'utf8')} finally {await file.close()}
+      await rename(temp,full)
+    } finally {await unlink(temp).catch(err=>{if(err.code!=='ENOENT') throw err})}
+    return {path:full}
+  }
   const flags = action === 'files.create' ? constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY :
     action === 'files.read' ? constants.O_RDONLY : constants.O_WRONLY
   const file = await open(full, flags | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0), 0o644)

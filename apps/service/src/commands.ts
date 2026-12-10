@@ -34,6 +34,9 @@ export function chatsFor(store: Store) {
 export async function dispatch(store: Store, request: Command): Promise<Data> {
   store.checkTarget(request)
   switch (request.action) {
+    case 'assignment.end':
+    case 'assignment.promote':
+    case 'assignment.decide': return chatsFor(store).access(request)
     case 'assignment.forward': return forwardGuidance(chatsFor(store),request)
     case 'assignment.start': return startAssignment(chatsFor(store),request)
     case 'global.open': return openGlobal(chatsFor(store), request)

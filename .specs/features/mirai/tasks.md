@@ -724,8 +724,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Disputar a mesma worktree simultaneamente e múltiplas worktrees em ordem inversa. Registrar autorização humana antes de liberar e manter a original após recusa. Revalidar promoção com ferramentas efetivamente restritas.
-- [ ] Passam pelo menos 2 testes específicos deste componente, incluindo DEL-06, DEL-10.
+- [x] Disputar a mesma worktree simultaneamente e múltiplas worktrees em ordem inversa. Registrar autorização humana antes de liberar e manter a original após recusa. Revalidar promoção com ferramentas efetivamente restritas.
+- [x] Passam pelo menos 2 testes específicos deste componente, incluindo DEL-06, DEL-10.
 
 ### T38: Decidir conflitos no chat e na sidebar
 

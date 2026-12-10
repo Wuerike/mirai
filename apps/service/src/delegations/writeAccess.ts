@@ -1,0 +1,113 @@
+import { randomUUID } from 'node:crypto'
+import { userInfo } from 'node:os'
+import { command, type Command, type Data, type Target } from '@mirai/contracts'
+import { activityFiles } from '../files/files'
+import type { Store } from '../storage/database'
+import { type Chats,type ChatSession,textField } from '../sessions/delegate'
+import { assignment,assignmentEvent,type Assignment,type AssignmentTree } from './assign'
+
+export function initAccess(store:Store) {
+  store.sql.exec(`CREATE TABLE IF NOT EXISTS write_reservations (tree TEXT NOT NULL,job TEXT REFERENCES assignments(id),PRIMARY KEY(tree,job));
+    CREATE TABLE IF NOT EXISTS edit_conflicts (job TEXT PRIMARY KEY REFERENCES assignments(id),token TEXT NOT NULL,blockers TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS edit_authorizations (id TEXT PRIMARY KEY,job TEXT NOT NULL,blockers TEXT NOT NULL,actor TEXT NOT NULL,time INTEGER NOT NULL);`)
+}
+
+function destinations(row:Assignment,session:ChatSession) {
+  const trees:AssignmentTree[]=JSON.parse(row.trees)
+  return trees.length ? trees.map(t=>({id:t.id,name:t.name,path:t.path})) : [{id:'root-'+session.workspace,name:'Raiz da atividade',path:session.cwd}]
+}
+
+function blockers(chats:Chats,row:Assignment,session:ChatSession) {
+  const sql=chats.store.sql, found=[]
+  for (const tree of destinations(row,session).sort((a,b)=>a.id.localeCompare(b.id))) {
+    const records=sql.prepare(`SELECT s.*,a.goal FROM write_reservations r JOIN assignments a ON a.id=r.job
+      JOIN chat_sessions s ON s.id=a.session_id WHERE r.tree=? AND r.job<>? ORDER BY r.job`).all(tree.id,row.id)
+    for (const s of records) found.push({tree,goal:String(s.goal),title:String(s.title),target:chats.target(s as unknown as ChatSession)})
+  }
+  return found
+}
+
+function reserve(chats:Chats,row:Assignment,session:ChatSession) {
+  for (const tree of destinations(row,session)) chats.store.sql.prepare('INSERT OR IGNORE INTO write_reservations VALUES(?,?)').run(tree.id,row.id)
+  chats.store.sql.prepare("UPDATE assignments SET intent='edit',state='active' WHERE id=?").run(row.id)
+}
+
+function hold(chats:Chats,row:Assignment,session:ChatSession,occupied:ReturnType<typeof blockers>) {
+  const token=randomUUID()
+  chats.store.sql.prepare('INSERT OR REPLACE INTO edit_conflicts VALUES(?,?,?)').run(row.id,token,JSON.stringify(occupied))
+  chats.store.sql.prepare("UPDATE assignments SET state='blocked' WHERE id=?").run(row.id)
+  chats.store.append(command('assignment.conflict',chats.target(session)),'assignment.conflict',{token,blockers:occupied,goal:row.goal})
+}
+
+// The caller holds BEGIN IMMEDIATE through assignment creation or a human decision.
+export function requestEdit(chats:Chats,session:ChatSession) {
+  const row=assignment(chats.store,session.delegation!)!
+  const occupied=blockers(chats,row,session)
+  if (occupied.length) hold(chats,row,session,occupied)
+  else reserve(chats,row,session)
+}
+
+export function releaseAccess(chats:Chats,session:ChatSession) {
+  const sql=chats.store.sql
+  sql.prepare('DELETE FROM write_reservations WHERE job=?').run(session.delegation!)
+  sql.prepare('DELETE FROM edit_conflicts WHERE job=?').run(session.delegation!)
+}
+
+export async function decideAccess(chats:Chats,req:Command) {
+  const session=chats.session(req.target)
+  if (!session.delegation) throw Error('Selecione a adicional')
+  chats.store.once(req,()=>{
+    const sql=chats.store.sql,row=assignment(chats.store,session.delegation!)!
+    if (!row || !['active','blocked'].includes(row.state)) throw Error('Atribuição encerrada')
+    if (req.action==='assignment.end') {
+      releaseAccess(chats,session)
+      sql.prepare("UPDATE assignments SET state='cancelled' WHERE id=?").run(row.id)
+    } else if (req.action==='assignment.promote') {
+      if (row.intent!=='read' || row.state!=='active') throw Error('Promoção indisponível')
+      requestEdit(chats,session)
+    } else {
+      const conflict=sql.prepare('SELECT * FROM edit_conflicts WHERE job=?').get(row.id)
+      if (!conflict || req.payload.token!==conflict.token) throw Error('Decisão de conflito desatualizada')
+      if (req.payload.decision==='deny') {
+        sql.prepare('UPDATE assignments SET state=? WHERE id=?').run(row.intent==='read' ? 'active' : 'declined',row.id)
+        sql.prepare('DELETE FROM edit_conflicts WHERE job=?').run(row.id)
+      } else if (req.payload.decision==='allow') {
+        const current=blockers(chats,row,session)
+        if (current.length && JSON.stringify(current)!==conflict.blockers) {
+          hold(chats,row,session,current)
+        } else {
+          const actor=userInfo().username, time=Date.now(), blocked=JSON.parse(String(conflict.blockers))
+          sql.prepare('INSERT INTO edit_authorizations VALUES(?,?,?,?,?)').run(req.operationId,row.id,conflict.blockers,actor,time)
+          chats.store.append(req,'assignment.authorized',{actor,time,delegationId:row.id,blockers:blocked})
+          reserve(chats,row,session)
+          sql.prepare('DELETE FROM edit_conflicts WHERE job=?').run(row.id)
+        }
+      } else throw Error('Decisão inválida')
+    }
+    assignmentEvent(chats,session)
+    return {target:req.target}
+  })
+  const current=assignment(chats.store,session.delegation)!
+  if (current.state==='active' && current.intent==='edit') await chats.send(command('chat.send',chats.target(session),{text:current.goal},'instruction-'+current.id))
+  return {target:chats.target(session),state:current.state,intent:current.intent}
+}
+
+export const fileTool={type:'function',name:'mirai_file',description:'List a directory or read a file in the assigned workspace. Use write for a complete UTF-8 file only after Mirai grants edit access. Leave worktreeId empty for the primary assigned directory.',
+  inputSchema:{type:'object',required:['operation','path'],additionalProperties:false,properties:{
+    operation:{type:'string',enum:['list','read','write']},path:{type:'string'},worktreeId:{type:'string'},content:{type:'string'},
+  }}}
+
+export async function assignedFile(chats:Chats,session:ChatSession,args:Data) {
+  const row=assignment(chats.store,session.delegation!)
+  if (!row || !['active','blocked'].includes(row.state)) throw Error('Atribuição encerrada')
+  const trees:AssignmentTree[]=JSON.parse(row.trees)
+  const tree=args.worktreeId ? trees.find(t=>t.id===args.worktreeId) : trees[0]
+  if (args.worktreeId && !tree) throw Error('Worktree fora da atribuição')
+  const target:Target={...chats.target(session),...(tree ? {worktreeId:tree.id,projectId:tree.projectId} : {})}
+  const operation=textField(args.operation,'Operação'), path=args.path
+  if (operation==='read' || operation==='list') return JSON.stringify(await activityFiles(chats.store,command('files.'+operation,target,{path})))
+  if (operation!=='write' || typeof args.content!=='string') throw Error('Escrita inválida')
+  if (!chats.store.sql.prepare('SELECT 1 FROM write_reservations WHERE job=? AND tree=?').get(row.id,tree?.id ?? 'root-'+session.workspace))
+    throw Error('Somente leitura. A pessoa pode permitir edição neste chat.')
+  return JSON.stringify(await activityFiles(chats.store,command('files.replace',target,{path,content:args.content})))
+}
