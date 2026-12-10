@@ -65,9 +65,9 @@ export class Deliveries {
     else if (row.state !== 'uncertain') this.change(row, 'uncertain')
   }
 
-  flush(recover = false): Promise<void> {
+  flush(recover = false, sessionId?: string): Promise<void> {
     const process = async () => {
-      const rows = this.store.sql.prepare("SELECT * FROM chat_deliveries WHERE state IN ('queued','sending') OR (state='uncertain' AND ?=1) ORDER BY rowid").all(Number(recover)) as unknown as Delivery[]
+      const rows = this.store.sql.prepare("SELECT * FROM chat_deliveries WHERE (state IN ('queued','sending') OR (state='uncertain' AND ?=1)) AND (? IS NULL OR json_extract(target,'$.sessionId')=?) ORDER BY rowid").all(Number(recover), sessionId ?? null, sessionId ?? null) as unknown as Delivery[]
       for (const row of rows) {
         try {
           await this.withDestination(JSON.parse(row.target), async dest => {

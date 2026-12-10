@@ -361,8 +361,19 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Produzir um roteiro repetível que confira o destinatário e conte resultados. Exercitar perda de confirmação e registrar separadamente reset, compactação, retomada e o resultado do ensaio real.
-- [ ] Passa pelo menos um teste específico deste componente. O ensaio registra resultado e ambiente separadamente.
+- [x] Produzir um roteiro repetível que confira o destinatário e conte resultados. Exercitar perda de confirmação e registrar separadamente reset, compactação, retomada e o resultado do ensaio real.
+- [x] Passa pelo menos um teste específico deste componente. O ensaio registra resultado e ambiente separadamente.
+
+**Ensaio de 10/12/2026.** Base `09cdd1c` com as alterações de T12. WSL2 Linux 6.18.33.2, Electron 45.7.0 via WSLg, Node 24.21.0, Codex CLI 0.175.0. Pastas temporárias com conteúdo sintético. O roteiro completo é `npm run test:live -- codex-chat`. O terceiro argumento opcional seleciona `chat` ou `lifecycle`.
+
+| Percurso | Resultado observado |
+| --- | --- |
+| Chat real, gpt-6.2-astra | A pessoa abriu a principal pela pasta. A ferramenta abriu Pesquisa. Após a pergunta, o Electron fechou, abriu novamente no mesmo serviço e aceitou o dado exclusivo na adicional. A principal usou o dado no turno de resultado. O histórico real confirmou um único turno vinculado. |
+| Perda antes do envio | O transporte interrompeu a solicitação antes de encaminhá-la ao Codex. O Mirai abriu a conferência na principal. Recarregar a janela manteve zero reenvios. A pessoa autorizou um reenvio. |
+| Perda após o envio | O transporte encaminhou o resultado ao Codex e suprimiu a confirmação. O Mirai vinculou a evidência externa à delegação e confirmou uma única entrega. A primeira tentativa de verificação encontrou uma contagem zero. A correção relê o histórico ao terminar o turno. O percurso completo passou após o ajuste. |
+| Reset do provedor, gpt-6.2-sol | Abrir uma thread nova retornou outra identidade. O reset da sessão lógica do Mirai será exercitado em T19. |
+| Retomada e compactação, gpt-6.2-sol | Um segundo processo retomou a mesma thread com o turno anterior. O item de compactação do protocolo confirmou a compactação na mesma thread e o turno continuou consultável. |
+| Limites observados | Com gpt-6.2-sol, a sondagem inicial parou sem pergunta em 150 s e a repetição no Electron parou após o envio da resposta exclusiva em 150 s. Com gpt-6.2-astra, o chat completou o percurso. O cliente Windows nativo com ponte WSL permanece pendente neste ambiente. |
 
 ### T13: Cadastrar clones e referências
 
@@ -1161,4 +1172,4 @@ Proof: run core | ✓ LIFE-14 retoma limpeza sem repetir a remoção
 
 **Settled mid-build:** Execução sequencial autorizada em lotes. As decisões de produto e arquitetura constam no [contexto](context.md).
 **Dispatched:** base T1–T7 @ 6f903d7 (returned, 431fb50). chat T8–T12 @ 431fb50 (em execução).
-**Walked:** Percursos ainda pendentes. Registrar os cenários observados por ambiente e provedor.
+**Walked:** Chat Codex em Electron/WSLg. A partir da tela vazia, indicar uma pasta, abrir Principal, delegar para Pesquisa, responder na adicional, reabrir a janela, conferir a entrega na principal e autorizar o reenvio. A principal usou o dado e o histórico mostrou um turno de resultado. Demais histórias pendentes.

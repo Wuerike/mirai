@@ -13,6 +13,8 @@
     "test:core": "vitest run",
     "pretest:ui": "npm run build:node",
     "test:ui": "playwright test",
+    "pretest:live": "npm run build",
+    "test:live": "node tests/live/run.mjs",
     "setup:browser": "playwright install --with-deps chromium"
   },
   "devDependencies": {

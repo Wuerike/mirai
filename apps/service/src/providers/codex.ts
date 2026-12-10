@@ -83,7 +83,8 @@ export class Codex {
     } else if (['turn/started', 'turn/completed'].includes(message.method) && isRecord(p.turn)) {
       this.emit({ threadId, turnId: String(p.turn.id), kind: message.method === 'turn/started' ? 'started' : 'completed',
         status: String(p.turn.status), text: isRecord(p.turn.error) ? String(p.turn.error.message) : undefined })
-    } else if (message.method === 'thread/compacted') this.emit({ ...dest, kind: 'compacted' })
+    } else if (message.method === 'thread/compacted' ||
+      (message.method === 'item/completed' && isRecord(p.item) && p.item.type === 'contextCompaction')) this.emit({ ...dest, kind: 'compacted' })
   }
 
   async open(threadId?: string, dynamicTools: Data[] = [], developerInstructions?: string) {

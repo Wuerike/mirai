@@ -218,13 +218,13 @@ Cada ID corresponde ao critério numerado na história indicada. P1 identifica o
 
 | Requirement ID | História | Critério | Status |
 | --- | --- | --- | --- |
-| CHAT-01 | Chat Codex | 1 | In Tasks |
-| CHAT-02 | Chat Codex | 2 | In Tasks |
-| CHAT-03 | Chat Codex | 3 | In Tasks |
-| CHAT-04 | Chat Codex | 4 | In Tasks |
-| CHAT-05 | Chat Codex | 5 | In Tasks |
-| CHAT-06 | Chat Codex | 6 | In Tasks |
-| CHAT-07 | Chat Codex | 7 | In Tasks |
+| CHAT-01 | Chat Codex | 1 | Implementado e verificado localmente |
+| CHAT-02 | Chat Codex | 2 | Implementado e verificado localmente |
+| CHAT-03 | Chat Codex | 3 | Implementado e verificado localmente |
+| CHAT-04 | Chat Codex | 4 | Implementado e verificado localmente |
+| CHAT-05 | Chat Codex | 5 | Implementado e verificado localmente |
+| CHAT-06 | Chat Codex | 6 | Implementado e verificado localmente |
+| CHAT-07 | Chat Codex | 7 | Implementado e verificado localmente |
 | PROJ-01 | Projetos e grupos | 1 | In Tasks |
 | PROJ-02 | Projetos e grupos | 2 | In Tasks |
 | PROJ-03 | Projetos e grupos | 3 | In Tasks |
@@ -303,7 +303,7 @@ Cada ID corresponde ao critério numerado na história indicada. P1 identifica o
 
 ## Success Criteria
 
-- [ ] Na demonstração do chat, a principal usa exatamente uma vez o dado fornecido exclusivamente à adicional. Se a entrega ficar incerta, a pessoa consegue conferir o destinatário e o Mirai suspende o reenvio automático.
+- [x] Na demonstração do chat, a principal usa exatamente uma vez o dado fornecido exclusivamente à adicional. Se a entrega ficar incerta, a pessoa consegue conferir o destinatário e o Mirai suspende o reenvio automático.
 - [ ] Duas atividades abrem o mesmo projeto no VS Code em caminhos distintos, com branches e diffs independentes. A aplicação roda com a configuração copiada e o clone original mantém sua branch e arquivos.
 - [ ] Em atividade real no WSL, a pessoa acompanha três adicionais, responde a uma delas e confere o resultado e a autorização da edição concorrente.
 - [ ] Os percursos de chat, Git, terminal e editor passam em cada ambiente suportado, com evidência de delegação entre Codex e Claude Code nos dois sentidos.

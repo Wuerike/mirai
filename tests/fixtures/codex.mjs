@@ -9,6 +9,7 @@ const note = (method, params) => write({ method, params })
 let initialized = false
 let thread
 let file
+let hiddenTurn
 let replyTo
 for await (const line of createInterface({ input: process.stdin })) {
   const { method, id, params, result } = JSON.parse(line)
@@ -27,7 +28,10 @@ for await (const line of createInterface({ input: process.stdin })) {
     writeFileSync(file, JSON.stringify(thread)); reply({ thread }); continue
   }
   if (params.threadId !== thread.id) process.exit(3)
-  if (method === 'thread/read') { reply({ thread }); continue }
+  if (method === 'thread/compact/start') {
+    reply({}); note('item/completed',{ threadId:thread.id, turnId:randomUUID(), item:{type:'contextCompaction',id:randomUUID()} }); continue
+  }
+  if (method === 'thread/read') { reply({ thread: {...thread, turns: thread.turns.filter(t => t.id !== hiddenTurn)} }); continue }
   if (method !== 'turn/start') process.exit(4)
   const input = params.input[0].text
   if (input === 'encerrar processo') process.exit(33)
@@ -38,8 +42,12 @@ for await (const line of createInterface({ input: process.stdin })) {
   const turn = { id: randomUUID(), status: 'inProgress', items: [{ type: 'userMessage', id: params.clientUserMessageId, content: params.input }] }
   const dest = { threadId: thread.id, turnId: turn.id }
   thread.turns.push(turn); writeFileSync(file, JSON.stringify(thread))
-  reply({ turn }); note('turn/started', { threadId: thread.id, turn })
+  const delayed = input.startsWith('[Mirai · resultado') && existsSync(join(thread.cwd,'late-history'))
+  if (delayed) { hiddenTurn = turn.id; write({id,error:{code:-32000,message:'Confirmação perdida'}}) }
+  else reply({ turn })
+  note('turn/started', { threadId: thread.id, turn })
   const finish = text => {
+    hiddenTurn = undefined
     const item = { type: 'agentMessage', id: randomUUID(), text }
     turn.items.push(item); turn.status = 'completed'; writeFileSync(file, JSON.stringify(thread))
     note('item/completed', { ...dest, item }); note('turn/completed', { threadId: thread.id, turn })
@@ -59,7 +67,8 @@ for await (const line of createInterface({ input: process.stdin })) {
     if (input === 'delegar alheio') args.workspaceId = 'alheio'
     write({ id: 'delegate', method: 'item/tool/call', params: { ...dest, callId: randomUUID(), tool: tool.name, arguments: args } })
     replyTo = result => finish(result.success ? 'Delegação enviada' : result.contentItems[0].text)
-  } else if (input.startsWith('[Mirai · resultado')) finish('Recebi ' + input.split('\n').slice(1).join('\n'))
+  } else if (delayed) setTimeout(() => finish('Recebi ' + input.split('\n')[1]),250)
+  else if (input.startsWith('[Mirai · resultado')) finish('Recebi ' + input.split('\n').slice(1).join('\n'))
   else if (input === 'aguardar liberação') {
     const wait = setInterval(() => { if (existsSync(join(thread.cwd,'release-turn'))) { clearInterval(wait); finish('Resposta tardia da principal') } }, 50)
   } else finish(input)

@@ -21,6 +21,8 @@ test('Codex negocia a API, publica pergunta e resultado e retoma a thread após 
     await expect(app.send(thread, 'encerrar processo', 'op-b')).rejects.toThrow(/Codex/)
     app = connect()
     expect(await app.open(thread)).toBe(thread)
+    await app.compact(thread)
+    await expect.poll(() => events).toContainEqual(expect.objectContaining({ kind: 'compacted', threadId: thread }))
     const history = await app.history(thread)
     expect(history).toContainEqual(expect.objectContaining({ id: turn, items: expect.arrayContaining([
       expect.objectContaining({ id: 'op-a', type: 'userMessage' }),

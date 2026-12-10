@@ -111,7 +111,7 @@ export class Chats {
     if (event.kind === 'message') this.store.append(req, 'chat.message', { role: 'assistant', text: event.text })
     if (event.kind === 'started' || event.kind === 'completed') this.store.append(req, 'turn.' + event.kind,
       { status: event.status, text: event.text })
-    if (event.kind === 'completed' && session.role === 'principal') void this.deliveries.flush()
+    if (event.kind === 'completed' && session.role === 'principal') void this.deliveries.flush(true, session.id)
     if (event.kind === 'compacted') this.store.append(req, 'thread.compacted', {})
     if (event.kind === 'question') {
       this.questions.set(session.id, event)
