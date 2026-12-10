@@ -24,6 +24,7 @@ import { startAssignment } from './delegations/assign'
 import { createFromGlobal } from './globals/createWorkspace'
 import { openGlobal, listGlobals } from './globals/sessions'
 
+import { generateMemory, decideMemory, memoryState } from './lifecycle/memory'
 import { archiveWorkspace } from './lifecycle/archive'
 
 const sessions = new WeakMap<Store, Chats>()
@@ -59,6 +60,14 @@ export async function dispatch(store: Store, request: Command): Promise<Data> {
     case 'worktree.useLocal': return retryPreparation(store,request)
     case 'workspace.projects': return listWorkspaceProjects(store,request)
     case 'workspace.addProjects': return addProjects(store,request)
+    case 'memory.read': return memoryState(store,request.target.workspaceId ?? '')
+    case 'memory.generate': return generateMemory(chatsFor(store),request)
+    case 'memory.approve':
+    case 'memory.dismiss': {
+      const result=decideMemory(store,request)
+      chatsFor(store).disconnectWorkspace(request.target.workspaceId!)
+      return result
+    }
     case 'workspace.archive': return archiveWorkspace(chatsFor(store),request)
     case 'workspace.rename': return renameWorkspace(store,request)
     case 'workspace.create': return createWorkspace(chatsFor(store),request)

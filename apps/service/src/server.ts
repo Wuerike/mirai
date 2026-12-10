@@ -10,6 +10,7 @@ import { discover } from './client'
 import { chatsFor, dispatch } from './commands'
 import { Store } from './storage/database'
 
+import { recoverMemory } from './lifecycle/memory'
 import { recoverAssignments } from './delegations/assign'
 import { recoverPreparations } from './worktrees/prepare'
 import { closeTerminals } from './environment/terminal'
@@ -46,6 +47,7 @@ export async function serve(environmentId: string, dataDir: string) {
     if (existing) { existing.destroy(); return }
     const store = new Store(join(dataDir, 'mirai.sqlite'), environmentId)
     recoverWorkspaces(chatsFor(store))
+    recoverMemory(store)
     recoverPreparations(store)
     void recoverAssignments(chatsFor(store))
     void restorePrincipals(chatsFor(store))

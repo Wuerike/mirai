@@ -897,8 +897,8 @@ Na primeira execução, o Codex informou que a thread recém-criada ainda não t
 
 **Done when**:
 
-- [ ] Após autorização, reunir todos os chats daquele workspace, incluindo resets, e guardar somente o texto aprovado. Exercitar dispensa, falha de geração e retomada de revisão.
-- [ ] Passam pelo menos 3 testes específicos deste componente, incluindo LIFE-04, LIFE-05, LIFE-06.
+- [x] Após autorização, reunir todos os chats daquele workspace, incluindo resets, e guardar somente o texto aprovado. Exercitar dispensa, falha de geração e retomada de revisão.
+- [x] Passam pelo menos 3 testes específicos deste componente, incluindo LIFE-04, LIFE-05, LIFE-06.
 
 ### T49: Calcular elegibilidade de remoção
 

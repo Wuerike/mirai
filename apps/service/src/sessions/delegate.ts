@@ -14,6 +14,7 @@ import type { Store } from '../storage/database'
 
 import { allowHistory, archiveConversation, initRestore, previousMessages } from './restore'
 
+import { initMemory } from '../lifecycle/memory'
 import { archived, initArchive } from '../lifecycle/archive'
 
 export interface ChatSession {
@@ -45,6 +46,7 @@ export class Chats {
     )`)
     if (!store.sql.prepare('PRAGMA table_info(chat_sessions)').all().some(col=>col.name==='provider'))
       store.sql.exec("ALTER TABLE chat_sessions ADD COLUMN provider TEXT NOT NULL DEFAULT 'codex'")
+    initMemory(store)
     initArchive(store)
     initQuestions(store)
     initAssignments(store)
