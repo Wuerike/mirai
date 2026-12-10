@@ -26,7 +26,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   }
   if (method === 'thread/start' || method === 'thread/resume') {
     const key = params.threadId ?? randomUUID()
-    file = join(params.cwd, key + '.json')
+    file = join(process.env.MIRAI_FIXTURE_THREADS || params.cwd, key + '.json')
     if (method === 'thread/resume' && !existsSync(file)) {
       write({id,error:{code:-32600,message:'no rollout found for thread id '+key}}); continue
     }
@@ -64,7 +64,11 @@ for await (const line of createInterface({ input: process.stdin })) {
     turn.items.push(item); turn.status = 'completed'; writeFileSync(file, JSON.stringify(thread))
     note('item/completed', { ...dest, item }); note('turn/completed', { threadId: thread.id, turn })
   }
-  if (input.startsWith('native-write ')) {
+  if (input==='Crie numeros.csv com a coluna numero e o valor 1953.') {
+    write({id:'csv',method:'item/tool/call',params:{...dest,callId:randomUUID(),tool:'mirai_file',
+      arguments:{operation:'write',path:'numeros.csv',content:'numero\n1953\n'}}})
+    replyTo=response=>finish(response.success ? 'Criei [numeros.csv](numeros.csv).' : response.contentItems[0].text)
+  } else if (input.startsWith('native-write ')) {
     const {path,content}=JSON.parse(input.slice('native-write '.length))
     if (thread.policy.sandbox==='danger-full-access') writeFileSync(join(thread.cwd,path),content)
     finish('fim')

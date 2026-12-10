@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { command, type Target } from '@mirai/contracts'
 import { expect, test } from './fixture'
 
@@ -33,4 +35,66 @@ test('o explorador devolve o espaço ao chat e mantém o rascunho em janelas men
   await page.keyboard.press('Escape')
   await expect(navToggle).toBeFocused()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(700)
+})
+
+test.describe('Capturas da área de trabalho',()=>{
+  test.use({secondEnvironment:true,referenceScreens:true})
+  test('WT27 percorre as cinco telas, o link do CSV, a edição e o arquivamento',async({page,desktop},info)=>{
+    test.setTimeout(60000)
+    const env={environmentId:desktop.environmentId}
+    const archived=await desktop.request(command('workspace.create',env,{title:'Teste',selection:[]}))
+    await desktop.request(command('workspace.archive',archived.target as Target))
+    const activity=await desktop.request(command('workspace.create',env,{title:'Teste-2',selection:[]}))
+    const target=activity.target as Target
+    const assignment=await desktop.request(command('assignment.start',target,{title:'Imprimir 1555',instruction:'Imprima o número 1555 na sua resposta.',intent:'read'}))
+    await desktop.request(command('chat.send',assignment.target as Target,{text:'concluir 1555'}))
+    await expect.poll(()=>desktop.store.sql.prepare('SELECT state FROM assignments WHERE session_id=?').get((assignment.target as Target).sessionId!)?.state).toBe('completed')
+    for(let i=0;i<5;i++)await desktop.request(command('global.open',env))
+    const button=(name:string)=>page.getByRole('button',{name,exact:true})
+    const crumb=page.getByRole('navigation',{name:'Caminho de navegação'})
+    async function capture(name:string,width:number,height:number,segments:string[]){
+      await page.setViewportSize({width,height})
+      await expect(crumb).toHaveCount(1)
+      await expect(crumb.locator(':scope > *')).toHaveText(segments)
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width)
+      const output=process.env.MIRAI_CAPTURE_DIR ? join(process.env.MIRAI_CAPTURE_DIR,name+'.running.png') : info.outputPath(name+'.running.png')
+      await page.mouse.move(0,0)
+      await page.screenshot({path:output,animations:'disabled'})
+    }
+    await page.setViewportSize({width:1200,height:800});await page.goto('/')
+    await button('Global 1 · Windows').click()
+    await button('Nova atividade').click()
+    await expect(page.getByLabel('Título da atividade')).toHaveValue('')
+    await expect(page.getByRole('combobox',{name:'Ambiente',exact:true})).toHaveValue(env.environmentId)
+    await capture('01-nova-atividade',1093,671,['Windows','Nova atividade'])
+    await button('Projetos e grupos').click()
+    await expect(page.getByRole('button',{name:'Salvar projeto'})).toBeVisible()
+    await capture('02-projetos-e-grupos',1948,772,['Windows','Projetos e grupos'])
+    await button('Teste-2 · Windows').click()
+    await expect(page.getByRole('tab',{name:'Principal',exact:true})).toHaveAttribute('aria-selected','true')
+    await capture('03-conversa-atividade-teste-2',649,544,['Windows','Atividades','Teste-2','Principal'])
+    await page.getByLabel('Mensagem',{exact:true}).fill('Crie numeros.csv com a coluna numero e o valor 1953.')
+    await button('Enviar').click()
+    await page.getByRole('link',{name:'numeros.csv'}).click()
+    await page.setViewportSize({width:2559,height:568})
+    await button('Arquivos da atividade').click()
+    const editor=page.getByLabel('Conteúdo do arquivo')
+    await expect(editor).toHaveValue('numero\n1953\n')
+    await expect(button('Salvar arquivo')).toBeDisabled()
+    await capture('04-arquivo-csv-atividade-teste-2',2559,568,['Windows','Atividades','Teste-2','numeros.csv'])
+    await editor.fill('numero\n1953\n2026\n');await expect(page.getByText('Não salvo',{exact:true})).toBeVisible()
+    await page.getByRole('tab',{name:'Principal',exact:true}).click();await page.getByRole('link',{name:'numeros.csv'}).click()
+    await expect(editor).toHaveValue('numero\n1953\n2026\n')
+    await button('Salvar arquivo').click();await expect(button('Salvar arquivo')).toBeDisabled()
+    expect(readFileSync(join(String(activity.path),'numeros.csv'),'utf8')).toBe('numero\n1953\n2026\n')
+    await button('Global 1 · Windows').click();await expect(page.getByRole('tab',{name:'Global 1'})).toHaveAttribute('aria-selected','true')
+    await capture('05-sessão-global',701,748,['Windows','Globais','Global 1'])
+    await page.setViewportSize({width:1280,height:800});await button('Teste-2 · Windows').click({button:'right'})
+    await page.getByRole('menuitem',{name:'Nova atividade com estes repositórios…'}).click()
+    await page.getByLabel('Título da atividade').fill('Nova investigação');await button('Criar atividade').click()
+    await expect(crumb).toContainText('Nova investigação')
+    await button('Encerramento e limpeza').click();await button('Arquivar sem memória').click();await expect(button('Desarquivar')).toBeEnabled()
+    await button('Fechar').click();await button('Arquivadas').click()
+    await expect(page.getByRole('region',{name:'Atividades arquivadas'}).getByRole('button',{name:'Nova investigação · Windows'})).toBeVisible()
+  })
 })

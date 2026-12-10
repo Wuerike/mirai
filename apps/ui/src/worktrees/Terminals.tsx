@@ -31,6 +31,7 @@ export function Terminals({target,open,close}:{target:Target;open:(item:Workspac
       setItems(list=>list.filter(t=>t.id!==item.id));close(tabKey(terminalTab(item)))
     }catch(err){setError(String(err))}
   }
+  if(!items.length && !error)return null
   return <section aria-label="Terminais abertos" className="workspace-terminals"><h2>Terminais</h2>
     {items.map(item=><div key={item.id}><button type="button" onClick={()=>open(terminalTab(item))}><Icon name="terminal"/>Terminal · {item.name}</button>
       <button className="icon-button" type="button" title="Encerrar terminal" aria-label={'Encerrar terminal '+item.name} onClick={()=>void terminate(item)}><Icon name="close"/></button></div>)}

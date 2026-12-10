@@ -51,7 +51,7 @@ code, pre { font-family: var(--mono); }
 .nav-actions { display: grid; gap: 4px; }
 .sidebar nav .new-activity { background: #242b29; color: #e1f1e7; border-color: #35443c; }
 .nav-group { margin-top: 24px; }
-.nav-group h2,.workspace-projects h2 { font-size: 12px; font-weight: 620; color: var(--muted); }
+.nav-group h2,.workspace-projects h2,.workspace-terminals h2 { font-size: 12px; font-weight: 620; color: var(--muted); }
 .nav-group h2 { padding: 0 11px; margin: 0 0 7px; }
 .nav-empty { color: var(--muted); font-size: 13px; padding: 4px 11px; }
 .sidebar nav [aria-current=page],.sidebar nav .active-workspace { background: var(--selected); color: #d5f1e0; }

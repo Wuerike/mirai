@@ -156,13 +156,13 @@ Pedir ao agente um CSV, abri-lo pelo link da resposta, alternar entre conversa, 
 | Requirement ID | Story | Status |
 | --- | --- | --- |
 | AGENT-01 | Escolher o modo da sessão e escrever na atividade | Implementing |
-| ARCH-01 | Gerenciar atividades arquivadas | Pending |
+| ARCH-01 | Gerenciar atividades arquivadas | Implementing |
 | TABS-01 | Retomar abas, terminais e rascunhos | Implementing |
 | HEAD-01 | Orientar-se pelo cabeçalho | Implementing |
-| CHAT-01 | Ler a resposta do agente e abrir arquivos | Pending |
-| TERM-01 | Usar um comando sugerido no chat | Pending |
-| REPO-01 | Cadastrar um clone em Projetos e grupos | Pending |
-| REUSE-01 | Criar uma atividade com os repositórios de outra | Pending |
+| CHAT-01 | Ler a resposta do agente e abrir arquivos | Implementing |
+| TERM-01 | Usar um comando sugerido no chat | Implementing |
+| REPO-01 | Cadastrar um clone em Projetos e grupos | Implementing |
+| REUSE-01 | Criar uma atividade com os repositórios de outra | Implementing |
 
 ## Differences from the source
 

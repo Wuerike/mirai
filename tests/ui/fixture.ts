@@ -26,11 +26,12 @@ type BrowserBindings = {
   miraiUpdate: (id: string, update: StreamUpdate) => void
 }
 
-export const test = base.extend<{ desktop: DesktopFixture; wslDistribution:string; defaultWorkspaceRoot:boolean; secondEnvironment:boolean }>({
+export const test = base.extend<{ desktop: DesktopFixture; wslDistribution:string; defaultWorkspaceRoot:boolean; secondEnvironment:boolean; referenceScreens:boolean }>({
+  referenceScreens:[false,{option:true}],
   secondEnvironment: [false,{option:true}],
   wslDistribution: ['', {option:true}],
   defaultWorkspaceRoot: [false, {option:true}],
-  desktop: async ({ page, wslDistribution, defaultWorkspaceRoot, secondEnvironment }, use) => {
+  desktop: async ({ page, wslDistribution, defaultWorkspaceRoot, secondEnvironment, referenceScreens }, use) => {
     const base = wslDistribution && process.env.WSL_DISTRO_NAME ? '/mnt/c/Windows/Temp' : tmpdir()
     const dataDir = mkdtempSync(join(base, 'mirai-ui-'))
     const environmentId = wslDistribution ? 'wsl:'+wslDistribution : 'test:local'
@@ -38,7 +39,7 @@ export const test = base.extend<{ desktop: DesktopFixture; wslDistribution:strin
     const bridgeArgs:string[][] = []
     const store = new Store(join(dataDir, 'mirai.sqlite'), environmentId)
     let available = true
-    const gateway = new Gateway([{ id: environmentId, label: 'Ambiente de teste', connect: async () => {
+    const gateway = new Gateway([{ id: environmentId, label: referenceScreens?'Windows':'Ambiente de teste', connect: async () => {
       if (!available) throw Error('Transporte indisponível')
       if (wslDistribution) {
         const bridge = openWslBridge(wslDistribution, {program,runtime:process.execPath,dataDir},
@@ -68,6 +69,8 @@ export const test = base.extend<{ desktop: DesktopFixture; wslDistribution:strin
     process.env.MIRAI_CLAUDE_PATH=resolve('tests/fixtures/claude-cli.mjs')
     const previousCodex = process.env.MIRAI_CODEX_PATH
     process.env.MIRAI_CODEX_PATH = resolve('tests/fixtures/codex.mjs')
+    const previousThreads=process.env.MIRAI_FIXTURE_THREADS
+    if(referenceScreens)process.env.MIRAI_FIXTURE_THREADS=dataDir
     const otherPid=secondEnvironment && (await gateway.request(command('system.info',{environmentId:'test:other'}))).pid
     let { pid } = await gateway.request(command('system.info', { environmentId }))
     try {
@@ -103,6 +106,8 @@ export const test = base.extend<{ desktop: DesktopFixture; wslDistribution:strin
       }, disconnect: () => { available = false; gateway.dispose() } })
     } finally {
       available = false
+      if(previousThreads===undefined)delete process.env.MIRAI_FIXTURE_THREADS
+      else process.env.MIRAI_FIXTURE_THREADS=previousThreads
       if (previousEditor === undefined) delete process.env.MIRAI_VSCODE_PATH
       else process.env.MIRAI_VSCODE_PATH = previousEditor
       if (previousRoot === undefined) delete process.env.MIRAI_WORKSPACE_ROOT

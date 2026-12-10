@@ -505,14 +505,14 @@ T26 → T27
 
 **Done when**:
 
-- [ ] Percorrer pedido do CSV, navegação por links, arquivo editado, abas, cabeçalho, criação a partir da origem e arquivamento. Produzir cinco screenshots no tamanho original pelos fluxos reais; validar também foco e acesso às ações.
-- [ ] Registrar as cinco imagens nos caminhos e tamanhos abaixo.
+- [x] Percorrer pedido do CSV, navegação por links, arquivo editado, abas, cabeçalho, criação a partir da origem e arquivamento. Produzir cinco screenshots no tamanho original pelos fluxos reais; validar também foco e acesso às ações.
+- [x] Registrar as cinco imagens nos caminhos e tamanhos abaixo.
   - `.specs/features/area-de-trabalho/captures/01-nova-atividade.running.png` — 1093 × 671
   - `.specs/features/area-de-trabalho/captures/02-projetos-e-grupos.running.png` — 1948 × 772
   - `.specs/features/area-de-trabalho/captures/03-conversa-atividade-teste-2.running.png` — 649 × 544
   - `.specs/features/area-de-trabalho/captures/04-arquivo-csv-atividade-teste-2.running.png` — 2559 × 568
   - `.specs/features/area-de-trabalho/captures/05-sessão-global.running.png` — 701 × 748
-- [ ] Comprovar 5 critérios identificados acima e passar o gate com testes realmente selecionados.
+- [x] Comprovar 5 critérios identificados acima e passar o gate com testes realmente selecionados.
 
 ## Checks
 
@@ -759,4 +759,4 @@ Proof: run ui | ✓ WT20 REUSE-01.06 criação direta não oferece Partir de ati
 
 **Settled mid-build:** Em 2026-12-10, o usuário delimitou a prova autenticada de T6: “eu nao tenho login para o claude, vamos seguir só com a validação do codex”. O suporte ao Claude permanece no produto. Lotes previstos por fases: T1–T6, T7–T11, T12–T20, T21–T27.
 **Dispatched:** Lote agentes (T1–T6), base 59a1bbf, retornou. T1–T5 concluídas em e58b3a6, e5a2b10, c3ff5a2, 30043f5 e ebd14d4. Correção validada da instrução de escrita em 9c0fd4b. T6 concluída com o Codex autenticado. Lote de abas T7–T11 concluído em 163d301, 697fb2a, 5273cf6, 4bca3bd e 241219e. Lote de terminais, chat e catálogo T12–T20 concluído em e7fb5de. Lote de arquivamento e revisão integrada T21–T27 despachado em e7fb5de.
-**Walked:** T6 com o Codex real no WSL: criou numeros.csv com a coluna numero e o valor 1953, retomou o mesmo thread após reinício do serviço, leu um valor aleatório presente apenas em disco e acrescentou 2026. Conteúdo final conferido em disco. O Claude devolveu “Not logged in · Please run /login”. O ensaio foi repetido com Codex após a decisão de escopo e terminou com PASS WT6. As cinco capturas de referência anteriores à mudança foram reproduzidas no Electron no perfil de teste. Em 9dfe5d2, um percurso adicional no Electron com o Codex autenticado partiu de uma atividade sem repositórios, solicitou o CSV por chat, abriu o link Markdown enviado pelo próprio agente e verificou a aba numeros.csv, os bytes em disco e o retorno à conversa Principal.
+**Walked:** T6 com o Codex real no WSL: criou numeros.csv com a coluna numero e o valor 1953, retomou o mesmo thread após reinício do serviço, leu um valor aleatório presente apenas em disco e acrescentou 2026. Conteúdo final conferido em disco. O Claude devolveu “Not logged in · Please run /login”. O ensaio foi repetido com Codex após a decisão de escopo e terminou com PASS WT6. As cinco capturas de referência anteriores à mudança foram reproduzidas no Electron no perfil de teste. Em 9dfe5d2, um percurso adicional no Electron com o Codex autenticado partiu de uma atividade sem repositórios, solicitou o CSV por chat, abriu o link Markdown enviado pelo próprio agente e verificou a aba numeros.csv, os bytes em disco e o retorno à conversa Principal. T27 usa duas conexões de serviço e o perfil descartável da fixture Playwright. Para retomar as cinco imagens a partir da raiz do repositório, execute `MIRAI_CAPTURE_DIR="$PWD/.specs/features/area-de-trabalho/captures" npm run test:ui -- --grep 'WT27 ' --reporter=list`. O primeiro ambiente da fixture tem o nome Windows. A fixture cria a atividade ativa Teste-2, uma atividade arquivada, a adicional Imprimir 1555 e cinco globais. O percurso abre Nova atividade, Projetos e grupos, Teste-2 / Principal, o link numeros.csv da resposta do agente de teste e Global 1. Mede cada viewport no tamanho do PNG de origem. As capturas mostram a área do aplicativo em Chromium no Linux. O ensaio também edita e salva o CSV, retorna ao chat, cria uma atividade pelo menu de contexto e a arquiva.
