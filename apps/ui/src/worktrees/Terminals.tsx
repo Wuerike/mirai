@@ -6,8 +6,8 @@ interface Record {target:Target;name:string;path:string;id:string}
 export function terminalTab(record:Record):WorkspaceTab {
   return {kind:'terminal',target:record.target,name:record.name,path:record.path,terminalId:record.id}
 }
-export async function createTerminal(target:Target,reattach=false) {
-  return terminalTab(await window.mirai!.command(command(reattach?'terminal.open':'terminal.create',target)) as unknown as Record)
+export async function createTerminal(target:Target,reattach=false,action?:{command:string;intent:'review'|'execute'}) {
+  return terminalTab(await window.mirai!.command(command(reattach?'terminal.open':'terminal.create',target,action)) as unknown as Record)
 }
 export function Terminals({target,open,close}:{target:Target;open:(item:WorkspaceTab)=>void;close:(id:string)=>void}) {
   const [items,setItems]=useState<Record[]>([])

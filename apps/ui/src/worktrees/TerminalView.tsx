@@ -6,6 +6,8 @@ import '@xterm/xterm/css/xterm.css'
 
 export default function TerminalView({target,terminalId}:{target:Target;terminalId?:string}) {
   const host = useRef<HTMLElement>(null)
+  const [review,setReview]=useState<string>()
+  const reviewRef=useRef<HTMLTextAreaElement>(null)
   const [status,setStatus] = useState('')
   const destination=JSON.stringify(target)
   useEffect(()=>{
@@ -14,7 +16,7 @@ export default function TerminalView({target,terminalId}:{target:Target;terminal
     let active=true
     let timer: ReturnType<typeof setTimeout>
     let id:unknown
-    let after=0
+    let after=0, firstRead=true
     Terminal.strings.promptLabel='Entrada do terminal'
     const emulator = new Terminal({disableStdin:true,screenReaderMode:true,fontSize:14,theme:{background:'#111416',foreground:'#ecedee'}})
     const fit = new FitAddon()
@@ -26,6 +28,10 @@ export default function TerminalView({target,terminalId}:{target:Target;terminal
       try {
         const result = await api('terminal.read',{after})
         if (!active) return
+        if(firstRead && typeof result.review==='string'){
+          setReview(result.review);requestAnimationFrame(()=>reviewRef.current?.focus())
+        }
+        firstRead=false
         if (result.output) emulator.write(String(result.output))
         after=Number(result.end)
         if (result.exitCode !== undefined) {setStatus('Terminal encerrado ('+result.exitCode+')');return}
@@ -51,6 +57,16 @@ export default function TerminalView({target,terminalId}:{target:Target;terminal
       active=false;clearTimeout(timer);observer.disconnect();input.dispose();resized.dispose();emulator.dispose()
     }
   },[destination,terminalId])
-  return <div className="terminal-view"><section ref={host} className="terminal-host" aria-label="Terminal interativo"/>
+  async function submit(){
+    if(review===undefined || !terminalId)return
+    try{
+      await window.mirai!.command(command('terminal.submitReview',target,{id:terminalId,input:review}))
+      setReview(undefined);host.current?.querySelector('textarea')?.focus()
+    }catch(err){setStatus(String(err))}
+  }
+  return <div className="terminal-view">{review!==undefined && <label className="terminal-review">Comando para revisar
+    <textarea ref={reviewRef} spellCheck={false} value={review} onChange={e=>setReview(e.target.value)} onKeyDown={e=>{
+      if(e.key==='Enter' && !e.shiftKey && !e.nativeEvent.isComposing){e.preventDefault();void submit()}
+    }}/><small>Enter executa. Shift+Enter insere uma linha.</small></label>}<section ref={host} className="terminal-host" aria-label="Terminal interativo"/>
     {status && <p role="status">{status}</p>}</div>
 }

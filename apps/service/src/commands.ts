@@ -62,6 +62,8 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'files.hold':
     case 'files.release': return holdFile(store,request,owner)
     case 'editor.open': return launchEditor(readyCheckout(store, request.target).path, store.environmentId)
+    case 'terminal.languages':
+    case 'terminal.submitReview':
     case 'terminal.create':
     case 'terminal.list':
     case 'terminal.open':

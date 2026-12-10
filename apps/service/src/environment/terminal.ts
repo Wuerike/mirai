@@ -1,3 +1,4 @@
+import { basename } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { spawn, type IPty } from '@lydell/node-pty'
 import type { Command,Target } from '@mirai/contracts'
@@ -8,7 +9,7 @@ import { archived } from '../lifecycle/archive'
 
 interface Session {
   id:string; pty:IPty; target:Target; path:string; name:string
-  end:number; history:string; exitCode?:number; closing?:boolean
+  end:number; history:string; exitCode?:number; closing?:boolean; review?:string
 }
 const sessions = new WeakMap<Store,Map<string,Session>>()
 const maxHistory = 512 * 1024
@@ -43,6 +44,12 @@ function location(store:Store,target:Target) {
 
 export function terminal(store:Store, req:Command) {
   const {action,target,payload}=req
+  if(action==='terminal.languages'){
+    const shell=basename(nativeTools().shell).toLowerCase().replace(/\.exe$/,'')
+    const languages=shell==='powershell' || shell==='pwsh' ? ['powershell','pwsh','ps1'] :
+      ['bash','sh','dash','ksh','zsh'].includes(shell) ? ['shell','sh',shell] : [shell]
+    return {languages}
+  }
   let pool=sessions.get(store)
   if(!pool){pool=new Map();sessions.set(store,pool)}
   if(action==='terminal.list')return {terminals:openTerminals(store,target)}
@@ -55,6 +62,9 @@ export function terminal(store:Store, req:Command) {
     }
     const registry=pool
     return store.once(req,()=>{
+      const content=payload.command
+      if(content!==undefined && (typeof content!=='string' || !['review','execute'].includes(String(payload.intent))))
+        throw Error('Ação de terminal inválida')
       const tools=nativeTools()
       const pty=spawn(tools.shell,[],{cwd:tools.cwd(path),name:'xterm-256color',cols:80,rows:24,env:process.env})
       const created:Session={id:randomUUID(),pty,end:0,history:'',path,target,name:String(pty.pid)}
@@ -63,6 +73,10 @@ export function terminal(store:Store, req:Command) {
         created.end+=data.length
       })
       pty.onExit(({exitCode})=>{created.exitCode=exitCode;if(created.closing)registry.delete(created.id)})
+      if(typeof content==='string'){
+        if(payload.intent==='review')created.review=content
+        else pty.write(content.replace(/\r?\n/g,'\r')+'\r')
+      }
       registry.set(created.id,created)
       return info(created)
     })
@@ -74,13 +88,21 @@ export function terminal(store:Store, req:Command) {
     const after=payload.after ?? 0
     if(typeof after!=='number' || !Number.isSafeInteger(after) || after<0 || after>session.end)throw Error('Cursor inválido')
     const start=session.end-session.history.length
-    return {output:session.history.slice(Math.max(0,after-start)),end:session.end,exitCode:session.exitCode}
+    return {output:session.history.slice(Math.max(0,after-start)),end:session.end,exitCode:session.exitCode,review:session.review}
   }
   if(action==='terminal.close'){
     if(!session.closing && session.exitCode===undefined){session.pty.kill();session.closing=true}
     else if(session.exitCode!==undefined)pool.delete(session.id)
   }else{
     if(session.closing || session.exitCode!==undefined)throw Error('Terminal encerrado')
+    if(action==='terminal.submitReview'){
+      return store.once(req,()=>{
+        if(session.review===undefined || typeof payload.input!=='string')throw Error('Revisão indisponível')
+        session.pty.write(payload.input.replace(/\r?\n/g,'\r')+'\r')
+        session.review=undefined
+        return {}
+      })
+    }
     if(action==='terminal.resize')session.pty.resize(dimension(payload.cols),dimension(payload.rows))
     if(action==='terminal.write'){
       if(typeof payload.input!=='string')throw Error('Entrada de terminal inválida')

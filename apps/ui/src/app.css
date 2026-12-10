@@ -272,3 +272,6 @@ legend { color: var(--muted); padding: 0 5px; font-size: 12px; }
 .code-block .hljs-string,.code-block .hljs-attr { color:#a8d8a0 }
 .code-block .hljs-number,.code-block .hljs-literal { color:#e7ba87 }
 .code-block .hljs-comment { color:#99a5a3 }
+
+.terminal-review { padding:8px 12px; background:var(--raised) }
+.terminal-review textarea { min-height:4em; font-family:var(--mono) }

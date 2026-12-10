@@ -1,13 +1,26 @@
+import {createTerminal} from '../worktrees/Terminals'
 import { Markdown } from './Markdown'
 import { AccessModePicker,modeLabels } from '../sessions/AccessModePicker'
 import { SessionDefaultsContext, useSessionAccessMode, useSessionProvider } from '../sessions/defaults'
-import { useContext, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { command, isRecord, type WorkspaceTab, type Event, type Target } from '@mirai/contracts'
 import { ProviderPicker, providerLabel } from '../sessions/ProviderPicker'
 import { Icon } from '../Icon'
 import type { Session } from '../navigation'
 
 export function Conversation({ session, connected, archived, previousMessages, open }: { open:(item:WorkspaceTab)=>void; archived?:boolean;previousMessages?:Event[];session: Session; connected: boolean;  }) {
+  const [languages,setLanguages]=useState<string[]>([])
+  useEffect(()=>{
+    let active=true
+    if(connected && !archived)void window.mirai!.command(command('terminal.languages',{environmentId:session.target.environmentId})).then(r=>{
+      if(active)setLanguages(r.languages as string[])
+    }).catch(()=>{if(active)setLanguages([])})
+    else setLanguages([])
+    return ()=>{active=false}
+  },[session.target.environmentId,connected,archived])
+  async function runCommand(content:string,intent:'review'|'execute'){
+    open(await createTerminal(session.target,false,{command:content,intent}))
+  }
   async function openFile(href:string){
     const result=await window.mirai!.command(command('files.resolveLink',session.target,{href}))
     open(result as WorkspaceTab)
@@ -56,10 +69,10 @@ export function Conversation({ session, connected, archived, previousMessages, o
     <section className="messages" aria-label="Mensagens" role="log">
       {session.messages.length ? session.messages.map(event => <article key={event.sequence} className={event.payload.role === 'user' ? 'user-message' : 'agent-message'}>
         <strong>{event.payload.role === 'user' ? 'Você' : event.payload.role === 'result' ? 'Resultado da adicional' : providerLabel(session.provider)}</strong>
-        {event.payload.role==='user' ? <div>{String(event.payload.text ?? '')}</div> : <Markdown onFile={openFile} text={String(event.payload.text ?? '')}/>}</article>) : <div className="chat-start"><span className="chat-symbol"><Icon name="chat"/></span><h3>Nenhuma mensagem nesta conversa.</h3></div>}
+        {event.payload.role==='user' ? <div>{String(event.payload.text ?? '')}</div> : <Markdown languages={languages} runCommand={runCommand} onFile={openFile} text={String(event.payload.text ?? '')}/>}</article>) : <div className="chat-start"><span className="chat-symbol"><Icon name="chat"/></span><h3>Nenhuma mensagem nesta conversa.</h3></div>}
     </section>
     {!!previousMessages?.length && <details className="messages"><summary>Conversas anteriores ao reset</summary>
-      {previousMessages.map(e=><article key={e.sequence}><strong>{e.payload.role==='user'?'Você':providerLabel(session.provider)}</strong>{e.payload.role==='user' ? <div>{String(e.payload.text)}</div> : <Markdown onFile={openFile} text={String(e.payload.text)}/>}</article>)}
+      {previousMessages.map(e=><article key={e.sequence}><strong>{e.payload.role==='user'?'Você':providerLabel(session.provider)}</strong>{e.payload.role==='user' ? <div>{String(e.payload.text)}</div> : <Markdown languages={languages} runCommand={runCommand} onFile={openFile} text={String(e.payload.text)}/>}</article>)}
     </details>}
     </div>
     {!archived && <form className="composer" onSubmit={send}>
