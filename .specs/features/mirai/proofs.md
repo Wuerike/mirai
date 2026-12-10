@@ -1,6 +1,6 @@
 # mirai proofs
 
-**HEAD**: cf10b81
+**HEAD**: c736151
 **Tree**: clean
 **Shell**: /bin/sh
 **Result**: 78 pass, 0 fail
@@ -91,39 +91,39 @@
 `Run ui` - exit 0
 
 ```
-  37 passed (22.2s)
-[WebServer] (node:324796) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+  37 passed (29.5s)
+[WebServer] (node:333485) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
 [WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
-(node:324832) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(node:333520) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:324831) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(node:333513) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:324850) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(node:333514) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:324839) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(node:333538) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:324834) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(node:333521) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:324856) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(node:333532) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
 (Use `node --trace-warnings ...` to show where the warning was created)
 ```
 
 `Run core` - exit 0
 
 ```
- ✓ tests/core/native.test.ts > PORT-02 seleciona ferramentas e diretórios dos três alvos nativos 7ms
+ ✓ tests/core/native.test.ts > PORT-02 seleciona ferramentas e diretórios dos três alvos nativos 9ms
+ ✓ tests/core/packaging.test.ts > pacote Windows inclui Node e módulos nativos para o serviço e a distribuição Linux 4ms
+ ✓ tests/core/groups.test.ts > PROJ-04 alterar grupo preserva seleção anterior 328ms
+ ✓ tests/core/lifecycle.test.ts > LIFE-12 limpa somente elegíveis no vencimento 1015ms
  ✓ tests/core/protocol.test.ts > protocolo rejeita versão, operação, destino e corpo inválidos 3ms
- ✓ tests/core/protocol.test.ts > protocolo associa resposta à operação e ao destino completos 2ms
- ✓ tests/core/lifecycle.test.ts > LIFE-12 limpa somente elegíveis no vencimento 833ms
- ✓ tests/core/groups.test.ts > PROJ-04 alterar grupo preserva seleção anterior 257ms
- ✓ tests/core/lifecycle.test.ts > LIFE-13 reavalia elegibilidade após prazo vencido fechado 585ms
- ✓ tests/core/catalog.test.ts > cadastro reabre os clones e referências de cada ambiente 107ms
- ✓ tests/core/packaging.test.ts > pacote Windows inclui Node e módulos nativos para o serviço e a distribuição Linux 3ms
+ ✓ tests/core/protocol.test.ts > protocolo associa resposta à operação e ao destino completos 1ms
+ ✓ tests/core/lifecycle.test.ts > LIFE-13 reavalia elegibilidade após prazo vencido fechado 808ms
+ ✓ tests/core/catalog.test.ts > cadastro reabre os clones e referências de cada ambiente 101ms
  ✓ tests/core/platforms.test.ts > matriz distingue Linux nativo, WSLg, alvo ausente e erro observado 2ms
- ✓ tests/core/claude.test.ts > Claude inicia e retoma com ferramentas explícitas, reconhece o turno e consulta a transcrição 255ms
+ ✓ tests/core/claude.test.ts > Claude inicia e retoma com ferramentas explícitas, reconhece o turno e consulta a transcrição 279ms
 
  Test Files  26 passed (26)
       Tests  72 passed (72)
-   Start at  05:11:27
-   Duration  21.50s (transform 15.00s, setup 0ms, collect 82.85s, tests 36.30s, environment 7ms, prepare 49.29s)
+   Start at  05:14:24
+   Duration  26.69s (transform 20.95s, setup 0ms, collect 109.38s, tests 39.33s, environment 5ms, prepare 61.76s)
 ```
