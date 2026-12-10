@@ -2,9 +2,10 @@ import type { Command, Data } from '@mirai/contracts'
 import type { Store } from './storage/database'
 
 import { Chats } from './sessions/delegate'
-import { activityFiles } from './files/files'
+import { activityFiles, readyCheckout } from './files/files'
 import { checkoutDiff } from './worktrees/diff'
 import { terminal } from './environment/terminal'
+import { launchEditor } from './environment/editor'
 
 import { catalog, saveProject } from './projects/catalog'
 
@@ -28,6 +29,7 @@ export function chatsFor(store: Store) {
 export async function dispatch(store: Store, request: Command): Promise<Data> {
   store.checkTarget(request)
   switch (request.action) {
+    case 'editor.open': return launchEditor(readyCheckout(store, request.target).path, store.environmentId)
     case 'terminal.open':
     case 'terminal.write':
     case 'terminal.resize':
