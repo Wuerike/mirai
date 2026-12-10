@@ -463,8 +463,8 @@ T26 → T27
 
 **Done when**:
 
-- [ ] Concluir o pedido manual após reconciliar o disco. Remover descendentes e dados replicados no histórico/operations sem atingir registros independentes. Persistir marcador mínimo para replay; duas chamadas repetidas terminam no mesmo resultado.
-- [ ] Comprovar 1 critério identificado acima e passar o gate com testes realmente selecionados.
+- [x] Concluir o pedido manual após reconciliar o disco. Remover descendentes e dados replicados no histórico/operations sem atingir registros independentes. Persistir marcador mínimo para replay; duas chamadas repetidas terminam no mesmo resultado.
+- [x] Comprovar 1 critério identificado acima e passar o gate com testes realmente selecionados.
 
 ### T25: Processar vencimentos mesmo com a janela fechada
 

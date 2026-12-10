@@ -32,6 +32,7 @@ import { cleanupPolicy,setPolicy } from './lifecycle/scheduler'
 import { removeTrees,preview } from './lifecycle/remove'
 import { generateMemory, decideMemory, memoryState } from './lifecycle/memory'
 import { archived, archiveWorkspace, finishArchive, restoreWorkspace } from './lifecycle/archive'
+import { deleteWorkspace } from './lifecycle/delete'
 import { archivePreview } from './lifecycle/archivePreview'
 
 const sessions = new WeakMap<Store, Chats>()
@@ -93,6 +94,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
       return result
     }
     case 'archive.preview': return archivePreview(store,request.target)
+    case 'workspace.delete': return deleteWorkspace(store,request)
     case 'workspace.restore': return restoreWorkspace(store,request)
     case 'workspace.archive': return archiveWorkspace(chatsFor(store),request)
     case 'tabs.read':

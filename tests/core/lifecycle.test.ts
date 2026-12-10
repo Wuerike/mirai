@@ -466,3 +466,31 @@ test('WT23 retoma depois dos efeitos Git e rename preservando branch e alvos de 
     expect(readFileSync(external,'utf8')).toBe('base\n');expect(git(clone,'rev-parse',tree.branch)).toBe(hash)
   }finally{s.close()}
 })
+
+test('WT24 ARCH-01.04 exclusão manual conclui antes do vencimento',async()=>{
+  const s=setup()
+  try{
+    const global=(await dispatch(s.store,command('global.open',{environmentId:'local'}))).target as Target
+    const req=command('global.create',global,{title:'Exclusão manual',selection:[],objective:'secreto-atividade-teste'})
+    const {target,path}=await dispatch(s.store,req),t=target as Target
+    const b=await s.create('Outra')
+    await s.send(b,'conversa vizinha');await s.send(global,'global independente')
+    await s.send(t,'exclusivo');const reset=(await s.send(t,'/new')).target as Target
+    await dispatch(s.store,command('assignment.start',reset,{title:'Revisão',instruction:'resultado exclusivo'}))
+    const {token}=await dispatch(s.store,command('archive.preview',t))
+    const r=await dispatch(s.store,command('memory.generate',reset,{authorized:true,days:30,token}))
+    expect(r.state).toBe('review')
+    const {generation,expires_at}=s.store.sql.prepare('SELECT * FROM archived_workspaces WHERE workspace_id=?').get(t.workspaceId!)!
+    expect(Number(expires_at)).toBeGreaterThan(Date.now())
+    const deletion=command('workspace.delete',t,{generation})
+    expect(await dispatch(s.store,deletion)).toEqual({deleted:true})
+    expect(await dispatch(s.store,deletion)).toEqual({deleted:true})
+    expect(existsSync(String(path))).toBe(false)
+    for(const table of ['previous_conversations','assignments','activity_memory','chat_deliveries'])expect(s.store.sql.prepare('SELECT * FROM '+table).all()).toEqual([])
+    expect(s.store.sql.prepare('SELECT * FROM chat_sessions WHERE workspace=?').all(t.workspaceId!)).toEqual([])
+    expect(s.store.events(0).filter(e=>e.target.workspaceId===t.workspaceId).map(e=>e.kind)).toEqual(['workspace.deleted'])
+    expect(s.store.events(0).map(e=>e.payload.text)).toEqual(expect.arrayContaining(['conversa vizinha','global independente']))
+    expect(JSON.stringify(s.store.sql.prepare('SELECT * FROM operations').all())).not.toContain('secreto-atividade-teste')
+    await expect(dispatch(s.store,req)).rejects.toThrow('excluída')
+  }finally{s.close()}
+})

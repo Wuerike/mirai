@@ -50,6 +50,8 @@ export class Store {
   once(request: Command, apply: () => Data): Data {
     this.checkTarget(request)
     return this.transaction(() => {
+      if(this.sql.prepare("SELECT 1 FROM sqlite_master WHERE name='retired_operations'").get() &&
+         this.sql.prepare('SELECT 1 FROM retired_operations WHERE id=?').get(request.operationId))throw Error('A atividade desta operação foi excluída')
       const row = this.sql.prepare('SELECT request, result FROM operations WHERE id = ?').get(request.operationId)
       if (row) {
         if (!isDeepStrictEqual(JSON.parse(String(row.request)), request)) throw new Error('Chave da operação já utilizada em outro pedido')
@@ -64,6 +66,9 @@ export class Store {
   append(request: Pick<Command, 'operationId' | 'target'>, kind: string, payload: Data): Event {
     this.checkTarget(request)
     const event = parseEvent({ sequence: 1, operationId: request.operationId, target: request.target, kind, payload })
+    if(kind!=='workspace.deleted' && request.target.workspaceId &&
+       this.sql.prepare("SELECT 1 FROM sqlite_master WHERE name='deleted_workspaces'").get() &&
+       this.sql.prepare('SELECT 1 FROM deleted_workspaces WHERE workspace=?').get(request.target.workspaceId))return event
     const result = this.sql.prepare('INSERT INTO events(operation_id, target, kind, payload) VALUES (?, ?, ?, ?)')
       .run(event.operationId, JSON.stringify(event.target), kind, JSON.stringify(payload))
     return { ...event, sequence: Number(result.lastInsertRowid) }
