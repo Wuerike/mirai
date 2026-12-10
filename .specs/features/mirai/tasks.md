@@ -598,8 +598,8 @@ T51 → T52
 
 **Done when**:
 
-- [ ] Produzir conteúdo diferente na mesma linha em duas worktrees e retornar o diff do destino indicado.
-- [ ] Passa pelo menos um teste específico deste componente.
+- [x] Produzir conteúdo diferente na mesma linha em duas worktrees e retornar o diff do destino indicado.
+- [x] Passa pelo menos um teste específico deste componente.
 
 ### T29: Manter terminal no ambiente da atividade
 

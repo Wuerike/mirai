@@ -302,3 +302,37 @@ test('WS-10 mantém nota da raiz fora do Git', async () => {
     await expect(dispatch(f.store, command('files.read', {...projectTarget, workspaceId:'outra'}, {path:'item.md'}))).rejects.toThrow()
   } finally { f.close() }
 })
+
+test('separa os diffs de commits, índice e arquivos locais de duas atividades', async () => {
+  const f = fixture()
+  try {
+    const project = await f.project('App'), clone = join(f.dir,'App')
+    writeFileSync(join(clone,'linha'),'base\n')
+    writeFileSync(join(clone,'.gitignore'),'ignorado\n')
+    publish(f.dir, clone)
+    for (const title of ['Coral','Azul']) {
+      const activity = await f.create([project],title)
+      await expect.poll(() => f.row(activity,project.projectId).state).toBe('Pronta')
+      const checkout = f.row(activity,project.projectId), path = String(checkout.path)
+      writeFileSync(join(path,'linha'),title+' commit\n')
+      git(path,'add','linha'); git(path,'commit','-qm',title)
+      writeFileSync(join(path,'linha'),title+' índice\n')
+      git(path,'add','linha')
+      writeFileSync(join(path,'linha'),title+' local\n')
+      writeFileSync(join(path,'novo arquivo'),title+' novo\n')
+      writeFileSync(join(path,'ignorado'),'segredo\n')
+    }
+    for (const title of ['Coral','Azul']) {
+      const workspaceId = String(f.store.sql.prepare('SELECT id FROM workspaces WHERE title=?').get(title)!.id)
+      const worktreeId = String(f.row({...target,workspaceId},project.projectId).id)
+      const diff = await dispatch(f.store,command('worktree.diff',{...target,workspaceId,worktreeId,projectId:project.projectId}))
+      expect(diff.committed).toContain('+'+title+' commit')
+      expect(diff.staged).toContain('+'+title+' índice')
+      expect(diff.working).toContain('+'+title+' local')
+      expect(diff.working).toContain('+'+title+' novo')
+      expect(JSON.stringify(diff)).not.toMatch(/segredo|ignorado/)
+      expect(JSON.stringify(diff)).not.toContain(title === 'Coral' ? 'Azul' : 'Coral')
+    }
+    expect(git(clone,'status','--porcelain')).toBe('')
+  } finally { f.close() }
+})

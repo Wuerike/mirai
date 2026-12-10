@@ -3,6 +3,7 @@ import type { Store } from './storage/database'
 
 import { Chats } from './sessions/delegate'
 import { activityFiles } from './files/files'
+import { checkoutDiff } from './worktrees/diff'
 
 import { catalog, saveProject } from './projects/catalog'
 
@@ -26,6 +27,7 @@ export function chatsFor(store: Store) {
 export async function dispatch(store: Store, request: Command): Promise<Data> {
   store.checkTarget(request)
   switch (request.action) {
+    case 'worktree.diff': return checkoutDiff(store, request.target)
     case 'files.list':
     case 'files.read':
     case 'files.create':
