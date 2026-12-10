@@ -251,3 +251,6 @@ legend { color: var(--muted); padding: 0 5px; font-size: 12px; }
 .rename-dialog::backdrop { background:#0008; }
 .rename-dialog form { display:flex; flex-wrap:wrap; gap:10px; }
 .rename-dialog label { width:100%; }
+
+.workspace-terminals > div { display:flex; align-items:center; justify-content:space-between; gap:4px }
+.workspace-terminals > div > button:first-child { display:flex; align-items:center; gap:7px }

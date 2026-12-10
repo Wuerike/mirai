@@ -3,6 +3,7 @@ import { command,tabKey,type Target,type TabStrip,type WorkspaceTab } from '@mir
 import { Icon } from '../Icon'
 import { FileBrowser } from '../files/FileView'
 import { sessionKey,type Session } from '../navigation'
+import {createTerminal} from '../worktrees/Terminals'
 import type { WorkspaceProject } from '../worktrees/ProjectRow'
 
 export function tabTitle(tab:WorkspaceTab,sessions:Session[]) {
@@ -34,7 +35,7 @@ function Picker({target,sessions,open,dismiss}:{target:Target;sessions:Session[]
       <button key={option} type="button" aria-pressed={type===option} onClick={()=>choose(option)}>{option}</button>)}</div>
     <div className="picker-items">{type==='Sessão' ? sessions.map(s=><button key={s.key} type="button" onClick={()=>pick({kind:'session',target:s.target})}><Icon name="chat"/>{s.title}</button>)
       : type==='Arquivo' ? roots.map(root=><FileBrowser key={root.name+root.target.worktreeId} target={root.target} label={root.name} onFile={pick} initialExpanded/>)
-      : roots.map(root=><button key={root.name+root.target.worktreeId} type="button" onClick={()=>pick({kind:'terminal',...root})}><Icon name="terminal"/>{root.name}</button>)}</div>
+      : roots.map(root=><button key={root.name+root.target.worktreeId} type="button" onClick={()=>void createTerminal(root.target).then(pick).catch(err=>setError(String(err)))}><Icon name="terminal"/>{root.name}</button>)}</div>
     {error && <p role="alert">{error}</p>}
   </dialog>
 }

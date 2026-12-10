@@ -1,0 +1,38 @@
+import {useEffect,useState} from 'react'
+import {command,tabKey,type Target,type WorkspaceTab} from '@mirai/contracts'
+import {Icon} from '../Icon'
+
+interface Record {target:Target;name:string;path:string;id:string}
+export function terminalTab(record:Record):WorkspaceTab {
+  return {kind:'terminal',target:record.target,name:record.name,path:record.path,terminalId:record.id}
+}
+export async function createTerminal(target:Target,reattach=false) {
+  return terminalTab(await window.mirai!.command(command(reattach?'terminal.open':'terminal.create',target)) as unknown as Record)
+}
+export function Terminals({target,open,close}:{target:Target;open:(item:WorkspaceTab)=>void;close:(id:string)=>void}) {
+  const [items,setItems]=useState<Record[]>([])
+  const [error,setError]=useState('')
+  const {workspaceId,environmentId}=target
+  useEffect(()=>{
+    let active=true,timer:ReturnType<typeof setTimeout>
+    async function refresh(){
+      try{
+        const result=await window.mirai!.command(command('terminal.list',{workspaceId,environmentId}))
+        if(active)setItems(result.terminals as Record[])
+      }catch(err){if(active)setError(String(err))}
+      if(active)timer=setTimeout(()=>void refresh(),750)
+    }
+    void refresh()
+    return ()=>{active=false;clearTimeout(timer)}
+  },[workspaceId,environmentId])
+  async function terminate(item:Record){
+    try{
+      await window.mirai!.command(command('terminal.close',item.target,{id:item.id}))
+      setItems(list=>list.filter(t=>t.id!==item.id));close(tabKey(terminalTab(item)))
+    }catch(err){setError(String(err))}
+  }
+  return <section aria-label="Terminais abertos" className="workspace-terminals"><h2>Terminais</h2>
+    {items.map(item=><div key={item.id}><button type="button" onClick={()=>open(terminalTab(item))}><Icon name="terminal"/>Terminal · {item.name}</button>
+      <button className="icon-button" type="button" title="Encerrar terminal" aria-label={'Encerrar terminal '+item.name} onClick={()=>void terminate(item)}><Icon name="close"/></button></div>)}
+    {error && <p role="alert">{error}</p>}</section>
+}

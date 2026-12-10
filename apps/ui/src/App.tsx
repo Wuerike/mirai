@@ -9,6 +9,7 @@ import { Catalog } from './projects/Catalog'
 import { WorkspaceForm, WorkspaceDetails, projectActivities } from './workspaces/WorkspaceForm'
 import { WorkspaceProjects } from './worktrees/ProjectRow'
 import { FileView } from './files/FileView'
+import { Terminals } from './worktrees/Terminals'
 import { Tools } from './worktrees/Tools'
 import { AssignmentPanel, AssignmentSummary } from './delegations/AssignmentPanel'
 import { GlobalChats, GlobalActivity } from './globals/GlobalChats'
@@ -83,7 +84,11 @@ export function App() {
     if(item.kind==='session'){
       const session=sessions.find(s=>s.key===sessionKey(item.target))
       if(session)navigate(session.target)
-    }else if(scope)void update(scope,{open:item})
+    }else if(scope){
+      if(item.kind==='terminal' && tabKey(item)===strip?.selected)
+        window.document.querySelector<HTMLTextAreaElement>('.terminal-host textarea')?.focus()
+      void update(scope,{open:item})
+    }
   }
   const visibleSessions = activity ? sessions.filter(s=>s.target.workspaceId===activity.id && s.target.environmentId===activity.target.environmentId) : sessions
   const connected = environments.some(env => env.connected)
@@ -191,6 +196,7 @@ export function App() {
       <div className="explorer-content">
         <WorkspaceProjects key={sessionKey(activity.target)} activity={activity} onOpen={openTab} onChat={navigate}
           revision={currentEnv?.events.findLast(e=>e.target.workspaceId===activity.id && e.kind.startsWith('worktree.'))?.sequence ?? 0}/>
+        <Terminals key={'terminals-'+sessionKey(activity.target)} target={activity.target} open={openTab} close={key=>void update(activity.target,{close:key})}/>
         <ArchivePanel key={'archive-'+sessionKey(activity.target)} activity={activity}
           revision={currentEnv?.events.findLast(e=>e.target.workspaceId===activity.id && e.kind==='memory.updated')?.sequence ?? 0}/>
       </div>

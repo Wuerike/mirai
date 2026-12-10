@@ -4,10 +4,12 @@ import { FitAddon } from '@xterm/addon-fit'
 import { command, type Data, type Target } from '@mirai/contracts'
 import '@xterm/xterm/css/xterm.css'
 
-export default function TerminalView({target}:{target:Target}) {
+export default function TerminalView({target,terminalId}:{target:Target;terminalId?:string}) {
   const host = useRef<HTMLElement>(null)
   const [status,setStatus] = useState('')
+  const destination=JSON.stringify(target)
   useEffect(()=>{
+    const scope=JSON.parse(destination) as Target
     if (!host.current) return
     let active=true
     let timer: ReturnType<typeof setTimeout>
@@ -18,7 +20,7 @@ export default function TerminalView({target}:{target:Target}) {
     const fit = new FitAddon()
     emulator.loadAddon(fit)
     emulator.open(host.current)
-    const api = (action:string,payload:Data={})=>window.mirai!.command(command(action,target,{id,...payload}))
+    const api = (action:string,payload:Data={})=>window.mirai!.command(command(action,scope,{id,...payload}))
     const onError = (error:unknown)=>{if(active) setStatus(String(error))}
     async function poll() {
       try {
@@ -34,8 +36,11 @@ export default function TerminalView({target}:{target:Target}) {
     const resized = emulator.onResize(resize)
     const observer = new ResizeObserver(()=>{if(active) fit.fit()})
     observer.observe(host.current)
-    const input = emulator.onData(input=>{if (id) void api('terminal.write',{input}).catch(onError)})
-    void api('terminal.open').then(session=>{
+    let writes=Promise.resolve()
+    const input = emulator.onData(input=>{
+      if(id) writes=writes.then(async()=>{await api('terminal.write',{input})}).catch(onError)
+    })
+    void (terminalId ? Promise.resolve({id:terminalId}) : api('terminal.open')).then(session=>{
       if (!active) return
       id=session.id
       emulator.options.disableStdin=false
@@ -45,7 +50,7 @@ export default function TerminalView({target}:{target:Target}) {
     return ()=>{
       active=false;clearTimeout(timer);observer.disconnect();input.dispose();resized.dispose();emulator.dispose()
     }
-  },[target])
+  },[destination,terminalId])
   return <div className="terminal-view"><section ref={host} className="terminal-host" aria-label="Terminal interativo"/>
     {status && <p role="status">{status}</p>}</div>
 }

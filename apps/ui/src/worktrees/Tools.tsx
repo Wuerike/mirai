@@ -2,7 +2,9 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { command, type Target } from '@mirai/contracts'
 import type { OpenFile } from '../files/FileView'
 
-export interface CheckoutTool {kind:'diff'|'terminal';target:Target; name:string;path:string}
+import {createTerminal} from './Terminals'
+
+export interface CheckoutTool {kind:'diff'|'terminal';target:Target; name:string;path:string;terminalId?:string}
 export type WorkspaceItem = OpenFile | CheckoutTool
 const TerminalView = lazy(()=>import('./TerminalView'))
 
@@ -17,7 +19,7 @@ export function ToolButtons({target,name,path,open}:{target:Target;name:string;p
   }
   return <><div className="tool-actions">
     <button type="button" onClick={()=>open({kind:'diff',target,name,path})}>Diff</button>
-    <button type="button" onClick={()=>open({kind:'terminal',target,name,path})}>Terminal</button>
+    <button type="button" onClick={()=>void createTerminal(target,true).then(tab=>open(tab as CheckoutTool)).catch(err=>setError(String(err)))}>Terminal</button>
     <button type="button" disabled={busy} onClick={()=>void editor()}>VS Code</button>
   </div>{feedback && <p role="status">{feedback}</p>}{error && <p role="alert">{error}</p>}</>
 }
@@ -45,6 +47,6 @@ function DiffView({target}:{target:Target}) {
 export function Tools({item}:{item:CheckoutTool}) {
   return <section>
     {item.kind==='diff' ? <DiffView target={item.target}/> :
-      <Suspense fallback={<p role="status">Abrindo terminal…</p>}><TerminalView target={item.target}/></Suspense>}
+      <Suspense fallback={<p role="status">Abrindo terminal…</p>}><TerminalView target={item.target} terminalId={item.terminalId}/></Suspense>}
   </section>
 }

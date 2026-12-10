@@ -305,8 +305,8 @@ T26 → T27
 
 **Done when**:
 
-- [ ] Selecionar no explorador reabre ou foca a aba existente. O × fecha a aba. Encerrar finaliza apenas o processo selecionado e atualiza a listagem. A reconexão não cria novo PTY.
-- [ ] Comprovar 5 critérios identificados acima e passar o gate com testes realmente selecionados.
+- [x] Selecionar no explorador reabre ou foca a aba existente. O × fecha a aba. Encerrar finaliza apenas o processo selecionado e atualiza a listagem. A reconexão não cria novo PTY.
+- [x] Comprovar 5 critérios identificados acima e passar o gate com testes realmente selecionados.
 
 ### T14: Provar a reconexão depois de sair do Electron
 
