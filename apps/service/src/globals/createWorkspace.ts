@@ -19,7 +19,7 @@ export async function globalTool(chats: Chats, origin: ChatSession, name: string
   if (name === 'mirai_catalog') {
     const store = chats.store
     return JSON.stringify({...catalog(store),groups:groups(store).map(g=>({...g,...applyGroup(store,command('group.apply',target,{groupId:g.id}))})),
-      workspaces:listWorkspaces(store).workspaces.map(w=>({...w,...workspaceSelection(store,command('workspace.selection',{environmentId:target.environmentId,workspaceId:String(w.id)}))}))})
+      workspaces:listWorkspaces(store).workspaces.map(w=>({...w,selection:workspaceSelection(store,command('workspace.selection',{environmentId:target.environmentId,workspaceId:String(w.id)})).selection}))})
   }
   if (name !== 'mirai_create_workspace' || !callId) throw Error('Ferramenta global desconhecida')
   return JSON.stringify(await createFromGlobal(chats,command('global.create',target,args,callId)))

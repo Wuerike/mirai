@@ -405,8 +405,8 @@ T26 → T27
 
 **Done when**:
 
-- [ ] Abrir pelo menu de contexto, carregar seleção, provedor e modo e permitir alterar ou cancelar. Remover Partir de atividade. Verificar os arquivos, sessões, referências e worktrees nos dois destinos após criar.
-- [ ] Comprovar 6 critérios identificados acima e passar o gate com testes realmente selecionados.
+- [x] Abrir pelo menu de contexto, carregar seleção, provedor e modo e permitir alterar ou cancelar. Remover Partir de atividade. Verificar os arquivos, sessões, referências e worktrees nos dois destinos após criar.
+- [x] Comprovar 6 critérios identificados acima e passar o gate com testes realmente selecionados.
 
 ### Phase 5: Arquivamento e integração
 

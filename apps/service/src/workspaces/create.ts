@@ -24,7 +24,8 @@ export function workspaceSelection(store: Store, req: Command) {
   initWorkspaces(store)
   const id = textField(req.target.workspaceId,'Atividade')
   if (!store.sql.prepare('SELECT id FROM workspaces WHERE id=? AND ready=1').get(id)) throw Error('Atividade desconhecida')
-  return { selection:store.sql.prepare('SELECT project_id AS projectId,reference FROM inclusions WHERE workspace_id=? ORDER BY rowid').all(id) }
+  const principal=store.sql.prepare("SELECT provider,accessMode FROM chat_sessions WHERE workspace=? AND role='principal'").get(id)
+  return {...principal,selection:store.sql.prepare('SELECT project_id AS projectId,reference FROM inclusions WHERE workspace_id=? ORDER BY rowid').all(id) }
 }
 
 export function listWorkspaces(store: Store) {

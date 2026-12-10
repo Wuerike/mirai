@@ -33,27 +33,45 @@ interface WorkspaceFormProps {
   environmentId: string
   environments: {id: string; label: string}[]
   onEnvironment: (id: string) => void
-  activities: Activity[]
+  origin?:Activity
+  cancel:()=>void
   onOpen: (target: Target) => void
 }
 
 export function WorkspaceForm(props: WorkspaceFormProps) {
+  const [seed,setSeed]=useState<Seed>()
+  const [error,setError]=useState('')
+  const target=props.origin?.target
+  useEffect(()=>{
+    if(!target)return
+    let active=true
+    void window.mirai!.command(command('workspace.selection',target)).then(data=>{
+      if(active)setSeed(data as Seed)
+    }).catch(err=>{if(active)setError(String(err))})
+    return ()=>{active=false}
+  },[target])
+  if(props.origin && !seed)return <section aria-label="Nova atividade">{error ? <p role="alert">{error}</p> : <p role="status">Carregando repositórios…</p>}
+    <button type="button" onClick={props.cancel}>Cancelar</button></section>
+  return <ConfiguredForm {...props} seed={seed}/>
+}
+type Seed={provider:string;accessMode:AccessMode;selection:Selection[]}
+function ConfiguredForm(props:WorkspaceFormProps & {seed?:Seed}){
   const [title, setTitle] = useState('')
-  const [accessMode,setAccessMode]=useSessionAccessMode()
-  const [provider, setProvider] = useSessionProvider()
+  const [accessMode,setAccessMode]=useSessionAccessMode(props.seed?.accessMode)
+  const [provider, setProvider] = useSessionProvider(props.seed?.provider)
   const focusEnvironment = useRef(false)
-  return <ActivityForm key={props.environmentId} {...props} title={title} setTitle={setTitle}
+  return <ActivityForm initialSelection={props.origin?.target.environmentId===props.environmentId ? props.seed?.selection : undefined} key={props.environmentId} {...props} title={title} setTitle={setTitle}
     accessMode={accessMode} setAccessMode={setAccessMode} provider={provider} setProvider={setProvider} focusEnvironment={focusEnvironment}/>
 }
 
-function ActivityForm({environmentId, environments, onEnvironment, activities, onOpen, title, setTitle, provider, setProvider, accessMode,setAccessMode, focusEnvironment}: WorkspaceFormProps & {
-  title: string; setTitle: (title: string) => void
+function ActivityForm({environmentId, environments, onEnvironment, initialSelection, origin,cancel,onOpen, title, setTitle, provider, setProvider, accessMode,setAccessMode, focusEnvironment}: WorkspaceFormProps & {
+  initialSelection?:Selection[];title: string; setTitle: (title: string) => void
   accessMode:AccessMode; setAccessMode:(mode:AccessMode)=>void
   provider: string; setProvider: (provider: string) => void
   focusEnvironment: {current: boolean}
 }) {
   const {catalog,error,setError} = useCatalog(environmentId)
-  const [selection,setSelection] = useState<Selection[]>([])
+  const [selection,setSelection] = useState<Selection[]>(initialSelection ?? [])
   const [preview,setPreview] = useState({title:'',path:''})
   const [busy,setBusy] = useState(false)
   const previous = useRef<{key:string;id:string} | undefined>(undefined)
@@ -64,14 +82,6 @@ function ActivityForm({environmentId, environments, onEnvironment, activities, o
     }).catch(err=>{if(active) setError(String(err))})
     return () => { active=false }
   },[title,environmentId,setError])
-  async function source(id:string) {
-    if (!id) return
-    setBusy(true)
-    try {
-      const r = await window.mirai!.command(command('workspace.selection',{environmentId,workspaceId:id}))
-      setSelection(r.selection as Selection[])
-    } catch(err) {setError(String(err))} finally {setBusy(false)}
-  }
   async function submit(e:FormEvent) {
     e.preventDefault()
     if (busy || !title.trim() || preview.title !== title) return
@@ -86,9 +96,6 @@ function ActivityForm({environmentId, environments, onEnvironment, activities, o
   return <section className="management" aria-label="Nova atividade"><form onSubmit={submit}>
     <label>Título da atividade<input required value={title} onChange={e=>setTitle(e.target.value)}/></label>
     <output aria-label="Caminho de criação">{preview.title === title ? preview.path : ''}</output>
-    {activities.length>0 && <label>Partir de atividade<select disabled={busy} value="" onChange={e=>void source(e.target.value)}>
-      <option value="">Escolher atividade</option>{activities.map(a=><option key={a.id} value={a.id}>{a.title}</option>)}
-    </select></label>}
     <div className="activity-session-fields">
       <ProviderPicker label="Provedor da principal" value={provider} onChange={setProvider}/>
       <AccessModePicker label="Modo de acesso da principal" value={accessMode} onChange={setAccessMode}/>
@@ -102,6 +109,7 @@ function ActivityForm({environmentId, environments, onEnvironment, activities, o
     </div>
     <ProjectPicker environmentId={environmentId} catalog={catalog} selection={selection} change={setSelection} onError={setError}/>
     <button type="submit" disabled={busy || !title.trim() || preview.title !== title}>Criar atividade</button>
+    {origin && <button type="button" onClick={cancel} disabled={busy}>Cancelar</button>}
     {error && <p role="alert">{error}</p>}
   </form></section>
 }

@@ -6,7 +6,8 @@ import { DeliveryReview } from './chat/DeliveryReview'
 import { Conversation, OpenChat } from './chat/Conversation'
 import { command, tabKey, type WorkspaceTab, type Event, type Target } from '@mirai/contracts'
 import { Catalog } from './projects/Catalog'
-import { WorkspaceForm, WorkspaceDetails, projectActivities } from './workspaces/WorkspaceForm'
+import { ActivityButton } from './workspaces/ActivityButton'
+import { WorkspaceForm, WorkspaceDetails, projectActivities, type Activity } from './workspaces/WorkspaceForm'
 import { WorkspaceProjects } from './worktrees/ProjectRow'
 import { FileView } from './files/FileView'
 import { Terminals } from './worktrees/Terminals'
@@ -52,6 +53,7 @@ export function App() {
   const [selected, select] = useState<string>()
   const {strips,update,error:tabError}=useTabStrips()
   const [opening, setOpening] = useState(false)
+  const [template,setTemplate]=useState<Activity>()
   const [panel, setPanel] = useState<'catalog'|'activity'>()
   const [environment, setEnvironment] = useState('')
   const available = environments.filter(env => env.connected)
@@ -94,8 +96,9 @@ export function App() {
   const connected = environments.some(env => env.connected)
   const waiting = loading || environments.some(env => env.connected === undefined)
   const currentEnv = environments.find(env => env.id === current?.target.environmentId)
-  function openPanel(value:'catalog'|'activity') {
-    setEnvironment(value === 'activity' ? defaults.environmentId || currentEnv?.id || '' : currentEnv?.id ?? '')
+  function openPanel(value:'catalog'|'activity',origin?:Activity) {
+    setTemplate(origin)
+    setEnvironment(origin?.target.environmentId ?? (value === 'activity' ? defaults.environmentId || currentEnv?.id || '' : currentEnv?.id ?? ''))
     setDrawer(undefined);setPanel(value)
   }
   const uncertain = new Map<string, Event>()
@@ -131,9 +134,9 @@ export function App() {
         </div>
         <section className="nav-group"><h2>Atividades</h2>
         {!activities.length && <p className="nav-empty">Nenhuma atividade</p>}
-        {activities.map(a=><button type="button" key={sessionKey(a.target)}
-          className={exploring && activity===a ? 'active-workspace' : undefined}
-          onClick={()=>navigate(a.target,true)}><Icon name="folder"/><span>{a.title}{a.archived && ' · Arquivada'}{environments.length>1 && ' · '+environments.find(env=>env.id===a.target.environmentId)?.label}</span></button>)}</section>
+        {activities.map(a=><ActivityButton key={sessionKey(a.target)} activity={a} active={exploring && activity===a}
+          label={a.title+(a.archived?' · Arquivada':'')+(environments.length>1?' · '+environments.find(env=>env.id===a.target.environmentId)?.label:'')}
+          connected={!!environments.find(env=>env.id===a.target.environmentId)?.connected} visit={()=>navigate(a.target,true)} reuse={()=>openPanel('activity',a)}/>)}</section>
         {visibleSessions.some(s=>s.role!=='global') && <section className="nav-group"><h2>Conversas</h2>
         {visibleSessions.filter(s=>s.role!=='global').map(session => <div key={session.key}><button type="button"
           aria-current={session.key === showSession ? 'page' : undefined}
@@ -167,7 +170,7 @@ export function App() {
         {panel === 'catalog' && available.length > 1 && <label>Ambiente<select value={chosen.id} onChange={e => setEnvironment(e.target.value)}>
           {available.map(env => <option key={env.id} value={env.id}>{env.label}</option>)}</select></label>}
         {panel === 'catalog' ? <Catalog key={chosen.id} environmentId={chosen.id} label={chosen.label}/> :
-          <WorkspaceForm environmentId={chosen.id} environments={available} onEnvironment={setEnvironment} activities={activities.filter(a=>a.target.environmentId===chosen.id)}
+          <WorkspaceForm key={template ? sessionKey(template.target) : 'new'} environmentId={chosen.id} environments={available} onEnvironment={setEnvironment} origin={template} cancel={()=>template && navigate(template.target,true)}
             onOpen={navigate}/>}
       </> : activeDocument && !opening ? (activeDocument.kind === 'file' ? <FileView key={JSON.stringify(activeDocument)} file={activeDocument}/> :
         <Tools key={JSON.stringify(activeDocument)} item={activeDocument}/>) : noTab && !opening ? null : current && !opening ? <>
