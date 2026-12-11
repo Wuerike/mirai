@@ -98,9 +98,13 @@ export class Claude {
     const canUseTool:CanUseTool=(name,input,options)=>this.card(name,input,options)
     this.process=this.sdk.query({prompt:this.stream as AsyncIterable<SDKUserMessage>,options:{
       cwd:environment.cwd(this.cwd),...(resume ? {resume,...(fork ? {forkSession:true,sessionId:this.thread} : {}),...(resumeAt ? {resumeSessionAt:resumeAt} : {})} : {sessionId:this.thread}),
-      systemPrompt:instructions,...(model ? {model} : {}),
-      pathToClaudeCodeExecutable:environment.claude,tools:this.permissions ? {type:'preset',preset:'claude_code'} : [],strictMcpConfig:true,settingSources:[],skills:[],
-      settings:{disableAllHooks:true},plugins:[],permissionMode:'default',hooks:{PreToolUse:[{hooks:[decide]}]},canUseTool,
+      ...(model ? {model} : {}),pathToClaudeCodeExecutable:environment.claude,
+      // A chat session runs with the person's whole Claude Code setup (settings, hooks, MCP servers, plugins, skills, CLAUDE.md);
+      // Mirai's hook and canUseTool still decide each call. The memory summary stays a bare model without tools.
+      ...(this.permissions ? {systemPrompt:{type:'preset',preset:'claude_code',...(instructions ? {append:instructions} : {})},tools:{type:'preset',preset:'claude_code'},
+        settingSources:['user','project','local'],skills:'all'} :
+        {systemPrompt:instructions,tools:[],strictMcpConfig:true,settingSources:[],skills:[],settings:{disableAllHooks:true},plugins:[]}),
+      permissionMode:'default',hooks:{PreToolUse:[{hooks:[decide]}]},canUseTool,
       includePartialMessages:true,forwardSubagentText:true,enableFileCheckpointing:true,thinking:{type:'adaptive',display:'summarized'},
       mcpServers:{mirai:createSdkMcpServer({name:'mirai',tools})},extraArgs:{'replay-user-messages':null},
     }})
