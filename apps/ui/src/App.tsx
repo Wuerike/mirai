@@ -146,7 +146,8 @@ export function App() {
   function entry(a:Activity) {
     const open=!panel && activity===a
     return <div key={sessionKey(a.target)} className="nav-activity">
-      <button type="button" className={open ? 'active-workspace' : undefined} onClick={()=>navigate(a.target)}><Icon name="folder"/>
+      <button type="button" className={open ? 'active-workspace' : undefined} aria-expanded={open} onClick={()=>navigate(a.target)}>
+        <Icon name={open ? 'folderOpen' : 'folder'}/>
         <span className="nav-activity-title">{a.title}
           {a.archived && a.expiresAt && <small>Excluir em <time dateTime={new Date(a.expiresAt).toISOString()}>{new Date(a.expiresAt).toLocaleDateString('pt-BR')}</time></small>}</span></button>
       {open && <div className="nav-sessions">
@@ -190,11 +191,11 @@ export function App() {
         {settingsView ? <SettingsList defaults={defaults} selected={settingsPage} select={page=>{setSettingsPage(page);setDrawer(undefined)}}/> :
         projectsView ? <ProjectList projects={catalog.projects} selected={project?.id} adding={adding}
           select={id=>{setProjectId(id);setAdding(false);setDrawer(undefined)}} add={()=>openProjects(true)}/> :
-        view==='archive' ? <section className="nav-group" aria-label="Arquivo"><div className="nav-heading"><h2>Arquivo<span className="nav-count">{archived.length}</span></h2></div>
+        view==='archive' ? <section className="nav-group" aria-label="Arquivo"><div className="nav-heading"><h2>Arquivo</h2></div>
           {!archived.length && <p className="nav-empty">Nenhuma atividade arquivada</p>}
           {archived.map(entry)}
         </section> :
-        <section className="nav-group" aria-label="Atividades"><div className="nav-heading"><h2>Atividades<span className="nav-count">{active.length}</span></h2>
+        <section className="nav-group" aria-label="Atividades"><div className="nav-heading"><h2>Atividades</h2>
           <button type="button" className="nav-add" aria-label="Nova atividade" title="Nova atividade" aria-current={panel==='activity' ? 'page' : undefined}
             disabled={!connected} onClick={() => openPanel('activity')}><Icon name="add"/></button></div>
           {!active.length && <p className="nav-empty">Nenhuma atividade ainda</p>}

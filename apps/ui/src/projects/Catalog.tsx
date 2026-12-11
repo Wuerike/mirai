@@ -57,7 +57,7 @@ export function ProjectList({projects,selected,adding,select,add}:{
   const term=query.trim().toLowerCase()
   const shown=term ? projects.filter(p=>p.name.toLowerCase().includes(term) || p.path.toLowerCase().includes(term)) : projects
   return <section className="nav-group" aria-label="Projetos">
-    <div className="nav-heading"><h2>Projetos<span className="nav-count">{projects.length}</span></h2>
+    <div className="nav-heading"><h2>Projetos</h2>
       <button type="button" className="nav-add" aria-label="Adicionar projetos" title="Adicionar projetos" aria-current={adding ? 'page' : undefined} onClick={add}><Icon name="add"/></button></div>
     {projects.length>0 && <input type="search" className="nav-search" aria-label="Buscar projeto" placeholder={'Buscar em '+projects.length+' projetos'}
       value={query} onChange={e=>setQuery(e.target.value)}/>}

@@ -71,7 +71,6 @@ code, pre { font-family: var(--mono); }
 .nav-group h2,.workspace-projects h2 { font-size: 12px; font-weight: 600; color: var(--muted); }
 .nav-group h2 { display: flex; align-items: baseline; gap: 6px; padding: 6px 10px 5px; }
 .nav-heading { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; height: 48px; margin: 0 -10px 10px; padding: 0 16px 0 20px; background: var(--side); border-bottom: 1px solid var(--line); }
-.nav-heading h2 .nav-count { margin-left: 8px; }
 .nav-activity-title { display: grid; min-width: 0; }
 .nav-activity-title small { font-size: 11.5px; color: #858b93; font-weight: 400; }
 .empty-intro .field-hint { margin-top: 8px; }
@@ -88,6 +87,7 @@ code, pre { font-family: var(--mono); }
 .nav-entry small { grid-column: 1; font-size: 11.5px; color: #858b93; }
 .nav-entry .nav-count { grid-column: 2; grid-row: 1 / span 2; color: var(--accent); }
 .nav-sessions { display: grid; grid-template-columns: minmax(0,1fr); gap: 1px; margin: 2px 0 6px 19px; padding-left: 7px; border-left: 1px solid var(--line); }
+.nav-sessions:empty { display: none; }
 .sidebar-panel nav .nav-session { display: grid; grid-template-columns: 15px minmax(0,1fr); column-gap: 8px; align-items: center; min-height: 28px; padding: 4px 8px; font-size: 13px; }
 .nav-session .icon { width: 15px; height: 15px; }
 .nav-session-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
