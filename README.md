@@ -79,8 +79,8 @@ visível. O trabalho de um subagente aparece recuado sob a linha "Delegando".
   pelo modo de acesso quais ferramentas pedem um card.
 - **Subagentes**: enquanto subagentes do Claude rodam, uma faixa acima do campo
   de mensagem mostra quantos são, com a descrição e o tempo de cada um. A
-  seção **Subagentes** do explorador lista os subagentes da atividade, os que
-  rodam primeiro. Clique num deles para abrir a timeline dele numa aba, ao
+  barra esquerda lista os subagentes abaixo da sessão que os iniciou, com os
+  que estão rodando primeiro. Clique em um para abrir sua timeline numa aba, ao
   vivo enquanto ele roda. Um subagente em segundo plano continua depois do fim
   do turno. Se o Claude encerra antes de ele terminar, ele fica "Sem
   conclusão".

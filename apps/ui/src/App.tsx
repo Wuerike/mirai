@@ -6,7 +6,8 @@ import { projectSessions, sessionKey, useEnvironments } from './navigation'
 import { DeliveryReview } from './chat/DeliveryReview'
 import { Conversation } from './chat/Conversation'
 import { SubagentView } from './chat/SubagentView'
-import { SubagentsPanel } from './chat/SubagentsPanel'
+import { SessionSubagents } from './chat/SessionSubagents'
+import { latestTasks, type SubagentTask } from './chat/subagents'
 import { Home } from './Home'
 import { command, tabKey, type WorkspaceTab, type Event, type Target } from '@mirai/contracts'
 import { ProjectAdd, ProjectDetail, ProjectList, useCatalog } from './projects/Catalog'
@@ -97,6 +98,18 @@ export function App() {
   const currentEnv=environments.find(e=>e.id===scope?.environmentId)
   const scopeConnected=currentEnv?.connected
   const environmentId=scope?.environmentId,workspaceId=scope?.workspaceId
+  const environmentEvents=currentEnv?.events
+  const subagentsBySession=useMemo(()=>{
+    const groups=new Map<string,SubagentTask[]>()
+    // Include previous conversations so resetting a chat doesn't hide its subagents.
+    const tasks=latestTasks(environmentEvents?.filter(e=>e.kind==='chat.task' && e.target.workspaceId===workspaceId) ?? [])
+    for (const task of tasks) {
+      const key=sessionKey(task.target), group=groups.get(key)
+      if (group) group.push(task)
+      else groups.set(key,[task])
+    }
+    return groups
+  },[environmentEvents,workspaceId])
   const lastTabChange=currentEnv?.events.findLast(e=>e.target.workspaceId===workspaceId && (e.kind==='session.ended' || e.kind==='terminal.renamed'))?.sequence
   const projectRevision=currentEnv?.events.findLast(e=>e.target.workspaceId===workspaceId && e.kind.startsWith('worktree.'))?.sequence ?? 0
   // biome-ignore lint/correctness/useExhaustiveDependencies: sessions can end and terminals can be renamed in another window.
@@ -151,8 +164,17 @@ export function App() {
         <span className="nav-activity-title">{a.title}
           {a.archived && a.expiresAt && <small>Excluir em <time dateTime={new Date(a.expiresAt).toISOString()}>{new Date(a.expiresAt).toLocaleDateString('pt-BR')}</time></small>}</span></button>
       {open && <div className="nav-sessions">
-        {visibleSessions.map(session=><SessionRow key={session.key} session={session} archived={a.archived} connected={!!scopeConnected}>
-          <SessionLink session={session} current={session.key===showSession} open={()=>navigate(session.target)}/></SessionRow>)}
+        {activitySessions.map(session=>{
+          const tasks=subagentsBySession.get(session.key)
+          if (session.ended && !tasks) return null
+          return <div key={session.key}>
+            {session.ended ? <div className="nav-ended-session">{session.title} · encerrada</div> :
+              <SessionRow session={session} archived={a.archived} connected={!!scopeConnected}>
+                <SessionLink session={session} current={session.key===showSession} open={()=>navigate(session.target)}/>
+              </SessionRow>}
+            {tasks && <SessionSubagents tasks={tasks} sessionTitle={session.title} selected={strip?.selected} open={openTab}/>}
+          </div>
+        })}
         {scopeConnected && <Terminals target={a.target} currentId={tab?.kind==='terminal' ? tab.terminalId : undefined}
           open={openTab} close={key=>void update(a.target,{close:key})}/>}
         {reviews.filter(event=>stripKey(event.target)===stripKey(a.target)).map(event=><button type="button" className="nav-attention" key={event.operationId} onClick={()=>openReview(event)}>Conferir entrega · {sessions.find(s=>s.key===sessionKey(event.target))?.title}</button>)}
@@ -262,8 +284,6 @@ export function App() {
       <header className="explorer-heading"><Icon name="panel"/><strong>Explorador</strong><button type="button" aria-label="Recolher explorador" className="icon-button" onClick={toggleExplorer}><Icon name="close"/></button></header>
       <div className="explorer-content">
         <WorkspaceProjects key={sessionKey(activity.target)} activity={activity} revision={projectRevision} onOpen={openTab}/>
-        <SubagentsPanel key={'subagents-'+sessionKey(activity.target)} workspaceId={activity.id} sessions={activitySessions} open={openTab}
-          events={environments.find(e=>e.id===activity.target.environmentId)?.events ?? []}/>
         <ArchivePanel key={'archive-'+sessionKey(activity.target)} activity={activity}
           revision={currentEnv?.events.findLast(e=>e.target.workspaceId===activity.id && e.kind==='memory.updated')?.sequence ?? 0}/>
       </div>
