@@ -14,8 +14,10 @@ export function QueueCards({ session, connected }: { session: Session; connected
   const [open, setOpen] = useState(true)
   const [editing, setEditing] = useState<Editing>()
   const listId = useId()
-  // The editor opens on a click on Editar or the text: the caret goes to its end.
-  const focus = useCallback((el: HTMLTextAreaElement | null) => { el?.focus(); el?.setSelectionRange(el.value.length, el.value.length) }, [])
+  // The editor opens on a click on Editar or the text: the caret goes to its end and the list scrolls to show the whole editor.
+  const focus = useCallback((el: HTMLTextAreaElement | null) => {
+    el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); el?.closest('li')?.scrollIntoView({ block: 'nearest' })
+  }, [])
   const { items, paused } = session.queue
   // A message that left the queue while it was being edited keeps its editor and the edited text.
   const gone = editing && !items.some(i => i.id === editing.id)
