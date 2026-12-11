@@ -531,6 +531,9 @@ a.project-tag:hover { background: #26362d; }
 .composer-bar { display: flex; align-items: center; gap: 6px; min-height: 36px; color: var(--faint); font-size: 12px; }
 .composer-mode { display: inline-flex; align-items: center; gap: 5px; margin-right: auto; }
 .composer-mode .icon { width: 14px; height: 14px; }
+.composer-mode .composer-chip { gap: 5px; }
+.composer-menu button:disabled { opacity: .5; }
+.archived-mode { flex: 0 0 auto; width: min(calc(100% - 24px),46rem); margin: 8px auto 16px; color: var(--faint); font-size: 12px; }
 .composer-chip { min-height: 28px; padding: 2px 8px; gap: 3px; border-color: transparent; background: transparent; color: var(--faint); font-size: 12px; }
 .composer-chip:hover:not(:disabled) { border-color: transparent; color: var(--text); }
 .composer-chip .icon { width: 13px; height: 13px; }

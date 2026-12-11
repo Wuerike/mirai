@@ -1,7 +1,7 @@
 import {createTerminal} from '../worktrees/Terminals'
 import { modeLabels } from '../sessions/AccessModePicker'
 import { useContext, useEffect, useMemo, useState } from 'react'
-import { command, type WorkspaceTab, type Event } from '@mirai/contracts'
+import { command, type AccessMode, type WorkspaceTab, type Event } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import type { Session } from '../navigation'
 import { PastTimeline, Timeline, type MarkdownActions } from './Timeline'
@@ -29,8 +29,8 @@ function ConnectionError({failure,error,busy,connected,reconnect}:{failure:strin
   </div>
 }
 
-/** The session's chat: live timeline, queue and composer; archived sessions are read only. */
-export function Conversation({ session, connected, archived, previous, open }: { open:(item:WorkspaceTab)=>void; archived?:boolean; previous?:Event[]; session: Session; connected: boolean }) {
+/** The session's chat: live timeline, queue and composer; archived sessions are read only. `limit`: the principal's mode, for an additional session. */
+export function Conversation({ session, connected, archived, previous, open, limit }: { open:(item:WorkspaceTab)=>void; archived?:boolean; previous?:Event[]; session: Session; connected: boolean; limit?:AccessMode }) {
   const [languages,setLanguages]=useState<string[]>([])
   useEffect(()=>{
     let active=true
@@ -80,7 +80,8 @@ export function Conversation({ session, connected, archived, previous, open }: {
     {!archived && <>
       <QueueCards session={session} connected={connected}/>
       <PendingDock session={session}/>
-      <Composer session={session} mode={modeLabels[session.accessMode]} connected={connected && !failure} available={available}/>
+      <Composer session={session} limit={limit} connected={connected && !failure} available={available}/>
     </>}
+    {archived && <p className="composer-mode archived-mode"><Icon name="terminal"/><output aria-label="Modo de acesso da sessão">{modeLabels[session.accessMode]}</output></p>}
   </section>
 }

@@ -38,6 +38,8 @@ export function projectSessions(events: Event[]): Session[] {
       session.historyAllowed = false
       session.failure = undefined
     }
+    // The mode belongs to the session, whatever conversation it is in.
+    if (event.kind === 'session.accessMode') session.accessMode = sessionAccessMode(event.payload.accessMode, session.accessMode)
     if (event.target.conversationId !== session.target.conversationId) continue
     if (event.kind==='assignment.conflict') session.conflict=event
     if (event.kind==='assignment.authorized') session.authorization=event
