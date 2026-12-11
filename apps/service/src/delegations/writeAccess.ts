@@ -19,16 +19,28 @@ function destinations(row:Assignment,session:ChatSession) {
   return trees.length ? trees.map(t=>({id:t.id,name:t.name,path:t.path})) : [{id:'root-'+session.workspace,name:'Raiz da atividade',path:session.cwd}]
 }
 
+/** Forks of a delegated conversation use its assignment's scope, never its result or question tools. */
+export function scopedAssignment(chats:Chats,session:ChatSession) {
+  if(session.delegation)return assignment(chats.store,session.delegation)
+  if(session.role==='branch' && session.parent) {
+    const row=chats.store.sql.prepare(`SELECT a.* FROM assignments a JOIN chat_sessions s ON s.id=a.session_id
+      WHERE s.id=? AND s.workspace=?`).get(session.parent,session.workspace) as unknown as Assignment|undefined
+    if(!row)throw Error('Atribuição da ramificação indisponível')
+    return row
+  }
+}
+
 export function requiresMediatedTools(chats:Chats,session:ChatSession) {
-  if (!session.delegation) return false
-  const row=assignment(chats.store,session.delegation)
-  if (!row || ['declined','cancelled'].includes(row.state) || (row.state==='blocked' && row.intent==='edit'))
+  if (!session.parent && !session.delegation) return false
+  const row=scopedAssignment(chats,session)
+  if (!row || !['active','blocked'].includes(row.state) || (row.state==='blocked' && row.intent==='edit'))
     throw Error('Atribuição indisponível para este turno')
   if (row.intent!=='edit' || row.state!=='active') return true
   const reserved=chats.store.sql.prepare('SELECT tree FROM write_reservations WHERE job=?').all(row.id)
   if (!destinations(row,session).every(tree=>reserved.some(entry=>entry.tree===tree.id)))
     throw Error('Edição indisponível sem reserva da atribuição')
-  return session.accessMode!=='full-access'
+  // A fork can outlive the source turn. Always recheck its reservation for unprompted writes.
+  return session.role==='branch' || session.accessMode!=='full-access'
 }
 
 function blockers(chats:Chats,row:Assignment,session:ChatSession) {
@@ -63,8 +75,14 @@ export function requestEdit(chats:Chats,session:ChatSession) {
 
 export function releaseAccess(chats:Chats,session:ChatSession) {
   const sql=chats.store.sql
+  const forks=sql.prepare("SELECT * FROM chat_sessions WHERE role='branch' AND parent=? AND ended_at IS NULL").all(session.id) as unknown as ChatSession[]
+  for(const fork of forks){
+    const pending=conversationBlockers(chats.store,fork)
+    if(pending.length)throw Error(`${fork.title}: ${pending.join('; ')}`)
+  }
   sql.prepare('DELETE FROM write_reservations WHERE job=?').run(session.delegation!)
   sql.prepare('DELETE FROM edit_conflicts WHERE job=?').run(session.delegation!)
+  for(const fork of forks)chats.disconnectSession(fork.id)
 }
 
 export async function decideAccess(chats:Chats,req:Command) {
@@ -121,8 +139,8 @@ export const fileTool={type:'function',name:'mirai_file',description:'Read and l
 
 export async function sessionFile(chats:Chats,session:ChatSession,args:Data,callId?:string) {
   if (archived(chats.store,session.workspace)) throw Error('Atividade arquivada')
-  const row=session.delegation ? assignment(chats.store,session.delegation) : undefined
-  if (session.delegation && (!row || !['active','blocked'].includes(row.state))) throw Error('Atribuição encerrada')
+  const row=scopedAssignment(chats,session)
+  if (session.parent && (!row || !['active','blocked'].includes(row.state))) throw Error('Atribuição encerrada')
   const trees:AssignmentTree[]=row ? JSON.parse(row.trees) : readyTrees(chats,session.workspace)
   const tree=args.worktreeId ? trees.find(t=>t.id===args.worktreeId) : row ? trees[0] : undefined
   const root = tree ? undefined : session.cwd

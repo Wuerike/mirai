@@ -1,6 +1,7 @@
 import type { Command, Data } from '@mirai/contracts'
 import { createBranch } from './branch'
 import { textField, type Chats, type ChatSession } from './delegate'
+import { scopedAssignment } from '../delegations/writeAccess'
 
 interface Turn { turnId: string; last?: string }
 
@@ -33,6 +34,8 @@ function done(chats: Chats, request: Command) {
 
 async function settled(chats: Chats, request: Command) {
   const session = chats.session(request.target), turnId = textField(request.payload.turnId, 'Turno')
+  const job=scopedAssignment(chats,session)
+  if(job && !['active','blocked'].includes(job.state))throw Error('Atribuição encerrada: histórico disponível para consulta')
   const list = turns(chats, session), index = list.findIndex(t => t.turnId === turnId)
   if (index < 0) throw Error('Esta mensagem não está mais na conversa')
   const app = await chats.connect(session)
@@ -48,11 +51,14 @@ export async function rewind(chats: Chats, request: Command): Promise<Data> {
   const previous = done(chats, request)
   if (previous) return previous
   const { session, turnId, list, index, app } = await settled(chats, request)
+  // A provider checkpoint can span files outside the reserved checkout.
+  const canRestoreFiles=!session.parent && session.accessMode!=='read-only'
   if (request.payload.dryRun === true) {
-    const check = await app.rewindFiles(turnId, true).catch(() => undefined)
-    return { turns: list.length - index, files: !!check?.canRewind && !!check.filesChanged?.length }
+    const check = canRestoreFiles && await app.rewindFiles(turnId, true).catch(() => undefined)
+    return { turns: list.length - index, files: !!check && !!check.canRewind && !!check.filesChanged?.length }
   }
   if (request.payload.restoreFiles === true) {
+    if(!canRestoreFiles)throw Error('Restauração de arquivos indisponível para esta sessão')
     const result = await app.rewindFiles(turnId)
     if (!result.canRewind) throw Error(result.error || 'Não foi possível restaurar os arquivos')
   }
@@ -80,5 +86,5 @@ export async function fork(chats: Chats, request: Command): Promise<Data> {
   const sdk = await import('@anthropic-ai/claude-agent-sdk')
   const { sessionId } = await sdk.forkSession(session.thread_id, { dir: session.cwd, upToMessageId: last })
   return createBranch(chats, request, { workspace: session.workspace, cwd: session.cwd, title: `${session.title} · ramificação`,
-    accessMode: session.accessMode, thread: sessionId })
+    accessMode: session.accessMode, thread: sessionId, assignmentSession:session.delegation ? session.id : session.parent })
 }

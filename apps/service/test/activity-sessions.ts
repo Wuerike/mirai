@@ -12,6 +12,7 @@ import { adoptLegacyFolder } from '../src/lifecycle/removeActivityDisk'
 import { Claude } from '../src/providers/claude'
 import { initRestore } from '../src/sessions/restore'
 import { Store } from '../src/storage/database'
+import { recoverService } from '../src/server'
 
 const env={environmentId:'test'}
 async function fixture(t:TestContext,offline=false) {
@@ -20,7 +21,8 @@ async function fixture(t:TestContext,offline=false) {
     if(offline)throw Error('offline')
     return id ?? randomUUID()
   })
-  t.mock.method(Claude.prototype,'send',async()=>randomUUID())
+  const sent:{thread:string;text:string}[]=[]
+  t.mock.method(Claude.prototype,'send',async(thread:string,{text}:{text:string})=>{sent.push({thread,text});return randomUUID()})
   t.mock.method(Claude.prototype,'history',async()=>[])
   t.mock.method(Claude.prototype,'commands',async()=>[])
   const old=process.env.MIRAI_WORKSPACE_ROOT
@@ -44,7 +46,7 @@ async function fixture(t:TestContext,offline=false) {
     store.sql.prepare('INSERT INTO worktrees(id,workspace_id,project_id,path,commit_id) VALUES(?,?,?,?,?)').run(tree,scope.workspaceId!,project,cwd,'abc')
     return {tree,cwd}
   }
-  return {store,chats,db,dir,scope,path,call,create,tool,checkout,open}
+  return {store,chats,db,dir,scope,path,call,create,tool,checkout,open,sent}
 }
 
 test('atividade sem agente',async t=>{
@@ -94,8 +96,10 @@ test('sessoes independentes e checkout',async t=>{
 })
 
 test('historico especifico',async t=>{
-  const {call,chats,store,scope,path,dir,create}=await fixture(t)
-  const source=await create(),thread=randomUUID(),turnId=randomUUID(),reply=randomUUID()
+  const {call,chats,store,scope,dir,create,tool,checkout}=await fixture(t)
+  const {tree,cwd:path}=checkout(),otherTree=checkout().tree,independent=await create()
+  const source=(await call('assignment.start',independent,{title:'Leitura',instruction:'ler',intent:'read',worktreeIds:[tree]})).target as Target
+  const thread=chats.session(source).thread_id!,turnId=randomUUID(),reply=randomUUID(),later=randomUUID()
   const previous=process.env.CLAUDE_CONFIG_DIR
   process.env.CLAUDE_CONFIG_DIR=join(dir,'claude-config')
   t.after(()=>{if(previous===undefined)delete process.env.CLAUDE_CONFIG_DIR;else process.env.CLAUDE_CONFIG_DIR=previous})
@@ -103,15 +107,26 @@ test('historico especifico',async t=>{
   mkdirSync(folder,{recursive:true})
   const base={cwd:path,sessionId:thread,timestamp:new Date().toISOString(),isSidechain:false}
   const transcript=[{...base,type:'user',uuid:turnId,parentUuid:null,message:{role:'user',content:'mensagem original'}},
-    {...base,type:'assistant',uuid:reply,parentUuid:turnId,message:{id:reply,role:'assistant',content:[{type:'text',text:'resposta'}]}}]
+    {...base,type:'assistant',uuid:reply,parentUuid:turnId,message:{id:reply,role:'assistant',content:[{type:'text',text:'resposta'}]}},
+    {...base,type:'user',uuid:later,parentUuid:reply,message:{role:'user',content:'turno posterior'}}]
   writeFileSync(join(folder,`${thread}.jsonl`),transcript.map(row=>JSON.stringify(row)).join('\n')+'\n')
-  store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run(thread,source.sessionId!)
   const req=command('provider.event',{...source,turnId})
   store.append(req,'turn.started',{});store.append(req,'turn.completed',{lastAssistantUuid:reply})
+  const laterReq=command('provider.event',{...source,turnId:later});store.append(laterReq,'turn.started',{});store.append(laterReq,'turn.completed',{})
   const branch=(await call('chat.fork',source,{turnId})).target as Target
   assert.notEqual(branch.sessionId,source.sessionId);assert.equal(chats.session(branch).role,'branch')
-  assert.ok(store.events(0).some(e=>e.target.sessionId===branch.sessionId && e.payload.text==='mensagem original'))
-  const term=await call('terminal.create',scope)
+  assert.deepEqual(store.events(0).filter(e=>e.target.sessionId===branch.sessionId && e.kind==='chat.message').map(e=>e.payload.text),['mensagem original'])
+  assert.equal(chats.session(branch).accessMode,chats.session(source).accessMode)
+  assert.equal(chats.session(branch).parent,source.sessionId)
+  store.sql.prepare('UPDATE chat_sessions SET parent=NULL WHERE id=?').run(branch.sessionId!)
+  initRestore(store);assert.equal(chats.session(branch).parent,source.sessionId)
+  await assert.rejects(tool(branch,'mirai_file',{operation:'list',worktreeId:otherTree}),/fora da atribuição/)
+  await assert.rejects(tool(branch,'mirai_file',{operation:'write',path:'x',content:'x'}),/Somente leitura/)
+  await call('assignment.promote',source)
+  await tool(branch,'mirai_file',{operation:'write',path:'x',content:'reservado'})
+  await tool(source,'mirai_result',{result:'feito'});await chats.deliveries.flush()
+  await assert.rejects(tool(branch,'mirai_file',{operation:'write',path:'x',content:'depois'}),/encerrada/)
+  const term=await call('terminal.create',source)
   await assert.rejects(call('chat.adopt',scope,{terminalId:term.id}),/conversa do Claude/)
   // The terminal observes the CLI by pid/argv. Use a fixture process and a real SDK transcript, without credentials.
   const terminalThread=randomUUID(),cli=join(dir,'claude-fixture.cjs')
@@ -137,32 +152,50 @@ test('historico especifico',async t=>{
 })
 
 test('delegacao na origem',async t=>{
-  const {call,chats,store,scope,create,checkout,tool}=await fixture(t)
+  const {call,chats,store,scope,create,checkout,tool,sent}=await fixture(t)
   const a=await create(),b=await create(),{tree,cwd}=checkout()
   const task={title:'Revisão',instruction:'Confira os testes',intent:'edit',worktreeIds:[tree]}
   const child=(await call('assignment.start',a,task)).target as Target
   assert.equal(chats.session(child).parent,a.sessionId);assert.equal(chats.session(child).cwd,cwd)
   const blocked=(await call('assignment.start',b,task)).target as Target
   assert.ok(store.events(0).some(e=>e.kind==='assignment.conflict' && e.target.sessionId===blocked.sessionId))
+  assert.deepEqual(store.sql.prepare('SELECT job FROM write_reservations WHERE tree=?').all(tree).map(r=>r.job),[child.delegationId])
   await call('session.setAccessMode',a,{accessMode:'read-only'})
   assert.equal(chats.session(child).accessMode,'read-only')
   await assert.rejects(call('session.setAccessMode',child,{accessMode:'full-access'}),/origem/)
   await tool(child,'mirai_ask',{question:'Incluir integração?'})
+  await assert.rejects(tool(child,'mirai_result',{result:'prematuro'}),/pergunta pendente/)
+  assert.equal(store.sql.prepare('SELECT 1 FROM chat_deliveries WHERE id=?').get(child.delegationId!),undefined)
   assert.deepEqual(JSON.parse(await tool(b,'mirai_questions')),[])
   assert.equal(JSON.parse(await tool(a,'mirai_questions'))[0].delegationId,child.delegationId)
   await assert.rejects(call('assignment.forward',b,{delegationId:child.delegationId,text:'Não'}),/outra sessão/)
   const question=store.events(0).find(e=>e.kind==='chat.question')!
   await call('chat.answer',child,{text:'Sim',requestId:question.payload.requestId})
+  await call('assignment.forward',a,{delegationId:child.delegationId,text:'Também verifique o SDK'})
+  assert.equal(sent.find(s=>s.text==='Também verifique o SDK')?.thread,chats.session(child).thread_id)
   assert.deepEqual(JSON.parse(await tool(a,'mirai_questions')),[])
   await call('tabs.save',scope,{revision:0,tabs:[{kind:'session',target:b}],selected:tabKey({kind:'session',target:b})})
   await tool(child,'mirai_result',{result:'testes revisados'});await chats.deliveries.flush()
   assert.deepEqual(store.events(0).filter(e=>e.kind==='chat.message' && e.payload.role==='result').map(e=>[e.target.sessionId,e.payload.text]),[[a.sessionId,'testes revisados']])
+  assert.deepEqual(sent.filter(s=>s.text.includes('testes revisados')).map(s=>s.thread),[chats.session(a).thread_id])
   assert.equal((await call('tabs.read',scope)).selected,tabKey({kind:'session',target:b}))
   assert.equal(store.sql.prepare('SELECT 1 FROM write_reservations WHERE job=?').get(child.delegationId!),undefined)
+  await call('session.end',child);await call('session.resume',child)
+  assert.equal(chats.session(child).parent,a.sessionId);assert.equal(chats.session(child).accessMode,'read-only')
+  await assert.rejects(tool(child,'mirai_file',{operation:'write',path:'x',content:'x'}),/encerrada/)
+  const rewind=t.mock.method(Claude.prototype,'rewindFiles',async()=>({canRewind:true}))
+  await assert.rejects(call('chat.rewind',child,{turnId:'tentativa',restoreFiles:true}),/histórico disponível para consulta/)
+  assert.equal(rewind.mock.callCount(),0)
+  // Recover the inconsistent state saved by older services: the answer is human history, not another agent turn.
+  const previousAnswers=sent.length
+  store.sql.prepare('INSERT INTO pending_questions VALUES(?,?,?)').run(child.conversationId!,JSON.stringify('legacy'),'[{"question":"Antiga?"}]')
+  await call('chat.answer',child,{requestId:'legacy',text:'Sim, antiga'})
+  assert.deepEqual(JSON.parse(await tool(a,'mirai_questions')),[]);assert.equal(sent.length,previousAnswers)
+  await call('session.end',child)
 })
 
 test('reset e conferencia',async t=>{
-  const {call,chats,create,store,tool}=await fixture(t)
+  const {call,chats,create,store,tool,sent}=await fixture(t)
   let a=await create();const b=await create()
   const menu=(await call('chat.commands',a)).commands as {name:string;description:string}[]
   assert.deepEqual(menu.filter(c=>c.description==='Reiniciar contexto desta sessão').map(c=>c.name).sort(),['clear','new'])
@@ -177,10 +210,15 @@ test('reset e conferencia',async t=>{
   chats.deliveries.queue(child,a,'resultado')
   store.sql.prepare("UPDATE chat_deliveries SET state='uncertain' WHERE id=?").run(child.delegationId!)
   const decision={decision:'resend',delegationId:child.delegationId}
+  const next=(await call('chat.send',a,{text:'/new'})).target as Target
+  const sentBefore=sent.length
+  await assert.rejects(call('delivery.decide',a,{...decision,destination:a}),/conversa de origem mudou/)
+  assert.equal(sent.length,sentBefore)
   await assert.rejects(call('delivery.decide',a,{...decision,destination:b}),/destino/)
   await assert.rejects(call('delivery.decide',b,decision),/não pertence/)
-  await call('delivery.decide',a,{...decision,destination:a})
-  assert.equal(store.events(0).findLast(e=>e.kind==='delivery.delivered')?.target.sessionId,a.sessionId)
+  await call('delivery.decide',a,{...decision,destination:next})
+  assert.deepEqual(store.events(0).findLast(e=>e.kind==='delivery.delivered')?.target,next)
+  assert.equal(sent.at(-1)?.thread,chats.session(next).thread_id)
 })
 
 test('pendencias de encerramento',async t=>{
@@ -210,10 +248,24 @@ test('pendencias de encerramento',async t=>{
     store.sql.prepare('UPDATE chat_deliveries SET state=? WHERE id=?').run(state,child.delegationId!);await blocks(/entrega/)
   }
   await call('delivery.decide',a,{decision:'received',delegationId:child.delegationId});await call('session.end',a)
+
+  const origin=await create(),job=(await call('assignment.start',origin,{title:'Entrega concorrente',instruction:'ler'})).target as Target
+  let sending!:()=>void,ack!:(id:string)=>void
+  const started=new Promise<void>(resolve=>{sending=resolve}),confirmed=new Promise<string>(resolve=>{ack=resolve})
+  const destinations:string[]=[]
+  t.mock.method(Claude.prototype,'send',async(thread:string)=>{destinations.push(thread);sending();return confirmed})
+  await chats['tool'](chats.session(job),{tool:'mirai_result',args:{result:'fim'},kind:'tool',threadId:'test',requestId:'result',callId:'result'})
+  await started
+  const closing=call('session.end',origin)
+  assert.equal(chats.session(origin).ended_at,null)
+  assert.equal(store.sql.prepare('SELECT state FROM chat_deliveries WHERE id=?').get(job.delegationId!)?.state,'sending')
+  // The provider ack completes the delivery; only then may closure take the same session lock.
+  const destination=chats.session(origin).thread_id;ack(randomUUID());await closing
+  assert.deepEqual(destinations,[destination]);assert.equal(store.sql.prepare('SELECT state FROM chat_deliveries WHERE id=?').get(job.delegationId!)?.state,'delivered')
 })
 
 test('encerrar e retomar',async t=>{
-  const {call,scope,store,create,chats}=await fixture(t)
+  const {call,scope,store,create,chats,db,open}=await fixture(t)
   const close=t.mock.method(Claude.prototype,'close'),a=await create(),other=await create()
   await call('chat.send',a,{text:'persistir'});const thread=chats.session(a).thread_id
   await call('session.rename',a,{title:'Diagnóstico'});await call('session.end',other)
@@ -229,11 +281,29 @@ test('encerrar e retomar',async t=>{
   const newSession=await create();assert.deepEqual((await call('session.resume',a)).target,a)
   await call('session.end',a,{},id);assert.equal(chats.session(a).title,'Diagnóstico');assert.equal(chats.session(a).thread_id,thread)
   assert.equal(chats.session(newSession).thread_id,null);assert.ok(store.events(0).some(e=>e.kind==='chat.message' && e.target.sessionId===a.sessionId && e.payload.text==='persistir'))
+  await call('session.end',newSession);await call('session.end',a);closeTerminals(store);chats.close()
+  const restarted=new Store(db,env.environmentId),opens=open.mock.callCount()
+  try {
+    await recoverService(restarted);assert.equal(open.mock.callCount(),opens)
+    const prompts:Data[][]=[]
+    t.mock.method(Claude.prototype,'send',async function(this:Claude,sessionId:string,content:{text:string}){
+      prompts.push(JSON.parse(content.text))
+      this['emit']({kind:'item',threadId:sessionId,item:{kind:'text',itemId:'summary',text:'Resumo',streaming:false,at:0}})
+      this['emit']({kind:'completed',threadId:sessionId,status:'completed',durationMs:0,at:1})
+      return 'summary'
+    })
+    const {token}=await dispatch(restarted,command('archive.preview',scope))
+    await dispatch(restarted,command('memory.generate',scope,{authorized:true,token}))
+    assert.equal(open.mock.callCount(),opens+1)
+    assert.equal(prompts.length,1);assert.ok(prompts[0].some(row=>row.conversa===a.conversationId && row.texto==='persistir'))
+    assert.equal(restarted.sql.prepare('SELECT COUNT(*) AS n FROM chat_sessions WHERE ended_at IS NULL').get()?.n,0)
+  } finally {chatsFor(restarted).close();restarted.close()}
 })
 
 test('migracao e protecoes',async t=>{
   const {store,scope,path,call,create,checkout,chats}=await fixture(t)
-  const a=await create(),{tree}=checkout(),child=(await call('assignment.start',a,{title:'Teste',instruction:'ler'})).target as Target
+  const a=await create({accessMode:'read-only'}),{tree}=checkout(),child=(await call('assignment.start',a,{title:'Teste',instruction:'ler'})).target as Target
+  await call('chat.send',a,{text:'mensagem legada'});const thread=chats.session(a).thread_id
   const sql=store.sql
   sql.exec(`UPDATE chat_sessions SET role='principal' WHERE role='independent';
     CREATE UNIQUE INDEX principal_per_workspace ON chat_sessions(workspace) WHERE role='principal';
@@ -241,8 +311,14 @@ test('migracao e protecoes',async t=>{
     DELETE FROM workspace_ownership; ALTER TABLE chat_sessions DROP COLUMN ended_at`)
   sql.prepare('INSERT INTO navigation VALUES(1,?)').run(a.sessionId!)
   sql.prepare("UPDATE events SET target=? WHERE kind='workspace.created'").run(JSON.stringify(a))
+  sql.prepare(`UPDATE events SET payload=json_set(payload,'$.role','principal','$.title','Principal') WHERE kind='session.opened' AND json_extract(target,'$.sessionId')=?`).run(a.sessionId!)
   chats.deliveries.queue(child,a,'pendente')
-  initRestore(store);initRestore(store)
+  for(let i=0;i<2;i++){
+    initRestore(store)
+    assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM chat_sessions').get()?.n,2)
+    assert.equal(chats.session(a).thread_id,thread);assert.equal(chats.session(a).accessMode,'read-only')
+    assert.ok(store.events(0).some(e=>e.kind==='chat.message' && e.target.conversationId===a.conversationId && e.payload.text==='mensagem legada'))
+  }
   assert.equal(chats.session(a).role,'independent');assert.equal(chats.session(a).cwd,path)
   assert.deepEqual(JSON.parse(String(sql.prepare('SELECT target FROM chat_deliveries').get()?.target)),a)
   assert.equal(chats.session(child).parent,a.sessionId);assert.deepEqual((await call('navigation.read',env)).target,scope)
@@ -251,7 +327,15 @@ test('migracao e protecoes',async t=>{
   sql.prepare("UPDATE events SET target=? WHERE kind='workspace.created'").run(JSON.stringify(scope))
   assert.throws(()=>adoptLegacyFolder(store,scope.workspaceId!),/Origem/)
   const repo=await create({worktreeId:tree});const item=candidates(store,scope)[0]
+  const term=await call('terminal.create',repo,{command:'git status',intent:'review'})
   assert.match(String(impediment(store,item)),/Sessão em uso/);await call('session.end',repo)
+  assert.equal(impediment(store,item),'Terminal em uso')
+  const checkoutTarget={...scope,projectId:item.projectId,worktreeId:item.id}
+  const removal=await call('worktree.remove',checkoutTarget,{confirmed:true})
+  assert.deepEqual((removal.items as Data[]).map(row=>({...row})),[{id:item.id,state:'preserved',reason:'Terminal em uso'}])
+  assert.equal((await call('terminal.read',repo,{id:term.id})).review,'git status')
   const req=command('provider.event',{...a,turnId:randomUUID()});store.append(req,'turn.started',{})
   assert.match(String(impediment(store,item)),/Tarefa em uso/)
+  store.append(req,'turn.completed',{});await chats.deliveries.flush();await call('assignment.end',child);await call('session.end',a)
+  assert.throws(()=>chats.session(a),/encerrada/)
 })

@@ -17,6 +17,22 @@ export function initRestore(store:Store) {
     store.sql.exec(`CREATE TABLE IF NOT EXISTS navigation (singleton INTEGER PRIMARY KEY CHECK(singleton=1),workspace_id TEXT NOT NULL)`)
     if (legacy) store.sql.exec(`INSERT INTO navigation SELECT 1,s.workspace FROM previous_navigation n JOIN chat_sessions s ON s.id=n.session_id;
       DROP TABLE previous_navigation`)
+    // Fork receipts identify the source even on databases which originally saved every branch with parent=NULL.
+    const scoped=store.sql.prepare(`WITH RECURSIVE forks(source,child) AS (
+      SELECT json_extract(request,'$.target.sessionId'),json_extract(result,'$.target.sessionId') FROM operations
+      WHERE json_extract(request,'$.action')='chat.fork'
+    ), scoped(id,owner) AS (
+      SELECT id,id FROM chat_sessions WHERE delegation IS NOT NULL
+      UNION SELECT f.child,s.owner FROM forks f JOIN scoped s ON f.source=s.id
+    ) UPDATE chat_sessions AS branch SET parent=(SELECT owner FROM scoped WHERE id=branch.id)
+      WHERE role='branch' AND parent IS NULL AND id IN (SELECT id FROM scoped) RETURNING *`).all() as unknown as ChatSession[]
+    const capped=store.sql.prepare(`UPDATE chat_sessions AS child SET accessMode=(SELECT p.accessMode FROM chat_sessions p WHERE p.id=child.parent)
+      WHERE role='branch' AND EXISTS (SELECT 1 FROM chat_sessions p WHERE p.id=child.parent AND
+      ((p.accessMode='read-only' AND child.accessMode<>'read-only') OR (p.accessMode='workspace-write' AND child.accessMode='full-access'))) RETURNING *`).all() as unknown as ChatSession[]
+    for(const s of [...scoped,...capped]) {
+      const target={environmentId:store.environmentId,workspaceId:s.workspace,sessionId:s.id,conversationId:s.conversation}
+      store.append({operationId:randomUUID(),target},'session.scope',{assignmentSession:s.parent,accessMode:s.accessMode})
+    }
   })
 }
 

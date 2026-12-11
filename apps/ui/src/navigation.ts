@@ -6,7 +6,7 @@ export interface QueueItem { id: string; text: string; attachments: unknown[] }
 export interface Session { ended?:boolean; accessMode:AccessMode; assignment?:{goal:string;intent:string;state:string;names:string[];parentId:string};conflict?:Event;authorization?:Event; key: string; target: Target; title: string; role: string; question?: Event;
   /** Conversation events the timeline projects: chat.*, turn.* and queue.updated. */
   events: Event[]; queue: { items: QueueItem[]; paused: boolean }; pendingRequests: Event[]; running: boolean
-  model?: string; context?: { used: number; window?: number }; status?: string; cwd?: string; previous?: boolean; historyAllowed?: boolean; failure?: string }
+  assignmentSession?:string; model?: string; context?: { used: number; window?: number }; status?: string; cwd?: string; previous?: boolean; historyAllowed?: boolean; failure?: string }
 export function sessionKey(target: Target) {
   return JSON.stringify([target.environmentId, target.workspaceId ?? '', target.sessionId ?? ''])
 }
@@ -41,7 +41,8 @@ export function projectSessions(events: Event[]): Session[] {
     if (event.target.conversationId !== session.target.conversationId) continue
     if (event.kind==='session.renamed') session.title=String(event.payload.title)
     if (event.kind==='session.ended' || event.kind==='session.resumed') session.ended=event.kind==='session.ended'
-    if (event.kind==='session.accessMode') session.accessMode=sessionAccessMode(event.payload.accessMode,session.accessMode)
+    if (event.kind==='session.accessMode' || event.kind==='session.scope') session.accessMode=sessionAccessMode(event.payload.accessMode,session.accessMode)
+    if ((event.kind==='session.opened' || event.kind==='session.scope') && typeof event.payload.assignmentSession==='string') session.assignmentSession=event.payload.assignmentSession
     if (event.kind==='assignment.conflict') session.conflict=event
     if (event.kind==='assignment.authorized') session.authorization=event
     if (event.kind==='assignment.updated') {

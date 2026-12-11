@@ -35,14 +35,17 @@ export function recordQuestion(store:Store,req:Command,requestId:string|number,q
   })
 }
 export function resolveQuestion(store:Store,req:Command,id:string|number) {
-  store.transaction(()=>{
-    const question=pendingQuestion(store,req.target.conversationId!)
-    const removed=store.sql.prepare('DELETE FROM pending_questions WHERE conversation=? AND request=?').run(req.target.conversationId!,JSON.stringify(id))
-    if(!removed.changes) return
-    store.append(req,'chat.answered',{requestId:id})
-    const text=String(req.payload.text ?? '')
-    questionCard(store,req,id,'answered',Object.fromEntries((question?.questions ?? []).map(q=>[String(q.question),text])))
-  })
+  store.transaction(()=>recordAnswer(store,req,id))
+}
+
+/** Record an answer in the caller's transaction. Historical completed jobs need no new agent turn. */
+export function recordAnswer(store:Store,req:Command,id:string|number) {
+  const question=pendingQuestion(store,req.target.conversationId!)
+  const removed=store.sql.prepare('DELETE FROM pending_questions WHERE conversation=? AND request=?').run(req.target.conversationId!,JSON.stringify(id))
+  if(!removed.changes) return
+  store.append(req,'chat.answered',{requestId:id})
+  const text=String(req.payload.text ?? '')
+  questionCard(store,req,id,'answered',Object.fromEntries((question?.questions ?? []).map(q=>[String(q.question),text])))
 }
 export function questionsFor(chats:Chats,origin:ChatSession) {
   return chats.store.sql.prepare(`SELECT s.delegation AS delegationId,s.title,q.questions FROM pending_questions q

@@ -53,7 +53,7 @@ export function impediment(store:Store,item:Candidate):string|null {
       AND json_extract(finish.target,'$.turnId')=json_extract(start.target,'$.turnId')
       AND json_extract(finish.target,'$.conversationId')=s.conversation) LIMIT 1`).get(item.workspace)
   if (primary) return 'Tarefa em uso: '+primary.title
-  if (terminalInUse(store,item.id)) return 'Terminal em uso'
+  if (terminalInUse(store,item.id,item.path)) return 'Terminal em uso'
   const file=filesInUse(store,item.id)
   if (file) return 'Arquivo em uso: '+file
   if (!item.path && !item.branch && ['Falhou','AguardaEscolha'].includes(item.state)) return null

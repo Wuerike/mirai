@@ -42,6 +42,16 @@ function serveClient(socket: Socket, store: Store, token: string, scheduler:Clea
   })
 }
 
+export function recoverService(store:Store) {
+  recoverWorkspaces(store)
+  const chats=chatsFor(store)
+  initCleanup(store)
+  recoverCleanup(store)
+  recoverMemory(store)
+  recoverPreparations(store)
+  return Promise.all([recoverAssignments(chats),chats.deliveries.flush(true)])
+}
+
 export async function serve(environmentId: string, dataDir: string) {
   await mkdir(dataDir, { recursive: true, mode: 0o700 })
   // The SQLite write lock serializes discovery and publication and is released by the OS on crash.
@@ -51,14 +61,7 @@ export async function serve(environmentId: string, dataDir: string) {
     const existing = await discover(dataDir)
     if (existing) { existing.destroy(); return }
     const store = new Store(join(dataDir, 'mirai.sqlite'), environmentId)
-    recoverWorkspaces(store)
-    const chats=chatsFor(store)
-    initCleanup(store)
-    recoverCleanup(store)
-    recoverMemory(store)
-    recoverPreparations(store)
-    void recoverAssignments(chats)
-    void chats.deliveries.flush(true)
+    void recoverService(store)
     const token = randomUUID()
     const socketName = 'mirai-' + randomUUID()
     const path = join(tmpdir(), socketName + '.sock')

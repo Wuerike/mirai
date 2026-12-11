@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { accessModes, command, sessionAccessMode, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
 import { initAccess, fileTool, sessionFile, decideAccess, requiresMediatedTools } from '../delegations/writeAccess'
-import { askTool, forwardTool, pendingTool, questionsFor, initQuestions, recordQuestion, resolveQuestion, pendingQuestion, forwardGuidance } from '../delegations/questions'
+import { askTool, forwardTool, pendingTool, questionsFor, initQuestions, recordQuestion, resolveQuestion, recordAnswer, pendingQuestion, forwardGuidance } from '../delegations/questions'
 import { assignment, assignmentTools, completeAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
 import { Claude, type ClaudeTransport, type OpenOptions, type ProviderEvent } from '../providers/claude'
 import type { ChatItem } from '../providers/translate'
@@ -291,7 +291,8 @@ export class Chats {
       const id = event.requestId
       // The person may have changed the mode since the process opened.
       const origin = { ...session, accessMode: this.accessMode(session.id) }
-      const result=session.parent ? this.serial(target,()=>this.tool(origin,event),'tool') : this.tool(origin,event)
+      const owner=session.role==='branch' && session.parent ? {...target,sessionId:session.parent} : target
+      const result=session.parent ? this.serial(owner,()=>this.tool(origin,event),'tool') : this.tool(origin,event)
       void result.then(result => app.toolResult(id, result, true),
         error => app.toolResult(id, (error as Error).message, false)).catch(() => {})
     }
@@ -305,6 +306,7 @@ export class Chats {
       args={...args,accessMode}
     }
     if (event.tool==='mirai_file') return sessionFile(this,origin,args,event.callId)
+    if (origin.role==='branch') throw Error('Ferramenta indisponível na ramificação')
     if (origin.parent && ['cancelled','declined'].includes(assignment(this.store,origin.delegation!)?.state ?? '')) throw Error('Atribuição encerrada')
     if (origin.parent && event.tool==='mirai_ask' && assignment(this.store,origin.delegation!)?.state==='completed') throw Error('Atribuição concluída')
     if (origin.parent && event.tool==='mirai_ask' && event.callId) {
@@ -360,7 +362,18 @@ export class Chats {
   /** Sends at once when the session is idle; while a turn runs, or others wait in the queue, the message joins the queue. */
   private async sendNow(sent: Command): Promise<Data> {
     const session = this.session(sent.target)
-    if(session.delegation && assignment(this.store,session.delegation)?.state==='completed') throw Error('Atribuição concluída')
+    if(session.delegation && assignment(this.store,session.delegation)?.state==='completed') {
+      // Older versions accepted results with an unanswered question. Preserve the answer without restarting a completed job.
+      if(sent.action!=='chat.answer')throw Error('Atribuição concluída')
+      return this.store.once(sent,()=>{
+        const q=pendingQuestion(this.store,session.conversation)
+        if(!q || sent.payload.requestId!==q.requestId)throw Error('Pergunta já encerrada')
+        const text=textField(sent.payload.text,'Resposta')
+        this.store.append(sent,'chat.message',{role:'user',text,at:Date.now()})
+        recordAnswer(this.store,sent,q.requestId)
+        return {accepted:true}
+      })
+    }
     // Images go to disk and to Claude; the operation log and the events keep only their names.
     const images = readImages(sent.payload.images), request = withoutImages(sent, images)
     const text = images.length ? String(request.payload.text ?? '') : textField(request.payload.text, 'Mensagem'), composed = request.payload.composed === true
@@ -448,9 +461,12 @@ export class Chats {
 
   /** The `/` commands the session's Claude Code offers, plus Mirai's "/clear" and "/new" (both archive the conversation). */
   async commands(request: Command) {
-    const app = await this.connect(this.session(request.target))
-    const own = this.session(request.target).role==='independent' ? ['clear','new'].map(name=>({name,description:'Reiniciar contexto desta sessão',argumentHint:''})) : []
+    const session=this.session(request.target)
+    const own = session.role==='independent' ? ['clear','new'].map(name=>({name,description:'Reiniciar contexto desta sessão',argumentHint:''})) : []
     own.push({name:'resume',description:'Retomar uma sessão desta atividade',argumentHint:''})
+    // Typing the local /resume command, including its initial slash, must not start a provider.
+    const app = request.payload.connect===false ? await this.connections.get(session.id) : await this.connect(session)
+    if(!app)return {commands:own,localOnly:true}
     const offered = (await app.commands()).filter(c => !['new','clear','resume'].includes(c.name))
       .map(({ name, description, argumentHint }) => ({ name, description, argumentHint }))
     return { commands: [...own, ...offered] }
@@ -484,7 +500,8 @@ export class Chats {
     const result = this.store.once(request, () => {
       if (session.parent && accessModes.indexOf(accessMode) > accessModes.indexOf(this.accessMode(session.parent))) throw Error('Limitado pelo modo da sessão de origem')
       if(accessMode!==session.accessMode)changed.push(session)
-      const children=this.store.sql.prepare('SELECT * FROM chat_sessions WHERE parent=?').all(session.id) as unknown as ChatSession[]
+      const children=this.store.sql.prepare(`SELECT * FROM chat_sessions WHERE parent=? OR parent IN
+        (SELECT id FROM chat_sessions WHERE parent=? AND delegation IS NOT NULL)`).all(session.id,session.id) as unknown as ChatSession[]
       changed.push(...children.filter(s=>accessModes.indexOf(s.accessMode)>accessModes.indexOf(accessMode)))
       for (const s of changed) {
         this.store.sql.prepare('UPDATE chat_sessions SET accessMode=? WHERE id=?').run(accessMode, s.id)

@@ -3,6 +3,8 @@ import { type Chats, type ChatSession, textField } from '../sessions/delegate'
 import { archived } from '../lifecycle/archive'
 import { requestEdit, releaseAccess } from './writeAccess'
 import type { Store } from '../storage/database'
+import { pendingQuestion } from './questions'
+import { queued } from '../sessions/queue'
 
 export interface AssignmentTree {id:string;name:string;path:string;projectId:string}
 export interface Assignment {id:string;session_id:string;goal:string;intent:'read'|'edit';state:string;trees:string}
@@ -69,6 +71,8 @@ export async function startAssignment(chats:Chats,req:Command) {
 }
 
 export function completeAssignment(chats:Chats,session:ChatSession) {
+  if(pendingQuestion(chats.store,session.conversation)) throw Error('Aguarde a resposta à pergunta pendente antes de entregar o resultado')
+  if(queued(chats.store,chats.target(session)).length) throw Error('Há mensagens na fila desta atribuição')
   const updated=chats.store.sql.prepare("UPDATE assignments SET state='completed' WHERE id=? AND state<>'completed'").run(session.delegation!)
   if (updated.changes) {
     releaseAccess(chats,session)
