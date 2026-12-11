@@ -412,6 +412,10 @@ a.project-tag:hover { background: #26362d; }
 .fold-toggle { min-height: 26px; padding: 0; gap: 4px; justify-content: flex-start; border: 0; background: transparent; color: var(--faint); font-size: 14px; font-variant-numeric: tabular-nums; text-align: left; }
 .fold-toggle:hover:not(:disabled) { background: transparent; color: var(--text); }
 .fold-toggle .icon { width: 14px; height: 14px; transition: transform .15s; }
-.fold-toggle[aria-expanded=true] > .icon { transform: rotate(90deg); }
+.fold-toggle[aria-expanded=true] > .icon:last-child { transform: rotate(90deg); }
 .work-group-rows { display: grid; gap: 4px; margin-top: 4px; }
 .turn-fold { width: 100%; padding-bottom: 6px; border-bottom: 1px solid color-mix(in srgb,var(--line) 60%,transparent); border-radius: 0; }
+.thinking-row .fold-toggle { max-width: 100%; min-width: 0; }
+.thinking-preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thinking-text { max-height: 20rem; overflow: auto; padding: 4px 0 6px 22px; color: var(--faint); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.working-row { min-height: 26px; font-size: 14px; font-variant-numeric: tabular-nums; }
