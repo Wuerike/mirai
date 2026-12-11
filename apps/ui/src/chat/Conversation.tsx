@@ -7,6 +7,7 @@ import type { Session } from '../navigation'
 import { PastTimeline, Timeline, type MarkdownActions } from './Timeline'
 import { rewoundParts } from './timeline'
 import { QueueCards } from './QueueCards'
+import { PendingDock } from './PendingDock'
 import { Composer } from './Composer'
 import { SessionDefaultsContext } from '../sessions/defaults'
 
@@ -78,6 +79,7 @@ export function Conversation({ session, connected, archived, previous, open }: {
     </details>}
     {!archived && <>
       <QueueCards session={session} connected={connected}/>
+      <PendingDock session={session}/>
       <Composer session={session} mode={modeLabels[session.accessMode]} connected={connected && !failure} available={available}/>
     </>}
   </section>

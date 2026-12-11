@@ -480,6 +480,9 @@ a.project-tag:hover { background: #26362d; }
 .jump-end .icon { width: 14px; height: 14px; }
 
 /* Request cards */
+.pending-dock { flex: 0 0 auto; display: grid; gap: 4px; width: min(calc(100% - 24px),46rem); max-height: 45dvh; overflow: auto; margin: 8px auto 0; }
+.pending-count { margin: 0; font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.pending-dock .request-card { background: var(--raised); }
 .request-card { display: grid; gap: 8px; padding: 12px; border-radius: 8px; border: 1px solid rgb(255 255 255/.10); background: rgb(255 255 255/.045); }
 .request-title { margin: 0; font-size: 14px; font-weight: 600; }
 .request-detail { margin: 0; max-height: 10rem; overflow: auto; padding: 8px 10px; border-radius: 6px; background: var(--code); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
