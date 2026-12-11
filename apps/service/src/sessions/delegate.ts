@@ -7,7 +7,7 @@ import { Claude, type ClaudeTransport, type OpenOptions, type ProviderEvent } fr
 import type { ChatItem } from '../providers/translate'
 import { Deliveries } from './delivery'
 import { enqueue, initQueue, next, pause, queued, remove, resume, type Queued } from './queue'
-import { Requests } from './requests'
+import { lastRequest, Requests } from './requests'
 import { initAttachments, loadImages, readImages, saveImages, withoutImages } from './attachments'
 import { toolPolicy } from './permissions'
 import { fork, rewind } from './rewind'
@@ -307,8 +307,10 @@ export class Chats {
     const waiting = app.running || queued(this.store, request.target).some(item => !item.paused)
     let fresh = false
     const intent = this.store.once(request, () => {
-      if (request.action==='chat.answer' && (!question || request.payload.requestId!==question.requestId))
-        throw Error('Esta pergunta já foi encerrada. Confira a conversa antes de enviar outra mensagem.')
+      if (request.action==='chat.answer' && (!question || request.payload.requestId!==question.requestId)) {
+        const state=lastRequest(this.store,String(request.payload.requestId ?? ''))?.payload.state
+        throw Error(state!==undefined && state!=='pending' ? 'Este pedido já foi respondido' : 'Esta pergunta já foi encerrada. Confira a conversa antes de enviar outra mensagem.')
+      }
       fresh = true
       const attachments = saveImages(this.store, session.id, images)
       if (waiting) return enqueue(this.store, request, text, composed, attachments)
