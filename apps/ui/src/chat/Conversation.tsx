@@ -1,12 +1,13 @@
 import {createTerminal} from '../worktrees/Terminals'
 import { modeLabels } from '../sessions/AccessModePicker'
-import { useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import { command, type WorkspaceTab, type Event } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import type { Session } from '../navigation'
 import { PastTimeline, Timeline, type MarkdownActions } from './Timeline'
 import { QueueCards } from './QueueCards'
 import { Composer } from './Composer'
+import { SessionDefaultsContext } from '../sessions/defaults'
 
 function ConnectionError({failure,error,busy,connected,reconnect}:{failure:string;error:string;busy:boolean;connected:boolean;reconnect:()=>void}) {
   const [copied,setCopied]=useState(false)
@@ -42,6 +43,7 @@ export function Conversation({ session, connected, archived, previous, open }: {
     onFile: async href=>open(await window.mirai!.command(command('files.resolveLink',session.target,{href})) as WorkspaceTab)}
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const { toolCalls } = useContext(SessionDefaultsContext)
   const job=session.assignment
   const effectiveMode=job && (job.state!=='active' || job.intent!=='edit') ? 'read-only' : session.accessMode
   const available=!job || job.state==='active' || (job.intent==='read' && job.state==='blocked')
@@ -64,11 +66,11 @@ export function Conversation({ session, connected, archived, previous, open }: {
     {!archived && session.previous && !session.historyAllowed && <div className="review">
       <button type="button" disabled={!connected || busy} onClick={()=>void sessionAction('chat.allowHistory')}>Permitir leitura das conversas anteriores</button>
     </div>}
-    <Timeline conversation={session.target.conversationId ?? session.key} events={session.events} cwd={cwd} target={session.target} markdown={markdown} readOnly={archived}
+    <Timeline conversation={session.target.conversationId ?? session.key} events={session.events} cwd={cwd} target={session.target} markdown={markdown} readOnly={archived} toolCalls={toolCalls}
       empty={!failure && <div className="chat-start"><span className="chat-symbol"><Icon name="chat"/></span><h3>Nenhuma mensagem nesta conversa.</h3></div>}/>
     {failure && <div className="conversation-alert"><ConnectionError failure={failure} error={error} busy={busy} connected={connected} reconnect={()=>void sessionAction('chat.reconnect')}/></div>}
     {!!conversations.length && <details className="previous-conversations"><summary>Conversas anteriores</summary>
-      {conversations.map(([id,events])=><PastTimeline key={id} events={events} cwd={cwd} target={{...session.target,conversationId:id}} markdown={markdown}/>)}
+      {conversations.map(([id,events])=><PastTimeline key={id} events={events} cwd={cwd} target={{...session.target,conversationId:id}} markdown={markdown} toolCalls={toolCalls}/>)}
     </details>}
     {!archived && <>
       <QueueCards session={session} connected={connected}/>

@@ -1,8 +1,10 @@
 import { type AccessMode, accessModes } from '@mirai/contracts'
 import { createContext, useContext, useState } from 'react'
+import type { ToolCalls } from '../chat/timeline'
 
-export interface SessionDefaults { archiveDays:number; accessMode:AccessMode }
-const initialDefaults: SessionDefaults = {archiveDays:15,accessMode:'workspace-write'}
+export interface SessionDefaults { archiveDays:number; accessMode:AccessMode; toolCalls:ToolCalls }
+const initialDefaults: SessionDefaults = {archiveDays:15,accessMode:'workspace-write',toolCalls:'collapsed'}
+export const toolCallLabels: Record<ToolCalls,string> = {collapsed:'Recolhidas',expanded:'Expandidas',hidden:'Ocultas'}
 const storageKey = 'mirai.sessionDefaults.v1'
 export const SessionDefaultsContext = createContext(initialDefaults)
 
@@ -12,6 +14,7 @@ export function readSessionDefaults(): SessionDefaults {
     return {
       archiveDays:Number.isSafeInteger(value?.archiveDays) && value.archiveDays>0 ? value.archiveDays : 15,
       accessMode: accessModes.find(mode=>mode===value?.accessMode) ?? initialDefaults.accessMode,
+      toolCalls: (['collapsed','expanded','hidden'] as const).find(mode=>mode===value?.toolCalls) ?? initialDefaults.toolCalls,
     }
   } catch { return initialDefaults }
 }

@@ -200,7 +200,7 @@ export function App() {
       {environments.filter(env=>env.error).map(env=><p key={env.id} role="status">{env.error}</p>)}
       {tabError && <p role="alert">{tabError}</p>}
       {catalogError && projectsView && <p role="alert">{catalogError}</p>}
-      {settingsView ? <SettingsDetail key={settingsPage} page={settingsPage} defaults={defaults} save={setDefaults}/> : projectsView ? loaded && (adding || !project ? <ProjectAdd environmentId={chosen.id} registered={catalog.projects.map(p=>p.path)}
+      {settingsView ? <SettingsDetail key={settingsPage} page={settingsPage} defaults={defaults} save={setDefaults} environmentId={chosen?.id}/> : projectsView ? loaded && (adding || !project ? <ProjectAdd environmentId={chosen.id} registered={catalog.projects.map(p=>p.path)}
           onSaved={async paths=>{
             const saved=(await refreshCatalog()).find(p=>p.path===paths.at(-1))
             if(saved){setProjectId(saved.id);setAdding(false)}

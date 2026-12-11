@@ -368,6 +368,12 @@ a.project-tag:hover { background: #26362d; }
 .settings-detail h2 { font-size: 26px; line-height: 1.2; letter-spacing: -.035em; font-weight: 600; }
 .settings-detail section { display: grid; gap: 8px; max-width: 420px; }
 .settings-detail section > p { color: var(--muted); font-size: 13.5px; }
+.settings-detail section.tool-policy { max-width: 640px; }
+.tool-table { border-collapse: collapse; font-size: 13.5px; }
+.tool-table th,.tool-table td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; }
+.tool-table thead th { color: var(--faint); font-size: 12px; font-weight: 600; }
+.tool-table code { font: 12.5px var(--mono); }
+.tool-switch { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 
 /* Chat timeline rows */
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
