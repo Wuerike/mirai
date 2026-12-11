@@ -83,13 +83,27 @@ export function toolLabel(item: Pick<ToolItem, 'name' | 'input' | 'state'>, cwd:
 
 const isTool = (item: { kind: string }): item is ToolItem => item.kind === 'tool'
 
-/** "Leu 3 arquivos, buscou 2 vezes e executou 1 comando"; while live, every clause in the gerund. */
+/** Nouns of these categories are feminine: "1 página interrompida". */
+const feminine: Category[] = ['search', 'open', 'web', 'delegate', 'other']
+
+/**
+ * "Leu 3 arquivos, buscou 2 vezes e executou 1 comando": done calls in the past, failed ones as "falhou ao executar
+ * 1 comando", the others as "1 comando interrompido"; while live, every clause in the gerund.
+ */
 export function runSentence(items: readonly { kind: string }[], live: boolean) {
-  const counts = new Map<Category, number>()
-  for (const item of items.filter(isTool)) { const kind = category(item); counts.set(kind, (counts.get(kind) ?? 0) + 1) }
-  const clauses = [...counts].map(([kind, count], i) => {
-    const w = words[kind], verb = live ? w.doing : w.did
-    return `${i ? verb.toLowerCase() : verb} ${count} ${count === 1 ? w.one : w.many}`
+  const counts = new Map<string, { kind: Category; state: 'done' | 'failed' | 'interrupted'; count: number }>()
+  for (const item of items.filter(isTool)) {
+    const kind = category(item), state = live || item.state === 'completed' ? 'done' : item.state === 'failed' ? 'failed' : 'interrupted'
+    const entry = counts.get(state + kind) ?? { kind, state, count: 0 }
+    entry.count++
+    counts.set(state + kind, entry)
+  }
+  const order = { done: 0, failed: 1, interrupted: 2 }
+  const clauses = [...counts.values()].sort((a, b) => order[a.state] - order[b.state]).map(({ kind, state, count }, i) => {
+    const w = words[kind], noun = count === 1 ? w.one : w.many
+    if (state === 'interrupted') return `${count} ${noun} ${feminine.includes(kind) ? 'interrompida' : 'interrompido'}${count === 1 ? '' : 's'}`
+    const verb = state === 'failed' ? `Falhou ao ${w.verb}` : live ? w.doing : w.did
+    return `${i ? verb.toLowerCase() : verb} ${count} ${noun}`
   })
   return clauses.length > 1 ? `${clauses.slice(0, -1).join(', ')} e ${clauses.at(-1)}` : clauses[0] ?? ''
 }
