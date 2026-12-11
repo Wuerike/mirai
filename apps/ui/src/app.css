@@ -185,6 +185,8 @@ legend { color: var(--muted); padding: 0 5px; font-size: 12px; }
 .diff-view h3 { font-size: 14px; }
 .diff-view pre { overflow: auto; padding: 16px; }
 .terminal-host { height: max(240px,calc(100dvh - 235px)); padding: 6px; background: #111416; }
+.terminal-claude { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; color: var(--muted); font-size: 13px; }
+.terminal-claude p { width: 100%; margin: 0; color: var(--error); }
 @media (max-width:1040px) {
   .shell,.shell.with-explorer { grid-template: "side bar" 48px "side main" minmax(0,1fr)  / calc(var(--side-width,400px) + 48px) minmax(0,1fr); }
   .explorer { position: absolute; z-index: 4; inset: 48px 0 0 auto; width: min(310px,88vw); }
