@@ -129,14 +129,10 @@ export class Claude {
       this.stream.write(message)
       return this.active.id
     }
+    // The turn starts when it is written: Claude Code may hold its first output until the model answers.
+    this.emit({kind:'started',threadId:thread,turnId:id,at:Date.now()})
     return new Promise((resolve,reject)=>{
-      let acknowledged=false
-      this.active={id,ids:new Set([id]),reject,accepted:()=>{
-        if(acknowledged) return
-        acknowledged=true
-        this.emit({kind:'started',threadId:thread,turnId:id,at:Date.now()})
-        resolve(id)
-      }}
+      this.active={id,ids:new Set([id]),reject,accepted:()=>resolve(id)}
       this.ticker=setInterval(()=>this.forward(this.translator.flush(Date.now()),id),100)
       this.ticker.unref()
       this.stream.write(message)

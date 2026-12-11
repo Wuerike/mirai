@@ -299,26 +299,19 @@ export class Chats {
       if (!app.running) void this.drain(request.target).catch(() => {})
       return intent
     }
-    try {
-      await app.send(session.thread_id ?? this.session(request.target).thread_id!, { text }, { composed })
+    // The lock is free once the turn is written, so a message sent before Claude answers joins the queue.
+    void app.send(session.thread_id ?? this.session(request.target).thread_id!, { text }, { composed }).then(() => {
       if (question && question.requestId !== undefined) resolveQuestion(this.store,request,question.requestId)
-    } catch (error) {
-      this.store.append(request, 'chat.failed', { text: String(error) })
-      throw error
-    }
+    }, error => this.store.append(request, 'chat.failed', { text: String(error) }))
     return intent
   }
 
   /** Records a queued message and sends it: a new turn, or with `steer` into the running one. */
-  private async deliver(session: ChatSession, app: Claude, item: Queued, steer = false) {
+  private deliver(session: ChatSession, app: Claude, item: Queued, steer = false) {
     const request = command('chat.send', this.target(session), {}, item.operation)
     this.store.append(request, 'chat.message', { role: 'user', text: item.text, ...(steer ? { steer: true } : {}) })
-    try {
-      await app.send(session.thread_id ?? this.session(request.target).thread_id!, { text: item.text }, { composed: item.composed, ...(steer ? { priority: 'now' as const } : {}) })
-    } catch (error) {
-      this.store.append(request, 'chat.failed', { text: String(error) })
-      throw error
-    }
+    void app.send(session.thread_id ?? this.session(request.target).thread_id!, { text: item.text }, { composed: item.composed, ...(steer ? { priority: 'now' as const } : {}) })
+      .catch(error => this.store.append(request, 'chat.failed', { text: String(error) }))
   }
 
   /** Sends the first queued message when no turn runs and the queue is not paused. */
@@ -329,7 +322,7 @@ export class Chats {
       const app = await this.connect(session)
       if (app.running) return
       const item = next(this.store, command('queue.next', this.target(session)))
-      if (item) await this.deliver(session, app, item)
+      if (item) this.deliver(session, app, item)
     })
   }
 
@@ -352,7 +345,7 @@ export class Chats {
         steer = app.running
         return { sent: true }
       })
-      if (item) await this.deliver(session, app, item, steer)
+      if (item) this.deliver(session, app, item, steer)
       return result
     })
   }

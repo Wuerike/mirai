@@ -65,7 +65,6 @@ export function Composer({ session, mode, connected, available, question }: {
 }) {
   const conversation = session.target.conversationId ?? session.key
   const [draft, setDraft] = useState(() => localStorage.getItem(draftKey(conversation)) ?? '')
-  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const field = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
@@ -84,14 +83,13 @@ export function Composer({ session, mode, connected, available, question }: {
 
   async function send(event?: FormEvent) {
     event?.preventDefault()
-    if (busy || !text || !connected || !available) return
-    setBusy(true); setError(''); setDraft('')
+    if (!text || !connected || !available) return
+    setError(''); setDraft('')
     try {
       // A pending mirai_ask question takes the message as its answer (until the question card, T22).
       await window.mirai!.command(question ? command('chat.answer', session.target, { requestId: question.payload.requestId,
         answers: Object.fromEntries(questions.map(q => [String(q.id), draft])), text: draft }) : command('chat.send', session.target, { text: draft }))
     } catch (err) { setError(String(err)); setDraft(current => current || draft) }
-    finally { setBusy(false) }
   }
   async function stop() {
     setError('')
@@ -116,7 +114,7 @@ export function Composer({ session, mode, connected, available, question }: {
       {session.context && <ContextRing context={session.context}/>}
       {stopping ? <button type="button" className="composer-stop" aria-label="Parar" title="Parar" disabled={!connected} onClick={() => void stop()}><span/></button>
         : <button type="submit" className="composer-send" aria-label={questions.length ? 'Responder' : 'Enviar'} title={questions.length ? 'Responder' : 'Enviar'}
-          disabled={!connected || busy || !available || !text}><Icon name="send"/></button>}
+          disabled={!connected || !available || !text}><Icon name="send"/></button>}
     </div>
   </form>
 }
