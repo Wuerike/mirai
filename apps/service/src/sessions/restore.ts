@@ -17,6 +17,12 @@ export function initRestore(store:Store) {
     store.sql.exec(`CREATE TABLE IF NOT EXISTS navigation (singleton INTEGER PRIMARY KEY CHECK(singleton=1),workspace_id TEXT NOT NULL)`)
     if (legacy) store.sql.exec(`INSERT INTO navigation SELECT 1,s.workspace FROM previous_navigation n JOIN chat_sessions s ON s.id=n.session_id;
       DROP TABLE previous_navigation`)
+    // Older reset events kept the slash command only in the operation receipt.
+    const resets=store.sql.prepare(`SELECT e.sequence,json_extract(o.request,'$.payload.text') AS text
+      FROM events e JOIN operations o ON o.id=e.operation_id
+      WHERE e.kind='session.reset' AND json_extract(e.payload,'$.command') IS NULL`).all()
+    const setCommand=store.sql.prepare("UPDATE events SET payload=json_set(payload,'$.command',?) WHERE sequence=?")
+    for (const reset of resets) setCommand.run(String(reset.text).trim(),reset.sequence)
     // Fork receipts identify the source even on databases which originally saved every branch with parent=NULL.
     const scoped=store.sql.prepare(`WITH RECURSIVE forks(source,child) AS (
       SELECT json_extract(request,'$.target.sessionId'),json_extract(result,'$.target.sessionId') FROM operations
@@ -64,7 +70,7 @@ export function archiveConversation(chats:Chats, req:Command) {
     sql.prepare('UPDATE chat_sessions SET conversation=?,thread_id=NULL WHERE id=?').run(conversation,current.id)
     const target={...chats.target(current),conversationId:conversation}
     chats.deliveries.resetTarget(chats.target(current),target)
-    chats.store.append({...req,target},'session.reset',{previous:current.conversation})
+    chats.store.append({...req,target},'session.reset',{previous:current.conversation,command:String(req.payload.text).trim()})
     return {target}
   }) as {target:Target}
 }

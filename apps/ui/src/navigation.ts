@@ -9,7 +9,7 @@ export interface Session { ended?:boolean; accessMode:AccessMode; assignment?:{g
   events: Event[]; queue: { items: QueueItem[]; paused: boolean }; pendingRequests: Event[]; running: boolean
   /** The conversation's Claude subagents, last state of each. */
   tasks: SubagentTask[]
-  assignmentSession?:string; model?: string; context?: { used: number; window?: number }; status?: string; cwd?: string; previous?: boolean; historyAllowed?: boolean; failure?: string }
+  assignmentSession?:string; model?: string; context?: { used: number; window?: number }; status?: string; cwd?: string; showPreviousConversations?: boolean; historyAllowed?: boolean; failure?: string }
 export function sessionKey(target: Target) {
   return JSON.stringify([target.environmentId, target.workspaceId ?? '', target.sessionId ?? ''])
 }
@@ -37,7 +37,7 @@ export function projectSessions(events: Event[]): Session[] {
       session.context = undefined
       session.question = undefined
       session.status = undefined
-      session.previous = true
+      session.showPreviousConversations = event.payload.command !== '/clear'
       session.historyAllowed = false
       session.failure = undefined
     }

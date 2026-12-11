@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { command, tabKey, type Data, type Target, type WorkspaceTab } from '@mirai/contracts'
+import { projectSessions } from '../../ui/src/navigation'
 import { dispatch, chatsFor } from '../src/commands'
 import { closeTerminals } from '../src/environment/terminal'
 import { candidates, impediment } from '../src/lifecycle/eligibility'
@@ -209,6 +210,12 @@ test('reset e conferencia',async t=>{
     await call('chat.send',a,{text:'mensagem anterior'})
     const next=(await call('chat.send',a,{text})).target as Target
     assert.equal(next.sessionId,a.sessionId);assert.notEqual(next.conversationId,a.conversationId);a=next
+    const showPrevious=()=>projectSessions(store.events(0)).find(s=>s.target.conversationId===next.conversationId)?.showPreviousConversations
+    assert.equal(showPrevious(),text==='/new')
+    // Reopening a conversation created by an older service uses its original reset command too.
+    store.sql.prepare("UPDATE events SET payload=json_remove(payload,'$.command') WHERE kind='session.reset'").run()
+    initRestore(store)
+    assert.equal(showPrevious(),text==='/new')
     await assert.rejects(tool(a,'mirai_history'),/Autorize/)
     await call('chat.allowHistory',a);assert.match(await tool(a,'mirai_history'),/mensagem anterior/)
   }

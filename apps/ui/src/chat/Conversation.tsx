@@ -72,7 +72,7 @@ export function Conversation({ session, connected, archived, previous, open, oth
   }
   const cwd=session.cwd ?? ''
   return <section className="conversation-body" aria-label="Conversa">
-    {!archived && session.previous && !session.historyAllowed && <div className="review">
+    {!archived && session.showPreviousConversations && !session.historyAllowed && <div className="review">
       <button type="button" disabled={!connected || busy} onClick={()=>void sessionAction('chat.allowHistory')}>Permitir leitura das conversas anteriores</button>
     </div>}
     <Timeline conversation={session.target.conversationId ?? session.key} events={session.events} cwd={cwd} target={session.target} markdown={markdown} readOnly={archived} toolCalls={toolCalls}
