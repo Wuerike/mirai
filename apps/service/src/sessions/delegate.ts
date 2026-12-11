@@ -16,7 +16,7 @@ import { archived, initArchive } from '../lifecycle/archive'
 export interface ChatSession {
   accessMode:AccessMode
   id: string; workspace: string; conversation: string; cwd: string; title: string
-  role: 'principal' | 'additional' | 'branch'; parent: string | null; delegation: string | null; thread_id: string | null
+  role: 'principal' | 'additional' | 'branch'; parent: string | null; delegation: string | null; thread_id: string | null; model?: string | null
 }
 export function textField(value: unknown, label: string): string {
   if (typeof value !== 'string' || !value.trim()) throw Error(label + ' inválido')
@@ -44,6 +44,7 @@ export class Chats {
       accessMode TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS chat_outputs (item_id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES chat_sessions(id), output TEXT NOT NULL, cut INTEGER NOT NULL)`)
+    if (!store.sql.prepare('PRAGMA table_info(chat_sessions)').all().some(column => column.name === 'model')) store.sql.exec('ALTER TABLE chat_sessions ADD COLUMN model TEXT')
     initMemory(store)
     initArchive(store)
     initQuestions(store)
@@ -162,7 +163,7 @@ export class Chats {
     const roleInstructions = branch ? '' : session.parent ? 'Use mirai_file to inspect the assigned directory and perform authorized file edits. Use this chat for the delegated task. If you need the person to decide, call mirai_ask and end the turn until answered. Once the task is complete, call mirai_result with the final result exactly once.' :
         'You are the primary chat. Whenever asked to delegate, call mirai_delegate. End that turn after dispatch. A later turn brings the result.' + (hasPrevious ? ' Start from this conversation and workspace files. Only use mirai_history to consult earlier conversations after explicit permission. Never retrieve history through shell, provider storage, or another session.' : '')
     const connection = app.open(session.thread_id ?? undefined, branch ? [fileTool] : session.parent ? [finishTool,askTool,fileTool] : [fileTool,...assignmentTools,forwardTool,pendingTool,...(hasPrevious ? [historyTool] : [])],
-      `${roleInstructions} ${accessInstructions}`.trim())
+      `${roleInstructions} ${accessInstructions}`.trim(), session.model ? { model: session.model } : {})
       .then(thread => {
         if (this.closed || this.connections.get(session.id)!==connection) {app.close(); throw Error('Conexão encerrada')}
         opened = true
@@ -355,6 +356,25 @@ export class Chats {
       })
       if (item) await this.deliver(session, app, item, steer)
       return result
+    })
+  }
+
+  /** The models the session's Claude Code offers, and the chosen one. */
+  async models(request: Command) {
+    const session = this.session(request.target)
+    const app = await this.connect(session)
+    return { models: (await app.models()).map(({ value, displayName, description }) => ({ value, displayName, description })), current: session.model ?? 'default' }
+  }
+
+  /** The next turn uses the chosen model, and so does the session after reopening. */
+  async setModel(request: Command) {
+    const session = this.session(request.target), model = textField(request.payload.model, 'Modelo')
+    const app = await this.connect(session)
+    await app.setModel(model)
+    return this.store.once(request, () => {
+      this.store.sql.prepare('UPDATE chat_sessions SET model=? WHERE id=?').run(model, session.id)
+      this.store.append(request, 'chat.model', { model })
+      return { model }
     })
   }
 
