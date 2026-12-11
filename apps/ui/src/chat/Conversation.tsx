@@ -64,7 +64,7 @@ export function Conversation({ session, connected, archived, previous, open }: {
     {!archived && session.previous && !session.historyAllowed && <div className="review">
       <button type="button" disabled={!connected || busy} onClick={()=>void sessionAction('chat.allowHistory')}>Permitir leitura das conversas anteriores</button>
     </div>}
-    <Timeline conversation={session.target.conversationId ?? session.key} events={session.events} cwd={cwd} target={session.target} markdown={markdown}
+    <Timeline conversation={session.target.conversationId ?? session.key} events={session.events} cwd={cwd} target={session.target} markdown={markdown} readOnly={archived}
       empty={!failure && <div className="chat-start"><span className="chat-symbol"><Icon name="chat"/></span><h3>Nenhuma mensagem nesta conversa.</h3></div>}/>
     {failure && <div className="conversation-alert"><ConnectionError failure={failure} error={error} busy={busy} connected={connected} reconnect={()=>void sessionAction('chat.reconnect')}/></div>}
     {!!conversations.length && <details className="previous-conversations"><summary>Conversas anteriores</summary>
@@ -72,7 +72,7 @@ export function Conversation({ session, connected, archived, previous, open }: {
     </details>}
     {!archived && <>
       <QueueCards session={session} connected={connected}/>
-      <Composer session={session} mode={modeLabels[effectiveMode]} connected={connected && !failure} available={available} question={session.question}/>
+      <Composer session={session} mode={modeLabels[effectiveMode]} connected={connected && !failure} available={available}/>
     </>}
   </section>
 }

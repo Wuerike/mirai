@@ -27,6 +27,8 @@ interface Turn { startedAt: number; anchor: number; completed?: Data }
 interface Unit { row: Row; turn?: string }
 
 const isTask = (item: ToolItem) => item.name === 'Task' || item.name === 'Agent'
+/** Calls whose card is the whole story: the question or plan card stands in for their tool row. */
+const cardTools = ['AskUserQuestion', 'ExitPlanMode']
 
 /**
  * Events of one conversation → rows to draw, in log order. `expanded` holds the keys of groups and
@@ -127,6 +129,7 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
     if (entry.requestId) return [{ row: { kind: 'request', key: entry.key, event: requests.get(entry.requestId)! }, turn }]
     if (entry.itemId) {
       const row = itemRow(items.get(entry.itemId)!, isLive(turn))
+      if (row.kind === 'tool' && cardTools.includes(row.item.name)) return []
       return toolCalls === 'hidden' && row.kind !== 'text' ? [] : [{ row, turn }]
     }
     const c = turns.get(turn!)?.completed

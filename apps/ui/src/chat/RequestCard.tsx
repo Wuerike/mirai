@@ -1,0 +1,107 @@
+import { useState } from 'react'
+import { command, isRecord, type Data, type Event, type Target } from '@mirai/contracts'
+import { Icon } from '../Icon'
+import { toolName } from './labels'
+
+interface Question { question: string; header?: string; options: { label: string; description?: string }[]; multiSelect: boolean }
+
+const stateLabels: Record<string, string> = { allowed: 'Permitido', allowedSession: 'Permitido nesta sessão', denied: 'Negado', expired: 'Expirado', answered: 'Respondido' }
+
+/** What the call touches: the command, the path, the address or the plan; otherwise its input. */
+function detail(tool: string, input: Data) {
+  for (const key of ['command', 'plan', 'file_path', 'notebook_path', 'path', 'url', 'pattern', 'query'])
+    if (typeof input[key] === 'string' && input[key]) return String(input[key])
+  return Object.keys(input).length ? JSON.stringify(input, null, 2) : tool
+}
+
+function questionsOf(payload: Data): Question[] {
+  return (Array.isArray(payload.questions) ? payload.questions.filter(isRecord) : []).map(q => ({ question: String(q.question ?? ''),
+    header: typeof q.header === 'string' ? q.header : undefined, multiSelect: q.multiSelect === true,
+    options: (Array.isArray(q.options) ? q.options.filter(isRecord) : []).map(o => ({ label: String(o.label ?? ''),
+      description: typeof o.description === 'string' ? o.description : undefined })) }))
+}
+
+/** An approval or question card of the timeline. Archived conversations show it without buttons. */
+export function RequestCard({ event, target, readOnly }: { event: Event; target: Target; readOnly?: boolean }) {
+  const p = event.payload, state = String(p.state)
+  const [busy, setBusy] = useState(false), [error, setError] = useState('')
+  async function send(action: string, payload: Data) {
+    setBusy(true); setError('')
+    try { await window.mirai!.command(command(action, target, { requestId: p.requestId, ...payload })) }
+    catch (err) { setError(String(err).replace(/^Error: /, '')) } finally { setBusy(false) }
+  }
+  const props = { payload: p, state, readOnly: !!readOnly, busy, send }
+  return <>{p.kind === 'question' ? <QuestionCard {...props}/> : <ApprovalCard {...props}/>}
+    {error && <p className="request-error" role="alert">{error}</p>}</>
+}
+
+interface CardProps { payload: Data; state: string; readOnly: boolean; busy: boolean; send: (action: string, payload: Data) => Promise<void> }
+
+function ApprovalCard({ payload, state, readOnly, busy, send }: CardProps) {
+  const [denying, setDenying] = useState(false), [reason, setReason] = useState('')
+  const tool = String(payload.tool), input = isRecord(payload.input) ? payload.input : {}
+  const plan = tool === 'ExitPlanMode', pending = state === 'pending'
+  const decide = (decision: string, message?: string) => void send('chat.respond', { decision, ...(message ? { message } : {}) })
+  const buttons = pending || state === 'expired'
+  return <section className={`request-card approval ${state}`} aria-label={plan ? 'Pedido para sair do modo de plano' : `Pedido para usar ${toolName(tool)}`}>
+    <p className="request-title">{plan ? 'O Claude quer sair do modo de plano e começar a executar' : <>O Claude quer usar <strong>{toolName(tool)}</strong></>}</p>
+    <pre className="request-detail">{detail(tool, input)}</pre>
+    {!pending && <p className={`request-state ${state}`}>{stateLabels[state] ?? state}{typeof payload.message === 'string' && ` · ${payload.message}`}</p>}
+    {buttons && !readOnly && (denying && pending ? <form className="request-deny" onSubmit={e => { e.preventDefault(); decide('deny', reason.trim()) }}>
+      <input aria-label="Motivo da negação" placeholder="Motivo (opcional)" value={reason} onChange={e => setReason(e.target.value)}/>
+      <button type="submit" className="ghost-button" disabled={busy}>Negar</button>
+      <button type="button" className="ghost-button" disabled={busy} onClick={() => setDenying(false)}>Cancelar</button>
+    </form> : <div className="request-actions">
+      <button type="button" className="request-primary" disabled={!pending || busy} onClick={() => decide('allow')}>Permitir</button>
+      {!plan && <button type="button" className="ghost-button" disabled={!pending || busy} onClick={() => decide('allowSession')}>Permitir nesta sessão</button>}
+      <button type="button" className="ghost-button" disabled={!pending || busy} onClick={() => setDenying(true)}>Negar</button>
+    </div>)}
+  </section>
+}
+
+function QuestionCard({ payload, state, readOnly, busy, send }: CardProps) {
+  const questions = questionsOf(payload), free = payload.tool === 'mirai_ask'
+  const answers = isRecord(payload.answers) ? payload.answers : {}
+  const [picked, setPicked] = useState<Record<string, string[]>>({}), [other, setOther] = useState<Record<string, string>>({})
+  const pending = state === 'pending' && !readOnly
+  /** A single choice gives way to a written answer; several choices take it along. */
+  const answer = (q: Question) => {
+    const typed = other[q.question]?.trim(), chosen = picked[q.question] ?? []
+    return q.multiSelect ? [...chosen, ...typed ? [typed] : []] : typed ? [typed] : chosen.slice(0, 1)
+  }
+  const complete = questions.every(q => answer(q).length)
+  function submit(values: Record<string, string[]>) {
+    if (free) {
+      const text = values[questions[0]?.question]?.[0] ?? ''
+      void send('chat.answer', { text, answers: { answer: text } })
+    } else void send('chat.respond', { answers: values })
+  }
+  const collect = () => Object.fromEntries(questions.map(q => [q.question, answer(q)]))
+  function pick(q: Question, label: string) {
+    // One question with one choice is answered by the click.
+    if (questions.length === 1 && !q.multiSelect) return submit({ [q.question]: [label] })
+    setPicked(current => {
+      const chosen = current[q.question] ?? []
+      return { ...current, [q.question]: q.multiSelect ? chosen.includes(label) ? chosen.filter(l => l !== label) : [...chosen, label] : [label] }
+    })
+  }
+  return <section className={`request-card question ${state}`} aria-label="Pergunta do Claude">
+    {questions.map(q => <div key={q.question} className="request-question">
+      <header className="request-header">{q.header ?? 'Pergunta'}</header>
+      <p className="request-text">{q.question}</p>
+      {!pending ? <p className={`request-answer ${state}`}>{typeof answers[q.question] === 'string' ? String(answers[q.question]) : stateLabels[state] ?? state}</p> : <>
+        {!!q.options.length && <fieldset className="request-options" aria-label={q.question}>
+          {q.options.map((o, i) => <button key={o.label} type="button" disabled={busy}
+            aria-pressed={(picked[q.question] ?? []).includes(o.label)} className="request-option" onClick={() => pick(q, o.label)}>
+            <span className="request-number">{i + 1}</span><span><strong>{o.label}</strong>{o.description && <small>{o.description}</small>}</span>
+          </button>)}
+        </fieldset>}
+        <textarea className="request-other" rows={free ? 3 : 1} aria-label={free ? 'Resposta' : 'Outra resposta'} placeholder={free ? 'Escreva a resposta…' : 'Outra resposta'}
+          value={other[q.question] ?? ''} onChange={e => setOther(current => ({ ...current, [q.question]: e.target.value }))}/>
+      </>}
+    </div>)}
+    {pending && (free || questions.length > 1 || questions.some(q => q.multiSelect) || Object.values(other).some(v => v.trim())) &&
+      <div className="request-actions"><button type="button" className="request-primary" disabled={busy || !complete} onClick={() => submit(collect())}>
+        <Icon name="send"/>Responder</button></div>}
+  </section>
+}

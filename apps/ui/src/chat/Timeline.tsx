@@ -7,6 +7,7 @@ import { projectTimeline, type Row, type ToolCalls } from './timeline'
 import { OrphanRow, ToolRow } from './rows/ToolRow'
 import { TurnFold, WorkGroup } from './rows/Folds'
 import { Thinking, Working } from './rows/Activity'
+import { RequestCard } from './RequestCard'
 
 export interface MarkdownActions {
   languages: string[]; runCommand: (content: string, intent: 'review' | 'execute') => Promise<void>; onFile: (href: string) => Promise<void>
@@ -31,16 +32,17 @@ function UserMessage({ event, markdown }: { event: Event; markdown: MarkdownActi
   return <div className="user-message"><div className="user-bubble">{text}</div></div>
 }
 
-interface RowContext { cwd: string; target: Target; markdown: MarkdownActions; toggle: (key: string) => void }
+interface RowContext { cwd: string; target: Target; markdown: MarkdownActions; toggle: (key: string) => void; readOnly?: boolean }
 
 function renderRow(row: Row, context: RowContext): ReactNode {
-  const { cwd, target, markdown, toggle } = context
+  const { cwd, target, markdown, toggle, readOnly } = context
   switch (row.kind) {
     case 'user': return <UserMessage event={row.event} markdown={markdown}/>
     case 'text': return <Markdown text={row.item.text} streaming={row.item.streaming} {...markdown}/>
     case 'thinking': return <Thinking item={row.item} live={row.live}/>
     case 'tool': return <ToolRow item={row.item} cwd={cwd} target={target} onFile={markdown.onFile}/>
     case 'orphan': return <OrphanRow item={row.item} target={target}/>
+    case 'request': return <RequestCard event={row.event} target={target} readOnly={readOnly}/>
     case 'group': return <WorkGroup row={row} toggle={toggle} render={member => renderRow(member, context)}/>
     case 'fold': return <TurnFold row={row} toggle={toggle}/>
     case 'turnEnd': return <TurnEnd row={row}/>
@@ -59,9 +61,7 @@ function useExpanded(initial?: Set<string>) {
   return [expanded, toggle] as const
 }
 
-// Request cards arrive with RequestCard (T22).
-const project = (events: Event[], toolCalls: ToolCalls, expanded: ReadonlySet<string>) =>
-  projectTimeline(events, { toolCalls, expanded }).filter(row => row.kind !== 'request')
+const project = (events: Event[], toolCalls: ToolCalls, expanded: ReadonlySet<string>) => projectTimeline(events, { toolCalls, expanded })
 
 /** A finished conversation drawn whole, for "Conversas anteriores". */
 export function PastTimeline({ events, cwd, target, toolCalls = 'collapsed', markdown }: {
@@ -69,12 +69,12 @@ export function PastTimeline({ events, cwd, target, toolCalls = 'collapsed', mar
 }) {
   const [expanded, toggle] = useExpanded()
   const rows = useMemo(() => project(events, toolCalls, expanded), [events, toolCalls, expanded])
-  return <div className="past-timeline">{rows.map(row => <div key={row.key} className={`timeline-row ${row.kind}`}>{renderRow(row, { cwd, target, markdown, toggle })}</div>)}</div>
+  return <div className="past-timeline">{rows.map(row => <div key={row.key} className={`timeline-row ${row.kind}`}>{renderRow(row, { cwd, target, markdown, toggle, readOnly: true })}</div>)}</div>
 }
 
 /** The conversation as a virtualized list that follows its end while the person is within 48 px of it. */
-export function Timeline({ conversation, events, cwd, target, toolCalls = 'collapsed', markdown, empty }: {
-  conversation: string; events: Event[]; cwd: string; target: Target; toolCalls?: ToolCalls; markdown: MarkdownActions; empty?: ReactNode
+export function Timeline({ conversation, events, cwd, target, toolCalls = 'collapsed', markdown, empty, readOnly }: {
+  conversation: string; events: Event[]; cwd: string; target: Target; toolCalls?: ToolCalls; markdown: MarkdownActions; empty?: ReactNode; readOnly?: boolean
 }) {
   const saved = positions.get(conversation)
   const [expanded, toggle] = useExpanded(saved?.expanded)
@@ -132,7 +132,7 @@ export function Timeline({ conversation, events, cwd, target, toolCalls = 'colla
           return <div key={item.key} data-index={item.index} ref={virtualizer.measureElement} className={`timeline-row ${row.kind}`}
             style={{ transform: `translateY(${item.start}px)` }}>
             {row.key === fresh && <div className="new-divider"><span>Novo</span></div>}
-            {renderRow(row, { cwd, target, markdown, toggle })}
+            {renderRow(row, { cwd, target, markdown, toggle, readOnly })}
           </div>
         })}
       </div> : empty}

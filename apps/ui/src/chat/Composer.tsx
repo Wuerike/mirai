@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent } from 'react'
-import { command, isRecord, type Event } from '@mirai/contracts'
+import { command, isRecord } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import type { Session } from '../navigation'
 
@@ -64,9 +64,7 @@ function ModelPicker({ session, disabled }: { session: Session; disabled: boolea
  * The message field: Enter sends, Shift+Enter breaks the line, the draft survives per conversation.
  * While a turn runs and the field is empty, "Parar" takes the place of "Enviar".
  */
-export function Composer({ session, mode, connected, available, question }: {
-  session: Session; mode: string; connected: boolean; available: boolean; question?: Event
-}) {
+export function Composer({ session, mode, connected, available }: { session: Session; mode: string; connected: boolean; available: boolean }) {
   const conversation = session.target.conversationId ?? session.key
   const [draft, setDraft] = useState(() => localStorage.getItem(draftKey(conversation)) ?? '')
   const [error, setError] = useState('')
@@ -81,18 +79,15 @@ export function Composer({ session, mode, connected, available, question }: {
     el.style.height = 'auto'
     if (draft) el.style.height = `${el.scrollHeight}px`
   }, [draft])
-  const questions = Array.isArray(question?.payload.questions) ? question.payload.questions.filter(isRecord) : []
   const text = draft.trim()
-  const stopping = session.running && !text && !questions.length
+  const stopping = session.running && !text
 
   async function send(event?: FormEvent) {
     event?.preventDefault()
     if (!text || !connected || !available) return
     setError(''); setDraft('')
     try {
-      // A pending mirai_ask question takes the message as its answer (until the question card, T22).
-      await window.mirai!.command(question ? command('chat.answer', session.target, { requestId: question.payload.requestId,
-        answers: Object.fromEntries(questions.map(q => [String(q.id), draft])), text: draft }) : command('chat.send', session.target, { text: draft }))
+      await window.mirai!.command(command('chat.send', session.target, { text: draft }))
     } catch (err) { setError(String(err)); setDraft(current => current || draft) }
   }
   async function stop() {
@@ -106,9 +101,8 @@ export function Composer({ session, mode, connected, available, question }: {
     void send()
   }
   return <form className="chat-composer" onSubmit={send}>
-    {questions.map(q => <p key={String(q.id)} className="composer-question"><Icon name="chat"/>{String(q.question)}</p>)}
     <label className="sr-only" htmlFor="chat-message">Mensagem</label>
-    <textarea id="chat-message" ref={field} rows={2} placeholder={questions.length ? 'Escreva a resposta…' : 'Escreva uma mensagem…'}
+    <textarea id="chat-message" ref={field} rows={2} placeholder="Escreva uma mensagem…"
       value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={keyDown}/>
     {session.status && !session.running && <span className="composer-status" role="status">{session.status}</span>}
     {error && <p className="composer-error" role="alert">{error}</p>}
@@ -117,7 +111,7 @@ export function Composer({ session, mode, connected, available, question }: {
       <span className="composer-mode"><Icon name="terminal"/><output aria-label="Modo de acesso da sessão">{mode}</output></span>
       {session.context && <ContextRing context={session.context}/>}
       {stopping ? <button type="button" className="composer-stop" aria-label="Parar" title="Parar" disabled={!connected} onClick={() => void stop()}><span/></button>
-        : <button type="submit" className="composer-send" aria-label={questions.length ? 'Responder' : 'Enviar'} title={questions.length ? 'Responder' : 'Enviar'}
+        : <button type="submit" className="composer-send" aria-label="Enviar" title="Enviar"
           disabled={!connected || !available || !text}><Icon name="send"/></button>}
     </div>
   </form>
