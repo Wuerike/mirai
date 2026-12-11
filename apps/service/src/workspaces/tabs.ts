@@ -23,8 +23,9 @@ export function workspaceTabs(store:Store, request:Command) {
     for(const tab of tabs) {
       if(!isRecord(tab) || !isTarget(tab.target) || tab.target.workspaceId!==workspace || tab.target.environmentId!==store.environmentId)
         throw Error('Aba de outra atividade')
-      if(tab.kind==='session') {
+      if(tab.kind==='session' || tab.kind==='subagent') {
         if(!store.sql.prepare('SELECT 1 FROM chat_sessions WHERE workspace=? AND id=?').get(workspace,tab.target.sessionId ?? '')) throw Error('Sessão desconhecida')
+        if(tab.kind==='subagent' && (typeof tab.toolUseId!=='string' || !tab.toolUseId || tab.toolUseId.length>256 || typeof tab.name!=='string')) throw Error('Aba de subagente inválida')
       } else {
         if(tab.kind==='file') {
           if(typeof tab.path!=='string' || /[\\\0]/.test(tab.path) || tab.path.split('/').some(part=>!part || part==='.' || part==='..' || part.toLowerCase()==='.git')) throw Error('Caminho de aba inválido')

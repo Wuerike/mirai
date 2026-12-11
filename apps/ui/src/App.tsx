@@ -209,7 +209,7 @@ export function App() {
       panel && chosen ? <WorkspaceForm environmentId={chosen.id} onOpen={navigate}/> : archiveEmpty ? <section className="empty-state">
         <div className="empty-intro"><Icon name="archive"/><h2>Arquivo</h2>
           <p className="field-hint">{archived.length ? 'Escolha uma atividade arquivada na barra lateral para rever as conversas.' : 'Atividades arquivadas aparecem aqui até serem excluídas.'}</p></div>
-      </section> : activeDocument ? (activeDocument.kind === 'file' ? <FileView key={JSON.stringify(activeDocument)} file={activeDocument}/> :
+      </section> : activeDocument ? (activeDocument.kind === 'file' ? <FileView key={JSON.stringify(activeDocument)} file={activeDocument}/> : activeDocument.kind === 'subagent' ? null :
         <Tools key={JSON.stringify(activeDocument)} item={activeDocument} onChat={target=>navigate(target)}/>) : noTab ? null : current ? <>
         {currentEnv?.connected === false && <p role="status">Serviço desconectado</p>}
         {current.assignment && <AssignmentPanel archived={activity?.archived} key={current.key} session={current} onOpen={navigate}/>}

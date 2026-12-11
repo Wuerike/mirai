@@ -225,6 +225,7 @@ legend { color: var(--muted); padding: 0 5px; font-size: 12px; }
 .workspace-tab [role=tab] { background:transparent; border:0; border-radius:0; max-width:200px; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .workspace-tab .icon-button { width:24px; min-height:26px; }
 .workspace-tab .icon { width:13px; }
+.workspace-tab [role=tab] .icon { height:13px; margin-right:6px; vertical-align:-2px; color:var(--muted); }
 .tab-picker { width:min(410px,92vw); max-height:75dvh; background:var(--raised); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:16px; }
 .tab-picker::backdrop { background:#0008; }
 .picker-heading,.picker-types { display:flex; align-items:center; gap:6px; }
