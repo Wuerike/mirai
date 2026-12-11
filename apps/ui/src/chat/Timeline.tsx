@@ -5,6 +5,7 @@ import { Icon } from '../Icon'
 import { Markdown } from './Markdown'
 import { projectTimeline, type Row, type ToolCalls } from './timeline'
 import { OrphanRow, ToolRow } from './rows/ToolRow'
+import { SubagentRow } from './rows/Subagent'
 import { TurnFold, WorkGroup } from './rows/Folds'
 import { Thinking, Working } from './rows/Activity'
 import { RequestCard } from './RequestCard'
@@ -41,7 +42,8 @@ function renderRow(row: Row, context: RowContext): ReactNode {
     case 'user': return <UserMessage event={row.event} markdown={markdown} target={target}/>
     case 'text': return <Markdown text={row.item.text} streaming={row.item.streaming} {...markdown}/>
     case 'thinking': return <Thinking item={row.item} live={row.live}/>
-    case 'tool': return <ToolRow item={row.item} cwd={cwd} target={target} onFile={markdown.onFile}/>
+    case 'tool': return row.subagent ? <SubagentRow row={{ ...row, subagent: row.subagent }} cwd={cwd} toggle={toggle} render={member => renderRow(member, context)}/>
+      : <ToolRow item={row.item} cwd={cwd} target={target} onFile={markdown.onFile}/>
     case 'orphan': return <OrphanRow item={row.item} target={target}/>
     case 'request': return <RequestCard event={row.event} target={target} readOnly={readOnly}/>
     case 'group': return <WorkGroup row={row} toggle={toggle} render={member => renderRow(member, context)}/>

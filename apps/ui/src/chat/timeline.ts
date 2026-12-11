@@ -9,7 +9,7 @@ export type ChatItem = TextItem | ThinkingItem | ToolItem | OrphanItem
 export type TurnStatus = 'completed' | 'failed' | 'interrupted'
 
 /** A subagent's own timeline under its Task row, and its calls for the row's label. */
-export interface Subagent { rows: Row[]; tools: ToolItem[] }
+export interface Subagent { rows: Row[]; tools: ToolItem[]; open: boolean }
 export type Row =
   | { kind: 'user'; key: string; event: Event }
   | { kind: 'text'; key: string; item: TextItem }
@@ -96,7 +96,7 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
     if (!kids) return { kind: 'tool', key, item }
     const scope = item.state === 'running'
     return { kind: 'tool', key, item, subagent: { rows: runs(kids.map(kid => ({ row: itemRow(kid, scope) })), () => scope),
-      tools: kids.filter((kid): kid is ToolItem => kid.kind === 'tool') } }
+      tools: kids.filter((kid): kid is ToolItem => kid.kind === 'tool'), open: opened(key) } }
   }
   /** Two or more calls and finished thoughts in a row, with at least one call, never across a turn. */
   function runs(units: Unit[], live: (turn?: string) => boolean): Row[] {

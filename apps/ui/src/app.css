@@ -414,6 +414,8 @@ a.project-tag:hover { background: #26362d; }
 .tool-detail { display: grid; gap: 6px; padding: 4px 0 6px 20px; }
 .tool-pre { margin: 0; max-height: 16rem; overflow: auto; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--code); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-note { font-size: 12px; font-style: italic; color: var(--faint); }
+.subagent-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); }
+.subagent-rows { display: grid; gap: 4px; margin: 4px 0 6px 7px; padding-left: 13px; border-left: 1px solid var(--line); }
 .diff-card { overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--code); }
 .diff-head { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 10px; border-bottom: 1px solid var(--line); color: var(--faint); font-size: 13px; }
 .diff-head .icon { width: 14px; height: 14px; flex: none; }
