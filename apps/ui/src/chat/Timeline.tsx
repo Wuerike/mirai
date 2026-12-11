@@ -1,0 +1,110 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { defaultRangeExtractor, useVirtualizer, type VirtualItem } from '@tanstack/react-virtual'
+import type { Event, Target } from '@mirai/contracts'
+import { Icon } from '../Icon'
+import { Markdown } from './Markdown'
+import { projectTimeline, type Row, type ToolCalls } from './timeline'
+import { OrphanRow, ToolRow } from './rows/ToolRow'
+import { TurnFold, WorkGroup } from './rows/Folds'
+import { Thinking, Working } from './rows/Activity'
+
+export interface MarkdownActions {
+  languages: string[]; runCommand: (content: string, intent: 'review' | 'execute') => Promise<void>; onFile: (href: string) => Promise<void>
+}
+
+/** Where the person left each conversation, kept while the window lives. */
+const positions = new Map<string, { offset: number; end: boolean; measurements: VirtualItem[]; expanded: Set<string> }>()
+const followPx = 48
+
+function time(ms: number) { return new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) }
+
+function TurnEnd({ row }: { row: Extract<Row, { kind: 'turnEnd' }> }) {
+  if (row.status === 'interrupted') return <p className="turn-end">Interrompido</p>
+  if (row.resetsAt) return <p className="turn-end failed" role="alert">Limite de uso atingido · volta às {time(row.resetsAt)}</p>
+  return <div className="turn-end failed" role="alert"><strong>Falha no turno</strong>{row.text && <pre className="tool-pre">{row.text}</pre>}</div>
+}
+
+function UserMessage({ event, markdown }: { event: Event; markdown: MarkdownActions }) {
+  const text = String(event.payload.text ?? '')
+  if (event.payload.role === 'result') return <div className="user-message result"><div className="user-bubble">
+    <strong>Resultado da adicional</strong><Markdown text={text} {...markdown}/></div></div>
+  return <div className="user-message"><div className="user-bubble">{text}</div></div>
+}
+
+/** The conversation as a virtualized list that follows its end while the person is within 48 px of it. */
+export function Timeline({ conversation, events, cwd, target, toolCalls = 'collapsed', markdown, empty }: {
+  conversation: string; events: Event[]; cwd: string; target: Target; toolCalls?: ToolCalls; markdown: MarkdownActions; empty?: ReactNode
+}) {
+  const saved = positions.get(conversation)
+  const [expanded, setExpanded] = useState<Set<string>>(() => saved?.expanded ?? new Set())
+  // Request cards arrive with RequestCard (T22).
+  const rows = useMemo(() => projectTimeline(events, { toolCalls, expanded }).filter(row => row.kind !== 'request'), [events, toolCalls, expanded])
+  const scroll = useRef<HTMLDivElement>(null)
+  const virtualizer = useVirtualizer({
+    count: rows.length, getScrollElement: () => scroll.current, estimateSize: () => 40, getItemKey: index => rows[index]?.key ?? index,
+    overscan: 6, paddingStart: 22, paddingEnd: 16, anchorTo: 'end', followOnAppend: true, scrollEndThreshold: followPx,
+    initialMeasurementsCache: saved?.measurements, initialOffset: saved && !saved.end ? saved.offset : undefined,
+    // The last row stays mounted so the working timer and the newest text keep their size.
+    rangeExtractor: range => {
+      const indexes = defaultRangeExtractor(range)
+      return range.count && !indexes.includes(range.count - 1) ? [...indexes, range.count - 1] : indexes
+    },
+  })
+  const far = virtualizer.getDistanceFromEnd() > followPx
+  const latest = useRef({ virtualizer, expanded })
+  latest.current = { virtualizer, expanded }
+  useEffect(() => {
+    if (!saved || saved.end) latest.current.virtualizer.scrollToEnd()
+    return () => {
+      const { virtualizer, expanded } = latest.current
+      positions.set(conversation, { offset: virtualizer.scrollOffset ?? 0, end: virtualizer.getDistanceFromEnd() <= followPx,
+        measurements: virtualizer.takeSnapshot(), expanded })
+    }
+  }, [conversation, saved])
+
+  // Rows that arrived while the person read above get a "NOVO" divider; their next message clears it.
+  const [fresh, setFresh] = useState<string>()
+  const seen = useRef(rows.length)
+  useEffect(() => {
+    const added = rows.slice(seen.current)
+    seen.current = rows.length
+    if (added.some(row => row.kind === 'user')) setFresh(undefined)
+    else if (added.length && far) setFresh(current => current ?? added[0].key)
+  }, [rows, far])
+
+  const toggle = (key: string) => setExpanded(current => {
+    const next = new Set(current)
+    if (!next.delete(key)) next.add(key)
+    return next
+  })
+  const render = (row: Row): ReactNode => {
+    switch (row.kind) {
+      case 'user': return <UserMessage event={row.event} markdown={markdown}/>
+      case 'text': return <Markdown text={row.item.text} streaming={row.item.streaming} {...markdown}/>
+      case 'thinking': return <Thinking item={row.item} live={row.live}/>
+      case 'tool': return <ToolRow item={row.item} cwd={cwd} target={target} onFile={markdown.onFile}/>
+      case 'orphan': return <OrphanRow item={row.item} target={target}/>
+      case 'group': return <WorkGroup row={row} toggle={toggle} render={render}/>
+      case 'fold': return <TurnFold row={row} toggle={toggle}/>
+      case 'turnEnd': return <TurnEnd row={row}/>
+      case 'working': return <Working startedAt={row.startedAt}/>
+      default: return null
+    }
+  }
+  const items = virtualizer.getVirtualItems()
+  return <div className="timeline-frame">
+    <div className="history-scroll" ref={scroll}>
+      {rows.length ? <div className="timeline" style={{ height: virtualizer.getTotalSize() }} role="log" aria-label="Mensagens">
+        {items.map(item => {
+          const row = rows[item.index]
+          return <div key={item.key} data-index={item.index} ref={virtualizer.measureElement} className={`timeline-row ${row.kind}`}
+            style={{ transform: `translateY(${item.start}px)` }}>
+            {row.key === fresh && <div className="new-divider"><span>Novo</span></div>}
+            {render(row)}
+          </div>
+        })}
+      </div> : empty}
+    </div>
+    {far && !!rows.length && <button type="button" className="jump-end" onClick={() => virtualizer.scrollToEnd()}>Ir para o fim<Icon name="chevron"/></button>}
+  </div>
+}
