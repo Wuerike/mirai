@@ -6,7 +6,7 @@ import { assignment, assignmentTools, completeAssignment, initAssignments, ready
 import { Claude, type ClaudeTransport, type OpenOptions, type ProviderEvent } from '../providers/claude'
 import type { ChatItem } from '../providers/translate'
 import { Deliveries } from './delivery'
-import { enqueue, initQueue, next, pause, queued, remove, resume, type Queued } from './queue'
+import { edit, enqueue, initQueue, next, pause, queued, remove, resume, type Queued } from './queue'
 import { lastRequest, Requests } from './requests'
 import { initAttachments, loadImages, readImages, saveImages, withoutImages } from './attachments'
 import { toolPolicy } from './permissions'
@@ -355,10 +355,11 @@ export class Chats {
     })
   }
 
-  /** `chat.queue.remove`, `chat.queue.resume` and `chat.queue.sendNow` ("Enviar agora": into the running turn, or as a new one). */
+  /** `chat.queue.remove`, `chat.queue.edit`, `chat.queue.resume` and `chat.queue.sendNow` ("Enviar agora": into the running turn, or as a new one). */
   queue(request: Command): Promise<Data> | Data {
     this.session(request.target)
     if (request.action === 'chat.queue.remove') return remove(this.store, request)
+    if (request.action === 'chat.queue.edit') return edit(this.store, request)
     if (request.action === 'chat.queue.resume') {
       const result = resume(this.store, request)
       void this.drain(request.target).catch(() => {})

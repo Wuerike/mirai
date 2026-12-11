@@ -46,6 +46,19 @@ export function remove(store: Store, request: Command): Data {
   })
 }
 
+/** Replaces the text of a waiting message; one with images may be left without text. */
+export function edit(store: Store, request: Command): Data {
+  return store.once(request, () => {
+    const text = typeof request.payload.text === 'string' ? request.payload.text : ''
+    const item = queued(store, request.target).find(i => i.id === String(request.payload.id))
+    if (!item) throw Error('Esta mensagem já foi enviada')
+    if (!text.trim() && !item.attachments.length) throw Error('A mensagem não pode ficar vazia')
+    store.sql.prepare('UPDATE chat_queue SET text=? WHERE id=?').run(text, item.id)
+    publish(store, request)
+    return { edited: true }
+  })
+}
+
 export function resume(store: Store, request: Command): Data {
   return store.once(request, () => {
     store.sql.prepare('UPDATE chat_queue SET paused=0 WHERE session=? AND conversation=?').run(request.target.sessionId ?? '', request.target.conversationId ?? '')
