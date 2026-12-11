@@ -4,8 +4,8 @@ import type { Store } from '../storage/database'
 
 /** A question of a card: AskUserQuestion's, or mirai_ask's with no options (free answer). */
 export interface Question { question: string; header?: string; options: { label: string; description?: string }[]; multiSelect: boolean }
-/** `grantable: false`: the card offers no "Permitir nesta sessão" (the session cards this tool every time). */
-export interface Ask { kind: 'approval' | 'question'; tool: string; input: Record<string, unknown>; questions?: Question[]; grantable?: boolean; signal?: AbortSignal }
+/** `grantable: false`: the card offers no "Permitir nesta sessão" (the session cards this tool every time). `agentId`: the subagent (task id) that asks. */
+export interface Ask { kind: 'approval' | 'question'; tool: string; input: Record<string, unknown>; questions?: Question[]; grantable?: boolean; agentId?: string; signal?: AbortSignal }
 export interface Answer { decision: 'allow' | 'allowSession' | 'deny' | 'answer' | 'expired'; message?: string; answers?: Record<string, string> }
 
 const states: Record<string, string> = { allow: 'allowed', allowSession: 'allowedSession', deny: 'denied' }
@@ -74,15 +74,16 @@ export class Requests {
 
   /**
    * Pending cards of a session (or one request, or every session when the service starts) become `expired`:
-   * the turn ended, was stopped or the session disconnected. Claude's wait ends with a denial.
+   * the turn ended, was stopped or the session disconnected. `which` keeps the others pending. Claude's wait ends with a denial.
    */
-  expire({ sessionId, requestId }: { sessionId?: string; requestId?: string } = {}) {
+  expire({ sessionId, requestId }: { sessionId?: string; requestId?: string } = {}, which: (payload: Data) => boolean = () => true) {
     const rows = this.store.sql.prepare(`SELECT target,payload FROM events WHERE sequence IN (SELECT MAX(sequence) FROM events
       WHERE kind='chat.request' AND (? IS NULL OR json_extract(target,'$.sessionId')=?) AND (? IS NULL OR json_extract(payload,'$.requestId')=?)
       GROUP BY json_extract(payload,'$.requestId')) AND json_extract(payload,'$.state')='pending' AND json_extract(payload,'$.tool')<>'mirai_ask'`)
       .all(sessionId ?? null, sessionId ?? null, requestId ?? null, requestId ?? null)
     for (const row of rows) {
       const payload = JSON.parse(String(row.payload))
+      if (!which(payload)) continue
       this.store.append(command('chat.expire', JSON.parse(String(row.target))), 'chat.request', { ...payload, state: 'expired' })
       this.waiting.get(payload.requestId)?.({ decision: 'expired' })
       this.waiting.delete(payload.requestId)

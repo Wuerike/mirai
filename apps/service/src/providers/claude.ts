@@ -55,11 +55,12 @@ export class Claude {
     return p ? decidePermission({tool,input,mode:p.mode,mediated:p.mediated,policy:p.policy(),granted:this.granted}) : 'deny'
   }
   /** A card's answer as Claude Code reads it. Suggestions go back for this session only: 'localSettings' writes into the person's project. */
-  private async card(tool:string,input:Record<string,unknown>,{signal,suggestions=[]}:{signal:AbortSignal;suggestions?:PermissionUpdate[]}):Promise<PermissionResult> {
+  private async card(tool:string,input:Record<string,unknown>,{signal,suggestions=[],agentID}:{signal:AbortSignal;suggestions?:PermissionUpdate[];agentID?:string}):Promise<PermissionResult> {
     if(this.decide(tool,input)==='allow') return {behavior:'allow',updatedInput:input}
     if(!this.permissions || this.decide(tool,input)==='deny') return {behavior:'deny',message:'Esta sessão não usa ferramentas.'}
     const question=tool==='AskUserQuestion'
-    const answer=await this.permissions.ask(this.active?.id,{kind:question ? 'question' : 'approval',tool,input,signal,
+    // A subagent's card (agentID = its task id) waits for that subagent, also after the turn that launched it ended.
+    const answer=await this.permissions.ask(this.active?.id,{kind:question ? 'question' : 'approval',tool,input,signal,...(agentID ? {agentId:agentID} : {}),
       ...(question ? {questions:questionsOf(input)} : {grantable:sessionGrantable(tool,this.permissions.mediated)})})
     if(answer.decision==='answer') return {behavior:'allow',updatedInput:{...input,answers:answer.answers}}
     if(answer.decision==='allow') return {behavior:'allow',updatedInput:input}
