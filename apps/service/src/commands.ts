@@ -33,6 +33,7 @@ import { deleteWorkspace } from './lifecycle/delete'
 import { archivePreview } from './lifecycle/archivePreview'
 import { readPolicy, setToolPolicy } from './sessions/permissions'
 import { attachment } from './sessions/attachments'
+import { adopt } from './sessions/adopt'
 
 const sessions = new WeakMap<Store, Chats>()
 export function chatsFor(store: Store) {
@@ -124,6 +125,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'chat.stop': return chatsFor(store).stop(request)
     case 'chat.rewind':
     case 'chat.fork': return chatsFor(store).rewind(request)
+    case 'chat.adopt': return adopt(chatsFor(store), request)
     case 'chat.respond': return chatsFor(store).respond(request)
     case 'chat.models': return chatsFor(store).models(request)
     case 'chat.commands': return chatsFor(store).commands(request)
