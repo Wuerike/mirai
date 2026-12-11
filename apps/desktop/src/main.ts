@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, session, shell, type IpcMainInvokeEvent } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { desktopEnvironments } from './environments'
@@ -7,6 +7,7 @@ import { pickFolders } from './folders'
 
 const ui = join(__dirname, '../ui/index.html')
 const origin = pathToFileURL(ui).href
+const sandbox = pathToFileURL(join(__dirname, '../ui/sandbox.html')).href
 const windows = new Map<number, Map<string, () => void>>()
 let quitting = false
 app.on('before-quit', () => { quitting = true })
@@ -44,6 +45,9 @@ function openWindow() {
   }
   contents.on('did-start-navigation', (details) => { if (details.isMainFrame && !details.isSameDocument) clear() })
   contents.on('will-navigate', (event) => { if (event.url !== origin) event.preventDefault() })
+  // The HTML preview frame loads sandbox.html and stays there: no link, location or refresh takes it elsewhere.
+  contents.on('will-frame-navigate', (event) => { if (!event.isMainFrame && event.url !== sandbox) event.preventDefault() })
+  contents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
   contents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
@@ -53,6 +57,11 @@ function openWindow() {
 }
 
 app.whenReady().then(async () => {
+  // Mirai's pages are files and talk to the service over IPC: no frame reaches the network, and frames get no permission.
+  session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
+    (details, respond) => respond({ cancel: details.webContentsId !== undefined }))
+  session.defaultSession.setPermissionRequestHandler((_contents, _permission, respond, details) => respond(details.isMainFrame))
+  session.defaultSession.setPermissionCheckHandler((_contents, _permission, _origin, details) => details.isMainFrame)
   const program = app.isPackaged ? join(process.resourcesPath, 'service', 'main.cjs') : join(__dirname, '../service/main.cjs')
   const runtime = app.isPackaged
     ? join(process.resourcesPath, 'runtimes', `linux-${process.arch}`, 'bin', 'node')
