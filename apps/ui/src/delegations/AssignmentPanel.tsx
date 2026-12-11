@@ -34,10 +34,12 @@ const labels:Record<string,string>={active:'Em andamento',blocked:'Aguarda decis
 
 export function SessionLink({session,current,open}:{session:Session;current:boolean;open:()=>void}) {
   const job=session.assignment
-  const status=session.question ? 'Pergunta pendente' : job && (labels[job.state] ?? job.state)
+  const pending=session.pendingRequests
+  const waiting=pending.some(r=>r.payload.kind==='approval') ? 'Aprovação pendente' : pending.length || session.question ? 'Pergunta pendente' : undefined
+  const status=waiting ?? (job && (labels[job.state] ?? job.state))
   return <button type="button" className="nav-session" aria-current={current ? 'page' : undefined} onClick={open}>
     <Icon name="chat"/><span className="nav-session-title">{session.title}</span>
-    {status && <small className={session.question || job?.state==='blocked' ? 'nav-status attention' : 'nav-status'}>{status}</small>}
+    {status && <small className={waiting || job?.state==='blocked' ? 'nav-status attention' : 'nav-status'}>{status}</small>}
   </button>
 }
 

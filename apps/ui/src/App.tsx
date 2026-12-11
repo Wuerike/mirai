@@ -142,7 +142,7 @@ export function App() {
       </div>}
     </div>
   }
-  const attention = reviews.length>0 || sessions.some(s=>s.question || s.assignment?.state==='blocked')
+  const attention = reviews.length>0 || sessions.some(s=>s.question || s.pendingRequests.length || s.assignment?.state==='blocked')
   const rail:{id:typeof view;label:string;icon:'tasks'|'project'|'archive';disabled?:boolean;badge?:boolean;open:()=>void}[] = [
     {id:'activities',label:attention ? 'Atividades: há itens pedindo sua atenção' : 'Atividades',icon:'tasks',badge:attention,open:()=>{setDrawer(undefined);setSection('activities')}},
     {id:'projects',label:'Projetos',icon:'project',disabled:!connected,open:()=>openProjects()},
