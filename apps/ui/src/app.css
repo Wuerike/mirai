@@ -447,7 +447,7 @@ a.project-tag:hover { background: #26362d; }
 .timeline-frame { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .timeline { position: relative; flex: none; width: min(100%,46rem); margin-inline: auto; }
 .timeline-row { position: absolute; top: 0; left: 0; width: 100%; padding: 0 .75rem 16px; }
-.timeline-row:is(.text,.tool,.thinking,.orphan) { padding-bottom: 8px; }
+.timeline-row:is(.text,.tool,.thinking,.orphan,.receipt) { padding-bottom: 8px; }
 .user-message { display: flex; flex-direction: column; align-items: flex-end; }
 .user-bubble.folded { max-height: 24rem; overflow: hidden; mask-image: linear-gradient(#000 80%, transparent); }
 .user-unfold { justify-self: end; }
@@ -492,6 +492,12 @@ a.project-tag:hover { background: #26362d; }
 .request-state,.request-answer { margin: 0; font-size: 13px; color: var(--faint); }
 .request-state.allowed,.request-state.allowedSession,.request-answer.answered { color: var(--accent); }
 .request-state.denied { color: var(--error); }
+.receipt { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; font-size: 13px; color: var(--faint); white-space: nowrap; }
+.receipt .icon { flex: none; width: 13px; height: 13px; }
+.receipt strong { flex: none; font-weight: 500; }
+.receipt span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.receipt:is(.allowed,.allowedSession,.answered) .icon { color: var(--accent); }
+.receipt.denied .icon { color: var(--error); }
 .request-error { margin: 6px 0 0; font-size: 12px; color: var(--error); }
 .request-card.question { gap: 12px; padding: 0 0 12px; overflow: hidden; border-radius: 12px; border-color: color-mix(in srgb,var(--accent) 28%,transparent); }
 .request-question { display: grid; gap: 8px; }
