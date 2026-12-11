@@ -48,6 +48,8 @@ export class Chats {
   private connections = new Map<string, Promise<Claude>>()
   /** What a mirai_file write replaced, by call, until its settled item is recorded with it (up to 1 MB). */
   readonly replaced = new Map<string, string>()
+  /** The turn each subagent call ran in, by session and call. */
+  private launches = new Map<string, string>()
   constructor(readonly store: Store, private claudeTransport?:ClaudeTransport) {
     // chat_outputs is keyed by session and item: a fork or an adoption repeats the tool ids of the conversation it continues.
     if (store.sql.prepare('PRAGMA table_info(chat_outputs)').all().some(column => column.name === 'session_id' && column.pk === 0)) store.sql.exec('DROP TABLE chat_outputs')
@@ -101,6 +103,17 @@ export class Chats {
       this.store.append(command('turn.recover', JSON.parse(String(row.target))), 'turn.completed',
         { status: 'interrupted', at: now, durationMs: Number.isFinite(at) ? now - at : 0 })
     }
+    this.endTasks(sessionId)
+  }
+
+  /** Subagents still running when their Claude process ended or the person stopped the turn end without a conclusion. */
+  private endTasks(sessionId?: string) {
+    const scope = sessionId ?? null, now = Date.now()
+    const running = this.store.sql.prepare(`SELECT target,payload FROM events WHERE sequence IN (SELECT MAX(sequence) FROM events
+      WHERE kind='chat.task' AND (? IS NULL OR json_extract(target,'$.sessionId')=?) GROUP BY json_extract(target,'$.sessionId'), json_extract(payload,'$.taskId'))
+      AND json_extract(payload,'$.state')='running'`).all(scope, scope)
+    for (const row of running) this.store.append(command('chat.recover', JSON.parse(String(row.target))), 'chat.task',
+      { ...JSON.parse(String(row.payload)), state: 'unfinished', endedAt: now, at: now })
   }
 
   output(request: Command) {
@@ -221,10 +234,25 @@ export class Chats {
     this.store.append(request, 'chat.item', item)
   }
 
+  /** The turn of the call that launched a subagent: its items and tasks arrive without one, also after that turn ended. */
+  private launchTurn(sessionId: string, itemId: string): string | undefined {
+    const known = this.launches.get(sessionId + ':' + itemId)
+    if (known) return known
+    const row = this.store.sql.prepare(`SELECT json_extract(target,'$.turnId') AS turn FROM events WHERE kind='chat.item'
+      AND json_extract(target,'$.sessionId')=? AND json_extract(payload,'$.itemId')=? ORDER BY sequence DESC LIMIT 1`).get(sessionId, itemId)
+    return typeof row?.turn === 'string' ? row.turn : undefined
+  }
+
   protected onEvent(session: ChatSession, app: Claude, event: ProviderEvent) {
-    const target = { ...this.target(session), ...(event.turnId ? {turnId: event.turnId} : {}) }
+    const parent = event.kind === 'item' ? event.item.parentId : event.kind === 'task' ? event.task.toolUseId : undefined
+    const turnId = event.turnId ?? (parent ? this.launchTurn(session.id, parent) : undefined)
+    const target = { ...this.target(session), ...(turnId ? { turnId } : {}) }
     const req = command('provider.event', target)
-    if (event.kind === 'item') this.recordItem(session, req, event.item, event.output)
+    if (event.kind === 'item') {
+      this.recordItem(session, req, event.item, event.output)
+      if (turnId && event.item.kind === 'tool' && ['Agent', 'Task'].includes(event.item.name)) this.launches.set(session.id + ':' + event.item.itemId, turnId)
+    }
+    if (event.kind === 'task') this.store.append(req, 'chat.task', event.task)
     if (event.kind === 'started') this.store.append(req, 'turn.started', { at: event.at, ...(event.initiator ? { initiator: event.initiator } : {}) })
     if (event.kind === 'completed') {
       this.requests.expire({ sessionId: session.id })
@@ -461,7 +489,7 @@ export class Chats {
     const result = this.store.once(request, () => { fresh = true; return { stopped: true } })
     const app = fresh ? await this.connections.get(session.id)?.catch(() => undefined) : undefined
     if (app?.running) await app.interrupt()
-    if (fresh) this.requests.expire({ sessionId: session.id })
+    if (fresh) { this.requests.expire({ sessionId: session.id }); this.endTasks(session.id) }
     return result
   }
 
@@ -469,6 +497,7 @@ export class Chats {
     const connection=this.connections.get(id)
     this.connections.delete(id)
     this.requests.expire({ sessionId: id })
+    this.endTasks(id)
     if (connection) void connection.then(app=>app.close(),()=>{})
   }
 
