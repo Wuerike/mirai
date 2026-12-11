@@ -44,7 +44,7 @@ export class Claude {
   private callbacks=new Map<string,(response:{content:{type:'text';text:string}[];isError:boolean})=>void>()
   /** What "Permitir nesta sessão" released while this process lives. */
   private granted:Grant[]=[]
-  /** Sent ahead of the next message: the instructions fixed at open no longer tell the current access mode. */
+  /** Sent with the next message, in a text block before it: the instructions fixed at open no longer tell the current access mode. */
   private note?:string
   /** Full names of the tools this process registered on Mirai's MCP server. */
   private own=new Set<string>()
@@ -182,10 +182,13 @@ export class Claude {
   async send(thread:string,{text,images=[]}:Content,{priority,composed}:{priority?:'now';composed?:boolean}={}):Promise<string> {
     if(this.closed || thread!==this.thread || !this.process) throw Error('Sessão Claude indisponível')
     if(this.active && priority!=='now') throw Error('Turno em andamento')
-    if(this.note) { text=text ? `${this.note}\n\n${text}` : this.note; this.note=undefined }
+    const note=this.note
+    this.note=undefined
     const id=randomUUID()
-    // Claude reads images before the text block.
-    const content=images.length ? [...images.map(i=>({type:'image',source:{type:'base64',media_type:i.mediaType,data:i.data}})),...(text ? [{type:'text',text}] : [])] : text
+    // Claude reads images before the text block. The note is a block of its own ahead of both: Claude Code reads a "/" command
+    // or skill from the last text block, and the model still reads the note (CLI 2.1.345).
+    const content=note || images.length ? [...note ? [{type:'text',text:note}] : [],
+      ...images.map(i=>({type:'image',source:{type:'base64',media_type:i.mediaType,data:i.data}})),...(text ? [{type:'text',text}] : [])] : text
     const message={type:'user',session_id:thread,uuid:id,parent_tool_use_id:null,message:{role:'user',content},
       ...(priority ? {priority} : {}),...(composed ? {client_composed:true} : {})}
     if(this.active) {
