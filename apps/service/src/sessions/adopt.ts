@@ -24,13 +24,13 @@ export async function adopt(chats: Chats, request: Command): Promise<Data> {
   if (cwd !== path && !cwd.startsWith(path + sep)) throw Error('A conversa do Claude neste terminal roda fora da atividade')
   const sdk = await import('@anthropic-ai/claude-agent-sdk')
   // The id on the command line first; else the conversation written while that process lived (the latest wins).
-  // Mirai's own sessions in the same folder write there too: one of theirs counts only when nothing else matches.
+  // Mirai's own sessions in the same folder write there too: theirs never count, so a terminal that wrote nothing has no conversation.
   let thread = claude.sessionId && await sdk.getSessionInfo(claude.sessionId, { dir: cwd }) ? claude.sessionId : undefined
   if (!thread) {
     const owned = new Set(chats.store.sql.prepare('SELECT thread_id FROM chat_sessions UNION SELECT thread_id FROM previous_conversations').all().map(r => r.thread_id))
     const written = (await sdk.listSessions({ dir: cwd })).filter(s => s.lastModified >= claude.startedAt && s.lastModified <= (claude.endedAt ?? 0) + 5000)
       .sort((a, b) => b.lastModified - a.lastModified)
-    thread = (written.find(s => !owned.has(s.sessionId)) ?? written[0])?.sessionId
+    thread = written.find(s => !owned.has(s.sessionId))?.sessionId
   }
   if (!thread) throw Error(notFound)
   // Adopted already: that session goes on, since two sessions writing one conversation would corrupt it.
