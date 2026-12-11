@@ -1,7 +1,7 @@
 /* Chat: timeline, rows, request cards, queue, composer and the subagent tab. */
 
 .chat-view, .conversation-body {
-  --chat-column-width: 52rem;
+  --chat-column-width: 800px;
   --chat-panel-width: min(calc(100% - 24px), var(--chat-column-width));
 }
 .chat-view > :is(.main-notice, .assignment-panel, .delivery-review, .resource-location) { flex: none; width: var(--chat-panel-width); margin-inline: auto; }
