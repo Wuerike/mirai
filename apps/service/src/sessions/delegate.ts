@@ -34,6 +34,9 @@ const historyTool = { type:'function',name:'mirai_history',description:'Read the
 /** Bytes of a tool output kept in chat_outputs. */
 const maxOutput = 1 << 20
 
+/** The names the person sees in the mode picker (apps/ui sessions/AccessModePicker.tsx). */
+const modeLabels: Record<AccessMode, string> = { 'read-only': 'Somente leitura', 'workspace-write': 'Editar na atividade', 'full-access': 'Acesso total (YOLO)' }
+
 const finishTool = { type: 'function', name: 'mirai_result', description: 'Complete this delegation and deliver its final result to the primary chat.',
   inputSchema: { type: 'object', additionalProperties: false, required: ['result'], properties: { result: { type: 'string' } } } }
 
@@ -235,7 +238,9 @@ export class Chats {
     if (event.kind === 'compacted') this.store.append(req, 'thread.compacted', {})
     if (event.kind === 'tool') {
       const id = event.requestId
-      const result=session.parent ? this.serial(target,()=>this.tool(session,event),'tool') : this.tool(session,event)
+      // The person may have changed the mode since the process opened.
+      const origin = { ...session, accessMode: this.accessMode(session.id) }
+      const result=session.parent ? this.serial(target,()=>this.tool(origin,event),'tool') : this.tool(origin,event)
       void result.then(result => app.toolResult(id, result, true),
         error => app.toolResult(id, (error as Error).message, false)).catch(() => {})
     }
@@ -407,6 +412,37 @@ export class Chats {
       this.store.append(request, 'chat.model', { model })
       return { model }
     })
+  }
+
+  private accessMode(id: string): AccessMode {
+    return sessionAccessMode(this.store.sql.prepare('SELECT accessMode FROM chat_sessions WHERE id=?').get(id)?.accessMode, 'read-only')
+  }
+
+  /**
+   * `session.setAccessMode {accessMode}`: kept for the session, applied by its live Claude from the next tool call on
+   * (also inside the running turn), and told to Claude with the next message. An additional session stays within its principal's mode.
+   */
+  async setAccessMode(request: Command) {
+    const session = this.session(request.target), accessMode = accessModes.find(mode => mode === request.payload.accessMode)
+    if (!accessMode) throw Error('Modo de acesso inválido')
+    if (archived(this.store, session.workspace)) throw Error('Atividade arquivada')
+    let changed = false
+    const result = this.store.once(request, () => {
+      if (session.parent && accessModes.indexOf(accessMode) > accessModes.indexOf(this.accessMode(session.parent))) throw Error('Limitado pelo modo da principal')
+      changed = accessMode !== session.accessMode
+      if (changed) {
+        this.store.sql.prepare('UPDATE chat_sessions SET accessMode=? WHERE id=?').run(accessMode, session.id)
+        this.store.append(request, 'session.accessMode', { accessMode })
+      }
+      return { accessMode }
+    })
+    const app = changed ? await this.connections.get(session.id)?.catch(() => undefined) : undefined
+    if (app) {
+      let mediated = true
+      try { mediated = requiresMediatedTools(this, { ...session, accessMode }) } catch {}
+      app.setAccess(accessMode, mediated, `Mirai: modo de acesso agora é ${modeLabels[accessMode]}`)
+    }
+    return result
   }
 
   /** `chat.rewind` and `chat.fork`, holding the session while Claude reopens. */

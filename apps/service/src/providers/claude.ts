@@ -42,6 +42,8 @@ export class Claude {
   private callbacks=new Map<string,(response:{content:{type:'text';text:string}[];isError:boolean})=>void>()
   /** What "Permitir nesta sessão" released while this process lives. */
   private granted:Grant[]=[]
+  /** Sent ahead of the next message: the instructions fixed at open no longer tell the current access mode. */
+  private note?:string
   constructor(private cwd:string,private emit:(e:ProviderEvent)=>void,private permissions?:Permissions,private sdk?:ClaudeTransport) {
     this.translator=createTranslator(cwd)
   }
@@ -147,6 +149,7 @@ export class Claude {
   async send(thread:string,{text,images=[]}:Content,{priority,composed}:{priority?:'now';composed?:boolean}={}):Promise<string> {
     if(this.closed || thread!==this.thread || !this.process) throw Error('Sessão Claude indisponível')
     if(this.active && priority!=='now') throw Error('Turno em andamento')
+    if(this.note) { text=text ? `${this.note}\n\n${text}` : this.note; this.note=undefined }
     const id=randomUUID()
     // Claude reads images before the text block.
     const content=images.length ? [...images.map(i=>({type:'image',source:{type:'base64',media_type:i.mediaType,data:i.data}})),...(text ? [{type:'text',text}] : [])] : text
@@ -168,6 +171,13 @@ export class Claude {
     })
   }
   get running() { return !!this.active }
+  /** The next tool call, also inside the running turn, follows the new mode; Claude reads `note` with the next message. */
+  setAccess(mode:AccessMode,mediated:boolean,note:string) {
+    if(!this.permissions) return
+    this.permissions.mode=mode
+    this.permissions.mediated=mediated
+    this.note=note
+  }
   private live() {
     if(this.closed || !this.process) throw Error('Sessão Claude indisponível')
     return this.process
