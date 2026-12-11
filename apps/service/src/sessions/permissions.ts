@@ -9,10 +9,10 @@ export type ToolPolicy = Record<PolicyMode, string[]>
 /**
  * Claude Code's native tools, as the `system/init` message of CLI 2.1.345 lists them with the `claude_code` preset,
  * plus Glob, Grep, MultiEdit, WebFetch and TodoWrite that other builds offer. AskUserQuestion and ExitPlanMode
- * are left out: they always become a card. Task is listed as Agent, the name its calls carry.
+ * are left out: they always become a card; so is ToolSearch, always allowed. Task is listed as Agent, the name its calls carry.
  */
 export const nativeToolNames = ['Read', 'Glob', 'Grep', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Bash', 'Monitor', 'WebFetch', 'WebSearch',
-  'Agent', 'TodoWrite', 'Skill', 'ToolSearch', 'EnterPlanMode', 'EnterWorktree', 'ExitWorktree', 'CronCreate', 'CronDelete', 'CronList',
+  'Agent', 'TodoWrite', 'Skill', 'EnterPlanMode', 'EnterWorktree', 'ExitWorktree', 'CronCreate', 'CronDelete', 'CronList',
   'ScheduleWakeup', 'RemoteTrigger', 'PushNotification', 'SendMessage', 'ListAgents', 'TaskStop', 'Workflow', 'ReportFindings', 'McpTaskCheck',
   'DesignSync', 'PublishPlugin', 'ShareOnboardingGuide']
 const defaults = ['Read', 'Glob', 'Grep']
@@ -123,7 +123,8 @@ export function decidePermission({ tool, input, mode, policy, mediated, granted 
 }): 'allow' | 'ask' {
   const name = toolOf(tool)
   if (name === 'AskUserQuestion' || name === 'ExitPlanMode') return 'ask'
-  if (name.startsWith('mcp__mirai__')) return 'allow'
+  // ToolSearch only loads the schema of a deferred tool (Mirai's own among them, beside the person's MCP servers); the call that follows is decided on its own.
+  if (name.startsWith('mcp__mirai__') || name === 'ToolSearch') return 'allow'
   // A mediated session edits and runs commands through Mirai, whatever its mode.
   if (mediated && mediatedTools.includes(name)) return 'ask'
   if (mode === 'full-access') return 'allow'
