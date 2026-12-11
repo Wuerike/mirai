@@ -1,4 +1,5 @@
 import { basename } from 'node:path'
+import { readdirSync, readFileSync, readlinkSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { spawn, type IPty } from '@lydell/node-pty'
 import type { Command,Target } from '@mirai/contracts'
@@ -7,9 +8,11 @@ import { nativeTools } from './native'
 import { readyCheckout } from '../files/files'
 import { archived } from '../lifecycle/archive'
 
+/** A Claude Code process seen under the terminal's shell; `endedAt` once it is gone. */
+export interface TerminalClaude { pid:number; startedAt:number; endedAt?:number; sessionId?:string; cwd?:string }
 interface Session {
   id:string; pty:IPty; target:Target; path:string; name:string
-  end:number; history:string; exitCode?:number; closing?:boolean; review?:string
+  end:number; history:string; exitCode?:number; closing?:boolean; review?:string; claude?:TerminalClaude
 }
 const sessions = new WeakMap<Store,Map<string,Session>>()
 const maxHistory = 512 * 1024
@@ -20,7 +23,63 @@ function dimension(value:unknown) {
 }
 
 function info(session:Session) {
-  return {id:session.id,pid:session.pty.pid,path:session.path,name:session.name,target:session.target}
+  return {id:session.id,pid:session.pty.pid,path:session.path,name:session.name,target:session.target,...session.claude ? {claude:session.claude} : {}}
+}
+
+const read=(path:string)=>{ try { return readFileSync(path,'utf8') } catch { return '' } }
+let boot:number|undefined
+/** Clock ticks are 1/100 s on Linux (CLK_TCK); /proc/stat gives the boot time in seconds. */
+function startedAt(pid:number) {
+  boot ??= Number(/^btime (\d+)/m.exec(read('/proc/stat'))?.[1])*1000
+  const stat=read(`/proc/${pid}/stat`), ticks=Number(stat.slice(stat.lastIndexOf(')')+2).split(' ')[19])
+  const at=boot+ticks*10
+  return Number.isFinite(at) ? at : Date.now()
+}
+function children(pid:number):number[] {
+  let tasks:string[]=[]
+  try { tasks=readdirSync(`/proc/${pid}/task`) } catch { return [] }
+  return tasks.flatMap(task=>read(`/proc/${pid}/task/${task}/children`).split(' ').filter(Boolean).map(Number))
+}
+const argv=(pid:number)=>read(`/proc/${pid}/cmdline`).split('\0').filter(Boolean)
+/** `claude …`, or a node/bun running Claude Code's CLI script. */
+function isClaude(args:string[]) {
+  const program=basename(args[0] ?? '')
+  return program==='claude' || (/^(node|nodejs|bun)$/.test(program) && /claude/.test(args[1] ?? ''))
+}
+function findClaude(pid:number,depth=0):number|undefined {
+  for(const child of children(pid)) {
+    if(isClaude(argv(child))) return child
+    const deeper=depth<4 ? findClaude(child,depth+1) : undefined
+    if(deeper) return deeper
+  }
+}
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/** The conversation named on the command line: `--resume`, `-r` or `--session-id`; a fork writes another one. */
+function namedSession(args:string[]) {
+  if(args.includes('--fork-session')) return undefined
+  for(const [i,arg] of args.entries()) {
+    const [flag,value=args[i+1]]=arg.includes('=') ? arg.split('=',2) : [arg]
+    if(['--resume','-r','--session-id'].includes(flag) && uuid.test(value ?? '')) return value
+  }
+}
+/** Follows the Claude Code process under the terminal's shell, by `/proc`. */
+function watchClaude(session:Session) {
+  if(session.exitCode!==undefined) { if(session.claude && !session.claude.endedAt) session.claude.endedAt=Date.now(); return }
+  const pid=findClaude(session.pty.pid), seen=session.claude
+  if(pid && pid!==seen?.pid) {
+    let cwd:string|undefined
+    try { cwd=readlinkSync(`/proc/${pid}/cwd`) } catch { /* gone already */ }
+    const sessionId=namedSession(argv(pid))
+    session.claude={pid,startedAt:startedAt(pid),...sessionId ? {sessionId} : {},...cwd ? {cwd} : {}}
+  } else if(!pid && seen && seen.endedAt===undefined) seen.endedAt=Date.now()
+}
+
+/** The terminal's Claude Code, freshly read, with where the terminal runs. */
+export function terminalClaude(store:Store,target:Target,id:string) {
+  const session=sessions.get(store)?.get(id)
+  if(!session || !sameScope(session,target)) throw Error('Terminal indisponível neste destino')
+  watchClaude(session)
+  return {claude:session.claude,path:session.path,target:session.target}
 }
 function sameScope(s:Session,target:Target) {
   return s.target.workspaceId===target.workspaceId && (!!target.workspaceId || s.target.sessionId===target.sessionId)
@@ -51,7 +110,10 @@ export function terminal(store:Store, req:Command) {
   }
   let pool=sessions.get(store)
   if(!pool){pool=new Map();sessions.set(store,pool)}
-  if(action==='terminal.list')return {terminals:openTerminals(store,target)}
+  if(action==='terminal.list') {
+    for(const session of pool.values()) if(sameScope(session,target)) watchClaude(session)
+    return {terminals:openTerminals(store,target)}
+  }
   if(action==='terminal.create' || action==='terminal.open') {
     const path=location(store,target)
     // The original API reattaches a checkout terminal. New callers create a distinct one.
@@ -71,7 +133,10 @@ export function terminal(store:Store, req:Command) {
         created.history=(created.history+data).slice(-maxHistory)
         created.end+=data.length
       })
-      pty.onExit(({exitCode})=>{created.exitCode=exitCode;if(created.closing)registry.delete(created.id)})
+      // A short `claude -p` can start and end between two lists: the service looks every second.
+      const watch=setInterval(()=>watchClaude(created),1000)
+      watch.unref()
+      pty.onExit(({exitCode})=>{clearInterval(watch);created.exitCode=exitCode;watchClaude(created);if(created.closing)registry.delete(created.id)})
       if(typeof content==='string'){
         if(payload.intent==='review')created.review=content
         else pty.write(content.replace(/\r?\n/g,'\r')+'\r')
