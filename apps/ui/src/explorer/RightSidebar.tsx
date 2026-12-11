@@ -180,7 +180,7 @@ export function RightSidebar({ activity, revision, host, activeFile, close, onMa
           {!query.trim() && <h2 id="explorer-files">Arquivos da atividade</h2>}
           <FileTree key="activity" target={activity.target} project={false} label="Arquivos da atividade" host={host} expanded={expanded} setExpanded={setExpanded}
             active={active} query={query} controls={controls}
-            empty={<div className="explorer-empty"><p>Nenhum arquivo na atividade. Crie um arquivo para notas ou rascunhos que não entram nos projetos.</p>
+            empty={<div className="explorer-empty"><p>Guarde aqui notas e rascunhos que não entram em nenhum commit.</p>
               {!activity.archived && <button type="button" onClick={() => controls.current?.create('file')}><Icon name="newFile"/>Novo arquivo</button>}</div>}/>
         </section>
       </div>}
