@@ -7,7 +7,7 @@ type TextItem = { itemId: string; kind: 'text'; text: string; streaming: boolean
 type ThinkingItem = { itemId: string; kind: 'thinking'; text: string; startedAt: number; endedAt?: number; parentId?: string; at: number }
 type ToolItem = { itemId: string; kind: 'tool'; name: string; input: unknown; state: ToolState; output?: string; outputBytes?: number
   truncated?: boolean; exitCode?: number; patch?: unknown; parentId?: string; at: number }
-export type ChatItem = TextItem | ThinkingItem | ToolItem | { itemId: string; kind: 'orphan'; output: string; at: number }
+export type ChatItem = TextItem | ThinkingItem | ToolItem | { itemId: string; kind: 'orphan'; output: string; parentId?: string; at: number }
 export type TurnStatus = 'completed' | 'failed' | 'interrupted'
 export type Usage = { inputTokens: number; outputTokens: number; contextTokens?: number }
 export type TimelineEvent =
@@ -137,7 +137,8 @@ export function createTranslator(_cwd: string) {
     const extra = results.length === 1 && isRecord(m.tool_use_result) ? m.tool_use_result : undefined
     return results.map(block => {
       const full = resultText(block.content), tool = tools.get(block.tool_use_id)
-      if (!tool) return { kind: 'item', item: { itemId: `orphan:${block.tool_use_id}`, kind: 'orphan', output: full.slice(0, outputHead), at: Date.now() } }
+      if (!tool) return { kind: 'item', item: { itemId: `orphan:${block.tool_use_id}`, kind: 'orphan', output: full.slice(0, outputHead),
+        ...parentOf(m.parent_tool_use_id), at: Date.now() } }
       const failed = block.is_error === true
       const exit = tool.name === 'Bash' ? (failed ? Number(/^(?:Error: )?Exit code (\d+)/.exec(full)?.[1]) : 0) : Number.NaN
       // The CLI answers a call cut by an interrupt with this rejection.

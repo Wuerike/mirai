@@ -4,7 +4,7 @@ import { runSentence, type ToolItem } from './labels'
 export type ToolCalls = 'collapsed' | 'expanded' | 'hidden'
 export type TextItem = { itemId: string; kind: 'text'; text: string; streaming: boolean; parentId?: string; at: number }
 export type ThinkingItem = { itemId: string; kind: 'thinking'; text: string; startedAt: number; endedAt?: number; parentId?: string; at: number }
-export type OrphanItem = { itemId: string; kind: 'orphan'; output: string; at: number }
+export type OrphanItem = { itemId: string; kind: 'orphan'; output: string; parentId?: string; at: number }
 export type ChatItem = TextItem | ThinkingItem | ToolItem | OrphanItem
 export type TurnStatus = 'completed' | 'failed' | 'interrupted'
 
