@@ -40,14 +40,28 @@ export function relativePath(path: string, cwd: string) {
   return root && path.startsWith(root + '/') ? path.slice(root.length + 1) : path
 }
 
-/** The program a shell command runs: `bash -lc '…'` unwrapped, leading `cd x &&` skipped. */
+/**
+ * The program a shell command runs: `bash -lc '…'` unwrapped; leading `NAME=value`, `(`, `cd x &&`, `env`, `sudo`
+ * and `time` skipped.
+ */
 export function program(command: string) {
   let text = command.trim()
   const shell = /^(?:\S*\/)?(?:ba|z|da)?sh\s+-l?c\s+(['"])([\s\S]*)\1$/.exec(text)
   if (shell) text = shell[2].trim()
-  text = text.replace(/^(?:cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*&&\s*)+/, '')
-  const word = /^\S+/.exec(text)?.[0] ?? ''
-  return word.replace(/^['"]|['"]$/g, '').split('/').pop() || command.trim()
+  const words = text.match(/(?:[^\s'"()]|'[^']*'|"[^"]*")+|[()]/g) ?? []
+  const name = (word: string) => word.replace(/^['"]|['"]$/g, '').split('/').pop() ?? ''
+  let i = 0
+  while (i < words.length) {
+    const word = words[i], wrapper = name(word)
+    if (word === '(' || /^[A-Za-z_]\w*=/.test(word)) i++
+    else if (word === 'cd' && words[i + 2] === '&&') i += 3
+    else if (wrapper === 'env' || wrapper === 'sudo' || wrapper === 'time') {
+      i++
+      // Their options, and the user or group sudo runs as.
+      while (words[i]?.startsWith('-')) i += wrapper === 'sudo' && /^-[ugCDhpRrTt]$/.test(words[i]) ? 2 : 1
+    } else break
+  }
+  return name(words[i] ?? words[0] ?? '') || command.trim()
 }
 
 /** The file a tool reads or writes, for opening it. */
