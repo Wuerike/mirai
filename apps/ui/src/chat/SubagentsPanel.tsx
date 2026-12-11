@@ -8,7 +8,7 @@ import { useNow } from './SubagentStrip'
 
 const recent = 20
 
-/** "Subagentes" in the explorer: every Claude subagent of the activity's sessions, running first, then the 20 latest to finish. */
+/** "Subagentes" in the explorer: the activity's 20 latest Claude subagents, running first, then the latest to finish; "Ver todos" lists every one. */
 export function SubagentsPanel({ workspaceId, events, sessions, open }: {
   workspaceId: string; events: Event[]; sessions: Session[]; open: (tab: WorkspaceTab) => void
 }) {
@@ -17,7 +17,7 @@ export function SubagentsPanel({ workspaceId, events, sessions, open }: {
   const running = tasks.filter(t => t.state === 'running').sort((a, b) => b.startedAt - a.startedAt)
   const finished = tasks.filter(t => t.state !== 'running').sort((a, b) => (b.endedAt ?? b.at) - (a.endedAt ?? a.at))
   const now = useNow(running.length > 0)
-  const shown = [...running, ...all ? finished : finished.slice(0, recent)]
+  const ordered = [...running, ...finished], shown = all ? ordered : ordered.slice(0, recent)
   return <section aria-label="Subagentes" className="workspace-subagents"><h2>Subagentes</h2>
     {!tasks.length && <p className="field-hint">Nenhum subagente nesta atividade.</p>}
     <ul>{shown.map(task => {
@@ -30,6 +30,6 @@ export function SubagentsPanel({ workspaceId, events, sessions, open }: {
         </button>
       </li>
     })}</ul>
-    {finished.length > recent && <button type="button" className="ghost-button" onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver todos (${tasks.length})`}</button>}
+    {tasks.length > recent && <button type="button" className="ghost-button" onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver todos (${tasks.length})`}</button>}
   </section>
 }
