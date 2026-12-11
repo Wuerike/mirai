@@ -24,16 +24,16 @@ comandos e turnos em andamento antes de confirmar.
 
 ## Criar a primeira atividade
 
-1. Instale o Git e autentique o Claude Code na máquina onde ficam os seus
-   repositórios.
+1. Instale o Git na máquina onde ficam os seus repositórios. Autentique o
+   Claude Code quando quiser usar o chat.
 2. Abra **Projetos** no rodapé da barra lateral e cadastre o caminho de um clone Git que já
    existe na máquina. Você também pode criar uma atividade sem repositórios.
 3. Em **Nova atividade**, escolha o ambiente, dê um nome à tarefa e selecione
    os repositórios que quer usar.
-4. Na conversa **Principal**, peça ao agente para criar um arquivo na pasta
-   da atividade. Use **Editar na atividade** para permitir a escrita. Abra o
-   arquivo pelo explorador ou por um link na resposta.
-5. Use **+** na faixa de abas para abrir outra sessão, arquivo ou terminal.
+4. A atividade abre sem sessões. Para conversar, clique em **+ Nova sessão**
+   na barra esquerda. Cada nova sessão começa na raiz da atividade e compartilha
+   os arquivos dela com as demais.
+5. Use **+** na faixa de abas para abrir uma sessão existente, arquivo ou terminal.
    Fechar a aba de um terminal mantém o processo em execução. Para encerrá-lo,
    use o explorador da atividade.
 
@@ -57,14 +57,20 @@ visível. O trabalho de um subagente aparece recuado sob a linha "Delegando".
 - **Fila e Parar**: uma mensagem enviada durante um turno entra na fila e
   segue quando o turno acaba. Use **Enviar agora** para mandá-la ao turno em
   andamento, ou o botão Parar para interromper o turno.
+- **Delegar**: peça a uma sessão independente que delegue uma tarefa. Você pode
+  responder na sessão delegada. O resultado volta à sessão que pediu a tarefa.
+- **Encerrar e retomar**: fechar a aba mantém a conversa na barra esquerda.
+  Ao lado do nome da sessão, use o lápis para renomear ou o quadrado para encerrar. Resolva primeiro
+  as pendências indicadas. Use `/resume` em outro chat da atividade para retomar
+  uma sessão encerrada. `/new` e `/clear` reiniciam o contexto na mesma sessão.
 - **Aprovações**: quando o agente quer usar uma ferramenta fora do modo da
   sessão, um card acima do campo de mensagem pede **Permitir**, **Permitir
   nesta sessão** ou **Negar**. Em **Configurações > Ferramentas**, escolha as
   ferramentas liberadas em cada modo de acesso.
 - **Modo de acesso**: troque o modo da sessão no seletor de modo do campo de
   mensagem. O novo modo vale a partir da próxima ferramenta, também no turno
-  em andamento. **Acesso total** pede confirmação. Uma sessão adicional não
-  passa do modo da sessão principal.
+  em andamento. **Acesso total** pede confirmação. O modo de uma sessão delegada
+  não pode exceder o da sessão que delegou a tarefa.
 - **Configuração do Claude Code**: cada sessão abre com a sua configuração
   completa do Claude Code: settings de usuário e do projeto, hooks, servidores
   MCP, plugins, skills e `CLAUDE.md`. Digite `/` para ver as suas skills. Os

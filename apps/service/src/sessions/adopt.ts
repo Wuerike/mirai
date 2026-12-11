@@ -1,5 +1,5 @@
 import { sep } from 'node:path'
-import { sessionAccessMode, type Command, type Data } from '@mirai/contracts'
+import { command, sessionAccessMode, type Command, type Data } from '@mirai/contracts'
 import { terminalClaude } from '../environment/terminal'
 import { archived } from '../lifecycle/archive'
 import { createBranch } from './branch'
@@ -35,7 +35,11 @@ export async function adopt(chats: Chats, request: Command): Promise<Data> {
   if (!thread) throw Error(notFound)
   // Adopted already: that session goes on, since two sessions writing one conversation would corrupt it.
   const adopted = chats.store.sql.prepare('SELECT * FROM chat_sessions WHERE thread_id=? AND workspace=?').get(thread, workspace) as unknown as ChatSession | undefined
-  if (adopted) return { target: chats.target(adopted) }
+  if (adopted) {
+    const target=chats.target(adopted)
+    if(adopted.ended_at!==null)await chats.changeSession(command('session.resume',target,{},'resume-'+request.operationId))
+    return chats.store.once(request,()=>({target}))
+  }
   const info = await sdk.getSessionInfo(thread, { dir: cwd })
   const name = (info?.customTitle || info?.summary || '').replace(/\s+/g, ' ').trim()
   return createBranch(chats, request, { workspace, cwd, thread, accessMode: sessionAccessMode(request.payload.accessMode, 'workspace-write'),

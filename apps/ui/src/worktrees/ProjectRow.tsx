@@ -4,7 +4,6 @@ import { command, type Target } from '@mirai/contracts'
 import { ProjectPicker, useCatalog, type Selection } from '../projects/Catalog'
 import type { Activity } from '../workspaces/WorkspaceForm'
 
-import { NewAssignment } from '../delegations/AssignmentPanel'
 import { FileBrowser } from '../files/FileView'
 
 import { ToolButtons, type WorkspaceItem } from './Tools'
@@ -24,7 +23,7 @@ import { RemoveProject } from '../lifecycle/ArchivePanel'
 
 type OpenItem = (item:WorkspaceItem)=>void
 
-function ProjectRow({target,project,onOpen,primary,onChat,archived}:{archived?:boolean;target:Target;project:WorkspaceProject;onOpen:OpenItem;primary:Target;onChat:(t:Target)=>void}) {
+function ProjectRow({target,project,onOpen,archived}:{archived?:boolean;target:Target;project:WorkspaceProject;onOpen:OpenItem}) {
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState('')
   const checkout = {...target,projectId:project.projectId,worktreeId:project.worktreeId}
@@ -38,7 +37,7 @@ function ProjectRow({target,project,onOpen,primary,onChat,archived}:{archived?:b
   }
   return <li aria-label={project.name}>
     <div className="project-identity"><Icon name="branch"/><div>
-    <strong>{project.name}</strong><code> · {project.reference}</code></div></div>
+    <strong title={project.name}>{project.name}</strong><code> · {project.reference}</code></div></div>
     <span className="checkout-state">{waiting ? 'Aguarda escolha' : project.state==='pending' ? 'Preparando' : project.state}</span>
     {!archived && waiting && <><code>{project.localCommit}</code>
       <button type="button" disabled={busy} onClick={()=>void act('worktree.useLocal')}>Usar commit local</button></>}
@@ -52,7 +51,6 @@ function ProjectRow({target,project,onOpen,primary,onChat,archived}:{archived?:b
         <dt>Caminho do checkout</dt><dd><code>{project.path}</code></dd></dl>
     </details>}
     {project.state==='Pronta' && <><FileBrowser target={checkout} label={'Arquivos de '+project.name} onFile={onOpen}/>
-      {!archived && <NewAssignment primary={primary} tree={{id:project.worktreeId,name:project.name}} onOpen={onChat}/>}
       <ToolButtons target={checkout} name={project.name} path={project.path!} open={onOpen}/></>}
     {!archived && <RemoveProject name={project.name} path={project.path} target={checkout}/>}
     {error && <p role="alert">{error}</p>}
@@ -80,7 +78,7 @@ function AddProjects({target,projects,close}:{target:Target;projects:WorkspacePr
   </form>
 }
 
-export function WorkspaceProjects({activity,revision,onOpen,onChat}:{activity:Activity;revision:number;onOpen:OpenItem;onChat:(t:Target)=>void}) {
+export function WorkspaceProjects({activity,revision,onOpen}:{activity:Activity;revision:number;onOpen:OpenItem}) {
   const [projects,setProjects] = useState<WorkspaceProject[]>([])
   const [adding,setAdding] = useState(false)
   const [error,setError] = useState('')
@@ -94,9 +92,9 @@ export function WorkspaceProjects({activity,revision,onOpen,onChat}:{activity:Ac
     return ()=>{active=false}
   },[workspaceId,environmentId,revision])
   const target = {environmentId,workspaceId}
-  return <section className="workspace-projects"><h2>Atividade</h2>{!activity.archived && <NewAssignment primary={activity.target} onOpen={onChat}/>}<FileBrowser target={target} label="Arquivos da atividade" onFile={onOpen}/><h2>Projetos</h2>
+  return <section className="workspace-projects"><h2>Atividade</h2><FileBrowser target={target} label="Arquivos da atividade" onFile={onOpen}/><h2>Projetos</h2>
     {projects.length>0 && <ul aria-label="Projetos da atividade">{projects.map(p=>
-      <ProjectRow archived={activity.archived} key={p.projectId} target={target} project={p} onOpen={onOpen} primary={activity.target} onChat={onChat}/>)}</ul>}
+      <ProjectRow archived={activity.archived} key={p.projectId} target={target} project={p} onOpen={onOpen}/>)}</ul>}
     {!activity.archived && (adding ? <AddProjects target={target} projects={projects} close={()=>setAdding(false)}/> :
       <button type="button" onClick={()=>setAdding(true)}>Acrescentar projeto</button>)}
     {error && <p role="alert">{error}</p>}

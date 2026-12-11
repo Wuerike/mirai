@@ -42,15 +42,18 @@ export function impediment(store:Store,item:Candidate):string|null {
   const job=store.sql.prepare(`SELECT s.title FROM assignments a JOIN chat_sessions s ON s.id=a.session_id,
     json_each(a.trees) t WHERE s.workspace=? AND json_extract(t.value,'$.id')=? AND a.state IN ('active','blocked') LIMIT 1`).get(item.workspace,item.id)
   if (job) return 'Tarefa em uso: '+job.title
-  // A primary or branch turn can inspect any project under its activity root.
+  const located=store.sql.prepare(`SELECT title FROM chat_sessions WHERE workspace=? AND ended_at IS NULL AND cwd=?
+    AND role IN ('independent','branch') AND workspace NOT IN (SELECT workspace_id FROM archived_workspaces) LIMIT 1`).get(item.workspace,item.path)
+  if (located) return 'Sessão em uso: '+located.title
+  // An independent or branch turn can inspect any project under its activity root.
   const primary=store.sql.prepare(`SELECT s.title FROM chat_sessions s JOIN events start
     ON json_extract(start.target,'$.conversationId')=s.conversation AND start.kind='turn.started'
-    WHERE s.workspace=? AND s.role IN ('principal','branch') AND s.workspace NOT IN (SELECT workspace_id FROM archived_workspaces)
+    WHERE s.workspace=? AND s.role IN ('independent','branch') AND s.workspace NOT IN (SELECT workspace_id FROM archived_workspaces)
     AND NOT EXISTS (SELECT 1 FROM events finish WHERE finish.kind='turn.completed'
       AND json_extract(finish.target,'$.turnId')=json_extract(start.target,'$.turnId')
       AND json_extract(finish.target,'$.conversationId')=s.conversation) LIMIT 1`).get(item.workspace)
   if (primary) return 'Tarefa em uso: '+primary.title
-  if (terminalInUse(store,item.id)) return 'Terminal em uso'
+  if (terminalInUse(store,item.id,item.path)) return 'Terminal em uso'
   const file=filesInUse(store,item.id)
   if (file) return 'Arquivo em uso: '+file
   if (!item.path && !item.branch && ['Falhou','AguardaEscolha'].includes(item.state)) return null

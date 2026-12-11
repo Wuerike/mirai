@@ -1,4 +1,4 @@
-import { basename } from 'node:path'
+import { basename, sep } from 'node:path'
 import { readdirSync, readFileSync, readlinkSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { spawn, type IPty } from '@lydell/node-pty'
@@ -176,8 +176,9 @@ export function terminal(store:Store, req:Command) {
   return {}
 }
 
-export function terminalInUse(store:Store,id:string) {
-  return Array.from(sessions.get(store)?.values() ?? []).some(s=>s.target.worktreeId===id && s.exitCode===undefined)
+export function terminalInUse(store:Store,id:string,path:string|null) {
+  return Array.from(sessions.get(store)?.values() ?? []).some(s=>s.exitCode===undefined &&
+    (s.target.worktreeId===id || (path!==null && (s.path===path || s.path.startsWith(path+sep)))))
 }
 
 export function closeTerminals(store:Store) {

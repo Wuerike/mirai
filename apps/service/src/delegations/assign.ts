@@ -3,6 +3,8 @@ import { type Chats, type ChatSession, textField } from '../sessions/delegate'
 import { archived } from '../lifecycle/archive'
 import { requestEdit, releaseAccess } from './writeAccess'
 import type { Store } from '../storage/database'
+import { pendingQuestion } from './questions'
+import { queued } from '../sessions/queue'
 
 export interface AssignmentTree {id:string;name:string;path:string;projectId:string}
 export interface Assignment {id:string;session_id:string;goal:string;intent:'read'|'edit';state:string;trees:string}
@@ -42,7 +44,7 @@ export function assignmentEvent(chats:Chats,session:ChatSession) {
 export async function startAssignment(chats:Chats,req:Command) {
   const origin=chats.session(req.target)
   if (archived(chats.store,origin.workspace)) throw Error('Atividade arquivada')
-  if (origin.role!=='principal') throw Error('Destino de delegação inválido')
+  if (origin.role!=='independent') throw Error('Destino de delegação inválido')
   const {target}=chats.store.once(req,()=>{
     const ids=req.payload.worktreeIds ?? []
     if (!Array.isArray(ids) || !ids.every(id=>typeof id==='string') || new Set(ids).size!==ids.length) throw Error('Worktrees inválidas')
@@ -55,7 +57,9 @@ export async function startAssignment(chats:Chats,req:Command) {
     const title=textField(req.payload.title,'Título'),goal=textField(req.payload.instruction,'Instrução')
     const intent=req.payload.intent ?? 'read'
     if (intent!=='read' && intent!=='edit') throw Error('Intenção inválida')
-    const {target}=chats.createAdditional(req,trees[0]?.path ?? origin.cwd,title,origin)
+    const cwd=trees[0]?.path ?? chats.store.sql.prepare('SELECT path FROM workspaces WHERE id=? AND ready=1').get(origin.workspace)?.path
+    if(typeof cwd!=='string') throw Error('Diretório da atribuição indisponível')
+    const {target}=chats.createAdditional(req,cwd,title,origin)
     chats.store.sql.prepare('INSERT INTO assignments VALUES(?,?,?,?,?,?)').run(target.delegationId!,target.sessionId!,goal,intent,'active',JSON.stringify(trees))
     if (intent==='edit') requestEdit(chats,chats.session(target))
     assignmentEvent(chats,chats.session(target))
@@ -67,6 +71,8 @@ export async function startAssignment(chats:Chats,req:Command) {
 }
 
 export function completeAssignment(chats:Chats,session:ChatSession) {
+  if(pendingQuestion(chats.store,session.conversation)) throw Error('Aguarde a resposta à pergunta pendente antes de entregar o resultado')
+  if(queued(chats.store,chats.target(session)).length) throw Error('Há mensagens na fila desta atribuição')
   const updated=chats.store.sql.prepare("UPDATE assignments SET state='completed' WHERE id=? AND state<>'completed'").run(session.delegation!)
   if (updated.changes) {
     releaseAccess(chats,session)

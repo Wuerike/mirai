@@ -19,13 +19,17 @@ function trigger(draft: string, caret: number): Trigger | undefined {
 /** Commands per session, fetched once while the window lives. */
 const commandLists = new Map<string, Promise<Item[]>>()
 
-function loadCommands(session: Session) {
+function loadCommands(session: Session,connect:boolean) {
   let list = commandLists.get(session.key)
   if (!list) {
-    list = window.mirai!.command(command('chat.commands', session.target)).then(result => (Array.isArray(result.commands) ? result.commands : [])
-      .filter(isRecord).map(c => ({ key: String(c.name), label: `/${String(c.name)}`, description: String(c.description ?? ''), insert: `/${String(c.name)} ` })))
+    list = window.mirai!.command(command('chat.commands', session.target,{connect})).then(result => {
+      const items=(Array.isArray(result.commands) ? result.commands : []).filter(isRecord)
+        .map(c => ({ key: String(c.name), label: `/${String(c.name)}`, description: String(c.description ?? ''), insert: `/${String(c.name)} ` }))
+      if(result.localOnly)items.push({key:'',label:'Listar comandos do Claude…',description:'Conectar o agente',insert:''})
+      return items
+    })
     list.catch(() => commandLists.delete(session.key))
-    commandLists.set(session.key, list)
+    if(connect)commandLists.set(session.key, list)
   }
   return list
 }
@@ -48,6 +52,8 @@ async function loadFiles(session: Session) {
 export function useComposerMenus(session: Session, draft: string, caret: number, apply: (text: string, caret: number) => void) {
   const found = trigger(draft, caret)
   const kind = found?.kind
+  const [allCommands,setAllCommands]=useState(false)
+  const connect=allCommands || !'resume'.startsWith(found?.query.toLowerCase() ?? '')
   const [source, setSource] = useState<{ kind: '/' | '@'; items?: Item[]; error?: string }>()
   // The highlighted item, back to the first whenever the query changes.
   const [pick, setPick] = useState({ query: '', index: 0 })
@@ -58,12 +64,12 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
   // Commands once per session; files each time the "@" menu opens.
   useEffect(() => {
     setSource(undefined)
-    if (!kind) return
+    if (!kind) {setAllCommands(false);return}
     let live = true
-    void (kind === '/' ? loadCommands(latest.current) : loadFiles(latest.current))
+    void (kind === '/' ? loadCommands(latest.current,connect) : loadFiles(latest.current))
       .then(items => { if (live) setSource({ kind, items }) }, error => { if (live) setSource({ kind, error: String(error) }) })
     return () => { live = false }
-  }, [kind])
+  }, [kind,connect])
   const query = found?.query.toLowerCase() ?? ''
   const active = pick.query === query ? pick.index : 0
   const setActive = (index: number) => setPick({ query, index })
@@ -75,6 +81,7 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
   const open = !!found && closed !== id
   function choose(item: Item) {
     if (!found) return
+    if(found.kind==='/' && !item.key){setAllCommands(true);return}
     const text = draft.slice(0, found.start) + item.insert + draft.slice(caret).replace(/^\S*/, '')
     apply(text, found.start + item.insert.length)
   }

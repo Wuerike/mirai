@@ -20,7 +20,8 @@ export function deleteWorkspace(store:Store,req:Command) {
     const conversations='SELECT conversation FROM chat_sessions WHERE workspace=?1 UNION SELECT conversation FROM previous_conversations WHERE session_id IN ('+sessions+')'
     const run=(statement:string)=>sql.prepare(statement).run({'1':id})
     for(const table of ['history_consent','pending_questions'])run('DELETE FROM '+table+' WHERE conversation IN ('+conversations+')')
-    for(const table of ['previous_conversations','navigation'])run('DELETE FROM '+table+' WHERE session_id IN ('+sessions+')')
+    run('DELETE FROM previous_conversations WHERE session_id IN ('+sessions+')')
+    run('DELETE FROM navigation WHERE workspace_id=?1')
     for(const table of ['edit_conflicts','edit_authorizations','write_reservations'])run('DELETE FROM '+table+' WHERE job IN ('+jobs+')')
     run('DELETE FROM assignments WHERE session_id IN ('+sessions+')')
     run("DELETE FROM chat_deliveries WHERE json_extract(origin,'$.workspaceId')=?1 OR json_extract(target,'$.workspaceId')=?1")

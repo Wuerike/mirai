@@ -13,8 +13,8 @@ import { PendingDock } from './PendingDock'
  * A subagent in its own tab: description, state, time and the summary it ended with, over its read-only timeline
  * (the session's events re-rooted at the Agent call), live while it runs; a card the subagent waits on shows below it.
  */
-export function SubagentView({ tab, events, session, open }: {
-  tab: Extract<WorkspaceTab, { kind: 'subagent' }>; events: Event[]; session?: Session; open: (tab: WorkspaceTab) => void
+export function SubagentView({ tab, events, session, open, archived }: {
+  tab: Extract<WorkspaceTab, { kind: 'subagent' }>; events: Event[]; session?: Session; open: (tab: WorkspaceTab) => void; archived?: boolean
 }) {
   const { sessionId, conversationId } = tab.target
   const own = useMemo(() => events.filter(e => e.kind.startsWith('chat.') && e.target.sessionId === sessionId &&
@@ -38,6 +38,7 @@ export function SubagentView({ tab, events, session, open }: {
     </header>
     <Timeline conversation={`subagent:${sessionId}:${tab.toolUseId}`} events={rooted} cwd={session?.cwd ?? ''} target={tab.target} markdown={markdown}
       readOnly toolCalls={toolCalls} empty={<p className="subagent-empty">{running ? 'O subagente ainda não registrou atividade.' : 'Nenhuma atividade registrada.'}</p>}/>
-    {session && task && <PendingDock session={session} requests={session.pendingRequests.filter(r => r.payload.agentId === task.taskId)}/>}
+    {!archived && session && !session.ended && session.target.conversationId===conversationId && task &&
+      <PendingDock session={session} requests={session.pendingRequests.filter(r => r.payload.agentId === task.taskId)}/>}
   </section>
 }

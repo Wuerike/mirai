@@ -1,5 +1,3 @@
-import { AccessModePicker } from '../sessions/AccessModePicker'
-import { useSessionAccessMode } from '../sessions/defaults'
 import { Icon } from '../Icon'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { command, type Event, type Target } from '@mirai/contracts'
@@ -11,11 +9,7 @@ export function projectActivities(events:Event[]) {
   for (const event of events) {
     const id = event.target.workspaceId
     if (!id) continue
-    if (event.kind === 'workspace.created') activities.set(id,{id,title:String(event.payload.title),path:String(event.payload.path),target:event.target})
-    if (event.kind === 'session.reset') {
-      const a = activities.get(id)
-      if (a && a.target.sessionId === event.target.sessionId) a.target=event.target
-    }
+    if (event.kind === 'workspace.created') activities.set(id,{id,title:String(event.payload.title),path:String(event.payload.path),target:{environmentId:event.target.environmentId,workspaceId:id}})
     if (event.kind==='workspace.archived') {
       const a=activities.get(id)
       if (a){a.archived=true;a.expiresAt=typeof event.payload.expiresAt==='number'?event.payload.expiresAt:undefined}
@@ -35,7 +29,6 @@ export function projectActivities(events:Event[]) {
 
 export function WorkspaceForm({environmentId, onOpen}: {environmentId: string; onOpen: (target: Target) => void}) {
   const [title, setTitle] = useState('')
-  const [accessMode,setAccessMode]=useSessionAccessMode()
   const {catalog,error,setError} = useCatalog(environmentId)
   const [selection,setSelection] = useState<Selection[]>([])
   const [preview,setPreview] = useState({title:'',path:''})
@@ -51,20 +44,17 @@ export function WorkspaceForm({environmentId, onOpen}: {environmentId: string; o
   async function submit(e:FormEvent) {
     e.preventDefault()
     if (busy || !title.trim() || preview.title !== title) return
-    const key = JSON.stringify([environmentId,title,selection,accessMode])
+    const key = JSON.stringify([environmentId,title,selection])
     if (previous.current?.key !== key) previous.current = {key,id:crypto.randomUUID()}
     setBusy(true)
     try {
-      const r = await window.mirai!.command(command('workspace.create',{environmentId},{title,selection,accessMode},previous.current.id))
+      const r = await window.mirai!.command(command('workspace.create',{environmentId},{title,selection},previous.current.id))
       onOpen(r.target as Target)
     } catch(err) {setError(String(err))} finally {setBusy(false)}
   }
   return <section className="management" aria-label="Nova atividade"><form onSubmit={submit}>
     <label>Título da atividade<input required value={title} onChange={e=>setTitle(e.target.value)}/></label>
     <output aria-label="Caminho de criação">{preview.title === title ? preview.path : ''}</output>
-    <div className="activity-session-fields">
-      <AccessModePicker label="Modo de acesso da principal" value={accessMode} onChange={setAccessMode}/>
-    </div>
     <ProjectPicker catalog={catalog} selection={selection} change={setSelection}/>
     <button type="submit" disabled={busy || !title.trim() || preview.title !== title}>Criar atividade</button>
     {error && <p role="alert">{error}</p>}

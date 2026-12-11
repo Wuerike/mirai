@@ -44,7 +44,7 @@ export function UserMessage({ event, turnId, markdown, target, running, readOnly
   useLayoutEffect(() => { if (folded === undefined && (bubble.current?.scrollHeight ?? 0) > tall) setFolded(true) }, [folded])
   if (event.payload.role === 'result') return <div className="user-message result"><div className="user-bubble">
     <strong>Resultado da adicional</strong><Markdown text={text} {...markdown}/></div></div>
-  const actions = !readOnly && turnId !== undefined
+  const actions = !readOnly && !!onOpen && turnId !== undefined
   async function run<T>(action: () => Promise<T>) {
     setBusy(true); setError('')
     try { return await action() } catch (err) { setError(String(err)); return undefined } finally { setBusy(false) }

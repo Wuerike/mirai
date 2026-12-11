@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto'
-import { isRecord, type AccessMode, type Command } from '@mirai/contracts'
+import { accessModes, isRecord, type AccessMode, type Command } from '@mirai/contracts'
 import type { SessionMessage } from '@anthropic-ai/claude-agent-sdk'
 import { historyEvents } from '../providers/translate'
 import type { Chats, ChatSession } from './delegate'
 
 /** Where a branch lives and which Claude conversation it continues. */
-export interface Branch { workspace: string; cwd: string; title: string; accessMode: AccessMode; thread: string }
+export interface Branch { workspace: string; cwd: string; title: string; accessMode: AccessMode; thread: string; assignmentSession?:string|null }
 
 /** Entries the interactive CLI writes for its own commands (`/exit`, `!ls`): not prompts of the person. */
 const localCommand = /^\s*<(command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat|bash-input|bash-stdout|bash-stderr)>/
@@ -25,12 +25,20 @@ export async function createBranch(chats: Chats, request: Command, branch: Branc
   const sdk = await import('@anthropic-ai/claude-agent-sdk')
   const messages = (await sdk.getSessionMessages(branch.thread, { dir: branch.cwd })).filter(m => !local(m))
   return chats.store.once(request, () => {
-    const { workspace, cwd, title, accessMode, thread } = branch
-    const session: ChatSession = { accessMode, id: randomUUID(), workspace, conversation: randomUUID(), title, cwd, role: 'branch', parent: null, delegation: null, thread_id: thread }
+    const { workspace, cwd, title, thread } = branch
+    const parent=branch.assignmentSession ?? null
+    let accessMode=branch.accessMode
+    if(parent){
+      const source=chats.store.sql.prepare('SELECT accessMode FROM chat_sessions WHERE workspace=? AND id=? AND delegation IS NOT NULL').get(workspace,parent)
+      if(!source)throw Error('Atribuição da ramificação indisponível')
+      const limit=source.accessMode as AccessMode
+      if(accessModes.indexOf(accessMode)>accessModes.indexOf(limit))accessMode=limit
+    }
+    const session: ChatSession = { accessMode, id: randomUUID(), workspace, conversation: randomUUID(), title, cwd, role: 'branch', parent, delegation: null, thread_id: thread, ended_at:null }
     chats.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,role,parent,delegation,thread_id,accessMode) VALUES(?,?,?,?,?,?,?,?,?,?)')
-      .run(session.id, workspace, session.conversation, cwd, title, 'branch', null, null, thread, accessMode)
+      .run(session.id, workspace, session.conversation, cwd, title, 'branch', parent, null, thread, accessMode)
     const target = chats.target(session), req = { ...request, target }
-    chats.store.append(req, 'session.opened', { title, cwd, role: 'branch', accessMode })
+    chats.store.append(req, 'session.opened', { title, cwd, role: 'branch', accessMode, ...(parent ? {assignmentSession:parent} : {}) })
     // Each prompt is its turn's id, as live turns use the uuid of the message that opened them.
     let turnId: string | undefined
     for (const event of historyEvents(messages, cwd)) {

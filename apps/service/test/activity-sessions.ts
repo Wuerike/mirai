@@ -1,0 +1,349 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test, { type TestContext } from 'node:test'
+import { command, tabKey, type Data, type Target, type WorkspaceTab } from '@mirai/contracts'
+import { dispatch, chatsFor } from '../src/commands'
+import { closeTerminals } from '../src/environment/terminal'
+import { candidates, impediment } from '../src/lifecycle/eligibility'
+import { adoptLegacyFolder } from '../src/lifecycle/removeActivityDisk'
+import { Claude } from '../src/providers/claude'
+import { initRestore } from '../src/sessions/restore'
+import { Store } from '../src/storage/database'
+import { recoverService } from '../src/server'
+
+const env={environmentId:'test'}
+async function fixture(t:TestContext,offline=false) {
+  const dir=mkdtempSync(join(tmpdir(),'mirai-sessions-'))
+  const open=t.mock.method(Claude.prototype,'open',async(id?:string)=>{
+    if(offline)throw Error('offline')
+    return id ?? randomUUID()
+  })
+  const sent:{thread:string;text:string}[]=[]
+  t.mock.method(Claude.prototype,'send',async(thread:string,{text}:{text:string})=>{sent.push({thread,text});return randomUUID()})
+  t.mock.method(Claude.prototype,'history',async()=>[])
+  t.mock.method(Claude.prototype,'commands',async()=>[])
+  const old=process.env.MIRAI_WORKSPACE_ROOT
+  process.env.MIRAI_WORKSPACE_ROOT=join(dir,'workspaces')
+  const db=join(dir,'mirai.sqlite'), store=new Store(db,env.environmentId),chats=chatsFor(store)
+  t.after(()=>{
+    chats.close();closeTerminals(store);store.close()
+    if(old===undefined)delete process.env.MIRAI_WORKSPACE_ROOT;else process.env.MIRAI_WORKSPACE_ROOT=old
+    rmSync(dir,{recursive:true,force:true})
+  })
+  const call=(action:string,target:Target,payload:Data={},id?:string)=>dispatch(store,command(action,target,payload,id))
+  const activity=await call('workspace.create',env,{title:'Investigação',selection:[]})
+  const scope=activity.target as Target,path=String(activity.path)
+  const create=async(payload:Data={})=>(await call('session.create',scope,payload)).target as Target
+  const tool=(target:Target,name:string,args:Data={})=>chats['tool'](chats.session(target),{kind:'tool',threadId:'test',requestId:'test',callId:randomUUID(),tool:name,args})
+  function checkout(state='Pronta') {
+    const tree=randomUUID(),project=randomUUID(),cwd=join(path,'worktrees',tree)
+    mkdirSync(cwd,{recursive:true})
+    store.sql.prepare('INSERT INTO projects VALUES(?,?,?,?)').run(project,'api',join(dir,project),'main')
+    store.sql.prepare('INSERT INTO inclusions VALUES(?,?,?,?)').run(scope.workspaceId!,project,'main',state)
+    store.sql.prepare('INSERT INTO worktrees(id,workspace_id,project_id,path,commit_id) VALUES(?,?,?,?,?)').run(tree,scope.workspaceId!,project,cwd,'abc')
+    return {tree,cwd}
+  }
+  return {store,chats,db,dir,scope,path,call,create,tool,checkout,open,sent}
+}
+
+test('atividade sem agente',async t=>{
+  const {store,call,scope,open}=await fixture(t,true)
+  assert.deepEqual(Object.keys(scope).sort(),['environmentId','workspaceId'])
+  assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM chat_sessions').get()?.n,0)
+  await call('files.create',scope,{path:'nota.txt'})
+  await call('files.save',scope,{path:'nota.txt',content:'offline'})
+  assert.equal((await call('files.read',scope,{path:'nota.txt'})).content,'offline')
+  assert.equal(open.mock.callCount(),0)
+  assert.deepEqual((await call('tabs.read',scope)).tabs,[])
+})
+
+test('navegacao e abas',async t=>{
+  const {call,db,scope,path,create}=await fixture(t)
+  const terminal=await call('terminal.create',scope),s=await create()
+  const subagent:WorkspaceTab={kind:'subagent',target:s,toolUseId:'task-call',name:'Revisão'}
+  const tabs:WorkspaceTab[]=[{kind:'file',target:scope,path:'file'},{kind:'terminal',target:scope,path,name:'shell',terminalId:String(terminal.id)},
+    {kind:'diff',target:scope,path,name:'diff'},{kind:'session',target:s},subagent]
+  await call('navigation.select',scope)
+  for(const tab of [...tabs,null]){
+    const selected=tab && tabKey(tab),{revision}=await call('tabs.read',scope)
+    await call('tabs.save',scope,{tabs:tab ? tabs : [],selected,revision})
+    const fresh=new Store(db,env.environmentId)
+    try {
+      assert.deepEqual((await dispatch(fresh,command('navigation.read',env))).target,scope)
+      assert.equal((await dispatch(fresh,command('tabs.read',scope))).selected,selected)
+    } finally {fresh.close()}
+  }
+  await call('session.end',s)
+  const {revision}=await call('tabs.read',scope)
+  await call('tabs.save',scope,{revision,tabs:[subagent],selected:tabKey(subagent)})
+  assert.deepEqual((await call('tabs.read',scope)).tabs,[subagent])
+})
+
+test('sessoes independentes na raiz',async t=>{
+  const {store,chats,call,scope,path,create,checkout}=await fixture(t)
+  const a=await create({accessMode:'read-only'}),{tree}=checkout()
+  assert.equal(chats.session(a).cwd,path);assert.equal(chats.session(a).accessMode,'read-only')
+  const requestId=randomUUID()
+  const b=(await call('session.create',scope,{},requestId)).target as Target,c=await create()
+  assert.deepEqual((await call('session.create',scope,{},requestId)).target,b)
+  for(const target of [a,b,c]){
+    assert.equal(chats.session(target).role,'independent');assert.equal(chats.session(target).parent,null)
+  }
+  assert.notEqual(b.sessionId,c.sessionId);assert.equal(chats.session(b).cwd,path);assert.equal(chats.session(c).cwd,path)
+  const other=(await call('workspace.create',env,{title:'outra',selection:[]})).target as Target
+  await assert.rejects(call('session.create',other,{worktreeId:tree}),/raiz da atividade/)
+  await assert.rejects(create({worktreeId:tree}),/raiz da atividade/)
+  await assert.rejects(call('session.create',{...scope,worktreeId:tree}),/raiz da atividade/)
+  assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM chat_sessions').get()?.n,3)
+  assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM write_reservations').get()?.n,0)
+})
+
+test('historico especifico',async t=>{
+  const {call,chats,store,scope,dir,create,tool,checkout}=await fixture(t)
+  const {tree,cwd:path}=checkout(),otherTree=checkout().tree,independent=await create()
+  const source=(await call('assignment.start',independent,{title:'Leitura',instruction:'ler',intent:'read',worktreeIds:[tree]})).target as Target
+  const thread=chats.session(source).thread_id!,turnId=randomUUID(),reply=randomUUID(),later=randomUUID()
+  const previous=process.env.CLAUDE_CONFIG_DIR
+  process.env.CLAUDE_CONFIG_DIR=join(dir,'claude-config')
+  t.after(()=>{if(previous===undefined)delete process.env.CLAUDE_CONFIG_DIR;else process.env.CLAUDE_CONFIG_DIR=previous})
+  const folder=join(process.env.CLAUDE_CONFIG_DIR,'projects',path.replace(/[^a-zA-Z0-9]/g,'-'))
+  mkdirSync(folder,{recursive:true})
+  const base={cwd:path,sessionId:thread,timestamp:new Date().toISOString(),isSidechain:false}
+  const transcript=[{...base,type:'user',uuid:turnId,parentUuid:null,message:{role:'user',content:'mensagem original'}},
+    {...base,type:'assistant',uuid:reply,parentUuid:turnId,message:{id:reply,role:'assistant',content:[{type:'text',text:'resposta'}]}},
+    {...base,type:'user',uuid:later,parentUuid:reply,message:{role:'user',content:'turno posterior'}}]
+  writeFileSync(join(folder,`${thread}.jsonl`),transcript.map(row=>JSON.stringify(row)).join('\n')+'\n')
+  const req=command('provider.event',{...source,turnId})
+  store.append(req,'turn.started',{});store.append(req,'turn.completed',{lastAssistantUuid:reply})
+  const laterReq=command('provider.event',{...source,turnId:later});store.append(laterReq,'turn.started',{});store.append(laterReq,'turn.completed',{})
+  const branch=(await call('chat.fork',source,{turnId})).target as Target
+  assert.notEqual(branch.sessionId,source.sessionId);assert.equal(chats.session(branch).role,'branch')
+  assert.deepEqual(store.events(0).filter(e=>e.target.sessionId===branch.sessionId && e.kind==='chat.message').map(e=>e.payload.text),['mensagem original'])
+  assert.equal(chats.session(branch).accessMode,chats.session(source).accessMode)
+  assert.equal(chats.session(branch).parent,source.sessionId)
+  store.sql.prepare('UPDATE chat_sessions SET parent=NULL WHERE id=?').run(branch.sessionId!)
+  initRestore(store);assert.equal(chats.session(branch).parent,source.sessionId)
+  await assert.rejects(tool(branch,'mirai_file',{operation:'list',worktreeId:otherTree}),/fora da atribuição/)
+  await assert.rejects(tool(branch,'mirai_file',{operation:'write',path:'x',content:'x'}),/Somente leitura/)
+  await call('assignment.promote',source)
+  await tool(branch,'mirai_file',{operation:'write',path:'x',content:'reservado'})
+  await tool(source,'mirai_result',{result:'feito'});await chats.deliveries.flush()
+  await assert.rejects(tool(branch,'mirai_file',{operation:'write',path:'x',content:'depois'}),/encerrada/)
+  const term=await call('terminal.create',source)
+  await assert.rejects(call('chat.adopt',scope,{terminalId:term.id}),/conversa do Claude/)
+  // The terminal observes the CLI by pid/argv. Use a fixture process and a real SDK transcript, without credentials.
+  const terminalThread=randomUUID(),cli=join(dir,'claude-fixture.cjs')
+  writeFileSync(cli,"process.stdin.once('data',()=>process.exit(0));process.stdin.resume()")
+  writeFileSync(join(folder,`${terminalThread}.jsonl`),JSON.stringify({...transcript[0],sessionId:terminalThread,message:{role:'user',content:'histórico do terminal'}})+'\n')
+  await call('terminal.write',scope,{id:term.id,input:`node '${cli}' --session-id ${terminalThread}\r`})
+  const terminalObserved=async(ended:boolean)=>{
+    for(let i=0;i<100;i++){
+      const {terminals}=await call('terminal.list',scope)
+      const seen=(terminals as {id:string;claude?:{sessionId?:string;endedAt?:number}}[]).find(x=>x.id===term.id)?.claude
+      if(seen?.sessionId===terminalThread && Boolean(seen.endedAt)===ended)return
+      await new Promise(resolve=>setTimeout(resolve,30))
+    }
+    assert.fail('O terminal não observou o processo da fixture')
+  }
+  await terminalObserved(false);await assert.rejects(call('chat.adopt',scope,{terminalId:term.id}),/claude_running/)
+  await call('terminal.write',scope,{id:term.id,input:'sair\r'});await terminalObserved(true)
+  const adopted=(await call('chat.adopt',scope,{terminalId:term.id})).target as Target
+  assert.equal(chats.session(adopted).thread_id,terminalThread)
+  assert.ok(store.events(0).some(e=>e.target.sessionId===adopted.sessionId && e.payload.text==='histórico do terminal'))
+  await call('session.end',adopted);assert.deepEqual((await call('chat.adopt',scope,{terminalId:term.id})).target,adopted)
+  assert.equal(chats.session(adopted).ended_at,null)
+})
+
+test('delegacao na origem',async t=>{
+  const {call,chats,store,scope,create,checkout,tool,sent}=await fixture(t)
+  const a=await create(),b=await create(),{tree,cwd}=checkout()
+  const task={title:'Revisão',instruction:'Confira os testes',intent:'edit',worktreeIds:[tree]}
+  const child=(await call('assignment.start',a,task)).target as Target
+  assert.equal(chats.session(child).parent,a.sessionId);assert.equal(chats.session(child).cwd,cwd)
+  const blocked=(await call('assignment.start',b,task)).target as Target
+  assert.ok(store.events(0).some(e=>e.kind==='assignment.conflict' && e.target.sessionId===blocked.sessionId))
+  assert.deepEqual(store.sql.prepare('SELECT job FROM write_reservations WHERE tree=?').all(tree).map(r=>r.job),[child.delegationId])
+  await call('session.setAccessMode',a,{accessMode:'read-only'})
+  assert.equal(chats.session(child).accessMode,'read-only')
+  await assert.rejects(call('session.setAccessMode',child,{accessMode:'full-access'}),/origem/)
+  await tool(child,'mirai_ask',{question:'Incluir integração?'})
+  await assert.rejects(tool(child,'mirai_result',{result:'prematuro'}),/pergunta pendente/)
+  assert.equal(store.sql.prepare('SELECT 1 FROM chat_deliveries WHERE id=?').get(child.delegationId!),undefined)
+  assert.deepEqual(JSON.parse(await tool(b,'mirai_questions')),[])
+  assert.equal(JSON.parse(await tool(a,'mirai_questions'))[0].delegationId,child.delegationId)
+  await assert.rejects(call('assignment.forward',b,{delegationId:child.delegationId,text:'Não'}),/outra sessão/)
+  const question=store.events(0).find(e=>e.kind==='chat.question')!
+  await call('chat.answer',child,{text:'Sim',requestId:question.payload.requestId})
+  await call('assignment.forward',a,{delegationId:child.delegationId,text:'Também verifique o SDK'})
+  assert.equal(sent.find(s=>s.text==='Também verifique o SDK')?.thread,chats.session(child).thread_id)
+  assert.deepEqual(JSON.parse(await tool(a,'mirai_questions')),[])
+  await call('tabs.save',scope,{revision:0,tabs:[{kind:'session',target:b}],selected:tabKey({kind:'session',target:b})})
+  await tool(child,'mirai_result',{result:'testes revisados'});await chats.deliveries.flush()
+  assert.deepEqual(store.events(0).filter(e=>e.kind==='chat.message' && e.payload.role==='result').map(e=>[e.target.sessionId,e.payload.text]),[[a.sessionId,'testes revisados']])
+  assert.deepEqual(sent.filter(s=>s.text.includes('testes revisados')).map(s=>s.thread),[chats.session(a).thread_id])
+  assert.equal((await call('tabs.read',scope)).selected,tabKey({kind:'session',target:b}))
+  assert.equal(store.sql.prepare('SELECT 1 FROM write_reservations WHERE job=?').get(child.delegationId!),undefined)
+  await call('session.end',child);await call('session.resume',child)
+  assert.equal(chats.session(child).parent,a.sessionId);assert.equal(chats.session(child).accessMode,'read-only')
+  await assert.rejects(tool(child,'mirai_file',{operation:'write',path:'x',content:'x'}),/encerrada/)
+  const rewind=t.mock.method(Claude.prototype,'rewindFiles',async()=>({canRewind:true}))
+  await assert.rejects(call('chat.rewind',child,{turnId:'tentativa',restoreFiles:true}),/histórico disponível para consulta/)
+  assert.equal(rewind.mock.callCount(),0)
+  // Recover the inconsistent state saved by older services: the answer is human history, not another agent turn.
+  const previousAnswers=sent.length
+  store.sql.prepare('INSERT INTO pending_questions VALUES(?,?,?)').run(child.conversationId!,JSON.stringify('legacy'),'[{"question":"Antiga?"}]')
+  await call('chat.answer',child,{requestId:'legacy',text:'Sim, antiga'})
+  assert.deepEqual(JSON.parse(await tool(a,'mirai_questions')),[]);assert.equal(sent.length,previousAnswers)
+  await call('session.end',child)
+})
+
+test('reset e conferencia',async t=>{
+  const {call,chats,create,store,tool,sent}=await fixture(t)
+  let a=await create();const b=await create()
+  const menu=(await call('chat.commands',a)).commands as {name:string;description:string}[]
+  assert.deepEqual(menu.filter(c=>c.description==='Reiniciar contexto desta sessão').map(c=>c.name).sort(),['clear','new'])
+  for (const text of ['/new','/clear']) {
+    await call('chat.send',a,{text:'mensagem anterior'})
+    const next=(await call('chat.send',a,{text})).target as Target
+    assert.equal(next.sessionId,a.sessionId);assert.notEqual(next.conversationId,a.conversationId);a=next
+    await assert.rejects(tool(a,'mirai_history'),/Autorize/)
+    await call('chat.allowHistory',a);assert.match(await tool(a,'mirai_history'),/mensagem anterior/)
+  }
+  const child=(await call('assignment.start',a,{title:'Conferir',instruction:'ler'})).target as Target
+  chats.deliveries.queue(child,a,'resultado')
+  store.sql.prepare("UPDATE chat_deliveries SET state='uncertain' WHERE id=?").run(child.delegationId!)
+  const decision={decision:'resend',delegationId:child.delegationId}
+  const next=(await call('chat.send',a,{text:'/new'})).target as Target
+  const sentBefore=sent.length
+  await assert.rejects(call('delivery.decide',a,{...decision,destination:a}),/conversa de origem mudou/)
+  assert.equal(sent.length,sentBefore)
+  await assert.rejects(call('delivery.decide',a,{...decision,destination:b}),/destino/)
+  await assert.rejects(call('delivery.decide',b,decision),/não pertence/)
+  await call('delivery.decide',a,{...decision,destination:next})
+  assert.deepEqual(store.events(0).findLast(e=>e.kind==='delivery.delivered')?.target,next)
+  assert.equal(sent.at(-1)?.thread,chats.session(next).thread_id)
+})
+
+test('pendencias de encerramento',async t=>{
+  const {call,chats,store,create}=await fixture(t)
+  const a=await create(),req=command('provider.event',{...a,turnId:randomUUID()})
+  const blocks=async(reason:RegExp)=>{await assert.rejects(call('session.end',a),reason);assert.equal(chats.session(a).ended_at,null)}
+  let release!:(thread:string)=>void
+  const opening=new Promise<string>(resolve=>{release=resolve})
+  t.mock.method(Claude.prototype,'open',()=>opening)
+  t.mock.method(Claude.prototype,'send',async()=>{store.append(req,'turn.started',{});return req.target.turnId})
+  const send=call('chat.send',a,{text:'começar'}),end=call('session.end',a)
+  release(randomUUID());await send;await assert.rejects(end,/turno/)
+  store.append(req,'turn.completed',{})
+  store.append(req,'chat.task',{taskId:'background',state:'running'});await blocks(/tarefa/)
+  store.append(req,'chat.task',{taskId:'background',state:'completed'})
+  for(const [kind,reason] of [['question',/pergunta/],['approval',/aprovação/]] as const){
+    const card={kind,requestId:randomUUID()};store.append(req,'chat.request',{...card,state:'pending'});await blocks(reason)
+    store.append(req,'chat.request',{...card,state:'answered'})
+  }
+  store.sql.prepare("INSERT INTO chat_queue VALUES('q',?,?,'op','esperar','[]',0,1,1)").run(a.sessionId!,a.conversationId!)
+  await blocks(/fila/);await call('chat.queue.remove',a,{id:'q'})
+  const child=(await call('assignment.start',a,{title:'Testes',instruction:'ler'})).target as Target
+  await blocks(/atribuição pendente: Testes/)
+  store.append(req,'turn.completed',{});await call('assignment.end',child)
+  chats.deliveries.queue(child,a,'resultado')
+  for(const state of ['queued','sending','uncertain']){
+    store.sql.prepare('UPDATE chat_deliveries SET state=? WHERE id=?').run(state,child.delegationId!);await blocks(/entrega/)
+  }
+  await call('delivery.decide',a,{decision:'received',delegationId:child.delegationId});await call('session.end',a)
+
+  const origin=await create(),job=(await call('assignment.start',origin,{title:'Entrega concorrente',instruction:'ler'})).target as Target
+  let sending!:()=>void,ack!:(id:string)=>void
+  const started=new Promise<void>(resolve=>{sending=resolve}),confirmed=new Promise<string>(resolve=>{ack=resolve})
+  const destinations:string[]=[]
+  t.mock.method(Claude.prototype,'send',async(thread:string)=>{destinations.push(thread);sending();return confirmed})
+  await chats['tool'](chats.session(job),{tool:'mirai_result',args:{result:'fim'},kind:'tool',threadId:'test',requestId:'result',callId:'result'})
+  await started
+  const closing=call('session.end',origin)
+  assert.equal(chats.session(origin).ended_at,null)
+  assert.equal(store.sql.prepare('SELECT state FROM chat_deliveries WHERE id=?').get(job.delegationId!)?.state,'sending')
+  // The provider ack completes the delivery; only then may closure take the same session lock.
+  const destination=chats.session(origin).thread_id;ack(randomUUID());await closing
+  assert.deepEqual(destinations,[destination]);assert.equal(store.sql.prepare('SELECT state FROM chat_deliveries WHERE id=?').get(job.delegationId!)?.state,'delivered')
+})
+
+test('encerrar e retomar',async t=>{
+  const {call,scope,store,create,chats,db,open}=await fixture(t)
+  const close=t.mock.method(Claude.prototype,'close'),a=await create(),other=await create()
+  await call('chat.send',a,{text:'persistir'});const thread=chats.session(a).thread_id
+  await call('session.rename',a,{title:'Diagnóstico'});await call('session.end',other)
+  const file:WorkspaceTab={kind:'file',target:scope,path:'nota'},session:WorkspaceTab={kind:'session',target:a}
+  const terminal=await call('terminal.create',scope)
+  await call('tabs.save',scope,{revision:0,tabs:[file,session],selected:tabKey(session)})
+  await call('navigation.select',scope);const id=randomUUID();await call('session.end',a,{},id)
+  assert.equal(close.mock.callCount(),1);await assert.rejects(call('chat.send',a,{text:'não enviar'}),/encerrada/)
+  assert.equal((await call('tabs.read',scope)).selected,tabKey(file));assert.deepEqual((await call('navigation.read',env)).target,scope)
+  assert.equal((await call('terminal.list',scope)).terminals instanceof Array,true);await call('terminal.read',scope,{id:terminal.id})
+  assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM chat_sessions WHERE ended_at IS NULL').get()?.n,0)
+  await assert.rejects(call('tabs.save',scope,{revision:2,tabs:[session],selected:tabKey(session)}),/indisponível/)
+  const newSession=await create();assert.deepEqual((await call('session.resume',a)).target,a)
+  await call('session.end',a,{},id);assert.equal(chats.session(a).title,'Diagnóstico');assert.equal(chats.session(a).thread_id,thread)
+  assert.equal(chats.session(newSession).thread_id,null);assert.ok(store.events(0).some(e=>e.kind==='chat.message' && e.target.sessionId===a.sessionId && e.payload.text==='persistir'))
+  await call('session.end',newSession);await call('session.end',a);closeTerminals(store);chats.close()
+  const restarted=new Store(db,env.environmentId),opens=open.mock.callCount()
+  try {
+    await recoverService(restarted);assert.equal(open.mock.callCount(),opens)
+    const prompts:Data[][]=[]
+    t.mock.method(Claude.prototype,'send',async function(this:Claude,sessionId:string,content:{text:string}){
+      prompts.push(JSON.parse(content.text))
+      this['emit']({kind:'item',threadId:sessionId,item:{kind:'text',itemId:'summary',text:'Resumo',streaming:false,at:0}})
+      this['emit']({kind:'completed',threadId:sessionId,status:'completed',durationMs:0,at:1})
+      return 'summary'
+    })
+    const {token}=await dispatch(restarted,command('archive.preview',scope))
+    await dispatch(restarted,command('memory.generate',scope,{authorized:true,token}))
+    assert.equal(open.mock.callCount(),opens+1)
+    assert.equal(prompts.length,1);assert.ok(prompts[0].some(row=>row.conversa===a.conversationId && row.texto==='persistir'))
+    assert.equal(restarted.sql.prepare('SELECT COUNT(*) AS n FROM chat_sessions WHERE ended_at IS NULL').get()?.n,0)
+  } finally {chatsFor(restarted).close();restarted.close()}
+})
+
+test('migracao e protecoes',async t=>{
+  const {store,scope,path,call,create,checkout,chats}=await fixture(t)
+  const a=await create({accessMode:'read-only'}),{cwd}=checkout(),child=(await call('assignment.start',a,{title:'Teste',instruction:'ler'})).target as Target
+  await call('chat.send',a,{text:'mensagem legada'});const thread=chats.session(a).thread_id
+  const sql=store.sql
+  sql.exec(`UPDATE chat_sessions SET role='principal' WHERE role='independent';
+    CREATE UNIQUE INDEX principal_per_workspace ON chat_sessions(workspace) WHERE role='principal';
+    DROP TABLE navigation; CREATE TABLE navigation(singleton INTEGER PRIMARY KEY,session_id TEXT REFERENCES chat_sessions(id));
+    DELETE FROM workspace_ownership; ALTER TABLE chat_sessions DROP COLUMN ended_at`)
+  sql.prepare('INSERT INTO navigation VALUES(1,?)').run(a.sessionId!)
+  sql.prepare("UPDATE events SET target=? WHERE kind='workspace.created'").run(JSON.stringify(a))
+  sql.prepare(`UPDATE events SET payload=json_set(payload,'$.role','principal','$.title','Principal') WHERE kind='session.opened' AND json_extract(target,'$.sessionId')=?`).run(a.sessionId!)
+  chats.deliveries.queue(child,a,'pendente')
+  for(let i=0;i<2;i++){
+    initRestore(store)
+    assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM chat_sessions').get()?.n,2)
+    assert.equal(chats.session(a).thread_id,thread);assert.equal(chats.session(a).accessMode,'read-only')
+    assert.ok(store.events(0).some(e=>e.kind==='chat.message' && e.target.conversationId===a.conversationId && e.payload.text==='mensagem legada'))
+  }
+  assert.equal(chats.session(a).role,'independent');assert.equal(chats.session(a).cwd,path)
+  assert.deepEqual(JSON.parse(String(sql.prepare('SELECT target FROM chat_deliveries').get()?.target)),a)
+  assert.equal(chats.session(child).parent,a.sessionId);assert.deepEqual((await call('navigation.read',env)).target,scope)
+  await create();assert.equal((await call('tabs.read',scope)).selected,tabKey({kind:'session',target:a}))
+  adoptLegacyFolder(store,scope.workspaceId!);sql.exec('DELETE FROM workspace_ownership')
+  sql.prepare("UPDATE events SET target=? WHERE kind='workspace.created'").run(JSON.stringify(scope))
+  assert.throws(()=>adoptLegacyFolder(store,scope.workspaceId!),/Origem/)
+  // Databases from the repo-scoped preview can already contain an independent session in this checkout.
+  const repo=await create();sql.prepare('UPDATE chat_sessions SET cwd=? WHERE id=?').run(cwd,repo.sessionId!)
+  const item=candidates(store,scope)[0]
+  const term=await call('terminal.create',repo,{command:'git status',intent:'review'})
+  assert.match(String(impediment(store,item)),/Sessão em uso/);await call('session.end',repo)
+  assert.equal(impediment(store,item),'Terminal em uso')
+  const checkoutTarget={...scope,projectId:item.projectId,worktreeId:item.id}
+  const removal=await call('worktree.remove',checkoutTarget,{confirmed:true})
+  assert.deepEqual((removal.items as Data[]).map(row=>({...row})),[{id:item.id,state:'preserved',reason:'Terminal em uso'}])
+  assert.equal((await call('terminal.read',repo,{id:term.id})).review,'git status')
+  const req=command('provider.event',{...a,turnId:randomUUID()});store.append(req,'turn.started',{})
+  assert.match(String(impediment(store,item)),/Tarefa em uso/)
+  store.append(req,'turn.completed',{});await chats.deliveries.flush();await call('assignment.end',child);await call('session.end',a)
+  assert.throws(()=>chats.session(a),/encerrada/)
+})

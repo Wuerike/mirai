@@ -83,7 +83,7 @@ function FullAccessDialog({ close, confirm }: { close: () => void; confirm: () =
 
 /**
  * The session's access mode, changed from the next tool call on. "Acesso total" asks first; an additional session
- * cannot go above its principal's mode (`limit`).
+ * cannot go above its source session's mode (`limit`).
  */
 function ModePicker({ session, limit, disabled }: { session: Session; limit?: AccessMode; disabled: boolean }) {
   const [open, setOpen] = useState(false)
@@ -111,7 +111,7 @@ function ModePicker({ session, limit, disabled }: { session: Session; limit?: Ac
       {accessModes.map(mode => {
         const above = !!limit && accessModes.indexOf(mode) > accessModes.indexOf(limit)
         return <button key={mode} type="button" role="option" aria-selected={mode === current} disabled={above} onClick={() => choose(mode)}>
-          <span><strong>{modeLabels[mode]}</strong>{above && <small>Limitado pelo modo da principal</small>}</span>{mode === current && <Icon name="check"/>}
+          <span><strong>{modeLabels[mode]}</strong>{above && <small>Limitado pelo modo da sessão de origem</small>}</span>{mode === current && <Icon name="check"/>}
         </button>
       })}
     </div>}
@@ -124,7 +124,7 @@ function ModePicker({ session, limit, disabled }: { session: Session; limit?: Ac
  * The message field: Enter sends, Shift+Enter breaks the line, the draft survives per conversation.
  * While a turn runs and the field is empty, "Parar" takes the place of "Enviar".
  */
-export function Composer({ session, limit, connected, available }: { session: Session; limit?: AccessMode; connected: boolean; available: boolean }) {
+export function Composer({ session, limit, connected, available, onResume }: { session: Session; limit?: AccessMode; connected: boolean; available: boolean; onResume:()=>void }) {
   const conversation = session.target.conversationId ?? session.key
   const [draft, setDraft] = useState(() => localStorage.getItem(draftKey(conversation)) ?? '')
   const [error, setError] = useState('')
@@ -155,6 +155,7 @@ export function Composer({ session, limit, connected, available }: { session: Se
     if (draft) el.style.height = `${el.scrollHeight}px`
   }, [draft])
   const text = draft.trim()
+  const resume=text==='/resume'
   const stopping = session.running && !text && !images.length
 
   function attach(files: File[]) {
@@ -179,6 +180,7 @@ export function Composer({ session, limit, connected, available }: { session: Se
 
   async function send(event?: FormEvent) {
     event?.preventDefault()
+    if(resume && connected){setDraft('');onResume();return}
     if ((!text && !images.length) || !connected || !available) return
     const sent = images
     setError(''); setRefused([]); setDraft(''); setImages([])
@@ -212,11 +214,11 @@ export function Composer({ session, limit, connected, available }: { session: Se
     {error && <p className="composer-error" role="alert">{error}</p>}
     <div className="composer-bar">
       <ModelPicker session={session} disabled={!connected}/>
-      <ModePicker session={session} limit={limit} disabled={!connected}/>
+      <ModePicker session={session} limit={limit} disabled={!connected || !available}/>
       {session.context && <ContextRing context={session.context}/>}
       {stopping ? <button type="button" className="composer-stop" aria-label="Parar" title="Parar" disabled={!connected} onClick={() => void stop()}><span/></button>
         : <button type="submit" className="composer-send" aria-label="Enviar" title="Enviar"
-          disabled={!connected || !available || (!text && !images.length)}><Icon name="send"/></button>}
+           disabled={!connected || (!available && !resume) || (!text && !images.length)}><Icon name="send"/></button>}
     </div>
   </form>
 }
