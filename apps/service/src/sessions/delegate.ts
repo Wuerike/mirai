@@ -225,7 +225,7 @@ export class Chats {
     const target = { ...this.target(session), ...(event.turnId ? {turnId: event.turnId} : {}) }
     const req = command('provider.event', target)
     if (event.kind === 'item') this.recordItem(session, req, event.item, event.output)
-    if (event.kind === 'started') this.store.append(req, 'turn.started', { at: event.at })
+    if (event.kind === 'started') this.store.append(req, 'turn.started', { at: event.at, ...(event.initiator ? { initiator: event.initiator } : {}) })
     if (event.kind === 'completed') {
       this.requests.expire({ sessionId: session.id })
       const { status, at, durationMs, usage, contextWindow, resetsAt, lastAssistantUuid, text } = event

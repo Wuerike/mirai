@@ -156,10 +156,17 @@ export function createTranslator(_cwd: string) {
     })
   }
 
-  /** Closes open blocks and running tools of the turn. */
+  /** Whether an item belongs to a subagent still running in the background, nested or not. */
+  const detached = (parent?: string) => {
+    for (let id = parent; id; id = tools.get(id)?.parentId)
+      if ([...tasks.values()].some(t => t.toolUseId === id && t.background && t.state === 'running')) return true
+    return false
+  }
+
+  /** Closes open blocks and running tools of the turn; a background subagent's go on. */
   function end(toolState: ToolState): TimelineEvent[] {
-    const out = [...open.keys()].flatMap(itemId => finish(itemId))
-    for (const tool of tools.values()) if (tool.state === 'running') {
+    const out = [...open.entries()].filter(([, o]) => !detached(o.item.parentId)).flatMap(([itemId]) => finish(itemId))
+    for (const tool of tools.values()) if (tool.state === 'running' && !detached(tool.parentId)) {
       const item = { ...tool, state: toolState }
       tools.set(tool.itemId, item)
       out.push({ kind: 'item', item })

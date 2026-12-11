@@ -10,7 +10,7 @@ import type { Answer, Ask, Question } from '../sessions/requests'
 
 export type ProviderEvent = { threadId: string; turnId?: string } & (
   | Exclude<TimelineEvent, { kind: 'prompt' }>
-  | { kind: 'started'; at: number }
+  | { kind: 'started'; at: number; initiator?: 'agent' }
   | { kind: 'tool'; requestId: string; callId: string; tool: string; args: Data }
   | { kind: 'disconnected'; text: string }
   | { kind: 'compacted' })
@@ -30,10 +30,12 @@ function questionsOf(input: Record<string, unknown>): Question[] {
       ...(typeof o.description === 'string' ? { description: o.description } : {}) })) }))
 }
 
+const taskEvents=new Set(['task_started','task_progress','task_updated','task_notification'])
+
 export type ClaudeTransport = {query:typeof query;getSessionMessages:typeof getSessionMessages;getSessionInfo:typeof getSessionInfo}
 export class Claude {
   private thread=''
-  private active?: {id:string; ids:Set<string>; steers:Set<string>; accepted:()=>void; reject:(err:Error)=>void}
+  private active?: {id:string; ids:Set<string>; steers:Set<string>; agent?:boolean; accepted:()=>void; reject:(err:Error)=>void}
   private stream=new PassThrough({objectMode:true})
   private process?: Query
   private closed=false
@@ -115,8 +117,25 @@ export class Claude {
     return this.thread
   }
 
-  private forward(events:TimelineEvent[],turnId:string) {
-    for (const e of events) if (e.kind!=='prompt') this.emit({...e,threadId:this.thread,turnId})
+  /** A subagent's items and tasks go without a turn: they belong to the turn of the call that launched it, which may have ended. */
+  private forward(events:TimelineEvent[],turnId?:string) {
+    for (const e of events) if (e.kind!=='prompt') {
+      const own=turnId && e.kind!=='task' && !(e.kind==='item' && e.item.parentId) ? {turnId} : {}
+      this.emit({...e,threadId:this.thread,...own})
+    }
+  }
+
+  private tick(id:string) {
+    this.ticker=setInterval(()=>this.forward(this.translator.flush(Date.now()),id),100)
+    this.ticker.unref()
+  }
+
+  /** A turn Claude Code starts by itself, such as its answer to a finished background subagent. It runs like any other: the queue waits. */
+  private agentTurn() {
+    const id=randomUUID()
+    this.emit({kind:'started',threadId:this.thread,turnId:id,at:Date.now(),initiator:'agent'})
+    this.active={id,ids:new Set(),steers:new Set(),agent:true,accepted:()=>{},reject:()=>{}}
+    this.tick(id)
   }
 
   private async consume(process:Query) {
@@ -124,9 +143,15 @@ export class Claude {
       for await(const event of process) {
         if(this.closed || event.session_id!==this.thread) continue
         if(event.type==='system' && event.subtype==='compact_boundary') this.emit({kind:'compacted',threadId:this.thread})
+        // Subagents (a background one also after its turn ended) are kept apart from the turn's own flow.
+        if(('parent_tool_use_id' in event && event.parent_tool_use_id) || (event.type==='system' && taskEvents.has(event.subtype))) {
+          this.forward(this.translator.message(event))
+          continue
+        }
+        if(!this.active && (event.type==='assistant' || event.type==='stream_event' || event.type==='user' || (event.type==='system' && event.subtype==='init'))) this.agentTurn()
         const turn=this.active
         if(!turn) continue
-        if('user_message_uuid' in event && event.user_message_uuid && !turn.ids.has(event.user_message_uuid)) continue
+        if(!turn.agent && 'user_message_uuid' in event && event.user_message_uuid && !turn.ids.has(event.user_message_uuid)) continue
         if((event.type==='user' && event.uuid===turn.id) || event.type==='assistant' || event.type==='stream_event') turn.accepted()
         if(event.type==='user' && event.uuid) turn.steers.delete(event.uuid)
         // A steer Claude Code has not taken yet aborts this run and starts another one for it: the turn goes on.
@@ -169,8 +194,7 @@ export class Claude {
     this.emit({kind:'started',threadId:thread,turnId:id,at:Date.now()})
     return new Promise((resolve,reject)=>{
       this.active={id,ids:new Set([id]),steers:new Set(),reject,accepted:()=>resolve(id)}
-      this.ticker=setInterval(()=>this.forward(this.translator.flush(Date.now()),id),100)
-      this.ticker.unref()
+      this.tick(id)
       this.stream.write(message)
     })
   }
