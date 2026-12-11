@@ -2,7 +2,11 @@ import { useEffect, useState } from 'react'
 import { sessionAccessMode, type AccessMode, command, type DesktopApi, type Event, isRecord, type Target } from '@mirai/contracts'
 
 declare global { interface Window { mirai?: DesktopApi } }
-export interface Session { accessMode:AccessMode; assignment?:{goal:string;intent:string;state:string;names:string[]};conflict?:Event;authorization?:Event; key: string; target: Target; title: string; role: string; messages: Event[]; question?: Event; status?: string; cwd?: string; previous?: boolean; historyAllowed?: boolean; failure?: string }
+export interface QueueItem { id: string; text: string; attachments: unknown[] }
+export interface Session { accessMode:AccessMode; assignment?:{goal:string;intent:string;state:string;names:string[]};conflict?:Event;authorization?:Event; key: string; target: Target; title: string; role: string; question?: Event;
+  /** Conversation events the timeline projects: chat.*, turn.* and queue.updated. */
+  events: Event[]; queue: { items: QueueItem[]; paused: boolean }; pendingRequests: Event[]; running: boolean
+  model?: string; context?: { used: number; window?: number }; status?: string; cwd?: string; previous?: boolean; historyAllowed?: boolean; failure?: string }
 export function sessionKey(target: Target) {
   return JSON.stringify([target.environmentId, target.workspaceId ?? '', target.sessionId ?? ''])
 }
@@ -15,13 +19,19 @@ export function projectSessions(events: Event[]): Session[] {
       const previous = sessions.get(key)
       sessions.set(key, { key, target: event.target, title: String(event.payload.title ?? event.target.sessionId),
         accessMode:sessionAccessMode(event.payload.accessMode,event.payload.role==='additional'?'workspace-write':'read-only'),
-        cwd: String(event.payload.cwd ?? ''), role: String(event.payload.role ?? 'additional'), messages: previous?.messages ?? [] })
+        cwd: String(event.payload.cwd ?? ''), role: String(event.payload.role ?? 'additional'), events: previous?.events ?? [],
+        queue: previous?.queue ?? { items: [], paused: false }, pendingRequests: previous?.pendingRequests ?? [], running: previous?.running ?? false,
+        model: typeof event.payload.model === 'string' ? event.payload.model : previous?.model, context: previous?.context })
     }
     const session = sessions.get(key)
     if (!session) continue
     if (event.kind === 'session.reset') {
       session.target = event.target
-      session.messages = []
+      session.events = []
+      session.queue = { items: [], paused: false }
+      session.pendingRequests = []
+      session.running = false
+      session.context = undefined
       session.question = undefined
       session.status = undefined
       session.previous = true
@@ -47,7 +57,20 @@ export function projectSessions(events: Event[]): Session[] {
       session.status = undefined
       session.failure = undefined
     }
-    if (event.kind === 'chat.message') session.messages.push(event)
+    const p = event.payload
+    if (event.kind.startsWith('chat.') || event.kind.startsWith('turn.') || event.kind === 'queue.updated') session.events.push(event)
+    if (event.kind === 'queue.updated') session.queue = { paused: p.paused === true, items: Array.isArray(p.items) ? p.items.filter(isRecord)
+      .map(i => ({ id: String(i.id), text: String(i.text ?? ''), attachments: Array.isArray(i.attachments) ? i.attachments : [] })) : [] }
+    if (event.kind === 'chat.request') session.pendingRequests = [...session.pendingRequests.filter(r => r.payload.requestId !== p.requestId),
+      ...p.state === 'pending' ? [event] : []]
+    if (event.kind === 'chat.model' && typeof p.model === 'string') session.model = p.model
+    if (event.kind === 'turn.started') session.running = true
+    if (event.kind === 'turn.completed') {
+      session.running = false
+      const usage = isRecord(p.usage) ? p.usage : undefined
+      if (typeof usage?.contextTokens === 'number')
+        session.context = { used: usage.contextTokens, ...typeof p.contextWindow === 'number' ? { window: p.contextWindow } : {} }
+    }
     if (event.kind === 'chat.question') session.question = event
     if (event.kind === 'chat.answered' && event.payload.requestId === session.question?.payload.requestId) session.question = undefined
     if (event.kind === 'turn.started') session.status = 'Em andamento'

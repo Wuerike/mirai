@@ -47,9 +47,10 @@ export function Conversation({ session, connected, archived, previousMessages, o
   const [busy, setBusy] = useState(false)
   const history = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
+  const messages = session.events.filter(e => e.kind === 'chat.message')
   useLayoutEffect(() => {
-    if (session.messages.length && history.current && follow.current) history.current.scrollTop = history.current.scrollHeight
-  }, [session.messages.length])
+    if (messages.length && history.current && follow.current) history.current.scrollTop = history.current.scrollHeight
+  }, [messages.length])
   const job=session.assignment
   const effectiveMode=job && (job.state!=='active' || job.intent!=='edit') ? 'read-only' : session.accessMode
   const available=!job || job.state==='active' || (job.intent==='read' && job.state==='blocked')
@@ -82,7 +83,7 @@ export function Conversation({ session, connected, archived, previousMessages, o
       <button type="button" disabled={!connected || busy} onClick={()=>void sessionAction('chat.allowHistory')}>Permitir leitura das conversas anteriores</button>
     </div>}
     <section className="messages" aria-label="Mensagens" role="log">
-      {session.messages.length ? session.messages.map(event => <article key={event.sequence} className={event.payload.role === 'user' ? 'user-message' : 'agent-message'}>
+      {messages.length ? messages.map(event => <article key={event.sequence} className={event.payload.role === 'user' ? 'user-message' : 'agent-message'}>
         <strong>{event.payload.role === 'user' ? 'Você' : event.payload.role === 'result' ? 'Resultado da adicional' : 'Claude Code'}</strong>
         {event.payload.role==='user' ? <div>{String(event.payload.text ?? '')}</div> : <Markdown languages={languages} runCommand={runCommand} onFile={openFile} text={String(event.payload.text ?? '')}/>}</article>) : !failure && <div className="chat-start"><span className="chat-symbol"><Icon name="chat"/></span><h3>Nenhuma mensagem nesta conversa.</h3></div>}
       {failure && <ConnectionError failure={failure} error={error} busy={busy} connected={connected} reconnect={()=>void sessionAction('chat.reconnect')}/>}
