@@ -31,8 +31,8 @@ comandos e turnos em andamento antes de confirmar.
 3. Em **Nova atividade**, escolha o ambiente, dê um nome à tarefa e selecione
    os repositórios que quer usar.
 4. A atividade abre sem sessões. Para conversar, clique em **+ Nova sessão**
-   na barra esquerda. O clique abre na raiz; a seta permite escolher um repo
-   pronto. Sessões no mesmo repo trabalham nos mesmos arquivos.
+   na barra esquerda. Cada nova sessão começa na raiz da atividade e compartilha
+   os arquivos dela com as demais.
 5. Use **+** na faixa de abas para abrir uma sessão existente, arquivo ou terminal.
    Fechar a aba de um terminal mantém o processo em execução. Para encerrá-lo,
    use o explorador da atividade.
@@ -60,7 +60,7 @@ visível. O trabalho de um subagente aparece recuado sob a linha "Delegando".
 - **Delegar**: peça a uma sessão independente que delegue uma tarefa. Você pode
   responder na sessão delegada. O resultado volta à sessão que pediu a tarefa.
 - **Encerrar e retomar**: fechar a aba mantém a conversa na barra esquerda.
-  Em **Ações da sessão**, você pode renomeá-la ou encerrá-la. Resolva primeiro
+  Ao lado do nome da sessão, use o lápis para renomear ou o quadrado para encerrar. Resolva primeiro
   as pendências indicadas. Use `/resume` em outro chat da atividade para retomar
   uma sessão encerrada. `/new` e `/clear` reiniciam o contexto na mesma sessão.
 - **Aprovações**: quando o agente quer usar uma ferramenta fora do modo da

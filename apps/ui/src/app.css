@@ -87,10 +87,25 @@ code, pre { font-family: var(--mono); }
 .nav-entry-name,.nav-entry small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-entry small { grid-column: 1; font-size: 11.5px; color: #858b93; }
 .nav-entry .nav-count { grid-column: 2; grid-row: 1 / span 2; color: var(--accent); }
-.nav-sessions { display: grid; gap: 1px; margin: 2px 0 6px 19px; padding-left: 7px; border-left: 1px solid var(--line); }
+.nav-sessions { display: grid; grid-template-columns: minmax(0,1fr); gap: 1px; margin: 2px 0 6px 19px; padding-left: 7px; border-left: 1px solid var(--line); }
 .sidebar-panel nav .nav-session { display: grid; grid-template-columns: 15px minmax(0,1fr); column-gap: 8px; align-items: center; min-height: 28px; padding: 4px 8px; font-size: 13px; }
 .nav-session .icon { width: 15px; height: 15px; }
 .nav-session-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; border-radius: 6px; }
+.session-row:has([aria-current=page]) { background: var(--selected); }
+.session-row:has(.nav-session):hover:not(:has([aria-current=page])) { background: var(--hover); }
+.sidebar-panel nav .session-row .nav-session { min-width: 0; background: transparent; }
+.session-row-tools,.session-rename { display: flex; align-items: center; }
+.session-row-tools { padding-inline-end: 3px; opacity: 0; }
+.session-row:is(:hover,:focus-within,:has([aria-current=page])) .session-row-tools { opacity: 1; }
+@media (hover: none) { .session-row-tools { opacity: 1; } }
+.sidebar-panel nav .session-icon { justify-content: center; flex: none; width: 25px; height: 25px; min-height: 0; padding: 3px; }
+.session-icon .icon,.create-session .icon { width: 15px; height: 15px; }
+.sidebar-panel nav .end-session:hover .icon { color: var(--error); }
+.session-rename { grid-column: 1 / -1; gap: 3px; padding-inline: 5px 3px; }
+.session-rename input { flex: 1; min-height: 28px; padding: 3px 6px; }
+.session-row > [role=alert],.new-session > [role=alert] { grid-column: 1 / -1; padding: 4px 8px; font-size: 12px; }
+.sidebar-panel nav .create-session { width: auto; min-height: 28px; padding: 4px 8px; font-size: 13px; white-space: nowrap; }
 .nav-status { grid-column: 2; font-size: 11.5px; line-height: 1.3; color: var(--muted); }
 .nav-status.attention,.sidebar-panel nav .nav-attention { color: #e6c17a; }
 .sidebar-panel nav .nav-attention { min-height: 28px; font-size: 12.5px; }
@@ -127,7 +142,6 @@ button[type=submit]:hover:not(:disabled) { background: #c0e7d0; }
 .empty-state h2,.management h2 { font-size: 26px; line-height: 1.2; letter-spacing: -.035em; font-weight: 600; }
 .management { width: min(100%,1080px); margin: 0 auto; padding: clamp(24px,4vw,60px); }
 .management form { display: grid; gap: 16px; margin: 24px 0; }
-.activity-session-fields { display: grid; gap: 12px; width: min(100%, 320px); }
 .management form h3 { font-size: 17px; }
 fieldset { min-width: 0; margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: 6px; }
 legend { color: var(--muted); padding: 0 5px; font-size: 12px; }
@@ -142,6 +156,8 @@ legend { color: var(--muted); padding: 0 5px; font-size: 12px; }
 .workspace-projects form { display: grid; gap: 8px; }
 .workspace-projects form button { border-color: var(--line); width: fit-content; }
 .project-identity { display: flex; gap: 8px; align-items: center; }
+.project-identity > div { min-width: 0; }
+.project-identity strong { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .project-identity .icon { color: var(--accent); }
 .project-identity code { display: block; font-size: 12px; color: var(--muted); }
 .checkout-state { display: inline-block; margin: 6px 0; font-size: 12px; color: #b8c9bd; }
@@ -575,7 +591,3 @@ a.project-tag:hover { background: #26362d; }
 .past-timeline { display: grid; padding: 12px 0; border-top: 1px solid var(--line); }
 .past-timeline .timeline-row { position: static; }
 .history-scroll > .chat-start { margin: auto; }
-.session-buttons {display:flex;align-items:center}
-.session-buttons .nav-session {flex:1}
-.session-actions {padding:.25rem .75rem;flex:none}
-.session-actions summary {cursor:pointer}

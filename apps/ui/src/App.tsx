@@ -16,7 +16,7 @@ import { AssignmentPanel, SessionLink } from './delegations/AssignmentPanel'
 import { ArchivePanel } from './lifecycle/ArchivePanel'
 import { Icon } from './Icon'
 import { SessionDefaultsContext, readSessionDefaults } from './sessions/defaults'
-import { NewSession, SessionActions } from './sessions/SessionActions'
+import { NewSession, SessionRow } from './sessions/SessionActions'
 import { SettingsDetail, SettingsList, settingsTitle, type SettingsPage } from './settings/Settings'
 import { SidebarResizer, useSidebarWidth } from './SidebarResizer'
 import './app.css'
@@ -90,6 +90,7 @@ export function App() {
   const scopeConnected=currentEnv?.connected
   const environmentId=scope?.environmentId,workspaceId=scope?.workspaceId
   const lastEnd=currentEnv?.events.findLast(e=>e.kind==='session.ended' && e.target.workspaceId===workspaceId)?.sequence
+  const projectRevision=currentEnv?.events.findLast(e=>e.target.workspaceId===workspaceId && e.kind.startsWith('worktree.'))?.sequence ?? 0
   // biome-ignore lint/correctness/useExhaustiveDependencies: ending a session changes the persisted strip even in another window.
   useEffect(()=>{
     if(environmentId && workspaceId && scopeConnected)void update({environmentId,workspaceId})
@@ -141,7 +142,8 @@ export function App() {
         <span className="nav-activity-title">{a.title}
           {a.archived && a.expiresAt && <small>Excluir em <time dateTime={new Date(a.expiresAt).toISOString()}>{new Date(a.expiresAt).toLocaleDateString('pt-BR')}</time></small>}</span></button>
       {open && <div className="nav-sessions">
-        {visibleSessions.map(session=><SessionLink key={session.key} session={session} current={session.key===showSession} open={()=>navigate(session.target)}/>)}
+        {visibleSessions.map(session=><SessionRow key={session.key} session={session} archived={a.archived} connected={!!scopeConnected}>
+          <SessionLink session={session} current={session.key===showSession} open={()=>navigate(session.target)}/></SessionRow>)}
         {reviews.filter(event=>stripKey(event.target)===stripKey(a.target)).map(event=><button type="button" className="nav-attention" key={event.operationId} onClick={()=>openReview(event)}>Conferir entrega · {sessions.find(s=>s.key===sessionKey(event.target))?.title}</button>)}
         {!a.archived && <NewSession target={a.target} connected={!!scopeConnected} onOpen={target=>{focusComposer.current=sessionKey(target);navigate(target)}}/>}
       </div>}
@@ -221,7 +223,6 @@ export function App() {
       </section> : activeDocument ? (activeDocument.kind === 'file' ? <FileView key={JSON.stringify(activeDocument)} file={activeDocument}/> :
         <Tools key={JSON.stringify(activeDocument)} item={activeDocument} onChat={target=>navigate(target)}/>) : noTab ? null : current ? <>
          {currentEnv?.connected === false && <p role="status">Serviço desconectado</p>}
-         {!activity?.archived && <SessionActions key={'actions-'+current.key} session={current}/>}
         {current.assignment && <AssignmentPanel archived={activity?.archived} key={current.key} session={current} onOpen={navigate}/>}
          {current.role==='independent' && visibleSessions.filter(s=>s.assignment?.parentId===current.target.sessionId && s.conflict)
           .map(s=><AssignmentPanel archived={activity?.archived} key={s.key} session={s} onOpen={navigate} own={false}/>)}
@@ -239,8 +240,7 @@ export function App() {
     {exploring && <aside id="workspace-explorer" aria-label="Explorador da atividade" className="explorer" hidden={!explorerVisible}>
       <header className="explorer-heading"><Icon name="panel"/><strong>Explorador</strong><button type="button" aria-label="Recolher explorador" className="icon-button" onClick={toggleExplorer}><Icon name="close"/></button></header>
       <div className="explorer-content">
-        <WorkspaceProjects key={sessionKey(activity.target)} activity={activity} onOpen={openTab}
-          revision={currentEnv?.events.findLast(e=>e.target.workspaceId===activity.id && e.kind.startsWith('worktree.'))?.sequence ?? 0}/>
+        <WorkspaceProjects key={sessionKey(activity.target)} activity={activity} revision={projectRevision} onOpen={openTab}/>
         <Terminals key={'terminals-'+sessionKey(activity.target)} target={activity.target} open={openTab} close={key=>void update(activity.target,{close:key})}/>
         <ArchivePanel key={'archive-'+sessionKey(activity.target)} activity={activity}
           revision={currentEnv?.events.findLast(e=>e.target.workspaceId===activity.id && e.kind==='memory.updated')?.sequence ?? 0}/>

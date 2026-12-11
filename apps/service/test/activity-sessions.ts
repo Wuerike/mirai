@@ -77,20 +77,21 @@ test('navegacao e abas',async t=>{
   }
 })
 
-test('sessoes independentes e checkout',async t=>{
+test('sessoes independentes na raiz',async t=>{
   const {store,chats,call,scope,path,create,checkout}=await fixture(t)
-  const a=await create({accessMode:'read-only'}),{tree,cwd}=checkout()
+  const a=await create({accessMode:'read-only'}),{tree}=checkout()
   assert.equal(chats.session(a).cwd,path);assert.equal(chats.session(a).accessMode,'read-only')
-  const requestId=randomUUID(),repo={worktreeId:tree}
-  const b=(await call('session.create',scope,repo,requestId)).target as Target,c=await create(repo)
-  assert.deepEqual((await call('session.create',scope,repo,requestId)).target,b)
+  const requestId=randomUUID()
+  const b=(await call('session.create',scope,{},requestId)).target as Target,c=await create()
+  assert.deepEqual((await call('session.create',scope,{},requestId)).target,b)
   for(const target of [a,b,c]){
     assert.equal(chats.session(target).role,'independent');assert.equal(chats.session(target).parent,null)
   }
-  assert.notEqual(b.sessionId,c.sessionId);assert.equal(chats.session(b).cwd,cwd);assert.equal(chats.session(c).cwd,cwd)
+  assert.notEqual(b.sessionId,c.sessionId);assert.equal(chats.session(b).cwd,path);assert.equal(chats.session(c).cwd,path)
   const other=(await call('workspace.create',env,{title:'outra',selection:[]})).target as Target
-  await assert.rejects(call('session.create',other,repo),/Worktree/)
-  await assert.rejects(create({worktreeId:checkout('Preparando').tree}),/Worktree/)
+  await assert.rejects(call('session.create',other,{worktreeId:tree}),/raiz da atividade/)
+  await assert.rejects(create({worktreeId:tree}),/raiz da atividade/)
+  await assert.rejects(call('session.create',{...scope,worktreeId:tree}),/raiz da atividade/)
   assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM chat_sessions').get()?.n,3)
   assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM write_reservations').get()?.n,0)
 })
@@ -302,7 +303,7 @@ test('encerrar e retomar',async t=>{
 
 test('migracao e protecoes',async t=>{
   const {store,scope,path,call,create,checkout,chats}=await fixture(t)
-  const a=await create({accessMode:'read-only'}),{tree}=checkout(),child=(await call('assignment.start',a,{title:'Teste',instruction:'ler'})).target as Target
+  const a=await create({accessMode:'read-only'}),{cwd}=checkout(),child=(await call('assignment.start',a,{title:'Teste',instruction:'ler'})).target as Target
   await call('chat.send',a,{text:'mensagem legada'});const thread=chats.session(a).thread_id
   const sql=store.sql
   sql.exec(`UPDATE chat_sessions SET role='principal' WHERE role='independent';
@@ -326,7 +327,9 @@ test('migracao e protecoes',async t=>{
   adoptLegacyFolder(store,scope.workspaceId!);sql.exec('DELETE FROM workspace_ownership')
   sql.prepare("UPDATE events SET target=? WHERE kind='workspace.created'").run(JSON.stringify(scope))
   assert.throws(()=>adoptLegacyFolder(store,scope.workspaceId!),/Origem/)
-  const repo=await create({worktreeId:tree});const item=candidates(store,scope)[0]
+  // Databases from the repo-scoped preview can already contain an independent session in this checkout.
+  const repo=await create();sql.prepare('UPDATE chat_sessions SET cwd=? WHERE id=?').run(cwd,repo.sessionId!)
+  const item=candidates(store,scope)[0]
   const term=await call('terminal.create',repo,{command:'git status',intent:'review'})
   assert.match(String(impediment(store,item)),/Sessão em uso/);await call('session.end',repo)
   assert.equal(impediment(store,item),'Terminal em uso')

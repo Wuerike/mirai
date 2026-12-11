@@ -37,7 +37,7 @@ function ProjectRow({target,project,onOpen,archived}:{archived?:boolean;target:T
   }
   return <li aria-label={project.name}>
     <div className="project-identity"><Icon name="branch"/><div>
-    <strong>{project.name}</strong><code> · {project.reference}</code></div></div>
+    <strong title={project.name}>{project.name}</strong><code> · {project.reference}</code></div></div>
     <span className="checkout-state">{waiting ? 'Aguarda escolha' : project.state==='pending' ? 'Preparando' : project.state}</span>
     {!archived && waiting && <><code>{project.localCommit}</code>
       <button type="button" disabled={busy} onClick={()=>void act('worktree.useLocal')}>Usar commit local</button></>}

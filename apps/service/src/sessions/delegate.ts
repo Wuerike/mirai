@@ -150,11 +150,10 @@ export class Chats {
       const workspace=textField(request.target.workspaceId,'Atividade')
       const row=this.store.sql.prepare('SELECT path FROM workspaces WHERE id=? AND ready=1').get(workspace)
       if(!row || archived(this.store,workspace))throw Error('Atividade indisponível')
-      const {worktreeId}=request.payload
-      const tree=worktreeId===undefined ? undefined : readyTrees(this,workspace).find(t=>t.id===worktreeId)
-      if(worktreeId!==undefined && !tree?.path)throw Error('Worktree indisponível nesta atividade')
+      if(request.payload.worktreeId!==undefined || request.payload.projectId!==undefined || request.target.worktreeId || request.target.projectId)
+        throw Error('Novas sessões independentes começam na raiz da atividade')
       const count=this.store.sql.prepare("SELECT COUNT(*) AS n FROM chat_sessions WHERE workspace=? AND role='independent'").get(workspace)!
-      return this.create(request,tree?.path ?? String(row.path),'Sessão '+(Number(count.n)+1),workspace)
+      return this.create(request,String(row.path),'Sessão '+(Number(count.n)+1),workspace)
     })
   }
 

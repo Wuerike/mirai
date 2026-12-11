@@ -10,7 +10,7 @@ export function SessionLink({session,current,open}:{session:Session;current:bool
   const pending=session.pendingRequests
   const waiting=pending.some(r=>r.payload.kind==='approval') ? 'Aprovação pendente' : pending.length || session.question ? 'Pergunta pendente' : undefined
   const status=waiting ?? (job && (labels[job.state] ?? job.state))
-  return <button type="button" className="nav-session" aria-current={current ? 'page' : undefined} onClick={open}>
+  return <button type="button" className="nav-session" title={session.title} aria-current={current ? 'page' : undefined} onClick={open}>
     <Icon name={session.role==='branch' ? 'branchFrom' : 'chat'}/><span className="nav-session-title">{session.title}</span>
     {status && <small className={waiting || job?.state==='blocked' ? 'nav-status attention' : 'nav-status'}>{status}</small>}
   </button>

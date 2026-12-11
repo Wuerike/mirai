@@ -1,59 +1,53 @@
 import { command, type Target } from '@mirai/contracts'
-import { useContext, useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../Icon'
 import type { Session } from '../navigation'
-import type { WorkspaceProject } from '../worktrees/ProjectRow'
 import { SessionDefaultsContext } from './defaults'
 
 export function NewSession({target,connected,onOpen}:{target:Target;connected:boolean;onOpen:(target:Target)=>void}) {
   const {accessMode}=useContext(SessionDefaultsContext)
-  const [repos,setRepos]=useState<WorkspaceProject[]>()
   const [busy,setBusy]=useState(false),[error,setError]=useState('')
   const retry=useRef<{key:string;id:string}>(undefined)
-  async function create(worktreeId?:string) {
+  async function create() {
     setBusy(true);setError('')
-    const key=JSON.stringify([target.workspaceId,worktreeId,accessMode])
+    const key=JSON.stringify([target.workspaceId,accessMode])
     if(retry.current?.key!==key)retry.current={key,id:crypto.randomUUID()}
     try {
-      const {target:session}=await window.mirai!.command(command('session.create',target,{accessMode,...(worktreeId ? {worktreeId} : {})},retry.current.id))
-      retry.current=undefined;setRepos(undefined);onOpen(session as Target)
+      const {target:session}=await window.mirai!.command(command('session.create',target,{accessMode},retry.current.id))
+      retry.current=undefined;onOpen(session as Target)
     } catch(err){setError(String(err))} finally {setBusy(false)}
   }
-  async function chooseRepo() {
-    if(repos){setRepos(undefined);return}
-    setBusy(true);setError('')
-    try {
-      const result=await window.mirai!.command(command('workspace.projects',target))
-      setRepos((result.projects as WorkspaceProject[]).filter(project=>project.state==='Pronta'))
-    } catch(err){setError(String(err))} finally {setBusy(false)}
-  }
-  return <div className="new-session"><div className="session-buttons">
-    <button type="button" className="nav-session" disabled={busy || !connected} onClick={()=>void create()}><Icon name="add"/>Nova sessão</button>
-    <button type="button" className="icon-button" disabled={busy || !connected} aria-label="Escolher repo para a nova sessão" aria-expanded={!!repos} onClick={()=>void chooseRepo()}><Icon name="chevron"/></button>
-  </div>{repos && <section aria-label="Repositórios da atividade">{repos.length ? repos.map(repo=>
-    <button type="button" className="nav-session" key={repo.worktreeId} disabled={busy || !connected} onClick={()=>void create(repo.worktreeId)}>{repo.name}</button>) : <small>Nenhum repo pronto.</small>}</section>}
+  return <div className="new-session">
+    <button type="button" className="create-session" disabled={busy || !connected} onClick={()=>void create()}><Icon name="add"/><span>Nova sessão</span></button>
   {error && <p role="alert">{error}</p>}</div>
 }
 
-export function SessionActions({session}:{session:Session}) {
+export function SessionRow({session,archived,connected,children}:{session:Session;archived?:boolean;connected:boolean;children:ReactNode}) {
   const [edit,setEdit]=useState(false),[title,setTitle]=useState(session.title)
   const [busy,setBusy]=useState(false),[error,setError]=useState('')
+  const input=useRef<HTMLInputElement>(null),pencil=useRef<HTMLButtonElement>(null)
+  useEffect(()=>{if(edit)input.current?.select()},[edit])
+  function finishEdit(){setEdit(false);requestAnimationFrame(()=>pencil.current?.focus())}
   async function act(action:'session.rename'|'session.end') {
     setBusy(true);setError('')
     try {
       await window.mirai!.command(command(action,session.target,action==='session.rename'?{title}:{}))
-      setEdit(false)
+      if(action==='session.rename')finishEdit()
     } catch(err){setError(String(err))} finally {setBusy(false)}
   }
-  return <details className="session-actions"><summary>Ações da sessão</summary>
-    {edit ? <form onSubmit={e=>{e.preventDefault();void act('session.rename')}}>
-      <label>Nome da sessão<input value={title} onChange={e=>setTitle(e.target.value)} required/></label>
-      <button type="submit" disabled={busy || !title.trim()}>Salvar nome</button>
-      <button type="button" onClick={()=>setEdit(false)}>Cancelar</button></form> :
-      <button type="button" onClick={()=>{setTitle(session.title);setEdit(true)}}>Renomear sessão</button>}
-    <button type="button" disabled={busy} onClick={()=>void act('session.end')}>Encerrar sessão</button>
+  return <div className="session-row">{edit ? <form className="session-rename" onSubmit={e=>{e.preventDefault();void act('session.rename')}}>
+      <input ref={input} aria-label="Nome da sessão" value={title} onChange={e=>setTitle(e.target.value)} required
+        onKeyDown={e=>{if(e.key==='Escape')finishEdit()}}/>
+      <button className="session-icon" type="submit" disabled={busy || !connected || !title.trim()} aria-label="Salvar nome" title="Salvar nome"><Icon name="check"/></button>
+      <button className="session-icon" type="button" onClick={finishEdit} aria-label="Cancelar" title="Cancelar"><Icon name="close"/></button></form> : <>
+      {children}{!archived && <div className="session-row-tools">
+        <button ref={pencil} type="button" className="session-icon" onClick={()=>{setError('');setTitle(session.title);setEdit(true)}} disabled={busy || !connected}
+          aria-label={`Renomear sessão ${session.title}`} title="Renomear sessão"><Icon name="edit"/></button>
+        <button type="button" className="session-icon end-session" disabled={busy || !connected} onClick={()=>void act('session.end')}
+          aria-label={`Encerrar sessão ${session.title}`} title="Encerrar sessão"><Icon name="stop"/></button>
+      </div>}</>}
     {error && <p role="alert">{error}</p>}
-  </details>
+  </div>
 }
 
 export function ResumeSession({sessions,open,close}:{sessions:Session[];open:(target:Target)=>void;close:()=>void}) {
