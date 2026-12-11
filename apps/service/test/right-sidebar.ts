@@ -7,11 +7,13 @@ import { join, relative } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { command, copyName, fileNameError, parseStatus, changedCount, tabKey, type Data, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { ancestors, clipboardPaths, projectRows, searchFiles, selectRows, sortEntries, treeKey, type Cache } from '../../ui/src/explorer/tree'
-import { checkState, checkSummary, checksDot, checksRefresh, clampExplorerWidth, decorations, mentionText, menuItems, prStateLabel,
-  readView, retarget, sortChecks, undoCreatedFile, UndoStack, writeView } from '../../ui/src/explorer/rules'
+import { badgeText, checkState, checkSummary, checksDot, checksRefresh, clampExplorerWidth, decorations, mentionText, menuItems, prStateLabel,
+  readExplorerWidth, readView, retarget, saveExplorerWidth, sortChecks, undoCreatedFile, UndoStack, writeView } from '../../ui/src/explorer/rules'
+import { createdFile, createdFolder, duplicated, moved, renamed, type Call } from '../../ui/src/explorer/operations'
+import { tabTitle } from '../../ui/src/tabs/WorkspaceTabs'
 import { chatsFor, dispatch } from '../src/commands'
 import { closeTerminals } from '../src/environment/terminal'
-import { platform } from '../src/environment/native'
+import { platform, trashPaths } from '../src/environment/native'
 import { closeWatchers, sweepWatchers, watchLimit } from '../src/files/watch'
 import { Store } from '../src/storage/database'
 
@@ -24,7 +26,7 @@ async function fixture(t: TestContext) {
   process.env.MIRAI_WORKSPACE_ROOT = join(dir, 'workspaces')
   const store = new Store(join(dir, 'mirai.sqlite'), env.environmentId), chats = chatsFor(store)
   const trashed: string[][] = [], revealed: string[] = []
-  t.mock.method(platform, 'trash', async (paths: string[]) => { trashed.push(paths); for (const p of paths) rmSync(p, { recursive: true, force: true }) })
+  t.mock.method(platform, 'trash', async (paths: string[]) => { trashed.push(paths); for (const p of paths) rmSync(p, { recursive: true, force: true }); return { count: paths.length } })
   t.mock.method(platform, 'reveal', async (path: string) => { revealed.push(path) })
   t.after(() => {
     closeWatchers(store); chats.close(); closeTerminals(store); store.close()
@@ -631,4 +633,180 @@ test('ações novas recusam caminhos fora da área', async t => {
   }
   assert.ok(existsSync(join(f.dir, 'mirai.sqlite')))
   assert.deepEqual(f.trashed, [])
+})
+
+/* ---------- Verifier findings ---------- */
+
+test('renomear só a caixa não sobrescreve outro arquivo', async t => {
+  const f = await fixture(t)
+  writeFileSync(join(f.root, 'readme.md'), 'minúsculo'); writeFileSync(join(f.root, 'README.md'), 'maiúsculo')
+  await assert.rejects(f.call('files.rename', f.scope, { path: 'readme.md', name: 'README.md' }), /Já existe um item com esse nome/)
+  assert.equal(readFileSync(join(f.root, 'README.md'), 'utf8'), 'maiúsculo')
+  assert.equal(readFileSync(join(f.root, 'readme.md'), 'utf8'), 'minúsculo')
+  writeFileSync(join(f.root, 'nota.md'), 'x')
+  assert.deepEqual(await f.call('files.rename', f.scope, { path: 'nota.md', name: 'Nota.md' }), { path: 'Nota.md' })
+  assert.equal(readFileSync(join(f.root, 'Nota.md'), 'utf8'), 'x')
+})
+
+test('stage e descartar tratam o caminho como nome, não padrão', async t => {
+  const f = await fixture(t)
+  const { target, cwd } = f.checkout({ 'a.md': '1\n', 'b.md': '1\n', '[ab].md': '1\n' })
+  for (const name of ['a.md', 'b.md', '[ab].md']) writeFileSync(join(cwd, name), '2\n')
+  const staged = await f.call('git.stage', target, { paths: ['[ab].md'] })
+  assert.deepEqual((staged.staged as { path: string }[]).map(c => c.path), ['[ab].md'])
+  await f.call('git.unstage', target, { paths: ['[ab].md'] })
+  await f.call('git.discard', target, { paths: ['[ab].md'] })
+  assert.equal(readFileSync(join(cwd, '[ab].md'), 'utf8'), '1\n')
+  assert.equal(readFileSync(join(cwd, 'a.md'), 'utf8'), '2\n')
+  assert.equal(readFileSync(join(cwd, 'b.md'), 'utf8'), '2\n')
+})
+
+test('files.watch recriado devolve todas as pastas a um cursor adiantado', async t => {
+  const f = await fixture(t)
+  mkdirSync(join(f.root, 'notas'))
+  const first = await f.call('files.watch', f.scope, { watcherId: 'w3', dirs: ['', 'notas'], cursor: 0 }) as { cursor: number }
+  writeFileSync(join(f.root, 'notas', 'a.md'), ''); await sleep(100)
+  const seen = await f.call('files.watch', f.scope, { watcherId: 'w3', dirs: ['', 'notas'], cursor: first.cursor }) as { cursor: number }
+  assert.ok(seen.cursor > 0)
+  sweepWatchers(f.store, Date.now() + 10_001)
+  const again = await f.call('files.watch', f.scope, { watcherId: 'w3', dirs: ['', 'notas'], cursor: seen.cursor }) as { changed: string[]; cursor: number }
+  assert.deepEqual(again.changed.sort(), ['', 'notas'])
+  writeFileSync(join(f.root, 'notas', 'b.md', ), '')
+  let changed: string[] = []
+  for (let i = 0; i < 40 && !changed.length; i++) {
+    await sleep(50)
+    changed = (await f.call('files.watch', f.scope, { watcherId: 'w3', dirs: ['', 'notas'], cursor: again.cursor }) as { changed: string[] }).changed
+  }
+  assert.deepEqual(changed, ['notas'])
+})
+
+test('mover uma pasta com uma subpasta selecionada move a pasta inteira', async t => {
+  const f = await fixture(t)
+  mkdirSync(join(f.root, 'a/b'), { recursive: true }); writeFileSync(join(f.root, 'a/b/x.md'), ''); mkdirSync(join(f.root, 'destino'))
+  assert.deepEqual(await f.call('files.move', f.scope, { paths: ['a', 'a/b'], to: 'destino' }), { paths: ['destino/a'] })
+  assert.ok(existsSync(join(f.root, 'destino/a/b/x.md')))
+})
+
+test('lixeira real para no primeiro item que falha e informa os movidos', async t => {
+  const f = await fixture(t)
+  t.mock.method(platform, 'trash', trashPaths)
+  const bin = join(f.dir, 'bin'); mkdirSync(bin)
+  writeFileSync(join(bin, 'gio'), '#!/bin/sh\ncase "$3" in *falha*) echo "Erro ao mover: $3" >&2; exit 1;; esac\nrm -rf "$3"\n', { mode: 0o755 })
+  const path = process.env.PATH
+  process.env.PATH = `${bin}:${path}`
+  t.after(() => { process.env.PATH = path })
+  for (const name of ['a.md', 'falha.md', 'c.md']) writeFileSync(join(f.root, name), '')
+  const result = await f.call('files.trash', f.scope, { paths: ['a.md', 'falha.md', 'c.md'] })
+  assert.deepEqual(result.trashed, ['a.md'])
+  assert.equal(result.failed, 'falha.md')
+  assert.match(String(result.error), /Não foi possível mover para a lixeira: Erro ao mover/)
+  assert.ok(!existsSync(join(f.root, 'a.md')))
+  assert.ok(existsSync(join(f.root, 'falha.md')) && existsSync(join(f.root, 'c.md')))
+  await assert.rejects(f.call('files.trash', f.scope, { paths: ['falha.md'] }), /Não foi possível mover para a lixeira/)
+  process.env.PATH = join(f.dir, 'vazio')
+  await assert.rejects(f.call('files.trash', f.scope, { paths: ['c.md'] }), /A lixeira do sistema não está disponível \(gio\)/)
+  assert.ok(existsSync(join(f.root, 'c.md')))
+})
+
+test('desfazer e refazer as operações da árvore no serviço', async t => {
+  const f = await fixture(t)
+  const call: Call = (action, payload = {}) => f.call(action, f.scope, payload)
+  const tabs: string[] = []
+  const follow = (a: string, b: string) => tabs.push(`${a}->${b}`)
+  // Novo arquivo: desfaz vazio, recusa alterado.
+  await call('files.create', { path: 'n.md' })
+  const created = createdFile(call, 'n.md')
+  await created.undo(); assert.ok(!existsSync(join(f.root, 'n.md')))
+  await created.redo(); assert.ok(existsSync(join(f.root, 'n.md')))
+  writeFileSync(join(f.root, 'n.md'), 'texto')
+  await assert.rejects(created.undo(), /O arquivo mudou depois de criado; desfazer foi cancelado/)
+  // Nova pasta: desfaz vazia, recusa com conteúdo.
+  await call('files.mkdir', { path: 'p' })
+  const folder = createdFolder(call, 'p')
+  await folder.undo(); assert.ok(!existsSync(join(f.root, 'p')))
+  await folder.redo(); writeFileSync(join(f.root, 'p', 'x'), '')
+  await assert.rejects(folder.undo(), /A pasta mudou depois de criada; desfazer foi cancelado/)
+  // Duplicar: desfaz a cópia igual, recusa a cópia alterada.
+  writeFileSync(join(f.root, 'o.md'), 'orig')
+  const copy = String((await call('files.duplicate', { path: 'o.md' })).path)
+  const dup = duplicated(call, 'o.md', copy)
+  await dup.undo(); assert.ok(!existsSync(join(f.root, copy)))
+  await dup.redo(); writeFileSync(join(f.root, 'o copy.md'), 'mexi')
+  await assert.rejects(dup.undo(), /A cópia mudou depois de criada; desfazer foi cancelado/)
+  // Renomear: volta o nome e as abas.
+  writeFileSync(join(f.root, 'r.md'), 'r')
+  await call('files.rename', { path: 'r.md', name: 's.md' })
+  const ren = renamed(call, 'r.md', 's.md', follow)
+  await ren.undo(); assert.ok(existsSync(join(f.root, 'r.md')) && !existsSync(join(f.root, 's.md')))
+  await ren.redo(); assert.ok(existsSync(join(f.root, 's.md')))
+  assert.deepEqual(tabs.splice(0), ['s.md->r.md', 'r.md->s.md'])
+  // Mover: volta cada item à pasta de origem.
+  mkdirSync(join(f.root, 'de')); mkdirSync(join(f.root, 'para')); writeFileSync(join(f.root, 'de', 'm.md'), '')
+  const dest = (await call('files.move', { paths: ['de/m.md', 's.md'], to: 'para' })).paths as string[]
+  const mv = moved(call, ['de/m.md', 's.md'], dest, 'para', follow)
+  await mv.undo()
+  assert.ok(existsSync(join(f.root, 'de', 'm.md')) && existsSync(join(f.root, 's.md')))
+  await mv.redo()
+  assert.ok(existsSync(join(f.root, 'para', 'm.md')) && existsSync(join(f.root, 'para', 's.md')))
+  assert.deepEqual(tabs, ['para/m.md->de/m.md', 'para/s.md->s.md', 'de/m.md->para/m.md', 's.md->para/s.md'])
+})
+
+test('limite da lista recursiva só com o arquivo 5.001', async t => {
+  const f = await fixture(t)
+  mkdirSync(join(f.root, 'muitos')); mkdirSync(join(f.root, 'vazia'))
+  for (let i = 0; i < 5000; i++) writeFileSync(join(f.root, 'muitos', `f${i}`), '')
+  const exact = await f.call('files.list', f.scope, { path: '', recursive: true }) as { files: string[]; truncated: boolean }
+  assert.equal(exact.files.length, 5000); assert.equal(exact.truncated, false)
+  writeFileSync(join(f.root, 'vazia', 'mais'), '')
+  const over = await f.call('files.list', f.scope, { path: '', recursive: true }) as { files: string[]; truncated: boolean }
+  assert.equal(over.files.length, 5000); assert.equal(over.truncated, true)
+})
+
+test('push e commit que falham devolvem a última linha do git e não mudam nada', async t => {
+  const f = await fixture(t)
+  const { target, cwd } = f.checkout({ 'a.md': '1\n' })
+  await assert.rejects(f.call('git.push', target), /^Error: Não foi possível fazer push: .+/)
+  writeFileSync(join(cwd, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\necho "lint falhou em a.md" >&2\nexit 1\n', { mode: 0o755 })
+  writeFileSync(join(cwd, 'a.md'), '2\n'); gitIn(cwd, 'add', 'a.md')
+  const head = gitIn(cwd, 'rev-parse', 'HEAD')
+  await assert.rejects(f.call('git.commit', target, { message: 'x' }), /^Error: Não foi possível criar o commit: lint falhou em a.md$/)
+  assert.equal(gitIn(cwd, 'rev-parse', 'HEAD'), head)
+  assert.deepEqual((await f.call('git.status', target)).staged, [{ path: 'a.md', letter: 'M' }])
+})
+
+test('files.watch observa as 256 primeiras pastas e mantém o watcher com menos de 10 s', async t => {
+  const f = await fixture(t)
+  const dirs = Array.from({ length: watchLimit + 1 }, (_, i) => `d${i}`)
+  for (const d of dirs) mkdirSync(join(f.root, d))
+  const first = await f.call('files.watch', f.scope, { watcherId: 'w4', dirs, cursor: 0 }) as { cursor: number }
+  sweepWatchers(f.store, Date.now() + 9_000)
+  writeFileSync(join(f.root, `d${watchLimit}`, 'x'), ''); writeFileSync(join(f.root, 'd0', 'x'), '')
+  let changed: string[] = []
+  for (let i = 0; i < 40 && !changed.length; i++) {
+    await sleep(50)
+    changed = (await f.call('files.watch', f.scope, { watcherId: 'w4', dirs, cursor: first.cursor }) as { changed: string[] }).changed
+  }
+  assert.deepEqual(changed, ['d0'])
+})
+
+test('largura salva e número do ícone', () => {
+  const data = new Map<string, string>()
+  const storage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => { data.set(k, v) } }
+  assert.equal(readExplorerWidth(storage), 300)
+  assert.equal(saveExplorerWidth(storage, 1000), 560)
+  assert.equal(readExplorerWidth(storage), 560)
+  saveExplorerWidth(storage, 333.4)
+  assert.equal(readExplorerWidth(storage), 333)
+  assert.equal(badgeText(0), undefined); assert.equal(badgeText(1), '1'); assert.equal(badgeText(99), '99'); assert.equal(badgeText(100), '99+')
+})
+
+test('aba diff sem arquivo mostra a worktree inteira', async t => {
+  const f = await fixture(t)
+  const { target, cwd } = f.checkout({ 'a.md': '1\n' })
+  writeFileSync(join(cwd, 'a.md'), '2\n'); writeFileSync(join(cwd, 'novo.md'), 'n\n')
+  const whole = await f.call('worktree.diff', target)
+  assert.match(String(whole.working), /^\+2$/m); assert.match(String(whole.working), /^\+n$/m)
+  assert.equal(whole.diff, undefined)
+  assert.equal(tabTitle({ kind: 'diff', target, name: 'api', path: cwd }, []), 'Diff · api')
+  assert.equal(tabTitle({ kind: 'diff', target, name: 'api', path: cwd, file: 'src/a.ts' }, []), 'Diff · a.ts')
 })

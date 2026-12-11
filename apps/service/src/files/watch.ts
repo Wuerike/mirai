@@ -63,6 +63,8 @@ export async function watchFiles(store: Store, {target, payload}: Command, now =
       current.folders.set(dir, handle)
     } catch { /* The tree shows the folder's read error; watching it again waits for the next poll. */ }
   }
+  // A cursor ahead of this watcher means it was created again (idle sweep, service restart): every folder is news.
+  if (cursor > current.sequence) return { changed: [...current.folders.keys()], cursor: current.sequence, watching: current.folders.size, reset: true }
   const changed = [...current.changed].filter(([, seq]) => seq > cursor).map(([dir]) => dir)
   for (const [dir, seq] of current.changed) if (seq <= cursor) current.changed.delete(dir)
   return { changed, cursor: current.sequence, watching: current.folders.size }

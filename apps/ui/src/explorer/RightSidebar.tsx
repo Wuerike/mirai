@@ -9,7 +9,7 @@ import type { Activity } from '../workspaces/WorkspaceForm'
 import { Changes, ProjectChangesList } from './Changes'
 import { Checks, ProjectChecksList, type PullInfo } from './Checks'
 import { FileTree, type TreeControls, type TreeHost } from './FileTree'
-import { checksDot, checksRefresh, decorations, readView, scopeKey, writeView, type SavedView } from './rules'
+import { badgeText, checksDot, checksRefresh, decorations, readView, scopeKey, writeView, type SavedView } from './rules'
 
 export type ExplorerTab = SavedView['tab']
 export type StatusEntry = { status?: Status; error?: string }
@@ -119,7 +119,7 @@ export function RightSidebar({ activity, revision, host, activeFile, close, onMa
             event.preventDefault(); save(v => ({ ...v, tab: tabs[next].id })); tabRefs.current[next]?.focus()
           }}>
           <Icon name={tab.icon}/>
-          {tab.id === 'changes' && changed > 0 && <span className="explorer-badge">{changed > 99 ? '99+' : changed}</span>}
+          {tab.id === 'changes' && badgeText(changed) && <span className="explorer-badge">{badgeText(changed)}</span>}
           {tab.id === 'checks' && dot && <span className={`explorer-dot ${dot}`} aria-hidden="true"/>}
         </button>)}
       </div>

@@ -67,17 +67,19 @@ async function accessFile(store: Store, {action, target, payload}: Command,sessi
   if (action === 'files.list' && payload.recursive === true) {
     // The first 5.000 files, breadth first, without .git, node_modules and the activity's worktrees: the "@" menu and the explorer's search.
     const files: string[] = [], pending = [{dir: full, rel: path}]
+    // Truncated only when a 5.001st file exists, not when the walk merely has folders left.
     let truncated = false
-    for (let next = pending.shift(); next; next = pending.shift()) {
-      if (files.length >= 5000) { truncated = true; break }
+    walk: for (let next = pending.shift(); next; next = pending.shift()) {
       for (const e of await readdir(next.dir, {withFileTypes: true}).catch(() => [])) {
         const rel = next.rel ? `${next.rel}/${e.name}` : e.name
         if (reserved(e.name, rel.split('/').length - 1) || e.name === 'node_modules') continue
         if (e.isDirectory()) pending.push({dir: join(next.dir, e.name), rel})
-        else if (e.isFile()) files.push(rel)
+        else if (e.isFile()) {
+          if (files.length === 5000) { truncated = true; break walk }
+          files.push(rel)
+        }
       }
     }
-    if (files.length > 5000) { files.length = 5000; truncated = true }
     return {files, path: full, truncated}
   }
   if (action === 'files.list') {

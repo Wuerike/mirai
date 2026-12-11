@@ -26,6 +26,16 @@ export const scopeKey = (scope: Scope) => scope.kind === 'project' ? scope.proje
 
 export const explorerWidth = { min: 240, max: 560, initial: 300 }
 export const clampExplorerWidth = (value: number) => Math.round(Math.min(explorerWidth.max, Math.max(explorerWidth.min, value)))
+const widthKey = 'mirai.explorer.width'
+/** The saved width of the right panel, or the default one. */
+export const readExplorerWidth = (storage: Pick<Storage, 'getItem'>) => clampExplorerWidth(Number(storage.getItem(widthKey)) || explorerWidth.initial)
+export function saveExplorerWidth(storage: Pick<Storage, 'setItem'>, value: number) {
+  const width = clampExplorerWidth(value)
+  storage.setItem(widthKey, String(width))
+  return width
+}
+/** The number on the Alterações icon: none at zero, "99+" above 99. */
+export const badgeText = (count: number) => count <= 0 ? undefined : count > 99 ? '99+' : String(count)
 
 /* ---------- Context menu ---------- */
 

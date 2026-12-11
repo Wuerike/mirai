@@ -9,7 +9,8 @@ import type { Store } from '../storage/database'
 /** Runs git in a checkout; a failure carries the last line git printed, which names what went wrong. */
 export function git(cwd: string, args: string[], { network = false, action = 'executar o git' } = {}) {
   return new Promise<string>((resolve, reject) => {
-    execFile(nativeTools().git, ['-c', 'core.quotepath=off', ...args], {
+    // Paths from the window are names, never patterns: `[ab].md` is that file, not a.md and b.md.
+    execFile(nativeTools().git, ['-c', 'core.quotepath=off', '--literal-pathspecs', ...args], {
       cwd, encoding: 'utf8', timeout: network ? 120_000 : 30_000, maxBuffer: 16 * 1024 * 1024,
       env: { GIT_SSH_COMMAND: 'ssh -o BatchMode=yes', ...process.env, GIT_TERMINAL_PROMPT: '0' },
     }, (error, stdout, stderr) => {
@@ -52,7 +53,10 @@ export async function checkoutGit(store: Store, { action, target, payload }: Com
     if (tracked.length) await git(path, ['restore', '--worktree', '--', ...tracked], { action: 'descartar as alterações' })
     // Only paths git itself reports as untracked reach the trash, so a name from the window cannot point elsewhere.
     const fresh = files.filter(f => untracked.has(f)).map(f => join(path, f))
-    if (fresh.length) await platform.trash(fresh)
+    if (fresh.length) {
+      const moved = await platform.trash(fresh)
+      if (moved.error) throw Error(moved.error)
+    }
   }
   else if (action === 'git.commit') {
     const message = typeof payload.message === 'string' ? payload.message.trim() : ''

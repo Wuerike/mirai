@@ -25,19 +25,25 @@ const run=(program:string,args:string[])=>new Promise<void>((resolve,reject)=>{
 })
 
 /**
- * Moves absolute paths to the system trash, all or nothing per path.
+ * Moves absolute paths to the system trash in order, stopping at the first failure: `count` items went to the trash,
+ * and `error` says why the next one did not. A missing trash program fails before anything moves.
  * PLATFORM(linux): `gio trash` from GLib, present on GNOME desktops (the Debian/Ubuntu target). Windows: `shell.trashItem`
  * from Electron or the Shell API (IFileOperation with FOFX_RECYCLEONDELETE). macOS: `shell.trashItem` or
  * `NSFileManager.trashItemAtURL`.
  */
-export async function trashPaths(paths:string[]) {
-  for (const path of paths) {
+export async function trashPaths(paths:string[]):Promise<{count:number;error?:string}> {
+  for (const [count,path] of paths.entries()) {
     try { await run('gio',['trash','--',path]) }
     catch(error) {
-      if((error as {missing?:boolean}).missing) throw Error('A lixeira do sistema não está disponível (gio)')
-      throw Error(`Não foi possível mover para a lixeira: ${(error as Error).message}`)
+      if((error as {missing?:boolean}).missing) {
+        if(!count) throw Error('A lixeira do sistema não está disponível (gio)')
+        return {count,error:'A lixeira do sistema não está disponível (gio)'}
+      }
+      if(!count) throw Error(`Não foi possível mover para a lixeira: ${(error as Error).message}`)
+      return {count,error:`Não foi possível mover para a lixeira: ${(error as Error).message}`}
     }
   }
+  return {count:paths.length}
 }
 
 /**

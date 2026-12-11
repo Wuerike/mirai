@@ -6,7 +6,8 @@ import { loadEditor } from '../files/editorDrafts'
 import { ConfirmDialog } from '../ui/Dialog'
 import { ContextMenu } from '../ui/ContextMenu'
 import { errorText } from '../ui/useAction'
-import { menuItems, menuLabels, undoCreatedFile, UndoStack, type decorations, type MenuItem } from './rules'
+import { createdFile, createdFolder, duplicated, moved as movedOp, renamed } from './operations'
+import { menuItems, menuLabels, UndoStack, type decorations, type MenuItem } from './rules'
 import { ancestors, baseName, clipboardPaths, joinPath, parentPath, projectRows, searchFiles, selectRows, treeKey, type Cache, type Input, type Row } from './tree'
 
 /** What the scope's toolbar asks of the tree. */
@@ -137,17 +138,14 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
           const from = input.path
           await call('files.rename', { path: from, name })
           host.retarget(target, from, path)
-          history.push({ label: 'Renomear', undo: async () => { await call('files.rename', { path, name: baseName(from) }); host.retarget(target, path, from) },
-            redo: async () => { await call('files.rename', { path: from, name }); host.retarget(target, from, path) } })
+          history.push(renamed(call, from, path, (a, b) => host.retarget(target, a, b)))
         }
       } else if (input.mode === 'folder') {
         await call('files.mkdir', { path })
-        history.push({ label: 'Nova pasta', undo: () => call('files.trash', { paths: [path] }).then(() => {}), redo: () => call('files.mkdir', { path }).then(() => {}) })
+        history.push(createdFolder(call, path))
       } else {
         await call('files.create', { path })
-        history.push({ label: 'Novo arquivo',
-          undo: () => undoCreatedFile(async () => String((await call('files.read', { path })).content), async () => { await call('files.trash', { paths: [path] }); host.closeFiles(target, [path]) }),
-          redo: () => call('files.create', { path }).then(() => {}) })
+        history.push(createdFile(call, path, gone => host.closeFiles(target, [gone])))
         openFile(path)
       }
       setInput(undefined); setFocus(path); setSelection({ paths: [path], anchor: path })
@@ -162,23 +160,20 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
   async function duplicate(path: string) {
     try {
       const copy = String((await call('files.duplicate', { path })).path)
-      history.push({ label: 'Duplicar', undo: () => call('files.trash', { paths: [copy] }).then(() => {}), redo: () => call('files.duplicate', { path }).then(() => {}) })
+      history.push(duplicated(call, path, copy))
       reload([parentPath(path)]); setFocus(copy); setSelection({ paths: [copy], anchor: copy })
     } catch (err) { say(errorText(err), true) }
   }
 
   async function move(paths: string[], to: string) {
-    const items = paths.filter(p => parentPath(p) !== to)
+    // Already in place, or inside another moving folder: the service skips them the same way.
+    const items = paths.filter(p => parentPath(p) !== to).filter((p, _, all) => !all.some(o => o !== p && isInside(p, o)))
     if (!items.length || host.archived) return
     if (items.some(p => isInside(to, p))) { say('Não é possível mover uma pasta para dentro dela mesma', true); return }
     try {
       const moved = (await call('files.move', { paths: items, to })).paths as string[]
       for (const [i, from] of items.entries()) host.retarget(target, from, moved[i])
-      history.push({ label: 'Mover',
-        undo: async () => {
-          for (const [i, path] of moved.entries()) { await call('files.move', { paths: [path], to: parentPath(items[i]) }); host.retarget(target, path, items[i]) }
-        },
-        redo: async () => { await call('files.move', { paths: items, to }); for (const [i, from] of items.entries()) host.retarget(target, from, moved[i]) } })
+      history.push(movedOp(call, items, moved, to, (a, b) => host.retarget(target, a, b)))
       reload([to, ...items.map(parentPath)]); expand(to)
       setSelection({ paths: moved, anchor: moved[0] }); setFocus(moved[0])
     } catch (err) { say(errorText(err), true) }
@@ -198,9 +193,17 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
     if (!trash) return
     setTrash({ ...trash, busy: true, error: undefined })
     try {
-      await call('files.trash', { paths: trash.paths })
-      host.closeFiles(target, trash.paths)
+      const result = await call('files.trash', { paths: trash.paths })
+      const gone = result.trashed as string[]
+      host.closeFiles(target, gone)
       reload(trash.paths.map(parentPath))
+      // The trash stops at the first item it cannot take: the dialog stays with the ones left and says why.
+      if (result.error) {
+        const left = trash.paths.filter(p => !gone.includes(p))
+        setSelection({ paths: left, anchor: left[0] })
+        setTrash({ ...trash, paths: left, busy: false, error: `${gone.length === 1 ? '1 item foi para a lixeira. ' : gone.length ? `${gone.length} itens foram para a lixeira. ` : ''}${String(result.error)}` })
+        return
+      }
       setSelection({ paths: [] }); setTrash(undefined)
     } catch (err) { setTrash({ ...trash, busy: false, error: errorText(err) }) }
   }

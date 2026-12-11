@@ -1,4 +1,4 @@
-import { clampExplorerWidth, explorerWidth } from './explorer/rules'
+import { explorerWidth, readExplorerWidth, saveExplorerWidth } from './explorer/rules'
 import { useState } from 'react'
 
 const key='mirai.sidebar.width', initial=400, min=220, max=560
@@ -28,13 +28,9 @@ export function SidebarResizer({width,resize}:{width:number;resize:(value:number
     }}/>
 }
 
-const explorerKey='mirai.explorer.width'
 export function useExplorerWidth() {
-  const [width,setWidth]=useState(()=>clampExplorerWidth(Number(localStorage.getItem(explorerKey)) || explorerWidth.initial))
-  function resize(value:number){
-    const next=clampExplorerWidth(value)
-    setWidth(next);localStorage.setItem(explorerKey,String(next))
-  }
+  const [width,setWidth]=useState(()=>readExplorerWidth(localStorage))
+  const resize=(value:number)=>setWidth(saveExplorerWidth(localStorage,value))
   return [width,resize] as const
 }
 

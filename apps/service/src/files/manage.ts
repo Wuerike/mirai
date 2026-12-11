@@ -52,14 +52,21 @@ export async function manageFiles(store: Store, {action, target, payload}: Comma
     const next = joinRel(folder, name)
     if (next === path) return {path}
     const to = await resolveInside(area, next, 'new')
-    // A different case of the same name is the same entry on a case-insensitive disk, so only an exact match counts as taken.
-    if (next.toLowerCase() !== path.toLowerCase() && await exists(to.full)) throw taken
+    // On a case-insensitive disk "a.md" -> "A.md" finds the same entry at the destination; any other entry there is taken.
+    const there = await lstat(to.full).catch((err: NodeJS.ErrnoException) => { if (err.code === 'ENOENT') return undefined; throw err })
+    if (there) {
+      const here = await lstat(from.full)
+      if (there.ino !== here.ino || there.dev !== here.dev) throw taken
+    }
     await rename(from.full, to.full)
     return {path: next}
   }
 
   if (action === 'files.move') {
-    const items = paths(payload.paths), to = String(payload.to ?? '')
+    // A folder moves with everything inside it, so a selected item inside another selected folder is already moving.
+    const picked = paths(payload.paths)
+    const items = picked.filter(item => !picked.some(other => other !== item && isInside(item, other)))
+    const to = String(payload.to ?? '')
     const folder = await resolveInside(area, to)
     if (!(await lstat(folder.full)).isDirectory()) throw Error('Escolha uma pasta de destino')
     const moves: {from: string; to: string; path: string}[] = []
@@ -96,8 +103,10 @@ export async function manageFiles(store: Store, {action, target, payload}: Comma
     const items = paths(payload.paths)
     const full: string[] = []
     for (const item of items) full.push((await resolveInside(area, item)).full)
-    await platform.trash(full)
-    return {trashed: items}
+    // The trash takes one item at a time: when one fails, the ones before it are already there and the rest stay.
+    const moved = await platform.trash(full)
+    const trashed = items.slice(0, moved.count)
+    return moved.error ? {trashed, failed: items[moved.count], error: moved.error} : {trashed}
   }
 
   if (action === 'files.reveal') {
