@@ -46,7 +46,7 @@ function lineDiff(before: string, after: string): DiffLine[] {
   return lines
 }
 
-const tokens = (line: string) => line.match(/\s+|\w+|[^\w\s]/gu) ?? []
+const tokens = (line: string) => line.match(/\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu) ?? []
 /** Longest common subsequence of tokens; pieces next to each other with the same flag are joined. */
 function wordDiff(before: string, after: string) {
   const a = tokens(before), b = tokens(after)
