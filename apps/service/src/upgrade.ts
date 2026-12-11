@@ -9,7 +9,8 @@ async function ownsServiceProcess(pid:number, environmentId:string, dataDir:stri
     args[3]===environmentId && args[4]===dataDir
 }
 
-export async function retireService(options:Pick<ConnectionOptions,'dataDir'|'environmentId'>, approvedPid:number) {
+/** Stops the approved service when it runs an older API revision, or the same revision from another build (`build`). */
+export async function retireService(options:Pick<ConnectionOptions,'dataDir'|'environmentId'>, approvedPid:number, build?:string) {
   const {dataDir,environmentId}=options
   if (!Number.isSafeInteger(approvedPid) || approvedPid<=1 || approvedPid===process.pid) throw Error('Processo do serviço inválido')
   const socket=await discover(dataDir)
@@ -17,9 +18,10 @@ export async function retireService(options:Pick<ConnectionOptions,'dataDir'|'en
   const client=new LineClient(socket,socket)
   try {
     const status=await client.request(command('system.info',{environmentId}))
-    if (status.apiRevision===SERVICE_API_REVISION) return
+    const sameRevision=status.apiRevision===SERVICE_API_REVISION
+    if (sameRevision && (!build || status.build===build)) return
     if (status.environmentId!==environmentId || status.pid!==approvedPid ||
-        (status.apiRevision!==undefined && !(typeof status.apiRevision==='number' && status.apiRevision<SERVICE_API_REVISION)) ||
+        (!sameRevision && status.apiRevision!==undefined && !(typeof status.apiRevision==='number' && status.apiRevision<SERVICE_API_REVISION)) ||
         !await ownsServiceProcess(approvedPid,environmentId,dataDir))
       throw Error('O serviço mudou desde a confirmação. Reabra o Mirai e tente novamente.')
     if (client.disconnected) return

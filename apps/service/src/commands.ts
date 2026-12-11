@@ -5,6 +5,7 @@ import { Chats } from './sessions/delegate'
 import {resolveFileLink} from './files/links'
 import { activityFiles, areaOf, readyCheckout, resolveInside } from './files/files'
 import { checkoutDiff } from './worktrees/diff'
+import { runningBuild } from './build'
 import { manageFiles } from './files/manage'
 import { watchFiles } from './files/watch'
 import { checkoutGit } from './git/actions'
@@ -167,7 +168,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'chat.answer':
     case 'chat.send': return chatsFor(store).send(request)
     case 'system.info':
-      return { pid: process.pid, environmentId: store.environmentId, apiRevision: SERVICE_API_REVISION }
+      return { pid: process.pid, environmentId: store.environmentId, apiRevision: SERVICE_API_REVISION, build: runningBuild }
     case 'events.read':
       return { events: store.events(Number(request.payload.after ?? 0)) }
     default:
