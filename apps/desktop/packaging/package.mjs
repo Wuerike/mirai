@@ -39,9 +39,9 @@ try {
   await cp('dist/ui',join(app,'ui'),{recursive:true})
   await mkdir(service)
   await cp('dist/service/main.cjs',join(service,'main.cjs'))
-  // The SDK root entry embeds its JS peers. Its CLI and the PTY addon resolve their native packages at runtime.
-  for(const name of ['@lydell/node-pty','@anthropic-ai/claude-agent-sdk']) await install(name)
-  for(const name of [target.pty,target.sdk]) await install(name)
+  // The SDK root entry embeds its JS peers. Its CLI, the PTY addon and DuckDB resolve their native packages at runtime.
+  for(const name of ['@lydell/node-pty','@anthropic-ai/claude-agent-sdk','@duckdb/node-api','@duckdb/node-bindings']) await install(name)
+  for(const name of [target.pty,target.sdk,target.duckdb]) await install(name)
   const archive=join(temp,'node-linux')
   await extract(target.runtimePackage+'@'+nodeVersion,archive)
   const destination=join(runtimes,'linux-'+arch)

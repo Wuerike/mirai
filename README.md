@@ -95,6 +95,26 @@ visível. O trabalho de um subagente aparece recuado sob a linha "Delegando".
   a mesma conversa. Se o Claude ainda estiver rodando, o Mirai pede para
   encerrá-lo antes.
 
+## Editar e consultar arquivos
+
+Os arquivos abrem no mesmo editor do VS Code, com números de linha, busca,
+múltiplos cursores e realce de sintaxe para mais de 200 linguagens. Salve com
+**Ctrl+S**. Uma aba com alterações não salvas mostra um ponto. Ao fechá-la, o
+Mirai pergunta se você quer salvar ou descartar as alterações. As alterações
+não salvas continuam guardadas se você fechar o app.
+
+- **Markdown**: abre renderizado e editável, com barra de formatação, tabelas
+  e listas de tarefas. Digite `/` para inserir um bloco. Ao salvar, só mudam
+  os blocos que você editou. Use **Código** no canto superior direito, ou
+  **Ctrl+Shift+V**, para alternar para o texto bruto.
+- **CSV, TSV, Parquet, JSON e JSONL**: o modo **Consulta** roda SQL com o
+  DuckDB, e o arquivo é a tabela `data`. Por exemplo:
+  `SELECT categoria, sum(valor) FROM data GROUP BY ALL`. Execute com
+  **Ctrl+Enter**. A grade mostra até 10.000 linhas, e **Esquema** lista as
+  colunas e os tipos. A consulta lê o arquivo salvo em disco e não tem acesso
+  a outros arquivos. CSV e JSON também abrem em **Código**. Parquet só tem a
+  consulta.
+
 ## Desenvolvimento
 
 Use Node.js 24.21.0 e npm. Na raiz do clone, execute:

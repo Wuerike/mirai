@@ -73,3 +73,32 @@ test('front matter fica de fora do documento renderizado', () => {
   assert.deepEqual(splitFrontMatter('---\ntitle: x\n---\n# Oi\n'), { front: '---\ntitle: x\n---\n', body: '# Oi\n' })
   assert.deepEqual(splitFrontMatter('# Sem\n---\n'), { front: '', body: '# Sem\n---\n' })
 })
+
+test('data.query consulta CSV, JSON e Parquet como a tabela data', async t => {
+  const f = await fixture(t)
+  writeFileSync(join(f.root, 'vendas.csv'), 'id,nome,valor\n1,Ana,10.5\n2,Bruno,20\n3,Carla,7\n')
+  const csv = await f.call('data.query', f.scope, { path: 'vendas.csv', sql: 'SELECT nome, valor FROM data WHERE valor > 8 ORDER BY valor DESC', schema: true })
+  assert.deepEqual(csv.columns, [{ name: 'nome', type: 'VARCHAR' }, { name: 'valor', type: 'DOUBLE' }])
+  assert.deepEqual(csv.rows, [['Bruno', 20], ['Ana', 10.5]])
+  assert.equal(csv.more, false)
+  assert.deepEqual((csv.schema as { name: string }[]).map(c => c.name), ['id', 'nome', 'valor'])
+  writeFileSync(join(f.root, 'itens.json'), '[{"a":1,"b":{"c":"x"}},{"a":2,"b":{"c":"y"}}]')
+  assert.deepEqual((await f.call('data.query', f.scope, { path: 'itens.json', sql: 'SELECT a, b.c FROM data' })).rows, [['1', 'x'], ['2', 'y']])
+  // A Parquet file written by DuckDB itself, read back through the view.
+  const { DuckDBInstance } = await import('@duckdb/node-api')
+  const connection = await (await DuckDBInstance.create(':memory:')).connect()
+  await connection.run(`COPY (SELECT range AS n FROM range(5000)) TO '${join(f.root, 'n.parquet')}'`)
+  const parquet = await f.call('data.query', f.scope, { path: 'n.parquet', sql: 'SELECT * FROM data', limit: 100 })
+  assert.equal((parquet.rows as unknown[]).length, 100)
+  assert.equal(parquet.more, true)
+})
+
+test('data.query não lê outros arquivos do disco nem aceita formato sem leitor', async t => {
+  const f = await fixture(t)
+  writeFileSync(join(f.root, 'a.csv'), 'x\n1\n')
+  writeFileSync(join(f.root, 'segredo.csv'), 'senha\n123\n')
+  await assert.rejects(f.call('data.query', f.scope, { path: 'a.csv', sql: `SELECT * FROM read_csv_auto('${join(f.root, 'segredo.csv')}')` }), /Permission|access/i)
+  await assert.rejects(f.call('data.query', f.scope, { path: 'a.csv', sql: 'SET enable_external_access=true' }))
+  await assert.rejects(f.call('data.query', f.scope, { path: 'notas.txt', sql: 'SELECT 1' }), /Formato sem consulta/)
+  await assert.rejects(f.call('data.query', f.scope, { path: '../fora.csv', sql: 'SELECT 1' }), /fora da área/)
+})

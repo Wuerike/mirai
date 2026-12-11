@@ -1,4 +1,5 @@
-import { loadEditor, saveDraft, writeDraft } from './editorDrafts'
+import { loadEditor, saveDraft, unsavedKey, useUnsaved, writeDraft } from './editorDrafts'
+import { QueryView } from './QueryView'
 import { lazy, Suspense, useEffect, useRef, useState, type Ref } from 'react'
 import { command, tabKey, type Target } from '@mirai/contracts'
 import { errorText } from '../ui/useAction'
@@ -47,6 +48,7 @@ export function FileView({file,editorRef}:{file:OpenFile;editorRef:Ref<EditorHan
   const [error,setError] = useState('')
   const [busy,setBusy] = useState(false)
   const views=viewsOf(file.path)
+  const unsaved=useUnsaved()
   const [mode,setMode] = useState<ViewMode>(()=>rememberedView(tabKey(file),file.path))
   // Only the text views read the file; a Parquet file or a large CSV in a query never loads into memory.
   const needsText=mode!=='query'
@@ -116,6 +118,7 @@ export function FileView({file,editorRef}:{file:OpenFile;editorRef:Ref<EditorHan
     <div className="file-body">
       {content!==undefined && mode==='code' && <Suspense><CodeEditor path={file.path} value={content} onChange={edit} onCursor={setCursor} handle={editorRef}/></Suspense>}
       {content!==undefined && mode==='rich' && <Suspense><MarkdownEditor value={content} onChange={edit}/></Suspense>}
+      {mode==='query' && <QueryView file={file} dirty={unsaved.has(unsavedKey(file))}/>}
       {error && <p className="file-error" role="alert">{error}</p>}
     </div>
     <footer className="file-status">

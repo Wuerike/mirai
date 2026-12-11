@@ -4,4 +4,4 @@ Na raiz do repositório, use Node 24.21.0, execute `npm ci` e depois `npm run pa
 
 Instale Git e o VS Code no ambiente em que pretende usá-los e autentique o Claude Code. O pacote inclui o executável Claude do SDK. O serviço aceita os caminhos absolutos `MIRAI_CLAUDE_PATH` e `MIRAI_VSCODE_PATH` para instalações personalizadas.
 
-O build inspeciona o executável do desktop e os binários do alvo. Também inicia o serviço e um PTY com o Node do pacote.
+O build inspeciona o executável do desktop e os binários do alvo. Também inicia o serviço, um PTY e uma consulta DuckDB com o Node do pacote.

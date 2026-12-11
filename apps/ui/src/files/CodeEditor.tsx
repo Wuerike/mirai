@@ -12,15 +12,21 @@ function fontsReady() {
 }
 
 /** Monaco on one file: line numbers, find, folding, multi-cursor and the grammar of the file's language. */
-export default function CodeEditor({path,value,onChange,onCursor,handle}:{
-  path:string;value:string;onChange:(text:string)=>void;onCursor?:(cursor:Cursor)=>void;handle?:Ref<EditorHandle>
+export default function CodeEditor({path,value,onChange,onCursor,onSubmit,compact,handle}:{
+  path:string;value:string;onChange:(text:string)=>void;onCursor?:(cursor:Cursor)=>void
+  /** Ctrl+Enter, such as running a query. */
+  onSubmit?:()=>void
+  /** A short field: no minimap, gutter or sticky scroll. */
+  compact?:boolean
+  handle?:Ref<EditorHandle>
 }) {
   const host=useRef<HTMLDivElement>(null)
   const editor=useRef<monaco.editor.IStandaloneCodeEditor>(undefined)
   const emitted=useRef(value)
-  const callbacks=useRef({onChange,onCursor})
-  callbacks.current={onChange,onCursor}
+  const callbacks=useRef({onChange,onCursor,onSubmit})
+  callbacks.current={onChange,onCursor,onSubmit}
   const initial=useRef(value)
+  const short=useRef(compact)
   const focusPending=useRef(false)
   useImperativeHandle(handle,()=>({focus(){if(editor.current)editor.current.focus();else focusPending.current=true}}),[])
 
@@ -39,7 +45,11 @@ export default function CodeEditor({path,value,onChange,onCursor,handle}:{
         bracketPairColorization:{enabled:true},guides:{bracketPairs:'active',indentation:true},
         scrollbar:{verticalScrollbarSize:12,horizontalScrollbarSize:12,useShadows:false},
         overviewRulerBorder:false,fixedOverflowWidgets:true,unicodeHighlight:{ambiguousCharacters:false},
+        ...(short.current ? {minimap:{enabled:false},stickyScroll:{enabled:false},lineNumbers:'off',glyphMargin:false,folding:false,
+          lineDecorationsWidth:12,renderLineHighlight:'none',overviewRulerLanes:0,padding:{top:8,bottom:8}} as const : {}),
       })
+      if(callbacks.current.onSubmit) instance.addAction({id:'mirai.submit',label:'Executar consulta',
+        keybindings:[monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter],run:()=>callbacks.current.onSubmit?.()})
       editor.current=instance
       const report=()=>{
         const position=instance.getPosition(), options=model.getOptions()

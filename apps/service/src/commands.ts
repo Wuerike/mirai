@@ -29,6 +29,7 @@ import { forwardGuidance } from './delegations/questions'
 import { startAssignment } from './delegations/assign'
 
 import { fileDraft, listDrafts } from './files/drafts'
+import { queryData } from './files/query'
 import { holdFile } from './files/use'
 import { cleanupPolicy,setPolicy } from './lifecycle/scheduler'
 import { removeTrees,preview } from './lifecycle/remove'
@@ -88,6 +89,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'terminal.close': return terminal(store, request)
     case 'worktree.diff': return checkoutDiff(store, request.target, request.payload.file, request.payload.staged)
     case 'files.resolveLink': return resolveFileLink(store,request)
+    case 'data.query': return queryData(store,request)
     case 'files.list':
     case 'files.read':
     case 'files.create':

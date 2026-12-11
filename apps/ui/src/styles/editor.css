@@ -70,3 +70,31 @@
 .md-slash button { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 30px; padding: 0 8px; border: 0; background: transparent; color: var(--text-soft); font-size: var(--fs-sm); text-align: left; }
 .md-slash button small { color: var(--faint); font: var(--fs-2xs) var(--mono); }
 .md-slash button[aria-selected=true], .md-slash button:hover { background: var(--hover); color: var(--text); }
+
+/* Query over data files */
+.data-view { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.data-query { flex: none; display: flex; height: 110px; min-height: 52px; max-height: 60vh; overflow: hidden; resize: vertical; border-bottom: 1px solid var(--line); }
+.data-bar { flex: none; display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.data-bar .primary { min-height: var(--h-xs); padding: 0 12px; font-size: var(--fs-xs); }
+.data-bar .segmented button { min-height: 20px; padding: 0 10px; }
+.data-note { color: var(--faint); font-size: var(--fs-xs); white-space: nowrap; }
+.data-warn { margin-left: auto; color: var(--warn); }
+.data-error { flex: none; margin: 0; padding: 8px 12px; max-height: 30%; overflow: auto; border-bottom: 1px solid var(--danger-line); background: var(--danger-soft); color: var(--danger); font: var(--fs-xs)/1.5 var(--mono); white-space: pre-wrap; }
+.data-grid { flex: 1; min-height: 0; overflow: auto; font: var(--fs-xs) var(--mono); }
+.data-table { display: block; min-width: 100%; width: max-content; border-collapse: collapse; }
+.data-table :is(thead, tbody) { display: block; }
+.data-table tbody { position: relative; }
+.data-head th { font-weight: inherit; text-align: left; }
+.data-row { position: absolute; top: 0; left: 0; display: grid; min-width: 100%; width: max-content; height: 26px; border-bottom: 1px solid color-mix(in oklch, var(--line) 60%, transparent); }
+.data-row:hover { background: var(--field); }
+.data-row > :is(td, th) { overflow: hidden; padding: 0 10px; border-right: 1px solid color-mix(in oklch, var(--line) 60%, transparent); line-height: 26px; text-overflow: ellipsis; white-space: nowrap; }
+.data-row > [data-number] { text-align: right; font-variant-numeric: tabular-nums; }
+.data-row em { color: var(--faint); font-style: italic; }
+.data-head { position: sticky; top: 0; z-index: 1; height: 40px; background: var(--side); }
+.data-head > th { display: flex; flex-direction: column; justify-content: center; line-height: 1.25; }
+.data-head strong { overflow: hidden; color: var(--text); font: 600 var(--fs-xs) var(--sans); text-overflow: ellipsis; }
+.data-head small { overflow: hidden; color: var(--faint); font-size: var(--fs-2xs); text-overflow: ellipsis; }
+.data-index { color: var(--faint); text-align: right; }
+.data-schema { width: 100%; border-collapse: collapse; }
+.data-schema :is(th, td) { padding: 6px 12px; border-bottom: 1px solid var(--line); text-align: left; }
+.data-schema th { position: sticky; top: 0; background: var(--side); color: var(--muted); font: 600 var(--fs-xs) var(--sans); }

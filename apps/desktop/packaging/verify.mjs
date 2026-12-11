@@ -31,6 +31,7 @@ export async function verifyPackage(product,arch,version,nodeVersion) {
   const addons=(await readdir(native)).filter(name=>name.endsWith('.node'))
   assert.ok(addons.length,native)
   for(const addon of addons) await binary(join(native,addon),arch)
+  for(const file of ['duckdb.node','libduckdb.so']) await binary(join(modules,t.duckdb,file),arch)
   if(arch===process.arch) {
     const run=(args)=>execFileSync(node,args,{cwd:service,encoding:'utf8',timeout:30000}).trim()
     assert.equal(run(['--version']),'v'+nodeVersion)
@@ -45,6 +46,11 @@ export async function verifyPackage(product,arch,version,nodeVersion) {
         process.stdout.write('PTY-OK',()=>process.exit(0))
       })
     })()`]),'PTY-OK')
-    console.log('Executados Node, serviço, CLI Claude --version e PTY',arch)
+    assert.equal(run(['-e',`(async()=>{
+      const {DuckDBInstance}=await import('@duckdb/node-api')
+      const connection=await (await DuckDBInstance.create(':memory:')).connect()
+      process.stdout.write(String((await connection.runAndReadAll('SELECT 40+2 AS n')).getRowsJS()[0][0]))
+    })()`]),'42')
+    console.log('Executados Node, serviço, CLI Claude --version, PTY e DuckDB',arch)
   }
 }
