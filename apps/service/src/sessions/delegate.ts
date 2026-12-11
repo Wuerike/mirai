@@ -457,26 +457,31 @@ export class Chats {
 
   /**
    * `session.setAccessMode {accessMode}`: kept for the session, applied by its live Claude from the next tool call on
-   * (also inside the running turn), and told to Claude with the next message. An additional session stays within its principal's mode.
+   * (also inside the running turn), and told to Claude with the next message. An additional session stays within its principal's mode:
+   * lowering a principal lowers, in the same transaction, each of its additional sessions above the new mode.
    */
   async setAccessMode(request: Command) {
     const session = this.session(request.target), accessMode = accessModes.find(mode => mode === request.payload.accessMode)
     if (!accessMode) throw Error('Modo de acesso inválido')
     if (archived(this.store, session.workspace)) throw Error('Atividade arquivada')
-    let changed = false
+    const rank = (mode: AccessMode) => accessModes.indexOf(mode)
+    let changed: ChatSession[] = []
     const result = this.store.once(request, () => {
-      if (session.parent && accessModes.indexOf(accessMode) > accessModes.indexOf(this.accessMode(session.parent))) throw Error('Limitado pelo modo da principal')
-      changed = accessMode !== session.accessMode
-      if (changed) {
-        this.store.sql.prepare('UPDATE chat_sessions SET accessMode=? WHERE id=?').run(accessMode, session.id)
-        this.store.append(request, 'session.accessMode', { accessMode })
+      if (session.parent && rank(accessMode) > rank(this.accessMode(session.parent))) throw Error('Limitado pelo modo da principal')
+      const above = session.parent ? [] : (this.store.sql.prepare("SELECT * FROM chat_sessions WHERE parent=? AND role='additional'").all(session.id) as unknown as ChatSession[])
+        .filter(child => rank(child.accessMode) > rank(accessMode))
+      changed = [...accessMode !== session.accessMode ? [session] : [], ...above]
+      for (const changing of changed) {
+        this.store.sql.prepare('UPDATE chat_sessions SET accessMode=? WHERE id=?').run(accessMode, changing.id)
+        this.store.append({ ...request, target: this.target(changing) }, 'session.accessMode', { accessMode })
       }
       return { accessMode }
     })
-    const app = changed ? await this.connections.get(session.id)?.catch(() => undefined) : undefined
-    if (app) {
+    for (const changing of changed) {
+      const app = await this.connections.get(changing.id)?.catch(() => undefined)
+      if (!app) continue
       let mediated = true
-      try { mediated = requiresMediatedTools(this, { ...session, accessMode }) } catch {}
+      try { mediated = requiresMediatedTools(this, { ...changing, accessMode }) } catch {}
       app.setAccess(accessMode, mediated, `Mirai: modo de acesso agora é ${modeLabels[accessMode]}`)
     }
     return result
