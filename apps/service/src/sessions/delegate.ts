@@ -15,7 +15,7 @@ import { archived, initArchive } from '../lifecycle/archive'
 export interface ChatSession {
   accessMode:AccessMode
   id: string; workspace: string; conversation: string; cwd: string; title: string
-  role: 'principal' | 'additional'; parent: string | null; delegation: string | null; thread_id: string | null
+  role: 'principal' | 'additional' | 'branch'; parent: string | null; delegation: string | null; thread_id: string | null
 }
 export function textField(value: unknown, label: string): string {
   if (typeof value !== 'string' || !value.trim()) throw Error(label + ' inválido')
@@ -24,6 +24,9 @@ export function textField(value: unknown, label: string): string {
 
 const historyTool = { type:'function',name:'mirai_history',description:'Read the previous conversations of this primary session after explicit permission in Mirai.',
   inputSchema:{type:'object',properties:{},additionalProperties:false} }
+
+/** Bytes of a tool output kept in chat_outputs. */
+const maxOutput = 1 << 20
 
 const finishTool = { type: 'function', name: 'mirai_result', description: 'Complete this delegation and deliver its final result to the primary chat.',
   inputSchema: { type: 'object', additionalProperties: false, required: ['result'], properties: { result: { type: 'string' } } } }
@@ -38,7 +41,8 @@ export class Chats {
       id TEXT PRIMARY KEY, workspace TEXT NOT NULL, conversation TEXT NOT NULL UNIQUE, cwd TEXT NOT NULL,
       title TEXT NOT NULL, role TEXT NOT NULL, parent TEXT REFERENCES chat_sessions(id), delegation TEXT UNIQUE, thread_id TEXT,
       accessMode TEXT NOT NULL
-    )`)
+    );
+    CREATE TABLE IF NOT EXISTS chat_outputs (item_id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES chat_sessions(id), output TEXT NOT NULL, cut INTEGER NOT NULL)`)
     initMemory(store)
     initArchive(store)
     initQuestions(store)
@@ -51,6 +55,31 @@ export class Chats {
       const thread = this.session(target).thread_id!
       return action({ history: () => app.history(thread), send: (text, opts) => app.send(thread, { text }, opts) })
     }))
+    this.recoverTurns()
+  }
+
+  /** A turn left open by a stopped service ends interrupted, and its tools without a result end unfinished. */
+  private recoverTurns() {
+    const sql = this.store.sql, now = Date.now()
+    const running = sql.prepare(`SELECT target,payload FROM events WHERE sequence IN (SELECT MAX(sequence) FROM events
+      WHERE kind='chat.item' GROUP BY json_extract(payload,'$.itemId')) AND json_extract(payload,'$.state')='running'`).all()
+    for (const row of running) this.store.append(command('chat.recover', JSON.parse(String(row.target))), 'chat.item',
+      { ...JSON.parse(String(row.payload)), state: 'unfinished' })
+    const open = sql.prepare(`SELECT target,payload FROM events s WHERE kind='turn.started' AND NOT EXISTS (SELECT 1 FROM events c
+      WHERE c.kind='turn.completed' AND json_extract(c.target,'$.sessionId')=json_extract(s.target,'$.sessionId')
+      AND json_extract(c.target,'$.turnId')=json_extract(s.target,'$.turnId'))`).all()
+    for (const row of open) {
+      const at = Number(JSON.parse(String(row.payload)).at)
+      this.store.append(command('turn.recover', JSON.parse(String(row.target))), 'turn.completed',
+        { status: 'interrupted', at: now, durationMs: Number.isFinite(at) ? now - at : 0 })
+    }
+  }
+
+  output(request: Command) {
+    const row = this.store.sql.prepare(`SELECT o.output,o.cut FROM chat_outputs o JOIN chat_sessions s ON s.id=o.session_id
+      WHERE o.item_id=? AND s.id=? AND s.workspace=?`).get(textField(request.payload.itemId, 'Item'), request.target.sessionId ?? '', request.target.workspaceId ?? '')
+    if (!row) throw Error('Saída não encontrada')
+    return { output: String(row.output), cut: row.cut === 1 }
   }
 
   private async serial<T>(target: Target, run: () => Promise<T>, purpose='chat'): Promise<T> {
@@ -117,10 +146,12 @@ export class Chats {
     const accessInstructions = session.accessMode==='read-only' ? 'Mirai access: read only.' : session.parent ?
       'Mirai grants file edits only for reserved assignment directories. Use mirai_file and respect its authorization result.' :
       'The person enabled editing in this Mirai session. Use the Mirai workspace API mirai_file (write, read, list) with a relative path to create, update or inspect files in this activity. Mirai validates the destination and permission for each request.'
-    const roleInstructions = session.parent ? 'Use mirai_file to inspect the assigned directory and perform authorized file edits. Use this chat for the delegated task. If you need the person to decide, call mirai_ask and end the turn until answered. Once the task is complete, call mirai_result with the final result exactly once.' :
+    // A branch has only mirai_file and the access instructions.
+    const branch = session.role === 'branch'
+    const roleInstructions = branch ? '' : session.parent ? 'Use mirai_file to inspect the assigned directory and perform authorized file edits. Use this chat for the delegated task. If you need the person to decide, call mirai_ask and end the turn until answered. Once the task is complete, call mirai_result with the final result exactly once.' :
         'You are the primary chat. Whenever asked to delegate, call mirai_delegate. End that turn after dispatch. A later turn brings the result.' + (hasPrevious ? ' Start from this conversation and workspace files. Only use mirai_history to consult earlier conversations after explicit permission. Never retrieve history through shell, provider storage, or another session.' : '')
-    const connection = app.open(session.thread_id ?? undefined, session.parent ? [finishTool,askTool,fileTool] : [fileTool,...assignmentTools,forwardTool,pendingTool,...(hasPrevious ? [historyTool] : [])],
-      roleInstructions+' '+accessInstructions)
+    const connection = app.open(session.thread_id ?? undefined, branch ? [fileTool] : session.parent ? [finishTool,askTool,fileTool] : [fileTool,...assignmentTools,forwardTool,pendingTool,...(hasPrevious ? [historyTool] : [])],
+      `${roleInstructions} ${accessInstructions}`.trim())
       .then(thread => {
         if (this.closed || this.connections.get(session.id)!==connection) {app.close(); throw Error('Conexão encerrada')}
         opened = true
@@ -148,8 +179,17 @@ export class Chats {
   protected onEvent(session: ChatSession, app: Claude, event: ProviderEvent) {
     const target = { ...this.target(session), ...(event.turnId ? {turnId: event.turnId} : {}) }
     const req = command('provider.event', target)
-    if (event.kind === 'item' && event.item.kind === 'text' && !event.item.streaming && !event.item.parentId)
-      this.store.append(req, 'chat.message', { role: 'assistant', text: event.item.text })
+    if (event.kind === 'item') {
+      const { item, output } = event
+      if (output !== undefined) {
+        const bytes = Buffer.from(output), cut = bytes.length > maxOutput
+        this.store.sql.prepare('INSERT OR REPLACE INTO chat_outputs VALUES(?,?,?,?)')
+          .run(item.itemId, session.id, cut ? bytes.subarray(0, maxOutput).toString() : output, Number(cut))
+      }
+      this.store.append(req, 'chat.item', item)
+      // The current conversation view, the memory summary and mirai_history read chat.message until the timeline view (T18).
+      if (item.kind === 'text' && !item.streaming && !item.parentId) this.store.append(req, 'chat.message', { role: 'assistant', text: item.text })
+    }
     if (event.kind === 'started') this.store.append(req, 'turn.started', { at: event.at })
     if (event.kind === 'completed') {
       const { status, at, durationMs, usage, contextWindow, resetsAt, lastAssistantUuid, text } = event

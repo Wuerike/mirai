@@ -115,6 +115,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'navigation.read': return readNavigation(chatsFor(store))
     case 'chat.allowHistory': return chatsFor(store).allowHistory(request)
     case 'chat.reconnect': return chatsFor(store).reconnect(request.target)
+    case 'chat.output': return chatsFor(store).output(request)
     case 'chat.answer':
     case 'chat.send': return chatsFor(store).send(request)
     case 'system.info':
