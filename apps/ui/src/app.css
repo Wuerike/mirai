@@ -406,6 +406,20 @@ a.project-tag:hover { background: #26362d; }
 .tool-detail { display: grid; gap: 6px; padding: 4px 0 6px 20px; }
 .tool-pre { margin: 0; max-height: 16rem; overflow: auto; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--code); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-note { font-size: 12px; font-style: italic; color: var(--faint); }
+.diff-card { overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--code); }
+.diff-head { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 10px; border-bottom: 1px solid var(--line); color: var(--faint); font-size: 13px; }
+.diff-head .icon { width: 14px; height: 14px; flex: none; }
+.diff-head strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 500; }
+.diff-count { margin-left: auto; flex: none; font: 12px var(--mono); font-variant-numeric: tabular-nums; }
+.diff-added { color: var(--added); }
+.diff-removed { color: var(--removed); }
+.diff-body { max-height: 18rem; overflow: auto; padding: 4px 0; font: 12px/1.5 var(--mono); }
+.diff-line { display: flex; min-width: max-content; padding-right: 10px; white-space: pre; }
+.diff-mark { flex: none; width: 22px; text-align: center; color: var(--faint); user-select: none; }
+.diff-line.added { background: color-mix(in srgb, var(--added) 16%, transparent); }
+.diff-line.added .diff-mark { background: color-mix(in srgb, var(--added) 30%, transparent); color: var(--text); }
+.diff-line.removed { background: color-mix(in srgb, var(--removed) 18%, transparent); }
+.diff-line.removed .diff-mark { background: color-mix(in srgb, var(--removed) 32%, transparent); color: var(--text); }
 .fold-toggle { min-height: 26px; padding: 0; gap: 4px; justify-content: flex-start; border: 0; background: transparent; color: var(--faint); font-size: 14px; font-variant-numeric: tabular-nums; text-align: left; }
 .fold-toggle:hover:not(:disabled) { background: transparent; color: var(--text); }
 .fold-toggle .icon { width: 14px; height: 14px; transition: transform .15s; }
