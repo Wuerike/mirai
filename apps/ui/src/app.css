@@ -497,3 +497,17 @@ a.project-tag:hover { background: #26362d; }
 .composer-stop { width: 32px; min-height: 32px; margin: 2px; background: color-mix(in srgb,var(--error) 90%,transparent); }
 .composer-stop:hover:not(:disabled) { background: var(--error); }
 .composer-stop > span { width: 8px; height: 8px; border-radius: 1px; background: #fff; }
+
+/* Chat queue */
+.queue { flex: 0 0 auto; display: grid; justify-items: end; gap: 6px; width: min(calc(100% - 24px),46rem); max-height: 30dvh; overflow: auto; margin: 4px auto 0; }
+.queue-paused { display: flex; align-items: center; gap: 2px; font-size: 12px; color: var(--faint); }
+.queue-paused .ghost-button { color: var(--accent); }
+.queue-card { position: relative; display: grid; gap: 2px; max-width: 80%; padding: 7px 14px; border: 1px dashed color-mix(in srgb,var(--muted) 40%,transparent); border-radius: 16px; }
+.queue-card.next { border-color: color-mix(in srgb,var(--accent) 60%,transparent); }
+.queue-card p { font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
+.queue-card header { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 24px; }
+.queue-label { font-size: 11px; color: var(--faint); }
+.queue-actions { display: flex; gap: 2px; opacity: 0; }
+.queue-actions .ghost-button { min-height: 22px; padding: 1px 6px; }
+.queue-card:is(:hover,:focus-within) .queue-actions { opacity: 1; }
+.queue-actions .icon { width: 13px; height: 13px; }
