@@ -56,26 +56,64 @@ export function setToolPolicy(store: Store, request: Command): Data {
 }
 
 /**
- * Whether "Permitir nesta sessão" covers this call: a granted tool name, or for Bash a rule `Bash(<command>)`,
- * a prefix when it ends in `:*`.
+ * What "Permitir nesta sessão" released: a rule Claude suggested (`rule`, its ruleContent), the whole tool when the
+ * suggestion had no content, or the exact call (`input`) when there was no suggestion or its content cannot be read here.
  */
-export function isGranted(granted: ReadonlySet<string>, tool: string, input: Record<string, unknown>) {
-  if (granted.has(tool)) return true
-  if (tool !== 'Bash' || typeof input.command !== 'string') return false
-  const command = input.command.trim()
-  for (const rule of granted) {
-    const content = rule.startsWith('Bash(') && rule.endsWith(')') ? rule.slice(5, -1) : undefined
-    if (content === undefined) continue
-    if (content.endsWith(':*') ? command === content.slice(0, -2) || command.startsWith(content.slice(0, -2) + ' ') : command === content) return true
-  }
-  return false
+export interface Grant { tool: string; rule?: string; input?: string }
+
+const toolOf = (tool: string) => tool === 'Task' ? 'Agent' : tool
+/** The input as one string, keys sorted, so the same call matches whatever order its keys come in. */
+function exact(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(exact).join(',')}]`
+  if (value && typeof value === 'object') return `{${Object.keys(value).sort().map(k => `${JSON.stringify(k)}:${exact((value as Record<string, unknown>)[k])}`).join(',')}}`
+  return JSON.stringify(value) ?? 'null'
+}
+/** The call a grant without a rule repeats: for Bash its command, for other tools the whole input. */
+const call = (tool: string, input: Record<string, unknown>) =>
+  exact(tool === 'Bash' ? { command: typeof input.command === 'string' ? input.command.trim() : input.command } : input)
+/** Bash rules are matched against a single command: chaining, pipes, substitution or redirection always ask. */
+const compound = /&|\||;|`|\$\(|<|>|\n/
+const readable = (tool: string, rule: string) => tool === 'Bash' || (tool === 'WebFetch' && rule.startsWith('domain:'))
+function host(url: unknown) {
+  try { return typeof url === 'string' ? new URL(url).hostname : undefined } catch { return undefined }
+}
+
+/** The grants of an "allowSession" answer: Claude's suggested `addRules`, or the call itself without one. */
+export function grantsOf(tool: string, input: Record<string, unknown>, suggestions: unknown[]): Grant[] {
+  const rules = suggestions.flatMap(s => {
+    const u = s as { type?: string; behavior?: string; rules?: { toolName: string; ruleContent?: string }[] }
+    return u.type === 'addRules' && u.behavior === 'allow' && Array.isArray(u.rules) ? u.rules : []
+  })
+  const grants = rules.flatMap(({ toolName, ruleContent }): Grant[] => {
+    const name = toolOf(toolName)
+    if (!ruleContent) return [{ tool: name }]
+    if (readable(name, ruleContent)) return [{ tool: name, rule: ruleContent }]
+    return name === toolOf(tool) ? [{ tool: name, input: call(name, input) }] : []
+  })
+  return grants.length ? grants : [{ tool: toolOf(tool), input: call(toolOf(tool), input) }]
+}
+
+/** Whether "Permitir nesta sessão" covers this call. */
+export function isGranted(granted: readonly Grant[], tool: string, input: Record<string, unknown>) {
+  const name = toolOf(tool)
+  return granted.some(g => {
+    if (g.tool !== name) return false
+    if (g.input !== undefined) return g.input === call(name, input)
+    if (g.rule === undefined) return true
+    if (name === 'WebFetch') return host(input.url) === g.rule.slice('domain:'.length)
+    if (typeof input.command !== 'string') return false
+    const command = input.command.trim()
+    if (compound.test(command)) return false
+    const prefix = g.rule.endsWith(':*') ? g.rule.slice(0, -2) : undefined
+    return prefix === undefined ? command === g.rule : command === prefix || command.startsWith(prefix + ' ')
+  })
 }
 
 /** Whether a call runs without a card. */
 export function decidePermission({ tool, input, mode, policy, mediated, granted }: {
-  tool: string; input: Record<string, unknown>; mode: AccessMode; policy: ToolPolicy; mediated: boolean; granted: ReadonlySet<string>
+  tool: string; input: Record<string, unknown>; mode: AccessMode; policy: ToolPolicy; mediated: boolean; granted: readonly Grant[]
 }): 'allow' | 'ask' {
-  const name = tool === 'Task' ? 'Agent' : tool
+  const name = toolOf(tool)
   if (name === 'AskUserQuestion' || name === 'ExitPlanMode') return 'ask'
   if (name.startsWith('mcp__mirai__')) return 'allow'
   // A mediated session in full access edits through Mirai: it follows the "Editar na atividade" policy.

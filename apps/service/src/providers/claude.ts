@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { isRecord, type AccessMode, type Data } from '@mirai/contracts'
 import { nativeTools } from '../environment/native'
 import { createTranslator, type TimelineEvent } from './translate'
-import { decidePermission, type ToolPolicy } from '../sessions/permissions'
+import { decidePermission, grantsOf, type Grant, type ToolPolicy } from '../sessions/permissions'
 import type { Answer, Ask, Question } from '../sessions/requests'
 
 export type ProviderEvent = { threadId: string; turnId?: string } & (
@@ -40,8 +40,8 @@ export class Claude {
   private translator:ReturnType<typeof createTranslator>
   private ticker?: NodeJS.Timeout
   private callbacks=new Map<string,(response:{content:{type:'text';text:string}[];isError:boolean})=>void>()
-  /** What "Permitir nesta sessão" released while this process lives: tool names, and `Bash(<rule>)` for commands. */
-  private granted=new Set<string>()
+  /** What "Permitir nesta sessão" released while this process lives. */
+  private granted:Grant[]=[]
   constructor(private cwd:string,private emit:(e:ProviderEvent)=>void,private permissions?:Permissions,private sdk?:ClaudeTransport) {
     this.translator=createTranslator(cwd)
   }
@@ -49,13 +49,6 @@ export class Claude {
   private decide(tool:string,input:Record<string,unknown>) {
     const p=this.permissions
     return p ? decidePermission({tool,input,mode:p.mode,mediated:p.mediated,policy:p.policy(),granted:this.granted}) : 'deny'
-  }
-  /** "Permitir nesta sessão": the tool, or for Bash the rules Claude suggested (the command itself without one). */
-  private grant(tool:string,input:Record<string,unknown>,suggestions:PermissionUpdate[]) {
-    if(tool!=='Bash') { this.granted.add(tool); return }
-    const rules=suggestions.flatMap(s=>s.type==='addRules' && s.behavior==='allow' ? s.rules : []).filter(r=>r.toolName==='Bash' && r.ruleContent)
-    if(rules.length) for(const r of rules) this.granted.add(`Bash(${r.ruleContent})`)
-    else if(typeof input.command==='string') this.granted.add(`Bash(${input.command.trim()})`)
   }
   /** A card's answer as Claude Code reads it. Suggestions go back for this session only: 'localSettings' writes into the person's project. */
   private async card(tool:string,input:Record<string,unknown>,{signal,suggestions=[]}:{signal:AbortSignal;suggestions?:PermissionUpdate[]}):Promise<PermissionResult> {
@@ -66,7 +59,7 @@ export class Claude {
     if(answer.decision==='answer') return {behavior:'allow',updatedInput:{...input,answers:answer.answers}}
     if(answer.decision==='allow') return {behavior:'allow',updatedInput:input}
     if(answer.decision==='allowSession') {
-      this.grant(tool,input,suggestions)
+      this.granted.push(...grantsOf(tool,input,suggestions))
       // setMode would move Claude Code out of 'default', where every call passes through Mirai's hook.
       return {behavior:'allow',updatedInput:input,updatedPermissions:suggestions.filter(s=>s.type!=='setMode').map(s=>({...s,destination:'session'}))}
     }
