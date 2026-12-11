@@ -180,7 +180,8 @@ export class Claude {
           continue
         }
         if(this.waiting && stamped(this.waiting,event)) this.take(this.waiting)
-        if(!this.active && (event.type==='assistant' || event.type==='stream_event' || event.type==='user' || (event.type==='system' && event.subtype==='init'))) this.agentTurn()
+        // A replayed user frame outside a turn is the output of a control request such as setModel, not a turn.
+        if(!this.active && (event.type==='assistant' || event.type==='stream_event' || (event.type==='user' && !('isReplay' in event && event.isReplay)) || (event.type==='system' && event.subtype==='init'))) this.agentTurn()
         const turn=this.active
         if(!turn) continue
         if(!turn.agent && 'user_message_uuid' in event && event.user_message_uuid && !turn.ids.has(event.user_message_uuid)) continue
