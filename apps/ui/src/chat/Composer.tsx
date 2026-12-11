@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent } from 'react'
 import { command, isRecord, type Event } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import type { Session } from '../navigation'
@@ -28,6 +28,7 @@ function ModelPicker({ session, disabled }: { session: Session; disabled: boolea
   const [models, setModels] = useState<Model[]>()
   const [current, setCurrent] = useState<string>()
   const [error, setError] = useState('')
+  const wrap = useRef<HTMLSpanElement>(null)
   const chosen = session.model ?? current ?? 'default'
   const name = models?.find(m => m.value === chosen)?.displayName ?? (chosen === 'default' ? 'Modelo padrão' : chosen)
   async function show() {
@@ -44,9 +45,12 @@ function ModelPicker({ session, disabled }: { session: Session; disabled: boolea
     try { await window.mirai!.command(command('chat.setModel', session.target, { model })) }
     catch (err) { setError(String(err)) }
   }
-  return <span className="model-picker">
-    <button type="button" className="composer-chip" aria-haspopup="listbox" aria-expanded={open} disabled={disabled} onClick={() => void show()}>{name}<Icon name="chevron"/></button>
-    {open && <div className="composer-menu" role="listbox" aria-label="Modelo">
+  // Escape or focus leaving the picker closes the list.
+  const close = { onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) },
+    onBlur: (e: FocusEvent) => { if (!wrap.current?.contains(e.relatedTarget)) setOpen(false) } }
+  return <span className="model-picker" ref={wrap}>
+    <button type="button" className="composer-chip" aria-haspopup="listbox" aria-expanded={open} disabled={disabled} onClick={() => void show()} {...close}>{name}<Icon name="chevron"/></button>
+    {open && <div className="composer-menu" role="listbox" aria-label="Modelo" {...close}>
       {!models && !error && <p className="composer-menu-note">Carregando…</p>}
       {models?.map(m => <button key={m.value} type="button" role="option" aria-selected={m.value === chosen} onClick={() => void choose(m.value)}>
         <span><strong>{m.displayName}</strong>{m.description && <small>{m.description}</small>}</span>{m.value === chosen && <Icon name="check"/>}
