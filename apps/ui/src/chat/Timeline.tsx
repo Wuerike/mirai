@@ -8,6 +8,7 @@ import { OrphanRow, ToolRow } from './rows/ToolRow'
 import { TurnFold, WorkGroup } from './rows/Folds'
 import { Thinking, Working } from './rows/Activity'
 import { RequestCard } from './RequestCard'
+import { MessageImages } from './Attachments'
 
 export interface MarkdownActions {
   languages: string[]; runCommand: (content: string, intent: 'review' | 'execute') => Promise<void>; onFile: (href: string) => Promise<void>
@@ -25,11 +26,11 @@ function TurnEnd({ row }: { row: Extract<Row, { kind: 'turnEnd' }> }) {
   return <div className="turn-end failed" role="alert"><strong>Falha no turno</strong>{row.text && <pre className="tool-pre">{row.text}</pre>}</div>
 }
 
-function UserMessage({ event, markdown }: { event: Event; markdown: MarkdownActions }) {
+function UserMessage({ event, markdown, target }: { event: Event; markdown: MarkdownActions; target: Target }) {
   const text = String(event.payload.text ?? '')
   if (event.payload.role === 'result') return <div className="user-message result"><div className="user-bubble">
     <strong>Resultado da adicional</strong><Markdown text={text} {...markdown}/></div></div>
-  return <div className="user-message"><div className="user-bubble">{text}</div></div>
+  return <div className="user-message"><div className="user-bubble"><MessageImages attachments={event.payload.attachments} target={target}/>{text}</div></div>
 }
 
 interface RowContext { cwd: string; target: Target; markdown: MarkdownActions; toggle: (key: string) => void; readOnly?: boolean }
@@ -37,7 +38,7 @@ interface RowContext { cwd: string; target: Target; markdown: MarkdownActions; t
 function renderRow(row: Row, context: RowContext): ReactNode {
   const { cwd, target, markdown, toggle, readOnly } = context
   switch (row.kind) {
-    case 'user': return <UserMessage event={row.event} markdown={markdown}/>
+    case 'user': return <UserMessage event={row.event} markdown={markdown} target={target}/>
     case 'text': return <Markdown text={row.item.text} streaming={row.item.streaming} {...markdown}/>
     case 'thinking': return <Thinking item={row.item} live={row.live}/>
     case 'tool': return <ToolRow item={row.item} cwd={cwd} target={target} onFile={markdown.onFile}/>

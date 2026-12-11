@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FocusEvent, type FormEvent, type KeyboardEvent } from 'react'
 import { command, isRecord } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import type { Session } from '../navigation'
+import { addImages, DraftImages, encodeImages, type DraftImage } from './Attachments'
 
 interface Model { value: string; displayName: string; description: string }
 
@@ -68,7 +69,12 @@ export function Composer({ session, mode, connected, available }: { session: Ses
   const conversation = session.target.conversationId ?? session.key
   const [draft, setDraft] = useState(() => localStorage.getItem(draftKey(conversation)) ?? '')
   const [error, setError] = useState('')
+  const [images, setImages] = useState<DraftImage[]>([])
+  const [refused, setRefused] = useState<string[]>([])
   const field = useRef<HTMLTextAreaElement>(null)
+  const kept = useRef(images)
+  kept.current = images
+  useEffect(() => () => { for (const image of kept.current) URL.revokeObjectURL(image.url) }, [])
   useEffect(() => {
     if (draft) localStorage.setItem(draftKey(conversation), draft)
     else localStorage.removeItem(draftKey(conversation))
@@ -80,15 +86,39 @@ export function Composer({ session, mode, connected, available }: { session: Ses
     if (draft) el.style.height = `${el.scrollHeight}px`
   }, [draft])
   const text = draft.trim()
-  const stopping = session.running && !text
+  const stopping = session.running && !text && !images.length
+
+  function attach(files: File[]) {
+    const result = addImages(images, files)
+    setImages(result.images); setRefused(result.errors)
+  }
+  function paste(event: ClipboardEvent) {
+    const files = [...event.clipboardData.files]
+    if (!files.length) return
+    event.preventDefault()
+    attach(files)
+  }
+  function drop(event: DragEvent) {
+    if (!event.dataTransfer.files.length) return
+    event.preventDefault()
+    attach([...event.dataTransfer.files])
+  }
+  function remove(image: DraftImage) {
+    URL.revokeObjectURL(image.url)
+    setImages(images.filter(i => i !== image)); setRefused([])
+  }
 
   async function send(event?: FormEvent) {
     event?.preventDefault()
-    if (!text || !connected || !available) return
-    setError(''); setDraft('')
+    if ((!text && !images.length) || !connected || !available) return
+    const sent = images
+    setError(''); setRefused([]); setDraft(''); setImages([])
     try {
-      await window.mirai!.command(command('chat.send', session.target, { text: draft }))
-    } catch (err) { setError(String(err)); setDraft(current => current || draft) }
+      await window.mirai!.command(command('chat.send', session.target, { text: draft, ...(sent.length ? { images: await encodeImages(sent) } : {}) }))
+      for (const image of sent) URL.revokeObjectURL(image.url)
+    } catch (err) {
+      setError(String(err)); setDraft(current => current || draft); setImages(current => current.length ? current : sent)
+    }
   }
   async function stop() {
     setError('')
@@ -100,10 +130,12 @@ export function Composer({ session, mode, connected, available }: { session: Ses
     event.preventDefault()
     void send()
   }
-  return <form className="chat-composer" onSubmit={send}>
+  return <form className="chat-composer" onSubmit={send} onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={drop}>
+    <DraftImages images={images} remove={remove}/>
     <label className="sr-only" htmlFor="chat-message">Mensagem</label>
     <textarea id="chat-message" ref={field} rows={2} placeholder="Escreva uma mensagem…"
-      value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={keyDown}/>
+      value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={keyDown} onPaste={paste}/>
+    {refused.map(message => <p key={message} className="composer-error" role="alert">{message}</p>)}
     {session.status && !session.running && <span className="composer-status" role="status">{session.status}</span>}
     {error && <p className="composer-error" role="alert">{error}</p>}
     <div className="composer-bar">
@@ -112,7 +144,7 @@ export function Composer({ session, mode, connected, available }: { session: Ses
       {session.context && <ContextRing context={session.context}/>}
       {stopping ? <button type="button" className="composer-stop" aria-label="Parar" title="Parar" disabled={!connected} onClick={() => void stop()}><span/></button>
         : <button type="submit" className="composer-send" aria-label="Enviar" title="Enviar"
-          disabled={!connected || !available || !text}><Icon name="send"/></button>}
+          disabled={!connected || !available || (!text && !images.length)}><Icon name="send"/></button>}
     </div>
   </form>
 }

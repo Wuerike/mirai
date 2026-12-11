@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { command } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import type { Session } from '../navigation'
+import { MessageImages } from './Attachments'
 
 /** Messages waiting for the next turn, above the composer; the next one stands out. */
 export function QueueCards({ session, connected }: { session: Session; connected: boolean }) {
@@ -21,7 +22,8 @@ export function QueueCards({ session, connected }: { session: Session; connected
         <button type="button" className="ghost-button" aria-label="Remover da fila" title="Remover da fila" disabled={!connected}
           onClick={() => void run('chat.queue.remove', { id: item.id })}><Icon name="x"/></button>
       </span></header>
-      <p>{item.text}</p>
+      <MessageImages attachments={item.attachments} target={session.target}/>
+      {item.text && <p>{item.text}</p>}
     </article>)}
     {error && <p className="composer-error" role="alert">{error}</p>}
   </section>

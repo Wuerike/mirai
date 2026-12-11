@@ -440,6 +440,13 @@ a.project-tag:hover { background: #26362d; }
 .user-bubble { max-width: 80%; padding: 8px 14px; border-radius: 16px; background: var(--raised); font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .user-message.result .user-bubble { white-space: normal; }
 .user-bubble > strong { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.attachments { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.user-bubble .attachments { margin: 2px 0 6px; justify-content: flex-end; }
+.attachment { position: relative; width: 64px; height: 64px; }
+.attachment img,.attachment-missing { display: grid; place-items: center; width: 100%; height: 100%; object-fit: cover; border-radius: 16px; box-shadow: 0 0 0 1px rgb(255 255 255/.12); color: var(--faint); background: var(--code); }
+.user-bubble .attachment { width: 120px; height: 120px; }
+.attachment-remove { position: absolute; top: -5px; right: -5px; display: grid; place-items: center; width: 20px; min-height: 20px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--raised); color: var(--text); }
+.attachment-remove .icon { width: 12px; height: 12px; }
 .turn-end { display: grid; gap: 6px; font-size: 13px; color: var(--faint); }
 .turn-end.failed { color: var(--error); }
 .new-divider { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--accent); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
