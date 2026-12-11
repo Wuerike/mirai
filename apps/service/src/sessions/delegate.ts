@@ -36,7 +36,7 @@ const historyTool = { type:'function',name:'mirai_history',description:'Read pre
 const maxOutput = 1 << 20
 
 /** The names the person sees in the mode picker (apps/ui sessions/AccessModePicker.tsx). */
-const modeLabels: Record<AccessMode, string> = { 'read-only': 'Somente leitura', 'workspace-write': 'Editar na atividade', 'full-access': 'Acesso total (YOLO)' }
+const modeLabels: Record<AccessMode, string> = { 'read-only': 'Somente leitura', 'workspace-write': 'Editar na atividade', 'full-access': 'Acesso total' }
 
 const finishTool = { type: 'function', name: 'mirai_result', description: 'Complete this delegation and deliver its final result to the session that assigned it.',
   inputSchema: { type: 'object', additionalProperties: false, required: ['result'], properties: { result: { type: 'string' } } } }
@@ -107,13 +107,18 @@ export class Chats {
     this.endTasks(sessionId)
   }
 
-  /** Subagents still running when their Claude process ended or the person stopped the turn end without a conclusion. */
-  private endTasks(sessionId?: string) {
-    const scope = sessionId ?? null, now = Date.now()
-    const running = this.store.sql.prepare(`SELECT target,payload FROM events WHERE sequence IN (SELECT MAX(sequence) FROM events
+  /** The latest `chat.task` of each subagent still running, in one session or all. */
+  private runningTasks(sessionId?: string) {
+    const scope = sessionId ?? null
+    return this.store.sql.prepare(`SELECT target,payload FROM events WHERE sequence IN (SELECT MAX(sequence) FROM events
       WHERE kind='chat.task' AND (? IS NULL OR json_extract(target,'$.sessionId')=?) GROUP BY json_extract(target,'$.sessionId'), json_extract(payload,'$.taskId'))
       AND json_extract(payload,'$.state')='running'`).all(scope, scope)
-    for (const row of running) this.store.append(command('chat.recover', JSON.parse(String(row.target))), 'chat.task',
+  }
+
+  /** Subagents still running when their Claude process ended or the person stopped the turn end without a conclusion. */
+  private endTasks(sessionId?: string) {
+    const now = Date.now()
+    for (const row of this.runningTasks(sessionId)) this.store.append(command('chat.recover', JSON.parse(String(row.target))), 'chat.task',
       { ...JSON.parse(String(row.payload)), state: 'unfinished', endedAt: now, at: now })
   }
 
@@ -274,10 +279,15 @@ export class Chats {
       this.recordItem(session, req, event.item, event.output)
       if (turnId && event.item.kind === 'tool' && ['Agent', 'Task'].includes(event.item.name)) this.launches.set(session.id + ':' + event.item.itemId, turnId)
     }
-    if (event.kind === 'task') this.store.append(req, 'chat.task', event.task)
+    if (event.kind === 'task') {
+      this.store.append(req, 'chat.task', event.task)
+      if (event.task.state !== 'running') this.requests.expire({ sessionId: session.id }, p => p.agentId === event.task.taskId)
+    }
     if (event.kind === 'started') this.store.append(req, 'turn.started', { at: event.at, ...(event.initiator ? { initiator: event.initiator } : {}) })
     if (event.kind === 'completed') {
-      this.requests.expire({ sessionId: session.id })
+      // The main agent's cards end with the turn; a subagent still running keeps its own until it ends.
+      const running = new Set(this.runningTasks(session.id).map(row => String(JSON.parse(String(row.payload)).taskId)))
+      this.requests.expire({ sessionId: session.id }, p => typeof p.agentId !== 'string' || !running.has(p.agentId))
       const { status, at, durationMs, usage, contextWindow, resetsAt, lastAssistantUuid, text } = event
       this.store.append(req, 'turn.completed', { status, at, durationMs, usage, contextWindow, resetsAt, lastAssistantUuid, text })
       // A completed turn sends the next queued message; an interrupted or failed one holds the queue.
@@ -347,9 +357,8 @@ export class Chats {
         if (active?.conversation !== result.target.conversationId) return result
         const current=this.session(result.target)
         if (current.thread_id) return result
-        const old=this.connections.get(current.id)
-        this.connections.delete(current.id)
-        if (old) await old.then(app=>app.close(),()=>{})
+        // The old process ends like a lost one: its subagents end unfinished and its cards expire.
+        await this.disconnectSession(current.id)
         await this.connect(current)
         void this.deliveries.flush(false,current.id)
         return result
@@ -539,12 +548,13 @@ export class Chats {
     return result
   }
 
+  /** Closes the session's Claude process; the returned promise settles once it is closed. */
   disconnectSession(id:string) {
     const connection=this.connections.get(id)
     this.connections.delete(id)
     this.requests.expire({ sessionId: id })
     this.endTurns(id,'interrupted')
-    if (connection) void connection.then(app=>app.close(),()=>{})
+    return connection?.then(app=>app.close(),()=>{})
   }
 
   disconnectWorkspace(workspace: string) {

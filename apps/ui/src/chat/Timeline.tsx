@@ -8,7 +8,7 @@ import { OrphanRow, ToolRow } from './rows/ToolRow'
 import { SubagentRow } from './rows/Subagent'
 import { TurnFold, WorkGroup } from './rows/Folds'
 import { Thinking, Working } from './rows/Activity'
-import { RequestCard } from './RequestCard'
+import { Receipt } from './RequestCard'
 import { UserMessage } from './UserMessage'
 
 export interface MarkdownActions {
@@ -39,7 +39,7 @@ function renderRow(row: Row, context: RowContext): ReactNode {
     case 'tool': return row.subagent ? <SubagentRow row={{ ...row, subagent: row.subagent }} cwd={cwd} toggle={toggle} render={member => renderRow(member, context)}/>
       : <ToolRow item={row.item} cwd={cwd} target={target} onFile={markdown.onFile}/>
     case 'orphan': return <OrphanRow item={row.item} target={target}/>
-    case 'request': return <RequestCard event={row.event} target={target} readOnly={readOnly}/>
+    case 'receipt': return <Receipt event={row.event} cwd={cwd}/>
     case 'group': return <WorkGroup row={row} toggle={toggle} render={member => renderRow(member, context)}/>
     case 'fold': return <TurnFold row={row} toggle={toggle}/>
     case 'turnEnd': return <TurnEnd row={row}/>

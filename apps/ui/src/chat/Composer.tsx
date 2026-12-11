@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FocusEvent, type FormEvent, type KeyboardEvent } from 'react'
-import { command, isRecord } from '@mirai/contracts'
+import { accessModes, type AccessMode, command, isRecord } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import type { Session } from '../navigation'
 import { addImages, DraftImages, encodeImages, type DraftImage } from './Attachments'
 import { useComposerMenus } from './ComposerMenus'
+import { modeLabels } from '../sessions/AccessModePicker'
 
 interface Model { value: string; displayName: string; description: string }
 
@@ -68,11 +69,62 @@ function ModelPicker({ session, disabled }: { session: Session; disabled: boolea
   </span>
 }
 
+function FullAccessDialog({ close, confirm }: { close: () => void; confirm: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => { const dialog = ref.current!; dialog.showModal(); return () => dialog.close() }, [])
+  return <dialog ref={ref} className="lifecycle rewind-dialog" aria-label="Acesso total" onCancel={close}>
+    <p>Permitir acesso total nesta sessão? O agente poderá rodar qualquer ferramenta sem pedir.</p>
+    <div className="rewind-actions">
+      <button type="button" onClick={close}>Cancelar</button>
+      <button type="button" className="home-primary" onClick={confirm}>Permitir acesso total</button>
+    </div>
+  </dialog>
+}
+
+/**
+ * The session's access mode, changed from the next tool call on. "Acesso total" asks first; an additional session
+ * cannot go above its source session's mode (`limit`).
+ */
+function ModePicker({ session, limit, disabled }: { session: Session; limit?: AccessMode; disabled: boolean }) {
+  const [open, setOpen] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const [error, setError] = useState('')
+  const wrap = useRef<HTMLSpanElement>(null)
+  const current = session.accessMode
+  async function apply(accessMode: AccessMode) {
+    setConfirming(false); setError('')
+    try { await window.mirai!.command(command('session.setAccessMode', session.target, { accessMode })) }
+    catch (err) { setError(String(err).replace(/^Error: /, '')) }
+  }
+  function choose(mode: AccessMode) {
+    setOpen(false)
+    if (mode === current) return
+    if (mode === 'full-access') setConfirming(true)
+    else void apply(mode)
+  }
+  const close = { onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) },
+    onBlur: (e: FocusEvent) => { if (!wrap.current?.contains(e.relatedTarget)) setOpen(false) } }
+  return <span className="model-picker composer-mode" ref={wrap}>
+    <button type="button" className="composer-chip" aria-haspopup="listbox" aria-expanded={open} aria-label={`Modo de acesso da sessão: ${modeLabels[current]}`}
+      disabled={disabled} onClick={() => { setOpen(!open); setError('') }} {...close}><Icon name="terminal"/>{modeLabels[current]}<Icon name="chevron"/></button>
+    {open && <div className="composer-menu" role="listbox" aria-label="Modo de acesso" {...close}>
+      {accessModes.map(mode => {
+        const above = !!limit && accessModes.indexOf(mode) > accessModes.indexOf(limit)
+        return <button key={mode} type="button" role="option" aria-selected={mode === current} disabled={above} onClick={() => choose(mode)}>
+          <span><strong>{modeLabels[mode]}</strong>{above && <small>Limitado pelo modo da sessão de origem</small>}</span>{mode === current && <Icon name="check"/>}
+        </button>
+      })}
+    </div>}
+    {confirming && <FullAccessDialog close={() => setConfirming(false)} confirm={() => void apply('full-access')}/>}
+    {error && <span className="composer-error" role="alert">{error}</span>}
+  </span>
+}
+
 /**
  * The message field: Enter sends, Shift+Enter breaks the line, the draft survives per conversation.
  * While a turn runs and the field is empty, "Parar" takes the place of "Enviar".
  */
-export function Composer({ session, mode, connected, available, onResume }: { session: Session; mode: string; connected: boolean; available: boolean; onResume:()=>void }) {
+export function Composer({ session, limit, connected, available, onResume }: { session: Session; limit?: AccessMode; connected: boolean; available: boolean; onResume:()=>void }) {
   const conversation = session.target.conversationId ?? session.key
   const [draft, setDraft] = useState(() => localStorage.getItem(draftKey(conversation)) ?? '')
   const [error, setError] = useState('')
@@ -162,7 +214,7 @@ export function Composer({ session, mode, connected, available, onResume }: { se
     {error && <p className="composer-error" role="alert">{error}</p>}
     <div className="composer-bar">
       <ModelPicker session={session} disabled={!connected}/>
-      <span className="composer-mode"><Icon name="terminal"/><output aria-label="Modo de acesso da sessão">{mode}</output></span>
+      <ModePicker session={session} limit={limit} disabled={!connected || !available}/>
       {session.context && <ContextRing context={session.context}/>}
       {stopping ? <button type="button" className="composer-stop" aria-label="Parar" title="Parar" disabled={!connected} onClick={() => void stop()}><span/></button>
         : <button type="submit" className="composer-send" aria-label="Enviar" title="Enviar"

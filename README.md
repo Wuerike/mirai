@@ -39,8 +39,8 @@ comandos e turnos em andamento antes de confirmar.
 
 O chat renderiza Markdown. Em blocos de comandos compatíveis, os ícones
 permitem copiar, revisar no terminal ou executar. Em **Configurações**, você
-pode definir as permissões sugeridas para novas sessões. O modo de acesso
-total (YOLO) permite ao agente trabalhar fora da pasta da atividade.
+pode definir as permissões sugeridas para novas sessões. O modo **Acesso
+total** permite ao agente trabalhar fora da pasta da atividade.
 
 Atividades arquivadas ficam em **Arquivadas**. O prazo inicial para exclusão
 é de 15 dias e pode ser ajustado nas configurações ou no momento de arquivar.
@@ -64,9 +64,26 @@ visível. O trabalho de um subagente aparece recuado sob a linha "Delegando".
   as pendências indicadas. Use `/resume` em outro chat da atividade para retomar
   uma sessão encerrada. `/new` e `/clear` reiniciam o contexto na mesma sessão.
 - **Aprovações**: quando o agente quer usar uma ferramenta fora do modo da
-  sessão, um card pede **Permitir**, **Permitir nesta sessão** ou **Negar**.
-  Em **Configurações > Ferramentas**, escolha as ferramentas liberadas em cada
-  modo de acesso.
+  sessão, um card acima do campo de mensagem pede **Permitir**, **Permitir
+  nesta sessão** ou **Negar**. Em **Configurações > Ferramentas**, escolha as
+  ferramentas liberadas em cada modo de acesso.
+- **Modo de acesso**: troque o modo da sessão no seletor de modo do campo de
+  mensagem. O novo modo vale a partir da próxima ferramenta, também no turno
+  em andamento. **Acesso total** pede confirmação. O modo de uma sessão delegada
+  não pode exceder o da sessão que delegou a tarefa.
+- **Configuração do Claude Code**: cada sessão abre com a sua configuração
+  completa do Claude Code: settings de usuário e do projeto, hooks, servidores
+  MCP, plugins, skills e `CLAUDE.md`. Digite `/` para ver as suas skills. Os
+  seus hooks também rodam nas sessões do Mirai: um hook que bloqueia edições
+  na `main`, por exemplo, bloqueia também aqui. O Mirai continua decidindo
+  pelo modo de acesso quais ferramentas pedem um card.
+- **Subagentes**: enquanto subagentes do Claude rodam, uma faixa acima do campo
+  de mensagem mostra quantos são, com a descrição e o tempo de cada um. A
+  seção **Subagentes** do explorador lista os subagentes da atividade, os que
+  rodam primeiro. Clique num deles para abrir a timeline dele numa aba, ao
+  vivo enquanto ele roda. Um subagente em segundo plano continua depois do fim
+  do turno. Se o Claude encerra antes de ele terminar, ele fica "Sem
+  conclusão".
 - **Voltar e ramificar**: passe o mouse numa mensagem sua. **Voltar até aqui**
   retira essa mensagem e as seguintes da conversa, guarda esses turnos em
   "Conversas anteriores" e devolve o texto ao campo de mensagem. Se o Claude

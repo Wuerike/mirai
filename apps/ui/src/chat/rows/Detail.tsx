@@ -37,6 +37,16 @@ export function CommandOutput({ item, target }: { item: ToolItem | OrphanItem; t
   </>
 }
 
+/** A paired line with the words that changed on a stronger background; each piece is keyed by where it starts. */
+function words(pieces: NonNullable<ToolDiff['lines'][number]['words']>) {
+  let at = 0
+  return pieces.map(w => {
+    const start = at
+    at += w.text.length
+    return w.changed ? <span key={start} className="diff-word">{w.text}</span> : w.text
+  })
+}
+
 /** The lines an edit added and removed, under the file name and "+N −M". */
 export function DiffCard({ diff, verb, name }: { diff: ToolDiff; verb: string; name: string }) {
   let before = 0, after = 0
@@ -49,7 +59,7 @@ export function DiffCard({ diff, verb, name }: { diff: ToolDiff; verb: string; n
       if (line.kind !== '+') before++
       if (line.kind !== '-') after++
       return <div key={`${before}:${after}`} className={`diff-line${line.kind === '+' ? ' added' : line.kind === '-' ? ' removed' : ''}`}>
-        <span className="diff-mark">{line.kind}</span><span>{line.text || ' '}</span></div>
+        <span className="diff-mark">{line.kind}</span><span>{line.words ? words(line.words) : line.text || ' '}</span></div>
     })}</div>
   </div>
 }

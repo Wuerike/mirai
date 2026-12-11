@@ -7,6 +7,9 @@ import type { Session } from '../navigation'
 import { PastTimeline, Timeline, type MarkdownActions } from './Timeline'
 import { rewoundParts } from './timeline'
 import { QueueCards } from './QueueCards'
+import { SubagentStrip } from './SubagentStrip'
+import { subagentTab } from './subagents'
+import { PendingDock } from './PendingDock'
 import { Composer } from './Composer'
 import { SessionDefaultsContext } from '../sessions/defaults'
 import { ResumeSession } from '../sessions/SessionActions'
@@ -33,6 +36,8 @@ function ConnectionError({failure,error,busy,connected,reconnect}:{failure:strin
 export function Conversation({ session, connected, archived, previous, open, otherSessions }: { open:(item:WorkspaceTab)=>void; archived?:boolean; previous?:Event[]; session: Session; otherSessions:Session[]; connected: boolean }) {
   const [resuming,setResuming]=useState(false)
   const job=session.assignment ?? otherSessions.find(s=>s.target.sessionId===session.assignmentSession)?.assignment
+  const parentId=session.assignment?.parentId ?? session.assignmentSession
+  const limit=otherSessions.find(s=>s.target.sessionId===parentId)?.accessMode
   const available=!job || job.state==='active' || (job.intent==='read' && job.state==='blocked')
   const [languages,setLanguages]=useState<string[]>([])
   useEffect(()=>{
@@ -80,9 +85,12 @@ export function Conversation({ session, connected, archived, previous, open, oth
     </details>}
     {!archived && <>
       {!available && session.question && <p>Esta atribuição já terminou. A resposta à pergunta pendente será guardada no histórico.</p>}
+      <SubagentStrip session={session} open={task=>{ const tab=subagentTab(task); if(tab) open(tab) }}/>
       <QueueCards session={session} connected={connected}/>
-      <Composer session={session} mode={modeLabels[session.accessMode]} connected={connected} available={available && !failure} onResume={()=>setResuming(true)}/>
+      <PendingDock session={session}/>
+      <Composer session={session} limit={limit} connected={connected} available={available && !failure} onResume={()=>setResuming(true)}/>
       {resuming && <ResumeSession sessions={otherSessions} close={()=>setResuming(false)} open={target=>open({kind:'session',target})}/>}
     </>}
+    {archived && <p className="composer-mode archived-mode"><Icon name="terminal"/><output aria-label="Modo de acesso da sessão">{modeLabels[session.accessMode]}</output></p>}
   </section>
 }

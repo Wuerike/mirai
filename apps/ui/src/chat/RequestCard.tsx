@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { command, isRecord, type Data, type Event, type Target } from '@mirai/contracts'
 import { Icon } from '../Icon'
-import { toolName } from './labels'
+import { toolLabel, toolName } from './labels'
 
 interface Question { question: string; header?: string; options: { label: string; description?: string }[]; multiSelect: boolean }
 
@@ -19,6 +19,28 @@ function questionsOf(payload: Data): Question[] {
     header: typeof q.header === 'string' ? q.header : undefined, multiSelect: q.multiSelect === true,
     options: (Array.isArray(q.options) ? q.options.filter(isRecord) : []).map(o => ({ label: String(o.label ?? ''),
       description: typeof o.description === 'string' ? o.description : undefined })) }))
+}
+
+const receiptIcons = { allowed: 'check', allowedSession: 'check', answered: 'check', denied: 'x', expired: 'stop' } as const
+
+/** What a settled card says in one line: "Permitido · Bash git status", "Negado · <motivo>", "Respondido · Verde". */
+function receipt(p: Data, cwd: string) {
+  const state = String(p.state), tool = String(p.tool), input = isRecord(p.input) ? p.input : {}
+  if (p.kind === 'question') {
+    const answers = isRecord(p.answers) ? Object.values(p.answers).map(String).join(', ') : ''
+    return state === 'answered' && answers ? answers : 'Pergunta'
+  }
+  const subject = tool === 'ExitPlanMode' ? 'sair do modo de plano'
+    : `${toolName(tool)} ${typeof input.command === 'string' ? input.command : toolLabel({ name: tool, input, state: 'completed' }, cwd).target}`.trim()
+  return state === 'denied' && typeof p.message === 'string' && p.message ? p.message : subject
+}
+
+/** The line a settled approval or question leaves in the timeline, where it was asked. */
+export function Receipt({ event, cwd }: { event: Event; cwd: string }) {
+  const state = String(event.payload.state), text = receipt(event.payload, cwd).replace(/\s+/g, ' ')
+  const label = stateLabels[state] ?? state
+  return <p className={`receipt ${state}`} title={`${label} · ${text}`}>
+    <Icon name={receiptIcons[state as keyof typeof receiptIcons] ?? 'check'}/><strong>{label}</strong><span>· {text}</span></p>
 }
 
 /** An approval or question card of the timeline. Archived conversations show it without buttons. */

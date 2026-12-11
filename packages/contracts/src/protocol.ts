@@ -1,6 +1,6 @@
 export const PROTOCOL_VERSION = 1 as const
 // Bump when the desktop requires new service commands or incompatible command semantics.
-export const SERVICE_API_REVISION = 6
+export const SERVICE_API_REVISION = 7
 
 export const accessModes = ['read-only','workspace-write','full-access'] as const
 export type AccessMode = typeof accessModes[number]
@@ -88,10 +88,12 @@ export type WorkspaceTab =
   | {kind:'session'; target:Target}
   | {kind:'file'; target:Target; path:string}
   | {kind:'terminal'|'diff'; target:Target; name:string; path:string; terminalId?:string}
+  /** A Claude subagent of the target session: `toolUseId` is the Agent call that launched it, `name` its description. */
+  | {kind:'subagent'; target:Target; toolUseId:string; name:string}
 
 export type TabStrip = {tabs:WorkspaceTab[]; selected:string|null; revision:number}
 export function tabKey(tab:WorkspaceTab) {
   const {environmentId,workspaceId,projectId,worktreeId,sessionId}=tab.target
   return JSON.stringify([tab.kind,environmentId,workspaceId,projectId,worktreeId,
-    tab.kind==='session' ? sessionId : tab.kind==='file' ? tab.path : tab.terminalId])
+    tab.kind==='session' ? sessionId : tab.kind==='file' ? tab.path : tab.kind==='subagent' ? `${sessionId}:${tab.toolUseId}` : tab.terminalId])
 }

@@ -63,8 +63,9 @@ test('atividade sem agente',async t=>{
 test('navegacao e abas',async t=>{
   const {call,db,scope,path,create}=await fixture(t)
   const terminal=await call('terminal.create',scope),s=await create()
+  const subagent:WorkspaceTab={kind:'subagent',target:s,toolUseId:'task-call',name:'Revisão'}
   const tabs:WorkspaceTab[]=[{kind:'file',target:scope,path:'file'},{kind:'terminal',target:scope,path,name:'shell',terminalId:String(terminal.id)},
-    {kind:'diff',target:scope,path,name:'diff'},{kind:'session',target:s}]
+    {kind:'diff',target:scope,path,name:'diff'},{kind:'session',target:s},subagent]
   await call('navigation.select',scope)
   for(const tab of [...tabs,null]){
     const selected=tab && tabKey(tab),{revision}=await call('tabs.read',scope)
@@ -75,6 +76,10 @@ test('navegacao e abas',async t=>{
       assert.equal((await dispatch(fresh,command('tabs.read',scope))).selected,selected)
     } finally {fresh.close()}
   }
+  await call('session.end',s)
+  const {revision}=await call('tabs.read',scope)
+  await call('tabs.save',scope,{revision,tabs:[subagent],selected:tabKey(subagent)})
+  assert.deepEqual((await call('tabs.read',scope)).tabs,[subagent])
 })
 
 test('sessoes independentes na raiz',async t=>{

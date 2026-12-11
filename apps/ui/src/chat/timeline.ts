@@ -16,7 +16,7 @@ export type Row =
   | { kind: 'thinking'; key: string; item: ThinkingItem; live: boolean }
   | { kind: 'tool'; key: string; item: ToolItem; subagent?: Subagent }
   | { kind: 'orphan'; key: string; item: OrphanItem }
-  | { kind: 'request'; key: string; event: Event }
+  | { kind: 'receipt'; key: string; event: Event }
   | { kind: 'group'; key: string; rows: Row[]; sentence: string; live: boolean; open: boolean }
   | { kind: 'fold'; key: string; turnId: string; durationMs: number; sentence: string; status: TurnStatus; open: boolean }
   | { kind: 'turnEnd'; key: string; turnId: string; status: Exclude<TurnStatus, 'completed'>; text?: string; resetsAt?: number }
@@ -128,7 +128,11 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
   const units: Unit[] = top.flatMap((entry): Unit[] => {
     const { turn } = entry
     if (entry.event) return [{ row: { kind: 'user', key: entry.key, event: entry.event, ...entry.opens ? { turnId: entry.opens } : {} }, turn }]
-    if (entry.requestId) return [{ row: { kind: 'request', key: entry.key, event: requests.get(entry.requestId)! }, turn }]
+    if (entry.requestId) {
+      // A pending card waits above the composer (`Session.pendingRequests`); a settled one leaves a receipt where it was asked.
+      const event = requests.get(entry.requestId)!
+      return event.payload.state === 'pending' ? [] : [{ row: { kind: 'receipt', key: entry.key, event }, turn }]
+    }
     if (entry.itemId) {
       const row = itemRow(items.get(entry.itemId)!, isLive(turn))
       if (row.kind === 'tool' && cardTools.includes(row.item.name)) return []
@@ -148,12 +152,12 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
     for (const unit of own) {
       const { row } = unit
       if (row.kind === 'user' && latest) { answers.add(latest); latest = undefined }
-      if (row.kind === 'request' && row.event.payload.kind === 'question' && latest && latest === previous) answers.add(latest)
+      if (row.kind === 'receipt' && row.event.payload.kind === 'question' && latest && latest === previous) answers.add(latest)
       if (row.kind === 'text') latest = unit
       previous = unit
     }
     if (latest) answers.add(latest)
-    const work = own.filter(u => !answers.has(u) && !['user', 'request', 'turnEnd'].includes(u.row.kind))
+    const work = own.filter(u => !answers.has(u) && !['user', 'receipt', 'turnEnd'].includes(u.row.kind))
     if (!work.length) continue
     const key = `fold:${turnId}`, open = opened(key)
     folds.set(work[0], { kind: 'fold', key, turnId, open, durationMs: Number(turn.completed.durationMs) || 0,

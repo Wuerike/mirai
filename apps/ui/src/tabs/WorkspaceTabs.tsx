@@ -9,6 +9,7 @@ import type { WorkspaceProject } from '../worktrees/ProjectRow'
 export function tabTitle(tab:WorkspaceTab,sessions:Session[]) {
   if(tab.kind==='file') return tab.path.split('/').at(-1)!
   if(tab.kind==='session') return sessions.find(s=>s.key===sessionKey(tab.target))?.title ?? 'Sessão'
+  if(tab.kind==='subagent') return tab.name || 'Subagente'
   return (tab.kind==='terminal' ? 'Terminal' : 'Diff')+' · '+tab.name
 }
 
@@ -53,7 +54,7 @@ export function WorkspaceTabs({strip,target,sessions,open,close}:{strip:TabStrip
             const index=event.key==='ArrowLeft'?(i+n-1)%n:event.key==='ArrowRight'?(i+1)%n:event.key==='Home'?0:event.key==='End'?n-1:-1
             if(index>=0){event.preventDefault();open(strip.tabs[index]);list.current?.querySelectorAll<HTMLElement>('[role=tab]')[index]?.focus()}
             if(event.key==='Delete'){event.preventDefault();close(id)}
-          }} title={tab.kind==='file'?tab.path:title}>{title}</button>
+          }} title={tab.kind==='file'?tab.path:tab.kind==='subagent'?'Subagente · '+title:title}>{tab.kind==='subagent' && <Icon name="tasks"/>}{title}</button>
         <button type="button" className="icon-button" aria-label={'Fechar aba '+title} onClick={()=>close(id)}><Icon name="close"/></button>
       </div>})}
     </div><button type="button" aria-label="Nova aba" title="Nova aba" className="icon-button" aria-haspopup="dialog" onClick={()=>setPicker(true)}><Icon name="add"/></button>
