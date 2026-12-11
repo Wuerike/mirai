@@ -46,6 +46,32 @@ Atividades arquivadas ficam em **Arquivadas**. O prazo inicial para exclusão
 é de 15 dias e pode ser ajustado nas configurações ou no momento de arquivar.
 Restaurar a atividade cancela o prazo.
 
+## Conversar com o agente
+
+O chat mostra ao vivo o que o Claude Code faz: o texto da resposta, o
+raciocínio e cada ferramenta, como "Lendo README.md" ou "Executando npm".
+Clique numa linha para ver o comando, a saída ou o diff. Quando o turno
+termina, o trabalho recolhe atrás de "Trabalhou por …" e a resposta fica
+visível. O trabalho de um subagente aparece recuado sob a linha "Delegando".
+
+- **Fila e Parar**: uma mensagem enviada durante um turno entra na fila e
+  segue quando o turno acaba. Use **Enviar agora** para mandá-la ao turno em
+  andamento, ou o botão Parar para interromper o turno.
+- **Aprovações**: quando o agente quer usar uma ferramenta fora do modo da
+  sessão, um card pede **Permitir**, **Permitir nesta sessão** ou **Negar**.
+  Em **Configurações > Ferramentas**, escolha as ferramentas liberadas em cada
+  modo de acesso.
+- **Voltar e ramificar**: passe o mouse numa mensagem sua. **Voltar até aqui**
+  retira essa mensagem e as seguintes da conversa, guarda esses turnos em
+  "Conversas anteriores" e devolve o texto ao campo de mensagem. Se o Claude
+  guardou cópias dos arquivos, você pode restaurá-los também. Edições feitas
+  por `mirai_file` não voltam. **Ramificar daqui** abre uma sessão nova na
+  atividade com a conversa até essa mensagem.
+- **Continuar no chat**: se você usou o `claude` num terminal do Mirai, a aba
+  do terminal oferece **Continuar no chat**. O Mirai abre uma sessão nova com
+  a mesma conversa. Se o Claude ainda estiver rodando, o Mirai pede para
+  encerrá-lo antes.
+
 ## Desenvolvimento
 
 Use Node.js 24.21.0 e npm. Na raiz do clone, execute:
