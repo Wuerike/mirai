@@ -31,6 +31,7 @@ import { generateMemory, decideMemory, memoryState } from './lifecycle/memory'
 import { archiveState, archived, archiveWorkspace, finishArchive, restoreWorkspace } from './lifecycle/archive'
 import { deleteWorkspace } from './lifecycle/delete'
 import { archivePreview } from './lifecycle/archivePreview'
+import { readPolicy, setToolPolicy } from './sessions/permissions'
 
 const sessions = new WeakMap<Store, Chats>()
 export function chatsFor(store: Store) {
@@ -48,6 +49,8 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'assignment.forward': return forwardGuidance(chatsFor(store),request)
     case 'assignment.start': return startAssignment(chatsFor(store),request)
     case 'cleanup.policy': return cleanupPolicy(store)
+    case 'tools.policy': return readPolicy(store)
+    case 'tools.setPolicy': return setToolPolicy(store,request)
     case 'cleanup.setPolicy': return setPolicy(store,request)
     case 'worktree.remove':
     case 'cleanup.confirm': return removeTrees(store,request)
