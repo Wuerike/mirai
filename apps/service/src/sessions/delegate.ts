@@ -331,9 +331,8 @@ export class Chats {
         if (active?.conversation !== result.target.conversationId) return result
         const current=this.session(result.target)
         if (current.thread_id) return result
-        const old=this.connections.get(current.id)
-        this.connections.delete(current.id)
-        if (old) await old.then(app=>app.close(),()=>{})
+        // The old process ends like a lost one: its subagents end unfinished and its cards expire.
+        await this.disconnectSession(current.id)
         await this.connect(current)
         void this.deliveries.flush(false,current.id)
         return result
@@ -503,12 +502,13 @@ export class Chats {
     return result
   }
 
+  /** Closes the session's Claude process; the returned promise settles once it is closed. */
   disconnectSession(id:string) {
     const connection=this.connections.get(id)
     this.connections.delete(id)
     this.requests.expire({ sessionId: id })
     this.endTasks(id)
-    if (connection) void connection.then(app=>app.close(),()=>{})
+    return connection?.then(app=>app.close(),()=>{})
   }
 
   disconnectWorkspace(workspace: string) {
