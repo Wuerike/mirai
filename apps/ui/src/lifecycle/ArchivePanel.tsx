@@ -1,18 +1,10 @@
 import { SessionDefaultsContext } from '../sessions/defaults'
-import { useContext,useCallback,useEffect,useRef,useState,type ReactNode } from 'react'
+import { useContext,useCallback,useEffect,useRef,useState } from 'react'
 import { command,type Target } from '@mirai/contracts'
 import type { Activity } from '../workspaces/WorkspaceForm'
 
-function Dialog({title,close,children}:{title:string;close:()=>void;children:ReactNode}) {
-  const ref=useRef<HTMLDialogElement>(null)
-  useEffect(()=>{const dialog=ref.current!;dialog.showModal();return ()=>dialog.close()},[])
-  return <dialog ref={ref} className="lifecycle" aria-label={title} onCancel={close}>
-    <header><h2>{title}</h2><button type="button" onClick={close}>Fechar</button></header>{children}
-  </dialog>
-}
-
 type Item={id:string;projectId:string;name:string;path:string|null;reason:string|null;lastAutomaticReason:string|null}
-function Cleanup({target}:{target:Target}) {
+export function Cleanup({target}:{target:Target}) {
   const [items,setItems]=useState<Item[]>()
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[feedback,setFeedback]=useState('')
   const individual=!!target.worktreeId
@@ -47,15 +39,8 @@ function Cleanup({target}:{target:Target}) {
   </section>
 }
 
-export function RemoveProject({name,path,target}:{name:string;path:string|null;target:Target}) {
-  const [open,setOpen]=useState(false)
-  return <><button type="button" onClick={()=>setOpen(true)}>Remover projeto</button>
-    {open && <Dialog title={'Remover '+name} close={()=>setOpen(false)}><p>{name}</p><code>{path ?? 'Sem checkout em disco'}</code>
-      <Cleanup target={target}/></Dialog>}</>
-}
-
 type Memory={state:string;draft:string|null;approved:string|null;error:string|null}
-function ActivityArchive({activity,revision}:{activity:Activity;revision:number}) {
+export function ActivityArchive({activity,revision}:{activity:Activity;revision:number}) {
   const {target}=activity
   const {workspaceId,environmentId}=target
   const defaults=useContext(SessionDefaultsContext)
@@ -161,10 +146,4 @@ function ActivityArchive({activity,revision}:{activity:Activity;revision:number}
     </fieldset></form>
     {error && <p role="alert">{error}</p>}
   </>
-}
-
-export function ArchivePanel({activity,revision}:{activity:Activity;revision:number}) {
-  const [open,setOpen]=useState(false)
-  return <><button type="button" onClick={()=>setOpen(true)}>Encerramento e limpeza</button>
-    {open && <Dialog title="Encerramento e limpeza" close={()=>setOpen(false)}><ActivityArchive activity={activity} revision={revision}/></Dialog>}</>
 }
