@@ -11,7 +11,7 @@ import { latestTasks, type SubagentTask } from './chat/subagents'
 import { Home } from './Home'
 import { command, tabKey, type WorkspaceTab, type Event, type Target } from '@mirai/contracts'
 import { ProjectAdd, ProjectDetail, ProjectList, useCatalog } from './projects/Catalog'
-import { WorkspaceForm, WorkspaceDetails, projectActivities, type Activity } from './workspaces/WorkspaceForm'
+import { WorkspaceForm, RenameActivity, projectActivities, type Activity } from './workspaces/WorkspaceForm'
 import { WorkspaceProjects } from './worktrees/ProjectRow'
 import { FileView } from './files/FileView'
 import { Terminals } from './worktrees/Terminals'
@@ -175,8 +175,11 @@ export function App() {
           <Icon name={open ? 'folderOpen' : 'folder'}/>
           <span className="nav-activity-title">{a.title}
             {a.archived && a.expiresAt && <small>Excluir em <time dateTime={iso(a.expiresAt)}>{day(a.expiresAt)}</time></small>}</span></button>
-        <button type="button" className="session-icon activity-manage" disabled={!env?.connected} aria-label={`Gerenciar ${a.title}`} title="Gerenciar atividade"
-          aria-current={managing && activity===a ? 'page' : undefined} onClick={()=>navigate(a.target,'manage')}><Icon name="settings"/></button>
+        <div className="nav-activity-tools">
+          <RenameActivity activity={a} disabled={!env?.connected}/>
+          <button type="button" className="session-icon activity-manage" disabled={!env?.connected} aria-label={`Gerenciar ${a.title}`} title="Gerenciar atividade"
+            aria-current={managing && activity===a ? 'page' : undefined} onClick={()=>navigate(a.target,'manage')}><Icon name="settings"/></button>
+        </div>
       </div>
       {open && <div className="nav-sessions">
         {activitySessions.map(session=>{
@@ -211,9 +214,15 @@ export function App() {
   useEffect(()=>{
     if(showSession && showSession===focusComposer.current){document.getElementById('chat-message')?.focus();focusComposer.current=undefined}
   },[showSession])
+  // The page's h1 for a session, file or terminal; management pages and the home bring their own.
+  const viewTitle = !settingsView && !projectsView && !panel && !archiveEmpty && activity && !managing && !noTab
+    ? (activeDocument ? tabTitle(activeDocument,sessions) : current?.title) : undefined
   function toggleExplorer() {
+    const hiding=explorerVisible
     if (compact) setDrawer(drawer === 'explorer' ? undefined : 'explorer')
     else setExplorerPinned(!explorerPinned)
+    // The button that was pressed leaves the page; the focus goes to its counterpart.
+    requestAnimationFrame(()=>window.document.querySelector<HTMLElement>(hiding ? '.explorer-toggle' : '#workspace-explorer .explorer-heading button')?.focus())
   }
   return <SessionDefaultsContext.Provider value={defaults}><div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')} style={{'--side-width':sideWidth+'px'} as CSSProperties}>
     <aside className="sidebar" id="workspace-navigation" inert={compact && drawer==='explorer'} aria-label="Navegação">
@@ -241,17 +250,18 @@ export function App() {
       </div></nav></div>
     </aside>
     <SidebarResizer width={sideWidth} resize={setSideWidth}/>
+    {/* Only narrow windows show this bar: it opens the navigation drawer and says where the person is. */}
     <header className="workspace-bar">
       <button type="button" className="nav-toggle icon-button" aria-label="Navegação" aria-expanded={drawer==='navigation'} aria-controls="workspace-navigation" onClick={()=>setDrawer(drawer==='navigation'?undefined:'navigation')}><Icon name="menu"/></button>
       <nav className="breadcrumbs" aria-label="Caminho de navegação">
         {settingsView ? <span>Configurações</span> : projectsView ? <span>Projetos</span> : panel ? <span>Atividades</span> : archiveEmpty ? <span>Arquivo</span> :
-          activity ? <><span>{activity.archived ? 'Arquivo' : 'Atividades'}</span><WorkspaceDetails key={sessionKey(activity.target)} activity={activity}/>
-            {!managing && !noTab && <h1>{activeDocument ? tabTitle(activeDocument,sessions) : current?.title}</h1>}
+          activity ? <><span>{activity.archived ? 'Arquivo' : 'Atividades'}</span><span>{activity.title}</span>
+            {managing ? <span>Gerenciar</span> : viewTitle && <span>{viewTitle}</span>}
           </> : <span>Início</span>}
       </nav>
-      {exploring && <button type="button" className="explorer-toggle" aria-expanded={explorerVisible} aria-controls="workspace-explorer" onClick={toggleExplorer}><Icon name="panel"/>Explorador</button>}
     </header>
     <main id="workspace-main" inert={compact && !!drawer} className={showChat || (browsing && !panel && activeDocument?.kind==='subagent') ? 'chat-view' : undefined}>
+      {viewTitle && <h1 className="sr-only">{viewTitle}</h1>}
       {scope && strip && !panel && browsing && <WorkspaceTabs key={scopeId} strip={strip}
         sessions={visibleSessions} open={openTab} close={id=>void update(scope,{close:id})}>
         {scopeConnected && !activity.archived && <NewTabMenu activity={scope}
@@ -261,6 +271,8 @@ export function App() {
             if(item.kind==='file') focusNewFile.current=tabKey(item)
             openTab(item)
           }}/>}
+        {exploring && !explorerVisible && <button type="button" className="icon-button explorer-toggle" aria-label="Mostrar explorador" title="Mostrar explorador"
+          aria-expanded={false} aria-controls="workspace-explorer" onClick={toggleExplorer}><Icon name="panel"/></button>}
       </WorkspaceTabs>}
       {environments.filter(env=>env.error).map(env=><Notice key={env.id} className="main-notice" role="status">{env.error}</Notice>)}
       {tabError && <Notice tone="error" className="main-notice" role="alert">{tabError}</Notice>}

@@ -71,7 +71,8 @@ export function WorkspaceForm({environmentId, onOpen}: {environmentId: string; o
   </Page>
 }
 
-export function WorkspaceDetails({activity}: {activity:Activity}) {
+/** The pencil that renames an activity, with its dialog. */
+export function RenameActivity({activity,disabled}: {activity:Activity;disabled?:boolean}) {
   const [renaming,setRenaming] = useState(false)
   const [title,setTitle] = useState(activity.title)
   const [error,setError] = useState('')
@@ -81,13 +82,14 @@ export function WorkspaceDetails({activity}: {activity:Activity}) {
     try { await window.mirai!.command(command('workspace.rename',{environmentId,workspaceId:id},{title})); setRenaming(false) }
     catch(err) {setError(errorText(err))}
   }
-  return <span className="workspace-title"><span>{activity.title}</span>
-    <button className="icon-button" type="button" aria-label="Renomear atividade" title="Renomear atividade" onClick={()=>{setTitle(activity.title);setError('');setRenaming(true)}}><Icon name="edit"/></button>
+  return <>
+    <button className="session-icon" type="button" disabled={disabled} aria-label={`Renomear ${activity.title}`} title="Renomear atividade"
+      onClick={()=>{setTitle(activity.title);setError('');setRenaming(true)}}><Icon name="edit"/></button>
     {renaming && <Dialog label="Renomear atividade" onClose={()=>setRenaming(false)}><form className="form" onSubmit={rename}>
       <h2>Renomear atividade</h2>
       <label>Novo título<input required value={title} autoComplete="off" onChange={e=>setTitle(e.target.value)}/></label>
       {error && <p role="alert">{error}</p>}
       <div className="dialog-actions"><button type="button" onClick={()=>setRenaming(false)}>Cancelar</button><button type="submit" className="primary">Salvar título</button></div>
     </form></Dialog>}
-  </span>
+  </>
 }

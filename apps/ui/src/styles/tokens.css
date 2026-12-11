@@ -83,8 +83,8 @@
 
   /* Frame */
   --rail-w: 48px;
+  /* Sidebar heading, tab bar, explorer heading and, on narrow windows, the top bar */
   --bar-h: 48px;
-  --subbar-h: 40px;
 
   --ease-out: cubic-bezier(.22, 1, .36, 1);
 }
