@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { command, type Target } from '@mirai/contracts'
 import { Icon } from '../../Icon'
 import { relativePath, toolLabel, toolPath, type ToolItem } from '../labels'
 import type { OrphanItem } from '../timeline'
+import { ansiSpans } from '../ansi'
 
 const badges: Partial<Record<ToolItem['state'], string>> = { interrupted: 'Interrompido', unfinished: 'Sem conclusão' }
 
@@ -11,6 +12,17 @@ function input(item: ToolItem, cwd: string) {
   if (item.name === 'Bash' && typeof value?.command === 'string') return value.command
   const path = toolPath(item)
   return path ? relativePath(path, cwd) : JSON.stringify(item.input, null, 2)
+}
+
+/** Output with its terminal colors, and `\r` redraws reduced to the last state. */
+function Ansi({ text }: { text: string }) {
+  const spans = useMemo(() => ansiSpans(text), [text])
+  let at = 0
+  return <pre className="tool-pre">{spans.map(s => {
+    const start = at
+    at += s.text.length
+    return s.style ? <span key={start} style={s.style}>{s.text}</span> : s.text
+  })}</pre>
 }
 
 /** Tool output, first 4.000 characters, with the whole of it on request. */
@@ -26,7 +38,7 @@ function Output({ item, target }: { item: ToolItem | OrphanItem; target: Target 
   }
   if (!item.output && !full) return null
   return <>
-    <pre className="tool-pre">{full?.output ?? item.output}</pre>
+    <Ansi text={full?.output ?? item.output ?? ''}/>
     {full?.cut && <p className="tool-note">Saída cortada em 1 MB</p>}
     {'truncated' in item && item.truncated && !full && <button type="button" className="ghost-button" onClick={() => void load()}>Mostrar saída completa</button>}
     {error && <p role="alert">{error}</p>}
