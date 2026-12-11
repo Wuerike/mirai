@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useState, type KeyboardEvent } from 'react'
 import { command, isRecord, type Data, type Event, type Target } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import { toolLabel, toolName } from './labels'
+import { errorText } from '../ui/useAction'
 
 interface Question { question: string; header?: string; options: { label: string; description?: string }[]; multiSelect: boolean }
 
@@ -50,7 +51,7 @@ export function RequestCard({ event, target, readOnly }: { event: Event; target:
   async function send(action: string, payload: Data) {
     setBusy(true); setError('')
     try { await window.mirai!.command(command(action, target, { requestId: p.requestId, ...payload })) }
-    catch (err) { setError(String(err).replace(/^Error: /, '')) } finally { setBusy(false) }
+    catch (err) { setError(errorText(err)) } finally { setBusy(false) }
   }
   const props = { payload: p, state, readOnly: !!readOnly, busy, send }
   return <>{p.kind === 'question' ? <QuestionCard {...props}/> : <ApprovalCard {...props}/>}
@@ -66,15 +67,16 @@ function ApprovalCard({ payload, state, readOnly, busy, send }: CardProps) {
   const decide = (decision: string, message?: string) => void send('chat.respond', { decision, ...(message ? { message } : {}) })
   const buttons = pending || state === 'expired'
   return <section className={`request-card approval ${state}`} aria-label={plan ? 'Pedido para sair do modo de plano' : `Pedido para usar ${toolName(tool)}`}>
+    <header className="request-header">{plan ? 'Plano' : 'Aprovação'}</header>
     <p className="request-title">{plan ? 'O Claude quer sair do modo de plano e começar a executar' : <>O Claude quer usar <strong>{toolName(tool)}</strong></>}</p>
     <pre className="request-detail">{detail(tool, input)}</pre>
     {!pending && <p className={`request-state ${state}`}>{stateLabels[state] ?? state}{typeof payload.message === 'string' && ` · ${payload.message}`}</p>}
     {buttons && !readOnly && (denying && pending ? <form className="request-deny" onSubmit={e => { e.preventDefault(); decide('deny', reason.trim()) }}>
-      <input aria-label="Motivo da negação" placeholder="Motivo (opcional)" value={reason} onChange={e => setReason(e.target.value)}/>
-      <button type="submit" className="ghost-button" disabled={busy}>Negar</button>
+      <input aria-label="Motivo da negação" placeholder="Motivo, opcional…" autoComplete="off" value={reason} onChange={e => setReason(e.target.value)}/>
+      <button type="submit" className="danger" disabled={busy}>Negar</button>
       <button type="button" className="ghost-button" disabled={busy} onClick={() => setDenying(false)}>Cancelar</button>
     </form> : <div className="request-actions">
-      <button type="button" className="request-primary" disabled={!pending || busy} onClick={() => decide('allow')}>Permitir</button>
+      <button type="button" className="primary" disabled={!pending || busy} onClick={() => decide('allow')}>Permitir</button>
       {!plan && payload.grantable !== false && <button type="button" className="ghost-button" disabled={!pending || busy} onClick={() => decide('allowSession')}>Permitir nesta sessão</button>}
       <button type="button" className="ghost-button" disabled={!pending || busy} onClick={() => setDenying(true)}>Negar</button>
     </div>)}
@@ -107,7 +109,15 @@ function QuestionCard({ payload, state, readOnly, busy, send }: CardProps) {
       return { ...current, [q.question]: q.multiSelect ? chosen.includes(label) ? chosen.filter(l => l !== label) : [...chosen, label] : [label] }
     })
   }
-  return <section className={`request-card question ${state}`} aria-label="Pergunta do Claude">
+  const numbered = questions.length === 1
+  /** With one question, digits 1–9 pick its options while the focus is on the card, outside the text field. */
+  function digit(event: KeyboardEvent<HTMLElement>) {
+    if (!pending || busy || !numbered || event.ctrlKey || event.metaKey || event.altKey || (event.target as HTMLElement).matches('input, textarea')) return
+    const q = questions[0], option = q.options[Number(event.key) - 1]
+    if (!/^[1-9]$/.test(event.key) || !option) return
+    event.preventDefault(); pick(q, option.label)
+  }
+  return <section className={`request-card question ${state}`} aria-label="Pergunta do Claude" onKeyDown={digit}>
     {questions.map(q => <div key={q.question} className="request-question">
       <header className="request-header">{q.header ?? 'Pergunta'}</header>
       <p className="request-text">{q.question}</p>
@@ -115,15 +125,15 @@ function QuestionCard({ payload, state, readOnly, busy, send }: CardProps) {
         {!!q.options.length && <fieldset className="request-options" aria-label={q.question}>
           {q.options.map((o, i) => <button key={o.label} type="button" disabled={busy}
             aria-pressed={(picked[q.question] ?? []).includes(o.label)} className="request-option" onClick={() => pick(q, o.label)}>
-            <span className="request-number">{i + 1}</span><span><strong>{o.label}</strong>{o.description && <small>{o.description}</small>}</span>
+            {numbered && i < 9 && <kbd className="request-number" title={`Tecla ${i + 1}`}>{i + 1}</kbd>}<span><strong>{o.label}</strong>{o.description && <small>{o.description}</small>}</span>
           </button>)}
         </fieldset>}
-        <textarea className="request-other" rows={free ? 3 : 1} aria-label={free ? 'Resposta' : 'Outra resposta'} placeholder={free ? 'Escreva a resposta…' : 'Outra resposta'}
+        <textarea className="request-other" rows={free ? 3 : 1} aria-label={free ? 'Resposta' : 'Outra resposta'} placeholder={free ? 'Escreva a resposta…' : 'Outra resposta…'}
           value={other[q.question] ?? ''} onChange={e => setOther(current => ({ ...current, [q.question]: e.target.value }))}/>
       </>}
     </div>)}
     {pending && (free || questions.length > 1 || questions.some(q => q.multiSelect) || Object.values(other).some(v => v.trim())) &&
-      <div className="request-actions"><button type="button" className="request-primary" disabled={busy || !complete} onClick={() => submit(collect())}>
+      <div className="request-actions"><button type="button" className="primary" disabled={busy || !complete} onClick={() => submit(collect())}>
         <Icon name="send"/>Responder</button></div>}
   </section>
 }

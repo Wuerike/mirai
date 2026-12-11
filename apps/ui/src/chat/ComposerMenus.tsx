@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { command, isRecord } from '@mirai/contracts'
 import type { Session } from '../navigation'
 import { relativePath } from './labels'
+import { errorText } from '../ui/useAction'
 
 interface Item { key: string; label: string; description?: string; insert: string }
 /** What the text before the caret asks for: "/" at the start of the message, "@" at the start of a word. */
@@ -67,7 +68,7 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
     if (!kind) {setAllCommands(false);return}
     let live = true
     void (kind === '/' ? loadCommands(latest.current,connect) : loadFiles(latest.current))
-      .then(items => { if (live) setSource({ kind, items }) }, error => { if (live) setSource({ kind, error: String(error) }) })
+      .then(items => { if (live) setSource({ kind, items }) }, error => { if (live) setSource({ kind, error: errorText(error) }) })
     return () => { live = false }
   }, [kind,connect])
   const query = found?.query.toLowerCase() ?? ''

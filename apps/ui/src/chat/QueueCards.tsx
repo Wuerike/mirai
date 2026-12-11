@@ -2,6 +2,7 @@ import { useCallback, useId, useState, type KeyboardEvent } from 'react'
 import { command } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import type { QueueItem, Session } from '../navigation'
+import { errorText } from '../ui/useAction'
 
 interface Editing { id: string; text: string; error: string; busy: boolean }
 
@@ -25,7 +26,7 @@ export function QueueCards({ session, connected }: { session: Session; connected
   async function run(action: string, payload = {}) {
     setError('')
     try { await window.mirai!.command(command(action, session.target, payload)) }
-    catch (err) { setError(String(err).replace(/^Error: /, '')) }
+    catch (err) { setError(errorText(err)) }
   }
   async function save() {
     if (!editing || editing.busy) return
@@ -35,7 +36,7 @@ export function QueueCards({ session, connected }: { session: Session; connected
       await window.mirai!.command(command('chat.queue.edit', session.target, { id, text }))
       setEditing(current => current?.id === id ? undefined : current)
     } catch (err) {
-      setEditing(current => current?.id === id ? { ...current, busy: false, error: String(err).replace(/^Error: /, '') } : current)
+      setEditing(current => current?.id === id ? { ...current, busy: false, error: errorText(err) } : current)
     }
   }
   function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -50,13 +51,13 @@ export function QueueCards({ session, connected }: { session: Session; connected
     {(editing.error || gone) && <p className="composer-error" role="alert">{editing.error || 'Esta mensagem já foi enviada'}</p>}
     <span className="queue-edit-actions">
       <button type="button" className="ghost-button" onClick={() => setEditing(undefined)}>Cancelar</button>
-      <button type="button" className="request-primary" disabled={!connected || editing.busy || gone} onClick={() => void save()}>Salvar</button>
+      <button type="button" className="primary" disabled={!connected || editing.busy || gone} onClick={() => void save()}>Salvar</button>
     </span>
   </li>
   const row = (item: QueueItem) => editing?.id === item.id ? editor(editing) : <li key={item.id} className="queue-row">
     <button type="button" className="queue-text" title={item.text} onClick={() => setEditing({ id: item.id, text: item.text, error: '', busy: false })}>
       {item.text.replace(/\s+/g, ' ').trim() || 'Imagem'}</button>
-    {!!item.attachments.length && <span className="queue-images" title={`${item.attachments.length} imagem(ns)`}><Icon name="image"/>{item.attachments.length}<span className="sr-only"> imagem(ns)</span></span>}
+    {!!item.attachments.length && <span className="queue-images" title={item.attachments.length === 1 ? '1 imagem' : `${item.attachments.length} imagens`}><Icon name="image"/>{item.attachments.length}<span className="sr-only">{item.attachments.length === 1 ? ' imagem' : ' imagens'}</span></span>}
     <span className="queue-actions">
       <button type="button" className="ghost-button" aria-label="Editar" title="Editar"
         onClick={() => setEditing({ id: item.id, text: item.text, error: '', busy: false })}><Icon name="edit"/></button>

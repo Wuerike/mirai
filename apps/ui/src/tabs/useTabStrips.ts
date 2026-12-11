@@ -1,5 +1,6 @@
 import { useCallback,useRef,useState } from 'react'
 import {command,tabKey,type Target,type TabStrip,type WorkspaceTab} from '@mirai/contracts'
+import { errorText } from '../ui/useAction'
 
 export function stripKey(target:Target) {
   return JSON.stringify([target.environmentId,target.workspaceId])
@@ -47,7 +48,7 @@ export function useTabStrips() {
         else throw error
       }
     }).catch(async err=>{
-      setError(String(err))
+      setError(errorText(err))
       if(generations.current.get(key)===generation){
         try {
           const actual=await window.mirai!.command(command('tabs.read',target)) as TabStrip

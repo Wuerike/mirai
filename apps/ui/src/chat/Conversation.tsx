@@ -13,22 +13,34 @@ import { PendingDock } from './PendingDock'
 import { Composer } from './Composer'
 import { SessionDefaultsContext } from '../sessions/defaults'
 import { ResumeSession } from '../sessions/SessionActions'
+import { Notice } from '../ui/Page'
+import { errorText } from '../ui/useAction'
 
 function ConnectionError({failure,error,busy,connected,reconnect}:{failure:string;error:string;busy:boolean;connected:boolean;reconnect:()=>void}) {
   const [copied,setCopied]=useState(false)
   const detail=failure.replace(/^Claude Code returned an error result: /,'')
-  return <div className="connection-error" role="alert">
-    <span className="connection-error-icon"><Icon name="alert"/></span>
-    <div>
-      <h3>Não foi possível conectar ao Claude Code</h3>
-      <p>As mensagens desta conversa continuam salvas no Mirai. Tente reconectar; se o erro voltar, os detalhes abaixo ajudam a investigar.</p>
-      <details><summary>Detalhes do erro</summary>
-        <pre>{detail}</pre>
-        <button type="button" className="connection-copy" onClick={()=>void navigator.clipboard.writeText(detail).then(()=>setCopied(true))}><Icon name="copy"/>{copied ? 'Copiado' : 'Copiar'}</button>
-      </details>
-      {error && <p className="connection-retry">A nova tentativa também falhou.</p>}
-      <button type="button" className="connection-reconnect" disabled={!connected || busy} onClick={reconnect}><Icon name="refresh"/>{busy ? 'Reconectando…' : 'Reconectar'}</button>
-    </div>
+  return <Notice tone="warn" className="connection-error" role="alert" label="Falha de conexão com o Claude Code" actions={
+    <button type="button" className="primary" disabled={!connected || busy} onClick={reconnect}><Icon name="refresh"/>{busy ? 'Reconectando…' : 'Reconectar'}</button>}>
+    <h2 className="notice-title"><Icon name="alert"/>Não foi possível conectar ao Claude Code</h2>
+    <p>As mensagens desta conversa continuam salvas no Mirai. Tente reconectar; se o erro voltar, os detalhes abaixo ajudam a investigar.</p>
+    <details><summary>Detalhes do erro</summary>
+      <pre>{detail}</pre>
+      <button type="button" className="ghost-button" onClick={()=>void navigator.clipboard.writeText(detail).then(()=>setCopied(true))}><Icon name={copied ? 'check' : 'copy'}/>{copied ? 'Copiado' : 'Copiar'}</button>
+    </details>
+    {error && <p className="attention-text">A nova tentativa também falhou: {error}</p>}
+  </Notice>
+}
+
+/** What an empty conversation teaches: how to call commands, mention files and attach images. */
+function ChatStart() {
+  return <div className="chat-start">
+    <h2>Comece a conversa</h2>
+    <dl className="chat-tips">
+      <div><dt><kbd>/</kbd></dt><dd>Comandos do Claude Code, como <code>/resume</code></dd></div>
+      <div><dt><kbd>@</kbd></dt><dd>Menciona um arquivo da atividade</dd></div>
+      <div><dt><kbd>Ctrl</kbd>+<kbd>V</kbd></dt><dd>Cola imagens; arrastar também funciona</dd></div>
+      <div><dt><kbd>Shift</kbd>+<kbd>Enter</kbd></dt><dd>Quebra a linha sem enviar</dd></div>
+    </dl>
   </div>
 }
 
@@ -68,29 +80,30 @@ export function Conversation({ session, connected, archived, previous, open, oth
   async function sessionAction(action: string) {
     setBusy(true); setError('')
     try { await window.mirai!.command(command(action,session.target)) }
-    catch (err) {setError(String(err))} finally {setBusy(false)}
+    catch (err) {setError(errorText(err))} finally {setBusy(false)}
   }
   const cwd=session.cwd ?? ''
   return <section className="conversation-body" aria-label="Conversa">
-    {!archived && session.showPreviousConversations && !session.historyAllowed && <div className="review">
-      <button type="button" disabled={!connected || busy} onClick={()=>void sessionAction('chat.allowHistory')}>Permitir leitura das conversas anteriores</button>
-    </div>}
+    {!archived && session.showPreviousConversations && !session.historyAllowed && <Notice tone="warn" className="chat-notice" actions={
+      <button type="button" disabled={!connected || busy} onClick={()=>void sessionAction('chat.allowHistory')}>Permitir leitura</button>}>
+      <p>O agente ainda não lê as conversas anteriores desta sessão.</p>
+    </Notice>}
     <Timeline conversation={session.target.conversationId ?? session.key} events={session.events} cwd={cwd} target={session.target} markdown={markdown} readOnly={archived} toolCalls={toolCalls}
       running={session.running} onOpen={available ? target=>open({kind:'session',target}) : undefined}
-      empty={!failure && <div className="chat-start"><span className="chat-symbol"><Icon name="chat"/></span><h3>Nenhuma mensagem nesta conversa.</h3></div>}/>
+      empty={!failure && (archived ? <p className="chat-start">Nenhuma mensagem nesta conversa.</p> : <ChatStart/>)}/>
     {failure && <div className="conversation-alert"><ConnectionError failure={failure} error={error} busy={busy} connected={connected} reconnect={()=>void sessionAction('chat.reconnect')}/></div>}
     {!!(conversations.length || rewound.length) && <details className="previous-conversations"><summary>Conversas anteriores</summary>
       {conversations.map(([id,events])=><PastTimeline key={id} events={events} cwd={cwd} target={{...session.target,conversationId:id}} markdown={markdown} toolCalls={toolCalls}/>)}
       {rewound.map((events,i)=><PastTimeline key={`rewound:${events[0]?.sequence ?? i}`} events={events} cwd={cwd} target={session.target} markdown={markdown} toolCalls={toolCalls}/>)}
     </details>}
     {!archived && <>
-      {!available && session.question && <p>Esta atribuição já terminou. A resposta à pergunta pendente será guardada no histórico.</p>}
+      {!available && session.question && <p className="chat-note">Esta atribuição já terminou. A resposta à pergunta pendente será guardada no histórico.</p>}
       <SubagentStrip session={session} open={task=>{ const tab=subagentTab(task); if(tab) open(tab) }}/>
       <QueueCards session={session} connected={connected}/>
       <PendingDock session={session}/>
       <Composer session={session} limit={limit} connected={connected} available={available && !failure} onResume={()=>setResuming(true)}/>
       {resuming && <ResumeSession sessions={otherSessions} close={()=>setResuming(false)} open={target=>open({kind:'session',target})}/>}
     </>}
-    {archived && <p className="composer-mode archived-mode"><Icon name="terminal"/><output aria-label="Modo de acesso da sessão">{modeLabels[session.accessMode]}</output></p>}
+    {archived && <p className="composer-mode archived-mode"><Icon name="shield"/><output aria-label="Modo de acesso da sessão">{modeLabels[session.accessMode]}</output></p>}
   </section>
 }

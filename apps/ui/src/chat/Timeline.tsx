@@ -10,6 +10,7 @@ import { TurnFold, WorkGroup } from './rows/Folds'
 import { Thinking, Working } from './rows/Activity'
 import { Receipt } from './RequestCard'
 import { UserMessage } from './UserMessage'
+import { clock } from '../ui/format'
 
 export interface MarkdownActions {
   languages: string[]; runCommand: (content: string, intent: 'review' | 'execute') => Promise<void>; onFile: (href: string) => Promise<void>
@@ -19,11 +20,10 @@ export interface MarkdownActions {
 const positions = new Map<string, { offset: number; end: boolean; measurements: VirtualItem[]; expanded: Set<string> }>()
 const followPx = 48
 
-function time(ms: number) { return new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) }
 
 function TurnEnd({ row }: { row: Extract<Row, { kind: 'turnEnd' }> }) {
   if (row.status === 'interrupted') return <p className="turn-end">Interrompido</p>
-  if (row.resetsAt) return <p className="turn-end failed" role="alert">Limite de uso atingido · volta às {time(row.resetsAt)}</p>
+  if (row.resetsAt) return <p className="turn-end failed" role="alert">Limite de uso atingido · volta às {clock(row.resetsAt)}</p>
   return <div className="turn-end failed" role="alert"><strong>Falha no turno</strong>{row.text && <pre className="tool-pre">{row.text}</pre>}</div>
 }
 

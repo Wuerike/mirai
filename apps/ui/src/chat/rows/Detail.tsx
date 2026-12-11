@@ -5,6 +5,7 @@ import { ansiSpans } from '../ansi'
 import type { ToolDiff } from '../diff'
 import type { ToolItem } from '../labels'
 import type { OrphanItem } from '../timeline'
+import { errorText } from '../../ui/useAction'
 
 /** Output with its terminal colors, and `\r` redraws reduced to the last state. */
 function Ansi({ text }: { text: string }) {
@@ -26,7 +27,7 @@ export function CommandOutput({ item, target }: { item: ToolItem | OrphanItem; t
     try {
       const result = await window.mirai!.command(command('chat.output', target, { itemId: item.itemId }))
       setFull({ output: String(result.output), cut: result.cut === true })
-    } catch (err) { setError(String(err)) }
+    } catch (err) { setError(errorText(err)) }
   }
   if (!item.output && !full) return null
   return <>

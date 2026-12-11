@@ -1,0 +1,90 @@
+/*
+ * Design tokens. Every color, size and radius in the other style sheets comes from here.
+ * Neutrals lean slightly toward the accent's green (hue 165) so surfaces and accent read as one palette.
+ */
+:root {
+  color-scheme: dark;
+
+  /* Surfaces, darkest to lightest */
+  --rail: oklch(0.175 0.006 165);
+  --side: oklch(0.195 0.006 165);
+  --code: oklch(0.2 0.006 165);
+  --canvas: oklch(0.215 0.006 165);
+  --field: oklch(0.235 0.007 165);
+  --raised: oklch(0.255 0.008 165);
+  --hover: oklch(0.29 0.009 165);
+  --line: oklch(0.33 0.009 165);
+  --field-line: oklch(0.38 0.01 165);
+  --line-strong: oklch(0.44 0.01 165);
+
+  /* Text */
+  --text: oklch(0.94 0.006 165);
+  --text-soft: oklch(0.86 0.008 165);
+  --muted: oklch(0.76 0.01 165);
+  --faint: oklch(0.66 0.01 165);
+
+  /* Accent */
+  --accent: oklch(0.84 0.065 160);
+  --accent-hover: oklch(0.9 0.05 160);
+  --on-accent: oklch(0.26 0.035 160);
+  --accent-soft: color-mix(in oklch, var(--accent) 12%, transparent);
+  --accent-line: color-mix(in oklch, var(--accent) 38%, transparent);
+  --selected: oklch(0.31 0.035 160);
+  --selection: oklch(0.42 0.06 160);
+
+  /* States */
+  --warn: oklch(0.83 0.11 85);
+  --warn-soft: color-mix(in oklch, var(--warn) 11%, transparent);
+  --warn-line: color-mix(in oklch, var(--warn) 38%, transparent);
+  --danger: oklch(0.74 0.14 25);
+  --danger-soft: color-mix(in oklch, var(--danger) 13%, transparent);
+  --danger-line: color-mix(in oklch, var(--danger) 45%, transparent);
+  --added: oklch(0.76 0.11 145);
+  --removed: var(--danger);
+
+  /* Syntax highlighting */
+  --syntax-keyword: oklch(0.79 0.11 310);
+  --syntax-string: oklch(0.83 0.09 145);
+  --syntax-number: oklch(0.82 0.09 65);
+  --syntax-comment: oklch(0.7 0.012 180);
+
+  /* Layers */
+  --scrim: oklch(0.1 0.005 165 / 0.62);
+  --shadow-pop: 0 12px 32px oklch(0.08 0.005 165 / 0.55);
+
+  /* xterm reads these as plain colors, so they stay in hex (same values as --code, --text, --accent, --selection) */
+  --terminal-bg: #141715;
+  --terminal-fg: #e8ecea;
+  --terminal-cursor: #a6d8bc;
+  --terminal-selection: #2d5742;
+
+  /* Type */
+  --sans: "Instrument Sans Variable", system-ui, sans-serif;
+  --mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --fs-2xs: 11px;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 20px;
+  --fs-2xl: 26px;
+  --fs-3xl: clamp(34px, 5vw, 48px);
+
+  /* Shape */
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 10px;
+  --r-xl: 16px;
+  --r-pill: 999px;
+  --h-xs: 24px;
+  --h-sm: 28px;
+  --h-md: 32px;
+  --h-lg: 36px;
+
+  /* Frame */
+  --rail-w: 48px;
+  --bar-h: 48px;
+  --subbar-h: 40px;
+
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+}

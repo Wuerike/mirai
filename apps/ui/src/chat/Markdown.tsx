@@ -7,6 +7,7 @@ import {createLowlight,common} from 'lowlight'
 import type {Element,ElementContent,Root} from 'hast'
 import {Icon} from '../Icon'
 import {HtmlPreview,Mermaid,useMath} from './RichBlocks'
+import { errorText } from '../ui/useAction'
 
 const highlighter=createLowlight(common)
 
@@ -55,10 +56,10 @@ function CodeBlock({node,languages,runCommand,open}:CommandActions & {node?:Elem
   const language=String(code.properties.className ?? '').replace(/^language-/,'')
   async function copy(){
     try{await navigator.clipboard.writeText(content);setStatus('Copiado')}
-    catch(error){setStatus(String(error))}
+    catch(error){setStatus(errorText(error))}
   }
   async function run(intent:'review'|'execute'){
-    try{await runCommand(content,intent)}catch(error){setStatus(String(error))}
+    try{await runCommand(content,intent)}catch(error){setStatus(errorText(error))}
   }
   const html=!open && language.toLowerCase()==='html'
   const view=<div className="code-block"><div className="code-controls"><span>{language}</span>

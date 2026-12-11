@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react'
 import {command,tabKey,type Target,type WorkspaceTab} from '@mirai/contracts'
 import {Icon} from '../Icon'
 import { ActivityItemRow } from '../ActivityItemRow'
+import { errorText } from '../ui/useAction'
 
 interface Record {target:Target;name:string;path:string;id:string}
 export function terminalTab(record:Record):WorkspaceTab {
@@ -20,7 +21,7 @@ export function Terminals({target,currentId,open,close}:{target:Target;currentId
       try{
         const result=await window.mirai!.command(command('terminal.list',{workspaceId,environmentId}))
         if(active)setItems(result.terminals as Record[])
-      }catch(err){if(active)setError(String(err))}
+      }catch(err){if(active)setError(errorText(err))}
       if(active)timer=setTimeout(()=>void refresh(),750)
     }
     void refresh()

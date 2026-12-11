@@ -23,7 +23,15 @@ import { SessionDefaultsContext, readSessionDefaults } from './sessions/defaults
 import { SessionRow } from './sessions/SessionActions'
 import { SettingsDetail, SettingsList, settingsTitle, type SettingsPage } from './settings/Settings'
 import { SidebarResizer, useSidebarWidth } from './SidebarResizer'
-import './app.css'
+import { EmptyState, Notice } from './ui/Page'
+import { day, iso } from './ui/format'
+import '@fontsource-variable/instrument-sans'
+import '@fontsource-variable/jetbrains-mono'
+import './styles/tokens.css'
+import './styles/base.css'
+import './styles/shell.css'
+import './styles/pages.css'
+import './styles/chat.css'
 
 export function App() {
   const [defaults, setDefaults] = useState(readSessionDefaults)
@@ -166,8 +174,8 @@ export function App() {
         <button type="button" className={open ? 'active-workspace' : undefined} aria-expanded={open} onClick={()=>navigate(a.target)}>
           <Icon name={open ? 'folderOpen' : 'folder'}/>
           <span className="nav-activity-title">{a.title}
-            {a.archived && a.expiresAt && <small>Excluir em <time dateTime={new Date(a.expiresAt).toISOString()}>{new Date(a.expiresAt).toLocaleDateString('pt-BR')}</time></small>}</span></button>
-        <button type="button" className="session-icon" disabled={!env?.connected} aria-label={`Gerenciar ${a.title}`} title="Gerenciar atividade"
+            {a.archived && a.expiresAt && <small>Excluir em <time dateTime={iso(a.expiresAt)}>{day(a.expiresAt)}</time></small>}</span></button>
+        <button type="button" className="session-icon activity-manage" disabled={!env?.connected} aria-label={`Gerenciar ${a.title}`} title="Gerenciar atividade"
           aria-current={managing && activity===a ? 'page' : undefined} onClick={()=>navigate(a.target,'manage')}><Icon name="settings"/></button>
       </div>
       {open && <div className="nav-sessions">
@@ -236,10 +244,10 @@ export function App() {
     <header className="workspace-bar">
       <button type="button" className="nav-toggle icon-button" aria-label="Navegação" aria-expanded={drawer==='navigation'} aria-controls="workspace-navigation" onClick={()=>setDrawer(drawer==='navigation'?undefined:'navigation')}><Icon name="menu"/></button>
       <nav className="breadcrumbs" aria-label="Caminho de navegação">
-        {settingsView ? <><span>Configurações</span><h2>{settingsTitle(settingsPage)}</h2></> : projectsView ? <><span>Projetos</span><h2>{adding || !project ? 'Adicionar projetos' : project.name}</h2></> : panel ? <h2>Nova atividade</h2> : archiveEmpty ? <h2>Arquivo</h2> : <>
-            {activity && <><span>{activity.archived ? 'Arquivo' : 'Atividades'}</span><WorkspaceDetails key={sessionKey(activity.target)} activity={activity}/></>}
-            {managing ? <h2>Gerenciar</h2> : !noTab && <h2>{activeDocument ? tabTitle(activeDocument,sessions) : current?.title ?? 'Início'}</h2>}
-          </>}
+        {settingsView ? <span>Configurações</span> : projectsView ? <span>Projetos</span> : panel ? <span>Atividades</span> : archiveEmpty ? <span>Arquivo</span> :
+          activity ? <><span>{activity.archived ? 'Arquivo' : 'Atividades'}</span><WorkspaceDetails key={sessionKey(activity.target)} activity={activity}/>
+            {!managing && !noTab && <h1>{activeDocument ? tabTitle(activeDocument,sessions) : current?.title}</h1>}
+          </> : <span>Início</span>}
       </nav>
       {exploring && <button type="button" className="explorer-toggle" aria-expanded={explorerVisible} aria-controls="workspace-explorer" onClick={toggleExplorer}><Icon name="panel"/>Explorador</button>}
     </header>
@@ -254,9 +262,9 @@ export function App() {
             openTab(item)
           }}/>}
       </WorkspaceTabs>}
-      {environments.filter(env=>env.error).map(env=><p key={env.id} role="status">{env.error}</p>)}
-      {tabError && <p role="alert">{tabError}</p>}
-      {catalogError && projectsView && <p role="alert">{catalogError}</p>}
+      {environments.filter(env=>env.error).map(env=><Notice key={env.id} className="main-notice" role="status">{env.error}</Notice>)}
+      {tabError && <Notice tone="error" className="main-notice" role="alert">{tabError}</Notice>}
+      {catalogError && projectsView && <Notice tone="error" className="main-notice" role="alert">{catalogError}</Notice>}
       {settingsView ? <SettingsDetail key={settingsPage} page={settingsPage} defaults={defaults} save={setDefaults} environmentId={chosen?.id}/> : projectsView ? loaded && (adding || !project ? <ProjectAdd environmentId={chosen.id} registered={catalog.projects.map(p=>p.path)}
           onSaved={async paths=>{
             const saved=(await refreshCatalog()).find(p=>p.path===paths.at(-1))
@@ -266,15 +274,14 @@ export function App() {
              openActivity={a=>navigate(a.target)}/>) :
        panel && chosen ? <WorkspaceForm environmentId={chosen.id} onOpen={navigate}/> : managing ? <ActivityManagement key={scopeId} activity={activity}
          connected={!!scopeConnected} projectRevision={projectRevision} back={()=>navigate(activity.target)}
-         memoryRevision={environmentEvents?.findLast(e=>e.target.workspaceId===workspaceId && e.kind==='memory.updated')?.sequence ?? 0}/> : archiveEmpty ? <section className="empty-state">
-        <div className="empty-intro"><Icon name="archive"/><h2>Arquivo</h2>
-          <p className="field-hint">{archived.length ? 'Escolha uma atividade arquivada na barra lateral para rever as conversas.' : 'Atividades arquivadas aparecem aqui até serem excluídas.'}</p></div>
-      </section> : activeDocument ? (activeDocument.kind === 'file' ? <FileView key={JSON.stringify(activeDocument)} file={activeDocument} editorRef={editor=>{
+         memoryRevision={environmentEvents?.findLast(e=>e.target.workspaceId===workspaceId && e.kind==='memory.updated')?.sequence ?? 0}/> : archiveEmpty ? <EmptyState title={archived.length ? 'Escolha uma atividade arquivada' : 'Nada arquivado'}>
+        <p>{archived.length ? 'Abra uma atividade na barra lateral para rever as conversas ou desarquivá-la.' : 'Ao arquivar uma atividade, ela fica aqui até o prazo de exclusão.'}</p>
+      </EmptyState> : activeDocument ? (activeDocument.kind === 'file' ? <FileView key={JSON.stringify(activeDocument)} file={activeDocument} editorRef={editor=>{
           if(editor && focusNewFile.current===tabKey(activeDocument)){focusNewFile.current=undefined;editor.focus()}
         }}/> : activeDocument.kind === 'subagent' ? <SubagentView key={tabKey(activeDocument)} tab={activeDocument} open={openTab}
           events={currentEnv?.events ?? []} session={activitySessions.find(s=>s.key===sessionKey(activeDocument.target))} archived={activity?.archived}/> :
         <Tools key={tabKey(activeDocument)} item={activeDocument} onChat={target=>navigate(target)}/>) : noTab ? null : current ? <>
-         {currentEnv?.connected === false && <p role="status">Serviço desconectado</p>}
+        {currentEnv?.connected === false && <Notice tone="warn" className="main-notice" role="status">Serviço desconectado. As mensagens voltam a ser enviadas quando a conexão retornar.</Notice>}
         {current.assignment && <AssignmentPanel archived={activity?.archived} key={current.key} session={current} onOpen={navigate}/>}
          {current.role==='independent' && visibleSessions.filter(s=>s.assignment?.parentId===current.target.sessionId && s.conflict)
           .map(s=><AssignmentPanel archived={activity?.archived} key={s.key} session={s} onOpen={navigate} own={false}/>)}
@@ -285,9 +292,7 @@ export function App() {
            previous={current.showPreviousConversations ? currentEnv?.events.filter(e=>(e.kind.startsWith('chat.') || e.kind.startsWith('turn.')) &&
             e.target.sessionId===current.target.sessionId && e.target.conversationId!==current.target.conversationId) : undefined} />}
         {current.cwd && <details className="resource-location" key={"location-"+current.key}><summary>Local da sessão</summary><code className="path">{current.cwd}</code></details>}
-      </> : connected ? <Home onActivity={()=>openPanel('activity')} onProjects={()=>openProjects(true)}/> : <section className="empty-state">
-        <div className="empty-intro"><Icon name="terminal"/><h2>{waiting ? 'Conectando…' : 'Serviço desconectado'}</h2></div>
-      </section>}
+      </> : connected ? <Home onActivity={()=>openPanel('activity')} onProjects={()=>openProjects(true)}/> : <EmptyState title={waiting ? 'Conectando…' : 'Serviço desconectado'}/>}
     </main>
     {exploring && <aside id="workspace-explorer" aria-label="Explorador da atividade" className="explorer" hidden={!explorerVisible}>
       <header className="explorer-heading"><Icon name="panel"/><strong>Explorador</strong><button type="button" aria-label="Recolher explorador" className="icon-button" onClick={toggleExplorer}><Icon name="close"/></button></header>

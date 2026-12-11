@@ -2,6 +2,9 @@ import { SessionDefaultsContext } from '../sessions/defaults'
 import { useContext,useCallback,useEffect,useRef,useState } from 'react'
 import { command,type Target } from '@mirai/contracts'
 import type { Activity } from '../workspaces/WorkspaceForm'
+import { ConfirmDialog } from '../ui/Dialog'
+import { moment } from '../ui/format'
+import { errorText } from '../ui/useAction'
 
 type Item={id:string;projectId:string;name:string;path:string|null;reason:string|null;lastAutomaticReason:string|null}
 export function Cleanup({target}:{target:Target}) {
@@ -23,18 +26,22 @@ export function Cleanup({target}:{target:Target}) {
         setFeedback(['Worktrees removidas: '+outcomes.filter(r=>r.state==='done').length,...kept].join('\n'))
         setItems(undefined)
       } else await preview()
-    } catch(err) {setError(String(err))} finally {setBusy(false)}
+    } catch(err) {setError(errorText(err))} finally {setBusy(false)}
   }
-  return <section aria-label="Limpeza de worktrees">
-    <button type="button" disabled={busy} onClick={()=>void act(false)}>{individual?'Verificar remoção':'Ver prévia da limpeza'}</button>
-    {items && <><h3>Prévia da remoção</h3>
-      {items.length ? <ul>{items.map(row=><li key={row.id}><strong>{row.name}</strong>
-        <code>{row.path ?? 'Sem checkout em disco'}</code>{row.reason ? 'Preservada · '+row.reason : 'Será removida'}
-        {row.lastAutomaticReason && <p>Última limpeza automática · {row.lastAutomaticReason}</p>}</li>)}</ul> : <p>Nenhuma worktree para recolher.</p>}
-      {items.some(row=>!row.reason) && <button type="button" disabled={busy} onClick={()=>void act(true)}>
-        {individual?'Confirmar remoção':'Confirmar limpeza'}</button>}
+  return <section className="stack" aria-label="Limpeza de worktrees">
+    <div className="actions"><button type="button" disabled={busy} onClick={()=>void act(false)}>{individual?'Verificar remoção':'Ver prévia da limpeza'}</button></div>
+    {items && <>
+      <h3>Prévia da remoção</h3>
+      {items.length ? <ul className="item-list">{items.map(row=><li key={row.id}>
+        <span className="item-head"><strong>{row.name}</strong><span className={row.reason ? 'tag warn' : 'tag'}>{row.reason ? 'Preservada' : 'Será removida'}</span></span>
+        <code className="path">{row.path ?? 'Sem checkout em disco'}</code>
+        {row.reason && <span className="field-hint">{row.reason}</span>}
+        {row.lastAutomaticReason && <span className="field-hint">Última limpeza automática: {row.lastAutomaticReason}</span>}
+      </li>)}</ul> : <p>Nenhuma worktree para recolher.</p>}
+      {items.some(row=>!row.reason) && <div className="actions"><button type="button" className="danger" disabled={busy} onClick={()=>void act(true)}>
+        {individual?'Confirmar remoção':'Confirmar limpeza'}</button></div>}
     </>}
-    {feedback && <p role="status">{feedback}</p>}
+    {feedback && <p className="pre-line" role="status">{feedback}</p>}
     {error && <p role="alert">{error}</p>}
   </section>
 }
@@ -51,12 +58,13 @@ export function ActivityArchive({activity,revision}:{activity:Activity;revision:
     if(!activity.archived){setGeneration('');return}
     let mounted=true
     void window.mirai!.command(command('archive.state',{environmentId,workspaceId})).then(result=>{if(mounted)setGeneration(String(result.generation ?? ''))})
-      .catch(err=>{if(mounted)setError(String(err))})
+      .catch(err=>{if(mounted)setError(errorText(err))})
     return ()=>{mounted=false}
   },[environmentId,workspaceId,activity.archived])
   const [memory,setMemory]=useState<Memory>()
   const [text,setText]=useState(''),[days,setDays]=useState(''),[enabled,setEnabled]=useState(false)
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[policySaved,setPolicySaved]=useState(false)
+  const [deleting,setDeleting]=useState(false)
   const lastDraft=useRef<string|null>(null)
   const showMemory=useCallback((value:Memory)=>{
     setMemory(value)
@@ -69,18 +77,19 @@ export function ActivityArchive({activity,revision}:{activity:Activity;revision:
     let active=true
     void window.mirai!.command(command('memory.read',{environmentId,workspaceId},{revision})).then(data=>{
       if(active) showMemory(data as Memory)
-    }).catch(err=>{if(active)setError(String(err))})
+    }).catch(err=>{if(active)setError(errorText(err))})
     return ()=>{active=false}
   },[environmentId,workspaceId,revision,showMemory])
   useEffect(()=>{
     let active=true
     void window.mirai!.command(command('cleanup.policy',{environmentId})).then(data=>{
       if(active){setEnabled(data.days!==null);setDays(String(data.days ?? ''))}
-    }).catch(err=>{if(active)setError(String(err))})
+    }).catch(err=>{if(active)setError(errorText(err))})
     return ()=>{active=false}
   },[environmentId])
   async function decide(action:string,token?:string) {
     setBusy(true);setError('')
+    setDeleting(false)
     try {
       let payload:Record<string,unknown>={}
       if(!activity.archived){
@@ -101,49 +110,65 @@ export function ActivityArchive({activity,revision}:{activity:Activity;revision:
       if(action==='workspace.delete')return
       const result=await window.mirai!.command(command('memory.read',target))
       showMemory(result as Memory)
-    } catch(err) {setError(String(err))} finally {setBusy(false)}
+    } catch(err) {setError(errorText(err))} finally {setBusy(false)}
   }
   async function policy(event:React.FormEvent) {
     event.preventDefault();setBusy(true);setError('');setPolicySaved(false)
     try {await window.mirai!.command(command('cleanup.setPolicy',{environmentId},{days:enabled?Number(days):null}));setPolicySaved(true)}
-    catch(err){setError(String(err))}finally{setBusy(false)}
+    catch(err){setError(errorText(err))}finally{setBusy(false)}
   }
   const state=memory?.state
-  return <>
-    <p>{activity.title} · {activity.archived?'Arquivada':'Ativa'}</p>
-    {!activity.archived && <label>Excluir após (dias)<input type="number" min={1} step={1} required disabled={!!pending} value={retention} onChange={event=>setRetention(event.target.value)}/></label>}
-    {pending && <section aria-label="Pendências do arquivamento"><h3>Confirmar arquivamento</h3>
-      <ul>{pending.issues.map(issue=><li key={JSON.stringify(issue)}>{{unchecked:'Arquivo fora da verificação do Git',file:'Arquivo aberto',draft:'Rascunho',change:'Alteração local',branch:'Branch com commits não integrados',terminal:'Será encerrado',inspection:'Verificação indisponível'}[issue.kind]} · {issue.name}</li>)}</ul>
-      <button type="button" disabled={busy} onClick={()=>void decide(pending.action,pending.token)}>Confirmar arquivamento</button>
-      <button type="button" onClick={()=>setPending(undefined)}>Cancelar arquivamento</button></section>}
-    {activity.archived && <section aria-label="Ações da atividade arquivada">
-      {activity.expiresAt && <p>Exclusão agendada para {new Date(activity.expiresAt).toLocaleString('pt-BR')}</p>}
-      <button type="button" disabled={busy || !generation} onClick={()=>void decide('workspace.restore')}>Desarquivar</button>
-      <button type="button" disabled={busy || !generation} onClick={()=>void decide('workspace.delete')}>Excluir agora</button></section>}
-    {!pending && <section aria-label="Memória da atividade">
+  const issueLabels:Record<string,string>={unchecked:'Arquivo fora da verificação do Git',file:'Arquivo aberto',draft:'Rascunho',change:'Alteração local',
+    branch:'Branch com commits não integrados',terminal:'Será encerrado',inspection:'Verificação indisponível'}
+  return <div className="stack archive-panel">
+    {!activity.archived && <label className="narrow-field">Excluir após (dias)<input type="number" inputMode="numeric" min={1} step={1} required disabled={!!pending}
+      value={retention} onChange={event=>setRetention(event.target.value)}/></label>}
+    {pending && <section className="notice warn" aria-label="Pendências do arquivamento"><h3 className="notice-title">Confirmar arquivamento</h3>
+      <ul className="item-list">{pending.issues.map(issue=><li key={JSON.stringify(issue)}><span className="item-head"><strong>{issue.name}</strong>
+        <span className="tag warn">{issueLabels[issue.kind] ?? issue.kind}</span></span></li>)}</ul>
+      <div className="actions"><button type="button" className="primary" disabled={busy} onClick={()=>void decide(pending.action,pending.token)}>Confirmar arquivamento</button>
+        <button type="button" className="ghost-button" onClick={()=>setPending(undefined)}>Cancelar</button></div></section>}
+    {activity.archived && <section className="stack" aria-label="Ações da atividade arquivada">
+      {activity.expiresAt && <p>Exclusão agendada para <time dateTime={new Date(activity.expiresAt).toISOString()}>{moment(activity.expiresAt)}</time>.</p>}
+      <div className="actions">
+        <button type="button" className="primary" disabled={busy || !generation} onClick={()=>void decide('workspace.restore')}>Desarquivar</button>
+        <button type="button" className="danger" disabled={busy || !generation} onClick={()=>setDeleting(true)}>Excluir agora</button>
+      </div></section>}
+    {deleting && <ConfirmDialog title={`Excluir ${activity.title}?`} confirm="Excluir atividade" tone="danger" busy={busy}
+      onClose={()=>setDeleting(false)} onConfirm={()=>void decide('workspace.delete')}>
+      <p>A atividade é excluída agora, sem esperar o prazo agendado. Não dá para desfazer.</p>
+    </ConfirmDialog>}
+    {!pending && <section className="stack" aria-label="Memória da atividade">
       {state==='none' && !activity.archived && <p>Ao arquivar, as conversas e os arquivos continuam disponíveis.</p>}
       {(state==='none' || state==='failed') && <>
-        <p>A memória usa todas as conversas desta atividade, inclusive as anteriores aos resets.</p>
+        <p className="field-hint">A memória usa todas as conversas desta atividade, inclusive as anteriores aos resets.</p>
         {memory?.error && <p role="alert">{memory.error}</p>}
-        <button type="button" disabled={busy} onClick={()=>void decide('memory.generate')}>Autorizar e gerar memória</button>
-        <button type="button" disabled={busy} onClick={()=>void decide('memory.dismiss')}>Arquivar sem memória</button>
+        <div className="actions">
+          <button type="button" className="primary" disabled={busy} onClick={()=>void decide('memory.generate')}>Autorizar e gerar memória</button>
+          <button type="button" disabled={busy} onClick={()=>void decide('memory.dismiss')}>Arquivar sem memória</button>
+        </div>
       </>}
       {state==='generating' && <p role="status">Gerando rascunho…</p>}
-      {state==='review' && <><label>Rascunho da memória<textarea rows={8} value={text} onChange={e=>setText(e.target.value)}/></label>
-        <button type="button" disabled={busy || !text.trim()} onClick={()=>void decide('memory.approve')}>Aprovar memória</button>
-        <button type="button" disabled={busy} onClick={()=>void decide('memory.dismiss')}>Descartar rascunho</button></>}
-      {state==='approved' && <><h3>Memória aprovada</h3><p>{memory?.approved}</p></>}
+      {state==='review' && <>
+        <label>Rascunho da memória<textarea rows={8} value={text} onChange={e=>setText(e.target.value)}/></label>
+        <div className="actions">
+          <button type="button" className="primary" disabled={busy || !text.trim()} onClick={()=>void decide('memory.approve')}>Aprovar memória</button>
+          <button type="button" className="ghost-button" disabled={busy} onClick={()=>void decide('memory.dismiss')}>Descartar rascunho</button>
+        </div>
+      </>}
+      {state==='approved' && <><h3>Memória aprovada</h3><p className="pre-line">{memory?.approved}</p></>}
       {state==='dismissed' && activity.archived && <p>Arquivada sem memória.</p>}
-      {!activity.archived && (state==='approved' || state==='dismissed') && <button type="button" disabled={busy} onClick={()=>void decide('workspace.archive')}>Arquivar atividade</button>}
+      {!activity.archived && (state==='approved' || state==='dismissed') && <div className="actions">
+        <button type="button" className="primary" disabled={busy} onClick={()=>void decide('workspace.archive')}>Arquivar atividade</button></div>}
     </section>}
     {activity.archived && <Cleanup target={{workspaceId,environmentId}}/>}
-    <form onSubmit={policy}><fieldset><legend>Limpeza automática neste ambiente</legend>
+    <form onSubmit={policy}><fieldset className="stack"><legend>Limpeza automática neste ambiente</legend>
       <label><input type="checkbox" checked={enabled} onChange={e=>{setEnabled(e.target.checked);setPolicySaved(false)}}/>Ativar limpeza por prazo</label>
-      {enabled && <label>Dias após o arquivamento<input type="number" min={1} step={1} required value={days}
+      {enabled && <label className="narrow-field">Dias após o arquivamento<input type="number" inputMode="numeric" min={1} step={1} required value={days}
         onChange={e=>{setDays(e.target.value);setPolicySaved(false)}}/></label>}
-      <button type="submit" disabled={busy}>Salvar prazo</button>
-      {policySaved && <p role="status">Preferência salva.</p>}
+      <div className="actions"><button type="submit" disabled={busy}>Salvar prazo</button>
+        {policySaved && <span className="field-hint" role="status">Preferência salva.</span>}</div>
     </fieldset></form>
     {error && <p role="alert">{error}</p>}
-  </>
+  </div>
 }

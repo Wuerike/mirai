@@ -33,6 +33,9 @@ const paths = {
   image: 'M3 5h18v14H3Zm4 4.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0M21 15l-5-5L5 19',
   rewind: 'M4 12a8 8 0 1 0 2.3-5.7L4 8m0-5v5h5',
   branchFrom: 'M6 3v12m12-6a3 3 0 1 0 0-6a3 3 0 1 0 0 6Zm0 0a9 9 0 0 1-9 9m0 0a3 3 0 1 1-6 0a3 3 0 1 1 6 0',
+  shield: 'M12 3 5 6v5c0 4.5 3 8.2 7 10 4-1.8 7-5.5 7-10V6Z',
+  up: 'M12 19V5m-6 6 6-6 6 6',
+  diff: 'M12 4v8m-4-4h8M8 18h8',
 } as const
 
 export function Icon({name}: {name: keyof typeof paths}) {

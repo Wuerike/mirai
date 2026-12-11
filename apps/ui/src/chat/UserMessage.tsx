@@ -1,30 +1,24 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { command, type Data, type Event, type Target } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import { Markdown } from './Markdown'
 import { MessageImages } from './Attachments'
 import { fillComposer } from './Composer'
 import type { MarkdownActions } from './Timeline'
+import { ConfirmDialog } from '../ui/Dialog'
+import { clock, iso } from '../ui/format'
+import { errorText } from '../ui/useAction'
 
 /** Above this height (24rem) a message folds behind "Mostrar mensagem inteira". */
 const tall = 384
 
-function time(ms: number) { return new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) }
-
 function RewindDialog({ turns, files, busy, close, confirm }: { turns: number; files: boolean; busy: boolean; close: () => void; confirm: (restore: boolean) => void }) {
-  const ref = useRef<HTMLDialogElement>(null)
   const [restore, setRestore] = useState(false)
-  useEffect(() => { const dialog = ref.current!; dialog.showModal(); return () => dialog.close() }, [])
-  return <dialog ref={ref} className="lifecycle rewind-dialog" aria-label="Voltar até aqui" onCancel={close}>
-    <h2>Voltar até esta mensagem?</h2>
+  return <ConfirmDialog title="Voltar até esta mensagem?" confirm="Voltar até aqui" busy={busy} onClose={close} onConfirm={() => confirm(restore)}>
     <p>{turns === 1 ? '1 turno sai' : `${turns} turnos saem`} da conversa e {turns === 1 ? 'fica' : 'ficam'} em “Conversas anteriores”. O texto da mensagem volta para o campo de mensagem.</p>
-    {files && <label className="rewind-files"><input type="checkbox" checked={restore} onChange={e => setRestore(e.target.checked)}/>Restaurar também os arquivos</label>}
+    {files && <label><input type="checkbox" checked={restore} onChange={e => setRestore(e.target.checked)}/>Restaurar também os arquivos</label>}
     <p className="field-hint">Edições feitas por mirai_file não são restauradas.</p>
-    <div className="rewind-actions">
-      <button type="button" onClick={close}>Cancelar</button>
-      <button type="button" className="home-primary" disabled={busy} onClick={() => confirm(restore)}>Voltar até aqui</button>
-    </div>
-  </dialog>
+  </ConfirmDialog>
 }
 
 /**
@@ -43,11 +37,11 @@ export function UserMessage({ event, turnId, markdown, target, running, readOnly
   const [confirming, setConfirming] = useState<{ turns: number; files: boolean }>()
   useLayoutEffect(() => { if (folded === undefined && (bubble.current?.scrollHeight ?? 0) > tall) setFolded(true) }, [folded])
   if (event.payload.role === 'result') return <div className="user-message result"><div className="user-bubble">
-    <strong>Resultado da adicional</strong><Markdown text={text} {...markdown}/></div></div>
+    <strong>Resultado da sessão adicional</strong><Markdown text={text} {...markdown}/></div></div>
   const actions = !readOnly && !!onOpen && turnId !== undefined
   async function run<T>(action: () => Promise<T>) {
     setBusy(true); setError('')
-    try { return await action() } catch (err) { setError(String(err)); return undefined } finally { setBusy(false) }
+    try { return await action() } catch (err) { setError(errorText(err)); return undefined } finally { setBusy(false) }
   }
   const call = (action: string, payload: Data) => window.mirai!.command(command(action, target, { turnId, ...payload }))
   async function rewind(restoreFiles: boolean) {
@@ -62,7 +56,7 @@ export function UserMessage({ event, turnId, markdown, target, running, readOnly
     <div className={`user-bubble${folded ? ' folded' : ''}`} ref={bubble}><MessageImages attachments={event.payload.attachments} target={target}/>{text}</div>
     {folded && <button type="button" className="ghost-button user-unfold" onClick={() => setFolded(false)}>Mostrar mensagem inteira</button>}
     <div className="user-actions">
-      {Number.isFinite(at) && <time dateTime={new Date(at).toISOString()}>{time(at)}</time>}
+      {Number.isFinite(at) && <time dateTime={iso(at)}>{clock(at)}</time>}
       <button type="button" className="ghost-button" aria-label="Copiar mensagem" title={copied ? 'Copiado' : 'Copiar'}
         onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}><Icon name={copied ? 'check' : 'copy'}/></button>
       {actions && <>
@@ -73,7 +67,7 @@ export function UserMessage({ event, turnId, markdown, target, running, readOnly
           onClick={() => void fork()}><Icon name="branchFrom"/>Ramificar daqui</button>
       </>}
     </div>
-    {error && <p className="user-error" role="alert">{error.replace(/^Error: /, '')}</p>}
+    {error && <p className="user-error" role="alert">{error}</p>}
     {confirming && <RewindDialog {...confirming} busy={busy} close={() => setConfirming(undefined)} confirm={restore => void rewind(restore)}/>}
   </div>
 }

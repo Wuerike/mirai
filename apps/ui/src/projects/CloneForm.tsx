@@ -1,6 +1,7 @@
 import {useState} from 'react'
 import {invoke} from './request'
 import {Icon} from '../Icon'
+import {errorText} from '../ui/useAction'
 
 const branchWidth=210
 let context:CanvasRenderingContext2D|null=null
@@ -31,7 +32,7 @@ export function CloneForm({environmentId,registered,onSaved}:{environmentId:stri
         try {
           const data=await invoke(environmentId,'project.branches',{path})
           return {path:String(data.path),name:String(data.name),branches:data.branches as string[],reference:String(data.defaultBranch)}
-        } catch(err) { return {path,name:path,branches:[],reference:'',error:(err as Error).message} }
+        } catch(err) { return {path,name:path,branches:[],reference:'',error:errorText(err)} }
       }))
       setEntries(current=>{
         const seen=new Set([...registered,...current.map(entry=>entry.path)])
@@ -39,7 +40,7 @@ export function CloneForm({environmentId,registered,onSaved}:{environmentId:stri
         for(const entry of found) if(!seen.has(entry.path)){seen.add(entry.path);added.push(entry)}
         return [...current,...added]
       })
-    } catch(err) { setError((err as Error).message) }
+    } catch(err) { setError(errorText(err)) }
   }
   async function save(event:React.FormEvent){
     event.preventDefault()
@@ -49,12 +50,12 @@ export function CloneForm({environmentId,registered,onSaved}:{environmentId:stri
     for(const entry of entries){
       if(entry.error){remaining.push(entry);continue}
       try { await invoke(environmentId,'project.save',{path:entry.path,reference:entry.reference}); saved.push(entry.path) }
-      catch(err) { remaining.push({...entry,error:(err as Error).message}) }
+      catch(err) { remaining.push({...entry,error:errorText(err)}) }
     }
     setEntries(remaining)
     try { await onSaved(remaining.length ? [] : saved) } finally { setBusy(false) }
   }
-  return <form onSubmit={save}>
+  return <form className="clone-form" onSubmit={save}>
     <button type="button" className="folder-trigger" disabled={busy} onClick={()=>void pick()}><Icon name="folder"/>Escolher pastas</button>
     {entries.map(entry=><div key={entry.path} className="clone-entry">
       <div><strong>{entry.name}</strong><code>{entry.path}</code></div>
@@ -62,9 +63,9 @@ export function CloneForm({environmentId,registered,onSaved}:{environmentId:stri
         <select aria-label={'Referência de '+entry.name} title={entry.reference} required value={entry.reference} disabled={busy} onChange={e=>update(entry.path,{reference:e.target.value})}>
           <option value="">{entry.branches.length ? 'Selecionar branch' : 'Nenhuma branch disponível'}</option>
           {entry.branches.map(branch=><option key={branch} value={branch} title={branch}>{clip(branch)}</option>)}</select>}
-      <button type="button" disabled={busy} onClick={()=>setEntries(current=>current.filter(item=>item.path!==entry.path))}>Remover</button>
+      <button type="button" className="ghost-button" disabled={busy} onClick={()=>setEntries(current=>current.filter(item=>item.path!==entry.path))}>Remover</button>
     </div>)}
-    {entries.length>0 && <button type="submit" disabled={busy || !valid.length || valid.some(entry=>!entry.reference)}>
+    {entries.length>0 && <button type="submit" className="primary" disabled={busy || !valid.length || valid.some(entry=>!entry.reference)}>
       {valid.length>1 ? 'Salvar projetos' : 'Salvar projeto'}</button>}
     {error && <p role="alert">{error}</p>}
   </form>

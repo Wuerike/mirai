@@ -27,6 +27,6 @@ export function SessionSubagents({ tasks, sessionTitle, selected, open }: {
         </button>
       </li>
     })}</ul>
-    {tasks.length > recent && <button type="button" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver todos (${tasks.length})`}</button>}
+    {tasks.length > recent && <button type="button" className="nav-more" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver todos (${tasks.length})`}</button>}
   </div>
 }

@@ -30,7 +30,7 @@ export function SubagentView({ tab, events, session, open, archived }: {
     <header className="subagent-head">
       <h2><Icon name="tasks"/>{task?.description ?? tab.name}</h2>
       {task && <p className="subagent-meta">
-        <span className={`subagent-state ${task.state}${running ? ' shimmer' : ''}`}>{taskStates[task.state]}</span>
+        <span className={`subagent-state ${task.state}`}>{taskStates[task.state]}</span>
         <span>{duration((task.endedAt ?? (running ? now : task.at)) - task.startedAt)}</span>
         {session && <span>{session.title}</span>}
       </p>}

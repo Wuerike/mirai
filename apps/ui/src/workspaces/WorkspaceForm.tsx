@@ -3,6 +3,9 @@ import { useContext, useEffect, useRef, useState, type FormEvent } from 'react'
 import { command, type Event, type Target } from '@mirai/contracts'
 import { invoke, ProjectPicker, type Selection, useCatalog } from '../projects/Catalog'
 import { SessionDefaultsContext } from '../sessions/defaults'
+import { Dialog } from '../ui/Dialog'
+import { Page } from '../ui/Page'
+import { errorText } from '../ui/useAction'
 
 export interface Activity { archived?:boolean; expiresAt?:number; id:string; title:string; path:string; target:Target }
 export function projectActivities(events:Event[]) {
@@ -40,7 +43,7 @@ export function WorkspaceForm({environmentId, onOpen}: {environmentId: string; o
     let active = true
     if (title.trim()) void invoke(environmentId,'workspace.preview',{title}).then(r=>{
       if (active) setPreview({title,path:String(r.path)})
-    }).catch(err=>{if(active) setError(String(err))})
+    }).catch(err=>{if(active) setError(errorText(err))})
     return () => { active=false }
   },[title,environmentId,setError])
   async function submit(e:FormEvent) {
@@ -52,37 +55,39 @@ export function WorkspaceForm({environmentId, onOpen}: {environmentId: string; o
     try {
       const r = await window.mirai!.command(command('workspace.create',{environmentId},{title,selection,accessMode},previous.current.id))
       onOpen(r.target as Target)
-    } catch(err) {setError(String(err))} finally {setBusy(false)}
+    } catch(err) {setError(errorText(err))} finally {setBusy(false)}
   }
-  return <section className="management" aria-label="Nova atividade"><form onSubmit={submit}>
-    <label>Título da atividade<input required value={title} onChange={e=>setTitle(e.target.value)}/></label>
-    <output aria-label="Caminho de criação">{preview.title === title ? preview.path : ''}</output>
-    <ProjectPicker catalog={catalog} selection={selection} change={setSelection}/>
-    <button type="submit" disabled={busy || !title.trim() || preview.title !== title}>Criar atividade</button>
-    {error && <p role="alert">{error}</p>}
-  </form></section>
+  const path=preview.title === title ? preview.path : ''
+  return <Page title="Nova atividade" lede="Dê um nome à tarefa e escolha os projetos que ela usa.">
+    <form className="form" onSubmit={submit}>
+      <div className="field-group">
+        <label>Título da atividade<input required value={title} autoComplete="off" placeholder="Ex.: Corrigir login com SSO…" onChange={e=>setTitle(e.target.value)}/></label>
+        <p className="field-hint path-preview">{path ? <>Pasta: <output aria-label="Caminho de criação">{path}</output></> : 'A pasta da atividade aparece aqui.'}</p>
+      </div>
+      <ProjectPicker catalog={catalog} selection={selection} change={setSelection}/>
+      <button type="submit" className="primary" disabled={busy || !title.trim() || preview.title !== title}>{busy ? 'Criando…' : 'Criar atividade'}</button>
+      {error && <p role="alert">{error}</p>}
+    </form>
+  </Page>
 }
 
 export function WorkspaceDetails({activity}: {activity:Activity}) {
   const [renaming,setRenaming] = useState(false)
-  const dialog=useRef<HTMLDialogElement>(null)
-  useEffect(()=>{
-    if(!renaming)return
-    const element=dialog.current!
-    element.showModal()
-    return ()=>element.close()
-  },[renaming])
   const [title,setTitle] = useState(activity.title)
   const [error,setError] = useState('')
   const {id,target:{environmentId}} = activity
   async function rename(e:FormEvent) {
     e.preventDefault()
     try { await window.mirai!.command(command('workspace.rename',{environmentId,workspaceId:id},{title})); setRenaming(false) }
-    catch(err) {setError(String(err))}
+    catch(err) {setError(errorText(err))}
   }
-  return <section className="workspace-title"><h2>{activity.title}</h2>
-    {renaming ? <dialog className="rename-dialog" aria-label="Renomear atividade" ref={dialog} onCancel={()=>setRenaming(false)}><form onSubmit={rename}><label>Novo título<input required value={title} onChange={e=>setTitle(e.target.value)}/></label>
-      <button type="submit">Salvar título</button><button type="button" onClick={()=>setRenaming(false)}>Cancelar</button>{error && <p role="alert">{error}</p>}</form></dialog> :
-      <button className="icon-button" type="button" aria-label="Renomear atividade" title="Renomear atividade" onClick={()=>{setTitle(activity.title);setRenaming(true)}}><Icon name="edit"/></button>}
-    </section>
+  return <span className="workspace-title"><span>{activity.title}</span>
+    <button className="icon-button" type="button" aria-label="Renomear atividade" title="Renomear atividade" onClick={()=>{setTitle(activity.title);setError('');setRenaming(true)}}><Icon name="edit"/></button>
+    {renaming && <Dialog label="Renomear atividade" onClose={()=>setRenaming(false)}><form className="form" onSubmit={rename}>
+      <h2>Renomear atividade</h2>
+      <label>Novo título<input required value={title} autoComplete="off" onChange={e=>setTitle(e.target.value)}/></label>
+      {error && <p role="alert">{error}</p>}
+      <div className="dialog-actions"><button type="button" onClick={()=>setRenaming(false)}>Cancelar</button><button type="submit" className="primary">Salvar título</button></div>
+    </form></Dialog>}
+  </span>
 }

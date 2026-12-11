@@ -16,7 +16,7 @@ export function SubagentRow({ row, cwd, toggle, render }: { row: TaskRow; cwd: s
   return <div className={`tool-row subagent-row${running ? ' running' : ''}${label.failed ? ' failed' : ''}`}>
     <div className="tool-line">
       <button type="button" className="tool-toggle" aria-expanded={subagent.open} onClick={() => toggle(row.key)}>
-        <Icon name={label.icon}/><span className={running ? 'tool-verb shimmer' : 'tool-verb'}>{label.verb}</span>
+        <Icon name={label.icon}/><span className="tool-verb">{label.verb}</span>
         {label.target && <span className="tool-target">{label.target}</span>}
         {detail && <span className="subagent-detail">· {detail}</span>}
       </button>

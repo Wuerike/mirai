@@ -1,8 +1,10 @@
 import { command, type Target } from '@mirai/contracts'
-import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useContext, useRef, type ReactNode } from 'react'
 import { ActivityItemRow } from '../ActivityItemRow'
 import type { Session } from '../navigation'
 import { SessionDefaultsContext } from './defaults'
+import { Dialog } from '../ui/Dialog'
+import { useAction } from '../ui/useAction'
 
 export function useCreateSession(target:Target) {
   const {accessMode}=useContext(SessionDefaultsContext)
@@ -23,20 +25,16 @@ export function SessionRow({session,archived,connected,children}:{session:Sessio
 }
 
 export function ResumeSession({sessions,open,close}:{sessions:Session[];open:(target:Target)=>void;close:()=>void}) {
-  const dialog=useRef<HTMLDialogElement>(null)
-  const [busy,setBusy]=useState(false),[error,setError]=useState('')
-  useEffect(()=>{const el=dialog.current!;el.showModal();return ()=>el.close()},[])
+  const {busy,error,run}=useAction()
   async function resume(session:Session) {
-    setBusy(true);setError('')
-    try {
-      const result=await window.mirai!.command(command('session.resume',session.target))
-      close();open(result.target as Target)
-    } catch(err){setError(String(err))} finally {setBusy(false)}
+    const result=await run(()=>window.mirai!.command(command('session.resume',session.target)))
+    if(result){close();open(result.target as Target)}
   }
-  return <dialog ref={dialog} className="tab-picker" aria-label="Retomar sessão" onCancel={close}>
-    <h2>Retomar sessão</h2><div className="picker-items">{sessions.map(s=><button type="button" key={s.key} disabled={busy} onClick={()=>void resume(s)}>
-      {s.title}{s.ended ? ' · encerrada' : ''}</button>)}</div>
-    {!sessions.length && <p>Nenhuma outra sessão nesta atividade.</p>}
-    {error && <p role="alert">{error}</p>}<button type="button" disabled={busy} onClick={close}>Cancelar</button>
-  </dialog>
+  return <Dialog label="Retomar sessão" onClose={close}>
+    <h2>Retomar sessão</h2>
+    {sessions.length ? <div className="picker-items">{sessions.map(s=><button type="button" key={s.key} disabled={busy} onClick={()=>void resume(s)}>
+      <span>{s.title}</span>{s.ended && <small>encerrada</small>}</button>)}</div> : <p>Nenhuma outra sessão nesta atividade.</p>}
+    {error && <p role="alert">{error}</p>}
+    <div className="dialog-actions"><button type="button" disabled={busy} onClick={close}>Cancelar</button></div>
+  </Dialog>
 }

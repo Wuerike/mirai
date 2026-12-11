@@ -1,6 +1,8 @@
 import { loadEditor, saveDraft, writeDraft } from './editorDrafts'
-import { useEffect, useRef, useState, type FormEvent, type Ref } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type Ref } from 'react'
 import { command, type Target } from '@mirai/contracts'
+import { Icon } from '../Icon'
+import { errorText } from '../ui/useAction'
 
 export interface OpenFile { kind:'file'; target:Target; path:string }
 type Entry = {name:string; directory:boolean}
@@ -40,6 +42,7 @@ export function FileBrowser({target,label,onFile}:BrowserProps) {
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState('')
   const [revision,setRevision] = useState(0)
+  const inputId = useId()
   const {environmentId,workspaceId,projectId,worktreeId} = target
   const key = directoryKey(target,directory)
   useEffect(() => {
@@ -56,7 +59,7 @@ export function FileBrowser({target,label,onFile}:BrowserProps) {
     void window.mirai!.command(command('files.list',{environmentId,workspaceId,...(projectId ? {projectId,worktreeId} : {})},
       {path:directory, revision})).then(result => {
       if (active) setEntries(result.entries as Entry[])
-    }).catch(err => {if (active) setError(String(err))})
+    }).catch(err => {if (active) setError(errorText(err))})
     return () => {active=false}
   },[expanded,directory,environmentId,workspaceId,projectId,worktreeId,revision])
   function child(file:string) { return directory ? directory+'/'+file : file }
@@ -67,20 +70,24 @@ export function FileBrowser({target,label,onFile}:BrowserProps) {
     try {
       const file = await createFile(target,path)
       setCreating(false); setName(''); onFile(file)
-    } catch(err) {setError(String(err))} finally {setBusy(false)}
+    } catch(err) {setError(errorText(err))} finally {setBusy(false)}
   }
   return <div className="file-browser">
-    <button type="button" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{label}</button>
+    <button type="button" className="file-entry file-root" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
+      <Icon name="chevronRight"/><span>{label}</span></button>
     {expanded && <section aria-label={label}>
-      {directory && <button type="button" onClick={()=>setDirectory(directory.split('/').slice(0,-1).join('/'))}>↑ {directory}</button>}
-      {entries.map(entry => <button type="button" key={entry.name} onClick={()=>
+      {directory && <button type="button" className="file-entry" title="Pasta acima" onClick={()=>setDirectory(directory.split('/').slice(0,-1).join('/'))}>
+        <Icon name="up"/><span>{directory}</span></button>}
+      {entries.map(entry => <button type="button" className="file-entry" key={entry.name} onClick={()=>
         entry.directory ? setDirectory(child(entry.name)) : onFile({kind:'file',target,path:child(entry.name)})}>
-        {entry.name}{entry.directory && '/'}</button>)}
-      {creating ? <form onSubmit={create}>
-        <label>Nome do arquivo<input value={name} onChange={e=>setName(e.target.value)} required/></label>
-        <button type="submit" disabled={busy}>Criar</button>
-        <button type="button" onClick={()=>setCreating(false)}>Cancelar</button>
-      </form> : <button type="button" onClick={()=>setCreating(true)}>Novo arquivo</button>}
+        <Icon name={entry.directory ? 'folder' : 'file'}/><span>{entry.name}</span></button>)}
+      {creating ? <form className="file-create" onSubmit={create}>
+        <label className="sr-only" htmlFor={inputId}>Nome do arquivo</label>
+        <input id={inputId} value={name} placeholder="nome-do-arquivo.md…" autoComplete="off" spellCheck={false} required
+          onChange={e=>setName(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')setCreating(false)}}/>
+        <div className="actions"><button type="button" className="ghost-button" onClick={()=>setCreating(false)}>Cancelar</button>
+          <button type="submit" className="primary" disabled={busy}>Criar</button></div>
+      </form> : <button type="button" className="file-entry file-new" onClick={()=>setCreating(true)}><Icon name="add"/><span>Novo arquivo</span></button>}
       {error && <p role="alert">{error}</p>}
     </section>}
   </div>
@@ -105,26 +112,30 @@ export function FileView({file,editorRef}:{file:OpenFile;editorRef:Ref<HTMLTextA
         version.current={revision:result.revision,base:result.base}
         setAbsolute(result.path);setContent(result.content);setSaved(result.saved)
       }
-    }).catch(err=>{if(active) setError(String(err))})
+    }).catch(err=>{if(active) setError(errorText(err))})
     return ()=>{active=false;window.removeEventListener('pagehide',release);release()}
   },[file])
   async function save() {
     setBusy(true);setError('')
     try {await saveDraft(file,version.current); setSaved(content)}
-    catch(err) {setError(String(err))} finally {setBusy(false)}
+    catch(err) {setError(errorText(err))} finally {setBusy(false)}
   }
+  const dirty=!!absolute && content!==saved
   return <section className="file-view">
     <div className="editor-actions">
-      {absolute && content!==saved && <span role="status">Não salvo</span>}
-      {absolute && <button type="button" disabled={busy || saved===content} onClick={()=>void save()}>Salvar arquivo</button>}
+      {dirty && <span className="field-hint" role="status">Não salvo</span>}
+      {absolute && <button type="button" disabled={busy || !dirty} title="Salvar (Ctrl+S)" onClick={()=>void save()}>{busy ? 'Salvando…' : 'Salvar arquivo'}</button>}
     </div>
-    {absolute && <div className="file-editor"><label>Conteúdo do arquivo
-      <textarea ref={editorRef} spellCheck={false} value={content} disabled={busy} onChange={e=>{
+    {absolute && <div className="file-editor">
+      <label className="sr-only" htmlFor="file-editor">Conteúdo do arquivo</label>
+      <textarea id="file-editor" ref={editorRef} spellCheck={false} value={content} readOnly={busy} onChange={e=>{
         const text=e.target.value
         setContent(text);setError('')
-        void writeDraft(file,text,version.current).catch(err=>setError(String(err)))
-      }}/></label></div>}
+        void writeDraft(file,text,version.current).catch(err=>setError(errorText(err)))
+      }} onKeyDown={e=>{
+        if((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==='s'){e.preventDefault();if(!busy && dirty)void save()}
+      }}/></div>}
+    {error && <p className="file-error" role="alert">{error}</p>}
     {absolute && <details className="resource-location"><summary>Local do arquivo</summary><code className="path">{absolute}</code></details>}
-    {error && <p role="alert">{error}</p>}
   </section>
 }

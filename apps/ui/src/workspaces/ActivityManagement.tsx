@@ -3,6 +3,9 @@ import { command, type Target } from '@mirai/contracts'
 import { ActivityArchive, Cleanup } from '../lifecycle/ArchivePanel'
 import { ProjectPicker, useCatalog, type Selection } from '../projects/Catalog'
 import { useWorkspaceProjects, type WorkspaceProject } from '../worktrees/ProjectRow'
+import { Page } from '../ui/Page'
+import { Icon } from '../Icon'
+import { errorText } from '../ui/useAction'
 import type { Activity } from './WorkspaceForm'
 
 function AddProjects({target,projects}:{target:Target;projects:WorkspaceProject[]}) {
@@ -17,12 +20,12 @@ function AddProjects({target,projects}:{target:Target;projects:WorkspaceProject[
     if (busy || !available.length) return
     setBusy(true);setError('')
     try { await window.mirai!.command(command('workspace.addProjects',target,{selection:available})); setSelection([]) }
-    catch(err) {setError(String(err))} finally {setBusy(false)}
+    catch(err) {setError(errorText(err))} finally {setBusy(false)}
   }
-  return <form onSubmit={add} aria-label="Acrescentar projeto">
+  return <form className="form" onSubmit={add} aria-label="Acrescentar projeto">
     <h3>Acrescentar projeto</h3>
     {loaded && (candidates.length ? <><ProjectPicker catalog={{projects:candidates}} selection={available} change={setSelection}/>
-      <button type="submit" disabled={busy || !available.length}>Confirmar inclusão</button></> :
+      <button type="submit" className="primary" disabled={busy || !available.length}>Confirmar inclusão</button></> :
       <p className="field-hint">Nenhum projeto disponível para acrescentar.</p>)}
     {error && <p role="alert">{error}</p>}
   </form>
@@ -34,15 +37,15 @@ function ManageProjects({activity,revision}:{activity:Activity;revision:number})
   const [selectedId,select]=useState('')
   if (error) return <p role="alert">{error}</p>
   if (!projects) return <p role="status">Carregando projetos…</p>
-  return <section aria-label="Projetos da atividade"><h3>Projetos da atividade</h3>
+  return <section className="page-section" aria-labelledby="manage-projects"><h2 id="manage-projects">Projetos da atividade</h2>
     {projects.length ? <ul className="managed-projects">{projects.map(project=>{
       const removing=!activity.archived && selectedId===project.worktreeId
       return <li key={project.projectId}>
-        <div><span><strong>{project.name}</strong> · {project.reference}</span>
-          {!activity.archived && <button type="button" aria-label={`Remover projeto ${project.name}`} aria-expanded={removing}
-            onClick={()=>select(removing ? '' : project.worktreeId)}>Remover</button>}</div>
-        {removing && <><code className="path">{project.path ?? 'Sem checkout em disco'}</code>
-          <Cleanup key={project.worktreeId} target={{...target,projectId:project.projectId,worktreeId:project.worktreeId}}/></>}
+        <div className="managed-project"><span><strong>{project.name}</strong> <code>{project.reference}</code></span>
+          {!activity.archived && <button type="button" className="ghost-button" aria-label={`Remover projeto ${project.name}`} aria-expanded={removing}
+            onClick={()=>select(removing ? '' : project.worktreeId)}>{removing ? 'Cancelar' : 'Remover'}</button>}</div>
+        {removing && <div className="managed-project-removal"><code className="path">{project.path ?? 'Sem checkout em disco'}</code>
+          <Cleanup key={project.worktreeId} target={{...target,projectId:project.projectId,worktreeId:project.worktreeId}}/></div>}
       </li>
     })}</ul> : <p className="field-hint">Nenhum projeto nesta atividade.</p>}
     {!activity.archived && <AddProjects target={target} projects={projects}/>}
@@ -52,14 +55,14 @@ function ManageProjects({activity,revision}:{activity:Activity;revision:number})
 export function ActivityManagement({activity,connected,projectRevision,memoryRevision,back}:{
   activity:Activity;connected:boolean;projectRevision:number;memoryRevision:number;back:()=>void
 }) {
-  return <section className="management activity-management" aria-label="Gerenciar atividade">
-    <header><h2>{activity.title}</h2><button type="button" onClick={back}>Voltar à atividade</button></header>
+  return <Page title={activity.archived ? 'Atividade arquivada' : 'Gerenciar atividade'} className="activity-management"
+    actions={<button type="button" onClick={back}>Voltar à atividade</button>}>
     {connected ? <>
       <ManageProjects activity={activity} revision={projectRevision}/>
-      <details className="archive-settings" open={activity.archived}>
-        <summary>{activity.archived ? 'Atividade arquivada' : 'Arquivar'}</summary>
+      <details className="page-section archive-settings" open={activity.archived}>
+        <summary><h2>{activity.archived ? 'Arquivo' : 'Arquivar'}</h2><Icon name="chevronRight"/></summary>
         <ActivityArchive key={activity.archived ? 'archived' : 'active'} activity={activity} revision={memoryRevision}/>
       </details>
     </> : <p role="status">Serviço desconectado</p>}
-  </section>
+  </Page>
 }

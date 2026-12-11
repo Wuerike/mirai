@@ -1,7 +1,9 @@
 import { Icon } from '../Icon'
-import { useState } from 'react'
 import { command, isRecord, type Target } from '@mirai/contracts'
 import type { Session } from '../navigation'
+import { moment } from '../ui/format'
+import { Notice } from '../ui/Page'
+import { useAction } from '../ui/useAction'
 
 const labels:Record<string,string>={active:'Em andamento',blocked:'Aguarda decisão de edição',completed:'Concluída',cancelled:'Encerrada',declined:'Edição recusada'}
 
@@ -21,38 +23,38 @@ export function AssignmentSummary({session}:{session:Session}) {
   if (!job) return null
   const questions=session.question?.payload.questions
   return <div className="assignment-summary">
-    <span>{job.goal}</span><span>{job.names.join(', ') || 'Raiz da atividade'} · {job.intent==='read' ? 'Revisão' : 'Edição'} · {labels[job.state] ?? job.state}</span>
-    {Array.isArray(questions) && questions.filter(isRecord).map(q=><span key={String(q.id)}>Pergunta pendente · {String(q.question)}</span>)}
+    <p className="assignment-goal">{job.goal}</p>
+    <p className="field-hint">{job.names.join(', ') || 'Raiz da atividade'} · {job.intent==='read' ? 'Revisão' : 'Edição'} · {labels[job.state] ?? job.state}</p>
+    {Array.isArray(questions) && questions.filter(isRecord).map(q=><p key={String(q.id)} className="attention-text">Pergunta pendente · {String(q.question)}</p>)}
   </div>
 }
 
 export function AssignmentPanel({session,onOpen,own=true,archived}:{archived?:boolean;session:Session;onOpen:(target:Target)=>void;own?:boolean}) {
-  const [error,setError]=useState(''),[busy,setBusy]=useState(false)
+  const {busy,error,run}=useAction()
   const job=session.assignment
   if (!job) return null
   const conflict=session.conflict?.payload
   const blockers=Array.isArray(conflict?.blockers) ? conflict.blockers.filter(isRecord) : []
-  async function act(action:string,decision?:string) {
-    setBusy(true);setError('')
-    try {await window.mirai!.command(command(action,session.target,decision ? {decision,token:conflict?.token} : {}))}
-    catch(err) {setError(String(err))} finally {setBusy(false)}
-  }
-  return <section className="assignment-panel" aria-label={'Atribuição '+session.title}>
+  const act=(action:string,decision?:string)=>void run(()=>window.mirai!.command(command(action,session.target,decision ? {decision,token:conflict?.token} : {})))
+  const promote=own && !archived && job.intent==='read' && job.state==='active' && session.accessMode!=='read-only'
+  const end=own && ['active','blocked'].includes(job.state)
+  return <Notice className="assignment-panel" label={'Atribuição '+session.title} actions={(promote || end) && <>
+      {promote && <button type="button" disabled={busy} onClick={()=>act('assignment.promote')}>Permitir edição</button>}
+      {end && <button type="button" className="ghost-button" disabled={busy} onClick={()=>act('assignment.end')}>Encerrar atribuição</button>}
+    </>}>
     <AssignmentSummary session={session}/>
-    {session.authorization && <p>Edição autorizada por {String(session.authorization.payload.actor)} · {new Date(Number(session.authorization.payload.time)).toLocaleString()}</p>}
-    {!archived && blockers.length>0 && <div className="review"><h3>Conflito de edição</h3>
+    {session.authorization && <p className="field-hint">Edição autorizada por {String(session.authorization.payload.actor)} · {moment(Number(session.authorization.payload.time))}</p>}
+    {!archived && blockers.length>0 && <Notice tone="warn" title="Conflito de edição" actions={<>
+        <button type="button" className="primary" disabled={busy} onClick={()=>act('assignment.decide','allow')}>Autorizar segunda edição</button>
+        <button type="button" className="danger" disabled={busy} onClick={()=>act('assignment.decide','deny')}>Recusar segunda edição</button>
+      </>}>
       <p>{session.title} · {job.goal}</p>
-      {blockers.map(b=><div key={JSON.stringify([b.tree,b.target])}>
-        <p>{isRecord(b.tree) && String(b.tree.name)} · {String(b.title)} · {String(b.goal)}</p>
-        <button type="button" onClick={()=>onOpen(b.target as Target)}>Abrir sessão em andamento · {String(b.title)}</button>
-      </div>)}
-      <button type="button" disabled={busy} onClick={()=>void act('assignment.decide','allow')}>Autorizar segunda edição</button>
-      <button type="button" disabled={busy} onClick={()=>void act('assignment.decide','deny')}>Recusar segunda edição</button>
-    </div>}
-    {own && !archived && job.intent==='read' && job.state==='active' && session.accessMode!=='read-only' &&
-      <button type="button" disabled={busy} onClick={()=>void act('assignment.promote')}>Permitir edição</button>}
-    {own && ['active','blocked'].includes(job.state) &&
-      <button type="button" disabled={busy} onClick={()=>void act('assignment.end')}>Encerrar atribuição</button>}
+      <ul className="item-list">{blockers.map(b=><li key={JSON.stringify([b.tree,b.target])}>
+        <span className="item-head"><strong>{String(b.title)}</strong>{isRecord(b.tree) && <code>{String(b.tree.name)}</code>}</span>
+        <span className="field-hint">{String(b.goal)}</span>
+        <button type="button" className="ghost-button" onClick={()=>onOpen(b.target as Target)}>Abrir sessão em andamento</button>
+      </li>)}</ul>
+    </Notice>}
     {error && <p role="alert">{error}</p>}
-  </section>
+  </Notice>
 }

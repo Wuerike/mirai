@@ -3,6 +3,10 @@ import {invoke} from './request'
 import {CloneForm} from './CloneForm'
 import {Icon} from '../Icon'
 import type {Activity} from '../workspaces/WorkspaceForm'
+import {Page} from '../ui/Page'
+import {ConfirmDialog} from '../ui/Dialog'
+import {ago,iso,plural} from '../ui/format'
+import {errorText} from '../ui/useAction'
 export {invoke} from './request'
 
 export interface Project { id: string; name: string; reference: string; path: string; environmentId: string; workspaces: string[] }
@@ -19,7 +23,7 @@ export function useCatalog(environmentId?: string) {
     setCatalog({projects});setLoaded(true)
     return projects
   },[environmentId])
-  useEffect(() => { void refresh().catch(err => setError(String(err))) },[refresh])
+  useEffect(() => { void refresh().catch(err => setError(errorText(err))) },[refresh])
   return {catalog,loaded,error,setError,refresh}
 }
 
@@ -35,11 +39,11 @@ export function ProjectPicker({catalog, selection, change}: {
   return <fieldset className="project-picker"><legend>Projetos</legend>
     {picked.map(({project,reference,projectId})=><div key={projectId} className="picked-project">
       <span>{project!.name}</span>
-      <input aria-label={'Referência de '+project!.name} required value={reference}
+      <input aria-label={'Referência de '+project!.name} required value={reference} spellCheck={false} autoComplete="off"
         onChange={e=>change(selection.map(s=>s.projectId===projectId ? {...s,reference:e.target.value} : s))}/>
       <button type="button" className="icon-button" aria-label={'Remover '+project!.name} onClick={()=>change(selection.filter(s=>s.projectId!==projectId))}><Icon name="close"/></button>
     </div>)}
-    {catalog.projects.length ? <input type="search" aria-label="Buscar projeto" placeholder="Buscar projeto para adicionar" value={query}
+    {catalog.projects.length ? <input type="search" aria-label="Buscar projeto" placeholder="Buscar projeto para adicionar…" autoComplete="off" value={query}
       onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();if(matches[0])add(matches[0])}}}/> :
       <p className="field-hint">Nenhum projeto cadastrado.</p>}
     {term && <div className="project-matches">
@@ -59,7 +63,7 @@ export function ProjectList({projects,selected,adding,select,add}:{
   return <section className="nav-group" aria-label="Projetos">
     <div className="nav-heading"><h2>Projetos</h2>
       <button type="button" className="nav-add" aria-label="Adicionar projetos" title="Adicionar projetos" aria-current={adding ? 'page' : undefined} onClick={add}><Icon name="add"/></button></div>
-    {projects.length>0 && <input type="search" className="nav-search" aria-label="Buscar projeto" placeholder={'Buscar em '+projects.length+' projetos'}
+    {projects.length>0 && <input type="search" className="nav-search" aria-label="Buscar projeto" placeholder={`Buscar em ${plural(projects.length,'projeto','projetos')}…`} autoComplete="off"
       value={query} onChange={e=>setQuery(e.target.value)}/>}
     {!projects.length && <p className="nav-empty">Nenhum projeto ainda</p>}
     {shown.map(p=><button type="button" key={p.id} className="nav-entry" aria-current={!adding && p.id===selected ? 'page' : undefined} onClick={()=>select(p.id)}>
@@ -72,11 +76,9 @@ export function ProjectList({projects,selected,adding,select,add}:{
 }
 
 export function ProjectAdd({environmentId,registered,onSaved}:{environmentId:string;registered:string[];onSaved:(paths:string[])=>Promise<void>}) {
-  return <section className="management project-add" aria-label="Adicionar projetos">
-    <h2>Adicionar projetos</h2>
-    <p className="field-hint">Escolha as pastas dos clones Git e a branch padrão de cada um.</p>
+  return <Page title="Adicionar projetos" lede="Escolha as pastas dos clones Git e a branch padrão de cada um.">
     <CloneForm environmentId={environmentId} registered={registered} onSaved={onSaved}/>
-  </section>
+  </Page>
 }
 
 interface Details {
@@ -84,15 +86,6 @@ interface Details {
   changes:number; fetchedAt?:number; tag:string
 }
 interface Pull { number:number; title:string; author:string; branch:string; url:string; draft:boolean; updatedAt:number }
-
-const relative=new Intl.RelativeTimeFormat('pt-BR',{numeric:'auto'})
-const units=[['year',31536000],['month',2592000],['week',604800],['day',86400],['hour',3600],['minute',60]] as const
-function ago(time:number){
-  const seconds=(time-Date.now())/1000
-  const unit=units.find(([,size])=>Math.abs(seconds)>=size)
-  return unit ? relative.format(Math.round(seconds/unit[1]),unit[0]) : 'agora'
-}
-const plural=(n:number,one:string,many:string)=>n+' '+(n===1 ? one : many)
 
 function BranchField({label,value,branches,disabled,save}:{label:string;value:string;branches:string[];disabled:boolean;save:(branch:string)=>void}) {
   const id=useId()
@@ -127,19 +120,20 @@ export function ProjectDetail({project,environmentId,refresh,activities,openActi
   const [info,setInfo]=useState<Details>()
   const [busy,setBusy]=useState<'save'|'fetch'|'pull'|'editor'|'remove'>()
   const [error,setError]=useState('')
+  const [removing,setRemoving]=useState(false)
   const [pulls,setPulls]=useState<{list?:Pull[];error?:string}>({})
   const load=useCallback((action:string)=>invoke(environmentId,action,{path:project.path,reference:project.reference})
     .then(data=>setInfo(data as unknown as Details)),[environmentId,project.path,project.reference])
-  useEffect(()=>{ void load('project.details').catch(err=>setError((err as Error).message)) },[load])
+  useEffect(()=>{ void load('project.details').catch(err=>setError(errorText(err))) },[load])
   const github=info?.remote?.host==='github.com'
   useEffect(()=>{
     if(!github)return
     void invoke(environmentId,'project.pulls',{path:project.path}).then(data=>setPulls({list:data.pulls as Pull[]}))
-      .catch(err=>setPulls({error:(err as Error).message}))
+      .catch(err=>setPulls({error:errorText(err)}))
   },[github,environmentId,project.path])
   async function run(kind:NonNullable<typeof busy>,action:()=>Promise<unknown>,reload=true){
     setBusy(kind);setError('')
-    try { await action(); if(reload)await refresh() } catch(err) { setError((err as Error).message) } finally { setBusy(undefined) }
+    try { await action(); if(reload)await refresh(); return true } catch(err) { setError(errorText(err)); return false } finally { setBusy(undefined) }
   }
   const used=activities.filter(a=>project.workspaces.includes(a.id))
   const known=info?.branches ?? []
@@ -147,67 +141,68 @@ export function ProjectDetail({project,environmentId,refresh,activities,openActi
   const remote=info?.remote
   const sync=!info ? '…' : !info.upstream ? 'Sem branch remota' : !info.ahead && !info.behind ? 'Em dia' :
     [info.behind ? info.behind+' atrás' : '',info.ahead ? info.ahead+' à frente' : ''].filter(Boolean).join(', ')
-  return <section className="project-detail" aria-label={project.name}>
-    <header className="project-header">
-      <div className="project-title"><h2>{project.name}</h2>
-        {info?.tag && (remote && github ? <a className="project-tag" href={remote.url+'/releases/tag/'+encodeURIComponent(info.tag)} target="_blank" rel="noreferrer"
-          title={'Última tag em '+project.reference}>{info.tag}</a> : <span className="project-tag" title={'Última tag em '+project.reference}>{info.tag}</span>)}</div>
-      <div className="project-actions">
-        {remote ? <a className="button-link" href={remote.url} target="_blank" rel="noreferrer"><Icon name="external"/>{github ? 'GitHub' : remote.host}</a> :
-          <button type="button" disabled title="O clone não tem remote origin"><Icon name="external"/>GitHub</button>}
-        <button type="button" disabled={!!busy} onClick={()=>void run('editor',()=>invoke(environmentId,'project.editor',{path:project.path}),false)}>
-          <Icon name="code"/>{busy==='editor' ? 'Abrindo…' : 'VS Code'}</button>
-        <button type="button" disabled={!!busy} onClick={()=>void run('fetch',()=>load('project.fetch'),false)}>
-          <Icon name="refresh"/>{busy==='fetch' ? 'Buscando…' : 'Git fetch'}</button>
-        <button type="button" disabled={!!busy || !info?.upstream} title={info && !info.upstream ? 'A branch atual não tem branch remota' : 'Traz os commits de '+(info?.upstream ?? 'origin')+' sem criar merge'}
-          onClick={()=>void run('pull',()=>load('project.pull'),false)}><Icon name="pull"/>{busy==='pull' ? 'Puxando…' : 'Git pull'}</button>
-      </div>
-    </header>
+  return <Page title={project.name} className="project-detail"
+    titleExtra={info?.tag && (remote && github ? <a className="project-tag" href={remote.url+'/releases/tag/'+encodeURIComponent(info.tag)} target="_blank" rel="noreferrer"
+      title={'Última tag em '+project.reference}>{info.tag}</a> : <span className="project-tag" title={'Última tag em '+project.reference}>{info.tag}</span>)}
+    actions={<>
+      {remote ? <a className="button-link" href={remote.url} target="_blank" rel="noreferrer"><Icon name="external"/>{github ? 'GitHub' : remote.host}</a> :
+        <button type="button" disabled title="O clone não tem remote origin"><Icon name="external"/>GitHub</button>}
+      <button type="button" disabled={!!busy} onClick={()=>void run('editor',()=>invoke(environmentId,'project.editor',{path:project.path}),false)}>
+        <Icon name="code"/>{busy==='editor' ? 'Abrindo…' : 'VS Code'}</button>
+      <button type="button" disabled={!!busy} onClick={()=>void run('fetch',()=>load('project.fetch'),false)}>
+        <Icon name="refresh"/>{busy==='fetch' ? 'Buscando…' : 'Git fetch'}</button>
+      <button type="button" disabled={!!busy || !info?.upstream} title={info && !info.upstream ? 'A branch atual não tem branch remota' : 'Traz os commits de '+(info?.upstream ?? 'origin')+' sem criar merge'}
+        onClick={()=>void run('pull',()=>load('project.pull'),false)}><Icon name="pull"/>{busy==='pull' ? 'Puxando…' : 'Git pull'}</button>
+    </>}>
     <dl className="project-facts">
       <div><dt>Branch atual</dt><dd>{info ? info.current || 'HEAD destacado' : '…'}</dd></div>
       <div><dt>{info?.upstream ? 'Sincronia com '+info.upstream : 'Sincronia'}</dt><dd>{sync}</dd></div>
       <div><dt>Alterações locais</dt><dd>{!info ? '…' : info.changes ? plural(info.changes,'arquivo','arquivos') : 'Nenhuma'}</dd></div>
-      <div><dt>Último fetch</dt><dd>{!info ? '…' : info.fetchedAt ? <time dateTime={new Date(info.fetchedAt).toISOString()}>{ago(info.fetchedAt)}</time> : 'Nunca'}</dd></div>
+      <div><dt>Último fetch</dt><dd>{!info ? '…' : info.fetchedAt ? <time dateTime={iso(info.fetchedAt)}>{ago(info.fetchedAt)}</time> : 'Nunca'}</dd></div>
     </dl>
+    {error && <p role="alert">{error}</p>}
     <div className="project-columns">
       <div className="project-main">
-        <section><h3>Branch padrão</h3>
+        <section><h2>Branch padrão</h2>
           <p>Ponto de partida das novas atividades com este projeto.</p>
           <BranchField label={'Branch padrão de '+project.name} value={project.reference} branches={branches} disabled={!!busy}
             save={reference=>void run('save',()=>invoke(environmentId,'project.save',{path:project.path,reference}))}/>
         </section>
-        {github && <section><div className="section-heading"><h3>Pull requests mais recentes</h3>
+        {github && <section><div className="section-heading"><h2>Pull requests mais recentes</h2>
             <a href={remote!.url+'/pulls'} target="_blank" rel="noreferrer">Ver no GitHub</a></div>
-          {pulls.error && <p>{pulls.error}</p>}
-          {!pulls.list && !pulls.error && <p>Carregando…</p>}
+          {pulls.error && <p role="alert">{pulls.error}</p>}
+          {!pulls.list && !pulls.error && <p role="status">Carregando…</p>}
           {pulls.list && !pulls.list.length && <p>Nenhum pull request aberto.</p>}
           {pulls.list && pulls.list.length>0 && <ol className="project-pulls">
             {pulls.list.map(p=><li key={p.number}><a href={p.url} target="_blank" rel="noreferrer">
               <code>#{p.number}</code>
               <span>{p.title}{p.draft && <small className="draft">Rascunho</small>}</span>
-              <small>{p.branch}, por {p.author}, atualizado <time dateTime={new Date(p.updatedAt).toISOString()}>{ago(p.updatedAt)}</time></small>
+              <small>{p.branch}, por {p.author}, atualizado <time dateTime={iso(p.updatedAt)}>{ago(p.updatedAt)}</time></small>
             </a></li>)}
           </ol>}
         </section>}
       </div>
       <aside className="project-side">
-        <section><h3>{used.length ? 'Usado em '+plural(used.length,'atividade','atividades') : 'Atividades'}</h3>
+        <section><h2>{used.length ? 'Usado em '+plural(used.length,'atividade','atividades') : 'Atividades'}</h2>
           {used.length ? <div className="project-activities">
             {used.map(a=><button type="button" key={a.id} onClick={()=>openActivity(a)}><span>{a.title}</span>{a.archived && <small>Arquivada</small>}</button>)}
           </div> : <p>Nenhuma atividade usa este projeto.</p>}
         </section>
-        {github && <section><h3>No GitHub</h3>
+        {github && <section><h2>No GitHub</h2>
           <nav className="project-links" aria-label={'Links de '+project.name+' no GitHub'}>
             {[['issues','Issues'],['actions','Actions'],['branches','Branches'],['releases','Releases']].map(([path,label])=>
               <a key={path} href={remote!.url+'/'+path} target="_blank" rel="noreferrer">{label}<Icon name="external"/></a>)}
           </nav>
         </section>}
-        <section className="project-remove"><h3>Remover projeto</h3>
+        <section className="project-remove"><h2>Remover projeto</h2>
           <p>{used.length ? 'A pasta continua no disco. Tire o projeto das atividades acima para liberar a remoção.' : 'A pasta continua no disco; só o cadastro sai do Mirai.'}</p>
-          <button type="button" disabled={!!busy || used.length>0} onClick={()=>void run('remove',()=>invoke(environmentId,'project.remove',{projectId:project.id}))}>Remover</button>
+          <button type="button" className="danger" disabled={!!busy || used.length>0} onClick={()=>setRemoving(true)}>Remover projeto</button>
         </section>
       </aside>
     </div>
-    {error && <p role="alert">{error}</p>}
-  </section>
+    {removing && <ConfirmDialog title={`Remover ${project.name} do Mirai?`} confirm="Remover projeto" tone="danger" busy={busy==='remove'}
+      onClose={()=>setRemoving(false)} onConfirm={()=>void run('remove',()=>invoke(environmentId,'project.remove',{projectId:project.id})).then(()=>setRemoving(false))}>
+      <p>A pasta <code>{project.path}</code> continua no disco. Você pode cadastrá-la de novo depois.</p>
+    </ConfirmDialog>}
+  </Page>
 }
