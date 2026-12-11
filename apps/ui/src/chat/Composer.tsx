@@ -3,6 +3,7 @@ import { command, isRecord } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import type { Session } from '../navigation'
 import { addImages, DraftImages, encodeImages, type DraftImage } from './Attachments'
+import { useComposerMenus } from './ComposerMenus'
 
 interface Model { value: string; displayName: string; description: string }
 
@@ -71,7 +72,12 @@ export function Composer({ session, mode, connected, available }: { session: Ses
   const [error, setError] = useState('')
   const [images, setImages] = useState<DraftImage[]>([])
   const [refused, setRefused] = useState<string[]>([])
+  const [caret, setCaret] = useState(0)
   const field = useRef<HTMLTextAreaElement>(null)
+  const menus = useComposerMenus(session, draft, caret, (text, at) => {
+    setDraft(text); setCaret(at)
+    requestAnimationFrame(() => field.current?.setSelectionRange(at, at))
+  })
   const kept = useRef(images)
   kept.current = images
   useEffect(() => () => { for (const image of kept.current) URL.revokeObjectURL(image.url) }, [])
@@ -126,15 +132,18 @@ export function Composer({ session, mode, connected, available }: { session: Ses
     catch (err) { setError(String(err)) }
   }
   function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (!event.nativeEvent.isComposing && menus.keyDown(event)) { event.preventDefault(); return }
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
     event.preventDefault()
     void send()
   }
   return <form className="chat-composer" onSubmit={send} onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={drop}>
+    {menus.node}
     <DraftImages images={images} remove={remove}/>
     <label className="sr-only" htmlFor="chat-message">Mensagem</label>
     <textarea id="chat-message" ref={field} rows={2} placeholder="Escreva uma mensagem…"
-      value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={keyDown} onPaste={paste}/>
+      value={draft} onChange={e => { setDraft(e.target.value); setCaret(e.target.selectionStart) }} onSelect={e => setCaret(e.currentTarget.selectionStart)}
+      onKeyDown={keyDown} onPaste={paste}/>
     {refused.map(message => <p key={message} className="composer-error" role="alert">{message}</p>)}
     {session.status && !session.running && <span className="composer-status" role="status">{session.status}</span>}
     {error && <p className="composer-error" role="alert">{error}</p>}

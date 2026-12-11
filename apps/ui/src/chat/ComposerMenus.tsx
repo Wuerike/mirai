@@ -1,0 +1,103 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { command, isRecord } from '@mirai/contracts'
+import type { Session } from '../navigation'
+import { relativePath } from './labels'
+
+interface Item { key: string; label: string; description?: string; insert: string }
+/** What the text before the caret asks for: "/" at the start of the message, "@" at the start of a word. */
+interface Trigger { kind: '/' | '@'; start: number; query: string }
+
+function trigger(draft: string, caret: number): Trigger | undefined {
+  const before = draft.slice(0, caret)
+  const slash = /^\/(\S*)$/.exec(before)
+  if (slash) return { kind: '/', start: 0, query: slash[1] }
+  const at = /(^|\s)@"?([^\s"]*)$/.exec(before)
+  if (at) return { kind: '@', start: at.index + at[1].length, query: at[2] }
+  return undefined
+}
+
+/** Commands per session, fetched once while the window lives. */
+const commandLists = new Map<string, Promise<Item[]>>()
+
+function loadCommands(session: Session) {
+  let list = commandLists.get(session.key)
+  if (!list) {
+    list = window.mirai!.command(command('chat.commands', session.target)).then(result => (Array.isArray(result.commands) ? result.commands : [])
+      .filter(isRecord).map(c => ({ key: String(c.name), label: `/${String(c.name)}`, description: String(c.description ?? ''), insert: `/${String(c.name)} ` })))
+    list.catch(() => commandLists.delete(session.key))
+    commandLists.set(session.key, list)
+  }
+  return list
+}
+
+/** The activity's files, read again each time the "@" menu opens; paths relative to the session folder. */
+async function loadFiles(session: Session) {
+  const { environmentId, workspaceId } = session.target
+  const result = await window.mirai!.command(command('files.list', { environmentId, ...(workspaceId ? { workspaceId } : {}) }, { recursive: true }))
+  const root = String(result.path), cwd = session.cwd ?? root
+  return (Array.isArray(result.files) ? result.files : []).map(file => {
+    const path = relativePath(`${root}/${String(file)}`, cwd)
+    return { key: path, label: path, insert: `@${path.includes(' ') ? `"${path}"` : path} ` }
+  })
+}
+
+/**
+ * The "/" and "@" menus of the composer: arrows move, Enter, Tab or a click inserts, Esc closes.
+ * `apply` receives the new text and where the caret goes.
+ */
+export function useComposerMenus(session: Session, draft: string, caret: number, apply: (text: string, caret: number) => void) {
+  const found = trigger(draft, caret)
+  const kind = found?.kind
+  const [source, setSource] = useState<{ kind: '/' | '@'; items?: Item[]; error?: string }>()
+  // The highlighted item, back to the first whenever the query changes.
+  const [pick, setPick] = useState({ query: '', index: 0 })
+  const [closed, setClosed] = useState<string>()
+  const id = found && `${found.kind}${found.start}`
+  const latest = useRef(session)
+  latest.current = session
+  // Commands once per session; files each time the "@" menu opens.
+  useEffect(() => {
+    setSource(undefined)
+    if (!kind) return
+    let live = true
+    void (kind === '/' ? loadCommands(latest.current) : loadFiles(latest.current))
+      .then(items => { if (live) setSource({ kind, items }) }, error => { if (live) setSource({ kind, error: String(error) }) })
+    return () => { live = false }
+  }, [kind])
+  const query = found?.query.toLowerCase() ?? ''
+  const active = pick.query === query ? pick.index : 0
+  const setActive = (index: number) => setPick({ query, index })
+  useEffect(() => { if (!id) setClosed(undefined) }, [id])
+
+  const items = !found || source?.kind !== found.kind ? [] : (source.items ?? [])
+    .filter(item => (found.kind === '/' ? item.key.toLowerCase().startsWith(query) : item.key.toLowerCase().includes(query)))
+    .slice(0, found.kind === '@' ? 20 : undefined)
+  const open = !!found && closed !== id
+  function choose(item: Item) {
+    if (!found) return
+    const text = draft.slice(0, found.start) + item.insert + draft.slice(caret).replace(/^\S*/, '')
+    apply(text, found.start + item.insert.length)
+  }
+  /** Handles the menu keys; true when the key belonged to the menu. */
+  function keyDown(event: KeyboardEvent) {
+    if (!open || !id) return false
+    if (event.key === 'Escape') { setClosed(id); return true }
+    if (!items.length) return false
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      const step = event.key === 'ArrowDown' ? 1 : -1
+      setActive((active + step + items.length) % items.length)
+      return true
+    }
+    if ((event.key === 'Enter' && !event.shiftKey) || event.key === 'Tab') { choose(items[Math.min(active, items.length - 1)]); return true }
+    return false
+  }
+  const note = source?.error ?? (!source?.items ? 'Carregando…' : !items.length ? (found?.kind === '/' ? 'Nenhum comando' : 'Nenhum arquivo') : '')
+  const node = open && <div className="composer-menu mention" role="listbox" aria-label={found?.kind === '/' ? 'Comandos' : 'Arquivos'}>
+    {note && <p className="composer-menu-note">{note}</p>}
+    {items.map((item, index) => <button key={item.key} type="button" role="option" aria-selected={index === active} tabIndex={-1}
+      onMouseDown={e => e.preventDefault()} onMouseEnter={() => setActive(index)} onClick={() => choose(item)}>
+      <span><strong>{item.label}</strong>{item.description && <small>{item.description}</small>}</span>
+    </button>)}
+  </div>
+  return { node, keyDown }
+}

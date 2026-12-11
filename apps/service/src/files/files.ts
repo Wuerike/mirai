@@ -46,6 +46,19 @@ async function accessFile(store: Store, {action, target, payload}: Command,sessi
     if ((action === 'files.create' || action === 'files.replace') && full === join(base, ...parts)) break
     if ((await lstat(full)).isSymbolicLink()) throw Error('Link fora da árvore de arquivos')
   }
+  if (action === 'files.list' && payload.recursive === true) {
+    // ponytail: the first 5.000 files, breadth first, without .git, node_modules and the activity's worktrees; enough for the "@" menu.
+    const files: string[] = [], pending = [{dir: full, rel: path}]
+    for (let next = pending.shift(); next && files.length < 5000; next = pending.shift()) {
+      for (const e of await readdir(next.dir, {withFileTypes: true}).catch(() => [])) {
+        const rel = next.rel ? `${next.rel}/${e.name}` : e.name
+        if (reserved(e.name, rel.split('/').length - 1) || e.name === 'node_modules') continue
+        if (e.isDirectory()) pending.push({dir: join(next.dir, e.name), rel})
+        else if (e.isFile()) files.push(rel)
+      }
+    }
+    return {files, path: full}
+  }
   if (action === 'files.list') {
     const children = await readdir(full, {withFileTypes: true})
     const entries = children.filter(e => (e.isFile() || e.isDirectory()) && !reserved(e.name, parts.length))

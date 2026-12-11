@@ -486,7 +486,7 @@ a.project-tag:hover { background: #26362d; }
 /* Chat composer */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .chat-composer { flex: 0 0 auto; display: grid; gap: 6px; width: min(calc(100% - 24px),46rem); margin: 8px auto 16px; padding: 10px 10px 8px 14px;
-  border-radius: 16px; background: var(--raised); box-shadow: 0 0 0 1px rgb(255 255 255/.05); }
+  border-radius: 16px; background: var(--raised); box-shadow: 0 0 0 1px rgb(255 255 255/.05); position: relative; }
 .chat-composer:focus-within { box-shadow: 0 0 0 1px rgb(255 255 255/.12); }
 .chat-composer textarea { min-height: 0; max-height: calc(8 * 1.55em); padding: 2px 0; overflow-y: auto; border: 0; outline: none; resize: none;
   background: transparent; color: var(--text); font-size: 14px; line-height: 1.55; }
@@ -508,6 +508,9 @@ a.project-tag:hover { background: #26362d; }
 .composer-menu small { font-size: 12px; color: var(--faint); }
 .composer-menu .icon { width: 14px; height: 14px; color: var(--accent); }
 .composer-menu-note { padding: 6px 8px; font-size: 12px; color: var(--faint); }
+.composer-menu.mention { right: 0; width: auto; }
+.composer-menu.mention strong { font-family: var(--mono); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-menu.mention small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .context-ring { position: relative; display: inline-grid; place-items: center; width: 28px; min-height: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; }
 .context-ring:hover:not(:disabled) { background: transparent; }
 .context-ring circle { fill: none; stroke-width: 2.5; }

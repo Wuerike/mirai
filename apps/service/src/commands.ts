@@ -124,6 +124,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'chat.stop': return chatsFor(store).stop(request)
     case 'chat.respond': return chatsFor(store).respond(request)
     case 'chat.models': return chatsFor(store).models(request)
+    case 'chat.commands': return chatsFor(store).commands(request)
     case 'chat.setModel': return chatsFor(store).setModel(request)
     case 'chat.queue.remove':
     case 'chat.queue.resume':

@@ -372,6 +372,16 @@ export class Chats {
     return { models: (await app.models()).map(({ value, displayName, description }) => ({ value, displayName, description })), current: session.model ?? 'default' }
   }
 
+  /** The `/` commands the session's Claude Code offers, plus Mirai's "/clear" and "/new" (both archive the conversation). */
+  async commands(request: Command) {
+    const app = await this.connect(this.session(request.target))
+    const own = [{ name: 'clear', description: 'Arquiva esta conversa e começa outra', argumentHint: '' },
+      { name: 'new', description: 'Começa uma conversa nova', argumentHint: '' }]
+    const offered = (await app.commands()).filter(c => !own.some(o => o.name === c.name))
+      .map(({ name, description, argumentHint }) => ({ name, description, argumentHint }))
+    return { commands: [...own, ...offered] }
+  }
+
   /** The next turn uses the chosen model, and so does the session after reopening. */
   async setModel(request: Command) {
     const session = this.session(request.target), model = textField(request.payload.model, 'Modelo')
