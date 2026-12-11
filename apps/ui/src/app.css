@@ -9,6 +9,11 @@
   --muted: #adb2ba;
   --accent: #a9d9bf;
   --selected: #23362e;
+  --faint: #858b93;
+  --added: #81b88b;
+  --removed: #c74e39;
+  --error: #f28b82;
+  --code: #1b1e22;
   --mono: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
   font: 14px/1.5 "Inter", "Segoe UI", sans-serif;
   color: var(--text);
@@ -372,3 +377,35 @@ a.project-tag:hover { background: #26362d; }
 .settings-detail h2 { font-size: 26px; line-height: 1.2; letter-spacing: -.035em; font-weight: 600; }
 .settings-detail section { display: grid; gap: 8px; max-width: 420px; }
 .settings-detail section > p { color: var(--muted); font-size: 13.5px; }
+
+/* Chat timeline rows */
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.shimmer {
+  color: transparent; background: linear-gradient(90deg,var(--faint) 0,var(--faint) calc(50% - 2.25rem),var(--text) 50%,var(--faint) calc(50% + 2.25rem),var(--faint) 100%) 0 0/200% 100%;
+  -webkit-background-clip: text; background-clip: text; animation: shimmer 2.2s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) { .shimmer { animation: none; color: var(--faint); background: none; } }
+.ghost-button { min-height: 24px; padding: 2px 8px; border-color: transparent; background: transparent; color: var(--faint); font-size: 12px; justify-self: start; }
+.ghost-button:hover:not(:disabled) { background: var(--hover); border-color: transparent; color: var(--text); }
+.tool-row { font-size: 14px; }
+.tool-line { display: flex; align-items: center; gap: 6px; min-height: 26px; min-width: 0; }
+.tool-line button { min-height: 0; padding: 0; border: 0; background: transparent; border-radius: 4px; }
+.tool-line button:hover:not(:disabled) { background: transparent; }
+.tool-toggle { flex: 0 1 auto; min-width: 0; gap: 6px; color: var(--faint); }
+.tool-toggle .icon { width: 14px; height: 14px; }
+.tool-verb { flex: none; white-space: nowrap; }
+.tool-line:hover .tool-verb:not(.shimmer) { color: var(--text); }
+.tool-target { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.tool-line .tool-path { display: block; color: var(--text); }
+.tool-line .tool-path:hover:not(:disabled) { text-decoration: underline; }
+.tool-row.failed .tool-verb { color: var(--error); }
+.tool-failed { display: inline-flex; align-items: center; gap: 3px; flex: none; color: var(--error); font: 12px var(--mono); }
+.tool-failed .icon { width: 12px; height: 12px; }
+.tool-badge { flex: none; font-size: 12px; color: var(--faint); }
+.tool-line .tool-chevron { flex: none; color: var(--faint); opacity: 0; }
+.tool-line:hover .tool-chevron,.tool-toggle[aria-expanded=true] ~ .tool-chevron { opacity: 1; }
+.tool-chevron .icon { width: 14px; height: 14px; transition: transform .15s; }
+.tool-toggle[aria-expanded=true] ~ .tool-chevron .icon { transform: rotate(90deg); }
+.tool-detail { display: grid; gap: 6px; padding: 4px 0 6px 20px; }
+.tool-pre { margin: 0; max-height: 16rem; overflow: auto; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--code); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.tool-note { font-size: 12px; font-style: italic; color: var(--faint); }
