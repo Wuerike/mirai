@@ -1,30 +1,80 @@
-import { useState } from 'react'
+import { useCallback, useId, useState, type KeyboardEvent } from 'react'
 import { command } from '@mirai/contracts'
 import { Icon } from '../Icon'
-import type { Session } from '../navigation'
-import { MessageImages } from './Attachments'
+import type { QueueItem, Session } from '../navigation'
 
-/** Messages waiting for the next turn, above the composer; the next one stands out. */
+interface Editing { id: string; text: string; error: string; busy: boolean }
+
+/**
+ * Messages waiting for the next turn, above the composer: a "<N> na fila" header that folds the list, one line per
+ * message, three lines visible and the rest scrolled. Editing opens the whole text in place.
+ */
 export function QueueCards({ session, connected }: { session: Session; connected: boolean }) {
   const [error, setError] = useState('')
+  const [open, setOpen] = useState(true)
+  const [editing, setEditing] = useState<Editing>()
+  const listId = useId()
+  // The editor opens on a click on Editar or the text: the caret goes to its end.
+  const focus = useCallback((el: HTMLTextAreaElement | null) => { el?.focus(); el?.setSelectionRange(el.value.length, el.value.length) }, [])
   const { items, paused } = session.queue
-  if (!items.length) return null
+  // A message that left the queue while it was being edited keeps its editor and the edited text.
+  const gone = editing && !items.some(i => i.id === editing.id)
+  if (!items.length && !gone) return null
   async function run(action: string, payload = {}) {
     setError('')
     try { await window.mirai!.command(command(action, session.target, payload)) }
-    catch (err) { setError(String(err)) }
+    catch (err) { setError(String(err).replace(/^Error: /, '')) }
   }
-  return <section className="queue" aria-label="Na fila">
-    {paused && <p className="queue-paused">Fila pausada · <button type="button" className="ghost-button" disabled={!connected} onClick={() => void run('chat.queue.resume')}>Retomar</button></p>}
-    {items.map((item, index) => <article key={item.id} className={index ? 'queue-card' : 'queue-card next'}>
-      <header><span className="queue-label">Na fila</span><span className="queue-actions">
-        <button type="button" className="ghost-button" disabled={!connected} onClick={() => void run('chat.queue.sendNow', { id: item.id })}>Enviar agora</button>
-        <button type="button" className="ghost-button" aria-label="Remover da fila" title="Remover da fila" disabled={!connected}
-          onClick={() => void run('chat.queue.remove', { id: item.id })}><Icon name="x"/></button>
-      </span></header>
-      <MessageImages attachments={item.attachments} target={session.target}/>
-      {item.text && <p>{item.text}</p>}
-    </article>)}
+  async function save() {
+    if (!editing || editing.busy) return
+    const { id, text } = editing
+    setEditing({ ...editing, busy: true, error: '' })
+    try {
+      await window.mirai!.command(command('chat.queue.edit', session.target, { id, text }))
+      setEditing(current => current?.id === id ? undefined : current)
+    } catch (err) {
+      setEditing(current => current?.id === id ? { ...current, busy: false, error: String(err).replace(/^Error: /, '') } : current)
+    }
+  }
+  function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === 'Escape') { event.preventDefault(); setEditing(undefined) }
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
+    event.preventDefault()
+    void save()
+  }
+  const editor = (editing: Editing) => <li key={editing.id} className="queue-row editing">
+    <textarea aria-label="Editar mensagem da fila" ref={focus} rows={Math.min(8, editing.text.split('\n').length)} value={editing.text}
+      onChange={e => setEditing({ ...editing, text: e.target.value, error: '' })} onKeyDown={keyDown}/>
+    {(editing.error || gone) && <p className="composer-error" role="alert">{editing.error || 'Esta mensagem já foi enviada'}</p>}
+    <span className="queue-edit-actions">
+      <button type="button" className="ghost-button" onClick={() => setEditing(undefined)}>Cancelar</button>
+      <button type="button" className="request-primary" disabled={!connected || editing.busy || gone} onClick={() => void save()}>Salvar</button>
+    </span>
+  </li>
+  const row = (item: QueueItem) => editing?.id === item.id ? editor(editing) : <li key={item.id} className="queue-row">
+    <button type="button" className="queue-text" title={item.text} onClick={() => setEditing({ id: item.id, text: item.text, error: '', busy: false })}>
+      {item.text.replace(/\s+/g, ' ').trim() || 'Imagem'}</button>
+    {!!item.attachments.length && <span className="queue-images" title={`${item.attachments.length} imagem(ns)`}><Icon name="image"/>{item.attachments.length}<span className="sr-only"> imagem(ns)</span></span>}
+    <span className="queue-actions">
+      <button type="button" className="ghost-button" aria-label="Editar" title="Editar"
+        onClick={() => setEditing({ id: item.id, text: item.text, error: '', busy: false })}><Icon name="edit"/></button>
+      <button type="button" className="ghost-button" aria-label="Enviar agora" title="Enviar agora" disabled={!connected}
+        onClick={() => void run('chat.queue.sendNow', { id: item.id })}><Icon name="send"/></button>
+      <button type="button" className="ghost-button" aria-label="Remover" title="Remover" disabled={!connected}
+        onClick={() => void run('chat.queue.remove', { id: item.id })}><Icon name="x"/></button>
+    </span>
+  </li>
+  return <section className="queue" aria-label="Fila">
+    <header className="queue-head">
+      <button type="button" className="queue-toggle" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
+        {items.length} na fila<Icon name="chevron"/></button>
+      {paused && <span className="queue-paused">Fila pausada · <button type="button" className="ghost-button" disabled={!connected}
+        onClick={() => void run('chat.queue.resume')}>Retomar</button></span>}
+    </header>
+    {open && <ul className="queue-list" id={listId}>
+      {items.map(row)}
+      {gone && editor(editing)}
+    </ul>}
     {error && <p className="composer-error" role="alert">{error}</p>}
   </section>
 }
