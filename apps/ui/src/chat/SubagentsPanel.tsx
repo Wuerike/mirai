@@ -3,7 +3,7 @@ import type { Event, WorkspaceTab } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import { sessionKey, type Session } from '../navigation'
 import { duration } from './labels'
-import { latestTasks, subagentTab, taskStates } from './subagents'
+import { latestTasks, subagentTab, summaryLine, taskStates } from './subagents'
 import { useNow } from './SubagentStrip'
 
 const recent = 20
@@ -25,7 +25,8 @@ export function SubagentsPanel({ workspaceId, events, sessions, open }: {
       return <li key={`${task.target.sessionId}:${task.taskId}`} className={task.state}>
         <button type="button" disabled={!tab} title={task.summary ?? task.description} onClick={() => tab && open(tab)}>
           <Icon name="tasks"/><span><strong>{task.description}</strong>
-            <small>{[title, taskStates[task.state], duration((task.endedAt ?? (task.state === 'running' ? now : task.at)) - task.startedAt)].filter(Boolean).join(' · ')}</small></span>
+            <small>{[title, taskStates[task.state], duration((task.endedAt ?? (task.state === 'running' ? now : task.at)) - task.startedAt)].filter(Boolean).join(' · ')}</small>
+            {task.state !== 'running' && task.summary && <small className="summary">{summaryLine(task.summary)}</small>}</span>
         </button>
       </li>
     })}</ul>
