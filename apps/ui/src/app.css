@@ -409,3 +409,9 @@ a.project-tag:hover { background: #26362d; }
 .tool-detail { display: grid; gap: 6px; padding: 4px 0 6px 20px; }
 .tool-pre { margin: 0; max-height: 16rem; overflow: auto; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--code); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-note { font-size: 12px; font-style: italic; color: var(--faint); }
+.fold-toggle { min-height: 26px; padding: 0; gap: 4px; justify-content: flex-start; border: 0; background: transparent; color: var(--faint); font-size: 14px; font-variant-numeric: tabular-nums; text-align: left; }
+.fold-toggle:hover:not(:disabled) { background: transparent; color: var(--text); }
+.fold-toggle .icon { width: 14px; height: 14px; transition: transform .15s; }
+.fold-toggle[aria-expanded=true] > .icon { transform: rotate(90deg); }
+.work-group-rows { display: grid; gap: 4px; margin-top: 4px; }
+.turn-fold { width: 100%; padding-bottom: 6px; border-bottom: 1px solid color-mix(in srgb,var(--line) 60%,transparent); border-radius: 0; }
