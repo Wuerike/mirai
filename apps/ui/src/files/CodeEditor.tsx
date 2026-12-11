@@ -1,0 +1,80 @@
+import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
+import { languageOf } from './languages'
+import { monaco, prepareLanguage } from './monaco'
+
+import type { Cursor, EditorHandle } from './editorTypes'
+
+let fonts:Promise<unknown>|undefined
+function fontsReady() {
+  // Monaco measures the glyphs once, so the variable mono font must be in place before the first editor.
+  fonts??=document.fonts.load('13px "JetBrains Mono Variable"').then(()=>monaco.editor.remeasureFonts()).catch(()=>{})
+  return fonts
+}
+
+/** Monaco on one file: line numbers, find, folding, multi-cursor and the grammar of the file's language. */
+export default function CodeEditor({path,value,onChange,onCursor,handle}:{
+  path:string;value:string;onChange:(text:string)=>void;onCursor?:(cursor:Cursor)=>void;handle?:Ref<EditorHandle>
+}) {
+  const host=useRef<HTMLDivElement>(null)
+  const editor=useRef<monaco.editor.IStandaloneCodeEditor>(undefined)
+  const emitted=useRef(value)
+  const callbacks=useRef({onChange,onCursor})
+  callbacks.current={onChange,onCursor}
+  const initial=useRef(value)
+  const focusPending=useRef(false)
+  useImperativeHandle(handle,()=>({focus(){if(editor.current)editor.current.focus();else focusPending.current=true}}),[])
+
+  useEffect(()=>{
+    let disposed=false
+    const text=initial.current
+    const language=languageOf(path,text.slice(0,Math.max(0,text.indexOf('\n'))))
+    void Promise.all([prepareLanguage(language),fontsReady()]).then(([id])=>{
+      if(disposed || !host.current) return
+      const model=monaco.editor.createModel(emitted.current,id)
+      const instance=monaco.editor.create(host.current,{
+        model,theme:'mirai',automaticLayout:true,fontFamily:'"JetBrains Mono Variable", ui-monospace, monospace',
+        fontSize:13,lineHeight:20,fontLigatures:false,minimap:{enabled:true,renderCharacters:false,maxColumn:80,showSlider:'mouseover'},
+        scrollBeyondLastLine:false,smoothScrolling:true,cursorSmoothCaretAnimation:'on',cursorBlinking:'smooth',
+        renderLineHighlight:'all',renderWhitespace:'selection',padding:{top:6},stickyScroll:{enabled:true},
+        bracketPairColorization:{enabled:true},guides:{bracketPairs:'active',indentation:true},
+        scrollbar:{verticalScrollbarSize:12,horizontalScrollbarSize:12,useShadows:false},
+        overviewRulerBorder:false,fixedOverflowWidgets:true,unicodeHighlight:{ambiguousCharacters:false},
+      })
+      editor.current=instance
+      const report=()=>{
+        const position=instance.getPosition(), options=model.getOptions()
+        const selected=instance.getSelections()?.reduce((sum,s)=>sum+model.getValueLengthInRange(s),0) ?? 0
+        if(position) callbacks.current.onCursor?.({line:position.lineNumber,column:position.column,selected,
+          indent:options.insertSpaces ? `Espaços: ${options.indentSize}` : `Tabulação: ${options.tabSize}`,
+          eol:model.getEOL()==='\r\n' ? 'CRLF' : 'LF',language:id})
+      }
+      instance.onDidChangeModelContent(()=>{
+        const next=model.getValue()
+        if(next===emitted.current) return
+        emitted.current=next
+        callbacks.current.onChange(next)
+      })
+      instance.onDidChangeCursorSelection(report)
+      model.onDidChangeOptions(report)
+      report()
+      if(focusPending.current){focusPending.current=false;instance.focus()}
+    })
+    return ()=>{
+      disposed=true
+      const instance=editor.current
+      editor.current=undefined
+      instance?.getModel()?.dispose()
+      instance?.dispose()
+    }
+  },[path])
+
+  useEffect(()=>{
+    // Text that changed outside Monaco, such as the rendered Markdown view, replaces the model's while keeping undo.
+    if(value===emitted.current) return
+    emitted.current=value
+    const model=editor.current?.getModel()
+    if(model && model.getValue()!==value) model.pushEditOperations([],[{range:model.getFullModelRange(),text:value}],()=>null)
+  },[value])
+
+  return <div className="code-editor" ref={host}/>
+}

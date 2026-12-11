@@ -6,13 +6,25 @@ import { activityFiles } from './files'
 const pending=new WeakMap<Store,Map<string,Promise<unknown>>>()
 function digest(value:string) {return createHash('sha256').update(value).digest('hex')}
 
+function draftTable(store:Store) {
+  store.sql.exec(`CREATE TABLE IF NOT EXISTS file_drafts(
+    workspace_id TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE, worktree_id TEXT NOT NULL, path TEXT NOT NULL,
+    revision INTEGER NOT NULL, base TEXT NOT NULL, content TEXT, operation TEXT NOT NULL, PRIMARY KEY(workspace_id,worktree_id,path))`)
+}
+
+/** The files of an activity holding a draft that differs from what was last saved. */
+export function listDrafts(store:Store, req:Command) {
+  if(!req.target.workspaceId) throw Error('Atividade inválida')
+  draftTable(store)
+  const rows=store.sql.prepare('SELECT worktree_id,path FROM file_drafts WHERE workspace_id=? AND content IS NOT NULL').all(req.target.workspaceId)
+  return {drafts:rows.map(row=>({worktreeId:String(row.worktree_id),path:String(row.path)}))}
+}
+
 export async function fileDraft(store:Store, req:Command) {
   const {workspaceId,worktreeId}=req.target, path=req.payload.path
   if(!workspaceId || typeof path!=='string' || !path) throw Error('Arquivo inválido')
   const key=[workspaceId,worktreeId ?? '',path]
-  store.sql.exec(`CREATE TABLE IF NOT EXISTS file_drafts(
-    workspace_id TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE, worktree_id TEXT NOT NULL, path TEXT NOT NULL,
-    revision INTEGER NOT NULL, base TEXT NOT NULL, content TEXT, operation TEXT NOT NULL, PRIMARY KEY(workspace_id,worktree_id,path))`)
+  draftTable(store)
   let queue=pending.get(store)
   if(!queue){queue=new Map();pending.set(store,queue)}
   const id=JSON.stringify(key)

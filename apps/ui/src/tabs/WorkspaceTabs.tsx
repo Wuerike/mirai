@@ -1,7 +1,9 @@
-import { useRef, type ReactNode } from 'react'
-import { tabKey,type TabStrip,type WorkspaceTab } from '@mirai/contracts'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { tabKey,type TabStrip,type Target,type WorkspaceTab } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import { sessionKey,type Session } from '../navigation'
+import { loadUnsaved, unsavedKey, useUnsaved } from '../files/editorDrafts'
+import { UnsavedDialog } from '../files/UnsavedDialog'
 
 export function tabTitle(tab:WorkspaceTab,sessions:Session[]) {
   if(tab.kind==='file') return tab.path.split('/').at(-1)!
@@ -11,21 +13,34 @@ export function tabTitle(tab:WorkspaceTab,sessions:Session[]) {
   return (tab.kind==='terminal' ? 'Terminal' : 'Diff')+' · '+tab.name
 }
 
-export function WorkspaceTabs({strip,sessions,open,close,children}:{strip:TabStrip;sessions:Session[];open:(tab:WorkspaceTab)=>void;close:(key:string)=>void;children:ReactNode}) {
+export function WorkspaceTabs({activity,strip,sessions,open,close:remove,children}:{activity:Target;strip:TabStrip;sessions:Session[];open:(tab:WorkspaceTab)=>void;close:(key:string)=>void;children:ReactNode}) {
   const list=useRef<HTMLDivElement>(null)
+  const unsaved=useUnsaved()
+  const [asking,setAsking]=useState<Extract<WorkspaceTab,{kind:'file'}>>()
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the activity's ids name it; the object changes with every event.
+  useEffect(()=>{void loadUnsaved(activity).catch(()=>{})},[activity.environmentId,activity.workspaceId])
+  const dirty=(tab:WorkspaceTab)=>tab.kind==='file' && unsaved.has(unsavedKey(tab))
+  function close(id:string) {
+    const tab=strip.tabs.find(t=>tabKey(t)===id)
+    if(tab?.kind==='file' && dirty(tab)) setAsking(tab)
+    else remove(id)
+  }
   return <div className="workspace-tabs"><div role="tablist" ref={list} aria-label="Abas da atividade">
     {strip.tabs.map((tab,i)=>{
       const id=tabKey(tab),title=tabTitle(tab,sessions)
-      return <div key={id} className="workspace-tab" data-selected={id===strip.selected}>
+      return <div key={id} className="workspace-tab" data-selected={id===strip.selected} data-dirty={dirty(tab) || undefined}
+        onAuxClick={event=>{if(event.button===1){event.preventDefault();close(id)}}}>
         <button role="tab" type="button" aria-selected={id===strip.selected} tabIndex={id===strip.selected?0:-1}
           onClick={()=>open(tab)} onKeyDown={event=>{
             const n=strip.tabs.length
             const index=event.key==='ArrowLeft'?(i+n-1)%n:event.key==='ArrowRight'?(i+1)%n:event.key==='Home'?0:event.key==='End'?n-1:-1
             if(index>=0){event.preventDefault();open(strip.tabs[index]);list.current?.querySelectorAll<HTMLElement>('[role=tab]')[index]?.focus()}
             if(event.key==='Delete'){event.preventDefault();close(id)}
-          }} title={tab.kind==='file'?tab.path:tab.kind==='subagent'?'Subagente · '+title:title}>{tab.kind==='subagent' && <Icon name="tasks"/>}<span>{title}</span></button>
-        <button type="button" className="icon-button tab-close" aria-label={'Fechar aba '+title} title="Fechar aba" onClick={()=>close(id)}><Icon name="close"/></button>
+          }} title={tab.kind==='file'?tab.path+(dirty(tab)?' · não salvo':''):tab.kind==='subagent'?'Subagente · '+title:title}>{tab.kind==='subagent' && <Icon name="tasks"/>}<span>{title}</span></button>
+        <button type="button" className="icon-button tab-close" aria-label={(dirty(tab) ? 'Fechar aba não salva ' : 'Fechar aba ')+title} title="Fechar aba"
+          onClick={()=>close(id)}><Icon name="close"/><span className="tab-dirty" aria-hidden="true"/></button>
       </div>})}
     </div>{children}
+    {asking && <UnsavedDialog file={asking} onClose={()=>setAsking(undefined)} onDone={()=>{setAsking(undefined);remove(tabKey(asking))}}/>}
   </div>
 }

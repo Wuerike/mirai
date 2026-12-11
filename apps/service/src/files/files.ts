@@ -6,6 +6,9 @@ import { constants } from 'node:fs'
 import { fileNameError, type Command, type Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 
+/** The editor loads a whole file into memory; larger files open only where a viewer streams them. */
+const TEXT_LIMIT = 50 * 2 ** 20
+
 export function readyCheckout(store: Store, target: Target) {
   const row = store.sql.prepare(`SELECT w.path,w.commit_id FROM worktrees w
     JOIN inclusions i USING(workspace_id,project_id) WHERE w.id=? AND w.workspace_id=?
@@ -106,13 +109,15 @@ async function accessFile(store: Store, {action, target, payload}: Command,sessi
     action === 'files.read' ? constants.O_RDONLY : constants.O_WRONLY
   const file = await open(full, flags | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0), 0o644)
   try {
-    if (!(await file.stat()).isFile()) throw Error('Selecione um arquivo regular')
+    const stat = await file.stat()
+    if (!stat.isFile()) throw Error('Selecione um arquivo regular')
     if (action === 'files.save') {
       if (typeof payload.content !== 'string') throw Error('Conteúdo inválido')
       await file.truncate(0)
       await file.writeFile(payload.content, 'utf8')
     }
     if (action === 'files.read') {
+      if (stat.size > TEXT_LIMIT) throw Error(`Arquivo grande demais para o editor (${Math.round(stat.size / 2 ** 20)} MB)`)
       const content = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true}).decode(await file.readFile())
       if (content.includes('\0')) throw Error('Arquivo binário')
       return {path: full, content}

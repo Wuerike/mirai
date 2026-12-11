@@ -28,7 +28,7 @@ import { addProjects, retryPreparation, listWorkspaceProjects } from './worktree
 import { forwardGuidance } from './delegations/questions'
 import { startAssignment } from './delegations/assign'
 
-import { fileDraft } from './files/drafts'
+import { fileDraft, listDrafts } from './files/drafts'
 import { holdFile } from './files/use'
 import { cleanupPolicy,setPolicy } from './lifecycle/scheduler'
 import { removeTrees,preview } from './lifecycle/remove'
@@ -63,6 +63,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'cleanup.confirm': return removeTrees(store,request)
     case 'cleanup.preview': return preview(store,request.target)
     case 'draft.read': return fileDraft(store,request)
+    case 'draft.list': return listDrafts(store,request)
     case 'draft.put':
     case 'draft.save':
       if(request.target.workspaceId && archived(store,request.target.workspaceId))throw Error('Atividade arquivada')

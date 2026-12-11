@@ -292,7 +292,7 @@ export function App() {
     </header>
     <main id="workspace-main" inert={compact && !!drawer} className={showChat || (browsing && !panel && activeDocument?.kind==='subagent') ? 'chat-view' : undefined}>
       {viewTitle && <h1 className="sr-only">{viewTitle}</h1>}
-      {scope && strip && !panel && browsing && <WorkspaceTabs key={scopeId} strip={strip}
+      {scope && strip && !panel && browsing && <WorkspaceTabs key={scopeId} activity={scope} strip={strip}
         sessions={visibleSessions} open={openTab} close={id=>void update(scope,{close:id})}>
         {scopeConnected && !activity.archived && <NewTabMenu activity={scope}
           resourceTarget={activeDocument?.kind!=='subagent' && activeDocument?.target.worktreeId ? activeDocument.target : scope}

@@ -1,12 +1,15 @@
 import { loadEditor, saveDraft, writeDraft } from './editorDrafts'
-import { useEffect, useId, useRef, useState, type FormEvent, type Ref } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type Ref } from 'react'
 import { command, type Target } from '@mirai/contracts'
-import { Icon } from '../Icon'
 import { errorText } from '../ui/useAction'
+import type { Cursor, EditorHandle } from './editorTypes'
+import { languageLabel } from './languages'
+
+// Monaco and the grammars load with the first file opened, not with the app.
+const CodeEditor=lazy(()=>import('./CodeEditor'))
 
 export interface OpenFile { kind:'file'; target:Target; path:string }
 type Entry = {name:string; directory:boolean}
-type BrowserProps = {target:Target; label:string; onFile:(file:OpenFile)=>void}
 
 const directoryChanges = new EventTarget()
 function directoryKey(target:Target, directory:string) {
@@ -33,10 +36,11 @@ export async function createUntitledFile(target:Target):Promise<OpenFile> {
   }
 }
 
-export function FileView({file,editorRef}:{file:OpenFile;editorRef:Ref<HTMLTextAreaElement>}) {
-  const [content,setContent] = useState('')
+export function FileView({file,editorRef}:{file:OpenFile;editorRef:Ref<EditorHandle>}) {
+  const [content,setContent] = useState<string>()
   const [saved,setSaved] = useState('')
   const [absolute,setAbsolute] = useState('')
+  const [cursor,setCursor] = useState<Cursor>()
   const version=useRef({revision:0,base:''})
   const [error,setError] = useState('')
   const [busy,setBusy] = useState(false)
@@ -55,27 +59,46 @@ export function FileView({file,editorRef}:{file:OpenFile;editorRef:Ref<HTMLTextA
     }).catch(err=>{if(active) setError(errorText(err))})
     return ()=>{active=false;window.removeEventListener('pagehide',release);release()}
   },[file])
+  const dirty=content!==undefined && content!==saved
   async function save() {
+    if(busy || !dirty || content===undefined) return
     setBusy(true);setError('')
     try {await saveDraft(file,version.current); setSaved(content)}
     catch(err) {setError(errorText(err))} finally {setBusy(false)}
   }
-  const dirty=!!absolute && content!==saved
-  return <section className="file-view">
-    <div className="editor-actions">
-      {dirty && <span className="field-hint" role="status">Não salvo</span>}
-      {absolute && <button type="button" disabled={busy || !dirty} title="Salvar (Ctrl+S)" onClick={()=>void save()}>{busy ? 'Salvando…' : 'Salvar arquivo'}</button>}
+  function edit(text:string) {
+    setContent(text);setError('')
+    void writeDraft(file,text,version.current,saved).catch(err=>setError(errorText(err)))
+  }
+  const view=useRef<HTMLElement>(null)
+  const saveLatest=useRef(save)
+  saveLatest.current=save
+  useEffect(()=>{
+    // Ctrl+S from any view of the file: the code editor, the rendered Markdown or the query.
+    const section=view.current
+    function keys(event:KeyboardEvent) {
+      if((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase()==='s'){event.preventDefault();void saveLatest.current()}
+    }
+    section?.addEventListener('keydown',keys)
+    return ()=>section?.removeEventListener('keydown',keys)
+  },[])
+  const parts=file.path.split('/')
+  return <section className="file-view" ref={view}>
+    <div className="file-bar">
+      <nav className="file-crumbs" aria-label="Caminho do arquivo" title={absolute || file.path}>
+        {parts.map((part,index)=><span key={parts.slice(0,index+1).join('/')}>{part}</span>)}
+      </nav>
     </div>
-    {absolute && <div className="file-editor">
-      <label className="sr-only" htmlFor="file-editor">Conteúdo do arquivo</label>
-      <textarea id="file-editor" ref={editorRef} spellCheck={false} value={content} readOnly={busy} onChange={e=>{
-        const text=e.target.value
-        setContent(text);setError('')
-        void writeDraft(file,text,version.current).catch(err=>setError(errorText(err)))
-      }} onKeyDown={e=>{
-        if((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==='s'){e.preventDefault();if(!busy && dirty)void save()}
-      }}/></div>}
-    {error && <p className="file-error" role="alert">{error}</p>}
-    {absolute && <details className="resource-location"><summary>Local do arquivo</summary><code className="path">{absolute}</code></details>}
+    <div className="file-body">
+      {content!==undefined && <Suspense><CodeEditor path={file.path} value={content} onChange={edit} onCursor={setCursor} handle={editorRef}/></Suspense>}
+      {error && <p className="file-error" role="alert">{error}</p>}
+    </div>
+    <footer className="file-status">
+      <span role="status">{busy ? 'Salvando…' : dirty ? 'Não salvo' : ''}</span>
+      {cursor && <>
+        <span>Ln {cursor.line}, Col {cursor.column}{cursor.selected ? ` (${cursor.selected} selecionados)` : ''}</span>
+        <span>{cursor.indent}</span><span>UTF-8</span><span>{cursor.eol}</span><span>{languageLabel(cursor.language)}</span>
+      </>}
+    </footer>
   </section>
 }

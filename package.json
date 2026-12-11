@@ -14,6 +14,7 @@
   "scripts": {
     "test:activity-sessions": "esbuild apps/service/test/activity-sessions.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/activity-tests.mjs && node --test dist/activity-tests.mjs",
     "test:right-sidebar": "esbuild apps/service/test/right-sidebar.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/right-sidebar-tests.mjs && node --test dist/right-sidebar-tests.mjs",
+    "test:file-editor": "esbuild apps/service/test/file-editor.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/file-editor-tests.mjs && node --test dist/file-editor-tests.mjs",
     "build:node": "node scripts/build-node.mjs",
     "build": "npm run build:node && vite build apps/ui --base ./ --outDir ../../dist/ui --emptyOutDir",
     "check": "tsc --noEmit && biome lint apps packages scripts && npm run build",
