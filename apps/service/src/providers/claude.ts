@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { PassThrough } from 'node:stream'
-import type { query, getSessionInfo, getSessionMessages, Query, SDKUserMessage, PermissionResult, HookCallback } from '@anthropic-ai/claude-agent-sdk'
+import type { query, getSessionInfo, getSessionMessages, Query, SDKUserMessage, PermissionResult, PermissionUpdate, HookCallback, CanUseTool } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import { isRecord, type AccessMode, type Data } from '@mirai/contracts'
 import { nativeTools } from '../environment/native'
 import { createTranslator, type TimelineEvent } from './translate'
+import { decidePermission, type ToolPolicy } from '../sessions/permissions'
+import type { Answer, Ask, Question } from '../sessions/requests'
 
 export type ProviderEvent = { threadId: string; turnId?: string } & (
   | Exclude<TimelineEvent, { kind: 'prompt' }>
@@ -15,7 +17,18 @@ export type ProviderEvent = { threadId: string; turnId?: string } & (
 export interface Content { text: string; images?: { mediaType: string; data: string }[] }
 export interface OpenOptions { resumeAt?: string; fork?: boolean; model?: string }
 
-const readTools = ['Read', 'Glob', 'Grep']
+/** How the session's tool calls are decided: Mirai's policy first, then a card. Without it a session has no tools. */
+export interface Permissions {
+  mode: AccessMode; mediated: boolean; policy: () => ToolPolicy
+  ask: (turnId: string | undefined, ask: Ask) => Promise<Answer>
+}
+
+function questionsOf(input: Record<string, unknown>): Question[] {
+  return (Array.isArray(input.questions) ? input.questions.filter(isRecord) : []).map(q => ({ question: String(q.question ?? ''),
+    ...(typeof q.header === 'string' ? { header: q.header } : {}), multiSelect: q.multiSelect === true,
+    options: (Array.isArray(q.options) ? q.options.filter(isRecord) : []).map(o => ({ label: String(o.label ?? ''),
+      ...(typeof o.description === 'string' ? { description: o.description } : {}) })) }))
+}
 
 export type ClaudeTransport = {query:typeof query;getSessionMessages:typeof getSessionMessages;getSessionInfo:typeof getSessionInfo}
 export class Claude {
@@ -27,20 +40,38 @@ export class Claude {
   private translator:ReturnType<typeof createTranslator>
   private ticker?: NodeJS.Timeout
   private callbacks=new Map<string,(response:{content:{type:'text';text:string}[];isError:boolean})=>void>()
-  constructor(private cwd:string,private emit:(e:ProviderEvent)=>void,private restricted:boolean,
-    private sdk?:ClaudeTransport, private accessMode:AccessMode='read-only') { this.translator=createTranslator(cwd) }
-
-  private get fullAccess() { return !this.restricted && this.accessMode==='full-access' }
-  // SPEC_DEVIATION: denies what the access mode does not allow instead of asking.
-  // Reason: approval cards arrive with requests.ts (T20); until then this keeps today's access model.
-  private permits(tool:string) {
-    if (tool.startsWith('mcp__mirai__')) return true
-    if (tool==='AskUserQuestion' || tool==='ExitPlanMode' || this.restricted) return false
-    return this.fullAccess || readTools.includes(tool)
+  /** What "Permitir nesta sessão" released while this process lives: tool names, and `Bash(<rule>)` for commands. */
+  private granted=new Set<string>()
+  constructor(private cwd:string,private emit:(e:ProviderEvent)=>void,private permissions?:Permissions,private sdk?:ClaudeTransport) {
+    this.translator=createTranslator(cwd)
   }
-  private denial(tool:string) {
-    return tool==='AskUserQuestion' ? 'Faça a pergunta no texto da resposta e encerre o turno.' :
-      `A ferramenta ${tool} não está liberada no modo de acesso desta sessão.`
+
+  private decide(tool:string,input:Record<string,unknown>) {
+    const p=this.permissions
+    return p ? decidePermission({tool,input,mode:p.mode,mediated:p.mediated,policy:p.policy(),granted:this.granted}) : 'deny'
+  }
+  /** "Permitir nesta sessão": the tool, or for Bash the rules Claude suggested (the command itself without one). */
+  private grant(tool:string,input:Record<string,unknown>,suggestions:PermissionUpdate[]) {
+    if(tool!=='Bash') { this.granted.add(tool); return }
+    const rules=suggestions.flatMap(s=>s.type==='addRules' && s.behavior==='allow' ? s.rules : []).filter(r=>r.toolName==='Bash' && r.ruleContent)
+    if(rules.length) for(const r of rules) this.granted.add(`Bash(${r.ruleContent})`)
+    else if(typeof input.command==='string') this.granted.add(`Bash(${input.command.trim()})`)
+  }
+  /** A card's answer as Claude Code reads it. Suggestions go back for this session only: 'localSettings' writes into the person's project. */
+  private async card(tool:string,input:Record<string,unknown>,{signal,suggestions=[]}:{signal:AbortSignal;suggestions?:PermissionUpdate[]}):Promise<PermissionResult> {
+    if(this.decide(tool,input)==='allow') return {behavior:'allow',updatedInput:input}
+    if(!this.permissions || this.decide(tool,input)==='deny') return {behavior:'deny',message:'Esta sessão não usa ferramentas.'}
+    const question=tool==='AskUserQuestion'
+    const answer=await this.permissions.ask(this.active?.id,{kind:question ? 'question' : 'approval',tool,input,signal,...(question ? {questions:questionsOf(input)} : {})})
+    if(answer.decision==='answer') return {behavior:'allow',updatedInput:{...input,answers:answer.answers}}
+    if(answer.decision==='allow') return {behavior:'allow',updatedInput:input}
+    if(answer.decision==='allowSession') {
+      this.grant(tool,input,suggestions)
+      // setMode would move Claude Code out of 'default', where every call passes through Mirai's hook.
+      return {behavior:'allow',updatedInput:input,updatedPermissions:suggestions.filter(s=>s.type!=='setMode').map(s=>({...s,destination:'session'}))}
+    }
+    return {behavior:'deny',message:answer.decision==='expired' ? 'O pedido expirou sem resposta da pessoa.' :
+      answer.message ? `A pessoa negou esta chamada: ${answer.message}` : 'A pessoa negou esta chamada.'}
   }
 
   async open(id?:string, definitions:Data[]=[], instructions?:string, {resumeAt,fork,model}:OpenOptions={}) {
@@ -62,17 +93,17 @@ export class Claude {
       })
     })
     const environment=nativeTools()
+    // Claude Code allows some reads in the cwd without asking: the hook says 'ask' for everything Mirai does not allow, so canUseTool decides.
     const decide:HookCallback=async input=>{
-      const name=input.hook_event_name==='PreToolUse' ? input.tool_name : ''
-      return {hookSpecificOutput:{hookEventName:'PreToolUse',...(this.permits(name) ? {permissionDecision:'allow'} :
-        {permissionDecision:'deny',permissionDecisionReason:this.denial(name)})}}
+      if(input.hook_event_name!=='PreToolUse') return {}
+      const decision=this.decide(input.tool_name,isRecord(input.tool_input) ? input.tool_input : {})
+      return {hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:decision,...(decision==='deny' ? {permissionDecisionReason:'Esta sessão não usa ferramentas.'} : {})}}
     }
-    const canUseTool=async (name:string,input:Record<string,unknown>):Promise<PermissionResult>=>
-      this.permits(name) ? {behavior:'allow',updatedInput:input} : {behavior:'deny',message:this.denial(name)}
+    const canUseTool:CanUseTool=(name,input,options)=>this.card(name,input,options)
     this.process=this.sdk.query({prompt:this.stream as AsyncIterable<SDKUserMessage>,options:{
       cwd:environment.cwd(this.cwd),...(resume ? {resume,...(fork ? {forkSession:true,sessionId:this.thread} : {}),...(resumeAt ? {resumeSessionAt:resumeAt} : {})} : {sessionId:this.thread}),
       systemPrompt:instructions,...(model ? {model} : {}),
-      pathToClaudeCodeExecutable:environment.claude,tools:this.fullAccess ? {type:'preset',preset:'claude_code'} : this.restricted ? [] : readTools,strictMcpConfig:true,settingSources:[],skills:[],
+      pathToClaudeCodeExecutable:environment.claude,tools:this.permissions ? {type:'preset',preset:'claude_code'} : [],strictMcpConfig:true,settingSources:[],skills:[],
       settings:{disableAllHooks:true},plugins:[],permissionMode:'default',hooks:{PreToolUse:[{hooks:[decide]}]},canUseTool,
       includePartialMessages:true,forwardSubagentText:true,enableFileCheckpointing:true,thinking:{type:'adaptive',display:'summarized'},
       mcpServers:{mirai:createSdkMcpServer({name:'mirai',tools})},extraArgs:{'replay-user-messages':null},

@@ -39,7 +39,7 @@ async function summarize(store:Store, workspace:string) {
     if (event.kind==='completed' && event.status==='completed' && messages.length) finish(messages.join('\n\n'))
     else if (event.kind==='completed' || event.kind==='disconnected' || event.kind==='tool')
       fail(Error((event.kind!=='tool' && event.text) || 'O provedor não gerou um resumo'))
-  },true)
+  })
   const timeout=setTimeout(()=>fail(Error('O provedor excedeu o tempo de geração')),180000)
   try {
     const generate=async()=>{

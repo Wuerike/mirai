@@ -7,6 +7,7 @@ import { Claude, type ClaudeTransport, type ProviderEvent } from '../providers/c
 import { Deliveries } from './delivery'
 import { enqueue, initQueue, next, pause, queued, remove, resume, type Queued } from './queue'
 import { Requests } from './requests'
+import { toolPolicy } from './permissions'
 import type { Store } from '../storage/database'
 
 import { allowHistory, archiveConversation, initRestore, previousMessages } from './restore'
@@ -149,6 +150,7 @@ export class Chats {
       if (this.connections.get(session.id) !== connection) return
       if (event.kind === 'disconnected') {
         this.connections.delete(session.id)
+        this.requests.expire({ sessionId: session.id })
         this.endTurns(session.id, 'interrupted')
         pause(this.store, command('queue.pause', target))
         this.store.append(command('provider.disconnect', target), 'provider.disconnected', { text: event.text })
@@ -158,7 +160,8 @@ export class Chats {
         }
       } else if (session.thread_id === event.threadId) this.onEvent(session, app, event)
     }
-    const app=new Claude(session.cwd,receive,restricted,this.claudeTransport,session.accessMode)
+    const app=new Claude(session.cwd,receive,{mode:session.accessMode,mediated:restricted,policy:()=>toolPolicy(this.store),
+      ask:(turnId,ask)=>this.requests.open({...this.target(session),...(turnId ? {turnId} : {})},ask)},this.claudeTransport)
     const hasPrevious = this.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=? LIMIT 1').get(session.id)
     const accessInstructions = session.accessMode==='read-only' ? 'Mirai access: read only.' : session.parent ?
       'Mirai grants file edits only for reserved assignment directories. Use mirai_file and respect its authorization result.' :
@@ -207,6 +210,7 @@ export class Chats {
     }
     if (event.kind === 'started') this.store.append(req, 'turn.started', { at: event.at })
     if (event.kind === 'completed') {
+      this.requests.expire({ sessionId: session.id })
       const { status, at, durationMs, usage, contextWindow, resetsAt, lastAssistantUuid, text } = event
       this.store.append(req, 'turn.completed', { status, at, durationMs, usage, contextWindow, resetsAt, lastAssistantUuid, text })
       // A completed turn sends the next queued message; an interrupted or failed one holds the queue.
@@ -387,12 +391,14 @@ export class Chats {
     const result = this.store.once(request, () => { fresh = true; return { stopped: true } })
     const app = fresh ? await this.connections.get(session.id)?.catch(() => undefined) : undefined
     if (app?.running) await app.interrupt()
+    if (fresh) this.requests.expire({ sessionId: session.id })
     return result
   }
 
   disconnectSession(id:string) {
     const connection=this.connections.get(id)
     this.connections.delete(id)
+    this.requests.expire({ sessionId: id })
     if (connection) void connection.then(app=>app.close(),()=>{})
   }
 
