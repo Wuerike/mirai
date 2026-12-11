@@ -6,6 +6,7 @@ import remarkGfm from 'remark-gfm'
 import {createLowlight,common} from 'lowlight'
 import type {Element,ElementContent,Root} from 'hast'
 import {Icon} from '../Icon'
+import {HtmlPreview,Mermaid,useMath} from './RichBlocks'
 
 const highlighter=createLowlight(common)
 
@@ -44,8 +45,10 @@ function marks() {
 }
 
 type CommandActions={languages:string[];runCommand:(content:string,intent:'review'|'execute')=>Promise<void>}
-function CodeBlock({node,languages,runCommand}:CommandActions & {node?:Element}) {
+/** A fenced block; once closed, `mermaid` draws as a diagram and `html` gets "Visualizar". */
+function CodeBlock({node,languages,runCommand,open}:CommandActions & {node?:Element;open:boolean}) {
   const [status,setStatus]=useState('')
+  const [preview,setPreview]=useState(false)
   const code=node?.children.find(child=>child.type==='element' && child.tagName==='code')
   if(code?.type!=='element')return null
   const content=code.children.map(child=>child.type==='text'?child.value:'').join('').replace(/\n$/,'')
@@ -57,14 +60,18 @@ function CodeBlock({node,languages,runCommand}:CommandActions & {node?:Element})
   async function run(intent:'review'|'execute'){
     try{await runCommand(content,intent)}catch(error){setStatus(String(error))}
   }
-  return <div className="code-block"><div className="code-controls"><span>{language}</span><button className="icon-button" type="button"
+  const html=!open && language.toLowerCase()==='html'
+  const view=<div className="code-block"><div className="code-controls"><span>{language}</span>
+    {html && <button type="button" className="ghost-button" aria-pressed={preview} onClick={()=>setPreview(!preview)}>{preview ? 'Ver código' : 'Visualizar'}</button>}
+    <button className="icon-button" type="button"
     aria-label="Copiar" title="Copiar" onClick={()=>void copy()}><Icon name="copy"/></button>
     {languages.includes(language.toLowerCase()) && <>
       <button type="button" className="icon-button" aria-label="Revisar no terminal" title="Revisar no terminal" onClick={()=>void run('review')}><Icon name="edit"/></button>
       <button type="button" className="icon-button" aria-label="Executar no terminal" title="Executar no terminal" onClick={()=>void run('execute')}><Icon name="play"/></button>
     </>}</div>
-    <pre><code>{language && highlighter.registered(language)?toJsxRuntime(highlighter.highlight(language,content),{Fragment,jsx,jsxs}):content}</code></pre>
+    {html && preview ? <HtmlPreview code={content}/> : <pre><code>{language && highlighter.registered(language)?toJsxRuntime(highlighter.highlight(language,content),{Fragment,jsx,jsxs}):content}</code></pre>}
     {status && <span role="status">{status}</span>}</div>
+  return !open && language.toLowerCase()==='mermaid' ? <Mermaid code={content} fallback={view}/> : view
 }
 
 // Syntax that ties blocks together: reference definitions, footnotes, raw HTML and display math.
@@ -94,8 +101,10 @@ export function splitBlocks(text:string):string[]|null {
   return blocks
 }
 
-const Block=memo(function Block({text,components,fresh}:{text:string;components:Components;fresh:boolean}) {
-  return <div className={fresh ? 'md-block fresh' : 'md-block'}><ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[marks]} skipHtml
+// While a block still streams, math, diagrams and HTML stay as text and code until it closes.
+const Block=memo(function Block({text,components,fresh,open}:{text:string;components:Components;fresh:boolean;open:boolean}) {
+  const math=useMath(!open && text.includes('$'))
+  return <div className={fresh ? 'md-block fresh' : 'md-block'}><ReactMarkdown remarkPlugins={[remarkGfm,...math?.remark ?? []]} rehypePlugins={[marks,...math?.rehype ?? []]} skipHtml
     urlTransform={url=>/^(?:file:|[a-z]:(?:[\\/]|%5c))/i.test(url) ? url : defaultUrlTransform(url)} components={components}>{text}</ReactMarkdown></div>
 })
 
@@ -104,13 +113,17 @@ export function Markdown({text,onFile,languages,runCommand,streaming=false}:Comm
   const [failure,setFailure]=useState('')
   const latest=useRef({onFile,runCommand})
   latest.current={onFile,runCommand}
-  const components=useMemo<Components>(()=>({a:({href,children})=>{
+  const components=useMemo(()=>{const forBlock=(open:boolean):Components=>({a:({href,children})=>{
       if(!href)return <span>{children}</span>
       if(/^(?:https?:|mailto:|\/\/)/i.test(href))return <a href={href} target="_blank" rel="noreferrer">{children}</a>
       return <a href={href} onClick={e=>{e.preventDefault();setFailure('');void latest.current.onFile(href).catch(()=>setFailure('Arquivo indisponível: '+href))}}>{children}</a>
-    },pre:({node})=><CodeBlock node={node} languages={languages} runCommand={(content,intent)=>latest.current.runCommand(content,intent)}/>,img:({alt})=><span>{alt}</span>}),[languages])
+    },pre:({node})=><CodeBlock node={node} open={open} languages={languages} runCommand={(content,intent)=>latest.current.runCommand(content,intent)}/>,img:({alt})=><span>{alt}</span>})
+    return {closed:forBlock(false),open:forBlock(true)}},[languages])
   // Blocks only grow at the end, so each keeps its start offset as key.
   const blocks:{block:string;start:number}[]=[]
   for(const block of splitBlocks(text) ?? [text]) blocks.push({block,start:(blocks.at(-1)?.start ?? 0)+(blocks.at(-1)?.block.length ?? 0)})
-  return <div className="chat-markdown">{blocks.map(({block,start})=><Block key={start} text={block} components={components} fresh={streaming}/>)}{failure && <p role="alert">{failure}</p>}</div>
+  return <div className="chat-markdown">{blocks.map(({block,start},index)=>{
+    const open=streaming && index===blocks.length-1
+    return <Block key={start} text={block} components={open ? components.open : components.closed} fresh={streaming} open={open}/>
+  })}{failure && <p role="alert">{failure}</p>}</div>
 }

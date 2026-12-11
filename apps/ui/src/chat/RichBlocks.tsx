@@ -1,0 +1,58 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import type { Options } from 'react-markdown'
+
+type PluggableList = NonNullable<Options['remarkPlugins']>
+
+let diagrams = 0
+
+/** A mermaid block drawn as a diagram, with its code on request; mermaid loads only when the first one appears. */
+export function Mermaid({ code, fallback }: { code: string; fallback: ReactNode }) {
+  const [svg, setSvg] = useState<string>()
+  const [failed, setFailed] = useState(false)
+  const [showCode, setShowCode] = useState(false)
+  useEffect(() => {
+    let live = true
+    setFailed(false)
+    void import('mermaid').then(async ({ default: mermaid }) => {
+      mermaid.initialize({ startOnLoad: false, theme: 'dark', securityLevel: 'strict', suppressErrorRendering: true })
+      const { svg } = await mermaid.render(`mirai-diagram-${++diagrams}`, code)
+      if (live) setSvg(svg)
+    }).catch(() => { if (live) setFailed(true) })
+    return () => { live = false }
+  }, [code])
+  if (failed) return <>{fallback}<p className="rich-note" role="alert">Diagrama inválido</p></>
+  return <div className="mermaid-block">
+    <button type="button" className="ghost-button" onClick={() => setShowCode(!showCode)}>{showCode ? 'Ver diagrama' : 'Ver código'}</button>
+    {/* mermaid's strict security level sanitizes the SVG it returns. */}
+    {showCode || !svg ? fallback : <div className="mermaid-diagram" role="img" aria-label="Diagrama"
+      ref={el => { if (el && el.innerHTML !== svg) el.innerHTML = svg }}/>}
+  </div>
+}
+
+/**
+ * HTML from Claude, rendered only inside an isolated frame: scripts run, but with no network,
+ * no access to Mirai, no forms and no navigation.
+ */
+// SPEC_DEVIATION: design says `<iframe srcdoc>`; a srcdoc frame inherits Mirai's CSP (script-src 'self'), so its scripts never ran.
+// The frame loads `sandbox.html` (its own CSP: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:)
+// and receives the HTML by postMessage. Still `sandbox="allow-scripts"` without `allow-same-origin`.
+export function HtmlPreview({ code }: { code: string }) {
+  return <iframe className="html-preview" title="Visualização do HTML" sandbox="allow-scripts" src="sandbox.html"
+    onLoad={e => e.currentTarget.contentWindow?.postMessage(code, '*')}/>
+}
+
+/** remark-math and rehype-katex, once a block with a "$" asked for them. */
+let math: { remark: PluggableList; rehype: PluggableList } | undefined
+let loading: Promise<void> | undefined
+
+export function useMath(needed: boolean) {
+  const [, setReady] = useState(!!math)
+  useEffect(() => {
+    if (!needed || math) return
+    let live = true
+    loading ??= import('./math').then(m => { math = { remark: [m.remarkMath], rehype: [m.rehypeKatex] } })
+    void loading.then(() => { if (live) setReady(true) }, () => { loading = undefined })
+    return () => { live = false }
+  }, [needed])
+  return needed ? math : undefined
+}
