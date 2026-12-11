@@ -4,7 +4,8 @@ import type { Store } from '../storage/database'
 
 /** A question of a card: AskUserQuestion's, or mirai_ask's with no options (free answer). */
 export interface Question { question: string; header?: string; options: { label: string; description?: string }[]; multiSelect: boolean }
-export interface Ask { kind: 'approval' | 'question'; tool: string; input: Record<string, unknown>; questions?: Question[]; signal?: AbortSignal }
+/** `grantable: false`: the card offers no "Permitir nesta sessão" (the session cards this tool every time). */
+export interface Ask { kind: 'approval' | 'question'; tool: string; input: Record<string, unknown>; questions?: Question[]; grantable?: boolean; signal?: AbortSignal }
 export interface Answer { decision: 'allow' | 'allowSession' | 'deny' | 'answer' | 'expired'; message?: string; answers?: Record<string, string> }
 
 const states: Record<string, string> = { allow: 'allowed', allowSession: 'allowedSession', deny: 'denied' }
@@ -59,7 +60,7 @@ export class Requests {
         state = 'answered'; extra = { answers }; answer = { decision: 'answer', answers }
       } else {
         const decision = String(request.payload.decision)
-        if (!states[decision] || (decision === 'allowSession' && last.payload.tool === 'ExitPlanMode')) throw Error('Decisão inválida')
+        if (!states[decision] || (decision === 'allowSession' && (last.payload.tool === 'ExitPlanMode' || last.payload.grantable === false))) throw Error('Decisão inválida')
         const message = typeof request.payload.message === 'string' ? request.payload.message.trim() : ''
         state = states[decision]; extra = message ? { message } : {}
         answer = { decision: decision as Answer['decision'], ...(message ? { message } : {}) }

@@ -109,6 +109,11 @@ export function isGranted(granted: readonly Grant[], tool: string, input: Record
   })
 }
 
+/** Whether "Permitir nesta sessão" can apply to this tool: a mediated session cards its edits and commands every time. */
+export function sessionGrantable(tool: string, mediated: boolean) {
+  return !['AskUserQuestion', 'ExitPlanMode'].includes(tool) && !(mediated && mediatedTools.includes(toolOf(tool)))
+}
+
 /** Whether a call runs without a card. */
 export function decidePermission({ tool, input, mode, policy, mediated, granted }: {
   tool: string; input: Record<string, unknown>; mode: AccessMode; policy: ToolPolicy; mediated: boolean; granted: readonly Grant[]

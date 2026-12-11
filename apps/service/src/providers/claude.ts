@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { isRecord, type AccessMode, type Data } from '@mirai/contracts'
 import { nativeTools } from '../environment/native'
 import { createTranslator, type TimelineEvent } from './translate'
-import { decidePermission, grantsOf, type Grant, type ToolPolicy } from '../sessions/permissions'
+import { decidePermission, grantsOf, sessionGrantable, type Grant, type ToolPolicy } from '../sessions/permissions'
 import type { Answer, Ask, Question } from '../sessions/requests'
 
 export type ProviderEvent = { threadId: string; turnId?: string } & (
@@ -55,7 +55,8 @@ export class Claude {
     if(this.decide(tool,input)==='allow') return {behavior:'allow',updatedInput:input}
     if(!this.permissions || this.decide(tool,input)==='deny') return {behavior:'deny',message:'Esta sessão não usa ferramentas.'}
     const question=tool==='AskUserQuestion'
-    const answer=await this.permissions.ask(this.active?.id,{kind:question ? 'question' : 'approval',tool,input,signal,...(question ? {questions:questionsOf(input)} : {})})
+    const answer=await this.permissions.ask(this.active?.id,{kind:question ? 'question' : 'approval',tool,input,signal,
+      ...(question ? {questions:questionsOf(input)} : {grantable:sessionGrantable(tool,this.permissions.mediated)})})
     if(answer.decision==='answer') return {behavior:'allow',updatedInput:{...input,answers:answer.answers}}
     if(answer.decision==='allow') return {behavior:'allow',updatedInput:input}
     if(answer.decision==='allowSession') {

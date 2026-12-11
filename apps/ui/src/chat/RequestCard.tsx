@@ -53,7 +53,7 @@ function ApprovalCard({ payload, state, readOnly, busy, send }: CardProps) {
       <button type="button" className="ghost-button" disabled={busy} onClick={() => setDenying(false)}>Cancelar</button>
     </form> : <div className="request-actions">
       <button type="button" className="request-primary" disabled={!pending || busy} onClick={() => decide('allow')}>Permitir</button>
-      {!plan && <button type="button" className="ghost-button" disabled={!pending || busy} onClick={() => decide('allowSession')}>Permitir nesta sessão</button>}
+      {!plan && payload.grantable !== false && <button type="button" className="ghost-button" disabled={!pending || busy} onClick={() => decide('allowSession')}>Permitir nesta sessão</button>}
       <button type="button" className="ghost-button" disabled={!pending || busy} onClick={() => setDenying(true)}>Negar</button>
     </div>)}
   </section>
