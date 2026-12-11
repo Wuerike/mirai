@@ -1,6 +1,7 @@
 import { command, type Target } from '@mirai/contracts'
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../Icon'
+import { ActivityItemRow } from '../ActivityItemRow'
 import type { Session } from '../navigation'
 import { SessionDefaultsContext } from './defaults'
 
@@ -30,31 +31,9 @@ export function NewSession({target,connected,onOpen}:{target:Target;connected:bo
 }
 
 export function SessionRow({session,archived,connected,children}:{session:Session;archived?:boolean;connected:boolean;children:ReactNode}) {
-  const [edit,setEdit]=useState(false),[title,setTitle]=useState(session.title)
-  const [busy,setBusy]=useState(false),[error,setError]=useState('')
-  const input=useRef<HTMLInputElement>(null),pencil=useRef<HTMLButtonElement>(null)
-  useEffect(()=>{if(edit)input.current?.select()},[edit])
-  function finishEdit(){setEdit(false);requestAnimationFrame(()=>pencil.current?.focus())}
-  async function act(action:'session.rename'|'session.end') {
-    setBusy(true);setError('')
-    try {
-      await window.mirai!.command(command(action,session.target,action==='session.rename'?{title}:{}))
-      if(action==='session.rename')finishEdit()
-    } catch(err){setError(String(err))} finally {setBusy(false)}
-  }
-  return <div className="session-row">{edit ? <form className="session-rename" onSubmit={e=>{e.preventDefault();void act('session.rename')}}>
-      <input ref={input} aria-label="Nome da sessão" value={title} onChange={e=>setTitle(e.target.value)} required
-        onKeyDown={e=>{if(e.key==='Escape')finishEdit()}}/>
-      <button className="session-icon" type="submit" disabled={busy || !connected || !title.trim()} aria-label="Salvar nome" title="Salvar nome"><Icon name="check"/></button>
-      <button className="session-icon" type="button" onClick={finishEdit} aria-label="Cancelar" title="Cancelar"><Icon name="close"/></button></form> : <>
-      {children}{!archived && <div className="session-row-tools">
-        <button ref={pencil} type="button" className="session-icon" onClick={()=>{setError('');setTitle(session.title);setEdit(true)}} disabled={busy || !connected}
-          aria-label={`Renomear sessão ${session.title}`} title="Renomear sessão"><Icon name="edit"/></button>
-        <button type="button" className="session-icon end-session" disabled={busy || !connected} onClick={()=>void act('session.end')}
-          aria-label={`Encerrar sessão ${session.title}`} title="Encerrar sessão"><Icon name="stop"/></button>
-      </div>}</>}
-    {error && <p role="alert">{error}</p>}
-  </div>
+  return <ActivityItemRow kind="sessão" name={session.title} disabled={!connected}
+    rename={archived ? undefined : title=>window.mirai!.command(command('session.rename',session.target,{title}))}
+    end={archived ? undefined : ()=>window.mirai!.command(command('session.end',session.target))}>{children}</ActivityItemRow>
 }
 
 export function ResumeSession({sessions,open,close}:{sessions:Session[];open:(target:Target)=>void;close:()=>void}) {

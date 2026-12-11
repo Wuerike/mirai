@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react'
 import {command,tabKey,type Target,type WorkspaceTab} from '@mirai/contracts'
 import {Icon} from '../Icon'
+import { ActivityItemRow } from '../ActivityItemRow'
 
 interface Record {target:Target;name:string;path:string;id:string}
 export function terminalTab(record:Record):WorkspaceTab {
@@ -9,7 +10,7 @@ export function terminalTab(record:Record):WorkspaceTab {
 export async function createTerminal(target:Target,reattach=false,action?:{command:string;intent:'review'|'execute'}) {
   return terminalTab(await window.mirai!.command(command(reattach?'terminal.open':'terminal.create',target,action)) as unknown as Record)
 }
-export function Terminals({target,open,close}:{target:Target;open:(item:WorkspaceTab)=>void;close:(id:string)=>void}) {
+export function Terminals({target,currentId,open,close}:{target:Target;currentId?:string;open:(item:WorkspaceTab)=>void;close:(id:string)=>void}) {
   const [items,setItems]=useState<Record[]>([])
   const [error,setError]=useState('')
   const {workspaceId,environmentId}=target
@@ -26,14 +27,18 @@ export function Terminals({target,open,close}:{target:Target;open:(item:Workspac
     return ()=>{active=false;clearTimeout(timer)}
   },[workspaceId,environmentId])
   async function terminate(item:Record){
-    try{
-      await window.mirai!.command(command('terminal.close',item.target,{id:item.id}))
-      setItems(list=>list.filter(t=>t.id!==item.id));close(tabKey(terminalTab(item)))
-    }catch(err){setError(String(err))}
+    await window.mirai!.command(command('terminal.close',item.target,{id:item.id}))
+    setItems(list=>list.filter(t=>t.id!==item.id));close(tabKey(terminalTab(item)))
+  }
+  async function rename(item:Record,name:string){
+    await window.mirai!.command(command('terminal.rename',item.target,{id:item.id,name}))
+    setItems(list=>list.map(t=>t.id===item.id ? {...t,name} : t))
   }
   if(!items.length && !error)return null
-  return <section aria-label="Terminais abertos" className="workspace-terminals"><h2>Terminais</h2>
-    {items.map(item=><div key={item.id}><button type="button" onClick={()=>open(terminalTab(item))}><Icon name="terminal"/>Terminal · {item.name}</button>
-      <button className="icon-button" type="button" title="Encerrar terminal" aria-label={'Encerrar terminal '+item.name} onClick={()=>void terminate(item)}><Icon name="close"/></button></div>)}
+  return <section aria-label="Terminais abertos">
+    {items.map(item=><ActivityItemRow kind="terminal" name={item.name} key={item.id} rename={name=>rename(item,name)} end={()=>terminate(item)}>
+      <button type="button" className="nav-session" aria-current={currentId===item.id ? 'page' : undefined} title={item.path}
+        onClick={()=>open(terminalTab(item))}><Icon name="terminal"/><span>Terminal · {item.name}</span></button>
+    </ActivityItemRow>)}
     {error && <p role="alert">{error}</p>}</section>
 }

@@ -126,9 +126,17 @@ export function terminal(store:Store, req:Command) {
       const content=payload.command
       if(content!==undefined && (typeof content!=='string' || !['review','execute'].includes(String(payload.intent))))
         throw Error('Ação de terminal inválida')
+      const last=store.sql.prepare(`SELECT json_extract(payload,'$.number') AS number FROM events WHERE kind='terminal.created'
+        AND json_extract(target,'$.workspaceId') IS ? AND (? IS NOT NULL OR json_extract(target,'$.sessionId') IS ?)
+        ORDER BY sequence DESC LIMIT 1`).get(target.workspaceId ?? null,target.workspaceId ?? null,target.sessionId ?? null)
+      let number=Number(last?.number ?? 0)+1
+      const names=new Set(openTerminals(store,target).map(term=>term.name))
+      while(names.has(String(number))) number++
+      const id=randomUUID()
+      store.append(req,'terminal.created',{id,number})
       const tools=nativeTools()
       const pty=spawn(tools.shell,[],{cwd:tools.cwd(path),name:'xterm-256color',cols:80,rows:24,env:process.env})
-      const created:Session={id:randomUUID(),pty,end:0,history:'',path,target,name:String(pty.pid)}
+      const created:Session={id,pty,end:0,history:'',path,target,name:String(number)}
       pty.onData(data=>{
         created.history=(created.history+data).slice(-maxHistory)
         created.end+=data.length
@@ -159,6 +167,15 @@ export function terminal(store:Store, req:Command) {
     else if(session.exitCode!==undefined)pool.delete(session.id)
   }else{
     if(session.closing || session.exitCode!==undefined)throw Error('Terminal encerrado')
+    if(action==='terminal.rename') {
+      const name=typeof payload.name==='string' ? payload.name.trim() : ''
+      if(!name || /[\r\n]/.test(name)) throw Error('Nome do terminal inválido')
+      return store.once(req,()=>{
+        store.append(req,'terminal.renamed',{id:session.id,name})
+        session.name=name
+        return info(session)
+      })
+    }
     if(action==='terminal.submitReview'){
       return store.once(req,()=>{
         if(session.review===undefined || typeof payload.input!=='string')throw Error('Revisão indisponível')

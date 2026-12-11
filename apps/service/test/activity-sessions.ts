@@ -83,6 +83,31 @@ test('navegacao e abas',async t=>{
   assert.deepEqual((await call('tabs.read',scope)).tabs,[subagent])
 })
 
+test('terminais numerados por atividade e renomeados sem trocar a aba ou o processo',async t=>{
+  const {call,scope,create,path}=await fixture(t)
+  const requestId=randomUUID()
+  const first=await call('terminal.create',scope,{},requestId)
+  assert.equal(first.name,'1')
+  assert.deepEqual(await call('terminal.create',scope,{},requestId),first)
+  assert.equal((await call('terminal.open',scope)).id,first.id)
+  const other=(await call('workspace.create',env,{title:'outra',selection:[]})).target as Target
+  assert.equal((await call('terminal.create',other)).name,'1')
+  const tab:WorkspaceTab={kind:'terminal',target:scope,terminalId:String(first.id),name:'1',path}
+  const selected=tabKey(tab)
+  await call('tabs.save',scope,{revision:0,selected,tabs:[tab]})
+  await assert.rejects(call('terminal.rename',other,{id:first.id,name:'fora'}),/indisponível/)
+  await assert.rejects(call('terminal.rename',scope,{id:first.id,name:'  '}),/inválido/)
+  const renamed=await call('terminal.rename',scope,{id:first.id,name:' API '})
+  assert.equal(renamed.pid,first.pid)
+  assert.deepEqual(await call('terminal.open',scope),{...first,name:'API'})
+  const tabs=await call('tabs.read',scope)
+  assert.deepEqual(tabs.tabs,[{...tab,name:'API'}]);assert.equal(tabs.selected,selected)
+  const staleSave=await call('tabs.save',scope,{revision:tabs.revision,selected,tabs:[tab]})
+  assert.deepEqual(staleSave.tabs,tabs.tabs)
+  await call('terminal.close',scope,{id:first.id})
+  assert.equal((await call('terminal.create',await create())).name,'2')
+})
+
 test('sessoes independentes na raiz',async t=>{
   const {store,chats,call,scope,path,create,checkout}=await fixture(t)
   const a=await create({accessMode:'read-only'}),{tree}=checkout()

@@ -33,6 +33,8 @@ export class Store {
           this.sql.prepare('INSERT INTO environment(id) VALUES (?)').run(environmentId)
         } else if (version !== 1) throw new Error('Versão do banco incompatível')
         if (this.sql.prepare('SELECT id FROM environment').get()?.id !== environmentId) throw new Error('Banco de outro ambiente')
+        this.sql.exec(`CREATE INDEX IF NOT EXISTS terminal_events ON events(kind,json_extract(target,'$.workspaceId'),sequence)
+          WHERE kind='terminal.created' OR kind='terminal.renamed'`)
       })
     } catch (error) { this.sql.close(); throw error }
   }

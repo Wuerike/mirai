@@ -33,7 +33,7 @@ export function archivePreview(store:Store,target:Target) {
       if(Number(localGit(item.path,'rev-list','--count',base+'..HEAD'))>0)issues.push({kind:'branch',name:item.branch!,project:item.id})
     }catch{issues.push({kind:'inspection',name:item.name,project:item.id})}
   }
-  for(const term of openTerminals(store,target))issues.push({kind:'terminal',name:'Terminal · '+term.pid,project:term.id})
+  for(const term of openTerminals(store,target))issues.push({kind:'terminal',name:'Terminal · '+term.name,project:term.id})
   const unique=[...new Map(issues.map(issue=>[JSON.stringify(issue),issue])).values()]
   const generation=store.sql.prepare("SELECT MAX(sequence) AS revision FROM events WHERE json_extract(target,'$.workspaceId')=? AND kind IN ('workspace.archived','workspace.restored')").get(id)?.revision
   const token=createHash('sha256').update(JSON.stringify([id,generation,unique])).digest('hex')

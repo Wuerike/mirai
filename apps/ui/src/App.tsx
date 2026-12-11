@@ -97,12 +97,12 @@ export function App() {
   const currentEnv=environments.find(e=>e.id===scope?.environmentId)
   const scopeConnected=currentEnv?.connected
   const environmentId=scope?.environmentId,workspaceId=scope?.workspaceId
-  const lastEnd=currentEnv?.events.findLast(e=>e.kind==='session.ended' && e.target.workspaceId===workspaceId)?.sequence
+  const lastTabChange=currentEnv?.events.findLast(e=>e.target.workspaceId===workspaceId && (e.kind==='session.ended' || e.kind==='terminal.renamed'))?.sequence
   const projectRevision=currentEnv?.events.findLast(e=>e.target.workspaceId===workspaceId && e.kind.startsWith('worktree.'))?.sequence ?? 0
-  // biome-ignore lint/correctness/useExhaustiveDependencies: ending a session changes the persisted strip even in another window.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sessions can end and terminals can be renamed in another window.
   useEffect(()=>{
     if(environmentId && workspaceId && scopeConnected)void update({environmentId,workspaceId})
-  },[environmentId,workspaceId,scopeConnected,lastEnd,update])
+  },[environmentId,workspaceId,scopeConnected,lastTabChange,update])
   function openTab(item:WorkspaceTab){
     setDrawer(undefined); setReview(undefined)
     // A session the service just created (fork, "Continuar no chat") opens before its events arrive.
@@ -152,6 +152,8 @@ export function App() {
       {open && <div className="nav-sessions">
         {visibleSessions.map(session=><SessionRow key={session.key} session={session} archived={a.archived} connected={!!scopeConnected}>
           <SessionLink session={session} current={session.key===showSession} open={()=>navigate(session.target)}/></SessionRow>)}
+        {scopeConnected && <Terminals target={a.target} currentId={tab?.kind==='terminal' ? tab.terminalId : undefined}
+          open={openTab} close={key=>void update(a.target,{close:key})}/>}
         {reviews.filter(event=>stripKey(event.target)===stripKey(a.target)).map(event=><button type="button" className="nav-attention" key={event.operationId} onClick={()=>openReview(event)}>Conferir entrega · {sessions.find(s=>s.key===sessionKey(event.target))?.title}</button>)}
         {!a.archived && <NewSession target={a.target} connected={!!scopeConnected} onOpen={openNewSession}/>}
       </div>}
@@ -185,7 +187,7 @@ export function App() {
         <button type="button" className="rail-settings" aria-label="Configurações" title="Configurações" aria-current={settingsView ? 'page' : undefined}
           onClick={()=>{setDrawer(undefined);setSection('settings')}}><Icon name="settings"/></button>
       </nav>
-      <div className="sidebar-panel"><nav aria-label={projectsView ? 'Projetos' : view==='archive' ? 'Arquivo' : settingsView ? 'Configurações' : 'Conversas'}><div key={view} className="nav-swap">
+      <div className="sidebar-panel"><nav aria-label={projectsView ? 'Projetos' : view==='archive' ? 'Arquivo' : settingsView ? 'Configurações' : 'Atividades'}><div key={view} className="nav-swap">
         {settingsView ? <SettingsList defaults={defaults} selected={settingsPage} select={page=>{setSettingsPage(page);setDrawer(undefined)}}/> :
         projectsView ? <ProjectList projects={catalog.projects} selected={project?.id} adding={adding}
           select={id=>{setProjectId(id);setAdding(false);setDrawer(undefined)}} add={()=>openProjects(true)}/> :
@@ -240,7 +242,7 @@ export function App() {
           if(editor && focusNewFile.current===tabKey(activeDocument)){focusNewFile.current=undefined;editor.focus()}
         }}/> : activeDocument.kind === 'subagent' ? <SubagentView key={tabKey(activeDocument)} tab={activeDocument} open={openTab}
           events={currentEnv?.events ?? []} session={activitySessions.find(s=>s.key===sessionKey(activeDocument.target))} archived={activity?.archived}/> :
-        <Tools key={JSON.stringify(activeDocument)} item={activeDocument} onChat={target=>navigate(target)}/>) : noTab ? null : current ? <>
+        <Tools key={tabKey(activeDocument)} item={activeDocument} onChat={target=>navigate(target)}/>) : noTab ? null : current ? <>
          {currentEnv?.connected === false && <p role="status">Serviço desconectado</p>}
         {current.assignment && <AssignmentPanel archived={activity?.archived} key={current.key} session={current} onOpen={navigate}/>}
          {current.role==='independent' && visibleSessions.filter(s=>s.assignment?.parentId===current.target.sessionId && s.conflict)
@@ -260,7 +262,6 @@ export function App() {
       <header className="explorer-heading"><Icon name="panel"/><strong>Explorador</strong><button type="button" aria-label="Recolher explorador" className="icon-button" onClick={toggleExplorer}><Icon name="close"/></button></header>
       <div className="explorer-content">
         <WorkspaceProjects key={sessionKey(activity.target)} activity={activity} revision={projectRevision} onOpen={openTab}/>
-        <Terminals key={'terminals-'+sessionKey(activity.target)} target={activity.target} open={openTab} close={key=>void update(activity.target,{close:key})}/>
         <SubagentsPanel key={'subagents-'+sessionKey(activity.target)} workspaceId={activity.id} sessions={activitySessions} open={openTab}
           events={environments.find(e=>e.id===activity.target.environmentId)?.events ?? []}/>
         <ArchivePanel key={'archive-'+sessionKey(activity.target)} activity={activity}

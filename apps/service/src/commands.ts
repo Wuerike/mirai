@@ -68,6 +68,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'terminal.languages':
     case 'terminal.submitReview':
     case 'terminal.create':
+    case 'terminal.rename':
     case 'terminal.list':
     case 'terminal.open':
     case 'terminal.write':

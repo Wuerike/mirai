@@ -2,12 +2,24 @@ import { isRecord, isTarget, tabKey, type Command, type TabStrip, type Workspace
 import type { Store } from '../storage/database'
 import { readyCheckout } from '../files/files'
 
+function withTerminalNames(store:Store,workspace:string,tabs:WorkspaceTab[]) {
+  if(!tabs.some(tab=>tab.kind==='terminal' && tab.terminalId)) return tabs
+  const rows=store.sql.prepare(`SELECT json_extract(payload,'$.id') AS id,json_extract(payload,'$.name') AS name
+    FROM events WHERE kind='terminal.renamed' AND json_extract(target,'$.workspaceId')=? ORDER BY sequence`).all(workspace)
+  const names=new Map(rows.map(row=>[String(row.id),String(row.name)]))
+  return tabs.map(tab=>{
+    if(tab.kind!=='terminal' || !tab.terminalId) return tab
+    const name=names.get(tab.terminalId)
+    return name===undefined ? tab : {...tab,name}
+  })
+}
+
 function readTabs(store:Store,workspace:string):TabStrip {
   store.sql.exec(`CREATE TABLE IF NOT EXISTS workspace_tabs (
     workspace_id TEXT PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE,
     revision INTEGER NOT NULL, tabs TEXT NOT NULL, selected TEXT)`)
   const row=store.sql.prepare('SELECT * FROM workspace_tabs WHERE workspace_id=?').get(workspace)
-  if(row) return {revision:Number(row.revision),tabs:JSON.parse(String(row.tabs)),selected:row.selected as string|null}
+  if(row) return {revision:Number(row.revision),tabs:withTerminalNames(store,workspace,JSON.parse(String(row.tabs))),selected:row.selected as string|null}
   // Old activities had an implicit first tab before the first tabs.save.
   const legacy=store.sql.prepare(`SELECT json_extract(target,'$.sessionId') AS id FROM events WHERE kind='workspace.created'
     AND json_extract(target,'$.workspaceId')=? LIMIT 1`).get(workspace)
@@ -59,6 +71,6 @@ export function workspaceTabs(store:Store, request:Command) {
     }
     const keys=tabs.map(tabKey)
     if(new Set(keys).size!==keys.length || (keys.length ? !keys.includes(String(selected)) : selected!==null)) throw Error('Seleção de abas inválida')
-    return saveTabs(store,workspace,{tabs,selected:selected as string|null,revision:current.revision+1})
+    return saveTabs(store,workspace,{tabs:withTerminalNames(store,workspace,tabs),selected:selected as string|null,revision:current.revision+1})
   })
 }
