@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react'
 import { sessionAccessMode, type AccessMode, command, type DesktopApi, type Event, isRecord, type Target } from '@mirai/contracts'
+import { latestTasks, type SubagentTask } from './chat/subagents'
 
 declare global { interface Window { mirai?: DesktopApi } }
 export interface QueueItem { id: string; text: string; attachments: unknown[] }
 export interface Session { accessMode:AccessMode; assignment?:{goal:string;intent:string;state:string;names:string[]};conflict?:Event;authorization?:Event; key: string; target: Target; title: string; role: string; question?: Event;
   /** Conversation events the timeline projects: chat.*, turn.* and queue.updated. */
   events: Event[]; queue: { items: QueueItem[]; paused: boolean }; pendingRequests: Event[]; running: boolean
+  /** The conversation's Claude subagents, last state of each. */
+  tasks: SubagentTask[]
   model?: string; context?: { used: number; window?: number }; status?: string; cwd?: string; previous?: boolean; historyAllowed?: boolean; failure?: string }
 export function sessionKey(target: Target) {
   return JSON.stringify([target.environmentId, target.workspaceId ?? '', target.sessionId ?? ''])
@@ -20,7 +23,7 @@ export function projectSessions(events: Event[]): Session[] {
       sessions.set(key, { key, target: event.target, title: String(event.payload.title ?? event.target.sessionId),
         accessMode:sessionAccessMode(event.payload.accessMode,event.payload.role==='additional'?'workspace-write':'read-only'),
         cwd: String(event.payload.cwd ?? ''), role: String(event.payload.role ?? 'additional'), events: previous?.events ?? [],
-        queue: previous?.queue ?? { items: [], paused: false }, pendingRequests: previous?.pendingRequests ?? [], running: previous?.running ?? false,
+        queue: previous?.queue ?? { items: [], paused: false }, pendingRequests: previous?.pendingRequests ?? [], running: previous?.running ?? false, tasks: [],
         model: typeof event.payload.model === 'string' ? event.payload.model : previous?.model, context: previous?.context })
     }
     const session = sessions.get(key)
@@ -79,6 +82,7 @@ export function projectSessions(events: Event[]): Session[] {
     if (event.kind === 'turn.started' || event.kind === 'turn.completed') session.status = undefined
     if (!session.failure && (event.kind === 'chat.failed' || event.kind === 'provider.disconnected')) session.status = String(event.payload.text)
   }
+  for (const session of sessions.values()) session.tasks = latestTasks(session.events)
   return [...sessions.values()]
 }
 interface EnvironmentView { id: string; connected?: boolean; error?:string; events: Event[] }

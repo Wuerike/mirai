@@ -570,6 +570,18 @@ a.project-tag:hover { background: #26362d; }
 .composer-stop:hover:not(:disabled) { background: var(--error); }
 .composer-stop > span { width: 8px; height: 8px; border-radius: 1px; background: #fff; }
 
+/* Running subagents, above the queue */
+.subagent-strip { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; width: min(calc(100% - 24px),46rem); margin: 8px auto 0; font-size: 12px; }
+.subagent-count { padding: 0 4px; font-weight: 500; }
+.subagent-strip ul { display: contents; }
+.subagent-strip li { list-style: none; min-width: 0; }
+.subagent-chip { min-height: 26px; max-width: 18rem; padding: 2px 10px; gap: 6px; border-radius: 999px; background: var(--side); color: var(--muted); font-size: 12px; }
+.subagent-chip:hover:not(:disabled) { color: var(--text); background: var(--hover); }
+.subagent-chip:disabled { cursor: default; }
+.subagent-chip .icon { flex: none; width: 13px; height: 13px; color: var(--accent); }
+.subagent-chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subagent-chip time { flex: none; color: var(--faint); font-variant-numeric: tabular-nums; }
+
 /* Chat queue */
 .queue { flex: 0 0 auto; width: min(calc(100% - 24px),46rem); margin: 4px auto 0; border: 1px solid var(--line); border-radius: 12px; background: var(--side); font-size: 13px; }
 .queue-head { display: flex; align-items: center; gap: 4px; height: 32px; padding: 0 6px; }
