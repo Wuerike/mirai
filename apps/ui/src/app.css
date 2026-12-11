@@ -432,6 +432,9 @@ a.project-tag:hover { background: #26362d; }
 .diff-line.added .diff-mark { background: color-mix(in srgb, var(--added) 30%, transparent); color: var(--text); }
 .diff-line.removed { background: color-mix(in srgb, var(--removed) 18%, transparent); }
 .diff-line.removed .diff-mark { background: color-mix(in srgb, var(--removed) 32%, transparent); color: var(--text); }
+.diff-word { border-radius: 2px; }
+.diff-line.added .diff-word { background: color-mix(in srgb, var(--added) 35%, transparent); }
+.diff-line.removed .diff-word { background: color-mix(in srgb, var(--removed) 40%, transparent); }
 .fold-toggle { min-height: 26px; padding: 0; gap: 4px; justify-content: flex-start; border: 0; background: transparent; color: var(--faint); font-size: 14px; font-variant-numeric: tabular-nums; text-align: left; }
 .fold-toggle:hover:not(:disabled) { background: transparent; color: var(--text); }
 .fold-toggle .icon { width: 14px; height: 14px; transition: transform .15s; }
