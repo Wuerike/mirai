@@ -43,3 +43,8 @@ export function subagentEvents(events: Event[], toolUseId: string, taskId?: stri
     return event.kind === 'chat.request' && taskId && event.payload.agentId === taskId ? [event] : []
   })
 }
+
+/** The first line of a subagent's summary, without Markdown marks, for one-line places. */
+export function summaryLine(summary: string) {
+  return summary.split('\n').map(line => line.replace(/^[\s#>*-]+/, '').replace(/\*\*|`/g, '').trim()).find(Boolean) ?? ''
+}

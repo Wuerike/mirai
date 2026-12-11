@@ -603,8 +603,9 @@ a.project-tag:hover { background: #26362d; }
 .subagent-state { font-weight: 600; color: var(--muted); }
 .subagent-state.completed { color: var(--accent); }
 .subagent-state.failed { color: var(--error); }
-.subagent-summary { margin: 4px 0 0; font-size: 13px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.subagent-summary { margin: 4px 0 0; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .subagent-empty { margin: auto; color: var(--faint); font-size: 13px; }
+.subagent-view > .pending-dock { margin-bottom: 12px; }
 
 /* Chat queue */
 .queue { flex: 0 0 auto; width: min(calc(100% - 24px),46rem); margin: 4px auto 0; border: 1px solid var(--line); border-radius: 12px; background: var(--side); font-size: 13px; }
