@@ -157,9 +157,14 @@ export class Chats {
       if(!row || archived(this.store,workspace))throw Error('Atividade indisponível')
       if(request.payload.worktreeId!==undefined || request.payload.projectId!==undefined || request.target.worktreeId || request.target.projectId)
         throw Error('Novas sessões independentes começam na raiz da atividade')
-      const count=this.store.sql.prepare("SELECT COUNT(*) AS n FROM chat_sessions WHERE workspace=? AND role='independent'").get(workspace)!
-      return this.create(request,String(row.path),'Sessão '+(Number(count.n)+1),workspace)
+      return this.insertIndependent(request,workspace,String(row.path))
     })
+  }
+
+  /** Called inside the transaction that creates the session or its activity. */
+  insertIndependent(request:Command,workspace:string,cwd:string) {
+    const count=this.store.sql.prepare("SELECT COUNT(*) AS n FROM chat_sessions WHERE workspace=? AND role='independent'").get(workspace)!
+    return this.create(request,cwd,'Sessão '+(Number(count.n)+1),workspace)
   }
 
   changeSession(request:Command) {

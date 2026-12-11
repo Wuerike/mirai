@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync, lstatSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Command } from '@mirai/contracts'
+import { sessionAccessMode, type Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
-import { textField } from '../sessions/delegate'
+import { type Chats, textField } from '../sessions/delegate'
 import { recordOwnership } from '../lifecycle/removeActivityDisk'
 import { initCatalog } from '../projects/catalog'
 import { activityFolder, workspaceRoot } from './folder'
@@ -30,7 +30,8 @@ function ownedFolder(path: string, id: string) {
   return lstatSync(marker,{throwIfNoEntry:false})?.isFile() && readFileSync(marker,'utf8') === id
 }
 
-function finishCreation(store: Store, id: string) {
+function finishCreation(chats: Chats, id: string, request: Command) {
+  const {store}=chats
   const row = store.sql.prepare('SELECT * FROM workspaces WHERE id=?').get(id)!
   const target = {environmentId:store.environmentId,workspaceId:id}
   let path = row.path && String(row.path)
@@ -48,7 +49,8 @@ function finishCreation(store: Store, id: string) {
     }
     const cwd = String(path)
     store.transaction(() => {
-      store.append({target,operationId:String(row.operation)},'workspace.created',{title:row.title,path:cwd})
+      const {target:initialSession}=chats.insertIndependent(request,id,cwd)
+      store.append({...request,target},'workspace.created',{title:row.title,path:cwd,initialSession})
       recordOwnership(store,id,cwd)
       store.sql.prepare('UPDATE workspaces SET ready=1 WHERE id=?').run(id)
     })
@@ -58,24 +60,27 @@ function finishCreation(store: Store, id: string) {
   return {target,path:String(path)}
 }
 
-export function recoverWorkspaces(store: Store) {
+export function recoverWorkspaces(chats: Chats) {
+  const {store}=chats
   initWorkspaces(store)
-  for (const row of store.sql.prepare('SELECT id FROM workspaces WHERE ready=0').all()) {
-    try { finishCreation(store,String(row.id)) }
+  for (const row of store.sql.prepare('SELECT w.id,o.request FROM workspaces w JOIN operations o ON o.id=w.operation WHERE w.ready=0').all()) {
+    try { finishCreation(chats,String(row.id),JSON.parse(String(row.request))) }
     catch (err) { console.error('Falha ao recuperar atividade %s: %s',row.id,String(err)) }
   }
 }
 
-export function createWorkspace(store: Store, req: Command) {
+export function createWorkspace(chats: Chats, req: Command) {
+  const {store}=chats
   initWorkspaces(store)
   const {id} = store.once(req,() => {
+    sessionAccessMode(req.payload.accessMode,'workspace-write')
     const title = textField(req.payload.title,'Título')
     const id = randomUUID()
     store.sql.prepare('INSERT INTO workspaces(id,title,root,operation) VALUES(?,?,?,?)').run(id,title,workspaceRoot(),req.operationId)
     insertSelection(store,id,req.payload.selection)
     return {id}
   })
-  return finishCreation(store,String(id))
+  return finishCreation(chats,String(id),req)
 }
 
 export function renameWorkspace(store: Store, req: Command) {

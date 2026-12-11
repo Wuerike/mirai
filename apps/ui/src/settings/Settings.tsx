@@ -28,7 +28,7 @@ export function SettingsDetail({page,defaults,save,environmentId}:{page:Settings
     <h2>{settingsTitle(page)}</h2>
     {page==='sessions' ? <section>
       <AccessModePicker label="Modo de acesso padrão" value={defaults.accessMode} onChange={accessMode=>apply({...defaults,accessMode})}/>
-       <p>Usado ao criar uma sessão com + Nova sessão. As tarefas delegadas respeitam o limite da sessão de origem.</p>
+       <p>Usado na primeira sessão de cada atividade e nas sessões criadas pela barra de abas. As tarefas delegadas respeitam o limite da sessão de origem.</p>
       <label>Chamadas de ferramentas<select value={defaults.toolCalls} onChange={e=>apply({...defaults,toolCalls:e.target.value as ToolCalls})}>
         {Object.entries(toolCallLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
       </select></label>

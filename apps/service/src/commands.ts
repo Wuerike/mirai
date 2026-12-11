@@ -101,7 +101,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'tabs.read':
     case 'tabs.save': return workspaceTabs(store, request)
     case 'workspace.rename': return renameWorkspace(store,request)
-    case 'workspace.create': return createWorkspace(store,request)
+    case 'workspace.create': return createWorkspace(chatsFor(store),request)
     case 'workspace.list': return listWorkspaces(store)
     case 'workspace.preview': {
       if (typeof request.payload.title !== 'string') throw Error('Título inválido')

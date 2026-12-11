@@ -1,4 +1,4 @@
-import { isRecord, isTarget, tabKey, type Command, type TabStrip, type WorkspaceTab } from '@mirai/contracts'
+import { isRecord, isTarget, tabKey, type Command, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { readyCheckout } from '../files/files'
 
@@ -20,10 +20,11 @@ function readTabs(store:Store,workspace:string):TabStrip {
     revision INTEGER NOT NULL, tabs TEXT NOT NULL, selected TEXT)`)
   const row=store.sql.prepare('SELECT * FROM workspace_tabs WHERE workspace_id=?').get(workspace)
   if(row) return {revision:Number(row.revision),tabs:withTerminalNames(store,workspace,JSON.parse(String(row.tabs))),selected:row.selected as string|null}
-  // Old activities had an implicit first tab before the first tabs.save.
-  const legacy=store.sql.prepare(`SELECT json_extract(target,'$.sessionId') AS id FROM events WHERE kind='workspace.created'
+  // Until the first tabs.save, use the initial session. Older activities put it in the event target or had none.
+  const created=store.sql.prepare(`SELECT COALESCE(json_extract(payload,'$.initialSession'),target) AS target FROM events WHERE kind='workspace.created'
     AND json_extract(target,'$.workspaceId')=? LIMIT 1`).get(workspace)
-  const tabs:WorkspaceTab[]=legacy?.id ? [{kind:'session',target:{environmentId:store.environmentId,workspaceId:workspace,sessionId:String(legacy.id)}}] : []
+  const target:Target|undefined=created && JSON.parse(String(created.target))
+  const tabs:WorkspaceTab[]=target?.sessionId ? [{kind:'session',target}] : []
   return {revision:0,tabs,selected:tabs.length ? tabKey(tabs[0]) : null}
 }
 

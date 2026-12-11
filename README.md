@@ -30,12 +30,12 @@ comandos e turnos em andamento antes de confirmar.
    existe na máquina. Você também pode criar uma atividade sem repositórios.
 3. Em **Nova atividade**, escolha o ambiente, dê um nome à tarefa e selecione
    os repositórios que quer usar.
-4. A atividade abre sem sessões. Para conversar, clique em **+ Nova sessão**
-   na barra esquerda. Cada nova sessão começa na raiz da atividade e compartilha
-   os arquivos dela com as demais.
-5. Use **+** na faixa de abas para abrir uma sessão existente, arquivo ou terminal.
-   Fechar a aba de um terminal mantém o processo em execução. Para encerrá-lo,
-   use o explorador da atividade.
+4. Comece a conversar na **Sessão 1**, que já vem aberta. Cada sessão começa
+   na raiz da atividade e compartilha os arquivos dela com as demais.
+5. Use o **+** na barra de abas para criar uma sessão, arquivo ou terminal.
+   Para voltar a uma sessão ou terminal existente, selecione-o na árvore da
+   atividade à esquerda. Fechar a aba de um terminal mantém o processo em
+   execução; para encerrá-lo, use **Encerrar terminal** na árvore.
 
 O chat renderiza Markdown. Em blocos de comandos compatíveis, os ícones
 permitem copiar, revisar no terminal ou executar. Em **Configurações**, você

@@ -43,8 +43,8 @@ function serveClient(socket: Socket, store: Store, token: string, scheduler:Clea
 }
 
 export function recoverService(store:Store) {
-  recoverWorkspaces(store)
   const chats=chatsFor(store)
+  recoverWorkspaces(chats)
   initCleanup(store)
   recoverCleanup(store)
   recoverMemory(store)

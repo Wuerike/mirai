@@ -100,12 +100,11 @@ code, pre { font-family: var(--mono); }
 .session-row:is(:hover,:focus-within,:has([aria-current=page])) .session-row-tools { opacity: 1; }
 @media (hover: none) { .session-row-tools { opacity: 1; } }
 .sidebar-panel nav .session-icon { justify-content: center; flex: none; width: 25px; height: 25px; min-height: 0; padding: 3px; }
-.session-icon .icon,.create-session .icon { width: 15px; height: 15px; }
+.session-icon .icon { width: 15px; height: 15px; }
 .sidebar-panel nav .end-session:hover .icon { color: var(--error); }
 .session-rename { grid-column: 1 / -1; gap: 3px; padding-inline: 5px 3px; }
 .session-rename input { flex: 1; min-height: 28px; padding: 3px 6px; }
-.session-row > [role=alert],.new-session > [role=alert] { grid-column: 1 / -1; padding: 4px 8px; font-size: 12px; }
-.sidebar-panel nav .create-session { width: auto; min-height: 28px; padding: 4px 8px; font-size: 13px; white-space: nowrap; }
+.session-row > [role=alert] { grid-column: 1 / -1; padding: 4px 8px; font-size: 12px; }
 .nav-status { grid-column: 2; font-size: 11.5px; line-height: 1.3; color: var(--muted); }
 .nav-status.attention,.sidebar-panel nav .nav-attention { color: #e6c17a; }
 .sidebar-panel nav .nav-attention { min-height: 28px; font-size: 12.5px; }
@@ -238,8 +237,8 @@ legend { color: var(--muted); padding: 0 5px; font-size: 12px; }
 .field-hint { color: var(--muted); font-size: 13px; }
 .management output:empty { display: none; }
 
-.workspace-tabs { display:flex; align-items:center; gap:3px; min-width:0; padding:3px 8px 0; background:var(--side); border-bottom:1px solid var(--line); }
-.workspace-tabs [role=tablist] { display:flex; min-width:0; overflow-x:auto; }
+.workspace-tabs { display:flex; align-items:center; gap:3px; height:38px; min-width:0; padding:3px 8px 0; background:var(--side); border-bottom:1px solid var(--line); }
+.workspace-tabs [role=tablist] { display:flex; align-self:stretch; min-width:0; overflow-x:auto; overflow-y:hidden; }
 .workspace-tab { display:flex; align-items:center; flex:none; border-bottom:2px solid transparent; }
 .workspace-tab[data-selected=true] { background:var(--raised); border-color:var(--accent); }
 .workspace-tab [role=tab] { background:transparent; border:0; border-radius:0; max-width:200px; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

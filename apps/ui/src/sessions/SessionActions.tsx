@@ -1,6 +1,5 @@
 import { command, type Target } from '@mirai/contracts'
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Icon } from '../Icon'
 import { ActivityItemRow } from '../ActivityItemRow'
 import type { Session } from '../navigation'
 import { SessionDefaultsContext } from './defaults'
@@ -15,19 +14,6 @@ export function useCreateSession(target:Target) {
     retry.current=undefined
     return result.target as Target
   }
-}
-
-export function NewSession({target,connected,onOpen}:{target:Target;connected:boolean;onOpen:(target:Target)=>void}) {
-  const createSession=useCreateSession(target)
-  const [busy,setBusy]=useState(false),[error,setError]=useState('')
-  async function create() {
-    setBusy(true);setError('')
-    try {onOpen(await createSession())}
-    catch(err){setError(String(err))} finally {setBusy(false)}
-  }
-  return <div className="new-session">
-    <button type="button" className="create-session" disabled={busy || !connected} onClick={()=>void create()}><Icon name="add"/><span>Nova sessão</span></button>
-  {error && <p role="alert">{error}</p>}</div>
 }
 
 export function SessionRow({session,archived,connected,children}:{session:Session;archived?:boolean;connected:boolean;children:ReactNode}) {

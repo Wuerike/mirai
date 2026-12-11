@@ -19,7 +19,7 @@ import { AssignmentPanel, SessionLink } from './delegations/AssignmentPanel'
 import { ArchivePanel } from './lifecycle/ArchivePanel'
 import { Icon } from './Icon'
 import { SessionDefaultsContext, readSessionDefaults } from './sessions/defaults'
-import { NewSession, SessionRow } from './sessions/SessionActions'
+import { SessionRow } from './sessions/SessionActions'
 import { SettingsDetail, SettingsList, settingsTitle, type SettingsPage } from './settings/Settings'
 import { SidebarResizer, useSidebarWidth } from './SidebarResizer'
 import './app.css'
@@ -155,7 +155,6 @@ export function App() {
         {scopeConnected && <Terminals target={a.target} currentId={tab?.kind==='terminal' ? tab.terminalId : undefined}
           open={openTab} close={key=>void update(a.target,{close:key})}/>}
         {reviews.filter(event=>stripKey(event.target)===stripKey(a.target)).map(event=><button type="button" className="nav-attention" key={event.operationId} onClick={()=>openReview(event)}>Conferir entrega · {sessions.find(s=>s.key===sessionKey(event.target))?.title}</button>)}
-        {!a.archived && <NewSession target={a.target} connected={!!scopeConnected} onOpen={openNewSession}/>}
       </div>}
     </div>
   }

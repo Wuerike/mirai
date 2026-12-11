@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
-import { command, tabKey, type Data, type Target, type WorkspaceTab } from '@mirai/contracts'
+import { command, tabKey, type AccessMode, type Data, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { projectSessions } from '../../ui/src/navigation'
 import { dispatch, chatsFor } from '../src/commands'
 import { closeTerminals } from '../src/environment/terminal'
@@ -16,7 +16,7 @@ import { Store } from '../src/storage/database'
 import { recoverService } from '../src/server'
 
 const env={environmentId:'test'}
-async function fixture(t:TestContext,offline=false) {
+async function fixture(t:TestContext,{offline=false,accessMode='workspace-write'}:{offline?:boolean;accessMode?:AccessMode}={}) {
   const dir=mkdtempSync(join(tmpdir(),'mirai-sessions-'))
   const open=t.mock.method(Claude.prototype,'open',async(id?:string)=>{
     if(offline)throw Error('offline')
@@ -35,8 +35,11 @@ async function fixture(t:TestContext,offline=false) {
     rmSync(dir,{recursive:true,force:true})
   })
   const call=(action:string,target:Target,payload:Data={},id?:string)=>dispatch(store,command(action,target,payload,id))
-  const activity=await call('workspace.create',env,{title:'Investigação',selection:[]})
+  const creation=command('workspace.create',env,{title:'Investigação',selection:[],accessMode})
+  const activity=await dispatch(store,creation)
   const scope=activity.target as Target,path=String(activity.path)
+  const initial=(await call('tabs.read',scope)).tabs as WorkspaceTab[]
+  const first=initial[0].target
   const create=async(payload:Data={})=>(await call('session.create',scope,payload)).target as Target
   const tool=(target:Target,name:string,args:Data={})=>chats['tool'](chats.session(target),{kind:'tool',threadId:'test',requestId:'test',callId:randomUUID(),tool:name,args})
   function checkout(state='Pronta') {
@@ -47,18 +50,27 @@ async function fixture(t:TestContext,offline=false) {
     store.sql.prepare('INSERT INTO worktrees(id,workspace_id,project_id,path,commit_id) VALUES(?,?,?,?,?)').run(tree,scope.workspaceId!,project,cwd,'abc')
     return {tree,cwd}
   }
-  return {store,chats,db,dir,scope,path,call,create,tool,checkout,open,sent}
+  return {store,chats,db,dir,scope,path,call,create,tool,checkout,open,sent,first,creation}
 }
 
-test('atividade sem agente',async t=>{
-  const {store,call,scope,open}=await fixture(t,true)
+test('atividade começa com a Sessão 1 aberta, sem conectar o agente',async t=>{
+  const {store,chats,call,scope,open,first,creation,create,path}=await fixture(t,{offline:true,accessMode:'read-only'})
   assert.deepEqual(Object.keys(scope).sort(),['environmentId','workspaceId'])
-  assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM chat_sessions').get()?.n,0)
+  await dispatch(store,creation)
+  const tab:WorkspaceTab={kind:'session',target:first}
+  const strip=await call('tabs.read',scope)
+  assert.deepEqual(strip.tabs,[tab]);assert.equal(strip.selected,tabKey(tab))
+  assert.equal(chats.session(first).title,'Sessão 1');assert.equal(chats.session(first).accessMode,'read-only')
+  assert.equal(chats.session(first).cwd,path);assert.equal(chats.session(first).role,'independent')
+  assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM chat_sessions').get()?.n,1)
   await call('files.create',scope,{path:'nota.txt'})
   await call('files.save',scope,{path:'nota.txt',content:'offline'})
   assert.equal((await call('files.read',scope,{path:'nota.txt'})).content,'offline')
   assert.equal(open.mock.callCount(),0)
+  await call('tabs.save',scope,{revision:strip.revision,tabs:[],selected:null})
+  await dispatch(store,creation)
   assert.deepEqual((await call('tabs.read',scope)).tabs,[])
+  assert.equal(chats.session(await create()).title,'Sessão 2')
 })
 
 test('navegacao e abas',async t=>{
@@ -109,8 +121,8 @@ test('terminais numerados por atividade e renomeados sem trocar a aba ou o proce
 })
 
 test('sessoes independentes na raiz',async t=>{
-  const {store,chats,call,scope,path,create,checkout}=await fixture(t)
-  const a=await create({accessMode:'read-only'}),{tree}=checkout()
+  const {store,chats,call,scope,path,create,checkout,first:a}=await fixture(t,{accessMode:'read-only'})
+  const {tree}=checkout()
   assert.equal(chats.session(a).cwd,path);assert.equal(chats.session(a).accessMode,'read-only')
   const requestId=randomUUID()
   const b=(await call('session.create',scope,{},requestId)).target as Target,c=await create()
@@ -123,7 +135,7 @@ test('sessoes independentes na raiz',async t=>{
   await assert.rejects(call('session.create',other,{worktreeId:tree}),/raiz da atividade/)
   await assert.rejects(create({worktreeId:tree}),/raiz da atividade/)
   await assert.rejects(call('session.create',{...scope,worktreeId:tree}),/raiz da atividade/)
-  assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM chat_sessions').get()?.n,3)
+  assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM chat_sessions WHERE workspace=?').get(scope.workspaceId!)?.n,3)
   assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM write_reservations').get()?.n,0)
 })
 
@@ -303,8 +315,8 @@ test('pendencias de encerramento',async t=>{
 })
 
 test('encerrar e retomar',async t=>{
-  const {call,scope,store,create,chats,db,open}=await fixture(t)
-  const close=t.mock.method(Claude.prototype,'close'),a=await create(),other=await create()
+  const {call,scope,store,create,chats,db,open,first:a}=await fixture(t)
+  const close=t.mock.method(Claude.prototype,'close'),other=await create()
   await call('chat.send',a,{text:'persistir'});const thread=chats.session(a).thread_id
   await call('session.rename',a,{title:'Diagnóstico'});await call('session.end',other)
   const file:WorkspaceTab={kind:'file',target:scope,path:'nota'},session:WorkspaceTab={kind:'session',target:a}
@@ -339,8 +351,8 @@ test('encerrar e retomar',async t=>{
 })
 
 test('migracao e protecoes',async t=>{
-  const {store,scope,path,call,create,checkout,chats}=await fixture(t)
-  const a=await create({accessMode:'read-only'}),{cwd}=checkout(),child=(await call('assignment.start',a,{title:'Teste',instruction:'ler'})).target as Target
+  const {store,scope,path,call,create,checkout,chats,first:a}=await fixture(t,{accessMode:'read-only'})
+  const {cwd}=checkout(),child=(await call('assignment.start',a,{title:'Teste',instruction:'ler'})).target as Target
   await call('chat.send',a,{text:'mensagem legada'});const thread=chats.session(a).thread_id
   const sql=store.sql
   sql.exec(`UPDATE chat_sessions SET role='principal' WHERE role='independent';
@@ -348,7 +360,7 @@ test('migracao e protecoes',async t=>{
     DROP TABLE navigation; CREATE TABLE navigation(singleton INTEGER PRIMARY KEY,session_id TEXT REFERENCES chat_sessions(id));
     DELETE FROM workspace_ownership; ALTER TABLE chat_sessions DROP COLUMN ended_at`)
   sql.prepare('INSERT INTO navigation VALUES(1,?)').run(a.sessionId!)
-  sql.prepare("UPDATE events SET target=? WHERE kind='workspace.created'").run(JSON.stringify(a))
+  sql.prepare("UPDATE events SET target=?,payload=json_remove(payload,'$.initialSession') WHERE kind='workspace.created'").run(JSON.stringify(a))
   sql.prepare(`UPDATE events SET payload=json_set(payload,'$.role','principal','$.title','Principal') WHERE kind='session.opened' AND json_extract(target,'$.sessionId')=?`).run(a.sessionId!)
   chats.deliveries.queue(child,a,'pendente')
   for(let i=0;i<2;i++){
@@ -363,6 +375,7 @@ test('migracao e protecoes',async t=>{
   await create();assert.equal((await call('tabs.read',scope)).selected,tabKey({kind:'session',target:a}))
   adoptLegacyFolder(store,scope.workspaceId!);sql.exec('DELETE FROM workspace_ownership')
   sql.prepare("UPDATE events SET target=? WHERE kind='workspace.created'").run(JSON.stringify(scope))
+  assert.deepEqual((await call('tabs.read',scope)).tabs,[])
   assert.throws(()=>adoptLegacyFolder(store,scope.workspaceId!),/Origem/)
   // Databases from the repo-scoped preview can already contain an independent session in this checkout.
   const repo=await create();sql.prepare('UPDATE chat_sessions SET cwd=? WHERE id=?').run(cwd,repo.sessionId!)
