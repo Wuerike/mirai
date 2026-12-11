@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { command, type Data, type Target } from '@mirai/contracts'
 import { languageOf } from '../../ui/src/files/languages'
+import { keepLayout } from '../../ui/src/files/markdownSource'
+import { splitFrontMatter } from '../../ui/src/files/MarkdownEditor'
 import { chatsFor, dispatch } from '../src/commands'
 import { Store } from '../src/storage/database'
 
@@ -56,4 +58,18 @@ test('linguagem do editor pelo nome, extensão ou #!', () => {
   assert.equal(languageOf('bin/run', '#!/usr/bin/env python3'), 'python')
   assert.equal(languageOf('bin/run', '#!/bin/bash'), 'shellscript')
   assert.equal(languageOf('LICENSE'), 'plaintext')
+})
+
+test('Markdown editado mantém as quebras e a indentação de fora do trecho alterado', () => {
+  assert.equal(keepLayout('Um texto\nque quebra\nem linhas.', 'Um texto que quebra em várias linhas.'), 'Um texto\nque quebra\nem várias linhas.')
+  assert.equal(keepLayout('1. Instale o Git\n   e autentique.', '1. Instale o Git\n e autentique já.'), '1. Instale o Git\n   e autentique já.')
+  // A hard break the person typed is kept.
+  assert.equal(keepLayout('linha um linha dois', 'linha um  \nlinha dois'), 'linha um  \nlinha dois')
+  // A merge that would start a line with block syntax gives the serialized text instead.
+  assert.equal(keepLayout('a\nb', 'a - b'), 'a - b')
+})
+
+test('front matter fica de fora do documento renderizado', () => {
+  assert.deepEqual(splitFrontMatter('---\ntitle: x\n---\n# Oi\n'), { front: '---\ntitle: x\n---\n', body: '# Oi\n' })
+  assert.deepEqual(splitFrontMatter('# Sem\n---\n'), { front: '', body: '# Sem\n---\n' })
 })

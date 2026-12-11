@@ -36,6 +36,7 @@ import './styles/shell.css'
 import './styles/pages.css'
 import './styles/chat.css'
 import './styles/explorer.css'
+import './styles/editor.css'
 
 export function App() {
   const [defaults, setDefaults] = useState(readSessionDefaults)

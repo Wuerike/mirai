@@ -1,12 +1,14 @@
 import { loadEditor, saveDraft, writeDraft } from './editorDrafts'
 import { lazy, Suspense, useEffect, useRef, useState, type Ref } from 'react'
-import { command, type Target } from '@mirai/contracts'
+import { command, tabKey, type Target } from '@mirai/contracts'
 import { errorText } from '../ui/useAction'
 import type { Cursor, EditorHandle } from './editorTypes'
 import { languageLabel } from './languages'
+import { rememberedView, rememberView, viewLabels, viewsOf, type ViewMode } from './views'
 
-// Monaco and the grammars load with the first file opened, not with the app.
+// Monaco, the grammars and the Markdown editor load with the first file that needs them, not with the app.
 const CodeEditor=lazy(()=>import('./CodeEditor'))
+const MarkdownEditor=lazy(()=>import('./MarkdownEditor'))
 
 export interface OpenFile { kind:'file'; target:Target; path:string }
 type Entry = {name:string; directory:boolean}
@@ -44,21 +46,35 @@ export function FileView({file,editorRef}:{file:OpenFile;editorRef:Ref<EditorHan
   const version=useRef({revision:0,base:''})
   const [error,setError] = useState('')
   const [busy,setBusy] = useState(false)
+  const views=viewsOf(file.path)
+  const [mode,setMode] = useState<ViewMode>(()=>rememberedView(tabKey(file),file.path))
+  // Only the text views read the file; a Parquet file or a large CSV in a query never loads into memory.
+  const needsText=mode!=='query'
+  const loaded=content!==undefined
+  const hold=useRef<Promise<unknown>>(Promise.resolve())
   useEffect(()=>{
-    let active = true
     const editorId=crypto.randomUUID()
     const lease=(action:string)=>window.mirai!.command(command(action,file.target,{path:file.path,editorId}))
-    const hold=file.target.worktreeId ? lease('files.hold') : Promise.resolve()
-    const release=()=>{if(file.target.worktreeId) void hold.then(()=>lease('files.release')).catch(()=>{})}
+    const held=file.target.worktreeId ? lease('files.hold') : Promise.resolve()
+    hold.current=held.catch(()=>{})
+    const release=()=>{if(file.target.worktreeId) void held.then(()=>lease('files.release')).catch(()=>{})}
     window.addEventListener('pagehide',release)
-    void hold.then(()=>loadEditor(file)).then(result => {
+    return ()=>{window.removeEventListener('pagehide',release);release()}
+  },[file])
+  useEffect(()=>{
+    if(!needsText || loaded) return
+    let active = true
+    void hold.current.then(()=>loadEditor(file)).then(result => {
       if (active) {
         version.current={revision:result.revision,base:result.base}
         setAbsolute(result.path);setContent(result.content);setSaved(result.saved)
       }
     }).catch(err=>{if(active) setError(errorText(err))})
-    return ()=>{active=false;window.removeEventListener('pagehide',release);release()}
-  },[file])
+    return ()=>{active=false}
+  },[file,needsText,loaded])
+  function show(next:ViewMode) {
+    rememberView(tabKey(file),next);setMode(next)
+  }
   const dirty=content!==undefined && content!==saved
   async function save() {
     if(busy || !dirty || content===undefined) return
@@ -71,6 +87,8 @@ export function FileView({file,editorRef}:{file:OpenFile;editorRef:Ref<EditorHan
     void writeDraft(file,text,version.current,saved).catch(err=>setError(errorText(err)))
   }
   const view=useRef<HTMLElement>(null)
+  const cycle=useRef<(()=>void)|undefined>(undefined)
+  cycle.current=views.length>1 ? ()=>show(views[(views.indexOf(mode)+1)%views.length]) : undefined
   const saveLatest=useRef(save)
   saveLatest.current=save
   useEffect(()=>{
@@ -78,6 +96,8 @@ export function FileView({file,editorRef}:{file:OpenFile;editorRef:Ref<EditorHan
     const section=view.current
     function keys(event:KeyboardEvent) {
       if((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase()==='s'){event.preventDefault();void saveLatest.current()}
+      // Ctrl+Shift+V moves to the next view, as VS Code's "open preview".
+      if((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase()==='v' && cycle.current){event.preventDefault();cycle.current()}
     }
     section?.addEventListener('keydown',keys)
     return ()=>section?.removeEventListener('keydown',keys)
@@ -88,14 +108,19 @@ export function FileView({file,editorRef}:{file:OpenFile;editorRef:Ref<EditorHan
       <nav className="file-crumbs" aria-label="Caminho do arquivo" title={absolute || file.path}>
         {parts.map((part,index)=><span key={parts.slice(0,index+1).join('/')}>{part}</span>)}
       </nav>
+      {views.length>1 && <fieldset className="segmented file-views"><legend className="sr-only">Modo de exibição</legend>
+        {views.map(item=><button type="button" key={item} aria-pressed={item===mode} title={`${viewLabels[item]} (Ctrl+Shift+V alterna)`}
+          onClick={()=>show(item)}>{viewLabels[item]}</button>)}
+      </fieldset>}
     </div>
     <div className="file-body">
-      {content!==undefined && <Suspense><CodeEditor path={file.path} value={content} onChange={edit} onCursor={setCursor} handle={editorRef}/></Suspense>}
+      {content!==undefined && mode==='code' && <Suspense><CodeEditor path={file.path} value={content} onChange={edit} onCursor={setCursor} handle={editorRef}/></Suspense>}
+      {content!==undefined && mode==='rich' && <Suspense><MarkdownEditor value={content} onChange={edit}/></Suspense>}
       {error && <p className="file-error" role="alert">{error}</p>}
     </div>
     <footer className="file-status">
       <span role="status">{busy ? 'Salvando…' : dirty ? 'Não salvo' : ''}</span>
-      {cursor && <>
+      {mode==='code' && cursor && <>
         <span>Ln {cursor.line}, Col {cursor.column}{cursor.selected ? ` (${cursor.selected} selecionados)` : ''}</span>
         <span>{cursor.indent}</span><span>UTF-8</span><span>{cursor.eol}</span><span>{languageLabel(cursor.language)}</span>
       </>}

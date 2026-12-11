@@ -1,0 +1,195 @@
+import { useEffect, useRef, useState } from 'react'
+import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react'
+import StarterKit from '@tiptap/starter-kit'
+import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight'
+import HardBreak from '@tiptap/extension-hard-break'
+import Image from '@tiptap/extension-image'
+import { TaskItem, TaskList } from '@tiptap/extension-list'
+import { TableKit } from '@tiptap/extension-table'
+import { Markdown } from '@tiptap/markdown'
+import { common, createLowlight } from 'lowlight'
+import { MarkdownSource } from './markdownSource'
+
+const lowlight=createLowlight(common)
+
+/** YAML front matter has no node in the rich view; it rides along untouched before the body. */
+export function splitFrontMatter(text:string) {
+  const match=/^---\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text)
+  return match ? {front:match[0],body:text.slice(match[0].length)} : {front:'',body:text}
+}
+
+type Block = {label:string;hint:string;keys:string[];run:(editor:Editor)=>void}
+const blocks:Block[]=[
+  {label:'Texto',hint:'Parágrafo comum',keys:['texto','paragrafo','p'],run:e=>e.chain().focus().setParagraph().run()},
+  {label:'Título 1',hint:'#',keys:['h1','titulo','heading'],run:e=>e.chain().focus().setHeading({level:1}).run()},
+  {label:'Título 2',hint:'##',keys:['h2','titulo','heading'],run:e=>e.chain().focus().setHeading({level:2}).run()},
+  {label:'Título 3',hint:'###',keys:['h3','titulo','heading'],run:e=>e.chain().focus().setHeading({level:3}).run()},
+  {label:'Lista',hint:'- item',keys:['lista','bullet','ul'],run:e=>e.chain().focus().toggleBulletList().run()},
+  {label:'Lista numerada',hint:'1. item',keys:['numerada','ordered','ol'],run:e=>e.chain().focus().toggleOrderedList().run()},
+  {label:'Tarefas',hint:'- [ ] item',keys:['tarefas','todo','task','checklist'],run:e=>e.chain().focus().toggleTaskList().run()},
+  {label:'Citação',hint:'> texto',keys:['citacao','quote','blockquote'],run:e=>e.chain().focus().toggleBlockquote().run()},
+  {label:'Bloco de código',hint:'```',keys:['codigo','code'],run:e=>e.chain().focus().toggleCodeBlock().run()},
+  {label:'Tabela',hint:'3 × 3',keys:['tabela','table'],run:e=>e.chain().focus().insertTable({rows:3,cols:3,withHeaderRow:true}).run()},
+  {label:'Divisor',hint:'---',keys:['divisor','linha','hr','separador'],run:e=>e.chain().focus().setHorizontalRule().run()},
+]
+const fold=(text:string)=>text.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase()
+
+function Toolbar({editor}:{editor:Editor}) {
+  const state=useEditorState({editor,selector:({editor:e})=>({
+    block:e.isActive('heading',{level:1}) ? 'h1' : e.isActive('heading',{level:2}) ? 'h2' : e.isActive('heading',{level:3}) ? 'h3' : 'p',
+    bold:e.isActive('bold'),italic:e.isActive('italic'),strike:e.isActive('strike'),code:e.isActive('code'),link:e.isActive('link'),
+    bullet:e.isActive('bulletList'),ordered:e.isActive('orderedList'),task:e.isActive('taskList'),quote:e.isActive('blockquote'),
+    codeBlock:e.isActive('codeBlock'),table:e.isActive('table'),
+  })})
+  const button=(label:string,glyph:string,active:boolean,run:()=>void,shortcut?:string)=>
+    <button type="button" className="md-tool" aria-label={label} title={shortcut ? `${label} (${shortcut})` : label} aria-pressed={active}
+      onMouseDown={event=>event.preventDefault()} onClick={run}>{glyph}</button>
+  function link() {
+    if(editor.isActive('link')) {editor.chain().focus().extendMarkRange('link').unsetLink().run();return}
+    const href=window.prompt('Endereço do link')
+    if(href) editor.chain().focus().extendMarkRange('link').setLink({href}).run()
+  }
+  const chain=()=>editor.chain().focus()
+  return <div className="md-toolbar" role="toolbar" aria-label="Formatação">
+    <select aria-label="Estilo do bloco" value={state.block} onChange={event=>{
+      const value=event.target.value
+      if(value==='p') chain().setParagraph().run()
+      else chain().setHeading({level:Number(value.slice(1)) as 1|2|3}).run()
+    }}>
+      <option value="p">Texto</option><option value="h1">Título 1</option><option value="h2">Título 2</option><option value="h3">Título 3</option>
+    </select>
+    <span className="md-tool-gap"/>
+    {button('Negrito','B',state.bold,()=>chain().toggleBold().run(),'Ctrl+B')}
+    {button('Itálico','I',state.italic,()=>chain().toggleItalic().run(),'Ctrl+I')}
+    {button('Tachado','S',state.strike,()=>chain().toggleStrike().run(),'Ctrl+Shift+S')}
+    {button('Código','</>',state.code,()=>chain().toggleCode().run(),'Ctrl+E')}
+    {button('Link','🔗',state.link,link)}
+    <span className="md-tool-gap"/>
+    {button('Lista','•',state.bullet,()=>chain().toggleBulletList().run(),'Ctrl+Shift+8')}
+    {button('Lista numerada','1.',state.ordered,()=>chain().toggleOrderedList().run(),'Ctrl+Shift+7')}
+    {button('Tarefas','☐',state.task,()=>chain().toggleTaskList().run(),'Ctrl+Shift+9')}
+    {button('Citação','❝',state.quote,()=>chain().toggleBlockquote().run(),'Ctrl+Shift+B')}
+    {button('Bloco de código','{ }',state.codeBlock,()=>chain().toggleCodeBlock().run(),'Ctrl+Alt+C')}
+    {button('Tabela','▦',state.table,()=>chain().insertTable({rows:3,cols:3,withHeaderRow:true}).run())}
+    {button('Divisor','―',false,()=>chain().setHorizontalRule().run())}
+    {state.table && <>
+      <span className="md-tool-gap"/>
+      {button('Linha abaixo','+≡',false,()=>chain().addRowAfter().run())}
+      {button('Coluna à direita','+⫴',false,()=>chain().addColumnAfter().run())}
+      {button('Excluir linha','−≡',false,()=>chain().deleteRow().run())}
+      {button('Excluir coluna','−⫴',false,()=>chain().deleteColumn().run())}
+      {button('Excluir tabela','✕▦',false,()=>chain().deleteTable().run())}
+    </>}
+  </div>
+}
+
+type Slash = {from:number;to:number;query:string;top:number;left:number;index:number}
+
+/** Markdown edited as a rendered document; changes come back as Markdown text. */
+export default function MarkdownEditor({value,onChange}:{value:string;onChange:(text:string)=>void}) {
+  const emitted=useRef(value)
+  const front=useRef(splitFrontMatter(value).front)
+  const latest=useRef(onChange)
+  latest.current=onChange
+  const [slash,setSlash]=useState<Slash>()
+  const slashRef=useRef<Slash|undefined>(undefined)
+  slashRef.current=slash
+  const query=fold(slash?.query ?? '')
+  const matches=slash ? blocks.filter(block=>[...block.keys,...fold(block.label).split(' ')].some(word=>word.startsWith(query))) : []
+  const matchesRef=useRef(matches)
+  matchesRef.current=matches
+  const scroller=useRef<HTMLDivElement>(null)
+  const source=useRef<MarkdownSource|undefined>(undefined)
+
+  function choose(editor:Editor,block:Block|undefined) {
+    const open=slashRef.current
+    setSlash(undefined)
+    if(!block || !open) return
+    editor.chain().focus().deleteRange({from:open.from,to:open.to}).run()
+    block.run(editor)
+  }
+
+  const editor=useEditor({
+    extensions:[
+      StarterKit.configure({codeBlock:false,hardBreak:false,trailingNode:false,link:{openOnClick:false,autolink:true,linkOnPaste:true}}),
+      // A soft line break typed over stays a newline in the text, not a hard break ("  " at the end of the line).
+      HardBreak.extend({linebreakReplacement:false}),
+      CodeBlockLowlight.configure({lowlight,defaultLanguage:null}),
+      TaskList,TaskItem.configure({nested:true}),
+      TableKit.configure({table:{resizable:false}}),
+      Image,
+      Markdown.configure({indentation:{style:'space',size:2}}),
+    ],
+    content:splitFrontMatter(value).body,
+    contentType:'markdown',
+    editorProps:{
+      attributes:{class:'md-document',spellcheck:'false','aria-label':'Documento Markdown'},
+      handleKeyDown(_view,event) {
+        const open=slashRef.current
+        if(!open) return false
+        const list=matchesRef.current
+        if(event.key==='ArrowDown' || event.key==='ArrowUp') {
+          const step=event.key==='ArrowDown' ? 1 : -1
+          setSlash({...open,index:(open.index+step+list.length)%Math.max(list.length,1)})
+          return true
+        }
+        if(event.key==='Enter' || event.key==='Tab') {
+          if(!list.length) return false
+          event.preventDefault()
+          if(instanceRef.current) choose(instanceRef.current,list[open.index] ?? list[0])
+          return true
+        }
+        if(event.key==='Escape') {setSlash(undefined);return true}
+        return false
+      },
+      handleClickOn(_view,_pos,_node,_nodePos,event) {
+        // Ctrl+click follows a link, as in VS Code's preview; a plain click places the cursor.
+        const anchor=(event.target as HTMLElement).closest('a')
+        if(anchor && (event.ctrlKey || event.metaKey)) {window.open(anchor.href,'_blank');return true}
+        return false
+      },
+    },
+    onCreate({editor:instance}) {source.current=new MarkdownSource(instance,splitFrontMatter(emitted.current).body)},
+    onUpdate({editor:instance,transaction}) {
+      if(!transaction.docChanged || !source.current) return
+      emitted.current=front.current+source.current.serialize(instance)
+      latest.current(emitted.current)
+    },
+    onTransaction({editor:instance}) {
+      const {state}=instance, {$from,empty}=state.selection
+      const before=empty && $from.parent.isTextblock && !instance.isActive('codeBlock') ? $from.parent.textBetween(0,$from.parentOffset,undefined,'\ufffc') : ''
+      const match=/(?:^|\s)\/([\p{L}\d]*)$/u.exec(before)
+      if(!match) {if(slashRef.current) setSlash(undefined);return}
+      const from=$from.pos-match[1].length-1, coords=instance.view.coordsAtPos($from.pos), box=scroller.current?.getBoundingClientRect()
+      if(!box) return
+      const index=slashRef.current?.query===match[1] ? slashRef.current.index : 0
+      setSlash({from,to:$from.pos,query:match[1],index,top:coords.bottom-box.top+scroller.current!.scrollTop+4,left:coords.left-box.left})
+    },
+  })
+
+  const instanceRef=useRef(editor)
+  instanceRef.current=editor
+
+  useEffect(()=>{
+    // The text changed elsewhere, such as an agent's edit reloaded from disk.
+    if(!editor || value===emitted.current) return
+    emitted.current=value
+    const parts=splitFrontMatter(value)
+    front.current=parts.front
+    editor.commands.setContent(parts.body,{contentType:'markdown',emitUpdate:false})
+    source.current=new MarkdownSource(editor,parts.body)
+  },[editor,value])
+
+  if(!editor) return null
+  return <div className="md-editor">
+    <Toolbar editor={editor}/>
+    <div className="md-scroll" ref={scroller}>
+      {front.current && <pre className="md-front" title="Front matter (edite no modo código)">{front.current.trimEnd()}</pre>}
+      <EditorContent editor={editor}/>
+      {slash && matches.length>0 && <div className="md-slash" role="listbox" aria-label="Inserir bloco" style={{top:slash.top,left:slash.left}}>
+        {matches.map((block,index)=><button type="button" role="option" key={block.label} aria-selected={index===slash.index}
+          onMouseDown={event=>{event.preventDefault();choose(editor,block)}}><span>{block.label}</span><small>{block.hint}</small></button>)}
+      </div>}
+    </div>
+  </div>
+}
