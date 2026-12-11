@@ -35,7 +35,7 @@ const historyTool = { type:'function',name:'mirai_history',description:'Read the
 const maxOutput = 1 << 20
 
 /** The names the person sees in the mode picker (apps/ui sessions/AccessModePicker.tsx). */
-const modeLabels: Record<AccessMode, string> = { 'read-only': 'Somente leitura', 'workspace-write': 'Editar na atividade', 'full-access': 'Acesso total (YOLO)' }
+const modeLabels: Record<AccessMode, string> = { 'read-only': 'Somente leitura', 'workspace-write': 'Editar na atividade', 'full-access': 'Acesso total' }
 
 const finishTool = { type: 'function', name: 'mirai_result', description: 'Complete this delegation and deliver its final result to the primary chat.',
   inputSchema: { type: 'object', additionalProperties: false, required: ['result'], properties: { result: { type: 'string' } } } }

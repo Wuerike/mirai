@@ -39,8 +39,8 @@ comandos e turnos em andamento antes de confirmar.
 
 O chat renderiza Markdown. Em blocos de comandos compatíveis, os ícones
 permitem copiar, revisar no terminal ou executar. Em **Configurações**, você
-pode definir as permissões sugeridas para novas sessões. O modo de acesso
-total (YOLO) permite ao agente trabalhar fora da pasta da atividade.
+pode definir as permissões sugeridas para novas sessões. O modo **Acesso
+total** permite ao agente trabalhar fora da pasta da atividade.
 
 Atividades arquivadas ficam em **Arquivadas**. O prazo inicial para exclusão
 é de 15 dias e pode ser ajustado nas configurações ou no momento de arquivar.
