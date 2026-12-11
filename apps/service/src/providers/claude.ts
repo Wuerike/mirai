@@ -46,13 +46,15 @@ export class Claude {
   private granted:Grant[]=[]
   /** Sent ahead of the next message: the instructions fixed at open no longer tell the current access mode. */
   private note?:string
+  /** Full names of the tools this process registered on Mirai's MCP server. */
+  private own=new Set<string>()
   constructor(private cwd:string,private emit:(e:ProviderEvent)=>void,private permissions?:Permissions,private sdk?:ClaudeTransport) {
     this.translator=createTranslator(cwd)
   }
 
   private decide(tool:string,input:Record<string,unknown>) {
     const p=this.permissions
-    return p ? decidePermission({tool,input,mode:p.mode,mediated:p.mediated,policy:p.policy(),granted:this.granted}) : 'deny'
+    return p ? decidePermission({tool,input,mode:p.mode,mediated:p.mediated,policy:p.policy(),granted:this.granted,own:this.own}) : 'deny'
   }
   /** A card's answer as Claude Code reads it. Suggestions go back for this session only: 'localSettings' writes into the person's project. */
   private async card(tool:string,input:Record<string,unknown>,{signal,suggestions=[],agentID}:{signal:AbortSignal;suggestions?:PermissionUpdate[];agentID?:string}):Promise<PermissionResult> {
@@ -79,6 +81,7 @@ export class Claude {
     const {createSdkMcpServer,tool}=sdk
     const resume=id && await this.sdk.getSessionInfo(id) ? id : undefined
     this.thread=resume && fork ? randomUUID() : id ?? randomUUID()
+    this.own=new Set(definitions.map(def=>`mcp__mirai__${String(def.name)}`))
     const tools=definitions.map(def=>{
       const schema=z.fromJSONSchema(def.inputSchema as Parameters<typeof z.fromJSONSchema>[0])
       if (!(schema instanceof z.ZodObject)) throw Error('Esquema de ferramenta Claude inválido')

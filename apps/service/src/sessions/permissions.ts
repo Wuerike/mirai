@@ -118,13 +118,16 @@ export function sessionGrantable(tool: string, mediated: boolean) {
 }
 
 /** Whether a call runs without a card. */
-export function decidePermission({ tool, input, mode, policy, mediated, granted }: {
+export function decidePermission({ tool, input, mode, policy, mediated, granted, own }: {
   tool: string; input: Record<string, unknown>; mode: AccessMode; policy: ToolPolicy; mediated: boolean; granted: readonly Grant[]
+  /** The full names (`mcp__mirai__mirai_file`) of the tools Mirai registered on its own MCP server for this session. */
+  own: ReadonlySet<string>
 }): 'allow' | 'ask' {
   const name = toolOf(tool)
   if (name === 'AskUserQuestion' || name === 'ExitPlanMode') return 'ask'
+  // Mirai's own tools decide their access themselves; only their exact names pass, since a person's MCP server may share the prefix.
   // ToolSearch only loads the schema of a deferred tool (Mirai's own among them, beside the person's MCP servers); the call that follows is decided on its own.
-  if (name.startsWith('mcp__mirai__') || name === 'ToolSearch') return 'allow'
+  if (own.has(tool) || name === 'ToolSearch') return 'allow'
   // A mediated session edits and runs commands through Mirai, whatever its mode.
   if (mediated && mediatedTools.includes(name)) return 'ask'
   if (mode === 'full-access') return 'allow'
