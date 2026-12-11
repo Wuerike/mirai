@@ -4,18 +4,25 @@ import { Icon } from '../Icon'
 import type { Session } from '../navigation'
 import { SessionDefaultsContext } from './defaults'
 
-export function NewSession({target,connected,onOpen}:{target:Target;connected:boolean;onOpen:(target:Target)=>void}) {
+export function useCreateSession(target:Target) {
   const {accessMode}=useContext(SessionDefaultsContext)
-  const [busy,setBusy]=useState(false),[error,setError]=useState('')
   const retry=useRef<{key:string;id:string}>(undefined)
+  return async () => {
+    const key=JSON.stringify([target.environmentId,target.workspaceId,accessMode])
+    if(retry.current?.key!==key)retry.current={key,id:crypto.randomUUID()}
+    const result=await window.mirai!.command(command('session.create',target,{accessMode},retry.current.id))
+    retry.current=undefined
+    return result.target as Target
+  }
+}
+
+export function NewSession({target,connected,onOpen}:{target:Target;connected:boolean;onOpen:(target:Target)=>void}) {
+  const createSession=useCreateSession(target)
+  const [busy,setBusy]=useState(false),[error,setError]=useState('')
   async function create() {
     setBusy(true);setError('')
-    const key=JSON.stringify([target.workspaceId,accessMode])
-    if(retry.current?.key!==key)retry.current={key,id:crypto.randomUUID()}
-    try {
-      const {target:session}=await window.mirai!.command(command('session.create',target,{accessMode},retry.current.id))
-      retry.current=undefined;onOpen(session as Target)
-    } catch(err){setError(String(err))} finally {setBusy(false)}
+    try {onOpen(await createSession())}
+    catch(err){setError(String(err))} finally {setBusy(false)}
   }
   return <div className="new-session">
     <button type="button" className="create-session" disabled={busy || !connected} onClick={()=>void create()}><Icon name="add"/><span>Nova sessão</span></button>

@@ -1,13 +1,38 @@
 import { loadEditor, saveDraft, writeDraft } from './editorDrafts'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type Ref } from 'react'
 import { command, type Target } from '@mirai/contracts'
 
 export interface OpenFile { kind:'file'; target:Target; path:string }
 type Entry = {name:string; directory:boolean}
-type BrowserProps = {initialExpanded?:boolean;target:Target; label:string; onFile:(file:OpenFile)=>void}
+type BrowserProps = {target:Target; label:string; onFile:(file:OpenFile)=>void}
 
-export function FileBrowser({target,label,onFile,initialExpanded=false}:BrowserProps) {
-  const [expanded,setExpanded] = useState(initialExpanded)
+const directoryChanges = new EventTarget()
+function directoryKey(target:Target, directory:string) {
+  return JSON.stringify([target.environmentId,target.workspaceId,target.worktreeId,directory])
+}
+
+async function createFile(target:Target, path:string):Promise<OpenFile> {
+  await window.mirai!.command(command('files.create',target,{path}))
+  directoryChanges.dispatchEvent(new Event(directoryKey(target,path.split('/').slice(0,-1).join('/'))))
+  return {kind:'file',target,path}
+}
+
+export async function createUntitledFile(target:Target):Promise<OpenFile> {
+  const {entries}=await window.mirai!.command(command('files.list',target,{path:''}))
+  const names=new Set((entries as Entry[]).map(entry=>entry.name))
+  for(let number=1;;number++) {
+    const name=`Sem título-${number}`
+    if(names.has(name)) continue
+    try {return await createFile(target,name)}
+    catch(error) {
+      // Another window may have taken this name since files.list. files.create is exclusive.
+      if(!/\bEEXIST\b/.test(String(error))) throw error
+    }
+  }
+}
+
+export function FileBrowser({target,label,onFile}:BrowserProps) {
+  const [expanded,setExpanded] = useState(false)
   const [directory,setDirectory] = useState('')
   const [entries,setEntries] = useState<Entry[]>([])
   const [name,setName] = useState('')
@@ -16,6 +41,13 @@ export function FileBrowser({target,label,onFile,initialExpanded=false}:BrowserP
   const [error,setError] = useState('')
   const [revision,setRevision] = useState(0)
   const {environmentId,workspaceId,projectId,worktreeId} = target
+  const key = directoryKey(target,directory)
+  useEffect(() => {
+    if (!expanded) return
+    const refresh = () => setRevision(value=>value+1)
+    directoryChanges.addEventListener(key,refresh)
+    return () => directoryChanges.removeEventListener(key,refresh)
+  },[expanded,key])
   useEffect(() => {
     if (!expanded) return
     let active = true
@@ -33,9 +65,8 @@ export function FileBrowser({target,label,onFile,initialExpanded=false}:BrowserP
     const path = child(name)
     setBusy(true)
     try {
-      await window.mirai!.command(command('files.create',target,{path}))
-      setCreating(false); setName(''); setRevision(value=>value+1)
-      onFile({kind:'file',target,path})
+      const file = await createFile(target,path)
+      setCreating(false); setName(''); onFile(file)
     } catch(err) {setError(String(err))} finally {setBusy(false)}
   }
   return <div className="file-browser">
@@ -55,7 +86,7 @@ export function FileBrowser({target,label,onFile,initialExpanded=false}:BrowserP
   </div>
 }
 
-export function FileView({file}:{file:OpenFile}) {
+export function FileView({file,editorRef}:{file:OpenFile;editorRef:Ref<HTMLTextAreaElement>}) {
   const [content,setContent] = useState('')
   const [saved,setSaved] = useState('')
   const [absolute,setAbsolute] = useState('')
@@ -88,7 +119,7 @@ export function FileView({file}:{file:OpenFile}) {
       {absolute && <button type="button" disabled={busy || saved===content} onClick={()=>void save()}>Salvar arquivo</button>}
     </div>
     {absolute && <div className="file-editor"><label>Conteúdo do arquivo
-      <textarea spellCheck={false} value={content} disabled={busy} onChange={e=>{
+      <textarea ref={editorRef} spellCheck={false} value={content} disabled={busy} onChange={e=>{
         const text=e.target.value
         setContent(text);setError('')
         void writeDraft(file,text,version.current).catch(err=>setError(String(err)))

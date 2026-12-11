@@ -1,5 +1,6 @@
 import { stripKey, useTabStrips } from './tabs/useTabStrips'
 import { tabTitle, WorkspaceTabs } from './tabs/WorkspaceTabs'
+import { NewTabMenu } from './tabs/NewTabMenu'
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
 import { projectSessions, sessionKey, useEnvironments } from './navigation'
 import { DeliveryReview } from './chat/DeliveryReview'
@@ -55,6 +56,7 @@ export function App() {
   const [review,setReview] = useState<{sequence:number;approved:Target}>()
   const [selected, select] = useState<string>()
   const focusComposer=useRef<string>(undefined)
+  const focusNewFile=useRef<string>(undefined)
   const {strips,update,error:tabError}=useTabStrips()
   const [panel, setPanel] = useState<'activity'>()
   const [home, setHome] = useState(false)
@@ -80,6 +82,10 @@ export function App() {
     void window.mirai!.command(command('navigation.select',{environmentId,workspaceId})).catch(err=>console.error(String(err)))
   }
   const activities = useMemo(()=>environments.flatMap(env=>projectActivities(env.events)),[environments])
+  function openNewSession(target:Target) {
+    focusComposer.current=sessionKey(target)
+    navigate(target)
+  }
   const activity = activities.find(a=>stripKey(a.target)===wanted)
   const scope=activity?.target
   const scopeId=scope && stripKey(scope)
@@ -147,7 +153,7 @@ export function App() {
         {visibleSessions.map(session=><SessionRow key={session.key} session={session} archived={a.archived} connected={!!scopeConnected}>
           <SessionLink session={session} current={session.key===showSession} open={()=>navigate(session.target)}/></SessionRow>)}
         {reviews.filter(event=>stripKey(event.target)===stripKey(a.target)).map(event=><button type="button" className="nav-attention" key={event.operationId} onClick={()=>openReview(event)}>Conferir entrega · {sessions.find(s=>s.key===sessionKey(event.target))?.title}</button>)}
-        {!a.archived && <NewSession target={a.target} connected={!!scopeConnected} onOpen={target=>{focusComposer.current=sessionKey(target);navigate(target)}}/>}
+        {!a.archived && <NewSession target={a.target} connected={!!scopeConnected} onOpen={openNewSession}/>}
       </div>}
     </div>
   }
@@ -207,8 +213,16 @@ export function App() {
       {exploring && <button type="button" className="explorer-toggle" aria-expanded={explorerVisible} aria-controls="workspace-explorer" onClick={toggleExplorer}><Icon name="panel"/>Explorador</button>}
     </header>
     <main id="workspace-main" inert={compact && !!drawer} className={showChat || activeDocument?.kind==='subagent' ? 'chat-view' : undefined}>
-      {scope && strip && !panel && browsing && <WorkspaceTabs key={scopeId} target={scope} strip={strip}
-        sessions={visibleSessions} open={openTab} close={id=>void update(scope,{close:id})}/>}
+      {scope && strip && !panel && browsing && <WorkspaceTabs key={scopeId} strip={strip}
+        sessions={visibleSessions} open={openTab} close={id=>void update(scope,{close:id})}>
+        {scopeConnected && !activity.archived && <NewTabMenu activity={scope}
+          resourceTarget={activeDocument?.kind!=='subagent' && activeDocument?.target.worktreeId ? activeDocument.target : scope}
+          open={item=>{
+            if(item.kind==='session') return openNewSession(item.target)
+            if(item.kind==='file') focusNewFile.current=tabKey(item)
+            openTab(item)
+          }}/>}
+      </WorkspaceTabs>}
       {environments.filter(env=>env.error).map(env=><p key={env.id} role="status">{env.error}</p>)}
       {tabError && <p role="alert">{tabError}</p>}
       {catalogError && projectsView && <p role="alert">{catalogError}</p>}
@@ -222,7 +236,9 @@ export function App() {
       panel && chosen ? <WorkspaceForm environmentId={chosen.id} onOpen={navigate}/> : archiveEmpty ? <section className="empty-state">
         <div className="empty-intro"><Icon name="archive"/><h2>Arquivo</h2>
           <p className="field-hint">{archived.length ? 'Escolha uma atividade arquivada na barra lateral para rever as conversas.' : 'Atividades arquivadas aparecem aqui até serem excluídas.'}</p></div>
-      </section> : activeDocument ? (activeDocument.kind === 'file' ? <FileView key={JSON.stringify(activeDocument)} file={activeDocument}/> : activeDocument.kind === 'subagent' ? <SubagentView key={tabKey(activeDocument)} tab={activeDocument} open={openTab}
+      </section> : activeDocument ? (activeDocument.kind === 'file' ? <FileView key={JSON.stringify(activeDocument)} file={activeDocument} editorRef={editor=>{
+          if(editor && focusNewFile.current===tabKey(activeDocument)){focusNewFile.current=undefined;editor.focus()}
+        }}/> : activeDocument.kind === 'subagent' ? <SubagentView key={tabKey(activeDocument)} tab={activeDocument} open={openTab}
           events={currentEnv?.events ?? []} session={activitySessions.find(s=>s.key===sessionKey(activeDocument.target))} archived={activity?.archived}/> :
         <Tools key={JSON.stringify(activeDocument)} item={activeDocument} onChat={target=>navigate(target)}/>) : noTab ? null : current ? <>
          {currentEnv?.connected === false && <p role="status">Serviço desconectado</p>}
