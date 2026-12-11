@@ -19,7 +19,6 @@ import { recoverPreparations } from './worktrees/prepare'
 import { closeTerminals } from './environment/terminal'
 import { recoverWorkspaces } from './workspaces/create'
 
-import { restorePrincipals } from './sessions/restore'
 
 function serveClient(socket: Socket, store: Store, token: string, scheduler:CleanupScheduler) {
   let detach:(()=>void)|undefined
@@ -52,14 +51,14 @@ export async function serve(environmentId: string, dataDir: string) {
     const existing = await discover(dataDir)
     if (existing) { existing.destroy(); return }
     const store = new Store(join(dataDir, 'mirai.sqlite'), environmentId)
-    recoverWorkspaces(chatsFor(store))
+    recoverWorkspaces(store)
+    const chats=chatsFor(store)
     initCleanup(store)
     recoverCleanup(store)
     recoverMemory(store)
     recoverPreparations(store)
-    void recoverAssignments(chatsFor(store))
-    void restorePrincipals(chatsFor(store))
-    void chatsFor(store).deliveries.flush(true)
+    void recoverAssignments(chats)
+    void chats.deliveries.flush(true)
     const token = randomUUID()
     const socketName = 'mirai-' + randomUUID()
     const path = join(tmpdir(), socketName + '.sock')

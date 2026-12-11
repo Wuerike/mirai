@@ -6,6 +6,7 @@ import { activityFiles } from '../files/files'
 import type { Store } from '../storage/database'
 import { type Chats,type ChatSession,textField } from '../sessions/delegate'
 import { assignment,assignmentEvent,readyTrees,type Assignment,type AssignmentTree } from './assign'
+import { conversationBlockers } from '../sessions/lifecycle'
 
 export function initAccess(store:Store) {
   store.sql.exec(`CREATE TABLE IF NOT EXISTS write_reservations (tree TEXT NOT NULL,job TEXT REFERENCES assignments(id),PRIMARY KEY(tree,job));
@@ -75,6 +76,8 @@ export async function decideAccess(chats:Chats,req:Command) {
     const sql=chats.store.sql,row=assignment(chats.store,session.delegation!)!
     if (!row || !['active','blocked'].includes(row.state)) throw Error('Atribuição encerrada')
     if (req.action==='assignment.end') {
+      const blockers=conversationBlockers(chats.store,session)
+      if(blockers.length) throw Error('Não é possível encerrar a atribuição: '+blockers.join('; '))
       releaseAccess(chats,session)
       sql.prepare("UPDATE assignments SET state='cancelled' WHERE id=?").run(row.id)
     } else if (req.action==='assignment.promote') {

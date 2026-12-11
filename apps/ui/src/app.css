@@ -575,3 +575,7 @@ a.project-tag:hover { background: #26362d; }
 .past-timeline { display: grid; padding: 12px 0; border-top: 1px solid var(--line); }
 .past-timeline .timeline-row { position: static; }
 .history-scroll > .chat-start { margin: auto; }
+.session-buttons {display:flex;align-items:center}
+.session-buttons .nav-session {flex:1}
+.session-actions {padding:.25rem .75rem;flex:none}
+.session-actions summary {cursor:pointer}

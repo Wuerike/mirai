@@ -108,11 +108,11 @@ export class Deliveries {
         throw Error('Entrega incerta não pertence à conversa')
       if (request.payload.decision === 'received') this.changeHuman(row, 'delivered', request)
       else if (request.payload.decision === 'resend') {
-        const principal = this.store.sql.prepare("SELECT conversation FROM chat_sessions WHERE id=? AND role='principal' AND workspace=?")
+        const origin = this.store.sql.prepare("SELECT conversation FROM chat_sessions WHERE id=? AND role='independent' AND ended_at IS NULL AND workspace=?")
           .get(request.target.sessionId ?? '', request.target.workspaceId ?? '')
-        const approved = { ...request.target, conversationId: principal?.conversation }
-        if (!principal || !isDeepStrictEqual(approved, request.payload.destination ?? request.target))
-          throw Error('A conversa principal mudou. Confira o destino e autorize novamente.')
+        const approved = { ...request.target, conversationId: origin?.conversation }
+        if (!origin || !isDeepStrictEqual(approved, request.payload.destination ?? request.target))
+          throw Error('A conversa de origem mudou. Confira o destino e autorize novamente.')
         this.changeHuman(row,'queued',request,JSON.stringify(approved))
       }
       else throw Error('Decisão inválida')

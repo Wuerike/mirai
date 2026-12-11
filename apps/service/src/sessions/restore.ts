@@ -1,33 +1,47 @@
 import { randomUUID } from 'node:crypto'
-import { command, type Command, type Target } from '@mirai/contracts'
+import { type Command, type Target } from '@mirai/contracts'
 import type { Chats, ChatSession } from './delegate'
 import type { Store } from '../storage/database'
+import { conversationBlockers } from './lifecycle'
 
 export function initRestore(store:Store) {
-  store.sql.exec(`CREATE UNIQUE INDEX IF NOT EXISTS principal_per_workspace ON chat_sessions(workspace) WHERE role='principal';
+  store.transaction(()=>{
+    store.sql.exec(`DROP INDEX IF EXISTS principal_per_workspace;
+    UPDATE chat_sessions SET role='independent' WHERE role='principal';
     CREATE TABLE IF NOT EXISTS previous_conversations (conversation TEXT PRIMARY KEY,session_id TEXT NOT NULL REFERENCES chat_sessions(id),thread_id TEXT);
-    CREATE TABLE IF NOT EXISTS history_consent (conversation TEXT PRIMARY KEY, operation TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS navigation (singleton INTEGER PRIMARY KEY CHECK(singleton=1),session_id TEXT NOT NULL REFERENCES chat_sessions(id));`)
-}
-
-export function selectSession(chats:Chats, req:Command) {
-  return chats.store.once(req,()=>{
-    const session=chats.session(req.target)
-    chats.store.sql.prepare('INSERT OR REPLACE INTO navigation VALUES(1,?)').run(session.id)
-    chats.store.append(req,'navigation.selected',{time:Date.now()})
-    return {target:chats.target(session)}
+    CREATE TABLE IF NOT EXISTS history_consent (conversation TEXT PRIMARY KEY, operation TEXT NOT NULL);`)
+    if (!store.sql.prepare('PRAGMA table_info(chat_sessions)').all().some(c=>c.name==='ended_at'))
+      store.sql.exec('ALTER TABLE chat_sessions ADD COLUMN ended_at INTEGER')
+    const legacy = store.sql.prepare('PRAGMA table_info(navigation)').all().some(c=>c.name==='session_id')
+    if (legacy) store.sql.exec('ALTER TABLE navigation RENAME TO previous_navigation')
+    store.sql.exec(`CREATE TABLE IF NOT EXISTS navigation (singleton INTEGER PRIMARY KEY CHECK(singleton=1),workspace_id TEXT NOT NULL)`)
+    if (legacy) store.sql.exec(`INSERT INTO navigation SELECT 1,s.workspace FROM previous_navigation n JOIN chat_sessions s ON s.id=n.session_id;
+      DROP TABLE previous_navigation`)
   })
 }
 
-export function readNavigation(chats:Chats) {
-  const row=chats.store.sql.prepare('SELECT s.* FROM navigation JOIN chat_sessions s ON s.id=navigation.session_id').get() as unknown as ChatSession|undefined
-  return {target:row ? chats.target(row) : null}
+export function selectActivity(store:Store, req:Command) {
+  return store.once(req,()=>{
+    const {environmentId,workspaceId}=req.target
+    if (!store.sql.prepare('SELECT 1 FROM workspaces WHERE id=? AND ready=1').get(workspaceId ?? '')) throw Error('Atividade desconhecida')
+    const target={environmentId,workspaceId}
+    store.sql.prepare('INSERT OR REPLACE INTO navigation VALUES(1,?)').run(workspaceId!)
+    store.append({...req,target},'navigation.selected',{time:Date.now()})
+    return {target}
+  })
+}
+
+export function readNavigation(store:Store) {
+  const row=store.sql.prepare('SELECT workspace_id FROM navigation').get()
+  return {target:row ? {environmentId:store.environmentId,workspaceId:String(row.workspace_id)} : null}
 }
 
 export function archiveConversation(chats:Chats, req:Command) {
   return chats.store.once(req,()=>{
     const current=chats.session(req.target)
-    if (current.role!=='principal') throw Error('Selecione a conversa principal para reiniciar')
+    if (current.role!=='independent') throw Error('Selecione uma sessão independente para reiniciar')
+    const blockers=conversationBlockers(chats.store,current)
+    if(blockers.length) throw Error('Não é possível reiniciar: '+blockers.join('; '))
     const sql=chats.store.sql
     sql.prepare('INSERT INTO previous_conversations VALUES(?,?,?)').run(current.conversation,current.id,current.thread_id)
     const conversation=randomUUID()
@@ -42,8 +56,8 @@ export function archiveConversation(chats:Chats, req:Command) {
 export function allowHistory(chats:Chats,req:Command) {
   return chats.store.once(req,()=>{
     const session=chats.session(req.target)
-    if (session.role!=='principal' || !chats.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=?').get(session.id))
-      throw Error('Sem conversas anteriores nesta principal')
+    if (session.role!=='independent' || !chats.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=?').get(session.id))
+      throw Error('Sem conversas anteriores nesta sessão')
     chats.store.sql.prepare('INSERT OR REPLACE INTO history_consent VALUES(?,?)').run(session.conversation,req.operationId)
     chats.store.append(req,'history.allowed',{})
     return {allowed:true}
@@ -61,12 +75,4 @@ export function previousMessages(chats:Chats, session:ChatSession) {
     WHERE p.session_id=? AND (e.kind='chat.message' OR (e.kind='chat.item' AND json_extract(e.payload,'$.kind')='text'
       AND json_extract(e.payload,'$.streaming')=0 AND json_extract(e.payload,'$.parentId') IS NULL)) ORDER BY e.sequence`).all(session.id)
   return JSON.stringify(rows)
-}
-
-export async function restorePrincipals(chats:Chats) {
-  const rows=chats.store.sql.prepare("SELECT * FROM chat_sessions WHERE role='principal' AND workspace NOT IN (SELECT workspace_id FROM archived_workspaces)").all() as unknown as ChatSession[]
-  await Promise.all(rows.map(async row=>{
-    try { await chats.connect(row); chats.store.append(command('chat.resume',chats.target(row)),'provider.restored',{}) }
-    catch { /* connect persists the intervention in the affected session. */ }
-  }))
 }

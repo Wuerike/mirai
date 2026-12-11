@@ -9,6 +9,7 @@ import { rewoundParts } from './timeline'
 import { QueueCards } from './QueueCards'
 import { Composer } from './Composer'
 import { SessionDefaultsContext } from '../sessions/defaults'
+import { ResumeSession } from '../sessions/SessionActions'
 
 function ConnectionError({failure,error,busy,connected,reconnect}:{failure:string;error:string;busy:boolean;connected:boolean;reconnect:()=>void}) {
   const [copied,setCopied]=useState(false)
@@ -29,7 +30,8 @@ function ConnectionError({failure,error,busy,connected,reconnect}:{failure:strin
 }
 
 /** The session's chat: live timeline, queue and composer; archived sessions are read only. */
-export function Conversation({ session, connected, archived, previous, open }: { open:(item:WorkspaceTab)=>void; archived?:boolean; previous?:Event[]; session: Session; connected: boolean }) {
+export function Conversation({ session, connected, archived, previous, open, otherSessions }: { open:(item:WorkspaceTab)=>void; archived?:boolean; previous?:Event[]; session: Session; otherSessions:Session[]; connected: boolean }) {
+  const [resuming,setResuming]=useState(false)
   const [languages,setLanguages]=useState<string[]>([])
   useEffect(()=>{
     let active=true
@@ -78,7 +80,8 @@ export function Conversation({ session, connected, archived, previous, open }: {
     </details>}
     {!archived && <>
       <QueueCards session={session} connected={connected}/>
-      <Composer session={session} mode={modeLabels[session.accessMode]} connected={connected && !failure} available={available}/>
+      <Composer session={session} mode={modeLabels[session.accessMode]} connected={connected} available={available && !failure} onResume={()=>setResuming(true)}/>
+      {resuming && <ResumeSession sessions={otherSessions} close={()=>setResuming(false)} open={target=>open({kind:'session',target})}/>}
     </>}
   </section>
 }

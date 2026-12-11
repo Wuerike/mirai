@@ -42,7 +42,7 @@ export function assignmentEvent(chats:Chats,session:ChatSession) {
 export async function startAssignment(chats:Chats,req:Command) {
   const origin=chats.session(req.target)
   if (archived(chats.store,origin.workspace)) throw Error('Atividade arquivada')
-  if (origin.role!=='principal') throw Error('Destino de delegação inválido')
+  if (origin.role!=='independent') throw Error('Destino de delegação inválido')
   const {target}=chats.store.once(req,()=>{
     const ids=req.payload.worktreeIds ?? []
     if (!Array.isArray(ids) || !ids.every(id=>typeof id==='string') || new Set(ids).size!==ids.length) throw Error('Worktrees inválidas')
@@ -55,7 +55,9 @@ export async function startAssignment(chats:Chats,req:Command) {
     const title=textField(req.payload.title,'Título'),goal=textField(req.payload.instruction,'Instrução')
     const intent=req.payload.intent ?? 'read'
     if (intent!=='read' && intent!=='edit') throw Error('Intenção inválida')
-    const {target}=chats.createAdditional(req,trees[0]?.path ?? origin.cwd,title,origin)
+    const cwd=trees[0]?.path ?? chats.store.sql.prepare('SELECT path FROM workspaces WHERE id=? AND ready=1').get(origin.workspace)?.path
+    if(typeof cwd!=='string') throw Error('Diretório da atribuição indisponível')
+    const {target}=chats.createAdditional(req,cwd,title,origin)
     chats.store.sql.prepare('INSERT INTO assignments VALUES(?,?,?,?,?,?)').run(target.delegationId!,target.sessionId!,goal,intent,'active',JSON.stringify(trees))
     if (intent==='edit') requestEdit(chats,chats.session(target))
     assignmentEvent(chats,chats.session(target))

@@ -3,7 +3,7 @@ import { sessionAccessMode, type AccessMode, command, type DesktopApi, type Even
 
 declare global { interface Window { mirai?: DesktopApi } }
 export interface QueueItem { id: string; text: string; attachments: unknown[] }
-export interface Session { accessMode:AccessMode; assignment?:{goal:string;intent:string;state:string;names:string[]};conflict?:Event;authorization?:Event; key: string; target: Target; title: string; role: string; question?: Event;
+export interface Session { ended?:boolean; accessMode:AccessMode; assignment?:{goal:string;intent:string;state:string;names:string[];parentId:string};conflict?:Event;authorization?:Event; key: string; target: Target; title: string; role: string; question?: Event;
   /** Conversation events the timeline projects: chat.*, turn.* and queue.updated. */
   events: Event[]; queue: { items: QueueItem[]; paused: boolean }; pendingRequests: Event[]; running: boolean
   model?: string; context?: { used: number; window?: number }; status?: string; cwd?: string; previous?: boolean; historyAllowed?: boolean; failure?: string }
@@ -19,7 +19,7 @@ export function projectSessions(events: Event[]): Session[] {
       const previous = sessions.get(key)
       sessions.set(key, { key, target: event.target, title: String(event.payload.title ?? event.target.sessionId),
         accessMode:sessionAccessMode(event.payload.accessMode,event.payload.role==='additional'?'workspace-write':'read-only'),
-        cwd: String(event.payload.cwd ?? ''), role: String(event.payload.role ?? 'additional'), events: previous?.events ?? [],
+        cwd: String(event.payload.cwd ?? ''), role: event.payload.role==='principal'?'independent':String(event.payload.role ?? 'additional'), events: previous?.events ?? [],
         queue: previous?.queue ?? { items: [], paused: false }, pendingRequests: previous?.pendingRequests ?? [], running: previous?.running ?? false,
         model: typeof event.payload.model === 'string' ? event.payload.model : previous?.model, context: previous?.context })
     }
@@ -39,11 +39,14 @@ export function projectSessions(events: Event[]): Session[] {
       session.failure = undefined
     }
     if (event.target.conversationId !== session.target.conversationId) continue
+    if (event.kind==='session.renamed') session.title=String(event.payload.title)
+    if (event.kind==='session.ended' || event.kind==='session.resumed') session.ended=event.kind==='session.ended'
+    if (event.kind==='session.accessMode') session.accessMode=sessionAccessMode(event.payload.accessMode,session.accessMode)
     if (event.kind==='assignment.conflict') session.conflict=event
     if (event.kind==='assignment.authorized') session.authorization=event
     if (event.kind==='assignment.updated') {
       const p=event.payload
-      session.assignment={goal:String(p.goal),intent:String(p.intent),state:String(p.state),
+      session.assignment={goal:String(p.goal),intent:String(p.intent),state:String(p.state),parentId:String(p.parentId),
         names:Array.isArray(p.trees) ? p.trees.filter(isRecord).map(t=>String(t.name)) : []}
       if(p.state!=='blocked') session.conflict=undefined
     }

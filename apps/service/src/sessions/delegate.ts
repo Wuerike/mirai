@@ -11,6 +11,7 @@ import { lastRequest, Requests } from './requests'
 import { initAttachments, loadImages, readImages, saveImages, withoutImages } from './attachments'
 import { toolPolicy } from './permissions'
 import { fork, rewind } from './rewind'
+import { changeSession } from './lifecycle'
 import type { Store } from '../storage/database'
 
 import { allowHistory, archiveConversation, initRestore, previousMessages } from './restore'
@@ -21,14 +22,14 @@ import { archived, initArchive } from '../lifecycle/archive'
 export interface ChatSession {
   accessMode:AccessMode
   id: string; workspace: string; conversation: string; cwd: string; title: string
-  role: 'principal' | 'additional' | 'branch'; parent: string | null; delegation: string | null; thread_id: string | null; model?: string | null
+  role: 'independent' | 'additional' | 'branch'; parent: string | null; delegation: string | null; thread_id: string | null; model?: string | null; ended_at: number | null
 }
 export function textField(value: unknown, label: string): string {
   if (typeof value !== 'string' || !value.trim()) throw Error(label + ' inválido')
   return value
 }
 
-const historyTool = { type:'function',name:'mirai_history',description:'Read the previous conversations of this primary session after explicit permission in Mirai.',
+const historyTool = { type:'function',name:'mirai_history',description:'Read previous conversations of this session after explicit permission in Mirai.',
   inputSchema:{type:'object',properties:{},additionalProperties:false} }
 
 /** Bytes of a tool output kept in chat_outputs. */
@@ -37,7 +38,7 @@ const maxOutput = 1 << 20
 /** The names the person sees in the mode picker (apps/ui sessions/AccessModePicker.tsx). */
 const modeLabels: Record<AccessMode, string> = { 'read-only': 'Somente leitura', 'workspace-write': 'Editar na atividade', 'full-access': 'Acesso total (YOLO)' }
 
-const finishTool = { type: 'function', name: 'mirai_result', description: 'Complete this delegation and deliver its final result to the primary chat.',
+const finishTool = { type: 'function', name: 'mirai_result', description: 'Complete this delegation and deliver its final result to the session that assigned it.',
   inputSchema: { type: 'object', additionalProperties: false, required: ['result'], properties: { result: { type: 'string' } } } }
 
 export class Chats {
@@ -123,7 +124,7 @@ export class Chats {
     return { output: String(row.output), cut: row.cut === 1 }
   }
 
-  private async serial<T>(target: Target, run: () => Promise<T>, purpose='chat'): Promise<T> {
+  private async serial<T>(target: Target, run: () => Promise<T> | T, purpose='chat'): Promise<T> {
     const key = JSON.stringify([purpose,target.sessionId])
     const previous = this.locks.get(key) ?? Promise.resolve()
     const current = previous.then(run, run)
@@ -136,15 +137,35 @@ export class Chats {
       conversationId: session.conversation, ...(session.delegation ? { delegationId: session.delegation } : {}) }
   }
 
-  session(target: Target): ChatSession {
+  session(target: Target, includeEnded=false): ChatSession {
     const row = this.store.sql.prepare('SELECT * FROM chat_sessions WHERE id=?').get(target.sessionId ?? '') as unknown as ChatSession | undefined
     if (!row || target.environmentId !== this.store.environmentId || row.workspace !== target.workspaceId ||
       row.conversation !== target.conversationId || (target.delegationId ?? null) !== row.delegation) throw Error('Destino de conversa inválido')
+    if (!includeEnded && row.ended_at!==null) throw Error('Sessão encerrada')
     return row
   }
 
-  createPrincipal(request: Command, workspace: string, cwd: string) {
-    return this.create(request,cwd,'Principal',workspace)
+  createIndependent(request:Command) {
+    return this.store.once(request,()=>{
+      const workspace=textField(request.target.workspaceId,'Atividade')
+      const row=this.store.sql.prepare('SELECT path FROM workspaces WHERE id=? AND ready=1').get(workspace)
+      if(!row || archived(this.store,workspace))throw Error('Atividade indisponível')
+      const {worktreeId}=request.payload
+      const tree=worktreeId===undefined ? undefined : readyTrees(this,workspace).find(t=>t.id===worktreeId)
+      if(worktreeId!==undefined && !tree?.path)throw Error('Worktree indisponível nesta atividade')
+      const count=this.store.sql.prepare("SELECT COUNT(*) AS n FROM chat_sessions WHERE workspace=? AND role='independent'").get(workspace)!
+      return this.create(request,tree?.path ?? String(row.path),'Sessão '+(Number(count.n)+1),workspace)
+    })
+  }
+
+  changeSession(request:Command) {
+    return this.serial(request.target,()=>{
+      const result=changeSession(this,request)
+      // A retry after /resume must not close the reopened agent.
+      if(request.action==='session.end' && this.store.sql.prepare('SELECT ended_at FROM chat_sessions WHERE id=?').get(request.target.sessionId!)?.ended_at!=null)
+        this.disconnectSession(request.target.sessionId!)
+      return result
+    })
   }
 
   createAdditional(request:Command,cwd:string,title:string,parent:ChatSession) {
@@ -152,10 +173,11 @@ export class Chats {
   }
 
   private create(request: Command, cwd: string, title: string, workspace: string, parent?: ChatSession) {
-    const role: ChatSession['role'] = parent ? 'additional' : 'principal'
+    const role: ChatSession['role'] = parent ? 'additional' : 'independent'
     const accessMode = sessionAccessMode(request.payload.accessMode, parent?.accessMode ?? 'workspace-write')
     const session: ChatSession = { accessMode, id: randomUUID(), workspace, conversation: randomUUID(),
-      title, cwd, role, parent: parent?.id ?? null, delegation: parent ? request.operationId : null, thread_id: null }
+      title, cwd, role, parent: parent?.id ?? null, delegation: parent ? request.operationId : null, thread_id: null, ended_at:null }
+    if(parent && accessModes.indexOf(accessMode)>accessModes.indexOf(parent.accessMode)) throw Error('Limitado pelo modo da sessão de origem')
     this.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,role,parent,delegation,thread_id,accessMode) VALUES(?,?,?,?,?,?,?,?,?,?)')
       .run(session.id, session.workspace, session.conversation, cwd, title, session.role, session.parent, session.delegation, null, accessMode)
     const target = this.target(session)
@@ -165,6 +187,7 @@ export class Chats {
 
   /** The session's Claude process, opened on first use; `options` reopen its conversation at a point (rewind). */
   async connect(session: ChatSession, options: OpenOptions = {}): Promise<Claude> {
+    this.session(this.target(session))
     if (archived(this.store,session.workspace)) return Promise.reject(Error('Atividade arquivada'))
     const restricted=requiresMediatedTools(this,session)
     const current = this.connections.get(session.id)
@@ -195,7 +218,7 @@ export class Chats {
     // A branch has only mirai_file and the access instructions.
     const branch = session.role === 'branch'
     const roleInstructions = branch ? '' : session.parent ? 'Use mirai_file to inspect the assigned directory and perform authorized file edits. Use this chat for the delegated task. If you need the person to decide, call mirai_ask and end the turn until answered. Once the task is complete, call mirai_result with the final result exactly once.' :
-        'You are the primary chat. Whenever asked to delegate, call mirai_delegate. End that turn after dispatch. A later turn brings the result.' + (hasPrevious ? ' Start from this conversation and workspace files. Only use mirai_history to consult earlier conversations after explicit permission. Never retrieve history through shell, provider storage, or another session.' : '')
+        'Whenever asked to delegate, call mirai_delegate. End that turn after dispatch. A later turn brings the result back to this session.' + (hasPrevious ? ' Start from this conversation and workspace files. Only use mirai_history to consult earlier conversations after explicit permission. Never retrieve history through shell, provider storage, or another session.' : '')
     const connection = app.open(session.thread_id ?? undefined, branch ? [fileTool] : session.parent ? [finishTool,askTool,fileTool] : [fileTool,...assignmentTools,forwardTool,pendingTool,...(hasPrevious ? [historyTool] : [])],
       `${roleInstructions} ${accessInstructions}`.trim(), { ...session.model ? { model: session.model } : {}, ...options })
       .then(thread => {
@@ -262,7 +285,7 @@ export class Chats {
       if (status === 'completed') void this.drain(this.target(session)).catch(() => {})
       else pause(this.store, command('queue.pause', this.target(session)))
     }
-    if (event.kind === 'completed' && session.role === 'principal') void this.deliveries.flush(true, session.id)
+    if (event.kind === 'completed' && session.role === 'independent') void this.deliveries.flush(true, session.id)
     if (event.kind === 'compacted') this.store.append(req, 'thread.compacted', {})
     if (event.kind === 'tool') {
       const id = event.requestId
@@ -283,23 +306,24 @@ export class Chats {
     }
     if (event.tool==='mirai_file') return sessionFile(this,origin,args,event.callId)
     if (origin.parent && ['cancelled','declined'].includes(assignment(this.store,origin.delegation!)?.state ?? '')) throw Error('Atribuição encerrada')
+    if (origin.parent && event.tool==='mirai_ask' && assignment(this.store,origin.delegation!)?.state==='completed') throw Error('Atribuição concluída')
     if (origin.parent && event.tool==='mirai_ask' && event.callId) {
       recordQuestion(this.store,command('assignment.ask',this.target(origin)),event.callId,[{id:'answer',question:textField(args.question,'Pergunta')}])
       return 'Pergunta registrada. Encerre o turno e aguarde a resposta.'
     }
-    if (origin.role==='principal' && event.tool==='mirai_questions') return JSON.stringify(questionsFor(this,origin))
-    if (origin.role==='principal' && event.tool==='mirai_forward' && event.callId)
+    if (origin.role==='independent' && event.tool==='mirai_questions') return JSON.stringify(questionsFor(this,origin))
+    if (origin.role==='independent' && event.tool==='mirai_forward' && event.callId)
       return JSON.stringify(await forwardGuidance(this,command('assignment.forward',this.target(origin),args,event.callId)))
-    if (origin.role==='principal' && event.tool==='mirai_worktrees') return JSON.stringify(readyTrees(this,origin.workspace))
-    if (origin.role === 'principal' && event.tool === 'mirai_history') return previousMessages(this,origin)
+    if (origin.role==='independent' && event.tool==='mirai_worktrees') return JSON.stringify(readyTrees(this,origin.workspace))
+    if (origin.role === 'independent' && event.tool === 'mirai_history') return previousMessages(this,origin)
     if (origin.parent && event.tool === 'mirai_result') {
       const parent = this.store.sql.prepare('SELECT * FROM chat_sessions WHERE id=? AND workspace=?').get(origin.parent, origin.workspace) as unknown as ChatSession
-      if (!parent || parent.role !== 'principal' || Object.keys(args).some(k => k !== 'result')) throw Error('Destino do resultado inválido')
+      if (!parent || parent.ended_at!==null || parent.role !== 'independent' || Object.keys(args).some(k => k !== 'result')) throw Error('Destino do resultado inválido')
       this.deliveries.queue(this.target(origin), this.target(parent), textField(args.result, 'Resultado'),()=>completeAssignment(this,origin))
       void this.deliveries.flush()
-      return 'Resultado registrado para a principal.'
+      return 'Resultado registrado para a sessão de origem.'
     }
-    if (origin.role !== 'principal' || event.tool !== 'mirai_delegate' || !event.callId ||
+    if (origin.role !== 'independent' || event.tool !== 'mirai_delegate' || !event.callId ||
         Object.keys(args).some(key => !['title','instruction','intent','worktreeIds','accessMode'].includes(key))) throw Error('Destino de delegação inválido')
     const request = command('assignment.start',this.target(origin),args,event.callId)
     const {target} = await startAssignment(this,request)
@@ -314,6 +338,7 @@ export class Chats {
 
   send(request: Command): Promise<Data> {
     if (request.target.workspaceId && archived(this.store,request.target.workspaceId)) return Promise.reject(Error('Atividade arquivada'))
+    if (request.action==='chat.send' && String(request.payload.text).trim()==='/resume') return Promise.reject(Error('Escolha a sessão a retomar no Mirai'))
     if (request.action === 'chat.send' && ['/clear','/new'].includes(String(request.payload.text).trim())) {
       return this.serial(request.target,async () => {
         const result=archiveConversation(this,request)
@@ -335,6 +360,7 @@ export class Chats {
   /** Sends at once when the session is idle; while a turn runs, or others wait in the queue, the message joins the queue. */
   private async sendNow(sent: Command): Promise<Data> {
     const session = this.session(sent.target)
+    if(session.delegation && assignment(this.store,session.delegation)?.state==='completed') throw Error('Atribuição concluída')
     // Images go to disk and to Claude; the operation log and the events keep only their names.
     const images = readImages(sent.payload.images), request = withoutImages(sent, images)
     const text = images.length ? String(request.payload.text ?? '') : textField(request.payload.text, 'Mensagem'), composed = request.payload.composed === true
@@ -423,9 +449,9 @@ export class Chats {
   /** The `/` commands the session's Claude Code offers, plus Mirai's "/clear" and "/new" (both archive the conversation). */
   async commands(request: Command) {
     const app = await this.connect(this.session(request.target))
-    const own = [{ name: 'clear', description: 'Arquiva esta conversa e começa outra', argumentHint: '' },
-      { name: 'new', description: 'Começa uma conversa nova', argumentHint: '' }]
-    const offered = (await app.commands()).filter(c => !own.some(o => o.name === c.name))
+    const own = this.session(request.target).role==='independent' ? ['clear','new'].map(name=>({name,description:'Reiniciar contexto desta sessão',argumentHint:''})) : []
+    own.push({name:'resume',description:'Retomar uma sessão desta atividade',argumentHint:''})
+    const offered = (await app.commands()).filter(c => !['new','clear','resume'].includes(c.name))
       .map(({ name, description, argumentHint }) => ({ name, description, argumentHint }))
     return { commands: [...own, ...offered] }
   }
@@ -448,28 +474,32 @@ export class Chats {
 
   /**
    * `session.setAccessMode {accessMode}`: kept for the session, applied by its live Claude from the next tool call on
-   * (also inside the running turn), and told to Claude with the next message. An additional session stays within its principal's mode.
+   * (also inside the running turn), and told to Claude with the next message. Lowering a delegator's mode also caps its children.
    */
   async setAccessMode(request: Command) {
     const session = this.session(request.target), accessMode = accessModes.find(mode => mode === request.payload.accessMode)
     if (!accessMode) throw Error('Modo de acesso inválido')
     if (archived(this.store, session.workspace)) throw Error('Atividade arquivada')
-    let changed = false
+    const changed:ChatSession[]=[]
     const result = this.store.once(request, () => {
-      if (session.parent && accessModes.indexOf(accessMode) > accessModes.indexOf(this.accessMode(session.parent))) throw Error('Limitado pelo modo da principal')
-      changed = accessMode !== session.accessMode
-      if (changed) {
-        this.store.sql.prepare('UPDATE chat_sessions SET accessMode=? WHERE id=?').run(accessMode, session.id)
-        this.store.append(request, 'session.accessMode', { accessMode })
+      if (session.parent && accessModes.indexOf(accessMode) > accessModes.indexOf(this.accessMode(session.parent))) throw Error('Limitado pelo modo da sessão de origem')
+      if(accessMode!==session.accessMode)changed.push(session)
+      const children=this.store.sql.prepare('SELECT * FROM chat_sessions WHERE parent=?').all(session.id) as unknown as ChatSession[]
+      changed.push(...children.filter(s=>accessModes.indexOf(s.accessMode)>accessModes.indexOf(accessMode)))
+      for (const s of changed) {
+        this.store.sql.prepare('UPDATE chat_sessions SET accessMode=? WHERE id=?').run(accessMode, s.id)
+        this.store.append({...request,target:this.target(s)}, 'session.accessMode', { accessMode })
       }
       return { accessMode }
     })
-    const app = changed ? await this.connections.get(session.id)?.catch(() => undefined) : undefined
-    if (app) {
+    await Promise.all(changed.map(async s=>{
+      const app=await this.connections.get(s.id)?.catch(()=>undefined)
+      if(!app)return
+      const mode=this.accessMode(s.id)
       let mediated = true
-      try { mediated = requiresMediatedTools(this, { ...session, accessMode }) } catch {}
-      app.setAccess(accessMode, mediated, `Mirai: modo de acesso agora é ${modeLabels[accessMode]}`)
-    }
+      try { mediated = requiresMediatedTools(this, { ...s, accessMode:mode }) } catch {}
+      app.setAccess(mode, mediated, `Mirai: modo de acesso agora é ${modeLabels[mode]}`)
+    }))
     return result
   }
 
@@ -497,7 +527,7 @@ export class Chats {
     const connection=this.connections.get(id)
     this.connections.delete(id)
     this.requests.expire({ sessionId: id })
-    this.endTasks(id)
+    this.endTurns(id,'interrupted')
     if (connection) void connection.then(app=>app.close(),()=>{})
   }
 

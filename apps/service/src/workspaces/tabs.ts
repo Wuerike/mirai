@@ -2,29 +2,48 @@ import { isRecord, isTarget, tabKey, type Command, type TabStrip, type Workspace
 import type { Store } from '../storage/database'
 import { readyCheckout } from '../files/files'
 
-export function workspaceTabs(store:Store, request:Command) {
-  const workspace=request.target.workspaceId ?? ''
-  if(!store.sql.prepare('SELECT 1 FROM workspaces WHERE id=? AND ready=1').get(workspace)) throw Error('Atividade desconhecida')
+function readTabs(store:Store,workspace:string):TabStrip {
   store.sql.exec(`CREATE TABLE IF NOT EXISTS workspace_tabs (
     workspace_id TEXT PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE,
     revision INTEGER NOT NULL, tabs TEXT NOT NULL, selected TEXT)`)
-  const read=():TabStrip=>{
-    const row=store.sql.prepare('SELECT * FROM workspace_tabs WHERE workspace_id=?').get(workspace)
-    if(row) return {revision:Number(row.revision),tabs:JSON.parse(String(row.tabs)),selected:row.selected as string|null}
-    const main=store.sql.prepare("SELECT id FROM chat_sessions WHERE workspace=? AND role='principal'").get(workspace)
-    const tabs:WorkspaceTab[]=main ? [{kind:'session',target:{environmentId:store.environmentId,workspaceId:workspace,sessionId:String(main.id)}}] : []
-    return {revision:0,tabs,selected:tabs.length ? tabKey(tabs[0]) : null}
-  }
-  if(request.action==='tabs.read') return read()
+  const row=store.sql.prepare('SELECT * FROM workspace_tabs WHERE workspace_id=?').get(workspace)
+  if(row) return {revision:Number(row.revision),tabs:JSON.parse(String(row.tabs)),selected:row.selected as string|null}
+  // Old activities had an implicit first tab before the first tabs.save.
+  const legacy=store.sql.prepare(`SELECT json_extract(target,'$.sessionId') AS id FROM events WHERE kind='workspace.created'
+    AND json_extract(target,'$.workspaceId')=? LIMIT 1`).get(workspace)
+  const tabs:WorkspaceTab[]=legacy?.id ? [{kind:'session',target:{environmentId:store.environmentId,workspaceId:workspace,sessionId:String(legacy.id)}}] : []
+  return {revision:0,tabs,selected:tabs.length ? tabKey(tabs[0]) : null}
+}
+
+function saveTabs(store:Store, workspace:string, state:TabStrip) {
+  store.sql.prepare('INSERT OR REPLACE INTO workspace_tabs VALUES(?,?,?,?)')
+    .run(workspace,state.revision,JSON.stringify(state.tabs),state.selected)
+  return state
+}
+
+/** Part of the same transaction that ends the session. In-flight tab saves must see the revision change. */
+export function removeSessionTab(store:Store, workspace:string, id:string) {
+  const state=readTabs(store,workspace)
+  const index=state.tabs.findIndex(tab=>tab.kind==='session' && tab.target.sessionId===id)
+  if(index<0)return
+  const tabs=state.tabs.filter((_,i)=>i!==index), neighbor=tabs[index] ?? tabs[index-1]
+  const selected=state.selected===tabKey(state.tabs[index]) ? neighbor ? tabKey(neighbor) : null : state.selected
+  saveTabs(store,workspace,{tabs,selected,revision:state.revision+1})
+}
+
+export function workspaceTabs(store:Store, request:Command) {
+  const workspace=request.target.workspaceId ?? ''
+  if(!store.sql.prepare('SELECT 1 FROM workspaces WHERE id=? AND ready=1').get(workspace)) throw Error('Atividade desconhecida')
+  if(request.action==='tabs.read') return readTabs(store,workspace)
   return store.once(request,()=>{
-    const current=read(), {revision,tabs,selected}=request.payload
+    const current=readTabs(store,workspace), {revision,tabs,selected}=request.payload
     if(revision!==current.revision) throw Error('A revisão das abas mudou')
     if(!Array.isArray(tabs)) throw Error('Abas inválidas')
     for(const tab of tabs) {
       if(!isRecord(tab) || !isTarget(tab.target) || tab.target.workspaceId!==workspace || tab.target.environmentId!==store.environmentId)
         throw Error('Aba de outra atividade')
       if(tab.kind==='session') {
-        if(!store.sql.prepare('SELECT 1 FROM chat_sessions WHERE workspace=? AND id=?').get(workspace,tab.target.sessionId ?? '')) throw Error('Sessão desconhecida')
+        if(!store.sql.prepare('SELECT 1 FROM chat_sessions WHERE workspace=? AND id=? AND ended_at IS NULL').get(workspace,tab.target.sessionId ?? '')) throw Error('Sessão indisponível')
       } else {
         if(tab.kind==='file') {
           if(typeof tab.path!=='string' || /[\\\0]/.test(tab.path) || tab.path.split('/').some(part=>!part || part==='.' || part==='..' || part.toLowerCase()==='.git')) throw Error('Caminho de aba inválido')
@@ -37,9 +56,6 @@ export function workspaceTabs(store:Store, request:Command) {
     }
     const keys=tabs.map(tabKey)
     if(new Set(keys).size!==keys.length || (keys.length ? !keys.includes(String(selected)) : selected!==null)) throw Error('Seleção de abas inválida')
-    store.sql.prepare(`INSERT INTO workspace_tabs VALUES(?,?,?,?) ON CONFLICT(workspace_id)
-      DO UPDATE SET revision=excluded.revision,tabs=excluded.tabs,selected=excluded.selected`)
-      .run(workspace,current.revision+1,JSON.stringify(tabs),selected as string|null)
-    return {tabs,selected,revision:current.revision+1}
+    return saveTabs(store,workspace,{tabs,selected:selected as string|null,revision:current.revision+1})
   })
 }

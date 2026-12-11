@@ -72,7 +72,7 @@ function ModelPicker({ session, disabled }: { session: Session; disabled: boolea
  * The message field: Enter sends, Shift+Enter breaks the line, the draft survives per conversation.
  * While a turn runs and the field is empty, "Parar" takes the place of "Enviar".
  */
-export function Composer({ session, mode, connected, available }: { session: Session; mode: string; connected: boolean; available: boolean }) {
+export function Composer({ session, mode, connected, available, onResume }: { session: Session; mode: string; connected: boolean; available: boolean; onResume:()=>void }) {
   const conversation = session.target.conversationId ?? session.key
   const [draft, setDraft] = useState(() => localStorage.getItem(draftKey(conversation)) ?? '')
   const [error, setError] = useState('')
@@ -103,6 +103,7 @@ export function Composer({ session, mode, connected, available }: { session: Ses
     if (draft) el.style.height = `${el.scrollHeight}px`
   }, [draft])
   const text = draft.trim()
+  const resume=text==='/resume'
   const stopping = session.running && !text && !images.length
 
   function attach(files: File[]) {
@@ -127,6 +128,7 @@ export function Composer({ session, mode, connected, available }: { session: Ses
 
   async function send(event?: FormEvent) {
     event?.preventDefault()
+    if(resume && connected){setDraft('');onResume();return}
     if ((!text && !images.length) || !connected || !available) return
     const sent = images
     setError(''); setRefused([]); setDraft(''); setImages([])
@@ -164,7 +166,7 @@ export function Composer({ session, mode, connected, available }: { session: Ses
       {session.context && <ContextRing context={session.context}/>}
       {stopping ? <button type="button" className="composer-stop" aria-label="Parar" title="Parar" disabled={!connected} onClick={() => void stop()}><span/></button>
         : <button type="submit" className="composer-send" aria-label="Enviar" title="Enviar"
-          disabled={!connected || !available || (!text && !images.length)}><Icon name="send"/></button>}
+           disabled={!connected || (!available && !resume) || (!text && !images.length)}><Icon name="send"/></button>}
     </div>
   </form>
 }

@@ -26,7 +26,7 @@ export async function createBranch(chats: Chats, request: Command, branch: Branc
   const messages = (await sdk.getSessionMessages(branch.thread, { dir: branch.cwd })).filter(m => !local(m))
   return chats.store.once(request, () => {
     const { workspace, cwd, title, accessMode, thread } = branch
-    const session: ChatSession = { accessMode, id: randomUUID(), workspace, conversation: randomUUID(), title, cwd, role: 'branch', parent: null, delegation: null, thread_id: thread }
+    const session: ChatSession = { accessMode, id: randomUUID(), workspace, conversation: randomUUID(), title, cwd, role: 'branch', parent: null, delegation: null, thread_id: thread, ended_at:null }
     chats.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,role,parent,delegation,thread_id,accessMode) VALUES(?,?,?,?,?,?,?,?,?,?)')
       .run(session.id, workspace, session.conversation, cwd, title, 'branch', null, null, thread, accessMode)
     const target = chats.target(session), req = { ...request, target }

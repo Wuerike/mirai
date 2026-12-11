@@ -16,7 +16,7 @@ import { activityFolder, workspaceRoot } from './workspaces/folder'
 
 import { createWorkspace, renameWorkspace, listWorkspaces } from './workspaces/create'
 
-import { selectSession, readNavigation } from './sessions/restore'
+import { selectActivity, readNavigation } from './sessions/restore'
 
 import { addProjects, retryPreparation, listWorkspaceProjects } from './worktrees/prepare'
 
@@ -100,7 +100,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'tabs.read':
     case 'tabs.save': return workspaceTabs(store, request)
     case 'workspace.rename': return renameWorkspace(store,request)
-    case 'workspace.create': return createWorkspace(chatsFor(store),request)
+    case 'workspace.create': return createWorkspace(store,request)
     case 'workspace.list': return listWorkspaces(store)
     case 'workspace.preview': {
       if (typeof request.payload.title !== 'string') throw Error('Título inválido')
@@ -116,8 +116,12 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'project.save': return saveProject(store, request)
     case 'project.remove': return removeProject(store, request)
     case 'delivery.decide': return chatsFor(store).deliveries.decide(request)
-    case 'navigation.select': return selectSession(chatsFor(store),request)
-    case 'navigation.read': return readNavigation(chatsFor(store))
+    case 'navigation.select': return selectActivity(chatsFor(store).store,request)
+    case 'navigation.read': return readNavigation(chatsFor(store).store)
+    case 'session.create': return chatsFor(store).createIndependent(request)
+    case 'session.rename':
+    case 'session.end':
+    case 'session.resume': return chatsFor(store).changeSession(request)
     case 'chat.allowHistory': return chatsFor(store).allowHistory(request)
     case 'chat.reconnect': return chatsFor(store).reconnect(request.target)
     case 'chat.output': return chatsFor(store).output(request)
