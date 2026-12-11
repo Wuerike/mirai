@@ -20,7 +20,7 @@ const readTools = ['Read', 'Glob', 'Grep']
 export type ClaudeTransport = {query:typeof query;getSessionMessages:typeof getSessionMessages;getSessionInfo:typeof getSessionInfo}
 export class Claude {
   private thread=''
-  private active?: {id:string; ids:Set<string>; accepted:()=>void; reject:(err:Error)=>void;finished:Promise<void>;finish:()=>void}
+  private active?: {id:string; ids:Set<string>; accepted:()=>void; reject:(err:Error)=>void}
   private stream=new PassThrough({objectMode:true})
   private process?: Query
   private closed=false
@@ -101,7 +101,6 @@ export class Claude {
         if(event.type==='result') {
           this.active=undefined
           clearInterval(this.ticker)
-          turn.finish()
           if(event.is_error) turn.reject(Error('Falha no turno Claude: '+event.subtype))
           else turn.accepted()
         }
@@ -130,11 +129,9 @@ export class Claude {
       this.stream.write(message)
       return this.active.id
     }
-    let finish!:()=>void
-    const finished=new Promise<void>(resolve=>{finish=resolve})
     return new Promise((resolve,reject)=>{
       let acknowledged=false
-      this.active={id,ids:new Set([id]),reject,finished,finish,accepted:()=>{
+      this.active={id,ids:new Set([id]),reject,accepted:()=>{
         if(acknowledged) return
         acknowledged=true
         this.emit({kind:'started',threadId:thread,turnId:id,at:Date.now()})
@@ -145,8 +142,7 @@ export class Claude {
       this.stream.write(message)
     })
   }
-  /** Resolves when no turn is running. */
-  async idle() { while(this.active && !this.closed) await this.active.finished }
+  get running() { return !!this.active }
   private live() {
     if(this.closed || !this.process) throw Error('Sessão Claude indisponível')
     return this.process
@@ -177,7 +173,6 @@ export class Claude {
     this.closed=true
     clearInterval(this.ticker)
     this.active?.reject(Error('Conexão Claude encerrada'))
-    this.active?.finish()
     for(const id of this.callbacks.keys()) this.toolResult(id,'Conexão encerrada',false)
     this.stream.end()
     this.process?.close()

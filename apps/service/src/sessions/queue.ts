@@ -24,16 +24,14 @@ function publish(store: Store, request: Pick<Command, 'operationId' | 'target'>)
   store.append(request, 'queue.updated', { items: items.map(({ id, text }) => ({ id, text, attachments: [] })), paused: items.some(i => i.paused) })
 }
 
-/** Puts a message behind the others; the same operation enqueues once. A paused queue stays paused. */
+/** Puts a message behind the others, inside the caller's operation so a repeated send enqueues once. A paused queue stays paused. */
 export function enqueue(store: Store, request: Command, text: string, composed: boolean): Data {
-  return store.once(request, () => {
-    const items = queued(store, request.target)
-    const position = Number(store.sql.prepare('SELECT COALESCE(MAX(position),0)+1 AS next FROM chat_queue WHERE session=?').get(request.target.sessionId ?? '')?.next)
-    store.sql.prepare('INSERT INTO chat_queue VALUES(?,?,?,?,?,?,?,?,?)').run(randomUUID(), request.target.sessionId ?? '', request.target.conversationId ?? '',
-      request.operationId, text, '[]', Number(composed), position, Number(items.some(i => i.paused)))
-    publish(store, request)
-    return { accepted: true, queued: true }
-  })
+  const items = queued(store, request.target)
+  const position = Number(store.sql.prepare('SELECT COALESCE(MAX(position),0)+1 AS next FROM chat_queue WHERE session=?').get(request.target.sessionId ?? '')?.next)
+  store.sql.prepare('INSERT INTO chat_queue VALUES(?,?,?,?,?,?,?,?,?)').run(randomUUID(), request.target.sessionId ?? '', request.target.conversationId ?? '',
+    request.operationId, text, '[]', Number(composed), position, Number(items.some(i => i.paused)))
+  publish(store, request)
+  return { accepted: true, queued: true }
 }
 
 export function remove(store: Store, request: Command): Data {

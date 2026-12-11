@@ -5,6 +5,7 @@ import { askTool, forwardTool, pendingTool, questionsFor, initQuestions, recordQ
 import { assignment, assignmentTools, completeAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
 import { Claude, type ClaudeTransport, type ProviderEvent } from '../providers/claude'
 import { Deliveries } from './delivery'
+import { enqueue, initQueue, next, pause, queued, remove, resume, type Queued } from './queue'
 import type { Store } from '../storage/database'
 
 import { allowHistory, archiveConversation, initRestore, previousMessages } from './restore'
@@ -49,25 +50,33 @@ export class Chats {
     initAssignments(store)
     initAccess(store)
     initRestore(store)
+    initQueue(store)
     this.deliveries = new Deliveries(store, (target, action) => this.serial(target, async () => {
       const session = this.session(target)
       const app = await this.connect(session)
       const thread = this.session(target).thread_id!
       return action({ history: () => app.history(thread), send: (text, opts) => app.send(thread, { text }, opts) })
     }))
-    this.recoverTurns()
+    this.endTurns()
+    // The turn a queue waited on ended with the service.
+    for (const row of store.sql.prepare('SELECT DISTINCT s.* FROM chat_queue q JOIN chat_sessions s ON s.id=q.session AND s.conversation=q.conversation WHERE q.paused=0').all())
+      pause(store, command('queue.recover', this.target(row as unknown as ChatSession)))
   }
 
-  /** A turn left open by a stopped service ends interrupted, and its tools without a result end unfinished. */
-  private recoverTurns() {
-    const sql = this.store.sql, now = Date.now()
+  /**
+   * A turn left open ends interrupted: on start for a stopped service (its tools without a result end unfinished),
+   * or for one session whose Claude process was lost (they end interrupted).
+   */
+  private endTurns(sessionId?: string, toolState: 'unfinished' | 'interrupted' = 'unfinished') {
+    const sql = this.store.sql, now = Date.now(), scope = sessionId ?? null
     const running = sql.prepare(`SELECT target,payload FROM events WHERE sequence IN (SELECT MAX(sequence) FROM events
-      WHERE kind='chat.item' GROUP BY json_extract(payload,'$.itemId')) AND json_extract(payload,'$.state')='running'`).all()
+      WHERE kind='chat.item' AND (? IS NULL OR json_extract(target,'$.sessionId')=?) GROUP BY json_extract(payload,'$.itemId'))
+      AND json_extract(payload,'$.state')='running'`).all(scope, scope)
     for (const row of running) this.store.append(command('chat.recover', JSON.parse(String(row.target))), 'chat.item',
-      { ...JSON.parse(String(row.payload)), state: 'unfinished' })
-    const open = sql.prepare(`SELECT target,payload FROM events s WHERE kind='turn.started' AND NOT EXISTS (SELECT 1 FROM events c
-      WHERE c.kind='turn.completed' AND json_extract(c.target,'$.sessionId')=json_extract(s.target,'$.sessionId')
-      AND json_extract(c.target,'$.turnId')=json_extract(s.target,'$.turnId'))`).all()
+      { ...JSON.parse(String(row.payload)), state: toolState })
+    const open = sql.prepare(`SELECT target,payload FROM events s WHERE kind='turn.started' AND (? IS NULL OR json_extract(target,'$.sessionId')=?)
+      AND NOT EXISTS (SELECT 1 FROM events c WHERE c.kind='turn.completed' AND json_extract(c.target,'$.sessionId')=json_extract(s.target,'$.sessionId')
+      AND json_extract(c.target,'$.turnId')=json_extract(s.target,'$.turnId'))`).all(scope, scope)
     for (const row of open) {
       const at = Number(JSON.parse(String(row.payload)).at)
       this.store.append(command('turn.recover', JSON.parse(String(row.target))), 'turn.completed',
@@ -134,6 +143,8 @@ export class Chats {
       if (this.connections.get(session.id) !== connection) return
       if (event.kind === 'disconnected') {
         this.connections.delete(session.id)
+        this.endTurns(session.id, 'interrupted')
+        pause(this.store, command('queue.pause', target))
         this.store.append(command('provider.disconnect', target), 'provider.disconnected', { text: event.text })
         if (opened) {
           this.store.append(command('provider.reconnect',target),'provider.reconnecting',{})
@@ -194,6 +205,9 @@ export class Chats {
     if (event.kind === 'completed') {
       const { status, at, durationMs, usage, contextWindow, resetsAt, lastAssistantUuid, text } = event
       this.store.append(req, 'turn.completed', { status, at, durationMs, usage, contextWindow, resetsAt, lastAssistantUuid, text })
+      // A completed turn sends the next queued message; an interrupted or failed one holds the queue.
+      if (status === 'completed') void this.drain(this.target(session)).catch(() => {})
+      else pause(this.store, command('queue.pause', this.target(session)))
     }
     if (event.kind === 'completed' && session.role === 'principal') void this.deliveries.flush(true, session.id)
     if (event.kind === 'compacted') this.store.append(req, 'thread.compacted', {})
@@ -263,31 +277,95 @@ export class Chats {
     return this.serial(request.target, () => this.sendNow(request))
   }
 
+  /** Sends at once when the session is idle; while a turn runs, or others wait in the queue, the message joins the queue. */
   private async sendNow(request: Command): Promise<Data> {
     const session = this.session(request.target)
-    const text = textField(request.payload.text, 'Mensagem')
+    const text = textField(request.payload.text, 'Mensagem'), composed = request.payload.composed === true
     const app = await this.connect(session)
     requiresMediatedTools(this,session)
     const question = pendingQuestion(this.store,session.conversation)
+    const waiting = app.running || queued(this.store, request.target).some(item => !item.paused)
     let fresh = false
     const intent = this.store.once(request, () => {
       if (request.action==='chat.answer' && (!question || request.payload.requestId!==question.requestId))
         throw Error('Esta pergunta já foi encerrada. Confira a conversa antes de enviar outra mensagem.')
       fresh = true
+      if (waiting) return enqueue(this.store, request, text, composed)
       this.store.append(request, 'chat.message', { role: 'user', text })
       return { accepted: true }
     })
     if (!fresh) return intent
+    if (waiting) {
+      if (question && question.requestId !== undefined) resolveQuestion(this.store,request,question.requestId)
+      if (!app.running) void this.drain(request.target).catch(() => {})
+      return intent
+    }
     try {
-      // The queue (T14) will decide when to send; until then a message waits for the running turn.
-      await app.idle()
-      await app.send(session.thread_id ?? this.session(request.target).thread_id!, { text }, { composed: request.payload.composed === true })
+      await app.send(session.thread_id ?? this.session(request.target).thread_id!, { text }, { composed })
       if (question && question.requestId !== undefined) resolveQuestion(this.store,request,question.requestId)
     } catch (error) {
       this.store.append(request, 'chat.failed', { text: String(error) })
       throw error
     }
     return intent
+  }
+
+  /** Records a queued message and sends it: a new turn, or with `steer` into the running one. */
+  private async deliver(session: ChatSession, app: Claude, item: Queued, steer = false) {
+    const request = command('chat.send', this.target(session), {}, item.operation)
+    this.store.append(request, 'chat.message', { role: 'user', text: item.text, ...(steer ? { steer: true } : {}) })
+    try {
+      await app.send(session.thread_id ?? this.session(request.target).thread_id!, { text: item.text }, { composed: item.composed, ...(steer ? { priority: 'now' as const } : {}) })
+    } catch (error) {
+      this.store.append(request, 'chat.failed', { text: String(error) })
+      throw error
+    }
+  }
+
+  /** Sends the first queued message when no turn runs and the queue is not paused. */
+  private drain(target: Target) {
+    return this.serial(target, async () => {
+      const session = this.session(target)
+      if (!queued(this.store, target).length) return
+      const app = await this.connect(session)
+      if (app.running) return
+      const item = next(this.store, command('queue.next', this.target(session)))
+      if (item) await this.deliver(session, app, item)
+    })
+  }
+
+  /** `chat.queue.remove`, `chat.queue.resume` and `chat.queue.sendNow` ("Enviar agora": into the running turn, or as a new one). */
+  queue(request: Command): Promise<Data> | Data {
+    this.session(request.target)
+    if (request.action === 'chat.queue.remove') return remove(this.store, request)
+    if (request.action === 'chat.queue.resume') {
+      const result = resume(this.store, request)
+      void this.drain(request.target).catch(() => {})
+      return result
+    }
+    return this.serial(request.target, async () => {
+      const session = this.session(request.target)
+      const app = await this.connect(session)
+      let item: Queued | undefined, steer = false
+      const result = this.store.once(request, () => {
+        item = next(this.store, request, String(request.payload.id))
+        if (!item) throw Error('Esta mensagem não está mais na fila')
+        steer = app.running
+        return { sent: true }
+      })
+      if (item) await this.deliver(session, app, item, steer)
+      return result
+    })
+  }
+
+  /** Interrupts the running turn without ending the session. */
+  async stop(request: Command) {
+    const session = this.session(request.target)
+    let fresh = false
+    const result = this.store.once(request, () => { fresh = true; return { stopped: true } })
+    const app = fresh ? await this.connections.get(session.id)?.catch(() => undefined) : undefined
+    if (app?.running) await app.interrupt()
+    return result
   }
 
   disconnectSession(id:string) {
