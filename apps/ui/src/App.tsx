@@ -5,6 +5,7 @@ import { projectSessions, sessionKey, useEnvironments } from './navigation'
 import { DeliveryReview } from './chat/DeliveryReview'
 import { Conversation } from './chat/Conversation'
 import { SubagentView } from './chat/SubagentView'
+import { SubagentsPanel } from './chat/SubagentsPanel'
 import { Home } from './Home'
 import { command, tabKey, type WorkspaceTab, type Event, type Target } from '@mirai/contracts'
 import { ProjectAdd, ProjectDetail, ProjectList, useCatalog } from './projects/Catalog'
@@ -235,6 +236,8 @@ export function App() {
         <WorkspaceProjects key={sessionKey(activity.target)} activity={activity} onOpen={openTab} onChat={navigate}
           revision={currentEnv?.events.findLast(e=>e.target.workspaceId===activity.id && e.kind.startsWith('worktree.'))?.sequence ?? 0}/>
         <Terminals key={'terminals-'+sessionKey(activity.target)} target={activity.target} open={openTab} close={key=>void update(activity.target,{close:key})}/>
+        <SubagentsPanel key={'subagents-'+sessionKey(activity.target)} workspaceId={activity.id} sessions={visibleSessions} open={openTab}
+          events={environments.find(e=>e.id===activity.target.environmentId)?.events ?? []}/>
         <ArchivePanel key={'archive-'+sessionKey(activity.target)} activity={activity}
           revision={currentEnv?.events.findLast(e=>e.target.workspaceId===activity.id && e.kind==='memory.updated')?.sequence ?? 0}/>
       </div>
