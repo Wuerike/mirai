@@ -7,7 +7,7 @@ interface Editing { id: string; text: string; error: string; busy: boolean }
 
 /**
  * Messages waiting for the next turn, above the composer: a "<N> na fila" header that folds the list, one line per
- * message, three lines visible and the rest scrolled. Editing opens the whole text in place.
+ * message, three lines visible and the rest scrolled. Editing opens the whole text in place, in the room of the three lines.
  */
 export function QueueCards({ session, connected }: { session: Session; connected: boolean }) {
   const [error, setError] = useState('')
@@ -43,7 +43,7 @@ export function QueueCards({ session, connected }: { session: Session; connected
     void save()
   }
   const editor = (editing: Editing) => <li key={editing.id} className="queue-row editing">
-    <textarea aria-label="Editar mensagem da fila" ref={focus} rows={Math.min(8, editing.text.split('\n').length)} value={editing.text}
+    <textarea aria-label="Editar mensagem da fila" ref={focus} value={editing.text}
       onChange={e => setEditing({ ...editing, text: e.target.value, error: '' })} onKeyDown={keyDown}/>
     {(editing.error || gone) && <p className="composer-error" role="alert">{editing.error || 'Esta mensagem já foi enviada'}</p>}
     <span className="queue-edit-actions">
