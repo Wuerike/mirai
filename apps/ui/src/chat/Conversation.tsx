@@ -8,6 +8,7 @@ import { PastTimeline, Timeline, type MarkdownActions } from './Timeline'
 import { rewoundParts } from './timeline'
 import { QueueCards } from './QueueCards'
 import { SubagentStrip } from './SubagentStrip'
+import { subagentTab } from './subagents'
 import { PendingDock } from './PendingDock'
 import { Composer } from './Composer'
 import { SessionDefaultsContext } from '../sessions/defaults'
@@ -79,7 +80,7 @@ export function Conversation({ session, connected, archived, previous, open, lim
       {rewound.map((events,i)=><PastTimeline key={`rewound:${events[0]?.sequence ?? i}`} events={events} cwd={cwd} target={session.target} markdown={markdown} toolCalls={toolCalls}/>)}
     </details>}
     {!archived && <>
-      <SubagentStrip session={session}/>
+      <SubagentStrip session={session} open={task=>{ const tab=subagentTab(task); if(tab) open(tab) }}/>
       <QueueCards session={session} connected={connected}/>
       <PendingDock session={session}/>
       <Composer session={session} limit={limit} connected={connected && !failure} available={available}/>

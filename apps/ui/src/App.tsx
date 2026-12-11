@@ -4,6 +4,7 @@ import { type CSSProperties, useEffect, useMemo, useState } from 'react'
 import { projectSessions, sessionKey, useEnvironments } from './navigation'
 import { DeliveryReview } from './chat/DeliveryReview'
 import { Conversation } from './chat/Conversation'
+import { SubagentView } from './chat/SubagentView'
 import { Home } from './Home'
 import { command, tabKey, type WorkspaceTab, type Event, type Target } from '@mirai/contracts'
 import { ProjectAdd, ProjectDetail, ProjectList, useCatalog } from './projects/Catalog'
@@ -193,7 +194,7 @@ export function App() {
       </nav>
       {exploring && <button type="button" className="explorer-toggle" aria-expanded={explorerVisible} aria-controls="workspace-explorer" onClick={toggleExplorer}><Icon name="panel"/>Explorador</button>}
     </header>
-    <main id="workspace-main" inert={compact && !!drawer} className={showChat ? 'chat-view' : undefined}>
+    <main id="workspace-main" inert={compact && !!drawer} className={showChat || activeDocument?.kind==='subagent' ? 'chat-view' : undefined}>
       {scope && strip && !panel && browsing && <WorkspaceTabs key={scopeId} target={scope} strip={strip}
         sessions={visibleSessions} open={openTab} close={id=>void update(scope,{close:id})}/>}
       {environments.filter(env=>env.error).map(env=><p key={env.id} role="status">{env.error}</p>)}
@@ -209,7 +210,8 @@ export function App() {
       panel && chosen ? <WorkspaceForm environmentId={chosen.id} onOpen={navigate}/> : archiveEmpty ? <section className="empty-state">
         <div className="empty-intro"><Icon name="archive"/><h2>Arquivo</h2>
           <p className="field-hint">{archived.length ? 'Escolha uma atividade arquivada na barra lateral para rever as conversas.' : 'Atividades arquivadas aparecem aqui até serem excluídas.'}</p></div>
-      </section> : activeDocument ? (activeDocument.kind === 'file' ? <FileView key={JSON.stringify(activeDocument)} file={activeDocument}/> : activeDocument.kind === 'subagent' ? null :
+      </section> : activeDocument ? (activeDocument.kind === 'file' ? <FileView key={JSON.stringify(activeDocument)} file={activeDocument}/> : activeDocument.kind === 'subagent' ? <SubagentView key={tabKey(activeDocument)} tab={activeDocument} open={openTab}
+          events={environments.find(e=>e.id===activeDocument.target.environmentId)?.events ?? []} session={sessions.find(s=>s.key===sessionKey(activeDocument.target))}/> :
         <Tools key={JSON.stringify(activeDocument)} item={activeDocument} onChat={target=>navigate(target)}/>) : noTab ? null : current ? <>
         {currentEnv?.connected === false && <p role="status">Serviço desconectado</p>}
         {current.assignment && <AssignmentPanel archived={activity?.archived} key={current.key} session={current} onOpen={navigate}/>}
