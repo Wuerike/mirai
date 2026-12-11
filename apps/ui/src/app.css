@@ -310,8 +310,7 @@ legend { color: var(--muted); padding: 0 5px; font-size: 12px; }
 
 .home { min-height: 100%; display: grid; align-content: center; justify-items: center; gap: 14px; padding: 48px 24px; text-align: center; }
 .home-mark { width: 52px; height: 48px; }
-.home h2 { font-size: 34px; line-height: 1.1; letter-spacing: -.045em; font-weight: 640; }
-.home p { max-width: 440px; color: var(--muted); }
+.home h2 { display: flex; align-items: center; gap: 12px; font-size: 34px; line-height: 1.1; letter-spacing: -.045em; font-weight: 640; }
 .home-actions { display: grid; grid-template-columns: minmax(0,260px); gap: 10px; margin-top: 10px; }
 .home-primary { background: var(--accent); border-color: transparent; color: #16241c; font-weight: 600; }
 .home-primary:hover:not(:disabled) { background: #c0e7d0; }
