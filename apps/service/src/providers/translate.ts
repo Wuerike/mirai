@@ -140,7 +140,9 @@ export function createTranslator(_cwd: string) {
       if (!tool) return { kind: 'item', item: { itemId: `orphan:${block.tool_use_id}`, kind: 'orphan', output: full.slice(0, outputHead), at: Date.now() } }
       const failed = block.is_error === true
       const exit = tool.name === 'Bash' ? (failed ? Number(/^(?:Error: )?Exit code (\d+)/.exec(full)?.[1]) : 0) : Number.NaN
-      const item: ToolItem = { ...tool, state: extra?.interrupted === true ? 'interrupted' : failed ? 'failed' : 'completed',
+      // The CLI answers a call cut by an interrupt with this rejection.
+      const interrupted = extra?.interrupted === true || (failed && full.startsWith("The user doesn't want to proceed with this tool use"))
+      const item: ToolItem = { ...tool, state: interrupted ? 'interrupted' : failed ? 'failed' : 'completed',
         output: full.slice(0, outputHead), outputBytes: Buffer.byteLength(full), truncated: full.length > outputHead,
         ...(Number.isFinite(exit) ? { exitCode: exit } : {}), ...(extra?.structuredPatch !== undefined ? { patch: extra.structuredPatch } : {}) }
       tools.set(tool.itemId, item)
@@ -163,7 +165,7 @@ export function createTranslator(_cwd: string) {
     const status = terminalStatus(m)
     const out = status === 'completed' ? end('unfinished') : end('interrupted')
     const window = model ? m.modelUsage[model]?.contextWindow : undefined
-    const text = status === 'completed' ? undefined : m.subtype === 'success' ? m.result : m.errors.join('\n') || m.subtype
+    const text = status !== 'failed' ? undefined : m.subtype === 'success' ? m.result : m.errors.join('\n') || m.subtype
     out.push({ kind: 'completed', status, at: Date.now(), durationMs: m.duration_ms,
       usage: { inputTokens: m.usage.input_tokens + m.usage.cache_read_input_tokens + m.usage.cache_creation_input_tokens,
         outputTokens: m.usage.output_tokens, ...(context !== undefined ? { contextTokens: context } : {}) },

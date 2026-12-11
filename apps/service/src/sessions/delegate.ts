@@ -49,7 +49,7 @@ export class Chats {
       const session = this.session(target)
       const app = await this.connect(session)
       const thread = this.session(target).thread_id!
-      return action({ history: () => app.history(thread), send: (text, id) => app.send(thread, text, id) })
+      return action({ history: () => app.history(thread), send: (text, opts) => app.send(thread, { text }, opts) })
     }))
   }
 
@@ -148,12 +148,16 @@ export class Chats {
   protected onEvent(session: ChatSession, app: Claude, event: ProviderEvent) {
     const target = { ...this.target(session), ...(event.turnId ? {turnId: event.turnId} : {}) }
     const req = command('provider.event', target)
-    if (event.kind === 'message') this.store.append(req, 'chat.message', { role: 'assistant', text: event.text })
-    if (event.kind === 'started' || event.kind === 'completed') this.store.append(req, 'turn.' + event.kind,
-      { status: event.status, text: event.text })
+    if (event.kind === 'item' && event.item.kind === 'text' && !event.item.streaming && !event.item.parentId)
+      this.store.append(req, 'chat.message', { role: 'assistant', text: event.item.text })
+    if (event.kind === 'started') this.store.append(req, 'turn.started', { at: event.at })
+    if (event.kind === 'completed') {
+      const { status, at, durationMs, usage, contextWindow, resetsAt, lastAssistantUuid, text } = event
+      this.store.append(req, 'turn.completed', { status, at, durationMs, usage, contextWindow, resetsAt, lastAssistantUuid, text })
+    }
     if (event.kind === 'completed' && session.role === 'principal') void this.deliveries.flush(true, session.id)
     if (event.kind === 'compacted') this.store.append(req, 'thread.compacted', {})
-    if (event.kind === 'tool' && event.requestId !== undefined) {
+    if (event.kind === 'tool') {
       const id = event.requestId
       const result=session.parent ? this.serial(target,()=>this.tool(session,event),'tool') : this.tool(session,event)
       void result.then(result => app.toolResult(id, result, true),
@@ -161,7 +165,7 @@ export class Chats {
     }
   }
 
-  protected async tool(origin: ChatSession, event: ProviderEvent): Promise<string> {
+  protected async tool(origin: ChatSession, event: Extract<ProviderEvent, { kind: 'tool' }>): Promise<string> {
     let args = event.args ?? {}
     if (event.tool==='mirai_delegate') {
       const accessMode=sessionAccessMode(args.accessMode,origin.accessMode)
@@ -235,7 +239,9 @@ export class Chats {
     })
     if (!fresh) return intent
     try {
-      await app.send(session.thread_id ?? this.session(request.target).thread_id!, text, request.operationId)
+      // The queue (T14) will decide when to send; until then a message waits for the running turn.
+      await app.idle()
+      await app.send(session.thread_id ?? this.session(request.target).thread_id!, { text }, { composed: request.payload.composed === true })
       if (question && question.requestId !== undefined) resolveQuestion(this.store,request,question.requestId)
     } catch (error) {
       this.store.append(request, 'chat.failed', { text: String(error) })

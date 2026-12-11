@@ -107,7 +107,7 @@ export async function decideAccess(chats:Chats,req:Command) {
   })
   if (refreshProvider) chats.disconnectSession(session.id)
   const current=assignment(chats.store,session.delegation)!
-  if (current.state==='active' && current.intent==='edit') await chats.send(command('chat.send',chats.target(session),{text:current.goal},'instruction-'+current.id))
+  if (current.state==='active' && current.intent==='edit') await chats.send(command('chat.send',chats.target(session),{text:current.goal,composed:true},'instruction-'+current.id))
   return {target:chats.target(session),state:current.state,intent:current.intent}
 }
 

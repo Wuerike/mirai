@@ -5,7 +5,7 @@ import type { Store } from '../storage/database'
 
 interface Destination {
   history: () => Promise<Data[]>
-  send: (text: string, operationId: string) => Promise<string>
+  send: (text: string, opts: { composed: boolean }) => Promise<string>
 }
 type WithDestination = (target: Target, action: (destination: Destination) => Promise<void>) => Promise<void>
 interface Delivery {
@@ -84,7 +84,7 @@ export class Deliveries {
             if (turns.some(turn => turn.status === 'inProgress')) return
             this.change(row, 'sending')
             let turnId: string
-            try { turnId = await dest.send(this.message(row), row.operation) }
+            try { turnId = await dest.send(this.message(row), { composed: true }) }
             catch { await this.reconcile(row, dest); return }
             this.change(row, 'delivered', { turnId, evidence: 'ack' })
           })

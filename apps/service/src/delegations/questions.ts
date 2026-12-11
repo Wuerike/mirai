@@ -41,6 +41,6 @@ export async function forwardGuidance(chats:Chats,req:Command) {
     .get(textField(req.payload.delegationId,'Delegação'),origin.id,origin.workspace) as unknown as ChatSession|undefined
   if (origin.role!=='principal' || !child) throw Error('Delegação de outra principal')
   const target=chats.target(child),text=textField(req.payload.text,'Orientação')
-  await chats.send(command('chat.send',target,{text},'forward-'+req.operationId))
+  await chats.send(command('chat.send',target,{text,composed:true},'forward-'+req.operationId))
   return {target}
 }

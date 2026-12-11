@@ -1,38 +1,54 @@
 import { randomUUID } from 'node:crypto'
 import { PassThrough } from 'node:stream'
-import type { query, getSessionInfo, getSessionMessages, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { query, getSessionInfo, getSessionMessages, Query, SDKUserMessage, PermissionResult, HookCallback } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import { isRecord, type AccessMode, type Data } from '@mirai/contracts'
 import { nativeTools } from '../environment/native'
+import { createTranslator, type TimelineEvent } from './translate'
 
-export interface ProviderEvent {
-  kind: 'started' | 'message' | 'completed' | 'tool' | 'disconnected' | 'compacted'
-  threadId: string
-  turnId?: string
-  text?: string
-  status?: string
-  requestId?: string | number
-  tool?: string
-  callId?: string
-  args?: Data
-}
+export type ProviderEvent = { threadId: string; turnId?: string } & (
+  | Exclude<TimelineEvent, { kind: 'prompt' }>
+  | { kind: 'started'; at: number }
+  | { kind: 'tool'; requestId: string; callId: string; tool: string; args: Data }
+  | { kind: 'disconnected'; text: string }
+  | { kind: 'compacted' })
+export interface Content { text: string; images?: { mediaType: string; data: string }[] }
+export interface OpenOptions { resumeAt?: string; fork?: boolean; model?: string }
+
+const readTools = ['Read', 'Glob', 'Grep']
 
 export type ClaudeTransport = {query:typeof query;getSessionMessages:typeof getSessionMessages;getSessionInfo:typeof getSessionInfo}
 export class Claude {
   private thread=''
-  private active?: {id:string; accepted:()=>void; reject:(err:Error)=>void;finished:Promise<void>;finish:()=>void}
+  private active?: {id:string; ids:Set<string>; accepted:()=>void; reject:(err:Error)=>void;finished:Promise<void>;finish:()=>void}
   private stream=new PassThrough({objectMode:true})
   private process?: Query
   private closed=false
+  private translator:ReturnType<typeof createTranslator>
+  private ticker?: NodeJS.Timeout
   private callbacks=new Map<string,(response:{content:{type:'text';text:string}[];isError:boolean})=>void>()
   constructor(private cwd:string,private emit:(e:ProviderEvent)=>void,private restricted:boolean,
-    private sdk?:ClaudeTransport, private accessMode:AccessMode='read-only') {}
+    private sdk?:ClaudeTransport, private accessMode:AccessMode='read-only') { this.translator=createTranslator(cwd) }
 
-  async open(id?:string, definitions:Data[]=[], instructions?:string) {
+  private get fullAccess() { return !this.restricted && this.accessMode==='full-access' }
+  // SPEC_DEVIATION: denies what the access mode does not allow instead of asking.
+  // Reason: approval cards arrive with requests.ts (T20); until then this keeps today's access model.
+  private permits(tool:string) {
+    if (tool.startsWith('mcp__mirai__')) return true
+    if (tool==='AskUserQuestion' || tool==='ExitPlanMode' || this.restricted) return false
+    return this.fullAccess || readTools.includes(tool)
+  }
+  private denial(tool:string) {
+    return tool==='AskUserQuestion' ? 'Faça a pergunta no texto da resposta e encerre o turno.' :
+      `A ferramenta ${tool} não está liberada no modo de acesso desta sessão.`
+  }
+
+  async open(id?:string, definitions:Data[]=[], instructions?:string, {resumeAt,fork,model}:OpenOptions={}) {
     const sdk=await import('@anthropic-ai/claude-agent-sdk')
     this.sdk ??= sdk
     const {createSdkMcpServer,tool}=sdk
-    this.thread=id ?? randomUUID()
+    const resume=id && await this.sdk.getSessionInfo(id) ? id : undefined
+    this.thread=resume && fork ? randomUUID() : id ?? randomUUID()
     const tools=definitions.map(def=>{
       const schema=z.fromJSONSchema(def.inputSchema as Parameters<typeof z.fromJSONSchema>[0])
       if (!(schema instanceof z.ZodObject)) throw Error('Esquema de ferramenta Claude inválido')
@@ -46,49 +62,50 @@ export class Claude {
       })
     })
     const environment=nativeTools()
-    const fullAccess=!this.restricted && this.accessMode==='full-access'
-    const mode=fullAccess ? 'bypassPermissions' : 'dontAsk'
-    const native=this.restricted ? [] : ['Read','Glob','Grep']
-    const resume=id && await this.sdk.getSessionInfo(id) ? id : undefined
+    const decide:HookCallback=async input=>{
+      const name=input.hook_event_name==='PreToolUse' ? input.tool_name : ''
+      return {hookSpecificOutput:{hookEventName:'PreToolUse',...(this.permits(name) ? {permissionDecision:'allow'} :
+        {permissionDecision:'deny',permissionDecisionReason:this.denial(name)})}}
+    }
+    const canUseTool=async (name:string,input:Record<string,unknown>):Promise<PermissionResult>=>
+      this.permits(name) ? {behavior:'allow',updatedInput:input} : {behavior:'deny',message:this.denial(name)}
     this.process=this.sdk.query({prompt:this.stream as AsyncIterable<SDKUserMessage>,options:{
-      cwd:environment.cwd(this.cwd),...(resume ? {resume} : {sessionId:this.thread}),systemPrompt:instructions,
-      pathToClaudeCodeExecutable:environment.claude,tools:fullAccess ? {type:'preset',preset:'claude_code'} : native,strictMcpConfig:true,settingSources:[],skills:[],
-      settings:{disableAllHooks:true},plugins:[],verbatimPrompts:true,permissionMode:mode,allowDangerouslySkipPermissions:fullAccess,
-      allowedTools:[...native,...tools.map(t=>'mcp__mirai__'+t.name)],
+      cwd:environment.cwd(this.cwd),...(resume ? {resume,...(fork ? {forkSession:true,sessionId:this.thread} : {}),...(resumeAt ? {resumeSessionAt:resumeAt} : {})} : {sessionId:this.thread}),
+      systemPrompt:instructions,...(model ? {model} : {}),
+      pathToClaudeCodeExecutable:environment.claude,tools:this.fullAccess ? {type:'preset',preset:'claude_code'} : this.restricted ? [] : readTools,strictMcpConfig:true,settingSources:[],skills:[],
+      settings:{disableAllHooks:true},plugins:[],permissionMode:'default',hooks:{PreToolUse:[{hooks:[decide]}]},canUseTool,
+      includePartialMessages:true,forwardSubagentText:true,enableFileCheckpointing:true,thinking:{type:'adaptive',display:'summarized'},
       mcpServers:{mirai:createSdkMcpServer({name:'mirai',tools})},extraArgs:{'replay-user-messages':null},
     }})
     await this.process.initializationResult()
-    const effective=await this.process.setPermissionMode(mode)
-    if (effective?.mode!==mode) throw Error('O Claude não confirmou o modo de acesso solicitado')
+    const effective=await this.process.setPermissionMode('default')
+    if (effective?.mode!=='default') throw Error('O Claude não confirmou o modo de acesso solicitado')
     void this.consume(this.process)
     return this.thread
   }
 
+  private forward(events:TimelineEvent[],turnId:string) {
+    for (const e of events) if (e.kind!=='prompt') this.emit({...e,threadId:this.thread,turnId})
+  }
+
   private async consume(process:Query) {
     try {
-      const seen=new Set<string>()
       for await(const event of process) {
-        if(this.closed || event.session_id!==this.thread || ('parent_tool_use_id' in event && event.parent_tool_use_id)) continue
-        if(event.uuid && seen.has(event.uuid)) continue
-        if(event.uuid) seen.add(event.uuid)
-        const turn=this.active
+        if(this.closed || event.session_id!==this.thread) continue
         if(event.type==='system' && event.subtype==='compact_boundary') this.emit({kind:'compacted',threadId:this.thread})
+        const turn=this.active
         if(!turn) continue
-        if('user_message_uuid' in event && event.user_message_uuid && event.user_message_uuid!==turn.id) continue
-        const dest={threadId:this.thread,turnId:turn.id}
-        if(event.type==='user' && event.uuid===turn.id) turn.accepted()
-        if(event.type==='assistant') {
-          turn.accepted()
-          for(const block of event.message.content) if(block.type==='text') this.emit({...dest,kind:'message',text:block.text})
-        }
+        if('user_message_uuid' in event && event.user_message_uuid && !turn.ids.has(event.user_message_uuid)) continue
+        if((event.type==='user' && event.uuid===turn.id) || event.type==='assistant' || event.type==='stream_event') turn.accepted()
+        const events=this.translator.message(event)
         if(event.type==='result') {
           this.active=undefined
+          clearInterval(this.ticker)
           turn.finish()
           if(event.is_error) turn.reject(Error('Falha no turno Claude: '+event.subtype))
           else turn.accepted()
-          this.emit({...dest,kind:'completed',status:event.is_error?'failed':'completed',
-            ...(event.is_error?{text:'Falha no turno Claude: '+event.subtype}:{})})
         }
+        this.forward(events,turn.id)
       }
       if(!this.closed) throw Error('Processo Claude desconectado')
     } catch(error) {
@@ -99,23 +116,47 @@ export class Claude {
     }
   }
 
-  async send(thread:string,text:string,_operationId:string):Promise<string> {
-    while(this.active && !this.closed) await this.active.finished
+  /** Starts a turn, or with priority 'now' joins the running one. Refuses while another turn runs: the caller decides when to send. */
+  async send(thread:string,{text,images=[]}:Content,{priority,composed}:{priority?:'now';composed?:boolean}={}):Promise<string> {
     if(this.closed || thread!==this.thread || !this.process) throw Error('Sessão Claude indisponível')
+    if(this.active && priority!=='now') throw Error('Turno em andamento')
     const id=randomUUID()
+    // Claude reads images before the text block.
+    const content=images.length ? [...images.map(i=>({type:'image',source:{type:'base64',media_type:i.mediaType,data:i.data}})),{type:'text',text}] : text
+    const message={type:'user',session_id:thread,uuid:id,parent_tool_use_id:null,message:{role:'user',content},
+      ...(priority ? {priority} : {}),...(composed ? {client_composed:true} : {})}
+    if(this.active) {
+      this.active.ids.add(id)
+      this.stream.write(message)
+      return this.active.id
+    }
     let finish!:()=>void
     const finished=new Promise<void>(resolve=>{finish=resolve})
     return new Promise((resolve,reject)=>{
       let acknowledged=false
-      this.active={id,reject,finished,finish,accepted:()=>{
+      this.active={id,ids:new Set([id]),reject,finished,finish,accepted:()=>{
         if(acknowledged) return
         acknowledged=true
-        this.emit({kind:'started',threadId:thread,turnId:id,status:'inProgress'})
+        this.emit({kind:'started',threadId:thread,turnId:id,at:Date.now()})
         resolve(id)
       }}
-      this.stream.write({type:'user',session_id:thread,uuid:id,parent_tool_use_id:null,message:{role:'user',content:text}})
+      this.ticker=setInterval(()=>this.forward(this.translator.flush(Date.now()),id),100)
+      this.ticker.unref()
+      this.stream.write(message)
     })
   }
+  /** Resolves when no turn is running. */
+  async idle() { while(this.active && !this.closed) await this.active.finished }
+  private live() {
+    if(this.closed || !this.process) throw Error('Sessão Claude indisponível')
+    return this.process
+  }
+  async interrupt() { await this.live().interrupt() }
+  setModel(model?:string) { return this.live().setModel(model) }
+  models() { return this.live().supportedModels() }
+  commands() { return this.live().supportedCommands() }
+  contextUsage() { return this.live().getContextUsage({detail:'summary'}) }
+  rewindFiles(turnId:string,dryRun=false) { return this.live().rewindFiles(turnId,{dryRun}) }
   async history(thread:string):Promise<Data[]> {
     if(thread!==this.thread) throw Error('Conversa Claude inválida')
     const messages=await this.sdk!.getSessionMessages(thread,{dir:this.cwd})
@@ -134,6 +175,7 @@ export class Claude {
   }
   close() {
     this.closed=true
+    clearInterval(this.ticker)
     this.active?.reject(Error('Conexão Claude encerrada'))
     this.active?.finish()
     for(const id of this.callbacks.keys()) this.toolResult(id,'Conexão encerrada',false)

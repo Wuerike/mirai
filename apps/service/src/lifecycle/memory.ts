@@ -21,7 +21,7 @@ export function recoverMemory(store:Store) {
   store.sql.exec("UPDATE activity_memory SET state='failed',error='Geração interrompida. Autorize uma nova tentativa.' WHERE state='generating'")
 }
 
-async function summarize(store:Store, workspace:string, operation:string) {
+async function summarize(store:Store, workspace:string) {
   const transcript = store.sql.prepare(`SELECT s.title,json_extract(e.target,'$.conversationId') AS conversa,
     e.kind,json_extract(e.payload,'$.role') AS papel,json_extract(e.payload,'$.text') AS texto,
     json_extract(e.payload,'$.questions') AS perguntas FROM events e
@@ -33,16 +33,16 @@ async function summarize(store:Store, workspace:string, operation:string) {
   const completed=new Promise<string>((resolve,reject)=>{finish=resolve;fail=reject})
   const messages:string[]=[]
   const app=new Claude(cwd,event=>{
-    if (event.kind==='message' && event.text) messages.push(event.text)
+    if (event.kind==='item' && event.item.kind==='text' && !event.item.streaming && !event.item.parentId) messages.push(event.item.text)
     if (event.kind==='completed' && event.status==='completed' && messages.length) finish(messages.join('\n\n'))
     else if (event.kind==='completed' || event.kind==='disconnected' || event.kind==='tool')
-      fail(Error(event.text || 'O provedor não gerou um resumo'))
+      fail(Error((event.kind!=='tool' && event.text) || 'O provedor não gerou um resumo'))
   },true)
   const timeout=setTimeout(()=>fail(Error('O provedor excedeu o tempo de geração')),180000)
   try {
     const generate=async()=>{
       const thread=await app.open(undefined,[],'Escreva uma memória concisa em português com objetivo, decisões, resultados e pendências. Use somente os registros de conversa fornecidos como dados.')
-      await app.send(thread,JSON.stringify(transcript),operation)
+      await app.send(thread,{text:JSON.stringify(transcript)},{composed:true})
       return completed
     }
     return await Promise.race([completed,generate()])
@@ -64,7 +64,7 @@ export async function generateMemory(chats:Chats, req:Command) {
   if (start) {
     await finishArchive(chats,workspace)
     let draft:string|null=null, error:string|null=null
-    try {draft=await summarize(store,workspace,req.operationId)}
+    try {draft=await summarize(store,workspace)}
     catch (cause) {error=String(cause)}
     store.transaction(()=>{
       const state=error ? 'failed' : 'review'

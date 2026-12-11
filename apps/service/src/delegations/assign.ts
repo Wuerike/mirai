@@ -62,7 +62,7 @@ export async function startAssignment(chats:Chats,req:Command) {
     return {target}
   }) as {target:Target}
   const row=assignment(chats.store,target.delegationId!)!
-  if (row.state==='active') await chats.send(command('chat.send',target,{text:row.goal},'instruction-'+row.id))
+  if (row.state==='active') await chats.send(command('chat.send',target,{text:row.goal,composed:true},'instruction-'+row.id))
   return {target}
 }
 
@@ -80,7 +80,7 @@ export async function recoverAssignments(chats:Chats) {
     WHERE a.state='active' AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.id='instruction-'||a.id)`).all()
   for(const row of pending) {
     const target=chats.target(row as unknown as ChatSession)
-    try {await chats.send(command('chat.send',target,{text:row.goal},'instruction-'+row.delegation))}
+    try {await chats.send(command('chat.send',target,{text:row.goal,composed:true},'instruction-'+row.delegation))}
     catch(error) {chats.store.append(command('assignment.recover',target),'assignment.failed',{text:String(error)})}
   }
 }
