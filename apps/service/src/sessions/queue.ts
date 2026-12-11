@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import type { Command, Data, Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
+import { attachmentList, type Attachment } from './attachments'
 
 /** A message sent while a turn ran, waiting for the next one. */
-export interface Queued { id: string; operation: string; text: string; composed: boolean; paused: boolean }
+export interface Queued { id: string; operation: string; text: string; attachments: Attachment[]; composed: boolean; paused: boolean }
 
 export function initQueue(store: Store) {
   store.sql.exec(`CREATE TABLE IF NOT EXISTS chat_queue (id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES chat_sessions(id),
@@ -15,21 +16,22 @@ export function initQueue(store: Store) {
 export function queued(store: Store, target: Target): Queued[] {
   return store.sql.prepare('SELECT * FROM chat_queue WHERE session=? AND conversation=? ORDER BY position')
     .all(target.sessionId ?? '', target.conversationId ?? '')
-    .map(row => ({ id: String(row.id), operation: String(row.operation), text: String(row.text), composed: row.composed === 1, paused: row.paused === 1 }))
+    .map(row => ({ id: String(row.id), operation: String(row.operation), text: String(row.text), attachments: attachmentList(JSON.parse(String(row.attachments))),
+      composed: row.composed === 1, paused: row.paused === 1 }))
 }
 
 /** Appends queue.updated with the whole list. */
 function publish(store: Store, request: Pick<Command, 'operationId' | 'target'>) {
   const items = queued(store, request.target)
-  store.append(request, 'queue.updated', { items: items.map(({ id, text }) => ({ id, text, attachments: [] })), paused: items.some(i => i.paused) })
+  store.append(request, 'queue.updated', { items: items.map(({ id, text, attachments }) => ({ id, text, attachments })), paused: items.some(i => i.paused) })
 }
 
 /** Puts a message behind the others, inside the caller's operation so a repeated send enqueues once. A paused queue stays paused. */
-export function enqueue(store: Store, request: Command, text: string, composed: boolean): Data {
+export function enqueue(store: Store, request: Command, text: string, composed: boolean, attachments: Attachment[] = []): Data {
   const items = queued(store, request.target)
   const position = Number(store.sql.prepare('SELECT COALESCE(MAX(position),0)+1 AS next FROM chat_queue WHERE session=?').get(request.target.sessionId ?? '')?.next)
   store.sql.prepare('INSERT INTO chat_queue VALUES(?,?,?,?,?,?,?,?,?)').run(randomUUID(), request.target.sessionId ?? '', request.target.conversationId ?? '',
-    request.operationId, text, '[]', Number(composed), position, Number(items.some(i => i.paused)))
+    request.operationId, text, JSON.stringify(attachments), Number(composed), position, Number(items.some(i => i.paused)))
   publish(store, request)
   return { accepted: true, queued: true }
 }

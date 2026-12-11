@@ -7,9 +7,12 @@ import { type Command, type Data, type Event, parseEvent } from '@mirai/contract
 export class Store {
   readonly sql: DatabaseSync
   readonly environmentId: string
+  /** The service's data directory, beside the database. */
+  readonly dir: string
 
   constructor(file: string, environmentId: string) {
     this.environmentId = environmentId
+    this.dir = dirname(file)
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
     this.sql = new DatabaseSync(file)
     this.sql.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON')

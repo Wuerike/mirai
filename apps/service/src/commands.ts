@@ -32,6 +32,7 @@ import { archiveState, archived, archiveWorkspace, finishArchive, restoreWorkspa
 import { deleteWorkspace } from './lifecycle/delete'
 import { archivePreview } from './lifecycle/archivePreview'
 import { readPolicy, setToolPolicy } from './sessions/permissions'
+import { attachment } from './sessions/attachments'
 
 const sessions = new WeakMap<Store, Chats>()
 export function chatsFor(store: Store) {
@@ -119,6 +120,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'chat.allowHistory': return chatsFor(store).allowHistory(request)
     case 'chat.reconnect': return chatsFor(store).reconnect(request.target)
     case 'chat.output': return chatsFor(store).output(request)
+    case 'chat.attachment': chatsFor(store).session(request.target); return attachment(store, request)
     case 'chat.stop': return chatsFor(store).stop(request)
     case 'chat.respond': return chatsFor(store).respond(request)
     case 'chat.models': return chatsFor(store).models(request)

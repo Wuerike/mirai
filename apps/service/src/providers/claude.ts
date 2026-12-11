@@ -155,7 +155,7 @@ export class Claude {
     if(this.active && priority!=='now') throw Error('Turno em andamento')
     const id=randomUUID()
     // Claude reads images before the text block.
-    const content=images.length ? [...images.map(i=>({type:'image',source:{type:'base64',media_type:i.mediaType,data:i.data}})),{type:'text',text}] : text
+    const content=images.length ? [...images.map(i=>({type:'image',source:{type:'base64',media_type:i.mediaType,data:i.data}})),...(text ? [{type:'text',text}] : [])] : text
     const message={type:'user',session_id:thread,uuid:id,parent_tool_use_id:null,message:{role:'user',content},
       ...(priority ? {priority} : {}),...(composed ? {client_composed:true} : {})}
     if(this.active) {

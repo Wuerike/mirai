@@ -7,6 +7,7 @@ import { Claude, type ClaudeTransport, type ProviderEvent } from '../providers/c
 import { Deliveries } from './delivery'
 import { enqueue, initQueue, next, pause, queued, remove, resume, type Queued } from './queue'
 import { Requests } from './requests'
+import { initAttachments, loadImages, readImages, saveImages, withoutImages } from './attachments'
 import { toolPolicy } from './permissions'
 import type { Store } from '../storage/database'
 
@@ -55,6 +56,7 @@ export class Chats {
     initAccess(store)
     initRestore(store)
     initQueue(store)
+    initAttachments(store)
     this.deliveries = new Deliveries(store, (target, action) => this.serial(target, async () => {
       const session = this.session(target)
       const app = await this.connect(session)
@@ -286,9 +288,11 @@ export class Chats {
   }
 
   /** Sends at once when the session is idle; while a turn runs, or others wait in the queue, the message joins the queue. */
-  private async sendNow(request: Command): Promise<Data> {
-    const session = this.session(request.target)
-    const text = textField(request.payload.text, 'Mensagem'), composed = request.payload.composed === true
+  private async sendNow(sent: Command): Promise<Data> {
+    const session = this.session(sent.target)
+    // Images go to disk and to Claude; the operation log and the events keep only their names.
+    const images = readImages(sent.payload.images), request = withoutImages(sent, images)
+    const text = images.length ? String(request.payload.text ?? '') : textField(request.payload.text, 'Mensagem'), composed = request.payload.composed === true
     const app = await this.connect(session)
     requiresMediatedTools(this,session)
     const question = pendingQuestion(this.store,session.conversation)
@@ -298,8 +302,9 @@ export class Chats {
       if (request.action==='chat.answer' && (!question || request.payload.requestId!==question.requestId))
         throw Error('Esta pergunta já foi encerrada. Confira a conversa antes de enviar outra mensagem.')
       fresh = true
-      if (waiting) return enqueue(this.store, request, text, composed)
-      this.store.append(request, 'chat.message', { role: 'user', text })
+      const attachments = saveImages(this.store, session.id, images)
+      if (waiting) return enqueue(this.store, request, text, composed, attachments)
+      this.store.append(request, 'chat.message', { role: 'user', text, ...(attachments.length ? { attachments } : {}) })
       return { accepted: true }
     })
     if (!fresh) return intent
@@ -309,7 +314,7 @@ export class Chats {
       return intent
     }
     // The lock is free once the turn is written, so a message sent before Claude answers joins the queue.
-    void app.send(session.thread_id ?? this.session(request.target).thread_id!, { text }, { composed }).then(() => {
+    void app.send(session.thread_id ?? this.session(request.target).thread_id!, { text, images: images.map(({ mediaType, data }) => ({ mediaType, data })) }, { composed }).then(() => {
       if (question && question.requestId !== undefined) resolveQuestion(this.store,request,question.requestId)
     }, error => this.store.append(request, 'chat.failed', { text: String(error) }))
     return intent
@@ -318,8 +323,9 @@ export class Chats {
   /** Records a queued message and sends it: a new turn, or with `steer` into the running one. */
   private deliver(session: ChatSession, app: Claude, item: Queued, steer = false) {
     const request = command('chat.send', this.target(session), {}, item.operation)
-    this.store.append(request, 'chat.message', { role: 'user', text: item.text, ...(steer ? { steer: true } : {}) })
-    void app.send(session.thread_id ?? this.session(request.target).thread_id!, { text: item.text }, { composed: item.composed, ...(steer ? { priority: 'now' as const } : {}) })
+    this.store.append(request, 'chat.message', { role: 'user', text: item.text, ...(item.attachments.length ? { attachments: item.attachments } : {}), ...(steer ? { steer: true } : {}) })
+    void Promise.resolve().then(() => app.send(session.thread_id ?? this.session(request.target).thread_id!, { text: item.text, images: loadImages(this.store, item.attachments) },
+      { composed: item.composed, ...(steer ? { priority: 'now' as const } : {}) }))
       .catch(error => this.store.append(request, 'chat.failed', { text: String(error) }))
   }
 
