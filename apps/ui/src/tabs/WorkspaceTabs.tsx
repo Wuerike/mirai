@@ -7,6 +7,7 @@ export function tabTitle(tab:WorkspaceTab,sessions:Session[]) {
   if(tab.kind==='file') return tab.path.split('/').at(-1)!
   if(tab.kind==='session') return sessions.find(s=>s.key===sessionKey(tab.target))?.title ?? 'Sessão'
   if(tab.kind==='subagent') return tab.name || 'Subagente'
+  if(tab.kind==='diff' && tab.file) return 'Diff · '+tab.file.split('/').at(-1)
   return (tab.kind==='terminal' ? 'Terminal' : 'Diff')+' · '+tab.name
 }
 

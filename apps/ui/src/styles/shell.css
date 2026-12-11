@@ -9,7 +9,7 @@
   grid-template: "side main" minmax(0, 1fr) / calc(var(--side-width, 400px) + var(--rail-w)) minmax(0, 1fr);
 }
 .shell.with-explorer {
-  grid-template: "side main explorer" minmax(0, 1fr) / calc(var(--side-width, 400px) + var(--rail-w)) minmax(0, 1fr) clamp(252px, 21vw, 314px);
+  grid-template: "side main explorer" minmax(0, 1fr) / calc(var(--side-width, 400px) + var(--rail-w)) minmax(0, 1fr) var(--explorer-width, 300px);
 }
 .sidebar-resizer {
   position: absolute; z-index: 3; top: 0; bottom: 0; left: calc(var(--side-width, 400px) + var(--rail-w) - 3px);
@@ -133,26 +133,15 @@ main { grid-area: main; min-width: 0; min-height: 0; overflow: auto; display: fl
 .workspace-tabs .explorer-toggle .icon { width: 16px; height: 16px; }
 @media (hover: none) { .workspace-tab .tab-close { opacity: 1; } }
 
-/* Explorer */
+/* Explorer: the column, its heading and the resize handle; the panel itself is in explorer.css */
 .explorer { grid-area: explorer; border-left: 1px solid var(--line); }
-.explorer-heading { flex: none; display: flex; align-items: center; gap: 8px; height: var(--bar-h); padding: 0 8px 0 14px; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); }
-.explorer-heading .icon { width: 15px; height: 15px; color: var(--muted); }
-.explorer-heading > button { margin-left: auto; width: var(--h-sm); min-height: var(--h-sm); }
-.explorer-content { min-width: 0; overflow: auto; padding: 12px 10px; }
-.workspace-projects { display: grid; gap: 6px; font-size: var(--fs-sm); }
-.workspace-projects > h2 { padding: 0 6px; color: var(--faint); font-size: var(--fs-2xs); letter-spacing: .06em; text-transform: uppercase; }
-.workspace-projects > h2:not(:first-child) { margin-top: 14px; }
-.workspace-projects > ul { display: grid; margin: 0; padding: 0; list-style: none; }
-.workspace-projects li { display: grid; gap: 8px; padding: 10px 6px; overflow-wrap: anywhere; }
-.workspace-projects li + li { border-top: 1px solid var(--line); }
-.workspace-projects li .file-browser { margin-inline: -6px; }
-.workspace-projects > .field-hint { padding: 0 6px; }
-.project-identity { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.project-identity > .icon { width: 16px; height: 16px; color: var(--accent); }
-.project-identity > div { flex: 1; display: grid; min-width: 0; }
-.project-identity strong, .project-identity code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.project-identity strong { font-weight: 600; }
-.project-identity code { color: var(--muted); font-size: var(--fs-xs); }
+.explorer-resizer {
+  position: absolute; z-index: 3; top: 0; bottom: 0; right: calc(var(--explorer-width, 300px) - 3px);
+  width: 6px; height: auto; margin: 0; border: 0; cursor: col-resize; touch-action: none;
+}
+.explorer-resizer:is(:hover, :active, :focus-visible) {
+  outline: none; background: linear-gradient(to right, transparent 2px, var(--accent) 2px, var(--accent) 4px, transparent 4px);
+}
 .checkout-state { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--faint); font-size: var(--fs-xs); }
 .checkout-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .checkout-state.ok { color: var(--accent); }
@@ -160,28 +149,10 @@ main { grid-area: main; min-width: 0; min-height: 0; overflow: auto; display: fl
 .checkout-state.error { color: var(--danger); }
 .tool-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .tool-actions button { min-height: 26px; padding: 2px 8px; gap: 5px; font-size: var(--fs-xs); }
-.tool-actions .icon { width: 13px; height: 13px; color: var(--muted); }
-
-.file-browser { display: grid; gap: 1px; }
-.file-entry {
-  justify-content: flex-start; gap: 6px; width: 100%; min-height: var(--h-sm); padding: 3px 6px;
-  border-color: transparent; background: transparent; color: var(--text-soft); text-align: left;
-}
-.file-entry:not(:disabled):hover { border-color: transparent; background: var(--hover); color: var(--text); }
-.file-entry > .icon { width: 15px; height: 15px; color: var(--faint); }
-.file-entry > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-root > .icon { transition: transform .15s var(--ease-out); }
-.file-root[aria-expanded=true] > .icon { transform: rotate(90deg); }
-.file-browser section { display: grid; gap: 1px; margin-left: 13px; padding-left: 6px; border-left: 1px solid var(--line); }
-.file-new { color: var(--muted); }
-.file-create { display: grid; gap: 6px; padding: 4px 0 4px 6px; }
-.file-create input { min-height: var(--h-sm); padding: 3px 8px; font-size: var(--fs-sm); }
-.file-create .actions { justify-content: flex-end; gap: 4px; }
-.file-create button { min-height: 26px; padding: 2px 10px; font-size: var(--fs-xs); }
 
 @media (max-width: 1040px) {
   .shell, .shell.with-explorer { --drawer-top: 0px; grid-template: "side main" minmax(0, 1fr) / calc(var(--side-width, 400px) + var(--rail-w)) minmax(0, 1fr); }
-  .explorer { position: absolute; z-index: 4; inset: var(--drawer-top) 0 0 auto; width: min(310px, 88vw); box-shadow: var(--shadow-pop); }
+  .explorer { position: absolute; z-index: 4; inset: var(--drawer-top) 0 0 auto; width: min(var(--explorer-width, 300px), 88vw); box-shadow: var(--shadow-pop); }
   .drawer-backdrop, .drawer-backdrop:not(:disabled):hover { display: block; position: absolute; z-index: 3; inset: var(--drawer-top) 0 0; border: 0; border-radius: 0; background: var(--scrim); }
 }
 @media (max-width: 720px) {

@@ -52,7 +52,7 @@ export function cloneBranches(raw:unknown) {
   return {path,name:basename(path),branches,defaultBranch:preferred,current:head}
 }
 
-function webUrl(remote:string) {
+export function webUrl(remote:string) {
   const match=remote.match(/^(?:[\w.-]+@|ssh:\/\/[\w.-]+@|https?:\/\/(?:[^@/]+@)?)([^:/]+)(?::\d+)?[:/](.+?)(?:\.git)?\/?$/)
   return match ? {host:match[1],url:`https://${match[1]}/${match[2]}`} : undefined
 }

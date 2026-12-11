@@ -33,66 +33,6 @@ export async function createUntitledFile(target:Target):Promise<OpenFile> {
   }
 }
 
-export function FileBrowser({target,label,onFile}:BrowserProps) {
-  const [expanded,setExpanded] = useState(false)
-  const [directory,setDirectory] = useState('')
-  const [entries,setEntries] = useState<Entry[]>([])
-  const [name,setName] = useState('')
-  const [creating,setCreating] = useState(false)
-  const [busy,setBusy] = useState(false)
-  const [error,setError] = useState('')
-  const [revision,setRevision] = useState(0)
-  const inputId = useId()
-  const {environmentId,workspaceId,projectId,worktreeId} = target
-  const key = directoryKey(target,directory)
-  useEffect(() => {
-    if (!expanded) return
-    const refresh = () => setRevision(value=>value+1)
-    directoryChanges.addEventListener(key,refresh)
-    return () => directoryChanges.removeEventListener(key,refresh)
-  },[expanded,key])
-  useEffect(() => {
-    if (!expanded) return
-    let active = true
-    setError('')
-    setEntries([])
-    void window.mirai!.command(command('files.list',{environmentId,workspaceId,...(projectId ? {projectId,worktreeId} : {})},
-      {path:directory, revision})).then(result => {
-      if (active) setEntries(result.entries as Entry[])
-    }).catch(err => {if (active) setError(errorText(err))})
-    return () => {active=false}
-  },[expanded,directory,environmentId,workspaceId,projectId,worktreeId,revision])
-  function child(file:string) { return directory ? directory+'/'+file : file }
-  async function create(event:FormEvent) {
-    event.preventDefault()
-    const path = child(name)
-    setBusy(true)
-    try {
-      const file = await createFile(target,path)
-      setCreating(false); setName(''); onFile(file)
-    } catch(err) {setError(errorText(err))} finally {setBusy(false)}
-  }
-  return <div className="file-browser">
-    <button type="button" className="file-entry file-root" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
-      <Icon name="chevronRight"/><span>{label}</span></button>
-    {expanded && <section aria-label={label}>
-      {directory && <button type="button" className="file-entry" title="Pasta acima" onClick={()=>setDirectory(directory.split('/').slice(0,-1).join('/'))}>
-        <Icon name="up"/><span>{directory}</span></button>}
-      {entries.map(entry => <button type="button" className="file-entry" key={entry.name} onClick={()=>
-        entry.directory ? setDirectory(child(entry.name)) : onFile({kind:'file',target,path:child(entry.name)})}>
-        <Icon name={entry.directory ? 'folder' : 'file'}/><span>{entry.name}</span></button>)}
-      {creating ? <form className="file-create" onSubmit={create}>
-        <label className="sr-only" htmlFor={inputId}>Nome do arquivo</label>
-        <input id={inputId} value={name} placeholder="nome-do-arquivo.md…" autoComplete="off" spellCheck={false} required
-          onChange={e=>setName(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')setCreating(false)}}/>
-        <div className="actions"><button type="button" className="ghost-button" onClick={()=>setCreating(false)}>Cancelar</button>
-          <button type="submit" className="primary" disabled={busy}>Criar</button></div>
-      </form> : <button type="button" className="file-entry file-new" onClick={()=>setCreating(true)}><Icon name="add"/><span>Novo arquivo</span></button>}
-      {error && <p role="alert">{error}</p>}
-    </section>}
-  </div>
-}
-
 export function FileView({file,editorRef}:{file:OpenFile;editorRef:Ref<HTMLTextAreaElement>}) {
   const [content,setContent] = useState('')
   const [saved,setSaved] = useState('')

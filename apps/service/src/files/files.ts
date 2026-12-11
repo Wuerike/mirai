@@ -3,7 +3,7 @@ import { dirname, isAbsolute, join } from 'node:path'
 import { holdFile } from './use'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
-import type { Command, Target } from '@mirai/contracts'
+import { fileNameError, type Command, type Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 
 export function readyCheckout(store: Store, target: Target) {
@@ -26,30 +26,50 @@ export async function activityFiles(store:Store,req:Command,sessionRoot?:string)
   finally {holdFile(store,{...req,action:'files.release',payload},req)}
 }
 
-async function accessFile(store: Store, {action, target, payload}: Command,sessionRoot?:string) {
+/** The folder a target's files live in: a project's checkout, the session's folder, or the activity's own folder. */
+export async function areaOf(store: Store, target: Target, sessionRoot?: string) {
   const project = target.projectId !== undefined || target.worktreeId !== undefined
   const root = project ? readyCheckout(store, target).path : sessionRoot ??
     store.sql.prepare('SELECT path FROM workspaces WHERE id=? AND ready=1').get(target.workspaceId ?? '')?.path
   if (typeof root !== 'string') throw Error('Atividade indisponível')
-  const path = payload.path ?? ''
+  return {project, base: await realpath(root)}
+}
+
+/**
+ * A relative path inside an area, refused when it climbs out, names `.git` or (at the activity's root) `worktrees`,
+ * or crosses a symbolic link. `leaf: 'new'` allows the last part not to exist yet.
+ */
+export async function resolveInside(area: {project: boolean; base: string}, path: unknown, leaf: 'existing' | 'new' = 'existing') {
   if (typeof path !== 'string' || isAbsolute(path) || path.includes('\\') || path.includes('\0')) throw Error('Caminho inválido')
   const parts = path ? path.split('/') : []
   const reserved = (name: string, index: number) =>
-    name.toLowerCase() === '.git' || (!project && index === 0 && name.toLowerCase() === 'worktrees')
+    name.toLowerCase() === '.git' || (!area.project && index === 0 && name.toLowerCase() === 'worktrees')
   if (parts.some((name, index) => !name || name === '.' || name === '..' || reserved(name, index)))
     throw Error('Caminho fora da área selecionada')
-
-  const base = await realpath(root)
-  let full = base
-  for (const part of parts) {
+  let full = area.base
+  for (const [index, part] of parts.entries()) {
     full = join(full, part)
-    if ((action === 'files.create' || action === 'files.replace') && full === join(base, ...parts)) break
+    if (leaf === 'new' && index === parts.length - 1) break
     if ((await lstat(full)).isSymbolicLink()) throw Error('Link fora da árvore de arquivos')
   }
+  return {full, parts, reserved}
+}
+
+async function accessFile(store: Store, {action, target, payload}: Command,sessionRoot?:string) {
+  const area = await areaOf(store, target, sessionRoot)
+  const create = action === 'files.create' || action === 'files.replace'
+  if (action === 'files.create' && typeof payload.path === 'string') {
+    const parts = payload.path.split('/'), error = fileNameError(parts.at(-1) ?? '', !area.project && parts.length === 1)
+    if (error) throw Error(error)
+  }
+  const {full, parts, reserved} = await resolveInside(area, payload.path ?? '', create ? 'new' : 'existing')
+  const path = (payload.path ?? '') as string
   if (action === 'files.list' && payload.recursive === true) {
-    // ponytail: the first 5.000 files, breadth first, without .git, node_modules and the activity's worktrees; enough for the "@" menu.
+    // The first 5.000 files, breadth first, without .git, node_modules and the activity's worktrees: the "@" menu and the explorer's search.
     const files: string[] = [], pending = [{dir: full, rel: path}]
-    for (let next = pending.shift(); next && files.length < 5000; next = pending.shift()) {
+    let truncated = false
+    for (let next = pending.shift(); next; next = pending.shift()) {
+      if (files.length >= 5000) { truncated = true; break }
       for (const e of await readdir(next.dir, {withFileTypes: true}).catch(() => [])) {
         const rel = next.rel ? `${next.rel}/${e.name}` : e.name
         if (reserved(e.name, rel.split('/').length - 1) || e.name === 'node_modules') continue
@@ -57,7 +77,8 @@ async function accessFile(store: Store, {action, target, payload}: Command,sessi
         else if (e.isFile()) files.push(rel)
       }
     }
-    return {files, path: full}
+    if (files.length > 5000) { files.length = 5000; truncated = true }
+    return {files, path: full, truncated}
   }
   if (action === 'files.list') {
     const children = await readdir(full, {withFileTypes: true})

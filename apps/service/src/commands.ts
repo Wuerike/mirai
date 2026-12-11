@@ -3,8 +3,12 @@ import type { Store } from './storage/database'
 
 import { Chats } from './sessions/delegate'
 import {resolveFileLink} from './files/links'
-import { activityFiles, readyCheckout } from './files/files'
+import { activityFiles, areaOf, readyCheckout, resolveInside } from './files/files'
 import { checkoutDiff } from './worktrees/diff'
+import { manageFiles } from './files/manage'
+import { watchFiles } from './files/watch'
+import { checkoutGit } from './git/actions'
+import { pullRequest } from './git/github'
 import { terminal } from './environment/terminal'
 import { launchEditor } from './environment/editor'
 
@@ -64,7 +68,12 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
       return fileDraft(store,request)
     case 'files.hold':
     case 'files.release': return holdFile(store,request,owner)
-    case 'editor.open': return launchEditor(readyCheckout(store, request.target).path)
+    case 'editor.open': {
+      // A file of the activity or of a project opens with its folder, so VS Code shows the rest of the tree beside it.
+      if (request.payload.path === undefined) return launchEditor(readyCheckout(store, request.target).path)
+      const area = await areaOf(store, request.target)
+      return launchEditor(area.base, undefined, undefined, (await resolveInside(area, request.payload.path)).full)
+    }
     case 'terminal.languages':
     case 'terminal.submitReview':
     case 'terminal.create':
@@ -75,12 +84,27 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'terminal.resize':
     case 'terminal.read':
     case 'terminal.close': return terminal(store, request)
-    case 'worktree.diff': return checkoutDiff(store, request.target)
+    case 'worktree.diff': return checkoutDiff(store, request.target, request.payload.file, request.payload.staged)
     case 'files.resolveLink': return resolveFileLink(store,request)
     case 'files.list':
     case 'files.read':
     case 'files.create':
     case 'files.save': return activityFiles(store, request)
+    case 'files.mkdir':
+    case 'files.rename':
+    case 'files.move':
+    case 'files.duplicate':
+    case 'files.trash':
+    case 'files.reveal': return manageFiles(store, request)
+    case 'files.watch': return watchFiles(store, request)
+    case 'git.status':
+    case 'git.stage':
+    case 'git.unstage':
+    case 'git.discard':
+    case 'git.commit':
+    case 'git.pull':
+    case 'git.push': return checkoutGit(store, request)
+    case 'github.pr': return pullRequest(store, request)
     case 'worktree.retry':
     case 'worktree.useLocal': return retryPreparation(store,request)
     case 'workspace.projects': return listWorkspaceProjects(store,request)

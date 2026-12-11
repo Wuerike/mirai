@@ -6,9 +6,9 @@ async function start(executable:string,args:string[],cwd:string) {
   await promisify(execFile)(executable,args,{cwd,timeout:60000})
 }
 
-export async function launchEditor(path:string,launch = start,tools=nativeTools()) {
+export async function launchEditor(path:string,launch = start,tools=nativeTools(),file?:string) {
   path=tools.cwd(path)
-  try { await launch(tools.editor,['--new-window',path],path) }
+  try { await launch(tools.editor,['--new-window',path,...(file ? [tools.cwd(file)] : [])],path) }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw Error('VS Code não encontrado no ambiente da atividade')
     throw error

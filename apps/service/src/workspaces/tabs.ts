@@ -64,6 +64,8 @@ export function workspaceTabs(store:Store, request:Command) {
         if(tab.kind==='file') {
           if(typeof tab.path!=='string' || /[\\\0]/.test(tab.path) || tab.path.split('/').some(part=>!part || part==='.' || part==='..' || part.toLowerCase()==='.git')) throw Error('Caminho de aba inválido')
         } else if (!['diff','terminal'].includes(String(tab.kind)) || typeof tab.name!=='string' || typeof tab.path!=='string') throw Error('Tipo de aba inválido')
+        if(tab.kind==='diff' && (tab.file!==undefined && (typeof tab.file!=='string' || /[\\\0]/.test(tab.file) ||
+          tab.file.split('/').some(part=>!part || part==='.' || part==='..')) || (tab.staged!==undefined && typeof tab.staged!=='boolean'))) throw Error('Aba de diff inválida')
         if(tab.target.worktreeId || tab.target.projectId) {
           // Retain existing entries when a checkout is unavailable, so it can still be closed.
           if(!current.tabs.some(old=>tabKey(old)===tabKey(tab as WorkspaceTab))) readyCheckout(store,tab.target)

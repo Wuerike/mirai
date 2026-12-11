@@ -36,6 +36,14 @@ const paths = {
   shield: 'M12 3 5 6v5c0 4.5 3 8.2 7 10 4-1.8 7-5.5 7-10V6Z',
   up: 'M12 19V5m-6 6 6-6 6 6',
   diff: 'M12 4v8m-4-4h8M8 18h8',
+  files: 'M9 3h7l4 4v11a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm7 0v4h4M5 7v13a1 1 0 0 0 1 1h10',
+  checkCircle: 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0m5 0 3 3 5-6',
+  circle: 'M5 12a7 7 0 1 0 14 0a7 7 0 1 0-14 0',
+  minus: 'M5 12h14',
+  collapse: 'm7 15 5-5 5 5M7 9l5-5 5 5',
+  newFolder: 'M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Zm9 4v5m-2.5-2.5h5',
+  newFile: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Zm0 0v5h5M12 11.5v5m-2.5-2.5h5',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
 } as const
 
 export function Icon({name}: {name: keyof typeof paths}) {

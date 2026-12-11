@@ -18,6 +18,11 @@ export function fillComposer(conversation: string, text: string) {
   localStorage.setItem(draftKey(conversation), text)
   fills.dispatchEvent(new CustomEvent(conversation, { detail: text }))
 }
+/** Adds `text` at the end of the conversation's draft, a space apart ("Mencionar no chat"). */
+export function appendToComposer(conversation: string, text: string) {
+  const draft = localStorage.getItem(draftKey(conversation)) ?? ''
+  fillComposer(conversation, draft && !/\s$/.test(draft) ? `${draft} ${text} ` : `${draft}${text} `)
+}
 const thousands = (tokens: number) => `${Math.round(tokens / 1000)} mil`
 
 /** Context used by the last turn: a ring that turns red above 85 %; hover, focus or a click shows the numbers. */

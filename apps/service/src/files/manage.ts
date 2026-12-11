@@ -1,0 +1,110 @@
+import { constants } from 'node:fs'
+import { copyFile, lstat, mkdir, rename } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { copyName, fileNameError, isInside, type Command, type Target } from '@mirai/contracts'
+import { platform } from '../environment/native'
+import type { Store } from '../storage/database'
+import { areaOf, resolveInside } from './files'
+
+/** Refuses a change to the files of an archived activity. */
+export function assertWritable(store: Store, target: Target) {
+  if (target.workspaceId && store.sql.prepare("SELECT 1 FROM sqlite_master WHERE name='archived_workspaces'").get() &&
+    store.sql.prepare('SELECT 1 FROM archived_workspaces WHERE workspace_id=?').get(target.workspaceId)) throw Error('Atividade arquivada')
+}
+
+const exists = (path: string) => lstat(path).then(() => true, (err: NodeJS.ErrnoException) => {
+  if (err.code === 'ENOENT') return false
+  throw err
+})
+const parentOf = (path: string) => path.split('/').slice(0, -1).join('/')
+const nameOf = (path: string) => path.split('/').at(-1) ?? ''
+const joinRel = (folder: string, name: string) => folder ? `${folder}/${name}` : name
+const taken = Error('Já existe um item com esse nome')
+
+function paths(value: unknown) {
+  if (!Array.isArray(value) || !value.length || value.some(p => typeof p !== 'string' || !p)) throw Error('Selecione ao menos um item')
+  return value as string[]
+}
+
+/** The explorer's file management: create a folder, rename, move, duplicate, move to the trash and reveal. */
+export async function manageFiles(store: Store, {action, target, payload}: Command) {
+  if (action !== 'files.reveal') assertWritable(store, target)
+  const area = await areaOf(store, target)
+  const nameError = (name: string, folder: string) => fileNameError(name, !area.project && folder === '')
+
+  if (action === 'files.mkdir') {
+    const path = String(payload.path ?? '')
+    const error = nameError(nameOf(path), parentOf(path))
+    if (error) throw Error(error)
+    await resolveInside(area, parentOf(path))
+    const {full} = await resolveInside(area, path, 'new')
+    try { await mkdir(full) }
+    catch (err) { throw (err as NodeJS.ErrnoException).code === 'EEXIST' ? taken : err }
+    return {path}
+  }
+
+  if (action === 'files.rename') {
+    const path = String(payload.path ?? ''), name = String(payload.name ?? '')
+    if (!path) throw Error('Caminho inválido')
+    const folder = parentOf(path), error = nameError(name, folder)
+    if (error) throw Error(error)
+    const from = await resolveInside(area, path)
+    const next = joinRel(folder, name)
+    if (next === path) return {path}
+    const to = await resolveInside(area, next, 'new')
+    // A different case of the same name is the same entry on a case-insensitive disk, so only an exact match counts as taken.
+    if (next.toLowerCase() !== path.toLowerCase() && await exists(to.full)) throw taken
+    await rename(from.full, to.full)
+    return {path: next}
+  }
+
+  if (action === 'files.move') {
+    const items = paths(payload.paths), to = String(payload.to ?? '')
+    const folder = await resolveInside(area, to)
+    if (!(await lstat(folder.full)).isDirectory()) throw Error('Escolha uma pasta de destino')
+    const moves: {from: string; to: string; path: string}[] = []
+    for (const item of items) {
+      if (isInside(to, item)) throw Error('Não é possível mover uma pasta para dentro dela mesma')
+      const destination = joinRel(to, nameOf(item))
+      if (destination === item) continue
+      const error = nameError(nameOf(item), to)
+      if (error) throw Error(error)
+      const source = await resolveInside(area, item), target = await resolveInside(area, destination, 'new')
+      if (await exists(target.full) || moves.some(m => m.path === destination)) throw taken
+      moves.push({from: source.full, to: target.full, path: destination})
+    }
+    for (const move of moves) await rename(move.from, move.to)
+    return {paths: moves.map(m => m.path)}
+  }
+
+  if (action === 'files.duplicate') {
+    const path = String(payload.path ?? '')
+    const source = await resolveInside(area, path)
+    if (!(await lstat(source.full)).isFile()) throw Error('Só arquivos podem ser duplicados')
+    const folder = dirname(source.full), used = new Set<string>()
+    let name = nameOf(path)
+    for (;;) {
+      name = copyName(nameOf(path), candidate => used.has(candidate))
+      if (!(await exists(join(folder, name)))) break
+      used.add(name)
+    }
+    await copyFile(source.full, join(folder, name), constants.COPYFILE_EXCL)
+    return {path: joinRel(parentOf(path), name)}
+  }
+
+  if (action === 'files.trash') {
+    const items = paths(payload.paths)
+    const full: string[] = []
+    for (const item of items) full.push((await resolveInside(area, item)).full)
+    await platform.trash(full)
+    return {trashed: items}
+  }
+
+  if (action === 'files.reveal') {
+    const path = String(payload.path ?? '')
+    const {full} = await resolveInside(area, path)
+    await platform.reveal((await lstat(full)).isDirectory() ? full : dirname(full))
+    return {}
+  }
+  throw Error('Ação de arquivo desconhecida')
+}

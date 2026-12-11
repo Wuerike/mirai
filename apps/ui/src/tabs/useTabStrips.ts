@@ -5,8 +5,16 @@ import { errorText } from '../ui/useAction'
 export function stripKey(target:Target) {
   return JSON.stringify([target.environmentId,target.workspaceId])
 }
-type Edit = {open:WorkspaceTab} | {close:string}
+type Edit = {open:WorkspaceTab} | {close:string} | {replace:{from:string;tab:WorkspaceTab}[]}
 function apply(state:TabStrip,edit:Edit):TabStrip {
+  if('replace' in edit) {
+    // A renamed or moved file keeps its place in the strip, and its selection.
+    const swaps=new Map(edit.replace.map(r=>[r.from,r.tab]))
+    if(!state.tabs.some(t=>swaps.has(tabKey(t)))) return state
+    const tabs=state.tabs.map(t=>swaps.get(tabKey(t)) ?? t)
+    const chosen=state.selected===null ? undefined : swaps.get(state.selected)
+    return {...state,tabs,selected:chosen ? tabKey(chosen) : state.selected}
+  }
   if('open' in edit) {
     const selected=tabKey(edit.open)
     if(selected===state.selected) return state

@@ -9,10 +9,13 @@ import { SubagentView } from './chat/SubagentView'
 import { SessionSubagents } from './chat/SessionSubagents'
 import { latestTasks, type SubagentTask } from './chat/subagents'
 import { Home } from './Home'
-import { command, tabKey, type WorkspaceTab, type Event, type Target } from '@mirai/contracts'
+import { command, isInside, tabKey, type WorkspaceTab, type Event, type Target } from '@mirai/contracts'
 import { ProjectAdd, ProjectDetail, ProjectList, useCatalog } from './projects/Catalog'
 import { WorkspaceForm, RenameActivity, projectActivities, type Activity } from './workspaces/WorkspaceForm'
-import { WorkspaceProjects } from './worktrees/ProjectRow'
+import { RightSidebar } from './explorer/RightSidebar'
+import { mentionText, retarget } from './explorer/rules'
+import type { TreeHost } from './explorer/FileTree'
+import { appendToComposer } from './chat/Composer'
 import { FileView } from './files/FileView'
 import { Terminals } from './worktrees/Terminals'
 import { Tools } from './worktrees/Tools'
@@ -22,7 +25,7 @@ import { Icon } from './Icon'
 import { SessionDefaultsContext, readSessionDefaults } from './sessions/defaults'
 import { SessionRow } from './sessions/SessionActions'
 import { SettingsDetail, SettingsList, settingsTitle, type SettingsPage } from './settings/Settings'
-import { SidebarResizer, useSidebarWidth } from './SidebarResizer'
+import { ExplorerResizer, SidebarResizer, useExplorerWidth, useSidebarWidth } from './SidebarResizer'
 import { EmptyState, Notice } from './ui/Page'
 import { day, iso } from './ui/format'
 import '@fontsource-variable/instrument-sans'
@@ -32,6 +35,7 @@ import './styles/base.css'
 import './styles/shell.css'
 import './styles/pages.css'
 import './styles/chat.css'
+import './styles/explorer.css'
 
 export function App() {
   const [defaults, setDefaults] = useState(readSessionDefaults)
@@ -39,6 +43,7 @@ export function App() {
   const [drawer, setDrawer] = useState<'navigation'|'explorer'>()
   const [explorerPinned, setExplorerPinned] = useState(true)
   const [sideWidth, setSideWidth] = useSidebarWidth()
+  const [explorerWidth, setExplorerWidth] = useExplorerWidth()
   useEffect(() => {
     const media = window.matchMedia('(max-width: 1040px)')
     const mobile = window.matchMedia('(max-width: 720px)')
@@ -224,7 +229,32 @@ export function App() {
     // The button that was pressed leaves the page; the focus goes to its counterpart.
     requestAnimationFrame(()=>window.document.querySelector<HTMLElement>(hiding ? '.explorer-toggle' : '#workspace-explorer .explorer-heading button')?.focus())
   }
-  return <SessionDefaultsContext.Provider value={defaults}><div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')} style={{'--side-width':sideWidth+'px'} as CSSProperties}>
+  // The session the person used last in each activity: "Mencionar no chat" writes into its composer.
+  const lastSession = useRef(new Map<string,string>())
+  if(scopeId && current) lastSession.current.set(scopeId,current.key)
+  const mentionTo = visibleSessions.find(s=>s.key===(scopeId && lastSession.current.get(scopeId))) ?? visibleSessions[0]
+  const sameArea = (a:Target,b:Target)=>a.environmentId===b.environmentId && a.workspaceId===b.workspaceId && a.projectId===b.projectId && a.worktreeId===b.worktreeId
+  const host:TreeHost = {
+    archived:activity?.archived,
+    open:openTab,
+    mention:mentionTo && !activity?.archived ? absolute=>{
+      appendToComposer(mentionTo.target.conversationId ?? mentionTo.key,mentionText(absolute,mentionTo.cwd ?? ''))
+      focusComposer.current=mentionTo.key
+      navigate(mentionTo.target)
+    } : undefined,
+    retarget:(target,from,to)=>{
+      if(!scope || !strip) return
+      const replace=strip.tabs.flatMap(t=>{const next=retarget(t,target,from,to);return next===t ? [] : [{from:tabKey(t),tab:next}]})
+      if(replace.length) void update(scope,{replace})
+    },
+    closeFiles:(target,paths)=>{
+      if(!scope || !strip) return
+      for(const t of strip.tabs) if(t.kind==='file' && sameArea(t.target,target) && paths.some(p=>isInside(t.path,p))) void update(scope,{close:tabKey(t)})
+    },
+    openPaths:target=>strip?.tabs.flatMap(t=>t.kind==='file' && sameArea(t.target,target) ? [t.path] : []) ?? [],
+  }
+  const activeFile = activeDocument?.kind==='file' ? {target:activeDocument.target,path:activeDocument.path} : undefined
+  return <SessionDefaultsContext.Provider value={defaults}><div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')} style={{'--side-width':sideWidth+'px','--explorer-width':explorerWidth+'px'} as CSSProperties}>
     <aside className="sidebar" id="workspace-navigation" inert={compact && drawer==='explorer'} aria-label="Navegação">
       <nav className="activity-rail" aria-label="Seções">
         <button type="button" className="rail-brand" aria-label="Mirai: início" title="Mirai" onClick={goHome}><span className="brand-mark" aria-hidden="true"/></button>
@@ -307,11 +337,10 @@ export function App() {
       </> : connected ? <Home onActivity={()=>openPanel('activity')} onProjects={()=>openProjects(true)}/> : <EmptyState title={waiting ? 'Conectando…' : 'Serviço desconectado'}/>}
     </main>
     {exploring && <aside id="workspace-explorer" aria-label="Explorador da atividade" className="explorer" hidden={!explorerVisible}>
-      <header className="explorer-heading"><Icon name="panel"/><strong>Explorador</strong><button type="button" aria-label="Recolher explorador" className="icon-button" onClick={toggleExplorer}><Icon name="close"/></button></header>
-      <div className="explorer-content">
-        <WorkspaceProjects key={sessionKey(activity.target)} activity={activity} revision={projectRevision} onOpen={openTab}/>
-      </div>
+      <RightSidebar key={sessionKey(activity.target)} activity={activity} revision={projectRevision} host={host} activeFile={activeFile}
+        close={toggleExplorer} onManage={()=>navigate(activity.target,'manage')}/>
     </aside>}
+    {explorerVisible && !compact && <ExplorerResizer width={explorerWidth} resize={setExplorerWidth}/>}
     {compact && drawer && <button type="button" className="drawer-backdrop" aria-label="Fechar painel" onClick={()=>setDrawer(undefined)}/>}
   </div></SessionDefaultsContext.Provider>
 }

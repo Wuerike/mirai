@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process'
 import { isAbsolute, normalize } from 'node:path'
 
 export function nativeTools(env:NodeJS.ProcessEnv=process.env) {
@@ -13,3 +14,44 @@ export function nativeTools(env:NodeJS.ProcessEnv=process.env) {
     claude:env.MIRAI_CLAUDE_PATH || undefined,
   }
 }
+
+const run=(program:string,args:string[])=>new Promise<void>((resolve,reject)=>{
+  execFile(program,args,{timeout:30_000},(error,_stdout,stderr)=>{
+    if(!error) return resolve()
+    const missing=(error as NodeJS.ErrnoException).code==='ENOENT'
+    const detail=String(stderr ?? '').trim().split(/\r?\n/).pop()
+    reject(Object.assign(Error(detail || error.message),{missing}))
+  })
+})
+
+/**
+ * Moves absolute paths to the system trash, all or nothing per path.
+ * PLATFORM(linux): `gio trash` from GLib, present on GNOME desktops (the Debian/Ubuntu target). Windows: `shell.trashItem`
+ * from Electron or the Shell API (IFileOperation with FOFX_RECYCLEONDELETE). macOS: `shell.trashItem` or
+ * `NSFileManager.trashItemAtURL`.
+ */
+export async function trashPaths(paths:string[]) {
+  for (const path of paths) {
+    try { await run('gio',['trash','--',path]) }
+    catch(error) {
+      if((error as {missing?:boolean}).missing) throw Error('A lixeira do sistema não está disponível (gio)')
+      throw Error(`Não foi possível mover para a lixeira: ${(error as Error).message}`)
+    }
+  }
+}
+
+/**
+ * Opens a folder in the system file manager.
+ * PLATFORM(linux): `gio open` (the desktop's default handler for folders). Windows: `explorer.exe /select,<path>` or
+ * Electron's `shell.showItemInFolder`. macOS: `open -R <path>` or `shell.showItemInFolder`.
+ */
+export async function revealFolder(path:string) {
+  try { await run('gio',['open','--',path]) }
+  catch(error) {
+    if((error as {missing?:boolean}).missing) throw Error('O gerenciador de arquivos não está disponível (gio)')
+    throw Error(`Não foi possível abrir o gerenciador de arquivos: ${(error as Error).message}`)
+  }
+}
+
+/** The system programs the service calls, in one object so tests replace them without touching the real trash. */
+export const platform = { trash: trashPaths, reveal: revealFolder }
