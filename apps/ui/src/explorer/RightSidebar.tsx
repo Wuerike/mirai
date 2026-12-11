@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { changedCount, command, type Status, type Target } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import { MenuButton } from '../ui/Menu'
@@ -6,19 +6,21 @@ import { errorText, useAction } from '../ui/useAction'
 import { createTerminal } from '../worktrees/Terminals'
 import { useWorkspaceProjects, type WorkspaceProject } from '../worktrees/ProjectRow'
 import type { Activity } from '../workspaces/WorkspaceForm'
-import { Changes, ProjectChangesList } from './Changes'
-import { Checks, ProjectChecksList, type PullInfo } from './Checks'
+import { Changes } from './Changes'
+import { Checks, type PullInfo } from './Checks'
 import { FileTree, type TreeControls, type TreeHost } from './FileTree'
-import { badgeText, checksDot, checksRefresh, decorations, readView, scopeKey, writeView, type SavedView } from './rules'
+import { badgeText, checksDot, checksRefresh, decorations, draftsKey, readView, toggleCollapsed, writeView, type SavedView } from './rules'
 
 export type ExplorerTab = SavedView['tab']
 export type StatusEntry = { status?: Status; error?: string }
 const tabs: { id: ExplorerTab; label: string; icon: 'files' | 'branch' | 'checkCircle' }[] = [
   { id: 'files', label: 'Arquivos', icon: 'files' }, { id: 'changes', label: 'Alterações', icon: 'branch' }, { id: 'checks', label: 'Verificações', icon: 'checkCircle' },
 ]
+const checkNames = { failed: 'checks com falha', pending: 'checks rodando' }
 
 export const checkoutTarget = (activity: Activity, project: WorkspaceProject): Target =>
   ({ ...activity.target, projectId: project.projectId, worktreeId: project.worktreeId })
+const sameFolder = (a: Target, b: Target) => (['environmentId', 'workspaceId', 'projectId', 'worktreeId'] as const).every(k => a[k] === b[k])
 
 /** The git status of each ready project, read again every 2 s while it is on screen and every 10 s otherwise. */
 function useStatuses(activity: Activity, projects: WorkspaceProject[], fast: boolean) {
@@ -75,39 +77,104 @@ function usePulls(activity: Activity, projects: WorkspaceProject[]) {
   return { pulls, read }
 }
 
+/**
+ * The activity's right panel. Arquivos is one tree whose roots are the activity's own folder (Rascunhos) and each project's checkout;
+ * Alterações and Verificações list the same projects, one group each. Nothing here depends on a project chosen elsewhere.
+ */
 export function RightSidebar({ activity, revision, host, activeFile, close, onManage }: {
   activity: Activity; revision: number; host: TreeHost; activeFile?: { target: Target; path: string }; close: () => void; onManage: () => void
 }) {
   const { projects, error: projectsError } = useWorkspaceProjects(activity.target, revision)
-  const [view, setView] = useState<SavedView>(() => readView(localStorage, activity.id, undefined))
-  const save = (change: (view: SavedView) => SavedView) => setView(v => { const next = change(v); writeView(localStorage, activity.id, next); return next })
-  const wanted = view.scope.kind === 'project' ? view.scope.projectId : undefined
-  // Only a ready project can be the scope; one that left the activity, or is not ready, shows the activity's own folder.
-  const project = wanted ? projects?.find(p => p.projectId === wanted && p.state === 'Pronta') : undefined
-  const resolving = !!wanted && !projects
-  const scope = project ? checkoutTarget(activity, project) : activity.target
-  const shown = project ? scopeKey({ kind: 'project', projectId: project.projectId }) : ''
-  const expanded = view.expanded[shown] ?? []
-  const setExpanded = (paths: string[]) => save(v => ({ ...v, expanded: { ...v.expanded, [shown]: paths } }))
-  const enter = (projectId?: string) => save(v => ({ ...v, scope: projectId ? { kind: 'project', projectId } : { kind: 'activity' } }))
+  const [view, setView] = useState<SavedView>(() => readView(localStorage, activity.id))
+  const save = useCallback((change: (view: SavedView) => SavedView) =>
+    setView(v => { const next = change(v); if (next !== v) writeView(localStorage, activity.id, next); return next }), [activity.id])
+  const isOpen = (key: string) => !view.collapsed.includes(key)
+  const openRoot = useCallback((key: string, open?: boolean) => save(v => toggleCollapsed(v, key, open)), [save])
 
-  const { statuses, set: setStatus, read: readStatus } = useStatuses(activity, projects ?? [], view.tab === 'changes' || (view.tab === 'files' && !!project))
+  const { statuses, set: setStatus, read: readStatus } = useStatuses(activity, projects ?? [], view.tab !== 'checks')
   const { pulls, read: readPulls } = usePulls(activity, projects ?? [])
-  const scoped = project ? [project] : (projects ?? [])
-  const changed = scoped.reduce((sum, p) => sum + (statuses[p.projectId]?.status ? changedCount(statuses[p.projectId].status!) : 0), 0)
-  const dot = checksDot(scoped.flatMap(p => pulls[p.projectId]?.checks ?? []))
-  const decor = useMemo(() => project ? decorations(statuses[project.projectId]?.status) : undefined, [project, statuses])
-
-  const controls = useRef<TreeControls>(undefined)
-  const [query, setQuery] = useState('')
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new scope starts with an empty search.
-  useEffect(() => { setQuery('') }, [shown])
-  const tool = useAction()
   const ready = (projects ?? []).filter(p => p.state === 'Pronta')
-  const active = activeFile && (['environmentId', 'workspaceId', 'projectId', 'worktreeId'] as const).every(k => activeFile.target[k] === scope[k]) ? activeFile.path : undefined
+  const changed = ready.reduce((sum, p) => sum + (statuses[p.projectId]?.status ? changedCount(statuses[p.projectId].status!) : 0), 0)
+  const dot = checksDot(ready.flatMap(p => pulls[p.projectId]?.checks ?? []))
+
+  // The roots in order, and the one the person works in (it keeps its selection and shows its heading's tools).
+  const roots = useMemo(() => [draftsKey, ...(projects ?? []).map(p => p.projectId)], [projects])
+  const activeRoot = activeFile ? (activeFile.target.projectId ?? draftsKey) : undefined
+  const [currentRoot, setCurrentRoot] = useState(activeRoot ?? draftsKey)
+  // Opening a file in a closed root opens the root, so the file can show.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each newly opened file (its path) opens its root again, even one closed since.
+  useEffect(() => {
+    if (activeRoot === undefined) return
+    setCurrentRoot(activeRoot)
+    openRoot(activeRoot, true)
+  }, [activeRoot, activeFile?.path, openRoot])
+
+  const controls = useRef<Record<string, TreeControls>>({})
+  const panel = useRef<HTMLDivElement>(null)
+  const scroll = useRef<HTMLDivElement>(null)
+  const headOf = (key: string) => panel.current?.querySelector<HTMLButtonElement>(`[data-root="${CSS.escape(key)}"] .tree-head-toggle`)
+  function edge(key: string, direction: 'up' | 'down') {
+    const at = roots.indexOf(key), next = roots[direction === 'down' ? at + 1 : at - 1]
+    if (next === undefined) return
+    if (direction === 'up' && controls.current[next]?.focus('last')) return
+    headOf(next)?.focus()
+  }
+
+  const [notice, setNotice] = useState<{ text: string; error?: boolean }>()
+  const say = useCallback((text: string, error = false) => setNotice({ text, error }), [])
+  // A confirmation leaves after 4 s; an error stays until it is closed.
+  useEffect(() => {
+    if (!notice || notice.error) return
+    const timer = setTimeout(() => setNotice(undefined), 4000)
+    return () => clearTimeout(timer)
+  }, [notice])
+
+  const searchField = useRef<HTMLInputElement>(null)
+  const [query, setQuery] = useState('')
+  const [searching, setSearching] = useState(false)
+  const find = () => { setSearching(true); requestAnimationFrame(() => searchField.current?.select()) }
+  const endFind = () => { setQuery(''); setSearching(false); requestAnimationFrame(() => headOf(currentRoot)?.focus()) }
+  const tool = useAction()
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
 
-  return <div className="right-sidebar">
+  const projectTools = (target: Target, name: string, vscode: boolean) =>
+    <MenuButton label={`Mais ações de ${name}`} className="icon-button" buttonLabel={`Mais ações de ${name}`} title="Mais ações" role="menu" button={<Icon name="more"/>}>
+      {close => <>
+        {!activity.archived && <button type="button" role="menuitem" disabled={tool.busy} onClick={() => { close(); void tool.run(async () => host.open(await createTerminal(target))) }}><span>Abrir terminal aqui</span><Icon name="terminal"/></button>}
+        {vscode && <button type="button" role="menuitem" disabled={tool.busy} onClick={() => { close(); void tool.run(() => window.mirai!.command(command('editor.open', target))) }}><span>Abrir no VS Code</span><Icon name="code"/></button>}
+      </>}
+    </MenuButton>
+  const gitMeta = (p: WorkspaceProject) => {
+    const status = statuses[p.projectId]?.status, count = status ? changedCount(status) : 0, checks = checksDot(pulls[p.projectId]?.checks ?? [])
+    return <span className="root-meta">
+      {count > 0 && <span className="root-count" title={`${count} ${count === 1 ? 'arquivo alterado' : 'arquivos alterados'}`}>{badgeText(count)}<span className="sr-only"> {count === 1 ? 'arquivo alterado' : 'arquivos alterados'}</span></span>}
+      {checks && <span className={`root-dot ${checks}`} title={checkNames[checks]}><span className="sr-only">{checkNames[checks]}</span></span>}
+    </span>
+  }
+  const branchOf = (p: WorkspaceProject) => statuses[p.projectId]?.status?.branch ?? p.reference
+
+  const activePath = (target: Target) => activeFile && sameFolder(activeFile.target, target) ? activeFile.path : undefined
+  const treeFor = (key: string, target: Target, project: WorkspaceProject | undefined) => {
+    const title = project?.name ?? 'Rascunhos'
+    return <div key={key} data-root={key}>
+      <FileTree target={target} project={!!project} label={project ? `Arquivos de ${project.name}` : 'Rascunhos da atividade'} host={host}
+        expanded={view.expanded[key] ?? []} setExpanded={paths => save(v => ({ ...v, expanded: { ...v.expanded, [key]: paths } }))}
+        active={activePath(target)} decor={project ? decorations(statuses[project.projectId]?.status) : undefined} query={query}
+        register={c => { controls.current[key] = c }} scrollRef={scroll} current={currentRoot === key} onActivate={() => setCurrentRoot(key)}
+        onEdge={direction => edge(key, direction)} say={say}
+        head={{
+          title, icon: project ? 'project' : 'files', collapsed: !isOpen(key), toggle: open => openRoot(key, open),
+          detail: project ? <code className="tree-head-detail">{branchOf(project)}</code> : undefined,
+          meta: project && gitMeta(project), tools: projectTools(target, title, !!project),
+        }}/>
+    </div>
+  }
+
+  // Ctrl+F anywhere in the panel opens the search of Arquivos.
+  // biome-ignore lint/a11y/noStaticElementInteractions: a shortcut for the whole panel; every control inside keeps its own keys.
+  return <div className="right-sidebar" ref={panel} onKeyDown={event => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && view.tab === 'files') { event.preventDefault(); find() }
+  }}>
     <header className="explorer-heading">
       <div role="tablist" aria-label="Painel da atividade" className="explorer-tabs">
         {tabs.map((tab, i) => <button key={tab.id} ref={el => { tabRefs.current[i] = el }} type="button" role="tab" aria-selected={view.tab === tab.id}
@@ -118,83 +185,83 @@ export function RightSidebar({ activity, revision, host, activeFile, close, onMa
             if (next < 0) return
             event.preventDefault(); save(v => ({ ...v, tab: tabs[next].id })); tabRefs.current[next]?.focus()
           }}>
-          <Icon name={tab.icon}/>
+          <span className="explorer-tab-icon">
+            <Icon name={tab.icon}/>
+            {tab.id === 'checks' && dot && <span className={`explorer-dot ${dot}`} aria-hidden="true"/>}
+          </span>
+          <span className="explorer-tab-label">{tab.label}</span>
           {tab.id === 'changes' && badgeText(changed) && <span className="explorer-badge">{badgeText(changed)}</span>}
-          {tab.id === 'checks' && dot && <span className={`explorer-dot ${dot}`} aria-hidden="true"/>}
         </button>)}
       </div>
       <button type="button" aria-label="Recolher explorador" title="Recolher explorador" className="icon-button" onClick={close}><Icon name="close"/></button>
     </header>
 
-    <div className="explorer-scope">
-      {project ? <nav className="scope-path" aria-label="Escopo do explorador">
-        <button type="button" className="icon-button scope-back" aria-label={`Voltar para ${activity.title}`} title={`Voltar para ${activity.title}`} onClick={() => enter()}><Icon name="chevronRight"/></button>
-        <button type="button" className="scope-crumb" onClick={() => enter()}>{activity.title}</button>
-        <span className="scope-separator" aria-hidden="true">/</span>
-        <MenuButton label="Trocar de projeto" className="scope-project" buttonLabel={`Projeto ${project.name}; trocar de projeto`}
-          button={<><span>{project.name}</span><Icon name="chevron"/></>}>
-          {close => ready.map(p => <button key={p.projectId} type="button" role="option" aria-selected={p.projectId === project.projectId}
-            onClick={() => { close(); enter(p.projectId) }}><span><strong>{p.name}</strong><small>{statuses[p.projectId]?.status?.branch ?? p.reference}</small></span>
-            {p.projectId === project.projectId && <Icon name="check"/>}</button>)}
-        </MenuButton>
-      </nav> : <p className="scope-path"><strong>{activity.title}</strong></p>}
-      {view.tab === 'files' && <div className="scope-tools">
-        {!activity.archived && <>
-          <button type="button" className="icon-button" aria-label="Novo arquivo" title="Novo arquivo" onClick={() => controls.current?.create('file')}><Icon name="newFile"/></button>
-          <button type="button" className="icon-button" aria-label="Nova pasta" title="Nova pasta" onClick={() => controls.current?.create('folder')}><Icon name="newFolder"/></button>
-        </>}
-        <button type="button" className="icon-button" aria-label="Atualizar" title="Atualizar" onClick={() => controls.current?.refresh()}><Icon name="refresh"/></button>
-        <button type="button" className="icon-button" aria-label="Recolher tudo" title="Recolher tudo" onClick={() => controls.current?.collapseAll()}><Icon name="collapse"/></button>
-        {project && <MenuButton label="Mais ações do projeto" className="icon-button" buttonLabel="Mais ações do projeto" title="Mais ações" role="menu" button={<Icon name="more"/>}>
-          {close => <>
-            {!activity.archived && <button type="button" role="menuitem" disabled={tool.busy} onClick={() => { close(); void tool.run(async () => host.open(await createTerminal(scope))) }}><span>Abrir terminal</span><Icon name="terminal"/></button>}
-            <button type="button" role="menuitem" disabled={tool.busy} onClick={() => { close(); void tool.run(() => window.mirai!.command(command('editor.open', scope))) }}><span>Abrir no VS Code</span><Icon name="code"/></button>
-          </>}
-        </MenuButton>}
-      </div>}
-      {view.tab !== 'files' && project && <div className="scope-tools">
-        <button type="button" className="icon-button" aria-label="Atualizar" title="Atualizar"
-          onClick={() => view.tab === 'changes' ? void readStatus(project.projectId) : void readPulls(project.projectId)}><Icon name="refresh"/></button>
-      </div>}
+    <div className="explorer-toolbar">
+      {view.tab === 'files' && searching ? <div className="explorer-search">
+        <Icon name="search"/>
+        <input ref={searchField} type="search" aria-label="Buscar arquivos pelo nome em todas as raízes" placeholder="Nome ou caminho do arquivo…" value={query}
+          autoComplete="off" spellCheck={false} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); endFind() } }}/>
+      </div> : <p className="explorer-toolbar-title">{activity.title}</p>}
+      <div className="explorer-tools">
+        {view.tab === 'files' ? <>
+          <button type="button" className="icon-button" aria-label={searching ? 'Fechar a busca' : 'Buscar arquivos'} title={searching ? 'Fechar a busca (Esc)' : 'Buscar arquivos (Ctrl+F)'}
+            aria-pressed={searching} onClick={() => searching ? endFind() : find()}><Icon name={searching ? 'close' : 'search'}/></button>
+          <button type="button" className="icon-button" aria-label="Atualizar" title="Atualizar" onClick={() => { for (const c of Object.values(controls.current)) c.refresh() }}><Icon name="refresh"/></button>
+          <button type="button" className="icon-button" aria-label="Recolher pastas" title="Recolher pastas" onClick={() => { for (const c of Object.values(controls.current)) c.collapseAll() }}><Icon name="collapse"/></button>
+        </> : <button type="button" className="icon-button" aria-label="Atualizar" title="Atualizar"
+          onClick={() => view.tab === 'changes' ? void readStatus() : void readPulls()}><Icon name="refresh"/></button>}
+      </div>
     </div>
     {tool.error && <p className="explorer-error" role="alert">{tool.error}</p>}
     {projectsError && <p className="explorer-error" role="alert">{projectsError}</p>}
 
-    {resolving && <p className="explorer-note" role="status">Carregando projetos…</p>}
-    {!resolving && view.tab === 'files' && <>
-      <div className="explorer-search">
-        <Icon name="search"/>
-        <input type="search" aria-label="Buscar arquivos" placeholder="Buscar arquivos…" value={query} autoComplete="off" spellCheck={false}
-          onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); setQuery('') } }}/>
+    <div className="explorer-scroll" ref={scroll}>
+      <div className="explorer-column">
+        {view.tab === 'files' && <>
+          {treeFor(draftsKey, activity.target, undefined)}
+          {projects?.map(p => p.state === 'Pronta' ? treeFor(p.projectId, checkoutTarget(activity, p), p)
+            : <PendingRoot key={p.projectId} activity={activity} project={p} open={isOpen(p.projectId)} toggle={open => openRoot(p.projectId, open)}
+              onEdge={direction => edge(p.projectId, direction)}/>)}
+          {!projects && <p className="explorer-note">Carregando projetos…</p>}
+          {projects && !activity.archived && <button type="button" className="explorer-add" onClick={onManage}>
+            <Icon name="add"/>{projects.length ? 'Acrescentar ou remover projetos' : 'Acrescentar projeto'}</button>}
+        </>}
+
+        {view.tab !== 'files' && (!projects ? <p className="explorer-note">Carregando projetos…</p> : !ready.length
+          ? <div className="explorer-empty"><p>{projects.length ? 'Nenhum projeto pronto nesta atividade.' : 'Nenhum projeto nesta atividade.'}</p>
+            {!activity.archived && !projects.length && <button type="button" className="link-button" onClick={onManage}>Acrescentar projeto</button>}</div>
+          : ready.map(p => <Group key={p.projectId} id={`${view.tab}:${p.projectId}`} title={p.name} branch={branchOf(p)} meta={gitMeta(p)}
+            open={isOpen(`${view.tab}:${p.projectId}`)} toggle={() => openRoot(`${view.tab}:${p.projectId}`)}>
+            {view.tab === 'changes'
+              ? <Changes target={checkoutTarget(activity, p)} project={p} entry={statuses[p.projectId]} archived={!!activity.archived} open={host.open}
+                onStatus={status => setStatus(p.projectId, status)}/>
+              : <Checks info={pulls[p.projectId]} refresh={() => void readPulls(p.projectId)}/>}
+          </Group>))}
       </div>
-      {project ? <FileTree key={project.worktreeId} target={scope} project label={`Arquivos de ${project.name}`} host={host} expanded={expanded} setExpanded={setExpanded}
-        active={active} decor={decor} query={query} controls={controls}/>
-      : <div className="explorer-activity">
-        {!query.trim() && <section className="explorer-section explorer-projects" aria-labelledby="explorer-projects">
-          <h2 id="explorer-projects">Projetos</h2>
-          {!projects ? <p className="explorer-note" role="status">Carregando projetos…</p> : projects.length ? <ul>
-            {projects.map(p => <ProjectEntry key={p.projectId} activity={activity} project={p} status={statuses[p.projectId]} onEnter={() => enter(p.projectId)}/>)}
-          </ul> : <p className="explorer-note">Nenhum projeto nesta atividade. {!activity.archived && <button type="button" className="link-button" onClick={onManage}>Acrescentar projeto</button>}</p>}
-        </section>}
-        <section className="explorer-section explorer-files" aria-labelledby="explorer-files">
-          {!query.trim() && <h2 id="explorer-files">Arquivos da atividade</h2>}
-          <FileTree key="activity" target={activity.target} project={false} label="Arquivos da atividade" host={host} expanded={expanded} setExpanded={setExpanded}
-            active={active} query={query} controls={controls}
-            empty={<div className="explorer-empty"><p>Guarde aqui notas e rascunhos que não entram em nenhum commit.</p>
-              {!activity.archived && <button type="button" onClick={() => controls.current?.create('file')}><Icon name="newFile"/>Novo arquivo</button>}</div>}/>
-        </section>
-      </div>}
-    </>}
+    </div>
 
-    {!resolving && view.tab === 'changes' && (project
-      ? <Changes target={scope} project={project} entry={statuses[project.projectId]} archived={!!activity.archived} open={host.open}
-        onStatus={status => setStatus(project.projectId, status)}/>
-      : <ProjectChangesList projects={projects} statuses={statuses} onEnter={enter}/>)}
-
-    {!resolving && view.tab === 'checks' && (project
-      ? <Checks info={pulls[project.projectId]} refresh={() => void readPulls(project.projectId)}/>
-      : <ProjectChecksList projects={projects} pulls={pulls} onEnter={enter}/>)}
+    <output className="sr-only">{notice && !notice.error ? notice.text : ''}</output>
+    {notice && <p className={`explorer-notice${notice.error ? ' error' : ''}`} role={notice.error ? 'alert' : undefined}>
+      <span>{notice.text}</span><button type="button" className="icon-button" aria-label="Fechar aviso" onClick={() => setNotice(undefined)}><Icon name="close"/></button></p>}
   </div>
+}
+
+/** One project's group in Alterações or Verificações: a heading that opens and closes, and the project's own panel. */
+function Group({ id, title, branch, meta, open, toggle, children }: {
+  id: string; title: string; branch: string; meta: ReactNode; open: boolean; toggle: () => void; children: ReactNode
+}) {
+  return <section className={`tree-root group${open ? '' : ' closed'}`} aria-labelledby={`group-${id}`} data-root={id}>
+    <div className="tree-head">
+      <h3 className="tree-head-title">
+        <button id={`group-${id}`} type="button" className="tree-head-toggle" aria-expanded={open} onClick={toggle}>
+          <span className="tree-twisty"><Icon name="chevronRight"/></span><Icon name="project"/>
+          <span className="tree-head-name">{title}</span><code className="tree-head-detail">{branch}</code>
+        </button>
+      </h3>
+      {meta}
+    </div>
+    {open && <div className="group-body">{children}</div>}
+  </section>
 }
 
 const states: Record<string, { label: string; tone: string }> = {
@@ -202,21 +269,32 @@ const states: Record<string, { label: string; tone: string }> = {
 }
 export const projectState = (state: string) => states[state] ?? { label: state, tone: 'pending' }
 
-/** A project in the activity's view: a ready one opens its tree; one that is not shows why, with the actions that fix it. */
-function ProjectEntry({ activity, project, status, onEnter }: { activity: Activity; project: WorkspaceProject; status?: StatusEntry; onEnter: () => void }) {
+/** A project whose checkout is not ready: a root with its state instead of files, and the actions that fix it. */
+function PendingRoot({ activity, project, open, toggle, onEdge }: {
+  activity: Activity; project: WorkspaceProject; open: boolean; toggle: (open?: boolean) => void; onEdge: (direction: 'up' | 'down') => void
+}) {
   const { busy, error, run } = useAction()
   const state = projectState(project.state)
-  const ready = project.state === 'Pronta', waiting = project.state === 'AguardaEscolha'
+  const waiting = project.state === 'AguardaEscolha'
   const act = (action: 'worktree.retry' | 'worktree.useLocal') => void run(() => window.mirai!.command(command(action, checkoutTarget(activity, project),
     action === 'worktree.useLocal' ? { commit: project.localCommit } : {})))
-  return <li className="project-entry">
-    <button type="button" className="project-entry-main" disabled={!ready} onClick={onEnter} title={ready ? `Abrir ${project.name}` : undefined}>
-      <Icon name="branch"/>
-      <span className="project-entry-name"><strong>{project.name}</strong><code>{status?.status?.branch ?? project.reference}</code></span>
+  return <section className={`tree-root pending${open ? '' : ' closed'}`} aria-labelledby={`root-${project.projectId}`} data-root={project.projectId}>
+    <div className="tree-head">
+      <h3 className="tree-head-title">
+        <button id={`root-${project.projectId}`} type="button" className="tree-head-toggle" aria-expanded={open} onClick={() => toggle()}
+          onKeyDown={event => {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); onEdge(event.key === 'ArrowDown' ? 'down' : 'up') }
+            else if (event.key === 'ArrowRight' && !open) { event.preventDefault(); toggle(true) }
+            else if (event.key === 'ArrowLeft' && open) { event.preventDefault(); toggle(false) }
+          }}>
+          <span className="tree-twisty"><Icon name="chevronRight"/></span><Icon name="project"/>
+          <span className="tree-head-name">{project.name}</span><code className="tree-head-detail">{project.reference}</code>
+        </button>
+      </h3>
       <span className={`checkout-state ${state.tone}`}>{state.label}</span>
-      {ready && <Icon name="chevronRight"/>}
-    </button>
-    {!ready && <div className="project-entry-detail">
+    </div>
+    {open && <div className="root-detail">
+      {project.state === 'Falhou' || waiting ? null : <p>Preparando o checkout deste projeto…</p>}
       {project.error && <p role="alert">{project.error}</p>}
       {waiting && project.localCommit && <p className="field-hint">Commit local: <code>{project.localCommit}</code></p>}
       {!activity.archived && (waiting || project.state === 'Falhou') && <div className="tool-actions">
@@ -225,6 +303,5 @@ function ProjectEntry({ activity, project, status, onEnter }: { activity: Activi
       </div>}
       {error && <p role="alert">{error}</p>}
     </div>}
-  </li>
+  </section>
 }
-

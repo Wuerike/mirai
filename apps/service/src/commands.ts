@@ -95,6 +95,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'files.rename':
     case 'files.move':
     case 'files.duplicate':
+    case 'files.copy':
     case 'files.trash':
     case 'files.reveal': return manageFiles(store, request)
     case 'files.watch': return watchFiles(store, request)

@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { type DesktopApi, parseCommand, type StreamUpdate } from '@mirai/contracts'
 
 const api: DesktopApi = {
@@ -6,6 +6,8 @@ const api: DesktopApi = {
     throw Error(String(error.message).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
   }),
   pickFolders: () => ipcRenderer.invoke('mirai:pickFolders'),
+  clipboardFiles: () => ipcRenderer.invoke('mirai:clipboardFiles'),
+  pathForFile: file => webUtils.getPathForFile(file),
   subscribe(environmentId, after, receive) {
     const id = crypto.randomUUID()
     const channel = `mirai:stream:${id}`

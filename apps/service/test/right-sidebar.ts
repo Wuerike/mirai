@@ -6,10 +6,11 @@ import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { command, copyName, fileNameError, parseStatus, changedCount, tabKey, type Data, type Target, type WorkspaceTab } from '@mirai/contracts'
-import { ancestors, clipboardPaths, projectRows, searchFiles, selectRows, sortEntries, treeKey, type Cache } from '../../ui/src/explorer/tree'
-import { badgeText, checkState, checkSummary, checksDot, checksRefresh, clampExplorerWidth, decorations, mentionText, menuItems, prStateLabel,
-  readExplorerWidth, readView, retarget, saveExplorerWidth, sortChecks, undoCreatedFile, UndoStack, writeView } from '../../ui/src/explorer/rules'
-import { createdFile, createdFolder, duplicated, moved, renamed, type Call } from '../../ui/src/explorer/operations'
+import { ancestors, clipboardPaths, fileKind, projectRows, searchFiles, selectRows, sortEntries, treeKey, typeahead, type Cache, type Row } from '../../ui/src/explorer/tree'
+import { badgeText, checkState, checkSummary, checksDot, checksRefresh, clampExplorerWidth, decorations, mentionText, menuItems, pasteSource, prStateLabel,
+  readExplorerWidth, toggleCollapsed, readView, retarget, saveExplorerWidth, sortChecks, undoCreatedFile, UndoStack, writeView } from '../../ui/src/explorer/rules'
+import { createdFile, createdFolder, duplicated, moved, pasted, renamed, type Call } from '../../ui/src/explorer/operations'
+import { parseClipboardFiles } from '../../desktop/src/clipboardFiles'
 import { tabTitle } from '../../ui/src/tabs/WorkspaceTabs'
 import { chatsFor, dispatch } from '../src/commands'
 import { closeTerminals } from '../src/environment/terminal'
@@ -80,18 +81,31 @@ test('files.list mostra dotfiles e esconde só .git num projeto', async t => {
   assert.ok(existsSync(join(cwd, '.git')))
 })
 
-test('escopo salvo volta por atividade e cai na atividade sem o projeto', () => {
+test('visão salva volta por atividade, com as raízes fechadas e as pastas abertas de cada uma', () => {
   const data = new Map<string, string>()
   const storage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => { data.set(k, v) } }
-  assert.deepEqual(readView(storage, 'a1', ['p1']).scope, { kind: 'activity' })
-  writeView(storage, 'a1', { scope: { kind: 'project', projectId: 'p1' }, expanded: { p1: ['src'] }, tab: 'changes' })
-  writeView(storage, 'a2', { scope: { kind: 'activity' }, expanded: { '': ['notas'] }, tab: 'files' })
-  const a1 = readView(storage, 'a1', ['p1', 'p2'])
-  assert.deepEqual(a1.scope, { kind: 'project', projectId: 'p1' })
-  assert.deepEqual(a1.expanded.p1, ['src'])
+  assert.deepEqual(readView(storage, 'a1'), { tab: 'files', expanded: {}, collapsed: [] })
+  writeView(storage, 'a1', { tab: 'changes', expanded: { p1: ['src'], '': ['notas'] }, collapsed: ['p2', 'changes:p1'] })
+  const a1 = readView(storage, 'a1')
   assert.equal(a1.tab, 'changes')
-  assert.deepEqual(readView(storage, 'a2', []).expanded[''], ['notas'])
-  assert.deepEqual(readView(storage, 'a1', ['p2']).scope, { kind: 'activity' })
+  assert.deepEqual(a1.expanded, { p1: ['src'], '': ['notas'] })
+  assert.deepEqual(a1.collapsed, ['p2', 'changes:p1'])
+  assert.deepEqual(readView(storage, 'a2').collapsed, [])
+  // A view saved by an earlier build (a "scope" and no "collapsed") still opens.
+  data.set('mirai.explorer.a3', JSON.stringify({ scope: { kind: 'project', projectId: 'p1' }, expanded: { p1: ['src'] }, tab: 'nada' }))
+  assert.deepEqual(readView(storage, 'a3'), { tab: 'files', expanded: { p1: ['src'] }, collapsed: [] })
+  data.set('mirai.explorer.a4', 'quebrado')
+  assert.deepEqual(readView(storage, 'a4'), { tab: 'files', expanded: {}, collapsed: [] })
+})
+
+test('abrir e fechar uma raiz', () => {
+  const view = { tab: 'files' as const, expanded: {}, collapsed: [] as string[] }
+  const closed = toggleCollapsed(view, 'p1')
+  assert.deepEqual(closed.collapsed, ['p1'])
+  assert.deepEqual(toggleCollapsed(closed, 'p1').collapsed, [])
+  assert.equal(toggleCollapsed(view, 'p1', true), view)
+  assert.equal(toggleCollapsed(closed, 'p1', false), closed)
+  assert.deepEqual(toggleCollapsed(closed, 'p1', true).collapsed, [])
 })
 
 test('ordem da árvore: pastas primeiro e nome sem caixa', () => {
@@ -186,13 +200,14 @@ test('largura do painel direito fica entre 240 e 560', () => {
 
 /* ---------- S2 ---------- */
 
-test('itens do menu de contexto por tipo de linha', () => {
-  assert.deepEqual(menuItems({ directory: false }, false), ['newFile', 'newFolder', 'rename', 'duplicate', 'copyPath', 'copyRelativePath', 'mention', 'reveal', 'vscode', 'trash'])
-  assert.ok(!menuItems({ directory: true }, false).includes('duplicate'))
-  assert.equal(menuItems({ directory: true }, false).length, 9)
-  assert.deepEqual(menuItems(undefined, false), ['newFile', 'newFolder'])
-  assert.deepEqual(menuItems({ directory: false }, true), ['copyPath', 'copyRelativePath', 'mention', 'reveal', 'vscode'])
-  assert.deepEqual(menuItems(undefined, true), [])
+test('itens do menu de contexto por tipo de linha, em grupos', () => {
+  assert.deepEqual(menuItems({ directory: false }, false), [['newFile', 'newFolder'], ['cut', 'copy', 'paste'], ['rename', 'duplicate'],
+    ['copyPath', 'copyRelativePath', 'mention'], ['reveal', 'vscode'], ['trash']])
+  assert.ok(!menuItems({ directory: true }, false).flat().includes('duplicate'))
+  assert.equal(menuItems({ directory: true }, false).flat().length, 12)
+  assert.deepEqual(menuItems(undefined, false), [['newFile', 'newFolder'], ['paste'], ['copyPath', 'reveal']])
+  assert.deepEqual(menuItems({ directory: false }, true), [['copy'], ['copyPath', 'copyRelativePath', 'mention'], ['reveal', 'vscode']])
+  assert.deepEqual(menuItems(undefined, true), [['copyPath', 'reveal']])
 })
 
 test('files.mkdir cria pasta e recusa nome existente', async t => {
@@ -809,4 +824,93 @@ test('aba diff sem arquivo mostra a worktree inteira', async t => {
   assert.equal(whole.diff, undefined)
   assert.equal(tabTitle({ kind: 'diff', target, name: 'api', path: cwd }, []), 'Diff · api')
   assert.equal(tabTitle({ kind: 'diff', target, name: 'api', path: cwd, file: 'src/a.ts' }, []), 'Diff · a.ts')
+})
+
+/* ---------- Revisão de UX: colar, importar, digitar para achar, Projetos embaixo ---------- */
+
+test('files.copy cola de outro lugar, renomeia o que já existe e copia pastas inteiras', async t => {
+  const f = await fixture(t)
+  const outside = mkdtempSync(join(tmpdir(), 'mirai-fora-'))
+  t.after(() => rmSync(outside, { recursive: true, force: true }))
+  writeFileSync(join(outside, 'nota.md'), 'de fora'); mkdirSync(join(outside, 'pasta.v1/sub'), { recursive: true }); writeFileSync(join(outside, 'pasta.v1/sub/a.txt'), 'a')
+  mkdirSync(join(f.root, 'destino'))
+  assert.deepEqual(await f.call('files.copy', f.scope, { sources: [join(outside, 'nota.md'), join(outside, 'pasta.v1')], to: 'destino' }),
+    { paths: ['destino/nota.md', 'destino/pasta.v1'] })
+  assert.equal(readFileSync(join(f.root, 'destino/pasta.v1/sub/a.txt'), 'utf8'), 'a')
+  assert.deepEqual(await f.call('files.copy', f.scope, { sources: [join(outside, 'nota.md'), join(outside, 'pasta.v1')], to: 'destino' }),
+    { paths: ['destino/nota copy.md', 'destino/pasta.v1 copy'] })
+  // Pasting into the item's own folder duplicates it, folders included.
+  assert.deepEqual(await f.call('files.copy', f.scope, { sources: [join(f.root, 'destino/nota.md')], to: 'destino' }), { paths: ['destino/nota copy 2.md'] })
+  assert.equal(readFileSync(join(outside, 'nota.md'), 'utf8'), 'de fora')
+})
+
+test('files.copy recusa pasta dentro dela mesma, links, caminhos relativos e atividade arquivada', async t => {
+  const f = await fixture(t)
+  mkdirSync(join(f.root, 'a/b'), { recursive: true })
+  await assert.rejects(f.call('files.copy', f.scope, { sources: [join(f.root, 'a')], to: 'a/b' }), /copiar uma pasta para dentro dela mesma/)
+  symlinkSync(join(f.root, 'a'), join(f.root, 'link'))
+  await assert.rejects(f.call('files.copy', f.scope, { sources: [join(f.root, 'link')], to: '' }), /é um link/)
+  await assert.rejects(f.call('files.copy', f.scope, { sources: ['a'], to: '' }), /Caminho inválido/)
+  await assert.rejects(f.call('files.copy', f.scope, { sources: [join(f.root, 'sumiu.md')], to: '' }), /sumiu.md não existe mais/)
+  await assert.rejects(f.call('files.copy', f.scope, { sources: [], to: '' }), /Selecione ao menos um item/)
+  await assert.rejects(f.call('files.copy', f.scope, { sources: [join(f.root, 'a')], to: 'worktrees' }), /fora da área/)
+  f.archive()
+  await assert.rejects(f.call('files.copy', f.scope, { sources: [join(f.root, 'a/b')], to: '' }), /Atividade arquivada/)
+})
+
+test('colar desfaz para a lixeira e refaz copiando de novo', async t => {
+  const f = await fixture(t)
+  writeFileSync(join(f.root, 'a.md'), 'x')
+  const call: Call = (action, payload) => f.call(action, f.scope, payload)
+  const copies = (await call('files.copy', { sources: [join(f.root, 'a.md')], to: '' })).paths as string[]
+  const closed: string[][] = []
+  const op = pasted(call, [join(f.root, 'a.md')], '', copies, paths => closed.push(paths))
+  await op.undo()
+  assert.ok(!existsSync(join(f.root, 'a copy.md')))
+  assert.deepEqual(closed, [['a copy.md']])
+  await op.redo()
+  assert.ok(existsSync(join(f.root, 'a copy.md')))
+})
+
+test('o que Colar usa: arquivos novos do sistema, recortar no mesmo escopo ou copiar', () => {
+  const clip = { scope: 's1', root: '/atv/', paths: ['notas/a.md'], cut: false, system: ['/home/x.png'] }
+  assert.deepEqual(pasteSource(undefined, [], 's1'), { kind: 'none' })
+  assert.deepEqual(pasteSource(undefined, ['/home/x.png'], 's1'), { kind: 'copy', sources: ['/home/x.png'], from: 'system' })
+  assert.deepEqual(pasteSource(clip, ['/home/x.png'], 's2'), { kind: 'copy', sources: ['/atv/notas/a.md'], from: 'tree' })
+  assert.deepEqual(pasteSource(clip, ['/home/y.png'], 's1'), { kind: 'copy', sources: ['/home/y.png'], from: 'system' })
+  assert.deepEqual(pasteSource({ ...clip, cut: true }, ['/home/x.png'], 's1'), { kind: 'move', paths: ['notas/a.md'] })
+  assert.deepEqual(pasteSource({ ...clip, cut: true }, ['/home/x.png'], 's2'), { kind: 'otherScope' })
+})
+
+test('arquivos copiados no gerenciador do sistema', () => {
+  assert.deepEqual(parseClipboardFiles('copy\nfile:///home/eu/a%20b.md\nfile:///home/eu/pasta', ''), ['/home/eu/a b.md', '/home/eu/pasta'])
+  assert.deepEqual(parseClipboardFiles('cut\nfile:///tmp/x', ''), ['/tmp/x'])
+  assert.deepEqual(parseClipboardFiles('', '# comentário\r\nfile:///tmp/x\r\nhttps://site/y\r\nfile:///tmp/x'), ['/tmp/x'])
+  assert.deepEqual(parseClipboardFiles('', 'só texto'), [])
+})
+
+test('digitar leva à próxima linha que começa com o texto', () => {
+  const row = (name: string): Row => ({ kind: 'entry', path: name, name, directory: false, depth: 0, expanded: false, loading: false })
+  const rows = [row('alpha'), row('beta'), row('bravo'), row('Charlie')]
+  assert.equal(typeahead(rows, -1, 'b'), 1)
+  assert.equal(typeahead(rows, 1, 'b'), 2)
+  assert.equal(typeahead(rows, 2, 'b'), 1)
+  assert.equal(typeahead(rows, 1, 'br'), 2)
+  assert.equal(typeahead(rows, 0, 'be'), 1)
+  assert.equal(typeahead(rows, 0, 'c'), 3)
+  assert.equal(typeahead(rows, 0, 'z'), -1)
+})
+
+test('ícone do arquivo pelo tipo', () => {
+  assert.equal(fileKind('App.tsx'), 'code')
+  assert.equal(fileKind('README.md'), 'text')
+  assert.equal(fileKind('package.json'), 'data')
+  assert.equal(fileKind('.env'), 'data')
+  assert.equal(fileKind('logo.SVG'), 'image')
+  assert.equal(fileKind('Dockerfile'), 'code')
+  assert.equal(fileKind('LICENSE'), 'file')
+})
+
+test('nome da cópia de uma pasta mantém o ponto', () => {
+  assert.equal(copyName('pasta.v1', () => false, true), 'pasta.v1 copy')
 })

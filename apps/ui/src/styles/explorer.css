@@ -1,92 +1,134 @@
-/* The right sidebar: tabs, scope, the file tree, Alterações and Verificações. */
+/* The right sidebar: tabs, a toolbar, and one scroll area with a root per folder of the activity (Arquivos) or a group per project (Alterações, Verificações). */
 
-.right-sidebar { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: var(--fs-sm); }
+.right-sidebar { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: var(--fs-sm); container: explorer / inline-size; }
 .right-sidebar > * { flex: none; }
 
-/* Heading: the three tabs and the close button, on the shared 48px line */
+/* Heading: the three tabs and the close button, on the shared 48px line. Labels show when they fit; the chosen tab keeps its label. */
 .explorer-heading { display: flex; align-items: center; gap: 4px; height: var(--bar-h); padding: 0 8px; border-bottom: 1px solid var(--line); }
 .explorer-heading > .icon-button { margin-left: auto; width: var(--h-sm); min-height: var(--h-sm); }
-.explorer-tabs { display: flex; gap: 2px; }
-.explorer-tab { position: relative; width: 34px; min-height: 32px; padding: 0; border-color: transparent; background: transparent; color: var(--faint); }
+.explorer-tabs { display: flex; gap: 2px; min-width: 0; }
+.explorer-tab { gap: 6px; min-width: 34px; min-height: 32px; padding: 0 9px; border-color: transparent; background: transparent; color: var(--faint); font-size: var(--fs-sm); white-space: nowrap; }
 .explorer-tab:not(:disabled):hover { border-color: transparent; background: var(--hover); color: var(--text); }
 .explorer-tab[aria-selected=true] { background: var(--raised); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
+.explorer-tab-icon { position: relative; display: inline-grid; place-items: center; }
 .explorer-tab .icon { width: 17px; height: 17px; }
+@container explorer (max-width: 379px) { .explorer-tab:not([aria-selected=true]) .explorer-tab-label { display: none; } }
+@container explorer (max-width: 259px) { .explorer-tab-label { display: none; } }
 .explorer-badge {
-  position: absolute; top: 1px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-pill);
+  min-width: 16px; height: 16px; margin-left: -2px; padding: 0 4px; border-radius: var(--r-pill);
   background: var(--accent); color: var(--on-accent); font-size: 10px; font-weight: 600; line-height: 16px; font-variant-numeric: tabular-nums;
 }
-.explorer-dot { position: absolute; top: 5px; right: 6px; width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 2px var(--side); }
+.explorer-dot { position: absolute; top: -3px; right: -4px; width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 2px var(--side); }
 .explorer-dot.failed { background: var(--danger); }
 .explorer-dot.pending { background: var(--warn); }
 
-/* Scope: the activity, or "‹ activity / project ▾", with the tab's tools */
-.explorer-scope { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 4px 6px 4px 10px; }
-.scope-path { flex: 1; display: flex; align-items: center; gap: 2px; min-width: 0; color: var(--muted); white-space: nowrap; }
-.scope-path > strong { overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; }
-.scope-back { flex: none; width: var(--h-xs); min-height: var(--h-xs); }
-.scope-back .icon { width: 15px; height: 15px; transform: rotate(180deg); }
-.scope-crumb, .scope-project { min-width: 0; min-height: var(--h-xs); padding: 0 4px; border-color: transparent; background: transparent; color: var(--muted); font-size: var(--fs-sm); }
-.scope-crumb { flex: 0 1 auto; display: block; min-width: 2.5em; overflow: hidden; text-overflow: ellipsis; }
-.scope-project { flex: 0 0 auto; max-width: 65%; gap: 3px; color: var(--text); font-weight: 600; }
-.scope-project > span { overflow: hidden; text-overflow: ellipsis; }
-.scope-project .icon { width: 13px; height: 13px; color: var(--faint); }
-.scope-crumb:not(:disabled):hover, .scope-project:not(:disabled):hover { border-color: transparent; background: var(--hover); color: var(--text); }
-.scope-separator { color: var(--faint); }
-.scope-tools { flex: none; display: flex; align-items: center; gap: 1px; }
-.scope-tools .icon-button { width: 26px; min-height: 26px; }
-.scope-tools .icon { width: 15px; height: 15px; }
-.explorer-search { position: relative; padding: 0 8px 8px; }
-.explorer-search > .icon { position: absolute; top: 9px; left: 17px; width: 14px; height: 14px; color: var(--faint); pointer-events: none; }
+/* Toolbar under the tabs: the activity's name (or the search field) and the tab's tools */
+.explorer-toolbar { flex: none; display: flex; align-items: center; gap: 6px; min-height: 38px; padding: 4px 6px 4px 12px; border-bottom: 1px solid color-mix(in oklch, var(--line) 55%, transparent); }
+.explorer-toolbar-title { flex: 1; min-width: 0; overflow: hidden; color: var(--faint); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
+.explorer-tools { flex: none; display: flex; align-items: center; gap: 1px; margin-left: auto; }
+.explorer-tools .icon-button { width: 26px; min-height: 26px; }
+.explorer-tools .icon-button[aria-pressed=true] { background: var(--raised); color: var(--text); }
+.explorer-tools .icon { width: 15px; height: 15px; }
+.explorer-search { position: relative; flex: 1; min-width: 0; margin-left: -6px; }
+.explorer-search > .icon { position: absolute; top: 8px; left: 9px; width: 14px; height: 14px; color: var(--faint); pointer-events: none; }
 .explorer-search input { min-height: 30px; padding: 4px 8px 4px 28px; font-size: var(--fs-sm); }
 .explorer-note { padding: 6px 12px; color: var(--muted); }
 .explorer-error { padding: 6px 12px; color: var(--danger); overflow-wrap: anywhere; }
-.explorer-empty { display: grid; gap: 8px; justify-items: start; padding: 10px 12px; color: var(--muted); }
+.explorer-empty { display: grid; gap: 8px; justify-items: start; padding: 10px 12px; color: var(--muted); text-wrap: pretty; }
 .explorer-empty button { min-height: var(--h-sm); padding: 3px 10px; font-size: var(--fs-xs); }
 .link-button { display: inline; min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); font-size: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .link-button:not(:disabled):hover { background: none; color: var(--accent-hover); }
 .explorer-count { margin-left: auto; color: var(--faint); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 
-/* Activity view: projects above, the activity's own files below */
-.explorer-activity { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.explorer-section { min-height: 0; display: flex; flex-direction: column; }
-.explorer-section > h2 { flex: none; padding: 8px 12px 4px; color: var(--faint); font-size: var(--fs-2xs); letter-spacing: .06em; text-transform: uppercase; }
-.explorer-projects { flex: none; max-height: 45%; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
-.explorer-projects > ul { min-height: 0; overflow: auto; margin: 0; padding: 0 6px; list-style: none; }
-.explorer-files { flex: 1; }
-.project-entry { display: grid; }
-.project-entry-main, .explorer-list-item {
-  display: flex; justify-content: flex-start; gap: 8px; width: 100%; min-height: 40px; padding: 4px 8px;
-  border-color: transparent; background: transparent; text-align: left;
+/* One scroll area for every root, so the roots read as one tree */
+.explorer-scroll { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.explorer-column { position: relative; display: flex; flex-direction: column; padding-bottom: 24px; }
+.explorer-add {
+  justify-content: flex-start; gap: 6px; min-height: 30px; margin: 10px 6px 0; padding: 0 8px; border-color: transparent; background: transparent;
+  color: var(--faint); font-size: var(--fs-xs);
 }
-.project-entry-main:not(:disabled):hover, .explorer-list-item:not(:disabled):hover { border-color: transparent; background: var(--hover); }
-.project-entry-main:disabled { opacity: 1; cursor: default; }
-.project-entry-main > .icon:first-child, .explorer-list-item > .icon:first-child { width: 16px; height: 16px; color: var(--accent); }
-.project-entry-main > .icon:last-child, .explorer-list-item > .icon:last-child { width: 14px; height: 14px; color: var(--faint); }
-.project-entry-name { flex: 1; display: grid; min-width: 0; }
-.project-entry-name > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.project-entry-name strong { font-weight: 600; }
-.project-entry-name :is(code, small) { color: var(--muted); font-size: var(--fs-xs); }
-.project-entry-detail { display: grid; gap: 6px; padding: 0 8px 8px 32px; font-size: var(--fs-xs); }
-.explorer-list { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 4px 6px; list-style: none; }
+.explorer-add:not(:disabled):hover { border-color: transparent; background: var(--hover); color: var(--text); }
+.explorer-add .icon { width: 14px; height: 14px; }
+.explorer-notice {
+  position: absolute; z-index: 5; left: 8px; right: 8px; bottom: 8px; display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px;
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--shadow-pop); font-size: var(--fs-xs);
+}
+.explorer-notice > span { flex: 1; }
+.explorer-notice.error { border-color: var(--danger-line); color: var(--danger); }
+.explorer-notice .icon-button { width: 22px; min-height: 22px; }
+.explorer-notice .icon { width: 12px; height: 12px; }
+
+/* A root: a heading that stays on top while its rows scroll, then the rows */
+.tree-root { position: relative; }
+.tree-root + .tree-root, [data-root] + [data-root] .tree-root, [data-root] + .tree-root { border-top: 1px solid color-mix(in oklch, var(--line) 55%, transparent); }
+.tree-head {
+  position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 4px; height: 32px; padding: 0 6px 0 0;
+  background: var(--side);
+}
+.tree-head.drop { background: color-mix(in oklch, var(--accent) 12%, var(--side)); box-shadow: inset 0 0 0 1px var(--accent); }
+.tree-head-title { flex: 1; min-width: 0; margin: 0; font-size: inherit; }
+.tree-head-toggle {
+  justify-content: flex-start; gap: 5px; width: 100%; min-height: 32px; padding: 0 4px 0 6px; border: 0; border-radius: 0; background: none;
+  color: var(--text); font-size: var(--fs-sm); font-weight: 600; text-align: left;
+}
+.tree-head-toggle:not(:disabled):hover { background: none; }
+.tree-head-toggle:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent-line); }
+.tree-head-toggle > .icon { flex: none; width: 15px; height: 15px; color: var(--faint); }
+.tree-head-toggle .tree-twisty .icon { transition: transform .12s var(--ease-out); }
+.tree-head-toggle[aria-expanded=true] .tree-twisty .icon { transform: rotate(90deg); }
+.tree-root.current .tree-head-toggle > .icon { color: var(--accent); }
+.tree-head-name { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-head-detail { flex: 0 1 auto; min-width: 1.5em; overflow: hidden; color: var(--faint); font-size: var(--fs-2xs); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+code.tree-head-detail { font-family: var(--mono); }
+.tree-root.closed .tree-head-toggle { color: var(--text-soft); }
+.root-meta { flex: none; display: flex; align-items: center; gap: 6px; }
+.root-count {
+  min-width: 18px; padding: 0 5px; border-radius: var(--r-pill); background: color-mix(in oklch, var(--warn) 16%, transparent); color: var(--warn);
+  font-size: var(--fs-2xs); font-weight: 600; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums;
+}
+.root-dot { width: 7px; height: 7px; border-radius: 50%; }
+.root-dot.failed { background: var(--danger); }
+.root-dot.pending { background: var(--warn); }
+/* The heading's tools: on the root being worked in, on hover and on keyboard focus; always on touch screens. */
+.tree-head-tools { flex: none; display: flex; align-items: center; gap: 1px; }
+.tree-head-tools .icon-button { width: 24px; min-height: 24px; }
+.tree-head-tools .icon { width: 14px; height: 14px; }
+.tree-root:not(.current) > .tree-head > .tree-head-tools { opacity: 0; }
+.tree-root > .tree-head:is(:hover, :focus-within) > .tree-head-tools, .tree-root.empty > .tree-head > .tree-head-tools { opacity: 1; }
+@media (hover: none) { .tree-root > .tree-head > .tree-head-tools { opacity: 1; } }
+.root-detail { display: grid; gap: 6px; padding: 2px 12px 12px 26px; color: var(--muted); font-size: var(--fs-xs); }
+.group-body > :is(.changes, .checks) { overflow: visible; padding-left: 26px; }
+.group-body > .explorer-note, .group-body > .explorer-error, .group-body > .explorer-empty { padding-left: 26px; }
 
 /* File tree */
-.file-tree { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
-.tree-frame { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.tree-frame[hidden] { display: none; }
-.tree-scroll { flex: 1; min-height: 60px; overflow: auto; outline: none; }
-.tree-scroll:focus-visible { box-shadow: inset 0 0 0 1px var(--accent-line); }
-.tree-scroll.drop { background: var(--accent-soft); }
-.tree-space { position: relative; width: 100%; }
+.tree-rows { position: relative; width: 100%; outline: none; }
+.tree-rows:focus-visible { box-shadow: inset 0 0 0 1px var(--accent-line); }
+.tree-rows.drop { background: var(--accent-soft); }
 .tree-row {
   position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 5px; height: 26px; padding-right: 8px;
   color: var(--text-soft); cursor: pointer; user-select: none; white-space: nowrap;
 }
+/* Indent guides: one hairline per level, under the twisty of each ancestor; brighter while the pointer is on the tree. */
+.tree-row::before {
+  content: ""; position: absolute; inset: 0 auto 0 13px; width: calc(var(--depth, 0) * 14px); pointer-events: none;
+  background: repeating-linear-gradient(to right, var(--line-strong) 0 1px, transparent 1px 14px);
+  transition: opacity .15s var(--ease-out); opacity: .5;
+}
+.explorer-scroll:is(:hover, :focus-within) .tree-row::before { opacity: 1; }
 .tree-row:hover { background: color-mix(in oklch, var(--hover) 70%, transparent); }
 .tree-row.selected { background: var(--selected); color: var(--text); }
-.tree-scroll:focus-within .tree-row.focused { box-shadow: inset 0 0 0 1px var(--accent-line); }
-.tree-row.active .tree-name { color: var(--accent); }
+.tree-rows:focus-within .tree-row.focused { box-shadow: inset 0 0 0 1px var(--accent-line); }
+.tree-row.active { color: var(--text); }
+.tree-row.active .tree-name { font-weight: 600; }
+.tree-row.active > .icon { color: var(--accent); }
 .tree-row.drop { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
-.tree-row > .icon { width: 15px; height: 15px; color: var(--faint); }
+.tree-row.cut { opacity: .5; }
+.tree-row > .icon { flex: none; width: 15px; height: 15px; color: var(--faint); }
+.tree-row[aria-expanded] > .icon { color: color-mix(in oklch, var(--accent) 55%, var(--faint)); }
+.tree-row.kind-code > .icon { color: oklch(0.76 0.08 245); }
+.tree-row.kind-text > .icon { color: var(--muted); }
+.tree-row.kind-data > .icon { color: var(--syntax-number); }
+.tree-row.kind-image > .icon { color: var(--syntax-keyword); }
 .tree-twisty { flex: none; display: inline-grid; place-items: center; width: 14px; }
 .tree-twisty .icon { width: 12px; height: 12px; color: var(--faint); transition: transform .12s var(--ease-out); }
 .tree-row[aria-expanded=true] .tree-twisty .icon { transform: rotate(90deg); }
@@ -110,32 +152,23 @@
   border-radius: var(--r-sm); background: color-mix(in oklch, var(--danger) 10%, var(--raised)); font-size: var(--fs-xs); white-space: normal;
 }
 .tree-note { padding: 6px 12px; color: var(--muted); }
-.tree-search { flex: 1; min-height: 0; overflow: auto; }
-.tree-search ul { margin: 0; padding: 0 6px; list-style: none; }
+.tree-search { padding-bottom: 6px; }
+.tree-search ul { margin: 0; padding: 0 6px 0 20px; list-style: none; }
+.tree-search .tree-note { padding-left: 26px; font-size: var(--fs-xs); }
 .tree-result { display: flex; justify-content: flex-start; gap: 6px; width: 100%; min-height: 26px; padding: 2px 8px; border-color: transparent; background: transparent; color: var(--text-soft); text-align: left; }
 .tree-result:not(:disabled):hover { border-color: transparent; background: var(--hover); color: var(--text); }
 .tree-result .icon { width: 14px; height: 14px; color: var(--faint); }
 .tree-result .tree-name { flex: none; max-width: 60%; }
-.tree-notice {
-  position: absolute; z-index: 3; left: 8px; right: 8px; bottom: 8px; display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px;
-  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--shadow-pop); font-size: var(--fs-xs);
-}
-.tree-notice > span { flex: 1; }
-.tree-notice.error { border-color: var(--danger-line); color: var(--danger); }
-.tree-notice .icon-button { width: 22px; min-height: 22px; }
-.tree-notice .icon { width: 12px; height: 12px; }
 .context-menu { position: fixed; inset: auto; min-width: 16rem; max-width: 22rem; max-height: calc(100vh - 8px); }
-.context-menu > button > span { white-space: nowrap; }
-.context-menu > button { justify-content: space-between; }
+.context-menu .menu-group > button { min-height: var(--h-sm); justify-content: space-between; }
+.context-menu .menu-group > button > span { white-space: nowrap; }
 .context-menu kbd { height: 18px; color: var(--faint); }
-.context-menu > .menu-danger { color: var(--danger); }
+.context-menu .menu-danger { color: var(--danger); }
+.menu-separator { height: 0; margin: 4px 6px; border: 0; border-top: 1px solid var(--line); }
 
 /* Alterações */
 .changes, .checks { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 4px 10px 16px; }
 .changes > *, .checks > * { flex: none; }
-.changes-branch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.changes-branch > .icon { width: 15px; height: 15px; color: var(--accent); }
-.changes-branch strong { font-family: var(--mono); font-size: var(--fs-xs); font-weight: 600; }
 .changes-sync { color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .changes-sync-actions button { min-height: var(--h-sm); padding: 3px 10px; font-size: var(--fs-xs); }
 .changes-sync-actions .icon { width: 14px; height: 14px; }
@@ -200,3 +233,9 @@
 .pr-comment > header .field-hint { font-size: var(--fs-xs); }
 .pr-comment .chat-markdown { font-size: var(--fs-sm); }
 .pr-comment .chat-markdown pre, .pr-comment .chat-markdown table { max-width: 100%; }
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.tree-twisty, .change-group-toggle) .icon, .tree-row::before { transition: none; }
+}
+.group-body .changes .explorer-empty { padding-left: 0; }
+.explorer-search input::-webkit-search-cancel-button { display: none; }

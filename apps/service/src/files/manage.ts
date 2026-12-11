@@ -1,6 +1,6 @@
 import { constants } from 'node:fs'
-import { copyFile, lstat, mkdir, rename } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { copyFile, cp, lstat, mkdir, realpath, rename } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, sep } from 'node:path'
 import { copyName, fileNameError, isInside, type Command, type Target } from '@mirai/contracts'
 import { platform } from '../environment/native'
 import type { Store } from '../storage/database'
@@ -26,7 +26,7 @@ function paths(value: unknown) {
   return value as string[]
 }
 
-/** The explorer's file management: create a folder, rename, move, duplicate, move to the trash and reveal. */
+/** The explorer's file management: create a folder, rename, move, duplicate, copy, move to the trash and reveal. */
 export async function manageFiles(store: Store, {action, target, payload}: Command) {
   if (action !== 'files.reveal') assertWritable(store, target)
   const area = await areaOf(store, target)
@@ -97,6 +97,52 @@ export async function manageFiles(store: Store, {action, target, payload}: Comma
     }
     await copyFile(source.full, join(folder, name), constants.COPYFILE_EXCL)
     return {path: joinRel(parentOf(path), name)}
+  }
+
+  if (action === 'files.copy') {
+    // Copies items given by absolute path (another scope, or the system's file manager) into a folder of this area.
+    // A name already taken there gets " copy", so pasting into the item's own folder duplicates it.
+    const sources = paths(payload.sources)
+    if (sources.some(source => !isAbsolute(source) || source.includes('\0'))) throw Error('Caminho inválido')
+    const to = String(payload.to ?? '')
+    const folder = await resolveInside(area, to)
+    if (!(await lstat(folder.full)).isDirectory()) throw Error('Escolha uma pasta de destino')
+    const destination = await realpath(folder.full)
+    const used = new Set<string>(), copies: {from: string; to: string; path: string}[] = []
+    for (const source of sources) {
+      const info = await lstat(source).catch((err: NodeJS.ErrnoException) => {
+        throw err.code === 'ENOENT' ? Error(`${basename(source)} não existe mais`) : err
+      })
+      if (info.isSymbolicLink()) throw Error(`${basename(source)} é um link e não pode ser colado`)
+      if (!info.isFile() && !info.isDirectory()) throw Error(`${basename(source)} não é arquivo nem pasta`)
+      const real = await realpath(source)
+      if (info.isDirectory() && (destination === real || destination.startsWith(`${real}${sep}`)))
+        throw Error('Não é possível copiar uma pasta para dentro dela mesma')
+      let name = basename(source)
+      const error = nameError(name, to)
+      if (error) throw Error(error)
+      const taken = async (candidate: string) => used.has(candidate) || await exists(join(folder.full, candidate))
+      if (await taken(name)) {
+        const tried = new Set<string>()
+        for (;;) {
+          name = copyName(basename(source), candidate => tried.has(candidate), info.isDirectory())
+          if (!(await taken(name))) break
+          tried.add(name)
+        }
+      }
+      used.add(name)
+      copies.push({from: real, to: join(folder.full, name), path: joinRel(to, name)})
+    }
+    const done: string[] = []
+    for (const copy of copies) {
+      try { await cp(copy.from, copy.to, {recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true}) }
+      catch (err) {
+        if (!done.length) throw err
+        return {paths: done, error: `Não foi possível colar ${nameOf(copy.path)}: ${(err as Error).message}`}
+      }
+      done.push(copy.path)
+    }
+    return {paths: done}
   }
 
   if (action === 'files.trash') {

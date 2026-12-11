@@ -1,6 +1,7 @@
-import { app, BrowserWindow, dialog, ipcMain, session, shell, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, session, shell, type IpcMainInvokeEvent } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { parseClipboardFiles } from './clipboardFiles'
 import { desktopEnvironments } from './environments'
 import { assertSender, Gateway, windowOptions } from './gateway'
 import { pickFolders } from './folders'
@@ -77,6 +78,21 @@ app.whenReady().then(async () => {
     }}))
   ipcMain.handle('mirai:command', (event, request) => { verified(event); return gateway.request(request) })
   ipcMain.handle('mirai:pickFolders', event => { verified(event); return pickFolders() })
+  ipcMain.handle('mirai:clipboardFiles', async event => {
+    verified(event)
+    // PLATFORM(linux): GNOME's file manager puts `x-special/gnome-copied-files`; KDE and others put `text/uri-list`.
+    // Windows: the `CF_HDROP` format (`FileNameW`). macOS: `public.file-url` (NSFilenamesPboardType).
+    // A platform format with no MIME mapping comes as `electron application/osclipboard;format="<name>"`.
+    const items = await clipboard.read().catch(() => [])
+    const read = async (format: string) => {
+      for (const item of items) {
+        const type = item.types.find(t => t === format || t === `electron application/osclipboard;format="${format}"`)
+        if (type) return (await item.getType(type) as Blob).text()
+      }
+      return ''
+    }
+    return parseClipboardFiles(await read('x-special/gnome-copied-files'), await read('text/uri-list'))
+  })
   ipcMain.handle('mirai:subscribe', (event, id, env, after) => {
     const subscriptions = verified(event)
     if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id) || subscriptions.has(id)) throw Error('Assinatura inválida')

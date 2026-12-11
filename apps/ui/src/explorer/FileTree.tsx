@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type MutableRefObject, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { command, fileNameError, isInside, type Data, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { Icon } from '../Icon'
@@ -6,12 +6,17 @@ import { loadEditor } from '../files/editorDrafts'
 import { ConfirmDialog } from '../ui/Dialog'
 import { ContextMenu } from '../ui/ContextMenu'
 import { errorText } from '../ui/useAction'
-import { createdFile, createdFolder, duplicated, moved as movedOp, renamed } from './operations'
-import { menuItems, menuLabels, UndoStack, type decorations, type MenuItem } from './rules'
-import { ancestors, baseName, clipboardPaths, joinPath, parentPath, projectRows, searchFiles, selectRows, treeKey, type Cache, type Input, type Row } from './tree'
+import { clipboard, systemFiles, useClip } from './clipboard'
+import { createdFile, createdFolder, duplicated, moved as movedOp, pasted, renamed } from './operations'
+import { gitLetterNames, menuItems, menuKeys, menuLabels, pasteSource, UndoStack, type decorations, type MenuItem } from './rules'
+import { ancestors, baseName, clipboardPaths, fileKind, joinPath, parentPath, projectRows, searchFiles, selectRows, treeKey, typeahead, type Cache, type Input, type Row } from './tree'
 
-/** What the scope's toolbar asks of the tree. */
-export interface TreeControls { refresh: () => void; collapseAll: () => void; create: (mode: 'file' | 'folder') => void }
+/** What the panel asks of each root: its toolbar actions, and the focus when the arrows cross from one root to the next. */
+export interface TreeControls {
+  refresh: () => void; collapseAll: () => void; create: (mode: 'file' | 'folder') => void
+  /** Puts the focus on the first or last row; false when the root shows no rows. */
+  focus: (where: 'first' | 'last') => boolean
+}
 /** What the tree asks of the window: tabs, the composer and the activity's state. */
 export interface TreeHost {
   archived?: boolean
@@ -21,15 +26,34 @@ export interface TreeHost {
   closeFiles: (target: Target, paths: string[]) => void
   openPaths: (target: Target) => string[]
 }
+/** The root's heading: what it is, its git state, its own tools, and whether it is open. */
+export interface TreeHead {
+  title: string; icon: 'files' | 'project'; detail?: ReactNode; meta?: ReactNode; tools?: ReactNode
+  collapsed: boolean; toggle: (open?: boolean) => void
+}
 
 const rowHeight = 26
-/** One stack per window: undo works across scopes, each operation carrying its own target. */
+const indent = 14
+const headHeight = 32
+/** One stack per window: undo works across roots, each operation carrying its own target. */
 const history = new UndoStack()
 const pathsType = 'application/x-mirai-paths'
+const kindIcons = { code: 'fileCode', text: 'fileText', data: 'fileData', image: 'fileImage', file: 'file' } as const
 
-export function FileTree({ target, project, label, host, expanded, setExpanded, active, decor, query, controls, empty }: {
+/**
+ * One root of the explorer's tree (the activity's own folder or a project's checkout): its heading and its rows,
+ * virtualized inside the panel's shared scroll area so every root scrolls as one tree.
+ */
+export function FileTree({ target, project, label, host, expanded, setExpanded, active, decor, query, register, head,
+  scrollRef, current, onActivate, onEdge, say }: {
   target: Target; project: boolean; label: string; host: TreeHost; expanded: string[]; setExpanded: (paths: string[]) => void
-  active?: string; decor?: ReturnType<typeof decorations>; query: string; controls: MutableRefObject<TreeControls | undefined>; empty?: ReactNode
+  active?: string; decor?: ReturnType<typeof decorations>; query: string; register: (controls: TreeControls) => void
+  head: TreeHead; scrollRef: RefObject<HTMLDivElement | null>
+  /** The root the person is working in: it keeps its selection and shows its heading's tools. */
+  current: boolean; onActivate: () => void
+  /** The arrows left the root: up from its heading, or down from its last row. */
+  onEdge: (direction: 'up' | 'down') => void
+  say: (text: string, error?: boolean) => void
 }) {
   const scope = JSON.stringify(target)
   const call = useCallback((action: string, payload: Data = {}) => window.mirai!.command(command(action, JSON.parse(scope) as Target, payload)), [scope])
@@ -39,6 +63,7 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
   const expandedSet = useMemo(() => new Set(expanded), [expanded])
   const latest = useRef({ expanded, setExpanded, cache })
   latest.current = { expanded, setExpanded, cache }
+  const { collapsed } = head
 
   const load = useCallback(async (dir: string) => {
     if (loading.current.has(dir)) return
@@ -63,13 +88,15 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
   const refresh = useCallback(() => { void load(''); for (const dir of latest.current.expanded) void load(dir) }, [load])
   const reload = useCallback((dirs: string[]) => { for (const dir of new Set(dirs)) if (dir === '' || latest.current.cache[dir]) void load(dir) }, [load])
 
-  // The disk watch (AD-005): the shown folders are watched, and the ones that changed are read again.
+  // The disk watch (AD-005): the shown folders are watched, and the ones that changed are read again. A closed root watches only its top.
   const watcherId = useMemo(() => crypto.randomUUID(), [])
+  const open = useRef(!collapsed)
+  open.current = !collapsed
   useEffect(() => {
     let live = true, cursor = 0, timer: ReturnType<typeof setTimeout>
     async function poll() {
       try {
-        const dirs = ['', ...latest.current.expanded.filter(d => latest.current.cache[d]?.entries)]
+        const dirs = ['', ...(open.current ? latest.current.expanded.filter(d => latest.current.cache[d]?.entries) : [])]
         const result = await call('files.watch', { watcherId, dirs, cursor })
         if (!live) return
         cursor = Number(result.cursor)
@@ -87,25 +114,45 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
   const [focus, setFocus] = useState<string>()
   const [menu, setMenu] = useState<{ x: number; y: number; row?: Extract<Row, { kind: 'entry' }> }>()
   const [trash, setTrash] = useState<{ paths: string[]; unsaved: string[]; busy?: boolean; error?: string }>()
-  const [notice, setNotice] = useState<{ text: string; error?: boolean }>()
   const [drop, setDrop] = useState<string>()
   const rows = useMemo(() => projectRows(cache, expandedSet, input), [cache, expandedSet, input])
   const index = rows.findIndex(r => r.path === focus)
-  const scroller = useRef<HTMLDivElement>(null)
-  const virtualizer = useVirtualizer({ count: rows.length, getScrollElement: () => scroller.current, estimateSize: () => rowHeight, overscan: 12 })
+  const searching = !!query.trim()
+  const shown = !collapsed && !searching
+
+  // The rows live in the panel's scroll area, below the headings and roots above them: the virtualizer starts at that offset.
+  const treeRef = useRef<HTMLDivElement>(null)
+  const headRef = useRef<HTMLButtonElement>(null)
+  const [margin, setMargin] = useState(0)
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current, tree = treeRef.current
+    if (!scroll || !tree || !shown) return
+    const measure = () => setMargin(Math.round(tree.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop))
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(scroll.firstElementChild ?? scroll)
+    return () => observer.disconnect()
+  }, [scrollRef, shown])
+  const virtualizer = useVirtualizer({
+    count: shown ? rows.length : 0, getScrollElement: () => scrollRef.current, estimateSize: () => rowHeight, overscan: 12,
+    scrollMargin: margin, scrollPaddingStart: headHeight,
+  })
   const baseId = useId()
   const rowId = (path: string) => `${baseId}-${encodeURIComponent(path).replace(/%/g, '_')}`
+  const headId = `${baseId}-head`
+
+  // Another root took over: this one lets go of its selection, as a single tree would.
+  useEffect(() => { if (!current) setSelection({ paths: [] }) }, [current])
 
   const expand = (path: string) => { if (!expandedSet.has(path)) setExpanded([...expanded, path]) }
   const collapse = (path: string) => setExpanded(expanded.filter(p => !isInside(p, path)))
   const toggle = (path: string) => expandedSet.has(path) ? collapse(path) : expand(path)
   const openFile = (path: string) => host.open({ kind: 'file', target, path })
-  const say = (text: string, error = false) => setNotice({ text, error })
 
   // The file of the active tab: its folders open, its row is selected and scrolled into view once per change.
   const revealed = useRef<string>(undefined)
   useEffect(() => {
-    if (!active || revealed.current === active) return
+    if (!active || revealed.current === active || collapsed) return
     const missing = ancestors(active).filter(a => !expandedSet.has(a))
     if (missing.length) { setExpanded([...expanded, ...missing]); return }
     const at = rows.findIndex(r => r.path === active)
@@ -114,17 +161,28 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
     // A selection that already holds the file (several rows picked with Ctrl) stays as it is.
     setFocus(active); setSelection(current => current.paths.includes(active) ? current : { paths: [active], anchor: active })
     virtualizer.scrollToIndex(at, { align: 'auto' })
-  }, [active, rows, expanded, expandedSet, setExpanded, virtualizer])
+  }, [active, rows, expanded, expandedSet, setExpanded, virtualizer, collapsed])
 
   function startCreate(mode: 'file' | 'folder', parent = '') {
     if (host.archived) return
+    head.toggle(true)
+    onActivate()
     if (parent) expand(parent)
     setInputError(''); setInput({ mode, parent })
   }
-  controls.current = {
-    refresh, create: mode => startCreate(mode),
-    collapseAll: () => setExpanded([]),
+  function focusRow(at: number) {
+    const row = rows[at]
+    if (!row) return false
+    setFocus(row.path)
+    if (row.kind === 'entry') setSelection({ paths: [row.path], anchor: row.path })
+    virtualizer.scrollToIndex(at, { align: 'auto' })
+    treeRef.current?.focus({ preventScroll: true })
+    return true
   }
+  register({
+    refresh, create: mode => startCreate(mode), collapseAll: () => setExpanded([]),
+    focus: where => shown && focusRow(where === 'first' ? 0 : rows.length - 1),
+  })
 
   async function submitInput(name: string) {
     if (!input) return
@@ -150,7 +208,7 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
       }
       setInput(undefined); setFocus(path); setSelection({ paths: [path], anchor: path })
       reload([parent])
-      requestAnimationFrame(() => scroller.current?.focus())
+      requestAnimationFrame(() => treeRef.current?.focus({ preventScroll: true }))
     } catch (err) {
       const message = errorText(err)
       setInputError(/EEXIST|Já existe/.test(message) ? 'Já existe um item com esse nome' : message)
@@ -168,16 +226,54 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
   async function move(paths: string[], to: string) {
     // Already in place, or inside another moving folder: the service skips them the same way.
     const items = paths.filter(p => parentPath(p) !== to).filter((p, _, all) => !all.some(o => o !== p && isInside(p, o)))
-    if (!items.length || host.archived) return
-    if (items.some(p => isInside(to, p))) { say('Não é possível mover uma pasta para dentro dela mesma', true); return }
+    if (!items.length || host.archived) return !host.archived
+    if (items.some(p => isInside(to, p))) { say('Não é possível mover uma pasta para dentro dela mesma', true); return false }
     try {
       const moved = (await call('files.move', { paths: items, to })).paths as string[]
       for (const [i, from] of items.entries()) host.retarget(target, from, moved[i])
       history.push(movedOp(call, items, moved, to, (a, b) => host.retarget(target, a, b)))
       reload([to, ...items.map(parentPath)]); expand(to)
       setSelection({ paths: moved, anchor: moved[0] }); setFocus(moved[0])
+      return true
+    } catch (err) { say(errorText(err), true); return false }
+  }
+
+  // Copiar and Recortar keep the rows in the window's clipboard; Colar takes them, or the files copied in the system's file manager.
+  const clip = useClip()
+  const cutPaths = clip?.cut && clip.scope === scope ? new Set(clip.paths) : undefined
+  async function copyOut(paths: string[], cut: boolean) {
+    if (!paths.length || (cut && host.archived)) return
+    clipboard.set({ scope, root, paths, cut, system: await systemFiles() })
+    const many = paths.length > 1
+    say(`${cut ? 'Recortado' : 'Copiado'}${many ? 's' : ''}: ${many ? `${paths.length} itens` : baseName(paths[0])}. Ctrl+V cola na pasta selecionada`)
+  }
+  async function paste(folder: string) {
+    if (host.archived) return
+    const clip = clipboard.get()
+    const how = pasteSource(clip, await systemFiles(), scope)
+    // A copied folder pasted onto itself (or inside itself) goes next to it, as a copy.
+    const own = how.kind === 'copy' && how.from === 'tree' && clip?.scope === scope ? clip.paths.find(p => isInside(folder, p)) : undefined
+    const to = own === undefined ? folder : parentPath(own)
+    if (how.kind === 'none') say('Nada para colar: copie ou recorte arquivos antes')
+    else if (how.kind === 'otherScope') say('Recortar e colar só move dentro da mesma raiz; entre raízes, use Copiar', true)
+    else if (how.kind === 'move') { if (await move(how.paths, to)) clipboard.set(undefined) }
+    else await copyIn(how.sources, to)
+  }
+  async function copyIn(sources: string[], to: string, from?: string) {
+    if (host.archived || !sources.length) return
+    try {
+      const result = await call('files.copy', { sources, to })
+      const copies = result.paths as string[]
+      if (copies.length) {
+        history.push(pasted(call, sources, to, copies, gone => host.closeFiles(target, gone)))
+        setSelection({ paths: copies, anchor: copies[0] }); setFocus(copies[0])
+        if (from) say(`Copiado para ${head.title}; o original continua em ${from}`)
+      }
+      head.toggle(true); reload([to]); if (to) expand(to)
+      if (result.error) say(String(result.error), true)
     } catch (err) { say(errorText(err), true) }
   }
+  const folderOf = (row?: Row) => row?.kind === 'entry' ? (row.directory ? row.path : parentPath(row.path)) : ''
 
   async function askTrash(paths: string[]) {
     if (!paths.length || host.archived) return
@@ -217,21 +313,25 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
 
   const selected = selection.paths.length ? selection.paths : focus ? [focus] : []
   function act(item: MenuItem, row?: Extract<Row, { kind: 'entry' }>) {
-    const folder = row ? (row.directory ? row.path : parentPath(row.path)) : ''
-    const paths = row && selection.paths.includes(row.path) ? selection.paths : row ? [row.path] : []
+    const folder = folderOf(row)
+    // Without a row the item acts on the root itself.
+    const paths = row && selection.paths.includes(row.path) ? selection.paths : row ? [row.path] : ['']
     if (item === 'newFile' || item === 'newFolder') startCreate(item === 'newFile' ? 'file' : 'folder', folder)
+    else if (item === 'cut' || item === 'copy') void copyOut(paths, item === 'cut')
+    else if (item === 'paste') void paste(folder)
     else if (item === 'rename' && row) { setInputError(''); setInput({ mode: 'rename', path: row.path }) }
     else if (item === 'duplicate' && row) void duplicate(row.path)
     else if (item === 'copyPath' || item === 'copyRelativePath')
       void navigator.clipboard.writeText(clipboardPaths(paths, root, item === 'copyPath' ? 'absolute' : 'relative')).then(() => say(paths.length > 1 ? 'Caminhos copiados' : 'Caminho copiado'))
     else if (item === 'mention' && row) host.mention?.(joinPath(root, row.path))
-    else if (item === 'reveal' && row) void call('files.reveal', { path: row.path }).catch(err => say(errorText(err), true))
+    else if (item === 'reveal') void call('files.reveal', { path: row?.path ?? '' }).catch(err => say(errorText(err), true))
     else if (item === 'vscode' && row) void call('editor.open', { path: row.path }).catch(err => say(errorText(err), true))
     else if (item === 'trash') void askTrash(paths)
   }
 
   function activate(row: Row, event: MouseEvent) {
     if (row.kind !== 'entry') return
+    onActivate()
     const mode = event.ctrlKey || event.metaKey ? 'toggle' : event.shiftKey ? 'range' : 'replace'
     setSelection(current => selectRows(current, row.path, mode, rows))
     setFocus(row.path)
@@ -240,66 +340,114 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
     else openFile(row.path)
   }
 
+  function headKey(event: KeyboardEvent<HTMLButtonElement>) {
+    const key = event.key
+    if (key === 'ArrowDown') { event.preventDefault(); if (!focusRow(0)) onEdge('down') }
+    else if (key === 'ArrowUp') { event.preventDefault(); onEdge('up') }
+    else if (key === 'ArrowRight' && collapsed) { event.preventDefault(); head.toggle(true) }
+    else if (key === 'ArrowLeft' && !collapsed) { event.preventDefault(); head.toggle(false) }
+    else if ((key === 'F10' && event.shiftKey) || key === 'ContextMenu') {
+      event.preventDefault()
+      const box = event.currentTarget.getBoundingClientRect()
+      setMenu({ x: box.left + 24, y: box.bottom })
+    }
+  }
+
+  const typed = useRef({ text: '', at: 0 })
   function keyDown(event: KeyboardEvent<HTMLDivElement>) {
     if ((event.target as HTMLElement).tagName === 'INPUT') return
     const row = index >= 0 ? rows[index] : undefined
     const entry = row?.kind === 'entry' ? row : undefined
     const ctrl = event.ctrlKey || event.metaKey
-    if (ctrl && event.key.toLowerCase() === 'z') { event.preventDefault(); void step(event.shiftKey ? 'redo' : 'undo'); return }
-    if (ctrl && event.key.toLowerCase() === 'y') { event.preventDefault(); void step('redo'); return }
+    const key = event.key.toLowerCase()
+    if (ctrl && key === 'z') { event.preventDefault(); void step(event.shiftKey ? 'redo' : 'undo'); return }
+    if (ctrl && key === 'y') { event.preventDefault(); void step('redo'); return }
+    if (ctrl && (key === 'c' || key === 'x') && selected.length) { event.preventDefault(); void copyOut(selected, key === 'x'); return }
+    if (ctrl && key === 'v') { event.preventDefault(); void paste(folderOf(entry)); return }
+    if (ctrl && key === 'a') {
+      event.preventDefault()
+      const all = rows.filter(r => r.kind === 'entry').map(r => r.path)
+      setSelection({ paths: all, anchor: all[0] })
+      return
+    }
     if (event.key === 'F2' && entry && !host.archived) { event.preventDefault(); act('rename', entry); return }
     if (event.key === 'Delete' && selected.length && !host.archived) { event.preventDefault(); void askTrash(selected); return }
+    if (event.key === 'Escape' && clip?.cut) { event.preventDefault(); clipboard.set(undefined); return }
     if ((event.key === 'F10' && event.shiftKey) || event.key === 'ContextMenu') {
       event.preventDefault()
-      const box = (entry && document.getElementById(rowId(entry.path)))?.getBoundingClientRect() ?? scroller.current!.getBoundingClientRect()
+      const box = (entry && document.getElementById(rowId(entry.path)))?.getBoundingClientRect() ?? treeRef.current!.getBoundingClientRect()
       setMenu({ x: box.left + 24, y: box.top + (entry ? box.height : 8), row: entry })
       return
     }
+    // Typing a name goes to the next row that starts with it; the same letter again steps through the matches.
+    if (event.key.length === 1 && event.key !== ' ' && !ctrl && !event.altKey) {
+      event.preventDefault()
+      const now = Date.now(), last = now - typed.current.at < 700 ? typed.current.text : ''
+      const text = last && [...last].every(c => c === event.key) ? event.key : last + event.key
+      typed.current = { text: last + event.key, at: now }
+      const at = typeahead(rows, index, text)
+      if (at >= 0) focusRow(at)
+      return
+    }
+    // The arrows leave the root at its edges: up from the first row to the heading, down from the last row to the next root.
+    if (event.key === 'ArrowUp' && index <= 0) { event.preventDefault(); headRef.current?.focus(); return }
+    if (event.key === 'ArrowDown' && index === rows.length - 1) { event.preventDefault(); onEdge('down'); return }
+    if (event.key === 'ArrowLeft' && row && row.depth === 0 && !(row.kind === 'entry' && row.directory && row.expanded)) { event.preventDefault(); headRef.current?.focus(); return }
     const action = treeKey(event.key, index, rows)
     if (!action) return
     event.preventDefault()
-    if (action.kind === 'move') {
-      const next = rows[action.index]
-      setFocus(next.path)
-      if (next.kind === 'entry') setSelection({ paths: [next.path], anchor: next.path })
-      virtualizer.scrollToIndex(action.index, { align: 'auto' })
-    }
+    if (action.kind === 'move') focusRow(action.index)
     else if (action.kind === 'expand') expand(action.path)
     else if (action.kind === 'collapse') collapse(action.path)
     else openFile(action.path)
   }
 
-  // Dragging rows onto a folder moves them; holding over a closed folder for 600 ms opens it.
+  // Dragging rows onto a folder moves them; rows of another root and files from the system's file manager are copied there.
+  // Holding over a closed folder (or a closed root) for 600 ms opens it.
   const hover = useRef<{ path: string; timer: ReturnType<typeof setTimeout> }>(undefined)
-  const dropTarget = (row?: Row) => row?.kind === 'entry' ? (row.directory ? row.path : parentPath(row.path)) : ''
+  const dropTarget = folderOf
   function dragStart(event: DragEvent, row: Extract<Row, { kind: 'entry' }>) {
     const paths = selection.paths.includes(row.path) ? selection.paths : [row.path]
     if (!selection.paths.includes(row.path)) setSelection({ paths, anchor: row.path })
-    event.dataTransfer.setData(pathsType, JSON.stringify({ scope, paths }))
-    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData(pathsType, JSON.stringify({ scope, root, title: head.title, paths }))
+    event.dataTransfer.effectAllowed = 'copyMove'
   }
   function dragOver(event: DragEvent, row?: Row) {
-    if (host.archived || !event.dataTransfer.types.includes(pathsType)) return
+    const internal = event.dataTransfer.types.includes(pathsType)
+    const external = !internal && event.dataTransfer.types.includes('Files') && !!window.mirai?.pathForFile
+    if (host.archived || (!internal && !external)) return
     event.preventDefault(); event.stopPropagation()
+    event.dataTransfer.dropEffect = internal ? 'move' : 'copy'
     const to = dropTarget(row)
     if (drop !== to) setDrop(to)
-    if (row?.kind === 'entry' && row.directory && !row.expanded && hover.current?.path !== row.path) {
+    const closed = row?.kind === 'entry' ? row.directory && !row.expanded : !row && collapsed
+    const key = row?.path ?? '\0root'
+    if (closed && hover.current?.path !== key) {
       clearTimeout(hover.current?.timer)
-      hover.current = { path: row.path, timer: setTimeout(() => expand(row.path), 600) }
+      hover.current = { path: key, timer: setTimeout(() => row ? expand(row.path) : head.toggle(true), 600) }
     }
   }
   function dropOn(event: DragEvent, row?: Row) {
     event.preventDefault(); event.stopPropagation()
     clearTimeout(hover.current?.timer); hover.current = undefined; setDrop(undefined)
+    if (!event.dataTransfer.types.includes(pathsType)) {
+      const sources = [...event.dataTransfer.files].map(file => window.mirai?.pathForFile?.(file) ?? '').filter(Boolean)
+      void copyIn(sources, dropTarget(row))
+      return
+    }
     try {
-      const data = JSON.parse(event.dataTransfer.getData(pathsType)) as { scope: string; paths: string[] }
+      const data = JSON.parse(event.dataTransfer.getData(pathsType)) as { scope: string; root: string; title: string; paths: string[] }
       if (data.scope === scope) void move(data.paths, dropTarget(row))
+      else void copyIn(data.paths.map(p => `${data.root.replace(/\/+$/, '')}/${p}`), dropTarget(row), data.title)
     } catch { /* Not rows of this tree. */ }
   }
+  const dropArea = {
+    onDragOver: (event: DragEvent) => dragOver(event), onDrop: (event: DragEvent) => dropOn(event),
+    onDragLeave: (event: DragEvent) => { if (event.currentTarget === event.target) setDrop(undefined) },
+  }
 
-  // Search: the scope's file list, read once per search, filtered as the person types.
+  // Search: the root's file list, read once per search, filtered as the person types.
   const [list, setList] = useState<{ files: string[]; truncated: boolean; error?: string }>()
-  const searching = !!query.trim()
   useEffect(() => {
     if (!searching) { setList(undefined); return }
     let live = true
@@ -311,78 +459,97 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
 
   const items = virtualizer.getVirtualItems()
   const rootRead = cache['']
-  const nothing = rootRead?.entries && !rootRead.entries.length && !input
-  return <div className="file-tree">
-    {searching && <section className="tree-search" aria-label="Resultados da busca">
-      {!list ? <p className="tree-note" role="status">Buscando…</p> : list.error ? <p className="tree-note" role="alert">{list.error}</p> : <>
+  const nothing = !!rootRead?.entries && !rootRead.entries.length && !input
+  return <section className={`tree-root${current ? ' current' : ''}${collapsed ? ' closed' : ''}${nothing ? ' empty' : ''}`} aria-labelledby={headId}
+    onFocus={() => { if (!current) onActivate() }}>
+    {/* biome-ignore lint/a11y/noStaticElementInteractions: the heading's area takes drops and the right click; its button holds the keyboard. */}
+    <div className={`tree-head${drop === '' ? ' drop' : ''}`} {...dropArea}
+      onContextMenu={event => { event.preventDefault(); onActivate(); setMenu({ x: event.clientX, y: event.clientY }) }}>
+      <h3 className="tree-head-title">
+        <button ref={headRef} id={headId} type="button" className="tree-head-toggle" aria-expanded={!collapsed} onClick={() => head.toggle()} onKeyDown={headKey}>
+          <span className="tree-twisty"><Icon name="chevronRight"/></span><Icon name={head.icon}/>
+          <span className="tree-head-name">{head.title}</span>{head.detail}
+        </button>
+      </h3>
+      {head.meta}
+      <span className="tree-head-tools">
+        {!host.archived && <>
+          <button type="button" className="icon-button" aria-label={`Novo arquivo em ${head.title}`} title="Novo arquivo" onClick={() => startCreate('file')}><Icon name="newFile"/></button>
+          <button type="button" className="icon-button" aria-label={`Nova pasta em ${head.title}`} title="Nova pasta" onClick={() => startCreate('folder')}><Icon name="newFolder"/></button>
+        </>}
+        {head.tools}
+      </span>
+    </div>
+    {!collapsed && searching && <div className="tree-search">
+      {!list ? <p className="tree-note">Buscando…</p> : list.error ? <p className="tree-note" role="alert">{list.error}</p> : <>
         {list.truncated && <p className="tree-note">Mostrando os primeiros 5.000 arquivos</p>}
-        {results.length ? <ul>{results.map(path => <li key={path}><button type="button" className="tree-result" title={path} onClick={() => openFile(path)}>
-          <Icon name="file"/><span className="tree-name">{baseName(path)}</span><span className="tree-dir">{parentPath(path)}</span>
+        {results.length ? <ul aria-label={`Resultados em ${head.title}`}>{results.map(path => <li key={path}><button type="button" className="tree-result" onClick={() => openFile(path)}>
+          <Icon name={kindIcons[fileKind(baseName(path))]}/><span className="tree-name">{baseName(path)}</span><span className="tree-dir">{parentPath(path)}</span>
         </button></li>)}</ul> : <p className="tree-note">Nenhum arquivo com “{query.trim()}”</p>}
       </>}
-    </section>}
-    <div hidden={searching} className="tree-frame">
-      {nothing && empty}
+    </div>}
+    {shown && <>
       {rootRead?.error && <p className="tree-note" role="alert">{rootRead.error}</p>}
-      {/* biome-ignore lint/a11y/useSemanticElements: a virtualized tree has no native element; role tree with aria-activedescendant is the pattern. */}
-      <div ref={scroller} className={`tree-scroll${drop === '' ? ' drop' : ''}`} role="tree" aria-label={label} aria-multiselectable tabIndex={0}
-        aria-activedescendant={focus && index >= 0 ? rowId(focus) : undefined} hidden={!!nothing && !input}
-        onKeyDown={keyDown} onContextMenu={event => { if (event.target === event.currentTarget || (event.target as HTMLElement).classList.contains('tree-space')) {
-          event.preventDefault(); if (!host.archived) setMenu({ x: event.clientX, y: event.clientY }) } }}
-        onDragOver={event => dragOver(event)} onDragLeave={event => { if (event.currentTarget === event.target) setDrop(undefined) }} onDrop={event => dropOn(event)}
-        onFocus={() => { if (index < 0 && rows[0]) setFocus(rows[0].path) }}>
-        <div className="tree-space" style={{ height: virtualizer.getTotalSize() }}>
-          {items.map(item => {
-            const row = rows[item.index]
-            const style = { transform: `translateY(${item.start}px)`, paddingLeft: 6 + row.depth * 14 }
-            if (row.kind === 'error') return <div key={row.path} id={rowId(row.path)} role="treeitem" tabIndex={-1} aria-level={row.depth + 1} aria-disabled className="tree-row tree-error" style={style}>
-              <Icon name="alert"/><span className="tree-name">{row.message}</span></div>
-            if (row.kind === 'input') return <div key={row.path} className="tree-row tree-input" style={style}>
-              <Icon name={row.mode === 'folder' ? 'folder' : row.mode === 'rename' ? 'edit' : 'file'}/>
-              <NameField initial={row.name} label={row.mode === 'rename' ? `Novo nome de ${row.name}` : row.mode === 'folder' ? 'Nome da nova pasta' : 'Nome do novo arquivo'}
-                error={inputError} onChange={() => setInputError('')} onSubmit={name => void submitInput(name)}
-                onCancel={() => { setInput(undefined); setInputError(''); scroller.current?.focus() }}/>
-            </div>
-            const letter = !row.directory ? decor?.files.get(row.path) : undefined
-            const changed = row.directory && decor?.folders.has(row.path)
-            const isSelected = selection.paths.includes(row.path)
-            // The tree's container takes the keys (aria-activedescendant); a row only answers the pointer.
-            // biome-ignore lint/a11y/useKeyWithClickEvents: the keyboard reaches rows through the tree's own onKeyDown.
-            return <div key={row.path} id={rowId(row.path)} role="treeitem" tabIndex={-1} aria-level={row.depth + 1} aria-selected={isSelected}
-              aria-expanded={row.directory ? row.expanded : undefined} title={row.path} draggable={!host.archived}
-              className={`tree-row${isSelected ? ' selected' : ''}${row.path === focus ? ' focused' : ''}${row.path === active ? ' active' : ''}${drop === row.path && row.directory ? ' drop' : ''}${letter ? ` git-${letter}` : ''}`}
-              style={style} onClick={event => activate(row, event)}
-              onContextMenu={event => {
-                event.preventDefault(); event.stopPropagation()
-                if (!selection.paths.includes(row.path)) setSelection({ paths: [row.path], anchor: row.path })
-                setFocus(row.path); setMenu({ x: event.clientX, y: event.clientY, row })
-              }}
-              onDragStart={event => dragStart(event, row)} onDragOver={event => dragOver(event, row)} onDrop={event => dropOn(event, row)}
-              onDragEnd={() => { setDrop(undefined); clearTimeout(hover.current?.timer); hover.current = undefined }}>
-              <span className="tree-twisty">{row.directory && <Icon name="chevronRight"/>}</span>
-              <Icon name={row.directory ? (row.expanded ? 'folderOpen' : 'folder') : 'file'}/>
-              <span className="tree-name">{row.name}</span>
-              {row.loading && <span className="tree-dir">…</span>}
-              {letter && <span className="tree-git" title={`Git: ${letter}`}>{letter}</span>}
-              {changed && <span className="tree-dot" aria-hidden="true"/>}
-            </div>
-          })}
-        </div>
+      <div ref={treeRef} className={`tree-rows${drop === '' ? ' drop' : ''}`} role="tree" aria-label={label} aria-multiselectable tabIndex={nothing ? -1 : 0}
+        aria-activedescendant={focus && index >= 0 ? rowId(focus) : undefined} style={{ height: virtualizer.getTotalSize() }}
+        onKeyDown={keyDown} onContextMenu={event => { if (event.target === event.currentTarget) { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY }) } }}
+        {...dropArea} onFocus={() => { if (index < 0 && rows[0]) setFocus(rows[0].path) }}>
+        {items.map(item => {
+          const row = rows[item.index]
+          const depth = row.depth + 1
+          const style = { transform: `translateY(${item.start - margin}px)`, paddingLeft: 6 + depth * indent, '--depth': depth } as CSSProperties
+          if (row.kind === 'error') return <div key={row.path} id={rowId(row.path)} role="treeitem" tabIndex={-1} aria-level={row.depth + 1} aria-disabled className="tree-row tree-error" style={style}>
+            <Icon name="alert"/><span className="tree-name">{row.message}</span></div>
+          if (row.kind === 'input') return <div key={row.path} className="tree-row tree-input" style={style}>
+            <span className="tree-twisty"/>
+            <Icon name={row.mode === 'folder' ? 'folder' : row.mode === 'rename' ? 'edit' : 'file'}/>
+            <NameField initial={row.name} label={row.mode === 'rename' ? `Novo nome de ${row.name}` : row.mode === 'folder' ? 'Nome da nova pasta' : 'Nome do novo arquivo'}
+              error={inputError} onChange={() => setInputError('')} onSubmit={name => void submitInput(name)}
+              onCancel={() => { setInput(undefined); setInputError(''); treeRef.current?.focus({ preventScroll: true }) }}/>
+          </div>
+          const letter = !row.directory ? decor?.files.get(row.path) : undefined
+          const changed = row.directory && decor?.folders.has(row.path)
+          const isSelected = selection.paths.includes(row.path)
+          const kind = row.directory ? undefined : fileKind(row.name)
+          // The tree's container takes the keys (aria-activedescendant); a row only answers the pointer.
+          // biome-ignore lint/a11y/useKeyWithClickEvents: the keyboard reaches rows through the tree's own onKeyDown.
+          return <div key={row.path} id={rowId(row.path)} role="treeitem" tabIndex={-1} aria-level={row.depth + 1} aria-selected={isSelected}
+            aria-expanded={row.directory ? row.expanded : undefined} draggable={!host.archived}
+            className={`tree-row${isSelected ? ' selected' : ''}${row.path === focus ? ' focused' : ''}${row.path === active ? ' active' : ''}${drop === row.path && row.directory ? ' drop' : ''}${letter ? ` git-${letter}` : ''}${cutPaths?.has(row.path) ? ' cut' : ''}${kind ? ` kind-${kind}` : ''}`}
+            style={style} onClick={event => activate(row, event)}
+            onContextMenu={event => {
+              event.preventDefault(); event.stopPropagation(); onActivate()
+              if (!selection.paths.includes(row.path)) setSelection({ paths: [row.path], anchor: row.path })
+              setFocus(row.path); setMenu({ x: event.clientX, y: event.clientY, row })
+            }}
+            onDragStart={event => dragStart(event, row)} onDragOver={event => dragOver(event, row)} onDrop={event => dropOn(event, row)}
+            onDragEnd={() => { setDrop(undefined); clearTimeout(hover.current?.timer); hover.current = undefined }}>
+            <span className="tree-twisty">{row.directory && <Icon name="chevronRight"/>}</span>
+            <Icon name={row.directory ? (row.expanded ? 'folderOpen' : 'folder') : kindIcons[kind ?? 'file']}/>
+            <span className="tree-name">{row.name}</span>
+            {row.loading && <span className="tree-dir">…</span>}
+            {letter && <span className="tree-git" aria-hidden="true">{letter}</span>}
+            {letter && <span className="sr-only">, {gitLetterNames[letter] ?? letter}</span>}
+            {changed && <><span className="tree-dot" aria-hidden="true"/><span className="sr-only">, contém alterações</span></>}
+            {cutPaths?.has(row.path) && <span className="sr-only">, recortado</span>}
+          </div>
+        })}
       </div>
-    </div>
-    {notice && <p className={`tree-notice${notice.error ? ' error' : ''}`} role={notice.error ? 'alert' : 'status'}>
-      <span>{notice.text}</span><button type="button" className="icon-button" aria-label="Fechar aviso" onClick={() => setNotice(undefined)}><Icon name="close"/></button></p>}
-    {menu && <ContextMenu x={menu.x} y={menu.y} label={menu.row ? `Ações de ${menu.row.name}` : 'Ações da pasta'} onClose={() => setMenu(undefined)}>
-      {menuItems(menu.row, !!host.archived).map(item => <button key={item} type="button" role="menuitem" className={item === 'trash' ? 'menu-danger' : undefined}
-        disabled={item === 'mention' && !host.mention} title={item === 'mention' && !host.mention ? 'Abra uma sessão para mencionar arquivos' : undefined}
-        onClick={() => act(item, menu.row)}><span>{menuLabels[item]}</span>{item === 'rename' && <kbd>F2</kbd>}{item === 'trash' && <kbd>Del</kbd>}</button>)}
+    </>}
+    {menu && <ContextMenu x={menu.x} y={menu.y} label={menu.row ? `Ações de ${menu.row.name}` : `Ações de ${head.title}`} onClose={() => setMenu(undefined)}>
+      {menuItems(menu.row, !!host.archived).map((group, i) => <div key={group.join()} className="menu-group">
+        {i > 0 && <hr className="menu-separator"/>}
+        {group.map(item => <button key={item} type="button" role="menuitem" className={item === 'trash' ? 'menu-danger' : undefined}
+          disabled={item === 'mention' && !host.mention} title={item === 'mention' && !host.mention ? 'Abra uma sessão para mencionar arquivos' : undefined}
+          onClick={() => act(item, menu.row)}><span>{menuLabels[item]}</span>{menuKeys[item] && <kbd>{menuKeys[item]}</kbd>}</button>)}
+      </div>)}
     </ContextMenu>}
     {trash && <ConfirmDialog title={trash.paths.length === 1 ? `Mover ${baseName(trash.paths[0])} para a lixeira?` : `Mover ${trash.paths.length} itens para a lixeira?`}
       confirm="Mover para a lixeira" tone="danger" busy={trash.busy} error={trash.error} onClose={() => setTrash(undefined)} onConfirm={() => void confirmTrash()}>
       <p>Os itens ficam na lixeira do sistema e podem ser recuperados por lá.</p>
       {trash.unsaved.map(name => <p key={name} className="attention-text">{name} tem alterações não salvas, que serão perdidas</p>)}
     </ConfirmDialog>}
-  </div>
+  </section>
 }
 
 /** The name field of a new item or a rename: Enter confirms, Esc cancels, the name without its extension starts selected. */

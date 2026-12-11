@@ -7,9 +7,9 @@ export function fileNameError(name: string, activityRoot = false): string | unde
   return undefined
 }
 
-/** "a.ts" -> "a copy.ts", then "a copy 2.ts"…; a dotfile or a name with no extension takes the suffix at the end. */
-export function copyName(name: string, taken: (candidate: string) => boolean) {
-  const dot = name.lastIndexOf('.')
+/** "a.ts" -> "a copy.ts", then "a copy 2.ts"…; a dotfile, a folder or a name with no extension takes the suffix at the end. */
+export function copyName(name: string, taken: (candidate: string) => boolean, folder = false) {
+  const dot = folder ? -1 : name.lastIndexOf('.')
   const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, '']
   for (let n = 1; ; n++) {
     const candidate = `${stem} copy${n === 1 ? '' : ` ${n}`}${ext}`

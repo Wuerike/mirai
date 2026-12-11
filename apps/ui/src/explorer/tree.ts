@@ -107,3 +107,32 @@ export function searchFiles(files: readonly string[], query: string, limit = 200
 export function clipboardPaths(paths: readonly string[], root: string, mode: 'absolute' | 'relative') {
   return paths.map(p => mode === 'relative' ? p : (p ? `${root.replace(/\/+$/, '')}/${p}` : root)).join('\n')
 }
+
+/** The row a typed prefix goes to: the next entry after `from` whose name starts with it, wrapping around; -1 when none. */
+export function typeahead(rows: readonly Row[], from: number, prefix: string) {
+  const term = prefix.toLowerCase()
+  if (!term || !rows.length) return -1
+  // A repeated single letter steps to the next match; a longer prefix may stay on the current row.
+  const start = term.length > 1 && from >= 0 ? from : from + 1
+  for (let i = 0; i < rows.length; i++) {
+    const at = (start + i + rows.length) % rows.length, row = rows[at]
+    if (row.kind === 'entry' && row.name.toLowerCase().startsWith(term)) return at
+  }
+  return -1
+}
+
+export type FileKind = 'code' | 'text' | 'data' | 'image' | 'file'
+const kinds: Record<Exclude<FileKind, 'file'>, string[]> = {
+  code: ['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'py', 'go', 'rs', 'java', 'kt', 'cs', 'rb', 'php', 'c', 'h', 'cpp', 'hpp', 'swift', 'sh', 'bash', 'zsh', 'sql', 'css', 'scss', 'html', 'vue', 'svelte', 'lua'],
+  text: ['md', 'mdx', 'txt', 'rst', 'adoc', 'log'],
+  data: ['json', 'jsonc', 'yaml', 'yml', 'toml', 'xml', 'csv', 'ini', 'env', 'lock', 'conf'],
+  image: ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'ico', 'avif', 'bmp'],
+}
+/** The icon family of a file by its extension; dotfiles like `.env` count by their name. */
+export function fileKind(name: string): FileKind {
+  const lower = name.toLowerCase(), dot = lower.lastIndexOf('.')
+  const ext = dot >= 0 ? lower.slice(dot + 1) : ''
+  if (lower === 'dockerfile' || lower === 'makefile') return 'code'
+  for (const [kind, list] of Object.entries(kinds) as [Exclude<FileKind, 'file'>, string[]][]) if (list.includes(ext)) return kind
+  return 'file'
+}

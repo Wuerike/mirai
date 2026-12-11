@@ -1,30 +1,12 @@
 import { useState } from 'react'
-import { changedCount, command, type Change, type Status, type Target, type WorkspaceTab } from '@mirai/contracts'
+import { command, type Change, type Status, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import { ConfirmDialog } from '../ui/Dialog'
 import { useAction } from '../ui/useAction'
 import type { WorkspaceProject } from '../worktrees/ProjectRow'
+import { gitLetterNames } from './rules'
 import { baseName, parentPath } from './tree'
 import type { StatusEntry } from './RightSidebar'
-
-const letterNames: Record<Change['letter'], string> = { M: 'Modificado', A: 'Novo no índice', D: 'Removido', R: 'Renomeado', U: 'Não rastreado', C: 'Conflito' }
-
-/** The activity's projects with their branch and how many files changed; a click enters the project. */
-export function ProjectChangesList({ projects, statuses, onEnter }: {
-  projects?: WorkspaceProject[]; statuses: Record<string, StatusEntry>; onEnter: (projectId: string) => void
-}) {
-  if (!projects) return <p className="explorer-note" role="status">Carregando projetos…</p>
-  const ready = projects.filter(p => p.state === 'Pronta')
-  if (!ready.length) return <p className="explorer-note">Nenhum projeto pronto nesta atividade.</p>
-  return <ul className="explorer-list">{ready.map(p => {
-    const entry = statuses[p.projectId], count = entry?.status ? changedCount(entry.status) : undefined
-    return <li key={p.projectId}><button type="button" className="explorer-list-item" onClick={() => onEnter(p.projectId)}>
-      <Icon name="branch"/><span className="project-entry-name"><strong>{p.name}</strong><code>{entry?.status?.branch ?? p.reference}</code></span>
-      <span className="explorer-count">{entry?.error ? 'Erro' : count === undefined ? '…' : count ? `${count} alterado${count > 1 ? 's' : ''}` : 'Sem alterações'}</span>
-      <Icon name="chevronRight"/>
-    </button></li>
-  })}</ul>
-}
 
 /** One project's changes: branch and sync, the commit box, and the staged, changed and conflicting files. */
 export function Changes({ target, project, entry, archived, open, onStatus }: {
@@ -47,10 +29,7 @@ export function Changes({ target, project, entry, archived, open, onStatus }: {
   const empty = !status.staged.length && !status.changes.length && !status.conflicts.length
   const writable = !archived
   return <div className="changes">
-    <div className="changes-branch">
-      <Icon name="branch"/><strong>{status.branch ?? 'HEAD destacado'}</strong>
-      <span className="changes-sync">{status.upstream ? <>{status.upstream} <span title={`${status.ahead} à frente, ${status.behind} atrás`}>↑{status.ahead} ↓{status.behind}</span></> : 'Sem branch remota'}</span>
-    </div>
+    <p className="changes-sync">{status.upstream ? <>{status.upstream} <span title={`${status.ahead} à frente, ${status.behind} atrás`}>↑{status.ahead} ↓{status.behind}</span></> : status.branch ? 'Sem branch remota' : 'HEAD destacado'}</p>
     {writable && <div className="actions changes-sync-actions">
       <button type="button" disabled={busy || !status.upstream} title={status.upstream ? `Traz os commits de ${status.upstream} sem criar merge` : 'A branch não tem branch remota'}
         onClick={() => void git('git.pull')}><Icon name="pull"/>Pull</button>
@@ -104,7 +83,7 @@ function ChangeGroup({ title, changes, onOpen, all, each = [], busy }: {
       </button>
       <span className="change-actions">{each.map(a => <button key={a.label} type="button" className="icon-button" aria-label={`${a.label} ${change.path}`} title={a.label}
         disabled={busy} onClick={() => a.run(change)}><Icon name={a.icon}/></button>)}</span>
-      <span className={`change-letter git-${change.letter}`} title={letterNames[change.letter]}>{change.letter}</span>
+      <span className={`change-letter git-${change.letter}`} title={gitLetterNames[change.letter]}>{change.letter}</span>
     </li>)}</ul>}
   </section>
 }

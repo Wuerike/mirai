@@ -45,6 +45,18 @@ export function renamed(call: Call, from: string, to: string, retarget: Retarget
     redo: async () => { await call('files.rename', { path: from, name: baseName(to) }); retarget(from, to) } }
 }
 
+/** Undo sends the pasted copies to the trash; redo copies the sources again, with the names free at that moment. */
+export function pasted(call: Call, sources: string[], to: string, copies: string[], closed: (paths: string[]) => void = () => {}): Operation {
+  let current = copies
+  return { label: 'Colar',
+    undo: async () => {
+      const result = await call('files.trash', { paths: current })
+      closed(result.trashed as string[])
+      if (result.error) throw Error(String(result.error))
+    },
+    redo: async () => { current = (await call('files.copy', { sources, to })).paths as string[] } }
+}
+
 /** Undo moves each item back to the folder it came from, and the tabs follow both ways. */
 export function moved(call: Call, items: string[], destinations: string[], to: string, retarget: Retarget): Operation {
   return { label: 'Mover',

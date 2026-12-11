@@ -1,6 +1,6 @@
 export const PROTOCOL_VERSION = 1 as const
 // Bump when the desktop requires new service commands or incompatible command semantics.
-export const SERVICE_API_REVISION = 11
+export const SERVICE_API_REVISION = 12
 
 export const accessModes = ['read-only','workspace-write','full-access'] as const
 export type AccessMode = typeof accessModes[number]
@@ -82,6 +82,10 @@ export interface DesktopApi {
   command: (request: Command) => Promise<Data>
   pickFolders: () => Promise<string[]>
   subscribe: (environmentId: string, after: number, receive: (update: StreamUpdate) => void) => () => void
+  /** The absolute paths of the files copied in the system's file manager, empty when the clipboard holds none. */
+  clipboardFiles?: () => Promise<string[]>
+  /** The absolute path of a file dropped from the system's file manager. */
+  pathForFile?: (file: File) => string
 }
 
 export type WorkspaceTab =

@@ -3,7 +3,6 @@ import { Icon } from '../Icon'
 import { Markdown } from '../chat/Markdown'
 import { duration } from '../chat/labels'
 import { ago, iso, moment } from '../ui/format'
-import type { WorkspaceProject } from '../worktrees/ProjectRow'
 import { checkState, checkSummary, prStateLabel, sortChecks, type Check, type CheckState } from './rules'
 
 export interface Comment { kind: 'comment' | 'review'; at?: number; body: string; state?: string; url: string | null; author: string; bot: boolean }
@@ -20,25 +19,13 @@ const noMarkdownActions = { languages: [], runCommand: async () => {}, onFile: a
 function Summary({ checks }: { checks: Check[] }) {
   const count = checkSummary(checks)
   if (!checks.length) return <span>Nenhum check</span>
-  return <span className="checks-summary">
-    <span className="check-success">{count.success} com sucesso</span> · <span className="check-failed">{count.failed} falharam</span> · <span className="check-pending">{count.pending} pendentes</span>
-  </span>
-}
-
-/** The activity's projects with their pull request and checks; a click enters the project. */
-export function ProjectChecksList({ projects, pulls, onEnter }: { projects?: WorkspaceProject[]; pulls: Record<string, PullInfo>; onEnter: (projectId: string) => void }) {
-  if (!projects) return <p className="explorer-note" role="status">Carregando projetos…</p>
-  const ready = projects.filter(p => p.state === 'Pronta')
-  if (!ready.length) return <p className="explorer-note">Nenhum projeto pronto nesta atividade.</p>
-  return <ul className="explorer-list">{ready.map(p => {
-    const info = pulls[p.projectId]
-    return <li key={p.projectId}><button type="button" className="explorer-list-item" onClick={() => onEnter(p.projectId)}>
-      <Icon name="checkCircle"/>
-      <span className="project-entry-name"><strong>{p.name}</strong>
-        <small>{!info || (info.loading && !info.at) ? 'Carregando…' : info.error ? info.error : info.pr ? <>#{info.pr.number} {prStateLabel(info.pr)} · <Summary checks={info.checks ?? []}/></> : 'Nenhum PR para a branch'}</small></span>
-      <Icon name="chevronRight"/>
-    </button></li>
-  })}</ul>
+  const parts = [
+    count.failed ? <span key="f" className="check-failed">{count.failed} {count.failed > 1 ? 'falharam' : 'falhou'}</span> : null,
+    count.pending ? <span key="p" className="check-pending">{count.pending} {count.pending > 1 ? 'pendentes' : 'pendente'}</span> : null,
+    count.success ? <span key="s" className="check-success">{count.success} com sucesso</span> : null,
+    count.skipped ? <span key="k">{count.skipped} {count.skipped > 1 ? 'ignorados' : 'ignorado'}</span> : null,
+  ].filter(Boolean)
+  return <span className="checks-summary">{parts.flatMap((part, i) => i ? [' · ', part] : [part])}</span>
 }
 
 /** One project's pull request: its state, the checks by state, and the comments and reviews with a people/bots filter. */

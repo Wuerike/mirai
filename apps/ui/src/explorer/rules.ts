@@ -1,28 +1,37 @@
 import type { Status, Target, WorkspaceTab } from '@mirai/contracts'
 import { isInside } from '@mirai/contracts'
 
-/* ---------- Scope and layout ---------- */
+/* ---------- Roots and layout ---------- */
 
-/** What the explorer shows: the activity's own folder, or one project's checkout. */
-export type Scope = { kind: 'activity' } | { kind: 'project'; projectId: string }
-export interface SavedView { scope: Scope; expanded: Record<string, string[]>; tab: 'files' | 'changes' | 'checks' }
+/**
+ * The explorer shows every folder of the activity at once, as roots of one tree: the activity's own folder (key "")
+ * and each project's checkout (key: the project's id). `collapsed` holds the closed roots and groups, `expanded` each root's open folders.
+ */
+export interface SavedView { tab: 'files' | 'changes' | 'checks'; expanded: Record<string, string[]>; collapsed: string[] }
 type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem'>
 const viewKey = (activityId: string) => `mirai.explorer.${activityId}`
-const fresh = (): SavedView => ({ scope: { kind: 'activity' }, expanded: {}, tab: 'files' })
+const fresh = (): SavedView => ({ tab: 'files', expanded: {}, collapsed: [] })
+export const draftsKey = ''
 
-/** The view saved for an activity; a project that left the activity falls back to the activity's own folder. */
-export function readView(storage: Storage, activityId: string, projectIds: readonly string[] | undefined): SavedView {
-  let saved: SavedView
-  try { saved = { ...fresh(), ...JSON.parse(storage.getItem(viewKey(activityId)) ?? 'null') } } catch { saved = fresh() }
-  if (!['files', 'changes', 'checks'].includes(saved.tab)) saved.tab = 'files'
-  if (saved.scope?.kind === 'project' && projectIds && !projectIds.includes(saved.scope.projectId)) saved.scope = { kind: 'activity' }
-  if (saved.scope?.kind !== 'project') saved.scope = { kind: 'activity' }
-  return saved
+/** The view saved for an activity; anything unreadable falls back to all roots open on Arquivos. */
+export function readView(storage: Pick<Storage, 'getItem'>, activityId: string): SavedView {
+  let saved: Partial<SavedView>
+  try { saved = JSON.parse(storage.getItem(viewKey(activityId)) ?? 'null') ?? {} } catch { saved = {} }
+  const view = fresh()
+  if (saved.tab && ['files', 'changes', 'checks'].includes(saved.tab)) view.tab = saved.tab
+  if (saved.expanded && typeof saved.expanded === 'object') view.expanded = saved.expanded
+  if (Array.isArray(saved.collapsed)) view.collapsed = saved.collapsed.filter(k => typeof k === 'string')
+  return view
 }
-export function writeView(storage: Storage, activityId: string, view: SavedView) {
+export function writeView(storage: Pick<Storage, 'setItem'>, activityId: string, view: SavedView) {
   storage.setItem(viewKey(activityId), JSON.stringify(view))
 }
-export const scopeKey = (scope: Scope) => scope.kind === 'project' ? scope.projectId : ''
+/** Opens or closes one root (or group, with a prefix like "changes:"). */
+export const toggleCollapsed = (view: SavedView, key: string, open?: boolean): SavedView => {
+  const closed = view.collapsed.includes(key), opening = open ?? closed
+  if (opening === !closed) return view
+  return { ...view, collapsed: opening ? view.collapsed.filter(k => k !== key) : [...view.collapsed, key] }
+}
 
 export const explorerWidth = { min: 240, max: 560, initial: 300 }
 export const clampExplorerWidth = (value: number) => Math.round(Math.min(explorerWidth.max, Math.max(explorerWidth.min, value)))
@@ -39,18 +48,37 @@ export const badgeText = (count: number) => count <= 0 ? undefined : count > 99 
 
 /* ---------- Context menu ---------- */
 
-export type MenuItem = 'newFile' | 'newFolder' | 'rename' | 'duplicate' | 'copyPath' | 'copyRelativePath' | 'mention' | 'reveal' | 'vscode' | 'trash'
+export type MenuItem = 'newFile' | 'newFolder' | 'cut' | 'copy' | 'paste' | 'rename' | 'duplicate' | 'copyPath' | 'copyRelativePath' | 'mention' | 'reveal' | 'vscode' | 'trash'
 export const menuLabels: Record<MenuItem, string> = {
-  newFile: 'Novo arquivo', newFolder: 'Nova pasta', rename: 'Renomear', duplicate: 'Duplicar', copyPath: 'Copiar caminho',
-  copyRelativePath: 'Copiar caminho relativo', mention: 'Mencionar no chat', reveal: 'Revelar no gerenciador de arquivos',
+  newFile: 'Novo arquivo', newFolder: 'Nova pasta', cut: 'Recortar', copy: 'Copiar', paste: 'Colar', rename: 'Renomear', duplicate: 'Duplicar',
+  copyPath: 'Copiar caminho', copyRelativePath: 'Copiar caminho relativo', mention: 'Mencionar no chat', reveal: 'Revelar no gerenciador de arquivos',
   vscode: 'Abrir no VS Code', trash: 'Excluir',
 }
-/** The context menu of a row (or of the empty area, `row` undefined); an archived activity keeps only what reads. */
-export function menuItems(row: { directory: boolean } | undefined, archived: boolean): MenuItem[] {
-  const writes = new Set<MenuItem>(['newFile', 'newFolder', 'rename', 'duplicate', 'trash'])
-  const items: MenuItem[] = !row ? ['newFile', 'newFolder']
-    : ['newFile', 'newFolder', 'rename', ...(row.directory ? [] : ['duplicate'] as MenuItem[]), 'copyPath', 'copyRelativePath', 'mention', 'reveal', 'vscode', 'trash']
-  return archived ? items.filter(item => !writes.has(item)) : items
+/** The shortcut each item shows at its right. */
+export const menuKeys: Partial<Record<MenuItem, string>> = { cut: 'Ctrl+X', copy: 'Ctrl+C', paste: 'Ctrl+V', rename: 'F2', trash: 'Del' }
+/**
+ * The context menu of a row (or of the root, its heading and empty area, `row` undefined), in groups split by a line;
+ * an archived activity keeps only what reads.
+ */
+export function menuItems(row: { directory: boolean } | undefined, archived: boolean): MenuItem[][] {
+  const writes = new Set<MenuItem>(['newFile', 'newFolder', 'cut', 'paste', 'rename', 'duplicate', 'trash'])
+  const groups: MenuItem[][] = !row ? [['newFile', 'newFolder'], ['paste'], ['copyPath', 'reveal']] : [
+    ['newFile', 'newFolder'], ['cut', 'copy', 'paste'], ['rename', ...(row.directory ? [] : ['duplicate'] as MenuItem[])],
+    ['copyPath', 'copyRelativePath', 'mention'], ['reveal', 'vscode'], ['trash'],
+  ]
+  return groups.map(group => archived ? group.filter(item => !writes.has(item)) : group).filter(group => group.length)
+}
+
+/** What Colar does: the files copied in the system's file manager after the tree's own Copiar or Recortar win over it. */
+export type Clip = { scope: string; root: string; paths: string[]; cut: boolean; system: string[] }
+export type Paste = { kind: 'copy'; sources: string[]; from: 'system' | 'tree' } | { kind: 'move'; paths: string[] } | { kind: 'otherScope' } | { kind: 'none' }
+export function pasteSource(clip: Clip | undefined, system: readonly string[], scope: string): Paste {
+  const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((p, i) => p === b[i])
+  if (system.length && (!clip || !same(system, clip.system))) return { kind: 'copy', sources: [...system], from: 'system' }
+  if (!clip?.paths.length) return { kind: 'none' }
+  if (clip.cut) return clip.scope === scope ? { kind: 'move', paths: clip.paths } : { kind: 'otherScope' }
+  const root = clip.root.replace(/\/+$/, '')
+  return { kind: 'copy', sources: clip.paths.map(p => `${root}/${p}`), from: 'tree' }
 }
 
 /** "@path" for the composer: relative to the session's folder, quoted when it has a space. */
@@ -105,6 +133,8 @@ export function retarget(tab: WorkspaceTab, target: Target, from: string, to: st
 }
 
 /* ---------- Git decorations and counts ---------- */
+
+export const gitLetterNames: Record<string, string> = { M: 'Modificado', A: 'Novo no índice', D: 'Removido', R: 'Renomeado', U: 'Não rastreado', C: 'Conflito' }
 
 /** The letter each changed file shows in the tree, and the folders holding one. */
 export function decorations(status: Pick<Status, 'staged' | 'changes' | 'conflicts'> | undefined) {

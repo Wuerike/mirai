@@ -119,16 +119,16 @@ kbd {
 }
 .menu.below { top: anchor(bottom); left: anchor(left); margin-top: 4px; }
 .menu.above { bottom: anchor(top); left: anchor(left); margin-bottom: 6px; }
-:is(.menu, .composer-menu) > button {
+:is(.menu, .composer-menu, .menu-group) > button {
   display: flex; justify-content: space-between; gap: 8px; width: 100%; min-height: var(--h-md); padding: 5px 8px;
   border: 0; border-radius: var(--r-md); background: transparent; text-align: left;
 }
-:is(.menu, .composer-menu) > button:not(:disabled):hover, .composer-menu > button[aria-selected=true] { background: var(--hover); }
-:is(.menu, .composer-menu) > button:focus-visible { outline-offset: -2px; }
-:is(.menu, .composer-menu) > button > span { display: grid; min-width: 0; }
+:is(.menu, .composer-menu, .menu-group) > button:not(:disabled):hover, .composer-menu > button[aria-selected=true] { background: var(--hover); }
+:is(.menu, .composer-menu, .menu-group) > button:focus-visible { outline-offset: -2px; }
+:is(.menu, .composer-menu, .menu-group) > button > span { display: grid; min-width: 0; }
 :is(.menu, .composer-menu) strong { font-size: var(--fs-sm); font-weight: 500; }
 :is(.menu, .composer-menu) small { color: var(--faint); font-size: var(--fs-xs); }
-:is(.menu, .composer-menu) > button > .icon { width: 15px; height: 15px; color: var(--accent); }
+:is(.menu, .composer-menu, .menu-group) > button > .icon { width: 15px; height: 15px; color: var(--accent); }
 .menu-note { padding: 6px 8px; color: var(--faint); font-size: var(--fs-xs); }
 .menu-note[role=alert] { color: var(--danger); }
 .new-tab-menu > button { justify-content: flex-start; }
