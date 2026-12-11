@@ -3,7 +3,7 @@ import { sessionAccessMode, type Command, type Data } from '@mirai/contracts'
 import { terminalClaude } from '../environment/terminal'
 import { archived } from '../lifecycle/archive'
 import { createBranch } from './branch'
-import { textField, type Chats } from './delegate'
+import { textField, type Chats, type ChatSession } from './delegate'
 
 const notFound = 'Não encontrei a conversa do Claude neste terminal'
 
@@ -28,6 +28,9 @@ export async function adopt(chats: Chats, request: Command): Promise<Data> {
   thread ??= (await sdk.listSessions({ dir: cwd })).filter(s => s.lastModified >= claude.startedAt && s.lastModified <= (claude.endedAt ?? 0) + 5000)
     .sort((a, b) => b.lastModified - a.lastModified)[0]?.sessionId
   if (!thread) throw Error(notFound)
+  // Adopted already: that session goes on, since two sessions writing one conversation would corrupt it.
+  const adopted = chats.store.sql.prepare('SELECT * FROM chat_sessions WHERE thread_id=? AND workspace=?').get(thread, workspace) as unknown as ChatSession | undefined
+  if (adopted) return { target: chats.target(adopted) }
   const info = await sdk.getSessionInfo(thread, { dir: cwd })
   const name = (info?.customTitle || info?.summary || '').replace(/\s+/g, ' ').trim()
   return createBranch(chats, request, { workspace, cwd, thread, accessMode: sessionAccessMode(request.payload.accessMode, 'workspace-write'),
