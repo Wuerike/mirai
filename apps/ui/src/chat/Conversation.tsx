@@ -46,7 +46,6 @@ export function Conversation({ session, connected, archived, previous, open }: {
   const [busy, setBusy] = useState(false)
   const { toolCalls } = useContext(SessionDefaultsContext)
   const job=session.assignment
-  const effectiveMode=job && (job.state!=='active' || job.intent!=='edit') ? 'read-only' : session.accessMode
   const available=!job || job.state==='active' || (job.intent==='read' && job.state==='blocked')
   const failure = archived ? undefined : session.failure
   const conversations = useMemo(()=>{
@@ -79,7 +78,7 @@ export function Conversation({ session, connected, archived, previous, open }: {
     </details>}
     {!archived && <>
       <QueueCards session={session} connected={connected}/>
-      <Composer session={session} mode={modeLabels[effectiveMode]} connected={connected && !failure} available={available}/>
+      <Composer session={session} mode={modeLabels[session.accessMode]} connected={connected && !failure} available={available}/>
     </>}
   </section>
 }

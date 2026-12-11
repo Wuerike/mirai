@@ -121,9 +121,8 @@ export function decidePermission({ tool, input, mode, policy, mediated, granted 
   const name = toolOf(tool)
   if (name === 'AskUserQuestion' || name === 'ExitPlanMode') return 'ask'
   if (name.startsWith('mcp__mirai__')) return 'allow'
-  // A mediated session in full access edits through Mirai: it follows the "Editar na atividade" policy.
-  if (mode === 'full-access' && !mediated) return 'allow'
+  // A mediated session edits and runs commands through Mirai, whatever its mode.
   if (mediated && mediatedTools.includes(name)) return 'ask'
-  const released = policy[mode === 'full-access' ? 'workspace-write' : mode]
-  return released.includes(name) || isGranted(granted, name, input) ? 'allow' : 'ask'
+  if (mode === 'full-access') return 'allow'
+  return policy[mode].includes(name) || isGranted(granted, name, input) ? 'allow' : 'ask'
 }

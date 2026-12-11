@@ -81,7 +81,7 @@ function ToolPolicy({environmentId}:{environmentId?:string}) {
     catch(err) { setState(previous); setError(String(err)) }
   }
   return <section className="tool-policy">
-    <p>Uma ferramenta liberada roda sem pedir aprovação em toda sessão desse modo, a partir da próxima chamada. As outras mostram um card na conversa. Em acesso total todas rodam sem card, exceto perguntas e a saída do modo de plano.</p>
+    <p>Uma ferramenta liberada roda sem pedir aprovação em toda sessão desse modo, a partir da próxima chamada. As outras mostram um card na conversa. Em acesso total todas rodam sem card, exceto perguntas, a saída do modo de plano e, nas sessões adicionais com edição mediada, edições e comandos.</p>
     {!environmentId && <p role="status">Serviço desconectado</p>}
     {error && <p role="alert">{error}</p>}
     {state && <table className="tool-table">
