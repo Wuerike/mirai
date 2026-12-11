@@ -3,13 +3,14 @@ import { accessModes, command, sessionAccessMode, type AccessMode, type Command,
 import { initAccess, fileTool, sessionFile, decideAccess, requiresMediatedTools } from '../delegations/writeAccess'
 import { askTool, forwardTool, pendingTool, questionsFor, initQuestions, recordQuestion, resolveQuestion, pendingQuestion, forwardGuidance } from '../delegations/questions'
 import { assignment, assignmentTools, completeAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
-import { Claude, type ClaudeTransport, type ProviderEvent } from '../providers/claude'
+import { Claude, type ClaudeTransport, type OpenOptions, type ProviderEvent } from '../providers/claude'
 import type { ChatItem } from '../providers/translate'
 import { Deliveries } from './delivery'
 import { enqueue, initQueue, next, pause, queued, remove, resume, type Queued } from './queue'
 import { Requests } from './requests'
 import { initAttachments, loadImages, readImages, saveImages, withoutImages } from './attachments'
 import { toolPolicy } from './permissions'
+import { fork, rewind } from './rewind'
 import type { Store } from '../storage/database'
 
 import { allowHistory, archiveConversation, initRestore, previousMessages } from './restore'
@@ -141,7 +142,8 @@ export class Chats {
     return { target }
   }
 
-  async connect(session: ChatSession): Promise<Claude> {
+  /** The session's Claude process, opened on first use; `options` reopen its conversation at a point (rewind). */
+  async connect(session: ChatSession, options: OpenOptions = {}): Promise<Claude> {
     if (archived(this.store,session.workspace)) return Promise.reject(Error('Atividade arquivada'))
     const restricted=requiresMediatedTools(this,session)
     const current = this.connections.get(session.id)
@@ -174,7 +176,7 @@ export class Chats {
     const roleInstructions = branch ? '' : session.parent ? 'Use mirai_file to inspect the assigned directory and perform authorized file edits. Use this chat for the delegated task. If you need the person to decide, call mirai_ask and end the turn until answered. Once the task is complete, call mirai_result with the final result exactly once.' :
         'You are the primary chat. Whenever asked to delegate, call mirai_delegate. End that turn after dispatch. A later turn brings the result.' + (hasPrevious ? ' Start from this conversation and workspace files. Only use mirai_history to consult earlier conversations after explicit permission. Never retrieve history through shell, provider storage, or another session.' : '')
     const connection = app.open(session.thread_id ?? undefined, branch ? [fileTool] : session.parent ? [finishTool,askTool,fileTool] : [fileTool,...assignmentTools,forwardTool,pendingTool,...(hasPrevious ? [historyTool] : [])],
-      `${roleInstructions} ${accessInstructions}`.trim(), session.model ? { model: session.model } : {})
+      `${roleInstructions} ${accessInstructions}`.trim(), { ...session.model ? { model: session.model } : {}, ...options })
       .then(thread => {
         if (this.closed || this.connections.get(session.id)!==connection) {app.close(); throw Error('Conexão encerrada')}
         opened = true
@@ -396,6 +398,9 @@ export class Chats {
       return { model }
     })
   }
+
+  /** `chat.rewind` and `chat.fork`, holding the session while Claude reopens. */
+  rewind(request: Command) { return this.serial(request.target, () => request.action === 'chat.fork' ? fork(this, request) : rewind(this, request)) }
 
   /** `chat.respond`: the person's answer to an approval or question card. */
   respond(request: Command) {

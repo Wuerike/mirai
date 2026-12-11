@@ -57,7 +57,9 @@ export class Deliveries {
       const target = JSON.parse(row.target) as Target
       const request = command('chat.result', target, {}, row.operation)
       this.store.append(request, 'delivery.' + state, { delegationId: row.id, source: JSON.parse(row.origin), ...detail })
-      if (state === 'delivered') this.store.append(request, 'chat.message', { role: JSON.parse(row.origin).delegationId ? 'result' : 'user', text: row.text, delegationId: row.id })
+      // The message is written once its turn started: it carries that turn, so it never opens the next one.
+      if (state === 'delivered') this.store.append(typeof detail.turnId === 'string' ? { ...request, target: { ...target, turnId: detail.turnId } } : request,
+        'chat.message', { role: JSON.parse(row.origin).delegationId ? 'result' : 'user', text: row.text, delegationId: row.id })
       row.state = state
     })
   }

@@ -41,8 +41,8 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
   for (const event of events) {
     const turnId = event.target.turnId, p = event.payload
     if (event.kind === 'chat.message' && (p.role === 'user' || p.role === 'result')) {
-      // A steer enters the running turn; any other message opens the next one.
-      const steer = p.steer === true ? open : undefined
+      // A steer enters the running turn, a message written after its turn started (a delivered result) carries it; any other opens the next one.
+      const steer = p.steer === true ? open : turnId && turns.has(turnId) ? turnId : undefined
       if (!steer && anchor === undefined) anchor = entries.length
       entries.push({ key: `message:${event.sequence}`, turn: steer, event })
     }
