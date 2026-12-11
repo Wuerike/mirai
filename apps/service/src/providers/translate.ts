@@ -9,9 +9,13 @@ type ToolItem = { itemId: string; kind: 'tool'; name: string; input: unknown; st
   truncated?: boolean; exitCode?: number; patch?: unknown; before?: string; parentId?: string; at: number }
 export type ChatItem = TextItem | ThinkingItem | ToolItem | { itemId: string; kind: 'orphan'; output: string; parentId?: string; at: number }
 export type TurnStatus = 'completed' | 'failed' | 'interrupted'
+/** A subagent Claude launched, whole state; `at` is its latest activity. */
+export type ChatTask = { taskId: string; toolUseId?: string; description: string; subagentType?: string; background: boolean
+  state: 'running' | 'completed' | 'failed' | 'stopped' | 'unfinished'; startedAt: number; endedAt?: number; summary?: string; at: number }
 export type Usage = { inputTokens: number; outputTokens: number; contextTokens?: number }
 export type TimelineEvent =
   | { kind: 'item'; item: ChatItem; output?: string }
+  | { kind: 'task'; task: ChatTask }
   | { kind: 'prompt'; uuid: string; text: string }
   | { kind: 'completed'; status: TurnStatus; at: number; durationMs: number; usage?: Usage; contextWindow?: number
       resetsAt?: number; lastAssistantUuid?: string; text?: string }
@@ -36,6 +40,7 @@ interface Open { item: TextItem | ThinkingItem; full: string; release?: Release 
 
 export function createTranslator(_cwd: string) {
   const seen = new Set<string>(), finished = new Set<string>(), open = new Map<string, Open>(), tools = new Map<string, ToolItem>()
+  const tasks = new Map<string, ChatTask>()
   const streaming = new Map<string, string>(), blocks = new Map<string, number>(), indexes = new Map<string, string>()
   let resetsAt: number | undefined, lastAssistant: string | undefined, model: string | undefined, context: number | undefined
   const parentOf = (parent?: string | null) => parent ? { parentId: parent } : {}
@@ -162,6 +167,29 @@ export function createTranslator(_cwd: string) {
     return out
   }
 
+  /** Subagents only: background shells, monitors, workflows and housekeeping tasks are left out. */
+  function task(m: Extract<SDKMessage, { type: 'system' }>): TimelineEvent[] {
+    const now = Date.now()
+    const put = (t: ChatTask): TimelineEvent[] => { tasks.set(t.taskId, t); return [{ kind: 'task', task: t }] }
+    if (m.subtype === 'task_started') {
+      if (m.ambient || m.skip_transcript || (m.task_type && m.task_type !== 'local_agent')) return []
+      return put({ taskId: m.task_id, ...(m.tool_use_id ? { toolUseId: m.tool_use_id } : {}), description: m.description,
+        ...(m.subagent_type ? { subagentType: m.subagent_type } : {}), background: m.is_backgrounded === true, state: 'running', startedAt: now, at: now })
+    }
+    const known = 'task_id' in m && typeof m.task_id === 'string' ? tasks.get(m.task_id) : undefined
+    if (!known) return []
+    if (m.subtype === 'task_progress') return put({ ...known, at: now })
+    if (m.subtype === 'task_updated') {
+      const { status, description, end_time, is_backgrounded } = m.patch
+      const state = status === 'completed' || status === 'failed' || status === 'running' ? status : status === 'killed' ? 'stopped' : known.state
+      return put({ ...known, state, ...(description ? { description } : {}), ...(is_backgrounded !== undefined ? { background: is_backgrounded } : {}),
+        ...(end_time ? { endedAt: end_time } : {}), at: now })
+    }
+    if (m.subtype === 'task_notification')
+      return put({ ...known, state: m.status, endedAt: known.endedAt ?? now, ...(m.summary ? { summary: m.summary } : {}), at: now })
+    return []
+  }
+
   function result(m: SDKResultMessage): TimelineEvent[] {
     const status = terminalStatus(m)
     const out = status === 'completed' ? end('unfinished') : end('interrupted')
@@ -186,6 +214,7 @@ export function createTranslator(_cwd: string) {
       if (m.type === 'assistant') return assistant(m)
       if (m.type === 'user') return user(m)
       if (m.type === 'result') return result(m)
+      if (m.type === 'system') return task(m)
       if (m.type === 'rate_limit_event' && m.rate_limit_info.status === 'rejected' && m.rate_limit_info.resetsAt)
         resetsAt = m.rate_limit_info.resetsAt * 1000
       return []
