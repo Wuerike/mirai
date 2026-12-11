@@ -446,7 +446,19 @@ a.project-tag:hover { background: #26362d; }
 .timeline { position: relative; flex: none; width: min(100%,46rem); margin-inline: auto; }
 .timeline-row { position: absolute; top: 0; left: 0; width: 100%; padding: 0 .75rem 16px; }
 .timeline-row:is(.text,.tool,.thinking,.orphan) { padding-bottom: 8px; }
-.user-message { display: flex; justify-content: flex-end; }
+.user-message { display: flex; flex-direction: column; align-items: flex-end; }
+.user-bubble.folded { max-height: 24rem; overflow: hidden; mask-image: linear-gradient(#000 80%, transparent); }
+.user-unfold { justify-self: end; }
+.user-actions { display: flex; align-items: center; gap: 2px; min-height: 26px; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; opacity: 0; transition: opacity .15s; }
+.user-message:hover .user-actions,.user-actions:focus-within { opacity: 1; }
+.user-actions time { padding: 0 6px; }
+.user-actions .ghost-button { gap: 4px; }
+.user-actions .icon { width: 14px; height: 14px; }
+.user-error { margin: 2px 0 0; color: var(--error); font-size: 12px; }
+.rewind-dialog { display: grid; gap: 10px; }
+.rewind-dialog h2 { font-size: 17px; }
+.rewind-files { display: flex; gap: 8px; align-items: center; }
+.rewind-actions { display: flex; gap: 8px; justify-content: flex-end; }
 .user-bubble { max-width: 80%; padding: 8px 14px; border-radius: 16px; background: var(--raised); font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .user-message.result .user-bubble { white-space: normal; }
 .user-bubble > strong { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }

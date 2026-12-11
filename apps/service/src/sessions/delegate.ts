@@ -309,7 +309,7 @@ export class Chats {
       fresh = true
       const attachments = saveImages(this.store, session.id, images)
       if (waiting) return enqueue(this.store, request, text, composed, attachments)
-      this.store.append(request, 'chat.message', { role: 'user', text, ...(attachments.length ? { attachments } : {}) })
+      this.store.append(request, 'chat.message', { role: 'user', text, at: Date.now(), ...(attachments.length ? { attachments } : {}) })
       return { accepted: true }
     })
     if (!fresh) return intent
@@ -328,7 +328,7 @@ export class Chats {
   /** Records a queued message and sends it: a new turn, or with `steer` into the running one. */
   private deliver(session: ChatSession, app: Claude, item: Queued, steer = false) {
     const request = command('chat.send', this.target(session), {}, item.operation)
-    this.store.append(request, 'chat.message', { role: 'user', text: item.text, ...(item.attachments.length ? { attachments: item.attachments } : {}), ...(steer ? { steer: true } : {}) })
+    this.store.append(request, 'chat.message', { role: 'user', text: item.text, at: Date.now(), ...(item.attachments.length ? { attachments: item.attachments } : {}), ...(steer ? { steer: true } : {}) })
     void Promise.resolve().then(() => app.send(session.thread_id ?? this.session(request.target).thread_id!, { text: item.text, images: loadImages(this.store, item.attachments) },
       { composed: item.composed, ...(steer ? { priority: 'now' as const } : {}) }))
       .catch(error => this.store.append(request, 'chat.failed', { text: String(error) }))

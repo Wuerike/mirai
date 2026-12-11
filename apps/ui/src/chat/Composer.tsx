@@ -8,6 +8,12 @@ import { useComposerMenus } from './ComposerMenus'
 interface Model { value: string; displayName: string; description: string }
 
 const draftKey = (conversation: string) => `mirai.draft.${conversation}`
+const fills = new EventTarget()
+/** Puts `text` in the conversation's composer ("Voltar até aqui" gives the message back). */
+export function fillComposer(conversation: string, text: string) {
+  localStorage.setItem(draftKey(conversation), text)
+  fills.dispatchEvent(new CustomEvent(conversation, { detail: text }))
+}
 const thousands = (tokens: number) => `${Math.round(tokens / 1000)} mil`
 
 /** Context used by the last turn: a ring that turns red above 85 %, with the numbers on hover. */
@@ -78,6 +84,11 @@ export function Composer({ session, mode, connected, available }: { session: Ses
     setDraft(text); setCaret(at)
     requestAnimationFrame(() => field.current?.setSelectionRange(at, at))
   })
+  useEffect(() => {
+    const fill = (event: globalThis.Event) => { setDraft((event as CustomEvent<string>).detail); field.current?.focus() }
+    fills.addEventListener(conversation, fill)
+    return () => fills.removeEventListener(conversation, fill)
+  }, [conversation])
   const kept = useRef(images)
   kept.current = images
   useEffect(() => () => { for (const image of kept.current) URL.revokeObjectURL(image.url) }, [])

@@ -91,10 +91,9 @@ export function App() {
   },[scope,scopeConnected,update])
   function openTab(item:WorkspaceTab){
     setDrawer(undefined); setReview(undefined)
-    if(item.kind==='session'){
-      const session=sessions.find(s=>s.key===sessionKey(item.target))
-      if(session)navigate(session.target)
-    }else if(scope){
+    // A session the service just created (fork, "Continuar no chat") opens before its events arrive.
+    if(item.kind==='session') navigate(sessions.find(s=>s.key===sessionKey(item.target))?.target ?? item.target)
+    else if(scope){
       if(item.kind==='terminal' && tabKey(item)===strip?.selected)
         window.document.querySelector<HTMLTextAreaElement>('.terminal-host textarea')?.focus()
       void update(scope,{open:item})

@@ -5,6 +5,7 @@ import { command, type WorkspaceTab, type Event } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import type { Session } from '../navigation'
 import { PastTimeline, Timeline, type MarkdownActions } from './Timeline'
+import { rewoundParts } from './timeline'
 import { QueueCards } from './QueueCards'
 import { Composer } from './Composer'
 import { SessionDefaultsContext } from '../sessions/defaults'
@@ -56,6 +57,8 @@ export function Conversation({ session, connected, archived, previous, open }: {
     }
     return [...byConversation]
   },[previous])
+  // Turns taken out by "Voltar até aqui" stay readable beside the earlier conversations.
+  const rewound = useMemo(()=>rewoundParts(session.events),[session.events])
   async function sessionAction(action: string) {
     setBusy(true); setError('')
     try { await window.mirai!.command(command(action,session.target)) }
@@ -67,10 +70,12 @@ export function Conversation({ session, connected, archived, previous, open }: {
       <button type="button" disabled={!connected || busy} onClick={()=>void sessionAction('chat.allowHistory')}>Permitir leitura das conversas anteriores</button>
     </div>}
     <Timeline conversation={session.target.conversationId ?? session.key} events={session.events} cwd={cwd} target={session.target} markdown={markdown} readOnly={archived} toolCalls={toolCalls}
+      running={session.running} onOpen={target=>open({kind:'session',target})}
       empty={!failure && <div className="chat-start"><span className="chat-symbol"><Icon name="chat"/></span><h3>Nenhuma mensagem nesta conversa.</h3></div>}/>
     {failure && <div className="conversation-alert"><ConnectionError failure={failure} error={error} busy={busy} connected={connected} reconnect={()=>void sessionAction('chat.reconnect')}/></div>}
-    {!!conversations.length && <details className="previous-conversations"><summary>Conversas anteriores</summary>
+    {!!(conversations.length || rewound.length) && <details className="previous-conversations"><summary>Conversas anteriores</summary>
       {conversations.map(([id,events])=><PastTimeline key={id} events={events} cwd={cwd} target={{...session.target,conversationId:id}} markdown={markdown} toolCalls={toolCalls}/>)}
+      {rewound.map((events,i)=><PastTimeline key={`rewound:${events[0]?.sequence ?? i}`} events={events} cwd={cwd} target={session.target} markdown={markdown} toolCalls={toolCalls}/>)}
     </details>}
     {!archived && <>
       <QueueCards session={session} connected={connected}/>

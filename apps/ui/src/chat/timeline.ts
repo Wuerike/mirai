@@ -11,7 +11,7 @@ export type TurnStatus = 'completed' | 'failed' | 'interrupted'
 /** A subagent's own timeline under its Task row, and its calls for the row's label. */
 export interface Subagent { rows: Row[]; tools: ToolItem[]; open: boolean }
 export type Row =
-  | { kind: 'user'; key: string; event: Event }
+  | { kind: 'user'; key: string; event: Event; turnId?: string }
   | { kind: 'text'; key: string; item: TextItem }
   | { kind: 'thinking'; key: string; item: ThinkingItem; live: boolean }
   | { kind: 'tool'; key: string; item: ToolItem; subagent?: Subagent }
@@ -22,7 +22,7 @@ export type Row =
   | { kind: 'turnEnd'; key: string; turnId: string; status: Exclude<TurnStatus, 'completed'>; text?: string; resetsAt?: number }
   | { kind: 'working'; key: string; turnId: string; startedAt: number }
 
-interface Entry { key: string; turn?: string; event?: Event; itemId?: string; requestId?: string }
+interface Entry { key: string; turn?: string; event?: Event; itemId?: string; requestId?: string; opens?: string }
 interface Turn { startedAt: number; anchor: number; completed?: Data }
 interface Unit { row: Row; turn?: string }
 
@@ -56,6 +56,8 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
       requests.set(id, event)
     }
     if (event.kind === 'turn.started' && turnId) {
+      const opener = anchor === undefined ? undefined : entries[anchor]
+      if (opener?.event) opener.opens = turnId
       turns.set(turnId, { startedAt: Number(p.at), anchor: anchor ?? entries.length })
       anchor = undefined
       open = turnId
@@ -125,7 +127,7 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
   const isLive = (turn?: string) => turn !== undefined && turn === open
   const units: Unit[] = top.flatMap((entry): Unit[] => {
     const { turn } = entry
-    if (entry.event) return [{ row: { kind: 'user', key: entry.key, event: entry.event }, turn }]
+    if (entry.event) return [{ row: { kind: 'user', key: entry.key, event: entry.event, ...entry.opens ? { turnId: entry.opens } : {} }, turn }]
     if (entry.requestId) return [{ row: { kind: 'request', key: entry.key, event: requests.get(entry.requestId)! }, turn }]
     if (entry.itemId) {
       const row = itemRow(items.get(entry.itemId)!, isLive(turn))
@@ -166,4 +168,25 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
   const running = open ? turns.get(open) : undefined
   if (open && running) rows.push({ kind: 'working', key: `working:${open}`, turnId: open, startedAt: running.startedAt })
   return rows
+}
+
+/**
+ * What each rewind took out of the conversation, for "Conversas anteriores": the events from the message that
+ * opened the rewound turn up to the rewind, anchored as `projectTimeline` anchors them.
+ */
+export function rewoundParts(events: Event[]): Event[][] {
+  const parts: Event[][] = [], starts = new Map<string, number>()
+  let anchor: number | undefined
+  events.forEach((event, index) => {
+    const p = event.payload, turnId = event.target.turnId
+    if (event.kind === 'chat.message' && (p.role === 'user' || p.role === 'result') && p.steer !== true && !(turnId && starts.has(turnId)))
+      anchor ??= index
+    if (event.kind === 'turn.started' && turnId) { starts.set(turnId, anchor ?? index); anchor = undefined }
+    if (event.kind === 'chat.rewound') {
+      const from = starts.get(String(p.fromTurnId))
+      if (from !== undefined) parts.push(events.slice(from, index))
+      anchor = undefined
+    }
+  })
+  return parts
 }
