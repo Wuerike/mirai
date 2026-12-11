@@ -394,7 +394,7 @@ a.project-tag:hover { background: #26362d; }
 .tool-toggle { flex: 0 1 auto; min-width: 0; gap: 6px; color: var(--faint); }
 .tool-toggle .icon { width: 14px; height: 14px; }
 .tool-verb { flex: none; white-space: nowrap; }
-.tool-line:hover .tool-verb:not(.shimmer) { color: var(--text); }
+.tool-row:not(.failed) .tool-line:hover .tool-verb:not(.shimmer) { color: var(--text); }
 .tool-target { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .tool-line .tool-path { display: block; color: var(--text); }
 .tool-line .tool-path:hover:not(:disabled) { text-decoration: underline; }
