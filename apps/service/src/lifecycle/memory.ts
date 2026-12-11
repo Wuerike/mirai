@@ -22,11 +22,13 @@ export function recoverMemory(store:Store) {
 }
 
 async function summarize(store:Store, workspace:string) {
+  // Claude's answers are the finished top-level text items of the timeline.
   const transcript = store.sql.prepare(`SELECT s.title,json_extract(e.target,'$.conversationId') AS conversa,
-    e.kind,json_extract(e.payload,'$.role') AS papel,json_extract(e.payload,'$.text') AS texto,
+    e.kind,COALESCE(json_extract(e.payload,'$.role'),CASE WHEN e.kind='chat.item' THEN 'assistant' END) AS papel,json_extract(e.payload,'$.text') AS texto,
     json_extract(e.payload,'$.questions') AS perguntas FROM events e
     JOIN chat_sessions s ON s.id=json_extract(e.target,'$.sessionId')
-    WHERE s.workspace=? AND e.kind IN ('session.opened','session.reset','chat.message','chat.question','delivery.queued')
+    WHERE s.workspace=? AND (e.kind IN ('session.opened','session.reset','chat.message','chat.question','delivery.queued') OR (e.kind='chat.item'
+      AND json_extract(e.payload,'$.kind')='text' AND json_extract(e.payload,'$.streaming')=0 AND json_extract(e.payload,'$.parentId') IS NULL))
     ORDER BY e.sequence`).all(workspace)
   const cwd=await mkdtemp(join(tmpdir(),'mirai-memory-'))
   let finish!:(draft:string)=>void, fail!:(error:Error)=>void

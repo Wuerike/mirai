@@ -55,9 +55,11 @@ export function previousMessages(chats:Chats, session:ChatSession) {
   chats.session(chats.target(session))
   if (!sql.prepare('SELECT 1 FROM history_consent WHERE conversation=?').get(session.conversation))
     throw Error('Autorize a leitura das conversas anteriores nesta sessão.')
-  const rows=sql.prepare(`SELECT p.conversation,json_extract(e.payload,'$.role') AS role,json_extract(e.payload,'$.text') AS text
+  // Claude's answers are the finished top-level text items of the timeline.
+  const rows=sql.prepare(`SELECT p.conversation,COALESCE(json_extract(e.payload,'$.role'),'assistant') AS role,json_extract(e.payload,'$.text') AS text
     FROM events e JOIN previous_conversations p ON json_extract(e.target,'$.conversationId')=p.conversation
-    WHERE p.session_id=? AND e.kind='chat.message' ORDER BY e.sequence`).all(session.id)
+    WHERE p.session_id=? AND (e.kind='chat.message' OR (e.kind='chat.item' AND json_extract(e.payload,'$.kind')='text'
+      AND json_extract(e.payload,'$.streaming')=0 AND json_extract(e.payload,'$.parentId') IS NULL)) ORDER BY e.sequence`).all(session.id)
   return JSON.stringify(rows)
 }
 

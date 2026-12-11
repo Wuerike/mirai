@@ -31,14 +31,54 @@ function UserMessage({ event, markdown }: { event: Event; markdown: MarkdownActi
   return <div className="user-message"><div className="user-bubble">{text}</div></div>
 }
 
+interface RowContext { cwd: string; target: Target; markdown: MarkdownActions; toggle: (key: string) => void }
+
+function renderRow(row: Row, context: RowContext): ReactNode {
+  const { cwd, target, markdown, toggle } = context
+  switch (row.kind) {
+    case 'user': return <UserMessage event={row.event} markdown={markdown}/>
+    case 'text': return <Markdown text={row.item.text} streaming={row.item.streaming} {...markdown}/>
+    case 'thinking': return <Thinking item={row.item} live={row.live}/>
+    case 'tool': return <ToolRow item={row.item} cwd={cwd} target={target} onFile={markdown.onFile}/>
+    case 'orphan': return <OrphanRow item={row.item} target={target}/>
+    case 'group': return <WorkGroup row={row} toggle={toggle} render={member => renderRow(member, context)}/>
+    case 'fold': return <TurnFold row={row} toggle={toggle}/>
+    case 'turnEnd': return <TurnEnd row={row}/>
+    case 'working': return <Working startedAt={row.startedAt}/>
+    default: return null
+  }
+}
+
+function useExpanded(initial?: Set<string>) {
+  const [expanded, setExpanded] = useState<Set<string>>(() => initial ?? new Set())
+  const toggle = (key: string) => setExpanded(current => {
+    const next = new Set(current)
+    if (!next.delete(key)) next.add(key)
+    return next
+  })
+  return [expanded, toggle] as const
+}
+
+// Request cards arrive with RequestCard (T22).
+const project = (events: Event[], toolCalls: ToolCalls, expanded: ReadonlySet<string>) =>
+  projectTimeline(events, { toolCalls, expanded }).filter(row => row.kind !== 'request')
+
+/** A finished conversation drawn whole, for "Conversas anteriores". */
+export function PastTimeline({ events, cwd, target, toolCalls = 'collapsed', markdown }: {
+  events: Event[]; cwd: string; target: Target; toolCalls?: ToolCalls; markdown: MarkdownActions
+}) {
+  const [expanded, toggle] = useExpanded()
+  const rows = useMemo(() => project(events, toolCalls, expanded), [events, toolCalls, expanded])
+  return <div className="past-timeline">{rows.map(row => <div key={row.key} className={`timeline-row ${row.kind}`}>{renderRow(row, { cwd, target, markdown, toggle })}</div>)}</div>
+}
+
 /** The conversation as a virtualized list that follows its end while the person is within 48 px of it. */
 export function Timeline({ conversation, events, cwd, target, toolCalls = 'collapsed', markdown, empty }: {
   conversation: string; events: Event[]; cwd: string; target: Target; toolCalls?: ToolCalls; markdown: MarkdownActions; empty?: ReactNode
 }) {
   const saved = positions.get(conversation)
-  const [expanded, setExpanded] = useState<Set<string>>(() => saved?.expanded ?? new Set())
-  // Request cards arrive with RequestCard (T22).
-  const rows = useMemo(() => projectTimeline(events, { toolCalls, expanded }).filter(row => row.kind !== 'request'), [events, toolCalls, expanded])
+  const [expanded, toggle] = useExpanded(saved?.expanded)
+  const rows = useMemo(() => project(events, toolCalls, expanded), [events, toolCalls, expanded])
   const scroll = useRef<HTMLDivElement>(null)
   const virtualizer = useVirtualizer({
     count: rows.length, getScrollElement: () => scroll.current, estimateSize: () => 40, getItemKey: index => rows[index]?.key ?? index,
@@ -72,25 +112,6 @@ export function Timeline({ conversation, events, cwd, target, toolCalls = 'colla
     else if (added.length && far) setFresh(current => current ?? added[0].key)
   }, [rows, far])
 
-  const toggle = (key: string) => setExpanded(current => {
-    const next = new Set(current)
-    if (!next.delete(key)) next.add(key)
-    return next
-  })
-  const render = (row: Row): ReactNode => {
-    switch (row.kind) {
-      case 'user': return <UserMessage event={row.event} markdown={markdown}/>
-      case 'text': return <Markdown text={row.item.text} streaming={row.item.streaming} {...markdown}/>
-      case 'thinking': return <Thinking item={row.item} live={row.live}/>
-      case 'tool': return <ToolRow item={row.item} cwd={cwd} target={target} onFile={markdown.onFile}/>
-      case 'orphan': return <OrphanRow item={row.item} target={target}/>
-      case 'group': return <WorkGroup row={row} toggle={toggle} render={render}/>
-      case 'fold': return <TurnFold row={row} toggle={toggle}/>
-      case 'turnEnd': return <TurnEnd row={row}/>
-      case 'working': return <Working startedAt={row.startedAt}/>
-      default: return null
-    }
-  }
   const items = virtualizer.getVirtualItems()
   return <div className="timeline-frame">
     <div className="history-scroll" ref={scroll}>
@@ -100,7 +121,7 @@ export function Timeline({ conversation, events, cwd, target, toolCalls = 'colla
           return <div key={item.key} data-index={item.index} ref={virtualizer.measureElement} className={`timeline-row ${row.kind}`}
             style={{ transform: `translateY(${item.start}px)` }}>
             {row.key === fresh && <div className="new-divider"><span>Novo</span></div>}
-            {render(row)}
+            {renderRow(row, { cwd, target, markdown, toggle })}
           </div>
         })}
       </div> : empty}

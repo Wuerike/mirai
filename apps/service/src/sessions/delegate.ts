@@ -199,8 +199,6 @@ export class Chats {
           .run(item.itemId, session.id, cut ? bytes.subarray(0, maxOutput).toString() : output, Number(cut))
       }
       this.store.append(req, 'chat.item', item)
-      // The current conversation view, the memory summary and mirai_history read chat.message until the timeline view (T18).
-      if (item.kind === 'text' && !item.streaming && !item.parentId) this.store.append(req, 'chat.message', { role: 'assistant', text: item.text })
     }
     if (event.kind === 'started') this.store.append(req, 'turn.started', { at: event.at })
     if (event.kind === 'completed') {

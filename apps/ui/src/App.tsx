@@ -218,9 +218,9 @@ export function App() {
           .map(s=><AssignmentPanel archived={activity?.archived} key={s.key} session={s} onOpen={navigate} own={false}/>)}
         {reviewing && review && !activity?.archived ? <DeliveryReview key={reviewing.sequence} delivery={reviewing} approved={review.approved}
           current={current.target} connected={!!currentEnv?.connected} onRefresh={()=>openReview(reviewing)}
-          messages={currentEnv?.events.filter(e=>e.kind==='chat.message' && sessionKey(e.target)===current.key &&
-            e.target.conversationId===reviewing.target.conversationId) ?? []} /> : <Conversation open={openTab} key={current.target.conversationId ?? current.key} session={current} connected={!!currentEnv?.connected} archived={activity?.archived}
-          previousMessages={activity?.archived && current.previous ? currentEnv?.events.filter(e=>e.kind==='chat.message' &&
+          messages={currentEnv?.events.filter(e=>(e.kind==='chat.message' || (e.kind==='chat.item' && e.payload.kind==='text' && e.payload.streaming===false && !e.payload.parentId)) &&
+            sessionKey(e.target)===current.key && e.target.conversationId===reviewing.target.conversationId) ?? []} /> : <Conversation open={openTab} key={current.target.conversationId ?? current.key} session={current} connected={!!currentEnv?.connected} archived={activity?.archived}
+          previous={activity?.archived && current.previous ? currentEnv?.events.filter(e=>(e.kind.startsWith('chat.') || e.kind.startsWith('turn.')) &&
             e.target.sessionId===current.target.sessionId && e.target.conversationId!==current.target.conversationId) : undefined} />}
         {current.cwd && <details className="resource-location" key={"location-"+current.key}><summary>Local da sessão</summary><code className="path">{current.cwd}</code></details>}
       </> : connected ? <Home onActivity={()=>openPanel('activity')} onProjects={()=>openProjects(true)}/> : <section className="empty-state">

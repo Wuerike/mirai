@@ -1,10 +1,12 @@
 import {createTerminal} from '../worktrees/Terminals'
-import { Markdown } from './Markdown'
 import { modeLabels } from '../sessions/AccessModePicker'
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
-import { command, isRecord, type WorkspaceTab, type Event } from '@mirai/contracts'
+import { useEffect, useMemo, useState } from 'react'
+import { command, type WorkspaceTab, type Event } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import type { Session } from '../navigation'
+import { PastTimeline, Timeline, type MarkdownActions } from './Timeline'
+import { QueueCards } from './QueueCards'
+import { Composer } from './Composer'
 
 function ConnectionError({failure,error,busy,connected,reconnect}:{failure:string;error:string;busy:boolean;connected:boolean;reconnect:()=>void}) {
   const [copied,setCopied]=useState(false)
@@ -24,7 +26,8 @@ function ConnectionError({failure,error,busy,connected,reconnect}:{failure:strin
   </div>
 }
 
-export function Conversation({ session, connected, archived, previousMessages, open }: { open:(item:WorkspaceTab)=>void; archived?:boolean;previousMessages?:Event[];session: Session; connected: boolean;  }) {
+/** The session's chat: live timeline, queue and composer; archived sessions are read only. */
+export function Conversation({ session, connected, archived, previous, open }: { open:(item:WorkspaceTab)=>void; archived?:boolean; previous?:Event[]; session: Session; connected: boolean }) {
   const [languages,setLanguages]=useState<string[]>([])
   useEffect(()=>{
     let active=true
@@ -34,77 +37,42 @@ export function Conversation({ session, connected, archived, previousMessages, o
     else setLanguages([])
     return ()=>{active=false}
   },[session.target.environmentId,connected,archived])
-  async function runCommand(content:string,intent:'review'|'execute'){
-    open(await createTerminal(session.target,false,{command:content,intent}))
-  }
-  async function openFile(href:string){
-    const result=await window.mirai!.command(command('files.resolveLink',session.target,{href}))
-    open(result as WorkspaceTab)
-  }
-  const [draft, setDraft] = useState('')
-  const [answers, setAnswers] = useState<Record<string,string>>({})
+  const markdown:MarkdownActions={languages,
+    runCommand: async (content,intent)=>open(await createTerminal(session.target,false,{command:content,intent})),
+    onFile: async href=>open(await window.mirai!.command(command('files.resolveLink',session.target,{href})) as WorkspaceTab)}
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const history = useRef<HTMLDivElement>(null)
-  const follow = useRef(true)
-  const messages = session.events.filter(e => e.kind === 'chat.message')
-  useLayoutEffect(() => {
-    if (messages.length && history.current && follow.current) history.current.scrollTop = history.current.scrollHeight
-  }, [messages.length])
   const job=session.assignment
   const effectiveMode=job && (job.state!=='active' || job.intent!=='edit') ? 'read-only' : session.accessMode
   const available=!job || job.state==='active' || (job.intent==='read' && job.state==='blocked')
-  const question = session.question
   const failure = archived ? undefined : session.failure
-  const questions = Array.isArray(question?.payload.questions) ? question.payload.questions.filter(isRecord) : []
-  async function send(event: FormEvent) {
-    event.preventDefault()
-    if (busy) return
-    setBusy(true); setError('')
-    try {
-      const payload = question ? { requestId: question.payload.requestId, answers,
-        text: questions.map(q => answers[String(q.id)]).join('\n') } : { text: draft }
-      await window.mirai!.command(command(question ? 'chat.answer' : 'chat.send', session.target, payload))
-      setDraft(''); setAnswers({})
-    } catch (err) { setError(String(err)) }
-    finally { setBusy(false) }
-  }
+  const conversations = useMemo(()=>{
+    const byConversation=new Map<string,Event[]>()
+    for (const event of previous ?? []) {
+      const id=event.target.conversationId ?? ''
+      byConversation.set(id,[...byConversation.get(id) ?? [],event])
+    }
+    return [...byConversation]
+  },[previous])
   async function sessionAction(action: string) {
     setBusy(true); setError('')
     try { await window.mirai!.command(command(action,session.target)) }
     catch (err) {setError(String(err))} finally {setBusy(false)}
   }
+  const cwd=session.cwd ?? ''
   return <section className="conversation-body" aria-label="Conversa">
-    <div className="history-scroll" ref={history} onScroll={event=>{
-      const el = event.currentTarget
-      follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
-    }}>
     {!archived && session.previous && !session.historyAllowed && <div className="review">
       <button type="button" disabled={!connected || busy} onClick={()=>void sessionAction('chat.allowHistory')}>Permitir leitura das conversas anteriores</button>
     </div>}
-    <section className="messages" aria-label="Mensagens" role="log">
-      {messages.length ? messages.map(event => <article key={event.sequence} className={event.payload.role === 'user' ? 'user-message' : 'agent-message'}>
-        <strong>{event.payload.role === 'user' ? 'Você' : event.payload.role === 'result' ? 'Resultado da adicional' : 'Claude Code'}</strong>
-        {event.payload.role==='user' ? <div>{String(event.payload.text ?? '')}</div> : <Markdown languages={languages} runCommand={runCommand} onFile={openFile} text={String(event.payload.text ?? '')}/>}</article>) : !failure && <div className="chat-start"><span className="chat-symbol"><Icon name="chat"/></span><h3>Nenhuma mensagem nesta conversa.</h3></div>}
-      {failure && <ConnectionError failure={failure} error={error} busy={busy} connected={connected} reconnect={()=>void sessionAction('chat.reconnect')}/>}
-    </section>
-    {!!previousMessages?.length && <details className="messages"><summary>Conversas anteriores ao reset</summary>
-      {previousMessages.map(e=><article key={e.sequence}><strong>{e.payload.role==='user'?'Você':'Claude Code'}</strong>{e.payload.role==='user' ? <div>{String(e.payload.text)}</div> : <Markdown languages={languages} runCommand={runCommand} onFile={openFile} text={String(e.payload.text)}/>}</article>)}
+    <Timeline conversation={session.target.conversationId ?? session.key} events={session.events} cwd={cwd} target={session.target} markdown={markdown}
+      empty={!failure && <div className="chat-start"><span className="chat-symbol"><Icon name="chat"/></span><h3>Nenhuma mensagem nesta conversa.</h3></div>}/>
+    {failure && <div className="conversation-alert"><ConnectionError failure={failure} error={error} busy={busy} connected={connected} reconnect={()=>void sessionAction('chat.reconnect')}/></div>}
+    {!!conversations.length && <details className="previous-conversations"><summary>Conversas anteriores</summary>
+      {conversations.map(([id,events])=><PastTimeline key={id} events={events} cwd={cwd} target={{...session.target,conversationId:id}} markdown={markdown}/>)}
     </details>}
-    </div>
-    {!archived && <form className="composer" onSubmit={send}>
-      {questions.length ? questions.map(q => <label key={String(q.id)}>{String(q.question)}
-        <input required type={q.isSecret ? 'password' : 'text'} list={'options-' + q.id}
-          value={answers[String(q.id)] ?? ''} onChange={e => setAnswers({ ...answers, [String(q.id)]: e.target.value })}/>
-        {Array.isArray(q.options) && <datalist id={'options-' + q.id}>{q.options.filter(isRecord).map(o =>
-          <option key={String(o.label)} value={String(o.label)} />)}</datalist>}
-      </label>) : <div className="draft-label"><label htmlFor="chat-message">Mensagem</label><textarea id="chat-message" required rows={2} placeholder="Escreva uma mensagem…" value={draft} onChange={e => setDraft(e.target.value)}/></div>}
-      {session.status && <span role="status">{session.status}</span>}
-      {error && !failure && <p role="alert">{error}</p>}
-      <div className="composer-actions"><span><Icon name="terminal"/>{'Claude Code'} · <output aria-label="Modo de acesso da sessão">{modeLabels[effectiveMode]}</output></span>
-      <button type="submit" disabled={!connected || busy || !available || !!failure || (questions.length ? questions.some(q => !answers[String(q.id)]?.trim()) : !draft.trim())}>
-        {question ? 'Responder' : 'Enviar'}<Icon name="send"/>
-      </button></div>
-    </form>}
+    {!archived && <>
+      <QueueCards session={session} connected={connected}/>
+      <Composer session={session} mode={modeLabels[effectiveMode]} connected={connected && !failure} available={available} question={session.question}/>
+    </>}
   </section>
 }

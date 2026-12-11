@@ -73,8 +73,8 @@ export function projectSessions(events: Event[]): Session[] {
     }
     if (event.kind === 'chat.question') session.question = event
     if (event.kind === 'chat.answered' && event.payload.requestId === session.question?.payload.requestId) session.question = undefined
-    if (event.kind === 'turn.started') session.status = 'Em andamento'
-    if (event.kind === 'turn.completed') session.status = event.payload.status === 'completed' ? undefined : String(event.payload.text ?? event.payload.status)
+    // The timeline shows the running turn and how it ended.
+    if (event.kind === 'turn.started' || event.kind === 'turn.completed') session.status = undefined
     if (!session.failure && (event.kind === 'chat.failed' || event.kind === 'provider.disconnected')) session.status = String(event.payload.text)
   }
   return [...sessions.values()]
