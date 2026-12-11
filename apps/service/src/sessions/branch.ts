@@ -1,0 +1,54 @@
+import { randomUUID } from 'node:crypto'
+import { isRecord, type AccessMode, type Command } from '@mirai/contracts'
+import type { SessionMessage } from '@anthropic-ai/claude-agent-sdk'
+import { historyEvents } from '../providers/translate'
+import type { Chats, ChatSession } from './delegate'
+
+/** Where a branch lives and which Claude conversation it continues. */
+export interface Branch { workspace: string; cwd: string; title: string; accessMode: AccessMode; thread: string }
+
+/** Entries the interactive CLI writes for its own commands (`/exit`, `!ls`): not prompts of the person. */
+const localCommand = /^\s*<(command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat|bash-input|bash-stdout|bash-stderr)>/
+
+function local(m: SessionMessage) {
+  if (m.type !== 'user' || !isRecord(m.message)) return false
+  const { content } = m.message
+  const text = typeof content === 'string' ? content : Array.isArray(content) ? content.filter(b => isRecord(b) && b.type === 'text').map(b => String(b.text)).join('\n') : ''
+  return localCommand.test(text)
+}
+
+/**
+ * A session with neither delegation nor primary role (`branch`): only `mirai_file` and the access instructions.
+ * It continues `thread`, whose saved turns are imported as settled turns of its first conversation.
+ */
+export async function createBranch(chats: Chats, request: Command, branch: Branch) {
+  const sdk = await import('@anthropic-ai/claude-agent-sdk')
+  const messages = (await sdk.getSessionMessages(branch.thread, { dir: branch.cwd })).filter(m => !local(m))
+  return chats.store.once(request, () => {
+    const { workspace, cwd, title, accessMode, thread } = branch
+    const session: ChatSession = { accessMode, id: randomUUID(), workspace, conversation: randomUUID(), title, cwd, role: 'branch', parent: null, delegation: null, thread_id: thread }
+    chats.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,role,parent,delegation,thread_id,accessMode) VALUES(?,?,?,?,?,?,?,?,?,?)')
+      .run(session.id, workspace, session.conversation, cwd, title, 'branch', null, null, thread, accessMode)
+    const target = chats.target(session), req = { ...request, target }
+    chats.store.append(req, 'session.opened', { title, cwd, role: 'branch', accessMode })
+    // Each prompt is its turn's id, as live turns use the uuid of the message that opened them.
+    let turnId: string | undefined
+    for (const event of historyEvents(messages, cwd)) {
+      if (event.kind === 'prompt') {
+        turnId = event.uuid
+        chats.store.append(req, 'chat.message', { role: 'user', text: event.text })
+        chats.store.append({ ...req, target: { ...target, turnId } }, 'turn.started', { at: Date.now() })
+        continue
+      }
+      if (!turnId) continue
+      const at = { ...req, target: { ...target, turnId } }
+      if (event.kind === 'item') {
+        chats.recordItem(session, at, event.item, event.output)
+        continue
+      }
+      const { kind: _, ...completed } = event
+      chats.store.append(at, 'turn.completed', completed)
+    }
+    return { target }
+  })
+}

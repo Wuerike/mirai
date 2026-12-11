@@ -14,9 +14,9 @@ export function WorkGroup({ row, toggle, render }: { row: Extract<Row, { kind: '
   </div>
 }
 
-/** "Trabalhou por 1 min 12 s · Leu 4 arquivos": the work of a settled turn, folded. */
+/** "Trabalhou por 1 min 12 s · Leu 4 arquivos": the work of a settled turn, folded; imported turns have no duration. */
 export function TurnFold({ row, toggle }: { row: Extract<Row, { kind: 'fold' }>; toggle: (key: string) => void }) {
   return <button type="button" className="fold-toggle turn-fold" aria-expanded={row.open} onClick={() => toggle(row.key)}>
-    <span>Trabalhou por {duration(row.durationMs)}{row.sentence && ` · ${row.sentence}`}</span><Icon name="chevronRight"/>
+    <span>{row.durationMs ? `Trabalhou por ${duration(row.durationMs)}` : 'Trabalhou'}{row.sentence && ` · ${row.sentence}`}</span><Icon name="chevronRight"/>
   </button>
 }

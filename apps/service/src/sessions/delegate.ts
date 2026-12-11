@@ -4,6 +4,7 @@ import { initAccess, fileTool, sessionFile, decideAccess, requiresMediatedTools 
 import { askTool, forwardTool, pendingTool, questionsFor, initQuestions, recordQuestion, resolveQuestion, pendingQuestion, forwardGuidance } from '../delegations/questions'
 import { assignment, assignmentTools, completeAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
 import { Claude, type ClaudeTransport, type ProviderEvent } from '../providers/claude'
+import type { ChatItem } from '../providers/translate'
 import { Deliveries } from './delivery'
 import { enqueue, initQueue, next, pause, queued, remove, resume, type Queued } from './queue'
 import { Requests } from './requests'
@@ -198,18 +199,20 @@ export class Chats {
 
   allowHistory(request:Command) {return allowHistory(this,request)}
 
+  /** Appends a timeline item; a tool output longer than the event's head is kept whole (up to 1 MB) in chat_outputs. */
+  recordItem(session: ChatSession, request: Pick<Command, 'operationId' | 'target'>, item: ChatItem, output?: string) {
+    if (output !== undefined) {
+      const bytes = Buffer.from(output), cut = bytes.length > maxOutput
+      this.store.sql.prepare('INSERT OR REPLACE INTO chat_outputs VALUES(?,?,?,?)')
+        .run(item.itemId, session.id, cut ? bytes.subarray(0, maxOutput).toString() : output, Number(cut))
+    }
+    this.store.append(request, 'chat.item', item)
+  }
+
   protected onEvent(session: ChatSession, app: Claude, event: ProviderEvent) {
     const target = { ...this.target(session), ...(event.turnId ? {turnId: event.turnId} : {}) }
     const req = command('provider.event', target)
-    if (event.kind === 'item') {
-      const { item, output } = event
-      if (output !== undefined) {
-        const bytes = Buffer.from(output), cut = bytes.length > maxOutput
-        this.store.sql.prepare('INSERT OR REPLACE INTO chat_outputs VALUES(?,?,?,?)')
-          .run(item.itemId, session.id, cut ? bytes.subarray(0, maxOutput).toString() : output, Number(cut))
-      }
-      this.store.append(req, 'chat.item', item)
-    }
+    if (event.kind === 'item') this.recordItem(session, req, event.item, event.output)
     if (event.kind === 'started') this.store.append(req, 'turn.started', { at: event.at })
     if (event.kind === 'completed') {
       this.requests.expire({ sessionId: session.id })
