@@ -44,12 +44,15 @@ export class Chats {
   private closed = false
   private connections = new Map<string, Promise<Claude>>()
   constructor(readonly store: Store, private claudeTransport?:ClaudeTransport) {
+    // chat_outputs is keyed by session and item: a fork or an adoption repeats the tool ids of the conversation it continues.
+    if (store.sql.prepare('PRAGMA table_info(chat_outputs)').all().some(column => column.name === 'session_id' && column.pk === 0)) store.sql.exec('DROP TABLE chat_outputs')
     store.sql.exec(`CREATE TABLE IF NOT EXISTS chat_sessions (
       id TEXT PRIMARY KEY, workspace TEXT NOT NULL, conversation TEXT NOT NULL UNIQUE, cwd TEXT NOT NULL,
       title TEXT NOT NULL, role TEXT NOT NULL, parent TEXT REFERENCES chat_sessions(id), delegation TEXT UNIQUE, thread_id TEXT,
       accessMode TEXT NOT NULL
     );
-    CREATE TABLE IF NOT EXISTS chat_outputs (item_id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES chat_sessions(id), output TEXT NOT NULL, cut INTEGER NOT NULL)`)
+    CREATE TABLE IF NOT EXISTS chat_outputs (session_id TEXT NOT NULL REFERENCES chat_sessions(id), item_id TEXT NOT NULL, output TEXT NOT NULL,
+      cut INTEGER NOT NULL, PRIMARY KEY(session_id,item_id))`)
     if (!store.sql.prepare('PRAGMA table_info(chat_sessions)').all().some(column => column.name === 'model')) store.sql.exec('ALTER TABLE chat_sessions ADD COLUMN model TEXT')
     initMemory(store)
     initArchive(store)
@@ -205,7 +208,7 @@ export class Chats {
   recordItem(session: ChatSession, request: Pick<Command, 'operationId' | 'target'>, item: ChatItem, output?: string) {
     if (output !== undefined) {
       const bytes = Buffer.from(output), cut = bytes.length > maxOutput
-      this.store.sql.prepare('INSERT OR REPLACE INTO chat_outputs VALUES(?,?,?,?)')
+      this.store.sql.prepare('INSERT OR REPLACE INTO chat_outputs(item_id,session_id,output,cut) VALUES(?,?,?,?)')
         .run(item.itemId, session.id, cut ? bytes.subarray(0, maxOutput).toString() : output, Number(cut))
     }
     this.store.append(request, 'chat.item', item)
