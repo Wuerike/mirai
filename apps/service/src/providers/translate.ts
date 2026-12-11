@@ -6,7 +6,7 @@ export type ToolState = 'running' | 'completed' | 'failed' | 'interrupted' | 'un
 type TextItem = { itemId: string; kind: 'text'; text: string; streaming: boolean; parentId?: string; at: number }
 type ThinkingItem = { itemId: string; kind: 'thinking'; text: string; startedAt: number; endedAt?: number; parentId?: string; at: number }
 type ToolItem = { itemId: string; kind: 'tool'; name: string; input: unknown; state: ToolState; output?: string; outputBytes?: number
-  truncated?: boolean; exitCode?: number; patch?: unknown; parentId?: string; at: number }
+  truncated?: boolean; exitCode?: number; patch?: unknown; before?: string; parentId?: string; at: number }
 export type ChatItem = TextItem | ThinkingItem | ToolItem | { itemId: string; kind: 'orphan'; output: string; parentId?: string; at: number }
 export type TurnStatus = 'completed' | 'failed' | 'interrupted'
 export type Usage = { inputTokens: number; outputTokens: number; contextTokens?: number }

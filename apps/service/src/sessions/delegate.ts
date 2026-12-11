@@ -43,6 +43,8 @@ export class Chats {
   private locks = new Map<string, Promise<unknown>>()
   private closed = false
   private connections = new Map<string, Promise<Claude>>()
+  /** What a mirai_file write replaced, by call, until its settled item is recorded with it (up to 1 MB). */
+  readonly replaced = new Map<string, string>()
   constructor(readonly store: Store, private claudeTransport?:ClaudeTransport) {
     // chat_outputs is keyed by session and item: a fork or an adoption repeats the tool ids of the conversation it continues.
     if (store.sql.prepare('PRAGMA table_info(chat_outputs)').all().some(column => column.name === 'session_id' && column.pk === 0)) store.sql.exec('DROP TABLE chat_outputs')
@@ -206,6 +208,8 @@ export class Chats {
 
   /** Appends a timeline item; a tool output longer than the event's head is kept whole (up to 1 MB) in chat_outputs. */
   recordItem(session: ChatSession, request: Pick<Command, 'operationId' | 'target'>, item: ChatItem, output?: string) {
+    const before = item.kind === 'tool' && item.state !== 'running' ? this.replaced.get(item.itemId) : undefined
+    if (item.kind === 'tool' && before !== undefined) { this.replaced.delete(item.itemId); item = { ...item, before } }
     if (output !== undefined) {
       const bytes = Buffer.from(output), cut = bytes.length > maxOutput
       this.store.sql.prepare('INSERT OR REPLACE INTO chat_outputs(item_id,session_id,output,cut) VALUES(?,?,?,?)')
@@ -244,7 +248,7 @@ export class Chats {
       if (accessModes.indexOf(accessMode)>accessModes.indexOf(origin.accessMode)) throw Error('Escolha esse modo de acesso no formulário de criação da sessão.')
       args={...args,accessMode}
     }
-    if (event.tool==='mirai_file') return sessionFile(this,origin,args)
+    if (event.tool==='mirai_file') return sessionFile(this,origin,args,event.callId)
     if (origin.parent && ['cancelled','declined'].includes(assignment(this.store,origin.delegation!)?.state ?? '')) throw Error('Atribuição encerrada')
     if (origin.parent && event.tool==='mirai_ask' && event.callId) {
       recordQuestion(this.store,command('assignment.ask',this.target(origin)),event.callId,[{id:'answer',question:textField(args.question,'Pergunta')}])

@@ -116,7 +116,7 @@ export const fileTool={type:'function',name:'mirai_file',description:'Read and l
     operation:{type:'string',enum:['list','read','write']},path:{type:'string'},worktreeId:{type:'string'},content:{type:'string'},
   }}}
 
-export async function sessionFile(chats:Chats,session:ChatSession,args:Data) {
+export async function sessionFile(chats:Chats,session:ChatSession,args:Data,callId?:string) {
   if (archived(chats.store,session.workspace)) throw Error('Atividade arquivada')
   const row=session.delegation ? assignment(chats.store,session.delegation) : undefined
   if (session.delegation && (!row || !['active','blocked'].includes(row.state))) throw Error('Atribuição encerrada')
@@ -130,5 +130,9 @@ export async function sessionFile(chats:Chats,session:ChatSession,args:Data) {
   if (operation!=='write' || typeof args.content!=='string') throw Error('Escrita inválida')
   if (session.accessMode==='read-only' || (row && !chats.store.sql.prepare('SELECT 1 FROM write_reservations WHERE job=? AND tree=?').get(row.id,tree?.id ?? 'root-'+session.workspace)))
     throw Error('Somente leitura. A pessoa pode permitir edição neste chat.')
-  return JSON.stringify(await activityFiles(chats.store,command('files.replace',target,{path,content:args.content}),root))
+  // The file it replaces, for the row's diff: Claude only learns that it was replaced.
+  const before=await activityFiles(chats.store,command('files.read',target,{path}),root).then(r=>typeof r.content==='string' ? r.content : undefined,()=>undefined)
+  const result=await activityFiles(chats.store,command('files.replace',target,{path,content:args.content}),root)
+  if (callId && before!==undefined && Buffer.byteLength(before)<=1<<20) chats.replaced.set(callId,before)
+  return JSON.stringify({...result,...(before!==undefined ? {replaced:true} : {})})
 }

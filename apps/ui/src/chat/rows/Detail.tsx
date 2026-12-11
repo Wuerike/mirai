@@ -42,7 +42,8 @@ export function DiffCard({ diff, verb, name }: { diff: ToolDiff; verb: string; n
   let before = 0, after = 0
   return <div className="diff-card">
     <div className="diff-head"><Icon name="edit"/><span>{verb}</span><strong title={diff.path}>{name}</strong>
-      <span className="diff-count"><span className="diff-added">+{diff.added}</span> <span className="diff-removed">−{diff.removed}</span></span></div>
+      <span className="diff-count">{diff.replaced ? <>conteúdo novo <span className="diff-added">+{diff.added}</span></>
+        : <><span className="diff-added">+{diff.added}</span> <span className="diff-removed">−{diff.removed}</span></>}</span></div>
     <div className="diff-body">{diff.lines.map(line => {
       // Old and new line counters key each line.
       if (line.kind !== '+') before++

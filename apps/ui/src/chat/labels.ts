@@ -3,7 +3,7 @@ import type { Icon } from '../Icon'
 export type IconName = Parameters<typeof Icon>[0]['name']
 export type ToolState = 'running' | 'completed' | 'failed' | 'interrupted' | 'unfinished'
 export interface ToolItem { itemId: string; kind: 'tool'; name: string; input: unknown; state: ToolState; output?: string; outputBytes?: number
-  truncated?: boolean; exitCode?: number; patch?: unknown; parentId?: string; at: number }
+  truncated?: boolean; exitCode?: number; patch?: unknown; before?: string; parentId?: string; at: number }
 
 type Category = 'read' | 'search' | 'run' | 'edit' | 'open' | 'web' | 'delegate' | 'other'
 const words: Record<Category, { icon: IconName; doing: string; did: string; verb: string; one: string; many: string }> = {

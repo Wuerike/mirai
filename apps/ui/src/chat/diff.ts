@@ -1,7 +1,8 @@
 import { toolPath, type ToolItem } from './labels'
 
 export interface DiffLine { kind: '+' | '-' | ' '; text: string }
-export interface ToolDiff { path: string; added: number; removed: number; lines: DiffLine[] }
+/** `replaced`: a whole file written over one whose content is not known, so nothing can be shown as removed. */
+export interface ToolDiff { path: string; added: number; removed: number; lines: DiffLine[]; replaced?: boolean }
 
 const editTools = ['Edit', 'MultiEdit', 'Write', 'mcp__mirai__mirai_file']
 /** Between hunks or edits that are not next to each other. */
@@ -19,6 +20,11 @@ function fromPatch(patch: unknown): DiffLine[] | undefined {
       .filter(line => /^[-+ ]/.test(line)).map(line => ({ kind: line[0] as DiffLine['kind'], text: line.slice(1) }))
     return index ? [gap, ...lines] : lines
   })
+}
+
+/** Whether mirai_file answered that the write replaced an existing file. */
+function replacedFile(output: unknown) {
+  try { return record(JSON.parse(text(output))).replaced === true } catch { return false }
 }
 
 /** Line diff by longest common subsequence. */
@@ -40,7 +46,7 @@ function lineDiff(before: string, after: string): DiffLine[] {
 }
 
 /** What an edit tool changed: Claude's patch when it sent one, otherwise derived from the call's arguments. */
-export function toolDiff(item: Pick<ToolItem, 'name' | 'input' | 'patch'>): ToolDiff | undefined {
+export function toolDiff(item: Pick<ToolItem, 'name' | 'input' | 'patch' | 'before' | 'output'>): ToolDiff | undefined {
   if (!editTools.includes(item.name)) return undefined
   const input = record(item.input)
   if (item.name === 'mcp__mirai__mirai_file' && input.operation !== 'write') return undefined
@@ -50,7 +56,10 @@ export function toolDiff(item: Pick<ToolItem, 'name' | 'input' | 'patch'>): Tool
         const lines = lineDiff(text(record(edit).old_string), text(record(edit).new_string))
         return index ? [gap, ...lines] : lines
       })
-      // A whole file written (Write, mirai_file): every line added.
+      // A whole file written (Write, mirai_file): against what it replaced when Mirai kept it, otherwise every line added.
+      : item.before !== undefined ? lineDiff(item.before, text(input.content))
       : split(text(input.content)).map(t => ({ kind: '+' as const, text: t })))
-  return { path: toolPath(item) ?? '', lines, added: lines.filter(l => l.kind === '+').length, removed: lines.filter(l => l.kind === '-').length }
+  const replaced = !item.patch && item.before === undefined && item.name === 'mcp__mirai__mirai_file' && replacedFile(item.output)
+  return { path: toolPath(item) ?? '', lines, added: lines.filter(l => l.kind === '+').length, removed: lines.filter(l => l.kind === '-').length,
+    ...(replaced ? { replaced } : {}) }
 }
