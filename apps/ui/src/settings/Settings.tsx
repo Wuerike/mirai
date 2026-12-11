@@ -74,8 +74,11 @@ function ToolPolicy({environmentId}:{environmentId?:string}) {
   async function toggle(mode:string,tool:string,allowed:boolean) {
     if(!environmentId) return
     setError('')
+    const previous=state
+    // The switch moves at once; the service's answer replaces it, or a failure puts it back.
+    setState(current=>current && {...current,policy:{...current.policy,[mode]:allowed ? [...current.policy[mode],tool] : current.policy[mode].filter(t=>t!==tool)}})
     try { setState(parsePolicy(await window.mirai!.command(command('tools.setPolicy',{environmentId},{mode,tool,allowed})))) }
-    catch(err) { setError(String(err)) }
+    catch(err) { setState(previous); setError(String(err)) }
   }
   return <section className="tool-policy">
     <p>Uma ferramenta liberada roda sem pedir aprovação em toda sessão desse modo, a partir da próxima chamada. As outras mostram um card na conversa. Em acesso total todas rodam sem card, exceto perguntas e a saída do modo de plano.</p>
