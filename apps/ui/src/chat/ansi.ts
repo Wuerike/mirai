@@ -9,6 +9,8 @@ const palette = ['#2e3238', '#e06c75', '#81b88b', '#d7ba7d', '#6cb6ff', '#c678dd
 // CSI with its final byte, OSC up to BEL or ST, other two-byte escapes, carriage return, newline, plain text.
 const ESC = '\x1b', BEL = '\x07'
 const tokens = new RegExp(`${ESC}\\[([0-?]*)[ -/]*([@-~])|${ESC}\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)?|${ESC}[ -/]*[0-~]?|(\\r)|(\\n)|([^${ESC}\\r\\n]+)`, 'g')
+/** A CSI sequence with no final byte at the very end. */
+const cutCsi = new RegExp(`${ESC}\\[[0-?]*[ -/]*$`)
 
 interface Pen { bold?: boolean; dim?: boolean; italic?: boolean; underline?: boolean; inverse?: boolean; fg?: string; bg?: string }
 
@@ -61,7 +63,7 @@ function style(pen: Pen): CSSProperties | undefined {
 /**
  * Terminal output as styled spans, on a minimal screen: SGR colors, `\r` moves back to the start of
  * the line so the next write overwrites it, `\x1b[K` erases, other sequences are dropped.
- * After 2.000 spans the rest is plain text.
+ * A sequence cut at the end is dropped. After 2.000 spans the rest is plain text.
  */
 export function ansiSpans(text: string): AnsiSpan[] {
   if (!text.includes(ESC) && !text.includes('\r')) return [{ text }]
@@ -69,7 +71,9 @@ export function ansiSpans(text: string): AnsiSpan[] {
   let pen: Pen = {}, penId = 0
   const lines: { chars: string[]; pens: number[] }[] = []
   let line = { chars: [] as string[], pens: [] as number[] }, col = 0
-  for (const [, params, final, cr, nl, plain] of text.replaceAll('\r\n', '\n').matchAll(tokens)) {
+  // Output cut at a size limit can end inside a CSI sequence: that part is dropped, not shown.
+  const whole = text.replaceAll('\r\n', '\n').replace(cutCsi, '')
+  for (const [, params, final, cr, nl, plain] of whole.matchAll(tokens)) {
     if (plain !== undefined) {
       for (const ch of plain) { line.chars[col] = ch; line.pens[col] = penId; col++ }
     } else if (cr) col = 0
