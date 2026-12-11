@@ -20,7 +20,7 @@ const readTools = ['Read', 'Glob', 'Grep']
 export type ClaudeTransport = {query:typeof query;getSessionMessages:typeof getSessionMessages;getSessionInfo:typeof getSessionInfo}
 export class Claude {
   private thread=''
-  private active?: {id:string; ids:Set<string>; accepted:()=>void; reject:(err:Error)=>void}
+  private active?: {id:string; ids:Set<string>; steers:Set<string>; accepted:()=>void; reject:(err:Error)=>void}
   private stream=new PassThrough({objectMode:true})
   private process?: Query
   private closed=false
@@ -97,6 +97,9 @@ export class Claude {
         if(!turn) continue
         if('user_message_uuid' in event && event.user_message_uuid && !turn.ids.has(event.user_message_uuid)) continue
         if((event.type==='user' && event.uuid===turn.id) || event.type==='assistant' || event.type==='stream_event') turn.accepted()
+        if(event.type==='user' && event.uuid) turn.steers.delete(event.uuid)
+        // A steer Claude Code has not taken yet aborts this run and starts another one for it: the turn goes on.
+        if(event.type==='result' && turn.steers.size) continue
         const events=this.translator.message(event)
         if(event.type==='result') {
           this.active=undefined
@@ -126,13 +129,14 @@ export class Claude {
       ...(priority ? {priority} : {}),...(composed ? {client_composed:true} : {})}
     if(this.active) {
       this.active.ids.add(id)
+      if(priority==='now') this.active.steers.add(id)
       this.stream.write(message)
       return this.active.id
     }
     // The turn starts when it is written: Claude Code may hold its first output until the model answers.
     this.emit({kind:'started',threadId:thread,turnId:id,at:Date.now()})
     return new Promise((resolve,reject)=>{
-      this.active={id,ids:new Set([id]),reject,accepted:()=>resolve(id)}
+      this.active={id,ids:new Set([id]),steers:new Set(),reject,accepted:()=>resolve(id)}
       this.ticker=setInterval(()=>this.forward(this.translator.flush(Date.now()),id),100)
       this.ticker.unref()
       this.stream.write(message)
