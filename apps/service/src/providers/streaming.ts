@@ -1,25 +1,34 @@
 // Streamed text goes to the log only up to the last closed Markdown block (T3 assistantStreaming.ts).
 const gap = 400, idle = 800
-const fence = /^\s*(`{3,}|~{3,})(.*)$/
+const fence = /^( *)(`{3,}|~{3,})(.*)$/
 const heading = /^ {0,3}#{1,6}(\s|$)/
-const listItem = /^\s*(?:[-*+]|\d{1,9}[.)])\s/
+const listItem = /^\s*(?:[-*+]|\d{1,9}[.)])\s+/
 
-/** End of the last closed block: blank line outside a fence, ATX heading, list item, closed fence. 0 when none. */
+/**
+ * End of the last closed block: blank line outside a fence, ATX heading, list item, closed fence. 0 when none.
+ * A fence is indented at most 3 spaces past its list item's text (more is indented code).
+ */
 export function readyBoundary(text: string): number {
   const lines = text.split('\n')
-  let ready = 0, start = 0, open: string | undefined
+  let ready = 0, start = 0, open: { mark: string; base: number } | undefined, list = -1
+  const fenceAt = (line: string, base: number) => {
+    const match = fence.exec(line)
+    return match && match[1].length >= base && match[1].length - base <= 3 ? { mark: match[2], info: match[3] } : undefined
+  }
   lines.forEach((line, i) => {
     const complete = i < lines.length - 1, end = start + line.length + 1
     if (open) {
-      const close = complete && fence.exec(line)
-      if (close && close[1][0] === open[0] && close[1].length >= open.length && !close[2].trim()) { open = undefined; ready = end }
+      const close = complete && fenceAt(line, open.base)
+      if (close && close.mark[0] === open.mark[0] && close.mark.length >= open.mark.length && !close.info.trim()) { open = undefined; ready = end }
     } else if (!line.trim()) { if (complete) ready = end }
-    else if (heading.test(line)) ready = complete ? end : /^ {0,3}#{1,6}\s/.test(line) ? start : ready
+    else if (heading.test(line)) { list = -1; ready = complete ? end : /^ {0,3}#{1,6}\s/.test(line) ? start : ready }
     else {
-      if (listItem.test(line)) ready = start
+      const item = listItem.exec(line), indent = /^ */.exec(line)![0].length
+      if (item) { ready = start; list = item[0].length }
+      else if (indent < list) list = -1
       // A backtick in the info string makes it inline code ("```npm test``` runs"). Fences may open inside a list item.
-      const opening = complete && fence.exec(line.replace(listItem, ''))
-      if (opening && !(opening[1][0] === '`' && opening[2].includes('`'))) { open = opening[1]; ready = start }
+      const opening = complete && (item ? fenceAt(line.slice(item[0].length), 0) : fenceAt(line, Math.max(list, 0)))
+      if (opening && !(opening.mark[0] === '`' && opening.info.includes('`'))) { open = { mark: opening.mark, base: item ? list : Math.max(list, 0) }; ready = start }
     }
     start = end
   })
