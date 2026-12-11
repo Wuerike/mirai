@@ -73,7 +73,10 @@ const call = (tool: string, input: Record<string, unknown>) =>
   exact(tool === 'Bash' ? { command: typeof input.command === 'string' ? input.command.trim() : input.command } : input)
 /** Bash rules are matched against a single command: chaining, pipes, substitution or redirection always ask. */
 const compound = /&|\||;|`|\$\(|<|>|\n/
-const readable = (tool: string, rule: string) => tool === 'Bash' || (tool === 'WebFetch' && rule.startsWith('domain:'))
+/** A Bash rule's prefix: `npm test:*` or `npm test *`. Other wildcards are not read here. */
+const prefixOf = (rule: string) => /^[^*]+(?::\*| \*)$/.test(rule) ? rule.slice(0, -2).trimEnd() : undefined
+const readable = (tool: string, rule: string) => (tool === 'Bash' && (!rule.includes('*') || prefixOf(rule) !== undefined))
+  || (tool === 'WebFetch' && rule.startsWith('domain:'))
 function host(url: unknown) {
   try { return typeof url === 'string' ? new URL(url).hostname : undefined } catch { return undefined }
 }
@@ -104,7 +107,7 @@ export function isGranted(granted: readonly Grant[], tool: string, input: Record
     if (typeof input.command !== 'string') return false
     const command = input.command.trim()
     if (compound.test(command)) return false
-    const prefix = g.rule.endsWith(':*') ? g.rule.slice(0, -2) : undefined
+    const prefix = prefixOf(g.rule)
     return prefix === undefined ? command === g.rule : command === prefix || command.startsWith(prefix + ' ')
   })
 }
