@@ -580,7 +580,7 @@ a.project-tag:hover { background: #26362d; }
 .queue-paused { display: flex; align-items: center; gap: 2px; font-size: 12px; color: var(--faint); white-space: nowrap; }
 .queue-paused .ghost-button { color: var(--accent); }
 /* Three 32 px rows; the rest scrolls inside the list. An open editor takes the room it needs. */
-.queue-list { max-height: 96px; overflow: auto; margin: 0; padding: 0 0 2px; list-style: none; border-top: 1px solid var(--line); }
+.queue-list { max-height: calc(3 * 32px + 1px); overflow: auto; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .queue-list:has(.editing) { max-height: none; }
 .queue-row { display: flex; align-items: center; gap: 6px; height: 32px; padding: 6px 10px; }
 .queue-row + .queue-row { border-top: 1px solid color-mix(in srgb,var(--line) 50%,transparent); }

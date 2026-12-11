@@ -40,7 +40,7 @@ export function Receipt({ event, cwd }: { event: Event; cwd: string }) {
   const state = String(event.payload.state), text = receipt(event.payload, cwd).replace(/\s+/g, ' ')
   const label = stateLabels[state] ?? state
   return <p className={`receipt ${state}`} title={`${label} · ${text}`}>
-    <Icon name={receiptIcons[state as keyof typeof receiptIcons] ?? 'check'}/><strong>{label}</strong><span> · {text}</span></p>
+    <Icon name={receiptIcons[state as keyof typeof receiptIcons] ?? 'check'}/><strong>{label}</strong><span>· {text}</span></p>
 }
 
 /** An approval or question card of the timeline. Archived conversations show it without buttons. */
