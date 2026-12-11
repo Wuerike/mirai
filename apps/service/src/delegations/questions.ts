@@ -1,6 +1,7 @@
 import { command, type Command, type Data } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { type Chats, type ChatSession, textField } from '../sessions/delegate'
+import { lastRequest } from '../sessions/requests'
 
 export const askTool = {type:'function',name:'mirai_ask',description:'Ask the person a question. End this turn after registering it and wait for their next message.',
   inputSchema:{type:'object',properties:{question:{type:'string'}},required:['question'],additionalProperties:false}}
@@ -17,17 +18,30 @@ export function pendingQuestion(store:Store,conversation:string):{requestId:stri
   const row=store.sql.prepare('SELECT * FROM pending_questions WHERE conversation=?').get(conversation)
   if(row) return {requestId:JSON.parse(String(row.request)),questions:JSON.parse(String(row.questions))}
 }
+/** The question card of a mirai_ask call (`chat.request`, tool mirai_ask, free answer); a newer question replaces it. */
+function questionCard(store:Store,req:Pick<Command,'operationId'|'target'>,requestId:string|number,state:string,answers?:Data) {
+  const last=lastRequest(store,String(requestId))
+  if(last) store.append({...req,target:last.target},'chat.request',{...last.payload,state,...(answers ? {answers} : {})})
+}
 export function recordQuestion(store:Store,req:Command,requestId:string|number,questions:Data[]) {
   store.transaction(()=>{
+    const previous=pendingQuestion(store,req.target.conversationId!)
+    if(previous) questionCard(store,req,previous.requestId,'expired')
     store.sql.prepare('INSERT OR REPLACE INTO pending_questions VALUES(?,?,?)').run(req.target.conversationId!,JSON.stringify(requestId),JSON.stringify(questions))
     store.append(req,'chat.question',{requestId,questions})
+    store.append(req,'chat.request',{requestId:String(requestId),kind:'question',tool:'mirai_ask',input:{question:questions[0]?.question},
+      questions:questions.map(q=>({question:q.question,options:[],multiSelect:false})),state:'pending'})
     for(const q of questions) store.append(req,'chat.message',{role:'assistant',text:q.question})
   })
 }
 export function resolveQuestion(store:Store,req:Command,id:string|number) {
   store.transaction(()=>{
+    const question=pendingQuestion(store,req.target.conversationId!)
     const removed=store.sql.prepare('DELETE FROM pending_questions WHERE conversation=? AND request=?').run(req.target.conversationId!,JSON.stringify(id))
-    if(removed.changes) store.append(req,'chat.answered',{requestId:id})
+    if(!removed.changes) return
+    store.append(req,'chat.answered',{requestId:id})
+    const text=String(req.payload.text ?? '')
+    questionCard(store,req,id,'answered',Object.fromEntries((question?.questions ?? []).map(q=>[String(q.question),text])))
   })
 }
 export function questionsFor(chats:Chats,origin:ChatSession) {

@@ -6,6 +6,7 @@ import { assignment, assignmentTools, completeAssignment, initAssignments, ready
 import { Claude, type ClaudeTransport, type ProviderEvent } from '../providers/claude'
 import { Deliveries } from './delivery'
 import { enqueue, initQueue, next, pause, queued, remove, resume, type Queued } from './queue'
+import { Requests } from './requests'
 import type { Store } from '../storage/database'
 
 import { allowHistory, archiveConversation, initRestore, previousMessages } from './restore'
@@ -34,6 +35,7 @@ const finishTool = { type: 'function', name: 'mirai_result', description: 'Compl
 
 export class Chats {
   readonly deliveries: Deliveries
+  readonly requests: Requests
   private locks = new Map<string, Promise<unknown>>()
   private closed = false
   private connections = new Map<string, Promise<Claude>>()
@@ -59,6 +61,9 @@ export class Chats {
       return action({ history: () => app.history(thread), send: (text, opts) => app.send(thread, { text }, opts) })
     }))
     this.endTurns()
+    // Cards left pending waited on a Claude process that ended with the service.
+    this.requests = new Requests(store)
+    this.requests.expire()
     // The turn a queue waited on ended with the service.
     for (const row of store.sql.prepare('SELECT DISTINCT s.* FROM chat_queue q JOIN chat_sessions s ON s.id=q.session AND s.conversation=q.conversation WHERE q.paused=0').all())
       pause(store, command('queue.recover', this.target(row as unknown as ChatSession)))
@@ -367,6 +372,12 @@ export class Chats {
       this.store.append(request, 'chat.model', { model })
       return { model }
     })
+  }
+
+  /** `chat.respond`: the person's answer to an approval or question card. */
+  respond(request: Command) {
+    this.session(request.target)
+    return this.requests.respond(request)
   }
 
   /** Interrupts the running turn without ending the session. */
