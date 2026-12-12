@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parseStatus, type Command, type Status } from '@mirai/contracts'
 import { nativeTools, platform } from '../environment/native'
@@ -21,8 +22,46 @@ export function git(cwd: string, args: string[], { network = false, action = 'ex
   })
 }
 
+async function rawStatus(path: string, deletedIndexBlobs?: Map<string,string>) {
+  return parseStatus(await git(path, ['--no-optional-locks','status','--find-renames','--porcelain=v2','-z','--branch','--untracked-files=all'],
+    {action:'ler o status'}), deletedIndexBlobs)
+}
+
 export async function checkoutStatus(path: string): Promise<Status> {
-  return parseStatus(await git(path, ['status', '--porcelain=v2', '-z', '--branch', '--untracked-files=all'], { action: 'ler o status' }))
+  const blobs = new Map<string,string>()
+  const status = await rawStatus(path, blobs)
+  const fresh = status.changes.filter(change => change.letter === 'U')
+  if (!blobs.size || !fresh.length) return status
+  const removed = new Map<string,string[]>(), added = new Map<string,string[]>()
+  const record = (map: Map<string,string[]>, hash: string, name: string) => {
+    const names = map.get(hash)
+    if (names) names.push(name)
+    else map.set(hash,[name])
+  }
+  for (const [name, hash] of blobs) record(removed,hash,name)
+  // Bound argument length across platforms. Hashing uses Git's clean conversion, without writing objects.
+  for (let start=0; start<fresh.length; start+=8) {
+    const names: string[] = []
+    for (const {path:name} of fresh.slice(start,start+8)) {
+      const stat = await lstat(join(path,name)).catch(()=>undefined)
+      if (!stat) return status
+      if (stat.isFile()) names.push(name)
+    }
+    if (!names.length) continue
+    const output = await git(path,['hash-object','--',...names]).catch(()=>undefined)
+    if (!output) return status
+    output.trimEnd().split(/\r?\n/).forEach((hash,i) => { record(added,hash,names[i]) })
+  }
+  const sources = new Set<string>(), moves = new Map<string,string>()
+  for (const [hash, olds] of removed) {
+    const news = added.get(hash)
+    if (olds.length === 1 && news?.length === 1) {
+      sources.add(olds[0]); moves.set(news[0],olds[0])
+    }
+  }
+  status.changes = status.changes.filter(c => !sources.has(c.path)).map(c =>
+    moves.has(c.path) ? {path:c.path, letter:'R', from:moves.get(c.path)} : c)
+  return status
 }
 
 const pathList = (value: unknown) => {
@@ -47,7 +86,7 @@ export async function checkoutGit(store: Store, { action, target, payload }: Com
   }
   else if (action === 'git.discard') {
     if (!files.length) throw Error('Selecione ao menos um arquivo')
-    const status = await checkoutStatus(path)
+    const status = await rawStatus(path)
     const untracked = new Set(status.changes.filter(c => c.letter === 'U').map(c => c.path))
     const tracked = files.filter(f => !untracked.has(f))
     if (tracked.length) await git(path, ['restore', '--worktree', '--', ...tracked], { action: 'descartar as alterações' })

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import test, { type TestContext } from 'node:test'
@@ -928,4 +928,41 @@ test('ordem de inclusão antiga, reordenação isolada e inclusão posterior',as
   assert.deepEqual(await order(f.scope),[b,a,c])
   await assert.rejects(f.call('workspace.reorderProjects',f.scope,{projectIds:[a,b,b]}))
   assert.deepEqual(await order(f.scope),[b,a,c])
+})
+
+test('GIT-05 par idêntico único aparece como rename antes e depois do stage',async t=>{
+  const f=await fixture(t), from='antiga/arquivo [1].md', path='nova/arquivo movido.md'
+  const {cwd,target}=f.checkout({[from]:'primeira versão\n'})
+  writeFileSync(join(cwd,from),'versão do índice\n')
+  gitIn(cwd,'add','--',from)
+  mkdirSync(join(cwd,'nova'))
+  renameSync(join(cwd,from),join(cwd,path))
+  const index=readFileSync(join(cwd,'.git/index'))
+  const pair={path,from,letter:'R'}
+  const before=await f.call('git.status',target)
+  assert.deepEqual(before.changes,[pair])
+  assert.deepEqual(before.staged,[{path:from,letter:'M'}])
+  assert.deepEqual(readFileSync(join(cwd,'.git/index')),index)
+  assert.equal(readFileSync(join(cwd,path),'utf8'),'versão do índice\n')
+  assert.equal(existsSync(join(cwd,from)),false)
+  // A different index blob cannot match the original HEAD content.
+  writeFileSync(join(cwd,path),'primeira versão\n')
+  assert.deepEqual((await f.call('git.status',target)).changes,[{path:from,letter:'D'},{path,letter:'U'}])
+  // Git itself reports the staged rename when the staged content matches HEAD.
+  gitIn(cwd,'add','-A')
+  const after=await f.call('git.status',target)
+  assert.deepEqual(after.staged,[pair])
+  assert.deepEqual(after.changes,[])
+})
+
+test('GIT-07 pares ambíguos permanecem como entradas separadas',async t=>{
+  const f=await fixture(t), {cwd,target}=f.checkout({a:'igual\n',b:'igual\n',c:'único\n'})
+  for(const file of ['a','b','c'])rmSync(join(cwd,file))
+  for(const file of ['d','e'])writeFileSync(join(cwd,file),'igual\n')
+  for(const file of ['f','g'])writeFileSync(join(cwd,file),'único\n')
+  const before=await f.call('git.status',target)
+  assert.deepEqual(before.changes,[...['a','b','c'].map(path=>({path,letter:'D'})),...['d','e','f','g'].map(path=>({path,letter:'U'}))])
+  rmSync(join(cwd,'e'));rmSync(join(cwd,'g'))
+  assert.deepEqual((await f.call('git.status',target)).changes,[
+    {path:'a',letter:'D'},{path:'b',letter:'D'},{path:'d',letter:'U'},{path:'f',from:'c',letter:'R'}])
 })
