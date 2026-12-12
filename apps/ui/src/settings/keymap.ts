@@ -1,6 +1,6 @@
 import { t } from "./text"
 export const scopes={
-  app:{get label(){return t("Janela da atividade")},selector:"body",parent:""},
+  app:{get label(){return t("Janela da atividade")},selector:"body:has(.workspace-tabs)",parent:""},
   tabs:{get label(){return t("Abas da atividade")},selector:".workspace-tab [role=tab]",parent:"app"},
   file:{get label(){return t("Visualização de arquivo")},selector:".file-view",parent:"app"},
   sql:{get label(){return t("Consulta SQL")},selector:".data-query .monaco-editor",parent:"monaco"},

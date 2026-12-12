@@ -1,3 +1,6 @@
+import { configureMarkdownKeys } from './markdownKeys'
+import { shortcut,useBindings } from '../settings/keyboard'
+import { platformKey } from '../settings/keymap'
 import { t } from '../settings/text'
 import { useEffect, useRef, useState } from 'react'
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react'
@@ -62,17 +65,17 @@ function Toolbar({editor}:{editor:Editor}) {
       <option value="p">{t("Texto")}</option><option value="h1">{t("Título 1")}</option><option value="h2">{t("Título 2")}</option><option value="h3">{t("Título 3")}</option>
     </select>
     <span className="md-tool-gap"/>
-    {button(t("Negrito"),'B',state.bold,()=>chain().toggleBold().run(),'Ctrl+B')}
-    {button(t("Itálico"),'I',state.italic,()=>chain().toggleItalic().run(),'Ctrl+I')}
-    {button(t("Tachado"),'S',state.strike,()=>chain().toggleStrike().run(),'Ctrl+Shift+S')}
-    {button(t("Código"),'</>',state.code,()=>chain().toggleCode().run(),'Ctrl+E')}
+    {button(t("Negrito"),'B',state.bold,()=>chain().toggleBold().run(),shortcut('markdown:bold.'+platformKey('Mod+B'),'Mod+B'))}
+    {button(t("Itálico"),'I',state.italic,()=>chain().toggleItalic().run(),shortcut('markdown:italic.'+platformKey('Mod+I'),'Mod+I'))}
+    {button(t("Tachado"),'S',state.strike,()=>chain().toggleStrike().run(),shortcut('markdown:strike.'+platformKey('Mod+Shift+S'),'Mod+Shift+S'))}
+    {button(t("Código"),'</>',state.code,()=>chain().toggleCode().run(),shortcut('markdown:code.'+platformKey('Mod+E'),'Mod+E'))}
     {button('Link','🔗',state.link,link)}
     <span className="md-tool-gap"/>
-    {button(t("Lista"),'•',state.bullet,()=>chain().toggleBulletList().run(),'Ctrl+Shift+8')}
-    {button(t("Lista numerada"),'1.',state.ordered,()=>chain().toggleOrderedList().run(),'Ctrl+Shift+7')}
-    {button(t("Tarefas"),'☐',state.task,()=>chain().toggleTaskList().run(),'Ctrl+Shift+9')}
-    {button(t("Citação"),'❝',state.quote,()=>chain().toggleBlockquote().run(),'Ctrl+Shift+B')}
-    {button(t("Bloco de código"),'{ }',state.codeBlock,()=>chain().toggleCodeBlock().run(),'Ctrl+Alt+C')}
+    {button(t("Lista"),'•',state.bullet,()=>chain().toggleBulletList().run(),shortcut('markdown:bulletList.'+platformKey('Mod+Shift+8'),'Mod+Shift+8'))}
+    {button(t("Lista numerada"),'1.',state.ordered,()=>chain().toggleOrderedList().run(),shortcut('markdown:orderedList.'+platformKey('Mod+Shift+7'),'Mod+Shift+7'))}
+    {button(t("Tarefas"),'☐',state.task,()=>chain().toggleTaskList().run(),shortcut('markdown:taskList.'+platformKey('Mod+Shift+9'),'Mod+Shift+9'))}
+    {button(t("Citação"),'❝',state.quote,()=>chain().toggleBlockquote().run(),shortcut('markdown:blockquote.'+platformKey('Mod+Shift+B'),'Mod+Shift+B'))}
+    {button(t("Bloco de código"),'{ }',state.codeBlock,()=>chain().toggleCodeBlock().run(),shortcut('markdown:codeBlock.'+platformKey('Mod+Alt+C'),'Mod+Alt+C'))}
     {button(t("Tabela"),'▦',state.table,()=>chain().insertTable({rows:3,cols:3,withHeaderRow:true}).run())}
     {button(t("Divisor"),'―',false,()=>chain().setHorizontalRule().run())}
     {state.table && <>
@@ -129,6 +132,7 @@ type Slash = {from:number;to:number;query:string;top:number;left:number;index:nu
 
 /** Markdown edited as a rendered document; changes come back as Markdown text. */
 export default function MarkdownEditor({value,onChange,target,path}:{value:string;onChange:(text:string)=>void;target:Target;path:string}) {
+  const keymap=useBindings()
   const where=useRef({target,path})
   where.current={target,path}
   const emitted=useRef(value)
@@ -155,6 +159,7 @@ export default function MarkdownEditor({value,onChange,target,path}:{value:strin
 
   const editor=useEditor({
     extensions:markdownExtensions(where),
+    onBeforeCreate:({editor})=>configureMarkdownKeys(editor),
     content:splitFrontMatter(value).body,
     contentType:'markdown',
     editorProps:{
@@ -200,7 +205,7 @@ export default function MarkdownEditor({value,onChange,target,path}:{value:strin
       const index=slashRef.current?.query===match[1] ? slashRef.current.index : 0
       setSlash({from,to:$from.pos,query:match[1],index,top:coords.bottom-box.top+scroller.current!.scrollTop+4,left:coords.left-box.left})
     },
-  })
+  },[keymap])
 
   const instanceRef=useRef(editor)
   instanceRef.current=editor

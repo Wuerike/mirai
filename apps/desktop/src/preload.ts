@@ -6,6 +6,8 @@ const api = {
   request: (request: Parameters<DesktopApi['command']>[0]) => ipcRenderer.invoke('mirai:command', parseCommand(request)).catch(error => {
     throw Error(String(error.message).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
   }),
+  setMenuBindings: (bindings:Record<string,string>) => ipcRenderer.invoke('mirai:menuKeys',bindings),
+  ignoreMenuKeys: (ignore:boolean) => ipcRenderer.invoke('mirai:menuFocus',ignore),
   menuBindings: () => ipcRenderer.invoke('mirai:menuBindings'),
   setLocale: (value: 'en'|'pt-BR') => ipcRenderer.invoke('mirai:setLocale',value),
   pickFolders: () => ipcRenderer.invoke('mirai:pickFolders'),

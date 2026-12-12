@@ -28,6 +28,8 @@ async function start() {
     }
     return api.commandResult(request)
   })
+  ipcMain.handle('mirai:menuKeys',(_event,value)=>language.keys(value))
+  ipcMain.handle('mirai:menuFocus',(event,value)=>event.sender.setIgnoreMenuShortcuts(value===true))
   ipcMain.handle('mirai:menuBindings',()=>menuBindings())
   ipcMain.handle('mirai:setLocale',(_event,value)=>language.set(value))
   ipcMain.handle('mirai:subscribe', (_event, id, env, after) => {
@@ -43,11 +45,21 @@ async function start() {
     }
     try {
       let result
+      if(action==='menuShortcuts')result=Menu.getApplicationMenu().items.flatMap(section=>section.submenu.items.filter(item=>item.role).map(item=>({role:item.role,accelerator:item.accelerator,registered:item.registerAccelerator})))
       if(action==='menu')result=Menu.getApplicationMenu().items.map(item=>({label:item.label,items:item.submenu.items.map(i=>i.label)}))
       if (action === 'eval') result = await window.webContents.executeJavaScript(value, true)
       if (action === 'resize') window.setContentSize(...value)
       if (action === 'sends') sends = value
       if (action === 'type') await debug('Input.insertText', { text: value })
+      if(action==='chord'){
+        const parts=value.split('+'),name=parts.pop(),key=name.length===1?name.toLowerCase():name
+        const code=/^[a-z]$/i.test(name)?'Key'+name.toUpperCase():name
+        const virtual=({Enter:13,Escape:27,Tab:9,ArrowRight:39,Home:36,End:35,Backspace:8,Delete:46})[name]??(/^F\d+$/.test(name)?111+Number(name.slice(1)):name.toUpperCase().charCodeAt(0))
+        const modifiers=parts.reduce((v,p)=>v|({Ctrl:2,Cmd:4,Alt:1,Shift:8,Mod:process.platform==='darwin'?4:2}[p]??0),0)
+        const event={key,code,windowsVirtualKeyCode:virtual,modifiers}
+        await debug('Input.dispatchKeyEvent',{...event,type:'rawKeyDown'})
+        await debug('Input.dispatchKeyEvent',{...event,type:'keyUp'})
+      }
       if (action === 'key') {
         const code = ['Enter','Escape'].includes(value) ? value : `Key${value.toUpperCase()}`
         const virtual = value === 'Enter' ? 13 : value === 'Escape' ? 27 : value.toUpperCase().charCodeAt(0)

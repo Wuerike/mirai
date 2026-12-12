@@ -1,3 +1,4 @@
+import { shortcut } from '../settings/keyboard'
 import { t } from '../settings/text'
 import { loadEditor, saveDraft, unsavedKey, useUnsaved, writeDraft } from './editorDrafts'
 import { QueryView } from './QueryView'
@@ -101,9 +102,9 @@ export function FileView({file,editorRef}:{file:OpenFile;editorRef:Ref<EditorHan
     // Ctrl+S from any view of the file: the code editor, the rendered Markdown or the query.
     const section=view.current
     function keys(event:KeyboardEvent) {
-      if((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase()==='s'){event.preventDefault();void saveLatest.current()}
+      if((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase()==='s'){event.preventDefault();void saveLatest.current()}
       // Ctrl+Shift+V moves to the next view, as VS Code's "open preview".
-      if((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase()==='v' && cycle.current){event.preventDefault();cycle.current()}
+      if((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && event.key.toLowerCase()==='v' && cycle.current){event.preventDefault();cycle.current()}
     }
     section?.addEventListener('keydown',keys)
     return ()=>section?.removeEventListener('keydown',keys)
@@ -115,7 +116,7 @@ export function FileView({file,editorRef}:{file:OpenFile;editorRef:Ref<EditorHan
         {parts.map((part,index)=><span key={parts.slice(0,index+1).join('/')}>{part}</span>)}
       </nav>
       {views.length>1 && <fieldset className="segmented file-views"><legend className="sr-only">{t("Modo de exibição")}</legend>
-        {views.map(item=><button type="button" key={item} aria-pressed={item===mode} title={t("{0} (Ctrl+Shift+V alterna)", viewLabels[item])}
+        {views.map(item=><button type="button" key={item} aria-pressed={item===mode} title={t("{0} ({1} alterna)", viewLabels[item],shortcut("file.mode","Mod+Shift+V"))}
           onClick={()=>show(item)}>{viewLabels[item]}</button>)}
       </fieldset>}
     </div>

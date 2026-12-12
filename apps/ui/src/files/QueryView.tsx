@@ -1,3 +1,4 @@
+import { shortcut } from '../settings/keyboard'
 import {locale} from '../settings/locale'
 import { t } from '../settings/text'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -86,7 +87,7 @@ export function QueryView({file,dirty}:{file:FileTab;dirty:boolean}) {
         onChange={text=>{setSql(text);queries.set(key,text)}}/></Suspense>
     </div>
     <div className="data-bar">
-      <button type="button" className="primary" disabled={running} onClick={()=>void run()} title={t("Executar (Ctrl+Enter)")}>{running ? t("Executando…") : t("Executar")}</button>
+      <button type="button" className="primary" disabled={running} onClick={()=>void run()} title={t("Executar")+" ("+shortcut("sql.submit","Mod+Enter")+")"}>{running ? t("Executando…") : t("Executar")}</button>
       <fieldset className="segmented"><legend className="sr-only">{t("Mostrar")}</legend>
         <button type="button" aria-pressed={tab==='rows'} onClick={()=>setTab('rows')}>{t("Resultado")}</button>
         <button type="button" aria-pressed={tab==='schema'} onClick={()=>setTab('schema')} disabled={!schema}>{t("Esquema")}</button>

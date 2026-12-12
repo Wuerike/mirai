@@ -1,3 +1,4 @@
+import { shortcut } from '../settings/keyboard'
 import { onAppearance,colorOf } from '../settings/appearance'
 import { t } from '../settings/text'
 import { appError } from "@mirai/contracts"
@@ -158,6 +159,6 @@ export default function TerminalView({target,terminalId,onChat}:{target:Target;t
   return <div className="terminal-view">{opened && <ContinueInChat target={target} id={opened} onChat={onChat}/>}{review!==undefined && <label className="terminal-review">{t("Comando para revisar")}
     <textarea ref={reviewRef} spellCheck={false} value={review} onChange={e=>setReview(e.target.value)} onKeyDown={e=>{
       if(e.key==='Enter' && !e.shiftKey && !e.nativeEvent.isComposing){e.preventDefault();void submit()}
-    }}/><small className="field-hint">{t("Enter executa. Shift+Enter insere uma linha.")}</small></label>}<section ref={host} className="terminal-host" aria-label={t("Terminal interativo")}/>
+    }}/><small className="field-hint">{t("{0} executa. {1} insere uma linha.",shortcut("review.submit","Enter"),shortcut("review.newline","Shift+Enter"))}</small></label>}<section ref={host} className="terminal-host" aria-label={t("Terminal interativo")}/>
     {status && <p role="status">{status}</p>}</div>
 }

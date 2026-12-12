@@ -1,3 +1,4 @@
+import { shortcut } from '../settings/keyboard'
 import { t } from '../settings/text'
 import { useState } from 'react'
 import { command, type Change, type Status, type Target, type WorkspaceTab } from '@mirai/contracts'
@@ -53,7 +54,7 @@ export function Changes({ target, project, entry, archived, open, onStatus }: {
       <label className="sr-only" htmlFor={`commit-${project.worktreeId}`}>{t("Mensagem do commit")}</label>
       <textarea id={`commit-${project.worktreeId}`} rows={2} placeholder={t("Mensagem do commit…")} value={message} onChange={e => setMessage(e.target.value)}
         onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }}/>
-      <button type="submit" className="primary" disabled={busy || !message.trim()} title="Commit (Ctrl+Enter)"><Icon name="check"/>Commit</button>
+      <button type="submit" className="primary" disabled={busy || !message.trim()} title={"Commit ("+shortcut("commit.submit","Mod+Enter")+")"}><Icon name="check"/>Commit</button>
     </form>}
     {error && <p className="explorer-error" role="alert">{error}</p>}
     {empty && <div className="explorer-empty"><p><strong>{t("Sem alterações")}</strong></p>
