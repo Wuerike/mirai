@@ -31,8 +31,19 @@ async function changeLanguage(page, value) {
   await waitFor(page, value => document.documentElement.lang === value, value)
 }
 
+async function sendWithInvalidTitle(page, expected) {
+  await page.sends({invalidTitle:true})
+  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await page.eval(()=>document.querySelector('#chat-message').focus())
+  await page.type('Locale check')
+  await page.key('Enter')
+  await waitFor(page,()=>document.querySelector('.user-message [role=alert]'))
+  assert.equal(await page.eval(()=>document.querySelector('.user-message [role=alert]').textContent),expected)
+}
+
 test('LOCALE-01 interface menus mensagens e nomes acessíveis iniciam em inglês', async t => {
   const page = await desktop(t, 'scripted', { locale:null })
+  await sendWithInvalidTitle(page,'Could not send: Invalid title')
   await settings(page)
   assert.equal(await page.eval(() => document.documentElement.lang), 'en')
   const menu=await page.menu()
@@ -51,7 +62,11 @@ test('LOCALE-02 seleção de pt-BR traduz a interface e persiste na reabertura',
   assert.ok((await page.menu())[1].items.includes('Selecionar tudo'))
   await page.restart()
   assert.ok((await page.menu())[1].items.includes('Selecionar tudo'))
+  await sendWithInvalidTitle(page,'Falha ao enviar: Título inválido')
   await settings(page)
+  assert.equal(await page.eval(()=>document.querySelector('.settings-detail h1').textContent),'Sessões')
+  assert.equal(await page.eval(()=>document.querySelector('.rail-settings').getAttribute('aria-label')),'Configurações')
+  assert.equal(await page.eval(()=>document.querySelector('[data-preference=locale]').labels[0].firstChild.textContent),'Idioma')
   assert.equal(await page.eval(() => document.querySelector('[data-preference=locale]').value), 'pt-BR')
 })
 

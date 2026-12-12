@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { desktop, waitFor } from './harness.mjs'
 
-const git = (cwd,...args) => execFileSync('git',['-c','user.email=test@example.org','-c','user.name=Teste',...args],{cwd,encoding:'utf8'}).trim()
+export const git = (cwd,...args) => execFileSync('git',['-c','user.email=test@example.org','-c','user.name=Teste',...args],{cwd,encoding:'utf8'}).trim()
 const click = async (page,selector) => {
   await waitFor(page,sel => document.querySelector(sel) && !document.querySelector(sel).disabled,selector)
   await page.eval(sel => document.querySelector(sel).click(),selector)
@@ -111,17 +111,22 @@ test('GIT-03 restauração e commit reconciliam a árvore de arquivos',async t=>
   await waitFor(page,()=>![...document.querySelectorAll('.tree-row .tree-name')].some(el=>['pasta antiga','interna','nota velha.txt'].includes(el.textContent)))
 })
 
+export function seedConflict(path,file){
+  const branch=git(path,'branch','--show-current')
+  git(path,'switch','-qc','divergente')
+  writeFileSync(join(path,file),'outra\n')
+  git(path,'commit','-qam','outra')
+  git(path,'switch','-q',branch)
+  writeFileSync(join(path,file),'minha\n')
+  git(path,'commit','-qam','minha')
+  assert.throws(()=>git(path,'merge','divergente'))
+  assert.ok(git(path,'ls-files','-u','--',file))
+}
+
 test('GIT-04 as duas listas aplicam a mesma cor e o mesmo marcador de status',async t=>{
   const page=await desktop(t)
   const [{path}]=await seedProjects(page,['Api'],{alterado:'base\n',excluido:'remover\n',origem:'mover\n',conflito:'base\n'})
-  const branch=git(path,'branch','--show-current')
-  git(path,'switch','-qc','divergente')
-  writeFileSync(join(path,'conflito'),'outra\n')
-  git(path,'commit','-qam','outra')
-  git(path,'switch','-q',branch)
-  writeFileSync(join(path,'conflito'),'minha\n')
-  git(path,'commit','-qam','minha')
-  assert.throws(()=>git(path,'merge','divergente'))
+  seedConflict(path,'conflito')
   writeFileSync(join(path,'alterado'),'edição\n')
   writeFileSync(join(path,'novo'),'novo\n')
   writeFileSync(join(path,'adicionado'),'adicionar\n')
