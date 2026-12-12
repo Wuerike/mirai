@@ -1,9 +1,28 @@
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { readFile } from 'node:fs/promises'
 import { once } from 'node:events'
 import { command, SERVICE_API_REVISION } from '@mirai/contracts'
 import { discover, LineClient, type ConnectionOptions } from './client'
 
+const exec = promisify(execFile)
+
+function isWindowsServiceCommand(commandLine:string, environmentId:string, dataDir:string) {
+  // Node launches this daemon directly. Its paths cannot contain a double quote on Windows.
+  const args=commandLine.trim().match(/"[^"]*"|[^\s"]+/g)?.map(arg=>arg.replace(/^"|"$/g,''))
+  return !!args && args.length===5 && /(?:^|[\\/])node(?:\.exe)?$/i.test(args[0]) &&
+    /[\\/]main\.cjs$/i.test(args[1]) && args[2]==='--serve' && args[3]===environmentId &&
+    args[4].toLowerCase()===dataDir.toLowerCase()
+}
+
+// Legacy services have no shutdown command. Verify their launch arguments in the
+// target OS as well as their authenticated response before acting on a PID.
 async function ownsServiceProcess(pid:number, environmentId:string, dataDir:string) {
+  if (process.platform==='win32') {
+    const {stdout}=await exec('powershell.exe',['-NoProfile','-NonInteractive','-Command',
+      `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; (Get-CimInstance Win32_Process -Filter "ProcessId = ${pid}").CommandLine`],{windowsHide:true,timeout:10000})
+    return isWindowsServiceCommand(stdout,environmentId,dataDir)
+  }
   const args=(await readFile(`/proc/${pid}/cmdline`,'utf8')).split('\0')
   return args.length===6 && args[1].endsWith('/main.cjs') && args[2]==='--serve' &&
     args[3]===environmentId && args[4]===dataDir

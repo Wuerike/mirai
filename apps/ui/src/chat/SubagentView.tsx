@@ -6,7 +6,7 @@ import { SessionDefaultsContext } from '../sessions/defaults'
 import { duration } from './labels'
 import { latestTasks, subagentEvents, summaryLine, taskStates } from './subagents'
 import { useNow } from './SubagentStrip'
-import { Timeline, type MarkdownActions } from './Timeline'
+import { Timeline, type MarkdownActions } from './TimelineView'
 import { PendingDock } from './PendingDock'
 
 /**
