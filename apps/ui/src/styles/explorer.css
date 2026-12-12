@@ -72,7 +72,7 @@
   color: var(--text); font-size: var(--fs-sm); font-weight: 600; text-align: left;
 }
 .tree-head-toggle:not(:disabled):hover { background: none; }
-.tree-head-toggle:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent-line); }
+.tree-head-toggle:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
 .tree-head-toggle > .icon { flex: none; width: 15px; height: 15px; color: var(--faint); }
 .tree-head-toggle .tree-twisty .icon { transition: transform .12s var(--ease-out); }
 .tree-head-toggle[aria-expanded=true] .tree-twisty .icon { transform: rotate(90deg); }
@@ -102,7 +102,7 @@ code.tree-head-detail { font-family: var(--mono); }
 
 /* File tree */
 .tree-rows { position: relative; width: 100%; outline: none; }
-.tree-rows:focus-visible { box-shadow: inset 0 0 0 1px var(--accent-line); }
+.tree-rows:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
 .tree-rows.drop { background: var(--accent-soft); }
 .tree-row {
   position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 5px; height: 26px; padding-right: 8px;
@@ -136,10 +136,12 @@ code.tree-head-detail { font-family: var(--mono); }
 .tree-dir { min-width: 0; overflow: hidden; color: var(--faint); font-size: var(--fs-xs); text-overflow: ellipsis; direction: rtl; text-align: left; }
 .tree-git { flex: none; margin-left: auto; font: 600 var(--fs-2xs) var(--mono); }
 .tree-dot { flex: none; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: var(--warn); opacity: .8; }
-.git-M { --git-color: var(--warn); }
-.git-A, .git-U { --git-color: var(--added); }
-.git-D, .git-C { --git-color: var(--danger); }
-.git-R { --git-color: var(--accent); }
+.git-M { --git-color: var(--git-modified); }
+.git-U { --git-color: var(--git-untracked); }
+.git-A { --git-color: var(--added); }
+.git-D { --git-color: var(--removed); }
+.git-C { --git-color: var(--git-conflict); }
+.git-R { --git-color: var(--git-renamed); }
 :is(.tree-row, .change-row)[class*=" git-"] :is(.tree-name, .tree-git, .change-letter) { color: var(--git-color); }
 .git-D .tree-name { text-decoration: line-through; }
 .tree-error { color: var(--danger); cursor: default; }

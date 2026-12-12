@@ -1,0 +1,58 @@
+import { useSyncExternalStore } from 'react'
+
+export const presets={dark:'Escuro',light:'Claro',contrast:'Alto contraste'} as const
+export const slots={
+  background:['Fundo','--canvas'],text:['Texto','--text'],accent:['Destaque','--accent'],
+  modified:['Modificado','--git-modified'],added:['Adicionado','--added'],deleted:['Excluído','--removed'],
+  renamed:['Renomeado','--git-renamed'],untracked:['Não rastreado','--git-untracked'],conflict:['Conflito','--git-conflict'],
+} as const
+export type Preset=keyof typeof presets
+export type Slot=keyof typeof slots
+type Appearance={preset:Preset;colors:Partial<Record<Slot,string>>}
+const storage='mirai.appearance'
+let current:Appearance={preset:'dark',colors:{}}
+const listeners=new Set<()=>void>()
+export function onAppearance(listener:()=>void){listeners.add(listener);return ()=>{listeners.delete(listener)}}
+export function appearance(){return current}
+export function useAppearance(){return useSyncExternalStore(onAppearance,appearance)}
+export function colorOf(token:string){
+  const ctx=document.createElement('canvas').getContext('2d',{willReadFrequently:true})!
+  ctx.fillStyle=getComputedStyle(document.documentElement).getPropertyValue(token)
+  ctx.fillRect(0,0,1,1)
+  const [r,g,b,a]=ctx.getImageData(0,0,1,1).data
+  return '#'+[r,g,b,...(a<255?[a]:[])].map(v=>v.toString(16).padStart(2,'0')).join('')
+}
+function apply(value:Appearance){
+  current=value
+  const root=document.documentElement
+  root.dataset.theme=value.preset
+  for(const [id,[,token]] of Object.entries(slots)){
+    const color=value.colors[id as Slot]
+    if(color)root.style.setProperty(token,color)
+    else root.style.removeProperty(token)
+  }
+  for(const [id,tokens] of Object.entries({background:['--code','--terminal-bg'],text:['--text-soft','--terminal-fg'],accent:['--terminal-cursor']})){
+    for(const token of tokens){
+      const color=value.colors[id as Slot]
+      if(color)root.style.setProperty(token,color)
+      else root.style.removeProperty(token)
+    }
+  }
+  if(value.colors.background){
+    for(const [surface,amount] of [['rail',2],['side',3],['field',6],['raised',10],['hover',16],['line',22],['field-line',32],['line-strong',42]] as const)
+      root.style.setProperty('--'+surface,'color-mix(in srgb,var(--canvas),var(--text) '+amount+'%)')
+  }else for(const surface of ['rail','side','field','raised','hover','line','field-line','line-strong'])root.style.removeProperty('--'+surface)
+  listeners.forEach(listener=>listener())
+}
+export function saveAppearance(value:Appearance){localStorage.setItem(storage,JSON.stringify(value));apply(value)}
+function read(){
+  try{
+    const value=JSON.parse(localStorage.getItem(storage)??'null')
+    if(value && Object.hasOwn(presets,value.preset)){
+      const colors=Object.fromEntries(Object.entries(value.colors??{}).filter(([id,v])=>Object.hasOwn(slots,id)&&typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)))
+      return apply({preset:value.preset,colors})
+    }
+  }catch{/* An old or invalid value falls back to the original palette. */}
+  apply({preset:'dark',colors:{}})
+}
+export function bootAppearance(){read();window.addEventListener('storage',event=>{if(event.key===storage||event.key===null)read()})}

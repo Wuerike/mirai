@@ -1,3 +1,4 @@
+import { onAppearance,colorOf } from '../settings/appearance'
 import { t } from '../settings/text'
 import { appError } from "@mirai/contracts"
 import { useContext, useEffect, useRef, useState } from 'react'
@@ -11,9 +12,9 @@ import { errorText } from '../ui/useAction'
 
 /** The terminal's colors, read from the theme tokens so xterm matches the rest of the window. */
 function terminalTheme() {
-  const style=getComputedStyle(document.documentElement)
-  const token=(name:string)=>style.getPropertyValue(name).trim()
-  return {background:token('--terminal-bg'),foreground:token('--terminal-fg'),cursor:token('--terminal-cursor'),selectionBackground:token('--terminal-selection')}
+  const token=colorOf
+  const keys=['black','red','green','yellow','blue','magenta','cyan','white','brightBlack','brightRed','brightGreen','brightYellow','brightBlue','brightMagenta','brightCyan','brightWhite']
+  return {...Object.fromEntries(keys.map((k,i)=>[k,token('--ansi-'+i)])),background:token('--terminal-bg'),foreground:token('--terminal-fg'),cursor:token('--terminal-cursor'),selectionBackground:token('--terminal-selection')}
 }
 const wait=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms))
 type Claude={pid:number;endedAt?:number}
@@ -96,6 +97,7 @@ export default function TerminalView({target,terminalId,onChat}:{target:Target;t
     let after=0, firstRead=true
     Terminal.strings.promptLabel=t("Entrada do terminal")
     const emulator = new Terminal({disableStdin:true,screenReaderMode:true,fontSize:14,theme:terminalTheme()})
+    const unsubscribe=onAppearance(()=>{emulator.options.theme=terminalTheme()})
     const fit = new FitAddon()
     emulator.loadAddon(fit)
     emulator.open(host.current)
@@ -143,7 +145,7 @@ export default function TerminalView({target,terminalId,onChat}:{target:Target;t
     return ()=>{
       active=false;clearTimeout(timer)
       if (id) void api('terminal.cancelRead', { reader }).catch(() => {})
-      observer.disconnect();input.dispose();resized.dispose();emulator.dispose()
+      unsubscribe();observer.disconnect();input.dispose();resized.dispose();emulator.dispose()
     }
   },[destination,terminalId])
   async function submit(){

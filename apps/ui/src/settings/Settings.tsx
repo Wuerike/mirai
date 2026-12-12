@@ -11,10 +11,12 @@ import { errorText } from '../ui/useAction'
 import { useLocale, setLocale, languageName } from './locale'
 import { resolveLocale } from '@mirai/contracts'
 
-export type SettingsPage = 'sessions'|'tools'|'archive'
+import { Appearance } from './Appearance'
+export type SettingsPage = 'appearance'| 'sessions'|'tools'|'archive'
 
 const pages:{id:SettingsPage;title:string;value:(defaults:SessionDefaults)=>string}[] = [
   {id:'sessions',get title(){return t("Sessões")},value:d=>modeLabels[d.accessMode]},
+  {id:'appearance',get title(){return t('Aparência')},value:()=>t('Tema e cores')},
   {id:'tools',get title(){return t("Ferramentas")},value:()=>t("Liberadas sem aprovação")},
   {id:'archive',get title(){return t("Arquivamento")},value:d=>t(d.archiveDays===1 ? "Excluir após {0} dia" : "Excluir após {0} dias",d.archiveDays)},
 ]
@@ -23,7 +25,7 @@ export const settingsTitle=(page:SettingsPage)=>pages.find(p=>p.id===page)!.titl
 export function SettingsList({defaults,selected,select}:{defaults:SessionDefaults;selected:SettingsPage;select:(page:SettingsPage)=>void}) {
   return <section className="nav-group" aria-label={t("Configurações")}>
     <div className="nav-heading"><h2>{t("Configurações")}</h2></div>
-    {pages.map(page=><button type="button" key={page.id} className="nav-entry" aria-current={page.id===selected ? 'page' : undefined} onClick={()=>select(page.id)}>
+    {pages.map(page=><button type="button" key={page.id} data-settings-page={page.id} className="nav-entry" aria-current={page.id===selected ? 'page' : undefined} onClick={()=>select(page.id)}>
       <span className="nav-entry-name">{page.title}</span><small>{page.value(defaults)}</small>
     </button>)}
   </section>
@@ -48,7 +50,7 @@ export function SettingsDetail({page,defaults,save,environmentId}:{page:Settings
         </select></label>
         <p className="field-hint">{t("Recolhidas mostram o trabalho de cada turno numa linha de resumo; expandidas mostram todas as linhas; ocultas deixam só os textos e os cards.")}</p>
       </section>
-    </> : page==='tools' ? <ToolPolicy environmentId={environmentId}/> : <ArchiveDays defaults={defaults} apply={apply}/>}
+    </> : page==='appearance' ? <Appearance/> : page==='tools' ? <ToolPolicy environmentId={environmentId}/> : <ArchiveDays defaults={defaults} apply={apply}/>}
   </Page>
 }
 

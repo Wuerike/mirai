@@ -1,4 +1,17 @@
 export const shellText = {
+  "Aparência": "Appearance",
+  "Tema e cores": "Theme and colors",
+  "Tema": "Theme",
+  "Escuro": "Dark",
+  "Claro": "Light",
+  "Alto contraste": "High contrast",
+  "Cores": "Colors",
+  "Fundo": "Background",
+  "Destaque": "Accent",
+  "Adicionado": "Added",
+  "Excluído": "Deleted",
+  "Restaurar cores do tema": "Restore theme colors",
+
   "Nome do terminal": "Terminal name",
   "Nome da sessão": "Session name",
   "Salvar nome": "Save name",

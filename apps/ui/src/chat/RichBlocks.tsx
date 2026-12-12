@@ -1,3 +1,4 @@
+import { useAppearance,colorOf } from '../settings/appearance'
 import { t } from '../settings/text'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Options } from 'react-markdown'
@@ -8,6 +9,7 @@ let diagrams = 0
 
 /** A mermaid block drawn as a diagram, with its code on request; mermaid loads only when the first one appears. */
 export function Mermaid({ code, fallback }: { code: string; fallback: ReactNode }) {
+  const palette=useAppearance()
   const [svg, setSvg] = useState<string>()
   const [failed, setFailed] = useState(false)
   const [showCode, setShowCode] = useState(false)
@@ -15,12 +17,12 @@ export function Mermaid({ code, fallback }: { code: string; fallback: ReactNode 
     let live = true
     setFailed(false)
     void import('mermaid').then(async ({ default: mermaid }) => {
-      mermaid.initialize({ startOnLoad: false, theme: 'dark', securityLevel: 'strict', suppressErrorRendering: true })
+      mermaid.initialize({ startOnLoad: false, theme: 'base', themeVariables:{darkMode:palette.preset!=='light',background:colorOf('--canvas'),primaryColor:colorOf('--raised'),primaryTextColor:colorOf('--text'),primaryBorderColor:colorOf('--accent'),lineColor:colorOf('--muted')}, securityLevel: 'strict', suppressErrorRendering: true })
       const { svg } = await mermaid.render(`mirai-diagram-${++diagrams}`, code)
       if (live) setSvg(svg)
     }).catch(() => { if (live) setFailed(true) })
     return () => { live = false }
-  }, [code])
+  }, [code,palette])
   if (failed) return <>{fallback}<p className="rich-note" role="alert">{t("Diagrama inválido")}</p></>
   return <div className="mermaid-block">
     <button type="button" className="ghost-button" onClick={() => setShowCode(!showCode)}>{showCode ? t("Ver diagrama") : t("Ver código")}</button>

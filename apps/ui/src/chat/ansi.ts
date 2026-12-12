@@ -4,8 +4,7 @@ export interface AnsiSpan { text: string; style?: CSSProperties }
 
 /** Styled spans kept before the rest of the output turns into plain text. */
 const maxSpans = 2000
-const palette = ['#2e3238', '#e06c75', '#81b88b', '#d7ba7d', '#6cb6ff', '#c678dd', '#56b6c2', '#c8ccd2',
-  '#6b717a', '#f28b82', '#a9d9bf', '#e5c07b', '#8cc8ff', '#d7a3e8', '#7fd3dc', '#ecedef']
+const palette=Array.from({length:16},(_,i)=>'var(--ansi-'+i+')')
 // CSI with its final byte, OSC up to BEL or ST, other two-byte escapes, carriage return, newline, plain text.
 const ESC = '\x1b', BEL = '\x07'
 const tokens = new RegExp(`${ESC}\\[([0-?]*)[ -/]*([@-~])|${ESC}\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)?|${ESC}[ -/]*[0-~]?|(\\r)|(\\n)|([^${ESC}\\r\\n]+)`, 'g')

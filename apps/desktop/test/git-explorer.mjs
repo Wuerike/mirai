@@ -10,7 +10,7 @@ const click = async (page,selector) => {
   await waitFor(page,sel => document.querySelector(sel) && !document.querySelector(sel).disabled,selector)
   await page.eval(sel => document.querySelector(sel).click(),selector)
 }
-async function seedProjects(page, names, files={'README.md':'projeto\n'}) {
+export async function seedProjects(page, names, files={'README.md':'projeto\n'}) {
   const request = (action,target,payload={}) => page.eval((action,target,payload) => window.mirai.command({version:1,action,target,payload,operationId:crypto.randomUUID()}),action,target,payload)
   const selection=[]
   for(const name of names){

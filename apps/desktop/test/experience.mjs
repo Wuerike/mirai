@@ -1,3 +1,4 @@
+import './appearance.mjs'
 import './git-explorer.mjs'
 import './locale.mjs'
 import assert from 'node:assert/strict'
