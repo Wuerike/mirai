@@ -1,7 +1,7 @@
 import {createHmac, randomBytes} from 'node:crypto'
 
 export interface UsageWindow {label:string; percent:number; resetsAt?:number}
-export interface UsageBalance {label:string; value:number; unit:string; resetsAt?:number}
+export interface UsageBalance {label:string; value:number | '∞'; unit:string; resetsAt?:number}
 export interface UsageReading {
   account:string | null
   status:'available' | 'unavailable' | 'failed' | 'mismatch'

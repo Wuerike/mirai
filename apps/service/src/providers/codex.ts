@@ -1,4 +1,5 @@
-import {execFileSync,spawn} from 'node:child_process'
+import {promisify} from 'node:util'
+import {execFile,spawn} from 'node:child_process'
 import {isRecord,type AccessMode,type Data} from '@mirai/contracts'
 import type {ChatProvider,Content,OpenOptions,Permissions,ProviderEvent} from './provider'
 import {LineRpc,type AgentLaunch} from './rpc'
@@ -13,10 +14,10 @@ profile_path=$("$login_shell" "$flags" 'printenv PATH' </dev/null | tail -n 1)
 if [ -n "$profile_path" ]; then export PATH="$profile_path"; fi
 exec codex app-server`
 
-export const launchCodex:AgentLaunch=cwd=>{
+export const launchCodex=async(cwd:string)=>{
   const binary=process.env.MIRAI_CODEX_PATH || 'codex'
   if(process.platform==='win32' && !process.env.MIRAI_CODEX_PATH){
-    const linuxCwd=execFileSync('wsl.exe',['--exec','wslpath','-a','-u',cwd],{encoding:'utf8',windowsHide:true}).trim()
+    const linuxCwd=(await promisify(execFile)('wsl.exe',['--exec','wslpath','-a','-u',cwd],{encoding:'utf8',windowsHide:true,timeout:12_000})).stdout.trim()
     return {cwd:linuxCwd,child:spawn('wsl.exe',['--cd',linuxCwd,'--exec','sh','-c',startInWslProfile],{cwd,stdio:'pipe',windowsHide:true})}
   }
   return {cwd,child:spawn(binary,['app-server'],{cwd,stdio:'pipe',windowsHide:true})}
@@ -31,9 +32,9 @@ export class Codex implements ChatProvider {
   private model?:string
   private tools=new Set<string>()
   private results=new Map<string,(result:Data)=>void>()
-  constructor(private cwd:string,private emit:(event:ProviderEvent)=>void,private permissions:Permissions,private launch=launchCodex){}
+  constructor(private cwd:string,private emit:(event:ProviderEvent)=>void,private permissions:Permissions,private launch:AgentLaunch|typeof launchCodex=launchCodex){}
   async open(id?:string,tools:Data[]=[],instructions?:string,options:OpenOptions={}){
-    const {cwd,child}=this.launch(this.cwd)
+    const {cwd,child}=await this.launch(this.cwd)
     const rpc=new LineRpc(child,'Codex',(m,p,i)=>this.receive(m,p,i),text=>this.emit({kind:'disconnected',threadId:this.thread,text}),false)
     this.rpc=rpc
     this.tools=new Set(tools.map(tool=>String(tool.name)))
