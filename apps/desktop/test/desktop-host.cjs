@@ -38,7 +38,6 @@ async function start() {
   const debug = (method, args) => window.webContents.debugger.sendCommand(method, args)
   process.on('message', async ({ id, action, value }) => {
     if (action === 'quit') {
-      window.webContents.session.flushStorageData()
       app.quit()
       return
     }
