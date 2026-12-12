@@ -1,4 +1,4 @@
-import { appError } from "@mirai/contracts"
+import { blockedError, appError } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import { type Command, type Target } from '@mirai/contracts'
 import type { Chats, ChatSession } from './delegate'
@@ -66,7 +66,7 @@ export function archiveConversation(chats:Chats, req:Command) {
     const current=chats.session(req.target)
     if (current.role!=='independent') throw appError('selectAnIndependentSessionToRestart')
     const blockers=conversationBlockers(chats.store,current)
-    if(blockers.length) throw appError('cannotRestart', blockers.join('; '))
+    if(blockers.length) throw blockedError('cannotRestart',blockers,'; ')
     const sql=chats.store.sql
     sql.prepare('INSERT INTO previous_conversations VALUES(?,?,?)').run(current.conversation,current.id,current.thread_id)
     const conversation=randomUUID()

@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import type { Command, Event } from '@mirai/contracts'
+import { errorFields, type Command, type Event } from '@mirai/contracts'
 
 const empty: Event[] = []
 const conversations = new Map<string, Event[]>()
@@ -23,9 +23,10 @@ export function sending(key: string, request: Command) {
   }])
 }
 
-export function sendFailed(key: string, id: string, reason: string) {
+export function sendFailed(key: string, id: string, reason: unknown) {
   const previous = conversations.get(key)
-  if (previous) update(key, previous.map(e => e.operationId === id ? { ...e, payload: { ...e.payload, pending: false, failed: reason } } : e))
+  const {error,issue}=errorFields(reason)
+  if (previous) update(key, previous.map(e => e.operationId === id ? { ...e, payload: { ...e.payload, pending: false, failed:error,issue } } : e))
 }
 
 export function usePendingMessages(key: string, events: Event[]) {

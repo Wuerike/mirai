@@ -234,7 +234,7 @@ export function Composer({ session, limit, connected, available, onResume }: { s
       await window.mirai!.command(request)
       for (const image of sent) URL.revokeObjectURL(image.url)
     } catch (err) {
-      sendFailed(conversation, request.operationId, errorText(err)); setDraft(current => current || draft); setImages(current => current.length ? current : sent)
+      sendFailed(conversation, request.operationId, err); setDraft(current => current || draft); setImages(current => current.length ? current : sent)
     }
   }
   async function stop() {

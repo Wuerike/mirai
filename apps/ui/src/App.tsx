@@ -12,7 +12,7 @@ import { SessionSubagents } from './chat/SessionSubagents'
 import { latestTasks, type SubagentTask } from './chat/subagents'
 import {SubscriptionFooter} from './SubscriptionFooter'
 import { Home } from './Home'
-import { command, isInside, tabKey, type WorkspaceTab, type Event, type Target } from '@mirai/contracts'
+import { formatMessage, command, isInside, tabKey, type WorkspaceTab, type Event, type Target } from '@mirai/contracts'
 import { ProjectAdd, ProjectDetail, ProjectList, useCatalog } from './projects/Catalog'
 import { WorkspaceForm, RenameActivity, projectActivities, type Activity } from './workspaces/WorkspaceForm'
 import { RightSidebar } from './explorer/RightSidebar'
@@ -45,7 +45,7 @@ import { useLocale } from './settings/locale'
 
 export function App() {
   const language = useLocale()
-  const [endIssue, setEndIssue] = useState<{row:string; target:Target; job?:string; message:string}>()
+  const [endIssue, setEndIssue] = useState<{row:string; target:Target; job?:string; error:unknown}>()
   const [resolution, setResolution] = useState<string>()
   const endAttempt = useRef(0)
   const [defaults, setDefaults] = useState(readSessionDefaults)
@@ -198,13 +198,13 @@ export function App() {
       if (attempt !== endAttempt.current) return
       const job = activitySessions.find(s => !s.ended && s.assignment && ['active','blocked'].includes(s.assignment.state) &&
         (s.key === session.key || s.assignment.parentId === session.target.sessionId))
-      setEndIssue({row:session.key, target:job?.target ?? session.target, job:job?.key, message:errorText(error)})
+      setEndIssue({row:session.key, target:job?.target ?? session.target, job:job?.key, error})
     }
   }
   const blockedJob = endIssue?.job && activitySessions.find(s => s.key === endIssue.job && s.assignment && ['active','blocked'].includes(s.assignment.state))
   const endReason = blockedJob
     ? `${blockedJob.question ? t("Resposta pendente") : blockedJob.pendingRequests.length ? t("Decisão pendente") : t("Atribuição pendente")}: ${blockedJob.title}`
-    : endIssue?.job ? undefined : endIssue?.message
+    : endIssue && !endIssue.job ? errorText(endIssue.error) : undefined
   function entry(a:Activity) {
     const open=!panel && !managing && activity===a
     const env=environments.find(e=>e.id===a.target.environmentId)
@@ -348,7 +348,7 @@ export function App() {
         {exploring && !explorerVisible && <button type="button" className="icon-button explorer-toggle" aria-label={t("Mostrar explorador")} title={t("Mostrar explorador")}
           aria-expanded={false} aria-controls="workspace-explorer" onClick={toggleExplorer}><Icon name="panel"/></button>}
       </WorkspaceTabs>}
-      {environments.filter(env=>env.error).map(env=><Notice key={env.id} className="main-notice" role="status">{env.error}</Notice>)}
+      {environments.filter(env=>env.error).map(env=><Notice key={env.id} className="main-notice" role="status">{env.issue ? formatMessage(env.issue,language) : env.error}</Notice>)}
       {tabError && <Notice tone="error" className="main-notice" role="alert">{tabError}</Notice>}
       {catalogError && projectsView && <Notice tone="error" className="main-notice" role="alert">{catalogError}</Notice>}
       {settingsView ? <SettingsDetail key={settingsPage} page={settingsPage} defaults={defaults} save={setDefaults} environmentId={chosen?.id}/> : projectsView ? loaded && (adding || !project ? <ProjectAdd environmentId={chosen.id} registered={catalog.projects.map(p=>p.path)}

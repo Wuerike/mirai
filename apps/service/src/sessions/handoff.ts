@@ -1,4 +1,4 @@
-import { appError } from "@mirai/contracts"
+import { blockedError, appError } from "@mirai/contracts"
 import type {ChatProvider} from '../providers/provider'
 import {isRecord,isProviderName,type Command,type Data,type ProviderName} from '@mirai/contracts'
 import {archived} from '../lifecycle/archive'
@@ -29,7 +29,7 @@ export function handoffAvailable(chats:Chats,session:ChatSession){
   if(chats.store.sql.prepare("SELECT 1 FROM agent_handoffs WHERE conversation=? AND state IN ('uncertain','sending')").get(session.conversation))
     throw appError('reviewThePendingHandoff')
   const reasons=conversationBlockers(chats.store,session)
-  if(reasons.length)throw appError('cannotSwitch', reasons.join(', '))
+  if(reasons.length)throw blockedError('cannotSwitch',reasons,', ')
 }
 export function contextPosition(store:Store,session:ChatSession){
   const row=store.sql.prepare(`SELECT MAX(sequence) AS seq FROM events WHERE json_extract(target,'$.conversationId')=? AND

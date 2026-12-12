@@ -47,8 +47,8 @@ function Toolbar({editor}:{editor:Editor}) {
     bullet:e.isActive('bulletList'),ordered:e.isActive('orderedList'),task:e.isActive('taskList'),quote:e.isActive('blockquote'),
     codeBlock:e.isActive('codeBlock'),table:e.isActive('table'),
   })})
-  const button=(label:string,glyph:string,active:boolean,run:()=>void,shortcut?:string)=>
-    <button type="button" className="md-tool" aria-label={label} title={shortcut ? `${label} (${shortcut})` : label} aria-pressed={active}
+  const button=(label:string,glyph:string,active:boolean,run:()=>void,shortcut?:string,style?:string)=>
+    <button type="button" className={style ? 'md-tool '+style : 'md-tool'} aria-label={label} title={shortcut ? `${label} (${shortcut})` : label} aria-pressed={active}
       onMouseDown={event=>event.preventDefault()} onClick={run}>{glyph}</button>
   function link() {
     if(editor.isActive('link')) {editor.chain().focus().extendMarkRange('link').unsetLink().run();return}
@@ -66,9 +66,9 @@ function Toolbar({editor}:{editor:Editor}) {
     </select>
     <span className="md-tool-gap"/>
     {button(t("Negrito"),'B',state.bold,()=>chain().toggleBold().run(),shortcut('markdown:bold.'+platformKey('Mod+B'),'Mod+B'))}
-    {button(t("Itálico"),'I',state.italic,()=>chain().toggleItalic().run(),shortcut('markdown:italic.'+platformKey('Mod+I'),'Mod+I'))}
-    {button(t("Tachado"),'S',state.strike,()=>chain().toggleStrike().run(),shortcut('markdown:strike.'+platformKey('Mod+Shift+S'),'Mod+Shift+S'))}
-    {button(t("Código"),'</>',state.code,()=>chain().toggleCode().run(),shortcut('markdown:code.'+platformKey('Mod+E'),'Mod+E'))}
+    {button(t("Itálico"),'I',state.italic,()=>chain().toggleItalic().run(),shortcut('markdown:italic.'+platformKey('Mod+I'),'Mod+I'),'md-italic')}
+    {button(t("Tachado"),'S',state.strike,()=>chain().toggleStrike().run(),shortcut('markdown:strike.'+platformKey('Mod+Shift+S'),'Mod+Shift+S'),'md-strike')}
+    {button(t("Código"),'</>',state.code,()=>chain().toggleCode().run(),shortcut('markdown:code.'+platformKey('Mod+E'),'Mod+E'),'md-code')}
     {button('Link','🔗',state.link,link)}
     <span className="md-tool-gap"/>
     {button(t("Lista"),'•',state.bullet,()=>chain().toggleBulletList().run(),shortcut('markdown:bulletList.'+platformKey('Mod+Shift+8'),'Mod+Shift+8'))}

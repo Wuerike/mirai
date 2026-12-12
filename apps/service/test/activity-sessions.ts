@@ -166,6 +166,8 @@ test('historico especifico',async t=>{
   store.append(req,'turn.started',{});store.append(req,'turn.completed',{lastAssistantUuid:reply})
   const laterReq=command('provider.event',{...source,turnId:later});store.append(laterReq,'turn.started',{});store.append(laterReq,'turn.completed',{})
   const branch=(await call('chat.fork',source,{turnId})).target as Target
+  const opened=store.events(0).find(e=>e.kind==='session.opened' && e.target.sessionId===branch.sessionId)
+  assert.deepEqual(opened?.payload.titleSource,{kind:'branch',base:'Leitura',sessionId:source.sessionId})
   assert.notEqual(branch.sessionId,source.sessionId);assert.equal(chats.session(branch).role,'branch')
   assert.deepEqual(store.events(0).filter(e=>e.target.sessionId===branch.sessionId && e.kind==='chat.message').map(e=>e.payload.text),['mensagem original'])
   assert.equal(chats.session(branch).accessMode,chats.session(source).accessMode)

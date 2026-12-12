@@ -21,6 +21,8 @@ export const activityText = {
   "Imagens anexadas": "Attached images",
   "Remover {0}": "Remove {0}",
   "Remover": "Remove",
+  "1 imagem": "1 image",
+  "{0} imagens": "{0} images",
   "Imagens": "Images",
   "Uso de contexto: {0}": "Context usage: {0}",
   "Modelo padrão": "Default model",

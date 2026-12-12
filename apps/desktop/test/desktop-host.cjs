@@ -1,6 +1,8 @@
 const { app, BrowserWindow, ipcMain, Menu } = require('electron')
 const { resolve, join } = require('node:path')
 const { writeFile } = require('node:fs/promises')
+const { existsSync } = require('node:fs')
+const { appError } = require('@mirai/contracts')
 const { desktopLocale,menuBindings } = require('../src/menu.ts')
 const { Gateway, windowOptions } = require('../src/gateway.ts')
 const { LineClient, discover } = require('../../service/src/client.ts')
@@ -15,6 +17,7 @@ async function start() {
     webPreferences: { ...options.webPreferences, backgroundThrottling: false, offscreen: true } })
   window.webContents.setFrameRate(60)
   const api = new Gateway([{ id: 'test', connect: async () => {
+    if (existsSync(join(dir,'restart-declined'))) throw appError('reopenMiraiToRestartTheServiceAndApply')
     const socket = await discover(dir)
     return new LineClient(socket, socket)
   } }])
@@ -22,6 +25,8 @@ async function start() {
   let sends = {}
   ipcMain.handle('mirai:command', async (_event, request) => {
     if (request.action === 'chat.send') {
+      if (sends.invalidTitle) return api.commandResult({...request,action:'workspace.preview',payload:{}})
+      if (typeof sends.externalError==='string') return {ok:false,error:sends.externalError}
       if (sends.delay) await new Promise(resolve => setTimeout(resolve, sends.delay))
       if (sends.fail) { sends.fail = false; throw Error('Conexão interrompida no ensaio') }
       if (sends.repeat) await api.request(request)

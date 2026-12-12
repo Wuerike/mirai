@@ -80,7 +80,7 @@ export function parseEvent(input: unknown): Event {
   return { sequence: input.sequence, operationId: input.operationId, target: input.target, kind: input.kind, payload: input.payload }
 }
 
-export type StreamUpdate = { environmentId: string; connected: boolean; events: Event[]; error?: string }
+export type StreamUpdate = { environmentId: string; connected: boolean; events: Event[]; error?: string; issue?: Message }
 export interface DesktopApi {
   setMenuBindings?: (bindings:Record<string,string>) => Promise<void>
   ignoreMenuKeys?: (ignore:boolean) => Promise<void>

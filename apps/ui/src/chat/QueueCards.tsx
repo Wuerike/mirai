@@ -11,6 +11,11 @@ interface Editing { id: string; text: string; error: string; busy: boolean }
  * Messages waiting for the next turn, above the composer: a "<N> na fila" header that folds the list, one line per
  * message, three lines visible and the rest scrolled. Editing opens the whole text in place, in the room of the three lines.
  */
+function ImageCount({count}:{count:number}) {
+  const label=count===1 ? t("1 imagem") : t("{0} imagens",count)
+  return <span className="queue-images" title={label}><Icon name="image"/><span aria-hidden="true">{count}</span><span className="sr-only">{label}</span></span>
+}
+
 export function QueueCards({ session, connected }: { session: Session; connected: boolean }) {
   const [error, setError] = useState('')
   const [open, setOpen] = useState(true)
@@ -58,7 +63,7 @@ export function QueueCards({ session, connected }: { session: Session; connected
   const row = (item: QueueItem) => editing?.id === item.id ? editor(editing) : <li key={item.id} className="queue-row">
     <button type="button" className="queue-text" title={item.text} onClick={() => setEditing({ id: item.id, text: item.text, error: '', busy: false })}>
       {item.text.replace(/\s+/g, ' ').trim() || t("Imagem")}</button>
-    {!!item.attachments.length && <span className="queue-images" title={item.attachments.length === 1 ? '1 imagem' : `${item.attachments.length} imagens`}><Icon name="image"/>{item.attachments.length}<span className="sr-only">{item.attachments.length === 1 ? ' imagem' : ' imagens'}</span></span>}
+    {!!item.attachments.length && <ImageCount count={item.attachments.length}/>}
     <span className="queue-actions">
       <button type="button" className="ghost-button" aria-label={t("Editar")} title={t("Editar")}
         onClick={() => setEditing({ id: item.id, text: item.text, error: '', busy: false })}><Icon name="edit"/></button>

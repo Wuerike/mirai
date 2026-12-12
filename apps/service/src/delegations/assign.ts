@@ -1,4 +1,4 @@
-import { appError, eventErrorFields } from "@mirai/contracts"
+import { blockedError, appError, eventErrorFields } from "@mirai/contracts"
 import { accessModes, command, type Command, type Target } from '@mirai/contracts'
 import { type Chats, type ChatSession, textField } from '../sessions/delegate'
 import { archived } from '../lifecycle/archive'
@@ -87,7 +87,7 @@ export function deliverAssignment(chats: Chats, session: ChatSession, text: stri
   if (!parent || parent.ended_at !== null || parent.role !== 'independent') throw appError('invalidResultDestination')
   chats.deliveries.queue(chats.target(session), chats.target(parent), text, () => {
     const reasons = pendingActions(chats.store, session)
-    if (reasons.length) throw Error(reasons.join(', '))
+    if (reasons.length) throw blockedError('blockerList',reasons,', ')
     onComplete?.()
     completeAssignment(chats, session)
   })

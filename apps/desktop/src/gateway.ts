@@ -65,7 +65,7 @@ export class Gateway {
         connected = true
         if (events.length === 256) wait = 0
       } catch (error) {
-        if (active && connected !== false) send({ environmentId, connected: false, events: [], error: String(error) })
+        if (active && connected !== false) send({ environmentId, connected: false, events: [], ...errorFields(error) })
         connected = false
         wait = 1200
       }

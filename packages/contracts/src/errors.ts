@@ -326,4 +326,13 @@ export const errors = {
   agentDisconnected: ["{0} disconnected", "{0} desconectado"],
   agentExited: ["{0} disconnected (exit {1})", "{0} desconectado (saída {1})"],
   agentInvalidReply: ["Invalid reply from {0}", "Resposta inválida de {0}"],
+  activeTurnBlocker: ["turn in progress", "turno em andamento"],
+  agentTaskRunning: ["agent task running", "tarefa do agente em execução"],
+  queuedMessage: ["queued message", "mensagem na fila"],
+  pendingApproval: ["pending approval", "aprovação pendente"],
+  pendingQuestion: ["pending question", "pergunta pendente"],
+  pendingAssignmentNamed: ["pending assignment: {0}", "atribuição pendente: {0}"],
+  unconfirmedDelivery: ["unconfirmed result delivery", "entrega de resultado não confirmada"],
+  blockerList: ["{0}", "{0}"],
+  namedBlockerList: ["{1}: {0}", "{1}: {0}"],
 } as const

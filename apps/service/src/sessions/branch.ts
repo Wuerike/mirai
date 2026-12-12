@@ -7,7 +7,7 @@ import { advanceNativeCursor } from './nativeConversations'
 import type { Chats, ChatSession } from './delegate'
 
 /** Where a branch lives and which Claude conversation it continues. */
-export interface Branch { workspace: string; cwd: string; title: string; titleSource?:{kind:'terminal'}|{kind:'branch';base:string}; accessMode: AccessMode; thread: string; assignmentSession?:string|null }
+export interface Branch { workspace: string; cwd: string; title: string; titleSource?:{kind:'terminal'}|{kind:'branch';base:string;sessionId:string}; accessMode: AccessMode; thread: string; assignmentSession?:string|null }
 
 /** Entries the interactive CLI writes for its own commands (`/exit`, `!ls`): not prompts of the person. */
 const localCommand = /^\s*<(command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat|bash-input|bash-stdout|bash-stderr)>/

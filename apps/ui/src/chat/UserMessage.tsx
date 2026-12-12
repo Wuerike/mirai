@@ -1,6 +1,7 @@
+import { locale } from '../settings/locale'
 import { t } from '../settings/text'
 import { useLayoutEffect, useRef, useState } from 'react'
-import { command, type Data, type Event, type Target } from '@mirai/contracts'
+import { formatMessage,isMessage,command, type Data, type Event, type Target } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import { Markdown } from './Markdown'
 import { MessageImages } from './Attachments'
@@ -60,7 +61,7 @@ export function UserMessage({ event, turnId, markdown, target, running, readOnly
         // biome-ignore lint/suspicious/noArrayIndexKey: the parts are the message's own order.
         ? <span key={index} className="mention" title={part.text}>{mentionName(part.text)}</span> : part.text)}</div>
     {event.payload.pending === true && <small role="status">{t("Enviando…")}</small>}
-    {typeof event.payload.failed === 'string' && <small role="alert">{t("Falha ao enviar:")} {event.payload.failed}</small>}
+    {typeof event.payload.failed === 'string' && <small role="alert">{t("Falha ao enviar:")} {isMessage(event.payload.issue) ? formatMessage(event.payload.issue,locale()) : event.payload.failed}</small>}
     {folded && <button type="button" className="ghost-button user-unfold" onClick={() => setFolded(false)}>{t("Mostrar mensagem inteira")}</button>}
     <div className="user-actions">
       {Number.isFinite(at) && <time dateTime={iso(at)}>{clock(at)}</time>}

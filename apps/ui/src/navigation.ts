@@ -1,7 +1,7 @@
 import type {Locale} from '@mirai/contracts'
 import {translate} from './settings/text'
 import {locale} from './settings/locale'
-import {eventErrorText, isProviderName,type ProviderName} from '@mirai/contracts'
+import {type Message,eventErrorText, isProviderName,type ProviderName} from '@mirai/contracts'
 import { useEffect, useState } from 'react'
 import { sessionAccessMode, type AccessMode, command, type DesktopApi, type Event, isRecord, type Target } from '@mirai/contracts'
 import { latestTasks, type SubagentTask } from './chat/subagents'
@@ -17,11 +17,14 @@ export interface Session { provider?:ProviderName; titleSuggestion?:string; ende
 export function sessionKey(target: Target) {
   return JSON.stringify([target.environmentId, target.workspaceId ?? '', target.sessionId ?? ''])
 }
-function openedTitle(event:Event,language:Locale) {
+function openedTitle(event:Event,language:Locale,sessions:Map<string,Session>) {
   const payload=event.payload, title=String(payload.title ?? event.target.sessionId)
   const source=payload.titleSource
   if(isRecord(source) && source.kind==='terminal')return translate(language,'Conversa do terminal')
-  if(isRecord(source) && source.kind==='branch')return translate(language,'{0} · ramificação',source.base)
+  if(isRecord(source) && source.kind==='branch') {
+    const parent=typeof source.sessionId==='string' ? sessions.get(sessionKey({...event.target,sessionId:source.sessionId})) : undefined
+    return translate(language,'{0} · ramificação',parent?.title ?? source.base)
+  }
   // Only the original opened event for an independent session comes from the
   // automatic counter. Subsequent rename events always carry the person's text.
   return language==='en' && payload.role==='independent' && /^Sessão \d+$/.test(title) ? title.replace(/^Sessão /,'Session ') : title
@@ -33,7 +36,7 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
     const key = sessionKey(event.target)
     if (event.kind === 'session.opened') {
       const previous = sessions.get(key)
-      sessions.set(key, { key,provider:isProviderName(event.payload.provider)?event.payload.provider:previous?.provider??'claude', target: event.target, title: openedTitle(event,language), titleSuggestion:previous?.titleSuggestion,
+      sessions.set(key, { key,provider:isProviderName(event.payload.provider)?event.payload.provider:previous?.provider??'claude', target: event.target, title: openedTitle(event,language,sessions), titleSuggestion:previous?.titleSuggestion,
         accessMode:sessionAccessMode(event.payload.accessMode,event.payload.role==='additional'?'workspace-write':'read-only'),
         cwd: String(event.payload.cwd ?? ''), role: event.payload.role==='principal'?'independent':String(event.payload.role ?? 'additional'), events: previous?.events ?? [],
         queue: previous?.queue ?? { items: [], paused: false }, pendingRequests: previous?.pendingRequests ?? [], running: previous?.running ?? false, tasks: [],
@@ -104,7 +107,7 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
   for (const session of sessions.values()) session.tasks = latestTasks(session.events)
   return [...sessions.values()]
 }
-interface EnvironmentView { id: string; connected?: boolean; error?:string; events: Event[] }
+interface EnvironmentView { id: string; connected?: boolean; error?:string; issue?:Message; events: Event[] }
 export function useEnvironments() {
   const [environments, setEnvironments] = useState<EnvironmentView[]>([])
   const [loading, setLoading] = useState(true)
@@ -128,7 +131,7 @@ export function useEnvironments() {
             const events = update.events.filter(event => event.target.environmentId === env.id && event.sequence > last)
             const removed=new Set(events.filter(e=>e.kind==='workspace.deleted').map(e=>e.target.workspaceId))
             const history=[...item.events,...events]
-            return { ...item, connected: update.connected, error:update.connected ? undefined : update.error, events: removed.size ? history.filter(e=>e.kind==='workspace.deleted' ||
+            return { ...item, connected: update.connected, error:update.connected ? undefined : update.error, issue:update.connected ? undefined : update.issue, events: removed.size ? history.filter(e=>e.kind==='workspace.deleted' ||
               (!removed.has(e.target.workspaceId) && !(isRecord(e.payload.destination) && removed.has(String(e.payload.destination.workspaceId))))):history }
           }))
         }))

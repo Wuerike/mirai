@@ -1,4 +1,4 @@
-import { appError } from "@mirai/contracts"
+import { blockedError, appError } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { userInfo } from 'node:os'
@@ -80,7 +80,7 @@ export function releaseAccess(chats:Chats,session:ChatSession) {
   const forks=sql.prepare("SELECT * FROM chat_sessions WHERE role='branch' AND parent=? AND ended_at IS NULL").all(session.id) as unknown as ChatSession[]
   for(const fork of forks){
     const pending=conversationBlockers(chats.store,fork)
-    if(pending.length)throw Error(`${fork.title}: ${pending.join('; ')}`)
+    if(pending.length)throw blockedError('namedBlockerList',pending,'; ',fork.title)
   }
   sql.prepare('DELETE FROM write_reservations WHERE job=?').run(session.delegation!)
   sql.prepare('DELETE FROM edit_conflicts WHERE job=?').run(session.delegation!)
@@ -97,7 +97,7 @@ export async function decideAccess(chats:Chats,req:Command) {
     if (!row || !['active','blocked'].includes(row.state)) throw appError('assignmentClosed')
     if (req.action==='assignment.end') {
       const blockers=conversationBlockers(chats.store,session)
-      if(blockers.length) throw appError('assignmentCannotClose', blockers.join('; '))
+      if(blockers.length) throw blockedError('assignmentCannotClose',blockers,'; ')
       releaseAccess(chats,session)
       sql.prepare("UPDATE assignments SET state='cancelled' WHERE id=?").run(row.id)
     } else if (req.action==='assignment.promote') {

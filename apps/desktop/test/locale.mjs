@@ -92,3 +92,80 @@ test('LOCALE-03 mudança de idioma preserva nomes arquivos e conteúdo de tercei
   await waitFor(page,()=>[...document.querySelectorAll('.tree-name')].some(el=>el.textContent==='Atividade arquivada'))
   assert.equal(await readFile(file,'utf8'),'Atividade arquivada')
 })
+
+test('erros de envio já exibidos acompanham o idioma preservando falhas de terceiros',async t=>{
+  const page=await desktop(t)
+  async function fail(options,body){
+    await page.sends(options)
+    await page.eval(()=>{const field=document.querySelector('#chat-message');field.select()})
+    await page.type(body)
+    await page.key('Enter')
+    await waitFor(page,body=>[...document.querySelectorAll('.user-message')].some(row=>row.querySelector('.user-bubble')?.textContent===body && row.querySelector('[role=alert]')),body)
+  }
+  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await fail({invalidTitle:true},'primeira')
+  await fail({externalError:'Título inválido'},'segunda')
+  await settings(page)
+  await changeLanguage(page,'en')
+  await page.eval(()=>document.querySelector('[aria-label="Activities"]').click())
+  await waitFor(page,()=>document.querySelectorAll('.user-message [role=alert]').length===2)
+  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.user-message [role=alert]')].map(el=>el.textContent)),
+    ['Could not send: Invalid title','Could not send: Título inválido'])
+})
+
+test('alerta do serviço usa o idioma atual ao adiar reinício',async t=>{
+  const page=await desktop(t,'scripted',{locale:null})
+  await writeFile(join(page.dir,'restart-declined'),'')
+  await page.restart()
+  await waitFor(page,()=>[...document.querySelectorAll('.main-notice')].some(e=>e.textContent.includes('Reopen Mirai')))
+  await settings(page)
+  await changeLanguage(page,'pt-BR')
+  await waitFor(page,()=>[...document.querySelectorAll('.main-notice')].some(e=>e.textContent.includes('Reabra o Mirai')))
+})
+
+test('sessão ativa, ramificações homônimas e imagens na fila nos dois idiomas',async t=>{
+  const page=await desktop(t,'scripted',{locale:null})
+  const {Store}=await import('../../service/src/storage/database.ts')
+  const store=new Store(join(page.dir,'mirai.sqlite'),page.scope.environmentId)
+  t.after(()=>store.close())
+  const parent=store.events(0).find(e=>e.kind==='session.opened').target
+  const append=(kind,payload,target=parent)=>store.append({target,operationId:crypto.randomUUID()},kind,payload)
+  const fork=()=>append('session.opened',{role:'branch',title:'Sessão 1 · ramificação',titleSource:{kind:'branch',base:'Sessão 1',sessionId:parent.sessionId}},
+    {...parent,sessionId:crypto.randomUUID(),conversationId:crypto.randomUUID()})
+  fork()
+  append('session.renamed',{title:'Sessão 1'})
+  fork()
+  append('queue.updated',{items:[1,2].map(n=>({id:String(n),text:'imagens',attachments:Array(n).fill({})})),paused:false})
+  append('turn.started',{at:Date.now()},{...parent,turnId:crypto.randomUUID()})
+  await waitFor(page,()=>document.querySelectorAll('.queue-images').length===2)
+  const counts=()=>page.eval(()=>[...document.querySelectorAll('.queue-images')].map(el=>[el.title,el.querySelector('.sr-only').textContent]))
+  assert.deepEqual(await counts(),[['1 image','1 image'],['2 images','2 images']])
+  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.nav-session-title')].map(el=>el.textContent)),['Sessão 1','Session 1 · branch','Sessão 1 · branch'])
+  await page.eval(()=>document.querySelector('.end-session').click())
+  await waitFor(page,()=>document.querySelector('.session-end-issue'))
+  assert.match(await page.eval(()=>document.querySelector('.session-end-issue p').textContent),/Cannot end: turn in progress\./)
+  await settings(page)
+  await changeLanguage(page,'pt-BR')
+  await page.eval(()=>document.querySelector('[aria-label="Atividades"]').click())
+  await waitFor(page,()=>document.querySelectorAll('.queue-images').length===2)
+  assert.deepEqual(await counts(),[['1 imagem','1 imagem'],['2 imagens','2 imagens']])
+})
+
+test('botões de formatação Markdown mantêm seus estilos em inglês',async t=>{
+  const page=await desktop(t,'scripted',{locale:null})
+  await writeFile(join(page.dir,'activities','desktop-test','notes.md'),'# Title')
+  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await page.eval(()=>document.querySelector('[aria-label="Show explorer"]')?.click())
+  await waitFor(page,()=>document.querySelector('.tree-head-toggle'))
+  await page.eval(()=>{const root=document.querySelector('.tree-head-toggle');if(root.getAttribute('aria-expanded')==='false')root.click()})
+  await waitFor(page,()=>[...document.querySelectorAll('.tree-name')].some(e=>e.textContent==='notes.md'))
+  await page.eval(()=>[...document.querySelectorAll('.tree-name')].find(e=>e.textContent==='notes.md').closest('[role=treeitem]').click())
+  await waitFor(page,()=>document.querySelector('.md-tool[aria-label=Italic]'))
+  const style=await page.eval(()=>{
+    const style=label=>getComputedStyle(document.querySelector('.md-tool[aria-label='+label+']'))
+    return [style('Italic').fontStyle,style('Strikethrough').textDecorationLine,style('Code').fontFamily]
+  })
+  assert.equal(style[0],'italic')
+  assert.equal(style[1],'line-through')
+  assert.match(style[2],/mono/i)
+})
