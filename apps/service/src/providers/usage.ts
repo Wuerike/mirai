@@ -1,0 +1,38 @@
+import {createHmac, randomBytes} from 'node:crypto'
+
+export interface UsageWindow {label:string; percent:number; resetsAt?:number}
+export interface UsageBalance {label:string; value:number; unit:string; resetsAt?:number}
+export interface UsageReading {
+  account:string | null
+  status:'available' | 'unavailable' | 'failed' | 'mismatch'
+  windows:UsageWindow[]
+  balances:UsageBalance[]
+  retryAt?:number
+}
+export type UsageReader = () => Promise<UsageReading | null>
+
+// Account equality is needed only inside this service process. No credential or login is returned to the UI.
+const salt=randomBytes(32)
+export function accountKey(...identity:string[]) {
+  return createHmac('sha256',salt).update(JSON.stringify(identity)).digest('hex')
+}
+export function numeric(value:unknown):number | undefined {
+  if(typeof value!=='number' && (typeof value!=='string' || !value.trim()))return undefined
+  const n=Number(value)
+  return Number.isFinite(n) ? n : undefined
+}
+export function renewal(raw:unknown):{resetsAt?:number} {
+  const n=numeric(raw)
+  const time=n!==undefined ? (n<1e10?n*1000:n) : typeof raw==='string'?Date.parse(raw):NaN
+  return Number.isFinite(time) && time>0 && time<=8.64e15 ? {resetsAt:time} : {}
+}
+export function windowUsage(label:string,raw:unknown,reset?:unknown):UsageWindow[] {
+  const percent=numeric(raw)
+  return percent===undefined || percent<0 ? [] : [{label,percent,...renewal(reset)}]
+}
+export function reading(account:string|null,windows:UsageWindow[]=[],balances:UsageBalance[]=[]):UsageReading {
+  return {account,status:account && (windows.length || balances.length) ? 'available':'unavailable',windows,balances}
+}
+export function failed(account:string|null):UsageReading {
+  return {...reading(account),status:'failed'}
+}
