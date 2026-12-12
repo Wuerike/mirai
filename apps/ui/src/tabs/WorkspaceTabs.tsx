@@ -19,6 +19,19 @@ export function WorkspaceTabs({activity,strip,sessions,open,close:remove,childre
   const [asking,setAsking]=useState<Extract<WorkspaceTab,{kind:'file'}>>()
   // biome-ignore lint/correctness/useExhaustiveDependencies: the activity's ids name it; the object changes with every event.
   useEffect(()=>{void loadUnsaved(activity).catch(()=>{})},[activity.environmentId,activity.workspaceId])
+  const selectedClose=useRef<(()=>void)|undefined>(undefined)
+  selectedClose.current=strip.selected ? ()=>close(strip.selected!) : undefined
+  useEffect(()=>{
+    // Ctrl+W closes the selected tab, as in VS Code. A terminal keeps the key: there it erases the word before the cursor.
+    function keys(event:KeyboardEvent) {
+      if(!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase()!=='w') return
+      if((event.target as HTMLElement | null)?.closest?.('.xterm')) return
+      event.preventDefault()
+      if(!document.querySelector('dialog[open]')) selectedClose.current?.()
+    }
+    window.addEventListener('keydown',keys)
+    return ()=>window.removeEventListener('keydown',keys)
+  },[])
   const dirty=(tab:WorkspaceTab)=>tab.kind==='file' && unsaved.has(unsavedKey(tab))
   function close(id:string) {
     const tab=strip.tabs.find(t=>tabKey(t)===id)

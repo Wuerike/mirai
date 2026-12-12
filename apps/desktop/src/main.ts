@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, session, shell, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, session, shell, type IpcMainInvokeEvent } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseClipboardFiles } from './clipboardFiles'
@@ -58,6 +58,9 @@ function openWindow() {
 }
 
 app.whenReady().then(async () => {
+  // Electron's default menu, less "Fechar janela": Ctrl+W reaches the page, which closes the selected tab.
+  Menu.setApplicationMenu(Menu.buildFromTemplate([{role:'fileMenu'},{role:'editMenu'},{role:'viewMenu'},
+    {label:'Window',submenu:[{role:'minimize'},{role:'zoom'}]}]))
   // Mirai's pages are files and talk to the service over IPC: no frame reaches the network, and frames get no permission.
   session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
     (details, respond) => respond({ cancel: details.webContentsId !== undefined }))
