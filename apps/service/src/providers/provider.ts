@@ -1,0 +1,40 @@
+import type { AccessMode, Data } from '@mirai/contracts'
+import type { ToolPolicy } from '../sessions/permissions'
+import type { Answer, Ask } from '../sessions/requests'
+import type { TimelineEvent } from './translate'
+
+export type ProviderEvent = { threadId: string; turnId?: string } & (
+  | Exclude<TimelineEvent, { kind: 'prompt' }>
+  | { kind: 'started'; at: number; initiator?: 'agent' }
+  | { kind: 'tool'; requestId: string; callId: string; tool: string; args: Data }
+  | { kind: 'disconnected'; text: string }
+  | { kind: 'compacted' })
+export interface Content { text: string; images?: { mediaType: string; data: string }[] }
+export interface OpenOptions { resumeAt?: string; fork?: boolean; model?: string }
+
+/** How the session's tool calls are decided: Mirai's policy first, then a card. Without it a session has no tools. */
+export interface Permissions {
+  mode: AccessMode; mediated: boolean; policy: () => ToolPolicy
+  ask: (turnId: string | undefined, ask: Ask) => Promise<Answer>
+}
+
+export type ProviderId = 'claude' | 'codex' | 'opencode' | 'copilot'
+
+export interface ChatProvider {
+  readonly running:boolean
+  open(thread?:string,tools?:Data[],instructions?:string,options?:OpenOptions):Promise<string>
+  send(thread:string,content:Content,options?:{priority?:'now';composed?:boolean}):Promise<string>
+  history(thread:string):Promise<Data[]>
+  interrupt():Promise<void>
+  close():void
+  setAccess(mode:AccessMode,mediated:boolean,note:string):void
+  toolResult(id:number|string,text:string,success:boolean):void
+  models():Promise<{value:string;displayName:string;description:string}[]>
+  commands():Promise<{name:string;description:string;argumentHint:string}[]>
+  setModel(model?:string):Promise<void>
+  rewindFiles(turnId:string,dryRun?:boolean):Promise<{canRewind:boolean;error?:string;filesChanged?:string[]}>
+  forkThread?(thread:string,lastMessage:string):Promise<string>
+}
+
+export type ProviderFactory = (cwd:string,emit:(event:ProviderEvent)=>void,permissions:Permissions)=>ChatProvider
+export type ProviderRegistry = Partial<Record<ProviderId,ProviderFactory>>

@@ -80,11 +80,11 @@ export async function rewind(chats: Chats, request: Command): Promise<Data> {
 export async function fork(chats: Chats, request: Command): Promise<Data> {
   const previous = done(chats, request)
   if (previous) return previous
-  const { session, list, index } = await settled(chats, request)
+  const { session, list, index, app } = await settled(chats, request)
   const last = list.slice(0, index + 1).reverse().find(t => t.last)?.last
   if (!last || !session.thread_id) throw Error('Esta mensagem ainda não tem resposta para ramificar')
-  const sdk = await import('@anthropic-ai/claude-agent-sdk')
-  const { sessionId } = await sdk.forkSession(session.thread_id, { dir: session.cwd, upToMessageId: last })
+  if(!app.forkThread) throw Error('O provedor desta sessão não oferece ramificação')
+  const sessionId=await app.forkThread(session.thread_id,last)
   return createBranch(chats, request, { workspace: session.workspace, cwd: session.cwd, title: `${session.title} · ramificação`,
     accessMode: session.accessMode, thread: sessionId, assignmentSession:session.delegation ? session.id : session.parent })
 }

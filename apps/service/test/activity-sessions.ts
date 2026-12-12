@@ -13,13 +13,14 @@ import { dispatch, chatsFor } from '../src/commands'
 import { closeTerminals } from '../src/environment/terminal'
 import { candidates, impediment } from '../src/lifecycle/eligibility'
 import { adoptLegacyFolder } from '../src/lifecycle/removeActivityDisk'
+import type { ProviderEvent, ProviderRegistry } from '../src/providers/provider'
 import { Claude } from '../src/providers/claude'
 import { initRestore } from '../src/sessions/restore'
 import { Store } from '../src/storage/database'
 import { recoverService } from '../src/server'
 
 const env={environmentId:'test'}
-async function fixture(t:TestContext,{offline=false,accessMode='workspace-write'}:{offline?:boolean;accessMode?:AccessMode}={}) {
+async function fixture(t:TestContext,{offline=false,accessMode='workspace-write',providers}:{offline?:boolean;accessMode?:AccessMode;providers?:ProviderRegistry}={}) {
   const dir=mkdtempSync(join(tmpdir(),'mirai-sessions-'))
   const open=t.mock.method(Claude.prototype,'open',async(id?:string)=>{
     if(offline)throw Error('offline')
@@ -31,7 +32,7 @@ async function fixture(t:TestContext,{offline=false,accessMode='workspace-write'
   t.mock.method(Claude.prototype,'commands',async()=>[])
   const old=process.env.MIRAI_WORKSPACE_ROOT
   process.env.MIRAI_WORKSPACE_ROOT=join(dir,'workspaces')
-  const db=join(dir,'mirai.sqlite'), store=new Store(db,env.environmentId),chats=chatsFor(store)
+  const db=join(dir,'mirai.sqlite'), store=new Store(db,env.environmentId),chats=chatsFor(store,providers)
   t.after(()=>{
     chats.close();closeTerminals(store);store.close()
     if(old===undefined)delete process.env.MIRAI_WORKSPACE_ROOT;else process.env.MIRAI_WORKSPACE_ROOT=old
@@ -442,6 +443,7 @@ test('ASSIGN-02 resultado final sem pendências conclui atribuição e chega uma
   const {call, chats, store, first, tool, db} = await fixture(t)
   const child = (await call('assignment.start', first, {title:'Dizer oi', instruction:'Cumprimente a pessoa'})).target as Target
   const app = await chats.connect(chats.session(child))
+  assert.ok(app instanceof Claude)
   const threadId = chats.session(child).thread_id!
   const turn = (turnId:string, text:string) => {
     const at = Date.now()
@@ -573,4 +575,42 @@ test('negativa de aprovação identifica a ferramenta solicitada e seu destino',
   const answer=await provider['card']('Write',{file_path:file,content:'alterado'},{signal:new AbortController().signal})
   assert.deepEqual(answer,{behavior:'deny',message:`A pessoa negou a aprovação da ferramenta Write em ${file}: manter original`})
   assert.equal(readFileSync(file,'utf8'),'original')
+})
+
+test('registro de provedores conduz envio, eventos, ferramentas, modo, interrupção e reconexão pelos comandos de chat',async t=>{
+  const thread='conversa-nativa-controlada'
+  let receive!:(event:ProviderEvent)=>void, opened:string|undefined, cwd='', active=false, closed=false
+  let mode:AccessMode='read-only', prompt='', outcome:{text:string;success:boolean}|undefined
+  const providers:ProviderRegistry={claude:(directory,emit,permissions)=>{
+    cwd=directory;mode=permissions.mode;receive=emit
+    return {
+      get running(){return active},
+      open:async id=>{opened=id;return thread},
+      send:async (_thread,content)=>{prompt=content.text;active=true;return 'turno'},
+      history:async()=>[],models:async()=>[],commands:async()=>[],setModel:async()=>{},
+      rewindFiles:async()=>({canRewind:false}),
+      interrupt:async()=>{active=false;emit({kind:'completed',turnId:'turno',threadId:thread,status:'interrupted',at:Date.now(),durationMs:1})},
+      setAccess:next=>{mode=next},
+      toolResult:(_id,text,success)=>{outcome={text,success}},
+      close:()=>{closed=true},
+    }
+  }}
+  const {call,store,first,path,chats}=await fixture(t,{providers})
+  await call('chat.send',first,{text:'grave o relatório'})
+  assert.equal(prompt,'grave o relatório');assert.equal(cwd,path);assert.equal(mode,'workspace-write')
+  receive({kind:'started',threadId:thread,turnId:'turno',at:Date.now()})
+  receive({kind:'tool',threadId:thread,turnId:'turno',requestId:'arquivo',callId:'arquivo',tool:'mirai_file',args:{operation:'write',path:'resultado.csv',content:'a,b\n1,2'}})
+  for(let n=0;!outcome && n<100;n++) await new Promise(r=>setTimeout(r,5))
+  assert.equal(outcome?.success,true)
+  assert.equal(readFileSync(join(path,'resultado.csv'),'utf8'),'a,b\n1,2')
+  await call('session.setAccessMode',first,{accessMode:'read-only'})
+  assert.equal(mode,'read-only')
+  await call('chat.stop',first)
+  assert.equal(active,false)
+  assert.equal(store.events(0).filter(e=>e.kind==='turn.completed').at(-1)?.payload.status,'interrupted')
+  receive({kind:'disconnected',threadId:thread,text:'conexão perdida'})
+  await call('chat.reconnect',first)
+  assert.equal(opened,thread)
+  await chats.disconnectSession(first.sessionId!)
+  assert.equal(closed,true)
 })

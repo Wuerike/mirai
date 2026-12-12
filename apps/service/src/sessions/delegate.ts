@@ -3,7 +3,9 @@ import { accessModes, command, sessionAccessMode, type AccessMode, type Command,
 import { initAccess, fileTool, sessionFile, decideAccess, requiresMediatedTools } from '../delegations/writeAccess'
 import { askTool, forwardTool, pendingTool, questionsFor, initQuestions, recordQuestion, resolveQuestion, recordAnswer, pendingQuestion, forwardGuidance } from '../delegations/questions'
 import { assignment, assignmentTools, finalAssignmentText, deliverAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
-import { Claude, type ClaudeTransport, type OpenOptions, type ProviderEvent } from '../providers/claude'
+import type { ClaudeTransport } from '../providers/claude'
+import type { ChatProvider, OpenOptions, ProviderEvent, ProviderId, ProviderRegistry } from '../providers/provider'
+import { providerRegistry } from '../providers/registry'
 import type { ChatItem } from '../providers/translate'
 import { Deliveries } from './delivery'
 import { edit, enqueue, initQueue, next, pause, queued, remove, resume, type Queued } from './queue'
@@ -20,6 +22,7 @@ import { initMemory } from '../lifecycle/memory'
 import { archived, initArchive } from '../lifecycle/archive'
 
 export interface ChatSession {
+  provider?:ProviderId
   accessMode:AccessMode
   title_suggestion?:string|null
   id: string; workspace: string; conversation: string; cwd: string; title: string
@@ -47,12 +50,12 @@ export class Chats {
   readonly requests: Requests
   private locks = new Map<string, Promise<unknown>>()
   private closed = false
-  private connections = new Map<string, Promise<Claude>>()
+  private connections = new Map<string, Promise<ChatProvider>>()
   /** What a mirai_file write replaced, by call, until its settled item is recorded with it (up to 1 MB). */
   readonly replaced = new Map<string, string>()
   /** The turn each subagent call ran in, by session and call. */
   private launches = new Map<string, string>()
-  constructor(readonly store: Store, private claudeTransport?:ClaudeTransport) {
+  constructor(readonly store: Store, claudeTransport?:ClaudeTransport, private providers:ProviderRegistry=providerRegistry(claudeTransport)) {
     // chat_outputs is keyed by session and item: a fork or an adoption repeats the tool ids of the conversation it continues.
     if (store.sql.prepare('PRAGMA table_info(chat_outputs)').all().some(column => column.name === 'session_id' && column.pk === 0)) store.sql.exec('DROP TABLE chat_outputs')
     store.sql.exec(`CREATE TABLE IF NOT EXISTS chat_sessions (
@@ -203,7 +206,7 @@ export class Chats {
   }
 
   /** The session's Claude process, opened on first use; `options` reopen its conversation at a point (rewind). */
-  async connect(session: ChatSession, options: OpenOptions = {}): Promise<Claude> {
+  async connect(session: ChatSession, options: OpenOptions = {}): Promise<ChatProvider> {
     this.session(this.target(session))
     if (archived(this.store,session.workspace)) return Promise.reject(Error('Atividade arquivada'))
     const restricted=requiresMediatedTools(this,session)
@@ -226,8 +229,11 @@ export class Chats {
         }
       } else if (session.thread_id === event.threadId) this.onEvent(session, app, event)
     }
-    const app=new Claude(session.cwd,receive,{mode:session.accessMode,mediated:restricted,policy:()=>toolPolicy(this.store),
-      ask:(turnId,ask)=>this.requests.open({...this.target(session),...(turnId ? {turnId} : {})},ask)},this.claudeTransport)
+    const provider=session.provider ?? 'claude'
+    const factory=this.providers[provider]
+    if(!factory) throw Error('Provedor indisponível: '+provider)
+    const app=factory(session.cwd,receive,{mode:session.accessMode,mediated:restricted,policy:()=>toolPolicy(this.store),
+      ask:(turnId,ask)=>this.requests.open({...this.target(session),...(turnId ? {turnId} : {})},ask)})
     const hasPrevious = this.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=? LIMIT 1').get(session.id)
     const accessInstructions = session.accessMode==='read-only' ? 'Mirai access: read only.' : session.parent ?
       'Mirai grants file edits only for reserved assignment directories. Use mirai_file and respect its authorization result.' :
@@ -283,7 +289,7 @@ export class Chats {
     return typeof row?.turn === 'string' ? row.turn : undefined
   }
 
-  protected onEvent(session: ChatSession, app: Claude, event: ProviderEvent) {
+  protected onEvent(session: ChatSession, app: ChatProvider, event: ProviderEvent) {
     const parent = event.kind === 'item' ? event.item.parentId : event.kind === 'task' ? event.task.toolUseId : undefined
     const turnId = event.turnId ?? (parent ? this.launchTurn(session.id, parent) : undefined)
     const target = { ...this.target(session), ...(turnId ? { turnId } : {}) }
@@ -440,7 +446,7 @@ export class Chats {
   }
 
   /** Records a queued message and sends it: a new turn, or with `steer` into the running one. */
-  private deliver(session: ChatSession, app: Claude, item: Queued, steer = false) {
+  private deliver(session: ChatSession, app: ChatProvider, item: Queued, steer = false) {
     const request = command('chat.send', this.target(session), {}, item.operation)
     this.store.append(request, 'chat.message', { role: 'user', text: item.text, at: Date.now(), ...(item.attachments.length ? { attachments: item.attachments } : {}), ...(steer ? { steer: true } : {}) })
     void Promise.resolve().then(() => app.send(session.thread_id ?? this.session(request.target).thread_id!, { text: item.text, images: loadImages(this.store, item.attachments) },

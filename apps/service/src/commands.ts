@@ -1,6 +1,7 @@
 import { SERVICE_API_REVISION, type Command, type Data } from '@mirai/contracts'
 import type { Store } from './storage/database'
 
+import type { ProviderRegistry } from './providers/provider'
 import { Chats } from './sessions/delegate'
 import {resolveFileLink} from './files/links'
 import { activityFiles, areaOf, readyCheckout, resolveInside } from './files/files'
@@ -42,9 +43,9 @@ import { attachment } from './sessions/attachments'
 import { adopt } from './sessions/adopt'
 
 const sessions = new WeakMap<Store, Chats>()
-export function chatsFor(store: Store) {
+export function chatsFor(store: Store, providers?:ProviderRegistry) {
   let chats = sessions.get(store)
-  if (!chats) { chats = new Chats(store); sessions.set(store, chats) }
+  if (!chats) { chats = new Chats(store,undefined,providers); sessions.set(store, chats) }
   return chats
 }
 

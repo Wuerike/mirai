@@ -5,23 +5,10 @@ import { z } from 'zod'
 import { isRecord, type AccessMode, type Data } from '@mirai/contracts'
 import { nativeTools } from '../environment/native'
 import { createTranslator, type TimelineEvent } from './translate'
-import { decidePermission, grantsOf, sessionGrantable, type Grant, type ToolPolicy } from '../sessions/permissions'
-import type { Answer, Ask, Question } from '../sessions/requests'
+import { decidePermission, grantsOf, sessionGrantable, type Grant } from '../sessions/permissions'
+import type { Question } from '../sessions/requests'
 
-export type ProviderEvent = { threadId: string; turnId?: string } & (
-  | Exclude<TimelineEvent, { kind: 'prompt' }>
-  | { kind: 'started'; at: number; initiator?: 'agent' }
-  | { kind: 'tool'; requestId: string; callId: string; tool: string; args: Data }
-  | { kind: 'disconnected'; text: string }
-  | { kind: 'compacted' })
-export interface Content { text: string; images?: { mediaType: string; data: string }[] }
-export interface OpenOptions { resumeAt?: string; fork?: boolean; model?: string }
-
-/** How the session's tool calls are decided: Mirai's policy first, then a card. Without it a session has no tools. */
-export interface Permissions {
-  mode: AccessMode; mediated: boolean; policy: () => ToolPolicy
-  ask: (turnId: string | undefined, ask: Ask) => Promise<Answer>
-}
+import type { ChatProvider, Content, OpenOptions, Permissions, ProviderEvent } from './provider'
 
 function questionsOf(input: Record<string, unknown>): Question[] {
   return (Array.isArray(input.questions) ? input.questions.filter(isRecord) : []).map(q => ({ question: String(q.question ?? ''),
@@ -44,7 +31,7 @@ function stamped(turn:Turn,event:SDKMessage) {
 }
 
 export type ClaudeTransport = {query:typeof query;getSessionMessages:typeof getSessionMessages;getSessionInfo:typeof getSessionInfo}
-export class Claude {
+export class Claude implements ChatProvider {
   private thread=''
   /** The turn Claude Code's frames go to. */
   private active?: Turn
@@ -254,6 +241,11 @@ export class Claude {
   commands() { return this.live().supportedCommands() }
   contextUsage() { return this.live().getContextUsage({detail:'summary'}) }
   rewindFiles(turnId:string,dryRun=false) { return this.live().rewindFiles(turnId,{dryRun}) }
+  async forkThread(thread:string,lastMessage:string) {
+    const sdk=await import('@anthropic-ai/claude-agent-sdk')
+    return (await sdk.forkSession(thread,{dir:this.cwd,upToMessageId:lastMessage})).sessionId
+  }
+
   async history(thread:string):Promise<Data[]> {
     if(thread!==this.thread) throw Error('Conversa Claude inválida')
     const messages=await this.sdk!.getSessionMessages(thread,{dir:this.cwd})
