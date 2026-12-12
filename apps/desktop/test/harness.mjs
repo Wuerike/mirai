@@ -91,6 +91,7 @@ export async function desktop(t,agents='scripted',{locale='pt-BR'}={}) {
     host.send({ id, action, value },error=>{if(error){pending.delete(id);reject(error)}})
   })
   return {
+    paintKey:options=>rpc('paintKey',options),versions:()=>rpc('versions'),
     scope, dir, restart, chord:key=>rpc('chord',key), menu:()=>rpc('menu'), menuShortcuts:()=>rpc('menuShortcuts'), menuKey:key=>rpc('menuKey',key), evaluate: source => rpc('eval', source), eval: (fn, ...args) => rpc('eval', `(${fn.toString()})(...${JSON.stringify(args)})`),
     wheel: (x,y,deltaX,deltaY) => rpc('pointer',{type:'mouseWheel',x,y,deltaX,deltaY}),
     clickAt: (x,y,count=1) => rpc('clickAt',{x,y,count}), selectAll: () => rpc('selectAll'),
@@ -112,20 +113,3 @@ export function waitUntil(predicate, ...args) {
 }
 
 export const waitFor = (page, fn, ...args) => page.evaluate(`(${waitUntil.toString()})((${fn.toString()}), ...${JSON.stringify(args)})`)
-
-// Set up the listener before input. The clock starts in the renderer's capture phase.
-export function measureFrame(selector, expected) {
-  window.frameMeasurement = new Promise((resolve, reject) => {
-    document.addEventListener('keydown', () => {
-      const start = performance.now()
-      function tick() {
-        const ms = performance.now() - start
-        const node = [...document.querySelectorAll(selector)].find(el => el.textContent.includes(expected) && el.getBoundingClientRect().height > 0)
-        if (node) resolve(ms)
-        else if (ms > 8000) reject(Error(`No rendered text: ${expected}`))
-        else requestAnimationFrame(tick)
-      }
-      requestAnimationFrame(tick)
-    }, { once: true, capture: true })
-  })
-}
