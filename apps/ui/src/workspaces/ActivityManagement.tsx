@@ -6,6 +6,7 @@ import { useWorkspaceProjects, type WorkspaceProject } from '../worktrees/Projec
 import { Page } from '../ui/Page'
 import { Icon } from '../Icon'
 import { errorText } from '../ui/useAction'
+import { DirectoryAccess } from './DirectoryAccess'
 import type { Activity } from './WorkspaceForm'
 
 function AddProjects({target,projects}:{target:Target;projects:WorkspaceProject[]}) {
@@ -44,6 +45,7 @@ function ManageProjects({activity,revision}:{activity:Activity;revision:number})
         <div className="managed-project"><span><strong>{project.name}</strong> <code>{project.reference}</code></span>
           {!activity.archived && <button type="button" className="ghost-button" aria-label={`Remover projeto ${project.name}`} aria-expanded={removing}
             onClick={()=>select(removing ? '' : project.worktreeId)}>{removing ? 'Cancelar' : 'Remover'}</button>}</div>
+        {!activity.archived && project.state==='Pronta' && <DirectoryAccess {...target} projectId={project.projectId} worktreeId={project.worktreeId}/>}
         {removing && <div className="managed-project-removal"><code className="path">{project.path ?? 'Sem checkout em disco'}</code>
           <Cleanup key={project.worktreeId} target={{...target,projectId:project.projectId,worktreeId:project.worktreeId}}/></div>}
       </li>
@@ -58,6 +60,7 @@ export function ActivityManagement({activity,connected,projectRevision,memoryRev
   return <Page title={activity.archived ? 'Atividade arquivada' : 'Gerenciar atividade'} className="activity-management"
     actions={<button type="button" onClick={back}>Voltar à atividade</button>}>
     {connected ? <>
+      {!activity.archived && <DirectoryAccess {...activity.target}/>}
       <ManageProjects activity={activity} revision={projectRevision}/>
       <details className="page-section archive-settings" open={activity.archived}>
         <summary><h2>{activity.archived ? 'Arquivo' : 'Arquivar'}</h2><Icon name="chevronRight"/></summary>

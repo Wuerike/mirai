@@ -1,3 +1,4 @@
+import { DirectoryAccess } from './DirectoryAccess'
 import { Icon } from '../Icon'
 import { useContext, useEffect, useRef, useState, type FormEvent } from 'react'
 import { command, type Event, type Target } from '@mirai/contracts'
@@ -64,6 +65,7 @@ export function WorkspaceForm({environmentId, onOpen}: {environmentId: string; o
         <label>Título da atividade<input required value={title} autoComplete="off" placeholder="Ex.: Corrigir login com SSO…" onChange={e=>setTitle(e.target.value)}/></label>
         <p className="field-hint path-preview">{path ? <>Pasta: <output aria-label="Caminho de criação">{path}</output></> : 'A pasta da atividade aparece aqui.'}</p>
       </div>
+      <DirectoryAccess environmentId={environmentId}/>
       <ProjectPicker catalog={catalog} selection={selection} change={setSelection}/>
       <button type="submit" className="primary" disabled={busy || !title.trim() || preview.title !== title}>{busy ? 'Criando…' : 'Criar atividade'}</button>
       {error && <p role="alert">{error}</p>}

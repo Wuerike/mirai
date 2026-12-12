@@ -538,3 +538,39 @@ if(process.platform!=='win32' && process.getuid?.()!==0) test('checkout existent
   await call('worktree.retry',{...scope,projectId,worktreeId:tree})
   assert.equal((await state('Pronta')).path,cwd)
 })
+
+test('modo da sessão, reserva de edição e recusa do disco identificam o arquivo e preservam seu conteúdo',async t=>{
+  const {chats,path,first,tool,call}=await fixture(t)
+  const args={operation:'write',path:'dados.csv',content:'alterado'}
+  const file=join(path,args.path)
+  writeFileSync(file,'original')
+  await call('session.setAccessMode',first,{accessMode:'read-only'})
+  await assert.rejects(tool(first,'mirai_file',args),(e:Error)=>e.message.includes(file) && /modo desta sessão/.test(e.message))
+  await call('session.setAccessMode',first,{accessMode:'workspace-write'})
+  const child=(await call('assignment.start',first,{title:'Leitura',instruction:'Ler',intent:'read',worktreeIds:[]})).target as Target
+  await assert.rejects(tool(child,'mirai_file',args),(e:Error)=>e.message.includes(file) && /reserva de edição/.test(e.message))
+  if(process.platform!=='win32' && process.getuid?.()!==0){
+    chmodSync(path,0o500)
+    try {await assert.rejects(tool(first,'mirai_file',args),(e:Error)=>e.message.includes(file) && /sistema de arquivos.*EACCES/.test(e.message))}
+    finally {chmodSync(path,0o700)}
+  }
+  assert.equal(readFileSync(file,'utf8'),'original')
+  assert.equal(chats.session(first).accessMode,'workspace-write')
+})
+
+test('negativa de aprovação identifica a ferramenta solicitada e seu destino',async t=>{
+  const {path}=await fixture(t)
+  const file=join(path,'relatorio.csv')
+  const provider=new Claude(path,()=>{},{
+    mode:'workspace-write',mediated:false,policy:()=>({'read-only':[],'workspace-write':[]}),
+    ask:async(_turn,request)=>{
+      assert.equal(request.kind,'approval');assert.equal(request.tool,'Write')
+      assert.equal(request.input.file_path,file)
+      return {decision:'deny',message:'manter original'}
+    },
+  })
+  writeFileSync(file,'original')
+  const answer=await provider['card']('Write',{file_path:file,content:'alterado'},{signal:new AbortController().signal})
+  assert.deepEqual(answer,{behavior:'deny',message:`A pessoa negou a aprovação da ferramenta Write em ${file}: manter original`})
+  assert.equal(readFileSync(file,'utf8'),'original')
+})

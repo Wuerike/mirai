@@ -86,7 +86,7 @@ export class Claude {
       return {behavior:'allow',updatedInput:input,updatedPermissions:suggestions.filter(s=>s.type!=='setMode').map(s=>({...s,destination:'session'}))}
     }
     return {behavior:'deny',message:answer.decision==='expired' ? 'O pedido expirou sem resposta da pessoa.' :
-      answer.message ? `A pessoa negou esta chamada: ${answer.message}` : 'A pessoa negou esta chamada.'}
+      `A pessoa negou a aprovação da ferramenta ${tool}${input.file_path ? ' em '+input.file_path : ''}${answer.message ? ': '+answer.message : '.'}`}
   }
 
   async open(id?:string, definitions:Data[]=[], instructions?:string, {resumeAt,fork,model}:OpenOptions={}) {

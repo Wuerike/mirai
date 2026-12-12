@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
 import { userInfo } from 'node:os'
 import { command, type Command, type Data, type Target } from '@mirai/contracts'
 import { archived } from '../lifecycle/archive'
@@ -149,11 +150,16 @@ export async function sessionFile(chats:Chats,session:ChatSession,args:Data,call
   const operation=textField(args.operation,'Operação'), path=args.path
   if (operation==='read' || operation==='list') return JSON.stringify(await activityFiles(chats.store,command('files.'+operation,target,{path}),root))
   if (operation!=='write' || typeof args.content!=='string') throw Error('Escrita inválida')
-  if (session.accessMode==='read-only' || (row && !chats.store.sql.prepare('SELECT 1 FROM write_reservations WHERE job=? AND tree=?').get(row.id,tree?.id ?? 'root-'+session.workspace)))
-    throw Error('Somente leitura. A pessoa pode permitir edição neste chat.')
+  const destination=join(tree?.path ?? session.cwd,textField(path,'Arquivo'))
+  if (session.accessMode==='read-only') throw Error('Somente leitura no modo desta sessão: '+destination)
+  if (row && !chats.store.sql.prepare('SELECT 1 FROM write_reservations WHERE job=? AND tree=?').get(row.id,tree?.id ?? 'root-'+session.workspace))
+    throw Error('Somente leitura: falta a reserva de edição da atribuição para '+destination)
   // The file it replaces, for the row's diff: Claude only learns that it was replaced.
   const before=await activityFiles(chats.store,command('files.read',target,{path}),root).then(r=>typeof r.content==='string' ? r.content : undefined,()=>undefined)
-  const result=await activityFiles(chats.store,command('files.replace',target,{path,content:args.content}),root)
+  const result=await activityFiles(chats.store,command('files.replace',target,{path,content:args.content}),root).catch(error=>{
+    if((error as NodeJS.ErrnoException).code) throw Error(`O sistema de arquivos recusou a gravação em ${destination}: ${String(error)}`,{cause:error})
+    throw error
+  })
   if (callId && before!==undefined && Buffer.byteLength(before)<=1<<20) chats.replaced.set(callId,before)
   return JSON.stringify({...result,...(before!==undefined ? {replaced:true} : {})})
 }
