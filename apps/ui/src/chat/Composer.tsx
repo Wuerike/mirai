@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
 import { accessModes, type AccessMode, command, isRecord } from '@mirai/contracts'
+import { sending, sendFailed } from './pending'
 import { Icon } from '../Icon'
 import type { Session } from '../navigation'
 import { addImages, DraftImages, encodeImages, type DraftImage } from './Attachments'
@@ -225,11 +226,14 @@ export function Composer({ session, limit, connected, available, onResume }: { s
     if ((!text && !images.length) || !connected || !available) return
     const sent = images
     setError(''); setRefused([]); setDraft(''); setImages([])
+    const request = command('chat.send', session.target, { text: expand(draft, mentions.current) })
+    sending(conversation, request)
     try {
-      await window.mirai!.command(command('chat.send', session.target, { text: expand(draft, mentions.current), ...(sent.length ? { images: await encodeImages(sent) } : {}) }))
+      if (sent.length) request.payload.images = await encodeImages(sent)
+      await window.mirai!.command(request)
       for (const image of sent) URL.revokeObjectURL(image.url)
     } catch (err) {
-      setError(errorText(err)); setDraft(current => current || draft); setImages(current => current.length ? current : sent)
+      sendFailed(conversation, request.operationId, errorText(err)); setDraft(current => current || draft); setImages(current => current.length ? current : sent)
     }
   }
   async function stop() {

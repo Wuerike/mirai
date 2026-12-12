@@ -37,6 +37,7 @@ const cardTools = ['AskUserQuestion', 'ExitPlanMode']
 // SPEC_DEVIATION: design lists a `now` option; nothing in the projection depends on the clock (the working timer ticks in its row).
 export function projectTimeline(events: Event[], { toolCalls, expanded }: { toolCalls: ToolCalls; expanded: ReadonlySet<string> }): Row[] {
   const items = new Map<string, ChatItem>(), requests = new Map<string, Event>(), turns = new Map<string, Turn>()
+  const messages = new Set<number>(), operations = new Set<string>()
   let entries: Entry[] = [], anchor: number | undefined, open: string | undefined
   for (const event of events) {
     const turnId = event.target.turnId, p = event.payload
@@ -44,7 +45,12 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
       // A steer enters the running turn, a message written after its turn started (a delivered result) carries it; any other opens the next one.
       const steer = p.steer === true ? open : turnId && turns.has(turnId) ? turnId : undefined
       if (!steer && anchor === undefined) anchor = entries.length
-      entries.push({ key: `message:${event.sequence}`, turn: steer, event })
+      if (messages.has(event.sequence)) continue
+      messages.add(event.sequence)
+      // Imported conversations can include several distinct messages from the same import operation.
+      const key = operations.has(event.operationId) ? `message:${event.operationId}:${event.sequence}` : `message:${event.operationId}`
+      operations.add(event.operationId)
+      entries.push({ key, turn: steer, event })
     }
     if (event.kind === 'chat.item' && typeof p.itemId === 'string') {
       if (!items.has(p.itemId)) entries.push({ key: `item:${p.itemId}`, turn: turnId, itemId: p.itemId })

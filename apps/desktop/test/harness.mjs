@@ -59,7 +59,7 @@ export async function desktop(t) {
   })
   return {
     scope, dir, evaluate: source => rpc('eval', source), eval: (fn, ...args) => rpc('eval', `(${fn.toString()})(...${JSON.stringify(args)})`),
-    type: text => rpc('type', text), key: key => rpc('key', key), reload: () => rpc('reload'),
+    sends: options => rpc('sends', options), type: text => rpc('type', text), key: key => rpc('key', key), reload: () => rpc('reload'),
   }
 }
 

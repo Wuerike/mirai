@@ -16,7 +16,15 @@ async function start() {
     return new LineClient(socket, socket)
   } }])
   const streams = new Map()
-  ipcMain.handle('mirai:command', (_event, request) => api.request(request))
+  let sends = {}
+  ipcMain.handle('mirai:command', async (_event, request) => {
+    if (request.action === 'chat.send') {
+      if (sends.delay) await new Promise(resolve => setTimeout(resolve, sends.delay))
+      if (sends.fail) { sends.fail = false; throw Error('Conexão interrompida no ensaio') }
+      if (sends.repeat) await api.request(request)
+    }
+    return api.request(request)
+  })
   ipcMain.handle('mirai:subscribe', (_event, id, env, after) => {
     streams.set(id, api.subscribe(env, after, update => window.webContents.send(`mirai:stream:${id}`, update)))
   })
@@ -27,6 +35,7 @@ async function start() {
     try {
       let result
       if (action === 'eval') result = await window.webContents.executeJavaScript(value, true)
+      if (action === 'sends') sends = value
       if (action === 'type') await debug('Input.insertText', { text: value })
       if (action === 'key') {
         const code = value === 'Enter' ? 'Enter' : `Key${value.toUpperCase()}`

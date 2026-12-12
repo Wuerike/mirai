@@ -53,11 +53,13 @@ export function UserMessage({ event, turnId, markdown, target, running, readOnly
     if (result?.target) onOpen?.(result.target as Target)
   }
   const disabled = busy || running
-  return <div className="user-message">
+  return <div className="user-message" data-pending={event.payload.pending === true || undefined}>
     <div className={`user-bubble${folded ? ' folded' : ''}`} ref={bubble}><MessageImages attachments={event.payload.attachments} target={target}/>
       {mentionParts(text, mention => mention.includes('/')).map((part, index) => part.mention
         // biome-ignore lint/suspicious/noArrayIndexKey: the parts are the message's own order.
         ? <span key={index} className="mention" title={part.text}>{mentionName(part.text)}</span> : part.text)}</div>
+    {event.payload.pending === true && <small role="status">Enviando…</small>}
+    {typeof event.payload.failed === 'string' && <small role="alert">Falha ao enviar: {event.payload.failed}</small>}
     {folded && <button type="button" className="ghost-button user-unfold" onClick={() => setFolded(false)}>Mostrar mensagem inteira</button>}
     <div className="user-actions">
       {Number.isFinite(at) && <time dateTime={iso(at)}>{clock(at)}</time>}
