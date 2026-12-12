@@ -164,7 +164,7 @@ test('files.watch avisa criação, renomeação e exclusão', async t => {
   }
   writeFileSync(join(f.root, 'notas', 'a.md'), '')
   assert.deepEqual(await until(), ['notas'])
-  execFileSync('mv', [join(f.root, 'notas', 'a.md'), join(f.root, 'notas', 'b.md')])
+  renameSync(join(f.root, 'notas', 'a.md'), join(f.root, 'notas', 'b.md'))
   assert.deepEqual(await until(), ['notas'])
   rmSync(join(f.root, 'notas', 'b.md'))
   assert.deepEqual(await until(), ['notas'])

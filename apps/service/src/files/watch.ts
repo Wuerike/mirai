@@ -57,7 +57,12 @@ export async function watchFiles(store: Store, {target, payload}: Command, now =
     try {
       const {full} = await resolveInside(area, dir)
       if (!(await lstat(full)).isDirectory()) continue
-      const handle = watch(full, { persistent: false }, () => mark(dir))
+      const handle = watch(full, { persistent: false }, (event, name) => {
+        // Windows reports a directory timestamp change to its parent when a child is renamed.
+        // Refresh the watched directory itself. Its entry in the parent has the same name and type.
+        const child = name && (dir ? dir + '/' + name : name)
+        mark(event === 'change' && child && current.folders.has(child) ? child : dir)
+      })
       // A folder that disappears ends its watch; its parent's watch reports the removal.
       handle.on('error', () => { handle.close(); current.folders.delete(dir); mark(dir) })
       current.folders.set(dir, handle)
