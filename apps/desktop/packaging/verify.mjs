@@ -37,6 +37,15 @@ export async function verifyPackage(product,arch,version,nodeVersion) {
     assert.equal(run(['--version']),'v'+nodeVersion)
     assert.equal(run(['main.cjs','--version']),'mirai-service '+version)
     assert.match(execFileSync(cli,['--version'],{encoding:'utf8',timeout:30000}),/Claude Code/i)
+    assert.equal(run(['--input-type=module','-e',`
+      const {CopilotClient, RuntimeConnection} = await import('@github/copilot-sdk')
+      const client = new CopilotClient({connection:RuntimeConnection.forStdio({})})
+      try {
+        await client.start()
+        const status = await client.getAuthStatus()
+        if (typeof status.isAuthenticated === 'boolean') process.stdout.write('COPILOT-OK')
+      } finally { await client.forceStop() }
+    `]),'COPILOT-OK')
     assert.equal(run(['-e',`(async()=>{
       const sdk=await import('@anthropic-ai/claude-agent-sdk')
       if(typeof sdk.query!=='function') process.exit(1)
@@ -51,6 +60,6 @@ export async function verifyPackage(product,arch,version,nodeVersion) {
       const connection=await (await DuckDBInstance.create(':memory:')).connect()
       process.stdout.write(String((await connection.runAndReadAll('SELECT 40+2 AS n')).getRowsJS()[0][0]))
     })()`]),'42')
-    console.log('Executados Node, serviço, CLI Claude --version, PTY e DuckDB',arch)
+    console.log('Executados Node, serviço, CLI Claude --version, SDK Copilot, PTY e DuckDB',arch)
   }
 }
