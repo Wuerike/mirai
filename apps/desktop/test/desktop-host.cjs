@@ -37,6 +37,11 @@ async function start() {
   window.webContents.debugger.attach()
   const debug = (method, args) => window.webContents.debugger.sendCommand(method, args)
   process.on('message', async ({ id, action, value }) => {
+    if (action === 'quit') {
+      window.webContents.session.flushStorageData()
+      app.quit()
+      return
+    }
     try {
       let result
       if(action==='menu')result=Menu.getApplicationMenu().items.map(item=>({label:item.label,items:item.submenu.items.map(i=>i.label)}))

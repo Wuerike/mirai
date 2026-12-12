@@ -58,7 +58,7 @@ export async function desktop(t,agents='scripted',{locale='pt-BR'}={}) {
   await launch()
   const restart = async () => {
     const exited=once(host,'exit')
-    host.kill()
+    host.send({ action: 'quit' })
     await exited
     await launch()
   }
