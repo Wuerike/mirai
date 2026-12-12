@@ -3,8 +3,7 @@ import { type Chats, type ChatSession, textField } from '../sessions/delegate'
 import { archived } from '../lifecycle/archive'
 import { requestEdit, releaseAccess } from './writeAccess'
 import type { Store } from '../storage/database'
-import { pendingQuestion } from './questions'
-import { queued } from '../sessions/queue'
+import { pendingActions } from '../sessions/lifecycle'
 
 export interface AssignmentTree {id:string;name:string;path:string;projectId:string}
 export interface Assignment {id:string;session_id:string;goal:string;intent:'read'|'edit';state:string;trees:string}
@@ -70,9 +69,31 @@ export async function startAssignment(chats:Chats,req:Command) {
   return {target}
 }
 
-export function completeAssignment(chats:Chats,session:ChatSession) {
-  if(pendingQuestion(chats.store,session.conversation)) throw Error('Aguarde a resposta à pergunta pendente antes de entregar o resultado')
-  if(queued(chats.store,chats.target(session)).length) throw Error('Há mensagens na fila desta atribuição')
+export function finalAssignmentText(chats: Chats, session: ChatSession, turn: string) {
+  if (!session.delegation || assignment(chats.store, session.delegation)?.state !== 'active' ||
+      pendingActions(chats.store, session).length) return
+  // A later tool call or unfinished text means that this turn ended without a final answer.
+  const last = chats.store.sql.prepare(`SELECT payload FROM events WHERE kind='chat.item'
+    AND json_extract(target,'$.sessionId')=? AND json_extract(target,'$.turnId')=?
+    AND json_extract(payload,'$.parentId') IS NULL ORDER BY sequence DESC LIMIT 1`).get(session.id, turn)
+  if (!last) return
+  const item = JSON.parse(String(last.payload))
+  if (item.kind === 'text' && item.streaming === false && typeof item.text === 'string' && item.text.trim()) return item.text as string
+}
+
+export function deliverAssignment(chats: Chats, session: ChatSession, text: string, onComplete?:()=>void) {
+  const parent = chats.store.sql.prepare('SELECT * FROM chat_sessions WHERE id=? AND workspace=?').get(session.parent!, session.workspace) as unknown as ChatSession
+  if (!parent || parent.ended_at !== null || parent.role !== 'independent') throw Error('Destino do resultado inválido')
+  chats.deliveries.queue(chats.target(session), chats.target(parent), text, () => {
+    const reasons = pendingActions(chats.store, session)
+    if (reasons.length) throw Error(reasons.join(', '))
+    onComplete?.()
+    completeAssignment(chats, session)
+  })
+  void chats.deliveries.flush()
+}
+
+function completeAssignment(chats:Chats,session:ChatSession) {
   const updated=chats.store.sql.prepare("UPDATE assignments SET state='completed' WHERE id=? AND state<>'completed'").run(session.delegation!)
   if (updated.changes) {
     releaseAccess(chats,session)

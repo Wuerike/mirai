@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { accessModes, command, sessionAccessMode, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
 import { initAccess, fileTool, sessionFile, decideAccess, requiresMediatedTools } from '../delegations/writeAccess'
 import { askTool, forwardTool, pendingTool, questionsFor, initQuestions, recordQuestion, resolveQuestion, recordAnswer, pendingQuestion, forwardGuidance } from '../delegations/questions'
-import { assignment, assignmentTools, completeAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
+import { assignment, assignmentTools, finalAssignmentText, deliverAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
 import { Claude, type ClaudeTransport, type OpenOptions, type ProviderEvent } from '../providers/claude'
 import type { ChatItem } from '../providers/translate'
 import { Deliveries } from './delivery'
@@ -234,7 +234,7 @@ export class Chats {
       'The person enabled editing in this Mirai session. Use the Mirai workspace API mirai_file (write, read, list) with a relative path to create, update or inspect files in this activity. Mirai validates the destination and permission for each request.'
     // A branch has only mirai_file and the access instructions.
     const branch = session.role === 'branch'
-    const roleInstructions = branch ? '' : session.parent ? 'Use mirai_file to inspect the assigned directory and perform authorized file edits. Use this chat for the delegated task. If you need the person to decide, call mirai_ask and end the turn until answered. Once the task is complete, call mirai_result with the final result exactly once.' :
+    const roleInstructions = branch ? '' : session.parent ? 'Use mirai_file to inspect the assigned directory and perform authorized file edits. Use this chat for the delegated task. If you need the person to decide, call mirai_ask and end the turn until answered. End with the final result in your reply. Mirai delivers it to the assigning session. You may also deliver it explicitly with mirai_result.' :
         'Whenever asked to delegate, call mirai_delegate. End that turn after dispatch. A later turn brings the result back to this session.' + (hasPrevious ? ' Start from this conversation and workspace files. Only use mirai_history to consult earlier conversations after explicit permission. Never retrieve history through shell, provider storage, or another session.' : '')
     const connection = app.open(session.thread_id ?? undefined, branch ? [fileTool] : session.parent ? [finishTool,askTool,fileTool] : [fileTool,...assignmentTools,forwardTool,pendingTool,...(hasPrevious ? [historyTool] : [])],
       `${roleInstructions} ${accessInstructions}`.trim(), { ...session.model ? { model: session.model } : {}, ...options })
@@ -298,11 +298,17 @@ export class Chats {
     }
     if (event.kind === 'started') this.store.append(req, 'turn.started', { at: event.at, ...(event.initiator ? { initiator: event.initiator } : {}) })
     if (event.kind === 'completed') {
+      if (turnId && this.store.sql.prepare(`SELECT 1 FROM events WHERE kind='turn.completed' AND json_extract(target,'$.sessionId')=?
+        AND json_extract(target,'$.turnId')=? LIMIT 1`).get(session.id, turnId)) return
+      const final = event.status === 'completed' && session.role === 'additional' && turnId
+        ? finalAssignmentText(this, session, turnId) : undefined
       // The main agent's cards end with the turn; a subagent still running keeps its own until it ends.
       const running = new Set(this.runningTasks(session.id).map(row => String(JSON.parse(String(row.payload)).taskId)))
       this.requests.expire({ sessionId: session.id }, p => typeof p.agentId !== 'string' || !running.has(p.agentId))
       const { status, at, durationMs, usage, contextWindow, resetsAt, lastAssistantUuid, text } = event
-      this.store.append(req, 'turn.completed', { status, at, durationMs, usage, contextWindow, resetsAt, lastAssistantUuid, text })
+      const record = () => this.store.append(req, 'turn.completed', { status, at, durationMs, usage, contextWindow, resetsAt, lastAssistantUuid, text })
+      if (final) deliverAssignment(this, session, final, record)
+      else record()
       // A completed turn sends the next queued message; an interrupted or failed one holds the queue.
       if (status === 'completed') void this.drain(this.target(session)).catch(() => {})
       else pause(this.store, command('queue.pause', this.target(session)))
@@ -341,10 +347,8 @@ export class Chats {
     if (origin.role==='independent' && event.tool==='mirai_worktrees') return JSON.stringify(readyTrees(this,origin.workspace))
     if (origin.role === 'independent' && event.tool === 'mirai_history') return previousMessages(this,origin)
     if (origin.parent && event.tool === 'mirai_result') {
-      const parent = this.store.sql.prepare('SELECT * FROM chat_sessions WHERE id=? AND workspace=?').get(origin.parent, origin.workspace) as unknown as ChatSession
-      if (!parent || parent.ended_at!==null || parent.role !== 'independent' || Object.keys(args).some(k => k !== 'result')) throw Error('Destino do resultado inválido')
-      this.deliveries.queue(this.target(origin), this.target(parent), textField(args.result, 'Resultado'),()=>completeAssignment(this,origin))
-      void this.deliveries.flush()
+      if (Object.keys(args).some(k => k !== 'result')) throw Error('Destino do resultado inválido')
+      deliverAssignment(this, origin, textField(args.result, 'Resultado'))
       return 'Resultado registrado para a sessão de origem.'
     }
     if (origin.role !== 'independent' || event.tool !== 'mirai_delegate' || !event.callId ||

@@ -11,6 +11,11 @@ export function conversationBlockers(store:Store, session:ChatSession) {
     AND NOT EXISTS (SELECT 1 FROM events finish WHERE finish.kind='turn.completed'
       AND json_extract(finish.target,'$.sessionId')=json_extract(start.target,'$.sessionId')
       AND json_extract(finish.target,'$.turnId')=json_extract(start.target,'$.turnId')) LIMIT 1`).get(session.id)) reasons.push('turno em andamento')
+  return [...reasons, ...pendingActions(store, session)]
+}
+
+export function pendingActions(store: Store, session: ChatSession) {
+  const {sql}=store, reasons:string[]=[]
   const latest=(kind:string,idKey:string)=>sql.prepare(`SELECT payload FROM events WHERE sequence IN
     (SELECT MAX(sequence) FROM events WHERE kind=? AND json_extract(target,'$.sessionId')=? GROUP BY json_extract(payload,?))`)
     .all(kind,session.id,'$.'+idKey).map(row=>JSON.parse(String(row.payload)))

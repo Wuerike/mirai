@@ -434,3 +434,46 @@ test('MEM-01 link do README abre guia que documenta o ciclo completo da memória
   await call('memory.dismiss', other)
   assert.equal((await call('memory.read', other)).state, 'dismissed')
 })
+
+test('ASSIGN-02 resultado final sem pendências conclui atribuição e chega uma vez à origem', async t => {
+  const {call, chats, store, first, tool, db} = await fixture(t)
+  const child = (await call('assignment.start', first, {title:'Dizer oi', instruction:'Cumprimente a pessoa'})).target as Target
+  const app = await chats.connect(chats.session(child))
+  const threadId = chats.session(child).thread_id!
+  const turn = (turnId:string, text:string) => {
+    const at = Date.now()
+    app['emit']({kind:'started',threadId,turnId,at})
+    app['emit']({kind:'item',threadId,turnId,item:{kind:'text',itemId:turnId,text,streaming:false,at}})
+    return () => app['emit']({kind:'completed',threadId,turnId,status:'completed',durationMs:2,at})
+  }
+  const count = () => store.events(0).filter(e => e.kind === 'delivery.queued').length
+  await tool(child, 'mirai_ask', {question:'Qual idioma?'})
+  turn('question', 'Aguardando idioma')()
+  assert.equal(count(),0)
+  const q = store.events(0).find(e=>e.kind==='chat.question')!
+  await call('chat.answer',child,{text:'Português',requestId:q.payload.requestId})
+  const approval = command('test.approval',child)
+  store.append(approval,'chat.request',{kind:'approval',state:'pending',requestId:'approve-1'})
+  const gated = turn('approval', 'Aguardando autorização')
+  gated()
+  store.append(approval,'chat.request',{kind:'approval',state:'allowed',requestId:'approve-1'})
+  gated()
+  assert.equal(count(),0)
+  store.sql.prepare("INSERT INTO chat_queue VALUES('later',?,?,'queued-op','aguarde','[]',0,1,1)").run(child.sessionId!,child.conversationId!)
+  turn('queue','Aguardando a próxima instrução')()
+  await call('chat.queue.remove',child,{id:'later'})
+  assert.equal(count(),0)
+  const finish = turn('final','Oi! 👋')
+  finish();finish()
+  await tool(child,'mirai_result',{result:'Oi! 👋'})
+  await chats.deliveries.flush()
+  assert.equal(count(),1)
+  assert.equal(store.events(0).filter(e=>e.kind==='assignment.updated').at(-1)?.payload.state,'completed')
+  assert.deepEqual(store.events(0).filter(e=>e.kind==='chat.message' && e.payload.role==='result').map(e=>[e.target.sessionId,e.payload.text]),[[first.sessionId,'Oi! 👋']])
+  const fresh = new Store(db,env.environmentId)
+  try {
+    await recoverService(fresh)
+    assert.equal(fresh.events(0).filter(e=>e.kind==='delivery.delivered').length,1)
+    assert.equal(fresh.sql.prepare('SELECT state FROM chat_deliveries WHERE id=?').get(child.delegationId!)?.state,'delivered')
+  } finally {chatsFor(fresh).close();fresh.close()}
+})
