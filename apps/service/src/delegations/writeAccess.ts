@@ -21,7 +21,7 @@ function destinations(row:Assignment,session:ChatSession) {
 }
 
 /** Forks of a delegated conversation use its assignment's scope, never its result or question tools. */
-export function scopedAssignment(chats:Chats,session:ChatSession) {
+export function scopedAssignment(chats:Pick<Chats,'store'>,session:ChatSession) {
   if(session.delegation)return assignment(chats.store,session.delegation)
   if(session.role==='branch' && session.parent) {
     const row=chats.store.sql.prepare(`SELECT a.* FROM assignments a JOIN chat_sessions s ON s.id=a.session_id

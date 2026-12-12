@@ -221,10 +221,21 @@ test('diff de arquivo usa as duas versões e o diff de projeto exibe os blocos d
 })
 
 async function point(page,selector,dx=12,dy=8) {
-  return page.eval((s,x,y)=>{const box=document.querySelector(s).getBoundingClientRect();return [box.left+x,box.top+y]},selector,dx,dy)
+  return page.eval(async(s,x,y)=>{
+    let previous='',stable=0
+    for(let frame=0;frame<90;frame++){
+      await new Promise(resolve=>requestAnimationFrame(resolve))
+      const el=document.querySelector(s),box=el.getBoundingClientRect(),point=[box.left+x,box.top+y]
+      const current=point.join(',')
+      stable=current===previous?stable+1:0
+      previous=current
+      if(stable>=3 && (!el.matches('.patch-code') || el.contains(document.elementFromPoint(...point))))return point
+    }
+    throw Error('Ponto de leitura indisponível: '+s)
+  },selector,dx,dy)
 }
 
-test('linhas longas no diff de arquivo e no patch do projeto permitem ler e copiar o conteúdo integral',async t=>{
+async function longGitDiff(t) {
   const page=await desktop(t)
   const original='old'+ 'abcdefgh'.repeat(640)+'end'
   const modified='new'+ 'abcdefgh'.repeat(640)+'end'
@@ -235,13 +246,22 @@ test('linhas longas no diff de arquivo e no patch do projeto permitem ler e copi
   await showExplorer(page)
   await tab(page,'Alterações')
   await click(page,'.change-file[title="longo.txt"]')
+  await waitFor(page,()=>document.querySelector('.line-delete-selectable .view-line'))
+  await page.clickAt(...await point(page,'.line-delete-selectable .view-line'),2)
+  assert.equal(await page.eval(()=>getSelection().toString()),original)
   await click(page,'button[data-diff-mode="split"]')
   await waitFor(page,()=>document.querySelector('.side-by-side .line-insert'))
   for(const [side,body] of [['original',before],['modified',after]]){
     const pane='.editor.'+side
     await page.clickAt(...await point(page,pane+' .view-lines'))
     await page.selectAll()
-    assert.equal((await page.copiedText()).replaceAll('\r',''),body)
+    const copied=await page.eval(()=>{
+      // Monaco handles the current keyboard selection. This event's transfer is private to the renderer.
+      const transfer=new DataTransfer()
+      document.activeElement.dispatchEvent(new ClipboardEvent('copy',{clipboardData:transfer,bubbles:true,cancelable:true,composed:true}))
+      return transfer.getData('text/plain')
+    })
+    assert.equal(copied.replaceAll('\r',''),body)
   }
   const scrollPoint=await point(page,'.editor.modified',100,110)
   for(let i=0;i<50;i++)await page.wheel(...scrollPoint,0,600)
@@ -260,4 +280,123 @@ test('linhas longas no diff de arquivo e no patch do projeto permitem ler e copi
     await waitFor(page,s=>document.querySelector(s).scrollLeft>0,pane)
     assert.notEqual(...await page.eval(s=>['.added','.removed'].map(cls=>getComputedStyle(document.querySelector(s+' '+cls)).backgroundColor),layout))
   }
+}
+
+async function sendChat(page,text) {
+  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await page.eval(()=>document.querySelector('#chat-message').focus())
+  await page.type(text)
+  await page.key('Enter')
+}
+async function openEditCard(page) {
+  await waitFor(page,()=>document.querySelector('.turn-fold'))
+  if(await page.eval(()=>!!document.querySelector('.turn-fold[aria-expanded="false"]')))await click(page,'.turn-fold')
+  await click(page,'.tool-toggle')
+  await waitFor(page,()=>document.querySelector('.diff-card .patch-layout'))
+}
+async function codexDiff(t,markdownLink=false) {
+  const page=await desktop(t,'protocol')
+  const [{path,worktreeId}]=await seedProjects(page,['Api'],{'nota.txt':'uma\nantiga\núltima\n','segunda.txt':'antes\n'})
+  await waitFor(page,()=>document.querySelector('[aria-label="Agente da conversa"]'))
+  await page.eval(()=>{const el=document.querySelector('[aria-label="Agente da conversa"]');el.value='codex';el.dispatchEvent(new Event('change',{bubbles:true}))})
+  if(markdownLink)writeFileSync(join(page.dir,'activities','desktop-test','nota.txt'),'homônima da raiz\n')
+  await sendChat(page,'EDITAR '+worktreeId+(markdownLink?' LINK':''))
+  await waitFor(page,()=>document.querySelector('.assistant-author[data-provider="codex"]'))
+  assert.equal(readFileSync(join(path,'nota.txt'),'utf8'),'uma\nnova\núltima\n')
+  await openEditCard(page)
+  assert.equal(await page.eval(()=>document.querySelectorAll('.tool-row .tool-path').length),1)
+  return {page,path,worktreeId}
+}
+const pairFromPatch=()=>['.removed','.added'].map(kind=>[...document.querySelectorAll('.patch-layout '+kind+' .patch-code')].map(e=>e.textContent))
+const modeButton=mode=>`button[data-diff-mode="${mode}"]`
+test('DIFF-01 arquivo projeto e chat mostram as mesmas alterações nos dois modos',async t=>{
+  const {page}=await codexDiff(t)
+  for(const surface of ['cartão','arquivo','projeto']){
+    if(surface==='arquivo'){
+      await showExplorer(page)
+      await tab(page,'Alterações')
+      await click(page,'.change-file[title="nota.txt"]')
+    }
+    if(surface==='projeto')await click(page,'button[aria-label="Abrir diff do projeto Api"]')
+    for(const mode of ['unified','split']){
+      await click(page,modeButton(mode))
+      if(surface==='arquivo'){
+        await waitFor(page,mode=>{const e=document.querySelector('.monaco-diff-editor');return e && e.classList.contains('side-by-side')===(mode==='split') &&
+          e.innerText.includes('antiga') && e.innerText.includes('nova') && e.querySelector('.line-insert') && e.querySelector('.line-delete')},mode)
+        if(mode==='split')assert.deepEqual(await page.eval(()=>['original','modified'].map(s=>[...document.querySelectorAll('.editor.'+s+' .view-line')].slice(0,3).map(e=>e.textContent))),[['uma','antiga','última'],['uma','nova','última']])
+      }else{
+        await waitFor(page,mode=>document.querySelector('.patch-layout.'+mode),mode)
+        assert.deepEqual(await page.eval(pairFromPatch),[['antiga'],['nova']],surface+'/'+mode)
+        assert.equal(await page.eval(()=>document.querySelectorAll('.patch-pane').length),mode==='split'?2:1)
+      }
+    }
+  }
+})
+test('cartão abre o arquivo do checkout e link de Markdown preserva o homônimo da raiz',async t=>{
+  const {page,path}=await codexDiff(t,true)
+  await click(page,'.tool-row .tool-path')
+  await waitFor(page,path=>document.querySelector('.file-crumbs')?.title===path,join(path,'nota.txt'))
+  await waitFor(page,()=>document.querySelector('.code-editor .view-lines')?.innerText.includes('nova'))
+  await tab(page,'Sessão 1')
+  await click(page,'.chat-markdown a[href="nota.txt"]')
+  await waitFor(page,path=>document.querySelector('.file-crumbs')?.title===path,join(page.dir,'activities','desktop-test','nota.txt'))
+  await waitFor(page,()=>document.querySelector('.code-editor .view-lines')?.innerText.replaceAll('\u00a0',' ').includes('homônima da raiz'))
+})
+test('DIFF-02 próximo diff reutiliza o último modo salvo',async t=>{
+  const {page,path}=await codexDiff(t)
+  await click(page,modeButton('split'))
+  await showExplorer(page)
+  await tab(page,'Alterações')
+  await click(page,'button[aria-label="Abrir diff do projeto Api"]')
+  await waitFor(page,()=>document.querySelector('.patch-layout.split'))
+  await click(page,'.change-file[title="nota.txt"]')
+  await waitFor(page,()=>document.querySelector('.monaco-diff-editor.side-by-side .line-insert'))
+  await click(page,modeButton('unified'))
+  writeFileSync(join(path,'segunda.txt'),'agora\n')
+  await page.reload()
+  await showExplorer(page)
+  await tab(page,'Alterações')
+  await click(page,'.change-file[title="segunda.txt"]')
+  await waitFor(page,()=>document.querySelector('.monaco-diff-editor:not(.side-by-side)')?.innerText.includes('agora'))
+  assert.equal(await page.eval(()=>document.querySelector('[data-diff-mode=unified]').ariaPressed),'true')
+  await click(page,modeButton('split'))
+  await page.reload()
+  await waitFor(page,()=>document.querySelector('.monaco-diff-editor.side-by-side')?.innerText.includes('agora'))
+})
+
+test('DIFF-03 texto longo permite rolagem seleção integral e distinção de adições e remoções',async t=>{
+  await t.test('linhas longas no diff de arquivo e no patch do projeto permitem ler e copiar o conteúdo integral',longGitDiff)
+  await t.test('cartão virtualizado preserva trechos descontínuos, seleção e rolagem em cada disposição',async t=>{
+    const page=await desktop(t)
+    await sendChat(page,'Mostrar trechos')
+    await openEditCard(page)
+    for(const mode of ['split','unified']){
+      await click(page,modeButton(mode))
+      const layout='.diff-card .patch-layout.'+mode
+      await waitFor(page,s=>document.querySelector(s+' .patch-pane'),layout)
+      assert.deepEqual(await page.eval(s=>[...document.querySelectorAll(s+' .patch-column:first-child .patch-gap')].map(e=>e.textContent),layout),['2 linhas omitidas','45 linhas omitidas'])
+      const cells=await page.eval(s=>['.removed','.added'].map(k=>{const el=document.querySelector(s+' '+k);return [el.querySelector('.patch-number[data-number]').dataset.number,el.querySelector('.patch-code').textContent,getComputedStyle(el).backgroundColor]}),layout)
+      assert.deepEqual(cells.map(([number,body])=>[number,body]),[['3','antes'],['3','depois'+'ab'.repeat(1800)]])
+      assert.notEqual(cells[0][2],cells[1][2])
+      const pane=layout+' .patch-column:last-child .patch-pane'
+      await page.eval(s=>document.querySelector(s).scrollIntoView({block:'center'}),layout+' .added')
+      await page.clickAt(...await point(page,layout+' .added .patch-code'),2)
+      assert.equal(await page.eval(()=>getSelection().toString()),cells[1][1])
+      await page.wheel(...await point(page,pane),1400,0)
+      await waitFor(page,s=>document.querySelector(s).scrollLeft>0,pane)
+      await page.wheel(...await point(page,pane),0,2400)
+      await waitFor(page,s=>{const p=document.querySelector(s);return p.scrollTop+p.clientHeight>=p.scrollHeight-1},pane)
+      assert.ok(await page.eval(s=>{const p=document.querySelector(s),end=[...p.querySelectorAll('.patch-code')].at(-1);return end.textContent==='fim' && end.getBoundingClientRect().bottom<=p.getBoundingClientRect().bottom},pane))
+    }
+    assert.equal(await page.eval(()=>document.querySelectorAll('.diff-card .monaco-editor').length),0)
+    await sendChat(page,'Histórico longo')
+    await waitFor(page,()=>Number([...document.querySelectorAll('.timeline-row[data-index]')].at(-1)?.dataset.index)>75)
+    await page.eval(()=>{const el=document.querySelector('.history-scroll');el.scrollTop=el.scrollHeight})
+    await waitFor(page,()=>!document.querySelector('.diff-card'))
+    assert.ok(await page.eval(()=>document.querySelectorAll('.timeline-row').length<50))
+    await page.eval(()=>{document.querySelector('.history-scroll').scrollTop=0})
+    await waitFor(page,()=>document.querySelector('.diff-card .patch-layout.unified'))
+    await click(page,'.tool-toggle')
+    assert.equal(await page.eval(()=>document.querySelectorAll('.diff-card .patch-pane').length),0)
+  })
 })

@@ -130,20 +130,11 @@ p.chat-start { text-align: center; }
 .diff-count { flex: none; margin-left: auto; font: var(--fs-xs) var(--mono); font-variant-numeric: tabular-nums; }
 .diff-added { color: var(--added); }
 .diff-removed { color: var(--removed); }
-.diff-body { max-height: 18rem; overflow: auto; padding: 4px 0; font: var(--fs-xs)/1.5 var(--mono); }
-.diff-body.unified { max-height: none; }
-.diff-line { display: flex; min-width: max-content; padding-right: 10px; white-space: pre; }
-.diff-body.unified .diff-line { display: block; padding-left: 12px; }
+.diff-card-controls { display: flex; justify-content: flex-end; padding: 4px 8px; }
+.diff-card .patch-layout { border-width: 1px 0 0; border-radius: 0; }
+.diff-card .patch-pane { max-height: min(18rem,45vh); }
 .diff-mark { flex: none; width: 22px; color: var(--faint); text-align: center; user-select: none; }
-.diff-line.added { background: color-mix(in oklch, var(--added) 15%, transparent); }
-.diff-line.added .diff-mark { background: color-mix(in oklch, var(--added) 28%, transparent); color: var(--text); }
-.diff-line.removed { background: color-mix(in oklch, var(--removed) 16%, transparent); }
-.diff-line.removed .diff-mark { background: color-mix(in oklch, var(--removed) 30%, transparent); color: var(--text); }
-.diff-line.hunk { background: var(--accent-soft); color: var(--accent); }
-.diff-line.meta { color: var(--faint); }
 .diff-word { border-radius: 2px; }
-.diff-line.added .diff-word { background: color-mix(in oklch, var(--added) 35%, transparent); }
-.diff-line.removed .diff-word { background: color-mix(in oklch, var(--removed) 38%, transparent); }
 
 /* Folds, thinking and the working line */
 .fold-toggle { min-height: 26px; padding: 0; gap: 4px; justify-content: flex-start; border: 0; background: transparent; color: var(--faint); font-size: var(--fs-md); font-variant-numeric: tabular-nums; text-align: left; }

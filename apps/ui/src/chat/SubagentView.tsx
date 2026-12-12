@@ -25,7 +25,7 @@ export function SubagentView({ tab, events, session, open, archived }: {
   const now = useNow(running)
   const { toolCalls } = useContext(SessionDefaultsContext)
   const markdown: MarkdownActions = { languages: [], runCommand: async () => {},
-    onFile: async href => open(await window.mirai!.command(command('files.resolveLink', tab.target, { href })) as WorkspaceTab) }
+    onFile: async (href,worktreeId) => open(await window.mirai!.command(command('files.resolveLink', worktreeId ? {...tab.target,worktreeId} : tab.target, { href })) as WorkspaceTab) }
   return <section className="conversation-body subagent-view" aria-label="Subagente">
     <header className="subagent-head">
       <h2><Icon name="tasks"/>{task?.description ?? tab.name}</h2>

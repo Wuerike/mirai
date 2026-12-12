@@ -23,7 +23,16 @@ Claude.prototype.send = async function(threadId, {text}) {
   const event = (kind, data) => this.emit({ kind, turnId, threadId, at: Date.now(), ...data })
   const tool = (name, args) => event('tool', { tool:name, args, requestId:randomUUID(), callId:randomUUID() })
   setTimeout(() => {
-    if (text === 'Delegue um cumprimento' || text === 'Delegue e aguarde o idioma') {
+    if (text === 'Mostrar trechos') {
+      event('started',{})
+      event('item',{item:{kind:'tool',itemId:randomUUID(),name:'Edit',state:'completed',at:Date.now(),input:{file_path:'nota.txt'},
+        patch:[{oldStart:3,newStart:3,lines:['-antes','+depois'+'ab'.repeat(1800)]},
+          {oldStart:49,newStart:49,lines:[...Array.from({length:60},(_,n)=>' contexto '+n),' fim']}]}})
+      event('completed',{status:'completed',durationMs:1})
+    } else if(text==='Histórico longo'){
+      event('started',{})
+      for(let i=0;i<80;i++)event('item',{item:{kind:'text',itemId:randomUUID(),text:'Parágrafo '+i,streaming:false,at:Date.now()}})
+    } else if (text === 'Delegue um cumprimento' || text === 'Delegue e aguarde o idioma') {
       tool('mirai_delegate', { title:'Dizer oi', instruction:text === 'Delegue um cumprimento' ? 'Diga oi.' : 'Pergunte o idioma.', intent:'read' })
     } else if (text === 'Diga oi.' || text === 'Português') {
       event('started', {})

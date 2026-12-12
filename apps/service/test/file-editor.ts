@@ -164,3 +164,19 @@ test('DIFF-04 patch parcial preserva os intervalos omitidos nos dois modos', () 
   assert.ok(rows.some(r=>r.kind==='gap' && r.text==='Intervalo omitido'))
   assert.ok(rows.filter(r=>r.kind==='line').every(r=>r.cells.every(c=>c?.oldNumber===undefined && c?.newNumber===undefined)))
 })
+
+test('DIFF-01 escrita completa no cartão preserva edição esparsa e mudança só na quebra final',()=>{
+  const original=Array.from({length:4000},(_,n)=>'linha '+n).join('\n')+'\n'
+  const modified=original.replace('linha 20\n','mudança 20\n').replace('linha 3900\n','mudança 3900\n')
+  const card=toolDiff({name:'mirai_file',before:original,input:{operation:'write',path:'notas',content:modified}})!
+  assert.deepEqual([card.added,card.removed],[2,2])
+  for(const mode of ['unified','split'] as const){
+    const rows=projectPatch(card.blocks,mode)
+    assert.deepEqual(rows.flatMap(r=>r.kind==='gap'?[r.text]:[]),['17 linhas omitidas','3873 linhas omitidas','96 linhas omitidas'])
+    const cells=rows.flatMap(r=>r.kind==='line'?r.cells:[]).filter(c=>c?.kind==='+')
+    assert.deepEqual(cells.map(c=>[c?.newNumber,c?.text]),[[21,'mudança 20'],[3901,'mudança 3900']])
+  }
+  const eol=toolDiff({name:'Write',before:'nota',input:{content:'nota\n'}})!
+  const lines=projectPatch(eol.blocks,'unified').flatMap(r=>r.kind==='line'?r.cells:[])
+  assert.deepEqual(lines.map(c=>[c?.kind,c?.text,!!c?.noNewline]),[['-','nota',true],['+','nota',false]])
+})

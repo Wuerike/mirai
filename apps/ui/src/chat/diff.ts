@@ -1,11 +1,12 @@
-import { toolPath, type ToolItem } from './labels'
+import { diffLines, structuredPatch } from 'diff'
+import { isMiraiFile, toolPath, type ToolItem } from './labels'
 
 /** `words`: on a removed line paired with an added one, its pieces and whether each changed. */
 export interface DiffLine { kind: '+' | '-' | ' '; text: string; noNewline?: boolean; words?: { text: string; changed: boolean }[] }
 /** `replaced`: a whole file written over one whose content is not known, so nothing can be shown as removed. */
-export interface ToolDiff { blocks: PatchBlock[]; path: string; added: number; removed: number; lines: DiffLine[]; replaced?: boolean }
+export interface ToolDiff { blocks: PatchBlock[]; path: string; added: number; removed: number; replaced?: boolean }
 
-const editTools = ['Edit', 'MultiEdit', 'Write', 'mcp__mirai__mirai_file']
+const editTools = ['Edit', 'MultiEdit', 'Write']
 export type DiffMode = 'unified' | 'split'
 interface Hunk { kind: 'hunk'; oldStart?: number; newStart?: number; lines: DiffLine[] }
 type Note = { kind: 'meta'; text: string } | { kind: 'gap'; text: string }
@@ -17,6 +18,7 @@ const record = (value: unknown) => (typeof value === 'object' && value !== null 
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
 const split = (value: string) => (value ? value.replace(/\n$/, '').split('\n') : [])
 const position = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : undefined
+const gap = (count: number): Note => ({kind:'gap',text:count === 1 ? '1 linha omitida' : `${count} linhas omitidas`})
 const patchLine = (line: string): DiffLine => ({ kind: line[0] as DiffLine['kind'], text: line.slice(1) })
 
 /** Git uses the previous line number as the anchor of an empty range. */
@@ -28,9 +30,14 @@ function fromPatch(patch: unknown): Hunk[] | undefined {
   if (!Array.isArray(patch) || !patch.length) return undefined
   return patch.map(raw => {
     const h = record(raw)
-    const lines = (Array.isArray(h.lines) ? h.lines : []).map(text).filter(line => /^[-+ ]/.test(line)).map(patchLine)
-    return {kind:'hunk', oldStart:rangeStart(position(h.oldStart), lines.every(l=>l.kind==='+')),
-      newStart:rangeStart(position(h.newStart), lines.every(l=>l.kind==='-')), lines:pairWords(lines)}
+    const lines: DiffLine[] = []
+    for (const raw of Array.isArray(h.lines) ? h.lines : []) {
+      const line=text(raw)
+      if (/^[-+ ]/.test(line)) lines.push(patchLine(line))
+      else if (line.startsWith('\\ ') && lines.length) lines[lines.length-1].noNewline=true
+    }
+    // structuredPatch already stores the next line on an empty side; only textual Git headers use an anchor.
+    return {kind:'hunk', oldStart:position(h.oldStart), newStart:position(h.newStart), lines:pairWords(lines)}
   })
 }
 
@@ -77,7 +84,7 @@ export function projectPatch(blocks: PatchBlock[], mode: DiffMode): PatchRow[] {
     let old = block.oldStart, next = block.newStart
     const omitted = old !== undefined && oldEnd !== undefined ? old - oldEnd :
       next !== undefined && newEnd !== undefined ? next - newEnd : undefined
-    if (omitted !== undefined && omitted > 0) rows.push({kind:'gap',text:omitted === 1 ? '1 linha omitida' : `${omitted} linhas omitidas`})
+    if (omitted !== undefined && omitted > 0) rows.push(gap(omitted))
     else if (previous && omitted === undefined) rows.push({kind:'gap',text:'Intervalo omitido'})
     const removed: DiffCell[] = [], added: DiffCell[] = []
     const flush = () => {
@@ -105,24 +112,6 @@ export function projectPatch(blocks: PatchBlock[], mode: DiffMode): PatchRow[] {
 /** Whether mirai_file answered that the write replaced an existing file. */
 function replacedFile(output: unknown) {
   try { return record(JSON.parse(text(output))).replaced === true } catch { return false }
-}
-
-/** Line diff by longest common subsequence. */
-function lineDiff(before: string, after: string): DiffLine[] {
-  const a = split(before), b = split(after)
-  // ponytail: quadratic table; past 4 million cells it shows the old text removed and the new added.
-  if (a.length * b.length > 4_000_000) return [...a.map(t => ({ kind: '-' as const, text: t })), ...b.map(t => ({ kind: '+' as const, text: t }))]
-  const table = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1))
-  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--)
-    table[i][j] = a[i] === b[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1])
-  const lines: DiffLine[] = []
-  let i = 0, j = 0
-  while (i < a.length || j < b.length) {
-    if (i < a.length && j < b.length && a[i] === b[j]) { lines.push({ kind: ' ', text: a[i] }); i++; j++ }
-    else if (i < a.length && (j === b.length || table[i + 1][j] >= table[i][j + 1])) lines.push({ kind: '-', text: a[i++] })
-    else lines.push({ kind: '+', text: b[j++] })
-  }
-  return lines
 }
 
 const tokens = (line: string) => line.match(/\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu) ?? []
@@ -172,18 +161,41 @@ function pairWords(lines: DiffLine[]): DiffLine[] {
   return out
 }
 
-/** What an edit tool changed: Claude's patch when it sent one, otherwise derived from the call's arguments. */
+export function hasToolDiff(item:Pick<ToolItem,'name'|'input'>) {
+  return editTools.includes(item.name) || (isMiraiFile(item.name) && record(item.input).operation==='write')
+}
+
+function partialEdit(input:unknown):Hunk {
+  const {old_string,new_string}=record(input)
+  const changes=diffLines(text(old_string),text(new_string))
+  const lines=changes.flatMap(change=>split(change.value).map(t=>({
+    kind:change.added?'+' as const:change.removed?'-' as const:' ' as const,text:t,
+  })))
+  return {kind:'hunk',lines:pairWords(lines)}
+}
+
+/** Prefer the provider's patch. Compute a bounded-context patch when both file versions are known. */
 export function toolDiff(item: Pick<ToolItem, 'name' | 'input' | 'patch' | 'before' | 'output'>): ToolDiff | undefined {
-  if (!editTools.includes(item.name)) return undefined
+  if (!hasToolDiff(item)) return undefined
   const input = record(item.input)
-  if (item.name === 'mcp__mirai__mirai_file' && input.operation !== 'write') return undefined
-  const edit = (value: unknown): Hunk => ({kind:'hunk', lines:pairWords(lineDiff(text(record(value).old_string), text(record(value).new_string)))})
-  const blocks = fromPatch(item.patch) ?? (item.name === 'Edit' ? [edit(input)] :
-    item.name === 'MultiEdit' ? (Array.isArray(input.edits) ? input.edits.map(edit) : []) :
-    [{kind:'hunk' as const, oldStart:1, newStart:1, lines:item.before !== undefined
-      ? pairWords(lineDiff(item.before,text(input.content))) : split(text(input.content)).map(t=>({kind:'+' as const,text:t}))}])
-  const lines = blocks.flatMap(h=>h.lines)
-  const replaced = !item.patch && item.before === undefined && item.name === 'mcp__mirai__mirai_file' && replacedFile(item.output)
-  return { path: toolPath(item) ?? '', blocks, lines, added: lines.filter(l => l.kind === '+').length, removed: lines.filter(l => l.kind === '-').length,
-    ...(replaced ? { replaced } : {}) }
+  let trailing=0
+  let hunks=fromPatch(item.patch)
+  if (!hunks) {
+    if(item.name==='Edit') hunks=[partialEdit(input)]
+    else if(item.name==='MultiEdit') hunks=Array.isArray(input.edits)?input.edits.map(partialEdit):[]
+    else {
+      const content=text(input.content)
+      const patch=structuredPatch('','',item.before??'',content,undefined,undefined,{context:3})
+      const last=patch.hunks.at(-1)
+      if(last)trailing=split(content).length-(last.newStart-1+last.newLines)
+      hunks=fromPatch(patch.hunks)??[]
+    }
+  }
+  const lines=hunks.flatMap(h=>h.lines)
+  const replaced = !item.patch && item.before === undefined && (item.name==='Write' || (isMiraiFile(item.name) && replacedFile(item.output)))
+  const blocks:PatchBlock[]=hunks[0] && hunks[0].oldStart===undefined && hunks[0].newStart===undefined ?
+    [{kind:'meta',text:'Trecho sem posição informada'},...hunks] : hunks
+  if(trailing>0)blocks.push(gap(trailing))
+  return {path:toolPath(item)??'', blocks, added:lines.filter(l=>l.kind==='+').length, removed:lines.filter(l=>l.kind==='-').length,
+    ...(replaced ? {replaced} : {})}
 }

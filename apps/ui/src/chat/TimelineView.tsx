@@ -14,7 +14,7 @@ import { UserMessage } from './UserMessage'
 import { clock } from '../ui/format'
 
 export interface MarkdownActions {
-  languages: string[]; runCommand: (content: string, intent: 'review' | 'execute') => Promise<void>; onFile: (href: string) => Promise<void>
+  languages: string[]; runCommand: (content: string, intent: 'review' | 'execute') => Promise<void>; onFile: (href: string, worktreeId?:string) => Promise<void>
 }
 
 /** Where the person left each conversation, kept while the window lives. */
@@ -28,7 +28,7 @@ function TurnEnd({ row }: { row: Extract<Row, { kind: 'turnEnd' }> }) {
   return <div className="turn-end failed" role="alert"><strong>Falha no turno</strong>{row.text && <pre className="tool-pre">{row.text}</pre>}</div>
 }
 
-interface RowContext { cwd: string; target: Target; markdown: MarkdownActions; toggle: (key: string) => void; readOnly?: boolean
+interface RowContext { expanded:ReadonlySet<string>; cwd: string; target: Target; markdown: MarkdownActions; toggle: (key: string) => void; readOnly?: boolean
   running?: boolean; onOpen?: (target: Target) => void }
 
 function renderRow(row: Row, context: RowContext): ReactNode {
@@ -38,7 +38,7 @@ function renderRow(row: Row, context: RowContext): ReactNode {
     case 'text': return <><small className="assistant-author" data-provider={row.item.provider??'claude'}>{providerNames[row.item.provider??'claude']}</small><Markdown text={row.item.text} streaming={row.item.streaming} {...markdown}/></>
     case 'thinking': return <Thinking item={row.item} live={row.live}/>
     case 'tool': return row.subagent ? <SubagentRow row={{ ...row, subagent: row.subagent }} cwd={cwd} toggle={toggle} render={member => renderRow(member, context)}/>
-      : <ToolRow item={row.item} cwd={cwd} target={target} onFile={markdown.onFile}/>
+      : <ToolRow open={context.expanded.has(row.key)} toggle={()=>toggle(row.key)} item={row.item} cwd={cwd} target={target} onFile={markdown.onFile}/>
     case 'orphan': return <OrphanRow item={row.item} target={target}/>
     case 'receipt': return <Receipt event={row.event} cwd={cwd}/>
     case 'group': return <WorkGroup row={row} toggle={toggle} render={member => renderRow(member, context)}/>
@@ -67,7 +67,7 @@ export function PastTimeline({ events, cwd, target, toolCalls = 'collapsed', mar
 }) {
   const [expanded, toggle] = useExpanded()
   const rows = useMemo(() => project(events, toolCalls, expanded), [events, toolCalls, expanded])
-  return <div className="past-timeline">{rows.map(row => <div key={row.key} className={`timeline-row ${row.kind}`}>{renderRow(row, { cwd, target, markdown, toggle, readOnly: true })}</div>)}</div>
+  return <div className="past-timeline">{rows.map(row => <div key={row.key} className={`timeline-row ${row.kind}`}>{renderRow(row, { cwd, target, markdown, toggle, expanded, readOnly: true })}</div>)}</div>
 }
 
 /** The conversation as a virtualized list that follows its end while the person is within 48 px of it. */
@@ -131,7 +131,7 @@ export function Timeline({ conversation, events, cwd, target, toolCalls = 'colla
           return <div key={item.key} data-index={item.index} ref={virtualizer.measureElement} className={`timeline-row ${row.kind}`}
             style={{ transform: `translateY(${item.start}px)` }}>
             {row.key === fresh && <div className="new-divider"><span>Novo</span></div>}
-            {renderRow(row, { cwd, target, markdown, toggle, readOnly, running, onOpen })}
+            {renderRow(row, { cwd, target, markdown, toggle, expanded, readOnly, running, onOpen })}
           </div>
         })}
       </div> : empty}

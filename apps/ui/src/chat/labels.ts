@@ -22,6 +22,8 @@ function field(input: unknown, key: string): string | undefined {
   return typeof value === 'string' ? value : undefined
 }
 
+export const isMiraiFile = (name:string) => name==='mirai_file' || name==='mcp__mirai__mirai_file'
+
 function category({ name, input }: Pick<ToolItem, 'name' | 'input'>): Category {
   if (name === 'Read') return 'read'
   if (name === 'Grep' || name === 'Glob') return 'search'
@@ -30,7 +32,7 @@ function category({ name, input }: Pick<ToolItem, 'name' | 'input'>): Category {
   if (name === 'WebFetch') return 'open'
   if (name === 'WebSearch') return 'web'
   if (name === 'Task' || name === 'Agent') return 'delegate'
-  if (name === 'mcp__mirai__mirai_file') return field(input, 'operation') === 'write' ? 'edit' : 'read'
+  if (isMiraiFile(name)) return field(input, 'operation') === 'write' ? 'edit' : 'read'
   return 'other'
 }
 

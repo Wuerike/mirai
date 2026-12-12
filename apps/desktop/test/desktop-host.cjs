@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, clipboard } = require('electron')
+const { app, BrowserWindow, ipcMain } = require('electron')
 const { resolve, join } = require('node:path')
 const { writeFile } = require('node:fs/promises')
 const { Gateway, windowOptions } = require('../src/gateway.ts')
@@ -58,11 +58,6 @@ async function start() {
         const key={key:'a',code:'KeyA',windowsVirtualKeyCode:65,modifiers:process.platform==='darwin'?4:2}
         await debug('Input.dispatchKeyEvent',{...key,type:'rawKeyDown'})
         await debug('Input.dispatchKeyEvent',{...key,type:'keyUp'})
-      }
-      if (action === 'copiedText') {
-        window.webContents.copy()
-        await new Promise(resolve=>setTimeout(resolve,70))
-        result=await clipboard.readText()
       }
       if (action === 'capture') await writeFile(value, (await window.webContents.capturePage()).toPNG())
       if (action === 'reload') {

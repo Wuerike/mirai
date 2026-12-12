@@ -60,7 +60,7 @@ export async function desktop(t,agents='scripted') {
   return {
     scope, dir, evaluate: source => rpc('eval', source), eval: (fn, ...args) => rpc('eval', `(${fn.toString()})(...${JSON.stringify(args)})`),
     wheel: (x,y,deltaX,deltaY) => rpc('pointer',{type:'mouseWheel',x,y,deltaX,deltaY}),
-    clickAt: (x,y,count=1) => rpc('clickAt',{x,y,count}), selectAll: () => rpc('selectAll'), copiedText: () => rpc('copiedText'),
+    clickAt: (x,y,count=1) => rpc('clickAt',{x,y,count}), selectAll: () => rpc('selectAll'),
     resize: size => rpc('resize',size), capture: path => rpc('capture', path), sends: options => rpc('sends', options), type: text => rpc('type', text), key: key => rpc('key', key), reload: () => rpc('reload'),
   }
 }

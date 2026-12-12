@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { command, type Target } from '@mirai/contracts'
 import { Icon } from '../../Icon'
 import { ansiSpans } from '../ansi'
 import type { ToolDiff } from '../diff'
+import { ModePicker, useDiffMode } from '../../diff/Mode'
+import { PatchView } from '../../diff/PatchView'
 import type { ToolItem } from '../labels'
 import type { OrphanItem } from '../timeline'
 import { errorText } from '../../ui/useAction'
@@ -38,29 +40,27 @@ export function CommandOutput({ item, target }: { item: ToolItem | OrphanItem; t
   </>
 }
 
-/** A paired line with the words that changed on a stronger background; each piece is keyed by where it starts. */
-function words(pieces: NonNullable<ToolDiff['lines'][number]['words']>) {
-  let at = 0
-  return pieces.map(w => {
-    const start = at
-    at += w.text.length
-    return w.changed ? <span key={start} className="diff-word">{w.text}</span> : w.text
-  })
-}
-
 /** The lines an edit added and removed, under the file name and "+N −M". */
-export function DiffCard({ diff, verb, name }: { diff: ToolDiff; verb: string; name: string }) {
-  let before = 0, after = 0
+export function DiffCard({ item, verb, name }: { item: ToolItem; verb: string; name: string }) {
+  const mode=useDiffMode()
+  const [diff,setDiff]=useState<ToolDiff>()
+  const [failed,setFailed]=useState(false)
+  useEffect(()=>{
+    const worker=new Worker(new URL('../diff.worker.ts',import.meta.url),{type:'module'})
+    setFailed(false)
+    setDiff(undefined)
+    worker.onmessage=({data}:{data:ToolDiff})=>{setDiff(data);worker.terminate()}
+    worker.onerror=()=>{setFailed(true);worker.terminate()}
+    worker.postMessage(item)
+    return ()=>worker.terminate()
+  },[item])
+  if(failed)return <p role="alert">Não foi possível calcular o diff.</p>
+  if(!diff)return <p role="status">Carregando diff…</p>
   return <div className="diff-card">
     <div className="diff-head"><Icon name="edit"/><span>{verb}</span><strong title={diff.path}>{name}</strong>
       <span className="diff-count">{diff.replaced ? <>conteúdo novo <span className="diff-added">+{diff.added}</span></>
         : <><span className="diff-added">+{diff.added}</span> <span className="diff-removed">−{diff.removed}</span></>}</span></div>
-    <div className="diff-body">{diff.lines.map(line => {
-      // Old and new line counters key each line.
-      if (line.kind !== '+') before++
-      if (line.kind !== '-') after++
-      return <div key={`${before}:${after}`} className={`diff-line${line.kind === '+' ? ' added' : line.kind === '-' ? ' removed' : ''}`}>
-        <span className="diff-mark">{line.kind}</span><span>{line.words ? words(line.words) : line.text || ' '}</span></div>
-    })}</div>
+    {diff.blocks.length ? <><div className="diff-card-controls"><ModePicker mode={mode}/></div>
+      <PatchView blocks={diff.blocks} mode={mode}/></> : <p className="tool-note">Nenhuma alteração de texto.</p>}
   </div>
 }

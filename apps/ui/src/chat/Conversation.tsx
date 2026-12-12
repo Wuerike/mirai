@@ -66,7 +66,7 @@ export function Conversation({ session, connected, archived, previous, open, oth
   },[session.target.environmentId,connected,archived,available])
   const markdown:MarkdownActions={languages,
     runCommand: async (content,intent)=>open(await createTerminal(session.target,false,{command:content,intent})),
-    onFile: async href=>open(await window.mirai!.command(command('files.resolveLink',session.target,{href})) as WorkspaceTab)}
+    onFile: async (href,worktreeId)=>open(await window.mirai!.command(command('files.resolveLink',worktreeId ? {...session.target,worktreeId} : session.target,{href})) as WorkspaceTab)}
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const { toolCalls } = useContext(SessionDefaultsContext)

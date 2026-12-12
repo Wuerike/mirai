@@ -396,9 +396,19 @@ export class Chats {
       // The person may have changed the mode since the process opened.
       const origin = { ...session, accessMode: this.accessMode(session.id) }
       const owner=session.role==='branch' && session.parent ? {...target,sessionId:session.parent} : target
-      const result=session.parent ? this.serial(owner,()=>this.tool(origin,event),'tool') : this.tool(origin,event)
-      void result.then(result => app.toolResult(id, result, true),
-        error => app.toolResult(id, (error as Error).message, false)).catch(() => {})
+      // Claude streams native tool items. The other protocols deliver the file invocation and wait for our result.
+      const mediatedWrite = (session.provider ?? 'claude')!=='claude' && event.tool==='mirai_file' && event.args.operation==='write'
+      const item = mediatedWrite ? {kind:'tool' as const,itemId:JSON.stringify([session.id,turnId,event.callId]),
+        name:event.tool,input:event.args,at:Date.now()} : undefined
+      if(item)this.recordItem(session,req,{...item,state:'running'})
+      const call=item ? {...event,callId:item.itemId} : event
+      const result=session.parent ? this.serial(owner,()=>this.tool(origin,call),'tool') : this.tool(origin,call)
+      const finish=(output:string,success:boolean)=>{
+        try {
+          if(item)this.recordItem(session,req,{...item,state:success?'completed':'failed',output})
+        } finally { app.toolResult(id,output,success) }
+      }
+      void result.then(output=>finish(output,true),error=>finish((error as Error).message,false)).catch(()=>{})
     }
   }
 

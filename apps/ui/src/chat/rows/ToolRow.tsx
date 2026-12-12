@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import type { Target } from '@mirai/contracts'
 import { Icon } from '../../Icon'
-import { relativePath, toolLabel, toolPath, type ToolItem } from '../labels'
+import { isMiraiFile, relativePath, toolLabel, toolPath, type ToolItem } from '../labels'
 import type { OrphanItem } from '../timeline'
-import { toolDiff } from '../diff'
+import { hasToolDiff } from '../diff'
 import { CommandOutput, DiffCard } from './Detail'
 
 const badges: Partial<Record<ToolItem['state'], string>> = { interrupted: 'Interrompido', unfinished: 'Sem conclusão' }
@@ -16,12 +16,12 @@ function input(item: ToolItem, cwd: string) {
 }
 
 /** One tool call: icon, verb and target; expands to its input and output. */
-export function ToolRow({ item, cwd, target, onFile }: { item: ToolItem; cwd: string; target: Target; onFile: (href: string) => Promise<void> }) {
-  const [open, setOpen] = useState(false)
+export function ToolRow({ item, cwd, target, onFile, open, toggle }: { open:boolean;toggle:()=>void;item: ToolItem; cwd: string; target: Target; onFile: (href: string, worktreeId?:string) => Promise<void> }) {
   const [failure, setFailure] = useState('')
   const label = toolLabel(item, cwd), path = toolPath(item), badge = badges[item.state]
-  const diff = open ? toolDiff(item) : undefined
-  const toggle = () => setOpen(!open)
+  const checkout=isMiraiFile(item.name) && item.input && typeof item.input==='object' && 'worktreeId' in item.input
+    && typeof item.input.worktreeId==='string' ? item.input.worktreeId : undefined
+  const diff = open && item.state==='completed' && hasToolDiff(item)
   return <div className={`tool-row${item.state === 'running' ? ' running' : ''}${label.failed ? ' failed' : ''}`}>
     <div className="tool-line">
       <button type="button" className="tool-toggle" aria-expanded={open} onClick={toggle}>
@@ -29,14 +29,14 @@ export function ToolRow({ item, cwd, target, onFile }: { item: ToolItem; cwd: st
         {!path && label.target && <span className="tool-target">{label.target}</span>}
       </button>
       {path && <button type="button" className="tool-target tool-path" title={path}
-        onClick={() => { setFailure(''); void onFile(encodeURIComponent(path)).catch(() => setFailure(`Arquivo indisponível: ${label.target}`)) }}>{label.target}</button>}
+        onClick={() => { setFailure(''); void onFile(encodeURIComponent(path),checkout).catch(() => setFailure(`Arquivo indisponível: ${label.target}`)) }}>{label.target}</button>}
       {label.failed && <span className="tool-failed"><Icon name="x"/>{item.exitCode ? `código ${item.exitCode}` : ''}</span>}
       {badge && <span className="tool-badge">{badge}</span>}
       <button type="button" className="tool-chevron" tabIndex={-1} aria-hidden="true" onClick={toggle}><Icon name="chevronRight"/></button>
     </div>
     {failure && <p role="alert">{failure}</p>}
     {open && <div className="tool-detail">
-      {diff ? <DiffCard diff={diff} verb={label.verb} name={label.target}/> : <pre className="tool-pre">{input(item, cwd)}</pre>}
+      {diff ? <DiffCard item={item} verb={label.verb} name={label.target}/> : <pre className="tool-pre">{input(item, cwd)}</pre>}
       {(!diff || label.failed) && <CommandOutput item={item} target={target}/>}
     </div>}
   </div>

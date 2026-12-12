@@ -18,11 +18,18 @@ function scriptedClaude():ClaudeTransport{
       for await(const msg of source){
         yield msg
         const server=opts.mcpServers!.mirai as unknown as {instance:{_registeredTools:{mirai_file:{handler:(args:unknown,meta:unknown)=>Promise<{content:{text:string}[];isError:boolean}>}}}}
+        const calls:{id:string;args:unknown;output:string}[]=[]
         const text=await answer(msg.message.content,async(args:unknown)=>{
-          const r=await server.instance._registeredTools.mirai_file.handler(args,{_meta:{}})
+          const callId=randomUUID()
+          const r=await server.instance._registeredTools.mirai_file.handler(args,{_meta:{'claudecode/toolUseId':callId}})
+          calls.push({id:callId,args,output:r.content[0].text})
           if(r.isError)throw Error(r.content[0].text)
           return r.content[0].text
         })
+        for(const call of calls){
+          yield {type:'assistant',session_id:id,uuid:randomUUID(),message:{id:randomUUID(),content:[{type:'tool_use',id:call.id,name:'mcp__mirai__mirai_file',input:call.args}]}}
+          yield {type:'user',session_id:id,uuid:randomUUID(),message:{role:'user',content:[{type:'tool_result',tool_use_id:call.id,content:call.output}]}}
+        }
         yield {type:'assistant',session_id:id,uuid:randomUUID(),message:{id:randomUUID(),content:[{type:'text',text}]}}
         yield {type:'result',session_id:id,uuid:randomUUID(),subtype:'success',is_error:false,usage:{input_tokens:1,output_tokens:1},modelUsage:{},duration_ms:1}
       }
