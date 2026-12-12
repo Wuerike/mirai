@@ -24,8 +24,12 @@ comandos e turnos em andamento antes de confirmar.
 
 ## Criar a primeira atividade
 
-1. Instale o Git na máquina onde ficam os seus repositórios. Autentique o
-   Claude Code quando quiser usar o chat.
+O Mirai abre em inglês. Para acompanhar os nomes deste guia, selecione
+**Português (Brasil)** em **Settings → Sessions → Language**.
+
+1. Instale o Git na máquina onde ficam seus repositórios. Para usar o chat,
+   autentique o agente escolhido no ambiente que executará a sessão. O Mirai
+   aceita Claude Code, Codex, OpenCode e GitHub Copilot.
 2. Abra **Projetos** no rodapé da barra lateral e cadastre o caminho de um clone Git que já
    existe na máquina. Você também pode criar uma atividade sem repositórios.
 3. Em **Nova atividade**, escolha o ambiente, dê um nome à tarefa e selecione
@@ -49,8 +53,13 @@ e até quando o resumo fica disponível, veja [Memória da atividade no arquivam
 
 ## Conversar com o agente
 
-O chat mostra ao vivo o que o Claude Code faz: o texto da resposta, o
-raciocínio e cada ferramenta, como "Lendo README.md" ou "Executando npm".
+Escolha o agente no seletor da conversa antes do primeiro envio. Para continuar
+com outro agente entre turnos, use o mesmo seletor, revise ou edite o texto
+da passagem e clique em **Confirmar troca**. O destino recebe o texto
+confirmado. O histórico dos dois agentes continua na aba, com a autoria de
+cada resposta. Em **Configurações → Sessões**, você escolhe o agente padrão.
+
+O chat exibe a resposta e a atividade que o provedor informa durante o turno.
 Clique numa linha para ver o comando, a saída ou o diff. Quando o turno
 termina, o trabalho recolhe atrás de "Trabalhou por …" e a resposta fica
 visível. O trabalho de um subagente aparece recuado sob a linha "Delegando".
@@ -62,7 +71,8 @@ visível. O trabalho de um subagente aparece recuado sob a linha "Delegando".
   projetos dela, ou arraste arquivos e pastas do explorador para qualquer
   ponto do chat.
 - **Delegar**: peça a uma sessão independente que delegue uma tarefa. Você pode
-  responder na sessão delegada. O resultado volta à sessão que pediu a tarefa.
+  abrir a sessão filha pela origem e responder ali às perguntas pendentes.
+  A entrega final volta à origem, onde você pode consultar o resultado.
 - **Encerrar e retomar**: fechar a aba mantém a conversa na barra esquerda.
   Ao lado do nome da sessão, use o lápis para renomear ou o quadrado para encerrar. Resolva primeiro
   as pendências indicadas. Use `/resume` em outro chat da atividade para retomar

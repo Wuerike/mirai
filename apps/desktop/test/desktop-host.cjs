@@ -39,6 +39,10 @@ async function start() {
   window.webContents.debugger.attach()
   const debug = (method, args) => window.webContents.debugger.sendCommand(method, args)
   process.on('message', async ({ id, action, value }) => {
+    if (action === 'quit') {
+      app.quit()
+      return
+    }
     try {
       let result
       if(action==='menuShortcuts')result=Menu.getApplicationMenu().items.flatMap(section=>section.submenu.items.filter(item=>item.role).map(item=>({role:item.role,accelerator:item.accelerator,registered:item.registerAccelerator})))
