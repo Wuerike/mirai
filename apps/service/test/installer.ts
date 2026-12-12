@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -16,7 +16,8 @@ function installerFixture(t:import('node:test').TestContext) {
   mkdirSync(bin)
   mkdirSync(data);chmodSync(data,0o777)
   copyFileSync(process.execPath,join(dir,'node'))
-  writeFileSync(join(runtime,'node'),`#!/bin/sh\nexec "${dir}/node" "$@"\n`,{mode:0o755})
+  copyFileSync('apps/service/test/fixtures/probe-trace.cjs',join(dir,'observe.cjs'))
+  writeFileSync(join(runtime,'node'),`#!/bin/sh\nMIRAI_TEST_PROBE_TRACE="${data}/trace" exec "${dir}/node" --require "${dir}/observe.cjs" "$@"\n`,{mode:0o755})
   writeFileSync(join(product,'chrome-sandbox'),'')
   buildSync({entryPoints:['apps/service/src/workspaces/prepare-root.ts'],outfile:join(resources,'service/prepare-root.cjs'),bundle:true,platform:'node'})
   execFileSync('sh',['apps/desktop/packaging/installers/linux.sh',product,dir,'0.0.1'])
@@ -38,13 +39,18 @@ exec /init /mnt/c/Windows/System32/wsl.exe wsl.exe -d "$WSL_DISTRO_NAME" -u root
     return execFileSync(join(unpack,'DEBIAN/postinst'),['configure'],{encoding:'utf8',stdio:['ignore','pipe','pipe'],
       env:{...process.env,PATH:bin+':'+process.env.PATH,DPKG_ROOT:unpack,MIRAI_SERVICE_USER:account,MIRAI_WORKSPACE_ROOT:path}})
   }
-  return {data,root,prepare,asAccount,uid:Number(execFileSync('id',['-u',account],{encoding:'utf8'}))}
+  return {data,root,prepare,asAccount,trace:()=>readFileSync(join(data,'trace'),'utf8').trim().split('\n').map(line=>JSON.parse(line)),uid:Number(execFileSync('id',['-u',account],{encoding:'utf8'}))}
 }
 
 if(process.platform==='linux'){
   test('ACCESS-01 instalação cria relê e remove arquivo como a conta do serviço',t=>{
-    const {root,prepare,uid,asAccount}=installerFixture(t)
+    const {root,prepare,uid,asAccount,trace}=installerFixture(t)
     assert.ok(prepare().includes(`uid ${uid}`))
+    const steps=trace()
+    assert.deepEqual(steps.map(step=>step.operation),['create','write','read','remove'])
+    assert.ok(steps.every(step=>step.uid===uid && step.path===steps[0].path))
+    assert.match(steps[1].value,/^[a-f0-9-]{36}$/)
+    assert.equal(steps[2].value,steps[1].value)
     assert.equal(statSync(root).uid,uid)
     assert.equal(statSync(root).mode & 0o777,0o700)
     assert.equal(asAccount(['ls','-A',root]).toString(),'')

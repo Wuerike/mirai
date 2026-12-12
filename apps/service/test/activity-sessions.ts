@@ -8,9 +8,11 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { command, tabKey, type AccessMode, type Data, type Event as MiraiEvent, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { projectSessions } from '../../ui/src/navigation'
@@ -22,7 +24,8 @@ import type { ProviderEvent, ProviderRegistry } from '../src/providers/provider'
 import { Claude } from '../src/providers/claude'
 import { initRestore } from '../src/sessions/restore'
 import { Store } from '../src/storage/database'
-import { recoverService } from '../src/server'
+import { recoverService, serve } from '../src/server'
+import { discover, LineClient } from '../src/client'
 
 const env={environmentId:'test'}
 async function fixture(t:TestContext,{offline=false,accessMode='workspace-write',providers}:{offline?:boolean;accessMode?:AccessMode;providers?:ProviderRegistry}={}) {
@@ -510,22 +513,39 @@ test('ASSIGN-02 resultado final sem pendências conclui atribuição e chega uma
 })
 
 test('ACCESS-02 primeira abertura via npm e mudança de raiz verificam o diretório efetivo',async t=>{
-  const {dir,store,call}=await fixture(t)
-  const root=join(dir,'primeira-abertura')
-  process.env.MIRAI_WORKSPACE_ROOT=root
-  await recoverService(store)
-  assert.deepEqual(store.events(0).filter(e=>e.kind==='workspace.access').at(-1)?.payload,{path:root,writable:true})
+  const {dir}=await fixture(t)
+  const dataDir=join(dir,'service-startup')
+  async function startup(root:string){
+    process.env.MIRAI_WORKSPACE_ROOT=root
+    const stop=await serve(env.environmentId,dataDir)
+    assert.ok(stop)
+    try {
+      const socket=await discover(dataDir)
+      assert.ok(socket)
+      const client=new LineClient(socket,socket)
+      try {
+        const result=await client.request(command('events.read',env))
+        const access=(result.events as MiraiEvent[]).filter(event=>event.kind==='workspace.access').at(-1)
+        assert.ok(access)
+        return access.payload
+      } finally {client.close()}
+    } finally {await stop()}
+  }
+  const first=join(dir,'primeira-abertura')
+  assert.deepEqual(await startup(first),{path:first,writable:true})
   const denied=join(dir,'nao-e-pasta')
   writeFileSync(denied,'original')
-  process.env.MIRAI_WORKSPACE_ROOT=denied
-  await assert.rejects(call('workspace.verifyAccess',env),(e:Error)=>e.message.includes(denied) && /EEXIST|ENOTDIR/.test(e.message))
+  const failed=await startup(denied)
+  assert.equal(failed.path,denied)
+  assert.equal(failed.writable,false)
+  assert.match(String(failed.error),/EEXIST|ENOTDIR/)
   assert.equal(readFileSync(denied,'utf8'),'original')
-  process.env.MIRAI_WORKSPACE_ROOT=join(dir,'segunda-raiz')
-  assert.deepEqual(await call('workspace.verifyAccess',env),{path:process.env.MIRAI_WORKSPACE_ROOT,writable:true})
+  const next=join(dir,'segunda-raiz')
+  assert.deepEqual(await startup(next),{path:next,writable:true})
 })
 
 test('ACCESS-03 atividade e checkout só aparecem graváveis após prova no destino',async t=>{
-  const {scope,path,call,checkout,store}=await fixture(t)
+  const {scope,path,call,checkout,store,dir}=await fixture(t)
   assert.deepEqual(await call('workspace.verifyAccess',scope),{path,writable:true})
   const {tree,cwd}=checkout()
   const project=store.sql.prepare('SELECT project_id FROM worktrees WHERE id=?').get(tree)!
@@ -536,6 +556,51 @@ test('ACCESS-03 atividade e checkout só aparecem graváveis após prova no dest
   assert.equal(readFileSync(cwd,'utf8'),'preservar')
   rmSync(cwd);mkdirSync(cwd)
   assert.deepEqual(await call('workspace.verifyAccess',target),{path:cwd,writable:true})
+
+  // Reject only the exclusive probe in newly published destinations. Git, the reservation
+  // marker and the root probe still use the filesystem normally.
+  const activityPath=join(process.env.MIRAI_WORKSPACE_ROOT!,'bloqueada')
+  const attempts:string[]=[]
+  const realOpen=fs.openSync
+  const hook=t.mock.method(fs,'openSync',((file,flags,mode)=>{
+    if(typeof file==='string' && flags==='wx' && basename(file).startsWith('.mirai-write-')){
+      const parent=dirname(file)
+      if(parent===activityPath || dirname(parent)===join(path,'worktrees')){
+        attempts.push(parent)
+        throw Object.assign(Error('EACCES: teste de escrita recusado'),{code:'EACCES'})
+      }
+    }
+    return realOpen(file,flags,mode)
+  }) as typeof fs.openSync)
+  syncBuiltinESMExports()
+  try {
+    await assert.rejects(call('workspace.create',env,{title:'Bloqueada',selection:[]}),
+      (error:Error)=>error.message.includes(activityPath)&&error.message.includes('EACCES'))
+    assert.deepEqual(attempts,[activityPath])
+    assert.equal(store.sql.prepare('SELECT ready FROM workspaces WHERE path=?').get(activityPath)?.ready,0)
+    const list=await call('workspace.list',env)
+    assert.ok(!(list.workspaces as Data[]).some(row=>row.path===activityPath))
+
+    const clone=join(dir,'Revisao')
+    mkdirSync(clone)
+    const git=(...args:string[])=>execFileSync('git',['-C',clone,...args],{stdio:'pipe'})
+    git('init','-b','main')
+    git('-c','user.email=test@example.org','-c','user.name=Teste','commit','--allow-empty','-m','base')
+    git('remote','add','origin',clone)
+    const project=await call('project.save',env,{path:clone,reference:'main'})
+    await call('workspace.addProjects',scope,{selection:[{projectId:project.id,reference:'main'}]})
+    let failed:Data|undefined
+    for(let tries=0;tries<150&&!failed;tries++){
+      const result=await call('workspace.projects',scope)
+      failed=(result.projects as Data[]).find(row=>row.projectId===project.id&&row.state==='Falhou')
+      if(!failed)await new Promise(resolve=>setTimeout(resolve,25))
+    }
+    assert.ok(failed)
+    assert.equal(attempts.length,2)
+    assert.equal(failed.path,attempts[1])
+    assert.ok(String(failed.error).includes(attempts[1])&&String(failed.error).includes('EACCES'))
+    assert.ok(!store.events(0).some(event=>event.target.projectId===project.id&&event.kind==='worktree.updated'&&event.payload.state==='Pronta'))
+  } finally {hook.mock.restore();syncBuiltinESMExports()}
 })
 
 if(process.platform!=='win32' && process.getuid?.()!==0) test('checkout existente sem escrita falha na recuperação e fica pronto após nova tentativa',async t=>{
