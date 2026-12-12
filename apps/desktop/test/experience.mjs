@@ -225,6 +225,9 @@ async function openChild(page) {
 
 test('ASSIGN-01 atribuição cria filha vinculada acessível pela origem', async t => {
   const page = await delegationPage(t, 'Delegue um cumprimento')
+  await page.resize([782,542])
+  await waitFor(page,()=>document.querySelector('.title-suggestion p')?.getBoundingClientRect().width>=150
+    && document.querySelector('.history-scroll')?.getBoundingClientRect().height>=40)
   await openChild(page)
   await waitFor(page, () => document.querySelector('.assignment-goal')?.textContent === 'Diga oi.')
   await waitFor(page, () => document.querySelector('.assignment-summary')?.textContent.includes('Concluída'))
@@ -259,6 +262,12 @@ test('ASSIGN-04 impedimento aparece uma vez com acesso à sua resolução', asyn
   await page.eval(() => document.querySelector('.session-end-issue button').click())
   await waitFor(page, () => document.activeElement?.getAttribute('aria-label') === 'Resposta')
   assert.equal(await page.eval(() => !!document.querySelector('.session-end-issue')),false)
+  await page.resize([782,542])
+  await waitFor(page,()=>{
+    const card=document.querySelector('.pending-dock .request-card')?.getBoundingClientRect()
+    const answer=document.querySelector('.pending-dock textarea')?.getBoundingClientRect()
+    return card && answer && card.right-answer.right>=10 && answer.left-card.left>=10
+  })
   await page.type('Português')
   await page.eval(() => document.querySelector('.pending-dock .request-actions button').click())
   await waitFor(page, () => document.querySelector('.assignment-summary')?.textContent.includes('Concluída'))

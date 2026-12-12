@@ -48,7 +48,7 @@ export function TitleSuggestion({session, connected}: {session:Session; connecte
   const {busy, error, run} = useAction()
   const decide = (decision: 'accept' | 'edit' | 'dismiss') => run(() =>
     window.mirai!.command(command('session.decideTitle', session.target, {suggestion, decision, title})))
-  return <section className="notice chat-notice" aria-label={t("Sugestão de título")}>
+  return <section className="notice chat-notice title-suggestion" aria-label={t("Sugestão de título")}>
     {editing ? <form className="dialog-actions" onSubmit={e => { e.preventDefault(); void decide('edit') }}>
       <label>{t("Nome da sessão")} <input value={title} onChange={e=>setTitle(e.target.value)} required /></label>
       <button type="submit" disabled={busy || !connected || !title.trim()}>{t("Salvar")}</button>
