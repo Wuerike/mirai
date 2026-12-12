@@ -1,8 +1,9 @@
 import { t } from '../settings/text'
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
-import { accessModes, type AccessMode, command, isRecord } from '@mirai/contracts'
+import { accessModes, type AccessMode, type ProviderName, command, isRecord } from '@mirai/contracts'
 import { sending, sendFailed } from './pending'
 import { Icon } from '../Icon'
+import { Handoff } from './Handoff'
 import type { Session } from '../navigation'
 import { addImages, DraftImages, encodeImages, type DraftImage } from './Attachments'
 import { useComposerMenus } from './ComposerMenus'
@@ -121,7 +122,11 @@ function ModePicker({ session, limit, disabled }: { session: Session; limit?: Ac
  * The message field: Enter sends, Shift+Enter breaks the line, the draft survives per conversation.
  * While a turn runs and the field is empty, "Parar" takes the place of "Enviar".
  */
-export function Composer({ session, limit, connected, available, onResume }: { session: Session; limit?: AccessMode; connected: boolean; available: boolean; onResume:()=>void }) {
+export function Composer({ session, limit, connected, available, failed, onResume }: { session: Session; limit?: AccessMode; connected: boolean; available: boolean; failed: boolean; onResume:()=>void }) {
+  const [choosingAgent, setChoosingAgent] = useState(false)
+  const selection = useRef<Promise<boolean> | null>(null)
+  const waitingToSend = useRef(false)
+  const canSend = connected && available && !failed
   const conversation = session.target.conversationId ?? session.key
   // The draft keeps mentions short; `mentions` holds their full paths, and the stored draft is the full text.
   const mentions = useRef<Mentions>(new Map())
@@ -221,10 +226,22 @@ export function Composer({ session, limit, connected, available, onResume }: { s
     setImages(images.filter(i => i !== image)); setRefused([])
   }
 
+  async function chooseInitialAgent(provider: ProviderName) {
+    if (provider === (session.provider ?? 'claude') || selection.current) return
+    setChoosingAgent(true); setError('')
+    selection.current = window.mirai!.command(command('session.selectProvider', session.target, { provider }))
+      .then(() => true, err => { setError(errorText(err)); return false })
+    try { await selection.current } finally { selection.current = null; setChoosingAgent(false) }
+  }
   async function send(event?: FormEvent) {
     event?.preventDefault()
     if(resume && connected){setDraft('');onResume();return}
-    if ((!text && !images.length) || !connected || !available) return
+    if ((!text && !images.length) || !canSend) return
+    if (selection.current) {
+      if (waitingToSend.current) return
+      waitingToSend.current = true
+      try { if (!await selection.current) return } finally { waitingToSend.current = false }
+    }
     const sent = images
     setError(''); setRefused([]); setDraft(''); setImages([])
     const request = command('chat.send', session.target, { text: expand(draft, mentions.current) })
@@ -268,12 +285,13 @@ export function Composer({ session, limit, connected, available, onResume }: { s
     {session.status && !session.running && <span className="composer-status" role="status">{session.status}</span>}
     {error && <p className="composer-error" role="alert">{error}</p>}
     <div className="composer-bar">
-      <ModelPicker session={session} disabled={!connected}/>
-      <ModePicker session={session} limit={limit} disabled={!connected || !available}/>
+      <Handoff session={session} connected={connected && available} choosingAgent={choosingAgent} onInitialChoice={chooseInitialAgent}/>
+      <ModelPicker session={session} disabled={!connected || choosingAgent}/>
+      <ModePicker session={session} limit={limit} disabled={!canSend}/>
       {session.context && <ContextRing context={session.context}/>}
       {stopping ? <button type="button" className="composer-stop" aria-label={t("Parar")} title={t("Parar")} disabled={!connected} onClick={() => void stop()}><span/></button>
         : <button type="submit" className="composer-send" aria-label={t("Enviar")} title={t("Enviar")}
-           disabled={!connected || (!available && !resume) || (!text && !images.length)}><Icon name="send"/></button>}
+           disabled={!connected || (!canSend && !resume) || (!text && !images.length)}><Icon name="send"/></button>}
     </div>
   </form>
 }

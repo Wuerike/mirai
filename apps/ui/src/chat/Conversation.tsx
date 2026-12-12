@@ -1,5 +1,4 @@
 import { t } from '../settings/text'
-import {Handoff} from './Handoff'
 import {providerNames} from '@mirai/contracts'
 import {createTerminal} from '../worktrees/Terminals'
 import { modeLabels } from '../sessions/AccessModePicker'
@@ -94,10 +93,6 @@ export function Conversation({ session, connected, archived, previous, open, oth
       <p>{t("O agente ainda não lê as conversas anteriores desta sessão.")}</p>
     </Notice>}
     {!archived && session.titleSuggestion && <TitleSuggestion key={session.key} session={session} connected={connected}/>}
-    {!archived && !session.events.some(e=>e.kind==='chat.message'||e.kind==='turn.started') && <label>{t("Agente")} <select aria-label={t("Agente da conversa")} value={session.provider??'claude'} disabled={!connected||busy}
-      onChange={async e=>{setBusy(true);setError('');try{await window.mirai!.command(command('session.selectProvider',session.target,{provider:e.target.value}))}catch(err){setError(errorText(err))}finally{setBusy(false)}}}>
-      {Object.entries(providerNames).map(([id,name])=><option value={id} key={id}>{name}</option>)}</select></label>}
-    {!archived && session.events.some(e=>e.kind==='chat.message'||e.kind==='turn.started') && <Handoff session={session} connected={connected&&available}/>}
     <Timeline conversation={session.target.conversationId ?? session.key} events={messages} cwd={cwd} target={session.target} markdown={markdown} readOnly={archived} toolCalls={toolCalls}
       running={session.running} onOpen={available ? target=>open({kind:'session',target}) : undefined}
       empty={!failure && (archived ? <p className="chat-start">{t("Nenhuma mensagem nesta conversa.")}</p> : <ChatStart/>)}/>
@@ -111,7 +106,7 @@ export function Conversation({ session, connected, archived, previous, open, oth
       <SubagentStrip session={session} open={task=>{ const tab=subagentTab(task); if(tab) open(tab) }}/>
       <QueueCards session={session} connected={connected}/>
       <PendingDock session={session}/>
-      <Composer session={session} limit={limit} connected={connected} available={available && !failure} onResume={()=>setResuming(true)}/>
+      <Composer session={session} limit={limit} connected={connected} available={available} failed={!!failure} onResume={()=>setResuming(true)}/>
       {resuming && <ResumeSession sessions={otherSessions} close={()=>setResuming(false)} open={target=>open({kind:'session',target})}/>}
     </>}
     {archived && <p className="composer-mode archived-mode"><Icon name="shield"/><output aria-label={t("Modo de acesso da sessão")}>{modeLabels[session.accessMode]}</output></p>}

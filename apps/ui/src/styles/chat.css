@@ -302,7 +302,7 @@ p.chat-start { text-align: center; }
 .composer-marks mark, .user-bubble .mention { border-radius: var(--r-sm); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent-line); color: var(--accent); }
 .composer-status { color: var(--faint); font-size: var(--fs-xs); }
 .composer-error { color: var(--danger); font-size: var(--fs-xs); }
-.composer-bar { display: flex; align-items: center; gap: 6px; min-height: var(--h-lg); color: var(--faint); font-size: var(--fs-xs); }
+.composer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: var(--h-lg); color: var(--faint); font-size: var(--fs-xs); }
 .model-picker { display: inline-flex; align-items: center; gap: 6px; }
 .composer-mode { display: inline-flex; align-items: center; gap: 5px; margin-right: auto; }
 .composer-mode .icon { width: 14px; height: 14px; }
@@ -337,7 +337,8 @@ p.chat-start { text-align: center; }
 .composer-stop:not(:disabled):hover { background: color-mix(in oklch, var(--danger) 85%, var(--text)); }
 .composer-stop > span { width: 10px; height: 10px; border-radius: 2px; background: var(--rail); }
 
-.chat-agent-switch { display:flex; align-items:center; flex-wrap:wrap; gap:.6rem; padding:.25rem .75rem; }
+.chat-agent-switch { display:flex; align-items:center; flex-wrap:wrap; gap:6px; min-width:0; }
+.chat-agent-switch select { field-sizing:content; width:auto; max-width:100%; color:var(--text); }
 .chat-agent-switch > span { font-size:.85em; }
 .handoff-dialog { width:min(38rem,calc(100% - 2rem)); }
 .handoff-dialog label:has(textarea) { display:grid; gap:.4rem; }

@@ -405,6 +405,53 @@ async function transport(page){
   return (await readFile(join(page.dir,'agent-transport.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(line))
 }
 
+async function chooseInitialAgent(page, name) {
+  await waitFor(page, () => document.querySelector('[aria-label="Agente da conversa"]'))
+  await page.eval(name => {
+    const select = document.querySelector('[aria-label="Agente da conversa"]')
+    select.value = name
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  }, name)
+  await waitFor(page, name => {
+    const select = document.querySelector('[aria-label="Agente da conversa"]')
+    return select?.value === name && !select.disabled
+  }, name)
+}
+
+test('REV CHAT-01 controle do agente conserva o lugar junto ao modelo e acesso após o primeiro envio', async t => {
+  const page = await desktop(t)
+  await chooseInitialAgent(page, 'opencode')
+  const order = () => page.eval(() => {
+    const bar = document.querySelector('.composer-bar')
+    return [...bar.querySelectorAll('select, .model-picker > button:first-child')].map(el => el.tagName==='SELECT' ? el.value : el.textContent)
+  })
+  const before = await order()
+  assert.equal(before[0], 'opencode')
+  assert.equal(before.length, 3)
+  await message(page, 'AUTOR teste')
+  await waitFor(page, () => document.querySelector('.assistant-author')?.dataset.provider==='opencode')
+  assert.deepEqual(await order(), before)
+  if (process.env.MIRAI_REVIEW_CAPTURES) await page.capture(join(process.env.MIRAI_REVIEW_CAPTURES,'compositor.png'))
+})
+
+test('REV CHAT-02 primeiro prompt chega ao agente escolhido na sessão vazia', async t => {
+  const page = await desktop(t)
+  await chooseInitialAgent(page, 'opencode')
+  assert.equal(await page.eval(() => !!document.querySelector('dialog')), false)
+  await message(page, 'AUTOR primeiro destino')
+  await waitFor(page, () => document.querySelector('.assistant-author')?.dataset.provider==='opencode')
+  assert.deepEqual((await transport(page)).filter(row => row.action==='send').map(row => [row.agent,row.text]), [['opencode','AUTOR primeiro destino']])
+})
+
+test('REV CHAT-03 conversa iniciada identifica a troca como ação que exige revisão', async t => {
+  const page = await handoffPage(t)
+  const label = await page.eval(() => document.querySelector('.composer-bar select option[value=opencode]')?.textContent)
+  assert.match(label ?? '', /revisar.*OpenCode|OpenCode.*revisar/i)
+  await preview(page, 'opencode')
+  assert.equal(await page.eval(() => document.querySelector('dialog h2').textContent), 'Claude Code → OpenCode')
+  assert.deepEqual((await transport(page)).filter(row => row.agent==='opencode' && row.action==='send'), [])
+})
+
 test('SESSION-01 troca mantém aba atividade sessão e histórico após reabrir',async t=>{
   const page=await handoffPage(t)
   await newTab(page,'Nova sessão')

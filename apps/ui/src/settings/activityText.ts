@@ -89,6 +89,7 @@ export const activityText = {
   "A passagem aguarda confirmação do agente.": "The handoff is awaiting confirmation from the agent.",
   "A conversa mudou. Confira a prévia atualizada.": "The conversation changed. Review the updated preview.",
   "O histórico do destino ainda não confirmou a entrega.": "The destination history has not confirmed delivery yet.",
+  "Trocar para {0} e revisar…": "Switch to {0} and review…",
   "Trocar agente": "Switch agent",
   "Troca indisponível ·": "Switch unavailable ·",
   "Conferir entrega": "Review delivery",

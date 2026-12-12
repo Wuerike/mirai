@@ -1,5 +1,6 @@
 import { t } from '../settings/text'
 import {useState} from 'react'
+import {createPortal} from 'react-dom'
 import {ApplicationError,command,providerNames,type ProviderName} from '@mirai/contracts'
 import type {Session} from '../navigation'
 import {Dialog} from '../ui/Dialog'
@@ -8,7 +9,7 @@ import {errorText} from '../ui/useAction'
 interface Preview {id:string;source:ProviderName;destination:ProviderName;resume:boolean;text:string;manual:boolean;reason?:string;
   messages:{sequence:number;role:string;text:string}[]}
 
-export function Handoff({session,connected}:{session:Session;connected:boolean}){
+export function Handoff({session,connected,choosingAgent,onInitialChoice}:{session:Session;connected:boolean;choosingAgent:boolean;onInitialChoice:(provider:ProviderName)=>Promise<void>}){
   const [review,setReview]=useState<Preview>(),[text,setText]=useState(''),[error,setError]=useState('')
   const [busy,setBusy]=useState(false),[failedResume,setFailedResume]=useState(false)
   const [selected,setSelected]=useState<number[]>([])
@@ -51,15 +52,19 @@ export function Handoff({session,connected}:{session:Session;connected:boolean})
       if(result.state==='uncertain')setError(t("O histórico do destino ainda não confirmou a entrega."))}
     catch(e){setError(errorText(e))}finally{setBusy(false)}
   }
+  const started=session.events.some(event=>event.kind==='chat.message'||event.kind==='turn.started')
   return <div className="chat-agent-switch">
-    <label>{t("Agente")} <select aria-label={t("Trocar agente")} value={provider} disabled={!connected||busy||!!blocked}
-      onChange={e=>void preview(e.target.value as ProviderName)}>
-      {Object.entries(providerNames).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
+    <select className="composer-chip" aria-label={started?t("Trocar agente"):t("Agente da conversa")}
+      value={provider} disabled={!connected||busy||choosingAgent||!!blocked} onChange={e=>void (started?preview:onInitialChoice)(e.target.value as ProviderName)}>
+      {Object.entries(providerNames).map(([id,label])=><option key={id} value={id}>
+        {started && id!==provider?t("Trocar para {0} e revisar…",label):label}
+      </option>)}
+    </select>
     {blocked&&<span role="status">{t("Troca indisponível ·")} {blocked}</span>}
     {uncertain&&<button type="button" disabled={!connected||busy} onClick={()=>void reconcile()}>{t("Conferir entrega")}</button>}
     {busy&&!review&&<span role="status">{t("Consultando o agente…")}</span>}
     {!review&&error&&<span role="alert">{error}</span>}
-    {review&&<Dialog label={t("Passagem de contexto")} onClose={()=>void cancel()} className="handoff-dialog">
+    {review&&createPortal(<Dialog label={t("Passagem de contexto")} onClose={()=>void cancel()} className="handoff-dialog">
       <h2>{providerNames[review.source]} → {providerNames[review.destination]}</h2>
       <p>{review.resume?t("Retomar conversa existente"):t("Abrir nova conversa")}</p>
       {review.manual&&<p>{t("Escreva a passagem ou selecione mensagens desta conversa.")}</p>}
@@ -74,6 +79,6 @@ export function Handoff({session,connected}:{session:Session;connected:boolean})
       <div className="dialog-actions"><button type="button" disabled={busy} onClick={()=>void cancel()}>{t("Cancelar")}</button>
         {failedResume?<button type="button" className="primary" disabled={busy} onClick={()=>void preview(review.destination,review.id)}>{t("Revisar nova conversa")}</button>:
           <button type="button" className="primary" disabled={busy||!text.trim()||!!blocked} onClick={()=>void submit()}>{t("Confirmar troca")}</button>}</div>
-    </Dialog>}
+    </Dialog>,document.body)}
   </div>
 }
