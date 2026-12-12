@@ -76,7 +76,8 @@ export class Claude implements ChatProvider {
       `A pessoa negou a aprovação da ferramenta ${tool}${input.file_path ? ' em '+input.file_path : ''}${answer.message ? ': '+answer.message : '.'}`}
   }
 
-  async open(id?:string, definitions:Data[]=[], instructions?:string, {resumeAt,fork,model}:OpenOptions={}) {
+  async open(id?:string, definitions:Data[]=[], instructions?:string, {resumeAt,fork,model,summary}:OpenOptions={}) {
+    if(summary)this.permissions=undefined
     const sdk=await import('@anthropic-ai/claude-agent-sdk')
     this.sdk ??= sdk
     const {createSdkMcpServer,tool}=sdk
@@ -105,7 +106,7 @@ export class Claude implements ChatProvider {
     const canUseTool:CanUseTool=(name,input,options)=>this.card(name,input,options)
     this.process=this.sdk.query({prompt:this.stream as AsyncIterable<SDKUserMessage>,options:{
       cwd:environment.cwd(this.cwd),...(resume ? {resume,...(fork ? {forkSession:true,sessionId:this.thread} : {}),...(resumeAt ? {resumeSessionAt:resumeAt} : {})} : {sessionId:this.thread}),
-      ...(model ? {model} : {}),pathToClaudeCodeExecutable:environment.claude,
+      ...(summary ? {persistSession:false} : {}),...(model ? {model} : {}),pathToClaudeCodeExecutable:environment.claude,
       // A chat session runs with the person's whole Claude Code setup (settings, hooks, MCP servers, plugins, skills, CLAUDE.md);
       // Mirai's hook and canUseTool still decide each call. The memory summary stays a bare model without tools.
       ...(this.permissions ? {systemPrompt:{type:'preset',preset:'claude_code',...(instructions ? {append:instructions} : {})},tools:{type:'preset',preset:'claude_code'},

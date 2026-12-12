@@ -1,3 +1,4 @@
+import {initHandoffs,previewHandoff,type ContextMessage} from './handoff'
 import {isProviderName} from '@mirai/contracts'
 import { randomUUID } from 'node:crypto'
 import { accessModes, command, sessionAccessMode, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
@@ -81,6 +82,7 @@ export class Chats {
     initAssignments(store)
     initAccess(store)
     initRestore(store)
+    initHandoffs(store)
     initQueue(store)
     initAttachments(store)
     this.deliveries = new Deliveries(store, (target, action) => this.serial(target, async () => {
@@ -207,6 +209,35 @@ export class Chats {
     const target = this.target(session)
     this.store.append({ ...request, target }, 'session.opened', { title, cwd, role: session.role,accessMode,provider })
     return { target }
+  }
+
+  preview(req:Command){return previewHandoff(this,req)}
+
+  async summarize(session:ChatSession,entries:ContextMessage[]):Promise<string>{
+    const factory=this.providers[session.provider??'claude']
+    if(!factory)throw Error('Agente de origem indisponível')
+    const parts=new Map<string,string>()
+    let finish!:(value:string)=>void,fail!:(error:Error)=>void
+    const result=new Promise<string>((resolve,reject)=>{finish=resolve;fail=reject})
+    const app=factory(session.cwd,event=>{
+      if(event.kind==='item'&&event.item.kind==='text')parts.set(event.item.itemId,event.item.text)
+      if(event.kind==='completed'){
+        if(event.status==='completed')finish([...parts.values()].join('\n'))
+        else fail(Error('A origem não concluiu o resumo'))
+      }
+      if(event.kind==='disconnected')fail(Error(event.text))
+      if(event.kind==='tool')app.toolResult(event.requestId,'Resumo sem ferramentas',false)
+    },{mode:'read-only',mediated:true,policy:()=>({'read-only':[],'workspace-write':[]}),ask:async()=>({decision:'deny'})})
+    let timer:ReturnType<typeof setTimeout>|undefined
+    try{
+      const run=async()=>{
+        const thread=await app.open(undefined,[],'Resuma somente os registros fornecidos. Indique objetivo, decisões, arquivos, resultados e pendências. Preserve incertezas.',{summary:true,model:session.model??undefined})
+        await app.send(thread,{text:JSON.stringify(entries.map(({role,text})=>({role,text})))})
+      }
+      const deadline=new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('Tempo de resumo esgotado')),45000)})
+      const [,text]=await Promise.race([Promise.all([run(),result]),deadline])
+      return text
+    }finally{clearTimeout(timer);app.close()}
   }
 
   selectProvider(req:Command){

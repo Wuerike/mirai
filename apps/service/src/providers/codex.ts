@@ -35,7 +35,7 @@ export class Codex implements ChatProvider {
     const common={cwd,approvalPolicy:'untrusted',sandbox:'read-only',approvalsReviewer:'user',developerInstructions:instructions,
       model:options.model,config:{'features.shell_tool':false,'features.unified_exec':false,'features.multi_agent':false,
         'features.multi_agent_v2':false,'features.apps':false,'features.plugins':false,web_search:'disabled',mcp_servers:{}}}
-    const response=await rpc.request(id?'thread/resume':'thread/start',{...common,...id?{threadId:id}:{dynamicTools:tools,environments:[]}})
+    const response=await rpc.request(id?'thread/resume':'thread/start',{...common,...id?{threadId:id}:{dynamicTools:tools,environments:[],ephemeral:options.summary??false}})
     if(!isRecord(response.thread)||typeof response.thread.id!=='string'||(id && response.thread.id!==id))throw Error('Referência de conversa Codex inválida')
     this.model=options.model
     this.thread=response.thread.id
