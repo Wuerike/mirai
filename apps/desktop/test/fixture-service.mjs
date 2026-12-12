@@ -52,6 +52,7 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
   Agent.prototype.open=async function(id,_tools,_instructions,options={}){
     await delay(110)
     this.summary=options.summary
+    if(!this.summary)trace({action:'openAttempt',agent,resume:id??null})
     if(this.summary&&existsSync(join(dir,'sem-resumo')))throw Error('origem sem login')
     if(id&&options.strictResume&&existsSync(join(dir,'falha-retomada')))throw Error('retomada indisponível')
     const thread=id??randomUUID()
@@ -69,7 +70,10 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
     const turnId=randomUUID(),at=Date.now()
     this.emit({kind:'started',threadId,turnId,at})
     const end=()=>this.emit({kind:'completed',threadId,turnId,at:Date.now(),durationMs:1,status:'completed'})
-    if(content.text==='AGUARDAR TURNO'){setTimeout(end,1200);return turnId}
+    if(content.text==='AGUARDAR TURNO'){
+      const release=setInterval(()=>{if(existsSync(join(dir,'terminar-turno'))){clearInterval(release);end()}},25)
+      return turnId
+    }
     if(content.text==='AGUARDAR FERRAMENTA'){
       void this.permissions.ask(turnId,{kind:'approval',tool:'Read',input:{path:'notas'},grantable:false}).then(end)
       return turnId
