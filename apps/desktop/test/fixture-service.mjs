@@ -64,7 +64,7 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
   Agent.prototype.sendReviewed=function(thread,text){return this.send(thread,{text})}
   Agent.prototype.send=async function(threadId,content){
     trace({action:this.summary?'summary':'send',agent,thread:threadId,text:content.text})
-    if(!this.summary&&agent==='claude'&&!content.text.startsWith('AUTOR ')&&!content.text.startsWith('AGUARDAR ')&&!['retornar','nova referência autorizada'].includes(content.text))
+    if(!this.summary&&agent==='claude'&&!content.text.startsWith('AUTOR ')&&!content.text.startsWith('AGUARDAR ')&&!content.text.startsWith('Objetivo: ')&&!['retornar','nova referência autorizada'].includes(content.text))
       return original.call(this,threadId,content)
     const turnId=randomUUID(),at=Date.now()
     this.emit({kind:'started',threadId,turnId,at})
@@ -74,7 +74,9 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
       void this.permissions.ask(turnId,{kind:'approval',tool:'Read',input:{path:'notas'},grantable:false}).then(end)
       return turnId
     }
-    const text=this.summary?'Objetivo: revisar CSV. Decisões: testar. Arquivos: notas.csv. Resultados: lido. Pendências: revisão.':
+    // Use only the records the service actually includes in the summary request.
+    const text=this.summary?JSON.parse(content.text).map(record=>record.text).join('\n'):
+      content.text.startsWith('Objetivo: ')?'Resultados: 17 divergências localizadas.\nPendências: revisar as três linhas duplicadas.':
       content.text==='AUTOR literal'?'Atividade arquivada':content.text.startsWith('AUTOR ')?'Resposta de '+content.text.slice(6):'Recebi '+content.text
     this.emit({kind:'item',threadId,turnId,item:{kind:'text',itemId:randomUUID(),text,streaming:false,at}})
     end()

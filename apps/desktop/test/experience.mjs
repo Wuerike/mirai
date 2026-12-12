@@ -415,11 +415,15 @@ test('SESSION-01 troca mantém aba atividade sessão e histórico após reabrir'
   assert.deepEqual((await transport(page)).filter(r=>r.agent==='codex'&&r.action==='send').map(r=>r.text),['instrução revisada 904'])
 })
 test('SESSION-02 prévia editável mostra origem destino objetivo decisões arquivos resultados e pendências',async t=>{
-  const page=await handoffPage(t)
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('#chat-message'))
+  const prompt='Objetivo: conciliar o lote 482. Decisões: preservar os identificadores. Arquivos: compras-482.csv.'
+  const result='Resultados: 17 divergências localizadas.\nPendências: revisar as três linhas duplicadas.'
+  await message(page,prompt)
+  await waitFor(page,()=>document.querySelector('.assistant-author'))
   await preview(page,'codex')
-  assert.ok(await page.eval(()=>document.querySelector('dialog').textContent.includes('Claude Code → Codex')))
-  const value=await page.eval(sel=>document.querySelector(sel).value,reviewText)
-  for(const word of ['Objetivo','Decisões','Arquivos','Resultados','Pendências'])assert.ok(value.includes(word),word)
+  assert.equal(await page.eval(()=>document.querySelector('dialog h2').textContent),'Claude Code → Codex')
+  assert.equal(await page.eval(sel=>document.querySelector(sel).value,reviewText),prompt+'\n'+result)
   await revise(page,'nova redação')
   assert.equal(await page.eval(sel=>document.querySelector(sel).value,reviewText),'nova redação')
 })
@@ -445,7 +449,11 @@ test('SESSION-05 cancelamento preserva agente e envia zero mensagens ao destino'
 test('SESSION-06 retorno retoma a conversa nativa com prévia somente das novidades',async t=>{
   const page=await handoffPage(t)
   await confirm(page,'codex','novidades da passagem')
+  await message(page,'AUTOR lote 639 conciliado')
+  await waitFor(page,()=>[...document.querySelectorAll('.md-block')].some(el=>el.textContent==='Resposta de lote 639 conciliado'))
   await preview(page,'claude')
+  assert.equal(await page.eval(sel=>document.querySelector(sel).value,reviewText),
+    ['novidades da passagem','Recebi novidades da passagem','AUTOR lote 639 conciliado','Resposta de lote 639 conciliado'].join('\n'))
   assert.ok(await page.eval(()=>document.querySelector('dialog').textContent.includes('Retomar conversa existente')))
   const log=await transport(page),source=log.find(r=>r.agent==='claude'&&r.action==='open')
   const summary=log.filter(r=>r.action==='summary').at(-1)
