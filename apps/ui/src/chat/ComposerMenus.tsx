@@ -66,8 +66,11 @@ async function loadFiles(session: Session) {
  * The "/" and "@" menus of the composer: arrows move, Enter, Tab or a click inserts, Esc closes.
  * `apply` receives the new text and where the caret goes.
  */
-export function useComposerMenus(session: Session, draft: string, caret: number, apply: (text: string, caret: number) => void) {
-  const found = trigger(draft, caret)
+export function useComposerMenus(session: Session, draft: string, caret: number, apply: (text: string, caret: number) => void,
+  onMention?: (caret: number) => boolean) {
+  const typed = trigger(draft, caret)
+  // A mention already picked (the caret on it after a click or a drop) is not a search.
+  const found = typed && !(typed.kind === '@' && onMention?.(caret)) ? typed : undefined
   const kind = found?.kind
   const [allCommands,setAllCommands]=useState(false)
   const connect=allCommands || !'resume'.startsWith(found?.query.toLowerCase() ?? '')

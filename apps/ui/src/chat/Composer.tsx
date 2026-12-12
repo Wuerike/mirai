@@ -134,6 +134,13 @@ export function Composer({ session, limit, connected, available, onResume }: { s
     const before = shorten(text.slice(0, at), mentions.current), after = shorten(text.slice(at), mentions.current)
     setDraft(before + after); setCaret(before.length)
     requestAnimationFrame(() => field.current?.setSelectionRange(before.length, before.length))
+  }, at => {
+    let start = 0
+    for (const part of mentionParts(draft, mention => mentions.current.has(mention))) {
+      if (part.mention && at > start && at <= start + part.text.length) return true
+      start += part.text.length
+    }
+    return false
   })
   useEffect(() => {
     const fill = (event: globalThis.Event) => { setDraft(shorten((event as CustomEvent<string>).detail, mentions.current)); field.current?.focus() }
