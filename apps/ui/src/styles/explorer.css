@@ -136,10 +136,12 @@ code.tree-head-detail { font-family: var(--mono); }
 .tree-dir { min-width: 0; overflow: hidden; color: var(--faint); font-size: var(--fs-xs); text-overflow: ellipsis; direction: rtl; text-align: left; }
 .tree-git { flex: none; margin-left: auto; font: 600 var(--fs-2xs) var(--mono); }
 .tree-dot { flex: none; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: var(--warn); opacity: .8; }
-:is(.tree-row, .change-letter).git-M, .tree-row.git-M .tree-name { color: var(--warn); }
-:is(.tree-row, .change-letter).git-A, .tree-row.git-A .tree-name, :is(.tree-row, .change-letter).git-U, .tree-row.git-U .tree-name { color: var(--added); }
-:is(.tree-row, .change-letter).git-D, .tree-row.git-D .tree-name, :is(.tree-row, .change-letter).git-C, .tree-row.git-C .tree-name { color: var(--danger); }
-:is(.tree-row, .change-letter).git-R, .tree-row.git-R .tree-name { color: var(--accent); }
+.git-M { --git-color: var(--warn); }
+.git-A, .git-U { --git-color: var(--added); }
+.git-D, .git-C { --git-color: var(--danger); }
+.git-R { --git-color: var(--accent); }
+:is(.tree-row, .change-row)[class*=" git-"] :is(.tree-name, .tree-git, .change-letter) { color: var(--git-color); }
+.git-D .tree-name { text-decoration: line-through; }
 .tree-error { color: var(--danger); cursor: default; }
 .tree-error > .icon { color: var(--danger); }
 .tree-input { z-index: 2; cursor: default; }
@@ -241,5 +243,3 @@ code.tree-head-detail { font-family: var(--mono); }
 .explorer-search input::-webkit-search-cancel-button { display: none; }
 /* The drag image of explorer rows; it lives off screen for the moment the browser takes its picture. */
 .tree-drag { position: fixed; top: -100px; left: 0; padding: 3px 10px; border: 1px solid var(--accent-line); border-radius: var(--r-md); background: var(--raised); color: var(--text); font-size: var(--fs-sm); white-space: nowrap; }
-
-.tree-row.git-D .tree-name { text-decoration: line-through; }

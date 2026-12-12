@@ -4,7 +4,7 @@ import { Icon } from '../Icon'
 import { ConfirmDialog } from '../ui/Dialog'
 import { useAction } from '../ui/useAction'
 import type { WorkspaceProject } from '../worktrees/ProjectRow'
-import { gitLetterNames } from './rules'
+import { gitClass, gitLetterNames } from './rules'
 import { baseName, parentPath } from './tree'
 import type { StatusEntry } from './RightSidebar'
 
@@ -77,13 +77,13 @@ function ChangeGroup({ title, changes, onOpen, all, each = [], busy }: {
       <button type="button" className="change-group-toggle" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="chevronRight"/>{title}<span className="explorer-count">{changes.length}</span></button>
       {all && <button type="button" className="icon-button" aria-label={all.label} title={all.label} disabled={busy} onClick={all.run}><Icon name={all.icon}/></button>}
     </header>
-    {open && <ul>{changes.map(change => <li key={change.path} className="change-row">
+    {open && <ul>{changes.map(change => <li key={change.path} className={`change-row${gitClass(change.letter)}`}>
       <button type="button" className="change-file" title={change.from ? `${change.from} → ${change.path}` : change.path} onClick={() => onOpen(change)}>
         <Icon name="file"/><span className="tree-name">{baseName(change.path)}</span><span className="tree-dir">{parentPath(change.path)}</span>
       </button>
       <span className="change-actions">{each.map(a => <button key={a.label} type="button" className="icon-button" aria-label={`${a.label} ${change.path}`} title={a.label}
         disabled={busy} onClick={() => a.run(change)}><Icon name={a.icon}/></button>)}</span>
-      <span className={`change-letter git-${change.letter}`} title={gitLetterNames[change.letter]}>{change.letter}</span>
+      <span className="change-letter" title={gitLetterNames[change.letter]}>{change.letter}</span>
     </li>)}</ul>}
   </section>
 }

@@ -143,6 +143,7 @@ export function retarget(tab: WorkspaceTab, target: Target, from: string, to: st
 
 /* ---------- Git decorations and counts ---------- */
 
+export const gitClass = (letter?: string) => letter ? ` git-${letter}` : ''
 export const gitLetterNames: Record<string, string> = { M: 'Modificado', A: 'Novo no índice', D: 'Removido', R: 'Renomeado', U: 'Não rastreado', C: 'Conflito' }
 
 /** The letter each changed file shows in the tree, and the folders holding one. */

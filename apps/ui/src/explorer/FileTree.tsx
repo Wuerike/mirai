@@ -8,7 +8,7 @@ import { ContextMenu } from '../ui/ContextMenu'
 import { errorText } from '../ui/useAction'
 import { clipboard, systemFiles, useClip } from './clipboard'
 import { createdFile, createdFolder, duplicated, moved as movedOp, pasted, renamed } from './operations'
-import { gitLetterNames, pathsType, menuItems, menuKeys, menuLabels, pasteSource, UndoStack, type decorations, type MenuItem } from './rules'
+import { gitClass, gitLetterNames, pathsType, menuItems, menuKeys, menuLabels, pasteSource, UndoStack, type decorations, type MenuItem } from './rules'
 import { ancestors, baseName, clipboardPaths, fileKind, joinPath, parentPath, projectRows, searchFiles, selectRows, treeKey, typeahead, withDeletedPaths, type Cache, type Input, type Row } from './tree'
 
 /** What the panel asks of each root: its toolbar actions, and the focus when the arrows cross from one root to the next. */
@@ -533,7 +533,7 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
           // biome-ignore lint/a11y/useKeyWithClickEvents: the keyboard reaches rows through the tree's own onKeyDown.
           return <div key={row.path} id={rowId(row.path)} role="treeitem" tabIndex={-1} aria-level={row.depth + 1} aria-selected={isSelected}
             aria-expanded={row.directory ? row.expanded : undefined} draggable={!host.archived}
-            className={`tree-row${isSelected ? ' selected' : ''}${row.path === focus ? ' focused' : ''}${row.path === active ? ' active' : ''}${drop === row.path && row.directory ? ' drop' : ''}${letter ? ` git-${letter}` : ''}${cutPaths?.has(row.path) ? ' cut' : ''}${kind ? ` kind-${kind}` : ''}`}
+            className={`tree-row${isSelected ? ' selected' : ''}${row.path === focus ? ' focused' : ''}${row.path === active ? ' active' : ''}${drop === row.path && row.directory ? ' drop' : ''}${gitClass(letter)}${cutPaths?.has(row.path) ? ' cut' : ''}${kind ? ` kind-${kind}` : ''}`}
             style={style} onClick={event => activate(row, event)}
             onContextMenu={event => {
               event.preventDefault(); event.stopPropagation(); onActivate()

@@ -101,3 +101,34 @@ test('GIT-03 restauração e commit reconciliam a árvore de arquivos',async t=>
   git(path,'commit','-qm','remover nota')
   await waitFor(page,()=>![...document.querySelectorAll('.tree-row .tree-name')].some(el=>['pasta antiga','interna','nota velha.txt'].includes(el.textContent)))
 })
+
+test('GIT-04 as duas listas aplicam a mesma cor e o mesmo marcador de status',async t=>{
+  const page=await desktop(t)
+  const [{path}]=await seedProjects(page,['Api'],{alterado:'base\n',excluido:'remover\n',origem:'mover\n',conflito:'base\n'})
+  const branch=git(path,'branch','--show-current')
+  git(path,'switch','-qc','divergente')
+  writeFileSync(join(path,'conflito'),'outra\n')
+  git(path,'commit','-qam','outra')
+  git(path,'switch','-q',branch)
+  writeFileSync(join(path,'conflito'),'minha\n')
+  git(path,'commit','-qam','minha')
+  assert.throws(()=>git(path,'merge','divergente'))
+  writeFileSync(join(path,'alterado'),'edição\n')
+  writeFileSync(join(path,'novo'),'novo\n')
+  writeFileSync(join(path,'adicionado'),'adicionar\n')
+  git(path,'add','adicionado')
+  git(path,'mv','origem','destino')
+  rmSync(join(path,'excluido'))
+  await showExplorer(page)
+  const expected={alterado:['M','oklch(0.83 0.11 85)'],novo:['U','oklch(0.76 0.11 145)'],adicionado:['A','oklch(0.76 0.11 145)'],
+    excluido:['D','oklch(0.74 0.14 25)'],destino:['R','oklch(0.84 0.065 160)'],conflito:['C','oklch(0.74 0.14 25)']}
+  for(const [title,row,marker] of [['Arquivos','.tree-row','.tree-git'],['Alterações','.change-row','.change-letter']]){
+    await tab(page,title)
+    await waitFor(page,marker=>document.querySelectorAll(marker).length===6,marker)
+    const rows=await page.eval((row,marker)=>Object.fromEntries([...document.querySelectorAll(row)].filter(el=>el.querySelector(marker)).map(el=>{
+      const name=el.querySelector('.tree-name'), badge=el.querySelector(marker)
+      return [name.textContent,[badge.textContent,getComputedStyle(name).color,getComputedStyle(badge).color,getComputedStyle(name).textDecorationLine]]
+    })),row,marker)
+    for(const [name,[letter,color]] of Object.entries(expected))assert.deepEqual(rows[name],[letter,color,color,letter==='D'?'line-through':'none'],title+' '+name)
+  }
+})
