@@ -58,8 +58,8 @@ visível. O trabalho de um subagente aparece recuado sob a linha "Delegando".
   segue quando o turno acaba. Use **Enviar agora** para mandá-la ao turno em
   andamento, ou o botão Parar para interromper o turno.
 - **Mencionar arquivos**: digite `@` para buscar arquivos da atividade e dos
-  projetos dela, ou arraste arquivos e pastas do explorador para o campo de
-  mensagem.
+  projetos dela, ou arraste arquivos e pastas do explorador para qualquer
+  ponto do chat.
 - **Delegar**: peça a uma sessão independente que delegue uma tarefa. Você pode
   responder na sessão delegada. O resultado volta à sessão que pediu a tarefa.
 - **Encerrar e retomar**: fechar a aba mantém a conversa na barra esquerda.

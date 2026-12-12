@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
 import { accessModes, type AccessMode, command, isRecord } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import type { Session } from '../navigation'
@@ -162,7 +162,8 @@ export function Composer({ session, limit, connected, available, onResume }: { s
     event.preventDefault()
     attach(files)
   }
-  function drop(event: DragEvent) {
+  function drop(event: globalThis.DragEvent) {
+    if (!event.dataTransfer) return
     // Rows dragged from the explorer become "@" mentions where the caret is, as if picked in the "@" menu.
     if (event.dataTransfer.types.includes(pathsType)) {
       event.preventDefault()
@@ -179,6 +180,28 @@ export function Composer({ session, limit, connected, available, onResume }: { s
     event.preventDefault()
     attach([...event.dataTransfer.files])
   }
+  const dropLatest = useRef(drop)
+  dropLatest.current = drop
+  const [dragging, setDragging] = useState(false)
+  useEffect(() => {
+    // The whole chat takes the drop, not only the field: explorer rows become mentions and files become attachments.
+    const area = field.current?.closest('#workspace-main')
+    if (!area) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const over = (event: globalThis.DragEvent) => {
+      const types = event.dataTransfer?.types ?? []
+      if (!types.includes(pathsType) && !types.includes('Files')) return
+      event.preventDefault()
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+      setDragging(true)
+      clearTimeout(timer)
+      timer = setTimeout(() => setDragging(false), 150)
+    }
+    const onDrop = (event: globalThis.DragEvent) => { clearTimeout(timer); setDragging(false); dropLatest.current(event) }
+    area.addEventListener('dragover', over as EventListener)
+    area.addEventListener('drop', onDrop as EventListener)
+    return () => { clearTimeout(timer); area.removeEventListener('dragover', over as EventListener); area.removeEventListener('drop', onDrop as EventListener) }
+  }, [])
   function remove(image: DraftImage) {
     URL.revokeObjectURL(image.url)
     setImages(images.filter(i => i !== image)); setRefused([])
@@ -208,10 +231,7 @@ export function Composer({ session, limit, connected, available, onResume }: { s
     event.preventDefault()
     void send()
   }
-  return <form className="chat-composer" onSubmit={send} onDragOver={e => {
-    if (e.dataTransfer.types.includes(pathsType)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' }
-    else if (e.dataTransfer.types.includes('Files')) e.preventDefault()
-  }} onDrop={drop}>
+  return <form className={dragging ? 'chat-composer dropping' : 'chat-composer'} onSubmit={send}>
     {menus.node}
     <DraftImages images={images} remove={remove}/>
     <label className="sr-only" htmlFor="chat-message">Mensagem</label>
