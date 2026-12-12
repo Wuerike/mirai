@@ -6,6 +6,7 @@ import test, { type TestContext } from 'node:test'
 import { command, type Data, type Target } from '@mirai/contracts'
 import { languageOf } from '../../ui/src/files/languages'
 import { relativePath } from '../../ui/src/files/ImageView'
+import { expand, mentionName, mentionParts, shorten } from '../../ui/src/chat/mentions'
 import { imageType, viewsOf } from '../../ui/src/files/views'
 import { keepLayout } from '../../ui/src/files/markdownSource'
 import { splitFrontMatter } from '../../ui/src/files/MarkdownEditor'
@@ -121,4 +122,17 @@ test('imagens abrem pelo files.readBinary e HTML tem visualização opcional', a
   assert.equal(relativePath('README.md', './docs/a.png?raw=1'), 'docs/a.png')
   assert.equal(relativePath('README.md', '../fora.png'), undefined)
   assert.equal(relativePath('README.md', 'https://x/a.png'), undefined)
+})
+
+test('menções aparecem curtas no campo e voltam completas ao enviar', () => {
+  const mentions = new Map<string, string>()
+  const full = 'veja @worktrees/api-1/src/Probe.cs e @notas.md, @"docs/meu guia.md" e @worktrees/web-2/src/Probe.cs'
+  const short = shorten(full, mentions)
+  assert.equal(short, 'veja @Probe.cs e @notas.md, @"meu guia.md" e @src/Probe.cs')
+  assert.equal(expand(short, mentions), full)
+  // A mention edited by hand is no longer one and goes as typed.
+  assert.equal(expand('@Probe.c', mentions), '@Probe.c')
+  assert.deepEqual(mentionParts(short, m => mentions.has(m)).filter(p => p.mention).map(p => p.text), ['@Probe.cs', '@"meu guia.md"', '@src/Probe.cs'])
+  assert.equal(mentionName('@"docs/meu guia.md"'), '@meu guia.md')
+  assert.equal(mentionName('@worktrees/x/src/'), '@src')
 })

@@ -4,6 +4,7 @@ import { Icon } from '../Icon'
 import { Markdown } from './Markdown'
 import { MessageImages } from './Attachments'
 import { fillComposer } from './Composer'
+import { mentionName, mentionParts } from './mentions'
 import type { MarkdownActions } from './Timeline'
 import { ConfirmDialog } from '../ui/Dialog'
 import { clock, iso } from '../ui/format'
@@ -53,7 +54,10 @@ export function UserMessage({ event, turnId, markdown, target, running, readOnly
   }
   const disabled = busy || running
   return <div className="user-message">
-    <div className={`user-bubble${folded ? ' folded' : ''}`} ref={bubble}><MessageImages attachments={event.payload.attachments} target={target}/>{text}</div>
+    <div className={`user-bubble${folded ? ' folded' : ''}`} ref={bubble}><MessageImages attachments={event.payload.attachments} target={target}/>
+      {mentionParts(text, mention => mention.includes('/')).map((part, index) => part.mention
+        // biome-ignore lint/suspicious/noArrayIndexKey: the parts are the message's own order.
+        ? <span key={index} className="mention" title={part.text}>{mentionName(part.text)}</span> : part.text)}</div>
     {folded && <button type="button" className="ghost-button user-unfold" onClick={() => setFolded(false)}>Mostrar mensagem inteira</button>}
     <div className="user-actions">
       {Number.isFinite(at) && <time dateTime={iso(at)}>{clock(at)}</time>}

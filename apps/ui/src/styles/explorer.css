@@ -239,3 +239,5 @@ code.tree-head-detail { font-family: var(--mono); }
 }
 .group-body .changes .explorer-empty { padding-left: 0; }
 .explorer-search input::-webkit-search-cancel-button { display: none; }
+/* The drag image of explorer rows; it lives off screen for the moment the browser takes its picture. */
+.tree-drag { position: fixed; top: -100px; left: 0; padding: 3px 10px; border: 1px solid var(--accent-line); border-radius: var(--r-md); background: var(--raised); color: var(--text); font-size: var(--fs-sm); white-space: nowrap; }

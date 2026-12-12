@@ -9,6 +9,7 @@ import { ConfirmDialog } from '../ui/Dialog'
 import { MenuButton } from '../ui/Menu'
 import { errorText } from '../ui/useAction'
 import { draggedPaths, mentionText, pathsType } from '../explorer/rules'
+import { expand, mentionParts, shorten, type Mentions } from './mentions'
 
 interface Model { value: string; displayName: string; description: string }
 
@@ -120,18 +121,22 @@ function ModePicker({ session, limit, disabled }: { session: Session; limit?: Ac
  */
 export function Composer({ session, limit, connected, available, onResume }: { session: Session; limit?: AccessMode; connected: boolean; available: boolean; onResume:()=>void }) {
   const conversation = session.target.conversationId ?? session.key
-  const [draft, setDraft] = useState(() => localStorage.getItem(draftKey(conversation)) ?? '')
+  // The draft keeps mentions short; `mentions` holds their full paths, and the stored draft is the full text.
+  const mentions = useRef<Mentions>(new Map())
+  const [draft, setDraft] = useState(() => shorten(localStorage.getItem(draftKey(conversation)) ?? '', mentions.current))
   const [error, setError] = useState('')
   const [images, setImages] = useState<DraftImage[]>([])
   const [refused, setRefused] = useState<string[]>([])
   const [caret, setCaret] = useState(0)
   const field = useRef<HTMLTextAreaElement>(null)
+  const marks = useRef<HTMLDivElement>(null)
   const menus = useComposerMenus(session, draft, caret, (text, at) => {
-    setDraft(text); setCaret(at)
-    requestAnimationFrame(() => field.current?.setSelectionRange(at, at))
+    const before = shorten(text.slice(0, at), mentions.current), after = shorten(text.slice(at), mentions.current)
+    setDraft(before + after); setCaret(before.length)
+    requestAnimationFrame(() => field.current?.setSelectionRange(before.length, before.length))
   })
   useEffect(() => {
-    const fill = (event: globalThis.Event) => { setDraft((event as CustomEvent<string>).detail); field.current?.focus() }
+    const fill = (event: globalThis.Event) => { setDraft(shorten((event as CustomEvent<string>).detail, mentions.current)); field.current?.focus() }
     fills.addEventListener(conversation, fill)
     return () => fills.removeEventListener(conversation, fill)
   }, [conversation])
@@ -139,7 +144,7 @@ export function Composer({ session, limit, connected, available, onResume }: { s
   kept.current = images
   useEffect(() => () => { for (const image of kept.current) URL.revokeObjectURL(image.url) }, [])
   useEffect(() => {
-    if (draft) localStorage.setItem(draftKey(conversation), draft)
+    if (draft) localStorage.setItem(draftKey(conversation), expand(draft, mentions.current))
     else localStorage.removeItem(draftKey(conversation))
   }, [conversation, draft])
   useLayoutEffect(() => {
@@ -167,11 +172,11 @@ export function Composer({ session, limit, connected, available, onResume }: { s
     // Rows dragged from the explorer become "@" mentions where the caret is, as if picked in the "@" menu.
     if (event.dataTransfer.types.includes(pathsType)) {
       event.preventDefault()
-      const mentions = draggedPaths(event.dataTransfer).map(path => mentionText(path, session.cwd ?? '')).join(' ')
-      if (!mentions) return
+      const dropped = shorten(draggedPaths(event.dataTransfer).map(path => mentionText(path, session.cwd ?? '')).join(' '), mentions.current)
+      if (!dropped) return
       const at = field.current?.selectionStart ?? draft.length
       const before = draft.slice(0, at), after = draft.slice(at)
-      const text = `${before}${before && !/\s$/.test(before) ? ' ' : ''}${mentions}${/^\s/.test(after) ? '' : ' '}`
+      const text = `${before}${before && !/\s$/.test(before) ? ' ' : ''}${dropped}${/^\s/.test(after) ? '' : ' '}`
       setDraft(text + after); setCaret(text.length)
       requestAnimationFrame(() => { field.current?.focus(); field.current?.setSelectionRange(text.length, text.length) })
       return
@@ -214,7 +219,7 @@ export function Composer({ session, limit, connected, available, onResume }: { s
     const sent = images
     setError(''); setRefused([]); setDraft(''); setImages([])
     try {
-      await window.mirai!.command(command('chat.send', session.target, { text: draft, ...(sent.length ? { images: await encodeImages(sent) } : {}) }))
+      await window.mirai!.command(command('chat.send', session.target, { text: expand(draft, mentions.current), ...(sent.length ? { images: await encodeImages(sent) } : {}) }))
       for (const image of sent) URL.revokeObjectURL(image.url)
     } catch (err) {
       setError(errorText(err)); setDraft(current => current || draft); setImages(current => current.length ? current : sent)
@@ -235,9 +240,18 @@ export function Composer({ session, limit, connected, available, onResume }: { s
     {menus.node}
     <DraftImages images={images} remove={remove}/>
     <label className="sr-only" htmlFor="chat-message">Mensagem</label>
-    <textarea id="chat-message" ref={field} rows={2} placeholder="Escreva uma mensagem, / para comandos ou @ para arquivos…"
-      value={draft} onChange={e => { setDraft(e.target.value); setCaret(e.target.selectionStart) }} onSelect={e => setCaret(e.currentTarget.selectionStart)}
-      onKeyDown={keyDown} onPaste={paste}/>
+    <div className="composer-field">
+      {/* The same text behind the field, with the mentions marked: the field itself stays a plain textarea. */}
+      <div className="composer-marks" ref={marks} aria-hidden="true">
+        {mentionParts(draft, mention => mentions.current.has(mention)).map((part, index) => part.mention
+          // biome-ignore lint/suspicious/noArrayIndexKey: the parts are the text's own order.
+          ? <mark key={index} title={mentions.current.get(part.text)}>{part.text}</mark> : part.text)}{'\u200b'}
+      </div>
+      <textarea id="chat-message" ref={field} rows={2} placeholder="Escreva uma mensagem, / para comandos ou @ para arquivos…"
+        value={draft} onChange={e => { setDraft(e.target.value); setCaret(e.target.selectionStart) }} onSelect={e => setCaret(e.currentTarget.selectionStart)}
+        onScroll={e => { if (marks.current) marks.current.scrollTop = e.currentTarget.scrollTop }}
+        onKeyDown={keyDown} onPaste={paste}/>
+    </div>
     {refused.map(message => <p key={message} className="composer-error" role="alert">{message}</p>)}
     {session.status && !session.running && <span className="composer-status" role="status">{session.status}</span>}
     {error && <p className="composer-error" role="alert">{error}</p>}

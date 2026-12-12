@@ -297,6 +297,14 @@ p.chat-start { text-align: center; }
 .chat-composer:focus-within { box-shadow: 0 0 0 1px var(--accent-line), 0 0 0 4px var(--accent-soft); }
 /* The composer's ring above replaces the field's own outline. */
 .chat-composer textarea { min-height: 0; max-height: calc(8 * 1.55em); padding: 2px 0; overflow-y: auto; border: 0; outline: none; background: transparent; font-size: var(--fs-md); line-height: 1.55; resize: none; }
+/* The field's text is drawn by the layer behind it, which can mark the mentions; the field keeps the caret and the selection. */
+.composer-field { display: grid; min-width: 0; }
+.composer-field > * { grid-area: 1 / 1; min-width: 0; scrollbar-gutter: stable; }
+.composer-field textarea { position: relative; color: transparent; caret-color: var(--text); }
+.composer-field textarea::placeholder { color: var(--faint); }
+.composer-field textarea::selection { background: var(--selection); color: transparent; }
+.composer-marks { max-height: calc(8 * 1.55em); padding: 2px 0; overflow: hidden; color: var(--text); font-size: var(--fs-md); line-height: 1.55; white-space: pre-wrap; overflow-wrap: break-word; pointer-events: none; }
+.composer-marks mark, .user-bubble .mention { border-radius: var(--r-sm); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent-line); color: var(--accent); }
 .composer-status { color: var(--faint); font-size: var(--fs-xs); }
 .composer-error { color: var(--danger); font-size: var(--fs-xs); }
 .composer-bar { display: flex; align-items: center; gap: 6px; min-height: var(--h-lg); color: var(--faint); font-size: var(--fs-xs); }

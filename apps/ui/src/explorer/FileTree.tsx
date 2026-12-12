@@ -409,6 +409,13 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
     const paths = selection.paths.includes(row.path) ? selection.paths : [row.path]
     if (!selection.paths.includes(row.path)) setSelection({ paths, anchor: row.path })
     event.dataTransfer.setData(pathsType, JSON.stringify({ scope, root, title: head.title, paths }))
+    // The drag shows the file's name (or how many items), not a copy of the row with its indent guides.
+    const ghost = document.createElement('div')
+    ghost.className = 'tree-drag'
+    ghost.textContent = paths.length === 1 ? baseName(paths[0]) : `${paths.length} itens`
+    document.body.append(ghost)
+    event.dataTransfer.setDragImage(ghost, -12, -8)
+    setTimeout(() => ghost.remove())
     event.dataTransfer.effectAllowed = 'copyMove'
   }
   function dragOver(event: DragEvent, row?: Row) {
