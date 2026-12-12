@@ -24,7 +24,8 @@ export class Codex implements ChatProvider {
   constructor(private cwd:string,private emit:(event:ProviderEvent)=>void,private permissions:Permissions,private launch=launchCodex){}
   async open(id?:string,tools:Data[]=[],instructions?:string,options:OpenOptions={}){
     const {cwd,child}=this.launch(this.cwd)
-    const rpc=this.rpc=new LineRpc(child,'Codex',(m,p,i)=>this.receive(m,p,i),text=>this.emit({kind:'disconnected',threadId:this.thread,text}),false)
+    const rpc=new LineRpc(child,'Codex',(m,p,i)=>this.receive(m,p,i),text=>this.emit({kind:'disconnected',threadId:this.thread,text}),false)
+    this.rpc=rpc
     this.tools=new Set(tools.map(tool=>String(tool.name)))
     await rpc.request('initialize',{clientInfo:{name:'mirai',version:'0.1.0'},capabilities:{experimentalApi:true}})
     rpc.notify('initialized')
@@ -37,7 +38,8 @@ export class Codex implements ChatProvider {
     const response=await rpc.request(id?'thread/resume':'thread/start',{...common,...id?{threadId:id}:{dynamicTools:tools,environments:[]}})
     if(!isRecord(response.thread)||typeof response.thread.id!=='string'||(id && response.thread.id!==id))throw Error('Referência de conversa Codex inválida')
     this.model=options.model
-    return this.thread=response.thread.id
+    this.thread=response.thread.id
+    return this.thread
   }
   private async receive(method:string,p:Data,id?:string|number):Promise<Data|void>{
     if(p.threadId!==this.thread || !this.thread){if(id!==undefined)throw Error('Conversa Codex incorreta');return}
