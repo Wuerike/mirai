@@ -108,3 +108,56 @@ test('Copilot confere login e host das cotas e aceita cache somente da conta ati
   assert.equal(same?.cached,true)
   assert.deepEqual(same?.balances,[{label:'Premium',unit:'credits',value:2}])
 })
+
+import {command,type SubscriptionUsage} from '@mirai/contracts'
+import {dispatch,subscriptionsFor} from '../src/commands'
+import {Store} from '../src/storage/database'
+import {failed,reading,type UsageReader} from '../src/providers/usage'
+import {windowsProfileCommand} from '../src/providers/opencodeUsage'
+
+test('leituras concorrentes preservam um retrato por conta e respeitam Retry-After mesmo ao trocar a identidade',async t=>{
+  const store=new Store(':memory:','usage')
+  t.after(()=>store.close())
+  let account='private-account',attempt=0,next:()=>void=()=>{}
+  const blocked=new Promise<void>(resolve=>{next=resolve})
+  const source:UsageReader=async hold=>{
+    const held=hold?.(account)
+    if(held)return held
+    attempt++
+    if(attempt===1){await blocked;return reading(account,[{label:'5h',percent:12},{label:'7d',percent:91}],[{label:'Premium',unit:'credits',value:3}])}
+    if(attempt===2)return {...failed(account),retryAt:Date.now()+120000}
+    return reading(account)
+  }
+  subscriptionsFor(store,{codex:source,claude:async()=>null,copilot:async()=>{throw Error('private-error')},opencode:async()=>reading('go',[],[{label:'Zen',unit:'USD',value:0}])})
+  const read=(provider:string)=>dispatch(store,command('usage.read',{environmentId:'usage'},{provider}))
+  const first=read('codex'),also=read('codex')
+  assert.equal((await read('copilot')).subscription,null)
+  assert.deepEqual(((await read('opencode')).subscription as SubscriptionUsage).summary,{label:'Zen',unit:'USD',value:0})
+  next()
+  const a=(await first).subscription as SubscriptionUsage
+  assert.deepEqual(await also,{subscription:a})
+  assert.deepEqual(a.summary,{label:'7d',percent:91})
+  assert.equal(attempt,1)
+  const stale=(await read('codex')).subscription as SubscriptionUsage
+  assert.equal(stale.status,'stale')
+  assert.equal(stale.updatedAt,a.updatedAt)
+  assert.deepEqual(stale.windows,a.windows)
+  assert.deepEqual((await read('codex')).subscription,stale)
+  assert.equal(attempt,2)
+  account='another-private-account'
+  const switched=(await read('codex')).subscription as SubscriptionUsage
+  assert.equal(switched.status,'unavailable')
+  assert.equal(switched.summary,null)
+  assert.equal(attempt,3)
+  assert.equal(JSON.stringify([switched,a,stale,store.events(0)]).includes('private-'),false)
+})
+
+test('a sonda OpenCode chama o perfil Windows via init mesmo sem registro binfmt',async()=>{
+  const calls:string[]=[]
+  const result=await windowsProfileCommand(['/first','/windows'],async path=>{
+    calls.push(path)
+    return path==='/windows/powershell.exe'
+  })
+  assert.deepEqual(result,{program:'/init',prefix:['/windows/powershell.exe','powershell.exe']})
+  assert.deepEqual(calls,['/first/powershell.exe','/windows/powershell.exe'])
+})

@@ -1,7 +1,7 @@
 import {createHmac, randomBytes} from 'node:crypto'
 
-export interface UsageWindow {label:string; percent:number; resetsAt?:number}
-export interface UsageBalance {label:string; value:number | '∞'; unit:string; resetsAt?:number}
+import type {UsageWindow,UsageBalance} from '@mirai/contracts'
+export type {UsageWindow,UsageBalance} from '@mirai/contracts'
 export interface UsageReading {
   account:string | null
   status:'available' | 'unavailable' | 'failed' | 'mismatch'
@@ -11,7 +11,8 @@ export interface UsageReading {
   cached?:boolean
   unconfirmed?:boolean
 }
-export type UsageReader = () => Promise<UsageReading | null>
+export type HoldUsage=(account:string)=>UsageReading|undefined
+export type UsageReader = (hold?:HoldUsage) => Promise<UsageReading | null>
 
 // Account equality is needed only inside this service process. No credential or login is returned to the UI.
 const salt=randomBytes(32)

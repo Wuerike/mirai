@@ -1,4 +1,4 @@
-import { SERVICE_API_REVISION, type Command, type Data } from '@mirai/contracts'
+import { SERVICE_API_REVISION, isProviderName, type Command, type Data } from '@mirai/contracts'
 import type { Store } from './storage/database'
 
 import type { ProviderRegistry } from './providers/provider'
@@ -42,6 +42,14 @@ import { readPolicy, setToolPolicy } from './sessions/permissions'
 import { attachment } from './sessions/attachments'
 import { adopt } from './sessions/adopt'
 
+import {Subscriptions,type UsageSources} from './providers/subscriptions'
+const accountUsage=new WeakMap<Store,Subscriptions>()
+export function subscriptionsFor(store:Store,sources?:UsageSources){
+  let usage=accountUsage.get(store)
+  if(!usage){usage=new Subscriptions(sources);accountUsage.set(store,usage)}
+  return usage
+}
+
 const sessions = new WeakMap<Store, Chats>()
 export function chatsFor(store: Store, providers?:ProviderRegistry) {
   let chats = sessions.get(store)
@@ -52,6 +60,11 @@ export function chatsFor(store: Store, providers?:ProviderRegistry) {
 export async function dispatch(store: Store, request: Command, owner:object=store): Promise<Data> {
   store.checkTarget(request)
   switch (request.action) {
+    case 'usage.read': {
+      const provider=request.payload.provider
+      if(!isProviderName(provider))throw Error('Provedor desconhecido')
+      return {subscription:await subscriptionsFor(store).read(provider)}
+    }
     case 'assignment.end':
     case 'assignment.promote':
     case 'assignment.decide': return chatsFor(store).access(request)

@@ -1,6 +1,6 @@
 import {execFileSync,spawn} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
-import {existsSync} from 'node:fs'
+import {access} from 'node:fs/promises'
 import {basename,delimiter,join} from 'node:path'
 import {isRecord,type AccessMode,type Data} from '@mirai/contracts'
 import type {ChatProvider,Content,OpenOptions,Permissions,ProviderEvent} from './provider'
@@ -8,14 +8,19 @@ import {LineRpc,type AgentLaunch} from './rpc'
 import {sessionMcp} from './mcp'
 
 export const openCodeVersion='1.19.6'
-export function openCodeProgram(){
+export async function openCodeProgram(){
   const paths=(process.env.PATH??'').split(delimiter)
-  const binary=process.env.MIRAI_OPENCODE_PATH||paths.flatMap(dir=>[join(dir,'node_modules/opencode-ai/bin/opencode.exe'),join(dir,process.platform==='win32'?'opencode.exe':'opencode')]).find(existsSync)||'opencode'
+  let binary=process.env.MIRAI_OPENCODE_PATH
+  if(!binary){
+    const candidates=paths.flatMap(dir=>[join(dir,'node_modules/opencode-ai/bin/opencode.exe'),join(dir,process.platform==='win32'?'opencode.exe':'opencode')])
+    const found=await Promise.all(candidates.map(path=>access(path).then(()=>path,()=>undefined)))
+    binary=found.find(Boolean)||'opencode'
+  }
   const fromWindows=process.platform==='linux'&&!!process.env.WSL_DISTRO_NAME&&binary.endsWith('.exe')
   return {binary,fromWindows}
 }
-export function launchOpenCode(cwd:string){
-  const {binary,fromWindows}=openCodeProgram()
+export async function launchOpenCode(cwd:string){
+  const {binary,fromWindows}=await openCodeProgram()
   const program=fromWindows?'/init':binary, prefix=fromWindows?[binary,basename(binary)]:[]
   const config=JSON.stringify({autoupdate:false,permission:{'*':'ask','mirai_mirai_*':'allow'}})
   const env={...process.env,OPENCODE_CONFIG_CONTENT:config,OPENCODE_DISABLE_AUTOUPDATE:'true',
@@ -40,9 +45,9 @@ export class OpenCode implements ChatProvider {
   private available:{value:string;displayName:string;description:string}[]=[]
   private callbacks=new Map<string,(r:{text:string;success:boolean})=>void>()
   constructor(private cwd:string,private emit:(event:ProviderEvent)=>void,private permissions:Permissions,
-    private launch:(cwd:string)=>ReturnType<AgentLaunch>&{fromWindows?:boolean}=launchOpenCode){}
+    private launch:((cwd:string)=>ReturnType<AgentLaunch>&{fromWindows?:boolean})|typeof launchOpenCode=launchOpenCode){}
   async open(id?:string,tools:Data[]=[],instructions='',options:OpenOptions={}){
-    const {cwd,child,fromWindows}=this.launch(this.cwd)
+    const {cwd,child,fromWindows}=await this.launch(this.cwd)
     const rpc=new LineRpc(child,'OpenCode',(m,p,i)=>this.receive(m,p,i),text=>{
       this.close();this.emit({kind:'disconnected',threadId:this.thread,text})
     })

@@ -1,12 +1,12 @@
 import {execFile} from 'node:child_process'
 import {access,readFile} from 'node:fs/promises'
 import {homedir} from 'node:os'
-import {join} from 'node:path'
+import {delimiter,join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
 import {promisify} from 'node:util'
 import {isRecord} from '@mirai/contracts'
 import {openCodeProgram} from './opencode'
-import {accountKey,failed,reading,windowUsage,type UsageReading,type UsageBalance} from './usage'
+import {accountKey,failed,reading,windowUsage,type HoldUsage,type UsageReading,type UsageBalance} from './usage'
 
 interface Credential {key:string; explicitGo:boolean; org?:string}
 export function openCodeCredential(auth:unknown,environmentKey:string|undefined):Credential|null {
@@ -15,16 +15,25 @@ export function openCodeCredential(auth:unknown,environmentKey:string|undefined)
   return environmentKey?.trim()?{key:environmentKey.trim(),explicitGo:false}:null
 }
 
+export async function windowsProfileCommand(paths=(process.env.PATH??'').split(delimiter),exists=(path:string)=>access(path).then(()=>true,()=>false)){
+  for(const dir of paths){
+    const exe=join(dir,'powershell.exe')
+    if(await exists(exe))return {program:'/init',prefix:[exe,'powershell.exe']}
+  }
+  throw Error('Windows PowerShell indisponível')
+}
+
 async function configuredCredential():Promise<Credential|null>{
   let dataHome=process.env.XDG_DATA_HOME||join(homedir(),'.local','share')
   let inline=process.env.OPENCODE_AUTH_CONTENT,key=process.env.OPENCODE_API_KEY
-  if(openCodeProgram().fromWindows){
+  if((await openCodeProgram()).fromWindows){
     // Ask the same Windows profile that launches ACP; WSL's HOME and OAuth stores belong to a different agent.
     const script=`$d=$env:XDG_DATA_HOME; if(!$d){$d=Join-Path $env:USERPROFILE '.local/share'}
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 @{data=$d;inline=$env:OPENCODE_AUTH_CONTENT;key=$env:OPENCODE_API_KEY}|ConvertTo-Json -Compress`
     const exec=promisify(execFile)
-    const out=await exec('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{timeout:6000,windowsHide:true})
+    const {program,prefix}=await windowsProfileCommand()
+    const out=await exec(program,[...prefix,'-NoProfile','-NonInteractive','-Command',script],{timeout:6000,windowsHide:true})
     const win=JSON.parse(out.stdout)
     dataHome=(await exec('wslpath',['-u',win.data],{timeout:3000})).stdout.trim()
     inline=win.inline;key=win.key
@@ -45,10 +54,12 @@ async function configuredCredential():Promise<Credential|null>{
   }catch{return null}finally{db.close()}
 }
 
-export async function readOpenCodeUsage(source:()=>Promise<Credential|null>=configuredCredential,request:typeof fetch=fetch):Promise<UsageReading|null>{
+export async function readOpenCodeUsage(source:()=>Promise<Credential|null>=configuredCredential,request:typeof fetch=fetch,hold?:HoldUsage):Promise<UsageReading|null>{
   const c=await source()
   if(!c)return null
   const account=accountKey(c.key,c.org??'')
+  const held=hold?.(account)
+  if(held)return held
   const headers={Authorization:'Bearer '+c.key,Accept:'application/json'}
   const get=(path:string,scope:Record<string,string>)=>request('https://opencode.ai'+path,{headers:{...headers,...scope},redirect:'error',signal:AbortSignal.timeout(9000)})
   const billing=c.org?get('/console/api/billing/status',{'x-org-id':c.org}).then(async(res):Promise<UsageBalance[]>=>{

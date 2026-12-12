@@ -1,6 +1,6 @@
 export const PROTOCOL_VERSION = 1 as const
 // Bump when the desktop requires new service commands or incompatible command semantics.
-export const SERVICE_API_REVISION = 17
+export const SERVICE_API_REVISION = 18
 
 export const accessModes = ['read-only','workspace-write','full-access'] as const
 export type AccessMode = typeof accessModes[number]
@@ -111,3 +111,5 @@ export * from './git.ts'
 export const providerNames={claude:'Claude Code',codex:'Codex',opencode:'OpenCode',copilot:'GitHub Copilot'} as const
 export type ProviderName=keyof typeof providerNames
 export const isProviderName=(value:unknown):value is ProviderName=>typeof value==='string' && Object.hasOwn(providerNames,value)
+
+export type {UsageWindow,UsageBalance,SubscriptionUsage} from './usage.ts'

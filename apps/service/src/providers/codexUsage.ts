@@ -1,7 +1,7 @@
 import {isRecord,type Data} from '@mirai/contracts'
 import {launchCodex} from './codex'
 import {LineRpc,type AgentLaunch} from './rpc'
-import {accountKey,failed,numeric,reading,renewal,windowUsage,type UsageBalance,type UsageWindow,type UsageReading} from './usage'
+import {accountKey,failed,numeric,reading,renewal,windowUsage,type UsageBalance,type UsageWindow,type HoldUsage,type UsageReading} from './usage'
 
 function identity(info:Data) {
   const a=info.account
@@ -14,7 +14,7 @@ function duration(minutes:unknown,fallback:string){
   if(n%1440===0)return n/1440+'d'
   return n%60===0?n/60+'h':n+'min'
 }
-export async function readCodexUsage(launch:AgentLaunch|typeof launchCodex=launchCodex):Promise<UsageReading|null>{
+export async function readCodexUsage(launch:AgentLaunch|typeof launchCodex=launchCodex,hold?:HoldUsage):Promise<UsageReading|null>{
   const {child}=await launch(process.cwd())
   const rpc=new LineRpc(child,'Codex',async()=>{},()=>{},false)
   const timer=setTimeout(()=>rpc.close(),12_000)
@@ -26,6 +26,8 @@ export async function readCodexUsage(launch:AgentLaunch|typeof launchCodex=launc
     account=await getAccount()
     if(account===undefined)return null
     if(!account)return reading(null)
+    const held=hold?.(account)
+    if(held)return held
     const data=await rpc.request('account/rateLimits/read',{})
     const current=await getAccount()
     if(current===undefined)return null

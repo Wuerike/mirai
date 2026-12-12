@@ -1,3 +1,4 @@
+import type {UsageSources} from './providers/subscriptions'
 import type {ProviderRegistry} from './providers/provider'
 import { randomUUID } from 'node:crypto'
 import { createServer, type Socket } from 'node:net'
@@ -8,7 +9,7 @@ import { createInterface } from 'node:readline'
 import { DatabaseSync } from 'node:sqlite'
 import { command, failure, parseCommand, PROTOCOL_VERSION, success } from '@mirai/contracts'
 import { discover } from './client'
-import { chatsFor, dispatch } from './commands'
+import { chatsFor, dispatch, subscriptionsFor } from './commands'
 import { Store } from './storage/database'
 
 import { CleanupScheduler } from './lifecycle/scheduler'
@@ -62,7 +63,7 @@ export function recoverService(store:Store) {
   return Promise.all([recoverAssignments(chats),chats.deliveries.flush(true)])
 }
 
-export async function serve(environmentId: string, dataDir: string,providers?:ProviderRegistry) {
+export async function serve(environmentId: string, dataDir: string,providers?:ProviderRegistry,usageSources?:UsageSources) {
   await mkdir(dataDir, { recursive: true, mode: 0o700 })
   // The SQLite write lock serializes discovery and publication and is released by the OS on crash.
   const registry = new DatabaseSync(join(dataDir, 'registry.sqlite'))
@@ -71,6 +72,7 @@ export async function serve(environmentId: string, dataDir: string,providers?:Pr
     const existing = await discover(dataDir)
     if (existing) { existing.destroy(); return }
     const store = new Store(join(dataDir, 'mirai.sqlite'), environmentId)
+    if(usageSources)subscriptionsFor(store,usageSources)
     if(providers)chatsFor(store,providers)
     void recoverService(store)
     const token = randomUUID()

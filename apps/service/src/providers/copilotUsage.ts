@@ -1,6 +1,6 @@
 import {isRecord} from '@mirai/contracts'
 import {copilotRuntime} from './copilot'
-import {accountKey,failed,numeric,reading,renewal,windowUsage,type UsageBalance,type UsageWindow,type UsageReading} from './usage'
+import {accountKey,failed,numeric,reading,renewal,windowUsage,type UsageBalance,type UsageWindow,type HoldUsage,type UsageReading} from './usage'
 
 interface Identity {isAuthenticated:boolean;login?:string;host?:string;authType?:string}
 interface Source {
@@ -50,7 +50,7 @@ function quotas(account:string,data:unknown,raw=false){
   }
   return reading(account,windows,balances)
 }
-export async function readCopilotUsage(open=source):Promise<UsageReading|null>{
+export async function readCopilotUsage(open=source,hold?:HoldUsage):Promise<UsageReading|null>{
   const client=await open()
   const timer=setTimeout(()=>{void client.close().catch(()=>{})},12_000)
   let account:string|null=null
@@ -60,6 +60,8 @@ export async function readCopilotUsage(open=source):Promise<UsageReading|null>{
     if(!active.isAuthenticated||active.authType==='api-key')return null
     account=identity(active.login,active.host)
     if(!account)return reading(null)
+    const held=hold?.(account)
+    if(held)return held
     const live=await client.live().catch(()=>null)
     const current=await client.active()
     if(!current.isAuthenticated)return null

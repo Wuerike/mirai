@@ -2,7 +2,7 @@ import {PassThrough} from 'node:stream'
 import {isRecord} from '@mirai/contracts'
 import type {SDKUserMessage} from '@anthropic-ai/claude-agent-sdk'
 import {nativeTools} from '../environment/native'
-import {accountKey, failed, numeric, reading, windowUsage,type UsageBalance,type UsageReading} from './usage'
+import {accountKey, failed, numeric, reading, windowUsage,type UsageBalance,type HoldUsage,type UsageReading} from './usage'
 
 interface ClaudeUsageSession {
   accountInfo():Promise<unknown>
@@ -21,7 +21,7 @@ async function openUsage():Promise<ClaudeUsageSession> {
     close(){session.close();input.destroy()}}
 }
 
-export async function readClaudeUsage(open=openUsage):Promise<UsageReading|null> {
+export async function readClaudeUsage(open=openUsage,hold?:HoldUsage):Promise<UsageReading|null> {
   const session=await open()
   const timer=setTimeout(()=>session.close(),12_000)
   let account:string|null=null
@@ -31,6 +31,8 @@ export async function readClaudeUsage(open=openUsage):Promise<UsageReading|null>
       info.apiProvider && info.apiProvider!=='firstParty')return null
     if(typeof info.email!=='string'||!info.email.trim())return reading(null)
     account=accountKey(info.email.trim().toLowerCase(),String(info.organization??''))
+    const held=hold?.(account)
+    if(held)return held
     const data=await session.usage()
     if(!isRecord(data)||!data.rate_limits_available||!isRecord(data.rate_limits))return reading(account)
     const limits=data.rate_limits
