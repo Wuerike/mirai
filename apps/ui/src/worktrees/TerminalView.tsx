@@ -88,6 +88,8 @@ export default function TerminalView({target,terminalId,onChat}:{target:Target;t
     if (!host.current) return
     let active=true
     let timer: ReturnType<typeof setTimeout>
+    const reader = crypto.randomUUID()
+    let retry = 250
     let id:unknown
     let after=0, firstRead=true
     Terminal.strings.promptLabel='Entrada do terminal'
@@ -102,17 +104,23 @@ export default function TerminalView({target,terminalId,onChat}:{target:Target;t
     const onError = (error:unknown)=>{if(active) setStatus(errorText(error))}
     async function poll() {
       try {
-        const result = await api('terminal.read',{after})
+        const result = await api('terminal.read',{after, reader, wait: !firstRead})
         if (!active) return
         if(firstRead && typeof result.review==='string'){
           setReview(result.review);requestAnimationFrame(()=>reviewRef.current?.focus())
         }
         firstRead=false
+        retry=250; setStatus('')
         if (result.output) emulator.write(String(result.output))
         after=Number(result.end)
         if (result.exitCode !== undefined) {setStatus('Terminal encerrado ('+result.exitCode+')');return}
-        timer=setTimeout(()=>void poll(),100)
-      } catch(error) {onError(error)}
+        void poll()
+      } catch(error) {
+        if (!active) return
+        onError(error)
+        timer=setTimeout(()=>void poll(),retry)
+        retry=Math.min(retry*2,5000)
+      }
     }
     const resize = ()=>{if (id && active) void api('terminal.resize',{cols:emulator.cols,rows:emulator.rows}).catch(onError)}
     const resized = emulator.onResize(resize)
@@ -131,7 +139,9 @@ export default function TerminalView({target,terminalId,onChat}:{target:Target;t
       void poll()
     }).catch(onError)
     return ()=>{
-      active=false;clearTimeout(timer);observer.disconnect();input.dispose();resized.dispose();emulator.dispose()
+      active=false;clearTimeout(timer)
+      if (id) void api('terminal.cancelRead', { reader }).catch(() => {})
+      observer.disconnect();input.dispose();resized.dispose();emulator.dispose()
     }
   },[destination,terminalId])
   async function submit(){

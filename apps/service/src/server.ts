@@ -16,13 +16,13 @@ import { releaseFiles } from './files/use'
 import { recoverMemory } from './lifecycle/memory'
 import { recoverAssignments } from './delegations/assign'
 import { recoverPreparations } from './worktrees/prepare'
-import { closeTerminals } from './environment/terminal'
+import { closeTerminals, releaseTerminalReaders } from './environment/terminal'
 import { recoverWorkspaces } from './workspaces/create'
 
 
 function serveClient(socket: Socket, store: Store, token: string, scheduler:CleanupScheduler) {
   let detach:(()=>void)|undefined
-  socket.once('close',()=>{releaseFiles(store,socket);detach?.()})
+  socket.once('close',()=>{releaseFiles(store,socket);releaseTerminalReaders(store,socket);detach?.()})
   let authenticated = false
   socket.on('error', () => socket.destroy())
   const lines = createInterface({ input: socket })

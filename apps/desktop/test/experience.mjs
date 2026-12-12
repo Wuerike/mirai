@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { platform, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { before } from 'node:test'
@@ -91,4 +91,44 @@ test('CHAT-03 falha de envio mantém texto disponível para nova tentativa', asy
   await page.key('Enter')
   await waitFor(page, () => document.querySelector('.user-message:not([data-pending])') && !document.querySelector('.user-message [role=alert]'))
   assert.equal(await page.eval(() => document.querySelectorAll('.user-message').length), 1)
+})
+
+
+test('TERM-01 eco real do PTY aparece no p95 de até 50 ms', () => {
+  assert.ok(latency.terminal.p95 <= 50, String(latency.terminal.p95))
+})
+
+test('TERM-02 digitação e colagem chegam em ordem com e sem eco', async t => {
+  const page = await desktop(t)
+  await waitFor(page, () => document.querySelector('#chat-message'))
+  await newTab(page, 'Novo terminal')
+  await waitFor(page, () => document.querySelector('.xterm-rows')?.textContent.includes('MIRAI>'))
+  for (const echo of ['echo', '-echo']) {
+    const file = join(page.dir, echo + '.txt')
+    const script = `stty ${echo}; printf 'READY%s\\n' '${echo}'; IFS= read -r line; printf '%s' "$line" > '${file}'; stty echo; printf 'DONE%s\\n' '${echo}'\r`
+    await page.eval(async (target, input) => {
+      const send = (action, payload) => window.mirai.command({ version: 1, operationId: crypto.randomUUID(), action, target, payload })
+      const { terminals } = await send('terminal.list', {})
+      await send('terminal.write', { id: terminals[0].id, input })
+    }, page.scope, script)
+    await waitFor(page, flag => document.querySelector('.xterm-rows').textContent.includes('READY' + flag), echo)
+    await page.eval(() => document.querySelector('.xterm-helper-textarea').focus())
+    await page.key('u')
+    await page.eval(() => {
+      const transfer = new DataTransfer()
+      transfer.setData('text/plain', 'paste')
+      document.querySelector('.xterm-helper-textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true }))
+    })
+    await page.key('v')
+    await page.key('Enter')
+    await waitFor(page, flag => document.querySelector('.xterm-rows').textContent.includes('DONE' + flag), echo)
+    assert.equal(await readFile(file, 'utf8'), 'upastev')
+    const count = () => document.querySelector('.xterm-rows').textContent.split('upastev').length - 1
+    assert.equal(await page.eval(count), 1)
+    if (echo === 'echo') {
+      await page.reload()
+      await waitFor(page, () => document.querySelector('.xterm-rows')?.textContent.includes('DONEecho'))
+      assert.equal(await page.eval(count), 1)
+    }
+  }
 })

@@ -2,7 +2,7 @@ import { basename, sep } from 'node:path'
 import { readdirSync, readFileSync, readlinkSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { spawn, type IPty } from '@lydell/node-pty'
-import type { Command,Target } from '@mirai/contracts'
+import type { Command,Data,Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { nativeTools } from './native'
 import { readyCheckout } from '../files/files'
@@ -12,7 +12,7 @@ import { archived } from '../lifecycle/archive'
 export interface TerminalClaude { pid:number; startedAt:number; endedAt?:number; sessionId?:string; cwd?:string }
 interface Session {
   id:string; pty:IPty; target:Target; path:string; name:string
-  end:number; history:string; exitCode?:number; closing?:boolean; review?:string; claude?:TerminalClaude
+  readers: Map<string, { owner: object; wake: () => void }>; end:number; history:string; exitCode?:number; closing?:boolean; review?:string; claude?:TerminalClaude
 }
 const sessions = new WeakMap<Store,Map<string,Session>>()
 const maxHistory = 512 * 1024
@@ -101,7 +101,7 @@ function location(store:Store,target:Target) {
   return String(row.path)
 }
 
-export function terminal(store:Store, req:Command) {
+export function terminal(store:Store, req:Command, owner:object = store) {
   const {action,target,payload}=req
   if(action==='terminal.languages'){
     const shell=basename(nativeTools().shell).toLowerCase()
@@ -136,15 +136,16 @@ export function terminal(store:Store, req:Command) {
       store.append(req,'terminal.created',{id,number})
       const tools=nativeTools()
       const pty=spawn(tools.shell,[],{cwd:tools.cwd(path),name:'xterm-256color',cols:80,rows:24,env:process.env})
-      const created:Session={id,pty,end:0,history:'',path,target,name:String(number)}
+      const created:Session={id,pty,readers:new Map(),end:0,history:'',path,target,name:String(number)}
       pty.onData(data=>{
         created.history=(created.history+data).slice(-maxHistory)
         created.end+=data.length
+        for (const reader of created.readers.values()) reader.wake()
       })
       // A short `claude -p` can start and end between two lists: the service looks every second.
       const watch=setInterval(()=>watchClaude(created),1000)
       watch.unref()
-      pty.onExit(({exitCode})=>{clearInterval(watch);created.exitCode=exitCode;watchClaude(created);if(created.closing)registry.delete(created.id)})
+      pty.onExit(({exitCode})=>{clearInterval(watch);created.exitCode=exitCode;for (const reader of created.readers.values()) reader.wake();watchClaude(created);if(created.closing)registry.delete(created.id)})
       if(typeof content==='string'){
         if(payload.intent==='review')created.review=content
         else pty.write(content.replace(/\r?\n/g,'\r')+'\r')
@@ -156,11 +157,31 @@ export function terminal(store:Store, req:Command) {
   const session=pool.get(String(payload.id))
   if(!session || !sameScope(session,target) || (target.worktreeId && target.worktreeId!==session.target.worktreeId))
     throw Error('Terminal indisponível neste destino')
+  if (action === 'terminal.cancelRead') {
+    const reader = session.readers.get(String(payload.reader))
+    if (reader?.owner === owner) reader.wake()
+    return {}
+  }
   if(action==='terminal.read') {
     const after=payload.after ?? 0
     if(typeof after!=='number' || !Number.isSafeInteger(after) || after<0 || after>session.end)throw Error('Cursor inválido')
-    const start=session.end-session.history.length
-    return {output:session.history.slice(Math.max(0,after-start)),end:session.end,exitCode:session.exitCode,review:session.review}
+    const snapshot = () => {
+      const start = session.end - session.history.length
+      return { output: session.history.slice(Math.max(0, after - start)), end: session.end, exitCode: session.exitCode, review: session.review }
+    }
+    if (payload.wait !== true || after < session.end || session.exitCode !== undefined) return snapshot()
+    const reader = payload.reader
+    if (typeof reader !== 'string' || !reader || reader.length > 128 || session.readers.has(reader)) throw Error('Leitor de terminal inválido')
+    return new Promise<Data>(resolve => {
+      const wake = () => {
+        clearTimeout(timeout)
+        session.readers.delete(reader)
+        resolve(snapshot())
+      }
+      const timeout = setTimeout(wake, 30000)
+      timeout.unref()
+      session.readers.set(reader, { owner, wake })
+    })
   }
   if(action==='terminal.close'){
     if(!session.closing && session.exitCode===undefined){session.pty.kill();session.closing=true}
@@ -196,6 +217,12 @@ export function terminal(store:Store, req:Command) {
 export function terminalInUse(store:Store,id:string,path:string|null) {
   return Array.from(sessions.get(store)?.values() ?? []).some(s=>s.exitCode===undefined &&
     (s.target.worktreeId===id || (path!==null && (s.path===path || s.path.startsWith(path+sep)))))
+}
+
+export function releaseTerminalReaders(store: Store, owner: object) {
+  for (const session of sessions.get(store)?.values() ?? []) {
+    for (const reader of session.readers.values()) if (reader.owner === owner) reader.wake()
+  }
 }
 
 export function closeTerminals(store:Store) {

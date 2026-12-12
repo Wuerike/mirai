@@ -86,7 +86,8 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'terminal.write':
     case 'terminal.resize':
     case 'terminal.read':
-    case 'terminal.close': return terminal(store, request)
+    case 'terminal.cancelRead':
+    case 'terminal.close': return terminal(store, request, owner)
     case 'worktree.diff': return checkoutDiff(store, request.target, request.payload.file, request.payload.staged)
     case 'files.resolveLink': return resolveFileLink(store,request)
     case 'data.query': return queryData(store,request)
