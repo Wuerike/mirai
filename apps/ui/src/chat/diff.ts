@@ -1,26 +1,105 @@
 import { toolPath, type ToolItem } from './labels'
 
 /** `words`: on a removed line paired with an added one, its pieces and whether each changed. */
-export interface DiffLine { kind: '+' | '-' | ' '; text: string; words?: { text: string; changed: boolean }[] }
+export interface DiffLine { kind: '+' | '-' | ' '; text: string; noNewline?: boolean; words?: { text: string; changed: boolean }[] }
 /** `replaced`: a whole file written over one whose content is not known, so nothing can be shown as removed. */
-export interface ToolDiff { path: string; added: number; removed: number; lines: DiffLine[]; replaced?: boolean }
+export interface ToolDiff { blocks: PatchBlock[]; path: string; added: number; removed: number; lines: DiffLine[]; replaced?: boolean }
 
 const editTools = ['Edit', 'MultiEdit', 'Write', 'mcp__mirai__mirai_file']
-/** Between hunks or edits that are not next to each other. */
-const gap: DiffLine = { kind: ' ', text: '⋯' }
+export type DiffMode = 'unified' | 'split'
+interface Hunk { kind: 'hunk'; oldStart?: number; newStart?: number; lines: DiffLine[] }
+interface Note { kind: 'meta' | 'gap'; text: string }
+export type PatchBlock = Hunk | Note
+export interface DiffCell extends DiffLine { oldNumber?: number; newNumber?: number }
+export type PatchRow = Note | { kind: 'line'; cells: (DiffCell | null)[] }
 
 const record = (value: unknown) => (typeof value === 'object' && value !== null ? value as Record<string, unknown> : {})
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
 const split = (value: string) => (value ? value.replace(/\n$/, '').split('\n') : [])
+const position = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : undefined
+const patchLine = (line: string): DiffLine => ({ kind: line[0] as DiffLine['kind'], text: line.slice(1) })
 
-/** Lines of Claude's structuredPatch: hunks whose lines start with "+", "-" or " ". */
-function fromPatch(patch: unknown): DiffLine[] | undefined {
+/** Git uses the previous line number as the anchor of an empty range. */
+function rangeStart(start: number | undefined, empty: boolean) {
+  return start === undefined ? undefined : start + Number(empty)
+}
+
+function fromPatch(patch: unknown): Hunk[] | undefined {
   if (!Array.isArray(patch) || !patch.length) return undefined
-  return patch.flatMap((hunk, index) => {
-    const lines = (Array.isArray(record(hunk).lines) ? record(hunk).lines as unknown[] : []).map(text)
-      .filter(line => /^[-+ ]/.test(line)).map(line => ({ kind: line[0] as DiffLine['kind'], text: line.slice(1) }))
-    return index ? [gap, ...lines] : lines
+  return patch.map(raw => {
+    const h = record(raw)
+    const lines = (Array.isArray(h.lines) ? h.lines : []).map(text).filter(line => /^[-+ ]/.test(line)).map(patchLine)
+    return {kind:'hunk', oldStart:rangeStart(position(h.oldStart), lines.every(l=>l.kind==='+')),
+      newStart:rangeStart(position(h.newStart), lines.every(l=>l.kind==='-')), lines:pairWords(lines)}
   })
+}
+
+/** Keep Git's metadata (including rename-only and binary patches) separate from source lines. */
+export function parseGitPatch(patch: string): PatchBlock[] {
+  const blocks: PatchBlock[] = []
+  let hunk: Hunk | undefined
+  let remainingOld = 0, remainingNew = 0
+  for (const raw of split(patch)) {
+    const header = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(raw)
+    if (header) {
+      remainingOld = Number(header[2] ?? 1)
+      remainingNew = Number(header[4] ?? 1)
+      hunk = {kind:'hunk', oldStart:rangeStart(Number(header[1]),remainingOld===0),
+        newStart:rangeStart(Number(header[3]),remainingNew===0), lines:[]}
+      blocks.push(hunk)
+    } else if (hunk && (remainingOld || remainingNew) && /^[-+ ]/.test(raw)) {
+      const line = patchLine(raw)
+      hunk.lines.push(line)
+      if (line.kind !== '+') remainingOld--
+      if (line.kind !== '-') remainingNew--
+    } else if (raw.startsWith('\\ ') && hunk) {
+      // A newline marker belongs to the previous side, even between removed and added lines.
+      const last = hunk.lines.at(-1)
+      if (last) last.noNewline = true
+    } else {
+      hunk = undefined
+      blocks.push({kind:'meta',text:raw})
+    }
+  }
+  return blocks
+}
+
+export function projectPatch(blocks: PatchBlock[], mode: DiffMode): PatchRow[] {
+  const rows: PatchRow[] = []
+  let oldEnd: number | undefined = 1, newEnd: number | undefined = 1
+  let previous = false
+  for (const block of blocks) {
+    if (block.kind !== 'hunk') {
+      rows.push(block)
+      if (/^diff /.test(block.text)) { oldEnd = newEnd = 1; previous = false }
+      continue
+    }
+    let old = block.oldStart, next = block.newStart
+    const omitted = old !== undefined && oldEnd !== undefined ? old - oldEnd :
+      next !== undefined && newEnd !== undefined ? next - newEnd : undefined
+    if (omitted !== undefined && omitted > 0) rows.push({kind:'gap',text:omitted === 1 ? '1 linha omitida' : `${omitted} linhas omitidas`})
+    else if (previous && omitted === undefined) rows.push({kind:'gap',text:'Intervalo omitido'})
+    const removed: DiffCell[] = [], added: DiffCell[] = []
+    const flush = () => {
+      for (let i=0;i<Math.max(removed.length,added.length);i++) rows.push({kind:'line',cells:[removed[i] ?? null, added[i] ?? null]})
+      removed.length = added.length = 0
+    }
+    for (const line of block.lines) {
+      const cell: DiffCell = {...line}
+      if (line.kind !== '+' && old !== undefined) cell.oldNumber = old++
+      if (line.kind !== '-' && next !== undefined) cell.newNumber = next++
+      if (mode === 'unified') rows.push({kind:'line',cells:[cell]})
+      else if (line.kind === '-') { if (added.length) flush(); removed.push(cell) }
+      else if (line.kind === '+') added.push(cell)
+      else {
+        flush()
+        rows.push({kind:'line',cells:[{...cell,newNumber:undefined},{...cell,oldNumber:undefined}]})
+      }
+    }
+    flush()
+    oldEnd = old; newEnd = next; previous = true
+  }
+  return rows
 }
 
 /** Whether mirai_file answered that the write replaced an existing file. */
@@ -98,16 +177,13 @@ export function toolDiff(item: Pick<ToolItem, 'name' | 'input' | 'patch' | 'befo
   if (!editTools.includes(item.name)) return undefined
   const input = record(item.input)
   if (item.name === 'mcp__mirai__mirai_file' && input.operation !== 'write') return undefined
-  const lines = pairWords(fromPatch(item.patch)
-    ?? (item.name === 'Edit' ? lineDiff(text(input.old_string), text(input.new_string))
-      : item.name === 'MultiEdit' ? (Array.isArray(input.edits) ? input.edits : []).flatMap((edit, index) => {
-        const lines = lineDiff(text(record(edit).old_string), text(record(edit).new_string))
-        return index ? [gap, ...lines] : lines
-      })
-      // A whole file written (Write, mirai_file): against what it replaced when Mirai kept it, otherwise every line added.
-      : item.before !== undefined ? lineDiff(item.before, text(input.content))
-      : split(text(input.content)).map(t => ({ kind: '+' as const, text: t }))))
+  const edit = (value: unknown): Hunk => ({kind:'hunk', lines:pairWords(lineDiff(text(record(value).old_string), text(record(value).new_string)))})
+  const blocks = fromPatch(item.patch) ?? (item.name === 'Edit' ? [edit(input)] :
+    item.name === 'MultiEdit' ? (Array.isArray(input.edits) ? input.edits.map(edit) : []) :
+    [{kind:'hunk' as const, oldStart:1, newStart:1, lines:item.before !== undefined
+      ? pairWords(lineDiff(item.before,text(input.content))) : split(text(input.content)).map(t=>({kind:'+' as const,text:t}))}])
+  const lines = blocks.flatMap(h=>h.lines)
   const replaced = !item.patch && item.before === undefined && item.name === 'mcp__mirai__mirai_file' && replacedFile(item.output)
-  return { path: toolPath(item) ?? '', lines, added: lines.filter(l => l.kind === '+').length, removed: lines.filter(l => l.kind === '-').length,
+  return { path: toolPath(item) ?? '', blocks, lines, added: lines.filter(l => l.kind === '+').length, removed: lines.filter(l => l.kind === '-').length,
     ...(replaced ? { replaced } : {}) }
 }

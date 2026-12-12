@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { command, type Data, type Target } from '@mirai/contracts'
 import { languageOf } from '../../ui/src/files/languages'
+import { parseGitPatch, projectPatch, toolDiff } from '../../ui/src/chat/diff'
 import { relativePath } from '../../ui/src/files/ImageView'
 import { expand, mentionName, mentionParts, shorten } from '../../ui/src/chat/mentions'
 import { imageType, viewsOf } from '../../ui/src/files/views'
@@ -135,4 +136,31 @@ test('menções aparecem curtas no campo e voltam completas ao enviar', () => {
   assert.deepEqual(mentionParts(short, m => mentions.has(m)).filter(p => p.mention).map(p => p.text), ['@Probe.cs', '@"meu guia.md"', '@src/Probe.cs'])
   assert.equal(mentionName('@"docs/meu guia.md"'), '@meu guia.md')
   assert.equal(mentionName('@worktrees/x/src/'), '@src')
+})
+
+test('DIFF-04 patch parcial preserva os intervalos omitidos nos dois modos', () => {
+  const patch = [
+    { oldStart: 4, newStart: 4, lines: [' igual', '-antiga', '+nova', '+extra'] },
+    { oldStart: 12, newStart: 13, lines: [' ⋯', '--- conteúdo', '+++ conteúdo'] },
+  ]
+  const git = parseGitPatch(['diff --git a/a b/a', '--- a/a', '+++ b/a', '@@ -4,2 +4,3 @@', ...patch[0].lines,
+    '@@ -12,2 +13,2 @@', ...patch[1].lines, 'diff --git a/b b/b', '@@ -1 +1 @@', '-A', '+B', ''].join('\n'))
+  const chat = toolDiff({ name: 'Edit', input: {file_path:'a'}, patch })!
+  for (const source of [git, chat.blocks]) {
+    for (const mode of ['unified', 'split'] as const) {
+      const rows = projectPatch(source,mode)
+      assert.deepEqual(rows.filter(r=>r.kind==='gap').map(r=>r.text), ['3 linhas omitidas','6 linhas omitidas'])
+      const content = rows.filter(r=>r.kind==='line').flatMap(r=>r.cells.flatMap(c=>c?[c]:[]))
+      const old = content.filter(c=>c.oldNumber!==undefined).map(c=>[c.oldNumber,c.text])
+      const now = content.filter(c=>c.newNumber!==undefined).map(c=>[c.newNumber,c.text])
+      assert.deepEqual(old.slice(0,4), [[4,'igual'],[5,'antiga'],[12,'⋯'],[13,'-- conteúdo']])
+      assert.deepEqual(now.slice(0,5), [[4,'igual'],[5,'nova'],[6,'extra'],[13,'⋯'],[14,'++ conteúdo']])
+      if(source===git){assert.deepEqual(old.at(-1),[1,'A']);assert.deepEqual(now.at(-1),[1,'B'])}
+      if (mode==='split') assert.ok(rows.some(r=>r.kind==='line' && r.cells[0]===null && r.cells[1]?.text==='extra'))
+    }
+  }
+  const unknown=toolDiff({name:'MultiEdit',input:{edits:[{old_string:'a',new_string:'b'},{old_string:'c',new_string:'d'}]}})!
+  const rows=projectPatch(unknown.blocks,'split')
+  assert.ok(rows.some(r=>r.kind==='gap' && r.text==='Intervalo omitido'))
+  assert.ok(rows.filter(r=>r.kind==='line').every(r=>r.cells.every(c=>c?.oldNumber===undefined && c?.newNumber===undefined)))
 })
