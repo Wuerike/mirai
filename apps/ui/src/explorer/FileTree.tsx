@@ -2,7 +2,7 @@ import { shortcut } from '../settings/keyboard'
 import { t } from '../settings/text'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { command, fileNameIssue, isInside, type Data, type Target, type WorkspaceTab } from '@mirai/contracts'
+import { command, fileNameIssue, isInside, type Data, type Status, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import { loadEditor } from '../files/editorDrafts'
 import { ConfirmDialog } from '../ui/Dialog'
@@ -10,7 +10,7 @@ import { ContextMenu } from '../ui/ContextMenu'
 import { errorText } from '../ui/useAction'
 import { clipboard, systemFiles, useClip } from './clipboard'
 import { createdFile, createdFolder, duplicated, moved as movedOp, pasted, renamed } from './operations'
-import { gitClass, gitLetterNames, pathsType, menuItems, menuKeys, menuLabels, pasteSource, UndoStack, type decorations, type MenuItem } from './rules'
+import { gitClass, gitLetterNames, pathsType, menuItems, menuKeys, menuLabels, pasteSource, UndoStack, decorations, type MenuItem } from './rules'
 import { ancestors, baseName, clipboardPaths, fileKind, joinPath, parentPath, projectRows, searchFiles, selectRows, treeKey, typeahead, withDeletedPaths, type Cache, type Input, type Row } from './tree'
 
 /** What the panel asks of each root: its toolbar actions, and the focus when the arrows cross from one root to the next. */
@@ -87,7 +87,11 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
     } finally { loading.current.delete(dir) }
   }, [call, project])
 
-  useEffect(() => { setCache({}); setRoot(''); void load('') }, [load])
+  const openRequest = useRef(0)
+  useEffect(() => {
+    setCache({}); setRoot(''); void load('')
+    return () => { ++openRequest.current }
+  }, [load])
   useEffect(() => { for (const dir of expanded) if (!cache[dir] && cache[parentPath(dir)]?.entries?.some(e=>e.directory && e.name===baseName(dir))) void load(dir) }, [expanded, cache, load])
 
   const refresh = useCallback(() => { void load(''); for (const dir of latest.current.expanded) void load(dir) }, [load])
@@ -156,8 +160,20 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
   const expand = (path: string) => { if (!expandedSet.has(path)) setExpanded([...expanded, path]) }
   const collapse = (path: string) => setExpanded(expanded.filter(p => !isInside(p, path)))
   const toggle = (path: string) => expandedSet.has(path) ? collapse(path) : expand(path)
-  const openFile = (path: string) => {
-    const staged = decor?.deleted.get(path)
+  const openFile = async (path: string) => {
+    const request = ++openRequest.current
+    // The status poll may still show a deletion on its previous side of the index.
+    let staged: boolean | undefined
+    if (decor?.deleted.has(path)) {
+      try {
+        const status = await call('git.status') as unknown as Status
+        staged = decorations(status).deleted.get(path)
+      } catch (error) {
+        if (request === openRequest.current) say(errorText(error), true)
+        return
+      }
+    }
+    if (request !== openRequest.current) return
     host.open(staged === undefined ? { kind:'file', target, path } :
       { kind:'diff', target, name:head.title, path:root, file:path, staged })
   }

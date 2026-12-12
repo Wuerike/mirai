@@ -94,12 +94,21 @@ test('GIT-01 excluído permanece na árvore com ancestrais vermelho tachado e D'
   }
 })
 test('GIT-02 seleção de excluído abre o diff da exclusão',async t=>{
-  for(const staged of [false,true]){
-    const {page}=await deletedTree(t,staged)
+  for(const staged of [false,true])await t.test(staged?'exclusão movida ao índice antes do clique':'exclusão local',async ()=>{
+    const {page,path}=await deletedTree(t)
+    if(staged)git(path,'add','-u')
     await treeClick(page,'nota velha.txt')
-    await waitFor(page,()=>document.querySelector('.diff-view .removed')?.textContent==='-conteúdo removido')
-    assert.equal(await page.eval(()=>document.querySelector('.diff-view h2').textContent),deletedFile+' · '+(staged?'staged':'não staged'))
-  }
+    await waitFor(page,()=>{
+      const view=document.querySelector('.diff-view')
+      return view && !view.querySelector('[role="status"]')
+    })
+    const diff=await page.eval(()=>{
+      const view=document.querySelector('.diff-view')
+      return {heading:view.querySelector('h2')?.textContent??view.querySelector('p')?.textContent,
+        removed:view.querySelector('.removed')?.textContent}
+    })
+    assert.deepEqual(diff,{heading:deletedFile+' · '+(staged?'staged':'não staged'),removed:'-conteúdo removido'})
+  })
 })
 test('GIT-03 restauração e commit reconciliam a árvore de arquivos',async t=>{
   const {page,path}=await deletedTree(t)
