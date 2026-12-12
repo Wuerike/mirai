@@ -1,0 +1,36 @@
+import {spawn} from 'node:child_process'
+import {existsSync,readFileSync} from 'node:fs'
+import {join,resolve} from 'node:path'
+import {setTimeout as delay} from 'node:timers/promises'
+import {readClaudeUsage} from '../../service/src/providers/claudeUsage.ts'
+import {readCodexUsage} from '../../service/src/providers/codexUsage.ts'
+import {readCopilotUsage} from '../../service/src/providers/copilotUsage.ts'
+import {readOpenCodeUsage} from '../../service/src/providers/opencodeUsage.ts'
+
+export function usageFixtures(dir,mode){
+  const absent=async()=>null
+  if(!mode.startsWith('usage'))return {claude:absent,codex:absent,copilot:absent,opencode:absent}
+  const state=()=>existsSync(join(dir,'usage-state'))?readFileSync(join(dir,'usage-state'),'utf8'):'initial'
+  const account={isAuthenticated:true,login:'fixture',host:'https://github.com'}
+  return {
+    claude:()=>readClaudeUsage(async()=>({
+      accountInfo:async()=>state()==='none'?{}:{subscriptionType:'pro',email:state()==='mismatch'?undefined:'fixture@example.invalid'},
+      usage:async()=>{
+        if(state()==='failed')throw Error('offline')
+        return {rate_limits_available:true,rate_limits:{five_hour:{utilization:19,resets_at:'2031-03-01T12:00:00Z'},
+          seven_day:{utilization:state()==='new'?92:87,resets_at:'2031-03-07T12:00:00Z'}}}
+      },close(){},
+    })),
+    codex:async()=>{
+      if(mode==='usage-slow')while(!existsSync(join(dir,'usage-release')))await delay(25)
+      return readCodexUsage(cwd=>({cwd,child:spawn(process.execPath,[resolve('apps/desktop/test/usage-codex.mjs'),state()],{cwd,stdio:'pipe'})}))
+    },
+    copilot:()=>readCopilotUsage(async()=>({
+      start:async()=>{},active:async()=>({...account,isAuthenticated:state()!=='none'}),
+      live:async()=>({identity:{...account,login:state()==='mismatch'?'other':account.login},data:{
+        quotaSnapshots:{premium_interactions:{quota_remaining:state()==='fractional'?0.00000001:0,tokenBasedBilling:true}}}}),
+      cached:async()=>({user:null}),close:async()=>{},
+    })),
+    opencode:()=>readOpenCodeUsage(async()=>null),
+  }
+}

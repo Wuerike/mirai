@@ -36,13 +36,14 @@ async function start() {
     try {
       let result
       if (action === 'eval') result = await window.webContents.executeJavaScript(value, true)
+      if (action === 'resize') window.setContentSize(...value)
       if (action === 'sends') sends = value
       if (action === 'type') await debug('Input.insertText', { text: value })
       if (action === 'key') {
-        const code = value === 'Enter' ? 'Enter' : `Key${value.toUpperCase()}`
-        const virtual = value === 'Enter' ? 13 : value.toUpperCase().charCodeAt(0)
+        const code = ['Enter','Escape'].includes(value) ? value : `Key${value.toUpperCase()}`
+        const virtual = value === 'Enter' ? 13 : value === 'Escape' ? 27 : value.toUpperCase().charCodeAt(0)
         const key = { key: value, code, windowsVirtualKeyCode: virtual }
-        await debug('Input.dispatchKeyEvent', { ...key, type: 'keyDown', text: value === 'Enter' ? '\r' : value })
+        await debug('Input.dispatchKeyEvent', { ...key, type: 'keyDown', text: value === 'Enter' ? '\r' : value === 'Escape' ? '' : value })
         await debug('Input.dispatchKeyEvent', { ...key, type: 'keyUp' })
       }
       if (action === 'capture') await writeFile(value, (await window.webContents.capturePage()).toPNG())

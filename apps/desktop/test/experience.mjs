@@ -424,3 +424,88 @@ test('SESSION-08 turno e ferramenta pendentes impedem troca até resolução',as
   await waitFor(page,sel=>!document.querySelector(sel).disabled,providerSelect)
   await preview(page,'copilot')
 })
+
+const meter='footer [aria-label="Uso das assinaturas"]'
+const row=id=>'dialog section[data-provider="'+id+'"]'
+const chip=id=>'footer [data-provider="'+id+'"]'
+async function usagePage(t,mode='usage'){
+  const page=await desktop(t,mode)
+  await waitFor(page,selector=>document.querySelector(selector),meter)
+  return page
+}
+async function openUsage(page){
+  await page.eval(s=>document.querySelector(s).focus(),meter)
+  await page.key('Enter')
+  await waitFor(page,()=>document.querySelector('dialog[open][aria-label="Uso das assinaturas"]'))
+}
+async function usageState(page,state){
+  await writeFile(join(page.dir,'usage-state'),state)
+  await page.eval(()=>document.querySelector('dialog button[aria-label="Atualizar assinaturas"]').click())
+  await waitFor(page,()=>document.querySelector('dialog button[aria-label="Atualizar assinaturas"]:not(:disabled)'))
+}
+test('USAGE-01 rodapé mostra maior percentual da conta ou seus créditos',async t=>{
+  const page=await usagePage(t,'usage-slow')
+  await waitFor(page,()=>document.querySelector('footer [data-provider="claude"]')?.textContent.includes('87%'))
+  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await message(page,'chat durante a consulta de limites')
+  assert.ok(await page.eval(()=>document.querySelector('footer')?.getAttribute('aria-busy')==='true' && document.querySelector('.user-bubble')?.textContent.includes('chat durante a consulta')))
+  await writeFile(join(page.dir,'usage-release'),'')
+  await waitFor(page,()=>document.querySelector('footer')?.getAttribute('aria-busy')==='false')
+  const text=await page.eval(()=>[...document.querySelectorAll('footer [data-provider]')].map(el=>el.textContent))
+  assert.ok(text.includes('Claude Code 87%'))
+  assert.ok(text.includes('Codex 13 créditos'))
+})
+test('USAGE-02 detalhe reproduz janelas renovações e saldos da conta',async t=>{
+  const page=await usagePage(t)
+  await waitFor(page,()=>document.querySelector('footer')?.getAttribute('aria-busy')==='false')
+  await page.resize([710,560])
+  await waitFor(page,()=>innerWidth<=720 && document.querySelector('footer .usage-more')?.getBoundingClientRect().width>0)
+  assert.equal(await page.eval(()=>document.querySelector('footer .usage-more').textContent),'+2')
+  await openUsage(page)
+  const detail=await page.eval(s=>{
+    const n=document.querySelector(s)
+    return {text:n.innerText,dates:[...n.querySelectorAll('time')].map(x=>x.dateTime),focus:document.querySelector('dialog').contains(document.activeElement),
+      fits:document.querySelector('dialog').getBoundingClientRect().width<=innerWidth}
+  },row('claude'))
+  assert.ok(detail.text.includes('5h')&&detail.text.includes('19%')&&detail.text.includes('7d')&&detail.text.includes('87%'))
+  assert.ok(detail.dates.includes('2031-03-01T12:00:00.000Z')&&detail.dates.includes('2031-03-07T12:00:00.000Z'))
+  assert.ok(detail.focus && detail.fits)
+  assert.ok(await page.eval(s=>document.querySelector(s).innerText.includes('13 créditos'),row('codex')))
+  await usageState(page,'fractional')
+  assert.ok(await page.eval(s=>document.querySelector(s).innerText.includes(new Intl.NumberFormat(undefined,{maximumSignificantDigits:15}).format(0.00000001)+' créditos'),row('copilot')))
+  await page.key('Escape')
+  await waitFor(page,s=>!document.querySelector('dialog') && document.activeElement===document.querySelector(s),meter)
+})
+test('USAGE-03 atualização usa a mesma conta e sinaliza leitura vencida na falha',async t=>{
+  const page=await usagePage(t)
+  await waitFor(page,()=>document.querySelector('footer')?.getAttribute('aria-busy')==='false')
+  await openUsage(page)
+  await usageState(page,'new')
+  assert.ok(await page.eval(s=>document.querySelector(s).textContent.includes('92%'),row('claude')))
+  const stamp=await page.eval(s=>document.querySelector(s+' .usage-read-at time').dateTime,row('claude'))
+  await usageState(page,'failed')
+  const stale=await page.eval(s=>document.querySelector(s).innerText,row('claude'))
+  assert.ok(stale.includes('Desatualizado')&&stale.includes('92%'))
+  assert.equal(await page.eval(s=>document.querySelector(s+' .usage-read-at time').dateTime,row('claude')),stamp)
+  assert.ok(await page.eval(s=>document.querySelector(s).textContent.includes('Desatualizado'),chip('claude')))
+})
+test('USAGE-04 ausência ou divergência de identidade difere de saldo zero',async t=>{
+  const page=await usagePage(t)
+  await waitFor(page,()=>document.querySelector('footer')?.getAttribute('aria-busy')==='false')
+  assert.ok(await page.eval(s=>document.querySelector(s).textContent.includes('0 créditos'),chip('copilot')))
+  await openUsage(page)
+  await usageState(page,'mismatch')
+  for(const id of ['claude','copilot']){
+    const content=await page.eval(s=>document.querySelector(s).innerText,row(id))
+    assert.ok(content.includes('Indisponível'))
+    assert.doesNotMatch(content,/0 créditos|87%/)
+  }
+})
+test('USAGE-05 executável isolado não aparece como assinatura',async t=>{
+  const page=await usagePage(t)
+  await waitFor(page,()=>document.querySelector('footer')?.getAttribute('aria-busy')==='false')
+  await openUsage(page)
+  await usageState(page,'none')
+  assert.ok(await page.eval(()=>document.querySelector('dialog').innerText.includes('Nenhuma assinatura identificada')))
+  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('dialog [data-provider], footer [data-provider]')].map(el=>el.textContent)),[])
+})

@@ -1,3 +1,4 @@
+import {usageFixtures} from './usage-fixtures.mjs'
 import {controlledAgents} from '../../service/test/fixtures/agents.ts'
 import {appendFileSync,existsSync} from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -85,5 +86,5 @@ const store = new Store(join(dir, 'mirai.sqlite'), env.environmentId)
 const activity = await dispatch(store, command('workspace.create', env, { title: 'Desktop test', selection: [], accessMode: 'workspace-write' }))
 await dispatch(store, command('navigation.select', activity.target))
 store.close()
-await serve(env.environmentId, dir,mode==='scripted'?undefined:controlledAgents(mode==='offline'))
+await serve(env.environmentId, dir,mode==='scripted'?undefined:controlledAgents(mode==='offline'),usageFixtures(dir,mode))
 process.send({ ready: true, scope: activity.target })

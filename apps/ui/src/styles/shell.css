@@ -165,3 +165,24 @@ main { grid-area: main; min-width: 0; min-height: 0; overflow: auto; display: fl
   .shell.nav-open .sidebar { display: flex; position: absolute; z-index: 4; inset: var(--drawer-top) auto 0 0; width: min(calc(var(--side-width, 400px) + var(--rail-w)), 92vw); box-shadow: var(--shadow-pop); }
   .workspace-bar { display: flex; gap: 7px; padding: 0 10px; }
 }
+
+.workspace-frame { display: grid; height: 100dvh; grid-template-rows: minmax(0, 1fr) auto; }
+.workspace-frame > .shell { height: 100%; }
+.subscription-footer { min-width: 0; border-top: 1px solid var(--line); background: var(--side); color: var(--muted); }
+.subscription-footer > button { display: flex; max-width: 100%; gap: 12px; justify-content: flex-start; min-height: 28px; padding: 3px 14px; border: 0; border-radius: 0; background: transparent; font-size: var(--fs-xs); }
+.subscription-footer > button:focus-visible { outline-offset: -2px; }
+.usage-chip { white-space: nowrap; }
+.usage-chip strong { color: var(--text-soft); font-variant-numeric: tabular-nums; }
+.usage-chip[data-warning=true] strong { color: var(--warn); }
+.usage-more { display: none; }
+.subscription-detail header { display: flex; justify-content: space-between; align-items: center; }
+.subscription-detail section { min-width: 0; border-top: 1px solid var(--line); padding-top: 10px; }
+.subscription-detail h3 { margin: 0 0 5px; font-size: var(--fs-md); }
+.subscription-detail dl, .subscription-detail dd { margin: 0; }
+.subscription-detail dl > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding-block: 4px; font-size: var(--fs-sm); }
+.subscription-detail dd { text-align: end; font-variant-numeric: tabular-nums; }
+.subscription-detail small, .subscription-detail .usage-read-at { display: block; color: var(--muted); font-size: var(--fs-xs); }
+@media (max-width: 760px) {
+  .subscription-footer .usage-chip ~ .usage-chip { display: none; }
+  .usage-more { display: inline; }
+}

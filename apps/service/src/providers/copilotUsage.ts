@@ -69,7 +69,8 @@ export async function readCopilotUsage(open=source,hold?:HoldUsage):Promise<Usag
     if(currentKey!==account)return {...reading(currentKey),status:'mismatch'}
     if(live && live.identity.isAuthenticated && identity(live.identity.login,live.identity.host)===account)return quotas(account,live.data)
     const cached=await client.cached().catch(()=>null)
-    if(cached && isRecord(cached.user) && identity(cached.user.login,cached.host)===account){
+    if(cached && isRecord(cached.user)){
+      if(identity(cached.user.login,cached.host)!==account)return {...reading(account),status:'mismatch'}
       const prior=quotas(account,cached.user,true)
       if(prior.status==='available')return {...prior,cached:true}
     }

@@ -105,6 +105,10 @@ test('Copilot confere login e host das cotas e aceita cache somente da conta ati
   assert.deepEqual(rejected?.balances,[])
   assert.equal((await run(other,live,cached,'other.example'))?.status,'mismatch')
   const same=await run(other,live,cached)
+  const wrongCache=await readCopilotUsage(async()=>({start:async()=>{},active:async()=>active,live:async()=>{throw Error('offline')},
+    cached:async()=>({host:active.host,user:{...cached,login:'other'}}),close:async()=>{}}))
+  assert.equal(wrongCache?.status,'mismatch')
+  assert.deepEqual(wrongCache?.balances,[])
   assert.equal(same?.cached,true)
   assert.deepEqual(same?.balances,[{label:'Premium',unit:'credits',value:2}])
 })
@@ -160,4 +164,34 @@ test('a sonda OpenCode chama o perfil Windows via init mesmo sem registro binfmt
   })
   assert.deepEqual(result,{program:'/init',prefix:['/windows/powershell.exe','powershell.exe']})
   assert.deepEqual(calls,['/first/powershell.exe','/windows/powershell.exe'])
+})
+
+test('a inicialização normal registra os leitores do ambiente sem injeção',async t=>{
+  const store=new Store(':memory:','native')
+  t.after(()=>store.close())
+  const configuration={MIRAI_OPENCODE_PATH:'opencode',OPENCODE_AUTH_CONTENT:'{}',OPENCODE_API_KEY:''}
+  for(const [key,value] of Object.entries(configuration)){
+    const saved=process.env[key]
+    process.env[key]=value
+    t.after(()=>{if(saved===undefined)delete process.env[key];else process.env[key]=saved})
+  }
+  const reply=await dispatch(store,command('usage.read',{environmentId:'native'},{provider:'opencode'}))
+  assert.deepEqual(reply,{subscription:null})
+})
+
+test('uma credencial ainda sem assinatura identificada respeita a espera da fonte',async t=>{
+  const store=new Store(':memory:','limited')
+  t.after(()=>store.close())
+  let attempts=0
+  const empty=async()=>null
+  subscriptionsFor(store,{claude:empty,codex:empty,copilot:empty,opencode:async hold=>{
+    const existing=hold?.('fixture')
+    if(existing)return existing
+    attempts++
+    return {...failed('fixture'),unconfirmed:true,retryAt:Date.now()+60000}
+  }})
+  const call=()=>dispatch(store,command('usage.read',{environmentId:'limited'},{provider:'opencode'}))
+  assert.deepEqual(await call(),{subscription:null})
+  assert.deepEqual(await call(),{subscription:null})
+  assert.equal(attempts,1)
 })

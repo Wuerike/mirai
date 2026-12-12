@@ -9,6 +9,7 @@ import { Conversation } from './chat/Conversation'
 import { SubagentView } from './chat/SubagentView'
 import { SessionSubagents } from './chat/SessionSubagents'
 import { latestTasks, type SubagentTask } from './chat/subagents'
+import {SubscriptionFooter} from './SubscriptionFooter'
 import { Home } from './Home'
 import { command, isInside, tabKey, type WorkspaceTab, type Event, type Target } from '@mirai/contracts'
 import { ProjectAdd, ProjectDetail, ProjectList, useCatalog } from './projects/Catalog'
@@ -292,7 +293,8 @@ export function App() {
     openPaths:target=>strip?.tabs.flatMap(t=>t.kind==='file' && sameArea(t.target,target) ? [t.path] : []) ?? [],
   }
   const activeFile = activeDocument?.kind==='file' ? {target:activeDocument.target,path:activeDocument.path} : undefined
-  return <SessionDefaultsContext.Provider value={defaults}><div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')} style={{'--side-width':sideWidth+'px','--explorer-width':explorerWidth+'px'} as CSSProperties}>
+  const usageEnv=scope?currentEnv:chosen
+  return <SessionDefaultsContext.Provider value={defaults}><div className="workspace-frame"><div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')} style={{'--side-width':sideWidth+'px','--explorer-width':explorerWidth+'px'} as CSSProperties}>
     <aside className="sidebar" id="workspace-navigation" inert={compact && drawer==='explorer'} aria-label="Navegação">
       <nav className="activity-rail" aria-label="Seções">
         <button type="button" className="rail-brand" aria-label="Mirai: início" title="Mirai" onClick={goHome}><span className="brand-mark" aria-hidden="true"/></button>
@@ -380,5 +382,5 @@ export function App() {
     </aside>}
     {explorerVisible && !compact && <ExplorerResizer width={explorerWidth} resize={setExplorerWidth}/>}
     {compact && drawer && <button type="button" className="drawer-backdrop" aria-label="Fechar painel" onClick={()=>setDrawer(undefined)}/>}
-  </div></SessionDefaultsContext.Provider>
+  </div>{usageEnv?.connected&&<SubscriptionFooter key={usageEnv.id} environmentId={usageEnv.id}/>}</div></SessionDefaultsContext.Provider>
 }
