@@ -1,4 +1,5 @@
-import {isProviderName,type Command} from '@mirai/contracts'
+import type {ChatProvider} from '../providers/provider'
+import {isRecord,isProviderName,type Command,type Data,type ProviderName} from '@mirai/contracts'
 import {archived} from '../lifecycle/archive'
 import {requiresMediatedTools} from '../delegations/writeAccess'
 import {conversationBlockers} from './lifecycle'
@@ -11,10 +12,21 @@ export function initHandoffs(store:Store){
     id TEXT PRIMARY KEY,session_id TEXT NOT NULL,conversation TEXT NOT NULL,source TEXT NOT NULL,destination TEXT NOT NULL,
     start_seq INTEGER NOT NULL,end_seq INTEGER NOT NULL,requested_thread TEXT,access_mode TEXT NOT NULL,
     state TEXT NOT NULL,reviewed TEXT,thread TEXT,receipt TEXT)`)
+  if(!store.sql.prepare('PRAGMA table_info(agent_handoffs)').all().some(c=>c.name==='baseline'))store.sql.exec('ALTER TABLE agent_handoffs ADD COLUMN baseline INTEGER')
+  store.sql.exec('CREATE TRIGGER IF NOT EXISTS remove_session_handoffs AFTER DELETE ON chat_sessions BEGIN DELETE FROM agent_handoffs WHERE session_id=OLD.id; END;')
+  const interrupted=store.sql.prepare("SELECT id,session_id,conversation,destination FROM agent_handoffs WHERE state='sending'").all()
+  for(const row of interrupted){
+    store.sql.prepare("UPDATE agent_handoffs SET state='uncertain' WHERE id=?").run(row.id)
+    const session=store.sql.prepare('SELECT workspace,delegation FROM chat_sessions WHERE id=?').get(row.session_id)
+    if(session)store.append({operationId:String(row.id),target:{environmentId:store.environmentId,workspaceId:String(session.workspace),sessionId:String(row.session_id),
+      conversationId:String(row.conversation),...(session.delegation?{delegationId:String(session.delegation)}:{})}},'handoff.uncertain',{id:row.id,destination:row.destination})
+  }
 }
 export function handoffAvailable(chats:Chats,session:ChatSession){
   if(archived(chats.store,session.workspace))throw Error('Atividade arquivada')
   requiresMediatedTools(chats,session)
+  if(chats.store.sql.prepare("SELECT 1 FROM agent_handoffs WHERE conversation=? AND state IN ('uncertain','sending')").get(session.conversation))
+    throw Error('Confira a passagem de contexto pendente')
   const reasons=conversationBlockers(chats.store,session)
   if(reasons.length)throw Error('Troca indisponível: '+reasons.join(', '))
 }
@@ -60,4 +72,86 @@ export async function previewHandoff(chats:Chats,request:Command){
       .run(request.operationId,session.id,session.conversation,source,destination,from,to,thread,session.accessMode)
     return {id:request.operationId,source,destination,from,to,resume:!!thread,text,manual:!text,messages:entries,...reason?{reason}:{}}
   })
+}
+
+interface Transfer {id:string;session_id:string;conversation:string;source:ProviderName;destination:ProviderName;start_seq:number;end_seq:number;
+  requested_thread:string|null;access_mode:string;state:string;reviewed:string|null;thread:string|null;receipt:string|null;baseline:number|null}
+function transfer(chats:Chats,request:Command){
+  const session=chats.session(request.target)
+  const row=chats.store.sql.prepare('SELECT * FROM agent_handoffs WHERE id=? AND session_id=? AND conversation=?')
+    .get(String(request.payload.id),session.id,session.conversation) as unknown as Transfer|undefined
+  if(!row)throw Error('Prévia não encontrada nesta conversa')
+  return {session,row}
+}
+function current(chats:Chats,session:ChatSession,row:Transfer){
+  handoffAvailable(chats,session)
+  if(row.source!==session.provider||row.access_mode!==session.accessMode||contextPosition(chats.store,session)!==row.end_seq)
+    throw Error('A conversa ou o modo de acesso mudou. Gere uma nova prévia.')
+}
+function matching(turns:Data[],text:string){
+  return turns.filter(t=>Array.isArray(t.items)&&t.items.some(i=>isRecord(i)&&i.type==='userMessage'&&
+    Array.isArray(i.content)&&i.content.filter(isRecord).map(c=>c.text??'').join('')===text))
+}
+function receipt(chats:Chats,request:Command,row:Transfer,proof:string){
+  return chats.store.transaction(()=>{
+    const result=chats.store.sql.prepare("UPDATE agent_handoffs SET state='delivered',receipt=? WHERE id=? AND state IN ('sending','uncertain')").run(proof,row.id)
+    if(result.changes){
+      const event=chats.store.append(request,'handoff.delivered',{id:row.id,source:row.source,destination:row.destination})
+      chats.store.sql.prepare('UPDATE native_conversations SET last_sequence=MAX(last_sequence,?) WHERE conversation=? AND provider=?').run(event.sequence,row.conversation,row.destination)
+    }
+    return {state:'delivered',id:row.id}
+  })
+}
+export async function reconcileHandoff(chats:Chats,request:Command){
+  const {session,row}=transfer(chats,request)
+  if(row.state!=='uncertain'||session.provider!==row.destination||session.thread_id!==row.thread||row.baseline===null)return {state:row.state,id:row.id}
+  const app=await chats.connect(session)
+  const hits=matching(await app.history(row.thread!),row.reviewed!)
+  if(hits.length===row.baseline+1)return receipt(chats,request,row,'history:'+hits.at(-1)!.id)
+  return {state:'uncertain',id:row.id}
+}
+export function cancelHandoff(chats:Chats,request:Command){
+  const {row}=transfer(chats,request)
+  if(!['ready','cancelled','resume_failed'].includes(row.state))throw Error('Passagem já enviada')
+  chats.store.sql.prepare("UPDATE agent_handoffs SET state='cancelled' WHERE id=?").run(row.id)
+  return {state:'cancelled'}
+}
+export async function confirmHandoff(chats:Chats,request:Command){
+  const {session,row}=transfer(chats,request)
+  if(row.state!=='ready')return {state:row.state,id:row.id}
+  const text=request.payload.text
+  if(typeof text!=='string'||!text.trim())throw Error('Escreva a passagem de contexto')
+  current(chats,session,row)
+  const sql=chats.store.sql
+  await chats.disconnectSession(session.id)
+  const target={...session,provider:row.destination,thread_id:row.requested_thread,model:null}
+  let app:ChatProvider
+  try{app=await chats.connect(target,{strictResume:true},false)}
+  catch(error){
+    if(!row.requested_thread)throw error
+    sql.prepare("UPDATE agent_handoffs SET state='resume_failed' WHERE id=? AND state='ready'").run(row.id)
+    return {state:'resume_failed',id:row.id,reason:String(error)}
+  }
+  let baseline:number|null=0
+  if(row.requested_thread){
+    try{baseline=matching(await app.history(target.thread_id!),text).length}catch{baseline=null}
+  }
+  try{
+    current(chats,chats.session(request.target),row)
+    chats.store.transaction(()=>{
+      sql.prepare("UPDATE agent_handoffs SET state='sending',reviewed=?,thread=?,baseline=? WHERE id=?").run(text,target.thread_id,baseline,row.id)
+      sql.prepare('UPDATE chat_sessions SET provider=?,thread_id=?,model=NULL WHERE id=?').run(row.destination,target.thread_id,session.id)
+      chats.store.append(request,'session.provider',{provider:row.destination})
+      chats.store.append(request,'chat.message',{role:'user',text,handoffId:row.id,at:Date.now()})
+      chats.store.append(request,'handoff.pending',{id:row.id,source:row.source,destination:row.destination})
+    })
+  }catch(error){await chats.disconnectSession(session.id);throw error}
+  try{
+    const id=await (app.sendReviewed?app.sendReviewed(target.thread_id!,text):app.send(target.thread_id!,{text},{composed:true}))
+    return receipt(chats,request,row,'ack:'+id)
+  }catch{
+    sql.prepare("UPDATE agent_handoffs SET state='uncertain' WHERE id=?").run(row.id)
+    chats.store.append(request,'handoff.uncertain',{id:row.id,destination:row.destination})
+    return {id:row.id,state:'uncertain'}
+  }
 }

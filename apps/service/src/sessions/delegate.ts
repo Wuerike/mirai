@@ -1,4 +1,4 @@
-import {initHandoffs,previewHandoff,type ContextMessage} from './handoff'
+import {initHandoffs,cancelHandoff,confirmHandoff,reconcileHandoff,previewHandoff,type ContextMessage} from './handoff'
 import {isProviderName} from '@mirai/contracts'
 import { randomUUID } from 'node:crypto'
 import { accessModes, command, sessionAccessMode, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
@@ -53,6 +53,7 @@ export class Chats {
   readonly requests: Requests
   private locks = new Map<string, Promise<unknown>>()
   private closed = false
+  private preparing=new Set<string>()
   private connections = new Map<string, Promise<ChatProvider>>()
   /** What a mirai_file write replaced, by call, until its settled item is recorded with it (up to 1 MB). */
   readonly replaced = new Map<string, string>()
@@ -211,6 +212,15 @@ export class Chats {
     return { target }
   }
 
+  handoff(req:Command){
+    return this.serial(req.target,async()=>{
+      if(req.action==='handoff.cancel')return cancelHandoff(this,req)
+      if(req.action==='handoff.check')return reconcileHandoff(this,req)
+      const session=this.session(req.target)
+      this.preparing.add(session.id)
+      try{return await confirmHandoff(this,req)}finally{this.preparing.delete(session.id)}
+    })
+  }
   preview(req:Command){return previewHandoff(this,req)}
 
   async summarize(session:ChatSession,entries:ContextMessage[]):Promise<string>{
@@ -256,17 +266,23 @@ export class Chats {
   }
 
   /** The session's Claude process, opened on first use; `options` reopen its conversation at a point (rewind). */
-  async connect(session: ChatSession, options: OpenOptions = {}): Promise<ChatProvider> {
+  async connect(session: ChatSession, options: OpenOptions = {}, persist=true): Promise<ChatProvider> {
     this.session(this.target(session))
     if (archived(this.store,session.workspace)) return Promise.reject(Error('Atividade arquivada'))
     const restricted=requiresMediatedTools(this,session)
+    if(persist && this.preparing.has(session.id))throw Error('Troca de agente em andamento')
     const current = this.connections.get(session.id)
     if (current) return current
     const target = this.target(session)
+    const active=()=>persist || this.store.sql.prepare('SELECT provider FROM chat_sessions WHERE id=?').get(session.id)?.provider===session.provider
     let opened = false
     const receive = (event:ProviderEvent) => {
       if (this.closed) return
       if (this.connections.get(session.id) !== connection) return
+      if(!active()){
+        if(event.kind==='tool')app.toolResult(event.requestId,'A passagem aguarda confirmação',false)
+        return
+      }
       if (event.kind === 'disconnected') {
         this.connections.delete(session.id)
         this.requests.expire({ sessionId: session.id })
@@ -283,7 +299,7 @@ export class Chats {
     const factory=this.providers[provider]
     if(!factory) throw Error('Provedor indisponível: '+provider)
     const app=factory(session.cwd,receive,{mode:session.accessMode,mediated:restricted,policy:()=>toolPolicy(this.store),
-      ask:(turnId,ask)=>this.requests.open({...this.target(session),...(turnId ? {turnId} : {})},ask)})
+      ask:(turnId,ask)=>!active()?Promise.resolve({decision:'deny'}):this.requests.open({...this.target(session),...(turnId ? {turnId} : {})},ask)})
     const hasPrevious = this.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=? LIMIT 1').get(session.id)
     const accessInstructions = session.accessMode==='read-only' ? 'Mirai access: read only.' : session.parent ?
       'Mirai grants file edits only for reserved assignment directories. Use mirai_file and respect its authorization result.' :
@@ -298,12 +314,12 @@ export class Chats {
         if (this.closed || this.connections.get(session.id)!==connection) {app.close(); throw Error('Conexão encerrada')}
         opened = true
         session.thread_id = thread
-        this.store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run(thread, session.id)
+        if(persist)this.store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run(thread, session.id)
         return app
       }).catch(error => {
         if (this.connections.get(session.id) === connection) this.connections.delete(session.id)
         app.close()
-        if (!this.closed) this.store.append(command('provider.reconnect',target),'provider.intervention',{text:String(error)})
+        if (persist && !this.closed) this.store.append(command('provider.reconnect',target),'provider.intervention',{text:String(error)})
         throw error
       })
     this.connections.set(session.id, connection)

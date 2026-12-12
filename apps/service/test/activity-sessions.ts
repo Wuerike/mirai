@@ -776,3 +776,63 @@ test('prévia delimita as novidades por conversa e consulta só a origem, com co
   store.append(req,'chat.request',{requestId:'pergunta',state:'pending',kind:'question'})
   await assert.rejects(()=>call('handoff.preview',first,{provider:'codex'}),/solicitação|pedido|resposta|pergunta/)
 })
+
+test('SESSION-04 confirmação repetida entrega o texto revisado exatamente uma vez',async t=>{
+  const log:string[]=[],threads:(string|undefined)[]=[]
+  let failResume=false,failSend=false,received=false
+  const providers:ProviderRegistry={codex:(_cwd,_emit,permissions)=>({
+    running:false,open:async id=>{threads.push(id);if(id&&failResume)throw Error('retomada falhou');assert.equal(permissions.mode,'workspace-write');return id??'nova'},
+    history:async()=>received?[{id:'n',items:[{type:'userMessage',content:[{type:'text',text:'sem recibo'}]}]}]:[],
+    send:async(_thread,{text})=>{log.push(text);if(failSend)throw Error('transporte caiu');return 'recibo'},
+    close(){},interrupt:async()=>{},models:async()=>[],commands:async()=>[],rewindFiles:async()=>({canRewind:false}),toolResult(){},setAccess(){},async setModel(){}
+  })}
+  const {call,chats,store,first,create}=await fixture(t,{providers})
+  t.mock.method(chats,'summarize',async()=>'rascunho')
+  const preview=async(target:Target,payload:Data={})=>call('handoff.preview',target,{provider:'codex',...payload})
+  const p=await preview(first),submit=()=>call('handoff.confirm',first,{id:p.id,text:'  só este trecho  '})
+  const pair=await Promise.all([submit(),submit()])
+  assert.deepEqual(pair.map(r=>r.state),['delivered','delivered'])
+  assert.deepEqual(log,['  só este trecho  '])
+  assert.equal(chats.session(first).provider,'codex')
+  assert.equal(chats.session(first).thread_id,'nova')
+  assert.equal(store.events(0).filter(e=>e.kind==='handoff.delivered').length,1)
+  const second=await create(),old=await preview(second)
+  store.append(command('chat.test',second),'chat.message',{role:'user',text:'novidade'})
+  await assert.rejects(()=>call('handoff.confirm',second,{id:old.id,text:'antes'}),/nova prévia/)
+  const pending=await preview(second)
+  await call('session.setAccessMode',second,{accessMode:'read-only'})
+  await assert.rejects(()=>call('handoff.confirm',second,{id:pending.id,text:'antes'}),/nova prévia/)
+  assert.deepEqual(log,['  só este trecho  '])
+  const third=await create()
+  store.sql.prepare('INSERT INTO native_conversations VALUES(?,?,?,?,?)').run(third.sessionId!,third.conversationId!,'codex','antiga',0)
+  failResume=true
+  const resume=await preview(third)
+  const failed=await call('handoff.confirm',third,{id:resume.id,text:'tentativa'})
+  assert.equal(failed.state,'resume_failed');assert.equal(chats.session(third).provider,'claude')
+  assert.equal(threads.at(-1),'antiga');assert.equal(log.length,1)
+  const fresh=await preview(third,{replace:resume.id})
+  assert.equal(fresh.resume,false)
+  failSend=true
+  const lost=await call('handoff.confirm',third,{id:fresh.id,text:'sem recibo'})
+  assert.equal(lost.state,'uncertain')
+  assert.equal((await call('handoff.confirm',third,{id:fresh.id,text:'sem recibo'})).state,'uncertain')
+  assert.deepEqual(log,['  só este trecho  ','sem recibo'])
+  received=true
+  assert.equal((await call('handoff.check',third,{id:fresh.id})).state,'delivered')
+  assert.equal(log.length,2)
+})
+
+test('reinício conserva prévia anterior ao envio e interrompe repetição após envio sem comprovante',async t=>{
+  const {store,db,first,call}=await fixture(t)
+  const ready=await call('handoff.preview',first,{provider:'codex'})
+  const sent=await call('handoff.preview',first,{provider:'opencode'})
+  store.sql.prepare("UPDATE agent_handoffs SET state='sending',reviewed='texto da troca',thread='ref' WHERE id=?").run(String(sent.id))
+  const reopened=new Store(db,'test'),restored=chatsFor(reopened)
+  try{
+    assert.equal(reopened.sql.prepare('SELECT state FROM agent_handoffs WHERE id=?').get(String(ready.id))?.state,'ready')
+    const result=await dispatch(reopened,command('handoff.confirm',first,{id:sent.id,text:'texto da troca'}))
+    assert.equal(result.state,'uncertain')
+    assert.equal(reopened.events(0).filter(e=>e.kind==='handoff.uncertain'&&e.payload.id===sent.id).length,1)
+    assert.equal(restored.session(first).provider,'claude')
+  }finally{restored.close();reopened.close()}
+})

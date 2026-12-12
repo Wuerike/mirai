@@ -10,7 +10,7 @@ export type ProviderEvent = { threadId: string; turnId?: string } & (
   | { kind: 'disconnected'; text: string }
   | { kind: 'compacted' })
 export interface Content { text: string; images?: { mediaType: string; data: string }[] }
-export interface OpenOptions { summary?:boolean; resumeAt?: string; fork?: boolean; model?: string }
+export interface OpenOptions { strictResume?:boolean; summary?:boolean; resumeAt?: string; fork?: boolean; model?: string }
 
 /** How the session's tool calls are decided: Mirai's policy first, then a card. Without it a session has no tools. */
 export interface Permissions {
@@ -24,6 +24,7 @@ export interface ChatProvider {
   readonly running:boolean
   open(thread?:string,tools?:Data[],instructions?:string,options?:OpenOptions):Promise<string>
   send(thread:string,content:Content,options?:{priority?:'now';composed?:boolean}):Promise<string>
+  sendReviewed?(thread:string,text:string):Promise<string>
   history(thread:string):Promise<Data[]>
   interrupt():Promise<void>
   close():void

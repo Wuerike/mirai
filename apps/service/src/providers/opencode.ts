@@ -27,6 +27,7 @@ export class OpenCode implements ChatProvider {
   private rpc?:LineRpc
   private mcp?:Awaited<ReturnType<typeof sessionMcp>>
   private thread=''
+  private acknowledge?:{resolve:()=>void;reject:(e:Error)=>void}
   private turn=''
   private text=''
   private instructions=''
@@ -74,6 +75,7 @@ export class OpenCode implements ChatProvider {
       return {outcome:option?{outcome:'selected',optionId:option.optionId}:{outcome:'cancelled'}}
     }
     if(method==='session/update'&&isRecord(p.update)){
+      if(this.turn)this.acknowledge?.resolve()
       const u=p.update
       if(u.sessionUpdate==='agent_message_chunk'&&this.turn&&isRecord(u.content)&&u.content.type==='text'){
         this.text+=String(u.content.text)
@@ -95,16 +97,24 @@ export class OpenCode implements ChatProvider {
     this.instructions=''
     this.text=''
     this.emit({kind:'started',threadId,turnId,at})
-    this.past.push({id:turnId,status:'inProgress',items:[{type:'userMessage',content:[{type:'text',text:content.text}]}]})
+
     const finish=(status:'completed'|'failed'|'interrupted',text?:string)=>{
       if(this.turn!==turnId)return
+      if(status==='completed')this.acknowledge?.resolve();else this.acknowledge?.reject(Error(text??'Turno interrompido'))
       if(this.text)this.emitText(false)
       this.turn=''
-      this.past.at(-1)!.status=status
+      if(status==='completed')this.past.push({id:turnId,status,items:[{type:'userMessage',content:[{type:'text',text:content.text}]}]})
       this.emit({kind:'completed',threadId,turnId,status,at:Date.now(),durationMs:Date.now()-at,text})
     }
     void this.rpc.request('session/prompt',{sessionId:threadId,prompt}).then(result=>finish(result.stopReason==='cancelled'?'interrupted':'completed'),error=>finish('failed',String(error)))
     return turnId
+  }
+  async sendReviewed(thread:string,text:string){
+    let resolve!:()=>void,reject!:(e:Error)=>void
+    const receipt=new Promise<void>((ok,no)=>{resolve=ok;reject=no})
+    this.acknowledge={resolve,reject}
+    try{const [id]=await Promise.all([this.send(thread,{text}),receipt]);return id}
+    finally{this.acknowledge=undefined}
   }
   async interrupt(){this.rpc?.notify('session/cancel',{sessionId:this.thread})}
   async history(thread:string){if(thread!==this.thread)throw Error('Sessão OpenCode incorreta');return this.past}
@@ -114,5 +124,5 @@ export class OpenCode implements ChatProvider {
   async models(){return this.available}
   async commands(){return []}
   async rewindFiles(){return {canRewind:false,error:'OpenCode não oferece restauração de arquivos nesta sessão'}}
-  close(){this.turn='';for(const id of this.callbacks.keys())this.toolResult(id,'Sessão encerrada',false);this.mcp?.close();this.mcp=undefined;this.rpc?.close()}
+  close(){this.acknowledge?.reject(Error('OpenCode desconectado'));this.turn='';for(const id of this.callbacks.keys())this.toolResult(id,'Sessão encerrada',false);this.mcp?.close();this.mcp=undefined;this.rpc?.close()}
 }

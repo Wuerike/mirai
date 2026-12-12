@@ -76,12 +76,13 @@ export class Claude implements ChatProvider {
       `A pessoa negou a aprovação da ferramenta ${tool}${input.file_path ? ' em '+input.file_path : ''}${answer.message ? ': '+answer.message : '.'}`}
   }
 
-  async open(id?:string, definitions:Data[]=[], instructions?:string, {resumeAt,fork,model,summary}:OpenOptions={}) {
+  async open(id?:string, definitions:Data[]=[], instructions?:string, {resumeAt,fork,model,summary,strictResume}:OpenOptions={}) {
     if(summary)this.permissions=undefined
     const sdk=await import('@anthropic-ai/claude-agent-sdk')
     this.sdk ??= sdk
     const {createSdkMcpServer,tool}=sdk
     const resume=id && await this.sdk.getSessionInfo(id) ? id : undefined
+    if(strictResume && id && !resume)throw Error('Conversa Claude indisponível para retomada')
     this.thread=resume && fork ? randomUUID() : id ?? randomUUID()
     this.own=new Set(definitions.map(def=>`mcp__mirai__${String(def.name)}`))
     const tools=definitions.map(def=>{
