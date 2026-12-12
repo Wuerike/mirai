@@ -27,6 +27,7 @@ export function verifyDirectoryWrite(directory:string) {
   const file=join(directory,'.mirai-write-'+randomUUID())
   const token=randomUUID()
   let created=false
+  let failure:Error|undefined
   let stage='criar'
   try {
     const fd=openSync(file,'wx',0o600)
@@ -38,13 +39,17 @@ export function verifyDirectoryWrite(directory:string) {
     stage='reler'
     if(readFileSync(file,'utf8')!==token) throw Error('conteúdo diferente do gravado')
   } catch(error) {
-    throw Error(`Falha ao ${stage} arquivo de verificação em ${directory}: ${String(error)}`,{cause:error})
+    failure=Error(`Falha ao ${stage} arquivo de verificação em ${directory}: ${String(error)}`,{cause:error})
   } finally {
     if(created) {
       try { unlinkSync(file) }
-      catch(error) { throw Error(`Falha ao remover arquivo de verificação em ${directory}: ${String(error)}`,{cause:error}) }
+      catch(error) {
+        const message=`Falha ao remover arquivo de verificação em ${directory}: ${String(error)}`
+        failure=Error(failure ? failure.message+'. '+message : message,{cause:error})
+      }
     }
   }
+  if(failure) throw failure
 }
 
 export function prepareWorkspaceRoot(path=workspaceRoot()) {
