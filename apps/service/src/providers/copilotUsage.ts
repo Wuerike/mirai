@@ -1,0 +1,77 @@
+import {isRecord} from '@mirai/contracts'
+import {copilotRuntime} from './copilot'
+import {accountKey,failed,numeric,reading,renewal,windowUsage,type UsageBalance,type UsageWindow,type UsageReading} from './usage'
+
+interface Identity {isAuthenticated:boolean;login?:string;host?:string;authType?:string}
+interface Source {
+  start():Promise<unknown>
+  active():Promise<Identity>
+  live():Promise<{identity:Identity;data:unknown}>
+  cached():Promise<{host?:string;user:unknown}>
+  close():Promise<void>
+}
+async function source():Promise<Source>{
+  const client=await copilotRuntime(process.cwd())
+  return {start:()=>client.start(),active:()=>client.getAuthStatus(),close:()=>client.forceStop(),
+    live:async()=>{
+      const data=await client.rpc.account.getQuota({})
+      return {data,identity:await client.getAuthStatus()}
+    },
+    cached:async()=>{
+      const {authInfo}=await client.rpc.account.getCurrentAuth()
+      return {host:authInfo?.host,user:authInfo && 'copilotUser' in authInfo?authInfo.copilotUser:undefined}
+    }}
+}
+function identity(login:unknown,host:unknown){
+  if(typeof login!=='string'||!login.trim()||typeof host!=='string'||!host.trim())return null
+  try{
+    const url=new URL(host.includes('://')?host:'https://'+host)
+    return accountKey(url.origin.toLowerCase(),login.trim().toLowerCase())
+  }catch{return null}
+}
+function quotas(account:string,data:unknown,raw=false){
+  const rows=isRecord(data)?data[raw?'quota_snapshots':'quotaSnapshots']:null
+  const windows:UsageWindow[]=[],balances:UsageBalance[]=[]
+  if(isRecord(rows))for(const [name,row] of Object.entries(rows)){
+    if(!isRecord(row))continue
+    const labels:Record<string,string>={premium_interactions:'Premium',chat:'Chat',completions:'Completions'}
+    const label=labels[name]??name
+    const reset=row.resetDate??row.quota_reset_at??(isRecord(data)?data.quota_reset_date_utc??data.quota_reset_date:undefined)
+    const unit=(row.tokenBasedBilling??row.token_based_billing)===true?'credits':'requests'
+    const entitlement=numeric(row.entitlementRequests??row.entitlement),used=numeric(row.usedRequests)
+    const balance=numeric(row.quota_remaining??row.remaining)??(entitlement!==undefined&&entitlement>=0&&used!==undefined?Math.max(0,entitlement-used):undefined)
+    const unlimited=(row.isUnlimitedEntitlement??row.unlimited)===true
+    if(unlimited || balance!==undefined)balances.push({label,unit,value:unlimited?'∞':balance!,...renewal(reset)})
+    const remaining=numeric(row.remainingPercentage??row.percent_remaining)
+    if(!unlimited && entitlement!==0) {
+      const percent=remaining!==undefined?100-remaining:entitlement && balance!==undefined?100*(1-balance/entitlement):undefined
+      windows.push(...windowUsage(label,percent,reset))
+    }
+  }
+  return reading(account,windows,balances)
+}
+export async function readCopilotUsage(open=source):Promise<UsageReading|null>{
+  const client=await open()
+  const timer=setTimeout(()=>{void client.close().catch(()=>{})},12_000)
+  let account:string|null=null
+  try{
+    await client.start()
+    const active=await client.active()
+    if(!active.isAuthenticated||active.authType==='api-key')return null
+    account=identity(active.login,active.host)
+    if(!account)return reading(null)
+    const live=await client.live().catch(()=>null)
+    const current=await client.active()
+    if(!current.isAuthenticated)return null
+    const currentKey=identity(current.login,current.host)
+    if(currentKey!==account)return {...reading(currentKey),status:'mismatch'}
+    if(live && live.identity.isAuthenticated && identity(live.identity.login,live.identity.host)===account)return quotas(account,live.data)
+    const cached=await client.cached().catch(()=>null)
+    if(cached && isRecord(cached.user) && identity(cached.user.login,cached.host)===account){
+      const prior=quotas(account,cached.user,true)
+      if(prior.status==='available')return {...prior,cached:true}
+    }
+    return live?{...reading(account),status:'mismatch'}:failed(account)
+  }catch{return account?failed(account):null}
+  finally{clearTimeout(timer);await client.close().catch(()=>{})}
+}

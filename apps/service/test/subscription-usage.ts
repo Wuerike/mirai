@@ -85,3 +85,26 @@ test('OpenCode consulta Go com a credencial configurada e separa saldo Zen, zero
   assert.deepEqual(openCodeCredential({'opencode-go':{type:'api',key}},'different'),{key,explicitGo:true})
   assert.equal(openCodeCredential({other:{type:'api',key}},undefined),null)
 })
+
+import {readCopilotUsage} from '../src/providers/copilotUsage'
+
+test('Copilot confere login e host das cotas e aceita cache somente da conta ativa',async()=>{
+  const active={isAuthenticated:true,login:'Fixture',host:'https://github.com'}
+  const live={quotaSnapshots:{premium_interactions:{entitlementRequests:10,usedRequests:10,remainingPercentage:0,tokenBasedBilling:true,resetDate:'2031-02-01'}}}
+  const cached={login:'fixture',quota_snapshots:{premium_interactions:{quota_remaining:2,token_based_billing:true}}}
+  const run=(current:typeof active,payload:unknown,cache:unknown=null,cacheHost=active.host)=>readCopilotUsage(async()=>({
+    start:async()=>{},active:async()=>active,live:async()=>({identity:current,data:payload}),cached:async()=>({host:cacheHost,user:cache}),close:async()=>{},
+  }))
+  const result=await run(active,live)
+  assert.deepEqual(result?.windows,[{label:'Premium',percent:100,resetsAt:Date.UTC(2031,1,1)}])
+  assert.deepEqual(result?.balances,[{label:'Premium',unit:'credits',value:0,resetsAt:Date.UTC(2031,1,1)}])
+  assert.equal((await run(active,{}))?.status,'unavailable')
+  const other={...active,login:'Other'}
+  const rejected=await run(other,live)
+  assert.equal(rejected?.status,'mismatch')
+  assert.deepEqual(rejected?.balances,[])
+  assert.equal((await run(other,live,cached,'other.example'))?.status,'mismatch')
+  const same=await run(other,live,cached)
+  assert.equal(same?.cached,true)
+  assert.deepEqual(same?.balances,[{label:'Premium',unit:'credits',value:2}])
+})

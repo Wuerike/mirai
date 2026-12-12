@@ -11,7 +11,7 @@ export interface CopilotTransport {
   resumeSession(id:string,config:SessionConfig):Promise<Session>
   forceStop():Promise<void>
 }
-async function runtime(cwd:string):Promise<CopilotTransport>{
+export async function copilotRuntime(cwd:string){
   const {CopilotClient,RuntimeConnection}=await import('@github/copilot-sdk')
   return new CopilotClient({workingDirectory:cwd,connection:RuntimeConnection.forStdio({path:process.env.MIRAI_COPILOT_PATH})})
 }
@@ -24,7 +24,7 @@ export class Copilot implements ChatProvider {
   private aborting=false
   private callbacks=new Map<string,(result:ToolResultObject)=>void>()
   constructor(private cwd:string,private emit:(event:ProviderEvent)=>void,private permissions:Permissions,
-    private factory:(cwd:string)=>CopilotTransport|Promise<CopilotTransport>=runtime){}
+    private factory:(cwd:string)=>CopilotTransport|Promise<CopilotTransport>=copilotRuntime){}
   async open(id?:string,defs:Data[]=[],instructions='',options:OpenOptions={}){
     const client=await this.factory(this.cwd)
     this.client=client
