@@ -147,23 +147,38 @@ test('DIFF-04 patch parcial preserva os intervalos omitidos nos dois modos', () 
   const git = parseGitPatch(['diff --git a/a b/a', '--- a/a', '+++ b/a', '@@ -4,2 +4,3 @@', ...patch[0].lines,
     '@@ -12,2 +13,2 @@', ...patch[1].lines, 'diff --git a/b b/b', '@@ -1 +1 @@', '-A', '+B', ''].join('\n'))
   const chat = toolDiff({ name: 'Edit', input: {file_path:'a'}, patch })!
-  for (const source of [git, chat.blocks]) {
-    for (const mode of ['unified', 'split'] as const) {
-      const rows = projectPatch(source,mode)
-      assert.deepEqual(rows.filter(r=>r.kind==='gap').map(r=>r.text), ['3 linhas omitidas','6 linhas omitidas'])
-      const content = rows.filter(r=>r.kind==='line').flatMap(r=>r.cells.flatMap(c=>c?[c]:[]))
-      const old = content.filter(c=>c.oldNumber!==undefined).map(c=>[c.oldNumber,c.text])
-      const now = content.filter(c=>c.newNumber!==undefined).map(c=>[c.newNumber,c.text])
-      assert.deepEqual(old.slice(0,4), [[4,'igual'],[5,'antiga'],[12,'⋯'],[13,'-- conteúdo']])
-      assert.deepEqual(now.slice(0,5), [[4,'igual'],[5,'nova'],[6,'extra'],[13,'⋯'],[14,'++ conteúdo']])
-      if(source===git){assert.deepEqual(old.at(-1),[1,'A']);assert.deepEqual(now.at(-1),[1,'B'])}
-      if (mode==='split') assert.ok(rows.some(r=>r.kind==='line' && r.cells[0]===null && r.cells[1]?.text==='extra'))
-    }
-  }
   const unknown=toolDiff({name:'MultiEdit',input:{edits:[{old_string:'a',new_string:'b'},{old_string:'c',new_string:'d'}]}})!
-  const rows=projectPatch(unknown.blocks,'split')
-  assert.ok(rows.some(r=>r.kind==='gap' && r.text==='Intervalo omitido'))
-  assert.ok(rows.filter(r=>r.kind==='line').every(r=>r.cells.every(c=>c?.oldNumber===undefined && c?.newNumber===undefined)))
+  function sequence(blocks:typeof chat.blocks,mode:'unified'|'split'){
+    return projectPatch(blocks,mode).map(row=>row.kind==='line'
+      ? row.cells.map(cell=>cell && [cell.kind,cell.oldNumber??null,cell.newNumber??null,cell.text])
+      : [row.kind,row.text])
+  }
+  const gap=(text:string)=>['gap',text]
+  const meta=(text:string)=>['meta',text]
+  const old=(n:number|null,text:string)=>['-',n,null,text]
+  const added=(n:number|null,text:string)=>['+',null,n,text]
+  const context=(old:number|null,now:number|null,text:string)=>[' ',old,now,text]
+  for(const mode of ['unified','split'] as const){
+    const split=mode==='split'
+    const unchanged=(a:number,b:number,text:string)=>split
+      ? [context(a,null,text),context(null,b,text)] : [context(a,b,text)]
+    const changed=(a:number|null,b:number|null,before:string,after:string)=>split
+      ? [[old(a,before),added(b,after)]] : [[old(a,before)],[added(b,after)]]
+    const firstFile=[
+      gap('3 linhas omitidas'),unchanged(4,4,'igual'),...changed(5,5,'antiga','nova'),
+      split ? [null,added(6,'extra')] : [added(6,'extra')],
+      gap('6 linhas omitidas'),unchanged(12,13,'⋯'),...changed(13,14,'-- conteúdo','++ conteúdo'),
+    ]
+    assert.deepEqual(sequence(chat.blocks,mode),firstFile)
+    assert.deepEqual(sequence(git,mode),[
+      meta('diff --git a/a b/a'),meta('--- a/a'),meta('+++ b/a'),...firstFile,
+      meta('diff --git a/b b/b'),...changed(1,1,'A','B'),
+    ])
+    assert.deepEqual(sequence(unknown.blocks,mode),[
+      meta('Trecho sem posição informada'),...changed(null,null,'a','b'),
+      gap('Intervalo omitido'),...changed(null,null,'c','d'),
+    ])
+  }
 })
 
 test('DIFF-01 escrita completa no cartão preserva edição esparsa e mudança só na quebra final',()=>{
