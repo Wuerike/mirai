@@ -163,6 +163,15 @@ test('TITLE-01 primeiro prompt gera uma única sugestão contextual com três a�
   await message(page, 'segunda mensagem')
   await waitFor(page, () => document.querySelectorAll('.user-message:not([data-pending])').length === 2)
   assert.deepEqual(await page.eval(selector => [...document.querySelectorAll(selector + ' strong')].map(el=>el.textContent), suggestion), ['Organizar notas da reunião'])
+  await newTab(page, 'Nova sessão')
+  await waitFor(page, () => document.querySelector('.workspace-tab[data-selected=true] [role=tab]')?.textContent === 'Sessão 2')
+  await message(page, '/plugin:review alterações')
+  await waitFor(page, () => document.querySelector('.user-message:not([data-pending])'))
+  assert.equal(await page.eval(selector => !!document.querySelector(selector), suggestion), false)
+  const prompt='/var/log/app.log cresceu hoje. Investigue o volume.'
+  await message(page,prompt)
+  await waitFor(page, selector => document.querySelector(selector+' strong'), suggestion)
+  assert.equal(await page.eval(selector=>document.querySelector(selector+' strong').textContent,suggestion),prompt)
 })
 
 test('TITLE-02 aceitar ou editar título atualiza aba e lateral após reabertura', async t => {

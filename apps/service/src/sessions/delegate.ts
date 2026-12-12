@@ -505,7 +505,10 @@ export class Chats {
         throw appError(state!==undefined && state!=='pending' ? 'thisRequestWasAlreadyAnswered' : 'questionClosedBeforeSending')
       }
       fresh = true
-      if (request.action === 'chat.send' && !composed && text.trim() && !text.trimStart().startsWith('/') && /^Sessão \d+$/.test(session.title)) {
+      // A slash command starts with a command name (possibly plugin:name).
+      // An absolute path such as /var/log/app.log is ordinary prompt text.
+      const slashCommand = /^\s*\/[\p{L}\p{N}_:-]+(?=\s|$)/u.test(text)
+      if (request.action === 'chat.send' && !composed && text.trim() && !slashCommand && /^Sessão \d+$/.test(session.title)) {
         const words = text.trim().split(/\s+/u)
         const first = words.slice(0, 8).join(' ')
         const title = Array.from(first).slice(0, 64).join('') + (words.length > 8 || first.length > 64 ? '…' : '')
