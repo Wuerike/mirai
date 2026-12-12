@@ -8,7 +8,7 @@ export interface Status {
 const letters: Record<string, Change['letter']> = { M: 'M', T: 'M', A: 'A', C: 'A', D: 'D', R: 'R' }
 
 /** `git status --porcelain=v2 -z --branch` -> branch, upstream and the three lists, each sorted by path. */
-export function parseStatus(output: string, deletedIndexBlobs?: Map<string,string>): Status {
+export function parseStatus(output: string, deletedIndexBlobs?: Map<string,string>, deletedIndexLinks?: Map<string,string>): Status {
   const status: Status = { branch: null, upstream: null, ahead: 0, behind: 0, staged: [], changes: [], conflicts: [] }
   const records = output.split('\0')
   for (let i = 0; i < records.length; i++) {
@@ -29,7 +29,10 @@ export function parseStatus(output: string, deletedIndexBlobs?: Map<string,strin
       const index = letters[xy[0]], worktree = letters[xy[1]]
       if (index) status.staged.push({ path, letter: index, ...(from && index === 'R' ? { from } : {}) })
       if (worktree) status.changes.push({ path, letter: worktree, ...(from && worktree === 'R' ? { from } : {}) })
-      if (worktree === 'D' && fields[4].startsWith('100')) deletedIndexBlobs?.set(path, fields[7])
+      if (worktree === 'D') {
+        if (fields[4].startsWith('100')) deletedIndexBlobs?.set(path, fields[7])
+        if (fields[4] === '120000') deletedIndexLinks?.set(path, fields[7])
+      }
     }
   }
   for (const list of [status.staged, status.changes, status.conflicts]) list.sort((a, b) => a.path.localeCompare(b.path))

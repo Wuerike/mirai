@@ -1,6 +1,7 @@
 import { appError } from "@mirai/contracts"
 import { execFile } from 'node:child_process'
-import { lstat } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { lstat, readlink } from 'node:fs/promises'
 import { join, win32 } from 'node:path'
 import { parseStatus, type Command, type Status } from '@mirai/contracts'
 import { nativeTools, platform } from '../environment/native'
@@ -23,16 +24,17 @@ export function git(cwd: string, args: string[], { network = false, action = 'gi
   })
 }
 
-async function rawStatus(path: string, deletedIndexBlobs?: Map<string,string>) {
+async function rawStatus(path: string, deletedIndexBlobs?: Map<string,string>, deletedIndexLinks?: Map<string,string>) {
   return parseStatus(await git(path, ['--no-optional-locks','status','--find-renames','--porcelain=v2','-z','--branch','--untracked-files=all'],
-    {action:'gitStatus'}), deletedIndexBlobs)
+    {action:'gitStatus'}), deletedIndexBlobs, deletedIndexLinks)
 }
 
 export async function checkoutStatus(path: string): Promise<Status> {
   const blobs = new Map<string,string>()
-  const status = await rawStatus(path, blobs)
+  const links = new Map<string,string>()
+  const status = await rawStatus(path, blobs, links)
   const fresh = status.changes.filter(change => change.letter === 'U')
-  if (!blobs.size || !fresh.length) return status
+  if ((!blobs.size && !links.size) || !fresh.length) return status
   const removed = new Map<string,string[]>(), added = new Map<string,string[]>()
   const record = (map: Map<string,string[]>, hash: string, name: string) => {
     const names = map.get(hash)
@@ -40,13 +42,24 @@ export async function checkoutStatus(path: string): Promise<Status> {
     else map.set(hash,[name])
   }
   for (const [name, hash] of blobs) record(removed,hash,name)
+  // Links and regular files may have identical blob IDs, but Git does not pair them.
+  for (const [name, hash] of links) record(removed,'link:'+hash,name)
+  const linkHashLength = links.values().next().value?.length
   // Bound argument length across platforms. Hashing uses Git's clean conversion, without writing objects.
   for (let start=0; start<fresh.length; start+=8) {
     const names: string[] = []
     for (const {path:name} of fresh.slice(start,start+8)) {
       const stat = await lstat(join(path,name)).catch(()=>undefined)
       if (!stat) return status
-      if (stat.isFile()) names.push(name)
+      if (stat.isFile() && blobs.size) names.push(name)
+      if (stat.isSymbolicLink() && linkHashLength) {
+        // Git stores the raw target bytes as a blob, even for a dangling link.
+        const target = await readlink(join(path,name),{encoding:'buffer'}).catch(()=>undefined)
+        if (!target) return status
+        const hash = createHash(linkHashLength===64 ? 'sha256' : 'sha1')
+          .update('blob '+target.length+'\0').update(target).digest('hex')
+        record(added,'link:'+hash,name)
+      }
     }
     if (!names.length) continue
     const output = await git(path,['hash-object','--',...names]).catch(()=>undefined)
