@@ -1,4 +1,5 @@
-import { lstatSync, mkdirSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -19,5 +20,29 @@ export function activityFolder(root: string, title: string, reserve = false, cla
     }
     try { mkdirSync(path,{mode:0o700}); return path }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error }
+  }
+}
+
+export function verifyDirectoryWrite(directory:string) {
+  const file=join(directory,'.mirai-write-'+randomUUID())
+  const token=randomUUID()
+  let created=false
+  let stage='criar'
+  try {
+    const fd=openSync(file,'wx',0o600)
+    created=true
+    try {
+      stage='gravar'
+      writeFileSync(fd,token)
+    } finally { closeSync(fd) }
+    stage='reler'
+    if(readFileSync(file,'utf8')!==token) throw Error('conteúdo diferente do gravado')
+  } catch(error) {
+    throw Error(`Falha ao ${stage} arquivo de verificação em ${directory}: ${String(error)}`,{cause:error})
+  } finally {
+    if(created) {
+      try { unlinkSync(file) }
+      catch(error) { throw Error(`Falha ao remover arquivo de verificação em ${directory}: ${String(error)}`,{cause:error}) }
+    }
   }
 }
