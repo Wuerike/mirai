@@ -16,7 +16,9 @@ export async function sessionMcp(tools:Data[],call:(name:string,args:Data)=>Prom
     sockets.add(socket)
     socket.on('close',()=>sockets.delete(socket))
     socket.on('error',()=>socket.destroy())
-    createInterface({input:socket}).on('line',line=>{void answer(line).catch(()=>socket.destroy())})
+    const lines=createInterface({input:socket})
+    lines.on('error',()=>socket.destroy())
+    lines.on('line',line=>{void answer(line).catch(()=>socket.destroy())})
     async function answer(line:string){
       const req=JSON.parse(line)
       if(!isRecord(req)||req.id===undefined)return

@@ -78,6 +78,7 @@ export class LineClient {
         else job.reject(reply.issue ? new ApplicationError(reply.issue) : Error(reply.error))
       } catch (error) { this.close(error as Error) }
     })
+    lines.on('error', error => this.close(error))
     lines.once('close', () => this.close())
     input.on('error', error => this.close(error))
     output.on('error', error => this.close(error))

@@ -15,6 +15,7 @@ import { Store } from './storage/database'
 
 import { CleanupScheduler } from './lifecycle/scheduler'
 import { initCleanup,recoverCleanup } from './lifecycle/remove'
+import { closeWatchers } from './files/watch'
 import { releaseFiles } from './files/use'
 import { recoverMemory } from './lifecycle/memory'
 import { recoverAssignments } from './delegations/assign'
@@ -24,12 +25,13 @@ import { prepareWorkspaceRoot, workspaceRoot } from './workspaces/folder'
 import { recoverWorkspaces } from './workspaces/create'
 
 
-function serveClient(socket: Socket, store: Store, token: string, scheduler:CleanupScheduler) {
+function serveClient(socket: Socket, store: Store, token: string, scheduler:CleanupScheduler, requests:Set<Promise<void>>) {
   let detach:(()=>void)|undefined
   socket.once('close',()=>{releaseFiles(store,socket);releaseTerminalReaders(store,socket);detach?.()})
   let authenticated = false
   socket.on('error', () => socket.destroy())
   const lines = createInterface({ input: socket })
+  lines.on('error',()=>socket.destroy())
   lines.on('line', line => {
     try {
       const message = JSON.parse(line)
@@ -40,11 +42,14 @@ function serveClient(socket: Socket, store: Store, token: string, scheduler:Clea
       }
       const request = parseCommand(message)
       detach ??= scheduler.attach()
-      void dispatch(store, request, socket).then(data => success(request, data), error => {
+      const job=dispatch(store, request, socket).then(data => success(request, data), error => {
         const {error:message,issue} = errorFields(error)
         return failure(request,message,issue)
       })
         .then(reply => { if (!socket.destroyed) socket.write(JSON.stringify(reply) + '\n') })
+        .catch(()=>{socket.destroy()})
+      requests.add(job)
+      void job.then(()=>requests.delete(job))
     } catch { socket.destroy() }
   })
 }
@@ -78,12 +83,18 @@ export async function serve(environmentId: string, dataDir: string,providers?:Pr
     const store = new Store(join(dataDir, 'mirai.sqlite'), environmentId)
     if(usageSources)subscriptionsFor(store,usageSources)
     if(providers)chatsFor(store,providers)
-    void recoverService(store)
+    const recovery=recoverService(store)
     const token = randomUUID()
     const socketName = 'mirai-' + randomUUID()
     const path = process.platform === 'win32' ? '\\\\.\\pipe\\' + socketName : join(tmpdir(), socketName + '.sock')
     const scheduler=new CleanupScheduler(store)
-    const server = createServer(socket => serveClient(socket, store, token, scheduler))
+    const sockets=new Set<Socket>()
+    const requests=new Set<Promise<void>>()
+    const server=createServer(socket=>{
+      sockets.add(socket)
+      socket.once('close',()=>sockets.delete(socket))
+      serveClient(socket,store,token,scheduler,requests)
+    })
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject)
       server.listen(path, resolve)
@@ -93,6 +104,32 @@ export async function serve(environmentId: string, dataDir: string,providers?:Pr
     const temp = join(dataDir, 'endpoint.' + token + '.json')
     await writeFile(temp, JSON.stringify({ path, token, version: PROTOCOL_VERSION }), { mode: 0o600 })
     await rename(temp, join(dataDir, 'endpoint.json'))
-    for (const signal of ['SIGINT','SIGTERM']) process.once(signal, () => { server.close(); closeTerminals(store); process.exit(0) })
+    let stopping:Promise<void>|undefined
+    async function shutdown(){
+      const closed=new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()))
+      for(const socket of sockets)socket.destroy()
+      // Socket close releases terminal long polls and file leases before the database closes.
+      await closed
+      chatsFor(store).close()
+      try{
+        await recovery
+        await Promise.all(requests)
+      }finally{
+        closeWatchers(store)
+        closeTerminals(store)
+        store.close()
+        process.off('SIGINT',onSignal)
+        process.off('SIGTERM',onSignal)
+      }
+    }
+    function close(){stopping??=shutdown();return stopping}
+    function onSignal(){
+      const timeout=setTimeout(()=>process.exit(1),10000)
+      timeout.unref()
+      void close().then(()=>process.exit(0),error=>{console.error(error);process.exit(1)})
+    }
+    process.once('SIGINT',onSignal)
+    process.once('SIGTERM',onSignal)
+    return close
   } finally { registry.close() }
 }

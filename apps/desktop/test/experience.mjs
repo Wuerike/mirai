@@ -1,3 +1,4 @@
+import './socket.mjs'
 import './shortcuts.mjs'
 import './appearance.mjs'
 import './git-explorer.mjs'

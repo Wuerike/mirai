@@ -24,6 +24,7 @@ export class LineRpc {
     child.stdin.on('error',()=>fail(appError('agentDisconnected',name)))
     child.once('exit',code=>fail(appError('agentExited',name,code)))
     const lines=createInterface({input:child.stdout})
+    lines.on('error',()=>fail(appError('agentDisconnected',name)))
     lines.on('line',line=>{
       if(this.ended)return
       let frame:unknown

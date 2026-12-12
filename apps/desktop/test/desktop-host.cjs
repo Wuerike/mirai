@@ -22,6 +22,11 @@ async function start() {
     return new LineClient(socket, socket)
   } }])
   const streams = new Map()
+  app.once('before-quit',()=>{
+    for(const stop of streams.values())stop()
+    streams.clear()
+    api.dispose()
+  })
   let sends = {}
   ipcMain.handle('mirai:command', async (_event, request) => {
     if (request.action === 'chat.send') {
@@ -98,4 +103,4 @@ async function start() {
   process.send({ ready: true })
 }
 start().catch(err => { console.error(err); app.exit(1) })
-process.on('disconnect', () => app.exit())
+process.once('disconnect', () => app.quit())

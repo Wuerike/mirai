@@ -95,5 +95,12 @@ const store = new Store(join(dir, 'mirai.sqlite'), env.environmentId)
 const activity = await dispatch(store, command('workspace.create', env, { title: 'Desktop test', selection: [], accessMode: 'workspace-write' }))
 await dispatch(store, command('navigation.select', activity.target))
 store.close()
-await serve(env.environmentId, dir,mode==='scripted'?undefined:controlledAgents(mode==='offline'),usageFixtures(dir,mode))
-process.send({ ready: true, scope: activity.target })
+const close=await serve(env.environmentId, dir,mode==='scripted'?undefined:controlledAgents(mode==='offline'),usageFixtures(dir,mode))
+if(!close)throw Error('Fixture service already running')
+async function quit(){
+  try{await close();process.exit(0)}catch(error){console.error(error);process.exit(1)}
+}
+process.on('message',message=>{if(message?.action==='quit')void quit()})
+process.once('disconnect',()=>void quit())
+if(process.connected)process.send({ ready: true, scope: activity.target })
+else await quit()

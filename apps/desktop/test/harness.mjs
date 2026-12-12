@@ -14,24 +14,49 @@ export async function buildFixtures() {
 
 function ready(child) {
   const controller = new AbortController()
-  const options = { signal: controller.signal }
+  const options = { signal: AbortSignal.any([controller.signal,AbortSignal.timeout(30000)]) }
   return Promise.race([
     once(child, 'message', options).then(([message]) => message),
     once(child, 'exit', options).then(([code]) => { throw Error(`Test process exited: ${code}`) }),
   ]).finally(() => controller.abort())
 }
 
+async function quitChild(child){
+  if(child.pid===undefined)return
+  if(child.exitCode!==null||child.signalCode!==null){
+    if(child.exitCode!==0)throw Error(`Fixture ${child.pid} exited: ${child.exitCode??child.signalCode}`)
+    return
+  }
+  const controller=new AbortController()
+  const exit=once(child,'exit',{signal:controller.signal})
+  try{
+    const timeout=AbortSignal.timeout(10000)
+    const result=await Promise.race([
+      exit,
+      once(timeout,'abort',{signal:controller.signal}).then(()=>{throw Error(`Fixture ${child.pid} did not quit within 10 s`)}),
+      new Promise((_,reject)=>child.send({action:'quit'},error=>{if(error)reject(error)})),
+    ])
+    if(result[0]!==0)throw Error(`Fixture ${child.pid} exited: ${result[0]??result[1]}`)
+  }catch(error){
+    if(child.exitCode===null&&child.signalCode===null){
+      const killed=once(child,'exit',{signal:AbortSignal.timeout(5000)})
+      child.kill('SIGKILL')
+      await killed
+    }
+    throw error
+  }finally{controller.abort()}
+}
+
 export async function desktop(t,agents='scripted',{locale='pt-BR'}={}) {
   const dir = await mkdtemp(join(tmpdir(), 'mirai-desktop-test-'))
   const children = []
   t.after(async () => {
-    for (const child of children.reverse()) {
-      if (child.exitCode !== null || child.signalCode !== null) continue
-      const stopped = once(child, 'exit')
-      child.kill()
-      await stopped
+    const failures=[]
+    for(const child of children.toReversed()){
+      try{await quitChild(child)}catch(error){failures.push(error)}
     }
     await rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 })
+    if(failures.length)throw new AggregateError(failures,'Fixture teardown failed')
   })
   const stdio = ['ignore', 'inherit', 'inherit', 'ipc']
   const service = fork('dist/desktop-test-service.mjs', [dir], { stdio, execArgv: [], env:{...process.env,MIRAI_DESKTOP_TEST_AGENTS:agents} })
@@ -57,15 +82,13 @@ export async function desktop(t,agents='scripted',{locale='pt-BR'}={}) {
   }
   await launch()
   const restart = async () => {
-    const exited=once(host,'exit')
-    host.send({ action: 'quit' })
-    await exited
+    await quitChild(host)
     await launch()
   }
   const rpc = (action, value) => new Promise((resolve, reject) => {
     const id = ++next
     pending.set(id, { resolve, reject })
-    host.send({ id, action, value })
+    host.send({ id, action, value },error=>{if(error){pending.delete(id);reject(error)}})
   })
   return {
     scope, dir, restart, chord:key=>rpc('chord',key), menu:()=>rpc('menu'), menuShortcuts:()=>rpc('menuShortcuts'), evaluate: source => rpc('eval', source), eval: (fn, ...args) => rpc('eval', `(${fn.toString()})(...${JSON.stringify(args)})`),
