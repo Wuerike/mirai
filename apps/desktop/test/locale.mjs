@@ -127,16 +127,19 @@ test('sessão ativa, ramificações homônimas e imagens na fila nos dois idioma
   const page=await desktop(t,'scripted',{locale:null})
   const {Store}=await import('../../service/src/storage/database.ts')
   const store=new Store(join(page.dir,'mirai.sqlite'),page.scope.environmentId)
-  t.after(()=>store.close())
-  const parent=store.events(0).find(e=>e.kind==='session.opened').target
-  const append=(kind,payload,target=parent)=>store.append({target,operationId:crypto.randomUUID()},kind,payload)
-  const fork=()=>append('session.opened',{role:'branch',title:'Sessão 1 · ramificação',titleSource:{kind:'branch',base:'Sessão 1',sessionId:parent.sessionId}},
-    {...parent,sessionId:crypto.randomUUID(),conversationId:crypto.randomUUID()})
-  fork()
-  append('session.renamed',{title:'Sessão 1'})
-  fork()
-  append('queue.updated',{items:[1,2].map(n=>({id:String(n),text:'imagens',attachments:Array(n).fill({})})),paused:false})
-  append('turn.started',{at:Date.now()},{...parent,turnId:crypto.randomUUID()})
+  try {
+    const parent=store.events(0).find(e=>e.kind==='session.opened').target
+    const append=(kind,payload,target=parent)=>store.append({target,operationId:crypto.randomUUID()},kind,payload)
+    const fork=()=>append('session.opened',{role:'branch',title:'Sessão 1 · ramificação',titleSource:{kind:'branch',base:'Sessão 1',sessionId:parent.sessionId}},
+      {...parent,sessionId:crypto.randomUUID(),conversationId:crypto.randomUUID()})
+    fork()
+    append('session.renamed',{title:'Sessão 1'})
+    fork()
+    append('queue.updated',{items:[1,2].map(n=>({id:String(n),text:'imagens',attachments:Array(n).fill({})})),paused:false})
+    append('turn.started',{at:Date.now()},{...parent,turnId:crypto.randomUUID()})
+  } finally {
+    store.close()
+  }
   await waitFor(page,()=>document.querySelectorAll('.queue-images').length===2)
   const counts=()=>page.eval(()=>[...document.querySelectorAll('.queue-images')].map(el=>[el.title,el.querySelector('.sr-only').textContent]))
   assert.deepEqual(await counts(),[['1 image','1 image'],['2 images','2 images']])

@@ -25,4 +25,3 @@ export function setLocale(value: Locale) {
 
 export const useLocale = () => useSyncExternalStore<Locale>(subscribe, locale, () => 'en')
 export const languageName = (value: Locale) => value === 'en' ? 'English' : 'Português (Brasil)'
-
