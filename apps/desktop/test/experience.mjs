@@ -203,3 +203,56 @@ test('TITLE-04 sugestão atrasada preserva título manual', async t => {
   await verifyTitle(page, 'Escolhido manualmente')
   assert.equal(await page.eval(selector => !!document.querySelector(selector), suggestion), false)
 })
+
+async function delegationPage(t, prompt) {
+  const page = await desktop(t)
+  await waitFor(page, () => document.querySelector('#chat-message'))
+  await message(page, prompt)
+  await waitFor(page, () => document.querySelector('button[aria-label="Abrir sessão filha Dizer oi"]'))
+  return page
+}
+async function openChild(page) {
+  await page.eval(() => document.querySelector('button[aria-label="Abrir sessão filha Dizer oi"]').click())
+  await waitFor(page, () => document.querySelector('.workspace-tab[data-selected=true] [role=tab]')?.textContent === 'Dizer oi')
+}
+
+test('ASSIGN-01 atribuição cria filha vinculada acessível pela origem', async t => {
+  const page = await delegationPage(t, 'Delegue um cumprimento')
+  await openChild(page)
+  await waitFor(page, () => document.querySelector('.assignment-goal')?.textContent === 'Diga oi.')
+  await waitFor(page, () => document.querySelector('.assignment-summary')?.textContent.includes('Concluída'))
+  assert.ok(await page.eval(() => document.querySelector('.conversation-body').textContent.includes('Oi! 👋')))
+  const capture = join(tmpdir(), `mirai-atribuicao-entregue-${Date.now()}.png`)
+  await page.capture(capture)
+  t.diagnostic(capture)
+})
+
+test('ASSIGN-03 uma ação encerra a sessão após entrega confirmada', async t => {
+  const page = await delegationPage(t, 'Delegue um cumprimento')
+  await waitFor(page, () => document.querySelector('.user-message.result')?.textContent.includes('Oi! 👋'))
+  await openChild(page)
+  await page.eval(() => document.querySelector('[aria-label="Encerrar sessão Dizer oi"]').click())
+  await waitFor(page, () => !document.querySelector('[aria-label="Encerrar sessão Dizer oi"]'))
+  await page.reload()
+  await waitFor(page, () => document.querySelector('[aria-label="Encerrar sessão Sessão 1"]'))
+  assert.equal(await page.eval(() => !!document.querySelector('[aria-label="Encerrar sessão Dizer oi"]')), false)
+})
+
+test('ASSIGN-04 impedimento aparece uma vez com acesso à sua resolução', async t => {
+  const page = await delegationPage(t, 'Delegue e aguarde o idioma')
+  await waitFor(page, () => document.querySelector('.nav-session[title="Dizer oi"]')?.textContent.includes('Pergunta pendente'))
+  for (const name of ['Dizer oi','Sessão 1']) {
+    await page.eval(name => document.querySelector('[aria-label="Encerrar sessão ' + name + '"]').click(), name)
+    await waitFor(page, () => document.querySelector('.session-end-issue'))
+    assert.equal(await page.eval(() => document.querySelectorAll('.session-end-issue').length), 1)
+  }
+  const capture = join(tmpdir(), `mirai-atribuicao-pendente-${Date.now()}.png`)
+  await page.capture(capture)
+  t.diagnostic(capture)
+  await page.eval(() => document.querySelector('.session-end-issue button').click())
+  await waitFor(page, () => document.activeElement?.getAttribute('aria-label') === 'Resposta')
+  assert.equal(await page.eval(() => !!document.querySelector('.session-end-issue')),false)
+  await page.type('Português')
+  await page.eval(() => document.querySelector('.pending-dock .request-actions button').click())
+  await waitFor(page, () => document.querySelector('.assignment-summary')?.textContent.includes('Concluída'))
+})

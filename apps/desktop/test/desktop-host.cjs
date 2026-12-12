@@ -1,5 +1,6 @@
 const { app, BrowserWindow, ipcMain } = require('electron')
 const { resolve, join } = require('node:path')
+const { writeFile } = require('node:fs/promises')
 const { Gateway, windowOptions } = require('../src/gateway.ts')
 const { LineClient, discover } = require('../../service/src/client.ts')
 
@@ -44,6 +45,7 @@ async function start() {
         await debug('Input.dispatchKeyEvent', { ...key, type: 'keyDown', text: value === 'Enter' ? '\r' : value })
         await debug('Input.dispatchKeyEvent', { ...key, type: 'keyUp' })
       }
+      if (action === 'capture') await writeFile(value, (await window.webContents.capturePage()).toPNG())
       if (action === 'reload') {
         for (const stop of streams.values()) stop()
         streams.clear()

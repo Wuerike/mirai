@@ -18,10 +18,10 @@ export function useCreateSession(target:Target) {
   }
 }
 
-export function SessionRow({session,archived,connected,children}:{session:Session;archived?:boolean;connected:boolean;children:ReactNode}) {
+export function SessionRow({session,archived,connected,end,children}:{end:()=>Promise<unknown>;session:Session;archived?:boolean;connected:boolean;children:ReactNode}) {
   return <ActivityItemRow kind="sessão" name={session.title} disabled={!connected}
     rename={archived ? undefined : title=>window.mirai!.command(command('session.rename',session.target,{title}))}
-    end={archived ? undefined : ()=>window.mirai!.command(command('session.end',session.target))}>{children}</ActivityItemRow>
+    end={archived ? undefined : end}>{children}</ActivityItemRow>
 }
 
 export function ResumeSession({sessions,open,close}:{sessions:Session[];open:(target:Target)=>void;close:()=>void}) {

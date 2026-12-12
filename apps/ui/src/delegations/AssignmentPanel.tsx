@@ -21,11 +21,9 @@ export function SessionLink({session,current,open}:{session:Session;current:bool
 export function AssignmentSummary({session}:{session:Session}) {
   const job=session.assignment
   if (!job) return null
-  const questions=session.question?.payload.questions
   return <div className="assignment-summary">
     <p className="assignment-goal">{job.goal}</p>
     <p className="field-hint">{job.names.join(', ') || 'Raiz da atividade'} · {job.intent==='read' ? 'Revisão' : 'Edição'} · {labels[job.state] ?? job.state}</p>
-    {Array.isArray(questions) && questions.filter(isRecord).map(q=><p key={String(q.id)} className="attention-text">Pergunta pendente · {String(q.question)}</p>)}
   </div>
 }
 
@@ -33,6 +31,11 @@ export function AssignmentPanel({session,onOpen,own=true,archived}:{archived?:bo
   const {busy,error,run}=useAction()
   const job=session.assignment
   if (!job) return null
+  if (!own) return <div className="chat-notice">
+    <button type="button" className="ghost-button" aria-label={`Abrir sessão filha ${session.title}`} onClick={()=>onOpen(session.target)}>
+      <Icon name="branchFrom"/>{session.title} · {labels[job.state] ?? job.state}
+    </button>
+  </div>
   const conflict=session.conflict?.payload
   const blockers=Array.isArray(conflict?.blockers) ? conflict.blockers.filter(isRecord) : []
   const act=(action:string,decision?:string)=>void run(()=>window.mirai!.command(command(action,session.target,decision ? {decision,token:conflict?.token} : {})))

@@ -1,8 +1,9 @@
+import { errorText } from './ui/useAction'
 import { stripKey, useTabStrips } from './tabs/useTabStrips'
 import { tabTitle, WorkspaceTabs } from './tabs/WorkspaceTabs'
 import { NewTabMenu } from './tabs/NewTabMenu'
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
-import { projectSessions, sessionKey, useEnvironments } from './navigation'
+import { projectSessions, sessionKey, useEnvironments, type Session } from './navigation'
 import { DeliveryReview } from './chat/DeliveryReview'
 import { Conversation } from './chat/Conversation'
 import { SubagentView } from './chat/SubagentView'
@@ -39,6 +40,9 @@ import './styles/explorer.css'
 import './styles/editor.css'
 
 export function App() {
+  const [endIssue, setEndIssue] = useState<{row:string; target:Target; job?:string; message:string}>()
+  const [resolution, setResolution] = useState<string>()
+  const endAttempt = useRef(0)
   const [defaults, setDefaults] = useState(readSessionDefaults)
   const [compact, setCompact] = useState(() => window.innerWidth <= 1040)
   const [drawer, setDrawer] = useState<'navigation'|'explorer'>()
@@ -109,6 +113,15 @@ export function App() {
   const strip=scopeId ? strips[scopeId] : undefined
   const tab=strip?.tabs.find(t=>tabKey(t)===strip.selected)
   const current=tab?.kind==='session' ? sessions.find(s=>s.key===sessionKey(tab.target) && !s.ended) : undefined
+  useEffect(() => {
+    if (!resolution || resolution !== current?.key) return
+    const controls = ['.pending-dock input', '.pending-dock textarea', '.pending-dock button', '.assignment-panel button', '#chat-message']
+    for (const selector of controls) {
+      const control = document.querySelector<HTMLElement>(selector)
+      if (control) { control.focus(); control.scrollIntoView({block:'nearest'}); break }
+    }
+    setResolution(undefined)
+  }, [resolution, current?.key])
   const activeDocument=tab && tab.kind!=='session' ? tab : undefined
   const noTab=!!activity && (!tab || (tab.kind==='session' && !current))
   const currentEnv=environments.find(e=>e.id===scope?.environmentId)
@@ -172,6 +185,21 @@ export function App() {
     navigate(origin.target)
     setReview({sequence:event.sequence,approved:origin.target})
   }
+  async function endSession(session: Session) {
+    const attempt = ++endAttempt.current
+    setEndIssue(undefined)
+    try { await window.mirai!.command(command('session.end', session.target)) }
+    catch (error) {
+      if (attempt !== endAttempt.current) return
+      const job = activitySessions.find(s => !s.ended && s.assignment && ['active','blocked'].includes(s.assignment.state) &&
+        (s.key === session.key || s.assignment.parentId === session.target.sessionId))
+      setEndIssue({row:session.key, target:job?.target ?? session.target, job:job?.key, message:errorText(error)})
+    }
+  }
+  const blockedJob = endIssue?.job && activitySessions.find(s => s.key === endIssue.job && s.assignment && ['active','blocked'].includes(s.assignment.state))
+  const endReason = blockedJob
+    ? `${blockedJob.question ? 'Resposta pendente' : blockedJob.pendingRequests.length ? 'Decisão pendente' : 'Atribuição pendente'}: ${blockedJob.title}`
+    : endIssue?.job ? undefined : endIssue?.message
   function entry(a:Activity) {
     const open=!panel && !managing && activity===a
     const env=environments.find(e=>e.id===a.target.environmentId)
@@ -193,9 +221,18 @@ export function App() {
           if (session.ended && !tasks) return null
           return <div key={session.key}>
             {session.ended ? <div className="nav-ended-session">{session.title} · encerrada</div> :
-              <SessionRow session={session} archived={a.archived} connected={!!scopeConnected}>
+              <SessionRow session={session} archived={a.archived} connected={!!scopeConnected} end={()=>endSession(session)}>
                 <SessionLink session={session} current={session.key===showSession} open={()=>navigate(session.target)}/>
               </SessionRow>}
+            {endReason && endIssue?.row === session.key && <div className="session-end-issue" role="alert">
+              <p>{endReason}</p>
+              <button type="button" className="ghost-button" onClick={()=>{
+                const delivery = reviews.find(e=>sessionKey(e.target) === sessionKey(endIssue.target))
+                if (delivery) openReview(delivery)
+                else { setResolution(sessionKey(endIssue.target)); navigate(endIssue.target) }
+                setEndIssue(undefined)
+              }}>Resolver pendência</button>
+            </div>}
             {tasks && <SessionSubagents tasks={tasks} sessionTitle={session.title} selected={strip?.selected} open={openTab}/>}
           </div>
         })}
@@ -326,7 +363,7 @@ export function App() {
         <Tools key={tabKey(activeDocument)} item={activeDocument} onChat={target=>navigate(target)}/>) : noTab ? null : current ? <>
         {currentEnv?.connected === false && <Notice tone="warn" className="main-notice" role="status">Serviço desconectado. As mensagens voltam a ser enviadas quando a conexão retornar.</Notice>}
         {current.assignment && <AssignmentPanel archived={activity?.archived} key={current.key} session={current} onOpen={navigate}/>}
-         {current.role==='independent' && visibleSessions.filter(s=>s.assignment?.parentId===current.target.sessionId && s.conflict)
+         {current.role==='independent' && visibleSessions.filter(s=>s.assignment?.parentId===current.target.sessionId)
           .map(s=><AssignmentPanel archived={activity?.archived} key={s.key} session={s} onOpen={navigate} own={false}/>)}
         {reviewing && review && !activity?.archived ? <DeliveryReview key={reviewing.sequence} delivery={reviewing} approved={review.approved}
            current={current.target} title={current.title} connected={!!currentEnv?.connected} onRefresh={()=>openReview(reviewing)}
