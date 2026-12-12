@@ -114,6 +114,12 @@ não salvas continuam guardadas se você fechar o app.
   colunas e os tipos. A consulta lê o arquivo salvo em disco e não tem acesso
   a outros arquivos. CSV e JSON também abrem em **Código**. Parquet só tem a
   consulta.
+- **HTML**: abre no código; **Visualizar** mostra a página numa área isolada,
+  sem rede e sem acesso a outros arquivos.
+- **Imagens** (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO e SVG): abrem como imagem.
+  Clique para alternar entre ajustar à janela e o tamanho real. SVG também
+  abre em **Código**. As imagens com caminho relativo aparecem no Markdown
+  renderizado.
 
 ## Desenvolvimento
 

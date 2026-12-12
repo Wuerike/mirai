@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { command, type Data, type Target } from '@mirai/contracts'
 import { languageOf } from '../../ui/src/files/languages'
+import { relativePath } from '../../ui/src/files/ImageView'
+import { imageType, viewsOf } from '../../ui/src/files/views'
 import { keepLayout } from '../../ui/src/files/markdownSource'
 import { splitFrontMatter } from '../../ui/src/files/MarkdownEditor'
 import { chatsFor, dispatch } from '../src/commands'
@@ -101,4 +103,22 @@ test('data.query não lê outros arquivos do disco nem aceita formato sem leitor
   await assert.rejects(f.call('data.query', f.scope, { path: 'a.csv', sql: 'SET enable_external_access=true' }))
   await assert.rejects(f.call('data.query', f.scope, { path: 'notas.txt', sql: 'SELECT 1' }), /Formato sem consulta/)
   await assert.rejects(f.call('data.query', f.scope, { path: '../fora.csv', sql: 'SELECT 1' }), /fora da área/)
+})
+
+test('imagens abrem pelo files.readBinary e HTML tem visualização opcional', async t => {
+  const f = await fixture(t)
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')
+  writeFileSync(join(f.root, 'foto.png'), png)
+  const read = await f.call('files.readBinary', f.scope, { path: 'foto.png' })
+  assert.equal(Buffer.from(String(read.base64), 'base64').toString('hex'), png.toString('hex'))
+  assert.equal(read.size, png.length)
+  await assert.rejects(f.call('files.read', f.scope, { path: 'foto.png' }))
+  assert.deepEqual(viewsOf('a/foto.JPG'), ['image'])
+  assert.deepEqual(viewsOf('icone.svg'), ['image', 'code'])
+  assert.deepEqual(viewsOf('pagina.html'), ['code', 'preview'])
+  assert.equal(imageType('x.jpeg'), 'image/jpeg')
+  assert.equal(relativePath('docs/guia/README.md', '../img/a b.png'), 'docs/img/a b.png')
+  assert.equal(relativePath('README.md', './docs/a.png?raw=1'), 'docs/a.png')
+  assert.equal(relativePath('README.md', '../fora.png'), undefined)
+  assert.equal(relativePath('README.md', 'https://x/a.png'), undefined)
 })

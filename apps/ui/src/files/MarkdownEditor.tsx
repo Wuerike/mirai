@@ -9,6 +9,8 @@ import { TableKit } from '@tiptap/extension-table'
 import { Markdown } from '@tiptap/markdown'
 import { common, createLowlight } from 'lowlight'
 import { MarkdownSource } from './markdownSource'
+import type { Target } from '@mirai/contracts'
+import { readImage, relativePath } from './ImageView'
 
 const lowlight=createLowlight(common)
 
@@ -83,10 +85,40 @@ function Toolbar({editor}:{editor:Editor}) {
   </div>
 }
 
+/** Images next to the document load through the service; the page itself reaches no file or network address. */
+function documentImage(where:{current:{target:Target;path:string}}) {
+  return Image.extend({
+    addNodeView() {
+      return ({node})=>{
+        const dom=document.createElement('img')
+        let src='', url=''
+        const show=(attrs:Record<string,unknown>)=>{
+          dom.alt=String(attrs.alt ?? '');dom.title=String(attrs.title ?? '')
+          if(attrs.src===src) return
+          src=String(attrs.src ?? '')
+          if(url) URL.revokeObjectURL(url)
+          url=''
+          const local=relativePath(where.current.path,src)
+          if(!local) {dom.src=src;return}
+          dom.removeAttribute('src')
+          const wanted=src
+          void readImage(where.current.target,local).then(image=>{
+            if(wanted===src) {url=image.url;dom.src=url} else URL.revokeObjectURL(image.url)
+          }).catch(()=>{dom.title=`Imagem indisponível: ${local}`})
+        }
+        show(node.attrs)
+        return {dom,update(next){if(next.type!==node.type) return false;show(next.attrs);return true},destroy(){if(url) URL.revokeObjectURL(url)}}
+      }
+    },
+  })
+}
+
 type Slash = {from:number;to:number;query:string;top:number;left:number;index:number}
 
 /** Markdown edited as a rendered document; changes come back as Markdown text. */
-export default function MarkdownEditor({value,onChange}:{value:string;onChange:(text:string)=>void}) {
+export default function MarkdownEditor({value,onChange,target,path}:{value:string;onChange:(text:string)=>void;target:Target;path:string}) {
+  const where=useRef({target,path})
+  where.current={target,path}
   const emitted=useRef(value)
   const front=useRef(splitFrontMatter(value).front)
   const latest=useRef(onChange)
@@ -117,7 +149,7 @@ export default function MarkdownEditor({value,onChange}:{value:string;onChange:(
       CodeBlockLowlight.configure({lowlight,defaultLanguage:null}),
       TaskList,TaskItem.configure({nested:true}),
       TableKit.configure({table:{resizable:false}}),
-      Image,
+      documentImage(where),
       Markdown.configure({indentation:{style:'space',size:2}}),
     ],
     content:splitFrontMatter(value).body,

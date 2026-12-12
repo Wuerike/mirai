@@ -92,6 +92,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'data.query': return queryData(store,request)
     case 'files.list':
     case 'files.read':
+    case 'files.readBinary':
     case 'files.create':
     case 'files.save': return activityFiles(store, request)
     case 'files.mkdir':

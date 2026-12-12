@@ -8,6 +8,8 @@ import type { Store } from '../storage/database'
 
 /** The editor loads a whole file into memory; larger files open only where a viewer streams them. */
 const TEXT_LIMIT = 50 * 2 ** 20
+/** Images travel to the window whole, in base64. */
+const BINARY_LIMIT = 30 * 2 ** 20
 
 export function readyCheckout(store: Store, target: Target) {
   const row = store.sql.prepare(`SELECT w.path,w.commit_id FROM worktrees w
@@ -106,7 +108,7 @@ async function accessFile(store: Store, {action, target, payload}: Command,sessi
     return {path:full}
   }
   const flags = action === 'files.create' ? constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY :
-    action === 'files.read' ? constants.O_RDONLY : constants.O_WRONLY
+    action === 'files.read' || action === 'files.readBinary' ? constants.O_RDONLY : constants.O_WRONLY
   const file = await open(full, flags | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0), 0o644)
   try {
     const stat = await file.stat()
@@ -115,6 +117,10 @@ async function accessFile(store: Store, {action, target, payload}: Command,sessi
       if (typeof payload.content !== 'string') throw Error('Conteúdo inválido')
       await file.truncate(0)
       await file.writeFile(payload.content, 'utf8')
+    }
+    if (action === 'files.readBinary') {
+      if (stat.size > BINARY_LIMIT) throw Error(`Arquivo grande demais para visualizar (${Math.round(stat.size / 2 ** 20)} MB)`)
+      return {path: full, size: stat.size, base64: (await file.readFile()).toString('base64')}
     }
     if (action === 'files.read') {
       if (stat.size > TEXT_LIMIT) throw Error(`Arquivo grande demais para o editor (${Math.round(stat.size / 2 ** 20)} MB)`)

@@ -1,12 +1,24 @@
-/** How a file can be shown: Monaco on its text, the rendered Markdown, or SQL over its rows with DuckDB. */
-export type ViewMode = 'rich' | 'query' | 'code'
+/** How a file can be shown: Monaco on its text, the rendered Markdown or HTML, an image, or SQL over its rows with DuckDB. */
+export type ViewMode = 'rich' | 'preview' | 'image' | 'query' | 'code'
 
-export const viewLabels:Record<ViewMode,string> = {rich:'Visualizar',query:'Consulta',code:'Código'}
+export const viewLabels:Record<ViewMode,string> = {rich:'Visualizar',preview:'Visualizar',image:'Imagem',query:'Consulta',code:'Código'}
+
+const images:Record<string,string>={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',
+  avif:'image/avif',bmp:'image/bmp',ico:'image/x-icon',svg:'image/svg+xml'}
+
+function extensionOf(path:string) {
+  return path.split('/').at(-1)!.toLowerCase().split('.').slice(1).at(-1) ?? ''
+}
+/** The MIME type of an image the window can draw, or undefined. */
+export function imageType(path:string):string|undefined {return images[extensionOf(path)]}
 
 /** The views a file offers, the first being the one it opens in. */
 export function viewsOf(path:string):ViewMode[] {
-  const extension=path.split('/').at(-1)!.toLowerCase().split('.').slice(1).at(-1) ?? ''
+  const extension=extensionOf(path)
   if(['md','markdown','mkd'].includes(extension)) return ['rich','code']
+  if(['html','htm','xhtml'].includes(extension)) return ['code','preview']
+  if(extension==='svg') return ['image','code']
+  if(images[extension]) return ['image']
   if(extension==='parquet') return ['query']
   if(['csv','tsv'].includes(extension)) return ['query','code']
   if(['json','jsonl','ndjson'].includes(extension)) return ['code','query']

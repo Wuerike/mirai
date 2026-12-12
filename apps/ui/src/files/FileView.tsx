@@ -1,5 +1,7 @@
 import { loadEditor, saveDraft, unsavedKey, useUnsaved, writeDraft } from './editorDrafts'
 import { QueryView } from './QueryView'
+import { ImageView } from './ImageView'
+import { HtmlPreview } from '../chat/RichBlocks'
 import { lazy, Suspense, useEffect, useRef, useState, type Ref } from 'react'
 import { command, tabKey, type Target } from '@mirai/contracts'
 import { errorText } from '../ui/useAction'
@@ -44,6 +46,7 @@ export function FileView({file,editorRef}:{file:OpenFile;editorRef:Ref<EditorHan
   const [saved,setSaved] = useState('')
   const [absolute,setAbsolute] = useState('')
   const [cursor,setCursor] = useState<Cursor>()
+  const [imageInfo,setImageInfo] = useState('')
   const version=useRef({revision:0,base:''})
   const [error,setError] = useState('')
   const [busy,setBusy] = useState(false)
@@ -51,7 +54,7 @@ export function FileView({file,editorRef}:{file:OpenFile;editorRef:Ref<EditorHan
   const unsaved=useUnsaved()
   const [mode,setMode] = useState<ViewMode>(()=>rememberedView(tabKey(file),file.path))
   // Only the text views read the file; a Parquet file or a large CSV in a query never loads into memory.
-  const needsText=mode!=='query'
+  const needsText=mode!=='query' && mode!=='image'
   const loaded=content!==undefined
   const hold=useRef<Promise<unknown>>(Promise.resolve())
   useEffect(()=>{
@@ -117,12 +120,15 @@ export function FileView({file,editorRef}:{file:OpenFile;editorRef:Ref<EditorHan
     </div>
     <div className="file-body">
       {content!==undefined && mode==='code' && <Suspense><CodeEditor path={file.path} value={content} onChange={edit} onCursor={setCursor} handle={editorRef}/></Suspense>}
-      {content!==undefined && mode==='rich' && <Suspense><MarkdownEditor value={content} onChange={edit}/></Suspense>}
+      {content!==undefined && mode==='rich' && <Suspense><MarkdownEditor value={content} onChange={edit} target={file.target} path={file.path}/></Suspense>}
+      {content!==undefined && mode==='preview' && <HtmlPreview code={content}/>}
+      {mode==='image' && <ImageView target={file.target} path={file.path} onInfo={setImageInfo}/>}
       {mode==='query' && <QueryView file={file} dirty={unsaved.has(unsavedKey(file))}/>}
       {error && <p className="file-error" role="alert">{error}</p>}
     </div>
     <footer className="file-status">
       <span role="status">{busy ? 'Salvando…' : dirty ? 'Não salvo' : ''}</span>
+      {mode==='image' && imageInfo && <span>{imageInfo}</span>}
       {mode==='code' && cursor && <>
         <span>Ln {cursor.line}, Col {cursor.column}{cursor.selected ? ` (${cursor.selected} selecionados)` : ''}</span>
         <span>{cursor.indent}</span><span>UTF-8</span><span>{cursor.eol}</span><span>{languageLabel(cursor.language)}</span>
