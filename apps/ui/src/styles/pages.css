@@ -147,3 +147,13 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .patch-meta, .patch-gap { padding: 0 10px; color: var(--muted); }
 .patch-gap { background: var(--accent-soft); color: var(--accent); font-style: italic; }
 .patch-eol { margin-left: 2ch; color: var(--muted); }
+
+/* Both split columns use the same grid tracks, including asymmetric wrapped lines and hunk gaps. */
+.patch-layout.wrapped :is(.patch-line,.patch-meta,.patch-gap) { min-width:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.patch-layout.wrapped .patch-code { min-width:0; flex:1; white-space:pre-wrap; overflow-wrap:anywhere; tab-size:4; }
+.patch-layout.wrapped :is(.patch-number,.diff-mark) { flex-shrink:0; }
+.patch-layout.wrapped.split { max-height:52vh; overflow:auto; align-content:start; }
+.patch-layout.wrapped.split .patch-column { display:grid; grid-row:1 / span var(--patch-tracks); grid-template-rows:subgrid; }
+.patch-layout.wrapped.split .patch-pane { display:contents; }
+.patch-layout.wrapped.split :is(.patch-line,.patch-meta,.patch-gap) { font:var(--fs-xs)/20px var(--mono); }
+.diff-card .patch-layout.wrapped.split { max-height:min(18rem,45vh); }

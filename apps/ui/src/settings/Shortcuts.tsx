@@ -9,7 +9,10 @@ export function Shortcuts(){
   const language=useLocale()
   const overrides=useBindings()
   const [editing,setEditing]=useState<Binding>(),[key,setKey]=useState(''),[busy,setBusy]=useState(false)
-  function rowsForConflict(){return rows.filter(row=>row.id!==editing!.id&&effective(row)===key&&overlaps(row,editing!))}
+  function rowsForConflict(){return rows.filter(row=>{
+    const value=effective(row)
+    return row.id!==editing!.id&&!!value&&(value===key||value.startsWith(key+' ')||key.startsWith(value+' '))&&overlaps(row,editing!)
+  })}
   async function save(next:Record<string,string>){
     setBusy(true);setError('')
     try{await saveBindings(next);setEditing(undefined)}catch(err){setError(String(err))}finally{setBusy(false)}

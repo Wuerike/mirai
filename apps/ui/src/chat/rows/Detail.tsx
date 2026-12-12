@@ -5,7 +5,7 @@ import { command, type Target } from '@mirai/contracts'
 import { Icon } from '../../Icon'
 import { ansiSpans } from '../ansi'
 import type { ToolDiff } from '../diff'
-import { ModePicker, useDiffMode } from '../../diff/Mode'
+import { ModePicker, useDiffMode,useWordWrap } from '../../diff/Mode'
 import { PatchView } from '../../diff/PatchView'
 import type { ToolItem } from '../labels'
 import type { OrphanItem } from '../timeline'
@@ -44,6 +44,7 @@ export function CommandOutput({ item, target }: { item: ToolItem | OrphanItem; t
 
 /** The lines an edit added and removed, under the file name and "+N −M". */
 export function DiffCard({ item, verb, name }: { item: ToolItem; verb: string; name: string }) {
+  const {wrap,onKeyDownCapture}=useWordWrap()
   const mode=useDiffMode(),language=useLocale()
   const [diff,setDiff]=useState<ToolDiff>()
   const [failed,setFailed]=useState(false)
@@ -58,11 +59,12 @@ export function DiffCard({ item, verb, name }: { item: ToolItem; verb: string; n
   },[item,language])
   if(failed)return <p role="alert">{t("Não foi possível calcular o diff.")}</p>
   if(!diff)return <p role="status">{t("Carregando diff…")}</p>
-  return <div className="diff-card">
+  // biome-ignore lint/a11y/noStaticElementInteractions: the card handles keys from its focusable diff and mode buttons.
+  return <div className="diff-card" data-wrap={wrap} onKeyDownCapture={onKeyDownCapture}>
     <div className="diff-head"><Icon name="edit"/><span>{verb}</span><strong title={diff.path}>{name}</strong>
       <span className="diff-count">{diff.replaced ? <>{t("conteúdo novo")} <span className="diff-added">+{diff.added}</span></>
         : <><span className="diff-added">+{diff.added}</span> <span className="diff-removed">−{diff.removed}</span></>}</span></div>
     {diff.blocks.length ? <><div className="diff-card-controls"><ModePicker mode={mode}/></div>
-      <PatchView blocks={diff.blocks} mode={mode}/></> : <p className="tool-note">{t("Nenhuma alteração de texto.")}</p>}
+      <PatchView blocks={diff.blocks} mode={mode} wrap={wrap}/></> : <p className="tool-note">{t("Nenhuma alteração de texto.")}</p>}
   </div>
 }

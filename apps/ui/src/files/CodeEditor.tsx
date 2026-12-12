@@ -1,3 +1,4 @@
+import { useWordWrap } from '../diff/Mode'
 import { t } from '../settings/text'
 import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
 import { languageOf } from './languages'
@@ -21,6 +22,9 @@ export default function CodeEditor({path,value,onChange,onCursor,onSubmit,compac
   compact?:boolean
   handle?:Ref<EditorHandle>
 }) {
+  const {wrap,onKeyDownCapture}=useWordWrap()
+  const latestWrap=useRef(wrap)
+  latestWrap.current=wrap
   const host=useRef<HTMLDivElement>(null)
   const editor=useRef<monaco.editor.IStandaloneCodeEditor>(undefined)
   const emitted=useRef(value)
@@ -39,7 +43,7 @@ export default function CodeEditor({path,value,onChange,onCursor,onSubmit,compac
       if(disposed || !host.current) return
       const model=monaco.editor.createModel(emitted.current,id)
       const instance=monaco.editor.create(host.current,{
-        model,ariaLabel:t('Editor de texto'),theme:'mirai',automaticLayout:true,fontFamily:'"JetBrains Mono Variable", ui-monospace, monospace',
+        wordWrap:latestWrap.current?'on':'off',model,ariaLabel:t('Editor de texto'),theme:'mirai',automaticLayout:true,fontFamily:'"JetBrains Mono Variable", ui-monospace, monospace',
         fontSize:13,lineHeight:20,fontLigatures:false,minimap:{enabled:true,renderCharacters:false,maxColumn:80,showSlider:'mouseover'},
         scrollBeyondLastLine:false,smoothScrolling:true,cursorSmoothCaretAnimation:'on',cursorBlinking:'smooth',
         renderLineHighlight:'all',renderWhitespace:'selection',padding:{top:6},stickyScroll:{enabled:true},
@@ -87,5 +91,7 @@ export default function CodeEditor({path,value,onChange,onCursor,onSubmit,compac
     if(model && model.getValue()!==value) model.pushEditOperations([],[{range:model.getFullModelRange(),text:value}],()=>null)
   },[value])
 
-  return <div className="code-editor" ref={host}/>
+  useEffect(()=>{editor.current?.updateOptions({wordWrap:wrap?'on':'off'})},[wrap])
+  // biome-ignore lint/a11y/noStaticElementInteractions: Monaco owns focus in its editable descendant.
+  return <div className="code-editor" data-wrap={wrap} onKeyDownCapture={onKeyDownCapture} ref={host}/>
 }

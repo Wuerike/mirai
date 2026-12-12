@@ -70,7 +70,7 @@ export function startKeyboard(){
     if(!(target instanceof Element)||forwarded.has(event)||target.closest('.xterm,[data-key-capture]'))return
     const combo=eventKey(event)
     if(!combo)return
-    const changed=defaultRows.filter(b=>b.id in overrides&&target.closest(scopes[b.scope].selector))
+    const changed=defaultRows.filter(b=>b.id!=='wrap.toggle'&&b.id in overrides&&target.closest(scopes[b.scope].selector))
     const binding=changed.find(b=>effective(b)===combo)
     if(!binding&&!changed.some(b=>b.defaultKey===combo))return
     event.preventDefault();event.stopImmediatePropagation()

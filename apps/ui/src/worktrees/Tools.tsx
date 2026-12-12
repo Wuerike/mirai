@@ -6,7 +6,7 @@ import { Icon } from '../Icon'
 import { errorText } from '../ui/useAction'
 
 import { parseGitPatch, type PatchBlock } from '../chat/diff'
-import { ModePicker, useDiffMode } from '../diff/Mode'
+import { ModePicker, useDiffMode,useWordWrap } from '../diff/Mode'
 import { PatchView } from '../diff/PatchView'
 const FileDiff = lazy(()=>import('../diff/FileDiff'))
 
@@ -21,6 +21,7 @@ interface Section { label:string; blocks:PatchBlock[]; versions?:FileDiffVersion
 
 function DiffView({target,file,staged}:{target:Target;file?:string;staged?:boolean}) {
   const mode=useDiffMode()
+  const {wrap,onKeyDownCapture}=useWordWrap()
   const [revision,refresh] = useState(0)
   const [sections,setSections] = useState<Section[]>()
   const [error,setError] = useState('')
@@ -42,7 +43,8 @@ function DiffView({target,file,staged}:{target:Target;file?:string;staged?:boole
     }).catch(err=>{if(active) {setSections(undefined);setError(errorText(err))}})
     return ()=>{active=false}
   },[target,revision,file,staged])
-  return <div className="diff-view">
+  // biome-ignore lint/a11y/noStaticElementInteractions: descendants include keyboard-focusable diff panes and mode buttons.
+  return <div className="diff-view" data-wrap={wrap} onKeyDownCapture={onKeyDownCapture}>
     <div className="actions"><ModePicker mode={mode}/><button type="button" onClick={()=>refresh(n=>n+1)}><Icon name="refresh"/>{t("Atualizar diff")}</button></div>
     {error && <p role="alert">{error}</p>}
     {!sections && !error && <p role="status">{t("Carregando diff…")}</p>}
@@ -51,11 +53,11 @@ function DiffView({target,file,staged}:{target:Target;file?:string;staged?:boole
       const complete=file!==undefined && hasBoth(versions)
       return <section className={complete?'diff-section complete':'diff-section'} key={label}><h2>{label}</h2>
         {complete ? <Suspense fallback={<p role="status">{t("Carregando editor…")}</p>}><FileDiff path={file} previousPath={previousPath}
-          original={versions.original} modified={versions.modified} mode={mode}/></Suspense> :
+          original={versions.original} modified={versions.modified} mode={mode} wrap={wrap}/></Suspense> :
           versions?.kind==='binary' ? <p>{t("Arquivo binário. Comparação de texto indisponível.")}</p> :
           <>{versions?.kind==='text' && <p>{versions.original===null ? t("Arquivo adicionado") : t("Arquivo excluído")}</p>}
             {versions?.kind==='unavailable' && <p>{t("Versões completas indisponíveis. Exibindo o patch do Git.")}</p>}
-            <PatchView blocks={blocks} mode={mode}/></>}
+            <PatchView blocks={blocks} mode={mode} wrap={wrap}/></>}
       </section>
     })}
   </div>

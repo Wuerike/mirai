@@ -1,4 +1,7 @@
 export const shellText = {
+  "Linhas do diff":"Diff lines",
+  "Editor de texto e diffs":"Text editor and diffs",
+  "Alternar quebra visual":"Toggle word wrap",
   "{0} ({1} alterna)":"{0} ({1} switches view)",
   "{0}{1}: {2}. {3} cola na pasta selecionada":"{0}{1}: {2}. {3} pastes into the selected folder",
   "{0} executa. {1} insere uma linha.":"{0} runs. {1} inserts a line.",

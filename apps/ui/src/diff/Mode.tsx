@@ -1,5 +1,6 @@
 import { t } from '../settings/text'
-import { useSyncExternalStore } from 'react'
+import { eventKey,shortcut } from '../settings/keyboard'
+import { useState,useSyncExternalStore,type KeyboardEvent } from 'react'
 import type { DiffMode } from '../chat/diff'
 
 const key = 'mirai.diff.mode'
@@ -10,6 +11,16 @@ function subscribe(listener: () => void) {
   return () => { changed.removeEventListener('change',listener); window.removeEventListener('storage',listener) }
 }
 export const useDiffMode = () => useSyncExternalStore(subscribe, (): DiffMode => localStorage.getItem(key)==='split' ? 'split' : 'unified')
+
+export function useWordWrap(){
+  const [wrap,setWrap]=useState(false)
+  function onKeyDownCapture(event:KeyboardEvent){
+    if(eventKey(event.nativeEvent)!==shortcut('wrap.toggle','Alt+Z'))return
+    event.preventDefault();event.stopPropagation()
+    if(!event.repeat)setWrap(value=>!value)
+  }
+  return {wrap,onKeyDownCapture}
+}
 
 export function ModePicker({mode}:{mode:DiffMode}) {
   return <fieldset className="diff-modes"><legend className="sr-only">{t("Disposição do diff")}</legend>

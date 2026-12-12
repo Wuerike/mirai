@@ -23,6 +23,7 @@ export const scopes={
   resize:{get label(){return t("Separador lateral")},selector:".sidebar-resizer,.explorer-resizer",parent:"app"},
   dialog:{get label(){return t("Diálogo")},selector:"dialog[open]",parent:"app"},
   drawer:{get label(){return t("Gaveta lateral")},selector:"body:has(.drawer-backdrop)",parent:"app"},
+  wrap:{get label(){return t("Editor de texto e diffs")},selector:".code-editor,.diff-view,.diff-card",parent:"app"},
   monaco:{get label(){return t("Editor de código")},selector:".monaco-editor",parent:"file"},
   markdown:{get label(){return t("Documento Markdown")},selector:".md-document",parent:"file"},
   slash:{get label(){return t("Menu de blocos Markdown")},selector:".md-editor:has(.md-slash) .md-document",parent:"markdown"},
@@ -33,6 +34,7 @@ export type Scope=keyof typeof scopes
 export interface Binding {id:string;scope:Scope;label:string;defaultKey:string;when?:string;command?:string;native?:boolean;readonly?:boolean}
 export function appBindings():Binding[]{
   return [
+    {id:"wrap.toggle",scope:"wrap",label:t("Alternar quebra visual"),defaultKey:"Alt+Z"},
     {id:"app.close",scope:"app",label:t("Fechar aba"),defaultKey:platformKey("Mod+W")},
     {id:"tabs.prev",scope:"tabs",label:t("Aba anterior"),defaultKey:platformKey("Left")},
     {id:"tabs.next",scope:"tabs",label:t("Próxima aba"),defaultKey:platformKey("Right")},
@@ -136,6 +138,7 @@ export function platformKey(value:string){return value.split(' ').map(chord=>{
 export function overlaps(a:Binding,b:Binding){
   const ancestors=(scope:Scope)=>{const result:Scope[]=[scope];while(scopes[scope].parent){scope=scopes[scope].parent as Scope;result.push(scope)}return result}
   if(a.scope==='terminal'||b.scope==='terminal')return a.scope===b.scope
+  if(a.scope==='wrap'||b.scope==='wrap')return ['wrap','app','native','file','monaco','sql'].includes(a.scope==='wrap'?b.scope:a.scope)
   if(a.scope==='native'||b.scope==='native')return true
   if(a.scope===b.scope && a.when && b.when){
     const left=a.when.split(' && '),right=b.when.split(' && ')

@@ -1,3 +1,4 @@
+import {writeFileSync} from 'node:fs'
 import { seedProjects } from './git-explorer.mjs'
 import {readFile} from 'node:fs/promises'
 import {join,resolve} from 'node:path'
@@ -44,6 +45,8 @@ async function activity(page){
 }
 async function openFile(page,name){
   await page.eval(()=>document.querySelector('[aria-label="Mostrar explorador"]')?.click())
+  await waitFor(page,()=>document.querySelector('[role=tab][title="Arquivos"]'))
+  await page.eval(()=>document.querySelector('[role=tab][title="Arquivos"]').click())
   await waitFor(page,name=>[...document.querySelectorAll('.tree-name')].some(e=>e.textContent===name),name)
   await page.eval(name=>[...document.querySelectorAll('.tree-name')].find(e=>e.textContent===name).click(),name)
 }
@@ -126,4 +129,100 @@ test('KEYS-06 foco no terminal entrega as combinações próprias ao shell',asyn
   if(process.platform==='win32')await page.key('Enter')
   await waitFor(page,()=>document.querySelector('.xterm-rows').textContent.includes('DONEraw'))
   assert.deepEqual([...(await readFile(file))],[23,18,3])
+})
+
+test('KEYS-05 Alt+Z alterna quebra visual e preserva o texto no editor e nos diffs',async t=>{
+  const page=await desktop(t)
+  const before='prefixo-'+'12345'.repeat(110)+'-antigo\nfim'
+  const after='prefixo-'+'12345'.repeat(125)+'-novo\nfim'
+  const [{path}]=await seedProjects(page,['Api'],{'longo.txt':before})
+  writeFileSync(join(path,'longo.txt'),after)
+  await openFile(page,'longo.txt')
+  async function copyModel(selector){
+    await page.eval(s=>document.querySelector(s+' [role=textbox]').focus(),selector)
+    await page.selectAll()
+    return page.eval(()=>{
+      const transfer=new DataTransfer()
+      document.activeElement.dispatchEvent(new ClipboardEvent('copy',{clipboardData:transfer,bubbles:true,cancelable:true,composed:true}))
+      return transfer.getData('text/plain').replaceAll('\r','')
+    })
+  }
+  async function verifyMonaco(selector,key){
+    const fullLine=after.split('\n')[0]
+    // Inline Monaco also renders deletions inside its modified pane. A full modified
+    // line survives in one rendered row only while wrapping is off.
+    const contains=(selector,expected)=>[...document.querySelectorAll(selector+' .view-lines .view-line')].some(row=>row.textContent===expected)
+    await waitFor(page,contains,selector,fullLine)
+    assert.equal(await copyModel(selector),after)
+    await page.chord(key)
+    await waitFor(page,(s,line)=>{
+      const lines=[...document.querySelectorAll(s+' .view-lines .view-line')].map(row=>row.textContent)
+      return lines.length>2&&!lines.includes(line)&&lines.some(part=>part.endsWith('-novo'))
+    },selector,fullLine)
+    assert.equal(await copyModel(selector),after)
+    await page.chord(key)
+    await waitFor(page,contains,selector,fullLine)
+  }
+  async function fullDiff(){
+    await page.eval(()=>document.querySelector('[role=tab][title="Alterações"]').click())
+    await waitFor(page,()=>document.querySelector('.change-file[title="longo.txt"]'))
+    await page.eval(()=>document.querySelector('.change-file[title="longo.txt"]').click())
+  }
+  await verifyMonaco('.code-editor','Alt+Z')
+  await fullDiff()
+  await verifyMonaco('.editor.modified','Alt+Z')
+  await page.eval(()=>document.querySelector('[data-diff-mode=split]').click())
+  await waitFor(page,()=>document.querySelector('.monaco-diff-editor.side-by-side'))
+  await verifyMonaco('.editor.modified','Alt+Z')
+  await shortcuts(page)
+  await changeKey(page,'wrap.toggle','Mod+K',false)
+  assert.equal(await page.eval(()=>document.querySelector('[data-apply-key]').disabled),true)
+  assert.match(await page.eval(()=>document.querySelector('dialog [role=alert]').textContent),/Editor de código/)
+  await page.chord('Ctrl+Alt+F8')
+  await page.eval(()=>document.querySelector('[data-apply-key]').click())
+  await waitFor(page,()=>!document.querySelector('[data-key-capture]'))
+  await activity(page)
+  await openFile(page,'longo.txt')
+  await waitFor(page,()=>document.querySelector('.code-editor .view-line'))
+  await editFocus(page)
+  await page.chord('Alt+Z')
+  assert.equal(await page.eval(()=>document.querySelector('.code-editor').dataset.wrap),'false')
+  await verifyMonaco('.code-editor','Ctrl+Alt+F8')
+  await fullDiff()
+  for(const mode of ['unified','split']){
+    await waitFor(page,mode=>document.querySelector('[data-diff-mode="'+mode+'"]'),mode)
+    await page.eval(mode=>document.querySelector('[data-diff-mode="'+mode+'"]').click(),mode)
+    await waitFor(page,mode=>document.querySelector('.monaco-diff-editor')?.classList.contains('side-by-side')===(mode==='split'),mode)
+    await verifyMonaco('.editor.modified','Ctrl+Alt+F8')
+    if(mode==='split')assert.equal(await copyModel('.editor.original'),before)
+  }
+  await page.eval(()=>document.querySelector('button[aria-label="Abrir diff do projeto Api"]').click())
+  async function verifyPatch(mode,fragment,partial){
+    await waitFor(page,mode=>document.querySelector('[data-diff-mode="'+mode+'"]'),mode)
+    await page.eval(mode=>document.querySelector('[data-diff-mode="'+mode+'"]').click(),mode)
+    await waitFor(page,mode=>document.querySelector('.patch-layout.'+mode+' .added .patch-code'),mode)
+    const heights=()=>document.querySelector('.patch-line.added .patch-code').getBoundingClientRect().height
+    const height=await page.eval(heights)
+    await page.eval(()=>document.querySelector('.patch-layout').focus())
+    await page.chord('Ctrl+Alt+F8')
+    await waitFor(page,h=>document.querySelector('.patch-line.added .patch-code').getBoundingClientRect().height>h,height)
+    assert.equal(await page.eval(()=>document.querySelector('.patch-line.added .patch-code').textContent),fragment)
+    if(partial)assert.ok(await page.eval(()=>document.querySelector('.patch-gap').textContent.includes('omitidas')))
+    if(mode==='split'){
+      const coordinates=await page.eval(()=>[...document.querySelectorAll('.patch-pane')].map(pane=>[...pane.children].map(row=>Math.round(row.getBoundingClientRect().top))))
+      assert.deepEqual(coordinates[0],coordinates[1])
+    }
+    await page.chord('Ctrl+Alt+F8')
+    await waitFor(page,h=>document.querySelector('.patch-line.added .patch-code').getBoundingClientRect().height===h,height)
+  }
+  for(const mode of ['split','unified'])await verifyPatch(mode,after.split('\n')[0],false)
+  await page.eval(()=>document.querySelector('[role=tab][title="Sessão 1"]').click())
+  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await page.eval(()=>document.querySelector('#chat-message').focus())
+  await page.type('Mostrar trechos');await page.key('Enter')
+  await waitFor(page,()=>document.querySelector('.turn-fold'))
+  await page.eval(()=>document.querySelector('.turn-fold[aria-expanded=false]')?.click())
+  await waitFor(page,()=>document.querySelector('.tool-toggle'))
+  await page.eval(()=>document.querySelector('.tool-toggle').click())
+  for(const mode of ['split','unified'])await verifyPatch(mode,'depois'+'ab'.repeat(1800),true)
 })

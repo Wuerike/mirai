@@ -1,6 +1,6 @@
 import {useLocale} from '../settings/locale'
 import { t } from '../settings/text'
-import { useMemo, useRef } from 'react'
+import { useMemo, useRef,type CSSProperties } from 'react'
 import { projectPatch, type DiffCell, type DiffMode, type PatchBlock } from '../chat/diff'
 
 function Line({cell,mode}:{cell:DiffCell|null;mode:DiffMode}) {
@@ -19,12 +19,14 @@ function Line({cell,mode}:{cell:DiffCell|null;mode:DiffMode}) {
 }
 
 /** Both panes share row boundaries and vertical position. Each can scroll to the end of its longest line. */
-export function PatchView({blocks,mode}:{blocks:PatchBlock[];mode:DiffMode}) {
+export function PatchView({blocks,mode,wrap}:{blocks:PatchBlock[];mode:DiffMode;wrap:boolean}) {
   const language=useLocale()
   // biome-ignore lint/correctness/useExhaustiveDependencies: gaps are described in the selected language.
   const rows=useMemo(()=>projectPatch(blocks,mode),[blocks,mode,language])
   const panes=useRef<(HTMLDivElement|null)[]>([])
-  return <div className={`patch-layout ${mode}`}>
+  // biome-ignore lint/a11y/noNoninteractiveTabindex: this scroll region accepts keyboard scrolling and the configurable wrap command.
+  return <section className={`patch-layout ${mode}${wrap?' wrapped':''}`} tabIndex={0} aria-label={t("Linhas do diff")}
+    style={{'--patch-tracks':rows.length+1} as CSSProperties}>
     {(mode==='split'?['Original',t("Modificado")]:[t("Patch unificado")]).map((label,column)=>
       <section className="patch-column" aria-label={label} key={label}>
         {mode==='split' && <div className="patch-label">{label}</div>}
@@ -40,5 +42,5 @@ export function PatchView({blocks,mode}:{blocks:PatchBlock[];mode:DiffMode}) {
             <div key={index} className={'patch-'+row.kind}>{row.text}</div>)}
         </div>
       </section>)}
-  </div>
+  </section>
 }
