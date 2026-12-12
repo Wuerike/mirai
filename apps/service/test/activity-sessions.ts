@@ -614,3 +614,51 @@ test('registro de provedores conduz envio, eventos, ferramentas, modo, interrup�
   await chats.disconnectSession(first.sessionId!)
   assert.equal(closed,true)
 })
+
+test('migração associa conversas antigas e de filha a Claude sem abrir processos ou avançar posições na reabertura',async t=>{
+  const {call,first,create,store,db,chats,open}=await fixture(t)
+  const unopened=await create()
+  const send=async(target:Target,text:string)=>{
+    await call('chat.send',target,{text})
+    return {session_id:target.sessionId,conversation:target.conversationId,provider:'claude',
+      thread_id:chats.session(target).thread_id,last_sequence:store.events(0).findLast(e=>e.kind==='chat.message' && e.target.conversationId===target.conversationId)!.sequence}
+  }
+  const old=await send(first,'antes do reset')
+  const current=(await call('chat.send',first,{text:'/clear'})).target as Target
+  const next=await send(current,'depois do reset')
+  const child=(await call('assignment.start',current,{title:'Filha',instruction:'Ler o projeto',intent:'read'})).target as Target
+  const delegated=await send(child,'mensagem para a filha')
+  const expect=[old,next,delegated].sort((a,b)=>String(a.conversation).localeCompare(String(b.conversation)))
+  const count=open.mock.callCount()
+  store.sql.exec('DROP TRIGGER native_thread_created; DROP TRIGGER native_thread_changed; DROP TABLE native_conversations; ALTER TABLE chat_sessions DROP COLUMN provider')
+  for(let i=0;i<2;i++){
+    const again=new Store(db,env.environmentId)
+    try {
+      const restored=chatsFor(again)
+      assert.deepEqual(again.sql.prepare('SELECT session_id,conversation,provider,thread_id,last_sequence FROM native_conversations ORDER BY conversation').all().map(row=>({...row})),expect)
+      assert.equal(restored.session(unopened).thread_id,null)
+      assert.equal(restored.session(current).thread_id,next.thread_id)
+      assert.equal(restored.session(child).parent,first.sessionId)
+      assert.equal(open.mock.callCount(),count)
+      restored.close()
+    } finally {again.close()}
+  }
+})
+
+test('posição nativa avança para o provedor que recebeu a mensagem e sobrevive ao reinício',async t=>{
+  const {store,first,call,db}=await fixture(t)
+  await call('chat.send',first,{text:'uma'})
+  const original=store.sql.prepare('SELECT thread_id,last_sequence FROM native_conversations WHERE conversation=? AND provider=?').get(first.conversationId!,'claude')!
+  assert.equal(original.last_sequence,store.events(0).find(e=>e.kind==='chat.message' && e.payload.text==='uma')?.sequence)
+  // A second native transcript can legitimately use the same identifier with another provider.
+  store.sql.prepare('INSERT INTO native_conversations(session_id,conversation,provider,thread_id,last_sequence) VALUES(?,?,?,?,?)')
+    .run(first.sessionId!,first.conversationId!,'codex',original.thread_id,0)
+  await call('chat.send',first,{text:'duas'})
+  const latest=store.events(0).find(e=>e.kind==='chat.message' && e.payload.text==='duas')!.sequence
+  const again=new Store(db,env.environmentId)
+  try {
+    const restored=chatsFor(again)
+    assert.deepEqual(again.sql.prepare('SELECT provider,last_sequence FROM native_conversations ORDER BY provider').all().map(r=>[r.provider,r.last_sequence]),[['claude',latest],['codex',0]])
+    restored.close()
+  } finally {again.close()}
+})

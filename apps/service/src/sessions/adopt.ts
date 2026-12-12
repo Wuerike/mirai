@@ -27,14 +27,15 @@ export async function adopt(chats: Chats, request: Command): Promise<Data> {
   // Mirai's own sessions in the same folder write there too: theirs never count, so a terminal that wrote nothing has no conversation.
   let thread = claude.sessionId && await sdk.getSessionInfo(claude.sessionId, { dir: cwd }) ? claude.sessionId : undefined
   if (!thread) {
-    const owned = new Set(chats.store.sql.prepare('SELECT thread_id FROM chat_sessions UNION SELECT thread_id FROM previous_conversations').all().map(r => r.thread_id))
+    const owned = new Set(chats.store.sql.prepare("SELECT thread_id FROM native_conversations WHERE provider='claude'").all().map(r => r.thread_id))
     const written = (await sdk.listSessions({ dir: cwd })).filter(s => s.lastModified >= claude.startedAt && s.lastModified <= (claude.endedAt ?? 0) + 5000)
       .sort((a, b) => b.lastModified - a.lastModified)
     thread = written.find(s => !owned.has(s.sessionId))?.sessionId
   }
   if (!thread) throw Error(notFound)
   // Adopted already: that session goes on, since two sessions writing one conversation would corrupt it.
-  const adopted = chats.store.sql.prepare('SELECT * FROM chat_sessions WHERE thread_id=? AND workspace=?').get(thread, workspace) as unknown as ChatSession | undefined
+  const adopted = chats.store.sql.prepare(`SELECT s.* FROM chat_sessions s JOIN native_conversations n ON n.conversation=s.conversation
+    WHERE n.provider='claude' AND n.thread_id=? AND s.workspace=?`).get(thread, workspace) as unknown as ChatSession | undefined
   if (adopted) {
     const target=chats.target(adopted)
     if(adopted.ended_at!==null)await chats.changeSession(command('session.resume',target,{},'resume-'+request.operationId))

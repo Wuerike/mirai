@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { type Command, type Target } from '@mirai/contracts'
 import type { Chats, ChatSession } from './delegate'
 import type { Store } from '../storage/database'
+import { initNativeConversations } from './nativeConversations'
 import { conversationBlockers } from './lifecycle'
 
 export function initRestore(store:Store) {
@@ -12,6 +13,7 @@ export function initRestore(store:Store) {
     CREATE TABLE IF NOT EXISTS history_consent (conversation TEXT PRIMARY KEY, operation TEXT NOT NULL);`)
     if (!store.sql.prepare('PRAGMA table_info(chat_sessions)').all().some(c=>c.name==='ended_at'))
       store.sql.exec('ALTER TABLE chat_sessions ADD COLUMN ended_at INTEGER')
+    initNativeConversations(store)
     const legacy = store.sql.prepare('PRAGMA table_info(navigation)').all().some(c=>c.name==='session_id')
     if (legacy) store.sql.exec('ALTER TABLE navigation RENAME TO previous_navigation')
     store.sql.exec(`CREATE TABLE IF NOT EXISTS navigation (singleton INTEGER PRIMARY KEY CHECK(singleton=1),workspace_id TEXT NOT NULL)`)

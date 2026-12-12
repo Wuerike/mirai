@@ -16,6 +16,7 @@ import { fork, rewind } from './rewind'
 import { changeSession } from './lifecycle'
 import type { Store } from '../storage/database'
 
+import { advanceNativeCursor } from './nativeConversations'
 import { allowHistory, archiveConversation, initRestore, previousMessages } from './restore'
 
 import { initMemory } from '../lifecycle/memory'
@@ -312,7 +313,11 @@ export class Chats {
       const running = new Set(this.runningTasks(session.id).map(row => String(JSON.parse(String(row.payload)).taskId)))
       this.requests.expire({ sessionId: session.id }, p => typeof p.agentId !== 'string' || !running.has(p.agentId))
       const { status, at, durationMs, usage, contextWindow, resetsAt, lastAssistantUuid, text } = event
-      const record = () => this.store.append(req, 'turn.completed', { status, at, durationMs, usage, contextWindow, resetsAt, lastAssistantUuid, text })
+      const record = () => {
+        const event=this.store.append(req, 'turn.completed', { status, at, durationMs, usage, contextWindow, resetsAt, lastAssistantUuid, text })
+        advanceNativeCursor(this.store,session,event.sequence)
+        return event
+      }
       if (final) deliverAssignment(this, session, final, record)
       else record()
       // A completed turn sends the next queued message; an interrupted or failed one holds the queue.
@@ -409,9 +414,11 @@ export class Chats {
     const images = readImages(sent.payload.images), request = withoutImages(sent, images)
     const text = images.length ? String(request.payload.text ?? '') : textField(request.payload.text, 'Mensagem'), composed = request.payload.composed === true
     const app = await this.connect(session)
+    session.thread_id=this.session(sent.target).thread_id
     requiresMediatedTools(this,session)
     const question = pendingQuestion(this.store,session.conversation)
     const waiting = app.running || queued(this.store, request.target).some(item => !item.paused)
+    let sequence=0
     let fresh = false
     const intent = this.store.once(request, () => {
       if (request.action==='chat.answer' && (!question || request.payload.requestId!==question.requestId)) {
@@ -429,7 +436,7 @@ export class Chats {
       }
       const attachments = saveImages(this.store, session.id, images)
       if (waiting) return enqueue(this.store, request, text, composed, attachments)
-      this.store.append(request, 'chat.message', { role: 'user', text, at: Date.now(), ...(attachments.length ? { attachments } : {}) })
+      sequence=this.store.append(request, 'chat.message', { role: 'user', text, at: Date.now(), ...(attachments.length ? { attachments } : {}) }).sequence
       return { accepted: true }
     })
     if (!fresh) return intent
@@ -440,6 +447,7 @@ export class Chats {
     }
     // The lock is free once the turn is written, so a message sent before Claude answers joins the queue.
     void app.send(session.thread_id ?? this.session(request.target).thread_id!, { text, images: images.map(({ mediaType, data }) => ({ mediaType, data })) }, { composed }).then(() => {
+      advanceNativeCursor(this.store,session,sequence)
       if (question && question.requestId !== undefined) resolveQuestion(this.store,request,question.requestId)
     }, error => this.store.append(request, 'chat.failed', { text: String(error) }))
     return intent
@@ -448,10 +456,10 @@ export class Chats {
   /** Records a queued message and sends it: a new turn, or with `steer` into the running one. */
   private deliver(session: ChatSession, app: ChatProvider, item: Queued, steer = false) {
     const request = command('chat.send', this.target(session), {}, item.operation)
-    this.store.append(request, 'chat.message', { role: 'user', text: item.text, at: Date.now(), ...(item.attachments.length ? { attachments: item.attachments } : {}), ...(steer ? { steer: true } : {}) })
+    const message=this.store.append(request, 'chat.message', { role: 'user', text: item.text, at: Date.now(), ...(item.attachments.length ? { attachments: item.attachments } : {}), ...(steer ? { steer: true } : {}) })
     void Promise.resolve().then(() => app.send(session.thread_id ?? this.session(request.target).thread_id!, { text: item.text, images: loadImages(this.store, item.attachments) },
       { composed: item.composed, ...(steer ? { priority: 'now' as const } : {}) }))
-      .catch(error => this.store.append(request, 'chat.failed', { text: String(error) }))
+      .then(()=>advanceNativeCursor(this.store,session,message.sequence),error=>this.store.append(request,'chat.failed',{text:String(error)}))
   }
 
   /** Sends the first queued message when no turn runs and the queue is not paused. */

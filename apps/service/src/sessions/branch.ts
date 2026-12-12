@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { accessModes, isRecord, type AccessMode, type Command } from '@mirai/contracts'
 import type { SessionMessage } from '@anthropic-ai/claude-agent-sdk'
 import { historyEvents } from '../providers/translate'
+import { advanceNativeCursor } from './nativeConversations'
 import type { Chats, ChatSession } from './delegate'
 
 /** Where a branch lives and which Claude conversation it continues. */
@@ -55,7 +56,8 @@ export async function createBranch(chats: Chats, request: Command, branch: Branc
         continue
       }
       const { kind: _, ...completed } = event
-      chats.store.append(at, 'turn.completed', completed)
+      const final=chats.store.append(at, 'turn.completed', completed)
+      advanceNativeCursor(chats.store,session,final.sequence)
     }
     return { target }
   })
