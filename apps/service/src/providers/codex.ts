@@ -3,11 +3,21 @@ import {isRecord,type AccessMode,type Data} from '@mirai/contracts'
 import type {ChatProvider,Content,OpenOptions,Permissions,ProviderEvent} from './provider'
 import {LineRpc,type AgentLaunch} from './rpc'
 
+// WSL account profiles can add Node and Codex through NVM. Keep profile output off the RPC stream.
+export const startInWslProfile = `login_shell=$(getent passwd "$(id -un)" | cut -d: -f7)
+case "$login_shell" in
+  */bash|*/zsh|*/fish) flags=-ilc ;;
+  *) login_shell=/bin/sh; flags=-lc ;;
+esac
+profile_path=$("$login_shell" "$flags" 'printenv PATH' </dev/null | tail -n 1)
+if [ -n "$profile_path" ]; then export PATH="$profile_path"; fi
+exec codex app-server`
+
 export const launchCodex:AgentLaunch=cwd=>{
   const binary=process.env.MIRAI_CODEX_PATH || 'codex'
   if(process.platform==='win32' && !process.env.MIRAI_CODEX_PATH){
     const linuxCwd=execFileSync('wsl.exe',['--exec','wslpath','-a','-u',cwd],{encoding:'utf8',windowsHide:true}).trim()
-    return {cwd:linuxCwd,child:spawn('wsl.exe',['--cd',linuxCwd,'--exec','sh','-lc','exec codex app-server'],{cwd,stdio:'pipe',windowsHide:true})}
+    return {cwd:linuxCwd,child:spawn('wsl.exe',['--cd',linuxCwd,'--exec','sh','-c',startInWslProfile],{cwd,stdio:'pipe',windowsHide:true})}
   }
   return {cwd,child:spawn(binary,['app-server'],{cwd,stdio:'pipe',windowsHide:true})}
 }
