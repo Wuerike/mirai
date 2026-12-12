@@ -31,7 +31,7 @@ export async function desktop(t,agents='scripted') {
       child.kill()
       await stopped
     }
-    await rm(dir, { recursive: true, force: true })
+    await rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 })
   })
   const stdio = ['ignore', 'inherit', 'inherit', 'ipc']
   const service = fork('dist/desktop-test-service.mjs', [dir], { stdio, execArgv: [], env:{...process.env,MIRAI_DESKTOP_TEST_AGENTS:agents} })
