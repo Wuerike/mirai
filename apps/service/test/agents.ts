@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {mkdirSync,mkdtempSync,readFileSync,rmSync} from 'node:fs'
+import {rm} from 'node:fs/promises'
+import {mkdirSync,mkdtempSync,readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {command,type Target} from '@mirai/contracts'
@@ -31,7 +32,13 @@ async function exercise(csv:boolean){
       assert.equal(answer?.payload.text, csv?'CSV relido '+provider:'Resposta de '+provider)
       if(csv)for(const folder of [root,checkout])assert.equal(readFileSync(join(folder,'dados',provider+'.csv'),'utf8'),'nome,valor\nMirai,7\n')
     }
-  }finally{chats.close();store.close();rmSync(dir,{recursive:true,force:true});if(prev===undefined)delete process.env.MIRAI_WORKSPACE_ROOT;else process.env.MIRAI_WORKSPACE_ROOT=prev}
+  } finally {
+    chats.close()
+    store.close()
+    if (prev === undefined) delete process.env.MIRAI_WORKSPACE_ROOT
+    else process.env.MIRAI_WORKSPACE_ROOT = prev
+    await rm(dir, {recursive:true, force:true, maxRetries:8, retryDelay:100})
+  }
 }
 test('AGENT-02 quatro adaptadores entregam respostas de protocolo na sessão selecionada com identificação correta',()=>exercise(false))
 test('ACCESS-04 quatro adaptadores criam e releem CSV na raiz e no checkout via ferramentas autorizadas',()=>exercise(true))
