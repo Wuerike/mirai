@@ -22,7 +22,8 @@
     "ui": "vite apps/ui --host 127.0.0.1",
     "prepackage:local": "npm run build",
     "package:local": "node apps/desktop/packaging/package.mjs",
-    "installer": "npm run package:local && node apps/desktop/packaging/installer.mjs"
+    "installer": "npm run package:local && node apps/desktop/packaging/installer.mjs",
+    "test:desktop": "npm run build && node --test apps/desktop/test/experience.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

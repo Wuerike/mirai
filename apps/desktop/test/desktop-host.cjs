@@ -1,0 +1,50 @@
+const { app, BrowserWindow, ipcMain } = require('electron')
+const { resolve, join } = require('node:path')
+const { Gateway, windowOptions } = require('../src/gateway.ts')
+const { LineClient, discover } = require('../../service/src/client.ts')
+
+async function start() {
+  const dir = process.argv.at(-1)
+  app.setPath('userData', join(dir, 'electron'))
+  await app.whenReady()
+  const options = windowOptions(resolve('dist/desktop/preload.cjs'))
+  const window = new BrowserWindow({ ...options, show: false,
+    webPreferences: { ...options.webPreferences, backgroundThrottling: false, offscreen: true } })
+  window.webContents.setFrameRate(60)
+  const api = new Gateway([{ id: 'test', connect: async () => {
+    const socket = await discover(dir)
+    return new LineClient(socket, socket)
+  } }])
+  const streams = new Map()
+  ipcMain.handle('mirai:command', (_event, request) => api.request(request))
+  ipcMain.handle('mirai:subscribe', (_event, id, env, after) => {
+    streams.set(id, api.subscribe(env, after, update => window.webContents.send(`mirai:stream:${id}`, update)))
+  })
+  ipcMain.handle('mirai:unsubscribe', (_event, id) => { streams.get(id)?.(); streams.delete(id) })
+  window.webContents.debugger.attach()
+  const debug = (method, args) => window.webContents.debugger.sendCommand(method, args)
+  process.on('message', async ({ id, action, value }) => {
+    try {
+      let result
+      if (action === 'eval') result = await window.webContents.executeJavaScript(value, true)
+      if (action === 'type') await debug('Input.insertText', { text: value })
+      if (action === 'key') {
+        const code = value === 'Enter' ? 'Enter' : `Key${value.toUpperCase()}`
+        const virtual = value === 'Enter' ? 13 : value.toUpperCase().charCodeAt(0)
+        const key = { key: value, code, windowsVirtualKeyCode: virtual }
+        await debug('Input.dispatchKeyEvent', { ...key, type: 'keyDown', text: value === 'Enter' ? '\r' : value })
+        await debug('Input.dispatchKeyEvent', { ...key, type: 'keyUp' })
+      }
+      if (action === 'reload') {
+        for (const stop of streams.values()) stop()
+        streams.clear()
+        await window.loadFile(resolve('dist/ui/index.html'))
+      }
+      process.send({ id, result })
+    } catch (error) { process.send({ id, error: error.message }) }
+  })
+  await window.loadFile(resolve('dist/ui/index.html'))
+  process.send({ ready: true })
+}
+start().catch(err => { console.error(err); app.exit(1) })
+process.on('disconnect', () => app.exit())
