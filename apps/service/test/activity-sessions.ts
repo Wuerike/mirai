@@ -11,7 +11,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
-import { command, tabKey, type AccessMode, type Data, type Target, type WorkspaceTab } from '@mirai/contracts'
+import { command, tabKey, type AccessMode, type Data, type Event as MiraiEvent, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { projectSessions } from '../../ui/src/navigation'
 import { dispatch, chatsFor } from '../src/commands'
 import { closeTerminals } from '../src/environment/terminal'
@@ -840,4 +840,88 @@ test('reinício conserva prévia anterior ao envio e interrompe repetição apó
     assert.equal(reopened.events(0).filter(e=>e.kind==='handoff.uncertain'&&e.payload.id===sent.id).length,1)
     assert.equal(restored.session(first).provider,'claude')
   }finally{restored.close();reopened.close()}
+})
+
+test('ACCESS-07 modo aprovação e reserva são distinguidos e respeitados após troca',async t=>{
+  const {Codex}=await import('../src/providers/codex')
+  const {spawn}=await import('node:child_process')
+  const {resolve}=await import('node:path')
+  const launch=(cwd:string)=>({cwd,child:spawn(process.execPath,[resolve('apps/service/test/fixtures/codex-access.mjs')],{cwd,stdio:'pipe'})})
+  const providers:ProviderRegistry={
+    codex:(cwd,emit,p)=>new Codex(cwd,emit,p,launch),
+    claude:(cwd,emit,p)=>{
+      const source=new Claude(cwd,emit,p)
+      // The source finishes its turn without declaring the assignment complete.
+      source.send=async threadId=>{
+        const turnId=randomUUID(),at=Date.now()
+        emit({kind:'started',threadId,turnId,at})
+        emit({kind:'completed',threadId,turnId,at,status:'completed',durationMs:0})
+        return turnId
+      }
+      return source
+    },
+  }
+  const {first,path,call}=await fixture(t,{providers})
+  const file=join(path,'relatorio.csv'),original='nome,valor\nMirai,7\n'
+  writeFileSync(file,original)
+  const untouched=join(path,'preservado.csv')
+  writeFileSync(untouched,'independente')
+  const events=async(after=0)=>(await call('events.read',env,{after})).events as MiraiEvent[]
+  async function waitEvent(target:Target,after:number,kind:string,match:(p:Data)=>boolean=()=>true){
+    for(let i=0;i<500;i++){
+      const event=(await events(after)).find(e=>e.target.sessionId===target.sessionId && e.kind===kind && match(e.payload))
+      if(event)return event
+      await new Promise(r=>setTimeout(r,10))
+    }
+    assert.fail('Evento ausente: '+kind)
+  }
+  const cursor=async()=>(await events()).at(-1)?.sequence??0
+  async function switchToCodex(target:Target){
+    const after=await cursor()
+    const review=await call('handoff.preview',target,{provider:'codex'})
+    assert.equal(review.source,'claude')
+    const confirmed=await call('handoff.confirm',target,{id:review.id,text:'Contexto conferido'})
+    assert.equal(confirmed.state,'delivered')
+    await waitEvent(target,after,'session.provider',p=>p.provider==='codex')
+    await waitEvent(target,after,'turn.completed')
+  }
+  async function blockedWrite(target:Target,reason:RegExp){
+    const after=await cursor()
+    await call('chat.send',target,{text:'escrita mediada'})
+    const failed=await waitEvent(target,after,'chat.item',p=>p.name==='mirai_file' && p.state==='failed')
+    assert.equal(failed.payload.provider,'codex')
+    assert.match(String(failed.payload.output),reason)
+    assert.ok(String(failed.payload.output).includes(file))
+    await waitEvent(target,after,'turn.completed')
+    assert.equal(readFileSync(file,'utf8'),original)
+  }
+  const holder=(await call('assignment.start',first,{title:'Editor',instruction:'Aguardar',intent:'edit'})).target as Target
+  const reader=(await call('assignment.start',first,{title:'Revisão',instruction:'Aguardar',intent:'read'})).target as Target
+  await switchToCodex(reader)
+  await blockedWrite(reader,/reserva de edição/)
+  const beforeConflict=await cursor()
+  await call('assignment.promote',reader)
+  const conflict=await waitEvent(reader,beforeConflict,'assignment.conflict')
+  assert.deepEqual((conflict.payload.blockers as {target:Target}[]).map(b=>b.target.sessionId),[holder.sessionId])
+  await call('assignment.end',reader)
+  await call('assignment.end',holder)
+  await call('session.setAccessMode',first,{accessMode:'read-only'})
+  await switchToCodex(first)
+  await blockedWrite(first,/modo desta sessão/)
+  await call('session.setAccessMode',first,{accessMode:'full-access'})
+  for(const decision of ['deny','allow']){
+    const after=await cursor()
+    await call('chat.send',first,{text:'edição nativa'})
+    const card=await waitEvent(first,after,'chat.request',p=>p.state==='pending')
+    assert.equal(card.payload.kind,'approval')
+    assert.equal(card.payload.tool,'Edit')
+    assert.equal((card.payload.input as Data).path,file)
+    assert.equal(readFileSync(file,'utf8'),original)
+    await call('chat.respond',first,{requestId:card.payload.requestId,decision})
+    await waitEvent(first,after,'chat.request',p=>p.requestId===card.payload.requestId && p.state===(decision==='deny'?'denied':'allowed'))
+    await waitEvent(first,after,'chat.item',p=>p.kind==='text' && p.text===(decision==='deny'?'decline':'accept'))
+    await waitEvent(first,after,'turn.completed')
+    assert.equal(readFileSync(file,'utf8'),decision==='allow'?'edição autorizada':original)
+    assert.equal(readFileSync(untouched,'utf8'),'independente')
+  }
 })
