@@ -91,7 +91,7 @@ export async function desktop(t,agents='scripted',{locale='pt-BR'}={}) {
     host.send({ id, action, value },error=>{if(error){pending.delete(id);reject(error)}})
   })
   return {
-    scope, dir, restart, chord:key=>rpc('chord',key), menu:()=>rpc('menu'), menuShortcuts:()=>rpc('menuShortcuts'), evaluate: source => rpc('eval', source), eval: (fn, ...args) => rpc('eval', `(${fn.toString()})(...${JSON.stringify(args)})`),
+    scope, dir, restart, chord:key=>rpc('chord',key), menu:()=>rpc('menu'), menuShortcuts:()=>rpc('menuShortcuts'), menuKey:key=>rpc('menuKey',key), evaluate: source => rpc('eval', source), eval: (fn, ...args) => rpc('eval', `(${fn.toString()})(...${JSON.stringify(args)})`),
     wheel: (x,y,deltaX,deltaY) => rpc('pointer',{type:'mouseWheel',x,y,deltaX,deltaY}),
     clickAt: (x,y,count=1) => rpc('clickAt',{x,y,count}), selectAll: () => rpc('selectAll'),
     resize: size => rpc('resize',size), capture: path => rpc('capture', path), sends: options => rpc('sends', options), type: text => rpc('type', text), key: key => rpc('key', key), reload: () => rpc('reload'),

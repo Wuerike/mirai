@@ -55,7 +55,17 @@ async function start() {
     }
     try {
       let result
-      if(action==='menuShortcuts')result=Menu.getApplicationMenu().items.flatMap(section=>section.submenu.items.filter(item=>item.role).map(item=>({role:item.role,accelerator:item.accelerator,registered:item.registerAccelerator})))
+      if(action==='menuShortcuts'||action==='menuKey'){
+        const leaves=menu=>menu.items.flatMap(item=>item.submenu?leaves(item.submenu):item.role?[item]:[])
+        const items=leaves(Menu.getApplicationMenu())
+        const key=item=>item.userAccelerator??item.accelerator??''
+        if(action==='menuShortcuts')result=items.map(item=>({role:item.role,label:item.label,accelerator:key(item),registered:item.registerAccelerator}))
+        else{
+          const item=items.find(i=>key(i)===value && i.enabled && i.registerAccelerator!==false)
+          if(item)item.click({},window,window.webContents)
+          result=item?.role??null
+        }
+      }
       if(action==='menu')result=Menu.getApplicationMenu().items.map(item=>({label:item.label,items:item.submenu.items.map(i=>i.label)}))
       if (action === 'eval') result = await window.webContents.executeJavaScript(value, true)
       if (action === 'resize') window.setContentSize(...value)

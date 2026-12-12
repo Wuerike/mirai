@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises'
 import {join,resolve} from 'node:path'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import {appCommands,markdownCommands,monacoCommands} from './shortcut-inventory.mjs'
 import {desktop,waitFor} from './harness.mjs'
 
 async function shortcuts(page){
@@ -17,15 +18,50 @@ async function shortcuts(page){
 
 test('KEYS-01 catálogo lista ação combinação efetiva e contexto do app e dos editores',async t=>{
   const page=await desktop(t)
+  await page.eval(()=>{window.MonacoEnvironment={globalAPI:true}})
+  await seedProjects(page,['Api'],{'nota.md':'exemplo'})
+  await openFile(page,'nota.md')
+  await waitFor(page,()=>document.querySelector('.md-document')?.editor)
+  const markdown=await page.eval(markdownCommands)
+  await page.eval(()=>document.querySelector('.md-document').focus())
+  await page.chord('Mod+Shift+V')
+  await waitFor(page,()=>document.querySelector('.code-editor .monaco-editor'))
+  const monaco=await page.eval(monacoCommands)
+  const native=await page.menuShortcuts()
   await shortcuts(page)
-  const rows=await page.eval(()=>[...document.querySelectorAll('[data-command]')].map(tr=>[tr.dataset.command,tr.textContent,tr.querySelector('kbd').textContent]))
-  const find=id=>rows.find(([key])=>key.startsWith(id))
-  assert.match(find('file.save')[1],/Salvar arquivo.*Visualização de arquivo.*(Ctrl|Cmd)\+S/)
-  assert.ok(rows.filter(([key])=>key.startsWith('monaco:')).length>240)
-  assert.ok(find('monaco:actions.find:')[2])
-  assert.match(find('markdown:bold.')[1],/Negrito.*Documento Markdown.*(Ctrl|Cmd)\+B/)
-  assert.match(find('native.reload')[2],/(Ctrl|Cmd)\+R/)
-  assert.match(find('terminal.input')[1],/Entrada do shell/)
+  const rows=await page.eval(()=>[...document.querySelectorAll('[data-command]')].map(tr=>{
+    const context=tr.cells[1]
+    return [tr.dataset.command,tr.cells[0].textContent,context.firstChild.textContent,tr.querySelector('kbd').textContent,
+      [...context.querySelectorAll('small')].map(el=>el.textContent).join(' ')]
+  }))
+  const mod=process.platform==='darwin'?'cmd':'ctrl'
+  const normalize=chord=>chord.toLowerCase().split(' ').map(part=>{
+    const aliases={mod,cmdorctrl:mod,commandorcontrol:mod,command:'cmd',control:'ctrl',option:'alt',meta:'cmd',esc:'escape'}
+    const keys=part.split('+').map(k=>aliases[k]??k.replace(/^arrow/,''))
+    return [...keys.slice(0,-1).sort(),keys.at(-1)].join('+')
+  }).join(' ')
+  const actual=new Map(rows.map(([id,label,scope,key,when])=>[id,[label,scope,normalize(key),when]]))
+  assert.equal(actual.size,rows.length,'duplicate command rows')
+  const expected=new Map()
+  function check(id,label,scope,key,when=''){
+    expected.set(id,[label,scope,normalize(key||'—'),when])
+  }
+  for(const row of appCommands)check(...row)
+  for(const row of monaco)check(...row)
+  for(const item of native)check('native.'+item.role,item.label,'Menu da janela',item.accelerator,item.registered===false?'Navegação nativa':'')
+  const labels={bold:'Negrito',italic:'Itálico',strike:'Tachado',code:'Código',heading:'Título',paragraph:'Texto',
+    table:'Tabela',blockquote:'Citação',codeBlock:'Bloco de código',taskList:'Tarefas',orderedList:'Lista numerada',bulletList:'Lista',hardBreak:'Quebra de linha'}
+  // Extension IDs include a platform spelling of the key. Plugin IDs retain Mod in their ID.
+  for(const [extension,chord] of markdown){
+    const plugin=['tableEditing','gapCursor','ProseMirror'].includes(extension)
+    const idPrefix='markdown:'+extension+'.'
+    const id=rows.find(([id])=>id.startsWith(idPrefix) && normalize(id.slice(idPrefix.length))===normalize(chord))?.[0]
+    assert.ok(id,'missing '+extension+' '+chord)
+    check(id,plugin?extension:labels[extension]??extension,'Documento Markdown',chord,extension)
+  }
+  assert.deepEqual([...actual.keys()].sort(),[...expected.keys()].sort())
+  for(const [id,fields] of expected)assert.deepEqual(actual.get(id),fields,id)
+  t.diagnostic(`Catálogo conferido: ${appCommands.length} entradas do app e shell, ${new Set(monaco.map(row=>row[0])).size} Monaco, ${rows.filter(row=>row[0].startsWith('markdown:')).length} Markdown e ${native.length} menu.`)
 })
 
 async function changeKey(page,id,chord,apply=true){
@@ -94,17 +130,60 @@ test('KEYS-04 restauração aplica os atalhos originais',async t=>{
   const page=await desktop(t)
   await seedProjects(page,['Api'],{'nota.md':'abcdef\n'})
   await shortcuts(page)
-  await changeKey(page,'file.mode','Ctrl+Alt+F8')
+  const originalMenu=(await page.menuShortcuts()).find(row=>row.role==='reload')
+  const changes=[['file.mode','Ctrl+Alt+F8'],['markdown:bold.','Ctrl+Alt+F9'],
+    ['monaco:actions.find:','Ctrl+Alt+F7'],['native.reload','Ctrl+Alt+F6']]
+  const rendered=()=>page.eval(prefixes=>prefixes.map(prefix=>[...document.querySelectorAll('[data-command]')]
+    .find(row=>row.dataset.command.startsWith(prefix)).querySelector('kbd').textContent),changes.map(([id])=>id))
+  const originals=await rendered()
+  for(const [id,chord] of changes)await changeKey(page,id,chord)
+  assert.deepEqual(await rendered(),changes.map(([,key])=>key))
+  async function exercise(markdownKey,modeKey,findKey,unused){
+    await activity(page)
+    await openFile(page,'nota.md')
+    await waitFor(page,()=>document.querySelector('.md-document'))
+    await page.eval(()=>document.querySelector('.md-document').focus())
+    await page.selectAll()
+    const bold=()=>page.eval(()=>!!document.querySelector('.md-document strong'))
+    const initial=await bold()
+    if(unused){
+      await page.chord('Ctrl+Alt+F9')
+      assert.equal(await bold(),initial)
+    }
+    await page.chord(markdownKey)
+    assert.equal(await bold(),!initial)
+    if(unused){
+      await page.chord('Ctrl+Alt+F8')
+      assert.ok(await page.eval(()=>!!document.querySelector('.md-document')))
+    }
+    await page.chord(modeKey)
+    await waitFor(page,()=>document.querySelector('.code-editor .monaco-editor [role=textbox]'))
+    await editFocus(page)
+    if(unused){
+      await page.chord('Ctrl+Alt+F7')
+      assert.equal(await page.eval(()=>!!document.querySelector('.find-widget.visible')),false)
+    }
+    await page.chord(findKey)
+    await waitFor(page,()=>document.querySelector('.find-widget.visible'))
+    await page.key('Escape')
+    await page.chord(modeKey)
+    await waitFor(page,()=>document.querySelector('.md-document'))
+  }
+  async function reloadWithMenu(key){
+    const before=await page.eval(()=>performance.timeOrigin)
+    assert.equal(await page.menuKey(key),'reload')
+    await waitFor(page,old=>performance.timeOrigin!==old && document.querySelector('.rail-settings'),before)
+  }
+  await exercise('Ctrl+Alt+F9','Ctrl+Alt+F8','Ctrl+Alt+F7',false)
+  await reloadWithMenu('Ctrl+Alt+F6')
+  await shortcuts(page)
   await page.eval(()=>document.querySelector('[data-reset-keys]').click())
-  await waitFor(page,()=>document.querySelector('[data-command="file.mode"] kbd').textContent.endsWith('Shift+V'))
-  await activity(page)
-  await openFile(page,'nota.md')
-  await waitFor(page,()=>document.querySelector('.md-document'))
-  await page.eval(()=>document.querySelector('.md-document').focus())
-  await page.chord('Ctrl+Alt+F8')
-  assert.equal(await page.eval(()=>!!document.querySelector('.md-document')),true)
-  await page.chord('Mod+Shift+V')
-  await waitFor(page,()=>document.querySelector('.code-editor .monaco-editor'))
+  await waitFor(page,()=>document.querySelector('[data-reset-keys]').disabled)
+  assert.deepEqual(await rendered(),originals)
+  assert.deepEqual((await page.menuShortcuts()).find(row=>row.role==='reload'),originalMenu)
+  assert.equal(await page.menuKey('Ctrl+Alt+F6'),null)
+  await exercise('Mod+B','Mod+Shift+V','Mod+F',true)
+  await reloadWithMenu(originalMenu.accelerator)
 })
 
 test('KEYS-06 foco no terminal entrega as combinações próprias ao shell',async t=>{
