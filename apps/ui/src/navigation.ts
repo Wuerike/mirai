@@ -70,7 +70,7 @@ export function projectSessions(events: Event[]): Session[] {
       session.failure = undefined
     }
     const p = event.payload
-    if (event.kind.startsWith('chat.') || event.kind.startsWith('turn.') || event.kind === 'queue.updated') session.events.push(event)
+    if (event.kind.startsWith('handoff.') || event.kind.startsWith('chat.') || event.kind.startsWith('turn.') || event.kind === 'queue.updated') session.events.push(event)
     if (event.kind === 'queue.updated') session.queue = { paused: p.paused === true, items: Array.isArray(p.items) ? p.items.filter(isRecord)
       .map(i => ({ id: String(i.id), text: String(i.text ?? ''), attachments: Array.isArray(i.attachments) ? i.attachments : [] })) : [] }
     if (event.kind === 'chat.request') session.pendingRequests = [...session.pendingRequests.filter(r => r.payload.requestId !== p.requestId),

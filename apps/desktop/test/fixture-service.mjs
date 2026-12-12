@@ -1,3 +1,5 @@
+import {controlledAgents} from '../../service/test/fixtures/agents.ts'
+import {appendFileSync,existsSync} from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -12,6 +14,8 @@ import { dispatch } from '../../service/src/commands.ts'
 
 // The renderer, IPC, gateway, SQLite, event polling and PTY are production code.
 // The controlled provider opens slowly. Only the short delegation scenarios receive an answer.
+const dir=process.argv.at(-1), mode=process.env.MIRAI_DESKTOP_TEST_AGENTS
+if(mode==='scripted'){
 Claude.prototype.open = async (id) => { await delay(160); return id ?? randomUUID() }
 Claude.prototype.send = async function(threadId, {text}) {
   const turnId = randomUUID()
@@ -32,21 +36,42 @@ Claude.prototype.send = async function(threadId, {text}) {
 }
 Claude.prototype.commands = async () => []
 Claude.prototype.history = async () => []
-for(const Agent of [Claude,Codex,OpenCode,Copilot]){
-  const send=Claude.prototype.send
-  Agent.prototype.open=Claude.prototype.open
+const original=Claude.prototype.send
+const trace=row=>appendFileSync(join(dir,'agent-transport.jsonl'),JSON.stringify(row)+'\n')
+for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:OpenCode,copilot:Copilot})){
+  Agent.prototype.open=async function(id,_tools,_instructions,options={}){
+    await delay(110)
+    this.summary=options.summary
+    if(this.summary&&existsSync(join(dir,'sem-resumo')))throw Error('origem sem login')
+    if(id&&options.strictResume&&existsSync(join(dir,'falha-retomada')))throw Error('retomada indisponível')
+    const thread=id??randomUUID()
+    if(!this.summary)trace({action:'open',agent,thread,resume:id??null})
+    return thread
+  }
   Agent.prototype.commands=async()=>[]
+  Agent.prototype.history=async()=>[]
   Agent.prototype.close=()=>{}
+  Agent.prototype.sendReviewed=function(thread,text){return this.send(thread,{text})}
   Agent.prototype.send=async function(threadId,content){
-    if(!content.text.startsWith('AUTOR '))return send.call(this,threadId,content)
-    const turnId=randomUUID(),at=Date.now(),text='Resposta de '+content.text.slice(6)
+    trace({action:this.summary?'summary':'send',agent,thread:threadId,text:content.text})
+    if(!this.summary&&agent==='claude'&&!content.text.startsWith('AUTOR ')&&!content.text.startsWith('AGUARDAR ')&&!['retornar','nova referência autorizada'].includes(content.text))
+      return original.call(this,threadId,content)
+    const turnId=randomUUID(),at=Date.now()
     this.emit({kind:'started',threadId,turnId,at})
+    const end=()=>this.emit({kind:'completed',threadId,turnId,at:Date.now(),durationMs:1,status:'completed'})
+    if(content.text==='AGUARDAR TURNO'){setTimeout(end,1200);return turnId}
+    if(content.text==='AGUARDAR FERRAMENTA'){
+      void this.permissions.ask(turnId,{kind:'approval',tool:'Read',input:{path:'notas'},grantable:false}).then(end)
+      return turnId
+    }
+    const text=this.summary?'Objetivo: revisar CSV. Decisões: testar. Arquivos: notas.csv. Resultados: lido. Pendências: revisão.':
+      content.text.startsWith('AUTOR ')?'Resposta de '+content.text.slice(6):'Recebi '+content.text
     this.emit({kind:'item',threadId,turnId,item:{kind:'text',itemId:randomUUID(),text,streaming:false,at}})
-    this.emit({kind:'completed',threadId,turnId,at,durationMs:1,status:'completed'})
+    end()
     return turnId
   }
 }
-const dir = process.argv.at(-1)
+}
 process.env.MIRAI_WORKSPACE_ROOT = join(dir, 'activities')
 if (process.platform !== 'win32') {
   process.env.SHELL = '/bin/sh'
@@ -57,5 +82,5 @@ const store = new Store(join(dir, 'mirai.sqlite'), env.environmentId)
 const activity = await dispatch(store, command('workspace.create', env, { title: 'Desktop test', selection: [], accessMode: 'workspace-write' }))
 await dispatch(store, command('navigation.select', activity.target))
 store.close()
-await serve(env.environmentId, dir)
+await serve(env.environmentId, dir,mode==='scripted'?undefined:controlledAgents(mode==='offline'))
 process.send({ ready: true, scope: activity.target })

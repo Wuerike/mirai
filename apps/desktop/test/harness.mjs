@@ -21,7 +21,7 @@ function ready(child) {
   ]).finally(() => controller.abort())
 }
 
-export async function desktop(t) {
+export async function desktop(t,agents='scripted') {
   const dir = await mkdtemp(join(tmpdir(), 'mirai-desktop-test-'))
   const children = []
   t.after(async () => {
@@ -34,7 +34,7 @@ export async function desktop(t) {
     await rm(dir, { recursive: true, force: true })
   })
   const stdio = ['ignore', 'inherit', 'inherit', 'ipc']
-  const service = fork('dist/desktop-test-service.mjs', [dir], { stdio })
+  const service = fork('dist/desktop-test-service.mjs', [dir], { stdio, execArgv: [], env:{...process.env,MIRAI_DESKTOP_TEST_AGENTS:agents} })
   children.push(service)
   const { scope } = await ready(service)
   const host = spawn(electron, ['dist/desktop-test-host.cjs', dir], { stdio })

@@ -1,3 +1,4 @@
+import {Handoff} from './Handoff'
 import {providerNames} from '@mirai/contracts'
 import {createTerminal} from '../worktrees/Terminals'
 import { modeLabels } from '../sessions/AccessModePicker'
@@ -24,7 +25,7 @@ function ConnectionError({agent,failure,error,busy,connected,reconnect}:{agent:s
   return <Notice tone="warn" className="connection-error" role="alert" label={'Falha de conexão com '+agent} actions={
     <button type="button" className="primary" disabled={!connected || busy} onClick={reconnect}><Icon name="refresh"/>{busy ? 'Reconectando…' : 'Reconectar'}</button>}>
     <h2 className="notice-title"><Icon name="alert"/>Não foi possível conectar a {agent}</h2>
-    <p>As mensagens desta conversa continuam salvas no Mirai. Tente reconectar; se o erro voltar, os detalhes abaixo ajudam a investigar.</p>
+    <p>{/login|sign[ -]?in|authenticat|autentica/i.test(detail)?agent+' precisa de login.':agent+' está indisponível neste ambiente.'} As mensagens desta conversa continuam salvas no Mirai.</p>
     <details><summary>Detalhes do erro</summary>
       <pre>{detail}</pre>
       <button type="button" className="ghost-button" onClick={()=>void navigator.clipboard.writeText(detail).then(()=>setCopied(true))}><Icon name={copied ? 'check' : 'copy'}/>{copied ? 'Copiado' : 'Copiar'}</button>
@@ -38,7 +39,7 @@ function ChatStart() {
   return <div className="chat-start">
     <h2>Comece a conversa</h2>
     <dl className="chat-tips">
-      <div><dt><kbd>/</kbd></dt><dd>Comandos do Claude Code, como <code>/resume</code></dd></div>
+      <div><dt><kbd>/</kbd></dt><dd>Comandos da conversa, como <code>/resume</code></dd></div>
       <div><dt><kbd>@</kbd></dt><dd>Menciona um arquivo da atividade</dd></div>
       <div><dt><kbd>Ctrl</kbd>+<kbd>V</kbd></dt><dd>Cola imagens; arrastar também funciona</dd></div>
       <div><dt><kbd>Shift</kbd>+<kbd>Enter</kbd></dt><dd>Quebra a linha sem enviar</dd></div>
@@ -95,6 +96,7 @@ export function Conversation({ session, connected, archived, previous, open, oth
     {!archived && !session.events.some(e=>e.kind==='chat.message'||e.kind==='turn.started') && <label>Agente <select aria-label="Agente da conversa" value={session.provider??'claude'} disabled={!connected||busy}
       onChange={async e=>{setBusy(true);setError('');try{await window.mirai!.command(command('session.selectProvider',session.target,{provider:e.target.value}))}catch(err){setError(errorText(err))}finally{setBusy(false)}}}>
       {Object.entries(providerNames).map(([id,name])=><option value={id} key={id}>{name}</option>)}</select></label>}
+    {!archived && session.events.some(e=>e.kind==='chat.message'||e.kind==='turn.started') && <Handoff session={session} connected={connected&&available}/>}
     <Timeline conversation={session.target.conversationId ?? session.key} events={messages} cwd={cwd} target={session.target} markdown={markdown} readOnly={archived} toolCalls={toolCalls}
       running={session.running} onOpen={available ? target=>open({kind:'session',target}) : undefined}
       empty={!failure && (archived ? <p className="chat-start">Nenhuma mensagem nesta conversa.</p> : <ChatStart/>)}/>

@@ -274,7 +274,7 @@ test('ACCESS-05 recusa do sistema indica caminho causa e permite revalidar',asyn
 })
 
 test('AGENT-01 seleção inicial exibe o padrão e permite trocar antes do primeiro envio',async t=>{
-  const page=await desktop(t)
+  const page=await desktop(t,'protocol')
   await waitFor(page,()=>document.querySelector('[aria-label="Agente da conversa"]'))
   assert.equal(await page.eval(()=>document.querySelector('[aria-label="Agente da conversa"]').value),'claude')
   for(const name of ['codex','opencode','copilot','claude']){
@@ -286,13 +286,139 @@ test('AGENT-01 seleção inicial exibe o padrão e permite trocar antes do prime
     await waitFor(page,name=>document.querySelector('.assistant-author')?.dataset.provider===name,name)
     assert.ok(await page.eval(name=>document.querySelector('.conversation-body').textContent.includes('Resposta de '+name),name))
   }
+  await page.eval(()=>document.querySelector('button[aria-label="Configurações"]').click())
+  await waitFor(page,()=>[...document.querySelectorAll('label')].some(el=>el.textContent.startsWith('Agente padrão')))
+  await page.eval(()=>{const el=[...document.querySelectorAll('label')].find(el=>el.textContent.startsWith('Agente padrão')).querySelector('select');el.value='opencode';el.dispatchEvent(new Event('change',{bubbles:true}))})
+  await page.reload()
+  await waitFor(page,()=>document.querySelector('button[aria-label^="Atividades"]'))
+  await page.eval(()=>document.querySelector('button[aria-label^="Atividades"]').click())
+  await waitFor(page,()=>document.querySelector('button[aria-label="Nova aba"]'))
+  await newTab(page,'Nova sessão')
+  await waitFor(page,()=>document.querySelector('[aria-label="Agente da conversa"]')?.value==='opencode')
 })
 
 test('AGENT-03 indisponibilidade e falta de login preservam o prompt',async t=>{
+  const page=await desktop(t,'offline')
+  async function unavailable(provider,expected,text){
+    await waitFor(page,()=>document.querySelector('[aria-label="Agente da conversa"]'))
+    await page.eval(provider=>{const el=document.querySelector('[aria-label="Agente da conversa"]');el.value=provider;el.dispatchEvent(new Event('change',{bubbles:true}))},provider)
+    await waitFor(page,provider=>document.querySelector('[aria-label="Agente da conversa"]')?.value===provider,provider)
+    await message(page,text)
+    await waitFor(page,expected=>document.querySelector('.conversation-body').textContent.includes(expected),expected)
+    assert.ok(await page.eval(text=>document.querySelector('.conversation-body').textContent.includes(text)||document.querySelector('#chat-message').value===text,text))
+  }
+  await unavailable('copilot','GitHub Copilot precisa de login','texto para tentar novamente')
+  await newTab(page,'Nova sessão')
+  await waitFor(page,()=>document.querySelector('.workspace-tab[data-selected=true] [role=tab]')?.textContent==='Sessão 2')
+  await unavailable('codex','Codex indisponível','segundo prompt preservado')
+})
+
+const providerSelect='[aria-label="Trocar agente"]',reviewText='[aria-label="Texto da passagem"]'
+async function handoffPage(t){
   const page=await desktop(t)
   await waitFor(page,()=>document.querySelector('#chat-message'))
-  await page.sends({error:'GitHub Copilot precisa de login'})
-  await message(page,'texto para tentar novamente')
-  await waitFor(page,()=>document.querySelector('.conversation-body').textContent.includes('GitHub Copilot precisa de login'))
-  assert.ok(await page.eval(()=>document.querySelector('.conversation-body').textContent.includes('texto para tentar novamente')||document.querySelector('#chat-message').value==='texto para tentar novamente'))
+  await message(page,'AUTOR claude')
+  await waitFor(page,()=>document.querySelector('.assistant-author'))
+  return page
+}
+async function preview(page,name){
+  await waitFor(page,sel=>document.querySelector(sel)&&!document.querySelector(sel).disabled,providerSelect)
+  await page.eval((sel,name)=>{const el=document.querySelector(sel);el.value=name;el.dispatchEvent(new Event('change',{bubbles:true}))},providerSelect,name)
+  await waitFor(page,sel=>document.querySelector(sel),reviewText)
+}
+async function revise(page,text){
+  await page.eval(sel=>document.querySelector(sel).select(),reviewText)
+  await page.type(text)
+}
+async function dialogAction(page,label){
+  await page.eval(label=>[...document.querySelectorAll('dialog button')].find(b=>b.textContent===label).click(),label)
+}
+async function confirm(page,name,text){
+  await preview(page,name);await revise(page,text);await dialogAction(page,'Confirmar troca')
+  await waitFor(page,(sel,name)=>document.querySelector(sel)?.value===name&&!document.querySelector('dialog'),providerSelect,name)
+}
+async function transport(page){
+  return (await readFile(join(page.dir,'agent-transport.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(line))
+}
+
+test('SESSION-01 troca mantém aba atividade sessão e histórico após reabrir',async t=>{
+  const page=await handoffPage(t)
+  const tabs=()=>document.querySelector('.workspace-tab[data-selected=true] [role=tab]').textContent
+  const original=await page.eval(tabs)
+  await confirm(page,'codex','instrução revisada')
+  await page.reload()
+  await waitFor(page,()=>document.querySelector('[aria-label="Trocar agente"]')?.value==='codex')
+  assert.equal(await page.eval(tabs),original)
+  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.assistant-author')].map(el=>el.dataset.provider)),['claude','codex'])
+  assert.deepEqual((await transport(page)).filter(r=>r.agent==='codex'&&r.action==='send').map(r=>r.text),['instrução revisada'])
+})
+test('SESSION-02 prévia editável mostra origem destino objetivo decisões arquivos resultados e pendências',async t=>{
+  const page=await handoffPage(t)
+  await preview(page,'codex')
+  assert.ok(await page.eval(()=>document.querySelector('dialog').textContent.includes('Claude Code → Codex')))
+  const value=await page.eval(sel=>document.querySelector(sel).value,reviewText)
+  for(const word of ['Objetivo','Decisões','Arquivos','Resultados','Pendências'])assert.ok(value.includes(word),word)
+  await revise(page,'nova redação')
+  assert.equal(await page.eval(sel=>document.querySelector(sel).value,reviewText),'nova redação')
+})
+test('SESSION-03 origem indisponível permite passagem manual ou mensagens selecionadas',async t=>{
+  const page=await handoffPage(t)
+  await writeFile(join(page.dir,'sem-resumo'),'')
+  await preview(page,'opencode')
+  assert.equal(await page.eval(sel=>document.querySelector(sel).value,reviewText),'')
+  await page.eval(()=>document.querySelector('dialog input[type=checkbox]').click())
+  assert.equal(await page.eval(sel=>document.querySelector(sel).value,reviewText),'AUTOR claude')
+  await revise(page,'somente o que revisei')
+  await dialogAction(page,'Confirmar troca')
+  await waitFor(page,()=>!document.querySelector('dialog'))
+  assert.deepEqual((await transport(page)).filter(r=>r.agent==='opencode'&&r.action==='send').map(r=>r.text),['somente o que revisei'])
+})
+test('SESSION-05 cancelamento preserva agente e envia zero mensagens ao destino',async t=>{
+  const page=await handoffPage(t)
+  await preview(page,'copilot');await dialogAction(page,'Cancelar')
+  await waitFor(page,()=>!document.querySelector('dialog'))
+  assert.equal(await page.eval(sel=>document.querySelector(sel).value,providerSelect),'claude')
+  assert.equal((await transport(page)).filter(r=>r.agent==='copilot').length,0)
+})
+test('SESSION-06 retorno retoma a conversa nativa com prévia somente das novidades',async t=>{
+  const page=await handoffPage(t)
+  await confirm(page,'codex','novidades da passagem')
+  await preview(page,'claude')
+  assert.ok(await page.eval(()=>document.querySelector('dialog').textContent.includes('Retomar conversa existente')))
+  const log=await transport(page),source=log.find(r=>r.agent==='claude'&&r.action==='open')
+  const summary=log.filter(r=>r.action==='summary').at(-1)
+  assert.equal(summary.agent,'codex')
+  assert.ok(summary.text.includes('novidades da passagem'))
+  assert.ok(!summary.text.includes('AUTOR claude'))
+  await revise(page,'retornar');await dialogAction(page,'Confirmar troca')
+  await waitFor(page,()=>!document.querySelector('dialog'))
+  const resumed=(await transport(page)).filter(r=>r.agent==='claude'&&r.action==='open').at(-1)
+  assert.equal(resumed.resume,source.thread)
+})
+test('SESSION-07 falha de retomada exige nova prévia antes de abrir conversa',async t=>{
+  const page=await handoffPage(t)
+  await confirm(page,'codex','passagem original')
+  await writeFile(join(page.dir,'falha-retomada'),'')
+  await preview(page,'claude');await dialogAction(page,'Confirmar troca')
+  await waitFor(page,()=>[...document.querySelectorAll('dialog button')].some(b=>b.textContent==='Revisar nova conversa'))
+  assert.equal((await transport(page)).filter(r=>r.agent==='claude'&&r.action==='send').length,1)
+  await dialogAction(page,'Revisar nova conversa')
+  await waitFor(page,()=>document.querySelector('dialog')?.textContent.includes('Abrir nova conversa'))
+  await revise(page,'nova referência autorizada');await dialogAction(page,'Confirmar troca')
+  await waitFor(page,()=>!document.querySelector('dialog'))
+  const log=await transport(page)
+  assert.equal(log.filter(r=>r.agent==='claude'&&r.action==='open').at(-1).resume,null)
+  assert.deepEqual(log.filter(r=>r.agent==='claude'&&r.action==='send').map(r=>r.text),['AUTOR claude','nova referência autorizada'])
+})
+test('SESSION-08 turno e ferramenta pendentes impedem troca até resolução',async t=>{
+  const page=await handoffPage(t)
+  await message(page,'AGUARDAR TURNO')
+  await waitFor(page,sel=>document.querySelector(sel).disabled,providerSelect)
+  await waitFor(page,sel=>!document.querySelector(sel).disabled,providerSelect)
+  await message(page,'AGUARDAR FERRAMENTA')
+  await waitFor(page,()=>document.querySelector('.conversation-body').textContent.includes('solicitação pendente'))
+  assert.equal(await page.eval(sel=>document.querySelector(sel).disabled,providerSelect),true)
+  await page.eval(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Permitir').click())
+  await waitFor(page,sel=>!document.querySelector(sel).disabled,providerSelect)
+  await preview(page,'copilot')
 })
