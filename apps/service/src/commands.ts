@@ -24,7 +24,7 @@ import { createWorkspace, renameWorkspace, listWorkspaces } from './workspaces/c
 
 import { selectActivity, readNavigation } from './sessions/restore'
 
-import { addProjects, retryPreparation, listWorkspaceProjects } from './worktrees/prepare'
+import { addProjects, reorderProjects, retryPreparation, listWorkspaceProjects } from './worktrees/prepare'
 
 import { forwardGuidance } from './delegations/questions'
 import { startAssignment } from './delegations/assign'
@@ -129,6 +129,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'worktree.retry':
     case 'worktree.useLocal': return retryPreparation(store,request)
     case 'workspace.projects': return listWorkspaceProjects(store,request)
+    case 'workspace.reorderProjects': return reorderProjects(store,request)
     case 'workspace.addProjects': return addProjects(store,request)
     case 'memory.read': return memoryState(store,request.target.workspaceId ?? '')
     case 'memory.generate': return generateMemory(chatsFor(store),request)

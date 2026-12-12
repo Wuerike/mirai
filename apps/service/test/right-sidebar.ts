@@ -914,3 +914,18 @@ test('ícone do arquivo pelo tipo', () => {
 test('nome da cópia de uma pasta mantém o ponto', () => {
   assert.equal(copyName('pasta.v1', () => false, true), 'pasta.v1 copy')
 })
+
+test('ordem de inclusão antiga, reordenação isolada e inclusão posterior',async t=>{
+  const f=await fixture(t)
+  const a=f.checkout().target.projectId!, b=f.checkout().target.projectId!
+  const other=(await f.call('workspace.create',env,{title:'Outra',selection:[]})).target as Target
+  for(const id of [a,b])f.store.sql.prepare('INSERT INTO inclusions(workspace_id,project_id,reference,state) VALUES(?,?,?,?)').run(other.workspaceId!,id,'main','Pronta')
+  const order=async(target:Target)=>((await f.call('workspace.projects',target)).projects as {projectId:string}[]).map(p=>p.projectId)
+  assert.deepEqual(await order(f.scope),[a,b])
+  await f.call('workspace.reorderProjects',f.scope,{projectIds:[b,a]})
+  assert.deepEqual(await order(other),[a,b])
+  const c=f.checkout().target.projectId!
+  assert.deepEqual(await order(f.scope),[b,a,c])
+  await assert.rejects(f.call('workspace.reorderProjects',f.scope,{projectIds:[a,b,b]}))
+  assert.deepEqual(await order(f.scope),[b,a,c])
+})

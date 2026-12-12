@@ -14,6 +14,10 @@ export function initWorktrees(store:Store) {
     id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT NOT NULL,
     UNIQUE(workspace_id,project_id), FOREIGN KEY(workspace_id,project_id) REFERENCES inclusions
   );
+    CREATE TABLE IF NOT EXISTS project_positions (
+      workspace_id TEXT NOT NULL,project_id TEXT NOT NULL,position INTEGER NOT NULL,
+      PRIMARY KEY(workspace_id,project_id), FOREIGN KEY(workspace_id,project_id) REFERENCES inclusions ON DELETE CASCADE
+    );
     CREATE TABLE IF NOT EXISTS worktree_copies (
       worktree_id TEXT NOT NULL REFERENCES worktrees(id),entry TEXT NOT NULL, PRIMARY KEY(worktree_id,entry)
     )`)
@@ -129,7 +133,8 @@ export function listWorkspaceProjects(store:Store,req:Command) {
   const projects = store.sql.prepare(`SELECT i.project_id AS projectId,w.id AS worktreeId,p.name,i.reference,i.state,
     w.path,w.branch,w.commit_id AS "commit",w.local_commit AS localCommit,w.error
     FROM inclusions i JOIN projects p ON p.id=i.project_id LEFT JOIN worktrees w USING(workspace_id,project_id)
-    WHERE i.workspace_id=? ORDER BY i.rowid`).all(workspace)
+    LEFT JOIN project_positions o USING(workspace_id,project_id)
+    WHERE i.workspace_id=? ORDER BY o.position IS NULL,o.position,i.rowid`).all(workspace)
   return {projects}
 }
 
@@ -143,4 +148,20 @@ export function addProjects(store:Store,req:Command) {
   })
   startPending(store,workspace,req.operationId)
   return result
+}
+
+export function reorderProjects(store: Store, req: Command) {
+  const workspace = textField(req.target.workspaceId, 'Atividade')
+  return store.once(req, () => {
+    if (archived(store, workspace)) throw Error('Atividade arquivada')
+    const ids = req.payload.projectIds
+    const current = new Set(listWorkspaceProjects(store, req).projects.map(row => row.projectId))
+    if (!Array.isArray(ids) || ids.length !== current.size || !ids.every(id => current.delete(id)))
+      throw Error('Os projetos da atividade mudaram. Atualize a lista.')
+    const save = store.sql.prepare(`INSERT INTO project_positions VALUES(?,?,?)
+      ON CONFLICT(workspace_id,project_id) DO UPDATE SET position=excluded.position`)
+    for (const [position,id] of ids.entries()) save.run(workspace, id, position)
+    store.append(req, 'worktree.reordered', {})
+    return {projectIds: ids}
+  })
 }

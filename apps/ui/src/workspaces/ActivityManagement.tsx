@@ -5,7 +5,7 @@ import { ProjectPicker, useCatalog, type Selection } from '../projects/Catalog'
 import { useWorkspaceProjects, type WorkspaceProject } from '../worktrees/ProjectRow'
 import { Page } from '../ui/Page'
 import { Icon } from '../Icon'
-import { errorText } from '../ui/useAction'
+import { errorText, useAction } from '../ui/useAction'
 import { DirectoryAccess } from './DirectoryAccess'
 import type { Activity } from './WorkspaceForm'
 
@@ -36,20 +36,31 @@ function ManageProjects({activity,revision}:{activity:Activity;revision:number})
   const {target}=activity
   const {projects,error}=useWorkspaceProjects(target,revision)
   const [selectedId,select]=useState('')
+  const ordering=useAction()
+  function move(index:number, step:number) {
+    if (!projects) return
+    const projectIds=projects.map(p=>p.projectId)
+    projectIds.splice(index+step,0,...projectIds.splice(index,1))
+    void ordering.run(()=>window.mirai!.command(command('workspace.reorderProjects',target,{projectIds})))
+  }
   if (error) return <p role="alert">{error}</p>
   if (!projects) return <p role="status">Carregando projetos…</p>
   return <section className="page-section" aria-labelledby="manage-projects"><h2 id="manage-projects">Projetos da atividade</h2>
-    {projects.length ? <ul className="managed-projects">{projects.map(project=>{
+    {projects.length ? <ul className="managed-projects">{projects.map((project,index)=>{
       const removing=!activity.archived && selectedId===project.worktreeId
       return <li key={project.projectId}>
         <div className="managed-project"><span><strong>{project.name}</strong> <code>{project.reference}</code></span>
-          {!activity.archived && <button type="button" className="ghost-button" aria-label={`Remover projeto ${project.name}`} aria-expanded={removing}
-            onClick={()=>select(removing ? '' : project.worktreeId)}>{removing ? 'Cancelar' : 'Remover'}</button>}</div>
+          {!activity.archived && <span className="actions">
+            <button type="button" disabled={ordering.busy || index===0} aria-label={`Subir ${project.name}`} onClick={()=>move(index,-1)}>↑</button>
+            <button type="button" disabled={ordering.busy || index===projects.length-1} aria-label={`Descer ${project.name}`} onClick={()=>move(index,1)}>↓</button>
+            <button type="button" className="ghost-button" aria-label={`Remover projeto ${project.name}`} aria-expanded={removing}
+            onClick={()=>select(removing ? '' : project.worktreeId)}>{removing ? 'Cancelar' : 'Remover'}</button></span>}</div>
         {!activity.archived && project.state==='Pronta' && <DirectoryAccess {...target} projectId={project.projectId} worktreeId={project.worktreeId}/>}
         {removing && <div className="managed-project-removal"><code className="path">{project.path ?? 'Sem checkout em disco'}</code>
           <Cleanup key={project.worktreeId} target={{...target,projectId:project.projectId,worktreeId:project.worktreeId}}/></div>}
       </li>
     })}</ul> : <p className="field-hint">Nenhum projeto nesta atividade.</p>}
+    {ordering.error && <p role="alert">{ordering.error}</p>}
     {!activity.archived && <AddProjects target={target} projects={projects}/>}
   </section>
 }

@@ -1,3 +1,4 @@
+import './git-explorer.mjs'
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { platform, tmpdir } from 'node:os'
