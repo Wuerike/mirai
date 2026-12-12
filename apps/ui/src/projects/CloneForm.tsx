@@ -1,3 +1,4 @@
+import { t } from '../settings/text'
 import {useState} from 'react'
 import {invoke} from './request'
 import {Icon} from '../Icon'
@@ -56,17 +57,17 @@ export function CloneForm({environmentId,registered,onSaved}:{environmentId:stri
     try { await onSaved(remaining.length ? [] : saved) } finally { setBusy(false) }
   }
   return <form className="clone-form" onSubmit={save}>
-    <button type="button" className="folder-trigger" disabled={busy} onClick={()=>void pick()}><Icon name="folder"/>Escolher pastas</button>
+    <button type="button" className="folder-trigger" disabled={busy} onClick={()=>void pick()}><Icon name="folder"/>{t("Escolher pastas")}</button>
     {entries.map(entry=><div key={entry.path} className="clone-entry">
       <div><strong>{entry.name}</strong><code>{entry.path}</code></div>
       {entry.error ? <p role="alert">{entry.error}</p> :
-        <select aria-label={'Referência de '+entry.name} title={entry.reference} required value={entry.reference} disabled={busy} onChange={e=>update(entry.path,{reference:e.target.value})}>
-          <option value="">{entry.branches.length ? 'Selecionar branch' : 'Nenhuma branch disponível'}</option>
+        <select aria-label={t("Referência de ")+entry.name} title={entry.reference} required value={entry.reference} disabled={busy} onChange={e=>update(entry.path,{reference:e.target.value})}>
+          <option value="">{entry.branches.length ? t("Selecionar branch") : t("Nenhuma branch disponível")}</option>
           {entry.branches.map(branch=><option key={branch} value={branch} title={branch}>{clip(branch)}</option>)}</select>}
-      <button type="button" className="ghost-button" disabled={busy} onClick={()=>setEntries(current=>current.filter(item=>item.path!==entry.path))}>Remover</button>
+      <button type="button" className="ghost-button" disabled={busy} onClick={()=>setEntries(current=>current.filter(item=>item.path!==entry.path))}>{t("Remover")}</button>
     </div>)}
     {entries.length>0 && <button type="submit" className="primary" disabled={busy || !valid.length || valid.some(entry=>!entry.reference)}>
-      {valid.length>1 ? 'Salvar projetos' : 'Salvar projeto'}</button>}
+      {valid.length>1 ? t("Salvar projetos") : t("Salvar projeto")}</button>}
     {error && <p role="alert">{error}</p>}
   </form>
 }

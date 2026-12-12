@@ -1,16 +1,18 @@
 import { appError } from "@mirai/contracts"
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, session, shell, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, session, shell, type IpcMainInvokeEvent } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseClipboardFiles } from './clipboardFiles'
 import { desktopEnvironments } from './environments'
 import { assertSender, Gateway, windowOptions } from './gateway'
+import { desktopLocale } from './menu'
 import { pickFolders } from './folders'
 
 const ui = join(__dirname, '../ui/index.html')
 const origin = pathToFileURL(ui).href
 const sandbox = pathToFileURL(join(__dirname, '../ui/sandbox.html')).href
 const windows = new Map<number, Map<string, () => void>>()
+let language:ReturnType<typeof desktopLocale>
 let quitting = false
 app.on('before-quit', () => { quitting = true })
 
@@ -21,7 +23,7 @@ function verified(event: IpcMainInvokeEvent) {
   return subscriptions
 }
 function openWindow() {
-  const window = new BrowserWindow(windowOptions(join(__dirname, 'preload.cjs')))
+  const window = new BrowserWindow(windowOptions(join(__dirname, 'preload.cjs'), language.value))
   // No menu bar; the menu stays behind it for its shortcuts (zoom, reload, developer tools).
   window.setMenuBarVisibility(false)
   const contents = window.webContents
@@ -37,7 +39,7 @@ function openWindow() {
       else window.close()
     }).catch(error=>{
       quitting=false
-      dialog.showErrorBox('Não foi possível guardar o rascunho',String(error))
+      dialog.showErrorBox(language.value==='en'?'Could not save the draft':'Não foi possível guardar o rascunho',String(error))
     }).finally(()=>{flushing=false})
   })
   const id = contents.id
@@ -61,9 +63,7 @@ function openWindow() {
 }
 
 app.whenReady().then(async () => {
-  // Electron's default menu, less "Fechar janela": Ctrl+W reaches the page, which closes the selected tab.
-  Menu.setApplicationMenu(Menu.buildFromTemplate([{role:'fileMenu'},{role:'editMenu'},{role:'viewMenu'},
-    {label:'Window',submenu:[{role:'minimize'},{role:'zoom'}]}]))
+  language=desktopLocale(app.getPath('userData'))
   // Mirai's pages are files and talk to the service over IPC: no frame reaches the network, and frames get no permission.
   session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
     (details, respond) => respond({ cancel: details.webContentsId !== undefined }))
@@ -76,14 +76,16 @@ app.whenReady().then(async () => {
   const gateway = new Gateway(desktopEnvironments({userData:app.getPath('userData'),program,runtime,
     confirmRestart:async ()=>{
       const {response}=await dialog.showMessageBox({
-        type:'question',title:'Atualização do Mirai',message:'Reiniciar o serviço para aplicar a atualização?',
-        detail:'Terminais e turnos de agentes em execução neste ambiente podem ser interrompidos. As atividades e conversas salvas serão preservadas.',
-        buttons:['Agora não','Reiniciar serviço'],defaultId:0,cancelId:0,
+        type:'question',title:language.value==='en'?'Mirai update':'Atualização do Mirai',
+        message:language.value==='en'?'Restart the service to apply the update?':'Reiniciar o serviço para aplicar a atualização?',
+        detail:language.value==='en'?'Running terminals and agent turns in this environment may be interrupted. Saved activities and conversations will be preserved.':'Terminais e turnos de agentes em execução neste ambiente podem ser interrompidos. As atividades e conversas salvas serão preservadas.',
+        buttons:language.value==='en'?['Not now','Restart service']:['Agora não','Reiniciar serviço'],defaultId:0,cancelId:0,
       })
       return response===1
     }}))
   ipcMain.handle('mirai:command', (event, request) => { verified(event); return gateway.commandResult(request) })
-  ipcMain.handle('mirai:pickFolders', event => { verified(event); return pickFolders() })
+  ipcMain.handle('mirai:setLocale',(event,value)=>{ verified(event);language.set(value) })
+  ipcMain.handle('mirai:pickFolders', event => { verified(event); return pickFolders(undefined,language.value) })
   ipcMain.handle('mirai:clipboardFiles', async event => {
     verified(event)
     // PLATFORM(linux): GNOME's file manager puts `x-special/gnome-copied-files`; KDE and others put `text/uri-list`.

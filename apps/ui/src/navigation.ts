@@ -22,7 +22,7 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
     const key = sessionKey(event.target)
     if (event.kind === 'session.opened') {
       const previous = sessions.get(key)
-      sessions.set(key, { key,provider:isProviderName(event.payload.provider)?event.payload.provider:previous?.provider??'claude', target: event.target, title: String(event.payload.title ?? event.target.sessionId), titleSuggestion:previous?.titleSuggestion,
+      sessions.set(key, { key,provider:isProviderName(event.payload.provider)?event.payload.provider:previous?.provider??'claude', target: event.target, title: event.payload.role==='independent' && /^Sessão \d+$/.test(String(event.payload.title)) && language==='en' ? String(event.payload.title).replace(/^Sessão /,'Session ') : String(event.payload.title ?? event.target.sessionId), titleSuggestion:previous?.titleSuggestion,
         accessMode:sessionAccessMode(event.payload.accessMode,event.payload.role==='additional'?'workspace-write':'read-only'),
         cwd: String(event.payload.cwd ?? ''), role: event.payload.role==='principal'?'independent':String(event.payload.role ?? 'additional'), events: previous?.events ?? [],
         queue: previous?.queue ?? { items: [], paused: false }, pendingRequests: previous?.pendingRequests ?? [], running: previous?.running ?? false, tasks: [],

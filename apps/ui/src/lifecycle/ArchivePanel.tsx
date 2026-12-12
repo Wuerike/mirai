@@ -1,3 +1,4 @@
+import { t } from '../settings/text'
 import { locale } from '../settings/locale'
 import { appError,formatMessage,type Message } from "@mirai/contracts"
 import { SessionDefaultsContext } from '../sessions/defaults'
@@ -9,6 +10,12 @@ import { moment } from '../ui/format'
 import { errorText } from '../ui/useAction'
 
 type Item={id:string;projectId:string;name:string;path:string|null;reason:string|null;lastAutomaticReason:string|null}
+// These fields are generated exclusively by the service's cleanup inspection.
+const cleanupReasons = ["Memória aguardando revisão ou dispensa", "Preparação em andamento", "Tarefa em uso: ", "Sessão em uso: ", "Terminal em uso", "Arquivo em uso: ", "Não foi possível identificar o checkout", "O caminho não pertence à atividade", "A identidade ou a branch da worktree mudou", "Worktree bloqueada pelo Git", "Arquivo fora da verificação do Git: ", "Trabalho local: ", "Não foi possível inspecionar o checkout", "Falha ao remover pelo Git: "] as const
+function cleanupReason(value:string) {
+  const key=cleanupReasons.find(reason=>reason.endsWith(': ') ? value.startsWith(reason) : value===reason)
+  return key ? t(key)+value.slice(key.length) : value
+}
 export function Cleanup({target}:{target:Target}) {
   const [items,setItems]=useState<Item[]>()
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[feedback,setFeedback]=useState('')
@@ -24,24 +31,24 @@ export function Cleanup({target}:{target:Target}) {
         const ids=items.filter(row=>!row.reason).map(row=>row.id)
         const result=await window.mirai!.command(command(individual?'worktree.remove':'cleanup.confirm',target,{confirmed:true,worktreeIds:ids}))
         const outcomes=result.items as {id:string;state:string;reason:string|null}[]
-        const kept=outcomes.filter(r=>r.reason).map(r=>items.find(i=>i.id===r.id)?.name+' · '+r.reason)
-        setFeedback(['Worktrees removidas: '+outcomes.filter(r=>r.state==='done').length,...kept].join('\n'))
+        const kept=outcomes.filter(r=>r.reason).map(r=>items.find(i=>i.id===r.id)?.name+' · '+cleanupReason(r.reason!))
+        setFeedback([t("Worktrees removidas: ")+outcomes.filter(r=>r.state==='done').length,...kept].join('\n'))
         setItems(undefined)
       } else await preview()
     } catch(err) {setError(errorText(err))} finally {setBusy(false)}
   }
-  return <section className="stack" aria-label="Limpeza de worktrees">
-    <div className="actions"><button type="button" disabled={busy} onClick={()=>void act(false)}>{individual?'Verificar remoção':'Ver prévia da limpeza'}</button></div>
+  return <section className="stack" aria-label={t("Limpeza de worktrees")}>
+    <div className="actions"><button type="button" disabled={busy} onClick={()=>void act(false)}>{individual?t("Verificar remoção"):t("Ver prévia da limpeza")}</button></div>
     {items && <>
-      <h3>Prévia da remoção</h3>
+      <h3>{t("Prévia da remoção")}</h3>
       {items.length ? <ul className="item-list">{items.map(row=><li key={row.id}>
-        <span className="item-head"><strong>{row.name}</strong><span className={row.reason ? 'tag warn' : 'tag'}>{row.reason ? 'Preservada' : 'Será removida'}</span></span>
-        <code className="path">{row.path ?? 'Sem checkout em disco'}</code>
-        {row.reason && <span className="field-hint">{row.reason}</span>}
-        {row.lastAutomaticReason && <span className="field-hint">Última limpeza automática: {row.lastAutomaticReason}</span>}
-      </li>)}</ul> : <p>Nenhuma worktree para recolher.</p>}
+        <span className="item-head"><strong>{row.name}</strong><span className={row.reason ? 'tag warn' : 'tag'}>{row.reason ? t("Preservada") : t("Será removida")}</span></span>
+        <code className="path">{row.path ?? t("Sem checkout em disco")}</code>
+        {row.reason && <span className="field-hint">{cleanupReason(row.reason)}</span>}
+        {row.lastAutomaticReason && <span className="field-hint">{t("Última limpeza automática:")} {cleanupReason(row.lastAutomaticReason)}</span>}
+      </li>)}</ul> : <p>{t("Nenhuma worktree para recolher.")}</p>}
       {items.some(row=>!row.reason) && <div className="actions"><button type="button" className="danger" disabled={busy} onClick={()=>void act(true)}>
-        {individual?'Confirmar remoção':'Confirmar limpeza'}</button></div>}
+        {individual?t("Confirmar remoção"):t("Confirmar limpeza")}</button></div>}
     </>}
     {feedback && <p className="pre-line" role="status">{feedback}</p>}
     {error && <p role="alert">{error}</p>}
@@ -120,56 +127,56 @@ export function ActivityArchive({activity,revision}:{activity:Activity;revision:
     catch(err){setError(errorText(err))}finally{setBusy(false)}
   }
   const state=memory?.state
-  const issueLabels:Record<string,string>={unchecked:'Arquivo fora da verificação do Git',file:'Arquivo aberto',draft:'Rascunho',change:'Alteração local',
-    branch:'Branch com commits não integrados',terminal:'Será encerrado',inspection:'Verificação indisponível'}
+  const issueLabels:Record<string,string>={unchecked:t("Arquivo fora da verificação do Git"),file:t("Arquivo aberto"),draft:t("Rascunho"),change:t("Alteração local"),
+    branch:t("Branch com commits não integrados"),terminal:t("Será encerrado"),inspection:t("Verificação indisponível")}
   return <div className="stack archive-panel">
-    {!activity.archived && <label className="narrow-field">Excluir após (dias)<input type="number" inputMode="numeric" min={1} step={1} required disabled={!!pending}
+    {!activity.archived && <label className="narrow-field">{t("Excluir após (dias)")}<input type="number" inputMode="numeric" min={1} step={1} required disabled={!!pending}
       value={retention} onChange={event=>setRetention(event.target.value)}/></label>}
-    {pending && <section className="notice warn" aria-label="Pendências do arquivamento"><h3 className="notice-title">Confirmar arquivamento</h3>
+    {pending && <section className="notice warn" aria-label={t("Pendências do arquivamento")}><h3 className="notice-title">{t("Confirmar arquivamento")}</h3>
       <ul className="item-list">{pending.issues.map(issue=><li key={JSON.stringify(issue)}><span className="item-head"><strong>{issue.name}</strong>
         <span className="tag warn">{issueLabels[issue.kind] ?? issue.kind}</span></span></li>)}</ul>
-      <div className="actions"><button type="button" className="primary" disabled={busy} onClick={()=>void decide(pending.action,pending.token)}>Confirmar arquivamento</button>
-        <button type="button" className="ghost-button" onClick={()=>setPending(undefined)}>Cancelar</button></div></section>}
-    {activity.archived && <section className="stack" aria-label="Ações da atividade arquivada">
-      {activity.expiresAt && <p>Exclusão agendada para <time dateTime={new Date(activity.expiresAt).toISOString()}>{moment(activity.expiresAt)}</time>.</p>}
+      <div className="actions"><button type="button" className="primary" disabled={busy} onClick={()=>void decide(pending.action,pending.token)}>{t("Confirmar arquivamento")}</button>
+        <button type="button" className="ghost-button" onClick={()=>setPending(undefined)}>{t("Cancelar")}</button></div></section>}
+    {activity.archived && <section className="stack" aria-label={t("Ações da atividade arquivada")}>
+      {activity.expiresAt && <p>{t("Exclusão agendada para")} <time dateTime={new Date(activity.expiresAt).toISOString()}>{moment(activity.expiresAt)}</time>.</p>}
       <div className="actions">
-        <button type="button" className="primary" disabled={busy || !generation} onClick={()=>void decide('workspace.restore')}>Desarquivar</button>
-        <button type="button" className="danger" disabled={busy || !generation} onClick={()=>setDeleting(true)}>Excluir agora</button>
+        <button type="button" className="primary" disabled={busy || !generation} onClick={()=>void decide('workspace.restore')}>{t("Desarquivar")}</button>
+        <button type="button" className="danger" disabled={busy || !generation} onClick={()=>setDeleting(true)}>{t("Excluir agora")}</button>
       </div></section>}
-    {deleting && <ConfirmDialog title={`Excluir ${activity.title}?`} confirm="Excluir atividade" tone="danger" busy={busy}
+    {deleting && <ConfirmDialog title={t("Excluir {0}?", activity.title)} confirm={t("Excluir atividade")} tone="danger" busy={busy}
       onClose={()=>setDeleting(false)} onConfirm={()=>void decide('workspace.delete')}>
-      <p>A atividade é excluída agora, sem esperar o prazo agendado. Não dá para desfazer.</p>
+      <p>{t("A atividade é excluída agora, sem esperar o prazo agendado. Não dá para desfazer.")}</p>
     </ConfirmDialog>}
-    {!pending && <section className="stack" aria-label="Memória da atividade">
-      {state==='none' && !activity.archived && <p>Ao arquivar, as conversas e os arquivos continuam disponíveis.</p>}
+    {!pending && <section className="stack" aria-label={t("Memória da atividade")}>
+      {state==='none' && !activity.archived && <p>{t("Ao arquivar, as conversas e os arquivos continuam disponíveis.")}</p>}
       {(state==='none' || state==='failed') && <>
-        <p className="field-hint">A memória usa todas as conversas desta atividade, inclusive as anteriores aos resets.</p>
+        <p className="field-hint">{t("A memória usa todas as conversas desta atividade, inclusive as anteriores aos resets.")}</p>
         {memory?.error && <p role="alert">{memory.issue ? formatMessage(memory.issue,locale()) : memory.error}</p>}
         <div className="actions">
-          <button type="button" className="primary" disabled={busy} onClick={()=>void decide('memory.generate')}>Autorizar e gerar memória</button>
-          <button type="button" disabled={busy} onClick={()=>void decide('memory.dismiss')}>Arquivar sem memória</button>
+          <button type="button" className="primary" disabled={busy} onClick={()=>void decide('memory.generate')}>{t("Autorizar e gerar memória")}</button>
+          <button type="button" disabled={busy} onClick={()=>void decide('memory.dismiss')}>{t("Arquivar sem memória")}</button>
         </div>
       </>}
-      {state==='generating' && <p role="status">Gerando rascunho…</p>}
+      {state==='generating' && <p role="status">{t("Gerando rascunho…")}</p>}
       {state==='review' && <>
-        <label>Rascunho da memória<textarea rows={8} value={text} onChange={e=>setText(e.target.value)}/></label>
+        <label>{t("Rascunho da memória")}<textarea rows={8} value={text} onChange={e=>setText(e.target.value)}/></label>
         <div className="actions">
-          <button type="button" className="primary" disabled={busy || !text.trim()} onClick={()=>void decide('memory.approve')}>Aprovar memória</button>
-          <button type="button" className="ghost-button" disabled={busy} onClick={()=>void decide('memory.dismiss')}>Descartar rascunho</button>
+          <button type="button" className="primary" disabled={busy || !text.trim()} onClick={()=>void decide('memory.approve')}>{t("Aprovar memória")}</button>
+          <button type="button" className="ghost-button" disabled={busy} onClick={()=>void decide('memory.dismiss')}>{t("Descartar rascunho")}</button>
         </div>
       </>}
-      {state==='approved' && <><h3>Memória aprovada</h3><p className="pre-line">{memory?.approved}</p></>}
-      {state==='dismissed' && activity.archived && <p>Arquivada sem memória.</p>}
+      {state==='approved' && <><h3>{t("Memória aprovada")}</h3><p className="pre-line">{memory?.approved}</p></>}
+      {state==='dismissed' && activity.archived && <p>{t("Arquivada sem memória.")}</p>}
       {!activity.archived && (state==='approved' || state==='dismissed') && <div className="actions">
-        <button type="button" className="primary" disabled={busy} onClick={()=>void decide('workspace.archive')}>Arquivar atividade</button></div>}
+        <button type="button" className="primary" disabled={busy} onClick={()=>void decide('workspace.archive')}>{t("Arquivar atividade")}</button></div>}
     </section>}
     {activity.archived && <Cleanup target={{workspaceId,environmentId}}/>}
-    <form onSubmit={policy}><fieldset className="stack"><legend>Limpeza automática neste ambiente</legend>
-      <label><input type="checkbox" checked={enabled} onChange={e=>{setEnabled(e.target.checked);setPolicySaved(false)}}/>Ativar limpeza por prazo</label>
-      {enabled && <label className="narrow-field">Dias após o arquivamento<input type="number" inputMode="numeric" min={1} step={1} required value={days}
+    <form onSubmit={policy}><fieldset className="stack"><legend>{t("Limpeza automática neste ambiente")}</legend>
+      <label><input type="checkbox" checked={enabled} onChange={e=>{setEnabled(e.target.checked);setPolicySaved(false)}}/>{t("Ativar limpeza por prazo")}</label>
+      {enabled && <label className="narrow-field">{t("Dias após o arquivamento")}<input type="number" inputMode="numeric" min={1} step={1} required value={days}
         onChange={e=>{setDays(e.target.value);setPolicySaved(false)}}/></label>}
-      <div className="actions"><button type="submit" disabled={busy}>Salvar prazo</button>
-        {policySaved && <span className="field-hint" role="status">Preferência salva.</span>}</div>
+      <div className="actions"><button type="submit" disabled={busy}>{t("Salvar prazo")}</button>
+        {policySaved && <span className="field-hint" role="status">{t("Preferência salva.")}</span>}</div>
     </fieldset></form>
     {error && <p role="alert">{error}</p>}
   </div>

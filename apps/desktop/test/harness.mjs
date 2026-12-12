@@ -37,28 +37,38 @@ export async function desktop(t,agents='scripted',{locale='pt-BR'}={}) {
   const service = fork('dist/desktop-test-service.mjs', [dir], { stdio, execArgv: [], env:{...process.env,MIRAI_DESKTOP_TEST_AGENTS:agents} })
   children.push(service)
   const { scope } = await ready(service)
-  const host = spawn(electron, ['dist/desktop-test-host.cjs', dir], { stdio, env:{...process.env,MIRAI_FIXTURE_LOCALE:locale ?? ''} })
-  children.push(host)
-  await ready(host)
+  let host
   let next = 0
   const pending = new Map()
-  host.on('message', ({ id, result, error }) => {
-    const job = pending.get(id)
-    if (error) job?.reject(Error(error))
-    else job?.resolve(result)
-    pending.delete(id)
-  })
-  host.once('exit', code => {
-    for (const job of pending.values()) job.reject(Error(`Electron exited: ${code}`))
-    pending.clear()
-  })
+  async function launch() {
+    host = spawn(electron, ['dist/desktop-test-host.cjs', dir], {stdio,env:{...process.env,MIRAI_FIXTURE_LOCALE:locale ?? ''}})
+    children.push(host)
+    await ready(host)
+    host.on('message', ({ id, result, error }) => {
+      const job = pending.get(id)
+      if (error) job?.reject(Error(error))
+      else job?.resolve(result)
+      pending.delete(id)
+    })
+    host.once('exit', code => {
+      for (const job of pending.values()) job.reject(Error(`Electron exited: ${code}`))
+      pending.clear()
+    })
+  }
+  await launch()
+  const restart = async () => {
+    const exited=once(host,'exit')
+    host.kill()
+    await exited
+    await launch()
+  }
   const rpc = (action, value) => new Promise((resolve, reject) => {
     const id = ++next
     pending.set(id, { resolve, reject })
     host.send({ id, action, value })
   })
   return {
-    scope, dir, evaluate: source => rpc('eval', source), eval: (fn, ...args) => rpc('eval', `(${fn.toString()})(...${JSON.stringify(args)})`),
+    scope, dir, restart, menu:()=>rpc('menu'), evaluate: source => rpc('eval', source), eval: (fn, ...args) => rpc('eval', `(${fn.toString()})(...${JSON.stringify(args)})`),
     wheel: (x,y,deltaX,deltaY) => rpc('pointer',{type:'mouseWheel',x,y,deltaX,deltaY}),
     clickAt: (x,y,count=1) => rpc('clickAt',{x,y,count}), selectAll: () => rpc('selectAll'),
     resize: size => rpc('resize',size), capture: path => rpc('capture', path), sends: options => rpc('sends', options), type: text => rpc('type', text), key: key => rpc('key', key), reload: () => rpc('reload'),

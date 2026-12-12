@@ -1,3 +1,4 @@
+import { t } from '../settings/text'
 import { useEffect, useRef, type ReactNode } from 'react'
 
 /** A modal dialog open while mounted; Esc or a click on the backdrop calls `onClose`. */
@@ -21,7 +22,7 @@ export function ConfirmDialog({title,children,confirm,tone='primary',busy,error,
     {children}
     {error && <p role="alert">{error}</p>}
     <div className="dialog-actions">
-      <button type="button" onClick={onClose}>Cancelar</button>
+      <button type="button" onClick={onClose}>{t("Cancelar")}</button>
       <button type="button" className={tone} disabled={busy} onClick={onConfirm}>{confirm}</button>
     </div>
   </Dialog>

@@ -1,12 +1,12 @@
-import { appError, errorFields, type Message } from "@mirai/contracts"
+import { appError, errorFields, type Locale, type Message } from "@mirai/contracts"
 import { command, type Data, parseCommand, parseEvent, type StreamUpdate } from '@mirai/contracts'
 import type { LineClient } from '../../service/src/client'
 
 export interface Environment { id: string; connect: () => Promise<LineClient> }
 
-export function windowOptions(preload: string) {
+export function windowOptions(preload: string, locale:Locale='en') {
   return { width: 1280, height: 840, minWidth: 700, minHeight: 480,
-    webPreferences: { preload, sandbox: true, contextIsolation: true, nodeIntegration: false } }
+    webPreferences: { preload, additionalArguments:['--mirai-locale='+locale], sandbox: true, contextIsolation: true, nodeIntegration: false } }
 }
 export function assertSender(frame: { url: string } | null, mainFrame: { url: string }, url: string) {
   if (!frame || frame !== mainFrame || frame.url.split('#')[0] !== url) throw appError('invalidIpcOrigin')

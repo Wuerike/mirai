@@ -1,6 +1,7 @@
-const { app, BrowserWindow, ipcMain } = require('electron')
+const { app, BrowserWindow, ipcMain, Menu } = require('electron')
 const { resolve, join } = require('node:path')
 const { writeFile } = require('node:fs/promises')
+const { desktopLocale } = require('../src/menu.ts')
 const { Gateway, windowOptions } = require('../src/gateway.ts')
 const { LineClient, discover } = require('../../service/src/client.ts')
 
@@ -8,9 +9,10 @@ async function start() {
   const dir = process.argv.at(-1)
   app.setPath('userData', join(dir, 'electron'))
   await app.whenReady()
-  const options = windowOptions(resolve('dist/desktop/preload.cjs'))
+  const language = desktopLocale(app.getPath('userData'),process.env.MIRAI_FIXTURE_LOCALE)
+  const options = windowOptions(resolve('dist/desktop/preload.cjs'),language.value)
   const window = new BrowserWindow({ ...options, show: false,
-    webPreferences: { ...options.webPreferences, additionalArguments:process.env.MIRAI_FIXTURE_LOCALE ? ['--mirai-locale='+process.env.MIRAI_FIXTURE_LOCALE] : [], backgroundThrottling: false, offscreen: true } })
+    webPreferences: { ...options.webPreferences, backgroundThrottling: false, offscreen: true } })
   window.webContents.setFrameRate(60)
   const api = new Gateway([{ id: 'test', connect: async () => {
     const socket = await discover(dir)
@@ -26,8 +28,9 @@ async function start() {
     }
     return api.commandResult(request)
   })
+  ipcMain.handle('mirai:setLocale',(_event,value)=>language.set(value))
   ipcMain.handle('mirai:subscribe', (_event, id, env, after) => {
-    streams.set(id, api.subscribe(env, after, update => window.webContents.send(`mirai:stream:${id}`, update)))
+    streams.set(id, api.subscribe(env, after, update => { if(!window.isDestroyed() && !window.webContents.isDestroyed())window.webContents.send(`mirai:stream:${id}`, update) }))
   })
   ipcMain.handle('mirai:unsubscribe', (_event, id) => { streams.get(id)?.(); streams.delete(id) })
   window.webContents.debugger.attach()
@@ -35,6 +38,7 @@ async function start() {
   process.on('message', async ({ id, action, value }) => {
     try {
       let result
+      if(action==='menu')result=Menu.getApplicationMenu().items.map(item=>({label:item.label,items:item.submenu.items.map(i=>i.label)}))
       if (action === 'eval') result = await window.webContents.executeJavaScript(value, true)
       if (action === 'resize') window.setContentSize(...value)
       if (action === 'sends') sends = value

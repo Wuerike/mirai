@@ -1,9 +1,9 @@
-import { appError } from "@mirai/contracts"
+import { appError, type Locale } from "@mirai/contracts"
 import { execFile } from 'node:child_process'
 
-export function pickFolders(run = execFile): Promise<string[]> {
+export function pickFolders(run = execFile, locale:Locale='en'): Promise<string[]> {
   return new Promise((resolve, reject) => {
-    run('zenity', ['--file-selection', '--directory', '--multiple', '--separator=\n', '--title=Selecionar clones Git'],
+    run('zenity', ['--file-selection', '--directory', '--multiple', '--separator=\n', locale==='en'?'--title=Select Git clones':'--title=Selecionar clones Git'],
       {encoding: 'utf8'}, (error, stdout) => {
         if (!error) return resolve(String(stdout).split('\n').filter(Boolean))
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') return reject(appError('installZenityToSelectFolders'))

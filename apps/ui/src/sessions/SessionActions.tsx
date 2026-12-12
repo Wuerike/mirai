@@ -1,3 +1,4 @@
+import { t } from '../settings/text'
 import { command, type Target } from '@mirai/contracts'
 import { useContext, useRef, useState, type ReactNode } from 'react'
 import { ActivityItemRow } from '../ActivityItemRow'
@@ -30,12 +31,12 @@ export function ResumeSession({sessions,open,close}:{sessions:Session[];open:(ta
     const result=await run(()=>window.mirai!.command(command('session.resume',session.target)))
     if(result){close();open(result.target as Target)}
   }
-  return <Dialog label="Retomar sessão" onClose={close}>
-    <h2>Retomar sessão</h2>
+  return <Dialog label={t("Retomar sessão")} onClose={close}>
+    <h2>{t("Retomar sessão")}</h2>
     {sessions.length ? <div className="picker-items">{sessions.map(s=><button type="button" key={s.key} disabled={busy} onClick={()=>void resume(s)}>
-      <span>{s.title}</span>{s.ended && <small>encerrada</small>}</button>)}</div> : <p>Nenhuma outra sessão nesta atividade.</p>}
+      <span>{s.title}</span>{s.ended && <small>{t("encerrada")}</small>}</button>)}</div> : <p>{t("Nenhuma outra sessão nesta atividade.")}</p>}
     {error && <p role="alert">{error}</p>}
-    <div className="dialog-actions"><button type="button" disabled={busy} onClick={close}>Cancelar</button></div>
+    <div className="dialog-actions"><button type="button" disabled={busy} onClick={close}>{t("Cancelar")}</button></div>
   </Dialog>
 }
 
@@ -47,17 +48,17 @@ export function TitleSuggestion({session, connected}: {session:Session; connecte
   const {busy, error, run} = useAction()
   const decide = (decision: 'accept' | 'edit' | 'dismiss') => run(() =>
     window.mirai!.command(command('session.decideTitle', session.target, {suggestion, decision, title})))
-  return <section className="notice chat-notice" aria-label="Sugestão de título">
+  return <section className="notice chat-notice" aria-label={t("Sugestão de título")}>
     {editing ? <form className="dialog-actions" onSubmit={e => { e.preventDefault(); void decide('edit') }}>
-      <label>Nome da sessão <input value={title} onChange={e=>setTitle(e.target.value)} required /></label>
-      <button type="submit" disabled={busy || !connected || !title.trim()}>Salvar</button>
-      <button type="button" onClick={()=>setEditing(false)}>Cancelar</button>
+      <label>{t("Nome da sessão")} <input value={title} onChange={e=>setTitle(e.target.value)} required /></label>
+      <button type="submit" disabled={busy || !connected || !title.trim()}>{t("Salvar")}</button>
+      <button type="button" onClick={()=>setEditing(false)}>{t("Cancelar")}</button>
     </form> : <>
-      <p>Título sugerido: <strong>{suggestion}</strong></p>
+      <p>{t("Título sugerido:")} <strong>{suggestion}</strong></p>
       <div className="dialog-actions">
-        <button type="button" disabled={!connected || busy} onClick={()=>void decide('accept')}>Aceitar</button>
-        <button type="button" disabled={!connected || busy} onClick={()=>setEditing(true)}>Editar</button>
-        <button type="button" disabled={!connected || busy} onClick={()=>void decide('dismiss')}>Dispensar</button>
+        <button type="button" disabled={!connected || busy} onClick={()=>void decide('accept')}>{t("Aceitar")}</button>
+        <button type="button" disabled={!connected || busy} onClick={()=>setEditing(true)}>{t("Editar")}</button>
+        <button type="button" disabled={!connected || busy} onClick={()=>void decide('dismiss')}>{t("Dispensar")}</button>
       </div></>}
     {error && <p role="alert">{error}</p>}
   </section>

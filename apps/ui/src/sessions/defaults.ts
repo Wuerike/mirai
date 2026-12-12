@@ -1,3 +1,4 @@
+import { t } from '../settings/text'
 import {isProviderName,type ProviderName} from '@mirai/contracts'
 import { type AccessMode, accessModes } from '@mirai/contracts'
 import { createContext, useContext, useState } from 'react'
@@ -5,7 +6,7 @@ import type { ToolCalls } from '../chat/timeline'
 
 export interface SessionDefaults { provider:ProviderName; archiveDays:number; accessMode:AccessMode; toolCalls:ToolCalls }
 const initialDefaults: SessionDefaults = {provider:'claude',archiveDays:15,accessMode:'workspace-write',toolCalls:'collapsed'}
-export const toolCallLabels: Record<ToolCalls,string> = {collapsed:'Recolhidas',expanded:'Expandidas',hidden:'Ocultas'}
+export const toolCallLabels: Record<ToolCalls,string> = {get collapsed(){return t("Recolhidas")},get expanded(){return t("Expandidas")},get hidden(){return t("Ocultas")}}
 const storageKey = 'mirai.sessionDefaults.v1'
 export const SessionDefaultsContext = createContext(initialDefaults)
 

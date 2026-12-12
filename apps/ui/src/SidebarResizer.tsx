@@ -1,3 +1,4 @@
+import { t } from './settings/text'
 import { explorerWidth, readExplorerWidth, saveExplorerWidth } from './explorer/rules'
 import { useState } from 'react'
 
@@ -15,8 +16,8 @@ export function useSidebarWidth() {
 }
 
 export function SidebarResizer({width,resize}:{width:number;resize:(value:number)=>void}) {
-  return <hr className="sidebar-resizer" aria-orientation="vertical" aria-label="Largura da barra lateral" tabIndex={0}
-    aria-valuenow={width} aria-valuemin={min} aria-valuemax={max} title="Arraste para ajustar; clique duas vezes para voltar ao padrão"
+  return <hr className="sidebar-resizer" aria-orientation="vertical" aria-label={t("Largura da barra lateral")} tabIndex={0}
+    aria-valuenow={width} aria-valuemin={min} aria-valuemax={max} title={t("Arraste para ajustar; clique duas vezes para voltar ao padrão")}
     onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId)}}
     onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))resize(e.clientX-rail)}}
     onDoubleClick={()=>resize(initial)}
@@ -36,8 +37,8 @@ export function useExplorerWidth() {
 
 /** The right edge's handle: the explorer's width is measured from the window's right side. */
 export function ExplorerResizer({width,resize}:{width:number;resize:(value:number)=>void}) {
-  return <hr className="explorer-resizer" aria-orientation="vertical" aria-label="Largura do explorador" tabIndex={0}
-    aria-valuenow={width} aria-valuemin={explorerWidth.min} aria-valuemax={explorerWidth.max} title="Arraste para ajustar; clique duas vezes para voltar ao padrão"
+  return <hr className="explorer-resizer" aria-orientation="vertical" aria-label={t("Largura do explorador")} tabIndex={0}
+    aria-valuenow={width} aria-valuemin={explorerWidth.min} aria-valuemax={explorerWidth.max} title={t("Arraste para ajustar; clique duas vezes para voltar ao padrão")}
     onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId)}}
     onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))resize(window.innerWidth-e.clientX)}}
     onDoubleClick={()=>resize(explorerWidth.initial)}

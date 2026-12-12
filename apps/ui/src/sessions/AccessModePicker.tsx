@@ -1,7 +1,8 @@
+import { t } from '../settings/text'
 import { accessModes, type AccessMode } from '@mirai/contracts'
 
 export const modeLabels: Record<AccessMode,string> = {
-  'read-only':'Somente leitura', 'workspace-write':'Editar na atividade', 'full-access':'Acesso total',
+  get 'read-only'(){return t("Somente leitura")}, get 'workspace-write'(){return t("Editar na atividade")}, get 'full-access'(){return t("Acesso total")},
 }
 
 export function AccessModePicker({label,value,onChange}:{label:string;value:AccessMode;onChange:(mode:AccessMode)=>void}) {

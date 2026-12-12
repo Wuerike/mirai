@@ -1,3 +1,4 @@
+import { t } from './settings/text'
 import { errorText } from './ui/useAction'
 import { stripKey, useTabStrips } from './tabs/useTabStrips'
 import { tabTitle, WorkspaceTabs } from './tabs/WorkspaceTabs'
@@ -202,7 +203,7 @@ export function App() {
   }
   const blockedJob = endIssue?.job && activitySessions.find(s => s.key === endIssue.job && s.assignment && ['active','blocked'].includes(s.assignment.state))
   const endReason = blockedJob
-    ? `${blockedJob.question ? 'Resposta pendente' : blockedJob.pendingRequests.length ? 'Decisão pendente' : 'Atribuição pendente'}: ${blockedJob.title}`
+    ? `${blockedJob.question ? t("Resposta pendente") : blockedJob.pendingRequests.length ? t("Decisão pendente") : t("Atribuição pendente")}: ${blockedJob.title}`
     : endIssue?.job ? undefined : endIssue?.message
   function entry(a:Activity) {
     const open=!panel && !managing && activity===a
@@ -212,10 +213,10 @@ export function App() {
         <button type="button" className={open ? 'active-workspace' : undefined} aria-expanded={open} onClick={()=>navigate(a.target)}>
           <Icon name={open ? 'folderOpen' : 'folder'}/>
           <span className="nav-activity-title">{a.title}
-            {a.archived && a.expiresAt && <small>Excluir em <time dateTime={iso(a.expiresAt)}>{day(a.expiresAt)}</time></small>}</span></button>
+            {a.archived && a.expiresAt && <small>{t("Excluir em")} <time dateTime={iso(a.expiresAt)}>{day(a.expiresAt)}</time></small>}</span></button>
         <div className="nav-activity-tools">
           <RenameActivity activity={a} disabled={!env?.connected}/>
-          <button type="button" className="session-icon activity-manage" disabled={!env?.connected} aria-label={`Gerenciar ${a.title}`} title="Gerenciar atividade"
+          <button type="button" className="session-icon activity-manage" disabled={!env?.connected} aria-label={t("Gerenciar {0}", a.title)} title={t("Gerenciar atividade")}
             aria-current={managing && activity===a ? 'page' : undefined} onClick={()=>navigate(a.target,'manage')}><Icon name="settings"/></button>
         </div>
       </div>
@@ -224,7 +225,7 @@ export function App() {
           const tasks=subagentsBySession.get(session.key)
           if (session.ended && !tasks) return null
           return <div key={session.key}>
-            {session.ended ? <div className="nav-ended-session">{session.title} · encerrada</div> :
+            {session.ended ? <div className="nav-ended-session">{session.title} {t("· encerrada")}</div> :
               <SessionRow session={session} archived={a.archived} connected={!!scopeConnected} end={()=>endSession(session)}>
                 <SessionLink session={session} current={session.key===showSession} open={()=>navigate(session.target)}/>
               </SessionRow>}
@@ -235,22 +236,22 @@ export function App() {
                 if (delivery) openReview(delivery)
                 else { setResolution(sessionKey(endIssue.target)); navigate(endIssue.target) }
                 setEndIssue(undefined)
-              }}>Resolver pendência</button>
+              }}>{t("Resolver pendência")}</button>
             </div>}
             {tasks && <SessionSubagents tasks={tasks} sessionTitle={session.title} selected={strip?.selected} open={openTab}/>}
           </div>
         })}
         {scopeConnected && <Terminals target={a.target} currentId={tab?.kind==='terminal' ? tab.terminalId : undefined}
           open={openTab} close={key=>void update(a.target,{close:key})}/>}
-        {reviews.filter(event=>stripKey(event.target)===stripKey(a.target)).map(event=><button type="button" className="nav-attention" key={event.operationId} onClick={()=>openReview(event)}>Conferir entrega · {sessions.find(s=>s.key===sessionKey(event.target))?.title}</button>)}
+        {reviews.filter(event=>stripKey(event.target)===stripKey(a.target)).map(event=><button type="button" className="nav-attention" key={event.operationId} onClick={()=>openReview(event)}>{t("Conferir entrega ·")} {sessions.find(s=>s.key===sessionKey(event.target))?.title}</button>)}
       </div>}
     </div>
   }
   const attention = reviews.length>0 || sessions.some(s=>s.question || s.pendingRequests.length || s.assignment?.state==='blocked')
   const rail:{id:typeof view;label:string;icon:'tasks'|'project'|'archive';disabled?:boolean;badge?:boolean;open:()=>void}[] = [
-    {id:'activities',label:attention ? 'Atividades: há itens pedindo sua atenção' : 'Atividades',icon:'tasks',badge:attention,open:()=>{setDrawer(undefined);setSection('activities')}},
-    {id:'projects',label:'Projetos',icon:'project',disabled:!connected,open:()=>openProjects()},
-    {id:'archive',label:'Arquivo',icon:'archive',open:()=>{setDrawer(undefined);setSection('archive')}},
+    {id:'activities',label:attention ? t("Atividades: há itens pedindo sua atenção") : t("Atividades"),icon:'tasks',badge:attention,open:()=>{setDrawer(undefined);setSection('activities')}},
+    {id:'projects',label:t("Projetos"),icon:'project',disabled:!connected,open:()=>openProjects()},
+    {id:'archive',label:t("Arquivo"),icon:'archive',open:()=>{setDrawer(undefined);setSection('archive')}},
   ]
   const archiveEmpty = view==='archive' && !activity?.archived
   const browsing = !managing && (view==='activities' || (view==='archive' && !!activity?.archived))
@@ -298,26 +299,26 @@ export function App() {
   const activeFile = activeDocument?.kind==='file' ? {target:activeDocument.target,path:activeDocument.path} : undefined
   const usageEnv=scope?currentEnv:chosen
   return <SessionDefaultsContext.Provider value={defaults}><div className="workspace-frame"><div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')} style={{'--side-width':sideWidth+'px','--explorer-width':explorerWidth+'px'} as CSSProperties}>
-    <aside className="sidebar" id="workspace-navigation" inert={compact && drawer==='explorer'} aria-label="Navegação">
-      <nav className="activity-rail" aria-label="Seções">
-        <button type="button" className="rail-brand" aria-label="Mirai: início" title="Mirai" onClick={goHome}><span className="brand-mark" aria-hidden="true"/></button>
+    <aside className="sidebar" id="workspace-navigation" inert={compact && drawer==='explorer'} aria-label={t("Navegação")}>
+      <nav className="activity-rail" aria-label={t("Seções")}>
+        <button type="button" className="rail-brand" aria-label={t("Mirai: início")} title="Mirai" onClick={goHome}><span className="brand-mark" aria-hidden="true"/></button>
         {rail.map(item=><button type="button" key={item.id} aria-label={item.label} title={item.label} aria-current={view===item.id ? 'page' : undefined}
           disabled={item.disabled} onClick={item.open}><Icon name={item.icon}/>{item.badge && <span className="rail-badge" aria-hidden="true"/>}</button>)}
-        <button type="button" className="rail-settings" aria-label={language==='en'?'Settings':'Configurações'} title={language==='en'?'Settings':'Configurações'} aria-current={settingsView ? 'page' : undefined}
+        <button type="button" className="rail-settings" aria-label={t("Configurações")} title={t("Configurações")} aria-current={settingsView ? 'page' : undefined}
           onClick={()=>{setDrawer(undefined);setSection('settings')}}><Icon name="settings"/></button>
       </nav>
-      <div className="sidebar-panel"><nav aria-label={projectsView ? 'Projetos' : view==='archive' ? 'Arquivo' : settingsView ? 'Configurações' : 'Atividades'}><div key={view} className="nav-swap">
+      <div className="sidebar-panel"><nav aria-label={projectsView ? t("Projetos") : view==='archive' ? t("Arquivo") : settingsView ? t("Configurações") : t("Atividades")}><div key={view} className="nav-swap">
         {settingsView ? <SettingsList defaults={defaults} selected={settingsPage} select={page=>{setSettingsPage(page);setDrawer(undefined)}}/> :
         projectsView ? <ProjectList projects={catalog.projects} selected={project?.id} adding={adding}
           select={id=>{setProjectId(id);setAdding(false);setDrawer(undefined)}} add={()=>openProjects(true)}/> :
-        view==='archive' ? <section className="nav-group" aria-label="Arquivo"><div className="nav-heading"><h2>Arquivo</h2></div>
-          {!archived.length && <p className="nav-empty">Nenhuma atividade arquivada</p>}
+        view==='archive' ? <section className="nav-group" aria-label={t("Arquivo")}><div className="nav-heading"><h2>{t("Arquivo")}</h2></div>
+          {!archived.length && <p className="nav-empty">{t("Nenhuma atividade arquivada")}</p>}
           {archived.map(entry)}
         </section> :
-        <section className="nav-group" aria-label="Atividades"><div className="nav-heading"><h2>Atividades</h2>
-          <button type="button" className="nav-add" aria-label="Nova atividade" title="Nova atividade" aria-current={panel==='activity' ? 'page' : undefined}
+        <section className="nav-group" aria-label={t("Atividades")}><div className="nav-heading"><h2>{t("Atividades")}</h2>
+          <button type="button" className="nav-add" aria-label={t("Nova atividade")} title={t("Nova atividade")} aria-current={panel==='activity' ? 'page' : undefined}
             disabled={!connected} onClick={() => openPanel('activity')}><Icon name="add"/></button></div>
-          {!active.length && <p className="nav-empty">Nenhuma atividade ainda</p>}
+          {!active.length && <p className="nav-empty">{t("Nenhuma atividade ainda")}</p>}
           {active.map(entry)}
         </section>}
       </div></nav></div>
@@ -325,12 +326,12 @@ export function App() {
     <SidebarResizer width={sideWidth} resize={setSideWidth}/>
     {/* Only narrow windows show this bar: it opens the navigation drawer and says where the person is. */}
     <header className="workspace-bar">
-      <button type="button" className="nav-toggle icon-button" aria-label="Navegação" aria-expanded={drawer==='navigation'} aria-controls="workspace-navigation" onClick={()=>setDrawer(drawer==='navigation'?undefined:'navigation')}><Icon name="menu"/></button>
-      <nav className="breadcrumbs" aria-label="Caminho de navegação">
-        {settingsView ? <span>Configurações</span> : projectsView ? <span>Projetos</span> : panel ? <span>Atividades</span> : archiveEmpty ? <span>Arquivo</span> :
-          activity ? <><span>{activity.archived ? 'Arquivo' : 'Atividades'}</span><span>{activity.title}</span>
-            {managing ? <span>Gerenciar</span> : viewTitle && <span>{viewTitle}</span>}
-          </> : <span>Início</span>}
+      <button type="button" className="nav-toggle icon-button" aria-label={t("Navegação")} aria-expanded={drawer==='navigation'} aria-controls="workspace-navigation" onClick={()=>setDrawer(drawer==='navigation'?undefined:'navigation')}><Icon name="menu"/></button>
+      <nav className="breadcrumbs" aria-label={t("Caminho de navegação")}>
+        {settingsView ? <span>{t("Configurações")}</span> : projectsView ? <span>{t("Projetos")}</span> : panel ? <span>{t("Atividades")}</span> : archiveEmpty ? <span>{t("Arquivo")}</span> :
+          activity ? <><span>{activity.archived ? t("Arquivo") : t("Atividades")}</span><span>{activity.title}</span>
+            {managing ? <span>{t("Gerenciar")}</span> : viewTitle && <span>{viewTitle}</span>}
+          </> : <span>{t("Início")}</span>}
       </nav>
     </header>
     <main id="workspace-main" inert={compact && !!drawer} className={showChat || (browsing && !panel && activeDocument?.kind==='subagent') ? 'chat-view' : undefined}>
@@ -344,7 +345,7 @@ export function App() {
             if(item.kind==='file') focusNewFile.current=tabKey(item)
             openTab(item)
           }}/>}
-        {exploring && !explorerVisible && <button type="button" className="icon-button explorer-toggle" aria-label="Mostrar explorador" title="Mostrar explorador"
+        {exploring && !explorerVisible && <button type="button" className="icon-button explorer-toggle" aria-label={t("Mostrar explorador")} title={t("Mostrar explorador")}
           aria-expanded={false} aria-controls="workspace-explorer" onClick={toggleExplorer}><Icon name="panel"/></button>}
       </WorkspaceTabs>}
       {environments.filter(env=>env.error).map(env=><Notice key={env.id} className="main-notice" role="status">{env.error}</Notice>)}
@@ -359,14 +360,14 @@ export function App() {
              openActivity={a=>navigate(a.target)}/>) :
        panel && chosen ? <WorkspaceForm environmentId={chosen.id} onOpen={navigate}/> : managing ? <ActivityManagement key={scopeId} activity={activity}
          connected={!!scopeConnected} projectRevision={projectRevision} back={()=>navigate(activity.target)}
-         memoryRevision={environmentEvents?.findLast(e=>e.target.workspaceId===workspaceId && e.kind==='memory.updated')?.sequence ?? 0}/> : archiveEmpty ? <EmptyState title={archived.length ? 'Escolha uma atividade arquivada' : 'Nada arquivado'}>
-        <p>{archived.length ? 'Abra uma atividade na barra lateral para rever as conversas ou desarquivá-la.' : 'Ao arquivar uma atividade, ela fica aqui até o prazo de exclusão.'}</p>
+         memoryRevision={environmentEvents?.findLast(e=>e.target.workspaceId===workspaceId && e.kind==='memory.updated')?.sequence ?? 0}/> : archiveEmpty ? <EmptyState title={archived.length ? t("Escolha uma atividade arquivada") : t("Nada arquivado")}>
+        <p>{archived.length ? t("Abra uma atividade na barra lateral para rever as conversas ou desarquivá-la.") : t("Ao arquivar uma atividade, ela fica aqui até o prazo de exclusão.")}</p>
       </EmptyState> : activeDocument ? (activeDocument.kind === 'file' ? <FileView key={JSON.stringify(activeDocument)} file={activeDocument} editorRef={editor=>{
           if(editor && focusNewFile.current===tabKey(activeDocument)){focusNewFile.current=undefined;editor.focus()}
         }}/> : activeDocument.kind === 'subagent' ? <SubagentView key={tabKey(activeDocument)} tab={activeDocument} open={openTab}
           events={currentEnv?.events ?? []} session={activitySessions.find(s=>s.key===sessionKey(activeDocument.target))} archived={activity?.archived}/> :
         <Tools key={tabKey(activeDocument)} item={activeDocument} onChat={target=>navigate(target)}/>) : noTab ? null : current ? <>
-        {currentEnv?.connected === false && <Notice tone="warn" className="main-notice" role="status">Serviço desconectado. As mensagens voltam a ser enviadas quando a conexão retornar.</Notice>}
+        {currentEnv?.connected === false && <Notice tone="warn" className="main-notice" role="status">{t("Serviço desconectado. As mensagens voltam a ser enviadas quando a conexão retornar.")}</Notice>}
         {current.assignment && <AssignmentPanel archived={activity?.archived} key={current.key} session={current} onOpen={navigate}/>}
          {current.role==='independent' && visibleSessions.filter(s=>s.assignment?.parentId===current.target.sessionId)
           .map(s=><AssignmentPanel archived={activity?.archived} key={s.key} session={s} onOpen={navigate} own={false}/>)}
@@ -376,14 +377,14 @@ export function App() {
              sessionKey(e.target)===current.key && e.target.conversationId===reviewing.target.conversationId) ?? []} /> : <Conversation open={openTab} otherSessions={activitySessions.filter(s=>s.key!==current.key)} key={current.target.conversationId ?? current.key} session={current} connected={!!currentEnv?.connected} archived={activity?.archived}
            previous={current.showPreviousConversations ? currentEnv?.events.filter(e=>(e.kind.startsWith('chat.') || e.kind.startsWith('turn.')) &&
             e.target.sessionId===current.target.sessionId && e.target.conversationId!==current.target.conversationId) : undefined} />}
-        {current.cwd && <details className="resource-location" key={"location-"+current.key}><summary>Local da sessão</summary><code className="path">{current.cwd}</code></details>}
-      </> : connected ? <Home onActivity={()=>openPanel('activity')} onProjects={()=>openProjects(true)}/> : <EmptyState title={waiting ? 'Conectando…' : 'Serviço desconectado'}/>}
+        {current.cwd && <details className="resource-location" key={"location-"+current.key}><summary>{t("Local da sessão")}</summary><code className="path">{current.cwd}</code></details>}
+      </> : connected ? <Home onActivity={()=>openPanel('activity')} onProjects={()=>openProjects(true)}/> : <EmptyState title={waiting ? t("Conectando…") : t("Serviço desconectado")}/>}
     </main>
-    {exploring && <aside id="workspace-explorer" aria-label="Explorador da atividade" className="explorer" hidden={!explorerVisible}>
+    {exploring && <aside id="workspace-explorer" aria-label={t("Explorador da atividade")} className="explorer" hidden={!explorerVisible}>
       <RightSidebar key={sessionKey(activity.target)} activity={activity} revision={projectRevision} host={host} activeFile={activeFile}
         close={toggleExplorer} onManage={()=>navigate(activity.target,'manage')}/>
     </aside>}
     {explorerVisible && !compact && <ExplorerResizer width={explorerWidth} resize={setExplorerWidth}/>}
-    {compact && drawer && <button type="button" className="drawer-backdrop" aria-label="Fechar painel" onClick={()=>setDrawer(undefined)}/>}
+    {compact && drawer && <button type="button" className="drawer-backdrop" aria-label={t("Fechar painel")} onClick={()=>setDrawer(undefined)}/>}
   </div>{usageEnv?.connected&&<SubscriptionFooter key={usageEnv.id} environmentId={usageEnv.id}/>}</div></SessionDefaultsContext.Provider>
 }
