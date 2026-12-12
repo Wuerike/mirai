@@ -21,4 +21,13 @@ curl -fsSL --retry 3 -o "$work/SHA256SUMS" "$base/SHA256SUMS"
 expected=$(awk -v file="$asset" '$2 == file {print $1}' "$work/SHA256SUMS")
 actual=$(sha256sum "$work/$asset")
 [ "${actual%% *}" = "$expected" ] || { echo "Falha na verificação SHA-256." >&2; exit 1; }
-sudo apt-get install "$work/$asset"
+account=${MIRAI_SERVICE_USER:-${SUDO_USER:-$(id -un)}}
+if [ "$account" = root ]; then
+  printf 'Conta que executará o Mirai: ' >&2
+  read -r account </dev/tty
+fi
+if [ "$(id -u)" = 0 ]; then
+  MIRAI_SERVICE_USER="$account" apt-get install "$work/$asset"
+else
+  sudo env MIRAI_SERVICE_USER="$account" MIRAI_WORKSPACE_ROOT="${MIRAI_WORKSPACE_ROOT:-}" apt-get install "$work/$asset"
+fi

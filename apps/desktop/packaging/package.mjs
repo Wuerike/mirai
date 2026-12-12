@@ -39,6 +39,7 @@ try {
   await cp('dist/ui',join(app,'ui'),{recursive:true})
   await mkdir(service)
   await cp('dist/service/main.cjs',join(service,'main.cjs'))
+  await cp('dist/service/prepare-root.cjs',join(service,'prepare-root.cjs'))
   // The SDK root entry embeds its JS peers. Its CLI, the PTY addon and DuckDB resolve their native packages at runtime.
   for(const name of ['@lydell/node-pty','@anthropic-ai/claude-agent-sdk','@duckdb/node-api','@duckdb/node-bindings']) await install(name)
   for(const name of [target.pty,target.sdk,target.duckdb]) await install(name)

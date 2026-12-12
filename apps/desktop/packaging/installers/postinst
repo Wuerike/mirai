@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+[ "${1:-configure}" = configure ] || exit 0
+account=${MIRAI_SERVICE_USER:-${SUDO_USER:-}}
+if [ -z "$account" ] || [ "$account" = root ]; then
+  printf 'Conta que executará o Mirai: ' >&2
+  if ! read -r account </dev/tty; then
+    echo 'Informe MIRAI_SERVICE_USER e execute dpkg --configure mirai.' >&2
+    exit 1
+  fi
+fi
+uid=$(id -u -- "$account")
+[ "$uid" != 0 ] || { echo 'Escolha a conta de uso do aplicativo.' >&2; exit 1; }
+resources=${DPKG_ROOT:-}/opt/mirai/resources
+if [ "$(id -u)" = "$uid" ]; then
+  exec "$resources/runtimes/linux-x64/bin/node" "$resources/service/prepare-root.cjs" "${MIRAI_WORKSPACE_ROOT:-}"
+fi
+exec runuser -u "$account" -- "$resources/runtimes/linux-x64/bin/node" "$resources/service/prepare-root.cjs" "${MIRAI_WORKSPACE_ROOT:-}"

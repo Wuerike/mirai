@@ -1,3 +1,4 @@
+import './installer'
 import './workspace-access'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'

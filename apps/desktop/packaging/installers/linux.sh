@@ -32,4 +32,5 @@ Depends: libasound2t64 | libasound2, libatk-bridge2.0-0, libatk1.0-0, libc6, lib
 Homepage: https://github.com/Wuerike/mirai
 Description: Área de trabalho para agentes de código e repositórios Git
 CONTROL
+install -m755 "$(dirname "$0")/postinst" "$stage/DEBIAN/postinst"
 dpkg-deb --build --root-owner-group -Zgzip -z3 "$stage" "$output/Mirai-$version-linux-x64.deb"
