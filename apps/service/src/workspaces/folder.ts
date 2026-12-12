@@ -46,3 +46,9 @@ export function verifyDirectoryWrite(directory:string) {
     }
   }
 }
+
+export function prepareWorkspaceRoot(path=workspaceRoot()) {
+  mkdirSync(path,{recursive:true,mode:0o700})
+  verifyDirectoryWrite(path)
+  return path
+}

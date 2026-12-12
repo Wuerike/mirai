@@ -17,7 +17,7 @@ import { catalog, cloneBranches, fetchBranches, openPulls, projectDetails, pullB
 
 
 import { workspaceTabs } from './workspaces/tabs'
-import { activityFolder, workspaceRoot } from './workspaces/folder'
+import { activityFolder, prepareWorkspaceRoot, verifyDirectoryWrite, workspaceRoot } from './workspaces/folder'
 
 import { createWorkspace, renameWorkspace, listWorkspaces } from './workspaces/create'
 
@@ -134,6 +134,14 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'workspace.rename': return renameWorkspace(store,request)
     case 'workspace.create': return createWorkspace(chatsFor(store),request)
     case 'workspace.list': return listWorkspaces(store)
+    case 'workspace.verifyAccess': {
+      if(!request.target.workspaceId) return {path:prepareWorkspaceRoot(),writable:true}
+      const path=request.target.worktreeId ? readyCheckout(store,request.target).path :
+        store.sql.prepare('SELECT path FROM workspaces WHERE id=? AND ready=1').get(request.target.workspaceId)?.path
+      if(typeof path!=='string') throw Error('Atividade indisponível')
+      verifyDirectoryWrite(path)
+      return {path,writable:true}
+    }
     case 'workspace.preview': {
       if (typeof request.payload.title !== 'string') throw Error('Título inválido')
       return {path: activityFolder(workspaceRoot(),request.payload.title)}

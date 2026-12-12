@@ -4,6 +4,7 @@ import type { Store } from '../storage/database'
 import { textField } from '../sessions/delegate'
 
 import { archived } from '../lifecycle/archive'
+import { verifyDirectoryWrite } from '../workspaces/folder'
 import { copyManifest } from './copyManifest'
 import { createCheckout, checkoutLocation } from './checkout'
 import { resolveBase } from './resolveBase'
@@ -79,10 +80,12 @@ async function prepare(store:Store,id:string,operationId:string) {
     if (!store.sql.isOpen) return
     setState('Preparando',commit,null,null)
     const workspace = String(row.workspace_path)
+    verifyDirectoryWrite(workspace)
     const location = row.path ? {path:String(row.path),branch:String(row.branch)} : checkoutLocation(workspace,String(row.name),id)
     store.sql.prepare('UPDATE worktrees SET path=?,branch=? WHERE id=?').run(location.path,location.branch,id)
     const resuming = await createCheckout(String(row.clone),workspace,location.path,location.branch,commit)
     if (!store.sql.isOpen) return
+    verifyDirectoryWrite(location.path)
     store.append({target,operationId},'worktree.checkout',location)
     await copyManifest(store,id,String(row.clone),location.path,commit,resuming)
     setState('Pronta',commit,null,null)

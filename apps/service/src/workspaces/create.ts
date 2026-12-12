@@ -6,7 +6,7 @@ import type { Store } from '../storage/database'
 import { type Chats, textField } from '../sessions/delegate'
 import { recordOwnership } from '../lifecycle/removeActivityDisk'
 import { initCatalog } from '../projects/catalog'
-import { activityFolder, workspaceRoot } from './folder'
+import { activityFolder, prepareWorkspaceRoot, verifyDirectoryWrite } from './folder'
 
 import { initWorktrees, insertSelection, startPending } from '../worktrees/prepare'
 
@@ -37,7 +37,7 @@ function finishCreation(chats: Chats, id: string, request: Command) {
   let path = row.path && String(row.path)
   if (!row.ready) {
     if (!path || !ownedFolder(String(path),id)) {
-      mkdirSync(String(row.root),{recursive:true,mode:0o700})
+      prepareWorkspaceRoot(String(row.root))
       for (;;) {
         path = activityFolder(String(row.root),String(row.title),false,candidate =>
           !!store.sql.prepare('SELECT id FROM workspaces WHERE path=? AND id<>?').get(candidate,id))
@@ -48,6 +48,7 @@ function finishCreation(chats: Chats, id: string, request: Command) {
       writeFileSync(join(path,'.mirai-reserva'),id,{flag:'wx',mode:0o600})
     }
     const cwd = String(path)
+    verifyDirectoryWrite(cwd)
     store.transaction(() => {
       const {target:initialSession}=chats.insertIndependent(request,id,cwd)
       store.append({...request,target},'workspace.created',{title:row.title,path:cwd,initialSession})
@@ -75,8 +76,9 @@ export function createWorkspace(chats: Chats, req: Command) {
   const {id} = store.once(req,() => {
     sessionAccessMode(req.payload.accessMode,'workspace-write')
     const title = textField(req.payload.title,'Título')
+    const root=prepareWorkspaceRoot()
     const id = randomUUID()
-    store.sql.prepare('INSERT INTO workspaces(id,title,root,operation) VALUES(?,?,?,?)').run(id,title,workspaceRoot(),req.operationId)
+    store.sql.prepare('INSERT INTO workspaces(id,title,root,operation) VALUES(?,?,?,?)').run(id,title,root,req.operationId)
     insertSelection(store,id,req.payload.selection)
     return {id}
   })

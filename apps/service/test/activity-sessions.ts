@@ -1,8 +1,9 @@
 import './installer'
 import './workspace-access'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
@@ -478,4 +479,62 @@ test('ASSIGN-02 resultado final sem pendências conclui atribuição e chega uma
     assert.equal(fresh.events(0).filter(e=>e.kind==='delivery.delivered').length,1)
     assert.equal(fresh.sql.prepare('SELECT state FROM chat_deliveries WHERE id=?').get(child.delegationId!)?.state,'delivered')
   } finally {chatsFor(fresh).close();fresh.close()}
+})
+
+test('ACCESS-02 primeira abertura via npm e mudança de raiz verificam o diretório efetivo',async t=>{
+  const {dir,store,call}=await fixture(t)
+  const root=join(dir,'primeira-abertura')
+  process.env.MIRAI_WORKSPACE_ROOT=root
+  await recoverService(store)
+  assert.deepEqual(store.events(0).filter(e=>e.kind==='workspace.access').at(-1)?.payload,{path:root,writable:true})
+  const denied=join(dir,'nao-e-pasta')
+  writeFileSync(denied,'original')
+  process.env.MIRAI_WORKSPACE_ROOT=denied
+  await assert.rejects(call('workspace.verifyAccess',env),(e:Error)=>e.message.includes(denied) && /EEXIST|ENOTDIR/.test(e.message))
+  assert.equal(readFileSync(denied,'utf8'),'original')
+  process.env.MIRAI_WORKSPACE_ROOT=join(dir,'segunda-raiz')
+  assert.deepEqual(await call('workspace.verifyAccess',env),{path:process.env.MIRAI_WORKSPACE_ROOT,writable:true})
+})
+
+test('ACCESS-03 atividade e checkout só aparecem graváveis após prova no destino',async t=>{
+  const {scope,path,call,checkout,store}=await fixture(t)
+  assert.deepEqual(await call('workspace.verifyAccess',scope),{path,writable:true})
+  const {tree,cwd}=checkout()
+  const project=store.sql.prepare('SELECT project_id FROM worktrees WHERE id=?').get(tree)!
+  const target={...scope,projectId:String(project.project_id),worktreeId:tree}
+  assert.deepEqual(await call('workspace.verifyAccess',target),{path:cwd,writable:true})
+  rmSync(cwd,{recursive:true});writeFileSync(cwd,'preservar')
+  await assert.rejects(call('workspace.verifyAccess',target),(e:Error)=>e.message.includes(cwd) && /ENOTDIR/.test(e.message))
+  assert.equal(readFileSync(cwd,'utf8'),'preservar')
+  rmSync(cwd);mkdirSync(cwd)
+  assert.deepEqual(await call('workspace.verifyAccess',target),{path:cwd,writable:true})
+})
+
+if(process.platform!=='win32' && process.getuid?.()!==0) test('checkout existente sem escrita falha na recuperação e fica pronto após nova tentativa',async t=>{
+  const {scope,call,checkout,store,dir}=await fixture(t)
+  const {tree,cwd}=checkout('Preparando')
+  const clone=join(dir,'clone')
+  const git=(...args:string[])=>execFileSync('git',['-C',clone,...args],{stdio:['ignore','pipe','pipe']}).toString().trim()
+  mkdirSync(clone);git('init','-b','main')
+  git('-c','user.name=Teste','-c','user.email=teste@example.org','commit','--allow-empty','-m','base')
+  git('worktree','add','-b','mirai/'+tree,cwd)
+  const projectId=String(store.sql.prepare('SELECT project_id FROM worktrees WHERE id=?').get(tree)?.project_id)
+  store.sql.prepare('UPDATE projects SET path=? WHERE id=?').run(clone,projectId)
+  store.sql.prepare('UPDATE worktrees SET commit_id=?,branch=? WHERE id=?').run(git('rev-parse','HEAD'),'mirai/'+tree,tree)
+  chmodSync(cwd,0o500)
+  const state=async(expected:string)=>{
+    for(let n=0;n<150;n++) {
+      const project=((await call('workspace.projects',scope)).projects as Data[])[0]
+      if(project.state===expected)return project
+      await new Promise(r=>setTimeout(r,20))
+    }
+    throw Error('Estado esperado: '+expected)
+  }
+  try {
+    await recoverService(store)
+    assert.match(String((await state('Falhou')).error),/EACCES/)
+    assert.ok(String((await state('Falhou')).error).includes(cwd))
+  } finally {chmodSync(cwd,0o700)}
+  await call('worktree.retry',{...scope,projectId,worktreeId:tree})
+  assert.equal((await state('Pronta')).path,cwd)
 })

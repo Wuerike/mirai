@@ -17,6 +17,7 @@ import { recoverMemory } from './lifecycle/memory'
 import { recoverAssignments } from './delegations/assign'
 import { recoverPreparations } from './worktrees/prepare'
 import { closeTerminals, releaseTerminalReaders } from './environment/terminal'
+import { prepareWorkspaceRoot, workspaceRoot } from './workspaces/folder'
 import { recoverWorkspaces } from './workspaces/create'
 
 
@@ -43,6 +44,14 @@ function serveClient(socket: Socket, store: Store, token: string, scheduler:Clea
 }
 
 export function recoverService(store:Store) {
+  const request=command('workspace.verifyAccess',{environmentId:store.environmentId})
+  const path=workspaceRoot()
+  try {
+    prepareWorkspaceRoot(path)
+    store.append(request,'workspace.access',{path,writable:true})
+  } catch(error) {
+    store.append(request,'workspace.access',{path,writable:false,error:String(error)})
+  }
   const chats=chatsFor(store)
   recoverWorkspaces(chats)
   initCleanup(store)
