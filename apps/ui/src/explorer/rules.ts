@@ -1,3 +1,4 @@
+import { shortcut } from '../settings/keyboard'
 import { t } from '../settings/text'
 import { appError } from "@mirai/contracts"
 import type { Status, Target, WorkspaceTab } from '@mirai/contracts'
@@ -57,7 +58,7 @@ export const menuLabels: Record<MenuItem, string> = {
   get vscode(){return t("Abrir no VS Code")}, get trash(){return t("Excluir")},
 }
 /** The shortcut each item shows at its right. */
-export const menuKeys: Partial<Record<MenuItem, string>> = { cut: 'Ctrl+X', copy: 'Ctrl+C', paste: 'Ctrl+V', rename: 'F2', trash: 'Del' }
+export const menuKeys: Partial<Record<MenuItem, string>> = {get cut(){return shortcut('tree.cut','Mod+X')},get copy(){return shortcut('tree.copy','Mod+C')},get paste(){return shortcut('tree.paste','Mod+V')},get rename(){return shortcut('tree.rename','F2')},get trash(){return shortcut('tree.delete','Delete')}}
 /**
  * The context menu of a row (or of the root, its heading and empty area, `row` undefined), in groups split by a line;
  * an archived activity keeps only what reads.

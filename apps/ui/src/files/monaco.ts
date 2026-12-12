@@ -21,6 +21,7 @@ class State implements monaco.languages.IState {
 }
 
 function highlighter() {
+  void import('../settings/monacoBindings').then(m=>m.installMonacoBindings())
   ready??=createHighlighterCore({themes:[import('@shikijs/themes/dark-plus'),import('@shikijs/themes/light-plus'),import('@shikijs/themes/github-dark-high-contrast')],langs:[],engine:createJavaScriptRegexEngine({forgiving:true})}).then(core=>{
     const refresh=()=>{
     const {preset}=appearance()

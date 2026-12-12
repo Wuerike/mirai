@@ -1,3 +1,4 @@
+import { shortcut } from '../settings/keyboard'
 import { t } from '../settings/text'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
@@ -258,7 +259,7 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
     if (!paths.length || (cut && host.archived)) return
     clipboard.set({ scope, root, paths, cut, system: await systemFiles() })
     const many = paths.length > 1
-    say(t("{0}{1}: {2}. Ctrl+V cola na pasta selecionada", cut ? t(many ? "Recortados":"Recortado") : t(many ? "Copiados":"Copiado"), '', many ? t("{0} itens",paths.length) : baseName(paths[0])))
+    say(t("{0}{1}: {2}. {3} cola na pasta selecionada", cut ? t(many ? "Recortados":"Recortado") : t(many ? "Copiados":"Copiado"), '', many ? t("{0} itens",paths.length) : baseName(paths[0]),shortcut('tree.paste','Mod+V')))
   }
   async function paste(folder: string) {
     if (host.archived) return

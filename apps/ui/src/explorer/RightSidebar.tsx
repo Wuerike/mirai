@@ -1,3 +1,4 @@
+import { shortcut } from '../settings/keyboard'
 import { t } from '../settings/text'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { changedCount, command, type Status, type Target } from '@mirai/contracts'
@@ -174,7 +175,7 @@ export function RightSidebar({ activity, revision, host, activeFile, close, onMa
   // Ctrl+F anywhere in the panel opens the search of Arquivos.
   // biome-ignore lint/a11y/noStaticElementInteractions: a shortcut for the whole panel; every control inside keeps its own keys.
   return <div className="right-sidebar" ref={panel} onKeyDown={event => {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && view.tab === 'files') { event.preventDefault(); find() }
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f' && view.tab === 'files') { event.preventDefault(); find() }
   }}>
     <header className="explorer-heading">
       <div role="tablist" aria-label={t("Painel da atividade")} className="explorer-tabs">
@@ -205,7 +206,7 @@ export function RightSidebar({ activity, revision, host, activeFile, close, onMa
       </div> : <p className="explorer-toolbar-title">{activity.title}</p>}
       <div className="explorer-tools">
         {view.tab === 'files' ? <>
-          <button type="button" className="icon-button" aria-label={searching ? t("Fechar a busca") : t("Buscar arquivos")} title={searching ? t("Fechar a busca (Esc)") : t("Buscar arquivos (Ctrl+F)")}
+          <button type="button" className="icon-button" aria-label={searching ? t("Fechar a busca") : t("Buscar arquivos")} title={searching ? t("Fechar a busca")+" ("+shortcut("search.close","Escape")+")" : t("Buscar arquivos")+" ("+shortcut("panel.find","Mod+F")+")"}
             aria-pressed={searching} onClick={() => searching ? endFind() : find()}><Icon name={searching ? 'close' : 'search'}/></button>
           <button type="button" className="icon-button" aria-label={t("Atualizar")} title={t("Atualizar")} onClick={() => { for (const c of Object.values(controls.current)) c.refresh() }}><Icon name="refresh"/></button>
           <button type="button" className="icon-button" aria-label={t("Recolher pastas")} title={t("Recolher pastas")} onClick={() => { for (const c of Object.values(controls.current)) c.collapseAll() }}><Icon name="collapse"/></button>

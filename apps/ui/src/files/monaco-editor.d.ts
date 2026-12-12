@@ -9,3 +9,4 @@ declare module 'monaco-editor/esm/vs/platform/keybinding/common/keybinding.js' {
 declare module 'monaco-editor/esm/vs/editor/browser/editorExtensions.js' {
   export const EditorExtensionsRegistry:{getEditorActions():{id:string;label:string|{value:string}}[]}
 }
+declare module 'monaco-editor/esm/vs/base/common/keyCodes.js' {export const KeyCodeUtils:{fromUserSettings(key:string):number}}

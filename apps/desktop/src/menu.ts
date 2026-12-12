@@ -17,6 +17,7 @@ const labels:Record<string,[string,string]> = {
   startspeaking:['Start Speaking','Começar a falar'], stopspeaking:['Stop Speaking','Parar de falar'],
 }
 
+let factory:Menu|undefined
 export function menuBindings(){
   const result:{role:string;label:string;accelerator:string;registered:boolean}[]=[]
   function read(items:MenuItem[]){
@@ -27,10 +28,10 @@ export function menuBindings(){
       result.push({role:item.role.toLowerCase(),label:item.label,accelerator,registered:item.registerAccelerator!==false})
     }
   }
-  read(Menu.getApplicationMenu()?.items??[])
+  read(factory?.items??[])
   return result
 }
-export function installMenu(language:Locale) {
+export function installMenu(language:Locale,keys:Record<string,string>={}) {
   const base=Menu.buildFromTemplate([{role:'fileMenu'},{role:'editMenu'},{role:'viewMenu'},
     {id:'window',label:'Window',submenu:[{role:'minimize'},{role:'zoom'}]}])
   function item(source:MenuItem):MenuItemConstructorOptions {
@@ -40,7 +41,14 @@ export function installMenu(language:Locale) {
     return {id:source.id,role:source.role,label,type:source.type,registerAccelerator:source.registerAccelerator,
       ...(source.submenu && {submenu:source.submenu.items.map(item)})}
   }
-  Menu.setApplicationMenu(Menu.buildFromTemplate(base.items.map(item)))
+  factory=Menu.buildFromTemplate(base.items.map(item))
+  function configured(source:MenuItem):MenuItemConstructorOptions{
+    const view=item(source),role=source.role?.toLowerCase()
+    if(source.submenu)return {...view,submenu:source.submenu.items.map(configured)}
+    if(role&&Object.hasOwn(keys,role))return {...view,accelerator:keys[role].replaceAll('Cmd+','Command+'),registerAccelerator:true}
+    return view
+  }
+  Menu.setApplicationMenu(Menu.buildFromTemplate(base.items.map(configured)))
 }
 
 export function desktopLocale(profile:string, initial?:Locale) {
@@ -49,12 +57,24 @@ export function desktopLocale(profile:string, initial?:Locale) {
   if(existsSync(file)) {
     try { current=resolveLocale(JSON.parse(readFileSync(file,'utf8'))) } catch {current='en'}
   }
-  installMenu(current)
-  return {get value(){return current},set(value:unknown) {
+  const keyFile=join(profile,'shortcuts.json')
+  function checked(value:unknown){
+    if(!value||typeof value!=='object')return {}
+    return Object.fromEntries(Object.entries(value).filter(([k,v])=>Object.hasOwn(labels,k)&&typeof v==='string'&&/^(?:(?:Ctrl|Alt|Shift|Cmd)\+){0,4}(?:[A-Za-z0-9]+|[=+.,/;\[\]\\'`-])$/.test(v)))
+  }
+  let keys:Record<string,string>={}
+  try{keys=checked(JSON.parse(readFileSync(keyFile,'utf8')))}catch{/* first launch */}
+  installMenu(current,keys)
+  return {keys(value:unknown){
+    const next=checked(value)
+    writeFileSync(keyFile+'.tmp',JSON.stringify(next),{mode:0o600})
+    renameSync(keyFile+'.tmp',keyFile);keys=next
+    installMenu(current,keys)
+  },get value(){return current},set(value:unknown) {
     const choice=resolveLocale(value)
     writeFileSync(file+'.tmp',JSON.stringify(choice),{mode:0o600})
     renameSync(file+'.tmp',file)
     current=choice
-    installMenu(choice)
+    installMenu(choice,keys)
   }}
 }

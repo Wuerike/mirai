@@ -1,4 +1,13 @@
 export const shellText = {
+  "{0} ({1} alterna)":"{0} ({1} switches view)",
+  "{0}{1}: {2}. {3} cola na pasta selecionada":"{0}{1}: {2}. {3} pastes into the selected folder",
+  "{0} executa. {1} insere uma linha.":"{0} runs. {1} inserts a line.",
+  "Alterar atalho de {0}":"Change shortcut for {0}",
+  "Aplicar":"Apply",
+  "Atalho já atribuído a {0}":"Shortcut already assigned to {0}",
+  "Pressione a nova combinação":"Press the new shortcut",
+  "Alterar atalho":"Change shortcut",
+  "Restaurar atalhos padrão":"Restore default shortcuts",
   "Título":"Heading",
   "Janela da atividade": "Activity window",
   "Visualização de arquivo": "File view",
