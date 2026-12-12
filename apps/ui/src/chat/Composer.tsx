@@ -8,6 +8,7 @@ import { modeLabels } from '../sessions/AccessModePicker'
 import { ConfirmDialog } from '../ui/Dialog'
 import { MenuButton } from '../ui/Menu'
 import { errorText } from '../ui/useAction'
+import { draggedPaths, mentionText, pathsType } from '../explorer/rules'
 
 interface Model { value: string; displayName: string; description: string }
 
@@ -162,6 +163,18 @@ export function Composer({ session, limit, connected, available, onResume }: { s
     attach(files)
   }
   function drop(event: DragEvent) {
+    // Rows dragged from the explorer become "@" mentions where the caret is, as if picked in the "@" menu.
+    if (event.dataTransfer.types.includes(pathsType)) {
+      event.preventDefault()
+      const mentions = draggedPaths(event.dataTransfer).map(path => mentionText(path, session.cwd ?? '')).join(' ')
+      if (!mentions) return
+      const at = field.current?.selectionStart ?? draft.length
+      const before = draft.slice(0, at), after = draft.slice(at)
+      const text = `${before}${before && !/\s$/.test(before) ? ' ' : ''}${mentions}${/^\s/.test(after) ? '' : ' '}`
+      setDraft(text + after); setCaret(text.length)
+      requestAnimationFrame(() => { field.current?.focus(); field.current?.setSelectionRange(text.length, text.length) })
+      return
+    }
     if (!event.dataTransfer.files.length) return
     event.preventDefault()
     attach([...event.dataTransfer.files])
@@ -195,7 +208,10 @@ export function Composer({ session, limit, connected, available, onResume }: { s
     event.preventDefault()
     void send()
   }
-  return <form className="chat-composer" onSubmit={send} onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={drop}>
+  return <form className="chat-composer" onSubmit={send} onDragOver={e => {
+    if (e.dataTransfer.types.includes(pathsType)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' }
+    else if (e.dataTransfer.types.includes('Files')) e.preventDefault()
+  }} onDrop={drop}>
     {menus.node}
     <DraftImages images={images} remove={remove}/>
     <label className="sr-only" htmlFor="chat-message">Mensagem</label>

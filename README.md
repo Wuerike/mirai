@@ -57,6 +57,9 @@ visível. O trabalho de um subagente aparece recuado sob a linha "Delegando".
 - **Fila e Parar**: uma mensagem enviada durante um turno entra na fila e
   segue quando o turno acaba. Use **Enviar agora** para mandá-la ao turno em
   andamento, ou o botão Parar para interromper o turno.
+- **Mencionar arquivos**: digite `@` para buscar arquivos da atividade e dos
+  projetos dela, ou arraste arquivos e pastas do explorador para o campo de
+  mensagem.
 - **Delegar**: peça a uma sessão independente que delegue uma tarefa. Você pode
   responder na sessão delegada. O resultado volta à sessão que pediu a tarefa.
 - **Encerrar e retomar**: fechar a aba mantém a conversa na barra esquerda.

@@ -82,6 +82,15 @@ export function pasteSource(clip: Clip | undefined, system: readonly string[], s
 }
 
 /** "@path" for the composer: relative to the session's folder, quoted when it has a space. */
+/** The drag data of explorer rows: the root's absolute folder and the rows' paths inside it. */
+export const pathsType = 'application/x-mirai-paths'
+export function draggedPaths(data: DataTransfer) {
+  try {
+    const parsed = JSON.parse(data.getData(pathsType)) as { root: string; paths: string[] }
+    return parsed.paths.map(path => `${parsed.root.replace(/\/+$/, '')}/${path}`)
+  } catch { return [] }
+}
+
 export function mentionText(absolute: string, sessionCwd: string) {
   const root = sessionCwd.replace(/\/+$/, '')
   const path = root && absolute.startsWith(`${root}/`) ? absolute.slice(root.length + 1) : absolute

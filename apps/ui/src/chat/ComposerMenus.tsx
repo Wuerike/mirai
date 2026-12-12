@@ -35,14 +35,30 @@ function loadCommands(session: Session,connect:boolean) {
   return list
 }
 
-/** The activity's files, read again each time the "@" menu opens; paths relative to the session folder. */
+/**
+ * The activity's files and those of its ready projects, read again each time the "@" menu opens.
+ * The inserted path is relative to the session folder; a project's files show under the project's name.
+ */
 async function loadFiles(session: Session) {
   const { environmentId, workspaceId } = session.target
-  const result = await window.mirai!.command(command('files.list', { environmentId, ...(workspaceId ? { workspaceId } : {}) }, { recursive: true }))
-  const root = String(result.path), cwd = session.cwd ?? root
-  return (Array.isArray(result.files) ? result.files : []).map(file => {
-    const path = relativePath(`${root}/${String(file)}`, cwd)
-    return { key: path, label: path, insert: `@${path.includes(' ') ? `"${path}"` : path} ` }
+  const own = { environmentId, ...(workspaceId ? { workspaceId } : {}) }
+  const listing = (target: typeof own & { projectId?: string; worktreeId?: string }, name?: string) =>
+    window.mirai!.command(command('files.list', target, { recursive: true })).then(result => ({ result, name }))
+  const projects = workspaceId
+    ? ((await window.mirai!.command(command('workspace.projects', own)).catch(() => ({ projects: [] }))).projects as Record<string, unknown>[] ?? [])
+      .filter(p => p.state === 'Pronta' && typeof p.worktreeId === 'string' && typeof p.projectId === 'string')
+    : []
+  const [first, ...rest] = await Promise.allSettled([listing(own),
+    ...projects.map(p => listing({ ...own, projectId: String(p.projectId), worktreeId: String(p.worktreeId) }, String(p.name)))])
+  if (first.status === 'rejected') throw first.reason
+  const cwd = session.cwd ?? String(first.value.result.path)
+  return [first, ...rest].flatMap(entry => {
+    if (entry.status !== 'fulfilled') return []
+    const { result, name } = entry.value, root = String(result.path)
+    return (Array.isArray(result.files) ? result.files : []).map(file => {
+      const path = relativePath(`${root}/${String(file)}`, cwd)
+      return { key: path, label: name ? `${name}/${String(file)}` : path, insert: `@${path.includes(' ') ? `"${path}"` : path} ` }
+    })
   })
 }
 
@@ -77,7 +93,7 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
   useEffect(() => { if (!id) setClosed(undefined) }, [id])
 
   const items = !found || source?.kind !== found.kind ? [] : (source.items ?? [])
-    .filter(item => (found.kind === '/' ? item.key.toLowerCase().startsWith(query) : item.key.toLowerCase().includes(query)))
+    .filter(item => (found.kind === '/' ? item.key.toLowerCase().startsWith(query) : item.label.toLowerCase().includes(query)))
     .slice(0, found.kind === '@' ? 20 : undefined)
   const open = !!found && closed !== id
   function choose(item: Item) {

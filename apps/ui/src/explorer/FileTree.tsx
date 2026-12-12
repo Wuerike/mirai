@@ -8,7 +8,7 @@ import { ContextMenu } from '../ui/ContextMenu'
 import { errorText } from '../ui/useAction'
 import { clipboard, systemFiles, useClip } from './clipboard'
 import { createdFile, createdFolder, duplicated, moved as movedOp, pasted, renamed } from './operations'
-import { gitLetterNames, menuItems, menuKeys, menuLabels, pasteSource, UndoStack, type decorations, type MenuItem } from './rules'
+import { gitLetterNames, pathsType, menuItems, menuKeys, menuLabels, pasteSource, UndoStack, type decorations, type MenuItem } from './rules'
 import { ancestors, baseName, clipboardPaths, fileKind, joinPath, parentPath, projectRows, searchFiles, selectRows, treeKey, typeahead, type Cache, type Input, type Row } from './tree'
 
 /** What the panel asks of each root: its toolbar actions, and the focus when the arrows cross from one root to the next. */
@@ -37,7 +37,6 @@ const indent = 14
 const headHeight = 32
 /** One stack per window: undo works across roots, each operation carrying its own target. */
 const history = new UndoStack()
-const pathsType = 'application/x-mirai-paths'
 const kindIcons = { code: 'fileCode', text: 'fileText', data: 'fileData', image: 'fileImage', file: 'file' } as const
 
 /**
