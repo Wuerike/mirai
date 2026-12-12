@@ -1,3 +1,4 @@
+import { t } from '../settings/text'
 import { loadEditor, saveDraft, unsavedKey, useUnsaved, writeDraft } from './editorDrafts'
 import { QueryView } from './QueryView'
 import { ImageView } from './ImageView'
@@ -31,7 +32,7 @@ export async function createUntitledFile(target:Target):Promise<OpenFile> {
   const {entries}=await window.mirai!.command(command('files.list',target,{path:''}))
   const names=new Set((entries as Entry[]).map(entry=>entry.name))
   for(let number=1;;number++) {
-    const name=`Sem título-${number}`
+    const name=t("Sem título-{0}", number)
     if(names.has(name)) continue
     try {return await createFile(target,name)}
     catch(error) {
@@ -110,11 +111,11 @@ export function FileView({file,editorRef}:{file:OpenFile;editorRef:Ref<EditorHan
   const parts=file.path.split('/')
   return <section className="file-view" ref={view}>
     <div className="file-bar">
-      <nav className="file-crumbs" aria-label="Caminho do arquivo" title={absolute || file.path}>
+      <nav className="file-crumbs" aria-label={t("Caminho do arquivo")} title={absolute || file.path}>
         {parts.map((part,index)=><span key={parts.slice(0,index+1).join('/')}>{part}</span>)}
       </nav>
-      {views.length>1 && <fieldset className="segmented file-views"><legend className="sr-only">Modo de exibição</legend>
-        {views.map(item=><button type="button" key={item} aria-pressed={item===mode} title={`${viewLabels[item]} (Ctrl+Shift+V alterna)`}
+      {views.length>1 && <fieldset className="segmented file-views"><legend className="sr-only">{t("Modo de exibição")}</legend>
+        {views.map(item=><button type="button" key={item} aria-pressed={item===mode} title={t("{0} (Ctrl+Shift+V alterna)", viewLabels[item])}
           onClick={()=>show(item)}>{viewLabels[item]}</button>)}
       </fieldset>}
     </div>
@@ -127,10 +128,10 @@ export function FileView({file,editorRef}:{file:OpenFile;editorRef:Ref<EditorHan
       {error && <p className="file-error" role="alert">{error}</p>}
     </div>
     <footer className="file-status">
-      <span role="status">{busy ? 'Salvando…' : dirty ? 'Não salvo' : ''}</span>
+      <span role="status">{busy ? t("Salvando…") : dirty ? t("Não salvo") : ''}</span>
       {mode==='image' && imageInfo && <span>{imageInfo}</span>}
       {mode==='code' && cursor && <>
-        <span>Ln {cursor.line}, Col {cursor.column}{cursor.selected ? ` (${cursor.selected} selecionados)` : ''}</span>
+        <span>Ln {cursor.line}, Col {cursor.column}{cursor.selected ? ` (${t("{0} selecionados",cursor.selected)})` : ''}</span>
         <span>{cursor.indent}</span><span>UTF-8</span><span>{cursor.eol}</span><span>{languageLabel(cursor.language)}</span>
       </>}
     </footer>

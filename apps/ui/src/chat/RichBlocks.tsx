@@ -1,3 +1,4 @@
+import { t } from '../settings/text'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Options } from 'react-markdown'
 
@@ -20,11 +21,11 @@ export function Mermaid({ code, fallback }: { code: string; fallback: ReactNode 
     }).catch(() => { if (live) setFailed(true) })
     return () => { live = false }
   }, [code])
-  if (failed) return <>{fallback}<p className="rich-note" role="alert">Diagrama inválido</p></>
+  if (failed) return <>{fallback}<p className="rich-note" role="alert">{t("Diagrama inválido")}</p></>
   return <div className="mermaid-block">
-    <button type="button" className="ghost-button" onClick={() => setShowCode(!showCode)}>{showCode ? 'Ver diagrama' : 'Ver código'}</button>
+    <button type="button" className="ghost-button" onClick={() => setShowCode(!showCode)}>{showCode ? t("Ver diagrama") : t("Ver código")}</button>
     {/* mermaid's strict security level sanitizes the SVG it returns. */}
-    {showCode || !svg ? fallback : <div className="mermaid-diagram" role="img" aria-label="Diagrama"
+    {showCode || !svg ? fallback : <div className="mermaid-diagram" role="img" aria-label={t("Diagrama")}
       ref={el => { if (el && el.innerHTML !== svg) el.innerHTML = svg }}/>}
   </div>
 }
@@ -37,7 +38,7 @@ export function Mermaid({ code, fallback }: { code: string; fallback: ReactNode 
 // The frame loads `sandbox.html` (its own CSP: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:)
 // and receives the HTML by postMessage. Still `sandbox="allow-scripts"` without `allow-same-origin`.
 export function HtmlPreview({ code }: { code: string }) {
-  return <iframe className="html-preview" title="Visualização do HTML" sandbox="allow-scripts" src="sandbox.html"
+  return <iframe className="html-preview" title={t("Visualização do HTML")} sandbox="allow-scripts" src="sandbox.html"
     onLoad={e => e.currentTarget.contentWindow?.postMessage(code, '*')}/>
 }
 

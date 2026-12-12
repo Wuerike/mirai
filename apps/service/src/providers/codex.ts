@@ -36,7 +36,7 @@ export class Codex implements ChatProvider {
   constructor(private cwd:string,private emit:(event:ProviderEvent)=>void,private permissions:Permissions,private launch:AgentLaunch|typeof launchCodex=launchCodex){}
   async open(id?:string,tools:Data[]=[],instructions?:string,options:OpenOptions={}){
     const {cwd,child}=await this.launch(this.cwd)
-    const rpc=new LineRpc(child,'Codex',(m,p,i)=>this.receive(m,p,i),text=>this.emit({kind:'disconnected',threadId:this.thread,text}),false)
+    const rpc=new LineRpc(child,'Codex',(m,p,i)=>this.receive(m,p,i),(text,issue)=>this.emit({kind:'disconnected',threadId:this.thread,text,issue}),false)
     this.rpc=rpc
     this.tools=new Set(tools.map(tool=>String(tool.name)))
     await rpc.request('initialize',{clientInfo:{name:'mirai',version:'0.1.0'},capabilities:{experimentalApi:true}})

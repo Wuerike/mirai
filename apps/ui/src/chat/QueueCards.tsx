@@ -1,3 +1,4 @@
+import { t } from '../settings/text'
 import { useCallback, useId, useState, type KeyboardEvent } from 'react'
 import { command } from '@mirai/contracts'
 import { Icon } from '../Icon'
@@ -46,33 +47,33 @@ export function QueueCards({ session, connected }: { session: Session; connected
     void save()
   }
   const editor = (editing: Editing) => <li key={editing.id} className="queue-row editing">
-    <textarea aria-label="Editar mensagem da fila" ref={focus} value={editing.text}
+    <textarea aria-label={t("Editar mensagem da fila")} ref={focus} value={editing.text}
       onChange={e => setEditing({ ...editing, text: e.target.value, error: '' })} onKeyDown={keyDown}/>
-    {(editing.error || gone) && <p className="composer-error" role="alert">{editing.error || 'Esta mensagem já foi enviada'}</p>}
+    {(editing.error || gone) && <p className="composer-error" role="alert">{editing.error || t("Esta mensagem já foi enviada")}</p>}
     <span className="queue-edit-actions">
-      <button type="button" className="ghost-button" onClick={() => setEditing(undefined)}>Cancelar</button>
-      <button type="button" className="primary" disabled={!connected || editing.busy || gone} onClick={() => void save()}>Salvar</button>
+      <button type="button" className="ghost-button" onClick={() => setEditing(undefined)}>{t("Cancelar")}</button>
+      <button type="button" className="primary" disabled={!connected || editing.busy || gone} onClick={() => void save()}>{t("Salvar")}</button>
     </span>
   </li>
   const row = (item: QueueItem) => editing?.id === item.id ? editor(editing) : <li key={item.id} className="queue-row">
     <button type="button" className="queue-text" title={item.text} onClick={() => setEditing({ id: item.id, text: item.text, error: '', busy: false })}>
-      {item.text.replace(/\s+/g, ' ').trim() || 'Imagem'}</button>
+      {item.text.replace(/\s+/g, ' ').trim() || t("Imagem")}</button>
     {!!item.attachments.length && <span className="queue-images" title={item.attachments.length === 1 ? '1 imagem' : `${item.attachments.length} imagens`}><Icon name="image"/>{item.attachments.length}<span className="sr-only">{item.attachments.length === 1 ? ' imagem' : ' imagens'}</span></span>}
     <span className="queue-actions">
-      <button type="button" className="ghost-button" aria-label="Editar" title="Editar"
+      <button type="button" className="ghost-button" aria-label={t("Editar")} title={t("Editar")}
         onClick={() => setEditing({ id: item.id, text: item.text, error: '', busy: false })}><Icon name="edit"/></button>
-      <button type="button" className="ghost-button" aria-label="Enviar agora" title="Enviar agora" disabled={!connected}
+      <button type="button" className="ghost-button" aria-label={t("Enviar agora")} title={t("Enviar agora")} disabled={!connected}
         onClick={() => void run('chat.queue.sendNow', { id: item.id })}><Icon name="send"/></button>
-      <button type="button" className="ghost-button" aria-label="Remover" title="Remover" disabled={!connected}
+      <button type="button" className="ghost-button" aria-label={t("Remover")} title={t("Remover")} disabled={!connected}
         onClick={() => void run('chat.queue.remove', { id: item.id })}><Icon name="x"/></button>
     </span>
   </li>
-  return <section className="queue" aria-label="Fila">
+  return <section className="queue" aria-label={t("Fila")}>
     <header className="queue-head">
       <button type="button" className="queue-toggle" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
-        {items.length} na fila<Icon name="chevron"/></button>
-      {paused && <span className="queue-paused">Fila pausada · <button type="button" className="ghost-button" disabled={!connected}
-        onClick={() => void run('chat.queue.resume')}>Retomar</button></span>}
+        {items.length} {t("na fila")}<Icon name="chevron"/></button>
+      {paused && <span className="queue-paused">{t("Fila pausada ·")} <button type="button" className="ghost-button" disabled={!connected}
+        onClick={() => void run('chat.queue.resume')}>{t("Retomar")}</button></span>}
     </header>
     {open && <ul className="queue-list" id={listId}>
       {items.map(row)}

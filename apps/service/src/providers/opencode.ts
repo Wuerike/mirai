@@ -49,8 +49,8 @@ export class OpenCode implements ChatProvider {
     private launch:((cwd:string)=>ReturnType<AgentLaunch>&{fromWindows?:boolean})|typeof launchOpenCode=launchOpenCode){}
   async open(id?:string,tools:Data[]=[],instructions='',options:OpenOptions={}){
     const {cwd,child,fromWindows}=await this.launch(this.cwd)
-    const rpc=new LineRpc(child,'OpenCode',(m,p,i)=>this.receive(m,p,i),text=>{
-      this.close();this.emit({kind:'disconnected',threadId:this.thread,text})
+    const rpc=new LineRpc(child,'OpenCode',(m,p,i)=>this.receive(m,p,i),(text,issue)=>{
+      this.close();this.emit({kind:'disconnected',threadId:this.thread,text,issue})
     })
     this.rpc=rpc
     const hello=await rpc.request('initialize',{protocolVersion:1,clientCapabilities:{},clientInfo:{name:'mirai',version:'1'}})

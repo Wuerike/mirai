@@ -1,3 +1,4 @@
+import { t } from '../settings/text'
 import { useEffect, useRef } from 'react'
 import type { DiffMode } from '../chat/diff'
 import { languageOf } from '../files/languages'
@@ -23,7 +24,7 @@ export default function FileDiff({original,modified,path,previousPath,mode}:{
         ignoreTrimWhitespace:false, renderIndicators:true, renderMarginRevertIcon:false, renderGutterMenu:false,
         fontFamily:'"JetBrains Mono Variable", ui-monospace, monospace',fontSize:13,lineHeight:20,
         minimap:{enabled:false},scrollBeyondLastLine:false,scrollbar:{alwaysConsumeMouseWheel:false},
-        stopRenderingLineAfter:-1,originalAriaLabel:'Arquivo original',modifiedAriaLabel:'Arquivo modificado',
+        stopRenderingLineAfter:-1,originalAriaLabel:t("Arquivo original"),modifiedAriaLabel:t("Arquivo modificado"),
       })
       instance.setModel({original:before,modified:after})
       editor.current=instance

@@ -1,3 +1,5 @@
+import type {Locale} from '@mirai/contracts'
+import {translate} from './settings/text'
 import {locale} from './settings/locale'
 import {eventErrorText, isProviderName,type ProviderName} from '@mirai/contracts'
 import { useEffect, useState } from 'react'
@@ -15,6 +17,15 @@ export interface Session { provider?:ProviderName; titleSuggestion?:string; ende
 export function sessionKey(target: Target) {
   return JSON.stringify([target.environmentId, target.workspaceId ?? '', target.sessionId ?? ''])
 }
+function openedTitle(event:Event,language:Locale) {
+  const payload=event.payload, title=String(payload.title ?? event.target.sessionId)
+  const source=payload.titleSource
+  if(isRecord(source) && source.kind==='terminal')return translate(language,'Conversa do terminal')
+  if(isRecord(source) && source.kind==='branch')return translate(language,'{0} · ramificação',source.base)
+  // Only the original opened event for an independent session comes from the
+  // automatic counter. Subsequent rename events always carry the person's text.
+  return language==='en' && payload.role==='independent' && /^Sessão \d+$/.test(title) ? title.replace(/^Sessão /,'Session ') : title
+}
 export function projectSessions(events: Event[], language=locale()): Session[] {
   const sessions = new Map<string, Session>()
   for (const event of events) {
@@ -22,7 +33,7 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
     const key = sessionKey(event.target)
     if (event.kind === 'session.opened') {
       const previous = sessions.get(key)
-      sessions.set(key, { key,provider:isProviderName(event.payload.provider)?event.payload.provider:previous?.provider??'claude', target: event.target, title: event.payload.role==='independent' && /^Sessão \d+$/.test(String(event.payload.title)) && language==='en' ? String(event.payload.title).replace(/^Sessão /,'Session ') : String(event.payload.title ?? event.target.sessionId), titleSuggestion:previous?.titleSuggestion,
+      sessions.set(key, { key,provider:isProviderName(event.payload.provider)?event.payload.provider:previous?.provider??'claude', target: event.target, title: openedTitle(event,language), titleSuggestion:previous?.titleSuggestion,
         accessMode:sessionAccessMode(event.payload.accessMode,event.payload.role==='additional'?'workspace-write':'read-only'),
         cwd: String(event.payload.cwd ?? ''), role: event.payload.role==='principal'?'independent':String(event.payload.role ?? 'additional'), events: previous?.events ?? [],
         queue: previous?.queue ?? { items: [], paused: false }, pendingRequests: previous?.pendingRequests ?? [], running: previous?.running ?? false, tasks: [],

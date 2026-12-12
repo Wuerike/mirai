@@ -1,3 +1,4 @@
+import { t } from '../settings/text'
 import type { Event } from '@mirai/contracts'
 import type { Session } from '../navigation'
 import { RequestCard } from './RequestCard'
@@ -7,8 +8,8 @@ export function PendingDock({ session, requests = session.pendingRequests }: { s
   const [first] = requests
   if (!first) return null
   const count = requests.length
-  return <section className="pending-dock" aria-label="Pedido pendente">
-    {count > 1 && <p className="pending-count">1 de {count}</p>}
+  return <section className="pending-dock" aria-label={t("Pedido pendente")}>
+    {count > 1 && <p className="pending-count">{t("1 de")} {count}</p>}
     <RequestCard key={String(first.payload.requestId)} event={first} target={session.target}/>
   </section>
 }

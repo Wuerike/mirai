@@ -1,29 +1,31 @@
+import {locale} from './settings/locale'
+import { t } from './settings/text'
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {command,providerNames,type ProviderName,type SubscriptionUsage,type UsageBalance,type UsageWindow} from '@mirai/contracts'
 import {Dialog} from './ui/Dialog'
 import {Icon} from './Icon'
 
 const providers=Object.keys(providerNames) as ProviderName[]
-const number=new Intl.NumberFormat(undefined,{maximumSignificantDigits:15})
+const numbers={en:new Intl.NumberFormat('en',{maximumSignificantDigits:15}),'pt-BR':new Intl.NumberFormat('pt-BR',{maximumSignificantDigits:15})}
 function metric(value:UsageBalance|UsageWindow|null){
-  if(!value)return 'Indisponível'
-  if('percent' in value)return number.format(value.percent)+'%'
-  const amount=typeof value.value==='number'?number.format(value.value):value.value
-  return amount+' '+(value.unit==='credits'?'créditos':value.unit==='requests'?'solicitações':value.unit)
+  if(!value)return t("Indisponível")
+  if('percent' in value)return numbers[locale()].format(value.percent)+'%'
+  const amount=typeof value.value==='number'?numbers[locale()].format(value.value):value.value
+  return amount+' '+(value.unit==='credits'?t("créditos"):value.unit==='requests'?t("solicitações"):value.unit)
 }
 function Time({at}:{at:number}){
   const date=new Date(at)
-  return <time dateTime={date.toISOString()}>{date.toLocaleString()}</time>
+  return <time dateTime={date.toISOString()}>{date.toLocaleString(locale())}</time>
 }
 function details(row:SubscriptionUsage){
   return <section key={row.provider} data-provider={row.provider} aria-label={providerNames[row.provider]}>
     <h3>{providerNames[row.provider]}</h3>
-    {row.status==='unavailable'?<p>Indisponível</p>:<>
-      {row.status==='stale'&&<p className="attention-text">Desatualizado</p>}
+    {row.status==='unavailable'?<p>{t("Indisponível")}</p>:<>
+      {row.status==='stale'&&<p className="attention-text">{t("Desatualizado")}</p>}
       <dl>{[...row.windows,...row.balances].map(m=><div key={JSON.stringify([m.label,'unit' in m?m.unit:'percent',m.resetsAt])}>
-        <dt>{m.label}{'value' in m?' · Saldo':''}</dt><dd>{metric(m)}{m.resetsAt!==undefined&&<small>Renova em <Time at={m.resetsAt}/></small>}</dd>
+        <dt>{'labelKind' in m && m.labelKind==='resets'?t('Reinícios'):m.label}{'value' in m?t(" · Saldo"):''}</dt><dd>{metric(m)}{m.resetsAt!==undefined&&<small>{t("Renova em")} <Time at={m.resetsAt}/></small>}</dd>
       </div>)}</dl>
-      {row.updatedAt!==null&&<p className="usage-read-at">Leitura de <Time at={row.updatedAt}/></p>}
+      {row.updatedAt!==null&&<p className="usage-read-at">{t("Leitura de")} <Time at={row.updatedAt}/></p>}
     </>}
   </section>
 }
@@ -50,23 +52,23 @@ export function SubscriptionFooter({environmentId}:{environmentId:string}){
   const rows=Object.values(accounts).filter((v):v is SubscriptionUsage=>!!v)
   const urgency=(r:SubscriptionUsage)=>r.summary&&'percent' in r.summary?r.summary.percent:-1
   rows.sort((a,b)=>urgency(b)-urgency(a)||providers.indexOf(a.provider)-providers.indexOf(b.provider))
-  const empty=busy?'Consultando assinaturas…':error?'Uso indisponível':'Nenhuma assinatura identificada'
+  const empty=busy?t("Consultando assinaturas…"):error?t("Uso indisponível"):t("Nenhuma assinatura identificada")
   function close(){setOpen(false);requestAnimationFrame(()=>trigger.current?.focus())}
   return <footer className="subscription-footer" aria-busy={busy}>
-    <button ref={trigger} type="button" aria-label="Uso das assinaturas" aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(true)}>
-      <span className="usage-title">Assinaturas</span>
+    <button ref={trigger} type="button" aria-label={t("Uso das assinaturas")} aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(true)}>
+      <span className="usage-title">{t("Assinaturas")}</span>
       {rows.map(r=><span className="usage-chip" data-provider={r.provider} data-warning={urgency(r)>=80} key={r.provider}>
-        {providerNames[r.provider]} <strong>{metric(r.summary)}</strong>{r.status==='stale'&&' · Desatualizado'}
+        {providerNames[r.provider]} <strong>{metric(r.summary)}</strong>{r.status==='stale'&&' · '+t("Desatualizado")}
       </span>)}
       {rows.length>1&&<span className="usage-more">+{rows.length-1}</span>}
       {!rows.length&&<span>{empty}</span>}<Icon name="chevron"/>
     </button>
-    {open&&<Dialog label="Uso das assinaturas" className="subscription-detail" onClose={close}>
-      <header><h2>Uso das assinaturas</h2><button className="icon-button" type="button" aria-label="Fechar" onClick={close}><Icon name="close"/></button></header>
+    {open&&<Dialog label={t("Uso das assinaturas")} className="subscription-detail" onClose={close}>
+      <header><h2>{t("Uso das assinaturas")}</h2><button className="icon-button" type="button" aria-label={t("Fechar")} onClick={close}><Icon name="close"/></button></header>
       {rows.map(details)}
       {!rows.length&&<p>{empty}</p>}
-      <div className="dialog-actions"><button type="button" aria-label="Atualizar assinaturas" onClick={refresh} disabled={busy}>
-        <Icon name="refresh"/>{busy?'Atualizando…':'Atualizar'}
+      <div className="dialog-actions"><button type="button" aria-label={t("Atualizar assinaturas")} onClick={refresh} disabled={busy}>
+        <Icon name="refresh"/>{busy?t("Atualizando…"):t("Atualizar")}
       </button></div>
     </Dialog>}
   </footer>

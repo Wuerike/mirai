@@ -1,3 +1,5 @@
+import {locale} from '../settings/locale'
+import { t,translate } from '../settings/text'
 import { diffLines, structuredPatch } from 'diff'
 import { isMiraiFile, toolPath, type ToolItem } from './labels'
 
@@ -18,7 +20,7 @@ const record = (value: unknown) => (typeof value === 'object' && value !== null 
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
 const split = (value: string) => (value ? value.replace(/\n$/, '').split('\n') : [])
 const position = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : undefined
-const gap = (count: number): Note => ({kind:'gap',text:count === 1 ? '1 linha omitida' : `${count} linhas omitidas`})
+const gap = (count: number,language=locale()): Note => ({kind:'gap',text:count === 1 ? translate(language,"1 linha omitida") : translate(language,"{0} linhas omitidas", count)})
 const patchLine = (line: string): DiffLine => ({ kind: line[0] as DiffLine['kind'], text: line.slice(1) })
 
 /** Git uses the previous line number as the anchor of an empty range. */
@@ -85,7 +87,7 @@ export function projectPatch(blocks: PatchBlock[], mode: DiffMode): PatchRow[] {
     const omitted = old !== undefined && oldEnd !== undefined ? old - oldEnd :
       next !== undefined && newEnd !== undefined ? next - newEnd : undefined
     if (omitted !== undefined && omitted > 0) rows.push(gap(omitted))
-    else if (previous && omitted === undefined) rows.push({kind:'gap',text:'Intervalo omitido'})
+    else if (previous && omitted === undefined) rows.push({kind:'gap',text:t("Intervalo omitido")})
     const removed: DiffCell[] = [], added: DiffCell[] = []
     const flush = () => {
       for (let i=0;i<Math.max(removed.length,added.length);i++) rows.push({kind:'line',cells:[removed[i] ?? null, added[i] ?? null]})
@@ -175,7 +177,7 @@ function partialEdit(input:unknown):Hunk {
 }
 
 /** Prefer the provider's patch. Compute a bounded-context patch when both file versions are known. */
-export function toolDiff(item: Pick<ToolItem, 'name' | 'input' | 'patch' | 'before' | 'output'>): ToolDiff | undefined {
+export function toolDiff(item: Pick<ToolItem, 'name' | 'input' | 'patch' | 'before' | 'output'>,language=locale()): ToolDiff | undefined {
   if (!hasToolDiff(item)) return undefined
   const input = record(item.input)
   let trailing=0
@@ -194,8 +196,8 @@ export function toolDiff(item: Pick<ToolItem, 'name' | 'input' | 'patch' | 'befo
   const lines=hunks.flatMap(h=>h.lines)
   const replaced = !item.patch && item.before === undefined && (item.name==='Write' || (isMiraiFile(item.name) && replacedFile(item.output)))
   const blocks:PatchBlock[]=hunks[0] && hunks[0].oldStart===undefined && hunks[0].newStart===undefined ?
-    [{kind:'meta',text:'Trecho sem posição informada'},...hunks] : hunks
-  if(trailing>0)blocks.push(gap(trailing))
+    [{kind:'meta',text:translate(language,"Trecho sem posição informada")},...hunks] : hunks
+  if(trailing>0)blocks.push(gap(trailing,language))
   return {path:toolPath(item)??'', blocks, added:lines.filter(l=>l.kind==='+').length, removed:lines.filter(l=>l.kind==='-').length,
     ...(replaced ? {replaced} : {})}
 }

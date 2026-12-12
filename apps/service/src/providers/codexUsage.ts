@@ -52,7 +52,7 @@ export async function readCodexUsage(launch:AgentLaunch|typeof launchCodex=launc
       }
     }
     const resets=data.rateLimitResetCredits
-    if(isRecord(resets)&&typeof resets.availableCount==='number')balances.push({label:'Resets',unit:'credits',value:resets.availableCount,...renewal(resets.nextExpiresAt)})
+    if(isRecord(resets)&&typeof resets.availableCount==='number')balances.push({label:'Resets',labelKind:'resets',unit:'credits',value:resets.availableCount,...renewal(resets.nextExpiresAt)})
     return reading(account,windows,balances)
   }catch{return account?failed(account):null}
   finally{clearTimeout(timer);rpc.close()}

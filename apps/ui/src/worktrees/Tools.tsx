@@ -1,3 +1,4 @@
+import { t } from '../settings/text'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { command, type FileDiffVersions, type Target } from '@mirai/contracts'
 import type { OpenFile } from '../files/FileView'
@@ -30,30 +31,30 @@ function DiffView({target,file,staged}:{target:Target;file?:string;staged?:boole
       if (!active) return
       if (file!==undefined) {
         const previousPath=typeof data.previousPath==='string' ? data.previousPath : undefined
-        const label=(previousPath ? previousPath+' → ' : '')+file+' · '+(staged ? 'staged' : 'não staged')
+        const label=(previousPath ? previousPath+' → ' : '')+file+' · '+(staged ? 'staged' : t("não staged"))
         const versions=data.versions as FileDiffVersions|undefined
         setSections(data.diff ? [{label,previousPath,versions,
           blocks:hasBoth(versions) || versions?.kind==='binary' ? [] : parseGitPatch(String(data.diff))}] : [])
       } else {
-        setSections([['Commits da atividade',data.committed],['No índice',data.staged],['Alterações locais',data.working]]
+        setSections([[t("Commits da atividade"),data.committed],[t("No índice"),data.staged],[t("Alterações locais"),data.working]]
           .flatMap(([label,patch])=>typeof patch==='string' && patch ? [{label:String(label),blocks:parseGitPatch(patch)}] : []))
       }
     }).catch(err=>{if(active) {setSections(undefined);setError(errorText(err))}})
     return ()=>{active=false}
   },[target,revision,file,staged])
   return <div className="diff-view">
-    <div className="actions"><ModePicker mode={mode}/><button type="button" onClick={()=>refresh(n=>n+1)}><Icon name="refresh"/>Atualizar diff</button></div>
+    <div className="actions"><ModePicker mode={mode}/><button type="button" onClick={()=>refresh(n=>n+1)}><Icon name="refresh"/>{t("Atualizar diff")}</button></div>
     {error && <p role="alert">{error}</p>}
-    {!sections && !error && <p role="status">Carregando diff…</p>}
-    {sections?.length === 0 && <p>{file===undefined ? 'Checkout sem alterações.' : 'Este arquivo não tem mais alterações neste lado.'}</p>}
+    {!sections && !error && <p role="status">{t("Carregando diff…")}</p>}
+    {sections?.length === 0 && <p>{file===undefined ? t("Checkout sem alterações.") : t("Este arquivo não tem mais alterações neste lado.")}</p>}
     {sections?.map(({label,versions,blocks,previousPath})=>{
       const complete=file!==undefined && hasBoth(versions)
       return <section className={complete?'diff-section complete':'diff-section'} key={label}><h2>{label}</h2>
-        {complete ? <Suspense fallback={<p role="status">Carregando editor…</p>}><FileDiff path={file} previousPath={previousPath}
+        {complete ? <Suspense fallback={<p role="status">{t("Carregando editor…")}</p>}><FileDiff path={file} previousPath={previousPath}
           original={versions.original} modified={versions.modified} mode={mode}/></Suspense> :
-          versions?.kind==='binary' ? <p>Arquivo binário. Comparação de texto indisponível.</p> :
-          <>{versions?.kind==='text' && <p>{versions.original===null ? 'Arquivo adicionado' : 'Arquivo excluído'}</p>}
-            {versions?.kind==='unavailable' && <p>Versões completas indisponíveis. Exibindo o patch do Git.</p>}
+          versions?.kind==='binary' ? <p>{t("Arquivo binário. Comparação de texto indisponível.")}</p> :
+          <>{versions?.kind==='text' && <p>{versions.original===null ? t("Arquivo adicionado") : t("Arquivo excluído")}</p>}
+            {versions?.kind==='unavailable' && <p>{t("Versões completas indisponíveis. Exibindo o patch do Git.")}</p>}
             <PatchView blocks={blocks} mode={mode}/></>}
       </section>
     })}
@@ -62,6 +63,6 @@ function DiffView({target,file,staged}:{target:Target;file?:string;staged?:boole
 export function Tools({item,onChat}:{item:CheckoutTool;onChat?:(target:Target)=>void}) {
   return <section className="tool-view">
     {item.kind==='diff' ? <DiffView target={item.target} file={item.file} staged={item.staged}/> :
-      <Suspense fallback={<p className="tool-loading" role="status">Abrindo terminal…</p>}><TerminalView target={item.target} terminalId={item.terminalId} onChat={onChat}/></Suspense>}
+      <Suspense fallback={<p className="tool-loading" role="status">{t("Abrindo terminal…")}</p>}><TerminalView target={item.target} terminalId={item.terminalId} onChat={onChat}/></Suspense>}
   </section>
 }

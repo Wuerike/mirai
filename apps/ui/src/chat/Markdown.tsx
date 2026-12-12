@@ -1,3 +1,4 @@
+import { t } from '../settings/text'
 import {memo,useMemo,useRef,useState} from 'react'
 import {Fragment,jsx,jsxs} from 'react/jsx-runtime'
 import {toJsxRuntime} from 'hast-util-to-jsx-runtime'
@@ -55,7 +56,7 @@ function CodeBlock({node,languages,runCommand,open}:CommandActions & {node?:Elem
   const content=code.children.map(child=>child.type==='text'?child.value:'').join('').replace(/\n$/,'')
   const language=String(code.properties.className ?? '').replace(/^language-/,'')
   async function copy(){
-    try{await navigator.clipboard.writeText(content);setStatus('Copiado')}
+    try{await navigator.clipboard.writeText(content);setStatus(t("Copiado"))}
     catch(error){setStatus(errorText(error))}
   }
   async function run(intent:'review'|'execute'){
@@ -63,12 +64,12 @@ function CodeBlock({node,languages,runCommand,open}:CommandActions & {node?:Elem
   }
   const html=!open && language.toLowerCase()==='html'
   const view=<div className="code-block"><div className="code-controls"><span>{language}</span>
-    {html && <button type="button" className="ghost-button" aria-pressed={preview} onClick={()=>setPreview(!preview)}>{preview ? 'Ver código' : 'Visualizar'}</button>}
+    {html && <button type="button" className="ghost-button" aria-pressed={preview} onClick={()=>setPreview(!preview)}>{preview ? t("Ver código") : t("Visualizar")}</button>}
     <button className="icon-button" type="button"
-    aria-label="Copiar" title="Copiar" onClick={()=>void copy()}><Icon name="copy"/></button>
+    aria-label={t("Copiar")} title={t("Copiar")} onClick={()=>void copy()}><Icon name="copy"/></button>
     {languages.includes(language.toLowerCase()) && <>
-      <button type="button" className="icon-button" aria-label="Revisar no terminal" title="Revisar no terminal" onClick={()=>void run('review')}><Icon name="edit"/></button>
-      <button type="button" className="icon-button" aria-label="Executar no terminal" title="Executar no terminal" onClick={()=>void run('execute')}><Icon name="play"/></button>
+      <button type="button" className="icon-button" aria-label={t("Revisar no terminal")} title={t("Revisar no terminal")} onClick={()=>void run('review')}><Icon name="edit"/></button>
+      <button type="button" className="icon-button" aria-label={t("Executar no terminal")} title={t("Executar no terminal")} onClick={()=>void run('execute')}><Icon name="play"/></button>
     </>}</div>
     {html && preview ? <HtmlPreview code={content}/> : <pre><code>{language && highlighter.registered(language)?toJsxRuntime(highlighter.highlight(language,content),{Fragment,jsx,jsxs}):content}</code></pre>}
     {status && <span role="status">{status}</span>}</div>
@@ -117,7 +118,7 @@ export function Markdown({text,onFile,languages,runCommand,streaming=false}:Comm
   const components=useMemo(()=>{const forBlock=(open:boolean):Components=>({a:({href,children})=>{
       if(!href)return <span>{children}</span>
       if(/^(?:https?:|mailto:|\/\/)/i.test(href))return <a href={href} target="_blank" rel="noreferrer">{children}</a>
-      return <a href={href} onClick={e=>{e.preventDefault();setFailure('');void latest.current.onFile(href).catch(()=>setFailure('Arquivo indisponível: '+href))}}>{children}</a>
+      return <a href={href} onClick={e=>{e.preventDefault();setFailure('');void latest.current.onFile(href).catch(()=>setFailure(t("Arquivo indisponível: ")+href))}}>{children}</a>
     },pre:({node})=><CodeBlock node={node} open={open} languages={languages} runCommand={(content,intent)=>latest.current.runCommand(content,intent)}/>,img:({alt})=><span>{alt}</span>})
     return {closed:forBlock(false),open:forBlock(true)}},[languages])
   // Blocks only grow at the end, so each keeps its start offset as key.

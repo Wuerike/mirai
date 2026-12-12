@@ -1,3 +1,4 @@
+import { t } from '../settings/text'
 import { useEffect, useRef, useState } from 'react'
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
@@ -22,17 +23,17 @@ export function splitFrontMatter(text:string) {
 
 type Block = {label:string;hint:string;keys:string[];run:(editor:Editor)=>void}
 const blocks:Block[]=[
-  {label:'Texto',hint:'Parágrafo comum',keys:['texto','paragrafo','p'],run:e=>e.chain().focus().setParagraph().run()},
-  {label:'Título 1',hint:'#',keys:['h1','titulo','heading'],run:e=>e.chain().focus().setHeading({level:1}).run()},
-  {label:'Título 2',hint:'##',keys:['h2','titulo','heading'],run:e=>e.chain().focus().setHeading({level:2}).run()},
-  {label:'Título 3',hint:'###',keys:['h3','titulo','heading'],run:e=>e.chain().focus().setHeading({level:3}).run()},
-  {label:'Lista',hint:'- item',keys:['lista','bullet','ul'],run:e=>e.chain().focus().toggleBulletList().run()},
-  {label:'Lista numerada',hint:'1. item',keys:['numerada','ordered','ol'],run:e=>e.chain().focus().toggleOrderedList().run()},
-  {label:'Tarefas',hint:'- [ ] item',keys:['tarefas','todo','task','checklist'],run:e=>e.chain().focus().toggleTaskList().run()},
-  {label:'Citação',hint:'> texto',keys:['citacao','quote','blockquote'],run:e=>e.chain().focus().toggleBlockquote().run()},
-  {label:'Bloco de código',hint:'```',keys:['codigo','code'],run:e=>e.chain().focus().toggleCodeBlock().run()},
-  {label:'Tabela',hint:'3 × 3',keys:['tabela','table'],run:e=>e.chain().focus().insertTable({rows:3,cols:3,withHeaderRow:true}).run()},
-  {label:'Divisor',hint:'---',keys:['divisor','linha','hr','separador'],run:e=>e.chain().focus().setHorizontalRule().run()},
+  {get label(){return t("Texto")},get hint(){return t("Parágrafo comum")},keys:['texto','paragrafo','p'],run:e=>e.chain().focus().setParagraph().run()},
+  {get label(){return t("Título 1")},hint:'#',keys:['h1','titulo','heading'],run:e=>e.chain().focus().setHeading({level:1}).run()},
+  {get label(){return t("Título 2")},hint:'##',keys:['h2','titulo','heading'],run:e=>e.chain().focus().setHeading({level:2}).run()},
+  {get label(){return t("Título 3")},hint:'###',keys:['h3','titulo','heading'],run:e=>e.chain().focus().setHeading({level:3}).run()},
+  {get label(){return t("Lista")},hint:'- item',keys:['lista','bullet','ul'],run:e=>e.chain().focus().toggleBulletList().run()},
+  {get label(){return t("Lista numerada")},hint:'1. item',keys:['numerada','ordered','ol'],run:e=>e.chain().focus().toggleOrderedList().run()},
+  {get label(){return t("Tarefas")},hint:'- [ ] item',keys:['tarefas','todo','task','checklist'],run:e=>e.chain().focus().toggleTaskList().run()},
+  {get label(){return t("Citação")},get hint(){return t("> texto")},keys:['citacao','quote','blockquote'],run:e=>e.chain().focus().toggleBlockquote().run()},
+  {get label(){return t("Bloco de código")},hint:'```',keys:['codigo','code'],run:e=>e.chain().focus().toggleCodeBlock().run()},
+  {get label(){return t("Tabela")},hint:'3 × 3',keys:['tabela','table'],run:e=>e.chain().focus().insertTable({rows:3,cols:3,withHeaderRow:true}).run()},
+  {get label(){return t("Divisor")},hint:'---',keys:['divisor','linha','hr','separador'],run:e=>e.chain().focus().setHorizontalRule().run()},
 ]
 const fold=(text:string)=>text.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase()
 
@@ -48,39 +49,39 @@ function Toolbar({editor}:{editor:Editor}) {
       onMouseDown={event=>event.preventDefault()} onClick={run}>{glyph}</button>
   function link() {
     if(editor.isActive('link')) {editor.chain().focus().extendMarkRange('link').unsetLink().run();return}
-    const href=window.prompt('Endereço do link')
+    const href=window.prompt(t("Endereço do link"))
     if(href) editor.chain().focus().extendMarkRange('link').setLink({href}).run()
   }
   const chain=()=>editor.chain().focus()
-  return <div className="md-toolbar" role="toolbar" aria-label="Formatação">
-    <select aria-label="Estilo do bloco" value={state.block} onChange={event=>{
+  return <div className="md-toolbar" role="toolbar" aria-label={t("Formatação")}>
+    <select aria-label={t("Estilo do bloco")} value={state.block} onChange={event=>{
       const value=event.target.value
       if(value==='p') chain().setParagraph().run()
       else chain().setHeading({level:Number(value.slice(1)) as 1|2|3}).run()
     }}>
-      <option value="p">Texto</option><option value="h1">Título 1</option><option value="h2">Título 2</option><option value="h3">Título 3</option>
+      <option value="p">{t("Texto")}</option><option value="h1">{t("Título 1")}</option><option value="h2">{t("Título 2")}</option><option value="h3">{t("Título 3")}</option>
     </select>
     <span className="md-tool-gap"/>
-    {button('Negrito','B',state.bold,()=>chain().toggleBold().run(),'Ctrl+B')}
-    {button('Itálico','I',state.italic,()=>chain().toggleItalic().run(),'Ctrl+I')}
-    {button('Tachado','S',state.strike,()=>chain().toggleStrike().run(),'Ctrl+Shift+S')}
-    {button('Código','</>',state.code,()=>chain().toggleCode().run(),'Ctrl+E')}
+    {button(t("Negrito"),'B',state.bold,()=>chain().toggleBold().run(),'Ctrl+B')}
+    {button(t("Itálico"),'I',state.italic,()=>chain().toggleItalic().run(),'Ctrl+I')}
+    {button(t("Tachado"),'S',state.strike,()=>chain().toggleStrike().run(),'Ctrl+Shift+S')}
+    {button(t("Código"),'</>',state.code,()=>chain().toggleCode().run(),'Ctrl+E')}
     {button('Link','🔗',state.link,link)}
     <span className="md-tool-gap"/>
-    {button('Lista','•',state.bullet,()=>chain().toggleBulletList().run(),'Ctrl+Shift+8')}
-    {button('Lista numerada','1.',state.ordered,()=>chain().toggleOrderedList().run(),'Ctrl+Shift+7')}
-    {button('Tarefas','☐',state.task,()=>chain().toggleTaskList().run(),'Ctrl+Shift+9')}
-    {button('Citação','❝',state.quote,()=>chain().toggleBlockquote().run(),'Ctrl+Shift+B')}
-    {button('Bloco de código','{ }',state.codeBlock,()=>chain().toggleCodeBlock().run(),'Ctrl+Alt+C')}
-    {button('Tabela','▦',state.table,()=>chain().insertTable({rows:3,cols:3,withHeaderRow:true}).run())}
-    {button('Divisor','―',false,()=>chain().setHorizontalRule().run())}
+    {button(t("Lista"),'•',state.bullet,()=>chain().toggleBulletList().run(),'Ctrl+Shift+8')}
+    {button(t("Lista numerada"),'1.',state.ordered,()=>chain().toggleOrderedList().run(),'Ctrl+Shift+7')}
+    {button(t("Tarefas"),'☐',state.task,()=>chain().toggleTaskList().run(),'Ctrl+Shift+9')}
+    {button(t("Citação"),'❝',state.quote,()=>chain().toggleBlockquote().run(),'Ctrl+Shift+B')}
+    {button(t("Bloco de código"),'{ }',state.codeBlock,()=>chain().toggleCodeBlock().run(),'Ctrl+Alt+C')}
+    {button(t("Tabela"),'▦',state.table,()=>chain().insertTable({rows:3,cols:3,withHeaderRow:true}).run())}
+    {button(t("Divisor"),'―',false,()=>chain().setHorizontalRule().run())}
     {state.table && <>
       <span className="md-tool-gap"/>
-      {button('Linha abaixo','+≡',false,()=>chain().addRowAfter().run())}
-      {button('Coluna à direita','+⫴',false,()=>chain().addColumnAfter().run())}
-      {button('Excluir linha','−≡',false,()=>chain().deleteRow().run())}
-      {button('Excluir coluna','−⫴',false,()=>chain().deleteColumn().run())}
-      {button('Excluir tabela','✕▦',false,()=>chain().deleteTable().run())}
+      {button(t("Linha abaixo"),'+≡',false,()=>chain().addRowAfter().run())}
+      {button(t("Coluna à direita"),'+⫴',false,()=>chain().addColumnAfter().run())}
+      {button(t("Excluir linha"),'−≡',false,()=>chain().deleteRow().run())}
+      {button(t("Excluir coluna"),'−⫴',false,()=>chain().deleteColumn().run())}
+      {button(t("Excluir tabela"),'✕▦',false,()=>chain().deleteTable().run())}
     </>}
   </div>
 }
@@ -104,7 +105,7 @@ function documentImage(where:{current:{target:Target;path:string}}) {
           const wanted=src
           void readImage(where.current.target,local).then(image=>{
             if(wanted===src) {url=image.url;dom.src=url} else URL.revokeObjectURL(image.url)
-          }).catch(()=>{dom.title=`Imagem indisponível: ${local}`})
+          }).catch(()=>{dom.title=t("Imagem indisponível: {0}", local)})
         }
         show(node.attrs)
         return {dom,update(next){if(next.type!==node.type) return false;show(next.attrs);return true},destroy(){if(url) URL.revokeObjectURL(url)}}
@@ -155,7 +156,7 @@ export default function MarkdownEditor({value,onChange,target,path}:{value:strin
     content:splitFrontMatter(value).body,
     contentType:'markdown',
     editorProps:{
-      attributes:{class:'md-document',spellcheck:'false','aria-label':'Documento Markdown'},
+      attributes:{class:'md-document',spellcheck:'false','aria-label':t("Documento Markdown")},
       handleKeyDown(_view,event) {
         const open=slashRef.current
         if(!open) return false
@@ -216,9 +217,9 @@ export default function MarkdownEditor({value,onChange,target,path}:{value:strin
   return <div className="md-editor">
     <Toolbar editor={editor}/>
     <div className="md-scroll" ref={scroller}>
-      {front.current && <pre className="md-front" title="Front matter (edite no modo código)">{front.current.trimEnd()}</pre>}
+      {front.current && <pre className="md-front" title={t("Front matter (edite no modo código)")}>{front.current.trimEnd()}</pre>}
       <EditorContent editor={editor}/>
-      {slash && matches.length>0 && <div className="md-slash" role="listbox" aria-label="Inserir bloco" style={{top:slash.top,left:slash.left}}>
+      {slash && matches.length>0 && <div className="md-slash" role="listbox" aria-label={t("Inserir bloco")} style={{top:slash.top,left:slash.left}}>
         {matches.map((block,index)=><button type="button" role="option" key={block.label} aria-selected={index===slash.index}
           onMouseDown={event=>{event.preventDefault();choose(editor,block)}}><span>{block.label}</span><small>{block.hint}</small></button>)}
       </div>}

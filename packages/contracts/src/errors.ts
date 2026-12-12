@@ -322,4 +322,8 @@ export const errors = {
   gitCommit: ["Could not create the commit{0}", "Não foi possível criar o commit{0}"],
   gitPull: ["Could not pull{0}", "Não foi possível fazer pull{0}"],
   gitPush: ["Could not push{0}", "Não foi possível fazer push{0}"],
+  agentUnavailableDetail: ["{0} unavailable: {1}", "{0} indisponível: {1}"],
+  agentDisconnected: ["{0} disconnected", "{0} desconectado"],
+  agentExited: ["{0} disconnected (exit {1})", "{0} desconectado (saída {1})"],
+  agentInvalidReply: ["Invalid reply from {0}", "Resposta inválida de {0}"],
 } as const

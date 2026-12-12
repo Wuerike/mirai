@@ -474,7 +474,7 @@ test('USAGE-02 detalhe reproduz janelas renovações e saldos da conta',async t=
   assert.ok(detail.focus && detail.fits)
   assert.ok(await page.eval(s=>document.querySelector(s).innerText.includes('13 créditos'),row('codex')))
   await usageState(page,'fractional')
-  assert.ok(await page.eval(s=>document.querySelector(s).innerText.includes(new Intl.NumberFormat(undefined,{maximumSignificantDigits:15}).format(0.00000001)+' créditos'),row('copilot')))
+  assert.ok(await page.eval(s=>document.querySelector(s).innerText.includes(new Intl.NumberFormat('pt-BR',{maximumSignificantDigits:15}).format(0.00000001)+' créditos'),row('copilot')))
   await page.key('Escape')
   await waitFor(page,s=>!document.querySelector('dialog') && document.activeElement===document.querySelector(s),meter)
 })

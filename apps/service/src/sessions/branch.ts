@@ -7,7 +7,7 @@ import { advanceNativeCursor } from './nativeConversations'
 import type { Chats, ChatSession } from './delegate'
 
 /** Where a branch lives and which Claude conversation it continues. */
-export interface Branch { workspace: string; cwd: string; title: string; accessMode: AccessMode; thread: string; assignmentSession?:string|null }
+export interface Branch { workspace: string; cwd: string; title: string; titleSource?:{kind:'terminal'}|{kind:'branch';base:string}; accessMode: AccessMode; thread: string; assignmentSession?:string|null }
 
 /** Entries the interactive CLI writes for its own commands (`/exit`, `!ls`): not prompts of the person. */
 const localCommand = /^\s*<(command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat|bash-input|bash-stdout|bash-stderr)>/
@@ -40,7 +40,7 @@ export async function createBranch(chats: Chats, request: Command, branch: Branc
     chats.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,role,parent,delegation,thread_id,accessMode) VALUES(?,?,?,?,?,?,?,?,?,?)')
       .run(session.id, workspace, session.conversation, cwd, title, 'branch', parent, null, thread, accessMode)
     const target = chats.target(session), req = { ...request, target }
-    chats.store.append(req, 'session.opened', { title, cwd, role: 'branch', accessMode, ...(parent ? {assignmentSession:parent} : {}) })
+    chats.store.append(req, 'session.opened', { title, cwd, role: 'branch', accessMode,...(branch.titleSource && {titleSource:branch.titleSource}), ...(parent ? {assignmentSession:parent} : {}) })
     // Each prompt is its turn's id, as live turns use the uuid of the message that opened them.
     let turnId: string | undefined
     for (const event of historyEvents(messages, cwd)) {

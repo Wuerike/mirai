@@ -1,3 +1,5 @@
+import {useLocale} from '../settings/locale'
+import { t } from '../settings/text'
 import { useMemo, useRef } from 'react'
 import { projectPatch, type DiffCell, type DiffMode, type PatchBlock } from '../chat/diff'
 
@@ -12,16 +14,18 @@ function Line({cell,mode}:{cell:DiffCell|null;mode:DiffMode}) {
       const start=at
       at+=word.text.length
       return word.changed ? <span key={start} className="diff-word">{word.text}</span> : word.text
-    }) : cell.text}</span>{cell.noNewline && <span className="patch-eol">Sem nova linha no final</span>}
+    }) : cell.text}</span>{cell.noNewline && <span className="patch-eol">{t("Sem nova linha no final")}</span>}
   </div>
 }
 
 /** Both panes share row boundaries and vertical position. Each can scroll to the end of its longest line. */
 export function PatchView({blocks,mode}:{blocks:PatchBlock[];mode:DiffMode}) {
-  const rows=useMemo(()=>projectPatch(blocks,mode),[blocks,mode])
+  const language=useLocale()
+  // biome-ignore lint/correctness/useExhaustiveDependencies: gaps are described in the selected language.
+  const rows=useMemo(()=>projectPatch(blocks,mode),[blocks,mode,language])
   const panes=useRef<(HTMLDivElement|null)[]>([])
   return <div className={`patch-layout ${mode}`}>
-    {(mode==='split'?['Original','Modificado']:['Patch unificado']).map((label,column)=>
+    {(mode==='split'?['Original',t("Modificado")]:[t("Patch unificado")]).map((label,column)=>
       <section className="patch-column" aria-label={label} key={label}>
         {mode==='split' && <div className="patch-label">{label}</div>}
         <div className="patch-pane" ref={el=>{panes.current[column]=el}}

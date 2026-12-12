@@ -1,6 +1,6 @@
 import type {ChildProcessWithoutNullStreams} from 'node:child_process'
 import {createInterface} from 'node:readline'
-import {isRecord,type Data} from '@mirai/contracts'
+import {appError,type ApplicationError,isRecord,type Data,type Message} from '@mirai/contracts'
 
 export type AgentLaunch=(cwd:string)=>{cwd:string;child:ChildProcessWithoutNullStreams}
 type RpcId=number|string
@@ -12,22 +12,22 @@ export class LineRpc {
   private ended=false
   constructor(private child:ChildProcessWithoutNullStreams,private name:string,
     receive:(method:string,params:Data,id?:RpcId)=>Promise<Data|void>,
-    disconnected:(message:string)=>void,private jsonrpc=true) {
+    disconnected:(message:string,issue?:Message)=>void,private jsonrpc=true) {
     // Drain stderr without retaining prompts, tokens or account information.
     child.stderr.resume()
-    const fail=(reason:string)=>{
+    const fail=(reason:ApplicationError)=>{
       if(this.ended)return
       this.close(reason)
-      disconnected(reason)
+      disconnected(reason.message,reason.issue)
     }
-    child.once('error',e=>fail(name+' indisponível: '+e.message))
-    child.stdin.on('error',()=>fail(name+' desconectado'))
-    child.once('exit',code=>fail(name+' desconectado (saída '+code+')'))
+    child.once('error',e=>fail(appError('agentUnavailableDetail',name,e.message)))
+    child.stdin.on('error',()=>fail(appError('agentDisconnected',name)))
+    child.once('exit',code=>fail(appError('agentExited',name,code)))
     const lines=createInterface({input:child.stdout})
     lines.on('line',line=>{
       if(this.ended)return
       let frame:unknown
-      try{frame=JSON.parse(line)}catch{return fail('Resposta inválida de '+name)}
+      try{frame=JSON.parse(line)}catch{return fail(appError('agentInvalidReply',name))}
       if(!isRecord(frame))return
       const id=typeof frame.id==='number'||typeof frame.id==='string'?frame.id:undefined
       if(typeof frame.method==='string'){
@@ -43,7 +43,7 @@ export class LineRpc {
     })
   }
   private write(frame:Data){
-    if(this.ended)throw Error(this.name+' desconectado')
+    if(this.ended)throw appError('agentDisconnected',this.name)
     this.child.stdin.write(JSON.stringify({...this.jsonrpc?{jsonrpc:'2.0'}:{},...frame})+'\n')
   }
   notify(method:string,params?:Data){this.write({method,params})}
@@ -54,10 +54,10 @@ export class LineRpc {
       this.pending.set(id,{resolve,reject})
     })
   }
-  close(reason='Conexão encerrada'){
+  close(reason:Error=appError('connectionClosed')){
     if(this.ended)return
     this.ended=true
-    for(const task of this.pending.values())task.reject(Error(reason))
+    for(const task of this.pending.values())task.reject(reason)
     this.pending.clear()
     this.child.stdin.end()
     this.child.kill()

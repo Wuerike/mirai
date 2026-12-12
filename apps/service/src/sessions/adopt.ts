@@ -44,5 +44,5 @@ export async function adopt(chats: Chats, request: Command): Promise<Data> {
   const info = await sdk.getSessionInfo(thread, { dir: cwd })
   const name = (info?.customTitle || info?.summary || '').replace(/\s+/g, ' ').trim()
   return createBranch(chats, request, { workspace, cwd, thread, accessMode: sessionAccessMode(request.payload.accessMode, 'workspace-write'),
-    title: name ? (name.length > 60 ? `${name.slice(0, 59)}…` : name) : 'Conversa do terminal' })
+    title: name ? (name.length > 60 ? `${name.slice(0, 59)}…` : name) : 'Conversa do terminal',...(!name && {titleSource:{kind:'terminal' as const}}) })
 }

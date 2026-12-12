@@ -1,3 +1,5 @@
+import {useLocale} from '../../settings/locale'
+import { t } from '../../settings/text'
 import { useEffect, useMemo, useState } from 'react'
 import { command, type Target } from '@mirai/contracts'
 import { Icon } from '../../Icon'
@@ -34,15 +36,15 @@ export function CommandOutput({ item, target }: { item: ToolItem | OrphanItem; t
   if (!item.output && !full) return null
   return <>
     <Ansi text={full?.output ?? item.output ?? ''}/>
-    {full?.cut && <p className="tool-note">Saída cortada em 1 MB</p>}
-    {'truncated' in item && item.truncated && !full && <button type="button" className="ghost-button" onClick={() => void load()}>Mostrar saída completa</button>}
+    {full?.cut && <p className="tool-note">{t("Saída cortada em 1 MB")}</p>}
+    {'truncated' in item && item.truncated && !full && <button type="button" className="ghost-button" onClick={() => void load()}>{t("Mostrar saída completa")}</button>}
     {error && <p role="alert">{error}</p>}
   </>
 }
 
 /** The lines an edit added and removed, under the file name and "+N −M". */
 export function DiffCard({ item, verb, name }: { item: ToolItem; verb: string; name: string }) {
-  const mode=useDiffMode()
+  const mode=useDiffMode(),language=useLocale()
   const [diff,setDiff]=useState<ToolDiff>()
   const [failed,setFailed]=useState(false)
   useEffect(()=>{
@@ -51,16 +53,16 @@ export function DiffCard({ item, verb, name }: { item: ToolItem; verb: string; n
     setDiff(undefined)
     worker.onmessage=({data}:{data:ToolDiff})=>{setDiff(data);worker.terminate()}
     worker.onerror=()=>{setFailed(true);worker.terminate()}
-    worker.postMessage(item)
+    worker.postMessage({item,language})
     return ()=>worker.terminate()
-  },[item])
-  if(failed)return <p role="alert">Não foi possível calcular o diff.</p>
-  if(!diff)return <p role="status">Carregando diff…</p>
+  },[item,language])
+  if(failed)return <p role="alert">{t("Não foi possível calcular o diff.")}</p>
+  if(!diff)return <p role="status">{t("Carregando diff…")}</p>
   return <div className="diff-card">
     <div className="diff-head"><Icon name="edit"/><span>{verb}</span><strong title={diff.path}>{name}</strong>
-      <span className="diff-count">{diff.replaced ? <>conteúdo novo <span className="diff-added">+{diff.added}</span></>
+      <span className="diff-count">{diff.replaced ? <>{t("conteúdo novo")} <span className="diff-added">+{diff.added}</span></>
         : <><span className="diff-added">+{diff.added}</span> <span className="diff-removed">−{diff.removed}</span></>}</span></div>
     {diff.blocks.length ? <><div className="diff-card-controls"><ModePicker mode={mode}/></div>
-      <PatchView blocks={diff.blocks} mode={mode}/></> : <p className="tool-note">Nenhuma alteração de texto.</p>}
+      <PatchView blocks={diff.blocks} mode={mode}/></> : <p className="tool-note">{t("Nenhuma alteração de texto.")}</p>}
   </div>
 }

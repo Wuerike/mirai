@@ -75,7 +75,7 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
       return turnId
     }
     const text=this.summary?'Objetivo: revisar CSV. Decisões: testar. Arquivos: notas.csv. Resultados: lido. Pendências: revisão.':
-      content.text.startsWith('AUTOR ')?'Resposta de '+content.text.slice(6):'Recebi '+content.text
+      content.text==='AUTOR literal'?'Atividade arquivada':content.text.startsWith('AUTOR ')?'Resposta de '+content.text.slice(6):'Recebi '+content.text
     this.emit({kind:'item',threadId,turnId,item:{kind:'text',itemId:randomUUID(),text,streaming:false,at}})
     end()
     return turnId

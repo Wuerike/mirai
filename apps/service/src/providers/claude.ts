@@ -1,4 +1,4 @@
-import { appError } from "@mirai/contracts"
+import { appError, eventErrorFields } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import { PassThrough } from 'node:stream'
 import type { query, getSessionInfo, getSessionMessages, Query, SDKMessage, SDKUserMessage, PermissionResult, PermissionUpdate, HookCallback, CanUseTool } from '@anthropic-ai/claude-agent-sdk'
@@ -192,7 +192,7 @@ export class Claude implements ChatProvider {
     } catch(error) {
       if(!this.closed) {
         this.close()
-        this.emit({kind:'disconnected',threadId:this.thread,text:String(error)})
+        this.emit({kind:'disconnected',threadId:this.thread,...eventErrorFields(error)})
       }
     }
   }

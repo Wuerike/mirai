@@ -1,3 +1,4 @@
+import { t } from '../settings/text'
 import {useEffect,useState} from 'react'
 import {command,tabKey,type Target,type WorkspaceTab} from '@mirai/contracts'
 import {Icon} from '../Icon'
@@ -36,10 +37,10 @@ export function Terminals({target,currentId,open,close}:{target:Target;currentId
     setItems(list=>list.map(t=>t.id===item.id ? {...t,name} : t))
   }
   if(!items.length && !error)return null
-  return <section aria-label="Terminais abertos">
+  return <section aria-label={t("Terminais abertos")}>
     {items.map(item=><ActivityItemRow kind="terminal" name={item.name} key={item.id} rename={name=>rename(item,name)} end={()=>terminate(item)}>
       <button type="button" className="nav-session" aria-current={currentId===item.id ? 'page' : undefined} title={item.path}
-        onClick={()=>open(terminalTab(item))}><Icon name="terminal"/><span>Terminal · {item.name}</span></button>
+        onClick={()=>open(terminalTab(item))}><Icon name="terminal"/><span>{t("Terminal ·")} {item.name}</span></button>
     </ActivityItemRow>)}
     {error && <p role="alert">{error}</p>}</section>
 }

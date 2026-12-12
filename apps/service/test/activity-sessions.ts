@@ -1,3 +1,4 @@
+import './fixtures/portuguese'
 import './subscription-usage'
 import './codex-wsl-profile'
 import './installer'

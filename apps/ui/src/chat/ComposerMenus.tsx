@@ -1,3 +1,4 @@
+import { t } from '../settings/text'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { command, isRecord } from '@mirai/contracts'
 import type { Session } from '../navigation'
@@ -25,8 +26,8 @@ function loadCommands(session: Session,connect:boolean) {
   if (!list) {
     list = window.mirai!.command(command('chat.commands', session.target,{connect})).then(result => {
       const items=(Array.isArray(result.commands) ? result.commands : []).filter(isRecord)
-        .map(c => ({ key: String(c.name), label: `/${String(c.name)}`, description: String(c.description ?? ''), insert: `/${String(c.name)} ` }))
-      if(result.localOnly)items.push({key:'',label:'Listar comandos do Claude…',description:'Conectar o agente',insert:''})
+        .map(c => ({ key: String(c.name), label: `/${String(c.name)}`, get description(){ return ['new','clear'].includes(String(c.name)) ? t("Reiniciar contexto desta sessão") : c.name==='resume' ? t("Retomar uma sessão desta atividade") : String(c.description ?? '') }, insert: `/${String(c.name)} ` }))
+      if(result.localOnly)items.push({key:'',get label(){return t("Listar comandos do Claude…")},get description(){return t("Conectar o agente")},insert:''})
       return items
     })
     list.catch(() => commandLists.delete(session.key))
@@ -118,8 +119,8 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
     if ((event.key === 'Enter' && !event.shiftKey) || event.key === 'Tab') { choose(items[Math.min(active, items.length - 1)]); return true }
     return false
   }
-  const note = source?.error ?? (!source?.items ? 'Carregando…' : !items.length ? (found?.kind === '/' ? 'Nenhum comando' : 'Nenhum arquivo') : '')
-  const node = open && <div className="composer-menu mention" role="listbox" aria-label={found?.kind === '/' ? 'Comandos' : 'Arquivos'}>
+  const note = source?.error ?? (!source?.items ? t("Carregando…") : !items.length ? (found?.kind === '/' ? t("Nenhum comando") : t("Nenhum arquivo")) : '')
+  const node = open && <div className="composer-menu mention" role="listbox" aria-label={found?.kind === '/' ? t("Comandos") : t("Arquivos")}>
     {note && <p className="composer-menu-note">{note}</p>}
     {items.map((item, index) => <button key={item.key} type="button" role="option" aria-selected={index === active} tabIndex={-1}
       onMouseDown={e => e.preventDefault()} onMouseEnter={() => setActive(index)} onClick={() => choose(item)}>

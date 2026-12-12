@@ -1,4 +1,4 @@
-import type { AccessMode, Data } from '@mirai/contracts'
+import type { AccessMode, Data, Message } from '@mirai/contracts'
 import type { ToolPolicy } from '../sessions/permissions'
 import type { Answer, Ask } from '../sessions/requests'
 import type { TimelineEvent } from './translate'
@@ -7,7 +7,7 @@ export type ProviderEvent = { threadId: string; turnId?: string } & (
   | Exclude<TimelineEvent, { kind: 'prompt' }>
   | { kind: 'started'; at: number; initiator?: 'agent' }
   | { kind: 'tool'; requestId: string; callId: string; tool: string; args: Data }
-  | { kind: 'disconnected'; text: string }
+  | { kind: 'disconnected'; text: string; issue?: Message }
   | { kind: 'compacted' })
 export interface Content { text: string; images?: { mediaType: string; data: string }[] }
 export interface OpenOptions { strictResume?:boolean; summary?:boolean; resumeAt?: string; fork?: boolean; model?: string }

@@ -1,3 +1,4 @@
+import { t } from '../settings/text'
 import { useEffect, useState } from 'react'
 import { command, isRecord, type Target } from '@mirai/contracts'
 import { Icon } from '../Icon'
@@ -14,10 +15,10 @@ export function addImages(current: DraftImage[], files: File[]) {
   const images = [...current], errors: string[] = []
   let total = current.reduce((sum, i) => sum + i.file.size, 0)
   for (const file of files) {
-    if (!types.includes(file.type)) errors.push(`${file.name}: formato não suportado`)
-    else if (file.size > 50 * mb) errors.push(`${file.name}: maior que 50 MB`)
-    else if (images.length >= 20) errors.push('Até 20 imagens por mensagem')
-    else if (total + file.size > 64 * mb) errors.push('As imagens passam de 64 MB')
+    if (!types.includes(file.type)) errors.push(t("{0}: formato não suportado", file.name))
+    else if (file.size > 50 * mb) errors.push(t("{0}: maior que 50 MB", file.name))
+    else if (images.length >= 20) errors.push(t("Até 20 imagens por mensagem"))
+    else if (total + file.size > 64 * mb) errors.push(t("As imagens passam de 64 MB"))
     else { images.push({ file, url: URL.createObjectURL(file) }); total += file.size }
   }
   return { images, errors: [...new Set(errors)] }
@@ -36,9 +37,9 @@ export function encodeImages(images: DraftImage[]) {
 /** Thumbnails of the message being written, each with a remove button. */
 export function DraftImages({ images, remove }: { images: DraftImage[]; remove: (image: DraftImage) => void }) {
   if (!images.length) return null
-  return <ul className="attachments" aria-label="Imagens anexadas">{images.map(image => <li key={image.url} className="attachment">
+  return <ul className="attachments" aria-label={t("Imagens anexadas")}>{images.map(image => <li key={image.url} className="attachment">
     <img src={image.url} alt={image.file.name}/>
-    <button type="button" className="attachment-remove" aria-label={`Remover ${image.file.name}`} title="Remover" onClick={() => remove(image)}><Icon name="x"/></button>
+    <button type="button" className="attachment-remove" aria-label={t("Remover {0}", image.file.name)} title={t("Remover")} onClick={() => remove(image)}><Icon name="x"/></button>
   </li>)}</ul>
 }
 
@@ -65,5 +66,5 @@ export function MessageImages({ attachments, target }: { attachments: unknown; t
   const list = (Array.isArray(attachments) ? attachments : []).filter(isRecord)
     .map(a => ({ id: String(a.id), name: String(a.name), mediaType: String(a.mediaType) }))
   if (!list.length) return null
-  return <ul className="attachments" aria-label="Imagens">{list.map(a => <Thumbnail key={a.id} attachment={a} target={target}/>)}</ul>
+  return <ul className="attachments" aria-label={t("Imagens")}>{list.map(a => <Thumbnail key={a.id} attachment={a} target={target}/>)}</ul>
 }

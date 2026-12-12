@@ -86,6 +86,6 @@ export async function fork(chats: Chats, request: Command): Promise<Data> {
   if (!last || !session.thread_id) throw appError('thisMessageHasNoResponseToBranchFrom')
   if(!app.forkThread) throw appError('thisSessionSProviderDoesNotSupportBranching')
   const sessionId=await app.forkThread(session.thread_id,last)
-  return createBranch(chats, request, { workspace: session.workspace, cwd: session.cwd, title: `${session.title} · ramificação`,
+  return createBranch(chats, request, { workspace: session.workspace, cwd: session.cwd, title: `${session.title} · ramificação`,titleSource:{kind:'branch',base:session.title},
     accessMode: session.accessMode, thread: sessionId, assignmentSession:session.delegation ? session.id : session.parent })
 }

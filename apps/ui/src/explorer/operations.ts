@@ -1,3 +1,4 @@
+import { t } from '../settings/text'
 import { appError } from "@mirai/contracts"
 import type { Data } from '@mirai/contracts'
 import { undoCreatedFile, type Operation } from './rules'
@@ -12,14 +13,14 @@ const trash = (call: Call, path: string) => call('files.trash', { paths: [path] 
 
 /** Undo removes a created file only while it is still empty. */
 export function createdFile(call: Call, path: string, closed: (path: string) => void = () => {}): Operation {
-  return { label: 'Novo arquivo',
+  return { label: t("Novo arquivo"),
     undo: () => undoCreatedFile(async () => String((await call('files.read', { path })).content), async () => { await trash(call, path); closed(path) }),
     redo: () => call('files.create', { path }).then(() => {}) }
 }
 
 /** Undo removes a created folder only while it is still empty. */
 export function createdFolder(call: Call, path: string): Operation {
-  return { label: 'Nova pasta',
+  return { label: t("Nova pasta"),
     undo: async () => {
       if (((await call('files.list', { path })).entries as unknown[]).length) throw appError('theFolderChangedAfterCreationUndoWasCancelled')
       await trash(call, path)
@@ -30,7 +31,7 @@ export function createdFolder(call: Call, path: string): Operation {
 /** Undo removes the copy only while it still matches its source; redo copies again. */
 export function duplicated(call: Call, source: string, copy: string): Operation {
   let current = copy
-  return { label: 'Duplicar',
+  return { label: t("Duplicar"),
     undo: async () => {
       const [a, b] = await Promise.all([call('files.read', { path: source }), call('files.read', { path: current })])
       if (a.content !== b.content) throw appError('theCopyChangedAfterCreationUndoWasCancelled')
@@ -41,7 +42,7 @@ export function duplicated(call: Call, source: string, copy: string): Operation 
 
 /** Undo gives the old name back, and the tabs follow both ways. */
 export function renamed(call: Call, from: string, to: string, retarget: Retarget): Operation {
-  return { label: 'Renomear',
+  return { label: t("Renomear"),
     undo: async () => { await call('files.rename', { path: to, name: baseName(from) }); retarget(to, from) },
     redo: async () => { await call('files.rename', { path: from, name: baseName(to) }); retarget(from, to) } }
 }
@@ -49,7 +50,7 @@ export function renamed(call: Call, from: string, to: string, retarget: Retarget
 /** Undo sends the pasted copies to the trash; redo copies the sources again, with the names free at that moment. */
 export function pasted(call: Call, sources: string[], to: string, copies: string[], closed: (paths: string[]) => void = () => {}): Operation {
   let current = copies
-  return { label: 'Colar',
+  return { label: t("Colar"),
     undo: async () => {
       const result = await call('files.trash', { paths: current })
       closed(result.trashed as string[])
@@ -60,7 +61,7 @@ export function pasted(call: Call, sources: string[], to: string, copies: string
 
 /** Undo moves each item back to the folder it came from, and the tabs follow both ways. */
 export function moved(call: Call, items: string[], destinations: string[], to: string, retarget: Retarget): Operation {
-  return { label: 'Mover',
+  return { label: t("Mover"),
     undo: async () => {
       for (const [i, path] of destinations.entries()) { await call('files.move', { paths: [path], to: parentPath(items[i]) }); retarget(path, items[i]) }
     },

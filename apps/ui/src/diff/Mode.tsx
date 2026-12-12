@@ -1,3 +1,4 @@
+import { t } from '../settings/text'
 import { useSyncExternalStore } from 'react'
 import type { DiffMode } from '../chat/diff'
 
@@ -11,9 +12,9 @@ function subscribe(listener: () => void) {
 export const useDiffMode = () => useSyncExternalStore(subscribe, (): DiffMode => localStorage.getItem(key)==='split' ? 'split' : 'unified')
 
 export function ModePicker({mode}:{mode:DiffMode}) {
-  return <fieldset className="diff-modes"><legend className="sr-only">Disposição do diff</legend>
+  return <fieldset className="diff-modes"><legend className="sr-only">{t("Disposição do diff")}</legend>
     {(['unified','split'] as const).map(value=><button key={value} type="button" data-diff-mode={value} aria-pressed={mode===value}
       onClick={()=>{localStorage.setItem(key,value);changed.dispatchEvent(new Event('change'))}}>
-      {value==='unified'?'Unificado':'Lado a lado'}</button>)}
+      {value==='unified'?t("Unificado"):t("Lado a lado")}</button>)}
   </fieldset>
 }

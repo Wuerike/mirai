@@ -292,7 +292,7 @@ export class Chats {
         this.requests.expire({ sessionId: session.id })
         this.endTurns(session.id, 'interrupted')
         pause(this.store, command('queue.pause', target))
-        this.store.append(command('provider.disconnect', target), 'provider.disconnected', { text: event.text })
+        this.store.append(command('provider.disconnect', target), 'provider.disconnected', { text: event.text,...(event.issue && {issue:event.issue}) })
         if (opened) {
           this.store.append(command('provider.reconnect',target),'provider.reconnecting',{})
           void this.reconnect(target).catch(()=>{})

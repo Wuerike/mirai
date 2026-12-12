@@ -1,3 +1,4 @@
+import { t } from '../settings/text'
 import { useContext, useMemo } from 'react'
 import { command, type Event, type WorkspaceTab } from '@mirai/contracts'
 import { Icon } from '../Icon'
@@ -26,7 +27,7 @@ export function SubagentView({ tab, events, session, open, archived }: {
   const { toolCalls } = useContext(SessionDefaultsContext)
   const markdown: MarkdownActions = { languages: [], runCommand: async () => {},
     onFile: async (href,worktreeId) => open(await window.mirai!.command(command('files.resolveLink', worktreeId ? {...tab.target,worktreeId} : tab.target, { href })) as WorkspaceTab) }
-  return <section className="conversation-body subagent-view" aria-label="Subagente">
+  return <section className="conversation-body subagent-view" aria-label={t("Subagente")}>
     <header className="subagent-head">
       <h2><Icon name="tasks"/>{task?.description ?? tab.name}</h2>
       {task && <p className="subagent-meta">
@@ -37,7 +38,7 @@ export function SubagentView({ tab, events, session, open, archived }: {
       {task?.summary && <p className="subagent-summary" title={task.summary}>{summaryLine(task.summary)}</p>}
     </header>
     <Timeline conversation={`subagent:${sessionId}:${tab.toolUseId}`} events={rooted} cwd={session?.cwd ?? ''} target={tab.target} markdown={markdown}
-      readOnly toolCalls={toolCalls} empty={<p className="subagent-empty">{running ? 'O subagente ainda não registrou atividade.' : 'Nenhuma atividade registrada.'}</p>}/>
+      readOnly toolCalls={toolCalls} empty={<p className="subagent-empty">{running ? t("O subagente ainda não registrou atividade.") : t("Nenhuma atividade registrada.")}</p>}/>
     {!archived && session && !session.ended && session.target.conversationId===conversationId && task &&
       <PendingDock session={session} requests={session.pendingRequests.filter(r => r.payload.agentId === task.taskId)}/>}
   </section>

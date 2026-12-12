@@ -1,3 +1,5 @@
+import {locale} from '../settings/locale'
+import { t } from '../settings/text'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { command, tabKey, type WorkspaceTab } from '@mirai/contracts'
@@ -32,7 +34,7 @@ function Grid({result}:{result:Result}) {
   const template=`${gutter}px ${widths.map(width=>`${width}px`).join(' ')}`
   return <div className="data-grid" ref={scroller}><table className="data-table" aria-rowcount={result.rows.length+1}>
     <thead><tr className="data-row data-head" style={{gridTemplateColumns:template}}>
-      <th className="data-index" aria-label="Linha">#</th>
+      <th className="data-index" aria-label={t("Linha")}>#</th>
       {result.columns.map(column=><th key={column.name} title={`${column.name} · ${column.type}`}>
         <strong>{column.name}</strong><small>{column.type}</small></th>)}
     </tr></thead>
@@ -77,26 +79,26 @@ export function QueryView({file,dirty}:{file:FileTab;dirty:boolean}) {
   runLatest.current=run
   // biome-ignore lint/correctness/useExhaustiveDependencies: the first query runs once, when the file opens.
   useEffect(()=>{void runLatest.current()},[key])
-  const count=result ? result.rows.length.toLocaleString('pt-BR') : ''
+  const count=result ? result.rows.length.toLocaleString(locale()) : ''
   return <div className="data-view">
     <div className="data-query">
       <Suspense><CodeEditor path="consulta.sql" value={sql} compact onSubmit={()=>void runLatest.current()}
         onChange={text=>{setSql(text);queries.set(key,text)}}/></Suspense>
     </div>
     <div className="data-bar">
-      <button type="button" className="primary" disabled={running} onClick={()=>void run()} title="Executar (Ctrl+Enter)">{running ? 'Executando…' : 'Executar'}</button>
-      <fieldset className="segmented"><legend className="sr-only">Mostrar</legend>
-        <button type="button" aria-pressed={tab==='rows'} onClick={()=>setTab('rows')}>Resultado</button>
-        <button type="button" aria-pressed={tab==='schema'} onClick={()=>setTab('schema')} disabled={!schema}>Esquema</button>
+      <button type="button" className="primary" disabled={running} onClick={()=>void run()} title={t("Executar (Ctrl+Enter)")}>{running ? t("Executando…") : t("Executar")}</button>
+      <fieldset className="segmented"><legend className="sr-only">{t("Mostrar")}</legend>
+        <button type="button" aria-pressed={tab==='rows'} onClick={()=>setTab('rows')}>{t("Resultado")}</button>
+        <button type="button" aria-pressed={tab==='schema'} onClick={()=>setTab('schema')} disabled={!schema}>{t("Esquema")}</button>
       </fieldset>
       <span className="data-note" role="status">
-        {result && !error && `${count}${result.more ? '+' : ''} ${result.rows.length===1 ? 'linha' : 'linhas'} · ${result.elapsed} ms${result.more ? ' · mostrando as primeiras' : ''}`}
+        {result && !error && `${count}${result.more ? '+' : ''} ${result.rows.length===1 ? t("linha") : t("linhas")} · ${result.elapsed} ms${result.more ? t(" · mostrando as primeiras") : ''}`}
       </span>
-      {dirty && <span className="data-note data-warn" title="Salve o arquivo para consultar as edições">A consulta lê o arquivo salvo</span>}
+      {dirty && <span className="data-note data-warn" title={t("Salve o arquivo para consultar as edições")}>{t("A consulta lê o arquivo salvo")}</span>}
     </div>
     {error && <pre className="data-error" role="alert">{error}</pre>}
     {tab==='schema' && schema ? <div className="data-grid"><table className="data-schema">
-      <thead><tr><th>Coluna</th><th>Tipo</th></tr></thead>
+      <thead><tr><th>{t("Coluna")}</th><th>{t("Tipo")}</th></tr></thead>
       <tbody>{schema.map(column=><tr key={column.name}><td>{column.name}</td><td>{column.type}</td></tr>)}</tbody>
     </table></div> : result && <Grid result={result}/>}
   </div>

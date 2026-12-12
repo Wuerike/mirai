@@ -1,3 +1,4 @@
+import { t } from '../settings/text'
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
 import { accessModes, type AccessMode, command, isRecord } from '@mirai/contracts'
 import { sending, sendFailed } from './pending'
@@ -26,7 +27,7 @@ export function appendToComposer(conversation: string, text: string) {
   const draft = localStorage.getItem(draftKey(conversation)) ?? ''
   fillComposer(conversation, draft && !/\s$/.test(draft) ? `${draft} ${text} ` : `${draft}${text} `)
 }
-const thousands = (tokens: number) => `${Math.round(tokens / 1000)} mil`
+const thousands = (tokens: number) => t("{0} mil",Math.round(tokens / 1000))
 
 /** Context used by the last turn: a ring that turns red above 85 %; hover, focus or a click shows the numbers. */
 function ContextRing({ context }: { context: NonNullable<Session['context']> }) {
@@ -34,7 +35,7 @@ function ContextRing({ context }: { context: NonNullable<Session['context']> }) 
   const share = context.window ? Math.min(1, context.used / context.window) : 0
   const label = context.window ? `${thousands(context.used)} / ${thousands(context.window)} tokens` : `${thousands(context.used)} tokens`
   const radius = 10, length = 2 * Math.PI * radius
-  return <button type="button" className={`context-ring${share > .85 ? ' high' : ''}${pinned ? ' pinned' : ''}`} aria-label={`Uso de contexto: ${label}`}
+  return <button type="button" className={`context-ring${share > .85 ? ' high' : ''}${pinned ? ' pinned' : ''}`} aria-label={t("Uso de contexto: {0}", label)}
     aria-expanded={pinned} onClick={() => setPinned(!pinned)} onBlur={() => setPinned(false)}>
     <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
       <circle cx="14" cy="14" r={radius} className="context-track"/>
@@ -50,7 +51,7 @@ function ModelPicker({ session, disabled }: { session: Session; disabled: boolea
   const [current, setCurrent] = useState<string>()
   const [error, setError] = useState('')
   const chosen = session.model ?? current ?? 'default'
-  const name = models?.find(m => m.value === chosen)?.displayName ?? (chosen === 'default' ? 'Modelo padrão' : chosen)
+  const name = models?.find(m => m.value === chosen)?.displayName ?? (chosen === 'default' ? t("Modelo padrão") : chosen)
   async function load() {
     setError('')
     if (models) return
@@ -66,10 +67,10 @@ function ModelPicker({ session, disabled }: { session: Session; disabled: boolea
     catch (err) { setError(errorText(err)) }
   }
   return <span className="model-picker">
-    <MenuButton label="Modelo" className="composer-chip" placement="above" disabled={disabled} onOpen={() => void load()}
+    <MenuButton label={t("Modelo")} className="composer-chip" placement="above" disabled={disabled} onOpen={() => void load()}
       button={<>{name}<Icon name="chevron"/></>}>
       {close => <>
-        {!models && !error && <p className="menu-note">Carregando…</p>}
+        {!models && !error && <p className="menu-note">{t("Carregando…")}</p>}
         {error && <p className="menu-note" role="alert">{error}</p>}
         {models?.map(m => <button key={m.value} type="button" role="option" aria-selected={m.value === chosen} onClick={() => { close(); void choose(m.value) }}>
           <span><strong>{m.displayName}</strong>{m.description && <small>{m.description}</small>}</span>{m.value === chosen && <Icon name="check"/>}
@@ -99,18 +100,18 @@ function ModePicker({ session, limit, disabled }: { session: Session; limit?: Ac
     else void apply(mode)
   }
   return <span className="model-picker composer-mode">
-    <MenuButton label="Modo de acesso" className="composer-chip" placement="above" disabled={disabled} onOpen={() => setError('')}
-      buttonLabel={`Modo de acesso da sessão: ${modeLabels[current]}`} button={<><Icon name="shield"/>{modeLabels[current]}<Icon name="chevron"/></>}>
+    <MenuButton label={t("Modo de acesso")} className="composer-chip" placement="above" disabled={disabled} onOpen={() => setError('')}
+      buttonLabel={t("Modo de acesso da sessão: {0}", modeLabels[current])} button={<><Icon name="shield"/>{modeLabels[current]}<Icon name="chevron"/></>}>
       {close => accessModes.map(mode => {
         const above = !!limit && accessModes.indexOf(mode) > accessModes.indexOf(limit)
         return <button key={mode} type="button" role="option" aria-selected={mode === current} disabled={above} onClick={() => { close(); choose(mode) }}>
-          <span><strong>{modeLabels[mode]}</strong>{above && <small>Limitado pelo modo da sessão de origem</small>}</span>{mode === current && <Icon name="check"/>}
+          <span><strong>{modeLabels[mode]}</strong>{above && <small>{t("Limitado pelo modo da sessão de origem")}</small>}</span>{mode === current && <Icon name="check"/>}
         </button>
       })}
     </MenuButton>
-    {confirming && <ConfirmDialog title="Permitir acesso total nesta sessão?" confirm="Permitir acesso total" tone="danger"
+    {confirming && <ConfirmDialog title={t("Permitir acesso total nesta sessão?")} confirm={t("Permitir acesso total")} tone="danger"
       onClose={() => setConfirming(false)} onConfirm={() => void apply('full-access')}>
-      <p>O agente poderá rodar qualquer ferramenta sem pedir, inclusive fora da pasta da atividade.</p>
+      <p>{t("O agente poderá rodar qualquer ferramenta sem pedir, inclusive fora da pasta da atividade.")}</p>
     </ConfirmDialog>}
     {error && <span className="composer-error" role="alert">{error}</span>}
   </span>
@@ -250,7 +251,7 @@ export function Composer({ session, limit, connected, available, onResume }: { s
   return <form className={dragging ? 'chat-composer dropping' : 'chat-composer'} onSubmit={send}>
     {menus.node}
     <DraftImages images={images} remove={remove}/>
-    <label className="sr-only" htmlFor="chat-message">Mensagem</label>
+    <label className="sr-only" htmlFor="chat-message">{t("Mensagem")}</label>
     <div className="composer-field">
       {/* The same text behind the field, with the mentions marked: the field itself stays a plain textarea. */}
       <div className="composer-marks" ref={marks} aria-hidden="true">
@@ -258,7 +259,7 @@ export function Composer({ session, limit, connected, available, onResume }: { s
           // biome-ignore lint/suspicious/noArrayIndexKey: the parts are the text's own order.
           ? <mark key={index} title={mentions.current.get(part.text)}>{part.text}</mark> : part.text)}{'\u200b'}
       </div>
-      <textarea id="chat-message" ref={field} rows={2} placeholder="Escreva uma mensagem, / para comandos ou @ para arquivos…"
+      <textarea id="chat-message" ref={field} rows={2} placeholder={t("Escreva uma mensagem, / para comandos ou @ para arquivos…")}
         value={draft} onChange={e => { setDraft(e.target.value); setCaret(e.target.selectionStart) }} onSelect={e => setCaret(e.currentTarget.selectionStart)}
         onScroll={e => { if (marks.current) marks.current.scrollTop = e.currentTarget.scrollTop }}
         onKeyDown={keyDown} onPaste={paste}/>
@@ -270,8 +271,8 @@ export function Composer({ session, limit, connected, available, onResume }: { s
       <ModelPicker session={session} disabled={!connected}/>
       <ModePicker session={session} limit={limit} disabled={!connected || !available}/>
       {session.context && <ContextRing context={session.context}/>}
-      {stopping ? <button type="button" className="composer-stop" aria-label="Parar" title="Parar" disabled={!connected} onClick={() => void stop()}><span/></button>
-        : <button type="submit" className="composer-send" aria-label="Enviar" title="Enviar"
+      {stopping ? <button type="button" className="composer-stop" aria-label={t("Parar")} title={t("Parar")} disabled={!connected} onClick={() => void stop()}><span/></button>
+        : <button type="submit" className="composer-send" aria-label={t("Enviar")} title={t("Enviar")}
            disabled={!connected || (!available && !resume) || (!text && !images.length)}><Icon name="send"/></button>}
     </div>
   </form>

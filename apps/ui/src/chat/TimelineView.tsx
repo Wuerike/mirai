@@ -1,3 +1,5 @@
+import {useLocale} from '../settings/locale'
+import { t } from '../settings/text'
 import {providerNames} from '@mirai/contracts'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { defaultRangeExtractor, useVirtualizer, type VirtualItem } from '@tanstack/react-virtual'
@@ -23,9 +25,9 @@ const followPx = 48
 
 
 function TurnEnd({ row }: { row: Extract<Row, { kind: 'turnEnd' }> }) {
-  if (row.status === 'interrupted') return <p className="turn-end">Interrompido</p>
-  if (row.resetsAt) return <p className="turn-end failed" role="alert">Limite de uso atingido · volta às {clock(row.resetsAt)}</p>
-  return <div className="turn-end failed" role="alert"><strong>Falha no turno</strong>{row.text && <pre className="tool-pre">{row.text}</pre>}</div>
+  if (row.status === 'interrupted') return <p className="turn-end">{t("Interrompido")}</p>
+  if (row.resetsAt) return <p className="turn-end failed" role="alert">{t("Limite de uso atingido · volta às")} {clock(row.resetsAt)}</p>
+  return <div className="turn-end failed" role="alert"><strong>{t("Falha no turno")}</strong>{row.text && <pre className="tool-pre">{row.text}</pre>}</div>
 }
 
 interface RowContext { expanded:ReadonlySet<string>; cwd: string; target: Target; markdown: MarkdownActions; toggle: (key: string) => void; readOnly?: boolean
@@ -66,7 +68,9 @@ export function PastTimeline({ events, cwd, target, toolCalls = 'collapsed', mar
   events: Event[]; cwd: string; target: Target; toolCalls?: ToolCalls; markdown: MarkdownActions
 }) {
   const [expanded, toggle] = useExpanded()
-  const rows = useMemo(() => project(events, toolCalls, expanded), [events, toolCalls, expanded])
+  const language=useLocale()
+  // biome-ignore lint/correctness/useExhaustiveDependencies: derived tool summaries use the selected language.
+  const rows = useMemo(() => project(events, toolCalls, expanded), [events, toolCalls, expanded, language])
   return <div className="past-timeline">{rows.map(row => <div key={row.key} className={`timeline-row ${row.kind}`}>{renderRow(row, { cwd, target, markdown, toggle, expanded, readOnly: true })}</div>)}</div>
 }
 
@@ -77,7 +81,9 @@ export function Timeline({ conversation, events, cwd, target, toolCalls = 'colla
 }) {
   const saved = positions.get(conversation)
   const [expanded, toggle] = useExpanded(saved?.expanded)
-  const rows = useMemo(() => project(events, toolCalls, expanded), [events, toolCalls, expanded])
+  const language=useLocale()
+  // biome-ignore lint/correctness/useExhaustiveDependencies: derived tool summaries use the selected language.
+  const rows = useMemo(() => project(events, toolCalls, expanded), [events, toolCalls, expanded, language])
   const scroll = useRef<HTMLDivElement>(null)
   const virtualizer = useVirtualizer({
     count: rows.length, getScrollElement: () => scroll.current, estimateSize: () => 40, getItemKey: index => rows[index]?.key ?? index,
@@ -125,17 +131,17 @@ export function Timeline({ conversation, events, cwd, target, toolCalls = 'colla
   const items = virtualizer.getVirtualItems()
   return <div className="timeline-frame">
     <div className="history-scroll" ref={scroll}>
-      {rows.length ? <div className="timeline" style={{ height: virtualizer.getTotalSize() }} role="log" aria-label="Mensagens">
+      {rows.length ? <div className="timeline" style={{ height: virtualizer.getTotalSize() }} role="log" aria-label={t("Mensagens")}>
         {items.map(item => {
           const row = rows[item.index]
           return <div key={item.key} data-index={item.index} ref={virtualizer.measureElement} className={`timeline-row ${row.kind}`}
             style={{ transform: `translateY(${item.start}px)` }}>
-            {row.key === fresh && <div className="new-divider"><span>Novo</span></div>}
+            {row.key === fresh && <div className="new-divider"><span>{t("Novo")}</span></div>}
             {renderRow(row, { cwd, target, markdown, toggle, expanded, readOnly, running, onOpen })}
           </div>
         })}
       </div> : empty}
     </div>
-    {far && !!rows.length && <button type="button" className="jump-end" onClick={() => virtualizer.scrollToEnd()}>Ir para o fim<Icon name="chevron"/></button>}
+    {far && !!rows.length && <button type="button" className="jump-end" onClick={() => virtualizer.scrollToEnd()}>{t("Ir para o fim")}<Icon name="chevron"/></button>}
   </div>
 }

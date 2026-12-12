@@ -1,3 +1,4 @@
+import { t } from '../settings/text'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { command, fileNameIssue, isInside, type Data, type Target, type WorkspaceTab } from '@mirai/contracts'
@@ -223,7 +224,7 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
       requestAnimationFrame(() => treeRef.current?.focus({ preventScroll: true }))
     } catch (err) {
       const message = errorText(err)
-      setInputError(/EEXIST|Já existe/.test(message) ? 'Já existe um item com esse nome' : message)
+      setInputError(/EEXIST|Já existe/.test(message) ? t("Já existe um item com esse nome") : message)
     }
   }
 
@@ -239,7 +240,7 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
     // Already in place, or inside another moving folder: the service skips them the same way.
     const items = paths.filter(p => parentPath(p) !== to).filter((p, _, all) => !all.some(o => o !== p && isInside(p, o)))
     if (!items.length || host.archived) return !host.archived
-    if (items.some(p => isInside(to, p))) { say('Não é possível mover uma pasta para dentro dela mesma', true); return false }
+    if (items.some(p => isInside(to, p))) { say(t("Não é possível mover uma pasta para dentro dela mesma"), true); return false }
     try {
       const moved = (await call('files.move', { paths: items, to })).paths as string[]
       for (const [i, from] of items.entries()) host.retarget(target, from, moved[i])
@@ -257,7 +258,7 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
     if (!paths.length || (cut && host.archived)) return
     clipboard.set({ scope, root, paths, cut, system: await systemFiles() })
     const many = paths.length > 1
-    say(`${cut ? 'Recortado' : 'Copiado'}${many ? 's' : ''}: ${many ? `${paths.length} itens` : baseName(paths[0])}. Ctrl+V cola na pasta selecionada`)
+    say(t("{0}{1}: {2}. Ctrl+V cola na pasta selecionada", cut ? t(many ? "Recortados":"Recortado") : t(many ? "Copiados":"Copiado"), '', many ? t("{0} itens",paths.length) : baseName(paths[0])))
   }
   async function paste(folder: string) {
     if (host.archived) return
@@ -266,8 +267,8 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
     // A copied folder pasted onto itself (or inside itself) goes next to it, as a copy.
     const own = how.kind === 'copy' && how.from === 'tree' && clip?.scope === scope ? clip.paths.find(p => isInside(folder, p)) : undefined
     const to = own === undefined ? folder : parentPath(own)
-    if (how.kind === 'none') say('Nada para colar: copie ou recorte arquivos antes')
-    else if (how.kind === 'otherScope') say('Recortar e colar só move dentro da mesma raiz; entre raízes, use Copiar', true)
+    if (how.kind === 'none') say(t("Nada para colar: copie ou recorte arquivos antes"))
+    else if (how.kind === 'otherScope') say(t("Recortar e colar só move dentro da mesma raiz; entre raízes, use Copiar"), true)
     else if (how.kind === 'move') { if (await move(how.paths, to)) clipboard.set(undefined) }
     else await copyIn(how.sources, to)
   }
@@ -279,7 +280,7 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
       if (copies.length) {
         history.push(pasted(call, sources, to, copies, gone => host.closeFiles(target, gone)))
         setSelection({ paths: copies, anchor: copies[0] }); setFocus(copies[0])
-        if (from) say(`Copiado para ${head.title}; o original continua em ${from}`)
+        if (from) say(t("Copiado para {0}; o original continua em {1}", head.title, from))
       }
       head.toggle(true); reload([to]); if (to) expand(to)
       if (result.error) say(String(result.error), true)
@@ -309,7 +310,7 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
       if (result.error) {
         const left = trash.paths.filter(p => !gone.includes(p))
         setSelection({ paths: left, anchor: left[0] })
-        setTrash({ ...trash, paths: left, busy: false, error: `${gone.length === 1 ? '1 item foi para a lixeira. ' : gone.length ? `${gone.length} itens foram para a lixeira. ` : ''}${String(result.error)}` })
+        setTrash({ ...trash, paths: left, busy: false, error: `${gone.length === 1 ? t("1 item foi para a lixeira. ") : gone.length ? t("{0} itens foram para a lixeira. ", gone.length) : ''}${String(result.error)}` })
         return
       }
       setSelection({ paths: [] }); setTrash(undefined)
@@ -319,7 +320,7 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
   async function step(direction: 'undo' | 'redo') {
     try {
       const op = await history[direction]()
-      if (op) { refresh(); say(`${direction === 'undo' ? 'Desfeito' : 'Refeito'}: ${op.label}`) }
+      if (op) { refresh(); say(`${direction === 'undo' ? t("Desfeito") : t("Refeito")}: ${op.label}`) }
     } catch (err) { say(errorText(err), true) }
   }
 
@@ -334,7 +335,7 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
     else if (item === 'rename' && row) { setInputError(''); setInput({ mode: 'rename', path: row.path }) }
     else if (item === 'duplicate' && row) void duplicate(row.path)
     else if (item === 'copyPath' || item === 'copyRelativePath')
-      void navigator.clipboard.writeText(clipboardPaths(paths, root, item === 'copyPath' ? 'absolute' : 'relative')).then(() => say(paths.length > 1 ? 'Caminhos copiados' : 'Caminho copiado'))
+      void navigator.clipboard.writeText(clipboardPaths(paths, root, item === 'copyPath' ? 'absolute' : 'relative')).then(() => say(paths.length > 1 ? t("Caminhos copiados") : t("Caminho copiado")))
     else if (item === 'mention' && row) host.mention?.(joinPath(root, row.path))
     else if (item === 'reveal') void call('files.reveal', { path: row?.path ?? '' }).catch(err => say(errorText(err), true))
     else if (item === 'vscode' && row) void call('editor.open', { path: row.path }).catch(err => say(errorText(err), true))
@@ -425,7 +426,7 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
     // The drag shows the file's name (or how many items), not a copy of the row with its indent guides.
     const ghost = document.createElement('div')
     ghost.className = 'tree-drag'
-    ghost.textContent = paths.length === 1 ? baseName(paths[0]) : `${paths.length} itens`
+    ghost.textContent = paths.length === 1 ? baseName(paths[0]) : t("{0} itens",paths.length)
     document.body.append(ghost)
     event.dataTransfer.setDragImage(ghost, -12, -8)
     setTimeout(() => ghost.remove())
@@ -493,18 +494,18 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
       {head.meta}
       <span className="tree-head-tools">
         {!host.archived && <>
-          <button type="button" className="icon-button" aria-label={`Novo arquivo em ${head.title}`} title="Novo arquivo" onClick={() => startCreate('file')}><Icon name="newFile"/></button>
-          <button type="button" className="icon-button" aria-label={`Nova pasta em ${head.title}`} title="Nova pasta" onClick={() => startCreate('folder')}><Icon name="newFolder"/></button>
+          <button type="button" className="icon-button" aria-label={t("Novo arquivo em {0}", head.title)} title={t("Novo arquivo")} onClick={() => startCreate('file')}><Icon name="newFile"/></button>
+          <button type="button" className="icon-button" aria-label={t("Nova pasta em {0}", head.title)} title={t("Nova pasta")} onClick={() => startCreate('folder')}><Icon name="newFolder"/></button>
         </>}
         {head.tools}
       </span>
     </div>
     {!collapsed && searching && <div className="tree-search">
-      {!list ? <p className="tree-note">Buscando…</p> : list.error ? <p className="tree-note" role="alert">{list.error}</p> : <>
-        {list.truncated && <p className="tree-note">Mostrando os primeiros 5.000 arquivos</p>}
-        {results.length ? <ul aria-label={`Resultados em ${head.title}`}>{results.map(path => <li key={path}><button type="button" className="tree-result" onClick={() => openFile(path)}>
+      {!list ? <p className="tree-note">{t("Buscando…")}</p> : list.error ? <p className="tree-note" role="alert">{list.error}</p> : <>
+        {list.truncated && <p className="tree-note">{t("Mostrando os primeiros 5.000 arquivos")}</p>}
+        {results.length ? <ul aria-label={t("Resultados em {0}", head.title)}>{results.map(path => <li key={path}><button type="button" className="tree-result" onClick={() => openFile(path)}>
           <Icon name={kindIcons[fileKind(baseName(path))]}/><span className="tree-name">{baseName(path)}</span><span className="tree-dir">{parentPath(path)}</span>
-        </button></li>)}</ul> : <p className="tree-note">Nenhum arquivo com “{query.trim()}”</p>}
+        </button></li>)}</ul> : <p className="tree-note">{t("Nenhum arquivo com “")}{query.trim()}”</p>}
       </>}
     </div>}
     {shown && <>
@@ -522,7 +523,7 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
           if (row.kind === 'input') return <div key={row.path} className="tree-row tree-input" style={style}>
             <span className="tree-twisty"/>
             <Icon name={row.mode === 'folder' ? 'folder' : row.mode === 'rename' ? 'edit' : 'file'}/>
-            <NameField initial={row.name} label={row.mode === 'rename' ? `Novo nome de ${row.name}` : row.mode === 'folder' ? 'Nome da nova pasta' : 'Nome do novo arquivo'}
+            <NameField initial={row.name} label={row.mode === 'rename' ? t("Novo nome de {0}", row.name) : row.mode === 'folder' ? t("Nome da nova pasta") : t("Nome do novo arquivo")}
               error={inputError} onChange={() => setInputError('')} onSubmit={name => void submitInput(name)}
               onCancel={() => { setInput(undefined); setInputError(''); treeRef.current?.focus({ preventScroll: true }) }}/>
           </div>
@@ -549,24 +550,24 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
             {row.loading && <span className="tree-dir">…</span>}
             {letter && <span className="tree-git" aria-hidden="true">{letter}</span>}
             {letter && <span className="sr-only">, {gitLetterNames[letter] ?? letter}</span>}
-            {changed && <><span className="tree-dot" aria-hidden="true"/><span className="sr-only">, contém alterações</span></>}
-            {cutPaths?.has(row.path) && <span className="sr-only">, recortado</span>}
+            {changed && <><span className="tree-dot" aria-hidden="true"/><span className="sr-only">{t(", contém alterações")}</span></>}
+            {cutPaths?.has(row.path) && <span className="sr-only">{t(", recortado")}</span>}
           </div>
         })}
       </div>
     </>}
-    {menu && <ContextMenu x={menu.x} y={menu.y} label={menu.row ? `Ações de ${menu.row.name}` : `Ações de ${head.title}`} onClose={() => setMenu(undefined)}>
+    {menu && <ContextMenu x={menu.x} y={menu.y} label={menu.row ? t("Ações de {0}", menu.row.name) : t("Ações de {0}", head.title)} onClose={() => setMenu(undefined)}>
       {menuItems(menu.row, !!host.archived).map((group, i) => <div key={group.join()} className="menu-group">
         {i > 0 && <hr className="menu-separator"/>}
         {group.map(item => <button key={item} type="button" role="menuitem" className={item === 'trash' ? 'menu-danger' : undefined}
-          disabled={item === 'mention' && !host.mention} title={item === 'mention' && !host.mention ? 'Abra uma sessão para mencionar arquivos' : undefined}
+          disabled={item === 'mention' && !host.mention} title={item === 'mention' && !host.mention ? t("Abra uma sessão para mencionar arquivos") : undefined}
           onClick={() => act(item, menu.row)}><span>{menuLabels[item]}</span>{menuKeys[item] && <kbd>{menuKeys[item]}</kbd>}</button>)}
       </div>)}
     </ContextMenu>}
-    {trash && <ConfirmDialog title={trash.paths.length === 1 ? `Mover ${baseName(trash.paths[0])} para a lixeira?` : `Mover ${trash.paths.length} itens para a lixeira?`}
-      confirm="Mover para a lixeira" tone="danger" busy={trash.busy} error={trash.error} onClose={() => setTrash(undefined)} onConfirm={() => void confirmTrash()}>
-      <p>Os itens ficam na lixeira do sistema e podem ser recuperados por lá.</p>
-      {trash.unsaved.map(name => <p key={name} className="attention-text">{name} tem alterações não salvas, que serão perdidas</p>)}
+    {trash && <ConfirmDialog title={trash.paths.length === 1 ? t("Mover {0} para a lixeira?", baseName(trash.paths[0])) : t("Mover {0} itens para a lixeira?", trash.paths.length)}
+      confirm={t("Mover para a lixeira")} tone="danger" busy={trash.busy} error={trash.error} onClose={() => setTrash(undefined)} onConfirm={() => void confirmTrash()}>
+      <p>{t("Os itens ficam na lixeira do sistema e podem ser recuperados por lá.")}</p>
+      {trash.unsaved.map(name => <p key={name} className="attention-text">{name} {t("tem alterações não salvas, que serão perdidas")}</p>)}
     </ConfirmDialog>}
   </section>
 }
