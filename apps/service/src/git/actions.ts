@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { lstat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, win32 } from 'node:path'
 import { parseStatus, type Command, type Status } from '@mirai/contracts'
 import { nativeTools, platform } from '../environment/native'
 import { readyCheckout } from '../files/files'
@@ -66,7 +66,8 @@ export async function checkoutStatus(path: string): Promise<Status> {
 
 const pathList = (value: unknown) => {
   if (value === undefined) return []
-  if (!Array.isArray(value) || value.some(p => typeof p !== 'string' || !p || p.includes('\0') || p.split('/').includes('..')))
+  if (!Array.isArray(value) || value.some(p => typeof p !== 'string' || !p || p.includes('\0') || win32.isAbsolute(p) ||
+    (process.platform==='win32' && p.includes('\\')) || p.split('/').some(part => !part || part === '.' || part === '..')))
     throw Error('Caminhos inválidos')
   return value as string[]
 }
@@ -76,7 +77,16 @@ export async function checkoutGit(store: Store, { action, target, payload }: Com
   const { path } = readyCheckout(store, target)
   if (action === 'git.status') return { ...await checkoutStatus(path) }
   assertWritable(store, target)
-  const files = pathList(payload.paths)
+  let files = pathList(payload.paths)
+  if (files.length && (action === 'git.stage' || action === 'git.unstage')) {
+    const status = await checkoutStatus(path)
+    const side = action === 'git.stage' ? status.changes : status.staged
+    const selected = new Set(files)
+    for (const change of side) {
+      if (change.from && selected.has(change.path)) selected.add(change.from)
+    }
+    files = [...selected]
+  }
   if (action === 'git.stage') await git(path, ['add', '-A', '--', ...(files.length ? files : ['.'])], { action: 'fazer stage' })
   else if (action === 'git.unstage') {
     const head = await git(path, ['rev-parse', '--verify', '-q', 'HEAD']).then(() => true, () => false)

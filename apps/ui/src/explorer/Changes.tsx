@@ -20,6 +20,10 @@ export function Changes({ target, project, entry, archived, open, onStatus }: {
   const git = async (action: string, payload = {}) => {
     const next = await run(() => window.mirai!.command(command(action, target, payload)))
     if (next) onStatus(next as unknown as Status)
+    else {
+      const current = await window.mirai!.command(command('git.status',target)).catch(()=>undefined)
+      if (current) onStatus(current as unknown as Status)
+    }
     return next
   }
   const showDiff = (change: Change, staged: boolean) => open({ kind: 'diff', target, name: project.name, path: project.path ?? '', file: change.path, staged })

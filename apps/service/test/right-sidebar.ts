@@ -966,3 +966,32 @@ test('GIT-07 pares ambíguos permanecem como entradas separadas',async t=>{
   assert.deepEqual((await f.call('git.status',target)).changes,[
     {path:'a',letter:'D'},{path:'b',letter:'D'},{path:'d',letter:'U'},{path:'f',from:'c',letter:'R'}])
 })
+
+test('stage e unstage do rename preservam o projeto e os lados parciais',async t=>{
+  const f=await fixture(t)
+  const from='antes/velho [x].txt', path='depois/nome novo.txt'
+  const files={[from]:'base\n','outro.txt':'original\n'}, {cwd,target}=f.checkout(files), other=f.checkout(files)
+  mkdirSync(join(cwd,'depois'))
+  renameSync(join(cwd,from),join(cwd,path))
+  writeFileSync(join(cwd,'outro.txt'),'no índice\n')
+  gitIn(cwd,'add','outro.txt')
+  writeFileSync(join(cwd,'outro.txt'),'no disco\n')
+  const pair={path,from,letter:'R'}
+  const staged=await f.call('git.stage',target,{paths:[path]})
+  assert.deepEqual(staged.staged,[pair,{path:'outro.txt',letter:'M'}])
+  assert.equal(gitIn(cwd,'show',':'+path),'base')
+  assert.equal(gitIn(cwd,'ls-files','--',from),'')
+  writeFileSync(join(cwd,path),'edição local\n')
+  const before=await f.call('git.status',target)
+  assert.deepEqual(before.changes,[{path,letter:'M'},{path:'outro.txt',letter:'M'}])
+  const unstaged=await f.call('git.unstage',target,{paths:[path]})
+  assert.deepEqual(unstaged.staged,[{path:'outro.txt',letter:'M'}])
+  assert.equal(gitIn(cwd,'show',':'+from),'base')
+  assert.equal(gitIn(cwd,'ls-files','--',path),'')
+  assert.equal(gitIn(cwd,'show',':outro.txt'),'no índice')
+  assert.equal(readFileSync(join(cwd,path),'utf8'),'edição local\n')
+  assert.equal(readFileSync(join(cwd,'outro.txt'),'utf8'),'no disco\n')
+  assert.equal(gitIn(other.cwd,'status','--porcelain'),'')
+  await assert.rejects(f.call('git.stage',target,{paths:['não existe']}))
+  assert.deepEqual(await f.call('git.status',target),unstaged)
+})
