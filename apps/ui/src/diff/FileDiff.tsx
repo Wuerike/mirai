@@ -1,0 +1,42 @@
+import { useEffect, useRef } from 'react'
+import type { DiffMode } from '../chat/diff'
+import { languageOf } from '../files/languages'
+import { monaco, prepareLanguage } from '../files/monaco'
+
+export default function FileDiff({original,modified,path,previousPath,mode}:{
+  original:string;modified:string;path:string;previousPath?:string;mode:DiffMode
+}) {
+  const host=useRef<HTMLDivElement>(null)
+  const editor=useRef<monaco.editor.IStandaloneDiffEditor>(undefined)
+  const currentMode=useRef(mode)
+  currentMode.current=mode
+  useEffect(()=>{
+    let disposed=false
+    const languages=[languageOf(previousPath??path),languageOf(path)]
+    void Promise.all([...new Set(languages)].map(id=>prepareLanguage(id))).then(ids=>{
+      if(disposed || !host.current)return
+      const before=monaco.editor.createModel(original,ids[0])
+      const after=monaco.editor.createModel(modified,ids.at(-1))
+      const instance=monaco.editor.createDiffEditor(host.current,{
+        theme:'mirai',readOnly:true,originalEditable:false,automaticLayout:true,
+        renderSideBySide:currentMode.current==='split',useInlineViewWhenSpaceIsLimited:false,
+        ignoreTrimWhitespace:false, renderIndicators:true, renderMarginRevertIcon:false, renderGutterMenu:false,
+        fontFamily:'"JetBrains Mono Variable", ui-monospace, monospace',fontSize:13,lineHeight:20,
+        minimap:{enabled:false},scrollBeyondLastLine:false,scrollbar:{alwaysConsumeMouseWheel:false},
+        stopRenderingLineAfter:-1,originalAriaLabel:'Arquivo original',modifiedAriaLabel:'Arquivo modificado',
+      })
+      instance.setModel({original:before,modified:after})
+      editor.current=instance
+    })
+    return ()=>{
+      disposed=true
+      const instance=editor.current, models=instance?.getModel()
+      editor.current=undefined
+      instance?.dispose()
+      models?.original.dispose()
+      models?.modified.dispose()
+    }
+  },[original,modified,path,previousPath])
+  useEffect(()=>{editor.current?.updateOptions({renderSideBySide:mode==='split'})},[mode])
+  return <div className="file-diff-editor" ref={host}/>
+}

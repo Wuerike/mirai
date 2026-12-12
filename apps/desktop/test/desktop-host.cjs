@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain } = require('electron')
+const { app, BrowserWindow, ipcMain, clipboard } = require('electron')
 const { resolve, join } = require('node:path')
 const { writeFile } = require('node:fs/promises')
 const { Gateway, windowOptions } = require('../src/gateway.ts')
@@ -45,6 +45,24 @@ async function start() {
         const key = { key: value, code, windowsVirtualKeyCode: virtual }
         await debug('Input.dispatchKeyEvent', { ...key, type: 'keyDown', text: value === 'Enter' ? '\r' : value === 'Escape' ? '' : value })
         await debug('Input.dispatchKeyEvent', { ...key, type: 'keyUp' })
+      }
+      if (action === 'pointer') await debug('Input.dispatchMouseEvent', value)
+      if (action === 'clickAt') {
+        for (let clickCount=1; clickCount<=value.count; clickCount++) {
+          const point={x:value.x,y:value.y,button:'left',clickCount}
+          await debug('Input.dispatchMouseEvent',{...point,type:'mousePressed'})
+          await debug('Input.dispatchMouseEvent',{...point,type:'mouseReleased'})
+        }
+      }
+      if (action === 'selectAll') {
+        const key={key:'a',code:'KeyA',windowsVirtualKeyCode:65,modifiers:process.platform==='darwin'?4:2}
+        await debug('Input.dispatchKeyEvent',{...key,type:'rawKeyDown'})
+        await debug('Input.dispatchKeyEvent',{...key,type:'keyUp'})
+      }
+      if (action === 'copiedText') {
+        window.webContents.copy()
+        await new Promise(resolve=>setTimeout(resolve,70))
+        result=await clipboard.readText()
       }
       if (action === 'capture') await writeFile(value, (await window.webContents.capturePage()).toPNG())
       if (action === 'reload') {

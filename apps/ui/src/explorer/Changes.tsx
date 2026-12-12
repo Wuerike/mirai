@@ -35,6 +35,8 @@ export function Changes({ target, project, entry, archived, open, onStatus }: {
   const empty = !status.staged.length && !status.changes.length && !status.conflicts.length
   const writable = !archived
   return <div className="changes">
+    <button type="button" className="ghost-button" aria-label={`Abrir diff do projeto ${project.name}`}
+      onClick={()=>open({kind:'diff',target,name:project.name,path:project.path??''})}><Icon name="branch"/>Diff do projeto</button>
     <p className="changes-sync">{status.upstream ? <>{status.upstream} <span title={`${status.ahead} à frente, ${status.behind} atrás`}>↑{status.ahead} ↓{status.behind}</span></> : status.branch ? 'Sem branch remota' : 'HEAD destacado'}</p>
     {writable && <div className="actions changes-sync-actions">
       <button type="button" disabled={busy || !status.upstream} title={status.upstream ? `Traz os commits de ${status.upstream} sem criar merge` : 'A branch não tem branch remota'}

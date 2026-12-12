@@ -1,51 +1,64 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { command, type Target } from '@mirai/contracts'
+import { command, type FileDiffVersions, type Target } from '@mirai/contracts'
 import type { OpenFile } from '../files/FileView'
 import { Icon } from '../Icon'
 import { errorText } from '../ui/useAction'
 
-import {createTerminal} from './Terminals'
+import { parseGitPatch, type PatchBlock } from '../chat/diff'
+import { ModePicker, useDiffMode } from '../diff/Mode'
+import { PatchView } from '../diff/PatchView'
+const FileDiff = lazy(()=>import('../diff/FileDiff'))
 
 export interface CheckoutTool {kind:'diff'|'terminal';target:Target; name:string;path:string;terminalId?:string;file?:string;staged?:boolean}
 export type WorkspaceItem = OpenFile | CheckoutTool
 const TerminalView = lazy(()=>import('./TerminalView'))
 
-/** A unified diff with its additions and removals colored as in the chat's diff cards. */
-function UnifiedDiff({text}:{text:string}) {
-  let at=0
-  return <div className="diff-card"><div className="diff-body unified">{text.replace(/\n$/,'').split('\n').map(line=>{
-    const key=at
-    at+=line.length+1
-    const meta=/^(?:diff |index |--- |\+\+\+ |new file|deleted file|similarity|rename |old mode|new mode)/.test(line)
-    const kind=meta ? ' meta' : line.startsWith('@@') ? ' hunk' : line.startsWith('+') ? ' added' : line.startsWith('-') ? ' removed' : ''
-    return <div key={key} className={`diff-line${kind}`}>{line || ' '}</div>
-  })}</div></div>
+function hasBoth(versions?:FileDiffVersions): versions is {kind:'text';original:string;modified:string} {
+  return versions?.kind==='text' && versions.original!==null && versions.modified!==null
 }
+interface Section { label:string; blocks:PatchBlock[]; versions?:FileDiffVersions; previousPath?:string }
 
 function DiffView({target,file,staged}:{target:Target;file?:string;staged?:boolean}) {
+  const mode=useDiffMode()
   const [revision,refresh] = useState(0)
-  const [sections,setSections] = useState<[string,string][]>()
+  const [sections,setSections] = useState<Section[]>()
   const [error,setError] = useState('')
   useEffect(()=>{
     let active=true
     setError('')
     void window.mirai!.command(command('worktree.diff',target,{revision,...(file===undefined ? {} : {file,staged:!!staged})})).then(data=>{
       if (!active) return
-      if (file!==undefined) setSections(String(data.diff) ? [[`${file} · ${staged ? 'staged' : 'não staged'}`,String(data.diff)]] : [])
-      else setSections([['Commits da atividade',String(data.committed)],['No índice',String(data.staged)],
-        ['Alterações locais',String(data.working)]].filter((s):s is [string,string]=>!!s[1]))
-    }).catch(err=>{if(active) setError(errorText(err))})
+      if (file!==undefined) {
+        const previousPath=typeof data.previousPath==='string' ? data.previousPath : undefined
+        const label=(previousPath ? previousPath+' → ' : '')+file+' · '+(staged ? 'staged' : 'não staged')
+        const versions=data.versions as FileDiffVersions|undefined
+        setSections(data.diff ? [{label,previousPath,versions,
+          blocks:hasBoth(versions) || versions?.kind==='binary' ? [] : parseGitPatch(String(data.diff))}] : [])
+      } else {
+        setSections([['Commits da atividade',data.committed],['No índice',data.staged],['Alterações locais',data.working]]
+          .flatMap(([label,patch])=>typeof patch==='string' && patch ? [{label:String(label),blocks:parseGitPatch(patch)}] : []))
+      }
+    }).catch(err=>{if(active) {setSections(undefined);setError(errorText(err))}})
     return ()=>{active=false}
   },[target,revision,file,staged])
   return <div className="diff-view">
-    <div className="actions"><button type="button" onClick={()=>refresh(n=>n+1)}><Icon name="refresh"/>Atualizar diff</button></div>
+    <div className="actions"><ModePicker mode={mode}/><button type="button" onClick={()=>refresh(n=>n+1)}><Icon name="refresh"/>Atualizar diff</button></div>
     {error && <p role="alert">{error}</p>}
     {!sections && !error && <p role="status">Carregando diff…</p>}
     {sections?.length === 0 && <p>{file===undefined ? 'Checkout sem alterações.' : 'Este arquivo não tem mais alterações neste lado.'}</p>}
-    {sections?.map(([label,diff])=><section key={label}><h2>{label}</h2><UnifiedDiff text={diff}/></section>)}
+    {sections?.map(({label,versions,blocks,previousPath})=>{
+      const complete=file!==undefined && hasBoth(versions)
+      return <section className={complete?'diff-section complete':'diff-section'} key={label}><h2>{label}</h2>
+        {complete ? <Suspense fallback={<p role="status">Carregando editor…</p>}><FileDiff path={file} previousPath={previousPath}
+          original={versions.original} modified={versions.modified} mode={mode}/></Suspense> :
+          versions?.kind==='binary' ? <p>Arquivo binário. Comparação de texto indisponível.</p> :
+          <>{versions?.kind==='text' && <p>{versions.original===null ? 'Arquivo adicionado' : 'Arquivo excluído'}</p>}
+            {versions?.kind==='unavailable' && <p>Versões completas indisponíveis. Exibindo o patch do Git.</p>}
+            <PatchView blocks={blocks} mode={mode}/></>}
+      </section>
+    })}
   </div>
 }
-
 export function Tools({item,onChat}:{item:CheckoutTool;onChat?:(target:Target)=>void}) {
   return <section className="tool-view">
     {item.kind==='diff' ? <DiffView target={item.target} file={item.file} staged={item.staged}/> :

@@ -8,7 +8,7 @@ export interface ToolDiff { blocks: PatchBlock[]; path: string; added: number; r
 const editTools = ['Edit', 'MultiEdit', 'Write', 'mcp__mirai__mirai_file']
 export type DiffMode = 'unified' | 'split'
 interface Hunk { kind: 'hunk'; oldStart?: number; newStart?: number; lines: DiffLine[] }
-interface Note { kind: 'meta' | 'gap'; text: string }
+type Note = { kind: 'meta'; text: string } | { kind: 'gap'; text: string }
 export type PatchBlock = Hunk | Note
 export interface DiffCell extends DiffLine { oldNumber?: number; newNumber?: number }
 export type PatchRow = Note | { kind: 'line'; cells: (DiffCell | null)[] }

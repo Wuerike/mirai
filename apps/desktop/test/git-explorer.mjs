@@ -191,3 +191,73 @@ test('GIT-09 stage e unstage da renomeação operam sobre os dois caminhos',asyn
     if(next)await click(page,row+` button[aria-label="${next} ${to}"]`)
   }
 })
+
+test('diff de arquivo usa as duas versões e o diff de projeto exibe os blocos do Git', async t => {
+  const page=await desktop(t)
+  const before=Array.from({length:90},(_,n)=>'linha '+(n+1))
+  const [{path}]=await seedProjects(page,['Api'],{'nota.txt':before.join('\n')+'\n','foto.bin':Buffer.from([0,1])})
+  const after=before.slice()
+  after[4]='nova primeira'
+  after[72]='nova última'
+  writeFileSync(join(path,'nota.txt'),after.join('\n')+'\n')
+  writeFileSync(join(path,'foto.bin'),Buffer.from([0,2]))
+  await showExplorer(page)
+  await tab(page,'Alterações')
+  await click(page,'.change-file[title="nota.txt"]')
+  await waitFor(page,()=>document.querySelector('.monaco-diff-editor .line-delete') && document.querySelector('.monaco-diff-editor .line-insert'))
+  await click(page,'button[data-diff-mode="split"]')
+  await waitFor(page,()=>[...document.querySelectorAll('.monaco-diff-editor.side-by-side .editor.modified .view-line')].some(e=>e.innerText.replaceAll('\u00a0',' ')==='nova primeira'))
+  assert.ok(await page.eval(()=>document.querySelector('.editor.original .view-lines').textContent.includes('linha\u00a05')))
+  await click(page,'button[aria-label="Abrir diff do projeto Api"]')
+  await waitFor(page,()=>document.querySelector('.patch-layout.split .patch-pane'))
+  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.patch-pane:last-child .patch-code')].map(e=>e.textContent).filter(s=>s.startsWith('nova'))),['nova primeira','nova última'])
+  assert.ok(await page.eval(()=>document.querySelector('.patch-pane .patch-gap').textContent.includes('omitida')))
+  await click(page,'button[data-diff-mode="unified"]')
+  await waitFor(page,()=>document.querySelector('.patch-layout.unified'))
+  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.patch-layout .added .patch-code')].map(e=>e.textContent)),['nova primeira','nova última'])
+  await click(page,'.change-file[title="foto.bin"]')
+  await waitFor(page,()=>document.querySelector('.diff-view')?.innerText.includes('Arquivo binário'))
+  assert.equal(await page.eval(()=>!!document.querySelector('.monaco-diff-editor')),false)
+})
+
+async function point(page,selector,dx=12,dy=8) {
+  return page.eval((s,x,y)=>{const box=document.querySelector(s).getBoundingClientRect();return [box.left+x,box.top+y]},selector,dx,dy)
+}
+
+test('linhas longas no diff de arquivo e no patch do projeto permitem ler e copiar o conteúdo integral',async t=>{
+  const page=await desktop(t)
+  const original='old'+ 'abcdefgh'.repeat(640)+'end'
+  const modified='new'+ 'abcdefgh'.repeat(640)+'end'
+  const common=Array.from({length:120},(_,i)=>'contexto '+i)
+  const before=[original,...common,'antes'].join('\n'), after=[modified,...common,'depois'].join('\n')
+  const [{path}]=await seedProjects(page,['Api'],{'longo.txt':before})
+  writeFileSync(join(path,'longo.txt'),after)
+  await showExplorer(page)
+  await tab(page,'Alterações')
+  await click(page,'.change-file[title="longo.txt"]')
+  await click(page,'button[data-diff-mode="split"]')
+  await waitFor(page,()=>document.querySelector('.side-by-side .line-insert'))
+  for(const [side,body] of [['original',before],['modified',after]]){
+    const pane='.editor.'+side
+    await page.clickAt(...await point(page,pane+' .view-lines'))
+    await page.selectAll()
+    assert.equal((await page.copiedText()).replaceAll('\r',''),body)
+  }
+  const scrollPoint=await point(page,'.editor.modified',100,110)
+  for(let i=0;i<50;i++)await page.wheel(...scrollPoint,0,600)
+  await waitFor(page,()=>document.querySelector('.editor.modified .view-lines')?.textContent.includes('depois'))
+  await click(page,'button[aria-label="Abrir diff do projeto Api"]')
+  await waitFor(page,()=>document.querySelector('.patch-layout.split .added .patch-code')?.textContent.endsWith('end'))
+  for(const mode of ['split','unified']){
+    await click(page,`button[data-diff-mode="${mode}"]`)
+    const layout='.patch-layout.'+mode
+    await waitFor(page,s=>document.querySelector(s+' .added .patch-code'),layout)
+    const sel=layout+' .added .patch-code'
+    await page.clickAt(...await point(page,sel),2)
+    assert.equal(await page.eval(()=>getSelection().toString()),modified)
+    const pane=layout+' .patch-column:last-child .patch-pane'
+    await page.wheel(...await point(page,pane),1500,0)
+    await waitFor(page,s=>document.querySelector(s).scrollLeft>0,pane)
+    assert.notEqual(...await page.eval(s=>['.added','.removed'].map(cls=>getComputedStyle(document.querySelector(s+' '+cls)).backgroundColor),layout))
+  }
+})
