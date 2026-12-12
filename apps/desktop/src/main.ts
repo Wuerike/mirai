@@ -21,6 +21,8 @@ function verified(event: IpcMainInvokeEvent) {
 }
 function openWindow() {
   const window = new BrowserWindow(windowOptions(join(__dirname, 'preload.cjs')))
+  // No menu bar; the menu stays behind it for its shortcuts (zoom, reload, developer tools).
+  window.setMenuBarVisibility(false)
   const contents = window.webContents
   let readyToClose=false, flushing=false
   window.on('close',event=>{
