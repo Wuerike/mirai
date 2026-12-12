@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict'
+import type {SessionConfig,SessionEvent,ToolResultObject} from '@github/copilot-sdk'
+import type {CopilotTransport} from '../../src/providers/copilot'
+
+export function copilotFixture(){
+  let config:SessionConfig={}, receive:(e:SessionEvent)=>void=()=>{}
+  const sessionId='copilot-test'
+  function emit(type:string,data:unknown){receive({type,data} as SessionEvent)}
+  const session={sessionId,on(f:typeof receive){receive=f;return ()=>{}},async disconnect(){},async setModel(){},async getEvents(){return []},
+    async abort(){emit('session.idle',{})},async send(message:unknown){
+      if((message as {prompt:string}).prompt==='aguarde')return 'espera'
+      const file=config.tools?.find(t=>t.name==='mirai_file')
+      assert.ok(file?.handler)
+      assert.deepEqual(config.availableTools,config.tools?.map(t=>'custom:'+t.name))
+      const call=async(args:Record<string,string>)=>(await file.handler!(args,{sessionId,toolName:file.name,toolCallId:args.operation,arguments:args})) as ToolResultObject
+      const data='nome,valor\nMirai,1\n'
+      const write=await call({operation:'write',path:'resultado.csv',content:data})
+      assert.equal(write.resultType,'success')
+      const read=await call({operation:'read',path:'resultado.csv'})
+      assert.equal(JSON.parse(read.textResultForLlm).content,data)
+      const decision=await config.onPermissionRequest!({kind:'shell'} as never,{sessionId} as never)
+      assert.deepEqual(decision,{kind:'reject'})
+      emit('assistant.message',{messageId:'resposta',content:'Mirai,1'})
+      emit('session.idle',{})
+      return 'prompt'
+    }}
+  const state:{loggedIn:boolean;resumed:string;cwd:string;client:CopilotTransport}={loggedIn:true,resumed:'',cwd:'',client:{
+    async start(){},async forceStop(){},async getAuthStatus(){return {isAuthenticated:state.loggedIn}},
+    async createSession(c:SessionConfig){config=c;state.cwd=String(c.workingDirectory);return session},
+    async resumeSession(id:string,c:SessionConfig){state.resumed=id;return this.createSession(c)}
+  } satisfies CopilotTransport}
+  return state
+}

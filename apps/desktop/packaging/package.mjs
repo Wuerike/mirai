@@ -41,7 +41,7 @@ try {
   await cp('dist/service/main.cjs',join(service,'main.cjs'))
   await cp('dist/service/prepare-root.cjs',join(service,'prepare-root.cjs'))
   // The SDK root entry embeds its JS peers. Its CLI, the PTY addon and DuckDB resolve their native packages at runtime.
-  for(const name of ['@lydell/node-pty','@anthropic-ai/claude-agent-sdk','@duckdb/node-api','@duckdb/node-bindings']) await install(name)
+  for(const name of ['@github/copilot-sdk','@github/copilot-sdk-linux-x64','vscode-jsonrpc','lossless-json','koffi','zod','@lydell/node-pty','@anthropic-ai/claude-agent-sdk','@duckdb/node-api','@duckdb/node-bindings']) await install(name)
   for(const name of [target.pty,target.sdk,target.duckdb]) await install(name)
   const archive=join(temp,'node-linux')
   await extract(target.runtimePackage+'@'+nodeVersion,archive)
