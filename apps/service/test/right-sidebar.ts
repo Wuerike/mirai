@@ -955,32 +955,40 @@ test('GIT-05 par idêntico único aparece como rename antes e depois do stage',a
   assert.deepEqual(after.staged,[pair])
   assert.deepEqual(after.changes,[])
 
-  const links=f.checkout({'notes.md':'conteúdo do destino','regular-a':'notes.md'})
-  const inLinks=(name:string)=>join(links.cwd,name)
-  symlinkSync('notes.md',inLinks('atalho-a'))
-  symlinkSync('ausente',inLinks('pendente-a'))
-  gitIn(links.cwd,'add','-A')
-  gitIn(links.cwd,'commit','-qm','links relativos')
-  const pairs=[
-    {from:'atalho-a',path:'atalho-b',letter:'R'},
-    {from:'pendente-a',path:'pendente-b',letter:'R'},
-    {from:'regular-a',path:'regular-b',letter:'R'},
-  ]
-  for(const {from,path} of pairs)renameSync(inLinks(from),inLinks(path))
-  assert.deepEqual((await f.call('git.status',links.target)).changes,pairs)
-  // No type-compatible destination exists for the regular file, despite the link's equal blob.
-  rmSync(inLinks('regular-b'))
-  assert.deepEqual((await f.call('git.status',links.target)).changes,[pairs[0],pairs[1],{path:'regular-a',letter:'D'}])
-  // Two untracked links with the same target are ambiguous.
-  symlinkSync('notes.md',inLinks('duplicado'))
-  assert.deepEqual((await f.call('git.status',links.target)).changes,[
-    {path:'atalho-a',letter:'D'},{path:'atalho-b',letter:'U'},{path:'duplicado',letter:'U'},pairs[1],{path:'regular-a',letter:'D'}])
-  rmSync(inLinks('duplicado'))
-  writeFileSync(inLinks('regular-b'),'notes.md')
-  gitIn(links.cwd,'add','-A')
-  const staged=await f.call('git.status',links.target)
-  assert.deepEqual(staged.staged,pairs)
-  assert.deepEqual(staged.changes,[])
+  await t.test('movimentos de links reais e pendentes preservam o tipo do blob',async linkTest=>{
+    const links=f.checkout({'notes.md':'conteúdo do destino','regular-a':'notes.md'})
+    const inLinks=(name:string)=>join(links.cwd,name)
+    try { symlinkSync('notes.md',inLinks('atalho-a')) }
+    catch(error) {
+      if(process.platform!=='win32' || (error as NodeJS.ErrnoException).code!=='EPERM')throw error
+      linkTest.skip('A conta do Windows não pode criar links simbólicos neste volume')
+      return
+    }
+    gitIn(links.cwd,'config','core.symlinks','true')
+    symlinkSync('ausente',inLinks('pendente-a'))
+    gitIn(links.cwd,'add','-A')
+    gitIn(links.cwd,'commit','-qm','links relativos')
+    const pairs=[
+      {from:'atalho-a',path:'atalho-b',letter:'R'},
+      {from:'pendente-a',path:'pendente-b',letter:'R'},
+      {from:'regular-a',path:'regular-b',letter:'R'},
+    ]
+    for(const {from,path} of pairs)renameSync(inLinks(from),inLinks(path))
+    assert.deepEqual((await f.call('git.status',links.target)).changes,pairs)
+    // No type-compatible destination exists for the regular file, despite the link's equal blob.
+    rmSync(inLinks('regular-b'))
+    assert.deepEqual((await f.call('git.status',links.target)).changes,[pairs[0],pairs[1],{path:'regular-a',letter:'D'}])
+    // Two untracked links with the same target are ambiguous.
+    symlinkSync('notes.md',inLinks('duplicado'))
+    assert.deepEqual((await f.call('git.status',links.target)).changes,[
+      {path:'atalho-a',letter:'D'},{path:'atalho-b',letter:'U'},{path:'duplicado',letter:'U'},pairs[1],{path:'regular-a',letter:'D'}])
+    rmSync(inLinks('duplicado'))
+    writeFileSync(inLinks('regular-b'),'notes.md')
+    gitIn(links.cwd,'add','-A')
+    const staged=await f.call('git.status',links.target)
+    assert.deepEqual(staged.staged,pairs)
+    assert.deepEqual(staged.changes,[])
+  })
 })
 
 test('GIT-07 pares ambíguos permanecem como entradas separadas',async t=>{
