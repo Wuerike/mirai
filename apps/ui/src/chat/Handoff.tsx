@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {command,providerNames,type ProviderName} from '@mirai/contracts'
+import {ApplicationError,command,providerNames,type ProviderName} from '@mirai/contracts'
 import type {Session} from '../navigation'
 import {Dialog} from '../ui/Dialog'
 import {errorText} from '../ui/useAction'
@@ -39,7 +39,7 @@ export function Handoff({session,connected}:{session:Session;connected:boolean})
       else setError('A passagem aguarda confirmação do agente.')
     }catch(e){
       const message=errorText(e)
-      if(message.includes('nova prévia')){await preview(review.destination);setError('A conversa mudou. Confira a prévia atualizada.')}
+      if(e instanceof ApplicationError && ['conversationChangedGenerateANewPreview','theConversationOrAccessModeChangedGenerateA'].includes(e.issue.code)){await preview(review.destination);setError('A conversa mudou. Confira a prévia atualizada.')}
       else setError(message)
     }finally{setBusy(false)}
   }

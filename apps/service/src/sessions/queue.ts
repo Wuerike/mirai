@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import type { Command, Data, Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
@@ -40,7 +41,7 @@ export function remove(store: Store, request: Command): Data {
   return store.once(request, () => {
     const removed = store.sql.prepare('DELETE FROM chat_queue WHERE id=? AND session=? AND conversation=?')
       .run(String(request.payload.id), request.target.sessionId ?? '', request.target.conversationId ?? '')
-    if (!removed.changes) throw Error('Esta mensagem não está mais na fila')
+    if (!removed.changes) throw appError('thisMessageIsNoLongerQueued')
     publish(store, request)
     return { removed: true }
   })
@@ -51,8 +52,8 @@ export function edit(store: Store, request: Command): Data {
   return store.once(request, () => {
     const text = typeof request.payload.text === 'string' ? request.payload.text : ''
     const item = queued(store, request.target).find(i => i.id === String(request.payload.id))
-    if (!item) throw Error('Esta mensagem já foi enviada')
-    if (!text.trim() && !item.attachments.length) throw Error('A mensagem não pode ficar vazia')
+    if (!item) throw appError('thisMessageWasAlreadySent')
+    if (!text.trim() && !item.attachments.length) throw appError('theMessageCannotBeEmpty')
     store.sql.prepare('UPDATE chat_queue SET text=? WHERE id=?').run(text, item.id)
     publish(store, request)
     return { edited: true }

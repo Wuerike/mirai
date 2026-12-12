@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { command, type Command, type Data } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { type Chats, type ChatSession, textField } from '../sessions/delegate'
@@ -56,7 +57,7 @@ export async function forwardGuidance(chats:Chats,req:Command) {
   const origin=chats.session(req.target)
   const child=chats.store.sql.prepare('SELECT * FROM chat_sessions WHERE delegation=? AND parent=? AND workspace=?')
     .get(textField(req.payload.delegationId,'Delegação'),origin.id,origin.workspace) as unknown as ChatSession|undefined
-  if (origin.role!=='independent' || !child) throw Error('Delegação de outra sessão')
+  if (origin.role!=='independent' || !child) throw appError('delegationBelongsToAnotherSession')
   const target=chats.target(child),text=textField(req.payload.text,'Orientação')
   await chats.send(command('chat.send',target,{text,composed:true},'forward-'+req.operationId))
   return {target}

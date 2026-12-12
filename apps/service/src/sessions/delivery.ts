@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { command, isRecord, type Command, type Data, type Target } from '@mirai/contracts'
@@ -24,11 +25,11 @@ export class Deliveries {
 
   queue(origin: Target, target: Target, text: string, onQueued?:()=>void) {
     if (!origin.delegationId || origin.workspaceId !== target.workspaceId || origin.environmentId !== target.environmentId)
-      throw Error('Destino do resultado inválido')
+      throw appError('invalidResultDestination')
     this.store.transaction(() => {
       const existing = this.get(origin.delegationId!)
       if (existing) {
-        if (!isDeepStrictEqual(JSON.parse(existing.origin), origin) || existing.text !== text) throw Error('Resultado já registrado')
+        if (!isDeepStrictEqual(JSON.parse(existing.origin), origin) || existing.text !== text) throw appError('resultAlreadyRecorded')
         return
       }
       this.store.sql.prepare('INSERT INTO chat_deliveries(id,origin,target,operation,text,state) VALUES(?,?,?,?,?,?)')
@@ -53,7 +54,7 @@ export class Deliveries {
         .run(state,targetJson,row.id,row.state,row.approved_target)
       row.target = targetJson
       row.approved_target = null
-      if (!result.changes) throw Error('Estado da entrega mudou')
+      if (!result.changes) throw appError('deliveryStateChanged')
       const target = JSON.parse(row.target) as Target
       const request = command('chat.result', target, {}, row.operation)
       this.store.append(request, 'delivery.' + state, { delegationId: row.id, source: JSON.parse(row.origin), ...detail })
@@ -105,17 +106,17 @@ export class Deliveries {
     this.store.once(request, () => {
       const row = this.get(String(request.payload.delegationId))
       if (!row || row.state !== 'uncertain' || !isDeepStrictEqual(JSON.parse(row.target), request.target))
-        throw Error('Entrega incerta não pertence à conversa')
+        throw appError('uncertainDeliveryBelongsToAnotherConversation')
       if (request.payload.decision === 'received') this.changeHuman(row, 'delivered', request)
       else if (request.payload.decision === 'resend') {
         const origin = this.store.sql.prepare("SELECT conversation FROM chat_sessions WHERE id=? AND role='independent' AND ended_at IS NULL AND workspace=?")
           .get(request.target.sessionId ?? '', request.target.workspaceId ?? '')
         const approved = { ...request.target, conversationId: origin?.conversation }
         if (!origin || !isDeepStrictEqual(approved, request.payload.destination ?? request.target))
-          throw Error('A conversa de origem mudou. Confira o destino e autorize novamente.')
+          throw appError('theOriginatingConversationChangedReviewTheDestinationAnd')
         this.changeHuman(row,'queued',request,JSON.stringify(approved))
       }
-      else throw Error('Decisão inválida')
+      else throw appError('invalidDecision')
       return { accepted: true }
     })
     await this.flush()

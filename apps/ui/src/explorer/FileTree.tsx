@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { command, fileNameError, isInside, type Data, type Target, type WorkspaceTab } from '@mirai/contracts'
+import { command, fileNameIssue, isInside, type Data, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import { loadEditor } from '../files/editorDrafts'
 import { ConfirmDialog } from '../ui/Dialog'
@@ -198,7 +198,8 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
   async function submitInput(name: string) {
     if (!input) return
     const parent = input.mode === 'rename' ? parentPath(input.path) : input.parent
-    const error = fileNameError(name, !project && parent === '')
+    const issue = fileNameIssue(name, !project && parent === '')
+    const error = issue && errorText(issue)
     if (error) { setInputError(error); return }
     const path = joinPath(parent, name)
     try {

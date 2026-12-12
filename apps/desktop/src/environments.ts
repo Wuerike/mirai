@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { join } from 'node:path'
 import { command, SERVICE_API_REVISION } from '@mirai/contracts'
 import { connectService,LineClient } from '../../service/src/client'
@@ -23,21 +24,21 @@ function compatible(env:ServiceEnvironment,confirm:DesktopPaths['confirmRestart'
     const current=(info:Record<string,unknown>)=>info.apiRevision===SERVICE_API_REVISION && (!build || info.build===build)
     try {
       const info=await status()
-      if (info.environmentId!==env.id) throw Error('O serviço respondeu por outro ambiente.')
+      if (info.environmentId!==env.id) throw appError('theServiceRespondedForADifferentEnvironment')
       if (current(info)) return client
       if (info.apiRevision!==SERVICE_API_REVISION && info.apiRevision!==undefined && !(typeof info.apiRevision==='number' && info.apiRevision<SERVICE_API_REVISION))
-        throw Error('A versão do serviço exige um Mirai atualizado.')
+        throw appError('thisServiceVersionRequiresANewerMirai')
       const pid=info.pid
-      if (typeof pid!=='number' || !Number.isSafeInteger(pid) || pid<=1) throw Error('Identificação do serviço indisponível.')
+      if (typeof pid!=='number' || !Number.isSafeInteger(pid) || pid<=1) throw appError('serviceIdentificationUnavailable')
       if (declinedPid===pid || !confirm || !await confirm()) {
         declinedPid=pid
-        throw Error('Reabra o Mirai para reiniciar o serviço e aplicar a atualização.')
+        throw appError('reopenMiraiToRestartTheServiceAndApply')
       }
       client.close()
       client=await env.connect(pid)
       const updated=await status()
       if (updated.environmentId!==env.id || !current(updated))
-        throw Error('O serviço ainda não aplicou a atualização.')
+        throw appError('theServiceHasNotAppliedTheUpdateYet')
       return client
     } catch(error) {client.close();throw error}
   }}

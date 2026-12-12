@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import {execFile} from 'node:child_process'
 import {access,readFile} from 'node:fs/promises'
 import {homedir} from 'node:os'
@@ -20,7 +21,7 @@ export async function windowsProfileCommand(paths=(process.env.PATH??'').split(d
     const exe=join(dir,'powershell.exe')
     if(await exists(exe))return {program:'/init',prefix:[exe,'powershell.exe']}
   }
-  throw Error('Windows PowerShell indisponível')
+  throw appError('windowsPowershellUnavailable')
 }
 
 async function configuredCredential():Promise<Credential|null>{

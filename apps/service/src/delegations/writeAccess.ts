@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { userInfo } from 'node:os'
@@ -26,7 +27,7 @@ export function scopedAssignment(chats:Pick<Chats,'store'>,session:ChatSession) 
   if(session.role==='branch' && session.parent) {
     const row=chats.store.sql.prepare(`SELECT a.* FROM assignments a JOIN chat_sessions s ON s.id=a.session_id
       WHERE s.id=? AND s.workspace=?`).get(session.parent,session.workspace) as unknown as Assignment|undefined
-    if(!row)throw Error('Atribuição da ramificação indisponível')
+    if(!row)throw appError('branchAssignmentUnavailable')
     return row
   }
 }
@@ -35,11 +36,11 @@ export function requiresMediatedTools(chats:Chats,session:ChatSession) {
   if (!session.parent && !session.delegation) return false
   const row=scopedAssignment(chats,session)
   if (!row || !['active','blocked'].includes(row.state) || (row.state==='blocked' && row.intent==='edit'))
-    throw Error('Atribuição indisponível para este turno')
+    throw appError('assignmentUnavailableForThisTurn')
   if (row.intent!=='edit' || row.state!=='active') return true
   const reserved=chats.store.sql.prepare('SELECT tree FROM write_reservations WHERE job=?').all(row.id)
   if (!destinations(row,session).every(tree=>reserved.some(entry=>entry.tree===tree.id)))
-    throw Error('Edição indisponível sem reserva da atribuição')
+    throw appError('editingRequiresAnAssignmentReservation')
   // A fork can outlive the source turn. Always recheck its reservation for unprompted writes.
   return session.role==='branch' || session.accessMode!=='full-access'
 }
@@ -88,23 +89,23 @@ export function releaseAccess(chats:Chats,session:ChatSession) {
 
 export async function decideAccess(chats:Chats,req:Command) {
   const session=chats.session(req.target)
-  if (!session.delegation) throw Error('Selecione a adicional')
+  if (!session.delegation) throw appError('selectTheAdditionalSession')
   let refreshProvider=false
   chats.store.once(req,()=>{
-    if (req.action!=='assignment.end' && archived(chats.store,session.workspace)) throw Error('Atividade arquivada')
+    if (req.action!=='assignment.end' && archived(chats.store,session.workspace)) throw appError('activityArchived')
     const sql=chats.store.sql,row=assignment(chats.store,session.delegation!)!
-    if (!row || !['active','blocked'].includes(row.state)) throw Error('Atribuição encerrada')
+    if (!row || !['active','blocked'].includes(row.state)) throw appError('assignmentClosed')
     if (req.action==='assignment.end') {
       const blockers=conversationBlockers(chats.store,session)
-      if(blockers.length) throw Error('Não é possível encerrar a atribuição: '+blockers.join('; '))
+      if(blockers.length) throw appError('assignmentCannotClose', blockers.join('; '))
       releaseAccess(chats,session)
       sql.prepare("UPDATE assignments SET state='cancelled' WHERE id=?").run(row.id)
     } else if (req.action==='assignment.promote') {
-      if (row.intent!=='read' || row.state!=='active') throw Error('Promoção indisponível')
+      if (row.intent!=='read' || row.state!=='active') throw appError('promotionUnavailable')
       requestEdit(chats,session)
     } else {
       const conflict=sql.prepare('SELECT * FROM edit_conflicts WHERE job=?').get(row.id)
-      if (!conflict || req.payload.token!==conflict.token) throw Error('Decisão de conflito desatualizada')
+      if (!conflict || req.payload.token!==conflict.token) throw appError('conflictDecisionOutOfDate')
       if (req.payload.decision==='deny') {
         sql.prepare('UPDATE assignments SET state=? WHERE id=?').run(row.intent==='read' ? 'active' : 'declined',row.id)
         sql.prepare('DELETE FROM edit_conflicts WHERE job=?').run(row.id)
@@ -119,7 +120,7 @@ export async function decideAccess(chats:Chats,req:Command) {
           reserve(chats,row,session)
           sql.prepare('DELETE FROM edit_conflicts WHERE job=?').run(row.id)
         }
-      } else throw Error('Decisão inválida')
+      } else throw appError('invalidDecision')
     }
     const current=assignment(chats.store,row.id)!
     refreshProvider = session.accessMode==='full-access' && (req.action==='assignment.end' ||
@@ -139,25 +140,25 @@ export const fileTool={type:'function',name:'mirai_file',description:'Read and l
   }}}
 
 export async function sessionFile(chats:Chats,session:ChatSession,args:Data,callId?:string) {
-  if (archived(chats.store,session.workspace)) throw Error('Atividade arquivada')
+  if (archived(chats.store,session.workspace)) throw appError('activityArchived')
   const row=scopedAssignment(chats,session)
-  if (session.parent && (!row || !['active','blocked'].includes(row.state))) throw Error('Atribuição encerrada')
+  if (session.parent && (!row || !['active','blocked'].includes(row.state))) throw appError('assignmentClosed')
   const trees:AssignmentTree[]=row ? JSON.parse(row.trees) : readyTrees(chats,session.workspace)
   const tree=args.worktreeId ? trees.find(t=>t.id===args.worktreeId) : row ? trees[0] : undefined
   const root = tree ? undefined : session.cwd
-  if (args.worktreeId && !tree) throw Error('Worktree fora da atribuição')
+  if (args.worktreeId && !tree) throw appError('worktreeOutsideTheAssignment')
   const target:Target={...chats.target(session),...(tree ? {worktreeId:tree.id,projectId:tree.projectId} : {})}
   const operation=textField(args.operation,'Operação'), path=args.path
   if (operation==='read' || operation==='list') return JSON.stringify(await activityFiles(chats.store,command('files.'+operation,target,{path}),root))
-  if (operation!=='write' || typeof args.content!=='string') throw Error('Escrita inválida')
+  if (operation!=='write' || typeof args.content!=='string') throw appError('invalidWrite')
   const destination=join(tree?.path ?? session.cwd,textField(path,'Arquivo'))
-  if (session.accessMode==='read-only') throw Error('Somente leitura no modo desta sessão: '+destination)
+  if (session.accessMode==='read-only') throw appError('sessionReadOnly', destination)
   if (row && !chats.store.sql.prepare('SELECT 1 FROM write_reservations WHERE job=? AND tree=?').get(row.id,tree?.id ?? 'root-'+session.workspace))
-    throw Error('Somente leitura: falta a reserva de edição da atribuição para '+destination)
+    throw appError('missingEditReservation', destination)
   // The file it replaces, for the row's diff: Claude only learns that it was replaced.
   const before=await activityFiles(chats.store,command('files.read',target,{path}),root).then(r=>typeof r.content==='string' ? r.content : undefined,()=>undefined)
   const result=await activityFiles(chats.store,command('files.replace',target,{path,content:args.content}),root).catch(error=>{
-    if((error as NodeJS.ErrnoException).code) throw Error(`O sistema de arquivos recusou a gravação em ${destination}: ${String(error)}`,{cause:error})
+    if((error as NodeJS.ErrnoException).code) throw Object.assign(appError('assignmentWriteDenied',destination,String(error)),{cause:error})
     throw error
   })
   if (callId && before!==undefined && Buffer.byteLength(before)<=1<<20) chats.replaced.set(callId,before)

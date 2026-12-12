@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { stat } from 'node:fs/promises'
 import { DuckDBInstance } from '@duckdb/node-api'
 import type { Command } from '@mirai/contracts'
@@ -24,16 +25,16 @@ const quote=(text:string)=>`'${text.replaceAll("'","''")}'`
  */
 export async function queryData(store:Store, req:Command) {
   const {path,sql}=req.payload
-  if(typeof sql!=='string' || !sql.trim() || sql.length>100_000) throw Error('Consulta inválida')
+  if(typeof sql!=='string' || !sql.trim() || sql.length>100_000) throw appError('invalidQuery')
   const limit=Math.min(ROW_LIMIT,Math.max(1,Number(req.payload.limit) || 1000))
   const extension=typeof path==='string' ? path.toLowerCase().split('.').at(-1) ?? '' : ''
   const reader=readers[extension]
-  if(!reader) throw Error('Formato sem consulta: use CSV, TSV, Parquet, JSON ou JSONL')
+  if(!reader) throw appError('unsupportedQueryFormatUseCsvTsvParquetJson')
   const editorId=randomUUID(), lease={...req,payload:{editorId,path}}
   if(req.target.worktreeId) holdFile(store,{...lease,action:'files.hold'},req)
   try {
     const {full}=await resolveInside(await areaOf(store,req.target),path)
-    if(!(await stat(full)).isFile()) throw Error('Selecione um arquivo regular')
+    if(!(await stat(full)).isFile()) throw appError('selectARegularFile')
     const instance=await DuckDBInstance.create(':memory:')
     const connection=await instance.connect()
     const timer=setTimeout(()=>connection.interrupt(),TIME_LIMIT)
@@ -47,7 +48,7 @@ export async function queryData(store:Store, req:Command) {
         : undefined
       const started=performance.now()
       const statements=await connection.extractStatements(sql)
-      if(!statements.count) throw Error('Consulta vazia')
+      if(!statements.count) throw appError('emptyQuery')
       for(let index=0;index<statements.count-1;index++) await (await statements.prepare(index)).run()
       const result=await (await statements.prepare(statements.count-1)).streamAndReadUntil(limit+1)
       const rows=result.getRowsJson()

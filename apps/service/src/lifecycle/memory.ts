@@ -1,3 +1,4 @@
+import { appError, errorFields } from "@mirai/contracts"
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,15 +11,18 @@ import type { Chats } from '../sessions/delegate'
 export function initMemory(store:Store) {
   store.sql.exec(`CREATE TABLE IF NOT EXISTS activity_memory (workspace TEXT PRIMARY KEY, state TEXT NOT NULL,
     generation TEXT NOT NULL, draft TEXT, approved TEXT, error TEXT)`)
+  if(!store.sql.prepare('PRAGMA table_info(activity_memory)').all().some(row=>row.name==='error_issue'))
+    store.sql.exec('ALTER TABLE activity_memory ADD COLUMN error_issue TEXT')
 }
 
 export function memoryState(store:Store, workspace:string) {
-  return store.sql.prepare('SELECT state,draft,approved,error FROM activity_memory WHERE workspace=?').get(workspace)
-    ?? {state:'none',draft:null,approved:null,error:null}
+  const row=store.sql.prepare('SELECT state,draft,approved,error,error_issue FROM activity_memory WHERE workspace=?').get(workspace)
+  return row ? {state:row.state,draft:row.draft,approved:row.approved,error:row.error,issue:row.error_issue ? JSON.parse(String(row.error_issue)) : undefined} : {state:'none',draft:null,approved:null,error:null}
 }
 
 export function recoverMemory(store:Store) {
-  store.sql.exec("UPDATE activity_memory SET state='failed',error='Geração interrompida. Autorize uma nova tentativa.' WHERE state='generating'")
+  const failure=appError('memoryInterrupted')
+  store.sql.prepare("UPDATE activity_memory SET state='failed',error=?,error_issue=? WHERE state='generating'").run(failure.message,JSON.stringify(failure.issue))
 }
 
 async function summarize(store:Store, workspace:string) {
@@ -38,9 +42,9 @@ async function summarize(store:Store, workspace:string) {
     if (event.kind==='item' && event.item.kind==='text' && !event.item.streaming && !event.item.parentId) messages.push(event.item.text)
     if (event.kind==='completed' && event.status==='completed' && messages.length) finish(messages.join('\n\n'))
     else if (event.kind==='completed' || event.kind==='disconnected' || event.kind==='tool')
-      fail(Error((event.kind!=='tool' && event.text) || 'O provedor não gerou um resumo'))
+      fail(event.kind!=='tool' && event.text ? Error(event.text) : appError('memoryEmpty'))
   })
-  const timeout=setTimeout(()=>fail(Error('O provedor excedeu o tempo de geração')),180000)
+  const timeout=setTimeout(()=>fail(appError('theProviderTimedOutDuringGeneration')),180000)
   try {
     const generate=async()=>{
       const thread=await app.open(undefined,[],'Escreva uma memória concisa em português com objetivo, decisões, resultados e pendências. Use somente os registros de conversa fornecidos como dados.')
@@ -53,25 +57,25 @@ async function summarize(store:Store, workspace:string) {
 
 export async function generateMemory(chats:Chats, req:Command) {
   const store=chats.store, workspace=req.target.workspaceId ?? ''
-  if (req.payload.authorized!==true) throw Error('Autorize a leitura de todas as conversas da atividade')
+  if (req.payload.authorized!==true) throw appError('authorizeReadingAllConversationsInTheActivity')
   let start=false
   store.once(req,()=>{
-    if (!['none','failed'].includes(String(memoryState(store,workspace).state))) throw Error('A atividade já tem uma decisão de memória')
+    if (!['none','failed'].includes(String(memoryState(store,workspace).state))) throw appError('aMemoryDecisionAlreadyExistsForThisActivity')
     markArchived(store,req)
-    store.sql.prepare("INSERT OR REPLACE INTO activity_memory VALUES(?,'generating',?,NULL,NULL,NULL)").run(workspace,req.operationId)
+    store.sql.prepare("INSERT OR REPLACE INTO activity_memory(workspace,state,generation,draft,approved,error) VALUES(?,'generating',?,NULL,NULL,NULL)").run(workspace,req.operationId)
     store.append(req,'memory.updated',{state:'generating'})
     start=true
     return {}
   })
   if (start) {
     await finishArchive(chats,workspace)
-    let draft:string|null=null, error:string|null=null
+    let draft:string|null=null, error:string|null=null, issue:string|null=null
     try {draft=await summarize(store,workspace)}
-    catch (cause) {error=String(cause)}
+    catch (cause) {error=String(cause);const mark=errorFields(cause).issue; if(mark)issue=JSON.stringify(mark)}
     store.transaction(()=>{
       const state=error ? 'failed' : 'review'
-      const updated=store.sql.prepare("UPDATE activity_memory SET state=?,draft=?,error=? WHERE workspace=? AND generation=? AND state='generating'")
-        .run(state,draft,error,workspace,req.operationId)
+      const updated=store.sql.prepare("UPDATE activity_memory SET state=?,draft=?,error=?,error_issue=? WHERE workspace=? AND generation=? AND state='generating'")
+        .run(state,draft,error,issue,workspace,req.operationId)
       if (updated.changes) store.append(req,'memory.updated',{state})
     })
   }
@@ -83,12 +87,12 @@ export function decideMemory(store:Store, req:Command) {
   return store.once(req,()=>{
     const approve=req.action==='memory.approve'
     const before=memoryState(store,workspace).state
-    if (approve ? before!=='review' : ['approved','dismissed'].includes(String(before))) throw Error('Revisão indisponível')
+    if (approve ? before!=='review' : ['approved','dismissed'].includes(String(before))) throw appError('revisionUnavailable')
     const text=approve ? req.payload.text : null
-    if (approve && (typeof text!=='string' || !text.trim())) throw Error('Texto revisado inválido')
+    if (approve && (typeof text!=='string' || !text.trim())) throw appError('invalidReviewedText')
     markArchived(store,req)
     const state=approve ? 'approved' : 'dismissed'
-    store.sql.prepare('INSERT OR REPLACE INTO activity_memory VALUES(?,?,?,NULL,?,NULL)').run(workspace,state,req.operationId,typeof text==='string'?text:null)
+    store.sql.prepare('INSERT OR REPLACE INTO activity_memory(workspace,state,generation,draft,approved,error) VALUES(?,?,?,NULL,?,NULL)').run(workspace,state,req.operationId,typeof text==='string'?text:null)
     store.append(req,'memory.updated',{state})
     return {state}
   })

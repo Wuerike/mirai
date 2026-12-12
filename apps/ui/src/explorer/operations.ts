@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import type { Data } from '@mirai/contracts'
 import { undoCreatedFile, type Operation } from './rules'
 import { baseName, parentPath } from './tree'
@@ -20,7 +21,7 @@ export function createdFile(call: Call, path: string, closed: (path: string) => 
 export function createdFolder(call: Call, path: string): Operation {
   return { label: 'Nova pasta',
     undo: async () => {
-      if (((await call('files.list', { path })).entries as unknown[]).length) throw Error('A pasta mudou depois de criada; desfazer foi cancelado')
+      if (((await call('files.list', { path })).entries as unknown[]).length) throw appError('theFolderChangedAfterCreationUndoWasCancelled')
       await trash(call, path)
     },
     redo: () => call('files.mkdir', { path }).then(() => {}) }
@@ -32,7 +33,7 @@ export function duplicated(call: Call, source: string, copy: string): Operation 
   return { label: 'Duplicar',
     undo: async () => {
       const [a, b] = await Promise.all([call('files.read', { path: source }), call('files.read', { path: current })])
-      if (a.content !== b.content) throw Error('A cópia mudou depois de criada; desfazer foi cancelado')
+      if (a.content !== b.content) throw appError('theCopyChangedAfterCreationUndoWasCancelled')
       await trash(call, current)
     },
     redo: async () => { current = String((await call('files.duplicate', { path: source })).path) } }

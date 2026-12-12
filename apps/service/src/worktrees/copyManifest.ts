@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { copyFile, lstat, mkdir, readFile, realpath, rename, stat, unlink } from 'node:fs/promises'
@@ -8,13 +9,13 @@ import { isRecord } from '@mirai/contracts'
 
 function checkInside(root:string,path:string,entry:string) {
   const rest = relative(root,path)
-  if (isAbsolute(rest) || rest.split(sep).some(p=>p==='..' || p.toLowerCase()==='.git')) throw Error('Caminho fora da área de arquivos: '+entry)
+  if (isAbsolute(rest) || rest.split(sep).some(p=>p==='..' || p.toLowerCase()==='.git')) throw appError('manifestOutside', entry)
 }
 
 async function confined(root:string,entry:string,destination=false) {
   const parts = entry.split(/[\\/]/)
   if (!entry || isAbsolute(entry) || parts.some(p=>!p || p==='.' || p==='..' || p.toLowerCase()==='.git')) {
-    throw Error('Caminho de manifesto inválido: '+entry)
+    throw appError('manifestPath', entry)
   }
   let path = root
   for (const [index,part] of parts.entries()) {
@@ -32,16 +33,16 @@ export async function copyManifest(store:Store,id:string,clone:string,checkout:s
   const manifest = join(destRoot,'mirai.json')
   try { await lstat(manifest) } catch (err) { if ((err as NodeJS.ErrnoException).code==='ENOENT') return; throw err }
   const data:unknown = JSON.parse(await readFile(await confined(destRoot,'mirai.json'),'utf8'))
-  if (!isRecord(data) || (data.worktree!==undefined && !isRecord(data.worktree))) throw Error('mirai.json inválido')
+  if (!isRecord(data) || (data.worktree!==undefined && !isRecord(data.worktree))) throw appError('invalidMiraiJson')
   const files = data.worktree?.copyFromLocalClone ?? []
-  if (!Array.isArray(files) || files.some(p=>typeof p!=='string')) throw Error('Lista de arquivos inválida em mirai.json')
+  if (!Array.isArray(files) || files.some(p=>typeof p!=='string')) throw appError('invalidFileListInMiraiJson')
   const completed = store.sql.prepare('SELECT 1 FROM worktree_copies WHERE worktree_id=? AND entry=?')
   const record = store.sql.prepare('INSERT INTO worktree_copies(worktree_id,entry) VALUES(?,?)')
   for (const entry of new Set<string>(files)) {
     if (completed.get(id,entry)) continue
     try {
       const source = await confined(sourceRoot,entry)
-      if (!(await stat(source)).isFile()) throw Error('A origem deve ser um arquivo')
+      if (!(await stat(source)).isFile()) throw appError('sourceMustBeAFile')
       const dest = await confined(destRoot,entry,true)
       if (resuming && await editedSinceCheckout(destRoot,dest,base)) {
         record.run(id,entry)
@@ -53,6 +54,6 @@ export async function copyManifest(store:Store,id:string,clone:string,checkout:s
         await rename(temporary,dest)
         record.run(id,entry)
       } finally { await unlink(temporary).catch(err=>{ if (err.code!=='ENOENT') throw err }) }
-    } catch (err) { throw Error('Falha ao copiar '+entry+' · '+(err instanceof Error ? err.message : String(err))) }
+    } catch (err) { throw appError('copyFailed', entry, err instanceof Error ? err.message : String(err)) }
   }
 }

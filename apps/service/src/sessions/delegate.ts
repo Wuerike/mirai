@@ -1,3 +1,4 @@
+import { appError, eventErrorFields } from "@mirai/contracts"
 import {initHandoffs,cancelHandoff,confirmHandoff,reconcileHandoff,previewHandoff,type ContextMessage} from './handoff'
 import {isProviderName} from '@mirai/contracts'
 import { randomUUID } from 'node:crypto'
@@ -31,8 +32,11 @@ export interface ChatSession {
   id: string; workspace: string; conversation: string; cwd: string; title: string
   role: 'independent' | 'additional' | 'branch'; parent: string | null; delegation: string | null; thread_id: string | null; model?: string | null; ended_at: number | null
 }
-export function textField(value: unknown, label: string): string {
-  if (typeof value !== 'string' || !value.trim()) throw Error(label + ' inválido')
+const fieldCodes = {
+  Terminal:'invalidTerminal', Item:'invalidItem', Atividade:'invalidActivity', Pergunta:'invalidQuestion', Resultado:'invalidResult', Resposta:'invalidAnswer', Mensagem:'invalidMessage', Modelo:'invalidModel', Nome:'invalidName', Turno:'invalidTurn', Delegação:'invalidDelegation', Orientação:'invalidGuidance', Título:'invalidTitle', Instrução:'invalidInstruction', Operação:'invalidOperation', Arquivo:'invalidFile', Caminho:'invalidPath', Referência:'invalidReference', Projeto:'invalidProject'
+} as const
+export function textField(value: unknown, label: keyof typeof fieldCodes): string {
+  if (typeof value !== 'string' || !value.trim()) throw appError(fieldCodes[label])
   return value
 }
 
@@ -141,7 +145,7 @@ export class Chats {
   output(request: Command) {
     const row = this.store.sql.prepare(`SELECT o.output,o.cut FROM chat_outputs o JOIN chat_sessions s ON s.id=o.session_id
       WHERE o.item_id=? AND s.id=? AND s.workspace=?`).get(textField(request.payload.itemId, 'Item'), request.target.sessionId ?? '', request.target.workspaceId ?? '')
-    if (!row) throw Error('Saída não encontrada')
+    if (!row) throw appError('outputNotFound')
     return { output: String(row.output), cut: row.cut === 1 }
   }
 
@@ -161,8 +165,8 @@ export class Chats {
   session(target: Target, includeEnded=false): ChatSession {
     const row = this.store.sql.prepare('SELECT * FROM chat_sessions WHERE id=?').get(target.sessionId ?? '') as unknown as ChatSession | undefined
     if (!row || target.environmentId !== this.store.environmentId || row.workspace !== target.workspaceId ||
-      row.conversation !== target.conversationId || (target.delegationId ?? null) !== row.delegation) throw Error('Destino de conversa inválido')
-    if (!includeEnded && row.ended_at!==null) throw Error('Sessão encerrada')
+      row.conversation !== target.conversationId || (target.delegationId ?? null) !== row.delegation) throw appError('invalidConversationTarget')
+    if (!includeEnded && row.ended_at!==null) throw appError('sessionEnded')
     return row
   }
 
@@ -170,9 +174,9 @@ export class Chats {
     return this.store.once(request,()=>{
       const workspace=textField(request.target.workspaceId,'Atividade')
       const row=this.store.sql.prepare('SELECT path FROM workspaces WHERE id=? AND ready=1').get(workspace)
-      if(!row || archived(this.store,workspace))throw Error('Atividade indisponível')
+      if(!row || archived(this.store,workspace))throw appError('activityUnavailable')
       if(request.payload.worktreeId!==undefined || request.payload.projectId!==undefined || request.target.worktreeId || request.target.projectId)
-        throw Error('Novas sessões independentes começam na raiz da atividade')
+        throw appError('newIndependentSessionsStartAtTheActivityRoot')
       return this.insertIndependent(request,workspace,String(row.path))
     })
   }
@@ -201,10 +205,10 @@ export class Chats {
     const role: ChatSession['role'] = parent ? 'additional' : 'independent'
     const accessMode = sessionAccessMode(request.payload.accessMode, parent?.accessMode ?? 'workspace-write')
     const provider=request.payload.provider??parent?.provider??'claude'
-    if(!isProviderName(provider))throw Error('Agente inválido')
+    if(!isProviderName(provider))throw appError('invalidAgent')
     const session: ChatSession = { accessMode,provider, id: randomUUID(), workspace, conversation: randomUUID(),
       title, cwd, role, parent: parent?.id ?? null, delegation: parent ? request.operationId : null, thread_id: null, ended_at:null }
-    if(parent && accessModes.indexOf(accessMode)>accessModes.indexOf(parent.accessMode)) throw Error('Limitado pelo modo da sessão de origem')
+    if(parent && accessModes.indexOf(accessMode)>accessModes.indexOf(parent.accessMode)) throw appError('limitedByTheOriginatingSessionSAccessMode')
     this.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,role,parent,delegation,thread_id,accessMode,provider) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
       .run(session.id, session.workspace, session.conversation, cwd, title, session.role, session.parent, session.delegation, null, accessMode,provider)
     const target = this.target(session)
@@ -225,7 +229,7 @@ export class Chats {
 
   async summarize(session:ChatSession,entries:ContextMessage[]):Promise<string>{
     const factory=this.providers[session.provider??'claude']
-    if(!factory)throw Error('Agente de origem indisponível')
+    if(!factory)throw appError('sourceAgentUnavailable')
     const parts=new Map<string,string>()
     let finish!:(value:string)=>void,fail!:(error:Error)=>void
     const result=new Promise<string>((resolve,reject)=>{finish=resolve;fail=reject})
@@ -233,7 +237,7 @@ export class Chats {
       if(event.kind==='item'&&event.item.kind==='text')parts.set(event.item.itemId,event.item.text)
       if(event.kind==='completed'){
         if(event.status==='completed')finish([...parts.values()].join('\n'))
-        else fail(Error('A origem não concluiu o resumo'))
+        else fail(appError('theSourceDidNotFinishTheSummary'))
       }
       if(event.kind==='disconnected')fail(Error(event.text))
       if(event.kind==='tool')app.toolResult(event.requestId,'Resumo sem ferramentas',false)
@@ -244,7 +248,7 @@ export class Chats {
         const thread=await app.open(undefined,[],'Resuma somente os registros fornecidos. Indique objetivo, decisões, arquivos, resultados e pendências. Preserve incertezas.',{summary:true,model:session.model??undefined})
         await app.send(thread,{text:JSON.stringify(entries.map(({role,text})=>({role,text})))})
       }
-      const deadline=new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('Tempo de resumo esgotado')),45000)})
+      const deadline=new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(appError('summaryTimedOut')),45000)})
       const [,text]=await Promise.race([Promise.all([run(),result]),deadline])
       return text
     }finally{clearTimeout(timer);app.close()}
@@ -253,10 +257,10 @@ export class Chats {
   selectProvider(req:Command){
     return this.serial(req.target,async()=>{
       const session=this.session(req.target), provider=req.payload.provider
-      if(!isProviderName(provider))throw Error('Agente inválido')
-      if(archived(this.store,session.workspace))throw Error('Atividade arquivada')
+      if(!isProviderName(provider))throw appError('invalidAgent')
+      if(archived(this.store,session.workspace))throw appError('activityArchived')
       return this.store.once(req,()=>{
-        if(this.store.sql.prepare("SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=? AND kind IN ('chat.message','turn.started')").get(session.conversation))throw Error('Use a passagem de contexto após o primeiro envio')
+        if(this.store.sql.prepare("SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=? AND kind IN ('chat.message','turn.started')").get(session.conversation))throw appError('useAHandoffAfterTheFirstSend')
         this.disconnectSession(session.id)
         this.store.sql.prepare('UPDATE chat_sessions SET provider=?,thread_id=NULL,model=NULL WHERE id=?').run(provider,session.id)
         this.store.append(req,'session.provider',{provider})
@@ -268,9 +272,9 @@ export class Chats {
   /** The session's Claude process, opened on first use; `options` reopen its conversation at a point (rewind). */
   async connect(session: ChatSession, options: OpenOptions = {}, persist=true): Promise<ChatProvider> {
     this.session(this.target(session))
-    if (archived(this.store,session.workspace)) return Promise.reject(Error('Atividade arquivada'))
+    if (archived(this.store,session.workspace)) return Promise.reject(appError('activityArchived'))
     const restricted=requiresMediatedTools(this,session)
-    if(persist && this.preparing.has(session.id))throw Error('Troca de agente em andamento')
+    if(persist && this.preparing.has(session.id))throw appError('agentSwitchInProgress')
     const current = this.connections.get(session.id)
     if (current) return current
     const target = this.target(session)
@@ -297,7 +301,7 @@ export class Chats {
     }
     const provider=session.provider ?? 'claude'
     const factory=this.providers[provider]
-    if(!factory) throw Error('Provedor indisponível: '+provider)
+    if(!factory) throw appError('providerUnavailable', provider)
     const app=factory(session.cwd,receive,{mode:session.accessMode,mediated:restricted,policy:()=>toolPolicy(this.store),
       ask:(turnId,ask)=>!active()?Promise.resolve({decision:'deny'}):this.requests.open({...this.target(session),...(turnId ? {turnId} : {})},ask)})
     const hasPrevious = this.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=? LIMIT 1').get(session.id)
@@ -311,7 +315,7 @@ export class Chats {
     const connection = app.open(session.thread_id ?? undefined, branch ? [fileTool] : session.parent ? [finishTool,askTool,fileTool] : [fileTool,...assignmentTools,forwardTool,pendingTool,...(hasPrevious ? [historyTool] : [])],
       `${roleInstructions} ${accessInstructions}`.trim(), { ...session.model ? { model: session.model } : {}, ...options })
       .then(thread => {
-        if (this.closed || this.connections.get(session.id)!==connection) {app.close(); throw Error('Conexão encerrada')}
+        if (this.closed || this.connections.get(session.id)!==connection) {app.close(); throw appError('connectionClosed')}
         opened = true
         session.thread_id = thread
         if(persist)this.store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run(thread, session.id)
@@ -319,7 +323,7 @@ export class Chats {
       }).catch(error => {
         if (this.connections.get(session.id) === connection) this.connections.delete(session.id)
         app.close()
-        if (persist && !this.closed) this.store.append(command('provider.reconnect',target),'provider.intervention',{text:String(error)})
+        if (persist && !this.closed) this.store.append(command('provider.reconnect',target),'provider.intervention',eventErrorFields(error))
         throw error
       })
     this.connections.set(session.id, connection)
@@ -416,13 +420,13 @@ export class Chats {
     let args = event.args ?? {}
     if (event.tool==='mirai_delegate') {
       const accessMode=sessionAccessMode(args.accessMode,origin.accessMode)
-      if (accessModes.indexOf(accessMode)>accessModes.indexOf(origin.accessMode)) throw Error('Escolha esse modo de acesso no formulário de criação da sessão.')
+      if (accessModes.indexOf(accessMode)>accessModes.indexOf(origin.accessMode)) throw appError('chooseThisAccessModeWhenCreatingTheSession')
       args={...args,accessMode}
     }
     if (event.tool==='mirai_file') return sessionFile(this,origin,args,event.callId)
-    if (origin.role==='branch') throw Error('Ferramenta indisponível na ramificação')
-    if (origin.parent && ['cancelled','declined'].includes(assignment(this.store,origin.delegation!)?.state ?? '')) throw Error('Atribuição encerrada')
-    if (origin.parent && event.tool==='mirai_ask' && assignment(this.store,origin.delegation!)?.state==='completed') throw Error('Atribuição concluída')
+    if (origin.role==='branch') throw appError('toolUnavailableInThisBranch')
+    if (origin.parent && ['cancelled','declined'].includes(assignment(this.store,origin.delegation!)?.state ?? '')) throw appError('assignmentClosed')
+    if (origin.parent && event.tool==='mirai_ask' && assignment(this.store,origin.delegation!)?.state==='completed') throw appError('assignmentCompleted')
     if (origin.parent && event.tool==='mirai_ask' && event.callId) {
       recordQuestion(this.store,command('assignment.ask',this.target(origin)),event.callId,[{id:'answer',question:textField(args.question,'Pergunta')}])
       return 'Pergunta registrada. Encerre o turno e aguarde a resposta.'
@@ -433,12 +437,12 @@ export class Chats {
     if (origin.role==='independent' && event.tool==='mirai_worktrees') return JSON.stringify(readyTrees(this,origin.workspace))
     if (origin.role === 'independent' && event.tool === 'mirai_history') return previousMessages(this,origin)
     if (origin.parent && event.tool === 'mirai_result') {
-      if (Object.keys(args).some(k => k !== 'result')) throw Error('Destino do resultado inválido')
+      if (Object.keys(args).some(k => k !== 'result')) throw appError('invalidResultDestination')
       deliverAssignment(this, origin, textField(args.result, 'Resultado'))
       return 'Resultado registrado para a sessão de origem.'
     }
     if (origin.role !== 'independent' || event.tool !== 'mirai_delegate' || !event.callId ||
-        Object.keys(args).some(key => !['title','instruction','intent','worktreeIds','accessMode'].includes(key))) throw Error('Destino de delegação inválido')
+        Object.keys(args).some(key => !['title','instruction','intent','worktreeIds','accessMode'].includes(key))) throw appError('invalidDelegationTarget')
     const request = command('assignment.start',this.target(origin),args,event.callId)
     const {target} = await startAssignment(this,request)
     return JSON.stringify({ sessionId: target.sessionId, delegationId: target.delegationId })
@@ -451,8 +455,8 @@ export class Chats {
   }
 
   send(request: Command): Promise<Data> {
-    if (request.target.workspaceId && archived(this.store,request.target.workspaceId)) return Promise.reject(Error('Atividade arquivada'))
-    if (request.action==='chat.send' && String(request.payload.text).trim()==='/resume') return Promise.reject(Error('Escolha a sessão a retomar no Mirai'))
+    if (request.target.workspaceId && archived(this.store,request.target.workspaceId)) return Promise.reject(appError('activityArchived'))
+    if (request.action==='chat.send' && String(request.payload.text).trim()==='/resume') return Promise.reject(appError('chooseTheSessionToResumeInMirai'))
     if (request.action === 'chat.send' && ['/clear','/new'].includes(String(request.payload.text).trim())) {
       return this.serial(request.target,async () => {
         const result=archiveConversation(this,request)
@@ -475,10 +479,10 @@ export class Chats {
     const session = this.session(sent.target)
     if(session.delegation && assignment(this.store,session.delegation)?.state==='completed') {
       // Older versions accepted results with an unanswered question. Preserve the answer without restarting a completed job.
-      if(sent.action!=='chat.answer')throw Error('Atribuição concluída')
+      if(sent.action!=='chat.answer')throw appError('assignmentCompleted')
       return this.store.once(sent,()=>{
         const q=pendingQuestion(this.store,session.conversation)
-        if(!q || sent.payload.requestId!==q.requestId)throw Error('Pergunta já encerrada')
+        if(!q || sent.payload.requestId!==q.requestId)throw appError('questionAlreadyClosed')
         const text=textField(sent.payload.text,'Resposta')
         this.store.append(sent,'chat.message',{role:'user',text,at:Date.now()})
         recordAnswer(this.store,sent,q.requestId)
@@ -498,7 +502,7 @@ export class Chats {
     const intent = this.store.once(request, () => {
       if (request.action==='chat.answer' && (!question || request.payload.requestId!==question.requestId)) {
         const state=lastRequest(this.store,String(request.payload.requestId ?? ''))?.payload.state
-        throw Error(state!==undefined && state!=='pending' ? 'Este pedido já foi respondido' : 'Esta pergunta já foi encerrada. Confira a conversa antes de enviar outra mensagem.')
+        throw appError(state!==undefined && state!=='pending' ? 'thisRequestWasAlreadyAnswered' : 'questionClosedBeforeSending')
       }
       fresh = true
       if (request.action === 'chat.send' && !composed && text.trim() && !text.trimStart().startsWith('/') && /^Sessão \d+$/.test(session.title)) {
@@ -524,7 +528,7 @@ export class Chats {
     void app.send(session.thread_id ?? this.session(request.target).thread_id!, { text, images: images.map(({ mediaType, data }) => ({ mediaType, data })) }, { composed }).then(() => {
       advanceNativeCursor(this.store,session,sequence)
       if (question && question.requestId !== undefined) resolveQuestion(this.store,request,question.requestId)
-    }, error => this.store.append(request, 'chat.failed', { text: String(error) }))
+    }, error => this.store.append(request, 'chat.failed', eventErrorFields(error)))
     return intent
   }
 
@@ -534,7 +538,7 @@ export class Chats {
     const message=this.store.append(request, 'chat.message', { role: 'user', text: item.text, at: Date.now(), ...(item.attachments.length ? { attachments: item.attachments } : {}), ...(steer ? { steer: true } : {}) })
     void Promise.resolve().then(() => app.send(session.thread_id ?? this.session(request.target).thread_id!, { text: item.text, images: loadImages(this.store, item.attachments) },
       { composed: item.composed, ...(steer ? { priority: 'now' as const } : {}) }))
-      .then(()=>advanceNativeCursor(this.store,session,message.sequence),error=>this.store.append(request,'chat.failed',{text:String(error)}))
+      .then(()=>advanceNativeCursor(this.store,session,message.sequence),error=>this.store.append(request,'chat.failed',eventErrorFields(error)))
   }
 
   /** Sends the first queued message when no turn runs and the queue is not paused. */
@@ -565,7 +569,7 @@ export class Chats {
       let item: Queued | undefined, steer = false
       const result = this.store.once(request, () => {
         item = next(this.store, request, String(request.payload.id))
-        if (!item) throw Error('Esta mensagem não está mais na fila')
+        if (!item) throw appError('thisMessageIsNoLongerQueued')
         steer = app.running
         return { sent: true }
       })
@@ -616,11 +620,11 @@ export class Chats {
    */
   async setAccessMode(request: Command) {
     const session = this.session(request.target), accessMode = accessModes.find(mode => mode === request.payload.accessMode)
-    if (!accessMode) throw Error('Modo de acesso inválido')
-    if (archived(this.store, session.workspace)) throw Error('Atividade arquivada')
+    if (!accessMode) throw appError('invalidAccessMode')
+    if (archived(this.store, session.workspace)) throw appError('activityArchived')
     const changed:ChatSession[]=[]
     const result = this.store.once(request, () => {
-      if (session.parent && accessModes.indexOf(accessMode) > accessModes.indexOf(this.accessMode(session.parent))) throw Error('Limitado pelo modo da sessão de origem')
+      if (session.parent && accessModes.indexOf(accessMode) > accessModes.indexOf(this.accessMode(session.parent))) throw appError('limitedByTheOriginatingSessionSAccessMode')
       if(accessMode!==session.accessMode)changed.push(session)
       const children=this.store.sql.prepare(`SELECT * FROM chat_sessions WHERE parent=? OR parent IN
         (SELECT id FROM chat_sessions WHERE parent=? AND delegation IS NOT NULL)`).all(session.id,session.id) as unknown as ChatSession[]

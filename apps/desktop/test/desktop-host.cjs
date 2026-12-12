@@ -10,7 +10,7 @@ async function start() {
   await app.whenReady()
   const options = windowOptions(resolve('dist/desktop/preload.cjs'))
   const window = new BrowserWindow({ ...options, show: false,
-    webPreferences: { ...options.webPreferences, backgroundThrottling: false, offscreen: true } })
+    webPreferences: { ...options.webPreferences, additionalArguments:process.env.MIRAI_FIXTURE_LOCALE ? ['--mirai-locale='+process.env.MIRAI_FIXTURE_LOCALE] : [], backgroundThrottling: false, offscreen: true } })
   window.webContents.setFrameRate(60)
   const api = new Gateway([{ id: 'test', connect: async () => {
     const socket = await discover(dir)
@@ -24,7 +24,7 @@ async function start() {
       if (sends.fail) { sends.fail = false; throw Error('Conexão interrompida no ensaio') }
       if (sends.repeat) await api.request(request)
     }
-    return api.request(request)
+    return api.commandResult(request)
   })
   ipcMain.handle('mirai:subscribe', (_event, id, env, after) => {
     streams.set(id, api.subscribe(env, after, update => window.webContents.send(`mirai:stream:${id}`, update)))

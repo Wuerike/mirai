@@ -1,3 +1,4 @@
+import { appError, ApplicationError } from "@mirai/contracts"
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createConnection, type Socket } from 'node:net'
 import { closeSync, openSync, readdirSync } from 'node:fs'
@@ -26,7 +27,7 @@ export async function discover(dataDir: string): Promise<Socket | undefined> {
   try {
     const endpoint = JSON.parse(await readFile(join(dataDir, 'endpoint.json'), 'utf8')) as Endpoint
     const socket = await connectEndpoint(endpoint)
-    if (endpoint.version !== PROTOCOL_VERSION) { socket.destroy(); throw new Error('Versão do serviço incompatível') }
+    if (endpoint.version !== PROTOCOL_VERSION) { socket.destroy(); throw appError('incompatibleServiceVersion') }
     return socket
   } catch (error) {
     if (['ENOENT', 'ECONNREFUSED', 'EPIPE'].includes((error as NodeJS.ErrnoException).code ?? '')) return undefined
@@ -54,9 +55,9 @@ export async function connectService(options: ConnectionOptions): Promise<Socket
     const socket = await discover(options.dataDir)
     if (socket) return socket
     if (launchError) throw launchError
-    if (child.exitCode) throw new Error(`Serviço terminou durante a inicialização (${child.exitCode})`)
+    if (child.exitCode) throw appError('serviceExitedDuringStartup', child.exitCode)
   }
-  throw new Error('Tempo esgotado ao localizar o serviço')
+  throw appError('timedOutLocatingTheService')
 }
 
 export class LineClient {
@@ -68,13 +69,13 @@ export class LineClient {
     lines.on('line', line => {
       try {
         const value: unknown = JSON.parse(line)
-        if (!isRecord(value) || typeof value.operationId !== 'string') throw Error('Resposta inválida')
+        if (!isRecord(value) || typeof value.operationId !== 'string') throw appError('invalidResponse')
         const job = this.pending.get(value.operationId)
-        if (!job) throw Error('Operação desconhecida')
+        if (!job) throw appError('unknownOperation')
         const reply = parseReply(value, job.command)
         this.pending.delete(value.operationId)
         if (reply.ok) job.resolve(reply.result)
-        else job.reject(Error(reply.error))
+        else job.reject(reply.issue ? new ApplicationError(reply.issue) : Error(reply.error))
       } catch (error) { this.close(error as Error) }
     })
     lines.once('close', () => this.close())
@@ -85,15 +86,15 @@ export class LineClient {
   get disconnected() { return this.closed }
 
   request(command: Command): Promise<Data> {
-    if (this.closed) return Promise.reject(Error('Serviço desconectado'))
-    if (this.pending.has(command.operationId)) return Promise.reject(Error('Operação em andamento'))
+    if (this.closed) return Promise.reject(appError('serviceDisconnected'))
+    if (this.pending.has(command.operationId)) return Promise.reject(appError('operationInProgress'))
     return new Promise((resolve, reject) => {
       this.pending.set(command.operationId, { command, resolve, reject })
       this.output.write(JSON.stringify(command) + '\n', error => { if (error) this.close(error) })
     })
   }
 
-  close(error = Error('Serviço desconectado')) {
+  close(error: Error = appError('serviceDisconnected')) {
     if (this.closed) return
     this.closed = true
     for (const job of this.pending.values()) job.reject(error)

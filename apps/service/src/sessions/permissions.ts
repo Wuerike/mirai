@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import type { AccessMode, Command, Data } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 
@@ -42,9 +43,9 @@ export function readPolicy(store: Store): Data { return { policy: toolPolicy(sto
 /** `tools.setPolicy {mode, tool, allowed}`: applies from the next call on, in every session of that mode. */
 export function setToolPolicy(store: Store, request: Command): Data {
   const { mode, tool, allowed } = request.payload
-  if (!policyModes.some(m => m === mode)) throw Error('Modo de acesso inválido')
-  if (typeof tool !== 'string' || !nativeToolNames.includes(tool)) throw Error('Ferramenta desconhecida')
-  if (typeof allowed !== 'boolean') throw Error('Escolha inválida')
+  if (!policyModes.some(m => m === mode)) throw appError('invalidAccessMode')
+  if (typeof tool !== 'string' || !nativeToolNames.includes(tool)) throw appError('unknownTool')
+  if (typeof allowed !== 'boolean') throw appError('invalidChoice')
   table(store)
   return store.once(request, () => {
     if (allowed) store.sql.prepare('INSERT OR IGNORE INTO tool_policy VALUES(?,?)').run(String(mode), tool)

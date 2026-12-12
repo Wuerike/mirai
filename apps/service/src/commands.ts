@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { SERVICE_API_REVISION, isProviderName, type Command, type Data } from '@mirai/contracts'
 import type { Store } from './storage/database'
 
@@ -62,7 +63,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
   switch (request.action) {
     case 'usage.read': {
       const provider=request.payload.provider
-      if(!isProviderName(provider))throw Error('Provedor desconhecido')
+      if(!isProviderName(provider))throw appError('unknownProvider')
       return {subscription:await subscriptionsFor(store).read(provider)}
     }
     case 'assignment.end':
@@ -81,7 +82,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'draft.list': return listDrafts(store,request)
     case 'draft.put':
     case 'draft.save':
-      if(request.target.workspaceId && archived(store,request.target.workspaceId))throw Error('Atividade arquivada')
+      if(request.target.workspaceId && archived(store,request.target.workspaceId))throw appError('activityArchived')
       return fileDraft(store,request)
     case 'files.hold':
     case 'files.release': return holdFile(store,request,owner)
@@ -153,12 +154,12 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
       if(!request.target.workspaceId) return {path:prepareWorkspaceRoot(),writable:true}
       const path=request.target.worktreeId ? readyCheckout(store,request.target).path :
         store.sql.prepare('SELECT path FROM workspaces WHERE id=? AND ready=1').get(request.target.workspaceId)?.path
-      if(typeof path!=='string') throw Error('Atividade indisponível')
+      if(typeof path!=='string') throw appError('activityUnavailable')
       verifyDirectoryWrite(path)
       return {path,writable:true}
     }
     case 'workspace.preview': {
-      if (typeof request.payload.title !== 'string') throw Error('Título inválido')
+      if (typeof request.payload.title !== 'string') throw appError('invalidTitle')
       return {path: activityFolder(workspaceRoot(),request.payload.title)}
     }
     case 'catalog.list': return catalog(store)
@@ -205,6 +206,6 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'events.read':
       return { events: store.events(Number(request.payload.after ?? 0)) }
     default:
-      throw Error('Comando desconhecido: ' + request.action)
+      throw appError('unknownCommand', request.action)
   }
 }

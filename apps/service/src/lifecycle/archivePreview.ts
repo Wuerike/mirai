@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { createHash } from 'node:crypto'
 import type { Target } from '@mirai/contracts'
 import { openTerminals } from '../environment/terminal'
@@ -9,7 +10,7 @@ export interface ArchiveIssue { kind:'file'|'draft'|'change'|'branch'|'terminal'
 
 export function archivePreview(store:Store,target:Target) {
   const id=target.workspaceId ?? ''
-  if(!store.sql.prepare('SELECT 1 FROM workspaces WHERE id=? AND ready=1').get(id))throw Error('Atividade indisponível')
+  if(!store.sql.prepare('SELECT 1 FROM workspaces WHERE id=? AND ready=1').get(id))throw appError('activityUnavailable')
   const issues:ArchiveIssue[]=[]
   const table=(name:string)=>store.sql.prepare('SELECT 1 FROM sqlite_master WHERE type=\'table\' AND name=?').get(name)
   if(table('workspace_tabs')){
@@ -24,7 +25,7 @@ export function archivePreview(store:Store,target:Target) {
     for(const name of openFilePaths(store,item.id))issues.push({kind:'file',name,project:item.id})
     if(!item.path && ['Falhou','AguardaEscolha'].includes(item.state))continue
     try{
-      if(!item.path || !checkoutRegistration(item)?.includes('branch refs/heads/'+item.branch))throw Error('Checkout indisponível')
+      if(!item.path || !checkoutRegistration(item)?.includes('branch refs/heads/'+item.branch))throw appError('checkoutUnavailable')
       for(const name of uncheckedPaths(item.path))issues.push({kind:'unchecked',name,project:item.id})
       const status=localGit(item.path,'-c','core.fsmonitor=false','-c','core.untrackedCache=false','status','--porcelain=v1','--no-renames','-z','--untracked-files=all','--ignore-submodules=none','--ignored')
       for(const entry of status.split('\0').filter(Boolean))issues.push({kind:'change',name:entry.slice(3),project:item.id})

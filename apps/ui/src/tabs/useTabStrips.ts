@@ -1,3 +1,4 @@
+import { ApplicationError } from '@mirai/contracts'
 import { useCallback,useRef,useState } from 'react'
 import {command,tabKey,type Target,type TabStrip,type WorkspaceTab} from '@mirai/contracts'
 import { errorText } from '../ui/useAction'
@@ -52,7 +53,7 @@ export function useTabStrips() {
         setError('')
       }
       try {await change()} catch(error){
-        if(String(error).includes('revisão')) await change()
+        if(error instanceof ApplicationError && error.issue.code==='tabRevisionChanged') await change()
         else throw error
       }
     }).catch(async err=>{

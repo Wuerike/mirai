@@ -1,10 +1,11 @@
+import { appError, errorFields, type Message } from "@mirai/contracts"
 import { execFile } from 'node:child_process'
 import { isAbsolute, normalize } from 'node:path'
 
 export function nativeTools(env:NodeJS.ProcessEnv=process.env) {
   return {
     cwd(value:string) {
-      if(!isAbsolute(value)) throw Error('Informe um caminho absoluto no ambiente da atividade')
+      if(!isAbsolute(value)) throw appError('enterAnAbsolutePathInTheActivityEnvironment')
       return normalize(value)
     },
     git:'git',
@@ -31,16 +32,16 @@ const run=(program:string,args:string[])=>new Promise<void>((resolve,reject)=>{
  * from Electron or the Shell API (IFileOperation with FOFX_RECYCLEONDELETE). macOS: `shell.trashItem` or
  * `NSFileManager.trashItemAtURL`.
  */
-export async function trashPaths(paths:string[]):Promise<{count:number;error?:string}> {
+export async function trashPaths(paths:string[]):Promise<{count:number;error?:string;issue?:Message}> {
   for (const [count,path] of paths.entries()) {
     try { await run('gio',['trash','--',path]) }
     catch(error) {
       if((error as {missing?:boolean}).missing) {
-        if(!count) throw Error('A lixeira do sistema não está disponível (gio)')
-        return {count,error:'A lixeira do sistema não está disponível (gio)'}
+        if(!count) throw appError('systemTrashIsUnavailableGio')
+        return {count,...errorFields(appError('systemTrashIsUnavailableGio'))}
       }
-      if(!count) throw Error(`Não foi possível mover para a lixeira: ${(error as Error).message}`)
-      return {count,error:`Não foi possível mover para a lixeira: ${(error as Error).message}`}
+      if(!count) throw appError('couldNotMoveToTrash', (error as Error).message)
+      return {count,...errorFields(appError('couldNotMoveToTrash',(error as Error).message))}
     }
   }
   return {count:paths.length}
@@ -54,8 +55,8 @@ export async function trashPaths(paths:string[]):Promise<{count:number;error?:st
 export async function revealFolder(path:string) {
   try { await run('gio',['open','--',path]) }
   catch(error) {
-    if((error as {missing?:boolean}).missing) throw Error('O gerenciador de arquivos não está disponível (gio)')
-    throw Error(`Não foi possível abrir o gerenciador de arquivos: ${(error as Error).message}`)
+    if((error as {missing?:boolean}).missing) throw appError('fileManagerUnavailableGio')
+    throw appError('couldNotOpenTheFileManager', (error as Error).message)
   }
 }
 

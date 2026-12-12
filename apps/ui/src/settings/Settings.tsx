@@ -7,6 +7,9 @@ import type { ToolCalls } from '../chat/timeline'
 import { Page } from '../ui/Page'
 import { errorText } from '../ui/useAction'
 
+import { useLocale, setLocale, languageName } from './locale'
+import { resolveLocale } from '@mirai/contracts'
+
 export type SettingsPage = 'sessions'|'tools'|'archive'
 
 const pages:{id:SettingsPage;title:string;value:(defaults:SessionDefaults)=>string}[] = [
@@ -26,10 +29,14 @@ export function SettingsList({defaults,selected,select}:{defaults:SessionDefault
 }
 
 export function SettingsDetail({page,defaults,save,environmentId}:{page:SettingsPage;defaults:SessionDefaults;save:(defaults:SessionDefaults)=>void;environmentId?:string}) {
+  const language = useLocale()
   function apply(value:SessionDefaults){ storeSessionDefaults(value); save(value) }
   return <Page title={settingsTitle(page)} className="settings-detail">
     {page==='sessions' ? <>
       <section className="field-group">
+        <label>{language === 'en' ? 'Language' : 'Idioma'}<select data-preference="locale" value={language} onChange={e=>setLocale(resolveLocale(e.target.value))}>
+          {(['en','pt-BR'] as const).map(value=><option key={value} value={value}>{languageName(value)}</option>)}
+        </select></label>
         <label>Agente padrão<select value={defaults.provider} onChange={e=>apply({...defaults,provider:e.target.value as ProviderName})}>{Object.entries(providerNames).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
         <AccessModePicker label="Modo de acesso padrão"  value={defaults.accessMode} onChange={accessMode=>apply({...defaults,accessMode})}/>
         <p className="field-hint">Usado na primeira sessão de cada atividade e nas sessões criadas pela barra de abas. As tarefas delegadas respeitam o limite da sessão de origem.</p>

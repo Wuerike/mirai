@@ -21,7 +21,7 @@ function ready(child) {
   ]).finally(() => controller.abort())
 }
 
-export async function desktop(t,agents='scripted') {
+export async function desktop(t,agents='scripted',{locale='pt-BR'}={}) {
   const dir = await mkdtemp(join(tmpdir(), 'mirai-desktop-test-'))
   const children = []
   t.after(async () => {
@@ -37,7 +37,7 @@ export async function desktop(t,agents='scripted') {
   const service = fork('dist/desktop-test-service.mjs', [dir], { stdio, execArgv: [], env:{...process.env,MIRAI_DESKTOP_TEST_AGENTS:agents} })
   children.push(service)
   const { scope } = await ready(service)
-  const host = spawn(electron, ['dist/desktop-test-host.cjs', dir], { stdio })
+  const host = spawn(electron, ['dist/desktop-test-host.cjs', dir], { stdio, env:{...process.env,MIRAI_FIXTURE_LOCALE:locale ?? ''} })
   children.push(host)
   await ready(host)
   let next = 0

@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { command, type Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { archiveState } from './archive'
@@ -5,12 +6,12 @@ import { adoptLegacyFolder, initDeletion, removeActivityDisk } from './removeAct
 
 export function deleteWorkspace(store:Store,req:Command) {
   const id=req.target.workspaceId, generation=req.payload.generation
-  if(!id || typeof generation!=='string')throw Error('Selecione o arquivamento para excluir')
+  if(!id || typeof generation!=='string')throw appError('selectTheArchiveToDelete')
   initDeletion(store)
   store.sql.exec(`CREATE TABLE IF NOT EXISTS deleted_workspaces(workspace TEXT PRIMARY KEY,generation TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS retired_operations(id TEXT PRIMARY KEY)`)
   if(store.sql.prepare('SELECT 1 FROM deleted_workspaces WHERE workspace=? AND generation=?').get(id,generation))return {deleted:true}
-  if(archiveState(store,id)?.generation!==generation)throw Error('O estado do arquivamento mudou')
+  if(archiveState(store,id)?.generation!==generation)throw appError('archiveStateChanged')
   adoptLegacyFolder(store,id)
   removeActivityDisk(store,id,generation)
   store.transaction(()=>{

@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { isRecord, isTarget, tabKey, type Command, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { readyCheckout } from '../files/files'
@@ -46,26 +47,26 @@ export function removeSessionTab(store:Store, workspace:string, id:string) {
 
 export function workspaceTabs(store:Store, request:Command) {
   const workspace=request.target.workspaceId ?? ''
-  if(!store.sql.prepare('SELECT 1 FROM workspaces WHERE id=? AND ready=1').get(workspace)) throw Error('Atividade desconhecida')
+  if(!store.sql.prepare('SELECT 1 FROM workspaces WHERE id=? AND ready=1').get(workspace)) throw appError('unknownActivity')
   if(request.action==='tabs.read') return readTabs(store,workspace)
   return store.once(request,()=>{
     const current=readTabs(store,workspace), {revision,tabs,selected}=request.payload
-    if(revision!==current.revision) throw Error('A revisão das abas mudou')
-    if(!Array.isArray(tabs)) throw Error('Abas inválidas')
+    if(revision!==current.revision) throw appError('tabRevisionChanged')
+    if(!Array.isArray(tabs)) throw appError('invalidTabs')
     for(const tab of tabs) {
       if(!isRecord(tab) || !isTarget(tab.target) || tab.target.workspaceId!==workspace || tab.target.environmentId!==store.environmentId)
-        throw Error('Aba de outra atividade')
+        throw appError('tabBelongsToAnotherActivity')
       if(tab.kind==='session' || tab.kind==='subagent') {
         const session=store.sql.prepare('SELECT ended_at FROM chat_sessions WHERE workspace=? AND id=?').get(workspace,tab.target.sessionId ?? '')
         // A subagent tab shows recorded history even after its session ends.
-        if(!session || (tab.kind==='session' && session.ended_at!==null)) throw Error('Sessão indisponível')
-        if(tab.kind==='subagent' && (typeof tab.toolUseId!=='string' || !tab.toolUseId || tab.toolUseId.length>256 || typeof tab.name!=='string')) throw Error('Aba de subagente inválida')
+        if(!session || (tab.kind==='session' && session.ended_at!==null)) throw appError('sessionUnavailable')
+        if(tab.kind==='subagent' && (typeof tab.toolUseId!=='string' || !tab.toolUseId || tab.toolUseId.length>256 || typeof tab.name!=='string')) throw appError('invalidSubagentTab')
       } else {
         if(tab.kind==='file') {
-          if(typeof tab.path!=='string' || /[\\\0]/.test(tab.path) || tab.path.split('/').some(part=>!part || part==='.' || part==='..' || part.toLowerCase()==='.git')) throw Error('Caminho de aba inválido')
-        } else if (!['diff','terminal'].includes(String(tab.kind)) || typeof tab.name!=='string' || typeof tab.path!=='string') throw Error('Tipo de aba inválido')
+          if(typeof tab.path!=='string' || /[\\\0]/.test(tab.path) || tab.path.split('/').some(part=>!part || part==='.' || part==='..' || part.toLowerCase()==='.git')) throw appError('invalidTabPath')
+        } else if (!['diff','terminal'].includes(String(tab.kind)) || typeof tab.name!=='string' || typeof tab.path!=='string') throw appError('invalidTabType')
         if(tab.kind==='diff' && (tab.file!==undefined && (typeof tab.file!=='string' || /[\\\0]/.test(tab.file) ||
-          tab.file.split('/').some(part=>!part || part==='.' || part==='..')) || (tab.staged!==undefined && typeof tab.staged!=='boolean'))) throw Error('Aba de diff inválida')
+          tab.file.split('/').some(part=>!part || part==='.' || part==='..')) || (tab.staged!==undefined && typeof tab.staged!=='boolean'))) throw appError('invalidDiffTab')
         if(tab.target.worktreeId || tab.target.projectId) {
           // Retain existing entries when a checkout is unavailable, so it can still be closed.
           if(!current.tabs.some(old=>tabKey(old)===tabKey(tab as WorkspaceTab))) readyCheckout(store,tab.target)
@@ -73,7 +74,7 @@ export function workspaceTabs(store:Store, request:Command) {
       }
     }
     const keys=tabs.map(tabKey)
-    if(new Set(keys).size!==keys.length || (keys.length ? !keys.includes(String(selected)) : selected!==null)) throw Error('Seleção de abas inválida')
+    if(new Set(keys).size!==keys.length || (keys.length ? !keys.includes(String(selected)) : selected!==null)) throw appError('invalidTabSelection')
     return saveTabs(store,workspace,{tabs:withTerminalNames(store,workspace,tabs),selected:selected as string|null,revision:current.revision+1})
   })
 }

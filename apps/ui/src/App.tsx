@@ -40,7 +40,10 @@ import './styles/chat.css'
 import './styles/explorer.css'
 import './styles/editor.css'
 
+import { useLocale } from './settings/locale'
+
 export function App() {
+  const language = useLocale()
   const [endIssue, setEndIssue] = useState<{row:string; target:Target; job?:string; message:string}>()
   const [resolution, setResolution] = useState<string>()
   const endAttempt = useRef(0)
@@ -87,7 +90,7 @@ export function App() {
   const chosen = environments.find(env => env.connected)
   const {catalog,loaded,error:catalogError,refresh:refreshCatalog} = useCatalog(chosen?.id)
   const project = catalog.projects.find(p=>p.id===projectId) ?? catalog.projects[0]
-  const sessions = useMemo(() => environments.flatMap(env => projectSessions(env.events)), [environments])
+  const sessions = useMemo(() => environments.flatMap(env => projectSessions(env.events,language)), [environments,language])
   const restored = useMemo(()=>environments.flatMap(env=>env.events.filter(e=>e.kind==='navigation.selected'))
     .sort((a,b)=>Number(b.payload.time)-Number(a.payload.time) || b.sequence-a.sequence)[0],[environments])
   const wanted = selected ?? (home ? undefined : restored && stripKey(restored.target))
@@ -300,7 +303,7 @@ export function App() {
         <button type="button" className="rail-brand" aria-label="Mirai: início" title="Mirai" onClick={goHome}><span className="brand-mark" aria-hidden="true"/></button>
         {rail.map(item=><button type="button" key={item.id} aria-label={item.label} title={item.label} aria-current={view===item.id ? 'page' : undefined}
           disabled={item.disabled} onClick={item.open}><Icon name={item.icon}/>{item.badge && <span className="rail-badge" aria-hidden="true"/>}</button>)}
-        <button type="button" className="rail-settings" aria-label="Configurações" title="Configurações" aria-current={settingsView ? 'page' : undefined}
+        <button type="button" className="rail-settings" aria-label={language==='en'?'Settings':'Configurações'} title={language==='en'?'Settings':'Configurações'} aria-current={settingsView ? 'page' : undefined}
           onClick={()=>{setDrawer(undefined);setSection('settings')}}><Icon name="settings"/></button>
       </nav>
       <div className="sidebar-panel"><nav aria-label={projectsView ? 'Projetos' : view==='archive' ? 'Arquivo' : settingsView ? 'Configurações' : 'Atividades'}><div key={view} className="nav-swap">

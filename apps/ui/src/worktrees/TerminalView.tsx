@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { useContext, useEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
@@ -61,7 +62,7 @@ function ContinueInChat({target,id,onChat}:{target:Target;id:string;onChat?:(tar
         if(!found || found.endedAt)return adopt()
         await wait(250)
       }
-      throw Error('O Claude continua rodando no terminal')
+      throw appError('claudeIsStillRunningInTheTerminal')
     })
   }
   if(!claude && !error)return null

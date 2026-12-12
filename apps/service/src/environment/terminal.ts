@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { basename, sep } from 'node:path'
 import { readdirSync, readFileSync, readlinkSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -18,7 +19,7 @@ const sessions = new WeakMap<Store,Map<string,Session>>()
 const maxHistory = 512 * 1024
 
 function dimension(value:unknown) {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value<1 || value>4096) throw Error('Dimensão inválida')
+  if (typeof value !== 'number' || !Number.isInteger(value) || value<1 || value>4096) throw appError('invalidDimension')
   return value
 }
 
@@ -77,7 +78,7 @@ function watchClaude(session:Session) {
 /** The terminal's Claude Code, freshly read, with where the terminal runs. */
 export function terminalClaude(store:Store,target:Target,id:string) {
   const session=sessions.get(store)?.get(id)
-  if(!session || !sameScope(session,target)) throw Error('Terminal indisponível neste destino')
+  if(!session || !sameScope(session,target)) throw appError('terminalUnavailableForThisTarget')
   watchClaude(session)
   return {claude:session.claude,path:session.path,target:session.target}
 }
@@ -89,15 +90,15 @@ export function openTerminals(store:Store,target:Target) {
 }
 
 function location(store:Store,target:Target) {
-  if(target.workspaceId && archived(store,target.workspaceId)) throw Error('Atividade arquivada')
+  if(target.workspaceId && archived(store,target.workspaceId)) throw appError('activityArchived')
   if(target.projectId || target.worktreeId) return readyCheckout(store,target).path
   if(target.sessionId) {
     const row=store.sql.prepare('SELECT workspace,cwd FROM chat_sessions WHERE id=?').get(target.sessionId)
-    if(!row || row.workspace!==target.workspaceId) throw Error('Sessão indisponível')
+    if(!row || row.workspace!==target.workspaceId) throw appError('sessionUnavailable')
     return String(row.cwd)
   }
   const row=store.sql.prepare('SELECT path FROM workspaces WHERE id=? AND ready=1').get(target.workspaceId ?? '')
-  if(!row) throw Error('Atividade indisponível')
+  if(!row) throw appError('activityUnavailable')
   return String(row.path)
 }
 
@@ -125,7 +126,7 @@ export function terminal(store:Store, req:Command, owner:object = store) {
     return store.once(req,()=>{
       const content=payload.command
       if(content!==undefined && (typeof content!=='string' || !['review','execute'].includes(String(payload.intent))))
-        throw Error('Ação de terminal inválida')
+        throw appError('invalidTerminalAction')
       const last=store.sql.prepare(`SELECT json_extract(payload,'$.number') AS number FROM events WHERE kind='terminal.created'
         AND json_extract(target,'$.workspaceId') IS ? AND (? IS NOT NULL OR json_extract(target,'$.sessionId') IS ?)
         ORDER BY sequence DESC LIMIT 1`).get(target.workspaceId ?? null,target.workspaceId ?? null,target.sessionId ?? null)
@@ -156,7 +157,7 @@ export function terminal(store:Store, req:Command, owner:object = store) {
   }
   const session=pool.get(String(payload.id))
   if(!session || !sameScope(session,target) || (target.worktreeId && target.worktreeId!==session.target.worktreeId))
-    throw Error('Terminal indisponível neste destino')
+    throw appError('terminalUnavailableForThisTarget')
   if (action === 'terminal.cancelRead') {
     const reader = session.readers.get(String(payload.reader))
     if (reader?.owner === owner) reader.wake()
@@ -164,14 +165,14 @@ export function terminal(store:Store, req:Command, owner:object = store) {
   }
   if(action==='terminal.read') {
     const after=payload.after ?? 0
-    if(typeof after!=='number' || !Number.isSafeInteger(after) || after<0 || after>session.end)throw Error('Cursor inválido')
+    if(typeof after!=='number' || !Number.isSafeInteger(after) || after<0 || after>session.end)throw appError('invalidCursor')
     const snapshot = () => {
       const start = session.end - session.history.length
       return { output: session.history.slice(Math.max(0, after - start)), end: session.end, exitCode: session.exitCode, review: session.review }
     }
     if (payload.wait !== true || after < session.end || session.exitCode !== undefined) return snapshot()
     const reader = payload.reader
-    if (typeof reader !== 'string' || !reader || reader.length > 128 || session.readers.has(reader)) throw Error('Leitor de terminal inválido')
+    if (typeof reader !== 'string' || !reader || reader.length > 128 || session.readers.has(reader)) throw appError('invalidTerminalReader')
     return new Promise<Data>(resolve => {
       const wake = () => {
         clearTimeout(timeout)
@@ -187,10 +188,10 @@ export function terminal(store:Store, req:Command, owner:object = store) {
     if(!session.closing && session.exitCode===undefined){session.pty.kill();session.closing=true}
     else if(session.exitCode!==undefined)pool.delete(session.id)
   }else{
-    if(session.closing || session.exitCode!==undefined)throw Error('Terminal encerrado')
+    if(session.closing || session.exitCode!==undefined)throw appError('terminalClosed')
     if(action==='terminal.rename') {
       const name=typeof payload.name==='string' ? payload.name.trim() : ''
-      if(!name || /[\r\n]/.test(name)) throw Error('Nome do terminal inválido')
+      if(!name || /[\r\n]/.test(name)) throw appError('invalidTerminalName')
       return store.once(req,()=>{
         store.append(req,'terminal.renamed',{id:session.id,name})
         session.name=name
@@ -199,7 +200,7 @@ export function terminal(store:Store, req:Command, owner:object = store) {
     }
     if(action==='terminal.submitReview'){
       return store.once(req,()=>{
-        if(session.review===undefined || typeof payload.input!=='string')throw Error('Revisão indisponível')
+        if(session.review===undefined || typeof payload.input!=='string')throw appError('revisionUnavailable')
         session.pty.write(payload.input.replace(/\r?\n/g,'\r')+'\r')
         session.review=undefined
         return {}
@@ -207,7 +208,7 @@ export function terminal(store:Store, req:Command, owner:object = store) {
     }
     if(action==='terminal.resize')session.pty.resize(dimension(payload.cols),dimension(payload.rows))
     if(action==='terminal.write'){
-      if(typeof payload.input!=='string')throw Error('Entrada de terminal inválida')
+      if(typeof payload.input!=='string')throw appError('invalidTerminalInput')
       session.pty.write(payload.input)
     }
   }
@@ -239,7 +240,7 @@ export async function endWorkspaceTerminals(store:Store,id:string) {
   if(!pool)return
   await Promise.all([...pool.values()].filter(s=>s.target.workspaceId===id && s.exitCode===undefined).map(session=>
     new Promise<void>((resolve,reject)=>{
-      const timer=setTimeout(()=>{listener.dispose();reject(Error('O terminal continua em execução'))},10000)
+      const timer=setTimeout(()=>{listener.dispose();reject(appError('theTerminalIsStillRunning'))},10000)
       const listener=session.pty.onExit(()=>{clearTimeout(timer);listener.dispose();pool.delete(session.id);resolve()})
       session.closing=true
       session.pty.kill()

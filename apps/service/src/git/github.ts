@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { execFile } from 'node:child_process'
 import type { Command } from '@mirai/contracts'
 import { nativeTools } from '../environment/native'
@@ -11,7 +12,7 @@ function gh(cwd: string, args: string[]) {
     execFile(nativeTools().gh, args, { cwd, encoding: 'utf8', timeout: 30_000, maxBuffer: 16 * 1024 * 1024,
       env: { ...process.env, GH_PROMPT_DISABLED: '1' } }, (error, stdout, stderr) => {
       if (!error) return resolve(stdout)
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return reject(Error('Instale o GitHub CLI (gh) para ver os pull requests'))
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return reject(appError('installTheGithubCliGhToSeePull'))
       const detail = String(stderr).trim().split(/\r?\n/).filter(Boolean).pop()
       reject(Object.assign(Error(detail || error.message), { stderr: String(stderr) }))
     })
@@ -29,7 +30,7 @@ const time = (value?: string) => value ? Date.parse(value) : undefined
 export async function pullRequest(store: Store, { target }: Command) {
   const { path } = readyCheckout(store, target)
   const remote = webUrl((await git(path, ['remote', 'get-url', 'origin']).catch(() => '')).trim())
-  if (remote?.host !== 'github.com') throw Error('O remote origin não está no GitHub')
+  if (remote?.host !== 'github.com') throw appError('theOriginRemoteIsNotOnGithub')
   const { branch } = await checkoutStatus(path)
   if (!branch) return { pr: null, branch: null, checks: [], comments: [] }
   const repo = remote.url.replace('https://github.com/', '')

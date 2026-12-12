@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -28,24 +29,24 @@ export function verifyDirectoryWrite(directory:string) {
   const token=randomUUID()
   let created=false
   let failure:Error|undefined
-  let stage='criar'
+  let stage:'createProbeFailed'|'writeProbeFailed'|'rereadProbeFailed'='createProbeFailed'
   try {
     const fd=openSync(file,'wx',0o600)
     created=true
     try {
-      stage='gravar'
+      stage='writeProbeFailed'
       writeFileSync(fd,token)
     } finally { closeSync(fd) }
-    stage='reler'
-    if(readFileSync(file,'utf8')!==token) throw Error('conteúdo diferente do gravado')
+    stage='rereadProbeFailed'
+    if(readFileSync(file,'utf8')!==token) throw appError('contentsDifferFromTheWrittenData')
   } catch(error) {
-    failure=Error(`Falha ao ${stage} arquivo de verificação em ${directory}: ${String(error)}`,{cause:error})
+    failure=Object.assign(appError(stage,directory,String(error)),{cause:error})
   } finally {
     if(created) {
       try { unlinkSync(file) }
       catch(error) {
-        const message=`Falha ao remover arquivo de verificação em ${directory}: ${String(error)}`
-        failure=Error(failure ? failure.message+'. '+message : message,{cause:error})
+        const removal=appError('removeProbeFailed',directory,String(error))
+        failure=failure ? Object.assign(Error(failure.message+'. '+removal.message),{cause:error}) : removal
       }
     }
   }

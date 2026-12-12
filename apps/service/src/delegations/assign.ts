@@ -1,3 +1,4 @@
+import { appError, eventErrorFields } from "@mirai/contracts"
 import { accessModes, command, type Command, type Target } from '@mirai/contracts'
 import { type Chats, type ChatSession, textField } from '../sessions/delegate'
 import { archived } from '../lifecycle/archive'
@@ -42,22 +43,22 @@ export function assignmentEvent(chats:Chats,session:ChatSession) {
 
 export async function startAssignment(chats:Chats,req:Command) {
   const origin=chats.session(req.target)
-  if (archived(chats.store,origin.workspace)) throw Error('Atividade arquivada')
-  if (origin.role!=='independent') throw Error('Destino de delegação inválido')
+  if (archived(chats.store,origin.workspace)) throw appError('activityArchived')
+  if (origin.role!=='independent') throw appError('invalidDelegationTarget')
   const {target}=chats.store.once(req,()=>{
     const ids=req.payload.worktreeIds ?? []
-    if (!Array.isArray(ids) || !ids.every(id=>typeof id==='string') || new Set(ids).size!==ids.length) throw Error('Worktrees inválidas')
+    if (!Array.isArray(ids) || !ids.every(id=>typeof id==='string') || new Set(ids).size!==ids.length) throw appError('invalidWorktrees')
     const available=readyTrees(chats,origin.workspace)
     const trees=ids.map(id=>{
       const tree=available.find(t=>t.id===id)
-      if (!tree) throw Error('Worktree indisponível nesta atividade')
+      if (!tree) throw appError('worktreeUnavailableInThisActivity')
       return tree
     })
     const title=textField(req.payload.title,'Título'),goal=textField(req.payload.instruction,'Instrução')
     const intent=req.payload.intent ?? 'read'
-    if (intent!=='read' && intent!=='edit') throw Error('Intenção inválida')
+    if (intent!=='read' && intent!=='edit') throw appError('invalidIntent')
     const cwd=trees[0]?.path ?? chats.store.sql.prepare('SELECT path FROM workspaces WHERE id=? AND ready=1').get(origin.workspace)?.path
-    if(typeof cwd!=='string') throw Error('Diretório da atribuição indisponível')
+    if(typeof cwd!=='string') throw appError('assignmentDirectoryUnavailable')
     const {target}=chats.createAdditional(req,cwd,title,origin)
     chats.store.sql.prepare('INSERT INTO assignments VALUES(?,?,?,?,?,?)').run(target.delegationId!,target.sessionId!,goal,intent,'active',JSON.stringify(trees))
     if (intent==='edit') requestEdit(chats,chats.session(target))
@@ -83,7 +84,7 @@ export function finalAssignmentText(chats: Chats, session: ChatSession, turn: st
 
 export function deliverAssignment(chats: Chats, session: ChatSession, text: string, onComplete?:()=>void) {
   const parent = chats.store.sql.prepare('SELECT * FROM chat_sessions WHERE id=? AND workspace=?').get(session.parent!, session.workspace) as unknown as ChatSession
-  if (!parent || parent.ended_at !== null || parent.role !== 'independent') throw Error('Destino do resultado inválido')
+  if (!parent || parent.ended_at !== null || parent.role !== 'independent') throw appError('invalidResultDestination')
   chats.deliveries.queue(chats.target(session), chats.target(parent), text, () => {
     const reasons = pendingActions(chats.store, session)
     if (reasons.length) throw Error(reasons.join(', '))
@@ -108,6 +109,6 @@ export async function recoverAssignments(chats:Chats) {
   for(const row of pending) {
     const target=chats.target(row as unknown as ChatSession)
     try {await chats.send(command('chat.send',target,{text:row.goal,composed:true},'instruction-'+row.delegation))}
-    catch(error) {chats.store.append(command('assignment.recover',target),'assignment.failed',{text:String(error)})}
+    catch(error) {chats.store.append(command('assignment.recover',target),'assignment.failed',eventErrorFields(error))}
   }
 }

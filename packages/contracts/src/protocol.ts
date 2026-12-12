@@ -1,3 +1,6 @@
+import { isMessage, type Message, type Locale, appError } from "./messages.ts"
+export * from './messages.ts'
+
 export const PROTOCOL_VERSION = 1 as const
 // Bump when the desktop requires new service commands or incompatible command semantics.
 export const SERVICE_API_REVISION = 20
@@ -7,7 +10,7 @@ export type AccessMode = typeof accessModes[number]
 export function sessionAccessMode(value: unknown, fallback: AccessMode): AccessMode {
   if (value === undefined) return fallback
   for (const mode of accessModes) if (value === mode) return mode
-  throw Error('Modo de acesso desconhecido')
+  throw appError('unknownAccessMode')
 }
 
 export type Data = Record<string, unknown>
@@ -29,7 +32,7 @@ export interface Event {
   payload: Data
 }
 export type Reply = Pick<Command, 'version' | 'operationId' | 'target'> &
-  ({ ok: true; result: Data } | { ok: false; error: string })
+  ({ ok: true; result: Data } | { ok: false; error: string; issue?: Message })
 
 export function isRecord(value: unknown): value is Data {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -49,7 +52,7 @@ export function command(action: string, target: Target, payload: Data = {}, oper
 }
 export function parseCommand(input: unknown): Command {
   if (!isRecord(input) || input.version !== PROTOCOL_VERSION || !isId(input.operationId) ||
-    !isTarget(input.target) || !isAction(input.action) || !isRecord(input.payload)) throw new Error('Comando inválido ou versão incompatível')
+    !isTarget(input.target) || !isAction(input.action) || !isRecord(input.payload)) throw appError('invalidCommandOrIncompatibleVersion')
   return { version: PROTOCOL_VERSION, operationId: input.operationId, target: input.target, action: input.action, payload: input.payload }
 }
 function correlation(request: Command) {
@@ -58,27 +61,29 @@ function correlation(request: Command) {
 export function success(request: Command, result: Data): Reply {
   return { ...correlation(request), ok: true, result }
 }
-export function failure(request: Command, error: string): Reply {
-  return { ...correlation(request), ok: false, error }
+export function failure(request: Command, error: string, issue?: Message): Reply {
+  return { ...correlation(request), ok: false, error, ...(issue && {issue}) }
 }
 export function parseReply(value: unknown, request: Command): Reply {
   if (!isRecord(value) || value.version !== PROTOCOL_VERSION || value.operationId !== request.operationId || !isTarget(value.target))
-    throw new Error('Resposta incompatível com a operação')
+    throw appError('responseIncompatibleWithTheOperation')
   const target = value.target
-  if (targetKeys.some(key => target[key] !== request.target[key])) throw new Error('Destino da resposta incompatível')
+  if (targetKeys.some(key => target[key] !== request.target[key])) throw appError('incompatibleResponseTarget')
   if (value.ok === true && isRecord(value.result)) return success(request, value.result)
-  if (value.ok === false && typeof value.error === 'string') return failure(request, value.error)
-  throw new Error('Resposta inválida')
+  if (value.ok === false && typeof value.error === 'string') return failure(request, value.error, isMessage(value.issue) ? value.issue : undefined)
+  throw appError('invalidResponse')
 }
 export function parseEvent(input: unknown): Event {
   if (!isRecord(input) || typeof input.sequence !== 'number' || !Number.isSafeInteger(input.sequence) || input.sequence < 1 ||
       !isId(input.operationId) || !isTarget(input.target) || !isAction(input.kind) || !isRecord(input.payload))
-    throw new Error('Evento inválido')
+    throw appError('invalidEvent')
   return { sequence: input.sequence, operationId: input.operationId, target: input.target, kind: input.kind, payload: input.payload }
 }
 
 export type StreamUpdate = { environmentId: string; connected: boolean; events: Event[]; error?: string }
 export interface DesktopApi {
+  initialLocale?: Locale
+  setLocale?: (locale: Locale) => Promise<void>
   command: (request: Command) => Promise<Data>
   pickFolders: () => Promise<string[]>
   subscribe: (environmentId: string, after: number, receive: (update: StreamUpdate) => void) => () => void

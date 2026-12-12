@@ -1,3 +1,5 @@
+import { locale } from '../settings/locale'
+import { appError,formatMessage,type Message } from "@mirai/contracts"
 import { SessionDefaultsContext } from '../sessions/defaults'
 import { useContext,useCallback,useEffect,useRef,useState } from 'react'
 import { command,type Target } from '@mirai/contracts'
@@ -46,7 +48,7 @@ export function Cleanup({target}:{target:Target}) {
   </section>
 }
 
-type Memory={state:string;draft:string|null;approved:string|null;error:string|null}
+type Memory={state:string;draft:string|null;approved:string|null;error:string|null;issue?:Message}
 export function ActivityArchive({activity,revision}:{activity:Activity;revision:number}) {
   const {target}=activity
   const {workspaceId,environmentId}=target
@@ -93,7 +95,7 @@ export function ActivityArchive({activity,revision}:{activity:Activity;revision:
     try {
       let payload:Record<string,unknown>={}
       if(!activity.archived){
-        if(!Number.isSafeInteger(Number(retention)) || Number(retention)<1)throw Error('Informe um prazo positivo em dias inteiros')
+        if(!Number.isSafeInteger(Number(retention)) || Number(retention)<1)throw appError('enterAPositiveWholeNumberOfDays')
         if(!token){
           const preview=await window.mirai!.command(command('archive.preview',target))
           const issues=preview.issues as {kind:string;name:string}[]
@@ -142,7 +144,7 @@ export function ActivityArchive({activity,revision}:{activity:Activity;revision:
       {state==='none' && !activity.archived && <p>Ao arquivar, as conversas e os arquivos continuam disponíveis.</p>}
       {(state==='none' || state==='failed') && <>
         <p className="field-hint">A memória usa todas as conversas desta atividade, inclusive as anteriores aos resets.</p>
-        {memory?.error && <p role="alert">{memory.error}</p>}
+        {memory?.error && <p role="alert">{memory.issue ? formatMessage(memory.issue,locale()) : memory.error}</p>}
         <div className="actions">
           <button type="button" className="primary" disabled={busy} onClick={()=>void decide('memory.generate')}>Autorizar e gerar memória</button>
           <button type="button" disabled={busy} onClick={()=>void decide('memory.dismiss')}>Arquivar sem memória</button>

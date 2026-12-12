@@ -1,4 +1,5 @@
-import {isProviderName,type ProviderName} from '@mirai/contracts'
+import {locale} from './settings/locale'
+import {eventErrorText, isProviderName,type ProviderName} from '@mirai/contracts'
 import { useEffect, useState } from 'react'
 import { sessionAccessMode, type AccessMode, command, type DesktopApi, type Event, isRecord, type Target } from '@mirai/contracts'
 import { latestTasks, type SubagentTask } from './chat/subagents'
@@ -14,7 +15,7 @@ export interface Session { provider?:ProviderName; titleSuggestion?:string; ende
 export function sessionKey(target: Target) {
   return JSON.stringify([target.environmentId, target.workspaceId ?? '', target.sessionId ?? ''])
 }
-export function projectSessions(events: Event[]): Session[] {
+export function projectSessions(events: Event[], language=locale()): Session[] {
   const sessions = new Map<string, Session>()
   for (const event of events) {
     if (!event.target.sessionId) continue
@@ -60,10 +61,10 @@ export function projectSessions(events: Event[]): Session[] {
       if(p.state!=='blocked') session.conflict=undefined
     }
     if (event.kind === 'history.allowed') session.historyAllowed = true
-    if (event.kind === 'provider.reconnecting') session.status = 'Reconectando ao agente…'
+    if (event.kind === 'provider.reconnecting') session.status = language==='en' ? 'Reconnecting to agent…' : 'Reconectando ao agente…'
     if (event.kind === 'provider.intervention') {
       session.status = undefined
-      session.failure = String(event.payload.text ?? '').replace(/^Error: /,'')
+      session.failure = eventErrorText(event.payload,language).replace(/^Error: /,'')
     }
     if (event.kind === 'provider.restored' || event.kind === 'provider.reconnected') {
       session.status = undefined
@@ -87,7 +88,7 @@ export function projectSessions(events: Event[]): Session[] {
     if (event.kind === 'chat.answered' && event.payload.requestId === session.question?.payload.requestId) session.question = undefined
     // The timeline shows the running turn and how it ended.
     if (event.kind === 'turn.started' || event.kind === 'turn.completed') session.status = undefined
-    if (!session.failure && (event.kind === 'chat.failed' || event.kind === 'provider.disconnected')) session.status = String(event.payload.text)
+    if (!session.failure && (event.kind === 'chat.failed' || event.kind === 'provider.disconnected')) session.status = eventErrorText(event.payload,language)
   }
   for (const session of sessions.values()) session.tasks = latestTasks(session.events)
   return [...sessions.values()]

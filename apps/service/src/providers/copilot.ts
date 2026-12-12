@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import {randomUUID} from 'node:crypto'
 import {isRecord,type AccessMode,type Data} from '@mirai/contracts'
 import type {CopilotSession,SessionConfig,ToolResultObject,SessionEvent} from '@github/copilot-sdk'
@@ -29,10 +30,10 @@ export class Copilot implements ChatProvider {
     const client=await this.factory(this.cwd)
     this.client=client
     await client.start()
-    if(!(await client.getAuthStatus()).isAuthenticated)throw Error('GitHub Copilot precisa de login. Autentique a conta do Copilot neste ambiente.')
+    if(!(await client.getAuthStatus()).isAuthenticated)throw appError('githubCopilotRequiresSignInAuthenticateTheCopilot')
     const tools:SessionConfig['tools']=defs.map(d=>({name:String(d.name),description:String(d.description),
       parameters:isRecord(d.inputSchema)?d.inputSchema:{},skipPermission:true,handler:(args,invocation)=>{
-        if(!this.turn||this.session?.sessionId!==invocation.sessionId||!isRecord(args))throw Error('Chamada Copilot fora da sessão')
+        if(!this.turn||this.session?.sessionId!==invocation.sessionId||!isRecord(args))throw appError('copilotCallOutsideTheSession')
         return new Promise<ToolResultObject>(resolve=>{
           this.callbacks.set(invocation.toolCallId,resolve)
           this.emit({kind:'tool',threadId:invocation.sessionId,turnId:this.turn,requestId:invocation.toolCallId,callId:invocation.toolCallId,tool:invocation.toolName,args})
@@ -46,7 +47,7 @@ export class Copilot implements ChatProvider {
         return {kind:answer.decision==='allow' && mode==='full-access' && this.permissions.mode===mode && !this.permissions.mediated?'approve-once':'reject'}
       }}
     const session=id?await client.resumeSession(id,config):await client.createSession(config)
-    if(id&&id!==session.sessionId)throw Error('Conversa Copilot incorreta')
+    if(id&&id!==session.sessionId)throw appError('incorrectCopilotConversation')
     this.session=session
     this.unsubscribe=session.on(event=>this.receive(event))
     return session.sessionId
@@ -65,10 +66,10 @@ export class Copilot implements ChatProvider {
   }
   get running(){return !!this.turn}
   async send(threadId:string,content:Content,options:{priority?:'now'}={}){
-    if(!this.session||this.session.sessionId!==threadId)throw Error('Sessão Copilot indisponível')
+    if(!this.session||this.session.sessionId!==threadId)throw appError('copilotSessionUnavailable')
     const message={prompt:content.text,attachments:content.images?.map(i=>({type:'blob' as const,data:i.data,mimeType:i.mediaType}))}
     if(this.turn){
-      if(options.priority!=='now')throw Error('Turno Copilot em andamento')
+      if(options.priority!=='now')throw appError('copilotTurnInProgress')
       await this.session.send({...message,mode:'immediate'});return this.turn
     }
     const turnId=randomUUID()
@@ -78,7 +79,7 @@ export class Copilot implements ChatProvider {
     catch(error){if(this.turn===turnId){this.turn='';this.emit({kind:'completed',threadId,turnId,at:Date.now(),durationMs:Date.now()-this.at,status:'failed',text:String(error)})}throw error}
   }
   async history(thread:string){
-    if(!this.session||thread!==this.session.sessionId)throw Error('Conversa Copilot inválida')
+    if(!this.session||thread!==this.session.sessionId)throw appError('invalidCopilotConversation')
     return (await this.session.getEvents()).filter(e=>e.type==='user.message').map(e=>({id:e.id,status:'completed',items:[{type:'userMessage',content:[{type:'text',text:e.data.content}]}]}))
   }
   async interrupt(){if(this.turn){this.aborting=true;await this.session?.abort()}}

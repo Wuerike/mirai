@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
@@ -31,8 +32,8 @@ export class Store {
             PRAGMA user_version=1;
           `)
           this.sql.prepare('INSERT INTO environment(id) VALUES (?)').run(environmentId)
-        } else if (version !== 1) throw new Error('Versão do banco incompatível')
-        if (this.sql.prepare('SELECT id FROM environment').get()?.id !== environmentId) throw new Error('Banco de outro ambiente')
+        } else if (version !== 1) throw appError('incompatibleDatabaseVersion')
+        if (this.sql.prepare('SELECT id FROM environment').get()?.id !== environmentId) throw appError('databaseBelongsToAnotherEnvironment')
         this.sql.exec(`CREATE INDEX IF NOT EXISTS terminal_events ON events(kind,json_extract(target,'$.workspaceId'),sequence)
           WHERE kind='terminal.created' OR kind='terminal.renamed'`)
       })
@@ -49,17 +50,17 @@ export class Store {
   }
 
   checkTarget(request: Pick<Command, 'target'>) {
-    if (request.target.environmentId !== this.environmentId) throw new Error('Destino de outro ambiente')
+    if (request.target.environmentId !== this.environmentId) throw appError('targetBelongsToAnotherEnvironment')
   }
 
   once(request: Command, apply: () => Data): Data {
     this.checkTarget(request)
     return this.transaction(() => {
       if(this.sql.prepare("SELECT 1 FROM sqlite_master WHERE name='retired_operations'").get() &&
-         this.sql.prepare('SELECT 1 FROM retired_operations WHERE id=?').get(request.operationId))throw Error('A atividade desta operação foi excluída')
+         this.sql.prepare('SELECT 1 FROM retired_operations WHERE id=?').get(request.operationId))throw appError('theActivityForThisOperationWasDeleted')
       const row = this.sql.prepare('SELECT request, result FROM operations WHERE id = ?').get(request.operationId)
       if (row) {
-        if (!isDeepStrictEqual(JSON.parse(String(row.request)), request)) throw new Error('Chave da operação já utilizada em outro pedido')
+        if (!isDeepStrictEqual(JSON.parse(String(row.request)), request)) throw appError('operationKeyAlreadyUsedForADifferentRequest')
         return JSON.parse(String(row.result))
       }
       const result = apply()
@@ -80,7 +81,7 @@ export class Store {
   }
 
   events(after: number, limit = 256): Event[] {
-    if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 2048) throw new Error('Cursor inválido')
+    if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 2048) throw appError('invalidCursor')
     return this.sql.prepare('SELECT * FROM events WHERE sequence > ? ORDER BY sequence LIMIT ?').all(after, limit)
       .map(row => parseEvent({ sequence: row.sequence, operationId: row.operation_id, kind: row.kind,
         target: JSON.parse(String(row.target)), payload: JSON.parse(String(row.payload)) }))

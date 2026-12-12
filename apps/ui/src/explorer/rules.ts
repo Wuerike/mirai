@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import type { Status, Target, WorkspaceTab } from '@mirai/contracts'
 import { isInside } from '@mirai/contracts'
 
@@ -128,7 +129,7 @@ export class UndoStack {
 }
 /** Undoing a created file removes it only while it is still as created (empty). */
 export async function undoCreatedFile(read: () => Promise<string>, remove: () => Promise<void>) {
-  if ((await read()).length) throw Error('O arquivo mudou depois de criado; desfazer foi cancelado')
+  if ((await read()).length) throw appError('theFileChangedAfterCreationUndoWasCancelled')
   await remove()
 }
 

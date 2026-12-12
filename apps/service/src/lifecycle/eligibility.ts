@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { execFileSync } from 'node:child_process'
 import { realpathSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -18,7 +19,7 @@ export function candidates(store:Store,target:Target):Candidate[] {
     WHERE w.workspace_id=? AND i.state<>'Recolhida' ORDER BY i.rowid`).all(target.workspaceId ?? '') as unknown as Candidate[]
   if (!target.worktreeId && !target.projectId) return rows
   const row=rows.find(r=>r.id===target.worktreeId && r.projectId===target.projectId)
-  if (!row) throw Error('Worktree indisponível nesta atividade')
+  if (!row) throw appError('worktreeUnavailableInThisActivity')
   return [row]
 }
 

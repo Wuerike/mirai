@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import { PassThrough } from 'node:stream'
 import type { query, getSessionInfo, getSessionMessages, Query, SDKMessage, SDKUserMessage, PermissionResult, PermissionUpdate, HookCallback, CanUseTool } from '@anthropic-ai/claude-agent-sdk'
@@ -82,12 +83,12 @@ export class Claude implements ChatProvider {
     this.sdk ??= sdk
     const {createSdkMcpServer,tool}=sdk
     const resume=id && await this.sdk.getSessionInfo(id) ? id : undefined
-    if(strictResume && id && !resume)throw Error('Conversa Claude indisponível para retomada')
+    if(strictResume && id && !resume)throw appError('claudeConversationUnavailableForResume')
     this.thread=resume && fork ? randomUUID() : id ?? randomUUID()
     this.own=new Set(definitions.map(def=>`mcp__mirai__${String(def.name)}`))
     const tools=definitions.map(def=>{
       const schema=z.fromJSONSchema(def.inputSchema as Parameters<typeof z.fromJSONSchema>[0])
-      if (!(schema instanceof z.ZodObject)) throw Error('Esquema de ferramenta Claude inválido')
+      if (!(schema instanceof z.ZodObject)) throw appError('invalidClaudeToolSchema')
       return tool(String(def.name),String(def.description),schema.shape,(args,extra)=>{
         const meta=isRecord(extra) && isRecord(extra._meta) ? extra._meta : {}
         const callId=String(meta['claudecode/toolUseId'] ?? randomUUID())
@@ -119,7 +120,7 @@ export class Claude implements ChatProvider {
     }})
     await this.process.initializationResult()
     const effective=await this.process.setPermissionMode('default')
-    if (effective?.mode!=='default') throw Error('O Claude não confirmou o modo de acesso solicitado')
+    if (effective?.mode!=='default') throw appError('claudeDidNotConfirmTheRequestedAccessMode')
     void this.consume(this.process)
     return this.thread
   }
@@ -182,12 +183,12 @@ export class Claude implements ChatProvider {
         if(event.type==='result') {
           this.active=undefined
           clearInterval(this.ticker)
-          if(event.is_error) turn.reject(Error('Falha no turno Claude: '+event.subtype))
+          if(event.is_error) turn.reject(appError('claudeTurnFailed', event.subtype))
           else turn.accepted()
         }
         this.forward(events,turn.id)
       }
-      if(!this.closed) throw Error('Processo Claude desconectado')
+      if(!this.closed) throw appError('claudeProcessDisconnected')
     } catch(error) {
       if(!this.closed) {
         this.close()
@@ -198,10 +199,10 @@ export class Claude implements ChatProvider {
 
   /** Starts a turn, or with priority 'now' joins the running one. Refuses while another turn runs: the caller decides when to send. */
   async send(thread:string,{text,images=[]}:Content,{priority,composed}:{priority?:'now';composed?:boolean}={}):Promise<string> {
-    if(this.closed || thread!==this.thread || !this.process) throw Error('Sessão Claude indisponível')
+    if(this.closed || thread!==this.thread || !this.process) throw appError('claudeSessionUnavailable')
     // A message joins the person's turn waiting for Claude Code, else the running one.
     const joined=this.waiting ?? this.active
-    if(joined && priority!=='now') throw Error('Turno em andamento')
+    if(joined && priority!=='now') throw appError('turnInProgress')
     const note=this.note
     this.note=undefined
     const id=randomUUID()
@@ -234,7 +235,7 @@ export class Claude implements ChatProvider {
     this.note=note
   }
   private live() {
-    if(this.closed || !this.process) throw Error('Sessão Claude indisponível')
+    if(this.closed || !this.process) throw appError('claudeSessionUnavailable')
     return this.process
   }
   async interrupt() { await this.live().interrupt() }
@@ -249,7 +250,7 @@ export class Claude implements ChatProvider {
   }
 
   async history(thread:string):Promise<Data[]> {
-    if(thread!==this.thread) throw Error('Conversa Claude inválida')
+    if(thread!==this.thread) throw appError('invalidClaudeConversation')
     const messages=await this.sdk!.getSessionMessages(thread,{dir:this.cwd})
     const open=[this.active?.id,this.waiting?.id].filter(id=>id!==undefined)
     const turns:Data[]=messages.filter(m=>m.type==='user' && !m.parent_tool_use_id && m.session_id===thread && isRecord(m.message))
@@ -268,8 +269,8 @@ export class Claude implements ChatProvider {
   close() {
     this.closed=true
     clearInterval(this.ticker)
-    this.active?.reject(Error('Conexão Claude encerrada'))
-    this.waiting?.reject(Error('Conexão Claude encerrada'))
+    this.active?.reject(appError('claudeConnectionClosed'))
+    this.waiting?.reject(appError('claudeConnectionClosed'))
     for(const id of this.callbacks.keys()) this.toolResult(id,'Conexão encerrada',false)
     this.stream.end()
     this.process?.close()

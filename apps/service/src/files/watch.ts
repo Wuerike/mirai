@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { type FSWatcher, watch } from 'node:fs'
 import { lstat } from 'node:fs/promises'
 import type { Command } from '@mirai/contracts'
@@ -33,8 +34,8 @@ export function closeWatchers(store: Store) {
 
 export async function watchFiles(store: Store, {target, payload}: Command, now = Date.now()) {
   const id = payload.watcherId
-  if (typeof id !== 'string' || !id || id.length > 128) throw Error('Observador inválido')
-  if (!Array.isArray(payload.dirs) || payload.dirs.some(dir => typeof dir !== 'string')) throw Error('Pastas inválidas')
+  if (typeof id !== 'string' || !id || id.length > 128) throw appError('invalidWatcher')
+  if (!Array.isArray(payload.dirs) || payload.dirs.some(dir => typeof dir !== 'string')) throw appError('invalidFolders')
   const cursor = typeof payload.cursor === 'number' ? payload.cursor : 0
   sweepWatchers(store, now)
   const all = watchers.get(store) ?? new Map<string, Watcher>()

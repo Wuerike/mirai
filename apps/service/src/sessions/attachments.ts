@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -27,17 +28,17 @@ function format(bytes: Buffer) {
 /** `chat.send` images `[{name, mediaType, data}]` checked as the composer checks them: format, 50 MB each, 20, 64 MB in all. */
 export function readImages(value: unknown): Image[] {
   if (value === undefined) return []
-  if (!Array.isArray(value)) throw Error('Imagens inválidas')
-  if (value.length > maxImages) throw Error('Até 20 imagens por mensagem')
+  if (!Array.isArray(value)) throw appError('invalidImages')
+  if (value.length > maxImages) throw appError('upToImagesPerMessage')
   let total = 0
   return value.map(image => {
-    if (!isRecord(image) || typeof image.data !== 'string') throw Error('Imagens inválidas')
+    if (!isRecord(image) || typeof image.data !== 'string') throw appError('invalidImages')
     const name = typeof image.name === 'string' && image.name.trim() ? image.name : 'imagem'
     const bytes = Buffer.from(image.data, 'base64'), mediaType = format(bytes)
-    if (!mediaType) throw Error(`${name}: formato não suportado`)
-    if (bytes.length > maxImage) throw Error(`${name}: maior que 50 MB`)
+    if (!mediaType) throw appError('unsupportedFormat', name)
+    if (bytes.length > maxImage) throw appError('largerThanMb', name)
     total += bytes.length
-    if (total > maxTotal) throw Error('As imagens passam de 64 MB')
+    if (total > maxTotal) throw appError('imagesExceedMb')
     return { name, mediaType, data: image.data, bytes }
   })
 }
@@ -70,7 +71,7 @@ export function loadImages(store: Store, attachments: Attachment[]) {
 export function attachment(store: Store, request: Command) {
   const id = String(request.payload.id ?? '')
   const row = store.sql.prepare('SELECT * FROM chat_attachments WHERE id=? AND session_id=?').get(id, request.target.sessionId ?? '')
-  if (!row) throw Error('Imagem não encontrada')
+  if (!row) throw appError('imageNotFound')
   const [image] = loadImages(store, [{ id, name: String(row.name), mediaType: String(row.media_type) }])
   return { name: String(row.name), ...image }
 }

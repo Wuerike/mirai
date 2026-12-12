@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { closeSync, constants, fchmodSync, fstatSync, mkdirSync, openSync } from 'node:fs'
 import { userInfo } from 'node:os'
 import { join, resolve, sep } from 'node:path'
@@ -7,7 +8,7 @@ import { verifyDirectoryWrite } from './folder'
 function prepareRoot() {
   const account=userInfo()
   const root=resolve(process.argv[2] || join(account.homedir,'mirai','workspaces'))
-  if(root===sep || root===account.homedir) throw Error('Escolha uma pasta dedicada às atividades: '+root)
+  if(root===sep || root===account.homedir) throw appError('dedicatedActivityFolder', root)
   const flags=constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW
   let directory=openSync(sep,flags)
   try {
@@ -29,7 +30,7 @@ function prepareRoot() {
     }
     console.log(`Acesso verificado em ${root} para ${account.username} (uid ${account.uid}).`)
   } catch(error) {
-    throw Error(`Falha em ${root} para ${account.username}: ${String(error)}. Corrija o acesso à pasta ou escolha outra raiz em MIRAI_WORKSPACE_ROOT.`)
+    throw appError('failedForFixFolderAccessOrChooseAnother', root, account.username, String(error))
   } finally { closeSync(directory) }
 }
 

@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { useState } from 'react'
 import { Icon } from '../Icon'
 import { Markdown } from '../chat/Markdown'
@@ -14,7 +15,7 @@ export interface PullInfo {
 const stateIcons: Record<CheckState, 'x' | 'circle' | 'checkCircle' | 'minus'> = { failed: 'x', pending: 'circle', success: 'checkCircle', skipped: 'minus' }
 const stateNames: Record<CheckState, string> = { failed: 'Falhou', pending: 'Pendente', success: 'Sucesso', skipped: 'Ignorado' }
 const reviewStates: Record<string, string> = { APPROVED: 'aprovou', CHANGES_REQUESTED: 'pediu mudanças', COMMENTED: 'comentou', DISMISSED: 'teve a review descartada' }
-const noMarkdownActions = { languages: [], runCommand: async () => {}, onFile: async () => { throw Error('Abra o link no GitHub') } }
+const noMarkdownActions = { languages: [], runCommand: async () => {}, onFile: async () => { throw appError('openTheLinkOnGithub') } }
 
 function Summary({ checks }: { checks: Check[] }) {
   const count = checkSummary(checks)

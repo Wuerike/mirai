@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { nativeTools } from './native'
@@ -10,7 +11,7 @@ export async function launchEditor(path:string,launch = start,tools=nativeTools(
   path=tools.cwd(path)
   try { await launch(tools.editor,['--new-window',path,...(file ? [tools.cwd(file)] : [])],path) }
   catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw Error('VS Code não encontrado no ambiente da atividade')
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw appError('vsCodeWasNotFoundInTheActivity')
     throw error
   }
   return {path}

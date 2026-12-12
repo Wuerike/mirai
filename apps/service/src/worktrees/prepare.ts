@@ -1,3 +1,4 @@
+import { appError, errorFields, type Message } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import { isRecord, type Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
@@ -22,17 +23,17 @@ export function initWorktrees(store:Store) {
       worktree_id TEXT NOT NULL REFERENCES worktrees(id),entry TEXT NOT NULL, PRIMARY KEY(worktree_id,entry)
     )`)
   const columns = new Set(store.sql.prepare('PRAGMA table_info(worktrees)').all().map(c=>c.name))
-  for (const name of ['commit_id','local_commit','error','path','branch']) {
+  for (const name of ['commit_id','local_commit','error','error_issue','path','branch']) {
     if (!columns.has(name)) store.sql.exec('ALTER TABLE worktrees ADD COLUMN '+name+' TEXT')
   }
 }
 
 export function insertSelection(store:Store, workspace:string, selection:unknown) {
-  if (!Array.isArray(selection)) throw Error('Seleção inválida')
+  if (!Array.isArray(selection)) throw appError('invalidSelection')
   const insert = store.sql.prepare(`INSERT INTO inclusions(workspace_id,project_id,reference) VALUES(?,?,?)
     ON CONFLICT(workspace_id,project_id) DO NOTHING`)
   for (const entry of selection) {
-    if (!isRecord(entry)) throw Error('Projeto inválido')
+    if (!isRecord(entry)) throw appError('invalidProject')
     insert.run(workspace,textField(entry.projectId,'Projeto'),textField(entry.reference,'Referência'))
   }
 }
@@ -66,10 +67,10 @@ async function prepare(store:Store,id:string,operationId:string) {
   const row = store.sql.prepare(`SELECT w.*,i.reference,p.path AS clone,p.name,a.path AS workspace_path FROM worktrees w
     JOIN inclusions i USING(workspace_id,project_id) JOIN projects p ON p.id=w.project_id JOIN workspaces a ON a.id=w.workspace_id WHERE w.id=?`).get(id)!
   const target = {environmentId:store.environmentId,workspaceId:String(row.workspace_id),projectId:String(row.project_id),worktreeId:id}
-  function setState(state:string,commit:string|null,local:string|null,error:string|null) {
+  function setState(state:string,commit:string|null,local:string|null,error:string|null,issue?:Message) {
     if (!store.sql.isOpen) return
     store.transaction(()=>{
-      store.sql.prepare('UPDATE worktrees SET commit_id=?,local_commit=?,error=? WHERE id=?').run(commit,local,error,id)
+      store.sql.prepare('UPDATE worktrees SET commit_id=?,local_commit=?,error=?,error_issue=? WHERE id=?').run(commit,local,error,issue ? JSON.stringify(issue) : null,id)
       store.sql.prepare('UPDATE inclusions SET state=? WHERE workspace_id=? AND project_id=?').run(state,target.workspaceId,target.projectId)
       store.append({target,operationId},'worktree.updated',{state})
     })
@@ -93,7 +94,7 @@ async function prepare(store:Store,id:string,operationId:string) {
     store.append({target,operationId},'worktree.checkout',location)
     await copyManifest(store,id,String(row.clone),location.path,commit,resuming)
     setState('Pronta',commit,null,null)
-  } catch (err) { setState('Falhou',commit,null,err instanceof Error ? err.message : String(err)) }
+  } catch (err) { const failure=errorFields(err); setState('Falhou',commit,null,failure.error,failure.issue) }
 }
 
 export function recoverPreparations(store:Store) {
@@ -108,14 +109,14 @@ export function recoverPreparations(store:Store) {
 export function retryPreparation(store:Store,req:Command) {
   const result = store.once(req,()=>{
     const workspace = textField(req.target.workspaceId,'Atividade')
-    if (archived(store,workspace)) throw Error('Atividade arquivada')
+    if (archived(store,workspace)) throw appError('activityArchived')
     const project = textField(req.target.projectId,'Projeto')
     const row = store.sql.prepare(`SELECT w.*,i.state FROM worktrees w JOIN inclusions i USING(workspace_id,project_id)
       WHERE w.workspace_id=? AND w.project_id=?`).get(workspace,project)
-    if (req.target.worktreeId && req.target.worktreeId!==row?.id) throw Error('Worktree de outro projeto')
-    if (!row || !['AguardaEscolha','Falhou'].includes(String(row.state))) throw Error('Projeto fora do estado de nova tentativa')
+    if (req.target.worktreeId && req.target.worktreeId!==row?.id) throw appError('worktreeBelongsToAnotherProject')
+    if (!row || !['AguardaEscolha','Falhou'].includes(String(row.state))) throw appError('projectIsNotAwaitingRetry')
     if (req.action==='worktree.useLocal') {
-      if (row.state!=='AguardaEscolha' || !row.local_commit || row.local_commit!==req.payload.commit) throw Error('Commit diferente da escolha disponível')
+      if (row.state!=='AguardaEscolha' || !row.local_commit || row.local_commit!==req.payload.commit) throw appError('commitDiffersFromTheAvailableChoice')
       store.sql.prepare('UPDATE worktrees SET commit_id=local_commit WHERE id=?').run(row.id)
     }
     store.sql.prepare('UPDATE worktrees SET error=NULL,local_commit=NULL WHERE id=?').run(row.id)
@@ -131,18 +132,18 @@ export function retryPreparation(store:Store,req:Command) {
 export function listWorkspaceProjects(store:Store,req:Command) {
   const workspace = textField(req.target.workspaceId,'Atividade')
   const projects = store.sql.prepare(`SELECT i.project_id AS projectId,w.id AS worktreeId,p.name,i.reference,i.state,
-    w.path,w.branch,w.commit_id AS "commit",w.local_commit AS localCommit,w.error
+    w.path,w.branch,w.commit_id AS "commit",w.local_commit AS localCommit,w.error,w.error_issue
     FROM inclusions i JOIN projects p ON p.id=i.project_id LEFT JOIN worktrees w USING(workspace_id,project_id)
     LEFT JOIN project_positions o USING(workspace_id,project_id)
     WHERE i.workspace_id=? ORDER BY o.position IS NULL,o.position,i.rowid`).all(workspace)
-  return {projects}
+  return {projects:projects.map(({error_issue,...project})=>({...project,projectId:project.projectId,...(error_issue && {issue:JSON.parse(String(error_issue))})}))}
 }
 
 export function addProjects(store:Store,req:Command) {
   const workspace = textField(req.target.workspaceId,'Atividade')
   const result = store.once(req,()=>{
-    if (archived(store,workspace)) throw Error('Atividade arquivada')
-    if (!store.sql.prepare('SELECT id FROM workspaces WHERE id=? AND ready=1').get(workspace)) throw Error('Atividade desconhecida')
+    if (archived(store,workspace)) throw appError('activityArchived')
+    if (!store.sql.prepare('SELECT id FROM workspaces WHERE id=? AND ready=1').get(workspace)) throw appError('unknownActivity')
     insertSelection(store,workspace,req.payload.selection)
     return {workspaceId:workspace}
   })
@@ -153,11 +154,11 @@ export function addProjects(store:Store,req:Command) {
 export function reorderProjects(store: Store, req: Command) {
   const workspace = textField(req.target.workspaceId, 'Atividade')
   return store.once(req, () => {
-    if (archived(store, workspace)) throw Error('Atividade arquivada')
+    if (archived(store, workspace)) throw appError('activityArchived')
     const ids = req.payload.projectIds
     const current = new Set(listWorkspaceProjects(store, req).projects.map(row => row.projectId))
     if (!Array.isArray(ids) || ids.length !== current.size || !ids.every(id => current.delete(id)))
-      throw Error('Os projetos da atividade mudaram. Atualize a lista.')
+      throw appError('theActivityProjectsChangedRefreshTheList')
     const save = store.sql.prepare(`INSERT INTO project_positions VALUES(?,?,?)
       ON CONFLICT(workspace_id,project_id) DO UPDATE SET position=excluded.position`)
     for (const [position,id] of ids.entries()) save.run(workspace, id, position)

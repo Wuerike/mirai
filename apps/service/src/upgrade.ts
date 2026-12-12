@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { readFile } from 'node:fs/promises'
@@ -31,7 +32,7 @@ async function ownsServiceProcess(pid:number, environmentId:string, dataDir:stri
 /** Stops the approved service when it runs an older API revision, or the same revision from another build (`build`). */
 export async function retireService(options:Pick<ConnectionOptions,'dataDir'|'environmentId'>, approvedPid:number, build?:string) {
   const {dataDir,environmentId}=options
-  if (!Number.isSafeInteger(approvedPid) || approvedPid<=1 || approvedPid===process.pid) throw Error('Processo do serviço inválido')
+  if (!Number.isSafeInteger(approvedPid) || approvedPid<=1 || approvedPid===process.pid) throw appError('invalidServiceProcess')
   const socket=await discover(dataDir)
   if (!socket) return
   const client=new LineClient(socket,socket)
@@ -42,7 +43,7 @@ export async function retireService(options:Pick<ConnectionOptions,'dataDir'|'en
     if (status.environmentId!==environmentId || status.pid!==approvedPid ||
         (!sameRevision && status.apiRevision!==undefined && !(typeof status.apiRevision==='number' && status.apiRevision<SERVICE_API_REVISION)) ||
         !await ownsServiceProcess(approvedPid,environmentId,dataDir))
-      throw Error('O serviço mudou desde a confirmação. Reabra o Mirai e tente novamente.')
+      throw appError('theServiceChangedSinceConfirmationReopenMiraiAnd')
     if (client.disconnected) return
     const closed=once(socket,'close',{signal:AbortSignal.timeout(10000)})
     try { process.kill(approvedPid,'SIGTERM') }

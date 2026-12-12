@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import type { Store } from '../storage/database'
 import type { Command } from '@mirai/contracts'
 import { readyCheckout } from './files'
@@ -13,15 +14,15 @@ export function releaseFiles(store:Store,owner:object) {
 }
 export function holdFile(store:Store,req:Command,owner:object) {
   const key=req.payload.editorId
-  if(typeof key!=='string' || !key) throw Error('Editor inválido')
+  if(typeof key!=='string' || !key) throw appError('invalidEditor')
   let files=editors.get(store)
   if (!files) {files=new Map();editors.set(store,files)}
   const existing=files.get(key)
-  if(existing && (existing.owner!==owner || existing.tree!==req.target.worktreeId)) throw Error('Editor de outro destino')
+  if(existing && (existing.owner!==owner || existing.tree!==req.target.worktreeId)) throw appError('editorBelongsToADifferentTarget')
   if(req.action==='files.release') files.delete(key)
   else {
     readyCheckout(store,req.target)
-    if(typeof req.payload.path!=='string') throw Error('Caminho inválido')
+    if(typeof req.payload.path!=='string') throw appError('invalidPath')
     files.set(key,{owner,tree:req.target.worktreeId!,path:req.payload.path || 'checkout'})
   }
   return {}

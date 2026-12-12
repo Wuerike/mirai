@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { flushTabs } from '../tabs/useTabStrips'
 import { useSyncExternalStore } from 'react'
 import { command,tabKey,type Target,type WorkspaceTab } from '@mirai/contracts'
@@ -61,7 +62,7 @@ export function writeDraft(file:FileTab,text:string,version:{revision:number;bas
 }
 export function saveDraft(file:FileTab,version:{revision:number;base:string}) {
   return enqueue(file,async()=>{
-    if(unsent.has(tabKey(file)))throw Error('A edição ainda não foi gravada no rascunho.')
+    if(unsent.has(tabKey(file)))throw appError('theEditHasNotBeenSavedToThe')
     const result=await window.mirai!.command(command('draft.save',file.target,{path:file.path,revision:version.revision}))
     version.revision=Number(result.revision)
     version.base=String(result.base)

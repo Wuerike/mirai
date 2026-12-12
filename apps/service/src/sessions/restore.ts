@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import { type Command, type Target } from '@mirai/contracts'
 import type { Chats, ChatSession } from './delegate'
@@ -47,7 +48,7 @@ export function initRestore(store:Store) {
 export function selectActivity(store:Store, req:Command) {
   return store.once(req,()=>{
     const {environmentId,workspaceId}=req.target
-    if (!store.sql.prepare('SELECT 1 FROM workspaces WHERE id=? AND ready=1').get(workspaceId ?? '')) throw Error('Atividade desconhecida')
+    if (!store.sql.prepare('SELECT 1 FROM workspaces WHERE id=? AND ready=1').get(workspaceId ?? '')) throw appError('unknownActivity')
     const target={environmentId,workspaceId}
     store.sql.prepare('INSERT OR REPLACE INTO navigation VALUES(1,?)').run(workspaceId!)
     store.append({...req,target},'navigation.selected',{time:Date.now()})
@@ -63,9 +64,9 @@ export function readNavigation(store:Store) {
 export function archiveConversation(chats:Chats, req:Command) {
   return chats.store.once(req,()=>{
     const current=chats.session(req.target)
-    if (current.role!=='independent') throw Error('Selecione uma sessão independente para reiniciar')
+    if (current.role!=='independent') throw appError('selectAnIndependentSessionToRestart')
     const blockers=conversationBlockers(chats.store,current)
-    if(blockers.length) throw Error('Não é possível reiniciar: '+blockers.join('; '))
+    if(blockers.length) throw appError('cannotRestart', blockers.join('; '))
     const sql=chats.store.sql
     sql.prepare('INSERT INTO previous_conversations VALUES(?,?,?)').run(current.conversation,current.id,current.thread_id)
     const conversation=randomUUID()
@@ -81,7 +82,7 @@ export function allowHistory(chats:Chats,req:Command) {
   return chats.store.once(req,()=>{
     const session=chats.session(req.target)
     if (session.role!=='independent' || !chats.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=?').get(session.id))
-      throw Error('Sem conversas anteriores nesta sessão')
+      throw appError('noEarlierConversationsInThisSession')
     chats.store.sql.prepare('INSERT OR REPLACE INTO history_consent VALUES(?,?)').run(session.conversation,req.operationId)
     chats.store.append(req,'history.allowed',{})
     return {allowed:true}
@@ -92,7 +93,7 @@ export function previousMessages(chats:Chats, session:ChatSession) {
   const sql=chats.store.sql
   chats.session(chats.target(session))
   if (!sql.prepare('SELECT 1 FROM history_consent WHERE conversation=?').get(session.conversation))
-    throw Error('Autorize a leitura das conversas anteriores nesta sessão.')
+    throw appError('authorizeReadingEarlierConversationsInThisSession')
   // Claude's answers are the finished top-level text items of the timeline.
   const rows=sql.prepare(`SELECT p.conversation,COALESCE(json_extract(e.payload,'$.role'),'assistant') AS role,json_extract(e.payload,'$.text') AS text
     FROM events e JOIN previous_conversations p ON json_extract(e.target,'$.conversationId')=p.conversation

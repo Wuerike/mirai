@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import { realpathSync, statSync } from 'node:fs'
 import { basename,isAbsolute,join } from 'node:path'
@@ -33,13 +34,13 @@ export function catalog(store: Store) {
 
 export function cloneBranches(raw:unknown) {
   const requested=textField(raw,'Caminho')
-  if(!isAbsolute(requested))throw Error('Informe o caminho absoluto do clone')
+  if(!isAbsolute(requested))throw appError('enterTheAbsoluteClonePath')
   const path=realpathSync(requested)
   const git=(...args:string[])=>execFileSync(nativeTools().git,['-C',path,...args],{encoding:'utf8',
     stdio:['ignore','pipe','pipe']}).trimEnd()
   let top=''
-  try { top=git('rev-parse','--show-toplevel') } catch { throw Error('Não é um repositório Git') }
-  if(realpathSync(top)!==path)throw Error('Informe a raiz do clone Git')
+  try { top=git('rev-parse','--show-toplevel') } catch { throw appError('notAGitRepository') }
+  if(realpathSync(top)!==path)throw appError('enterTheGitCloneRoot')
   const names=git('for-each-ref','--format=%(refname)%00%(symref)','refs/heads','refs/remotes')
     .split(/\r?\n/).filter(Boolean).map(line=>line.split('\0')).filter(([,symref])=>!symref).map(([ref])=>ref)
   const short=(ref:string)=>ref.replace(/^refs\/(heads|remotes)\//,'')
@@ -77,15 +78,15 @@ export function projectDetails(raw:unknown,reference:unknown) {
 export async function openPulls(raw:unknown) {
   const {path}=cloneBranches(raw)
   const remote=webUrl(quietGit(path)('remote','get-url','origin'))
-  if(remote?.host!=='github.com')throw Error('O remote origin não está no GitHub')
+  if(remote?.host!=='github.com')throw appError('theOriginRemoteIsNotOnGithub')
   let output=''
   try {
     output=(await promisify(execFile)(nativeTools().gh,['pr','list','-R',remote.url.replace('https://',''),'--state','open','--limit','5',
       '--json','number,title,author,headRefName,url,isDraft,updatedAt'],{timeout:30_000,env:{...process.env,GH_PROMPT_DISABLED:'1'}})).stdout
   } catch(err) {
-    if((err as NodeJS.ErrnoException).code==='ENOENT')throw Error('Instale o GitHub CLI (gh) para ver os pull requests')
+    if((err as NodeJS.ErrnoException).code==='ENOENT')throw appError('installTheGithubCliGhToSeePull')
     const detail=String((err as {stderr?:string}).stderr ?? '').trim().split(/\r?\n/).pop()
-    throw Error('Não foi possível listar os pull requests'+(detail ? ': '+detail : ''))
+    throw appError('pullsUnavailable', detail ? ': '+detail : '')
   }
   const pulls=JSON.parse(output) as {number:number;title:string;author:{login:string};headRefName:string;url:string;isDraft:boolean;updatedAt:string}[]
   return {pulls:pulls.map(p=>({number:p.number,title:p.title,author:p.author.login,branch:p.headRefName,url:p.url,draft:p.isDraft,
@@ -99,7 +100,7 @@ async function remoteGit(raw:unknown,reference:unknown,action:string,args:string
       env:{GIT_SSH_COMMAND:'ssh -o BatchMode=yes',...process.env,GIT_TERMINAL_PROMPT:'0'}})
   } catch(err) {
     const detail=String((err as {stderr?:string}).stderr ?? '').trim().split(/\r?\n/).pop()
-    throw Error('Não foi possível fazer '+action+(detail ? ': '+detail : ''))
+    throw appError('remoteGitFailed', action, detail ? ': '+detail : '')
   }
   return projectDetails(path,reference)
 }
@@ -112,7 +113,7 @@ export function saveProject(store: Store, request: Command) {
   return store.once(request,()=>{
     const reference=textField(request.payload.reference,'Referência')
     const {path,name,branches}=cloneBranches(request.payload.path)
-    if(!branches.includes(reference))throw Error('Selecione uma branch disponível no clone')
+    if(!branches.includes(reference))throw appError('selectAnAvailableBranchInTheClone')
     const existing=store.sql.prepare('SELECT id FROM projects WHERE path=?').get(path)
     const id=String(existing?.id ?? randomUUID())
     store.sql.prepare(`INSERT INTO projects VALUES (?,?,?,?) ON CONFLICT(path)
@@ -125,10 +126,10 @@ export function removeProject(store: Store, request: Command) {
   initCatalog(store)
   return store.once(request,()=>{
     const id=textField(request.payload.projectId,'Projeto')
-    if(!store.sql.prepare('SELECT id FROM projects WHERE id=?').get(id))throw Error('Projeto desconhecido')
+    if(!store.sql.prepare('SELECT id FROM projects WHERE id=?').get(id))throw appError('unknownProject')
     const used=hasInclusions(store) &&
       store.sql.prepare('SELECT COUNT(DISTINCT workspace_id) AS n FROM inclusions WHERE project_id=?').get(id)!.n
-    if(used)throw Error('Projeto em uso por '+used+(Number(used)>1?' atividades':' atividade'))
+    if(used)throw appError(Number(used)>1?'projectInUseMany':'projectInUseOne',used)
     store.sql.prepare('DELETE FROM projects WHERE id=?').run(id)
     return {removed:true}
   })

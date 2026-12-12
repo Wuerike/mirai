@@ -1,3 +1,4 @@
+import { appError } from '@mirai/contracts'
 import { nativeTools } from '../environment/native'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -31,6 +32,6 @@ export async function resolveBase(clone:string,reference:string,id:string) {
       try { return {localCommit:await git(clone,'rev-parse','--verify','--end-of-options',ref+'^{commit}')} }
       catch { /* Try the next name for the selected base. */ }
     }
-    throw Error('Referência indisponível no remoto e no clone: '+reference)
+    throw appError('refUnavailable', reference)
   }
 }

@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { nativeTools } from '../environment/native'
 import { execFile } from 'node:child_process'
 import { lstat, readFile, readlink, realpath } from 'node:fs/promises'
@@ -53,7 +54,7 @@ async function workingVersion(root:string,file:string):Promise<Buffer|null|undef
   const base=await realpath(root), full=join(base,file)
   const parent=await realpath(dirname(full)).catch(error=>{if(error.code==='ENOENT')return null;throw error})
   if (!parent) return null
-  if (parent!==dirname(full)) throw Error('Arquivo inválido')
+  if (parent!==dirname(full)) throw appError('invalidFile')
   const stat=await lstat(full).catch(error=>{if(error.code==='ENOENT')return null;throw error})
   if (!stat) return null
   if (stat.isSymbolicLink()) return readlink(full,{encoding:'buffer'})
@@ -69,7 +70,7 @@ function versions(before:Buffer|null|undefined,after:Buffer|null|undefined,patch
 
 async function fileDiff(root:string,run:Run,diff:string[],file:unknown,staged:boolean) {
   if (typeof file!=='string' || win32.isAbsolute(file) || file.includes('\0') || (process.platform==='win32' && file.includes('\\')) ||
-    file.split('/').some(part=>!part || part==='.' || part==='..' || part.toLowerCase()==='.git')) throw Error('Arquivo inválido')
+    file.split('/').some(part=>!part || part==='.' || part==='..' || part.toLowerCase()==='.git')) throw appError('invalidFile')
   const status=await checkoutStatus(root)
   // A conflict has index stages 1–3 and no single index side to present as complete text.
   if (status.conflicts.some(c=>c.path===file))

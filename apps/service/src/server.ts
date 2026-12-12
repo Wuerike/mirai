@@ -1,3 +1,4 @@
+import { appError, errorFields } from "@mirai/contracts"
 import type {UsageSources} from './providers/subscriptions'
 import type {ProviderRegistry} from './providers/provider'
 import { randomUUID } from 'node:crypto'
@@ -33,13 +34,16 @@ function serveClient(socket: Socket, store: Store, token: string, scheduler:Clea
     try {
       const message = JSON.parse(line)
       if (!authenticated) {
-        if (message?.token !== token || message.version !== PROTOCOL_VERSION) throw Error('Acesso inválido')
+        if (message?.token !== token || message.version !== PROTOCOL_VERSION) throw appError('invalidAccess')
         authenticated = true
         return
       }
       const request = parseCommand(message)
       detach ??= scheduler.attach()
-      void dispatch(store, request, socket).then(data => success(request, data), error => failure(request, String(error.message ?? error)))
+      void dispatch(store, request, socket).then(data => success(request, data), error => {
+        const {error:message,issue} = errorFields(error)
+        return failure(request,message,issue)
+      })
         .then(reply => { if (!socket.destroyed) socket.write(JSON.stringify(reply) + '\n') })
     } catch { socket.destroy() }
   })

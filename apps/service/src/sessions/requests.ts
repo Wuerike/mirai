@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import { command, isRecord, type Command, type Data, type Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
@@ -43,10 +44,10 @@ export class Requests {
     const result = this.store.once(request, () => {
       const last = lastRequest(this.store, requestId)
       if (!last || last.target.sessionId !== request.target.sessionId || last.target.conversationId !== request.target.conversationId)
-        throw Error('Pedido não encontrado')
-      if (last.payload.state !== 'pending') throw Error('Este pedido já foi respondido')
-      if (last.payload.tool === 'mirai_ask') throw Error('Responda esta pergunta pelo card da conversa')
-      if (!this.waiting.has(requestId)) throw Error('Este pedido expirou')
+        throw appError('requestNotFound')
+      if (last.payload.state !== 'pending') throw appError('thisRequestWasAlreadyAnswered')
+      if (last.payload.tool === 'mirai_ask') throw appError('answerThisQuestionInTheConversationCard')
+      if (!this.waiting.has(requestId)) throw appError('thisRequestExpired')
       let state: string, extra: Data = {}
       if (last.payload.kind === 'question') {
         const given = isRecord(request.payload.answers) ? request.payload.answers : {}
@@ -54,13 +55,13 @@ export class Requests {
         for (const q of Array.isArray(last.payload.questions) ? last.payload.questions.filter(isRecord) : []) {
           const value = given[String(q.question)]
           const text = (Array.isArray(value) ? value.map(String).join(', ') : typeof value === 'string' ? value : '').trim()
-          if (!text) throw Error('Responda todas as perguntas')
+          if (!text) throw appError('answerAllQuestions')
           answers[String(q.question)] = text
         }
         state = 'answered'; extra = { answers }; answer = { decision: 'answer', answers }
       } else {
         const decision = String(request.payload.decision)
-        if (!states[decision] || (decision === 'allowSession' && (last.payload.tool === 'ExitPlanMode' || last.payload.grantable === false))) throw Error('Decisão inválida')
+        if (!states[decision] || (decision === 'allowSession' && (last.payload.tool === 'ExitPlanMode' || last.payload.grantable === false))) throw appError('invalidDecision')
         const message = typeof request.payload.message === 'string' ? request.payload.message.trim() : ''
         state = states[decision]; extra = message ? { message } : {}
         answer = { decision: decision as Answer['decision'], ...(message ? { message } : {}) }

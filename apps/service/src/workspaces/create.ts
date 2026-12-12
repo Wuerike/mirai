@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync, lstatSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
@@ -90,7 +91,7 @@ export function renameWorkspace(store: Store, req: Command) {
     const id = textField(req.target.workspaceId,'Atividade')
     const title = textField(req.payload.title,'Título')
     const updated = store.sql.prepare('UPDATE workspaces SET title=? WHERE id=? AND ready=1').run(title,id)
-    if (!updated.changes) throw Error('Atividade desconhecida')
+    if (!updated.changes) throw appError('unknownActivity')
     store.append(req,'workspace.renamed',{title})
     return {title}
   })

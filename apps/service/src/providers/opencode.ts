@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import {execFileSync,spawn} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {access} from 'node:fs/promises'
@@ -27,7 +28,7 @@ export async function launchOpenCode(cwd:string){
     WSLENV:[process.env.WSLENV,'OPENCODE_CONFIG_CONTENT','OPENCODE_DISABLE_AUTOUPDATE'].filter(Boolean).join(':')}
   const options={cwd,env,windowsHide:true}
   const version=execFileSync(program,[...prefix,'--version'],{...options,encoding:'utf8',timeout:10000}).trim()
-  if(version!==openCodeVersion)throw Error('OpenCode '+version+' incompatível. Versão verificada: '+openCodeVersion)
+  if(version!==openCodeVersion)throw appError('openCodeVersion', version,openCodeVersion)
   return {cwd:fromWindows?execFileSync('wslpath',['-w',cwd],{encoding:'utf8'}).trim():cwd,
     fromWindows,child:spawn(program,[...prefix,'acp'],{...options,stdio:'pipe'})}
 }
@@ -53,8 +54,8 @@ export class OpenCode implements ChatProvider {
     })
     this.rpc=rpc
     const hello=await rpc.request('initialize',{protocolVersion:1,clientCapabilities:{},clientInfo:{name:'mirai',version:'1'}})
-    if(hello.protocolVersion!==1||!isRecord(hello.agentInfo)||hello.agentInfo.version!==openCodeVersion)throw Error('Versão ACP do OpenCode incompatível')
-    if(id && (!isRecord(hello.agentCapabilities)||!hello.agentCapabilities.loadSession))throw Error('OpenCode não oferece retomada')
+    if(hello.protocolVersion!==1||!isRecord(hello.agentInfo)||hello.agentInfo.version!==openCodeVersion)throw appError('incompatibleOpencodeAcpVersion')
+    if(id && (!isRecord(hello.agentCapabilities)||!hello.agentCapabilities.loadSession))throw appError('opencodeDoesNotSupportResume')
     this.mcp=await sessionMcp(tools,(name,args)=>new Promise(resolve=>{
       if(!this.turn){resolve({success:false,text:'Não há turno OpenCode ativo'});return}
       const callId=randomUUID()
@@ -63,7 +64,7 @@ export class OpenCode implements ChatProvider {
     }),!!fromWindows)
     this.thread=id??''
     const session=await rpc.request(id?'session/load':'session/new',{cwd,mcpServers:[this.mcp.definition],...id?{sessionId:id}:{}})
-    if(!id&&typeof session.sessionId!=='string')throw Error('Conversa OpenCode inválida')
+    if(!id&&typeof session.sessionId!=='string')throw appError('invalidOpencodeConversation')
     this.thread=id??String(session.sessionId)
     this.instructions=instructions
     const models=isRecord(session.models)?session.models:{}
@@ -72,7 +73,7 @@ export class OpenCode implements ChatProvider {
     return this.thread
   }
   private async receive(method:string,p:Data,id?:string|number):Promise<Data|void>{
-    if(p.sessionId!==this.thread||!this.thread){if(id!==undefined)throw Error('Sessão OpenCode incorreta');return}
+    if(p.sessionId!==this.thread||!this.thread){if(id!==undefined)throw appError('incorrectOpencodeSession');return}
     if(method==='session/request_permission'){
       const tool=isRecord(p.toolCall)?p.toolCall:{}
       const name=tool.kind==='execute'?'Bash':tool.kind==='edit'?'Edit':String(tool.title??tool.kind)
@@ -92,14 +93,14 @@ export class OpenCode implements ChatProvider {
       }
       if(u.sessionUpdate==='user_message_chunk'&&!this.turn&&isRecord(u.content)&&u.content.type==='text')
         this.past.push({id:randomUUID(),status:'completed',items:[{type:'userMessage',content:[u.content]}]})
-    }else if(id!==undefined)throw Error('Operação OpenCode indisponível')
+    }else if(id!==undefined)throw appError('opencodeOperationUnavailable')
   }
   private emitText(streaming:boolean){
     this.emit({kind:'item',threadId:this.thread,turnId:this.turn,item:{kind:'text',itemId:this.turn+'-text',at:Date.now(),text:this.text,streaming}})
   }
   get running(){return !!this.turn}
   async send(threadId:string,content:Content){
-    if(!this.rpc||threadId!==this.thread||this.turn)throw Error('Sessão OpenCode indisponível ou ocupada')
+    if(!this.rpc||threadId!==this.thread||this.turn)throw appError('opencodeSessionUnavailableOrBusy')
     const turnId=randomUUID(),at=Date.now()
     this.turn=turnId
     const prompt=[...this.instructions?[{type:'text',text:this.instructions}]:[],...(content.images??[]).map(i=>({type:'image',mimeType:i.mediaType,data:i.data})),{type:'text',text:content.text}]
@@ -126,12 +127,12 @@ export class OpenCode implements ChatProvider {
     finally{this.acknowledge=undefined}
   }
   async interrupt(){this.rpc?.notify('session/cancel',{sessionId:this.thread})}
-  async history(thread:string){if(thread!==this.thread)throw Error('Sessão OpenCode incorreta');return this.past}
+  async history(thread:string){if(thread!==this.thread)throw appError('incorrectOpencodeSession');return this.past}
   toolResult(id:string|number,text:string,success:boolean){this.callbacks.get(String(id))?.({text,success});this.callbacks.delete(String(id))}
   setAccess(mode:AccessMode,mediated:boolean,note:string){Object.assign(this.permissions,{mode,mediated});this.instructions=note}
   async setModel(model?:string){if(model&&model!==this.model){await this.rpc?.request('session/set_model',{sessionId:this.thread,modelId:model});this.model=model}}
   async models(){return this.available}
   async commands(){return []}
   async rewindFiles(){return {canRewind:false,error:'OpenCode não oferece restauração de arquivos nesta sessão'}}
-  close(){this.acknowledge?.reject(Error('OpenCode desconectado'));this.turn='';for(const id of this.callbacks.keys())this.toolResult(id,'Sessão encerrada',false);this.mcp?.close();this.mcp=undefined;this.rpc?.close()}
+  close(){this.acknowledge?.reject(appError('opencodeDisconnected'));this.turn='';for(const id of this.callbacks.keys())this.toolResult(id,'Sessão encerrada',false);this.mcp?.close();this.mcp=undefined;this.rpc?.close()}
 }

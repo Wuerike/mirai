@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import { accessModes, isRecord, type AccessMode, type Command } from '@mirai/contracts'
 import type { SessionMessage } from '@anthropic-ai/claude-agent-sdk'
@@ -31,7 +32,7 @@ export async function createBranch(chats: Chats, request: Command, branch: Branc
     let accessMode=branch.accessMode
     if(parent){
       const source=chats.store.sql.prepare('SELECT accessMode FROM chat_sessions WHERE workspace=? AND id=? AND delegation IS NOT NULL').get(workspace,parent)
-      if(!source)throw Error('Atribuição da ramificação indisponível')
+      if(!source)throw appError('branchAssignmentUnavailable')
       const limit=source.accessMode as AccessMode
       if(accessModes.indexOf(accessMode)>accessModes.indexOf(limit))accessMode=limit
     }

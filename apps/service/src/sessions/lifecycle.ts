@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import type { Command } from '@mirai/contracts'
 import { archived } from '../lifecycle/archive'
 import type { Store } from '../storage/database'
@@ -31,14 +32,14 @@ export function pendingActions(store: Store, session: ChatSession) {
 export function changeSession(chats:Chats,req:Command) {
   return chats.store.once(req,()=>{
     const s=chats.session(req.target,req.action==='session.resume')
-    if(archived(chats.store,s.workspace)) throw Error('Atividade arquivada')
+    if(archived(chats.store,s.workspace)) throw appError('activityArchived')
     const sql=chats.store.sql
     if(req.action==='session.decideTitle') {
-      if (!s.title_suggestion || req.payload.suggestion !== s.title_suggestion) throw Error('A sugestão de título já foi encerrada')
+      if (!s.title_suggestion || req.payload.suggestion !== s.title_suggestion) throw appError('theTitleSuggestionIsAlreadyClosed')
       let title = s.title
       if (req.payload.decision === 'accept') title = s.title_suggestion
       else if (req.payload.decision === 'edit') title = textField(req.payload.title,'Nome').trim()
-      else if (req.payload.decision !== 'dismiss') throw Error('Decisão de título inválida')
+      else if (req.payload.decision !== 'dismiss') throw appError('invalidTitleDecision')
       sql.prepare("UPDATE chat_sessions SET title=?, title_suggestion='' WHERE id=?").run(title,s.id)
       chats.store.append(req,'session.titleDecided',{ decision:req.payload.decision })
       if (title !== s.title) chats.store.append(req,'session.renamed',{title})
@@ -59,7 +60,7 @@ export function changeSession(chats:Chats,req:Command) {
       if(sql.prepare(`SELECT 1 FROM chat_deliveries WHERE state<>'delivered' AND
         (json_extract(target,'$.sessionId')=? OR json_extract(origin,'$.sessionId')=?) LIMIT 1`).get(s.id,s.id))
         reasons.push('entrega de resultado não confirmada')
-      if(reasons.length) throw Error('Não é possível encerrar: '+reasons.join('; ')+'. Resolva as pendências ou feche apenas a aba.')
+      if(reasons.length) throw appError('cannotEnd', reasons.join('; '))
       sql.prepare('UPDATE chat_sessions SET ended_at=? WHERE id=?').run(Date.now(),s.id)
       removeSessionTab(chats.store,s.workspace,s.id)
       chats.store.append(req,'session.ended',{})

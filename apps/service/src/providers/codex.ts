@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import {promisify} from 'node:util'
 import {execFile,spawn} from 'node:child_process'
 import {isRecord,type AccessMode,type Data} from '@mirai/contracts'
@@ -41,19 +42,19 @@ export class Codex implements ChatProvider {
     await rpc.request('initialize',{clientInfo:{name:'mirai',version:'0.1.0'},capabilities:{experimentalApi:true}})
     rpc.notify('initialized')
     const auth=await rpc.request('account/read',{refreshToken:false})
-    if(!auth.account && auth.requiresOpenaiAuth!==false)throw Error('Codex precisa de login. Execute codex login no ambiente do agente.')
+    if(!auth.account && auth.requiresOpenaiAuth!==false)throw appError('codexRequiresSignInRunCodexLoginIn')
     // Keep direct native writes sandboxed. Mirai validates the activity, checkout and current mode on each dynamic call.
     const common={cwd,approvalPolicy:'untrusted',sandbox:'read-only',approvalsReviewer:'user',developerInstructions:instructions,
       model:options.model,config:{'features.shell_tool':false,'features.unified_exec':false,'features.multi_agent':false,
         'features.multi_agent_v2':false,'features.apps':false,'features.plugins':false,web_search:'disabled',mcp_servers:{}}}
     const response=await rpc.request(id?'thread/resume':'thread/start',{...common,...id?{threadId:id}:{dynamicTools:tools,environments:[],ephemeral:options.summary??false}})
-    if(!isRecord(response.thread)||typeof response.thread.id!=='string'||(id && response.thread.id!==id))throw Error('Referência de conversa Codex inválida')
+    if(!isRecord(response.thread)||typeof response.thread.id!=='string'||(id && response.thread.id!==id))throw appError('invalidCodexConversationReference')
     this.model=options.model
     this.thread=response.thread.id
     return this.thread
   }
   private async receive(method:string,p:Data,id?:string|number):Promise<Data|void>{
-    if(p.threadId!==this.thread || !this.thread){if(id!==undefined)throw Error('Conversa Codex incorreta');return}
+    if(p.threadId!==this.thread || !this.thread){if(id!==undefined)throw appError('incorrectCodexConversation');return}
     const turn=isRecord(p.turn)?p.turn:{}
     const turnId=typeof p.turnId==='string'?p.turnId:String(turn.id??'')
     const threadId=this.thread
@@ -79,26 +80,26 @@ export class Codex implements ChatProvider {
       const answer=await this.permissions.ask(turnId,{kind:'approval',tool:method.includes('commandExecution')?'Bash':'Edit',input:p,grantable:false})
       // A native escalation can bypass the sandbox and the activity reservation.
       return {decision:answer.decision==='allow' && mode==='full-access' && this.permissions.mode===mode && !this.permissions.mediated?'accept':'decline'}
-    }else if(id!==undefined)throw Error('Ferramenta Codex fora da sessão')
+    }else if(id!==undefined)throw appError('codexToolOutsideTheSession')
   }
   get running(){return this.sending||!!this.turn}
   async send(thread:string,content:Content,options:{priority?:'now'}={}){
-    if(!this.rpc||thread!==this.thread)throw Error('Sessão Codex indisponível')
+    if(!this.rpc||thread!==this.thread)throw appError('codexSessionUnavailable')
     const input=[{type:'text',text:content.text,text_elements:[]},...(content.images??[]).map(i=>({type:'image',url:'data:'+i.mediaType+';base64,'+i.data}))]
     if(this.running){
-      if(!this.turn||options.priority!=='now')throw Error('Turno Codex em andamento')
+      if(!this.turn||options.priority!=='now')throw appError('codexTurnInProgress')
       await this.rpc.request('turn/steer',{threadId:thread,expectedTurnId:this.turn,input})
       return this.turn
     }
     this.sending=true
     try{
       const res=await this.rpc.request('turn/start',{threadId:thread,input,model:this.model,environments:[]})
-      if(!isRecord(res.turn)||typeof res.turn.id!=='string')throw Error('Turno Codex inválido')
+      if(!isRecord(res.turn)||typeof res.turn.id!=='string')throw appError('invalidCodexTurn')
       return res.turn.id
     }finally{this.sending=false}
   }
   async history(thread:string){
-    if(!this.rpc||thread!==this.thread)throw Error('Conversa Codex inválida')
+    if(!this.rpc||thread!==this.thread)throw appError('invalidCodexConversation')
     const data=await this.rpc.request('thread/read',{threadId:thread,includeTurns:true})
     return isRecord(data.thread)&&Array.isArray(data.thread.turns)?data.thread.turns.filter(isRecord):[]
   }

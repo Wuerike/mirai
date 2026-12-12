@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { lstatSync } from 'node:fs'
 import { command,type Command,type Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
@@ -14,16 +15,16 @@ export function queueCleanup(store:Store,req:Command) {
   initCleanup(store)
   const workspace=req.target.workspaceId ?? '', individual=req.action==='worktree.remove'
   store.once(req,()=>{
-    if (req.payload.confirmed!==true) throw Error('Confirme a remoção')
-    if (individual===archived(store,workspace)) throw Error('Operação incompatível com o estado da atividade')
+    if (req.payload.confirmed!==true) throw appError('confirmRemoval')
+    if (individual===archived(store,workspace)) throw appError('operationIncompatibleWithActivityState')
     if (individual ? !req.target.projectId || !req.target.worktreeId : req.target.worktreeId || req.target.projectId)
-      throw Error('Destino de limpeza inválido')
+      throw appError('invalidCleanupTarget')
     const selected=individual ? [req.target.worktreeId] : req.payload.worktreeIds
-    if (!Array.isArray(selected) || !selected.every(id=>typeof id==='string')) throw Error('Seleção de worktrees inválida')
+    if (!Array.isArray(selected) || !selected.every(id=>typeof id==='string')) throw appError('invalidWorktreeSelection')
     const items=candidates(store,req.target)
     for (const id of new Set(selected)) {
       const item=items.find(row=>row.id===id)
-      if (!item) throw Error('A seleção mudou. Confira a prévia.')
+      if (!item) throw appError('theSelectionChangedReviewThePreview')
       store.sql.prepare("INSERT INTO cleanup_jobs VALUES(?,?,?,?,?,'queued',NULL)").run(req.operationId,item.id,workspace,item.projectId,Number(individual))
     }
     return {accepted:true}

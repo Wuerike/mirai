@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { mkdir, realpath } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { existingCheckout } from './retry'
@@ -11,13 +12,13 @@ export function checkoutLocation(workspace:string,projectName:string,id:string) 
 export async function createCheckout(clone:string,workspace:string,path:string,branch:string,commit:string) {
   const root = await realpath(workspace)
   const parent = join(root,'worktrees')
-  if (resolve(dirname(path))!==resolve(workspace,'worktrees')) throw Error('Checkout fora da atividade')
+  if (resolve(dirname(path))!==resolve(workspace,'worktrees')) throw appError('checkoutOutsideTheActivity')
   await mkdir(parent,{recursive:true})
-  if (await realpath(parent)!==parent) throw Error('Diretório de worktrees aponta para fora da atividade')
+  if (await realpath(parent)!==parent) throw appError('worktreeDirectoryPointsOutsideTheActivity')
   if (await existingCheckout(clone,path,branch)) return true
   // Git may have created the branch before the previous process stopped.
   const prior = await git(clone,'rev-parse','--verify','refs/heads/'+branch+'^{commit}').catch(()=>null)
-  if (prior && prior!==commit) throw Error('A branch reservada aponta para outro commit')
+  if (prior && prior!==commit) throw appError('theReservedBranchPointsToADifferentCommit')
   if (prior) await git(clone,'worktree','add','--',path,branch)
   else await git(clone,'worktree','add','-b',branch,'--',path,commit)
   return false

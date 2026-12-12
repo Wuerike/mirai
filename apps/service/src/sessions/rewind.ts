@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import type { Command, Data } from '@mirai/contracts'
 import { createBranch } from './branch'
 import { textField, type Chats, type ChatSession } from './delegate'
@@ -35,11 +36,11 @@ function done(chats: Chats, request: Command) {
 async function settled(chats: Chats, request: Command) {
   const session = chats.session(request.target), turnId = textField(request.payload.turnId, 'Turno')
   const job=scopedAssignment(chats,session)
-  if(job && !['active','blocked'].includes(job.state))throw Error('Atribuição encerrada: histórico disponível para consulta')
+  if(job && !['active','blocked'].includes(job.state))throw appError('assignmentClosedHistoryAvailableForReview')
   const list = turns(chats, session), index = list.findIndex(t => t.turnId === turnId)
-  if (index < 0) throw Error('Esta mensagem não está mais na conversa')
+  if (index < 0) throw appError('thisMessageIsNoLongerInTheConversation')
   const app = await chats.connect(session)
-  if (app.running) throw Error('Aguarde o turno terminar')
+  if (app.running) throw appError('waitForTheTurnToFinish')
   return { session, turnId, list, index, app }
 }
 
@@ -58,7 +59,7 @@ export async function rewind(chats: Chats, request: Command): Promise<Data> {
     return { turns: list.length - index, files: !!check && !!check.canRewind && !!check.filesChanged?.length }
   }
   if (request.payload.restoreFiles === true) {
-    if(!canRestoreFiles)throw Error('Restauração de arquivos indisponível para esta sessão')
+    if(!canRestoreFiles)throw appError('fileRestoreUnavailableForThisSession')
     const result = await app.rewindFiles(turnId)
     if (!result.canRewind) throw Error(result.error || 'Não foi possível restaurar os arquivos')
   }
@@ -82,8 +83,8 @@ export async function fork(chats: Chats, request: Command): Promise<Data> {
   if (previous) return previous
   const { session, list, index, app } = await settled(chats, request)
   const last = list.slice(0, index + 1).reverse().find(t => t.last)?.last
-  if (!last || !session.thread_id) throw Error('Esta mensagem ainda não tem resposta para ramificar')
-  if(!app.forkThread) throw Error('O provedor desta sessão não oferece ramificação')
+  if (!last || !session.thread_id) throw appError('thisMessageHasNoResponseToBranchFrom')
+  if(!app.forkThread) throw appError('thisSessionSProviderDoesNotSupportBranching')
   const sessionId=await app.forkThread(session.thread_id,last)
   return createBranch(chats, request, { workspace: session.workspace, cwd: session.cwd, title: `${session.title} · ramificação`,
     accessMode: session.accessMode, thread: sessionId, assignmentSession:session.delegation ? session.id : session.parent })

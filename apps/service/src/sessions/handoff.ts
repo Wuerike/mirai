@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import type {ChatProvider} from '../providers/provider'
 import {isRecord,isProviderName,type Command,type Data,type ProviderName} from '@mirai/contracts'
 import {archived} from '../lifecycle/archive'
@@ -23,12 +24,12 @@ export function initHandoffs(store:Store){
   }
 }
 export function handoffAvailable(chats:Chats,session:ChatSession){
-  if(archived(chats.store,session.workspace))throw Error('Atividade arquivada')
+  if(archived(chats.store,session.workspace))throw appError('activityArchived')
   requiresMediatedTools(chats,session)
   if(chats.store.sql.prepare("SELECT 1 FROM agent_handoffs WHERE conversation=? AND state IN ('uncertain','sending')").get(session.conversation))
-    throw Error('Confira a passagem de contexto pendente')
+    throw appError('reviewThePendingHandoff')
   const reasons=conversationBlockers(chats.store,session)
-  if(reasons.length)throw Error('Troca indisponível: '+reasons.join(', '))
+  if(reasons.length)throw appError('cannotSwitch', reasons.join(', '))
 }
 export function contextPosition(store:Store,session:ChatSession){
   const row=store.sql.prepare(`SELECT MAX(sequence) AS seq FROM events WHERE json_extract(target,'$.conversationId')=? AND
@@ -48,14 +49,14 @@ function messages(store:Store,session:ChatSession,from:number,to:number):Context
 }
 export async function previewHandoff(chats:Chats,request:Command){
   const session=chats.session(request.target),source=session.provider??'claude',destination=request.payload.provider
-  if(!isProviderName(destination)||destination===source)throw Error('Escolha outro agente')
+  if(!isProviderName(destination)||destination===source)throw appError('chooseAnotherAgent')
   handoffAvailable(chats,session)
   const store=chats.store
   const native=store.sql.prepare('SELECT thread_id,last_sequence FROM native_conversations WHERE conversation=? AND provider=?').get(session.conversation,destination)
   let fresh=false
   if(request.payload.replace){
     const failed=store.sql.prepare("SELECT id FROM agent_handoffs WHERE id=? AND session_id=? AND conversation=? AND destination=? AND state='resume_failed'").get(String(request.payload.replace),session.id,session.conversation,destination)
-    if(!failed)throw Error('A retomada precisa falhar antes de substituir a conversa')
+    if(!failed)throw appError('resumeMustFailBeforeReplacingTheConversation')
     fresh=true
   }
   const from=fresh?0:Number(native?.last_sequence??0),to=contextPosition(store,session)
@@ -66,7 +67,7 @@ export async function previewHandoff(chats:Chats,request:Command){
   return store.once(request,()=>{
     const latest=chats.session(request.target)
     handoffAvailable(chats,latest)
-    if(latest.provider!==session.provider||latest.accessMode!==session.accessMode||contextPosition(store,latest)!==to)throw Error('Conversa alterada. Gere uma nova prévia.')
+    if(latest.provider!==session.provider||latest.accessMode!==session.accessMode||contextPosition(store,latest)!==to)throw appError('conversationChangedGenerateANewPreview')
     const thread=fresh?null:native?.thread_id??null
     store.sql.prepare("INSERT INTO agent_handoffs(id,session_id,conversation,source,destination,start_seq,end_seq,requested_thread,access_mode,state) VALUES(?,?,?,?,?,?,?,?,?,'ready')")
       .run(request.operationId,session.id,session.conversation,source,destination,from,to,thread,session.accessMode)
@@ -80,13 +81,13 @@ function transfer(chats:Chats,request:Command){
   const session=chats.session(request.target)
   const row=chats.store.sql.prepare('SELECT * FROM agent_handoffs WHERE id=? AND session_id=? AND conversation=?')
     .get(String(request.payload.id),session.id,session.conversation) as unknown as Transfer|undefined
-  if(!row)throw Error('Prévia não encontrada nesta conversa')
+  if(!row)throw appError('previewNotFoundInThisConversation')
   return {session,row}
 }
 function current(chats:Chats,session:ChatSession,row:Transfer){
   handoffAvailable(chats,session)
   if(row.source!==session.provider||row.access_mode!==session.accessMode||contextPosition(chats.store,session)!==row.end_seq)
-    throw Error('A conversa ou o modo de acesso mudou. Gere uma nova prévia.')
+    throw appError('theConversationOrAccessModeChangedGenerateA')
 }
 function matching(turns:Data[],text:string){
   return turns.filter(t=>Array.isArray(t.items)&&t.items.some(i=>isRecord(i)&&i.type==='userMessage'&&
@@ -112,7 +113,7 @@ export async function reconcileHandoff(chats:Chats,request:Command){
 }
 export function cancelHandoff(chats:Chats,request:Command){
   const {row}=transfer(chats,request)
-  if(!['ready','cancelled','resume_failed'].includes(row.state))throw Error('Passagem já enviada')
+  if(!['ready','cancelled','resume_failed'].includes(row.state))throw appError('handoffAlreadySent')
   chats.store.sql.prepare("UPDATE agent_handoffs SET state='cancelled' WHERE id=?").run(row.id)
   return {state:'cancelled'}
 }
@@ -120,7 +121,7 @@ export async function confirmHandoff(chats:Chats,request:Command){
   const {session,row}=transfer(chats,request)
   if(row.state!=='ready')return {state:row.state,id:row.id}
   const text=request.payload.text
-  if(typeof text!=='string'||!text.trim())throw Error('Escreva a passagem de contexto')
+  if(typeof text!=='string'||!text.trim())throw appError('enterTheHandoffText')
   current(chats,session,row)
   const sql=chats.store.sql
   await chats.disconnectSession(session.id)

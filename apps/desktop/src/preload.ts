@@ -1,14 +1,15 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { type DesktopApi, parseCommand, type StreamUpdate } from '@mirai/contracts'
 
-const api: DesktopApi = {
-  command: request => ipcRenderer.invoke('mirai:command', parseCommand(request)).catch(error => {
+const api = {
+  initialLocale: process.argv.includes('--mirai-locale=pt-BR') ? 'pt-BR' : 'en',
+  request: (request: Parameters<DesktopApi['command']>[0]) => ipcRenderer.invoke('mirai:command', parseCommand(request)).catch(error => {
     throw Error(String(error.message).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
   }),
   pickFolders: () => ipcRenderer.invoke('mirai:pickFolders'),
   clipboardFiles: () => ipcRenderer.invoke('mirai:clipboardFiles'),
-  pathForFile: file => webUtils.getPathForFile(file),
-  subscribe(environmentId, after, receive) {
+  pathForFile: (file: File) => webUtils.getPathForFile(file),
+  subscribe(environmentId:string, after:number, receive:(update:StreamUpdate)=>void) {
     const id = crypto.randomUUID()
     const channel = `mirai:stream:${id}`
     const listener = (_event: unknown, update: StreamUpdate) => receive(update)
@@ -24,4 +25,4 @@ const api: DesktopApi = {
     }
   },
 }
-contextBridge.exposeInMainWorld('mirai', api)
+contextBridge.exposeInMainWorld('miraiTransport', api)

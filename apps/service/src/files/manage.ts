@@ -1,7 +1,8 @@
+import { appError, errorFields } from "@mirai/contracts"
 import { constants } from 'node:fs'
 import { copyFile, cp, lstat, mkdir, realpath, rename } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, sep } from 'node:path'
-import { copyName, fileNameError, isInside, type Command, type Target } from '@mirai/contracts'
+import { copyName, fileNameIssue, isInside, type Command, type Target } from '@mirai/contracts'
 import { platform } from '../environment/native'
 import type { Store } from '../storage/database'
 import { areaOf, resolveInside } from './files'
@@ -9,7 +10,7 @@ import { areaOf, resolveInside } from './files'
 /** Refuses a change to the files of an archived activity. */
 export function assertWritable(store: Store, target: Target) {
   if (target.workspaceId && store.sql.prepare("SELECT 1 FROM sqlite_master WHERE name='archived_workspaces'").get() &&
-    store.sql.prepare('SELECT 1 FROM archived_workspaces WHERE workspace_id=?').get(target.workspaceId)) throw Error('Atividade arquivada')
+    store.sql.prepare('SELECT 1 FROM archived_workspaces WHERE workspace_id=?').get(target.workspaceId)) throw appError('activityArchived')
 }
 
 const exists = (path: string) => lstat(path).then(() => true, (err: NodeJS.ErrnoException) => {
@@ -19,10 +20,10 @@ const exists = (path: string) => lstat(path).then(() => true, (err: NodeJS.Errno
 const parentOf = (path: string) => path.split('/').slice(0, -1).join('/')
 const nameOf = (path: string) => path.split('/').at(-1) ?? ''
 const joinRel = (folder: string, name: string) => folder ? `${folder}/${name}` : name
-const taken = Error('Já existe um item com esse nome')
+const taken = appError('anItemWithThatNameAlreadyExists')
 
 function paths(value: unknown) {
-  if (!Array.isArray(value) || !value.length || value.some(p => typeof p !== 'string' || !p)) throw Error('Selecione ao menos um item')
+  if (!Array.isArray(value) || !value.length || value.some(p => typeof p !== 'string' || !p)) throw appError('selectAtLeastOneItem')
   return value as string[]
 }
 
@@ -30,12 +31,12 @@ function paths(value: unknown) {
 export async function manageFiles(store: Store, {action, target, payload}: Command) {
   if (action !== 'files.reveal') assertWritable(store, target)
   const area = await areaOf(store, target)
-  const nameError = (name: string, folder: string) => fileNameError(name, !area.project && folder === '')
+  const nameError = (name: string, folder: string) => fileNameIssue(name, !area.project && folder === '')
 
   if (action === 'files.mkdir') {
     const path = String(payload.path ?? '')
     const error = nameError(nameOf(path), parentOf(path))
-    if (error) throw Error(error)
+    if (error) throw error
     await resolveInside(area, parentOf(path))
     const {full} = await resolveInside(area, path, 'new')
     try { await mkdir(full) }
@@ -45,9 +46,9 @@ export async function manageFiles(store: Store, {action, target, payload}: Comma
 
   if (action === 'files.rename') {
     const path = String(payload.path ?? ''), name = String(payload.name ?? '')
-    if (!path) throw Error('Caminho inválido')
+    if (!path) throw appError('invalidPath')
     const folder = parentOf(path), error = nameError(name, folder)
-    if (error) throw Error(error)
+    if (error) throw error
     const from = await resolveInside(area, path)
     const next = joinRel(folder, name)
     if (next === path) return {path}
@@ -68,14 +69,14 @@ export async function manageFiles(store: Store, {action, target, payload}: Comma
     const items = picked.filter(item => !picked.some(other => other !== item && isInside(item, other)))
     const to = String(payload.to ?? '')
     const folder = await resolveInside(area, to)
-    if (!(await lstat(folder.full)).isDirectory()) throw Error('Escolha uma pasta de destino')
+    if (!(await lstat(folder.full)).isDirectory()) throw appError('chooseADestinationFolder')
     const moves: {from: string; to: string; path: string}[] = []
     for (const item of items) {
-      if (isInside(to, item)) throw Error('Não é possível mover uma pasta para dentro dela mesma')
+      if (isInside(to, item)) throw appError('cannotMoveAFolderIntoItself')
       const destination = joinRel(to, nameOf(item))
       if (destination === item) continue
       const error = nameError(nameOf(item), to)
-      if (error) throw Error(error)
+      if (error) throw error
       const source = await resolveInside(area, item), target = await resolveInside(area, destination, 'new')
       if (await exists(target.full) || moves.some(m => m.path === destination)) throw taken
       moves.push({from: source.full, to: target.full, path: destination})
@@ -87,7 +88,7 @@ export async function manageFiles(store: Store, {action, target, payload}: Comma
   if (action === 'files.duplicate') {
     const path = String(payload.path ?? '')
     const source = await resolveInside(area, path)
-    if (!(await lstat(source.full)).isFile()) throw Error('Só arquivos podem ser duplicados')
+    if (!(await lstat(source.full)).isFile()) throw appError('onlyFilesCanBeDuplicated')
     const folder = dirname(source.full), used = new Set<string>()
     let name = nameOf(path)
     for (;;) {
@@ -103,24 +104,24 @@ export async function manageFiles(store: Store, {action, target, payload}: Comma
     // Copies items given by absolute path (another scope, or the system's file manager) into a folder of this area.
     // A name already taken there gets " copy", so pasting into the item's own folder duplicates it.
     const sources = paths(payload.sources)
-    if (sources.some(source => !isAbsolute(source) || source.includes('\0'))) throw Error('Caminho inválido')
+    if (sources.some(source => !isAbsolute(source) || source.includes('\0'))) throw appError('invalidPath')
     const to = String(payload.to ?? '')
     const folder = await resolveInside(area, to)
-    if (!(await lstat(folder.full)).isDirectory()) throw Error('Escolha uma pasta de destino')
+    if (!(await lstat(folder.full)).isDirectory()) throw appError('chooseADestinationFolder')
     const destination = await realpath(folder.full)
     const used = new Set<string>(), copies: {from: string; to: string; path: string}[] = []
     for (const source of sources) {
       const info = await lstat(source).catch((err: NodeJS.ErrnoException) => {
-        throw err.code === 'ENOENT' ? Error(`${basename(source)} não existe mais`) : err
+        throw err.code === 'ENOENT' ? appError('noLongerExists', basename(source)) : err
       })
-      if (info.isSymbolicLink()) throw Error(`${basename(source)} é um link e não pode ser colado`)
-      if (!info.isFile() && !info.isDirectory()) throw Error(`${basename(source)} não é arquivo nem pasta`)
+      if (info.isSymbolicLink()) throw appError('isALinkAndCannotBePasted', basename(source))
+      if (!info.isFile() && !info.isDirectory()) throw appError('isNeitherAFileNorAFolder', basename(source))
       const real = await realpath(source)
       if (info.isDirectory() && (destination === real || destination.startsWith(`${real}${sep}`)))
-        throw Error('Não é possível copiar uma pasta para dentro dela mesma')
+        throw appError('cannotCopyAFolderIntoItself')
       let name = basename(source)
       const error = nameError(name, to)
-      if (error) throw Error(error)
+      if (error) throw error
       const taken = async (candidate: string) => used.has(candidate) || await exists(join(folder.full, candidate))
       if (await taken(name)) {
         const tried = new Set<string>()
@@ -138,7 +139,7 @@ export async function manageFiles(store: Store, {action, target, payload}: Comma
       try { await cp(copy.from, copy.to, {recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true}) }
       catch (err) {
         if (!done.length) throw err
-        return {paths: done, error: `Não foi possível colar ${nameOf(copy.path)}: ${(err as Error).message}`}
+        return {paths: done, ...errorFields(appError('pasteFailed',nameOf(copy.path),(err as Error).message))}
       }
       done.push(copy.path)
     }
@@ -152,7 +153,7 @@ export async function manageFiles(store: Store, {action, target, payload}: Comma
     // The trash takes one item at a time: when one fails, the ones before it are already there and the rest stay.
     const moved = await platform.trash(full)
     const trashed = items.slice(0, moved.count)
-    return moved.error ? {trashed, failed: items[moved.count], error: moved.error} : {trashed}
+    return moved.error ? {trashed, failed: items[moved.count], error: moved.error,issue:moved.issue} : {trashed}
   }
 
   if (action === 'files.reveal') {
@@ -161,5 +162,5 @@ export async function manageFiles(store: Store, {action, target, payload}: Comma
     await platform.reveal((await lstat(full)).isDirectory() ? full : dirname(full))
     return {}
   }
-  throw Error('Ação de arquivo desconhecida')
+  throw appError('unknownFileAction')
 }

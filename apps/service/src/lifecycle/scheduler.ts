@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { command, type Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { candidates } from './eligibility'
@@ -16,7 +17,7 @@ export function setPolicy(store:Store,req:Command) {
   cleanupPolicy(store)
   const days=req.payload.days
   if (days!==null && (typeof days!=='number' || !Number.isSafeInteger(days*day) || !Number.isInteger(days) || days<1))
-    throw Error('Informe um prazo positivo em dias inteiros')
+    throw appError('enterAPositiveWholeNumberOfDays')
   const result=store.once(req,()=>{
     if(days===null) store.sql.exec('DELETE FROM cleanup_policy')
     else store.sql.prepare('INSERT OR REPLACE INTO cleanup_policy VALUES(1,?)').run(days)

@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import type { Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
@@ -24,9 +25,9 @@ export function markArchived(store:Store,req:Command) {
   const existing=archiveState(store,id)
   if(existing)return existing
   const days=req.payload.days ?? 15, time=Date.now()
-  if(typeof days!=='number' || !Number.isInteger(days) || days<1 || !Number.isSafeInteger(time+days*86400000) || time+days*86400000>8.64e15)throw Error('Informe um prazo positivo em dias inteiros')
+  if(typeof days!=='number' || !Number.isInteger(days) || days<1 || !Number.isSafeInteger(time+days*86400000) || time+days*86400000>8.64e15)throw appError('enterAPositiveWholeNumberOfDays')
   const preview=archivePreview(store,{environmentId:store.environmentId,workspaceId:id})
-  if((preview.issues.length || req.payload.token!==undefined) && req.payload.token!==preview.token)throw Error('Confira as pendências atuais e confirme o arquivamento')
+  if((preview.issues.length || req.payload.token!==undefined) && req.payload.token!==preview.token)throw appError('reviewTheCurrentPendingItemsAndConfirmArchiving')
   adoptLegacyFolder(store,id)
   const generation=randomUUID(),expiresAt=time+days*86400000
   store.sql.prepare('INSERT INTO archived_workspaces(workspace_id,archived_at,expires_at,generation) VALUES(?,?,?,?)').run(id,time,expiresAt,generation)
@@ -56,9 +57,9 @@ export function restoreWorkspace(store:Store,req:Command) {
   const id=req.target.workspaceId ?? ''
   return store.once(req,()=>{
     const state=archiveState(store,id)
-    if(!state || req.payload.generation!==state.generation || stopping.get(store)?.has(id))throw Error('O estado do arquivamento mudou')
+    if(!state || req.payload.generation!==state.generation || stopping.get(store)?.has(id))throw appError('archiveStateChanged')
     if(store.sql.prepare("SELECT 1 FROM sqlite_master WHERE name='workspace_deletions'").get() &&
-       store.sql.prepare('SELECT 1 FROM workspace_deletions WHERE workspace=?').get(id))throw Error('Exclusão em andamento')
+       store.sql.prepare('SELECT 1 FROM workspace_deletions WHERE workspace=?').get(id))throw appError('deletionInProgress')
     store.sql.prepare('DELETE FROM archived_workspaces WHERE workspace_id=?').run(id)
     store.append(req,'workspace.restored',{})
     return {archived:false}

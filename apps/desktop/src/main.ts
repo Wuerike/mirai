@@ -1,3 +1,4 @@
+import { appError } from "@mirai/contracts"
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, session, shell, type IpcMainInvokeEvent } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -15,7 +16,7 @@ app.on('before-quit', () => { quitting = true })
 
 function verified(event: IpcMainInvokeEvent) {
   const subscriptions = windows.get(event.sender.id)
-  if (!subscriptions) throw Error('Janela desconhecida')
+  if (!subscriptions) throw appError('unknownWindow')
   assertSender(event.senderFrame, event.sender.mainFrame, origin)
   return subscriptions
 }
@@ -81,7 +82,7 @@ app.whenReady().then(async () => {
       })
       return response===1
     }}))
-  ipcMain.handle('mirai:command', (event, request) => { verified(event); return gateway.request(request) })
+  ipcMain.handle('mirai:command', (event, request) => { verified(event); return gateway.commandResult(request) })
   ipcMain.handle('mirai:pickFolders', event => { verified(event); return pickFolders() })
   ipcMain.handle('mirai:clipboardFiles', async event => {
     verified(event)
@@ -100,7 +101,7 @@ app.whenReady().then(async () => {
   })
   ipcMain.handle('mirai:subscribe', (event, id, env, after) => {
     const subscriptions = verified(event)
-    if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id) || subscriptions.has(id)) throw Error('Assinatura inválida')
+    if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id) || subscriptions.has(id)) throw appError('invalidSubscription')
     const stop = gateway.subscribe(env, after, update => { if (!event.sender.isDestroyed()) event.sender.send(`mirai:stream:${id}`, update) })
     subscriptions.set(id, stop)
   })

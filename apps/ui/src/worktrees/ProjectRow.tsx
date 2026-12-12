@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { command, type Target } from '@mirai/contracts'
+import {locale} from '../settings/locale'
+import { formatMessage, type Message, command, type Target } from '@mirai/contracts'
 import type { Selection } from '../projects/Catalog'
 import { errorText } from '../ui/useAction'
 
@@ -9,6 +10,7 @@ export interface WorkspaceProject extends Selection {
   state:string
   path:string|null
   localCommit:string|null
+  issue?:Message
   error:string|null
 }
 
@@ -23,5 +25,5 @@ export function useWorkspaceProjects({environmentId,workspaceId}:Target,revision
     }).catch(err=>{if(active) setError(errorText(err))})
     return ()=>{active=false}
   },[workspaceId,environmentId,revision])
-  return {projects,error}
+  return {projects:projects?.map(p=>p.issue ? {...p,error:formatMessage(p.issue,locale())} : p),error}
 }
