@@ -1,7 +1,7 @@
 const { app, BrowserWindow, ipcMain, Menu } = require('electron')
 const { resolve, join } = require('node:path')
 const { writeFile } = require('node:fs/promises')
-const { desktopLocale } = require('../src/menu.ts')
+const { desktopLocale,menuBindings } = require('../src/menu.ts')
 const { Gateway, windowOptions } = require('../src/gateway.ts')
 const { LineClient, discover } = require('../../service/src/client.ts')
 
@@ -28,6 +28,7 @@ async function start() {
     }
     return api.commandResult(request)
   })
+  ipcMain.handle('mirai:menuBindings',()=>menuBindings())
   ipcMain.handle('mirai:setLocale',(_event,value)=>language.set(value))
   ipcMain.handle('mirai:subscribe', (_event, id, env, after) => {
     streams.set(id, api.subscribe(env, after, update => { if(!window.isDestroyed() && !window.webContents.isDestroyed())window.webContents.send(`mirai:stream:${id}`, update) }))

@@ -17,6 +17,19 @@ const labels:Record<string,[string,string]> = {
   startspeaking:['Start Speaking','Começar a falar'], stopspeaking:['Stop Speaking','Parar de falar'],
 }
 
+export function menuBindings(){
+  const result:{role:string;label:string;accelerator:string;registered:boolean}[]=[]
+  function read(items:MenuItem[]){
+    for(const item of items){
+      if(item.submenu){read(item.submenu.items);continue}
+      if(!item.role || item.type==='separator')continue
+      const accelerator=item.userAccelerator??item.accelerator??''
+      result.push({role:item.role.toLowerCase(),label:item.label,accelerator,registered:item.registerAccelerator!==false})
+    }
+  }
+  read(Menu.getApplicationMenu()?.items??[])
+  return result
+}
 export function installMenu(language:Locale) {
   const base=Menu.buildFromTemplate([{role:'fileMenu'},{role:'editMenu'},{role:'viewMenu'},
     {id:'window',label:'Window',submenu:[{role:'minimize'},{role:'zoom'}]}])

@@ -181,3 +181,13 @@ test('DIFF-01 escrita completa no cartão preserva edição esparsa e mudança s
   const lines=projectPatch(eol.blocks,'unified').flatMap(r=>r.kind==='line'?r.cells:[])
   assert.deepEqual(lines.map(c=>[c?.kind,c?.text,!!c?.noNewline]),[['-','nota',true],['+','nota',false]])
 })
+
+test('O resolvedor distingue editor, árvore, terminal e condições opostas',async()=>{
+  const {overlaps,platformKey}=await import('../../ui/src/settings/keymap')
+  const base={id:'x',scope:'file' as const,label:'',defaultKey:'Ctrl+S'}
+  assert.equal(overlaps(base,{...base,scope:'monaco'}),true)
+  assert.equal(overlaps(base,{...base,scope:'tree'}),false)
+  assert.equal(overlaps({...base,scope:'native'},{...base,scope:'terminal'}),false)
+  assert.equal(overlaps({...base,scope:'monaco',when:'editorFocus && readOnly'},{...base,scope:'monaco',when:'!readOnly && editorFocus'}),false)
+  assert.equal(platformKey('shift+ctrl+k ctrl+left'),'Ctrl+Shift+K Ctrl+Left')
+})

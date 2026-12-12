@@ -189,3 +189,6 @@ kbd {
   .home > *, .dialog[open] { animation: none; }
   *, *::before, *::after { transition-duration: 0s !important; }
 }
+.shortcut-table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:var(--fs-sm); }
+.shortcut-table :is(th,td) { padding:6px; border-bottom:1px solid var(--line); text-align:left; overflow-wrap:anywhere; }
+.shortcut-table small { display:block; color:var(--muted); }

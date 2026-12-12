@@ -1,3 +1,11 @@
 declare module 'monaco-editor/esm/vs/editor/edcore.main.js' {
   export * from 'monaco-editor/esm/vs/editor/editor.api.js'
 }
+declare module 'monaco-editor/esm/vs/editor/standalone/browser/standaloneServices.js' {
+  interface Rule {command:string;when?:{serialize():string};isDefault:boolean;resolvedKeybinding?:{getUserSettingsLabel():string|null}}
+  export const StandaloneServices:{get(id:unknown):{getKeybindings():Rule[]}}
+}
+declare module 'monaco-editor/esm/vs/platform/keybinding/common/keybinding.js' {export const IKeybindingService:unknown}
+declare module 'monaco-editor/esm/vs/editor/browser/editorExtensions.js' {
+  export const EditorExtensionsRegistry:{getEditorActions():{id:string;label:string|{value:string}}[]}
+}

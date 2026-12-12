@@ -42,7 +42,7 @@ function apply(value:Appearance){
     for(const [surface,amount] of [['rail',2],['side',3],['field',6],['raised',10],['hover',16],['line',22],['field-line',32],['line-strong',42]] as const)
       root.style.setProperty('--'+surface,'color-mix(in srgb,var(--canvas),var(--text) '+amount+'%)')
   }else for(const surface of ['rail','side','field','raised','hover','line','field-line','line-strong'])root.style.removeProperty('--'+surface)
-  listeners.forEach(listener=>listener())
+  for(const listener of listeners)listener()
 }
 export function saveAppearance(value:Appearance){localStorage.setItem(storage,JSON.stringify(value));apply(value)}
 function read(){

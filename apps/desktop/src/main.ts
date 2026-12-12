@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { parseClipboardFiles } from './clipboardFiles'
 import { desktopEnvironments } from './environments'
 import { assertSender, Gateway, windowOptions } from './gateway'
-import { desktopLocale } from './menu'
+import { desktopLocale,menuBindings } from './menu'
 import { pickFolders } from './folders'
 
 const ui = join(__dirname, '../ui/index.html')
@@ -84,6 +84,7 @@ app.whenReady().then(async () => {
       return response===1
     }}))
   ipcMain.handle('mirai:command', (event, request) => { verified(event); return gateway.commandResult(request) })
+  ipcMain.handle('mirai:menuBindings',event=>{verified(event);return menuBindings()})
   ipcMain.handle('mirai:setLocale',(event,value)=>{ verified(event);language.set(value) })
   ipcMain.handle('mirai:pickFolders', event => { verified(event); return pickFolders(undefined,language.value) })
   ipcMain.handle('mirai:clipboardFiles', async event => {

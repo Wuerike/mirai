@@ -82,6 +82,7 @@ export function parseEvent(input: unknown): Event {
 
 export type StreamUpdate = { environmentId: string; connected: boolean; events: Event[]; error?: string }
 export interface DesktopApi {
+  menuBindings?: () => Promise<{role:string;label:string;accelerator:string;registered:boolean}[]>
   initialLocale?: Locale
   setLocale?: (locale: Locale) => Promise<void>
   command: (request: Command) => Promise<Data>

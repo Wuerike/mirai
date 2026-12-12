@@ -114,6 +114,17 @@ function documentImage(where:{current:{target:Target;path:string}}) {
   })
 }
 
+export function markdownExtensions(where:{current:{target:Target;path:string}}){return [
+      StarterKit.configure({codeBlock:false,hardBreak:false,trailingNode:false,link:{openOnClick:false,autolink:true,linkOnPaste:true}}),
+      // A soft line break typed over stays a newline in the text, not a hard break ("  " at the end of the line).
+      HardBreak.extend({linebreakReplacement:false}),
+      CodeBlockLowlight.configure({lowlight,defaultLanguage:null}),
+      TaskList,TaskItem.configure({nested:true}),
+      TableKit.configure({table:{resizable:false}}),
+      documentImage(where),
+      Markdown.configure({indentation:{style:'space',size:2}}),
+    ]}
+
 type Slash = {from:number;to:number;query:string;top:number;left:number;index:number}
 
 /** Markdown edited as a rendered document; changes come back as Markdown text. */
@@ -143,16 +154,7 @@ export default function MarkdownEditor({value,onChange,target,path}:{value:strin
   }
 
   const editor=useEditor({
-    extensions:[
-      StarterKit.configure({codeBlock:false,hardBreak:false,trailingNode:false,link:{openOnClick:false,autolink:true,linkOnPaste:true}}),
-      // A soft line break typed over stays a newline in the text, not a hard break ("  " at the end of the line).
-      HardBreak.extend({linebreakReplacement:false}),
-      CodeBlockLowlight.configure({lowlight,defaultLanguage:null}),
-      TaskList,TaskItem.configure({nested:true}),
-      TableKit.configure({table:{resizable:false}}),
-      documentImage(where),
-      Markdown.configure({indentation:{style:'space',size:2}}),
-    ],
+    extensions:markdownExtensions(where),
     content:splitFrontMatter(value).body,
     contentType:'markdown',
     editorProps:{
