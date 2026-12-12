@@ -40,3 +40,9 @@ export function parseStatus(output: string, deletedIndexBlobs?: Map<string,strin
 export function changedCount(status: Pick<Status, 'staged' | 'changes' | 'conflicts'>) {
   return new Set([...status.staged, ...status.changes, ...status.conflicts].map(c => c.path)).size
 }
+
+/** A null side is absent. An empty string is a complete, empty file. */
+export type FileDiffVersions =
+  | { kind:'text'; original:string|null; modified:string|null }
+  | { kind:'binary' }
+  | { kind:'unavailable' }

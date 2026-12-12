@@ -1,18 +1,19 @@
 import { nativeTools } from '../environment/native'
 import { execFile } from 'node:child_process'
-import { lstat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { lstat, readFile, readlink, realpath } from 'node:fs/promises'
+import { dirname, join, win32 } from 'node:path'
 import { promisify } from 'node:util'
-import type { Target } from '@mirai/contracts'
+import type { FileDiffVersions, Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
+import { checkoutStatus } from '../git/actions'
 import { readyCheckout } from '../files/files'
 
 const exec = promisify(execFile)
 export async function checkoutDiff(store:Store, target:Target, file?:unknown, side?:unknown) {
   const {path,commit} = readyCheckout(store,target)
-  const run = (args:string[]) => exec(nativeTools().git,args,{cwd:path,encoding:'utf8',timeout:30000,maxBuffer:16*1024*1024})
-  const diff = ['diff','--no-ext-diff','--no-textconv','--no-color']
-  if (file !== undefined) return {path,file,diff:await fileDiff(path,run,diff,file,side===true)}
+  const run = (args:string[]) => exec(nativeTools().git,['--no-optional-locks','--literal-pathspecs',...args],{cwd:path,encoding:'utf8',timeout:30000,maxBuffer:16*1024*1024})
+  const diff = ['diff','--find-renames','--no-ext-diff','--no-textconv','--no-color']
+  if (file !== undefined) return {path,file,...await fileDiff(path,run,diff,file,side===true)}
   const [committed,staged,unstaged,untracked] = await Promise.all([
     run([...diff,commit,'HEAD','--']),run([...diff,'--cached','HEAD','--']),
     run([...diff,'--']),run(['ls-files','--others','--exclude-standard','-z']),
@@ -21,30 +22,71 @@ export async function checkoutDiff(store:Store, target:Target, file?:unknown, si
   for (const name of untracked.stdout.split('\0').filter(Boolean)) {
     const stat = await lstat(join(path,name))
     if (!stat.isFile() && !stat.isSymbolicLink()) continue
-    try { await run([...diff,'--no-index','--','/dev/null',name]) }
-    catch (error) {
-      // With --no-index Git returns 1 for an ordinary difference.
-      const result = error as {code?:unknown;stdout?:unknown}
-      if (result.code !== 1 || typeof result.stdout !== 'string') throw error
-      working.push(result.stdout)
-    }
+    working.push(await addedPatch(run,diff,name))
   }
   return {path,committed:committed.stdout,staged:staged.stdout,working:working.join('')}
 }
 
-/** One file's diff on one side: the index against HEAD (`staged`), or the worktree against the index; an untracked file against nothing. */
-async function fileDiff(path:string, run:(args:string[])=>Promise<{stdout:string}>, diff:string[], file:unknown, staged:boolean) {
-  if (typeof file !== 'string' || !file || file.includes('\0') || file.split('/').some(part => !part || part === '..')) throw Error('Arquivo inválido')
-  if (staged) return (await run([...diff,'--cached','--',file])).stdout
-  const tracked = (await run(['ls-files','--error-unmatch','--',file]).then(()=>true,()=>false))
-  if (tracked) return (await run([...diff,'--',file])).stdout
-  const stat = await lstat(join(path,file))
-  if (!stat.isFile()) throw Error('Arquivo inválido')
+type Run = (args:string[])=>Promise<{stdout:string}>
+async function addedPatch(run:Run,diff:string[],file:string) {
   try { return (await run([...diff,'--no-index','--','/dev/null',file])).stdout }
-  catch (error) {
-    const result = error as {code?:unknown;stdout?:unknown}
-    if (result.code !== 1 || typeof result.stdout !== 'string') throw error
+  catch(error) {
+    // With --no-index Git returns 1 for an ordinary difference.
+    const result=error as {code?:unknown;stdout?:unknown}
+    if (result.code!==1 || typeof result.stdout!=='string') throw error
     return result.stdout
   }
 }
 
+const versionLimit = 50 * 1024 * 1024
+
+async function blob(root:string,run:Run,spec:string):Promise<Buffer|null|undefined> {
+  // Resolve the path first. An absent entry is an expected result, while an unreadable object is an error.
+  const oid=await run(['rev-parse','--verify','--quiet','--end-of-options',spec]).then(result=>result.stdout.trim(),
+    error=>{if(error.code===1)return null;throw error})
+  if (!oid) return null
+  if ((await run(['cat-file','-t',oid])).stdout.trim() !== 'blob' || Number((await run(['cat-file','-s',oid])).stdout)>versionLimit) return undefined
+  return (await exec(nativeTools().git,['cat-file','blob',oid],{cwd:root,encoding:'buffer',maxBuffer:versionLimit,timeout:30000})).stdout
+}
+
+async function workingVersion(root:string,file:string):Promise<Buffer|null|undefined> {
+  const base=await realpath(root), full=join(base,file)
+  const parent=await realpath(dirname(full)).catch(error=>{if(error.code==='ENOENT')return null;throw error})
+  if (!parent) return null
+  if (parent!==dirname(full)) throw Error('Arquivo inválido')
+  const stat=await lstat(full).catch(error=>{if(error.code==='ENOENT')return null;throw error})
+  if (!stat) return null
+  if (stat.isSymbolicLink()) return readlink(full,{encoding:'buffer'})
+  if (!stat.isFile() || stat.size>versionLimit) return undefined
+  return readFile(full)
+}
+
+function versions(before:Buffer|null|undefined,after:Buffer|null|undefined,patch:string):FileDiffVersions {
+  if (/^Binary files .* differ$/m.test(patch) || before?.subarray(0,8000).includes(0) || after?.subarray(0,8000).includes(0)) return {kind:'binary'}
+  if (before===undefined || after===undefined) return {kind:'unavailable'}
+  return {kind:'text',original:before?.toString('utf8') ?? null,modified:after?.toString('utf8') ?? null}
+}
+
+async function fileDiff(root:string,run:Run,diff:string[],file:unknown,staged:boolean) {
+  if (typeof file!=='string' || win32.isAbsolute(file) || file.includes('\0') || (process.platform==='win32' && file.includes('\\')) ||
+    file.split('/').some(part=>!part || part==='.' || part==='..' || part.toLowerCase()==='.git')) throw Error('Arquivo inválido')
+  const status=await checkoutStatus(root)
+  // A conflict has index stages 1–3 and no single index side to present as complete text.
+  if (status.conflicts.some(c=>c.path===file))
+    return {diff:(await run([...diff,...(staged?['--cached']:[]),'--',file])).stdout,versions:{kind:'unavailable'} as FileDiffVersions}
+  const change=(staged?status.staged:status.changes).find(c=>c.path===file)
+  const from=change?.from
+  const paths=from ? [from,file] : [file]
+  const before=change?.letter==='A' || change?.letter==='U' ? null : await blob(root,run,(staged?'HEAD:':':')+(from??file))
+  const after=staged ? await blob(root,run,':'+file) : await workingVersion(root,file)
+  let patch:string
+  if (staged) patch=(await run([...diff,'--cached','--',...paths])).stdout
+  else {
+    const tracked=(await run(['ls-files','-z','--',file])).stdout.length>0
+    if (tracked) patch=(await run([...diff,'--',...paths])).stdout
+    else if (from) patch=`diff --git a/${from} b/${file}\nsimilarity index 100%\nrename from ${from}\nrename to ${file}\n`
+    else if (after===null) patch=''
+    else patch=await addedPatch(run,diff,file)
+  }
+  return {diff:patch,versions:versions(before,after,patch),...(from?{previousPath:from}:{})}
+}
