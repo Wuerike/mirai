@@ -150,6 +150,19 @@ Para validar uma mudança, execute:
 npm run check
 ```
 
+Para testar agentes com contas já autenticadas, execute o ensaio opcional no
+ambiente em que os agentes estão disponíveis. O exemplo usa Codex e OpenCode:
+
+```sh
+npm run test:agents:live -- codex opencode
+```
+
+Você também pode selecionar `claude` e `copilot`. Cada agente recebe dois turnos
+com dados sintéticos, que consomem a cota normal da conta. O ensaio inicia o
+serviço com um perfil temporário, verifica a autoria da resposta e confere a
+escrita e a releitura de um CSV na atividade e no checkout Git. O comando
+informa o resultado de cada provedor selecionado e retorna erro se algum falhar.
+
 ## Gerar e publicar instaladores
 
 Execute `npm run installer` no sistema de destino. O resultado fica em

@@ -24,7 +24,8 @@
     "package:local": "node apps/desktop/packaging/package.mjs",
     "installer": "npm run package:local && node apps/desktop/packaging/installer.mjs",
     "test:desktop": "npm run build && node --test apps/desktop/test/experience.mjs",
-    "test:agents": "esbuild apps/service/test/agents.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/agent-tests.mjs && node --test dist/agent-tests.mjs"
+    "test:agents": "esbuild apps/service/test/agents.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/agent-tests.mjs && node --test dist/agent-tests.mjs",
+    "test:agents:live": "npm run build:node && esbuild apps/service/test/live-agents.mjs --bundle --platform=node --format=esm --packages=external --outfile=dist/live-agents.mjs && node dist/live-agents.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
