@@ -1,5 +1,6 @@
 import './installer'
 import './workspace-access'
+import './terminal-shell'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'

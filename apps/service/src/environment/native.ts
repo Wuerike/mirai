@@ -9,7 +9,7 @@ export function nativeTools(env:NodeJS.ProcessEnv=process.env) {
     },
     git:'git',
     gh:'gh',
-    shell:env.SHELL || '/bin/sh',
+    shell:env.SHELL || (process.platform === 'win32' ? env.ComSpec || 'cmd.exe' : '/bin/sh'),
     editor:env.MIRAI_VSCODE_PATH || 'code',
     claude:env.MIRAI_CLAUDE_PATH || undefined,
   }
