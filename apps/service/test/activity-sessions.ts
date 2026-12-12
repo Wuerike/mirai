@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
@@ -391,4 +391,46 @@ test('migracao e protecoes',async t=>{
   assert.match(String(impediment(store,item)),/Tarefa em uso/)
   store.append(req,'turn.completed',{});await chats.deliveries.flush();await call('assignment.end',child);await call('session.end',a)
   assert.throws(()=>chats.session(a),/encerrada/)
+})
+
+test('MEM-01 link do README abre guia que documenta o ciclo completo da memória', async t => {
+  const readme = readFileSync('README.md', 'utf8')
+  const link = readme.match(/\]\((docs\/memoria-no-arquivamento\.md)\)/)
+  assert.ok(link)
+  const guide = readFileSync(link[1], 'utf8')
+  for (const term of ['Autorizar e gerar memória', 'Descartar rascunho', 'Aprovar memória', '15 dias', 'Excluir agora']) assert.ok(guide.includes(term))
+  const { store, first, scope, call, open } = await fixture(t)
+  const logged = command('test.seed', first)
+  store.append(logged, 'chat.message', { role: 'user', text: 'incluir objetivo' })
+  store.append(logged, 'chat.item', { kind: 'text', text: 'incluir conclusão', streaming: false })
+  store.append(logged, 'chat.item', { kind: 'text', text: 'excluir parcial', streaming: true })
+  store.append(logged, 'chat.item', { kind: 'text', text: 'excluir subagente', streaming: false, parentId: 'tool' })
+  await assert.rejects(call('memory.generate', scope), /Autorize/)
+  assert.equal((await call('memory.read', scope)).state, 'none')
+  open.mock.mockImplementationOnce(async () => { throw Error('offline') })
+  assert.equal((await call('memory.generate', scope, { authorized: true })).state, 'failed')
+  const archived = await call('archive.state', scope)
+  assert.equal(Number(archived.expiresAt) - Number(archived.archivedAt), 15 * 86400000)
+  await assert.rejects(call('memory.generate', scope), /Autorize/)
+  t.mock.method(Claude.prototype, 'send', async function(this: Claude, threadId: string, {text}: {text:string}) {
+    assert.match(text, /incluir objetivo/)
+    assert.match(text, /incluir conclusão/)
+    assert.doesNotMatch(text, /excluir parcial|excluir subagente/)
+    const at = Date.now()
+    this['emit']({ kind: 'item', threadId, item: { kind: 'text', itemId: 'draft', text: 'Rascunho', streaming: false, at } })
+    this['emit']({ kind: 'completed', threadId, at, status: 'completed', durationMs: 0 })
+    return randomUUID()
+  })
+  assert.equal((await call('memory.generate', scope, {authorized:true})).draft, 'Rascunho')
+  await assert.rejects(call('memory.approve', scope, {text:' '}), /inválido/)
+  await call('memory.approve', scope, {text:'Texto revisado'})
+  await call('workspace.restore', scope, {generation:archived.generation})
+  assert.equal((await call('memory.read', scope)).approved, 'Texto revisado')
+  const again = await call('workspace.archive', scope)
+  assert.equal((await call('memory.read', scope)).approved, 'Texto revisado')
+  await call('workspace.delete', scope, {generation:again.generation})
+  assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM activity_memory').get()?.n, 0)
+  const other = (await call('workspace.create', env, {title:'Sem memória',selection:[]})).target as Target
+  await call('memory.dismiss', other)
+  assert.equal((await call('memory.read', other)).state, 'dismissed')
 })

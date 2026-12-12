@@ -44,7 +44,8 @@ total** permite ao agente trabalhar fora da pasta da atividade.
 
 Atividades arquivadas ficam em **Arquivadas**. O prazo inicial para exclusão
 é de 15 dias e pode ser ajustado nas configurações ou no momento de arquivar.
-Restaurar a atividade cancela o prazo.
+Restaurar a atividade cancela o prazo. Para saber quais conversas o Claude recebe
+e até quando o resumo fica disponível, veja [Memória da atividade no arquivamento](docs/memoria-no-arquivamento.md).
 
 ## Conversar com o agente
 
