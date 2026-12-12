@@ -8,6 +8,8 @@ import { gitClass, gitLetterNames } from './rules'
 import { baseName, parentPath } from './tree'
 import type { StatusEntry } from './RightSidebar'
 
+const changePaths = (change: Change) => change.from ? [change.path,change.from] : [change.path]
+
 /** One project's changes: branch and sync, the commit box, and the staged, changed and conflicting files. */
 export function Changes({ target, project, entry, archived, open, onStatus }: {
   target: Target; project: WorkspaceProject; entry?: StatusEntry; archived: boolean; open: (tab: WorkspaceTab) => void; onStatus: (status: Status) => void
@@ -53,14 +55,15 @@ export function Changes({ target, project, entry, archived, open, onStatus }: {
     {error && <p className="explorer-error" role="alert">{error}</p>}
     {empty && <div className="explorer-empty"><p><strong>Sem alterações</strong></p>
       <p>{status.upstream ? (status.ahead ? `${status.ahead} commit${status.ahead > 1 ? 's' : ''} para enviar a ${status.upstream}` : `Nada à frente de ${status.upstream}`) : 'Nada para enviar'}</p></div>}
-    <ChangeGroup title="Conflitos" changes={status.conflicts} onOpen={c => showDiff(c, false)}/>
+    <ChangeGroup title="Conflitos" changes={status.conflicts} onOpen={c => showDiff(c, false)}
+      each={writable ? [{label:'Stage',icon:'add',run:c=>void git('git.stage',{paths:changePaths(c)})}] : []} busy={busy}/>
     <ChangeGroup title="Staged" changes={status.staged} onOpen={c => showDiff(c, true)}
-      all={writable ? { label: 'Unstage de tudo', icon: 'minus', run: () => void git('git.unstage') } : undefined}
-      each={writable ? [{ label: 'Unstage', icon: 'minus', run: c => void git('git.unstage', { paths: [c.path] }) }] : []} busy={busy}/>
-    <ChangeGroup title="Alterações" changes={status.changes} onOpen={c => showDiff(c, false)}
-      all={writable ? { label: 'Stage de tudo', icon: 'add', run: () => void git('git.stage') } : undefined}
-      each={writable ? [{ label: 'Descartar', icon: 'rewind', run: c => setConfirm({ kind: 'discard', paths: [c.path] }) },
-        { label: 'Stage', icon: 'add', run: c => void git('git.stage', { paths: [c.path] }) }] : []} busy={busy}/>
+      all={writable ? { label: 'Unstage de tudo', icon: 'minus', run: () => void git('git.unstage',{paths:status.staged.flatMap(changePaths)}) } : undefined}
+      each={writable ? [{ label: 'Unstage', icon: 'minus', run: c => void git('git.unstage', { paths: changePaths(c) }) }] : []} busy={busy}/>
+    <ChangeGroup title="Alterações locais" changes={status.changes} onOpen={c => showDiff(c, false)}
+      all={writable ? { label: 'Stage de tudo', icon: 'add', run: () => void git('git.stage',{paths:status.changes.flatMap(changePaths)}) } : undefined}
+      each={writable ? [{ label: 'Descartar', icon: 'rewind', run: c => setConfirm({ kind: 'discard', paths: changePaths(c) }) },
+        { label: 'Stage', icon: 'add', run: c => void git('git.stage', { paths: changePaths(c) }) }] : []} busy={busy}/>
     {confirm?.kind === 'stageAll' && <ConfirmDialog title="Nada em stage. Fazer stage de todas as alterações e commitar?" confirm="Fazer stage e commitar"
       busy={busy} onClose={() => setConfirm(undefined)} onConfirm={() => { setConfirm(undefined); void commit(true) }}/>}
     {confirm?.kind === 'discard' && <ConfirmDialog title={`Descartar as alterações em ${baseName(confirm.paths[0])}? Isso não pode ser desfeito.`} confirm="Descartar" tone="danger"
@@ -83,7 +86,7 @@ function ChangeGroup({ title, changes, onOpen, all, each = [], busy }: {
     </header>
     {open && <ul>{changes.map(change => <li key={change.path} className={`change-row${gitClass(change.letter)}`}>
       <button type="button" className="change-file" title={change.from ? `${change.from} → ${change.path}` : change.path} onClick={() => onOpen(change)}>
-        <Icon name="file"/><span className="tree-name">{baseName(change.path)}</span><span className="tree-dir">{parentPath(change.path)}</span>
+        <Icon name="file"/><span className="tree-name">{baseName(change.path)}</span><span className="tree-dir">{change.from ? `${change.from} → ${change.path}` : parentPath(change.path)}</span>
       </button>
       <span className="change-actions">{each.map(a => <button key={a.label} type="button" className="icon-button" aria-label={`${a.label} ${change.path}`} title={a.label}
         disabled={busy} onClick={() => a.run(change)}><Icon name={a.icon}/></button>)}</span>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { desktop, waitFor } from './harness.mjs'
@@ -17,6 +17,7 @@ async function seedProjects(page, names, files={'README.md':'projeto\n'}) {
     const path=join(page.dir,name)
     mkdirSync(path)
     git(path,'init','-q','-b','main')
+    git(path,'config','core.autocrlf','false')
     for(const [file,body] of Object.entries(files)){
       mkdirSync(join(path,file,'..'),{recursive:true})
       writeFileSync(join(path,file),body)
@@ -130,5 +131,63 @@ test('GIT-04 as duas listas aplicam a mesma cor e o mesmo marcador de status',as
       return [name.textContent,[badge.textContent,getComputedStyle(name).color,getComputedStyle(badge).color,getComputedStyle(name).textDecorationLine]]
     })),row,marker)
     for(const [name,[letter,color]] of Object.entries(expected))assert.deepEqual(rows[name],[letter,color,color,letter==='D'?'line-through':'none'],title+' '+name)
+  }
+})
+
+test('GIT-08 grupos Git apresentam contagens caminhos ações e confirmação de descarte',async t=>{
+  const page=await desktop(t)
+  const [api,site]=await seedProjects(page,['Api','Site'],{'src/nota.txt':'base\n','conflito.txt':'início\n'})
+  const path=api.path, branch=git(path,'branch','--show-current')
+  git(path,'switch','-qc','outro')
+  writeFileSync(join(path,'conflito.txt'),'um\n')
+  git(path,'commit','-qam','um')
+  git(path,'switch','-q',branch)
+  writeFileSync(join(path,'conflito.txt'),'dois\n')
+  git(path,'commit','-qam','dois')
+  assert.throws(()=>git(path,'merge','outro'))
+  writeFileSync(join(path,'src/nota.txt'),'índice\n')
+  git(path,'add','src/nota.txt')
+  writeFileSync(join(path,'src/nota.txt'),'local\n')
+  writeFileSync(join(site.path,'src/nota.txt'),'site\n')
+  await showExplorer(page)
+  await tab(page,'Alterações')
+  const group=`[data-root="changes:${api.projectId}"]`, other=`[data-root="changes:${site.projectId}"]`
+  await waitFor(page,g=>document.querySelectorAll(g+' .change-group').length===3,group)
+  const counts=g=>[...document.querySelectorAll(g+' .change-group')].map(el=>[el.ariaLabel,el.querySelector('.explorer-count').textContent])
+  assert.deepEqual(await page.eval(counts,group),[['Conflitos','1'],['Staged','1'],['Alterações locais','1']])
+  await waitFor(page,g=>document.querySelectorAll(g+' .change-group').length===1,other)
+  assert.deepEqual(await page.eval(counts,other),[['Alterações locais','1']])
+  const row=group+' [aria-label="Alterações locais"]'
+  assert.equal(await page.eval(r=>document.querySelector(r+' .change-file').title,row),'src/nota.txt')
+  await click(page,row+' [aria-label="Descartar src/nota.txt"]')
+  await waitFor(page,()=>document.querySelector('dialog[open] h2')?.textContent.includes('Descartar'))
+  await click(page,'dialog .dialog-actions button:first-child')
+  assert.equal(readFileSync(join(path,'src/nota.txt'),'utf8'),'local\n')
+  await click(page,row+' [aria-label="Descartar src/nota.txt"]')
+  await click(page,'dialog button.danger')
+  await waitFor(page,r=>!document.querySelector(r),row)
+  assert.equal(readFileSync(join(path,'src/nota.txt'),'utf8'),'índice\n')
+  assert.equal(readFileSync(join(site.path,'src/nota.txt'),'utf8'),'site\n')
+  await click(page,group+' [aria-label="Unstage de tudo"]')
+  await click(page,group+' [aria-label="Stage de tudo"]')
+  await waitFor(page,g=>document.querySelector(g+' [aria-label="Staged"] .change-file')?.title==='src/nota.txt',group)
+  assert.ok(git(path,'ls-files','-u','--','conflito.txt').length>0)
+  assert.equal(git(site.path,'diff','--cached','--name-only'),'')
+})
+
+test('GIT-09 stage e unstage da renomeação operam sobre os dois caminhos',async t=>{
+  const page=await desktop(t), from='antiga/linha [1].txt', to='nova/linha final.txt'
+  const [{path}]=await seedProjects(page,['Api'],{[from]:'mover\n'})
+  mkdirSync(join(path,'nova'))
+  renameSync(join(path,from),join(path,to))
+  await showExplorer(page)
+  await tab(page,'Alterações')
+  const pair=from+' → '+to
+  for(const [title,next] of [['Alterações locais','Stage'],['Staged','Unstage'],['Alterações locais',null]]){
+    const row=`.change-group[aria-label="${title}"] .change-row`
+    await waitFor(page,(sel,pair)=>document.querySelector(sel+' .tree-dir')?.textContent===pair,row,pair)
+    assert.equal(await page.eval(s=>document.querySelector(s+' .change-letter').textContent,row),'R')
+    assert.equal(git(path,'ls-files','--',from,to),title==='Staged'?to:from)
+    if(next)await click(page,row+` button[aria-label="${next} ${to}"]`)
   }
 })
