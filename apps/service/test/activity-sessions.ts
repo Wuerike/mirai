@@ -662,3 +662,36 @@ test('posição nativa avança para o provedor que recebeu a mensagem e sobreviv
     restored.close()
   } finally {again.close()}
 })
+
+test('Codex abre, retoma e interrompe o turno pelo app-server e respeita as decisões de ferramenta',async t=>{
+  const {Codex}=await import('../src/providers/codex')
+  const {spawn}=await import('node:child_process')
+  const {resolve}=await import('node:path')
+  const open=(cwd:string)=>({cwd,child:spawn(process.execPath,[resolve('apps/service/test/fixtures/codex.mjs')],{cwd,stdio:'pipe'})})
+  const {store,chats,first,call,path}=await fixture(t,{providers:{codex:(cwd,emit,p)=>new Codex(cwd,emit,p,open)}})
+  store.sql.prepare("UPDATE chat_sessions SET provider='codex' WHERE id=?").run(first.sessionId!)
+  await call('chat.send',first,{text:'csv'})
+  async function waitFor(kind:string) {
+    for(let i=0;i<500;i++){
+      const event=store.sql.prepare('SELECT payload FROM events WHERE kind=? ORDER BY sequence DESC LIMIT 1').get(kind)
+      if(event)return JSON.parse(String(event.payload))
+      await new Promise(r=>setTimeout(r,10))
+    }
+    throw Error('Evento ausente: '+kind)
+  }
+  const card=await waitFor('chat.request')
+  assert.equal(card.tool,'Bash')
+  await call('chat.respond',first,{requestId:card.requestId,decision:'deny'})
+  assert.equal((await waitFor('turn.completed')).status,'completed')
+  assert.equal(readFileSync(join(path,'resultado.csv'),'utf8'),'nome,valor\nMirai,1\n')
+  assert.equal((await waitFor('chat.item')).text,'Mirai,1 / declined')
+  await chats.disconnectSession(first.sessionId!)
+  const session=chats.session(first), app=await chats.connect(session)
+  assert.equal(session.thread_id,'thread-codex')
+  assert.equal((await app.history(session.thread_id!))[0].id,'turn-csv')
+  await app.send(session.thread_id!,{text:'aguarde'})
+  await app.interrupt()
+  for(let i=0;i<200 && app.running;i++) await new Promise(r=>setTimeout(r,5))
+  assert.equal(app.running,false)
+  assert.equal((await waitFor('turn.completed')).status,'interrupted')
+})

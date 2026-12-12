@@ -1,0 +1,106 @@
+import {execFileSync,spawn} from 'node:child_process'
+import {isRecord,type AccessMode,type Data} from '@mirai/contracts'
+import type {ChatProvider,Content,OpenOptions,Permissions,ProviderEvent} from './provider'
+import {LineRpc,type AgentLaunch} from './rpc'
+
+export const launchCodex:AgentLaunch=cwd=>{
+  const binary=process.env.MIRAI_CODEX_PATH || 'codex'
+  if(process.platform==='win32' && !process.env.MIRAI_CODEX_PATH){
+    const linuxCwd=execFileSync('wsl.exe',['--exec','wslpath','-a','-u',cwd],{encoding:'utf8',windowsHide:true}).trim()
+    return {cwd:linuxCwd,child:spawn('wsl.exe',['--cd',linuxCwd,'--exec','sh','-lc','exec codex app-server'],{cwd,stdio:'pipe',windowsHide:true})}
+  }
+  return {cwd,child:spawn(binary,['app-server'],{cwd,stdio:'pipe',windowsHide:true})}
+}
+
+export class Codex implements ChatProvider {
+  private rpc?:LineRpc
+  private thread=''
+  private turn=''
+  private at=0
+  private sending=false
+  private model?:string
+  private tools=new Set<string>()
+  private results=new Map<string,(result:Data)=>void>()
+  constructor(private cwd:string,private emit:(event:ProviderEvent)=>void,private permissions:Permissions,private launch=launchCodex){}
+  async open(id?:string,tools:Data[]=[],instructions?:string,options:OpenOptions={}){
+    const {cwd,child}=this.launch(this.cwd)
+    const rpc=this.rpc=new LineRpc(child,'Codex',(m,p,i)=>this.receive(m,p,i),text=>this.emit({kind:'disconnected',threadId:this.thread,text}),false)
+    this.tools=new Set(tools.map(tool=>String(tool.name)))
+    await rpc.request('initialize',{clientInfo:{name:'mirai',version:'0.1.0'},capabilities:{experimentalApi:true}})
+    rpc.notify('initialized')
+    const auth=await rpc.request('account/read',{refreshToken:false})
+    if(!auth.account && auth.requiresOpenaiAuth!==false)throw Error('Codex precisa de login. Execute codex login no ambiente do agente.')
+    // Keep direct native writes sandboxed. Mirai validates the activity, checkout and current mode on each dynamic call.
+    const common={cwd,approvalPolicy:'untrusted',sandbox:'read-only',approvalsReviewer:'user',developerInstructions:instructions,
+      model:options.model,config:{'features.shell_tool':false,'features.unified_exec':false,'features.multi_agent':false,
+        'features.multi_agent_v2':false,'features.apps':false,'features.plugins':false,web_search:'disabled',mcp_servers:{}}}
+    const response=await rpc.request(id?'thread/resume':'thread/start',{...common,...id?{threadId:id}:{dynamicTools:tools,environments:[]}})
+    if(!isRecord(response.thread)||typeof response.thread.id!=='string'||(id && response.thread.id!==id))throw Error('Referência de conversa Codex inválida')
+    this.model=options.model
+    return this.thread=response.thread.id
+  }
+  private async receive(method:string,p:Data,id?:string|number):Promise<Data|void>{
+    if(p.threadId!==this.thread || !this.thread){if(id!==undefined)throw Error('Conversa Codex incorreta');return}
+    const turn=isRecord(p.turn)?p.turn:{}
+    const turnId=typeof p.turnId==='string'?p.turnId:String(turn.id??'')
+    const threadId=this.thread
+    if(method==='turn/started'){
+      this.turn=turnId;this.at=Date.now()
+      this.emit({kind:'started',threadId,turnId,at:this.at})
+    }else if(method==='turn/completed'){
+      if(this.turn===turnId)this.turn=''
+      this.emit({kind:'completed',threadId,turnId,status:turn.status==='completed'?'completed':turn.status==='interrupted'?'interrupted':'failed',
+        durationMs:Date.now()-this.at,at:Date.now(),...isRecord(turn.error)?{text:String(turn.error.message)}:{}})
+    }else if(method==='item/completed' && isRecord(p.item) && p.item.type==='agentMessage'){
+      this.emit({kind:'item',threadId,turnId,item:{kind:'text',itemId:String(p.item.id),text:String(p.item.text),streaming:false,at:Date.now()}})
+    }else if(method==='item/tool/call' && id!==undefined && turnId===this.turn && this.tools.has(String(p.tool)) && isRecord(p.arguments)){
+      const args=p.arguments
+      return new Promise(resolve=>{
+        this.results.set(String(id),resolve)
+        this.emit({kind:'tool',threadId,turnId,tool:String(p.tool),args,callId:String(p.callId),requestId:String(id)})
+      })
+    }else if(method==='item/permissions/requestApproval')return {permissions:{},scope:'turn'}
+    else if(method==='item/commandExecution/requestApproval'||method==='item/fileChange/requestApproval'){
+      if(turnId!==this.turn)return {decision:'decline'}
+      const mode=this.permissions.mode
+      const answer=await this.permissions.ask(turnId,{kind:'approval',tool:method.includes('commandExecution')?'Bash':'Edit',input:p,grantable:false})
+      // A native escalation can bypass the sandbox and the activity reservation.
+      return {decision:answer.decision==='allow' && mode==='full-access' && this.permissions.mode===mode && !this.permissions.mediated?'accept':'decline'}
+    }else if(id!==undefined)throw Error('Ferramenta Codex fora da sessão')
+  }
+  get running(){return this.sending||!!this.turn}
+  async send(thread:string,content:Content,options:{priority?:'now'}={}){
+    if(!this.rpc||thread!==this.thread)throw Error('Sessão Codex indisponível')
+    const input=[{type:'text',text:content.text,text_elements:[]},...(content.images??[]).map(i=>({type:'image',url:'data:'+i.mediaType+';base64,'+i.data}))]
+    if(this.running){
+      if(!this.turn||options.priority!=='now')throw Error('Turno Codex em andamento')
+      await this.rpc.request('turn/steer',{threadId:thread,expectedTurnId:this.turn,input})
+      return this.turn
+    }
+    this.sending=true
+    try{
+      const res=await this.rpc.request('turn/start',{threadId:thread,input,model:this.model,environments:[]})
+      if(!isRecord(res.turn)||typeof res.turn.id!=='string')throw Error('Turno Codex inválido')
+      return res.turn.id
+    }finally{this.sending=false}
+  }
+  async history(thread:string){
+    if(!this.rpc||thread!==this.thread)throw Error('Conversa Codex inválida')
+    const data=await this.rpc.request('thread/read',{threadId:thread,includeTurns:true})
+    return isRecord(data.thread)&&Array.isArray(data.thread.turns)?data.thread.turns.filter(isRecord):[]
+  }
+  async interrupt(){if(this.turn)await this.rpc?.request('turn/interrupt',{threadId:this.thread,turnId:this.turn})}
+  toolResult(id:number|string,text:string,success:boolean){
+    this.results.get(String(id))?.({contentItems:[{type:'inputText',text}],success})
+    this.results.delete(String(id))
+  }
+  setAccess(mode:AccessMode,mediated:boolean){Object.assign(this.permissions,{mode,mediated})}
+  async setModel(model?:string){this.model=model}
+  async models(){
+    const result=await this.rpc?.request('model/list',{})
+    return Array.isArray(result?.data)?result.data.filter(isRecord).map(m=>({value:String(m.model),displayName:String(m.displayName),description:String(m.description??'')})):[]
+  }
+  async commands(){return []}
+  async rewindFiles(){return {canRewind:false,error:'Codex não oferece restauração de arquivos nesta sessão'}}
+  close(){this.rpc?.close();this.turn='';for(const id of this.results.keys())this.toolResult(id,'Sessão encerrada',false)}
+}
