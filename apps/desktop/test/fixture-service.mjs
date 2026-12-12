@@ -73,7 +73,10 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
 }
 }
 process.env.MIRAI_WORKSPACE_ROOT = join(dir, 'activities')
-if (process.platform !== 'win32') {
+if (process.platform === 'win32') {
+  delete process.env.SHELL
+  process.env.PROMPT = 'MIRAI$G$S'
+} else {
   process.env.SHELL = '/bin/sh'
   process.env.PS1 = 'MIRAI> '
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { platform, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import test, { before } from 'node:test'
 import { buildFixtures, desktop, measureFrame, waitFor } from './harness.mjs'
 
@@ -45,7 +45,7 @@ test('instrumento mede o primeiro quadro do texto e do eco em três lotes de tri
   }
   await newTab(page, 'Novo terminal')
   await waitFor(page, () => document.querySelector('.xterm-rows')?.textContent.trim())
-  let line = process.platform === 'win32' ? '' : 'MIRAI> '
+  let line = 'MIRAI> '
   for (let i = 0; i < 30; i++) {
     const key = String.fromCharCode(97 + i % 26)
     line += key
@@ -105,7 +105,9 @@ test('TERM-02 digitação e colagem chegam em ordem com e sem eco', async t => {
   await waitFor(page, () => document.querySelector('.xterm-rows')?.textContent.includes('MIRAI>'))
   for (const echo of ['echo', '-echo']) {
     const file = join(page.dir, echo + '.txt')
-    const script = `stty ${echo}; printf 'READY%s\\n' '${echo}'; IFS= read -r line; printf '%s' "$line" > '${file}'; stty echo; printf 'DONE%s\\n' '${echo}'\r`
+    const script = process.platform === 'win32'
+      ? `"${process.execPath}" "${resolve('apps/desktop/test/terminal-input.cjs')}" "${file}" "${echo}"\r`
+      : `stty ${echo}; printf 'READY%s\\n' '${echo}'; IFS= read -r line; printf '%s' "$line" > '${file}'; stty echo; printf 'DONE%s\\n' '${echo}'\r`
     await page.eval(async (target, input) => {
       const send = (action, payload) => window.mirai.command({ version: 1, operationId: crypto.randomUUID(), action, target, payload })
       const { terminals } = await send('terminal.list', {})
