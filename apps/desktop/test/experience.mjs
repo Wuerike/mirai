@@ -3,6 +3,7 @@ import './shortcuts.mjs'
 import './appearance.mjs'
 import './git-explorer.mjs'
 import './locale.mjs'
+import {tabKey} from '@mirai/contracts'
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { platform, tmpdir } from 'node:os'
@@ -368,14 +369,50 @@ async function transport(page){
 
 test('SESSION-01 troca mantém aba atividade sessão e histórico após reabrir',async t=>{
   const page=await handoffPage(t)
-  const tabs=()=>document.querySelector('.workspace-tab[data-selected=true] [role=tab]').textContent
-  const original=await page.eval(tabs)
-  await confirm(page,'codex','instrução revisada')
-  await page.reload()
-  await waitFor(page,()=>document.querySelector('[aria-label="Trocar agente"]')?.value==='codex')
-  assert.equal(await page.eval(tabs),original)
-  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.assistant-author')].map(el=>el.dataset.provider)),['claude','codex'])
-  assert.deepEqual((await transport(page)).filter(r=>r.agent==='codex'&&r.action==='send').map(r=>r.text),['instrução revisada'])
+  await newTab(page,'Nova sessão')
+  await waitFor(page,()=>document.querySelector('.workspace-tab[data-selected=true] [role=tab]')?.textContent==='Sessão 2')
+  await message(page,'AUTOR origem 731')
+  await waitFor(page,()=>document.querySelector('.md-block')?.textContent==='Resposta de origem 731')
+  await page.eval(async scope=>{
+    const call=(action,target,payload={})=>window.mirai.command({version:1,operationId:crypto.randomUUID(),action,target,payload})
+    const {tabs}=await call('tabs.read',scope)
+    for(const tab of tabs)await call('session.rename',tab.target,{title:'Caderno'})
+  },page.scope)
+  await waitFor(page,()=>[...document.querySelectorAll('.workspace-tab [role=tab]')].filter(e=>e.textContent==='Caderno').length===2)
+  async function selected(){
+    return page.eval(async scope=>{
+      const call=(action,target)=>window.mirai.command({version:1,operationId:crypto.randomUUID(),action,target,payload:{}})
+      const {target}=await call('navigation.read',scope)
+      const {tabs,selected}=await call('tabs.read',target)
+      const index=[...document.querySelectorAll('.workspace-tab [role=tab]')].findIndex(t=>t.getAttribute('aria-selected')==='true')
+      return {target,selected,index,tab:tabs[index]}
+    },page.scope)
+  }
+  const history=()=>page.eval(()=>[...document.querySelectorAll('.timeline-row')].flatMap(row=>{
+    const user=row.querySelector('.user-bubble'),agent=row.querySelector('.assistant-author')
+    if(user)return [['user',user.textContent]]
+    return agent?[[agent.dataset.provider,row.querySelector('.md-block').textContent]]:[]
+  }))
+  const original=await selected()
+  assert.equal(original.target.workspaceId,page.scope.workspaceId)
+  assert.equal(original.index,1)
+  assert.equal(original.tab.target.workspaceId,page.scope.workspaceId)
+  assert.ok(original.tab.target.sessionId && original.tab.target.conversationId)
+  assert.equal(original.selected,tabKey(original.tab))
+  const first=[['user','AUTOR origem 731'],['claude','Resposta de origem 731']]
+  assert.deepEqual(await history(),first)
+  await confirm(page,'codex','instrução revisada 904')
+  const expected=[...first,['user','instrução revisada 904'],['codex','Recebi instrução revisada 904']]
+  async function check(){
+    await waitFor(page,()=>document.querySelector('[aria-label="Trocar agente"]')?.value==='codex' &&
+      [...document.querySelectorAll('.md-block')].some(el=>el.textContent==='Recebi instrução revisada 904'))
+    assert.deepEqual(await selected(),original)
+    assert.deepEqual(await history(),expected)
+  }
+  await check()
+  await page.restart()
+  await check()
+  assert.deepEqual((await transport(page)).filter(r=>r.agent==='codex'&&r.action==='send').map(r=>r.text),['instrução revisada 904'])
 })
 test('SESSION-02 prévia editável mostra origem destino objetivo decisões arquivos resultados e pendências',async t=>{
   const page=await handoffPage(t)
