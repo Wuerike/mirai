@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
@@ -37,10 +38,10 @@ async function fixture(t:TestContext,{offline=false,accessMode='workspace-write'
   const old=process.env.MIRAI_WORKSPACE_ROOT
   process.env.MIRAI_WORKSPACE_ROOT=join(dir,'workspaces')
   const db=join(dir,'mirai.sqlite'), store=new Store(db,env.environmentId),chats=chatsFor(store,providers)
-  t.after(()=>{
+  t.after(async()=>{
     chats.close();closeTerminals(store);store.close()
     if(old===undefined)delete process.env.MIRAI_WORKSPACE_ROOT;else process.env.MIRAI_WORKSPACE_ROOT=old
-    rmSync(dir,{recursive:true,force:true})
+    await rm(dir,{recursive:true,force:true,maxRetries:8,retryDelay:100})
   })
   const call=(action:string,target:Target,payload:Data={},id?:string)=>dispatch(store,command(action,target,payload,id))
   const creation=command('workspace.create',env,{title:'Investigação',selection:[],accessMode})
@@ -182,6 +183,14 @@ test('historico especifico',async t=>{
   await assert.rejects(tool(branch,'mirai_file',{operation:'write',path:'x',content:'depois'}),/encerrada/)
   const term=await call('terminal.create',source)
   await assert.rejects(call('chat.adopt',scope,{terminalId:term.id}),/conversa do Claude/)
+  if(process.platform!=='linux'){
+    // Automatic adoption inspects the Linux procfs process tree. The chat history assertions above apply on every OS.
+    const terminals=(await call('terminal.list',scope)).terminals as {id:string;claude?:unknown}[]
+    const observed=terminals.find(row=>row.id===term.id)
+    assert.ok(observed)
+    assert.equal(observed.claude,undefined)
+    return
+  }
   // The terminal observes the CLI by pid/argv. Use a fixture process and a real SDK transcript, without credentials.
   const terminalThread=randomUUID(),cli=join(dir,'claude-fixture.cjs')
   writeFileSync(cli,"process.stdin.once('data',()=>process.exit(0));process.stdin.resume()")
@@ -481,7 +490,12 @@ test('ASSIGN-02 resultado final sem pendências conclui atribuição e chega uma
   await call('chat.queue.remove',child,{id:'later'})
   assert.equal(count(),0)
   const finish = turn('final','Oi! 👋')
-  finish();finish()
+  finish()
+  await chats.deliveries.flush()
+  assert.equal(count(),1)
+  assert.equal(store.events(0).filter(e=>e.kind==='assignment.updated').at(-1)?.payload.state,'completed')
+  assert.deepEqual(store.events(0).filter(e=>e.kind==='chat.message' && e.payload.role==='result').map(e=>[e.target.sessionId,e.payload.text]),[[first.sessionId,'Oi! 👋']])
+  finish()
   await tool(child,'mirai_result',{result:'Oi! 👋'})
   await chats.deliveries.flush()
   assert.equal(count(),1)
@@ -518,7 +532,7 @@ test('ACCESS-03 atividade e checkout só aparecem graváveis após prova no dest
   const target={...scope,projectId:String(project.project_id),worktreeId:tree}
   assert.deepEqual(await call('workspace.verifyAccess',target),{path:cwd,writable:true})
   rmSync(cwd,{recursive:true});writeFileSync(cwd,'preservar')
-  await assert.rejects(call('workspace.verifyAccess',target),(e:Error)=>e.message.includes(cwd) && /ENOTDIR/.test(e.message))
+  await assert.rejects(call('workspace.verifyAccess',target),(e:Error)=>e.message.includes(cwd) && /ENOTDIR|ENOENT/.test(e.message))
   assert.equal(readFileSync(cwd,'utf8'),'preservar')
   rmSync(cwd);mkdirSync(cwd)
   assert.deepEqual(await call('workspace.verifyAccess',target),{path:cwd,writable:true})

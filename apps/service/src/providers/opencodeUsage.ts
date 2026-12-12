@@ -2,7 +2,7 @@ import { appError } from "@mirai/contracts"
 import {execFile} from 'node:child_process'
 import {access,readFile} from 'node:fs/promises'
 import {homedir} from 'node:os'
-import {delimiter,join} from 'node:path'
+import {delimiter,join,posix} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
 import {promisify} from 'node:util'
 import {isRecord} from '@mirai/contracts'
@@ -18,7 +18,7 @@ export function openCodeCredential(auth:unknown,environmentKey:string|undefined)
 
 export async function windowsProfileCommand(paths=(process.env.PATH??'').split(delimiter),exists=(path:string)=>access(path).then(()=>true,()=>false)){
   for(const dir of paths){
-    const exe=join(dir,'powershell.exe')
+    const exe=posix.join(dir,'powershell.exe')
     if(await exists(exe))return {program:'/init',prefix:[exe,'powershell.exe']}
   }
   throw appError('windowsPowershellUnavailable')
