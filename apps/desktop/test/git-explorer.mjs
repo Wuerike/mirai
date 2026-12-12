@@ -77,13 +77,21 @@ async function deletedTree(t,staged=false){
   return {page,path}
 }
 test('GIT-01 excluído permanece na árvore com ancestrais vermelho tachado e D',async t=>{
-  const {page}=await deletedTree(t)
-  const decoration=await page.eval(()=>{
-    const row=document.querySelector('.tree-row.git-D')
-    const name=row.querySelector('.tree-name'),marker=row.querySelector('.tree-git')
-    return [row.getAttribute('aria-level'),marker.textContent,getComputedStyle(name).textDecorationLine,getComputedStyle(name).color,getComputedStyle(marker).color]
-  })
-  assert.deepEqual(decoration,['3','D','line-through','oklch(0.74 0.14 25)','oklch(0.74 0.14 25)'])
+  for(const staged of [false,true]){
+    const {page}=await deletedTree(t,staged)
+    const actual=await page.eval(()=>{
+      const row=document.querySelector('.tree-row.git-D')
+      const name=row.querySelector('.tree-name'),marker=row.querySelector('.tree-git')
+      const names=['pasta antiga','interna','nota velha.txt']
+      const path=[...document.querySelectorAll('.tree-row')].map(item=>[
+        item.getAttribute('aria-level'),item.querySelector('.tree-name')?.textContent
+      ]).filter(([,text])=>names.includes(text))
+      return {path,marker:marker.textContent,strike:getComputedStyle(name).textDecorationLine,
+        nameColor:getComputedStyle(name).color,markerColor:getComputedStyle(marker).color}
+    })
+    assert.deepEqual(actual,{path:[['1','pasta antiga'],['2','interna'],['3','nota velha.txt']],marker:'D',
+      strike:'line-through',nameColor:'oklch(0.74 0.14 25)',markerColor:'oklch(0.74 0.14 25)'})
+  }
 })
 test('GIT-02 seleção de excluído abre o diff da exclusão',async t=>{
   for(const staged of [false,true]){
