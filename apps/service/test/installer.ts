@@ -17,7 +17,7 @@ function installerFixture(t:import('node:test').TestContext) {
   mkdirSync(data);chmodSync(data,0o777)
   copyFileSync(process.execPath,join(dir,'node'))
   copyFileSync('apps/service/test/fixtures/probe-trace.cjs',join(dir,'observe.cjs'))
-  writeFileSync(join(runtime,'node'),`#!/bin/sh\nMIRAI_TEST_PROBE_TRACE="${data}/trace" exec "${dir}/node" --require "${dir}/observe.cjs" "$@"\n`,{mode:0o755})
+  writeFileSync(join(runtime,'node'),`#!/bin/sh\ncd "${dir}" || exit 1\nMIRAI_TEST_PROBE_TRACE="${data}/trace" exec "${dir}/node" --require "${dir}/observe.cjs" "$@"\n`,{mode:0o755})
   writeFileSync(join(product,'chrome-sandbox'),'')
   buildSync({entryPoints:['apps/service/src/workspaces/prepare-root.ts'],outfile:join(resources,'service/prepare-root.cjs'),bundle:true,platform:'node'})
   execFileSync('sh',['apps/desktop/packaging/installers/linux.sh',product,dir,'0.0.1'])
