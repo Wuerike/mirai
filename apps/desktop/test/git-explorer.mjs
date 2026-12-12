@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { desktop, waitFor } from './harness.mjs'
@@ -56,4 +56,48 @@ test('ORDER-01 reordenação persiste nas três listas da atividade mantendo a r
     await tab(page,title)
     await waitFor(page,expected=>JSON.stringify([...document.querySelectorAll('.tree-head-name')].map(el=>el.textContent))===JSON.stringify(expected),expected)
   }
+})
+
+async function treeClick(page,name){
+  await waitFor(page,name=>[...document.querySelectorAll('.tree-row .tree-name')].some(el=>el.textContent===name),name)
+  await page.eval(name=>[...document.querySelectorAll('.tree-row .tree-name')].find(el=>el.textContent===name).click(),name)
+}
+const deletedFile='pasta antiga/interna/nota velha.txt'
+async function deletedTree(t,staged=false){
+  const page=await desktop(t)
+  const [{path}]=await seedProjects(page,['Api'],{[deletedFile]:'conteúdo removido\n'})
+  rmSync(join(path,'pasta antiga'),{recursive:true})
+  if(staged)git(path,'add','-u')
+  await showExplorer(page)
+  await tab(page,'Arquivos')
+  await treeClick(page,'pasta antiga')
+  await treeClick(page,'interna')
+  await waitFor(page,()=>document.querySelector('.tree-row.git-D .tree-name')?.textContent==='nota velha.txt')
+  return {page,path}
+}
+test('GIT-01 excluído permanece na árvore com ancestrais vermelho tachado e D',async t=>{
+  const {page}=await deletedTree(t)
+  const decoration=await page.eval(()=>{
+    const row=document.querySelector('.tree-row.git-D')
+    const name=row.querySelector('.tree-name'),marker=row.querySelector('.tree-git')
+    return [row.getAttribute('aria-level'),marker.textContent,getComputedStyle(name).textDecorationLine,getComputedStyle(name).color,getComputedStyle(marker).color]
+  })
+  assert.deepEqual(decoration,['3','D','line-through','oklch(0.74 0.14 25)','oklch(0.74 0.14 25)'])
+})
+test('GIT-02 seleção de excluído abre o diff da exclusão',async t=>{
+  for(const staged of [false,true]){
+    const {page}=await deletedTree(t,staged)
+    await treeClick(page,'nota velha.txt')
+    await waitFor(page,()=>document.querySelector('.diff-view .removed')?.textContent==='-conteúdo removido')
+    assert.equal(await page.eval(()=>document.querySelector('.diff-view h2').textContent),deletedFile+' · '+(staged?'staged':'não staged'))
+  }
+})
+test('GIT-03 restauração e commit reconciliam a árvore de arquivos',async t=>{
+  const {page,path}=await deletedTree(t)
+  git(path,'restore','--',deletedFile)
+  await waitFor(page,()=>[...document.querySelectorAll('.tree-row')].some(el=>el.querySelector('.tree-name')?.textContent==='nota velha.txt'&&!el.querySelector('.tree-git')))
+  git(path,'rm','-q',deletedFile)
+  await waitFor(page,()=>document.querySelector('.tree-row.git-D .tree-name')?.textContent==='nota velha.txt')
+  git(path,'commit','-qm','remover nota')
+  await waitFor(page,()=>![...document.querySelectorAll('.tree-row .tree-name')].some(el=>['pasta antiga','interna','nota velha.txt'].includes(el.textContent)))
 })

@@ -9,7 +9,7 @@ import { errorText } from '../ui/useAction'
 import { clipboard, systemFiles, useClip } from './clipboard'
 import { createdFile, createdFolder, duplicated, moved as movedOp, pasted, renamed } from './operations'
 import { gitLetterNames, pathsType, menuItems, menuKeys, menuLabels, pasteSource, UndoStack, type decorations, type MenuItem } from './rules'
-import { ancestors, baseName, clipboardPaths, fileKind, joinPath, parentPath, projectRows, searchFiles, selectRows, treeKey, typeahead, type Cache, type Input, type Row } from './tree'
+import { ancestors, baseName, clipboardPaths, fileKind, joinPath, parentPath, projectRows, searchFiles, selectRows, treeKey, typeahead, withDeletedPaths, type Cache, type Input, type Row } from './tree'
 
 /** What the panel asks of each root: its toolbar actions, and the focus when the arrows cross from one root to the next. */
 export interface TreeControls {
@@ -75,16 +75,23 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
       const message = errorText(err)
       // A folder that disappeared just closes; any other failure shows in its place.
       if (dir && /ENOENT/.test(message)) {
+        if (project) {
+          setCache(c => ({...c,[dir]:{entries:[]}}))
+          return
+        }
         setCache(c => { const next = { ...c }; delete next[dir]; return next })
         latest.current.setExpanded(latest.current.expanded.filter(p => !isInside(p, dir)))
       } else setCache(c => ({ ...c, [dir]: { error: message } }))
     } finally { loading.current.delete(dir) }
-  }, [call])
+  }, [call, project])
 
   useEffect(() => { setCache({}); setRoot(''); void load('') }, [load])
-  useEffect(() => { for (const dir of expanded) if (!cache[dir]) void load(dir) }, [expanded, cache, load])
+  useEffect(() => { for (const dir of expanded) if (!cache[dir] && cache[parentPath(dir)]?.entries?.some(e=>e.directory && e.name===baseName(dir))) void load(dir) }, [expanded, cache, load])
 
   const refresh = useCallback(() => { void load(''); for (const dir of latest.current.expanded) void load(dir) }, [load])
+  const deletionKey = JSON.stringify([...(decor?.deleted.keys() ?? [])])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a changed deletion set can restore or remove whole directories.
+  useEffect(() => { refresh() }, [deletionKey, refresh])
   const reload = useCallback((dirs: string[]) => { for (const dir of new Set(dirs)) if (dir === '' || latest.current.cache[dir]) void load(dir) }, [load])
 
   // The disk watch (AD-005): the shown folders are watched, and the ones that changed are read again. A closed root watches only its top.
@@ -114,7 +121,8 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
   const [menu, setMenu] = useState<{ x: number; y: number; row?: Extract<Row, { kind: 'entry' }> }>()
   const [trash, setTrash] = useState<{ paths: string[]; unsaved: string[]; busy?: boolean; error?: string }>()
   const [drop, setDrop] = useState<string>()
-  const rows = useMemo(() => projectRows(cache, expandedSet, input), [cache, expandedSet, input])
+  const visible = useMemo(() => withDeletedPaths(cache, decor?.deleted.keys() ?? []), [cache, decor])
+  const rows = useMemo(() => projectRows(visible, expandedSet, input), [visible, expandedSet, input])
   const index = rows.findIndex(r => r.path === focus)
   const searching = !!query.trim()
   const shown = !collapsed && !searching
@@ -146,7 +154,11 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
   const expand = (path: string) => { if (!expandedSet.has(path)) setExpanded([...expanded, path]) }
   const collapse = (path: string) => setExpanded(expanded.filter(p => !isInside(p, path)))
   const toggle = (path: string) => expandedSet.has(path) ? collapse(path) : expand(path)
-  const openFile = (path: string) => host.open({ kind: 'file', target, path })
+  const openFile = (path: string) => {
+    const staged = decor?.deleted.get(path)
+    host.open(staged === undefined ? { kind:'file', target, path } :
+      { kind:'diff', target, name:head.title, path:root, file:path, staged })
+  }
 
   // The file of the active tab: its folders open, its row is selected and scrolled into view once per change.
   const revealed = useRef<string>(undefined)
@@ -464,7 +476,7 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
   const results = useMemo(() => list ? searchFiles(list.files, query) : [], [list, query])
 
   const items = virtualizer.getVirtualItems()
-  const rootRead = cache['']
+  const rootRead = visible['']
   const nothing = !!rootRead?.entries && !rootRead.entries.length && !input
   return <section className={`tree-root${current ? ' current' : ''}${collapsed ? ' closed' : ''}${nothing ? ' empty' : ''}`} aria-labelledby={headId}
     onFocus={() => { if (!current) onActivate() }}>

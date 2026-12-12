@@ -148,13 +148,17 @@ export const gitLetterNames: Record<string, string> = { M: 'Modificado', A: 'Nov
 /** The letter each changed file shows in the tree, and the folders holding one. */
 export function decorations(status: Pick<Status, 'staged' | 'changes' | 'conflicts'> | undefined) {
   const files = new Map<string, string>(), folders = new Set<string>()
-  if (!status) return { files, folders }
+  const deleted = new Map<string, boolean>()
+  if (!status) return { files, folders, deleted }
+  for (const [list, staged] of [[status.staged,true], [status.changes,false]] as const) {
+    for (const change of list) if (change.letter==='D') deleted.set(change.path,staged)
+  }
   for (const change of [...status.staged, ...status.changes, ...status.conflicts]) {
-    if (!files.has(change.path) || change.letter === 'C') files.set(change.path, change.letter)
+    if (!files.has(change.path) || change.letter === 'C' || change.letter === 'D') files.set(change.path, change.letter)
     const parts = change.path.split('/')
     for (let i = 1; i < parts.length; i++) folders.add(parts.slice(0, i).join('/'))
   }
-  return { files, folders }
+  return { files, folders, deleted }
 }
 
 /* ---------- Checks ---------- */

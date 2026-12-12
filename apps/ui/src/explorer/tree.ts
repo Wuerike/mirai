@@ -23,6 +23,22 @@ export const joinPath = (folder: string, name: string) => folder ? `${folder}/${
 export const parentPath = (path: string) => path.split('/').slice(0, -1).join('/')
 export const baseName = (path: string) => path.split('/').at(-1) ?? ''
 
+/** Recreate missing directory entries from Git without adding them to the disk cache. */
+export function withDeletedPaths(cache: Cache, paths: Iterable<string>): Cache {
+  const merged = { ...cache }
+  for (const path of paths) {
+    let folder = ''
+    const parts = path.split('/')
+    for (const [index, name] of parts.entries()) {
+      const entries = merged[folder]?.entries ?? []
+      if (!entries.some(entry => entry.name === name))
+        merged[folder] = { entries: [...entries, { name, directory: index < parts.length - 1 }] }
+      folder = joinPath(folder, name)
+    }
+  }
+  return merged
+}
+
 /** The rows a person sees: each folder's children only while it is expanded, depth by depth, with the name field where it goes. */
 export function projectRows(cache: Cache, expanded: ReadonlySet<string>, input?: Input, root = ''): Row[] {
   const rows: Row[] = []
