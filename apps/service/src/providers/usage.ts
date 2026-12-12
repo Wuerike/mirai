@@ -8,6 +8,7 @@ export interface UsageReading {
   windows:UsageWindow[]
   balances:UsageBalance[]
   retryAt?:number
+  unconfirmed?:boolean
 }
 export type UsageReader = () => Promise<UsageReading | null>
 

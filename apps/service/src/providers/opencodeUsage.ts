@@ -1,0 +1,82 @@
+import {execFile} from 'node:child_process'
+import {access,readFile} from 'node:fs/promises'
+import {homedir} from 'node:os'
+import {join} from 'node:path'
+import {DatabaseSync} from 'node:sqlite'
+import {promisify} from 'node:util'
+import {isRecord} from '@mirai/contracts'
+import {openCodeProgram} from './opencode'
+import {accountKey,failed,reading,windowUsage,type UsageReading,type UsageBalance} from './usage'
+
+interface Credential {key:string; explicitGo:boolean; org?:string}
+export function openCodeCredential(auth:unknown,environmentKey:string|undefined):Credential|null {
+  const go=isRecord(auth)?auth['opencode-go']:null
+  if(isRecord(go)&&go.type==='api'&&typeof go.key==='string'&&go.key.trim())return {key:go.key.trim(),explicitGo:true}
+  return environmentKey?.trim()?{key:environmentKey.trim(),explicitGo:false}:null
+}
+
+async function configuredCredential():Promise<Credential|null>{
+  let dataHome=process.env.XDG_DATA_HOME||join(homedir(),'.local','share')
+  let inline=process.env.OPENCODE_AUTH_CONTENT,key=process.env.OPENCODE_API_KEY
+  if(openCodeProgram().fromWindows){
+    // Ask the same Windows profile that launches ACP; WSL's HOME and OAuth stores belong to a different agent.
+    const script=`$d=$env:XDG_DATA_HOME; if(!$d){$d=Join-Path $env:USERPROFILE '.local/share'}
+[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+@{data=$d;inline=$env:OPENCODE_AUTH_CONTENT;key=$env:OPENCODE_API_KEY}|ConvertTo-Json -Compress`
+    const exec=promisify(execFile)
+    const out=await exec('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{timeout:6000,windowsHide:true})
+    const win=JSON.parse(out.stdout)
+    dataHome=(await exec('wslpath',['-u',win.data],{timeout:3000})).stdout.trim()
+    inline=win.inline;key=win.key
+  }
+  const directory=join(dataHome,'opencode')
+  const content=inline || await readFile(join(directory,'auth.json'),'utf8').catch(()=> '{}')
+  const active=openCodeCredential(JSON.parse(content),key)
+  if(active || inline)return active
+  // 1.x keeps the active Console organization separately from /connect API keys.
+  const path=join(directory,'opencode.db')
+  if(!await access(path).then(()=>true,()=>false))return null
+  const db=new DatabaseSync(path,{readOnly:true})
+  try{
+    const row=db.prepare('SELECT a.url,a.access_token,a.token_expiry,s.active_org_id FROM account_state s JOIN account a ON a.id=s.active_account_id LIMIT 1').get()
+    if(!row || typeof row.url!=='string'||typeof row.access_token!=='string'||typeof row.active_org_id!=='string'||!row.active_org_id)return null
+    if(new URL(row.url).origin!=='https://opencode.ai')return null
+    return {key:row.access_token,org:row.active_org_id,explicitGo:false}
+  }catch{return null}finally{db.close()}
+}
+
+export async function readOpenCodeUsage(source:()=>Promise<Credential|null>=configuredCredential,request:typeof fetch=fetch):Promise<UsageReading|null>{
+  const c=await source()
+  if(!c)return null
+  const account=accountKey(c.key,c.org??'')
+  const headers={Authorization:'Bearer '+c.key,Accept:'application/json'}
+  const get=(path:string,scope:Record<string,string>)=>request('https://opencode.ai'+path,{headers:{...headers,...scope},redirect:'error',signal:AbortSignal.timeout(9000)})
+  const billing=c.org?get('/console/api/billing/status',{'x-org-id':c.org}).then(async(res):Promise<UsageBalance[]>=>{
+    if(!res.ok)return []
+    const data=await res.json()
+    if(!isRecord(data)||data.billingMode!=='prepaid'||data.mode!=='pay-as-you-go'||typeof data.balanceMicroCents!=='string'||! /^-?\d+$/.test(data.balanceMicroCents))return []
+    const n=Number(data.balanceMicroCents)
+    return Number.isSafeInteger(n)?[{label:'Zen',unit:'USD',value:n/1e8}]:[]
+  }).catch(()=>[]):Promise.resolve([])
+  const res=await get('/zen/go/v1/usage',c.org?{'x-opencode-org-id':c.org}:{}).catch(()=>null)
+  const balances=await billing
+  const data:unknown=await res?.json().catch(()=>null)
+  if(!res?.ok){
+    if(balances.length)return reading(account,[],balances)
+    if(res?.status===401 || res?.status===403 && (c.org||isRecord(data)&&isRecord(data.error)&&data.error.type==='EntitlementError'))return null
+    const result=failed(account)
+    result.unconfirmed=!c.explicitGo
+    const retry=res?.headers.get('retry-after')
+    if(retry){
+      const when=/^\d+$/.test(retry)?Date.now()+Number(retry)*1000:Date.parse(retry)
+      if(Number.isFinite(when))result.retryAt=when
+    }
+    return result
+  }
+  const usage=isRecord(data)&&isRecord(data.usage)?data.usage:{}
+  const windows=Object.entries({rolling:'5h',weekly:'7d',monthly:'1mo'}).flatMap(([key,label])=>{
+    const row=usage[key]
+    return isRecord(row)?windowUsage(label,row.percent,row.resetsAt):[]
+  })
+  return reading(account,windows,balances)
+}

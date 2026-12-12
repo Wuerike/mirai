@@ -8,10 +8,14 @@ import {LineRpc,type AgentLaunch} from './rpc'
 import {sessionMcp} from './mcp'
 
 export const openCodeVersion='1.19.6'
-export function launchOpenCode(cwd:string){
+export function openCodeProgram(){
   const paths=(process.env.PATH??'').split(delimiter)
   const binary=process.env.MIRAI_OPENCODE_PATH||paths.flatMap(dir=>[join(dir,'node_modules/opencode-ai/bin/opencode.exe'),join(dir,process.platform==='win32'?'opencode.exe':'opencode')]).find(existsSync)||'opencode'
   const fromWindows=process.platform==='linux'&&!!process.env.WSL_DISTRO_NAME&&binary.endsWith('.exe')
+  return {binary,fromWindows}
+}
+export function launchOpenCode(cwd:string){
+  const {binary,fromWindows}=openCodeProgram()
   const program=fromWindows?'/init':binary, prefix=fromWindows?[binary,basename(binary)]:[]
   const config=JSON.stringify({autoupdate:false,permission:{'*':'ask','mirai_mirai_*':'allow'}})
   const env={...process.env,OPENCODE_CONFIG_CONTENT:config,OPENCODE_DISABLE_AUTOUPDATE:'true',

@@ -56,3 +56,32 @@ test('Codex lê a conta e as cotas pelo mesmo app-server, separando janelas, cr�
   assert.equal(swapped?.status,'mismatch')
   assert.deepEqual(swapped?.windows,[])
 })
+
+import {readOpenCodeUsage,openCodeCredential} from '../src/providers/opencodeUsage'
+
+test('OpenCode consulta Go com a credencial configurada e separa saldo Zen, zero, falha e ausência', async()=>{
+  const key='only-for-this-fixture'
+  const source=async()=>({key,explicitGo:true,org:'org-fixture'})
+  const read=(goStatus:number,go:unknown,billing:unknown)=>readOpenCodeUsage(source,async(url,options)=>{
+    assert.equal(new Headers(options?.headers).get('authorization'),'Bearer '+key)
+    const path=new URL(String(url)).pathname
+    if(path==='/console/api/billing/status') {
+      assert.equal(new Headers(options?.headers).get('x-org-id'),'org-fixture')
+      return Response.json(billing)
+    }
+    assert.equal(path,'/zen/go/v1/usage')
+    return Response.json(go,{status:goStatus})
+  })
+  const go=await read(200,{usage:{rolling:{percent:25},weekly:{percent:0,resetsAt:'2031-01-02T00:00:00Z'},monthly:{percent:88}}},null)
+  assert.deepEqual(go?.windows,[{label:'5h',percent:25},{label:'7d',percent:0,resetsAt:Date.UTC(2031,0,2)},{label:'1mo',percent:88}])
+  const balance=await read(403,{error:{type:'EntitlementError'}},{billingMode:'prepaid',mode:'pay-as-you-go',balanceMicroCents:'0'})
+  assert.deepEqual(balance?.balances,[{label:'Zen',unit:'USD',value:0}])
+  assert.deepEqual(balance?.windows,[])
+  assert.equal(await read(403,{error:{type:'EntitlementError'}},{}),null)
+  assert.equal((await read(200,{usage:{}},{}))?.status,'unavailable')
+  assert.equal((await read(503,{},{}))?.status,'failed')
+  assert.equal(JSON.stringify(go).includes(key),false)
+  assert.equal(await readOpenCodeUsage(async()=>null,async()=>{throw Error('must not connect')}),null)
+  assert.deepEqual(openCodeCredential({'opencode-go':{type:'api',key}},'different'),{key,explicitGo:true})
+  assert.equal(openCodeCredential({other:{type:'api',key}},undefined),null)
+})
