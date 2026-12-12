@@ -132,3 +132,74 @@ test('TERM-02 digitação e colagem chegam em ordem com e sem eco', async t => {
     }
   }
 })
+
+const suggestion = '[aria-label="Sugestão de título"]'
+async function titlePage(t, prompt = 'Organizar notas da reunião') {
+  const page = await desktop(t)
+  await waitFor(page, () => document.querySelector('#chat-message'))
+  await message(page, prompt)
+  await waitFor(page, selector => document.querySelector(selector), suggestion)
+  return page
+}
+async function decideTitle(page, action) {
+  await page.eval((selector, action) => [...document.querySelectorAll(selector + ' button')].find(b => b.textContent === action).click(), suggestion, action)
+}
+async function verifyTitle(page, expected) {
+  await waitFor(page, expected => document.querySelector('.workspace-tab[data-selected=true] [role=tab]')?.textContent === expected &&
+    [...document.querySelectorAll('.session-row')].some(row => row.textContent.includes(expected)), expected)
+}
+
+test('TITLE-01 primeiro prompt gera uma única sugestão contextual com três ações', async t => {
+  const page = await titlePage(t)
+  assert.equal(await page.eval(selector => document.querySelector(selector + ' strong').textContent, suggestion), 'Organizar notas da reunião')
+  assert.deepEqual(await page.eval(selector => [...document.querySelectorAll(selector + ' button')].map(el => el.textContent), suggestion), ['Aceitar', 'Editar', 'Dispensar'])
+  await message(page, 'segunda mensagem')
+  await waitFor(page, () => document.querySelectorAll('.user-message:not([data-pending])').length === 2)
+  assert.deepEqual(await page.eval(selector => [...document.querySelectorAll(selector + ' strong')].map(el=>el.textContent), suggestion), ['Organizar notas da reunião'])
+})
+
+test('TITLE-02 aceitar ou editar título atualiza aba e lateral após reabertura', async t => {
+  const page = await titlePage(t)
+  await decideTitle(page, 'Aceitar')
+  await verifyTitle(page, 'Organizar notas da reunião')
+  await page.reload()
+  await verifyTitle(page, 'Organizar notas da reunião')
+  await newTab(page, 'Nova sessão')
+  await waitFor(page, () => document.querySelector('.workspace-tab[data-selected=true] [role=tab]')?.textContent === 'Sessão 2')
+  await message(page, 'Escrever testes')
+  await waitFor(page, selector => document.querySelector(selector), suggestion)
+  await decideTitle(page, 'Editar')
+  await page.eval(selector => document.querySelector(selector+' input').select(), suggestion)
+  await page.type('Testes do serviço')
+  await decideTitle(page, 'Salvar')
+  await verifyTitle(page, 'Testes do serviço')
+  await page.reload()
+  await verifyTitle(page, 'Testes do serviço')
+})
+
+test('TITLE-03 dispensar título mantém o nome e encerra a sugestão', async t => {
+  const page = await titlePage(t)
+  await decideTitle(page, 'Dispensar')
+  await waitFor(page, selector => !document.querySelector(selector), suggestion)
+  await page.reload()
+  await verifyTitle(page, 'Sessão 1')
+  await message(page, 'novo assunto')
+  await waitFor(page, () => document.querySelectorAll('.user-message:not([data-pending])').length === 2)
+  assert.equal(await page.eval(selector => !!document.querySelector(selector), suggestion), false)
+})
+
+test('TITLE-04 sugestão atrasada preserva título manual', async t => {
+  const page = await desktop(t)
+  await waitFor(page, () => document.querySelector('#chat-message'))
+  await page.sends({delay:800})
+  await message(page, 'Possível sugestão atrasada')
+  await page.eval(async scope => {
+    const call = (action,target,payload={}) => window.mirai.command({version:1,operationId:crypto.randomUUID(),action,target,payload})
+    const {tabs} = await call('tabs.read',scope)
+    await call('session.rename',tabs[0].target,{title:'Escolhido manualmente'})
+  }, page.scope)
+  await waitFor(page, () => document.querySelector('.user-message:not([data-pending])'))
+  await page.reload()
+  await verifyTitle(page, 'Escolhido manualmente')
+  assert.equal(await page.eval(selector => !!document.querySelector(selector), suggestion), false)
+})

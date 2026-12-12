@@ -1,5 +1,5 @@
 import { command, type Target } from '@mirai/contracts'
-import { useContext, useRef, type ReactNode } from 'react'
+import { useContext, useRef, useState, type ReactNode } from 'react'
 import { ActivityItemRow } from '../ActivityItemRow'
 import type { Session } from '../navigation'
 import { SessionDefaultsContext } from './defaults'
@@ -37,4 +37,28 @@ export function ResumeSession({sessions,open,close}:{sessions:Session[];open:(ta
     {error && <p role="alert">{error}</p>}
     <div className="dialog-actions"><button type="button" disabled={busy} onClick={close}>Cancelar</button></div>
   </Dialog>
+}
+
+
+export function TitleSuggestion({session, connected}: {session:Session; connected:boolean}) {
+  const suggestion = session.titleSuggestion
+  const [editing, setEditing] = useState(false)
+  const [title, setTitle] = useState(suggestion ?? '')
+  const {busy, error, run} = useAction()
+  const decide = (decision: 'accept' | 'edit' | 'dismiss') => run(() =>
+    window.mirai!.command(command('session.decideTitle', session.target, {suggestion, decision, title})))
+  return <section className="notice chat-notice" aria-label="Sugestão de título">
+    {editing ? <form className="dialog-actions" onSubmit={e => { e.preventDefault(); void decide('edit') }}>
+      <label>Nome da sessão <input value={title} onChange={e=>setTitle(e.target.value)} required /></label>
+      <button type="submit" disabled={busy || !connected || !title.trim()}>Salvar</button>
+      <button type="button" onClick={()=>setEditing(false)}>Cancelar</button>
+    </form> : <>
+      <p>Título sugerido: <strong>{suggestion}</strong></p>
+      <div className="dialog-actions">
+        <button type="button" disabled={!connected || busy} onClick={()=>void decide('accept')}>Aceitar</button>
+        <button type="button" disabled={!connected || busy} onClick={()=>setEditing(true)}>Editar</button>
+        <button type="button" disabled={!connected || busy} onClick={()=>void decide('dismiss')}>Dispensar</button>
+      </div></>}
+    {error && <p role="alert">{error}</p>}
+  </section>
 }

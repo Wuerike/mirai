@@ -13,7 +13,7 @@ import { PendingDock } from './PendingDock'
 import { usePendingMessages } from './pending'
 import { Composer } from './Composer'
 import { SessionDefaultsContext } from '../sessions/defaults'
-import { ResumeSession } from '../sessions/SessionActions'
+import { ResumeSession, TitleSuggestion } from '../sessions/SessionActions'
 import { Notice } from '../ui/Page'
 import { errorText } from '../ui/useAction'
 
@@ -90,6 +90,7 @@ export function Conversation({ session, connected, archived, previous, open, oth
       <button type="button" disabled={!connected || busy} onClick={()=>void sessionAction('chat.allowHistory')}>Permitir leitura</button>}>
       <p>O agente ainda não lê as conversas anteriores desta sessão.</p>
     </Notice>}
+    {!archived && session.titleSuggestion && <TitleSuggestion key={session.key} session={session} connected={connected}/>}
     <Timeline conversation={session.target.conversationId ?? session.key} events={messages} cwd={cwd} target={session.target} markdown={markdown} readOnly={archived} toolCalls={toolCalls}
       running={session.running} onOpen={available ? target=>open({kind:'session',target}) : undefined}
       empty={!failure && (archived ? <p className="chat-start">Nenhuma mensagem nesta conversa.</p> : <ChatStart/>)}/>

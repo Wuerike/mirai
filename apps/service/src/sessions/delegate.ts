@@ -21,6 +21,7 @@ import { archived, initArchive } from '../lifecycle/archive'
 
 export interface ChatSession {
   accessMode:AccessMode
+  title_suggestion?:string|null
   id: string; workspace: string; conversation: string; cwd: string; title: string
   role: 'independent' | 'additional' | 'branch'; parent: string | null; delegation: string | null; thread_id: string | null; model?: string | null; ended_at: number | null
 }
@@ -62,6 +63,13 @@ export class Chats {
     CREATE TABLE IF NOT EXISTS chat_outputs (session_id TEXT NOT NULL REFERENCES chat_sessions(id), item_id TEXT NOT NULL, output TEXT NOT NULL,
       cut INTEGER NOT NULL, PRIMARY KEY(session_id,item_id))`)
     if (!store.sql.prepare('PRAGMA table_info(chat_sessions)').all().some(column => column.name === 'model')) store.sql.exec('ALTER TABLE chat_sessions ADD COLUMN model TEXT')
+    if (!store.sql.prepare('PRAGMA table_info(chat_sessions)').all().some(column => column.name === 'title_suggestion')) {
+      // NULL awaits a first prompt, a nonempty value awaits a decision, and an empty value closes the suggestion.
+      store.sql.exec(`ALTER TABLE chat_sessions ADD COLUMN title_suggestion TEXT;
+        UPDATE chat_sessions SET title_suggestion='' WHERE id IN (
+          SELECT json_extract(target,'$.sessionId') FROM events WHERE kind='session.renamed' OR
+          (kind='chat.message' AND json_extract(payload,'$.role')='user'))`)
+    }
     initMemory(store)
     initArchive(store)
     initQuestions(store)
@@ -401,6 +409,14 @@ export class Chats {
         throw Error(state!==undefined && state!=='pending' ? 'Este pedido já foi respondido' : 'Esta pergunta já foi encerrada. Confira a conversa antes de enviar outra mensagem.')
       }
       fresh = true
+      if (request.action === 'chat.send' && !composed && text.trim() && !text.trimStart().startsWith('/') && /^Sessão \d+$/.test(session.title)) {
+        const words = text.trim().split(/\s+/u)
+        const first = words.slice(0, 8).join(' ')
+        const title = Array.from(first).slice(0, 64).join('') + (words.length > 8 || first.length > 64 ? '…' : '')
+        const updated = this.store.sql.prepare('UPDATE chat_sessions SET title_suggestion=? WHERE id=? AND title_suggestion IS NULL AND title=?')
+          .run(title, session.id, session.title)
+        if (updated.changes) this.store.append(request, 'session.titleSuggested', { title })
+      }
       const attachments = saveImages(this.store, session.id, images)
       if (waiting) return enqueue(this.store, request, text, composed, attachments)
       this.store.append(request, 'chat.message', { role: 'user', text, at: Date.now(), ...(attachments.length ? { attachments } : {}) })

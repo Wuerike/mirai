@@ -4,7 +4,7 @@ import { latestTasks, type SubagentTask } from './chat/subagents'
 
 declare global { interface Window { mirai?: DesktopApi } }
 export interface QueueItem { id: string; text: string; attachments: unknown[] }
-export interface Session { ended?:boolean; accessMode:AccessMode; assignment?:{goal:string;intent:string;state:string;names:string[];parentId:string};conflict?:Event;authorization?:Event; key: string; target: Target; title: string; role: string; question?: Event;
+export interface Session { titleSuggestion?:string; ended?:boolean; accessMode:AccessMode; assignment?:{goal:string;intent:string;state:string;names:string[];parentId:string};conflict?:Event;authorization?:Event; key: string; target: Target; title: string; role: string; question?: Event;
   /** Conversation events the timeline projects: chat.*, turn.* and queue.updated. */
   events: Event[]; queue: { items: QueueItem[]; paused: boolean }; pendingRequests: Event[]; running: boolean
   /** The conversation's Claude subagents, last state of each. */
@@ -20,7 +20,7 @@ export function projectSessions(events: Event[]): Session[] {
     const key = sessionKey(event.target)
     if (event.kind === 'session.opened') {
       const previous = sessions.get(key)
-      sessions.set(key, { key, target: event.target, title: String(event.payload.title ?? event.target.sessionId),
+      sessions.set(key, { key, target: event.target, title: String(event.payload.title ?? event.target.sessionId), titleSuggestion:previous?.titleSuggestion,
         accessMode:sessionAccessMode(event.payload.accessMode,event.payload.role==='additional'?'workspace-write':'read-only'),
         cwd: String(event.payload.cwd ?? ''), role: event.payload.role==='principal'?'independent':String(event.payload.role ?? 'additional'), events: previous?.events ?? [],
         queue: previous?.queue ?? { items: [], paused: false }, pendingRequests: previous?.pendingRequests ?? [], running: previous?.running ?? false, tasks: [],
@@ -44,6 +44,8 @@ export function projectSessions(events: Event[]): Session[] {
     // The mode belongs to the session, whatever conversation it is in.
     if (event.kind==='session.accessMode' || event.kind==='session.scope') session.accessMode=sessionAccessMode(event.payload.accessMode,session.accessMode)
     if (event.target.conversationId !== session.target.conversationId) continue
+    if (event.kind==='session.titleSuggested') session.titleSuggestion=String(event.payload.title)
+    if (event.kind==='session.titleDecided' || event.kind==='session.renamed') session.titleSuggestion=undefined
     if (event.kind==='session.renamed') session.title=String(event.payload.title)
     if (event.kind==='session.ended' || event.kind==='session.resumed') session.ended=event.kind==='session.ended'
     if ((event.kind==='session.opened' || event.kind==='session.scope') && typeof event.payload.assignmentSession==='string') session.assignmentSession=event.payload.assignmentSession

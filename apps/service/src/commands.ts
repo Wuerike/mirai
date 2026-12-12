@@ -151,6 +151,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'navigation.select': return selectActivity(chatsFor(store).store,request)
     case 'navigation.read': return readNavigation(chatsFor(store).store)
     case 'session.create': return chatsFor(store).createIndependent(request)
+    case 'session.decideTitle':
     case 'session.rename':
     case 'session.end':
     case 'session.resume': return chatsFor(store).changeSession(request)

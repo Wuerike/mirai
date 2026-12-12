@@ -28,9 +28,18 @@ export function changeSession(chats:Chats,req:Command) {
     const s=chats.session(req.target,req.action==='session.resume')
     if(archived(chats.store,s.workspace)) throw Error('Atividade arquivada')
     const sql=chats.store.sql
-    if(req.action==='session.rename') {
+    if(req.action==='session.decideTitle') {
+      if (!s.title_suggestion || req.payload.suggestion !== s.title_suggestion) throw Error('A sugestão de título já foi encerrada')
+      let title = s.title
+      if (req.payload.decision === 'accept') title = s.title_suggestion
+      else if (req.payload.decision === 'edit') title = textField(req.payload.title,'Nome').trim()
+      else if (req.payload.decision !== 'dismiss') throw Error('Decisão de título inválida')
+      sql.prepare("UPDATE chat_sessions SET title=?, title_suggestion='' WHERE id=?").run(title,s.id)
+      chats.store.append(req,'session.titleDecided',{ decision:req.payload.decision })
+      if (title !== s.title) chats.store.append(req,'session.renamed',{title})
+    } else if(req.action==='session.rename') {
       const title=textField(req.payload.title,'Nome').trim()
-      sql.prepare('UPDATE chat_sessions SET title=? WHERE id=?').run(title,s.id)
+      sql.prepare("UPDATE chat_sessions SET title=?, title_suggestion='' WHERE id=?").run(title,s.id)
       chats.store.append(req,'session.renamed',{title})
     } else if(req.action==='session.resume') {
       if(s.ended_at!==null) {
