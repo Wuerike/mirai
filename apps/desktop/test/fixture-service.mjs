@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { command } from '@mirai/contracts'
+import {Codex} from '../../service/src/providers/codex.ts'
+import {Copilot} from '../../service/src/providers/copilot.ts'
+import {OpenCode} from '../../service/src/providers/opencode.ts'
 import { Claude } from '../../service/src/providers/claude.ts'
 import { Store } from '../../service/src/storage/database.ts'
 import { serve } from '../../service/src/server.ts'
@@ -29,6 +32,20 @@ Claude.prototype.send = async function(threadId, {text}) {
 }
 Claude.prototype.commands = async () => []
 Claude.prototype.history = async () => []
+for(const Agent of [Claude,Codex,OpenCode,Copilot]){
+  const send=Claude.prototype.send
+  Agent.prototype.open=Claude.prototype.open
+  Agent.prototype.commands=async()=>[]
+  Agent.prototype.close=()=>{}
+  Agent.prototype.send=async function(threadId,content){
+    if(!content.text.startsWith('AUTOR '))return send.call(this,threadId,content)
+    const turnId=randomUUID(),at=Date.now(),text='Resposta de '+content.text.slice(6)
+    this.emit({kind:'started',threadId,turnId,at})
+    this.emit({kind:'item',threadId,turnId,item:{kind:'text',itemId:randomUUID(),text,streaming:false,at}})
+    this.emit({kind:'completed',threadId,turnId,at,durationMs:1,status:'completed'})
+    return turnId
+  }
+}
 const dir = process.argv.at(-1)
 process.env.MIRAI_WORKSPACE_ROOT = join(dir, 'activities')
 if (process.platform !== 'win32') {

@@ -21,6 +21,7 @@ async function start() {
   ipcMain.handle('mirai:command', async (_event, request) => {
     if (request.action === 'chat.send') {
       if (sends.delay) await new Promise(resolve => setTimeout(resolve, sends.delay))
+      if (sends.error) {const msg=sends.error;delete sends.error;throw Error(msg)}
       if (sends.fail) { sends.fail = false; throw Error('Conexão interrompida no ensaio') }
       if (sends.repeat) await api.request(request)
     }

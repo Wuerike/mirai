@@ -107,3 +107,7 @@ export function tabKey(tab:WorkspaceTab) {
 
 export * from './files.ts'
 export * from './git.ts'
+
+export const providerNames={claude:'Claude Code',codex:'Codex',opencode:'OpenCode',copilot:'GitHub Copilot'} as const
+export type ProviderName=keyof typeof providerNames
+export const isProviderName=(value:unknown):value is ProviderName=>typeof value==='string' && Object.hasOwn(providerNames,value)

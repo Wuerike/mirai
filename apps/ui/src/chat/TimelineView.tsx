@@ -1,3 +1,4 @@
+import {providerNames} from '@mirai/contracts'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { defaultRangeExtractor, useVirtualizer, type VirtualItem } from '@tanstack/react-virtual'
 import type { Event, Target } from '@mirai/contracts'
@@ -34,7 +35,7 @@ function renderRow(row: Row, context: RowContext): ReactNode {
   const { cwd, target, markdown, toggle, readOnly } = context
   switch (row.kind) {
     case 'user': return <UserMessage event={row.event} turnId={row.turnId} markdown={markdown} target={target} running={context.running} readOnly={readOnly} onOpen={context.onOpen}/>
-    case 'text': return <Markdown text={row.item.text} streaming={row.item.streaming} {...markdown}/>
+    case 'text': return <><small className="assistant-author" data-provider={row.item.provider??'claude'}>{providerNames[row.item.provider??'claude']}</small><Markdown text={row.item.text} streaming={row.item.streaming} {...markdown}/></>
     case 'thinking': return <Thinking item={row.item} live={row.live}/>
     case 'tool': return row.subagent ? <SubagentRow row={{ ...row, subagent: row.subagent }} cwd={cwd} toggle={toggle} render={member => renderRow(member, context)}/>
       : <ToolRow item={row.item} cwd={cwd} target={target} onFile={markdown.onFile}/>

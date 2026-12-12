@@ -1,3 +1,4 @@
+import {providerNames} from '@mirai/contracts'
 import {createTerminal} from '../worktrees/Terminals'
 import { modeLabels } from '../sessions/AccessModePicker'
 import { useContext, useEffect, useMemo, useState } from 'react'
@@ -17,12 +18,12 @@ import { ResumeSession, TitleSuggestion } from '../sessions/SessionActions'
 import { Notice } from '../ui/Page'
 import { errorText } from '../ui/useAction'
 
-function ConnectionError({failure,error,busy,connected,reconnect}:{failure:string;error:string;busy:boolean;connected:boolean;reconnect:()=>void}) {
+function ConnectionError({agent,failure,error,busy,connected,reconnect}:{agent:string;failure:string;error:string;busy:boolean;connected:boolean;reconnect:()=>void}) {
   const [copied,setCopied]=useState(false)
   const detail=failure.replace(/^Claude Code returned an error result: /,'')
-  return <Notice tone="warn" className="connection-error" role="alert" label="Falha de conexão com o Claude Code" actions={
+  return <Notice tone="warn" className="connection-error" role="alert" label={'Falha de conexão com '+agent} actions={
     <button type="button" className="primary" disabled={!connected || busy} onClick={reconnect}><Icon name="refresh"/>{busy ? 'Reconectando…' : 'Reconectar'}</button>}>
-    <h2 className="notice-title"><Icon name="alert"/>Não foi possível conectar ao Claude Code</h2>
+    <h2 className="notice-title"><Icon name="alert"/>Não foi possível conectar a {agent}</h2>
     <p>As mensagens desta conversa continuam salvas no Mirai. Tente reconectar; se o erro voltar, os detalhes abaixo ajudam a investigar.</p>
     <details><summary>Detalhes do erro</summary>
       <pre>{detail}</pre>
@@ -91,10 +92,13 @@ export function Conversation({ session, connected, archived, previous, open, oth
       <p>O agente ainda não lê as conversas anteriores desta sessão.</p>
     </Notice>}
     {!archived && session.titleSuggestion && <TitleSuggestion key={session.key} session={session} connected={connected}/>}
+    {!archived && !session.events.some(e=>e.kind==='chat.message'||e.kind==='turn.started') && <label>Agente <select aria-label="Agente da conversa" value={session.provider??'claude'} disabled={!connected||busy}
+      onChange={async e=>{setBusy(true);setError('');try{await window.mirai!.command(command('session.selectProvider',session.target,{provider:e.target.value}))}catch(err){setError(errorText(err))}finally{setBusy(false)}}}>
+      {Object.entries(providerNames).map(([id,name])=><option value={id} key={id}>{name}</option>)}</select></label>}
     <Timeline conversation={session.target.conversationId ?? session.key} events={messages} cwd={cwd} target={session.target} markdown={markdown} readOnly={archived} toolCalls={toolCalls}
       running={session.running} onOpen={available ? target=>open({kind:'session',target}) : undefined}
       empty={!failure && (archived ? <p className="chat-start">Nenhuma mensagem nesta conversa.</p> : <ChatStart/>)}/>
-    {failure && <div className="conversation-alert"><ConnectionError failure={failure} error={error} busy={busy} connected={connected} reconnect={()=>void sessionAction('chat.reconnect')}/></div>}
+    {failure && <div className="conversation-alert"><ConnectionError agent={providerNames[session.provider??'claude']} failure={failure} error={error} busy={busy} connected={connected} reconnect={()=>void sessionAction('chat.reconnect')}/></div>}
     {!!(conversations.length || rewound.length) && <details className="previous-conversations"><summary>Conversas anteriores</summary>
       {conversations.map(([id,events])=><PastTimeline key={id} events={events} cwd={cwd} target={{...session.target,conversationId:id}} markdown={markdown} toolCalls={toolCalls}/>)}
       {rewound.map((events,i)=><PastTimeline key={`rewound:${events[0]?.sequence ?? i}`} events={events} cwd={cwd} target={session.target} markdown={markdown} toolCalls={toolCalls}/>)}

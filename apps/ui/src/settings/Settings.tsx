@@ -1,3 +1,4 @@
+import {providerNames,type ProviderName} from '@mirai/contracts'
 import { useEffect, useState } from 'react'
 import { command, isRecord, type Data } from '@mirai/contracts'
 import { AccessModePicker, modeLabels } from '../sessions/AccessModePicker'
@@ -29,7 +30,8 @@ export function SettingsDetail({page,defaults,save,environmentId}:{page:Settings
   return <Page title={settingsTitle(page)} className="settings-detail">
     {page==='sessions' ? <>
       <section className="field-group">
-        <AccessModePicker label="Modo de acesso padrão" value={defaults.accessMode} onChange={accessMode=>apply({...defaults,accessMode})}/>
+        <label>Agente padrão<select value={defaults.provider} onChange={e=>apply({...defaults,provider:e.target.value as ProviderName})}>{Object.entries(providerNames).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
+        <AccessModePicker label="Modo de acesso padrão"  value={defaults.accessMode} onChange={accessMode=>apply({...defaults,accessMode})}/>
         <p className="field-hint">Usado na primeira sessão de cada atividade e nas sessões criadas pela barra de abas. As tarefas delegadas respeitam o limite da sessão de origem.</p>
       </section>
       <section className="field-group">

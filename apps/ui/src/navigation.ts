@@ -1,10 +1,11 @@
+import {isProviderName,type ProviderName} from '@mirai/contracts'
 import { useEffect, useState } from 'react'
 import { sessionAccessMode, type AccessMode, command, type DesktopApi, type Event, isRecord, type Target } from '@mirai/contracts'
 import { latestTasks, type SubagentTask } from './chat/subagents'
 
 declare global { interface Window { mirai?: DesktopApi } }
 export interface QueueItem { id: string; text: string; attachments: unknown[] }
-export interface Session { titleSuggestion?:string; ended?:boolean; accessMode:AccessMode; assignment?:{goal:string;intent:string;state:string;names:string[];parentId:string};conflict?:Event;authorization?:Event; key: string; target: Target; title: string; role: string; question?: Event;
+export interface Session { provider?:ProviderName; titleSuggestion?:string; ended?:boolean; accessMode:AccessMode; assignment?:{goal:string;intent:string;state:string;names:string[];parentId:string};conflict?:Event;authorization?:Event; key: string; target: Target; title: string; role: string; question?: Event;
   /** Conversation events the timeline projects: chat.*, turn.* and queue.updated. */
   events: Event[]; queue: { items: QueueItem[]; paused: boolean }; pendingRequests: Event[]; running: boolean
   /** The conversation's Claude subagents, last state of each. */
@@ -20,7 +21,7 @@ export function projectSessions(events: Event[]): Session[] {
     const key = sessionKey(event.target)
     if (event.kind === 'session.opened') {
       const previous = sessions.get(key)
-      sessions.set(key, { key, target: event.target, title: String(event.payload.title ?? event.target.sessionId), titleSuggestion:previous?.titleSuggestion,
+      sessions.set(key, { key,provider:isProviderName(event.payload.provider)?event.payload.provider:previous?.provider??'claude', target: event.target, title: String(event.payload.title ?? event.target.sessionId), titleSuggestion:previous?.titleSuggestion,
         accessMode:sessionAccessMode(event.payload.accessMode,event.payload.role==='additional'?'workspace-write':'read-only'),
         cwd: String(event.payload.cwd ?? ''), role: event.payload.role==='principal'?'independent':String(event.payload.role ?? 'additional'), events: previous?.events ?? [],
         queue: previous?.queue ?? { items: [], paused: false }, pendingRequests: previous?.pendingRequests ?? [], running: previous?.running ?? false, tasks: [],
@@ -28,6 +29,7 @@ export function projectSessions(events: Event[]): Session[] {
     }
     const session = sessions.get(key)
     if (!session) continue
+    if(event.kind==='session.provider' && isProviderName(event.payload.provider)){session.provider=event.payload.provider;session.failure=undefined;session.model=undefined}
     if (event.kind === 'session.reset') {
       session.target = event.target
       session.events = []

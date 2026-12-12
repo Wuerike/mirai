@@ -1,3 +1,4 @@
+import {isProviderName} from '@mirai/contracts'
 import { randomUUID } from 'node:crypto'
 import { accessModes, command, sessionAccessMode, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
 import { initAccess, fileTool, sessionFile, decideAccess, requiresMediatedTools } from '../delegations/writeAccess'
@@ -196,14 +197,31 @@ export class Chats {
   private create(request: Command, cwd: string, title: string, workspace: string, parent?: ChatSession) {
     const role: ChatSession['role'] = parent ? 'additional' : 'independent'
     const accessMode = sessionAccessMode(request.payload.accessMode, parent?.accessMode ?? 'workspace-write')
-    const session: ChatSession = { accessMode, id: randomUUID(), workspace, conversation: randomUUID(),
+    const provider=request.payload.provider??parent?.provider??'claude'
+    if(!isProviderName(provider))throw Error('Agente inválido')
+    const session: ChatSession = { accessMode,provider, id: randomUUID(), workspace, conversation: randomUUID(),
       title, cwd, role, parent: parent?.id ?? null, delegation: parent ? request.operationId : null, thread_id: null, ended_at:null }
     if(parent && accessModes.indexOf(accessMode)>accessModes.indexOf(parent.accessMode)) throw Error('Limitado pelo modo da sessão de origem')
-    this.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,role,parent,delegation,thread_id,accessMode) VALUES(?,?,?,?,?,?,?,?,?,?)')
-      .run(session.id, session.workspace, session.conversation, cwd, title, session.role, session.parent, session.delegation, null, accessMode)
+    this.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,role,parent,delegation,thread_id,accessMode,provider) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+      .run(session.id, session.workspace, session.conversation, cwd, title, session.role, session.parent, session.delegation, null, accessMode,provider)
     const target = this.target(session)
-    this.store.append({ ...request, target }, 'session.opened', { title, cwd, role: session.role,accessMode })
+    this.store.append({ ...request, target }, 'session.opened', { title, cwd, role: session.role,accessMode,provider })
     return { target }
+  }
+
+  selectProvider(req:Command){
+    return this.serial(req.target,async()=>{
+      const session=this.session(req.target), provider=req.payload.provider
+      if(!isProviderName(provider))throw Error('Agente inválido')
+      if(archived(this.store,session.workspace))throw Error('Atividade arquivada')
+      return this.store.once(req,()=>{
+        if(this.store.sql.prepare("SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=? AND kind IN ('chat.message','turn.started')").get(session.conversation))throw Error('Use a passagem de contexto após o primeiro envio')
+        this.disconnectSession(session.id)
+        this.store.sql.prepare('UPDATE chat_sessions SET provider=?,thread_id=NULL,model=NULL WHERE id=?').run(provider,session.id)
+        this.store.append(req,'session.provider',{provider})
+        return {provider}
+      })
+    })
   }
 
   /** The session's Claude process, opened on first use; `options` reopen its conversation at a point (rewind). */
@@ -278,7 +296,7 @@ export class Chats {
       this.store.sql.prepare('INSERT OR REPLACE INTO chat_outputs(item_id,session_id,output,cut) VALUES(?,?,?,?)')
         .run(item.itemId, session.id, cut ? bytes.subarray(0, maxOutput).toString() : output, Number(cut))
     }
-    this.store.append(request, 'chat.item', item)
+    this.store.append(request, 'chat.item', {...item,provider:session.provider??'claude'})
   }
 
   /** The turn of the call that launched a subagent: its items and tasks arrive without one, also after that turn ended. */

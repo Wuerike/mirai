@@ -7,12 +7,12 @@ import { Dialog } from '../ui/Dialog'
 import { useAction } from '../ui/useAction'
 
 export function useCreateSession(target:Target) {
-  const {accessMode}=useContext(SessionDefaultsContext)
+  const {accessMode,provider}=useContext(SessionDefaultsContext)
   const retry=useRef<{key:string;id:string}>(undefined)
   return async () => {
     const key=JSON.stringify([target.environmentId,target.workspaceId,accessMode])
     if(retry.current?.key!==key)retry.current={key,id:crypto.randomUUID()}
-    const result=await window.mirai!.command(command('session.create',target,{accessMode},retry.current.id))
+    const result=await window.mirai!.command(command('session.create',target,{accessMode,provider},retry.current.id))
     retry.current=undefined
     return result.target as Target
   }

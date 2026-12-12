@@ -272,3 +272,27 @@ test('ACCESS-05 recusa do sistema indica caminho causa e permite revalidar',asyn
   await waitFor(page,path=>[...document.querySelectorAll('[role=status]')].some(e=>e.textContent==='Escrita verificada em '+path),path)
   assert.equal(await page.eval(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Revalidar acesso')),false)
 })
+
+test('AGENT-01 seleção inicial exibe o padrão e permite trocar antes do primeiro envio',async t=>{
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('[aria-label="Agente da conversa"]'))
+  assert.equal(await page.eval(()=>document.querySelector('[aria-label="Agente da conversa"]').value),'claude')
+  for(const name of ['codex','opencode','copilot','claude']){
+    if(name!=='codex')await newTab(page,'Nova sessão')
+    await waitFor(page,()=>document.querySelector('[aria-label="Agente da conversa"]'))
+    await page.eval(name=>{const el=document.querySelector('[aria-label="Agente da conversa"]');el.value=name;el.dispatchEvent(new Event('change',{bubbles:true}))},name)
+    await waitFor(page,name=>document.querySelector('[aria-label="Agente da conversa"]')?.value===name,name)
+    await message(page,'AUTOR '+name)
+    await waitFor(page,name=>document.querySelector('.assistant-author')?.dataset.provider===name,name)
+    assert.ok(await page.eval(name=>document.querySelector('.conversation-body').textContent.includes('Resposta de '+name),name))
+  }
+})
+
+test('AGENT-03 indisponibilidade e falta de login preservam o prompt',async t=>{
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await page.sends({error:'GitHub Copilot precisa de login'})
+  await message(page,'texto para tentar novamente')
+  await waitFor(page,()=>document.querySelector('.conversation-body').textContent.includes('GitHub Copilot precisa de login'))
+  assert.ok(await page.eval(()=>document.querySelector('.conversation-body').textContent.includes('texto para tentar novamente')||document.querySelector('#chat-message').value==='texto para tentar novamente'))
+})

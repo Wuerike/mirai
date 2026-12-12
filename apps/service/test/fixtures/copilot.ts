@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import type {SessionConfig,SessionEvent,ToolResultObject} from '@github/copilot-sdk'
 import type {CopilotTransport} from '../../src/providers/copilot'
 
-export function copilotFixture(){
+export function copilotFixture(script?:(prompt:string,call:(args:Record<string,string>)=>Promise<string>)=>Promise<string>){
   let config:SessionConfig={}, receive:(e:SessionEvent)=>void=()=>{}
   const sessionId='copilot-test'
   function emit(type:string,data:unknown){receive({type,data} as SessionEvent)}
@@ -13,6 +13,10 @@ export function copilotFixture(){
       assert.ok(file?.handler)
       assert.deepEqual(config.availableTools,config.tools?.map(t=>'custom:'+t.name))
       const call=async(args:Record<string,string>)=>(await file.handler!(args,{sessionId,toolName:file.name,toolCallId:args.operation,arguments:args})) as ToolResultObject
+      if(script){
+        const text=await script((message as {prompt:string}).prompt,async args=>{const res=await call(args);assert.equal(res.resultType,'success');return res.textResultForLlm})
+        emit('assistant.message',{messageId:'resposta',content:text});emit('session.idle',{});return 'turno'
+      }
       const data='nome,valor\nMirai,1\n'
       const write=await call({operation:'write',path:'resultado.csv',content:data})
       assert.equal(write.resultType,'success')
