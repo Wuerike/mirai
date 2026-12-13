@@ -850,7 +850,7 @@ test('prévia delimita as novidades por conversa e consulta só a origem, com co
   t.mock.method(chats,'summarize',async(_session:unknown,entries:{text:string}[])=>{summaries.push(entries.map(e=>e.text).join('\n'));return 'Objetivo e decisões: criar novo.csv'})
   const preview=await call('handoff.preview',first,{provider:'codex'})
   assert.equal(preview.source,'claude');assert.equal(preview.destination,'codex')
-  assert.equal(preview.resume,true);assert.equal(preview.from,known)
+  assert.equal(preview.resume,true);assert.equal(preview.resumeThread,'retomar');assert.equal(preview.from,known)
   assert.deepEqual(summaries,['arquivo novo.csv'])
   assert.equal(preview.text,'Objetivo e decisões: criar novo.csv')
   assert.deepEqual((preview.messages as Data[]).map(e=>e.text),['arquivo novo.csv'])
@@ -911,7 +911,7 @@ test('SESSION-04 confirmação repetida entrega o texto revisado exatamente uma 
   assert.equal(failed.state,'resume_failed');assert.equal(chats.session(third).provider,'claude')
   assert.equal(threads.at(-1),'antiga');assert.equal(log.length,1)
   const fresh=await preview(third,{replace:resume.id})
-  assert.equal(fresh.resume,false)
+  assert.equal(fresh.resume,false);assert.equal(fresh.resumeThread,undefined)
   failSend=true
   const lost=await call('handoff.confirm',third,{id:fresh.id,text:'sem recibo'})
   assert.equal(lost.state,'uncertain')

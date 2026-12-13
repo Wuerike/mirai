@@ -71,7 +71,7 @@ export async function previewHandoff(chats:Chats,request:Command){
     const thread=fresh?null:native?.thread_id??null
     store.sql.prepare("INSERT INTO agent_handoffs(id,session_id,conversation,source,destination,start_seq,end_seq,requested_thread,access_mode,state) VALUES(?,?,?,?,?,?,?,?,?,'ready')")
       .run(request.operationId,session.id,session.conversation,source,destination,from,to,thread,session.accessMode)
-    return {id:request.operationId,source,destination,from,to,resume:!!thread,text,manual:!text,messages:entries,...reason?{reason}:{}}
+    return {id:request.operationId,source,destination,from,to,resume:!!thread,...thread?{resumeThread:String(thread)}:{},text,manual:!text,messages:entries,...reason?{reason}:{}}
   })
 }
 

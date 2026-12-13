@@ -563,7 +563,20 @@ test('REV PASS-09 botão e Escape cancelam na mesma aba com zero envios', async 
 })
 test('REV CHAT-04 cancelar devolve o foco ao seletor de agente habilitado', async t=>{
   const page=await handoffPage(t)
+  await page.eval(()=>{
+    window.firstReviewModal = new Promise(resolve=>{
+      const observer=new MutationObserver(()=>{
+        const dialog=document.querySelector('dialog.handoff-dialog textarea')?.closest('dialog')
+        if(dialog){
+          observer.disconnect()
+          resolve(dialog.matches(':modal'))
+        }
+      })
+      observer.observe(document.body,{childList:true,subtree:true})
+    })
+  })
   await preview(page,'opencode')
+  assert.equal(await page.eval(()=>window.firstReviewModal),true)
   await page.key('Escape')
   await waitFor(page,sel=>document.activeElement?.matches(sel) && !document.activeElement.disabled,providerSelect)
   assert.equal(await page.eval(()=>document.activeElement.value),'claude')
@@ -765,6 +778,51 @@ test('REV REC-04 entrega incerta persiste no reinício e conferência não reenv
   await waitFor(page,()=>document.querySelector('.handoff-receipt[data-state=delivered] summary')?.textContent.includes('Entregue'))
   assert.deepEqual((await transport(page)).filter(r=>r.agent==='opencode'&&r.action==='send').map(r=>r.text),['somente uma entrega'])
 })
+async function returnToCodex(t) {
+  const page=await codexConversation(t)
+  const thread=(await transport(page)).find(row=>row.agent==='codex'&&row.action==='open').thread
+  await confirm(page,'opencode','levar este contexto para OpenCode')
+  await message(page,'AUTOR nova anotação exclusiva do OpenCode')
+  await waitFor(page,()=>[...document.querySelectorAll('.md-block')].some(el=>el.textContent==='Resposta de nova anotação exclusiva do OpenCode'))
+  await preview(page,'codex')
+  return {page,thread}
+}
+test('REV REC-05 retorno a Codex retoma sua conversa e a prévia cobre apenas as novidades', async t=>{
+  const {page,thread}=await returnToCodex(t)
+  assert.equal(await page.eval(()=>document.querySelector('dialog .native-thread code')?.textContent),thread)
+  assert.match(await page.eval(()=>document.querySelector('dialog').innerText),/desde a última participação de Codex/)
+  assert.equal(await finalText(page),['levar este contexto para OpenCode','Recebi levar este contexto para OpenCode',
+    'AUTOR nova anotação exclusiva do OpenCode','Resposta de nova anotação exclusiva do OpenCode'].join('\n'))
+  await page.eval(()=>document.querySelector('dialog .native-thread summary').click())
+  await captureReview(page,'retomada.png')
+  await revise(page,'voltar ao Codex');await sendReview(page)
+  await waitFor(page,()=>[...document.querySelectorAll('.handoff-receipt')].at(-1)?.dataset.state==='delivered' &&
+    document.querySelector('[aria-label="Trocar agente"]')?.value==='codex' && !document.querySelector('dialog'))
+  const opens=(await transport(page)).filter(row=>row.action==='open'&&row.agent==='codex')
+  assert.equal(opens.at(-1).resume,thread)
+})
+test('REV REC-06 falha na retomada exige revisar uma conversa nova antes do envio',async t=>{
+  const {page,thread}=await returnToCodex(t)
+  const sent=async()=>(await transport(page)).filter(row=>row.action==='send'&&row.agent==='codex').map(row=>row.text)
+  await writeFile(join(page.dir,'falha-retomada'),'')
+  await sendReview(page)
+  await waitFor(page,()=>document.querySelector('dialog [role=alert]')?.textContent.includes('Não foi possível retomar'))
+  assert.deepEqual(await sent(),['AUTOR origem Codex'])
+  assert.match(await page.eval(()=>document.querySelector('dialog [role=alert]').textContent),/Codex/)
+  await dialogAction(page,'Revisar nova conversa')
+  await waitFor(page,()=>document.querySelector('dialog.handoff-dialog textarea'))
+  const fresh=await finalText(page)
+  assert.match(fresh,/AUTOR origem Codex/)
+  assert.match(fresh,/nova anotação exclusiva do OpenCode/)
+  assert.match(await page.eval(()=>document.querySelector('dialog').innerText),/todo o histórico disponível/)
+  assert.deepEqual(await sent(),['AUTOR origem Codex'])
+  await revise(page,'abrir com o texto autorizado');await sendReview(page)
+  await waitFor(page,()=>document.querySelector('[aria-label="Trocar agente"]')?.value==='codex'&&!document.querySelector('dialog'))
+  assert.deepEqual(await sent(),['AUTOR origem Codex','abrir com o texto autorizado'])
+  const latest=(await transport(page)).filter(row=>row.action==='open'&&row.agent==='codex').at(-1)
+  assert.equal(latest.resume,null);assert.notEqual(latest.thread,thread)
+})
+
 test('SESSION-01 troca mantém aba atividade sessão e histórico após reabrir',async t=>{
   const page=await handoffPage(t)
   await newTab(page,'Nova sessão')

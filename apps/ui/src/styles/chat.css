@@ -347,6 +347,7 @@ p.chat-start { text-align: center; }
 .chat-agent-switch select { field-sizing:content; width:auto; max-width:100%; color:var(--text); }
 .chat-agent-switch > span { font-size:.85em; }
 .handoff-dialog { width:min(38rem,calc(100% - 2rem)); }
+.native-thread code { display:block; margin-block-start:4px; user-select:all; overflow-wrap:anywhere; }
 .handoff-dialog label:has(textarea) { display:grid; gap:.4rem; }
 .handoff-dialog textarea { resize:vertical; width:100%; }
 .handoff-messages { display:grid; gap:.5rem; overflow:auto; max-height:10rem; margin:.5rem 0; }
