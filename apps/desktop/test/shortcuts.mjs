@@ -65,7 +65,12 @@ test('KEYS-01 catálogo lista ação combinação efetiva e contexto do app e do
 })
 
 async function changeKey(page,id,chord,apply=true){
-  await page.eval(prefix=>[...document.querySelectorAll('[data-command]')].find(row=>row.dataset.command.startsWith(prefix)).querySelector('button').click(),id)
+  await page.eval(prefix=>{
+    const row=[...document.querySelectorAll('[data-command]')].find(row=>row.dataset.command.startsWith(prefix))
+    const group=row.closest('details')
+    if(group&&!group.open)group.querySelector('summary').click()
+    row.querySelector('button').click()
+  },id)
   await waitFor(page,()=>document.activeElement?.hasAttribute('data-key-capture'))
   await page.chord(chord)
   if(apply){

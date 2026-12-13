@@ -1246,3 +1246,61 @@ test('REV JAN-05 a 782 por 542 resposta compositor e ações de título cabem se
   await waitFor(page,()=>document.activeElement.matches('.title-suggestion input'))
   assert.deepEqual(await page.eval(geometry),{visible:[true,true,true,true],scroll:0})
 })
+
+async function shortcutPage(t){
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('.rail-settings'))
+  await page.eval(()=>document.querySelector('.rail-settings').click())
+  await page.eval(()=>document.querySelector('[data-settings-page=shortcuts]').click())
+  await waitFor(page,()=>document.querySelector('[data-command="terminal.input"]'))
+  return page
+}
+async function searchShortcuts(page,text){
+  await page.eval(()=>document.querySelector('.settings-detail input[type=search]').focus())
+  await page.selectAll()
+  await page.type(text)
+}
+test('REV NAV-01 contagem anunciada inclui todos os resultados do filtro antes do agrupamento',async t=>{
+  const page=await shortcutPage(t)
+  const catalog=await page.eval(()=>[...document.querySelectorAll('[data-command]')].map(row=>[...row.cells].map(c=>c.textContent).join(' ').toLowerCase()))
+  for(const term of ['Editor de código','Mover separador à esquerda','Ctrl+S']){
+    await searchShortcuts(page,term)
+    const count=catalog.filter(text=>text.includes(term.toLowerCase())).length
+    assert.ok(count>0)
+    if(term==='Editor de código')assert.ok(count>100)
+    await waitFor(page,n=>document.querySelector('.shortcut-count[role=status]')?.textContent===(n===1?'1 comando encontrado':n+' comandos encontrados'),count)
+    assert.equal(await page.eval(()=>document.querySelectorAll('[data-command]').length),count)
+  }
+})
+test('REV NAV-02 limpar busca sem resultados restaura lista e foco na pesquisa',async t=>{
+  const page=await shortcutPage(t)
+  const count=await page.eval(()=>document.querySelectorAll('[data-command]').length)
+  await searchShortcuts(page,'zzznenhumatalho')
+  await waitFor(page,()=>document.querySelector('.shortcut-count')?.textContent==='Nenhum comando encontrado')
+  assert.equal(await page.eval(()=>document.querySelectorAll('[data-command]').length),0)
+  await captureReview(page,'busca-atalhos.png')
+  await page.eval(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='Limpar busca').click())
+  await waitFor(page,n=>document.activeElement.type==='search' && !document.activeElement.value &&
+    document.querySelectorAll('[data-command]').length===n && document.querySelector('.shortcut-count').textContent===n+' comandos encontrados',count)
+})
+test('REV NAV-03 último comando editável do catálogo pode ser encontrado e aberto por teclado',async t=>{
+  const page=await shortcutPage(t)
+  const [id,name]=await page.eval(()=>{const row=[...document.querySelectorAll('[data-command]')].findLast(row=>row.querySelector('button'));return [row.dataset.command,row.cells[0].textContent]})
+  assert.ok(await page.eval(()=>document.querySelectorAll('.shortcut-group:not([open])').length>1))
+  await searchShortcuts(page,name)
+  for(let i=0;i<50;i++){
+    await page.chord('Tab')
+    if(await page.eval(id=>document.activeElement?.closest('[data-command]')?.dataset.command===id,id))break
+  }
+  assert.equal(await page.eval(()=>document.activeElement?.closest('[data-command]')?.dataset.command),id)
+  await page.key('Enter')
+  await waitFor(page,name=>document.querySelector('dialog[open] h2')?.textContent===name,name)
+  await page.chord('Ctrl+Alt+F12')
+  for(let i=0;i<6;i++){
+    await page.chord('Tab')
+    if(await page.eval(()=>document.activeElement.matches('[data-apply-key]')))break
+  }
+  assert.equal(await page.eval(()=>document.activeElement.matches('[data-apply-key]')),true)
+  await page.key('Enter')
+  await waitFor(page,id=>!document.querySelector('dialog') && document.querySelector('[data-command="'+id+'"] kbd')?.textContent==='Ctrl+Alt+F12',id)
+})

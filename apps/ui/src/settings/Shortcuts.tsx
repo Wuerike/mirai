@@ -1,11 +1,12 @@
 import { Dialog } from '../ui/Dialog'
 import { effective,eventKey,saveBindings,useBindings } from './keyboard'
-import { useEffect,useState } from 'react'
+import { useEffect,useRef,useState } from 'react'
 import { appBindings,overlaps,platformKey,scopes,type Binding } from './keymap'
 import { t } from './text'
 import { useLocale } from './locale'
 
 export function Shortcuts(){
+  const search=useRef<HTMLInputElement>(null)
   const language=useLocale()
   const overrides=useBindings()
   const [editing,setEditing]=useState<Binding>(),[key,setKey]=useState(''),[busy,setBusy]=useState(false)
@@ -30,7 +31,15 @@ export function Shortcuts(){
     }).catch(err=>{if(live)setError(String(err))})
     return ()=>{live=false}
   },[language])
-  return <section className="field-group"><label>{t('Pesquisar comandos')}<input type="search" value={filter} onChange={e=>setFilter(e.target.value)}/></label>
+  const term=filter.trim().toLowerCase()
+  const matches=rows.filter(row=>[row.label,row.command,scopes[row.scope].label,effective(row),row.when].join(' ').toLowerCase().includes(term))
+  const groups=new Map<Binding['scope'],Binding[]>()
+  for(const row of matches){
+    const group=groups.get(row.scope)
+    if(group)group.push(row)
+    else groups.set(row.scope,[row])
+  }
+  return <section className="field-group"><label>{t('Pesquisar comandos')}<input type="search" ref={search} value={filter} onChange={e=>setFilter(e.target.value)}/></label>
     <button type="button" data-reset-keys disabled={busy||!Object.keys(overrides).length} onClick={()=>void save({})}>{t('Restaurar atalhos padrão')}</button>
     {editing&&<Dialog label={t('Alterar atalho')} onClose={()=>setEditing(undefined)}>
       <h2>{editing.label}</h2><p>{scopes[editing.scope].label}</p>
@@ -46,9 +55,15 @@ export function Shortcuts(){
     </Dialog>}
     {error&&<p role="alert">{error}</p>}
     {!rows.length&&!error&&<p role="status">{t('Carregando atalhos…')}</p>}
-    <table className="shortcut-table"><thead><tr><th>{t('Ação')}</th><th>{t('Contexto')}</th><th>{t('Combinação')}</th></tr></thead>
-      <tbody>{rows.filter(row=>[row.label,row.command,scopes[row.scope].label,effective(row),row.when].join(' ').toLowerCase().includes(filter.toLowerCase())).map(row=>
+    {!!rows.length && <p className="shortcut-count" role="status">{matches.length===0 ? t("Nenhum comando encontrado") :
+      matches.length===1 ? t("1 comando encontrado") : t("{0} comandos encontrados",matches.length)}</p>}
+    {!!rows.length && !matches.length && <button type="button" onClick={()=>{setFilter('');search.current?.focus()}}>{t("Limpar busca")}</button>}
+    {[...groups].map(([scope,entries])=><details key={scope} className="shortcut-group" open={!!term || scope==='app'}>
+      <summary>{scopes[scope].label} <small>({entries.length})</small></summary>
+      <table className="shortcut-table"><thead><tr><th>{t('Ação')}</th><th>{t('Contexto')}</th><th>{t('Combinação')}</th></tr></thead>
+      <tbody>{entries.map(row=>
         <tr key={row.id} data-command={row.id}><th scope="row">{row.label}</th><td>{scopes[row.scope].label}{row.when&&<small>{row.when}</small>}
           {row.native===false&&<small>{t('Navegação nativa')}</small>}</td><td>{row.readonly?<kbd>—</kbd>:<button type="button" aria-label={t('Alterar atalho de {0}',row.label)} onClick={()=>{setEditing(row);setKey('')}}><kbd>{effective(row)||'—'}</kbd></button>}</td></tr>)}</tbody>
-    </table></section>
+      </table></details>)}
+  </section>
 }
