@@ -52,7 +52,7 @@ async function start() {
   window.webContents.debugger.attach()
   const debug = (method, args) => window.webContents.debugger.sendCommand(method, args)
   async function press(value){
-    const code = ['Enter','Escape'].includes(value) ? value : `Key${value.toUpperCase()}`
+    const code = value === ' ' ? 'Space' : ['Enter','Escape'].includes(value) ? value : `Key${value.toUpperCase()}`
     const virtual = value === 'Enter' ? 13 : value === 'Escape' ? 27 : value.toUpperCase().charCodeAt(0)
     const key = { key: value, code, windowsVirtualKeyCode: virtual }
     await debug('Input.dispatchKeyEvent', { ...key, type: 'keyDown', text: value === 'Enter' ? '\r' : value === 'Escape' ? '' : value })

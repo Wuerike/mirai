@@ -983,10 +983,10 @@ async function openUsage(page){
   await waitFor(page,()=>document.querySelector('dialog[open][aria-label="Uso das assinaturas"]'))
 }
 async function usageState(page,state){
-  await waitFor(page,()=>document.querySelector('dialog button[aria-label="Atualizar assinaturas"]:not(:disabled)'))
+  await waitFor(page,()=>document.querySelector('dialog button[aria-label="Atualizar assinaturas"][aria-disabled=false]'))
   await writeFile(join(page.dir,'usage-state'),state)
   await page.eval(()=>document.querySelector('dialog button[aria-label="Atualizar assinaturas"]').click())
-  await waitFor(page,()=>document.querySelector('dialog button[aria-label="Atualizar assinaturas"]:not(:disabled)'))
+  await waitFor(page,()=>document.querySelector('dialog button[aria-label="Atualizar assinaturas"][aria-disabled=false]'))
 }
 test('USAGE-01 rodapé mostra maior percentual da conta ou seus créditos',async t=>{
   const page=await usagePage(t,'usage-slow')
@@ -1561,4 +1561,89 @@ test('REV VIS-05 zero válido indisponível e desatualizado têm apresentações
   assert.match(await description(),/GitHub Copilot Indisponível/)
   assert.doesNotMatch(await description(),/0 créditos/)
   assert.match(await page.eval(s=>document.querySelector(s).innerText,chip('copilot')),/Indisponível/)
+})
+
+async function clickCenter(page,selector){
+  const [x,y]=await page.eval(s=>{
+    const r=document.querySelector(s).getBoundingClientRect()
+    return [r.left+r.width/2,r.top+r.height/2]
+  },selector)
+  await page.clickAt(x,y)
+}
+async function panelGeometry(page){
+  return page.eval(()=>{
+    const panel=document.querySelector('.subscription-detail'),box=panel.getBoundingClientRect()
+    const button=document.querySelector('.subscription-footer > button').getBoundingClientRect()
+    return {left:box.left-button.left,gap:button.top-box.bottom,inside:box.top>=0 && box.left>=0 && box.right<=innerWidth && box.bottom<=innerHeight,
+      modal:panel.matches(':modal'),scroll:panel.scrollHeight-panel.clientHeight}
+  })
+}
+async function checkAnchor(page){
+  const geometry=await panelGeometry(page)
+  assert.ok(Math.abs(geometry.left)<=1 && geometry.gap>=-1 && geometry.gap<=6,JSON.stringify(geometry))
+  assert.ok(geometry.inside)
+  assert.equal(geometry.modal,false)
+}
+test('REV VIS-06 clique Enter e Espaço abrem painel acima e alinhado à borda inicial do acionador',async t=>{
+  const page=await usagePage(t)
+  for(const gesture of ['click','Enter','Space']){
+    if(gesture==='click')await clickCenter(page,meter)
+    else await page.key(gesture==='Space'?' ':gesture)
+    try {await waitFor(page,()=>document.querySelector('.subscription-detail'))}
+    catch(error){throw Error(gesture+' não abriu o detalhe',{cause:error})}
+    await checkAnchor(page)
+    await page.key('Escape')
+    await waitFor(page,s=>document.activeElement===document.querySelector(s) && !document.querySelector('.subscription-detail'),meter)
+  }
+})
+test('REV VIS-07 ao reduzir até 700 por 480 o painel permanece ancorado contido e rolável',async t=>{
+  const page=await usagePage(t)
+  await waitFor(page,()=>document.querySelector('footer')?.getAttribute('aria-busy')==='false')
+  await openUsage(page)
+  await resizeView(page,700,480)
+  await checkAnchor(page)
+  assert.ok((await panelGeometry(page)).scroll>0)
+  await page.chord('Tab')
+  await waitFor(page,()=>document.activeElement.getAttribute('aria-label')==='Atualizar assinaturas')
+  assert.ok(await page.eval(()=>{
+    const panel=document.querySelector('.subscription-detail')
+    return panel.scrollTop>0 && document.activeElement.getBoundingClientRect().bottom<=panel.getBoundingClientRect().bottom
+  }))
+  await page.chord('Shift+Tab')
+  await captureReview(page,'dropdown-assinaturas.png',[700,480])
+})
+test('REV VIS-10 Escape dentro do painel fecha e devolve o foco ao rodapé',async t=>{
+  const page=await usagePage(t)
+  await openUsage(page)
+  await page.chord('Tab')
+  assert.ok(await page.eval(()=>document.querySelector('.subscription-detail').contains(document.activeElement)))
+  await page.key('Escape')
+  await waitFor(page,s=>!document.querySelector('.subscription-detail') && document.activeElement===document.querySelector(s),meter)
+  assert.equal(await page.eval(s=>document.querySelector(s).getAttribute('aria-expanded'),meter),'false')
+})
+test('REV VIS-11 segundo acionamento fecha e clique externo também executa a ação clicada',async t=>{
+  const page=await usagePage(t)
+  await clickCenter(page,meter)
+  await waitFor(page,()=>document.querySelector('.subscription-detail'))
+  await clickCenter(page,meter)
+  await waitFor(page,s=>document.querySelector(s).getAttribute('aria-expanded')==='false',meter)
+  await openUsage(page)
+  await clickCenter(page,'#chat-message')
+  await waitFor(page,()=>!document.querySelector('.subscription-detail') && document.activeElement.id==='chat-message')
+  await page.type('rascunho após o clique')
+  assert.equal(await page.eval(()=>document.querySelector('#chat-message').value),'rascunho após o clique')
+})
+test('REV VIS-12 atualizar por teclado mantém o painel aberto e permite ler janelas renovações e saldos',async t=>{
+  const page=await usagePage(t)
+  await waitFor(page,()=>document.querySelector('footer')?.getAttribute('aria-busy')==='false')
+  await openUsage(page)
+  await page.chord('Tab')
+  assert.equal(await page.eval(()=>document.activeElement.getAttribute('aria-label')),'Atualizar assinaturas')
+  await writeFile(join(page.dir,'usage-state'),'new')
+  await page.key('Enter')
+  await waitFor(page,s=>document.querySelector(s)?.innerText.includes('92%') && document.querySelector('footer').getAttribute('aria-busy')==='false',row('claude'))
+  assert.equal(await page.eval(()=>document.activeElement.getAttribute('aria-label')),'Atualizar assinaturas')
+  const values=await page.eval(s=>[...document.querySelector(s).querySelectorAll('dl time')].map(el=>el.dateTime),row('claude'))
+  assert.deepEqual(values,['2031-03-01T12:00:00.000Z','2031-03-07T12:00:00.000Z'])
+  assert.match(await page.eval(s=>document.querySelector(s).innerText,row('codex')),/13 créditos/)
 })

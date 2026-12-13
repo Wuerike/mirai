@@ -1,8 +1,7 @@
 import {locale} from './settings/locale'
 import { t } from './settings/text'
-import {useCallback,useEffect,useRef,useState} from 'react'
+import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {command,providerNames,type ProviderName,type SubscriptionUsage,type UsageBalance,type UsageWindow} from '@mirai/contracts'
-import {Dialog} from './ui/Dialog'
 import {Icon} from './Icon'
 
 const providers=Object.keys(providerNames) as ProviderName[]
@@ -33,6 +32,17 @@ export function SubscriptionFooter({environmentId}:{environmentId:string}){
   const [accounts,setAccounts]=useState<Partial<Record<ProviderName,SubscriptionUsage|null>>>({})
   const [busy,setBusy]=useState(true),[error,setError]=useState(false),[open,setOpen]=useState(false)
   const generation=useRef(0),trigger=useRef<HTMLButtonElement>(null)
+  const panel=useRef<HTMLDialogElement>(null)
+  const dismiss=useRef<HTMLButtonElement>(null)
+  useLayoutEffect(()=>{
+    if(!open)return
+    dismiss.current?.focus()
+    const outside=(event:PointerEvent)=>{
+      if(event.target instanceof Node && !panel.current?.contains(event.target) && !trigger.current?.contains(event.target))setOpen(false)
+    }
+    document.addEventListener('pointerdown',outside,true)
+    return ()=>document.removeEventListener('pointerdown',outside,true)
+  },[open])
   const refresh=useCallback(()=>{
     const id=++generation.current
     setBusy(true);setError(false)
@@ -59,9 +69,9 @@ export function SubscriptionFooter({environmentId}:{environmentId:string}){
     if(urgency(row)>=80)parts.push(t("Uso elevado"))
     return parts.join(' · ')
   })
-  function close(){setOpen(false);requestAnimationFrame(()=>trigger.current?.focus())}
+  function close(){setOpen(false);trigger.current?.focus()}
   return <footer className="subscription-footer" aria-busy={busy}>
-    <button ref={trigger} type="button" aria-label={open?t("Fechar uso das assinaturas"):t("Abrir uso das assinaturas")} aria-description={descriptions.join('. ')||empty} aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(true)}>
+    <button ref={trigger} type="button" aria-label={open?t("Fechar uso das assinaturas"):t("Abrir uso das assinaturas")} aria-description={descriptions.join('. ')||empty} aria-haspopup="dialog" aria-expanded={open} aria-controls={open?"subscription-usage":undefined} onClick={()=>setOpen(!open)}>
       <span className="usage-title">{t("Assinaturas")}</span>
       {rows.map(r=><span className="usage-chip" data-provider={r.provider} data-warning={urgency(r)>=80} key={r.provider}>
         {urgency(r)>=80 && <span className="usage-warning" title={t("Uso elevado")}><Icon name="alert"/></span>}
@@ -70,13 +80,14 @@ export function SubscriptionFooter({environmentId}:{environmentId:string}){
       {rows.length>1&&<span className="usage-more">+{rows.length-1}</span>}
       {!rows.length&&<span>{empty}</span>}<Icon name="chevron"/>
     </button>
-    {open&&<Dialog label={t("Uso das assinaturas")} className="subscription-detail" onClose={close}>
-      <header><h2>{t("Uso das assinaturas")}</h2><button className="icon-button" type="button" aria-label={t("Fechar")} onClick={close}><Icon name="close"/></button></header>
+    {open&&<dialog open ref={panel} id="subscription-usage" aria-label={t("Uso das assinaturas")} className="subscription-detail"
+      onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close()}}}>
+      <header><h2>{t("Uso das assinaturas")}</h2><button ref={dismiss} className="icon-button" type="button" aria-label={t("Fechar")} onClick={close}><Icon name="close"/></button></header>
       {rows.map(details)}
       {!rows.length&&<p>{empty}</p>}
-      <div className="dialog-actions"><button type="button" aria-label={t("Atualizar assinaturas")} onClick={refresh} disabled={busy}>
+      <div className="dialog-actions"><button type="button" aria-label={t("Atualizar assinaturas")} onClick={()=>{if(!busy)refresh()}} aria-disabled={busy}>
         <Icon name="refresh"/>{busy?t("Atualizando…"):t("Atualizar")}
       </button></div>
-    </Dialog>}
+    </dialog>}
   </footer>
 }
