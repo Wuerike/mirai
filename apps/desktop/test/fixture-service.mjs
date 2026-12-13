@@ -59,7 +59,21 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
     if(!this.summary)trace({action:'open',agent,thread,resume:id??null})
     return thread
   }
-  Agent.prototype.commands=async()=>[]
+  async function waitForCatalog(kind){
+    trace({action:'catalog-start',agent,kind})
+    if(agent==='codex' && existsSync(join(dir,'segurar-catalogo'))){
+      while(!existsSync(join(dir,'liberar-catalogo')))await delay(20)
+    }
+    trace({action:'catalog-end',agent,kind})
+  }
+  Agent.prototype.commands=async()=>{
+    await waitForCatalog('commands')
+    return [{name:'catalogo-'+agent,description:agent,argumentHint:''}]
+  }
+  Agent.prototype.models=async()=>{
+    await waitForCatalog('models')
+    return [{value:'modelo-'+agent,displayName:'Modelo '+agent,description:agent}]
+  }
   Agent.prototype.history=async()=>[]
   Agent.prototype.close=()=>{}
   Agent.prototype.sendReviewed=function(thread,text){return this.send(thread,{text})}

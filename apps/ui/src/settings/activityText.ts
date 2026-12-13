@@ -37,7 +37,7 @@ export const activityText = {
   "Escreva uma mensagem, / para comandos ou @ para arquivos…": "Write a message, / for commands or @ for files…",
   "Parar": "Stop",
   "Enviar": "Send",
-  "Listar comandos do Claude…": "List Claude commands…",
+  "Listar comandos de {0}…": "List commands from {0}…",
   "Conectar o agente": "Connect the agent",
   "Nenhum comando": "No commands",
   "Nenhum arquivo": "No files",

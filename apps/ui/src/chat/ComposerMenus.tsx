@@ -1,6 +1,6 @@
 import { t } from '../settings/text'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { command, isRecord } from '@mirai/contracts'
+import { command, isRecord, providerNames } from '@mirai/contracts'
 import type { Session } from '../navigation'
 import { relativePath } from './labels'
 import { errorText } from '../ui/useAction'
@@ -18,20 +18,27 @@ function trigger(draft: string, caret: number): Trigger | undefined {
   return undefined
 }
 
-/** Commands per session, fetched once while the window lives. */
+export function providerCatalogKey(session: Session) {
+  return JSON.stringify([session.key, session.target.conversationId, session.provider ?? 'claude'])
+}
+
+/** Full command lists are reusable only within the same native conversation and provider. */
 const commandLists = new Map<string, Promise<Item[]>>()
 
 function loadCommands(session: Session,connect:boolean) {
-  let list = commandLists.get(session.key)
+  const key = providerCatalogKey(session)
+  let list = commandLists.get(key)
   if (!list) {
     list = window.mirai!.command(command('chat.commands', session.target,{connect})).then(result => {
       const items=(Array.isArray(result.commands) ? result.commands : []).filter(isRecord)
         .map(c => ({ key: String(c.name), label: `/${String(c.name)}`, get description(){ return ['new','clear'].includes(String(c.name)) ? t("Reiniciar contexto desta sessão") : c.name==='resume' ? t("Retomar uma sessão desta atividade") : String(c.description ?? '') }, insert: `/${String(c.name)} ` }))
-      if(result.localOnly)items.push({key:'',get label(){return t("Listar comandos do Claude…")},get description(){return t("Conectar o agente")},insert:''})
+      if(result.localOnly)items.push({key:'',get label(){return t("Listar comandos de {0}…",providerNames[session.provider ?? 'claude'])},get description(){return t("Conectar o agente")},insert:''})
       return items
     })
-    list.catch(() => commandLists.delete(session.key))
-    if(connect)commandLists.set(session.key, list)
+    if (connect) {
+      commandLists.set(key, list)
+      list.catch(() => { if (commandLists.get(key) === list) commandLists.delete(key) })
+    }
   }
   return list
 }
@@ -75,7 +82,9 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
   const kind = found?.kind
   const [allCommands,setAllCommands]=useState(false)
   const connect=allCommands || !'resume'.startsWith(found?.query.toLowerCase() ?? '')
-  const [source, setSource] = useState<{ kind: '/' | '@'; items?: Item[]; error?: string }>()
+  const catalog = providerCatalogKey(session)
+  const [loaded, setSource] = useState<{ catalog: string; kind: '/' | '@'; items?: Item[]; error?: string }>()
+  const source = loaded?.catalog === catalog ? loaded : undefined
   // The highlighted item, back to the first whenever the query changes.
   const [pick, setPick] = useState({ query: '', index: 0 })
   const [closed, setClosed] = useState<string>()
@@ -88,9 +97,9 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
     if (!kind) {setAllCommands(false);return}
     let live = true
     void (kind === '/' ? loadCommands(latest.current,connect) : loadFiles(latest.current))
-      .then(items => { if (live) setSource({ kind, items }) }, error => { if (live) setSource({ kind, error: errorText(error) }) })
+      .then(items => { if (live) setSource({ catalog, kind, items }) }, error => { if (live) setSource({ catalog, kind, error: errorText(error) }) })
     return () => { live = false }
-  }, [kind,connect])
+  }, [kind,connect,catalog])
   const query = found?.query.toLowerCase() ?? ''
   const active = pick.query === query ? pick.index : 0
   const setActive = (index: number) => setPick({ query, index })

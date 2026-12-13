@@ -452,6 +452,41 @@ test('REV CHAT-03 conversa iniciada identifica a troca como ação que exige rev
   assert.deepEqual((await transport(page)).filter(row => row.agent==='opencode' && row.action==='send'), [])
 })
 
+test('REV CHAT-05 resposta tardia do agente anterior não substitui modelos nem comandos atuais', async t => {
+  const page = await desktop(t)
+  await chooseInitialAgent(page, 'codex')
+  await writeFile(join(page.dir,'segurar-catalogo'),'')
+  await page.eval(() => document.querySelector('.model-picker button').click())
+  await page.eval(() => document.querySelector('#chat-message').focus())
+  await page.type('/catalogo')
+  async function catalogReturned(action,agent) {
+    for (let tries=0; tries<120; tries++){
+      const records=await transport(page).catch(err=>{
+        if(err.code==='ENOENT')return []
+        throw err
+      })
+      if(['models','commands'].every(kind=>records.some(row=>row.agent===agent && row.action===action && row.kind===kind)))return
+      await new Promise(resolve=>setTimeout(resolve,50))
+    }
+    assert.fail(agent+' '+action+' não completou ambas as consultas')
+  }
+  const lists = () => page.eval(() => [...document.querySelectorAll('.composer-menu [role=option] strong, .model-picker [role=option] strong')].map(el=>el.textContent))
+  try {
+    await catalogReturned('catalog-start','codex')
+    await chooseInitialAgent(page, 'opencode')
+    await page.eval(() => document.querySelector('.model-picker button').click())
+    await catalogReturned('catalog-end','opencode')
+    await waitFor(page,()=>document.querySelector('.model-picker [role=option] strong')?.textContent==='Modelo opencode'
+      && document.querySelector('.composer-menu [role=option] strong')?.textContent==='/catalogo-opencode')
+  } finally {
+    await writeFile(join(page.dir,'liberar-catalogo'),'')
+  }
+  await catalogReturned('catalog-end','codex')
+  // Let the gateway settle both late replies before checking the visible choices.
+  await page.eval(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+  assert.deepEqual(await lists(), ['/catalogo-opencode','Modelo opencode'])
+})
+
 test('SESSION-01 troca mantém aba atividade sessão e histórico após reabrir',async t=>{
   const page=await handoffPage(t)
   await newTab(page,'Nova sessão')

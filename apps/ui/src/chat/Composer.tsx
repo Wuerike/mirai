@@ -6,7 +6,7 @@ import { Icon } from '../Icon'
 import { Handoff } from './Handoff'
 import type { Session } from '../navigation'
 import { addImages, DraftImages, encodeImages, type DraftImage } from './Attachments'
-import { useComposerMenus } from './ComposerMenus'
+import { providerCatalogKey, useComposerMenus } from './ComposerMenus'
 import { modeLabels } from '../sessions/AccessModePicker'
 import { ConfirmDialog } from '../ui/Dialog'
 import { MenuButton } from '../ui/Menu'
@@ -286,7 +286,7 @@ export function Composer({ session, limit, connected, available, failed, onResum
     {error && <p className="composer-error" role="alert">{error}</p>}
     <div className="composer-bar">
       <Handoff session={session} connected={connected && available} choosingAgent={choosingAgent} onInitialChoice={chooseInitialAgent}/>
-      <ModelPicker session={session} disabled={!connected || choosingAgent}/>
+      <ModelPicker key={providerCatalogKey(session)} session={session} disabled={!connected || choosingAgent}/>
       <ModePicker session={session} limit={limit} disabled={!canSend}/>
       {session.context && <ContextRing context={session.context}/>}
       {stopping ? <button type="button" className="composer-stop" aria-label={t("Parar")} title={t("Parar")} disabled={!connected} onClick={() => void stop()}><span/></button>
