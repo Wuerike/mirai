@@ -22,7 +22,12 @@ async function settings(page) {
   await page.eval(() => document.querySelector('.rail-settings').click())
 }
 
+async function appearance(page) {
+  await page.eval(()=>document.querySelector('[data-settings-page="appearance"]').click())
+  await waitFor(page,()=>document.querySelector('[data-preference=locale]'))
+}
 async function changeLanguage(page, value) {
+  await appearance(page)
   await page.eval(value => {
     const select = document.querySelector('[data-preference=locale]')
     select.value = value
@@ -51,6 +56,7 @@ test('LOCALE-01 interface menus mensagens e nomes acessíveis iniciam em inglês
   assert.ok(menu[1].items.includes('Select All'))
   assert.equal(await page.eval(()=>document.querySelector('.settings-detail h1').textContent),'Sessions')
   assert.equal(await page.eval(() => document.querySelector('.rail-settings').getAttribute('aria-label')), 'Settings')
+  await appearance(page)
   assert.equal(await page.eval(() => document.querySelector('[data-preference=locale]').labels[0].firstChild.textContent), 'Language')
 })
 
@@ -66,6 +72,7 @@ test('LOCALE-02 seleção de pt-BR traduz a interface e persiste na reabertura',
   await settings(page)
   assert.equal(await page.eval(()=>document.querySelector('.settings-detail h1').textContent),'Sessões')
   assert.equal(await page.eval(()=>document.querySelector('.rail-settings').getAttribute('aria-label')),'Configurações')
+  await appearance(page)
   assert.equal(await page.eval(()=>document.querySelector('[data-preference=locale]').labels[0].firstChild.textContent),'Idioma')
   assert.equal(await page.eval(() => document.querySelector('[data-preference=locale]').value), 'pt-BR')
 })

@@ -16,7 +16,8 @@ import { dispatch } from '../../service/src/commands.ts'
 // The renderer, IPC, gateway, SQLite, event polling and PTY are production code.
 // The controlled provider opens slowly. Only the short delegation scenarios receive an answer.
 const dir=process.argv.at(-1), mode=process.env.MIRAI_DESKTOP_TEST_AGENTS
-if(mode==='scripted'){
+const scripted=mode==='scripted'||mode==='usage-scripted'
+if(scripted){
 Claude.prototype.open = async (id) => { await delay(160); return id ?? randomUUID() }
 Claude.prototype.send = async function(threadId, {text}) {
   const turnId = randomUUID()
@@ -131,7 +132,7 @@ const store = new Store(join(dir, 'mirai.sqlite'), env.environmentId)
 const activity = await dispatch(store, command('workspace.create', env, { title: 'Desktop test', selection: [], accessMode: 'workspace-write' }))
 await dispatch(store, command('navigation.select', activity.target))
 store.close()
-const close=await serve(env.environmentId, dir,mode==='scripted'?undefined:controlledAgents(mode==='offline'),usageFixtures(dir,mode))
+const close=await serve(env.environmentId, dir,scripted?undefined:controlledAgents(mode==='offline'),usageFixtures(dir,mode))
 if(!close)throw Error('Fixture service already running')
 async function quit(){
   try{await close();process.exit(0)}catch(error){console.error(error);process.exit(1)}

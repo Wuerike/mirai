@@ -117,7 +117,7 @@ export const shellText = {
   "Sem combinação": "Unassigned",
   "Carregando atalhos…": "Loading shortcuts\u2026",
 
-  "Aparência": "Appearance",
+  "Aparência e idioma": "Appearance and language",
   "Tema e cores": "Theme and colors",
   "Tema": "Theme",
   "Escuro": "Dark",
