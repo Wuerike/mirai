@@ -88,7 +88,12 @@ app.whenReady().then(async () => {
   ipcMain.handle('mirai:menuFocus',(event,value)=>{verified(event);event.sender.setIgnoreMenuShortcuts(value===true)})
   ipcMain.handle('mirai:menuBindings',event=>{verified(event);return menuBindings()})
   ipcMain.handle('mirai:setLocale',(event,value)=>{ verified(event);language.set(value) })
-  ipcMain.handle('mirai:pickFolders', event => { verified(event); return pickFolders(undefined,language.value) })
+  ipcMain.handle('mirai:pickFolders', event => {
+    verified(event)
+    const owner = BrowserWindow.fromWebContents(event.sender)
+    if (!owner) throw appError('unknownWindow')
+    return pickFolders(owner, language.value)
+  })
   ipcMain.handle('mirai:clipboardFiles', async event => {
     verified(event)
     // PLATFORM(linux): GNOME's file manager puts `x-special/gnome-copied-files`; KDE and others put `text/uri-list`.
