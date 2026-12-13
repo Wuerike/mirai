@@ -1415,3 +1415,83 @@ test('REV NAV-09 todos os clones vinculados têm mensagem própria',async t=>{
   const text=await page.eval(()=>document.querySelector('form[aria-label="Acrescentar projeto"]').textContent)
   assert.doesNotMatch(text,/Nenhum projeto cadastrado/)
 })
+
+async function settingsScreen(page,id) {
+  await page.eval(id=>document.querySelector('[data-settings-page="'+id+'"]').click(),id)
+}
+async function reviewTheme(page,theme) {
+  await settingsScreen(page,'appearance')
+  await page.eval(theme=>{
+    const select=document.querySelector('[data-preference=theme]')
+    select.value=theme
+    select.dispatchEvent(new Event('change',{bubbles:true}))
+  },theme)
+  await waitFor(page,theme=>document.documentElement.dataset.theme===theme,theme)
+}
+
+// Composite the computed colors over the real ancestor backgrounds before comparing sRGB luminances.
+async function fieldContrast(page,selector,focused=false) {
+  return page.eval((selector,focused)=>{
+    const control=document.querySelector(selector)
+    const style=getComputedStyle(control)
+    const ctx=document.createElement('canvas').getContext('2d',{willReadFrequently:true})
+    const parents=[]
+    for(let node=control.parentElement;node;node=node.parentElement)parents.unshift(node)
+    function luminance(colors) {
+      ctx.clearRect(0,0,1,1)
+      for(const color of colors){ctx.fillStyle=color;ctx.fillRect(0,0,1,1)}
+      const [r,g,b]=Array.from(ctx.getImageData(0,0,1,1).data,v=>{
+        const n=v/255
+        return n<=0.04045?n/12.92:((n+0.055)/1.055)**2.4
+      })
+      return .2126*r+.7152*g+.0722*b
+    }
+    const exterior=parents.map(el=>getComputedStyle(el).backgroundColor)
+    const interior=[...exterior,style.backgroundColor]
+    const ink=focused?style.outlineColor:style.borderTopColor
+    const ratios=[interior,exterior].map(bg=>{
+      const a=luminance(bg),b=luminance([...bg,ink])
+      return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)
+    })
+    return {ratios,width:parseFloat(focused?style.outlineWidth:style.borderTopWidth),
+      line:focused?style.outlineStyle:style.borderTopStyle,keyboard:control.matches(':focus-visible')}
+  },selector,focused)
+}
+
+test('REV VIS-01 bordas dos controles atingem 3 para 1 contra cada superfície nos três temas',async t=>{
+  const page=await shortcutPage(t)
+  for(const theme of ['dark','light','contrast']){
+    await reviewTheme(page,theme)
+    for(const [screen,selector] of [['appearance','[data-preference=theme]'],['appearance','[data-color=background]'],
+      ['archive','.settings-detail input[type=number]'],['shortcuts','.settings-detail input[type=search]']]){
+      await settingsScreen(page,screen)
+      await page.eval(selector=>document.querySelector(selector).blur(),selector)
+      const {width,line,ratios}=await fieldContrast(page,selector)
+      assert.ok(width>0 && line!=='none',theme+' '+selector)
+      for(const ratio of ratios)assert.ok(ratio>=3,theme+' '+selector+' '+ratio)
+    }
+  }
+})
+
+test('REV VIS-02 indicador de foco por teclado é visível em claro escuro e alto contraste',async t=>{
+  const page=await shortcutPage(t)
+  for(const theme of ['dark','light','contrast']){
+    await reviewTheme(page,theme)
+    await page.eval(()=>document.querySelector('[data-preference=theme]').focus())
+    await page.key('Tab')
+    for(const selector of ['[data-color=background]','[data-preference=theme]']){
+      if(selector.includes('theme'))await page.chord('Shift+Tab')
+      const {width,line,ratios,keyboard}=await fieldContrast(page,selector,true)
+      assert.ok(keyboard && width>=2 && line==='solid',theme+' '+selector)
+      for(const ratio of ratios)assert.ok(ratio>=3,theme+' '+selector+' '+ratio)
+    }
+    const file=theme==='dark'?'foco-temas.png':'foco-temas-'+theme+'.png'
+    await captureReview(page,file)
+    await settingsScreen(page,'shortcuts')
+    await waitFor(page,()=>document.querySelector('.shortcut-group summary'))
+    await page.eval(()=>document.querySelector('.shortcut-group summary').focus())
+    await page.chord('Shift+Tab')
+    const search=await fieldContrast(page,'input[type=search]',true)
+    assert.ok(search.keyboard && search.width>=2 && search.line==='solid' && search.ratios.every(r=>r>=3),theme+' search')
+  }
+})

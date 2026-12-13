@@ -14,7 +14,7 @@
   --raised: oklch(0.255 0.008 165);
   --hover: oklch(0.29 0.009 165);
   --line: oklch(0.33 0.009 165);
-  --field-line: oklch(0.38 0.01 165);
+  --field-line: oklch(0.61 0.01 165);
   --line-strong: oklch(0.44 0.01 165);
 
   /* Text */
@@ -95,7 +95,7 @@
 :root[data-theme=light] {
   color-scheme: light;
   --canvas:#fafcfb; --rail:#dee7e2; --side:#edf2ef; --code:#f5f8f6; --field:#fff;
-  --raised:#f0f5f2; --hover:#dce8e1; --line:#bacbc1; --field-line:#82988a; --line-strong:#667b6e;
+  --raised:#f0f5f2; --hover:#dce8e1; --line:#bacbc1; --field-line:#697d70; --line-strong:#667b6e;
   --text:#17281e; --text-soft:#243b2c; --muted:#435b4b; --faint:#52645a;
   --accent:#13623b; --accent-hover:#0c502f; --on-accent:#fff; --selected:#d3eadc; --selection:#b9dbc6;
   --warn:#79500b; --danger:#ab2b39; --added:#246a3c;
