@@ -377,7 +377,7 @@ test('AGENT-03 indisponibilidade e falta de login preservam o prompt',async t=>{
   await unavailable('codex','Codex indisponível','segundo prompt preservado')
 })
 
-const providerSelect='[aria-label="Trocar agente"]',reviewText='[aria-label="Texto da passagem"]'
+const providerSelect='[aria-label="Trocar agente"]',reviewText='dialog.handoff-dialog textarea'
 async function handoffPage(t){
   const page=await desktop(t)
   await waitFor(page,()=>document.querySelector('#chat-message'))
@@ -400,8 +400,11 @@ async function revise(page,text){
 async function dialogAction(page,label){
   await page.eval(label=>[...document.querySelectorAll('dialog button')].find(b=>b.textContent===label).click(),label)
 }
+async function sendReview(page) {
+  await page.eval(()=>[...document.querySelectorAll('dialog button')].find(b=>b.textContent.startsWith('Enviar e trocar para ')).click())
+}
 async function confirm(page,name,text){
-  await preview(page,name);await revise(page,text);await dialogAction(page,'Confirmar troca')
+  await preview(page,name);await revise(page,text);await sendReview(page)
   await waitFor(page,(sel,name)=>document.querySelector(sel)?.value===name&&!document.querySelector('dialog'),providerSelect,name)
 }
 async function transport(page){
@@ -421,6 +424,19 @@ async function chooseInitialAgent(page, name) {
   }, name)
 }
 
+async function captureReview(page,name) {
+  if(!process.env.MIRAI_REVIEW_CAPTURES)return
+  await page.resize([1440,900])
+  await waitFor(page,()=>innerWidth===1440 && innerHeight===900)
+  await page.eval(async()=>{
+    await document.fonts.ready
+    const dialog=document.querySelector('dialog')
+    await Promise.all((dialog?.getAnimations()??[]).map(animation=>animation.finished))
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+  })
+  await page.capture(join(process.env.MIRAI_REVIEW_CAPTURES,name))
+}
+
 test('REV CHAT-01 controle do agente conserva o lugar junto ao modelo e acesso após o primeiro envio', async t => {
   const page = await desktop(t)
   await chooseInitialAgent(page, 'opencode')
@@ -434,7 +450,7 @@ test('REV CHAT-01 controle do agente conserva o lugar junto ao modelo e acesso a
   await message(page, 'AUTOR teste')
   await waitFor(page, () => document.querySelector('.assistant-author')?.dataset.provider==='opencode')
   assert.deepEqual(await order(), before)
-  if (process.env.MIRAI_REVIEW_CAPTURES) await page.capture(join(process.env.MIRAI_REVIEW_CAPTURES,'compositor.png'))
+  await captureReview(page,'compositor.png')
 })
 
 test('REV CHAT-02 primeiro prompt chega ao agente escolhido na sessão vazia', async t => {
@@ -535,9 +551,9 @@ test('REV PASS-09 botão e Escape cancelam na mesma aba com zero envios', async 
   const page=await handoffPage(t)
   const tab=()=>page.eval(()=>document.querySelector('.workspace-tab[data-selected=true] [role=tab]').textContent)
   const original=await tab()
-  for(const escape of [false,true]){
+  for(const useEscape of [false,true]){
     await preview(page,'opencode')
-    if(escape)await page.key('Escape')
+    if(useEscape)await page.key('Escape')
     else await dialogAction(page,'Cancelar')
     await waitFor(page,()=>!document.querySelector('dialog'))
     assert.equal(await tab(),original)
@@ -574,6 +590,74 @@ test('REV PASS-11 turno solicitação tarefa e fila indicam cada bloqueio até a
   })
   await preview(page,'opencode')
   assert.equal(await page.eval(()=>document.querySelector('dialog h2').textContent),'Claude Code → OpenCode')
+})
+
+async function editPassage(t) {
+  const page=await handoffPage(t)
+  await preview(page,'opencode')
+  await page.eval(()=>document.querySelector('.handoff-dialog details summary').click())
+  return page
+}
+const finalText=page=>page.eval(sel=>document.querySelector(sel).value,reviewText)
+const markMessage=(page,index)=>page.eval(index=>document.querySelectorAll('.handoff-messages input')[index].click(),index)
+test('REV PASS-03 textos idênticos de dois autores têm rótulos distintos', async t=>{
+  const page=await handoffPage(t)
+  await withStore(page,store=>{
+    const target=store.events(0).find(e=>e.kind==='session.opened').target
+    const put=(kind,payload)=>store.append({target,operationId:crypto.randomUUID()},kind,payload)
+    put('chat.message',{role:'user',text:'a mesma observação'})
+    put('chat.item',{kind:'text',itemId:'duplicada',text:'a mesma observação',provider:'codex',streaming:false,at:Date.now()})
+  })
+  await preview(page,'opencode')
+  await page.eval(()=>document.querySelector('.handoff-dialog summary').click())
+  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.handoff-messages input')]
+    .map(input=>input.labels[0].innerText.trim()).filter(text=>text.includes('a mesma observação')).map(text=>text.split(/\s+/)[0])),['Você','Codex'])
+})
+test('REV PASS-04 marcar e desmarcar conserva a edição integral', async t=>{
+  const page=await editPassage(t)
+  const edited='  texto escolhido\nsegunda linha  '
+  await revise(page,edited)
+  for(const index of [1,0,1]){
+    await markMessage(page,index)
+    assert.equal(await finalText(page),edited)
+  }
+})
+test('REV PASS-05 inserção no cursor preserva prefixo e sufixo e segue a ordem da conversa', async t=>{
+  const page=await editPassage(t)
+  await revise(page,'Antes:  :depois')
+  await page.eval(sel=>document.querySelector(sel).setSelectionRange(7,7),reviewText)
+  await markMessage(page,1);await markMessage(page,0)
+  await dialogAction(page,'Inserir mensagens')
+  assert.equal(await finalText(page),'Antes: AUTOR claude\n\nResposta de claude :depois')
+  await captureReview(page,'editor-passagem.png')
+})
+test('REV PASS-06 desfazer restaura exatamente a versão anterior à inserção', async t=>{
+  const page=await editPassage(t)
+  await revise(page,'manter trecho escolhido')
+  await page.eval(sel=>document.querySelector(sel).setSelectionRange(7,13),reviewText)
+  await markMessage(page,0);await dialogAction(page,'Inserir mensagens')
+  assert.equal(await finalText(page),'manter AUTOR claude escolhido')
+  await dialogAction(page,'Desfazer inserção')
+  assert.equal(await finalText(page),'manter trecho escolhido')
+  assert.deepEqual(await page.eval(sel=>{const el=document.querySelector(sel);return [el.selectionStart,el.selectionEnd]},reviewText),[7,13])
+})
+test('REV PASS-07 campo final e ação de envio identificam OpenCode', async t=>{
+  const page=await editPassage(t)
+  assert.equal(await page.eval(sel=>document.querySelector(sel).labels[0].childNodes[0].textContent,reviewText),'Texto para OpenCode')
+  assert.equal(await page.eval(()=>document.querySelector('dialog .primary').textContent),'Enviar e trocar para OpenCode')
+})
+test('REV PASS-10 falha do resumo permite digitação manual e inserção de mensagens', async t=>{
+  const page=await handoffPage(t)
+  await writeFile(join(page.dir,'sem-resumo'),'')
+  await preview(page,'codex')
+  assert.equal(await finalText(page),'')
+  assert.ok(await page.eval(()=>document.querySelector('dialog .primary').disabled))
+  await revise(page,'Manual. ')
+  await markMessage(page,1)
+  await dialogAction(page,'Inserir mensagens')
+  assert.equal(await finalText(page),'Manual. Resposta de claude')
+  await sendReview(page);await waitFor(page,()=>!document.querySelector('dialog'))
+  assert.deepEqual((await transport(page)).filter(row=>row.agent==='codex'&&row.action==='send').map(row=>row.text),['Manual. Resposta de claude'])
 })
 
 test('SESSION-01 troca mantém aba atividade sessão e histórico após reabrir',async t=>{
@@ -642,9 +726,10 @@ test('SESSION-03 origem indisponível permite passagem manual ou mensagens selec
   await preview(page,'opencode')
   assert.equal(await page.eval(sel=>document.querySelector(sel).value,reviewText),'')
   await page.eval(()=>document.querySelector('dialog input[type=checkbox]').click())
+  await dialogAction(page,'Inserir mensagens')
   assert.equal(await page.eval(sel=>document.querySelector(sel).value,reviewText),'AUTOR claude')
   await revise(page,'somente o que revisei')
-  await dialogAction(page,'Confirmar troca')
+  await sendReview(page)
   await waitFor(page,()=>!document.querySelector('dialog'))
   assert.deepEqual((await transport(page)).filter(r=>r.agent==='opencode'&&r.action==='send').map(r=>r.text),['somente o que revisei'])
 })
@@ -669,7 +754,7 @@ test('SESSION-06 retorno retoma a conversa nativa com prévia somente das novida
   assert.equal(summary.agent,'codex')
   assert.ok(summary.text.includes('novidades da passagem'))
   assert.ok(!summary.text.includes('AUTOR claude'))
-  await revise(page,'retornar');await dialogAction(page,'Confirmar troca')
+  await revise(page,'retornar');await sendReview(page)
   await waitFor(page,()=>!document.querySelector('dialog'))
   const resumed=(await transport(page)).filter(r=>r.agent==='claude'&&r.action==='open').at(-1)
   assert.equal(resumed.resume,source.thread)
@@ -681,14 +766,14 @@ test('SESSION-07 falha de retomada exige nova prévia antes de abrir conversa',a
   const attempts=async()=>(await transport(page)).filter(r=>r.agent==='claude'&&r.action==='openAttempt').map(r=>r.resume)
   assert.deepEqual(await attempts(),[null])
   await writeFile(join(page.dir,'falha-retomada'),'')
-  await preview(page,'claude');await dialogAction(page,'Confirmar troca')
+  await preview(page,'claude');await sendReview(page)
   await waitFor(page,()=>[...document.querySelectorAll('dialog button')].some(b=>b.textContent==='Revisar nova conversa'))
   assert.deepEqual(await attempts(),[null,original])
   assert.equal((await transport(page)).filter(r=>r.agent==='claude'&&r.action==='send').length,1)
   await dialogAction(page,'Revisar nova conversa')
   await waitFor(page,()=>document.querySelector('dialog')?.textContent.includes('Abrir nova conversa'))
   assert.deepEqual(await attempts(),[null,original])
-  await revise(page,'nova referência autorizada');await dialogAction(page,'Confirmar troca')
+  await revise(page,'nova referência autorizada');await sendReview(page)
   await waitFor(page,()=>!document.querySelector('dialog'))
   const log=await transport(page)
   assert.deepEqual(await attempts(),[null,original,null])

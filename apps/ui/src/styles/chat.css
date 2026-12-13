@@ -343,5 +343,6 @@ p.chat-start { text-align: center; }
 .handoff-dialog { width:min(38rem,calc(100% - 2rem)); }
 .handoff-dialog label:has(textarea) { display:grid; gap:.4rem; }
 .handoff-dialog textarea { resize:vertical; width:100%; }
-.handoff-messages { display:grid; gap:.5rem; overflow:auto; max-height:10rem; }
+.handoff-messages { display:grid; gap:.5rem; overflow:auto; max-height:10rem; margin:.5rem 0; }
+.handoff-messages strong { display:block; color:var(--muted); font-size:var(--fs-xs); }
 .handoff-messages label { display:flex; align-items:baseline; gap:.4rem; white-space:pre-wrap; overflow-wrap:anywhere; }

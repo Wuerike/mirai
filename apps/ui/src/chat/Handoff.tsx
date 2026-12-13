@@ -3,16 +3,16 @@ import {useEffect,useRef,useState} from 'react'
 import {createPortal} from 'react-dom'
 import {ApplicationError,command,providerNames,type ProviderName} from '@mirai/contracts'
 import type {Session} from '../navigation'
+import {HandoffEditor,type HandoffMessage} from './HandoffEditor'
 import {Dialog} from '../ui/Dialog'
 import {errorText} from '../ui/useAction'
 
 interface Preview {id:string;source:ProviderName;destination:ProviderName;resume:boolean;text:string;manual:boolean;reason?:string;
-  messages:{sequence:number;role:string;text:string}[]}
+  messages:HandoffMessage[]}
 
 export function Handoff({session,connected,choosingAgent,onInitialChoice}:{session:Session;connected:boolean;choosingAgent:boolean;onInitialChoice:(provider:ProviderName)=>Promise<void>}){
   const [review,setReview]=useState<Preview>(),[text,setText]=useState(''),[error,setError]=useState('')
   const [busy,setBusy]=useState(false),[failedResume,setFailedResume]=useState(false)
-  const [selected,setSelected]=useState<number[]>([])
   const [preparing,setPreparing]=useState<ProviderName>()
   const generation=useRef(0)
   const trigger=useRef<HTMLSelectElement>(null)
@@ -39,7 +39,7 @@ export function Handoff({session,connected,choosingAgent,onInitialChoice}:{sessi
         await request('handoff.cancel',{id:value.id})
         return
       }
-      setReview(value);setText(value.text);setSelected([]);setFailedResume(false)
+      setReview(value);setText(value.text);setFailedResume(false)
     }catch(err){
       if(token===generation.current)setError(errorText(err))
     }finally{
@@ -98,18 +98,12 @@ export function Handoff({session,connected,choosingAgent,onInitialChoice}:{sessi
     {review&&createPortal(<Dialog label={t("Passagem de contexto")} onClose={()=>void cancel()} className="handoff-dialog">
       <h2>{providerNames[review.source]} → {providerNames[review.destination]}</h2>
       <p>{review.resume?t("Retomar conversa existente"):t("Abrir nova conversa")}</p>
-      {review.manual&&<p>{t("Escreva a passagem ou selecione mensagens desta conversa.")}</p>}
-      {!!review.messages.length&&<details open={review.manual}><summary>{t("Selecionar mensagens")}</summary><div className="handoff-messages">
-        {review.messages.map(m=><label key={m.sequence}><input type="checkbox" checked={selected.includes(m.sequence)} disabled={busy||failedResume}
-          onChange={e=>{const ids=e.target.checked?[...selected,m.sequence]:selected.filter(id=>id!==m.sequence)
-            setSelected(ids);setText(review.messages.filter(m=>ids.includes(m.sequence)).map(m=>m.text).join('\n\n'))}}/>
-          <span>{m.text}</span></label>)}</div></details>}
-      <label>{t("Texto da passagem")}<textarea aria-label={t("Texto da passagem")} rows={9} value={text} disabled={busy||failedResume}
-        onChange={e=>{setText(e.target.value);setSelected([])}}/></label>
+      <HandoffEditor key={review.id} destination={review.destination} messages={review.messages} manual={review.manual}
+        text={text} setText={setText} disabled={busy||failedResume}/>
       {error&&<p role="alert">{error}</p>}
       <div className="dialog-actions"><button type="button" disabled={busy} onClick={()=>void cancel()}>{t("Cancelar")}</button>
         {failedResume?<button type="button" className="primary" disabled={busy} onClick={()=>void preview(review.destination,review.id)}>{t("Revisar nova conversa")}</button>:
-          <button type="button" className="primary" disabled={busy||!text.trim()||!!blocked} onClick={()=>void submit()}>{t("Confirmar troca")}</button>}</div>
+          <button type="button" className="primary" disabled={busy||!text.trim()||!!blocked} onClick={()=>void submit()}>{t("Enviar e trocar para {0}",providerNames[review.destination])}</button>}</div>
     </Dialog>,document.body)}
   </div>
 }
