@@ -4,10 +4,10 @@ import {readFile} from 'node:fs/promises'
 import {join,resolve} from 'node:path'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {appCommands,markdownCommands,monacoCommands} from './shortcut-inventory.mjs'
+import {appCommands,expectedShortcuts,inventoryId,inventoryKey,markdownCommands,monacoCommands} from './shortcut-inventory.mjs'
 import {desktop,waitFor} from './harness.mjs'
 
-async function shortcuts(page){
+export async function shortcuts(page){
   await waitFor(page,()=>document.querySelector('.rail-settings'))
   await page.eval(()=>document.querySelector('.rail-settings').click())
   await page.eval(()=>document.querySelector('[data-settings-page=shortcuts]').click())
@@ -16,8 +16,7 @@ async function shortcuts(page){
   assert.equal(error,undefined)
 }
 
-test('KEYS-01 catálogo lista ação combinação efetiva e contexto do app e dos editores',async t=>{
-  const page=await desktop(t)
+export async function readShortcutSources(page){
   await page.eval(()=>{window.MonacoEnvironment={globalAPI:true}})
   await seedProjects(page,['Api'],{'nota.md':'exemplo'})
   await openFile(page,'nota.md')
@@ -28,40 +27,24 @@ test('KEYS-01 catálogo lista ação combinação efetiva e contexto do app e do
   await waitFor(page,()=>document.querySelector('.code-editor .monaco-editor'))
   const monaco=await page.eval(monacoCommands)
   const native=await page.menuShortcuts()
+  return {markdown,monaco,native}
+}
+
+test('KEYS-01 catálogo lista ação combinação efetiva e contexto do app e dos editores',async t=>{
+  const page=await desktop(t)
+  const sources=await readShortcutSources(page)
   await shortcuts(page)
   const rows=await page.eval(()=>[...document.querySelectorAll('[data-command]')].map(tr=>{
     const context=tr.cells[1]
     return [tr.dataset.command,tr.cells[0].textContent,context.firstChild.textContent,tr.querySelector('kbd').textContent,
       [...context.querySelectorAll('small')].map(el=>el.textContent).join(' ')]
   }))
-  const mod=process.platform==='darwin'?'cmd':'ctrl'
-  const normalize=chord=>chord.toLowerCase().split(' ').map(part=>{
-    const aliases={mod,cmdorctrl:mod,commandorcontrol:mod,command:'cmd',control:'ctrl',option:'alt',meta:'cmd',esc:'escape'}
-    const keys=part.split('+').map(k=>aliases[k]??k.replace(/^arrow/,''))
-    return [...keys.slice(0,-1).sort(),keys.at(-1)].join('+')
-  }).join(' ')
-  const actual=new Map(rows.map(([id,label,scope,key,when])=>[id,[label,scope,normalize(key),when]]))
+  const actual=new Map(rows.map(([id,label,scope,key,when])=>[inventoryId(id),[label,scope,inventoryKey(key),when]]))
   assert.equal(actual.size,rows.length,'duplicate command rows')
-  const expected=new Map()
-  function check(id,label,scope,key,when=''){
-    expected.set(id,[label,scope,normalize(key||'—'),when])
-  }
-  for(const row of appCommands)check(...row)
-  for(const row of monaco)check(...row)
-  for(const item of native)check('native.'+item.role,item.label,'Menu da janela',item.accelerator,item.registered===false?'Navegação nativa':'')
-  const labels={bold:'Negrito',italic:'Itálico',strike:'Tachado',code:'Código',heading:'Título',paragraph:'Texto',
-    table:'Tabela',blockquote:'Citação',codeBlock:'Bloco de código',taskList:'Tarefas',orderedList:'Lista numerada',bulletList:'Lista',hardBreak:'Quebra de linha'}
-  // Extension IDs include a platform spelling of the key. Plugin IDs retain Mod in their ID.
-  for(const [extension,chord] of markdown){
-    const plugin=['tableEditing','gapCursor','ProseMirror'].includes(extension)
-    const idPrefix='markdown:'+extension+'.'
-    const id=rows.find(([id])=>id.startsWith(idPrefix) && normalize(id.slice(idPrefix.length))===normalize(chord))?.[0]
-    assert.ok(id,'missing '+extension+' '+chord)
-    check(id,plugin?extension:labels[extension]??extension,'Documento Markdown',chord,extension)
-  }
+  const expected=expectedShortcuts(sources)
   assert.deepEqual([...actual.keys()].sort(),[...expected.keys()].sort())
   for(const [id,fields] of expected)assert.deepEqual(actual.get(id),fields,id)
-  t.diagnostic(`Catálogo conferido: ${appCommands.length} entradas do app e shell, ${new Set(monaco.map(row=>row[0])).size} Monaco, ${rows.filter(row=>row[0].startsWith('markdown:')).length} Markdown e ${native.length} menu.`)
+  t.diagnostic(`Catálogo conferido: ${appCommands.length} entradas do app e shell, ${new Set(sources.monaco.map(row=>row[0])).size} Monaco, ${rows.filter(row=>row[0].startsWith('markdown:')).length} Markdown e ${sources.native.length} menu.`)
 })
 
 async function changeKey(page,id,chord,apply=true){

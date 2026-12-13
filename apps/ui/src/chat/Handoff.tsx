@@ -3,7 +3,7 @@ import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {createPortal} from 'react-dom'
 import {ApplicationError,command,providerNames,type ProviderName} from '@mirai/contracts'
 import type {Session} from '../navigation'
-import {HandoffEditor,type HandoffMessage} from './HandoffEditor'
+import {HandoffEditor,textareaText,type HandoffMessage} from './HandoffEditor'
 import {Dialog} from '../ui/Dialog'
 import {errorText} from '../ui/useAction'
 
@@ -48,7 +48,7 @@ export function Handoff({session,connected,choosingAgent,onInitialChoice}:{sessi
         await request('handoff.cancel',{id:value.id})
         return
       }
-      setReview({...value,replaces:replace});setText(value.text);setFailedResume(false);setError(notice)
+      setReview({...value,replaces:replace});setText(textareaText(value.text));setFailedResume(false);setError(notice)
     }catch(err){
       if(token===generation.current)setError(errorText(err))
     }finally{

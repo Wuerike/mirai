@@ -295,10 +295,9 @@ p.chat-start { text-align: center; }
 /* Composer */
 .chat-composer {
   position: relative; flex: 0 0 auto; display: grid; gap: 6px; width: var(--chat-panel-width); margin: 8px auto 16px; padding: 10px 10px 8px 14px;
-  border-radius: var(--r-xl); background: var(--raised); box-shadow: 0 0 0 1px var(--line); transition: box-shadow .15s;
+  border: 1px solid var(--field-line); border-radius: var(--r-xl); background: var(--raised);
 }
-.chat-composer.dropping { box-shadow: 0 0 0 2px var(--accent); }
-.chat-composer:focus-within { box-shadow: 0 0 0 1px var(--accent-line), 0 0 0 4px var(--accent-soft); }
+.chat-composer:focus-within, .chat-composer.dropping { border-color: var(--accent); outline: 2px solid var(--accent); }
 /* The composer's ring above replaces the field's own outline. */
 .chat-composer textarea { min-height: 0; max-height: calc(8 * 1.55em); padding: 2px 0; overflow-y: auto; border: 0; outline: none; background: transparent; font-size: var(--fs-md); line-height: 1.55; resize: none; }
 /* The field's text is drawn by the layer behind it, which can mark the mentions; the field keeps the caret and the selection. */

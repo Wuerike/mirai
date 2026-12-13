@@ -5,6 +5,9 @@ import {t} from '../settings/text'
 export interface HandoffMessage {sequence:number; role:string; text:string}
 type Range = { start:number; end:number }
 
+// The textarea exposes selection offsets in its LF-normalized value.
+export function textareaText(value:string){return value.replace(/\r\n?/g,'\n')}
+
 function author(role:string){
   if(isProviderName(role))return providerNames[role]
   if(role==='user')return t("Você")
@@ -33,7 +36,7 @@ export function HandoffEditor({destination,messages,manual,text,setText,disabled
     const field=editor.current
     if(!field || !selected.length)return
     const start=field.selectionStart,end=field.selectionEnd
-    const excerpt=messages.filter(message=>selected.includes(message.sequence)).map(message=>message.text).join('\n\n')
+    const excerpt=messages.filter(message=>selected.includes(message.sequence)).map(message=>textareaText(message.text)).join('\n\n')
     const caret=start+excerpt.length
     nextRange.current={start:caret,end:caret}
     setPrevious({text,range:{start,end}})

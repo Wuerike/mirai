@@ -1,5 +1,6 @@
 import './socket.mjs'
-import './shortcuts.mjs'
+import {readShortcutSources,shortcuts as openShortcutSettings} from './shortcuts.mjs'
+import {expectedShortcuts,inventoryId} from './shortcut-inventory.mjs'
 import './appearance.mjs'
 import {git,seedProjects} from './git-explorer.mjs'
 import './locale.mjs'
@@ -643,13 +644,33 @@ test('REV PASS-04 marcar e desmarcar conserva a edição integral', async t=>{
   }
 })
 test('REV PASS-05 inserção no cursor preserva prefixo e sufixo e segue a ordem da conversa', async t=>{
-  const page=await editPassage(t)
-  await revise(page,'Antes:  :depois')
-  await page.eval(sel=>document.querySelector(sel).setSelectionRange(7,7),reviewText)
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await withStore(page,store=>{
+    const target=store.events(0).find(e=>e.kind==='session.opened').target
+    for(const text of ['A\r\nB','XYZ'])store.append({target,operationId:crypto.randomUUID()},'chat.message',{role:'user',text})
+  })
+  await preview(page,'opencode')
+  await page.eval(()=>document.querySelector('.handoff-dialog details summary').click())
+  const select=(start,end)=>page.eval((sel,start,end)=>document.querySelector(sel).setSelectionRange(start,end),reviewText,start,end)
+  const range=()=>page.eval(sel=>{const field=document.querySelector(sel);return [field.selectionStart,field.selectionEnd]},reviewText)
+  assert.equal(await finalText(page),'A\nB\nXYZ')
+  await select(3,3)
+  await markMessage(page,1);await dialogAction(page,'Inserir mensagens')
+  assert.equal(await finalText(page),'A\nBXYZ\nXYZ')
+  assert.deepEqual(await range(),[6,6])
+  await dialogAction(page,'Desfazer inserção')
+  assert.equal(await finalText(page),'A\nB\nXYZ')
+  assert.deepEqual(await range(),[3,3])
+  await select(2,3)
   await markMessage(page,1);await markMessage(page,0)
   await dialogAction(page,'Inserir mensagens')
-  assert.equal(await finalText(page),'Antes: AUTOR claude\n\nResposta de claude :depois')
+  const approved='A\nA\nB\n\nXYZ\nXYZ'
+  assert.equal(await finalText(page),approved)
+  assert.deepEqual(await range(),[10,10])
   await captureReview(page,'editor-passagem.png')
+  await sendReview(page);await waitFor(page,()=>!document.querySelector('dialog'))
+  assert.deepEqual((await transport(page)).filter(r=>r.agent==='opencode'&&r.action==='send').map(r=>r.text),[approved])
 })
 test('REV PASS-06 desfazer restaura exatamente a versão anterior à inserção', async t=>{
   const page=await editPassage(t)
@@ -704,10 +725,15 @@ test('REV PASS-12 mudar histórico ou acesso exige nova revisão antes de qualqu
   await preview(page,'opencode')
   await withStore(page,async store=>{
     const target=store.events(0).find(e=>e.kind==='session.opened').target
-    for(const change of ['histórico','acesso']){
+    const turnId=store.events(0).find(e=>e.kind==='turn.started').target.turnId
+    assert.match(await finalText(page),/AUTOR claude/)
+    for(const change of ['recuo','histórico','acesso']){
       await revise(page,'versão desatualizada '+change)
       await page.eval(sel=>{window.previaAnterior=document.querySelector(sel)},reviewText)
-      if(change==='histórico'){
+      if(change==='recuo'){
+        const result=await page.eval((target,turnId)=>window.mirai.command({version:1,operationId:crypto.randomUUID(),action:'chat.rewind',target,payload:{turnId}}),target,turnId)
+        assert.equal(result.turns,1)
+      }else if(change==='histórico'){
         store.append({target,operationId:crypto.randomUUID()},'chat.message',{role:'user',text:'Arquivo novo confirmado'})
       }else{
         await page.eval(target=>window.mirai.command({version:1,operationId:crypto.randomUUID(),action:'session.setAccessMode',target,payload:{accessMode:'read-only'}}),target)
@@ -715,7 +741,14 @@ test('REV PASS-12 mudar histórico ou acesso exige nova revisão antes de qualqu
       await sendReview(page)
       await waitFor(page,sel=>document.querySelector(sel)&&document.querySelector(sel)!==window.previaAnterior &&
         document.querySelector('dialog [role=alert]')?.textContent.includes('Confira a prévia atualizada'),reviewText)
-      assert.match(await finalText(page),/Arquivo novo confirmado/)
+      if(change==='recuo'){
+        assert.equal(await finalText(page),'')
+        assert.equal(await page.eval(()=>document.querySelectorAll('.handoff-messages input').length),0)
+        assert.ok(await page.eval(()=>document.querySelector('dialog .primary').disabled))
+      }else{
+        assert.equal(await finalText(page),'Arquivo novo confirmado')
+        assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.handoff-messages label span')].map(el=>el.lastChild.textContent)),['Arquivo novo confirmado'])
+      }
       assert.deepEqual((await transport(page)).filter(r=>r.agent==='opencode'&&r.action==='send'),[])
     }
     await revise(page,'somente a revisão final')
@@ -1250,10 +1283,7 @@ test('REV JAN-05 a 782 por 542 resposta compositor e ações de título cabem se
 
 async function shortcutPage(t){
   const page=await desktop(t)
-  await waitFor(page,()=>document.querySelector('.rail-settings'))
-  await page.eval(()=>document.querySelector('.rail-settings').click())
-  await page.eval(()=>document.querySelector('[data-settings-page=shortcuts]').click())
-  await waitFor(page,()=>document.querySelector('[data-command="terminal.input"]'))
+  await openShortcutSettings(page)
   return page
 }
 async function searchShortcuts(page,text){
@@ -1262,15 +1292,18 @@ async function searchShortcuts(page,text){
   await page.type(text)
 }
 test('REV NAV-01 contagem anunciada inclui todos os resultados do filtro antes do agrupamento',async t=>{
-  const page=await shortcutPage(t)
-  const catalog=await page.eval(()=>[...document.querySelectorAll('[data-command]')].map(row=>[...row.cells].map(c=>c.textContent).join(' ').toLowerCase()))
-  for(const term of ['Editor de código','Mover separador à esquerda','Ctrl+S']){
-    await searchShortcuts(page,term)
-    const count=catalog.filter(text=>text.includes(term.toLowerCase())).length
-    assert.ok(count>0)
-    if(term==='Editor de código')assert.ok(count>100)
-    await waitFor(page,n=>document.querySelector('.shortcut-count[role=status]')?.textContent===(n===1?'1 comando encontrado':n+' comandos encontrados'),count)
-    assert.equal(await page.eval(()=>document.querySelectorAll('[data-command]').length),count)
+  const page=await desktop(t)
+  const expected=expectedShortcuts(await readShortcutSources(page))
+  await openShortcutSettings(page)
+  for(const term of ['', 'Editor de código','Mover separador à esquerda','Ctrl+S']){
+    if(term)await searchShortcuts(page,term)
+    const ids=[...expected].filter(([,fields])=>fields.join(' ').toLowerCase().includes(term.toLowerCase())).map(([id])=>id)
+    assert.ok(ids.length>0,term)
+    if(term==='Editor de código')assert.ok(ids.length>100)
+    await waitFor(page,n=>document.querySelector('.shortcut-count[role=status]')?.textContent===(n===1?'1 comando encontrado':n+' comandos encontrados'),ids.length)
+    const actual=await page.eval(()=>[...document.querySelectorAll('[data-command]')].map(row=>({id:row.dataset.command,editable:!!row.querySelector('button')})))
+    assert.deepEqual(actual.map(row=>inventoryId(row.id)).sort(),ids.sort(),term)
+    assert.deepEqual(actual.filter(row=>row.editable).map(row=>inventoryId(row.id)).sort(),ids.filter(id=>id!=='terminal.input'),term)
   }
 })
 test('REV NAV-02 limpar busca sem resultados restaura lista e foco na pesquisa',async t=>{
@@ -1286,7 +1319,12 @@ test('REV NAV-02 limpar busca sem resultados restaura lista e foco na pesquisa',
 })
 test('REV NAV-03 último comando editável do catálogo pode ser encontrado e aberto por teclado',async t=>{
   const page=await shortcutPage(t)
-  const [id,name]=await page.eval(()=>{const row=[...document.querySelectorAll('[data-command]')].findLast(row=>row.querySelector('button'));return [row.dataset.command,row.cells[0].textContent]})
+  // The catalog ends with the native menu followed by the read-only terminal entry.
+  const last=(await page.menuShortcuts()).at(-1)
+  assert.ok(last?.role)
+  const id='native.'+last.role,name=last.label
+  assert.equal(await page.eval(()=>document.querySelector('[data-command="terminal.input"] button')===null),true)
+  assert.equal(await page.eval(()=>[...document.querySelectorAll('[data-command]')].findLast(row=>row.querySelector('button'))?.dataset.command),id)
   assert.ok(await page.eval(()=>document.querySelectorAll('.shortcut-group:not([open])').length>1))
   await searchShortcuts(page,name)
   for(let i=0;i<50;i++){
@@ -1471,6 +1509,20 @@ test('REV VIS-01 bordas dos controles atingem 3 para 1 contra cada superfície n
       assert.ok(width>0 && line!=='none',theme+' '+selector)
       for(const ratio of ratios)assert.ok(ratio>=3,theme+' '+selector+' '+ratio)
     }
+    await page.eval(()=>document.querySelector('.activity-rail [title="Atividades"]').click())
+    await waitFor(page,()=>document.querySelector('.chat-composer textarea'))
+    await page.eval(()=>document.activeElement.blur())
+    const border=await fieldContrast(page,'.chat-composer')
+    assert.ok(border.width>=1 && border.line==='solid' && border.ratios.every(r=>r>=3),theme+' compositor '+border.ratios)
+    await page.eval(()=>document.querySelector('.chat-composer textarea').focus())
+    await page.key('Tab')
+    await page.chord('Shift+Tab')
+    assert.ok(await page.eval(()=>document.querySelector('.chat-composer textarea').matches(':focus-visible')),theme)
+    const ring=await fieldContrast(page,'.chat-composer',true)
+    assert.ok(ring.width>=2 && ring.line==='solid' && ring.ratios.every(r=>r>=3),theme+' foco do compositor '+ring.ratios)
+    t.diagnostic(theme+' · contraste mínimo do compositor: '+Math.min(...border.ratios).toFixed(2)+' sem foco, '+Math.min(...ring.ratios).toFixed(2)+' com foco')
+    await page.eval(()=>document.querySelector('.rail-settings').click())
+    await waitFor(page,()=>document.querySelector('[data-settings-page="appearance"]'))
   }
 })
 
@@ -1683,6 +1735,30 @@ test('REV LOC-02 preferência antiga abre no idioma salvo e a escolha em Aparên
   assert.deepEqual((await page.menu()).map(item=>item.label),['File','Edit','View','Window'])
 })
 
+async function verifyEnglishTitleAnnouncements(page) {
+  const suggestion='[aria-label="Title suggestion"]'
+  for(const [action,announcement] of [['Accept','Title accepted.'],['Edit','Title saved.'],['Dismiss','Suggestion dismissed.']]){
+    if(action!=='Accept'){
+      await page.eval(()=>document.querySelector('button[aria-label="New tab"]').click())
+      await waitFor(page,()=>document.querySelector('.new-tab-menu [role=menuitem]'))
+      await page.eval(()=>[...document.querySelectorAll('.new-tab-menu [role=menuitem]')].find(el=>el.innerText==='New session').click())
+      await waitFor(page,()=>document.querySelector('.chat-start'))
+      await message(page,'AUTOR sugestão '+action)
+    }
+    await waitFor(page,s=>document.querySelector(s),suggestion)
+    await page.eval((s,label)=>[...document.querySelectorAll(s+' button')].find(el=>el.innerText===label).click(),suggestion,action)
+    if(action==='Edit'){
+      await waitFor(page,s=>document.activeElement.matches(s+' input'),suggestion)
+      await page.type('Nome editado')
+      await page.eval(s=>document.querySelector(s+' button[type=submit]').click(),suggestion)
+    }
+    await waitFor(page,()=>!document.querySelector('.title-suggestion') && document.activeElement.id==='chat-message')
+    assert.equal(await page.eval(()=>document.querySelector('header [role=status]').textContent),announcement)
+  }
+  await page.eval(()=>[...document.querySelectorAll('.workspace-tab [role=tab]')].find(tab=>tab.title==='AUTOR literal').click())
+  await waitFor(page,()=>document.querySelector('.user-bubble')?.textContent==='AUTOR literal')
+}
+
 test('REV LOC-03 novas ações contagens avisos e estados aparecem em inglês preservando texto de terceiros',async t=>{
   const page=await usagePage(t,'usage-scripted')
   await waitFor(page,()=>document.querySelector('#chat-message'))
@@ -1696,8 +1772,11 @@ test('REV LOC-03 novas ações contagens avisos e estados aparecem em inglês pr
   await settingsScreen(page,'shortcuts')
   await waitFor(page,()=>document.querySelector('[data-command="tabs.next"]'))
   assert.match(await page.eval(()=>document.querySelector('.shortcut-count').innerText),/^\d+ commands found$/)
-  await page.eval(()=>document.querySelector('input[type=search]').focus())
-  await page.type('zzzz-not-a-shortcut')
+  await searchShortcuts(page,'Move separator left')
+  await waitFor(page,()=>document.querySelectorAll('[data-command]').length===1)
+  assert.deepEqual(await page.eval(()=>[document.querySelector('[data-command]').dataset.command,
+    document.querySelector('.shortcut-count[role=status]').textContent]),['resize.left','1 command found'])
+  await searchShortcuts(page,'zzzz-not-a-shortcut')
   await waitFor(page,()=>document.querySelector('.shortcut-count')?.innerText==='No commands found')
   await page.eval(()=>[...document.querySelectorAll('.settings-detail button')].find(el=>el.textContent==='Clear search').click())
   await page.eval(()=>document.querySelector('[data-command="tabs.next"] button').click())
@@ -1707,15 +1786,20 @@ test('REV LOC-03 novas ações contagens avisos e estados aparecem em inglês pr
   await page.eval(()=>document.querySelector('[aria-label="Activities"]').click())
   await waitFor(page,()=>document.querySelector('.md-block p'))
   assert.deepEqual(await transcript(),original)
+  await verifyEnglishTitleAnnouncements(page)
   const trigger='[aria-label="Switch agent"]'
   await waitFor(page,s=>document.querySelector(s) && !document.querySelector(s).disabled,trigger)
   assert.equal(await page.eval(s=>document.querySelector(s+' option[value=opencode]').textContent,trigger),'Switch to OpenCode and review…')
-  await page.eval(s=>{
-    const control=document.querySelector(s)
-    control.value='opencode'
-    control.dispatchEvent(new Event('change',{bubbles:true}))
-  },trigger)
-  await waitFor(page,sel=>document.querySelector(sel),reviewText)
+  async function reviewSwitch(destination){
+    await waitFor(page,s=>document.querySelector(s) && !document.querySelector(s).disabled,trigger)
+    await page.eval((s,name)=>{
+      const control=document.querySelector(s)
+      control.value=name
+      control.dispatchEvent(new Event('change',{bubbles:true}))
+    },trigger,destination)
+    await waitFor(page,sel=>document.querySelector(sel),reviewText)
+  }
+  await reviewSwitch('opencode')
   const preview=await page.eval(sel=>{const field=document.querySelector(sel),dialog=field.closest('dialog')
     return [dialog.ariaLabel,dialog.querySelector('summary').innerText,field.labels[0].firstChild.textContent,dialog.querySelector('.primary').innerText]
   },reviewText)
@@ -1730,6 +1814,24 @@ test('REV LOC-03 novas ações contagens avisos e estados aparecem em inglês pr
   assert.match(await page.eval(()=>document.querySelector('.handoff-receipt summary').innerText),/Delivered/)
   await page.eval(()=>document.querySelector('.handoff-receipt summary').click())
   assert.equal(await page.eval(()=>document.querySelector('.handoff-receipt pre').innerText),'Conservar o texto exatamente.')
+  await reviewSwitch('claude')
+  const notices=()=>page.eval(()=>[...document.querySelectorAll('dialog p')].map(p=>p.innerText))
+  const resumed=await notices()
+  assert.ok(resumed.includes('Resume existing conversation'))
+  assert.ok(resumed.includes('The preview includes updates since Claude Code last took part.'))
+  assert.equal(await page.eval(()=>document.querySelector('dialog .native-thread summary').innerText),'Identify the Claude Code conversation')
+  await writeFile(join(page.dir,'falha-retomada'),'')
+  await dialogAction(page,'Send and switch to Claude Code')
+  await waitFor(page,()=>document.querySelector('dialog [role=alert]'))
+  assert.equal(await page.eval(()=>document.querySelector('dialog [role=alert]').innerText),'Could not resume the Claude Code conversation. Review a new conversation before sending.')
+  await dialogAction(page,'Review new conversation')
+  await waitFor(page,sel=>document.querySelector(sel) && !document.querySelector(sel).disabled,reviewText)
+  const fresh=await notices()
+  assert.ok(fresh.includes('Open new conversation'))
+  assert.ok(fresh.includes('The new conversation starts with the text below, prepared from the full available history.'))
+  assert.match(await finalText(page),/Atividade arquivada/)
+  await dialogAction(page,'Cancel')
+  await waitFor(page,()=>!document.querySelector('.handoff-dialog'))
   await page.eval(s=>document.querySelector(s).click(),meter)
   await waitFor(page,()=>document.querySelector('dialog[aria-label="Subscription usage"]'))
   assert.match(await page.eval(s=>document.querySelector(s).getAttribute('aria-description'),meter),/Claude Code 87% · Current · High usage/)

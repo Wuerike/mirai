@@ -871,6 +871,42 @@ test('prévia delimita as novidades por conversa e consulta só a origem, com co
   await assert.rejects(()=>call('handoff.preview',first,{provider:'codex'}),/solicitação|pedido|resposta|pergunta/)
 })
 
+test('retroceder invalida a prévia e preserva apenas o histórico vigente, inclusive ao retomar',async t=>{
+  const {store,chats,first,call}=await fixture(t)
+  const append=(kind:string,payload:Data,turnId?:string)=>store.append(command('chat.test',turnId?{...first,turnId}:first),kind,payload)
+  function turn(id:string){
+    append('chat.message',{role:'user',text:id}) // Persisted prompts precede turn.started without a turn ID.
+    const start=append('turn.started',{},id)
+    append('chat.item',{kind:'text',itemId:id,text:'resposta '+id,streaming:false},id)
+    append('turn.completed',{status:'completed'},id)
+    return start.sequence
+  }
+  t.mock.method(chats,'summarize',async(_session:unknown,entries:{text:string}[])=>entries.map(e=>e.text).join('\n'))
+  const preview=(provider:string)=>call('handoff.preview',first,{provider})
+  turn('preservado')
+  const known=turn('retirado')
+  store.sql.prepare('INSERT INTO native_conversations VALUES(?,?,?,?,?)').run(first.sessionId!,first.conversationId!,'codex','retomar',known)
+  turn('também retirado')
+  const old=await preview('opencode')
+  assert.match(String(old.text),/também retirado/)
+  const rewound=await call('chat.rewind',first,{turnId:'retirado'})
+  assert.equal(rewound.turns,2)
+  await assert.rejects(()=>call('handoff.confirm',first,{id:old.id,text:old.text}),/nova prévia/)
+  assert.equal(store.events(0).filter(e=>e.kind==='handoff.pending').length,0)
+  const emptyDelta=await preview('codex')
+  assert.deepEqual(emptyDelta.messages,[])
+  assert.equal(emptyDelta.text,'')
+  turn('posterior')
+  turn('recuado novamente')
+  await call('chat.rewind',first,{turnId:'recuado novamente'})
+  const full=await preview('opencode'),delta=await preview('codex')
+  const retained=['preservado','resposta preservado','posterior','resposta posterior']
+  assert.deepEqual((full.messages as Data[]).map(m=>m.text),retained)
+  assert.equal(full.text,retained.join('\n'))
+  assert.deepEqual((delta.messages as Data[]).map(m=>m.text),retained.slice(2))
+  assert.equal(delta.text,retained.slice(2).join('\n'))
+})
+
 test('SESSION-04 confirmação repetida entrega o texto revisado exatamente uma vez',async t=>{
   const log:string[]=[],threads:(string|undefined)[]=[]
   let failResume=false,failSend=false,received=false

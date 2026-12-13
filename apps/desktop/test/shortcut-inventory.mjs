@@ -137,3 +137,35 @@ export function markdownCommands(){
   }
   return keys
 }
+
+// Monaco, Tiptap and the native menu use different spellings for the same accelerator.
+export function inventoryKey(chord){
+  const mod=process.platform==='darwin'?'cmd':'ctrl'
+  const aliases={mod,cmdorctrl:mod,commandorcontrol:mod,command:'cmd',control:'ctrl',option:'alt',meta:'cmd',esc:'escape'}
+  return chord.toLowerCase().split(' ').map(part=>{
+    const keys=part.split('+').map(k=>aliases[k]??k.replace(/^arrow/,''))
+    const order=['ctrl','alt','shift','cmd']
+    const modifiers=keys.slice(0,-1).sort((a,b)=>order.indexOf(a)-order.indexOf(b) || a.localeCompare(b))
+    return [...modifiers,keys.at(-1)].join('+')
+  }).join(' ')
+}
+
+export function inventoryId(id){
+  if(!id.startsWith('markdown:'))return id
+  const split=id.indexOf('.')+1
+  return id.slice(0,split)+inventoryKey(id.slice(split))
+}
+
+export function expectedShortcuts({markdown,monaco,native}){
+  const expected=new Map()
+  function add(id,label,scope,key,when=''){
+    expected.set(inventoryId(id),[label,scope,inventoryKey(key||'—'),when])
+  }
+  for(const row of appCommands)add(...row)
+  for(const row of monaco)add(...row)
+  const labels={bold:'Negrito',italic:'Itálico',strike:'Tachado',code:'Código',heading:'Título',paragraph:'Texto',
+    table:'Tabela',blockquote:'Citação',codeBlock:'Bloco de código',taskList:'Tarefas',orderedList:'Lista numerada',bulletList:'Lista',hardBreak:'Quebra de linha'}
+  for(const [extension,chord] of markdown)add('markdown:'+extension+'.'+chord,labels[extension]??extension,'Documento Markdown',chord,extension)
+  for(const item of native)add('native.'+item.role,item.label,'Menu da janela',item.accelerator,item.registered===false?'Navegação nativa':'')
+  return expected
+}
