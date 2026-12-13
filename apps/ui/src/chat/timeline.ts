@@ -1,4 +1,4 @@
-import type {ProviderName} from '@mirai/contracts'
+import {isProviderName,type ProviderName} from '@mirai/contracts'
 import type { Data, Event } from '@mirai/contracts'
 import { runSentence, type ToolItem } from './labels'
 
@@ -11,8 +11,13 @@ export type TurnStatus = 'completed' | 'failed' | 'interrupted'
 
 /** A subagent's own timeline under its Task row, and its calls for the row's label. */
 export interface Subagent { rows: Row[]; tools: ToolItem[]; open: boolean }
+export interface HandoffReceipt {
+  state:'sending'|'delivered'|'uncertain'|'unknown'
+  source?:ProviderName
+  destination?:ProviderName
+}
 export type Row =
-  | { kind: 'user'; key: string; event: Event; turnId?: string }
+  | { kind: 'user'; key: string; event: Event; turnId?: string; handoff?:HandoffReceipt }
   | { kind: 'text'; key: string; item: TextItem }
   | { kind: 'thinking'; key: string; item: ThinkingItem; live: boolean }
   | { kind: 'tool'; key: string; item: ToolItem; subagent?: Subagent }
@@ -38,10 +43,19 @@ const cardTools = ['AskUserQuestion', 'ExitPlanMode']
 // SPEC_DEVIATION: design lists a `now` option; nothing in the projection depends on the clock (the working timer ticks in its row).
 export function projectTimeline(events: Event[], { toolCalls, expanded }: { toolCalls: ToolCalls; expanded: ReadonlySet<string> }): Row[] {
   const items = new Map<string, ChatItem>(), requests = new Map<string, Event>(), turns = new Map<string, Turn>()
+  const handoffs = new Map<string,HandoffReceipt>()
   const messages = new Set<number>(), operations = new Set<string>()
   let entries: Entry[] = [], anchor: number | undefined, open: string | undefined
   for (const event of events) {
     const turnId = event.target.turnId, p = event.payload
+    if (typeof p.id === 'string' && ['handoff.pending','handoff.delivered','handoff.uncertain'].includes(event.kind)) {
+      const prior = handoffs.get(p.id)
+      handoffs.set(p.id, {
+        state: event.kind==='handoff.delivered' ? 'delivered' : event.kind==='handoff.uncertain' ? 'uncertain' : 'sending',
+        source: isProviderName(p.source) ? p.source : prior?.source,
+        destination: isProviderName(p.destination) ? p.destination : prior?.destination,
+      })
+    }
     if (event.kind === 'chat.message' && (p.role === 'user' || p.role === 'result')) {
       // A steer enters the running turn, a message written after its turn started (a delivered result) carries it; any other opens the next one.
       const steer = p.steer === true ? open : turnId && turns.has(turnId) ? turnId : undefined
@@ -134,7 +148,11 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
   const isLive = (turn?: string) => turn !== undefined && turn === open
   const units: Unit[] = top.flatMap((entry): Unit[] => {
     const { turn } = entry
-    if (entry.event) return [{ row: { kind: 'user', key: entry.key, event: entry.event, ...entry.opens ? { turnId: entry.opens } : {} }, turn }]
+    if (entry.event) {
+      const id=entry.event.payload.handoffId
+      const handoff=typeof id==='string' ? handoffs.get(id) ?? {state:'unknown' as const} : undefined
+      return [{ row: { kind:'user', key:entry.key, event:entry.event, turnId:entry.opens, handoff }, turn }]
+    }
     if (entry.requestId) {
       // A pending card waits above the composer (`Session.pendingRequests`); a settled one leaves a receipt where it was asked.
       const event = requests.get(entry.requestId)!

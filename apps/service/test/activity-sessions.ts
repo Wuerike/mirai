@@ -919,6 +919,9 @@ test('SESSION-04 confirmação repetida entrega o texto revisado exatamente uma 
   assert.deepEqual(log,['  só este trecho  ','sem recibo'])
   received=true
   assert.equal((await call('handoff.check',third,{id:fresh.id})).state,'delivered')
+  const linked=store.events(0).filter(e=>e.payload.id===fresh.id || e.payload.handoffId===fresh.id)
+  assert.deepEqual(linked.filter(e=>e.kind.startsWith('handoff.')).map(e=>e.kind),['handoff.pending','handoff.uncertain','handoff.delivered'])
+  assert.deepEqual(linked.filter(e=>e.kind==='chat.message').map(e=>e.payload.text),['sem recibo'])
   assert.equal(log.length,2)
 })
 

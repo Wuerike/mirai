@@ -375,7 +375,7 @@ export function App() {
            current={current.target} title={current.title} connected={!!currentEnv?.connected} onRefresh={()=>openReview(reviewing)}
           messages={currentEnv?.events.filter(e=>(e.kind==='chat.message' || (e.kind==='chat.item' && e.payload.kind==='text' && e.payload.streaming===false && !e.payload.parentId)) &&
              sessionKey(e.target)===current.key && e.target.conversationId===reviewing.target.conversationId) ?? []} /> : <Conversation open={openTab} otherSessions={activitySessions.filter(s=>s.key!==current.key)} key={current.target.conversationId ?? current.key} session={current} connected={!!currentEnv?.connected} archived={activity?.archived}
-           previous={current.showPreviousConversations ? currentEnv?.events.filter(e=>(e.kind.startsWith('chat.') || e.kind.startsWith('turn.')) &&
+           previous={current.showPreviousConversations ? currentEnv?.events.filter(e=>(e.kind.startsWith('chat.') || e.kind.startsWith('turn.') || e.kind.startsWith('handoff.')) &&
             e.target.sessionId===current.target.sessionId && e.target.conversationId!==current.target.conversationId) : undefined} />}
         {current.cwd && <details className="resource-location" key={"location-"+current.key}><summary>{t("Local da sessão")}</summary><code className="path">{current.cwd}</code></details>}
       </> : connected ? <Home onActivity={()=>openPanel('activity')} onProjects={()=>openProjects(true)}/> : <EmptyState title={waiting ? t("Conectando…") : t("Serviço desconectado")}/>}

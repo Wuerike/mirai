@@ -1,13 +1,14 @@
 import { locale } from '../settings/locale'
 import { t } from '../settings/text'
 import { useLayoutEffect, useRef, useState } from 'react'
-import { formatMessage,isMessage,command, type Data, type Event, type Target } from '@mirai/contracts'
+import { formatMessage,isMessage,command,providerNames, type Data, type Event, type Target } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import { Markdown } from './Markdown'
 import { MessageImages } from './Attachments'
 import { fillComposer } from './Composer'
 import { mentionName, mentionParts } from './mentions'
 import type { MarkdownActions } from './TimelineView'
+import type { HandoffReceipt } from './timeline'
 import { ConfirmDialog } from '../ui/Dialog'
 import { clock, iso } from '../ui/format'
 import { errorText } from '../ui/useAction'
@@ -24,12 +25,22 @@ function RewindDialog({ turns, files, busy, close, confirm }: { turns: number; f
   </ConfirmDialog>
 }
 
+function Transfer({receipt,text}:{receipt:HandoffReceipt;text:string}){
+  const {state,source,destination}=receipt
+  const status=state==='delivered'?t("Entregue"):state==='uncertain'?t("Entrega incerta"):state==='sending'?t("Em envio"):t("Estado indisponível")
+  const direction=destination && (source ? `${providerNames[source]} → ${providerNames[destination]}` : t("Para {0}",providerNames[destination]))
+  return <details className="handoff-receipt" data-state={state}>
+    <summary><strong>{t("Passagem de contexto")}</strong>{direction && <span>{direction}</span>}<span className="handoff-state" role="status">{status}</span></summary>
+    <pre>{text}</pre>
+  </details>
+}
+
 /**
  * The person's message: a bubble on the right; on hover its time, copy, "Voltar até aqui" and "Ramificar daqui"
  * (only on a message that opened a turn, never while a turn runs).
  */
-export function UserMessage({ event, turnId, markdown, target, running, readOnly, onOpen }: {
-  event: Event; turnId?: string; markdown: MarkdownActions; target: Target; running?: boolean; readOnly?: boolean; onOpen?: (target: Target) => void
+export function UserMessage({ event, turnId, handoff, markdown, target, running, readOnly, onOpen }: {
+  event: Event; turnId?: string; handoff?: HandoffReceipt; markdown: MarkdownActions; target: Target; running?: boolean; readOnly?: boolean; onOpen?: (target: Target) => void
 }) {
   const text = String(event.payload.text ?? ''), at = Number(event.payload.at)
   const bubble = useRef<HTMLDivElement>(null)
@@ -56,10 +67,10 @@ export function UserMessage({ event, turnId, markdown, target, running, readOnly
   }
   const disabled = busy || running
   return <div className="user-message" data-pending={event.payload.pending === true || undefined}>
-    <div className={`user-bubble${folded ? ' folded' : ''}`} ref={bubble}><MessageImages attachments={event.payload.attachments} target={target}/>
+    {handoff ? <Transfer receipt={handoff} text={text}/> : <div className={`user-bubble${folded ? ' folded' : ''}`} ref={bubble}><MessageImages attachments={event.payload.attachments} target={target}/>
       {mentionParts(text, mention => mention.includes('/')).map((part, index) => part.mention
         // biome-ignore lint/suspicious/noArrayIndexKey: the parts are the message's own order.
-        ? <span key={index} className="mention" title={part.text}>{mentionName(part.text)}</span> : part.text)}</div>
+        ? <span key={index} className="mention" title={part.text}>{mentionName(part.text)}</span> : part.text)}</div>}
     {event.payload.pending === true && <small role="status">{t("Enviando…")}</small>}
     {typeof event.payload.failed === 'string' && <small role="alert">{t("Falha ao enviar:")} {isMessage(event.payload.issue) ? formatMessage(event.payload.issue,locale()) : event.payload.failed}</small>}
     {folded && <button type="button" className="ghost-button user-unfold" onClick={() => setFolded(false)}>{t("Mostrar mensagem inteira")}</button>}

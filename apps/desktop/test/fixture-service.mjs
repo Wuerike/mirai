@@ -1,6 +1,6 @@
 import {usageFixtures} from './usage-fixtures.mjs'
 import {controlledAgents} from '../../service/test/fixtures/agents.ts'
-import {appendFileSync,existsSync} from 'node:fs'
+import {appendFileSync,existsSync,readFileSync} from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -74,9 +74,22 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
     await waitForCatalog('models')
     return [{value:'modelo-'+agent,displayName:'Modelo '+agent,description:agent}]
   }
-  Agent.prototype.history=async()=>[]
+  Agent.prototype.history=async thread=>{
+    if(!existsSync(join(dir,'comprovante-disponivel')))return []
+    const log=readFileSync(join(dir,'agent-transport.jsonl'),'utf8').trim().split('\n').map(line=>JSON.parse(line))
+    return log.filter(r=>r.thread===thread && r.action==='send').map((r,index)=>({
+      id:'recebida-'+index,items:[{type:'userMessage',content:[{text:r.text}]}],
+    }))
+  }
   Agent.prototype.close=()=>{}
-  Agent.prototype.sendReviewed=function(thread,text){return this.send(thread,{text})}
+  Agent.prototype.sendReviewed=async function(thread,text){
+    if(existsSync(join(dir,'segurar-entrega'))){
+      while(!existsSync(join(dir,'liberar-entrega')))await delay(20)
+    }
+    const accepted=await this.send(thread,{text})
+    if(existsSync(join(dir,'perder-recibo')))throw Error('Recibo indisponível no ensaio')
+    return accepted
+  }
   Agent.prototype.send=async function(threadId,content){
     trace({action:this.summary?'summary':'send',agent,thread:threadId,text:content.text})
     if(!this.summary&&agent==='claude'&&!content.text.startsWith('AUTOR ')&&!content.text.startsWith('AGUARDAR ')&&!content.text.startsWith('Objetivo: ')&&!['retornar','nova referência autorizada'].includes(content.text))

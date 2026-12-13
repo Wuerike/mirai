@@ -704,6 +704,67 @@ test('REV PASS-12 mudar histórico ou acesso exige nova revisão antes de qualqu
   })
 })
 
+async function pendingTransfer(t,visit){
+  const page=await codexConversation(t)
+  await writeFile(join(page.dir,'segurar-entrega'),'')
+  await preview(page,'opencode');await revise(page,'Texto recebido pelo destino')
+  await sendReview(page)
+  try {
+    await waitFor(page,()=>document.querySelector('.handoff-receipt[data-state=sending]') && !document.querySelector('dialog'))
+    await visit(page)
+  }finally{await writeFile(join(page.dir,'liberar-entrega'),'')}
+  await waitFor(page,()=>document.querySelector('.handoff-receipt[data-state=delivered]'))
+  return page
+}
+test('REV REC-01 linha em envio identifica OpenCode durante a espera',async t=>{
+  await pendingTransfer(t,async page=>{
+    const summary=await page.eval(()=>document.querySelector('.handoff-receipt summary').innerText)
+    assert.match(summary,/OpenCode/);assert.match(summary,/Em envio/)
+  })
+})
+test('REV REC-02 recibo atualiza a mesma linha com origem destino e estado entregue',async t=>{
+  const page=await pendingTransfer(t,async page=>{
+    await page.eval(()=>{window.linhaPendente=document.querySelector('.handoff-receipt')})
+  })
+  assert.ok(await page.eval(()=>document.querySelectorAll('.handoff-receipt').length===1 &&
+    document.querySelector('.handoff-receipt')===window.linhaPendente))
+  assert.match(await page.eval(()=>window.linhaPendente.querySelector('summary').innerText),/Codex.*OpenCode[\s\S]*Entregue/)
+  await page.eval(()=>window.linhaPendente.querySelector('summary').click())
+  assert.equal(await page.eval(()=>window.linhaPendente.querySelector('pre').innerText),'Texto recebido pelo destino')
+  await captureReview(page,'recibo.png')
+})
+test('REV REC-03 histórico legado reaberto expande o texto integral pelo identificador',async t=>{
+  const page=await handoffPage(t),text='  Trecho exato\nsegunda linha  '
+  await withStore(page,store=>{
+    const target=store.events(0).find(e=>e.kind==='session.opened').target
+    const put=(kind,payload)=>store.append({target,operationId:crypto.randomUUID()},kind,payload)
+    put('chat.message',{role:'user',text})
+    put('chat.message',{role:'user',text,handoffId:'historica',at:Date.now()})
+    put('handoff.pending',{id:'historica',source:'claude',destination:'codex'})
+    put('handoff.delivered',{id:'historica',source:'claude',destination:'codex'})
+  })
+  await page.restart()
+  await waitFor(page,()=>document.querySelector('.handoff-receipt[data-state=delivered] summary'))
+  assert.equal(await page.eval(()=>document.querySelectorAll('.handoff-receipt').length),1)
+  assert.equal(await page.eval(text=>[...document.querySelectorAll('.user-bubble')].filter(el=>el.textContent===text).length,text),1)
+  await page.eval(()=>document.querySelector('.handoff-receipt summary').click())
+  assert.equal(await page.eval(()=>document.querySelector('.handoff-receipt[open] pre').textContent),text)
+})
+test('REV REC-04 entrega incerta persiste no reinício e conferência não reenvia',async t=>{
+  const page=await handoffPage(t)
+  await writeFile(join(page.dir,'perder-recibo'),'')
+  await preview(page,'opencode');await revise(page,'somente uma entrega');await sendReview(page)
+  const uncertain=()=>waitFor(page,()=>document.querySelector('.handoff-receipt[data-state=uncertain] summary')?.textContent.includes('Entrega incerta'))
+  await uncertain();await page.restart();await uncertain()
+  const check=()=>page.eval(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='Conferir entrega').click())
+  await check()
+  await waitFor(page,()=>document.querySelector('.chat-agent-switch [role=alert]')?.textContent.includes('ainda não confirmou'))
+  await uncertain()
+  await writeFile(join(page.dir,'comprovante-disponivel'),'')
+  await check()
+  await waitFor(page,()=>document.querySelector('.handoff-receipt[data-state=delivered] summary')?.textContent.includes('Entregue'))
+  assert.deepEqual((await transport(page)).filter(r=>r.agent==='opencode'&&r.action==='send').map(r=>r.text),['somente uma entrega'])
+})
 test('SESSION-01 troca mantém aba atividade sessão e histórico após reabrir',async t=>{
   const page=await handoffPage(t)
   await newTab(page,'Nova sessão')
@@ -727,6 +788,8 @@ test('SESSION-01 troca mantém aba atividade sessão e histórico após reabrir'
   }
   const history=()=>page.eval(()=>[...document.querySelectorAll('.timeline-row')].flatMap(row=>{
     const user=row.querySelector('.user-bubble'),agent=row.querySelector('.assistant-author')
+    const transfer=row.querySelector('.handoff-receipt pre')
+    if(transfer)return [['handoff',transfer.textContent]]
     if(user)return [['user',user.textContent]]
     return agent?[[agent.dataset.provider,row.querySelector('.md-block').textContent]]:[]
   }))
@@ -739,7 +802,7 @@ test('SESSION-01 troca mantém aba atividade sessão e histórico após reabrir'
   const first=[['user','AUTOR origem 731'],['claude','Resposta de origem 731']]
   assert.deepEqual(await history(),first)
   await confirm(page,'codex','instrução revisada 904')
-  const expected=[...first,['user','instrução revisada 904'],['codex','Recebi instrução revisada 904']]
+  const expected=[...first,['handoff','instrução revisada 904'],['codex','Recebi instrução revisada 904']]
   async function check(){
     await waitFor(page,()=>document.querySelector('[aria-label="Trocar agente"]')?.value==='codex' &&
       [...document.querySelectorAll('.md-block')].some(el=>el.textContent==='Recebi instrução revisada 904'))

@@ -36,7 +36,7 @@ interface RowContext { expanded:ReadonlySet<string>; cwd: string; target: Target
 function renderRow(row: Row, context: RowContext): ReactNode {
   const { cwd, target, markdown, toggle, readOnly } = context
   switch (row.kind) {
-    case 'user': return <UserMessage event={row.event} turnId={row.turnId} markdown={markdown} target={target} running={context.running} readOnly={readOnly} onOpen={context.onOpen}/>
+    case 'user': return <UserMessage handoff={row.handoff} event={row.event} turnId={row.turnId} markdown={markdown} target={target} running={context.running} readOnly={readOnly} onOpen={context.onOpen}/>
     case 'text': return <><small className="assistant-author" data-provider={row.item.provider??'claude'}>{providerNames[row.item.provider??'claude']}</small><Markdown text={row.item.text} streaming={row.item.streaming} {...markdown}/></>
     case 'thinking': return <Thinking item={row.item} live={row.live}/>
     case 'tool': return row.subagent ? <SubagentRow row={{ ...row, subagent: row.subagent }} cwd={cwd} toggle={toggle} render={member => renderRow(member, context)}/>

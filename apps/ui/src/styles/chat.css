@@ -161,6 +161,12 @@ p.chat-start { text-align: center; }
 .user-message.result .user-bubble { white-space: normal; }
 .user-bubble > strong { display: block; margin-bottom: 4px; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
 .user-unfold { align-self: flex-end; }
+.handoff-receipt { align-self:stretch; min-width:0; border:1px solid var(--line); border-radius:var(--r-md); background:var(--raised); }
+.handoff-receipt summary { padding:8px 12px; cursor:pointer; overflow-wrap:anywhere; font-size:var(--fs-sm); }
+.handoff-receipt summary > * { margin-inline-end:8px; }
+.handoff-state { color:var(--muted); }
+.handoff-receipt[data-state=uncertain] .handoff-state { color:var(--warn); }
+.handoff-receipt pre { margin:0; padding:8px 12px; border-top:1px solid var(--line); white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; }
 .user-actions { display: flex; align-items: center; gap: 2px; min-height: 26px; color: var(--faint); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; opacity: 0; transition: opacity .15s; }
 .user-message:hover .user-actions, .user-actions:focus-within { opacity: 1; }
 @media (hover: none) { .user-actions { opacity: 1; } }

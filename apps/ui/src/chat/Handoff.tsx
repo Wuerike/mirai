@@ -24,7 +24,8 @@ export function Handoff({session,connected,choosingAgent,onInitialChoice}:{sessi
   const provider=session.provider??'claude'
   const pending=session.events.findLast(e=>e.kind.startsWith('handoff.'))
   const uncertain=pending?.kind==='handoff.uncertain'
-  const blocked=uncertain?t("entrega incerta"):(session.pendingRequests.length || session.question)?t("solicitação pendente"):session.running?t("turno em andamento"):
+  const sending=pending?.kind==='handoff.pending'
+  const blocked=sending?t("passagem em envio"):uncertain?t("entrega incerta"):(session.pendingRequests.length || session.question)?t("solicitação pendente"):session.running?t("turno em andamento"):
     session.queue.items.length?t("mensagem na fila"):session.tasks.some(t=>t.state==='running')?t("tarefa em andamento"):undefined
   const disabled=!connected || busy || !!preparing || choosingAgent || !!blocked
   useEffect(()=>{
@@ -100,7 +101,7 @@ export function Handoff({session,connected,choosingAgent,onInitialChoice}:{sessi
       <div className="dialog-actions"><button type="button" onClick={()=>void cancel()}>{t("Cancelar")}</button></div>
     </Dialog>,document.body)}
     {!review&&error&&<span role="alert">{error}</span>}
-    {review&&createPortal(<Dialog label={t("Passagem de contexto")} onClose={()=>void cancel()} className="handoff-dialog">
+    {review && !(action==='confirm' && pending?.payload.id===review.id) && createPortal(<Dialog label={t("Passagem de contexto")} onClose={()=>void cancel()} className="handoff-dialog">
       <h2>{providerNames[review.source]} → {providerNames[review.destination]}</h2>
       <p>{review.resume?t("Retomar conversa existente"):t("Abrir nova conversa")}</p>
       <HandoffEditor key={review.id} destination={review.destination} messages={review.messages} manual={review.manual}
