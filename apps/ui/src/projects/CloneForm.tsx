@@ -18,7 +18,7 @@ export function clip(text:string){
 
 interface Entry {path:string;name:string;branches:string[];reference:string;error?:string}
 
-export function CloneForm({environmentId,registered,onSaved}:{environmentId:string;registered:string[];onSaved:(paths:string[])=>Promise<void>}){
+export function CloneForm({environmentId,registered,onSaved,onCancel}:{environmentId:string;registered:string[];onSaved:(paths:string[])=>Promise<void>;onCancel?:()=>void}){
   const [entries,setEntries]=useState<Entry[]>([])
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
@@ -68,6 +68,7 @@ export function CloneForm({environmentId,registered,onSaved}:{environmentId:stri
     </div>)}
     {entries.length>0 && <button type="submit" className="primary" disabled={busy || !valid.length || valid.some(entry=>!entry.reference)}>
       {valid.length>1 ? t("Salvar projetos") : t("Salvar projeto")}</button>}
+    {onCancel && <button type="button" disabled={busy} onClick={onCancel}>{t("Cancelar")}</button>}
     {error && <p role="alert">{error}</p>}
   </form>
 }

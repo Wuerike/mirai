@@ -28,6 +28,8 @@ async function start() {
     streams.clear()
     api.dispose()
   })
+  let pickedFolders=[]
+  ipcMain.handle('mirai:pickFolders',()=>pickedFolders)
   let sends = {}
   ipcMain.handle('mirai:command', async (_event, request) => {
     if (request.action === 'chat.send') {
@@ -77,6 +79,7 @@ async function start() {
       if(action==='menu')result=Menu.getApplicationMenu().items.map(item=>({label:item.label,items:item.submenu.items.map(i=>i.label)}))
       if (action === 'eval') result = await window.webContents.executeJavaScript(value, true)
       if (action === 'resize') window.setContentSize(...value)
+      if (action === 'folders') pickedFolders=value
       if (action === 'sends') sends = value
       if (action === 'type') await debug('Input.insertText', { text: value })
       if(action==='chord'){

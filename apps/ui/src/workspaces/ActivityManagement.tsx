@@ -2,6 +2,7 @@ import { t } from '../settings/text'
 import { useState, type FormEvent } from 'react'
 import { command, type Target } from '@mirai/contracts'
 import { ActivityArchive, Cleanup } from '../lifecycle/ArchivePanel'
+import { CloneForm } from '../projects/CloneForm'
 import { ProjectPicker, useCatalog, type Selection } from '../projects/Catalog'
 import { useWorkspaceProjects, type WorkspaceProject } from '../worktrees/ProjectRow'
 import { Page } from '../ui/Page'
@@ -11,7 +12,8 @@ import { DirectoryAccess } from './DirectoryAccess'
 import type { Activity } from './WorkspaceForm'
 
 function AddProjects({target,projects}:{target:Target;projects:WorkspaceProject[]}) {
-  const {catalog,loaded,error,setError}=useCatalog(target.environmentId)
+  const {catalog,loaded,error,setError,refresh}=useCatalog(target.environmentId)
+  const [registering,setRegistering]=useState(false)
   const [selection,setSelection]=useState<Selection[]>([])
   const [busy,setBusy]=useState(false)
   const existing=new Set(projects.map(p=>p.projectId))
@@ -24,11 +26,23 @@ function AddProjects({target,projects}:{target:Target;projects:WorkspaceProject[
     try { await window.mirai!.command(command('workspace.addProjects',target,{selection:available})); setSelection([]) }
     catch(err) {setError(errorText(err))} finally {setBusy(false)}
   }
+  async function returnToPicker(){
+    try {await refresh()}
+    catch(err){setError(errorText(err))}
+    setRegistering(false)
+  }
+  if(registering)return <section aria-label={t("Cadastrar projeto")}><h3>{t("Cadastrar projeto")}</h3>
+    <CloneForm environmentId={target.environmentId} registered={catalog.projects.map(p=>p.path)}
+      onCancel={()=>void returnToPicker()} onSaved={async paths=>{if(paths.length)await returnToPicker()}}/>
+  </section>
   return <form className="form" onSubmit={add} aria-label={t("Acrescentar projeto")}>
     <h3>{t("Acrescentar projeto")}</h3>
     {loaded && (candidates.length ? <><ProjectPicker catalog={{projects:candidates}} selection={available} change={setSelection}/>
       <button type="submit" className="primary" disabled={busy || !available.length}>{t("Confirmar inclusão")}</button></> :
-      <p className="field-hint">{t("Nenhum projeto disponível para acrescentar.")}</p>)}
+      catalog.projects.length ? <p className="field-hint">{t("Todos os projetos cadastrados já estão nesta atividade.")}</p> : <>
+        <p className="field-hint">{t("Nenhum projeto cadastrado.")}</p>
+        <button type="button" onClick={()=>setRegistering(true)}>{t("Cadastrar projeto")}</button>
+      </>)}
     {error && <p role="alert">{error}</p>}
   </form>
 }

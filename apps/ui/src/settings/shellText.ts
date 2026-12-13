@@ -20,6 +20,8 @@ export const shellText = {
   "Limpar busca": "Clear search",
   "Capturar tecla de navegação": "Record a navigation key",
   "Pressione Tab, Shift+Tab ou Escape.": "Press Tab, Shift+Tab or Escape.",
+  "Cadastrar projeto": "Register project",
+  "Todos os projetos cadastrados já estão nesta atividade.": "All registered projects are already in this activity.",
   "Título":"Heading",
   "Janela da atividade": "Activity window",
   "Visualização de arquivo": "File view",
