@@ -18,7 +18,7 @@ export function usageFixtures(dir,mode){
       usage:async()=>{
         if(state()==='failed')throw Error('offline')
         return {rate_limits_available:true,rate_limits:{five_hour:{utilization:19,resets_at:'2031-03-01T12:00:00Z'},
-          seven_day:{utilization:state()==='new'?92:87,resets_at:'2031-03-07T12:00:00Z'}}}
+          seven_day:{utilization:state()==='new'?92:state()==='threshold-79'?79:state()==='threshold-80'?80:87,resets_at:'2031-03-07T12:00:00Z'}}}
       },close(){},
     })),
     codex:async()=>{

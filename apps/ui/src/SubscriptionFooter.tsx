@@ -53,11 +53,18 @@ export function SubscriptionFooter({environmentId}:{environmentId:string}){
   const urgency=(r:SubscriptionUsage)=>r.summary&&'percent' in r.summary?r.summary.percent:-1
   rows.sort((a,b)=>urgency(b)-urgency(a)||providers.indexOf(a.provider)-providers.indexOf(b.provider))
   const empty=busy?t("Consultando assinaturas…"):error?t("Uso indisponível"):t("Nenhuma assinatura identificada")
+  const descriptions=rows.map(row=>{
+    const parts=[providerNames[row.provider]+' '+metric(row.summary)]
+    if(row.summary)parts.push(row.status==='stale'?t("Desatualizado"):t("Atual"))
+    if(urgency(row)>=80)parts.push(t("Uso elevado"))
+    return parts.join(' · ')
+  })
   function close(){setOpen(false);requestAnimationFrame(()=>trigger.current?.focus())}
   return <footer className="subscription-footer" aria-busy={busy}>
-    <button ref={trigger} type="button" aria-label={t("Uso das assinaturas")} aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(true)}>
+    <button ref={trigger} type="button" aria-label={open?t("Fechar uso das assinaturas"):t("Abrir uso das assinaturas")} aria-description={descriptions.join('. ')||empty} aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(true)}>
       <span className="usage-title">{t("Assinaturas")}</span>
       {rows.map(r=><span className="usage-chip" data-provider={r.provider} data-warning={urgency(r)>=80} key={r.provider}>
+        {urgency(r)>=80 && <span className="usage-warning" title={t("Uso elevado")}><Icon name="alert"/></span>}
         {providerNames[r.provider]} <strong>{metric(r.summary)}</strong>{r.status==='stale'&&' · '+t("Desatualizado")}
       </span>)}
       {rows.length>1&&<span className="usage-more">+{rows.length-1}</span>}

@@ -969,7 +969,7 @@ test('SESSION-08 turno e ferramenta pendentes impedem troca até resolução',as
   await preview(page,'copilot')
 })
 
-const meter='footer [aria-label="Uso das assinaturas"]'
+const meter='footer > button[aria-haspopup=dialog]'
 const row=id=>'dialog section[data-provider="'+id+'"]'
 const chip=id=>'footer [data-provider="'+id+'"]'
 async function usagePage(t,mode='usage'){
@@ -983,6 +983,7 @@ async function openUsage(page){
   await waitFor(page,()=>document.querySelector('dialog[open][aria-label="Uso das assinaturas"]'))
 }
 async function usageState(page,state){
+  await waitFor(page,()=>document.querySelector('dialog button[aria-label="Atualizar assinaturas"]:not(:disabled)'))
   await writeFile(join(page.dir,'usage-state'),state)
   await page.eval(()=>document.querySelector('dialog button[aria-label="Atualizar assinaturas"]').click())
   await waitFor(page,()=>document.querySelector('dialog button[aria-label="Atualizar assinaturas"]:not(:disabled)'))
@@ -1519,4 +1520,45 @@ test('REV VIS-09 provedor sem nome conserva métricas e omite identificadores in
   await usageState(page,'mismatch')
   assert.deepEqual(await page.eval(s=>[document.querySelector(s+' h3').textContent,document.querySelector(s+' p').textContent],row('copilot')),['GitHub Copilot','Indisponível'])
   assert.doesNotMatch(await page.eval(()=>document.querySelector('footer').outerHTML),/fixture@example.invalid|github\.com|[0-9a-f]{64}/)
+})
+
+test('REV VIS-03 80 por cento recebe sinal além da cor e descrição enquanto 79 mantém o estado normal',async t=>{
+  const page=await usagePage(t)
+  await openUsage(page)
+  for(const percent of [79,80]){
+    await usageState(page,'threshold-'+percent)
+    const mark=await page.eval(s=>{
+      const chip=document.querySelector(s),icon=chip.querySelector('[title="Uso elevado"] svg')
+      return {metric:chip.querySelector('strong').textContent,signal:!!icon?.getClientRects().length,
+        description:chip.closest('button').getAttribute('aria-description')}
+    },chip('claude'))
+    assert.equal(mark.metric,percent+'%')
+    assert.equal(mark.signal,percent===80)
+    assert.equal(mark.description.includes('Uso elevado'),percent===80)
+  }
+  await page.key('Escape')
+  await waitFor(page,()=>!document.querySelector('.subscription-detail'))
+  await captureReview(page,'consumo.png')
+})
+test('REV VIS-04 acionador focado comunica ação métrica e estado para percentual e saldo',async t=>{
+  const page=await usagePage(t)
+  await waitFor(page,()=>document.querySelector('footer')?.getAttribute('aria-busy')==='false')
+  await page.eval(s=>document.querySelector(s).focus(),meter)
+  const accessible=await page.eval(()=>[document.activeElement.getAttribute('aria-label'),document.activeElement.getAttribute('aria-description')])
+  assert.equal(accessible[0],'Abrir uso das assinaturas')
+  for(const text of ['Claude Code 87% · Atual · Uso elevado','Codex 13 créditos · Atual','GitHub Copilot 0 créditos · Atual'])assert.ok(accessible[1].includes(text),accessible)
+})
+test('REV VIS-05 zero válido indisponível e desatualizado têm apresentações distintas',async t=>{
+  const page=await usagePage(t)
+  await waitFor(page,()=>document.querySelector('footer')?.getAttribute('aria-busy')==='false')
+  const description=()=>page.eval(s=>document.querySelector(s).getAttribute('aria-description'),meter)
+  assert.match(await description(),/GitHub Copilot 0 créditos · Atual/)
+  await openUsage(page)
+  await usageState(page,'failed')
+  assert.match(await description(),/Claude Code 87% · Desatualizado/)
+  assert.match(await page.eval(s=>document.querySelector(s).innerText,chip('claude')),/87%.*Desatualizado/)
+  await usageState(page,'mismatch')
+  assert.match(await description(),/GitHub Copilot Indisponível/)
+  assert.doesNotMatch(await description(),/0 créditos/)
+  assert.match(await page.eval(s=>document.querySelector(s).innerText,chip('copilot')),/Indisponível/)
 })
