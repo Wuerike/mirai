@@ -285,7 +285,7 @@ export function Composer({ session, limit, connected, available, failed, onResum
     {session.status && !session.running && <span className="composer-status" role="status">{session.status}</span>}
     {error && <p className="composer-error" role="alert">{error}</p>}
     <div className="composer-bar">
-      <Handoff session={session} connected={connected && available} choosingAgent={choosingAgent} onInitialChoice={chooseInitialAgent}/>
+      <Handoff key={conversation} session={session} connected={connected && available} choosingAgent={choosingAgent} onInitialChoice={chooseInitialAgent}/>
       <ModelPicker key={providerCatalogKey(session)} session={session} disabled={!connected || choosingAgent}/>
       <ModePicker session={session} limit={limit} disabled={!canSend}/>
       {session.context && <ContextRing context={session.context}/>}

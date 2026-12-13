@@ -92,6 +92,9 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
       void this.permissions.ask(turnId,{kind:'approval',tool:'Read',input:{path:'notas'},grantable:false}).then(end)
       return turnId
     }
+    if(this.summary && existsSync(join(dir,'segurar-resumo'))){
+      while(!existsSync(join(dir,'liberar-resumo')))await delay(20)
+    }
     // Use only the records the service actually includes in the summary request.
     const text=this.summary?JSON.parse(content.text).map(record=>record.text).join('\n'):
       content.text.startsWith('Objetivo: ')?'Resultados: 17 divergências localizadas.\nPendências: revisar as três linhas duplicadas.':

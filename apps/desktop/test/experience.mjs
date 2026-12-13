@@ -385,9 +385,12 @@ async function handoffPage(t){
   await waitFor(page,()=>document.querySelector('.assistant-author'))
   return page
 }
-async function preview(page,name){
+async function startPreview(page,name){
   await waitFor(page,sel=>document.querySelector(sel)&&!document.querySelector(sel).disabled,providerSelect)
   await page.eval((sel,name)=>{const el=document.querySelector(sel);el.value=name;el.dispatchEvent(new Event('change',{bubbles:true}))},providerSelect,name)
+}
+async function preview(page,name){
+  await startPreview(page,name)
   await waitFor(page,sel=>document.querySelector(sel),reviewText)
 }
 async function revise(page,text){
@@ -485,6 +488,92 @@ test('REV CHAT-05 resposta tardia do agente anterior não substitui modelos nem 
   // Let the gateway settle both late replies before checking the visible choices.
   await page.eval(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
   assert.deepEqual(await lists(), ['/catalogo-opencode','Modelo opencode'])
+})
+
+async function codexConversation(t) {
+  const page=await desktop(t)
+  await chooseInitialAgent(page,'codex')
+  await message(page,'AUTOR origem Codex')
+  await waitFor(page,()=>document.querySelector('.assistant-author')?.dataset.provider==='codex')
+  return page
+}
+async function withStore(page,visit) {
+  const {Store}=await import('../../service/src/storage/database.ts')
+  const store=new Store(join(page.dir,'mirai.sqlite'),page.scope.environmentId)
+  try {return await visit(store)} finally {store.close()}
+}
+test('REV PASS-01 Codex aparece como origem enquanto prepara a prévia para OpenCode', async t=>{
+  const page=await codexConversation(t)
+  await writeFile(join(page.dir,'segurar-resumo'),'')
+  try {
+    await startPreview(page,'opencode')
+    await waitFor(page,()=>document.querySelector('dialog [role=status]')?.textContent.includes('Codex'))
+    assert.match(await page.eval(()=>document.querySelector('dialog [role=status]').textContent),/Codex.*resumo.*OpenCode/)
+  } finally {await writeFile(join(page.dir,'liberar-resumo'),'')}
+})
+test('REV PASS-02 prévia tardia após cancelar produz zero envios e mantém a origem', async t=>{
+  const page=await codexConversation(t)
+  await writeFile(join(page.dir,'segurar-resumo'),'')
+  try {
+    await startPreview(page,'opencode')
+    await waitFor(page,()=>document.querySelector('dialog [role=status]'))
+    await dialogAction(page,'Cancelar')
+    await waitFor(page,()=>!document.querySelector('dialog'))
+  } finally {await writeFile(join(page.dir,'liberar-resumo'),'')}
+  await withStore(page,async store=>{
+    for(let n=0;n<160;n++){
+      if(store.sql.prepare("SELECT 1 FROM agent_handoffs WHERE destination='opencode' AND state='cancelled'").get())break
+      await new Promise(resolve=>setTimeout(resolve,40))
+    }
+    assert.equal(store.sql.prepare("SELECT state FROM agent_handoffs WHERE destination='opencode'").get()?.state,'cancelled')
+  })
+  assert.equal(await page.eval(sel=>document.querySelector(sel)?.value,providerSelect),'codex')
+  assert.equal(await page.eval(()=>!!document.querySelector('dialog')),false)
+  assert.deepEqual((await transport(page)).filter(e=>e.agent==='opencode' && e.action==='send'),[])
+})
+test('REV PASS-09 botão e Escape cancelam na mesma aba com zero envios', async t=>{
+  const page=await handoffPage(t)
+  const tab=()=>page.eval(()=>document.querySelector('.workspace-tab[data-selected=true] [role=tab]').textContent)
+  const original=await tab()
+  for(const escape of [false,true]){
+    await preview(page,'opencode')
+    if(escape)await page.key('Escape')
+    else await dialogAction(page,'Cancelar')
+    await waitFor(page,()=>!document.querySelector('dialog'))
+    assert.equal(await tab(),original)
+    assert.equal(await page.eval(sel=>document.querySelector(sel)?.value,providerSelect),'claude')
+  }
+  assert.deepEqual((await transport(page)).filter(e=>e.agent==='opencode' && e.action==='send'),[])
+})
+test('REV CHAT-04 cancelar devolve o foco ao seletor de agente habilitado', async t=>{
+  const page=await handoffPage(t)
+  await preview(page,'opencode')
+  await page.key('Escape')
+  await waitFor(page,sel=>document.activeElement?.matches(sel) && !document.activeElement.disabled,providerSelect)
+  assert.equal(await page.eval(()=>document.activeElement.value),'claude')
+})
+test('REV PASS-11 turno solicitação tarefa e fila indicam cada bloqueio até a liberação', async t=>{
+  const page=await handoffPage(t)
+  await withStore(page, async store=>{
+    const target=store.events(0).find(e=>e.kind==='session.opened').target
+    const publish=(kind,payload)=>store.append({target:{...target,turnId:'ensaio'},operationId:crypto.randomUUID()},kind,payload)
+    const request={kind:'approval',tool:'Read',input:{path:'notas'},requestId:'manual'}
+    const task={taskId:'aux',description:'Analisar notas',background:true,startedAt:Date.now(),at:Date.now()}
+    for(const [reason,kind,on,done,off] of [
+      ['turno em andamento','turn.started',{at:Date.now()},'turn.completed',{status:'completed',at:Date.now()}],
+      ['solicitação pendente','chat.request',{...request,state:'pending'},'chat.request',{...request,state:'allowed'}],
+      ['tarefa em andamento','chat.task',{...task,state:'running'},'chat.task',{...task,state:'completed'}],
+      ['mensagem na fila','queue.updated',{items:[{id:'fila',text:'próxima',attachments:[]}],paused:true},'queue.updated',{items:[],paused:false}],
+    ]){
+      publish(kind,on)
+      await waitFor(page,(sel,reason)=>document.querySelector(sel)?.disabled &&
+        document.querySelector('.chat-agent-switch [role=status]')?.textContent.includes(reason),providerSelect,reason)
+      publish(done,off)
+      await waitFor(page,sel=>!document.querySelector(sel).disabled && !document.querySelector('.chat-agent-switch [role=status]'),providerSelect)
+    }
+  })
+  await preview(page,'opencode')
+  assert.equal(await page.eval(()=>document.querySelector('dialog h2').textContent),'Claude Code → OpenCode')
 })
 
 test('SESSION-01 troca mantém aba atividade sessão e histórico após reabrir',async t=>{
