@@ -1495,3 +1495,28 @@ test('REV VIS-02 indicador de foco por teclado é visível em claro escuro e alt
     assert.ok(search.keyboard && search.width>=2 && search.line==='solid' && search.ratios.every(r=>r>=3),theme+' search')
   }
 })
+
+test('REV VIS-08 nome público verificado consta apenas no detalhe da conta correspondente',async t=>{
+  const page=await usagePage(t)
+  await waitFor(page,()=>document.querySelector('footer')?.getAttribute('aria-busy')==='false')
+  assert.doesNotMatch(await page.eval(s=>document.querySelector(s).outerHTML,meter),/fixture|segunda-conta/)
+  await openUsage(page)
+  const heading=()=>page.eval(s=>document.querySelector(s+' h3').textContent,row('copilot'))
+  assert.match(await heading(),/GitHub Copilot.*fixture/)
+  await usageState(page,'second-account')
+  assert.match(await heading(),/GitHub Copilot.*segunda-conta/)
+  assert.doesNotMatch(await page.eval(()=>document.querySelector('.subscription-detail').innerText),/fixture/)
+  await usageState(page,'second-cache')
+  const cached=await page.eval(s=>document.querySelector(s).innerText,row('copilot'))
+  for(const text of ['segunda-conta','Desatualizado','7 créditos'])assert.ok(cached.includes(text),cached)
+  assert.doesNotMatch(await page.eval(s=>document.querySelector(s).outerHTML,meter),/fixture|segunda-conta/)
+})
+test('REV VIS-09 provedor sem nome conserva métricas e omite identificadores internos',async t=>{
+  const page=await usagePage(t)
+  await waitFor(page,()=>document.querySelector('footer')?.getAttribute('aria-busy')==='false')
+  await openUsage(page)
+  assert.deepEqual(await page.eval(s=>[document.querySelector(s+' h3').textContent,...[...document.querySelectorAll(s+' dd')].map(el=>el.firstChild.textContent)],row('claude')),['Claude Code','19%','87%'])
+  await usageState(page,'mismatch')
+  assert.deepEqual(await page.eval(s=>[document.querySelector(s+' h3').textContent,document.querySelector(s+' p').textContent],row('copilot')),['GitHub Copilot','Indisponível'])
+  assert.doesNotMatch(await page.eval(()=>document.querySelector('footer').outerHTML),/fixture@example.invalid|github\.com|[0-9a-f]{64}/)
+})

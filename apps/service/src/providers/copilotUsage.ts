@@ -29,7 +29,7 @@ function identity(login:unknown,host:unknown){
     return accountKey(url.origin.toLowerCase(),login.trim().toLowerCase())
   }catch{return null}
 }
-function quotas(account:string,data:unknown,raw=false){
+function quotas(account:string,login:string|undefined,data:unknown,raw=false){
   const rows=isRecord(data)?data[raw?'quota_snapshots':'quotaSnapshots']:null
   const windows:UsageWindow[]=[],balances:UsageBalance[]=[]
   if(isRecord(rows))for(const [name,row] of Object.entries(rows)){
@@ -48,7 +48,10 @@ function quotas(account:string,data:unknown,raw=false){
       windows.push(...windowUsage(label,percent,reset))
     }
   }
-  return reading(account,windows,balances)
+  const result=reading(account,windows,balances)
+  // GitHub.com and enterprise managed users have public handles, which can include an underscore.
+  if(result.status==='available' && login && /^[a-z0-9][a-z0-9_-]{0,38}$/i.test(login))result.publicName=login
+  return result
 }
 export async function readCopilotUsage(open=source,hold?:HoldUsage):Promise<UsageReading|null>{
   const client=await open()
@@ -64,14 +67,18 @@ export async function readCopilotUsage(open=source,hold?:HoldUsage):Promise<Usag
     if(held)return held
     const live=await client.live().catch(()=>null)
     const current=await client.active()
-    if(!current.isAuthenticated)return null
+    if(!current.isAuthenticated||current.authType==='api-key')return null
     const currentKey=identity(current.login,current.host)
     if(currentKey!==account)return {...reading(currentKey),status:'mismatch'}
-    if(live && live.identity.isAuthenticated && identity(live.identity.login,live.identity.host)===account)return quotas(account,live.data)
+    if(live && live.identity.isAuthenticated && identity(live.identity.login,live.identity.host)===account)return quotas(account,current.login,live.data)
     const cached=await client.cached().catch(()=>null)
     if(cached && isRecord(cached.user)){
       if(identity(cached.user.login,cached.host)!==account)return {...reading(account),status:'mismatch'}
-      const prior=quotas(account,cached.user,true)
+      const latest=await client.active()
+      if(!latest.isAuthenticated||latest.authType==='api-key')return null
+      const latestKey=identity(latest.login,latest.host)
+      if(latestKey!==account)return {...reading(latestKey),status:'mismatch'}
+      const prior=quotas(account,latest.login,cached.user,true)
       if(prior.status==='available')return {...prior,cached:true}
     }
     return live?{...reading(account),status:'mismatch'}:failed(account)

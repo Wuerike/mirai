@@ -11,7 +11,7 @@ export function usageFixtures(dir,mode){
   const absent=async()=>null
   if(!mode.startsWith('usage'))return {claude:absent,codex:absent,copilot:absent,opencode:absent}
   const state=()=>existsSync(join(dir,'usage-state'))?readFileSync(join(dir,'usage-state'),'utf8'):'initial'
-  const account={isAuthenticated:true,login:'fixture',host:'https://github.com'}
+  const account=()=>({isAuthenticated:true,login:state().startsWith('second-')?'segunda-conta':'fixture',host:'https://github.com'})
   return {
     claude:()=>readClaudeUsage(async()=>({
       accountInfo:async()=>state()==='none'?{}:{subscriptionType:'pro',email:state()==='mismatch'?undefined:'fixture@example.invalid'},
@@ -26,10 +26,14 @@ export function usageFixtures(dir,mode){
       return readCodexUsage(cwd=>({cwd,child:spawn(process.execPath,[resolve('apps/desktop/test/usage-codex.mjs'),state()],{cwd,stdio:'pipe'})}))
     },
     copilot:()=>readCopilotUsage(async()=>({
-      start:async()=>{},active:async()=>({...account,isAuthenticated:state()!=='none'}),
-      live:async()=>({identity:{...account,login:state()==='mismatch'?'other':account.login},data:{
-        quotaSnapshots:{premium_interactions:{quota_remaining:state()==='fractional'?0.00000001:0,tokenBasedBilling:true}}}}),
-      cached:async()=>({user:null}),close:async()=>{},
+      start:async()=>{},active:async()=>({...account(),isAuthenticated:state()!=='none'}),
+      live:async()=>{
+        if(state()==='second-cache')throw Error('offline')
+        return {identity:{...account(),login:state()==='mismatch'?'other':account().login},data:{
+          quotaSnapshots:{premium_interactions:{quota_remaining:state()==='fractional'?0.00000001:0,tokenBasedBilling:true}}}}
+      },
+      cached:async()=>state()==='second-cache'?{host:account().host,user:{login:account().login,
+        quota_snapshots:{premium_interactions:{quota_remaining:7,token_based_billing:true}}}}:{user:null},close:async()=>{},
     })),
     opencode:()=>readOpenCodeUsage(async()=>null),
   }

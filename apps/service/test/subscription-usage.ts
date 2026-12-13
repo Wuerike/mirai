@@ -195,3 +195,36 @@ test('uma credencial ainda sem assinatura identificada respeita a espera da font
   assert.deepEqual(await call(),{subscription:null})
   assert.equal(attempts,1)
 })
+
+test('o contrato público associa o login Copilot à mesma conta em leituras atuais e em cache',async t=>{
+  const store=new Store(':memory:','names')
+  t.after(()=>store.close())
+  let login='first-person',cachedLogin=login,offline=false
+  const identity=()=>({isAuthenticated:true,login,host:'https://github.com'})
+  const empty=async()=>null
+  subscriptionsFor(store,{claude:empty,codex:empty,opencode:empty,copilot:()=>readCopilotUsage(async()=>({
+    start:async()=>{},active:async()=>identity(),close:async()=>{},
+    live:async()=>{
+      if(offline)throw Error('offline')
+      return {identity:identity(),data:{quotaSnapshots:{chat:{remaining:17}}}}
+    },
+    cached:async()=>({host:identity().host,user:{login:cachedLogin,quota_snapshots:{chat:{remaining:9}}}}),
+  }))})
+  const read=async()=>(await dispatch(store,command('usage.read',{environmentId:'names'},{provider:'copilot'}))).subscription as SubscriptionUsage
+  const first=await read()
+  assert.equal(first.publicName,'first-person')
+  assert.deepEqual(first.summary,{label:'Chat',unit:'requests',value:17})
+  offline=true
+  const cached=await read()
+  assert.deepEqual([cached.publicName,cached.status,cached.summary],['first-person','stale',{label:'Chat',unit:'requests',value:9}])
+  login='second-person'
+  const switched=await read()
+  assert.deepEqual([switched.publicName,switched.status,switched.summary],[undefined,'unavailable',null])
+  cachedLogin=login
+  const second=await read()
+  assert.deepEqual([second.publicName,second.status],['second-person','stale'])
+  login='private@example.invalid';offline=false
+  const unnamed=await read()
+  assert.deepEqual([unnamed.publicName,unnamed.status,unnamed.summary],[undefined,'available',first.summary])
+  assert.doesNotMatch(JSON.stringify(unnamed),/example.invalid|github.com|[0-9a-f]{64}/)
+})

@@ -4,6 +4,7 @@ import type {UsageWindow,UsageBalance} from '@mirai/contracts'
 export type {UsageWindow,UsageBalance} from '@mirai/contracts'
 export interface UsageReading {
   account:string | null
+  publicName?:string
   status:'available' | 'unavailable' | 'failed' | 'mismatch'
   windows:UsageWindow[]
   balances:UsageBalance[]
@@ -14,7 +15,7 @@ export interface UsageReading {
 export type HoldUsage=(account:string)=>UsageReading|undefined
 export type UsageReader = (hold?:HoldUsage) => Promise<UsageReading | null>
 
-// Account equality is needed only inside this service process. No credential or login is returned to the UI.
+// Account equality is needed only inside this service process. The key stays private even when an adapter separately verifies a public login.
 const salt=randomBytes(32)
 export function accountKey(...identity:string[]) {
   return createHmac('sha256',salt).update(JSON.stringify(identity)).digest('hex')

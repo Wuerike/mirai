@@ -19,7 +19,7 @@ function Time({at}:{at:number}){
 }
 function details(row:SubscriptionUsage){
   return <section key={row.provider} data-provider={row.provider} aria-label={providerNames[row.provider]}>
-    <h3>{providerNames[row.provider]}</h3>
+    <h3>{providerNames[row.provider]}{row.publicName && ' · '+row.publicName}</h3>
     {row.status==='unavailable'?<p>{t("Indisponível")}</p>:<>
       {row.status==='stale'&&<p className="attention-text">{t("Desatualizado")}</p>}
       <dl>{[...row.windows,...row.balances].map(m=><div key={JSON.stringify([m.label,'unit' in m?m.unit:'percent',m.resetsAt])}>

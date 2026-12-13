@@ -46,7 +46,7 @@ export class Subscriptions {
       const valid=raw.status==='available' && !!raw.account
       const windows=valid?raw.windows:[],balances=valid?raw.balances:[]
       const peak=windows.reduce<(typeof windows)[number]|null>((max,row)=>!max||row.percent>max.percent?row:max,null)
-      view={provider,status:valid?(raw.cached?'stale':'available'):'unavailable',updatedAt:valid?(raw.cached?null:Date.now()):null,
+      view={provider,...(valid && raw.publicName?{publicName:raw.publicName}:{}),status:valid?(raw.cached?'stale':'available'):'unavailable',updatedAt:valid?(raw.cached?null:Date.now()):null,
         windows,balances,summary:peak??balances[0]??null}
     }
     this.entries.set(provider,{raw,view})
