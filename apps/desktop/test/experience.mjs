@@ -434,7 +434,14 @@ async function captureReview(page,name) {
     await Promise.all((dialog?.getAnimations()??[]).map(animation=>animation.finished))
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
   })
-  await page.capture(join(process.env.MIRAI_REVIEW_CAPTURES,name))
+  const path=join(process.env.MIRAI_REVIEW_CAPTURES,name)
+  for(let attempt=1; ;attempt++){
+    try {await page.capture(path);return}
+    catch(error){
+      if(attempt===3 || !String(error).includes('UnknownVizError'))throw error
+      await page.eval(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+    }
+  }
 }
 
 test('REV CHAT-01 controle do agente conserva o lugar junto ao modelo e acesso após o primeiro envio', async t => {
@@ -1045,4 +1052,68 @@ test('USAGE-05 executável isolado não aparece como assinatura',async t=>{
   await usageState(page,'none')
   assert.ok(await page.eval(()=>document.querySelector('dialog').innerText.includes('Nenhuma assinatura identificada')))
   assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('dialog [data-provider], footer [data-provider]')].map(el=>el.textContent)),[])
+})
+
+test('REV CHAT-06 sugestão junto ao nome preserva o foco e o rascunho', async t=>{
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await page.sends({delay:1000})
+  await message(page,'Conferir o relatório')
+  await page.type('Rascunho em andamento')
+  assert.equal(await page.eval(selector=>!!document.querySelector(selector),suggestion),false)
+  await waitFor(page,selector=>document.querySelector(selector),suggestion)
+  assert.deepEqual(await page.eval(selector=>[
+    document.querySelector(selector).closest('header')?.querySelector('h1')?.textContent,
+    document.activeElement.id,document.activeElement.value,
+  ],suggestion),['Sessão 1','chat-message','Rascunho em andamento'])
+  await captureReview(page,'titulo.png')
+})
+test('REV CHAT-07 editar seleciona todo o título sugerido no campo focado',async t=>{
+  const page=await titlePage(t)
+  await decideTitle(page,'Editar')
+  assert.deepEqual(await page.eval(()=>{const e=document.activeElement;return [e.tagName,e.value.slice(e.selectionStart,e.selectionEnd)]}),['INPUT','Organizar notas da reunião'])
+})
+test('REV CHAT-08 Escape preserva a sugestão e devolve o foco a Editar',async t=>{
+  const page=await titlePage(t)
+  await decideTitle(page,'Editar')
+  await page.type('Outra versão')
+  await page.key('Escape')
+  assert.deepEqual(await page.eval(selector=>[document.activeElement.textContent,document.querySelector(selector+' strong')?.textContent],suggestion),['Editar','Organizar notas da reunião'])
+  await decideTitle(page,'Editar')
+  assert.equal(await page.eval(()=>document.activeElement.value),'Organizar notas da reunião')
+})
+async function titleDecisions(page,check) {
+  for(const [i,[action,status,title]] of [
+    ['Aceitar','Título aceito.','Organizar notas da reunião'],
+    ['Salvar','Título salvo.','Título editado'],
+    ['Dispensar','Sugestão dispensada.','Sessão 3'],
+  ].entries()){
+    if(i){
+      await newTab(page,'Nova sessão')
+      await verifyTitle(page,'Sessão '+(i+1))
+      await message(page,'Sugestão seguinte')
+      await waitFor(page,s=>document.querySelector(s),suggestion)
+    }
+    if(action==='Salvar'){
+      await decideTitle(page,'Editar')
+      await page.type(title)
+    }
+    await decideTitle(page,action)
+    await waitFor(page,s=>!document.querySelector(s),suggestion)
+    await check(status,title)
+  }
+}
+test('REV CHAT-09 aceitar salvar e dispensar anunciam o resultado e focam o compositor',async t=>{
+  const page=await titlePage(t)
+  await titleDecisions(page,async status=>{
+    await waitFor(page,status=>document.activeElement.id==='chat-message' && [...document.querySelectorAll('[role=status]')].some(el=>el.textContent===status),status)
+  })
+})
+test('REV CHAT-10 reabrir recupera o título aceito ou editado e mantém a dispensa',async t=>{
+  const page=await titlePage(t)
+  await titleDecisions(page,async (_status,title)=>{
+    await page.reload()
+    await verifyTitle(page,title)
+    assert.equal(await page.eval(s=>!!document.querySelector(s),suggestion),false)
+  })
 })

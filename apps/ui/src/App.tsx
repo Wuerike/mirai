@@ -26,7 +26,7 @@ import { AssignmentPanel, SessionLink } from './delegations/AssignmentPanel'
 import { ActivityManagement } from './workspaces/ActivityManagement'
 import { Icon } from './Icon'
 import { SessionDefaultsContext, readSessionDefaults } from './sessions/defaults'
-import { SessionRow } from './sessions/SessionActions'
+import { SessionRow, TitleSuggestion } from './sessions/SessionActions'
 import { SettingsDetail, SettingsList, settingsTitle, type SettingsPage } from './settings/Settings'
 import { ExplorerResizer, SidebarResizer, useExplorerWidth, useSidebarWidth } from './SidebarResizer'
 import { EmptyState, Notice } from './ui/Page'
@@ -335,7 +335,7 @@ export function App() {
       </nav>
     </header>
     <main id="workspace-main" inert={compact && !!drawer} className={showChat || (browsing && !panel && activeDocument?.kind==='subagent') ? 'chat-view' : undefined}>
-      {viewTitle && <h1 className="sr-only">{viewTitle}</h1>}
+      {viewTitle && !(showChat && !activity?.archived) && <h1 className="sr-only">{viewTitle}</h1>}
       {scope && strip && !panel && browsing && <WorkspaceTabs key={scopeId} activity={scope} strip={strip}
         sessions={visibleSessions} open={openTab} close={id=>void update(scope,{close:id})}>
         {scopeConnected && !activity.archived && <NewTabMenu activity={scope}
@@ -348,6 +348,7 @@ export function App() {
         {exploring && !explorerVisible && <button type="button" className="icon-button explorer-toggle" aria-label={t("Mostrar explorador")} title={t("Mostrar explorador")}
           aria-expanded={false} aria-controls="workspace-explorer" onClick={toggleExplorer}><Icon name="panel"/></button>}
       </WorkspaceTabs>}
+      {showChat && current && !activity?.archived && <TitleSuggestion key={current.key} session={current} connected={!!scopeConnected}/>}
       {environments.filter(env=>env.error).map(env=><Notice key={env.id} className="main-notice" role="status">{env.issue ? formatMessage(env.issue,language) : env.error}</Notice>)}
       {tabError && <Notice tone="error" className="main-notice" role="alert">{tabError}</Notice>}
       {catalogError && projectsView && <Notice tone="error" className="main-notice" role="alert">{catalogError}</Notice>}
