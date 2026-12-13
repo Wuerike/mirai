@@ -18,6 +18,8 @@ export const shellText = {
   "1 comando encontrado": "1 command found",
   "{0} comandos encontrados": "{0} commands found",
   "Limpar busca": "Clear search",
+  "Capturar tecla de navegação": "Record a navigation key",
+  "Pressione Tab, Shift+Tab ou Escape.": "Press Tab, Shift+Tab or Escape.",
   "Título":"Heading",
   "Janela da atividade": "Activity window",
   "Visualização de arquivo": "File view",

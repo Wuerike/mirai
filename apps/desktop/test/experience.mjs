@@ -1304,3 +1304,55 @@ test('REV NAV-03 último comando editável do catálogo pode ser encontrado e ab
   await page.key('Enter')
   await waitFor(page,id=>!document.querySelector('dialog') && document.querySelector('[data-command="'+id+'"] kbd')?.textContent==='Ctrl+Alt+F12',id)
 })
+
+async function openRecorder(page,id){
+  await page.eval(id=>{
+    const row=document.querySelector('[data-command="'+id+'"]')
+    const group=row.closest('details')
+    if(!group.open)group.querySelector('summary').click()
+    const opener=row.querySelector('button')
+    opener.focus();opener.click()
+  },id)
+  await waitFor(page,()=>document.activeElement.matches('[data-key-capture]'))
+}
+test('REV NAV-04 Tab e Shift Tab alcançam Cancelar antes de gravar',async t=>{
+  const page=await shortcutPage(t)
+  for(const key of ['Tab','Shift+Tab']){
+    await openRecorder(page,'tabs.prev')
+    for(let i=0;i<6;i++){
+      await page.chord(key)
+      if(await page.eval(()=>document.activeElement.textContent==='Cancelar'))break
+    }
+    assert.deepEqual(await page.eval(()=>[document.activeElement.textContent,document.querySelector('[data-key-capture]').value,document.querySelector('[data-apply-key]').disabled]),['Cancelar','',true])
+    await page.key('Enter')
+    await waitFor(page,()=>!document.querySelector('dialog[open]'))
+  }
+})
+test('REV NAV-05 Escape cancela em navegação e foca o comando original',async t=>{
+  const page=await shortcutPage(t)
+  await openRecorder(page,'tabs.next')
+  await page.chord('Ctrl+Alt+F10')
+  await page.key('Escape')
+  await waitFor(page,()=>!document.querySelector('dialog') && document.activeElement.matches('[data-command="tabs.next"] button'))
+  assert.equal(await page.eval(()=>document.activeElement.textContent),'Right')
+})
+test('REV NAV-06 captura explícita permite Tab Shift Tab e Escape e detecta conflitos por contexto',async t=>{
+  const page=await shortcutPage(t)
+  async function capture(id,key){
+    await openRecorder(page,id)
+    await page.eval(()=>[...document.querySelectorAll('dialog button')].find(b=>b.textContent==='Capturar tecla de navegação').click())
+    await waitFor(page,()=>document.activeElement.matches('[data-key-capture]'))
+    await page.chord(key)
+    await waitFor(page,key=>document.querySelector('[data-key-capture]')?.value===key,key)
+  }
+  for(const [id,key] of [['tabs.prev','Tab'],['tabs.next','Shift+Tab'],['tabs.first','Escape'],['resize.left','Tab']]){
+    await capture(id,key)
+    await page.eval(()=>document.querySelector('[data-apply-key]').click())
+    await waitFor(page,(id,key)=>!document.querySelector('dialog') && document.querySelector('[data-command="'+id+'"] kbd').textContent===key,id,key)
+  }
+  await capture('tabs.remove','Tab')
+  assert.match(await page.eval(()=>document.querySelector('dialog [role=alert]').textContent),/Aba anterior/)
+  assert.equal(await page.eval(()=>document.querySelector('[data-apply-key]').disabled),true)
+  await page.key('Escape')
+  await waitFor(page,()=>!document.querySelector('dialog'))
+})
