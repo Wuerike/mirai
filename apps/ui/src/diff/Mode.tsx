@@ -3,6 +3,8 @@ import { eventKey,shortcut } from '../settings/keyboard'
 import { useState,useSyncExternalStore,type KeyboardEvent } from 'react'
 import type { DiffMode } from '../chat/diff'
 
+export const changeLabel=(staged:boolean)=>staged?t("No índice"):t("Alterações locais")
+
 const key = 'mirai.diff.mode'
 const changed = new EventTarget()
 function subscribe(listener: () => void) {

@@ -1,3 +1,4 @@
+import {changeLabel} from '../diff/Mode'
 import { shortcut } from '../settings/keyboard'
 import { t } from '../settings/text'
 import { useState } from 'react'
@@ -61,10 +62,10 @@ export function Changes({ target, project, entry, archived, open, onStatus }: {
       <p>{status.upstream ? (status.ahead ? t("{0} commit{1} para enviar a {2}", status.ahead, status.ahead > 1 ? 's' : '', status.upstream) : t("Nada à frente de {0}", status.upstream)) : t("Nada para enviar")}</p></div>}
     <ChangeGroup title={t("Conflitos")} changes={status.conflicts} onOpen={c => showDiff(c, false)}
       each={writable ? [{label:'Stage',icon:'add',run:c=>void git('git.stage',{paths:changePaths(c)})}] : []} busy={busy}/>
-    <ChangeGroup title="Staged" changes={status.staged} onOpen={c => showDiff(c, true)}
+    <ChangeGroup title={changeLabel(true)} changes={status.staged} onOpen={c => showDiff(c, true)}
       all={writable ? { label: t("Unstage de tudo"), icon: 'minus', run: () => void git('git.unstage',{paths:status.staged.flatMap(changePaths)}) } : undefined}
       each={writable ? [{ label: 'Unstage', icon: 'minus', run: c => void git('git.unstage', { paths: changePaths(c) }) }] : []} busy={busy}/>
-    <ChangeGroup title={t("Alterações locais")} changes={status.changes} onOpen={c => showDiff(c, false)}
+    <ChangeGroup title={changeLabel(false)} changes={status.changes} onOpen={c => showDiff(c, false)}
       all={writable ? { label: t("Stage de tudo"), icon: 'add', run: () => void git('git.stage',{paths:status.changes.flatMap(changePaths)}) } : undefined}
       each={writable ? [{ label: t("Descartar"), icon: 'rewind', run: c => setConfirm({ kind: 'discard', paths: changePaths(c) }) },
         { label: 'Stage', icon: 'add', run: c => void git('git.stage', { paths: changePaths(c) }) }] : []} busy={busy}/>

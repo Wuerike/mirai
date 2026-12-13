@@ -107,7 +107,7 @@ test('GIT-02 seleção de excluído abre o diff da exclusão',async t=>{
       return {heading:view.querySelector('h2')?.textContent??view.querySelector('p')?.textContent,
         removed:view.querySelector('.removed')?.textContent}
     })
-    assert.deepEqual(diff,{heading:deletedFile+' · '+(staged?'staged':'não staged'),removed:'-conteúdo removido'})
+    assert.deepEqual(diff,{heading:deletedFile+' · '+(staged?'No índice':'Alterações locais'),removed:'-conteúdo removido'})
   })
 })
 test('GIT-03 restauração e commit reconciliam a árvore de arquivos',async t=>{
@@ -176,7 +176,7 @@ test('GIT-08 grupos Git apresentam contagens caminhos ações e confirmação de
   const group=`[data-root="changes:${api.projectId}"]`, other=`[data-root="changes:${site.projectId}"]`
   await waitFor(page,g=>document.querySelectorAll(g+' .change-group').length===3,group)
   const counts=g=>[...document.querySelectorAll(g+' .change-group')].map(el=>[el.ariaLabel,el.querySelector('.explorer-count').textContent])
-  assert.deepEqual(await page.eval(counts,group),[['Conflitos','1'],['Staged','1'],['Alterações locais','1']])
+  assert.deepEqual(await page.eval(counts,group),[['Conflitos','1'],['No índice','1'],['Alterações locais','1']])
   await waitFor(page,g=>document.querySelectorAll(g+' .change-group').length===1,other)
   assert.deepEqual(await page.eval(counts,other),[['Alterações locais','1']])
   const row=group+' [aria-label="Alterações locais"]'
@@ -192,7 +192,7 @@ test('GIT-08 grupos Git apresentam contagens caminhos ações e confirmação de
   assert.equal(readFileSync(join(site.path,'src/nota.txt'),'utf8'),'site\n')
   await click(page,group+' [aria-label="Unstage de tudo"]')
   await click(page,group+' [aria-label="Stage de tudo"]')
-  await waitFor(page,g=>document.querySelector(g+' [aria-label="Staged"] .change-file')?.title==='src/nota.txt',group)
+  await waitFor(page,g=>document.querySelector(g+' [aria-label="No índice"] .change-file')?.title==='src/nota.txt',group)
   assert.ok(git(path,'ls-files','-u','--','conflito.txt').length>0)
   assert.equal(git(site.path,'diff','--cached','--name-only'),'')
 })
@@ -205,11 +205,11 @@ test('GIT-09 stage e unstage da renomeação operam sobre os dois caminhos',asyn
   await showExplorer(page)
   await tab(page,'Alterações')
   const pair=from+' → '+to
-  for(const [title,next] of [['Alterações locais','Stage'],['Staged','Unstage'],['Alterações locais',null]]){
+  for(const [title,next] of [['Alterações locais','Stage'],['No índice','Unstage'],['Alterações locais',null]]){
     const row=`.change-group[aria-label="${title}"] .change-row`
     await waitFor(page,(sel,pair)=>document.querySelector(sel+' .tree-dir')?.textContent===pair,row,pair)
     assert.equal(await page.eval(s=>document.querySelector(s+' .change-letter').textContent,row),'R')
-    assert.equal(git(path,'ls-files','--',from,to),title==='Staged'?to:from)
+    assert.equal(git(path,'ls-files','--',from,to),title==='No índice'?to:from)
     if(next)await click(page,row+` button[aria-label="${next} ${to}"]`)
   }
 })
@@ -421,4 +421,29 @@ test('DIFF-03 texto longo permite rolagem seleção integral e distinção de ad
     await click(page,'.tool-toggle')
     assert.equal(await page.eval(()=>document.querySelectorAll('.diff-card .patch-pane').length),0)
   })
+})
+
+test('REV LOC-01 lista e diffs de arquivo e projeto usam No índice e Alterações locais',async t=>{
+  const page=await desktop(t)
+  const [{path}]=await seedProjects(page,['Api'],{'nota.txt':'original\n'})
+  writeFileSync(join(path,'nota.txt'),'indexada\n')
+  git(path,'add','nota.txt')
+  writeFileSync(join(path,'nota.txt'),'local\n')
+  await showExplorer(page)
+  await tab(page,'Alterações')
+  await waitFor(page,()=>document.querySelectorAll('.change-group').length===2)
+  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.change-group')].map(group=>group.ariaLabel)),['No índice','Alterações locais'])
+  for(const [label,before,after] of [['No índice','original','indexada'],['Alterações locais','indexada','local']]){
+    await click(page,'.change-group[aria-label="'+label+'"] .change-file')
+    await click(page,'button[data-diff-mode=split]')
+    await waitFor(page,(label,after)=>document.querySelector('.diff-section h2')?.textContent==='nota.txt · '+label &&
+      document.querySelector('.editor.modified .view-line')?.innerText===after,label,after)
+    const texts=await page.eval(()=>['original','modified'].map(side=>document.querySelector('.editor.'+side+' .view-line').innerText))
+    assert.deepEqual(texts,[before,after])
+  }
+  await click(page,'button[aria-label="Abrir diff do projeto Api"]')
+  await waitFor(page,()=>document.querySelectorAll('.diff-section .patch-layout').length>=2)
+  const sections=await page.eval(()=>[...document.querySelectorAll('.diff-section')].map(section=>[
+    section.querySelector('h2').textContent,section.querySelector('.removed .patch-code')?.textContent,section.querySelector('.added .patch-code')?.textContent]))
+  assert.deepEqual(sections,[['No índice','original','indexada'],['Alterações locais','indexada','local']])
 })

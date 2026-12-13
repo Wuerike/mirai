@@ -6,7 +6,7 @@ import { Icon } from '../Icon'
 import { errorText } from '../ui/useAction'
 
 import { parseGitPatch, type PatchBlock } from '../chat/diff'
-import { ModePicker, useDiffMode,useWordWrap } from '../diff/Mode'
+import { changeLabel, ModePicker, useDiffMode,useWordWrap } from '../diff/Mode'
 import { PatchView } from '../diff/PatchView'
 const FileDiff = lazy(()=>import('../diff/FileDiff'))
 
@@ -32,12 +32,12 @@ function DiffView({target,file,staged}:{target:Target;file?:string;staged?:boole
       if (!active) return
       if (file!==undefined) {
         const previousPath=typeof data.previousPath==='string' ? data.previousPath : undefined
-        const label=(previousPath ? previousPath+' → ' : '')+file+' · '+(staged ? 'staged' : t("não staged"))
+        const label=(previousPath ? previousPath+' → ' : '')+file+' · '+changeLabel(!!staged)
         const versions=data.versions as FileDiffVersions|undefined
         setSections(data.diff ? [{label,previousPath,versions,
           blocks:hasBoth(versions) || versions?.kind==='binary' ? [] : parseGitPatch(String(data.diff))}] : [])
       } else {
-        setSections([[t("Commits da atividade"),data.committed],[t("No índice"),data.staged],[t("Alterações locais"),data.working]]
+        setSections([[t("Commits da atividade"),data.committed],[changeLabel(true),data.staged],[changeLabel(false),data.working]]
           .flatMap(([label,patch])=>typeof patch==='string' && patch ? [{label:String(label),blocks:parseGitPatch(patch)}] : []))
       }
     }).catch(err=>{if(active) {setSections(undefined);setError(errorText(err))}})
