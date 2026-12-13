@@ -28,7 +28,7 @@ import { Icon } from './Icon'
 import { SessionDefaultsContext, readSessionDefaults } from './sessions/defaults'
 import { SessionRow, TitleSuggestion } from './sessions/SessionActions'
 import { SettingsDetail, SettingsList, settingsTitle, type SettingsPage } from './settings/Settings'
-import { ExplorerResizer, SidebarResizer, useExplorerWidth, useSidebarWidth } from './SidebarResizer'
+import { ExplorerResizer, SidebarResizer, rail as railWidth, useExplorerWidth, useSidebarWidth } from './SidebarResizer'
 import { EmptyState, Notice } from './ui/Page'
 import { day, iso } from './ui/format'
 import '@fontsource-variable/instrument-sans'
@@ -49,31 +49,35 @@ export function App() {
   const [resolution, setResolution] = useState<string>()
   const endAttempt = useRef(0)
   const [defaults, setDefaults] = useState(readSessionDefaults)
-  const [compact, setCompact] = useState(() => window.innerWidth <= 1040)
+  const [windowWidth,setWindowWidth] = useState(()=>window.innerWidth)
   const [drawer, setDrawer] = useState<'navigation'|'explorer'>()
   const [explorerPinned, setExplorerPinned] = useState(true)
   const [sideWidth, setSideWidth] = useSidebarWidth()
   const [explorerWidth, setExplorerWidth] = useExplorerWidth()
-  useEffect(() => {
-    const media = window.matchMedia('(max-width: 1040px)')
-    const mobile = window.matchMedia('(max-width: 720px)')
-    const update = () => { setCompact(media.matches); setDrawer(undefined) }
-    media.addEventListener('change', update)
-    mobile.addEventListener('change', update)
-    return () => { media.removeEventListener('change', update); mobile.removeEventListener('change', update) }
-  }, [])
+  const mainWidth=windowWidth-sideWidth-railWidth
+  const navCollapsed=mainWidth<480
+  const explorerCollapsed=mainWidth-explorerWidth<480
+  useEffect(()=>{
+    const resize=()=>setWindowWidth(window.innerWidth)
+    window.addEventListener('resize',resize)
+    return ()=>window.removeEventListener('resize',resize)
+  },[])
+  useEffect(()=>{
+    if(drawer==='navigation' && !navCollapsed || drawer==='explorer' && !explorerCollapsed)setDrawer(undefined)
+  },[drawer,navCollapsed,explorerCollapsed])
   useEffect(() => {
     if (!drawer) return
-    const opener = window.document.activeElement
     const container = window.document.getElementById(drawer === 'navigation' ? 'workspace-navigation' : 'workspace-explorer')
     container?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
     function dismiss(event: KeyboardEvent) {
-      if (event.key === 'Escape' && !window.document.querySelector('dialog[open], :popover-open')) setDrawer(undefined)
+      if (event.key === 'Escape' && !window.document.querySelector('dialog[open], :popover-open')) {
+        setDrawer(undefined)
+        requestAnimationFrame(()=>document.querySelector<HTMLElement>(drawer==='navigation' ? '.nav-toggle' : '.explorer-toggle')?.focus())
+      }
     }
     window.addEventListener('keydown', dismiss)
     return () => {
       window.removeEventListener('keydown', dismiss)
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
     }
   }, [drawer])
   const { environments, loading } = useEnvironments()
@@ -256,7 +260,7 @@ export function App() {
   const archiveEmpty = view==='archive' && !activity?.archived
   const browsing = !managing && (view==='activities' || (view==='archive' && !!activity?.archived))
   const exploring = !!activity && !panel && browsing
-  const explorerVisible = exploring && (compact ? drawer === 'explorer' : explorerPinned)
+  const explorerVisible = exploring && (explorerCollapsed ? drawer === 'explorer' : explorerPinned)
   const showChat = !panel && browsing && !activeDocument && !noTab && !!current
   const showSession = showChat && current?.key
   useEffect(()=>{
@@ -267,7 +271,7 @@ export function App() {
     ? (activeDocument ? tabTitle(activeDocument,sessions) : current?.title) : undefined
   function toggleExplorer() {
     const hiding=explorerVisible
-    if (compact) setDrawer(drawer === 'explorer' ? undefined : 'explorer')
+    if (explorerCollapsed) setDrawer(drawer === 'explorer' ? undefined : 'explorer')
     else setExplorerPinned(!explorerPinned)
     // The button that was pressed leaves the page; the focus goes to its counterpart.
     requestAnimationFrame(()=>window.document.querySelector<HTMLElement>(hiding ? '.explorer-toggle' : '#workspace-explorer .explorer-heading button')?.focus())
@@ -298,8 +302,8 @@ export function App() {
   }
   const activeFile = activeDocument?.kind==='file' ? {target:activeDocument.target,path:activeDocument.path} : undefined
   const usageEnv=scope?currentEnv:chosen
-  return <SessionDefaultsContext.Provider value={defaults}><div className="workspace-frame"><div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')} style={{'--side-width':sideWidth+'px','--explorer-width':explorerWidth+'px'} as CSSProperties}>
-    <aside className="sidebar" id="workspace-navigation" inert={compact && drawer==='explorer'} aria-label={t("Navegação")}>
+  return <SessionDefaultsContext.Provider value={defaults}><div className="workspace-frame"><div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')} data-nav-collapsed={navCollapsed || undefined} data-explorer-collapsed={explorerCollapsed || undefined} style={{'--side-width':sideWidth+'px','--explorer-width':explorerWidth+'px'} as CSSProperties}>
+    <aside className="sidebar" id="workspace-navigation" inert={drawer==='explorer'} aria-label={t("Navegação")}>
       <nav className="activity-rail" aria-label={t("Seções")}>
         <button type="button" className="rail-brand" aria-label={t("Mirai: início")} title="Mirai" onClick={goHome}><span className="brand-mark" aria-hidden="true"/></button>
         {rail.map(item=><button type="button" key={item.id} aria-label={item.label} title={item.label} aria-current={view===item.id ? 'page' : undefined}
@@ -334,7 +338,7 @@ export function App() {
           </> : <span>{t("Início")}</span>}
       </nav>
     </header>
-    <main id="workspace-main" inert={compact && !!drawer} className={showChat || (browsing && !panel && activeDocument?.kind==='subagent') ? 'chat-view' : undefined}>
+    <main id="workspace-main" inert={!!drawer} className={showChat || (browsing && !panel && activeDocument?.kind==='subagent') ? 'chat-view' : undefined}>
       {viewTitle && !(showChat && !activity?.archived) && <h1 className="sr-only">{viewTitle}</h1>}
       {scope && strip && !panel && browsing && <WorkspaceTabs key={scopeId} activity={scope} strip={strip}
         sessions={visibleSessions} open={openTab} close={id=>void update(scope,{close:id})}>
@@ -385,7 +389,7 @@ export function App() {
       <RightSidebar key={sessionKey(activity.target)} activity={activity} revision={projectRevision} host={host} activeFile={activeFile}
         close={toggleExplorer} onManage={()=>navigate(activity.target,'manage')}/>
     </aside>}
-    {explorerVisible && !compact && <ExplorerResizer width={explorerWidth} resize={setExplorerWidth}/>}
-    {compact && drawer && <button type="button" className="drawer-backdrop" aria-label={t("Fechar painel")} onClick={()=>setDrawer(undefined)}/>}
+    {explorerVisible && !explorerCollapsed && <ExplorerResizer width={explorerWidth} resize={setExplorerWidth}/>}
+    {drawer && <button type="button" className="drawer-backdrop" aria-label={t("Fechar painel")} onClick={()=>setDrawer(undefined)}/>}
   </div>{usageEnv?.connected&&<SubscriptionFooter key={usageEnv.id} environmentId={usageEnv.id}/>}</div></SessionDefaultsContext.Provider>
 }

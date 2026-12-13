@@ -424,10 +424,10 @@ async function chooseInitialAgent(page, name) {
   }, name)
 }
 
-async function captureReview(page,name) {
+async function captureReview(page,name,size=[1440,900]) {
   if(!process.env.MIRAI_REVIEW_CAPTURES)return
-  await page.resize([1440,900])
-  await waitFor(page,()=>innerWidth===1440 && innerHeight===900)
+  await page.resize(size)
+  await waitFor(page,([width,height])=>innerWidth===width && innerHeight===height,size)
   await page.eval(async()=>{
     await document.fonts.ready
     const dialog=document.querySelector('dialog')
@@ -1116,4 +1116,56 @@ test('REV CHAT-10 reabrir recupera o título aceito ou editado e mantém a dispe
     await verifyTitle(page,title)
     assert.equal(await page.eval(s=>!!document.querySelector(s),suggestion),false)
   })
+})
+
+const panelWidths=()=>['.sidebar','main','#workspace-explorer'].map(sel=>document.querySelector(sel).getBoundingClientRect().width)
+async function resizeView(page,width,height){
+  await page.resize([width,height])
+  await waitFor(page,(w,h)=>innerWidth===w && innerHeight===h,width,height)
+  await page.eval(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+}
+async function wideNavigation(t){
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await resizeView(page,1440,900)
+  await page.eval(()=>document.querySelector('.sidebar-resizer').focus())
+  await page.chord('End')
+  await waitFor(page,()=>document.querySelector('.sidebar-resizer').ariaValueNow==='560')
+  return page
+}
+test('REV JAN-01 explorador recolhe antes da navegação e restam 480 px para a conversa',async t=>{
+  const page=await wideNavigation(t)
+  for(const [width,height,side,explorer] of [[1440,900,608,300],[1130,580,608,0],[995,571,0,0],[782,542,0,0],[768,768,0,0],[700,480,0,0]]){
+    await resizeView(page,width,height)
+    const [nav,main,right]=await page.eval(panelWidths)
+    assert.equal(nav,side);assert.equal(right,explorer);assert.ok(main>=480,`conversa de ${main}px em ${width}px`)
+  }
+  await captureReview(page,'janela-minima.png',[700,480])
+})
+test('REV JAN-02 cada painel abre com uma ação e Escape devolve o foco ao acionador',async t=>{
+  const page=await wideNavigation(t)
+  await resizeView(page,700,480)
+  for(const [trigger,panel] of [['.nav-toggle','#workspace-navigation'],['.explorer-toggle','#workspace-explorer']]){
+    await page.eval(s=>document.querySelector(s).focus(),trigger)
+    await page.key('Enter')
+    await waitFor(page,s=>document.querySelector(s).contains(document.activeElement) && document.querySelector(s).getBoundingClientRect().width>0,panel)
+    await page.key('Escape')
+    await waitFor(page,(s,p)=>document.activeElement.matches(s) && !document.querySelector(p).getClientRects().length,trigger,panel)
+  }
+})
+test('REV JAN-03 ampliar restaura larguras e respeita o explorador ocultado manualmente',async t=>{
+  const page=await wideNavigation(t)
+  await page.eval(()=>document.querySelector('.explorer-resizer').focus())
+  await page.chord('ArrowLeft')
+  await waitFor(page,()=>document.querySelector('.explorer-resizer').ariaValueNow==='316')
+  const initial=await page.eval(panelWidths)
+  assert.deepEqual(initial,[608,516,316])
+  await resizeView(page,700,480)
+  await resizeView(page,1440,900)
+  assert.deepEqual(await page.eval(panelWidths),initial)
+  await page.eval(()=>document.querySelector('[aria-label="Recolher explorador"]').click())
+  await waitFor(page,()=>document.querySelector('.explorer-toggle'))
+  await resizeView(page,768,768)
+  await resizeView(page,1440,900)
+  assert.deepEqual(await page.eval(panelWidths),[608,832,0])
 })

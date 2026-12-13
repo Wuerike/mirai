@@ -154,17 +154,13 @@ main { grid-area: main; min-width: 0; min-height: 0; overflow: auto; display: fl
 .tool-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .tool-actions button { min-height: 26px; padding: 2px 8px; gap: 5px; font-size: var(--fs-xs); }
 
-@media (max-width: 1040px) {
-  .shell, .shell.with-explorer { --drawer-top: 0px; grid-template: "side main" minmax(0, 1fr) / calc(var(--side-width, 400px) + var(--rail-w)) minmax(0, 1fr); }
-  .explorer { position: absolute; z-index: 4; inset: var(--drawer-top) 0 0 auto; width: min(var(--explorer-width, 300px), 88vw); box-shadow: var(--shadow-pop); }
-  .drawer-backdrop, .drawer-backdrop:not(:disabled):hover { display: block; position: absolute; z-index: 3; inset: var(--drawer-top) 0 0; border: 0; border-radius: 0; background: var(--scrim); }
-}
-@media (max-width: 720px) {
-  .shell, .shell.with-explorer { --drawer-top: var(--bar-h); grid-template: "bar" var(--bar-h) "main" minmax(0, 1fr) / minmax(0, 1fr); }
-  .sidebar, .sidebar-resizer { display: none; }
-  .shell.nav-open .sidebar { display: flex; position: absolute; z-index: 4; inset: var(--drawer-top) auto 0 0; width: min(calc(var(--side-width, 400px) + var(--rail-w)), 92vw); box-shadow: var(--shadow-pop); }
-  .workspace-bar { display: flex; gap: 7px; padding: 0 10px; }
-}
+.shell[data-explorer-collapsed] { --drawer-top: 0px; grid-template: "side main" minmax(0, 1fr) / calc(var(--side-width) + var(--rail-w)) minmax(0, 1fr); }
+.shell[data-explorer-collapsed] .explorer { position: absolute; z-index: 4; inset: var(--drawer-top) 0 0 auto; width: min(var(--explorer-width), 88vw); box-shadow: var(--shadow-pop); }
+.drawer-backdrop, .drawer-backdrop:not(:disabled):hover { display: block; position: absolute; z-index: 3; inset: var(--drawer-top) 0 0; border: 0; border-radius: 0; background: var(--scrim); }
+.shell[data-nav-collapsed] { --drawer-top: var(--bar-h); grid-template: "bar" var(--bar-h) "main" minmax(0, 1fr) / minmax(0, 1fr); }
+.shell[data-nav-collapsed] :is(.sidebar, .sidebar-resizer) { display: none; }
+.shell[data-nav-collapsed].nav-open .sidebar { display: flex; position: absolute; z-index: 4; inset: var(--drawer-top) auto 0 0; width: min(calc(var(--side-width) + var(--rail-w)), 92vw); box-shadow: var(--shadow-pop); }
+.shell[data-nav-collapsed] .workspace-bar { display: flex; gap: 7px; padding: 0 10px; }
 
 .workspace-frame { display: grid; height: 100dvh; grid-template-rows: minmax(0, 1fr) auto; }
 .workspace-frame > .shell { height: 100%; }
