@@ -1,5 +1,5 @@
 import { t } from '../settings/text'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { tabKey,type TabStrip,type Target,type WorkspaceTab } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import { sessionKey,type Session } from '../navigation'
@@ -16,6 +16,24 @@ export function tabTitle(tab:WorkspaceTab,sessions:Session[]) {
 
 export function WorkspaceTabs({activity,strip,sessions,open,close:remove,children}:{activity:Target;strip:TabStrip;sessions:Session[];open:(tab:WorkspaceTab)=>void;close:(key:string)=>void;children:ReactNode}) {
   const list=useRef<HTMLDivElement>(null)
+  // Scroll only this strip. Revealing the tab must preserve focus and the workspace scroll position.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: selection and membership change the DOM nodes to observe.
+  useLayoutEffect(()=>{
+    const tabs=list.current
+    const selected=tabs?.querySelector<HTMLElement>('[aria-selected=true]')
+    if(!tabs || !selected)return
+    const reveal=()=>{
+      const view=tabs.getBoundingClientRect()
+      const bounds=selected.parentElement!.getBoundingClientRect()
+      if(bounds.left<view.left)tabs.scrollLeft+=bounds.left-view.left
+      else if(bounds.right>view.right)tabs.scrollLeft+=bounds.right-view.right
+    }
+    reveal()
+    const observer=new ResizeObserver(reveal)
+    observer.observe(tabs)
+    for(const item of tabs.children)observer.observe(item)
+    return ()=>observer.disconnect()
+  },[strip.selected,strip.tabs])
   const unsaved=useUnsaved()
   const [asking,setAsking]=useState<Extract<WorkspaceTab,{kind:'file'}>>()
   // biome-ignore lint/correctness/useExhaustiveDependencies: the activity's ids name it; the object changes with every event.

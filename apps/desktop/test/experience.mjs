@@ -1169,3 +1169,80 @@ test('REV JAN-03 ampliar restaura larguras e respeita o explorador ocultado manu
   await resizeView(page,1440,900)
   assert.deepEqual(await page.eval(panelWidths),[608,832,0])
 })
+
+async function visibleTab(page,title,stage){
+  try {await waitFor(page,title=>{
+    const tab=document.querySelector('.workspace-tabs [role=tab][aria-selected=true]')
+    const bounds=tab?.closest('[role=tablist]').getBoundingClientRect()
+    const label=tab?.querySelector('span').getBoundingClientRect()
+    return tab?.textContent===title && Math.round(label.width)>=Math.min(80,tab.querySelector('span').scrollWidth)
+      && label.left>=bounds.left-1 && label.right<=bounds.right+1
+  },title)} catch(cause){
+    const state=await page.eval(()=>{
+      const tab=document.querySelector('.workspace-tabs [role=tab][aria-selected=true]')
+      const rect=e=>{const r=e?.getBoundingClientRect();return r && [r.left,r.right,r.width]}
+      const strip=tab?.closest('[role=tablist]')
+      return {title:tab?.textContent,tab:rect(tab),label:rect(tab?.querySelector('span')),labelScrollWidth:tab?.querySelector('span').scrollWidth,strip:rect(strip),
+        scrollLeft:strip?.scrollLeft,focus:document.activeElement?.outerHTML.slice(0,200)}
+    })
+    throw new Error(`${stage} (${title}): ${JSON.stringify(state)}`,{cause})
+  }
+}
+test('REV JAN-04 quarta aba identificável após criar selecionar renomear e redimensionar',async t=>{
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await resizeView(page,1440,900)
+  const titles=[]
+  for(let i=1;i<=4;i++){
+    if(i>1)await newTab(page,'Nova sessão')
+    const original='Sessão '+i
+    await visibleTab(page,original,'criação')
+    const title=`Projeto ${i} revisão das atividades e dos resultados da semana`
+    await page.eval(name=>document.querySelector('button[aria-label="Renomear sessão '+name+'"]').click(),original)
+    await waitFor(page,()=>document.activeElement.matches('.session-rename input'))
+    await page.type(title)
+    await page.key('Enter')
+    await visibleTab(page,title,'renomeação')
+    titles.push(title)
+  }
+  await page.eval(()=>document.querySelector('#chat-message').focus())
+  for(const [w,h] of [[995,571],[782,542],[768,768],[700,480]]){
+    await resizeView(page,w,h)
+    await visibleTab(page,titles[3],'resize '+w)
+    assert.equal(await page.eval(()=>document.activeElement.id),'chat-message')
+  }
+  await page.eval(()=>document.querySelector('.workspace-tabs [role=tab][aria-selected=true]').focus())
+  await page.chord('Home')
+  await visibleTab(page,titles[0],'Home')
+  await page.chord('End')
+  await visibleTab(page,titles[3],'End')
+  const [x,y]=await page.eval(()=>{const r=document.querySelectorAll('.workspace-tabs [role=tab]')[2].getBoundingClientRect();return [r.right-8,r.top+r.height/2]})
+  await page.clickAt(x,y)
+  await visibleTab(page,titles[2],'clique')
+  await resizeView(page,782,542)
+  await page.eval(()=>document.querySelector('.workspace-tabs [role=tab][aria-selected=true]').focus())
+  await page.chord('End')
+  await visibleTab(page,titles[3],'End')
+  await captureReview(page,'abas-estreitas.png',[782,542])
+})
+test('REV JAN-05 a 782 por 542 resposta compositor e ações de título cabem sem rolagem horizontal',async t=>{
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await resizeView(page,782,542)
+  await message(page,'AUTOR relatório de vendas')
+  await waitFor(page,()=>document.querySelector('.assistant-author') && document.querySelector('.title-suggestion'))
+  const geometry=()=> {
+    const reply=[...document.querySelectorAll('.history-scroll p')].find(p=>p.textContent==='Resposta de relatório de vendas')
+    const controls=[...document.querySelectorAll('.title-suggestion button'),document.querySelector('#chat-message'),reply]
+    const visible=controls.map(e=>{
+      if(!e)return false
+      const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2
+      return r.width>0 && r.height>0 && r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight && e.contains(document.elementFromPoint(x,y))
+    })
+    return {visible,scroll:document.documentElement.scrollWidth-innerWidth}
+  }
+  assert.deepEqual(await page.eval(geometry),{visible:[true,true,true,true,true],scroll:0})
+  await decideTitle(page,'Editar')
+  await waitFor(page,()=>document.activeElement.matches('.title-suggestion input'))
+  assert.deepEqual(await page.eval(geometry),{visible:[true,true,true,true],scroll:0})
+})
