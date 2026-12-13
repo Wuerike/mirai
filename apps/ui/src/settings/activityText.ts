@@ -105,6 +105,7 @@ export const activityText = {
   "Desfazer inserção": "Undo insertion",
   "Cancelar": "Cancel",
   "Revisar nova conversa": "Review new conversation",
+  "Enviando para {0}…": "Sending to {0}…",
   "Enviar e trocar para {0}": "Send and switch to {0}",
   "Ver código": "View code",
   "Visualizar": "Preview",

@@ -138,8 +138,8 @@ export async function confirmHandoff(chats:Chats,request:Command){
     try{baseline=matching(await app.history(target.thread_id!),text).length}catch{baseline=null}
   }
   try{
-    current(chats,chats.session(request.target),row)
     chats.store.transaction(()=>{
+      current(chats,chats.session(request.target),row)
       sql.prepare("UPDATE agent_handoffs SET state='sending',reviewed=?,thread=?,baseline=? WHERE id=?").run(text,target.thread_id,baseline,row.id)
       sql.prepare('UPDATE chat_sessions SET provider=?,thread_id=?,model=NULL WHERE id=?').run(row.destination,target.thread_id,session.id)
       chats.store.append(request,'session.provider',{provider:row.destination})

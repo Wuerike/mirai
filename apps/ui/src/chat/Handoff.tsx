@@ -12,7 +12,10 @@ interface Preview {id:string;source:ProviderName;destination:ProviderName;resume
 
 export function Handoff({session,connected,choosingAgent,onInitialChoice}:{session:Session;connected:boolean;choosingAgent:boolean;onInitialChoice:(provider:ProviderName)=>Promise<void>}){
   const [review,setReview]=useState<Preview>(),[text,setText]=useState(''),[error,setError]=useState('')
-  const [busy,setBusy]=useState(false),[failedResume,setFailedResume]=useState(false)
+  const [action,setAction]=useState<'cancel'|'confirm'|'check'>()
+  const busy=action!==undefined
+  const confirming=useRef(false)
+  const [failedResume,setFailedResume]=useState(false)
   const [preparing,setPreparing]=useState<ProviderName>()
   const generation=useRef(0)
   const trigger=useRef<HTMLSelectElement>(null)
@@ -30,7 +33,7 @@ export function Handoff({session,connected,choosingAgent,onInitialChoice}:{sessi
     trigger.current?.focus()
   },[review,disabled])
   const request=(action:string,payload:Record<string,unknown>)=>window.mirai!.command(command(action,session.target,payload))
-  async function preview(destination:ProviderName,replace?:string){
+  async function preview(destination:ProviderName,replace?:string,notice=''){
     const token=++generation.current
     setPreparing(destination);setReview(undefined);setError('')
     try{
@@ -39,7 +42,7 @@ export function Handoff({session,connected,choosingAgent,onInitialChoice}:{sessi
         await request('handoff.cancel',{id:value.id})
         return
       }
-      setReview(value);setText(value.text);setFailedResume(false)
+      setReview(value);setText(value.text);setFailedResume(false);setError(notice)
     }catch(err){
       if(token===generation.current)setError(errorText(err))
     }finally{
@@ -52,15 +55,15 @@ export function Handoff({session,connected,choosingAgent,onInitialChoice}:{sessi
       return
     }
     if(!review||busy)return
-    setBusy(true)
+    setAction('cancel')
     try{
       await request('handoff.cancel',{id:review.id})
       restoreFocus.current=true;setReview(undefined);setError('')
-    }catch(e){setError(errorText(e))}finally{setBusy(false)}
+    }catch(e){setError(errorText(e))}finally{setAction(undefined)}
   }
   async function submit(){
-    if(!review||busy)return
-    setBusy(true);setError('')
+    if(!review||busy||confirming.current)return
+    confirming.current=true;setAction('confirm');setError('')
     try{
       const result=await request('handoff.confirm',{id:review.id,text})
       if(result.state==='resume_failed'){setFailedResume(true);setError(t("Não foi possível retomar a conversa existente."));return}
@@ -68,16 +71,18 @@ export function Handoff({session,connected,choosingAgent,onInitialChoice}:{sessi
       else setError(t("A passagem aguarda confirmação do agente."))
     }catch(e){
       const message=errorText(e)
-      if(e instanceof ApplicationError && ['conversationChangedGenerateANewPreview','theConversationOrAccessModeChangedGenerateA'].includes(e.issue.code)){await preview(review.destination);setError(t("A conversa mudou. Confira a prévia atualizada."))}
+      if(e instanceof ApplicationError && ['conversationChangedGenerateANewPreview','theConversationOrAccessModeChangedGenerateA'].includes(e.issue.code)){
+        await preview(review.destination,undefined,t("A conversa mudou. Confira a prévia atualizada."))
+      }
       else setError(message)
-    }finally{setBusy(false)}
+    }finally{confirming.current=false;setAction(undefined)}
   }
   async function reconcile(){
     if(!pending)return
-    setBusy(true);setError('')
+    setAction('check');setError('')
     try{const result=await request('handoff.check',{id:pending.payload.id})
       if(result.state==='uncertain')setError(t("O histórico do destino ainda não confirmou a entrega."))}
-    catch(e){setError(errorText(e))}finally{setBusy(false)}
+    catch(e){setError(errorText(e))}finally{setAction(undefined)}
   }
   const started=session.events.some(event=>event.kind==='chat.message'||event.kind==='turn.started')
   return <div className="chat-agent-switch">
@@ -103,7 +108,9 @@ export function Handoff({session,connected,choosingAgent,onInitialChoice}:{sessi
       {error&&<p role="alert">{error}</p>}
       <div className="dialog-actions"><button type="button" disabled={busy} onClick={()=>void cancel()}>{t("Cancelar")}</button>
         {failedResume?<button type="button" className="primary" disabled={busy} onClick={()=>void preview(review.destination,review.id)}>{t("Revisar nova conversa")}</button>:
-          <button type="button" className="primary" disabled={busy||!text.trim()||!!blocked} onClick={()=>void submit()}>{t("Enviar e trocar para {0}",providerNames[review.destination])}</button>}</div>
+          <button type="button" className="primary" disabled={busy||!text.trim()||!!blocked} onClick={()=>void submit()}>{action==='confirm'
+            ?t("Enviando para {0}…",providerNames[review.destination])
+            :t("Enviar e trocar para {0}",providerNames[review.destination])}</button>}</div>
     </Dialog>,document.body)}
   </div>
 }

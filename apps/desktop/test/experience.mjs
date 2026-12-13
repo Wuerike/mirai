@@ -660,6 +660,50 @@ test('REV PASS-10 falha do resumo permite digitação manual e inserção de men
   assert.deepEqual((await transport(page)).filter(row=>row.agent==='codex'&&row.action==='send').map(row=>row.text),['Manual. Resposta de claude'])
 })
 
+test('REV PASS-08 duas confirmações entregam exatamente um texto idêntico ao aprovado',async t=>{
+  const page=await handoffPage(t)
+  await preview(page,'opencode')
+  const text='  Manter acentuação!\n\nConclusão com espaços.  '
+  await revise(page,text)
+  const originalTarget=await withStore(page,store=>store.events(0).find(e=>e.kind==='session.opened').target)
+  await page.eval(()=>{const send=document.querySelector('dialog .primary');send.click();send.click()})
+  await waitFor(page,sel=>document.querySelector(sel)?.value==='opencode'&&!document.querySelector('dialog'),providerSelect)
+  assert.deepEqual((await transport(page)).filter(r=>r.agent==='opencode'&&r.action==='send').map(r=>r.text),[text])
+  await withStore(page,store=>{
+    const events=store.events(0)
+    const messages=events.filter(e=>e.kind==='chat.message'&&e.payload.handoffId)
+    assert.equal(messages.length,1)
+    assert.equal(messages[0].target.sessionId,originalTarget.sessionId)
+    assert.equal(messages[0].target.conversationId,originalTarget.conversationId)
+    assert.equal(messages[0].payload.text,text)
+    assert.deepEqual(events.filter(e=>e.kind==='handoff.delivered').map(e=>e.payload.id),[messages[0].payload.handoffId])
+  })
+})
+test('REV PASS-12 mudar histórico ou acesso exige nova revisão antes de qualquer envio',async t=>{
+  const page=await handoffPage(t)
+  await preview(page,'opencode')
+  await withStore(page,async store=>{
+    const target=store.events(0).find(e=>e.kind==='session.opened').target
+    for(const change of ['histórico','acesso']){
+      await revise(page,'versão desatualizada '+change)
+      await page.eval(sel=>{window.previaAnterior=document.querySelector(sel)},reviewText)
+      if(change==='histórico'){
+        store.append({target,operationId:crypto.randomUUID()},'chat.message',{role:'user',text:'Arquivo novo confirmado'})
+      }else{
+        await page.eval(target=>window.mirai.command({version:1,operationId:crypto.randomUUID(),action:'session.setAccessMode',target,payload:{accessMode:'read-only'}}),target)
+      }
+      await sendReview(page)
+      await waitFor(page,sel=>document.querySelector(sel)&&document.querySelector(sel)!==window.previaAnterior &&
+        document.querySelector('dialog [role=alert]')?.textContent.includes('Confira a prévia atualizada'),reviewText)
+      assert.match(await finalText(page),/Arquivo novo confirmado/)
+      assert.deepEqual((await transport(page)).filter(r=>r.agent==='opencode'&&r.action==='send'),[])
+    }
+    await revise(page,'somente a revisão final')
+    await sendReview(page);await waitFor(page,()=>!document.querySelector('dialog'))
+    assert.deepEqual((await transport(page)).filter(r=>r.agent==='opencode'&&r.action==='send').map(r=>r.text),['somente a revisão final'])
+  })
+})
+
 test('SESSION-01 troca mantém aba atividade sessão e histórico após reabrir',async t=>{
   const page=await handoffPage(t)
   await newTab(page,'Nova sessão')

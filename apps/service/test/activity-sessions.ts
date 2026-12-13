@@ -874,8 +874,9 @@ test('prévia delimita as novidades por conversa e consulta só a origem, com co
 test('SESSION-04 confirmação repetida entrega o texto revisado exatamente uma vez',async t=>{
   const log:string[]=[],threads:(string|undefined)[]=[]
   let failResume=false,failSend=false,received=false
+  let duringOpen:(()=>void)|undefined
   const providers:ProviderRegistry={codex:(_cwd,_emit,permissions)=>({
-    running:false,open:async id=>{threads.push(id);if(id&&failResume)throw Error('retomada falhou');assert.equal(permissions.mode,'workspace-write');return id??'nova'},
+    running:false,open:async id=>{threads.push(id);duringOpen?.();duringOpen=undefined;if(id&&failResume)throw Error('retomada falhou');assert.equal(permissions.mode,'workspace-write');return id??'nova'},
     history:async()=>received?[{id:'n',items:[{type:'userMessage',content:[{type:'text',text:'sem recibo'}]}]}]:[],
     send:async(_thread,{text})=>{log.push(text);if(failSend)throw Error('transporte caiu');return 'recibo'},
     close(){},interrupt:async()=>{},models:async()=>[],commands:async()=>[],rewindFiles:async()=>({canRewind:false}),toolResult(){},setAccess(){},async setModel(){}
@@ -896,6 +897,11 @@ test('SESSION-04 confirmação repetida entrega o texto revisado exatamente uma 
   const pending=await preview(second)
   await call('session.setAccessMode',second,{accessMode:'read-only'})
   await assert.rejects(()=>call('handoff.confirm',second,{id:pending.id,text:'antes'}),/nova prévia/)
+  assert.deepEqual(log,['  só este trecho  '])
+  const changing=await create(),during=await preview(changing)
+  duringOpen=()=>{store.append(command('chat.test',changing),'chat.message',{role:'user',text:'durante a abertura do destino'})}
+  await assert.rejects(()=>call('handoff.confirm',changing,{id:during.id,text:'conferido antes da abertura'}),/nova prévia/)
+  assert.equal(chats.session(changing).provider,'claude')
   assert.deepEqual(log,['  só este trecho  '])
   const third=await create()
   store.sql.prepare('INSERT INTO native_conversations VALUES(?,?,?,?,?)').run(third.sessionId!,third.conversationId!,'codex','antiga',0)
