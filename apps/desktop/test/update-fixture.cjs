@@ -21,7 +21,8 @@ exports.updateFixture = function updateFixture(dir,profile) {
   const sha256 = digest(bytes)
   const pathResult = join(dir,'fixture-outcome.json')
   const previous = existsSync(pathResult) ? JSON.parse(readFileSync(pathResult,'utf8')) : undefined
-  let version=previous ? '0.3.0' : '0.2.0', manifest, signature, stream, attempt, response, release
+  const published=join(dir,'fixture-version')
+  let version=existsSync(published) ? readFileSync(published,'utf8') : '0.2.0', manifest, signature, stream, attempt, response, release
   const tasks = new Map()
   let now = Date.now()
   const clock = {
@@ -90,6 +91,7 @@ exports.updateFixture = function updateFixture(dir,profile) {
       }
       if (value.offer) {
         version=value.version ?? '0.3.0'
+        writeFileSync(published,version)
         await controller.act('check')
       }
       if (value.work) {

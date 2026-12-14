@@ -23,7 +23,7 @@ import { updateAttempts } from '../src/updates/attempt.ts'
 
 const stable = { tag_name:'v0.10.0', draft:false, prerelease:false }
 
-test('CHECK-06 0.10.0 supera 0.9.0 e versões iguais ou anteriores não geram oferta', () => {
+test('CHECK-06 0.10.0 supera 0.9.0 e versões iguais ou anteriores não geram oferta', async t => {
   assert.equal(releaseStatus(stable, '0.9.0'), 'newer')
   for (const installed of ['0.10.0', '0.10.1', '0.11.0', '1.0.0']) {
     assert.equal(releaseStatus(stable, installed), 'current')
@@ -31,6 +31,9 @@ test('CHECK-06 0.10.0 supera 0.9.0 e versões iguais ou anteriores não geram of
   assert.equal(releaseStatus({ ...stable, tag_name:'v10.0.0' }, '9.99.99'), 'newer')
   assert.equal(releaseStatus({ ...stable, tag_name:'v0.9.11' }, '0.9.9'), 'newer')
   assert.equal(releaseStatus({ ...stable, tag_name:'v0.9.9007199254740991' }, '0.9.9007199254740990'), 'newer')
+  for (const tag of ['v0.9.0','v0.8.99']) {
+    await withdrawOffer(t,signed=>{ signed.release.tag_name=tag },'current')
+  }
 })
 
 test('CHECK-07 rascunho, prévia, sufixo e zero inicial são recusados', () => {
@@ -64,7 +67,7 @@ function signedRelease(overrides = {}) {
   return { release:{ ...stable, assets }, manifest:bytes.toString('base64'), signature:signature.toString('base64') }
 }
 
-test('CHECK-08 pacote ausente, duplicado ou divergente da assinatura não gera oferta', () => {
+test('CHECK-08 pacote ausente, duplicado ou divergente da assinatura não gera oferta', async t => {
   const signed = signedRelease()
   const offer = readOffer(signed, keys.publicKey, installed)
   assert.deepEqual(offer, { ...packages[0], tag:'v0.10.0', version:'0.10.0', offerId:offer.offerId })
@@ -79,6 +82,9 @@ test('CHECK-08 pacote ausente, duplicado ou divergente da assinatura não gera o
   assert.equal(readOffer(signed, generateKeyPairSync('ed25519').publicKey, installed), undefined)
   assert.equal(readOffer(signed, keys.publicKey, { ...installed, version:'0.10.0' }), undefined)
   assert.equal(readOffer(signed, keys.publicKey, { ...installed, arch:'arm64' }), undefined)
+  await withdrawOffer(t,signed=>signed.release.assets.shift(),'unavailable')
+  await withdrawOffer(t,signed=>signed.release.assets.push(signed.release.assets[0]),'unavailable')
+  await withdrawOffer(t,signed=>{ signed.signature=Buffer.alloc(64).toString('base64') },'unavailable')
 })
 
 test('o manifesto assinado exige quatro destinos únicos e conteúdo válido em cada pacote', () => {
@@ -216,7 +222,7 @@ test('FETCH-01 antes de Baixar só há tráfego de metadados', async () => {
   assert.deepEqual(options.requests.map(request => request.url), metadata)
 })
 
-test('CHECK-10 o prazo da API impede novas requisições inclusive manuais até vencer', async () => {
+test('CHECK-10 o prazo da API impede novas requisições inclusive manuais até vencer', async t => {
   for (const headers of [{ 'Retry-After':'30' }, { 'Retry-After':new Date(1_800_000_030_000).toUTCString() },
     { 'X-RateLimit-Remaining':'0', 'X-RateLimit-Reset':'1800000030' }]) {
     const clock = fakeClock()
@@ -232,6 +238,37 @@ test('CHECK-10 o prazo da API impede novas requisições inclusive manuais até 
     clock.tick(1)
     assert.equal((await check({ ...options, clock, previous:manual.cache })).state, 'available')
     assert.deepEqual(options.requests.map(request => request.url), metadata)
+  }
+  for (const limit of ['latest','package']) {
+    const remote = github()
+    let downloads=0, throttle=false
+    const app=await controlled(t,{transport:async (url,init)=>{
+      const isPackage=url.endsWith('.deb')
+      if (isPackage) downloads++
+      if (throttle && (isPackage ? limit==='package' : url===latest && limit==='latest')) {
+        return new Response(null,{status:429,headers:{'Retry-After':'420'}})
+      }
+      return isPackage ? new Response(payload) : remote.transport(url,init)
+    }})
+    await app.act('check')
+    const {offerId}=app.snapshot().offer
+    throttle=true
+    if (limit==='latest') await app.act('check')
+    else await app.act('download',offerId)
+    throttle=false
+    const until=app.clock.now()+420_000
+    assert.equal(app.snapshot().retryAt,until)
+    assert.equal(updateCache(app.profile,app.clock).check.retryAt,until)
+    app.clock.tick(419_999)
+    await app.act('check')
+    await app.act(limit==='latest'?'download':'retry',offerId)
+    assert.equal(downloads,limit==='latest'?0:1)
+    assert.equal(remote.requests.length,3)
+    assert.equal(app.snapshot().downloadState,'failed')
+    app.clock.tick(1)
+    await app.act('retry',offerId)
+    assert.equal(app.snapshot().downloadState,'ready')
+    assert.equal(downloads,limit==='latest'?1:2)
   }
 })
 
@@ -535,9 +572,14 @@ test('FETCH-06 erro de rede, disco cheio e 60 s de inatividade permitem recomeç
       events.push([bytes, size])
       if (bytes === 5) received.resolve()
     }
-    const transport = async () => {
+    let transferSignal
+    const transport = async (_url,{signal}) => {
       if (fail && failure === 'network') throw Error('offline')
-      if (fail && failure === 'timeout') return interruptedStream()
+      if (fail && failure === 'timeout') {
+        transferSignal=signal
+        clock.tick(21_000)
+        return interruptedStream()
+      }
       return new Response(payload)
     }
     const availableSpace = async () => fail && failure === 'space' ? payload.length - 1 : payload.length + 1
@@ -546,8 +588,10 @@ test('FETCH-06 erro de rede, disco cheio e 60 s de inatividade permitem recomeç
     if (failure === 'timeout') {
       await received.promise
       clock.tick(59_999)
+      assert.equal(transferSignal.aborted,false)
       assert.deepEqual(events, [[0, payload.length], [5, payload.length]])
       clock.tick(1)
+      assert.equal(transferSignal.aborted,true)
     }
     assert.deepEqual(await pending, { state:'failed', reason:failure })
     assert.deepEqual(await readdir(cache.directory), [])
@@ -782,6 +826,93 @@ async function controlled(t, options = {}) {
   t.after(controller.dispose)
   return { ...controller, calls, cache, clock, work, remote, notes, installs, profile }
 }
+
+async function withdrawOffer(t,change,expected) {
+  const app=await controlled(t)
+  await app.act('check')
+  const {offerId}=app.snapshot().offer
+  await app.act('download',offerId)
+  assert.ok(app.snapshot().actions.includes('install'))
+  change(app.remote.signed)
+  await app.act('check')
+  assert.equal(app.snapshot().checkState,expected)
+  assert.equal(app.snapshot().offer,undefined)
+  assert.equal(app.cache.ready,undefined)
+  assert.deepEqual(app.snapshot().actions,['check'])
+  await assert.rejects(app.act('install',offerId))
+  assert.deepEqual(app.installs,[])
+}
+
+test('uma falha de gravação não mantém a autorização de uma oferta retirada',async t=>{
+  const app=await controlled(t)
+  await app.act('check')
+  const {offerId}=app.snapshot().offer
+  await app.act('download',offerId)
+  app.cache.saveCheck=app.cache.discard=()=>{ throw Error('read only') }
+  app.remote.signed.release.assets.shift()
+  await app.act('check')
+  assert.equal(app.snapshot().checkState,'unavailable')
+  assert.deepEqual(app.snapshot().actions,['check'])
+  await assert.rejects(app.act('install',offerId))
+  assert.deepEqual(app.installs,[])
+})
+
+test('retirar a publicação durante a transferência impede que a resposta antiga libere a instalação',async t=>{
+  for (const state of ['current','unavailable']) {
+    const app=await controlled(t)
+    await app.act('check')
+    app.remote.package=interruptedStream
+    const {offerId}=app.snapshot().offer
+    const transfer=app.act('download',offerId)
+    await t.waitFor(()=>assert.equal(app.snapshot().received,5))
+    if (state==='current') app.remote.signed.release.tag_name='v0.8.0'
+    else app.remote.signed.release.assets.shift()
+    await app.act('check')
+    assert.equal(app.snapshot().checkState,state)
+    assert.equal(app.snapshot().offer,undefined)
+    await transfer
+    assert.equal(app.snapshot().downloadState,'idle')
+    assert.deepEqual(app.snapshot().actions,['check'])
+    assert.equal(app.cache.ready,undefined)
+  }
+})
+
+test('falha transitória mantém o pacote, nova assinatura com conteúdo diferente na mesma tag exige baixar de novo',async t=>{
+  const app=await controlled(t)
+  await app.act('check')
+  const {offerId}=app.snapshot().offer
+  await app.act('download',offerId)
+  app.remote.signed=undefined
+  await app.act('check')
+  assert.equal(app.snapshot().checkState,'error')
+  assert.equal(app.snapshot().offer.offerId,offerId)
+  assert.ok(app.snapshot().actions.includes('install'))
+  app.remote.signed=signedRelease({packages:packages.toReversed()})
+  await app.act('check')
+  assert.notEqual(app.snapshot().offer.offerId,offerId)
+  assert.ok(app.snapshot().actions.includes('download'))
+  assert.ok(!app.snapshot().actions.includes('install'))
+  await assert.rejects(app.act('install',offerId))
+  assert.equal(app.cache.ready,undefined)
+})
+
+test('o prazo de 15 s da consulta de abertura independe do serviço ao restaurar o pacote',async t=>{
+  const app=await controlled(t)
+  await app.act('check')
+  await app.act('download',app.snapshot().offer.offerId)
+  app.dispose()
+  const status=Promise.withResolvers()
+  const reopened=await controlled(t,{profile:app.profile,status:()=>status.promise,transport:()=>new Promise(()=>{})})
+  await t.waitFor(()=>assert.equal(reopened.snapshot().downloadState,'ready'))
+  reopened.clock.tick(14_999)
+  assert.equal(reopened.snapshot().checkState,'checking')
+  reopened.clock.tick(1)
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(reopened.snapshot().checkState,'error')
+  assert.equal(reopened.snapshot().blockers.unknown,true)
+  assert.ok(!reopened.snapshot().actions.includes('install'))
+  status.resolve(app.work)
+})
 
 test('o controlador compartilha a consulta inicial, preserva o calendário e expõe só dados visuais', async t => {
   const { act, snapshot, clock, calls } = await controlled(t)
@@ -1448,19 +1579,21 @@ test('RECOVER-04 falha de lançamento ou 60 s sem resposta oferecem externamente
     const prompts = [], started = Promise.withResolvers()
     const clock = fakeClock()
     const run = runHelper({ ...options, source:{ ...options.source, clock },
-      reopen:async request => {
+      reopen:async (request,signal) => {
         openings.push(request)
-        started.resolve()
+        started.resolve(signal)
         if (reason === 'failed') throw Error('launch failed')
         await new Promise(() => {})
       },
       recover:async () => recoveryDialog(updated,'pt-BR',async (file,args) => { prompts.push([file,args]); return 1 }),
     })
-    await started.promise
+    const signal=await started.promise
     if (reason === 'timeout') {
       clock.tick(59_999)
+      assert.equal(signal.aborted,false)
       assert.deepEqual(prompts,[])
       clock.tick(1)
+      assert.equal(signal.aborted,true)
     }
     await run
     assert.equal(openings.length,1)

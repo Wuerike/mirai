@@ -1,6 +1,6 @@
 import type { UpdateAction, UpdateOutcome, UpdateSnapshot } from '@mirai/contracts'
 import type { UpdateCache } from './cache.ts'
-import { check, systemClock, type CheckResult, type UpdateSource } from './check.ts'
+import { check, retryTime, systemClock, type CheckResult, type UpdateSource } from './check.ts'
 import { downloader, restorePackage } from './download.ts'
 import type { Offer, SignedRelease } from './manifest.ts'
 import { schedule } from './schedule.ts'
@@ -34,6 +34,20 @@ export function updateController(options:Options) {
   let generation = 0
   let disposed = false
   let confirming = options.confirming
+
+  // The same deadline applies to metadata, redirects and package requests.
+  const transport:typeof fetch = async (url,init) => {
+    if (state.retryAt && state.retryAt > clock.now()) throw Error('Rate limited')
+    state.retryAt = undefined
+    const response = await (options.transport ?? fetch)(url,init)
+    const until = retryTime(response,clock.now())
+    if (!disposed && until && until > (state.retryAt ?? 0)) {
+      state.retryAt = until
+      try { cache.saveCheck({ ...cache.check, retryAt:until }) }
+      catch { /* Keep enforcing the deadline in memory on a read-only profile. */ }
+    }
+    return response
+  }
 
   function actions() {
     const allowed:UpdateAction[] = ['check']
@@ -111,7 +125,7 @@ export function updateController(options:Options) {
     state.downloadState = 'verifying'
     const pkg = await restorePackage(cache, options)
     if (disposed) return
-    if (pkg) await ready(pkg)
+    if (pkg) void ready(pkg)
     else state.downloadState = 'idle'
   }
 
@@ -121,23 +135,32 @@ export function updateController(options:Options) {
     publish()
     let result:CheckResult
     try {
-      const request = check({ ...options, previous:cache.check })
-      await opening
-      result = await request
-      if (!disposed) cache.saveCheck(result.cache)
+      result = await check({ ...options, transport, previous:cache.check })
+      if (result.state !== 'error') await opening
     } catch {
       result = { state:'error', cache:{} }
     }
     if (disposed) return result
+    if (state.retryAt && state.retryAt > clock.now()) result.cache.retryAt = state.retryAt
+    try { cache.saveCheck(result.cache) }
+    catch { /* A storage error cannot supersede a conclusive release check. */ }
     state.checkState = result.state
     state.retryAt = result.cache.retryAt
-    if (!state.preparing && (state.downloadState === 'idle' || state.downloadState === 'failed')) {
-      if (result.state === 'available') {
-        if (candidate?.offer.offerId !== result.offer.offerId) reset()
-        setOffer(result)
-      } else if (result.state !== 'error') {
+    if (!state.preparing && result.state !== 'error') {
+      const replaced = result.state === 'available' && candidate?.offer.tag === result.offer.tag &&
+        candidate.offer.offerId !== result.offer.offerId
+      if (result.state !== 'available' || replaced) {
+        transfer.cancel()
+        if (candidate && cache.ready?.offerId === candidate.offer.offerId) {
+          try { cache.discard() }
+          catch { /* Revoke the offer even when the file is locked. */ }
+        }
         reset()
         setOffer()
+      }
+      if (result.state === 'available' && (state.downloadState === 'idle' || state.downloadState === 'failed')) {
+        if (candidate?.offer.offerId !== result.offer.offerId) reset()
+        setOffer(result)
       }
     }
     publish()
@@ -155,7 +178,7 @@ export function updateController(options:Options) {
   }
 
   let last = 0
-  const transfer = downloader({ ...options, progress(received,total) {
+  const transfer = downloader({ ...options, transport, progress(received,total) {
     if (disposed || !received || state.downloadState !== 'downloading') return
     if (received === total) state.downloadState = 'verifying'
     else if (state.received && clock.now()-last < 100) return
@@ -176,7 +199,7 @@ export function updateController(options:Options) {
     state.downloadState = 'downloading'
     publish()
     const result = await transfer.start(selected.offer,selected.signed).catch(() => ({ state:'failed', reason:'disk' } as const))
-    if (disposed) return
+    if (disposed || candidate !== selected) return
     if (result.state === 'ready') return ready(selected)
     if (result.state === 'failed') return fail(result.reason)
     reset()

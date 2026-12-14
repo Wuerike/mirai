@@ -58,7 +58,7 @@ export async function fetchAsset(tag: string, file: string, signal: AbortSignal,
   throw Error('Too many redirects')
 }
 
-function retryTime(response: Response, now: number) {
+export function retryTime(response: Response, now: number) {
   const wait = response.headers.get('retry-after')
   let until = 0
   if (wait) until = /^\d+$/.test(wait) ? now + Number(wait) * 1000 : Date.parse(wait) || 0
