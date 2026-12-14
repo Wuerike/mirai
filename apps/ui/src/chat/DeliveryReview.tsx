@@ -11,16 +11,16 @@ export function DeliveryReview({ delivery, messages, current, title, approved, c
   const changed = approved.conversationId !== current.conversationId
   const decide = (decision: 'received' | 'resend') => void run(() => window.mirai!.command(command('delivery.decide', delivery.target, {
     delegationId: delivery.payload.delegationId, decision, ...(decision === 'resend' ? { destination: approved } : {}) })))
-  return <Notice tone="warn" className="delivery-review" title={t("Entrega incerta")} label={t("Conferência da entrega")} actions={<>
-      <button type="button" disabled={!connected || busy} onClick={() => decide('received')}>{t("Já recebi o resultado")}</button>
-      {changed ? <button type="button" className="primary" disabled={busy} onClick={onRefresh}>{t("Conferir novo destino")}</button> :
-        <button type="button" className="primary" disabled={!connected || busy} onClick={() => decide('resend')}>{reset ? t("Reenviar à conversa atual") : t("Autorizar reenvio")}</button>}
+  return <Notice tone="warn" className="delivery-review" title={t('uncertainDelivery')} label={t('deliveryReview')} actions={<>
+      <button type="button" disabled={!connected || busy} onClick={() => decide('received')}>{t('iAlreadyReceivedTheResult')}</button>
+      {changed ? <button type="button" className="primary" disabled={busy} onClick={onRefresh}>{t('reviewNewDestination')}</button> :
+        <button type="button" className="primary" disabled={!connected || busy} onClick={() => decide('resend')}>{reset ? t('resendToTheCurrentConversation') : t('authorizeResend')}</button>}
     </>}>
-    <p>{t("Não dá para saber se")} <strong>{title}</strong> {t("recebeu a tarefa delegada. Confira as mensagens abaixo antes de decidir.")}</p>
-    <section className="delivery-log" aria-label={t("Histórico do destino original")} role="log">{messages.map(event =>
-      <article key={event.sequence}><strong>{event.payload.role === 'user' ? t("Você") : 'Claude'}</strong><p>{String(event.payload.text)}</p></article>)}</section>
-    {reset && <p className="field-hint">{t("A conversa desta sessão foi reiniciada depois da tentativa; o reenvio vai para a conversa atual.")}</p>}
-    {changed && <p role="status">{t("A conversa mudou desde a abertura da conferência.")}</p>}
+    <p>{t('deliveryUncertaintyPrefix')} <strong>{title}</strong> {t('deliveryUncertaintyReviewHint')}</p>
+    <section className="delivery-log" aria-label={t('originalDestinationHistory')} role="log">{messages.map(event =>
+      <article key={event.sequence}><strong>{event.payload.role === 'user' ? t('you') : 'Claude'}</strong><p>{String(event.payload.text)}</p></article>)}</section>
+    {reset && <p className="field-hint">{t('resendAfterConversationRestartHint')}</p>}
+    {changed && <p role="status">{t('conversationChangedDuringReview')}</p>}
     {error && <p role="alert">{error}</p>}
   </Notice>
 }

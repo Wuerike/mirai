@@ -163,6 +163,18 @@ serviço com um perfil temporário, verifica a autoria da resposta e confere a
 escrita e a releitura de um CSV na atividade e no checkout Git. O comando
 informa o resultado de cada provedor selecionado e retorna erro se algum falhar.
 
+### Traduções
+
+Os textos da interface, dos menus nativos e dos erros do serviço ficam em
+`packages/contracts/src/i18n/`, com um arquivo por idioma. Para acrescentar
+uma mensagem, escolha um identificador em inglês no formato `camelCase`, como
+`diffLines`. Use a mesma chave em cada idioma e traduza a frase inteira.
+Use `{0}`, `{1}` e assim por diante para inserir nomes e outros valores.
+Na interface React, use `t(chave, ...valores)`. No desktop, use
+`translate(idioma, chave, ...valores)`. Para oferecer um novo idioma, adicione
+seus erros ao registro em `i18n/messages.ts` e o catálogo completo em
+`i18n/index.ts`. Preferências lista os idiomas registrados.
+
 ## Gerar e publicar instaladores
 
 Execute `npm run installer` no sistema de destino. O resultado fica em

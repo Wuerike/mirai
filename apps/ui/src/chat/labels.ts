@@ -1,4 +1,5 @@
-import {locale} from '../settings/locale'
+import { formats } from '../ui/format'
+import type { TextKey } from '@mirai/contracts'
 import { t } from '../settings/text'
 import type { Icon } from '../Icon'
 
@@ -9,14 +10,14 @@ export interface ToolItem { itemId: string; kind: 'tool'; name: string; input: u
 
 type Category = 'read' | 'search' | 'run' | 'edit' | 'open' | 'web' | 'delegate' | 'other'
 const words: Record<Category, { icon: IconName; doing: string; did: string; verb: string; one: string; many: string }> = {
-  read: { icon: 'file', get doing(){return t("Lendo")}, get did(){return t("Leu")}, get verb(){return t("ler")}, get one(){return t("arquivo")}, get many(){return t("arquivos")} },
-  search: { icon: 'search', get doing(){return t("Buscando")}, get did(){return t("Buscou")}, get verb(){return t("buscar")}, get one(){return t("vez")}, get many(){return t("vezes")} },
-  run: { icon: 'terminal', get doing(){return t("Executando")}, get did(){return t("Executou")}, get verb(){return t("executar")}, get one(){return t("comando")}, get many(){return t("comandos")} },
-  edit: { icon: 'edit', get doing(){return t("Editando")}, get did(){return t("Editou")}, get verb(){return t("editar")}, get one(){return t("arquivo")}, get many(){return t("arquivos")} },
-  open: { icon: 'globe', get doing(){return t("Abrindo")}, get did(){return t("Abriu")}, get verb(){return t("abrir")}, get one(){return t("página")}, get many(){return t("páginas")} },
-  web: { icon: 'globe', get doing(){return t("Pesquisando")}, get did(){return t("Pesquisou")}, get verb(){return t("pesquisar")}, get one(){return t("vez")}, get many(){return t("vezes")} },
-  delegate: { icon: 'tasks', get doing(){return t("Delegando")}, get did(){return t("Delegou")}, get verb(){return t("delegar")}, get one(){return t("tarefa")}, get many(){return t("tarefas")} },
-  other: { icon: 'code', get doing(){return t("Usando")}, get did(){return t("Usou")}, get verb(){return t("usar")}, get one(){return t("ferramenta")}, get many(){return t("ferramentas")} },
+  read: { icon: 'file', get doing(){return t('reading')}, get did(){return t('toolReadPast')}, get verb(){return t('toolReadVerb')}, get one(){return t('fileNoun')}, get many(){return t('filesNoun')} },
+  search: { icon: 'search', get doing(){return t('fileSearchRunning')}, get did(){return t('fileSearchPast')}, get verb(){return t('fileSearchVerb')}, get one(){return t('time')}, get many(){return t('times')} },
+  run: { icon: 'terminal', get doing(){return t('toolRunInProgress')}, get did(){return t('ran')}, get verb(){return t('toolRunVerb')}, get one(){return t('command')}, get many(){return t('commandsNoun')} },
+  edit: { icon: 'edit', get doing(){return t('toolEditInProgress')}, get did(){return t('edited')}, get verb(){return t('toolEditVerb')}, get one(){return t('fileNoun')}, get many(){return t('filesNoun')} },
+  open: { icon: 'globe', get doing(){return t('toolOpening')}, get did(){return t('opened')}, get verb(){return t('toolOpenVerb')}, get one(){return t('page')}, get many(){return t('pages')} },
+  web: { icon: 'globe', get doing(){return t('webSearchRunning')}, get did(){return t('webSearchPast')}, get verb(){return t('webSearchVerb')}, get one(){return t('time')}, get many(){return t('times')} },
+  delegate: { icon: 'tasks', get doing(){return t('delegating')}, get did(){return t('delegated')}, get verb(){return t('delegate')}, get one(){return t('task')}, get many(){return t('tasksNoun')} },
+  other: { icon: 'code', get doing(){return t('using')}, get did(){return t('used')}, get verb(){return t('use')}, get one(){return t('toolNoun')}, get many(){return t('toolsNoun')} },
 }
 
 function field(input: unknown, key: string): string | undefined {
@@ -94,15 +95,23 @@ export function toolName(name: string) { return name.replace(/^mcp__.+?__/, '') 
 export function toolLabel(item: Pick<ToolItem, 'name' | 'input' | 'state'>, cwd: string) {
   const kind = category(item), w = words[kind], failed = item.state === 'failed'
   const name = toolName(item.name)
-  const verb = kind === 'other' ? (failed ? t("Falhou ao usar {0}", name) : name)
-    : failed ? t("Falhou ao {0}", w.verb) : item.state === 'completed' ? w.did : w.doing
+  const verb = kind === 'other' ? (failed ? t('namedToolFailed', name) : name)
+    : failed ? t('toolActionFailed', w.verb) : item.state === 'completed' ? w.did : w.doing
   return { icon: w.icon, verb, target: target(item, kind, cwd), failed }
 }
 
 const isTool = (item: { kind: string }): item is ToolItem => item.kind === 'tool'
 
-/** Nouns of these categories are feminine: "1 página interrompida". */
-const feminine: Category[] = ['search', 'open', 'web', 'delegate', 'other']
+const interrupted = {
+  read: ['interruptedFile', 'interruptedFilePlural'],
+  edit: ['interruptedFile', 'interruptedFilePlural'],
+  search: ['interruptedSearch', 'interruptedSearchPlural'],
+  web: ['interruptedSearch', 'interruptedSearchPlural'],
+  run: ['interruptedCommand', 'interruptedCommandPlural'],
+  open: ['interruptedPage', 'interruptedPagePlural'],
+  delegate: ['interruptedTask', 'interruptedTaskPlural'],
+  other: ['interruptedTool', 'interruptedToolPlural'],
+} as const satisfies Record<Category, readonly [TextKey, TextKey]>
 
 /**
  * "Leu 3 arquivos, buscou 2 vezes e executou 1 comando": done calls in the past, failed ones as "falhou ao executar
@@ -119,12 +128,11 @@ export function runSentence(items: readonly { kind: string }[], live: boolean) {
   const order = { done: 0, failed: 1, interrupted: 2 }
   const clauses = [...counts.values()].sort((a, b) => order[a.state] - order[b.state]).map(({ kind, state, count }, i) => {
     const w = words[kind], noun = count === 1 ? w.one : w.many
-    if (state === 'interrupted' && locale()==='en') return `${count} interrupted ${noun}`
-    if (state === 'interrupted') return `${count} ${noun} ${feminine.includes(kind) ? 'interrompida' : 'interrompido'}${count === 1 ? '' : 's'}`
-    const verb = state === 'failed' ? t("Falhou ao {0}", w.verb) : live ? w.doing : w.did
+    if (state === 'interrupted') return t(interrupted[kind][count === 1 ? 0 : 1], count)
+    const verb = state === 'failed' ? t('toolActionFailed', w.verb) : live ? w.doing : w.did
     return `${i ? verb.toLowerCase() : verb} ${count} ${noun}`
   })
-  return clauses.length > 1 ? `${clauses.slice(0, -1).join(', ')}${locale()==='en'?' and ':' e '}${clauses.at(-1)}` : clauses[0] ?? ''
+  return formats().list.format(clauses)
 }
 
 /** "14 s", "1 min 12 s", "1 h 3 min". */

@@ -31,12 +31,12 @@ export function ResumeSession({sessions,open,close}:{sessions:Session[];open:(ta
     const result=await run(()=>window.mirai!.command(command('session.resume',session.target)))
     if(result){close();open(result.target as Target)}
   }
-  return <Dialog label={t("Retomar sessão")} onClose={close}>
-    <h2>{t("Retomar sessão")}</h2>
+  return <Dialog label={t('resumeSession')} onClose={close}>
+    <h2>{t('resumeSession')}</h2>
     {sessions.length ? <div className="picker-items">{sessions.map(s=><button type="button" key={s.key} disabled={busy} onClick={()=>void resume(s)}>
-      <span>{s.title}</span>{s.ended && <small>{t("encerrada")}</small>}</button>)}</div> : <p>{t("Nenhuma outra sessão nesta atividade.")}</p>}
+      <span>{s.title}</span>{s.ended && <small>{t('sessionEndedAdjective')}</small>}</button>)}</div> : <p>{t('noOtherSessionsInThisActivity')}</p>}
     {error && <p role="alert">{error}</p>}
-    <div className="dialog-actions"><button type="button" disabled={busy} onClick={close}>{t("Cancelar")}</button></div>
+    <div className="dialog-actions"><button type="button" disabled={busy} onClick={close}>{t('cancel')}</button></div>
   </Dialog>
 }
 
@@ -63,25 +63,25 @@ export function TitleSuggestion({session, connected}: {session:Session; connecte
     const result=await run(()=>window.mirai!.command(command('session.decideTitle',session.target,{suggestion,decision,title})))
     if(result && header.current){
       setEditing(false)
-      setAnnouncement(decision==='dismiss' ? t("Sugestão dispensada.") : decision==='edit' ? t("Título salvo.") : t("Título aceito."))
+      setAnnouncement(decision==='dismiss' ? t('suggestionDismissed') : decision==='edit' ? t('titleSaved') : t('titleAccepted'))
       document.getElementById('chat-message')?.focus()
     }
   }
   return <header ref={header} className={suggestion ? 'session-title-heading' : 'sr-only'}>
     <h1>{session.title}</h1>
     <span className="sr-only" role="status">{announcement}</span>
-    {suggestion && <section className="title-suggestion" aria-label={t("Sugestão de título")}>
+    {suggestion && <section className="title-suggestion" aria-label={t('titleSuggestion')}>
       {editing ? <form className="dialog-actions" onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();cancelEdit()}}}
         onSubmit={e=>{e.preventDefault();void decide('edit')}}>
-        <label>{t("Nome da sessão")} <input ref={input} value={title} onChange={e=>setTitle(e.target.value)} required /></label>
-        <button type="submit" disabled={busy || !connected || !title.trim()}>{t("Salvar")}</button>
-        <button type="button" onClick={cancelEdit}>{t("Cancelar")}</button>
+        <label>{t('sessionName')} <input ref={input} value={title} onChange={e=>setTitle(e.target.value)} required /></label>
+        <button type="submit" disabled={busy || !connected || !title.trim()}>{t('save')}</button>
+        <button type="button" onClick={cancelEdit}>{t('cancel')}</button>
       </form> : <>
-        <p>{t("Título sugerido:")} <strong>{suggestion}</strong></p>
+        <p>{t('suggestedTitle')} <strong>{suggestion}</strong></p>
         <div className="dialog-actions">
-          <button type="button" disabled={!connected || busy} onClick={()=>void decide('accept')}>{t("Aceitar")}</button>
-          <button type="button" ref={editButton} disabled={!connected || busy} onClick={()=>{setTitle(suggestion);setEditing(true)}}>{t("Editar")}</button>
-          <button type="button" disabled={!connected || busy} onClick={()=>void decide('dismiss')}>{t("Dispensar")}</button>
+          <button type="button" disabled={!connected || busy} onClick={()=>void decide('accept')}>{t('accept')}</button>
+          <button type="button" ref={editButton} disabled={!connected || busy} onClick={()=>{setTitle(suggestion);setEditing(true)}}>{t('edit')}</button>
+          <button type="button" disabled={!connected || busy} onClick={()=>void decide('dismiss')}>{t('dismiss')}</button>
         </div></>}
       {error && <p role="alert">{error}</p>}
     </section>}

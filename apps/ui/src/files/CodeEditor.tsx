@@ -43,7 +43,7 @@ export default function CodeEditor({path,value,onChange,onCursor,onSubmit,compac
       if(disposed || !host.current) return
       const model=monaco.editor.createModel(emitted.current,id)
       const instance=monaco.editor.create(host.current,{
-        wordWrap:latestWrap.current?'on':'off',model,ariaLabel:t('Editor de texto'),theme:'mirai',automaticLayout:true,fontFamily:'"JetBrains Mono Variable", ui-monospace, monospace',
+        wordWrap:latestWrap.current?'on':'off',model,ariaLabel:t('textEditor'),theme:'mirai',automaticLayout:true,fontFamily:'"JetBrains Mono Variable", ui-monospace, monospace',
         fontSize:13,lineHeight:20,fontLigatures:false,minimap:{enabled:true,renderCharacters:false,maxColumn:80,showSlider:'mouseover'},
         scrollBeyondLastLine:false,smoothScrolling:true,cursorSmoothCaretAnimation:'on',cursorBlinking:'smooth',
         renderLineHighlight:'all',renderWhitespace:'selection',padding:{top:6},stickyScroll:{enabled:true},
@@ -53,14 +53,14 @@ export default function CodeEditor({path,value,onChange,onCursor,onSubmit,compac
         ...(short.current ? {minimap:{enabled:false},stickyScroll:{enabled:false},lineNumbers:'off',glyphMargin:false,folding:false,
           lineDecorationsWidth:12,renderLineHighlight:'none',overviewRulerLanes:0,padding:{top:8,bottom:8}} as const : {}),
       })
-      if(callbacks.current.onSubmit) instance.addAction({id:'mirai.submit',label:t("Executar consulta"),
+      if(callbacks.current.onSubmit) instance.addAction({id:'mirai.submit',label:t('runQuery'),
         keybindings:[monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter],run:()=>callbacks.current.onSubmit?.()})
       editor.current=instance
       const report=()=>{
         const position=instance.getPosition(), options=model.getOptions()
         const selected=instance.getSelections()?.reduce((sum,s)=>sum+model.getValueLengthInRange(s),0) ?? 0
         if(position) callbacks.current.onCursor?.({line:position.lineNumber,column:position.column,selected,
-          indent:options.insertSpaces ? t("Espaços: {0}", options.indentSize) : t("Tabulação: {0}", options.tabSize),
+          indent:options.insertSpaces ? t('indentationSpaces', options.indentSize) : t('tabSize', options.tabSize),
           eol:model.getEOL()==='\r\n' ? 'CRLF' : 'LF',language:id})
       }
       instance.onDidChangeModelContent(()=>{

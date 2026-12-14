@@ -37,7 +37,7 @@ export function Shortcuts(){
     Promise.all([import('./monacoBindings'),import('./markdownBindings'),window.mirai?.menuBindings?.()??[]]).then(([code,markdown,menu])=>{
       const result:Binding[]=[...appBindings(),...code.monacoBindings(),...markdown.markdownBindings(),...menu.map(item=>({
         id:'native.'+item.role,command:item.role,scope:'native' as const,label:item.label,defaultKey:item.accelerator?platformKey(item.accelerator):'',native:item.registered,
-      })),{id:'terminal.input',scope:'terminal',label:t('Entrada do shell'),defaultKey:'',when:t('Entrada de texto e comandos do shell'),readonly:true}]
+      })),{id:'terminal.input',scope:'terminal',label:t('shellInput'),defaultKey:'',when:t('shellTextAndCommands'),readonly:true}]
       if(live)setRows(result)
     }).catch(err=>{if(live)setError(String(err))})
     return ()=>{live=false}
@@ -50,11 +50,11 @@ export function Shortcuts(){
     if(group)group.push(row)
     else groups.set(row.scope,[row])
   }
-  return <section className="field-group"><label>{t('Pesquisar comandos')}<input type="search" ref={search} value={filter} onChange={e=>setFilter(e.target.value)}/></label>
-    <button type="button" data-reset-keys disabled={busy||!Object.keys(overrides).length} onClick={()=>void save({})}>{t('Restaurar atalhos padrão')}</button>
-    {editing&&<Dialog label={t('Alterar atalho')} onClose={closeRecorder}>
+  return <section className="field-group"><label>{t('searchCommands')}<input type="search" ref={search} value={filter} onChange={e=>setFilter(e.target.value)}/></label>
+    <button type="button" data-reset-keys disabled={busy||!Object.keys(overrides).length} onClick={()=>void save({})}>{t('restoreDefaultShortcuts')}</button>
+    {editing&&<Dialog label={t('changeShortcut')} onClose={closeRecorder}>
       <h2>{editing.label}</h2><p>{scopes[editing.scope].label}</p>
-      <label>{t('Pressione a nova combinação')}<input ref={captureInput} data-key-capture readOnly value={key} onKeyDown={event=>{
+      <label>{t('pressTheNewShortcut')}<input ref={captureInput} data-key-capture readOnly value={key} onKeyDown={event=>{
         const navigation=!event.ctrlKey&&!event.altKey&&!event.metaKey
         if(!captureNavigation && navigation){
           if(event.key==='Tab')return
@@ -67,23 +67,23 @@ export function Shortcuts(){
           setCaptureNavigation(false)
         }
       }}/></label>
-      {captureNavigation && <p role="status">{t('Pressione Tab, Shift+Tab ou Escape.')}</p>}
-      {!!conflicts.length&&<p role="alert">{t('Atalho já atribuído a {0}',conflicts.map(row=>row.label+' ('+scopes[row.scope].label+')').join(', '))}</p>}
-      <div className="dialog-actions"><button type="button" onClick={closeRecorder}>{t('Cancelar')}</button>
-        <button type="button" aria-pressed={captureNavigation} onClick={()=>{setCaptureNavigation(true);captureInput.current?.focus()}}>{t('Capturar tecla de navegação')}</button>
-        <button type="button" data-apply-key className="primary" disabled={!key||!!conflicts.length||busy} onClick={()=>void save({...overrides,[editing.id]:key})}>{t('Aplicar')}</button></div>
+      {captureNavigation && <p role="status">{t('navigationKeyPrompt')}</p>}
+      {!!conflicts.length&&<p role="alert">{t('shortcutAlreadyAssigned',conflicts.map(row=>row.label+' ('+scopes[row.scope].label+')').join(', '))}</p>}
+      <div className="dialog-actions"><button type="button" onClick={closeRecorder}>{t('cancel')}</button>
+        <button type="button" aria-pressed={captureNavigation} onClick={()=>{setCaptureNavigation(true);captureInput.current?.focus()}}>{t('recordANavigationKey')}</button>
+        <button type="button" data-apply-key className="primary" disabled={!key||!!conflicts.length||busy} onClick={()=>void save({...overrides,[editing.id]:key})}>{t('apply')}</button></div>
     </Dialog>}
     {error&&<p role="alert">{error}</p>}
-    {!rows.length&&!error&&<p role="status">{t('Carregando atalhos…')}</p>}
-    {!!rows.length && <p className="shortcut-count" role="status">{matches.length===0 ? t("Nenhum comando encontrado") :
-      matches.length===1 ? t("1 comando encontrado") : t("{0} comandos encontrados",matches.length)}</p>}
-    {!!rows.length && !matches.length && <button type="button" onClick={()=>{setFilter('');search.current?.focus()}}>{t("Limpar busca")}</button>}
+    {!rows.length&&!error&&<p role="status">{t('loadingShortcuts')}</p>}
+    {!!rows.length && <p className="shortcut-count" role="status">{matches.length===0 ? t('noCommandsFound') :
+      matches.length===1 ? t('oneCommandFound') : t('commandsFoundCount',matches.length)}</p>}
+    {!!rows.length && !matches.length && <button type="button" onClick={()=>{setFilter('');search.current?.focus()}}>{t('clearSearch')}</button>}
     {[...groups].map(([scope,entries])=><details key={scope} className="shortcut-group" open={!!term || scope==='app'}>
       <summary>{scopes[scope].label} <small>({entries.length})</small></summary>
-      <table className="shortcut-table"><thead><tr><th>{t('Ação')}</th><th>{t('Contexto')}</th><th>{t('Combinação')}</th></tr></thead>
+      <table className="shortcut-table"><thead><tr><th>{t('action')}</th><th>{t('context')}</th><th>{t('shortcut')}</th></tr></thead>
       <tbody>{entries.map(row=>
         <tr key={row.id} data-command={row.id}><th scope="row">{row.label}</th><td>{scopes[row.scope].label}{row.when&&<small>{row.when}</small>}
-          {row.native===false&&<small>{t('Navegação nativa')}</small>}</td><td>{row.readonly?<kbd>—</kbd>:<button type="button" aria-label={t('Alterar atalho de {0}',row.label)} onClick={e=>{opener.current=e.currentTarget;setEditing(row);setKey('')}}><kbd>{effective(row)||'—'}</kbd></button>}</td></tr>)}</tbody>
+          {row.native===false&&<small>{t('nativeNavigation')}</small>}</td><td>{row.readonly?<kbd>—</kbd>:<button type="button" aria-label={t('changeNamedShortcut',row.label)} onClick={e=>{opener.current=e.currentTarget;setEditing(row);setKey('')}}><kbd>{effective(row)||'—'}</kbd></button>}</td></tr>)}</tbody>
       </table></details>)}
   </section>
 }

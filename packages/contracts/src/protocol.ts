@@ -1,5 +1,7 @@
-import { isMessage, type Message, type Locale, appError } from "./messages.ts"
+import { isMessage, type Message, appError } from "./messages.ts"
+import type { Locale } from './i18n/index.ts'
 export * from './messages.ts'
+export * from './i18n/index.ts'
 
 export const PROTOCOL_VERSION = 1 as const
 // Bump when the desktop requires new service commands or incompatible command semantics.

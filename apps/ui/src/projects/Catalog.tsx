@@ -37,20 +37,20 @@ export function ProjectPicker({catalog, selection, change}: {
   const matches=term ? catalog.projects.filter(p=>!selection.some(s=>s.projectId===p.id) &&
     (p.name.toLowerCase().includes(term) || p.path.toLowerCase().includes(term))).slice(0,8) : []
   const add=(project:Project)=>{change([...selection,{projectId:project.id,reference:project.reference}]);setQuery('')}
-  return <fieldset className="project-picker"><legend>{t("Projetos")}</legend>
+  return <fieldset className="project-picker"><legend>{t('projects')}</legend>
     {picked.map(({project,reference,projectId})=><div key={projectId} className="picked-project">
       <span>{project!.name}</span>
-      <input aria-label={t("Referência de ")+project!.name} required value={reference} spellCheck={false} autoComplete="off"
+      <input aria-label={t('referenceForProject')+project!.name} required value={reference} spellCheck={false} autoComplete="off"
         onChange={e=>change(selection.map(s=>s.projectId===projectId ? {...s,reference:e.target.value} : s))}/>
-      <button type="button" className="icon-button" aria-label={t("Remover ")+project!.name} onClick={()=>change(selection.filter(s=>s.projectId!==projectId))}><Icon name="close"/></button>
+      <button type="button" className="icon-button" aria-label={t('removeProjectPrefix')+project!.name} onClick={()=>change(selection.filter(s=>s.projectId!==projectId))}><Icon name="close"/></button>
     </div>)}
-    {catalog.projects.length ? <input type="search" aria-label={t("Buscar projeto")} placeholder={t("Buscar projeto para adicionar…")} autoComplete="off" value={query}
+    {catalog.projects.length ? <input type="search" aria-label={t('searchProjects')} placeholder={t('searchForAProjectToAdd')} autoComplete="off" value={query}
       onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();if(matches[0])add(matches[0])}}}/> :
-      <p className="field-hint">{t("Nenhum projeto cadastrado.")}</p>}
+      <p className="field-hint">{t('noRegisteredProjects')}</p>}
     {term && <div className="project-matches">
       {matches.map(project=><button type="button" key={project.id} onClick={()=>add(project)}>
         <strong>{project.name}</strong><code>{project.path}</code></button>)}
-      {!matches.length && <p className="field-hint">{t("Nenhum projeto encontrado.")}</p>}
+      {!matches.length && <p className="field-hint">{t('projectSearchEmpty')}</p>}
     </div>}
   </fieldset>
 }
@@ -61,23 +61,23 @@ export function ProjectList({projects,selected,adding,select,add}:{
   const [query,setQuery]=useState('')
   const term=query.trim().toLowerCase()
   const shown=term ? projects.filter(p=>p.name.toLowerCase().includes(term) || p.path.toLowerCase().includes(term)) : projects
-  return <section className="nav-group" aria-label={t("Projetos")}>
-    <div className="nav-heading"><h2>{t("Projetos")}</h2>
-      <button type="button" className="nav-add" aria-label={t("Adicionar projetos")} title={t("Adicionar projetos")} aria-current={adding ? 'page' : undefined} onClick={add}><Icon name="add"/></button></div>
-    {projects.length>0 && <input type="search" className="nav-search" aria-label={t("Buscar projeto")} placeholder={t("Buscar em {0}…", plural(projects.length,t("projeto"),t("projetos")))} autoComplete="off"
+  return <section className="nav-group" aria-label={t('projects')}>
+    <div className="nav-heading"><h2>{t('projects')}</h2>
+      <button type="button" className="nav-add" aria-label={t('addProjects')} title={t('addProjects')} aria-current={adding ? 'page' : undefined} onClick={add}><Icon name="add"/></button></div>
+    {projects.length>0 && <input type="search" className="nav-search" aria-label={t('searchProjects')} placeholder={t('searchInProject', plural(projects.length,t('projectNoun'),t('projectsNoun')))} autoComplete="off"
       value={query} onChange={e=>setQuery(e.target.value)}/>}
-    {!projects.length && <p className="nav-empty">{t("Nenhum projeto ainda")}</p>}
+    {!projects.length && <p className="nav-empty">{t('noProjectsYet')}</p>}
     {shown.map(p=><button type="button" key={p.id} className="nav-entry" aria-current={!adding && p.id===selected ? 'page' : undefined} onClick={()=>select(p.id)}>
       <span className="nav-entry-name">{p.name}</span>
       <small>{p.reference}</small>
-      {p.workspaces.length>0 && <span className="nav-count" title={t("Em ")+p.workspaces.length+(p.workspaces.length>1 ? ' atividades' : ' atividade')}>{p.workspaces.length}</span>}
+      {p.workspaces.length>0 && <span className="nav-count" title={t('projectLocationPrefix')+p.workspaces.length+(p.workspaces.length>1 ? ' atividades' : ' atividade')}>{p.workspaces.length}</span>}
     </button>)}
-    {term && !shown.length && <p className="nav-empty">{t("Nenhum projeto encontrado")}</p>}
+    {term && !shown.length && <p className="nav-empty">{t('noProjectsFound')}</p>}
   </section>
 }
 
 export function ProjectAdd({environmentId,registered,onSaved}:{environmentId:string;registered:string[];onSaved:(paths:string[])=>Promise<void>}) {
-  return <Page title={t("Adicionar projetos")} lede={t("Escolha as pastas dos clones Git e a branch padrão de cada um.")}>
+  return <Page title={t('addProjects')} lede={t('projectFolderSelectionHint')}>
     <CloneForm environmentId={environmentId} registered={registered} onSaved={onSaved}/>
   </Page>
 }
@@ -109,7 +109,7 @@ function BranchField({label,value,branches,disabled,save}:{label:string;value:st
         const match=term && (branches.find(b=>b.toLowerCase()===term) ?? branches.find(b=>b.toLowerCase().includes(term)))
         if(match)pick(match)
       }}/>
-    <button type="button" className="branch-toggle" aria-label={t("Mostrar branches")} tabIndex={-1} disabled={disabled}
+    <button type="button" className="branch-toggle" aria-label={t('showBranches')} tabIndex={-1} disabled={disabled}
       onMouseDown={e=>e.preventDefault()} onClick={()=>{input.current?.focus();try { input.current?.showPicker() } catch { input.current?.focus() }}}><Icon name="chevron"/></button>
     <datalist id={id}>{branches.map(branch=><option key={branch} value={branch}/>)}</datalist>
   </div>
@@ -140,70 +140,70 @@ export function ProjectDetail({project,environmentId,refresh,activities,openActi
   const known=info?.branches ?? []
   const branches=known.includes(project.reference) ? known : [project.reference,...known]
   const remote=info?.remote
-  const sync=!info ? '…' : !info.upstream ? t("Sem branch remota") : !info.ahead && !info.behind ? t("Em dia") :
-    [info.behind ? info.behind+t(" atrás") : '',info.ahead ? info.ahead+t(" à frente") : ''].filter(Boolean).join(', ')
+  const sync=!info ? '…' : !info.upstream ? t('noRemoteBranch') : !info.ahead && !info.behind ? t('upToDate') :
+    [info.behind ? info.behind+t('commitsBehindSuffix') : '',info.ahead ? info.ahead+t('commitsAheadSuffix') : ''].filter(Boolean).join(', ')
   return <Page title={project.name} className="project-detail"
     titleExtra={info?.tag && (remote && github ? <a className="project-tag" href={remote.url+'/releases/tag/'+encodeURIComponent(info.tag)} target="_blank" rel="noreferrer"
-      title={t("Última tag em ")+project.reference}>{info.tag}</a> : <span className="project-tag" title={t("Última tag em ")+project.reference}>{info.tag}</span>)}
+      title={t('latestTagOnBranch')+project.reference}>{info.tag}</a> : <span className="project-tag" title={t('latestTagOnBranch')+project.reference}>{info.tag}</span>)}
     actions={<>
       {remote ? <a className="button-link" href={remote.url} target="_blank" rel="noreferrer"><Icon name="external"/>{github ? 'GitHub' : remote.host}</a> :
-        <button type="button" disabled title={t("O clone não tem remote origin")}><Icon name="external"/>GitHub</button>}
+        <button type="button" disabled title={t('missingOriginRemote')}><Icon name="external"/>GitHub</button>}
       <button type="button" disabled={!!busy} onClick={()=>void run('editor',()=>invoke(environmentId,'project.editor',{path:project.path}),false)}>
-        <Icon name="code"/>{busy==='editor' ? t("Abrindo…") : 'VS Code'}</button>
+        <Icon name="code"/>{busy==='editor' ? t('openingProject') : 'VS Code'}</button>
       <button type="button" disabled={!!busy} onClick={()=>void run('fetch',()=>load('project.fetch'),false)}>
-        <Icon name="refresh"/>{busy==='fetch' ? t("Buscando…") : 'Git fetch'}</button>
-      <button type="button" disabled={!!busy || !info?.upstream} title={info && !info.upstream ? t("A branch atual não tem branch remota") : t("Traz os commits de ")+(info?.upstream ?? 'origin')+t(" sem criar merge")}
-        onClick={()=>void run('pull',()=>load('project.pull'),false)}><Icon name="pull"/>{busy==='pull' ? t("Puxando…") : 'Git pull'}</button>
+        <Icon name="refresh"/>{busy==='fetch' ? t('searching') : 'Git fetch'}</button>
+      <button type="button" disabled={!!busy || !info?.upstream} title={info && !info.upstream ? t('currentBranchHasNoRemote') : t('pullCommitsFromPrefix')+(info?.upstream ?? 'origin')+t('fastForwardOnlySuffix')}
+        onClick={()=>void run('pull',()=>load('project.pull'),false)}><Icon name="pull"/>{busy==='pull' ? t('pulling') : 'Git pull'}</button>
     </>}>
     <dl className="project-facts">
-      <div><dt>{t("Branch atual")}</dt><dd>{info ? info.current || t("HEAD destacado") : '…'}</dd></div>
-      <div><dt>{info?.upstream ? t("Sincronia com ")+info.upstream : t("Sincronia")}</dt><dd>{sync}</dd></div>
-      <div><dt>{t("Alterações locais")}</dt><dd>{!info ? '…' : info.changes ? plural(info.changes,t("arquivo"),t("arquivos")) : t("Nenhuma")}</dd></div>
-      <div><dt>{t("Último fetch")}</dt><dd>{!info ? '…' : info.fetchedAt ? <time dateTime={iso(info.fetchedAt)}>{ago(info.fetchedAt)}</time> : t("Nunca")}</dd></div>
+      <div><dt>{t('currentBranch')}</dt><dd>{info ? info.current || t('detachedHead') : '…'}</dd></div>
+      <div><dt>{info?.upstream ? t('syncWithRemote')+info.upstream : t('sync')}</dt><dd>{sync}</dd></div>
+      <div><dt>{t('localChanges')}</dt><dd>{!info ? '…' : info.changes ? plural(info.changes,t('fileNoun'),t('filesNoun')) : t('none')}</dd></div>
+      <div><dt>{t('lastFetch')}</dt><dd>{!info ? '…' : info.fetchedAt ? <time dateTime={iso(info.fetchedAt)}>{ago(info.fetchedAt)}</time> : t('never')}</dd></div>
     </dl>
     {error && <p role="alert">{error}</p>}
     <div className="project-columns">
       <div className="project-main">
-        <section><h2>{t("Branch padrão")}</h2>
-          <p>{t("Ponto de partida das novas atividades com este projeto.")}</p>
-          <BranchField label={t("Branch padrão de ")+project.name} value={project.reference} branches={branches} disabled={!!busy}
+        <section><h2>{t('defaultBranch')}</h2>
+          <p>{t('defaultBranchHint')}</p>
+          <BranchField label={t('defaultBranchForProject')+project.name} value={project.reference} branches={branches} disabled={!!busy}
             save={reference=>void run('save',()=>invoke(environmentId,'project.save',{path:project.path,reference}))}/>
         </section>
-        {github && <section><div className="section-heading"><h2>{t("Pull requests mais recentes")}</h2>
-            <a href={remote!.url+'/pulls'} target="_blank" rel="noreferrer">{t("Ver no GitHub")}</a></div>
+        {github && <section><div className="section-heading"><h2>{t('recentPullRequests')}</h2>
+            <a href={remote!.url+'/pulls'} target="_blank" rel="noreferrer">{t('viewOnGithub')}</a></div>
           {pulls.error && <p role="alert">{pulls.error}</p>}
-          {!pulls.list && !pulls.error && <p role="status">{t("Carregando…")}</p>}
-          {pulls.list && !pulls.list.length && <p>{t("Nenhum pull request aberto.")}</p>}
+          {!pulls.list && !pulls.error && <p role="status">{t('loading')}</p>}
+          {pulls.list && !pulls.list.length && <p>{t('noOpenPullRequests')}</p>}
           {pulls.list && pulls.list.length>0 && <ol className="project-pulls">
             {pulls.list.map(p=><li key={p.number}><a href={p.url} target="_blank" rel="noreferrer">
               <code>#{p.number}</code>
-              <span>{p.title}{p.draft && <small className="draft">{t("Rascunho")}</small>}</span>
-              <small>{p.branch}{t(", por")} {p.author}{t(", atualizado")} <time dateTime={iso(p.updatedAt)}>{ago(p.updatedAt)}</time></small>
+              <span>{p.title}{p.draft && <small className="draft">{t('draft')}</small>}</span>
+              <small>{p.branch}{t('pullRequestAuthorPrefix')} {p.author}{t('pullRequestUpdatedPrefix')} <time dateTime={iso(p.updatedAt)}>{ago(p.updatedAt)}</time></small>
             </a></li>)}
           </ol>}
         </section>}
       </div>
       <aside className="project-side">
-        <section><h2>{used.length ? t("Usado em ")+plural(used.length,t("atividade"),t("atividades")) : t("Atividades")}</h2>
+        <section><h2>{used.length ? t('projectUsedInPrefix')+plural(used.length,t('activityNoun'),t('activitiesNoun')) : t('activities')}</h2>
           {used.length ? <div className="project-activities">
-            {used.map(a=><button type="button" key={a.id} onClick={()=>openActivity(a)}><span>{a.title}</span>{a.archived && <small>{t("Arquivada")}</small>}</button>)}
-          </div> : <p>{t("Nenhuma atividade usa este projeto.")}</p>}
+            {used.map(a=><button type="button" key={a.id} onClick={()=>openActivity(a)}><span>{a.title}</span>{a.archived && <small>{t('archived')}</small>}</button>)}
+          </div> : <p>{t('noActivitiesUseThisProject')}</p>}
         </section>
-        {github && <section><h2>{t("No GitHub")}</h2>
-          <nav className="project-links" aria-label={t("Links de ")+project.name+t(" no GitHub")}>
+        {github && <section><h2>{t('onGithub')}</h2>
+          <nav className="project-links" aria-label={t('projectLinksPrefix')+project.name+t('onGitHubSuffix')}>
             {[['issues','Issues'],['actions','Actions'],['branches','Branches'],['releases','Releases']].map(([path,label])=>
               <a key={path} href={remote!.url+'/'+path} target="_blank" rel="noreferrer">{label}<Icon name="external"/></a>)}
           </nav>
         </section>}
-        <section className="project-remove"><h2>{t("Remover projeto")}</h2>
-          <p>{used.length ? t("A pasta continua no disco. Tire o projeto das atividades acima para liberar a remoção.") : t("A pasta continua no disco; só o cadastro sai do Mirai.")}</p>
-          <button type="button" className="danger" disabled={!!busy || used.length>0} onClick={()=>setRemoving(true)}>{t("Remover projeto")}</button>
+        <section className="project-remove"><h2>{t('removeProject')}</h2>
+          <p>{used.length ? t('removeProjectFromActivitiesHint') : t('unregisterProjectHint')}</p>
+          <button type="button" className="danger" disabled={!!busy || used.length>0} onClick={()=>setRemoving(true)}>{t('removeProject')}</button>
         </section>
       </aside>
     </div>
-    {removing && <ConfirmDialog title={t("Remover {0} do Mirai?", project.name)} confirm={t("Remover projeto")} tone="danger" busy={busy==='remove'}
+    {removing && <ConfirmDialog title={t('confirmRemoveNamedProject', project.name)} confirm={t('removeProject')} tone="danger" busy={busy==='remove'}
       onClose={()=>setRemoving(false)} onConfirm={()=>void run('remove',()=>invoke(environmentId,'project.remove',{projectId:project.id})).then(()=>setRemoving(false))}>
-      <p>{t("A pasta")} <code>{project.path}</code> {t("continua no disco. Você pode cadastrá-la de novo depois.")}</p>
+      <p>{t('projectFolderPrefix')} <code>{project.path}</code> {t('projectFolderRetainedSuffix')}</p>
     </ConfirmDialog>}
   </Page>
 }

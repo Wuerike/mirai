@@ -25,9 +25,9 @@ const followPx = 48
 
 
 function TurnEnd({ row }: { row: Extract<Row, { kind: 'turnEnd' }> }) {
-  if (row.status === 'interrupted') return <p className="turn-end">{t("Interrompido")}</p>
-  if (row.resetsAt) return <p className="turn-end failed" role="alert">{t("Limite de uso atingido · volta às")} {clock(row.resetsAt)}</p>
-  return <div className="turn-end failed" role="alert"><strong>{t("Falha no turno")}</strong>{row.text && <pre className="tool-pre">{row.text}</pre>}</div>
+  if (row.status === 'interrupted') return <p className="turn-end">{t('interrupted')}</p>
+  if (row.resetsAt) return <p className="turn-end failed" role="alert">{t('usageLimitResetPrefix')} {clock(row.resetsAt)}</p>
+  return <div className="turn-end failed" role="alert"><strong>{t('turnFailed')}</strong>{row.text && <pre className="tool-pre">{row.text}</pre>}</div>
 }
 
 interface RowContext { expanded:ReadonlySet<string>; cwd: string; target: Target; markdown: MarkdownActions; toggle: (key: string) => void; readOnly?: boolean
@@ -131,17 +131,17 @@ export function Timeline({ conversation, events, cwd, target, toolCalls = 'colla
   const items = virtualizer.getVirtualItems()
   return <div className="timeline-frame">
     <div className="history-scroll" ref={scroll}>
-      {rows.length ? <div className="timeline" style={{ height: virtualizer.getTotalSize() }} role="log" aria-label={t("Mensagens")}>
+      {rows.length ? <div className="timeline" style={{ height: virtualizer.getTotalSize() }} role="log" aria-label={t('messages')}>
         {items.map(item => {
           const row = rows[item.index]
           return <div key={item.key} data-index={item.index} ref={virtualizer.measureElement} className={`timeline-row ${row.kind}`}
             style={{ transform: `translateY(${item.start}px)` }}>
-            {row.key === fresh && <div className="new-divider"><span>{t("Novo")}</span></div>}
+            {row.key === fresh && <div className="new-divider"><span>{t('newMessages')}</span></div>}
             {renderRow(row, { cwd, target, markdown, toggle, expanded, readOnly, running, onOpen })}
           </div>
         })}
       </div> : empty}
     </div>
-    {far && !!rows.length && <button type="button" className="jump-end" onClick={() => virtualizer.scrollToEnd()}>{t("Ir para o fim")}<Icon name="chevron"/></button>}
+    {far && !!rows.length && <button type="button" className="jump-end" onClick={() => virtualizer.scrollToEnd()}>{t('goToEnd')}<Icon name="chevron"/></button>}
   </div>
 }

@@ -1,21 +1,12 @@
 import { Menu, type MenuItem, type MenuItemConstructorOptions } from 'electron'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { resolveLocale, type Locale } from '@mirai/contracts'
+import { catalogs, resolveLocale, type Locale } from '@mirai/contracts'
 
-const labels:Record<string,[string,string]> = {
-  filemenu:['File','Arquivo'], editmenu:['Edit','Editar'], viewmenu:['View','Exibir'], window:['Window','Janela'],
-  close:['Close Window','Fechar janela'], quit:[process.platform==='win32'?'Exit':'Quit','Sair'],
-  undo:['Undo','Desfazer'], redo:['Redo','Refazer'], cut:['Cut','Recortar'], copy:['Copy','Copiar'], paste:['Paste','Colar'],
-  pasteandmatchstyle:['Paste and Match Style','Colar ajustando ao estilo'], delete:['Delete','Excluir'], selectall:['Select All','Selecionar tudo'],
-  reload:['Reload','Recarregar'], forcereload:['Force Reload','Forçar recarga'], toggledevtools:['Toggle Developer Tools','Alternar ferramentas do desenvolvedor'],
-  resetzoom:['Actual Size','Tamanho real'], zoomin:['Zoom In','Aumentar zoom'], zoomout:['Zoom Out','Diminuir zoom'],
-  togglefullscreen:['Toggle Full Screen','Alternar tela cheia'], minimize:['Minimize','Minimizar'], zoom:['Zoom','Zoom'],
-  substitutionsmenu:['Substitutions','Substituições'], showsubstitutions:['Show Substitutions','Mostrar substituições'],
-  togglesmartquotes:['Smart Quotes','Aspas inteligentes'], togglesmartdashes:['Smart Dashes','Travessões inteligentes'],
-  toggletextreplacement:['Text Replacement','Substituição de texto'], speech:['Speech','Fala'],
-  startspeaking:['Start Speaking','Começar a falar'], stopspeaking:['Stop Speaking','Parar de falar'],
-}
+// Electron normalizes roles to lowercase, including roles used by saved shortcuts.
+type MenuKey = keyof typeof catalogs.en.menu
+const menuKeyByRole = new Map((Object.keys(catalogs.en.menu) as MenuKey[]).map(key =>
+  [key === 'deleteItem' ? 'delete' : key.toLowerCase(), key] as const))
 
 let factory:Menu|undefined
 export function menuBindings(){
@@ -32,12 +23,15 @@ export function menuBindings(){
   return result
 }
 export function installMenu(language:Locale,keys:Record<string,string>={}) {
+  const labels = catalogs[language].menu
   const base=Menu.buildFromTemplate([{role:'fileMenu'},{role:'editMenu'},{role:'viewMenu'},
-    {id:'window',label:'Window',submenu:[{role:'minimize'},{role:'zoom'}]}])
+    {id:'window',label:labels.window,submenu:[{role:'minimize'},{role:'zoom'}]}])
   function item(source:MenuItem):MenuItemConstructorOptions {
     if(source.type==='separator')return {type:'separator'}
     const key=source.role?.toLowerCase() || source.id || source.label.toLowerCase()
-    const label=labels[key]?.[language==='en'?0:1] ?? source.label
+    const menuKey = menuKeyByRole.get(key)
+    const nativeLabel = menuKey ? labels[menuKey] : source.label
+    const label = key === 'quit' && process.platform === 'win32' ? catalogs[language].ui.windowsExit : nativeLabel
     return {id:source.id,role:source.role,label,type:source.type,registerAccelerator:source.registerAccelerator,
       ...(source.submenu && {submenu:source.submenu.items.map(item)})}
   }
@@ -60,7 +54,7 @@ export function desktopLocale(profile:string, initial?:Locale) {
   const keyFile=join(profile,'shortcuts.json')
   function checked(value:unknown){
     if(!value||typeof value!=='object')return {}
-    return Object.fromEntries(Object.entries(value).filter(([k,v])=>Object.hasOwn(labels,k)&&typeof v==='string'&&/^(?:(?:Ctrl|Alt|Shift|Cmd)\+){0,4}(?:[A-Za-z0-9]+|[=+.,/;\[\]\\'`-])$/.test(v)))
+    return Object.fromEntries(Object.entries(value).filter(([k,v])=>menuKeyByRole.has(k)&&typeof v==='string'&&/^(?:(?:Ctrl|Alt|Shift|Cmd)\+){0,4}(?:[A-Za-z0-9]+|[=+.,/;\[\]\\'`-])$/.test(v)))
   }
   let keys:Record<string,string>={}
   try{keys=checked(JSON.parse(readFileSync(keyFile,'utf8')))}catch{/* first launch */}

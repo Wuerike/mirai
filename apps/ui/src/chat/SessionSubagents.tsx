@@ -17,7 +17,7 @@ export function SessionSubagents({ tasks, sessionTitle, selected, open }: {
   const now = useNow(running.length > 0)
   const ordered = [...running, ...finished], shown = all ? ordered : ordered.slice(0, recent)
   return <div className="nav-subagents">
-    <ul aria-label={t("Subagentes de {0}", sessionTitle)}>{shown.map(task => {
+    <ul aria-label={t('subagentsForSession', sessionTitle)}>{shown.map(task => {
       const tab = subagentTab(task)
       return <li key={task.taskId} className={task.state}>
         <button type="button" className="nav-session" disabled={!tab} aria-current={tab && tabKey(tab) === selected ? 'page' : undefined}
@@ -28,6 +28,6 @@ export function SessionSubagents({ tasks, sessionTitle, selected, open }: {
         </button>
       </li>
     })}</ul>
-    {tasks.length > recent && <button type="button" className="nav-more" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t("Ver menos") : t("Ver todos ({0})", tasks.length)}</button>}
+    {tasks.length > recent && <button type="button" className="nav-more" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t('showLess') : t('showAllWithCount', tasks.length)}</button>}
   </div>
 }

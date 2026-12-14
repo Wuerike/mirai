@@ -8,8 +8,8 @@ export function PendingDock({ session, requests = session.pendingRequests }: { s
   const [first] = requests
   if (!first) return null
   const count = requests.length
-  return <section className="pending-dock" aria-label={t("Pedido pendente")}>
-    {count > 1 && <p className="pending-count">{t("1 de")} {count}</p>}
+  return <section className="pending-dock" aria-label={t('pendingRequest')}>
+    {count > 1 && <p className="pending-count">{t('firstOfTotal')} {count}</p>}
     <RequestCard key={String(first.payload.requestId)} event={first} target={session.target}/>
   </section>
 }

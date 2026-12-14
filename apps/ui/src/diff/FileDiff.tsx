@@ -26,7 +26,7 @@ export default function FileDiff({original,modified,path,previousPath,mode,wrap}
         ignoreTrimWhitespace:false, renderIndicators:true, renderMarginRevertIcon:false, renderGutterMenu:false,
         fontFamily:'"JetBrains Mono Variable", ui-monospace, monospace',fontSize:13,lineHeight:20,
         minimap:{enabled:false},scrollBeyondLastLine:false,scrollbar:{alwaysConsumeMouseWheel:false},
-        stopRenderingLineAfter:-1,originalAriaLabel:t("Arquivo original"),modifiedAriaLabel:t("Arquivo modificado"),
+        stopRenderingLineAfter:-1,originalAriaLabel:t('originalFile'),modifiedAriaLabel:t('modifiedFile'),
       })
       instance.setModel({original:before,modified:after})
       editor.current=instance

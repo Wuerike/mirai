@@ -16,9 +16,9 @@ import { badgeText, checksDot, checksRefresh, decorations, draftsKey, readView, 
 export type ExplorerTab = SavedView['tab']
 export type StatusEntry = { status?: Status; error?: string }
 const tabs: { id: ExplorerTab; label: string; icon: 'files' | 'branch' | 'checkCircle' }[] = [
-  { id: 'files', get label(){return t("Arquivos")}, icon: 'files' }, { id: 'changes', get label(){return t("Alterações")}, icon: 'branch' }, { id: 'checks', get label(){return t("Verificações")}, icon: 'checkCircle' },
+  { id: 'files', get label(){return t('files')}, icon: 'files' }, { id: 'changes', get label(){return t('changes')}, icon: 'branch' }, { id: 'checks', get label(){return t('checks')}, icon: 'checkCircle' },
 ]
-const checkNames = { get failed(){return t("checks com falha")}, get pending(){return t("checks rodando")} }
+const checkNames = { get failed(){return t('failingChecks')}, get pending(){return t('runningChecks')} }
 
 export const checkoutTarget = (activity: Activity, project: WorkspaceProject): Target =>
   ({ ...activity.target, projectId: project.projectId, worktreeId: project.worktreeId })
@@ -140,16 +140,16 @@ export function RightSidebar({ activity, revision, host, activeFile, close, onMa
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
 
   const projectTools = (target: Target, name: string, vscode: boolean) =>
-    <MenuButton label={t("Mais ações de {0}", name)} className="icon-button" buttonLabel={t("Mais ações de {0}", name)} title={t("Mais ações")} role="menu" button={<Icon name="more"/>}>
+    <MenuButton label={t('moreActionsForItem', name)} className="icon-button" buttonLabel={t('moreActionsForItem', name)} title={t('moreActions')} role="menu" button={<Icon name="more"/>}>
       {close => <>
-        {!activity.archived && <button type="button" role="menuitem" disabled={tool.busy} onClick={() => { close(); void tool.run(async () => host.open(await createTerminal(target))) }}><span>{t("Abrir terminal aqui")}</span><Icon name="terminal"/></button>}
-        {vscode && <button type="button" role="menuitem" disabled={tool.busy} onClick={() => { close(); void tool.run(() => window.mirai!.command(command('editor.open', target))) }}><span>{t("Abrir no VS Code")}</span><Icon name="code"/></button>}
+        {!activity.archived && <button type="button" role="menuitem" disabled={tool.busy} onClick={() => { close(); void tool.run(async () => host.open(await createTerminal(target))) }}><span>{t('openTerminalHere')}</span><Icon name="terminal"/></button>}
+        {vscode && <button type="button" role="menuitem" disabled={tool.busy} onClick={() => { close(); void tool.run(() => window.mirai!.command(command('editor.open', target))) }}><span>{t('openInVsCode')}</span><Icon name="code"/></button>}
       </>}
     </MenuButton>
   const gitMeta = (p: WorkspaceProject) => {
     const status = statuses[p.projectId]?.status, count = status ? changedCount(status) : 0, checks = checksDot(pulls[p.projectId]?.checks ?? [])
     return <span className="root-meta">
-      {count > 0 && <span className="root-count" title={`${count} ${count === 1 ? t("arquivo alterado") : t("arquivos alterados")}`}>{badgeText(count)}<span className="sr-only"> {count === 1 ? t("arquivo alterado") : t("arquivos alterados")}</span></span>}
+      {count > 0 && <span className="root-count" title={`${count} ${count === 1 ? t('changedFile') : t('changedFiles')}`}>{badgeText(count)}<span className="sr-only"> {count === 1 ? t('changedFile') : t('changedFiles')}</span></span>}
       {checks && <span className={`root-dot ${checks}`} title={checkNames[checks]}><span className="sr-only">{checkNames[checks]}</span></span>}
     </span>
   }
@@ -157,9 +157,9 @@ export function RightSidebar({ activity, revision, host, activeFile, close, onMa
 
   const activePath = (target: Target) => activeFile && sameFolder(activeFile.target, target) ? activeFile.path : undefined
   const treeFor = (key: string, target: Target, project: WorkspaceProject | undefined) => {
-    const title = project?.name ?? t("Rascunhos")
+    const title = project?.name ?? t('drafts')
     return <div key={key} data-root={key}>
-      <FileTree target={target} project={!!project} label={project ? t("Arquivos de {0}", project.name) : t("Rascunhos da atividade")} host={host}
+      <FileTree target={target} project={!!project} label={project ? t('filesForProject', project.name) : t('activityDrafts')} host={host}
         expanded={view.expanded[key] ?? []} setExpanded={paths => save(v => ({ ...v, expanded: { ...v.expanded, [key]: paths } }))}
         active={activePath(target)} decor={project ? decorations(statuses[project.projectId]?.status) : undefined} query={query}
         register={c => { controls.current[key] = c }} scrollRef={scroll} current={currentRoot === key} onActivate={() => setCurrentRoot(key)}
@@ -178,9 +178,9 @@ export function RightSidebar({ activity, revision, host, activeFile, close, onMa
     if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f' && view.tab === 'files') { event.preventDefault(); find() }
   }}>
     <header className="explorer-heading">
-      <div role="tablist" aria-label={t("Painel da atividade")} className="explorer-tabs">
+      <div role="tablist" aria-label={t('activityPanel')} className="explorer-tabs">
         {tabs.map((tab, i) => <button key={tab.id} ref={el => { tabRefs.current[i] = el }} type="button" role="tab" aria-selected={view.tab === tab.id}
-          tabIndex={view.tab === tab.id ? 0 : -1} aria-label={tab.id === 'changes' && changed ? t("{0}: {1} arquivos alterados", tab.label, changed) : tab.id === 'checks' && dot ? `${tab.label}: ${dot === 'failed' ? t("há checks com falha") : t("há checks rodando")}` : tab.label}
+          tabIndex={view.tab === tab.id ? 0 : -1} aria-label={tab.id === 'changes' && changed ? t('projectChangedFileCount', tab.label, changed) : tab.id === 'checks' && dot ? `${tab.label}: ${dot === 'failed' ? t('someChecksFailed') : t('checksRunning')}` : tab.label}
           title={tab.label} className="explorer-tab" onClick={() => save(v => ({ ...v, tab: tab.id }))}
           onKeyDown={event => {
             const next = event.key === 'ArrowRight' ? (i + 1) % tabs.length : event.key === 'ArrowLeft' ? (i + tabs.length - 1) % tabs.length : -1
@@ -195,22 +195,22 @@ export function RightSidebar({ activity, revision, host, activeFile, close, onMa
           {tab.id === 'changes' && badgeText(changed) && <span className="explorer-badge">{badgeText(changed)}</span>}
         </button>)}
       </div>
-      <button type="button" aria-label={t("Recolher explorador")} title={t("Recolher explorador")} className="icon-button" onClick={close}><Icon name="close"/></button>
+      <button type="button" aria-label={t('collapseExplorer')} title={t('collapseExplorer')} className="icon-button" onClick={close}><Icon name="close"/></button>
     </header>
 
     <div className="explorer-toolbar">
       {view.tab === 'files' && searching ? <div className="explorer-search">
         <Icon name="search"/>
-        <input ref={searchField} type="search" aria-label={t("Buscar arquivos pelo nome em todas as raízes")} placeholder={t("Nome ou caminho do arquivo…")} value={query}
+        <input ref={searchField} type="search" aria-label={t('searchAllRootsHint')} placeholder={t('fileSearchPlaceholder')} value={query}
           autoComplete="off" spellCheck={false} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); endFind() } }}/>
       </div> : <p className="explorer-toolbar-title">{activity.title}</p>}
       <div className="explorer-tools">
         {view.tab === 'files' ? <>
-          <button type="button" className="icon-button" aria-label={searching ? t("Fechar a busca") : t("Buscar arquivos")} title={searching ? t("Fechar a busca")+" ("+shortcut("search.close","Escape")+")" : t("Buscar arquivos")+" ("+shortcut("panel.find","Mod+F")+")"}
+          <button type="button" className="icon-button" aria-label={searching ? t('closeFileSearch') : t('searchFiles')} title={searching ? t('closeFileSearch')+" ("+shortcut("search.close","Escape")+")" : t('searchFiles')+" ("+shortcut("panel.find","Mod+F")+")"}
             aria-pressed={searching} onClick={() => searching ? endFind() : find()}><Icon name={searching ? 'close' : 'search'}/></button>
-          <button type="button" className="icon-button" aria-label={t("Atualizar")} title={t("Atualizar")} onClick={() => { for (const c of Object.values(controls.current)) c.refresh() }}><Icon name="refresh"/></button>
-          <button type="button" className="icon-button" aria-label={t("Recolher pastas")} title={t("Recolher pastas")} onClick={() => { for (const c of Object.values(controls.current)) c.collapseAll() }}><Icon name="collapse"/></button>
-        </> : <button type="button" className="icon-button" aria-label={t("Atualizar")} title={t("Atualizar")}
+          <button type="button" className="icon-button" aria-label={t('refresh')} title={t('refresh')} onClick={() => { for (const c of Object.values(controls.current)) c.refresh() }}><Icon name="refresh"/></button>
+          <button type="button" className="icon-button" aria-label={t('collapseFolders')} title={t('collapseFolders')} onClick={() => { for (const c of Object.values(controls.current)) c.collapseAll() }}><Icon name="collapse"/></button>
+        </> : <button type="button" className="icon-button" aria-label={t('refresh')} title={t('refresh')}
           onClick={() => view.tab === 'changes' ? void readStatus() : void readPulls()}><Icon name="refresh"/></button>}
       </div>
     </div>
@@ -224,14 +224,14 @@ export function RightSidebar({ activity, revision, host, activeFile, close, onMa
           {projects?.map(p => p.state === 'Pronta' ? treeFor(p.projectId, checkoutTarget(activity, p), p)
             : <PendingRoot key={p.projectId} activity={activity} project={p} open={isOpen(p.projectId)} toggle={open => openRoot(p.projectId, open)}
               onEdge={direction => edge(p.projectId, direction)}/>)}
-          {!projects && <p className="explorer-note">{t("Carregando projetos…")}</p>}
+          {!projects && <p className="explorer-note">{t('loadingProjects')}</p>}
           {projects && !activity.archived && <button type="button" className="explorer-add" onClick={onManage}>
-            <Icon name="add"/>{projects.length ? t("Acrescentar ou remover projetos") : t("Acrescentar projeto")}</button>}
+            <Icon name="add"/>{projects.length ? t('addOrRemoveProjects') : t('addProject')}</button>}
         </>}
 
-        {view.tab !== 'files' && (!projects ? <p className="explorer-note">{t("Carregando projetos…")}</p> : !ready.length
-          ? <div className="explorer-empty"><p>{projects.length ? t("Nenhum projeto pronto nesta atividade.") : t("Nenhum projeto nesta atividade.")}</p>
-            {!activity.archived && !projects.length && <button type="button" className="link-button" onClick={onManage}>{t("Acrescentar projeto")}</button>}</div>
+        {view.tab !== 'files' && (!projects ? <p className="explorer-note">{t('loadingProjects')}</p> : !ready.length
+          ? <div className="explorer-empty"><p>{projects.length ? t('noReadyProjects') : t('noProjectsInThisActivity')}</p>
+            {!activity.archived && !projects.length && <button type="button" className="link-button" onClick={onManage}>{t('addProject')}</button>}</div>
           : ready.map(p => <Group key={p.projectId} id={`${view.tab}:${p.projectId}`} title={p.name} branch={branchOf(p)} meta={gitMeta(p)}
             open={isOpen(`${view.tab}:${p.projectId}`)} toggle={() => openRoot(`${view.tab}:${p.projectId}`)}>
             {view.tab === 'changes'
@@ -244,7 +244,7 @@ export function RightSidebar({ activity, revision, host, activeFile, close, onMa
 
     <output className="sr-only">{notice && !notice.error ? notice.text : ''}</output>
     {notice && <p className={`explorer-notice${notice.error ? ' error' : ''}`} role={notice.error ? 'alert' : undefined}>
-      <span>{notice.text}</span><button type="button" className="icon-button" aria-label={t("Fechar aviso")} onClick={() => setNotice(undefined)}><Icon name="close"/></button></p>}
+      <span>{notice.text}</span><button type="button" className="icon-button" aria-label={t('closeNotice')} onClick={() => setNotice(undefined)}><Icon name="close"/></button></p>}
   </div>
 }
 
@@ -267,7 +267,7 @@ function Group({ id, title, branch, meta, open, toggle, children }: {
 }
 
 const states: Record<string, { label: string; tone: string }> = {
-  Pronta: { get label(){return t("Pronta")}, tone: 'ok' }, Preparando:{get label(){return t("Preparando")},tone:'pending'}, Recolhida:{get label(){return t("Recolhida")},tone:'pending'}, Falhou: { get label(){return t("Falhou")}, tone: 'error' }, AguardaEscolha: { get label(){return t("Aguarda escolha")}, tone: 'warn' }, pending: { get label(){return t("Preparando")}, tone: 'pending' },
+  Pronta: { get label(){return t('ready')}, tone: 'ok' }, Preparando:{get label(){return t('preparing')},tone:'pending'}, Recolhida:{get label(){return t('removed')},tone:'pending'}, Falhou: { get label(){return t('failed')}, tone: 'error' }, AguardaEscolha: { get label(){return t('awaitingChoice')}, tone: 'warn' }, pending: { get label(){return t('preparing')}, tone: 'pending' },
 }
 export const projectState = (state: string) => states[state] ?? { label: state, tone: 'pending' }
 
@@ -296,12 +296,12 @@ function PendingRoot({ activity, project, open, toggle, onEdge }: {
       <span className={`checkout-state ${state.tone}`}>{state.label}</span>
     </div>
     {open && <div className="root-detail">
-      {project.state === 'Falhou' || waiting ? null : <p>{t("Preparando o checkout deste projeto…")}</p>}
+      {project.state === 'Falhou' || waiting ? null : <p>{t('preparingProjectCheckout')}</p>}
       {project.error && <p role="alert">{project.error}</p>}
-      {waiting && project.localCommit && <p className="field-hint">{t("Commit local:")} <code>{project.localCommit}</code></p>}
+      {waiting && project.localCommit && <p className="field-hint">{t('localCommitPrefix')} <code>{project.localCommit}</code></p>}
       {!activity.archived && (waiting || project.state === 'Falhou') && <div className="tool-actions">
-        {waiting && <button type="button" disabled={busy} onClick={() => act('worktree.useLocal')}>{t("Usar commit local")}</button>}
-        <button type="button" disabled={busy} onClick={() => act('worktree.retry')}>{t("Tentar novamente")}</button>
+        {waiting && <button type="button" disabled={busy} onClick={() => act('worktree.useLocal')}>{t('useLocalCommit')}</button>}
+        <button type="button" disabled={busy} onClick={() => act('worktree.retry')}>{t('retryProjectPreparation')}</button>
       </div>}
       {error && <p role="alert">{error}</p>}
     </div>}

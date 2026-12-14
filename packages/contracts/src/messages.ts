@@ -1,15 +1,13 @@
-import { errors } from './errors.ts'
+import { errorCatalogs, interpolate, isErrorCode, type ErrorCode, type Locale } from './i18n/messages.ts'
 
-export type Locale = 'en' | 'pt-BR'
-export const resolveLocale = (value: unknown): Locale => value === 'pt-BR' ? value : 'en'
-export interface SimpleMessage { code: keyof typeof errors; args: string[] }
+export interface SimpleMessage { code: ErrorCode; args: string[] }
 
 interface Reasons { separator: string; items: SimpleMessage[] }
 export interface Message extends SimpleMessage { reasons?: Reasons }
 
 function isSimpleMessage(value: unknown): value is SimpleMessage {
   if (!value || typeof value !== 'object') return false
-  return 'code' in value && typeof value.code === 'string' && Object.hasOwn(errors, value.code)
+  return 'code' in value && isErrorCode(value.code)
     && 'args' in value && Array.isArray(value.args) && value.args.every(arg => typeof arg === 'string')
 }
 
@@ -22,8 +20,7 @@ export function isMessage(value: unknown): value is Message {
 }
 
 function formatSimple(message: SimpleMessage, locale: Locale) {
-  const pattern = errors[message.code][locale === 'pt-BR' ? 1 : 0]
-  return pattern.replace(/\{(\d+)\}/g, (match, index) => message.args[index] ?? match)
+  return interpolate(errorCatalogs[locale][message.code], message.args)
 }
 
 export function formatMessage(message: Message, locale: Locale) {

@@ -37,7 +37,7 @@ function DiffView({target,file,staged}:{target:Target;file?:string;staged?:boole
         setSections(data.diff ? [{label,previousPath,versions,
           blocks:hasBoth(versions) || versions?.kind==='binary' ? [] : parseGitPatch(String(data.diff))}] : [])
       } else {
-        setSections([[t("Commits da atividade"),data.committed],[changeLabel(true),data.staged],[changeLabel(false),data.working]]
+        setSections([[t('activityCommits'),data.committed],[changeLabel(true),data.staged],[changeLabel(false),data.working]]
           .flatMap(([label,patch])=>typeof patch==='string' && patch ? [{label:String(label),blocks:parseGitPatch(patch)}] : []))
       }
     }).catch(err=>{if(active) {setSections(undefined);setError(errorText(err))}})
@@ -45,18 +45,18 @@ function DiffView({target,file,staged}:{target:Target;file?:string;staged?:boole
   },[target,revision,file,staged])
   // biome-ignore lint/a11y/noStaticElementInteractions: descendants include keyboard-focusable diff panes and mode buttons.
   return <div className="diff-view" data-wrap={wrap} onKeyDownCapture={onKeyDownCapture}>
-    <div className="actions"><ModePicker mode={mode}/><button type="button" onClick={()=>refresh(n=>n+1)}><Icon name="refresh"/>{t("Atualizar diff")}</button></div>
+    <div className="actions"><ModePicker mode={mode}/><button type="button" onClick={()=>refresh(n=>n+1)}><Icon name="refresh"/>{t('refreshDiff')}</button></div>
     {error && <p role="alert">{error}</p>}
-    {!sections && !error && <p role="status">{t("Carregando diff…")}</p>}
-    {sections?.length === 0 && <p>{file===undefined ? t("Checkout sem alterações.") : t("Este arquivo não tem mais alterações neste lado.")}</p>}
+    {!sections && !error && <p role="status">{t('loadingDiff')}</p>}
+    {sections?.length === 0 && <p>{file===undefined ? t('checkoutHasNoChanges') : t('fileSideHasNoChanges')}</p>}
     {sections?.map(({label,versions,blocks,previousPath})=>{
       const complete=file!==undefined && hasBoth(versions)
       return <section className={complete?'diff-section complete':'diff-section'} key={label}><h2>{label}</h2>
-        {complete ? <Suspense fallback={<p role="status">{t("Carregando editor…")}</p>}><FileDiff path={file} previousPath={previousPath}
+        {complete ? <Suspense fallback={<p role="status">{t('loadingEditor')}</p>}><FileDiff path={file} previousPath={previousPath}
           original={versions.original} modified={versions.modified} mode={mode} wrap={wrap}/></Suspense> :
-          versions?.kind==='binary' ? <p>{t("Arquivo binário. Comparação de texto indisponível.")}</p> :
-          <>{versions?.kind==='text' && <p>{versions.original===null ? t("Arquivo adicionado") : t("Arquivo excluído")}</p>}
-            {versions?.kind==='unavailable' && <p>{t("Versões completas indisponíveis. Exibindo o patch do Git.")}</p>}
+          versions?.kind==='binary' ? <p>{t('binaryFileDiffUnavailable')}</p> :
+          <>{versions?.kind==='text' && <p>{versions.original===null ? t('addedFile') : t('deletedFile')}</p>}
+            {versions?.kind==='unavailable' && <p>{t('gitPatchFallback')}</p>}
             <PatchView blocks={blocks} mode={mode} wrap={wrap}/></>}
       </section>
     })}
@@ -65,6 +65,6 @@ function DiffView({target,file,staged}:{target:Target;file?:string;staged?:boole
 export function Tools({item,onChat}:{item:CheckoutTool;onChat?:(target:Target)=>void}) {
   return <section className="tool-view">
     {item.kind==='diff' ? <DiffView target={item.target} file={item.file} staged={item.staged}/> :
-      <Suspense fallback={<p className="tool-loading" role="status">{t("Abrindo terminal…")}</p>}><TerminalView target={item.target} terminalId={item.terminalId} onChat={onChat}/></Suspense>}
+      <Suspense fallback={<p className="tool-loading" role="status">{t('openingTerminal')}</p>}><TerminalView target={item.target} terminalId={item.terminalId} onChat={onChat}/></Suspense>}
   </section>
 }

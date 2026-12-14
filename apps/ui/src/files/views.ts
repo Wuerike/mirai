@@ -2,7 +2,7 @@ import { t } from '../settings/text'
 /** How a file can be shown: Monaco on its text, the rendered Markdown or HTML, an image, or SQL over its rows with DuckDB. */
 export type ViewMode = 'rich' | 'preview' | 'image' | 'query' | 'code'
 
-export const viewLabels:Record<ViewMode,string> = {get rich(){return t("Visualizar")},get preview(){return t("Visualizar")},get image(){return t("Imagem")},get query(){return t("Consulta")},get code(){return t("Código")}}
+export const viewLabels:Record<ViewMode,string> = {get rich(){return t('preview')},get preview(){return t('preview')},get image(){return t('image')},get query(){return t('query')},get code(){return t('code')}}
 
 const images:Record<string,string>={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',
   avif:'image/avif',bmp:'image/bmp',ico:'image/x-icon',svg:'image/svg+xml'}

@@ -1,9 +1,9 @@
-import { appError, ApplicationError, type Locale } from "@mirai/contracts"
+import { appError, ApplicationError, translate, type Locale } from "@mirai/contracts"
 import { execFile } from 'node:child_process'
 import { dialog, type BrowserWindow } from 'electron'
 
 export async function pickFolders(owner: BrowserWindow, locale: Locale): Promise<string[]> {
-  const title = locale === 'en' ? 'Select Git clones' : 'Selecionar clones Git'
+  const title = translate(locale, 'selectGitClones')
   if (process.platform !== 'linux') {
     const selection = await dialog.showOpenDialog(owner, { title, properties: ['openDirectory', 'multiSelections'] })
     return selection.filePaths

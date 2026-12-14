@@ -20,14 +20,15 @@ export function sessionKey(target: Target) {
 function openedTitle(event:Event,language:Locale,sessions:Map<string,Session>) {
   const payload=event.payload, title=String(payload.title ?? event.target.sessionId)
   const source=payload.titleSource
-  if(isRecord(source) && source.kind==='terminal')return translate(language,'Conversa do terminal')
+  if(isRecord(source) && source.kind==='terminal')return translate(language,'terminalConversation')
   if(isRecord(source) && source.kind==='branch') {
     const parent=typeof source.sessionId==='string' ? sessions.get(sessionKey({...event.target,sessionId:source.sessionId})) : undefined
-    return translate(language,'{0} · ramificação',parent?.title ?? source.base)
+    return translate(language,'branchTitle',parent?.title ?? source.base)
   }
   // Only the original opened event for an independent session comes from the
   // automatic counter. Subsequent rename events always carry the person's text.
-  return language==='en' && payload.role==='independent' && /^Sessão \d+$/.test(title) ? title.replace(/^Sessão /,'Session ') : title
+  const match = payload.role === 'independent' && /^Sessão (\d+)$/.exec(title)
+  return match ? translate(language, 'defaultSessionTitle', match[1]) : title
 }
 export function projectSessions(events: Event[], language=locale()): Session[] {
   const sessions = new Map<string, Session>()
@@ -75,7 +76,7 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
       if(p.state!=='blocked') session.conflict=undefined
     }
     if (event.kind === 'history.allowed') session.historyAllowed = true
-    if (event.kind === 'provider.reconnecting') session.status = language==='en' ? 'Reconnecting to agent…' : 'Reconectando ao agente…'
+    if (event.kind === 'provider.reconnecting') session.status = translate(language, 'agentReconnecting')
     if (event.kind === 'provider.intervention') {
       session.status = undefined
       session.failure = eventErrorText(event.payload,language).replace(/^Error: /,'')

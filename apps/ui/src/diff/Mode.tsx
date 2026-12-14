@@ -3,7 +3,7 @@ import { eventKey,shortcut } from '../settings/keyboard'
 import { useState,useSyncExternalStore,type KeyboardEvent } from 'react'
 import type { DiffMode } from '../chat/diff'
 
-export const changeLabel=(staged:boolean)=>staged?t("No índice"):t("Alterações locais")
+export const changeLabel=(staged:boolean)=>staged?t('inIndex'):t('localChanges')
 
 const key = 'mirai.diff.mode'
 const changed = new EventTarget()
@@ -25,9 +25,9 @@ export function useWordWrap(){
 }
 
 export function ModePicker({mode}:{mode:DiffMode}) {
-  return <fieldset className="diff-modes"><legend className="sr-only">{t("Disposição do diff")}</legend>
+  return <fieldset className="diff-modes"><legend className="sr-only">{t('diffLayout')}</legend>
     {(['unified','split'] as const).map(value=><button key={value} type="button" data-diff-mode={value} aria-pressed={mode===value}
       onClick={()=>{localStorage.setItem(key,value);changed.dispatchEvent(new Event('change'))}}>
-      {value==='unified'?t("Unificado"):t("Lado a lado")}</button>)}
+      {value==='unified'?t('unified'):t('sideBySide')}</button>)}
   </fieldset>
 }

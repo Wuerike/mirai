@@ -23,12 +23,12 @@ export function NewTabMenu({activity,resourceTarget,open}:Props) {
     if(tab){close();open(tab)}
   }
 
-  return <MenuButton label={t("Criar em nova aba")} buttonLabel={t("Nova aba")} title={t("Nova aba")} className="icon-button" role="menu"
+  return <MenuButton label={t('createInNewTab')} buttonLabel={t('newTab')} title={t('newTab')} className="icon-button" role="menu"
     menuClassName="new-tab-menu" button={<Icon name="add"/>} onOpen={()=>setError('')}>
     {close=><>
-      <button type="button" role="menuitem" disabled={busy} onClick={()=>void create('session',close)}><Icon name="chat"/>{t("Nova sessão")}</button>
-      <button type="button" role="menuitem" disabled={busy} onClick={()=>void create('file',close)}><Icon name="file"/>{t("Novo arquivo")}</button>
-      <button type="button" role="menuitem" disabled={busy} onClick={()=>void create('terminal',close)}><Icon name="terminal"/>{t("Novo terminal")}</button>
+      <button type="button" role="menuitem" disabled={busy} onClick={()=>void create('session',close)}><Icon name="chat"/>{t('newSession')}</button>
+      <button type="button" role="menuitem" disabled={busy} onClick={()=>void create('file',close)}><Icon name="file"/>{t('newFile')}</button>
+      <button type="button" role="menuitem" disabled={busy} onClick={()=>void create('terminal',close)}><Icon name="terminal"/>{t('newTerminal')}</button>
       {error && <p className="menu-note" role="alert">{error}</p>}
     </>}
   </MenuButton>

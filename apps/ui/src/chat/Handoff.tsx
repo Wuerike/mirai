@@ -27,8 +27,8 @@ export function Handoff({session,connected,choosingAgent,onInitialChoice}:{sessi
   const pending=session.events.findLast(e=>e.kind.startsWith('handoff.'))
   const uncertain=pending?.kind==='handoff.uncertain'
   const sending=pending?.kind==='handoff.pending'
-  const blocked=sending?t("passagem em envio"):uncertain?t("entrega incerta"):(session.pendingRequests.length || session.question)?t("solicitação pendente"):session.running?t("turno em andamento"):
-    session.queue.items.length?t("mensagem na fila"):session.tasks.some(t=>t.state==='running')?t("tarefa em andamento"):undefined
+  const blocked=sending?t('handoffInProgressBlocker'):uncertain?t('uncertainDeliveryBlocker'):(session.pendingRequests.length || session.question)?t('pendingRequestBlocker'):session.running?t('turnInProgressBlocker'):
+    session.queue.items.length?t('queuedMessageBlocker'):session.tasks.some(t=>t.state==='running')?t('taskInProgressBlocker'):undefined
   const disabled=!connected || busy || !!preparing || choosingAgent || !!blocked
   useEffect(()=>{
     if(!restoreFocus.current || review || disabled)return
@@ -72,13 +72,13 @@ export function Handoff({session,connected,choosingAgent,onInitialChoice}:{sessi
     confirming.current=true;setAction('confirm');setError('')
     try{
       const result=await request('handoff.confirm',{id:review.id,text})
-      if(result.state==='resume_failed'){setFailedResume(true);setError(t("Não foi possível retomar a conversa de {0}. Revise uma nova conversa antes de enviar.",providerNames[review.destination]));return}
+      if(result.state==='resume_failed'){setFailedResume(true);setError(t('resumeConversationFailedHint',providerNames[review.destination]));return}
       if(result.state==='delivered'||result.state==='uncertain')setReview(undefined)
-      else setError(t("A passagem aguarda confirmação do agente."))
+      else setError(t('handoffAwaitingConfirmation'))
     }catch(e){
       const message=errorText(e)
       if(e instanceof ApplicationError && ['conversationChangedGenerateANewPreview','theConversationOrAccessModeChangedGenerateA'].includes(e.issue.code)){
-        await preview(review.destination,review.replaces,t("A conversa mudou. Confira a prévia atualizada."))
+        await preview(review.destination,review.replaces,t('reviewUpdatedPreview'))
       }
       else setError(message)
     }finally{confirming.current=false;setAction(undefined)}
@@ -87,43 +87,43 @@ export function Handoff({session,connected,choosingAgent,onInitialChoice}:{sessi
     if(!pending)return
     setAction('check');setError('')
     try{const result=await request('handoff.check',{id:pending.payload.id})
-      if(result.state==='uncertain')setError(t("O histórico do destino ainda não confirmou a entrega."))}
+      if(result.state==='uncertain')setError(t('destinationDeliveryUnconfirmed'))}
     catch(e){setError(errorText(e))}finally{setAction(undefined)}
   }
   const started=session.events.some(event=>event.kind==='chat.message'||event.kind==='turn.started')
   const showingReview=review && !(action==='confirm' && pending?.payload.id===review.id)
   return <div className="chat-agent-switch">
-    <select ref={trigger} className="composer-chip" aria-label={started?t("Trocar agente"):t("Agente da conversa")}
+    <select ref={trigger} className="composer-chip" aria-label={started?t('switchAgent'):t('conversationAgent')}
       value={provider} disabled={disabled} onChange={e=>void (started?preview:onInitialChoice)(e.target.value as ProviderName)}>
       {Object.entries(providerNames).map(([id,label])=><option key={id} value={id}>
-        {started && id!==provider?t("Trocar para {0} e revisar…",label):label}
+        {started && id!==provider?t('switchAgentAndReview',label):label}
       </option>)}
     </select>
-    {blocked&&<span role="status">{t("Troca indisponível ·")} {blocked}</span>}
-    {uncertain&&<button type="button" disabled={!connected||busy} onClick={()=>void reconcile()}>{t("Conferir entrega")}</button>}
+    {blocked&&<span role="status">{t('switchUnavailablePrefix')} {blocked}</span>}
+    {uncertain&&<button type="button" disabled={!connected||busy} onClick={()=>void reconcile()}>{t('reviewDelivery')}</button>}
     {!review&&error&&<span role="alert">{error}</span>}
-    {(preparing || showingReview)&&createPortal(<Dialog label={t("Passagem de contexto")} onClose={()=>void cancel()} className="handoff-dialog">
+    {(preparing || showingReview)&&createPortal(<Dialog label={t('contextHandoff')} onClose={()=>void cancel()} className="handoff-dialog">
       {preparing ? <>
-        <h2>{t("Preparar passagem")}</h2>
-        <p role="status">{t("{0} está preparando o resumo para {1}…",providerNames[provider],providerNames[preparing])}</p>
-        <div className="dialog-actions"><button type="button" onClick={()=>void cancel()}>{t("Cancelar")}</button></div>
+        <h2>{t('prepareHandoff')}</h2>
+        <p role="status">{t('preparingHandoffSummary',providerNames[provider],providerNames[preparing])}</p>
+        <div className="dialog-actions"><button type="button" onClick={()=>void cancel()}>{t('cancel')}</button></div>
       </> : review && <>
         <h2 tabIndex={-1} ref={reviewHeading}>{providerNames[review.source]} → {providerNames[review.destination]}</h2>
-        <p>{review.resume?t("Retomar conversa existente"):t("Abrir nova conversa")}</p>
+        <p>{review.resume?t('resumeExistingConversation'):t('openNewConversation')}</p>
         {review.resume&&<>
-          <p>{t("A prévia reúne as novidades desde a última participação de {0}.",providerNames[review.destination])}</p>
-          {review.resumeThread&&<details className="native-thread"><summary>{t("Identificar conversa de {0}",providerNames[review.destination])}</summary>
+          <p>{t('handoffPreviewUpdates',providerNames[review.destination])}</p>
+          {review.resumeThread&&<details className="native-thread"><summary>{t('identifyProviderConversation',providerNames[review.destination])}</summary>
             <code>{review.resumeThread}</code></details>}
         </>}
-        {review.replaces&&<p>{t("A nova conversa começa com o texto abaixo, preparado a partir de todo o histórico disponível.")}</p>}
+        {review.replaces&&<p>{t('newConversationHistoryHint')}</p>}
         <HandoffEditor key={review.id} destination={review.destination} messages={review.messages} manual={review.manual}
           text={text} setText={setText} disabled={busy||failedResume}/>
         {error&&<p role="alert">{error}</p>}
-        <div className="dialog-actions"><button type="button" disabled={busy} onClick={()=>void cancel()}>{t("Cancelar")}</button>
-          {failedResume?<button type="button" className="primary" disabled={busy} onClick={()=>void preview(review.destination,review.id)}>{t("Revisar nova conversa")}</button>:
+        <div className="dialog-actions"><button type="button" disabled={busy} onClick={()=>void cancel()}>{t('cancel')}</button>
+          {failedResume?<button type="button" className="primary" disabled={busy} onClick={()=>void preview(review.destination,review.id)}>{t('reviewNewConversation')}</button>:
             <button type="button" className="primary" disabled={busy||!text.trim()||!!blocked} onClick={()=>void submit()}>{action==='confirm'
-              ?t("Enviando para {0}…",providerNames[review.destination])
-              :t("Enviar e trocar para {0}",providerNames[review.destination])}</button>}</div>
+              ?t('sendingToAgent',providerNames[review.destination])
+              :t('sendAndSwitchAgent',providerNames[review.destination])}</button>}</div>
       </>}
     </Dialog>,document.body)}
   </div>

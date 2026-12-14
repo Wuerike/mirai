@@ -1,15 +1,15 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import { type DesktopApi, parseCommand, type StreamUpdate } from '@mirai/contracts'
+import { type DesktopApi, type Locale, resolveLocale, parseCommand, type StreamUpdate } from '@mirai/contracts'
 
 const api = {
-  initialLocale: process.argv.includes('--mirai-locale=pt-BR') ? 'pt-BR' : 'en',
+  initialLocale: resolveLocale(process.argv.find(arg => arg.startsWith('--mirai-locale='))?.slice('--mirai-locale='.length)),
   request: (request: Parameters<DesktopApi['command']>[0]) => ipcRenderer.invoke('mirai:command', parseCommand(request)).catch(error => {
     throw Error(String(error.message).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
   }),
   setMenuBindings: (bindings:Record<string,string>) => ipcRenderer.invoke('mirai:menuKeys',bindings),
   ignoreMenuKeys: (ignore:boolean) => ipcRenderer.invoke('mirai:menuFocus',ignore),
   menuBindings: () => ipcRenderer.invoke('mirai:menuBindings'),
-  setLocale: (value: 'en'|'pt-BR') => ipcRenderer.invoke('mirai:setLocale',value),
+  setLocale: (value: Locale) => ipcRenderer.invoke('mirai:setLocale',value),
   pickFolders: () => ipcRenderer.invoke('mirai:pickFolders'),
   clipboardFiles: () => ipcRenderer.invoke('mirai:clipboardFiles'),
   pathForFile: (file: File) => webUtils.getPathForFile(file),

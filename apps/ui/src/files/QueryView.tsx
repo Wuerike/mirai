@@ -35,7 +35,7 @@ function Grid({result}:{result:Result}) {
   const template=`${gutter}px ${widths.map(width=>`${width}px`).join(' ')}`
   return <div className="data-grid" ref={scroller}><table className="data-table" aria-rowcount={result.rows.length+1}>
     <thead><tr className="data-row data-head" style={{gridTemplateColumns:template}}>
-      <th className="data-index" aria-label={t("Linha")}>#</th>
+      <th className="data-index" aria-label={t('row')}>#</th>
       {result.columns.map(column=><th key={column.name} title={`${column.name} · ${column.type}`}>
         <strong>{column.name}</strong><small>{column.type}</small></th>)}
     </tr></thead>
@@ -87,19 +87,19 @@ export function QueryView({file,dirty}:{file:FileTab;dirty:boolean}) {
         onChange={text=>{setSql(text);queries.set(key,text)}}/></Suspense>
     </div>
     <div className="data-bar">
-      <button type="button" className="primary" disabled={running} onClick={()=>void run()} title={t("Executar")+" ("+shortcut("sql.submit","Mod+Enter")+")"}>{running ? t("Executando…") : t("Executar")}</button>
-      <fieldset className="segmented"><legend className="sr-only">{t("Mostrar")}</legend>
-        <button type="button" aria-pressed={tab==='rows'} onClick={()=>setTab('rows')}>{t("Resultado")}</button>
-        <button type="button" aria-pressed={tab==='schema'} onClick={()=>setTab('schema')} disabled={!schema}>{t("Esquema")}</button>
+      <button type="button" className="primary" disabled={running} onClick={()=>void run()} title={t('runQueryAction')+" ("+shortcut("sql.submit","Mod+Enter")+")"}>{running ? t('queryRunning') : t('runQueryAction')}</button>
+      <fieldset className="segmented"><legend className="sr-only">{t('show')}</legend>
+        <button type="button" aria-pressed={tab==='rows'} onClick={()=>setTab('rows')}>{t('result')}</button>
+        <button type="button" aria-pressed={tab==='schema'} onClick={()=>setTab('schema')} disabled={!schema}>{t('schema')}</button>
       </fieldset>
       <span className="data-note" role="status">
-        {result && !error && `${count}${result.more ? '+' : ''} ${result.rows.length===1 ? t("linha") : t("linhas")} · ${result.elapsed} ms${result.more ? t(" · mostrando as primeiras") : ''}`}
+        {result && !error && `${count}${result.more ? '+' : ''} ${result.rows.length===1 ? t('rowNoun') : t('rowsNoun')} · ${result.elapsed} ms${result.more ? t('queryResultLimitPrefix') : ''}`}
       </span>
-      {dirty && <span className="data-note data-warn" title={t("Salve o arquivo para consultar as edições")}>{t("A consulta lê o arquivo salvo")}</span>}
+      {dirty && <span className="data-note data-warn" title={t('saveBeforeQueryHint')}>{t('queryUsesSavedFile')}</span>}
     </div>
     {error && <pre className="data-error" role="alert">{error}</pre>}
     {tab==='schema' && schema ? <div className="data-grid"><table className="data-schema">
-      <thead><tr><th>{t("Coluna")}</th><th>{t("Tipo")}</th></tr></thead>
+      <thead><tr><th>{t('column')}</th><th>{t('type')}</th></tr></thead>
       <tbody>{schema.map(column=><tr key={column.name}><td>{column.name}</td><td>{column.type}</td></tr>)}</tbody>
     </table></div> : result && <Grid result={result}/>}
   </div>

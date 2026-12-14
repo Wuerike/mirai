@@ -21,7 +21,7 @@ export function Changes({ target, project, entry, archived, open, onStatus }: {
   const [message, setMessage] = useState('')
   const [confirm, setConfirm] = useState<{ kind: 'stageAll' } | { kind: 'discard'; paths: string[] }>()
   const status = entry?.status
-  if (!status) return entry?.error ? <p className="explorer-error" role="alert">{entry.error}</p> : <p className="explorer-note" role="status">{t("Lendo o status…")}</p>
+  if (!status) return entry?.error ? <p className="explorer-error" role="alert">{entry.error}</p> : <p className="explorer-note" role="status">{t('readingStatus')}</p>
   const git = async (action: string, payload = {}) => {
     const next = await run(() => window.mirai!.command(command(action, target, payload)))
     if (next) onStatus(next as unknown as Status)
@@ -38,13 +38,13 @@ export function Changes({ target, project, entry, archived, open, onStatus }: {
   const empty = !status.staged.length && !status.changes.length && !status.conflicts.length
   const writable = !archived
   return <div className="changes">
-    <button type="button" className="ghost-button" aria-label={t("Abrir diff do projeto {0}", project.name)}
-      onClick={()=>open({kind:'diff',target,name:project.name,path:project.path??''})}><Icon name="branch"/>{t("Diff do projeto")}</button>
-    <p className="changes-sync">{status.upstream ? <>{status.upstream} <span title={t("{0} à frente, {1} atrás", status.ahead, status.behind)}>↑{status.ahead} ↓{status.behind}</span></> : status.branch ? t("Sem branch remota") : t("HEAD destacado")}</p>
+    <button type="button" className="ghost-button" aria-label={t('openNamedProjectDiff', project.name)}
+      onClick={()=>open({kind:'diff',target,name:project.name,path:project.path??''})}><Icon name="branch"/>{t('projectDiff')}</button>
+    <p className="changes-sync">{status.upstream ? <>{status.upstream} <span title={t('branchCommitCounts', status.ahead, status.behind)}>↑{status.ahead} ↓{status.behind}</span></> : status.branch ? t('noRemoteBranch') : t('detachedHead')}</p>
     {writable && <div className="actions changes-sync-actions">
-      <button type="button" disabled={busy || !status.upstream} title={status.upstream ? t("Traz os commits de {0} sem criar merge", status.upstream) : t("A branch não tem branch remota")}
+      <button type="button" disabled={busy || !status.upstream} title={status.upstream ? t('pullFromBranchWithoutMerge', status.upstream) : t('theBranchHasNoRemoteBranch')}
         onClick={() => void git('git.pull')}><Icon name="pull"/>Pull</button>
-      <button type="button" disabled={busy || !status.branch} title={status.upstream ? t("Envia para {0}", status.upstream) : t("Publica a branch em origin")}
+      <button type="button" disabled={busy || !status.branch} title={status.upstream ? t('pushToBranch', status.upstream) : t('publishTheBranchToOrigin')}
         onClick={() => void git('git.push')}><Icon name="send"/>Push</button>
     </div>}
     {writable && !empty && <form className="changes-commit" onSubmit={event => {
@@ -52,28 +52,28 @@ export function Changes({ target, project, entry, archived, open, onStatus }: {
       if (!message.trim()) return
       if (!status.staged.length) setConfirm({ kind: 'stageAll' }); else void commit()
     }}>
-      <label className="sr-only" htmlFor={`commit-${project.worktreeId}`}>{t("Mensagem do commit")}</label>
-      <textarea id={`commit-${project.worktreeId}`} rows={2} placeholder={t("Mensagem do commit…")} value={message} onChange={e => setMessage(e.target.value)}
+      <label className="sr-only" htmlFor={`commit-${project.worktreeId}`}>{t('commitMessage')}</label>
+      <textarea id={`commit-${project.worktreeId}`} rows={2} placeholder={t('commitMessagePlaceholder')} value={message} onChange={e => setMessage(e.target.value)}
         onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }}/>
       <button type="submit" className="primary" disabled={busy || !message.trim()} title={"Commit ("+shortcut("commit.submit","Mod+Enter")+")"}><Icon name="check"/>Commit</button>
     </form>}
     {error && <p className="explorer-error" role="alert">{error}</p>}
-    {empty && <div className="explorer-empty"><p><strong>{t("Sem alterações")}</strong></p>
-      <p>{status.upstream ? (status.ahead ? t("{0} commit{1} para enviar a {2}", status.ahead, status.ahead > 1 ? 's' : '', status.upstream) : t("Nada à frente de {0}", status.upstream)) : t("Nada para enviar")}</p></div>}
-    <ChangeGroup title={t("Conflitos")} changes={status.conflicts} onOpen={c => showDiff(c, false)}
+    {empty && <div className="explorer-empty"><p><strong>{t('noChanges')}</strong></p>
+      <p>{status.upstream ? (status.ahead ? t('commitsToPush', status.ahead, status.ahead > 1 ? 's' : '', status.upstream) : t('nothingAheadOfBranch', status.upstream)) : t('nothingToPush')}</p></div>}
+    <ChangeGroup title={t('conflicts')} changes={status.conflicts} onOpen={c => showDiff(c, false)}
       each={writable ? [{label:'Stage',icon:'add',run:c=>void git('git.stage',{paths:changePaths(c)})}] : []} busy={busy}/>
     <ChangeGroup title={changeLabel(true)} changes={status.staged} onOpen={c => showDiff(c, true)}
-      all={writable ? { label: t("Unstage de tudo"), icon: 'minus', run: () => void git('git.unstage',{paths:status.staged.flatMap(changePaths)}) } : undefined}
+      all={writable ? { label: t('unstageAll'), icon: 'minus', run: () => void git('git.unstage',{paths:status.staged.flatMap(changePaths)}) } : undefined}
       each={writable ? [{ label: 'Unstage', icon: 'minus', run: c => void git('git.unstage', { paths: changePaths(c) }) }] : []} busy={busy}/>
     <ChangeGroup title={changeLabel(false)} changes={status.changes} onOpen={c => showDiff(c, false)}
-      all={writable ? { label: t("Stage de tudo"), icon: 'add', run: () => void git('git.stage',{paths:status.changes.flatMap(changePaths)}) } : undefined}
-      each={writable ? [{ label: t("Descartar"), icon: 'rewind', run: c => setConfirm({ kind: 'discard', paths: changePaths(c) }) },
+      all={writable ? { label: t('stageAll'), icon: 'add', run: () => void git('git.stage',{paths:status.changes.flatMap(changePaths)}) } : undefined}
+      each={writable ? [{ label: t('discard'), icon: 'rewind', run: c => setConfirm({ kind: 'discard', paths: changePaths(c) }) },
         { label: 'Stage', icon: 'add', run: c => void git('git.stage', { paths: changePaths(c) }) }] : []} busy={busy}/>
-    {confirm?.kind === 'stageAll' && <ConfirmDialog title={t("Nada em stage. Fazer stage de todas as alterações e commitar?")} confirm={t("Fazer stage e commitar")}
+    {confirm?.kind === 'stageAll' && <ConfirmDialog title={t('stageAllBeforeCommitPrompt')} confirm={t('stageAndCommit')}
       busy={busy} onClose={() => setConfirm(undefined)} onConfirm={() => { setConfirm(undefined); void commit(true) }}/>}
-    {confirm?.kind === 'discard' && <ConfirmDialog title={t("Descartar as alterações em {0}? Isso não pode ser desfeito.", baseName(confirm.paths[0]))} confirm={t("Descartar")} tone="danger"
+    {confirm?.kind === 'discard' && <ConfirmDialog title={t('confirmDiscardFileChanges', baseName(confirm.paths[0]))} confirm={t('discard')} tone="danger"
       busy={busy} onClose={() => setConfirm(undefined)} onConfirm={() => { const paths = confirm.paths; setConfirm(undefined); void git('git.discard', { paths }) }}>
-      <p>{t("Um arquivo novo, não rastreado, vai para a lixeira do sistema.")}</p>
+      <p>{t('untrackedFileTrashWarning')}</p>
     </ConfirmDialog>}
   </div>
 }

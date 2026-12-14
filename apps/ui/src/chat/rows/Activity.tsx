@@ -8,7 +8,7 @@ import type { ThinkingItem } from '../timeline'
 export function Thinking({ item, live }: { item: ThinkingItem; live: boolean }) {
   const [open, setOpen] = useState(false)
   const preview = live ? item.text.trim().split('\n').at(-1) : ''
-  const label = live ? t("Pensando…") : item.endedAt ? t("Pensou por {0}", duration(item.endedAt - item.startedAt)) : t("Pensou")
+  const label = live ? t('thinking') : item.endedAt ? t('thoughtDuration', duration(item.endedAt - item.startedAt)) : t('thought')
   return <div className="thinking-row">
     <button type="button" className="fold-toggle" aria-expanded={item.text ? open : undefined} onClick={() => item.text && setOpen(!open)}>
       <Icon name="brain"/><span className={live ? 'shimmer' : undefined}>{label}</span>
@@ -26,5 +26,5 @@ export function Working({ startedAt }: { startedAt: number }) {
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [])
-  return <div className="working-row" role="status"><span className="shimmer">{t("Trabalhando ·")} {duration(now - startedAt)}</span></div>
+  return <div className="working-row" role="status"><span className="shimmer">{t('working')} {duration(now - startedAt)}</span></div>
 }

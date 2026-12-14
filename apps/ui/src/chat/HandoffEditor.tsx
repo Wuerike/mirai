@@ -10,9 +10,9 @@ export function textareaText(value:string){return value.replace(/\r\n?/g,'\n')}
 
 function author(role:string){
   if(isProviderName(role))return providerNames[role]
-  if(role==='user')return t("Você")
-  if(role==='result')return t("Resultado da sessão adicional")
-  return t("Agente")
+  if(role==='user')return t('you')
+  if(role==='result')return t('resultFromTheAdditionalSession')
+  return t('agent')
 }
 
 export function HandoffEditor({destination,messages,manual,text,setText,disabled}:{
@@ -49,9 +49,9 @@ export function HandoffEditor({destination,messages,manual,text,setText,disabled
     setText(previous.text);setPrevious(undefined)
   }
   return <>
-    {manual&&<p>{t("Escreva a passagem ou insira mensagens desta conversa.")}</p>}
+    {manual&&<p>{t('handoffEditorHint')}</p>}
     {!!messages.length&&<details open={manual}>
-      <summary>{t("Selecionar mensagens")}</summary>
+      <summary>{t('selectMessages')}</summary>
       <div className="handoff-messages">
         {messages.map(message=><label key={message.sequence}>
           <input type="checkbox" checked={selected.includes(message.sequence)} disabled={disabled}
@@ -59,15 +59,15 @@ export function HandoffEditor({destination,messages,manual,text,setText,disabled
           <span><strong>{author(message.role)}</strong>{message.text}</span>
         </label>)}
       </div>
-      <button type="button" disabled={disabled||!selected.length} onClick={insert}>{t("Inserir mensagens")}</button>
+      <button type="button" disabled={disabled||!selected.length} onClick={insert}>{t('insertMessages')}</button>
     </details>}
-    <label>{t("Texto para {0}",providerNames[destination])}<textarea ref={editor} rows={8} value={text} disabled={disabled}
+    <label>{t('handoffTextForAgent',providerNames[destination])}<textarea ref={editor} rows={8} value={text} disabled={disabled}
       onChange={e=>{setPrevious(undefined);setText(e.target.value)}}
       onKeyDown={e=>{
         if(previous&&(e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='z'){
           e.preventDefault();undo()
         }
       }}/></label>
-    {previous&&<button type="button" className="ghost-button" disabled={disabled} onClick={undo}>{t("Desfazer inserção")}</button>}
+    {previous&&<button type="button" className="ghost-button" disabled={disabled} onClick={undo}>{t('undoInsertion')}</button>}
   </>
 }

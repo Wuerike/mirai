@@ -14,7 +14,7 @@ function Line({cell,mode}:{cell:DiffCell|null;mode:DiffMode}) {
       const start=at
       at+=word.text.length
       return word.changed ? <span key={start} className="diff-word">{word.text}</span> : word.text
-    }) : cell.text}</span>{cell.noNewline && <span className="patch-eol">{t("Sem nova linha no final")}</span>}
+    }) : cell.text}</span>{cell.noNewline && <span className="patch-eol">{t('noNewlineAtEndOfFile')}</span>}
   </div>
 }
 
@@ -25,9 +25,9 @@ export function PatchView({blocks,mode,wrap}:{blocks:PatchBlock[];mode:DiffMode;
   const rows=useMemo(()=>projectPatch(blocks,mode),[blocks,mode,language])
   const panes=useRef<(HTMLDivElement|null)[]>([])
   // biome-ignore lint/a11y/noNoninteractiveTabindex: this scroll region accepts keyboard scrolling and the configurable wrap command.
-  return <section className={`patch-layout ${mode}${wrap?' wrapped':''}`} tabIndex={0} aria-label={t("Linhas do diff")}
+  return <section className={`patch-layout ${mode}${wrap?' wrapped':''}`} tabIndex={0} aria-label={t('diffLines')}
     style={{'--patch-tracks':rows.length+1} as CSSProperties}>
-    {(mode==='split'?['Original',t("Modificado")]:[t("Patch unificado")]).map((label,column)=>
+    {(mode==='split'?['Original',t('modified')]:[t('unifiedPatch')]).map((label,column)=>
       <section className="patch-column" aria-label={label} key={label}>
         {mode==='split' && <div className="patch-label">{label}</div>}
         <div className="patch-pane" ref={el=>{panes.current[column]=el}}

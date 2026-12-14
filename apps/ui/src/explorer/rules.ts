@@ -53,9 +53,9 @@ export const badgeText = (count: number) => count <= 0 ? undefined : count > 99 
 
 export type MenuItem = 'newFile' | 'newFolder' | 'cut' | 'copy' | 'paste' | 'rename' | 'duplicate' | 'copyPath' | 'copyRelativePath' | 'mention' | 'reveal' | 'vscode' | 'trash'
 export const menuLabels: Record<MenuItem, string> = {
-  get newFile(){return t("Novo arquivo")}, get newFolder(){return t("Nova pasta")}, get cut(){return t("Recortar")}, get copy(){return t("Copiar")}, get paste(){return t("Colar")}, get rename(){return t("Renomear")}, get duplicate(){return t("Duplicar")},
-  get copyPath(){return t("Copiar caminho")}, get copyRelativePath(){return t("Copiar caminho relativo")}, get mention(){return t("Mencionar no chat")}, get reveal(){return t("Revelar no gerenciador de arquivos")},
-  get vscode(){return t("Abrir no VS Code")}, get trash(){return t("Excluir")},
+  get newFile(){return t('newFile')}, get newFolder(){return t('newFolder')}, get cut(){return t('cutSelection')}, get copy(){return t('copy')}, get paste(){return t('paste')}, get rename(){return t('rename')}, get duplicate(){return t('duplicate')},
+  get copyPath(){return t('copyPath')}, get copyRelativePath(){return t('copyRelativePath')}, get mention(){return t('mentionInChat')}, get reveal(){return t('revealInFileManager')},
+  get vscode(){return t('openInVsCode')}, get trash(){return t('deleteItem')},
 }
 /** The shortcut each item shows at its right. */
 export const menuKeys: Partial<Record<MenuItem, string>> = {get cut(){return shortcut('tree.cut','Mod+X')},get copy(){return shortcut('tree.copy','Mod+C')},get paste(){return shortcut('tree.paste','Mod+V')},get rename(){return shortcut('tree.rename','F2')},get trash(){return shortcut('tree.delete','Delete')}}
@@ -147,7 +147,7 @@ export function retarget(tab: WorkspaceTab, target: Target, from: string, to: st
 /* ---------- Git decorations and counts ---------- */
 
 export const gitClass = (letter?: string) => letter ? ` git-${letter}` : ''
-export const gitLetterNames: Record<string, string> = { get M(){return t("Modificado")}, get A(){return t("Novo no índice")}, get D(){return t("Removido")}, get R(){return t("Renomeado")}, get U(){return t("Não rastreado")}, get C(){return t("Conflito")} }
+export const gitLetterNames: Record<string, string> = { get M(){return t('modified')}, get A(){return t('newInIndex')}, get D(){return t('deletedFileStatus')}, get R(){return t('renamed')}, get U(){return t('untracked')}, get C(){return t('conflict')} }
 
 /** The letter each changed file shows in the tree, and the folders holding one. */
 export function decorations(status: Pick<Status, 'staged' | 'changes' | 'conflicts'> | undefined) {
@@ -197,4 +197,4 @@ export function checksDot(all: readonly Check[]): 'failed' | 'pending' | undefin
 /** How long until the tab refreshes itself: 30 s while a check runs, never otherwise. */
 export const checksRefresh = (checks: readonly Check[]) => checkSummary(checks).pending ? 30_000 : undefined
 export const prStateLabel = (pr: { state: string; draft: boolean }) =>
-  pr.state === 'MERGED' ? t("Mergeado") : pr.state === 'CLOSED' ? t("Fechado") : pr.draft ? t("Rascunho") : t("Aberto")
+  pr.state === 'MERGED' ? t('merged') : pr.state === 'CLOSED' ? t('closedStatus') : pr.draft ? t('draft') : t('openStatus')

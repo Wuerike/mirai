@@ -6,7 +6,7 @@ export type TaskState = 'running' | 'completed' | 'failed' | 'stopped' | 'unfini
 export interface SubagentTask { taskId: string; toolUseId?: string; description: string; subagentType?: string; background: boolean
   state: TaskState; startedAt: number; endedAt?: number; summary?: string; at: number; target: Target }
 
-export const taskStates: Record<TaskState, string> = { get running(){return t("Rodando")}, get completed(){return t("Concluído")}, get failed(){return t("Falhou")}, get unfinished(){return t("Sem conclusão")}, get stopped(){return t("Interrompido")} }
+export const taskStates: Record<TaskState, string> = { get running(){return t('toolRunning')}, get completed(){return t('toolCompleted')}, get failed(){return t('failed')}, get unfinished(){return t('noCompletion')}, get stopped(){return t('interrupted')} }
 
 /** The last state of each subagent in these events, in launch order. */
 export function latestTasks(events: Event[]): SubagentTask[] {

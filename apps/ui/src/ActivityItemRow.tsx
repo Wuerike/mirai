@@ -18,19 +18,19 @@ export function ActivityItemRow({kind,name,disabled,children,rename,end}:Props) 
     const wasEditing=editing
     if(await run(async()=>{await action();return true}) && wasEditing) finish()
   }
-  const kindName=kind==='terminal' ? kind : t("sessão")
+  const kindName=kind==='terminal' ? kind : t('sessionNoun')
   return <div className="session-row">{editing && rename ? <form className="session-rename" onSubmit={event=>{
       event.preventDefault();if(!busy && !disabled && draft.trim()) void act(()=>rename(draft.trim()))
     }}>
-      <input ref={input} aria-label={kind==='terminal' ? t("Nome do terminal") : t("Nome da sessão")} value={draft} required disabled={busy}
+      <input ref={input} aria-label={kind==='terminal' ? t('terminalName') : t('sessionName')} value={draft} required disabled={busy}
         autoComplete="off" spellCheck={false} onChange={event=>setDraft(event.target.value)} onKeyDown={event=>{if(event.key==='Escape') finish()}}/>
-      <button className="session-icon" type="submit" disabled={busy || disabled || !draft.trim()} aria-label={t("Salvar nome")} title={t("Salvar nome")}><Icon name="check"/></button>
-      <button className="session-icon" type="button" disabled={busy} onClick={finish} aria-label={t("Cancelar")} title={t("Cancelar")}><Icon name="close"/></button>
+      <button className="session-icon" type="submit" disabled={busy || disabled || !draft.trim()} aria-label={t('saveName')} title={t('saveName')}><Icon name="check"/></button>
+      <button className="session-icon" type="button" disabled={busy} onClick={finish} aria-label={t('cancel')} title={t('cancel')}><Icon name="close"/></button>
     </form> : <>{children}{(rename || end) && <div className="session-row-tools">
       {rename && <button ref={pencil} type="button" className="session-icon" disabled={busy || disabled}
-        onClick={()=>{setError('');setDraft(name);setEditing(true)}} aria-label={t("Renomear {0} {1}", kindName, name)} title={t("Renomear {0}", kindName)}><Icon name="edit"/></button>}
+        onClick={()=>{setError('');setDraft(name);setEditing(true)}} aria-label={t('renameItemOfType', kindName, name)} title={t('renameNamedItem', kindName)}><Icon name="edit"/></button>}
       {end && <button type="button" className="session-icon end-session" disabled={busy || disabled} onClick={()=>void act(end)}
-        aria-label={t("Encerrar {0} {1}", kindName, name)} title={t("Encerrar {0}", kindName)}><Icon name="stop"/></button>}
+        aria-label={t('endItemOfType', kindName, name)} title={t('endNamedItem', kindName)}><Icon name="stop"/></button>}
     </div>}</>}
     {error && <p role="alert">{error}</p>}
   </div>

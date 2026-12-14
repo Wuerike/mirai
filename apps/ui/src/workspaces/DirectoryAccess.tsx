@@ -17,7 +17,7 @@ export function DirectoryAccess({environmentId,workspaceId,projectId,worktreeId}
     return ()=>{active=false}
   },[environmentId,workspaceId,projectId,worktreeId,revision])
   if(result.error) return <div><p role="alert">{errorText(result.error)}</p>
-    <p>{t("Corrija o acesso à pasta.")}{workspaceId ? '' : t(" Para usar outra raiz, altere MIRAI_WORKSPACE_ROOT e reinicie o serviço.")}</p>
-    <button type="button" onClick={()=>retry(n=>n+1)}>{t("Revalidar acesso")}</button></div>
-  return <p className="field-hint" role="status">{result.path ? t("Escrita verificada em {0}", result.path) : t("Verificando acesso à pasta…")}</p>
+    <p>{t('fixFolderAccess')}{workspaceId ? '' : t('changeWorkspaceRootHint')}</p>
+    <button type="button" onClick={()=>retry(n=>n+1)}>{t('recheckAccess')}</button></div>
+  return <p className="field-hint" role="status">{result.path ? t('folderWriteAccessVerified', result.path) : t('checkingFolderAccess')}</p>
 }

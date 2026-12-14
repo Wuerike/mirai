@@ -1,4 +1,4 @@
-import { appError } from "@mirai/contracts"
+import { appError, translate } from "@mirai/contracts"
 import { app, BrowserWindow, clipboard, dialog, ipcMain, session, shell, type IpcMainInvokeEvent } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -39,7 +39,7 @@ function openWindow() {
       else window.close()
     }).catch(error=>{
       quitting=false
-      dialog.showErrorBox(language.value==='en'?'Could not save the draft':'Não foi possível guardar o rascunho',String(error))
+      dialog.showErrorBox(translate(language.value, 'couldNotSaveDraft'),String(error))
     }).finally(()=>{flushing=false})
   })
   const id = contents.id
@@ -76,10 +76,10 @@ app.whenReady().then(async () => {
   const gateway = new Gateway(desktopEnvironments({userData:app.getPath('userData'),program,runtime,
     confirmRestart:async ()=>{
       const {response}=await dialog.showMessageBox({
-        type:'question',title:language.value==='en'?'Mirai update':'Atualização do Mirai',
-        message:language.value==='en'?'Restart the service to apply the update?':'Reiniciar o serviço para aplicar a atualização?',
-        detail:language.value==='en'?'Running terminals and agent turns in this environment may be interrupted. Saved activities and conversations will be preserved.':'Terminais e turnos de agentes em execução neste ambiente podem ser interrompidos. As atividades e conversas salvas serão preservadas.',
-        buttons:language.value==='en'?['Not now','Restart service']:['Agora não','Reiniciar serviço'],defaultId:0,cancelId:0,
+        type:'question',title:translate(language.value, 'updateTitle'),
+        message:translate(language.value, 'updatePrompt'),
+        detail:translate(language.value, 'updateDetail'),
+        buttons:[translate(language.value, 'deferUpdate'), translate(language.value, 'restartService')],defaultId:0,cancelId:0,
       })
       return response===1
     }}))

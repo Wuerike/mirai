@@ -1,10 +1,10 @@
 import { useSyncExternalStore } from 'react'
 
-export const presets={dark:'Escuro',light:'Claro',contrast:'Alto contraste'} as const
+export const presets={dark:'dark',light:'light',contrast:'highContrast'} as const
 export const slots={
-  background:['Fundo','--canvas'],text:['Texto','--text'],accent:['Destaque','--accent'],
-  modified:['Modificado','--git-modified'],added:['Adicionado','--added'],deleted:['Excluído','--removed'],
-  renamed:['Renomeado','--git-renamed'],untracked:['Não rastreado','--git-untracked'],conflict:['Conflito','--git-conflict'],
+  background:['background','--canvas'],text:['text','--text'],accent:['accent','--accent'],
+  modified:['modified','--git-modified'],added:['added','--added'],deleted:['deleted','--removed'],
+  renamed:['renamed','--git-renamed'],untracked:['untracked','--git-untracked'],conflict:['conflict','--git-conflict'],
 } as const
 export type Preset=keyof typeof presets
 export type Slot=keyof typeof slots

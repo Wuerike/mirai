@@ -70,12 +70,12 @@ function ContinueInChat({target,id,onChat}:{target:Target;id:string;onChat?:(tar
   }
   if(!claude && !error)return null
   return <div className="terminal-claude">
-    {claude && <><span>{claude.endedAt ? t("Conversa do Claude Code neste terminal") : t("Claude Code rodando neste terminal")}</span>
-      <button type="button" className="primary" disabled={busy} onClick={()=>void attempt(adopt)}>{busy ? t("Abrindo…") : t("Continuar no chat")}</button></>}
+    {claude && <><span>{claude.endedAt ? t('claudeTerminalConversation') : t('claudeRunningInTerminal')}</span>
+      <button type="button" className="primary" disabled={busy} onClick={()=>void attempt(adopt)}>{busy ? t('openingProject') : t('continueInChat')}</button></>}
     {error && <p role="alert">{error}</p>}
-    {confirming && <ConfirmDialog title={t("Encerrar o Claude no terminal e continuar no chat?")} confirm={t("Encerrar e continuar")}
+    {confirming && <ConfirmDialog title={t('confirmContinueTerminalInChat')} confirm={t('endAndContinue')}
       onClose={()=>setConfirming(false)} onConfirm={()=>void end()}>
-      <p>{t("O Claude Code ainda roda neste terminal. O Mirai envia Ctrl+C para encerrá-lo e abre a conversa numa sessão nova.")}</p>
+      <p>{t('continueTerminalInChatWarning')}</p>
     </ConfirmDialog>}
   </div>
 }
@@ -96,7 +96,7 @@ export default function TerminalView({target,terminalId,onChat}:{target:Target;t
     let retry = 250
     let id:unknown
     let after=0, firstRead=true
-    Terminal.strings.promptLabel=t("Entrada do terminal")
+    Terminal.strings.promptLabel=t('terminalInput')
     const emulator = new Terminal({disableStdin:true,screenReaderMode:true,fontSize:14,theme:terminalTheme()})
     const unsubscribe=onAppearance(()=>{emulator.options.theme=terminalTheme()})
     const fit = new FitAddon()
@@ -118,7 +118,7 @@ export default function TerminalView({target,terminalId,onChat}:{target:Target;t
         retry=250; setStatus('')
         if (result.output) emulator.write(String(result.output))
         after=Number(result.end)
-        if (result.exitCode !== undefined) {setStatus(t("Terminal encerrado (")+result.exitCode+')');return}
+        if (result.exitCode !== undefined) {setStatus(t('terminalExitPrefix')+result.exitCode+')');return}
         void poll()
       } catch(error) {
         if (!active) return
@@ -156,9 +156,9 @@ export default function TerminalView({target,terminalId,onChat}:{target:Target;t
       setReview(undefined);host.current?.querySelector('textarea')?.focus()
     }catch(err){setStatus(errorText(err))}
   }
-  return <div className="terminal-view">{opened && <ContinueInChat target={target} id={opened} onChat={onChat}/>}{review!==undefined && <label className="terminal-review">{t("Comando para revisar")}
+  return <div className="terminal-view">{opened && <ContinueInChat target={target} id={opened} onChat={onChat}/>}{review!==undefined && <label className="terminal-review">{t('commandToReview')}
     <textarea ref={reviewRef} spellCheck={false} value={review} onChange={e=>setReview(e.target.value)} onKeyDown={e=>{
       if(e.key==='Enter' && !e.shiftKey && !e.nativeEvent.isComposing){e.preventDefault();void submit()}
-    }}/><small className="field-hint">{t("{0} executa. {1} insere uma linha.",shortcut("review.submit","Enter"),shortcut("review.newline","Shift+Enter"))}</small></label>}<section ref={host} className="terminal-host" aria-label={t("Terminal interativo")}/>
+    }}/><small className="field-hint">{t('terminalInputShortcuts',shortcut("review.submit","Enter"),shortcut("review.newline","Shift+Enter"))}</small></label>}<section ref={host} className="terminal-host" aria-label={t('interactiveTerminal')}/>
     {status && <p role="status">{status}</p>}</div>
 }

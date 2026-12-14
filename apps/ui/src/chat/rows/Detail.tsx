@@ -36,8 +36,8 @@ export function CommandOutput({ item, target }: { item: ToolItem | OrphanItem; t
   if (!item.output && !full) return null
   return <>
     <Ansi text={full?.output ?? item.output ?? ''}/>
-    {full?.cut && <p className="tool-note">{t("Saída cortada em 1 MB")}</p>}
-    {'truncated' in item && item.truncated && !full && <button type="button" className="ghost-button" onClick={() => void load()}>{t("Mostrar saída completa")}</button>}
+    {full?.cut && <p className="tool-note">{t('outputTruncatedAt1Mb')}</p>}
+    {'truncated' in item && item.truncated && !full && <button type="button" className="ghost-button" onClick={() => void load()}>{t('showFullOutput')}</button>}
     {error && <p role="alert">{error}</p>}
   </>
 }
@@ -57,14 +57,14 @@ export function DiffCard({ item, verb, name }: { item: ToolItem; verb: string; n
     worker.postMessage({item,language})
     return ()=>worker.terminate()
   },[item,language])
-  if(failed)return <p role="alert">{t("Não foi possível calcular o diff.")}</p>
-  if(!diff)return <p role="status">{t("Carregando diff…")}</p>
+  if(failed)return <p role="alert">{t('diffCalculationFailed')}</p>
+  if(!diff)return <p role="status">{t('loadingDiff')}</p>
   // biome-ignore lint/a11y/noStaticElementInteractions: the card handles keys from its focusable diff and mode buttons.
   return <div className="diff-card" data-wrap={wrap} onKeyDownCapture={onKeyDownCapture}>
     <div className="diff-head"><Icon name="edit"/><span>{verb}</span><strong title={diff.path}>{name}</strong>
-      <span className="diff-count">{diff.replaced ? <>{t("conteúdo novo")} <span className="diff-added">+{diff.added}</span></>
+      <span className="diff-count">{diff.replaced ? <>{t('newContent')} <span className="diff-added">+{diff.added}</span></>
         : <><span className="diff-added">+{diff.added}</span> <span className="diff-removed">−{diff.removed}</span></>}</span></div>
     {diff.blocks.length ? <><div className="diff-card-controls"><ModePicker mode={mode}/></div>
-      <PatchView blocks={diff.blocks} mode={mode} wrap={wrap}/></> : <p className="tool-note">{t("Nenhuma alteração de texto.")}</p>}
+      <PatchView blocks={diff.blocks} mode={mode} wrap={wrap}/></> : <p className="tool-note">{t('noTextChanges')}</p>}
   </div>
 }

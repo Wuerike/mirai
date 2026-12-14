@@ -22,8 +22,8 @@ export function SubagentStrip({ session, open }: { session: Session; open?: (tas
   const running = session.tasks.filter(t => t.state === 'running')
   const now = useNow(running.length > 0)
   if (!running.length) return null
-  return <section className="subagent-strip" aria-label={t("Subagentes rodando")}>
-    <span className="subagent-count">{running.length === 1 ? t("1 subagente rodando") : t("{0} subagentes rodando", running.length)}</span>
+  return <section className="subagent-strip" aria-label={t('runningSubagents')}>
+    <span className="subagent-count">{running.length === 1 ? t('oneSubagentRunning') : t('runningSubagentCount', running.length)}</span>
     <ul>{running.map(task => <li key={task.taskId}>
       <button type="button" className="subagent-chip" title={task.description} disabled={!open || !task.toolUseId} onClick={() => open?.(task)}>
         <Icon name="tasks"/><span>{task.description}</span><time>{duration(now - task.startedAt)}</time></button>

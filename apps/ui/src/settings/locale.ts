@@ -1,4 +1,4 @@
-import { resolveLocale, type Locale } from '@mirai/contracts'
+import { catalogs, resolveLocale, type Locale } from '@mirai/contracts'
 import { useSyncExternalStore } from 'react'
 
 const storageKey = 'mirai.locale.v1'
@@ -24,4 +24,4 @@ export function setLocale(value: Locale) {
 }
 
 export const useLocale = () => useSyncExternalStore<Locale>(subscribe, locale, () => 'en')
-export const languageName = (value: Locale) => value === 'en' ? 'English' : 'Português (Brasil)'
+export const languageName = (value: Locale) => catalogs[value].name

@@ -26,7 +26,7 @@ export function ConfirmDialog({title,children,confirm,tone='primary',busy,error,
     {children}
     {error && <p role="alert">{error}</p>}
     <div className="dialog-actions">
-      <button type="button" onClick={onClose}>{t("Cancelar")}</button>
+      <button type="button" onClick={onClose}>{t('cancel')}</button>
       <button type="button" className={tone} disabled={busy} onClick={onConfirm}>{confirm}</button>
     </div>
   </Dialog>

@@ -49,7 +49,7 @@ export function ImageView({target,path,onInfo}:{target:Target;path:string;onInfo
   const [actual,setActual]=useState(false)
   if(error) return <p className="file-error" role="alert">{error}</p>
   return <div className="image-view" data-actual={actual || undefined}>
-    {url && <button type="button" className="image-frame" title={actual ? t("Ajustar à janela") : t("Tamanho real")} onClick={()=>setActual(!actual)}>
+    {url && <button type="button" className="image-frame" title={actual ? t('fitToWindow') : t('actualSize')} onClick={()=>setActual(!actual)}>
       <img src={url} alt={path.split('/').at(-1)} onLoad={event=>{
         const image=event.currentTarget
         onInfo(`${image.naturalWidth} × ${image.naturalHeight}${size ? ` · ${bytes(size)}` : ''}`)

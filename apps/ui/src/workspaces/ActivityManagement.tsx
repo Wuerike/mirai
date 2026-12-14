@@ -31,17 +31,17 @@ function AddProjects({target,projects}:{target:Target;projects:WorkspaceProject[
     catch(err){setError(errorText(err))}
     setRegistering(false)
   }
-  if(registering)return <section aria-label={t("Cadastrar projeto")}><h3>{t("Cadastrar projeto")}</h3>
+  if(registering)return <section aria-label={t('registerProject')}><h3>{t('registerProject')}</h3>
     <CloneForm environmentId={target.environmentId} registered={catalog.projects.map(p=>p.path)}
       onCancel={()=>void returnToPicker()} onSaved={async paths=>{if(paths.length)await returnToPicker()}}/>
   </section>
-  return <form className="form" onSubmit={add} aria-label={t("Acrescentar projeto")}>
-    <h3>{t("Acrescentar projeto")}</h3>
+  return <form className="form" onSubmit={add} aria-label={t('addProject')}>
+    <h3>{t('addProject')}</h3>
     {loaded && (candidates.length ? <><ProjectPicker catalog={{projects:candidates}} selection={available} change={setSelection}/>
-      <button type="submit" className="primary" disabled={busy || !available.length}>{t("Confirmar inclusão")}</button></> :
-      catalog.projects.length ? <p className="field-hint">{t("Todos os projetos cadastrados já estão nesta atividade.")}</p> : <>
-        <p className="field-hint">{t("Nenhum projeto cadastrado.")}</p>
-        <button type="button" onClick={()=>setRegistering(true)}>{t("Cadastrar projeto")}</button>
+      <button type="submit" className="primary" disabled={busy || !available.length}>{t('confirmAddition')}</button></> :
+      catalog.projects.length ? <p className="field-hint">{t('allProjectsAlreadyAdded')}</p> : <>
+        <p className="field-hint">{t('noRegisteredProjects')}</p>
+        <button type="button" onClick={()=>setRegistering(true)}>{t('registerProject')}</button>
       </>)}
     {error && <p role="alert">{error}</p>}
   </form>
@@ -59,22 +59,22 @@ function ManageProjects({activity,revision}:{activity:Activity;revision:number})
     void ordering.run(()=>window.mirai!.command(command('workspace.reorderProjects',target,{projectIds})))
   }
   if (error) return <p role="alert">{error}</p>
-  if (!projects) return <p role="status">{t("Carregando projetos…")}</p>
-  return <section className="page-section" aria-labelledby="manage-projects"><h2 id="manage-projects">{t("Projetos da atividade")}</h2>
+  if (!projects) return <p role="status">{t('loadingProjects')}</p>
+  return <section className="page-section" aria-labelledby="manage-projects"><h2 id="manage-projects">{t('activityProjects')}</h2>
     {projects.length ? <ul className="managed-projects">{projects.map((project,index)=>{
       const removing=!activity.archived && selectedId===project.worktreeId
       return <li key={project.projectId}>
         <div className="managed-project"><span><strong>{project.name}</strong> <code>{project.reference}</code></span>
           {!activity.archived && <span className="actions">
-            <button type="button" disabled={ordering.busy || index===0} aria-label={t("Subir {0}", project.name)} onClick={()=>move(index,-1)}>↑</button>
-            <button type="button" disabled={ordering.busy || index===projects.length-1} aria-label={t("Descer {0}", project.name)} onClick={()=>move(index,1)}>↓</button>
-            <button type="button" className="ghost-button" aria-label={t("Remover projeto {0}", project.name)} aria-expanded={removing}
-            onClick={()=>select(removing ? '' : project.worktreeId)}>{removing ? t("Cancelar") : t("Remover")}</button></span>}</div>
+            <button type="button" disabled={ordering.busy || index===0} aria-label={t('moveProjectUp', project.name)} onClick={()=>move(index,-1)}>↑</button>
+            <button type="button" disabled={ordering.busy || index===projects.length-1} aria-label={t('moveProjectDown', project.name)} onClick={()=>move(index,1)}>↓</button>
+            <button type="button" className="ghost-button" aria-label={t('removeNamedProject', project.name)} aria-expanded={removing}
+            onClick={()=>select(removing ? '' : project.worktreeId)}>{removing ? t('cancel') : t('remove')}</button></span>}</div>
         {!activity.archived && project.state==='Pronta' && <DirectoryAccess {...target} projectId={project.projectId} worktreeId={project.worktreeId}/>}
-        {removing && <div className="managed-project-removal"><code className="path">{project.path ?? t("Sem checkout em disco")}</code>
+        {removing && <div className="managed-project-removal"><code className="path">{project.path ?? t('noCheckoutOnDisk')}</code>
           <Cleanup key={project.worktreeId} target={{...target,projectId:project.projectId,worktreeId:project.worktreeId}}/></div>}
       </li>
-    })}</ul> : <p className="field-hint">{t("Nenhum projeto nesta atividade.")}</p>}
+    })}</ul> : <p className="field-hint">{t('noProjectsInThisActivity')}</p>}
     {ordering.error && <p role="alert">{ordering.error}</p>}
     {!activity.archived && <AddProjects target={target} projects={projects}/>}
   </section>
@@ -83,15 +83,15 @@ function ManageProjects({activity,revision}:{activity:Activity;revision:number})
 export function ActivityManagement({activity,connected,projectRevision,memoryRevision,back}:{
   activity:Activity;connected:boolean;projectRevision:number;memoryRevision:number;back:()=>void
 }) {
-  return <Page title={activity.archived ? t("Atividade arquivada") : t("Gerenciar atividade")} className="activity-management"
-    actions={<button type="button" onClick={back}>{t("Voltar à atividade")}</button>}>
+  return <Page title={activity.archived ? t('activityArchived') : t('manageActivity')} className="activity-management"
+    actions={<button type="button" onClick={back}>{t('backToActivity')}</button>}>
     {connected ? <>
       {!activity.archived && <DirectoryAccess {...activity.target}/>}
       <ManageProjects activity={activity} revision={projectRevision}/>
       <details className="page-section archive-settings" open={activity.archived}>
-        <summary><h2>{activity.archived ? t("Arquivo") : t("Arquivar")}</h2><Icon name="chevronRight"/></summary>
+        <summary><h2>{activity.archived ? t('archiveSection') : t('archiveAction')}</h2><Icon name="chevronRight"/></summary>
         <ActivityArchive key={activity.archived ? 'archived' : 'active'} activity={activity} revision={memoryRevision}/>
       </details>
-    </> : <p role="status">{t("Serviço desconectado")}</p>}
+    </> : <p role="status">{t('serviceDisconnected')}</p>}
   </Page>
 }

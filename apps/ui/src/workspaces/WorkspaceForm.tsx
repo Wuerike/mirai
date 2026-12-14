@@ -60,15 +60,15 @@ export function WorkspaceForm({environmentId, onOpen}: {environmentId: string; o
     } catch(err) {setError(errorText(err))} finally {setBusy(false)}
   }
   const path=preview.title === title ? preview.path : ''
-  return <Page title={t("Nova atividade")} lede={t("Dê um nome à tarefa e escolha os projetos que ela usa.")}>
+  return <Page title={t('newActivity')} lede={t('activitySetupHint')}>
     <form className="form" onSubmit={submit}>
       <div className="field-group">
-        <label>{t("Título da atividade")}<input required value={title} autoComplete="off" placeholder={t("Ex.: Corrigir login com SSO…")} onChange={e=>setTitle(e.target.value)}/></label>
-        <p className="field-hint path-preview">{path ? <>{t("Pasta:")} <output aria-label={t("Caminho de criação")}>{path}</output></> : t("A pasta da atividade aparece aqui.")}</p>
+        <label>{t('activityTitle')}<input required value={title} autoComplete="off" placeholder={t('activityTitlePlaceholder')} onChange={e=>setTitle(e.target.value)}/></label>
+        <p className="field-hint path-preview">{path ? <>{t('folder')} <output aria-label={t('creationPath')}>{path}</output></> : t('activityFolderPreviewHint')}</p>
       </div>
       <DirectoryAccess environmentId={environmentId}/>
       <ProjectPicker catalog={catalog} selection={selection} change={setSelection}/>
-      <button type="submit" className="primary" disabled={busy || !title.trim() || preview.title !== title}>{busy ? t("Criando…") : t("Criar atividade")}</button>
+      <button type="submit" className="primary" disabled={busy || !title.trim() || preview.title !== title}>{busy ? t('creating') : t('createActivity')}</button>
       {error && <p role="alert">{error}</p>}
     </form>
   </Page>
@@ -86,13 +86,13 @@ export function RenameActivity({activity,disabled}: {activity:Activity;disabled?
     catch(err) {setError(errorText(err))}
   }
   return <>
-    <button className="session-icon" type="button" disabled={disabled} aria-label={t("Renomear {0}", activity.title)} title={t("Renomear atividade")}
+    <button className="session-icon" type="button" disabled={disabled} aria-label={t('renameNamedItem', activity.title)} title={t('renameActivity')}
       onClick={()=>{setTitle(activity.title);setError('');setRenaming(true)}}><Icon name="edit"/></button>
-    {renaming && <Dialog label={t("Renomear atividade")} onClose={()=>setRenaming(false)}><form className="form" onSubmit={rename}>
-      <h2>{t("Renomear atividade")}</h2>
-      <label>{t("Novo título")}<input required value={title} autoComplete="off" onChange={e=>setTitle(e.target.value)}/></label>
+    {renaming && <Dialog label={t('renameActivity')} onClose={()=>setRenaming(false)}><form className="form" onSubmit={rename}>
+      <h2>{t('renameActivity')}</h2>
+      <label>{t('newTitle')}<input required value={title} autoComplete="off" onChange={e=>setTitle(e.target.value)}/></label>
       {error && <p role="alert">{error}</p>}
-      <div className="dialog-actions"><button type="button" onClick={()=>setRenaming(false)}>{t("Cancelar")}</button><button type="submit" className="primary">{t("Salvar título")}</button></div>
+      <div className="dialog-actions"><button type="button" onClick={()=>setRenaming(false)}>{t('cancel')}</button><button type="submit" className="primary">{t('saveTitle')}</button></div>
     </form></Dialog>}
   </>
 }

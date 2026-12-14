@@ -17,14 +17,14 @@ export function UnsavedDialog({file,onDone,onClose}:{file:FileTab;onDone:()=>voi
     try {await action(file);onDone()}
     catch(err) {setError(errorText(err));setBusy(false)}
   }
-  return <Dialog label={t("Salvar {0}?", name)} onClose={onClose}>
-    <h2>{t("Deseja salvar as alterações em")} {name}?</h2>
-    <p>{t("Suas alterações serão perdidas se você não salvá-las.")}</p>
+  return <Dialog label={t('confirmSaveFile', name)} onClose={onClose}>
+    <h2>{t('saveChangesToFile', name)}</h2>
+    <p>{t('discardUnsavedChangesWarning')}</p>
     {error && <p role="alert">{error}</p>}
     <div className="dialog-actions">
-      <button type="button" onClick={onClose}>{t("Cancelar")}</button>
-      <button type="button" className="danger" disabled={busy} onClick={()=>void finish(discardFile)}>{t("Não salvar")}</button>
-      <button type="button" className="primary" disabled={busy} onClick={()=>void finish(saveFile)}>{busy ? t("Salvando…") : t("Salvar")}</button>
+      <button type="button" onClick={onClose}>{t('cancel')}</button>
+      <button type="button" className="danger" disabled={busy} onClick={()=>void finish(discardFile)}>{t('discardWithoutSaving')}</button>
+      <button type="button" className="primary" disabled={busy} onClick={()=>void finish(saveFile)}>{busy ? t('saving') : t('save')}</button>
     </div>
   </Dialog>
 }

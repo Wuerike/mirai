@@ -1,4 +1,4 @@
-import {locale} from '../settings/locale'
+import { formats } from '../ui/format'
 /** The explorer's rules: order, projection to rows, reveal, selection, keyboard and search. Pure, so tests reach them. */
 
 export interface Entry { name: string; directory: boolean }
@@ -14,10 +14,10 @@ export type Row =
 /** Inline name field: a new item inside `parent`, or the rename of `path`. */
 export type Input = { mode: 'file' | 'folder'; parent: string } | { mode: 'rename'; path: string }
 
-const collators = {en:new Intl.Collator('en',{sensitivity:'base',numeric:true}), 'pt-BR':new Intl.Collator('pt-BR',{sensitivity:'base',numeric:true})}
 /** Folders first; inside each group by name, without telling capitals apart. */
 export function sortEntries(entries: readonly Entry[]) {
-  return [...entries].sort((a, b) => Number(b.directory) - Number(a.directory) || collators[locale()].compare(a.name, b.name) || (a.name < b.name ? -1 : 1))
+  const { collator } = formats()
+  return [...entries].sort((a, b) => Number(b.directory) - Number(a.directory) || collator.compare(a.name, b.name) || (a.name < b.name ? -1 : 1))
 }
 
 export const joinPath = (folder: string, name: string) => folder ? `${folder}/${name}` : name

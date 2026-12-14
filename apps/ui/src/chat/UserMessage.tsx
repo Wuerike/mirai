@@ -18,19 +18,19 @@ const tall = 384
 
 function RewindDialog({ turns, files, busy, close, confirm }: { turns: number; files: boolean; busy: boolean; close: () => void; confirm: (restore: boolean) => void }) {
   const [restore, setRestore] = useState(false)
-  return <ConfirmDialog title={t("Voltar até esta mensagem?")} confirm={t("Voltar até aqui")} busy={busy} onClose={close} onConfirm={() => confirm(restore)}>
-    <p>{t(turns===1?"1 turno sai da conversa e fica em “Conversas anteriores”. O texto da mensagem volta para o campo de mensagem.":"{0} turnos saem da conversa e ficam em “Conversas anteriores”. O texto da mensagem volta para o campo de mensagem.",turns)}</p>
-    {files && <label><input type="checkbox" checked={restore} onChange={e => setRestore(e.target.checked)}/>{t("Restaurar também os arquivos")}</label>}
-    <p className="field-hint">{t("Edições feitas por mirai_file não são restauradas.")}</p>
+  return <ConfirmDialog title={t('confirmRewindMessage')} confirm={t('goBackHere')} busy={busy} onClose={close} onConfirm={() => confirm(restore)}>
+    <p>{t(turns===1?'rewindOneTurnHint':'rewindMultipleTurnsHint',turns)}</p>
+    {files && <label><input type="checkbox" checked={restore} onChange={e => setRestore(e.target.checked)}/>{t('alsoRestoreFiles')}</label>}
+    <p className="field-hint">{t('fileEditsNotRestoredHint')}</p>
   </ConfirmDialog>
 }
 
 function Transfer({receipt,text}:{receipt:HandoffReceipt;text:string}){
   const {state,source,destination}=receipt
-  const status=state==='delivered'?t("Entregue"):state==='uncertain'?t("Entrega incerta"):state==='sending'?t("Em envio"):t("Estado indisponível")
-  const direction=destination && (source ? `${providerNames[source]} → ${providerNames[destination]}` : t("Para {0}",providerNames[destination]))
+  const status=state==='delivered'?t('delivered'):state==='uncertain'?t('uncertainDelivery'):state==='sending'?t('deliverySending'):t('statusUnavailable')
+  const direction=destination && (source ? `${providerNames[source]} → ${providerNames[destination]}` : t('handoffDestination',providerNames[destination]))
   return <details className="handoff-receipt" data-state={state}>
-    <summary><strong>{t("Passagem de contexto")}</strong>{direction && <span>{direction}</span>}<span className="handoff-state" role="status">{status}</span></summary>
+    <summary><strong>{t('contextHandoff')}</strong>{direction && <span>{direction}</span>}<span className="handoff-state" role="status">{status}</span></summary>
     <pre>{text}</pre>
   </details>
 }
@@ -51,7 +51,7 @@ export function UserMessage({ event, turnId, handoff, markdown, target, running,
   const [confirming, setConfirming] = useState<{ turns: number; files: boolean }>()
   useLayoutEffect(() => { if (folded === undefined && (bubble.current?.scrollHeight ?? 0) > tall) setFolded(true) }, [folded])
   if (event.payload.role === 'result') return <div className="user-message result"><div className="user-bubble">
-    <strong>{t("Resultado da sessão adicional")}</strong><Markdown text={text} {...markdown}/></div></div>
+    <strong>{t('resultFromTheAdditionalSession')}</strong><Markdown text={text} {...markdown}/></div></div>
   const actions = !readOnly && !!onOpen && turnId !== undefined
   async function run<T>(action: () => Promise<T>) {
     setBusy(true); setError('')
@@ -71,19 +71,19 @@ export function UserMessage({ event, turnId, handoff, markdown, target, running,
       {mentionParts(text, mention => mention.includes('/')).map((part, index) => part.mention
         // biome-ignore lint/suspicious/noArrayIndexKey: the parts are the message's own order.
         ? <span key={index} className="mention" title={part.text}>{mentionName(part.text)}</span> : part.text)}</div>}
-    {event.payload.pending === true && <small role="status">{t("Enviando…")}</small>}
-    {typeof event.payload.failed === 'string' && <small role="alert">{t("Falha ao enviar:")} {isMessage(event.payload.issue) ? formatMessage(event.payload.issue,locale()) : event.payload.failed}</small>}
-    {folded && <button type="button" className="ghost-button user-unfold" onClick={() => setFolded(false)}>{t("Mostrar mensagem inteira")}</button>}
+    {event.payload.pending === true && <small role="status">{t('sendingMessage')}</small>}
+    {typeof event.payload.failed === 'string' && <small role="alert">{t('sendFailedPrefix')} {isMessage(event.payload.issue) ? formatMessage(event.payload.issue,locale()) : event.payload.failed}</small>}
+    {folded && <button type="button" className="ghost-button user-unfold" onClick={() => setFolded(false)}>{t('showEntireMessage')}</button>}
     <div className="user-actions">
       {Number.isFinite(at) && <time dateTime={iso(at)}>{clock(at)}</time>}
-      <button type="button" className="ghost-button" aria-label={t("Copiar mensagem")} title={copied ? t("Copiado") : t("Copiar")}
+      <button type="button" className="ghost-button" aria-label={t('copyMessage')} title={copied ? t('copied') : t('copy')}
         onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}><Icon name={copied ? 'check' : 'copy'}/></button>
       {actions && <>
-        <button type="button" className="ghost-button" disabled={disabled} title={running ? t("Aguarde o turno terminar") : undefined}
+        <button type="button" className="ghost-button" disabled={disabled} title={running ? t('waitForTheTurnToFinish') : undefined}
           onClick={() => void run(() => call('chat.rewind', { dryRun: true })).then(r => r && setConfirming({ turns: Number(r.turns), files: r.files === true }))}>
-          <Icon name="rewind"/>{t("Voltar até aqui")}</button>
-        <button type="button" className="ghost-button" disabled={disabled} title={running ? t("Aguarde o turno terminar") : undefined}
-          onClick={() => void fork()}><Icon name="branchFrom"/>{t("Ramificar daqui")}</button>
+          <Icon name="rewind"/>{t('goBackHere')}</button>
+        <button type="button" className="ghost-button" disabled={disabled} title={running ? t('waitForTheTurnToFinish') : undefined}
+          onClick={() => void fork()}><Icon name="branchFrom"/>{t('branchFromHere')}</button>
       </>}
     </div>
     {error && <p className="user-error" role="alert">{error}</p>}

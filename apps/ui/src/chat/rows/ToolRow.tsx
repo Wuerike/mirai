@@ -7,7 +7,7 @@ import type { OrphanItem } from '../timeline'
 import { hasToolDiff } from '../diff'
 import { CommandOutput, DiffCard } from './Detail'
 
-const badges: Partial<Record<ToolItem['state'], string>> = { get interrupted(){return t("Interrompido")}, get unfinished(){return t("Sem conclusão")} }
+const badges: Partial<Record<ToolItem['state'], string>> = { get interrupted(){return t('interrupted')}, get unfinished(){return t('noCompletion')} }
 
 function input(item: ToolItem, cwd: string) {
   const value = item.input as Record<string, unknown> | undefined
@@ -30,8 +30,8 @@ export function ToolRow({ item, cwd, target, onFile, open, toggle }: { open:bool
         {!path && label.target && <span className="tool-target">{label.target}</span>}
       </button>
       {path && <button type="button" className="tool-target tool-path" title={path}
-        onClick={() => { setFailure(''); void onFile(encodeURIComponent(path),checkout).catch(() => setFailure(t("Arquivo indisponível: {0}", label.target))) }}>{label.target}</button>}
-      {label.failed && <span className="tool-failed"><Icon name="x"/>{item.exitCode ? t("código {0}", item.exitCode) : ''}</span>}
+        onClick={() => { setFailure(''); void onFile(encodeURIComponent(path),checkout).catch(() => setFailure(t('fileUnavailableDetail', label.target))) }}>{label.target}</button>}
+      {label.failed && <span className="tool-failed"><Icon name="x"/>{item.exitCode ? t('processExitCode', item.exitCode) : ''}</span>}
       {badge && <span className="tool-badge">{badge}</span>}
       <button type="button" className="tool-chevron" tabIndex={-1} aria-hidden="true" onClick={toggle}><Icon name="chevronRight"/></button>
     </div>
@@ -49,7 +49,7 @@ export function OrphanRow({ item, target }: { item: OrphanItem; target: Target }
   return <div className="tool-row">
     <div className="tool-line">
       <button type="button" className="tool-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Icon name="code"/><span className="tool-verb">{t("Resultado sem chamada")}</span>
+        <Icon name="code"/><span className="tool-verb">{t('resultWithoutACall')}</span>
       </button>
       <button type="button" className="tool-chevron" tabIndex={-1} aria-hidden="true" onClick={() => setOpen(!open)}><Icon name="chevronRight"/></button>
     </div>

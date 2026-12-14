@@ -8,8 +8,8 @@ import { UnsavedDialog } from '../files/UnsavedDialog'
 
 export function tabTitle(tab:WorkspaceTab,sessions:Session[]) {
   if(tab.kind==='file') return tab.path.split('/').at(-1)!
-  if(tab.kind==='session') return sessions.find(s=>s.key===sessionKey(tab.target))?.title ?? t("Sessão")
-  if(tab.kind==='subagent') return tab.name || t("Subagente")
+  if(tab.kind==='session') return sessions.find(s=>s.key===sessionKey(tab.target))?.title ?? t('session')
+  if(tab.kind==='subagent') return tab.name || t('subagent')
   if(tab.kind==='diff' && tab.file) return 'Diff · '+tab.file.split('/').at(-1)
   return (tab.kind==='terminal' ? 'Terminal' : 'Diff')+' · '+tab.name
 }
@@ -57,7 +57,7 @@ export function WorkspaceTabs({activity,strip,sessions,open,close:remove,childre
     if(tab?.kind==='file' && dirty(tab)) setAsking(tab)
     else remove(id)
   }
-  return <div className="workspace-tabs"><div role="tablist" ref={list} aria-label={t("Abas da atividade")}>
+  return <div className="workspace-tabs"><div role="tablist" ref={list} aria-label={t('activityTabs')}>
     {strip.tabs.map((tab,i)=>{
       const id=tabKey(tab),title=tabTitle(tab,sessions)
       return <div key={id} className="workspace-tab" data-selected={id===strip.selected} data-dirty={dirty(tab) || undefined}
@@ -68,8 +68,8 @@ export function WorkspaceTabs({activity,strip,sessions,open,close:remove,childre
             const index=event.key==='ArrowLeft'?(i+n-1)%n:event.key==='ArrowRight'?(i+1)%n:event.key==='Home'?0:event.key==='End'?n-1:-1
             if(index>=0){event.preventDefault();open(strip.tabs[index]);list.current?.querySelectorAll<HTMLElement>('[role=tab]')[index]?.focus()}
             if(event.key==='Delete'){event.preventDefault();close(id)}
-          }} title={tab.kind==='file'?tab.path+(dirty(tab)?t(" · não salvo"):''):tab.kind==='subagent'?t("Subagente · ")+title:title}>{tab.kind==='subagent' && <Icon name="tasks"/>}<span>{title}</span></button>
-        <button type="button" className="icon-button tab-close" aria-label={(dirty(tab) ? t("Fechar aba não salva ") : t("Fechar aba "))+title} title={t("Fechar aba")}
+          }} title={tab.kind==='file'?tab.path+(dirty(tab)?t('unsavedTabSuffix'):''):tab.kind==='subagent'?t('subagentTabPrefix')+title:title}>{tab.kind==='subagent' && <Icon name="tasks"/>}<span>{title}</span></button>
+        <button type="button" className="icon-button tab-close" aria-label={(dirty(tab) ? t('closeUnsavedTabPrefix') : t('closeTabPrefix'))+title} title={t('closeTab')}
           onClick={()=>close(id)}><Icon name="close"/><span className="tab-dirty" aria-hidden="true"/></button>
       </div>})}
     </div>{children}

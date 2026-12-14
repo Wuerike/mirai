@@ -1,20 +1,52 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { createHash } from 'node:crypto'
+import { build } from 'esbuild'
+import { nodeBuildOptions } from '../../../scripts/build-node.mjs'
 import { writeFile, readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { desktop, waitFor } from './harness.mjs'
 
-import { shellText } from '../../ui/src/settings/shellText.ts'
-import { activityText } from '../../ui/src/settings/activityText.ts'
-import { errors } from '../../../packages/contracts/src/errors.ts'
+import { catalogs, supportedLocales } from '../../../packages/contracts/src/i18n/index.ts'
 
-test('catálogos de interface e erros mantêm os parâmetros em ambos os idiomas',()=>{
-  const slots=value=>[...value.matchAll(/\{(\d+)\}/g)].map(match=>match[1]).sort()
-  for(const [pt,en] of Object.entries({...shellText,...activityText})) {
-    assert.ok(pt.trim() && en.trim())
-    assert.deepEqual(slots(pt),slots(en),pt)
+test('catálogos de interface, erros e menus mantêm as chaves e parâmetros em todos os idiomas',()=>{
+  const slots = value => [...value.matchAll(/\{(\d+)\}/g)].map(match => match[1]).sort()
+  for (const language of supportedLocales) {
+    for (const group of ['ui', 'errors', 'menu']) {
+      const reference = catalogs.en[group]
+      const messages = catalogs[language][group]
+      assert.deepEqual(Object.keys(messages).sort(), Object.keys(reference).sort())
+      for (const [key, text] of Object.entries(messages)) {
+        assert.match(key, /^[a-z][a-zA-Z0-9]*$/)
+        assert.ok(text.trim(), key)
+        assert.deepEqual(slots(text), slots(reference[key]), key)
+      }
+    }
   }
-  for(const [en,pt] of Object.values(errors))assert.deepEqual(slots(en),slots(pt),en)
+})
+
+test('alterar apenas o rótulo diffLines preserva o hash do serviço', async () => {
+  const source = await readFile(new URL('../../../packages/contracts/src/i18n/en.ts', import.meta.url), 'utf8')
+  const edited = source.replace(/(\bdiffLines:\s*["'])/, '$1Updated ')
+  assert.notEqual(edited, source)
+  const editLabel = {
+    name: 'edit-ui-label',
+    setup(builder) {
+      builder.onLoad({filter: /[/\\]i18n[/\\]en\.ts$/}, args => ({contents: edited, resolveDir: dirname(args.path), loader: 'ts'}))
+    },
+  }
+  async function serviceHash(plugins) {
+    const result = await build({
+      ...nodeBuildOptions,
+      entryPoints: {'service/main': nodeBuildOptions.entryPoints['service/main']},
+      write: false,
+      plugins,
+    })
+    const program = result.outputFiles.find(file => file.path.endsWith('.cjs'))
+    assert.ok(program)
+    return createHash('sha256').update(program.contents).digest('hex')
+  }
+  assert.equal(await serviceHash([editLabel]), await serviceHash([]))
 })
 
 async function settings(page) {

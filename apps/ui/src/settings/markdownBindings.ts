@@ -9,9 +9,9 @@ export function markdownKey(key:string){
 export function markdownBindings():Binding[]{
   const editor=new Editor({element:null,extensions:markdownExtensions({current:{target:{environmentId:''},path:''}})})
   const entries:Binding[]=[]
-  const common:Record<string,string>={bold:t('Negrito'),italic:t('Itálico'),strike:t('Tachado'),code:t('Código'),heading:t('Título'),
-    paragraph:t('Texto'),table:t('Tabela'),blockquote:t('Citação'),codeBlock:t('Bloco de código'),taskList:t('Tarefas'),
-    orderedList:t('Lista numerada'),bulletList:t('Lista'),hardBreak:t('Quebra de linha')}
+  const common:Record<string,string>={bold:t('bold'),italic:t('italic'),strike:t('strikethrough'),code:t('code'),heading:t('heading'),
+    paragraph:t('text'),table:t('table'),blockquote:t('quote'),codeBlock:t('codeBlock'),taskList:t('tasks'),
+    orderedList:t('numberedList'),bulletList:t('list'),hardBreak:t('lineBreak')}
   try{
     for(const ext of editor.extensionManager.extensions){
       const context={editor,name:ext.name,options:ext.options,storage:ext.storage,type:getSchemaTypeByName(ext.name,editor.schema)}

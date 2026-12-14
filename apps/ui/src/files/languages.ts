@@ -39,5 +39,5 @@ export function languageOf(path:string,firstLine=''):string {
   return interpreters[bang[1]] ?? interpreters[bang[1].replace(/[\d.]+$/,'')] ?? 'plaintext'
 }
 export function languageLabel(id:string) {
-  return bundledLanguagesInfo.find(info=>info.id===id)?.name ?? t("Texto sem formatação")
+  return bundledLanguagesInfo.find(info=>info.id===id)?.name ?? t('plainText')
 }
