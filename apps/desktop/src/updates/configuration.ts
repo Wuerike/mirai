@@ -37,5 +37,6 @@ export function reopenOptions(config:Configuration, env=process.env) {
     if (!/^[1-9]\d{3,4}$/.test(port) || Number(port) < 1024 || Number(port) > 65535) throw Error('Invalid test port')
     args.push('--remote-debugging-port='+port)
   }
-  return { args, env:Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('MIRAI_UPDATE_TEST_'))) }
+  return { args, env:Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('MIRAI_UPDATE_TEST_') &&
+    !['ELECTRON_RUN_AS_NODE','NODE_CHANNEL_FD','NODE_CHANNEL_SERIALIZATION_MODE'].includes(name.toUpperCase()))) }
 }

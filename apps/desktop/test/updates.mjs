@@ -2135,3 +2135,66 @@ test('uma tentativa incompleta substitui a confirmação mesmo com pacote verifi
   assert.deepEqual(view.buttons.map(b => b.action),['retry'])
   assert.equal(updateView({...updateState,deferred:true},'en').notice,undefined)
 })
+
+import { smokeOptions, smokeSource, assertReturn } from '../packaging/update-smoke.mjs'
+
+test('o ensaio instalado exige revisão completa e consentimento explícito para uma máquina descartável', () => {
+  const args=['--from','A.deb','--to','B','--out','evidence','--revision','a'.repeat(40)]
+  assert.throws(()=>smokeOptions(args))
+  assert.throws(()=>smokeOptions(['--disposable',...args.slice(0,-1),'main']))
+  assert.throws(()=>smokeOptions(['--disposable',...args,'--command','anything']))
+  assert.equal(smokeOptions(['--disposable',...args]).revision,'a'.repeat(40))
+})
+
+test('a fonte de ensaio entrega ao controlador o pacote exato de B apenas após o consentimento', async t => {
+  const options=await distribution(t)
+  await signDistribution(options)
+  const server=await smokeSource(options.directory,installed,keys.publicKey)
+  t.after(server.close)
+  const transport=(url,options)=>fetch(server.origin+new URL(url).pathname,options)
+  const app=await controlled(t,{transport})
+  await app.act('check')
+  assert.equal(server.downloads(),0)
+  assert.equal(app.snapshot().offer.version,'0.10.0')
+  await app.act('download',app.snapshot().offer.offerId)
+  assert.equal(server.downloads(),1)
+  assert.equal(app.snapshot().downloadState,'ready')
+  assert.equal(await readFile(app.cache.packagePath(server.offer),'utf8'),packages[0].file)
+  assert.equal((await fetch(server.origin+'/Wuerike/mirai/releases/download/v0.10.0/'+packages[1].file)).status,404)
+  assert.equal((await fetch(server.origin+'/../../package.json')).status,404)
+})
+
+test('a fonte local recusa chave alheia, versão anterior e arquivo trocado antes de abrir o desktop', async t => {
+  const {directory,...options}=await distribution(t)
+  await signDistribution({directory,...options})
+  await assert.rejects(smokeSource(directory,installed,generateKeyPairSync('ed25519').publicKey))
+  await assert.rejects(smokeSource(directory,{...installed,version:'0.11.0'},keys.publicKey))
+  await writeFile(join(directory,packages[0].file),Buffer.alloc(packages[0].size))
+  await assert.rejects(smokeSource(directory,installed,keys.publicKey))
+})
+
+function sampleReturn() {
+  const before={version:'0.9.0',account:'tester',profile:sha256('profile'),instances:1,pid:23,
+    servicePid:24,serviceBuild:'a'.repeat(16),apiRevision:SERVICE_API_REVISION,
+    data:{activity:sha256('activity'),conversation:sha256('conversation'),tabs:sha256('tabs'),draft:sha256('draft')}}
+  return {before,after:{...before,pid:25,servicePid:26,serviceBuild:'b'.repeat(16),version:'0.10.0'}}
+}
+
+test('a prova de retorno exclui conta, perfil ou processo errado e qualquer perda dos dados', () => {
+  const {before,after}=sampleReturn()
+  assertReturn(before,after,'0.10.0')
+  for (const change of [{account:'other'},{profile:sha256('other')},{instances:0},{instances:2},{pid:23},
+    {servicePid:24},{serviceBuild:''},{apiRevision:0},{version:'0.9.0'},...Object.keys(before.data).map(key=>({data:{...before.data,[key]:sha256('lost')}}))]) {
+    assert.throws(()=>assertReturn(before,{...after,...change},'0.10.0'))
+  }
+})
+
+test('a reabertura remove o modo Node do Electron e os descritores herdados antes do novo IPC', () => {
+  for (const mode of ['test','production']) {
+    const {env}=reopenOptions({mode},{
+      ELECTRON_RUN_AS_NODE:'1',NODE_CHANNEL_FD:'3',NODE_CHANNEL_SERIALIZATION_MODE:'json',
+      MIRAI_WORKSPACE_ROOT:'/tmp/activities',LANG:'pt_BR.utf8',PATH:'/usr/bin',
+    })
+    assert.deepEqual(env,{MIRAI_WORKSPACE_ROOT:'/tmp/activities',LANG:'pt_BR.utf8',PATH:'/usr/bin'})
+  }
+})
