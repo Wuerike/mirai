@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { PassThrough } from 'node:stream'
+import { build } from 'esbuild'
+import { command, success } from '@mirai/contracts'
 import { createHash, generateKeyPairSync, sign, verify } from 'node:crypto'
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -648,4 +651,91 @@ test('o descarte após adulteração da assinatura local elimina o instalador da
   assert.equal(await restorePackage(updateCache(profile), source), undefined)
   await assert.rejects(readFile(path), { code:'ENOENT' })
   assert.equal(updateCache(profile).ready, undefined)
+})
+
+async function gatewayFixture(t, overrides = {}) {
+  const bundle = await build({ stdin:{ contents:`
+    export { Gateway } from './apps/desktop/src/gateway.ts'
+    export { LineClient } from './apps/service/src/client.ts'
+  `, resolveDir:process.cwd() }, platform:'node', format:'esm', bundle:true, write:false })
+  const { Gateway, LineClient } = await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
+  const clients = [], requests = []
+  const replies = {
+    'system.info':{ pid:101 }, 'events.read':{ events:[] },
+    'updates.status':{ turns:1, terminals:2, otherClient:false },
+    'updates.reserve':{ pid:101, reservation:'token' },
+    'updates.cancel':{ cancelled:true }, 'updates.commit':{ stopping:true, pid:101 },
+    ...overrides,
+  }
+  const gateway = new Gateway([{ id:'local', connect:async () => {
+    const input = new PassThrough(), output = new PassThrough()
+    const client = new LineClient(input, output)
+    clients.push(client)
+    output.on('data', data => {
+      const request = JSON.parse(data.toString())
+      requests.push({ connection:clients.length, action:request.action, payload:request.payload })
+      input.write(JSON.stringify(success(request, replies[request.action] ?? {}))+'\n')
+    })
+    return client
+  } }])
+  t.after(() => gateway.dispose())
+  return { gateway, clients, requests, info:() => gateway.request(command('system.info', { environmentId:'local' })) }
+}
+
+test('o IPC genérico não encaminha comandos de atualização do serviço', async t => {
+  const { gateway, requests, clients } = await gatewayFixture(t)
+  for (const action of ['updates.status','updates.reserve','updates.cancel','updates.commit']) {
+    const result = await gateway.commandResult(command(action, { environmentId:'local' }, { reservation:'token' }))
+    assert.equal(result.ok, false)
+  }
+  assert.deepEqual(requests, [])
+  assert.equal(clients.length, 0)
+})
+
+test('a preparação fixa o cliente e só o cancelamento restaura os pedidos e as assinaturas', async t => {
+  const { gateway, clients, requests, info } = await gatewayFixture(t)
+  await info()
+  assert.deepEqual(await gateway.updateStatus(), { turns:1, terminals:2, otherClient:false })
+  const reservation = await gateway.reserveUpdate()
+  assert.equal(reservation.pid, 101)
+  const events = []
+  const unsubscribe = gateway.subscribe('local', 0, update => events.push(update))
+  t.after(unsubscribe)
+  await assert.rejects(info())
+  await assert.rejects(gateway.reserveUpdate())
+  assert.deepEqual(events, [])
+  await reservation.cancel()
+  assert.equal((await info()).pid, 101)
+  await t.waitFor(() => assert.equal(events[0]?.connected, true))
+  assert.equal(clients.length, 1)
+  assert.deepEqual(requests.map(item => item.action), ['system.info','updates.status','updates.reserve','updates.cancel','system.info','events.read'])
+  assert.deepEqual(requests[3].payload, { reservation:'token' })
+  await assert.rejects(reservation.commit())
+})
+
+test('a confirmação usa a reserva uma vez e não reconecta ao serviço antigo', async t => {
+  const { gateway, clients, requests, info } = await gatewayFixture(t)
+  await info()
+  const reservation = await gateway.reserveUpdate()
+  await reservation.commit()
+  clients[0].close()
+  await assert.rejects(reservation.commit())
+  await assert.rejects(info())
+  assert.deepEqual(requests.at(-1), { connection:1, action:'updates.commit', payload:{ reservation:'token' } })
+  assert.equal(requests.length, 3)
+  assert.equal(clients.length, 1)
+})
+
+test('perder o socket ou receber outra identidade aborta a preparação', async t => {
+  for (const disconnect of [true, false]) {
+    const { gateway, clients, info } = await gatewayFixture(t, { 'updates.commit':{ stopping:true, pid:102 } })
+    await info()
+    const held = await gateway.reserveUpdate()
+    if (disconnect) clients[0].close()
+    await assert.rejects(held.commit())
+    assert.equal(clients.length, 1)
+    await held.cancel()
+    assert.equal((await info()).pid, 101)
+    if (disconnect) assert.equal(clients.length, 2)
+  }
 })

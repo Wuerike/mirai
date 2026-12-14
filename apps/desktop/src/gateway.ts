@@ -15,6 +15,7 @@ export function assertSender(frame: { url: string } | null, mainFrame: { url: st
 
 export class Gateway {
   private clients = new Map<string, Promise<LineClient>>()
+  private preparing = false
 
   constructor(private environments: Environment[]) {}
   async commandResult(input: unknown): Promise<{ok:true; result:Data} | {ok:false; error:string; issue?:Message}> {
@@ -24,11 +25,13 @@ export class Gateway {
 
   async request(input: unknown): Promise<Data> {
     const req = parseCommand(input)
+    if (req.action.startsWith('updates.')) throw appError('invalidAccess')
     if (req.action === 'desktop.environments' && req.target.environmentId === 'desktop') {
       return { environments: this.environments.map(({ id }) => ({ id })) }
     }
     const env = this.environments.find(item => item.id === req.target.environmentId)
     if (!env) throw appError('environmentUnavailable')
+    if (this.preparing) throw appError('operationInProgress')
     let connecting = this.clients.get(env.id)
     if (!connecting) {
       connecting = env.connect()
@@ -37,11 +40,74 @@ export class Gateway {
     let client: LineClient | undefined
     try {
       client = await connecting
+      if (this.preparing) throw appError('operationInProgress')
       return await client.request(req)
     } catch (error) {
       if ((!client || client.disconnected) && this.clients.get(env.id) === connecting) this.clients.delete(env.id)
       throw error
     }
+  }
+
+  private async updateRequest(client:LineClient, action:string, payload:Data={}) {
+    const timer=setTimeout(()=>client.close(),15_000)
+    try {
+      return await client.request(command(action,{environmentId:'local'},payload))
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  async updateStatus() {
+    const client=await this.clients.get('local')
+    if(!client || this.preparing)throw appError('serviceDisconnected')
+    const {turns,terminals,otherClient}=await this.updateRequest(client,'updates.status')
+    if(typeof turns!=='number' || !Number.isSafeInteger(turns) || turns<0 ||
+      typeof terminals!=='number' || !Number.isSafeInteger(terminals) || terminals<0 ||
+      typeof otherClient!=='boolean')throw appError('invalidResponse')
+    return {turns,terminals,otherClient}
+  }
+
+  async reserveUpdate() {
+    if(this.preparing)throw appError('operationInProgress')
+    this.preparing=true
+    const connection=this.clients.get('local')
+    let client:LineClient|undefined
+    const resume=()=>{
+      if((!client || client.disconnected) && this.clients.get('local')===connection)this.clients.delete('local')
+      this.preparing=false
+    }
+    try {
+      client=await connection
+      if(!client || client.disconnected)throw appError('serviceDisconnected')
+      const owner=client
+      const {reservation,pid}=await this.updateRequest(owner,'updates.reserve')
+      if(typeof reservation!=='string' || !reservation || typeof pid!=='number' || !Number.isSafeInteger(pid) || pid<=1){
+        owner.close()
+        throw appError('invalidResponse')
+      }
+      let state:'held'|'committing'|'closed'='held'
+      return {
+        pid,
+        commit:async()=>{
+          if(state!=='held')throw appError('invalidAccess')
+          state='committing'
+          try {
+            const reply=await this.updateRequest(owner,'updates.commit',{reservation})
+            if(reply.stopping!==true || reply.pid!==pid)throw appError('invalidResponse')
+            state='closed'
+          } catch(error){state='held';throw error}
+        },
+        cancel:async()=>{
+          if(state!=='held')return
+          state='closed'
+          try {
+            const result=await this.updateRequest(owner,'updates.cancel',{reservation})
+            if(result.cancelled!==true)owner.close()
+          } catch {owner.close()}
+          finally {resume()}
+        }
+      }
+    } catch(error){resume();throw error}
   }
 
   subscribe(environmentId: string, after: number, send: (update: StreamUpdate) => void) {
@@ -53,6 +119,10 @@ export class Gateway {
     let connected: boolean | undefined
     const poll = async () => {
       let wait = 350
+      if(this.preparing){
+        if(active)timer=setTimeout(poll,wait)
+        return
+      }
       try {
         const { events: raw } = await this.request(command('events.read', { environmentId }, { after: cursor }))
         if (!Array.isArray(raw)) throw appError('invalidEventPage')
@@ -65,7 +135,7 @@ export class Gateway {
         connected = true
         if (events.length === 256) wait = 0
       } catch (error) {
-        if (active && connected !== false) send({ environmentId, connected: false, events: [], ...errorFields(error) })
+        if (active && !this.preparing && connected !== false) send({ environmentId, connected: false, events: [], ...errorFields(error) })
         connected = false
         wait = 1200
       }
