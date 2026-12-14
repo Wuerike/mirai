@@ -8,6 +8,7 @@ import { desktopEnvironments } from './environments'
 import { assertSender, Gateway, windowOptions } from './gateway'
 import { desktopLocale,menuBindings } from './menu'
 import { pickFolders } from './folders'
+import { registerUpdateIpc } from './updates/ipc'
 import { packagedSource } from './updates/configuration'
 import { desktopUpdates, launchHelper, ProfileInUse } from './updates/desktop'
 
@@ -127,6 +128,7 @@ app.whenReady().then(async () => {
     })
   }
   language=desktopLocale(profile)
+  registerUpdateIpc(ipcMain,verified,updates?.controller)
   ipcMain.handle('mirai:command', (event, request) => { verified(event); return gateway.commandResult(request) })
   ipcMain.handle('mirai:menuKeys',(event,value)=>{verified(event);language.keys(value)})
   ipcMain.handle('mirai:menuFocus',(event,value)=>{verified(event);event.sender.setIgnoreMenuShortcuts(value===true)})

@@ -1982,3 +1982,78 @@ test('um erro de configuração do pacote não pode burlar o controle de concorr
   assert.equal(await readFile(path,'utf8'),'active')
   profileLock(profile,'desktop')()
 })
+
+import { updateApi, registerUpdateIpc } from '../src/updates/ipc.ts'
+
+function updateWindow(controller) {
+  const handlers = new Map()
+  const listeners = new Map()
+  const frame = { url:'file:///ui/index.html' }
+  const sender = { mainFrame:frame, isDestroyed:() => false, send:(channel,state) => ipc.emit(channel,{},state) }
+  const event = { senderFrame:frame, sender }
+  const ipc = new EventEmitter()
+  ipc.invoke = async (channel,...args) => handlers.get(channel)(event,...args)
+  registerUpdateIpc({handle:(name,handler) => handlers.set(name,handler)}, request => {
+    if (request.sender !== sender || request.senderFrame !== frame || request.senderFrame.url !== 'file:///ui/index.html') throw Error('Untrusted')
+    return listeners
+  },controller)
+  return { api:updateApi(ipc),ipc,listeners,event }
+}
+
+test('a ponte de atualização verifica a janela e o frame em todas as operações', async t => {
+  const controller = await controlled(t)
+  const {event,ipc,listeners} = updateWindow(controller)
+  const trusted = {...event}
+  for (const changed of [{sender:{}},{senderFrame:null},{senderFrame:{...event.senderFrame}}]) {
+    Object.assign(event,trusted,changed)
+    for (const [name,...args] of [['snapshot'],['act','check'],['subscribe',crypto.randomUUID()],['unsubscribe',crypto.randomUUID()]]) {
+      await assert.rejects(ipc.invoke('mirai:updates:'+name,...args),/Untrusted/)
+    }
+  }
+  assert.equal(listeners.size,0)
+})
+
+test('a ponte não aceita URLs, caminhos, ações internas nem parâmetros extras', async t => {
+  const controller = await controlled(t)
+  const {api,ipc} = updateWindow(controller)
+  await api.act('check')
+  const {offerId} = (await api.snapshot()).offer
+  for (const args of [['notes','https://example.org/'],['install','/tmp/installer'],['notes',offerId,'https://example.org/'],
+    ['check',offerId],['updates.reserve'],['download',{offerId,path:'/tmp/package'}],['download','0'.repeat(64)],['download']]) {
+    await assert.rejects(ipc.invoke('mirai:updates:act',...args))
+  }
+  assert.deepEqual(controller.calls,metadata)
+  assert.deepEqual(controller.notes,[])
+  assert.deepEqual(controller.installs,[])
+  await api.act('notes',offerId)
+  assert.deepEqual(controller.notes,['https://github.com/Wuerike/mirai/releases/tag/v0.10.0'])
+})
+
+test('o assinante recebe o estado inicial e revisões crescentes até o descarte da janela', async t => {
+  const controller = await controlled(t)
+  const {api,ipc,listeners} = updateWindow(controller)
+  const states = []
+  const stop = api.subscribe(state => states.push(state))
+  await api.act('check')
+  assert.deepEqual(states.map(state => state.checkState),['checking','available'])
+  assert.deepEqual(states[1],await api.snapshot())
+  assert.ok(states[0].revision < states[1].revision)
+  for (const old of states.slice().reverse()) ipc.emit(ipc.eventNames()[0],{},old)
+  assert.equal(states.length,2)
+  assert.equal(listeners.size,1)
+  for (const dispose of listeners.values()) dispose()
+  await api.act('check')
+  assert.equal(states.length,2)
+  stop()
+  assert.equal(listeners.size,0)
+  assert.equal(ipc.eventNames().length,0)
+})
+
+test('sem chave de desenvolvimento a ponte não cria ofertas nem registra assinantes no desktop', async () => {
+  const {api,listeners} = updateWindow()
+  const stop = api.subscribe(() => assert.fail('unexpected offer'))
+  assert.equal(await api.snapshot(),undefined)
+  assert.equal(listeners.size,0)
+  await assert.rejects(api.act('check'))
+  stop()
+})

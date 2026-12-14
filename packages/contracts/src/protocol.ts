@@ -107,6 +107,11 @@ export interface UpdateSnapshot {
 }
 
 export interface DesktopApi {
+  updates?: {
+    snapshot: () => Promise<UpdateSnapshot|undefined>
+    act: (action:UpdateAction,offerId?:string) => Promise<void>
+    subscribe: (receive:(state:UpdateSnapshot) => void) => () => void
+  }
   setMenuBindings?: (bindings:Record<string,string>) => Promise<void>
   ignoreMenuKeys?: (ignore:boolean) => Promise<void>
   menuBindings?: () => Promise<{role:string;label:string;accelerator:string;registered:boolean}[]>
