@@ -30,8 +30,10 @@ function apply(state:TabStrip,edit:Edit):TabStrip {
 }
 
 const pending=new Set<Promise<void>>()
-export async function flushTabs() {
+const failures=new Map<string,unknown>()
+export async function flushTabs(strict=false) {
   while(pending.size)await Promise.all([...pending])
+  if(strict && failures.size)throw failures.values().next().value
 }
 
 export function useTabStrips() {
@@ -49,6 +51,7 @@ export function useTabStrips() {
         const state=await window.mirai!.command(command('tabs.read',target)) as TabStrip
         let next=edit ? apply(state,edit) : state
         if(next!==state) next=await window.mirai!.command(command('tabs.save',target,next)) as TabStrip
+        failures.delete(key)
         if(generations.current.get(key)===generation)setStrips(previous=>({...previous,[key]:next}))
         setError('')
       }
@@ -57,6 +60,7 @@ export function useTabStrips() {
         else throw error
       }
     }).catch(async err=>{
+      if(edit)failures.set(key,err)
       setError(errorText(err))
       if(generations.current.get(key)===generation){
         try {

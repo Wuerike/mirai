@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { PassThrough } from 'node:stream'
+import { runInNewContext } from 'node:vm'
 import { build } from 'esbuild'
 import { command, success } from '@mirai/contracts'
 import { createHash, generateKeyPairSync, sign, verify } from 'node:crypto'
@@ -17,6 +18,7 @@ import { updateCache } from '../src/updates/cache.ts'
 import { downloader, restorePackage, verifyPackage } from '../src/updates/download.ts'
 import { releaseStatus } from '../src/updates/release.ts'
 import { updateController } from '../src/updates/controller.ts'
+import { prepareInstall } from '../src/updates/prepare.ts'
 
 const stable = { tag_name:'v0.10.0', draft:false, prerelease:false }
 
@@ -985,4 +987,178 @@ test('a interface recebe só versão e resultado da tentativa', async t => {
   await act('check')
   assert.deepEqual(snapshot().attempt, { version:'0.10.0', result:'denied' })
   assert.deepEqual(snapshot().actions, ['check','notes','retry'])
+})
+
+function exitFixture(flushes) {
+  const order = []
+  const windows = flushes.map((flush,i) => ({
+    enabled:true, isEnabled(){return this.enabled}, isDestroyed:() => false,
+    setEnabled(on){this.enabled = on},
+    webContents:{
+      getURL:() => 'file:///mirai',
+      executeJavaScript:code => runInNewContext(code, { window:{ miraiFlushEdits:async strict => {
+        assert.ok(windows.every(window => !window.enabled))
+        await flush(strict)
+        order.push('save'+i)
+      } } }),
+    },
+  }))
+  const options = {
+    windows:() => windows, origin:'file:///mirai',
+    reserve:async () => {
+      order.push('reserve')
+      return { pid:215, commit:async () => {order.push('commit')}, cancel:async () => {order.push('cancel')} }
+    },
+    launch:async pid => {
+      order.push('launch '+pid)
+      return { authorize:async () => {order.push('authorize')}, cancel:async () => {order.push('abort')} }
+    },
+    quit:() => {order.push('exit')},
+  }
+  return { options, order, windows }
+}
+
+async function editorRuntime(index) {
+  const result = await build({
+    stdin:{ resolveDir:process.cwd(), contents:`
+      export { Store } from './apps/service/src/storage/database.ts'
+      export { fileDraft } from './apps/service/src/files/drafts.ts'
+      export { workspaceTabs } from './apps/service/src/workspaces/tabs.ts'
+      export { writeDraft } from './apps/ui/src/files/editorDrafts.ts'
+      export { useTabStrips } from './apps/ui/src/tabs/useTabStrips.ts'
+      export const page=window
+    ` },
+    banner:{js:'const window = { index:'+index+' }'},
+    plugins:[{ name:'hooks', setup(builder) {
+      builder.onResolve({filter:/^react$/}, () => ({path:'react',namespace:'hooks'}))
+      builder.onLoad({filter:/.*/,namespace:'hooks'}, () => ({
+        contents:'export const useCallback=fn=>fn,useState=value=>[value,()=>{}],useRef=current=>({current}),useSyncExternalStore=()=>{}'
+      }))
+    } }],
+    platform:'node', format:'esm', bundle:true, write:false,
+  })
+  return import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].contents).toString('base64'))
+}
+
+test('SAFE-06 todas as janelas guardam abas e rascunhos antes de parar sem gravar o arquivo original', async t => {
+  let db
+  t.after(() => db?.close())
+  const dir = await temporaryDirectory(t)
+  const editors = await Promise.all([editorRuntime(1),editorRuntime(2)])
+  const { Store, workspaceTabs, fileDraft } = editors[0]
+  db = new Store(join(dir,'profile.sqlite'), 'local')
+  db.sql.exec('CREATE TABLE workspaces(id TEXT PRIMARY KEY,path TEXT,ready INTEGER)')
+  const files = [], pending = []
+  const barrier = Promise.withResolvers()
+  for (const { page, useTabStrips, writeDraft } of editors) {
+    const target = { environmentId:'local', workspaceId:String(page.index) }
+    const path = 'arquivo-'+page.index+'.txt'
+    db.sql.prepare('INSERT INTO workspaces VALUES(?,?,1)').run(target.workspaceId, dir)
+    await writeFile(join(dir,path), 'original')
+    const file = { kind:'file', target, path }
+    const {revision,base} = await fileDraft(db, command('draft.read', target, { path }))
+    page.mirai = { command:async request => {
+      await barrier.promise
+      return request.action.startsWith('tabs.') ? workspaceTabs(db,request) : fileDraft(db,request)
+    } }
+    pending.push(useTabStrips().update(target,{ open:file }))
+    const version = {revision,base}
+    pending.push(writeDraft(file, 'intermediário', version), writeDraft(file, 'último '+page.index, version))
+    files.push(file)
+  }
+  const { options, order, windows } = exitFixture(editors.map(({page}) => strict => page.miraiFlushEdits(strict)))
+  const reserve = options.reserve
+  options.reserve = async () => {
+    for (const { target, path } of files) {
+      assert.deepEqual(workspaceTabs(db, command('tabs.read',target)).tabs,[{kind:'file',target,path}])
+      const draft = await fileDraft(db, command('draft.read',target,{path}))
+      assert.equal(draft.content,'último '+target.workspaceId)
+      assert.equal(draft.dirty,true)
+      assert.equal(await readFile(join(dir,path),'utf8'),'original')
+    }
+    return reserve()
+  }
+  const finished = prepareInstall(options)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(order, [])
+  barrier.resolve()
+  await Promise.all(pending)
+  assert.equal(await finished, undefined)
+  assert.deepEqual(order.slice(0,2).sort(), ['save0','save1'])
+  assert.deepEqual(order.slice(2), ['reserve','launch 215','commit','authorize','exit'])
+  assert.ok(windows.every(window => !window.enabled))
+})
+
+test('SAFE-07 falha de persistência exibe erro e mantém a janela aberta sem instalar', async t => {
+  for (const failure of ['draft','tabs']) {
+    const { page, useTabStrips, writeDraft } = await editorRuntime(failure === 'draft' ? 3 : 4)
+    const file = { kind:'file', target:{ environmentId:'local', workspaceId:'one' }, path:'arquivo' }
+    page.mirai = { command:async req => {
+      if (req.action === 'tabs.read') return { revision:0, tabs:[], selected:null }
+      throw Error('disk full')
+    } }
+    const { options, order, windows } = exitFixture([async () => {}, async strict => {
+      if (failure === 'draft') void writeDraft(file, 'pendente', { revision:0, base:'original' }).catch(() => {})
+      else void useTabStrips().update(file.target,{ open:file })
+      await page.miraiFlushEdits(strict)
+    }])
+    const { act, snapshot } = await controlled(t, { prepare:() => prepareInstall(options) })
+    await act('check')
+    const { offerId } = snapshot().offer
+    await act('download', offerId)
+    await act('install', offerId)
+    assert.equal(snapshot().prepareError, 'save')
+    assert.equal(snapshot().downloadState, 'ready')
+    assert.equal(snapshot().preparing, false)
+    assert.deepEqual(order, ['save0'])
+    assert.ok(windows.every(window => window.enabled))
+  }
+})
+
+test('reserva recusada ou auxiliar indisponível restaura todas as janelas', async () => {
+  for (const fail of ['reserve','launch']) {
+    const { options, windows, order } = exitFixture([async()=>{},async()=>{}])
+    options[fail] = async () => { throw Error('indisponível') }
+    assert.equal(await prepareInstall(options), fail === 'reserve' ? 'service' : 'helper')
+    assert.deepEqual(order.slice(2),fail === 'reserve' ? [] : ['reserve','cancel'])
+    assert.ok(windows.every(window => window.enabled))
+  }
+})
+
+test('uma parada rejeitada aborta o auxiliar antes de autorizar o instalador', async () => {
+  const { options, windows, order } = exitFixture([async()=>{}])
+  const reserve = options.reserve
+  options.reserve = async () => ({ ...await reserve(), commit:async () => {throw Error('nova atividade')} })
+  assert.equal(await prepareInstall(options), 'service')
+  assert.deepEqual(order, ['save0','reserve','launch 215','abort','cancel'])
+  assert.equal(windows[0].enabled, true)
+})
+
+test('falha da autorização privada após a parada permite reconectar ao serviço', async t => {
+  const { gateway, info, clients } = await gatewayFixture(t)
+  await info()
+  const { options, windows, order } = exitFixture([async()=>{}])
+  options.reserve = () => gateway.reserveUpdate()
+  options.launch = async () => ({ authorize:async () => {throw Error('IPC indisponível')}, cancel:async () => {order.push('abort')} })
+  assert.equal(await prepareInstall(options), 'helper')
+  assert.deepEqual(order, ['save0','abort'])
+  assert.equal(windows[0].enabled, true)
+  assert.equal((await info()).pid, 101)
+  assert.equal(clients.length, 2)
+})
+
+test('janela de origem inesperada ou aberta durante a preparação impede a saída', async () => {
+  const first = exitFixture([async()=>{}])
+  first.windows[0].webContents.getURL = () => 'file:///outra'
+  assert.equal(await prepareInstall(first.options), 'save')
+  assert.deepEqual(first.order, [])
+  const { options, windows, order } = exitFixture([async()=>{}])
+  const launch = options.launch
+  options.launch = pid => {
+    windows.push(...exitFixture([async()=>{}]).windows)
+    return launch(pid)
+  }
+  assert.equal(await prepareInstall(options), 'save')
+  assert.deepEqual(order, ['save0','reserve','launch 215','abort','cancel'])
+  assert.ok(windows.every(window => window.enabled))
 })

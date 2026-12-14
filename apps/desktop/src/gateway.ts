@@ -85,7 +85,7 @@ export class Gateway {
         owner.close()
         throw appError('invalidResponse')
       }
-      let state:'held'|'committing'|'closed'='held'
+      let state:'held'|'committing'|'committed'|'closed'='held'
       return {
         pid,
         commit:async()=>{
@@ -94,10 +94,17 @@ export class Gateway {
           try {
             const reply=await this.updateRequest(owner,'updates.commit',{reservation})
             if(reply.stopping!==true || reply.pid!==pid)throw appError('invalidResponse')
-            state='closed'
+            state='committed'
           } catch(error){state='held';throw error}
         },
         cancel:async()=>{
+          if(state==='committed'){
+            // The helper did not receive authorization. The old socket is stopping.
+            state='closed'
+            owner.close()
+            resume()
+            return
+          }
           if(state!=='held')return
           state='closed'
           try {

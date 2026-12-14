@@ -80,10 +80,10 @@ export async function discardFile(file:FileTab) {
   if(loaded.dirty) await writeDraft(file,loaded.saved,{revision:loaded.revision,base:loaded.base},loaded.saved)
 }
 
-declare global {interface Window { miraiFlushEdits?:()=>Promise<void> }}
+declare global {interface Window { miraiFlushEdits?:(strict?:boolean)=>Promise<void> }}
 // Absent when node tests import the tab strip.
-if(typeof window!=='undefined') window.miraiFlushEdits=async()=>{
-  await flushTabs()
+if(typeof window!=='undefined') window.miraiFlushEdits=async strict=>{
+  await flushTabs(strict)
   while(queues.size) await Promise.allSettled([...queues.values()])
   if(unsent.size) {
     for(const pending of [...unsent.values()])await writeDraft(pending.file,pending.text,pending)
