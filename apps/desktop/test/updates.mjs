@@ -1324,3 +1324,118 @@ test('registro local com versão, ID ou etapa malformados não confirma a abertu
     assert.deepEqual(await readFile(path),payload)
   }
 })
+
+import { spawn } from 'node:child_process'
+import { profileLock, runHelper } from '../src/updates/helper.ts'
+
+async function supervisor(t) {
+  const state = await attempted(t,'interrupted')
+  const { attempts, id, pkg, source, profile } = state
+  const session = { id, profile, executable:join(profile,'Mirai'), desktopPid:100, servicePid:101,
+    offerId:pkg.offer.offerId, version:pkg.offer.version }
+  const applied = [], openings = []
+  const options = {
+    session, source, alive:() => false,
+    authorize:async () => { attempts.shutdown(id); return id },
+    install:async selected => { applied.push(selected); return 'success' },
+    reopen:async request => { openings.push(request) },
+  }
+  return { ...state, options, applied, openings }
+}
+
+test('SAFE-08 a substituição aguarda a saída comprovada do serviço e do desktop', async t => {
+  for (const first of ['servicePid','desktopPid']) {
+    const { options, applied, openings, attempts, pkg, id, profile } = await supervisor(t)
+    const children = {}
+    for (const name of ['servicePid','desktopPid']) {
+      const child = spawn(process.execPath,['-e','process.stdin.resume()'],{stdio:['pipe','ignore','ignore']})
+      t.after(() => { if (child.exitCode === null) child.kill() })
+      await once(child,'spawn')
+      options.session[name] = child.pid
+      children[name] = child
+    }
+    const run = runHelper({ ...options, alive:undefined })
+    const last = first === 'servicePid' ? 'desktopPid' : 'servicePid'
+    children[first].stdin.end()
+    await once(children[first],'exit')
+    await new Promise(resolve => setTimeout(resolve,180))
+    assert.equal(attempts.pending().step,'shutdown')
+    assert.deepEqual(applied,[])
+    assert.deepEqual(openings,[])
+    children[last].stdin.end()
+    await run
+    assert.deepEqual(applied,[pkg])
+    assert.deepEqual(openings,[{ id, profile, executable:options.session.executable }])
+    assert.equal(attempts.pending().result,'success')
+  }
+})
+
+test('perder o canal privado ou receber liberação de outra tentativa não instala nem reabre', async t => {
+  for (const authorize of [async () => 'outro',async () => undefined,async () => { throw Error('disconnect') }]) {
+    const { options, attempts, id, applied, openings } = await supervisor(t)
+    attempts.shutdown(id)
+    await runHelper({ ...options, authorize })
+    assert.deepEqual(applied,[])
+    assert.deepEqual(openings,[])
+    assert.equal(attempts.pending().result,'interrupted')
+  }
+})
+
+test('um segundo auxiliar não altera arquivos em uso, repete a instalação nem deixa travas órfãs', async t => {
+  const { options, profile, cache, applied, pkg, openings } = await supervisor(t)
+  const grant = Promise.withResolvers()
+  const first = runHelper({ ...options, authorize:async () => { await grant.promise; return options.authorize() } })
+  const partial = cache.partialPath()
+  await writeFile(partial,'active')
+  assert.throws(() => profileLock(profile,'helper'))
+  await assert.rejects(runHelper(options))
+  assert.equal(await readFile(partial,'utf8'),'active')
+  grant.resolve()
+  await first
+  await assert.rejects(runHelper({ ...options, authorize:async () => options.session.id }))
+  assert.deepEqual(applied,[pkg])
+  assert.equal(openings.length,1)
+  profileLock(profile,'helper')()
+})
+
+test('o auxiliar detecta adulteração depois da autorização e volta sem executar o arquivo', async t => {
+  for (const change of ['bytes','signature','identity']) {
+    const { options, attempts, path, cache, applied, openings } = await supervisor(t)
+    const authorize = async () => {
+      const id = await options.authorize()
+      if (change === 'bytes') await writeFile(path, Buffer.alloc(payload.length))
+      if (change === 'signature') await writeFile(join(cache.directory,'ready.json'),
+        JSON.stringify({ ...cache.ready, signed:{ ...cache.ready.signed, signature:'invalid' } }))
+      if (change === 'identity') cache.saveAttempt({ ...cache.attempt, to:'0.11.0' })
+      return id
+    }
+    await runHelper({ ...options, authorize })
+    assert.deepEqual(applied,[])
+    assert.equal(openings.length,1)
+    assert.equal(attempts.pending().result,'failed')
+    if (change !== 'identity') await assert.rejects(readFile(path),{ code:'ENOENT' })
+  }
+})
+
+test('RECOVER-01 recusa ou falha após saída tenta reabrir a instalação utilizável uma vez', async t => {
+  for (const result of ['denied','failed','restart-required','exception']) {
+    const { options, attempts, id, profile, openings } = await supervisor(t)
+    await runHelper({ ...options, install:async () => {
+      if (result === 'exception') throw Error('failure')
+      return result
+    } })
+    assert.deepEqual(openings,[{ id, profile, executable:options.session.executable }])
+    assert.equal(attempts.pending().step,'reopen')
+    assert.equal(attempts.pending().result,result === 'exception' ? 'failed' : result)
+  }
+})
+
+test('um PID vivo no prazo final impede qualquer mudança da instalação', async t => {
+  const { options, attempts, applied, openings } = await supervisor(t)
+  const now = Date.now()
+  await runHelper({ ...options, alive:pid => pid === options.session.servicePid,
+    now:(() => { let elapsed = 0; return () => { elapsed += 60_000; return now + elapsed } })() })
+  assert.deepEqual(applied,[])
+  assert.deepEqual(openings,[])
+  assert.equal(attempts.pending().result,'timeout')
+})
