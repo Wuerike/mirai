@@ -5,13 +5,27 @@ import { packager } from '@electron/packager'
 import { execFileSync } from 'node:child_process'
 import { packageTarget } from './targets.ts'
 import { verifyPackage } from './verify.mjs'
+import { macSigning, updateConfiguration } from './update-config.mjs'
 
 const { platform, arch } = process
 const target=packageTarget(platform,arch)
 const root=resolve('.'),manifest=JSON.parse(await readFile('package.json')),lock=JSON.parse(await readFile('package-lock.json'))
+const update=updateConfiguration(manifest.version,platform)
 const temp=await mkdtemp(join(tmpdir(),'mirai-package-'))
 const app=join(temp,'app'),service=join(temp,'service'),modules=join(service,'node_modules'),runtimes=join(temp,'runtimes')
 const nodeVersion='24.21.0'
+
+async function prepareMacUpdate({buildPath}) {
+  const contents=join(buildPath,'Mirai.app','Contents')
+  const daemons=join(contents,'Library','LaunchDaemons')
+  const recipes=join(root,'apps/desktop/packaging/installers')
+  const plist='dev.mirai.desktop.update.plist'
+  await mkdir(daemons,{recursive:true})
+  await cp(join(recipes,plist),join(daemons,plist))
+  const target=(arch==='arm64'?'arm64':'x86_64')+'-apple-macosx13.0'
+  execFileSync('/usr/bin/xcrun',['swiftc','-O','-target',target,join(recipes,'MiraiUpdate.swift'),
+    '-o',join(contents,'MacOS','MiraiUpdate')])
+}
 
 async function extract(spec,destination,expectedIntegrity) {
   // npm handles registry policy, caching and verification of the downloaded tarball.
@@ -36,6 +50,7 @@ try {
   await mkdir(app)
   await writeFile(join(app,'package.json'),JSON.stringify({name:'mirai',productName:'Mirai',author:'Mirai',version:manifest.version,main:'desktop/main.cjs'}))
   await cp('dist/desktop',join(app,'desktop'),{recursive:true})
+  await writeFile(join(app,'desktop/update.json'),JSON.stringify(update))
   await cp('dist/ui',join(app,'ui'),{recursive:true})
   await mkdir(service)
   await cp('dist/service/main.cjs',join(service,'main.cjs'))
@@ -55,8 +70,13 @@ try {
   const [product]=await packager({dir:app,out:join(root,'dist','packages'),name:'Mirai',platform,arch,
     electronVersion:manifest.devDependencies.electron,appVersion:manifest.version,appBundleId:'dev.mirai.desktop',
     ...(platform==='linux' ? {} : {icon:join(root,'apps/desktop/packaging/icons/mirai')}),
-    ...(platform==='darwin' ? {osxSign:{identity:'-',identityValidation:false}} : {}),
+    ...(platform==='darwin' ? {
+      afterCopyExtraResources:[prepareMacUpdate],
+      osxSign:{identity:macSigning().application,identityValidation:!!update.teamID,continueOnError:false,
+        optionsForFile:file=>file.endsWith('/MacOS/MiraiUpdate')
+          ? {entitlements:[],additionalArguments:['--identifier','MiraiUpdate']} : {}},
+    } : {}),
     overwrite:true,asar:false,prune:false,extraResource:[service,runtimes]})
-  await verifyPackage(product,platform,arch,manifest.version,nodeVersion)
+  await verifyPackage(product,platform,arch,manifest.version,nodeVersion,update)
   console.log('Distribuição:',product)
 } finally {await rm(temp,{recursive:true,force:true})}

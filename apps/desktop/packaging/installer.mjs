@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { macSigning } from './update-config.mjs'
 
 const { platform, arch } = process
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'))
@@ -17,7 +18,9 @@ if (platform === 'win32' && arch === 'x64') {
     join(recipes, 'windows.iss'),
   ])
 } else if (platform === 'darwin' && ['arm64','x64'].includes(arch)) {
+  const { installer } = macSigning()
   run('productbuild', ['--component', join(product, 'Mirai.app'), '/Applications',
+    ...(installer ? ['--sign',installer] : []),
     '--version', version, join(output, `Mirai-${version}-macos-${arch}.pkg`)])
 } else if (platform === 'linux' && arch === 'x64') {
   run('sh', [join(recipes, 'linux.sh'), product, output, version])

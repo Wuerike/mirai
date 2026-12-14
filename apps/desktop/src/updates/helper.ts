@@ -15,7 +15,7 @@ type Supervisor = {
   source:UpdateSource
   authorize:() => Promise<string|undefined>
   install:(pkg:VerifiedPackage) => Promise<InstallResult>
-  reopen:(request:Reopen, signal:AbortSignal) => Promise<void>
+  reopen:(request:Reopen, signal:AbortSignal, handoff:() => void) => Promise<void>
   recover?:() => Promise<void>
   alive?:(pid:number) => boolean
   now?:() => number
@@ -26,7 +26,7 @@ export function profileLock(profile:string, role:'desktop'|'helper') {
   const lock = new DatabaseSync(join(profile,`update-${role}.sqlite`))
   try {
     lock.exec('BEGIN EXCLUSIVE')
-    return () => lock.close()
+    return () => { if (lock.isOpen) lock.close() }
   } catch (error) {
     lock.close()
     throw error
@@ -81,7 +81,7 @@ export async function runHelper(options:Supervisor) {
     const stop = (source.clock ?? systemClock).after(() => controller.abort(),60_000)
     const timeout = new Promise<never>((_,reject) => controller.signal.addEventListener('abort',() => reject(Error('Timeout'))))
     try {
-      await Promise.race([options.reopen({ id, profile, executable },controller.signal),timeout])
+      await Promise.race([options.reopen({ id, profile, executable },controller.signal,release),timeout])
     } catch {
       if (current.pending()?.id === id) current.fail(id,controller.signal.aborted ? 'timeout' : 'failed')
       await options.recover?.()

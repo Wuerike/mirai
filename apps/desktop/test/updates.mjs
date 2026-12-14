@@ -1687,3 +1687,85 @@ test('a autorização temporária do Mac restringe o daemon ao binário do bundl
     assert.match(execFileSync('/usr/bin/plutil',['-lint',files+'dev.mirai.desktop.update.plist'],{encoding:'utf8'}),/OK/)
   }
 })
+
+import { updateConfiguration, macSigning } from '../packaging/update-config.mjs'
+import { verifyUpdateBundle } from '../packaging/verify.mjs'
+import { packagedSource, reopenOptions } from '../src/updates/configuration.ts'
+import { nodeBuildOptions, buildLinuxUpdate } from '../../../scripts/build-node.mjs'
+
+const publicPEM = keys.publicKey.export({ format:'pem',type:'spki' })
+const productionConfig = () => updateConfiguration('0.9.0','linux',{ MIRAI_UPDATE_PUBLIC_KEY:publicPEM })
+const rehearsal = () => updateConfiguration('0.9.0','linux',{ MIRAI_UPDATE_TEST_PUBLIC_KEY:publicPEM })
+const localUpdate = { MIRAI_UPDATE_TEST_ORIGIN:'http://127.0.0.1:3214', MIRAI_UPDATE_TEST_PORT:'9223' }
+
+test('somente chave pública Ed25519 entra no pacote e a produção rejeita insumos de ensaio', () => {
+  const prod = productionConfig(), local = updateConfiguration('0.9.0','linux',{})
+  assert.equal(prod.mode,'production')
+  assert.equal(prod.publicKey,publicPEM)
+  assert.equal(local.mode,'test')
+  assert.notEqual(local.publicKey,publicPEM)
+  assert.notEqual(local.publicKey,updateConfiguration('0.9.0','linux',{}).publicKey)
+  assert.equal(rehearsal().mode,'test')
+  for (const value of [{ MIRAI_UPDATE_TEST_PUBLIC_KEY:publicPEM },localUpdate,
+    { MIRAI_UPDATE_PUBLIC_KEY:keys.privateKey.export({ format:'pem',type:'pkcs8' }) },
+    { MIRAI_UPDATE_PUBLIC_KEY:'bad' },{ MIRAI_UPDATE_PUBLIC_KEY:'' },
+    { MIRAI_UPDATE_PUBLIC_KEY:generateKeyPairSync('x25519').publicKey.export({format:'pem',type:'spki'}) }]) {
+    assert.throws(() => updateConfiguration('0.9.0','linux',{ MIRAI_UPDATE_PUBLIC_KEY:publicPEM,...value }))
+  }
+})
+
+test('apenas o ensaio aceita origem loopback e repassa porta numérica sem exportar variáveis de teste', async () => {
+  const urls = []
+  const capture = async url => { urls.push(url); return new Response('{}') }
+  const testSource = packagedSource(rehearsal(),installed,localUpdate,capture)
+  const prod = packagedSource(productionConfig(),installed,localUpdate,capture)
+  await check(testSource)
+  await check(prod)
+  assert.deepEqual(urls,['http://127.0.0.1:3214/repos/Wuerike/mirai/releases/latest',latest])
+  for (const origin of ['http://localhost:3214','https://127.0.0.1:1234','http://127.0.0.1:123/a','http://127.0.0.1:3214@other']) {
+    assert.throws(() => packagedSource(rehearsal(),installed,{ MIRAI_UPDATE_TEST_ORIGIN:origin }))
+  }
+  assert.throws(() => packagedSource(rehearsal(),updated,localUpdate))
+  const env = { ...localUpdate,MIRAI_UPDATE_TEST_PUBLIC_KEY:publicPEM,HOME:'home' }
+  assert.deepEqual(reopenOptions(rehearsal(),env),{ args:['--remote-debugging-port=9223'],env:{HOME:'home'} })
+  assert.deepEqual(reopenOptions(productionConfig(),env),{ args:[],env:{HOME:'home'} })
+  for (const port of ['80','65536','1345 foo','1e4']) {
+    assert.throws(() => reopenOptions(rehearsal(),{ ...env,MIRAI_UPDATE_TEST_PORT:port }))
+  }
+})
+
+test('a distribuição inclui o supervisor e o código fixo do polkit, recusando chave trocada e ausência de cada entrada', async t => {
+  const desktop = await temporaryDirectory(t)
+  const config = productionConfig()
+  const helper = join(desktop,'helper.cjs'), linux = join(desktop,'linux-update.cjs')
+  await build({ ...nodeBuildOptions, entryPoints:[nodeBuildOptions.entryPoints['desktop/helper']],
+    outdir:undefined, outfile:helper,sourcemap:false })
+  await buildLinuxUpdate(linux)
+  await writeFile(join(desktop,'update.json'),JSON.stringify(config))
+  await verifyUpdateBundle(desktop,'linux',config)
+  assert.match(await readFile(linux,'utf8'),/^#!\/opt\/mirai\/resources\/runtimes\/linux-x64\/bin\/node\n/)
+  const child = spawn(process.execPath,[helper],{stdio:'ignore'})
+  assert.equal((await once(child,'exit'))[0],1)
+  await assert.rejects(verifyUpdateBundle(desktop,'linux',rehearsal()))
+  await assert.rejects(verifyUpdateBundle(desktop,'linux',updateConfiguration('0.9.0','linux',{})))
+  for (const file of [helper,linux,join(desktop,'update.json')]) {
+    const bytes = await readFile(file)
+    await rm(file)
+    await assert.rejects(verifyUpdateBundle(desktop,'linux',config))
+    await writeFile(file,bytes)
+  }
+})
+
+test('a distribuição do Mac exige identidades de aplicativo e instalador da mesma equipe', () => {
+  const env = {
+    MIRAI_MAC_APPLICATION_IDENTITY:'Developer ID Application: Mirai (AB12345678)',
+    MIRAI_MAC_INSTALLER_IDENTITY:'Developer ID Installer: Mirai (AB12345678)',
+    MIRAI_UPDATE_PUBLIC_KEY:publicPEM,
+  }
+  assert.equal(updateConfiguration('0.9.0','darwin',env).teamID,'AB12345678')
+  assert.equal(macSigning(env).installer,env.MIRAI_MAC_INSTALLER_IDENTITY)
+  for (const identity of [undefined,'-',env.MIRAI_MAC_APPLICATION_IDENTITY,'Developer ID Installer: Other (XY12345678)']) {
+    assert.throws(() => updateConfiguration('0.9.0','darwin',{ ...env,MIRAI_MAC_INSTALLER_IDENTITY:identity }))
+  }
+  assert.throws(() => updateConfiguration('0.9.0','darwin',{ MIRAI_UPDATE_PUBLIC_KEY:publicPEM }))
+})

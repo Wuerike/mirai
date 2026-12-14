@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { access,open,readdir,readFile } from 'node:fs/promises'
+import { access,lstat,open,readdir,readFile } from 'node:fs/promises'
+import { createPublicKey } from 'node:crypto'
+import { keyId } from '../src/updates/manifest.ts'
 import { join } from 'node:path'
 import { packageTarget } from './targets.ts'
 
@@ -32,7 +34,19 @@ async function binary(path,platform,arch) {
   } finally {await file.close()}
 }
 
-export async function verifyPackage(product,platform,arch,version,nodeVersion) {
+export async function verifyUpdateBundle(desktop,platform,expected) {
+  const config = JSON.parse(await readFile(join(desktop,'update.json'),'utf8'))
+  assert.deepEqual(config,expected,'Configuração de atualização diferente da esperada')
+  assert.equal(keyId(createPublicKey(config.publicKey)),config.keyId)
+  const entries = ['helper.cjs']
+  if (platform === 'linux') entries.push('linux-update.cjs')
+  for (const file of entries) {
+    const info = await lstat(join(desktop,file))
+    assert.ok(info.isFile() && info.size > 0,file)
+  }
+}
+
+export async function verifyPackage(product,platform,arch,version,nodeVersion,config) {
   const contents=platform==='darwin'?join(product,'Mirai.app','Contents'):product
   const resources=join(contents,platform==='darwin'?'Resources':'resources')
   const executable=platform==='darwin'?join(contents,'MacOS','Mirai'):join(product,platform==='win32'?'Mirai.exe':'Mirai')
@@ -40,6 +54,12 @@ export async function verifyPackage(product,platform,arch,version,nodeVersion) {
   await binary(executable,platform,arch)
   for(const file of ['package.json','desktop/main.cjs','desktop/preload.cjs','ui/index.html','ui/mirai.svg','ui/mirai.png']) await access(join(resources,'app',file))
   assert.equal(JSON.parse(await readFile(join(resources,'app','package.json'))).version,version)
+  await verifyUpdateBundle(join(resources,'app','desktop'),platform,config)
+  if (platform === 'darwin') {
+    await binary(join(contents,'MacOS','MiraiUpdate'),platform,arch)
+    await access(join(contents,'Library','LaunchDaemons','dev.mirai.desktop.update.plist'))
+    execFileSync('/usr/bin/codesign',['--verify','--strict',join(product,'Mirai.app')])
+  }
   await access(join(service,'main.cjs'))
   const t=packageTarget(platform,arch)
   const node=join(resources,'runtimes',t.id,'bin',t.binary)
