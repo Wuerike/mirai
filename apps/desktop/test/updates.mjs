@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createHash, generateKeyPairSync, sign } from 'node:crypto'
+import { createHash, generateKeyPairSync, sign, verify } from 'node:crypto'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { signDistribution, verifyDistribution } from '../packaging/manifest.mjs'
 import { readOffer } from '../src/updates/manifest.ts'
 import { releaseStatus } from '../src/updates/release.ts'
 
@@ -87,4 +91,55 @@ test('a identidade da oferta inclui o destino e os bytes assinados', () => {
   assert.equal(ids.size, 4)
   const reordered = signedRelease({ packages:packages.toReversed() })
   assert.equal(ids.has(readOffer(reordered, keys.publicKey, installed).offerId), false)
+})
+
+async function temporaryDirectory(t) {
+  const directory = await mkdtemp(join(tmpdir(), 'mirai-update-'))
+  t.after(() => rm(directory, { recursive:true, force:true }))
+  return directory
+}
+
+async function distribution(t) {
+  const directory = await temporaryDirectory(t)
+  for (const item of packages) await writeFile(join(directory, item.file), item.file)
+  return { directory, tag:stable.tag_name, verifyOnly:true, signing:{ mode:'test', ...keys } }
+}
+
+test('RELEASE-01 o manifesto assinado vincula tag, arquivo, sistema, arquitetura, tamanho e SHA-256 dos quatro pacotes', async t => {
+  const options = await distribution(t)
+  await signDistribution(options)
+  const bytes = await readFile(join(options.directory, 'mirai-update.json'))
+  const signature = await readFile(join(options.directory, 'mirai-update.sig'))
+  assert.equal(verify(null, bytes, keys.publicKey, signature), true)
+  const result = JSON.parse(bytes)
+  const byName = (a, b) => a.file.localeCompare(b.file)
+  assert.deepEqual({ ...result, packages:result.packages.toSorted(byName) },
+    { schema:1, tag:'v0.10.0', keyId, packages:packages.toSorted(byName) })
+  assert.deepEqual(await verifyDistribution(options), result)
+})
+
+test('RELEASE-02 assinatura inválida ou artefato ausente impede publicação', async t => {
+  const options = await distribution(t)
+  const file = join(options.directory, packages[0].file)
+  await signDistribution(options)
+  await writeFile(join(options.directory, 'mirai-update.sig'), Buffer.alloc(64))
+  await assert.rejects(verifyDistribution(options))
+  await signDistribution(options)
+  await writeFile(file, 'x'.repeat(packages[0].size))
+  await assert.rejects(verifyDistribution(options))
+  await rm(file)
+  await assert.rejects(verifyDistribution(options))
+  await assert.rejects(signDistribution(options))
+})
+
+test('a assinatura recusa tag inválida, instalador extra, chave trocada e ambiente divergente', async t => {
+  const options = await distribution(t)
+  const other = generateKeyPairSync('ed25519')
+  await assert.rejects(signDistribution({ ...options, tag:'v0.10.0-rc1' }))
+  await assert.rejects(signDistribution({ ...options, signing:{ ...options.signing, privateKey:other.privateKey } }))
+  await assert.rejects(signDistribution({ ...options, verifyOnly:false }))
+  await assert.rejects(signDistribution({ ...options, signing:{ ...options.signing, mode:'production' } }))
+  await writeFile(join(options.directory, 'Mirai-0.9.0-windows-x64.exe'), 'stale')
+  await assert.rejects(signDistribution(options))
+  await assert.rejects(readFile(join(options.directory, 'mirai-update.json')), { code:'ENOENT' })
 })
