@@ -30,6 +30,7 @@ export function setPolicy(store:Store,req:Command) {
 
 export class CleanupScheduler {
   private clients=0
+  private suspended=false
   private timer?:ReturnType<typeof setTimeout>
   constructor(private store:Store) {managers.set(store,this);this.refresh()}
 
@@ -41,8 +42,13 @@ export class CleanupScheduler {
   }
   refresh() {
     clearTimeout(this.timer)
+    if(this.suspended)return
     this.timer=setTimeout(()=>this.check(),0)
     this.timer.unref()
+  }
+  suspend(value:boolean) {
+    this.suspended=value
+    this.refresh()
   }
   private check() {
     if (!this.store.sql.isOpen || managers.get(this.store)!==this) return

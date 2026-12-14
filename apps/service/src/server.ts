@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { mkdir, rename, writeFile, chmod } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { DatabaseSync } from 'node:sqlite'
-import { command, failure, parseCommand, PROTOCOL_VERSION, success } from '@mirai/contracts'
+import { command, failure, parseCommand, PROTOCOL_VERSION, success, type Command } from '@mirai/contracts'
 import { discover } from './client'
 import { chatsFor, dispatch, subscriptionsFor } from './commands'
 import { Store } from './storage/database'
@@ -23,11 +23,60 @@ import { recoverPreparations } from './worktrees/prepare'
 import { closeTerminals, releaseTerminalReaders } from './environment/terminal'
 import { prepareWorkspaceRoot, workspaceRoot } from './workspaces/folder'
 import { recoverWorkspaces } from './workspaces/create'
+import { updateBlockers } from './updates'
 
+function updateGate(store:Store,sockets:Set<Socket>,scheduler:CleanupScheduler,busy:()=>boolean) {
+  let held:{socket:Socket;id:string;expires:number;timer:NodeJS.Timeout}|undefined
+  let committed=false
+  const release=(owner:Socket)=>{
+    if(!held || held.socket!==owner || committed)return
+    clearTimeout(held.timer)
+    held=undefined
+    scheduler.suspend(false)
+  }
+  function status(){
+    return {...updateBlockers(store),otherClient:sockets.size>1}
+  }
+  function ensureIdle(){
+    const {turns,terminals,otherClient}=status()
+    if(turns || terminals || otherClient || busy())throw appError('operationInProgress')
+  }
+  async function request(socket:Socket,req:Command) {
+    store.checkTarget(req)
+    if(committed)throw appError('serviceDisconnected')
+    if(req.action==='updates.status')return status()
+    if(req.action==='updates.reserve' && !held){
+      ensureIdle()
+      const id=randomUUID()
+      held={socket,id,expires:Date.now()+60_000,timer:setTimeout(()=>release(socket),60_000)}
+      held.timer.unref()
+      scheduler.suspend(true)
+      return {reservation:id,pid:process.pid}
+    }
+    if(req.action==='updates.cancel' || req.action==='updates.commit'){
+      if(!held || held.socket!==socket || held.id!==req.payload.reservation)throw appError('invalidAccess')
+      if(req.action==='updates.cancel'){
+        release(socket)
+        return {cancelled:true}
+      }
+      try {
+        if(Date.now()>=held.expires)throw appError('invalidAccess')
+        ensureIdle()
+        committed=true
+        clearTimeout(held.timer)
+        return {stopping:true,pid:process.pid}
+      } catch(error) {release(socket);throw error}
+    }
+    if(held)throw appError('operationInProgress')
+    return dispatch(store,req,socket)
+  }
+  return {request,release}
+}
 
-function serveClient(socket: Socket, store: Store, token: string, scheduler:CleanupScheduler, requests:Set<Promise<void>>) {
+function serveClient(socket: Socket, store: Store, token: string, scheduler:CleanupScheduler, requests:Set<Promise<void>>,
+  gate:ReturnType<typeof updateGate>,close:()=>Promise<void>) {
   let detach:(()=>void)|undefined
-  socket.once('close',()=>{releaseFiles(store,socket);releaseTerminalReaders(store,socket);detach?.()})
+  socket.once('close',()=>{gate.release(socket);releaseFiles(store,socket);releaseTerminalReaders(store,socket);detach?.()})
   let authenticated = false
   socket.on('error', () => socket.destroy())
   const lines = createInterface({ input: socket })
@@ -42,11 +91,15 @@ function serveClient(socket: Socket, store: Store, token: string, scheduler:Clea
       }
       const request = parseCommand(message)
       detach ??= scheduler.attach()
-      const job=dispatch(store, request, socket).then(data => success(request, data), error => {
+      const job=gate.request(socket,request).then(data => success(request, data), error => {
         const {error:message,issue} = errorFields(error)
         return failure(request,message,issue)
       })
-        .then(reply => { if (!socket.destroyed) socket.write(JSON.stringify(reply) + '\n') })
+        .then(reply => {
+          const stop=reply.ok && request.action==='updates.commit'
+          if(!socket.destroyed)socket.write(JSON.stringify(reply)+'\n',()=>{if(stop)void close()})
+          else if(stop)void close()
+        })
         .catch(()=>{socket.destroy()})
       requests.add(job)
       void job.then(()=>requests.delete(job))
@@ -90,10 +143,13 @@ export async function serve(environmentId: string, dataDir: string,providers?:Pr
     const scheduler=new CleanupScheduler(store)
     const sockets=new Set<Socket>()
     const requests=new Set<Promise<void>>()
+    let recovering=true
+    void recovery.then(()=>{recovering=false},()=>{})
+    const gate=updateGate(store,sockets,scheduler,()=>recovering || requests.size>0)
     const server=createServer(socket=>{
       sockets.add(socket)
       socket.once('close',()=>sockets.delete(socket))
-      serveClient(socket,store,token,scheduler,requests)
+      serveClient(socket,store,token,scheduler,requests,gate,close)
     })
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject)

@@ -100,6 +100,97 @@ test('atualização aguarda a saída real dos terminais de duas atividades',asyn
   assert.equal((await call('terminal.read',scope,{id:a.id})).exitCode,0)
 })
 
+async function updateService(t:TestContext) {
+  const dir=mkdtempSync(join(tmpdir(),'mirai-update-service-'))
+  const old=process.env.MIRAI_WORKSPACE_ROOT
+  process.env.MIRAI_WORKSPACE_ROOT=join(dir,'workspaces')
+  const stop=await serve(env.environmentId,dir)
+  assert.ok(stop)
+  t.after(async()=>{
+    await stop()
+    if(old===undefined)delete process.env.MIRAI_WORKSPACE_ROOT;else process.env.MIRAI_WORKSPACE_ROOT=old
+    await rm(dir,{recursive:true,force:true,maxRetries:8,retryDelay:100})
+  })
+  async function connect(){
+    const socket=await discover(dir)
+    assert.ok(socket)
+    const client=new LineClient(socket,socket)
+    const call=(action:string,payload:Data={},target:Target=env)=>client.request(command(action,target,payload))
+    return {client,call}
+  }
+  return {dir,connect,...await connect()}
+}
+
+test('SAFE-05 segundo cliente, nova tarefa ou parada recusada impedem o instalador',async t=>{
+  const {call,connect}=await updateService(t)
+  const scope=(await call('workspace.create',{title:'Atividade',selection:[]})).target as Target
+  const other=await connect()
+  await other.call('system.info')
+  assert.deepEqual(await call('updates.status'),{turns:0,terminals:0,otherClient:true})
+  await assert.rejects(call('updates.reserve'))
+  other.client.close()
+  await t.waitFor(async()=>assert.equal((await call('updates.status')).otherClient,false))
+  const {id}=await call('terminal.create',{},scope)
+  assert.deepEqual(await call('updates.status'),{turns:0,terminals:1,otherClient:false})
+  await assert.rejects(call('updates.reserve'))
+  await call('terminal.close',{id},scope)
+  await t.waitFor(async()=>assert.equal((await call('updates.status')).terminals,0))
+  const {reservation}=await call('updates.reserve')
+  const late=await connect()
+  await late.call('updates.status')
+  await assert.rejects(late.call('updates.commit',{reservation}))
+  await assert.rejects(late.call('updates.cancel',{reservation}))
+  await assert.rejects(call('updates.commit',{reservation}))
+  assert.equal((await call('system.info')).pid,process.pid)
+})
+
+test('reserva impede alterações e apenas o token correto libera a admissão',async t=>{
+  const {call}=await updateService(t)
+  await assert.rejects(call('updates.reserve',{},{environmentId:'alien'}))
+  const {reservation,pid}=await call('updates.reserve')
+  assert.equal(pid,process.pid)
+  assert.match(String(reservation),/^[0-9a-f-]{36}$/)
+  await assert.rejects(call('updates.reserve'))
+  await assert.rejects(call('updates.cancel',{reservation:'outro'}))
+  await assert.rejects(call('updates.commit',{reservation:'outro'}))
+  await assert.rejects(call('workspace.create',{title:'Bloqueada',selection:[]}))
+  assert.deepEqual(await call('updates.cancel',{reservation}),{cancelled:true})
+  await assert.rejects(call('updates.commit',{reservation}))
+  const created=await call('workspace.create',{title:'Liberada',selection:[]})
+  assert.ok((created.target as Target).workspaceId)
+})
+
+test('expiração libera o serviço e impede a confirmação tardia',async t=>{
+  const {call}=await updateService(t)
+  t.mock.timers.enable({apis:['setTimeout','Date'],now:Date.now()})
+  const {reservation}=await call('updates.reserve')
+  t.mock.timers.tick(60_001)
+  await assert.rejects(call('updates.commit',{reservation}))
+  assert.equal((await call('system.info')).pid,process.pid)
+  assert.notEqual((await call('updates.reserve')).reservation,reservation)
+})
+
+test('perda do socket cancela a reserva e outra conexão precisa de uma nova',async t=>{
+  const {client,call,connect}=await updateService(t)
+  const {reservation}=await call('updates.reserve')
+  client.close()
+  const next=await connect()
+  await t.waitFor(async()=>assert.equal((await next.call('updates.status')).otherClient,false))
+  await assert.rejects(next.call('updates.commit',{reservation}))
+  assert.notEqual((await next.call('updates.reserve')).reservation,reservation)
+})
+
+test('confirmar encerra o serviço local e mantém o banco legível',async t=>{
+  const {dir,client,call}=await updateService(t)
+  const {reservation}=await call('updates.reserve')
+  assert.deepEqual(await call('updates.commit',{reservation}),{stopping:true,pid:process.pid})
+  await t.waitFor(()=>assert.equal(client.disconnected,true))
+  assert.equal(await discover(dir),undefined)
+  const db=new Store(join(dir,'mirai.sqlite'),env.environmentId)
+  try {assert.equal(db.sql.prepare('PRAGMA integrity_check').get()?.integrity_check,'ok')}
+  finally {db.close()}
+})
+
 test('atividade começa com a Sessão 1 aberta, sem conectar o agente',async t=>{
   const {store,chats,call,scope,open,first,creation,create,path}=await fixture(t,{offline:true,accessMode:'read-only'})
   assert.deepEqual(Object.keys(scope).sort(),['environmentId','workspaceId'])
