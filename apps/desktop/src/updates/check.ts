@@ -137,7 +137,7 @@ export async function check({ installed, publicKey, previous = {}, transport = f
       values.push(data.toString('base64'))
     }
     const { draft, prerelease, tag_name } = release
-    const assets = release.assets.map(({ name, size, digest }) => ({ name, size, digest }))
+    const assets = release.assets.map(({ name, size, digest }) => digest === undefined ? { name, size } : { name, size, digest })
     const signed = { release:{ draft, prerelease, tag_name, assets }, manifest:values[0], signature:values[1] }
     const offer = readOffer(signed, publicKey, installed)
     if (!offer) return unavailable

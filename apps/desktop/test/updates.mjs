@@ -16,6 +16,7 @@ import { schedule } from '../src/updates/schedule.ts'
 import { updateCache } from '../src/updates/cache.ts'
 import { downloader, restorePackage, verifyPackage } from '../src/updates/download.ts'
 import { releaseStatus } from '../src/updates/release.ts'
+import { updateController } from '../src/updates/controller.ts'
 
 const stable = { tag_name:'v0.10.0', draft:false, prerelease:false }
 
@@ -738,4 +739,250 @@ test('perder o socket ou receber outra identidade aborta a preparação', async 
     assert.equal((await info()).pid, 101)
     if (disconnect) assert.equal(clients.length, 2)
   }
+})
+
+function nextRelease() {
+  const tag = 'v0.11.0'
+  const installers = packages.map(item => {
+    const file = item.file.replace('0.10.0', '0.11.0')
+    return { ...item, file, size:file.length, sha256:sha256(file) }
+  })
+  const signed = signedRelease({ tag, packages:installers })
+  signed.release.tag_name = tag
+  signed.release.assets.splice(0, 4, ...installers.map(({file,size}) => ({ name:file, size })))
+  return signed
+}
+
+async function controlled(t, options = {}) {
+  const clock = fakeClock()
+  const profile = options.profile ?? await temporaryDirectory(t)
+  const cache = updateCache(profile, clock)
+  const calls = [], installs = [], notes = []
+  const remote = { signed:signedRelease(), package:() => new Response(payload) }
+  const work = { turns:0, terminals:0, otherClient:false }
+  const controller = updateController({
+    installed, publicKey:keys.publicKey, cache, packaged:true, clock,
+    transport:async url => {
+      calls.push(url)
+      const { signed } = remote
+      if (url === latest) return Response.json(signed.release)
+      if (url.endsWith('/mirai-update.json')) return new Response(Buffer.from(signed.manifest, 'base64'))
+      if (url.endsWith('/mirai-update.sig')) return new Response(Buffer.from(signed.signature, 'base64'))
+      if (url.endsWith('.deb')) return remote.package()
+      throw Error('URL inesperada')
+    },
+    status:async () => ({ ...work }),
+    prepare:async pkg => { installs.push(pkg) },
+    openNotes:async url => { notes.push(url) },
+    ...options,
+  })
+  t.after(controller.dispose)
+  return { ...controller, calls, cache, clock, work, remote, notes, installs, profile }
+}
+
+test('o controlador compartilha a consulta inicial, preserva o calendário e expõe só dados visuais', async t => {
+  const { act, snapshot, clock, calls } = await controlled(t)
+  assert.equal(snapshot().checkState, 'checking')
+  await Promise.all([act('check'), act('check')])
+  assert.deepEqual(calls, metadata)
+  const state = snapshot()
+  assert.deepEqual(state.offer, { offerId:readOffer(signedRelease(), keys.publicKey, installed).offerId,
+    platform:'linux', arch:'x64', size:payload.length, version:'0.10.0' })
+  assert.equal(state.installed, '0.9.0')
+  assert.equal(state.checkState, 'available')
+  assert.deepEqual(state.actions, ['check','notes','defer','download'])
+  assert.doesNotMatch(JSON.stringify(state), /signed|manifest|sha256|\.deb|signature|path|publicKey|https:/)
+  clock.tick(hour)
+  await act('check')
+  clock.tick(5 * hour)
+  await t.waitFor(() => assert.equal(calls.length, 9))
+  assert.deepEqual(calls, [...metadata, ...metadata, ...metadata])
+})
+
+test('adiar mantém as ações em Configurações, vence em 24 h e não oculta a próxima tag', async t => {
+  const { act, snapshot, remote, clock, subscribe, notes } = await controlled(t)
+  await act('check')
+  const { offerId } = snapshot().offer
+  await act('defer', offerId)
+  assert.equal(snapshot().deferred, true)
+  assert.ok(snapshot().actions.includes('download'))
+  await act('notes', offerId)
+  assert.deepEqual(notes, ['https://github.com/Wuerike/mirai/releases/tag/v0.10.0'])
+  const events = []
+  const off = subscribe(state => events.push(state))
+  clock.tick(24 * hour)
+  assert.equal(events.at(-1).deferred, false)
+  await act('check')
+  await act('defer', offerId)
+  remote.signed = nextRelease()
+  await act('check')
+  assert.equal(snapshot().offer.version, '0.11.0')
+  assert.equal(snapshot().deferred, false)
+  assert.ok(events.every((event,i) => !i || event.revision > events[i-1].revision))
+  off()
+  const count = events.length
+  await act('check')
+  assert.equal(events.length, count)
+})
+
+test('ações fora de ordem, sem identidade ou da versão anterior não iniciam transferências', async t => {
+  const { act, snapshot, calls, installs, notes } = await controlled(t)
+  await act('check')
+  const { offerId } = snapshot().offer
+  for (const action of ['install','cancel','retry','/tmp/instalador','open','disable']) {
+    await assert.rejects(act(action, offerId))
+  }
+  for (const action of ['download','defer','notes']) {
+    await assert.rejects(act(action))
+    await assert.rejects(act(action, 'stale'))
+  }
+  assert.deepEqual(calls, metadata)
+  assert.deepEqual(installs, [])
+  assert.deepEqual(notes, [])
+  assert.equal(snapshot().deferred, false)
+})
+
+test('o controlador agrupa progresso rápido e preserva uma única transferência durante a consulta', async t => {
+  const { act, snapshot, calls, remote, subscribe, installs } = await controlled(t)
+  await act('check')
+  const { offerId } = snapshot().offer
+  const events = []
+  subscribe(state => events.push(state))
+  const stream = Promise.withResolvers()
+  remote.package = () => new Response(new ReadableStream({ start(c) { stream.resolve(c) } }))
+  const first = act('download', offerId), second = act('download', offerId)
+  const writer = await stream.promise
+  writer.enqueue(payload.subarray(0, 2))
+  await t.waitFor(() => assert.equal(snapshot().received, 2))
+  remote.signed = nextRelease()
+  await act('check')
+  assert.equal(snapshot().offer.offerId, offerId)
+  for (let i = 2; i < payload.length; i++) writer.enqueue(payload.subarray(i, i+1))
+  writer.close()
+  await Promise.all([first,second])
+  assert.equal(calls.filter(url => url.endsWith('.deb')).length, 1)
+  assert.ok(events.filter(state => state.downloadState === 'downloading').length <= 5)
+  assert.ok(events.some(state => state.downloadState === 'verifying' && state.received === payload.length))
+  assert.equal(snapshot().downloadState, 'ready')
+  assert.equal(snapshot().offer.offerId, offerId)
+  assert.deepEqual(installs, [])
+  assert.doesNotMatch(JSON.stringify(events), /\.deb|\.part|signature|sha256|https:/)
+})
+
+test('cancelar restaura a oferta e outra tentativa descarta o erro de transferência', async t => {
+  const { act, snapshot, cache, remote } = await controlled(t)
+  await act('check')
+  const { offerId } = snapshot().offer
+  remote.package = interruptedStream
+  const first = act('download', offerId)
+  await t.waitFor(() => assert.equal(snapshot().received, 5))
+  await act('cancel', offerId)
+  await first
+  assert.equal(snapshot().downloadState, 'idle')
+  assert.equal(snapshot().received, 0)
+  assert.ok(snapshot().actions.includes('download'))
+  assert.equal((await readdir(cache.directory)).some(name => name.endsWith('.part')), false)
+  remote.package = () => new Response('corrompido')
+  await act('download', offerId)
+  assert.equal(snapshot().failure, 'integrity')
+  assert.ok(snapshot().actions.includes('retry'))
+  remote.package = () => new Response(payload)
+  await act('retry', offerId)
+  assert.equal(snapshot().downloadState, 'ready')
+  assert.equal(snapshot().failure, undefined)
+})
+
+test('SAFE-02 o pacote verificado bloqueado sobrevive à reabertura para a mesma oferta', async t => {
+  const app = await controlled(t)
+  app.work.turns = 1
+  await app.act('check')
+  const { offerId } = app.snapshot().offer
+  await app.act('download', offerId)
+  assert.equal(app.snapshot().blockers.turns, 1)
+  assert.ok(!app.snapshot().actions.includes('install'))
+  await assert.rejects(app.act('install', offerId))
+  app.dispose()
+  const reopened = await controlled(t, { profile:app.profile })
+  reopened.work.terminals = 2
+  await reopened.act('check')
+  assert.equal(reopened.snapshot().downloadState, 'ready')
+  assert.equal(reopened.snapshot().offer.offerId, offerId)
+  assert.equal(reopened.snapshot().blockers.terminals, 2)
+  assert.ok(!reopened.snapshot().actions.includes('install'))
+  reopened.work.terminals = 0
+  reopened.clock.tick(1000)
+  await t.waitFor(() => assert.ok(reopened.snapshot().actions.includes('install')))
+  assert.deepEqual(reopened.calls, metadata)
+  assert.deepEqual([...app.installs, ...reopened.installs], [])
+  assert.deepEqual(await readFile(app.cache.packagePath(readOffer(signedRelease(), keys.publicKey, installed))), payload)
+})
+
+test('a falta de serviço preserva os detalhes e bloqueia só a instalação', async t => {
+  const { act, snapshot } = await controlled(t, { status:async () => { throw Error('offline') } })
+  await act('check')
+  const { offerId } = snapshot().offer
+  await act('download', offerId)
+  assert.equal(snapshot().blockers.unknown, true)
+  assert.equal(snapshot().downloadState, 'ready')
+  assert.ok(snapshot().actions.includes('notes'))
+  assert.ok(snapshot().actions.includes('check'))
+  await assert.rejects(act('install', offerId))
+})
+
+test('APPLY-01 repetição e nova oferta não trocam nem duplicam a instalação confirmada', async t => {
+  const gate = Promise.withResolvers(), preparations = []
+  const { act, snapshot, remote, cache } = await controlled(t, {
+    prepare:async pkg => { preparations.push(pkg); await gate.promise },
+  })
+  await act('check')
+  const { offerId } = snapshot().offer
+  await act('download', offerId)
+  const before = readOffer(remote.signed, keys.publicKey, installed)
+  const first = act('install', offerId), second = act('install', offerId)
+  await t.waitFor(() => assert.equal(preparations.length, 1))
+  remote.signed = nextRelease()
+  await act('check')
+  assert.equal(snapshot().preparing, true)
+  assert.equal(snapshot().offer.offerId, offerId)
+  assert.ok(!snapshot().actions.includes('install'))
+  gate.resolve()
+  await Promise.all([first,second])
+  assert.deepEqual(preparations, [{ path:cache.packagePath(before), offer:before, signed:signedRelease() }])
+})
+
+test('a troca do pacote pronto antes da confirmação impede preparar a saída', async t => {
+  const { act, snapshot, cache, installs } = await controlled(t)
+  await act('check')
+  const { offerId } = snapshot().offer
+  await act('download', offerId)
+  await writeFile(cache.packagePath(readOffer(signedRelease(), keys.publicKey, installed)), Buffer.alloc(payload.length))
+  await act('install', offerId)
+  assert.equal(snapshot().failure, 'integrity')
+  assert.deepEqual(installs, [])
+  assert.equal(cache.ready, undefined)
+})
+
+
+test('uma resposta de impedimentos antiga não reabilita a instalação', async t => {
+  const previous = Promise.withResolvers()
+  let polls = 0
+  const { act, snapshot, refreshBlockers } = await controlled(t, {
+    status:async () => ++polls === 2 ? previous.promise : { turns:2, terminals:1, otherClient:false, project:'private' },
+  })
+  await act('check')
+  await act('download', snapshot().offer.offerId)
+  const pending = refreshBlockers()
+  await refreshBlockers()
+  previous.resolve({ turns:0, terminals:0, otherClient:false })
+  await pending
+  assert.deepEqual(snapshot().blockers, { turns:2, terminals:1, otherClient:false, unknown:false })
+  assert.ok(!snapshot().actions.includes('install'))
+})
+
+test('a interface recebe só versão e resultado da tentativa', async t => {
+  const attempt = { version:'0.10.0', result:'denied', path:'/tmp/private', token:'secret', pid:122 }
+  const { snapshot, act } = await controlled(t, { attempt })
+  await act('check')
+  assert.deepEqual(snapshot().attempt, { version:'0.10.0', result:'denied' })
+  assert.deepEqual(snapshot().actions, ['check','notes','retry'])
 })

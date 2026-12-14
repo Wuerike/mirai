@@ -83,6 +83,29 @@ export function parseEvent(input: unknown): Event {
 }
 
 export type StreamUpdate = { environmentId: string; connected: boolean; events: Event[]; error?: string; issue?: Message }
+
+export type UpdateAction = 'check'|'notes'|'defer'|'download'|'cancel'|'install'|'retry'
+export type UpdateOutcome = {
+  version:string
+  result:'success'|'failed'|'denied'|'interrupted'|'mismatch'|'unavailable'|'restart-required'|'timeout'
+}
+export interface UpdateSnapshot {
+  revision:number
+  installed:string
+  checkState:'idle'|'checking'|'available'|'current'|'unavailable'|'error'
+  retryAt?:number
+  offer?:{offerId:string;platform:string;arch:string;size:number;version:string}
+  deferred:boolean
+  downloadState:'idle'|'downloading'|'verifying'|'ready'|'failed'
+  received:number
+  failure?:'integrity'|'network'|'timeout'|'disk'|'space'
+  blockers:{turns:number;terminals:number;otherClient:boolean;unknown:boolean}
+  preparing:boolean
+  prepareError?:'save'|'service'|'helper'
+  attempt?:UpdateOutcome
+  actions:UpdateAction[]
+}
+
 export interface DesktopApi {
   setMenuBindings?: (bindings:Record<string,string>) => Promise<void>
   ignoreMenuKeys?: (ignore:boolean) => Promise<void>
