@@ -1549,3 +1549,85 @@ test('o instalador do Windows recusa caminho relativo, outro destino ou arquivo 
   assert.equal(await installWindows(windowsApp,pkg,source,run),'failed')
   assert.deepEqual(calls,[])
 })
+
+import { installLinux, applyDeb } from '../packaging/installers/linux-update.mjs'
+
+async function debFixture(t) {
+  const { pkg,source } = await targetPackage(t,'linux')
+  const calls = [], directory = await temporaryDirectory(t)
+  const context = {
+    uid:'1001', directory, source,
+    account:uid => `ana:x:${uid}:1001::/home/ana:/bin/bash`,
+    apt:async (tool,args,env) => {
+      const path = args.at(-1)
+      calls.push({ tool,args,env,bytes:await readFile(path,'utf8'),mode:(await stat(path)).mode & 0o777 })
+    },
+  }
+  return { pkg, context, calls }
+}
+
+test('polkit recebe só o comando fixo e o APT usa a cópia privada na conta autorizada', async t => {
+  const { pkg, context, calls } = await debFixture(t)
+  const grants = []
+  const result = await installLinux(pkg,async (file,args,data) => {
+    grants.push({ file,args })
+    await applyDeb(context,data)
+    return 0
+  })
+  assert.equal(result,'success')
+  assert.deepEqual(grants,[{file:'/usr/bin/pkexec',args:['--disable-internal-agent','/opt/mirai/resources/app/desktop/linux-update.cjs']}])
+  assert.equal(calls.length,1)
+  const [{ tool,args,env,bytes,mode }] = calls
+  assert.equal(tool,'/usr/bin/apt-get')
+  assert.equal(env.MIRAI_SERVICE_USER,'ana')
+  assert.equal(env.MIRAI_WORKSPACE_ROOT,undefined)
+  assert.equal(env.SUDO_USER,undefined)
+  assert.deepEqual(args.slice(0,-1),['--assume-yes','--no-remove','install'])
+  assert.equal(args.at(-1).startsWith(context.directory),true)
+  assert.match(args.at(-1),/\.deb$/)
+  assert.equal(bytes,pkg.offer.file)
+  if (process.platform !== 'win32') assert.equal(mode,0o600)
+  assert.deepEqual(await readdir(context.directory),[])
+})
+
+test('recusar a autorização polkit ou falhar o comando não inicia uma segunda instalação', async t => {
+  const { pkg } = await debFixture(t)
+  for (const [code,result] of [[126,'denied'],[127,'denied'],[1,'failed']]) {
+    const commands = []
+    assert.equal(await installLinux(pkg,async tool => { commands.push(tool); return code }),result)
+    assert.deepEqual(commands,['/usr/bin/pkexec'])
+  }
+})
+
+test('o auxiliar do DEB rejeita UID inválido, root e conta divergente do polkit', async t => {
+  const { pkg, context, calls } = await debFixture(t)
+  for (const change of [{uid:'0'},{uid:undefined},{uid:'-1'},{uid:'1001;other'},
+    {account:() => 'ana:x:1000:1000::/home/ana:/bin/bash'},{account:() => 'root:x:1001:0::/root:/bin/sh'}]) {
+    await assert.rejects(installLinux(pkg,async (_,__,data) => applyDeb({ ...context,...change },data)))
+  }
+  assert.deepEqual(calls,[])
+})
+
+test('a área protegida rejeita DEB alterado, versão antiga ou assinatura inválida e apaga o arquivo', async t => {
+  for (const change of ['signature','current','large','short','hash']) {
+    const { pkg, context, calls } = await debFixture(t)
+    if (change === 'signature') pkg.signed.signature = 'bad'
+    if (change === 'current') context.source.installed.version = '0.10.0'
+    if (change === 'large') await writeFile(pkg.path,`${pkg.offer.file}x`)
+    if (change === 'short') await writeFile(pkg.path,'')
+    if (change === 'hash') await writeFile(pkg.path,Buffer.alloc(pkg.offer.size))
+    await assert.rejects(installLinux(pkg,async (_,__,data) => applyDeb(context,data)))
+    assert.deepEqual(calls,[])
+    assert.deepEqual(await readdir(context.directory),[])
+  }
+})
+
+test('o DEB instala o auxiliar restrito e o agente polkit, mantendo o postinst na conta selecionada', async () => {
+  const recipe = await readFile('apps/desktop/packaging/installers/linux.sh','utf8')
+  assert.match(recipe,/^Depends: .*pkexec/m)
+  assert.match(recipe,/755 .*desktop\/linux-update\.cjs/)
+  assert.match(recipe,/--root-owner-group/)
+  const postinst = await readFile('apps/desktop/packaging/installers/postinst','utf8')
+  assert.match(postinst,/account=.*MIRAI_SERVICE_USER/)
+  assert.match(postinst,/exec runuser -u "\$account"/)
+})
