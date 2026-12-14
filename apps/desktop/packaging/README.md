@@ -13,3 +13,44 @@ O ícone do aplicativo usa o Giro em Maré. O build do Windows incorpora o ICO n
 Instale Git e o VS Code no ambiente em que pretende usá-los e autentique os agentes desejados. O pacote inclui Node, PTY, DuckDB e os componentes nativos dos SDKs de Claude e Copilot. O serviço aceita os caminhos absolutos `MIRAI_CLAUDE_PATH` e `MIRAI_VSCODE_PATH` para instalações personalizadas.
 
 O empacotador confere formato e arquitetura dos binários e executa o serviço, os SDKs, um terminal e uma consulta DuckDB. O workflow de distribuição instala cada artefato no sistema correspondente e abre o desktop com um perfil temporário para verificar a conexão ao serviço. Em uma execução manual, marque `verify_only` para obter os quatro artefatos e os resultados dos testes sem publicar a versão. Para repetir essa última prova localmente, use `npm run test:installed -- "<caminho do executável>"`.
+
+## Atualizações integradas
+
+A primeira versão com o atualizador exige a instalação inicial descrita no [README](../../../README.md). O serviço e o desktop vêm do mesmo pacote. O Mirai instalado verifica a última versão estável na abertura e a cada seis horas. O aviso no rodapé oferece as notas e o tamanho antes de baixar. Para instalar, termine os turnos, encerre os terminais de todas as atividades e confirme **Instalar e reiniciar**. A reabertura usa a conta e o perfil originais. Em **Configurações → Atualizações**, confira o resultado ou tente novamente. Se o Mirai não voltar, siga o diálogo de recuperação e use o instalador da tag indicada.
+
+### Chaves e ambientes
+
+- Use Ed25519. A variável do repositório `MIRAI_UPDATE_PUBLIC_KEY` contém a chave pública PEM em SPKI. O segredo `MIRAI_UPDATE_PRIVATE_KEY` contém a chave privada PEM em PKCS#8. Apenas a etapa de assinatura da publicação lê a chave privada. Mantenha a chave pública estável. Antes de substituí-la, distribua o suporte à sucessora em uma versão assinada com a chave anterior.
+- Sem chave configurada, o build local cria uma chave pública efêmera e marca o pacote como ensaio. Para controlar a origem durante um ensaio, gere A com `MIRAI_UPDATE_TEST_PUBLIC_KEY`. Só A com modo de ensaio aceita `MIRAI_UPDATE_TEST_ORIGIN` no endereço de loopback e a porta CDP de reabertura. Uma distribuição de produção recusa insumos de ensaio.
+- Em `verify_only`, B também recebe chave de ensaio. A matriz usa chaves efêmeras, confere os pacotes e o manifesto e termina sem publicar. Nenhum artefato de ensaio deve ser distribuído aos usuários.
+- Em produção, B já contém a chave pública definitiva durante o ensaio. A recebe uma chave efêmera cujo par assina os quatro arquivos de B para a transição. A chave de A só vale para confirmar aquela instalação. A publicação confere novamente os mesmos bytes de B e a chave que o desktop reaberto carregou. Só então assina e verifica `mirai-update.json` e `mirai-update.sig` e os entrega junto com os instaladores e `SHA256SUMS`.
+
+### Máquinas descartáveis
+
+Execute o [workflow de distribuição](../../../.github/workflows/release.yml) em máquinas de teste sem instalação pessoal e com uma sessão de usuário. A transição troca o aplicativo instalado no sistema. O perfil temporário isola os dados do ensaio. Ele não isola os binários.
+
+| Destino | Preparação |
+| --- | --- |
+| Windows x64 | Windows 2025 com Inno Setup 6. Instale A na pasta padrão da conta. Não eleve o instalador e mantenha a mesma sessão para testar B. |
+| Ubuntu 24.04 x64 | APT, polkit, Xvfb e usuário comum. Passe `MIRAI_SERVICE_USER` ao instalar A. O workflow cria uma regra de polkit temporária limitada à conta de teste e ao auxiliar de root em `/opt/mirai/resources/app/desktop/linux-update.cjs`. Primeiro nega e depois concede a autorização. Remove a regra ao sair. Em uma sessão gráfica manual, use o agente de autenticação do sistema. |
+| macOS arm64 e x64 | macOS 13 ou superior com Xcode e Swift. Use runners descartáveis da equipe com os rótulos `self-hosted`, `macOS`, `ARM64` ou `X64` e `mirai-disposable`. Mantenha uma sessão gráfica com acesso aos certificados na chaveira e permissão para instalar A com `sudo -n installer`. Use máquinas limpas sem aprovação prévia do daemon. |
+
+No Mac, configure as variáveis `MIRAI_MAC_APPLICATION_IDENTITY` e `MIRAI_MAC_INSTALLER_IDENTITY` com os nomes completos dos certificados Developer ID Application e Developer ID Installer, incluindo o mesmo identificador da equipe entre parênteses. A assinatura ad hoc de desenvolvimento não habilita a instalação integrada. Na primeira passagem, cancele o pedido de autorização. Na segunda, autorize o Mirai em **Ajustes do Sistema → Geral → Itens de Início** e clique em **Continuar**. Esse consentimento exige uma pessoa na sessão gráfica. O Mirai não recebe senhas. Descarte os runners e revogue seu registro após a execução.
+
+### Reproduzir a matriz localmente
+
+1. Em quatro máquinas descartáveis na mesma revisão, gere B com `npm ci` e `npm run installer`. Reúna os quatro arquivos em `dist/installers` de cada máquina. Mantenha os originais inalterados.
+2. Prepare um segundo checkout limpo da mesma revisão em `rehearsal` e execute `npm ci` nele. Na raiz principal, rode `node apps/desktop/packaging/release.mjs trial`. Isso grava a assinatura de ensaio de B em `dist/update-evidence/test/<plataforma>-<arquitetura>` e atribui a A uma versão anterior apenas no checkout de ensaio.
+3. No checkout de ensaio, defina `MIRAI_UPDATE_TEST_PUBLIC_KEY` com o conteúdo de `public.pem` do diretório anterior. Remova `MIRAI_UPDATE_PUBLIC_KEY` do ambiente de A. Gere A com `npm run installer`, copie o instalador para `dist/update-evidence/from` da raiz principal e instale A na pasta padrão da máquina descartável. Copie apenas `mirai-update.json` e `mirai-update.sig` do diretório de ensaio para junto dos arquivos de B.
+4. Execute o comando abaixo no checkout principal, substituindo o caminho de A. No Linux e no Mac execute primeiro com `--deny` e recuse a autorização do sistema. Repita sem a opção e autorize a instalação. No Windows faça apenas a segunda execução.
+
+```sh
+node apps/desktop/packaging/update-smoke.mjs --disposable \
+  --from dist/update-evidence/from/<instalador-de-A> \
+  --to dist/installers --revision "$(git rev-parse HEAD)" \
+  --out dist/update-evidence/results
+```
+
+A automação dirige os controles do desktop instalado e espera até 20 minutos pela transição. O produto conserva os limites de 15 segundos para consultar, 60 segundos sem progresso no download e 60 segundos para confirmar a reabertura. A prova usa dados sintéticos de atividade, mensagem, abas e rascunho em um perfil descartável. Ela confere os processos, a conta, o serviço, o perfil e os dados preservados. O histórico registra somente as etapas da atualização.
+
+Reúna os diretórios `from`, `results` e `test` dos quatro destinos em `dist/update-evidence`. Na mesma revisão, mantenha B em `dist/installers`, execute `npm run build:node` e `node --test apps/desktop/test/update-native.mjs`. As variáveis `MIRAI_UPDATE_EVIDENCE` e `MIRAI_UPDATE_INSTALLERS` permitem indicar outras pastas. O verificador exige os quatro destinos, os pacotes e assinaturas correspondentes, os resultados de recusa nos sistemas que pedem elevação e o retorno dos dados. Uma matriz incompleta bloqueia a publicação.

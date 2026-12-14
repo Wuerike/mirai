@@ -56,3 +56,11 @@ You can also download the installer directly from [GitHub Releases](https://gith
 Intel Mac installers are available starting with v0.2.0.
 
 Each installer includes the service runtime, the native terminal and DuckDB. After installation, open **Mirai** from the Start menu on Windows, Applications on macOS, or your application menu on Linux. For local builds, see the [distribution guide](apps/desktop/packaging/README.md).
+
+## Updates
+
+Install the first release with the built-in updater using the instructions above. Older releases cannot detect it. Once installed, Mirai checks GitHub for stable releases on startup and every six hours. Use **Settings → Updates** to check manually or see the result of an installation.
+
+Select **New version** in the footer to read the release notes or download the package. **Remind me tomorrow** hides the notice for that version for 24 hours. You can still download it from Settings. Mirai verifies the publisher’s signature and the package before offering **Install and restart**.
+
+Wait for running agent turns to finish and close live terminals in all activities. Mirai keeps the verified download until you confirm. It saves your tabs and file drafts and reopens after installation. On macOS 13 or later and on Linux, the system may ask for permission. If the installation fails, try again in Settings or download the matching installer from [GitHub Releases](https://github.com/Wuerike/mirai/releases).

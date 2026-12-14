@@ -31,7 +31,7 @@ jobs:
           VERIFY_ONLY: ${{ inputs.verify_only }}
         run: |
           tag="v$(node -p 'require("./package.json").version')"
-          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           if [[ "$VERIFY_ONLY" != "true" && "$GITHUB_REF" != "refs/heads/main" && "$GITHUB_REF" != "refs/tags/$tag" ]]; then
             echo "Escolha main ou a tag $tag." >&2
             exit 1
@@ -47,12 +47,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: ubuntu-24.04, asset: linux-x64.deb }
-          - { runner: windows-2025, asset: windows-x64.exe }
-          - { runner: macos-15, asset: macos-arm64.pkg }
-          - { runner: macos-15-intel, asset: macos-x64.pkg }
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+          - { runner: '"ubuntu-24.04"', id: linux-x64, asset: linux-x64.deb }
+          - { runner: '"windows-2025"', id: win32-x64, asset: windows-x64.exe }
+          - { runner: '["self-hosted","macOS","ARM64","mirai-disposable"]', id: darwin-arm64, asset: macos-arm64.pkg }
+          - { runner: '["self-hosted","macOS","X64","mirai-disposable"]', id: darwin-x64, asset: macos-x64.pkg }
+    runs-on: ${{ fromJSON(matrix.runner) }}
+    timeout-minutes: 45
+    env:
+      MIRAI_MAC_APPLICATION_IDENTITY: ${{ vars.MIRAI_MAC_APPLICATION_IDENTITY }}
+      MIRAI_MAC_INSTALLER_IDENTITY: ${{ vars.MIRAI_MAC_INSTALLER_IDENTITY }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -68,57 +71,190 @@ jobs:
             exit $LASTEXITCODE
           }
       - run: npm ci
-      - run: npm run installer
-      - name: Testar instalação Linux
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo env MIRAI_SERVICE_USER="$USER" apt-get install -y ./dist/installers/*.deb
-          xvfb-run -a npm run test:installed -- /opt/mirai/Mirai
-      - name: Testar instalação Windows
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $setup = Get-Item dist/installers/*-windows-x64.exe
-          $install = Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru -Wait
-          if ($install.ExitCode) { exit $install.ExitCode }
-          npm run test:installed -- "$env:LOCALAPPDATA/Programs/Mirai/Mirai.exe"
-          exit $LASTEXITCODE
-      - name: Testar instalação macOS
-        if: runner.os == 'macOS'
-        run: |
-          sudo installer -pkg dist/installers/*.pkg -target /
-          npm run test:installed -- /Applications/Mirai.app/Contents/MacOS/Mirai
+      - name: Empacotar B com chave efêmera
+        if: inputs.verify_only
+        run: npm run installer
+      - name: Empacotar B com a chave pública de produção
+        if: ${{ !inputs.verify_only }}
+        env:
+          MIRAI_UPDATE_PUBLIC_KEY: ${{ vars.MIRAI_UPDATE_PUBLIC_KEY }}
+        run: npm run installer
       - uses: actions/upload-artifact@v6
         with:
-          name: mirai-${{ matrix.asset }}
+          name: mirai-b-${{ matrix.id }}
           path: dist/installers/Mirai-*-${{ matrix.asset }}
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
 
+  transition:
+    needs: [version, installer]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: '"ubuntu-24.04"', id: linux-x64, asset: linux-x64.deb }
+          - { runner: '"windows-2025"', id: win32-x64, asset: windows-x64.exe }
+          - { runner: '["self-hosted","macOS","ARM64","mirai-disposable"]', id: darwin-arm64, asset: macos-arm64.pkg }
+          - { runner: '["self-hosted","macOS","X64","mirai-disposable"]', id: darwin-x64, asset: macos-x64.pkg }
+    runs-on: ${{ fromJSON(matrix.runner) }}
+    timeout-minutes: 90
+    env:
+      MIRAI_MAC_APPLICATION_IDENTITY: ${{ vars.MIRAI_MAC_APPLICATION_IDENTITY }}
+      MIRAI_MAC_INSTALLER_IDENTITY: ${{ vars.MIRAI_MAC_INSTALLER_IDENTITY }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          path: rehearsal
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.21.0
+          cache: npm
+      - name: Preparar Inno Setup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe") -and !(Get-Command ISCC.exe -ErrorAction SilentlyContinue)) {
+            choco install innosetup --version=6.7.4 --yes --no-progress
+            exit $LASTEXITCODE
+          }
+      - run: npm ci
+      - run: npm ci
+        working-directory: rehearsal
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: mirai-b-*
+          path: dist/installers
+          merge-multiple: true
+      - name: Assinar os quatro pacotes de B para o ensaio e construir A
+        shell: bash
+        env:
+          TARGET: ${{ matrix.id }}
+          ASSET: ${{ matrix.asset }}
+        run: |
+          node apps/desktop/packaging/release.mjs trial
+          testdir="dist/update-evidence/test/$TARGET"
+          cp "$testdir"/mirai-update.{json,sig} dist/installers/
+          export MIRAI_UPDATE_TEST_PUBLIC_KEY="$(cat "$testdir/public.pem")"
+          (cd rehearsal && npm run installer)
+          mkdir -p dist/update-evidence/from
+          cp rehearsal/dist/installers/Mirai-*-"$ASSET" dist/update-evidence/from/
+      - name: Testar recusa e atualização via polkit e APT
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo env MIRAI_SERVICE_USER="$USER" apt-get install -y ./dist/update-evidence/from/*.deb
+          [[ "$USER" =~ ^[a-zA-Z0-9_-]+$ ]]
+          rule="/etc/polkit-1/rules.d/00-mirai-${GITHUB_RUN_ID}.rules"
+          trap 'sudo rm -f "$rule"' EXIT
+          for decision in NO YES; do
+            echo "polkit.addRule(function(action, subject) {
+              if (action.id === 'org.freedesktop.policykit.exec' &&
+                  action.lookup('program') === '/opt/mirai/resources/app/desktop/linux-update.cjs' &&
+                  subject.user === '$USER') return polkit.Result.$decision
+            })" | sudo tee "$rule" >/dev/null
+            sleep 2
+            flags=()
+            if [[ "$decision" == NO ]]; then flags+=(--deny); fi
+            xvfb-run -a node apps/desktop/packaging/update-smoke.mjs --disposable "${flags[@]}" \
+              --from dist/update-evidence/from/*.deb --to dist/installers \
+              --revision "$GITHUB_SHA" --out dist/update-evidence/results
+          done
+          xvfb-run -a npm run test:installed -- /opt/mirai/Mirai
+      - name: Testar a atualização do Windows na conta atual
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-Item dist/update-evidence/from/*.exe
+          $install = Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru -Wait
+          if ($install.ExitCode) { exit $install.ExitCode }
+          node apps/desktop/packaging/update-smoke.mjs --disposable --from $setup.FullName --to dist/installers --revision $env:GITHUB_SHA --out dist/update-evidence/results
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run test:installed -- "$env:LOCALAPPDATA/Programs/Mirai/Mirai.exe"
+          exit $LASTEXITCODE
+      - name: Recusar e conceder autorização no Mac descartável
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          sudo -n installer -pkg dist/update-evidence/from/*.pkg -target /
+          args=(--disposable --from dist/update-evidence/from/*.pkg --to dist/installers --revision "$GITHUB_SHA" --out dist/update-evidence/results)
+          node apps/desktop/packaging/update-smoke.mjs "${args[@]}" --deny
+          node apps/desktop/packaging/update-smoke.mjs "${args[@]}"
+          npm run test:installed -- /Applications/Mirai.app/Contents/MacOS/Mirai
+      - uses: actions/upload-artifact@v6
+        with:
+          name: evidence-${{ matrix.id }}
+          path: dist/update-evidence
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  verify:
+    needs: [version, check, transition]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.21.0
+          cache: npm
+      - run: npm ci
+      - run: npm run build:node
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: mirai-b-*
+          path: dist/installers
+          merge-multiple: true
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: evidence-*
+          path: dist/update-evidence
+          merge-multiple: true
+      - run: node --test apps/desktop/test/updates.mjs
+      - run: node --test apps/desktop/test/update-native.mjs
+      - if: inputs.verify_only
+        run: node apps/desktop/packaging/release.mjs verify-only
+
   publish:
     if: ${{ !inputs.verify_only }}
-    needs: [version, check, installer]
+    needs: [version, verify]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      TAG: ${{ needs.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.21.0
+          cache: npm
+      - run: npm ci
+      - run: npm run build:node
       - uses: actions/download-artifact@v6
         with:
+          pattern: mirai-b-*
           path: dist/installers
-          pattern: mirai-*
           merge-multiple: true
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: evidence-*
+          path: dist/update-evidence
+          merge-multiple: true
+      - name: Conferir os bytes de B e assinar a distribuição
+        env:
+          MIRAI_UPDATE_PUBLIC_KEY: ${{ vars.MIRAI_UPDATE_PUBLIC_KEY }}
+          MIRAI_UPDATE_PRIVATE_KEY: ${{ secrets.MIRAI_UPDATE_PRIVATE_KEY }}
+        run: node apps/desktop/packaging/release.mjs publish
       - name: Publicar no GitHub Releases
         working-directory: dist/installers
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
         run: |
           cp ../../scripts/install/install.{sh,ps1} .
-          files=("Mirai-${TAG#v}-linux-x64.deb" "Mirai-${TAG#v}-windows-x64.exe" "Mirai-${TAG#v}-macos-arm64.pkg" "Mirai-${TAG#v}-macos-x64.pkg" install.sh install.ps1)
+          files=("Mirai-${TAG#v}-linux-x64.deb" "Mirai-${TAG#v}-macos-arm64.pkg" "Mirai-${TAG#v}-macos-x64.pkg" "Mirai-${TAG#v}-windows-x64.exe" install.sh install.ps1 mirai-update.json mirai-update.sig)
           sha256sum "${files[@]}" > SHA256SUMS
           if git ls-remote --exit-code origin "refs/tags/$TAG" > /dev/null; then
             git fetch origin "refs/tags/$TAG"

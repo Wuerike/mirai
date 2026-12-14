@@ -2261,3 +2261,81 @@ test('uma prova de autorização recusada exige reabertura de A com o perfil, o 
     assert.throws(()=>verifyTransition({...denied,...change},required))
   }
 })
+
+import { earlierVersion, prepareTrial, finalizeDistribution } from '../packaging/release.mjs'
+
+test('A recebe versão anterior a B inclusive na virada de minor e major',()=>{
+  for (const [current,earlier] of [['0.2.1','0.2.0'],['0.2.0','0.1.999'],['1.0.0','0.999.999']]) {
+    assert.equal(earlierVersion(current),earlier)
+    assert.equal(releaseStatus({...stable,tag_name:'v'+current},earlier),'newer')
+  }
+  for (const version of ['0.0.0','v1.0.0','01.0.1','0.1.0-preview']) assert.throws(()=>earlierVersion(version))
+})
+
+test('o manifesto efêmero assina os quatro bytes de B sem guardar a chave privada nem misturar produção',async t=>{
+  const {directory}=await distribution(t)
+  const destination=await temporaryDirectory(t)
+  await prepareTrial({directory,destination,version:'0.10.0'})
+  assert.deepEqual((await readdir(directory)).sort(),packages.map(p=>p.file).sort())
+  assert.deepEqual((await readdir(destination)).sort(),['mirai-update.json','mirai-update.sig','public.pem'])
+  const bytes=await readFile(join(destination,'mirai-update.json'))
+  const signature=await readFile(join(destination,'mirai-update.sig'))
+  assert.ok(verify(null,bytes,await readFile(join(destination,'public.pem')),signature))
+  assert.equal(verify(null,bytes,keys.publicKey,signature),false)
+  assert.deepEqual(JSON.parse(bytes).packages,packages.toSorted((a,b)=>['win32x64','linuxx64','darwinarm64','darwinx64'].indexOf(a.platform+a.arch)-
+    ['win32x64','linuxx64','darwinarm64','darwinx64'].indexOf(b.platform+b.arch)))
+  await rm(join(directory,packages[0].file))
+  await assert.rejects(prepareTrial({directory,destination,version:'0.10.0'}))
+})
+
+test('sem a matriz o fechamento recusa produção e verify_only antes de assinar ou acessar uma chave privada',async t=>{
+  const {directory}=await distribution(t)
+  const root=await temporaryDirectory(t)
+  for (const verifyOnly of [true,false]) {
+    const env=new Proxy({}, {get(_,key){
+      assert.equal(verifyOnly,false,'o ensaio não usa credenciais de produção')
+      assert.equal(key,'MIRAI_UPDATE_PUBLIC_KEY')
+      return keys.publicKey.export({type:'spki',format:'pem'})
+    }})
+    await assert.rejects(finalizeDistribution({directory,root,revision,version:'0.10.0',verifyOnly,env}),/ENOENT|provas nativas/)
+    assert.deepEqual((await readdir(directory)).sort(),packages.map(p=>p.file).sort())
+  }
+})
+
+test('RELEASE-03 verificação local e verify_only usam chaves de teste e não publicam',async t=>{
+  const config=updateConfiguration('0.9.0','linux',{})
+  assert.equal(config.mode,'test')
+  assert.notEqual(config.publicKey,productionConfig().publicKey)
+  const {directory}=await distribution(t)
+  const destination=await temporaryDirectory(t)
+  await prepareTrial({directory,destination,version:'0.10.0'})
+  const trial=updateConfiguration('0.9.0','linux',{MIRAI_UPDATE_TEST_PUBLIC_KEY:await readFile(join(destination,'public.pem'),'utf8')})
+  const bytes=await readFile(join(destination,'mirai-update.json'))
+  const signature=await readFile(join(destination,'mirai-update.sig'))
+  assert.equal(trial.mode,'test')
+  assert.equal(verify(null,bytes,trial.publicKey,signature),true)
+  assert.equal(verify(null,bytes,productionConfig().publicKey,signature),false)
+  const env=new Proxy({},{get:()=>assert.fail('verify_only não pode ler credenciais de produção')})
+  await assert.rejects(finalizeDistribution({directory,root:destination,revision,version:'0.10.0',verifyOnly:true,env}),/ENOENT/)
+  assert.equal((await readdir(directory)).length,4)
+  const workflow=await readFile('.github/workflows/release.yml','utf8')
+  const [checks,publish]=workflow.split('\n  publish:\n')
+  assert.match(checks,/node --test apps\/desktop\/test\/update-native.mjs/)
+  assert.match(checks,/if: .*inputs.verify_only.*\n\s+run: node apps\/desktop\/packaging\/release.mjs verify-only/)
+  assert.doesNotMatch(checks,/MIRAI_UPDATE_PRIVATE_KEY|gh release create|contents: write/)
+  assert.match(publish,/if: .*![ ]*inputs.verify_only/)
+  assert.match(publish,/needs: \[version, verify\]/)
+  assert.match(publish,/MIRAI_UPDATE_PRIVATE_KEY: .*secrets\.MIRAI_UPDATE_PRIVATE_KEY/)
+  assert.ok(publish.indexOf('release.mjs publish')>0 && publish.indexOf('gh release create')>publish.indexOf('release.mjs publish'))
+  assert.match(publish,/files=\(.*mirai-update\.json mirai-update\.sig\)/)
+})
+
+test('uma troca de bytes entre a prova nativa e a assinatura final impede a publicação',async t=>{
+  const options=await distribution(t)
+  const expected=packages.map(({file,size,sha256})=>({file,size,sha256}))
+  await signDistribution({...options,tested:expected})
+  const signature=await readFile(join(options.directory,'mirai-update.sig'))
+  await writeFile(join(options.directory,packages[1].file),Buffer.alloc(packages[1].size))
+  await assert.rejects(signDistribution({...options,tested:expected}))
+  assert.deepEqual(await readFile(join(options.directory,'mirai-update.sig')),signature)
+})

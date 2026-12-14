@@ -31,18 +31,23 @@ async function distribution({ directory, tag, verifyOnly, signing }) {
 }
 
 export async function signDistribution(options) {
-  const { directory, signing } = options
+  const { directory, signing, destination=directory } = options
   const manifest = await distribution(options)
+  if (options.tested) {
+    const sorted = items => items.toSorted((a,b)=>a.file.localeCompare(b.file))
+    const records = manifest.packages.map(({file,size,sha256})=>({file,size,sha256}))
+    assert.deepEqual(sorted(records),sorted(options.tested),'O pacote mudou após o ensaio')
+  }
   const bytes = Buffer.from(JSON.stringify(manifest))
   const signature = sign(null, bytes, signing.privateKey)
   assert.deepEqual(verifyManifest(bytes, signature, signing.publicKey), manifest, 'Chave de assinatura inválida')
-  await writeFile(join(directory, 'mirai-update.json'), bytes)
-  await writeFile(join(directory, 'mirai-update.sig'), signature)
+  await writeFile(join(destination, 'mirai-update.json'), bytes)
+  await writeFile(join(destination, 'mirai-update.sig'), signature)
 }
 
 export async function verifyDistribution(options) {
-  const bytes = await readFile(join(options.directory, 'mirai-update.json'))
-  const signature = await readFile(join(options.directory, 'mirai-update.sig'))
+  const bytes = await readFile(join(options.destination ?? options.directory, 'mirai-update.json'))
+  const signature = await readFile(join(options.destination ?? options.directory, 'mirai-update.sig'))
   const manifest = verifyManifest(bytes, signature, options.signing.publicKey)
   assert.ok(manifest, 'Manifesto sem assinatura válida')
   assert.deepEqual(manifest, await distribution(options), 'Instaladores divergentes do manifesto')
