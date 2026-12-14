@@ -47,7 +47,7 @@ async function quitChild(child){
   }finally{controller.abort()}
 }
 
-export async function desktop(t,agents='scripted',{locale='pt-BR'}={}) {
+export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false}={}) {
   const dir = await mkdtemp(join(tmpdir(), 'mirai-desktop-test-'))
   const children = []
   t.after(async () => {
@@ -66,7 +66,7 @@ export async function desktop(t,agents='scripted',{locale='pt-BR'}={}) {
   let next = 0
   const pending = new Map()
   async function launch() {
-    host = spawn(electron, ['dist/desktop-test-host.cjs', dir], {stdio,env:{...process.env,MIRAI_FIXTURE_LOCALE:locale ?? ''}})
+    host = spawn(electron, ['dist/desktop-test-host.cjs', dir], {stdio,env:{...process.env,MIRAI_FIXTURE_UPDATES:updates?'1':'',MIRAI_FIXTURE_LOCALE:locale ?? ''}})
     children.push(host)
     await ready(host)
     host.on('message', ({ id, result, error }) => {
@@ -91,6 +91,7 @@ export async function desktop(t,agents='scripted',{locale='pt-BR'}={}) {
     host.send({ id, action, value },error=>{if(error){pending.delete(id);reject(error)}})
   })
   return {
+    updates:value=>rpc('updates',value),
     folders:paths=>rpc('folders',paths),
     paintKey:options=>rpc('paintKey',options),versions:()=>rpc('versions'),
     scope, dir, restart, chord:key=>rpc('chord',key), menu:()=>rpc('menu'), menuShortcuts:()=>rpc('menuShortcuts'), menuKey:key=>rpc('menuKey',key), evaluate: source => rpc('eval', source), eval: (fn, ...args) => rpc('eval', `(${fn.toString()})(...${JSON.stringify(args)})`),

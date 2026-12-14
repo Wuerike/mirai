@@ -1,3 +1,5 @@
+const {registerUpdateIpc}=require('../src/updates/ipc.ts')
+const {updateFixture}=require('./update-fixture.cjs')
 const {measurePaint}=require('./paint.cjs')
 const { app, BrowserWindow, ipcMain, Menu } = require('electron')
 const { resolve, join } = require('node:path')
@@ -23,7 +25,10 @@ async function start() {
     return new LineClient(socket, socket)
   } }])
   const streams = new Map()
+  const updates = process.env.MIRAI_FIXTURE_UPDATES ? updateFixture(dir,app.getPath('userData')) : undefined
+  registerUpdateIpc(ipcMain,()=>streams,updates?.controller)
   app.once('before-quit',()=>{
+    updates?.controller.dispose()
     for(const stop of streams.values())stop()
     streams.clear()
     api.dispose()
@@ -65,6 +70,7 @@ async function start() {
     }
     try {
       let result
+      if (action === 'updates') result = await updates.control(value)
       if(action==='menuShortcuts'||action==='menuKey'){
         const leaves=menu=>menu.items.flatMap(item=>item.submenu?leaves(item.submenu):item.role?[item]:[])
         const items=leaves(Menu.getApplicationMenu())

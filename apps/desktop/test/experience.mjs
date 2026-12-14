@@ -6,7 +6,7 @@ import {git,seedProjects} from './git-explorer.mjs'
 import './locale.mjs'
 import {tabKey} from '@mirai/contracts'
 import assert from 'node:assert/strict'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { platform, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test, { before } from 'node:test'
@@ -1842,4 +1842,191 @@ test('REV LOC-03 novas ações contagens avisos e estados aparecem em inglês pr
   await waitFor(page,()=>document.querySelector('form[aria-label="Add project"]')?.innerText.includes('No registered projects.'))
   await clickProjectAction(page,'Register project')
   await waitFor(page,()=>document.querySelector('.clone-form .folder-trigger')?.innerText==='Choose folders')
+})
+
+const updateButton = '.update-notice'
+const updateAction = name => '.update-panel [data-update-action="'+name+'"]'
+const updateText = page => page.eval(()=>document.querySelector('.update-panel')?.innerText)
+const clickUpdate = async (page,name) => {
+  await waitFor(page,s=>document.querySelector(s),updateAction(name))
+  await clickCenter(page,updateAction(name))
+}
+async function openOffer(t) {
+  const page = await desktop(t,'scripted',{updates:true})
+  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await page.updates({offer:true})
+  await waitFor(page,()=>document.querySelector('.update-notice'))
+  await clickCenter(page,updateButton)
+  await waitFor(page,()=>document.querySelector('.update-panel'))
+  return page
+}
+async function downloadOffer(t,work={}) {
+  const page = await openOffer(t)
+  await clickUpdate(page,'download')
+  await waitFor(page,()=>document.querySelector('.update-notice').innerText==='Baixando 25%')
+  await page.updates({work,finish:true})
+  await waitFor(page,()=>document.querySelector('.update-panel [data-update-action=install]'))
+  return page
+}
+
+test('NOTICE-01 uma versão elegível exibe Nova versão no rodapé sem roubar o foco', async t => {
+  const page = await desktop(t,'scripted',{updates:true})
+  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await page.eval(()=>document.querySelector('#chat-message').focus())
+  await page.type('rascunho da conversa')
+  assert.equal(await page.eval(()=>!!document.querySelector('.update-notice')),false)
+  await page.updates({offer:true})
+  await waitFor(page,()=>document.querySelector('footer .update-notice'))
+  assert.deepEqual(await page.eval(()=>[document.querySelector('footer .update-notice').innerText,
+    document.activeElement.id,document.activeElement.value,!!document.querySelector('.update-panel')]),
+    ['Nova versão 0.3.0','chat-message','rascunho da conversa',false])
+  assert.equal((await page.updates()).downloads,0)
+})
+
+test('NOTICE-02 clicar no rodapé abre acima dele versões, plataforma, MB e ações sem sair da conversa', async t => {
+  const page = await openOffer(t)
+  const text = await updateText(page)
+  for (const value of ['Mirai 0.3.0 disponível','Versão instalada · 0.2.0','Windows x64 · .exe · 4 MB',
+    'Ver novidades','Lembrar amanhã','Baixar · 4 MB']) assert.ok(text.includes(value),text)
+  assert.ok(await page.eval(()=>{
+    const panel=document.querySelector('.update-panel'),button=document.querySelector('.update-notice')
+    const box=panel.getBoundingClientRect()
+    return box.bottom < button.getBoundingClientRect().top && box.left>0 && box.right<=innerWidth && box.top>0 &&
+      !panel.matches(':modal') && !!document.querySelector('#chat-message') && !!document.querySelector('footer [aria-label="Abrir uso das assinaturas"]')
+  }))
+})
+
+test('NOTICE-03 fechar, Escape e segundo clique devolvem foco ao aviso sem adiar', async t => {
+  const page = await openOffer(t)
+  for (const method of ['button','Escape','toggle']) {
+    if (method!=='button') await clickCenter(page,updateButton)
+    await waitFor(page,()=>document.activeElement.matches('.update-panel .icon-button'))
+    if (method==='button') await clickCenter(page,'.update-panel .icon-button')
+    else if (method==='Escape') await page.key('Escape')
+    else await clickCenter(page,updateButton)
+    await waitFor(page,()=>!document.querySelector('.update-panel'))
+    assert.deepEqual(await page.eval(async()=>[document.activeElement.className,(await window.mirai.updates.snapshot()).deferred]),['update-notice',false])
+  }
+})
+
+test('NOTICE-04 Ver novidades abre a tag oferecida no navegador pelo repositório oficial', async t => {
+  const page = await openOffer(t)
+  await clickUpdate(page,'notes')
+  const result=await page.updates()
+  assert.deepEqual(result.notes,['https://github.com/Wuerike/mirai/releases/tag/v0.3.0'])
+  assert.equal(result.downloads,0)
+  assert.ok((await updateText(page)).includes('Mirai 0.3.0'))
+})
+
+test('adiar oculta só a oferta atual e o aviso volta no vencimento sem reabrir', async t => {
+  const page = await openOffer(t)
+  await clickUpdate(page,'defer')
+  await waitFor(page,()=>!document.querySelector('.update-notice'))
+  assert.equal(await updateText(page),undefined)
+  await page.updates({advance:24*3600000-1})
+  assert.equal(await page.eval(()=>!!document.querySelector('.update-notice')),false)
+  await page.updates({advance:1})
+  await waitFor(page,()=>document.querySelector('.update-notice')?.innerText==='Nova versão 0.3.0')
+  assert.equal(await updateText(page),undefined)
+  await clickCenter(page,updateButton)
+  await clickUpdate(page,'defer')
+  await page.updates({version:'0.4.0',offer:true})
+  await waitFor(page,()=>document.querySelector('.update-notice')?.innerText==='Nova versão 0.4.0')
+})
+
+test('NOTICE-08 a desconexão do serviço preserva aviso, detalhes e consulta', async t => {
+  const page = await openOffer(t)
+  await writeFile(join(page.dir,'restart-declined'),'')
+  await page.restart()
+  await page.updates({offer:true})
+  await waitFor(page,()=>document.querySelector('.update-notice') && document.querySelector('.main-notice'))
+  assert.equal(await page.eval(()=>!!document.querySelector('.usage-title')),false)
+  await clickCenter(page,updateButton)
+  await waitFor(page,()=>document.querySelector('.update-panel'))
+  assert.match(await updateText(page),/0\.3\.0 disponível/)
+  await page.eval(()=>window.mirai.updates.act('check'))
+  assert.equal((await page.updates()).checks,3)
+  assert.match(await updateText(page),/Baixar · 4 MB/)
+})
+
+test('FETCH-03 o rodapé mostra percentual e o painel compara bytes recebidos e total', async t => {
+  const page = await openOffer(t)
+  await clickUpdate(page,'download')
+  await waitFor(page,()=>document.querySelector('.update-notice').innerText==='Baixando 25%')
+  assert.match(await updateText(page),/25%\s*1 de 4 MB/)
+  assert.deepEqual(await page.eval(()=>{const p=document.querySelector('.update-panel progress');return [p.value,p.max]}),[1000000,4000000])
+  assert.equal((await page.updates()).downloads,1)
+})
+
+test('FETCH-04 ocultar o painel mantém o download em curso', async t => {
+  const page = await openOffer(t)
+  await clickUpdate(page,'download')
+  await waitFor(page,()=>document.querySelector('.update-notice').innerText==='Baixando 25%')
+  await clickUpdate(page,'close')
+  await waitFor(page,()=>!document.querySelector('.update-panel'))
+  await message(page,'continuar trabalhando')
+  await page.updates({finish:true})
+  await waitFor(page,()=>document.querySelector('.update-notice').innerText==='Instalar e reiniciar')
+  assert.equal(await updateText(page),undefined)
+  assert.equal((await page.updates()).downloads,1)
+  assert.ok(await page.eval(()=>document.querySelector('.user-bubble').textContent.includes('continuar trabalhando')))
+})
+
+test('FETCH-05 cancelar elimina o parcial e restaura a oferta', async t => {
+  const page = await openOffer(t)
+  await clickUpdate(page,'download')
+  await waitFor(page,()=>document.querySelector('.update-notice').innerText==='Baixando 25%')
+  const files=()=>readdir(join(page.dir,'electron','updates'))
+  assert.ok((await files()).some(file=>file.endsWith('.part')))
+  await clickUpdate(page,'cancel')
+  await waitFor(page,()=>document.querySelector('.update-panel [data-update-action=download]'))
+  assert.match(await updateText(page),/Baixar · 4 MB/)
+  assert.equal((await files()).some(file=>/\.(part|exe)$/.test(file)),false)
+})
+
+test('FETCH-09 o pacote verificado aguarda outro clique para instalar', async t => {
+  const page = await downloadOffer(t)
+  await waitFor(page,()=>document.querySelector('.update-panel [data-update-action=install]:enabled'))
+  assert.match(await updateText(page),/Assinatura e arquivo verificados/)
+  assert.deepEqual((await page.updates()).installs,[])
+  await clickUpdate(page,'install')
+  await waitFor(page,()=>document.querySelector('.update-panel h2').innerText==='Preparando o reinício do Mirai')
+  await t.waitFor(async()=>assert.deepEqual((await page.updates()).installs,['0.3.0']))
+  assert.equal(await page.eval(()=>!!document.querySelector('[data-update-action=install]')),false)
+})
+
+test('SAFE-01 turnos e terminais vivos de todas as atividades bloqueiam e exibem contagens por tipo', async t => {
+  const page = await downloadOffer(t,{turns:2,terminals:1})
+  await waitFor(page,()=>document.querySelector('.update-panel .attention-text')?.innerText.includes('2 agentes'))
+  assert.match(await updateText(page),/2 agentes em execução e 1 terminal aberto/)
+  assert.ok(await page.eval(()=>document.querySelector('[data-update-action=install]').disabled))
+  await clickUpdate(page,'install')
+  assert.deepEqual((await page.updates()).installs,[])
+  await page.updates({work:{turns:0,terminals:1}})
+  await waitFor(page,()=>document.querySelector('.update-panel .attention-text').innerText==='1 terminal aberto')
+  assert.ok(await page.eval(()=>document.querySelector('[data-update-action=install]').disabled))
+})
+
+test('SAFE-03 o último impedimento libera o botão sem iniciar a instalação', async t => {
+  const page = await downloadOffer(t,{terminals:2})
+  await waitFor(page,()=>document.querySelector('.update-panel .attention-text')?.innerText==='2 terminais abertos')
+  await page.updates({work:{terminals:0}})
+  await waitFor(page,()=>document.querySelector('.update-panel [data-update-action=install]:enabled'))
+  assert.match(await updateText(page),/Mirai 0\.3\.0 pronto para instalar/)
+  assert.deepEqual((await page.updates()).installs,[])
+})
+
+test('SAFE-04 Agora não e saída normal preservam o pacote sem instalar', async t => {
+  const page = await downloadOffer(t)
+  await waitFor(page,()=>document.querySelector('.update-panel [data-update-action=close]')?.innerText==='Agora não')
+  await clickUpdate(page,'close')
+  await waitFor(page,()=>!document.querySelector('.update-panel'))
+  assert.deepEqual((await page.updates()).installs,[])
+  await page.restart()
+  await waitFor(page,()=>document.querySelector('.update-notice')?.innerText==='Instalar e reiniciar')
+  await clickCenter(page,updateButton)
+  await waitFor(page,()=>document.querySelector('.update-panel [data-update-action=install]:enabled'))
+  assert.match(await updateText(page),/Assinatura e arquivo verificados/)
+  assert.deepEqual((await page.updates()).installs,[])
+  assert.equal((await page.updates()).downloads,0)
 })

@@ -391,5 +391,5 @@ export function App() {
     </aside>}
     {explorerVisible && !explorerCollapsed && <ExplorerResizer width={explorerWidth} resize={setExplorerWidth}/>}
     {drawer && <button type="button" className="drawer-backdrop" aria-label={t('closePanel')} onClick={()=>setDrawer(undefined)}/>}
-  </div>{usageEnv?.connected&&<SubscriptionFooter key={usageEnv.id} environmentId={usageEnv.id}/>}</div></SessionDefaultsContext.Provider>
+  </div><SubscriptionFooter environmentId={usageEnv?.connected ? usageEnv.id : undefined}/></div></SessionDefaultsContext.Provider>
 }

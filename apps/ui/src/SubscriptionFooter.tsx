@@ -3,6 +3,7 @@ import {locale} from './settings/locale'
 import { t } from './settings/text'
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {command,providerNames,type ProviderName,type SubscriptionUsage,type UsageBalance,type UsageWindow} from '@mirai/contracts'
+import {UpdateNotice} from './updates/UpdateNotice'
 import {Icon} from './Icon'
 
 const providers=Object.keys(providerNames) as ProviderName[]
@@ -28,7 +29,7 @@ function details(row:SubscriptionUsage){
     </>}
   </section>
 }
-export function SubscriptionFooter({environmentId}:{environmentId:string}){
+export function SubscriptionFooter({environmentId}:{environmentId?:string}){
   const [accounts,setAccounts]=useState<Partial<Record<ProviderName,SubscriptionUsage|null>>>({})
   const [busy,setBusy]=useState(true),[error,setError]=useState(false),[open,setOpen]=useState(false)
   const generation=useRef(0),trigger=useRef<HTMLButtonElement>(null)
@@ -44,6 +45,7 @@ export function SubscriptionFooter({environmentId}:{environmentId:string}){
     return ()=>document.removeEventListener('pointerdown',outside,true)
   },[open])
   const refresh=useCallback(()=>{
+    if(!environmentId)return
     const id=++generation.current
     setBusy(true);setError(false)
     void Promise.all(providers.map(async provider=>{
@@ -58,7 +60,7 @@ export function SubscriptionFooter({environmentId}:{environmentId:string}){
       }
     })).finally(()=>{if(id===generation.current)setBusy(false)})
   },[environmentId])
-  useEffect(()=>{refresh();return ()=>{generation.current++}},[refresh])
+  useEffect(()=>{setAccounts({});setOpen(false);refresh();return ()=>{generation.current++}},[refresh])
   const rows=Object.values(accounts).filter((v):v is SubscriptionUsage=>!!v)
   const urgency=(r:SubscriptionUsage)=>r.summary&&'percent' in r.summary?r.summary.percent:-1
   rows.sort((a,b)=>urgency(b)-urgency(a)||providers.indexOf(a.provider)-providers.indexOf(b.provider))
@@ -70,8 +72,8 @@ export function SubscriptionFooter({environmentId}:{environmentId:string}){
     return parts.join(' · ')
   })
   function close(){setOpen(false);trigger.current?.focus()}
-  return <footer className="subscription-footer" aria-busy={busy}>
-    <button ref={trigger} type="button" aria-label={open?t('closeSubscriptionUsage'):t('openSubscriptionUsage')} aria-description={descriptions.join('. ')||empty} aria-haspopup="dialog" aria-expanded={open} aria-controls={open?"subscription-usage":undefined} onClick={()=>setOpen(!open)}>
+  return <footer className="subscription-footer" aria-busy={!!environmentId && busy}>
+    {environmentId&&<button ref={trigger} type="button" aria-label={open?t('closeSubscriptionUsage'):t('openSubscriptionUsage')} aria-description={descriptions.join('. ')||empty} aria-haspopup="dialog" aria-expanded={open} aria-controls={open?"subscription-usage":undefined} onClick={()=>setOpen(!open)}>
       <span className="usage-title">{t('subscriptions')}</span>
       {rows.map(r=><span className="usage-chip" data-provider={r.provider} data-warning={urgency(r)>=80} key={r.provider}>
         {urgency(r)>=80 && <span className="usage-warning" title={t('highUsage')}><Icon name="alert"/></span>}
@@ -79,8 +81,8 @@ export function SubscriptionFooter({environmentId}:{environmentId:string}){
       </span>)}
       {rows.length>1&&<span className="usage-more">+{rows.length-1}</span>}
       {!rows.length&&<span>{empty}</span>}<Icon name="chevron"/>
-    </button>
-    {open&&<dialog open ref={panel} id="subscription-usage" aria-label={t('subscriptionUsage')} className="subscription-detail"
+    </button>}
+    {environmentId&&open&&<dialog open ref={panel} id="subscription-usage" aria-label={t('subscriptionUsage')} className="subscription-detail"
       onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close()}}}>
       <header><h2>{t('subscriptionUsage')}</h2><button ref={dismiss} className="icon-button" type="button" aria-label={t('close')} onClick={close}><Icon name="close"/></button></header>
       {rows.map(details)}
@@ -89,5 +91,6 @@ export function SubscriptionFooter({environmentId}:{environmentId:string}){
         <Icon name="refresh"/>{busy?t('refreshing'):t('refresh')}
       </button></div>
     </dialog>}
+    <UpdateNotice/>
   </footer>
 }

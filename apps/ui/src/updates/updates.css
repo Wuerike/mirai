@@ -20,3 +20,20 @@
 }
 .update-details .update-notes:hover { text-decoration: underline; }
 .update-details .update-notes .icon { width: 14px; }
+
+.update-notice {
+  margin-left: auto; max-width: 50%; flex: none; min-height: 28px; padding: 3px 14px;
+  border: 0; border-left: 1px solid var(--line); border-radius: 0;
+  background: var(--accent-soft); color: var(--accent); font-size: var(--fs-xs);
+  font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.update-notice span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.update-notice .icon { width: 14px; height: 14px; }
+.update-notice:hover, .update-notice[aria-expanded=true] { background: var(--selected); }
+.update-panel {
+  position: absolute; inset: auto 10px calc(100% + 10px) auto; z-index: 6; margin: 0;
+  width: min(385px, calc(100vw - 20px)); max-height: calc(100dvh - 54px); padding: 18px;
+  overflow: auto; overscroll-behavior: contain;
+  border: 1px solid var(--line-strong); border-radius: var(--r-lg);
+  background: var(--raised); color: var(--text); box-shadow: var(--shadow-pop);
+}
