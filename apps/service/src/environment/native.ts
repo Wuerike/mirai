@@ -25,6 +25,7 @@ const run=(program:string,args:string[],env=process.env)=>new Promise<void>((res
   })
 })
 
+// PLATFORM(linux): gio trash. Windows: Recycle Bin via FileSystem. macOS: NSFileManager trash.
 async function trash(path:string) {
   if (process.platform === 'darwin') {
     const script = `function run(args) {
@@ -65,6 +66,7 @@ export async function trashPaths(paths:string[]):Promise<{count:number;error?:st
   return {count:paths.length}
 }
 
+// PLATFORM(linux): gio open. Windows: Explorer. macOS: open routes the directory to Finder.
 export async function revealFolder(path:string) {
   try {
     if (process.platform === 'win32') {

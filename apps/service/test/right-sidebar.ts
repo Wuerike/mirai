@@ -626,9 +626,10 @@ test('ponto do ícone de verificações', () => {
 test('chamadas nativas ficam em native.ts com nota de plataforma', () => {
   const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(e =>
     e.isDirectory() ? sources(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : [])
-  const offenders = sources('apps/service/src').filter(file => !file.endsWith('environment/native.ts') && /['"](gio|xdg-open|explorer\.exe|osascript)['"]/.test(readFileSync(file, 'utf8')))
+  const nativePath = join('apps/service/src', 'environment', 'native.ts')
+  const offenders = sources('apps/service/src').filter(file => file !== nativePath && /['"](gio|xdg-open|explorer\.exe|osascript)['"]/.test(readFileSync(file, 'utf8')))
   assert.deepEqual(offenders, [])
-  const native = readFileSync('apps/service/src/environment/native.ts', 'utf8')
+  const native = readFileSync(nativePath, 'utf8')
   const calls = [...native.matchAll(/run\('gio',\['(\w+)'/g)].map(m => m[1])
   assert.deepEqual(calls, ['trash', 'open'])
   assert.equal([...native.matchAll(/PLATFORM\(linux\): .+ Windows: .+/g)].length, calls.length)

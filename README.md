@@ -19,6 +19,9 @@ changes or switching branches in your original checkout.
 Each activity keeps its conversations, files, and terminals together and
 remembers its open tabs when you return.
 
+When you archive an activity, you can save a summary of its conversations.
+See the [guide to reviewing and approving an activity memory](docs/memoria-no-arquivamento.md).
+
 ## Supported agents
 
 You can work with Claude Code, Codex, OpenCode, or GitHub Copilot. If you hand
