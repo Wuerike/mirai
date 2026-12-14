@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { signDistribution, verifyDistribution } from '../packaging/manifest.mjs'
 import { readOffer } from '../src/updates/manifest.ts'
 import { check } from '../src/updates/check.ts'
+import { schedule } from '../src/updates/schedule.ts'
 import { releaseStatus } from '../src/updates/release.ts'
 
 const stable = { tag_name:'v0.10.0', draft:false, prerelease:false }
@@ -294,4 +295,80 @@ test('metadados têm limite de bytes e cada redirecionamento exige HTTPS em um d
     assert.equal((await check({ ...options, transport:redirect })).state, 'error')
     assert.deepEqual(calls, [latest, metadata[1], 'https://release-assets.githubusercontent.com/public'])
   }
+})
+
+test('CHECK-01 abrir o desktop instalado inicia uma consulta pública em segundo plano', async t => {
+  const options = github()
+  const start = packaged => schedule({ packaged, run:() => check(options), clock:fakeClock() })
+  const development = start(false)
+  t.after(development.stop)
+  assert.deepEqual(options.requests, [])
+  const installedApp = start(true)
+  t.after(installedApp.stop)
+  assert.deepEqual(options.requests.map(request => request.url), [latest])
+  assert.equal((await installedApp.check()).state, 'available')
+  assert.deepEqual(options.requests.map(request => request.url), metadata)
+})
+
+const hour = 3_600_000
+function timedChecks() {
+  const clock = fakeClock()
+  const started = clock.now()
+  const times = []
+  const run = async () => {
+    times.push((clock.now() - started) / hour)
+    return { state:'current', cache:{} }
+  }
+  return { clock, times, app:schedule({ packaged:true, run, clock }) }
+}
+
+test('CHECK-02 consultas em 0 h, 6 h e 12 h preservam a agenda apesar da consulta manual', async () => {
+  const { clock, times, app } = timedChecks()
+  await app.check()
+  clock.tick(2 * hour)
+  await app.check()
+  clock.tick(4 * hour - 1)
+  assert.deepEqual(times, [0, 2])
+  clock.tick(1)
+  assert.deepEqual(times, [0, 2, 6])
+  await app.check()
+  clock.tick(6 * hour)
+  assert.deepEqual(times, [0, 2, 6, 12])
+  app.stop()
+  await app.check()
+  clock.tick(6 * hour)
+  assert.deepEqual(times, [0, 2, 6, 12])
+})
+
+test('CHECK-05 pedidos concorrentes recebem a mesma resposta de uma consulta', async t => {
+  const options = github()
+  const clock = fakeClock()
+  const waiting = Promise.withResolvers()
+  const transport = async (url, init) => {
+    await waiting.promise
+    return options.transport(url, init)
+  }
+  const app = schedule({ packaged:true, clock, run:() => check({ ...options, transport }) })
+  t.after(app.stop)
+  const first = app.check()
+  clock.tick(6 * hour)
+  const second = app.check()
+  waiting.resolve()
+  const [a, b] = await Promise.all([first, second])
+  assert.equal(a, b)
+  assert.equal(b.state, 'available')
+  assert.equal(b.offer.file, packages[0].file)
+  assert.deepEqual(options.requests.map(request => request.url), metadata)
+})
+
+test('retomar depois de duas janelas perdidas consulta uma vez e volta ao calendário da abertura', async () => {
+  const { clock, times, app } = timedChecks()
+  await app.check()
+  clock.tick(14 * hour)
+  app.resume()
+  assert.deepEqual(times, [0, 14])
+  await app.check()
+  clock.tick(4 * hour)
+  assert.deepEqual(times, [0, 14, 18])
+  app.stop()
 })
