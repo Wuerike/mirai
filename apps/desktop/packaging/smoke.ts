@@ -13,7 +13,7 @@ const executable=process.argv[2]
 assert.ok(executable,'Informe o caminho do executável instalado')
 const profile=await mkdtemp(join(tmpdir(),'Mirai smoke '))
 const app=spawn(resolve(executable),['--user-data-dir='+profile],{
-  env:{...process.env,MIRAI_WORKSPACE_ROOT:join(profile,'activities')},stdio:'inherit',
+  env:{...process.env,MIRAI_WORKSPACE_ROOT:join(profile,'activities'),MIRAI_CODEX_PATH:join(profile,'absent-codex')},stdio:'inherit',
 })
 const exit=once(app,'exit')
 let servicePid:number|undefined
@@ -31,6 +31,8 @@ async function check(signal:AbortSignal) {
       assert.ok(typeof info.pid==='number' && info.pid>1)
       servicePid=info.pid
       assert.equal(info.apiRevision,SERVICE_API_REVISION)
+      const usage=await client.request(command('usage.read',{environmentId:'local'},{provider:'codex'}))
+      assert.equal(usage.subscription,null)
       console.log('Desktop instalado conectado ao serviço local:',process.platform,process.arch)
     } finally {signal.removeEventListener('abort',timeout);client.close()}
     return
