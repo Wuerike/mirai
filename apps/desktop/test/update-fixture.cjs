@@ -1,6 +1,8 @@
 const {createHash,generateKeyPairSync,createPrivateKey,createPublicKey,sign} = require('node:crypto')
 const {existsSync,readFileSync,writeFileSync} = require('node:fs')
 const {join} = require('node:path')
+const {SERVICE_API_REVISION} = require('@mirai/contracts')
+const {updateAttempts} = require('../src/updates/attempt.ts')
 const {installerFiles} = require('../packaging/targets.ts')
 const {updateCache} = require('../src/updates/cache.ts')
 const {updateController} = require('../src/updates/controller.ts')
@@ -17,7 +19,9 @@ exports.updateFixture = function updateFixture(dir,profile) {
   const metrics = {checks:0,downloads:0,notes:[],installs}
   const bytes = Buffer.alloc(4000000,7)
   const sha256 = digest(bytes)
-  let version='0.2.0', manifest, signature, stream
+  const pathResult = join(dir,'fixture-outcome.json')
+  const previous = existsSync(pathResult) ? JSON.parse(readFileSync(pathResult,'utf8')) : undefined
+  let version=previous ? '0.3.0' : '0.2.0', manifest, signature, stream, attempt, response, release
   const tasks = new Map()
   let now = Date.now()
   const clock = {
@@ -25,24 +29,41 @@ exports.updateFixture = function updateFixture(dir,profile) {
     after(fn,ms) {tasks.set(fn,now+ms);return ()=>tasks.delete(fn)},
   }
   const work = {turns:0,terminals:0,otherClient:false}
+  const cache = updateCache(profile,clock)
+  const installed = {platform:'win32',arch:'x64',version:previous?.installed ?? '0.2.0'}
+  const attempts = updateAttempts(cache,{publicKey,installed})
+  const outcome = previous && attempts.reconcile({
+    id:previous.id,expectedBuild:'matching',
+    service:previous.service==='offline' ? null : {environmentId:'local',apiRevision:SERVICE_API_REVISION,build:previous.service,pid:process.pid},
+  })
   const controller = updateController({
-    cache:updateCache(profile,clock), packaged:true, clock, publicKey,
-    installed:{platform:'win32',arch:'x64',version:'0.2.0'},
+    cache, packaged:true, clock, publicKey, installed, attempt:outcome,
     status:async()=>work,
     openNotes:async url=>{metrics.notes.push(url)},
     prepare:async pkg=>{
+      if (attempt) {
+        const {id} = attempts.begin(pkg)
+        attempts.shutdown(id)
+        attempts.claim(id)
+        attempts.installing(id)
+        attempts.reopen(id,attempt.result)
+        writeFileSync(pathResult,JSON.stringify({...attempt,id}))
+      }
       installs.push(pkg.offer.version)
       writeFileSync(log,JSON.stringify(installs))
     },
     async transport(url) {
       if (url.endsWith('/latest')) {
         metrics.checks++
+        if (response==='error') throw Error('offline')
+        if (response==='hold') await new Promise(resolve=>{release=resolve})
         const packages = installerFiles(version).map(item=>({...item,size:bytes.length,sha256}))
         const tag = 'v'+version
         manifest = Buffer.from(JSON.stringify({schema:1,tag,keyId,packages}))
         signature = sign(null,manifest,privateKey)
         const assets = packages.map(({file,size})=>({name:file,size}))
         assets.push({name:'mirai-update.json',size:manifest.length},{name:'mirai-update.sig',size:signature.length})
+        if (response==='missing') assets.shift()
         return Response.json({tag_name:tag,draft:false,prerelease:false,assets})
       }
       if (url.endsWith('.json')) return new Response(manifest)
@@ -57,6 +78,12 @@ exports.updateFixture = function updateFixture(dir,profile) {
   return {
     controller,
     async control(value={}) {
+      if (value.attempt) attempt=value.attempt
+      if (value.version) version=value.version
+      if (value.response) {
+        response=value.response
+        if (response==='release') release()
+      }
       if (value.advance) {
         now += value.advance
         for (const [fn,at] of [...tasks]) if (now>=at && tasks.delete(fn)) fn()

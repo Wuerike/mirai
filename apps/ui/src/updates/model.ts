@@ -86,6 +86,6 @@ export function updateView(state:UpdateSnapshot, language:Locale):View {
     if (actions.includes('defer')) buttons.push({action:'defer',label:t('updateDefer')})
     if (actions.includes('download')) buttons.push({action:'download',label:t('updateDownload',mb(size))})
   }
-  if (state.deferred) view.notice = undefined
+  if (state.deferred && downloadState==='idle') view.notice = undefined
   return view
 }

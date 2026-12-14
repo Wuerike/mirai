@@ -37,3 +37,19 @@
   border: 1px solid var(--line-strong); border-radius: var(--r-lg);
   background: var(--raised); color: var(--text); box-shadow: var(--shadow-pop);
 }
+
+.update-settings { max-width: 44rem; display: grid; gap: 16px; }
+.update-settings .update-summary { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.update-summary .field-hint { margin-top: 4px; }
+.update-settings > button { justify-self: start; }
+.update-settings .update-details {
+  padding: 18px; background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-lg);
+}
+.update-success { display: flex; align-items: center; gap: 8px; color: var(--accent); }
+@media (max-height: 540px) {
+  .settings-detail:has(.update-settings) { gap: 14px; padding-block: 14px; }
+  .update-settings { gap: 10px; }
+  .update-settings .update-details { gap: 6px; padding: 12px 16px; }
+  .update-settings .update-details header { padding-bottom: 8px; margin: 0; }
+  .update-settings .update-notes { margin: 0; }
+}

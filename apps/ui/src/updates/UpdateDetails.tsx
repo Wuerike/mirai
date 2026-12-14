@@ -34,7 +34,7 @@ export function UpdateDetails({state,dismiss,panel}:Props) {
   return <div className="update-details">
     <header>
       <img src="./mirai.svg" width="40" height="40" alt=""/>
-      <div><h2 aria-live="polite">{view.title}</h2><p>{view.installed}</p></div>
+      <div><h2 aria-live="polite">{view.title}</h2>{panel && <p>{view.installed}</p>}</div>
       {panel && <button type="button" className="icon-button" aria-label={t('close')} onClick={dismiss}><Icon name="close"/></button>}
     </header>
     {view.file && <p className="update-file"><Icon name="files"/>{view.file}</p>}

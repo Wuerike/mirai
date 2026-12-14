@@ -8,15 +8,17 @@ import type { ToolCalls } from '../chat/timeline'
 import { Page } from '../ui/Page'
 import { errorText } from '../ui/useAction'
 
+import { UpdateSettings } from '../updates/UpdateSettings'
 import { Appearance } from './AppearanceSettings'
 import { Shortcuts } from './Shortcuts'
-export type SettingsPage = 'shortcuts'| 'appearance'| 'sessions'|'tools'|'archive'
+export type SettingsPage = 'shortcuts'| 'appearance'| 'sessions'|'tools'|'archive'|'updates'
 
 const pages:{id:SettingsPage;title:string;value:(defaults:SessionDefaults)=>string}[] = [
   {id:'sessions',get title(){return t('sessions')},value:d=>modeLabels[d.accessMode]},
   {id:'shortcuts',get title(){return t('keyboardShortcuts')},value:()=>t('keyBindings')},
   {id:'appearance',get title(){return t('appearanceAndLanguage')},value:()=>t('themeAndColors')},
   {id:'tools',get title(){return t('tools')},value:()=>t('allowedWithoutApproval')},
+  {id:'updates',get title(){return t('updates')},value:()=>t('updateCheckVersion')},
   {id:'archive',get title(){return t('archiving')},value:d=>t(d.archiveDays===1 ? 'deleteAfterOneDay' : 'deleteAfterDays',d.archiveDays)},
 ]
 export const settingsTitle=(page:SettingsPage)=>pages.find(p=>p.id===page)!.title
@@ -33,7 +35,7 @@ export function SettingsList({defaults,selected,select}:{defaults:SessionDefault
 export function SettingsDetail({page,defaults,save,environmentId}:{page:SettingsPage;defaults:SessionDefaults;save:(defaults:SessionDefaults)=>void;environmentId?:string}) {
   function apply(value:SessionDefaults){ storeSessionDefaults(value); save(value) }
   return <Page title={settingsTitle(page)} className="settings-detail">
-    {page==='sessions' ? <>
+    {page==='updates' ? <UpdateSettings/> : page==='sessions' ? <>
       <section className="field-group">
         <label>{t('defaultAgent')}<select value={defaults.provider} onChange={e=>apply({...defaults,provider:e.target.value as ProviderName})}>{Object.entries(providerNames).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
         <AccessModePicker label={t('defaultAccessMode')}  value={defaults.accessMode} onChange={accessMode=>apply({...defaults,accessMode})}/>

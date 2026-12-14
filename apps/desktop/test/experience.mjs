@@ -2030,3 +2030,179 @@ test('SAFE-04 Agora não e saída normal preservam o pacote sem instalar', async
   assert.deepEqual((await page.updates()).installs,[])
   assert.equal((await page.updates()).downloads,0)
 })
+
+async function updateSettings(page) {
+  await waitFor(page,()=>document.querySelector('.rail-settings'))
+  await page.eval(()=>document.querySelector('.rail-settings').click())
+  await waitFor(page,()=>document.querySelector('[data-settings-page=updates]'))
+  await settingsScreen(page,'updates')
+  await waitFor(page,()=>document.querySelector('.update-check'))
+}
+const settingsText = page=>page.eval(()=>document.querySelector('.settings-detail').innerText)
+
+test('CHECK-03 a verificação automática permanece ativa sem controle de desativação', async t => {
+  const page = await desktop(t,'scripted',{updates:true})
+  await updateSettings(page)
+  const text = await settingsText(page)
+  assert.match(text,/Atualizações/)
+  assert.match(text,/ao abrir e a cada 6 horas/)
+  assert.match(text,/Nenhuma atualização disponível/)
+  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.settings-detail :is(button,input,select,[role=switch])')].map(el=>el.innerText)),['Verificar agora'])
+  await page.updates({advance:6*3600000})
+  assert.equal((await page.updates()).checks,2)
+})
+
+test('CHECK-04 Verificar agora mostra a consulta pendente e o resultado', async t => {
+  const page = await desktop(t,'scripted',{updates:true})
+  await updateSettings(page)
+  await page.updates({response:'hold',version:'0.3.0'})
+  await clickCenter(page,'.update-check')
+  await waitFor(page,()=>document.querySelector('.update-check').disabled)
+  assert.match(await settingsText(page),/Verificando atualizações/)
+  await page.updates({response:'release'})
+  await waitFor(page,()=>document.querySelector('.settings-detail [data-update-action=download]'))
+  assert.match(await settingsText(page),/Mirai 0\.3\.0 disponível/)
+  assert.equal((await settingsText(page)).split("Versão instalada · 0.2.0").length,2)
+  assert.equal(await page.eval(()=>document.querySelector('.update-check').disabled),false)
+  assert.equal((await page.updates()).downloads,0)
+})
+
+test('uma publicação incompatível informa indisponibilidade sem download nem instalação', async t => {
+  const page = await desktop(t,'scripted',{updates:true})
+  await updateSettings(page)
+  await page.updates({response:'missing',version:'0.3.0'})
+  await clickCenter(page,'.update-check')
+  await waitFor(page,()=>document.querySelector('.settings-detail').innerText.includes('Não há pacote verificado para esta instalação'))
+  assert.equal(await page.eval(()=>!!document.querySelector('.update-notice, [data-update-action=download], [data-update-action=install]')),false)
+})
+
+test('CHECK-09 erro de rede ou 15 s sem resposta mantêm a atividade utilizável e mostram falha', async t => {
+  const page = await desktop(t,'scripted',{updates:true})
+  await waitFor(page,()=>document.querySelector('#chat-message'))
+  for (const response of ['error','hold']) {
+    await updateSettings(page)
+    await page.updates({response})
+    await clickCenter(page,'.update-check')
+    if (response==='hold') {
+      await waitFor(page,()=>document.querySelector('.update-check').disabled)
+      await page.updates({advance:14999})
+      assert.match(await settingsText(page),/Verificando atualizações/)
+      await page.updates({advance:1})
+    }
+    await waitFor(page,()=>document.querySelector('.settings-detail').innerText.includes('Não foi possível verificar'))
+    assert.equal(await page.eval(()=>document.querySelector('.update-check').disabled),false)
+    await page.eval(()=>document.querySelector('.activity-rail button[aria-label="Atividades"]').click())
+    await waitFor(page,()=>document.querySelector('#chat-message'))
+    await message(page,'A conversa continua '+response)
+    assert.ok(await page.eval(text=>document.querySelector('main').innerText.includes(text),'A conversa continua '+response))
+  }
+})
+
+test('NOTICE-06 Configurações mantém acessível a oferta adiada', async t => {
+  const page = await openOffer(t)
+  await clickUpdate(page,'defer')
+  await waitFor(page,()=>!document.querySelector('.update-notice'))
+  await updateSettings(page)
+  await waitFor(page,()=>document.querySelector('.settings-detail [data-update-action=download]'))
+  assert.match(await settingsText(page),/Mirai 0\.3\.0 disponível/)
+  assert.equal((await settingsText(page)).split("Versão instalada · 0.2.0").length,2)
+  assert.equal(await page.eval(()=>!!document.querySelector('.update-notice, [data-update-action=defer]')),false)
+  await clickCenter(page,'.settings-detail [data-update-action=notes]')
+  assert.deepEqual((await page.updates()).notes,['https://github.com/Wuerike/mirai/releases/tag/v0.3.0'])
+  await clickCenter(page,'.settings-detail [data-update-action=download]')
+  await waitFor(page,()=>document.querySelector('.settings-detail progress')?.value===1000000)
+  assert.match(await settingsText(page),/1 de 4 MB/)
+  assert.equal(await page.eval(()=>document.querySelector('.update-notice')?.innerText),'Baixando 25%')
+  await clickCenter(page,'.settings-detail [data-update-action=cancel]')
+  await waitFor(page,()=>document.querySelector('.settings-detail [data-update-action=download]'))
+  assert.equal(await page.eval(()=>!!document.querySelector('.update-notice')),false)
+})
+
+test('NOTICE-09 teclado, dois idiomas e três temas mantêm ações acessíveis em 700x480 e 1280x840', async t => {
+  for (const locale of ['pt-BR','en']) {
+    const page = await desktop(t,'scripted',{updates:true,locale})
+    await updateSettings(page)
+    await page.updates({offer:true})
+    const pt=locale==='pt-BR'
+    for (const theme of ['dark','light','contrast']) {
+      await page.resize([1280,840])
+      await reviewTheme(page,theme)
+      await settingsScreen(page,'updates')
+      for (const size of [[1280,840],[700,480]]) {
+        await page.resize(size)
+        await waitFor(page,([w,h])=>innerWidth===w && innerHeight===h &&
+          !!document.querySelector('.shell[data-nav-collapsed]')===(w===700) &&
+          document.querySelector('.settings-detail [data-update-action=download]'),size)
+        const visible = selector=>page.eval(s=>[...document.querySelectorAll(s)].map(el=>{
+          const {x,y,right,bottom,height,width}=el.getBoundingClientRect()
+          if (x<0 || y<0 || right>innerWidth || bottom>innerHeight || width<=0 || height<=0 ||
+            el.scrollWidth>el.clientWidth || !el.contains(document.elementFromPoint(x+width/2,y+height/2))) return 'clipped'
+          return el.innerText
+        }),selector)
+        const actions=pt ? ['Ver novidades','Lembrar amanhã','Baixar · 4 MB'] : ['Release notes','Remind me tomorrow','Download · 4 MB']
+        assert.deepEqual(await visible('.settings-detail button'),[pt?'Verificar agora':'Check now',...actions])
+        assert.deepEqual(await visible('.update-notice'),[pt?'Nova versão 0.3.0':'New version 0.3.0'])
+        await page.eval(()=>document.querySelector('.update-notice').focus())
+        await page.key('Enter')
+        await waitFor(page,()=>document.activeElement.matches('.update-panel .icon-button'))
+        assert.deepEqual(await visible('.update-panel [data-update-action]'),actions)
+        for (const action of ['notes','defer','download']) {
+          await page.chord('Tab')
+          assert.equal(await page.eval(()=>document.activeElement.dataset.updateAction),action)
+        }
+        await page.key('Enter')
+        await waitFor(page,()=>document.querySelector('.update-panel progress')?.value===1000000)
+        assert.deepEqual(await visible('.update-panel [data-update-action]'),pt?['Cancelar','Ocultar']:['Cancel','Hide'])
+        await page.eval(()=>document.querySelector('.update-panel [data-update-action=cancel]').focus())
+        await page.key('Enter')
+        await waitFor(page,()=>document.querySelector('.update-panel [data-update-action=download]'))
+        await page.key('Escape')
+        await waitFor(page,()=>document.activeElement.matches('.update-notice'))
+      }
+    }
+    assert.equal((await page.updates()).downloads,6)
+  }
+})
+
+async function returnedUpdate(t,attempt) {
+  const page = await downloadOffer(t)
+  await page.updates({attempt})
+  await waitFor(page,()=>document.querySelector('[data-update-action=install]:enabled'))
+  await clickUpdate(page,'install')
+  await t.waitFor(async()=>assert.deepEqual((await page.updates()).installs,['0.3.0']))
+  await page.restart()
+  await updateSettings(page)
+  return page
+}
+
+test('APPLY-07 só versão e serviço confirmados removem o aviso e mostram sucesso em Configurações', async t => {
+  const page = await returnedUpdate(t,{installed:'0.3.0',service:'matching',result:'success'})
+  await waitFor(page,()=>document.querySelector('.update-success'))
+  assert.match(await settingsText(page),/Mirai 0\.3\.0 atualizado com sucesso/)
+  assert.equal(await page.eval(()=>!!document.querySelector('.update-notice, [data-update-action=retry], [data-update-action=install]')),false)
+  const files=await readdir(join(page.dir,'electron','updates'))
+  assert.equal(files.some(file=>file==='attempt.json' || file==='ready.json' || file.endsWith('.exe')),false)
+})
+
+test('RECOVER-02 recusa, falha, versão errada ou serviço incompatível mostram a causa sem sucesso', async t => {
+  for (const [result,installed,service,reason] of [
+    ['denied','0.2.0','matching',/negou a autorização/],
+    ['failed','0.2.0','matching',/instalador não concluiu/],
+    ['success','0.2.0','matching',/versão.*diferente/i],
+    ['success','0.3.0','old',/serviço.*diferente/i],
+    ['success','0.3.0','offline',/confirmar o serviço/],
+  ]) {
+    const page = await returnedUpdate(t,{installed,service,result})
+    await waitFor(page,()=>document.querySelector('.settings-detail [data-update-action=retry]'))
+    const text=await settingsText(page)
+    assert.match(text,reason)
+    assert.doesNotMatch(text,/atualizado com sucesso/)
+    assert.equal(await page.eval(()=>!!document.querySelector('[data-update-action=install]')),false)
+    if (result==='denied') {
+      await clickCenter(page,'.settings-detail [data-update-action=retry]')
+      await waitFor(page,()=>document.querySelector('.settings-detail [data-update-action=install]:enabled'))
+      assert.equal((await page.updates()).downloads,0)
+      assert.deepEqual((await page.updates()).installs,['0.3.0'])
+    }
+  }
+})

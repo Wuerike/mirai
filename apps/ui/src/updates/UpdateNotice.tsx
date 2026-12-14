@@ -32,6 +32,10 @@ function NoticePanel({state,notice}:{state:UpdateSnapshot; notice:string}) {
     document.addEventListener('pointerdown',outside,true)
     return () => document.removeEventListener('pointerdown',outside,true)
   },[open])
+  useLayoutEffect(()=>{
+    // A state change can remove the button that held the focus.
+    if (open && document.activeElement===document.body) panel.current?.querySelector<HTMLButtonElement>('.icon-button')?.focus()
+  })
   function close() {
     setOpen(false)
     trigger.current?.focus()
