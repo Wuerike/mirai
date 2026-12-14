@@ -26,6 +26,7 @@ import { initRestore } from '../src/sessions/restore'
 import { Store } from '../src/storage/database'
 import { recoverService, serve } from '../src/server'
 import { discover, LineClient } from '../src/client'
+import { updateBlockers } from '../src/updates'
 
 const env={environmentId:'test'}
 async function fixture(t:TestContext,{offline=false,accessMode='workspace-write',providers}:{offline?:boolean;accessMode?:AccessMode;providers?:ProviderRegistry}={}) {
@@ -64,6 +65,40 @@ async function fixture(t:TestContext,{offline=false,accessMode='workspace-write'
   }
   return {store,chats,db,dir,scope,path,call,create,tool,checkout,open,sent,first,creation}
 }
+
+test('atualização conta turnos por sessão inclusive na atividade oculta',async t=>{
+  const {store,call,first}=await fixture(t)
+  const other=(await call('workspace.create',env,{title:'Outra',selection:[]})).target as Target
+  const hidden=((await call('tabs.read',other)).tabs as WorkspaceTab[])[0].target
+  await call('navigation.select',first)
+  const a=command('provider.event',{...first,turnId:'1'})
+  const b=command('provider.event',{...hidden,turnId:'1'})
+  const c=command('provider.event',{...hidden,turnId:'2'})
+  for(const turn of [a,b,c])store.append(turn,'turn.started',{})
+  assert.deepEqual(updateBlockers(store),{turns:3,terminals:0})
+  for(const [i,turn] of [a,c,b].entries()){
+    store.append(turn,'turn.completed',{status:'interrupted'})
+    assert.deepEqual(updateBlockers(store),{turns:2-i,terminals:0})
+  }
+})
+
+test('atualização aguarda a saída real dos terminais de duas atividades',async t=>{
+  const {store,call,scope,first}=await fixture(t)
+  const other=(await call('workspace.create',env,{title:'Outra',selection:[]})).target as Target
+  const turn=command('provider.event',{...first,turnId:'active'})
+  store.append(turn,'turn.started',{})
+  const a=await call('terminal.create',scope),b=await call('terminal.create',other)
+  assert.deepEqual(updateBlockers(store),{turns:1,terminals:2})
+  await call('terminal.close',other,{id:b.id})
+  for(let i=0;i<500 && updateBlockers(store).terminals===2;i++)await new Promise(resolve=>setTimeout(resolve,10))
+  assert.deepEqual(updateBlockers(store),{turns:1,terminals:1})
+  store.append(turn,'turn.completed',{})
+  assert.deepEqual(updateBlockers(store),{turns:0,terminals:1})
+  await call('terminal.write',scope,{id:a.id,input:'exit\r'})
+  for(let i=0;i<500 && updateBlockers(store).terminals;i++)await new Promise(resolve=>setTimeout(resolve,10))
+  assert.deepEqual(updateBlockers(store),{turns:0,terminals:0})
+  assert.equal((await call('terminal.read',scope,{id:a.id})).exitCode,0)
+})
 
 test('atividade começa com a Sessão 1 aberta, sem conectar o agente',async t=>{
   const {store,chats,call,scope,open,first,creation,create,path}=await fixture(t,{offline:true,accessMode:'read-only'})

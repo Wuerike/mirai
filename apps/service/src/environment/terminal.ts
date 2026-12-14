@@ -89,6 +89,11 @@ export function openTerminals(store:Store,target:Target) {
   return Array.from(sessions.get(store)?.values() ?? []).filter(s=>sameScope(s,target) && s.exitCode===undefined && !s.closing).map(info)
 }
 
+export function liveTerminalCount(store:Store) {
+  // A close request does not guarantee that the process has exited yet.
+  return Array.from(sessions.get(store)?.values() ?? []).filter(s=>s.exitCode===undefined).length
+}
+
 function location(store:Store,target:Target) {
   if(target.workspaceId && archived(store,target.workspaceId)) throw appError('activityArchived')
   if(target.projectId || target.worktreeId) return readyCheckout(store,target).path
