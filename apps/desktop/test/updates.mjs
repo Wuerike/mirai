@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createHash, generateKeyPairSync, sign, verify } from 'node:crypto'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { signDistribution, verifyDistribution } from '../packaging/manifest.mjs'
 import { readOffer } from '../src/updates/manifest.ts'
 import { check } from '../src/updates/check.ts'
 import { schedule } from '../src/updates/schedule.ts'
+import { updateCache } from '../src/updates/cache.ts'
 import { releaseStatus } from '../src/updates/release.ts'
 
 const stable = { tag_name:'v0.10.0', draft:false, prerelease:false }
@@ -371,4 +372,104 @@ test('retomar depois de duas janelas perdidas consulta uma vez e volta ao calend
   clock.tick(4 * hour)
   assert.deepEqual(times, [0, 14, 18])
   app.stop()
+})
+
+test('NOTICE-05 o lembrete persiste por 24 h apenas para a tag adiada', async t => {
+  const profile = await temporaryDirectory(t)
+  const clock = fakeClock()
+  const first = updateCache(profile, clock)
+  clock.tick(hour)
+  first.defer('v0.10.0')
+  clock.tick(24 * hour - 1)
+  const reopened = updateCache(profile, clock)
+  assert.equal(reopened.deferred('v0.10.0'), true)
+  assert.equal(reopened.deferred('v0.11.0'), false)
+  assert.equal(updateCache(await temporaryDirectory(t), clock).deferred('v0.10.0'), false)
+  clock.tick(1)
+  assert.equal(reopened.deferred('v0.10.0'), false)
+})
+
+test('NOTICE-07 o aviso reaparece ao vencerem as 24 h com o Mirai aberto', async t => {
+  const profile = await temporaryDirectory(t)
+  const clock = fakeClock()
+  updateCache(profile, clock).defer('v0.10.0')
+  clock.tick(6 * hour)
+  const reopened = updateCache(profile, clock)
+  const notifications = []
+  const stop = reopened.onReminder('v0.10.0', () => notifications.push(reopened.deferred('v0.10.0')))
+  clock.tick(18 * hour - 1)
+  assert.deepEqual(notifications, [])
+  clock.tick(1)
+  assert.deepEqual(notifications, [false])
+  stop()
+})
+
+test('RECOVER-06 histórico local registra origem, destino, etapa e resultado sem dados privados', async t => {
+  const profile = await temporaryDirectory(t)
+  const clock = fakeClock()
+  const cache = updateCache(profile, clock)
+  const entry = { from:'0.9.0', to:'0.10.0', step:'install', result:'denied' }
+  const at = clock.now()
+  cache.record({ ...entry, secret:'secret', token:'token', project:'project', conversation:'conversation' })
+  clock.tick(500)
+  cache.record({ ...entry, step:'reopen', result:'failed' })
+  const expected = [{ ...entry, at }, { ...entry, step:'reopen', result:'failed', at:at + 500 }]
+  assert.deepEqual(updateCache(profile, clock).history, expected)
+  assert.deepEqual(JSON.parse(await readFile(join(cache.directory, 'history.json'), 'utf8')), expected)
+  assert.throws(() => cache.record({ ...entry, result:'secret data' }))
+})
+
+test('o perfil mantém ETag, metadados e janela da API, sem expor o arquivo ou deixar gravações parciais', async t => {
+  const profile = await temporaryDirectory(t)
+  const clock = fakeClock()
+  const cache = updateCache(profile, clock)
+  const options = github()
+  const first = await check(options)
+  cache.saveCheck({ ...first.cache, retryAt:clock.now() + 1000 })
+  const reopened = updateCache(profile, clock)
+  assert.deepEqual(reopened.check, JSON.parse(JSON.stringify({ ...first.cache, retryAt:clock.now() + 1000 })))
+  assert.equal((await check({ ...options, clock, previous:reopened.check })).state, 'error')
+  assert.deepEqual(options.requests.map(request => request.url), metadata)
+  const files = await readdir(cache.directory)
+  assert.deepEqual(files, ['check.json'])
+  if (process.platform !== 'win32') {
+    assert.equal((await stat(cache.directory)).mode & 0o777, 0o700)
+    assert.equal((await stat(join(cache.directory, files[0]))).mode & 0o777, 0o600)
+  }
+})
+
+test('o perfil conserva o pacote pronto para a oferta exata e descarta o parcial órfão', async t => {
+  const profile = await temporaryDirectory(t)
+  const cache = updateCache(profile)
+  const signed = signedRelease()
+  const offer = readOffer(signed, keys.publicKey, installed)
+  const partial = cache.partialPath()
+  await writeFile(partial, packages[0].file, { flag:'wx', mode:0o600 })
+  cache.publish(partial, offer, signed)
+  const orphan = cache.partialPath()
+  await writeFile(orphan, 'incomplete')
+  const reopened = updateCache(profile)
+  assert.deepEqual(reopened.ready, { offerId:offer.offerId, signed })
+  assert.equal(await readFile(reopened.packagePath(offer), 'utf8'), packages[0].file)
+  await assert.rejects(readFile(orphan), { code:'ENOENT' })
+  const other = readOffer(signed, keys.publicKey, { ...installed, platform:'win32' })
+  await assert.rejects(readFile(reopened.packagePath(other)), { code:'ENOENT' })
+  reopened.discard(offer)
+  await assert.rejects(readFile(reopened.packagePath(offer)), { code:'ENOENT' })
+  assert.equal(updateCache(profile).ready, undefined)
+})
+
+test('metadados malformados no perfil não impedem outra consulta nem autorizam o pacote', async t => {
+  const profile = await temporaryDirectory(t)
+  const { directory } = updateCache(profile)
+  for (const signed of [null, {}, { signature:'abc', manifest:'abc', release:{ ...stable, assets:null } }]) {
+    await writeFile(join(directory, 'check.json'), JSON.stringify({ signed, etag:[], retryAt:'9999999999999' }))
+    await writeFile(join(directory, 'ready.json'), JSON.stringify({ signed, offerId:'a'.repeat(64) }))
+    const reopened = updateCache(profile)
+    assert.deepEqual(reopened.check, {})
+    assert.equal(reopened.ready, undefined)
+    const options = github()
+    assert.equal((await check({ ...options, previous:reopened.check })).state, 'available')
+    assert.deepEqual(options.requests.map(request => request.url), metadata)
+  }
 })
