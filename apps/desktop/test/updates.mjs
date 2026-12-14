@@ -1501,3 +1501,51 @@ test('a confirmação de abertura antes do limite cancela a recuperação e o se
     assert.equal(openings.length,stuck === 'none' ? 1 : 0)
   }
 })
+
+import { installWindows } from '../src/updates/windows.ts'
+
+async function targetPackage(t, platform, arch='x64') {
+  const cache = updateCache(await temporaryDirectory(t))
+  const signed = signedRelease(), source = { publicKey:keys.publicKey, installed:{ ...installed,platform,arch } }
+  const offer = readOffer(signed, keys.publicKey, source.installed)
+  const path = cache.packagePath(offer)
+  await writeFile(path,offer.file)
+  return { pkg:{ path, signed, offer },source }
+}
+
+const windowsApp = 'C:\\Users\\Ana Dias\\AppData\\Local\\Programs\\Mirai\\Mirai.exe'
+test('o Inno Setup usa a pasta de origem sem encerrar outros programas, elevar ou reiniciar o Windows', async t => {
+  const { pkg, source } = await targetPackage(t,'win32')
+  const calls = []
+  assert.equal(await installWindows(windowsApp,pkg,source,async (file,args) => {
+    calls.push({ file,args, bytes:await readFile(file,'utf8') })
+    return 0
+  }),'success')
+  assert.equal(calls.length,1)
+  assert.equal(calls[0].bytes,'Mirai-0.10.0-windows-x64.exe')
+  assert.match(calls[0].file,/\.exe$/)
+  assert.deepEqual(calls[0].args.sort(),['/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/RESTARTEXITCODE=3010',
+    '/NOCLOSEAPPLICATIONS','/NORESTARTAPPLICATIONS','/CURRENTUSER','/DIR=C:\\Users\\Ana Dias\\AppData\\Local\\Programs\\Mirai'].sort())
+  const recipe = await readFile('apps/desktop/packaging/installers/windows.iss','utf8')
+  assert.match(recipe,/^PrivilegesRequired=lowest$/m)
+})
+
+test('o código de reinício pendente difere de cancelamento e falhas do Inno Setup', async t => {
+  const { pkg, source } = await targetPackage(t,'win32')
+  for (const [code,result] of [[3010,'restart-required'],[2,'denied'],[5,'denied'],[4,'failed'],[8,'failed'],[-1,'failed']]) {
+    assert.equal(await installWindows(windowsApp,pkg,source,async () => code),result)
+  }
+})
+
+test('o instalador do Windows recusa caminho relativo, outro destino ou arquivo trocado', async t => {
+  const { pkg, source } = await targetPackage(t,'win32')
+  const calls = [], run = async file => { calls.push(file); return 0 }
+  for (const path of ['Mirai.exe','C:\\Users\\Ana\\Outro.exe']) {
+    assert.equal(await installWindows(path,pkg,source,run),'failed')
+  }
+  const linux = await targetPackage(t,'linux')
+  assert.equal(await installWindows(windowsApp,linux.pkg,linux.source,run),'failed')
+  await writeFile(pkg.path,'other')
+  assert.equal(await installWindows(windowsApp,pkg,source,run),'failed')
+  assert.deepEqual(calls,[])
+})
