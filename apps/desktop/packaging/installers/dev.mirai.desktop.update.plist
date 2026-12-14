@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>dev.mirai.desktop.update</string>
+  <key>BundleProgram</key><string>Contents/MacOS/MiraiUpdate</string>
+  <key>ProgramArguments</key><array><string>MiraiUpdate</string><string>--daemon</string></array>
+  <key>MachServices</key><dict><key>dev.mirai.desktop.update</key><true/></dict>
+</dict>
+</plist>

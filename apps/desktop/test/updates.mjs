@@ -1631,3 +1631,59 @@ test('o DEB instala o auxiliar restrito e o agente polkit, mantendo o postinst n
   assert.match(postinst,/account=.*MIRAI_SERVICE_USER/)
   assert.match(postinst,/exec runuser -u "\$account"/)
 })
+
+import { installMac } from '../src/updates/mac.ts'
+
+const macApp = '/Applications/Mirai.app/Contents/MacOS/Mirai'
+for (const arch of ['arm64','x64']) {
+  test(`o macOS ${arch} encaminha ao auxiliar de Aplicativos apenas o PKG certo com o manifesto original`, async t => {
+    const { pkg,source } = await targetPackage(t,'darwin',arch)
+    const calls = []
+    assert.equal(await installMac(macApp,pkg,source,'pt-BR',async (file,args) => {
+      calls.push({file,args,bytes:await readFile(args[0],'utf8')})
+      return 0
+    }),'success')
+    assert.deepEqual(calls,[{
+      file:'/Applications/Mirai.app/Contents/MacOS/MiraiUpdate', bytes:`Mirai-0.10.0-macos-${arch}.pkg`,
+      args:[pkg.path,pkg.signed.manifest,pkg.signed.signature,'pt-BR'],
+    }])
+  })
+}
+
+test('o macOS distingue recusa de autorização de erro do instalador e não repete a solicitação', async t => {
+  const { pkg,source } = await targetPackage(t,'darwin')
+  for (const [code,outcome] of [[126,'denied'],[1,'failed'],[-1,'failed']]) {
+    const commands = []
+    assert.equal(await installMac(macApp,pkg,source,'en',async file => { commands.push(file); return code }),outcome)
+    assert.deepEqual(commands,['/Applications/Mirai.app/Contents/MacOS/MiraiUpdate'])
+  }
+})
+
+test('app fora de Aplicativos, pacote adulterado e troca de arquitetura não pedem autorização no Mac', async t => {
+  const { pkg,source } = await targetPackage(t,'darwin')
+  const calls = [], run = async file => calls.push(file)
+  assert.equal(await installMac('/tmp/Mirai.app/Contents/MacOS/Mirai',pkg,source,'en',run),'failed')
+  assert.equal(await installMac(macApp,pkg,{ ...source,installed:{ ...source.installed,arch:'arm64' } },'en',run),'failed')
+  assert.equal(await installMac(macApp,{ ...pkg, signed:{ ...pkg.signed,signature:'bad' } },source,'en',run),'failed')
+  await writeFile(pkg.path,Buffer.alloc(pkg.offer.size))
+  assert.equal(await installMac(macApp,pkg,source,'en',run),'failed')
+  assert.deepEqual(calls,[])
+})
+
+test('a autorização temporária do Mac restringe o daemon ao binário do bundle e confere a cópia antes do installer', async () => {
+  const files = 'apps/desktop/packaging/installers/'
+  const recipe = await readFile(files+'dev.mirai.desktop.update.plist','utf8')
+  assert.match(recipe,/<key>BundleProgram<\/key>\s*<string>Contents\/MacOS\/MiraiUpdate<\/string>/)
+  assert.doesNotMatch(recipe,/KeepAlive|RunAtLoad|\/tmp/)
+  const swift = await readFile(files+'MiraiUpdate.swift','utf8')
+  assert.match(swift,/SMAppService\.daemon/)
+  assert.match(swift,/\.unregister\(/)
+  assert.match(swift,/setCodeSigningRequirement/)
+  assert.match(swift,/isValidSignature[\s\S]+SHA256[\s\S]+--check-signature[\s\S]+\/usr\/sbin\/installer/)
+  if (process.platform === 'darwin') {
+    const { execFileSync } = await import('node:child_process')
+    const arch = process.arch === 'arm64' ? 'arm64' : 'x86_64'
+    execFileSync('/usr/bin/xcrun',['swiftc','-target',`${arch}-apple-macosx13.0`,'-typecheck',files+'MiraiUpdate.swift'])
+    assert.match(execFileSync('/usr/bin/plutil',['-lint',files+'dev.mirai.desktop.update.plist'],{encoding:'utf8'}),/OK/)
+  }
+})
