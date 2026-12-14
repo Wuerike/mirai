@@ -33,13 +33,14 @@ function updateGate(store:Store,sockets:Set<Socket>,scheduler:CleanupScheduler,b
     clearTimeout(held.timer)
     held=undefined
     scheduler.suspend(false)
+    chatsFor(store).cancelUpdate()
   }
   function status(){
     return {...updateBlockers(store),otherClient:sockets.size>1}
   }
   function ensureIdle(){
     const {turns,terminals,otherClient}=status()
-    if(turns || terminals || otherClient || busy())throw appError('operationInProgress')
+    if(turns || terminals || otherClient || busy() || chatsFor(store).updateConflict)throw appError('operationInProgress')
   }
   async function request(socket:Socket,req:Command) {
     store.checkTarget(req)
@@ -48,6 +49,7 @@ function updateGate(store:Store,sockets:Set<Socket>,scheduler:CleanupScheduler,b
     if(req.action==='updates.reserve' && !held){
       ensureIdle()
       const id=randomUUID()
+      chatsFor(store).reserveUpdate()
       held={socket,id,expires:Date.now()+60_000,timer:setTimeout(()=>release(socket),60_000)}
       held.timer.unref()
       scheduler.suspend(true)

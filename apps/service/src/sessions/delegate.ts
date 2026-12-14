@@ -56,6 +56,8 @@ export class Chats {
   readonly deliveries: Deliveries
   readonly requests: Requests
   private locks = new Map<string, Promise<unknown>>()
+  private sending=0
+  private update?:{started:boolean;drains:Map<string,Target>}
   private closed = false
   private preparing=new Set<string>()
   private connections = new Map<string, Promise<ChatProvider>>()
@@ -149,7 +151,31 @@ export class Chats {
     return { output: String(row.output), cut: row.cut === 1 }
   }
 
+  get updateConflict() {
+    return this.locks.size>0 || this.sending>0 || this.update?.started===true
+  }
+
+  reserveUpdate(){
+    if(this.update || this.updateConflict)throw appError('operationInProgress')
+    this.update={started:false,drains:new Map()}
+  }
+
+  cancelUpdate(){
+    const held=this.update
+    this.update=undefined
+    if(!held || this.closed)return
+    for(const target of held.drains.values())void this.drain(target).catch(()=>{})
+    void this.deliveries.flush()
+  }
+
+  // Sending can outlive the session lock before the provider reports turn.started.
+  private trackSend(pending:Promise<void>){
+    this.sending++
+    void pending.finally(()=>{this.sending--})
+  }
+
   private async serial<T>(target: Target, run: () => Promise<T> | T, purpose='chat'): Promise<T> {
+    if(this.update)throw appError('operationInProgress')
     const key = JSON.stringify([purpose,target.sessionId])
     const previous = this.locks.get(key) ?? Promise.resolve()
     const current = previous.then(run, run)
@@ -372,7 +398,10 @@ export class Chats {
       this.store.append(req, 'chat.task', event.task)
       if (event.task.state !== 'running') this.requests.expire({ sessionId: session.id }, p => p.agentId === event.task.taskId)
     }
-    if (event.kind === 'started') this.store.append(req, 'turn.started', { at: event.at, ...(event.initiator ? { initiator: event.initiator } : {}) })
+    if (event.kind === 'started') {
+      if(this.update)this.update.started=true
+      this.store.append(req, 'turn.started', { at: event.at, ...(event.initiator ? { initiator: event.initiator } : {}) })
+    }
     if (event.kind === 'completed') {
       if (turnId && this.store.sql.prepare(`SELECT 1 FROM events WHERE kind='turn.completed' AND json_extract(target,'$.sessionId')=?
         AND json_extract(target,'$.turnId')=? LIMIT 1`).get(session.id, turnId)) return
@@ -417,6 +446,7 @@ export class Chats {
   }
 
   protected async tool(origin: ChatSession, event: Extract<ProviderEvent, { kind: 'tool' }>): Promise<string> {
+    if(this.update)throw appError('operationInProgress')
     let args = event.args ?? {}
     if (event.tool==='mirai_delegate') {
       const accessMode=sessionAccessMode(args.accessMode,origin.accessMode)
@@ -528,10 +558,10 @@ export class Chats {
       return intent
     }
     // The lock is free once the turn is written, so a message sent before Claude answers joins the queue.
-    void app.send(session.thread_id ?? this.session(request.target).thread_id!, { text, images: images.map(({ mediaType, data }) => ({ mediaType, data })) }, { composed }).then(() => {
+    this.trackSend(app.send(session.thread_id ?? this.session(request.target).thread_id!, { text, images: images.map(({ mediaType, data }) => ({ mediaType, data })) }, { composed }).then(() => {
       advanceNativeCursor(this.store,session,sequence)
       if (question && question.requestId !== undefined) resolveQuestion(this.store,request,question.requestId)
-    }, error => this.store.append(request, 'chat.failed', eventErrorFields(error)))
+    }, error => {this.store.append(request, 'chat.failed', eventErrorFields(error))}))
     return intent
   }
 
@@ -539,13 +569,17 @@ export class Chats {
   private deliver(session: ChatSession, app: ChatProvider, item: Queued, steer = false) {
     const request = command('chat.send', this.target(session), {}, item.operation)
     const message=this.store.append(request, 'chat.message', { role: 'user', text: item.text, at: Date.now(), ...(item.attachments.length ? { attachments: item.attachments } : {}), ...(steer ? { steer: true } : {}) })
-    void Promise.resolve().then(() => app.send(session.thread_id ?? this.session(request.target).thread_id!, { text: item.text, images: loadImages(this.store, item.attachments) },
+    this.trackSend(Promise.resolve().then(() => app.send(session.thread_id ?? this.session(request.target).thread_id!, { text: item.text, images: loadImages(this.store, item.attachments) },
       { composed: item.composed, ...(steer ? { priority: 'now' as const } : {}) }))
-      .then(()=>advanceNativeCursor(this.store,session,message.sequence),error=>this.store.append(request,'chat.failed',eventErrorFields(error)))
+      .then(()=>{advanceNativeCursor(this.store,session,message.sequence)},error=>{this.store.append(request,'chat.failed',eventErrorFields(error))}))
   }
 
   /** Sends the first queued message when no turn runs and the queue is not paused. */
   private drain(target: Target) {
+    if(this.update){
+      this.update.drains.set(target.sessionId!,target)
+      return Promise.resolve()
+    }
     return this.serial(target, async () => {
       const session = this.session(target)
       if (!queued(this.store, target).length) return

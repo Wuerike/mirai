@@ -27,6 +27,7 @@ import { Store } from '../src/storage/database'
 import { recoverService, serve } from '../src/server'
 import { discover, LineClient } from '../src/client'
 import { updateBlockers } from '../src/updates'
+import { enqueue, queued } from '../src/sessions/queue'
 
 const env={environmentId:'test'}
 async function fixture(t:TestContext,{offline=false,accessMode='workspace-write',providers}:{offline?:boolean;accessMode?:AccessMode;providers?:ProviderRegistry}={}) {
@@ -189,6 +190,72 @@ test('confirmar encerra o serviço local e mantém o banco legível',async t=>{
   const db=new Store(join(dir,'mirai.sqlite'),env.environmentId)
   try {assert.equal(db.sql.prepare('PRAGMA integrity_check').get()?.integrity_check,'ok')}
   finally {db.close()}
+})
+
+test('conclusão durante a reserva conserva a fila e o cancelamento despacha uma vez',async t=>{
+  const {store,chats,sent,first}=await fixture(t)
+  const app=await chats.connect(chats.session(first))
+  assert.ok(app instanceof Claude)
+  const threadId=chats.session(first).thread_id!
+  enqueue(store,command('chat.send',first),'Próxima',false)
+  chats.reserveUpdate()
+  app['emit']({kind:'completed',threadId,turnId:'anterior',status:'completed',durationMs:2,at:Date.now()})
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.deepEqual(queued(store,first).map(item=>item.text),['Próxima'])
+  assert.deepEqual(sent,[])
+  chats.cancelUpdate()
+  await t.waitFor(()=>assert.deepEqual(sent,[{thread:threadId,text:'Próxima'}]))
+  assert.deepEqual(queued(store,first),[])
+})
+
+test('a reserva impede envio direto e delegação, mas mantém o resultado aguardando a origem',async t=>{
+  const {store,chats,tool,sent,first,call}=await fixture(t)
+  const assignment={title:'Teste',instruction:'Revise'}
+  const child=(await call('assignment.start',first,assignment)).target as Target
+  chats.reserveUpdate()
+  await assert.rejects(chats.send(command('chat.send',first,{text:'Mensagem'})))
+  await assert.rejects(tool(first,'mirai_delegate',assignment))
+  chats.deliveries.queue(child,first,'Resultado')
+  await chats.deliveries.flush()
+  assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM assignments').get()?.n,1)
+  assert.equal(store.sql.prepare('SELECT state FROM chat_deliveries').get()?.state,'queued')
+  assert.deepEqual(sent.map(item=>item.text),['Revise'])
+  chats.cancelUpdate()
+  await chats.deliveries.flush()
+  assert.equal(store.sql.prepare('SELECT state FROM chat_deliveries').get()?.state,'delivered')
+  assert.equal(sent.length,2)
+  assert.ok(sent[1].text.endsWith('\nResultado'))
+})
+
+test('a reserva recusa o envio em trânsito mesmo antes do evento de início',async t=>{
+  const {call}=await updateService(t)
+  let resolve!:(value:string)=>void
+  const sent=new Promise<string>(done=>{resolve=done})
+  t.mock.method(Claude.prototype,'open',async()=>'thread')
+  t.mock.method(Claude.prototype,'send',()=>sent)
+  const scope=(await call('workspace.create',{title:'Atividade',selection:[]})).target as Target
+  const first=((await call('tabs.read',{},scope)).tabs as WorkspaceTab[])[0].target
+  assert.deepEqual(await call('chat.send',{text:'Iniciar'},first),{accepted:true})
+  await assert.rejects(call('updates.reserve'))
+  resolve('id')
+  const {reservation}=await call('updates.reserve')
+  assert.deepEqual(await call('updates.cancel',{reservation}),{cancelled:true})
+})
+
+test('turno iniciado na preparação impede a parada mesmo se terminar antes da confirmação',async t=>{
+  const {call}=await updateService(t)
+  let app!:Claude
+  t.mock.method(Claude.prototype,'open',async function(this:Claude){app=this;return 'thread'})
+  const scope=(await call('workspace.create',{title:'Atividade',selection:[]})).target as Target
+  const first=((await call('tabs.read',{},scope)).tabs as WorkspaceTab[])[0].target
+  await call('chat.reconnect',{},first)
+  const {reservation}=await call('updates.reserve')
+  const event={threadId:'thread',turnId:'novo',at:Date.now()}
+  app['emit']({...event,kind:'started'})
+  assert.equal((await call('updates.status')).turns,1)
+  app['emit']({...event,kind:'completed',status:'completed',durationMs:1})
+  await assert.rejects(call('updates.commit',{reservation}))
+  assert.equal((await call('system.info')).pid,process.pid)
 })
 
 test('atividade começa com a Sessão 1 aberta, sem conectar o agente',async t=>{
