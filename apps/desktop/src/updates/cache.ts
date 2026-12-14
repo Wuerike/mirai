@@ -61,9 +61,14 @@ export function updateCache(profile: string, clock = systemClock) {
     return join(directory, file)
   }
 
-  function discard(offer: Offer) {
-    rmSync(packagePath(offer), { force:true })
-    if (ready?.offerId === offer.offerId) {
+  function discard(offer?: Offer) {
+    if (offer) rmSync(packagePath(offer), { force:true })
+    else if (ready) {
+      for (const name of readdirSync(directory)) {
+        if (complete.exec(name)?.[1] === ready.offerId) rmSync(join(directory, name), { force:true })
+      }
+    }
+    if (ready && (!offer || ready.offerId === offer.offerId)) {
       rmSync(join(directory, 'ready.json'), { force:true })
       ready = undefined
     }

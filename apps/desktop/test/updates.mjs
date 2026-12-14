@@ -3,12 +3,15 @@ import test from 'node:test'
 import { createHash, generateKeyPairSync, sign, verify } from 'node:crypto'
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { signDistribution, verifyDistribution } from '../packaging/manifest.mjs'
 import { readOffer } from '../src/updates/manifest.ts'
 import { check } from '../src/updates/check.ts'
 import { schedule } from '../src/updates/schedule.ts'
 import { updateCache } from '../src/updates/cache.ts'
+import { downloader, restorePackage, verifyPackage } from '../src/updates/download.ts'
 import { releaseStatus } from '../src/updates/release.ts'
 
 const stable = { tag_name:'v0.10.0', draft:false, prerelease:false }
@@ -472,4 +475,177 @@ test('metadados malformados no perfil não impedem outra consulta nem autorizam 
     assert.equal((await check({ ...options, previous:reopened.check })).state, 'available')
     assert.deepEqual(options.requests.map(request => request.url), metadata)
   }
+})
+
+const payload = Buffer.from(packages[0].file)
+
+async function transfer(t, options = {}) {
+  const profile = await temporaryDirectory(t)
+  const cache = updateCache(profile)
+  const signed = signedRelease()
+  const source = { publicKey:keys.publicKey, installed, transport:async () => new Response(payload), ...options }
+  const offer = readOffer(signed, keys.publicKey, installed)
+  const client = downloader({ ...source, cache })
+  return { profile, cache, signed, source, offer, client, start:() => client.start(offer, signed) }
+}
+
+test('FETCH-02 dois cliques em Baixar transferem uma vez o arquivo da oferta', async t => {
+  const sent = []
+  const server = createServer((_req, res) => {
+    sent.push(payload.length)
+    res.end(payload)
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  const calls = []
+  const transport = (url, init) => {
+    calls.push(url)
+    return fetch(`http://127.0.0.1:${server.address().port}`, init)
+  }
+  const { start, cache, offer } = await transfer(t, { transport })
+  assert.deepEqual(calls, [])
+  const [first, second] = await Promise.all([start(), start()])
+  assert.deepEqual(calls, [assets + packages[0].file])
+  assert.deepEqual(sent, [payload.length])
+  assert.deepEqual(first, { state:'ready', path:cache.packagePath(offer) })
+  assert.deepEqual(second, first)
+  assert.deepEqual(await readFile(first.path), payload)
+  if (process.platform !== 'win32') assert.equal((await stat(first.path)).mode & 0o777, 0o600)
+})
+
+function interruptedStream() {
+  return new Response(new ReadableStream({ start(controller) { controller.enqueue(payload.subarray(0, 5)) } }))
+}
+
+test('FETCH-06 erro de rede, disco cheio e 60 s de inatividade permitem recomeçar de zero', async t => {
+  for (const failure of ['network', 'space', 'timeout']) {
+    const clock = fakeClock()
+    const received = Promise.withResolvers()
+    const events = []
+    let fail = true
+    const progress = (bytes, size) => {
+      events.push([bytes, size])
+      if (bytes === 5) received.resolve()
+    }
+    const transport = async () => {
+      if (fail && failure === 'network') throw Error('offline')
+      if (fail && failure === 'timeout') return interruptedStream()
+      return new Response(payload)
+    }
+    const availableSpace = async () => fail && failure === 'space' ? payload.length - 1 : payload.length + 1
+    const { start, cache } = await transfer(t, { transport, progress, clock, availableSpace })
+    const pending = start()
+    if (failure === 'timeout') {
+      await received.promise
+      clock.tick(59_999)
+      assert.deepEqual(events, [[0, payload.length], [5, payload.length]])
+      clock.tick(1)
+    }
+    assert.deepEqual(await pending, { state:'failed', reason:failure })
+    assert.deepEqual(await readdir(cache.directory), [])
+    fail = false
+    events.length = 0
+    const result = await start()
+    assert.equal(result.state, 'ready')
+    assert.deepEqual(events, [[0, payload.length], [payload.length, payload.length]])
+    assert.deepEqual(await readFile(result.path), payload)
+  }
+})
+
+test('FETCH-07 assinatura, versão, destino, tamanho ou SHA-256 divergentes impedem execução', async t => {
+  const { start, offer, source, signed } = await transfer(t)
+  const { path } = await start()
+  assert.equal(await verifyPackage(path, offer, signed, source), true)
+  for (const change of [{ version:'0.11.0' }, { tag:'v0.11.0' }, { platform:'win32' }, { arch:'arm64' },
+    { size:offer.size+1 }, { sha256:'a'.repeat(64) }, { file:'other.deb' }, { offerId:'0'.repeat(64) }]) {
+    assert.equal(await verifyPackage(path, { ...offer, ...change }, signed, source), false)
+  }
+  assert.equal(await verifyPackage(path, offer, { ...signed, signature:'invalid' }, source), false)
+  assert.equal(await verifyPackage(path, offer, signed, { ...source, installed:{ ...installed, version:'0.11.0' } }), false)
+  await writeFile(path, payload.subarray(1))
+  assert.equal(await verifyPackage(path, offer, signed, source), false)
+  await writeFile(path, Buffer.alloc(payload.length))
+  assert.equal(await verifyPackage(path, offer, signed, source), false)
+})
+
+test('FETCH-08 a falha de integridade descarta o arquivo e exibe erro antes da nova tentativa', async t => {
+  let count = 0
+  const transport = async () => new Response(count++ === 0 ? Buffer.alloc(payload.length) : payload)
+  const { start, cache } = await transfer(t, { transport })
+  assert.deepEqual(await start(), { state:'failed', reason:'integrity' })
+  assert.equal(cache.ready, undefined)
+  assert.deepEqual(await readdir(cache.directory), [])
+  assert.equal(count, 1)
+  const retry = await start()
+  assert.equal(retry.state, 'ready')
+  assert.deepEqual(await readFile(retry.path), payload)
+})
+
+test('cancelar elimina o arquivo incompleto e interrompe a leitura', async t => {
+  const received = Promise.withResolvers()
+  let signal
+  const transport = async (_url, init) => { signal = init.signal; return interruptedStream() }
+  const progress = bytes => { if (bytes === 5) received.resolve() }
+  const { client, start, cache } = await transfer(t, { transport, progress })
+  const result = start()
+  await received.promise
+  const [partial] = await readdir(cache.directory)
+  assert.match(partial, /\.part$/)
+  assert.deepEqual(await readFile(join(cache.directory, partial)), payload.subarray(0, 5))
+  client.cancel()
+  assert.deepEqual(await result, { state:'cancelled' })
+  assert.equal(signal.aborted, true)
+  assert.deepEqual(await readdir(cache.directory), [])
+})
+
+test('truncamento, tamanho excessivo e Content-Length divergente não publicam nem excedem o limite', async t => {
+  for (const response of [new Response(payload.subarray(1)), new Response(Buffer.concat([payload, Buffer.of(1)])),
+    new Response(payload, { headers:{ 'content-length':'999999' } })]) {
+    const events = []
+    const { start, cache } = await transfer(t, { transport:async () => response, progress:bytes => events.push(bytes) })
+    assert.deepEqual(await start(), { state:'failed', reason:'integrity' })
+    assert.equal(events.every(n => n <= payload.length), true)
+    assert.deepEqual(await readdir(cache.directory), [])
+  }
+})
+
+test('o progresso soma os blocos recebidos e só publica o pacote completo', async t => {
+  const opened = Promise.withResolvers()
+  const progress = []
+  const next = Promise.withResolvers()
+  const transferOptions = {
+    transport:async () => new Response(new ReadableStream({ start(controller) { opened.resolve(controller) } })),
+    progress(bytes, size) { progress.push([bytes, size]); if (bytes === 3) next.resolve() },
+  }
+  const { start, cache } = await transfer(t, transferOptions)
+  const pending = start()
+  const stream = await opened.promise
+  stream.enqueue(payload.subarray(0, 3))
+  await next.promise
+  assert.equal(cache.ready, undefined)
+  stream.enqueue(payload.subarray(3))
+  stream.close()
+  assert.equal((await pending).state, 'ready')
+  assert.deepEqual(progress, [[0, payload.length], [3, payload.length], [payload.length, payload.length]])
+})
+
+test('a reabertura confere outra vez o arquivo e remove um pacote trocado', async t => {
+  const { start, profile, source, offer, signed } = await transfer(t)
+  const { path } = await start()
+  assert.deepEqual(await restorePackage(updateCache(profile), source), { path, offer, signed })
+  await writeFile(path, Buffer.alloc(payload.length))
+  assert.equal(await restorePackage(updateCache(profile), source), undefined)
+  await assert.rejects(readFile(path), { code:'ENOENT' })
+  assert.equal(updateCache(profile).ready, undefined)
+})
+
+test('o descarte após adulteração da assinatura local elimina o instalador da oferta', async t => {
+  const { start, profile, cache, source } = await transfer(t)
+  const { path } = await start()
+  const { offerId, signed } = cache.ready
+  await writeFile(join(cache.directory, 'ready.json'), JSON.stringify({ offerId, signed:{ ...signed, signature:'invalid' } }))
+  assert.equal(await restorePackage(updateCache(profile), source), undefined)
+  await assert.rejects(readFile(path), { code:'ENOENT' })
+  assert.equal(updateCache(profile).ready, undefined)
 })
