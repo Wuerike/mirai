@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as delay } from 'node:timers/promises'
 import { updateAttempts } from './attempt.ts'
 import { updateCache } from './cache.ts'
-import type { UpdateSource } from './check.ts'
+import { systemClock, type UpdateSource } from './check.ts'
 import type { VerifiedPackage } from './controller.ts'
 import { restorePackage } from './download.ts'
 
@@ -15,7 +15,8 @@ type Supervisor = {
   source:UpdateSource
   authorize:() => Promise<string|undefined>
   install:(pkg:VerifiedPackage) => Promise<InstallResult>
-  reopen:(request:Reopen) => Promise<void>
+  reopen:(request:Reopen, signal:AbortSignal) => Promise<void>
+  recover?:() => Promise<void>
   alive?:(pid:number) => boolean
   now?:() => number
 }
@@ -56,6 +57,7 @@ export async function runHelper(options:Supervisor) {
     while (alive(desktopPid) || alive(servicePid)) {
       if (now() >= deadline) {
         attempts.fail(id,'timeout')
+        if (!alive(desktopPid)) await options.recover?.()
         return
       }
       await delay(100)
@@ -75,7 +77,17 @@ export async function runHelper(options:Supervisor) {
     } catch {
       current.fail(id)
     }
-    await options.reopen({ id, profile, executable })
+    const controller = new AbortController()
+    const stop = (source.clock ?? systemClock).after(() => controller.abort(),60_000)
+    const timeout = new Promise<never>((_,reject) => controller.signal.addEventListener('abort',() => reject(Error('Timeout'))))
+    try {
+      await Promise.race([options.reopen({ id, profile, executable },controller.signal),timeout])
+    } catch {
+      if (current.pending()?.id === id) current.fail(id,controller.signal.aborted ? 'timeout' : 'failed')
+      await options.recover?.()
+    } finally {
+      stop()
+    }
   } finally {
     release()
   }

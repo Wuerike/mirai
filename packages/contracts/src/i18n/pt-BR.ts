@@ -1240,6 +1240,8 @@ export const ptBR = {
     selectGitClones: "Selecionar clones Git",
     couldNotSaveDraft: "Não foi possível guardar o rascunho",
     updateTitle: "Atualização do Mirai",
+    updateRecovery: "O Mirai não conseguiu reabrir. Baixe {0} na página da versão para concluir a atualização.",
+    openOfficialInstaller: "Abrir instalador oficial",
     updatePrompt: "Reiniciar o serviço para aplicar a atualização?",
     updateDetail: "Terminais e turnos de agentes em execução neste ambiente podem ser interrompidos. As atividades e conversas salvas serão preservadas.",
     deferUpdate: "Agora não",

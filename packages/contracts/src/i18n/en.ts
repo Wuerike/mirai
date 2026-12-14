@@ -1238,6 +1238,8 @@ export const en = {
     selectGitClones: "Select Git clones",
     couldNotSaveDraft: "Could not save the draft",
     updateTitle: "Mirai update",
+    updateRecovery: "Mirai could not reopen. Download {0} from the release page to finish the update.",
+    openOfficialInstaller: "Open official installer",
     updatePrompt: "Restart the service to apply the update?",
     updateDetail: "Running terminals and agent turns in this environment may be interrupted. Saved activities and conversations will be preserved.",
     deferUpdate: "Not now",

@@ -1439,3 +1439,65 @@ test('um PID vivo no prazo final impede qualquer mudança da instalação', asyn
   assert.deepEqual(openings,[])
   assert.equal(attempts.pending().result,'timeout')
 })
+
+import { recoveryDialog } from '../src/updates/recovery.ts'
+
+test('RECOVER-04 falha de lançamento ou 60 s sem resposta oferecem externamente o pacote correto', async t => {
+  for (const reason of ['failed','timeout']) {
+    const { options, attempts, openings } = await supervisor(t)
+    const prompts = [], started = Promise.withResolvers()
+    const clock = fakeClock()
+    const run = runHelper({ ...options, source:{ ...options.source, clock },
+      reopen:async request => {
+        openings.push(request)
+        started.resolve()
+        if (reason === 'failed') throw Error('launch failed')
+        await new Promise(() => {})
+      },
+      recover:async () => recoveryDialog(updated,'pt-BR',async (file,args) => { prompts.push([file,args]); return 1 }),
+    })
+    await started.promise
+    if (reason === 'timeout') {
+      clock.tick(59_999)
+      assert.deepEqual(prompts,[])
+      clock.tick(1)
+    }
+    await run
+    assert.equal(openings.length,1)
+    assert.equal(prompts.length,1)
+    assert.equal(prompts[0][0],'/usr/bin/zenity')
+    assert.match(prompts[0][1].join(' '),/Mirai-0\.10\.0-linux-x64\.deb/)
+    assert.ok(prompts[0][1].includes('--ok-label=Abrir instalador oficial'))
+    assert.equal(attempts.pending().result,reason)
+  }
+})
+
+test('RECOVER-05 a recuperação abre no navegador a página oficial da versão', async () => {
+  for (const target of packages) {
+    const calls = []
+    await recoveryDialog({ ...target, version:'0.10.0', url:'https://example.invalid/' },'en',
+      async (file,args) => { calls.push({ file,args }); return 0 })
+    assert.equal(calls.length,2)
+    assert.ok(calls[0].args.join(' ').includes(target.file))
+    assert.ok(calls[0].args.join(' ').includes('Open official installer'))
+    assert.equal(calls[1].args.at(-1),'https://github.com/Wuerike/mirai/releases/tag/v0.10.0')
+    assert.doesNotMatch(JSON.stringify(calls),/example.invalid/)
+  }
+  for (const version of ['../other','1.0.0?query','1.0.0&cmd']) {
+    const calls = []
+    await assert.rejects(recoveryDialog({ ...installed,version },'pt-BR',async file => calls.push(file)))
+    assert.deepEqual(calls,[])
+  }
+})
+
+test('a confirmação de abertura antes do limite cancela a recuperação e o serviço preso não duplica o desktop', async t => {
+  for (const stuck of ['none','servicePid','desktopPid']) {
+    const { options, openings } = await supervisor(t)
+    const clock = fakeClock(), prompts = []
+    await runHelper({ ...options, source:{ ...options.source, clock }, alive:pid => pid === options.session[stuck],
+      now:() => { clock.tick(60_000); return clock.now() }, recover:async () => prompts.push(stuck) })
+    clock.tick(60_000)
+    assert.deepEqual(prompts,stuck === 'servicePid' ? ['servicePid'] : [])
+    assert.equal(openings.length,stuck === 'none' ? 1 : 0)
+  }
+})
