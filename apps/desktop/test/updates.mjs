@@ -3,7 +3,7 @@ import test from 'node:test'
 import { PassThrough } from 'node:stream'
 import { runInNewContext } from 'node:vm'
 import { build } from 'esbuild'
-import { command, success } from '@mirai/contracts'
+import { command, success, SERVICE_API_REVISION } from '@mirai/contracts'
 import { createHash, generateKeyPairSync, sign, verify } from 'node:crypto'
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -19,6 +19,7 @@ import { downloader, restorePackage, verifyPackage } from '../src/updates/downlo
 import { releaseStatus } from '../src/updates/release.ts'
 import { updateController } from '../src/updates/controller.ts'
 import { prepareInstall } from '../src/updates/prepare.ts'
+import { updateAttempts } from '../src/updates/attempt.ts'
 
 const stable = { tag_name:'v0.10.0', draft:false, prerelease:false }
 
@@ -1161,4 +1162,165 @@ test('janela de origem inesperada ou aberta durante a preparação impede a saí
   assert.equal(await prepareInstall(options), 'save')
   assert.deepEqual(order, ['save0','reserve','launch 215','abort','cancel'])
   assert.ok(windows.every(window => window.enabled))
+})
+
+const serviceInfo = { environmentId:'local', apiRevision:SERVICE_API_REVISION, build:'123456789abcdef0', pid:214 }
+const updated = { ...installed, version:'0.10.0' }
+async function attempted(t, result = 'success') {
+  const { cache, profile, source, offer, signed, start } = await transfer(t)
+  const { path } = await start()
+  const attempts = updateAttempts(cache,source)
+  const pkg = { path, offer, signed }
+  const { id } = attempts.begin(pkg)
+  if (result !== 'interrupted') {
+    attempts.shutdown(id)
+    attempts.claim(id)
+    attempts.installing(id)
+    attempts.reopen(id,result)
+  }
+  const confirm = (service = serviceInfo, current = updated, attemptId = id) =>
+    updateAttempts(updateCache(profile),{ ...source, installed:current }).reconcile({
+      id:attemptId, service, expectedBuild:serviceInfo.build,
+    })
+  return { attempts, cache, source, profile, path, id, pkg, confirm }
+}
+
+test('APPLY-09 o sucesso elimina cache do pacote e tentativa pendente', async t => {
+  const { attempts, cache, path, id, confirm, pkg } = await attempted(t)
+  assert.deepEqual(await readFile(path),payload)
+  assert.deepEqual(attempts.pending(), {
+    id, from:'0.9.0', to:'0.10.0', platform:'linux', arch:'x64', offerId:pkg.offer.offerId,
+    step:'reopen', result:'success',
+  })
+  assert.deepEqual(confirm(),{version:'0.10.0',result:'success'})
+  assert.equal(attempts.pending(),undefined)
+  await assert.rejects(readFile(path), { code:'ENOENT' })
+  assert.deepEqual((await readdir(cache.directory)).sort(),['history.json'])
+  assert.deepEqual(cache.history.map(({step,result})=>[step,result]), [
+    ['prepare','started'],['shutdown','started'],['verify','started'],['install','started'],['reopen','success'],['confirm','success'],
+  ])
+  assert.ok(cache.history.every(row=>row.from==='0.9.0' && row.to==='0.10.0' &&
+    Number.isSafeInteger(row.at) && Object.keys(row).length===5))
+  assert.equal(confirm(), undefined)
+})
+
+test('a tentativa exige ID, perfil e pacote certos e cada etapa só avança uma vez', async t => {
+  const { attempts, cache, path, pkg, id, source } = await attempted(t,'interrupted')
+  assert.match(id,/^[0-9a-f-]{36}$/)
+  assert.throws(() => attempts.begin(pkg))
+  assert.throws(() => attempts.shutdown('outro'))
+  assert.throws(() => attempts.claim(id))
+  const copied = updateCache(await temporaryDirectory(t))
+  const data = await readFile(join(cache.directory,'attempt.json'))
+  assert.doesNotMatch(data.toString(),/\.deb|token|password|workspace|signature|manifest|conversation/)
+  await writeFile(join(copied.directory,'attempt.json'),data)
+  assert.equal(updateAttempts(copied,source).pending(),undefined)
+  attempts.shutdown(id)
+  assert.throws(() => attempts.shutdown(id))
+  const helper = updateAttempts(cache,source)
+  helper.claim(id)
+  assert.throws(() => attempts.claim(id))
+  helper.installing(id)
+  assert.throws(() => attempts.installing(id))
+  assert.deepEqual(await readFile(path),payload)
+})
+
+test('uma tentativa interrompida não autoriza repetição automática e conserva o pacote', async t => {
+  const { profile, cache, attempts, id, confirm, path } = await attempted(t,'interrupted')
+  const attempt = confirm(serviceInfo,installed)
+  assert.deepEqual(attempt,{version:'0.10.0',result:'interrupted'})
+  assert.throws(() => attempts.shutdown(id))
+  const { act, snapshot, installs } = await controlled(t,{profile,attempt})
+  await act('check')
+  assert.deepEqual(installs,[])
+  assert.deepEqual(snapshot().attempt,attempt)
+  assert.ok(!snapshot().actions.includes('install'))
+  assert.deepEqual(await readFile(path),payload)
+  assert.equal(cache.history.at(-1).result,'interrupted')
+})
+
+test('uma recusa ou falha do instalador prevalece sobre a versão em execução', async t => {
+  for (const result of ['denied','failed','restart-required']) {
+    const { attempts, path, confirm } = await attempted(t,result)
+    assert.deepEqual(confirm(),{version:'0.10.0',result})
+    assert.equal(attempts.pending().result,result)
+    assert.deepEqual(await readFile(path),payload)
+  }
+})
+
+test('a confirmação exige o perfil, a identidade da tentativa, a versão e o serviço correspondentes', async t => {
+  const { attempts, path, confirm } = await attempted(t)
+  assert.deepEqual(confirm(serviceInfo,updated,'outro'),{version:'0.10.0',result:'mismatch'})
+  assert.deepEqual(confirm(serviceInfo,installed),{version:'0.10.0',result:'mismatch'})
+  assert.deepEqual(confirm(serviceInfo,{ ...updated,arch:'arm64' }),{version:'0.10.0',result:'mismatch'})
+  assert.deepEqual(confirm(null),{version:'0.10.0',result:'unavailable'})
+  for (const change of [{environmentId:'outro'},{apiRevision:0},{build:'outra distribuição'},{pid:0}]) {
+    assert.deepEqual(confirm({ ...serviceInfo,...change }),{version:'0.10.0',result:'mismatch'})
+  }
+  assert.equal(attempts.pending().step,'reopen')
+  assert.deepEqual(await readFile(path),payload)
+})
+
+test('RECOVER-03 nova tentativa revalida a oferta e retorna ao download ou à confirmação', async t => {
+  for (const invalid of [false,true]) {
+    const { profile, confirm, path } = await attempted(t,'denied')
+    const attempt = confirm(serviceInfo,installed)
+    const { act, snapshot, calls, installs } = await controlled(t,{profile,attempt})
+    await act('check')
+    const { offerId } = snapshot().offer
+    if (invalid) await writeFile(path,Buffer.alloc(payload.length))
+    await act('retry',offerId)
+    assert.deepEqual(calls,[...metadata,...metadata])
+    assert.equal(snapshot().attempt,undefined)
+    assert.equal(snapshot().downloadState,invalid ? 'idle' : 'ready')
+    assert.ok(snapshot().actions.includes(invalid ? 'download' : 'install'))
+    assert.equal(snapshot().offer.offerId,offerId)
+    assert.deepEqual(installs,[])
+    if (invalid) await assert.rejects(readFile(path),{code:'ENOENT'})
+  }
+})
+
+test('nova tentativa confirma o serviço que voltou quando a versão de destino já está instalada', async t => {
+  const { profile, confirm, attempts, path } = await attempted(t)
+  const attempt = confirm(null)
+  const { act, snapshot, calls, installs } = await controlled(t,{
+    installed:updated,profile,attempt,reconfirm:async () => confirm(),
+  })
+  await act('check')
+  assert.equal(snapshot().checkState,'current')
+  assert.equal(snapshot().attempt.result,'unavailable')
+  await act('retry')
+  assert.deepEqual(calls,[latest,latest])
+  assert.deepEqual(snapshot().attempt,{version:'0.10.0',result:'success'})
+  assert.deepEqual(snapshot().actions,['check'])
+  assert.equal(attempts.pending(),undefined)
+  await assert.rejects(readFile(path),{code:'ENOENT'})
+  assert.deepEqual(installs,[])
+})
+
+test('o registro rejeita a troca de caminho, oferta, assinatura ou destino antes de abrir a tentativa', async t => {
+  const { cache, source, signed, offer, start } = await transfer(t)
+  const { path } = await start()
+  const attempts = updateAttempts(cache,source)
+  for (const replacement of [
+    {path:join(cache.directory,'outro.deb')},
+    {offer:{...offer,offerId:'a'.repeat(64)}},
+    {offer:{...offer,arch:'arm64'}},
+    {signed:{...signed,signature:'invalid'}},
+  ]) {
+    assert.throws(() => attempts.begin({ offer, signed, path, ...replacement }))
+    assert.equal(attempts.pending(), undefined)
+  }
+  assert.deepEqual(cache.history, [])
+  assert.deepEqual(await readFile(path),payload)
+})
+
+test('registro local com versão, ID ou etapa malformados não confirma a abertura', async t => {
+  const { cache, path, confirm } = await attempted(t)
+  const record = cache.attempt
+  for (const changes of [{to:['0.10.0']},{from:'00.9.0'},{id:'-'.repeat(36)},{step:'extra'},{result:'done'}]) {
+    cache.saveAttempt({ ...record,...changes })
+    assert.equal(confirm(),undefined)
+    assert.deepEqual(await readFile(path),payload)
+  }
 })

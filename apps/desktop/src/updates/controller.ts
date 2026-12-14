@@ -14,6 +14,7 @@ type Options = UpdateSource & {
   prepare:(pkg:VerifiedPackage) => Promise<UpdateSnapshot['prepareError']|void>
   openNotes:(url:string) => Promise<void>
   attempt?:UpdateOutcome
+  reconfirm?:() => Promise<UpdateOutcome|undefined>
 }
 
 const unknown = { turns:0, terminals:0, otherClient:false, unknown:true }
@@ -210,6 +211,14 @@ export function updateController(options:Options) {
     retrying = true
     try {
       const result = await timer.check()
+      if (!disposed && result.state === 'current' && state.attempt?.version === installed.version && options.reconfirm) {
+        try {
+          const outcome = await options.reconfirm()
+          if (outcome?.version === installed.version) state.attempt = { version:outcome.version, result:outcome.result }
+        } catch { state.attempt = { version:installed.version, result:'unavailable' } }
+        publish()
+        return
+      }
       if (disposed || result.state !== 'available') return
       reset()
       state.downloadState = 'verifying'

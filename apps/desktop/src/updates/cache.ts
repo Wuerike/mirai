@@ -123,6 +123,9 @@ export function updateCache(profile: string, clock = systemClock) {
 
   return {
     directory, partialPath, packagePath, publish, discard,
+    get attempt():unknown { return read('attempt.json', undefined) },
+    saveAttempt(value:object) { write('attempt.json', value) },
+    clearAttempt() { rmSync(join(directory,'attempt.json'), { force:true }) },
     get ready() { return ready },
     get check() {
       const { signed, etag, retryAt } = read<CheckCache>('check.json', {})
