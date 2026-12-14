@@ -12,12 +12,15 @@ chmod 755 "$stage"
 chmod -R go-w,a+rX "$stage/opt/mirai"
 chmod 4755 "$stage/opt/mirai/chrome-sandbox"
 ln -s /opt/mirai/Mirai "$stage/usr/bin/mirai"
+install -Dm644 "$product/resources/app/ui/mirai.svg" "$stage/usr/share/icons/hicolor/scalable/apps/dev.mirai.svg"
+install -Dm644 "$product/resources/app/ui/mirai.png" "$stage/usr/share/icons/hicolor/512x512/apps/dev.mirai.png"
 cat > "$stage/usr/share/applications/dev.mirai.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
 Name=Mirai
 Comment=Área de trabalho para agentes de código
 Exec=/opt/mirai/Mirai
+Icon=dev.mirai
 Terminal=false
 Categories=Development;
 DESKTOP

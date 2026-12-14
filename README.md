@@ -27,6 +27,17 @@ keep both agents' replies in the same chat.
 
 ## Installation
 
+Choose the installer for your computer from a release that includes your platform.
+
+| Platform | Installer |
+| --- | --- |
+| Windows x64 | `Mirai-<version>-windows-x64.exe` (installs for the current user) |
+| macOS on Apple silicon | `Mirai-<version>-macos-arm64.pkg` |
+| macOS on Intel | `Mirai-<version>-macos-x64.pkg` |
+| Debian or Ubuntu x64 | `Mirai-<version>-linux-x64.deb` |
+
+Each installer includes the service runtime, the native terminal and DuckDB. Local build instructions are in the [distribution guide](apps/desktop/packaging/README.md). Published installers and SHA-256 checksums are available on the [releases page](https://github.com/Wuerike/mirai/releases).
+
 To install Mirai on Debian or Ubuntu (x86-64), run this command in a terminal:
 
 ```sh

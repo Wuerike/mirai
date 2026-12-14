@@ -3,8 +3,7 @@ import { Icon } from './Icon'
 
 export function Home({onActivity,onProjects}:{onActivity:()=>void;onProjects:()=>void}) {
   return <section className="home" aria-labelledby="home-title">
-    <span className="brand-mark home-mark" aria-hidden="true"/>
-    <h1 id="home-title">Mirai</h1>
+    <h1 id="home-title"><img src="./mirai.svg" width="48" height="48" alt=""/>Mirai</h1>
     <p className="home-lede">{t('activityDescription')}</p>
     <div className="actions">
       <button type="button" className="primary" onClick={onActivity}><Icon name="add"/>{t('startAnActivity')}</button>

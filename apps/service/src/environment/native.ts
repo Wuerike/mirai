@@ -1,5 +1,5 @@
 import { appError, errorFields, type Message } from "@mirai/contracts"
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { isAbsolute, normalize } from 'node:path'
 
 export function nativeTools(env:NodeJS.ProcessEnv=process.env) {
@@ -16,8 +16,8 @@ export function nativeTools(env:NodeJS.ProcessEnv=process.env) {
   }
 }
 
-const run=(program:string,args:string[])=>new Promise<void>((resolve,reject)=>{
-  execFile(program,args,{timeout:30_000},(error,_stdout,stderr)=>{
+const run=(program:string,args:string[],env=process.env)=>new Promise<void>((resolve,reject)=>{
+  execFile(program,args,{timeout:30_000,env,windowsHide:true},(error,_stdout,stderr)=>{
     if(!error) return resolve()
     const missing=(error as NodeJS.ErrnoException).code==='ENOENT'
     const detail=String(stderr ?? '').trim().split(/\r?\n/).pop()
@@ -25,18 +25,36 @@ const run=(program:string,args:string[])=>new Promise<void>((resolve,reject)=>{
   })
 })
 
-/**
- * Moves absolute paths to the system trash in order, stopping at the first failure: `count` items went to the trash,
- * and `error` says why the next one did not. A missing trash program fails before anything moves.
- * PLATFORM(linux): `gio trash` from GLib, present on GNOME desktops (the Debian/Ubuntu target). Windows: `shell.trashItem`
- * from Electron or the Shell API (IFileOperation with FOFX_RECYCLEONDELETE). macOS: `shell.trashItem` or
- * `NSFileManager.trashItemAtURL`.
- */
+async function trash(path:string) {
+  if (process.platform === 'darwin') {
+    const script = `function run(args) {
+      ObjC.import('Foundation')
+      const url = $.NSURL.fileURLWithPath(args[0]), error = Ref()
+      if (!$.NSFileManager.defaultManager.trashItemAtURLResultingItemURLError(url, null, error))
+        throw Error(ObjC.unwrap(error[0].localizedDescription))
+    }`
+    await run('/usr/bin/osascript',['-l','JavaScript','-e',script,'--',path])
+  } else if (process.platform === 'win32') {
+    const script = `$ErrorActionPreference = 'Stop'
+      Add-Type -AssemblyName Microsoft.VisualBasic
+      $p = $env:MIRAI_TRASH_ITEM
+      if ([IO.Directory]::Exists($p)) {
+        [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p,'OnlyErrorDialogs','SendToRecycleBin','ThrowException')
+      } else {
+        [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p,'OnlyErrorDialogs','SendToRecycleBin','ThrowException')
+      }`
+    await run('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{...process.env,MIRAI_TRASH_ITEM:path})
+  } else {
+    await run('gio',['trash','--',path])
+  }
+}
+
+/** Stops on the first failure and reports how many items have already moved. */
 export async function trashPaths(paths:string[]):Promise<{count:number;error?:string;issue?:Message}> {
   for (const [count,path] of paths.entries()) {
-    try { await run('gio',['trash','--',path]) }
+    try { await trash(path) }
     catch(error) {
-      if((error as {missing?:boolean}).missing) {
+      if(process.platform==='linux' && (error as {missing?:boolean}).missing) {
         if(!count) throw appError('systemTrashIsUnavailableGio')
         return {count,...errorFields(appError('systemTrashIsUnavailableGio'))}
       }
@@ -47,15 +65,23 @@ export async function trashPaths(paths:string[]):Promise<{count:number;error?:st
   return {count:paths.length}
 }
 
-/**
- * Opens a folder in the system file manager.
- * PLATFORM(linux): `gio open` (the desktop's default handler for folders). Windows: `explorer.exe /select,<path>` or
- * Electron's `shell.showItemInFolder`. macOS: `open -R <path>` or `shell.showItemInFolder`.
- */
 export async function revealFolder(path:string) {
-  try { await run('gio',['open','--',path]) }
+  try {
+    if (process.platform === 'win32') {
+      // Explorer hands the request to the shell and can return a non-zero exit code on success.
+      await new Promise<void>((resolve,reject)=>{
+        const explorer=spawn('explorer.exe',[path],{stdio:'ignore',detached:true})
+        explorer.once('error',reject)
+        explorer.once('spawn',()=>{explorer.unref();resolve()})
+      })
+    } else if (process.platform === 'darwin') {
+      await run('/usr/bin/open',[path])
+    } else {
+      await run('gio',['open','--',path])
+    }
+  }
   catch(error) {
-    if((error as {missing?:boolean}).missing) throw appError('fileManagerUnavailableGio')
+    if(process.platform==='linux' && (error as {missing?:boolean}).missing) throw appError('fileManagerUnavailableGio')
     throw appError('couldNotOpenTheFileManager', (error as Error).message)
   }
 }

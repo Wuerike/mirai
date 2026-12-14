@@ -18,6 +18,8 @@ function installerFixture(t:import('node:test').TestContext) {
   copyFileSync(process.execPath,join(dir,'node'))
   copyFileSync('apps/service/test/fixtures/probe-trace.cjs',join(dir,'observe.cjs'))
   writeFileSync(join(runtime,'node'),`#!/bin/sh\ncd "${dir}" || exit 1\nMIRAI_TEST_PROBE_TRACE="${data}/trace" exec "${dir}/node" --require "${dir}/observe.cjs" "$@"\n`,{mode:0o755})
+  mkdirSync(join(resources,'app/ui'),{recursive:true})
+  for(const icon of ['mirai.svg','mirai.png']) copyFileSync(join('apps/ui/public',icon), join(resources,'app/ui',icon))
   writeFileSync(join(product,'chrome-sandbox'),'')
   buildSync({entryPoints:['apps/service/src/workspaces/prepare-root.ts'],outfile:join(resources,'service/prepare-root.cjs'),bundle:true,platform:'node'})
   execFileSync('sh',['apps/desktop/packaging/installers/linux.sh',product,dir,'0.0.1'])

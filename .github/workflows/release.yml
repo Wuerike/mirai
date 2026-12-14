@@ -4,6 +4,11 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      verify_only:
+        description: Gerar e testar os instaladores sem publicar uma release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,10 +27,12 @@ jobs:
       - name: Conferir versão
         id: version
         shell: bash
+        env:
+          VERIFY_ONLY: ${{ inputs.verify_only }}
         run: |
           tag="v$(node -p 'require("./package.json").version')"
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          if [[ "$GITHUB_REF" != "refs/heads/main" && "$GITHUB_REF" != "refs/tags/$tag" ]]; then
+          if [[ "$VERIFY_ONLY" != "true" && "$GITHUB_REF" != "refs/heads/main" && "$GITHUB_REF" != "refs/tags/$tag" ]]; then
             echo "Escolha main ou a tag $tag." >&2
             exit 1
           fi
@@ -41,6 +48,9 @@ jobs:
       matrix:
         include:
           - { runner: ubuntu-24.04, asset: linux-x64.deb }
+          - { runner: windows-2025, asset: windows-x64.exe }
+          - { runner: macos-15, asset: macos-arm64.pkg }
+          - { runner: macos-15-intel, asset: macos-x64.pkg }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     steps:
@@ -49,8 +59,36 @@ jobs:
         with:
           node-version: 24.21.0
           cache: npm
+      - name: Preparar Inno Setup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe") -and !(Get-Command ISCC.exe -ErrorAction SilentlyContinue)) {
+            choco install innosetup --version=6.7.4 --yes --no-progress
+            exit $LASTEXITCODE
+          }
       - run: npm ci
       - run: npm run installer
+      - name: Testar instalação Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo env MIRAI_SERVICE_USER="$USER" apt-get install -y ./dist/installers/*.deb
+          xvfb-run -a npm run test:installed -- /opt/mirai/Mirai
+      - name: Testar instalação Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-Item dist/installers/*-windows-x64.exe
+          $install = Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru -Wait
+          if ($install.ExitCode) { exit $install.ExitCode }
+          npm run test:installed -- "$env:LOCALAPPDATA/Programs/Mirai/Mirai.exe"
+          exit $LASTEXITCODE
+      - name: Testar instalação macOS
+        if: runner.os == 'macOS'
+        run: |
+          sudo installer -pkg dist/installers/*.pkg -target /
+          npm run test:installed -- /Applications/Mirai.app/Contents/MacOS/Mirai
       - uses: actions/upload-artifact@v6
         with:
           name: mirai-${{ matrix.asset }}
@@ -60,6 +98,7 @@ jobs:
           retention-days: 7
 
   publish:
+    if: ${{ !inputs.verify_only }}
     needs: [version, check, installer]
     runs-on: ubuntu-24.04
     permissions:
@@ -79,7 +118,7 @@ jobs:
         shell: bash
         run: |
           cp ../../scripts/install/install.sh .
-          files=("Mirai-${TAG#v}-linux-x64.deb" install.sh)
+          files=("Mirai-${TAG#v}-linux-x64.deb" "Mirai-${TAG#v}-windows-x64.exe" "Mirai-${TAG#v}-macos-arm64.pkg" "Mirai-${TAG#v}-macos-x64.pkg" install.sh)
           sha256sum "${files[@]}" > SHA256SUMS
           if git ls-remote --exit-code origin "refs/tags/$TAG" > /dev/null; then
             git fetch origin "refs/tags/$TAG"

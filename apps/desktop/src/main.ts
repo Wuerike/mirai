@@ -14,6 +14,8 @@ const sandbox = pathToFileURL(join(__dirname, '../ui/sandbox.html')).href
 const windows = new Map<number, Map<string, () => void>>()
 let language:ReturnType<typeof desktopLocale>
 let quitting = false
+if (process.platform === 'linux') app.setDesktopName('dev.mirai.desktop')
+if (process.platform === 'win32') app.setAppUserModelId('dev.mirai.desktop')
 app.on('before-quit', () => { quitting = true })
 
 function verified(event: IpcMainInvokeEvent) {
@@ -23,7 +25,10 @@ function verified(event: IpcMainInvokeEvent) {
   return subscriptions
 }
 function openWindow() {
-  const window = new BrowserWindow(windowOptions(join(__dirname, 'preload.cjs'), language.value))
+  const window = new BrowserWindow({
+    ...windowOptions(join(__dirname, 'preload.cjs'), language.value),
+    icon: join(__dirname, '../ui/mirai.png'),
+  })
   // No menu bar; the menu stays behind it for its shortcuts (zoom, reload, developer tools).
   window.setMenuBarVisibility(false)
   const contents = window.webContents
@@ -71,7 +76,7 @@ app.whenReady().then(async () => {
   session.defaultSession.setPermissionCheckHandler((_contents, _permission, _origin, details) => details.isMainFrame)
   const program = app.isPackaged ? join(process.resourcesPath, 'service', 'main.cjs') : join(__dirname, '../service/main.cjs')
   const runtime = app.isPackaged
-    ? join(process.resourcesPath, 'runtimes', `linux-${process.arch}`, 'bin', 'node')
+    ? join(process.resourcesPath, 'runtimes', `${process.platform}-${process.arch}`, 'bin', process.platform === 'win32' ? 'node.exe' : 'node')
     : 'node'
   const gateway = new Gateway(desktopEnvironments({userData:app.getPath('userData'),program,runtime,
     confirmRestart:async ()=>{

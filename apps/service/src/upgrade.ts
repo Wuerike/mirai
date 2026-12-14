@@ -18,11 +18,18 @@ function isWindowsServiceCommand(commandLine:string, environmentId:string, dataD
 
 // Legacy services have no shutdown command. Verify their launch arguments in the
 // target OS as well as their authenticated response before acting on a PID.
-async function ownsServiceProcess(pid:number, environmentId:string, dataDir:string) {
+async function ownsServiceProcess(pid:number, environmentId:string, dataDir:string, program:string, runtime:string) {
   if (process.platform==='win32') {
     const {stdout}=await exec('powershell.exe',['-NoProfile','-NonInteractive','-Command',
       `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; (Get-CimInstance Win32_Process -Filter "ProcessId = ${pid}").CommandLine`],{windowsHide:true,timeout:10000})
     return isWindowsServiceCommand(stdout,environmentId,dataDir)
+  }
+  if (process.platform==='darwin') {
+    // macOS exposes process details via ps. Match the full executable and invocation.
+    const query=async (field:string)=>(await exec('/bin/ps',['-ww','-p',String(pid),'-o',field+'='])).stdout.trim()
+    const executable=await query('comm')
+    return executable.endsWith('/node') && (runtime==='node' || executable===runtime) &&
+      await query('command')===[executable,program,'--serve',environmentId,dataDir].join(' ')
   }
   const args=(await readFile(`/proc/${pid}/cmdline`,'utf8')).split('\0')
   return args.length===6 && args[1].endsWith('/main.cjs') && args[2]==='--serve' &&
@@ -30,7 +37,7 @@ async function ownsServiceProcess(pid:number, environmentId:string, dataDir:stri
 }
 
 /** Stops the approved service when it runs an older API revision, or the same revision from another build (`build`). */
-export async function retireService(options:Pick<ConnectionOptions,'dataDir'|'environmentId'>, approvedPid:number, build?:string) {
+export async function retireService(options:ConnectionOptions, approvedPid:number, build?:string) {
   const {dataDir,environmentId}=options
   if (!Number.isSafeInteger(approvedPid) || approvedPid<=1 || approvedPid===process.pid) throw appError('invalidServiceProcess')
   const socket=await discover(dataDir)
@@ -42,7 +49,7 @@ export async function retireService(options:Pick<ConnectionOptions,'dataDir'|'en
     if (sameRevision && (!build || status.build===build)) return
     if (status.environmentId!==environmentId || status.pid!==approvedPid ||
         (!sameRevision && status.apiRevision!==undefined && !(typeof status.apiRevision==='number' && status.apiRevision<SERVICE_API_REVISION)) ||
-        !await ownsServiceProcess(approvedPid,environmentId,dataDir))
+        !await ownsServiceProcess(approvedPid,environmentId,dataDir,options.program,options.runtime ?? process.execPath))
       throw appError('theServiceChangedSinceConfirmationReopenMiraiAnd')
     if (client.disconnected) return
     const closed=once(socket,'close',{signal:AbortSignal.timeout(10000)})
