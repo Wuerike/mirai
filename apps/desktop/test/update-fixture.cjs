@@ -23,6 +23,9 @@ exports.updateFixture = function updateFixture(dir,profile) {
   const previous = existsSync(pathResult) ? JSON.parse(readFileSync(pathResult,'utf8')) : undefined
   const published=join(dir,'fixture-version')
   let version=existsSync(published) ? readFileSync(published,'utf8') : '0.2.0', manifest, signature, stream, attempt, response, release
+  const pending=join(dir,'fixture-pending')
+  if (existsSync(pending)) response='hold'
+  let sent=0
   const tasks = new Map()
   let now = Date.now()
   const clock = {
@@ -39,7 +42,7 @@ exports.updateFixture = function updateFixture(dir,profile) {
   })
   const controller = updateController({
     cache, packaged:true, clock, publicKey, installed, attempt:outcome,
-    status:async()=>work,
+    status:async()=>existsSync(pending) ? new Promise(()=>{}) : work,
     openNotes:async url=>{metrics.notes.push(url)},
     prepare:async pkg=>{
       if (attempt) {
@@ -70,9 +73,12 @@ exports.updateFixture = function updateFixture(dir,profile) {
       if (url.endsWith('.json')) return new Response(manifest)
       if (url.endsWith('.sig')) return new Response(signature)
       metrics.downloads++
+      if (response==='offline') throw Error('offline')
+      if (response==='limited') return new Response(null,{status:429,headers:{'Retry-After':'420'}})
       return new Response(new ReadableStream({start(value){
         stream=value
-        stream.enqueue(bytes.subarray(0,1000000))
+        sent=1000000
+        stream.enqueue(bytes.subarray(0,sent))
       }}))
     },
   })
@@ -98,9 +104,11 @@ exports.updateFixture = function updateFixture(dir,profile) {
         Object.assign(work,value.work)
         await controller.refreshBlockers()
       }
-      if (value.finish) {
-        stream.enqueue(bytes.subarray(1000000))
-        stream.close()
+      if (value.received || value.finish) {
+        const next=value.received ?? bytes.length
+        stream.enqueue(bytes.subarray(sent,next))
+        sent=next
+        if (value.finish) stream.close()
       }
       return metrics
     },

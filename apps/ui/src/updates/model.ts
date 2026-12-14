@@ -64,7 +64,7 @@ export function updateView(state:UpdateSnapshot, language:Locale):View {
     buttons.push({action:'install',label:t('updateInstall'),disabled:blocked})
   } else if (downloadState==='downloading') {
     view.title = t('updateDownloading',version)
-    view.percent = Math.floor(state.received / size * 100)
+    view.percent = Math.floor(state.received * 100 / size)
     view.notice = t('updatePercent',view.percent)
     view.progress = t('updateProgress',mb(state.received),mb(size))
     view.hint = t('updateBackground')
@@ -75,7 +75,9 @@ export function updateView(state:UpdateSnapshot, language:Locale):View {
     close('updateHide')
   } else if (downloadState==='failed') {
     view.title = view.notice = t('updateFailed')
-    view.error = t(failureKeys[state.failure ?? 'disk'])
+    view.error = state.retryAt && state.retryAt>Date.now() && state.failure==='network'
+      ? t('updateRateLimit',new Date(state.retryAt).toLocaleString(language))
+      : t(failureKeys[state.failure ?? 'disk'])
     retry()
   } else {
     view.title = t('updateAvailable',version)

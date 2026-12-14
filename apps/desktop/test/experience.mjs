@@ -1947,6 +1947,14 @@ test('NOTICE-08 a desconexão do serviço preserva aviso, detalhes e consulta', 
   await page.eval(()=>window.mirai.updates.act('check'))
   assert.equal((await page.updates()).checks,3)
   assert.match(await updateText(page),/Baixar · 4 MB/)
+  await page.key('Escape')
+  await waitFor(page,()=>!document.querySelector('.update-panel'))
+  await updateSettings(page)
+  await page.updates({version:'0.4.0'})
+  await clickCenter(page,'.update-check')
+  await waitFor(page,()=>document.querySelector('.settings-detail').innerText.includes('0.4.0 disponível'))
+  assert.equal((await page.updates()).checks,4)
+  assert.equal(await page.eval(()=>!!document.querySelector('.usage-title')),false)
 })
 
 test('FETCH-03 o rodapé mostra percentual e o painel compara bytes recebidos e total', async t => {
@@ -1955,7 +1963,22 @@ test('FETCH-03 o rodapé mostra percentual e o painel compara bytes recebidos e 
   await waitFor(page,()=>document.querySelector('.update-notice').innerText==='Baixando 25%')
   assert.match(await updateText(page),/25%\s*1 de 4 MB/)
   assert.deepEqual(await page.eval(()=>{const p=document.querySelector('.update-panel progress');return [p.value,p.max]}),[1000000,4000000])
+  for (const [received,percent] of [[1159999,28],[1160000,29]]) {
+    await page.updates({advance:101,received})
+    await waitFor(page,n=>document.querySelector('.update-panel progress')?.value===n,received)
+    assert.equal(await page.eval(()=>document.querySelector('.update-panel progress').max),4000000)
+    assert.equal(await page.eval(()=>document.querySelector('.update-notice').innerText),'Baixando '+percent+'%')
+    assert.equal(await page.eval(()=>document.querySelector('.update-panel strong').innerText),percent+'%')
+  }
   assert.equal((await page.updates()).downloads,1)
+})
+
+test('o painel comunica o limite do GitHub recebido durante a transferência',async t=>{
+  const page=await openOffer(t)
+  await page.updates({response:'limited'})
+  await clickUpdate(page,'download')
+  await waitFor(page,()=>document.querySelector('.update-panel [data-update-action=retry]'))
+  assert.match(await updateText(page),/O GitHub limitou as consultas. Tente de novo após/)
 })
 
 test('FETCH-04 ocultar o painel mantém o download em curso', async t => {
@@ -2074,6 +2097,17 @@ test('uma publicação incompatível informa indisponibilidade sem download nem 
   await clickCenter(page,'.update-check')
   await waitFor(page,()=>document.querySelector('.settings-detail').innerText.includes('Não há pacote verificado para esta instalação'))
   assert.equal(await page.eval(()=>!!document.querySelector('.update-notice, [data-update-action=download], [data-update-action=install]')),false)
+  await page.updates({response:'ok',offer:true})
+  await waitFor(page,()=>document.querySelector('.settings-detail [data-update-action=download]'))
+  await clickCenter(page,'.settings-detail [data-update-action=download]')
+  await waitFor(page,()=>document.querySelector('.settings-detail progress')?.value===1000000)
+  await page.updates({finish:true})
+  await waitFor(page,()=>document.querySelector('.settings-detail [data-update-action=install]:enabled'))
+  await page.updates({response:'missing'})
+  await clickCenter(page,'.update-check')
+  await waitFor(page,()=>document.querySelector('.settings-detail').innerText.includes('Não há pacote verificado para esta instalação'))
+  assert.equal(await page.eval(()=>!!document.querySelector('.update-notice, [data-update-action=install]')),false)
+  assert.deepEqual((await page.updates()).installs,[])
 })
 
 test('CHECK-09 erro de rede ou 15 s sem resposta mantêm a atividade utilizável e mostram falha', async t => {
@@ -2096,6 +2130,16 @@ test('CHECK-09 erro de rede ou 15 s sem resposta mantêm a atividade utilizável
     await message(page,'A conversa continua '+response)
     assert.ok(await page.eval(text=>document.querySelector('main').innerText.includes(text),'A conversa continua '+response))
   }
+  const cached=await downloadOffer(t)
+  await writeFile(join(cached.dir,'fixture-pending'),'')
+  await cached.restart()
+  await updateSettings(cached)
+  await waitFor(cached,()=>document.querySelector('.settings-detail [data-update-action=install]:disabled'))
+  await cached.updates({advance:14999})
+  assert.match(await settingsText(cached),/Verificando atualizações/)
+  await cached.updates({advance:1})
+  await waitFor(cached,()=>document.querySelector('.settings-detail').innerText.includes('Não foi possível verificar'))
+  assert.equal(await cached.eval(()=>document.querySelector('.update-check').disabled),false)
 })
 
 test('NOTICE-06 Configurações mantém acessível a oferta adiada', async t => {
@@ -2118,6 +2162,69 @@ test('NOTICE-06 Configurações mantém acessível a oferta adiada', async t => 
   assert.equal(await page.eval(()=>!!document.querySelector('.update-notice')),false)
 })
 
+function visibleActions(page,selector) {
+  return page.eval(s=>[...document.querySelectorAll(s)].map(el=>{
+    const {x,y,right,bottom,height,width}=el.getBoundingClientRect()
+    if (x<0 || y<0 || right>innerWidth || bottom>innerHeight || width<=0 || height<=0 ||
+      el.scrollWidth>el.clientWidth || (!el.disabled && !el.contains(document.elementFromPoint(x+width/2,y+height/2)))) return 'clipped'
+    return el.innerText
+  }),selector)
+}
+
+async function tabToUpdate(page,action) {
+  await page.chord('Tab')
+  assert.equal(await page.eval(()=>document.activeElement.dataset.updateAction),action)
+}
+
+async function keyboardInstall(t,locale,theme,size) {
+  const page=await desktop(t,'scripted',{updates:true,locale})
+  await updateSettings(page)
+  await reviewTheme(page,theme)
+  await settingsScreen(page,'updates')
+  await page.resize(size)
+  await page.updates({offer:true,response:'offline'})
+  await waitFor(page,([w,h])=>innerWidth===w && innerHeight===h && document.querySelector('.update-notice'),size)
+  const pt=locale==='pt-BR'
+  const install=pt?'Instalar e reiniciar':'Install and restart'
+  const buttons=()=>visibleActions(page,'.update-panel [data-update-action]')
+  const header=()=>waitFor(page,()=>document.activeElement.matches('.update-panel .icon-button'))
+  await page.eval(()=>document.querySelector('.update-notice').focus())
+  await page.key('Enter')
+  await header()
+  for (const action of ['notes','defer','download']) await tabToUpdate(page,action)
+  await page.key('Enter')
+  await waitFor(page,()=>document.querySelector('.update-panel [data-update-action=retry]'))
+  assert.deepEqual(await buttons(),[pt?'Tentar de novo':'Try again'])
+  await header()
+  await tabToUpdate(page,'retry')
+  await page.updates({response:'ok'})
+  await page.key('Enter')
+  await waitFor(page,()=>document.querySelector('.update-panel progress')?.value===1000000)
+  assert.equal((await page.updates()).downloads,2)
+  await page.updates({work:{turns:1,terminals:1},finish:true})
+  await waitFor(page,()=>document.querySelector('.update-panel [data-update-action=install]:disabled'))
+  assert.deepEqual(await buttons(),[pt?'Voltar à atividade':'Back to activity',install])
+  await header()
+  await tabToUpdate(page,'close')
+  await page.key('Enter')
+  await waitFor(page,()=>document.activeElement.matches('.update-notice'))
+  await page.key('Enter')
+  await header()
+  await page.updates({work:{turns:0,terminals:0}})
+  await waitFor(page,()=>document.querySelector('.update-panel [data-update-action=install]:enabled'))
+  assert.deepEqual(await buttons(),[pt?'Agora não':'Not now',install])
+  await tabToUpdate(page,'close')
+  await page.key('Enter')
+  await waitFor(page,()=>document.activeElement.matches('.update-notice'))
+  assert.deepEqual((await page.updates()).installs,[])
+  await page.key('Enter')
+  await header()
+  await tabToUpdate(page,'close')
+  await tabToUpdate(page,'install')
+  await page.key('Enter')
+  await t.waitFor(async()=>assert.deepEqual((await page.updates()).installs,['0.3.0']))
+}
+
 test('NOTICE-09 teclado, dois idiomas e três temas mantêm ações acessíveis em 700x480 e 1280x840', async t => {
   for (const locale of ['pt-BR','en']) {
     const page = await desktop(t,'scripted',{updates:true,locale})
@@ -2133,12 +2240,7 @@ test('NOTICE-09 teclado, dois idiomas e três temas mantêm ações acessíveis 
         await waitFor(page,([w,h])=>innerWidth===w && innerHeight===h &&
           !!document.querySelector('.shell[data-nav-collapsed]')===(w===700) &&
           document.querySelector('.settings-detail [data-update-action=download]'),size)
-        const visible = selector=>page.eval(s=>[...document.querySelectorAll(s)].map(el=>{
-          const {x,y,right,bottom,height,width}=el.getBoundingClientRect()
-          if (x<0 || y<0 || right>innerWidth || bottom>innerHeight || width<=0 || height<=0 ||
-            el.scrollWidth>el.clientWidth || !el.contains(document.elementFromPoint(x+width/2,y+height/2))) return 'clipped'
-          return el.innerText
-        }),selector)
+        const visible = selector=>visibleActions(page,selector)
         const actions=pt ? ['Ver novidades','Lembrar amanhã','Baixar · 4 MB'] : ['Release notes','Remind me tomorrow','Download · 4 MB']
         assert.deepEqual(await visible('.settings-detail button'),[pt?'Verificar agora':'Check now',...actions])
         assert.deepEqual(await visible('.update-notice'),[pt?'Nova versão 0.3.0':'New version 0.3.0'])
@@ -2153,11 +2255,13 @@ test('NOTICE-09 teclado, dois idiomas e três temas mantêm ações acessíveis 
         await page.key('Enter')
         await waitFor(page,()=>document.querySelector('.update-panel progress')?.value===1000000)
         assert.deepEqual(await visible('.update-panel [data-update-action]'),pt?['Cancelar','Ocultar']:['Cancel','Hide'])
-        await page.eval(()=>document.querySelector('.update-panel [data-update-action=cancel]').focus())
+        await waitFor(page,()=>document.activeElement.matches('.update-panel .icon-button'))
+        await tabToUpdate(page,'cancel')
         await page.key('Enter')
         await waitFor(page,()=>document.querySelector('.update-panel [data-update-action=download]'))
         await page.key('Escape')
         await waitFor(page,()=>document.activeElement.matches('.update-notice'))
+        await t.test([locale,theme,...size].join(' '),child=>keyboardInstall(child,locale,theme,size))
       }
     }
     assert.equal((await page.updates()).downloads,6)
