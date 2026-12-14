@@ -1769,3 +1769,216 @@ test('a distribuição do Mac exige identidades de aplicativo e instalador da me
   }
   assert.throws(() => updateConfiguration('0.9.0','darwin',{ MIRAI_UPDATE_PUBLIC_KEY:publicPEM }))
 })
+
+import { EventEmitter } from 'node:events'
+import { desktopUpdates, launchHelper } from '../src/updates/desktop.ts'
+
+async function desktopFixture(t, changes={}) {
+  const { windows, options, order } = exitFixture([async () => {},async () => {}])
+  const profile = changes.profile ?? await temporaryDirectory(t)
+  const program = join(profile,'service.cjs')
+  const bytes = 'service build B'
+  await writeFile(program,bytes)
+  const info = { ...serviceInfo,build:sha256(bytes).slice(0,16) }
+  const remote = github()
+  const sessions = []
+  let instance
+  t.after(() => instance?.dispose())
+  const settings = {
+    profile,program,windows:options.windows,origin:options.origin,quit:options.quit,
+    executable:join(profile,'Mirai'),openNotes:async () => {},
+    source:{ installed,publicKey:keys.publicKey,clock:fakeClock(),transport:async (url,init) =>
+      url.endsWith('.deb') ? new Response(payload) : remote.transport(url,init) },
+    gateway:{
+      updateStatus:async () => ({turns:0,terminals:0,otherClient:false}),
+      reserveUpdate:options.reserve,
+      request:async request => {
+        assert.equal(request.action,'system.info')
+        assert.equal(request.target.environmentId,'local')
+        order.push('system.info')
+        return info
+      },
+    },
+    launch:async session => {
+      sessions.push(session)
+      return options.launch(session.servicePid)
+    },
+    ...changes,
+  }
+  async function start() {
+    instance = await desktopUpdates(settings)
+    return instance
+  }
+  return { windows, profile, settings, order, info, remote, sessions, start }
+}
+
+test('o ciclo do desktop consulta ao abrir e produz uma só autorização depois da reserva e das gravações', async t => {
+  const { start, order, sessions, remote, profile, settings } = await desktopFixture(t)
+  const { controller, dispose } = await start()
+  await controller.act('check')
+  assert.deepEqual(remote.requests.map(row=>row.url),metadata)
+  const { offerId } = controller.snapshot().offer
+  await controller.act('download',offerId)
+  assert.deepEqual(order,[])
+  await Promise.all([controller.act('install',offerId),controller.act('install',offerId)])
+  assert.deepEqual(order,['save0','save1','reserve','launch 215','commit','authorize','exit'])
+  const attempt = updateCache(profile).attempt
+  assert.equal(attempt.step,'shutdown')
+  assert.deepEqual(sessions,[{ id:attempt.id,profile,executable:settings.executable,desktopPid:process.pid,
+    servicePid:215,offerId,version:'0.10.0' }])
+  dispose()
+})
+
+test('travas de outra abertura ou troca impedem limpeza do cache e consulta antes de obter o perfil', async t => {
+  const { start, profile, settings, remote } = await desktopFixture(t)
+  for (const role of ['desktop','helper']) {
+    const release = profileLock(profile,role)
+    const path = updateCache(profile).partialPath()
+    await writeFile(path,'in progress')
+    try {
+      await assert.rejects(desktopUpdates(settings))
+      assert.equal(await readFile(path,'utf8'),'in progress')
+      assert.deepEqual(remote.requests,[])
+    } finally { release() }
+  }
+  const { controller, dispose } = await start()
+  await controller.act('check')
+  assert.equal(controller.snapshot().offer.version,'0.10.0')
+  dispose()
+})
+
+test('erro ao iniciar o auxiliar conserva as janelas e o pacote e permite nova confirmação', async t => {
+  const { start, windows, order, profile } = await desktopFixture(t,{ launch:async () => { throw Error('unavailable') } })
+  const { controller, dispose } = await start()
+  await controller.act('check')
+  const { offerId } = controller.snapshot().offer
+  await controller.act('download',offerId)
+  await controller.act('install',offerId)
+  assert.deepEqual(order,['save0','save1','reserve','cancel'])
+  assert.equal(controller.snapshot().prepareError,'helper')
+  assert.ok(controller.snapshot().actions.includes('install'))
+  assert.ok(windows.every(window => window.enabled))
+  const cache = updateCache(profile)
+  assert.equal(cache.attempt.result,'failed')
+  assert.equal(cache.ready.offerId,offerId)
+  dispose()
+})
+
+function returnChannel(profile,id) {
+  const messages = []
+  const release = profileLock(profile,'helper')
+  const channel = new EventEmitter()
+  channel.connected = true
+  channel.send = (message,done) => {
+    messages.push(message)
+    if (message.type === 'desktop') {
+      assert.throws(() => profileLock(profile,'desktop'))
+      release()
+      queueMicrotask(() => channel.emit('message',{type:'confirm',id,publicKey:publicPEM}))
+    }
+    done?.(null)
+    return true
+  }
+  return { channel,messages,release }
+}
+
+test('a versão nova confirma janela e build no perfil certo sem adotar a chave de ensaio para outras ofertas', async t => {
+  const { profile,id,path } = await attempted(t)
+  const { channel,messages,release } = returnChannel(profile,id)
+  t.after(release)
+  const { settings, start, order } = await desktopFixture(t,{ profile,id,channel })
+  const nextKey = generateKeyPairSync('ed25519').publicKey
+  settings.source = { ...settings.source,installed:updated,publicKey:nextKey }
+  const future = nextRelease()
+  settings.source.transport = async url => url === latest ? Response.json(future.release)
+    : new Response(Buffer.from(url.endsWith('.json') ? future.manifest : future.signature,'base64'))
+  const { controller, opened, dispose } = await start()
+  assert.deepEqual(messages,[{type:'desktop',id,profile}])
+  assert.deepEqual(await readFile(path),payload)
+  await opened()
+  await controller.act('check')
+  assert.deepEqual(order,['system.info'])
+  assert.deepEqual(messages,[{type:'desktop',id,profile},{type:'opened',id}])
+  assert.deepEqual(controller.snapshot().attempt,{version:'0.10.0',result:'success'})
+  assert.equal(controller.snapshot().checkState,'unavailable')
+  assert.equal(controller.snapshot().offer,undefined)
+  assert.equal(updateCache(profile).attempt,undefined)
+  await assert.rejects(readFile(path),{code:'ENOENT'})
+  dispose()
+})
+
+test('uma recusa na versão antiga e um serviço incompatível na nova continuam sem sucesso', async t => {
+  for (const reason of ['denied','mismatch','unavailable']) {
+    const { profile,id,path } = await attempted(t,reason === 'denied' ? 'denied' : 'success')
+    const { channel,messages,release } = returnChannel(profile,id)
+    t.after(release)
+    const { settings, start, info } = await desktopFixture(t,{ profile,id,channel })
+    if (reason !== 'denied') settings.source.installed = updated
+    if (reason === 'mismatch') info.build = 'old'
+    if (reason === 'unavailable') settings.gateway.request = async () => { throw Error('offline') }
+    const desktop = await start()
+    await desktop.opened()
+    assert.deepEqual(desktop.controller.snapshot().attempt,{version:'0.10.0',result:reason})
+    assert.deepEqual(messages.at(-1),{type:'opened',id})
+    assert.deepEqual(await readFile(path),payload)
+    desktop.dispose()
+  }
+})
+
+test('a reabertura não admite outro ID ou canal ausente e deixa o perfil reutilizável', async t => {
+  const { profile,id,path } = await attempted(t)
+  const { channel,release } = returnChannel(profile,'wrong')
+  t.after(release)
+  const { settings } = await desktopFixture(t,{profile,id,channel})
+  await assert.rejects(desktopUpdates(settings))
+  await assert.rejects(desktopUpdates({ ...settings,channel:{connected:false} }))
+  assert.deepEqual(await readFile(path),payload)
+  profileLock(profile,'desktop')()
+})
+
+test('a cópia temporária recebe o cancelamento no IPC sem instalar nem deixar o runtime no perfil', async t => {
+  const { profile, attempts, id, pkg } = await attempted(t,'interrupted')
+  const desktop = await temporaryDirectory(t)
+  await build({ ...nodeBuildOptions, entryPoints:[nodeBuildOptions.entryPoints['desktop/helper']],
+    outdir:undefined, outfile:join(desktop,'helper.cjs'),sourcemap:false })
+  await writeFile(join(desktop,'update.json'),JSON.stringify(rehearsal()))
+  const helper = await launchHelper({ profile, id, servicePid:123,desktopPid:process.pid,
+    executable:join(desktop,'Mirai'),offerId:pkg.offer.offerId,version:pkg.offer.version },
+    { desktop,runtime:process.execPath,locale:'pt-BR' })
+  assert.throws(() => profileLock(profile,'helper'))
+  await helper.cancel()
+  assert.equal(attempts.pending().result,'interrupted')
+  assert.deepEqual(await readFile(pkg.path),payload)
+  profileLock(profile,'helper')()
+  assert.deepEqual((await readdir(profile)).filter(path=>path.startsWith('mirai-helper-')),[])
+})
+
+test('abrir manualmente com registro residual de sucesso exige confirmar novamente a versão e o serviço', async t => {
+  const { profile,path } = await attempted(t)
+  const { settings, start, order } = await desktopFixture(t,{ profile })
+  settings.source.installed = updated
+  const { controller, opened, dispose } = await start()
+  await opened()
+  await controller.act('check')
+  assert.deepEqual(controller.snapshot().attempt,{ version:'0.10.0',result:'mismatch' })
+  assert.deepEqual(await readFile(path),payload)
+  await controller.act('retry')
+  assert.deepEqual(controller.snapshot().attempt,{ version:'0.10.0',result:'success' })
+  assert.equal(order.filter(step=>step==='system.info').length,2)
+  await assert.rejects(readFile(path),{ code:'ENOENT' })
+  dispose()
+})
+
+test('um erro de configuração do pacote não pode burlar o controle de concorrência ou apagar dados', async t => {
+  const { settings, profile } = await desktopFixture(t)
+  const path = updateCache(profile).partialPath()
+  await writeFile(path,'active')
+  const release = profileLock(profile,'helper')
+  settings.source = () => { throw Error('corrupt config') }
+  try {
+    await assert.rejects(desktopUpdates(settings),{name:'ProfileInUse'})
+  } finally { release() }
+  await assert.rejects(desktopUpdates(settings),/corrupt config/)
+  assert.equal(await readFile(path,'utf8'),'active')
+  profileLock(profile,'desktop')()
+})

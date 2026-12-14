@@ -1,5 +1,6 @@
 import { appError, translate } from "@mirai/contracts"
-import { app, BrowserWindow, clipboard, dialog, ipcMain, session, shell, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, powerMonitor, session, shell, type IpcMainInvokeEvent } from 'electron'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseClipboardFiles } from './clipboardFiles'
@@ -7,6 +8,8 @@ import { desktopEnvironments } from './environments'
 import { assertSender, Gateway, windowOptions } from './gateway'
 import { desktopLocale,menuBindings } from './menu'
 import { pickFolders } from './folders'
+import { packagedSource } from './updates/configuration'
+import { desktopUpdates, launchHelper, ProfileInUse } from './updates/desktop'
 
 const ui = join(__dirname, '../ui/index.html')
 const origin = pathToFileURL(ui).href
@@ -14,9 +17,14 @@ const sandbox = pathToFileURL(join(__dirname, '../ui/sandbox.html')).href
 const windows = new Map<number, Map<string, () => void>>()
 let language:ReturnType<typeof desktopLocale>
 let quitting = false
+let prepared = false
+let updates:Awaited<ReturnType<typeof desktopUpdates>>|undefined
 if (process.platform === 'linux') app.setDesktopName('dev.mirai.desktop')
 if (process.platform === 'win32') app.setAppUserModelId('dev.mirai.desktop')
-app.on('before-quit', () => { quitting = true })
+app.on('before-quit', event => {
+  if (!prepared && updates?.controller.snapshot().preparing) return event.preventDefault()
+  quitting = true
+})
 
 function verified(event: IpcMainInvokeEvent) {
   const subscriptions = windows.get(event.sender.id)
@@ -34,6 +42,8 @@ function openWindow() {
   const contents = window.webContents
   let readyToClose=false, flushing=false
   window.on('close',event=>{
+    if (prepared) return
+    if (updates?.controller.snapshot().preparing) return event.preventDefault()
     if(readyToClose || contents.isDestroyed() || contents.isCrashed() || contents.getURL()!==origin) return
     event.preventDefault()
     if(flushing)return
@@ -64,11 +74,12 @@ function openWindow() {
     return { action: 'deny' }
   })
   contents.once('destroyed', () => { clear(); windows.delete(id) })
-  void window.loadFile(ui)
+  return window.loadFile(ui).then(() => contents.executeJavaScript('document.readyState'))
 }
 
 app.whenReady().then(async () => {
-  language=desktopLocale(app.getPath('userData'))
+  const profile = app.getPath('userData')
+  const id = app.commandLine.getSwitchValue('mirai-update') || undefined
   // Mirai's pages are files and talk to the service over IPC: no frame reaches the network, and frames get no permission.
   session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
     (details, respond) => respond({ cancel: details.webContentsId !== undefined }))
@@ -78,8 +89,8 @@ app.whenReady().then(async () => {
   const runtime = app.isPackaged
     ? join(process.resourcesPath, 'runtimes', `${process.platform}-${process.arch}`, 'bin', process.platform === 'win32' ? 'node.exe' : 'node')
     : 'node'
-  const gateway = new Gateway(desktopEnvironments({userData:app.getPath('userData'),program,runtime,
-    confirmRestart:async ()=>{
+  const gateway = new Gateway(desktopEnvironments({userData:profile,program,runtime,
+    confirmRestart:id ? undefined : async ()=>{
       const {response}=await dialog.showMessageBox({
         type:'question',title:translate(language.value, 'updateTitle'),
         message:translate(language.value, 'updatePrompt'),
@@ -88,6 +99,34 @@ app.whenReady().then(async () => {
       })
       return response===1
     }}))
+  if (app.isPackaged) {
+    try {
+      updates = await desktopUpdates({
+        profile,program,gateway,id,origin,executable:process.execPath,
+        source:() => packagedSource(JSON.parse(readFileSync(join(__dirname,'update.json'),'utf8')),
+          {version:app.getVersion(),platform:process.platform,arch:process.arch}),
+        windows:() => BrowserWindow.getAllWindows(),
+        openNotes:url => shell.openExternal(url),
+        launch:session => launchHelper(session,{desktop:__dirname,runtime,locale:language.value}),
+        quit() { prepared = true; app.quit() },
+      })
+    } catch (error) {
+      if (id || error instanceof ProfileInUse) {
+        app.quit()
+        return
+      }
+      console.warn('Update configuration or cache unavailable')
+    }
+  }
+  if (updates) {
+    const { controller,dispose } = updates
+    powerMonitor.on('resume',controller.resume)
+    app.once('will-quit',() => {
+      powerMonitor.removeListener('resume',controller.resume)
+      dispose()
+    })
+  }
+  language=desktopLocale(profile)
   ipcMain.handle('mirai:command', (event, request) => { verified(event); return gateway.commandResult(request) })
   ipcMain.handle('mirai:menuKeys',(event,value)=>{verified(event);language.keys(value)})
   ipcMain.handle('mirai:menuFocus',(event,value)=>{verified(event);event.sender.setIgnoreMenuShortcuts(value===true)})
@@ -127,6 +166,7 @@ app.whenReady().then(async () => {
   })
   app.on('window-all-closed', () => gateway.dispose())
   app.once('will-quit', () => gateway.dispose())
-  openWindow()
+  await openWindow()
+  await updates?.opened()
 })
 app.on('window-all-closed', () => app.quit())

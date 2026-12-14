@@ -14,6 +14,7 @@ type Options = UpdateSource & {
   prepare:(pkg:VerifiedPackage) => Promise<UpdateSnapshot['prepareError']|void>
   openNotes:(url:string) => Promise<void>
   attempt?:UpdateOutcome
+  confirming?:boolean
   reconfirm?:() => Promise<UpdateOutcome|undefined>
 }
 
@@ -32,10 +33,11 @@ export function updateController(options:Options) {
   let stopPolling:(() => void)|undefined
   let generation = 0
   let disposed = false
+  let confirming = options.confirming
 
   function actions() {
     const allowed:UpdateAction[] = ['check']
-    if (state.preparing) return allowed
+    if (state.preparing || confirming) return allowed
     if (candidate) allowed.push('notes')
     if (state.attempt && state.attempt.result !== 'success') {
       allowed.push('retry')
@@ -263,6 +265,11 @@ export function updateController(options:Options) {
 
   return {
     snapshot, act, refreshBlockers, resume:timer.resume,
+    setAttempt(outcome:UpdateOutcome|undefined) {
+      confirming = false
+      state.attempt = outcome && { version:outcome.version, result:outcome.result }
+      publish()
+    },
     subscribe(listener:(value:UpdateSnapshot) => void) {
       listeners.add(listener)
       return () => listeners.delete(listener)

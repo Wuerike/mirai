@@ -24,7 +24,7 @@ async function receive(channel,signal) {
 async function reopen(config, { id,profile,executable },signal,handoff) {
   const { args,env } = reopenOptions(config)
   const child = spawn(executable,[`--user-data-dir=${profile}`,`--mirai-update=${id}`,...args],{
-    env, detached:true, stdio:['ignore','ignore','ignore','ipc'],
+    env, cwd:profile, detached:true, stdio:['ignore','ignore','ignore','ipc'],
   })
   try {
     const request = await receive(child,signal)
@@ -49,6 +49,7 @@ async function main() {
   const { session,locale } = await receive(process,AbortSignal.timeout(15_000))
   if (session.desktopPid !== process.ppid || !isAbsolute(session.profile) || !isAbsolute(session.executable) ||
       !['en','pt-BR'].includes(locale)) throw Error('Invalid session')
+  process.chdir(session.profile)
   await runHelper({
     source, session,
     async authorize() {
