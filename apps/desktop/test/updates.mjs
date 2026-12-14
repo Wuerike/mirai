@@ -2152,6 +2152,7 @@ test('a ponte não aceita URLs, caminhos, ações internas nem parâmetros extra
   await api.act('check')
   const {offerId} = (await api.snapshot()).offer
   for (const args of [['notes','https://example.org/'],['install','/tmp/installer'],['notes',offerId,'https://example.org/'],
+    ['install',{offerId,password:'test'}],['install',offerId,{password:'test'}],
     ['check',offerId],['updates.reserve'],['download',{offerId,path:'/tmp/package'}],['download','0'.repeat(64)],['download']]) {
     await assert.rejects(ipc.invoke('mirai:updates:act',...args))
   }
@@ -2346,6 +2347,7 @@ function exampleTransition() {
   const expected={revision,platform:'linux',arch:'x64',version:'0.10.0',first,second,
     result:'success',manifestHash:sha256('manifest'),testKeyId:keyId,serviceBuild:after.serviceBuild}
   const record={schema:1,revision,platform:'linux',arch:'x64',first,second,history,result:'success',downloads:1,
+    authorization:{mechanism:'pkexec',result:'success'},
     before:{...before,account:sha256('tester'),mode:'test',keyId},
     after:{...after,account:sha256('tester'),mode:'test',keyId:sha256('other')},manifestHash:expected.manifestHash}
   return {record,expected}
@@ -2374,6 +2376,20 @@ test('a revisão, o build, os nomes e os hashes vinculam a prova aos pacotes tes
   }
 })
 
+test('a autorização do sistema exige o mecanismo correto e apenas o desfecho observado',()=>{
+  const {record,expected}=exampleTransition()
+  for (const [platform,mechanism] of [['linux','pkexec'],['darwin','SMAppService']]) {
+    const required={...expected,platform}
+    const observed={...record,platform,authorization:{mechanism,result:'success'}}
+    verifyTransition(observed,required)
+    const {authorization,...missing}=observed
+    assert.throws(()=>verifyTransition(missing,required))
+    for (const change of [{mechanism:'dialog'},{result:'denied'},{credential:'forbidden'}]) {
+      assert.throws(()=>verifyTransition({...observed,authorization:{...authorization,...change}},required))
+    }
+  }
+})
+
 test('histórico incompleto, sem confirmação ou repetido não prova a instalação nativa',()=>{
   const {record,expected}=exampleTransition()
   for (const history of [[],record.history.slice(0,-1),record.history.toReversed(),[...record.history,...record.history],
@@ -2386,9 +2402,11 @@ test('histórico incompleto, sem confirmação ou repetido não prova a instala�
 test('uma prova de autorização recusada exige reabertura de A com o perfil, o serviço e os dados de A',()=>{
   const {record,expected}=exampleTransition()
   const denied={...record,result:'denied',after:{...record.before,pid:93,servicePid:94},
+    authorization:{mechanism:'pkexec',result:'denied'},
     history:record.history.slice(0,-1).map(row=>row.step==='reopen'?{...row,result:'denied'}:row)}
   const required={...expected,result:'denied'}
   verifyTransition(denied,required)
+  assert.throws(()=>verifyTransition({...denied,authorization:record.authorization},required))
   for (const change of [{after:record.after},{after:{...denied.after,serviceBuild:'c'.repeat(16)}},
     {after:{...denied.after,data:{...denied.after.data,draft:sha256('lost')}}},{history:record.history}]) {
     assert.throws(()=>verifyTransition({...denied,...change},required))

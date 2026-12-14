@@ -11,6 +11,7 @@ import { platform, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test, { before } from 'node:test'
 import { buildFixtures, desktop, waitFor } from './harness.mjs'
+import { watchAuthorization } from '../packaging/update-smoke.mjs'
 
 before(buildFixtures)
 
@@ -1932,6 +1933,29 @@ test('adiar oculta só a oferta atual e o aviso volta no vencimento sem reabrir'
   await clickUpdate(page,'defer')
   await page.updates({version:'0.4.0',offer:true})
   await waitFor(page,()=>document.querySelector('.update-notice')?.innerText==='Nova versão 0.4.0')
+})
+
+test('o ensaio de autorização detecta campos ou prompts mesmo quando desaparecem do painel',async t=>{
+  const page=await openOffer(t)
+  await page.eval(watchAuthorization)
+  const status=()=>page.eval(()=>localStorage.getItem('smoke-authorization'))
+  await clickUpdate(page,'download')
+  await waitFor(page,()=>document.querySelector('.update-panel progress'))
+  await page.updates({finish:true})
+  await waitFor(page,()=>document.querySelector('.update-panel [data-update-action=install]:enabled'))
+  assert.equal(await status(),'watching')
+  for (const kind of ['text','password','prompt']) {
+    await page.eval(kind=>{
+      localStorage.setItem('smoke-authorization','watching')
+      if (kind==='prompt') return window.prompt()
+      const field=document.createElement('input')
+      field.type=kind
+      const parent=kind==='text' ? document.querySelector('.update-panel') : document.body
+      parent.append(field)
+      field.remove()
+    },kind)
+    assert.equal(await status(),'unexpected')
+  }
 })
 
 test('NOTICE-08 a desconexão do serviço preserva aviso, detalhes e consulta', async t => {

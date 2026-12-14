@@ -248,6 +248,31 @@ function stop(pid) {
   }
 }
 
+// Executed in the disposable renderer. Never sample the values of any controls.
+export function watchAuthorization() {
+  const key='smoke-authorization'
+  const panel='.update-panel,.update-settings,dialog,[role=dialog]'
+  const field='input,textarea,[contenteditable=true],[role=textbox]'
+  const secret='input[type=password],[autocomplete=current-password],[autocomplete=new-password]'
+  const reject=()=>localStorage.setItem(key,'unexpected')
+  function inspect(node,parent) {
+    if (!(node instanceof Element)) return
+    if (node.matches(secret) || node.querySelector(secret) ||
+        (node.closest(panel) || parent?.closest(panel)) && (node.matches(field) || node.querySelector(field)) ||
+        node.querySelector(':is('+panel+') :is('+field+')')) reject()
+  }
+  localStorage.setItem(key,'watching')
+  inspect(document.body)
+  window.prompt=()=>{reject();return null}
+  new MutationObserver(records=>{
+    for (const {type,target,addedNodes} of records) {
+      if (type==='attributes') inspect(target)
+      for (const node of addedNodes) inspect(node,target)
+    }
+  }).observe(document.body,{subtree:true,childList:true,attributes:true,
+    attributeFilter:['type','role','autocomplete','contenteditable']})
+}
+
 async function transition({from,to,revision,out,deny=false}) {
   assert.notEqual(process.getuid?.(),0,'Execute como o usuário do desktop')
   assert.ok(!deny || platform!=='win32')
@@ -278,6 +303,7 @@ async function transition({from,to,revision,out,deny=false}) {
     const prior=await seed(page,profile)
     const before=await observe(page,resources,profile,prior,false)
     assert.equal(before.pid,app.pid)
+    await page.evaluate('('+watchAuthorization.toString()+')()')
     await page.click('.update-notice')
     assert.equal(source.downloads(),0)
     console.log('Baixando',source.offer.file)
@@ -300,6 +326,8 @@ async function transition({from,to,revision,out,deny=false}) {
     const result=deny ? 'denied' : 'success'
     const attempt=await page.wait('window.mirai.updates.snapshot().then(s=>s.attempt)')
     assert.deepEqual(attempt,{version:source.offer.version,result})
+    assert.equal(await page.evaluate('localStorage.getItem("smoke-authorization")'),'watching',
+      'A atualização não pode pedir dados de autenticação no Mirai')
     await page.wait('!!document.querySelector(".user-bubble") && document.querySelectorAll(".workspace-tab").length===2')
     assert.equal(await page.evaluate('document.querySelector(".user-bubble").innerText.trim()'),prior.marker)
     const after=await observe(page,resources,profile,prior,true)
@@ -314,6 +342,11 @@ async function transition({from,to,revision,out,deny=false}) {
     const {file,size,sha256}=source.offer
     const evidence={schema:1,revision,platform,arch,first,second:{file,size,sha256},before,after,
       history,result,manifestHash:source.manifestHash,downloads:source.downloads()}
+    if (platform!=='win32') {
+      const authorization=await json(join(profile,'updates','smoke-authorization.json'))
+      assert.deepEqual(authorization,{mechanism:platform==='linux'?'pkexec':'SMAppService',result})
+      evidence.authorization=authorization
+    }
     await mkdir(out,{recursive:true})
     const path=join(out,platform+'-'+arch+'-'+result+'.json')
     await writeFile(path,JSON.stringify(evidence,null,2)+'\n',{flag:'wx'})

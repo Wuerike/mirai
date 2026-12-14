@@ -15,7 +15,7 @@ async function* input({ signed, path }) {
   yield* createReadStream(path)
 }
 
-async function authorize(file,args,data) {
+async function authorize(file,args,data,observe) {
   const child = spawn(file,args,{ stdio:['pipe','ignore','ignore'] })
   const exit = new Promise((resolve,reject) => {
     child.once('error',reject)
@@ -24,11 +24,16 @@ async function authorize(file,args,data) {
   // pkexec can close its pipe before reading anything if the system prompt was dismissed.
   const [code,error] = await Promise.all([exit,pipeline(data,child.stdin).catch(error => error)])
   if (error && code === 0) throw error
+  if (observe && child.spawnfile==='/usr/bin/pkexec' && child.spawnargs.length===3 &&
+      child.spawnargs[1]==='--disable-internal-agent' && child.spawnargs[2]===helper &&
+      [0,126,127].includes(code)) {
+    observe({mechanism:'pkexec',result:code===0?'success':'denied'})
+  }
   return code
 }
 
-export async function installLinux(pkg,run=authorize) {
-  const code = await run('/usr/bin/pkexec',['--disable-internal-agent',helper],input(pkg))
+export async function installLinux(pkg,run=authorize,observe) {
+  const code = await run('/usr/bin/pkexec',['--disable-internal-agent',helper],input(pkg),observe)
   if (code === 0) return 'success'
   return code === 126 || code === 127 ? 'denied' : 'failed'
 }

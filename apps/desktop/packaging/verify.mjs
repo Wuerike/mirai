@@ -120,7 +120,8 @@ export function verifyEvidenceSet(names) {
 export function verifyTransition(record,expected) {
   const {platform,arch,version,revision,first,second,manifestHash,result,testKeyId,serviceBuild}=expected
   const {before,after,history}=record
-  assert.deepEqual(record,{schema:1,platform,arch,revision,first,second,manifestHash,before,after,history,result,downloads:1})
+  const proof=platform==='win32' ? {} : {authorization:{mechanism:platform==='linux'?'pkexec':'SMAppService',result}}
+  assert.deepEqual(record,{schema:1,platform,arch,revision,first,second,manifestHash,before,after,history,result,downloads:1,...proof})
   assert.equal(before.mode,'test')
   assert.equal(before.keyId,testKeyId)
   assert.match(before.account,/^[a-f0-9]{64}$/)

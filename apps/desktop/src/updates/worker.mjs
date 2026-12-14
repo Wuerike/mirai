@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { installLinux } from '../../packaging/installers/linux-update.mjs'
 import { packagedSource, reopenOptions } from './configuration.ts'
@@ -62,7 +62,13 @@ async function main() {
     async install(pkg) {
       if (platform === 'win32') return installWindows(session.executable,pkg,source)
       if (platform === 'darwin') return installMac(session.executable,pkg,source,locale)
-      if (platform === 'linux' && session.executable === '/opt/mirai/Mirai') return installLinux(pkg)
+      if (platform === 'linux' && session.executable === '/opt/mirai/Mirai') {
+        const observe = config.mode==='test' && process.env.MIRAI_UPDATE_TEST_ORIGIN
+          ? record => writeFileSync(join(session.profile,'updates','smoke-authorization.json'),
+            JSON.stringify(record),{flag:'wx',mode:0o600})
+          : undefined
+        return installLinux(pkg,undefined,observe)
+      }
       return 'failed'
     },
     reopen:(request,signal,handoff) => reopen(config,request,signal,handoff),

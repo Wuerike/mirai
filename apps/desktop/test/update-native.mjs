@@ -38,7 +38,10 @@ test('APPLY-04 APT atualiza o DEB x64 preservando a conta do serviço',async()=>
 
 test('APPLY-05 a autorização é do sistema sem captura de credenciais pelo Mirai',async()=>{
   for (const target of ['linux-x64','darwin-arm64','darwin-x64']) {
-    const {denied,result}=(await matrix()).get(target)
+    const {denied,result,authorization}=(await matrix()).get(target)
+    const mechanism=target==='linux-x64'?'pkexec':'SMAppService'
+    assert.deepEqual(denied.authorization,{mechanism,result:'denied'})
+    assert.deepEqual(authorization,{mechanism,result:'success'})
     assert.equal(denied.history.at(-1).result,'denied')
     assert.equal(denied.before.version,denied.after.version)
     assert.equal(result,'success')

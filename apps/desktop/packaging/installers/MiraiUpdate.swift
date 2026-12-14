@@ -14,7 +14,7 @@ private let architecture = "x64"
 enum Failure: Error { case invalid, denied }
 
 struct Configuration: Decodable {
-    let teamID, publicKey, version: String
+    let teamID, publicKey, version, mode: String
     var peer: String {
         "anchor apple generic and certificate leaf[subject.OU] = \"\(teamID)\" and identifier \"MiraiUpdate\""
     }
@@ -138,6 +138,14 @@ func request(_ config: Configuration, _ args: [String]) throws {
     let input = try FileHandle(forReadingFrom: URL(fileURLWithPath: args[1]))
     defer { try? input.close() }
     let service = SMAppService.daemon(plistName: label + ".plist")
+    func observe(_ result: String) {
+        guard config.mode == "test", ProcessInfo.processInfo.environment["MIRAI_UPDATE_TEST_ORIGIN"] != nil else { return }
+        let file = URL(fileURLWithPath: args[1]).deletingLastPathComponent().appendingPathComponent("smoke-authorization.json")
+        let record = ["mechanism": "SMAppService", "result": result]
+        if let bytes = try? JSONSerialization.data(withJSONObject: record) {
+            try? bytes.write(to: file, options: .withoutOverwriting)
+        }
+    }
     defer { try? service.unregister() }
     if service.status == .notRegistered {
         do { try service.register() }
@@ -153,9 +161,16 @@ func request(_ config: Configuration, _ args: [String]) throws {
         alert.addButton(withTitle: pt ? "Continuar" : "Continue")
         alert.addButton(withTitle: pt ? "Cancelar" : "Cancel")
         SMAppService.openSystemSettingsLoginItems()
-        guard alert.runModal() == .alertFirstButtonReturn else { throw Failure.denied }
+        guard alert.accessoryView == nil else { throw Failure.invalid }
+        guard alert.runModal() == .alertFirstButtonReturn else {
+            observe("denied")
+            throw Failure.denied
+        }
     }
-    guard service.status == .enabled else { throw Failure.denied }
+    guard service.status == .enabled else {
+        observe("denied")
+        throw Failure.denied
+    }
     let connection = NSXPCConnection(machServiceName: label, options: .privileged)
     connection.setCodeSigningRequirement(config.peer)
     connection.remoteObjectInterface = NSXPCInterface(with: UpdateProtocol.self)
@@ -167,6 +182,7 @@ func request(_ config: Configuration, _ args: [String]) throws {
     var success = false
     remote.install(input, manifest: manifest, signature: signature) { success = $0 }
     guard success else { throw Failure.invalid }
+    observe("success")
 }
 
 do {
