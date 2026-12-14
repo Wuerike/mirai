@@ -2198,3 +2198,66 @@ test('a reabertura remove o modo Node do Electron e os descritores herdados ante
     assert.deepEqual(env,{MIRAI_WORKSPACE_ROOT:'/tmp/activities',LANG:'pt_BR.utf8',PATH:'/usr/bin'})
   }
 })
+
+import { verifyEvidenceSet, verifyTransition, verifyTransitions } from '../packaging/verify.mjs'
+
+const revision='5'.repeat(40)
+function exampleTransition() {
+  const {before,after}=sampleReturn()
+  const history=['prepare','shutdown','verify','install','reopen','confirm'].map((step,i)=>({
+    step,from:before.version,to:after.version,at:1700000000000+i,result:i<4?'started':'success',
+  }))
+  const first={file:'Mirai-0.9.0-linux-x64.deb',size:500,sha256:sha256('first')}
+  const {file,size,sha256:hash}=packages[0]
+  const second={file,size,sha256:hash}
+  const expected={revision,platform:'linux',arch:'x64',version:'0.10.0',first,second,
+    result:'success',manifestHash:sha256('manifest'),testKeyId:keyId,serviceBuild:after.serviceBuild}
+  const record={schema:1,revision,platform:'linux',arch:'x64',first,second,history,result:'success',downloads:1,
+    before:{...before,account:sha256('tester'),mode:'test',keyId},
+    after:{...after,account:sha256('tester'),mode:'test',keyId:sha256('other')},manifestHash:expected.manifestHash}
+  return {record,expected}
+}
+
+test('a matriz de transições recusa o conjunto vazio e qualquer destino ausente ou duplicado', async t => {
+  const directory=await temporaryDirectory(t)
+  await assert.rejects(verifyTransitions({revision,version:'0.10.0',root:directory,installers:directory}))
+  const names=['linux-x64','darwin-arm64','darwin-x64','win32-x64'].flatMap(id=>
+    [id+'-success.json',...id==='win32-x64'?[]:[id+'-denied.json']])
+  verifyEvidenceSet(names)
+  for (const name of names) {
+    assert.throws(()=>verifyEvidenceSet(names.filter(n=>n!==name)))
+    assert.throws(()=>verifyEvidenceSet([...names,name]))
+  }
+})
+
+test('a revisão, o build, os nomes e os hashes vinculam a prova aos pacotes testados', () => {
+  const {record,expected}=exampleTransition()
+  verifyTransition(record,expected)
+  for (const change of [{revision:'0'.repeat(40)},{platform:'darwin'},{arch:'arm64'},{downloads:0},{downloads:2},
+    {first:{...record.first,sha256:sha256('changed')}},{second:{...record.second,file:'unknown.deb'}},
+    {manifestHash:sha256('other')},{after:{...record.after,serviceBuild:'c'.repeat(16)}},
+    {before:{...record.before,keyId:sha256('untrusted')}},{before:{...record.before,mode:'production'}}]) {
+    assert.throws(()=>verifyTransition({...record,...change},expected))
+  }
+})
+
+test('histórico incompleto, sem confirmação ou repetido não prova a instalação nativa',()=>{
+  const {record,expected}=exampleTransition()
+  for (const history of [[],record.history.slice(0,-1),record.history.toReversed(),[...record.history,...record.history],
+    record.history.map(row=>({...row,from:'0.8.0'})),record.history.map(row=>row.step==='reopen'?{...row,result:'failed'}:row)]) {
+    assert.throws(()=>verifyTransition({...record,history},expected))
+  }
+  assert.throws(()=>verifyTransition({...record,simulated:true},expected))
+})
+
+test('uma prova de autorização recusada exige reabertura de A com o perfil, o serviço e os dados de A',()=>{
+  const {record,expected}=exampleTransition()
+  const denied={...record,result:'denied',after:{...record.before,pid:93,servicePid:94},
+    history:record.history.slice(0,-1).map(row=>row.step==='reopen'?{...row,result:'denied'}:row)}
+  const required={...expected,result:'denied'}
+  verifyTransition(denied,required)
+  for (const change of [{after:record.after},{after:{...denied.after,serviceBuild:'c'.repeat(16)}},
+    {after:{...denied.after,data:{...denied.after.data,draft:sha256('lost')}}},{history:record.history}]) {
+    assert.throws(()=>verifyTransition({...denied,...change},required))
+  }
+})

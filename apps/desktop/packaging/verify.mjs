@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { access,lstat,open,readdir,readFile } from 'node:fs/promises'
-import { createPublicKey } from 'node:crypto'
-import { keyId } from '../src/updates/manifest.ts'
+import { createHash, createPublicKey } from 'node:crypto'
+import { keyId, verifyManifest } from '../src/updates/manifest.ts'
 import { join } from 'node:path'
-import { packageTarget } from './targets.ts'
+import { assertReturn, packageRecord } from './update-smoke.mjs'
+import { releaseStatus } from '../src/updates/release.ts'
+import { installerFiles, packageTarget } from './targets.ts'
 
 async function binary(path,platform,arch) {
   const file=await open(path)
@@ -104,4 +106,102 @@ export async function verifyPackage(product,platform,arch,version,nodeVersion,co
     })()`]),'42')
     console.log('Executados Node, serviço, CLI Claude --version, SDK Copilot, PTY e DuckDB',arch)
   }
+}
+
+const targets = installerFiles('0.0.0').map(({platform,arch})=>({platform,arch,id:platform+'-'+arch}))
+const outcomes = platform => platform==='win32' ? ['success'] : ['success','denied']
+const hash = bytes => createHash('sha256').update(bytes).digest('hex')
+
+export function verifyEvidenceSet(names) {
+  const expected=targets.flatMap(({platform,id})=>outcomes(platform).map(result=>id+'-'+result+'.json'))
+  assert.deepEqual(names.toSorted(),expected.toSorted(),'Faltam provas nativas ou há resultados duplicados')
+}
+
+export function verifyTransition(record,expected) {
+  const {platform,arch,version,revision,first,second,manifestHash,result,testKeyId,serviceBuild}=expected
+  const {before,after,history}=record
+  assert.deepEqual(record,{schema:1,platform,arch,revision,first,second,manifestHash,before,after,history,result,downloads:1})
+  assert.equal(before.mode,'test')
+  assert.equal(before.keyId,testKeyId)
+  assert.match(before.account,/^[a-f0-9]{64}$/)
+  assert.equal(releaseStatus({tag_name:'v'+version,prerelease:false,draft:false},before.version),'newer')
+  const denied=result==='denied'
+  assertReturn(before,after,denied ? before.version : version)
+  assert.equal(after.serviceBuild,denied ? before.serviceBuild : serviceBuild)
+  if (denied) {
+    assert.equal(after.mode,'test')
+    assert.equal(after.keyId,before.keyId)
+  } else {
+    assert.match(after.keyId,/^[a-f0-9]{64}$/)
+    assert.notEqual(after.keyId,before.keyId)
+    assert.ok(['production','test'].includes(after.mode))
+    if (expected.verifyOnly!==undefined) assert.equal(after.mode,expected.verifyOnly?'test':'production')
+    if (expected.expectedKeyId) assert.equal(after.keyId,expected.expectedKeyId)
+  }
+  let previous=0
+  const steps=['prepare','shutdown','verify','install','reopen',...denied?[]:['confirm']]
+  assert.equal(history.length,steps.length)
+  for (const [i,step] of steps.entries()) {
+    const {at}=history[i]
+    assert.ok(Number.isSafeInteger(at) && at>=previous && at>0)
+    previous=at
+    assert.deepEqual(history[i],{step,from:before.version,to:version,result:i<4?'started':result,at})
+  }
+}
+
+async function installerRecord(directory,file) {
+  const path=join(directory,file)
+  const header=file.endsWith('.deb') ? '!<arch>\n' : file.endsWith('.exe') ? 'MZ' : 'xar!'
+  const handle=await open(path)
+  try {
+    const data=Buffer.alloc(header.length)
+    await handle.read(data)
+    assert.equal(data.toString('ascii'),header,'Instalador nativo inválido '+file)
+  } finally { await handle.close() }
+  return packageRecord(path)
+}
+
+export async function verifyTransitions({revision,version,verifyOnly,expectedKeyId,
+  root=process.env.MIRAI_UPDATE_EVIDENCE ?? 'dist/update-evidence',
+  installers=process.env.MIRAI_UPDATE_INSTALLERS ?? 'dist/installers'}) {
+  assert.match(revision,/^[a-f0-9]{40}$/)
+  const results=join(root,'results')
+  verifyEvidenceSet(await readdir(results))
+  const serviceBuild=hash(await readFile('dist/service/main.cjs')).slice(0,16)
+  const packages=[]
+  for (const item of installerFiles(version)) {
+    packages.push({...item,...await installerRecord(installers,item.file)})
+  }
+  const records=new Map()
+  for (const {platform,arch,id} of targets) {
+    const directory=join(root,'test',id)
+    const key=createPublicKey(await readFile(join(directory,'public.pem')))
+    const manifest=await readFile(join(directory,'mirai-update.json'))
+    const signature=await readFile(join(directory,'mirai-update.sig'))
+    const testKeyId=keyId(key)
+    assert.deepEqual(verifyManifest(manifest,signature,key),{schema:1,tag:'v'+version,keyId:testKeyId,packages})
+    const {file,size,sha256}=packages.find(item=>item.platform===platform && item.arch===arch)
+    const second={file,size,sha256}
+    const readResult=async result=>{
+      const path=join(results,id+'-'+result+'.json')
+      assert.ok((await lstat(path)).isFile())
+      return JSON.parse(await readFile(path,'utf8'))
+    }
+    const success=await readResult('success')
+    const source=installerFiles(success.before.version).find(item=>item.platform===platform && item.arch===arch)
+    assert.equal(releaseStatus({tag_name:'v'+version,prerelease:false,draft:false},success.before.version),'newer')
+    const first=await installerRecord(join(root,'from'),source.file)
+    const expected={platform,arch,version,revision,first,second,manifestHash:hash(manifest),serviceBuild,
+      testKeyId,verifyOnly,expectedKeyId}
+    verifyTransition(success,{...expected,result:'success'})
+    if (platform!=='win32') {
+      const denied=await readResult('denied')
+      verifyTransition(denied,{...expected,result:'denied'})
+      for (const field of ['version','account','serviceBuild']) assert.equal(denied.before[field],success.before[field])
+      assert.notEqual(denied.before.profile,success.before.profile)
+      success.denied=denied
+    }
+    records.set(id,success)
+  }
+  return records
 }
