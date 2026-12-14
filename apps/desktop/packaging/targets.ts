@@ -1,6 +1,16 @@
+const targets = [
+  { platform:'win32', arch:'x64', suffix:'windows-x64.exe' },
+  { platform:'linux', arch:'x64', suffix:'linux-x64.deb' },
+  { platform:'darwin', arch:'arm64', suffix:'macos-arm64.pkg' },
+  { platform:'darwin', arch:'x64', suffix:'macos-x64.pkg' },
+]
+
+export function installerFiles(version: string) {
+  return targets.map(({ platform, arch, suffix }) => ({ platform, arch, file:`Mirai-${version}-${suffix}` }))
+}
+
 export function packageTarget(platform: string, arch: string) {
-  if (!(platform === 'darwin' && ['arm64','x64'].includes(arch)) &&
-      !(['win32','linux'].includes(platform) && arch === 'x64')) {
+  if (!targets.some(target => target.platform === platform && target.arch === arch)) {
     throw Error(`Sem distribuição para ${platform} ${arch}`)
   }
   const id = `${platform}-${arch}`
