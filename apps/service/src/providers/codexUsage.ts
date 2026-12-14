@@ -1,3 +1,4 @@
+import manifest from '../../package.json'
 import {isRecord,type Data} from '@mirai/contracts'
 import {launchCodex} from './codex'
 import {LineRpc,type AgentLaunch} from './rpc'
@@ -20,7 +21,7 @@ export async function readCodexUsage(launch:AgentLaunch|typeof launchCodex=launc
   const timer=setTimeout(()=>rpc.close(),12_000)
   let account:string|null|undefined
   try{
-    await rpc.request('initialize',{clientInfo:{name:'mirai',version:'0.1.0'},capabilities:{experimentalApi:true}})
+    await rpc.request('initialize',{clientInfo:{name:'mirai',version:manifest.version},capabilities:{experimentalApi:true}})
     rpc.notify('initialized')
     const getAccount=async()=>identity(await rpc.request('account/read',{refreshToken:false}))
     account=await getAccount()

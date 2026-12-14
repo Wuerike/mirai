@@ -6,8 +6,8 @@ import { execFileSync } from 'node:child_process'
 import { packageTarget } from './targets.ts'
 import { verifyPackage } from './verify.mjs'
 
-const platform='linux',arch=process.arch
-const target=packageTarget(arch)
+const { platform, arch } = process
+const target=packageTarget(platform,arch)
 const root=resolve('.'),manifest=JSON.parse(await readFile('package.json')),lock=JSON.parse(await readFile('package-lock.json'))
 const temp=await mkdtemp(join(tmpdir(),'mirai-package-'))
 const app=join(temp,'app'),service=join(temp,'service'),modules=join(service,'node_modules'),runtimes=join(temp,'runtimes')
@@ -41,17 +41,22 @@ try {
   await cp('dist/service/main.cjs',join(service,'main.cjs'))
   await cp('dist/service/prepare-root.cjs',join(service,'prepare-root.cjs'))
   // The SDK root entry embeds its JS peers. Its CLI, the PTY addon and DuckDB resolve their native packages at runtime.
-  for(const name of ['@github/copilot-sdk','@github/copilot-sdk-linux-x64','vscode-jsonrpc','lossless-json','koffi','zod','@lydell/node-pty','@anthropic-ai/claude-agent-sdk','@duckdb/node-api','@duckdb/node-bindings']) await install(name)
-  for(const name of [target.pty,target.sdk,target.duckdb]) await install(name)
-  const archive=join(temp,'node-linux')
+  for(const name of ['@github/copilot-sdk','vscode-jsonrpc','lossless-json','koffi','zod','@lydell/node-pty','@anthropic-ai/claude-agent-sdk','@duckdb/node-api','@duckdb/node-bindings']) await install(name)
+  for(const name of [target.pty,target.sdk,target.copilot,target.duckdb,target.koffi]) await install(name)
+  const archive=join(temp,'node-runtime')
   await extract(target.runtimePackage+'@'+nodeVersion,archive)
-  const destination=join(runtimes,'linux-'+arch)
+  const destination=join(runtimes,target.id)
   await mkdir(join(destination,'bin'),{recursive:true})
-  await cp(join(archive,'bin','node'),join(destination,'bin','node'))
-  await cp(join(archive,'LICENSE'),join(destination,'LICENSE'))
+  await cp(join(archive,'bin',target.binary),join(destination,'bin',target.binary))
+  // The Windows npm runtime contains only node.exe. Use the license from the same Node release.
+  const licenseSource=platform==='win32' ? join(temp,'node-license') : archive
+  if (platform==='win32') await extract('node-linux-x64@'+nodeVersion,licenseSource)
+  await cp(join(licenseSource,'LICENSE'),join(destination,'LICENSE'))
   const [product]=await packager({dir:app,out:join(root,'dist','packages'),name:'Mirai',platform,arch,
     electronVersion:manifest.devDependencies.electron,appVersion:manifest.version,appBundleId:'dev.mirai.desktop',
+    ...(platform==='linux' ? {} : {icon:join(root,'apps/desktop/packaging/icons/mirai')}),
+    ...(platform==='darwin' ? {osxSign:{identity:'-',identityValidation:false}} : {}),
     overwrite:true,asar:false,prune:false,extraResource:[service,runtimes]})
-  await verifyPackage(product,arch,manifest.version,nodeVersion)
+  await verifyPackage(product,platform,arch,manifest.version,nodeVersion)
   console.log('Distribuição:',product)
 } finally {await rm(temp,{recursive:true,force:true})}

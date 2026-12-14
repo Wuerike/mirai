@@ -1,6 +1,8 @@
+import manifest from '../../package.json'
 import { appError } from "@mirai/contracts"
 import {promisify} from 'node:util'
 import {execFile,spawn} from 'node:child_process'
+import {once} from 'node:events'
 import {isRecord,type AccessMode,type Data} from '@mirai/contracts'
 import type {ChatProvider,Content,OpenOptions,Permissions,ProviderEvent} from './provider'
 import {LineRpc,type AgentLaunch} from './rpc'
@@ -16,12 +18,17 @@ if [ -n "$profile_path" ]; then export PATH="$profile_path"; fi
 exec codex app-server`
 
 export const launchCodex=async(cwd:string)=>{
-  const binary=process.env.MIRAI_CODEX_PATH || 'codex'
+  let binary=process.env.MIRAI_CODEX_PATH || 'codex'
+  let args=['app-server']
+  let agentCwd=cwd
   if(process.platform==='win32' && !process.env.MIRAI_CODEX_PATH){
-    const linuxCwd=(await promisify(execFile)('wsl.exe',['--exec','wslpath','-a','-u',cwd],{encoding:'utf8',windowsHide:true,timeout:12_000})).stdout.trim()
-    return {cwd:linuxCwd,child:spawn('wsl.exe',['--cd',linuxCwd,'--exec','sh','-c',startInWslProfile],{cwd,stdio:'pipe',windowsHide:true})}
+    agentCwd=(await promisify(execFile)('wsl.exe',['--exec','wslpath','-a','-u',cwd],{encoding:'utf8',windowsHide:true,timeout:12_000})).stdout.trim()
+    binary='wsl.exe'
+    args=['--cd',agentCwd,'--exec','sh','-c',startInWslProfile]
   }
-  return {cwd,child:spawn(binary,['app-server'],{cwd,stdio:'pipe',windowsHide:true})}
+  const child=spawn(binary,args,{cwd,stdio:'pipe',windowsHide:true})
+  await once(child,'spawn')
+  return {cwd:agentCwd,child}
 }
 
 export class Codex implements ChatProvider {
@@ -39,7 +46,7 @@ export class Codex implements ChatProvider {
     const rpc=new LineRpc(child,'Codex',(m,p,i)=>this.receive(m,p,i),(text,issue)=>this.emit({kind:'disconnected',threadId:this.thread,text,issue}),false)
     this.rpc=rpc
     this.tools=new Set(tools.map(tool=>String(tool.name)))
-    await rpc.request('initialize',{clientInfo:{name:'mirai',version:'0.1.0'},capabilities:{experimentalApi:true}})
+    await rpc.request('initialize',{clientInfo:{name:'mirai',version:manifest.version},capabilities:{experimentalApi:true}})
     rpc.notify('initialized')
     const auth=await rpc.request('account/read',{refreshToken:false})
     if(!auth.account && auth.requiresOpenaiAuth!==false)throw appError('codexRequiresSignInRunCodexLoginIn')

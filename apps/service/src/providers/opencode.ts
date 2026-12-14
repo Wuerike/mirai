@@ -1,3 +1,4 @@
+import manifest from '../../package.json'
 import { appError } from "@mirai/contracts"
 import {execFileSync,spawn} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
@@ -53,7 +54,7 @@ export class OpenCode implements ChatProvider {
       this.close();this.emit({kind:'disconnected',threadId:this.thread,text,issue})
     })
     this.rpc=rpc
-    const hello=await rpc.request('initialize',{protocolVersion:1,clientCapabilities:{},clientInfo:{name:'mirai',version:'1'}})
+    const hello=await rpc.request('initialize',{protocolVersion:1,clientCapabilities:{},clientInfo:{name:'mirai',version:manifest.version}})
     if(hello.protocolVersion!==1||!isRecord(hello.agentInfo)||hello.agentInfo.version!==openCodeVersion)throw appError('incompatibleOpencodeAcpVersion')
     if(id && (!isRecord(hello.agentCapabilities)||!hello.agentCapabilities.loadSession))throw appError('opencodeDoesNotSupportResume')
     this.mcp=await sessionMcp(tools,(name,args)=>new Promise(resolve=>{

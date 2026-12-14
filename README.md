@@ -27,12 +27,29 @@ keep both agents' replies in the same chat.
 
 ## Installation
 
-To install Mirai on Debian or Ubuntu (x86-64), run this command in a terminal:
+Run the command for your terminal to install the latest release. The script chooses the package for your system, verifies its SHA-256 checksum, and starts the installer.
+
+**Debian/Ubuntu x64 or macOS terminal**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Wuerike/mirai/main/scripts/install/install.sh | sh
+curl -fsSL https://github.com/Wuerike/mirai/releases/latest/download/install.sh | sh
 ```
 
-The script detects your platform, downloads the latest release, verifies its
-SHA-256 checksum, and installs it with APT. Once installed, open **Mirai**
-from your applications menu.
+**Windows PowerShell**
+
+```powershell
+Invoke-Expression ((New-Object Net.WebClient).DownloadString('https://github.com/Wuerike/mirai/releases/latest/download/install.ps1'))
+```
+
+You can also download the installer directly from [GitHub Releases](https://github.com/Wuerike/mirai/releases). Choose a release that includes your platform.
+
+| Platform | Installer |
+| --- | --- |
+| Windows x64 | `Mirai-<version>-windows-x64.exe` (installs for the current user) |
+| macOS on Apple silicon | `Mirai-<version>-macos-arm64.pkg` |
+| macOS on Intel | `Mirai-<version>-macos-x64.pkg` |
+| Debian or Ubuntu x64 | `Mirai-<version>-linux-x64.deb` |
+
+Intel Mac installers are available starting with v0.2.0.
+
+Each installer includes the service runtime, the native terminal and DuckDB. After installation, open **Mirai** from the Start menu on Windows, Applications on macOS, or your application menu on Linux. For local builds, see the [distribution guide](apps/desktop/packaging/README.md).

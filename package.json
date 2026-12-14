@@ -1,6 +1,6 @@
 {
   "name": "mirai",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "main": "dist/desktop/main.cjs",
@@ -23,6 +23,7 @@
     "prepackage:local": "npm run build",
     "package:local": "node apps/desktop/packaging/package.mjs",
     "installer": "npm run package:local && node apps/desktop/packaging/installer.mjs",
+    "test:installed": "esbuild apps/desktop/packaging/smoke.ts --bundle --platform=node --format=esm --outfile=dist/installed-smoke.mjs && node dist/installed-smoke.mjs",
     "test:desktop": "npm run build && node --test apps/desktop/test/experience.mjs",
     "test:agents": "esbuild apps/service/test/agents.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/agent-tests.mjs && node --test dist/agent-tests.mjs",
     "test:agents:live": "npm run build:node && esbuild apps/service/test/live-agents.mjs --bundle --platform=node --format=esm --packages=external --outfile=dist/live-agents.mjs && node dist/live-agents.mjs"

@@ -1,11 +1,26 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
-const { arch } = process
-if (process.platform !== 'linux' || arch !== 'x64') throw Error(`Sem instalador para ${process.platform} ${arch}`)
+const { platform, arch } = process
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'))
-const product = resolve('dist/packages', `Mirai-linux-${arch}`)
+const product = resolve('dist/packages', `Mirai-${platform}-${arch}`)
 const output = resolve('dist/installers')
+const recipes = resolve('apps/desktop/packaging/installers')
 mkdirSync(output, { recursive: true })
-execFileSync('sh', [join(resolve('apps/desktop/packaging/installers'), 'linux.sh'), product, output, version], { stdio: 'inherit' })
+const run = (tool, args) => execFileSync(tool, args, { stdio: 'inherit' })
+
+if (platform === 'win32' && arch === 'x64') {
+  const compiler = join(process.env['ProgramFiles(x86)'], 'Inno Setup 6', 'ISCC.exe')
+  run(process.env.ISCC_PATH || (existsSync(compiler) ? compiler : 'ISCC.exe'), [
+    '/DAppVersion=' + version, '/DSourceDir=' + product, '/DOutputDir=' + output,
+    join(recipes, 'windows.iss'),
+  ])
+} else if (platform === 'darwin' && ['arm64','x64'].includes(arch)) {
+  run('productbuild', ['--component', join(product, 'Mirai.app'), '/Applications',
+    '--version', version, join(output, `Mirai-${version}-macos-${arch}.pkg`)])
+} else if (platform === 'linux' && arch === 'x64') {
+  run('sh', [join(recipes, 'linux.sh'), product, output, version])
+} else {
+  throw Error(`Sem instalador para ${platform} ${arch}`)
+}

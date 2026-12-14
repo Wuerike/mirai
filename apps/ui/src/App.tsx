@@ -305,7 +305,7 @@ export function App() {
   return <SessionDefaultsContext.Provider value={defaults}><div className="workspace-frame"><div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')} data-nav-collapsed={navCollapsed || undefined} data-explorer-collapsed={explorerCollapsed || undefined} style={{'--side-width':sideWidth+'px','--explorer-width':explorerWidth+'px'} as CSSProperties}>
     <aside className="sidebar" id="workspace-navigation" inert={drawer==='explorer'} aria-label={t('navigation')}>
       <nav className="activity-rail" aria-label={t('sections')}>
-        <button type="button" className="rail-brand" aria-label={t('miraiHome')} title="Mirai" onClick={goHome}><span className="brand-mark" aria-hidden="true"/></button>
+        <button type="button" className="rail-brand" aria-label={t('miraiHome')} title="Mirai" onClick={goHome}><img src="./mirai.svg" width="28" height="28" alt=""/></button>
         {rail.map(item=><button type="button" key={item.id} aria-label={item.label} title={item.label} aria-current={view===item.id ? 'page' : undefined}
           disabled={item.disabled} onClick={item.open}><Icon name={item.icon}/>{item.badge && <span className="rail-badge" aria-hidden="true"/>}</button>)}
         <button type="button" className="rail-settings" aria-label={t('settings')} title={t('settings')} aria-current={settingsView ? 'page' : undefined}
