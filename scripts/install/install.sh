@@ -1,6 +1,12 @@
 #!/bin/sh
 set -eu
 repo=https://github.com/Wuerike/mirai
+os=$(uname -s)
+arch=$(uname -m)
+if [ "$os:$arch" != Linux:x86_64 ] || ! command -v apt-get >/dev/null; then
+  echo "Detected $os ($arch). This installer requires x86-64 Linux with APT (Debian or Ubuntu)." >&2
+  exit 1
+fi
 tag=${1:-}
 if [ -z "$tag" ]; then
   url=$(curl -fsSL -o /dev/null -w '%{url_effective}' "$repo/releases/latest")
@@ -10,8 +16,6 @@ if ! printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
   echo "Use uma versão publicada, por exemplo v0.1.0." >&2
   exit 1
 fi
-[ "$(uname -s):$(uname -m)" = Linux:x86_64 ] || { echo "Plataforma sem instalador publicado." >&2; exit 1; }
-command -v apt-get >/dev/null || { echo "O instalador requer apt-get." >&2; exit 1; }
 asset=Mirai-${tag#v}-linux-x64.deb
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -26,8 +30,17 @@ if [ "$account" = root ]; then
   printf 'Conta que executará o Mirai: ' >&2
   read -r account </dev/tty
 fi
-if [ "$(id -u)" = 0 ]; then
-  MIRAI_SERVICE_USER="$account" apt-get install "$work/$asset"
+install_package() {
+  if [ "$(id -u)" = 0 ]; then
+    MIRAI_SERVICE_USER="$account" apt-get install "$work/$asset"
+  else
+    sudo env MIRAI_SERVICE_USER="$account" MIRAI_WORKSPACE_ROOT="${MIRAI_WORKSPACE_ROOT:-}" apt-get install "$work/$asset"
+  fi
+}
+
+# When the script arrives over a pipe, let APT read confirmations from the terminal.
+if [ ! -t 0 ] && ( : </dev/tty ) 2>/dev/null; then
+  install_package </dev/tty
 else
-  sudo env MIRAI_SERVICE_USER="$account" MIRAI_WORKSPACE_ROOT="${MIRAI_WORKSPACE_ROOT:-}" apt-get install "$work/$asset"
+  install_package
 fi
