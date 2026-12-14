@@ -2057,3 +2057,81 @@ test('sem chave de desenvolvimento a ponte não cria ofertas nem registra assina
   await assert.rejects(api.act('check'))
   stop()
 })
+
+import { updateView } from '../../ui/src/updates/model.ts'
+
+const updateState = {
+  installed:'0.2.0',offer:{version:'0.3.0',size:422000000,platform:'win32',arch:'x64'},
+  downloadState:'idle',actions:['check','notes','defer','download'],received:0,
+  blockers:{turns:0,terminals:0,otherClient:false,unknown:false},
+}
+
+test('os detalhes mostram as duas versões, plataforma, MB e as ações de oferta nos dois idiomas', () => {
+  for (const [locale,installedText,title,download,defer,notes] of [
+    ['pt-BR','Versão instalada · 0.2.0','Mirai 0.3.0 disponível','Baixar · 422 MB','Lembrar amanhã','Ver novidades'],
+    ['en','Installed version · 0.2.0','Mirai 0.3.0 is available','Download · 422 MB','Remind me tomorrow','Release notes'],
+  ]) {
+    const view = updateView(updateState,locale)
+    assert.equal(view.installed,installedText)
+    assert.equal(view.title,title)
+    assert.equal(view.file,'Windows x64 · .exe · 422 MB')
+    assert.deepEqual(view.buttons.map(b => [b.action,b.label]),[['notes',notes],['defer',defer],['download',download]])
+  }
+  for (const [platform,arch,file] of [['linux','x64','Linux x64 · .deb'],['darwin','arm64','macOS arm64 · .pkg'],['darwin','x64','macOS x64 · .pkg']]) {
+    assert.equal(updateView({...updateState,offer:{...updateState.offer,platform,arch}},'en').file,file+' · 422 MB')
+  }
+})
+
+test('durante a transferência o painel compara os bytes e oferece cancelar e ocultar', () => {
+  const view = updateView({...updateState,downloadState:'downloading',received:105500000,actions:['check','notes','cancel']},'pt-BR')
+  assert.equal(view.notice,'Baixando 25%')
+  assert.equal(view.progress,'105,5 de 422 MB')
+  assert.deepEqual(view.buttons.map(b => b.label),['Cancelar','Ocultar'])
+  const verifying = updateView({...updateState,downloadState:'verifying',actions:['check','notes']},'pt-BR')
+  assert.match(verifying.title,/Verificando/)
+  assert.deepEqual(verifying.buttons.map(b => b.action),['close'])
+})
+
+test('o painel informa o motivo do descarte e permite tentar de novo sem instalar', () => {
+  for (const [failure,expected] of [['timeout',/60 s/],['disk',/gravar/],['integrity',/verificação.*descartado/],['network',/rede/],['space',/espaço/]]) {
+    const view = updateView({...updateState,downloadState:'failed',failure,actions:['check','notes','retry']},'pt-BR')
+    assert.match(view.error,expected)
+    assert.deepEqual(view.buttons.map(b => b.action),['retry'])
+  }
+})
+
+test('o pacote bloqueado mantém o botão de instalação desabilitado e contagens com flexão', () => {
+  const state = {...updateState,downloadState:'ready',actions:['check','notes'],blockers:{turns:1,terminals:3}}
+  const pt = updateView(state,'pt-BR')
+  assert.equal(pt.warning,'1 agente em execução e 3 terminais abertos')
+  assert.equal(updateView(state,'en').warning,'1 running agent and 3 open terminals')
+  assert.deepEqual(pt.buttons.map(b => [b.label,!!b.disabled]),[['Voltar à atividade',false],['Instalar e reiniciar',true]])
+  for (const [blockers,reason] of [[{unknown:true},/serviço/],[{otherClient:true},/cliente/]]) {
+    const view = updateView({...state,blockers},'pt-BR')
+    assert.match(view.warning,reason)
+    assert.equal(view.buttons.find(b => b.action==='install').disabled,true)
+  }
+})
+
+test('o pacote liberado exige confirmação separada e permite fechar sem instalá-lo', () => {
+  const ready = {...updateState,downloadState:'ready',actions:['check','notes','install']}
+  const view = updateView(ready,'pt-BR')
+  assert.equal(view.warning,undefined)
+  assert.deepEqual(view.buttons.map(b => [b.action,b.label,!!b.disabled]),[
+    ['close','Agora não',false],['install','Instalar e reiniciar',false],
+  ])
+  const preparing = updateView({...ready,actions:['check'],preparing:true},'en')
+  assert.match(preparing.title,/Preparing/)
+  assert.deepEqual(preparing.buttons,[])
+  for (const [prepareError,reason] of [['save',/rascunhos/],['helper',/instalador/],['service',/serviço/]]) {
+    assert.match(updateView({...ready,prepareError},'pt-BR').error,reason)
+  }
+})
+
+test('uma tentativa incompleta substitui a confirmação mesmo com pacote verificado', () => {
+  const view = updateView({...updateState,downloadState:'ready',actions:['check','notes','retry'],
+    attempt:{version:'0.3.0',result:'denied'}},'en')
+  assert.match(view.error,/authorization.*denied/i)
+  assert.deepEqual(view.buttons.map(b => b.action),['retry'])
+  assert.equal(updateView({...updateState,deferred:true},'en').notice,undefined)
+})
