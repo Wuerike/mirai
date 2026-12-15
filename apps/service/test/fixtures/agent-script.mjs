@@ -17,7 +17,17 @@ export async function answer(prompt,call) {
   return 'CSV relido '+name
 }
 
-export async function communication(prompt, call, rejectNative) {
+export async function communication(prompt, call, rejectNative, requestNative) {
+  if (prompt === 'PACK autorização durante turno') {
+    assert.equal(await requestNative(), false)
+    await assert.rejects(call('mirai_file', { operation: 'write', path: 'acesso.txt', content: 'indevido' }), /modo desta sessão/i)
+    return 'Escrita recusada no mesmo turno'
+  }
+  if (prompt === 'PACK ferramentas com acesso total') {
+    assert.equal(await requestNative(), true)
+    await call('mirai_file', { operation: 'write', path: 'acesso.txt', content: 'gravado' })
+    return 'Ferramentas concluídas'
+  }
   if (prompt === 'Altere o acesso de Revisora para somente leitura.') {
     const result = JSON.parse(await call('mirai_set_access', { name: 'Revisora', accessMode: 'read-only' }))
     assert.equal(result.accessMode, 'read-only')

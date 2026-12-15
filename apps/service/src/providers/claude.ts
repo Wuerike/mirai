@@ -9,7 +9,7 @@ import { createTranslator, type TimelineEvent } from './translate'
 import { decidePermission, globalSessionTools, grantsOf, isGlobalSessionTool, sessionGrantable, type Grant } from '../sessions/permissions'
 import type { Question } from '../sessions/requests'
 
-import { providerMessageText, type ChatProvider, type Content, type OpenOptions, type Permissions, type ProviderEvent } from './provider'
+import { accessUnchanged, currentAccess, providerMessageText, type ChatProvider, type Content, type OpenOptions, type Permissions, type ProviderEvent } from './provider'
 
 function questionsOf(input: Record<string, unknown>): Question[] {
   return (Array.isArray(input.questions) ? input.questions.filter(isRecord) : []).map(q => ({ question: String(q.question ?? ''),
@@ -46,6 +46,7 @@ export class Claude implements ChatProvider {
   private callbacks=new Map<string,(response:{content:{type:'text';text:string}[];isError:boolean})=>void>()
   /** What "Permitir nesta sessão" released while this process lives. */
   private granted:Grant[]=[]
+  private grantRevision?:number
   /** Sent with the next message, in a text block before it: the instructions fixed at open no longer tell the current access mode. */
   private note?:string
   /** Full names of the tools this process registered on Mirai's MCP server. */
@@ -56,7 +57,9 @@ export class Claude implements ChatProvider {
 
   private decide(tool:string,input:Record<string,unknown>) {
     const p=this.permissions
-    return p ? decidePermission({tool,input,mode:p.mode,mediated:p.mediated,policy:p.policy(),granted:this.granted,own:this.own}) : 'deny'
+    if (!p) return 'deny'
+    const access = currentAccess(p)
+    return decidePermission({tool,input,...access,policy:p.policy(),granted:this.grantRevision===access.revision ? this.granted : [],own:this.own})
   }
   /** A card's answer as Claude Code reads it. Suggestions go back for this session only: 'localSettings' writes into the person's project. */
   private async card(tool:string,input:Record<string,unknown>,{signal,suggestions=[],agentID}:{signal:AbortSignal;suggestions?:PermissionUpdate[];agentID?:string}):Promise<PermissionResult> {
@@ -64,12 +67,17 @@ export class Claude implements ChatProvider {
     if(this.decide(tool,input)==='allow') return {behavior:'allow',updatedInput:input}
     if(!this.permissions || this.decide(tool,input)==='deny') return {behavior:'deny',message:'Esta sessão não usa ferramentas.'}
     const question=tool==='AskUserQuestion'
+    const access=currentAccess(this.permissions)
     // A subagent's card (agentID = its task id) waits for that subagent, also after the turn that launched it ended.
     const answer=await this.permissions.ask(this.active?.id,{kind:question ? 'question' : 'approval',tool,input,signal,...(agentID ? {agentId:agentID} : {}),
-      ...(question ? {questions:questionsOf(input)} : {grantable:sessionGrantable(tool,this.permissions.mediated)})})
+      ...(question ? {questions:questionsOf(input)} : {grantable:sessionGrantable(tool,access.mediated)})})
     if(answer.decision==='answer') return {behavior:'allow',updatedInput:{...input,answers:answer.answers}}
+    if (!question && !accessUnchanged(access,currentAccess(this.permissions)))
+      return {behavior:'deny',message:appError('accessChangedDuringApproval').message}
     if(answer.decision==='allow') return {behavior:'allow',updatedInput:input}
     if(answer.decision==='allowSession') {
+      if (this.grantRevision !== access.revision) this.granted=[]
+      this.grantRevision=access.revision
       this.granted.push(...grantsOf(tool,input,suggestions))
       // setMode would move Claude Code out of 'default', where every call passes through Mirai's hook.
       return {behavior:'allow',updatedInput:input,updatedPermissions:suggestions.filter(s=>s.type!=='setMode').map(s=>({...s,destination:'session'}))}

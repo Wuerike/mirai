@@ -3,8 +3,8 @@ import {randomUUID} from 'node:crypto'
 import {spawn} from 'node:child_process'
 import assert from 'node:assert/strict'
 import {answer,communication} from './agent-script.mjs'
-const name=process.argv[2],turnId=randomUUID(),pending=new Map(),requests=new Map()
-let thread=randomUUID(), dynamicTools, config
+const name=process.argv[2],pending=new Map(),requests=new Map()
+let thread=randomUUID(), turnId, dynamicTools, config
 let server,seq=100
 const send=packet=>process.stdout.write(JSON.stringify(packet)+'\n')
 const reply=(id,result)=>send({id,result}),notify=(method,params)=>send({method,params})
@@ -45,6 +45,15 @@ async function rejectNative(tool){
     options:[{kind:'allow_once',optionId:'yes'},{kind:'reject_once',optionId:'no'}]})
   return packet.result?.outcome?.optionId==='no'
 }
+async function requestNative() {
+  if (name === 'codex') {
+    const reply = await request('item/commandExecution/requestApproval', { threadId: thread, turnId, command: 'printf fixture' })
+    return reply.result?.decision === 'accept'
+  }
+  const reply = await request('session/request_permission', { sessionId: thread, toolCall: { kind: 'execute', title: 'Fixture', toolCallId: 'fixture-shell' },
+    options: [{ kind: 'allow_once', optionId: 'yes' }, { kind: 'reject_once', optionId: 'no' }] })
+  return reply.result?.outcome?.optionId === 'yes'
+}
 async function handle({method,params,id,result,error}){
   if(!method && requests.has(id)){requests.get(id)({result,error});requests.delete(id);return}
   if(!method && pending.has(id)){if(!result.success)throw Error(result.contentItems[0].text);pending.get(id)(result.contentItems[0].text);pending.delete(id);return}
@@ -55,15 +64,17 @@ async function handle({method,params,id,result,error}){
     thread=params.threadId??thread;reply(id,{thread:{id:thread}})
   }
   if(method==='session/new'||method==='session/load'){server=params.mcpServers[0];thread=params.sessionId??thread;reply(id,{sessionId:thread})}
+  if(method==='thread/read')reply(id,{thread:{id:thread,turns:[]}})
   if(method==='turn/start'){
+    turnId=randomUUID()
     notify('turn/started',{threadId:thread,turn:{id:turnId}})
     reply(id,{turn:{id:turnId}})
-    const text=await communication(params.input[0].text,scopedTool,rejectNative)??await answer(params.input[0].text,file)
+    const text=await communication(params.input[0].text,scopedTool,rejectNative,requestNative)??await answer(params.input[0].text,file)
     notify('item/completed',{threadId:thread,turnId,item:{id:randomUUID(),type:'agentMessage',text}})
     notify('turn/completed',{threadId:thread,turn:{id:turnId,status:'completed'}})
   }
   if(method==='session/prompt'){
-    const text=await communication(params.prompt.at(-1).text,scopedTool,rejectNative)??await answer(params.prompt.at(-1).text,file)
+    const text=await communication(params.prompt.at(-1).text,scopedTool,rejectNative,requestNative)??await answer(params.prompt.at(-1).text,file)
     notify('session/update',{sessionId:thread,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text}}})
     reply(id,{stopReason:'end_turn'})
   }

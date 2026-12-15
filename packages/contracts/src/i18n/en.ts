@@ -5,6 +5,7 @@ export const enErrors = {
   delegationAccessNeedsHumanRequest: "Changing access requires an explicit human request in the current turn of the originating session",
   delegationAccessChoiceMismatch: "The delegation and access mode must match the person's explicit choice",
   identifyDelegationForAccess: "Identify one of the originating session's delegations by its full name or ID to change access",
+  accessChangedDuringApproval: "The access mode changed during approval",
   sessionMessageUncertain: "Mirai could not confirm delivery of the session message",
   sessionMessagesCannotBeEdited: "Messages from sessions cannot be edited",
   sessionMessagesFollowQueueOrder: "Messages from sessions are sent in queue order",

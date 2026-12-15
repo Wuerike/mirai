@@ -4,7 +4,7 @@ import {promisify} from 'node:util'
 import {execFile,spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {isRecord,type AccessMode,type Data} from '@mirai/contracts'
-import {providerMessageText,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent} from './provider'
+import {accessUnchanged,currentAccess,providerMessageText,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent} from './provider'
 import {LineRpc,type AgentLaunch} from './rpc'
 import {sessionMcp} from './mcp'
 import {isGlobalSessionTool} from '../sessions/permissions'
@@ -105,10 +105,12 @@ export class Codex implements ChatProvider {
     }else if(method==='item/permissions/requestApproval')return {permissions:{},scope:'turn'}
     else if(method==='item/commandExecution/requestApproval'||method==='item/fileChange/requestApproval'){
       if(turnId!==this.turn)return {decision:'decline'}
-      const mode=this.permissions.mode
+      const access=currentAccess(this.permissions)
+      if(access.mode==='read-only' && access.mediated)return {decision:'decline'}
       const answer=await this.permissions.ask(turnId,{kind:'approval',tool:method.includes('commandExecution')?'Bash':'Edit',input:p,grantable:false})
       // A native escalation can bypass the sandbox and the activity reservation.
-      return {decision:answer.decision==='allow' && mode==='full-access' && this.permissions.mode===mode && !this.permissions.mediated?'accept':'decline'}
+      return {decision:answer.decision==='allow' && access.mode==='full-access' && !access.mediated &&
+        accessUnchanged(access,currentAccess(this.permissions))?'accept':'decline'}
     }else if(id!==undefined)throw appError('codexToolOutsideTheSession')
   }
   get running(){return this.sending||!!this.turn}

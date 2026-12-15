@@ -7,6 +7,7 @@ export const ptBRErrors = {
   delegationAccessNeedsHumanRequest: "A alteração de acesso exige um pedido explícito da pessoa neste turno da sessão de origem",
   delegationAccessChoiceMismatch: "A delegada e o nível devem corresponder à escolha explícita da pessoa",
   identifyDelegationForAccess: "Identifique uma delegada da sessão de origem pelo nome completo ou ID para alterar o acesso",
+  accessChangedDuringApproval: "O modo de acesso mudou durante a aprovação",
   sessionMessageUncertain: "O Mirai não conseguiu confirmar a entrega da mensagem entre sessões",
   sessionMessagesCannotBeEdited: "Mensagens de sessões não podem ser editadas",
   sessionMessagesFollowQueueOrder: "Mensagens de sessões seguem a ordem da fila",

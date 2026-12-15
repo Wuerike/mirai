@@ -139,7 +139,7 @@ export function decidePermission({ tool, input, mode, policy, mediated, granted,
   // ToolSearch only loads the schema of a deferred tool (Mirai's own among them, beside the person's MCP servers); the call that follows is decided on its own.
   if (own.has(tool) || name === 'ToolSearch') return 'allow'
   // A mediated session edits and runs commands through Mirai, whatever its mode.
-  if (mediated && mediatedTools.includes(name)) return 'ask'
+  if (mediated && mediatedTools.includes(name)) return mode==='read-only' ? 'deny' : 'ask'
   if (mode === 'full-access') return 'allow'
   return policy[mode].includes(name) || isGranted(granted, name, input) ? 'allow' : 'ask'
 }

@@ -34,6 +34,10 @@ function scriptedClaude():ClaudeTransport{
           const approval = await opts.canUseTool!(name, {}, { signal } as never)
           return 'hookSpecificOutput' in result &&
             (result.hookSpecificOutput as { permissionDecision?: string })?.permissionDecision === 'deny' && approval?.behavior === 'deny'
+        }, async () => {
+          const signal = new AbortController().signal
+          const approval = await opts.canUseTool!('Bash', { command: 'printf fixture' }, { signal } as never)
+          return approval?.behavior === 'allow'
         })
         const calls:{id:string;args:unknown;output:string}[]=[]
         const text=scoped ?? await answer(msg.message.content,async(args:unknown)=>{

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import type {SessionConfig,SessionEvent,ToolResultObject} from '@github/copilot-sdk'
 import type {CopilotTransport} from '../../src/providers/copilot'
 
-export function copilotFixture(script?:(prompt:string,call:(args:Record<string,string>)=>Promise<string>)=>Promise<string>, communication?:(prompt:string,call:(name:string,args:Record<string,string>)=>Promise<string>,rejectNative:(name:string)=>Promise<boolean>)=>Promise<string|undefined>){
+export function copilotFixture(script?:(prompt:string,call:(args:Record<string,string>)=>Promise<string>)=>Promise<string>, communication?:(prompt:string,call:(name:string,args:Record<string,string>)=>Promise<string>,rejectNative:(name:string)=>Promise<boolean>,requestNative:()=>Promise<boolean>)=>Promise<string|undefined>){
   let config:SessionConfig={}, receive:(e:SessionEvent)=>void=()=>{}
   const sessionId='copilot-test'
   function emit(type:string,data:unknown){receive({type,data} as SessionEvent)}
@@ -24,6 +24,9 @@ export function copilotFixture(script?:(prompt:string,call:(args:Record<string,s
         assert.ok(!config.availableTools.includes(name))
         const result = await config.onPermissionRequest!({kind:'mcp',toolName:name} as never,{sessionId} as never)
         return 'kind' in result && result.kind === 'reject'
+      }, async () => {
+        const result = await config.onPermissionRequest!({kind:'shell'} as never,{sessionId} as never)
+        return 'kind' in result && result.kind === 'approve-once'
       })
       if(scoped){emit('assistant.message',{messageId:'resposta',content:scoped});emit('session.idle',{});return 'turno'}
       if(script){

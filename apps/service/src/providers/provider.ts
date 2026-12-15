@@ -23,7 +23,18 @@ export interface OpenOptions { strictResume?:boolean; summary?:boolean; resumeAt
 /** How the session's tool calls are decided: Mirai's policy first, then a card. Without it a session has no tools. */
 export interface Permissions {
   mode: AccessMode; mediated: boolean; policy: () => ToolPolicy
+  current?: () => ProviderAccess
   ask: (turnId: string | undefined, ask: Ask) => Promise<Answer>
+}
+
+export interface ProviderAccess { mode: AccessMode; mediated: boolean; revision?: number }
+
+export function currentAccess(permissions: Permissions): ProviderAccess {
+  return permissions.current?.() ?? { mode: permissions.mode, mediated: permissions.mediated }
+}
+
+export function accessUnchanged(before: ProviderAccess, after: ProviderAccess) {
+  return before.mode === after.mode && before.mediated === after.mediated && before.revision === after.revision
 }
 
 export type ProviderId = 'claude' | 'codex' | 'opencode' | 'copilot'

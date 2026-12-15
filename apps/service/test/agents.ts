@@ -4,7 +4,7 @@ import {rm} from 'node:fs/promises'
 import {mkdirSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
-import {command,type Target} from '@mirai/contracts'
+import {command,type AccessMode,type Event,type Target} from '@mirai/contracts'
 import {Store} from '../src/storage/database'
 import {chatsFor,dispatch} from '../src/commands'
 import {controlledAgents} from './fixtures/agents'
@@ -138,3 +138,79 @@ test('PACK os quatro adaptadores alteram o acesso da própria delegada', async (
     await rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 })
   }
 })
+
+async function exerciseDelegatedAccess(mode: AccessMode, probe: (context: {
+  origin: Target; child: Target; file: string
+  call: (action: string, target: Target, payload?: Record<string, unknown>) => ReturnType<typeof dispatch>
+  records: (target: Target) => Event[]
+}) => Promise<void>) {
+  const dir = mkdtempSync(join(tmpdir(), 'mirai-agents-live-access-')), previous = process.env.MIRAI_WORKSPACE_ROOT
+  process.env.MIRAI_WORKSPACE_ROOT = join(dir, 'activities')
+  const env = { environmentId: 'test' }
+  const store = new Store(join(dir, 'db.sqlite'), env.environmentId), chats = chatsFor(store, controlledAgents())
+  const call = (action: string, target: Target, payload = {}) => dispatch(store, command(action, target, payload))
+  try {
+    for (const provider of ['claude', 'codex', 'opencode', 'copilot']) {
+      const activity = await call('workspace.create', env, { title: provider, selection: [] })
+      const scope = activity.target as Target
+      const origin = (await call('session.create', scope, { provider, accessMode: mode })).target as Target
+      const file = join(String(activity.path), 'acesso.txt')
+      writeFileSync(file, 'original')
+      const instruction = mode === 'full-access' ? 'PACK ferramentas com acesso total' : 'PACK autorização durante turno'
+      const child = (await call('assignment.start', origin, { title: 'Revisora', instruction, intent: 'edit' })).target as Target
+      await probe({ origin, child, file, call, records: target => store.events(0, 2048).filter(e => e.target.sessionId === target.sessionId) })
+    }
+  } finally {
+    chats.close()
+    store.close()
+    if (previous === undefined) delete process.env.MIRAI_WORKSPACE_ROOT
+    else process.env.MIRAI_WORKSPACE_ROOT = previous
+    await rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 })
+  }
+}
+
+const approvalCards = (events: Event[]) => events.filter(e => e.kind === 'chat.request' && e.payload.kind === 'approval' && e.payload.state === 'pending')
+
+async function awaitRecord<T>(read: () => T | undefined) {
+  for (let i = 0; i < 100; i++) {
+    const value = read()
+    if (value) return value
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  return assert.fail('Registro esperado não chegou')
+}
+
+test('PACK-028 Mudança durante o turno vale na próxima chamada', () => exerciseDelegatedAccess('workspace-write', async ({ child, file, call, records }) => {
+  const pending = await awaitRecord(() => approvalCards(records(child)).at(-1))
+  const turn = records(child).find(e => e.kind === 'turn.started')
+  assert.ok(turn?.target.turnId)
+  assert.equal(records(child).some(e => e.kind === 'turn.completed'), false)
+  assert.equal((await call('session.setAccessMode', child, { accessMode: 'read-only' })).effectiveAccessMode, 'read-only')
+  await assert.rejects(call('chat.respond', child, { requestId: pending.payload.requestId, decision: 'allow' }))
+  await awaitRecord(() => records(child).find(e => e.kind === 'turn.completed'))
+  const events = records(child)
+  assert.equal(events.findLast(e => e.kind === 'chat.request' && e.payload.requestId === pending.payload.requestId)?.payload.state, 'expired')
+  assert.deepEqual(events.filter(e => e.kind === 'turn.completed').map(e => [e.target.turnId, e.payload.status]), [[turn.target.turnId, 'completed']])
+  assert.equal(events.findLast(e => e.kind === 'chat.item' && e.payload.kind === 'text')?.payload.text, 'Escrita recusada no mesmo turno')
+  assert.equal(readFileSync(file, 'utf8'), 'original')
+}))
+
+test('PACK-029 Acesso total não cria cartões extras na delegada', () => exerciseDelegatedAccess('full-access', async ({ origin, child, file, call, records }) => {
+  async function approvals(target: Target, from: number, box: string) {
+    const events = () => records(target).filter(e => e.sequence > from)
+    const action = await awaitRecord(() => events().find(e => approvalCards([e]).length || e.kind === 'turn.completed'))
+    if (action.kind === 'chat.request') await call('chat.respond', target, { requestId: action.payload.requestId, decision: 'allow' })
+    const done = await awaitRecord(() => events().find(e => e.kind === 'turn.completed'))
+    assert.equal(done.payload.status, 'completed', box)
+    assert.equal(events().findLast(e => e.kind === 'chat.item' && e.payload.kind === 'text')?.payload.text, 'Ferramentas concluídas', box)
+    assert.equal(readFileSync(file, 'utf8'), 'gravado', box)
+    return approvalCards(events()).map(e => e.payload.tool)
+  }
+  const delegated = await approvals(child, 0, 'delegada')
+  await awaitRecord(() => records(origin).find(e => e.kind === 'chat.message' && e.payload.role === 'result'))
+  await awaitRecord(() => records(origin).find(e => e.kind === 'turn.completed'))
+  const after = records(origin).at(-1)?.sequence ?? 0
+  writeFileSync(file, 'original')
+  await call('chat.send', origin, { text: 'PACK ferramentas com acesso total' })
+  assert.deepEqual(await approvals(origin, after, 'independente'), delegated)
+}))

@@ -2,7 +2,7 @@ import { appError } from "@mirai/contracts"
 import {randomUUID} from 'node:crypto'
 import {isRecord,type AccessMode,type Data} from '@mirai/contracts'
 import type {CopilotSession,SessionConfig,ToolResultObject,SessionEvent} from '@github/copilot-sdk'
-import {providerMessageText,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent} from './provider'
+import {accessUnchanged,currentAccess,providerMessageText,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent} from './provider'
 import {isGlobalSessionTool} from '../sessions/permissions'
 
 type Session=Pick<CopilotSession,'sessionId'|'send'|'abort'|'getEvents'|'setModel'|'disconnect'> & {on:(f:(event:SessionEvent)=>void)=>()=>void}
@@ -44,9 +44,11 @@ export class Copilot implements ChatProvider {
       model:options.model,systemMessage:{mode:'append',content:instructions},onPermissionRequest:async(request,invocation)=>{
         if(invocation.sessionId!==this.session?.sessionId||!this.turn||
           ('toolName' in request && isGlobalSessionTool(request.toolName)))return {kind:'reject'}
-        const mode=this.permissions.mode
+        const access=currentAccess(this.permissions)
+        if(access.mode==='read-only' && access.mediated)return {kind:'reject'}
         const answer=await this.permissions.ask(this.turn,{kind:'approval',tool:request.kind==='shell'?'Bash':request.kind,input:{...request},grantable:false})
-        return {kind:answer.decision==='allow' && mode==='full-access' && this.permissions.mode===mode && !this.permissions.mediated?'approve-once':'reject'}
+        return {kind:answer.decision==='allow' && access.mode==='full-access' && !access.mediated &&
+          accessUnchanged(access,currentAccess(this.permissions))?'approve-once':'reject'}
       }}
     const session=id?await client.resumeSession(id,config):await client.createSession(config)
     if(id&&id!==session.sessionId)throw appError('incorrectCopilotConversation')

@@ -8,7 +8,7 @@ import { changeDelegatedAccess } from '../delegations/changeAccess'
 import { questionsFor, initQuestions, recordQuestion, resolveQuestion, recordAnswer, pendingQuestion, forwardGuidance } from '../delegations/questions'
 import { assignment, assignmentEvent, delegatedAccess, finalAssignmentText, deliverAssignment, initAssignments, readyTrees, sendAssignmentInstruction, startAssignment } from '../delegations/assign'
 import type { ClaudeTransport } from '../providers/claude'
-import { providerMessageText, type ChatProvider, type Content, type OpenOptions, type ProviderEvent, type ProviderId, type ProviderRegistry } from '../providers/provider'
+import { providerMessageText, type ChatProvider, type Content, type OpenOptions, type ProviderAccess, type ProviderEvent, type ProviderId, type ProviderRegistry } from '../providers/provider'
 import { providerRegistry } from '../providers/registry'
 import type { ChatItem } from '../providers/translate'
 import { Deliveries } from './delivery'
@@ -64,6 +64,7 @@ export class Chats {
   private closed = false
   private preparing=new Set<string>()
   private connections = new Map<string, Promise<ChatProvider>>()
+  private accessRevisions = new Map<string, number>()
   /** What a mirai_file write replaced, by call, until its settled item is recorded with it (up to 1 MB). */
   readonly replaced = new Map<string, string>()
   /** The turn each subagent call ran in, by session and call. */
@@ -349,7 +350,8 @@ export class Chats {
     const provider=session.provider ?? 'claude'
     const factory=this.providers[provider]
     if(!factory) throw appError('providerUnavailable', provider)
-    const app=factory(session.cwd,receive,{mode:session.accessMode,mediated:restricted,policy:()=>toolPolicy(this.store),
+    const app=factory(session.cwd,receive,{mode:effectiveAccessMode(this,session),mediated:restricted,policy:()=>toolPolicy(this.store),
+      current:()=>this.liveAccess(target),
       ask:(turnId,ask)=>!active()?Promise.resolve({decision:'deny'}):this.requests.open({...this.target(session),...(turnId ? {turnId} : {})},ask)})
     const hasPrevious = this.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=? LIMIT 1').get(session.id)
     const accessInstructions = session.accessMode==='read-only' ? 'Mirai access: read only.' : session.parent ?
@@ -454,8 +456,6 @@ export class Chats {
     if (event.kind === 'compacted') this.store.append(req, 'thread.compacted', {})
     if (event.kind === 'tool') {
       const id = event.requestId
-      // The person may have changed the mode since the process opened.
-      const origin = { ...session, accessMode: this.accessMode(session.id) }
       const owner=session.role==='branch' && session.parent ? {...target,sessionId:session.parent} : target
       // Claude streams native tool items. The other protocols deliver the file invocation and wait for our result.
       const mediatedWrite = (session.provider ?? 'claude')!=='claude' && event.tool==='mirai_file' && event.args.operation==='write'
@@ -463,7 +463,7 @@ export class Chats {
         name:event.tool,input:event.args,at:Date.now()} : undefined
       if(item)this.recordItem(session,req,{...item,state:'running'})
       const call=item ? {...event,callId:item.itemId} : event
-      const result=session.parent ? this.serial(owner,()=>this.tool(origin,call),'tool') : this.tool(origin,call)
+      const result=session.parent ? this.serial(owner,()=>this.tool(session,call),'tool') : this.tool(session,call)
       const finish=(output:string,success:boolean)=>{
         try {
           if(item)this.recordItem(session,req,{...item,state:success?'completed':'failed',output})
@@ -473,8 +473,9 @@ export class Chats {
     }
   }
 
-  protected async tool(origin: ChatSession, event: Extract<ProviderEvent, { kind: 'tool' }>): Promise<string> {
+  protected async tool(session: ChatSession, event: Extract<ProviderEvent, { kind: 'tool' }>): Promise<string> {
     if(this.update)throw appError('operationInProgress')
+    const origin=this.session(this.target(session))
     const args = event.args ?? {}
     if (event.tool==='mirai_list_sessions') return JSON.stringify(listSessions(this, this.target(origin), args))
     if (event.tool==='mirai_send_message') return JSON.stringify(await sendSessionMessage(this, this.target(origin), args, event.callId))
@@ -838,13 +839,22 @@ export class Chats {
     return { accessMode:current.accessMode, effectiveAccessMode:effectiveAccessMode(this,current) }
   }
 
+  private liveAccess(target: Target): ProviderAccess {
+    const revision=this.accessRevisions.get(target.sessionId!) ?? 0
+    try {
+      const current=this.session(target)
+      return { mode:effectiveAccessMode(this,current), mediated:requiresMediatedTools(this,current), revision }
+    } catch {
+      return { mode:'read-only', mediated:true, revision }
+    }
+  }
+
   async refreshAccess(session: ChatSession) {
+    this.accessRevisions.set(session.id,(this.accessRevisions.get(session.id) ?? 0)+1)
+    this.requests.expire({sessionId:session.id},p=>p.kind==='approval')
     const app=await this.connections.get(session.id)?.catch(()=>undefined)
     if(!app)return
-    const current=this.session(this.target(session),true)
-    let mediated = true
-    try { mediated = requiresMediatedTools(this,current) } catch {}
-    const mode=effectiveAccessMode(this,current)
+    const {mode,mediated}=this.liveAccess(this.target(session))
     app.setAccess(mode, mediated, `Mirai: modo de acesso agora é ${modeLabels[mode]}`)
   }
 

@@ -5,7 +5,7 @@ import {randomUUID} from 'node:crypto'
 import {access} from 'node:fs/promises'
 import {basename,delimiter,join} from 'node:path'
 import {isRecord,type AccessMode,type Data} from '@mirai/contracts'
-import {providerMessageText,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent} from './provider'
+import {accessUnchanged,currentAccess,providerMessageText,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent} from './provider'
 import {LineRpc,type AgentLaunch} from './rpc'
 import {sessionMcp} from './mcp'
 import {globalSessionTools,isGlobalSessionTool} from '../sessions/permissions'
@@ -80,10 +80,11 @@ export class OpenCode implements ChatProvider {
     if(method==='session/request_permission'){
       const tool=isRecord(p.toolCall)?p.toolCall:{}
       const name=tool.kind==='execute'?'Bash':tool.kind==='edit'?'Edit':String(tool.title??tool.kind)
-      const mode=this.permissions.mode
+      const access=currentAccess(this.permissions)
       const prohibited = [tool.title,tool.kind,tool.toolName].some(isGlobalSessionTool)
-      const answer=this.turn && !prohibited?await this.permissions.ask(this.turn,{kind:'approval',tool:name,input:tool,grantable:false}):undefined
-      const allow=answer?.decision==='allow'&&mode==='full-access'&&mode===this.permissions.mode&&!this.permissions.mediated
+      const answer=this.turn && !prohibited && !(access.mode==='read-only' && access.mediated)
+        ? await this.permissions.ask(this.turn,{kind:'approval',tool:name,input:tool,grantable:false}) : undefined
+      const allow=answer?.decision==='allow' && access.mode==='full-access' && !access.mediated && accessUnchanged(access,currentAccess(this.permissions))
       const options=Array.isArray(p.options)?p.options.filter(isRecord):[]
       const option=options.find(o=>o.kind===(allow?'allow_once':'reject_once'))
       return {outcome:option?{outcome:'selected',optionId:option.optionId}:{outcome:'cancelled'}}
