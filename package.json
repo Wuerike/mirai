@@ -12,7 +12,7 @@
     "packages/*"
   ],
   "scripts": {
-    "test:activity-sessions": "esbuild apps/service/test/activity-sessions.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/activity-tests.mjs && node --import ./apps/service/test/fixtures/no-agent-sdks.mjs --test dist/activity-tests.mjs",
+    "test:activity-sessions": "npm run build:node && esbuild apps/service/test/activity-sessions.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/activity-tests.mjs && node --import ./apps/service/test/fixtures/no-agent-sdks.mjs --test dist/activity-tests.mjs",
     "test:right-sidebar": "esbuild apps/service/test/right-sidebar.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/right-sidebar-tests.mjs && node --test dist/right-sidebar-tests.mjs",
     "test:file-editor": "esbuild apps/service/test/file-editor.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/file-editor-tests.mjs && node --test dist/file-editor-tests.mjs",
     "build:node": "node scripts/build-node.mjs",
