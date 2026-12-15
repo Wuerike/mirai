@@ -13,12 +13,16 @@ import { providerRegistry } from '../../service/src/providers/registry.ts'
 import { Store } from '../../service/src/storage/database.ts'
 import { serve } from '../../service/src/server.ts'
 import { dispatch } from '../../service/src/commands.ts'
+import { platform } from '../../service/src/environment/native.ts'
 
 // The renderer, IPC, gateway, SQLite, event polling and PTY are production code.
 // The controlled provider opens slowly. Only the short delegation scenarios receive an answer.
 const dir=process.argv.at(-1), mode=process.env.MIRAI_DESKTOP_TEST_AGENTS
-const scripted=mode==='scripted'||mode==='usage-scripted'
+const scripted=mode==='scripted'||mode==='usage-scripted'||mode==='reveal-files'
 const setup=mode==='setup'||mode==='setup-history'||mode==='usage-inventory'
+if(mode==='reveal-files')platform.reveal=async path=>{
+  appendFileSync(join(dir,'revealed-folders.jsonl'),JSON.stringify(path)+'\n')
+}
 if(scripted){
 const originalRunning = Object.getOwnPropertyDescriptor(Claude.prototype, 'running').get
 Object.defineProperty(Claude.prototype, 'running', { get() { return this.packWaiting || originalRunning.call(this) } })

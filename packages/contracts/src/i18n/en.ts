@@ -1173,6 +1173,7 @@ export const en = {
     copyRelativePath: "Copy relative path",
     mentionInChat: "Mention in chat",
     revealInFileManager: "Reveal in file manager",
+    noPreviewForFileFormat: "Preview unavailable for this file format.",
     deleteItem: "Delete",
     newInIndex: "New in index",
     deletedFileStatus: "Deleted",

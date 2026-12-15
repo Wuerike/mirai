@@ -1520,17 +1520,17 @@ test('PACK Navegação remapeada respeita a captura e a composição',async t=>{
 })
 
 const draftsTree='[role="tree"][aria-label="Rascunhos da atividade"]'
-const showDrafts=async page=>{
+const showDrafts=async (page,tree=draftsTree)=>{
   if(await page.eval(()=>!!document.querySelector('.explorer-toggle')))await clickCenter(page,'.explorer-toggle')
-  await waitFor(page,selector=>document.querySelector(selector)?.getBoundingClientRect().width>0,draftsTree)
+  await waitFor(page,selector=>document.querySelector(selector)?.getBoundingClientRect().width>0,tree)
 }
-async function clickDraftEntry(page,name) {
-  await waitFor(page,(selector,name)=>[...document.querySelectorAll(selector+' .tree-name')].some(node=>node.textContent===name),draftsTree,name)
+async function clickDraftEntry(page,name,tree=draftsTree) {
+  await waitFor(page,(selector,name)=>[...document.querySelectorAll(selector+' .tree-name')].some(node=>node.textContent===name),tree,name)
   const point=await page.eval((selector,name)=>{
     const row=[...document.querySelectorAll(selector+' .tree-name')].find(node=>node.textContent===name).closest('[role=treeitem]')
     const box=row.getBoundingClientRect()
     return [box.left+box.width/2,box.top+box.height/2]
-  },draftsTree,name)
+  },tree,name)
   await page.clickAt(...point)
 }
 async function waitDraftEntries(page,present,absent=[]) {
@@ -1680,6 +1680,65 @@ test('PACK-054 Dois arquivos visíveis atualizam sem troca de foco',async t=>{
   assert.deepEqual((await page.fileRequests()).filter(r=>r.action==='draft.read').map(r=>r.payload.path),[left])
   assert.equal(await page.eval(selector=>document.querySelector(selector).textContent.replace(/\s/g,' '),secondary+' '+fileText),'Direita revisada')
   t.diagnostic('Duas colunas com explorador fechado atualizadas em '+Math.round(elapsed)+' ms')
+})
+
+const archiveName='backlog-listagem-sessoes.zip'
+// A ZIP containing a deflated README.txt.
+const archiveBytes=Buffer.from('UEsDBBQAAAAIAAAAj12OshieIAAAACAAAAAKAAAAUkVBRE1FLnR4dHMsKizNLMtXSMlXSM0rTswEslIVghKLk0vzMvKL9bgAUEsBAhQDFAAAAAgAAACPXY6yGJ4gAAAAIAAAAAoAAAAAAAAAAAAAAIABAAAAAFJFQURNRS50eHRQSwUGAAAAAAEAAQA4AAAASAAAAAAA','base64')
+const archiveSize=[1694,539]
+
+async function openPackZip(page,{folder='',tree=draftsTree}={}) {
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  await resizeView(page,...archiveSize)
+  const {path:root}=await packCommand(page,'files.list',page.scope)
+  const directory=join(root,folder)
+  if(folder)await mkdir(directory)
+  await writeFile(join(directory,archiveName),archiveBytes)
+  await showDrafts(page,tree)
+  if(folder)await clickDraftEntry(page,folder,tree)
+  await clickDraftEntry(page,archiveName,tree)
+  return directory
+}
+
+test('PACK-047 ZIP sem prévia mostra aviso central no idioma',async t=>{
+  const languages=[
+    ['pt-BR',draftsTree,'Prévia indisponível para este formato de arquivo.','Revelar no gerenciador de arquivos'],
+    ['en','[role="tree"][aria-label="Activity drafts"]','Preview unavailable for this file format.','Reveal in file manager'],
+  ]
+  for(const [locale,tree,notice,reveal] of languages) {
+    const page=locale==='pt-BR' ? await activityWithSessions(t,2) : await desktop(t,'scripted',{locale})
+    await openPackZip(page,{tree})
+    await waitFor(page,notice=>document.querySelector('.file-no-preview [role=status]')?.textContent===notice,notice)
+    const result=await page.eval(()=>{
+      const body=document.querySelector('.file-body'),frame=body.getBoundingClientRect()
+      const label=body.querySelector('.file-no-preview [role=status]')
+      const button=body.querySelector('.file-no-preview button')
+      const textBox=label.getBoundingClientRect(),buttonBox=button.getBoundingClientRect()
+      return {locale:document.documentElement.lang,notice:label.textContent,button:button.textContent,
+        all:body.textContent,dx:Math.abs((textBox.left+textBox.right-frame.left-frame.right)/2),
+        dy:Math.abs((textBox.top+buttonBox.bottom-frame.top-frame.bottom)/2)}
+    })
+    assert.equal(result.locale,locale)
+    assert.equal(result.notice,notice)
+    assert.equal(result.button,reveal)
+    assert.doesNotMatch(result.all,/utf-8|encoded data/i)
+    assert.ok(result.dx<=2 && result.dy<=2,JSON.stringify(result))
+    if(locale==='pt-BR')await packCapture(page,'zip',archiveSize)
+  }
+})
+
+test('PACK-050 Revelar no aviso usa a pasta do arquivo',async t=>{
+  const page=await desktop(t,'reveal-files')
+  const directory=await openPackZip(page,{folder:'pacotes'})
+  await waitFor(page,()=>document.querySelector('.file-no-preview button')?.textContent==='Revelar no gerenciador de arquivos')
+  await page.fileRequests('start')
+  await clickCenter(page,'.file-no-preview button')
+  await t.waitFor(async()=>{
+    const trace=await readFile(join(page.dir,'revealed-folders.jsonl'),'utf8')
+    assert.deepEqual(trace.trim().split('\n').map(line=>JSON.parse(line)),[directory])
+  },{timeout:8000})
+  const reveal=(await page.fileRequests()).filter(request=>request.action==='files.reveal')
+  assert.deepEqual(reveal.map(request=>[request.payload.path,request.target]),[['pacotes/'+archiveName,page.scope]])
 })
 
 async function packWheelHistory(page, distance) {

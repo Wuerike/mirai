@@ -1175,6 +1175,7 @@ export const ptBR = {
     copyRelativePath: "Copiar caminho relativo",
     mentionInChat: "Mencionar no chat",
     revealInFileManager: "Revelar no gerenciador de arquivos",
+    noPreviewForFileFormat: "Prévia indisponível para este formato de arquivo.",
     deleteItem: "Excluir",
     newInIndex: "Novo no índice",
     deletedFileStatus: "Removido",

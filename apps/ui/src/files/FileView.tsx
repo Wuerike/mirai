@@ -5,8 +5,9 @@ import { QueryView } from './QueryView'
 import { ImageView } from './ImageView'
 import { HtmlPreview } from '../chat/RichBlocks'
 import { lazy, Suspense, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type Ref } from 'react'
-import { appError, command, tabKey, type Target } from '@mirai/contracts'
-import { errorText } from '../ui/useAction'
+import { ApplicationError, appError, command, tabKey, type Target } from '@mirai/contracts'
+import { errorText, useAction } from '../ui/useAction'
+import { Icon } from '../Icon'
 import type { Cursor, EditorHandle } from './editorTypes'
 import { languageLabel } from './languages'
 import { rememberedView, rememberView, viewLabels, viewsOf, type ViewMode } from './views'
@@ -50,7 +51,6 @@ export function FileView({file,editorRef,saveRef}:{file:OpenFile;editorRef:Ref<E
   const content=draft?.content
   const absolute=draft?.path
   const dirty=!!draft?.dirty
-  const error=failure ? errorText(failure) : draft?.conflict ? errorText(appError('theFileChangedOnDiskYourDraftWas')) : ''
   const [cursor,setCursor] = useState<Cursor>()
   const [imageInfo,setImageInfo] = useState('')
   const views=viewsOf(file.path)
@@ -58,6 +58,12 @@ export function FileView({file,editorRef,saveRef}:{file:OpenFile;editorRef:Ref<E
   const [mode,setMode] = useState<ViewMode>(()=>rememberedView(tabKey(file),file.path))
   // Only the text views read the file; a Parquet file or a large CSV in a query never loads into memory.
   const needsText=mode!=='query' && mode!=='image'
+  const binary=needsText && failure instanceof ApplicationError && failure.issue.code==='binaryFile'
+  const unsupported=binary && !dirty
+  const reveal=useAction()
+  const changedOnDisk=(binary && dirty) || (!failure && draft?.conflict)
+  const cause=changedOnDisk ? appError('theFileChangedOnDiskYourDraftWas') : failure
+  const error=unsupported ? reveal.error : needsText && cause ? errorText(cause) : ''
   const hold=useRef<Promise<unknown>>(Promise.resolve())
   useEffect(()=>{
     const editorId=crypto.randomUUID()
@@ -107,17 +113,25 @@ export function FileView({file,editorRef,saveRef}:{file:OpenFile;editorRef:Ref<E
       </fieldset>}
     </div>
     <div className="file-body">
-      {content!==undefined && mode==='code' && <Suspense><CodeEditor path={file.path} value={content} onChange={edit} onCursor={setCursor} handle={editorRef}/></Suspense>}
-      {content!==undefined && mode==='rich' && <Suspense><MarkdownEditor value={content} onChange={edit} target={file.target} path={file.path}/></Suspense>}
-      {content!==undefined && mode==='preview' && <HtmlPreview code={content}/>}
-      {mode==='image' && <ImageView target={file.target} path={file.path} onInfo={setImageInfo}/>}
-      {mode==='query' && <QueryView file={file} dirty={unsaved.has(unsavedKey(file))}/>}
+      {unsupported ? <div className="file-no-preview">
+        <p role="status">{t('noPreviewForFileFormat')}</p>
+        <button type="button" disabled={reveal.busy} onClick={()=>void reveal.run(()=>
+          window.mirai!.command(command('files.reveal',file.target,{path:file.path})))}>
+          <Icon name="folderOpen"/>{t('revealInFileManager')}
+        </button>
+      </div> : <>
+        {content!==undefined && mode==='code' && <Suspense><CodeEditor path={file.path} value={content} onChange={edit} onCursor={setCursor} handle={editorRef}/></Suspense>}
+        {content!==undefined && mode==='rich' && <Suspense><MarkdownEditor value={content} onChange={edit} target={file.target} path={file.path}/></Suspense>}
+        {content!==undefined && mode==='preview' && <HtmlPreview code={content}/>}
+        {mode==='image' && <ImageView target={file.target} path={file.path} onInfo={setImageInfo}/>}
+        {mode==='query' && <QueryView file={file} dirty={unsaved.has(unsavedKey(file))}/>}
+      </>}
       {error && <p className="file-error" role="alert">{error}</p>}
     </div>
     <footer className="file-status">
       <span role="status">{busy ? t('saving') : dirty ? t('unsaved') : ''}</span>
       {mode==='image' && imageInfo && <span>{imageInfo}</span>}
-      {mode==='code' && cursor && <>
+      {mode==='code' && cursor && !unsupported && <>
         <span>Ln {cursor.line}, Col {cursor.column}{cursor.selected ? ` (${t('selectionCount',cursor.selected)})` : ''}</span>
         <span>{cursor.indent}</span><span>UTF-8</span><span>{cursor.eol}</span><span>{languageLabel(cursor.language)}</span>
       </>}
