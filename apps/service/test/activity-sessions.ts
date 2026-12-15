@@ -1659,3 +1659,61 @@ test('PACK-037 Reabrir mantém herança e escolha explícita', async t => {
     }
   }
 })
+
+async function packHumanTurn(f: Awaited<ReturnType<typeof fixture>>, target: Target, text: string) {
+  await f.call('chat.send', target, { text })
+  const session = f.chats.session(target), app = await f.chats.connect(session)
+  const turnId = randomUUID(), threadId = session.thread_id!
+  f.chats['onEvent'](session, app, { kind: 'started', threadId, turnId, at: Date.now() })
+  return { session, app, threadId, turnId }
+}
+
+test('PACK-023 Pedido de revisão impede edição com origem plena', async t => {
+  const f = await fixture(t, { accessMode: 'full-access' })
+  const { first, chats, tool, store, call, path } = f
+  const { session, threadId, turnId } = await packHumanTurn(f, first, 'Delegue uma revisão sem editar nenhum arquivo.')
+  const result = await chats['tool'](session, { kind: 'tool', threadId, turnId, requestId: 'review',
+    callId: 'review', tool: 'mirai_delegate', args: { title: 'Revisora', instruction: 'Revise o código', intent: 'edit' } })
+  const { sessionId, delegationId } = JSON.parse(result)
+  const conversationId = String(store.sql.prepare('SELECT conversation FROM chat_sessions WHERE id=?').get(sessionId)!.conversation)
+  const child = { ...first, sessionId, delegationId, conversationId }
+  const write = { operation: 'write', path: 'notas.txt', content: 'alterado' }
+  const file = join(path, write.path)
+  writeFileSync(file, 'original')
+  assert.equal(chats.session(child).accessMode, 'read-only')
+  assert.equal(chats.session(child).access_source, 'explicit')
+  assert.equal(store.sql.prepare('SELECT intent FROM assignments WHERE id=?').get(delegationId)?.intent, 'read')
+  await assert.rejects(tool(child, 'mirai_file', write), { issue: { code: 'sessionReadOnly', args: [file] } })
+  await call('session.setAccessMode', first, { accessMode: 'read-only' })
+  await call('session.setAccessMode', first, { accessMode: 'full-access' })
+  assert.equal(chats.session(child).accessMode, 'read-only')
+  assert.equal(readFileSync(file, 'utf8'), 'original')
+})
+
+test('PACK-033 Herdadas acompanham subida e descida', async t => {
+  const { first, chats, call, create, store } = await fixture(t, { accessMode: 'workspace-write' })
+  const child = (await call('assignment.start', first, { title: 'Filha', instruction: 'Continue' })).target as Target
+  const neighbor = await create()
+  for (const accessMode of ['full-access', 'workspace-write', 'read-only', 'workspace-write']) {
+    await call('session.setAccessMode', first, { accessMode })
+    assert.equal(chats.session(child).accessMode, accessMode)
+    assert.equal(chats.session(child).access_source, 'inherited')
+    assert.equal(chats.session(neighbor).accessMode, 'workspace-write')
+    assert.equal(store.events(0).findLast(e => e.kind === 'session.accessMode' && e.target.sessionId === child.sessionId)?.payload.accessMode, accessMode)
+  }
+})
+
+test('PACK-034 Escolha explícita permanece mesmo se igual à origem', async t => {
+  const { first, chats, call } = await fixture(t, { accessMode: 'workspace-write' })
+  const start = async (title: string, accessMode?: AccessMode) => (await call('assignment.start', first,
+    { title, instruction: 'Continue', ...(accessMode && { accessMode }) })).target as Target
+  const manuallyChosen = await start('Manual'), chosenAtStart = await start('Explícita', 'workspace-write')
+  await call('session.setAccessMode', manuallyChosen, { accessMode: 'workspace-write' })
+  for (const accessMode of ['full-access', 'read-only']) {
+    await call('session.setAccessMode', first, { accessMode })
+    for (const child of [manuallyChosen, chosenAtStart]) {
+      assert.equal(chats.session(child).accessMode, 'workspace-write')
+      assert.equal(chats.session(child).access_source, 'explicit')
+    }
+  }
+})

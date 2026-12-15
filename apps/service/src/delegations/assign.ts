@@ -1,5 +1,5 @@
 import { blockedError, appError, eventErrorFields } from "@mirai/contracts"
-import { accessModes, command, type Command, type Target } from '@mirai/contracts'
+import { accessModes, command, type Command, type Data, type Target } from '@mirai/contracts'
 import { type Chats, type ChatSession, textField } from '../sessions/delegate'
 import { archived } from '../lifecycle/archive'
 import { requestEdit, releaseAccess } from './writeAccess'
@@ -10,7 +10,7 @@ export interface AssignmentTree {id:string;name:string;path:string;projectId:str
 export interface Assignment {id:string;session_id:string;goal:string;intent:'read'|'edit';state:string;trees:string}
 
 export const assignmentTools = [
-  {type:'function',name:'mirai_delegate',description:'Delegate a task within this workspace. Select read (review) or edit and ready worktree IDs from mirai_worktrees. No IDs means the activity root.',
+  {type:'function',name:'mirai_delegate',description:'Delegate a task within this workspace. Select read (review) or edit and ready worktree IDs from mirai_worktrees. No IDs means the activity root. Omit accessMode to inherit the source mode unless the person explicitly requests a different level.',
     inputSchema:{type:'object',additionalProperties:false,required:['title','instruction'],properties:{
       accessMode:{type:'string',enum:[...accessModes]},title:{type:'string'},instruction:{type:'string'},intent:{type:'string',enum:['read','edit']},
       worktreeIds:{type:'array',items:{type:'string'}},
@@ -18,6 +18,17 @@ export const assignmentTools = [
   {type:'function',name:'mirai_worktrees',description:'List ready worktrees in this workspace with their names, paths and IDs.',
     inputSchema:{type:'object',properties:{},additionalProperties:false}},
 ]
+
+export function delegatedAccess(args: Data, prompt: string | undefined): Data {
+  const { accessMode, ...assignment } = args
+  const choice = prompt?.normalize('NFC').toLowerCase()
+  if (choice && /\b(?:sem (?:edi(?:tar|ção)|altera(?:r|ções))|não (?:edite|altere|modifique|(?:deve|devem|pode|podem) editar)|(?:somente|apenas|só)(?: de)? leitura|read[- ]only|without (?:edits|editing|changes)|do not (?:edit|modify))\b/u.test(choice))
+    return { ...assignment, intent: 'read', accessMode: 'read-only' }
+  if ((accessMode === 'workspace-write' && choice && /\b(?:editar na atividade|workspace-write)\b/u.test(choice)) ||
+      (accessMode === 'full-access' && choice && /\b(?:acesso total|full[- ]access)\b/u.test(choice)))
+    return { ...assignment, accessMode }
+  return assignment
+}
 
 export function initAssignments(store:Store) {
   store.sql.exec(`CREATE TABLE IF NOT EXISTS assignments (id TEXT PRIMARY KEY,session_id TEXT NOT NULL UNIQUE REFERENCES chat_sessions(id),

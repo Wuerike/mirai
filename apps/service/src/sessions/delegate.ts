@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { accessModes, command, sessionAccessMode, sessionKey, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
 import { initAccess, sessionFile, decideAccess, requiresMediatedTools } from '../delegations/writeAccess'
 import { questionsFor, initQuestions, recordQuestion, resolveQuestion, recordAnswer, pendingQuestion, forwardGuidance } from '../delegations/questions'
-import { assignment, finalAssignmentText, deliverAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
+import { assignment, delegatedAccess, finalAssignmentText, deliverAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
 import type { ClaudeTransport } from '../providers/claude'
 import { providerMessageText, type ChatProvider, type Content, type OpenOptions, type ProviderEvent, type ProviderId, type ProviderRegistry } from '../providers/provider'
 import { providerRegistry } from '../providers/registry'
@@ -21,7 +21,7 @@ import { listSessions } from './directory'
 import { confirmInHistory, sendSessionMessage } from './message'
 import { activitySessionTitles } from './titles'
 import { sessionTools, sessionToolInstructions } from './toolCatalog'
-import { initAccessState } from './accessState'
+import { humanTurnPrompt, initAccessState } from './accessState'
 import type { Store } from '../storage/database'
 
 import { advanceNativeCursor } from './nativeConversations'
@@ -472,13 +472,9 @@ export class Chats {
 
   protected async tool(origin: ChatSession, event: Extract<ProviderEvent, { kind: 'tool' }>): Promise<string> {
     if(this.update)throw appError('operationInProgress')
-    let args = event.args ?? {}
+    const args = event.args ?? {}
     if (event.tool==='mirai_list_sessions') return JSON.stringify(listSessions(this, this.target(origin), args))
     if (event.tool==='mirai_send_message') return JSON.stringify(await sendSessionMessage(this, this.target(origin), args, event.callId))
-    if (event.tool==='mirai_delegate') {
-      const accessMode=sessionAccessMode(args.accessMode,origin.accessMode)
-      if (accessModes.indexOf(accessMode)>accessModes.indexOf(origin.accessMode)) throw appError('chooseThisAccessModeWhenCreatingTheSession')
-    }
     if (event.tool==='mirai_file') return sessionFile(this,origin,args,event.callId)
     if (origin.role==='branch') throw appError('toolUnavailableInThisBranch')
     if (origin.parent && ['cancelled','declined'].includes(assignment(this.store,origin.delegation!)?.state ?? '')) throw appError('assignmentClosed')
@@ -499,7 +495,8 @@ export class Chats {
     }
     if (origin.role !== 'independent' || event.tool !== 'mirai_delegate' || !event.callId ||
         Object.keys(args).some(key => !['title','instruction','intent','worktreeIds','accessMode'].includes(key))) throw appError('invalidDelegationTarget')
-    const request = command('assignment.start',this.target(origin),args,event.callId)
+    const prompt = humanTurnPrompt(this.store, origin, event.turnId)
+    const request = command('assignment.start',this.target(origin),delegatedAccess(args, prompt?.text),event.callId)
     const {target} = await startAssignment(this,request)
     return JSON.stringify({ sessionId: target.sessionId, delegationId: target.delegationId })
   }
@@ -797,7 +794,7 @@ export class Chats {
 
   /**
    * `session.setAccessMode {accessMode}`: kept for the session, applied by its live Claude from the next tool call on
-   * (also inside the running turn), and told to Claude with the next message. Lowering a delegator's mode also caps its children.
+   * (also inside the running turn), and told to Claude with the next message.
    */
   async setAccessMode(request: Command) {
     const session = this.session(request.target), accessMode = accessModes.find(mode => mode === request.payload.accessMode)
@@ -806,10 +803,17 @@ export class Chats {
     const changed:ChatSession[]=[]
     const result = this.store.once(request, () => {
       if (session.parent && accessModes.indexOf(accessMode) > accessModes.indexOf(this.accessMode(session.parent))) throw appError('limitedByTheOriginatingSessionSAccessMode')
+      if (session.delegation && session.access_source !== 'explicit')
+        this.store.sql.prepare("UPDATE chat_sessions SET access_source='explicit' WHERE id=?").run(session.id)
       if(accessMode!==session.accessMode)changed.push(session)
-      const children=this.store.sql.prepare(`SELECT * FROM chat_sessions WHERE parent=? OR parent IN
-        (SELECT id FROM chat_sessions WHERE parent=? AND delegation IS NOT NULL)`).all(session.id,session.id) as unknown as ChatSession[]
-      changed.push(...children.filter(s=>accessModes.indexOf(s.accessMode)>accessModes.indexOf(accessMode)))
+      const inherited=this.store.sql.prepare(`SELECT * FROM chat_sessions WHERE parent=? AND delegation IS NOT NULL
+        AND access_source='inherited' AND accessMode<>?`).all(session.id,accessMode) as unknown as ChatSession[]
+      changed.push(...inherited)
+      const forks=this.store.sql.prepare("SELECT * FROM chat_sessions WHERE parent=? AND role='branch'")
+      for (const owner of [...changed]) {
+        const branches = forks.all(owner.id) as unknown as ChatSession[]
+        changed.push(...branches.filter(branch=>accessModes.indexOf(branch.accessMode)>accessModes.indexOf(accessMode)))
+      }
       for (const s of changed) {
         this.store.sql.prepare('UPDATE chat_sessions SET accessMode=? WHERE id=?').run(accessMode, s.id)
         this.store.append({...request,target:this.target(s)}, 'session.accessMode', { accessMode })
