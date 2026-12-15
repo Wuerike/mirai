@@ -82,6 +82,7 @@ export class VisibleFiles {
         group.cursor = result.cursor
         if (reconcile || result.reset) group.checked = started
         if (result.versions) this.publish(group,result.versions)
+        else this.readUnseen(group)
       } else if (group.open) {
         group.open = false
         group.cursor = 0
@@ -92,10 +93,20 @@ export class VisibleFiles {
       group.cursor = 0
       group.generation = undefined
       group.dirty = true
+      if(group.epoch===epoch && active)this.readUnseen(group)
     } finally {
       group.pending = false
       if (group.immediate || active) this.schedule(key,group,group.immediate ? 0 : Math.max(0,pollMs-(Date.now()-started)))
       else if (!group.subscriptions.size) this.groups.delete(key)
+    }
+  }
+
+  /** A first read can still explain an unavailable area if the watch could not start. */
+  private readUnseen(group:Group) {
+    for(const {paths,seen,changed} of group.subscriptions) {
+      const unseen=[...paths].filter(path=>!seen.has(path))
+      for(const path of unseen)seen.set(path,'watch:unavailable')
+      if(unseen.length)changed(unseen)
     }
   }
 

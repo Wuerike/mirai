@@ -28,6 +28,7 @@ export default function CodeEditor({path,value,onChange,onCursor,onSubmit,compac
   const host=useRef<HTMLDivElement>(null)
   const editor=useRef<monaco.editor.IStandaloneCodeEditor>(undefined)
   const emitted=useRef(value)
+  const replacing=useRef(false)
   const callbacks=useRef({onChange,onCursor,onSubmit})
   callbacks.current={onChange,onCursor,onSubmit}
   const initial=useRef(value)
@@ -65,7 +66,7 @@ export default function CodeEditor({path,value,onChange,onCursor,onSubmit,compac
       }
       instance.onDidChangeModelContent(()=>{
         const next=model.getValue()
-        if(next===emitted.current) return
+        if(replacing.current || next===emitted.current) return
         emitted.current=next
         callbacks.current.onChange(next)
       })
@@ -88,7 +89,14 @@ export default function CodeEditor({path,value,onChange,onCursor,onSubmit,compac
     if(value===emitted.current) return
     emitted.current=value
     const model=editor.current?.getModel()
-    if(model && model.getValue()!==value) model.pushEditOperations([],[{range:model.getFullModelRange(),text:value}],()=>null)
+    if(!model || model.getValue()===value)return
+    replacing.current=true
+    try {
+      const lineEnding=/\r?\n/.exec(value)?.[0]
+      if(lineEnding && model.getEOL()!==lineEnding)
+        model.pushEOL(lineEnding==='\r\n' ? monaco.editor.EndOfLineSequence.CRLF : monaco.editor.EndOfLineSequence.LF)
+      model.pushEditOperations([],[{range:model.getFullModelRange(),text:value}],()=>null)
+    } finally { replacing.current=false }
   },[value])
 
   useEffect(()=>{editor.current?.updateOptions({wordWrap:wrap?'on':'off'})},[wrap])

@@ -10,6 +10,7 @@ import { errorText } from '../ui/useAction'
 import type { Cursor, EditorHandle } from './editorTypes'
 import { languageLabel } from './languages'
 import { rememberedView, rememberView, viewLabels, viewsOf, type ViewMode } from './views'
+import { visibleFiles } from '../explorer/visibleFiles'
 
 // Monaco, the grammars and the Markdown editor load with the first file that needs them, not with the app.
 const CodeEditor=lazy(()=>import('./CodeEditor'))
@@ -68,10 +69,12 @@ export function FileView({file,editorRef,saveRef}:{file:OpenFile;editorRef:Ref<E
     return ()=>{window.removeEventListener('pagehide',release);release()}
   },[file])
   useEffect(()=>{
-    if(!needsText) return
-    let active = true
-    void hold.current.then(()=>{if(active)void draftEditor.refresh()})
-    return ()=>{active=false;draftEditor.cancelReads()}
+    let active=true
+    const {target,path}=draftEditor.file
+    const observation=visibleFiles.observe(target,'files',[path],()=>{
+      if(needsText)void hold.current.then(()=>{if(active)void draftEditor.refresh()})
+    })
+    return ()=>{active=false;observation.close();draftEditor.cancelReads()}
   },[draftEditor,needsText])
   function show(next:ViewMode) {
     rememberView(tabKey(file),next);setMode(next)
