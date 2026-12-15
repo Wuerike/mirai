@@ -1,8 +1,8 @@
-import { ApplicationError, command, layoutFor, tabKey, withTabLayout,
-  type Status, type TabGroupId, type TabStrip, type WorkspaceTab } from '@mirai/contracts'
+import { ApplicationError, command, hasTabAxis, layoutFor, tabKey, withTabLayout,
+  type Status, type TabGroupId, type TabLayout, type TabStrip, type WorkspaceTab } from '@mirai/contracts'
 import { baseName, parentPath, type Entry } from '../explorer/tree'
 
-export type ClosedTab = {tab:WorkspaceTab; group:TabGroupId; index:number; side:number; ratio:number}
+export type ClosedTab = {tab:WorkspaceTab; group:TabGroupId; index:number; collapsed?:{ before:TabLayout; after:TabLayout }}
 
 /** Only confirmed closes enter the history. Opening the same resource by any route consumes its entry. */
 export function updateHistory(history:ClosedTab[],before:TabStrip,after:TabStrip,closed?:string) {
@@ -11,10 +11,10 @@ export function updateHistory(history:ClosedTab[],before:TabStrip,after:TabStrip
   const remaining=history.filter(({tab})=>!open.has(tabKey(tab)) && tabKey(tab)!==closed)
   if(closed){
     const tab=before.tabs.find(tab=>tabKey(tab)===closed)
-    const {groups,ratio}=layoutFor(before)
-    const side=groups.findIndex(group=>group.keys.includes(closed))
-    const group=groups[side]
-    if(tab && group)remaining.push({tab,group:group.id,index:group.keys.indexOf(closed),side,ratio})
+    const previous=layoutFor(before), current=layoutFor(after)
+    const group=previous.groups.find(group=>group.keys.includes(closed))
+    if(tab && group)remaining.push({tab,group:group.id,index:group.keys.indexOf(closed),
+      collapsed:current.groups.some(item=>item.id===group.id) ? undefined : {before:previous,after:current}})
   }
   return remaining.slice(-20)
 }
@@ -23,21 +23,24 @@ function restore(state:TabStrip,entry:ClosedTab) {
   const key=tabKey(entry.tab)
   const layout=layoutFor(state)
   const groups=[...layout.groups]
-  let ratio=layout.ratio
-  const index=groups.findIndex(group=>group.id===entry.group)
-  if(index>=0){
-    const keys=[...groups[index].keys]
-    keys.splice(entry.index,0,key)
-    groups[index]={...groups[index],keys,selected:key}
-  }else{
-    // Closing the last tab of a split removes that group and resets the divider.
-    const group={id:entry.group,keys:[key],selected:key}
-    if(state.tabs.length){
-      groups.splice(entry.side,0,group)
-      ratio=entry.ratio
-    }else groups[0]=group
+  const collapsed=entry.collapsed
+  if(collapsed && !groups.some(group=>group.id===entry.group) &&
+    JSON.stringify(layout.split)===JSON.stringify(collapsed.after.split) &&
+    groups.every((group,index)=>group.id===collapsed.after.groups[index]?.id && group.keys.length)){
+    const {split,ratio,rowRatio}=collapsed.before
+    const restored=collapsed.before.groups.map(group=>group.id===entry.group ? {id:entry.group,keys:[key],selected:key} :
+      groups.find(current=>current.id===group.id)!)
+    return withTabLayout({...state,tabs:[...state.tabs,entry.tab]},{
+      groups:restored,focus:entry.group,split,
+      ratio:hasTabAxis(layout.split,'columns') ? layout.ratio : ratio,
+      rowRatio:hasTabAxis(layout.split,'rows') ? layout.rowRatio : rowRatio,
+    })
   }
-  return withTabLayout({...state,tabs:[...state.tabs,entry.tab]},{groups,focus:entry.group,ratio})
+  const group=groups.find(group=>group.id===entry.group) ?? groups.find(group=>group.id===layout.focus)!
+  const keys=[...group.keys]
+  keys.splice(group.id===entry.group ? entry.index : keys.length,0,key)
+  groups[groups.indexOf(group)]={...group,keys,selected:key}
+  return withTabLayout({...state,tabs:[...state.tabs,entry.tab]},{...layout,groups,focus:group.id})
 }
 
 async function available(tab:WorkspaceTab) {

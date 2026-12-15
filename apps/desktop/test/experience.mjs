@@ -1865,6 +1865,32 @@ test('PACK-081 Divisão monta duas áreas distintas',async t=>{
     .some(option=>option.textContent==='Dividir para a direita'&&!option.disabled)),false)
 })
 
+test('As abas formam e restauram quatro painéis com divisores nos dois eixos',async t=>{
+  const page=await activityWithSessions(t,5)
+  await resizeView(page,1440,900)
+  await splitFromMenu(page)
+  await waitPaneSelections(page,'Sessão 4','Sessão 5')
+  await page.drag(await tabPoint(page,'Sessão 3'),await tabPoint(page,'Sessão 5',.8))
+  await waitPaneSelections(page,'Sessão 4','Sessão 3')
+  await chooseFromTabMenu(page,'Dividir abaixo','.workspace-tabs[data-pane="primary"]')
+  await waitPaneSelections(page,'Sessão 2','Sessão 4','Sessão 3')
+  await chooseFromTabMenu(page,'Dividir abaixo','.workspace-tabs[data-pane="secondary"]')
+  await waitPaneSelections(page,'Sessão 2','Sessão 4','Sessão 5','Sessão 3')
+  const positions=await page.eval(()=>[...document.querySelectorAll('.workspace-pane-content')].map(el=>{
+    const {x,y}=el.getBoundingClientRect()
+    return [x,y]
+  }))
+  assert.deepEqual(positions,[[...positions[0]],[positions[0][0],positions[1][1]],[positions[2][0],positions[0][1]],[positions[2][0],positions[1][1]]])
+  assert.ok(positions[0][1]<positions[1][1] && positions[0][0]<positions[2][0])
+  await page.eval(()=>document.querySelector('.pane-divider[aria-orientation=horizontal]').focus())
+  await page.chord('ArrowDown')
+  await t.waitFor(async()=>assert.ok((await readTabs(page)).layout.rowRatio>.5))
+  const saved=await readTabs(page)
+  await page.reload()
+  await waitPaneSelections(page,'Sessão 2','Sessão 4','Sessão 5','Sessão 3')
+  assert.deepEqual(await readTabs(page),saved)
+})
+
 test('PACK-100 Cada painel mantém sua seleção',async t=>{
   const page=await activityWithSessions(t,3)
   await splitFromMenu(page)

@@ -1,11 +1,11 @@
-import { layoutFor, tabKey, type TabGroupId, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
+import { hasTabAxis, layoutFor, tabKey, type TabAxis, type TabGroupId, type TabSplit, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { loadUnsaved } from '../files/editorDrafts'
 import type { Session } from '../navigation'
 import { eventKey, registerTabNavigation, shortcut } from '../settings/keyboard'
 import type { TabNavigation } from '../settings/keymap'
 import { t } from '../settings/text'
-import { minPaneWidth, PaneDivider } from './PaneDivider'
+import { PaneDivider } from './PaneDivider'
 import { tabButtonId, tabPanelId, WorkspaceTabs } from './WorkspaceTabs'
 import { useTabDrag } from './useTabDrag'
 import type { TabEdit } from './useTabStrips'
@@ -17,26 +17,61 @@ type Props = {
   content:(tab:WorkspaceTab, group:TabGroupId, focused:boolean)=>ReactNode
 }
 
+type GridBounds = {left:number;right:number;top:number;bottom:number}
+type Divider = {axis:TabAxis; bounds:GridBounds}
+
+function grid(node:TabGroupId|TabSplit,bounds:GridBounds,panels:Map<TabGroupId,GridBounds>,dividers:Divider[]) {
+  if(typeof node==='string'){panels.set(node,bounds);return}
+  const {axis,first,second}=node
+  if(axis==='columns'){
+    grid(first,{...bounds,right:2},panels,dividers)
+    grid(second,{...bounds,left:3},panels,dividers)
+    dividers.push({axis,bounds:{...bounds,left:2,right:3}})
+  }else{
+    grid(first,{...bounds,bottom:3},panels,dividers)
+    grid(second,{...bounds,top:4},panels,dividers)
+    dividers.push({axis,bounds:{...bounds,top:3,bottom:4}})
+  }
+}
+
+function area({top,left,bottom,right}:GridBounds) {
+  return `${top} / ${left} / ${bottom} / ${right}`
+}
+
+function paneLabel({top,left,bottom,right}:GridBounds,columns:boolean,rows:boolean) {
+  const column=columns && (left===3 ? 'right' : right===2 ? 'left' : undefined)
+  const row=rows && (top===4 ? 'bottom' : bottom===3 ? 'top' : undefined)
+  if(row==='top')return t(column==='left'?'topLeftActivityTabs':column==='right'?'topRightActivityTabs':'topActivityTabs')
+  if(row==='bottom')return t(column==='left'?'bottomLeftActivityTabs':column==='right'?'bottomRightActivityTabs':'bottomActivityTabs')
+  return t(column==='left'?'leftActivityTabs':column==='right'?'rightActivityTabs':'activityTabs')
+}
+
 export function WorkspacePane({activity,strip,sessions,edit,select,save,actions,content}:Props) {
-  const [preview,setPreview]=useState<number>()
+  const [preview,setPreview]=useState<Partial<Record<TabAxis,number>>>({})
   const frame=useRef<HTMLDivElement>(null)
-  const {layout,panes}=useMemo(()=>{
+  const {layout,panes,columns,rows,dividers}=useMemo(()=>{
     const layout=layoutFor(strip)
     const tabs=new Map(strip.tabs.map(tab=>[tabKey(tab),tab]))
-    const panes=layout.groups.map((group,index)=>({
-      group,column:1+2*index,focused:layout.focus===group.id,
+    const columns=hasTabAxis(layout.split,'columns'), rows=hasTabAxis(layout.split,'rows')
+    const panels=new Map<TabGroupId,GridBounds>(), dividers:Divider[]=[]
+    grid(layout.split ?? layout.groups[0].id,{top:1,left:1,bottom:rows?6:3,right:columns?4:2},panels,dividers)
+    const panes=layout.groups.map(group=>({
+      group,bounds:panels.get(group.id)!,focused:layout.focus===group.id,
       items:group.keys.flatMap(key=>tabs.get(key) ?? []),
       selected:group.selected ? tabs.get(group.selected) : undefined,
     }))
-    return {layout,panes}
+    return {layout,panes,columns,rows,dividers}
   },[strip])
   const dragging=useTabDrag(layout,edit)
   const drop=dragging.feedback?.drop
-  const split=layout.groups.length===2
-  const ratio=preview ?? layout.ratio
+  const width=preview.columns ?? layout.ratio
+  const height=preview.rows ?? layout.rowRatio ?? .5
   // biome-ignore lint/correctness/useExhaustiveDependencies: the activity's ids name it; the object changes with every event.
   useEffect(()=>{void loadUnsaved(activity).catch(()=>{})},[activity.environmentId,activity.workspaceId])
-  useEffect(()=>{if(!split)setPreview(undefined)},[split])
+  useEffect(()=>{
+    setPreview(current=>!columns && current.columns!==undefined || !rows && current.rows!==undefined
+      ? {columns:columns?current.columns:undefined,rows:rows?current.rows:undefined} : current)
+  },[columns,rows])
   const pendingFocus=useRef<{key:string;composer:boolean}>(undefined)
   const navigate=useRef<(navigation:TabNavigation,source:Element)=>boolean>(()=>false)
   navigate.current=(navigation,source)=>{
@@ -70,29 +105,31 @@ export function WorkspacePane({activity,strip,sessions,edit,select,save,actions,
     if(layout.focus!==group)edit({focus:group})
   }
   // biome-ignore lint/a11y/noStaticElementInteractions: keyboard save also works when focus is on the selected file tab.
-  return <div className="workspace-panes" ref={frame} data-split={split} {...dragging.handlers} onKeyDown={event=>{
+  return <div className="workspace-panes" ref={frame} data-split={columns || rows} data-columns={columns} data-rows={rows} {...dragging.handlers} onKeyDown={event=>{
     if(!event.defaultPrevented && event.target instanceof Element && !event.target.closest('dialog,[data-key-capture]') &&
       eventKey(event.nativeEvent)===shortcut('file.save','Mod+S') && save())event.preventDefault()
   }} style={{
-    '--pane-left':`${ratio}fr`,'--pane-right':`${1-ratio}fr`,'--pane-minimum':`${minPaneWidth}px`,
+    '--pane-left':`${width}fr`,'--pane-right':`${1-width}fr`,
+    '--pane-top':`${height*100}%`,'--pane-row-fraction':height,
   } as CSSProperties}>
-    {split && <PaneDivider ratio={ratio} preview={setPreview} resize={value=>edit({resize:value})}/>}
-    {panes.map(({group,items,column,focused,selected},index)=>
-      <WorkspaceTabs key={group.id} group={group} tabs={items} column={column} sessions={sessions}
-        label={t(split ? (index===0 ? 'leftActivityTabs' : 'rightActivityTabs') : 'activityTabs')}
+    {dividers.map(({axis,bounds})=><PaneDivider key={area(bounds)} axis={axis} area={area(bounds)} ratio={axis==='columns'?width:height}
+      preview={value=>setPreview(current=>({...current,[axis]:value}))} resize={value=>edit({resize:value,axis})}/>)}
+    {panes.map(({group,items,bounds,focused,selected},index)=>
+      <WorkspaceTabs key={group.id} group={group} tabs={items} area={area({...bounds,bottom:bounds.top+1})} sessions={sessions}
+        label={paneLabel(bounds,columns,rows)}
         focused={focused} focus={()=>focus(group.id)} open={select} close={key=>edit({close:key,remember:true})}
         drag={dragging.begin} preview={dragging.feedback?.preview} drop={drop?.group===group.id && 'anchor' in drop ? drop.anchor : undefined}>
         {actions(group.id,selected,index===panes.length-1)}
       </WorkspaceTabs>
     )}
-    {/* The selected views share one keyed list, so a tab moving between columns keeps its mounted view. */}
-    {panes.map(({group,selected,column,focused})=>{
+    {/* The selected views share one keyed list, so a tab moving between panels keeps its mounted view. */}
+    {panes.map(({group,selected,bounds,focused})=>{
       if(!selected)return null
       const key=tabKey(selected)
       return <section key={key} id={tabPanelId(key)} role="tabpanel" aria-labelledby={tabButtonId(key)}
         className={'workspace-pane-content'+(selected.kind==='session' || selected.kind==='subagent' ? ' chat-view' : '')}
         data-pane={group.id} data-focused={focused} data-split-edge={drop?.group===group.id && 'side' in drop ? drop.side : undefined}
-        style={{gridColumn:column}}
+        style={{gridArea:area({...bounds,top:bounds.top+1})}}
         onPointerDownCapture={()=>focus(group.id)} onFocusCapture={()=>focus(group.id)}>
         {content(selected,group.id,focused)}
       </section>

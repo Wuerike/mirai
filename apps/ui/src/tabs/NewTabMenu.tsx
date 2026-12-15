@@ -1,5 +1,5 @@
 import { t } from '../settings/text'
-import type { Target, WorkspaceTab } from '@mirai/contracts'
+import type { TabSide, Target, WorkspaceTab } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import { createUntitledFile } from '../files/FileView'
 import { useCreateSession } from '../sessions/SessionActions'
@@ -7,7 +7,9 @@ import { createTerminal } from '../worktrees/Terminals'
 import { MenuButton } from '../ui/Menu'
 import { useAction } from '../ui/useAction'
 
-type Props = {activity:Target; resourceTarget:Target; open:(tab:WorkspaceTab)=>void; split?:()=>void}
+type Props = {activity:Target; resourceTarget:Target; open:(tab:WorkspaceTab)=>void; split?:{side:TabSide;run:()=>void}[]}
+
+const splitLabels={left:'splitLeft',right:'splitRight',top:'splitUp',bottom:'splitDown'} as const
 
 export function NewTabMenu({activity,resourceTarget,open,split}:Props) {
   const {busy,error,setError,run}=useAction()
@@ -29,7 +31,7 @@ export function NewTabMenu({activity,resourceTarget,open,split}:Props) {
       <button type="button" role="menuitem" disabled={busy} onClick={()=>void create('session',close)}><Icon name="chat"/>{t('newSession')}</button>
       <button type="button" role="menuitem" disabled={busy} onClick={()=>void create('file',close)}><Icon name="file"/>{t('newFile')}</button>
       <button type="button" role="menuitem" disabled={busy} onClick={()=>void create('terminal',close)}><Icon name="terminal"/>{t('newTerminal')}</button>
-      {split && <button type="button" role="menuitem" disabled={busy} onClick={()=>{close();split()}}><Icon name="panel"/>{t('splitRight')}</button>}
+      {split?.map(({side,run})=><button key={side} type="button" role="menuitem" disabled={busy} onClick={()=>{close();run()}}><Icon name="panel"/>{t(splitLabels[side])}</button>)}
       {error && <p className="menu-note" role="alert">{error}</p>}
     </>}
   </MenuButton>

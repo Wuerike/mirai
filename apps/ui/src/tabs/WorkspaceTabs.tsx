@@ -21,11 +21,11 @@ export function tabTitle(tab:WorkspaceTab,sessions:Session[]) {
   return (tab.kind==='terminal' ? 'Terminal' : 'Diff')+' · '+tab.name
 }
 
-type Props = {group:TabGroup;tabs:WorkspaceTab[];column:number;label:string;focused:boolean;focus:()=>void;
+type Props = {group:TabGroup;tabs:WorkspaceTab[];area:string;label:string;focused:boolean;focus:()=>void;
   sessions:Session[];open:(tab:WorkspaceTab)=>void;close:(key:string)=>void;children:ReactNode
   drag:(event:PointerEvent<HTMLButtonElement>,key:string)=>void;preview?:TabPreview;drop?:TabAnchor}
 
-export function WorkspaceTabs({group,tabs,column,label,focused,focus,sessions,open,close:remove,children,drag,preview,drop}:Props) {
+export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,open,close:remove,children,drag,preview,drop}:Props) {
   const list=useRef<HTMLDivElement>(null)
   // Scroll only this strip. Revealing the tab must preserve focus and the workspace scroll position.
   // biome-ignore lint/correctness/useExhaustiveDependencies: selection and membership change the DOM nodes to observe.
@@ -71,7 +71,7 @@ export function WorkspaceTabs({group,tabs,column,label,focused,focus,sessions,op
     else remove(id)
   }
   // biome-ignore lint/a11y/noStaticElementInteractions: pressing or focusing a control chooses its column for workspace commands.
-  return <div className="workspace-tabs" data-pane={group.id} data-focused={focused} style={{gridColumn:column}}
+  return <div className="workspace-tabs" data-pane={group.id} data-focused={focused} style={{gridArea:area}}
     onPointerDownCapture={focus} onFocusCapture={focus}><div role="tablist" ref={list} aria-label={label}>
     {tabs.map((tab,i)=>{
       const id=tabKey(tab),title=tabTitle(tab,sessions)

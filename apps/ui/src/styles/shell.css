@@ -142,15 +142,25 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 
 /* Tab bar: the selected tab takes the content's background and covers the bar's bottom line. */
 .workspace-panes { flex: 1 1 0; min-width: 0; min-height: 0; display: grid; grid-template: calc(var(--bar-h) + 1px) minmax(0,1fr) / minmax(0,1fr); }
-.workspace-panes[data-split=true] {
+.workspace-panes[data-columns=true] {
   --pane-divider-size: var(--panel-gap);
-  --pane-min: min(var(--pane-minimum), calc((100% - var(--pane-divider-size)) / 2));
+  --pane-min: min(180px, calc((100% - var(--pane-divider-size)) / 2));
   grid-template-columns: minmax(var(--pane-min),var(--pane-left)) var(--pane-divider-size) minmax(var(--pane-min),var(--pane-right));
 }
+.workspace-panes[data-rows=true] {
+  --pane-divider-size: var(--panel-gap);
+  --pane-bar: calc(var(--bar-h) + 1px);
+  --pane-row-min: min(200px, calc((100% - var(--pane-divider-size)) / 2));
+  --pane-row-start: clamp(var(--pane-row-min), calc(var(--pane-top) - var(--panel-gap) * var(--pane-row-fraction)), calc(100% - var(--panel-gap) - var(--pane-row-min)));
+  grid-template-rows: var(--pane-bar) max(0px, calc(var(--pane-row-start) - var(--pane-bar))) var(--pane-divider-size) var(--pane-bar) minmax(0,1fr);
+}
 .pane-divider {
-  position: relative; overflow: visible; grid-area: 1 / 2 / 3; width: 100%; margin: 0; border: 0; cursor: col-resize; touch-action: none;
+  position: relative; overflow: visible; width: 100%; height: 100%; margin: 0; border: 0; cursor: col-resize; touch-action: none;
 }
 .pane-divider::before { content: ""; position: absolute; inset: 0 -2px; z-index: 2; }
+.pane-divider[aria-orientation=horizontal] { cursor: row-resize; }
+.pane-divider[aria-orientation=horizontal]::before { inset: -2px 0; }
+.pane-divider[aria-orientation=horizontal]::after { inset: calc(50% - 1px) 0 auto; width: auto; height: 2px; }
 .workspace-panes:not(:has(> .workspace-pane-content))::after { content: ""; }
 .workspace-pane-content, .workspace-panes:not(:has(> .workspace-pane-content))::after {
   grid-row: 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: auto;
@@ -163,6 +173,9 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 }
 .workspace-pane-content[data-split-edge=left]::after { left: 0; border-left: 2px solid var(--accent); }
 .workspace-pane-content[data-split-edge=right]::after { right: 0; border-right: 2px solid var(--accent); }
+.workspace-pane-content:is([data-split-edge=top],[data-split-edge=bottom])::after { inset: auto 0; inline-size: auto; block-size: min(96px,20%); }
+.workspace-pane-content[data-split-edge=top]::after { top: 0; border-top: 2px solid var(--accent); }
+.workspace-pane-content[data-split-edge=bottom]::after { bottom: 0; border-bottom: 2px solid var(--accent); }
 .workspace-tabs {
   border-bottom: 0; border-radius: var(--r-md) var(--r-md) 0 0;
   --tab-shoulder: 8px; grid-row: 1; flex: none; display: flex; align-items: stretch; gap: 2px; height: 100%; min-width: 0; padding: 0 4px; background: var(--side); box-shadow: inset 0 -1px 0 var(--line);

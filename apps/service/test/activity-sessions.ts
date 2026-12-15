@@ -268,13 +268,40 @@ test('PACK serviço valida partição e revisão e retira sessão encerrada do g
   ]) await assert.rejects(call('tabs.save',scope,{revision:0,tabs,selected:four,layout:invalid}),/Seleção de abas inválida/)
   await assert.rejects(call('tabs.save',scope,{revision:0,tabs,selected:one,layout}),/Seleção de abas inválida/)
   const saved=await call('tabs.save',scope,{revision:0,tabs,selected:four,layout})
-  assert.deepEqual(saved,{revision:1,tabs,selected:four,layout})
+  const migrated={...layout,split:{axis:'columns',first:'primary',second:'secondary'}}
+  assert.deepEqual(saved,{revision:1,tabs,selected:four,layout:migrated})
   await call('session.end',first)
-  const remaining={...layout,groups:[{...left,keys:[two],selected:two},right]}
+  const remaining={...migrated,groups:[{...left,keys:[two],selected:two},right]}
   assert.deepEqual(await call('tabs.read',scope),{revision:2,tabs:tabs.slice(1),selected:four,layout:remaining})
   await assert.rejects(call('tabs.save',scope,saved),/revisão das abas mudou/)
   await assert.rejects(call('tabs.save',scope,{...saved,revision:2}),/indisponível/)
   assert.deepEqual(await call('tabs.read',scope),{revision:2,tabs:tabs.slice(1),selected:four,layout:remaining})
+})
+
+test('Abas persistem uma grade 2x2 e promovem a metade vizinha ao esvaziar um grupo',async t=>{
+  const {call,scope,first}=await fixture(t)
+  const tabs:WorkspaceTab[]=[{kind:'session',target:first}, ...['b','c','d','e'].map(path=>({kind:'file' as const,target:scope,path}))]
+  const [a,b,c,d,e]=tabs.map(tabKey)
+  const initial={tabs,selected:a,revision:0}
+  const rows=splitTab(initial,e,'bottom')
+  assert.equal(layoutFor(rows).split?.axis,'rows')
+  assert.equal(splitTab(rows,b,'top'),rows)
+  const upper=splitTab(rows,d,'right')
+  const shared=moveTab(upper,c,'secondary')
+  const grid=splitTab(shared,e,'left')
+  assert.deepEqual(layoutFor(grid).groups.map(group=>group.keys),[[a,b],[d],[e],[c]])
+  assert.equal(splitTab(grid,b,'right'),grid)
+  assert.equal(validTabLayout(grid.tabs,{...grid.layout,split:{axis:'rows',first:{axis:'rows',first:'primary',second:'tertiary'},second:'secondary'}}),false)
+  const saved=await call('tabs.save',scope,grid)
+  assert.deepEqual(await call('tabs.read',scope),saved)
+  await call('session.end',first)
+  const three=removeTab({...grid,revision:2},d)
+  assert.deepEqual(layoutFor(three).groups.map(group=>group.keys),[[a,b],[e],[c]])
+  assert.equal(validTabLayout(three.tabs,layoutFor(three)),true)
+  const promoted=removeTab(removeTab(three,a),b)
+  assert.equal(layoutFor(promoted).split?.axis,'columns')
+  assert.deepEqual(layoutFor(promoted).groups.map(group=>group.keys),[[e],[c]])
+  assert.deepEqual((await call('tabs.read',scope)).tabs,grid.tabs.filter(tab=>tabKey(tab)!==a))
 })
 
 test('Menções com nomes iguais preservam IDs ao encurtar e expandir o rascunho',()=>{

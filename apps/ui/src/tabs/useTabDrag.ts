@@ -1,9 +1,9 @@
-import type { TabAnchor, TabGroupId, TabLayout } from '@mirai/contracts'
+import { canSplitTab, type TabAnchor, type TabGroupId, type TabLayout, type TabSide } from '@mirai/contracts'
 import { useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
 import { tabButtonId } from './WorkspaceTabs'
 import type { TabEdit } from './useTabStrips'
 
-type Drop = {group:TabGroupId;anchor:TabAnchor} | {group:TabGroupId;side:'left'|'right'}
+type Drop = {group:TabGroupId;anchor:TabAnchor} | {group:TabGroupId;side:TabSide}
 type Gesture = {key:string;button:HTMLButtonElement;pointer:number;x:number;y:number;bounds:DOMRect;moved:boolean}
 export type TabPreview = {key:string;x:number;y:number;width:number;height:number}
 
@@ -30,12 +30,14 @@ function destination(frame:HTMLElement,layout:TabLayout,key:string,x:number,y:nu
     if(neighbor?.dataset.tabKey)return {group:group.id,anchor:{key:neighbor.dataset.tabKey,edge:after ? 'before' : 'after'}}
     return
   }
-  if(layout.groups.length===1 && group.keys.length>1){
-    const bounds=area.getBoundingClientRect()
-    const lane=Math.min(96,bounds.width*.2)
-    if(x<=bounds.left+lane)return {group:group.id,side:'left'}
-    if(x>=bounds.right-lane)return {group:group.id,side:'right'}
-  }
+  const bounds=area.getBoundingClientRect()
+  const edges:[TabSide,number,number][]=[
+    ['left',x-bounds.left,bounds.width],['right',bounds.right-x,bounds.width],
+    ['top',y-bounds.top,bounds.height],['bottom',bounds.bottom-y,bounds.height],
+  ]
+  const side=edges.sort((a,b)=>a[1]-b[1]).find(([side,distance,size])=>
+    distance<=Math.min(96,size*.2) && canSplitTab(layout,key,side,group.id))?.[0]
+  if(side)return {group:group.id,side}
   if(!group.keys.includes(key)){
     const last=group.keys.at(-1)
     if(last)return {group:group.id,anchor:{key:last,edge:'after'}}
@@ -74,14 +76,10 @@ export function useTabDrag(layout:TabLayout,edit:(edit:TabEdit)=>void) {
     if(!active.moved)return
     const drop=destination(event.currentTarget,layout,active.key,event.clientX,event.clientY)
     if(!drop)return
-    if('side' in drop)edit({split:active.key,side:drop.side})
+    if('side' in drop)edit({split:active.key,side:drop.side,group:drop.group})
     else edit({move:active.key,group:drop.group,anchor:drop.anchor})
-    const destinationGroup='side' in drop ? (drop.group==='primary' ? 'secondary' : 'primary') : drop.group
-    if(!layout.groups.find(group=>group.id===destinationGroup)?.keys.includes(active.key)){
-      requestAnimationFrame(()=>{
-        const button=document.getElementById(tabButtonId(active.key))
-        if(button?.closest<HTMLElement>('.workspace-tabs')?.dataset.pane===destinationGroup)button.focus({preventScroll:true})
-      })
+    if('side' in drop || !layout.groups.find(group=>group.id===drop.group)?.keys.includes(active.key)){
+      requestAnimationFrame(()=>document.getElementById(tabButtonId(active.key))?.focus({preventScroll:true}))
     }
   }
   function cancel(event:PointerEvent<HTMLDivElement>){
