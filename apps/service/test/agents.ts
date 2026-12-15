@@ -310,7 +310,7 @@ test('PACK-041 Árvore atribuída não se confunde com Rascunhos',()=>exerciseDr
 test('PACK-042 ZIP usa destino vazio e distingue escrita UTF-8',()=>exerciseDrafts('zip'))
 test('PACK-053 Descrição de mirai_file diferencia raiz e árvore',()=>exerciseDrafts('description'))
 
-test('PACK-056 Cada sessão inicia o executável do ambiente', async t => {
+test('PACK Resolução e sondagem de clientes priorizam o executável do ambiente', async t => {
   const root = mkdtempSync(join(tmpdir(), 'mirai-client-path-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const first = join(root, 'first bin'), second = join(root, 'second bin')

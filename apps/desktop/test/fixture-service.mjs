@@ -1,8 +1,8 @@
 import {usageFixtures} from './usage-fixtures.mjs'
 import {controlledAgents} from '../../service/test/fixtures/agents.ts'
-import {appendFileSync,existsSync,readFileSync} from 'node:fs'
+import {appendFileSync,existsSync,readFileSync,writeFileSync} from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { join } from 'node:path'
+import { join,resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { appError, command } from '@mirai/contracts'
 import {Codex} from '../../service/src/providers/codex.ts'
@@ -10,6 +10,7 @@ import {Copilot} from '../../service/src/providers/copilot.ts'
 import {OpenCode} from '../../service/src/providers/opencode.ts'
 import { Claude } from '../../service/src/providers/claude.ts'
 import { providerRegistry } from '../../service/src/providers/registry.ts'
+import { inspectAgent } from '../../service/src/providers/inventory.ts'
 import { Store } from '../../service/src/storage/database.ts'
 import { serve } from '../../service/src/server.ts'
 import { dispatch } from '../../service/src/commands.ts'
@@ -19,7 +20,7 @@ import { platform } from '../../service/src/environment/native.ts'
 // The controlled provider opens slowly. Only the short delegation scenarios receive an answer.
 const dir=process.argv.at(-1), mode=process.env.MIRAI_DESKTOP_TEST_AGENTS
 const scripted=mode==='scripted'||mode==='usage-scripted'||mode==='reveal-files'
-const setup=mode==='setup'||mode==='setup-history'||mode==='usage-inventory'
+const setup=mode==='setup'||mode==='setup-history'||mode==='setup-protocols'||mode==='usage-inventory'
 if(mode==='reveal-files')platform.reveal=async path=>{
   appendFileSync(join(dir,'revealed-folders.jsonl'),JSON.stringify(path)+'\n')
 }
@@ -202,19 +203,36 @@ const agents=scripted?{...providerRegistry(),checkInstallation:undefined}:contro
 if(setup)agents.checkInstallation=async id=>{
   if(!existsSync(join(dir,'agent-present-'+id)))throw appError('agentUnavailableDetail',id,id)
 }
+const agentStatus=id=>join(dir,'agent-status-'+id)
+const fixtureProgram=(environment,id,behavior,...args)=>({
+  binary:process.execPath,command:process.execPath,cwd:environment.cwd,processCwd:environment.cwd,
+  prefix:[resolve('apps/service/test/fixtures/inventory-cli.cjs'),id,behavior,...args],
+  env:{...process.env,HOME:dir,USERPROFILE:dir,COPILOT_PROVIDER_BASE_URL:undefined},fromWindows:false,
+})
 const close=await serve(env.environmentId,dir,agents,
   usageFixtures(dir,mode),{
-    async inspect(id){
-      const path=join(dir,'agent-status-'+id)
+    async inspect(id,environment){
+      while(setup&&existsSync(join(dir,'agent-detect-pause')))await delay(25)
+      if(mode==='setup-protocols')return inspectAgent(id,environment,async()=>fixtureProgram(environment,id,'signed-out'))
+      const path=agentStatus(id)
       if(setup&&existsSync(path))return {id,status:readFileSync(path,'utf8')}
       return {id,status:!setup||existsSync(join(dir,'agent-present-'+id))?'ready':'missing'}
     },
     async install(id,environment,_approved,signal){
       appendFileSync(join(dir,'agent-installs.jsonl'),JSON.stringify({id,environment:environment.id})+'\n')
       while(existsSync(join(dir,'agent-install-pause')))await delay(25,undefined,{signal})
-      if(existsSync(join(dir,'agent-install-fail')))throw appError('agentInstallUnusable')
+      const failure=join(dir,'agent-install-fail')
+      if(existsSync(failure))throw appError(readFileSync(failure,'utf8')==='integrity'?
+        'agentInstallIntegrityFailed':'agentInstallUnusable')
       appendFileSync(join(dir,'agent-present-'+id),'installed\n')
+      if(existsSync(join(dir,'agent-install-login'))){
+        writeFileSync(agentStatus(id),'login')
+        return {client:{id,status:'login'},reused:false}
+      }
       return {client:{id,status:'ready'},reused:false}
+    },
+    async resolveLogin(id,cwd){
+      return fixtureProgram({cwd},id,'desktop-login',join(dir,'agent-login.log'),agentStatus(id))
     },
   })
 if(!close)throw Error('Fixture service already running')

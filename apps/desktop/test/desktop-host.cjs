@@ -49,6 +49,8 @@ async function start() {
   let fileRequests
   let pauseTabSave=false, resumeTabSave
   ipcMain.handle('mirai:command', async (_event, request) => {
+    if (request.action==='usage.read' && existsSync(join(dir,'usage-error-'+request.payload.provider)))
+      return {ok:false,error:'Conexão de uso interrompida no ensaio'}
     if (fileRequests && ['files.watch','files.list','draft.read','files.reveal'].includes(request.action))
       fileRequests.push({action:request.action,target:request.target,payload:request.payload})
     if(request.action==='tabs.save' && pauseTabSave){

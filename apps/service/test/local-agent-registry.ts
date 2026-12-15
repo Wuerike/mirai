@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict'
-import { mkdtemp,mkdir,readFile,rm,writeFile } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtemp,mkdir,readFile,realpath,rm,writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join,resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import test, { type TestContext } from 'node:test'
-import { command,type Data,type Target } from '@mirai/contracts'
+import { command,type Data,type Event,type Target } from '@mirai/contracts'
+import { discover,LineClient } from '../src/client'
 import { chatsFor,dispatch } from '../src/commands'
 import type { ProviderId } from '../src/providers/provider'
 import { Store } from '../src/storage/database'
@@ -18,24 +21,32 @@ const env=(t:TestContext,key:string,value:string)=>{
 }
 
 function quote(value:string){return "'"+value.replaceAll("'","'\"'\"'")+"'"}
-async function installFixture(t:TestContext,root:string,provider:ProviderId){
+async function installFixture(root:string,provider:ProviderId){
   const claude=provider==='claude'
   const fixture=resolve('apps/service/test/fixtures',claude?'claude-cli.mjs':'agent-cli.mjs')
   const args=claude?['installed']:[provider,provider==='copilot'?'1.0.126':'1.19.6','installed']
-  let program:string
+  let program:string,entry:string
   if(process.platform==='win32'){
     const pkg=providers[provider],directory=join(root,'node_modules',pkg)
     await mkdir(directory,{recursive:true})
     await writeFile(join(directory,'package.json'),JSON.stringify({name:pkg,bin:{[provider]:'entry.mjs'}}))
-    await writeFile(join(directory,'entry.mjs'),
-      `process.argv.splice(2,0,...${JSON.stringify(args)});await import(${JSON.stringify(pathToFileURL(fixture).href)})\n`)
+    entry=join(directory,'entry.mjs')
     program=join(root,provider+'.cmd')
     await writeFile(program,'@exit /b 1\r\n')
   }else{
     program=join(root,provider)
-    await writeFile(program,`#!/bin/sh\nexec ${[process.execPath,fixture,...args].map(quote).join(' ')} "$@"\n`,{mode:0o700})
+    entry=join(root,provider+'-entry.mjs')
+    await writeFile(program,`#!/bin/sh\nexec ${[process.execPath,entry].map(quote).join(' ')} "$@"\n`,{mode:0o700})
   }
-  env(t,`MIRAI_${provider.toUpperCase()}_PATH`,program)
+  await writeFile(entry,`
+    import {appendFileSync} from 'node:fs'
+    import {fileURLToPath} from 'node:url'
+    appendFileSync(process.env.MIRAI_TEST_AGENT_TRACE,
+      JSON.stringify({provider:${JSON.stringify(provider)},kind:'launch',entry:fileURLToPath(import.meta.url),cwd:process.cwd()})+'\\n')
+    process.argv.splice(2,0,...${JSON.stringify(args)})
+    await import(${JSON.stringify(pathToFileURL(fixture).href)})
+  `)
+  return {program,entry}
 }
 
 async function localFixture(t:TestContext,provider:ProviderId){
@@ -46,7 +57,8 @@ async function localFixture(t:TestContext,provider:ProviderId){
   const profile=join(root,'claude-profile')
   await mkdir(profile)
   env(t,'CLAUDE_CONFIG_DIR',profile)
-  await installFixture(t,root,provider)
+  const {program}=await installFixture(root,provider)
+  env(t,`MIRAI_${provider.toUpperCase()}_PATH`,program)
   const store=new Store(join(root,'db.sqlite'),scope.environmentId),chats=chatsFor(store)
   t.after(async()=>{chats.close();store.close();await rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:100})})
   const call=(action:string,target:Target,payload:Data={})=>dispatch(store,command(action,target,payload))
@@ -55,6 +67,63 @@ async function localFixture(t:TestContext,provider:ProviderId){
   const records=()=>store.events(0,2048).filter(event=>event.target.sessionId===target.sessionId)
   return {root,path:String(activity.path),target,call,chats,records}
 }
+
+test('PACK-056 Cada sessão inicia o executável do ambiente',async t=>{
+  const root=await realpath(await mkdtemp(join(tmpdir(),'mirai-session-environments-')))
+  const cleanups:Array<()=>Promise<void>>=[]
+  t.after(async()=>{
+    await Promise.all(cleanups.map(stop=>stop()))
+    await rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:100})
+  })
+  const fixtures=Object.keys(providers) as ProviderId[]
+  const environments=await Promise.all(['test-a','test-b'].map(async environmentId=>{
+    const dir=join(root,environmentId),bin=join(dir,'bin'),trace=join(dir,'protocol.jsonl')
+    await mkdir(bin,{recursive:true})
+    const paths=await Promise.all(fixtures.map(async provider=>({provider,...await installFixture(bin,provider)})))
+    const child=spawn(process.execPath,['--import',resolve('apps/service/test/fixtures/no-agent-sdks.mjs'),
+      resolve('dist/service/main.cjs'),'--serve',environmentId,join(dir,'profile')],{
+      env:{...process.env,HOME:dir,USERPROFILE:dir,CLAUDE_CONFIG_DIR:join(dir,'claude'),
+        MIRAI_WORKSPACE_ROOT:join(dir,'activities'),MIRAI_TEST_AGENT_STATE:dir,MIRAI_TEST_AGENT_TRACE:trace,
+        ...Object.fromEntries(paths.map(({provider,program})=>[`MIRAI_${provider.toUpperCase()}_PATH`,program]))},
+      stdio:['ignore','ignore','inherit'],
+    })
+    const exited=once(child,'exit')
+    let client:LineClient|undefined
+    cleanups.push(async()=>{client?.close();child.kill();await exited})
+    await t.waitFor(async()=>{
+      assert.equal(child.exitCode,null)
+      const socket=await discover(join(dir,'profile'),true)
+      assert.ok(socket)
+      client=new LineClient(socket,socket)
+    },{timeout:5000,interval:25})
+    const call=(action:string,target:Target,payload:Data={})=>client!.request(command(action,target,payload))
+    const workspace=await call('workspace.create',{environmentId},{title:'Clientes de '+environmentId,selection:[]})
+    assert.equal((workspace.target as Target).environmentId,environmentId)
+    return {call,scope:workspace.target as Target,trace,paths,path:String(workspace.path)}
+  }))
+  for(const {call,scope,trace,paths,path} of environments){
+    for(const {provider} of paths){
+      const {target}=await call('session.create',scope,{provider,accessMode:'workspace-write'})
+      const session=target as Target
+      assert.equal(session.environmentId,scope.environmentId)
+      await call('chat.send',session,{text:'PACK REGISTRY primeiro'})
+      await t.waitFor(async()=>{
+        const {events}=await call('events.read',{environmentId:scope.environmentId},{after:0})
+        const records=(events as Event[]).filter(event=>event.target.sessionId===session.sessionId)
+        assert.equal(records.findLast(event=>event.kind==='turn.completed')?.payload.status,'completed')
+        assert.ok(records.some(event=>event.kind==='chat.item'&&event.payload.provider===provider&&
+          event.payload.text==='Gravação autorizada'&&event.payload.streaming===false))
+      },{timeout:5000,interval:25})
+      assert.equal(await readFile(join(path,'retomada.txt'),'utf8'),'primeiro')
+      await rm(join(path,'retomada.txt'))
+    }
+    const frames=(await readFile(trace,'utf8')).trim().split('\n').map(line=>JSON.parse(line) as Data)
+    assert.deepEqual(frames.filter(frame=>frame.kind==='launch').map(frame=>[frame.provider,frame.entry,frame.cwd]),
+      paths.map(({provider,entry})=>[provider,entry,path]))
+    assert.deepEqual(frames.filter(frame=>frame.kind==='open').map(frame=>[frame.provider,frame.cwd,frame.resume]),
+      paths.map(({provider})=>[provider,path,false]))
+  }
+})
 
 async function until(condition:()=>boolean){
   for(let i=0;i<150;i++){

@@ -219,7 +219,7 @@ test('PACK A conexão sem credencial do desktop não pode configurar agentes',as
   })
 })
 
-async function loginFixture(t:TestContext){
+async function loginFixture(t:TestContext,requiresInstall=false){
   const root=await mkdtemp(join(tmpdir(),'mirai-login-'))
   const scope={environmentId:'test'},store=new Store(join(root,'db'),scope.environmentId),owner={}
   const script=join(process.cwd(),'apps/service/test/fixtures/inventory-cli.cjs')
@@ -229,21 +229,39 @@ async function loginFixture(t:TestContext){
     env:{...process.env,HOME:root,USERPROFILE:root},fromWindows:false,
   }
   const setup=providerSetupFor(store,{
+    async install(id,_environment,approved){
+      assert.equal(approved,true)
+      installed.add(id)
+      return {client:{id,status:'login'},reused:false}
+    },
     resolveLogin:async id=>({...program,prefix:[script,id,'login-fixture',trace]}),
     async inspect(id){
+      if(requiresInstall&&!installed.has(id))return {id,status:'missing'}
       const entries=await readFile(trace,'utf8').catch(()=>'')
       return {id,status:entries.trim().split('\n').some(row=>row.startsWith(id+' '))?'ready':'login'}
     },
   })
+  const installed=new Set<ProviderName>()
   t.after(async()=>{await setup.close();store.close();await rm(root,{recursive:true,force:true})})
   const call=(action:string,payload={},caller=owner)=>dispatch(store,command(action,scope,payload),caller,true)
   return {call,trace,store}
 }
 
 test('PACK-072 Login oficial dispensa digitação de comandos',async t=>{
-  const {call,trace}=await loginFixture(t)
+  const {call,trace}=await loginFixture(t,true)
+  assert.ok(((await call('providers.detect')).inventory as AgentInventoryState).clients.every(client=>client.status==='missing'))
   const flows={claude:'auth login',codex:'login',copilot:'login',opencode:'auth login'}
   for(const [provider,args] of Object.entries(flows)){
+    const {installation}=await call('providers.install',{provider,confirmed:true})
+    const operation=installation as AgentInstallation
+    assert.equal(operation.status,'installing')
+    await t.waitFor(async()=>{
+      const {inventory,installations}=await call('providers.status')
+      const result=(installations as AgentInstallation[]).find(row=>row.operationId===operation.operationId)
+      assert.equal(result?.status,'installed')
+      assert.deepEqual(result?.client,{id:provider,status:'login'})
+      assert.equal((inventory as AgentInventoryState).clients.find(row=>row.id===provider)?.status,'login')
+    })
     const {operationId}=await call('providers.login',{provider})
     await t.waitFor(async()=>{
       const result=await call('providers.loginRead',{operationId,after:0})

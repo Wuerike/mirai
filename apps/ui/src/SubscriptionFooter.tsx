@@ -30,8 +30,8 @@ function details(row:SubscriptionUsage){
     </>}
   </section>
 }
-type Accounts=Partial<Record<ProviderName,SubscriptionUsage|null>>
-type UsageView={key:string;accounts:Accounts;busy:boolean;error:boolean}
+type Accounts=Partial<Record<ProviderName,SubscriptionUsage|null|'unavailable'>>
+type UsageView={key:string;accounts:Accounts;busy:boolean}
 
 export const SubscriptionFooter=memo(function SubscriptionFooter({target,inventory,checking}:{target?:Target;inventory?:AgentInventoryState;checking:boolean}){
   useLocale()
@@ -61,7 +61,8 @@ export const SubscriptionFooter=memo(function SubscriptionFooter({target,invento
     const ready=clients.filter(client=>client.status==='ready')
     if(!ready.length)return
     const target={environmentId,...workspaceId&&{workspaceId}}
-    setView(old=>({key,accounts:old?.key===key?old.accounts:{},busy:true,error:false}))
+    // The service verifies the active account before it can return usage from a previous reading.
+    setView({key,accounts:{},busy:true})
     void Promise.all(ready.map(async ({id:provider})=>{
       try{
         const result=await window.mirai!.command(command('usage.read',target,{provider}))
@@ -69,11 +70,9 @@ export const SubscriptionFooter=memo(function SubscriptionFooter({target,invento
           ...old,accounts:{...old.accounts,[provider]:result.subscription as SubscriptionUsage|null},
         }:old)
       }catch{
-        if(id===generation.current)setView(old=>{
-          if(old?.key!==key)return old
-          const previous=old.accounts[provider]
-          return {...old,error:true,accounts:{...old.accounts,[provider]:previous?.summary?{...previous,status:'stale'}:null}}
-        })
+        if(id===generation.current)setView(old=>old?.key===key?{
+          ...old,accounts:{...old.accounts,[provider]:'unavailable'},
+        }:old)
       }
     })).finally(()=>{
       if(id===generation.current)setView(old=>old?.key===key?{...old,busy:false}:old)
@@ -82,10 +81,18 @@ export const SubscriptionFooter=memo(function SubscriptionFooter({target,invento
   // biome-ignore lint/correctness/useExhaustiveDependencies: the open panel is scoped to the current activity.
   useEffect(()=>{setOpen(false)},[scope])
   useEffect(()=>{refresh();return ()=>{generation.current++}},[refresh])
-  const rows=Object.values(current?.accounts??{}).filter((v):v is SubscriptionUsage=>!!v)
+  const rows=Object.values(current?.accounts??{}).filter((v):v is SubscriptionUsage=>!!v&&v!=='unavailable')
+  const unconfirmed=clients.flatMap(client=>{
+    if(client.status!=='ready')return []
+    const account=current?.accounts[client.id]
+    if(account&&account!=='unavailable')return []
+    const status=account==='unavailable'?'usageUnavailable':account===null?'noSubscriptionsIdentified':'checkingSubscriptions'
+    return [{id:client.id,status:t(status)}]
+  })
   const urgency=(r:SubscriptionUsage)=>r.summary&&'percent' in r.summary?r.summary.percent:-1
   rows.sort((a,b)=>urgency(b)-urgency(a)||providers.indexOf(a.provider)-providers.indexOf(b.provider))
-  const empty=busy?t('checkingSubscriptions'):current?.error?t('usageUnavailable'):t('noSubscriptionsIdentified')
+  const empty=busy?t('checkingSubscriptions'):unconfirmed.some(client=>current?.accounts[client.id]==='unavailable')?
+    t('usageUnavailable'):t('noSubscriptionsIdentified')
   const descriptions=rows.map(row=>{
     const parts=[providerNames[row.provider]+' '+metric(row.summary)]
     if(row.summary)parts.push(row.status==='stale'?t('outOfDate'):t('current'))
@@ -93,6 +100,7 @@ export const SubscriptionFooter=memo(function SubscriptionFooter({target,invento
     return parts.join(' · ')
   })
   descriptions.push(...login.map(client=>`${providerNames[client.id]} · ${t('agentSetupLoginPending')}`))
+  descriptions.push(...unconfirmed.map(client=>`${providerNames[client.id]} · ${client.status}`))
   function close(){setOpen(false);trigger.current?.focus()}
   return <footer className="subscription-footer" aria-busy={!!environmentId && busy}>
     {environmentId&&<button ref={trigger} type="button" aria-label={open?t('closeSubscriptionUsage'):t('openSubscriptionUsage')} aria-description={descriptions.join('. ')||empty} aria-haspopup="dialog" aria-expanded={open} aria-controls={open?"subscription-usage":undefined} onClick={()=>setOpen(!open)}>
@@ -114,7 +122,10 @@ export const SubscriptionFooter=memo(function SubscriptionFooter({target,invento
       {login.map(client=><section key={client.id} data-provider={client.id} aria-label={providerNames[client.id]}>
         <h3>{providerNames[client.id]}</h3><p>{t('agentSetupLoginPending')}</p>
       </section>)}
-      {!rows.length&&!login.length&&<p>{empty}</p>}
+      {unconfirmed.map(({id,status})=><section key={id} data-agent-client={id} aria-label={providerNames[id]}>
+        <h3>{providerNames[id]}</h3><p>{status}</p>
+      </section>)}
+      {!clients.length&&<p>{empty}</p>}
       <div className="dialog-actions"><button type="button" aria-label={t('refreshSubscriptions')} onClick={()=>{if(!busy)refresh()}} aria-disabled={busy}>
         <Icon name="refresh"/>{busy?t('refreshing'):t('refresh')}
       </button></div>

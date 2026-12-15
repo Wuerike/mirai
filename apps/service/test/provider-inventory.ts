@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
+import {mkdtemp,readFile,rm} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import test from 'node:test'
-import {ApplicationError} from '@mirai/contracts'
+import {ApplicationError,type ProviderName} from '@mirai/contracts'
 import {AgentInventory, inspectAgent} from '../src/providers/inventory'
 import {resolveAgentProgram} from '../src/providers/program'
 
@@ -53,10 +55,13 @@ test('PACK-060 Falha permite nova tentativa sem vazar ambiente',async()=>{
   assert.equal(inventory.read(here.id)?.clients.find(c=>c.id==='claude')?.status,'ready')
 })
 
-test('PACK-061 Cliente sem login sinaliza autenticação',async()=>{
-  const base={binary:process.execPath,command:process.execPath,cwd:here.cwd,processCwd:here.cwd,env:{},fromWindows:false}
+test('PACK-061 Cliente sem login sinaliza autenticação',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'mirai-inventory-protocol-')),trace=join(dir,'protocol.jsonl')
+  t.after(()=>rm(dir,{recursive:true,force:true}))
+  const base={binary:process.execPath,command:process.execPath,cwd:here.cwd,processCwd:here.cwd,
+    env:{MIRAI_TEST_INVENTORY_TRACE:trace},fromWindows:false}
   const script=join(here.cwd,'apps/service/test/fixtures/inventory-cli.cjs')
-  const probe=(behavior:string)=>inspectAgent('claude',here,async()=>({...base,prefix:[script,'claude',behavior]}))
+  const probe=(behavior:string,id:ProviderName='claude')=>inspectAgent(id,here,async()=>({...base,prefix:[script,id,behavior]}))
   assert.equal((await probe('signed-out')).status,'login')
   assert.equal((await probe('signed-in')).status,'ready')
   assert.equal((await probe('old')).status,'incompatible')
@@ -65,4 +70,20 @@ test('PACK-061 Cliente sem login sinaliza autenticação',async()=>{
   assert.equal((await missing).status,'missing')
   const failed=inspectAgent('claude',here,async()=>{throw new ApplicationError({code:'invalidAccess',args:[]})})
   assert.equal((await failed).status,'failed')
+  for(const [id,version] of [['codex','0.98.0'],['copilot','1.0.126']] as const){
+    assert.deepEqual(await probe('signed-out',id),{id,status:'login',version})
+    assert.deepEqual(await probe('signed-in',id),{id,status:'ready',version})
+  }
+  assert.deepEqual(await probe('signed-out','opencode'),{id:'opencode',status:'ready',version:'1.19.6'})
+  assert.deepEqual(await probe('old','opencode'),{id:'opencode',status:'incompatible',version:'1.19.6'})
+  const frames=(await readFile(trace,'utf8')).trim().split('\n').map(line=>JSON.parse(line))
+  const signedOut=(id:ProviderName)=>frames.filter(frame=>frame.provider===id&&frame.behavior==='signed-out')
+  for(const [id,expected] of [
+    ['claude',['--version','auth status --json']],
+    ['codex',['--version','app-server','initialize','initialized','account/read']],
+    ['copilot',['--version','--acp --stdio --no-auto-update --disable-builtin-mcps','initialize',
+      '--headless --stdio --no-auto-update --disable-client-telemetry','ping','auth.getStatus']],
+    ['opencode',['--version','acp --pure','initialize']],
+  ] as const)assert.deepEqual(signedOut(id).map(frame=>frame.method??frame.args.join(' ')),expected)
+  assert.deepEqual(signedOut('codex').find(frame=>frame.method==='account/read')?.params,{refreshToken:false})
 })

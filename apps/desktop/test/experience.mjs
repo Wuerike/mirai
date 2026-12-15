@@ -829,14 +829,119 @@ async function usageRequests(page){
 
 async function expectUsageAgents(page,providers){
   await waitFor(page,providers=>document.querySelector('.subscription-detail')&&
-    JSON.stringify([...document.querySelectorAll('.subscription-detail [data-provider]')].map(row=>row.dataset.provider).sort())===JSON.stringify(providers),
+    JSON.stringify([...document.querySelectorAll('.subscription-detail section')].map(row=>row.dataset.provider??row.dataset.agentClient).sort())===JSON.stringify(providers),
   providers.slice().sort())
 }
+
+const usageClientState=(page,provider,label,status)=>page.eval((provider,label,status)=>{
+  const footer=document.querySelector('.subscription-footer')
+  const client=footer.querySelector('[data-agent-client="'+provider+'"]')
+  return client?.querySelector('h3')?.textContent===label && client.querySelector('p')?.textContent===status &&
+    !client.querySelector('dl, time') && !footer.querySelector('[data-provider="'+provider+'"]')
+},provider,label,status)
 
 async function showComposer(page){
   await clickAgentControl(page,'.activity-rail button[aria-label="Atividades"]')
   await waitFor(page,()=>document.querySelector('.composer-field textarea'))
 }
+
+test('PACK-059 Verificação pendente é distinta de ausência',async t=>{
+  const page=await desktop(t,'setup')
+  await continueWithoutAgent(page)
+  await openAgentSettings(page)
+  await clickAgentControl(page,manageAgents)
+  await waitAgentText(page,'Nenhum cliente de agente encontrado')
+  const pause=join(page.dir,'agent-detect-pause')
+  await writeFile(pause,'pause')
+  try{
+    await clickAgentButton(page,'Detectar novamente')
+    await waitAgentText(page,'Verificando clientes de agentes…')
+    await t.waitFor(async()=>{
+      const {inventory}=await packCommand(page,'providers.status',page.scope)
+      assert.equal(inventory.status,'checking')
+      assert.deepEqual(inventory.clients,[])
+    })
+    assert.ok(await page.eval(dialog=>{
+      const form=document.querySelector(dialog)
+      return !form.textContent.includes('Nenhum cliente de agente encontrado')&&
+        [...form.querySelectorAll('[data-install-agent]')].every(button=>button.disabled)
+    },agentDialog))
+  }finally{await removeFile(pause,{force:true})}
+  await waitAgentText(page,'Nenhum cliente de agente encontrado')
+  const {inventory}=await packCommand(page,'providers.status',page.scope)
+  assert.equal(inventory.status,'checked')
+  assert.deepEqual(inventory.clients.map(client=>client.status),Array(4).fill('missing'))
+  await clickAgentButton(page,'Continuar sem agente')
+  assert.deepEqual(await agentOptions(page,defaultAgent),[])
+  assert.deepEqual(await agentAttempts(page),[])
+})
+
+test('PACK-060 Falha permite nova tentativa sem vazar ambiente',async t=>{
+  const page=await desktop(t,'setup',{secondaryAgents:'setup'})
+  await page.resize([1280,840])
+  await continueWithoutAgent(page)
+  await openFixtureActivity(page,'Desktop test')
+  await writeFile(join(page.dir,'agent-present-claude'),'externo')
+  await openAgentSettings(page)
+  await rescanAgents(page,manageAgents,'Claude Code disponível','Concluir')
+  assert.deepEqual(await agentOptions(page,defaultAgent),[['claude','Claude Code']])
+  await showComposer(page)
+  await waitComposerAgents(page,['claude'])
+  const failed=join(page.secondary.dir,'agent-status-codex')
+  await writeFile(failed,'failed')
+  await openFixtureActivity(page,'Outro ambiente')
+  await waitAgentText(page,'Não foi possível verificar todos os clientes. Você pode detectar novamente.')
+  assert.equal(await page.eval(dialog=>[...document.querySelectorAll(dialog+' li')].find(row=>
+    row.querySelector('strong')?.textContent==='Codex')?.querySelector('p')?.textContent,agentDialog),'Falha na verificação')
+  await waitComposerAgents(page,[])
+  const {inventory}=await packCommand(page,'providers.status',page.secondary.scope)
+  assert.equal(inventory.environmentId,'secondary')
+  assert.equal(inventory.status,'failed')
+  assert.equal(inventory.clients.find(client=>client.id==='claude')?.status,'missing')
+  await removeFile(failed)
+  await writeFile(join(page.secondary.dir,'agent-present-codex'),'externo')
+  await clickAgentButton(page,'Detectar novamente')
+  await waitAgentText(page,'Codex disponível')
+  await clickAgentButton(page,'Concluir')
+  await waitComposerAgents(page,['codex'])
+  await openUsage(page)
+  await expectUsageAgents(page,['codex'])
+  await page.key('Escape')
+  await openAgentSettings(page)
+  assert.deepEqual(await agentOptions(page,defaultAgent),[['codex','Codex']])
+  await showComposer(page)
+  await openFixtureActivity(page,'Desktop test')
+  await waitComposerAgents(page,['claude'])
+  assert.deepEqual(await agentAttempts(page),[])
+  assert.deepEqual(await agentAttempts(page.secondary),[])
+})
+
+test('PACK-061 Cliente sem login sinaliza autenticação',async t=>{
+  const page=await desktop(t,'setup-protocols')
+  await openAgentSettings(page)
+  const ready=['opencode','OpenCode']
+  const signedOut=[['claude','Claude Code'],['codex','Codex'],['copilot','GitHub Copilot']]
+  const options=[...signedOut.slice(0,2).map(([id,name])=>[id,name+' · Autenticação pendente']),ready,
+    ['copilot','GitHub Copilot · Autenticação pendente']]
+  await waitFor(page,(selector,expected)=>JSON.stringify([...document.querySelector(selector).options].map(option=>option.value).filter(Boolean))===
+    JSON.stringify(expected),defaultAgent,options.map(([id])=>id))
+  assert.deepEqual(await agentOptions(page,defaultAgent),options)
+  await clickAgentControl(page,manageAgents)
+  await waitAgentText(page,'OpenCode disponível')
+  for(const [_id,name] of signedOut)assert.ok(await page.eval((dialog,label)=>
+    [...document.querySelectorAll(dialog+' button')].some(button=>button.textContent===label&&!button.disabled),agentDialog,'Entrar em '+name))
+  await clickAgentButton(page,'Concluir')
+  await showComposer(page)
+  await waitComposerAgents(page,options.map(([id])=>id))
+  assert.deepEqual(await agentOptions(page,composerAgent),options)
+  await openUsage(page)
+  await expectUsageAgents(page,['claude','codex','copilot','opencode'])
+  for(const [id,name] of signedOut)assert.deepEqual(await page.eval(s=>{
+    const row=document.querySelector(s)
+    return [row.querySelector('h3')?.textContent,row.querySelector('p')?.textContent,!!row.querySelector('dl, time')]
+  },row(id)),[name,'Autenticação pendente',false])
+  assert.ok(await usageClientState(page,'opencode','OpenCode','Nenhuma assinatura identificada'))
+})
 
 test('PACK-057 Três seletores refletem somente os detectados',async t=>{
   const page=await usagePage(t,'usage-inventory')
@@ -877,7 +982,8 @@ test('PACK-062 Adicionar e remover atualiza os três menus',async t=>{
     await waitComposerAgents(page,['codex'])
     await openUsage(page)
     await t.waitFor(async()=>assert.ok((await usageRequests(page)).some(entry=>entry.provider==='codex'&&entry.state==='requested')))
-    await expectUsageAgents(page,[])
+    await expectUsageAgents(page,['codex'])
+    assert.ok(await usageClientState(page,'codex','Codex','Consultando assinaturas…'))
     await page.key('Escape')
     await waitFor(page,()=>!document.querySelector('.subscription-detail'))
     await openAgentSettings(page)
@@ -892,7 +998,7 @@ test('PACK-062 Adicionar e remover atualiza os três menus',async t=>{
     await page.eval(()=>{
       const footer=document.querySelector('.subscription-footer')
       const watch=new MutationObserver(()=>{
-        if(footer.querySelector('[data-provider=codex]'))footer.dataset.staleAgent='codex'
+        if(footer.querySelector('[data-provider=codex],[data-agent-client=codex]'))footer.dataset.staleAgent='codex'
       })
       watch.observe(footer,{childList:true,subtree:true})
     })
@@ -901,6 +1007,15 @@ test('PACK-062 Adicionar e remover atualiza os três menus',async t=>{
     await clickAgentControl(page,'.subscription-detail [aria-label="Atualizar assinaturas"]')
     await waitFor(page,()=>document.querySelector('footer')?.getAttribute('aria-busy')==='false')
     await expectUsageAgents(page,['copilot'])
+    assert.match(await page.eval(s=>document.querySelector(s).textContent,row('copilot')),/fixture.*0 créditos/)
+    const error=join(page.dir,'usage-error-copilot')
+    await writeFile(error,'offline')
+    await clickAgentControl(page,'.subscription-detail [aria-label="Atualizar assinaturas"]')
+    await waitFor(page,()=>document.querySelector('.subscription-detail [data-agent-client=copilot] p')?.textContent==='Uso indisponível')
+    assert.ok(await usageClientState(page,'copilot','GitHub Copilot','Uso indisponível'))
+    await removeFile(error)
+    await usageState(page,'none')
+    assert.ok(await usageClientState(page,'copilot','GitHub Copilot','Nenhuma assinatura identificada'))
     assert.equal(await page.eval(()=>document.querySelector('.subscription-footer').dataset.staleAgent),undefined)
     assert.deepEqual([...new Set((await usageRequests(page)).map(entry=>entry.provider))].sort(),['codex','copilot'])
     assert.deepEqual(await agentAttempts(page),[{id:'codex',environment:'test'}])
@@ -924,6 +1039,25 @@ test('PACK-070 Progresso impede uma segunda instalação',async t=>{
   assert.deepEqual(await agentAttempts(page),[{id:'codex',environment:'test'}])
 })
 
+test('PACK-072 Login oficial dispensa digitação de comandos',async t=>{
+  const page=await desktop(t,'setup')
+  const trace=join(page.dir,'agent-login.log')
+  await writeFile(join(page.dir,'agent-install-login'),'pendente')
+  await clickAgentButton(page,'Instalar Codex')
+  await clickAgentButton(page,'Confirmar instalação')
+  await waitAgentText(page,'Autenticação pendente')
+  assert.deepEqual(await agentAttempts(page),[{id:'codex',environment:'test'}])
+  await assert.rejects(readFile(trace),{code:'ENOENT'})
+  await clickAgentButton(page,'Entrar em Codex')
+  await waitFor(page,()=>document.querySelector('.agent-setup-terminal .xterm'))
+  await waitAgentText(page,'Autenticação concluída.')
+  assert.equal(await readFile(trace,'utf8'),'codex login\n')
+  await clickAgentButton(page,'Fechar')
+  await waitAgentText(page,'Codex disponível')
+  await clickAgentButton(page,'Concluir')
+  await waitComposerAgents(page,['codex'])
+})
+
 test('PACK-073 Falha traduzida permite tentar de novo ou continuar',async t=>{
   const runs=[
     ['pt-BR','Instalar Codex','Confirmar instalação','O cliente instalado não conseguiu iniciar neste ambiente.',
@@ -945,6 +1079,36 @@ test('PACK-073 Falha traduzida permite tentar de novo ou continuar',async t=>{
     await clickAgentButton(page,confirm)
     await waitAgentText(page,complete)
     assert.deepEqual(await agentAttempts(page),[{id:'codex',environment:'test'},{id:'codex',environment:'test'}])
+  }
+  for(const [locale,install,confirm,installing,cancel,cancelled,retry,integrity,proceed] of [
+    ['pt-BR','Instalar Codex','Confirmar instalação','Instalando Codex…','Cancelar instalação',
+      'A instalação foi interrompida.','Tentar instalar Codex novamente',
+      'O cliente baixado falhou na verificação de integridade.','Continuar sem agente'],
+    ['en','Install Codex','Confirm installation','Installing Codex…','Cancel installation',
+      'The installation was interrupted.','Retry installing Codex',
+      'The downloaded client failed its integrity check.','Continue without an agent'],
+  ]){
+    const page=await desktop(t,'setup',{locale})
+    const pause=join(page.dir,'agent-install-pause')
+    await writeFile(pause,'pause')
+    await clickAgentButton(page,install)
+    await clickAgentButton(page,confirm)
+    try{
+      await waitAgentText(page,installing)
+      await t.waitFor(async()=>assert.deepEqual(await agentAttempts(page),[{id:'codex',environment:'test'}]))
+      await clickAgentButton(page,cancel)
+      await waitAgentText(page,cancelled)
+    }finally{await removeFile(pause,{force:true})}
+    await writeFile(join(page.dir,'agent-install-fail'),'integrity')
+    await clickAgentButton(page,retry)
+    await clickAgentButton(page,confirm)
+    await waitAgentText(page,integrity)
+    assert.ok(await page.eval((dialog,label)=>[...document.querySelectorAll(dialog+' button')].some(button=>
+      button.textContent===label&&!button.disabled),agentDialog,retry))
+    await clickAgentButton(page,proceed)
+    await waitFor(page,dialog=>!document.querySelector(dialog)&&document.querySelector('.composer-field textarea'),agentDialog)
+    assert.deepEqual(await agentAttempts(page),[{id:'codex',environment:'test'},{id:'codex',environment:'test'}])
+    await waitComposerAgents(page,[])
   }
 })
 
@@ -3235,6 +3399,9 @@ test('USAGE-05 executável isolado não aparece como assinatura',async t=>{
   await usageState(page,'none')
   assert.ok(await page.eval(()=>document.querySelector('dialog').innerText.includes('Nenhuma assinatura identificada')))
   assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('dialog [data-provider], footer [data-provider]')].map(el=>el.textContent)),[])
+  await expectUsageAgents(page,['claude','codex','copilot','opencode'])
+  for(const [id,label] of [['claude','Claude Code'],['codex','Codex'],['copilot','GitHub Copilot'],['opencode','OpenCode']])
+    assert.ok(await usageClientState(page,id,label,'Nenhuma assinatura identificada'))
 })
 
 test('REV CHAT-06 sugestão junto ao nome preserva o foco e o rascunho', async t=>{
