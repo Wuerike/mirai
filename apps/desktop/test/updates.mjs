@@ -305,6 +305,47 @@ test('consulta distingue versão atual, metadados indisponíveis e erro de rede'
   assert.equal((await check({ ...options, transport:async () => { throw Error('offline') } })).state, 'error')
 })
 
+test('ETag de uma versão atual sobrevive à reabertura e é revalidado após trocar a versão instalada', async t => {
+  const options = github()
+  const profile = await temporaryDirectory(t)
+  const current = { ...options, installed:{ ...installed, version:'0.10.0' } }
+  const first = await check(current)
+  assert.equal(first.state,'current')
+  const cache = updateCache(profile)
+  cache.saveCheck(first.cache)
+  const previous = updateCache(profile).check
+  assert.equal(previous.etag,etag)
+  const again = await check({ ...current, previous, transport:async (url,init) => {
+    assert.equal(url,latest)
+    assert.equal(init.headers.get('if-none-match'),etag)
+    return new Response(null,{ status:304 })
+  } })
+  assert.equal(again.state,'current')
+  options.requests.length = 0
+  assert.equal((await check({ ...options, previous:again.cache })).state,'available')
+  assert.equal(options.requests[0].init.headers.get('if-none-match'),null)
+  assert.deepEqual(options.requests.map(request => request.url),metadata)
+})
+
+test('a verificação registra a causa e exibe mensagens distintas para certificado, rede, limite e resposta', async t => {
+  const warnings = t.mock.method(console,'warn',() => {})
+  const fail = code => async () => { throw new TypeError('fetch failed', { cause:{ code } }) }
+  for (const [failure,transport,text] of [
+    ['certificate',fail('SELF_SIGNED_CERT_IN_CHAIN'),/certificado/],
+    ['network',fail('ECONNRESET'),/conexão/],
+    ['rate-limit',async () => new Response(null,{ status:429 }),/GitHub/],
+    ['response',async () => new Response('not JSON'),/resposta inválida/],
+  ]) {
+    const app = await controlled(t,{ transport })
+    await app.act('check')
+    const state = app.snapshot()
+    assert.equal(state.checkState,'error')
+    assert.equal(state.checkFailure,failure)
+    assert.match(updateCheckError(state,'pt-BR'),text)
+  }
+  assert.deepEqual(warnings.mock.calls[0].arguments,['Update check failed','certificate','SELF_SIGNED_CERT_IN_CHAIN'])
+})
+
 test('a consulta inteira expira em 15 segundos incluindo a leitura de ativos', async () => {
   const options = github()
   const clock = fakeClock()
@@ -2208,7 +2249,7 @@ test('sem chave de desenvolvimento a ponte não cria ofertas nem registra assina
   stop()
 })
 
-import { updateView } from '../../ui/src/updates/model.ts'
+import { updateCheckError, updateView } from '../../ui/src/updates/model.ts'
 
 const updateState = {
   installed:'0.2.0',offer:{version:'0.3.0',size:422000000,platform:'win32',arch:'x64'},

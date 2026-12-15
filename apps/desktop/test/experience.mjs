@@ -675,8 +675,10 @@ test('PACK-066 Execução indisponível preserva o texto',async t=>{
 
 const defaultAgent='.settings-detail select[aria-label="Agente padrão"]'
 const manageAgents='.settings-detail .agent-configuration button'
-const agentOptions=(page,selector)=>page.eval(selector=>[...document.querySelector(selector).options].filter(option=>option.value)
+const agentOptions=(page,selector)=>page.eval(selector=>[...document.querySelector(selector).options].filter(option=>!option.disabled)
   .map(option=>[option.value,option.textContent]),selector)
+const disabledAgentOptions=(page,selector)=>page.eval(selector=>[...document.querySelector(selector).options]
+  .filter(option=>option.value&&option.disabled).map(option=>[option.value,option.textContent]),selector)
 
 async function openAgentSettings(page){
   await waitFor(page,()=>document.querySelector('.rail-settings'))
@@ -698,7 +700,7 @@ test('PACK-067 Configuração oferece instalação em separado',async t=>{
   await continueWithoutAgent(page)
   await openAgentSettings(page)
   assert.deepEqual(await agentOptions(page,defaultAgent),[])
-  assert.equal(await page.eval(selector=>document.querySelector(selector).disabled,defaultAgent),true)
+  assert.equal(await page.eval(selector=>document.querySelector(selector).disabled,defaultAgent),false)
   await waitFor(page,selector=>document.querySelector(selector),manageAgents)
   await clickAgentControl(page,manageAgents)
   await waitAgentText(page,'Nenhum cliente de agente encontrado')
@@ -726,11 +728,11 @@ test('PACK Preferência de agente reaparece com o cliente e mantém login penden
   await removeFile(join(page.dir,'agent-present-codex'))
   await rescanAgents(page,manageAgents,'CodexAusente','Continuar sem agente')
   assert.deepEqual(await agentOptions(page,defaultAgent),[['opencode','OpenCode · Autenticação pendente']])
-  assert.equal(await page.eval(selector=>document.querySelector(selector).value,defaultAgent),'')
+  assert.equal(await page.eval(selector=>document.querySelector(selector).value,defaultAgent),'codex')
   await page.restart()
   await openAgentSettings(page)
   await waitFor(page,selector=>[...document.querySelector(selector).options].some(option=>option.value==='opencode'),defaultAgent)
-  assert.equal(await page.eval(selector=>document.querySelector(selector).value,defaultAgent),'')
+  assert.equal(await page.eval(selector=>document.querySelector(selector).value,defaultAgent),'codex')
   await writeFile(join(page.dir,'agent-present-codex'),'externo')
   await rescanAgents(page,manageAgents,'Codex disponível','Concluir')
   assert.equal(await page.eval(selector=>document.querySelector(selector).value,defaultAgent),'codex')
@@ -741,7 +743,7 @@ const composerAgent='.chat-agent-switch select'
 async function waitComposerAgents(page,ids){
   await waitFor(page,(selector,ids)=>{
     const options=document.querySelector(selector)?.options
-    return options&&JSON.stringify([...options].map(option=>option.value).filter(Boolean))===JSON.stringify(ids)
+    return options&&JSON.stringify([...options].filter(option=>!option.disabled).map(option=>option.value))===JSON.stringify(ids)
   },composerAgent,ids)
 }
 
@@ -798,6 +800,10 @@ test('PACK Compositor vazio mantém a sessão e o rascunho no ambiente de origem
   await writeFile(join(source.dir,'agent-present-claude'),'externo')
   await packCommand(page,'providers.detect',source.scope)
   await waitComposerAgents(page,['claude'])
+  assert.equal(await page.eval(selector=>document.querySelector(selector).disabled,composerAgent),false)
+  assert.deepEqual(await disabledAgentOptions(page,composerAgent),[
+    ['codex','Codex · não instalado'],['opencode','OpenCode · não instalado'],['copilot','GitHub Copilot · não instalado'],
+  ])
   const {tabs:[{target}]}=await packCommand(page,'tabs.read',source.scope)
   const draft='Rascunho do ambiente de origem'
   await clickAgentControl(page,'.composer-field textarea')
@@ -814,7 +820,10 @@ test('PACK Compositor vazio mantém a sessão e o rascunho no ambiente de origem
   await waitComposerAgents(page,[])
   await waitFor(page,()=>document.querySelector('.chat-note')?.textContent==='Claude Code está indisponível neste ambiente.')
   await clickAgentControl(page,composerAgent)
-  assert.equal(await page.eval(selector=>document.querySelector(selector).disabled,composerAgent),true)
+  assert.deepEqual(await page.eval(selector=>{
+    const select=document.querySelector(selector)
+    return [select.disabled,select.value,select.selectedOptions[0]?.disabled]
+  },composerAgent),[false,'claude',true])
   assert.equal(await page.eval(()=>document.querySelector('.composer-field textarea').value),draft)
   assert.deepEqual((await packCommand(page,'tabs.read',source.scope)).tabs[0].target,target)
 })
@@ -923,7 +932,7 @@ test('PACK-061 Cliente sem login sinaliza autenticação',async t=>{
   const signedOut=[['claude','Claude Code'],['codex','Codex'],['copilot','GitHub Copilot']]
   const options=[...signedOut.slice(0,2).map(([id,name])=>[id,name+' · Autenticação pendente']),ready,
     ['copilot','GitHub Copilot · Autenticação pendente']]
-  await waitFor(page,(selector,expected)=>JSON.stringify([...document.querySelector(selector).options].map(option=>option.value).filter(Boolean))===
+  await waitFor(page,(selector,expected)=>JSON.stringify([...document.querySelector(selector).options].filter(option=>!option.disabled).map(option=>option.value))===
     JSON.stringify(expected),defaultAgent,options.map(([id])=>id))
   assert.deepEqual(await agentOptions(page,defaultAgent),options)
   await clickAgentControl(page,manageAgents)
@@ -943,7 +952,7 @@ test('PACK-061 Cliente sem login sinaliza autenticação',async t=>{
   assert.ok(await usageClientState(page,'opencode','OpenCode','Nenhuma assinatura identificada'))
 })
 
-test('PACK-057 Três seletores refletem somente os detectados',async t=>{
+test('PACK-057 Os seletores mostram agentes indisponíveis e o rodapé consulta os detectados',async t=>{
   const page=await usagePage(t,'usage-inventory')
   await continueWithoutAgent(page)
   await openAgentSettings(page)
@@ -953,10 +962,13 @@ test('PACK-057 Três seletores refletem somente os detectados',async t=>{
   await writeFile(join(page.dir,'agent-status-codex'),'incompatible')
   await rescanAgents(page,manageAgents,'Claude Code disponível','Concluir')
   const options=[['claude','Claude Code'],['opencode','OpenCode · Autenticação pendente']]
+  const disabled=[['codex','Codex · versão incompatível'],['copilot','GitHub Copilot · falha ao verificar']]
   assert.deepEqual(await agentOptions(page,defaultAgent),options)
+  assert.deepEqual(await disabledAgentOptions(page,defaultAgent),disabled)
   await showComposer(page)
   await waitComposerAgents(page,['claude','opencode'])
   assert.deepEqual(await agentOptions(page,composerAgent),options)
+  assert.deepEqual(await disabledAgentOptions(page,composerAgent),disabled)
   await openUsage(page)
   await expectUsageAgents(page,['claude','opencode'])
   assert.match(await page.eval(()=>document.querySelector('.subscription-detail [data-provider=opencode]').textContent),/Autenticação pendente/)
@@ -3071,16 +3083,14 @@ test('AGENT-01 seleção inicial exibe o padrão e permite trocar antes do prime
   assert.equal(await page.eval(()=>document.querySelector('[aria-label="Agente da conversa"]').value),'claude')
   for(const name of ['codex','opencode','copilot','claude']){
     if(name!=='codex')await newTab(page,'Nova sessão')
-    await waitFor(page,()=>document.querySelector('[aria-label="Agente da conversa"]'))
-    await page.eval(name=>{const el=document.querySelector('[aria-label="Agente da conversa"]');el.value=name;el.dispatchEvent(new Event('change',{bubbles:true}))},name)
-    await waitFor(page,name=>document.querySelector('[aria-label="Agente da conversa"]')?.value===name,name)
+    await chooseInitialAgent(page,name)
     await message(page,'AUTOR '+name)
     await waitFor(page,name=>document.querySelector('.assistant-author')?.dataset.provider===name,name)
     assert.ok(await page.eval(name=>document.querySelector('.conversation-body').textContent.includes('Resposta de '+name),name))
   }
   await page.eval(()=>document.querySelector('button[aria-label="Configurações"]').click())
-  await waitFor(page,()=>[...document.querySelectorAll('label')].some(el=>el.textContent.startsWith('Agente padrão')))
-  await page.eval(()=>{const el=[...document.querySelectorAll('label')].find(el=>el.textContent.startsWith('Agente padrão')).querySelector('select');el.value='opencode';el.dispatchEvent(new Event('change',{bubbles:true}))})
+  await waitFor(page,selector=>document.querySelector(selector+' option[value=opencode]:enabled'),defaultAgent)
+  await page.eval(selector=>{const el=document.querySelector(selector);el.value='opencode';el.dispatchEvent(new Event('change',{bubbles:true}))},defaultAgent)
   await page.reload()
   await waitFor(page,()=>document.querySelector('button[aria-label^="Atividades"]'))
   await page.eval(()=>document.querySelector('button[aria-label^="Atividades"]').click())
@@ -3092,9 +3102,7 @@ test('AGENT-01 seleção inicial exibe o padrão e permite trocar antes do prime
 test('AGENT-03 indisponibilidade e falta de login preservam o prompt',async t=>{
   const page=await desktop(t,'offline')
   async function unavailable(provider,expected,text){
-    await waitFor(page,()=>document.querySelector('[aria-label="Agente da conversa"]'))
-    await page.eval(provider=>{const el=document.querySelector('[aria-label="Agente da conversa"]');el.value=provider;el.dispatchEvent(new Event('change',{bubbles:true}))},provider)
-    await waitFor(page,provider=>document.querySelector('[aria-label="Agente da conversa"]')?.value===provider,provider)
+    await chooseInitialAgent(page,provider)
     await message(page,text)
     await waitFor(page,expected=>document.querySelector('.conversation-body').textContent.includes(expected),expected)
     assert.ok(await page.eval(text=>document.querySelector('.conversation-body').textContent.includes(text)||document.querySelector('.composer-field textarea').value===text,text))
@@ -3114,7 +3122,10 @@ async function handoffPage(t){
   return page
 }
 async function startPreview(page,name){
-  await waitFor(page,sel=>document.querySelector(sel)&&!document.querySelector(sel).disabled,providerSelect)
+  await waitFor(page,(sel,name)=>{
+    const select=document.querySelector(sel)
+    return select&&!select.disabled&&[...select.options].some(option=>option.value===name&&!option.disabled)
+  },providerSelect,name)
   await page.eval((sel,name)=>{const el=document.querySelector(sel);el.value=name;el.dispatchEvent(new Event('change',{bubbles:true}))},providerSelect,name)
 }
 async function preview(page,name){
@@ -3142,7 +3153,7 @@ async function transport(page){
 async function chooseInitialAgent(page, name) {
   await waitFor(page,name=>{
     const select=document.querySelector('[aria-label="Agente da conversa"]')
-    return select&&!select.disabled&&[...select.options].some(option=>option.value===name)
+    return select&&!select.disabled&&[...select.options].some(option=>option.value===name&&!option.disabled)
   },name)
   await page.eval(name => {
     const select = document.querySelector('[aria-label="Agente da conversa"]')
@@ -3783,6 +3794,14 @@ test('USAGE-02 detalhe reproduz janelas renovações e saldos da conta',async t=
   assert.ok(await page.eval(s=>document.querySelector(s).innerText.includes(new Intl.NumberFormat('pt-BR',{maximumSignificantDigits:15}).format(0.00000001)+' créditos'),row('copilot')))
   await page.key('Escape')
   await waitFor(page,s=>!document.querySelector('dialog') && document.activeElement===document.querySelector(s),meter)
+})
+test('Claude Enterprise exibe Extra no rodapé e o saldo no detalhe',async t=>{
+  const page=await usagePage(t)
+  await openUsage(page)
+  await usageState(page,'enterprise')
+  assert.match(await page.eval(s=>document.querySelector(s).textContent,chip('claude')),/Extra 66%/)
+  assert.deepEqual(await page.eval(s=>[...document.querySelectorAll(s+' dd')].map(item=>item.textContent),row('claude')),
+    ['65,71%','171,45 USD'])
 })
 test('USAGE-03 atualização usa a mesma conta e sinaliza leitura vencida na falha',async t=>{
   const page=await usagePage(t)

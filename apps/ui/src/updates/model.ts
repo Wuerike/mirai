@@ -16,6 +16,14 @@ const resultKeys = {
   unavailable:'updateUnavailable', 'restart-required':'updateRestartRequired', timeout:'updateLaunchTimeout',
 } as const
 
+const checkFailureKeys = { certificate:'updateCheckCertificate', 'rate-limit':'updateCheckRateLimit',
+  network:'updateCheckError', response:'updateCheckResponse' } as const
+
+export function updateCheckError({checkFailure,retryAt}:UpdateSnapshot, language:Locale) {
+  if (retryAt && retryAt>Date.now()) return translate(language,'updateRateLimit',new Date(retryAt).toLocaleString(language))
+  return translate(language,checkFailureKeys[checkFailure ?? 'network'])
+}
+
 export function updateView(state:UpdateSnapshot, language:Locale):View {
   const t = (key:TextKey,...args:unknown[]) => translate(language,key,...args)
   const { offer, actions, downloadState, attempt, blockers, prepareError } = state

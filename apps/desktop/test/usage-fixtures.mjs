@@ -17,6 +17,9 @@ export function usageFixtures(dir,mode){
       accountInfo:async()=>state()==='none'?{}:{subscriptionType:'pro',email:state()==='mismatch'?undefined:'fixture@example.invalid'},
       usage:async()=>{
         if(state()==='failed')throw Error('offline')
+        if(state()==='enterprise')return {rate_limits_available:true,rate_limits:{
+          extra_usage:{is_enabled:true,monthly_limit:50000,used_credits:32855,utilization:65.71},
+        }}
         return {rate_limits_available:true,rate_limits:{five_hour:{utilization:19,resets_at:'2031-03-01T12:00:00Z'},
           seven_day:{utilization:state()==='new'?92:state()==='threshold-79'?79:state()==='threshold-80'?80:87,resets_at:'2031-03-07T12:00:00Z'}}}
       },close(){},

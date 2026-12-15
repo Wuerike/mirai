@@ -1,7 +1,8 @@
 import type { KeyObject } from 'node:crypto'
+import { isRecord, type UpdateCheckFailure } from '@mirai/contracts'
 import { installerFiles } from '../../packaging/targets.ts'
 import { type Installation, type Offer, type PublishedRelease, readOffer, type SignedRelease } from './manifest.ts'
-import { releaseStatus, stableVersion } from './release.ts'
+import { type Release, releaseStatus, stableVersion } from './release.ts'
 
 const latest = 'https://api.github.com/repos/Wuerike/mirai/releases/latest'
 const assets = 'https://github.com/Wuerike/mirai/releases/download/'
@@ -17,10 +18,11 @@ export const systemClock = {
   },
 }
 
-export type CheckCache = { retryAt?:number; etag?:string; signed?:SignedRelease }
+export type CheckCache = { retryAt?:number; etag?:string; signed?:SignedRelease; current?:Release }
 export type CheckResult = { cache:CheckCache } & (
   { state:'available'; offer:Offer; signed:SignedRelease } |
-  { state:'current'|'unavailable'|'error' }
+  { state:'current'|'unavailable' } |
+  { state:'error'; failure?:UpdateCheckFailure }
 )
 export type UpdateSource = {
   manualInstall?:boolean
@@ -29,6 +31,14 @@ export type UpdateSource = {
   transport?:typeof fetch
   clock?:typeof systemClock
 }
+
+const certificateErrors = new Set([
+  'SELF_SIGNED_CERT_IN_CHAIN', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'UNABLE_TO_GET_ISSUER_CERT',
+  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'CERT_UNTRUSTED',
+  'CERT_HAS_EXPIRED', 'CERT_NOT_YET_VALID', 'CERT_REVOKED', 'ERR_TLS_CERT_ALTNAME_INVALID',
+])
+
+class TransportError extends Error {}
 
 function request(url: string, signal: AbortSignal, transport: typeof fetch, api = false, etag?: string) {
   const headers = new Headers({
@@ -73,7 +83,7 @@ export function retryTime(response: Response, now: number) {
 async function limited(response: Response, max: number) {
   if (response.status !== 200 || !response.body || Number(response.headers.get('content-length')) > max) {
     await response.body?.cancel()
-    throw Error('Invalid metadata response')
+    throw new Error('Invalid metadata response', { cause:response.status })
   }
   let size = 0
   const chunks = []
@@ -87,14 +97,21 @@ async function limited(response: Response, max: number) {
 
 export async function check({ installed, publicKey, previous = {}, transport = fetch, clock = systemClock }:
     UpdateSource & { previous?:CheckCache }): Promise<CheckResult> {
-  if (previous.retryAt && previous.retryAt > clock.now()) return { state:'error', cache:previous }
+  if (previous.retryAt && previous.retryAt > clock.now()) return { state:'error', failure:'rate-limit', cache:previous }
   const controller = new AbortController()
   const cache: CheckCache = {}
-  const error: CheckResult = { state:'error', cache }
   const unavailable: CheckResult = { state:'unavailable', cache }
+  const send:typeof fetch = async (url,init) => {
+    try { return await transport(url,init) }
+    catch (cause) { throw new TransportError('Update request failed', { cause }) }
+  }
   let clear: () => void = () => {}
   const expired = new Promise<CheckResult>(resolve => {
-    clear = clock.after(() => { controller.abort(); resolve(error) }, 15_000)
+    clear = clock.after(() => {
+      console.warn('Update check failed', 'timeout')
+      resolve({ state:'error', failure:'network', cache })
+      controller.abort()
+    }, 15_000)
   })
 
   function rememberLimit(response: Response) {
@@ -105,20 +122,31 @@ export async function check({ installed, publicKey, previous = {}, transport = f
   async function query(): Promise<CheckResult> {
     const saved = previous.signed
     const cached = saved && readOffer(saved, publicKey, installed)
-    if (cached && previous.etag && /^(?:W\/)?"[\w.-]{1,128}"$/.test(previous.etag)) {
+    const current = !saved && previous.current && releaseStatus(previous.current, installed.version)==='current'
+      ? previous.current : undefined
+    if ((cached || current) && previous.etag && /^(?:W\/)?"[\w.-]{1,128}"$/.test(previous.etag)) {
       cache.etag = previous.etag
-      cache.signed = saved
+      if (cached) cache.signed = saved
+      if (current) cache.current = current
     }
-    const response = await request(latest, controller.signal, transport, true, cache.etag)
+    const response = await request(latest, controller.signal, send, true, cache.etag)
     rememberLimit(response)
     if (response.status === 304) {
-      return cache.etag && cached && saved ? { state:'available', offer:cached, signed:saved, cache } : error
+      if (cache.etag && cached && saved) return { state:'available', offer:cached, signed:saved, cache }
+      if (cache.current) return { state:'current', cache }
+      throw new Error('Unexpected conditional update response', { cause:304 })
     }
     const bytes = await limited(response, 1024 * 1024)
     const release: PublishedRelease = JSON.parse(bytes.toString('utf8'))
     delete cache.etag
     delete cache.signed
+    delete cache.current
     const state = releaseStatus(release, installed.version)
+    if (state === 'current') {
+      const { draft, prerelease, tag_name } = release
+      cache.etag = response.headers.get('etag') ?? undefined
+      if (cache.etag) cache.current = { draft, prerelease, tag_name }
+    }
     if (state !== 'newer') return { state, cache }
     if (!Array.isArray(release.assets)) return unavailable
     const values: string[] = []
@@ -127,7 +155,7 @@ export async function check({ installed, publicKey, previous = {}, transport = f
       const max = file === 'mirai-update.sig' ? 64 : manifestLimit
       if (matches.length !== 1 || !Number.isSafeInteger(matches[0].size) ||
           matches[0].size <= 0 || matches[0].size > max) return unavailable
-      const asset = await fetchAsset(release.tag_name, file, controller.signal, transport)
+      const asset = await fetchAsset(release.tag_name, file, controller.signal, send)
       rememberLimit(asset)
       if (asset.status === 404) {
         await asset.body?.cancel()
@@ -148,8 +176,15 @@ export async function check({ installed, publicKey, previous = {}, transport = f
   }
   try {
     return await Promise.race([query(), expired])
-  } catch {
-    return error
+  } catch (error) {
+    const cause:unknown = error instanceof Error ? error.cause : undefined
+    const detail = isRecord(cause) && isRecord(cause.cause) ? cause.cause : cause
+    const code = isRecord(detail) && typeof detail.code === 'string' ? detail.code : undefined
+    const status = typeof cause === 'number' ? cause : undefined
+    const failure = status === 429 || cache.retryAt && cache.retryAt > clock.now() ? 'rate-limit' :
+      error instanceof TransportError || code ? code && certificateErrors.has(code) ? 'certificate' : 'network' : 'response'
+    console.warn('Update check failed', failure, status ?? (code && /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : ''))
+    return { state:'error', failure, cache }
   } finally {
     clear()
   }

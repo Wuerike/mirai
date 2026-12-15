@@ -2,7 +2,7 @@ import { appError, isRecord } from '@mirai/contracts'
 import { execFile, spawn } from 'node:child_process'
 import { constants } from 'node:fs'
 import { access, readFile, stat } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { homedir, userInfo } from 'node:os'
 import { basename, delimiter, isAbsolute, join, relative, win32 } from 'node:path'
 import { promisify } from 'node:util'
 import type { ProviderId } from './provider'
@@ -47,6 +47,26 @@ else
   binary=$(command -v "$1") || exit 43
 fi
 printf '%s\\n' "$binary" "$PATH"`
+
+const pendingLoginPaths=new WeakMap<NodeJS.ProcessEnv,Promise<string[]>>()
+
+function loginPaths(environment:NodeJS.ProcessEnv,home:string) {
+  const pending=pendingLoginPaths.get(environment)
+  if(pending)return pending
+  const probe=(async()=>{
+    const shell=environment.SHELL || (environment===process.env?userInfo().shell:null)
+    if(!shell||!isAbsolute(shell))return []
+    const run=exec(shell,['-ilc',`printf '\\n__mirai_path__\\n'; /usr/bin/printenv PATH`],{
+      cwd:home,env:environment,timeout:5000,
+    })
+    run.child.stdin?.end()
+    const {stdout}=await run
+    const path=stdout.split('\n__mirai_path__\n').at(-1)
+    return path===stdout?[]:(path?.split('\n')[0]??'').split(delimiter).filter(isAbsolute)
+  })().catch(()=>[]).finally(()=>pendingLoginPaths.delete(environment))
+  pendingLoginPaths.set(environment,probe)
+  return probe
+}
 
 async function executable(path:string) {
   try {
@@ -121,6 +141,18 @@ export async function resolveAgentProgram(id:ProviderId,cwd:string,environment:N
         if(npm)found={...npm,fromWindows:false}
       }
       if(found)break
+    }
+    if(!found&&!wsl&&(process.platform==='linux'||process.platform==='darwin')){
+      const profile=await loginPaths(environment,home)
+      for(const folder of new Set(profile)){
+        if(folders.includes(folder))continue
+        found=await native(join(folder,id))
+        if(found){
+          // npm launchers may also need the profile's Node on PATH.
+          env.PATH=[...new Set([...profile,...paths])].join(delimiter)
+          break
+        }
+      }
     }
     // Keep OpenCode's Windows installation interoperable with WSL, preferring a Linux installation when present.
     if(wsl&&id==='opencode'&&!found)for(const folder of paths){

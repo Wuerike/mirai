@@ -28,7 +28,7 @@ async function agentAuthenticated(id:ProviderName,program:AgentProgram):Promise<
   if(id==='claude')return claudeStatus(program)
   const codex=id==='codex'
   const args=codex?['app-server']:id==='copilot'?
-    ['--acp','--stdio','--no-auto-update','--disable-builtin-mcps']:['acp','--pure']
+    ['--acp','--stdio','--no-auto-update','--disable-builtin-mcps']:['acp']
   const env=id==='opencode'?{...program.env,OPENCODE_DISABLE_AUTOUPDATE:'true',OPENCODE_DISABLE_MODELS_FETCH:'true',
     WSLENV:[program.env.WSLENV,'OPENCODE_DISABLE_AUTOUPDATE','OPENCODE_DISABLE_MODELS_FETCH'].filter(Boolean).join(':')}:program.env
   const rpc=new LineRpc(startAgentProgram(program,args,env),providerNames[id],async()=>{throw unsupported()},()=>{},!codex)

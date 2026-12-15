@@ -1,7 +1,7 @@
 const {appendFileSync,writeFileSync}=require('node:fs')
 const {createInterface}=require('node:readline')
 const [provider, behavior, ...args] = process.argv.slice(2)
-const versions={claude:'2.1.337 (Claude Code)',codex:'0.98.0',copilot:'1.0.126',opencode:'1.19.6'}
+const versions={claude:'2.1.337 (Claude Code)',codex:'0.98.0',copilot:'1.0.126',opencode:'2.5.1'}
 const signedIn=behavior==='signed-in'
 function log(data){
   if(process.env.MIRAI_TEST_INVENTORY_TRACE)
@@ -57,8 +57,8 @@ if (behavior === 'login-fixture') {
 } else if(provider==='copilot'&&args.join(' ')==='--headless --stdio --no-auto-update --disable-client-telemetry'){
   rpc({ping:{protocolVersion:4},'auth.getStatus':{isAuthenticated:signedIn}},true)
 } else if(provider==='copilot'&&args.join(' ')==='--acp --stdio --no-auto-update --disable-builtin-mcps'||
-  provider==='opencode'&&args.join(' ')==='acp --pure'){
-  rpc({initialize:{protocolVersion:1,agentInfo:{name:provider},agentCapabilities:{loadSession:behavior!=='old'}}})
+  provider==='opencode'&&args.join(' ')==='acp'){
+  rpc({initialize:{protocolVersion:1,agentInfo:{name:provider==='opencode'?'OpenCode':provider},agentCapabilities:{loadSession:behavior!=='old'}}})
 } else {
   process.exitCode = 2
 }

@@ -10,7 +10,7 @@ import { errorText } from '../ui/useAction'
 import { UpdateSettings } from '../updates/UpdateSettings'
 import { Appearance } from './AppearanceSettings'
 import { Shortcuts } from './Shortcuts'
-import {agentOptionLabel,detectedAgents,type useAgentInventory} from './useAgentInventory'
+import {agentOptionLabel,agentOptions,selectableAgent,type useAgentInventory} from './useAgentInventory'
 export type SettingsPage = 'shortcuts'| 'appearance'| 'sessions'|'tools'|'archive'|'updates'
 
 const pages:{id:SettingsPage;title:string;value:(defaults:SessionDefaults)=>string}[] = [
@@ -37,18 +37,16 @@ export function SettingsDetail({page,defaults,save,environmentId,agents,configur
   agents:ReturnType<typeof useAgentInventory>;configureAgents?:()=>void
 }) {
   function apply(value:SessionDefaults){ storeSessionDefaults(value); save(value) }
-  const clients=detectedAgents(agents.inventory)
-  const selected=clients.find(client=>client.id===defaults.provider)?.id??''
+  const clients=agentOptions(agents.inventory)
   return <Page title={settingsTitle(page)} className="settings-detail">
     {page==='updates' ? <UpdateSettings/> : page==='sessions' ? <>
       <section className="field-group">
-        <label>{t('defaultAgent')}<select aria-label={t('defaultAgent')} value={selected} disabled={!clients.length}
+        <label>{t('defaultAgent')}<select aria-label={t('defaultAgent')} value={defaults.provider}
           onChange={e=>{
             const client=clients.find(item=>item.id===e.target.value)
-            if(client)apply({...defaults,provider:client.id})
+            if(client&&selectableAgent(client))apply({...defaults,provider:client.id})
           }}>
-          {!selected&&<option value="" disabled>{t('chooseAgent')}</option>}
-          {clients.map(client=><option key={client.id} value={client.id}>{agentOptionLabel(client)}</option>)}
+          {clients.map(client=><option key={client.id} value={client.id} disabled={!selectableAgent(client)}>{agentOptionLabel(client)}</option>)}
         </select></label>
         <AccessModePicker label={t('defaultAccessMode')}  value={defaults.accessMode} onChange={accessMode=>apply({...defaults,accessMode})}/>
         <p className="field-hint">{t('defaultAccessModeHint')}</p>

@@ -87,6 +87,7 @@ export function parseEvent(input: unknown): Event {
 export type StreamUpdate = { environmentId: string; connected: boolean; events: Event[]; error?: string; issue?: Message }
 
 export type UpdateAction = 'check'|'notes'|'defer'|'download'|'cancel'|'install'|'retry'
+export type UpdateCheckFailure = 'certificate'|'rate-limit'|'network'|'response'
 export type UpdateOutcome = {
   version:string
   result:'success'|'failed'|'denied'|'interrupted'|'mismatch'|'unavailable'|'restart-required'|'timeout'
@@ -95,6 +96,7 @@ export interface UpdateSnapshot {
   revision:number
   installed:string
   checkState:'idle'|'checking'|'available'|'current'|'unavailable'|'error'
+  checkFailure?:UpdateCheckFailure
   retryAt?:number
   offer?:{offerId:string;platform:string;arch:string;size:number;version:string}
   deferred:boolean

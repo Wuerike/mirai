@@ -260,6 +260,16 @@ test('PACK Claude consulta janelas no executável local e conserva zero sem expo
   assert.equal(JSON.stringify(result).includes('fixture@example.invalid'),false)
 })
 
+test('Claude associa o plano Enterprise do login ao nome de exibição do stream de cotas',async t=>{
+  const enterprise=await readClaudeUsage(await localClaudeUsage(t,'enterprise'))
+  assert.equal(enterprise?.status,'available')
+  assert.deepEqual(enterprise?.windows,[{label:'Extra',percent:65.71}])
+  assert.deepEqual(enterprise?.balances,[{label:'Extra',value:171.45,unit:'USD'}])
+  const mismatch=await readClaudeUsage(await localClaudeUsage(t,'other-plan'))
+  assert.equal(mismatch?.status,'unavailable')
+  assert.deepEqual(mismatch?.balances,[])
+})
+
 test('PACK Claude recusa cotas de outra organização e informa ausência de janelas',async t=>{
   const changed=await readClaudeUsage(await localClaudeUsage(t,'swap'))
   assert.equal(changed?.status,'mismatch')
@@ -272,7 +282,7 @@ test('PACK Claude recusa cotas de outra organização e informa ausência de jan
 
 async function localClaudeUsage(t:TestContext,mode:string){
   const root=await mkdtemp(join(tmpdir(),'mirai-claude-usage-'))
-  t.after(()=>rm(root,{recursive:true,force:true}))
+  t.after(()=>rm(root,{recursive:true,force:true,maxRetries:5}))
   const state=join(root,'identity')
   return ()=>openClaudeUsage(async ()=>({
     cwd:root,processCwd:root,binary:process.execPath,command:process.execPath,fromWindows:false,env:{...process.env},
@@ -303,7 +313,7 @@ test('PACK Copilot só usa cache associado e recusa janela de cota vencida',asyn
 
 async function localCopilotUsage(t:TestContext,mode:string){
   const root=await mkdtemp(join(tmpdir(),'mirai-copilot-usage-'))
-  t.after(()=>rm(root,{recursive:true,force:true}))
+  t.after(()=>rm(root,{recursive:true,force:true,maxRetries:5}))
   return ()=>openCopilotUsage(async ()=>({
     cwd:root,processCwd:root,binary:process.execPath,command:process.execPath,fromWindows:false,env:{...process.env},
     prefix:[resolve('apps/service/test/fixtures/copilot-usage.mjs'),mode],

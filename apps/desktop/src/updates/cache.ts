@@ -128,12 +128,15 @@ export function updateCache(profile: string, clock = systemClock) {
     clearAttempt() { rmSync(join(directory,'attempt.json'), { force:true }) },
     get ready() { return ready },
     get check() {
-      const { signed, etag, retryAt } = read<CheckCache>('check.json', {})
+      const { signed, current, etag, retryAt } = read<CheckCache>('check.json', {})
       const saved: CheckCache = {}
       if (Number.isSafeInteger(retryAt)) saved.retryAt = retryAt
       if (hasMetadata(signed)) {
         saved.signed = signed
         if (typeof etag === 'string') saved.etag = etag
+      } else if (typeof etag === 'string' && stableVersion(current?.tag_name) && current?.draft === false && current.prerelease === false) {
+        saved.current = { tag_name:current.tag_name, draft:false, prerelease:false }
+        saved.etag = etag
       }
       return saved
     },

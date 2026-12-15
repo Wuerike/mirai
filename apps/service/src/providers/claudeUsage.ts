@@ -11,6 +11,7 @@ interface ClaudeUsageSession {
 }
 
 const normalized=(value:unknown)=>typeof value==='string'?value.trim().toLowerCase():''
+const plan=(value:unknown)=>normalized(value).replace(/^claude\s+/,'')
 
 export async function openClaudeUsage(
   resolveProgram:ClaudeProgramSource=cwd=>resolveAgentProgram('claude',cwd),
@@ -36,7 +37,7 @@ export async function openClaudeUsage(
       const wire=stream.initialization.account
       if(!isRecord(wire)||wire.apiProvider!=='firstParty'||wire.apiKeySource||
         normalized(wire.email)!==normalized(initial.email)||
-        normalized(wire.subscriptionType)!==normalized(initial.subscriptionType)||
+        plan(wire.subscriptionType)!==plan(initial.subscriptionType)||
         normalized(wire.organization)!==normalized(initial.orgName))return null
       return stream.request('get_usage',{skip_behaviors:true})
     },

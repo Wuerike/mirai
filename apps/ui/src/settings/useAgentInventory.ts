@@ -1,4 +1,4 @@
-import {command,providerNames,type AgentClient,type AgentInstallation,type AgentInventoryState,type Target} from '@mirai/contracts'
+import {command,providerNames,type AgentClient,type AgentInstallation,type AgentInventoryState,type ProviderName,type Target} from '@mirai/contracts'
 import {useCallback,useEffect,useMemo,useState} from 'react'
 import {errorText} from '../ui/useAction'
 import {t} from './text'
@@ -80,11 +80,23 @@ function latest(previous:AgentInventoryState|undefined,next:AgentInventoryState)
   return next
 }
 
+const providers=Object.keys(providerNames) as ProviderName[]
+type AgentOption={id:ProviderName;status?:AgentClient['status']}
+
+export const selectableAgent=(client:AgentOption)=>client.status==='ready'||client.status==='login'
+
 export function detectedAgents(inventory?:AgentInventoryState) {
-  return inventory?.clients.filter(client=>client.status==='ready'||client.status==='login')??[]
+  return inventory?.clients.filter(selectableAgent)??[]
 }
 
-export function agentOptionLabel(client:AgentClient){
+export function agentOptions(inventory?:AgentInventoryState):AgentOption[]{
+  return providers.map(id=>inventory?.clients.find(client=>client.id===id)??{id})
+}
+
+const statusLabels={login:'agentSetupLoginPending',missing:'agentOptionMissing',
+  incompatible:'agentOptionIncompatible',failed:'agentOptionFailed'} as const
+
+export function agentOptionLabel(client:AgentOption){
   const label=providerNames[client.id]
-  return client.status==='login'?`${label} · ${t('agentSetupLoginPending')}`:label
+  return client.status&&client.status!=='ready'?`${label} · ${t(statusLabels[client.status])}`:label
 }

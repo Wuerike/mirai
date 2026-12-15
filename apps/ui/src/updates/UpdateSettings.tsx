@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Icon } from '../Icon'
 import { locale } from '../settings/locale'
 import { t } from '../settings/text'
+import { updateCheckError } from './model'
 import { UpdateDetails } from './UpdateDetails'
 import { useUpdates } from './UpdateNotice'
 
@@ -10,11 +11,11 @@ export function UpdateSettings() {
   const [hidden,setHidden] = useState<string>()
   const [failed,setFailed] = useState(false)
   if (!state) return <p className="field-hint">{t('updatePackaged')}</p>
-  const { attempt,checkState,retryAt,offer,installed } = state
+  const { attempt,checkState,offer,installed } = state
   const busy = checkState==='checking'
   const error = failed || checkState==='error'
   const status = busy ? t('updateChecking') : error
-    ? retryAt && retryAt>Date.now() ? t('updateRateLimit',new Date(retryAt).toLocaleString(locale())) : t('updateCheckError')
+    ? updateCheckError(state,locale())
     : checkState==='current' ? t('updateCurrent') : checkState==='unavailable' ? t('updateNoPackage') : undefined
   const details = offer || (attempt && attempt.result!=='success')
   async function check() {

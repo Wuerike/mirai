@@ -6,7 +6,7 @@ import type {Session} from '../navigation'
 import {HandoffEditor,textareaText,type HandoffMessage} from './HandoffEditor'
 import {Dialog} from '../ui/Dialog'
 import {errorText} from '../ui/useAction'
-import {agentOptionLabel,detectedAgents} from '../settings/useAgentInventory'
+import {agentOptionLabel,agentOptions,selectableAgent} from '../settings/useAgentInventory'
 
 interface Preview {id:string;source:ProviderName;destination:ProviderName;resume:boolean;resumeThread?:string;replaces?:string;text:string;manual:boolean;reason?:string;
   messages:HandoffMessage[]}
@@ -31,8 +31,7 @@ export function Handoff({session,connected,inventory,choosingAgent,onInitialChoi
   useLayoutEffect(()=>{if(review)reviewHeading.current?.focus()},[review])
   useEffect(()=>()=>{generation.current++},[])
   const provider=session.provider??'claude'
-  const clients=detectedAgents(inventory)
-  const selected=clients.find(client=>client.id===provider)?.id??''
+  const clients=agentOptions(inventory)
   const destination=clients.find(client=>client.id===review?.destination)
   const readyToConfirm=connected&&destination?.status==='ready'
   const pending=session.events.findLast(e=>e.kind.startsWith('handoff.'))
@@ -40,7 +39,7 @@ export function Handoff({session,connected,inventory,choosingAgent,onInitialChoi
   const sending=pending?.kind==='handoff.pending'
   const blocked=sending?t('handoffInProgressBlocker'):uncertain?t('uncertainDeliveryBlocker'):(session.pendingRequests.length || session.question)?t('pendingRequestBlocker'):session.running?t('turnInProgressBlocker'):
     session.queue.items.length?t('queuedMessageBlocker'):session.tasks.some(t=>t.state==='running')?t('taskInProgressBlocker'):undefined
-  const disabled=!connected || busy || !!preparing || choosingAgent || !!blocked || !clients.some(client=>client.id!==provider)
+  const disabled=!connected || busy || !!preparing || choosingAgent || !!blocked
   useEffect(()=>{
     if(!restoreFocus.current || review || disabled)return
     const frame=requestAnimationFrame(()=>{
@@ -110,14 +109,13 @@ export function Handoff({session,connected,inventory,choosingAgent,onInitialChoi
   const showingReview=review && !(action==='confirm' && pending?.payload.id===review.id)
   function choose(value:string){
     const client=clients.find(item=>item.id===value)
-    if(!disabled&&client&&client.id!==provider)void (started?preview:onInitialChoice)(client.id)
+    if(!disabled&&client&&client.id!==provider&&selectableAgent(client))void (started?preview:onInitialChoice)(client.id)
   }
   return <div className="chat-agent-switch">
     <select ref={trigger} className="composer-chip" aria-label={started?t('switchAgent'):t('conversationAgent')}
-      value={selected} disabled={disabled} onChange={e=>choose(e.target.value)}>
-      {!selected&&<option value="" disabled>{t('chooseAgent')}</option>}
-      {clients.map(client=><option key={client.id} value={client.id}>
-        {started && client.id!==provider?t('switchAgentAndReview',agentOptionLabel(client)):agentOptionLabel(client)}
+      value={provider} disabled={disabled} onChange={e=>choose(e.target.value)}>
+      {clients.map(client=><option key={client.id} value={client.id} disabled={!selectableAgent(client)}>
+        {started && client.id!==provider && selectableAgent(client)?t('switchAgentAndReview',agentOptionLabel(client)):agentOptionLabel(client)}
       </option>)}
     </select>
     {blocked&&<span role="status">{t('switchUnavailablePrefix')} {blocked}</span>}

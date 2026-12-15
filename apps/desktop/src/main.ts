@@ -2,6 +2,7 @@ import { appError, translate } from "@mirai/contracts"
 import { app, BrowserWindow, clipboard, dialog, ipcMain, powerMonitor, session, shell, type IpcMainInvokeEvent } from 'electron'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { getCACertificates, setDefaultCACertificates } from 'node:tls'
 import { pathToFileURL } from 'node:url'
 import { parseClipboardFiles } from './clipboardFiles'
 import { desktopEnvironments } from './environments'
@@ -101,6 +102,11 @@ app.whenReady().then(async () => {
       return response===1
     }}))
   if (app.isPackaged) {
+    try {
+      setDefaultCACertificates([...getCACertificates('default'), ...getCACertificates('system')])
+    } catch {
+      console.warn('Could not load system certificates for updates')
+    }
     try {
       updates = await desktopUpdates({
         profile,program,gateway,id,origin,executable:process.execPath,

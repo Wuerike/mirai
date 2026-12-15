@@ -3,7 +3,8 @@ import { existsSync,writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 
 const [state,mode,...args]=process.argv.slice(2)
-const account={email:'fixture@example.invalid',subscriptionType:'pro',apiProvider:'firstParty'}
+const enterprise=mode==='enterprise'||mode==='other-plan'
+const account={email:'fixture@example.invalid',subscriptionType:enterprise?'enterprise':'pro',apiProvider:'firstParty'}
 if(args[0]==='auth'){
   assert.deepEqual(args,['auth','status','--json'])
   const changed=existsSync(state)
@@ -17,14 +18,15 @@ if(args[0]==='auth'){
     const {type,request_id,request}=JSON.parse(line)
     assert.equal(type,'control_request')
     let response
-    if(request.subtype==='initialize')response={account:{...account,organization:'Equipe de teste'}}
+    if(request.subtype==='initialize')response={account:{...account,organization:'Equipe de teste',
+      subscriptionType:mode==='other-plan'?'Claude Max':enterprise?'Claude Enterprise':account.subscriptionType}}
     else{
       assert.equal(request.subtype,'get_usage')
       assert.equal(request.skip_behaviors,true)
       if(mode==='swap')writeFileSync(state,'new')
-      response=mode==='unavailable'?{rate_limits_available:false}:{rate_limits_available:true,rate_limits:{
-        five_hour:{utilization:0,resets_at:'2031-02-01T00:00:00Z'},seven_day:{utilization:52},
-      }}
+      response=mode==='unavailable'?{rate_limits_available:false}:{rate_limits_available:true,rate_limits:enterprise?{
+        five_hour:null,seven_day:null,extra_usage:{is_enabled:true,monthly_limit:50000,used_credits:32855,utilization:65.71},
+      }:{five_hour:{utilization:0,resets_at:'2031-02-01T00:00:00Z'},seven_day:{utilization:52}}}
     }
     process.stdout.write(JSON.stringify({type:'control_response',response:{subtype:'success',request_id,response}})+'\n')
   }

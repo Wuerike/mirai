@@ -136,6 +136,7 @@ export function updateController(options:Options) {
   const opening = options.packaged ? restore() : Promise.resolve()
   async function query():Promise<CheckResult> {
     state.checkState = 'checking'
+    state.checkFailure = undefined
     publish()
     let result:CheckResult
     try {
@@ -149,6 +150,7 @@ export function updateController(options:Options) {
     try { cache.saveCheck(result.cache) }
     catch { /* A storage error cannot supersede a conclusive release check. */ }
     state.checkState = result.state
+    state.checkFailure = result.state === 'error' ? result.failure : undefined
     state.retryAt = result.cache.retryAt
     if (!state.preparing && result.state !== 'error') {
       const replaced = result.state === 'available' && candidate?.offer.tag === result.offer.tag &&

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import {mkdtemp,readFile,rm} from 'node:fs/promises'
+import {mkdir,mkdtemp,readFile,rm,symlink,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import test from 'node:test'
 import {ApplicationError,type ProviderName} from '@mirai/contracts'
 import {AgentInventory, inspectAgent} from '../src/providers/inventory'
-import {resolveAgentProgram} from '../src/providers/program'
+import {resolveAgentProgram,runAgentProgram} from '../src/providers/program'
 
 const here={id:'native',cwd:process.cwd()}
 const guest={id:'wsl:test',cwd:process.cwd()}
@@ -74,8 +74,8 @@ test('PACK-061 Cliente sem login sinaliza autenticação',async t=>{
     assert.deepEqual(await probe('signed-out',id),{id,status:'login',version})
     assert.deepEqual(await probe('signed-in',id),{id,status:'ready',version})
   }
-  assert.deepEqual(await probe('signed-out','opencode'),{id:'opencode',status:'ready',version:'1.19.6'})
-  assert.deepEqual(await probe('old','opencode'),{id:'opencode',status:'incompatible',version:'1.19.6'})
+  assert.deepEqual(await probe('signed-out','opencode'),{id:'opencode',status:'ready',version:'2.5.1'})
+  assert.deepEqual(await probe('old','opencode'),{id:'opencode',status:'incompatible',version:'2.5.1'})
   const frames=(await readFile(trace,'utf8')).trim().split('\n').map(line=>JSON.parse(line))
   const signedOut=(id:ProviderName)=>frames.filter(frame=>frame.provider===id&&frame.behavior==='signed-out')
   for(const [id,expected] of [
@@ -83,7 +83,29 @@ test('PACK-061 Cliente sem login sinaliza autenticação',async t=>{
     ['codex',['--version','app-server','initialize','initialized','account/read']],
     ['copilot',['--version','--acp --stdio --no-auto-update --disable-builtin-mcps','initialize',
       '--headless --stdio --no-auto-update --disable-client-telemetry','ping','auth.getStatus']],
-    ['opencode',['--version','acp --pure','initialize']],
+    ['opencode',['--version','acp','initialize']],
   ] as const)assert.deepEqual(signedOut(id).map(frame=>frame.method??frame.args.join(' ')),expected)
   assert.deepEqual(signedOut('codex').find(frame=>frame.method==='account/read')?.params,{refreshToken:false})
+})
+
+test('A detecção e a execução encontram OpenCode no PATH do perfil de login',{
+  skip:process.platform!=='linux'&&process.platform!=='darwin',
+},async t=>{
+  const home=await mkdtemp(join(tmpdir(),'mirai-agent-profile-'))
+  t.after(()=>rm(home,{recursive:true,force:true}))
+  const shell=join(home,'login-shell'),bin=join(home,'nvm','bin'),agent=join(bin,'opencode')
+  await mkdir(bin,{recursive:true})
+  await symlink(process.execPath,join(bin,'node'))
+  await writeFile(agent,`#!/usr/bin/env node
+process.argv.splice(1,1,${JSON.stringify(join(here.cwd,'apps/service/test/fixtures/inventory-cli.cjs'))},'opencode','signed-out')
+require(process.argv[1])\n`,{mode:0o700})
+  await writeFile(shell,'#!/bin/sh\nprintf "/banner/not/on/PATH\\n"\nexport PATH="$HOME/nvm/bin:$PATH"\nexec /bin/sh -c "$2"\n',{mode:0o700})
+  const env={HOME:home,PATH:'/usr/bin:/bin',SHELL:shell}
+  const environment={...here,env}
+  const program=await resolveAgentProgram('opencode',here.cwd,env)
+  assert.equal(program.binary,agent)
+  assert.equal(await runAgentProgram(program,['--version']),'2.5.1')
+  assert.deepEqual(await inspectAgent('opencode',environment),{id:'opencode',status:'ready',version:'2.5.1'})
+  assert.deepEqual(await inspectAgent('opencode',{...here,env:{...env,MIRAI_OPENCODE_PATH:join(home,'absent')}}),
+    {id:'opencode',status:'missing'})
 })

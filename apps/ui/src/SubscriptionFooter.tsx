@@ -14,6 +14,9 @@ function metric(value:UsageBalance|UsageWindow|null){
   const amount=typeof value.value==='number'?formats().numbers.format(value.value):value.value
   return amount+' '+(value.unit==='credits'?t('credits'):value.unit==='requests'?t('requests'):value.unit)
 }
+function summaryMetric(value:SubscriptionUsage['summary']){
+  return value?.label==='Extra'&&'percent' in value?`${value.label} ${Math.round(value.percent)}%`:metric(value)
+}
 function Time({at}:{at:number}){
   const date=new Date(at)
   return <time dateTime={date.toISOString()}>{date.toLocaleString(locale())}</time>
@@ -94,7 +97,7 @@ export const SubscriptionFooter=memo(function SubscriptionFooter({target,invento
   const empty=busy?t('checkingSubscriptions'):unconfirmed.some(client=>current?.accounts[client.id]==='unavailable')?
     t('usageUnavailable'):t('noSubscriptionsIdentified')
   const descriptions=rows.map(row=>{
-    const parts=[providerNames[row.provider]+' '+metric(row.summary)]
+    const parts=[providerNames[row.provider]+' '+summaryMetric(row.summary)]
     if(row.summary)parts.push(row.status==='stale'?t('outOfDate'):t('current'))
     if(urgency(row)>=80)parts.push(t('highUsage'))
     return parts.join(' · ')
@@ -107,7 +110,7 @@ export const SubscriptionFooter=memo(function SubscriptionFooter({target,invento
       <span className="usage-title">{t('subscriptions')}</span>
       {rows.map(r=><span className="usage-chip" data-provider={r.provider} data-warning={urgency(r)>=80} key={r.provider}>
         {urgency(r)>=80 && <span className="usage-warning" title={t('highUsage')}><Icon name="alert"/></span>}
-        {providerNames[r.provider]} <strong>{metric(r.summary)}</strong>{r.status==='stale'&&' · '+t('outOfDate')}
+        {providerNames[r.provider]} <strong>{summaryMetric(r.summary)}</strong>{r.status==='stale'&&' · '+t('outOfDate')}
       </span>)}
       {login.map(client=><span className="usage-chip" data-provider={client.id} key={client.id}>
         {providerNames[client.id]} <strong>{t('agentSetupLoginPending')}</strong>
