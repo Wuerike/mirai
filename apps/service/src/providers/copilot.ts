@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto'
 import {isRecord,type AccessMode,type Data} from '@mirai/contracts'
 import type {CopilotSession,SessionConfig,ToolResultObject,SessionEvent} from '@github/copilot-sdk'
 import {providerMessageText,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent} from './provider'
+import {isGlobalSessionTool} from '../sessions/permissions'
 
 type Session=Pick<CopilotSession,'sessionId'|'send'|'abort'|'getEvents'|'setModel'|'disconnect'> & {on:(f:(event:SessionEvent)=>void)=>()=>void}
 export interface CopilotTransport {
@@ -41,7 +42,8 @@ export class Copilot implements ChatProvider {
       }}))
     const config:SessionConfig={workingDirectory:this.cwd,tools,availableTools:tools.map(t=>'custom:'+t.name),
       model:options.model,systemMessage:{mode:'append',content:instructions},onPermissionRequest:async(request,invocation)=>{
-        if(invocation.sessionId!==this.session?.sessionId||!this.turn)return {kind:'reject'}
+        if(invocation.sessionId!==this.session?.sessionId||!this.turn||
+          ('toolName' in request && isGlobalSessionTool(request.toolName)))return {kind:'reject'}
         const mode=this.permissions.mode
         const answer=await this.permissions.ask(this.turn,{kind:'approval',tool:request.kind==='shell'?'Bash':request.kind,input:{...request},grantable:false})
         return {kind:answer.decision==='allow' && mode==='full-access' && this.permissions.mode===mode && !this.permissions.mediated?'approve-once':'reject'}

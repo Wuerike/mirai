@@ -3,9 +3,9 @@ import {initHandoffs,cancelHandoff,confirmHandoff,reconcileHandoff,previewHandof
 import {isProviderName} from '@mirai/contracts'
 import { randomUUID } from 'node:crypto'
 import { accessModes, command, sessionAccessMode, sessionKey, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
-import { initAccess, fileTool, sessionFile, decideAccess, requiresMediatedTools } from '../delegations/writeAccess'
-import { askTool, forwardTool, pendingTool, questionsFor, initQuestions, recordQuestion, resolveQuestion, recordAnswer, pendingQuestion, forwardGuidance } from '../delegations/questions'
-import { assignment, assignmentTools, finalAssignmentText, deliverAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
+import { initAccess, sessionFile, decideAccess, requiresMediatedTools } from '../delegations/writeAccess'
+import { questionsFor, initQuestions, recordQuestion, resolveQuestion, recordAnswer, pendingQuestion, forwardGuidance } from '../delegations/questions'
+import { assignment, finalAssignmentText, deliverAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
 import type { ClaudeTransport } from '../providers/claude'
 import { providerMessageText, type ChatProvider, type Content, type OpenOptions, type ProviderEvent, type ProviderId, type ProviderRegistry } from '../providers/provider'
 import { providerRegistry } from '../providers/registry'
@@ -20,6 +20,7 @@ import { changeSession } from './lifecycle'
 import { listSessions } from './directory'
 import { confirmInHistory, sendSessionMessage } from './message'
 import { activitySessionTitles } from './titles'
+import { sessionTools, sessionToolInstructions } from './toolCatalog'
 import type { Store } from '../storage/database'
 
 import { advanceNativeCursor } from './nativeConversations'
@@ -44,17 +45,11 @@ export function textField(value: unknown, label: keyof typeof fieldCodes): strin
   return value
 }
 
-const historyTool = { type:'function',name:'mirai_history',description:'Read previous conversations of this session after explicit permission in Mirai.',
-  inputSchema:{type:'object',properties:{},additionalProperties:false} }
-
 /** Bytes of a tool output kept in chat_outputs. */
 const maxOutput = 1 << 20
 
 /** The names the person sees in the mode picker (apps/ui sessions/AccessModePicker.tsx). */
 const modeLabels: Record<AccessMode, string> = { 'read-only': 'Somente leitura', 'workspace-write': 'Editar na atividade', 'full-access': 'Acesso total' }
-
-const finishTool = { type: 'function', name: 'mirai_result', description: 'Complete this delegation and deliver its final result to the session that assigned it.',
-  inputSchema: { type: 'object', additionalProperties: false, required: ['result'], properties: { result: { type: 'string' } } } }
 
 export class Chats {
   readonly deliveries: Deliveries
@@ -96,6 +91,10 @@ export class Chats {
     initAssignments(store)
     initAccess(store)
     initRestore(store)
+    store.sql.exec(`CREATE TABLE IF NOT EXISTS native_session_tool_catalogs (
+      conversation TEXT NOT NULL, provider TEXT NOT NULL, thread TEXT NOT NULL,
+      PRIMARY KEY(conversation,provider,thread),
+      FOREIGN KEY(conversation,provider) REFERENCES native_conversations(conversation,provider) ON DELETE CASCADE)`)
     initHandoffs(store)
     initQueue(store)
     store.sql.exec("CREATE INDEX IF NOT EXISTS session_message_delivery ON events(operation_id,sequence) WHERE kind='chat.messageDelivery'")
@@ -349,17 +348,23 @@ export class Chats {
     const accessInstructions = session.accessMode==='read-only' ? 'Mirai access: read only.' : session.parent ?
       'Mirai grants file edits only for reserved assignment directories. Use mirai_file and respect its authorization result.' :
       'The person enabled editing in this Mirai session. Use the Mirai workspace API mirai_file (write, read, list) with a relative path to create, update or inspect files in this activity. Mirai validates the destination and permission for each request.'
-    // A branch has only mirai_file and the access instructions.
     const branch = session.role === 'branch'
     const roleInstructions = branch ? '' : session.parent ? 'Use mirai_file to inspect the assigned directory and perform authorized file edits. Use this chat for the delegated task. If you need the person to decide, call mirai_ask and end the turn until answered. End with the final result in your reply. Mirai delivers it to the assigning session. You may also deliver it explicitly with mirai_result.' :
         'Whenever asked to delegate, call mirai_delegate. End that turn after dispatch. A later turn brings the result back to this session.' + (hasPrevious ? ' Start from this conversation and workspace files. Only use mirai_history to consult earlier conversations after explicit permission. Never retrieve history through shell, provider storage, or another session.' : '')
-    const connection = app.open(session.thread_id ?? undefined, branch ? [fileTool] : session.parent ? [finishTool,askTool,fileTool] : [fileTool,...assignmentTools,forwardTool,pendingTool,...(hasPrevious ? [historyTool] : [])],
-      `${roleInstructions} ${accessInstructions}`.trim(), { ...session.model ? { model: session.model } : {}, ...options })
+    const priorThread = session.thread_id
+    const legacyCatalog = provider === 'codex' && !!priorThread && !this.store.sql.prepare(`SELECT 1 FROM native_session_tool_catalogs
+      WHERE conversation=? AND provider=? AND thread=?`).get(session.conversation, provider, priorThread)
+    const connection = app.open(priorThread ?? undefined, sessionTools(session, !!hasPrevious),
+      `${roleInstructions} ${accessInstructions} ${sessionToolInstructions}`.trim(),
+      { ...session.model ? { model: session.model } : {}, legacyCatalog, ...options })
       .then(thread => {
         if (this.closed || this.connections.get(session.id)!==connection) {app.close(); throw appError('connectionClosed')}
         opened = true
         session.thread_id = thread
         if(persist)this.store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run(thread, session.id)
+        if (persist && provider === 'codex' && !priorThread)
+          this.store.sql.prepare('INSERT OR IGNORE INTO native_session_tool_catalogs VALUES(?,?,?)')
+            .run(session.conversation, provider, thread)
         return app
       }).catch(error => {
         if (this.connections.get(session.id) === connection) this.connections.delete(session.id)

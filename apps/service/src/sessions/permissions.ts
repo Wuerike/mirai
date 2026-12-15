@@ -7,6 +7,14 @@ export const policyModes = ['read-only', 'workspace-write'] as const
 export type PolicyMode = typeof policyModes[number]
 export type ToolPolicy = Record<PolicyMode, string[]>
 
+export const globalSessionTools = ['ListAgents', 'SendMessage', 'list_agents', 'send_message', 'listagents', 'sendmessage']
+
+export function isGlobalSessionTool(tool: unknown) {
+  if (typeof tool !== 'string') return false
+  const name = tool.trim().toLowerCase().replace(/[\s_-]/g, '')
+  return name === 'listagents' || name === 'sendmessage'
+}
+
 /**
  * Claude Code's native tools, as the `system/init` message of CLI 2.1.345 lists them with the `claude_code` preset,
  * plus Glob, Grep, MultiEdit, WebFetch and TodoWrite that other builds offer. AskUserQuestion and ExitPlanMode
@@ -14,7 +22,7 @@ export type ToolPolicy = Record<PolicyMode, string[]>
  */
 export const nativeToolNames = ['Read', 'Glob', 'Grep', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Bash', 'Monitor', 'WebFetch', 'WebSearch',
   'Agent', 'TodoWrite', 'Skill', 'EnterPlanMode', 'EnterWorktree', 'ExitWorktree', 'CronCreate', 'CronDelete', 'CronList',
-  'ScheduleWakeup', 'RemoteTrigger', 'PushNotification', 'SendMessage', 'ListAgents', 'TaskStop', 'Workflow', 'ReportFindings', 'McpTaskCheck',
+  'ScheduleWakeup', 'RemoteTrigger', 'PushNotification', 'TaskStop', 'Workflow', 'ReportFindings', 'McpTaskCheck',
   'DesignSync', 'PublishPlugin', 'ShareOnboardingGuide']
 const defaults = ['Read', 'Glob', 'Grep']
 /** What a mediated delegated session never runs without a card. */
@@ -33,7 +41,7 @@ export function toolPolicy(store: Store): ToolPolicy {
   table(store)
   const policy: ToolPolicy = { 'read-only': [], 'workspace-write': [] }
   for (const row of store.sql.prepare('SELECT mode,tool FROM tool_policy ORDER BY rowid').all())
-    policy[row.mode as PolicyMode]?.push(String(row.tool))
+    if (!isGlobalSessionTool(row.tool)) policy[row.mode as PolicyMode]?.push(String(row.tool))
   return policy
 }
 
@@ -115,7 +123,7 @@ export function isGranted(granted: readonly Grant[], tool: string, input: Record
 
 /** Whether "Permitir nesta sessão" can apply to this tool: a mediated session cards its edits and commands every time. */
 export function sessionGrantable(tool: string, mediated: boolean) {
-  return !['AskUserQuestion', 'ExitPlanMode'].includes(tool) && !(mediated && mediatedTools.includes(toolOf(tool)))
+  return !isGlobalSessionTool(tool) && !['AskUserQuestion', 'ExitPlanMode'].includes(tool) && !(mediated && mediatedTools.includes(toolOf(tool)))
 }
 
 /** Whether a call runs without a card. */
@@ -123,7 +131,8 @@ export function decidePermission({ tool, input, mode, policy, mediated, granted,
   tool: string; input: Record<string, unknown>; mode: AccessMode; policy: ToolPolicy; mediated: boolean; granted: readonly Grant[]
   /** The full names (`mcp__mirai__mirai_file`) of the tools Mirai registered on its own MCP server for this session. */
   own: ReadonlySet<string>
-}): 'allow' | 'ask' {
+}): 'allow' | 'ask' | 'deny' {
+  if (isGlobalSessionTool(tool)) return 'deny'
   const name = toolOf(tool)
   if (name === 'AskUserQuestion' || name === 'ExitPlanMode') return 'ask'
   // Mirai's own tools decide their access themselves; only their exact names pass, since a person's MCP server may share the prefix.

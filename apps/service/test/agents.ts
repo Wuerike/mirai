@@ -60,3 +60,46 @@ async function exercise(mode:'author'|'csv'|'diff'){
 test('AGENT-02 quatro adaptadores entregam respostas de protocolo na sessão selecionada com identificação correta',()=>exercise('author'))
 test('ACCESS-04 quatro adaptadores criam e releem CSV na raiz e no checkout via ferramentas autorizadas',()=>exercise('csv'))
 test('DIFF-01 escrita pelos quatro adaptadores registra um cartão por chamada com versão anterior e autoria',()=>exercise('diff'))
+
+async function scopedCommunication(deny: boolean) {
+  const dir = mkdtempSync(join(tmpdir(), 'mirai-agents-scoped-')), previous = process.env.MIRAI_WORKSPACE_ROOT
+  process.env.MIRAI_WORKSPACE_ROOT = join(dir, 'activities')
+  const env = { environmentId: 'test' }
+  const store = new Store(join(dir, 'db.sqlite'), env.environmentId), chats = chatsFor(store, controlledAgents())
+  const call = (action: string, target: Target, payload = {}) => dispatch(store, command(action, target, payload))
+  try {
+    const scope = (await call('workspace.create', env, { title: 'Origem', selection: [] })).target as Target
+    const outside = (await call('workspace.create', env, { title: 'Externa', selection: [] })).target as Target
+    const destination = (await call('session.create', scope, { title: 'Destino' })).target as Target
+    const external = (await call('session.create', outside, {})).target as Target
+    for (const target of [destination, external]) await call('session.rename', target, { title: 'Destino PACK' })
+    const records = () => store.events(0, 2048)
+    for (const provider of ['claude', 'codex', 'opencode', 'copilot']) {
+      const origin = (await call('session.create', scope, { provider, accessMode: 'full-access' })).target as Target
+      if (!deny && provider === 'codex') {
+        // A resumed conversation created by an older Mirai only has its old dynamic tools.
+        store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run('codex-legado', origin.sessionId!)
+      }
+      await call('chat.send', origin, { text: deny ? 'PACK-DENY' : 'PACK-SEND ' + provider })
+      const outcome = () => records().find(e => e.target.sessionId === origin.sessionId && e.kind === 'turn.completed')
+      for (let i = 0; i < 100 && !outcome(); i++) await new Promise(resolve => setTimeout(resolve, 20))
+      assert.equal(outcome()?.payload.status, 'completed', provider)
+      assert.equal(records().findLast(e => e.target.sessionId === origin.sessionId && e.kind === 'chat.item')?.payload.text,
+        deny ? 'Comunicação global recusada' : 'Mensagem aceita no destino', provider)
+      assert.equal(records().filter(e => e.kind === 'chat.request' && e.target.sessionId === origin.sessionId).length, 0)
+    }
+    const deliveries = () => records().filter(e => e.kind === 'chat.message' && e.payload.role === 'session')
+    if (!deny) for (let i = 0; i < 100 && deliveries().length < 4; i++) await new Promise(resolve => setTimeout(resolve, 20))
+    assert.deepEqual(deliveries().map(e => [e.target.sessionId, e.payload.text]), deny ? [] :
+      ['claude', 'codex', 'opencode', 'copilot'].map(provider => [destination.sessionId, 'Comprovante ' + provider]))
+  } finally {
+    chats.close()
+    store.close()
+    if (previous === undefined) delete process.env.MIRAI_WORKSPACE_ROOT
+    else process.env.MIRAI_WORKSPACE_ROOT = previous
+    await rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 })
+  }
+}
+
+test('PACK-011 Os quatro canais vedam comunicação global nativa', () => scopedCommunication(true))
+test('PACK os quatro adaptadores publicam e encaminham as ferramentas da atividade', () => scopedCommunication(false))

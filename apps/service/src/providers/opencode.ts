@@ -8,6 +8,7 @@ import {isRecord,type AccessMode,type Data} from '@mirai/contracts'
 import {providerMessageText,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent} from './provider'
 import {LineRpc,type AgentLaunch} from './rpc'
 import {sessionMcp} from './mcp'
+import {globalSessionTools,isGlobalSessionTool} from '../sessions/permissions'
 
 export const openCodeVersion='1.19.6'
 export async function openCodeProgram(){
@@ -24,7 +25,8 @@ export async function openCodeProgram(){
 export async function launchOpenCode(cwd:string){
   const {binary,fromWindows}=await openCodeProgram()
   const program=fromWindows?'/init':binary, prefix=fromWindows?[binary,basename(binary)]:[]
-  const config=JSON.stringify({autoupdate:false,permission:{'*':'ask','mirai_mirai_*':'allow'}})
+  const denyCommunication = Object.fromEntries(globalSessionTools.map(tool => [tool, 'deny']))
+  const config=JSON.stringify({autoupdate:false,permission:{'*':'ask','mirai_mirai_*':'allow',...denyCommunication}})
   const env={...process.env,OPENCODE_CONFIG_CONTENT:config,OPENCODE_DISABLE_AUTOUPDATE:'true',
     WSLENV:[process.env.WSLENV,'OPENCODE_CONFIG_CONTENT','OPENCODE_DISABLE_AUTOUPDATE'].filter(Boolean).join(':')}
   const options={cwd,env,windowsHide:true}
@@ -79,7 +81,8 @@ export class OpenCode implements ChatProvider {
       const tool=isRecord(p.toolCall)?p.toolCall:{}
       const name=tool.kind==='execute'?'Bash':tool.kind==='edit'?'Edit':String(tool.title??tool.kind)
       const mode=this.permissions.mode
-      const answer=this.turn?await this.permissions.ask(this.turn,{kind:'approval',tool:name,input:tool,grantable:false}):undefined
+      const prohibited = [tool.title,tool.kind,tool.toolName].some(isGlobalSessionTool)
+      const answer=this.turn && !prohibited?await this.permissions.ask(this.turn,{kind:'approval',tool:name,input:tool,grantable:false}):undefined
       const allow=answer?.decision==='allow'&&mode==='full-access'&&mode===this.permissions.mode&&!this.permissions.mediated
       const options=Array.isArray(p.options)?p.options.filter(isRecord):[]
       const option=options.find(o=>o.kind===(allow?'allow_once':'reject_once'))

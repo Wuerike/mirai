@@ -1,8 +1,10 @@
 import {createInterface} from 'node:readline'
 import {randomUUID} from 'node:crypto'
 import {spawn} from 'node:child_process'
-import {answer} from './agent-script.mjs'
-const name=process.argv[2],thread=randomUUID(),turnId=randomUUID(),pending=new Map()
+import assert from 'node:assert/strict'
+import {answer,communication} from './agent-script.mjs'
+const name=process.argv[2],turnId=randomUUID(),pending=new Map(),requests=new Map()
+let thread=randomUUID(), dynamicTools, config
 let server,seq=100
 const send=packet=>process.stdout.write(JSON.stringify(packet)+'\n')
 const reply=(id,result)=>send({id,result}),notify=(method,params)=>send({method,params})
@@ -11,28 +13,57 @@ async function file(args){
     const id=++seq
     return new Promise(resolve=>{pending.set(id,resolve);send({id,method:'item/tool/call',params:{threadId:thread,turnId,tool:'mirai_file',callId:String(id),arguments:args}})})
   }
+  return mcp('mirai_file',args)
+}
+async function mcp(tool,args){
   const child=spawn(server.command,server.args,{stdio:'pipe'}),lines=createInterface({input:child.stdout})[Symbol.asyncIterator]()
-  try{child.stdin.write(JSON.stringify({jsonrpc:'2.0',method:'tools/call',id:1,params:{name:'mirai_file',arguments:args}})+'\n')
+  try{child.stdin.write(JSON.stringify({jsonrpc:'2.0',method:'tools/call',id:1,params:{name:tool,arguments:args}})+'\n')
     const res=JSON.parse((await lines.next()).value).result
     if(res.isError)throw Error(res.content[0].text)
     return res.content[0].text
   }finally{child.kill()}
 }
-async function handle({method,params,id,result}){
+function request(method,params){
+  const id=++seq
+  return new Promise(resolve=>{requests.set(id,resolve);send({id,method,params})})
+}
+async function scopedTool(tool,args){
+  if(name==='opencode'||server)return mcp(tool,args)
+  assert.ok(dynamicTools?.some(def=>def.name===tool),tool)
+  const packet=await request('item/tool/call',{threadId:thread,turnId,tool,callId:String(seq),arguments:args})
+  if(!packet.result?.success)throw Error(packet.error?.message??packet.result?.contentItems[0].text)
+  return packet.result.contentItems[0].text
+}
+async function rejectNative(tool){
+  if(name==='codex'){
+    assert.equal(config['features.multi_agent'],false)
+    assert.equal(config['features.multi_agent_v2'],false)
+    const packet=await request('item/tool/call',{threadId:thread,turnId,tool,callId:String(seq),arguments:{}})
+    return packet.result?.success===false || !!packet.error
+  }
+  const packet=await request('session/request_permission',{sessionId:thread,toolCall:{kind:'other',title:tool,toolCallId:tool},
+    options:[{kind:'allow_once',optionId:'yes'},{kind:'reject_once',optionId:'no'}]})
+  return packet.result?.outcome?.optionId==='no'
+}
+async function handle({method,params,id,result,error}){
+  if(!method && requests.has(id)){requests.get(id)({result,error});requests.delete(id);return}
   if(!method && pending.has(id)){if(!result.success)throw Error(result.contentItems[0].text);pending.get(id)(result.contentItems[0].text);pending.delete(id);return}
   if(method==='initialize')reply(id,name==='codex'?{}:{protocolVersion:1,agentInfo:{version:'1.19.6'},agentCapabilities:{loadSession:true}})
   if(method==='account/read')reply(id,{account:{type:'chatgpt'}})
-  if(method==='thread/start'||method==='thread/resume')reply(id,{thread:{id:params.threadId??thread}})
-  if(method==='session/new'||method==='session/load'){server=params.mcpServers[0];reply(id,{sessionId:params.sessionId??thread})}
+  if(method==='thread/start'||method==='thread/resume'){
+    config=params.config;dynamicTools=params.dynamicTools;server=config?.mcp_servers?.mirai
+    thread=params.threadId??thread;reply(id,{thread:{id:thread}})
+  }
+  if(method==='session/new'||method==='session/load'){server=params.mcpServers[0];thread=params.sessionId??thread;reply(id,{sessionId:thread})}
   if(method==='turn/start'){
     notify('turn/started',{threadId:thread,turn:{id:turnId}})
     reply(id,{turn:{id:turnId}})
-    const text=await answer(params.input[0].text,file)
+    const text=await communication(params.input[0].text,scopedTool,rejectNative)??await answer(params.input[0].text,file)
     notify('item/completed',{threadId:thread,turnId,item:{id:randomUUID(),type:'agentMessage',text}})
     notify('turn/completed',{threadId:thread,turn:{id:turnId,status:'completed'}})
   }
   if(method==='session/prompt'){
-    const text=await answer(params.prompt.at(-1).text,file)
+    const text=await communication(params.prompt.at(-1).text,scopedTool,rejectNative)??await answer(params.prompt.at(-1).text,file)
     notify('session/update',{sessionId:thread,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text}}})
     reply(id,{stopReason:'end_turn'})
   }

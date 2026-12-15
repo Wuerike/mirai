@@ -18,7 +18,7 @@ export interface Content {
 export function providerMessageText(content: Content) {
   return content.sessionMessage ? JSON.stringify({ miraiSessionMessage: content.sessionMessage }) + '\n\n' + content.text : content.text
 }
-export interface OpenOptions { strictResume?:boolean; summary?:boolean; resumeAt?: string; fork?: boolean; model?: string }
+export interface OpenOptions { strictResume?:boolean; summary?:boolean; resumeAt?: string; fork?: boolean; model?: string; legacyCatalog?: boolean }
 
 /** How the session's tool calls are decided: Mirai's policy first, then a card. Without it a session has no tools. */
 export interface Permissions {

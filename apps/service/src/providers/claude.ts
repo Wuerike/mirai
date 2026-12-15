@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { isRecord, type AccessMode, type Data } from '@mirai/contracts'
 import { nativeTools } from '../environment/native'
 import { createTranslator, type TimelineEvent } from './translate'
-import { decidePermission, grantsOf, sessionGrantable, type Grant } from '../sessions/permissions'
+import { decidePermission, globalSessionTools, grantsOf, isGlobalSessionTool, sessionGrantable, type Grant } from '../sessions/permissions'
 import type { Question } from '../sessions/requests'
 
 import { providerMessageText, type ChatProvider, type Content, type OpenOptions, type Permissions, type ProviderEvent } from './provider'
@@ -60,6 +60,7 @@ export class Claude implements ChatProvider {
   }
   /** A card's answer as Claude Code reads it. Suggestions go back for this session only: 'localSettings' writes into the person's project. */
   private async card(tool:string,input:Record<string,unknown>,{signal,suggestions=[],agentID}:{signal:AbortSignal;suggestions?:PermissionUpdate[];agentID?:string}):Promise<PermissionResult> {
+    if (isGlobalSessionTool(tool)) return { behavior: 'deny', message: appError('sessionCommunicationActivityOnly').message }
     if(this.decide(tool,input)==='allow') return {behavior:'allow',updatedInput:input}
     if(!this.permissions || this.decide(tool,input)==='deny') return {behavior:'deny',message:'Esta sessão não usa ferramentas.'}
     const question=tool==='AskUserQuestion'
@@ -103,7 +104,8 @@ export class Claude implements ChatProvider {
     const decide:HookCallback=async input=>{
       if(input.hook_event_name!=='PreToolUse') return {}
       const decision=this.decide(input.tool_name,isRecord(input.tool_input) ? input.tool_input : {})
-      return {hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:decision,...(decision==='deny' ? {permissionDecisionReason:'Esta sessão não usa ferramentas.'} : {})}}
+      return {hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:decision,...(decision==='deny' ?
+        {permissionDecisionReason:isGlobalSessionTool(input.tool_name) ? appError('sessionCommunicationActivityOnly').message : 'Esta sessão não usa ferramentas.'} : {})}}
     }
     const canUseTool:CanUseTool=(name,input,options)=>this.card(name,input,options)
     this.process=this.sdk.query({prompt:this.stream as AsyncIterable<SDKUserMessage>,options:{
@@ -114,7 +116,7 @@ export class Claude implements ChatProvider {
       ...(this.permissions ? {systemPrompt:{type:'preset',preset:'claude_code',...(instructions ? {append:instructions} : {})},tools:{type:'preset',preset:'claude_code'},
         settingSources:['user','project','local'],skills:'all'} :
         {systemPrompt:instructions,tools:[],strictMcpConfig:true,settingSources:[],skills:[],settings:{disableAllHooks:true},plugins:[]}),
-      permissionMode:'default',hooks:{PreToolUse:[{hooks:[decide]}]},canUseTool,
+      permissionMode:'default',disallowedTools:globalSessionTools,hooks:{PreToolUse:[{hooks:[decide]}]},canUseTool,
       includePartialMessages:true,forwardSubagentText:true,enableFileCheckpointing:true,thinking:{type:'adaptive',display:'summarized'},
       mcpServers:{mirai:createSdkMcpServer({name:'mirai',tools})},extraArgs:{'replay-user-messages':null},
     }})

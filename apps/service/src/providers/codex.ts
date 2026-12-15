@@ -6,6 +6,8 @@ import {once} from 'node:events'
 import {isRecord,type AccessMode,type Data} from '@mirai/contracts'
 import {providerMessageText,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent} from './provider'
 import {LineRpc,type AgentLaunch} from './rpc'
+import {sessionMcp} from './mcp'
+import {isGlobalSessionTool} from '../sessions/permissions'
 
 // WSL account profiles can add Node and Codex through NVM. Keep profile output off the RPC stream.
 export const startInWslProfile = `login_shell=$(getent passwd "$(id -un)" | cut -d: -f7)
@@ -40,6 +42,7 @@ export class Codex implements ChatProvider {
   private model?:string
   private tools=new Set<string>()
   private results=new Map<string,(result:Data)=>void>()
+  private mcp?: Awaited<ReturnType<typeof sessionMcp>>
   constructor(private cwd:string,private emit:(event:ProviderEvent)=>void,private permissions:Permissions,private launch:AgentLaunch|typeof launchCodex=launchCodex){}
   async open(id?:string,tools:Data[]=[],instructions?:string,options:OpenOptions={}){
     const {cwd,child}=await this.launch(this.cwd)
@@ -50,10 +53,27 @@ export class Codex implements ChatProvider {
     rpc.notify('initialized')
     const auth=await rpc.request('account/read',{refreshToken:false})
     if(!auth.account && auth.requiresOpenaiAuth!==false)throw appError('codexRequiresSignInRunCodexLoginIn')
+    const mcpServers: Data = {}
+    if (id && options.legacyCatalog && tools.length) {
+      this.mcp = await sessionMcp(tools, (tool,args) => new Promise(resolve => {
+        if (!this.turn) { resolve({ success: false, text: appError('codexToolOutsideTheSession').message }); return }
+        const callId = crypto.randomUUID()
+        this.results.set(callId, result => {
+          const items = Array.isArray(result.contentItems) ? result.contentItems : []
+          resolve({ success: result.success === true, text: String(items[0]?.text ?? '') })
+        })
+        this.emit({ kind:'tool', threadId:this.thread, turnId:this.turn, tool, args, callId, requestId:callId })
+      }), false)
+      const { command, args } = this.mcp.definition
+      const executable = process.platform === 'win32' && child.spawnfile === 'wsl.exe'
+        ? (await promisify(execFile)('wsl.exe', ['--exec', 'wslpath', '-a', '-u', command], { encoding: 'utf8', windowsHide: true, timeout: 12_000 })).stdout.trim()
+        : command
+      mcpServers.mirai = { command:executable, args }
+    }
     // Keep direct native writes sandboxed. Mirai validates the activity, checkout and current mode on each dynamic call.
     const common={cwd,approvalPolicy:'untrusted',sandbox:'read-only',approvalsReviewer:'user',developerInstructions:instructions,
       model:options.model,config:{'features.shell_tool':false,'features.unified_exec':false,'features.multi_agent':false,
-        'features.multi_agent_v2':false,'features.apps':false,'features.plugins':false,web_search:'disabled',mcp_servers:{}}}
+        'features.multi_agent_v2':false,'features.apps':false,'features.plugins':false,web_search:'disabled',mcp_servers:mcpServers}}
     const response=await rpc.request(id?'thread/resume':'thread/start',{...common,...id?{threadId:id}:{dynamicTools:tools,environments:[],ephemeral:options.summary??false}})
     if(!isRecord(response.thread)||typeof response.thread.id!=='string'||(id && response.thread.id!==id))throw appError('invalidCodexConversationReference')
     this.model=options.model
@@ -74,6 +94,8 @@ export class Codex implements ChatProvider {
         durationMs:Date.now()-this.at,at:Date.now(),...isRecord(turn.error)?{text:String(turn.error.message)}:{}})
     }else if(method==='item/completed' && isRecord(p.item) && p.item.type==='agentMessage'){
       this.emit({kind:'item',threadId,turnId,item:{kind:'text',itemId:String(p.item.id),text:String(p.item.text),streaming:false,at:Date.now()}})
+    }else if(method==='item/tool/call' && id!==undefined && isGlobalSessionTool(p.tool)){
+      return { success:false, contentItems:[{type:'inputText',text:appError('sessionCommunicationActivityOnly').message}] }
     }else if(method==='item/tool/call' && id!==undefined && turnId===this.turn && this.tools.has(String(p.tool)) && isRecord(p.arguments)){
       const args=p.arguments
       return new Promise(resolve=>{
@@ -123,5 +145,5 @@ export class Codex implements ChatProvider {
   }
   async commands(){return []}
   async rewindFiles(){return {canRewind:false,error:'Codex não oferece restauração de arquivos nesta sessão'}}
-  close(){this.rpc?.close();this.turn='';for(const id of this.results.keys())this.toolResult(id,'Sessão encerrada',false)}
+  close(){this.rpc?.close();this.mcp?.close();this.mcp=undefined;this.turn='';for(const id of this.results.keys())this.toolResult(id,'Sessão encerrada',false)}
 }

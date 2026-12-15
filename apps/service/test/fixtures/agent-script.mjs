@@ -15,3 +15,20 @@ export async function answer(prompt,call) {
   }
   return 'CSV relido '+name
 }
+
+export async function communication(prompt, call, rejectNative) {
+  if (prompt === 'PACK-DENY') {
+    for (const name of ['ListAgents', 'SendMessage']) assert.equal(await rejectNative(name), true, name)
+    await assert.rejects(call('mirai_list_sessions', { scope: 'global' }))
+    return 'Comunicação global recusada'
+  }
+  if (prompt.startsWith('PACK-SEND ')) {
+    const list = JSON.parse(await call('mirai_list_sessions', { name: 'Destino PACK' }))
+    assert.equal(list.status, 'unique')
+    const text = 'Comprovante ' + prompt.slice(10)
+    const result = JSON.parse(await call('mirai_send_message', { id: list.destination.id, operationId: text, text }))
+    assert.equal(result.accepted, true)
+    assert.equal(result.sessionId, list.destination.id)
+    return 'Mensagem aceita no destino'
+  }
+}
