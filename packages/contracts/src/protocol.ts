@@ -171,5 +171,11 @@ export interface AgentInstallation {
   reused?: boolean
   issue?: Message
 }
+export interface AgentLoginView {
+  status: 'running' | 'complete' | 'failed'
+  output:string
+  cursor:number
+  issue?:Message
+}
 
 export type {UsageWindow,UsageBalance,SubscriptionUsage} from './usage.ts'

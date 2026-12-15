@@ -350,6 +350,7 @@ export const enErrors = {
   agentInstallUnusable: "The installed client could not start in this environment.",
   agentInstallInterrupted: "The installation was interrupted.",
   agentInstallFailed: "Could not install the client in this environment.",
+  agentLoginFailed: "The client did not complete sign-in. Try again.",
   agentDisconnected: "{0} disconnected",
   agentExited: "{0} disconnected (exit {1})",
   agentInvalidReply: "Invalid reply from {0}",

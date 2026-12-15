@@ -66,6 +66,10 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'providers.detect':
     case 'providers.cancelInstall':
     case 'providers.install':
+    case 'providers.login':
+    case 'providers.loginRead':
+    case 'providers.loginWrite':
+    case 'providers.loginClose':
       if(!desktop)throw appError('invalidAccess')
       return providerSetupFor(store).request(request,owner)
     case 'usage.read': {

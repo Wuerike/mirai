@@ -3,11 +3,13 @@ import {homedir} from 'node:os'
 import type {Store} from '../storage/database'
 import {AgentInventory,type AgentEnvironment,type inspectAgent} from './inventory'
 import {installAgent} from './install'
-import {wslLocation} from './program'
+import {wslLocation,type resolveAgentProgram} from './program'
+import {ProviderLogins} from './login'
 
 export interface ProviderSetupOptions {
   install?: typeof installAgent
   inspect?: typeof inspectAgent
+  resolveLogin?: typeof resolveAgentProgram
 }
 
 interface InstallationJob {
@@ -35,24 +37,30 @@ export function providerEnvironment(store:Store,target:Target):AgentEnvironment{
 
 class ProviderSetup {
   private readonly inventory:AgentInventory
+  private readonly logins:ProviderLogins
   private readonly detections=new Map<string,Promise<AgentInventoryState>>()
   private readonly jobs=new Map<string,InstallationJob>()
   private closed=false
 
   constructor(private readonly store:Store,private readonly options:ProviderSetupOptions={}){
     this.inventory=new AgentInventory(options.inspect)
+    this.logins=new ProviderLogins(options.resolveLogin,async environment=>{
+      await this.detections.get(environment.id)
+      return this.detect(environment)
+    })
   }
 
-  get busy(){return this.jobs.size>0}
+  get busy(){return this.jobs.size>0||this.logins.busy}
 
   release(owner:object){
     for(const job of this.jobs.values())if(job.owner===owner)job.controller.abort()
+    this.logins.release(owner)
   }
 
   async close(){
     this.closed=true
     for(const job of this.jobs.values())job.controller.abort()
-    await Promise.allSettled([...this.detections.values(),...Array.from(this.jobs.values(),job=>job.pending)])
+    await Promise.allSettled([this.logins.close(),...this.detections.values(),...Array.from(this.jobs.values(),job=>job.pending)])
   }
 
   private detect(environment:AgentEnvironment):Promise<AgentInventoryState>{
@@ -83,6 +91,12 @@ class ProviderSetup {
     const {payload,target}=request
     if(Object.keys(target).some(key=>key!=='environmentId'&&key!=='workspaceId'))throw appError('invalidAccess')
     const environment=providerEnvironment(this.store,target)
+    if(request.action.startsWith('providers.login')){
+      if(this.closed)throw appError('serviceDisconnected')
+      if(request.action==='providers.login'&&isProviderName(payload.provider)&&this.jobs.has(environment.id+'/'+payload.provider))
+        throw appError('operationInProgress')
+      return this.logins.request(request,environment,owner)
+    }
     if(request.action==='providers.detect'||request.action==='providers.status'){
       if(Object.keys(payload).length)throw appError('invalidAccess')
       return request.action==='providers.detect'?{inventory:await this.detect(environment)}:
@@ -102,6 +116,7 @@ class ProviderSetup {
     if(this.closed)throw appError('serviceDisconnected')
     if(this.store.receipt(request))return {installation:this.status(environment,request.operationId)[0]}
     if(active)return {installation:active.state}
+    if(this.logins.running(environment,provider))throw appError('operationInProgress')
     const controller=new AbortController()
     const state:AgentInstallation={operationId:request.operationId,environmentId:environment.id,provider,status:'installing'}
     const record=(update:AgentInstallation)=>this.store.append(request,'providers.installation',{...update})

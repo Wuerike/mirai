@@ -352,6 +352,7 @@ export const ptBRErrors = {
   agentInstallUnusable: "O cliente instalado não conseguiu iniciar neste ambiente.",
   agentInstallInterrupted: "A instalação foi interrompida.",
   agentInstallFailed: "Não foi possível instalar o cliente neste ambiente.",
+  agentLoginFailed: "O cliente não concluiu a autenticação. Tente novamente.",
   agentDisconnected: "{0} desconectado",
   agentExited: "{0} desconectado (saída {1})",
   agentInvalidReply: "Resposta inválida de {0}",
