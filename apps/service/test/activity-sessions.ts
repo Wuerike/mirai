@@ -373,6 +373,7 @@ test('historico especifico',async t=>{
   assert.deepEqual(store.events(0).filter(e=>e.target.sessionId===branch.sessionId && e.kind==='chat.message').map(e=>e.payload.text),['mensagem original'])
   assert.equal(chats.session(branch).accessMode,chats.session(source).accessMode)
   assert.equal(chats.session(branch).parent,source.sessionId)
+  await assert.rejects(call('session.setAccessMode',branch,{accessMode:'full-access'}),/origem/)
   store.sql.prepare('UPDATE chat_sessions SET parent=NULL WHERE id=?').run(branch.sessionId!)
   initRestore(store);assert.equal(chats.session(branch).parent,source.sessionId)
   await assert.rejects(tool(branch,'mirai_file',{operation:'list',worktreeId:otherTree}),/fora da atribuição/)
@@ -425,7 +426,10 @@ test('delegacao na origem',async t=>{
   assert.deepEqual(store.sql.prepare('SELECT job FROM write_reservations WHERE tree=?').all(tree).map(r=>r.job),[child.delegationId])
   await call('session.setAccessMode',a,{accessMode:'read-only'})
   assert.equal(chats.session(child).accessMode,'read-only')
-  await assert.rejects(call('session.setAccessMode',child,{accessMode:'full-access'}),/origem/)
+  await call('session.setAccessMode',child,{accessMode:'full-access'})
+  assert.equal(chats.session(child).accessMode,'full-access')
+  assert.equal(chats.session(a).accessMode,'read-only')
+  await call('session.setAccessMode',child,{accessMode:'read-only'})
   await tool(child,'mirai_ask',{question:'Incluir integração?'})
   await assert.rejects(tool(child,'mirai_result',{result:'prematuro'}),/pergunta pendente/)
   assert.equal(store.sql.prepare('SELECT 1 FROM chat_deliveries WHERE id=?').get(child.delegationId!),undefined)
@@ -1716,4 +1720,54 @@ test('PACK-034 Escolha explícita permanece mesmo se igual à origem', async t =
       assert.equal(chats.session(child).access_source, 'explicit')
     }
   }
+})
+
+test('PACK-025 Escolha manual supera o nível da origem', async t => {
+  const { first, chats, call, create } = await fixture(t, { accessMode: 'read-only' })
+  const start = async (title: string) => (await call('assignment.start', first, { title, instruction: 'Continue' })).target as Target
+  const child = await start('Alterar'), sibling = await start('Preservar'), neighbor = await create()
+  for (const accessMode of ['workspace-write', 'full-access', 'read-only']) {
+    assert.equal((await call('session.setAccessMode', child, { accessMode })).accessMode, accessMode)
+    assert.equal(chats.session(child).accessMode, accessMode)
+    assert.equal(chats.session(first).accessMode, 'read-only')
+    assert.equal(chats.session(sibling).accessMode, 'read-only')
+    assert.equal(chats.session(neighbor).accessMode, 'workspace-write')
+  }
+})
+
+async function packOriginChoice(f: Awaited<ReturnType<typeof fixture>>, child: Target, accessMode: AccessMode) {
+  const user = command('chat.send', f.first, { text: `Altere o acesso de Revisora para ${accessMode}.` })
+  await dispatch(f.store, user)
+  const event = f.store.events(0).find(e => e.operationId === user.operationId && e.kind === 'chat.message')!
+  return { request: command('delegation.setAccessMode', child, { accessMode }), sequence: event.sequence }
+}
+
+test('PACK-035 Última escolha humana vence nos dois sentidos', async t => {
+  const f = await fixture(t, { accessMode: 'read-only' })
+  const { first, chats, call } = f
+  const child = (await call('assignment.start', first, { title: 'Revisora', instruction: 'Continue' })).target as Target
+  const older = await packOriginChoice(f, child, 'workspace-write')
+  await call('session.setAccessMode', child, { accessMode: 'read-only' })
+  assert.equal((await chats.setAccessMode(older.request, older.sequence)).accessMode, 'read-only')
+  assert.equal(chats.session(child).accessMode, 'read-only')
+
+  const recent = await packOriginChoice(f, child, 'full-access')
+  assert.equal((await chats.setAccessMode(recent.request, recent.sequence)).accessMode, 'full-access')
+  assert.equal(chats.session(child).accessMode, 'full-access')
+  assert.equal(chats.session(first).accessMode, 'read-only')
+})
+
+test('PACK-036 Repetição atrasada não reverte decisão posterior', async t => {
+  const f = await fixture(t, { accessMode: 'workspace-write' })
+  const { first, chats, call, store } = f
+  const child = (await call('assignment.start', first, { title: 'Revisora', instruction: 'Continue' })).target as Target
+  const old = await packOriginChoice(f, child, 'read-only')
+  assert.equal((await chats.setAccessMode(old.request, old.sequence)).accessMode, 'read-only')
+  await call('session.setAccessMode', child, { accessMode: 'workspace-write' })
+  assert.equal((await chats.setAccessMode(old.request, old.sequence)).accessMode, 'workspace-write')
+  const replay = command(old.request.action, child, old.request.payload)
+  assert.equal((await chats.setAccessMode(replay, old.sequence)).accessMode, 'workspace-write')
+  assert.equal(chats.session(child).accessMode, 'workspace-write')
+  assert.deepEqual(store.events(0).filter(e => e.kind === 'session.accessMode' && e.target.sessionId === child.sessionId)
+    .map(e => e.payload.accessMode), ['read-only', 'workspace-write'])
 })

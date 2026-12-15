@@ -2,9 +2,12 @@ import type { Store } from '../storage/database'
 import type { ChatSession } from './delegate'
 
 export function initAccessState(store: Store) {
+  const columns = store.sql.prepare("SELECT name FROM pragma_table_info('chat_sessions')").all()
   // Previous versions did not record whether a mode had been chosen or inherited.
-  if (!store.sql.prepare("SELECT 1 FROM pragma_table_info('chat_sessions') WHERE name='access_source'").get())
+  if (!columns.some(column => column.name === 'access_source'))
     store.sql.exec("ALTER TABLE chat_sessions ADD COLUMN access_source TEXT NOT NULL DEFAULT 'explicit' CHECK(access_source IN ('explicit','inherited'))")
+  if (!columns.some(column => column.name === 'access_sequence'))
+    store.sql.exec('ALTER TABLE chat_sessions ADD COLUMN access_sequence INTEGER NOT NULL DEFAULT 0')
 }
 
 /** Only a prompt submitted to this conversation for the calling turn can carry a choice. */
@@ -24,6 +27,10 @@ export function humanTurnPrompt(store: Store, session: ChatSession, turn: string
     ORDER BY e.sequence DESC LIMIT 1`).get(session.id,session.conversation,Number(previous?.sequence ?? 0),Number(current.sequence))
   if (prompt?.action !== 'chat.send') return
   const payload = JSON.parse(String(prompt.payload))
-  if (payload.role === 'user' && typeof payload.text === 'string')
-    return { text: payload.text as string, sequence: Number(prompt.sequence), operation: String(prompt.operation) }
+  if (payload.role === 'user' && typeof payload.text === 'string') {
+    // A queued request keeps the position at which the person submitted it.
+    const sequence = store.sql.prepare(`SELECT MIN(sequence) AS sequence FROM events WHERE operation_id=?
+      AND (kind='chat.message' OR kind='queue.updated')`).get(String(prompt.operation))?.sequence
+    return { text: payload.text as string, sequence: Number(sequence ?? prompt.sequence), operation: String(prompt.operation) }
+  }
 }

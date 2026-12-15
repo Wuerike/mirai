@@ -35,6 +35,7 @@ export interface ChatSession {
   provider?:ProviderId
   accessMode:AccessMode
   access_source:'explicit' | 'inherited'
+  access_sequence?:number
   title_suggestion?:string|null
   id: string; workspace: string; conversation: string; cwd: string; title: string
   role: 'independent' | 'additional' | 'branch'; parent: string | null; delegation: string | null; thread_id: string | null; model?: string | null; ended_at: number | null
@@ -796,15 +797,20 @@ export class Chats {
    * `session.setAccessMode {accessMode}`: kept for the session, applied by its live Claude from the next tool call on
    * (also inside the running turn), and told to Claude with the next message.
    */
-  async setAccessMode(request: Command) {
+  async setAccessMode(request: Command, humanSequence?: number) {
     const session = this.session(request.target), accessMode = accessModes.find(mode => mode === request.payload.accessMode)
     if (!accessMode) throw appError('invalidAccessMode')
     if (archived(this.store, session.workspace)) throw appError('activityArchived')
     const changed:ChatSession[]=[]
-    const result = this.store.once(request, () => {
-      if (session.parent && accessModes.indexOf(accessMode) > accessModes.indexOf(this.accessMode(session.parent))) throw appError('limitedByTheOriginatingSessionSAccessMode')
-      if (session.delegation && session.access_source !== 'explicit')
-        this.store.sql.prepare("UPDATE chat_sessions SET access_source='explicit' WHERE id=?").run(session.id)
+    this.store.once(request, () => {
+      if (session.role==='branch' && session.parent && accessModes.indexOf(accessMode) > accessModes.indexOf(this.accessMode(session.parent)))
+        throw appError('limitedByTheOriginatingSessionSAccessMode')
+      if (session.delegation) {
+        if (humanSequence !== undefined && humanSequence <= (session.access_sequence ?? 0)) return { accessMode: session.accessMode }
+        const choice = this.store.append({...request,target:this.target(session)}, 'session.accessMode', { accessMode })
+        this.store.sql.prepare("UPDATE chat_sessions SET access_source='explicit',access_sequence=? WHERE id=?")
+          .run(humanSequence ?? choice.sequence, session.id)
+      }
       if(accessMode!==session.accessMode)changed.push(session)
       const inherited=this.store.sql.prepare(`SELECT * FROM chat_sessions WHERE parent=? AND delegation IS NOT NULL
         AND access_source='inherited' AND accessMode<>?`).all(session.id,accessMode) as unknown as ChatSession[]
@@ -816,7 +822,8 @@ export class Chats {
       }
       for (const s of changed) {
         this.store.sql.prepare('UPDATE chat_sessions SET accessMode=? WHERE id=?').run(accessMode, s.id)
-        this.store.append({...request,target:this.target(s)}, 'session.accessMode', { accessMode })
+        if (s.id !== session.id || !session.delegation)
+          this.store.append({...request,target:this.target(s)}, 'session.accessMode', { accessMode })
       }
       return { accessMode }
     })
@@ -828,7 +835,7 @@ export class Chats {
       try { mediated = requiresMediatedTools(this, { ...s, accessMode:mode }) } catch {}
       app.setAccess(mode, mediated, `Mirai: modo de acesso agora é ${modeLabels[mode]}`)
     }))
-    return result
+    return { accessMode: this.accessMode(session.id) }
   }
 
   /** `chat.rewind` and `chat.fork`, holding the session while Claude reopens. */
