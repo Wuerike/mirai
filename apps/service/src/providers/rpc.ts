@@ -9,14 +9,14 @@ export class RpcRequestError extends Error {
   constructor(message:string,readonly code?:number){super(message)}
 }
 
-/** Codex and ACP use one JSON object per line on a private stdio connection. */
+/** Provider JSON-RPC uses a private stdio connection with line or Content-Length framing. */
 export class LineRpc {
   private sequence=0
   private pending=new Map<number,{resolve:(result:Data)=>void;reject:(err:Error)=>void}>()
   private ended=false
   constructor(private child:ChildProcessWithoutNullStreams,private name:string,
     receive:(method:string,params:Data,id?:RpcId)=>Promise<Data|void>,
-    disconnected:(message:string,issue?:Message)=>void,private jsonrpc=true) {
+    disconnected:(message:string,issue?:Message)=>void,private jsonrpc=true,private framing:'lines'|'length'='lines') {
     // Drain stderr without retaining prompts, tokens or account information.
     child.stderr.resume()
     const fail=(reason:ApplicationError)=>{
@@ -27,9 +27,7 @@ export class LineRpc {
     child.once('error',e=>fail(appError('agentUnavailableDetail',name,e.message)))
     child.stdin.on('error',()=>fail(appError('agentDisconnected',name)))
     child.once('exit',code=>fail(appError('agentExited',name,code)))
-    const lines=createInterface({input:child.stdout})
-    lines.on('error',()=>fail(appError('agentDisconnected',name)))
-    lines.on('line',line=>{
+    const receiveFrame=(line:string)=>{
       if(this.ended)return
       let frame:unknown
       try{frame=JSON.parse(line)}catch{return fail(appError('agentInvalidReply',name))}
@@ -45,11 +43,36 @@ export class LineRpc {
         if(isRecord(frame.error))task?.reject(new RpcRequestError(name+': '+String(frame.error.message),typeof frame.error.code==='number'?frame.error.code:undefined))
         else task?.resolve(isRecord(frame.result)?frame.result:{})
       }
-    })
+    }
+    if(this.framing==='lines'){
+      const lines=createInterface({input:child.stdout})
+      lines.on('error',()=>fail(appError('agentDisconnected',name)))
+      lines.on('line',receiveFrame)
+    }else {
+      let buffer=Buffer.alloc(0)
+      const invalid=()=>fail(appError('agentInvalidReply',name))
+      child.stdout.on('error',()=>fail(appError('agentDisconnected',name)))
+      child.stdout.on('data',(chunk:Buffer)=>{
+        buffer=Buffer.concat([buffer,chunk])
+        while(!this.ended){
+          const separator=buffer.indexOf('\r\n\r\n')
+          if(separator<0){if(buffer.length>8192)invalid();return}
+          const header=buffer.subarray(0,separator).toString('ascii')
+          const lengths=[...header.matchAll(/^Content-Length:\s*(\d+)\r?$/gim)]
+          const size=Number(lengths[0]?.[1]),start=separator+4,end=start+size
+          if(separator>8192||lengths.length!==1||!Number.isSafeInteger(size)||size<1||size>16*1024*1024){invalid();return}
+          if(buffer.length<end)return
+          const body=buffer.subarray(start,end).toString('utf8')
+          buffer=buffer.subarray(end)
+          receiveFrame(body)
+        }
+      })
+    }
   }
   private write(frame:Data){
     if(this.ended)throw appError('agentDisconnected',this.name)
-    this.child.stdin.write(JSON.stringify({...this.jsonrpc?{jsonrpc:'2.0'}:{},...frame})+'\n')
+    const body=JSON.stringify({...this.jsonrpc?{jsonrpc:'2.0'}:{},...frame})
+    this.child.stdin.write(this.framing==='length'?`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`:`${body}\n`)
   }
   notify(method:string,params?:Data){this.write({method,params})}
   request(method:string,params:Data,timeout?:number):Promise<Data>{

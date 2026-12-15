@@ -89,7 +89,7 @@ test('OpenCode consulta Go com a credencial configurada e separa saldo Zen, zero
   assert.equal(openCodeCredential({other:{type:'api',key}},undefined),null)
 })
 
-import {readCopilotUsage} from '../src/providers/copilotUsage'
+import {openCopilotUsage,readCopilotUsage} from '../src/providers/copilotUsage'
 
 test('Copilot confere login e host das cotas e aceita cache somente da conta ativa',async()=>{
   const active={isAuthenticated:true,login:'Fixture',host:'https://github.com'}
@@ -257,5 +257,35 @@ async function localClaudeUsage(t:TestContext,mode:string){
   return ()=>openClaudeUsage(async ()=>({
     cwd:root,processCwd:root,binary:process.execPath,command:process.execPath,fromWindows:false,env:{...process.env},
     prefix:[resolve('apps/service/test/fixtures/claude-usage.mjs'),state,mode],
+  }))
+}
+
+test('PACK Copilot consulta cotas no executável local e separa contas por host',async t=>{
+  const data=await readCopilotUsage(await localCopilotUsage(t,'live'))
+  assert.equal(data?.publicName,'Fixture')
+  assert.deepEqual(data?.balances,[{label:'Premium',unit:'credits',value:0,resetsAt:Date.UTC(2031,1,1)}])
+  const changed=await readCopilotUsage(await localCopilotUsage(t,'host-swap'))
+  assert.equal(changed?.status,'mismatch')
+  assert.deepEqual(changed?.balances,[])
+  assert.notEqual(data?.account,changed?.account)
+})
+
+test('PACK Copilot só usa cache associado e recusa janela de cota vencida',async t=>{
+  const data=await readCopilotUsage(await localCopilotUsage(t,'valid-cache'))
+  assert.equal(data?.cached,true)
+  assert.deepEqual(data?.balances,[{label:'Premium',unit:'credits',value:2,resetsAt:Date.UTC(2031,1,1)}])
+  const expired=await readCopilotUsage(await localCopilotUsage(t,'expired-cache'))
+  assert.equal(expired?.status,'unavailable')
+  assert.deepEqual(expired?.balances,[])
+  const unverified=await readCopilotUsage(await localCopilotUsage(t,'unsupported'))
+  assert.equal(unverified,null)
+})
+
+async function localCopilotUsage(t:TestContext,mode:string){
+  const root=await mkdtemp(join(tmpdir(),'mirai-copilot-usage-'))
+  t.after(()=>rm(root,{recursive:true,force:true}))
+  return ()=>openCopilotUsage(async ()=>({
+    cwd:root,processCwd:root,binary:process.execPath,command:process.execPath,fromWindows:false,env:{...process.env},
+    prefix:[resolve('apps/service/test/fixtures/copilot-usage.mjs'),mode],
   }))
 }

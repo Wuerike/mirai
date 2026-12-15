@@ -1,4 +1,7 @@
-import {isRecord} from '@mirai/contracts'
+import {appError,isRecord} from '@mirai/contracts'
+import {homedir} from 'node:os'
+import {resolveAgentProgram,startAgentProgram,type AgentProgram} from './program'
+import {LineRpc} from './rpc'
 import {accountKey,failed,numeric,reading,renewal,windowUsage,type UsageBalance,type UsageWindow,type HoldUsage,type UsageReading} from './usage'
 
 interface Identity {isAuthenticated:boolean;login?:string;host?:string;authType?:string}
@@ -9,23 +12,37 @@ interface Source {
   cached():Promise<{host?:string;user:unknown}>
   close():Promise<void>
 }
-async function source():Promise<Source>{
-  const {CopilotClient,RuntimeConnection}=await import('@github/copilot-sdk')
-  const client=new CopilotClient({workingDirectory:process.cwd(),connection:RuntimeConnection.forStdio({path:process.env.MIRAI_COPILOT_PATH})})
-  return {start:()=>client.start(),active:()=>client.getAuthStatus(),close:()=>client.forceStop(),
-    live:async()=>{
-      const data=await client.rpc.account.getQuota({})
-      return {data,identity:await client.getAuthStatus()}
+export async function openCopilotUsage(resolveProgram:(cwd:string)=>Promise<AgentProgram>=cwd=>resolveAgentProgram('copilot',cwd)):Promise<Source>{
+  const program=await resolveProgram(homedir())
+  const child=startAgentProgram(program,['--headless','--stdio','--no-auto-update','--disable-client-telemetry'])
+  const rpc=new LineRpc(child,'Copilot',async()=>{throw appError('agentAcpOperationUnavailable','Copilot')},()=>{},true,'length')
+  const auth=async():Promise<Identity>=>{
+    const status=await rpc.request('auth.getStatus',{},8000)
+    return {isAuthenticated:status.isAuthenticated===true,
+      login:typeof status.login==='string'?status.login:undefined,host:typeof status.host==='string'?status.host:undefined,
+      authType:typeof status.authType==='string'?status.authType:undefined}
+  }
+  return {
+    async start(){
+      const result=await rpc.request('ping',{},5000)
+      if(result.protocolVersion!==4)throw appError('agentAcpIncompatible','Copilot')
     },
-    cached:async()=>{
-      const {authInfo}=await client.rpc.account.getCurrentAuth()
-      return {host:authInfo?.host,user:authInfo && 'copilotUser' in authInfo?authInfo.copilotUser:undefined}
-    }}
+    active:auth,async close(){rpc.close()},
+    async live(){
+      const data=await rpc.request('account.getQuota',{},8000)
+      return {data,identity:await auth()}
+    },
+    async cached(){
+      const {authInfo}=await rpc.request('account.getCurrentAuth',{},3000)
+      return isRecord(authInfo)&&typeof authInfo.host==='string'?{host:authInfo.host,user:authInfo.copilotUser}:{user:null}
+    },
+  }
 }
 function identity(login:unknown,host:unknown){
   if(typeof login!=='string'||!login.trim()||typeof host!=='string'||!host.trim())return null
   try{
     const url=new URL(host.includes('://')?host:'https://'+host)
+    if(url.protocol!=='https:'||url.username||url.password||url.pathname!=='/'||url.search||url.hash)return null
     return accountKey(url.origin.toLowerCase(),login.trim().toLowerCase())
   }catch{return null}
 }
@@ -37,6 +54,8 @@ function quotas(account:string,login:string|undefined,data:unknown,raw=false){
     const labels:Record<string,string>={premium_interactions:'Premium',chat:'Chat',completions:'Completions'}
     const label=labels[name]??name
     const reset=row.resetDate??row.quota_reset_at??(isRecord(data)?data.quota_reset_date_utc??data.quota_reset_date:undefined)
+    const expires=renewal(reset).resetsAt
+    if(raw&&expires!==undefined&&expires<=Date.now())continue
     const unit=(row.tokenBasedBilling??row.token_based_billing)===true?'credits':'requests'
     const entitlement=numeric(row.entitlementRequests??row.entitlement),used=numeric(row.usedRequests)
     const balance=numeric(row.quota_remaining??row.remaining)??(entitlement!==undefined&&entitlement>=0&&used!==undefined?Math.max(0,entitlement-used):undefined)
@@ -53,7 +72,7 @@ function quotas(account:string,login:string|undefined,data:unknown,raw=false){
   if(result.status==='available' && login && /^[a-z0-9][a-z0-9_-]{0,38}$/i.test(login))result.publicName=login
   return result
 }
-export async function readCopilotUsage(open=source,hold?:HoldUsage):Promise<UsageReading|null>{
+export async function readCopilotUsage(open=openCopilotUsage,hold?:HoldUsage):Promise<UsageReading|null>{
   const client=await open()
   const timer=setTimeout(()=>{void client.close().catch(()=>{})},12_000)
   let account:string|null=null
@@ -70,7 +89,7 @@ export async function readCopilotUsage(open=source,hold?:HoldUsage):Promise<Usag
     if(!current.isAuthenticated||current.authType==='api-key')return null
     const currentKey=identity(current.login,current.host)
     if(currentKey!==account)return {...reading(currentKey),status:'mismatch'}
-    if(live && live.identity.isAuthenticated && identity(live.identity.login,live.identity.host)===account)return quotas(account,current.login,live.data)
+    if(live && live.identity.isAuthenticated && live.identity.authType!=='api-key' && identity(live.identity.login,live.identity.host)===account)return quotas(account,current.login,live.data)
     const cached=await client.cached().catch(()=>null)
     if(cached && isRecord(cached.user)){
       if(identity(cached.user.login,cached.host)!==account)return {...reading(account),status:'mismatch'}
@@ -79,7 +98,7 @@ export async function readCopilotUsage(open=source,hold?:HoldUsage):Promise<Usag
       const latestKey=identity(latest.login,latest.host)
       if(latestKey!==account)return {...reading(latestKey),status:'mismatch'}
       const prior=quotas(account,latest.login,cached.user,true)
-      if(prior.status==='available')return {...prior,cached:true}
+      return prior.status==='available'?{...prior,cached:true}:prior
     }
     return live?{...reading(account),status:'mismatch'}:failed(account)
   }catch{return account?failed(account):null}
