@@ -1,8 +1,9 @@
-import { isRecord, type Data } from '@mirai/contracts'
+import { appError, isRecord, type Data } from '@mirai/contracts'
+import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
-import { lstat, open, readdir, realpath } from 'node:fs/promises'
+import { link, lstat, mkdtemp, open, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 
 export const claudeSessionId=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
@@ -23,6 +24,7 @@ interface ClaudeHistory {
   messages:ClaudeHistoryMessage[]
   rows:Data[]
   file:string
+  valid:boolean
 }
 
 function projectKey(cwd:string) {
@@ -55,20 +57,27 @@ async function read(cwd:string,folder:string,sessionId:string,after=0,before=Inf
     const saved=await handle.stat()
     if(!saved.isFile()||!saved.size||saved.nlink!==1||saved.dev!==named.dev||saved.ino!==named.ino||await realpath(file)!==file)return
     const rows:Data[]=[],messages:ClaudeHistoryMessage[]=[]
-    let customTitle:string|undefined,summary:string|undefined
+    let customTitle:string|undefined,summary:string|undefined,valid=true
     const input=handle.createReadStream({autoClose:false,end:saved.size-1})
     const lines=createInterface({input,crlfDelay:Infinity})
     try{
       for await(const line of lines){
         if(!line.trim())continue
         let row:unknown
-        try{row=JSON.parse(line)}catch{continue}
-        if(!isRecord(row))continue
-        if(row.sessionId===sessionId)rows.push(row)
+        try{row=JSON.parse(line)}catch{valid=false;continue}
+        if(!isRecord(row)){valid=false;continue}
+        if(row.sessionId===sessionId||row.sessionId===undefined)rows.push(row)
+        else valid=false
         if(row.type==='user'||row.type==='assistant'){
           if(row.isSidechain===true)continue
           if(row.sessionId!==sessionId||typeof row.cwd!=='string'||resolve(row.cwd)!==cwd)return
-          if(typeof row.uuid!=='string'||!isRecord(row.message)||row.message.role!==row.type)continue
+          if(typeof row.uuid!=='string'||!isRecord(row.message)||row.message.role!==row.type){valid=false;continue}
+          const content=row.message.content
+          if((row.type==='assistant'&&typeof row.message.id!=='string')||
+            !(row.type==='user'&&typeof content==='string')&&!(Array.isArray(content)&&content.every(block=>isRecord(block)&&typeof block.type==='string'))){
+            valid=false
+            continue
+          }
           messages.push({type:row.type,uuid:row.uuid,session_id:sessionId,
             parent_tool_use_id:typeof row.parent_tool_use_id==='string'?row.parent_tool_use_id:null,message:row.message})
         }else if(row.sessionId===sessionId){
@@ -77,7 +86,7 @@ async function read(cwd:string,folder:string,sessionId:string,after=0,before=Inf
         }else if(row.type==='summary'&&typeof row.summary==='string')summary=row.summary
       }
     }finally{lines.close();input.destroy()}
-    if(messages.length)return {sessionId,customTitle,summary,lastModified:saved.mtimeMs,messages,rows,file}
+    if(messages.length)return {valid,sessionId,customTitle,summary,lastModified:saved.mtimeMs,messages,rows,file}
   }finally{await handle.close()}
 }
 
@@ -98,4 +107,67 @@ export async function listClaudeSessions(cwd:string,env=process.env,after=0,befo
     if(history)found.push(history)
   }
   return found.sort((a,b)=>b.lastModified-a.lastModified)
+}
+
+// These rows only decorate the transcript or track local files. A new branch starts its own checkpoints.
+const localRecords=new Set(['summary','custom-title','ai-title','tag','last-prompt','queue-operation','file-history-snapshot',
+  'api-request','api-request-shape','api-request-blob','tools-used','mode','cost-state'])
+const localAttachments=new Set(['environment','model','deferred_tools_delta','agent_listing_delta','skill_listing',
+  'total_tokens_reminder','session_context','date'])
+
+function safeAttachment(row:Data) {
+  if(row.type!=='attachment'||!isRecord(row.attachment))return false
+  const a=row.attachment
+  return typeof a.type==='string'&&(localAttachments.has(a.type)||
+    a.type==='remote_session_change'&&!a.url&&!a.managedPr&&!a.managedCommit)
+}
+
+export async function forkClaudeHistory(cwd:string,source:string,lastMessage:string,env=process.env){
+  const reject=()=>appError('claudeHistoryCannotBeBranched')
+  const history=await getClaudeSession(cwd,source,env)
+  if(!history?.valid)throw reject()
+  const chain=new Map<string,Data>(),metadata:Data[]=[]
+  for(const row of history.rows){
+    if(row.isSidechain===true)continue
+    if(row.type==='user'||row.type==='assistant'||row.type==='progress'||row.type==='system'&&row.subtype==='turn_duration'||safeAttachment(row)){
+      if(typeof row.uuid!=='string'||chain.has(row.uuid))throw reject()
+      chain.set(row.uuid,row)
+    }else if(row.type==='api-request-route'||row.type==='atis-latch')metadata.push(row)
+    else if(typeof row.type==='string'&&localRecords.has(row.type))continue
+    // Compaction, organization ownership and other state need Claude's native migration semantics.
+    else throw reject()
+  }
+  let current=chain.get(lastMessage)
+  if(current?.type!=='assistant')throw reject()
+  const keep:Data[]=[],visited=new Set<Data>()
+  while(current){
+    if(visited.has(current))throw reject()
+    visited.add(current)
+    if(current.type==='user'||current.type==='assistant'||safeAttachment(current))keep.push(current)
+    if(current.parentUuid==null)break
+    const parent:Data|undefined=typeof current.parentUuid==='string'?chain.get(current.parentUuid):undefined
+    if(!parent)throw reject()
+    current=parent
+  }
+  if(!keep.some(row=>row.type==='user'))throw reject()
+  const folder=dirname(history.file),thread=randomUUID()
+  const scratch=await mkdtemp(join(folder,'.mirai-branch-'))
+  try{
+    const temporary=join(scratch,'transcript')
+    const timestamp=new Date().toISOString()
+    let parentUuid:string|null=null
+    const messages=keep.reverse().map(row=>{
+      const uuid=randomUUID()
+      const branch={...row,uuid,parentUuid,sessionId:thread,
+        forkedFrom:{sessionId:source,messageUuid:row.uuid}}
+      parentUuid=uuid
+      return JSON.stringify(branch)
+    })
+    const rows=[...metadata.map(row=>JSON.stringify({...row,sessionId:thread})),...messages]
+    if(history.customTitle)rows.push(JSON.stringify({type:'custom-title',customTitle:history.customTitle+' (fork)',sessionId:thread,uuid:randomUUID(),timestamp}))
+    await writeFile(temporary,rows.join('\n')+'\n',{mode:0o600,flag:'wx'})
+    if(await realpath(folder)!==folder)throw reject()
+    await link(temporary,join(folder,thread+'.jsonl'))
+    return thread
+  }finally{await rm(scratch,{recursive:true,force:true})}
 }

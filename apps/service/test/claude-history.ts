@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import type { Data } from '@mirai/contracts'
-import { getClaudeSession, listClaudeSessions } from '../src/providers/claudeHistory'
+import { forkClaudeHistory, getClaudeSession, listClaudeSessions } from '../src/providers/claudeHistory'
 
 async function profile(t:TestContext){
   const root=await mkdtemp(join(tmpdir(),'mirai-claude-history-'))
@@ -44,4 +44,32 @@ test('PACK Claude recusa históricos alheios mesmo quando o nome da pasta coinci
   assert.equal(await getClaudeSession(cwd,link,env),undefined)
   assert.equal(await getClaudeSession(cwd,'../other-project',env),undefined)
   assert.deepEqual(await listClaudeSessions(cwd,env),[])
+})
+
+test('PACK Claude ramifica até a mensagem solicitada sem reescrever a conversa original',async t=>{
+  const {cwd,env,write,folder}=await profile(t),id=randomUUID()
+  const user=entry(cwd,id,'Pedido original')
+  const reply={cwd,sessionId:id,type:'assistant',uuid:randomUUID(),parentUuid:user.uuid,
+    message:{role:'assistant',id:'msg_fixture',content:[{type:'text',text:'Resposta autorizada'}]}}
+  const later={...entry(cwd,id,'Turno excluído'),parentUuid:reply.uuid}
+  const attachment={cwd,sessionId:id,type:'attachment',uuid:randomUUID(),parentUuid:user.uuid,
+    attachment:{type:'date',date:'2026-12-14'}}
+  await write(id,[user,attachment,{...reply,parentUuid:attachment.uuid},later,{type:'api-request-route',provider:'unrecorded',credential:'unrecorded',sessionId:id}])
+  const original=await readFile(join(folder,id+'.jsonl'),'utf8')
+  const branch=await forkClaudeHistory(cwd,id,reply.uuid,env)
+  assert.notEqual(branch,id)
+  const history=await getClaudeSession(cwd,branch,env)
+  assert.deepEqual(history?.messages.map(m=>m.message),[user.message,reply.message])
+  assert.ok(history?.messages.every(m=>m.session_id===branch&&m.uuid!==user.uuid&&m.uuid!==reply.uuid))
+  assert.equal(await readFile(join(folder,id+'.jsonl'),'utf8'),original)
+})
+
+test('PACK Claude recusa ramificação com contexto nativo incompatível',async t=>{
+  const {cwd,env,write,folder}=await profile(t),id=randomUUID()
+  const user=entry(cwd,id,'Pedido original')
+  const reply={cwd,sessionId:id,type:'assistant',uuid:randomUUID(),parentUuid:user.uuid,
+    message:{role:'assistant',id:'msg_fixture',content:[{type:'text',text:'Resposta autorizada'}]}}
+  await write(id,[user,reply,{sessionId:id,type:'session-owner',restricted:true}])
+  await assert.rejects(forkClaudeHistory(cwd,id,reply.uuid,env),/ramifica/)
+  assert.deepEqual(await readdir(folder),[id+'.jsonl'])
 })

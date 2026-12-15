@@ -7,7 +7,6 @@ import { initAccess, sessionFile, decideAccess, effectiveAccessMode, reconcileAs
 import { changeDelegatedAccess } from '../delegations/changeAccess'
 import { questionsFor, initQuestions, recordQuestion, resolveQuestion, recordAnswer, pendingQuestion, forwardGuidance } from '../delegations/questions'
 import { assignment, assignmentEvent, delegatedAccess, finalAssignmentText, deliverAssignment, initAssignments, readyTrees, sendAssignmentInstruction, startAssignment } from '../delegations/assign'
-import type { ClaudeTransport } from '../providers/claude'
 import { providerMessageText, type ChatProvider, type Content, type OpenOptions, type ProviderAccess, type ProviderEvent, type ProviderId, type ProviderRegistry } from '../providers/provider'
 import { providerRegistry } from '../providers/registry'
 import type { ChatItem } from '../providers/translate'
@@ -69,7 +68,7 @@ export class Chats {
   readonly replaced = new Map<string, string>()
   /** The turn each subagent call ran in, by session and call. */
   private launches = new Map<string, string>()
-  constructor(readonly store: Store, claudeTransport?:ClaudeTransport, private providers:ProviderRegistry=providerRegistry(claudeTransport)) {
+  constructor(readonly store: Store, private providers:ProviderRegistry=providerRegistry()) {
     // chat_outputs is keyed by session and item: a fork or an adoption repeats the tool ids of the conversation it continues.
     if (store.sql.prepare('PRAGMA table_info(chat_outputs)').all().some(column => column.name === 'session_id' && column.pk === 0)) store.sql.exec('DROP TABLE chat_outputs')
     store.sql.exec(`CREATE TABLE IF NOT EXISTS chat_sessions (
@@ -365,7 +364,10 @@ export class Chats {
       WHERE conversation=? AND provider=? AND thread=? AND version>=?`).get(session.conversation, provider, priorThread, session.role==='independent' ? 2 : 1)
     const connection = app.open(priorThread ?? undefined, sessionTools(session, !!hasPrevious),
       `${roleInstructions} ${accessInstructions} ${sessionToolInstructions}`.trim(),
-      { ...session.model ? { model: session.model } : {}, legacyCatalog, ...options })
+      { ...session.model ? { model: session.model } : {}, legacyCatalog, ...provider==='claude'&&priorThread?{
+        strictResume:!!this.store.sql.prepare('SELECT 1 FROM native_conversations WHERE conversation=? AND provider=? AND last_sequence>0')
+          .get(session.conversation,provider),
+      }:{}, ...options })
       .then(thread => {
         if (this.closed || this.connections.get(session.id)!==connection) {app.close(); throw appError('connectionClosed')}
         opened = true

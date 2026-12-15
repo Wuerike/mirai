@@ -54,7 +54,7 @@ export function subscriptionsFor(store:Store,sources?:UsageSources){
 const sessions = new WeakMap<Store, Chats>()
 export function chatsFor(store: Store, providers?:ProviderRegistry) {
   let chats = sessions.get(store)
-  if (!chats) { chats = new Chats(store,undefined,providers); sessions.set(store, chats) }
+  if (!chats) { chats = new Chats(store,providers); sessions.set(store, chats) }
   return chats
 }
 

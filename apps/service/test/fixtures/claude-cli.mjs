@@ -1,18 +1,21 @@
 import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
+import {randomUUID} from 'node:crypto'
 import {createInterface} from 'node:readline'
+import {answer,communication} from './agent-script.mjs'
 
 const [behavior,...args]=process.argv.slice(2)
-const value=flag=>args[args.indexOf(flag)+1]
+const value=flag=>args.includes(flag)?args[args.indexOf(flag)+1]:undefined
 for(const flag of ['--print','--verbose','--await-initialize','--replay-user-messages'])assert.ok(args.includes(flag),flag)
 assert.equal(value('--input-format'),'stream-json')
 assert.equal(value('--output-format'),'stream-json')
 assert.equal(value('--permission-mode'),'default')
-const sessionId=value('--session-id')
+const sessionId=value('--resume')??value('--session-id')
 const pending=new Map()
 let sequence=0
 let interrupted=false
 const send=frame=>process.stdout.write(JSON.stringify(frame)+'\n')
+const event=frame=>send({session_id:sessionId,uuid:randomUUID(),...frame})
 const reply=(id,data)=>send({type:'control_response',response:{subtype:'success',request_id:id,response:data}})
 const request=request=>{
   const id='fixture-'+(++sequence)
@@ -21,7 +24,7 @@ const request=request=>{
     send({type:'control_request',request_id:id,request})
   })
 }
-async function mcp(){
+async function mcp(run){
   const {command,args}=JSON.parse(value('--mcp-config')).mcpServers.mirai
   const child=spawn(command,args,{stdio:'pipe'})
   const output=createInterface({input:child.stdout})[Symbol.asyncIterator]()
@@ -31,11 +34,51 @@ async function mcp(){
       return JSON.parse((await output.next()).value).result
     }
     assert.equal((await call('initialize',{protocolVersion:'2024-11-05'})).serverInfo.name,'mirai')
-    assert.equal((await call('tools/list',{})).tools[0].name,'mirai_file')
-    const response=await call('tools/call',{name:'mirai_file',arguments:{operation:'read'},_meta:{'claudecode/toolUseId':'fixture-tool'}})
-    assert.equal(response.isError,false)
-    assert.equal(response.content[0].text,'Resposta MCP')
+    return await run(call)
   }finally{child.kill()}
+}
+
+function decide(tool,input={}){
+  return request({subtype:'hook_callback',callback_id:'mirai-pre-tool',
+    input:{hook_event_name:'PreToolUse',tool_name:tool,tool_input:input}})
+}
+const approve=(tool,input={})=>request({subtype:'can_use_tool',tool_name:tool,input})
+function assistant(content){
+  event({type:'assistant',message:{id:randomUUID(),role:'assistant',content}})
+}
+function complete(){
+  event({type:'result',subtype:'success',is_error:false,duration_ms:1,
+    usage:{input_tokens:1,output_tokens:1,cache_read_input_tokens:0,cache_creation_input_tokens:0},modelUsage:{}})
+}
+async function agent(frame){
+  send({...frame,isReplay:true})
+  const prompt=Array.isArray(frame.message.content)?frame.message.content.at(-1).text:frame.message.content
+  const scoped=async(tool,args)=>mcp(async call=>{
+    const id=randomUUID(),mcpName='mcp__mirai__'+tool
+    const response=await call('tools/call',{name:tool,arguments:args,_meta:{'claudecode/toolUseId':id}})
+    if(response.isError)throw Error(response.content[0].text)
+    return response.content[0].text
+  })
+  const deny=async tool=>{
+    assert.ok(value('--disallowedTools').split(',').includes(tool),tool)
+    const hook=await decide(tool),approval=await approve(tool)
+    return hook.response.hookSpecificOutput.permissionDecision==='deny'&&approval.response.behavior==='deny'
+  }
+  const native=async()=>{
+    const approval=await approve('Bash',{command:'printf fixture'})
+    return approval.response.behavior==='allow'
+  }
+  const text=await communication(prompt,scoped,deny,native)??await answer(prompt,async args=>mcp(async call=>{
+    const id=randomUUID()
+    assistant([{type:'tool_use',id,name:'mcp__mirai__mirai_file',input:args}])
+    const response=await call('tools/call',{name:'mirai_file',arguments:args,_meta:{'claudecode/toolUseId':id}})
+    const text=response.content[0].text
+    event({type:'user',message:{role:'user',content:[{type:'tool_result',tool_use_id:id,content:text,is_error:response.isError}]}})
+    if(response.isError)throw Error(text)
+    return text
+  }))
+  assistant([{type:'text',text}])
+  complete()
 }
 async function handle(frame){
   if(frame.type==='control_response'){
@@ -46,10 +89,34 @@ async function handle(frame){
   if(frame.type==='control_request'){
     const {subtype,mode,hooks}=frame.request
     if(subtype==='initialize'){
-      assert.equal(hooks.PreToolUse[0].onFailure,'block')
-      reply(frame.request_id,{hooks_applied:behavior!=='no-hook',hook_on_failure_supported:true,models:[],commands:[]})
+      if(behavior==='summary'){
+        assert.deepEqual(frame.request.systemPrompt,['Resumo isolado'])
+        assert.equal(value('--tools'),'')
+        assert.ok(args.includes('--no-session-persistence'))
+        assert.ok(args.includes('--strict-mcp-config'))
+        assert.equal(value('--permission-prompts'),'none')
+        assert.equal(value('--mcp-config'),undefined)
+        assert.equal(hooks,undefined)
+      }else{
+        assert.equal(hooks.PreToolUse[0].onFailure,'block')
+        if(behavior==='resume'){
+          assert.equal(frame.request.appendSystemPrompt,'Instruções do Mirai')
+          assert.equal(value('--resume'),sessionId)
+          assert.equal(value('--session-id'),undefined)
+          assert.equal(value('--model'),'fixture-model')
+        }
+      }
+      reply(frame.request_id,{hooks_applied:behavior!=='no-hook',hook_on_failure_supported:true,
+        models:[{value:'fixture-model',displayName:'Modelo Fixture',description:''}],commands:[{name:'compact',description:'Compactar',argumentHint:''}]})
     }else if(subtype==='set_permission_mode')reply(frame.request_id,{mode})
-    else if(subtype==='interrupt'){
+    else if(subtype==='set_model'){
+      assert.equal(frame.request.model,'second-model')
+      reply(frame.request_id,{})
+    }else if(subtype==='rewind_files'){
+      assert.equal(frame.request.user_message_id,'e15ce4e3-3a74-43c6-b345-1f557c42c3ad')
+      assert.equal(frame.request.dry_run,true)
+      reply(frame.request_id,{canRewind:true,filesChanged:['notes.txt']})
+    }else if(subtype==='interrupt'){
       interrupted=true
       reply(frame.request_id,{})
     }
@@ -57,17 +124,31 @@ async function handle(frame){
   }
   assert.equal(frame.type,'user')
   assert.equal(frame.session_id,sessionId)
+  if(behavior==='agent')return agent(frame)
+  if(behavior==='resume'||behavior==='summary'){
+    if(behavior==='resume')assert.deepEqual(frame.message.content,[{type:'text',text:'Nova permissão'},
+      {type:'image',source:{type:'base64',media_type:'image/png',data:'eA=='}},{type:'text',text:'/compact'}])
+    else assert.equal(frame.message.content,'Resuma')
+    send({...frame,isReplay:true})
+    assistant([{type:'text',text:'Resumido'}])
+    complete()
+    return
+  }
   assert.equal(frame.message.content,'TRANSPORT')
-  const hook=await request({subtype:'hook_callback',callback_id:'mirai-pre-tool',
-    input:{hook_event_name:'PreToolUse',tool_name:'Bash',tool_input:{command:'fixture'}}})
+  const hook=await decide('Bash',{command:'fixture'})
   assert.equal(hook.response.hookSpecificOutput.permissionDecision,'ask')
-  const approval=await request({subtype:'can_use_tool',tool_name:'Bash',input:{command:'fixture'}})
+  const approval=await approve('Bash',{command:'fixture'})
   assert.equal(approval.response.behavior,'deny')
-  await mcp()
-  send({type:'system',subtype:'task_started',task_id:'fixture-task',session_id:sessionId})
-  send({type:'assistant',parent_tool_use_id:'agent-tool',session_id:sessionId,message:{content:[{type:'text',text:'Trabalho atribuído'}]}})
+  await mcp(async call=>{
+    assert.equal((await call('tools/list',{})).tools[0].name,'mirai_file')
+    const response=await call('tools/call',{name:'mirai_file',arguments:{operation:'read'},_meta:{'claudecode/toolUseId':'fixture-tool'}})
+    assert.equal(response.isError,false)
+    assert.equal(response.content[0].text,'Resposta MCP')
+  })
+  event({type:'system',subtype:'task_started',task_id:'fixture-task'})
+  event({type:'assistant',parent_tool_use_id:'agent-tool',message:{content:[{type:'text',text:'Trabalho atribuído'}]}})
   assert.equal(interrupted,true)
-  send({type:'result',terminal_reason:'aborted_streaming',session_id:sessionId})
+  event({type:'result',terminal_reason:'aborted_streaming'})
 }
 for await(const line of createInterface({input:process.stdin}))void handle(JSON.parse(line)).catch(error=>{
   console.error(error)

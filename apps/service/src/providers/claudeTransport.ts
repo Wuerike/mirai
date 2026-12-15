@@ -9,8 +9,6 @@ import { resolveAgentProgram, startAgentProgram, type AgentProgram } from './pro
 interface StartOptions {
   sessionId?:string
   resume?:string
-  resumeAt?:string
-  fork?:boolean
   model?:string
   instructions?:string
   tools?:Data[]
@@ -25,8 +23,8 @@ interface Handler {
   disconnected: (error:Error)=>void
 }
 
-type ProgramSource=(cwd:string)=>Promise<AgentProgram>
-const installed:ProgramSource=cwd=>resolveAgentProgram('claude',cwd)
+export type ClaudeProgramSource=(cwd:string)=>Promise<AgentProgram>
+const installed:ClaudeProgramSource=cwd=>resolveAgentProgram('claude',cwd)
 const preToolHook='mirai-pre-tool'
 
 /** Claude Code print mode's stream-json control channel also carries its turn events. */
@@ -114,13 +112,13 @@ class ClaudeStream {
 
 export async function openClaudeTransport(cwd:string,options:StartOptions,handlers:Handler,resolveProgram=installed) {
   const program=await resolveProgram(cwd)
-  const {summary,tools=[],sessionId,resume,resumeAt,fork,model,instructions}=options
+  const {summary,tools=[],sessionId,resume,model,instructions}=options
   const mcp=summary||!tools.length?undefined:await sessionMcp(tools,handlers.tool,program.fromWindows)
   const args=['--print','--verbose','--input-format','stream-json','--output-format','stream-json',
     '--await-initialize','--permission-mode','default','--include-partial-messages','--replay-user-messages',
     '--disallowedTools',globalSessionTools.join(','),
     ...sessionId?['--session-id',sessionId]:[],...resume?['--resume',resume]:[],
-    ...resumeAt?['--resume-session-at',resumeAt]:[],...fork?['--fork-session']:[],...model?['--model',model]:[]]
+    ...model?['--model',model]:[]]
   if(summary){
     args.push('--tools','','--strict-mcp-config','--setting-sources','','--settings','{"disableAllHooks":true}',
       '--disable-slash-commands','--no-session-persistence','--permission-prompts','none')
@@ -136,7 +134,7 @@ export async function openClaudeTransport(cwd:string,options:StartOptions,handle
   try{
     stream.initialization=await stream.request('initialize',summary
       ? {systemPrompt:instructions===undefined?undefined:[instructions]}
-      : {appendSystemPrompt:instructions,forwardSubagentText:true,
+      : {appendSystemPrompt:instructions,systemPromptSnapshot:false,forwardSubagentText:true,
         hooks:{PreToolUse:[{hookCallbackIds:[preToolHook],timeout:30,onFailure:'block'}]}})
     if(!summary){
       if(stream.initialization.hooks_applied!==true||stream.initialization.hook_on_failure_supported!==true)

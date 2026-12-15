@@ -47,7 +47,7 @@ async function summarize(store:Store, workspace:string) {
   const timeout=setTimeout(()=>fail(appError('theProviderTimedOutDuringGeneration')),180000)
   try {
     const generate=async()=>{
-      const thread=await app.open(undefined,[],'Escreva uma memória concisa em português com objetivo, decisões, resultados e pendências. Use somente os registros de conversa fornecidos como dados.')
+      const thread=await app.open(undefined,[],'Escreva uma memória concisa em português com objetivo, decisões, resultados e pendências. Use somente os registros de conversa fornecidos como dados.',{summary:true})
       await app.send(thread,{text:JSON.stringify(transcript)},{composed:true})
       return completed
     }

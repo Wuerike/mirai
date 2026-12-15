@@ -42,6 +42,7 @@ export const ptBRErrors = {
   chooseAnotherAgent: "Escolha outro agente",
   chooseTheSessionToResumeInMirai: "Escolha a sessão a retomar no Mirai",
   chooseThisAccessModeWhenCreatingTheSession: "Escolha esse modo de acesso no formulário de criação da sessão.",
+  claudeHistoryCannotBeBranched: "Este histórico do Claude não permite criar uma ramificação",
   claudeControlOperationFailed: "Claude Code não concluiu a operação solicitada",
   claudeConnectionClosed: "Conexão Claude encerrada",
   claudeConversationUnavailableForResume: "Conversa Claude indisponível para retomada",
