@@ -2,6 +2,7 @@ import { appError, resolveLocale, sessionKey, type Data, type Target } from '@mi
 import { archived } from '../lifecycle/archive'
 import type { Chats, ChatSession } from './delegate'
 import { linkedAssignments, nativeDestinations } from './nativeDestinations'
+import { resolveDestination } from './resolveDestination'
 import { activitySessionTitles } from './titles'
 
 export interface DirectoryDestination {
@@ -42,6 +43,15 @@ export function checkDirectoryScope(args: Data, allowed: readonly string[]) {
 }
 
 export function listSessions(chats: Chats, caller: Target, args: Data) {
-  checkDirectoryScope(args, [])
-  return { sessions: activityDirectory(chats, caller).map(({ id, title, type, available }) => ({ id, title, type, available })) }
+  checkDirectoryScope(args, ['name'])
+  const destinations = activityDirectory(chats, caller)
+  if (args.name === undefined) return { sessions: destinations.map(describeDestination) }
+  const result = resolveDestination(destinations, args.name)
+  if (result.status === 'unique') return { ...result, destination: describeDestination(result.destination) }
+  if (result.status === 'ambiguous') return { ...result, candidates: result.candidates.map(describeDestination) }
+  return result
+}
+
+export function describeDestination({ id, title, type, available }: DirectoryDestination) {
+  return { id, title, type, available }
 }

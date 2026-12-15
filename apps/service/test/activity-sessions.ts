@@ -1377,3 +1377,42 @@ test('PACK-018 Cada entrada tem tipo título ID e disponibilidade', async t => {
   assert.equal(typeof native.id, 'string')
   assert.equal(new Set(sessions.map((e: Data) => e.id)).size, 4)
 })
+
+test('PACK-006 Sessão 2 ignora homônima externa', async t => {
+  const { call, first, create, tool, sent } = await fixture(t)
+  const unique = await create()
+  const outside = (await call('workspace.create', env, { title: 'Outra', selection: [] })).target as Target
+  await call('session.create', outside)
+  await call('chat.send', first, { text: 'Localize', displayLocale: 'pt-BR' })
+  sent.length = 0
+  const result = JSON.parse(await tool(first, 'mirai_list_sessions', { name: '  sessa\u0303o 2 ' }))
+  assert.equal(result.status, 'unique')
+  assert.equal(result.destination.id, unique.sessionId)
+  assert.deepEqual(sent, [])
+})
+
+test('PACK-007 Duas candidatas devolvem os IDs e zero envios', async t => {
+  const { call, first, create, tool, sent, open } = await fixture(t)
+  const a = await create(), b = await create()
+  await call('session.rename', a, { title: 'Revisão' })
+  await call('session.rename', b, { title: 'Revisão' })
+  await call('session.end', b)
+  const result = JSON.parse(await tool(first, 'mirai_list_sessions', { name: 'REVISÃO' }))
+  assert.equal(result.status, 'ambiguous')
+  assert.deepEqual(result.candidates.map((entry: Data) => [entry.id, entry.available]), [[a.sessionId, true], [b.sessionId, false]])
+  assert.deepEqual(sent, [])
+  assert.equal(open.mock.callCount(), 0)
+})
+
+test('PACK-008 Nome ausente gera zero tentativas', async t => {
+  const { call, first, create, tool, sent, open } = await fixture(t)
+  const peer = await create()
+  await call('session.rename', peer, { title: 'Relatório contábil' })
+  for (const name of ['Relatório', 'relatorio-contabil', 'Relatório contabil', 'Relatório  contábil', 'Outro']) {
+    const result = JSON.parse(await tool(first, 'mirai_list_sessions', { name }))
+    assert.equal(result.status, 'missing')
+    assert.ok(!JSON.stringify(result).includes(peer.sessionId!))
+  }
+  assert.deepEqual(sent, [])
+  assert.equal(open.mock.callCount(), 0)
+})
