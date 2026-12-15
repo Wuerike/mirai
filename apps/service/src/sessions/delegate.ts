@@ -395,7 +395,7 @@ export class Chats {
       if (turnId && event.item.kind === 'tool' && ['Agent', 'Task'].includes(event.item.name)) this.launches.set(session.id + ':' + event.item.itemId, turnId)
     }
     if (event.kind === 'task') {
-      this.store.append(req, 'chat.task', event.task)
+      this.store.append(req, 'chat.task', { ...event.task, provider: session.provider ?? 'claude', nativeThreadId: event.threadId })
       if (event.task.state !== 'running') this.requests.expire({ sessionId: session.id }, p => p.agentId === event.task.taskId)
     }
     if (event.kind === 'started') {

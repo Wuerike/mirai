@@ -29,6 +29,7 @@ import { discover, LineClient } from '../src/client'
 import { updateBlockers } from '../src/updates'
 import { enqueue, queued } from '../src/sessions/queue'
 import { activitySessionTitles } from '../src/sessions/titles'
+import { linkedAssignments, nativeDestinations } from '../src/sessions/nativeDestinations'
 
 const env={environmentId:'test'}
 async function fixture(t:TestContext,{offline=false,accessMode='workspace-write',providers}:{offline?:boolean;accessMode?:AccessMode;providers?:ProviderRegistry}={}) {
@@ -1284,4 +1285,44 @@ test('PACK títulos de ramificação, terminal e contador usam o idioma da inter
   const reset = (await call('chat.send', first, { text: '/clear' })).target as Target
   await call('session.rename', reset, { title: 'Resumo' })
   assert.equal(activitySessionTitles(store, scope.workspaceId!, 'en').get(sessionKey(first)), 'Resumo')
+})
+
+function packTask(threadId: string, description: string, state: 'running' | 'completed' = 'running'): ProviderEvent {
+  return { kind: 'task', threadId, turnId: 'parent-turn', task: {
+    taskId: 'arbitrary/provider/id', description, background: true, state, at: 100, startedAt: 100,
+  } }
+}
+
+test('PACK-004 Filha e subagente vinculados usam o escopo do pai', async t => {
+  const { store, call, scope, first, create, chats } = await fixture(t)
+  const child = (await call('assignment.start', first, { title: 'Filha', instruction: 'Revisar' })).target as Target
+  const peer = await create()
+  for (const [target, name] of [[first, 'Pesquisa'], [peer, 'Inspeção']] as const) {
+    const row = chats.session(target)
+    const provider = await chats.connect(row)
+    chats['onEvent'](row, provider, packTask(row.thread_id!, name))
+  }
+  assert.equal(linkedAssignments(store, scope.workspaceId!).get(child.sessionId!)?.parent, first.sessionId)
+  const native = nativeDestinations(store, scope.workspaceId!)
+  assert.deepEqual(native.map(d => [d.title, d.parentId, d.conversationId, d.workspaceId]), [
+    ['Pesquisa', first.sessionId, first.conversationId, first.workspaceId],
+    ['Inspeção', peer.sessionId, peer.conversationId, peer.workspaceId],
+  ])
+  assert.equal(new Set(native.map(d => d.id)).size, 2)
+  assert.deepEqual(nativeDestinations(store, scope.workspaceId!), native)
+})
+
+test('PACK-005 Subagente sem vínculo não é candidato', async t => {
+  const { store, call, scope, first, create, chats } = await fixture(t)
+  const peer = await create()
+  const provider = await chats.connect(chats.session(first))
+  const old = chats.session(first)
+  chats['onEvent'](old, provider, packTask(old.thread_id!, 'Conversa antiga', 'completed'))
+  await call('chat.send', first, { text: '/clear' })
+  const orphan = packTask(old.thread_id!, 'Sem vínculo')
+  if (orphan.kind !== 'task') assert.fail('expected a task')
+  store.append(command('provider.event', peer), 'chat.task', { ...orphan.task, nativeThreadId: old.thread_id, provider: 'claude' })
+  store.append(command('provider.event', { ...scope, sessionId: 'claude:apparently-valid', conversationId: first.conversationId }),
+    'chat.task', { ...orphan.task, description: 'ID aparente', nativeThreadId: old.thread_id, provider: 'claude' })
+  assert.deepEqual(nativeDestinations(store, scope.workspaceId!), [])
 })
