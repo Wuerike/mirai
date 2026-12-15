@@ -18,13 +18,29 @@ import { dispatch } from '../../service/src/commands.ts'
 const dir=process.argv.at(-1), mode=process.env.MIRAI_DESKTOP_TEST_AGENTS
 const scripted=mode==='scripted'||mode==='usage-scripted'
 if(scripted){
+const originalRunning = Object.getOwnPropertyDescriptor(Claude.prototype, 'running').get
+Object.defineProperty(Claude.prototype, 'running', { get() { return this.packWaiting || originalRunning.call(this) } })
 Claude.prototype.open = async (id) => { await delay(160); return id ?? randomUUID() }
 Claude.prototype.send = async function(threadId, {text}) {
   const turnId = randomUUID()
   const event = (kind, data) => this.emit({ kind, turnId, threadId, at: Date.now(), ...data })
   const tool = (name, args) => event('tool', { tool:name, args, requestId:randomUUID(), callId:randomUUID() })
   setTimeout(() => {
-    if (text === 'Mostrar trechos') {
+    if (text === 'PACK manter turno aberto') {
+      this.packWaiting = true
+      event('started', {})
+      const timer = setInterval(() => {
+        if (!existsSync(join(dir, 'pack-release'))) return
+        clearInterval(timer)
+        this.packWaiting = false
+        event('completed', { status:'completed', durationMs:1 })
+      }, 25)
+      timer.unref()
+    } else if (text.startsWith('PACK enviar para ')) {
+      event('started', {})
+      tool('mirai_send_message', { name:text.slice('PACK enviar para '.length), text:'Resumo de outra sessão', operationId:'pack-desktop-message' })
+      event('completed', { status:'completed', durationMs:1 })
+    } else if (text === 'Mostrar trechos') {
       event('started',{})
       event('item',{item:{kind:'tool',itemId:randomUUID(),name:'Edit',state:'completed',at:Date.now(),input:{file_path:'nota.txt'},
         patch:[{oldStart:3,newStart:3,lines:['-antes','+depois'+'ab'.repeat(1800)]},

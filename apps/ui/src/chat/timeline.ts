@@ -44,6 +44,7 @@ const cardTools = ['AskUserQuestion', 'ExitPlanMode']
 export function projectTimeline(events: Event[], { toolCalls, expanded }: { toolCalls: ToolCalls; expanded: ReadonlySet<string> }): Row[] {
   const items = new Map<string, ChatItem>(), requests = new Map<string, Event>(), turns = new Map<string, Turn>()
   const handoffs = new Map<string,HandoffReceipt>()
+  const deliveries = new Map<string,Data>()
   const messages = new Set<number>(), operations = new Set<string>()
   let entries: Entry[] = [], anchor: number | undefined, open: string | undefined
   for (const event of events) {
@@ -56,7 +57,8 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
         destination: isProviderName(p.destination) ? p.destination : prior?.destination,
       })
     }
-    if (event.kind === 'chat.message' && (p.role === 'user' || p.role === 'result')) {
+    if (event.kind === 'chat.messageDelivery') deliveries.set(event.operationId,p)
+    if (event.kind === 'chat.message' && (p.role === 'user' || p.role === 'result' || p.role === 'session')) {
       // A steer enters the running turn, a message written after its turn started (a delivered result) carries it; any other opens the next one.
       const steer = p.steer === true ? open : turnId && turns.has(turnId) ? turnId : undefined
       if (!steer && anchor === undefined) anchor = entries.length
@@ -151,7 +153,11 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
     if (entry.event) {
       const id=entry.event.payload.handoffId
       const handoff=typeof id==='string' ? handoffs.get(id) ?? {state:'unknown' as const} : undefined
-      return [{ row: { kind:'user', key:entry.key, event:entry.event, turnId:entry.opens, handoff }, turn }]
+      const delivery = deliveries.get(entry.event.operationId)
+      const event = delivery?.state === 'uncertain'
+        ? { ...entry.event, payload: { ...entry.event.payload, failed: delivery.error, issue: delivery.issue } }
+        : entry.event
+      return [{ row: { kind:'user', key:entry.key, event, turnId:entry.opens, handoff }, turn }]
     }
     if (entry.requestId) {
       // A pending card waits above the composer (`Session.pendingRequests`); a settled one leaves a receipt where it was asked.
@@ -208,7 +214,7 @@ export function rewoundParts(events: Event[]): Event[][] {
   let anchor: number | undefined
   events.forEach((event, index) => {
     const p = event.payload, turnId = event.target.turnId
-    if (event.kind === 'chat.message' && (p.role === 'user' || p.role === 'result') && p.steer !== true && !(turnId && starts.has(turnId)))
+    if (event.kind === 'chat.message' && (p.role === 'user' || p.role === 'result' || p.role === 'session') && p.steer !== true && !(turnId && starts.has(turnId)))
       anchor ??= index
     if (event.kind === 'turn.started' && turnId) { starts.set(turnId, anchor ?? index); anchor = undefined }
     if (event.kind === 'chat.rewound') {

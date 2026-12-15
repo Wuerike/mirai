@@ -42,9 +42,9 @@ async function start() {
       if (typeof sends.externalError==='string') return {ok:false,error:sends.externalError}
       if (sends.delay) await new Promise(resolve => setTimeout(resolve, sends.delay))
       if (sends.fail) { sends.fail = false; throw Error('Conexão interrompida no ensaio') }
-      if (sends.repeat) await api.request(request)
+      if (sends.repeat) await api.request(request, language.value)
     }
-    return api.commandResult(request)
+    return api.commandResult(request, language.value)
   })
   ipcMain.handle('mirai:menuKeys',(_event,value)=>language.keys(value))
   ipcMain.handle('mirai:menuFocus',(event,value)=>event.sender.setIgnoreMenuShortcuts(value===true))

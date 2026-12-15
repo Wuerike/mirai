@@ -2,11 +2,11 @@ import {translate} from './settings/text'
 import {locale} from './settings/locale'
 import {type Message,eventErrorText, isProviderName,type ProviderName} from '@mirai/contracts'
 import { useEffect, useState } from 'react'
-import { projectSessionTitles, sessionKey, sessionAccessMode, type AccessMode, command, type DesktopApi, type Event, isRecord, type Target } from '@mirai/contracts'
+import { projectSessionTitles, sessionKey, sessionAccessMode, sessionMessageSender, type SessionMessageSender, type AccessMode, command, type DesktopApi, type Event, isRecord, type Target } from '@mirai/contracts'
 import { latestTasks, type SubagentTask } from './chat/subagents'
 
 declare global { interface Window { mirai?: DesktopApi } }
-export interface QueueItem { id: string; text: string; attachments: unknown[] }
+export interface QueueItem { id: string; text: string; attachments: unknown[]; sender?: SessionMessageSender }
 export interface Session { provider?:ProviderName; titleSuggestion?:string; ended?:boolean; accessMode:AccessMode; assignment?:{goal:string;intent:string;state:string;names:string[];parentId:string};conflict?:Event;authorization?:Event; key: string; target: Target; title: string; role: string; question?: Event;
   /** Conversation events the timeline projects: chat.*, turn.* and queue.updated. */
   events: Event[]; queue: { items: QueueItem[]; paused: boolean }; pendingRequests: Event[]; running: boolean
@@ -72,7 +72,7 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
     const p = event.payload
     if (event.kind.startsWith('handoff.') || event.kind.startsWith('chat.') || event.kind.startsWith('turn.') || event.kind === 'queue.updated') session.events.push(event)
     if (event.kind === 'queue.updated') session.queue = { paused: p.paused === true, items: Array.isArray(p.items) ? p.items.filter(isRecord)
-      .map(i => ({ id: String(i.id), text: String(i.text ?? ''), attachments: Array.isArray(i.attachments) ? i.attachments : [] })) : [] }
+      .map(i => ({ id: String(i.id), text: String(i.text ?? ''), attachments: Array.isArray(i.attachments) ? i.attachments : [], sender: sessionMessageSender(i.sender) })) : [] }
     if (event.kind === 'chat.request') session.pendingRequests = [...session.pendingRequests.filter(r => r.payload.requestId !== p.requestId),
       ...p.state === 'pending' ? [event] : []]
     if (event.kind === 'chat.model' && typeof p.model === 'string') session.model = p.model
@@ -88,6 +88,7 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
     // The timeline shows the running turn and how it ended.
     if (event.kind === 'turn.started' || event.kind === 'turn.completed') session.status = undefined
     if (!session.failure && (event.kind === 'chat.failed' || event.kind === 'provider.disconnected')) session.status = eventErrorText(event.payload,language)
+    if (event.kind === 'chat.messageDelivery' && p.state === 'unavailable') session.status = eventErrorText(p,language)
   }
   for (const session of sessions.values()) session.tasks = latestTasks(session.events)
   return [...sessions.values()]

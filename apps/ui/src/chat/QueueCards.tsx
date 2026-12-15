@@ -60,15 +60,21 @@ export function QueueCards({ session, connected }: { session: Session; connected
       <button type="button" className="primary" disabled={!connected || editing.busy || gone} onClick={() => void save()}>{t('save')}</button>
     </span>
   </li>
+  const startEdit = (item: QueueItem) => setEditing({ id: item.id, text: item.text, error: '', busy: false })
   const row = (item: QueueItem) => editing?.id === item.id ? editor(editing) : <li key={item.id} className="queue-row">
-    <button type="button" className="queue-text" title={item.text} onClick={() => setEditing({ id: item.id, text: item.text, error: '', busy: false })}>
-      {item.text.replace(/\s+/g, ' ').trim() || t('image')}</button>
+    {item.sender
+      ? <span className="queue-text" title={item.text}><strong>{t('sessionMessageFrom', item.sender.title)}</strong>{' '}
+        {item.text.replace(/\s+/g, ' ').trim()}</span>
+      : <button type="button" className="queue-text" title={item.text} onClick={() => startEdit(item)}>
+        {item.text.replace(/\s+/g, ' ').trim() || t('image')}</button>}
     {!!item.attachments.length && <ImageCount count={item.attachments.length}/>}
     <span className="queue-actions">
-      <button type="button" className="ghost-button" aria-label={t('edit')} title={t('edit')}
-        onClick={() => setEditing({ id: item.id, text: item.text, error: '', busy: false })}><Icon name="edit"/></button>
-      <button type="button" className="ghost-button" aria-label={t('sendNow')} title={t('sendNow')} disabled={!connected}
-        onClick={() => void run('chat.queue.sendNow', { id: item.id })}><Icon name="send"/></button>
+      {!item.sender && <>
+        <button type="button" className="ghost-button" aria-label={t('edit')} title={t('edit')}
+          onClick={() => startEdit(item)}><Icon name="edit"/></button>
+        <button type="button" className="ghost-button" aria-label={t('sendNow')} title={t('sendNow')} disabled={!connected}
+          onClick={() => void run('chat.queue.sendNow', { id: item.id })}><Icon name="send"/></button>
+      </>}
       <button type="button" className="ghost-button" aria-label={t('remove')} title={t('remove')} disabled={!connected}
         onClick={() => void run('chat.queue.remove', { id: item.id })}><Icon name="x"/></button>
     </span>

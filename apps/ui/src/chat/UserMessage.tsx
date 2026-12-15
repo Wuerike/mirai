@@ -1,7 +1,7 @@
 import { locale } from '../settings/locale'
 import { t } from '../settings/text'
 import { useLayoutEffect, useRef, useState } from 'react'
-import { formatMessage,isMessage,command,providerNames, type Data, type Event, type Target } from '@mirai/contracts'
+import { formatMessage,isMessage,command,providerNames,sessionMessageSender, type Data, type Event, type Target } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import { Markdown } from './Markdown'
 import { MessageImages } from './Attachments'
@@ -52,7 +52,9 @@ export function UserMessage({ event, turnId, handoff, markdown, target, running,
   useLayoutEffect(() => { if (folded === undefined && (bubble.current?.scrollHeight ?? 0) > tall) setFolded(true) }, [folded])
   if (event.payload.role === 'result') return <div className="user-message result"><div className="user-bubble">
     <strong>{t('resultFromTheAdditionalSession')}</strong><Markdown text={text} {...markdown}/></div></div>
-  const actions = !readOnly && !!onOpen && turnId !== undefined
+  const received = event.payload.role === 'session'
+  const sender = received ? sessionMessageSender(event.payload.sender) : undefined
+  const actions = !received && !readOnly && !!onOpen && turnId !== undefined
   async function run<T>(action: () => Promise<T>) {
     setBusy(true); setError('')
     try { return await action() } catch (err) { setError(errorText(err)); return undefined } finally { setBusy(false) }
@@ -66,8 +68,9 @@ export function UserMessage({ event, turnId, handoff, markdown, target, running,
     if (result?.target) onOpen?.(result.target as Target)
   }
   const disabled = busy || running
-  return <div className="user-message" data-pending={event.payload.pending === true || undefined}>
+  return <div className="user-message" data-received={received || undefined} data-pending={event.payload.pending === true || undefined}>
     {handoff ? <Transfer receipt={handoff} text={text}/> : <div className={`user-bubble${folded ? ' folded' : ''}`} ref={bubble}><MessageImages attachments={event.payload.attachments} target={target}/>
+      {received && <strong>{sender ? t('sessionMessageFrom', sender.title) : t('sessionMessageUnknownSender')}</strong>}
       {mentionParts(text, mention => mention.includes('/')).map((part, index) => part.mention
         // biome-ignore lint/suspicious/noArrayIndexKey: the parts are the message's own order.
         ? <span key={index} className="mention" title={part.text}>{mentionName(part.text)}</span> : part.text)}</div>}

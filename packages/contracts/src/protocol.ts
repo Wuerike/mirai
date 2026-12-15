@@ -3,11 +3,11 @@ import type { Locale } from './i18n/index.ts'
 export * from './messages.ts'
 export * from './i18n/index.ts'
 export * from './sessionTitle.ts'
-export type * from './sessionMessage.ts'
+export * from './sessionMessage.ts'
 
 export const PROTOCOL_VERSION = 1 as const
 // Bump when the desktop requires new service commands or incompatible command semantics.
-export const SERVICE_API_REVISION = 21
+export const SERVICE_API_REVISION = 22
 
 export const accessModes = ['read-only','workspace-write','full-access'] as const
 export type AccessMode = typeof accessModes[number]
