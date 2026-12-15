@@ -30,14 +30,15 @@ export function useAgentInventory(target:Target|undefined,watch:boolean) {
         return {...previous,checking:false,inventory:latest(previous.inventory,inventory)}
       })
     }catch(error){
-      setState(previous=>previous?.scope===scope?{...previous,checking:false,inventory:undefined,error}:previous)
+      setState(previous=>previous?.scope===scope?{...previous,checking:false,error}:previous)
     }
   },[scope])
   useEffect(()=>{void detect()},[detect])
 
-  const polling=watch||current?.inventory?.status==='checking'||current?.installations.some(operation=>operation.status==='installing')
+  const interval=watch||current?.checking||current?.inventory?.status==='checking'||
+    current?.installations.some(operation=>operation.status==='installing')?260:1000
   useEffect(()=>{
-    if(!scope||!polling)return
+    if(!scope)return
     const target=scope
     let active=true,timer:ReturnType<typeof setTimeout>
     async function refresh(){
@@ -46,22 +47,27 @@ export function useAgentInventory(target:Target|undefined,watch:boolean) {
         if(!active)return
         const snapshot=reply.inventory as AgentInventoryState|null
         const installations=reply.installations as AgentInstallation[]
-        setState(previous=>previous?.scope===target?{
-          ...previous,installations,inventory:snapshot?latest(previous.inventory,snapshot):previous.inventory,
-        }:previous)
+        setState(previous=>{
+          if(previous?.scope!==target)return previous
+          const inventory=snapshot?latest(previous.inventory,snapshot):previous.inventory
+          const sameOperations=previous.installations.length===installations.length&&previous.installations.every((item,index)=>
+            item.operationId===installations[index].operationId&&item.status===installations[index].status)
+          if(inventory===previous.inventory&&sameOperations)return previous
+          return {...previous,installations,inventory,error:inventory!==previous.inventory?undefined:previous.error}
+        })
       }catch{}
-      if(active)timer=setTimeout(()=>void refresh(),260)
+      if(active)timer=setTimeout(()=>void refresh(),interval)
     }
     void refresh()
     return ()=>{active=false;clearTimeout(timer)}
-  },[scope,polling])
+  },[scope,interval])
 
   function acceptInstallation(entry:AgentInstallation){
     setState(previous=>previous&&previous.scope===scope?{
       ...previous,installations:[...previous.installations.filter(item=>item.provider!==entry.provider),entry],
     }:previous)
   }
-  return {inventory:current?.inventory,installations:current?.installations??[],detect,acceptInstallation,
+  return {inventory:current?.error?undefined:current?.inventory,installations:current?.installations??[],detect,acceptInstallation,
     checking:!!scope&&(!current||current.checking||current.inventory?.status==='checking'),
     error:current?.error?errorText(current.error):''}
 }
@@ -69,7 +75,7 @@ export function useAgentInventory(target:Target|undefined,watch:boolean) {
 function latest(previous:AgentInventoryState|undefined,next:AgentInventoryState) {
   if(previous?.environmentId===next.environmentId && (
     previous.generation>next.generation ||
-    previous.generation===next.generation && previous.status!=='checking' && next.status==='checking'
+    previous.generation===next.generation && (previous.status!=='checking'||next.status==='checking')
   ))return previous
   return next
 }

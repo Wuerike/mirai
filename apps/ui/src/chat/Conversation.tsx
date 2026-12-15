@@ -3,7 +3,7 @@ import {providerNames} from '@mirai/contracts'
 import {createTerminal} from '../worktrees/Terminals'
 import { modeLabels } from '../sessions/AccessModePicker'
 import { useContext, useEffect, useMemo, useState } from 'react'
-import { command, type WorkspaceTab, type Event, type AgentClient } from '@mirai/contracts'
+import { command, type WorkspaceTab, type Event, type AgentInventoryState } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import { sessionEffectiveAccess, type Session } from '../navigation'
 import { PastTimeline, Timeline, type MarkdownActions } from './TimelineView'
@@ -48,14 +48,16 @@ function ChatStart() {
 }
 
 /** The session's chat: live timeline, queue and composer; archived sessions are read only. */
-export function Conversation({ session, connected, client, checkingAgents, archived, previous, open, otherSessions }: { open:(item:WorkspaceTab)=>void; archived?:boolean; previous?:Event[]; session: Session; otherSessions:Session[]; connected: boolean; client?:AgentClient; checkingAgents:boolean }) {
+export function Conversation({ session, connected, inventory, checkingAgents, archived, previous, open, otherSessions }: { open:(item:WorkspaceTab)=>void; archived?:boolean; previous?:Event[]; session: Session; otherSessions:Session[]; connected: boolean; inventory?:AgentInventoryState; checkingAgents:boolean }) {
   const messages = usePendingMessages(session.target.conversationId ?? session.key, session.events)
   const [resuming,setResuming]=useState(false)
   const job=session.assignment ?? otherSessions.find(s=>s.target.sessionId===session.assignmentSession)?.assignment
   const limit=otherSessions.find(s=>s.target.sessionId===session.assignmentSession)?.accessMode
   const available=!job || job.state==='active' || (job.intent==='read' && job.state==='blocked')
+  const provider=session.provider??'claude'
+  const client=inventory?.clients.find(item=>item.id===provider)
   const canExecute=connected&&client?.status==='ready'
-  const agent=providerNames[session.provider??'claude']
+  const agent=providerNames[provider]
   const [languages,setLanguages]=useState<string[]>([])
   useEffect(()=>{
     let active=true
@@ -109,7 +111,7 @@ export function Conversation({ session, connected, client, checkingAgents, archi
       {connected&&!canExecute&&!failure&&<p className="chat-note" role="status">
         {checkingAgents?t('agentSetupChecking'):agent+t(client?.status==='login'?'signInRequiredSuffix':'providerUnavailableSuffix')}
       </p>}
-      <Composer session={session} limit={limit} connected={connected} available={available} canExecute={canExecute} failed={!!failure} onResume={()=>setResuming(true)}/>
+      <Composer session={session} limit={limit} connected={connected} available={available} inventory={inventory} canExecute={canExecute} failed={!!failure} onResume={()=>setResuming(true)}/>
       {resuming && <ResumeSession sessions={otherSessions} close={()=>setResuming(false)} open={target=>open({kind:'session',target})}/>}
     </>}
     {archived && <p className="composer-mode archived-mode"><Icon name="shield"/><output aria-label={t('sessionAccessMode')}>{modeLabels[sessionEffectiveAccess(session)]}</output></p>}

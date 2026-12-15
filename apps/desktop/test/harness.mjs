@@ -1,5 +1,5 @@
 import { fork, spawn } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { once } from 'node:events'
@@ -47,7 +47,7 @@ async function quitChild(child){
   }finally{controller.abort()}
 }
 
-export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false}={}) {
+export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,secondaryAgents}={}) {
   const dir = await mkdtemp(join(tmpdir(), 'mirai-desktop-test-'))
   const children = []
   t.after(async () => {
@@ -59,14 +59,25 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false}
     if(failures.length)throw new AggregateError(failures,'Fixture teardown failed')
   })
   const stdio = ['ignore', 'inherit', 'inherit', 'ipc']
-  const service = fork('dist/desktop-test-service.mjs', [dir], { stdio, execArgv: [], env:{...process.env,MIRAI_DESKTOP_TEST_AGENTS:agents} })
-  children.push(service)
-  const { scope } = await ready(service)
+  function startService(path,mode,environmentId) {
+    const service=fork('dist/desktop-test-service.mjs',[path],{stdio,execArgv:[],
+      env:{...process.env,MIRAI_DESKTOP_TEST_AGENTS:mode,MIRAI_FIXTURE_ENVIRONMENT:environmentId}})
+    children.push(service)
+    return ready(service)
+  }
+  const {scope}=await startService(dir,agents,'test')
+  let secondary
+  if(secondaryAgents){
+    const directory=join(dir,'secondary')
+    await mkdir(directory)
+    secondary={dir:directory,...await startService(directory,secondaryAgents,'secondary')}
+  }
   let host
   let next = 0
   const pending = new Map()
   async function launch() {
-    host = spawn(electron, ['dist/desktop-test-host.cjs', dir], {stdio,env:{...process.env,MIRAI_FIXTURE_UPDATES:updates?'1':'',MIRAI_FIXTURE_LOCALE:locale ?? ''}})
+    host = spawn(electron, ['dist/desktop-test-host.cjs', dir], {stdio,env:{...process.env,MIRAI_FIXTURE_UPDATES:updates?'1':'',
+      MIRAI_FIXTURE_LOCALE:locale??'',MIRAI_FIXTURE_SECONDARY:secondary?.dir??''}})
     children.push(host)
     await ready(host)
     host.on('message', ({ id, result, error }) => {
@@ -94,7 +105,7 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false}
     updates:value=>rpc('updates',value),
     folders:paths=>rpc('folders',paths),
     paintKey:options=>rpc('paintKey',options),versions:()=>rpc('versions'),
-    scope, dir, restart, chord:key=>rpc('chord',key), menu:()=>rpc('menu'), menuShortcuts:()=>rpc('menuShortcuts'), menuKey:key=>rpc('menuKey',key), evaluate: source => rpc('eval', source), eval: (fn, ...args) => rpc('eval', `(${fn.toString()})(...${JSON.stringify(args)})`),
+    scope, dir, secondary, restart, chord:key=>rpc('chord',key), menu:()=>rpc('menu'), menuShortcuts:()=>rpc('menuShortcuts'), menuKey:key=>rpc('menuKey',key), evaluate: source => rpc('eval', source), eval: (fn, ...args) => rpc('eval', `(${fn.toString()})(...${JSON.stringify(args)})`),
     wheel: (x,y,deltaX,deltaY) => rpc('pointer',{type:'mouseWheel',x,y,deltaX,deltaY}),
     clickAt: (x,y,count=1) => rpc('clickAt',{x,y,count}), selectAll: () => rpc('selectAll'),
     resize: size => rpc('resize',size), capture: path => rpc('capture', path), sends: options => rpc('sends', options), type: text => rpc('type', text), key: key => rpc('key', key), reload: () => rpc('reload'),

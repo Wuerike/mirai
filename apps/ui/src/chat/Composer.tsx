@@ -1,6 +1,6 @@
 import { t } from '../settings/text'
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
-import { accessModes, type AccessMode, type ProviderName, command, isRecord } from '@mirai/contracts'
+import { accessModes, type AccessMode, type AgentInventoryState, type ProviderName, command, isRecord } from '@mirai/contracts'
 import { sending, sendFailed } from './pending'
 import { Icon } from '../Icon'
 import { Handoff } from './Handoff'
@@ -63,6 +63,7 @@ function ModelPicker({ session, disabled }: { session: Session; disabled: boolea
     } catch (err) { setError(errorText(err)) }
   }
   async function choose(model: string) {
+    if(disabled)return
     setError('')
     try { await window.mirai!.command(command('chat.setModel', session.target, { model })) }
     catch (err) { setError(errorText(err)) }
@@ -73,7 +74,7 @@ function ModelPicker({ session, disabled }: { session: Session; disabled: boolea
       {close => <>
         {!models && !error && <p className="menu-note">{t('loading')}</p>}
         {error && <p className="menu-note" role="alert">{error}</p>}
-        {models?.map(m => <button key={m.value} type="button" role="option" aria-selected={m.value === chosen} onClick={() => { close(); void choose(m.value) }}>
+        {models?.map(m => <button key={m.value} type="button" role="option" disabled={disabled} aria-selected={m.value === chosen} onClick={() => { close(); void choose(m.value) }}>
           <span><strong>{m.displayName}</strong>{m.description && <small>{m.description}</small>}</span>{m.value === chosen && <Icon name="check"/>}
         </button>)}
       </>}
@@ -119,7 +120,7 @@ function ModePicker({ session, limit, disabled }: { session: Session; limit?: Ac
  * The message field: Enter sends, Shift+Enter breaks the line, the draft survives per conversation.
  * While a turn runs and the field is empty, "Parar" takes the place of "Enviar".
  */
-export function Composer({ session, limit, connected, available, canExecute, failed, onResume }: { session: Session; limit?: AccessMode; connected: boolean; available: boolean; canExecute: boolean; failed: boolean; onResume:()=>void }) {
+export function Composer({ session, limit, connected, available, inventory, canExecute, failed, onResume }: { session: Session; limit?: AccessMode; connected: boolean; available: boolean; inventory?:AgentInventoryState; canExecute: boolean; failed: boolean; onResume:()=>void }) {
   const [choosingAgent, setChoosingAgent] = useState(false)
   const selection = useRef<Promise<boolean> | null>(null)
   const waitingToSend = useRef(false)
@@ -134,7 +135,7 @@ export function Composer({ session, limit, connected, available, canExecute, fai
   const [caret, setCaret] = useState(0)
   const field = useRef<HTMLTextAreaElement>(null)
   const marks = useRef<HTMLDivElement>(null)
-  const menus = useComposerMenus(session, draft, caret, (text, at) => {
+  const menus = useComposerMenus(session, draft, caret, canExecute, (text, at) => {
     const before = shorten(text.slice(0, at), mentions.current), after = shorten(text.slice(at), mentions.current)
     setDraft(before + after); setCaret(before.length)
     requestAnimationFrame(() => field.current?.setSelectionRange(before.length, before.length))
@@ -282,7 +283,7 @@ export function Composer({ session, limit, connected, available, canExecute, fai
     {session.status && !session.running && <span className="composer-status" role="status">{session.status}</span>}
     {error && <p className="composer-error" role="alert">{error}</p>}
     <div className="composer-bar">
-      <Handoff key={conversation} session={session} connected={connected && available} choosingAgent={choosingAgent} onInitialChoice={chooseInitialAgent}/>
+      <Handoff key={conversation} session={session} connected={connected && available} inventory={inventory} choosingAgent={choosingAgent} onInitialChoice={chooseInitialAgent}/>
       <ModelPicker key={providerCatalogKey(session)} session={session} disabled={!canExecute || choosingAgent}/>
       <ModePicker session={session} limit={limit} disabled={session.target.delegationId
         ? !connected || !!session.ended || (!available && !session.conflict)

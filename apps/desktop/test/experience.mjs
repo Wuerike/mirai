@@ -498,6 +498,88 @@ test('PACK Preferência de agente reaparece com o cliente e mantém login penden
   assert.deepEqual(await agentAttempts(page),[])
 })
 
+const composerAgent='.chat-agent-switch select'
+async function waitComposerAgents(page,ids){
+  await waitFor(page,(selector,ids)=>{
+    const options=document.querySelector(selector)?.options
+    return options&&JSON.stringify([...options].map(option=>option.value).filter(Boolean))===JSON.stringify(ids)
+  },composerAgent,ids)
+}
+
+test('PACK Compositor guarda a revisão quando o destino desaparece',async t=>{
+  const page=await desktop(t,'setup',{secondaryAgents:'controlled'})
+  await page.resize([1280,840])
+  await continueWithoutAgent(page)
+  for(const provider of ['claude','codex'])await writeFile(join(page.dir,'agent-present-'+provider),'externo')
+  await packCommand(page,'providers.detect',page.scope)
+  await waitComposerAgents(page,['claude','codex'])
+  const {tabs:[{target}]}=await packCommand(page,'tabs.read',page.scope)
+  await message(page,'Guarde a conversa de origem')
+  await waitFor(page,selector=>document.querySelector(selector)?.disabled===false,providerSelect)
+  await page.eval(selector=>document.querySelector(selector).focus(),providerSelect)
+  await page.chord('ArrowDown')
+  await waitFor(page,selector=>document.querySelector(selector),reviewText)
+  const review='Revisão preparada para o Codex'
+  await revise(page,review)
+  await removeFile(join(page.dir,'agent-present-codex'))
+  await packCommand(page,'providers.detect',page.scope)
+  await waitComposerAgents(page,['claude'])
+  assert.equal(await page.eval(selector=>document.querySelector(selector).value,reviewText),review)
+  assert.equal(await page.eval(()=>document.querySelector('.handoff-dialog .dialog-actions .primary').disabled),true)
+  assert.deepEqual((await packCommand(page,'tabs.read',page.scope)).tabs[0].target,target)
+  await packCommand(page,'navigation.select',page.secondary.scope)
+  await waitFor(page,()=>!document.querySelector('.handoff-dialog')&&
+    document.querySelector('.nav-activity-row [aria-expanded=true] .nav-activity-title')?.textContent==='Outro ambiente')
+  await openFixtureActivity(page,'Desktop test')
+  await waitFor(page,(selector,review)=>document.querySelector(selector)?.value===review,reviewText,review)
+  assert.equal(await page.eval(()=>document.querySelector('.handoff-dialog .dialog-actions .primary').disabled),true)
+  await writeFile(join(page.dir,'agent-present-codex'),'externo')
+  await packCommand(page,'providers.detect',page.scope)
+  await waitFor(page,()=>document.querySelector('.handoff-dialog .dialog-actions .primary')?.disabled===false)
+  assert.equal(await page.eval(selector=>document.querySelector(selector).value,reviewText),review)
+  await clickAgentControl(page,'.handoff-dialog .dialog-actions button','Cancelar')
+  await waitFor(page,()=>!document.querySelector('.handoff-dialog'))
+  assert.equal(await page.eval(selector=>document.querySelector(selector).value,providerSelect),'claude')
+})
+
+const fixtureActivityButton='.nav-activity-row button[aria-expanded]'
+async function openFixtureActivity(page,title) {
+  await waitFor(page,(selector,title)=>[...document.querySelectorAll(selector)].some(button=>button.textContent===title),fixtureActivityButton,title)
+  await clickAgentControl(page,fixtureActivityButton,title)
+  await waitFor(page,(selector,title)=>document.querySelector(selector+'[aria-expanded=true]')?.textContent===title,fixtureActivityButton,title)
+}
+
+test('PACK Compositor vazio mantém a sessão e o rascunho no ambiente de origem',async t=>{
+  const page=await desktop(t,'setup',{secondaryAgents:'setup'})
+  await page.resize([1280,840])
+  await continueWithoutAgent(page)
+  const first=await page.eval(selector=>document.querySelector(selector+'[aria-expanded=true]').textContent,fixtureActivityButton)
+  const second=first==='Desktop test'?'Outro ambiente':'Desktop test'
+  const source=first==='Desktop test'?page:page.secondary
+  await writeFile(join(source.dir,'agent-present-claude'),'externo')
+  await packCommand(page,'providers.detect',source.scope)
+  await waitComposerAgents(page,['claude'])
+  const {tabs:[{target}]}=await packCommand(page,'tabs.read',source.scope)
+  const draft='Rascunho do ambiente de origem'
+  await clickAgentControl(page,'#chat-message')
+  await page.type(draft)
+  await openFixtureActivity(page,second)
+  await continueWithoutAgent(page)
+  await waitComposerAgents(page,[])
+  assert.equal(await page.eval(()=>document.querySelector('#chat-message').value),'')
+  await openFixtureActivity(page,first)
+  await waitComposerAgents(page,['claude'])
+  assert.equal(await page.eval(()=>document.querySelector('#chat-message').value),draft)
+  await removeFile(join(source.dir,'agent-present-claude'))
+  await packCommand(page,'providers.detect',source.scope)
+  await waitComposerAgents(page,[])
+  await waitFor(page,()=>document.querySelector('.chat-note')?.textContent==='Claude Code está indisponível neste ambiente.')
+  await clickAgentControl(page,composerAgent)
+  assert.equal(await page.eval(selector=>document.querySelector(selector).disabled,composerAgent),true)
+  assert.equal(await page.eval(()=>document.querySelector('#chat-message').value),draft)
+  assert.deepEqual((await packCommand(page,'tabs.read',source.scope)).tabs[0].target,target)
+})
+
 test('PACK-070 Progresso impede uma segunda instalação',async t=>{
   const page=await desktop(t,'setup')
   const pause=join(page.dir,'agent-install-pause')
@@ -934,7 +1016,10 @@ async function transport(page){
 }
 
 async function chooseInitialAgent(page, name) {
-  await waitFor(page, () => document.querySelector('[aria-label="Agente da conversa"]'))
+  await waitFor(page,name=>{
+    const select=document.querySelector('[aria-label="Agente da conversa"]')
+    return select&&!select.disabled&&[...select.options].some(option=>option.value===name)
+  },name)
   await page.eval(name => {
     const select = document.querySelector('[aria-label="Agente da conversa"]')
     select.value = name

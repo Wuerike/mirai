@@ -142,17 +142,22 @@ export function App() {
     chosen ? {environmentId:chosen.id} : undefined
   const setupKey=setupTarget&&stripKey(setupTarget)
   const [openSetup,setOpenSetup]=useState<string>()
-  const [dismissedSetup,setDismissedSetup]=useState<string>()
+  const assessedSetups=useRef(new Set<string>())
   const agents=useAgentInventory(setupTarget,!!setupKey&&openSetup===setupKey)
   const inventoryId=agents.inventory?.environmentId
   useEffect(()=>{
-    if(!setupKey||agents.checking||dismissedSetup===setupKey)return
-    if(inventoryId && !agents.inventory?.clients.some(client=>client.status==='ready') &&
-        !localStorage.getItem('mirai:agent-setup:'+inventoryId) || agents.error)setOpenSetup(setupKey)
-  },[setupKey,agents.inventory,agents.error,agents.checking,inventoryId,dismissedSetup])
+    if(!setupKey||agents.checking||(!inventoryId&&!agents.error))return
+    const id=inventoryId??setupKey
+    if(assessedSetups.current.has(id))return
+    if(agents.inventory?.clients.some(client=>client.status==='ready') || localStorage.getItem('mirai:agent-setup:'+id))assessedSetups.current.add(id)
+    else setOpenSetup(setupKey)
+  },[setupKey,agents.inventory,agents.error,agents.checking,inventoryId])
   function dismissAgentSetup(){
-    if(inventoryId)localStorage.setItem('mirai:agent-setup:'+inventoryId,'continued')
-    setDismissedSetup(setupKey)
+    const id=inventoryId??setupKey
+    if(id){
+      assessedSetups.current.add(id)
+      localStorage.setItem('mirai:agent-setup:'+id,'continued')
+    }
     setOpenSetup(undefined)
   }
   const sessionClient=agents.inventory?.clients.find(client=>client.id===(current?.provider??'claude'))
@@ -399,7 +404,7 @@ export function App() {
            current={current.target} title={current.title} connected={!!currentEnv?.connected} canExecute={sessionClient?.status==='ready'} onRefresh={()=>openReview(reviewing)}
           messages={currentEnv?.events.filter(e=>(e.kind==='chat.message' || (e.kind==='chat.item' && e.payload.kind==='text' && e.payload.streaming===false && !e.payload.parentId)) &&
              sessionKey(e.target)===current.key && e.target.conversationId===reviewing.target.conversationId) ?? []} /> : <Conversation open={openTab} otherSessions={activitySessions.filter(s=>s.key!==current.key)} key={current.target.conversationId ?? current.key} session={current} connected={!!currentEnv?.connected} archived={activity?.archived}
-           client={sessionClient} checkingAgents={agents.checking}
+           inventory={agents.inventory} checkingAgents={agents.checking}
            previous={current.showPreviousConversations ? currentEnv?.events.filter(e=>(e.kind.startsWith('chat.') || e.kind.startsWith('turn.') || e.kind.startsWith('handoff.')) &&
             e.target.sessionId===current.target.sessionId && e.target.conversationId!==current.target.conversationId) : undefined} />}
         {current.cwd && <details className="resource-location" key={"location-"+current.key}><summary>{t('sessionLocation')}</summary><code className="path">{current.cwd}</code></details>}

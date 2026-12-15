@@ -19,11 +19,14 @@ async function start() {
   const window = new BrowserWindow({ ...options, show: false,
     webPreferences: { ...options.webPreferences, backgroundThrottling: false, offscreen: true } })
   window.webContents.setFrameRate(60)
-  const api = new Gateway([{ id: 'test', connect: async () => {
-    if (existsSync(join(dir,'restart-declined'))) throw appError('reopenMiraiToRestartTheServiceAndApply')
-    const socket = await discover(dir,true)
+  const environment=(id,path)=>({id,connect:async()=>{
+    if (existsSync(join(path,'restart-declined'))) throw appError('reopenMiraiToRestartTheServiceAndApply')
+    const socket = await discover(path,true)
     return new LineClient(socket, socket)
-  } }])
+  }})
+  const environments=[environment('test',dir)]
+  if(process.env.MIRAI_FIXTURE_SECONDARY)environments.push(environment('secondary',process.env.MIRAI_FIXTURE_SECONDARY))
+  const api = new Gateway(environments)
   const streams = new Map()
   const updates = process.env.MIRAI_FIXTURE_UPDATES ? updateFixture(dir,app.getPath('userData')) : undefined
   registerUpdateIpc(ipcMain,()=>streams,updates?.controller)

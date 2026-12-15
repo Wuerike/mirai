@@ -164,10 +164,12 @@ if (process.platform === 'win32') {
   process.env.SHELL = '/bin/sh'
   process.env.PS1 = 'MIRAI> '
 }
-const env = { environmentId: 'test' }
+const env = { environmentId: process.env.MIRAI_FIXTURE_ENVIRONMENT??'test' }
 const store = new Store(join(dir, 'mirai.sqlite'), env.environmentId)
-const activity = await dispatch(store, command('workspace.create', env, { title: 'Desktop test', selection: [], accessMode: 'workspace-write' }))
-await dispatch(store, command('navigation.select', activity.target))
+const activity = await dispatch(store, command('workspace.create', env, {
+  title:env.environmentId==='secondary'?'Outro ambiente':'Desktop test',selection:[],accessMode:'workspace-write',
+}))
+if(env.environmentId!=='secondary')await dispatch(store, command('navigation.select', activity.target))
 if(mode==='setup-history'){
   const session=store.events(0).find(event=>event.kind==='workspace.created').payload.initialSession
   store.append(command('chat.send',session),'chat.message',{role:'user',text:'Histórico guardado antes da remoção'})

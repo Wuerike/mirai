@@ -74,14 +74,14 @@ async function loadFiles(session: Session) {
  * The "/" and "@" menus of the composer: arrows move, Enter, Tab or a click inserts, Esc closes.
  * `apply` receives the new text and where the caret goes.
  */
-export function useComposerMenus(session: Session, draft: string, caret: number, apply: (text: string, caret: number) => void,
+export function useComposerMenus(session: Session, draft: string, caret: number, allowProvider:boolean, apply: (text: string, caret: number) => void,
   onMention?: (caret: number) => boolean) {
   const typed = trigger(draft, caret)
   // A mention already picked (the caret on it after a click or a drop) is not a search.
   const found = typed && !(typed.kind === '@' && onMention?.(caret)) ? typed : undefined
   const kind = found?.kind
   const [allCommands,setAllCommands]=useState(false)
-  const connect=allCommands || !'resume'.startsWith(found?.query.toLowerCase() ?? '')
+  const connect=allowProvider&&(allCommands || !'resume'.startsWith(found?.query.toLowerCase() ?? ''))
   const catalog = providerCatalogKey(session)
   const [loaded, setSource] = useState<{ catalog: string; kind: '/' | '@'; items?: Item[]; error?: string }>()
   const source = loaded?.catalog === catalog ? loaded : undefined
@@ -106,6 +106,7 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
   useEffect(() => { if (!id) setClosed(undefined) }, [id])
 
   const items = !found || source?.kind !== found.kind ? [] : (source.items ?? [])
+    .filter(item => found.kind!=='/' || allowProvider || ['new','clear','resume'].includes(item.key))
     .filter(item => (found.kind === '/' ? item.key.toLowerCase().startsWith(query) : item.label.toLowerCase().includes(query)))
     .slice(0, found.kind === '@' ? 20 : undefined)
   const open = !!found && closed !== id
