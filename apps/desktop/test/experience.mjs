@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, readdir, realpath, rename, rm as removeFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { build } from 'esbuild'
 import test, { before } from 'node:test'
 import { buildFixtures, desktop, newTab, waitFor } from './harness.mjs'
@@ -2117,6 +2117,14 @@ function closeLinuxManager(script) {
   runLinuxWindow(script,'closed',revealFolderName)
 }
 
+async function waitLinuxReveal(t,page,folder,count=1){
+  await t.waitFor(async()=>{
+    const log=await readFile(join(page.dir,'gio.log'),'utf8')
+    const expected=['open','--',folder,process.env.DISPLAY??'',process.env.DBUS_SESSION_BUS_ADDRESS??'',process.env.GTK_THEME??''].join('\t')
+    assert.deepEqual(log.split('\n').filter(Boolean),Array(count).fill(expected))
+  },{timeout:8000})
+}
+
 test('PACK-106 Revelar no menu abre a pasta selecionada ou a pasta do arquivo',async t=>{
   const linux=process.platform==='linux'
   const liveScript=linux ? process.env.MIRAI_PACK_LINUX_SCRIPT : undefined
@@ -2133,15 +2141,10 @@ test('PACK-106 Revelar no menu abre a pasta selecionada ou a pasta do arquivo',a
     if(liveScript){
       runLinuxWindow(liveScript,'native',revealFolderName,join(page.dir,'visible-folder.png'))
       closeLinuxManager(liveScript)
-    }else await t.waitFor(async()=>{
-      if(linux){
-        const log=await readFile(join(page.dir,'gio.log'),'utf8')
-        const expected=['open','--',folder,process.env.DISPLAY??'',process.env.DBUS_SESSION_BUS_ADDRESS??'',process.env.GTK_THEME??''].join('\t')
-        assert.deepEqual(log.split('\n').filter(Boolean),Array(index+1).fill(expected))
-      }else{
-        const log=await readFile(join(page.dir,'revealed-folders.jsonl'),'utf8')
-        assert.deepEqual(log.trim().split('\n').map(line=>JSON.parse(line)),Array(index+1).fill(folder))
-      }
+    }else if(linux)await waitLinuxReveal(t,page,folder,index+1)
+    else await t.waitFor(async()=>{
+      const log=await readFile(join(page.dir,'revealed-folders.jsonl'),'utf8')
+      assert.deepEqual(log.trim().split('\n').map(line=>JSON.parse(line)),Array(index+1).fill(folder))
     },{timeout:8000})
     await waitFor(page,()=>!document.querySelector('.context-menu:popover-open'))
   }
@@ -2149,6 +2152,59 @@ test('PACK-106 Revelar no menu abre a pasta selecionada ou a pasta do arquivo',a
   assert.deepEqual(reveal.map(request=>[request.payload.path,request.target]),[
     [revealFolderName,page.scope],[revealFolderName+'/'+revealFileName,page.scope],
   ])
+})
+
+if(process.platform==='linux')test('PACK-107 Linux revela na sessão gráfica atual',async t=>{
+  const script=process.env.MIRAI_PACK_LINUX_SCRIPT
+  const page=await desktop(t,'scripted',{linuxReveal:script ? 'native' : 'probe',visible:!!script})
+  const size=[1262,812]
+  const folder=await prepareRevealDrafts(page,size)
+  const direct=script && join(dirname(script),'linux.direct.png')
+  const fromMirai=script && join(dirname(script),'linux.from-mirai.png')
+  if(script){
+    assert.match(execFileSync('gio',['mime','inode/directory'],{encoding:'utf8'}),/^.+: org\.gnome\.Nautilus\.desktop$/m)
+    execFileSync('gio',['open','--',folder])
+    runLinuxWindow(script,'native',revealFolderName,direct)
+    closeLinuxManager(script)
+  }
+  const point=await openRevealMenu(page,revealFolderName)
+  await page.clickAt(...point)
+  await waitFor(page,()=>!document.querySelector('.context-menu:popover-open'))
+  if(script){
+    runLinuxWindow(script,'native',revealFolderName,fromMirai)
+    await openRevealMenu(page,revealFolderName)
+    await page.eval(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+    const directory=process.env.MIRAI_PACK_CAPTURES
+    assert.ok(directory,'MIRAI_PACK_CAPTURES é necessário para a captura nativa')
+    await mkdir(directory,{recursive:true})
+    const scene=resolve(directory,'linux.running.png')
+    runLinuxWindow(script,'scene','Mirai',revealFolderName,scene)
+    const png=await readFile(scene)
+    assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],size)
+    closeLinuxManager(script)
+    t.diagnostic(runLinuxWindow(script,'compare',direct,fromMirai).trim())
+  }else await waitLinuxReveal(t,page,folder)
+  assert.equal(await page.eval(()=>document.querySelector('.explorer-toolbar-title').textContent),revealActivityTitle)
+})
+
+test('PACK-118 Erro ao revelar mantém atividade e usa tradução',async t=>{
+  const linux=process.platform==='linux'
+  for(const [locale,tree,label,message] of [
+    ['pt-BR',draftsTree,revealLabel,linux ? 'O gerenciador de arquivos não está disponível (gio)' : 'Não foi possível abrir o gerenciador de arquivos: ensaio'],
+    ['en','[role="tree"][aria-label="Activity drafts"]','Reveal in file manager',linux ? 'File manager unavailable (gio)' : 'Could not open the file manager: ensaio'],
+  ]){
+    const page=await desktop(t,linux ? 'scripted' : 'reveal-error',{locale,linuxReveal:linux ? 'missing' : undefined})
+    await prepareRevealDrafts(page,locale==='pt-BR' ? [700,480] : [1280,840],tree)
+    const selected=()=>page.eval(()=>document.querySelector('.workspace-tab[data-selected=true] [role=tab]').textContent)
+    const original=await selected()
+    const point=await openRevealMenu(page,revealFolderName,tree,label)
+    await page.clickAt(...point)
+    await waitFor(page,message=>document.querySelector('.explorer-notice[role=alert] > span')?.textContent===message,message)
+    assert.equal(await selected(),original)
+    assert.equal(await page.eval(()=>document.querySelector('.explorer-toolbar-title').textContent),revealActivityTitle)
+    await clickDraftEntry(page,revealFolderName,tree)
+    await waitFor(page,(tree,name)=>[...document.querySelectorAll(tree+' .tree-name')].some(item=>item.textContent===name),tree,revealFileName)
+  }
 })
 
 async function packWheelHistory(page, distance) {
@@ -2252,7 +2308,8 @@ test('PACK-019 Nove delegadas preservam a altura da conversa', async t => {
   }
   const closeExplorer = await page.eval(() => document.querySelector('#workspace-explorer .explorer-heading > .icon-button')?.getBoundingClientRect().width > 0)
   if (closeExplorer) await page.eval(() => document.querySelector('#workspace-explorer .explorer-heading > .icon-button').click())
-  if (closeExplorer) await waitFor(page, () => !document.querySelector('#workspace-explorer')?.checkVisibility())
+  if (closeExplorer) await waitFor(page, () => !document.querySelector('#workspace-explorer')?.checkVisibility() &&
+    document.activeElement?.matches('.explorer-toggle'))
   if (process.env.MIRAI_PACK_CAPTURES) {
     await packCommand(page,'session.rename',origin,{title:'Sessão 1'})
     await message(page,'Objetivo: consolidar fontes e resultados da revisão.')

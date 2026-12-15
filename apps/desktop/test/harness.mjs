@@ -62,12 +62,15 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
   })
   const stdio = ['ignore', 'inherit', 'inherit', 'ipc']
   const graphicalHost={}
-  if(linuxReveal==='probe'){
+  if(linuxReveal==='probe' || linuxReveal==='missing'){
     const bin=join(dir,'desktop-bin')
     await mkdir(bin)
-    await writeFile(join(bin,'gio'),'#!/bin/sh\nprintf "%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n" "$1" "$2" "$3" "$DISPLAY" "$DBUS_SESSION_BUS_ADDRESS" "$GTK_THEME" >> "$MIRAI_FIXTURE_GIO_LOG"\n',{mode:0o700})
-    graphicalHost.PATH=bin+delimiter+process.env.PATH
-    graphicalHost.MIRAI_FIXTURE_GIO_LOG=join(dir,'gio.log')
+    graphicalHost.PATH=bin
+    if(linuxReveal==='probe'){
+      await writeFile(join(bin,'gio'),'#!/bin/sh\nprintf "%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n" "$1" "$2" "$3" "$DISPLAY" "$DBUS_SESSION_BUS_ADDRESS" "$GTK_THEME" >> "$MIRAI_FIXTURE_GIO_LOG"\n',{mode:0o700})
+      graphicalHost.PATH=[bin,process.env.PATH].filter(Boolean).join(delimiter)
+      graphicalHost.MIRAI_FIXTURE_GIO_LOG=join(dir,'gio.log')
+    }
   }
   const oldSession=linuxReveal ? {DISPLAY:':9797',WAYLAND_DISPLAY:'old-session',
     DBUS_SESSION_BUS_ADDRESS:'unix:path=/tmp/mirai-test-previous-session',GTK_THEME:'Adwaita'} : {}

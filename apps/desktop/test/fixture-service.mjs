@@ -23,6 +23,9 @@ const setup=mode==='setup'||mode==='setup-history'||mode==='usage-inventory'
 if(mode==='reveal-files')platform.reveal=async path=>{
   appendFileSync(join(dir,'revealed-folders.jsonl'),JSON.stringify(path)+'\n')
 }
+if(mode==='reveal-error')platform.reveal=async()=>{
+  throw appError('couldNotOpenTheFileManager','ensaio')
+}
 if(scripted){
 const originalRunning = Object.getOwnPropertyDescriptor(Claude.prototype, 'running').get
 Object.defineProperty(Claude.prototype, 'running', { get() { return this.packWaiting || originalRunning.call(this) } })
