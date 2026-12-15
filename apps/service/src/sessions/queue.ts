@@ -1,11 +1,12 @@
 import { appError } from "@mirai/contracts"
 import { createHash, randomUUID } from 'node:crypto'
-import type { Command, Data, SessionMessageSender, Target } from '@mirai/contracts'
+import type { Command, Data, ProviderName, SessionMessageSender, Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { attachmentList, type Attachment } from './attachments'
 
 /** A message sent while a turn ran, waiting for the next one. */
-export interface Queued { id: string; operation: string; text: string; attachments: Attachment[]; composed: boolean; paused: boolean; sender?: SessionMessageSender }
+export interface MessageRoute { origin: Target; provider: ProviderName; thread: string }
+export interface Queued { id: string; operation: string; text: string; attachments: Attachment[]; composed: boolean; paused: boolean; sender?: SessionMessageSender; route?: MessageRoute }
 
 export function sessionMessageOperation(origin: Target, key: string) {
   const source = JSON.stringify([origin.environmentId, origin.workspaceId, origin.sessionId, origin.conversationId, key])
@@ -25,9 +26,12 @@ export function queued(store: Store, target: Target): Queued[] {
   return store.sql.prepare(`SELECT q.*, m.sender FROM chat_queue q LEFT JOIN chat_queue_senders m USING(id)
     WHERE q.session=? AND q.conversation=? ORDER BY q.position`)
     .all(target.sessionId ?? '', target.conversationId ?? '')
-    .map(row => ({ id: String(row.id), operation: String(row.operation), text: String(row.text), attachments: attachmentList(JSON.parse(String(row.attachments))),
-      composed: row.composed === 1, paused: row.paused === 1,
-      ...(typeof row.sender === 'string' && { sender: JSON.parse(row.sender) as SessionMessageSender }) }))
+    .map(row => {
+      const sender: (SessionMessageSender & { route?: MessageRoute }) | undefined = typeof row.sender === 'string' ? JSON.parse(row.sender) : undefined
+      return { id: String(row.id), operation: String(row.operation), text: String(row.text), attachments: attachmentList(JSON.parse(String(row.attachments))),
+        composed: row.composed === 1, paused: row.paused === 1,
+        ...(sender && { sender: { sessionId: sender.sessionId, title: sender.title }, route: sender.route }) }
+    })
 }
 
 /** Appends queue.updated with the whole list. */
@@ -38,7 +42,7 @@ function publish(store: Store, request: Pick<Command, 'operationId' | 'target'>)
 }
 
 /** Puts a message behind the others, inside the caller's operation so a repeated send enqueues once. A paused queue stays paused. */
-export function enqueue(store: Store, request: Command, text: string, composed: boolean, attachments: Attachment[] = [], sender?: SessionMessageSender): Data {
+export function enqueue(store: Store, request: Command, text: string, composed: boolean, attachments: Attachment[] = [], sender?: SessionMessageSender & { route?: MessageRoute }): Data {
   const items = queued(store, request.target)
   const position = Number(store.sql.prepare('SELECT COALESCE(MAX(position),0)+1 AS next FROM chat_queue WHERE session=?').get(request.target.sessionId ?? '')?.next)
   const id = randomUUID()

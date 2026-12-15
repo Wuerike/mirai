@@ -1,4 +1,8 @@
 export const enErrors = {
+  invalidSessionDestination: "Choose a session by ID or complete display name",
+  sessionDestinationNotFound: "No matching destination in this activity",
+  sessionDestinationUnavailable: "The selected session cannot receive messages",
+  sessionMessageUncertain: "Mirai could not confirm delivery of the session message",
   sessionMessagesCannotBeEdited: "Messages from sessions cannot be edited",
   sessionMessagesFollowQueueOrder: "Messages from sessions are sent in queue order",
   sessionCommunicationActivityOnly: "Session communication is restricted to the current activity",

@@ -9,7 +9,7 @@ import { createTranslator, type TimelineEvent } from './translate'
 import { decidePermission, grantsOf, sessionGrantable, type Grant } from '../sessions/permissions'
 import type { Question } from '../sessions/requests'
 
-import type { ChatProvider, Content, OpenOptions, Permissions, ProviderEvent } from './provider'
+import { providerMessageText, type ChatProvider, type Content, type OpenOptions, type Permissions, type ProviderEvent } from './provider'
 
 function questionsOf(input: Record<string, unknown>): Question[] {
   return (Array.isArray(input.questions) ? input.questions.filter(isRecord) : []).map(q => ({ question: String(q.question ?? ''),
@@ -198,9 +198,10 @@ export class Claude implements ChatProvider {
   }
 
   /** Starts a turn, or with priority 'now' joins the running one. Refuses while another turn runs: the caller decides when to send. */
-  async send(thread:string,{text,images=[]}:Content,{priority,composed}:{priority?:'now';composed?:boolean}={}):Promise<string> {
+  async send(thread:string,prompt:Content,{priority,composed}:{priority?:'now';composed?:boolean}={}):Promise<string> {
     if(this.closed || thread!==this.thread || !this.process) throw appError('claudeSessionUnavailable')
     // A message joins the person's turn waiting for Claude Code, else the running one.
+    const text=providerMessageText(prompt), {images=[]}=prompt
     const joined=this.waiting ?? this.active
     if(joined && priority!=='now') throw appError('turnInProgress')
     const note=this.note

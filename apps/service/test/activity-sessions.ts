@@ -21,6 +21,7 @@ import { closeTerminals } from '../src/environment/terminal'
 import { candidates, impediment } from '../src/lifecycle/eligibility'
 import { adoptLegacyFolder } from '../src/lifecycle/removeActivityDisk'
 import type { ProviderEvent, ProviderRegistry } from '../src/providers/provider'
+import { providerMessageText } from '../src/providers/provider'
 import { Claude } from '../src/providers/claude'
 import { initRestore } from '../src/sessions/restore'
 import { Store } from '../src/storage/database'
@@ -1438,12 +1439,12 @@ function packProviders() {
       interrupt: async () => assert.fail('interrupted an active turn'), close: () => { state.closed = true },
     }
   } }
-  function finish(thread: string) {
+  function finish(thread: string, status: 'completed' | 'interrupted' = 'completed') {
     const state = connections.get(thread)
     assert.ok(state?.turn && !state.closed)
     const turnId = state.turn
     state.turn = undefined
-    state.receive({ kind: 'completed', threadId: thread, turnId, status: 'completed', durationMs: 1, at: Date.now() })
+    state.receive({ kind: 'completed', threadId: thread, turnId, status, durationMs: 1, at: Date.now() })
   }
   return { providers, sends, finish, connections }
 }
@@ -1500,4 +1501,108 @@ test('PACK-015 Repetir a operação após reconexão entrega uma vez', async t =
     assert.equal(reopened.events(0).filter(e => e.kind === 'chat.message' && e.operationId === request.operationId).length, 1)
     assert.deepEqual(queued(reopened, recipient), [])
   } finally { restored.close(); reopened.close() }
+})
+
+test('PACK-009 Revalida o alvo após mudança de conversa', async t => {
+  const runtime = packProviders()
+  const { call, store, create, first, chats, tool } = await fixture(t, { providers: runtime.providers })
+  const recipient = await create()
+  await call('chat.send', recipient, { text: 'Original' })
+  const oldThread = chats.session(recipient).thread_id!
+  await tool(first, 'mirai_send_message', { id: recipient.sessionId, text: 'Só na conversa original', operationId: 'pending' })
+  const turn = runtime.connections.get(oldThread)?.turn
+  assert.ok(turn)
+  runtime.finish(oldThread, 'interrupted')
+  await call('chat.rewind', recipient, { turnId: turn })
+  assert.notEqual(chats.session(recipient).thread_id, oldThread)
+  const homonym = await create()
+  await call('session.rename', homonym, { title: chats.session(recipient).title })
+  await call('chat.queue.resume', recipient)
+  await packWait(() => queued(store, recipient).length === 0)
+  assert.deepEqual(runtime.sends.map(s => [s.thread, s.text]), [[oldThread, 'Original']])
+  assert.equal(store.events(0).findLast(e => e.kind === 'chat.messageDelivery')?.payload.state, 'unavailable')
+})
+
+test('PACK-010 Recusa ID externo e escopo global com acesso total', async t => {
+  const { first, call, sent, tool, open } = await fixture(t, { accessMode: 'full-access' })
+  const outside = (await call('workspace.create', env, { title: 'Sigilosa', selection: [] })).target as Target
+  const foreign = (await call('session.create', outside)).target as Target
+  await assert.rejects(tool(first, 'mirai_list_sessions', { scope: 'global' }), { issue: { code: 'sessionCommunicationActivityOnly', args: [] } })
+  await assert.rejects(tool(first, 'mirai_send_message', { id: foreign.sessionId, text: 'fora', scope: 'global' }),
+    { issue: { code: 'sessionCommunicationActivityOnly', args: [] } })
+  for (const id of [foreign.sessionId, randomUUID()])
+    await assert.rejects(tool(first, 'mirai_send_message', { id, text: 'fora' }), { issue: { code: 'sessionDestinationNotFound', args: [] } })
+  assert.deepEqual(sent, [])
+  assert.equal(open.mock.callCount(), 0)
+})
+
+test('PACK-012 Nome único entrega uma vez sem confirmação', async t => {
+  const { first, call, create, chats, sent, tool } = await fixture(t)
+  const target = await create()
+  await call('session.rename', target, { title: 'Revisora' })
+  const request = { name: 'revisora', text: 'O plano está pronto', operationId: 'one-delivery' }
+  const result = JSON.parse(await tool(first, 'mirai_send_message', request))
+  assert.equal(result.sessionId, target.sessionId)
+  assert.equal(result.accepted, true)
+  await packWait(() => sent.length === 1)
+  await call('session.rename', target, { title: 'Outra revisora' })
+  await tool(first, 'mirai_send_message', request)
+  assert.deepEqual(sent, [{ thread: chats.session(target).thread_id, text: request.text }])
+})
+
+test('PACK-016 Alvo encerrado ou sem canal não recebe', async t => {
+  const { first, call, chats, create, sent, tool } = await fixture(t)
+  const target = await create()
+  await call('session.end', target)
+  const parent = chats.session(first)
+  const app = await chats.connect(parent)
+  chats['onEvent'](parent, app, packTask(parent.thread_id!, 'Pesquisa nativa'))
+  const native = JSON.parse(await tool(first, 'mirai_list_sessions', { name: 'Pesquisa nativa' })).destination
+  const blocked = await create()
+  t.mock.method(Claude.prototype, 'open', async () => { throw Error('no channel') })
+  for (const id of [target.sessionId, native.id, blocked.sessionId])
+    await assert.rejects(tool(first, 'mirai_send_message', { id, text: 'Não entregar' }),
+      { issue: { code: 'sessionDestinationUnavailable', args: [] } })
+  assert.deepEqual(sent, [])
+})
+
+test('PACK-017 Desempate envia apenas ao ID escolhido', async t => {
+  const { first, call, create, chats, sent, tool } = await fixture(t)
+  const a = await create(), b = await create()
+  await call('session.rename', a, { title: 'Destino' })
+  await call('session.rename', b, { title: 'Destino' })
+  const request = { text: 'Só a escolhida' }
+  const ambiguous = JSON.parse(await tool(first, 'mirai_send_message', { ...request, name: 'Destino' }))
+  assert.deepEqual(ambiguous.candidates.map((candidate: Data) => candidate.id), [a.sessionId, b.sessionId])
+  assert.deepEqual(sent, [])
+  const result = JSON.parse(await tool(first, 'mirai_send_message', { ...request, id: b.sessionId }))
+  assert.equal(result.sessionId, b.sessionId)
+  await packWait(() => sent.length === 1)
+  assert.equal(chats.session(a).thread_id, null)
+  assert.deepEqual(sent, [{ thread: chats.session(b).thread_id, text: request.text }])
+})
+
+test('PACK confirmação perdida consulta o histórico antes de confirmar a entrega', async t => {
+  const { first, create, chats, store, tool } = await fixture(t)
+  const recipient = await create()
+  const pool: string[] = []
+  const prompt = 'Confirmação perdida'
+  let proof = false
+  t.mock.method(Claude.prototype, 'send', async (_thread: string, content: Parameters<Claude['send']>[1]) => {
+    pool.push(providerMessageText(content))
+    throw Error('lost confirmation')
+  })
+  t.mock.method(Claude.prototype, 'history', async () => proof ? [{
+    id: 'turn', status: 'completed', items: [{ type: 'userMessage', content: [{ type: 'text', text: pool[0] }] }],
+  }] : [])
+  const request = { id: recipient.sessionId, text: prompt, operationId: 'lost' }
+  await tool(first, 'mirai_send_message', request)
+  const status = () => store.events(0).findLast(e => e.kind === 'chat.messageDelivery')?.payload.state
+  await packWait(() => status() === 'uncertain')
+  assert.equal(JSON.parse(await tool(first, 'mirai_send_message', request)).delivery, 'uncertain')
+  proof = true
+  await chats.reconnect(recipient)
+  assert.equal(status(), 'delivered')
+  assert.equal(pool.length, 1)
+  assert.match(pool[0], /Confirmação perdida$/)
 })

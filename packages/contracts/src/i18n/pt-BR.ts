@@ -1,6 +1,10 @@
 import type { en, enErrors } from './en.ts'
 
 export const ptBRErrors = {
+  invalidSessionDestination: "Escolha uma sessão pelo ID ou pelo nome completo exibido",
+  sessionDestinationNotFound: "Nenhum destino correspondente nesta atividade",
+  sessionDestinationUnavailable: "A sessão selecionada não pode receber mensagens",
+  sessionMessageUncertain: "O Mirai não conseguiu confirmar a entrega da mensagem entre sessões",
   sessionMessagesCannotBeEdited: "Mensagens de sessões não podem ser editadas",
   sessionMessagesFollowQueueOrder: "Mensagens de sessões seguem a ordem da fila",
   sessionCommunicationActivityOnly: "A comunicação entre sessões fica restrita à atividade atual",

@@ -5,7 +5,7 @@ import {randomUUID} from 'node:crypto'
 import {access} from 'node:fs/promises'
 import {basename,delimiter,join} from 'node:path'
 import {isRecord,type AccessMode,type Data} from '@mirai/contracts'
-import type {ChatProvider,Content,OpenOptions,Permissions,ProviderEvent} from './provider'
+import {providerMessageText,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent} from './provider'
 import {LineRpc,type AgentLaunch} from './rpc'
 import {sessionMcp} from './mcp'
 
@@ -104,7 +104,8 @@ export class OpenCode implements ChatProvider {
     if(!this.rpc||threadId!==this.thread||this.turn)throw appError('opencodeSessionUnavailableOrBusy')
     const turnId=randomUUID(),at=Date.now()
     this.turn=turnId
-    const prompt=[...this.instructions?[{type:'text',text:this.instructions}]:[],...(content.images??[]).map(i=>({type:'image',mimeType:i.mediaType,data:i.data})),{type:'text',text:content.text}]
+    const message=providerMessageText(content)
+    const prompt=[...this.instructions?[{type:'text',text:this.instructions}]:[],...(content.images??[]).map(i=>({type:'image',mimeType:i.mediaType,data:i.data})),{type:'text',text:message}]
     this.instructions=''
     this.text=''
     this.emit({kind:'started',threadId,turnId,at})
@@ -114,7 +115,7 @@ export class OpenCode implements ChatProvider {
       if(status==='completed')this.acknowledge?.resolve();else this.acknowledge?.reject(Error(text??'Turno interrompido'))
       if(this.text)this.emitText(false)
       this.turn=''
-      if(status==='completed')this.past.push({id:turnId,status,items:[{type:'userMessage',content:[{type:'text',text:content.text}]}]})
+      if(status==='completed')this.past.push({id:turnId,status,items:[{type:'userMessage',content:[{type:'text',text:message}]}]})
       this.emit({kind:'completed',threadId,turnId,status,at:Date.now(),durationMs:Date.now()-at,text})
     }
     void this.rpc.request('session/prompt',{sessionId:threadId,prompt}).then(result=>finish(result.stopReason==='cancelled'?'interrupted':'completed'),error=>finish('failed',String(error)))

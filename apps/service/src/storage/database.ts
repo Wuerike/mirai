@@ -53,16 +53,20 @@ export class Store {
     if (request.target.environmentId !== this.environmentId) throw appError('targetBelongsToAnotherEnvironment')
   }
 
-  once(request: Command, apply: () => Data): Data {
+  receipt(request: Command): Data | undefined {
     this.checkTarget(request)
+    if(this.sql.prepare("SELECT 1 FROM sqlite_master WHERE name='retired_operations'").get() &&
+       this.sql.prepare('SELECT 1 FROM retired_operations WHERE id=?').get(request.operationId))throw appError('theActivityForThisOperationWasDeleted')
+    const row = this.sql.prepare('SELECT request, result FROM operations WHERE id = ?').get(request.operationId)
+    if (!row) return undefined
+    if (!isDeepStrictEqual(JSON.parse(String(row.request)), request)) throw appError('operationKeyAlreadyUsedForADifferentRequest')
+    return JSON.parse(String(row.result))
+  }
+
+  once(request: Command, apply: () => Data): Data {
     return this.transaction(() => {
-      if(this.sql.prepare("SELECT 1 FROM sqlite_master WHERE name='retired_operations'").get() &&
-         this.sql.prepare('SELECT 1 FROM retired_operations WHERE id=?').get(request.operationId))throw appError('theActivityForThisOperationWasDeleted')
-      const row = this.sql.prepare('SELECT request, result FROM operations WHERE id = ?').get(request.operationId)
-      if (row) {
-        if (!isDeepStrictEqual(JSON.parse(String(row.request)), request)) throw appError('operationKeyAlreadyUsedForADifferentRequest')
-        return JSON.parse(String(row.result))
-      }
+      const previous = this.receipt(request)
+      if (previous) return previous
       const result = apply()
       this.sql.prepare('INSERT INTO operations VALUES (?, ?, ?)').run(request.operationId, JSON.stringify(request), JSON.stringify(result))
       return result

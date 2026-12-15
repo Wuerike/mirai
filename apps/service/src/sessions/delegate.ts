@@ -1,4 +1,4 @@
-import { ApplicationError, appError, eventErrorFields, resolveLocale, type Locale } from "@mirai/contracts"
+import { ApplicationError, appError, eventErrorFields, isRecord, isTarget, resolveLocale, type Locale } from "@mirai/contracts"
 import {initHandoffs,cancelHandoff,confirmHandoff,reconcileHandoff,previewHandoff,type ContextMessage} from './handoff'
 import {isProviderName} from '@mirai/contracts'
 import { randomUUID } from 'node:crypto'
@@ -7,17 +7,18 @@ import { initAccess, fileTool, sessionFile, decideAccess, requiresMediatedTools 
 import { askTool, forwardTool, pendingTool, questionsFor, initQuestions, recordQuestion, resolveQuestion, recordAnswer, pendingQuestion, forwardGuidance } from '../delegations/questions'
 import { assignment, assignmentTools, finalAssignmentText, deliverAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
 import type { ClaudeTransport } from '../providers/claude'
-import type { ChatProvider, OpenOptions, ProviderEvent, ProviderId, ProviderRegistry } from '../providers/provider'
+import { providerMessageText, type ChatProvider, type Content, type OpenOptions, type ProviderEvent, type ProviderId, type ProviderRegistry } from '../providers/provider'
 import { providerRegistry } from '../providers/registry'
 import type { ChatItem } from '../providers/translate'
 import { Deliveries } from './delivery'
-import { edit, enqueue, initQueue, next, pause, queued, remove, resume, type Queued } from './queue'
+import { edit, enqueue, initQueue, next, pause, queued, remove, resume, type MessageRoute, type Queued } from './queue'
 import { lastRequest, Requests } from './requests'
 import { initAttachments, loadImages, readImages, saveImages, withoutImages } from './attachments'
 import { toolPolicy } from './permissions'
 import { fork, rewind } from './rewind'
 import { changeSession } from './lifecycle'
 import { listSessions } from './directory'
+import { confirmInHistory, sendSessionMessage } from './message'
 import { activitySessionTitles } from './titles'
 import type { Store } from '../storage/database'
 
@@ -97,6 +98,7 @@ export class Chats {
     initRestore(store)
     initHandoffs(store)
     initQueue(store)
+    store.sql.exec("CREATE INDEX IF NOT EXISTS session_message_delivery ON events(operation_id,sequence) WHERE kind='chat.messageDelivery'")
     initAttachments(store)
     this.deliveries = new Deliveries(store, (target, action) => this.serial(target, async () => {
       const session = this.session(target)
@@ -370,7 +372,8 @@ export class Chats {
   }
 
   async reconnect(target:Target) {
-    await this.connect(this.session(target))
+    const app = await this.connect(this.session(target))
+    await this.reconcileSessionMessages(this.session(target), app)
     this.store.append(command('provider.reconnect',target),'provider.reconnected',{})
     return {connected:true}
   }
@@ -462,6 +465,7 @@ export class Chats {
     if(this.update)throw appError('operationInProgress')
     let args = event.args ?? {}
     if (event.tool==='mirai_list_sessions') return JSON.stringify(listSessions(this, this.target(origin), args))
+    if (event.tool==='mirai_send_message') return JSON.stringify(await sendSessionMessage(this, this.target(origin), args, event.callId))
     if (event.tool==='mirai_delegate') {
       const accessMode=sessionAccessMode(args.accessMode,origin.accessMode)
       if (accessModes.indexOf(accessMode)>accessModes.indexOf(origin.accessMode)) throw appError('chooseThisAccessModeWhenCreatingTheSession')
@@ -585,7 +589,34 @@ export class Chats {
     return intent
   }
 
-  enqueueSessionMessage(request: Command, recipient: Target) {
+  acceptSessionMessage(request: Command, selected: ChatSession) {
+    const recipient = this.target(selected)
+    return this.serial(recipient, async () => {
+      this.session(request.target)
+      const previous = this.store.receipt(request)
+      if (previous) return previous
+      const unavailable = () => appError('sessionDestinationUnavailable')
+      let current: ChatSession
+      try {
+        current = this.session(recipient)
+        if (!this.canReceiveMessage(current) || current.provider !== selected.provider ||
+            (selected.thread_id !== null && current.thread_id !== selected.thread_id)) throw unavailable()
+        const thread = current.thread_id
+        await this.connect(current, { strictResume: !!thread }).catch(() => { throw unavailable() })
+        const opened = this.session(recipient)
+        if (!this.canReceiveMessage(opened) || opened.provider !== current.provider || !opened.thread_id ||
+            opened.thread_id !== (thread ?? current.thread_id)) throw unavailable()
+        return this.enqueueSessionMessage(request, recipient, {
+          origin: request.target, provider: opened.provider ?? 'claude', thread: opened.thread_id,
+        })
+      } catch (error) {
+        if (error instanceof ApplicationError && ['invalidConversationTarget','sessionEnded'].includes(error.issue.code)) throw unavailable()
+        throw error
+      }
+    })
+  }
+
+  enqueueSessionMessage(request: Command, recipient: Target, route?: MessageRoute) {
     if (this.update) throw appError('operationInProgress')
     const origin = this.session(request.target)
     if (recipient.environmentId !== request.target.environmentId || recipient.workspaceId !== origin.workspace)
@@ -596,7 +627,7 @@ export class Chats {
       const title = activitySessionTitles(this.store, origin.workspace, resolveLocale(destination.display_locale)).get(sessionKey(request.target)) ?? origin.title
       fresh = true
       return { ...enqueue(this.store, { ...request, target: recipient }, textField(request.payload.text, 'Mensagem'), true, [],
-        { sessionId: origin.id, title }), sessionId: destination.id }
+        { sessionId: origin.id, title, route }), sessionId: destination.id }
     })
     if (fresh) void this.drain(recipient).catch(() => {})
     return result
@@ -606,14 +637,62 @@ export class Chats {
   private recordQueued(session: ChatSession, item: Queued, steer = false) {
     const request = command('chat.send', this.target(session), {}, item.operation)
     return this.store.append(request, 'chat.message', { role: item.sender ? 'session' : 'user', text: item.text, at: Date.now(),
-      ...(item.sender && { sender: item.sender }), ...(item.attachments.length ? { attachments: item.attachments } : {}), ...(steer ? { steer: true } : {}) })
+      ...(item.sender && { sender: item.sender }), ...(item.route && { route: item.route }),
+      ...(item.attachments.length ? { attachments: item.attachments } : {}), ...(steer ? { steer: true } : {}) })
   }
 
   private deliver(session: ChatSession, app: ChatProvider, item: Queued, sequence: number, steer = false) {
     const request = command('chat.send', this.target(session), {}, item.operation)
-    this.trackSend(Promise.resolve().then(() => app.send(session.thread_id ?? this.session(request.target).thread_id!, { text: item.text, images: loadImages(this.store, item.attachments) },
-      { composed: item.composed, ...(steer ? { priority: 'now' as const } : {}) }))
-      .then(()=>{advanceNativeCursor(this.store,session,sequence)},error=>{this.store.append(request,'chat.failed',eventErrorFields(error))}))
+    const content: Content = { text: item.text, images: loadImages(this.store, item.attachments),
+      ...(item.sender && { sessionMessage: { operation: item.operation, sender: item.sender } }) }
+    const thread = session.thread_id ?? this.session(request.target).thread_id!
+    this.trackSend(Promise.resolve().then(() => item.sender && app.sendReviewed
+      ? app.sendReviewed(thread, providerMessageText(content))
+      : app.send(thread, content, { composed: item.composed, ...(steer ? { priority: 'now' as const } : {}) }))
+      .then(turnId => {
+        advanceNativeCursor(this.store, session, sequence)
+        if (item.sender) this.recordMessageDelivery(request, 'delivered', turnId)
+      }, async error => {
+        if (!this.store.sql.isOpen) return
+        if (!item.sender) { this.store.append(request, 'chat.failed', eventErrorFields(error)); return }
+        const turnId = await confirmInHistory(app, thread, content)
+        this.recordMessageDelivery(request, turnId ? 'delivered' : 'uncertain', turnId)
+      }))
+  }
+
+  private recordMessageDelivery(request: Command, state: 'delivered' | 'uncertain' | 'unavailable', turnId?: string) {
+    if (!this.store.sql.isOpen) return
+    const previous = this.store.sql.prepare(`SELECT json_extract(payload,'$.state') AS state FROM events
+      WHERE operation_id=? AND kind='chat.messageDelivery' ORDER BY sequence DESC LIMIT 1`).get(request.operationId)?.state
+    if (previous === state || previous === 'delivered') return
+    this.store.append(request, 'chat.messageDelivery', { state, ...(turnId && { turnId }),
+      ...(state !== 'delivered' && eventErrorFields(appError(state === 'uncertain' ? 'sessionMessageUncertain' : 'sessionDestinationUnavailable'))) })
+  }
+
+  private async reconcileSessionMessages(session: ChatSession, app: ChatProvider) {
+    if (!session.thread_id) return
+    const messages = this.store.sql.prepare(`SELECT m.operation_id,m.payload FROM events m
+      WHERE m.kind='chat.message' AND json_extract(m.payload,'$.role')='session'
+      AND json_extract(m.target,'$.sessionId')=? AND json_extract(m.target,'$.conversationId')=?
+      AND json_extract(m.payload,'$.route.thread')=? AND json_extract(m.payload,'$.route.provider')=?
+      AND NOT EXISTS (SELECT 1 FROM events d WHERE d.operation_id=m.operation_id AND kind='chat.messageDelivery' AND json_extract(d.payload,'$.state')='delivered')`)
+      .all(session.id, session.conversation, session.thread_id, session.provider ?? 'claude')
+    for (const row of messages) {
+      const { text, sender } = JSON.parse(String(row.payload))
+      if (typeof text !== 'string' || !isRecord(sender) || typeof sender.sessionId !== 'string' || typeof sender.title !== 'string') continue
+      const operation = String(row.operation_id)
+      const turnId = await confirmInHistory(app, session.thread_id, { text,
+        sessionMessage: { operation, sender: { sessionId: sender.sessionId, title: sender.title } } })
+      this.recordMessageDelivery(command('session.message', this.target(session), {}, operation), turnId ? 'delivered' : 'uncertain', turnId)
+    }
+  }
+
+  private currentMessageRoute(session: ChatSession, route: MessageRoute | undefined) {
+    if (!route) return true
+    if (!isTarget(route.origin) || route.origin.workspaceId !== session.workspace ||
+        route.provider !== (session.provider ?? 'claude') || route.thread !== session.thread_id || !this.canReceiveMessage(session)) return false
+    try { this.session(route.origin); return true }
+    catch (error) { if (error instanceof ApplicationError) return false; throw error }
   }
 
   /** Sends the first queued message when no turn runs and the queue is not paused. */
@@ -623,15 +702,26 @@ export class Chats {
       return Promise.resolve()
     }
     return this.serial(target, async () => {
-      const session = this.session(target)
-      if (!queued(this.store, target).length) return
-      const app = await this.connect(session)
-      if (app.running) return
-      const delivery = this.store.transaction(() => {
-        const item = next(this.store, command('queue.next', target))
-        return item ? { item, sequence: this.recordQueued(session, item).sequence } : undefined
-      })
-      if (delivery) this.deliver(session, app, delivery.item, delivery.sequence)
+      while (true) {
+        const waiting = queued(this.store, target)[0]
+        if (!waiting || waiting.paused) return
+        const session = this.session(target, true)
+        const valid = (entry: Queued) => this.currentMessageRoute(this.session(target, true), entry.route)
+        const app = valid(waiting) ? await this.connect(session, { strictResume: !!waiting.route }).catch(error => {
+          if (!waiting.route) throw error
+          return undefined
+        }) : undefined
+        if (app?.running) return
+        const delivery = this.store.transaction(() => {
+          if (queued(this.store, target)[0]?.id !== waiting.id) return undefined
+          const item = next(this.store, command('queue.next', target))
+          if (!item) return undefined
+          if (app && valid(item)) return { item, sequence: this.recordQueued(session, item).sequence }
+          this.recordMessageDelivery(command('session.message', target, {}, item.operation), 'unavailable')
+          return undefined
+        })
+        if (delivery && app) { this.deliver(session, app, delivery.item, delivery.sequence); return }
+      }
     })
   }
 

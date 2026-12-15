@@ -2,7 +2,7 @@ import { appError } from "@mirai/contracts"
 import {randomUUID} from 'node:crypto'
 import {isRecord,type AccessMode,type Data} from '@mirai/contracts'
 import type {CopilotSession,SessionConfig,ToolResultObject,SessionEvent} from '@github/copilot-sdk'
-import type {ChatProvider,Content,OpenOptions,Permissions,ProviderEvent} from './provider'
+import {providerMessageText,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent} from './provider'
 
 type Session=Pick<CopilotSession,'sessionId'|'send'|'abort'|'getEvents'|'setModel'|'disconnect'> & {on:(f:(event:SessionEvent)=>void)=>()=>void}
 export interface CopilotTransport {
@@ -67,7 +67,7 @@ export class Copilot implements ChatProvider {
   get running(){return !!this.turn}
   async send(threadId:string,content:Content,options:{priority?:'now'}={}){
     if(!this.session||this.session.sessionId!==threadId)throw appError('copilotSessionUnavailable')
-    const message={prompt:content.text,attachments:content.images?.map(i=>({type:'blob' as const,data:i.data,mimeType:i.mediaType}))}
+    const message={prompt:providerMessageText(content),attachments:content.images?.map(i=>({type:'blob' as const,data:i.data,mimeType:i.mediaType}))}
     if(this.turn){
       if(options.priority!=='now')throw appError('copilotTurnInProgress')
       await this.session.send({...message,mode:'immediate'});return this.turn

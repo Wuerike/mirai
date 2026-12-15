@@ -1,4 +1,4 @@
-import type { AccessMode, Data, Message } from '@mirai/contracts'
+import type { AccessMode, Data, Message, SessionMessageSender } from '@mirai/contracts'
 import type { ToolPolicy } from '../sessions/permissions'
 import type { Answer, Ask } from '../sessions/requests'
 import type { TimelineEvent } from './translate'
@@ -9,7 +9,15 @@ export type ProviderEvent = { threadId: string; turnId?: string } & (
   | { kind: 'tool'; requestId: string; callId: string; tool: string; args: Data }
   | { kind: 'disconnected'; text: string; issue?: Message }
   | { kind: 'compacted' })
-export interface Content { text: string; images?: { mediaType: string; data: string }[] }
+export interface Content {
+  text: string
+  images?: { mediaType: string; data: string }[]
+  sessionMessage?: { operation: string; sender: SessionMessageSender }
+}
+
+export function providerMessageText(content: Content) {
+  return content.sessionMessage ? JSON.stringify({ miraiSessionMessage: content.sessionMessage }) + '\n\n' + content.text : content.text
+}
 export interface OpenOptions { strictResume?:boolean; summary?:boolean; resumeAt?: string; fork?: boolean; model?: string }
 
 /** How the session's tool calls are decided: Mirai's policy first, then a card. Without it a session has no tools. */
