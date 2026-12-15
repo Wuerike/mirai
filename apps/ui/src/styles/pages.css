@@ -23,7 +23,7 @@
 .clone-entry code { color: var(--muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 @container (max-width: 560px) {
   .picked-project, .clone-entry { grid-template-columns: minmax(0, 1fr) auto; }
-  .picked-project > input, .clone-entry > :is(select, [role=alert]) { grid-row: 2; grid-column: 1 / -1; }
+  :is(.picked-project, .clone-entry) > :is(select, [role=alert], [role=status]) { grid-row: 2; grid-column: 1 / -1; }
   .picked-project > button, .clone-entry > button { grid-row: 1; grid-column: 2; }
 }
 

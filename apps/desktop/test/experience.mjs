@@ -395,7 +395,10 @@ test('PACK-110 Retorno seleciona cada projeto novo uma vez',async t=>{
   await chooseRegistrationFolders(page,[first,first+'/.',project+'/.',second],['Relatórios','Documentos'])
   await clickAgentControl(page,'.clone-form button[type=submit]','Salvar projetos')
   await waitFor(page,()=>!document.querySelector('.clone-form')&&document.querySelectorAll('.picked-project').length===3)
-  await waitFor(page,()=>[...document.querySelectorAll('.picked-project input, .picked-project select')].every(control=>!!control.value))
+  await waitFor(page,()=>{
+    const branches=[...document.querySelectorAll('.picked-project select')]
+    return branches.length===3 && branches.every(select=>!!select.value)
+  })
   assert.deepEqual(await activityFormValues(page),{...values,selected:[...values.selected,['Relatórios','main'],['Documentos','main']]})
   const {projects}=await packCommand(page,'catalog.list',projectEnvironment(page))
   assert.deepEqual(projects.map(record=>record.path).sort(),[first,project,second].sort())
@@ -428,7 +431,10 @@ test('PACK-121 Erro parcial indica a pasta e preserva o formulário',async t=>{
   await clickAgentControl(page,'.clone-entry button','Remover')
   await clickAgentControl(page,'.clone-form button[type=submit]','Salvar projeto')
   await waitFor(page,()=>!document.querySelector('.clone-form')&&document.querySelectorAll('.picked-project').length===2)
-  await waitFor(page,()=>[...document.querySelectorAll('.picked-project input, .picked-project select')].every(control=>!!control.value))
+  await waitFor(page,()=>{
+    const branches=[...document.querySelectorAll('.picked-project select')]
+    return branches.length===2 && branches.every(select=>!!select.value)
+  })
   assert.deepEqual(await activityFormValues(page),{...values,selected:[...values.selected,['Documentos','main']]})
 })
 
@@ -529,6 +535,81 @@ test('PACK-115 Filtro vazio de resultados exibe mensagem localizada',async t=>{
     await page.chord('Delete')
     await waitProjectMatches(page,['Alfa'])
   }
+})
+
+const pickedBranch='.picked-project select'
+async function branchOptions(page,selector=pickedBranch) {
+  await waitFor(page,selector=>document.querySelector(selector),selector)
+  return page.eval(selector=>[...document.querySelector(selector).options].map(option=>option.value),selector)
+}
+
+test('PACK-105 Projeto inicia com branch padrão disponível',async t=>{
+  const {page}=await activityDraftWithProject(t)
+  assert.deepEqual(await branchOptions(page),['','main','revisao'])
+  assert.deepEqual(await page.eval(selector=>{
+    const select=document.querySelector(selector)
+    return [select.getAttribute('aria-label'),select.value,select.selectedOptions[0].textContent]
+  },pickedBranch),['Referência de Revisão','revisao','revisao'])
+})
+
+async function selectReviewBranch(page,branch) {
+  assert.deepEqual(await branchOptions(page),['','main',branch])
+  await page.eval(selector=>document.querySelector(selector).focus(),pickedBranch)
+  await page.key('x')
+  assert.deepEqual(await page.eval(selector=>[document.activeElement===document.querySelector(selector),document.querySelector(selector).value],pickedBranch),[true,'main'])
+  await page.chord('ArrowDown')
+  await waitFor(page,(selector,branch)=>document.querySelector(selector).value===branch,pickedBranch,branch)
+}
+
+test('PACK-116 Criação e inclusão aceitam apenas branch disponível',async t=>{
+  const page=await desktop(t)
+  async function register(name,branch){
+    const path=await projectRepository(page,name,{branches:[branch]})
+    git(path,'remote','add','origin',path)
+    return (await packCommand(page,'project.save',projectEnvironment(page),{path,reference:'main'})).id
+  }
+  const initial=await register('Repositório','z-revisao'),additional=await register('Acrescentado','z-adicao')
+  const title='Criada com revisão'
+  await openActivityForm(page,title)
+  await addProjectMatch(page,'Repositório')
+  await selectReviewBranch(page,'z-revisao')
+  await clickAgentControl(page,'.form button[type=submit]')
+  await waitFor(page,title=>document.querySelector('.nav-activity-row [aria-expanded=true] .nav-activity-title')?.textContent===title,title)
+  const {workspaces}=await packCommand(page,'workspace.list',projectEnvironment(page))
+  const created={...projectEnvironment(page),workspaceId:workspaces.find(workspace=>workspace.title===title).id}
+  await clickAgentControl(page,'button[aria-label="Gerenciar Desktop test"]')
+  await waitFor(page,()=>document.querySelector('form[aria-label="Acrescentar projeto"]'))
+  await addProjectMatch(page,'Acrescentado')
+  await selectReviewBranch(page,'z-adicao')
+  await clickAgentControl(page,'.activity-management button','Confirmar inclusão')
+  for(const [target,id,branch] of [[created,initial,'z-revisao'],[page.scope,additional,'z-adicao']]){
+    await t.waitFor(async()=>{
+      const {projects}=await packCommand(page,'workspace.projects',target)
+      assert.deepEqual(projects.map(project=>[project.projectId,project.reference,project.state]),[[id,branch,'Pronta']])
+    },{timeout:8000})
+  }
+})
+
+test('PACK-117 Projeto sem branch sinaliza impedimento e permite remoção',async t=>{
+  const page=await desktop(t)
+  const path=await projectRepository(page,'Sem referências')
+  await packCommand(page,'project.save',projectEnvironment(page),{path,reference:'main'})
+  git(path,'update-ref','-d','refs/heads/main')
+  await openActivityForm(page)
+  await addProjectMatch(page,'Sem referências')
+  await waitFor(page,()=>document.querySelector('.picked-project [role=status]')?.textContent==='Nenhuma branch disponível')
+  assert.equal(await page.eval(()=>document.querySelector('.form button[type=submit]').disabled),true)
+  await clickAgentControl(page,'.picked-project button')
+  await waitFor(page,()=>!document.querySelector('.picked-project') && !document.querySelector('.form button[type=submit]').disabled)
+  const unregistered=join(page.dir,'Clone vazio')
+  await mkdir(unregistered)
+  git(unregistered,'init','-q','-b','main')
+  await openProjectRegistration(page)
+  await chooseRegistrationFolders(page,[unregistered],['Clone vazio'])
+  await waitFor(page,()=>document.querySelector('.clone-entry [role=status]')?.textContent==='Nenhuma branch disponível')
+  assert.equal(await page.eval(()=>document.querySelector('.clone-form button[type=submit]').disabled),true)
+  await clickAgentControl(page,'.clone-entry button','Remover')
+  await waitFor(page,()=>!document.querySelector('.clone-entry'))
 })
 
 test('PACK-065 Sem agente preserva operações locais',async t=>{
@@ -3288,7 +3369,7 @@ test('REV NAV-08 salvar ou cancelar retorna à atividade e a inclusão aguarda c
   await page.type('Relatorios')
   await waitFor(page,()=>document.querySelector('.project-matches strong')?.textContent==='Relatorios')
   await page.key('Enter')
-  await waitFor(page,()=>document.querySelector('.picked-project input')?.value==='main')
+  await waitFor(page,()=>document.querySelector('.picked-project select')?.value==='main')
   assert.equal((await request('workspace.projects',page.scope)).projects.length,0)
   await clickProjectAction(page,'Confirmar inclusão')
   await waitFor(page,()=>document.querySelector('.managed-project strong')?.textContent==='Relatorios')

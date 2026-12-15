@@ -42,6 +42,7 @@ export function WorkspaceForm({environmentId, onOpen}: {environmentId: string; o
   const [registering,setRegistering] = useState(false)
   const [preview,setPreview] = useState({title:'',path:''})
   const [busy,setBusy] = useState(false)
+  const canCreate=!!title.trim() && preview.title===title && selection.every(entry=>!!entry.reference)
   const previous = useRef<{key:string;id:string} | undefined>(undefined)
   useEffect(() => {
     let active = true
@@ -52,7 +53,7 @@ export function WorkspaceForm({environmentId, onOpen}: {environmentId: string; o
   },[title,environmentId,setError])
   async function submit(e:FormEvent) {
     e.preventDefault()
-    if (busy || !title.trim() || preview.title !== title) return
+    if (busy || !canCreate) return
     const key = JSON.stringify([environmentId,title,selection,accessMode,provider])
     if (previous.current?.key !== key) previous.current = {key,id:crypto.randomUUID()}
     setBusy(true)
@@ -71,7 +72,7 @@ export function WorkspaceForm({environmentId, onOpen}: {environmentId: string; o
         const project=projects.get(path)
         if(!project || chosen.has(project.id))continue
         chosen.add(project.id)
-        next.push({projectId:project.id,reference:project.reference})
+        next.push({projectId:project.id,reference:''})
       }
       return next
     })
@@ -88,7 +89,7 @@ export function WorkspaceForm({environmentId, onOpen}: {environmentId: string; o
       <DirectoryAccess environmentId={environmentId}/>
       <ProjectPicker catalog={catalog} selection={selection} change={setSelection}/>
       {loaded && <button type="button" disabled={busy} onClick={()=>setRegistering(true)}>{t('registerProject')}</button>}
-      <button type="submit" className="primary" disabled={busy || !title.trim() || preview.title !== title}>{busy ? t('creating') : t('createActivity')}</button>
+      <button type="submit" className="primary" disabled={busy || !canCreate}>{busy ? t('creating') : t('createActivity')}</button>
       {error && <p role="alert">{error}</p>}
     </form>
     {registering && <CloneForm environmentId={environmentId} registered={catalog.projects.map(project=>project.path)} onSaved={registered}

@@ -3,18 +3,7 @@ import {useState} from 'react'
 import {invoke} from './request'
 import {Icon} from '../Icon'
 import {errorText} from '../ui/useAction'
-
-const branchWidth=210
-let context:CanvasRenderingContext2D|null=null
-export function clip(text:string){
-  context??=document.createElement('canvas').getContext('2d')
-  if(!context)return text
-  context.font=getComputedStyle(document.body).font
-  if(context.measureText(text).width<=branchWidth)return text
-  let end=text.length
-  while(end>1 && context.measureText(text.slice(0,end)+'…').width>branchWidth)end--
-  return text.slice(0,end)+'…'
-}
+import {BranchPicker} from './BranchPicker'
 
 interface Entry {path:string;name:string;branches:string[];reference:string;error?:string}
 
@@ -63,9 +52,8 @@ export function CloneForm({environmentId,registered,onSaved,onCancel}:{environme
     {entries.map(entry=><div key={entry.path} className="clone-entry">
       <div><strong>{entry.name}</strong><code>{entry.path}</code></div>
       {entry.error ? <p role="alert">{entry.error}</p> :
-        <select aria-label={t('referenceForProject')+entry.name} title={entry.reference} required value={entry.reference} disabled={busy} onChange={e=>update(entry.path,{reference:e.target.value})}>
-          <option value="">{entry.branches.length ? t('selectBranch') : t('noBranchesAvailable')}</option>
-          {entry.branches.map(branch=><option key={branch} value={branch} title={branch}>{clip(branch)}</option>)}</select>}
+        <BranchPicker name={entry.name} branches={entry.branches} reference={entry.reference} disabled={busy}
+          change={reference=>update(entry.path,{reference})}/>}
       <button type="button" className="ghost-button" disabled={busy} onClick={()=>setEntries(current=>current.filter(item=>item.path!==entry.path))}>{t('remove')}</button>
     </div>)}
     {(entries.length>0 || savedPaths.length>0) && <button type="submit" className="primary" disabled={busy || (entries.length>0 && !valid.length) || valid.some(entry=>!entry.reference)}>

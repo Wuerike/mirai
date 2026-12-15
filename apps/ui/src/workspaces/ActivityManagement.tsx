@@ -19,9 +19,10 @@ function AddProjects({target,projects}:{target:Target;projects:WorkspaceProject[
   const existing=new Set(projects.map(p=>p.projectId))
   const candidates=catalog.projects.filter(p=>!existing.has(p.id))
   const available=selection.filter(p=>!existing.has(p.projectId))
+  const canAdd=available.length>0 && available.every(entry=>!!entry.reference)
   async function add(event:FormEvent) {
     event.preventDefault()
-    if (busy || !available.length) return
+    if (busy || !canAdd) return
     setBusy(true);setError('')
     try { await window.mirai!.command(command('workspace.addProjects',target,{selection:available})); setSelection([]) }
     catch(err) {setError(errorText(err))} finally {setBusy(false)}
@@ -38,7 +39,7 @@ function AddProjects({target,projects}:{target:Target;projects:WorkspaceProject[
   return <form className="form" onSubmit={add} aria-label={t('addProject')}>
     <h3>{t('addProject')}</h3>
     {loaded && (candidates.length ? <><ProjectPicker catalog={{projects:candidates}} selection={available} change={setSelection}/>
-      <button type="submit" className="primary" disabled={busy || !available.length}>{t('confirmAddition')}</button></> :
+      <button type="submit" className="primary" disabled={busy || !canAdd}>{t('confirmAddition')}</button></> :
       catalog.projects.length ? <p className="field-hint">{t('allProjectsAlreadyAdded')}</p> : <>
         <p className="field-hint">{t('noRegisteredProjects')}</p>
         <button type="button" onClick={()=>setRegistering(true)}>{t('registerProject')}</button>

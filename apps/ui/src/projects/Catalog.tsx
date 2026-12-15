@@ -1,7 +1,8 @@
 import { t } from '../settings/text'
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type Dispatch, type KeyboardEvent, type SetStateAction } from 'react'
 import {invoke} from './request'
 import {CloneForm} from './CloneForm'
+import {BranchPicker} from './BranchPicker'
 import {projectMatches} from './projectMatches'
 import {Icon} from '../Icon'
 import type {Activity} from '../workspaces/WorkspaceForm'
@@ -30,7 +31,7 @@ export function useCatalog(environmentId?: string) {
 }
 
 export function ProjectPicker({catalog, selection, change}: {
-  catalog:CatalogData; selection:Selection[]; change:(entries:Selection[])=>void
+  catalog:CatalogData; selection:Selection[]; change:Dispatch<SetStateAction<Selection[]>>
 }) {
   const [query,setQuery]=useState('')
   const id=useId()
@@ -38,7 +39,6 @@ export function ProjectPicker({catalog, selection, change}: {
   const search=useRef<HTMLInputElement>(null)
   const picker=useRef<HTMLDivElement>(null)
   const menu=useRef<HTMLDivElement>(null)
-  const picked=selection.map(s=>({...s,project:catalog.projects.find(p=>p.id===s.projectId)})).filter(s=>s.project)
   const {eligible,matches}=projectMatches(catalog,selection,query)
   function show(){if(menu.current && !menu.current.matches(':popover-open'))menu.current.showPopover()}
   const close=useCallback(()=>{if(menu.current?.matches(':popover-open'))menu.current.hidePopover()},[])
@@ -47,8 +47,11 @@ export function ProjectPicker({catalog, selection, change}: {
     document.addEventListener('pointerdown',dismiss,true)
     return ()=>document.removeEventListener('pointerdown',dismiss,true)
   },[close])
+  const selectReference=useCallback((projectId:string,update:(current:string)=>string)=>{
+    change(current=>current.map(entry=>entry.projectId===projectId ? {...entry,reference:update(entry.reference)} : entry))
+  },[change])
   function add(project:Project){
-    change([...selection,{projectId:project.id,reference:project.reference}])
+    change(current=>current.some(entry=>entry.projectId===project.id) ? current : [...current,{projectId:project.id,reference:''}])
     setQuery('');search.current?.focus();close()
   }
   function keyDown(event:KeyboardEvent){
@@ -65,12 +68,15 @@ export function ProjectPicker({catalog, selection, change}: {
     }
   }
   return <fieldset className="project-picker"><legend>{t('projects')}</legend>
-    {picked.map(({project,reference,projectId})=><div key={projectId} className="picked-project">
-      <span>{project!.name}</span>
-      <input aria-label={t('referenceForProject')+project!.name} required value={reference} spellCheck={false} autoComplete="off"
-        onChange={e=>change(selection.map(s=>s.projectId===projectId ? {...s,reference:e.target.value} : s))}/>
-      <button type="button" className="icon-button" aria-label={t('removeProjectPrefix')+project!.name} onClick={()=>change(selection.filter(s=>s.projectId!==projectId))}><Icon name="close"/></button>
-    </div>)}
+    {selection.map(({projectId,reference})=>{
+      const project=catalog.projects.find(item=>item.id===projectId)
+      return project && <div key={projectId} className="picked-project">
+        <span>{project.name}</span>
+        <ProjectReference project={project} reference={reference} change={selectReference}/>
+        <button type="button" className="icon-button" aria-label={t('removeProjectPrefix')+project.name}
+          onClick={()=>change(current=>current.filter(entry=>entry.projectId!==projectId))}><Icon name="close"/></button>
+      </div>
+    })}
     {catalog.projects.length ?
       // biome-ignore lint/a11y/noStaticElementInteractions: Escape closes the suggestions from either the field or its buttons.
       <div className="project-search" ref={picker} onKeyDown={keyDown} onBlur={event=>{
@@ -86,6 +92,30 @@ export function ProjectPicker({catalog, selection, change}: {
         </div>
       </div> : <p className="field-hint">{t('noRegisteredProjects')}</p>}
   </fieldset>
+}
+
+function ProjectReference({project,reference,change}:{
+  project:Project; reference:string; change:(projectId:string,update:(current:string)=>string)=>void
+}) {
+  const {id,name,path,environmentId,reference:preferred}=project
+  const [branches,setBranches]=useState<string[]>()
+  const [error,setError]=useState('')
+  useEffect(()=>{
+    let active=true
+    void invoke(environmentId,'project.branches',{path}).then(result=>{
+      if(!active)return
+      const available=result.branches as string[]
+      change(id,current=>available.includes(current) ? current : available.includes(preferred) ? preferred : '')
+      setBranches(available);setError('')
+    }).catch(err=>{
+      if(!active)return
+      change(id,()=>'');setError(errorText(err))
+    })
+    return ()=>{active=false}
+  },[environmentId,path,preferred,id,change])
+  if(error)return <p role="alert">{error}</p>
+  if(!branches)return <p className="field-hint" role="status">{t('loading')}</p>
+  return <BranchPicker name={name} branches={branches} reference={reference} change={value=>change(id,()=>value)}/>
 }
 
 export function ProjectList({projects,selected,adding,select,add}:{
