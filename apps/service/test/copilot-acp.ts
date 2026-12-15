@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { mkdtemp,rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import type { ProviderEvent } from '../src/providers/provider'
+import { Copilot } from '../src/providers/copilot'
+import { copilotFixture } from './fixtures/copilot'
+
+const permissions={mode:'full-access' as const,mediated:false,policy:()=>({'read-only':[],'workspace-write':[]}),ask:async()=>({decision:'allow' as const})}
+const oldId='3c3fa21d-9687-4eb5-81f8-739b79b158fc'
+const tools=[{name:'mirai_file',description:'Arquivos da atividade',inputSchema:{type:'object'}}]
+
+test('PACK Copilot reabre o ID do SDK por ACP, conserva ferramentas e permite cancelar',async t=>{
+  const cwd=await mkdtemp(join(tmpdir(),'mirai-copilot-acp-'))
+  t.after(()=>rm(cwd,{recursive:true,force:true}))
+  const fixture=copilotFixture(cwd,'resume'),events:ProviderEvent[]=[]
+  const app=new Copilot(cwd,e=>events.push(e),permissions,fixture.launch)
+  t.after(()=>app.close())
+  assert.equal(await app.open(oldId,tools),oldId)
+  const saved=await app.history(oldId)
+  assert.deepEqual(saved[0]?.items,[{type:'userMessage',content:[{type:'text',text:'Histórico SDK'}]}])
+  assert.deepEqual(fixture.frames().filter(f=>f.method?.startsWith('session/')).map(f=>[f.method,f.params.sessionId,f.params.cwd]),
+    [['session/load',oldId,cwd]])
+  const turn=await app.send(oldId,{text:'aguarde'})
+  await app.interrupt()
+  for(let i=0;i<100&&app.running;i++)await new Promise(r=>setTimeout(r,20))
+  assert.deepEqual(events.filter(e=>e.kind==='completed').map(e=>[e.threadId,e.turnId,e.status]),[[oldId,turn,'interrupted']])
+})
+
+test('PACK Copilot sem login, retomada ou com ID divergente encerra sem criar outra sessão',async t=>{
+  for(const [behavior,reason] of [['auth',/login/i],['no-resume',/retomada|resume/i],['wrong-id',/conversa/i]] as const){
+    const cwd=await mkdtemp(join(tmpdir(),'mirai-copilot-acp-'))
+    t.after(()=>rm(cwd,{recursive:true,force:true}))
+    const fixture=copilotFixture(cwd,behavior)
+    const app=new Copilot(cwd,()=>{},permissions,fixture.launch)
+    t.after(()=>app.close())
+    await assert.rejects(app.open(oldId,tools),reason)
+    if(fixture.child.exitCode===null)await once(fixture.child,'close')
+    assert.equal(fixture.frames().some(f=>f.method==='session/new'),false)
+    assert.equal(app.running,false)
+  }
+})

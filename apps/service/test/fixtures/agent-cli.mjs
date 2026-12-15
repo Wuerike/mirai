@@ -1,11 +1,12 @@
 import {createInterface} from 'node:readline'
 import {randomUUID} from 'node:crypto'
+import {appendFileSync} from 'node:fs'
 import {spawn} from 'node:child_process'
 import assert from 'node:assert/strict'
 import {answer,communication} from './agent-script.mjs'
-const [name,agentVersion='1.19.6',behavior]=process.argv.slice(2),pending=new Map(),requests=new Map()
+const [name,agentVersion='1.19.6',behavior,trace,allowed]=process.argv.slice(2),pending=new Map(),requests=new Map()
 let thread=randomUUID(), turnId, dynamicTools, config
-let server,seq=100
+let server,seq=100,activePrompt
 const send=packet=>process.stdout.write(JSON.stringify(packet)+'\n')
 const reply=(id,result)=>send({id,result}),notify=(method,params)=>send({method,params})
 async function file(args){
@@ -57,18 +58,24 @@ async function requestNative() {
 async function handle({method,params,id,result,error}){
   if(!method && requests.has(id)){requests.get(id)({result,error});requests.delete(id);return}
   if(!method && pending.has(id)){if(!result.success)throw Error(result.contentItems[0].text);pending.get(id)(result.contentItems[0].text);pending.delete(id);return}
-  if(method==='initialize')reply(id,name==='codex'?{}:{protocolVersion:behavior==='protocol'?2:1,agentInfo:{name:'OpenCode',version:agentVersion},agentCapabilities:{loadSession:behavior!=='no-resume',promptCapabilities:{image:true}}})
+  if(trace&&method)appendFileSync(trace,JSON.stringify({method,params})+'\n')
+  if(method==='initialize')reply(id,name==='codex'?{}:{protocolVersion:behavior==='protocol'?2:1,
+    agentInfo:{name:name==='copilot'?'Copilot':'OpenCode',version:agentVersion},
+    agentCapabilities:{loadSession:behavior!=='no-resume',promptCapabilities:{image:true}}})
   if(method==='account/read')reply(id,{account:{type:'chatgpt'}})
   if(method==='thread/start'||method==='thread/resume'){
     config=params.config;dynamicTools=params.dynamicTools;server=config?.mcp_servers?.mirai
     thread=params.threadId??thread;reply(id,{thread:{id:thread}})
   }
   if(method==='session/new'||method==='session/load'){
+    if(behavior==='auth'){send({id,error:{code:-32000,message:'Authentication required'}});return}
+    assert.equal(params.cwd,process.cwd())
     server=params.mcpServers[0];thread=params.sessionId??thread
     const options=behavior==='config'?{configOptions:[{id:'model',category:'model',type:'select',currentValue:'default',
       options:[{value:'fixture/model',name:'Fixture Model',description:'Modelo de teste'}]}]}:{}
-    if(behavior==='config'&&method==='session/load')
-      notify('session/update',{sessionId:thread,update:{sessionUpdate:'user_message_chunk',content:{type:'text',text:'Conversa anterior '+thread}}})
+    if((behavior==='config'||behavior==='resume')&&method==='session/load')
+      notify('session/update',{sessionId:thread,update:{sessionUpdate:'user_message_chunk',content:{type:'text',
+        text:behavior==='resume'?'Histórico SDK':'Conversa anterior '+thread}}})
     reply(id,{...method==='session/new'?{sessionId:thread}:behavior==='wrong-id'?{sessionId:'different'}:{},...options})
   }
   if(method==='session/set_model'&&behavior==='config')send({id,error:{code:-32601,message:'Use session/set_config_option'}})
@@ -88,9 +95,29 @@ async function handle({method,params,id,result,error}){
     notify('turn/completed',{threadId:thread,turn:{id:turnId,status:'completed'}})
   }
   if(method==='session/prompt'){
-    const text=behavior==='config'?'Resposta à conversa '+thread:await communication(params.prompt.at(-1).text,scopedTool,rejectNative,requestNative)??await answer(params.prompt.at(-1).text,file)
+    assert.equal(params.sessionId,thread)
+    const prompt=params.prompt.at(-1).text
+    if(prompt==='aguarde'){activePrompt=id;return}
+    let text
+    if(behavior==='service'){
+      assert.ok(JSON.parse(allowed).includes('mirai_file'))
+      const data='nome,valor\nMirai,1\n'
+      await file({operation:'write',path:'resultado.csv',content:data})
+      assert.equal(JSON.parse(await file({operation:'read',path:'resultado.csv'})).content,data)
+      assert.equal(await requestNative(),false)
+      text='Mirai,1'
+    }else text=behavior==='config'?'Resposta à conversa '+thread:await communication(prompt,scopedTool,rejectNative,requestNative)??await answer(prompt,file)
     notify('session/update',{sessionId:thread,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text}}})
     reply(id,{stopReason:'end_turn'})
   }
+  if(method==='session/cancel'){
+    assert.equal(params.sessionId,thread)
+    if(activePrompt!==undefined)reply(activePrompt,{stopReason:'cancelled'})
+    activePrompt=undefined
+  }
 }
-createInterface({input:process.stdin}).on('line',line=>{void handle(JSON.parse(line))})
+for await(const line of createInterface({input:process.stdin}))void handle(JSON.parse(line)).catch(error=>{
+  console.error(error)
+  process.exitCode=1
+  process.stdin.destroy()
+})

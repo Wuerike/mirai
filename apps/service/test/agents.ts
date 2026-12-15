@@ -1,3 +1,4 @@
+import './copilot-acp'
 import './claude-history'
 import './claude-cli'
 import assert from 'node:assert/strict'

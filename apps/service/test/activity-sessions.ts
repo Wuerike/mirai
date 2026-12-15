@@ -1019,12 +1019,16 @@ test('OpenCode 1.19.6 usa a atividade, isola eventos e encaminha permissões ant
   assert.equal(latest('turn.completed')?.status,'interrupted')
 })
 
-test('Copilot identifica login, retoma a sessão e recusa ferramentas antes da execução pelo SDK',async t=>{
+test('Copilot identifica login, retoma a sessão e recusa ferramentas antes da execução por ACP',async t=>{
   const {Copilot}=await import('../src/providers/copilot')
   const {copilotFixture}=await import('./fixtures/copilot')
-  const runtime=copilotFixture()
-  const {store,first,call,chats,path}=await fixture(t,{providers:{copilot:(cwd,emit,p)=>new Copilot(cwd,emit,p,()=>runtime.client)}})
+  let runtime:ReturnType<typeof copilotFixture>|undefined
+  const {store,first,call,chats,path}=await fixture(t,{providers:{copilot:(cwd,emit,p)=>{
+    runtime??=copilotFixture(cwd)
+    return new Copilot(cwd,emit,p,runtime.launch)
+  }}})
   store.sql.prepare("UPDATE chat_sessions SET provider='copilot' WHERE id=?").run(first.sessionId!)
+  runtime=copilotFixture(path)
   runtime.loggedIn=false
   await assert.rejects(()=>chats.connect(chats.session(first)),/Copilot.*login/i)
   runtime.loggedIn=true
@@ -1037,12 +1041,13 @@ test('Copilot identifica login, retoma a sessão e recusa ferramentas antes da e
   assert.equal(latest('turn.completed')?.status,'completed')
   assert.equal(latest('chat.item')?.text,'Mirai,1')
   assert.equal(readFileSync(join(path,'resultado.csv'),'utf8'),'nome,valor\nMirai,1\n')
-  assert.equal(runtime.cwd,path)
+  assert.equal(runtime.frames().findLast(f=>f.method==='session/new')?.params.cwd,path)
   await chats.disconnectSession(first.sessionId!)
   const session=chats.session(first),app=await chats.connect(session)
-  assert.equal(runtime.resumed,session.thread_id)
+  assert.equal(runtime.frames().findLast(f=>f.method==='session/load')?.params.sessionId,session.thread_id)
   await app.send(session.thread_id!,{text:'aguarde'})
   await app.interrupt()
+  for(let i=0;i<500&&app.running;i++)await new Promise(r=>setTimeout(r,5))
   assert.equal(latest('turn.completed')?.status,'interrupted')
 })
 

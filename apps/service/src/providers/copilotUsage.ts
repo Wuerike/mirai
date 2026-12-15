@@ -1,5 +1,4 @@
 import {isRecord} from '@mirai/contracts'
-import {copilotRuntime} from './copilot'
 import {accountKey,failed,numeric,reading,renewal,windowUsage,type UsageBalance,type UsageWindow,type HoldUsage,type UsageReading} from './usage'
 
 interface Identity {isAuthenticated:boolean;login?:string;host?:string;authType?:string}
@@ -11,7 +10,8 @@ interface Source {
   close():Promise<void>
 }
 async function source():Promise<Source>{
-  const client=await copilotRuntime(process.cwd())
+  const {CopilotClient,RuntimeConnection}=await import('@github/copilot-sdk')
+  const client=new CopilotClient({workingDirectory:process.cwd(),connection:RuntimeConnection.forStdio({path:process.env.MIRAI_COPILOT_PATH})})
   return {start:()=>client.start(),active:()=>client.getAuthStatus(),close:()=>client.forceStop(),
     live:async()=>{
       const data=await client.rpc.account.getQuota({})

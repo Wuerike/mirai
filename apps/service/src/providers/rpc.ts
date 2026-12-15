@@ -5,6 +5,10 @@ import {appError,type ApplicationError,isRecord,type Data,type Message} from '@m
 export type AgentLaunch=(cwd:string)=>{cwd:string;child:ChildProcessWithoutNullStreams;distribution?:string}
 type RpcId=number|string
 
+export class RpcRequestError extends Error {
+  constructor(message:string,readonly code?:number){super(message)}
+}
+
 /** Codex and ACP use one JSON object per line on a private stdio connection. */
 export class LineRpc {
   private sequence=0
@@ -38,7 +42,7 @@ export class LineRpc {
       }else if(typeof id==='number'){
         const task=this.pending.get(id)
         this.pending.delete(id)
-        if(isRecord(frame.error))task?.reject(Error(name+': '+String(frame.error.message)))
+        if(isRecord(frame.error))task?.reject(new RpcRequestError(name+': '+String(frame.error.message),typeof frame.error.code==='number'?frame.error.code:undefined))
         else task?.resolve(isRecord(frame.result)?frame.result:{})
       }
     })
