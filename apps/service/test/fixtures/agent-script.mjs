@@ -1,4 +1,19 @@
 import assert from 'node:assert/strict'
+
+export async function draftsContext(prompt, instructions, listTools, call) {
+  if (!prompt.startsWith('PACK ctx ') && prompt !== 'Crie um ZIP em Rascunhos.') return
+  const description = (await listTools()).find(tool => tool.name === 'mirai_file')?.description
+  const root = JSON.parse(await call('mirai_file', {operation:'list',path:''}))
+  let write
+  if (prompt === 'PACK ctx review' || prompt === 'PACK ctx checkout') {
+    try {
+      write = JSON.parse(await call('mirai_file', {operation:'write',path:'nota.txt',content:'somente no checkout'}))
+    } catch (error) {
+      write = {error:error.message}
+    }
+  }
+  return JSON.stringify({instructions,description,root,write})
+}
 export async function answer(prompt,call) {
   if (prompt === 'PACK preparar acesso') return ''
   const [kind,name]=prompt.split(' ')

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {spawn} from 'node:child_process'
 import {rm} from 'node:fs/promises'
-import {copyFileSync,mkdirSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs'
+import {copyFileSync,existsSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,writeFileSync} from 'node:fs'
 import {delimiter,join,resolve} from 'node:path'
 import {tmpdir} from 'node:os'
 import {command,type AccessMode,type Event,type Target} from '@mirai/contracts'
@@ -223,6 +223,92 @@ test('PACK-029 Acesso total não cria cartões extras na delegada', () => exerci
   await call('chat.send', origin, { text: 'PACK ferramentas com acesso total' })
   assert.deepEqual(await approvals(origin, after, 'independente'), delegated)
 }))
+
+async function exerciseDrafts(mode: 'context' | 'assignment' | 'zip' | 'description') {
+  const dir = mkdtempSync(join(tmpdir(), 'mirai-agents-drafts-')), previous = process.env.MIRAI_WORKSPACE_ROOT
+  process.env.MIRAI_WORKSPACE_ROOT = join(dir, 'activities')
+  const env = { environmentId: 'test' }
+  const store = new Store(join(dir, 'db.sqlite'), env.environmentId), chats = chatsFor(store, controlledAgents())
+  const call = (action: string, target: Target, payload = {}) => dispatch(store, command(action, target, payload))
+  async function outcome(target: Target) {
+    const events = () => store.events(0, 2048).filter(e => e.target.sessionId === target.sessionId)
+    assert.equal((await awaitRecord(() => events().find(e => e.kind === 'turn.completed'))).payload.status,'completed')
+    const text = events().findLast(e => e.kind === 'chat.item' && e.payload.kind === 'text')?.payload.text
+    return JSON.parse(String(text)) as {
+      instructions: string; description: string; root: {path: string; entries: unknown[]}; write?: {path?: string; error?: string}
+    }
+  }
+  try {
+    for (const provider of ['claude', 'codex', 'opencode', 'copilot']) {
+      const activity = await call('workspace.create', env, {title:provider,selection:[],accessMode:'full-access'})
+      const scope = activity.target as Target, root = realpathSync(String(activity.path))
+      const origin = (await call('session.create', scope, {provider,accessMode:'full-access'})).target as Target
+      if (mode === 'assignment') {
+        const checkout = join(root, 'worktrees', provider)
+        mkdirSync(checkout,{recursive:true})
+        store.sql.prepare('INSERT INTO projects VALUES(?,?,?,?)').run(provider,provider,join(dir,provider),'main')
+        store.sql.prepare('INSERT INTO inclusions VALUES(?,?,?,?)').run(scope.workspaceId!,provider,'main','Pronta')
+        store.sql.prepare('INSERT INTO worktrees(id,workspace_id,project_id,path,commit_id) VALUES(?,?,?,?,?)')
+          .run(provider,scope.workspaceId!,provider,checkout,'abc')
+        for (const intent of ['read','edit']) {
+          const child = (await call('assignment.start',origin,{
+            title:'Revisora',instruction:'PACK ctx '+(intent==='read'?'review':'checkout'),intent,
+            worktreeIds:[provider],accessMode:intent==='read'?'read-only':'full-access',
+          })).target as Target
+          const result = await outcome(child)
+          assert.ok(result.instructions.includes(`"Rascunhos" ("Drafts") is the activity file root: ${JSON.stringify(root)}`),provider)
+          assert.ok(result.instructions.includes(`First assigned worktree: ${JSON.stringify(checkout)}`),provider)
+          assert.match(result.instructions,/writes? .* (assigned|assignment) .* reserv/i,provider)
+          assert.equal(result.root.path,checkout,provider)
+          if(intent==='read') assert.ok(result.write?.error,provider)
+          else {
+            assert.equal(result.write?.path,join(checkout,'nota.txt'),provider)
+            assert.equal(readFileSync(join(checkout,'nota.txt'),'utf8'),'somente no checkout',provider)
+          }
+          assert.equal(existsSync(join(root,'nota.txt')),false,provider)
+        }
+      } else {
+        await call('chat.send',origin,{text:mode==='zip'?'Crie um ZIP em Rascunhos.':'PACK ctx '+mode})
+        const result = await outcome(origin)
+        assert.deepEqual(result.root,{path:root,entries:[]},provider)
+        if (mode === 'context' || mode === 'zip')
+          assert.ok(result.instructions.includes(`"Rascunhos" ("Drafts") is the activity file root: ${JSON.stringify(root)}`),provider)
+        if (mode === 'zip') {
+          assert.match(result.instructions,/mirai_file .* UTF-8 .* ZIP/i,provider)
+          assert.match(result.instructions,/ZIP .* authorized binary .* (permissions|scope)/i,provider)
+        }
+        if (mode === 'description') {
+          const verifyDescription = (description: string) => {
+            assert.match(description,/Rascunhos.*Drafts.*activity (file )?root/i,provider)
+            assert.match(description,/first assigned worktree/i,provider)
+            assert.match(description,/do not create a .*Rascunhos/i,provider)
+            assert.match(description,/UTF-8.*ZIP/i,provider)
+          }
+          verifyDescription(result.description)
+          if(provider==='codex') {
+            const legacy = (await call('session.create',scope,{provider})).target as Target
+            store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run('codex-old-file-tool',legacy.sessionId!)
+            store.sql.prepare('INSERT INTO native_session_tool_catalogs(conversation,provider,thread,version) VALUES(?,?,?,2)')
+              .run(legacy.conversationId!,provider,'codex-old-file-tool')
+            await call('chat.send',legacy,{text:'PACK ctx description'})
+            verifyDescription((await outcome(legacy)).description)
+          }
+        }
+      }
+    }
+  } finally {
+    chats.close()
+    store.close()
+    if (previous === undefined) delete process.env.MIRAI_WORKSPACE_ROOT
+    else process.env.MIRAI_WORKSPACE_ROOT = previous
+    await rm(dir, {recursive:true,force:true,maxRetries:8,retryDelay:100})
+  }
+}
+
+test('PACK-040 Contexto aponta Rascunhos e Drafts para a raiz real',()=>exerciseDrafts('context'))
+test('PACK-041 Árvore atribuída não se confunde com Rascunhos',()=>exerciseDrafts('assignment'))
+test('PACK-042 ZIP usa destino vazio e distingue escrita UTF-8',()=>exerciseDrafts('zip'))
+test('PACK-053 Descrição de mirai_file diferencia raiz e árvore',()=>exerciseDrafts('description'))
 
 test('PACK-056 Cada sessão inicia o executável do ambiente', async t => {
   const root = mkdtempSync(join(tmpdir(), 'mirai-client-path-'))

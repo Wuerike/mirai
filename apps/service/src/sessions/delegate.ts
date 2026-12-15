@@ -3,7 +3,7 @@ import {initHandoffs,cancelHandoff,confirmHandoff,reconcileHandoff,previewHandof
 import {isProviderName,providerNames} from '@mirai/contracts'
 import { randomUUID } from 'node:crypto'
 import { accessModes, command, sessionAccessMode, sessionKey, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
-import { initAccess, sessionFile, decideAccess, effectiveAccessMode, reconcileAssignmentAccess, requiresMediatedTools } from '../delegations/writeAccess'
+import { initAccess, sessionFile, decideAccess, draftsInstructions, effectiveAccessMode, reconcileAssignmentAccess, requiresMediatedTools } from '../delegations/writeAccess'
 import { changeDelegatedAccess } from '../delegations/changeAccess'
 import { questionsFor, initQuestions, recordQuestion, resolveQuestion, recordAnswer, pendingQuestion, forwardGuidance } from '../delegations/questions'
 import { assignment, assignmentEvent, delegatedAccess, finalAssignmentText, deliverAssignment, initAssignments, readyTrees, sendAssignmentInstruction, startAssignment } from '../delegations/assign'
@@ -333,6 +333,7 @@ export class Chats {
     this.session(this.target(session))
     const current = this.connections.get(session.id)
     if (current) return current
+    const fileInstructions = draftsInstructions(this, session)
     const target = this.target(session)
     const active=()=>persist || this.store.sql.prepare('SELECT provider FROM chat_sessions WHERE id=?').get(session.id)?.provider===session.provider
     let opened = false
@@ -367,10 +368,11 @@ export class Chats {
     const roleInstructions = branch ? '' : session.parent ? 'Use mirai_file to inspect the assigned directory and perform authorized file edits. Use this chat for the delegated task. If you need the person to decide, call mirai_ask and end the turn until answered. End with the final result in your reply. Mirai delivers it to the assigning session. You may also deliver it explicitly with mirai_result.' :
         'Whenever asked to delegate, call mirai_delegate. End that turn after dispatch. A later turn brings the result back to this session.' + (hasPrevious ? ' Start from this conversation and workspace files. Only use mirai_history to consult earlier conversations after explicit permission. Never retrieve history through shell, provider storage, or another session.' : '')
     const priorThread = session.thread_id
+    const catalogVersion = 3
     const legacyCatalog = provider === 'codex' && !!priorThread && !this.store.sql.prepare(`SELECT 1 FROM native_session_tool_catalogs
-      WHERE conversation=? AND provider=? AND thread=? AND version>=?`).get(session.conversation, provider, priorThread, session.role==='independent' ? 2 : 1)
+      WHERE conversation=? AND provider=? AND thread=? AND version>=?`).get(session.conversation, provider, priorThread, catalogVersion)
     const connection = app.open(priorThread ?? undefined, sessionTools(session, !!hasPrevious),
-      `${roleInstructions} ${accessInstructions} ${sessionToolInstructions}`.trim(),
+      `${roleInstructions} ${accessInstructions} ${fileInstructions} ${sessionToolInstructions}`.trim(),
       { ...session.model ? { model: session.model } : {}, legacyCatalog, ...provider==='claude'&&priorThread?{
         strictResume:!!this.store.sql.prepare('SELECT 1 FROM native_conversations WHERE conversation=? AND provider=? AND last_sequence>0')
           .get(session.conversation,provider),
@@ -381,8 +383,8 @@ export class Chats {
         session.thread_id = thread
         if(persist)this.store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run(thread, session.id)
         if (persist && provider === 'codex' && !priorThread)
-          this.store.sql.prepare('INSERT OR IGNORE INTO native_session_tool_catalogs(conversation,provider,thread,version) VALUES(?,?,?,2)')
-            .run(session.conversation, provider, thread)
+          this.store.sql.prepare('INSERT OR IGNORE INTO native_session_tool_catalogs(conversation,provider,thread,version) VALUES(?,?,?,?)')
+            .run(session.conversation, provider, thread, catalogVersion)
         return app
       }).catch(error => {
         if (this.connections.get(session.id) === connection) this.connections.delete(session.id)

@@ -156,7 +156,25 @@ export async function decideAccess(chats:Chats,req:Command) {
   return {target:chats.target(session),state:current.state,intent:current.intent,effectiveAccessMode:effectiveAccessMode(chats,session)}
 }
 
-export const fileTool={type:'function',name:'mirai_file',description:'Read and list files in the Mirai activity. With edit access, write creates or replaces a complete UTF-8 file. Mirai checks edit access and delegation reservations on every write. Paths are relative. Omit worktreeId for the activity root or the first assigned worktree.',
+export function draftsInstructions(chats: Chats, session: ChatSession) {
+  const root=chats.store.sql.prepare('SELECT path FROM workspaces WHERE id=? AND ready=1').get(session.workspace)?.path
+  if (typeof root!=='string') throw appError('activityUnavailable')
+  const row=scopedAssignment(chats,session)
+  const trees:AssignmentTree[]=row ? JSON.parse(row.trees) : []
+  const first=trees[0]
+  const location=first
+    ? `First assigned worktree: ${JSON.stringify(first.path)} (worktreeId: ${JSON.stringify(first.id)}). Relative mirai_file paths default to this worktree. Writes are limited to assigned worktrees with active reservations. Drafts is outside this assignment.`
+    : root===session.cwd ? 'Relative mirai_file paths without a worktreeId start at this root.'
+    : `Relative mirai_file paths without a worktreeId start in this session directory: ${JSON.stringify(session.cwd)}.`
+  const access=effectiveAccessMode(chats,session)==='read-only' ? 'This session currently has read-only access.' : ''
+  return [
+    `"Rascunhos" ("Drafts") is the activity file root: ${JSON.stringify(root)}. Use this directory even when it is empty. Do not create a Rascunhos or Drafts subfolder.`,
+    location, access,
+    'The tool mirai_file writes only UTF-8 text. A ZIP requires an already authorized binary mechanism within the same permissions and scope.',
+  ].filter(Boolean).join(' ')
+}
+
+export const fileTool={type:'function',name:'mirai_file',description:'Read and list files using relative paths. Rascunhos (Drafts) is the activity file root given in the session context. Do not create a Rascunhos or Drafts subfolder. Without worktreeId, paths start in the first assigned worktree when one is assigned, or in the session directory otherwise. Use worktreeId to select another authorized worktree. Write creates or replaces a complete UTF-8 text file with edit access and any required reservation. Use an authorized binary mechanism for ZIP archives.',
   inputSchema:{type:'object',required:['operation','path'],additionalProperties:false,properties:{
     operation:{type:'string',enum:['list','read','write']},path:{type:'string'},worktreeId:{type:'string'},content:{type:'string'},
   }}}

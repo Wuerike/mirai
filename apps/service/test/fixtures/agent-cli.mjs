@@ -4,9 +4,9 @@ import {appendFileSync,existsSync,readFileSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {spawn} from 'node:child_process'
 import assert from 'node:assert/strict'
-import {answer,communication} from './agent-script.mjs'
+import {answer,communication,draftsContext} from './agent-script.mjs'
 const [name,agentVersion='1.19.6',behavior,trace,allowed]=process.argv.slice(2),pending=new Map(),requests=new Map()
-let thread=randomUUID(), turnId, dynamicTools, config
+let thread=randomUUID(), turnId, dynamicTools, config, instructions
 let server,seq=100,activePrompt
 const installed=behavior==='installed'
 const tracePath=process.env.MIRAI_TEST_AGENT_TRACE
@@ -50,8 +50,9 @@ async function file(args){
 }
 async function mcp(tool,args){
   const child=spawn(server.command,server.args,{stdio:'pipe'}),lines=createInterface({input:child.stdout})[Symbol.asyncIterator]()
-  try{child.stdin.write(JSON.stringify({jsonrpc:'2.0',method:'tools/call',id:1,params:{name:tool,arguments:args}})+'\n')
+  try{child.stdin.write(JSON.stringify({jsonrpc:'2.0',method:tool?'tools/call':'tools/list',id:1,params:tool?{name:tool,arguments:args}:{}})+'\n')
     const res=JSON.parse((await lines.next()).value).result
+    if(!tool)return res.tools
     if(res.isError)throw Error(res.content[0].text)
     return res.content[0].text
   }finally{child.kill()}
@@ -96,7 +97,7 @@ async function handle({method,params,id,result,error}){
     agentCapabilities:{loadSession:behavior!=='no-resume',promptCapabilities:{image:true}}})
   if(method==='account/read')reply(id,{account:{type:'chatgpt'}})
   if(method==='thread/start'||method==='thread/resume'){
-    config=params.config;dynamicTools=params.dynamicTools;server=config?.mcp_servers?.mirai
+    config=params.config;dynamicTools=params.dynamicTools;server=config?.mcp_servers?.mirai;instructions=params.developerInstructions
     thread=params.threadId??thread;openNative(params.threadId);reply(id,{thread:{id:thread}})
   }
   if(method==='session/new'||method==='session/load'){
@@ -128,7 +129,7 @@ async function handle({method,params,id,result,error}){
     reply(id,{turn:{id:turnId}})
     const prompt=params.input[0].text
     remember(prompt)
-    const text=await communication(prompt,scopedTool,rejectNative,requestNative)??await answer(prompt,file)
+    const text=await draftsContext(prompt,instructions,()=>dynamicTools??mcp(),scopedTool)??await communication(prompt,scopedTool,rejectNative,requestNative)??await answer(prompt,file)
     notify('item/completed',{threadId:thread,turnId,item:{id:randomUUID(),type:'agentMessage',text}})
     notify('turn/completed',{threadId:thread,turn:{id:turnId,status:'completed'}})
   }
@@ -148,7 +149,9 @@ async function handle({method,params,id,result,error}){
       assert.equal(JSON.parse(await file({operation:'read',path:'resultado.csv'})).content,data)
       assert.equal(await requestNative(),false)
       text='Mirai,1'
-    }else text=behavior==='config'?'Resposta à conversa '+thread:await communication(prompt,scopedTool,rejectNative,requestNative)??await answer(prompt,file)
+    }else text=behavior==='config'?'Resposta à conversa '+thread:
+      await draftsContext(prompt,params.prompt.find(block=>block.annotations?.audience?.includes('assistant'))?.text,()=>mcp(),scopedTool)??
+      await communication(prompt,scopedTool,rejectNative,requestNative)??await answer(prompt,file)
     notify('session/update',{sessionId:thread,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text}}})
     reply(id,{stopReason:'end_turn'})
   }

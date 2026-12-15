@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto'
 import {appendFileSync,existsSync,mkdirSync} from 'node:fs'
 import {join} from 'node:path'
 import {createInterface} from 'node:readline'
-import {answer,communication} from './agent-script.mjs'
+import {answer,communication,draftsContext} from './agent-script.mjs'
 
 const [behavior,...args]=process.argv.slice(2)
 const value=flag=>args.includes(flag)?args[args.indexOf(flag)+1]:undefined
@@ -23,7 +23,7 @@ function remember(row){
 }
 const pending=new Map()
 let sequence=0
-let interrupted=false
+let interrupted=false, instructions
 const send=frame=>process.stdout.write(JSON.stringify(frame)+'\n')
 const event=frame=>send({session_id:sessionId,uuid:randomUUID(),...frame})
 const reply=(id,data)=>send({type:'control_response',response:{subtype:'success',request_id:id,response:data}})
@@ -79,7 +79,8 @@ async function agent(frame){
     const approval=await approve('Bash',{command:'printf fixture'})
     return approval.response.behavior==='allow'
   }
-  const text=await communication(prompt,scoped,deny,native)??await answer(prompt,async args=>mcp(async call=>{
+  const text=await draftsContext(prompt,instructions,()=>mcp(async call=>(await call('tools/list',{})).tools),scoped)??
+    await communication(prompt,scoped,deny,native)??await answer(prompt,async args=>mcp(async call=>{
     const id=randomUUID()
     assistant([{type:'tool_use',id,name:'mcp__mirai__mirai_file',input:args}])
     const response=await call('tools/call',{name:'mirai_file',arguments:args,_meta:{'claudecode/toolUseId':id}})
@@ -100,6 +101,7 @@ async function handle(frame){
   if(frame.type==='control_request'){
     const {subtype,mode,hooks}=frame.request
     if(subtype==='initialize'){
+      instructions=frame.request.appendSystemPrompt
       if(installed){
         const resume=Boolean(value('--resume'))
         if(resume)assert.ok(existsSync(transcript))
