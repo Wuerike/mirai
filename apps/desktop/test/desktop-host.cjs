@@ -1,7 +1,7 @@
 const {registerUpdateIpc}=require('../src/updates/ipc.ts')
 const {updateFixture}=require('./update-fixture.cjs')
 const {measurePaint}=require('./paint.cjs')
-const { app, BrowserWindow, ipcMain, Menu } = require('electron')
+const { app, BrowserWindow, clipboard, ipcMain, Menu } = require('electron')
 const { resolve, join } = require('node:path')
 const { writeFile } = require('node:fs/promises')
 const { existsSync } = require('node:fs')
@@ -117,6 +117,8 @@ async function start() {
         await debug('Input.dispatchKeyEvent',{...key,type:'keyUp'})
       }
       if (action === 'capture') await writeFile(value, (await window.webContents.capturePage()).toPNG())
+      if (action === 'pixels') result=(await window.webContents.capturePage(value)).toBitmap().toString('base64')
+      if (action === 'clipboardText') result=await clipboard.readText()
       if (action === 'reload') {
         for (const stop of streams.values()) stop()
         streams.clear()

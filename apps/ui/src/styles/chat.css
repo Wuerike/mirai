@@ -307,7 +307,7 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .composer-field > * { grid-area: 1 / 1; min-width: 0; scrollbar-gutter: stable; }
 .composer-field textarea { position: relative; color: transparent; caret-color: var(--text); }
 .composer-field textarea::placeholder { color: var(--faint); }
-.composer-field textarea::selection { background: var(--selection); color: transparent; }
+.composer-field textarea::selection { background: var(--selection); color: var(--text); }
 .composer-marks { max-height: calc(8 * 1.55em); padding: 2px 0; overflow: hidden; color: var(--text); font-size: var(--fs-md); line-height: 1.55; white-space: pre-wrap; overflow-wrap: break-word; pointer-events: none; }
 .composer-marks mark, .user-bubble .mention { border-radius: var(--r-sm); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent-line); color: var(--accent); }
 .composer-status { color: var(--faint); font-size: var(--fs-xs); }

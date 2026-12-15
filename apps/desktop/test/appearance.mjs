@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
 import {desktop,newTab,waitFor} from './harness.mjs'
@@ -257,6 +257,104 @@ test('PACK Aba de arquivo distingue edição pendente e mantém a confirmação 
   await clickAtSelector(page,'dialog[open] .dialog-actions .danger')
   await waitFor(page,s=>!document.querySelector(s)&&!document.querySelector('dialog[open]'),dirty)
   assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.workspace-tab [role=tab]')].map(tab=>tab.textContent)),['Sessão 1'])
+})
+
+const chatField='.composer-field textarea'
+const plainLine='Conferir com calma.'
+const mentionDraft=plainLine+'\nLer @relatorio.md '
+async function composerWithMention(t){
+  const page=await desktop(t)
+  await waitFor(page,s=>document.querySelector(s),chatField)
+  const {path}=await page.eval(target=>window.mirai.command({version:1,action:'files.list',target,payload:{},operationId:crypto.randomUUID()}),page.scope)
+  await mkdir(join(path,'revisao'))
+  await writeFile(join(path,'revisao','relatorio.md'),'Conteúdo de teste\n')
+  await clickAtSelector(page,chatField)
+  await page.type(plainLine+'\nLer @relat')
+  await waitFor(page,()=>document.querySelector('.composer-menu [role=option]')?.textContent.includes('revisao/relatorio.md'))
+  await page.key('Enter')
+  await waitFor(page,(s,draft)=>document.querySelector(s)?.value===draft,chatField,mentionDraft)
+  return page
+}
+
+function selectionGeometry(page){
+  return page.eval(()=>{
+    const marks=document.querySelector('.composer-marks')
+    const range=new Range()
+    range.setStart(marks.firstChild,0)
+    range.setEnd(marks.firstChild,8)
+    const word=range.getBoundingClientRect()
+    range.selectNodeContents(marks.querySelector('mark'))
+    const mention=range.getBoundingClientRect()
+    const clip=box=>({x:Math.ceil(box.left),y:Math.ceil(box.top),
+      width:Math.floor(box.right)-Math.ceil(box.left),height:Math.floor(box.bottom)-Math.ceil(box.top)})
+    const firstY=(word.top+word.bottom)/2
+    return {word:clip(word),mention:clip(mention),first:{x:word.left+.25,y:firstY},
+      double:{x:word.left+word.width/2,y:firstY},last:{x:mention.right+16,y:(mention.top+mention.bottom)/2}}
+  })
+}
+
+async function assertSelection(page,start,end){
+  assert.deepEqual(await page.eval(s=>{
+    const field=document.querySelector(s)
+    return [document.activeElement===field,field.selectionStart,field.selectionEnd]
+  },chatField),[true,start,end])
+}
+
+async function assertPaintedSelection(page,rect,colors,label){
+  await page.eval(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))))
+  const pixels=Buffer.from(await page.pixels(rect),'base64')
+  let highlighted=0,ink=0
+  const matches=(r,g,b,color)=>[r,g,b].every((channel,index)=>Math.abs(channel-color[index])<=9)
+  for(let index=0;index<pixels.length;index+=4){
+    const [b,g,r]=pixels.subarray(index,index+3)
+    if(matches(r,g,b,colors.highlight))highlighted++
+    if(matches(r,g,b,colors.ink))ink++
+  }
+  assert.ok(highlighted>pixels.length/20,label+' highlight pixels '+highlighted)
+  assert.ok(ink>5,label+' glyph pixels '+ink)
+  assert.ok(contrastRatio(colors.ink,colors.highlight)>=4.5,label+' text contrast')
+}
+
+test('PACK-076 Seleção legível por mouse e teclado nos nove temas',async t=>{
+  const page=await composerWithMention(t)
+  for(const id of themeIds){
+    await switchTheme(page,id)
+    await waitFor(page,()=>document.querySelector('.composer-marks mark')?.textContent==='@relatorio.md')
+    const {word,mention,first,double,last}=await selectionGeometry(page)
+    const colors=await sampleColors(page,{highlight:['html','--selection'],ink:['html','--text']})
+    await page.clickAt(first.x,first.y)
+    await page.chord('Shift+End')
+    await assertSelection(page,0,plainLine.length)
+    await assertPaintedSelection(page,word,colors,id+' keyboard plain')
+    await page.clickAt(double.x,double.y,2)
+    await assertSelection(page,0,8)
+    await assertPaintedSelection(page,word,colors,id+' mouse plain')
+    await page.selectAll()
+    await assertSelection(page,0,mentionDraft.length)
+    await assertPaintedSelection(page,mention,colors,id+' keyboard mention')
+    await page.clickAt(last.x,last.y)
+    await assertSelection(page,mentionDraft.length,mentionDraft.length)
+    await page.drag(first,last)
+    await assertSelection(page,0,mentionDraft.length)
+    await assertPaintedSelection(page,mention,colors,id+' mouse mention')
+  }
+})
+
+test('PACK-077 Cópia de seleção com menção não duplica texto',async t=>{
+  const page=await composerWithMention(t)
+  const {first,last}=await selectionGeometry(page)
+  await page.drag(first,last)
+  await assertSelection(page,0,mentionDraft.length)
+  await page.chord('Mod+c')
+  await page.eval(()=>new Promise(resolve=>requestAnimationFrame(resolve)))
+  assert.equal((await page.clipboardText()).replace(/\r\n/g,'\n'),mentionDraft)
+  await page.clickAt(last.x,last.y)
+  await page.chord('Home')
+  await page.chord('Shift+End')
+  await assertSelection(page,plainLine.length+1,mentionDraft.length)
+  await page.chord('Mod+c')
+  await page.eval(()=>new Promise(resolve=>requestAnimationFrame(resolve)))
+  assert.equal(await page.clipboardText(),'Ler @relatorio.md ')
 })
 
 test('PACK-084 Aparência lista exatamente os nove temas',async t=>{

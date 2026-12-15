@@ -108,6 +108,14 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
     scope, dir, secondary, restart, chord:key=>rpc('chord',key), menu:()=>rpc('menu'), menuShortcuts:()=>rpc('menuShortcuts'), menuKey:key=>rpc('menuKey',key), evaluate: source => rpc('eval', source), eval: (fn, ...args) => rpc('eval', `(${fn.toString()})(...${JSON.stringify(args)})`),
     wheel: (x,y,deltaX,deltaY) => rpc('pointer',{type:'mouseWheel',x,y,deltaX,deltaY}),
     clickAt: (x,y,count=1) => rpc('clickAt',{x,y,count}), selectAll: () => rpc('selectAll'),
+    async drag(from,to) {
+      const press={button:'left',buttons:1,clickCount:1}
+      await rpc('pointer',{type:'mousePressed',...press,...from})
+      await rpc('pointer',{type:'mouseMoved',...press,x:(from.x+to.x)/2,y:(from.y+to.y)/2})
+      await rpc('pointer',{type:'mouseMoved',...press,...to})
+      await rpc('pointer',{type:'mouseReleased',...press,buttons:0,...to})
+    },
+    pixels:rect=>rpc('pixels',rect), clipboardText:()=>rpc('clipboardText'),
     resize: size => rpc('resize',size), capture: path => rpc('capture', path), sends: options => rpc('sends', options), type: text => rpc('type', text), key: key => rpc('key', key), reload: () => rpc('reload'),
   }
 }
