@@ -1,4 +1,4 @@
-import { appError, eventErrorFields } from "@mirai/contracts"
+import { ApplicationError, appError, eventErrorFields, resolveLocale, type Locale } from "@mirai/contracts"
 import {initHandoffs,cancelHandoff,confirmHandoff,reconcileHandoff,previewHandoff,type ContextMessage} from './handoff'
 import {isProviderName} from '@mirai/contracts'
 import { randomUUID } from 'node:crypto'
@@ -17,6 +17,7 @@ import { initAttachments, loadImages, readImages, saveImages, withoutImages } fr
 import { toolPolicy } from './permissions'
 import { fork, rewind } from './rewind'
 import { changeSession } from './lifecycle'
+import { listSessions } from './directory'
 import type { Store } from '../storage/database'
 
 import { advanceNativeCursor } from './nativeConversations'
@@ -26,6 +27,7 @@ import { initMemory } from '../lifecycle/memory'
 import { archived, initArchive } from '../lifecycle/archive'
 
 export interface ChatSession {
+  display_locale?: Locale
   provider?:ProviderId
   accessMode:AccessMode
   title_suggestion?:string|null
@@ -76,6 +78,9 @@ export class Chats {
     CREATE TABLE IF NOT EXISTS chat_outputs (session_id TEXT NOT NULL REFERENCES chat_sessions(id), item_id TEXT NOT NULL, output TEXT NOT NULL,
       cut INTEGER NOT NULL, PRIMARY KEY(session_id,item_id))`)
     if (!store.sql.prepare('PRAGMA table_info(chat_sessions)').all().some(column => column.name === 'model')) store.sql.exec('ALTER TABLE chat_sessions ADD COLUMN model TEXT')
+    if (!store.sql.prepare("SELECT 1 FROM pragma_table_info('chat_sessions') WHERE name='display_locale'").get())
+      store.sql.exec("ALTER TABLE chat_sessions ADD COLUMN display_locale TEXT NOT NULL DEFAULT 'en'")
+    store.sql.exec('CREATE INDEX IF NOT EXISTS chat_sessions_workspace ON chat_sessions(workspace)')
     if (!store.sql.prepare('PRAGMA table_info(chat_sessions)').all().some(column => column.name === 'title_suggestion')) {
       // NULL awaits a first prompt, a nonempty value awaits a decision, and an empty value closes the suggestion.
       store.sql.exec(`ALTER TABLE chat_sessions ADD COLUMN title_suggestion TEXT;
@@ -196,6 +201,13 @@ export class Chats {
     return row
   }
 
+  canReceiveMessage(session: ChatSession) {
+    if (session.ended_at !== null || !this.providers[session.provider ?? 'claude']) return false
+    try { requiresMediatedTools(this, session) }
+    catch (error) { if (error instanceof ApplicationError) return false; throw error }
+    return true
+  }
+
   createIndependent(request:Command) {
     return this.store.once(request,()=>{
       const workspace=textField(request.target.workspaceId,'Atividade')
@@ -235,8 +247,8 @@ export class Chats {
     const session: ChatSession = { accessMode,provider, id: randomUUID(), workspace, conversation: randomUUID(),
       title, cwd, role, parent: parent?.id ?? null, delegation: parent ? request.operationId : null, thread_id: null, ended_at:null }
     if(parent && accessModes.indexOf(accessMode)>accessModes.indexOf(parent.accessMode)) throw appError('limitedByTheOriginatingSessionSAccessMode')
-    this.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,role,parent,delegation,thread_id,accessMode,provider) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
-      .run(session.id, session.workspace, session.conversation, cwd, title, session.role, session.parent, session.delegation, null, accessMode,provider)
+    this.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,role,parent,delegation,thread_id,accessMode,provider,display_locale) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run(session.id, session.workspace, session.conversation, cwd, title, session.role, session.parent, session.delegation, null, accessMode,provider, parent?.display_locale ?? 'en')
     const target = this.target(session)
     this.store.append({ ...request, target }, 'session.opened', { title, cwd, role: session.role,accessMode,provider })
     return { target }
@@ -448,6 +460,7 @@ export class Chats {
   protected async tool(origin: ChatSession, event: Extract<ProviderEvent, { kind: 'tool' }>): Promise<string> {
     if(this.update)throw appError('operationInProgress')
     let args = event.args ?? {}
+    if (event.tool==='mirai_list_sessions') return JSON.stringify(listSessions(this, this.target(origin), args))
     if (event.tool==='mirai_delegate') {
       const accessMode=sessionAccessMode(args.accessMode,origin.accessMode)
       if (accessModes.indexOf(accessMode)>accessModes.indexOf(origin.accessMode)) throw appError('chooseThisAccessModeWhenCreatingTheSession')
@@ -507,6 +520,12 @@ export class Chats {
   /** Sends at once when the session is idle; while a turn runs, or others wait in the queue, the message joins the queue. */
   private async sendNow(sent: Command): Promise<Data> {
     const session = this.session(sent.target)
+    const { displayLocale, ...payload } = sent.payload
+    sent = { ...sent, payload }
+    if (displayLocale !== undefined) {
+      session.display_locale = resolveLocale(displayLocale)
+      this.store.sql.prepare('UPDATE chat_sessions SET display_locale=? WHERE id=?').run(session.display_locale, session.id)
+    }
     if(session.delegation && assignment(this.store,session.delegation)?.state==='completed') {
       // Older versions accepted results with an unanswered question. Preserve the answer without restarting a completed job.
       if(sent.action!=='chat.answer')throw appError('assignmentCompleted')

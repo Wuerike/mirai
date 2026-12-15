@@ -18,13 +18,15 @@ export class Gateway {
   private preparing = false
 
   constructor(private environments: Environment[]) {}
-  async commandResult(input: unknown): Promise<{ok:true; result:Data} | {ok:false; error:string; issue?:Message}> {
-    try { return {ok:true, result:await this.request(input)} }
+  async commandResult(input: unknown, language?: Locale): Promise<{ok:true; result:Data} | {ok:false; error:string; issue?:Message}> {
+    try { return {ok:true, result:await this.request(input, language)} }
     catch (error) { return {ok:false, ...errorFields(error)} }
   }
 
-  async request(input: unknown): Promise<Data> {
+  async request(input: unknown, language?: Locale): Promise<Data> {
     const req = parseCommand(input)
+    if (language && (req.action === 'chat.send' || req.action === 'chat.answer'))
+      req.payload = { ...req.payload, displayLocale: language }
     if (req.action.startsWith('updates.')) throw appError('invalidAccess')
     if (req.action === 'desktop.environments' && req.target.environmentId === 'desktop') {
       return { environments: this.environments.map(({ id }) => ({ id })) }

@@ -1,4 +1,5 @@
 export const enErrors = {
+  sessionCommunicationActivityOnly: "Session communication is restricted to the current activity",
   aMemoryDecisionAlreadyExistsForThisActivity: "A memory decision already exists for this activity",
   activityArchived: "Activity archived",
   activityFolderUnavailable: "Activity folder unavailable",

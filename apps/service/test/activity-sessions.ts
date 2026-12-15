@@ -29,6 +29,7 @@ import { discover, LineClient } from '../src/client'
 import { updateBlockers } from '../src/updates'
 import { enqueue, queued } from '../src/sessions/queue'
 import { activitySessionTitles } from '../src/sessions/titles'
+import { activityDirectory } from '../src/sessions/directory'
 import { linkedAssignments, nativeDestinations } from '../src/sessions/nativeDestinations'
 
 const env={environmentId:'test'}
@@ -1325,4 +1326,54 @@ test('PACK-005 Subagente sem vínculo não é candidato', async t => {
   store.append(command('provider.event', { ...scope, sessionId: 'claude:apparently-valid', conversationId: first.conversationId }),
     'chat.task', { ...orphan.task, description: 'ID aparente', nativeThreadId: old.thread_id, provider: 'claude' })
   assert.deepEqual(nativeDestinations(store, scope.workspaceId!), [])
+})
+
+test('PACK-001 Lista só a atividade da conexão', async t => {
+  const { call, first, create, tool, chats } = await fixture(t)
+  const peer = await create()
+  const foreign = (await call('workspace.create', env, { title: 'Outra', selection: [] })).target as Target
+  const hidden = ((await call('tabs.read', foreign)).tabs as WorkspaceTab[])[0].target
+  const result = JSON.parse(await tool(first, 'mirai_list_sessions'))
+  assert.deepEqual(result.sessions.map((entry: Data) => entry.id), [first.sessionId, peer.sessionId])
+  assert.ok(!JSON.stringify(result).includes(hidden.sessionId!))
+  assert.throws(() => activityDirectory(chats, { ...first, environmentId: 'other' }))
+  await assert.rejects(tool(first, 'mirai_list_sessions', { workspaceId: foreign.workspaceId }))
+})
+
+test('PACK-002 Inclui sessões abertas sem aba', async t => {
+  const { call, scope, first, create, tool } = await fixture(t)
+  const peer = await create()
+  const peerTab: WorkspaceTab = { kind: 'session', target: peer }
+  const firstTab: WorkspaceTab = { kind: 'session', target: first }
+  const opened = await call('tabs.save', scope, { revision: 0, tabs: [firstTab, peerTab], selected: tabKey(peerTab) })
+  await call('tabs.save', scope, { revision: opened.revision, tabs: [firstTab], selected: tabKey(firstTab) })
+  assert.deepEqual((await call('tabs.read', scope)).tabs, [firstTab])
+  await call('chat.send', first, { text: 'Consulte as sessões', displayLocale: 'pt-BR' })
+  assert.deepEqual(JSON.parse(await tool(first, 'mirai_list_sessions')).sessions.find((e: Data) => e.id === peer.sessionId), {
+    id: peer.sessionId, title: 'Sessão 2', type: 'independent', available: true,
+  })
+  await call('session.rename', peer, { title: 'Pronta para revisão' })
+  assert.deepEqual(JSON.parse(await tool(first, 'mirai_list_sessions')).sessions.find((e: Data) => e.id === peer.sessionId), {
+    id: peer.sessionId, title: 'Pronta para revisão', type: 'independent', available: true,
+  })
+})
+
+test('PACK-018 Cada entrada tem tipo título ID e disponibilidade', async t => {
+  const { call, first, create, tool, chats } = await fixture(t)
+  const ended = await create()
+  await call('session.end', ended)
+  const child = (await call('assignment.start', first, { title: 'Delegada', instruction: 'Revisar' })).target as Target
+  const parent = chats.session(first)
+  const provider = await chats.connect(parent)
+  chats['onEvent'](parent, provider, packTask(parent.thread_id!, 'Fundo'))
+  const { sessions } = JSON.parse(await tool(first, 'mirai_list_sessions'))
+  assert.deepEqual(sessions.slice(0, 3), [
+    { id: first.sessionId, title: 'Session 1', type: 'independent', available: true },
+    { id: ended.sessionId, title: 'Session 2', type: 'independent', available: false },
+    { id: child.sessionId, title: 'Delegada', type: 'delegated', available: true },
+  ])
+  const native = sessions[3]
+  assert.deepEqual(native, { id: native.id, title: 'Fundo', type: 'native', available: false })
+  assert.equal(typeof native.id, 'string')
+  assert.equal(new Set(sessions.map((e: Data) => e.id)).size, 4)
 })

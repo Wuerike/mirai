@@ -1,6 +1,7 @@
 import type { en, enErrors } from './en.ts'
 
 export const ptBRErrors = {
+  sessionCommunicationActivityOnly: "A comunicação entre sessões fica restrita à atividade atual",
   aMemoryDecisionAlreadyExistsForThisActivity: "A atividade já tem uma decisão de memória",
   activityArchived: "Atividade arquivada",
   activityFolderUnavailable: "Pasta da atividade indisponível",
