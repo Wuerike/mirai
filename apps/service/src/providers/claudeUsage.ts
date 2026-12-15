@@ -1,7 +1,7 @@
-import {PassThrough} from 'node:stream'
-import {isRecord} from '@mirai/contracts'
-import type {SDKUserMessage} from '@anthropic-ai/claude-agent-sdk'
-import {nativeTools} from '../environment/native'
+import { homedir } from 'node:os'
+import { appError,isRecord,type Data } from '@mirai/contracts'
+import { openClaudeTransport,type ClaudeProgramSource } from './claudeTransport'
+import { resolveAgentProgram,runAgentProgram } from './program'
 import {accountKey, failed, numeric, reading, windowUsage,type UsageBalance,type HoldUsage,type UsageReading} from './usage'
 
 interface ClaudeUsageSession {
@@ -10,30 +10,60 @@ interface ClaudeUsageSession {
   close():void
 }
 
-async function openUsage():Promise<ClaudeUsageSession> {
-  const {query}=await import('@anthropic-ai/claude-agent-sdk')
-  const input=new PassThrough({objectMode:true})
-  const session=query({prompt:input as AsyncIterable<SDKUserMessage>,options:{
-    pathToClaudeCodeExecutable:nativeTools().claude, persistSession:false, tools:[], strictMcpConfig:true,
-    settingSources:['user'],settings:{disableAllHooks:true},plugins:[],skills:[],
-  }})
-  return {accountInfo:()=>session.accountInfo(),usage:()=>session.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({skipBehaviors:true}),
-    close(){session.close();input.destroy()}}
+const normalized=(value:unknown)=>typeof value==='string'?value.trim().toLowerCase():''
+
+export async function openClaudeUsage(
+  resolveProgram:ClaudeProgramSource=cwd=>resolveAgentProgram('claude',cwd),
+):Promise<ClaudeUsageSession>{
+  const cwd=homedir()
+  const program=await resolveProgram(cwd)
+  let initial:Data|undefined,stream:Awaited<ReturnType<typeof openClaudeTransport>>|undefined,closed=false
+  return {
+    async accountInfo(){
+      const state:unknown=JSON.parse(await runAgentProgram(program,['auth','status','--json']))
+      if(!isRecord(state)||state.loggedIn!==true||state.authMethod!=='claude.ai'||state.apiProvider!=='firstParty')return null
+      const account={...state,organization:state.orgId??state.orgName}
+      initial??=account
+      return account
+    },
+    async usage(){
+      if(!initial||!normalized(initial.email)||!normalized(initial.organization))return null
+      stream=await openClaudeTransport(cwd,{summary:true},{
+        event:()=>{},control:async()=>{throw appError('claudeControlOperationFailed')},
+        tool:async()=>({success:false,text:''}),disconnected:()=>{},
+      },async()=>program)
+      if(closed){stream.close();throw appError('claudeConnectionClosed')}
+      const wire=stream.initialization.account
+      if(!isRecord(wire)||wire.apiProvider!=='firstParty'||wire.apiKeySource||
+        normalized(wire.email)!==normalized(initial.email)||
+        normalized(wire.subscriptionType)!==normalized(initial.subscriptionType)||
+        normalized(wire.organization)!==normalized(initial.orgName))return null
+      return stream.request('get_usage',{skip_behaviors:true})
+    },
+    close(){closed=true;stream?.close()},
+  }
 }
 
-export async function readClaudeUsage(open=openUsage,hold?:HoldUsage):Promise<UsageReading|null> {
+function accountOf(info:unknown){
+  if(!isRecord(info)||!normalized(info.subscriptionType)||info.apiProvider&&info.apiProvider!=='firstParty')return
+  const email=normalized(info.email)
+  return email?accountKey(email,normalized(info.organization)):null
+}
+
+export async function readClaudeUsage(open=openClaudeUsage,hold?:HoldUsage):Promise<UsageReading|null> {
   const session=await open()
   const timer=setTimeout(()=>session.close(),12_000)
   let account:string|null=null
   try {
-    const info=await session.accountInfo()
-    if(!isRecord(info) || typeof info.subscriptionType!=='string' || !info.subscriptionType.trim() ||
-      info.apiProvider && info.apiProvider!=='firstParty')return null
-    if(typeof info.email!=='string'||!info.email.trim())return reading(null)
-    account=accountKey(info.email.trim().toLowerCase(),String(info.organization??''))
+    const initial=accountOf(await session.accountInfo())
+    if(initial===undefined)return null
+    account=initial
+    if(!account)return reading(null)
     const held=hold?.(account)
     if(held)return held
     const data=await session.usage()
+    const current=accountOf(await session.accountInfo())
+    if(current!==account)return {...reading(current??null),status:'mismatch'}
     if(!isRecord(data)||!data.rate_limits_available||!isRecord(data.rate_limits))return reading(account)
     const limits=data.rate_limits
     const labels:Record<string,string>={five_hour:'5h',seven_day:'7d',seven_day_oauth_apps:'7d OAuth',seven_day_opus:'7d Opus',seven_day_sonnet:'7d Sonnet'}

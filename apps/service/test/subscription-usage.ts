@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
-import { readClaudeUsage } from '../src/providers/claudeUsage'
+import test, { type TestContext } from 'node:test'
+import { mkdtemp,rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join,resolve } from 'node:path'
+import { openClaudeUsage, readClaudeUsage } from '../src/providers/claudeUsage'
 
 test('Claude consulta as janelas da identidade configurada e preserva percentual zero', async () => {
   const account = { email:'alice@example.invalid', subscriptionType:'pro', apiProvider:'firstParty' }
@@ -228,3 +231,31 @@ test('o contrato público associa o login Copilot à mesma conta em leituras atu
   assert.deepEqual([unnamed.publicName,unnamed.status,unnamed.summary],[undefined,'available',first.summary])
   assert.doesNotMatch(JSON.stringify(unnamed),/example.invalid|github.com|[0-9a-f]{64}/)
 })
+
+test('PACK Claude consulta janelas no executável local e conserva zero sem expor a conta',async t=>{
+  const source=await localClaudeUsage(t,'stable')
+  const result=await readClaudeUsage(source)
+  assert.equal(result?.status,'available')
+  assert.deepEqual(result?.windows,[{label:'5h',percent:0,resetsAt:Date.UTC(2031,1,1)},{label:'7d',percent:52}])
+  assert.equal(JSON.stringify(result).includes('fixture@example.invalid'),false)
+})
+
+test('PACK Claude recusa cotas de outra organização e informa ausência de janelas',async t=>{
+  const changed=await readClaudeUsage(await localClaudeUsage(t,'swap'))
+  assert.equal(changed?.status,'mismatch')
+  assert.deepEqual(changed?.windows,[])
+  const absent=await readClaudeUsage(await localClaudeUsage(t,'unavailable'))
+  assert.equal(absent?.status,'unavailable')
+  assert.deepEqual(absent?.windows,[])
+  assert.equal(await readClaudeUsage(await localClaudeUsage(t,'api-key')),null)
+})
+
+async function localClaudeUsage(t:TestContext,mode:string){
+  const root=await mkdtemp(join(tmpdir(),'mirai-claude-usage-'))
+  t.after(()=>rm(root,{recursive:true,force:true}))
+  const state=join(root,'identity')
+  return ()=>openClaudeUsage(async ()=>({
+    cwd:root,processCwd:root,binary:process.execPath,command:process.execPath,fromWindows:false,env:{...process.env},
+    prefix:[resolve('apps/service/test/fixtures/claude-usage.mjs'),state,mode],
+  }))
+}
