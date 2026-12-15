@@ -5,6 +5,7 @@ import { createHash, createPublicKey } from 'node:crypto'
 import { keyId, verifyManifest } from '../src/updates/manifest.ts'
 import { join } from 'node:path'
 import { assertReturn } from './update-smoke.mjs'
+import { verifyMeasurement, verifyInstalledProof } from './pack-evidence.ts'
 import { packageRecord,verifyBinary as binary } from './file-record.ts'
 import { releaseStatus } from '../src/updates/release.ts'
 import { installerFiles, packageTarget } from './targets.ts'
@@ -33,8 +34,10 @@ export async function verifyPackage(product,platform,arch,version,nodeVersion,co
   assert.equal(JSON.parse(await readFile(join(resources,'app','package.json'))).version,version)
   await verifyUpdateBundle(join(resources,'app','desktop'),platform,config)
   if (platform === 'darwin') {
-    await binary(join(contents,'MacOS','MiraiUpdate'),platform,arch)
-    await access(join(contents,'Library','LaunchDaemons','dev.mirai.desktop.update.plist'))
+    if (!config.manualInstall) {
+      await binary(join(contents,'MacOS','MiraiUpdate'),platform,arch)
+      await access(join(contents,'Library','LaunchDaemons','dev.mirai.desktop.update.plist'))
+    }
     execFileSync('/usr/bin/codesign',['--verify','--strict',join(product,'Mirai.app')])
   }
   await access(join(service,'main.cjs'))
@@ -59,8 +62,8 @@ const targets = installerFiles('0.0.0').map(({platform,arch})=>({platform,arch,i
 const outcomes = platform => platform==='win32' ? ['success'] : ['success','denied']
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 
-export function verifyEvidenceSet(names) {
-  const expected=targets.flatMap(({platform,id})=>outcomes(platform).map(result=>id+'-'+result+'.json'))
+export function verifyEvidenceSet(names,manualMac=false) {
+  const expected=targets.filter(t=>!manualMac || t.platform!=='darwin').flatMap(({platform,id})=>outcomes(platform).map(result=>id+'-'+result+'.json'))
   assert.deepEqual(names.toSorted(),expected.toSorted(),'Faltam provas nativas ou há resultados duplicados')
 }
 
@@ -109,12 +112,12 @@ async function installerRecord(directory,file) {
   return packageRecord(path)
 }
 
-export async function verifyTransitions({revision,version,verifyOnly,expectedKeyId,
+export async function verifyTransitions({revision,version,verifyOnly,expectedKeyId,manualMac=false,
   root=process.env.MIRAI_UPDATE_EVIDENCE ?? 'dist/update-evidence',
   installers=process.env.MIRAI_UPDATE_INSTALLERS ?? 'dist/installers'}) {
   assert.match(revision,/^[a-f0-9]{40}$/)
   const results=join(root,'results')
-  verifyEvidenceSet(await readdir(results))
+  verifyEvidenceSet(await readdir(results),manualMac)
   const serviceBuild=hash(await readFile('dist/service/main.cjs')).slice(0,16)
   const packages=[]
   for (const item of installerFiles(version)) {
@@ -122,14 +125,29 @@ export async function verifyTransitions({revision,version,verifyOnly,expectedKey
   }
   const records=new Map()
   for (const {platform,arch,id} of targets) {
+    const {file,size,sha256}=packages.find(item=>item.platform===platform && item.arch===arch)
+    const second={file,size,sha256}
+    if (manualMac && platform==='darwin') {
+      const read=async folder=>JSON.parse(await readFile(join(root,folder,id+'.json'),'utf8'))
+      const measured=await read('measured'), installed=await read('installed')
+      verifyMeasurement(measured,{platform,arch,file},version,revision,second)
+      verifyInstalledProof(installed,measured,revision)
+      const config=await read('config')
+      assert.equal(config.version,version)
+      assert.equal(config.manualInstall,true)
+      assert.equal(config.teamID,null)
+      assert.equal(config.keyId,keyId(createPublicKey(config.publicKey)))
+      if (verifyOnly!==undefined) assert.equal(config.mode,verifyOnly?'test':'production')
+      if (expectedKeyId) assert.equal(config.keyId,expectedKeyId)
+      records.set(id,{installed,second})
+      continue
+    }
     const directory=join(root,'test',id)
     const key=createPublicKey(await readFile(join(directory,'public.pem')))
     const manifest=await readFile(join(directory,'mirai-update.json'))
     const signature=await readFile(join(directory,'mirai-update.sig'))
     const testKeyId=keyId(key)
     assert.deepEqual(verifyManifest(manifest,signature,key),{schema:1,tag:'v'+version,keyId:testKeyId,packages})
-    const {file,size,sha256}=packages.find(item=>item.platform===platform && item.arch===arch)
-    const second={file,size,sha256}
     const readResult=async result=>{
       const path=join(results,id+'-'+result+'.json')
       assert.ok((await lstat(path)).isFile())

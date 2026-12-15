@@ -25,10 +25,10 @@ export async function prepareTrial({directory,destination,version}) {
   await writeFile(join(destination,'public.pem'),signing.publicKey.export({format:'pem',type:'spki'}))
 }
 
-export async function finalizeDistribution({directory,root,version,revision,verifyOnly,env=process.env}) {
+export async function finalizeDistribution({directory,root,version,revision,verifyOnly,manualMac=false,env=process.env}) {
   assert.equal(typeof verifyOnly,'boolean')
   const publicKey=verifyOnly ? undefined : createPublicKey(env.MIRAI_UPDATE_PUBLIC_KEY)
-  const matrix=await verifyTransitions({installers:directory,root,version,revision,verifyOnly,
+  const matrix=await verifyTransitions({installers:directory,root,version,revision,verifyOnly,manualMac,
     expectedKeyId:publicKey && keyId(publicKey)})
   const signing=verifyOnly ? {mode:'test',...generateKeyPairSync('ed25519')} :
     {mode:'production',publicKey,privateKey:createPrivateKey(env.MIRAI_UPDATE_PRIVATE_KEY)}
@@ -56,6 +56,6 @@ if (import.meta.main) {
     }
   } else {
     assert.ok(mode==='verify-only' || mode==='publish')
-    await finalizeDistribution({directory,version,revision:process.env.GITHUB_SHA,verifyOnly:mode==='verify-only'})
+    await finalizeDistribution({directory,version,revision:process.env.GITHUB_SHA,manualMac:process.env.MIRAI_MAC_MANUAL==='1',verifyOnly:mode==='verify-only'})
   }
 }

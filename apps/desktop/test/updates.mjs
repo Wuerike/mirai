@@ -1889,6 +1889,22 @@ test('a distribuição inclui o supervisor e o código fixo do polkit, recusando
   }
 })
 
+test('o Mac manual valida a oferta de produção e encaminha à release sem iniciar o instalador', async t => {
+  const config=updateConfiguration('0.9.0','darwin',{MIRAI_MAC_MANUAL:'1',MIRAI_UPDATE_PUBLIC_KEY:publicPEM})
+  assert.equal(config.mode,'production')
+  assert.equal(config.teamID,null)
+  const source=packagedSource(config,{...installed,platform:'darwin'})
+  assert.equal(source.manualInstall,true)
+  const app=await controlled(t,{manualInstall:source.manualInstall,installed:source.installed})
+  await app.act('check')
+  const {offer,actions}=app.snapshot()
+  assert.deepEqual(actions,['check','notes','defer'])
+  await app.act('notes',offer.offerId)
+  assert.deepEqual(app.notes,['https://github.com/Wuerike/mirai/releases/tag/v0.10.0'])
+  for (const action of ['download','install','retry']) await assert.rejects(app.act(action,offer.offerId))
+  assert.equal(app.installs.length,0)
+})
+
 test('a distribuição do Mac exige identidades de aplicativo e instalador da mesma equipe', () => {
   const env = {
     MIRAI_MAC_APPLICATION_IDENTITY:'Developer ID Application: Mirai (AB12345678)',
@@ -2359,6 +2375,10 @@ test('a matriz de transições recusa o conjunto vazio e qualquer destino ausent
   const names=['linux-x64','darwin-arm64','darwin-x64','win32-x64'].flatMap(id=>
     [id+'-success.json',...id==='win32-x64'?[]:[id+'-denied.json']])
   verifyEvidenceSet(names)
+  const automatic=names.filter(name=>!name.startsWith('darwin-'))
+  verifyEvidenceSet(automatic,true)
+  assert.throws(()=>verifyEvidenceSet(automatic))
+  for (const name of automatic) assert.throws(()=>verifyEvidenceSet(automatic.filter(n=>n!==name),true))
   for (const name of names) {
     assert.throws(()=>verifyEvidenceSet(names.filter(n=>n!==name)))
     assert.throws(()=>verifyEvidenceSet([...names,name]))

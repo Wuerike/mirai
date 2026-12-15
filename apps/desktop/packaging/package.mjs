@@ -69,7 +69,7 @@ try {
     electronVersion:manifest.devDependencies.electron,appVersion:manifest.version,appBundleId:'dev.mirai.desktop',
     ...(platform==='linux' ? {} : {icon:join(root,'apps/desktop/packaging/icons/mirai')}),
     ...(platform==='darwin' ? {
-      afterCopyExtraResources:[prepareMacUpdate],
+      afterCopyExtraResources:update.manualInstall ? [] : [prepareMacUpdate],
       osxSign:{identity:macSigning().application,identityValidation:!!update.teamID,continueOnError:false,
         optionsForFile:file=>file.endsWith('/MacOS/MiraiUpdate')
           ? {entitlements:[],additionalArguments:['--identifier','MiraiUpdate']} : {}},

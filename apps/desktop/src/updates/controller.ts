@@ -53,6 +53,10 @@ export function updateController(options:Options) {
     const allowed:UpdateAction[] = ['check']
     if (state.preparing || confirming) return allowed
     if (candidate) allowed.push('notes')
+    if (options.manualInstall) {
+      if (candidate && !state.deferred) allowed.push('defer')
+      return allowed
+    }
     if (state.attempt && state.attempt.result !== 'success') {
       allowed.push('retry')
     } else if (candidate) {
@@ -121,7 +125,7 @@ export function updateController(options:Options) {
   }
 
   async function restore() {
-    if (!cache.ready) return
+    if (options.manualInstall || !cache.ready) return
     state.downloadState = 'verifying'
     const pkg = await restorePackage(cache, options)
     if (disposed) return

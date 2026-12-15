@@ -50,6 +50,12 @@ node --test --test-isolation=none --test-reporter=spec apps/desktop/test/pack-na
 
 A primeira versão com o atualizador exige a instalação inicial descrita no [README](../../../README.md). O serviço e o desktop vêm do mesmo pacote. O Mirai instalado verifica a última versão estável na abertura e a cada seis horas. O aviso no rodapé oferece as notas e o tamanho antes de baixar. Para instalar, termine os turnos, encerre os terminais de todas as atividades e confirme **Instalar e reiniciar**. A reabertura usa a conta e o perfil originais. Em **Configurações → Atualizações**, confira o resultado ou tente novamente. Se o Mirai não voltar, siga o diálogo de recuperação e use o instalador da tag indicada.
 
+### Distribuição manual no macOS
+
+O workflow usa `MIRAI_MAC_MANUAL=1`. Os runners do GitHub instalam os dois pacotes macOS, abrem o aplicativo e conferem o serviço local. Cada prova registra a revisão e o hash do instalador, que a publicação confere antes de assinar o manifesto dos quatro destinos. No Windows e no Linux o workflow também executa as transições de atualização descritas abaixo.
+
+No Mac, o aplicativo usa assinatura ad hoc. O PKG não tem assinatura Developer ID nem notarização. O Mirai verifica a oferta assinada e abre a página da release para instalação manual. O pacote não inclui o daemon de atualização. As instruções de autorização e os testes de transição para Mac abaixo se aplicam somente à distribuição com Developer ID, que exige as duas identidades, os runners descartáveis e a execução sem `MIRAI_MAC_MANUAL`.
+
 ### Chaves e ambientes
 
 - Use Ed25519. A variável do repositório `MIRAI_UPDATE_PUBLIC_KEY` contém a chave pública PEM em SPKI. O segredo `MIRAI_UPDATE_PRIVATE_KEY` contém a chave privada PEM em PKCS#8. Apenas a etapa de assinatura da publicação lê a chave privada. Mantenha a chave pública estável. Antes de substituí-la, distribua o suporte à sucessora em uma versão assinada com a chave anterior.

@@ -23,6 +23,7 @@ export type CheckResult = { cache:CheckCache } & (
   { state:'current'|'unavailable'|'error' }
 )
 export type UpdateSource = {
+  manualInstall?:boolean
   publicKey:KeyObject
   installed:Installation
   transport?:typeof fetch

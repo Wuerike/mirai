@@ -6,6 +6,7 @@ import { stableVersion } from './release.ts'
 export type Configuration = {
   mode:'test'|'production'
   version:string
+  manualInstall?:boolean
   publicKey:string
   keyId:string
 }
@@ -27,7 +28,8 @@ export function packagedSource(config:Configuration, installed:Installation, env
   const transport:typeof fetch = origin
     ? (url,init) => send(origin + new URL(String(url)).pathname, init)
     : send
-  return { installed,publicKey,transport }
+  return { installed,publicKey,transport,
+    ...(installed.platform==='darwin' && config.manualInstall ? {manualInstall:true} : {}) }
 }
 
 export function reopenOptions(config:Configuration, env=process.env) {
