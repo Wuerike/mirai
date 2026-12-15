@@ -5,7 +5,7 @@ import { modeLabels } from '../sessions/AccessModePicker'
 import { useContext, useEffect, useMemo, useState } from 'react'
 import { command, type WorkspaceTab, type Event } from '@mirai/contracts'
 import { Icon } from '../Icon'
-import type { Session } from '../navigation'
+import { sessionEffectiveAccess, type Session } from '../navigation'
 import { PastTimeline, Timeline, type MarkdownActions } from './TimelineView'
 import { rewoundParts } from './timeline'
 import { QueueCards } from './QueueCards'
@@ -52,8 +52,7 @@ export function Conversation({ session, connected, archived, previous, open, oth
   const messages = usePendingMessages(session.target.conversationId ?? session.key, session.events)
   const [resuming,setResuming]=useState(false)
   const job=session.assignment ?? otherSessions.find(s=>s.target.sessionId===session.assignmentSession)?.assignment
-  const parentId=session.assignment?.parentId ?? session.assignmentSession
-  const limit=otherSessions.find(s=>s.target.sessionId===parentId)?.accessMode
+  const limit=otherSessions.find(s=>s.target.sessionId===session.assignmentSession)?.accessMode
   const available=!job || job.state==='active' || (job.intent==='read' && job.state==='blocked')
   const [languages,setLanguages]=useState<string[]>([])
   useEffect(()=>{
@@ -108,6 +107,6 @@ export function Conversation({ session, connected, archived, previous, open, oth
       <Composer session={session} limit={limit} connected={connected} available={available} failed={!!failure} onResume={()=>setResuming(true)}/>
       {resuming && <ResumeSession sessions={otherSessions} close={()=>setResuming(false)} open={target=>open({kind:'session',target})}/>}
     </>}
-    {archived && <p className="composer-mode archived-mode"><Icon name="shield"/><output aria-label={t('sessionAccessMode')}>{modeLabels[session.accessMode]}</output></p>}
+    {archived && <p className="composer-mode archived-mode"><Icon name="shield"/><output aria-label={t('sessionAccessMode')}>{modeLabels[sessionEffectiveAccess(session)]}</output></p>}
   </section>
 }

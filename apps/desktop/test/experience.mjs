@@ -323,6 +323,102 @@ test('ASSIGN-04 impedimento aparece uma vez com acesso à sua resolução', asyn
   await waitFor(page, () => document.querySelector('.assignment-summary')?.textContent.includes('Concluída'))
 })
 
+const packCommand = (page, action, target, payload = {}) => page.eval((action,target,payload) => window.mirai.command({
+  version: 1, operationId: crypto.randomUUID(), action, target, payload,
+}), action, target, payload)
+
+async function packDelegationPage(t) {
+  const page = await desktop(t)
+  await waitFor(page, () => document.querySelector('#chat-message'))
+  const { tabs } = await packCommand(page,'tabs.read',page.scope)
+  const origin = tabs.find(tab => tab.kind === 'session').target
+  return { page, origin }
+}
+
+async function packOpenSession(page, title) {
+  await waitFor(page, title => [...document.querySelectorAll('.nav-session')].some(link => link.title === title),title)
+  await page.eval(title => [...document.querySelectorAll('.nav-session')].find(link => link.title === title).click(),title)
+  await waitFor(page, title => document.querySelector('.workspace-tab[data-selected=true] [role=tab]')?.textContent === title,title)
+}
+
+async function packSelectAccess(page, mode) {
+  await page.eval(() => document.querySelector('.composer-mode .composer-chip').click())
+  await waitFor(page, () => document.querySelector('.composer-mode [role=option]'))
+  assert.deepEqual(await page.eval(() => [...document.querySelectorAll('.composer-mode [role=option]')].map(option => [option.querySelector('strong').textContent,option.disabled])),
+    [['Somente leitura',false],['Editar na atividade',false],['Acesso total',false]])
+  await page.eval(mode => [...document.querySelectorAll('.composer-mode [role=option]')].find(option => option.querySelector('strong').textContent === mode).click(),mode)
+  if (mode === 'Acesso total') {
+    await waitFor(page, () => [...document.querySelectorAll('dialog[open] button')].some(button => button.textContent === 'Permitir acesso total'))
+    await page.eval(() => [...document.querySelectorAll('dialog[open] button')].find(button => button.textContent === 'Permitir acesso total').click())
+  }
+}
+
+const packAccessLabel = page => page.eval(() => document.querySelector('.composer-mode .composer-chip').getAttribute('aria-label'))
+const packWaitAccess = (page, mode) => waitFor(page, mode => document.querySelector('.composer-mode .composer-chip')?.getAttribute('aria-label') === `Modo de acesso da sessão: ${mode}`,mode)
+
+async function packTryWrite(page, file) {
+  await message(page, `PACK testar escrita ${file}`)
+  const trace = join(page.dir,'pack-access-results.jsonl')
+  for (let i=0;i<160;i++) {
+    const contents = await readFile(trace,'utf8').catch(error => {
+      if (error.code !== 'ENOENT') throw error
+      return ''
+    })
+    const result = contents.trim().split('\n').filter(Boolean).map(line=>JSON.parse(line)).find(row=>row.path===file)
+    if (result) return result
+    await new Promise(resolve => setTimeout(resolve,25))
+  }
+  assert.fail(`Chamada de escrita ausente para ${file}`)
+}
+
+test('PACK-030 Reserva conflitante exibe o bloqueio real', async t => {
+  const { page,origin } = await packDelegationPage(t)
+  await packCommand(page,'assignment.start',origin,{ title:'Editora ativa',instruction:'Mantenha a reserva',intent:'edit' })
+  await packCommand(page,'assignment.start',origin,{ title:'Revisora',instruction:'Revise as notas',accessMode:'read-only' })
+  await packOpenSession(page,'Revisora')
+  await packSelectAccess(page,'Editar na atividade')
+  await waitFor(page, () => document.querySelector('.assignment-panel')?.textContent.includes('Conflito de edição'))
+  const conflict = () => page.eval(() => document.querySelector('.assignment-panel').textContent)
+  assert.match(await conflict(),/Editora ativa/)
+  assert.match(await conflict(),/Mantenha a reserva/)
+  assert.equal(await packAccessLabel(page),'Modo de acesso da sessão: Somente leitura')
+  const decision = name => page.eval(name => [...document.querySelectorAll('.assignment-panel button')].find(button => button.textContent === name).click(),name)
+  await decision('Recusar segunda edição')
+  await waitFor(page, () => !document.querySelector('.assignment-panel')?.textContent.includes('Conflito de edição'))
+  await packWaitAccess(page,'Somente leitura')
+  assert.equal((await packTryWrite(page,'reserva-negada.txt')).success,false)
+  await packSelectAccess(page,'Acesso total')
+  await waitFor(page, () => document.querySelector('.assignment-panel')?.textContent.includes('Conflito de edição'))
+  assert.equal(await packAccessLabel(page),'Modo de acesso da sessão: Somente leitura')
+  await decision('Autorizar segunda edição')
+  await packWaitAccess(page,'Acesso total')
+  assert.equal((await packTryWrite(page,'reserva-autorizada.txt')).success,true)
+  assert.equal(await readFile(join(page.dir,'activities','desktop-test','reserva-autorizada.txt'),'utf8'),'Edição comprovada')
+  await assert.rejects(readFile(join(page.dir,'activities','desktop-test','reserva-negada.txt')),{code:'ENOENT'})
+})
+
+test('PACK-039 Seletor reflete a próxima decisão efetiva', async t => {
+  const { page,origin } = await packDelegationPage(t)
+  await packCommand(page,'session.setAccessMode',origin,{accessMode:'read-only'})
+  await packCommand(page,'assignment.start',origin,{title:'Filha',instruction:'Confira os arquivos'})
+  await packOpenSession(page,'Filha')
+  await packWaitAccess(page,'Somente leitura')
+  await packSelectAccess(page,'Acesso total')
+  await packWaitAccess(page,'Acesso total')
+  assert.equal((await packTryWrite(page,'seletor-total.txt')).success,true)
+  await packSelectAccess(page,'Editar na atividade')
+  await packWaitAccess(page,'Editar na atividade')
+  assert.equal((await packTryWrite(page,'seletor-edicao.txt')).success,true)
+  await packSelectAccess(page,'Somente leitura')
+  await packWaitAccess(page,'Somente leitura')
+  const denied = await packTryWrite(page,'seletor-leitura.txt')
+  assert.equal(denied.success,false)
+  assert.match(denied.output,/Somente leitura/)
+  await assert.rejects(readFile(join(page.dir,'activities','desktop-test','seletor-leitura.txt')),{code:'ENOENT'})
+  await packOpenSession(page,'Sessão 1')
+  await packWaitAccess(page,'Somente leitura')
+})
+
 test('ACCESS-05 recusa do sistema indica caminho causa e permite revalidar',async t=>{
   const page=await desktop(t)
   const path=join(page.dir,'activities','desktop-test')

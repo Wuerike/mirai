@@ -20,13 +20,26 @@ const scripted=mode==='scripted'||mode==='usage-scripted'
 if(scripted){
 const originalRunning = Object.getOwnPropertyDescriptor(Claude.prototype, 'running').get
 Object.defineProperty(Claude.prototype, 'running', { get() { return this.packWaiting || originalRunning.call(this) } })
+const originalToolResult = Claude.prototype.toolResult
+Claude.prototype.toolResult = function(id, output, success) {
+  const result = this.packAccessCall?.id === id ? this.packAccessCall : undefined
+  if (!result) return originalToolResult.call(this,id,output,success)
+  this.packAccessCall = undefined
+  appendFileSync(join(dir,'pack-access-results.jsonl'),JSON.stringify({ path:result.path,success,output })+'\n')
+  result.finish()
+}
 Claude.prototype.open = async (id) => { await delay(160); return id ?? randomUUID() }
 Claude.prototype.send = async function(threadId, {text}) {
   const turnId = randomUUID()
   const event = (kind, data) => this.emit({ kind, turnId, threadId, at: Date.now(), ...data })
   const tool = (name, args) => event('tool', { tool:name, args, requestId:randomUUID(), callId:randomUUID() })
   setTimeout(() => {
-    if (text === 'PACK manter turno aberto') {
+    if (text.startsWith('PACK testar escrita ')) {
+      const path = text.slice('PACK testar escrita '.length), id = randomUUID()
+      event('started',{})
+      this.packAccessCall = { id, path, finish: () => event('completed',{ status:'completed', durationMs:1 }) }
+      event('tool',{tool:'mirai_file',args:{operation:'write',path,content:'Edição comprovada'}, requestId:id,callId:id})
+    } else if (text === 'PACK manter turno aberto') {
       this.packWaiting = true
       event('started', {})
       const timer = setInterval(() => {

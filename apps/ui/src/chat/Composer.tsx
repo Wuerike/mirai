@@ -4,7 +4,7 @@ import { accessModes, type AccessMode, type ProviderName, command, isRecord } fr
 import { sending, sendFailed } from './pending'
 import { Icon } from '../Icon'
 import { Handoff } from './Handoff'
-import type { Session } from '../navigation'
+import { sessionEffectiveAccess, type Session } from '../navigation'
 import { addImages, DraftImages, encodeImages, type DraftImage } from './Attachments'
 import { providerCatalogKey, useComposerMenus } from './ComposerMenus'
 import { modeLabels } from '../sessions/AccessModePicker'
@@ -82,22 +82,19 @@ function ModelPicker({ session, disabled }: { session: Session; disabled: boolea
   </span>
 }
 
-/**
- * The session's access mode, changed from the next tool call on. "Acesso total" asks first; an additional session
- * cannot go above its source session's mode (`limit`).
- */
+/** Selects a mode and shows the access confirmed for the next tool call. */
 function ModePicker({ session, limit, disabled }: { session: Session; limit?: AccessMode; disabled: boolean }) {
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState('')
-  const current = session.accessMode
+  const current = sessionEffectiveAccess(session)
   async function apply(accessMode: AccessMode) {
     setConfirming(false); setError('')
     try { await window.mirai!.command(command('session.setAccessMode', session.target, { accessMode })) }
     catch (err) { setError(errorText(err)) }
   }
   function choose(mode: AccessMode) {
-    if (mode === current) return
-    if (mode === 'full-access') setConfirming(true)
+    if (mode === current && !session.target.delegationId) return
+    if (mode === 'full-access' && mode !== current) setConfirming(true)
     else void apply(mode)
   }
   return <span className="model-picker composer-mode">
@@ -287,7 +284,9 @@ export function Composer({ session, limit, connected, available, failed, onResum
     <div className="composer-bar">
       <Handoff key={conversation} session={session} connected={connected && available} choosingAgent={choosingAgent} onInitialChoice={chooseInitialAgent}/>
       <ModelPicker key={providerCatalogKey(session)} session={session} disabled={!connected || choosingAgent}/>
-      <ModePicker session={session} limit={limit} disabled={!canSend}/>
+      <ModePicker session={session} limit={limit} disabled={session.target.delegationId
+        ? !connected || !!session.ended || (!available && !session.conflict)
+        : !canSend}/>
       {session.context && <ContextRing context={session.context}/>}
       {stopping ? <button type="button" className="composer-stop" aria-label={t('stop')} title={t('stop')} disabled={!connected} onClick={() => void stop()}><span/></button>
         : <button type="submit" className="composer-send" aria-label={t('send')} title={t('send')}

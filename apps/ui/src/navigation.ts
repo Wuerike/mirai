@@ -2,18 +2,25 @@ import {translate} from './settings/text'
 import {locale} from './settings/locale'
 import {type Message,eventErrorText, isProviderName,type ProviderName} from '@mirai/contracts'
 import { useEffect, useState } from 'react'
-import { projectSessionTitles, sessionKey, sessionAccessMode, sessionMessageSender, type SessionMessageSender, type AccessMode, command, type DesktopApi, type Event, isRecord, type Target } from '@mirai/contracts'
+import { accessModes, projectSessionTitles, sessionKey, sessionAccessMode, sessionMessageSender, type SessionMessageSender, type AccessMode, command, type DesktopApi, type Event, isRecord, type Target } from '@mirai/contracts'
 import { latestTasks, type SubagentTask } from './chat/subagents'
 
 declare global { interface Window { mirai?: DesktopApi } }
 export interface QueueItem { id: string; text: string; attachments: unknown[]; sender?: SessionMessageSender }
-export interface Session { provider?:ProviderName; titleSuggestion?:string; ended?:boolean; accessMode:AccessMode; assignment?:{goal:string;intent:string;state:string;names:string[];parentId:string};conflict?:Event;authorization?:Event; key: string; target: Target; title: string; role: string; question?: Event;
+export interface Session { provider?:ProviderName; titleSuggestion?:string; ended?:boolean; accessMode:AccessMode; assignment?:{goal:string;intent:string;state:string;names:string[];parentId:string;effectiveAccessMode?:AccessMode};conflict?:Event;authorization?:Event; key: string; target: Target; title: string; role: string; question?: Event;
   /** Conversation events the timeline projects: chat.*, turn.* and queue.updated. */
   events: Event[]; queue: { items: QueueItem[]; paused: boolean }; pendingRequests: Event[]; running: boolean
   /** The conversation's Claude subagents, last state of each. */
   tasks: SubagentTask[]
   assignmentSession?:string; model?: string; context?: { used: number; window?: number }; status?: string; cwd?: string; showPreviousConversations?: boolean; historyAllowed?: boolean; failure?: string }
 export { sessionKey } from '@mirai/contracts'
+
+export function sessionEffectiveAccess(session: Session): AccessMode {
+  if (!session.target.delegationId) return session.accessMode
+  return session.assignment?.effectiveAccessMode ??
+    (session.assignment?.state === 'active' && session.assignment.intent === 'edit' ? session.accessMode : 'read-only')
+}
+
 export function projectSessions(events: Event[], language=locale()): Session[] {
   const sessions = new Map<string, Session>()
   const titles = projectSessionTitles(events, language)
@@ -45,7 +52,10 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
       session.failure = undefined
     }
     // The mode belongs to the session, whatever conversation it is in.
-    if (event.kind==='session.accessMode' || event.kind==='session.scope') session.accessMode=sessionAccessMode(event.payload.accessMode,session.accessMode)
+    if (event.kind==='session.accessMode' || event.kind==='session.scope') {
+      session.accessMode=sessionAccessMode(event.payload.accessMode,session.accessMode)
+      if (session.assignment) session.assignment.effectiveAccessMode=undefined
+    }
     if (event.target.conversationId !== session.target.conversationId) continue
     if (event.kind==='session.titleSuggested') session.titleSuggestion=String(event.payload.title)
     if (event.kind==='session.titleDecided' || event.kind==='session.renamed') session.titleSuggestion=undefined
@@ -56,6 +66,7 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
     if (event.kind==='assignment.updated') {
       const p=event.payload
       session.assignment={goal:String(p.goal),intent:String(p.intent),state:String(p.state),parentId:String(p.parentId),
+        effectiveAccessMode:accessModes.find(mode=>mode===p.effectiveAccessMode),
         names:Array.isArray(p.trees) ? p.trees.filter(isRecord).map(t=>String(t.name)) : []}
       if(p.state!=='blocked') session.conflict=undefined
     }
