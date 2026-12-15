@@ -1,3 +1,4 @@
+import { useTabScroll } from '../tabs/tabViewState'
 import { configureMarkdownKeys } from './markdownKeys'
 import { shortcut,useBindings } from '../settings/keyboard'
 import { platformKey } from '../settings/keymap'
@@ -131,7 +132,7 @@ export function markdownExtensions(where:{current:{target:Target;path:string}}){
 type Slash = {from:number;to:number;query:string;top:number;left:number;index:number}
 
 /** Markdown edited as a rendered document; changes come back as Markdown text. */
-export default function MarkdownEditor({value,onChange,target,path}:{value:string;onChange:(text:string)=>void;target:Target;path:string}) {
+export default function MarkdownEditor({value,onChange,target,path,tab}:{tab:string;value:string;onChange:(text:string)=>void;target:Target;path:string}) {
   const keymap=useBindings()
   const where=useRef({target,path})
   where.current={target,path}
@@ -220,6 +221,7 @@ export default function MarkdownEditor({value,onChange,target,path}:{value:strin
     source.current=new MarkdownSource(editor,parts.body)
   },[editor,value])
 
+  useTabScroll(scroller,tab,'rich',!!editor)
   if(!editor) return null
   return <div className="md-editor">
     <Toolbar editor={editor}/>

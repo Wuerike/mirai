@@ -282,6 +282,27 @@ test('diff de arquivo usa as duas versões e o diff de projeto exibe os blocos d
   await waitFor(page,()=>document.querySelector('.patch-layout.split .patch-pane'))
   assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.patch-pane:last-child .patch-code')].map(e=>e.textContent).filter(s=>s.startsWith('nova'))),['nova primeira','nova última'])
   assert.ok(await page.eval(()=>document.querySelector('.patch-pane .patch-gap').textContent.includes('omitida')))
+  const fileTab='[role=tab][title="Diff · nota.txt"]'
+  const projectTab='[role=tab][title="Diff · Api"]'
+  const scroller='.editor.modified .editor-scrollable'
+  const slider=scroller+' .scrollbar.vertical .slider'
+  await click(page,fileTab)
+  await waitFor(page,selector=>document.querySelector(selector),slider)
+  const point=await page.eval(selector=>{
+    const rect=document.querySelector(selector).getBoundingClientRect()
+    return [rect.left+80,rect.top+80]
+  },scroller)
+  await page.wheel(...point,0,780)
+  const position=await t.waitFor(async()=>{
+    const top=await page.eval(selector=>parseFloat(document.querySelector(selector)?.style.top),slider)
+    assert.ok(top>0)
+    return top
+  })
+  await click(page,projectTab)
+  await click(page,fileTab)
+  await waitFor(page,(selector,top)=>parseFloat(document.querySelector(selector)?.style.top)===top,slider,position)
+  await click(page,projectTab)
+  await waitFor(page,()=>document.querySelector('.patch-layout.split .patch-pane'))
   await click(page,'button[data-diff-mode="unified"]')
   await waitFor(page,()=>document.querySelector('.patch-layout.unified'))
   assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.patch-layout .added .patch-code')].map(e=>e.textContent)),['nova primeira','nova última'])

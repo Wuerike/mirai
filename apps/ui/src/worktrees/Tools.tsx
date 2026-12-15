@@ -1,6 +1,7 @@
+import { useTabScroll } from '../tabs/tabViewState'
 import { t } from '../settings/text'
-import { lazy, Suspense, useEffect, useState } from 'react'
-import { command, type FileDiffVersions, type Target } from '@mirai/contracts'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { command, tabKey, type FileDiffVersions, type Target } from '@mirai/contracts'
 import type { OpenFile } from '../files/FileView'
 import { Icon } from '../Icon'
 import { errorText } from '../ui/useAction'
@@ -19,7 +20,10 @@ function hasBoth(versions?:FileDiffVersions): versions is {kind:'text';original:
 }
 interface Section { label:string; blocks:PatchBlock[]; versions?:FileDiffVersions; previousPath?:string }
 
-function DiffView({target,file,staged,name}:CheckoutTool) {
+function DiffView(item:CheckoutTool) {
+  const {target,file,staged,name}=item
+  const tab=tabKey({...item,kind:'diff'})
+  const body=useRef<HTMLDivElement>(null)
   const mode=useDiffMode()
   const {wrap,onKeyDownCapture}=useWordWrap()
   const [revision,refresh] = useState(0)
@@ -43,6 +47,7 @@ function DiffView({target,file,staged,name}:CheckoutTool) {
     }).catch(err=>{if(active) {setSections(undefined);setError(errorText(err))}})
     return ()=>{active=false}
   },[target,revision,file,staged])
+  useTabScroll(body,tab,'diff-body',!!sections?.length)
   const title=file===undefined ? name : sections?.[0]?.label ?? file+' · '+changeLabel(!!staged)
   // biome-ignore lint/a11y/noStaticElementInteractions: descendants include keyboard-focusable diff panes and mode buttons.
   return <div className={file===undefined?'diff-view':'diff-view diff-section'} data-wrap={wrap} onKeyDownCapture={onKeyDownCapture}>
@@ -55,20 +60,20 @@ function DiffView({target,file,staged,name}:CheckoutTool) {
     {error && <p role="alert">{error}</p>}
     {!sections && !error && <p role="status">{t('loadingDiff')}</p>}
     {sections?.length === 0 && <p>{file===undefined ? t('checkoutHasNoChanges') : t('fileSideHasNoChanges')}</p>}
-    {sections && sections.length>0 && <div className="diff-body">
+    {sections && sections.length>0 && <div className="diff-body" ref={body}>
       {sections.map(({label,versions,blocks,previousPath})=>{
         if(file===undefined) return <section className="diff-section" key={label}>
           <h2>{label}</h2>
-          <PatchView blocks={blocks} mode={mode} wrap={wrap} checkout="project"/>
+          <PatchView blocks={blocks} mode={mode} wrap={wrap} checkout="project" tab={tab} view={label}/>
         </section>
         if(hasBoth(versions)) return <Suspense key={label} fallback={<p role="status">{t('loadingEditor')}</p>}>
-          <FileDiff path={file} previousPath={previousPath} original={versions.original} modified={versions.modified} mode={mode} wrap={wrap}/>
+          <FileDiff path={file} previousPath={previousPath} original={versions.original} modified={versions.modified} mode={mode} wrap={wrap} tab={tab}/>
         </Suspense>
         if(versions?.kind==='binary') return <p key={label}>{t('binaryFileDiffUnavailable')}</p>
         return <section className="diff-patch" key={label}>
           {versions?.kind==='text' && <p>{versions.original===null ? t('addedFile') : t('deletedFile')}</p>}
           {versions?.kind==='unavailable' && <p>{t('gitPatchFallback')}</p>}
-          <PatchView blocks={blocks} mode={mode} wrap={wrap} checkout="file"/>
+          <PatchView blocks={blocks} mode={mode} wrap={wrap} checkout="file" tab={tab}/>
         </section>
       })}
     </div>}

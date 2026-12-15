@@ -1,11 +1,12 @@
+import { readTabView, writeTabView } from '../tabs/tabViewState'
 import { t } from '../settings/text'
 import { useEffect, useRef } from 'react'
 import type { DiffMode } from '../chat/diff'
 import { languageOf } from '../files/languages'
 import { monaco, prepareLanguage } from '../files/monaco'
 
-export default function FileDiff({original,modified,path,previousPath,mode,wrap}:{
-  original:string;modified:string;path:string;previousPath?:string;mode:DiffMode;wrap:boolean
+export default function FileDiff({original,modified,path,previousPath,mode,wrap,tab}:{
+  original:string;modified:string;path:string;previousPath?:string;mode:DiffMode;wrap:boolean;tab:string
 }) {
   const host=useRef<HTMLDivElement>(null)
   const editor=useRef<monaco.editor.IStandaloneDiffEditor>(undefined)
@@ -30,16 +31,21 @@ export default function FileDiff({original,modified,path,previousPath,mode,wrap}
       })
       instance.setModel({original:before,modified:after})
       editor.current=instance
+      const saved=readTabView<monaco.editor.IDiffEditorViewState>(tab,'diff-editor')
+      if(saved) {
+        const subscription=instance.onDidUpdateDiff(()=>{subscription.dispose();instance.restoreViewState(saved)})
+      }
     })
     return ()=>{
       disposed=true
       const instance=editor.current, models=instance?.getModel()
       editor.current=undefined
+      if(instance)writeTabView(tab,'diff-editor',instance.saveViewState())
       instance?.dispose()
       models?.original.dispose()
       models?.modified.dispose()
     }
-  },[original,modified,path,previousPath])
+  },[original,modified,path,previousPath,tab])
   useEffect(()=>{editor.current?.updateOptions({renderSideBySide:mode==='split',wordWrap:wrap?'on':'off',diffWordWrap:wrap?'on':'off'})},[mode,wrap])
   return <div className="file-diff-editor" ref={host}/>
 }

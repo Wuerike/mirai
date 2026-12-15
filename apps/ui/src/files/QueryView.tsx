@@ -1,3 +1,4 @@
+import { readTabView, useTabScroll, writeTabView } from '../tabs/tabViewState'
 import { shortcut } from '../settings/keyboard'
 import {locale} from '../settings/locale'
 import { t } from '../settings/text'
@@ -23,9 +24,11 @@ function cellText(value:unknown) {
 }
 
 /** The rows of a query in a grid that draws only the rows on screen. */
-function Grid({result}:{result:Result}) {
+function Grid({result,tab}:{result:Result;tab:string}) {
   const scroller=useRef<HTMLDivElement>(null)
-  const rows=useVirtualizer({count:result.rows.length,getScrollElement:()=>scroller.current,estimateSize:()=>ROW_HEIGHT,overscan:20})
+  const rows=useVirtualizer({count:result.rows.length,getScrollElement:()=>scroller.current,estimateSize:()=>ROW_HEIGHT,overscan:20,
+    initialOffset:()=>readTabView<{top:number}>(tab,'query-rows')?.top ?? 0})
+  useTabScroll(scroller,tab,'query-rows')
   const widths=useMemo(()=>result.columns.map((column,index)=>{
     let longest=Math.max(column.name.length,column.type.length*0.85)
     for(const row of result.rows.slice(0,200)) longest=Math.max(longest,(cellText(row[index]) ?? 'NULL').length)
@@ -64,7 +67,10 @@ export function QueryView({file,dirty}:{file:FileTab;dirty:boolean}) {
   const [schema,setSchema]=useState<Column[]>()
   const [error,setError]=useState('')
   const [running,setRunning]=useState(false)
-  const [tab,setTab]=useState<'rows'|'schema'>('rows')
+  const [tab,setTab]=useState(()=>readTabView<'rows'|'schema'>(key,'query-tab') ?? 'rows')
+  const schemaScroll=useRef<HTMLDivElement>(null)
+  useTabScroll(schemaScroll,key,'query-schema',tab==='schema' && !!schema)
+  function show(view:'rows'|'schema'){setTab(view);writeTabView(key,'query-tab',view)}
   const latest=useRef(sql)
   latest.current=sql
   const run=useCallback(async()=>{
@@ -83,14 +89,14 @@ export function QueryView({file,dirty}:{file:FileTab;dirty:boolean}) {
   const count=result ? result.rows.length.toLocaleString(locale()) : ''
   return <div className="data-view">
     <div className="data-query">
-      <Suspense><CodeEditor path="consulta.sql" value={sql} compact onSubmit={()=>void runLatest.current()}
+      <Suspense><CodeEditor tab={key} view="query-editor" path="consulta.sql" value={sql} compact onSubmit={()=>void runLatest.current()}
         onChange={text=>{setSql(text);queries.set(key,text)}}/></Suspense>
     </div>
     <div className="data-bar">
       <button type="button" className="primary" disabled={running} onClick={()=>void run()} title={t('runQueryAction')+" ("+shortcut("sql.submit","Mod+Enter")+")"}>{running ? t('queryRunning') : t('runQueryAction')}</button>
       <fieldset className="segmented"><legend className="sr-only">{t('show')}</legend>
-        <button type="button" aria-pressed={tab==='rows'} onClick={()=>setTab('rows')}>{t('result')}</button>
-        <button type="button" aria-pressed={tab==='schema'} onClick={()=>setTab('schema')} disabled={!schema}>{t('schema')}</button>
+        <button type="button" aria-pressed={tab==='rows'} onClick={()=>show('rows')}>{t('result')}</button>
+        <button type="button" aria-pressed={tab==='schema'} onClick={()=>show('schema')} disabled={!schema}>{t('schema')}</button>
       </fieldset>
       <span className="data-note" role="status">
         {result && !error && `${count}${result.more ? '+' : ''} ${result.rows.length===1 ? t('rowNoun') : t('rowsNoun')} · ${result.elapsed} ms${result.more ? t('queryResultLimitPrefix') : ''}`}
@@ -98,9 +104,9 @@ export function QueryView({file,dirty}:{file:FileTab;dirty:boolean}) {
       {dirty && <span className="data-note data-warn" title={t('saveBeforeQueryHint')}>{t('queryUsesSavedFile')}</span>}
     </div>
     {error && <pre className="data-error" role="alert">{error}</pre>}
-    {tab==='schema' && schema ? <div className="data-grid"><table className="data-schema">
+    {tab==='schema' && schema ? <div className="data-grid" ref={schemaScroll}><table className="data-schema">
       <thead><tr><th>{t('column')}</th><th>{t('type')}</th></tr></thead>
       <tbody>{schema.map(column=><tr key={column.name}><td>{column.name}</td><td>{column.type}</td></tr>)}</tbody>
-    </table></div> : result && <Grid result={result}/>}
+    </table></div> : result && <Grid result={result} tab={key}/>}
   </div>
 }

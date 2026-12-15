@@ -101,6 +101,7 @@ export function FileView({file,editorRef,saveRef}:{file:OpenFile;editorRef:Ref<E
     section?.addEventListener('keydown',keys)
     return ()=>section?.removeEventListener('keydown',keys)
   },[draftEditor])
+  const tab=tabKey(file)
   const parts=file.path.split('/')
   return <section className="file-view" ref={view}>
     <div className="file-bar">
@@ -120,10 +121,10 @@ export function FileView({file,editorRef,saveRef}:{file:OpenFile;editorRef:Ref<E
           <Icon name="folderOpen"/>{t('revealInFileManager')}
         </button>
       </div> : <>
-        {content!==undefined && mode==='code' && <Suspense><CodeEditor path={file.path} value={content} onChange={edit} onCursor={setCursor} handle={editorRef}/></Suspense>}
-        {content!==undefined && mode==='rich' && <Suspense><MarkdownEditor value={content} onChange={edit} target={file.target} path={file.path}/></Suspense>}
-        {content!==undefined && mode==='preview' && <HtmlPreview code={content}/>}
-        {mode==='image' && <ImageView target={file.target} path={file.path} onInfo={setImageInfo}/>}
+        {content!==undefined && mode==='code' && <Suspense><CodeEditor tab={tab} path={file.path} value={content} onChange={edit} onCursor={setCursor} handle={editorRef}/></Suspense>}
+        {content!==undefined && mode==='rich' && <Suspense><MarkdownEditor tab={tab} value={content} onChange={edit} target={file.target} path={file.path}/></Suspense>}
+        {content!==undefined && mode==='preview' && <HtmlPreview tab={tab} code={content}/>}
+        {mode==='image' && <ImageView tab={tab} target={file.target} path={file.path} onInfo={setImageInfo}/>}
         {mode==='query' && <QueryView file={file} dirty={unsaved.has(unsavedKey(file))}/>}
       </>}
       {error && <p className="file-error" role="alert">{error}</p>}

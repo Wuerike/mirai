@@ -1,3 +1,4 @@
+import { readTabView, writeTabView } from '../tabs/tabViewState'
 import { useWordWrap } from '../diff/Mode'
 import { t } from '../settings/text'
 import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
@@ -14,12 +15,14 @@ function fontsReady() {
 }
 
 /** Monaco on one file: line numbers, find, folding, multi-cursor and the grammar of the file's language. */
-export default function CodeEditor({path,value,onChange,onCursor,onSubmit,compact,handle}:{
+export default function CodeEditor({path,value,onChange,onCursor,onSubmit,compact,handle,tab,view="code"}:{
   path:string;value:string;onChange:(text:string)=>void;onCursor?:(cursor:Cursor)=>void
   /** Ctrl+Enter, such as running a query. */
   onSubmit?:()=>void
   /** A short field: no minimap, gutter or sticky scroll. */
   compact?:boolean
+  tab?:string
+  view?:string
   handle?:Ref<EditorHandle>
 }) {
   const {wrap,onKeyDownCapture}=useWordWrap()
@@ -57,6 +60,8 @@ export default function CodeEditor({path,value,onChange,onCursor,onSubmit,compac
       if(callbacks.current.onSubmit) instance.addAction({id:'mirai.submit',label:t('runQuery'),
         keybindings:[monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter],run:()=>callbacks.current.onSubmit?.()})
       editor.current=instance
+      const saved=tab && readTabView<monaco.editor.ICodeEditorViewState>(tab,view)
+      if(saved)instance.restoreViewState(saved)
       const report=()=>{
         const position=instance.getPosition(), options=model.getOptions()
         const selected=instance.getSelections()?.reduce((sum,s)=>sum+model.getValueLengthInRange(s),0) ?? 0
@@ -79,10 +84,11 @@ export default function CodeEditor({path,value,onChange,onCursor,onSubmit,compac
       disposed=true
       const instance=editor.current
       editor.current=undefined
+      if(tab && instance)writeTabView(tab,view,instance.saveViewState())
       instance?.getModel()?.dispose()
       instance?.dispose()
     }
-  },[path])
+  },[path,tab,view])
 
   useEffect(()=>{
     // Text that changed outside Monaco, such as the rendered Markdown view, replaces the model's while keeping undo.

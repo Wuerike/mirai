@@ -1,6 +1,7 @@
+import { readTabView, writeTabView } from '../tabs/tabViewState'
 import { useAppearance,colorOf } from '../settings/appearance'
 import { t } from '../settings/text'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Options } from 'react-markdown'
 
 type PluggableList = NonNullable<Options['remarkPlugins']>
@@ -39,9 +40,21 @@ export function Mermaid({ code, fallback }: { code: string; fallback: ReactNode 
 // SPEC_DEVIATION: design says `<iframe srcdoc>`; a srcdoc frame inherits Mirai's CSP (script-src 'self'), so its scripts never ran.
 // The frame loads `sandbox.html` (its own CSP: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:)
 // and receives the HTML by postMessage. Still `sandbox="allow-scripts"` without `allow-same-origin`.
-export function HtmlPreview({ code }: { code: string }) {
-  return <iframe className="html-preview" title={t('htmlPreview')} sandbox="allow-scripts" src="sandbox.html"
-    onLoad={e => e.currentTarget.contentWindow?.postMessage(code, '*')}/>
+export function HtmlPreview({ code, tab }: { code: string; tab?:string }) {
+  const frame=useRef<HTMLIFrameElement>(null)
+  useEffect(()=>{
+    if(!tab)return
+    const remember=(event:MessageEvent)=>{
+      if(event.source!==frame.current?.contentWindow || event.origin!=='null')return
+      const {position} = event.data ?? {}
+      if(Array.isArray(position) && position.length===2 && position.every(value=>typeof value==='number' && Number.isFinite(value)))
+        writeTabView(tab,'html',position)
+    }
+    window.addEventListener('message',remember)
+    return ()=>window.removeEventListener('message',remember)
+  },[tab])
+  return <iframe ref={frame} className="html-preview" title={t('htmlPreview')} sandbox="allow-scripts" src="sandbox.html"
+    onLoad={event=>event.currentTarget.contentWindow?.postMessage(tab ? {code,scroll:true,position:readTabView(tab,'html')} : code, '*')}/>
 }
 
 /** remark-math and rehype-katex, once a block with a "$" asked for them. */

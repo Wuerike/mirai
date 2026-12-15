@@ -2568,6 +2568,104 @@ async function waitFileText(page,text,where='') {
     where ? where+' '+fileText : fileText,text)
 }
 
+test('Abas de arquivo recuperam a rolagem no Markdown renderizado, raw e código',async t=>{
+  const lines=Array.from({length:200},(_,i)=>'Linha '+i+' do documento')
+  const {page}=await draftTestPage(t,{'longo.md':lines.join('\n\n'),'dados.ts':lines.map(line=>'// '+line).join('\n')})
+  const markdown='.md-scroll'
+  const editor='.file-view .monaco-scrollable-element.editor-scrollable'
+  function offset(selector){
+    const el=document.querySelector(selector)
+    if(!el)return undefined
+    if(!el.classList.contains('editor-scrollable'))return el.scrollTop
+    return parseFloat(el.querySelector('.scrollbar.vertical .slider')?.style.top ?? '')
+  }
+  async function setScroll(selector,top){
+    if(selector===editor){
+      await waitFor(page,selector=>document.querySelector(selector+' .scrollbar.vertical .slider'),selector)
+      const [x,y]=await page.eval(selector=>{
+        const rect=document.querySelector(selector).getBoundingClientRect()
+        return [rect.left+100,rect.top+100]
+      },selector)
+      await page.wheel(x,y,0,top)
+      await page.evaluate(`new Promise(resolve=>setTimeout(resolve,150))`)
+    }else{
+      await waitFor(page,selector=>document.querySelector(selector)?.scrollHeight>1200,selector)
+      await page.eval((selector,top)=>document.querySelector(selector).scrollTop=top,selector,top)
+    }
+    const saved=await page.eval(offset,selector)
+    assert.ok(saved>0,`Rolagem em ${selector}: ${saved}`)
+    return saved
+  }
+  async function restore(name,selector,saved){
+    await clickTabLabel(page,'Sessão 1')
+    await clickTabLabel(page,name)
+    await t.waitFor(async()=>assert.equal(await page.eval(offset,selector),saved))
+  }
+  await clickDraftEntry(page,'longo.md')
+  const richOffset=await setScroll(markdown,860)
+  await restore('longo.md',markdown,richOffset)
+  await clickCenter(page,'.file-views button[aria-pressed=false]')
+  await waitFor(page,selector=>document.querySelector(selector),editor)
+  const rawOffset=await setScroll(editor,570)
+  await restore('longo.md',editor,rawOffset)
+  await clickCenter(page,'.file-views button[aria-pressed=false]')
+  await waitFor(page,(selector,offset)=>document.querySelector(selector)?.scrollTop===offset,markdown,richOffset)
+  await clickDraftEntry(page,'dados.ts')
+  const codeOffset=await setScroll(editor,920)
+  await restore('dados.ts',editor,codeOffset)
+  await page.chord('Mod+W')
+  await waitFor(page,()=>![...document.querySelectorAll('.workspace-tab [role=tab]')].some(tab=>tab.textContent==='dados.ts'))
+  await page.chord('Mod+Shift+T')
+  await waitPaneSelections(page,'dados.ts')
+  await t.waitFor(async()=>assert.equal(await page.eval(offset,editor),0))
+})
+
+test('Imagem, consulta e prévia HTML recuperam a posição da aba aberta',async t=>{
+  const {page}=await draftTestPage(t,{
+    'imagem.svg':'<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="2200"><rect width="2000" height="2200" fill="#468"/></svg>',
+    'tabela.csv':'id,nome\n'+Array.from({length:300},(_,i)=>i+',linha '+i).join('\n'),
+    'pagina.html':`<body style="height:3000px"><p>Conteúdo longo</p>
+      <script>addEventListener('message', event => {
+        if (event.source === parent && event.data?.testScroll) scrollTo(0,event.data.testScroll)
+      })</script></body>`,
+  })
+  async function switchBack(name) {
+    await clickTabLabel(page,'Sessão 1')
+    await clickTabLabel(page,name)
+  }
+  await clickDraftEntry(page,'imagem.svg')
+  await waitFor(page,()=>document.querySelector('.image-frame img')?.naturalHeight===2200)
+  await clickCenter(page,'.image-frame')
+  await waitFor(page,()=>document.querySelector('.image-view[data-actual]')?.scrollHeight>1800)
+  await page.eval(()=>document.querySelector('.image-view').scrollTo(130,400))
+  await waitFor(page,()=>document.querySelector('.image-view')?.scrollTop===400)
+  await switchBack('imagem.svg')
+  await waitFor(page,()=>document.querySelector('.image-view[data-actual]')?.scrollTop===400 &&
+    document.querySelector('.image-view').scrollLeft===130)
+  await clickDraftEntry(page,'tabela.csv')
+  await waitFor(page,()=>document.querySelector('.data-grid')?.scrollHeight>1800)
+  await page.eval(()=>document.querySelector('.data-grid').scrollTop=600)
+  await switchBack('tabela.csv')
+  await waitFor(page,()=>document.querySelector('.data-grid')?.scrollTop===600)
+  await page.eval(()=>{
+    addEventListener('message',event=>{
+      if(event.source===document.querySelector('.html-preview')?.contentWindow && event.data?.position)
+        window.htmlPreviewScroll=event.data.position[1]
+    })
+  })
+  await clickDraftEntry(page,'pagina.html')
+  await clickCenter(page,'.file-views button[aria-pressed=false]')
+  await waitFor(page,()=>window.htmlPreviewScroll===0)
+  await page.eval(()=>document.querySelector('.file-view .html-preview').contentWindow.postMessage({testScroll:600},'*'))
+  await waitFor(page,()=>window.htmlPreviewScroll===600)
+  await page.eval(()=>{window.htmlPreviewScroll=undefined})
+  await page.chord('Ctrl+Tab')
+  await waitPaneSelections(page,'Sessão 1')
+  await page.chord('Ctrl+Shift+Tab')
+  await waitPaneSelections(page,'pagina.html')
+  await waitFor(page,()=>window.htmlPreviewScroll===600)
+})
+
 test('PACK-044 Substituição externa atualiza aba sem trocar modo',async t=>{
   const name='guia.md'
   const {page,root}=await draftTestPage(t,{[name]:'# Guia original\n\nPrimeiro parágrafo.'})

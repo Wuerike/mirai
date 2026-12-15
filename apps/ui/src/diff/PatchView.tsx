@@ -1,6 +1,7 @@
+import { restoreTabScroll, saveTabScroll } from '../tabs/tabViewState'
 import {useLocale} from '../settings/locale'
 import { t } from '../settings/text'
-import { useMemo, useRef,type CSSProperties } from 'react'
+import { useLayoutEffect, useMemo, useRef,type CSSProperties } from 'react'
 import { projectPatch, type DiffCell, type DiffMode, type PatchBlock, type PatchRow } from '../chat/diff'
 
 function Line({cell,mode}:{cell:DiffCell|null;mode:DiffMode}) {
@@ -48,16 +49,22 @@ function compactHeaders(rows:PatchRow[], checkout?:'file'|'project') {
 }
 
 /** Both panes share row boundaries and vertical position. Each can scroll to the end of its longest line. */
-export function PatchView({blocks,mode,wrap,checkout}:{blocks:PatchBlock[];mode:DiffMode;wrap:boolean;checkout?:'file'|'project'}) {
+export function PatchView({blocks,mode,wrap,checkout,tab,view="patch"}:{blocks:PatchBlock[];mode:DiffMode;wrap:boolean;checkout?:'file'|'project';tab?:string;view?:string}) {
   const language=useLocale()
   // biome-ignore lint/correctness/useExhaustiveDependencies: gaps are described in the selected language.
   const rows=useMemo(()=>compactHeaders(projectPatch(blocks,mode),checkout),[blocks,mode,language,checkout])
   const panes=useRef<(HTMLDivElement|null)[]>([])
+  useLayoutEffect(()=>{
+    if(!tab)return
+    const mounted=panes.current.slice()
+    mounted.forEach((el,column)=>{if(el)restoreTabScroll(el,tab,`${view}-${mode}-${column}`)})
+    return ()=>mounted.forEach((el,column)=>{if(el)saveTabScroll(el,tab,`${view}-${mode}-${column}`)})
+  },[tab,view,mode])
   // biome-ignore lint/a11y/noNoninteractiveTabindex: this scroll region accepts keyboard scrolling and the configurable wrap command.
   return <section className={`patch-layout ${mode}${wrap?' wrapped':''}`} tabIndex={0} aria-label={t('diffLines')}
     style={{'--patch-tracks':rows.length+1} as CSSProperties}>
     {(mode==='split'?['Original',t('modified')]:[t('unifiedPatch')]).map((label,column)=>
-      <section className="patch-column" aria-label={label} key={label}>
+      <section className="patch-column" aria-label={label} key={mode==='split' && column===0 ? 'original' : 'modified'}>
         {mode==='split' && <div className="patch-label">{label}</div>}
         <div className="patch-pane" ref={el=>{panes.current[column]=el}}
           onScroll={event=>{

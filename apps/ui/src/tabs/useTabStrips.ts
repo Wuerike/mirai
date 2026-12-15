@@ -2,6 +2,7 @@ import { useCallback,useRef,useState } from 'react'
 import { ApplicationError,command,hasTabAxis,layoutFor,moveTab,removeTab,splitTab,tabKey,withTabLayout,
   type Target,type TabAxis,type TabSide,type TabAnchor,type TabGroupId,type TabStrip,type WorkspaceTab } from '@mirai/contracts'
 import { type ClosedTab,reopenLast,updateHistory } from './closedTabs'
+import { forgetTabViews } from './tabViewState'
 import { errorText } from '../ui/useAction'
 
 export function stripKey(target:Target) {
@@ -75,6 +76,8 @@ export function useTabStrips() {
           const changed=apply(state,edit)
           if(changed!==state)next=await save(changed)
         }
+        const openKeys=new Set(next.tabs.map(tabKey))
+        for(const tab of state.tabs)if(!openKeys.has(tabKey(tab)))forgetTabViews(tabKey(tab))
         const removed=next!==state && edit && 'close' in edit && edit.remember ? edit.close : undefined
         const remaining=updateHistory(history,state,next,removed)
         if(remaining.length)closed.current.set(key,remaining)

@@ -1,5 +1,6 @@
+import { readTabView, useTabScroll, writeTabView } from '../tabs/tabViewState'
 import { t } from '../settings/text'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { command, type Target } from '@mirai/contracts'
 import { errorText } from '../ui/useAction'
 import { imageType } from './views'
@@ -25,17 +26,20 @@ export function relativePath(document:string,src:string) {
 /** A blob URL for an image of the activity, revoked when the caller lets go of it. */
 export function useImageUrl(target:Target,path:string|undefined) {
   const [state,setState]=useState<{url?:string;size?:number;error?:string}>({})
+  const read=useEffectEvent((path:string)=>readImage(target,path))
+  const {environmentId,workspaceId,projectId,worktreeId}=target
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only file area IDs and the path identify an image.
   useEffect(()=>{
     if(!path) return
     let active=true, url=''
     setState({})
-    void readImage(target,path).then(result=>{
+    void read(path).then(result=>{
       url=result.url
       if(active) setState(result)
       else URL.revokeObjectURL(url)
     }).catch(error=>{if(active) setState({error:errorText(error)})})
     return ()=>{active=false;if(url) URL.revokeObjectURL(url)}
-  },[target,path])
+  },[environmentId,workspaceId,projectId,worktreeId,path])
   return state
 }
 
@@ -44,13 +48,19 @@ function bytes(size:number) {
 }
 
 /** An image file, fitted to the view; a click shows it at its real size. */
-export function ImageView({target,path,onInfo}:{target:Target;path:string;onInfo:(info:string)=>void}) {
+export function ImageView({target,path,onInfo,tab}:{tab:string;target:Target;path:string;onInfo:(info:string)=>void}) {
   const {url,size,error}=useImageUrl(target,path)
-  const [actual,setActual]=useState(false)
+  const [actual,setActual]=useState(()=>readTabView<boolean>(tab,'image-actual') ?? false)
+  const scroller=useRef<HTMLDivElement>(null)
+  const [loaded,setLoaded]=useState<string>()
+  useTabScroll(scroller,tab,'image',actual && !!url && loaded===url)
   if(error) return <p className="file-error" role="alert">{error}</p>
-  return <div className="image-view" data-actual={actual || undefined}>
-    {url && <button type="button" className="image-frame" title={actual ? t('fitToWindow') : t('actualSize')} onClick={()=>setActual(!actual)}>
+  return <div className="image-view" ref={scroller} data-actual={actual || undefined}>
+    {url && <button type="button" className="image-frame" title={actual ? t('fitToWindow') : t('actualSize')} onClick={()=>{
+      setActual(!actual);writeTabView(tab,'image-actual',!actual)
+    }}>
       <img src={url} alt={path.split('/').at(-1)} onLoad={event=>{
+        setLoaded(url)
         const image=event.currentTarget
         onInfo(`${image.naturalWidth} × ${image.naturalHeight}${size ? ` · ${bytes(size)}` : ''}`)
       }}/>
