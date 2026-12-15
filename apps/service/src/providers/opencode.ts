@@ -8,9 +8,8 @@ import {LineRpc,type AgentLaunch} from './rpc'
 import {sessionMcp} from './mcp'
 import {globalSessionTools,isGlobalSessionTool} from '../sessions/permissions'
 
-import {probeAgentProgram,resolveAgentProgram,startAgentProgram} from './program'
+import {resolveAgentProgram,startAgentProgram} from './program'
 
-export const openCodeVersion='1.19.6'
 export function openCodeProgram(cwd=homedir()){
   return resolveAgentProgram('opencode',cwd)
 }
@@ -20,8 +19,6 @@ export async function launchOpenCode(cwd:string){
   const config=JSON.stringify({autoupdate:false,permission:{'*':'ask','mirai_mirai_*':'allow',...denyCommunication}})
   const env={...program.env,OPENCODE_CONFIG_CONTENT:config,OPENCODE_DISABLE_AUTOUPDATE:'true',
     WSLENV:[program.env.WSLENV,'OPENCODE_CONFIG_CONTENT','OPENCODE_DISABLE_AUTOUPDATE'].filter(Boolean).join(':')}
-  const version=await probeAgentProgram(program)
-  if(version!==openCodeVersion)throw appError('openCodeVersion', version,openCodeVersion)
   return {cwd:program.cwd,fromWindows:program.fromWindows,child:startAgentProgram(program,['acp'],env)}
 }
 
@@ -35,6 +32,8 @@ export class OpenCode implements ChatProvider {
   private instructions=''
   private past:Data[]=[]
   private model?:string
+  private modelOption?:string
+  private images=false
   private available:{value:string;displayName:string;description:string}[]=[]
   private callbacks=new Map<string,(r:{text:string;success:boolean})=>void>()
   constructor(private cwd:string,private emit:(event:ProviderEvent)=>void,private permissions:Permissions,
@@ -45,24 +44,47 @@ export class OpenCode implements ChatProvider {
       this.close();this.emit({kind:'disconnected',threadId:this.thread,text,issue})
     })
     this.rpc=rpc
-    const hello=await rpc.request('initialize',{protocolVersion:1,clientCapabilities:{},clientInfo:{name:'mirai',version:manifest.version}})
-    if(hello.protocolVersion!==1||!isRecord(hello.agentInfo)||hello.agentInfo.version!==openCodeVersion)throw appError('incompatibleOpencodeAcpVersion')
-    if(id && (!isRecord(hello.agentCapabilities)||!hello.agentCapabilities.loadSession))throw appError('opencodeDoesNotSupportResume')
-    this.mcp=await sessionMcp(tools,(name,args)=>new Promise(resolve=>{
-      if(!this.turn){resolve({success:false,text:'Não há turno OpenCode ativo'});return}
-      const callId=randomUUID()
-      this.callbacks.set(callId,resolve)
-      this.emit({kind:'tool',threadId:this.thread,turnId:this.turn,requestId:callId,callId,tool:name,args})
-    }),!!fromWindows)
-    this.thread=id??''
-    const session=await rpc.request(id?'session/load':'session/new',{cwd,mcpServers:[this.mcp.definition],...id?{sessionId:id}:{}})
-    if(!id&&typeof session.sessionId!=='string')throw appError('invalidOpencodeConversation')
-    this.thread=id??String(session.sessionId)
-    this.instructions=instructions
-    const models=isRecord(session.models)?session.models:{}
-    this.available=Array.isArray(models.availableModels)?models.availableModels.filter(isRecord).map(m=>({value:String(m.modelId),displayName:String(m.name),description:''})):[]
-    if(options.model)await this.setModel(options.model)
-    return this.thread
+    try {
+      const hello=await rpc.request('initialize',{protocolVersion:1,clientCapabilities:{},clientInfo:{name:'mirai',version:manifest.version}},10_000)
+      if(hello.protocolVersion!==1||!isRecord(hello.agentInfo)||String(hello.agentInfo.name).toLowerCase()!=='opencode')
+        throw appError('incompatibleOpencodeAcpVersion')
+      const capabilities=isRecord(hello.agentCapabilities)?hello.agentCapabilities:{}
+      if(capabilities.loadSession!==true)throw appError('opencodeDoesNotSupportResume')
+      this.images=isRecord(capabilities.promptCapabilities)&&capabilities.promptCapabilities.image===true
+      this.mcp=await sessionMcp(tools,(name,args)=>new Promise(resolve=>{
+        if(!this.turn){resolve({success:false,text:'Não há turno OpenCode ativo'});return}
+        const callId=randomUUID()
+        this.callbacks.set(callId,resolve)
+        this.emit({kind:'tool',threadId:this.thread,turnId:this.turn,requestId:callId,callId,tool:name,args})
+      }),!!fromWindows)
+      this.thread=id??''
+      const session=await rpc.request(id?'session/load':'session/new',{cwd,mcpServers:[this.mcp.definition],...id?{sessionId:id}:{}},30_000)
+      if(id ? session.sessionId!==undefined && session.sessionId!==id : typeof session.sessionId!=='string'||!session.sessionId)
+        throw appError('invalidOpencodeConversation')
+      this.thread=id??String(session.sessionId)
+      this.instructions=instructions
+      this.modelsFrom(session)
+      if(options.model)await this.setModel(options.model)
+      return this.thread
+    } catch(error) {
+      this.close()
+      throw error
+    }
+  }
+  private modelsFrom(data:Data){
+    const configs=Array.isArray(data.configOptions)?data.configOptions.filter(isRecord):[]
+    const option=configs.find(c=>c.category==='model'&&c.type==='select')
+    if(option&&typeof option.id==='string'&&Array.isArray(option.options)){
+      this.modelOption=option.id
+      this.model=typeof option.currentValue==='string'?option.currentValue:undefined
+      const choices=option.options.filter(isRecord).flatMap(c=>Array.isArray(c.options)?c.options.filter(isRecord):[c])
+      this.available=choices.flatMap(c=>typeof c.value==='string'&&typeof c.name==='string'?
+        [{value:c.value,displayName:c.name,description:typeof c.description==='string'?c.description:''}]:[])
+    }else if(isRecord(data.models)&&Array.isArray(data.models.availableModels)){
+      this.modelOption=undefined
+      this.available=data.models.availableModels.filter(isRecord).flatMap(m=>typeof m.modelId==='string'&&typeof m.name==='string'?
+        [{value:m.modelId,displayName:m.name,description:''}]:[])
+    }
   }
   private async receive(method:string,p:Data,id?:string|number):Promise<Data|void>{
     if(p.sessionId!==this.thread||!this.thread){if(id!==undefined)throw appError('incorrectOpencodeSession');return}
@@ -81,6 +103,7 @@ export class OpenCode implements ChatProvider {
     if(method==='session/update'&&isRecord(p.update)){
       if(this.turn)this.acknowledge?.resolve()
       const u=p.update
+      if(u.sessionUpdate==='config_option_update')this.modelsFrom(u)
       if(u.sessionUpdate==='agent_message_chunk'&&this.turn&&isRecord(u.content)&&u.content.type==='text'){
         this.text+=String(u.content.text)
         this.emitText(true)
@@ -95,6 +118,7 @@ export class OpenCode implements ChatProvider {
   get running(){return !!this.turn}
   async send(threadId:string,content:Content){
     if(!this.rpc||threadId!==this.thread||this.turn)throw appError('opencodeSessionUnavailableOrBusy')
+    if(content.images?.length&&!this.images)throw appError('opencodeImagesUnavailable')
     const turnId=randomUUID(),at=Date.now()
     this.turn=turnId
     const message=providerMessageText(content)
@@ -125,9 +149,17 @@ export class OpenCode implements ChatProvider {
   async history(thread:string){if(thread!==this.thread)throw appError('incorrectOpencodeSession');return this.past}
   toolResult(id:string|number,text:string,success:boolean){this.callbacks.get(String(id))?.({text,success});this.callbacks.delete(String(id))}
   setAccess(mode:AccessMode,mediated:boolean,note:string){Object.assign(this.permissions,{mode,mediated});this.instructions=note}
-  async setModel(model?:string){if(model&&model!==this.model){await this.rpc?.request('session/set_model',{sessionId:this.thread,modelId:model});this.model=model}}
+  async setModel(model?:string){
+    if(!model||model===this.model||!this.rpc)return
+    const sessionId=this.thread
+    const result=this.modelOption
+      ? await this.rpc.request('session/set_config_option',{sessionId,configId:this.modelOption,value:model},10_000)
+      : await this.rpc.request('session/set_model',{sessionId,modelId:model},10_000)
+    this.model=model
+    this.modelsFrom(result)
+  }
   async models(){return this.available}
   async commands(){return []}
   async rewindFiles(){return {canRewind:false,error:'OpenCode não oferece restauração de arquivos nesta sessão'}}
-  close(){this.acknowledge?.reject(appError('opencodeDisconnected'));this.turn='';for(const id of this.callbacks.keys())this.toolResult(id,'Sessão encerrada',false);this.mcp?.close();this.mcp=undefined;this.rpc?.close()}
+  close(){this.acknowledge?.reject(appError('opencodeDisconnected'));this.turn='';for(const id of this.callbacks.keys())this.toolResult(id,'Sessão encerrada',false);this.mcp?.close();this.mcp=undefined;this.rpc?.close();this.rpc=undefined}
 }

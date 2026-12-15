@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import {spawn} from 'node:child_process'
 import {rm} from 'node:fs/promises'
 import {copyFileSync,mkdirSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs'
-import {delimiter,join} from 'node:path'
+import {delimiter,join,resolve} from 'node:path'
 import {tmpdir} from 'node:os'
 import {command,type AccessMode,type Event,type Target} from '@mirai/contracts'
 import {Store} from '../src/storage/database'
 import {chatsFor,dispatch} from '../src/commands'
 import {probeAgentProgram,resolveAgentProgram,startAgentProgram} from '../src/providers/program'
+import {OpenCode} from '../src/providers/opencode'
+import type {AgentLaunch} from '../src/providers/rpc'
+import type {ProviderEvent} from '../src/providers/provider'
 import {controlledAgents} from './fixtures/agents'
 
 async function exercise(mode:'author'|'csv'|'diff'){
@@ -264,4 +268,48 @@ test('PACK resolução de clientes respeita o perfil e não troca um caminho exp
   assert.equal((await resolveAgentProgram('claude',working,env)).binary,homeBinary)
   await assert.rejects(resolveAgentProgram('claude',working,{...env,MIRAI_CLAUDE_PATH:join(root,'missing')}), /Claude Code/)
   await assert.rejects(resolveAgentProgram('copilot',working,env), /Copilot/)
+})
+
+function openCodeFixture(version:string, behavior:string, emit:(event:ProviderEvent)=>void=()=>{}) {
+  let child:ReturnType<AgentLaunch>['child']
+  const provider=new OpenCode(tmpdir(),emit,{
+    mode:'read-only',mediated:true,policy:()=>({'read-only':[],'workspace-write':[]}),ask:async()=>({decision:'deny'}),
+  },cwd=>{
+    child=spawn(process.execPath,[resolve('apps/service/test/fixtures/agent-cli.mjs'),'opencode',version,behavior],{cwd,stdio:'pipe'})
+    return {cwd,child}
+  })
+  return {provider,get child(){return child}}
+}
+
+test('PACK OpenCode negocia ACP e reabre o mesmo ID em versões compatíveis', async t => {
+  for(const version of ['1.19.6','2.2.0']){
+    const first=openCodeFixture(version,'config')
+    t.after(()=>first.provider.close())
+    const thread=await first.provider.open()
+    first.provider.close()
+    const entries:ProviderEvent[]=[]
+    const resumed=openCodeFixture(version,'config',event=>entries.push(event))
+    try {
+      assert.equal(await resumed.provider.open(thread,[],undefined,{model:'fixture/model'}),thread)
+      assert.deepEqual(await resumed.provider.models(),[{value:'fixture/model',displayName:'Fixture Model',description:'Modelo de teste'}])
+      assert.deepEqual((await resumed.provider.history(thread))[0]?.items,[{type:'userMessage',content:[{type:'text',text:'Conversa anterior '+thread}]}])
+      const turn=await resumed.provider.send(thread,{text:'Continuar a conversa'})
+      const done=await awaitRecord(()=>entries.find(event=>event.kind==='completed'))
+      assert.equal(done.threadId,thread)
+      assert.equal(done.turnId,turn)
+      assert.equal(done.status,'completed')
+    } finally { resumed.provider.close() }
+  }
+})
+
+test('PACK OpenCode rejeita protocolo, capacidade de retomada ou ID incompatíveis', async t => {
+  for(const [behavior,message] of [['protocol',/ACP/],['no-resume',/retomada/],['wrong-id',/conversa/i]] as const){
+    const fixture=openCodeFixture('2.2.0',behavior)
+    const {provider}=fixture
+    t.after(()=>provider.close())
+    await assert.rejects(provider.open('saved-thread'),message)
+    assert.equal(provider.running,false)
+    await assert.rejects(provider.send('saved-thread',{text:'não enviar'}),/sessão|ocupada/i)
+    assert.ok(fixture.child.killed,behavior)
+  }
 })

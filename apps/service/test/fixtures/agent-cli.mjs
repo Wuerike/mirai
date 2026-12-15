@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto'
 import {spawn} from 'node:child_process'
 import assert from 'node:assert/strict'
 import {answer,communication} from './agent-script.mjs'
-const name=process.argv[2],pending=new Map(),requests=new Map()
+const [name,agentVersion='1.19.6',behavior]=process.argv.slice(2),pending=new Map(),requests=new Map()
 let thread=randomUUID(), turnId, dynamicTools, config
 let server,seq=100
 const send=packet=>process.stdout.write(JSON.stringify(packet)+'\n')
@@ -57,13 +57,27 @@ async function requestNative() {
 async function handle({method,params,id,result,error}){
   if(!method && requests.has(id)){requests.get(id)({result,error});requests.delete(id);return}
   if(!method && pending.has(id)){if(!result.success)throw Error(result.contentItems[0].text);pending.get(id)(result.contentItems[0].text);pending.delete(id);return}
-  if(method==='initialize')reply(id,name==='codex'?{}:{protocolVersion:1,agentInfo:{version:'1.19.6'},agentCapabilities:{loadSession:true}})
+  if(method==='initialize')reply(id,name==='codex'?{}:{protocolVersion:behavior==='protocol'?2:1,agentInfo:{name:'OpenCode',version:agentVersion},agentCapabilities:{loadSession:behavior!=='no-resume',promptCapabilities:{image:true}}})
   if(method==='account/read')reply(id,{account:{type:'chatgpt'}})
   if(method==='thread/start'||method==='thread/resume'){
     config=params.config;dynamicTools=params.dynamicTools;server=config?.mcp_servers?.mirai
     thread=params.threadId??thread;reply(id,{thread:{id:thread}})
   }
-  if(method==='session/new'||method==='session/load'){server=params.mcpServers[0];thread=params.sessionId??thread;reply(id,{sessionId:thread})}
+  if(method==='session/new'||method==='session/load'){
+    server=params.mcpServers[0];thread=params.sessionId??thread
+    const options=behavior==='config'?{configOptions:[{id:'model',category:'model',type:'select',currentValue:'default',
+      options:[{value:'fixture/model',name:'Fixture Model',description:'Modelo de teste'}]}]}:{}
+    if(behavior==='config'&&method==='session/load')
+      notify('session/update',{sessionId:thread,update:{sessionUpdate:'user_message_chunk',content:{type:'text',text:'Conversa anterior '+thread}}})
+    reply(id,{...method==='session/new'?{sessionId:thread}:behavior==='wrong-id'?{sessionId:'different'}:{},...options})
+  }
+  if(method==='session/set_model'&&behavior==='config')send({id,error:{code:-32601,message:'Use session/set_config_option'}})
+  if(method==='session/set_config_option'){
+    assert.equal(params.sessionId,thread)
+    assert.equal(params.configId,'model')
+    assert.equal(params.value,'fixture/model')
+    reply(id,{})
+  }
   if(method==='thread/read')reply(id,{thread:{id:thread,turns:[]}})
   if(method==='turn/start'){
     turnId=randomUUID()
@@ -74,7 +88,7 @@ async function handle({method,params,id,result,error}){
     notify('turn/completed',{threadId:thread,turn:{id:turnId,status:'completed'}})
   }
   if(method==='session/prompt'){
-    const text=await communication(params.prompt.at(-1).text,scopedTool,rejectNative,requestNative)??await answer(params.prompt.at(-1).text,file)
+    const text=behavior==='config'?'Resposta à conversa '+thread:await communication(params.prompt.at(-1).text,scopedTool,rejectNative,requestNative)??await answer(params.prompt.at(-1).text,file)
     notify('session/update',{sessionId:thread,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text}}})
     reply(id,{stopReason:'end_turn'})
   }

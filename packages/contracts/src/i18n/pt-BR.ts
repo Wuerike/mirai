@@ -308,7 +308,7 @@ export const ptBRErrors = {
   manifestOutside: "Caminho fora da área de arquivos: {0}",
   manifestPath: "Caminho de manifesto inválido: {0}",
   missingEditReservation: "Somente leitura: falta a reserva de edição da atribuição para {0}",
-  openCodeVersion: "OpenCode {0} incompatível. Versão verificada: {1}",
+  opencodeImagesUnavailable: "Este cliente OpenCode não aceita anexos de imagem",
   projectInUseMany: "Projeto em uso por {0} atividades",
   projectInUseOne: "Projeto em uso por {0} atividade",
   providerUnavailable: "Provedor indisponível: {0}",

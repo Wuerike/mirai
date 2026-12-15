@@ -48,11 +48,15 @@ export class LineRpc {
     this.child.stdin.write(JSON.stringify({...this.jsonrpc?{jsonrpc:'2.0'}:{},...frame})+'\n')
   }
   notify(method:string,params?:Data){this.write({method,params})}
-  request(method:string,params:Data):Promise<Data>{
+  request(method:string,params:Data,timeout?:number):Promise<Data>{
     const id=++this.sequence
     return new Promise((resolve,reject)=>{
       this.write({method,params,id})
-      this.pending.set(id,{resolve,reject})
+      const timer=timeout===undefined?undefined:setTimeout(()=>{
+        this.pending.delete(id)
+        reject(appError('agentDisconnected',this.name))
+      },timeout)
+      this.pending.set(id,{resolve:result=>{clearTimeout(timer);resolve(result)},reject:error=>{clearTimeout(timer);reject(error)}})
     })
   }
   close(reason:Error=appError('connectionClosed')){

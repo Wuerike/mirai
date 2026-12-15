@@ -306,7 +306,7 @@ export const enErrors = {
   manifestOutside: "Path outside the file area: {0}",
   manifestPath: "Invalid manifest path: {0}",
   missingEditReservation: "Read-only: assignment edit reservation required for {0}",
-  openCodeVersion: "Incompatible OpenCode version {0}. Verified version: {1}",
+  opencodeImagesUnavailable: "This OpenCode client does not support image attachments",
   projectInUseMany: "Project used by {0} activities",
   projectInUseOne: "Project used by {0} activity",
   providerUnavailable: "Provider unavailable: {0}",
