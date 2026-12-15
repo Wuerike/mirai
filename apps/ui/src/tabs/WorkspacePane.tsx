@@ -1,8 +1,9 @@
 import { layoutFor, tabKey, type TabGroupId, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
-import { type CSSProperties, type ReactNode, useEffect, useMemo } from 'react'
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from 'react'
 import { loadUnsaved } from '../files/editorDrafts'
 import type { Session } from '../navigation'
 import { t } from '../settings/text'
+import { minPaneWidth, PaneDivider } from './PaneDivider'
 import { tabButtonId, tabPanelId, WorkspaceTabs } from './WorkspaceTabs'
 import type { TabEdit } from './useTabStrips'
 
@@ -13,6 +14,7 @@ type Props = {
 }
 
 export function WorkspacePane({activity,strip,sessions,edit,select,actions,content}:Props) {
+  const [preview,setPreview]=useState<number>()
   const {layout,panes}=useMemo(()=>{
     const layout=layoutFor(strip)
     const tabs=new Map(strip.tabs.map(tab=>[tabKey(tab),tab]))
@@ -24,14 +26,17 @@ export function WorkspacePane({activity,strip,sessions,edit,select,actions,conte
     return {layout,panes}
   },[strip])
   const split=layout.groups.length===2
+  const ratio=preview ?? layout.ratio
   // biome-ignore lint/correctness/useExhaustiveDependencies: the activity's ids name it; the object changes with every event.
   useEffect(()=>{void loadUnsaved(activity).catch(()=>{})},[activity.environmentId,activity.workspaceId])
+  useEffect(()=>{if(!split)setPreview(undefined)},[split])
   function focus(group:TabGroupId){
     if(layout.focus!==group)edit({focus:group})
   }
   return <div className="workspace-panes" data-split={split} style={{
-    '--pane-left':`${layout.ratio}fr`,'--pane-right':`${1-layout.ratio}fr`,
+    '--pane-left':`${ratio}fr`,'--pane-right':`${1-ratio}fr`,'--pane-minimum':`${minPaneWidth}px`,
   } as CSSProperties}>
+    {split && <PaneDivider ratio={ratio} preview={setPreview} resize={value=>edit({resize:value})}/>}
     {panes.map(({group,items,column,focused,selected},index)=>
       <WorkspaceTabs key={group.id} group={group} tabs={items} column={column} sessions={sessions}
         label={t(split ? (index===0 ? 'leftActivityTabs' : 'rightActivityTabs') : 'activityTabs')}

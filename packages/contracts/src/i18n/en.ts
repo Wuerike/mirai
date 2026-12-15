@@ -551,6 +551,7 @@ export const en = {
     sidebarWidth: "Sidebar width",
     resizeSidebarHint: "Drag to resize. Double-click to restore the default.",
     explorerWidth: "Explorer width",
+    tabPaneDivider: "Column widths",
     removedWorktreesPrefix: "Worktrees removed: ",
     worktreeCleanup: "Worktree cleanup",
     checkRemoval: "Check removal",

@@ -20,7 +20,7 @@ export const scopes={
   catalog:{get label(){return t('projectSearch')},selector:".project-picker input[type=search]",parent:"app"},
   branch:{get label(){return t('branchPicker')},selector:".branch-field input",parent:"app"},
   menu:{get label(){return t('openMenu')},selector:".menu:popover-open",parent:"app"},
-  resize:{get label(){return t('sidebarSeparator')},selector:".sidebar-resizer,.explorer-resizer",parent:"app"},
+  resize:{get label(){return t('sidebarSeparator')},selector:".sidebar-resizer,.explorer-resizer,.pane-divider",parent:"app"},
   dialog:{get label(){return t('dialog')},selector:"dialog[open]",parent:"app"},
   drawer:{get label(){return t('sideDrawer')},selector:"body:has(.drawer-backdrop)",parent:"app"},
   wrap:{get label(){return t('textEditorAndDiffs')},selector:".code-editor,.diff-view,.diff-card",parent:"app"},

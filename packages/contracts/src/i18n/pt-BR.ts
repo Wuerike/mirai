@@ -553,6 +553,7 @@ export const ptBR = {
     sidebarWidth: "Largura da barra lateral",
     resizeSidebarHint: "Arraste para ajustar; clique duas vezes para voltar ao padrão",
     explorerWidth: "Largura do explorador",
+    tabPaneDivider: "Largura das colunas",
     removedWorktreesPrefix: "Worktrees removidas: ",
     worktreeCleanup: "Limpeza de worktrees",
     checkRemoval: "Verificar remoção",

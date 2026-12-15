@@ -1107,6 +1107,66 @@ test('PACK-100 Cada painel mantém sua seleção',async t=>{
   assert.deepEqual(await paneSelections(page),['Sessão 1','Sessão 3'])
 })
 
+const paneWidths=page=>page.eval(()=>[...document.querySelectorAll('.workspace-pane-content')].map(pane=>pane.getBoundingClientRect().width))
+
+async function dragDivider(page,position){
+  await waitFor(page,()=>document.querySelector('.pane-divider:is(hr,[role=separator])[aria-orientation=vertical]'))
+  const points=await page.eval(position=>{
+    const divider=document.querySelector('.pane-divider').getBoundingClientRect()
+    const area=document.querySelector('.workspace-panes').getBoundingClientRect()
+    const y=divider.top+divider.height/2
+    return [{x:divider.left+divider.width/2,y},{x:area.left+area.width*position,y}]
+  },position)
+  await page.drag(...points)
+}
+
+test('PACK-089 Divisor mantém as duas seleções',async t=>{
+  const page=await activityWithSessions(t,3)
+  await resizeView(page,1440,900)
+  await splitFromMenu(page)
+  await waitPaneSelections(page,'Sessão 2','Sessão 3')
+  const before=await paneWidths(page)
+  await dragDivider(page,.62)
+  const after=await paneWidths(page)
+  assert.ok(after[0]>before[0]+30 && after[1]<before[1]-30,JSON.stringify({before,after}))
+  assert.deepEqual(await paneSelections(page),['Sessão 2','Sessão 3'])
+  await t.waitFor(async()=>{
+    const {layout}=await readTabs(page)
+    assert.ok(Math.abs(layout.ratio-.62)<.01,JSON.stringify(layout))
+  },{timeout:8000})
+  await page.restart()
+  await resizeView(page,1440,900)
+  await waitPaneSelections(page,'Sessão 2','Sessão 3')
+  const restored=await paneWidths(page)
+  assert.equal(restored.length,2)
+  assert.ok(restored.every((width,i)=>Math.abs(width-after[i])<=1),JSON.stringify({after,restored}))
+})
+
+test('PACK Divisor respeita os dois limites na janela mínima',async t=>{
+  const page=await activityWithSessions(t,2)
+  await resizeView(page,700,480)
+  await splitFromMenu(page)
+  await waitPaneSelections(page,'Sessão 1','Sessão 2')
+  for(const [position,narrow] of [[.02,0],[.98,1]]){
+    await dragDivider(page,position)
+    const dimensions=await page.eval(()=>{
+      const area=document.querySelector('.workspace-panes').getBoundingClientRect()
+      const panes=[...document.querySelectorAll('.workspace-pane-content')].map(pane=>{
+        const {left,right,top,bottom,width}=pane.getBoundingClientRect()
+        return {left,right,top,bottom,width}
+      })
+      return {panes,viewport:[innerWidth,innerHeight],documentWidth:document.documentElement.scrollWidth,left:area.left,right:area.right}
+    })
+    assert.deepEqual(dimensions.viewport,[700,480])
+    assert.equal(dimensions.documentWidth,700)
+    assert.equal(dimensions.panes.length,2)
+    assert.ok(Math.abs(dimensions.panes[narrow].width-180)<=1,JSON.stringify(dimensions))
+    assert.ok(dimensions.panes[1-narrow].width>400,JSON.stringify(dimensions))
+    assert.ok(dimensions.panes.every(pane=>pane.left>=dimensions.left && pane.right<=dimensions.right && pane.top>=0 && pane.bottom<=480),JSON.stringify(dimensions))
+    assert.deepEqual(await paneSelections(page),['Sessão 1','Sessão 2'])
+  }
+})
+
 async function packWheelHistory(page, distance) {
   const { x,y } = await page.eval(() => {
     const box = document.querySelector('.history-scroll').getBoundingClientRect()

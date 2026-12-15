@@ -116,8 +116,16 @@ main { grid-area: main; min-width: 0; min-height: 0; overflow: auto; display: fl
 /* Tab bar: the selected tab takes the content's background and covers the bar's bottom line. */
 .workspace-panes { flex: 1 1 0; min-width: 0; min-height: 0; display: grid; grid-template: var(--bar-h) minmax(0,1fr) / minmax(0,1fr); }
 .workspace-panes[data-split=true] {
-  grid-template-columns: minmax(0,var(--pane-left)) 1px minmax(0,var(--pane-right));
-  background: var(--line);
+  --pane-divider-size: 7px;
+  --pane-min: min(var(--pane-minimum), calc((100% - var(--pane-divider-size)) / 2));
+  grid-template-columns: minmax(var(--pane-min),var(--pane-left)) var(--pane-divider-size) minmax(var(--pane-min),var(--pane-right));
+}
+.pane-divider {
+  grid-area: 1 / 2 / 3; width: 100%; margin: 0; border: 0; cursor: col-resize; touch-action: none;
+  background: linear-gradient(to right, var(--side) 3px, var(--line) 3px 4px, var(--side) 4px);
+}
+.pane-divider:is(:hover,:active,:focus-visible) {
+  outline: none; background: linear-gradient(to right, var(--side) 2px, var(--accent) 2px 5px, var(--side) 5px);
 }
 .workspace-pane-content { grid-row: 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: auto; background: var(--canvas); }
 .workspace-tabs { --tab-shoulder: 8px; grid-row: 1; flex: none; display: flex; align-items: stretch; gap: 2px; height: var(--bar-h); min-width: 0; padding: 0 4px; background: var(--side); box-shadow: inset 0 -1px 0 var(--line); }

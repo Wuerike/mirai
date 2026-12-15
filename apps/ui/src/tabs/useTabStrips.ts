@@ -7,11 +7,14 @@ export function stripKey(target:Target) {
   return JSON.stringify([target.environmentId,target.workspaceId])
 }
 export type TabEdit = {open:WorkspaceTab;group?:TabGroupId} | {select:string} | {close:string} | {focus:TabGroupId}
-  | {replace:{from:string;tab:WorkspaceTab}[]} | {split:string;side:'left'|'right'}
+  | {replace:{from:string;tab:WorkspaceTab}[]} | {split:string;side:'left'|'right'} | {resize:number}
 function apply(state:TabStrip,edit:TabEdit):TabStrip {
   if('close' in edit) return removeTab(state,edit.close)
   if('split' in edit) return splitTab(state,edit.split,edit.side)
   const layout=layoutFor(state)
+  if('resize' in edit) return layout.groups.length===2 && edit.resize!==layout.ratio
+    ? {...state,layout:{...layout,ratio:edit.resize}}
+    : state
   if('focus' in edit) return edit.focus!==layout.focus && layout.groups.some(group=>group.id===edit.focus)
     ? withTabLayout(state,{...layout,focus:edit.focus})
     : state
