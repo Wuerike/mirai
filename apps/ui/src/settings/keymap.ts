@@ -31,15 +31,20 @@ export const scopes={
   terminal:{get label(){return t('interactiveTerminal')},selector:".xterm",parent:""},
 } as const
 export type Scope=keyof typeof scopes
-export type TabNavigation='next'|'previous'|'last'|number
+export type Sidebar='navigation'|'explorer'
+export type TabNavigation='next'|'previous'|'last'|'reopen'|number
 export interface Binding {
   id:string;scope:Scope;label:string;defaultKey:string;when?:string;command?:string;native?:boolean;readonly?:boolean
+  sidebar?:Sidebar
   tabNavigation?:TabNavigation
 }
 export function appBindings():Binding[]{
   return [
     {id:"wrap.toggle",scope:"wrap",label:t('toggleWordWrap'),defaultKey:"Alt+Z"},
+    {id:"app.toggleNavigation",scope:"app",label:t('toggleLeftSidebar'),defaultKey:platformKey("Mod+B"),sidebar:"navigation"},
+    {id:"app.toggleExplorer",scope:"app",label:t('toggleRightSidebar'),defaultKey:platformKey("Mod+Alt+B"),sidebar:"explorer"},
     {id:"app.close",scope:"app",label:t('closeTab'),defaultKey:platformKey("Mod+W")},
+    {id:"app.reopen",scope:"app",label:t('reopenClosedTab'),defaultKey:platformKey("Mod+Shift+T"),tabNavigation:"reopen"},
     {id:"app.tabNext",scope:"app",label:t('nextTab'),defaultKey:"Ctrl+Tab",tabNavigation:"next"},
     {id:"app.tabPrevious",scope:"app",label:t('previousTab'),defaultKey:"Ctrl+Shift+Tab",tabNavigation:"previous"},
     {id:"app.tabNextNeighbor",scope:"app",label:t('nextTab'),defaultKey:platformKey(mac()?"Cmd+Alt+Right":"Ctrl+PageDown"),tabNavigation:"next"},
@@ -123,15 +128,11 @@ export function appBindings():Binding[]{
     {id:"menu.close",scope:"menu",label:t('closeMenu'),defaultKey:platformKey("Escape")},
     {id:"menu.choose",scope:"menu",label:t('activateOption'),defaultKey:platformKey("Enter")},
     {id:"menu.choose.2",scope:"menu",label:t('activateOption'),defaultKey:platformKey("Space")},
-    {id:"menu.next",scope:"menu",label:t('moveFocusForward'),defaultKey:platformKey("Tab")},
-    {id:"menu.prev",scope:"menu",label:t('moveFocusBackward'),defaultKey:platformKey("Shift+Tab")},
     {id:"resize.left",scope:"resize",label:t('moveSeparatorLeft'),defaultKey:platformKey("Left")},
     {id:"resize.right",scope:"resize",label:t('moveSeparatorRight'),defaultKey:platformKey("Right")},
     {id:"resize.first",scope:"resize",label:t('leftLimit'),defaultKey:platformKey("Home")},
     {id:"resize.last",scope:"resize",label:t('rightLimit'),defaultKey:platformKey("End")},
     {id:"dialog.close",scope:"dialog",label:t('closeDialog'),defaultKey:platformKey("Escape")},
-    {id:"dialog.next",scope:"dialog",label:t('moveFocusForward'),defaultKey:platformKey("Tab")},
-    {id:"dialog.prev",scope:"dialog",label:t('moveFocusBackward'),defaultKey:platformKey("Shift+Tab")},
     {id:"drawer.close",scope:"drawer",label:t('closeDrawer'),defaultKey:platformKey("Escape")},
     {id:"slash.up",scope:"slash",label:t('previousOption'),defaultKey:platformKey("Up")},
     {id:"slash.down",scope:"slash",label:t('nextOption'),defaultKey:platformKey("Down")},
@@ -149,7 +150,12 @@ export function platformKey(value:string){return value.split(' ').map(chord=>{
   const key=aliases[raw]??raw.charAt(0).toUpperCase()+raw.slice(1)
   return [...['ctrl','alt','shift','cmd'].filter(m=>parts.includes(m)).map(m=>m.charAt(0).toUpperCase()+m.slice(1)),key].join('+')
 }).join(' ')}
-export function overlaps(a:Binding,b:Binding){
+// The rich Markdown editor keeps its bold shortcut even when the sidebar shortcut is restored.
+export function reservedForMarkdown(binding:Binding,key:string){
+  return binding.sidebar==='navigation' && key===platformKey('Mod+B')
+}
+export function overlaps(a:Binding,b:Binding,key=''){
+  if((a.scope==='markdown' && reservedForMarkdown(b,key)) || (b.scope==='markdown' && reservedForMarkdown(a,key)))return false
   const ancestors=(scope:Scope)=>{const result:Scope[]=[scope];while(scopes[scope].parent){scope=scopes[scope].parent as Scope;result.push(scope)}return result}
   if(a.scope==='terminal'||b.scope==='terminal')return a.scope===b.scope
   if(a.scope==='wrap'||b.scope==='wrap')return ['wrap','app','native','file','monaco','sql'].includes(a.scope==='wrap'?b.scope:a.scope)

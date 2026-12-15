@@ -1,10 +1,12 @@
+import { registerSidebarToggle, shortcut } from './settings/keyboard'
+import type { Sidebar } from './settings/keymap'
 import { t } from './settings/text'
 import { errorText } from './ui/useAction'
 import { stripKey, useTabStrips } from './tabs/useTabStrips'
 import { tabPanelId, tabTitle } from './tabs/WorkspaceTabs'
 import { WorkspacePane } from './tabs/WorkspacePane'
 import { NewTabMenu } from './tabs/NewTabMenu'
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { projectSessions, sessionKey, useEnvironments, type Session } from './navigation'
 import { DeliveryReview } from './chat/DeliveryReview'
 import { Conversation } from './chat/Conversation'
@@ -31,7 +33,7 @@ import { SessionRow, TitleSuggestion } from './sessions/SessionActions'
 import { SettingsDetail, SettingsList, settingsTitle, type SettingsPage } from './settings/Settings'
 import { AgentSetup } from './settings/AgentSetup'
 import { useAgentInventory } from './settings/useAgentInventory'
-import { ExplorerResizer, SidebarResizer, rail as railWidth, useExplorerWidth, useSidebarWidth } from './SidebarResizer'
+import { ExplorerResizer, SidebarResizer, panelGap, rail as railWidth, useExplorerWidth, useSidebarWidth } from './SidebarResizer'
 import { EmptyState, Notice } from './ui/Page'
 import { day, iso } from './ui/format'
 import '@fontsource-variable/instrument-sans'
@@ -53,13 +55,15 @@ export function App() {
   const endAttempt = useRef(0)
   const [defaults, setDefaults] = useState(readSessionDefaults)
   const [windowWidth,setWindowWidth] = useState(()=>window.innerWidth)
-  const [drawer, setDrawer] = useState<'navigation'|'explorer'>()
+  const [drawer, setDrawer] = useState<Sidebar>()
+  const [navPinned, setNavPinned] = useState(true)
   const [explorerPinned, setExplorerPinned] = useState(true)
   const [sideWidth, setSideWidth] = useSidebarWidth()
   const [explorerWidth, setExplorerWidth] = useExplorerWidth()
-  const mainWidth=windowWidth-sideWidth-railWidth
-  const navCollapsed=mainWidth<480
-  const explorerCollapsed=mainWidth-explorerWidth<480
+  const availableWidth=windowWidth-2*panelGap
+  const navCollapsed=availableWidth-railWidth-sideWidth-panelGap<480
+  const panelWidth=navPinned || navCollapsed ? sideWidth : 0
+  const explorerCollapsed=availableWidth-railWidth-panelWidth-explorerWidth-2*panelGap<480
   useEffect(()=>{
     const resize=()=>setWindowWidth(window.innerWidth)
     window.addEventListener('resize',resize)
@@ -314,13 +318,32 @@ export function App() {
   // The page's h1 for a session, file or terminal; management pages and the home bring their own.
   const viewTitle = !settingsView && !projectsView && !panel && !archiveEmpty && activity && !managing && !noTab
     ? (activeDocument ? tabTitle(activeDocument,sessions) : current?.title) : undefined
-  function toggleExplorer() {
+  function toggleNavigation() {
+    if (navCollapsed) {
+      setDrawer(drawer === 'navigation' ? undefined : 'navigation')
+      if (drawer === 'navigation') requestAnimationFrame(()=>document.querySelector<HTMLElement>('.nav-toggle')?.focus())
+    } else {
+      setDrawer(undefined)
+      setNavPinned(!navPinned)
+      if (navPinned && document.activeElement?.closest('.sidebar-panel,.sidebar-resizer')) {
+        document.querySelector<HTMLElement>('.activity-rail [aria-current=page]')?.focus()
+      }
+    }
+  }
+  function toggleExplorer(moveFocus = true) {
     const hiding=explorerVisible
     if (explorerCollapsed) setDrawer(drawer === 'explorer' ? undefined : 'explorer')
     else setExplorerPinned(!explorerPinned)
-    // The button that was pressed leaves the page; the focus goes to its counterpart.
-    requestAnimationFrame(()=>window.document.querySelector<HTMLElement>(hiding ? '.explorer-toggle' : '#workspace-explorer .explorer-heading button')?.focus())
+    // Keep focus in the editor or composer when a shortcut changes the layout.
+    if (moveFocus) requestAnimationFrame(()=>window.document.querySelector<HTMLElement>(hiding ? '.explorer-toggle' : '#workspace-explorer .explorer-heading button')?.focus())
   }
+  const onSidebarShortcut = useEffectEvent((side: Sidebar, source: Element) => {
+    if (side === 'navigation') toggleNavigation()
+    else if (exploring) toggleExplorer(!!source.closest('#workspace-explorer,.explorer-toggle,.explorer-resizer'))
+    else return false
+    return true
+  })
+  useEffect(()=>registerSidebarToggle((side,source)=>onSidebarShortcut(side,source)),[])
   // The session the person used last in each activity: "Mencionar no chat" writes into its composer.
   const lastSession = useRef(new Map<string,string>())
   if(scopeId && current) lastSession.current.set(scopeId,current.key)
@@ -372,16 +395,16 @@ export function App() {
             e.target.sessionId===session.target.sessionId && e.target.conversationId!==session.target.conversationId) : undefined}/>}
     </>
   }
-  return <SessionDefaultsContext.Provider value={defaults}><div className="workspace-frame"><div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')} data-nav-collapsed={navCollapsed || undefined} data-explorer-collapsed={explorerCollapsed || undefined} style={{'--side-width':sideWidth+'px','--explorer-width':explorerWidth+'px'} as CSSProperties}>
+  return <SessionDefaultsContext.Provider value={defaults}><div className="workspace-frame"><div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')} data-nav-collapsed={navCollapsed || undefined} data-explorer-collapsed={explorerCollapsed || undefined} style={{'--panel-gap':panelGap+'px','--side-width':panelWidth+'px','--explorer-width':explorerWidth+'px'} as CSSProperties}>
     <aside className="sidebar" id="workspace-navigation" inert={drawer==='explorer'} aria-label={t('navigation')}>
       <nav className="activity-rail" aria-label={t('sections')}>
         <button type="button" className="rail-brand" aria-label={t('miraiHome')} title="Mirai" onClick={goHome}><img src="./mirai.svg" width="28" height="28" alt=""/></button>
         {rail.map(item=><button type="button" key={item.id} aria-label={item.label} title={item.label} aria-current={view===item.id ? 'page' : undefined}
-          disabled={item.disabled} onClick={item.open}><Icon name={item.icon}/>{item.badge && <span className="rail-badge" aria-hidden="true"/>}</button>)}
+          disabled={item.disabled} onClick={()=>{setNavPinned(true);item.open()}}><Icon name={item.icon}/>{item.badge && <span className="rail-badge" aria-hidden="true"/>}</button>)}
         <button type="button" className="rail-settings" aria-label={t('settings')} title={t('settings')} aria-current={settingsView ? 'page' : undefined}
-          onClick={()=>{setDrawer(undefined);setSection('settings')}}><Icon name="settings"/></button>
+          onClick={()=>{setNavPinned(true);setDrawer(undefined);setSection('settings')}}><Icon name="settings"/></button>
       </nav>
-      <div className="sidebar-panel"><nav aria-label={projectsView ? t('projects') : view==='archive' ? t('archiveSection') : settingsView ? t('settings') : t('activities')}><div key={view} className="nav-swap">
+      <div className="sidebar-panel" hidden={!panelWidth}><nav aria-label={projectsView ? t('projects') : view==='archive' ? t('archiveSection') : settingsView ? t('settings') : t('activities')}><div key={view} className="nav-swap">
         {settingsView ? <SettingsList defaults={defaults} selected={settingsPage} select={page=>{setSettingsPage(page);setDrawer(undefined)}}/> :
         projectsView ? <ProjectList projects={catalog.projects} selected={project?.id} adding={adding}
           select={id=>{setProjectId(id);setAdding(false);setDrawer(undefined)}} add={()=>openProjects(true)}/> :
@@ -397,10 +420,10 @@ export function App() {
         </section>}
       </div></nav></div>
     </aside>
-    <SidebarResizer width={sideWidth} resize={setSideWidth}/>
+    {navPinned && <SidebarResizer width={sideWidth} resize={setSideWidth}/>}
     {/* Only narrow windows show this bar: it opens the navigation drawer and says where the person is. */}
     <header className="workspace-bar">
-      <button type="button" className="nav-toggle icon-button" aria-label={t('navigation')} aria-expanded={drawer==='navigation'} aria-controls="workspace-navigation" onClick={()=>setDrawer(drawer==='navigation'?undefined:'navigation')}><Icon name="menu"/></button>
+      <button type="button" className="nav-toggle icon-button" aria-label={t('navigation')} aria-expanded={drawer==='navigation'} aria-controls="workspace-navigation" title={t('navigation')+' ('+shortcut('app.toggleNavigation','Mod+B')+')'} onClick={toggleNavigation}><Icon name="menu"/></button>
       <nav className="breadcrumbs" aria-label={t('breadcrumb')}>
         {settingsView ? <span>{t('settings')}</span> : projectsView ? <span>{t('projects')}</span> : panel ? <span>{t('activities')}</span> : archiveEmpty ? <span>{t('archiveSection')}</span> :
           activity ? <><span>{activity.archived ? t('archiveSection') : t('activities')}</span><span>{activity.title}</span>
@@ -442,12 +465,13 @@ export function App() {
               if(value.kind==='file') focusNewFile.current=tabKey(value)
               openTab(value,group)
             }}/>}
-          {last && !explorerVisible && <button type="button" className="icon-button explorer-toggle" aria-label={t('showExplorer')} title={t('showExplorer')}
-            aria-expanded={false} aria-controls="workspace-explorer" onClick={toggleExplorer}><Icon name="panel"/></button>}
+          {last && !explorerVisible && <button type="button" className="icon-button explorer-toggle" aria-label={t('showExplorer')} title={t('showExplorer')+' ('+shortcut('app.toggleExplorer','Mod+Alt+B')+')'}
+            aria-expanded={false} aria-controls="workspace-explorer" onClick={()=>toggleExplorer()}><Icon name="panel"/></button>}
         </>}/> : noTab ? null : connected ? <Home onActivity={()=>openPanel('activity')} onProjects={()=>openProjects(true)}/> : <EmptyState title={waiting ? t('connecting') : t('serviceDisconnected')}/>}
     </main>
     {exploring && <aside id="workspace-explorer" aria-label={t('activityExplorer')} className="explorer" hidden={!explorerVisible}>
       <RightSidebar key={sessionKey(activity.target)} activity={activity} revision={projectRevision} host={host} activeFile={activeFile}
+        activeDiff={activeDocument?.kind==='diff' ? activeDocument : undefined}
         observing={explorerVisible} close={toggleExplorer} onManage={()=>navigate(activity.target,'manage')}/>
     </aside>}
     {explorerVisible && !explorerCollapsed && <ExplorerResizer width={explorerWidth} resize={setExplorerWidth}/>}

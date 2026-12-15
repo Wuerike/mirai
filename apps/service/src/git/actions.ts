@@ -1,5 +1,5 @@
 import { appError } from "@mirai/contracts"
-import { execFile } from 'node:child_process'
+import { runTool } from '../environment/process'
 import { createHash } from 'node:crypto'
 import { lstat, readlink } from 'node:fs/promises'
 import { join, win32 } from 'node:path'
@@ -10,18 +10,19 @@ import { assertWritable } from '../files/manage'
 import type { Store } from '../storage/database'
 
 /** Runs git in a checkout; a failure carries the last line git printed, which names what went wrong. */
-export function git(cwd: string, args: string[], { network = false, action = 'gitRun' }: {network?:boolean; action?:'gitRun'|'gitStatus'|'gitStage'|'gitUnstage'|'gitDiscard'|'gitCommit'|'gitPull'|'gitPush'} = {}) {
-  return new Promise<string>((resolve, reject) => {
+export async function git(cwd: string, args: string[], { network = false, action = 'gitRun' }: {network?:boolean; action?:'gitRun'|'gitStatus'|'gitStage'|'gitUnstage'|'gitDiscard'|'gitCommit'|'gitPull'|'gitPush'} = {}) {
+  try {
     // Paths from the window are names, never patterns: `[ab].md` is that file, not a.md and b.md.
-    execFile(nativeTools().git, ['-c', 'core.quotepath=off', '--literal-pathspecs', ...args], {
-      cwd, encoding: 'utf8', timeout: network ? 120_000 : 30_000, maxBuffer: 16 * 1024 * 1024,
+    const {stdout} = await runTool(nativeTools().git, ['-c', 'core.quotepath=off', '--literal-pathspecs', ...args], {
+      cwd, timeout: network ? 120_000 : 30_000, maxBuffer: 16 * 1024 * 1024,
       env: { GIT_SSH_COMMAND: 'ssh -o BatchMode=yes', ...process.env, GIT_TERMINAL_PROMPT: '0' },
-    }, (error, stdout, stderr) => {
-      if (!error) return resolve(stdout)
-      const detail = `${stderr}\n${stdout}`.trim().split(/\r?\n/).filter(Boolean).pop()
-      reject(appError(action, detail ? `: ${detail}` : ''))
     })
-  })
+    return stdout
+  } catch (error) {
+    const {stderr = '', stdout = ''} = error as {stderr?:string; stdout?:string}
+    const detail = `${stderr}\n${stdout}`.trim().split(/\r?\n/).filter(Boolean).pop()
+    throw appError(action, detail ? `: ${detail}` : '')
+  }
 }
 
 async function rawStatus(path: string, deletedIndexBlobs?: Map<string,string>, deletedIndexLinks?: Map<string,string>) {

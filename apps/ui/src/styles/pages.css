@@ -106,7 +106,6 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 /* Checkout tools: diff and terminal */
 .tool-view { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .tool-loading { padding: 18px 24px; color: var(--muted); }
-.diff-view h2 { font-size: var(--fs-sm); }
 .terminal-view { flex: 1; display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 14px 24px 18px; }
 .agent-setup { width: min(610px, calc(100vw - 28px)); }
 .agent-setup-list { display: grid; padding: 0; margin: 0; list-style: none; }
@@ -121,11 +120,36 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .terminal-review textarea { min-height: 4em; font: var(--fs-sm)/1.5 var(--mono); }
 .folder-trigger { justify-self: start; }
 
-.diff-view { display: flex; gap: 14px; padding: 16px 18px; flex: 1; flex-direction: column; min-height: 0; min-width: 0; overflow: auto; }
-.diff-view .actions { flex-wrap: wrap; align-items: center; }
-.diff-view .diff-section { display: flex; gap: 8px; flex-direction: column; min-width: 0; }
-.diff-section.complete { flex: 1; min-height: 9rem; }
-.file-diff-editor { flex: 1; min-height: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-md); }
+/* The checkout diff shares the file viewer's single toolbar. */
+.diff-view { container: diff / inline-size; display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
+.diff-bar h2 {
+  flex: 1; min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--fs-xs); font-weight: 400;
+  text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left;
+}
+.diff-bar h2 span { direction: ltr; unicode-bidi: isolate; }
+.diff-bar .icon-button { flex: none; width: var(--h-xs); min-height: var(--h-xs); }
+.diff-bar .icon-button .icon { width: 14px; height: 14px; }
+.diff-bar .file-views button { gap: 5px; }
+.diff-bar .file-views .icon { width: 14px; height: 14px; }
+@container diff (max-width: 440px) {
+  .diff-bar .file-views button { padding: 0 6px; }
+  .diff-bar .file-views button span { display: none; }
+}
+.diff-body { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; overflow: auto; }
+.file-diff-editor { flex: 1; min-height: 0; overflow: hidden; }
+.diff-view > p, .diff-body p { padding: 6px 16px; color: var(--muted); font-size: var(--fs-xs); }
+.diff-view > [role=alert] { color: var(--danger); }
+.diff-body > section { flex: none; min-width: 0; }
+.diff-body h2 { padding: 4px 12px; background: var(--side); border-bottom: 1px solid var(--line); font-size: var(--fs-xs); }
+.diff-body .patch-layout { border: 0; border-radius: 0; background: var(--canvas); }
+.diff-body .patch-layout.wrapped.split, .diff-body .patch-pane { max-height: none; }
+.diff-body .patch-pane { overscroll-behavior-y: auto; }
+.diff-body .patch-layout.split .patch-pane { overflow-x: auto; }
+.diff-body .patch-label { padding: 2px 12px; font-size: var(--fs-xs); }
+.diff-body .patch-number { min-width: 5ch; padding: 0 5px; }
+.diff-body .patch-file { padding: 4px 12px; background: var(--raised); color: var(--text-soft); font: 500 var(--fs-xs)/18px var(--sans); white-space: pre; }
+.diff-body .patch-layout.wrapped .patch-file { white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-body .patch-pane, .diff-body .patch-layout.wrapped.split :is(.patch-line,.patch-meta,.patch-gap) { font-size: var(--fs-sm); }
 .diff-modes { display: inline-flex; flex: none; align-items: center; margin: 0; padding: 2px; border: 1px solid var(--line); border-radius: var(--r-md); }
 .diff-modes button { border: 0; padding: 3px 9px; background: transparent; color: var(--muted); font-size: var(--fs-sm); }
 .diff-modes button[aria-pressed=true] { background: var(--accent-soft); color: var(--text); }

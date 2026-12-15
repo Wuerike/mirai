@@ -1,5 +1,5 @@
 import {useSyncExternalStore} from 'react'
-import {appBindings,platformKey,scopes,type Binding,type TabNavigation} from './keymap'
+import {appBindings,platformKey,reservedForMarkdown,scopes,type Binding,type Sidebar,type TabNavigation} from './keymap'
 
 type Overrides=Record<string,string>
 const storage='mirai.shortcuts.v1'
@@ -49,14 +49,24 @@ function browserAction(b:Binding,target:Element){
     const dialog=target.closest('dialog')
     if(dialog?.dispatchEvent(new Event('cancel',{cancelable:true})))dialog.close()
   }
-  if((b.scope==='menu'||b.scope==='dialog')&&['Tab','Shift+Tab'].includes(b.defaultKey)){
-    const root=target.closest('dialog')??document
-    const nodes=[...root.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),a[href],[tabindex="0"]')].filter(el=>el.tabIndex>=0&&el.getClientRects().length&&!el.closest('[inert]'))
-    const i=nodes.indexOf(target as HTMLElement)
-    nodes[(i+nodes.length+(b.defaultKey==='Tab'?1:-1))%nodes.length]?.focus()
-  }
 }
 const forwarded=new WeakSet<Event>()
+// Let editors handle their shortcuts first, including Monaco's Ctrl+K Ctrl+B sequence.
+export function registerSidebarToggle(toggle:(side:Sidebar,source:Element)=>boolean){
+  const sidebars=appBindings().filter(b=>b.sidebar)
+  function onKeyDown(event:KeyboardEvent){
+    const target=event.target
+    if(event.defaultPrevented || forwarded.has(event) || !(target instanceof Element) ||
+      target.closest('.xterm,[data-key-capture],dialog[open],:popover-open'))return
+    const combo=eventKey(event)
+    if(!combo)return
+    const binding=sidebars.find(b=>effective(b)===combo)
+    if(!binding?.sidebar || (reservedForMarkdown(binding,combo) && target.closest(scopes.markdown.selector)))return
+    if(event.repeat || toggle(binding.sidebar,target))event.preventDefault()
+  }
+  window.addEventListener('keydown',onKeyDown)
+  return ()=>window.removeEventListener('keydown',onKeyDown)
+}
 let navigateTabs:((navigation:TabNavigation,source:Element)=>boolean)|undefined
 export function registerTabNavigation(navigate:(navigation:TabNavigation,source:Element)=>boolean){
   navigateTabs=navigate
@@ -71,13 +81,23 @@ export function startKeyboard(){
   read()
   window.addEventListener('storage',e=>{if(e.key===storage||e.key===null)read()})
   const defaultRows=appBindings()
+  const directBindings=defaultRows.filter(b=>b.sidebar||b.id==='app.close')
+  const forwardedRows=defaultRows.filter(b=>!directBindings.includes(b)&&b.id!=='wrap.toggle')
+  const terminalTabBindings=defaultRows.filter(b=>b.id==='app.tabNext'||b.id==='app.tabPrevious'||b.id==='app.reopen')
   const tabShortcuts=new Map(defaultRows.flatMap(binding=>binding.tabNavigation===undefined ? [] : [[binding.defaultKey,binding.tabNavigation] as const]))
   window.addEventListener('keydown',event=>{
     const target=event.target
-    if(!(target instanceof Element)||forwarded.has(event)||target.closest('.xterm,[data-key-capture]'))return
+    if(!(target instanceof Element)||forwarded.has(event))return
+    const terminal=target.closest('.xterm')
+    // Cancel browser focus traversal only. Editors and suggestion lists still receive the key.
+    if(event.key==='Tab' && !event.ctrlKey && !event.altKey && !event.metaKey && !terminal)event.preventDefault()
+    if(target.closest('[data-key-capture]'))return
     const combo=eventKey(event)
     if(!combo)return
-    const changed=defaultRows.filter(b=>b.id!=='wrap.toggle'&&b.id in overrides&&target.closest(scopes[b.scope].selector))
+    // Handle tab switching and reopening before xterm sends the keys to the shell.
+    if(terminal && !terminalTabBindings.some(b=>effective(b)===combo))return
+    if(directBindings.some(b=>effective(b)===combo))return
+    const changed=forwardedRows.filter(b=>b.id in overrides&&target.closest(scopes[b.scope].selector))
     const binding=changed.find(b=>effective(b)===combo)
     const replaced=changed.some(b=>b.defaultKey===combo)
     const navigation=binding ? binding.tabNavigation : replaced ? undefined : tabShortcuts.get(combo)

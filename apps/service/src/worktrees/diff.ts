@@ -1,18 +1,16 @@
 import { appError } from "@mirai/contracts"
 import { nativeTools } from '../environment/native'
-import { execFile } from 'node:child_process'
+import { runTool, runBinaryTool } from '../environment/process'
 import { lstat, readFile, readlink, realpath } from 'node:fs/promises'
 import { dirname, join, win32 } from 'node:path'
-import { promisify } from 'node:util'
 import type { FileDiffVersions, Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { checkoutStatus } from '../git/actions'
 import { readyCheckout } from '../files/files'
 
-const exec = promisify(execFile)
 export async function checkoutDiff(store:Store, target:Target, file?:unknown, side?:unknown) {
   const {path,commit} = readyCheckout(store,target)
-  const run = (args:string[]) => exec(nativeTools().git,['--no-optional-locks','--literal-pathspecs',...args],{cwd:path,encoding:'utf8',timeout:30000,maxBuffer:16*1024*1024})
+  const run = (args:string[]) => runTool(nativeTools().git,['--no-optional-locks','--literal-pathspecs',...args],{cwd:path,timeout:30000,maxBuffer:16*1024*1024})
   const diff = ['diff','--find-renames','--no-ext-diff','--no-textconv','--no-color']
   if (file !== undefined) return {path,file,...await fileDiff(path,run,diff,file,side===true)}
   const [committed,staged,unstaged,untracked] = await Promise.all([
@@ -47,7 +45,7 @@ async function blob(root:string,run:Run,spec:string):Promise<Buffer|null|undefin
     error=>{if(error.code===1)return null;throw error})
   if (!oid) return null
   if ((await run(['cat-file','-t',oid])).stdout.trim() !== 'blob' || Number((await run(['cat-file','-s',oid])).stdout)>versionLimit) return undefined
-  return (await exec(nativeTools().git,['cat-file','blob',oid],{cwd:root,encoding:'buffer',maxBuffer:versionLimit,timeout:30000})).stdout
+  return (await runBinaryTool(nativeTools().git,['cat-file','blob',oid],{cwd:root,maxBuffer:versionLimit,timeout:30000})).stdout
 }
 
 async function workingVersion(root:string,file:string):Promise<Buffer|null|undefined> {

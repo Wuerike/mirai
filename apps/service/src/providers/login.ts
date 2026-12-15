@@ -53,7 +53,7 @@ export class ProviderLogins {
       const program=await this.resolve(provider,environment.cwd,environment.env)
       signal.throwIfAborted()
       const pty=spawn(program.command,[...program.prefix,...loginArgs(provider,!!program.distribution)],{
-        cwd:program.processCwd,env:program.env,cols:78,rows:14,name:'xterm-256color',
+        useConptyDll:process.platform==='win32',cwd:program.processCwd,env:program.env,cols:78,rows:14,name:'xterm-256color',
       })
       login.pty=pty
       const output=pty.onData(data=>{

@@ -1,15 +1,16 @@
 import { useCallback,useRef,useState } from 'react'
 import { ApplicationError,command,layoutFor,moveTab,removeTab,splitTab,tabKey,withTabLayout,
   type Target,type TabAnchor,type TabGroupId,type TabStrip,type WorkspaceTab } from '@mirai/contracts'
+import { type ClosedTab,reopenLast,updateHistory } from './closedTabs'
 import { errorText } from '../ui/useAction'
 
 export function stripKey(target:Target) {
   return JSON.stringify([target.environmentId,target.workspaceId])
 }
-export type TabEdit = {open:WorkspaceTab;group?:TabGroupId} | {select:string} | {close:string} | {focus:TabGroupId}
+export type TabEdit = {open:WorkspaceTab;group?:TabGroupId} | {select:string} | {close:string;remember?:boolean} | {reopen:true} | {focus:TabGroupId}
   | {replace:{from:string;tab:WorkspaceTab}[]} | {split:string;side:'left'|'right'} | {resize:number}
   | {move:string;group:TabGroupId;anchor:TabAnchor}
-function apply(state:TabStrip,edit:TabEdit):TabStrip {
+function apply(state:TabStrip,edit:Exclude<TabEdit,{reopen:true}>):TabStrip {
   if('close' in edit) return removeTab(state,edit.close)
   if('split' in edit) return splitTab(state,edit.split,edit.side)
   if('move' in edit) return moveTab(state,edit.move,edit.group,edit.anchor)
@@ -52,18 +53,30 @@ export async function flushTabs(strict=false) {
 export function useTabStrips() {
   const [strips,setStrips]=useState<Record<string,TabStrip>>({})
   const [error,setError]=useState('')
+  const closed=useRef(new Map<string,ClosedTab[]>())
   const queues=useRef(new Map<string,Promise<void>>())
   const generations=useRef(new Map<string,number>())
   const update=useCallback((target:Target,edit?:TabEdit)=>{
     const key=stripKey(target)
+    if(edit && 'reopen' in edit && !queues.current.has(key) && !closed.current.has(key))return Promise.resolve()
     const generation=(generations.current.get(key) ?? 0)+1
     generations.current.set(key,generation)
-    if(edit)setStrips(previous=>previous[key] ? {...previous,[key]:apply(previous[key],edit)} : previous)
+    if(edit && !('reopen' in edit))setStrips(previous=>previous[key] ? {...previous,[key]:apply(previous[key],edit)} : previous)
     const job=(queues.current.get(key) ?? Promise.resolve()).catch(()=>{}).then(async()=>{
       async function change(){
         const state=await window.mirai!.command(command('tabs.read',target)) as TabStrip
-        let next=edit ? apply(state,edit) : state
-        if(next!==state) next=await window.mirai!.command(command('tabs.save',target,next)) as TabStrip
+        const history=closed.current.get(key) ?? []
+        const save=async (strip:TabStrip)=>await window.mirai!.command(command('tabs.save',target,strip)) as TabStrip
+        let next=state
+        if(edit && 'reopen' in edit)next=await reopenLast(state,history,save)
+        else if(edit){
+          const changed=apply(state,edit)
+          if(changed!==state)next=await save(changed)
+        }
+        const removed=next!==state && edit && 'close' in edit && edit.remember ? edit.close : undefined
+        const remaining=updateHistory(history,state,next,removed)
+        if(remaining.length)closed.current.set(key,remaining)
+        else closed.current.delete(key)
         failures.delete(key)
         if(generations.current.get(key)===generation)setStrips(previous=>({...previous,[key]:next}))
         setError('')

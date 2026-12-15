@@ -141,7 +141,8 @@ export function terminal(store:Store, req:Command, owner:object = store) {
       const id=randomUUID()
       store.append(req,'terminal.created',{id,number})
       const tools=nativeTools()
-      const pty=spawn(tools.shell,[],{cwd:tools.cwd(path),name:'xterm-256color',cols:80,rows:24,env:process.env})
+      // The bundled ConPTY closes without node-pty forking a visible console-list helper.
+      const pty=spawn(tools.shell,[],{useConptyDll:process.platform==='win32',cwd:tools.cwd(path),name:'xterm-256color',cols:80,rows:24,env:process.env})
       const created:Session={id,pty,readers:new Map(),end:0,history:'',path,target,name:String(number)}
       pty.onData(data=>{
         created.history=(created.history+data).slice(-maxHistory)

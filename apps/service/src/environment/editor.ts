@@ -1,10 +1,9 @@
 import { appError } from "@mirai/contracts"
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
+import { runTool } from './process'
 import { nativeTools } from './native'
 
 async function start(executable:string,args:string[],cwd:string) {
-  await promisify(execFile)(executable,args,{cwd,timeout:60000})
+  await runTool(executable,args,{cwd,timeout:60000})
 }
 
 export async function launchEditor(path:string,launch = start,tools=nativeTools(),file?:string) {

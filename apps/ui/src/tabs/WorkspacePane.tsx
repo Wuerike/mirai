@@ -41,6 +41,7 @@ export function WorkspacePane({activity,strip,sessions,edit,select,save,actions,
   const navigate=useRef<(navigation:TabNavigation,source:Element)=>boolean>(()=>false)
   navigate.current=(navigation,source)=>{
     if(!frame.current || frame.current.closest('[inert]'))return false
+    if(navigation==='reopen'){edit({reopen:true});return true}
     const pane=panes.find(pane=>pane.focused)
     const selected=pane?.group.selected
     if(!pane || !selected || !pane.items.length)return true
@@ -56,7 +57,7 @@ export function WorkspacePane({activity,strip,sessions,edit,select,save,actions,
     select(item)
     return true
   }
-  useEffect(()=>registerTabNavigation((navigation,source)=>navigate.current(navigation,source)),[])
+  useLayoutEffect(()=>registerTabNavigation((navigation,source)=>navigate.current(navigation,source)),[])
   useLayoutEffect(()=>{
     const intent=pendingFocus.current
     if(!intent || intent.key!==strip.selected)return
@@ -79,8 +80,8 @@ export function WorkspacePane({activity,strip,sessions,edit,select,save,actions,
     {panes.map(({group,items,column,focused,selected},index)=>
       <WorkspaceTabs key={group.id} group={group} tabs={items} column={column} sessions={sessions}
         label={t(split ? (index===0 ? 'leftActivityTabs' : 'rightActivityTabs') : 'activityTabs')}
-        focused={focused} focus={()=>focus(group.id)} open={select} close={key=>edit({close:key})}
-        drag={dragging.begin} dragged={dragging.feedback?.key} drop={drop?.group===group.id && 'anchor' in drop ? drop.anchor : undefined}>
+        focused={focused} focus={()=>focus(group.id)} open={select} close={key=>edit({close:key,remember:true})}
+        drag={dragging.begin} preview={dragging.feedback?.preview} drop={drop?.group===group.id && 'anchor' in drop ? drop.anchor : undefined}>
         {actions(group.id,selected,index===panes.length-1)}
       </WorkspaceTabs>
     )}

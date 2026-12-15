@@ -45,7 +45,7 @@ async function start() {
   let fileRequests
   let pauseTabSave=false, resumeTabSave
   ipcMain.handle('mirai:command', async (_event, request) => {
-    if (fileRequests && ['files.watch','files.list','draft.read','files.reveal'].includes(request.action))
+    if (fileRequests && ['files.watch','files.list','draft.read','files.reveal','git.status','github.pr'].includes(request.action))
       fileRequests.push({action:request.action,target:request.target,payload:request.payload})
     if(request.action==='tabs.save' && pauseTabSave){
       pauseTabSave=false

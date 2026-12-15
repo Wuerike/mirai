@@ -1,6 +1,7 @@
 import './fixtures/portuguese'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { tracingChannel } from 'node:diagnostics_channel'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -23,7 +24,7 @@ import { closeWatchers, idleMs, sweepWatchers, watchFiles, watchLimit } from '..
 import { Store } from '../src/storage/database'
 
 const env = { environmentId: 'test' }
-const gitIn = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=Teste', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' }).trim()
+const gitIn = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=Teste', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8', windowsHide:true }).trim()
 
 async function fixture(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'mirai-sidebar-'))
@@ -63,6 +64,72 @@ async function fixture(t: TestContext) {
 }
 const names = (result: Data) => (result.entries as { name: string }[]).map(e => e.name)
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+test('catálogo consulta o clone sem janelas e atualiza referências e contagens após fetch e pull', async t => {
+  const {dir,call,checkout} = await fixture(t)
+  const {cwd:source} = checkout()
+  const path = join(dir, 'clone local')
+  gitIn(dir, 'clone', '-q', source, path)
+  gitIn(source, 'branch', 'nova')
+  gitIn(source, 'commit', '--allow-empty', '-qm', 'segundo')
+  gitIn(source, 'tag', 'v2')
+  writeFileSync(join(path, 'README.md'), 'stage')
+  gitIn(path, 'add', 'README.md')
+  writeFileSync(join(path, 'README.md'), 'local')
+  const calls: {args:string[]; windowsHide:boolean}[] = []
+  const channel = tracingChannel('child_process.spawn').start
+  const record = (event:unknown) => {
+    const {options} = event as {options:{file:string; args:string[]; windowsHide:boolean}}
+    if (options.file==='git') calls.push({args:options.args,windowsHide:options.windowsHide})
+  }
+  channel.subscribe(record)
+  t.after(()=>{channel.unsubscribe(record)})
+  const payload = {path,reference:'origin/main'}
+  const branches = await call('project.branches',env,payload)
+  assert.equal(branches.defaultBranch,'origin/main')
+  assert.equal(branches.current,'main')
+  assert.ok(calls.length>0 && calls.length<=2)
+  assert.ok(calls.every(c=>c.windowsHide))
+  calls.length=0
+  const fetched = await call('project.fetch',env,payload)
+  assert.equal(calls.filter(c=>c.args.includes('fetch')).length,1)
+  assert.ok(calls.length<=6)
+  assert.ok(calls.every(c=>c.windowsHide))
+  assert.equal(fetched.upstream,'origin/main')
+  assert.equal(fetched.ahead,0)
+  assert.equal(fetched.behind,1)
+  assert.equal(fetched.changes,1)
+  assert.equal(fetched.tag,'v2')
+  assert.equal(typeof fetched.fetchedAt,'number')
+  assert.ok((fetched.branches as string[]).includes('origin/nova'))
+  gitIn(path,'restore','--staged','--worktree','README.md')
+  const pulled = await call('project.pull',env,payload)
+  assert.equal(pulled.behind,0)
+  assert.equal(pulled.changes,0)
+  assert.ok(calls.every(c=>c.windowsHide))
+})
+
+test('catálogo mantém a validação da raiz, HEAD destacado e repetição de salvamento',async t=>{
+  const {store,dir,call,checkout}=await fixture(t)
+  const {cwd}=checkout()
+  const subdir=join(cwd,'sub')
+  mkdirSync(subdir)
+  await assert.rejects(call('project.fetch',env,{path:subdir}),/raiz/i)
+  gitIn(cwd,'checkout','-q','--detach')
+  const info=await call('project.details',env,{path:cwd})
+  assert.equal(info.current,'')
+  assert.equal(info.upstream,'')
+  assert.equal(info.ahead,undefined)
+  const path=join(dir,'novo')
+  mkdirSync(path)
+  gitIn(path,'init','-q','-b','main')
+  assert.equal((await call('project.branches',env,{path})).current,'main')
+  gitIn(path,'commit','--allow-empty','-qm','primeiro')
+  const save=command('project.save',env,{path,reference:'main'})
+  const saved=await dispatch(store,save)
+  renameSync(path,path+'-movido')
+  assert.deepEqual(await dispatch(store,save),saved)
+})
 
 /* ---------- S1 ---------- */
 

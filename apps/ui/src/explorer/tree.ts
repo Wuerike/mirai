@@ -138,6 +138,7 @@ export function typeahead(rows: readonly Row[], from: number, prefix: string) {
   return -1
 }
 
+export const kindIcons = { code: 'fileCode', text: 'fileText', data: 'fileData', image: 'fileImage', file: 'file' } as const
 export type FileKind = 'code' | 'text' | 'data' | 'image' | 'file'
 const kinds: Record<Exclude<FileKind, 'file'>, string[]> = {
   code: ['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'py', 'go', 'rs', 'java', 'kt', 'cs', 'rb', 'php', 'c', 'h', 'cpp', 'hpp', 'swift', 'sh', 'bash', 'zsh', 'sql', 'css', 'scss', 'html', 'vue', 'svelte', 'lua'],

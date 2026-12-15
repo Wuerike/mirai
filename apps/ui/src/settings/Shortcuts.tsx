@@ -23,7 +23,7 @@ export function Shortcuts(){
   }
   function rowsForConflict(){return rows.filter(row=>{
     const value=effective(row)
-    return row.id!==editing!.id&&!!value&&(value===key||value.startsWith(key+' ')||key.startsWith(value+' '))&&overlaps(row,editing!)
+    return row.id!==editing!.id&&!!value&&(value===key||value.startsWith(key+' ')||key.startsWith(value+' '))&&overlaps(row,editing!,key)
   })}
   async function save(next:Record<string,string>){
     setBusy(true);setError('')

@@ -42,6 +42,22 @@ async function showExplorer(page) {
   await waitFor(page,()=>document.querySelector('.activity-manage'))
   if(await page.eval(()=>!!document.querySelector('[aria-label="Mostrar explorador"]')))await click(page,'[aria-label="Mostrar explorador"]')
 }
+test('GIT painel recolhido pausa consultas e atualiza o status e o PR ao reabrir',async t=>{
+  const page=await desktop(t)
+  await seedProjects(page,['Api'])
+  await showExplorer(page)
+  await tab(page,'Arquivos')
+  await waitFor(page,()=>document.querySelector('.tree-head-detail')?.textContent)
+  await click(page,'button[aria-label="Recolher explorador"]')
+  await waitFor(page,()=>document.querySelector('#workspace-explorer').hidden)
+  await page.fileRequests('start')
+  const queries=async()=>(await page.fileRequests()).map(r=>r.action).filter(a=>a==='git.status'||a==='github.pr')
+  await new Promise(resolve=>setTimeout(resolve,2500))
+  assert.deepEqual(await queries(),[])
+  await showExplorer(page)
+  await t.waitFor(async()=>assert.deepEqual(new Set(await queries()),new Set(['git.status','github.pr'])),{timeout:8000})
+})
+
 test('ORDER-01 reordenação persiste nas três listas da atividade mantendo a raiz fixa',async t=>{
   const page=await desktop(t)
   await seedProjects(page,['Api','Site'])
@@ -214,6 +230,31 @@ test('GIT-09 stage e unstage da renomeação operam sobre os dois caminhos',asyn
   }
 })
 
+test('GIT-10 Abrir o arquivo mostra a cópia local e o nome continua abrindo o diff',async t=>{
+  const page=await desktop(t)
+  const [{path}]=await seedProjects(page,['Api'],{'nota.txt':'base\n','antiga.txt':'movida\n','excluída.txt':'removida\n'})
+  writeFileSync(join(path,'nota.txt'),'índice\n')
+  git(path,'add','nota.txt')
+  writeFileSync(join(path,'nota.txt'),'local\n')
+  renameSync(join(path,'antiga.txt'),join(path,'nova.txt'))
+  rmSync(join(path,'excluída.txt'))
+  await showExplorer(page)
+  await tab(page,'Alterações')
+  for(const [group,file,text] of [['No índice','nota.txt','local'],['Alterações locais','nova.txt','movida']]){
+    const section='.change-group[aria-label="'+group+'"]'
+    await click(page,section+' [aria-label="Abrir o arquivo '+file+'"]')
+    await waitFor(page,absolute=>document.querySelector('.file-view .file-crumbs')?.title===absolute,join(path,file))
+    await waitFor(page,text=>document.querySelector('.code-editor .view-line')?.innerText===text,text)
+  }
+  assert.equal(await page.eval(()=>document.querySelector('[aria-label="Abrir o arquivo excluída.txt"]').disabled),true)
+  await click(page,'.change-row.git-D .change-file')
+  await waitFor(page,()=>document.querySelector('.diff-view .removed')?.textContent==='-removida')
+  await page.chord('Mod+W')
+  await waitFor(page,()=>!document.querySelector('.diff-view'))
+  await page.chord('Mod+Shift+T')
+  await waitFor(page,()=>document.querySelector('.diff-view .removed')?.textContent==='-removida')
+})
+
 test('diff de arquivo usa as duas versões e o diff de projeto exibe os blocos do Git', async t => {
   const page=await desktop(t)
   const before=Array.from({length:90},(_,n)=>'linha '+(n+1))
@@ -227,6 +268,13 @@ test('diff de arquivo usa as duas versões e o diff de projeto exibe os blocos d
   await tab(page,'Alterações')
   await click(page,'.change-file[title="nota.txt"]')
   await waitFor(page,()=>document.querySelector('.monaco-diff-editor .line-delete') && document.querySelector('.monaco-diff-editor .line-insert'))
+  const layout=await page.eval(()=>{
+    const box=selector=>document.querySelector(selector).getBoundingClientRect()
+    const view=box('.diff-view'), bar=box('.diff-view .file-bar'), editor=box('.file-diff-editor')
+    return {height:bar.height,top:editor.top-view.top,width:view.width-editor.width,bottom:view.bottom-editor.bottom,
+      selected:document.querySelector('.change-file[aria-current="page"]')?.title}
+  })
+  assert.deepEqual(layout,{height:30,top:30,width:0,bottom:0,selected:'nota.txt'})
   await click(page,'button[data-diff-mode="split"]')
   await waitFor(page,()=>[...document.querySelectorAll('.monaco-diff-editor.side-by-side .editor.modified .view-line')].some(e=>e.innerText.replaceAll('\u00a0',' ')==='nova primeira'))
   assert.ok(await page.eval(()=>document.querySelector('.editor.original .view-lines').textContent.includes('linha\u00a05')))
@@ -237,6 +285,8 @@ test('diff de arquivo usa as duas versões e o diff de projeto exibe os blocos d
   await click(page,'button[data-diff-mode="unified"]')
   await waitFor(page,()=>document.querySelector('.patch-layout.unified'))
   assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.patch-layout .added .patch-code')].map(e=>e.textContent)),['nova primeira','nova última'])
+  assert.ok(await page.eval(()=>[...document.querySelectorAll('.diff-body .patch-file')].some(el=>el.textContent==='nota.txt')))
+  assert.ok(await page.eval(()=>document.querySelector('.diff-body .patch-file').title.startsWith('diff --git ')))
   await click(page,'.change-file[title="foto.bin"]')
   await waitFor(page,()=>document.querySelector('.diff-view')?.innerText.includes('Arquivo binário'))
   assert.equal(await page.eval(()=>!!document.querySelector('.monaco-diff-editor')),false)

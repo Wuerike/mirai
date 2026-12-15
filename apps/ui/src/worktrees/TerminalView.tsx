@@ -117,9 +117,14 @@ export default function TerminalView({target,terminalId,focused=true,onChat}:{ta
           setReview(result.review)
           requestAnimationFrame(()=>{if(active && focusOnOpen.current)reviewRef.current?.focus()})
         }
+        // Replaying ConPTY's device queries must not type xterm's answers into the live shell.
+        if (firstRead) {
+          const enableInput=()=>{if(active) emulator.options.disableStdin=false}
+          if (result.output) emulator.write(String(result.output),enableInput)
+          else enableInput()
+        } else if (result.output) emulator.write(String(result.output))
         firstRead=false
         retry=250; setStatus('')
-        if (result.output) emulator.write(String(result.output))
         after=Number(result.end)
         if (result.exitCode !== undefined) {setStatus(t('terminalExitPrefix')+result.exitCode+')');return}
         void poll()
@@ -142,7 +147,6 @@ export default function TerminalView({target,terminalId,focused=true,onChat}:{ta
       if (!active) return
       id=session.id
       setOpened(String(session.id))
-      emulator.options.disableStdin=false
       fit.fit(); resize()
       if(focusOnOpen.current)emulator.focus()
       void poll()

@@ -1,7 +1,7 @@
 import {useLocale} from '../settings/locale'
 import { t } from '../settings/text'
 import { useMemo, useRef,type CSSProperties } from 'react'
-import { projectPatch, type DiffCell, type DiffMode, type PatchBlock } from '../chat/diff'
+import { projectPatch, type DiffCell, type DiffMode, type PatchBlock, type PatchRow } from '../chat/diff'
 
 function Line({cell,mode}:{cell:DiffCell|null;mode:DiffMode}) {
   if (!cell) return <div className="patch-line patch-blank" aria-hidden="true"/>
@@ -18,11 +18,40 @@ function Line({cell,mode}:{cell:DiffCell|null;mode:DiffMode}) {
   </div>
 }
 
+// A regular Git patch repeats the same path in three metadata lines. Keep the
+// original header in the tooltip and leave unusual headers (renames, modes) intact.
+function compactHeaders(rows:PatchRow[], checkout?:'file'|'project') {
+  if(!checkout)return rows
+  const result:(PatchRow|{kind:'file';text:string;header:string})[]=[]
+  for(let i=0;i<rows.length;i++) {
+    const row=rows[i]
+    if(row.kind!=='meta'){result.push(row);continue}
+    const match=/^diff --git a\/(.+) b\/\1$/.exec(row.text)
+    if(!match){result.push(row);continue}
+    const header=[row.text]
+    let status=''
+    while(i+1<rows.length) {
+      const next=rows[i+1]
+      if(next.kind!=='meta')break
+      if(next.text.startsWith('new file mode '))status=t('addedFile')
+      else if(next.text.startsWith('deleted file mode '))status=t('deletedFile')
+      else if(!/^(index [\da-f]+\.\.[\da-f]+|--- |\+\+\+ )/.test(next.text))break
+      header.push(next.text)
+      i++
+    }
+    if(checkout==='project') {
+      const text=status ? match[1]+' · '+status : match[1]
+      result.push({kind:'file',text,header:header.join('\n')})
+    }
+  }
+  return result
+}
+
 /** Both panes share row boundaries and vertical position. Each can scroll to the end of its longest line. */
-export function PatchView({blocks,mode,wrap}:{blocks:PatchBlock[];mode:DiffMode;wrap:boolean}) {
+export function PatchView({blocks,mode,wrap,checkout}:{blocks:PatchBlock[];mode:DiffMode;wrap:boolean;checkout?:'file'|'project'}) {
   const language=useLocale()
   // biome-ignore lint/correctness/useExhaustiveDependencies: gaps are described in the selected language.
-  const rows=useMemo(()=>projectPatch(blocks,mode),[blocks,mode,language])
+  const rows=useMemo(()=>compactHeaders(projectPatch(blocks,mode),checkout),[blocks,mode,language,checkout])
   const panes=useRef<(HTMLDivElement|null)[]>([])
   // biome-ignore lint/a11y/noNoninteractiveTabindex: this scroll region accepts keyboard scrolling and the configurable wrap command.
   return <section className={`patch-layout ${mode}${wrap?' wrapped':''}`} tabIndex={0} aria-label={t('diffLines')}
@@ -39,7 +68,7 @@ export function PatchView({blocks,mode,wrap}:{blocks:PatchBlock[];mode:DiffMode;
             // biome-ignore lint/suspicious/noArrayIndexKey: immutable patch rows have a stable offset within this projection.
             <Line key={index} cell={row.cells[column]} mode={mode}/> :
             // biome-ignore lint/suspicious/noArrayIndexKey: metadata and gaps can repeat verbatim.
-            <div key={index} className={'patch-'+row.kind}>{row.text}</div>)}
+            <div key={index} className={'patch-'+row.kind} title={row.kind==='file'?row.header:undefined}>{row.text}</div>)}
         </div>
       </section>)}
   </section>

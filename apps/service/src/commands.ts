@@ -15,7 +15,7 @@ import { pullRequest } from './git/github'
 import { terminal } from './environment/terminal'
 import { launchEditor } from './environment/editor'
 
-import { catalog, cloneBranches, fetchBranches, openPulls, projectDetails, pullBranch, removeProject, saveProject } from './projects/catalog'
+import { catalog, cloneBranches, cloneRoot, fetchBranches, openPulls, projectDetails, pullBranch, removeProject, saveProject } from './projects/catalog'
 
 
 import { workspaceTabs } from './workspaces/tabs'
@@ -179,7 +179,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'project.pulls': return openPulls(request.payload.path)
     case 'project.fetch': return fetchBranches(request.payload.path,request.payload.reference)
     case 'project.pull': return pullBranch(request.payload.path,request.payload.reference)
-    case 'project.editor': return launchEditor(cloneBranches(request.payload.path).path)
+    case 'project.editor': return launchEditor((await cloneRoot(request.payload.path)).path)
     case 'project.save': return saveProject(store, request)
     case 'project.remove': return removeProject(store, request)
     case 'delivery.decide': return chatsFor(store).deliveries.decide(request)

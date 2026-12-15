@@ -1,22 +1,23 @@
 import { appError } from "@mirai/contracts"
-import { execFile } from 'node:child_process'
+import { runTool } from '../environment/process'
 import type { Command } from '@mirai/contracts'
 import { nativeTools } from '../environment/native'
 import { readyCheckout } from '../files/files'
 import { webUrl } from '../projects/catalog'
 import type { Store } from '../storage/database'
-import { checkoutStatus, git } from './actions'
+import { git } from './actions'
 
-function gh(cwd: string, args: string[]) {
-  return new Promise<string>((resolve, reject) => {
-    execFile(nativeTools().gh, args, { cwd, encoding: 'utf8', timeout: 30_000, maxBuffer: 16 * 1024 * 1024,
-      env: { ...process.env, GH_PROMPT_DISABLED: '1' } }, (error, stdout, stderr) => {
-      if (!error) return resolve(stdout)
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return reject(appError('installTheGithubCliGhToSeePull'))
-      const detail = String(stderr).trim().split(/\r?\n/).filter(Boolean).pop()
-      reject(Object.assign(Error(detail || error.message), { stderr: String(stderr) }))
-    })
-  })
+async function gh(cwd: string, args: string[]) {
+  try {
+    const {stdout} = await runTool(nativeTools().gh, args, { cwd, timeout: 30_000, maxBuffer: 16 * 1024 * 1024,
+      env: { ...process.env, GH_PROMPT_DISABLED: '1' } })
+    return stdout
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw appError('installTheGithubCliGhToSeePull')
+    const stderr = (error as {stderr?:string}).stderr ?? ''
+    const detail = stderr.trim().split(/\r?\n/).filter(Boolean).pop()
+    throw Object.assign(Error(detail || (error as Error).message), { stderr })
+  }
 }
 
 interface RawCheck { __typename?: string; name?: string; context?: string; status?: string; conclusion?: string; state?: string
@@ -31,7 +32,7 @@ export async function pullRequest(store: Store, { target }: Command) {
   const { path } = readyCheckout(store, target)
   const remote = webUrl((await git(path, ['remote', 'get-url', 'origin']).catch(() => '')).trim())
   if (remote?.host !== 'github.com') throw appError('theOriginRemoteIsNotOnGithub')
-  const { branch } = await checkoutStatus(path)
+  const branch = (await git(path, ['branch', '--show-current'])).trim()
   if (!branch) return { pr: null, branch: null, checks: [], comments: [] }
   const repo = remote.url.replace('https://github.com/', '')
   let raw: string

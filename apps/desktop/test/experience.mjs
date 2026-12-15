@@ -1028,6 +1028,143 @@ async function waitPaneSelections(page,...titles){
     .map(tab=>tab.textContent).join('|')===names.join('|'),titles)
 }
 
+test('Reabrir aba restaura a ordem, o painel e a proporção após fechamentos consecutivos',async t=>{
+  const page=await activityWithSessions(t,4)
+  await resizeView(page,1600,900)
+  await splitFromMenu(page)
+  await waitPaneSelections(page,'Sessão 3','Sessão 4')
+  await dragDivider(page,.62)
+  await t.waitFor(async()=>assert.ok(Math.abs((await readTabs(page)).layout.ratio-.62)<.01))
+  const before=await readTabs(page)
+  const middle={button:'middle',clickCount:1,...await tabPoint(page,'Sessão 2')}
+  await page.pointer({type:'mousePressed',buttons:4,...middle})
+  await page.pointer({type:'mouseReleased',buttons:0,...middle})
+  await waitFor(page,()=>document.querySelectorAll('.workspace-tab').length===3)
+  await clickTabLabel(page,'Sessão 4')
+  await page.chord('Mod+W')
+  await waitPaneSelections(page,'Sessão 3')
+  await page.chord('Mod+Shift+T')
+  await waitPaneSelections(page,'Sessão 3','Sessão 4')
+  await page.chord('Mod+Shift+T')
+  await waitPaneSelections(page,'Sessão 2','Sessão 4')
+  const after=await readTabs(page)
+  assert.deepEqual(after.tabs,before.tabs)
+  assert.equal(after.layout.ratio,before.layout.ratio)
+  assert.equal(after.layout.focus,'primary')
+})
+
+test('Reabrir aba ignora arquivos excluídos e sessões já reabertas manualmente',async t=>{
+  const page=await activityWithSessions(t,3)
+  await page.eval(()=>document.querySelector('.workspace-tab .tab-close').click())
+  await page.eval(()=>document.querySelector('.workspace-tab .tab-close').click())
+  await waitFor(page,()=>document.querySelectorAll('.workspace-tab').length===1)
+  await packOpenSession(page,'Sessão 2')
+  await chooseFromTabMenu(page,'Novo arquivo')
+  await waitFor(page,()=>document.querySelector('.file-view .monaco-editor'))
+  const file=(await readTabs(page)).tabs.find(tab=>tab.kind==='file')
+  await page.chord('Mod+W')
+  await waitPaneSelections(page,'Sessão 2')
+  await page.chord('Mod+Shift+T')
+  await waitPaneSelections(page,file.path)
+  await page.chord('Mod+W')
+  await waitPaneSelections(page,'Sessão 2')
+  await removeFile(join(page.dir,'activities','desktop-test',file.path))
+  await page.chord('Mod+Shift+T')
+  await waitPaneSelections(page,'Sessão 1')
+  assert.equal((await readTabs(page)).tabs.length,3)
+})
+
+test('Reabrir aba no terminal recupera o mesmo processo e pula terminais encerrados',async t=>{
+  const page=await activityWithSessions(t,2)
+  await newTab(page,'Novo terminal')
+  await waitFor(page,()=>document.querySelector('.xterm-rows')?.textContent.includes('MIRAI>'))
+  const [title]=await paneSelections(page)
+  const {terminals:[terminal]}=await packCommand(page,'terminal.list',page.scope)
+  await page.eval(()=>document.querySelector('.workspace-tab .tab-close').click())
+  await page.eval(()=>document.querySelector('.xterm-helper-textarea').focus())
+  await page.chord('Mod+Shift+T')
+  await waitPaneSelections(page,'Sessão 1')
+  await clickTabLabel(page,title)
+  await waitFor(page,()=>document.querySelector('.xterm-helper-textarea'))
+  await page.eval(()=>document.querySelector('.xterm-helper-textarea').focus())
+  await page.chord('Mod+W')
+  await page.chord('Mod+Shift+T')
+  await waitPaneSelections(page,title)
+  await waitFor(page,()=>document.querySelector('.xterm-rows')?.textContent.includes('MIRAI>'))
+  const {terminals}=await packCommand(page,'terminal.list',page.scope)
+  assert.deepEqual(terminals.map(item=>[item.id,item.pid]),[[terminal.id,terminal.pid]])
+  await page.eval(()=>document.querySelector('.workspace-tab .tab-close').click())
+  await page.chord('Mod+W')
+  await waitPaneSelections(page,'Sessão 2')
+  await packCommand(page,'terminal.close',terminal.target,{id:terminal.id})
+  await page.chord('Mod+Shift+T')
+  await waitPaneSelections(page,'Sessão 1')
+  assert.deepEqual((await packCommand(page,'terminal.list',page.scope)).terminals,[])
+})
+
+test('Reabrir aba guarda só os 20 últimos fechamentos e funciona sem abas abertas',async t=>{
+  const {page,sessions}=await keyboardPanes(t,Array.from({length:20},(_,i)=>i+1),[21])
+  for(let count=21;count>0;count--){
+    await page.eval(()=>document.querySelector('.workspace-tab .tab-close').click())
+    await waitFor(page,n=>document.querySelectorAll('.workspace-tab').length===n,count-1)
+  }
+  await t.waitFor(async()=>assert.equal((await readTabs(page)).tabs.length,0),{timeout:8000})
+  for(let n=0;n<21;n++)await page.chord('Mod+Shift+T')
+  await waitPaneSelections(page,'Sessão 2','Sessão 21')
+  assert.deepEqual((await readTabs(page)).tabs,sessions.slice(1))
+})
+
+test('Reabrir aba separa atividades e ignora sessões encerradas',async t=>{
+  const page=await desktop(t,'scripted',{secondaryAgents:'scripted'})
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  const first=await page.eval(selector=>document.querySelector(selector+'[aria-expanded=true]').textContent,fixtureActivityButton)
+  const second=first==='Desktop test'?'Outro ambiente':'Desktop test'
+  const source=first==='Desktop test'?page:page.secondary
+  await newTab(page,'Nova sessão')
+  await waitPaneSelections(page,'Sessão 2')
+  await t.waitFor(async()=>assert.equal((await packCommand(page,'tabs.read',source.scope)).tabs.length,2))
+  const {tabs:[,ended]}=await packCommand(page,'tabs.read',source.scope)
+  await page.eval(()=>document.querySelector('.workspace-tab .tab-close').click())
+  await page.chord('Mod+W')
+  await waitPaneSelections(page)
+  await t.waitFor(async()=>assert.equal((await packCommand(page,'tabs.read',source.scope)).tabs.length,0))
+  await packCommand(page,'session.end',ended.target)
+  await openFixtureActivity(page,second)
+  await waitPaneSelections(page,'Sessão 1')
+  await page.chord('Mod+W')
+  await waitPaneSelections(page)
+  await openFixtureActivity(page,first)
+  await page.chord('Mod+Shift+T')
+  await waitPaneSelections(page,'Sessão 1')
+  assert.equal(await page.eval(()=>!!document.querySelector('.main-notice[role=alert]')),false)
+  await openFixtureActivity(page,second)
+  await page.chord('Mod+Shift+T')
+  await waitPaneSelections(page,'Sessão 1')
+  assert.equal(await page.eval(()=>!!document.querySelector('.main-notice[role=alert]')),false)
+})
+
+test('Reabrir aba preserva a conversa do subagente e descarta o histórico ao reiniciar',async t=>{
+  const page=await activityWithSessions(t,1)
+  const {tabs,revision}=await readTabs(page)
+  const child={kind:'subagent',name:'Revisar arquivos',toolUseId:'test-tool-use',target:tabs[0].target}
+  await packCommand(page,'tabs.save',page.scope,{tabs:[...tabs,child],revision,selected:tabKey(child)})
+  await page.reload()
+  await waitPaneSelections(page,child.name)
+  await page.chord('Mod+W')
+  await waitPaneSelections(page,'Sessão 1')
+  await page.chord('Mod+Shift+T')
+  await waitPaneSelections(page,child.name)
+  assert.deepEqual((await readTabs(page)).tabs,[...tabs,child])
+  await page.chord('Mod+W')
+  await t.waitFor(async()=>assert.deepEqual((await readTabs(page)).tabs,tabs))
+  await page.restart()
+  await waitPaneSelections(page,'Sessão 1')
+  await page.chord('Mod+Shift+T')
+  await page.chord('Mod+W')
+  await waitPaneSelections(page)
+  await t.waitFor(async()=>assert.deepEqual((await readTabs(page)).tabs,[]))
+})
+
 test('PACK-092 Reabrir restaura divisão proporção ordem e seleção',async t=>{
   const page=await activityWithSessions(t,4)
   await resizeView(page,1600,900)
@@ -1191,11 +1328,36 @@ async function dragTabToPane(page,title,pane,position){
   await page.drag(await tabPoint(page,title),destination)
 }
 
+test('A prévia da aba acompanha o ponteiro fora da barra até soltar ou cancelar',async t=>{
+  const page=await activityWithSessions(t,2)
+  const from=await tabPoint(page,'Sessão 2')
+  const start=await page.eval(()=>{
+    const {x,y}=document.querySelector('.workspace-tab[data-selected=true]').getBoundingClientRect()
+    return {x,y}
+  })
+  await page.pointer({type:'mousePressed',button:'left',buttons:1,clickCount:1,...from})
+  for(const [dx,dy] of [[30,80],[-120,140]]){
+    const x=from.x+dx,y=from.y+dy
+    await page.pointer({type:'mouseMoved',button:'left',buttons:1,x,y})
+    await waitFor(page,(x,y)=>{
+      const preview=document.querySelector('.tab-drag-preview')
+      const box=preview?.getBoundingClientRect()
+      return preview?.textContent==='Sessão 2' && Math.abs(box.x-x)<1 && Math.abs(box.y-y)<1
+    },start.x+dx,start.y+dy)
+    assert.ok(await page.eval((x,y)=>!!document.elementFromPoint(x,y)?.closest('.workspace-pane-content'),x,y))
+  }
+  await page.key('Escape')
+  await waitFor(page,()=>!document.querySelector('.tab-drag-preview,[data-dragging]'))
+  await page.pointer({type:'mouseReleased',button:'left',buttons:0,...from})
+  assert.deepEqual(await paneSelections(page),['Sessão 2'])
+})
+
 test('PACK-087 Arraste insere sem duplicação na posição indicada',async t=>{
   const page=await activityWithSessions(t,4)
   await resizeView(page,1440,900)
   const [one,two,three,four]=(await readTabs(page)).tabs.map(tabKey)
   await page.drag(await tabPoint(page,'Sessão 4'),await tabPoint(page,'Sessão 2',.2))
+  await waitFor(page,()=>!document.querySelector('.tab-drag-preview,[data-dragging]'))
   const order=()=>page.eval(()=>[...document.querySelectorAll('.workspace-tab [role=tab]')].map(tab=>tab.textContent))
   assert.deepEqual(await order(),['Sessão 1','Sessão 4','Sessão 2','Sessão 3'])
   await t.waitFor(async()=>assert.deepEqual((await readTabs(page)).tabs.map(tabKey),[one,four,two,three]),{timeout:8000})
@@ -1374,6 +1536,26 @@ async function keyboardPanes(t,left,right,{navigatorPlatform=process.platform===
   return {page,sessions}
 }
 
+test('Tab e Shift Tab mantêm o foco sem impedir sugestões e indentação',async t=>{
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  await clickCenter(page,'.composer-field textarea')
+  for(const combo of ['Tab','Shift+Tab']){
+    await page.chord(combo)
+    assert.ok(await page.eval(()=>document.activeElement.matches('.composer-field textarea')))
+  }
+  await page.type('/ne')
+  await waitFor(page,()=>document.querySelector('.composer-menu [role=option] strong')?.textContent==='/new')
+  await page.chord('Tab')
+  await waitFor(page,()=>document.querySelector('.composer-field textarea').value==='/new ')
+  await newTab(page,'Novo arquivo')
+  await waitFor(page,()=>document.querySelector('.code-editor .monaco-editor [role=textbox]'))
+  await page.eval(()=>document.querySelector('.code-editor .monaco-editor [role=textbox]').focus())
+  await page.chord('Tab')
+  await page.type('abc')
+  await waitFor(page,()=>/^\s+abc/.test(document.querySelector('.code-editor .view-line')?.textContent))
+})
+
 test('PACK-093 Ctrl Tab e inverso circulam no grupo em foco',async t=>{
   const {page}=await keyboardPanes(t,[2,1,3],[5,4])
   await clickCenter(page,paneComposer('secondary'))
@@ -1391,7 +1573,7 @@ test('PACK-093 Ctrl Tab e inverso circulam no grupo em foco',async t=>{
 })
 
 test('PACK-094 Atalhos de vizinhança por plataforma',async t=>{
-  await t.test('Ctrl PgUp e PgDn no editor e no terminal',async t=>{
+  await t.test('Navegação e fechamento de aba no editor e no terminal',async t=>{
     const {page}=await keyboardPanes(t,[1,2],[3])
     await resizeView(page,1440,900)
     await chooseFromTabMenu(page,'Novo arquivo','.workspace-tabs[data-pane="primary"]')
@@ -1411,6 +1593,20 @@ test('PACK-094 Atalhos de vizinhança por plataforma',async t=>{
     await waitFor(page,()=>document.activeElement.closest('.xterm'))
     await page.chord('Ctrl+PageDown')
     assert.deepEqual(await paneSelections(page),[fileTitle,terminalTitle])
+    for(const chord of ['Ctrl+Tab','Ctrl+Shift+Tab']){
+      await page.eval(()=>document.querySelector('.xterm-helper-textarea').focus())
+      await page.chord(chord)
+      await waitPaneSelections(page,fileTitle,'Sessão 3')
+      await page.chord(chord)
+      await waitPaneSelections(page,fileTitle,terminalTitle)
+      await waitFor(page,()=>document.querySelector('.xterm-helper-textarea'))
+    }
+    const {terminals:[terminal]}=await packCommand(page,'terminal.list',page.scope)
+    await page.eval(()=>document.querySelector('.xterm-helper-textarea').focus())
+    await page.chord('Mod+W')
+    await waitPaneSelections(page,fileTitle,'Sessão 3')
+    await t.waitFor(async()=>assert.ok(!(await readTabs(page)).tabs.some(tab=>tab.kind==='terminal')))
+    assert.equal((await packCommand(page,'terminal.list',page.scope)).terminals.find(item=>item.id===terminal.id)?.pid,terminal.pid)
   })
   await t.test('Command Option com setas e Command com números no perfil Mac',async t=>{
     const {page}=await keyboardPanes(t,[1,2,3],[4],{navigatorPlatform:'MacIntel'})
@@ -2765,6 +2961,28 @@ async function wideNavigation(t){
   await waitFor(page,()=>document.querySelector('.sidebar-resizer').ariaValueNow==='560')
   return page
 }
+test('Painéis têm contornos separados e puxadores alinhados aos espaços',async t=>{
+  const page=await activityWithSessions(t,2)
+  await resizeView(page,1600,900)
+  await splitFromMenu(page)
+  await waitPaneSelections(page,'Sessão 1','Sessão 2')
+  const handles=await page.eval(()=>{
+    const panels=[...document.querySelectorAll('.sidebar,.workspace-pane-content,.explorer')].map(el=>el.getBoundingClientRect())
+    return ['.sidebar-resizer','.pane-divider','.explorer-resizer'].map((selector,i)=>{
+      const handle=document.querySelector(selector)
+      const left=panels[i].right,right=panels[i+1].left
+      const {x,y,width,height}=handle.getBoundingClientRect()
+      return {gap:right-left,centered:x+width/2===(left+right)/2,point:{x:x+width/2,y:y+height/2}}
+    })
+  })
+  for(const {gap,centered} of handles){
+    assert.equal(gap,4)
+    assert.ok(centered)
+  }
+  const [left,main,right]=await page.eval(panelWidths)
+  for(const {point} of [handles[0],handles[2]])await page.drag(point,{...point,x:point.x+24})
+  await t.waitFor(async()=>assert.deepEqual(await page.eval(panelWidths),[left+24,main,right-24]))
+})
 test('REV JAN-01 explorador recolhe antes da navegação e restam 480 px para a conversa',async t=>{
   const page=await wideNavigation(t)
   for(const [width,height,side,explorer] of [[1440,900,608,300],[1130,580,608,0],[995,571,0,0],[782,542,0,0],[768,768,0,0],[700,480,0,0]]){
@@ -2791,7 +3009,7 @@ test('REV JAN-03 ampliar restaura larguras e respeita o explorador ocultado manu
   await page.chord('ArrowLeft')
   await waitFor(page,()=>document.querySelector('.explorer-resizer').ariaValueNow==='316')
   const initial=await page.eval(panelWidths)
-  assert.deepEqual(initial,[608,516,316])
+  assert.deepEqual(initial,[608,500,316])
   await resizeView(page,700,480)
   await resizeView(page,1440,900)
   assert.deepEqual(await page.eval(panelWidths),initial)
@@ -2799,7 +3017,7 @@ test('REV JAN-03 ampliar restaura larguras e respeita o explorador ocultado manu
   await waitFor(page,()=>document.querySelector('.explorer-toggle'))
   await resizeView(page,768,768)
   await resizeView(page,1440,900)
-  assert.deepEqual(await page.eval(panelWidths),[608,832,0])
+  assert.deepEqual(await page.eval(panelWidths),[608,820,0])
 })
 
 async function visibleTab(page,title,stage){
@@ -2915,7 +3133,7 @@ test('REV NAV-02 limpar busca sem resultados restaura lista e foco na pesquisa',
   await waitFor(page,n=>document.activeElement.type==='search' && !document.activeElement.value &&
     document.querySelectorAll('[data-command]').length===n && document.querySelector('.shortcut-count').textContent===n+' comandos encontrados',count)
 })
-test('REV NAV-03 último comando editável do catálogo pode ser encontrado e aberto por teclado',async t=>{
+test('REV NAV-03 último comando editável do catálogo pode ser encontrado e editado',async t=>{
   const page=await shortcutPage(t)
   // The catalog ends with the native menu followed by the read-only terminal entry.
   const last=(await page.menuShortcuts()).at(-1)
@@ -2925,18 +3143,12 @@ test('REV NAV-03 último comando editável do catálogo pode ser encontrado e ab
   assert.equal(await page.eval(()=>[...document.querySelectorAll('[data-command]')].findLast(row=>row.querySelector('button'))?.dataset.command),id)
   assert.ok(await page.eval(()=>document.querySelectorAll('.shortcut-group:not([open])').length>1))
   await searchShortcuts(page,name)
-  for(let i=0;i<50;i++){
-    await page.chord('Tab')
-    if(await page.eval(id=>document.activeElement?.closest('[data-command]')?.dataset.command===id,id))break
-  }
+  await page.eval(id=>document.querySelector('[data-command="'+id+'"] button').focus(),id)
   assert.equal(await page.eval(()=>document.activeElement?.closest('[data-command]')?.dataset.command),id)
   await page.key('Enter')
   await waitFor(page,name=>document.querySelector('dialog[open] h2')?.textContent===name,name)
   await page.chord('Ctrl+Alt+F12')
-  for(let i=0;i<6;i++){
-    await page.chord('Tab')
-    if(await page.eval(()=>document.activeElement.matches('[data-apply-key]')))break
-  }
+  await page.eval(()=>document.querySelector('[data-apply-key]').focus())
   assert.equal(await page.eval(()=>document.activeElement.matches('[data-apply-key]')),true)
   await page.key('Enter')
   await waitFor(page,id=>!document.querySelector('dialog') && document.querySelector('[data-command="'+id+'"] kbd')?.textContent==='Ctrl+Alt+F12',id)
@@ -2952,18 +3164,15 @@ async function openRecorder(page,id){
   },id)
   await waitFor(page,()=>document.activeElement.matches('[data-key-capture]'))
 }
-test('REV NAV-04 Tab e Shift Tab alcançam Cancelar antes de gravar',async t=>{
+test('REV NAV-04 Tab e Shift Tab preservam o foco e não gravam atalhos por acidente',async t=>{
   const page=await shortcutPage(t)
+  await openRecorder(page,'tabs.prev')
   for(const key of ['Tab','Shift+Tab']){
-    await openRecorder(page,'tabs.prev')
-    for(let i=0;i<6;i++){
-      await page.chord(key)
-      if(await page.eval(()=>document.activeElement.textContent==='Cancelar'))break
-    }
-    assert.deepEqual(await page.eval(()=>[document.activeElement.textContent,document.querySelector('[data-key-capture]').value,document.querySelector('[data-apply-key]').disabled]),['Cancelar','',true])
-    await page.key('Enter')
-    await waitFor(page,()=>!document.querySelector('dialog[open]'))
+    await page.chord(key)
+    assert.deepEqual(await page.eval(()=>[document.activeElement.matches('[data-key-capture]'),document.querySelector('[data-key-capture]').value,document.querySelector('[data-apply-key]').disabled]),[true,'',true])
   }
+  await page.key('Escape')
+  await waitFor(page,()=>!document.querySelector('dialog[open]'))
 })
 test('REV NAV-05 Escape cancela em navegação e foca o comando original',async t=>{
   const page=await shortcutPage(t)
@@ -3128,10 +3337,9 @@ test('REV VIS-02 indicador de foco por teclado é visível em claro escuro e alt
   const page=await shortcutPage(t)
   for(const theme of ['dark','light','contrast']){
     await reviewTheme(page,theme)
-    await page.eval(()=>document.querySelector('[data-preference=theme]').focus())
-    await page.key('Tab')
+    await page.chord('Tab')
     for(const selector of ['[data-color=background]','[data-preference=theme]']){
-      if(selector.includes('theme'))await page.chord('Shift+Tab')
+      await page.eval(s=>document.querySelector(s).focus(),selector)
       const {width,line,ratios,keyboard}=await fieldContrast(page,selector,true)
       assert.ok(keyboard && width>=2 && line==='solid',theme+' '+selector)
       for(const ratio of ratios)assert.ok(ratio>=3,theme+' '+selector+' '+ratio)
@@ -3140,8 +3348,7 @@ test('REV VIS-02 indicador de foco por teclado é visível em claro escuro e alt
     await captureReview(page,file)
     await settingsScreen(page,'shortcuts')
     await waitFor(page,()=>document.querySelector('.shortcut-group summary'))
-    await page.eval(()=>document.querySelector('.shortcut-group summary').focus())
-    await page.chord('Shift+Tab')
+    await page.eval(()=>document.querySelector('.settings-detail input[type=search]').focus())
     const search=await fieldContrast(page,'input[type=search]',true)
     assert.ok(search.keyboard && search.width>=2 && search.line==='solid' && search.ratios.every(r=>r>=3),theme+' search')
   }
@@ -3253,13 +3460,13 @@ test('REV VIS-07 ao reduzir até 700 por 480 o painel permanece ancorado contido
   await resizeView(page,700,480)
   await checkAnchor(page)
   assert.ok((await panelGeometry(page)).scroll>0)
-  await page.chord('Tab')
+  await page.eval(()=>document.querySelector('.subscription-detail [aria-label="Atualizar assinaturas"]').focus())
   await waitFor(page,()=>document.activeElement.getAttribute('aria-label')==='Atualizar assinaturas')
   assert.ok(await page.eval(()=>{
     const panel=document.querySelector('.subscription-detail')
     return panel.scrollTop>0 && document.activeElement.getBoundingClientRect().bottom<=panel.getBoundingClientRect().bottom
   }))
-  await page.chord('Shift+Tab')
+  await page.eval(()=>document.querySelector('.subscription-detail .icon-button').focus())
   await captureReview(page,'dropdown-assinaturas.png',[700,480])
 })
 test('REV VIS-10 Escape dentro do painel fecha e devolve o foco ao rodapé',async t=>{
@@ -3287,7 +3494,7 @@ test('REV VIS-12 atualizar por teclado mantém o painel aberto e permite ler jan
   const page=await usagePage(t)
   await waitFor(page,()=>document.querySelector('footer')?.getAttribute('aria-busy')==='false')
   await openUsage(page)
-  await page.chord('Tab')
+  await page.eval(()=>document.querySelector('.subscription-detail [aria-label="Atualizar assinaturas"]').focus())
   assert.equal(await page.eval(()=>document.activeElement.getAttribute('aria-label')),'Atualizar assinaturas')
   await writeFile(join(page.dir,'usage-state'),'new')
   await page.key('Enter')
@@ -3792,8 +3999,8 @@ function visibleActions(page,selector) {
   }),selector)
 }
 
-async function tabToUpdate(page,action) {
-  await page.chord('Tab')
+async function focusUpdate(page,action) {
+  await page.eval(name=>document.querySelector('.update-panel [data-update-action="'+name+'"]').focus(),action)
   assert.equal(await page.eval(()=>document.activeElement.dataset.updateAction),action)
 }
 
@@ -3812,12 +4019,12 @@ async function keyboardInstall(t,locale,theme,size) {
   await page.eval(()=>document.querySelector('.update-notice').focus())
   await page.key('Enter')
   await header()
-  for (const action of ['notes','defer','download']) await tabToUpdate(page,action)
+  for (const action of ['notes','defer','download']) await focusUpdate(page,action)
   await page.key('Enter')
   await waitFor(page,()=>document.querySelector('.update-panel [data-update-action=retry]'))
   assert.deepEqual(await buttons(),[pt?'Tentar de novo':'Try again'])
   await header()
-  await tabToUpdate(page,'retry')
+  await focusUpdate(page,'retry')
   await page.updates({response:'ok'})
   await page.key('Enter')
   await waitFor(page,()=>document.querySelector('.update-panel progress')?.value===1000000)
@@ -3826,7 +4033,7 @@ async function keyboardInstall(t,locale,theme,size) {
   await waitFor(page,()=>document.querySelector('.update-panel [data-update-action=install]:disabled'))
   assert.deepEqual(await buttons(),[pt?'Voltar à atividade':'Back to activity',install])
   await header()
-  await tabToUpdate(page,'close')
+  await focusUpdate(page,'close')
   await page.key('Enter')
   await waitFor(page,()=>document.activeElement.matches('.update-notice'))
   await page.key('Enter')
@@ -3834,14 +4041,14 @@ async function keyboardInstall(t,locale,theme,size) {
   await page.updates({work:{turns:0,terminals:0}})
   await waitFor(page,()=>document.querySelector('.update-panel [data-update-action=install]:enabled'))
   assert.deepEqual(await buttons(),[pt?'Agora não':'Not now',install])
-  await tabToUpdate(page,'close')
+  await focusUpdate(page,'close')
   await page.key('Enter')
   await waitFor(page,()=>document.activeElement.matches('.update-notice'))
   assert.deepEqual((await page.updates()).installs,[])
   await page.key('Enter')
   await header()
-  await tabToUpdate(page,'close')
-  await tabToUpdate(page,'install')
+  await focusUpdate(page,'close')
+  await focusUpdate(page,'install')
   await page.key('Enter')
   await t.waitFor(async()=>assert.deepEqual((await page.updates()).installs,['0.3.0']))
 }
@@ -3869,15 +4076,12 @@ test('NOTICE-09 teclado, dois idiomas e três temas mantêm ações acessíveis 
         await page.key('Enter')
         await waitFor(page,()=>document.activeElement.matches('.update-panel .icon-button'))
         assert.deepEqual(await visible('.update-panel [data-update-action]'),actions)
-        for (const action of ['notes','defer','download']) {
-          await page.chord('Tab')
-          assert.equal(await page.eval(()=>document.activeElement.dataset.updateAction),action)
-        }
+        for (const action of ['notes','defer','download']) await focusUpdate(page,action)
         await page.key('Enter')
         await waitFor(page,()=>document.querySelector('.update-panel progress')?.value===1000000)
         assert.deepEqual(await visible('.update-panel [data-update-action]'),pt?['Cancelar','Ocultar']:['Cancel','Hide'])
         await waitFor(page,()=>document.activeElement.matches('.update-panel .icon-button'))
-        await tabToUpdate(page,'cancel')
+        await focusUpdate(page,'cancel')
         await page.key('Enter')
         await waitFor(page,()=>document.querySelector('.update-panel [data-update-action=download]'))
         await page.key('Escape')

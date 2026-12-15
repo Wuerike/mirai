@@ -78,7 +78,9 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
   let next = 0
   const pending = new Map()
   async function launch() {
-    host = spawn(electron, ['dist/desktop-test-host.cjs', dir], {stdio,env:{...process.env,MIRAI_FIXTURE_UPDATES:updates?'1':'',
+    // On scaled Windows displays the offscreen viewport can round up by one pixel.
+    const scale = process.platform === 'win32' ? ['--force-device-scale-factor=1'] : []
+    host = spawn(electron, ['dist/desktop-test-host.cjs', ...scale, dir], {stdio,env:{...process.env,MIRAI_FIXTURE_UPDATES:updates?'1':'',
       MIRAI_FIXTURE_LOCALE:locale??'',MIRAI_FIXTURE_SECONDARY:secondary?.dir??'',MIRAI_FIXTURE_PLATFORM:navigatorPlatform??''}})
     children.push(host)
     await ready(host)
@@ -110,6 +112,7 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
     tabSaveGate:action=>rpc('tabSaveGate',action),
     paintKey:options=>rpc('paintKey',options),versions:()=>rpc('versions'),
     scope, dir, secondary, restart, chord:key=>rpc('chord',key), menu:()=>rpc('menu'), menuShortcuts:()=>rpc('menuShortcuts'), menuKey:key=>rpc('menuKey',key), evaluate: source => rpc('eval', source), eval: (fn, ...args) => rpc('eval', `(${fn.toString()})(...${JSON.stringify(args)})`),
+    pointer:event=>rpc('pointer',event),
     wheel: (x,y,deltaX,deltaY) => rpc('pointer',{type:'mouseWheel',x,y,deltaX,deltaY}),
     clickAt: (x,y,count=1) => rpc('clickAt',{x,y,count}), selectAll: () => rpc('selectAll'),
     async drag(from,to) {
