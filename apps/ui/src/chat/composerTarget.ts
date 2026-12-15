@@ -25,10 +25,10 @@ export function writeComposerDraft(key: string, text: string) {
 }
 
 /** Returns the text of a rewound message to its own composer. */
-export function fillComposer(target: Target, text: string) {
+export function fillComposer(target: Target, text: string, focus = true) {
   const key = composerKey(target)
   writeComposerDraft(key, text)
-  composerFills.dispatchEvent(new CustomEvent(key, { detail: text }))
+  composerFills.dispatchEvent(new CustomEvent(key, { detail: { text, focus } }))
 }
 
 /** Adds a mention to the end of the targeted session's draft. */

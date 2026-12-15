@@ -1531,6 +1531,43 @@ test('PACK Menção, foco e envio atingem o compositor do painel que recebeu o g
   assert.deepEqual(await fixtureDrafts(page),['','Guarde este texto'])
 })
 
+test('O rascunho conserva imagens ao sair da sessão e depois de uma falha de envio',async t=>{
+  const page=await activityWithSessions(t,2)
+  await clickTabLabel(page,'Sessão 1')
+  await page.eval(()=>{
+    const data=new DataTransfer()
+    data.items.add(new File([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aArsAAAAASUVORK5CYII='),c=>c.charCodeAt(0))],
+      'imagem.png',{type:'image/png'}))
+    const field=document.querySelector('.composer-field textarea')
+    field.focus()
+    field.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}))
+  })
+  const thumbnail='.chat-composer .attachment img[alt="imagem.png"]'
+  await waitFor(page,selector=>document.querySelector(selector)?.src.startsWith('blob:'),thumbnail)
+  const url=await page.eval(selector=>document.querySelector(selector).src,thumbnail)
+  await clickTabLabel(page,'Sessão 2')
+  assert.equal(await page.eval(selector=>!!document.querySelector(selector),thumbnail),false)
+  await clickCenter(page,'.rail-settings')
+  await waitFor(page,()=>!document.querySelector('.chat-composer'))
+  await clickCenter(page,'.activity-rail button[aria-label="Atividades"]')
+  await waitFor(page,()=>document.querySelector('.workspace-tabs'))
+  await clickTabLabel(page,'Sessão 1')
+  await waitFor(page,(selector,src)=>document.querySelector(selector)?.src===src,thumbnail,url)
+  await page.sends({delay:450,fail:true})
+  await page.eval(()=>document.querySelector('.composer-field textarea').focus())
+  await page.type('Com imagem')
+  await page.key('Enter')
+  await waitFor(page,selector=>!document.querySelector(selector),thumbnail)
+  await clickTabLabel(page,'Sessão 2')
+  await new Promise(resolve=>setTimeout(resolve,500))
+  await clickTabLabel(page,'Sessão 1')
+  await waitFor(page,(selector,src)=>document.querySelector(selector)?.src===src &&
+    document.querySelector('.composer-field textarea')?.value==='Com imagem',thumbnail,url)
+  await page.eval(()=>document.querySelector('.composer-field textarea').focus())
+  await page.key('Enter')
+  await waitFor(page,selector=>!document.querySelector(selector) && document.querySelector('.user-message:not([data-pending]) .attachment'),thumbnail)
+})
+
 function readTabs(page){
   return packCommand(page,'tabs.read',page.scope)
 }

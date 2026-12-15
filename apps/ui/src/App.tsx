@@ -22,6 +22,7 @@ import { RightSidebar } from './explorer/RightSidebar'
 import { mentionText, retarget } from './explorer/rules'
 import type { TreeHost } from './explorer/FileTree'
 import { appendToComposer, composerFieldId, composerKey } from './chat/composerTarget'
+import { discardComposerImages } from './chat/composerImages'
 import { FileView } from './files/FileView'
 import { Terminals } from './worktrees/Terminals'
 import { Tools } from './worktrees/Tools'
@@ -116,6 +117,15 @@ export function App() {
     void window.mirai!.command(command('navigation.select',{environmentId,workspaceId})).catch(err=>console.error(String(err)))
   }
   const activities = useMemo(()=>environments.flatMap(env=>projectActivities(env.events)),[environments])
+  useEffect(()=>{
+    const archived = new Set(activities.filter(activity=>activity.archived).map(activity=>stripKey(activity.target)))
+    const current = new Map(sessions.map(session=>[session.key,session]))
+    discardComposerImages(target=>{
+      const session=current.get(sessionKey(target))
+      return archived.has(stripKey(target)) || !!session && (!!session.ended || target.conversationId!==session.target.conversationId)
+    })
+  },[activities,sessions])
+
   function openNewSession(target:Target, group:TabGroupId) {
     focusComposer.current=sessionKey(target)
     navigate(target,undefined,group)

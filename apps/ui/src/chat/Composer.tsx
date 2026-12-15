@@ -5,7 +5,7 @@ import { sending, sendFailed } from './pending'
 import { Icon } from '../Icon'
 import { Handoff } from './Handoff'
 import { sessionEffectiveAccess, type Session } from '../navigation'
-import { addImages, DraftImages, encodeImages, type DraftImage } from './Attachments'
+import { addImages, DraftImages, encodeImages, imageDraftError, type DraftImage } from './Attachments'
 import { providerCatalogKey, useComposerMenus } from './ComposerMenus'
 import { modeLabels } from '../sessions/AccessModePicker'
 import { ConfirmDialog } from '../ui/Dialog'
@@ -13,7 +13,8 @@ import { MenuButton } from '../ui/Menu'
 import { errorText } from '../ui/useAction'
 import { draggedPaths, mentionText, pathsType } from '../explorer/rules'
 import { expand, mentionParts, shorten, type Mentions } from './mentions'
-import { composerFieldId, composerFills, composerKey, readComposerDraft, writeComposerDraft } from './composerTarget'
+import { composerFieldId, composerFills, composerKey, fillComposer, readComposerDraft, writeComposerDraft } from './composerTarget'
+import { composerImages, finishComposerImages, setComposerImages, takeComposerImages, useComposerImages } from './composerImages'
 
 interface Model { value: string; displayName: string; description: string }
 
@@ -118,9 +119,13 @@ export function Composer({ session, limit, connected, available, inventory, canE
   const fieldId = composerFieldId(session.key)
   // The draft keeps mentions short; `mentions` holds their full paths, and the stored draft is the full text.
   const mentions = useRef<Mentions>(new Map())
-  const [draft, setDraft] = useState(() => shorten(readComposerDraft(session.target), mentions.current))
+  const [draft, setDraftState] = useState(() => shorten(readComposerDraft(session.target), mentions.current))
+  function setDraft(text:string) {
+    writeComposerDraft(conversation, expand(text, mentions.current))
+    setDraftState(text)
+  }
   const [error, setError] = useState('')
-  const [images, setImages] = useState<DraftImage[]>([])
+  const images = useComposerImages(session.target)
   const [refused, setRefused] = useState<string[]>([])
   const [caret, setCaret] = useState(0)
   const [focused, setFocused] = useState(false)
@@ -139,29 +144,29 @@ export function Composer({ session, limit, connected, available, inventory, canE
     return false
   })
   useEffect(() => {
-    const fill = (event: globalThis.Event) => { setDraft(shorten((event as CustomEvent<string>).detail, mentions.current)); field.current?.focus() }
+    const fill = (event: globalThis.Event) => {
+      const {text,focus} = (event as CustomEvent<{text:string;focus:boolean}>).detail
+      setDraftState(shorten(text, mentions.current))
+      if(focus)field.current?.focus()
+    }
     composerFills.addEventListener(conversation, fill)
     return () => composerFills.removeEventListener(conversation, fill)
   }, [conversation])
-  const kept = useRef(images)
-  kept.current = images
-  useEffect(() => () => { for (const image of kept.current) URL.revokeObjectURL(image.url) }, [])
-  useEffect(() => {
-    writeComposerDraft(conversation, expand(draft, mentions.current))
-  }, [conversation, draft])
   useLayoutEffect(() => {
     const el = field.current
     if (!el) return
     el.style.height = 'auto'
     if (draft) el.style.height = `${el.scrollHeight}px`
   }, [draft])
+  const imageError=imageDraftError(images)
+  const attachmentErrors=imageError && !refused.includes(imageError) ? [...refused,imageError] : refused
   const text = draft.trim()
   const resume=text==='/resume'
   const stopping = session.running && !text && !images.length
 
   function attach(files: File[]) {
-    const result = addImages(images, files)
-    setImages(result.images); setRefused(result.errors)
+    const result = addImages(composerImages(session.target), files)
+    setComposerImages(session.target,result.images); setRefused(result.errors)
   }
   function paste(event: ClipboardEvent) {
     const files = [...event.clipboardData.files]
@@ -211,7 +216,7 @@ export function Composer({ session, limit, connected, available, inventory, canE
   }, [])
   function remove(image: DraftImage) {
     URL.revokeObjectURL(image.url)
-    setImages(images.filter(i => i !== image)); setRefused([])
+    setComposerImages(session.target,composerImages(session.target).filter(i => i !== image)); setRefused([])
   }
 
   async function chooseInitialAgent(provider: ProviderName) {
@@ -230,16 +235,24 @@ export function Composer({ session, limit, connected, available, inventory, canE
       waitingToSend.current = true
       try { if (!await selection.current) return } finally { waitingToSend.current = false }
     }
-    const sent = images
-    setError(''); setRefused([]); setDraft(''); setImages([])
-    const request = command('chat.send', session.target, { text: expand(draft, mentions.current) })
+    const submitted = readComposerDraft(session.target)
+    const currentImages = composerImages(session.target)
+    if (!submitted.trim() && !currentImages.length) return
+    if (imageDraftError(currentImages)) return
+    const sent = takeComposerImages(session.target)
+    setError(''); setRefused([]); setDraft('')
+    const request = command('chat.send', session.target, { text: submitted })
     sending(conversation, request)
     try {
       if (sent.length) request.payload.images = await encodeImages(sent)
       await window.mirai!.command(request)
-      for (const image of sent) URL.revokeObjectURL(image.url)
+      finishComposerImages(session.target,sent,true)
     } catch (err) {
-      sendFailed(conversation, request.operationId, err); setDraft(current => current || draft); setImages(current => current.length ? current : sent)
+      sendFailed(conversation, request.operationId, err)
+      if (finishComposerImages(session.target,sent,false) && submitted) {
+        const current = readComposerDraft(session.target)
+        fillComposer(session.target,current ? submitted+'\n'+current : submitted,false)
+      }
     }
   }
   async function stop() {
@@ -270,7 +283,7 @@ export function Composer({ session, limit, connected, available, inventory, canE
         onScroll={e => { if (marks.current) marks.current.scrollTop = e.currentTarget.scrollTop }}
         onKeyDown={keyDown} onPaste={paste}/>
     </div>
-    {refused.map(message => <p key={message} className="composer-error" role="alert">{message}</p>)}
+    {attachmentErrors.map(message => <p key={message} className="composer-error" role="alert">{message}</p>)}
     {session.status && !session.running && <span className="composer-status" role="status">{session.status}</span>}
     {error && <p className="composer-error" role="alert">{error}</p>}
     <div className="composer-bar">
@@ -282,7 +295,7 @@ export function Composer({ session, limit, connected, available, inventory, canE
       {session.context && <ContextRing context={session.context}/>}
       {stopping ? <button type="button" className="composer-stop" aria-label={t('stop')} title={t('stop')} disabled={!connected} onClick={() => void stop()}><span/></button>
         : <button type="submit" className="composer-send" aria-label={t('send')} title={t('send')}
-           disabled={!connected || (!canSend && !resume) || (!text && !images.length)}><Icon name="send"/></button>}
+           disabled={!connected || (!canSend && !resume) || (!text && !images.length) || !!imageError}><Icon name="send"/></button>}
     </div>
   </form>
 }

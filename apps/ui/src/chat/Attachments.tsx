@@ -9,6 +9,14 @@ export interface Attachment { id: string; name: string; mediaType: string }
 
 const types = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 const mb = 1 << 20
+const maxImages = 20
+const maxBytes = 64 * mb
+
+export function imageDraftError(images:DraftImage[]) {
+  if(images.length>maxImages)return t('attachmentCountLimit')
+  if(images.reduce((total,image)=>total+image.file.size,0)>maxBytes)return t('totalAttachmentSizeLimit')
+}
+
 
 /** Adds pasted or dropped files to the message, refusing what the service would refuse. */
 export function addImages(current: DraftImage[], files: File[]) {
@@ -17,8 +25,8 @@ export function addImages(current: DraftImage[], files: File[]) {
   for (const file of files) {
     if (!types.includes(file.type)) errors.push(t('unsupportedAttachmentFormat', file.name))
     else if (file.size > 50 * mb) errors.push(t('attachmentExceedsSizeLimit', file.name))
-    else if (images.length >= 20) errors.push(t('attachmentCountLimit'))
-    else if (total + file.size > 64 * mb) errors.push(t('totalAttachmentSizeLimit'))
+    else if (images.length >= maxImages) errors.push(t('attachmentCountLimit'))
+    else if (total + file.size > maxBytes) errors.push(t('totalAttachmentSizeLimit'))
     else { images.push({ file, url: URL.createObjectURL(file) }); total += file.size }
   }
   return { images, errors: [...new Set(errors)] }
