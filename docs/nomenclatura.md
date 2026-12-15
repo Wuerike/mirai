@@ -381,7 +381,7 @@ Chaves no localStorage da janela:
 
 | Chave | Conteúdo |
 |---|---|
-| `mirai.draft.<conversationId>` | texto do composer |
+| `mirai.draft.<escopo da conversa>` | texto do composer |
 | `mirai.explorer.<activityId>` | estado do explorador |
 | `mirai.explorer.width` | largura do explorador |
 | `mirai.sidebar.width` | largura da barra lateral |

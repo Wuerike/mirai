@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import { mkdir, readFile, readdir, rm as removeFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { build } from 'esbuild'
 import test, { before } from 'node:test'
 import { buildFixtures, desktop, newTab, waitFor } from './harness.mjs'
 import { watchAuthorization } from '../packaging/update-smoke.mjs'
@@ -16,7 +17,7 @@ import { watchAuthorization } from '../packaging/update-smoke.mjs'
 before(buildFixtures)
 
 async function message(page, text) {
-  await page.eval(() => document.querySelector('#chat-message').focus())
+  await page.eval(() => document.querySelector('.composer-field textarea').focus())
   await page.type(text)
   await page.key('Enter')
   await waitFor(page,text=>[...document.querySelectorAll('.user-bubble')].some(el=>el.textContent.includes(text)),text)
@@ -24,7 +25,7 @@ async function message(page, text) {
 
 test('CHAT-02 confirmações reconciliam cada envio uma vez na ordem da conversa', async t => {
   const page = await desktop(t)
-  await waitFor(page, () => document.querySelector('#chat-message'))
+  await waitFor(page, () => document.querySelector('.composer-field textarea'))
   await page.sends({ delay: 200, repeat: true })
   await message(page, 'mensagem um')
   await message(page, 'mensagem dois')
@@ -38,11 +39,11 @@ test('CHAT-02 confirmações reconciliam cada envio uma vez na ordem da conversa
 
 test('CHAT-03 falha de envio mantém texto disponível para nova tentativa', async t => {
   const page = await desktop(t)
-  await waitFor(page, () => document.querySelector('#chat-message'))
+  await waitFor(page, () => document.querySelector('.composer-field textarea'))
   await page.sends({ delay: 160, fail: true })
   await message(page, 'texto recuperável')
   await waitFor(page, () => document.querySelector('.user-message [role=alert]'))
-  assert.equal(await page.eval(() => document.querySelector('#chat-message').value), 'texto recuperável')
+  assert.equal(await page.eval(() => document.querySelector('.composer-field textarea').value), 'texto recuperável')
   await page.key('Enter')
   await waitFor(page, () => document.querySelector('.user-message:not([data-pending])') && !document.querySelector('.user-message [role=alert]'))
   assert.equal(await page.eval(() => document.querySelectorAll('.user-message').length), 1)
@@ -51,7 +52,7 @@ test('CHAT-03 falha de envio mantém texto disponível para nova tentativa', asy
 
 test('TERM-02 digitação e colagem chegam em ordem com e sem eco', async t => {
   const page = await desktop(t)
-  await waitFor(page, () => document.querySelector('#chat-message'))
+  await waitFor(page, () => document.querySelector('.composer-field textarea'))
   await newTab(page, 'Novo terminal')
   await waitFor(page, () => document.querySelector('.xterm-rows')?.textContent.includes('MIRAI>'))
   for (const echo of ['echo', '-echo']) {
@@ -89,7 +90,7 @@ test('TERM-02 digitação e colagem chegam em ordem com e sem eco', async t => {
 const suggestion = '[aria-label="Sugestão de título"]'
 async function titlePage(t, prompt = 'Organizar notas da reunião') {
   const page = await desktop(t)
-  await waitFor(page, () => document.querySelector('#chat-message'))
+  await waitFor(page, () => document.querySelector('.composer-field textarea'))
   await message(page, prompt)
   await waitFor(page, selector => document.querySelector(selector), suggestion)
   return page
@@ -152,7 +153,7 @@ test('TITLE-03 dispensar título mantém o nome e encerra a sugestão', async t 
 
 test('TITLE-04 sugestão atrasada preserva título manual', async t => {
   const page = await desktop(t)
-  await waitFor(page, () => document.querySelector('#chat-message'))
+  await waitFor(page, () => document.querySelector('.composer-field textarea'))
   await page.sends({delay:800})
   await message(page, 'Possível sugestão atrasada')
   await page.eval(async scope => {
@@ -168,7 +169,7 @@ test('TITLE-04 sugestão atrasada preserva título manual', async t => {
 
 async function delegationPage(t, prompt) {
   const page = await desktop(t)
-  await waitFor(page, () => document.querySelector('#chat-message'))
+  await waitFor(page, () => document.querySelector('.composer-field textarea'))
   await message(page, prompt)
   await waitFor(page, () => document.querySelector('.nav-session[title="Dizer oi"]'))
   return page
@@ -270,13 +271,13 @@ test('PACK-064 Entrada vazia oferece instalar ou continuar',async t=>{
   assert.deepEqual(await agentAttempts(page),[])
   await clickAgentButton(page,'Cancelar')
   await clickAgentButton(page,'Continuar sem agente')
-  await waitFor(page,dialog=>!document.querySelector(dialog)&&document.querySelector('#chat-message'),agentDialog)
+  await waitFor(page,dialog=>!document.querySelector(dialog)&&document.querySelector('.composer-field textarea'),agentDialog)
   assert.deepEqual(await agentAttempts(page),[])
 })
 
 async function continueWithoutAgent(page){
   await clickAgentButton(page,'Continuar sem agente')
-  await waitFor(page,dialog=>!document.querySelector(dialog)&&document.querySelector('#chat-message'),agentDialog)
+  await waitFor(page,dialog=>!document.querySelector(dialog)&&document.querySelector('.composer-field textarea'),agentDialog)
 }
 
 test('PACK-065 Sem agente preserva operações locais',async t=>{
@@ -326,15 +327,15 @@ test('PACK-066 Execução indisponível preserva o texto',async t=>{
   const page=await desktop(t,'setup')
   await continueWithoutAgent(page)
   const draft='Delegue esta revisão depois'
-  await clickAgentControl(page,'#chat-message')
+  await clickAgentControl(page,'.composer-field textarea')
   await page.type(draft)
   assert.equal(await page.eval(()=>document.querySelector('.composer-send').disabled),true)
   await page.key('Enter')
-  assert.equal(await page.eval(()=>document.querySelector('#chat-message').value),draft)
+  assert.equal(await page.eval(()=>document.querySelector('.composer-field textarea').value),draft)
   const {tabs}=await packCommand(page,'tabs.read',page.scope)
   await assert.rejects(packCommand(page,'assignment.start',tabs[0].target,{title:'Sem agente',instruction:draft}),/claude/i)
   await page.restart()
-  await waitFor(page,draft=>document.querySelector('#chat-message')?.value===draft,draft)
+  await waitFor(page,draft=>document.querySelector('.composer-field textarea')?.value===draft,draft)
   assert.equal(await page.eval(()=>document.querySelectorAll('.user-bubble, .nav-session[title="Sem agente"]').length),0)
   assert.deepEqual(await agentAttempts(page),[])
 })
@@ -466,22 +467,22 @@ test('PACK Compositor vazio mantém a sessão e o rascunho no ambiente de origem
   await waitComposerAgents(page,['claude'])
   const {tabs:[{target}]}=await packCommand(page,'tabs.read',source.scope)
   const draft='Rascunho do ambiente de origem'
-  await clickAgentControl(page,'#chat-message')
+  await clickAgentControl(page,'.composer-field textarea')
   await page.type(draft)
   await openFixtureActivity(page,second)
   await continueWithoutAgent(page)
   await waitComposerAgents(page,[])
-  assert.equal(await page.eval(()=>document.querySelector('#chat-message').value),'')
+  assert.equal(await page.eval(()=>document.querySelector('.composer-field textarea').value),'')
   await openFixtureActivity(page,first)
   await waitComposerAgents(page,['claude'])
-  assert.equal(await page.eval(()=>document.querySelector('#chat-message').value),draft)
+  assert.equal(await page.eval(()=>document.querySelector('.composer-field textarea').value),draft)
   await removeFile(join(source.dir,'agent-present-claude'))
   await packCommand(page,'providers.detect',source.scope)
   await waitComposerAgents(page,[])
   await waitFor(page,()=>document.querySelector('.chat-note')?.textContent==='Claude Code está indisponível neste ambiente.')
   await clickAgentControl(page,composerAgent)
   assert.equal(await page.eval(selector=>document.querySelector(selector).disabled,composerAgent),true)
-  assert.equal(await page.eval(()=>document.querySelector('#chat-message').value),draft)
+  assert.equal(await page.eval(()=>document.querySelector('.composer-field textarea').value),draft)
   assert.deepEqual((await packCommand(page,'tabs.read',source.scope)).tabs[0].target,target)
 })
 
@@ -501,7 +502,7 @@ async function expectUsageAgents(page,providers){
 
 async function showComposer(page){
   await clickAgentControl(page,'.activity-rail button[aria-label="Atividades"]')
-  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
 }
 
 test('PACK-057 Três seletores refletem somente os detectados',async t=>{
@@ -627,7 +628,7 @@ test('PACK-074 Nova detecção não inicia instalação',async t=>{
 
 async function packDelegationPage(t) {
   const page = await desktop(t)
-  await waitFor(page, () => document.querySelector('#chat-message'))
+  await waitFor(page, () => document.querySelector('.composer-field textarea'))
   const { tabs } = await packCommand(page,'tabs.read',page.scope)
   const origin = tabs.find(tab => tab.kind === 'session').target
   return { page, origin }
@@ -902,6 +903,78 @@ test('PACK Conversa preserva o caminho usado por ferramentas, explorador e termi
   await waitFor(page,path=>document.querySelector('.xterm-rows')?.textContent.replace(/\\/g,'/').includes(path),path.replace(/\\/g,'/'))
 })
 
+const fixturePanels='#composer-fixture .conversation-body'
+const fixtureField=panel=>fixturePanels+':nth-child('+panel+') .composer-field textarea'
+let composerFixture
+async function mountComposers(page,targets,path){
+  composerFixture??=build({bundle:true,write:false,jsx:'automatic',format:'iife',globalName:'miraiComposerFixture',
+    define:{'process.env.NODE_ENV':'"production"'},entryPoints:['apps/desktop/test/composer-fixture.tsx']})
+  const {outputFiles:[script]}=await composerFixture
+  await page.evaluate(script.text)
+  await page.eval((targets,path)=>window.miraiComposerFixture.mount(targets,path),targets,path)
+  await waitFor(page,(panels,count)=>document.querySelectorAll(panels+' textarea').length===count,fixturePanels,targets.length)
+}
+
+async function twoSessions(t){
+  const {page}=await packDelegationPage(t)
+  await newTab(page,'Nova sessão')
+  await waitFor(page,()=>document.querySelector('.workspace-tab [aria-selected=true]')?.textContent==='Sessão 2')
+  const {path}=await packCommand(page,'files.list',page.scope)
+  const targets=await withStore(page,store=>store.events(0).filter(event=>event.kind==='session.opened').map(event=>event.target))
+  assert.equal(targets.length,2)
+  await clickCenter(page,'.rail-settings')
+  await waitFor(page,()=>document.querySelector('.settings-detail')&&!document.querySelector('.composer-field textarea'))
+  return {page,path,targets}
+}
+
+const fixtureDrafts=page=>page.eval(panels=>[...document.querySelectorAll(panels+' textarea')].map(field=>field.value),fixturePanels)
+
+test('PACK Dois compositores identificam os campos e preservam rascunhos distintos',async t=>{
+  const {page,path,targets}=await twoSessions(t)
+  await page.eval(target=>localStorage.setItem('mirai.draft.'+target.conversationId,'Rascunho anterior'),targets[0])
+  await mountComposers(page,targets,path)
+  const controls=await page.eval(panels=>[...document.querySelectorAll(panels+' textarea')].map(field=>({
+    id:field.id,labels:[...field.labels].map(label=>[label.textContent,label.control===field]),
+  })),fixturePanels)
+  assert.equal(new Set(controls.map(control=>control.id)).size,2)
+  assert.ok(controls.every(control=>control.id&&control.labels.length===1&&control.labels[0][1]))
+  assert.deepEqual(await fixtureDrafts(page),['Rascunho anterior',''])
+  await clickCenter(page,fixtureField(1))
+  await page.chord('End')
+  await page.type(' revisado')
+  await clickCenter(page,fixtureField(2))
+  await page.type('Outro rascunho')
+  await page.eval((targets,path)=>window.miraiComposerFixture.mount(targets,path),targets,path)
+  await waitFor(page,(panels,texts)=>[...document.querySelectorAll(panels+' textarea')].map(field=>field.value).join('|')===texts,fixturePanels,'Rascunho anterior revisado|Outro rascunho')
+  assert.deepEqual(await fixtureDrafts(page),['Rascunho anterior revisado','Outro rascunho'])
+})
+
+test('PACK Menção, foco e envio atingem o compositor do painel que recebeu o gesto',async t=>{
+  const {page,path,targets}=await twoSessions(t)
+  await mkdir(join(path,'notas'))
+  await writeFile(join(path,'notas','ensaio.txt'),'Notas para o envio de teste.\n')
+  await mountComposers(page,targets,path)
+  await clickCenter(page,fixtureField(1))
+  await page.type('Leia ')
+  await clickCenter(page,fixtureField(2))
+  await page.type('Guarde este texto')
+  const [x,y]=await page.eval(selector=>{
+    const box=document.querySelector(selector).getBoundingClientRect()
+    return [box.left+box.width/2,box.top+box.height/2]
+  },fixturePanels+':first-child .history-scroll')
+  await page.dropAt(x,y,[{mimeType:'application/x-mirai-paths',data:JSON.stringify({root:path,paths:['notas/ensaio.txt']})}])
+  await waitFor(page,s=>document.activeElement.matches(s)&&document.activeElement.value==='Leia @ensaio.txt ',fixtureField(1))
+  assert.deepEqual(await fixtureDrafts(page),['Leia @ensaio.txt ','Guarde este texto'])
+  await page.key('Enter')
+  await waitFor(page,s=>document.querySelector(s).value==='',fixtureField(1))
+  await withStore(page,async store=>{
+    const messages=()=>store.events(0).filter(event=>event.kind==='chat.message'&&event.payload.role==='user')
+    for(let attempt=0;attempt<80&&!messages().length;attempt++)await new Promise(resolve=>setTimeout(resolve,25))
+    assert.deepEqual(messages().map(event=>[event.target.sessionId,event.payload.text.trim()]),[[targets[0].sessionId,'Leia @notas/ensaio.txt']])
+  })
+  assert.deepEqual(await fixtureDrafts(page),['','Guarde este texto'])
+})
+
 async function packWheelHistory(page, distance) {
   const { x,y } = await page.eval(() => {
     const box = document.querySelector('.history-scroll').getBoundingClientRect()
@@ -917,7 +990,7 @@ async function packReviewPage(t, size) {
   if (capture) {
     await page.eval(() => localStorage.setItem('mirai.sidebar.width','300'))
     await page.reload()
-    await waitFor(page, () => document.querySelector('#chat-message'))
+    await waitFor(page, () => document.querySelector('.composer-field textarea'))
     const drafts=join(page.dir,'activities','desktop-test')
     await mkdir(join(drafts,'referências'),{recursive:true})
     await writeFile(join(drafts,'objetivos.md'),'# Objetivos da revisão\n')
@@ -999,7 +1072,7 @@ test('PACK-019 Nove delegadas preservam a altura da conversa', async t => {
   if (process.env.MIRAI_PACK_CAPTURES) {
     await page.eval(() => localStorage.setItem('mirai.sidebar.width','308'))
     await page.reload()
-    await waitFor(page, () => document.querySelector('#chat-message'))
+    await waitFor(page, () => document.querySelector('.composer-field textarea'))
   }
   const closeExplorer = await page.eval(() => document.querySelector('#workspace-explorer .explorer-heading > .icon-button')?.getBoundingClientRect().width > 0)
   if (closeExplorer) await page.eval(() => document.querySelector('#workspace-explorer .explorer-heading > .icon-button').click())
@@ -1126,7 +1199,7 @@ test('AGENT-03 indisponibilidade e falta de login preservam o prompt',async t=>{
     await waitFor(page,provider=>document.querySelector('[aria-label="Agente da conversa"]')?.value===provider,provider)
     await message(page,text)
     await waitFor(page,expected=>document.querySelector('.conversation-body').textContent.includes(expected),expected)
-    assert.ok(await page.eval(text=>document.querySelector('.conversation-body').textContent.includes(text)||document.querySelector('#chat-message').value===text,text))
+    assert.ok(await page.eval(text=>document.querySelector('.conversation-body').textContent.includes(text)||document.querySelector('.composer-field textarea').value===text,text))
   }
   await unavailable('copilot','GitHub Copilot precisa de login','texto para tentar novamente')
   await newTab(page,'Nova sessão')
@@ -1137,7 +1210,7 @@ test('AGENT-03 indisponibilidade e falta de login preservam o prompt',async t=>{
 const providerSelect='[aria-label="Trocar agente"]',reviewText='dialog.handoff-dialog textarea'
 async function handoffPage(t){
   const page=await desktop(t)
-  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   await message(page,'AUTOR claude')
   await waitFor(page,()=>document.querySelector('.assistant-author'))
   return page
@@ -1243,7 +1316,7 @@ test('REV CHAT-05 resposta tardia do agente anterior não substitui modelos nem 
   await chooseInitialAgent(page, 'codex')
   await writeFile(join(page.dir,'segurar-catalogo'),'')
   await page.eval(() => document.querySelector('.model-picker button').click())
-  await page.eval(() => document.querySelector('#chat-message').focus())
+  await page.eval(() => document.querySelector('.composer-field textarea').focus())
   await page.type('/catalogo')
   async function catalogReturned(action,agent) {
     for (let tries=0; tries<120; tries++){
@@ -1404,7 +1477,7 @@ test('REV PASS-04 marcar e desmarcar conserva a edição integral', async t=>{
 })
 test('REV PASS-05 inserção no cursor preserva prefixo e sufixo e segue a ordem da conversa', async t=>{
   const page=await desktop(t)
-  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   await withStore(page,store=>{
     const target=store.events(0).find(e=>e.kind==='session.opened').target
     for(const text of ['A\r\nB','XYZ'])store.append({target,operationId:crypto.randomUUID()},'chat.message',{role:'user',text})
@@ -1673,7 +1746,7 @@ test('SESSION-01 troca mantém aba atividade sessão e histórico após reabrir'
 })
 test('SESSION-02 prévia editável mostra origem destino objetivo decisões arquivos resultados e pendências',async t=>{
   const page=await desktop(t)
-  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   const prompt='Objetivo: conciliar o lote 482. Decisões: preservar os identificadores. Arquivos: compras-482.csv.'
   const result='Resultados: 17 divergências localizadas.\nPendências: revisar as três linhas duplicadas.'
   await message(page,prompt)
@@ -1783,7 +1856,7 @@ async function usageState(page,state){
 test('USAGE-01 rodapé mostra maior percentual da conta ou seus créditos',async t=>{
   const page=await usagePage(t,'usage-slow')
   await waitFor(page,()=>document.querySelector('footer [data-provider="claude"]')?.textContent.includes('87%'))
-  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   await message(page,'chat durante a consulta de limites')
   assert.ok(await page.eval(()=>document.querySelector('footer')?.getAttribute('aria-busy')==='true' && document.querySelector('.user-bubble')?.textContent.includes('chat durante a consulta')))
   await writeFile(join(page.dir,'usage-release'),'')
@@ -1849,7 +1922,7 @@ test('USAGE-05 executável isolado não aparece como assinatura',async t=>{
 
 test('REV CHAT-06 sugestão junto ao nome preserva o foco e o rascunho', async t=>{
   const page=await desktop(t)
-  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   await page.sends({delay:1000})
   await message(page,'Conferir o relatório')
   await page.type('Rascunho em andamento')
@@ -1857,8 +1930,8 @@ test('REV CHAT-06 sugestão junto ao nome preserva o foco e o rascunho', async t
   await waitFor(page,selector=>document.querySelector(selector),suggestion)
   assert.deepEqual(await page.eval(selector=>[
     document.querySelector(selector).closest('header')?.querySelector('h1')?.textContent,
-    document.activeElement.id,document.activeElement.value,
-  ],suggestion),['Sessão 1','chat-message','Rascunho em andamento'])
+    document.activeElement===document.querySelector('.composer-field textarea'),document.activeElement.value,
+  ],suggestion),['Sessão 1',true,'Rascunho em andamento'])
   await captureReview(page,'titulo.png')
 })
 test('REV CHAT-07 editar seleciona todo o título sugerido no campo focado',async t=>{
@@ -1899,7 +1972,7 @@ async function titleDecisions(page,check) {
 test('REV CHAT-09 aceitar salvar e dispensar anunciam o resultado e focam o compositor',async t=>{
   const page=await titlePage(t)
   await titleDecisions(page,async status=>{
-    await waitFor(page,status=>document.activeElement.id==='chat-message' && [...document.querySelectorAll('[role=status]')].some(el=>el.textContent===status),status)
+    await waitFor(page,status=>document.activeElement===document.querySelector('.composer-field textarea') && [...document.querySelectorAll('[role=status]')].some(el=>el.textContent===status),status)
   })
 })
 test('REV CHAT-10 reabrir recupera o título aceito ou editado e mantém a dispensa',async t=>{
@@ -1919,7 +1992,7 @@ async function resizeView(page,width,height){
 }
 async function wideNavigation(t){
   const page=await desktop(t)
-  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   await resizeView(page,1440,900)
   await page.eval(()=>document.querySelector('.sidebar-resizer').focus())
   await page.chord('End')
@@ -1983,7 +2056,7 @@ async function visibleTab(page,title,stage){
 }
 test('REV JAN-04 quarta aba identificável após criar selecionar renomear e redimensionar',async t=>{
   const page=await desktop(t)
-  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   await resizeView(page,1440,900)
   const titles=[]
   for(let i=1;i<=4;i++){
@@ -1998,11 +2071,11 @@ test('REV JAN-04 quarta aba identificável após criar selecionar renomear e red
     await visibleTab(page,title,'renomeação')
     titles.push(title)
   }
-  await page.eval(()=>document.querySelector('#chat-message').focus())
+  await page.eval(()=>document.querySelector('.composer-field textarea').focus())
   for(const [w,h] of [[995,571],[782,542],[768,768],[700,480]]){
     await resizeView(page,w,h)
     await visibleTab(page,titles[3],'resize '+w)
-    assert.equal(await page.eval(()=>document.activeElement.id),'chat-message')
+    assert.ok(await page.eval(()=>document.activeElement===document.querySelector('.composer-field textarea')))
   }
   await page.eval(()=>document.querySelector('.workspace-tabs [role=tab][aria-selected=true]').focus())
   await page.chord('Home')
@@ -2020,13 +2093,13 @@ test('REV JAN-04 quarta aba identificável após criar selecionar renomear e red
 })
 test('REV JAN-05 a 782 por 542 resposta compositor e ações de título cabem sem rolagem horizontal',async t=>{
   const page=await desktop(t)
-  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   await resizeView(page,782,542)
   await message(page,'AUTOR relatório de vendas')
   await waitFor(page,()=>document.querySelector('.assistant-author') && document.querySelector('.title-suggestion'))
   const geometry=()=> {
     const reply=[...document.querySelectorAll('.history-scroll p')].find(p=>p.textContent==='Resposta de relatório de vendas')
-    const controls=[...document.querySelectorAll('.title-suggestion button'),document.querySelector('#chat-message'),reply]
+    const controls=[...document.querySelectorAll('.title-suggestion button'),document.querySelector('.composer-field textarea'),reply]
     const visible=controls.map(e=>{
       if(!e)return false
       const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2
@@ -2439,10 +2512,10 @@ test('REV VIS-11 segundo acionamento fecha e clique externo também executa a a�
   await clickCenter(page,meter)
   await waitFor(page,s=>document.querySelector(s).getAttribute('aria-expanded')==='false',meter)
   await openUsage(page)
-  await clickCenter(page,'#chat-message')
-  await waitFor(page,()=>!document.querySelector('.subscription-detail') && document.activeElement.id==='chat-message')
+  await clickCenter(page,'.composer-field textarea')
+  await waitFor(page,()=>!document.querySelector('.subscription-detail') && document.activeElement===document.querySelector('.composer-field textarea'))
   await page.type('rascunho após o clique')
-  assert.equal(await page.eval(()=>document.querySelector('#chat-message').value),'rascunho após o clique')
+  assert.equal(await page.eval(()=>document.querySelector('.composer-field textarea').value),'rascunho após o clique')
 })
 test('REV VIS-12 atualizar por teclado mantém o painel aberto e permite ler janelas renovações e saldos',async t=>{
   const page=await usagePage(t)
@@ -2511,7 +2584,7 @@ async function verifyEnglishTitleAnnouncements(page) {
       await page.type('Nome editado')
       await page.eval(s=>document.querySelector(s+' button[type=submit]').click(),suggestion)
     }
-    await waitFor(page,()=>!document.querySelector('.title-suggestion') && document.activeElement.id==='chat-message')
+    await waitFor(page,()=>!document.querySelector('.title-suggestion') && document.activeElement===document.querySelector('.composer-field textarea'))
     assert.equal(await page.eval(()=>document.querySelector('header [role=status]').textContent),announcement)
   }
   await page.eval(()=>[...document.querySelectorAll('.workspace-tab [role=tab]')].find(tab=>tab.title==='AUTOR literal').click())
@@ -2520,7 +2593,7 @@ async function verifyEnglishTitleAnnouncements(page) {
 
 test('REV LOC-03 novas ações contagens avisos e estados aparecem em inglês preservando texto de terceiros',async t=>{
   const page=await usagePage(t,'usage-scripted')
-  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   await message(page,'AUTOR literal')
   await waitFor(page,()=>[...document.querySelectorAll('.md-block p')].some(el=>el.innerText==='Atividade arquivada'))
   const transcript=()=>page.eval(()=>[document.querySelector('.user-bubble')?.textContent,document.querySelector('.md-block p')?.innerText])
@@ -2612,7 +2685,7 @@ const clickUpdate = async (page,name) => {
 }
 async function openOffer(t) {
   const page = await desktop(t,'scripted',{updates:true})
-  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   await page.updates({offer:true})
   await waitFor(page,()=>document.querySelector('.update-notice'))
   await clickCenter(page,updateButton)
@@ -2630,15 +2703,15 @@ async function downloadOffer(t,work={}) {
 
 test('NOTICE-01 uma versão elegível exibe Nova versão no rodapé sem roubar o foco', async t => {
   const page = await desktop(t,'scripted',{updates:true})
-  await waitFor(page,()=>document.querySelector('#chat-message'))
-  await page.eval(()=>document.querySelector('#chat-message').focus())
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  await page.eval(()=>document.querySelector('.composer-field textarea').focus())
   await page.type('rascunho da conversa')
   assert.equal(await page.eval(()=>!!document.querySelector('.update-notice')),false)
   await page.updates({offer:true})
   await waitFor(page,()=>document.querySelector('footer .update-notice'))
   assert.deepEqual(await page.eval(()=>[document.querySelector('footer .update-notice').innerText,
-    document.activeElement.id,document.activeElement.value,!!document.querySelector('.update-panel')]),
-    ['Nova versão 0.3.0','chat-message','rascunho da conversa',false])
+    document.activeElement===document.querySelector('.composer-field textarea'),document.activeElement.value,!!document.querySelector('.update-panel')]),
+    ['Nova versão 0.3.0',true,'rascunho da conversa',false])
   assert.equal((await page.updates()).downloads,0)
 })
 
@@ -2651,7 +2724,7 @@ test('NOTICE-02 clicar no rodapé abre acima dele versões, plataforma, MB e aç
     const panel=document.querySelector('.update-panel'),button=document.querySelector('.update-notice')
     const box=panel.getBoundingClientRect()
     return box.bottom < button.getBoundingClientRect().top && box.left>0 && box.right<=innerWidth && box.top>0 &&
-      !panel.matches(':modal') && !!document.querySelector('#chat-message') && !!document.querySelector('footer [aria-label="Abrir uso das assinaturas"]')
+      !panel.matches(':modal') && !!document.querySelector('.composer-field textarea') && !!document.querySelector('footer [aria-label="Abrir uso das assinaturas"]')
   }))
 })
 
@@ -2894,7 +2967,7 @@ test('uma publicação incompatível informa indisponibilidade sem download nem 
 
 test('CHECK-09 erro de rede ou 15 s sem resposta mantêm a atividade utilizável e mostram falha', async t => {
   const page = await desktop(t,'scripted',{updates:true})
-  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   for (const response of ['error','hold']) {
     await updateSettings(page)
     await page.updates({response})
@@ -2908,7 +2981,7 @@ test('CHECK-09 erro de rede ou 15 s sem resposta mantêm a atividade utilizável
     await waitFor(page,()=>document.querySelector('.settings-detail').innerText.includes('Não foi possível verificar'))
     assert.equal(await page.eval(()=>document.querySelector('.update-check').disabled),false)
     await page.eval(()=>document.querySelector('.activity-rail button[aria-label="Atividades"]').click())
-    await waitFor(page,()=>document.querySelector('#chat-message'))
+    await waitFor(page,()=>document.querySelector('.composer-field textarea'))
     await message(page,'A conversa continua '+response)
     assert.ok(await page.eval(text=>document.querySelector('main').innerText.includes(text),'A conversa continua '+response))
   }

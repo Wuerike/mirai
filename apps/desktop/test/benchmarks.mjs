@@ -8,7 +8,7 @@ import { buildFixtures, desktop, newTab, waitFor } from './harness.mjs'
 before(buildFixtures)
 
 async function measureMessage(page, text) {
-  await page.eval(() => document.querySelector('#chat-message').focus())
+  await page.eval(() => document.querySelector('.composer-field textarea').focus())
   await page.type(text)
   return page.paintKey({selector:'.user-bubble',text,key:'Enter'})
 }
@@ -24,7 +24,7 @@ let latency
 
 test('instrumento mede o primeiro quadro do texto e do eco em três lotes de trinta', { timeout: 150000 }, async t => {
   const page = await desktop(t)
-  await waitFor(page, () => document.querySelector('#chat-message'))
+  await waitFor(page, () => document.querySelector('.composer-field textarea'))
   await page.sends({ delay: 180 })
   const cold = [], warm = [], terminal = []
   for (let i = 0; i < 30; i++) {
@@ -55,7 +55,7 @@ test('instrumento mede o primeiro quadro do texto e do eco em três lotes de tri
 
 test('a pintura ignora mensagem coberta, fora da janela ou invisível e eco oculto',async t=>{
   const page=await desktop(t)
-  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   await page.sends({delay:600})
   const hide=async css=>page.eval(css=>{
     const style=document.createElement('style')
@@ -76,7 +76,7 @@ test('a pintura ignora mensagem coberta, fora da janela ou invisível e eco ocul
     }
     const text='mensagem '+mode
     await hide(css)
-    await page.eval(()=>document.querySelector('#chat-message').focus())
+    await page.eval(()=>document.querySelector('.composer-field textarea').focus())
     await page.type(text)
     await assert.rejects(page.paintKey({selector:'.user-bubble',text,key:'Enter',timeout:3000}),/No painted glyphs.*located=true/)
     await waitFor(page,text=>[...document.querySelectorAll('.user-bubble')].some(el=>el.textContent===text&&el.getBoundingClientRect().height>0),text)

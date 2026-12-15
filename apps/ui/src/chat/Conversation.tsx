@@ -14,6 +14,7 @@ import { subagentTab } from './subagents'
 import { PendingDock } from './PendingDock'
 import { usePendingMessages } from './pending'
 import { Composer } from './Composer'
+import { composerKey } from './composerTarget'
 import { SessionDefaultsContext } from '../sessions/defaults'
 import { ResumeSession } from '../sessions/SessionActions'
 import { Notice } from '../ui/Page'
@@ -49,7 +50,8 @@ function ChatStart() {
 
 /** The session's chat: live timeline, queue and composer; archived sessions are read only. */
 export function Conversation({ session, connected, inventory, checkingAgents, archived, previous, open, otherSessions }: { open:(item:WorkspaceTab)=>void; archived?:boolean; previous?:Event[]; session: Session; otherSessions:Session[]; connected: boolean; inventory?:AgentInventoryState; checkingAgents:boolean }) {
-  const messages = usePendingMessages(session.target.conversationId ?? session.key, session.events)
+  const conversation = composerKey(session.target)
+  const messages = usePendingMessages(conversation, session.events)
   const [resuming,setResuming]=useState(false)
   const job=session.assignment ?? otherSessions.find(s=>s.target.sessionId===session.assignmentSession)?.assignment
   const limit=otherSessions.find(s=>s.target.sessionId===session.assignmentSession)?.accessMode
@@ -95,7 +97,7 @@ export function Conversation({ session, connected, inventory, checkingAgents, ar
       <button type="button" disabled={!connected || busy} onClick={()=>void sessionAction('chat.allowHistory')}>{t('allowReading')}</button>}>
       <p>{t('earlierConversationAccessHint')}</p>
     </Notice>}
-    <Timeline conversation={session.target.conversationId ?? session.key} events={messages} cwd={cwd} target={session.target} markdown={markdown} readOnly={archived} toolCalls={toolCalls}
+    <Timeline conversation={conversation} events={messages} cwd={cwd} target={session.target} markdown={markdown} readOnly={archived} toolCalls={toolCalls}
       running={session.running} onOpen={available ? target=>open({kind:'session',target}) : undefined}
       empty={!failure && (archived ? <p className="chat-start">{t('noMessagesInThisConversation')}</p> : <ChatStart/>)}/>
     {failure && <div className="conversation-alert"><ConnectionError agent={agent} failure={failure} error={error} busy={busy} connected={canExecute} reconnect={()=>void sessionAction('chat.reconnect')}/></div>}

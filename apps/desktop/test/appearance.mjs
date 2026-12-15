@@ -73,8 +73,8 @@ async function sampleColors(page,properties){
 
 test('PACK-101 As seis paletas diferem em luminosidade e acentos',async t=>{
   const page=await desktop(t)
-  await waitFor(page,()=>document.querySelector('#chat-message'))
-  await page.eval(()=>document.querySelector('#chat-message').focus())
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  await page.eval(()=>document.querySelector('.composer-field textarea').focus())
   await page.type('Confira as notas da revisão.')
   const surfaces=new Set()
   for(const [id,hex] of Object.entries(roseAccents)){
@@ -172,7 +172,7 @@ async function prepareThemePreviews(page,directory){
 
 test('PACK-086 Nove temas usam a aba integrada de Amora',async t=>{
   const page=await desktop(t)
-  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   for(const n of [2,3]){
     await newTab(page,'Nova sessão')
     await waitFor(page,n=>document.querySelector('.workspace-tab [aria-selected=true]')?.textContent==='Sessão '+n,n)
@@ -181,7 +181,7 @@ test('PACK-086 Nove temas usam a aba integrada de Amora',async t=>{
   if(previews)await prepareThemePreviews(page,previews)
   for(const [index,id] of themeIds.entries()){
     await switchTheme(page,id)
-    const title='Sessão '+(index%2+1)
+    const title='Sessão '+(previews ? 1 : index%2+1)
     const selector='.workspace-tab [role=tab][title="'+title+'"]'
     await waitFor(page,sel=>document.querySelector(sel),selector)
     await clickAtSelector(page,selector)
@@ -223,11 +223,13 @@ test('PACK-086 Nove temas usam a aba integrada de Amora',async t=>{
       await waitFor(page,()=>document.querySelector('.assistant-author')&&document.querySelector('.chat-composer textarea'))
       await page.eval(()=>document.querySelector('.chat-composer textarea').focus())
       await page.type('Confira o resumo em Rascunhos.')
+      await page.eval(()=>document.querySelector('.chat-composer textarea').blur())
       await waitFor(page,()=>document.querySelector('.composer-send:not(:disabled)')&&!document.querySelector('.nav-swap').getAnimations().length)
       const path=resolve(previews,id+'.png')
       await page.capture(path)
       const png=await readFile(path)
       assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],[1254,627])
+      await page.eval(()=>document.querySelector('.chat-composer textarea').focus())
       await page.selectAll()
       await page.chord('Backspace')
     }
@@ -236,7 +238,7 @@ test('PACK-086 Nove temas usam a aba integrada de Amora',async t=>{
 
 test('PACK Aba de arquivo distingue edição pendente e mantém a confirmação ao fechar',async t=>{
   const page=await desktop(t)
-  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   await newTab(page,'Novo arquivo')
   await waitFor(page,()=>document.querySelector('.file-view .view-lines'))
   await clickAtSelector(page,'.file-view .view-lines')

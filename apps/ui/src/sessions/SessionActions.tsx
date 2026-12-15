@@ -6,6 +6,7 @@ import type { Session } from '../navigation'
 import { SessionDefaultsContext } from './defaults'
 import { Dialog } from '../ui/Dialog'
 import { useAction } from '../ui/useAction'
+import { composerFieldId } from '../chat/composerTarget'
 
 export function useCreateSession(target:Target) {
   const {accessMode,provider}=useContext(SessionDefaultsContext)
@@ -64,7 +65,7 @@ export function TitleSuggestion({session, connected}: {session:Session; connecte
     if(result && header.current){
       setEditing(false)
       setAnnouncement(decision==='dismiss' ? t('suggestionDismissed') : decision==='edit' ? t('titleSaved') : t('titleAccepted'))
-      document.getElementById('chat-message')?.focus()
+      document.getElementById(composerFieldId(session.key))?.focus()
     }
   }
   return <header ref={header} className={suggestion ? 'session-title-heading' : 'sr-only'}>

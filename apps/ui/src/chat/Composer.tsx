@@ -13,21 +13,10 @@ import { MenuButton } from '../ui/Menu'
 import { errorText } from '../ui/useAction'
 import { draggedPaths, mentionText, pathsType } from '../explorer/rules'
 import { expand, mentionParts, shorten, type Mentions } from './mentions'
+import { composerFieldId, composerFills, composerKey, readComposerDraft, writeComposerDraft } from './composerTarget'
 
 interface Model { value: string; displayName: string; description: string }
 
-const draftKey = (conversation: string) => `mirai.draft.${conversation}`
-const fills = new EventTarget()
-/** Puts `text` in the conversation's composer ("Voltar até aqui" gives the message back). */
-export function fillComposer(conversation: string, text: string) {
-  localStorage.setItem(draftKey(conversation), text)
-  fills.dispatchEvent(new CustomEvent(conversation, { detail: text }))
-}
-/** Adds `text` at the end of the conversation's draft, a space apart ("Mencionar no chat"). */
-export function appendToComposer(conversation: string, text: string) {
-  const draft = localStorage.getItem(draftKey(conversation)) ?? ''
-  fillComposer(conversation, draft && !/\s$/.test(draft) ? `${draft} ${text} ` : `${draft}${text} `)
-}
 const thousands = (tokens: number) => t('compactThousands',Math.round(tokens / 1000))
 
 /** Context used by the last turn: a ring that turns red above 85 %; hover, focus or a click shows the numbers. */
@@ -125,17 +114,19 @@ export function Composer({ session, limit, connected, available, inventory, canE
   const selection = useRef<Promise<boolean> | null>(null)
   const waitingToSend = useRef(false)
   const canSend = canExecute && available && !failed
-  const conversation = session.target.conversationId ?? session.key
+  const conversation = composerKey(session.target)
+  const fieldId = composerFieldId(session.key)
   // The draft keeps mentions short; `mentions` holds their full paths, and the stored draft is the full text.
   const mentions = useRef<Mentions>(new Map())
-  const [draft, setDraft] = useState(() => shorten(localStorage.getItem(draftKey(conversation)) ?? '', mentions.current))
+  const [draft, setDraft] = useState(() => shorten(readComposerDraft(session.target), mentions.current))
   const [error, setError] = useState('')
   const [images, setImages] = useState<DraftImage[]>([])
   const [refused, setRefused] = useState<string[]>([])
   const [caret, setCaret] = useState(0)
+  const [focused, setFocused] = useState(false)
   const field = useRef<HTMLTextAreaElement>(null)
   const marks = useRef<HTMLDivElement>(null)
-  const menus = useComposerMenus(session, draft, caret, canExecute, (text, at) => {
+  const menus = useComposerMenus(session, draft, focused ? caret : 0, canExecute, (text, at) => {
     const before = shorten(text.slice(0, at), mentions.current), after = shorten(text.slice(at), mentions.current)
     setDraft(before + after); setCaret(before.length)
     requestAnimationFrame(() => field.current?.setSelectionRange(before.length, before.length))
@@ -149,15 +140,14 @@ export function Composer({ session, limit, connected, available, inventory, canE
   })
   useEffect(() => {
     const fill = (event: globalThis.Event) => { setDraft(shorten((event as CustomEvent<string>).detail, mentions.current)); field.current?.focus() }
-    fills.addEventListener(conversation, fill)
-    return () => fills.removeEventListener(conversation, fill)
+    composerFills.addEventListener(conversation, fill)
+    return () => composerFills.removeEventListener(conversation, fill)
   }, [conversation])
   const kept = useRef(images)
   kept.current = images
   useEffect(() => () => { for (const image of kept.current) URL.revokeObjectURL(image.url) }, [])
   useEffect(() => {
-    if (draft) localStorage.setItem(draftKey(conversation), expand(draft, mentions.current))
-    else localStorage.removeItem(draftKey(conversation))
+    writeComposerDraft(conversation, expand(draft, mentions.current))
   }, [conversation, draft])
   useLayoutEffect(() => {
     const el = field.current
@@ -202,7 +192,7 @@ export function Composer({ session, limit, connected, available, inventory, canE
   const [dragging, setDragging] = useState(false)
   useEffect(() => {
     // The whole chat takes the drop, not only the field: explorer rows become mentions and files become attachments.
-    const area = field.current?.closest('#workspace-main')
+    const area = field.current?.closest('.conversation-body')
     if (!area) return
     let timer: ReturnType<typeof setTimeout> | undefined
     const over = (event: globalThis.DragEvent) => {
@@ -258,7 +248,7 @@ export function Composer({ session, limit, connected, available, inventory, canE
     catch (err) { setError(errorText(err)) }
   }
   function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (!event.nativeEvent.isComposing && menus.keyDown(event)) { event.preventDefault(); return }
+    if (!event.nativeEvent.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey && menus.keyDown(event)) { event.preventDefault(); return }
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
     event.preventDefault()
     void send()
@@ -266,7 +256,7 @@ export function Composer({ session, limit, connected, available, inventory, canE
   return <form className={dragging ? 'chat-composer dropping' : 'chat-composer'} onSubmit={send}>
     {menus.node}
     <DraftImages images={images} remove={remove}/>
-    <label className="sr-only" htmlFor="chat-message">{t('message')}</label>
+    <label className="sr-only" htmlFor={fieldId}>{t('message')}</label>
     <div className="composer-field">
       {/* The same text behind the field, with the mentions marked: the field itself stays a plain textarea. */}
       <div className="composer-marks" ref={marks} aria-hidden="true">
@@ -274,8 +264,9 @@ export function Composer({ session, limit, connected, available, inventory, canE
           // biome-ignore lint/suspicious/noArrayIndexKey: the parts are the text's own order.
           ? <mark key={index} title={mentions.current.get(part.text)}>{part.text}</mark> : part.text)}{'\u200b'}
       </div>
-      <textarea id="chat-message" ref={field} rows={2} placeholder={t('composerPlaceholder')}
+      <textarea id={fieldId} ref={field} rows={2} placeholder={t('composerPlaceholder')}
         value={draft} onChange={e => { setDraft(e.target.value); setCaret(e.target.selectionStart) }} onSelect={e => setCaret(e.currentTarget.selectionStart)}
+        onFocus={e => { setFocused(true); setCaret(e.currentTarget.selectionStart) }} onBlur={() => setFocused(false)}
         onScroll={e => { if (marks.current) marks.current.scrollTop = e.currentTarget.scrollTop }}
         onKeyDown={keyDown} onPaste={paste}/>
     </div>

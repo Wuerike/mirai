@@ -18,7 +18,7 @@ import { WorkspaceForm, RenameActivity, projectActivities, type Activity } from 
 import { RightSidebar } from './explorer/RightSidebar'
 import { mentionText, retarget } from './explorer/rules'
 import type { TreeHost } from './explorer/FileTree'
-import { appendToComposer } from './chat/Composer'
+import { appendToComposer, composerFieldId, composerKey } from './chat/composerTarget'
 import { FileView } from './files/FileView'
 import { Terminals } from './worktrees/Terminals'
 import { Tools } from './worktrees/Tools'
@@ -86,6 +86,7 @@ export function App() {
   const [review,setReview] = useState<{sequence:number;approved:Target}>()
   const [selected, select] = useState<string>()
   const focusComposer=useRef<string>(undefined)
+  const workspaceMain=useRef<HTMLElement>(null)
   const focusNewFile=useRef<string>(undefined)
   const {strips,update,error:tabError}=useTabStrips()
   const [panel, setPanel] = useState<'activity'>()
@@ -126,11 +127,12 @@ export function App() {
   const current=tab?.kind==='session' ? sessions.find(s=>s.key===sessionKey(tab.target) && !s.ended) : undefined
   useEffect(() => {
     if (!resolution || resolution !== current?.key) return
-    const controls = ['.pending-dock input', '.pending-dock textarea', '.pending-dock button', '.assignment-panel button', '#chat-message']
-    for (const selector of controls) {
-      const control = document.querySelector<HTMLElement>(selector)
-      if (control) { control.focus(); control.scrollIntoView({block:'nearest'}); break }
-    }
+    const field = document.getElementById(composerFieldId(resolution))
+    const area = field?.closest('.chat-view') ?? workspaceMain.current
+    const selectors = ['.pending-dock input', '.pending-dock textarea', '.pending-dock button', '.assignment-panel button']
+    const control = selectors.map(selector => area?.querySelector<HTMLElement>(selector)).find(Boolean) ?? field
+    control?.focus()
+    control?.scrollIntoView({block:'nearest'})
     setResolution(undefined)
   }, [resolution, current?.key])
   const activeDocument=tab && tab.kind!=='session' ? tab : undefined
@@ -292,7 +294,7 @@ export function App() {
   const showChat = !panel && browsing && !activeDocument && !noTab && !!current
   const showSession = showChat && current?.key
   useEffect(()=>{
-    if(showSession && showSession===focusComposer.current){document.getElementById('chat-message')?.focus();focusComposer.current=undefined}
+    if(showSession && showSession===focusComposer.current){document.getElementById(composerFieldId(showSession))?.focus();focusComposer.current=undefined}
   },[showSession])
   // The page's h1 for a session, file or terminal; management pages and the home bring their own.
   const viewTitle = !settingsView && !projectsView && !panel && !archiveEmpty && activity && !managing && !noTab
@@ -313,7 +315,7 @@ export function App() {
     archived:activity?.archived,
     open:openTab,
     mention:mentionTo && !activity?.archived ? absolute=>{
-      appendToComposer(mentionTo.target.conversationId ?? mentionTo.key,mentionText(absolute,mentionTo.cwd ?? ''))
+      appendToComposer(mentionTo.target,mentionText(absolute,mentionTo.cwd ?? ''))
       focusComposer.current=mentionTo.key
       navigate(mentionTo.target)
     } : undefined,
@@ -365,7 +367,7 @@ export function App() {
           </> : <span>{t('home')}</span>}
       </nav>
     </header>
-    <main id="workspace-main" inert={!!drawer} className={showChat || (browsing && !panel && activeDocument?.kind==='subagent') ? 'chat-view' : undefined}>
+    <main ref={workspaceMain} id="workspace-main" inert={!!drawer} className={showChat || (browsing && !panel && activeDocument?.kind==='subagent') ? 'chat-view' : undefined}>
       {viewTitle && !(showChat && !activity?.archived) && <h1 className="sr-only">{viewTitle}</h1>}
       {scope && strip && !panel && browsing && <WorkspaceTabs key={scopeId} activity={scope} strip={strip}
         sessions={visibleSessions} open={openTab} close={id=>void update(scope,{close:id})}>
@@ -405,7 +407,7 @@ export function App() {
         {reviewing && review && !activity?.archived ? <DeliveryReview key={reviewing.sequence} delivery={reviewing} approved={review.approved}
            current={current.target} title={current.title} connected={!!currentEnv?.connected} canExecute={sessionClient?.status==='ready'} onRefresh={()=>openReview(reviewing)}
           messages={currentEnv?.events.filter(e=>(e.kind==='chat.message' || (e.kind==='chat.item' && e.payload.kind==='text' && e.payload.streaming===false && !e.payload.parentId)) &&
-             sessionKey(e.target)===current.key && e.target.conversationId===reviewing.target.conversationId) ?? []} /> : <Conversation open={openTab} otherSessions={activitySessions.filter(s=>s.key!==current.key)} key={current.target.conversationId ?? current.key} session={current} connected={!!currentEnv?.connected} archived={activity?.archived}
+             sessionKey(e.target)===current.key && e.target.conversationId===reviewing.target.conversationId) ?? []} /> : <Conversation open={openTab} otherSessions={activitySessions.filter(s=>s.key!==current.key)} key={composerKey(current.target)} session={current} connected={!!currentEnv?.connected} archived={activity?.archived}
            inventory={agents.inventory} checkingAgents={agents.checking}
            previous={current.showPreviousConversations ? currentEnv?.events.filter(e=>(e.kind.startsWith('chat.') || e.kind.startsWith('turn.') || e.kind.startsWith('handoff.')) &&
             e.target.sessionId===current.target.sessionId && e.target.conversationId!==current.target.conversationId) : undefined} />}

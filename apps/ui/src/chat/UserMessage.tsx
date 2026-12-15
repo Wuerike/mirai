@@ -5,7 +5,7 @@ import { formatMessage,isMessage,command,providerNames,sessionMessageSender, typ
 import { Icon } from '../Icon'
 import { Markdown } from './Markdown'
 import { MessageImages } from './Attachments'
-import { fillComposer } from './Composer'
+import { fillComposer } from './composerTarget'
 import { mentionName, mentionParts } from './mentions'
 import type { MarkdownActions } from './TimelineView'
 import type { HandoffReceipt } from './timeline'
@@ -61,7 +61,7 @@ export function UserMessage({ event, turnId, handoff, markdown, target, running,
   }
   const call = (action: string, payload: Data) => window.mirai!.command(command(action, target, { turnId, ...payload }))
   async function rewind(restoreFiles: boolean) {
-    if (await run(() => call('chat.rewind', { restoreFiles }))) { setConfirming(undefined); fillComposer(target.conversationId ?? '', text) }
+    if (await run(() => call('chat.rewind', { restoreFiles }))) { setConfirming(undefined); fillComposer(target, text) }
   }
   async function fork() {
     const result = await run(() => call('chat.fork', {}))

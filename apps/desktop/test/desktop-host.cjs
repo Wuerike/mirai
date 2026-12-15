@@ -104,6 +104,11 @@ async function start() {
       if(action==='paintKey')result=await measurePaint(window.webContents,press,value)
       if(action==='versions')result=process.versions
       if (action === 'pointer') await debug('Input.dispatchMouseEvent', value)
+      if (action === 'dropAt') {
+        const {x,y,items}=value
+        for (const type of ['dragEnter','dragOver','drop'])
+          await debug('Input.dispatchDragEvent',{type,x,y,data:{items,dragOperationsMask:1}})
+      }
       if (action === 'clickAt') {
         for (let clickCount=1; clickCount<=value.count; clickCount++) {
           const point={x:value.x,y:value.y,button:'left',clickCount}

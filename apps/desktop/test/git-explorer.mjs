@@ -305,8 +305,8 @@ async function longGitDiff(t) {
 }
 
 async function sendChat(page,text) {
-  await waitFor(page,()=>document.querySelector('#chat-message'))
-  await page.eval(()=>document.querySelector('#chat-message').focus())
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  await page.eval(()=>document.querySelector('.composer-field textarea').focus())
   await page.type(text)
   await page.key('Enter')
 }

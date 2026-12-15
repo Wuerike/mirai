@@ -70,8 +70,8 @@ async function changeLanguage(page, value) {
 
 async function sendWithInvalidTitle(page, expected) {
   await page.sends({invalidTitle:true})
-  await waitFor(page,()=>document.querySelector('#chat-message'))
-  await page.eval(()=>document.querySelector('#chat-message').focus())
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  await page.eval(()=>document.querySelector('.composer-field textarea').focus())
   await page.type('Locale check')
   await page.key('Enter')
   await waitFor(page,()=>document.querySelector('.user-message [role=alert]'))
@@ -125,9 +125,9 @@ test('LOCALE-03 mudança de idioma preserva nomes arquivos e conteúdo de tercei
   assert.equal(detail, 'Unknown command: arquivo.revisao')
   const file=join(page.dir,'activities','desktop-test','Atividade arquivada')
   await writeFile(file,'Atividade arquivada')
-  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   assert.equal(await page.eval(()=>document.querySelector('.chat-start h2').textContent),'Start the conversation')
-  await page.eval(()=>document.querySelector('#chat-message').focus())
+  await page.eval(()=>document.querySelector('.composer-field textarea').focus())
   await page.type('AUTOR literal')
   await page.key('Enter')
   await waitFor(page,()=>[...document.querySelectorAll('.md-block p')].some(el=>el.textContent==='Atividade arquivada'))
@@ -151,12 +151,12 @@ test('erros de envio já exibidos acompanham o idioma preservando falhas de terc
   const page=await desktop(t)
   async function fail(options,body){
     await page.sends(options)
-    await page.eval(()=>{const field=document.querySelector('#chat-message');field.select()})
+    await page.eval(()=>{const field=document.querySelector('.composer-field textarea');field.select()})
     await page.type(body)
     await page.key('Enter')
     await waitFor(page,body=>[...document.querySelectorAll('.user-message')].some(row=>row.querySelector('.user-bubble')?.textContent===body && row.querySelector('[role=alert]')),body)
   }
-  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   await fail({invalidTitle:true},'primeira')
   await fail({externalError:'Título inválido'},'segunda')
   await settings(page)
@@ -211,7 +211,7 @@ test('sessão ativa, ramificações homônimas e imagens na fila nos dois idioma
 test('botões de formatação Markdown mantêm seus estilos em inglês',async t=>{
   const page=await desktop(t,'scripted',{locale:null})
   await writeFile(join(page.dir,'activities','desktop-test','notes.md'),'# Title')
-  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   await page.eval(()=>document.querySelector('[aria-label="Show explorer"]')?.click())
   await waitFor(page,()=>document.querySelector('.tree-head-toggle'))
   await page.eval(()=>{const root=document.querySelector('.tree-head-toggle');if(root.getAttribute('aria-expanded')==='false')root.click()})

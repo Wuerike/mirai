@@ -284,8 +284,8 @@ test('KEYS-05 Alt+Z alterna quebra visual e preserva o texto no editor e nos dif
   }
   for(const mode of ['split','unified'])await verifyPatch(mode,after.split('\n')[0],false)
   await page.eval(()=>document.querySelector('[role=tab][title="Sessão 1"]').click())
-  await waitFor(page,()=>document.querySelector('#chat-message'))
-  await page.eval(()=>document.querySelector('#chat-message').focus())
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  await page.eval(()=>document.querySelector('.composer-field textarea').focus())
   await page.type('Mostrar trechos');await page.key('Enter')
   await waitFor(page,()=>document.querySelector('.turn-fold'))
   await page.eval(()=>document.querySelector('.turn-fold[aria-expanded=false]')?.click())
