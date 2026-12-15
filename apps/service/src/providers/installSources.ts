@@ -5,6 +5,7 @@ import {pipeline} from 'node:stream/promises'
 import type {ReadableStream} from 'node:stream/web'
 import {appError,isProviderName} from '@mirai/contracts'
 import {packageTarget} from '../../../desktop/packaging/targets'
+import {managedAgentEntry} from './program'
 
 const releases={
   claude:'https://downloads.claude.ai/claude-code-releases/2.1.337/',
@@ -46,7 +47,7 @@ export function officialAgentSource(provider:unknown,platform:string,arch:string
   let target:string
   try{target=packageTarget(platform,arch).id}catch{throw appError('agentInstallSourceUnavailable')}
   const [asset,sha256]=assets[target as keyof typeof assets][provider]
-  const entry=(provider==='codex'?'bin/':'')+provider+(platform==='win32'?'.exe':'')
+  const entry=managedAgentEntry(provider,platform)
   const format=asset.endsWith('.zip')?'zip':asset.endsWith('.tar.gz')?'tar':'binary'
   return {url:releases[provider]+asset,sha256,entry,format}
 }

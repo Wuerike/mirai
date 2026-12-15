@@ -27,6 +27,10 @@ export interface AgentProgram {
   distribution?:string
 }
 
+export const managedAgentRoot=(home:string)=>join(home,'.local','share','mirai','agents')
+export const managedAgentEntry=(id:ProviderId,platform:string)=>(id==='codex'?'bin/':'')+id+(platform==='win32'?'.exe':'')
+export const wslLocation=(cwd:string)=>process.platform==='win32'?/^\\\\(?:wsl\$|wsl\.localhost)\\([^\\]+)(.*)$/i.exec(cwd):null
+
 // Ask the guest user's login profile for PATH. Its banner must stay off the RPC stream.
 export const wslProfile = `login_shell=$(getent passwd "$(id -un)" | cut -d: -f7)
 case "$login_shell" in
@@ -35,7 +39,13 @@ case "$login_shell" in
 esac
 profile_path=$("$login_shell" "$flags" 'printenv PATH' </dev/null | tail -n 1)
 if [ -n "$profile_path" ]; then export PATH="$profile_path"; fi
-binary=$(command -v "$1") || exit 1
+export PATH="$PATH:$HOME/.local/bin:$HOME/.opencode/bin"
+managed="$HOME/.local/share/mirai/agents/$2"
+if [ -n "$2" ] && [ -f "$managed" ] && [ -x "$managed" ]; then
+  binary="$managed"
+else
+  binary=$(command -v "$1") || exit 43
+fi
 printf '%s\\n' "$binary" "$PATH"`
 
 async function executable(path:string) {
@@ -66,13 +76,15 @@ export async function resolveAgentProgram(id:ProviderId,cwd:string,environment:N
   const env={...environment}
   const override=env['MIRAI_'+id.toUpperCase()+'_PATH']
   const missing=()=>appError('agentUnavailableDetail',names[id],override || id)
-  const guest=process.platform==='win32' && /^\\\\(?:wsl\$|wsl\.localhost)\\([^\\]+)(.*)$/i.exec(cwd)
+  const guest=wslLocation(cwd)
   if(guest){
     const [,distribution,suffix]=guest
     const guestCwd=suffix?.replaceAll('\\','/')||'/'
     const prefix=['--distribution',distribution,'--cd',guestCwd,'--exec']
-    const result=await exec('wsl.exe',[...prefix,'sh','-c',wslProfile,'mirai',override||id],{env,timeout:12_000,windowsHide:true})
-    const [binary,path]=result.stdout.trim().split('\n')
+    const managed=override?'':id+'/'+managedAgentEntry(id,'linux')
+    const result=await exec('wsl.exe',[...prefix,'sh','-c',wslProfile,'mirai',override||id,managed],{env,timeout:12_000,windowsHide:true})
+      .catch(error=>{if(error.code===43)throw missing();throw error})
+    const [binary,path]=result.stdout.trim().split(/\r?\n/)
     if(!binary?.startsWith('/')||!path)throw missing()
     return {binary,cwd:guestCwd,processCwd:cwd,env,fromWindows:false,distribution,
       command:'wsl.exe',prefix:[...prefix,'env','PATH='+path,binary]}
@@ -97,7 +109,8 @@ export async function resolveAgentProgram(id:ProviderId,cwd:string,environment:N
     }else if(!windows||/\.exe$/i.test(override))found=await native(override)
     // An explicit installation cannot fall back to a different account's executable.
   }else{
-    for(const folder of folders){
+    found=await native(join(managedAgentRoot(home),id,managedAgentEntry(id,process.platform)))
+    for(const folder of found?[]:folders){
       found=await native(join(folder,windows?id+'.exe':id))
       if(wsl&&found){
         const location=(await exec('/usr/bin/wslpath',['-w',found.binary],{env,timeout:5000})).stdout.trim()
