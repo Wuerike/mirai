@@ -1,5 +1,5 @@
 import {useSyncExternalStore} from 'react'
-import {appBindings,platformKey,scopes,type Binding} from './keymap'
+import {appBindings,platformKey,scopes,type Binding,type TabNavigation} from './keymap'
 
 type Overrides=Record<string,string>
 const storage='mirai.shortcuts.v1'
@@ -57,6 +57,12 @@ function browserAction(b:Binding,target:Element){
   }
 }
 const forwarded=new WeakSet<Event>()
+let navigateTabs:((navigation:TabNavigation,source:Element)=>boolean)|undefined
+export function registerTabNavigation(navigate:(navigation:TabNavigation,source:Element)=>boolean){
+  navigateTabs=navigate
+  return ()=>{if(navigateTabs===navigate)navigateTabs=undefined}
+}
+
 export function startKeyboard(){
   const read=()=>{try{
     const saved=JSON.parse(localStorage.getItem(storage)??'{}')
@@ -65,6 +71,7 @@ export function startKeyboard(){
   read()
   window.addEventListener('storage',e=>{if(e.key===storage||e.key===null)read()})
   const defaultRows=appBindings()
+  const tabShortcuts=new Map(defaultRows.flatMap(binding=>binding.tabNavigation===undefined ? [] : [[binding.defaultKey,binding.tabNavigation] as const]))
   window.addEventListener('keydown',event=>{
     const target=event.target
     if(!(target instanceof Element)||forwarded.has(event)||target.closest('.xterm,[data-key-capture]'))return
@@ -72,7 +79,14 @@ export function startKeyboard(){
     if(!combo)return
     const changed=defaultRows.filter(b=>b.id!=='wrap.toggle'&&b.id in overrides&&target.closest(scopes[b.scope].selector))
     const binding=changed.find(b=>effective(b)===combo)
-    if(!binding&&!changed.some(b=>b.defaultKey===combo))return
+    const replaced=changed.some(b=>b.defaultKey===combo)
+    const navigation=binding ? binding.tabNavigation : replaced ? undefined : tabShortcuts.get(combo)
+    if(navigation!==undefined){
+      if(target.closest('dialog[open],:popover-open') || !target.closest(scopes.app.selector) || !navigateTabs?.(navigation,target))return
+      event.preventDefault();event.stopImmediatePropagation()
+      return
+    }
+    if(!binding&&!replaced)return
     event.preventDefault();event.stopImmediatePropagation()
     if(binding){
       const original=asKeyboardEvent(binding.defaultKey)

@@ -4,7 +4,7 @@ import { loadEditor, saveDraft, unsavedKey, useUnsaved, writeDraft } from './edi
 import { QueryView } from './QueryView'
 import { ImageView } from './ImageView'
 import { HtmlPreview } from '../chat/RichBlocks'
-import { lazy, Suspense, useEffect, useRef, useState, type Ref } from 'react'
+import { lazy, Suspense, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { command, tabKey, type Target } from '@mirai/contracts'
 import { errorText } from '../ui/useAction'
 import type { Cursor, EditorHandle } from './editorTypes'
@@ -43,7 +43,7 @@ export async function createUntitledFile(target:Target):Promise<OpenFile> {
   }
 }
 
-export function FileView({file,editorRef}:{file:OpenFile;editorRef:Ref<EditorHandle>}) {
+export function FileView({file,editorRef,saveRef}:{file:OpenFile;editorRef:Ref<EditorHandle>;saveRef?:Ref<()=>void>}) {
   const [content,setContent] = useState<string>()
   const [saved,setSaved] = useState('')
   const [absolute,setAbsolute] = useState('')
@@ -98,6 +98,7 @@ export function FileView({file,editorRef}:{file:OpenFile;editorRef:Ref<EditorHan
   cycle.current=views.length>1 ? ()=>show(views[(views.indexOf(mode)+1)%views.length]) : undefined
   const saveLatest=useRef(save)
   saveLatest.current=save
+  useImperativeHandle(saveRef,()=>()=>void saveLatest.current(),[])
   useEffect(()=>{
     // Ctrl+S from any view of the file: the code editor, the rendered Markdown or the query.
     const section=view.current

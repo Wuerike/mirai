@@ -1,7 +1,9 @@
 import { layoutFor, tabKey, type TabGroupId, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
-import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from 'react'
+import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { loadUnsaved } from '../files/editorDrafts'
 import type { Session } from '../navigation'
+import { eventKey, registerTabNavigation, shortcut } from '../settings/keyboard'
+import type { TabNavigation } from '../settings/keymap'
 import { t } from '../settings/text'
 import { minPaneWidth, PaneDivider } from './PaneDivider'
 import { tabButtonId, tabPanelId, WorkspaceTabs } from './WorkspaceTabs'
@@ -10,12 +12,14 @@ import type { TabEdit } from './useTabStrips'
 
 type Props = {
   activity:Target; strip:TabStrip; sessions:Session[]; edit:(edit:TabEdit)=>void; select:(tab:WorkspaceTab)=>void
+  save:()=>boolean
   actions:(group:TabGroupId, selected:WorkspaceTab|undefined, last:boolean)=>ReactNode
   content:(tab:WorkspaceTab, group:TabGroupId, focused:boolean)=>ReactNode
 }
 
-export function WorkspacePane({activity,strip,sessions,edit,select,actions,content}:Props) {
+export function WorkspacePane({activity,strip,sessions,edit,select,save,actions,content}:Props) {
   const [preview,setPreview]=useState<number>()
+  const frame=useRef<HTMLDivElement>(null)
   const {layout,panes}=useMemo(()=>{
     const layout=layoutFor(strip)
     const tabs=new Map(strip.tabs.map(tab=>[tabKey(tab),tab]))
@@ -33,10 +37,40 @@ export function WorkspacePane({activity,strip,sessions,edit,select,actions,conte
   // biome-ignore lint/correctness/useExhaustiveDependencies: the activity's ids name it; the object changes with every event.
   useEffect(()=>{void loadUnsaved(activity).catch(()=>{})},[activity.environmentId,activity.workspaceId])
   useEffect(()=>{if(!split)setPreview(undefined)},[split])
+  const pendingFocus=useRef<{key:string;composer:boolean}>(undefined)
+  const navigate=useRef<(navigation:TabNavigation,source:Element)=>boolean>(()=>false)
+  navigate.current=(navigation,source)=>{
+    if(!frame.current || frame.current.closest('[inert]'))return false
+    const pane=panes.find(pane=>pane.focused)
+    const selected=pane?.group.selected
+    if(!pane || !selected || !pane.items.length)return true
+    const {items,group}=pane
+    const current=group.keys.indexOf(selected)
+    const next=(current+items.length+(navigation==='next' ? 1 : -1))%items.length
+    const item=items[next]
+    const key=tabKey(item)
+    if(key===selected)return true
+    if(frame.current.contains(source))pendingFocus.current={key,composer:!!source.closest('.composer-field')}
+    select(item)
+    return true
+  }
+  useEffect(()=>registerTabNavigation((navigation,source)=>navigate.current(navigation,source)),[])
+  useLayoutEffect(()=>{
+    const intent=pendingFocus.current
+    if(!intent || intent.key!==strip.selected)return
+    pendingFocus.current=undefined
+    const composer=intent.composer && document.getElementById(tabPanelId(intent.key))?.querySelector<HTMLTextAreaElement>('.composer-field textarea')
+    const control=composer || document.getElementById(tabButtonId(intent.key))
+    control?.focus({preventScroll:true})
+  },[strip.selected])
   function focus(group:TabGroupId){
     if(layout.focus!==group)edit({focus:group})
   }
-  return <div className="workspace-panes" data-split={split} {...dragging.handlers} style={{
+  // biome-ignore lint/a11y/noStaticElementInteractions: keyboard save also works when focus is on the selected file tab.
+  return <div className="workspace-panes" ref={frame} data-split={split} {...dragging.handlers} onKeyDown={event=>{
+    if(!event.defaultPrevented && event.target instanceof Element && !event.target.closest('dialog,[data-key-capture]') &&
+      eventKey(event.nativeEvent)===shortcut('file.save','Mod+S') && save())event.preventDefault()
+  }} style={{
     '--pane-left':`${ratio}fr`,'--pane-right':`${1-ratio}fr`,'--pane-minimum':`${minPaneWidth}px`,
   } as CSSProperties}>
     {split && <PaneDivider ratio={ratio} preview={setPreview} resize={value=>edit({resize:value})}/>}

@@ -1275,6 +1275,79 @@ test('PACK-090 Mover entre lados preserva conteúdo e processo',async t=>{
   assert.equal((await packCommand(page,'terminal.list',page.scope)).terminals.find(item=>item.id===terminal.id)?.pid,terminal.pid)
 })
 
+const paneBody=(id)=>`.workspace-pane-content[data-pane="${id}"]`
+const paneComposer=(id)=>paneBody(id)+' .composer-field textarea'
+
+async function typeInPane(page,selector,text){
+  await waitFor(page,selector=>document.querySelector(selector),selector)
+  await clickCenter(page,selector)
+  await page.type(text)
+}
+
+test('PACK-083 Navegação preserva texto por sessão',async t=>{
+  const page=await activityWithSessions(t,3)
+  await resizeView(page,1440,900)
+  await splitFromMenu(page)
+  await waitPaneSelections(page,'Sessão 2','Sessão 3')
+  await typeInPane(page,paneComposer('secondary'),'Rascunho da coluna direita')
+  await typeInPane(page,paneComposer('primary'),'Rascunho da sessão 2')
+  await page.chord('Ctrl+Tab')
+  await waitPaneSelections(page,'Sessão 1','Sessão 3')
+  assert.deepEqual(await page.eval((left,right)=>[document.querySelector(left).value,document.querySelector(right).value,document.activeElement.matches(left)],
+    paneComposer('primary'),paneComposer('secondary')),['','Rascunho da coluna direita',true])
+  await page.chord('Ctrl+Shift+Tab')
+  await waitPaneSelections(page,'Sessão 2','Sessão 3')
+  assert.deepEqual(await page.eval((left,right)=>[document.querySelector(left).value,document.querySelector(right).value],
+    paneComposer('primary'),paneComposer('secondary')),['Rascunho da sessão 2','Rascunho da coluna direita'])
+})
+
+test('PACK-099 Salvar fechar e enviar atingem só o destino',async t=>{
+  const page=await activityWithSessions(t,2)
+  await resizeView(page,1440,900)
+  const {tabs:[leftSession,rightSession]}=await readTabs(page)
+  await splitFromMenu(page)
+  await waitPaneSelections(page,'Sessão 1','Sessão 2')
+  for(const group of ['primary','secondary']){
+    await chooseFromTabMenu(page,'Novo arquivo',`.workspace-tabs[data-pane="${group}"]`)
+    await waitFor(page,selector=>document.querySelector(selector),paneBody(group)+' .file-view .monaco-editor')
+  }
+  const [leftTitle,rightTitle]=await paneSelections(page)
+  await t.waitFor(async()=>assert.equal((await readTabs(page)).tabs.filter(tab=>tab.kind==='file').length,2),{timeout:8000})
+  const {tabs}=await readTabs(page)
+  const [leftFile,rightFile]=tabs.filter(tab=>tab.kind==='file')
+  await typeInPane(page,paneBody('primary')+' .view-lines','Documento da esquerda')
+  await typeInPane(page,paneBody('secondary')+' .view-lines','Documento da direita')
+  await waitFor(page,()=>[...document.querySelectorAll('.file-status [role=status]')].filter(status=>status.textContent==='Não salvo').length===2)
+
+  // A aba selecionada continua sendo o destino de Ctrl+S com o foco na sua barra.
+  await clickTabLabel(page,rightTitle)
+  await page.chord('Mod+S')
+  const contents=async()=>{
+    const files=await Promise.all([leftFile,rightFile].map(file=>packCommand(page,'files.read',file.target,{path:file.path})))
+    return files.map(file=>file.content)
+  }
+  await t.waitFor(async()=>assert.deepEqual(await contents(),['','Documento da direita']),{timeout:8000})
+  await waitFor(page,selector=>document.querySelector(selector+' .file-status [role=status]')?.textContent==='',paneBody('secondary'))
+  await page.chord('Mod+W')
+  await waitPaneSelections(page,leftTitle,'Sessão 2')
+  assert.equal(await page.eval(()=>!!document.querySelector('dialog[open]')),false)
+  await t.waitFor(async()=>assert.deepEqual((await readTabs(page)).tabs.map(tabKey),[leftSession,leftFile,rightSession].map(tabKey)),{timeout:8000})
+  assert.deepEqual(await contents(),['','Documento da direita'])
+
+  await clickTabLabel(page,'Sessão 1')
+  await waitPaneSelections(page,'Sessão 1','Sessão 2')
+  await typeInPane(page,paneComposer('primary'),'Texto que fica à esquerda')
+  await typeInPane(page,paneComposer('secondary'),'Mensagem enviada à direita')
+  await page.key('Enter')
+  await waitFor(page,selector=>document.querySelector(selector+' .user-bubble')?.textContent==='Mensagem enviada à direita',paneBody('secondary'))
+  assert.equal(await page.eval(selector=>document.querySelector(selector).value,paneComposer('primary')),'Texto que fica à esquerda')
+  await withStore(page,store=>t.waitFor(()=>{
+    const messages=store.events(0).filter(event=>event.kind==='chat.message' && event.payload.role==='user')
+    assert.deepEqual(messages.map(event=>[event.target.sessionId,event.payload.text]),[[rightSession.target.sessionId,'Mensagem enviada à direita']])
+  },{timeout:8000}))
+  assert.equal((await packCommand(page,'draft.read',leftFile.target,{path:leftFile.path})).content,'Documento da esquerda')
+})
+
 async function packWheelHistory(page, distance) {
   const { x,y } = await page.eval(() => {
     const box = document.querySelector('.history-scroll').getBoundingClientRect()

@@ -31,11 +31,17 @@ export const scopes={
   terminal:{get label(){return t('interactiveTerminal')},selector:".xterm",parent:""},
 } as const
 export type Scope=keyof typeof scopes
-export interface Binding {id:string;scope:Scope;label:string;defaultKey:string;when?:string;command?:string;native?:boolean;readonly?:boolean}
+export type TabNavigation='next'|'previous'
+export interface Binding {
+  id:string;scope:Scope;label:string;defaultKey:string;when?:string;command?:string;native?:boolean;readonly?:boolean
+  tabNavigation?:TabNavigation
+}
 export function appBindings():Binding[]{
   return [
     {id:"wrap.toggle",scope:"wrap",label:t('toggleWordWrap'),defaultKey:"Alt+Z"},
     {id:"app.close",scope:"app",label:t('closeTab'),defaultKey:platformKey("Mod+W")},
+    {id:"app.tabNext",scope:"app",label:t('nextTab'),defaultKey:"Ctrl+Tab",tabNavigation:"next"},
+    {id:"app.tabPrevious",scope:"app",label:t('previousTab'),defaultKey:"Ctrl+Shift+Tab",tabNavigation:"previous"},
     {id:"tabs.prev",scope:"tabs",label:t('previousTab'),defaultKey:platformKey("Left")},
     {id:"tabs.next",scope:"tabs",label:t('nextTab'),defaultKey:platformKey("Right")},
     {id:"tabs.first",scope:"tabs",label:t('firstTab'),defaultKey:platformKey("Home")},

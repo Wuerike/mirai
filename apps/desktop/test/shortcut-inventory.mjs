@@ -2,6 +2,8 @@
 export const appCommands = [
   ['wrap.toggle','Alternar quebra visual','Editor de texto e diffs','Alt+Z'],
   ['app.close','Fechar aba','Janela da atividade','Mod+W'],
+  ['app.tabNext','Próxima aba','Janela da atividade','Ctrl+Tab'],
+  ['app.tabPrevious','Aba anterior','Janela da atividade','Ctrl+Shift+Tab'],
   ['tabs.prev','Aba anterior','Abas da atividade','Left'],
   ['tabs.next','Próxima aba','Abas da atividade','Right'],
   ['tabs.first','Primeira aba','Abas da atividade','Home'],

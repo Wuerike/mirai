@@ -88,6 +88,7 @@ export function App() {
   const [selected, select] = useState<string>()
   const focusComposer=useRef<string>(undefined)
   const focusNewFile=useRef<string>(undefined)
+  const saveFile=useRef<(()=>void)|null>(null)
   const {strips,update,error:tabError}=useTabStrips()
   const [panel, setPanel] = useState<'activity'>()
   const [home, setHome] = useState(false)
@@ -347,7 +348,7 @@ export function App() {
   const activeFile = activeDocument?.kind==='file' ? {target:activeDocument.target,path:activeDocument.path} : undefined
   function paneContent(item:WorkspaceTab, group:TabGroupId, focused:boolean){
     const open=(value:WorkspaceTab)=>openTab(value,group)
-    if(item.kind==='file')return <FileView file={item} editorRef={editor=>{
+    if(item.kind==='file')return <FileView file={item} saveRef={focused ? saveFile : undefined} editorRef={editor=>{
       if(editor && focusNewFile.current===tabKey(item)){focusNewFile.current=undefined;editor.focus()}
     }}/>
     if(item.kind==='subagent')return <SubagentView tab={item} open={open} events={environmentEvents ?? []}
@@ -426,6 +427,12 @@ export function App() {
         <p>{archived.length ? t('archivedActivitySelectionHint') : t('archiveRetentionHint')}</p>
       </EmptyState> : scope && strip && browsing ? <WorkspacePane key={scopeId} activity={scope} strip={strip}
         sessions={visibleSessions} edit={value=>void update(scope,value)} select={selectTab} content={paneContent}
+        save={()=>{
+          const save=saveFile.current
+          if(!save)return false
+          save()
+          return true
+        }}
         actions={(group,item,last)=><>
           {scopeConnected && !activity.archived && <NewTabMenu activity={scope}
             resourceTarget={item?.kind!=='subagent' && item?.target.worktreeId ? item.target : scope}
