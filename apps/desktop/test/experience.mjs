@@ -742,6 +742,108 @@ async function packCapture(page,name,size) {
   assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],size)
 }
 
+const exportToken='atividade_revisao_'.repeat(12)
+const executionCommand="mkdir -p rascunhos/relatorios && printf '%s' '"+exportToken+"'"
+const executionOutput=[
+  '2026-05-20 1779246000',
+  '2026-07-01 1782874800',
+  '2026-08-01 1785553200',
+  '2026-09-01 1788231600',
+  '2026-10-01 1790823600',
+  '2026-11-01 1793502000',
+  '2026-12-01 1796094000',
+  '2027-01-01 1798772400',
+  'resultado_'.repeat(14),
+].join('\n')
+const executionDescription='Exporta as anotações de revisão em arquivos Markdown, uma janela de tempo por tarefa. Referência '+exportToken
+
+async function openLongExecution(t,size) {
+  const {page,origin}=await packDelegationPage(t)
+  await page.resize(size)
+  await waitFor(page,([width,height])=>window.innerWidth===width&&window.innerHeight===height,size)
+  await withStore(page,store=>{
+    const at=Date.now()
+    const append=(kind,payload)=>store.append({target:origin,operationId:crypto.randomUUID()},kind,{...payload,at})
+    const answer=text=>append('chat.item',{kind:'text',itemId:crypto.randomUUID(),provider:'claude',text,streaming:false})
+    answer('Vou conferir o volume e o formato das anotações antes de montar os arquivos.')
+    answer('Separei a revisão em janelas mensais. Cada tarefa grava o material correspondente em `rascunhos/relatorios`.')
+    append('chat.item',{kind:'tool',itemId:'execution-command',name:'Bash',input:{command:executionCommand},state:'completed',output:executionOutput})
+    append('chat.item',{kind:'tool',itemId:'execution-workflow',name:'Workflow',input:{description:executionDescription},state:'completed'})
+    answer('Os relatórios ficam na pasta da atividade. Cada arquivo preserva as referências e os resultados da respectiva janela.')
+  })
+  const toggle=async selector=>{
+    await waitFor(page,s=>document.querySelector(s),selector)
+    await page.eval(selector=>document.querySelector(selector).focus(),selector)
+    await page.key('Enter')
+    await waitFor(page,s=>document.querySelector(s)?.getAttribute('aria-expanded')==='true',selector)
+  }
+  await toggle('.work-group > .fold-toggle')
+  await toggle('.work-group-rows > :first-child .tool-toggle')
+  return page
+}
+
+async function assertExecutionWidth(page) {
+  const actual=await page.eval(()=>{
+    const history=document.querySelector('.history-scroll')
+    const column=history.querySelector('.timeline').getBoundingClientRect()
+    const elements=[
+      ...history.querySelectorAll('.work-group-rows > :first-child .tool-pre'),
+      history.querySelector('.work-group-rows > :last-child .tool-target'),
+    ]
+    return {
+      history:[history.scrollLeft,history.scrollWidth,history.clientWidth],
+      blocks:elements.map(element=>{
+        const box=element.getBoundingClientRect()
+        const text=new Range()
+        text.selectNodeContents(element)
+        const fragments=[...text.getClientRects()].filter(rect=>rect.width>0)
+        return {
+          text:element.textContent,lines:new Set(fragments.map(rect=>rect.top)).size,
+          inside:box.left>=column.left-1&&box.right<=column.right+1 &&
+            fragments.every(rect=>rect.left>=box.left-1&&rect.right<=box.right+1),
+          widths:[element.scrollWidth,element.clientWidth],
+        }
+      }),
+    }
+  })
+  assert.deepEqual(actual.blocks.map(block=>block.text),[executionCommand,executionOutput,executionDescription])
+  assert.equal(actual.history[0],0)
+  assert.ok(actual.history[1]<=actual.history[2]+1,'history has no horizontal overflow')
+  for(const block of actual.blocks){
+    assert.ok(block.inside,'rendered text stays inside its row and the chat column')
+    assert.ok(block.lines>1,'long text occupies more than one line')
+    assert.ok(block.widths[0]<=block.widths[1]+1,'the row has no horizontal overflow')
+  }
+}
+
+test('PACK-078 Execução expandida cabe na coluna',async t=>{
+  const size=[1459,744]
+  const page=await openLongExecution(t,size)
+  await page.eval(()=>document.querySelector('.sidebar-resizer').focus())
+  await page.chord('Home')
+  await assertExecutionWidth(page)
+  await page.eval(()=>document.activeElement.blur())
+  await packWheelHistory(page,2000)
+  await waitFor(page,()=>!document.querySelector('.jump-end'))
+  const offset=await page.eval(()=>{
+    const history=document.querySelector('.history-scroll').getBoundingClientRect()
+    const group=document.querySelector('.work-group').getBoundingClientRect()
+    return Math.max(0,history.top+12-group.top)
+  })
+  if(offset)await packWheelHistory(page,-offset)
+  await waitFor(page,()=>{
+    const history=document.querySelector('.history-scroll').getBoundingClientRect()
+    const group=document.querySelector('.work-group').getBoundingClientRect()
+    return group.top>=history.top-1&&group.bottom<=history.bottom+1&&!document.querySelector('.jump-end')
+  })
+  await packCapture(page,'execucao',size)
+})
+
+test('PACK-102 Token longo quebra sem corte na janela mínima',async t=>{
+  const page=await openLongExecution(t,[700,480])
+  await assertExecutionWidth(page)
+})
+
 async function packWheelHistory(page, distance) {
   const { x,y } = await page.eval(() => {
     const box = document.querySelector('.history-scroll').getBoundingClientRect()
