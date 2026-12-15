@@ -1,4 +1,18 @@
 import { appError } from './messages.ts'
+
+export type FileVersions = {
+  directories: [path:string, version:string][]
+  files: [path:string, version:string][]
+}
+
+export type FileWatch = {
+  changed: string[]
+  cursor: number
+  generation: string
+  watching: number
+  reset?: boolean
+  versions?: FileVersions
+}
 /** Rules for names and paths in the activity's file tree, shared by the window (to answer as the person types) and the service (to refuse). */
 
 /** The reason a name cannot be used in a folder, or undefined when it can. `activityRoot`: the folder is the activity's own root. */

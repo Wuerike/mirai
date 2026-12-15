@@ -1,7 +1,8 @@
 import { appError } from "@mirai/contracts"
-import { type FSWatcher, watch } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { type BigIntStats, type FSWatcher, watch } from 'node:fs'
 import { lstat } from 'node:fs/promises'
-import type { Command } from '@mirai/contracts'
+import type { Command, FileWatch } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { areaOf, resolveInside } from './files'
 
@@ -9,14 +10,19 @@ import { areaOf, resolveInside } from './files'
  * One window's view of the disk (AD-005): a non-recursive `fs.watch` per folder it shows, and the folders that changed
  * since the cursor it last read. Nothing here goes to the event log; a watcher nobody polled for 10 s is closed.
  */
-interface Watcher { scope: string; folders: Map<string, FSWatcher>; changed: Map<string, number>; sequence: number; polled: number }
+interface FolderWatch { handle: FSWatcher; identity: string }
+interface Watcher {
+  scope: string; generation: string; folders: Map<string, FolderWatch>; changed: Map<string, number>
+  sequence: number; polled: number; timeout?: NodeJS.Timeout
+}
 
 export const watchLimit = 256
 export const idleMs = 10_000
 const watchers = new WeakMap<Store, Map<string, Watcher>>()
 
 function close(watcher: Watcher) {
-  for (const handle of watcher.folders.values()) handle.close()
+  clearTimeout(watcher.timeout)
+  for (const {handle} of watcher.folders.values()) handle.close()
   watcher.folders.clear()
 }
 
@@ -32,10 +38,27 @@ export function closeWatchers(store: Store) {
   watchers.delete(store)
 }
 
-export async function watchFiles(store: Store, {target, payload}: Command, now = Date.now()) {
+function identity(stat: BigIntStats) {
+  return `${stat.dev}:${stat.ino}:${stat.birthtimeNs}`
+}
+
+async function diskVersion(area: Awaited<ReturnType<typeof areaOf>>, path: string, directory: boolean): Promise<[string,string]> {
+  try {
+    const {full} = await resolveInside(area, path)
+    const stat = await lstat(full, {bigint:true})
+    return [path, (directory ? stat.isDirectory() : stat.isFile())
+      ? `${identity(stat)}:${stat.ctimeNs}:${stat.mtimeNs}:${stat.size}:${stat.mode}` : 'error:type']
+  } catch (error) {
+    return [path, 'error:'+((error as NodeJS.ErrnoException).code ?? 'unavailable')]
+  }
+}
+
+export async function watchFiles(store: Store, {target, payload}: Command, now = Date.now()): Promise<FileWatch> {
   const id = payload.watcherId
   if (typeof id !== 'string' || !id || id.length > 128) throw appError('invalidWatcher')
   if (!Array.isArray(payload.dirs) || payload.dirs.some(dir => typeof dir !== 'string')) throw appError('invalidFolders')
+  if (payload.files!==undefined && (!Array.isArray(payload.files) || payload.files.some(file=>typeof file!=='string')))
+    throw appError('invalidPath')
   const cursor = typeof payload.cursor === 'number' ? payload.cursor : 0
   sweepWatchers(store, now)
   const all = watchers.get(store) ?? new Map<string, Watcher>()
@@ -43,35 +66,78 @@ export async function watchFiles(store: Store, {target, payload}: Command, now =
   const scope = JSON.stringify([target.workspaceId, target.projectId, target.worktreeId])
   let watcher = all.get(id)
   if (watcher && watcher.scope !== scope) { close(watcher); watcher = undefined }
+  const dirs = [...new Set(payload.dirs as string[])]
+  const files = payload.files===undefined ? undefined : [...new Set(payload.files as string[])]
+  if (!dirs.length && !files?.length) {
+    if (watcher) close(watcher)
+    all.delete(id)
+    return {changed:[],cursor:0,generation:watcher?.generation ?? '',watching:0}
+  }
   if (!watcher) {
-    watcher = { scope, folders: new Map(), changed: new Map(), sequence: 0, polled: now }
+    watcher = { scope, generation:randomUUID(), folders: new Map(), changed: new Map(), sequence: 0, polled: now }
     all.set(id, watcher)
   }
   watcher.polled = now
   const current = watcher
+  clearTimeout(current.timeout)
+  current.timeout = setTimeout(()=>{
+    if (all.get(id)===current) { close(current); all.delete(id) }
+  },idleMs).unref()
+  const reset = cursor > current.sequence || (typeof payload.generation==='string' && payload.generation!==current.generation)
+  const reconcile = reset || payload.reconcile===true || (files!==undefined && payload.generation===undefined)
   const area = await areaOf(store, target)
-  const wanted = [...new Set(payload.dirs as string[])].slice(0, watchLimit)
-  for (const [dir, handle] of current.folders) if (!wanted.includes(dir)) { handle.close(); current.folders.delete(dir) }
+  const parent = (path:string) => path.slice(0,Math.max(0,path.lastIndexOf('/')))
+  const wanted = new Set([...new Set([...(files ?? []).map(parent), ...dirs])].slice(0, watchLimit))
+  for (const [dir, {handle}] of current.folders) if (!wanted.has(dir)) { handle.close(); current.folders.delete(dir) }
+  const added = new Set<string>()
   const mark = (dir: string) => current.changed.set(dir, ++current.sequence)
   for (const dir of wanted) {
-    if (current.folders.has(dir)) continue
+    const existing = current.folders.get(dir)
+    if (existing && !reconcile) continue
     try {
       const {full} = await resolveInside(area, dir)
-      if (!(await lstat(full)).isDirectory()) continue
+      const stat = await lstat(full,{bigint:true})
+      if (!stat.isDirectory()) throw appError('invalidPath')
+      if (all.get(id)!==current || current.folders.get(dir)!==existing) continue
+      const key = identity(stat)
+      if (existing?.identity===key) continue
+      existing?.handle.close()
       const handle = watch(full, { persistent: false }, (event, name) => {
-        // Windows reports a directory timestamp change to its parent when a child is renamed.
-        // Refresh the watched directory itself. Its entry in the parent has the same name and type.
+        if (current.folders.get(dir)?.handle!==handle) return
         const child = name && (dir ? dir + '/' + name : name)
-        mark(event === 'change' && child && current.folders.has(child) ? child : dir)
+        // A timestamp-only change on a watched directory can be reported to its parent on Windows.
+        if (child && current.folders.has(child)) {
+          mark(child)
+          if (event==='change') return
+        }
+        mark(dir)
       })
-      // A folder that disappears ends its watch; its parent's watch reports the removal.
-      handle.on('error', () => { handle.close(); current.folders.delete(dir); mark(dir) })
-      current.folders.set(dir, handle)
-    } catch { /* The tree shows the folder's read error; watching it again waits for the next poll. */ }
+      handle.on('error', () => {
+        if (current.folders.get(dir)?.handle===handle) {
+          handle.close(); current.folders.delete(dir); mark(dir)
+        }
+      })
+      current.folders.set(dir, {handle,identity:key})
+      added.add(dir)
+    } catch {
+      // Keep trying when a directory disappears, becomes accessible or gets a new inode.
+      if (existing && current.folders.get(dir)===existing) {
+        existing.handle.close()
+        current.folders.delete(dir)
+        mark(dir)
+      }
+    }
   }
-  // A cursor ahead of this watcher means it was created again (idle sweep, service restart): every folder is news.
-  if (cursor > current.sequence) return { changed: [...current.folders.keys()], cursor: current.sequence, watching: current.folders.size, reset: true }
-  const changed = [...current.changed].filter(([, seq]) => seq > cursor).map(([dir]) => dir)
-  for (const [dir, seq] of current.changed) if (seq <= cursor) current.changed.delete(dir)
-  return { changed, cursor: current.sequence, watching: current.folders.size }
+  const changed = reset ? [...current.folders.keys()] : [...current.changed].filter(([, seq]) => seq>cursor).map(([dir])=>dir)
+  for (const [dir, seq] of current.changed) if (seq<=cursor || !wanted.has(dir)) current.changed.delete(dir)
+  const result:FileWatch = {changed,cursor:current.sequence,generation:current.generation,watching:current.folders.size,...reset?{reset}:{}}
+  if (files!==undefined) {
+    const notified = new Set([...changed,...added])
+    const [directories,fileVersions] = await Promise.all([
+      Promise.all(dirs.filter(dir=>reconcile || notified.has(dir)).map(dir=>diskVersion(area,dir,true))),
+      Promise.all(files.filter(path=>reconcile || notified.has(parent(path))).map(path=>diskVersion(area,path,false))),
+    ])
+    result.versions = {directories,files:fileVersions}
+  }
+  return result
 }

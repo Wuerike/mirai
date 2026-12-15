@@ -2,7 +2,9 @@ import './fixtures/portuguese'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import fs from 'node:fs'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import test, { type TestContext } from 'node:test'
@@ -16,7 +18,7 @@ import { tabTitle } from '../../ui/src/tabs/WorkspaceTabs'
 import { chatsFor, dispatch } from '../src/commands'
 import { closeTerminals } from '../src/environment/terminal'
 import { platform, trashPaths } from '../src/environment/native'
-import { closeWatchers, sweepWatchers, watchLimit } from '../src/files/watch'
+import { closeWatchers, idleMs, sweepWatchers, watchFiles, watchLimit } from '../src/files/watch'
 import { Store } from '../src/storage/database'
 
 const env = { environmentId: 'test' }
@@ -185,6 +187,60 @@ test('files.watch descarta watcher ocioso e limita pastas', async t => {
   const again = await f.call('files.watch', f.scope, { watcherId: 'w2', dirs: ['d0'], cursor: 0 }) as { changed: string[]; watching: number }
   assert.deepEqual(again.changed, [])
   assert.equal(again.watching, 1)
+})
+
+test('PACK observador recriado recupera pasta e arquivo gravado durante o registro', async t => {
+  const f = await fixture(t)
+  const folder = join(f.root, 'tardia'), file = join(folder, 'nota.md')
+  const nativeWatch = fs.watch
+  const mocked = t.mock.method(fs, 'watch', (path: string, options: fs.WatchOptions) => {
+    const handle = nativeWatch(path, options, () => {})
+    if (path === folder) writeFileSync(file, 'durante o registro')
+    return handle
+  })
+  syncBuiltinESMExports()
+  t.after(() => { mocked.mock.restore(); syncBuiltinESMExports() })
+  const dirs = ['', 'tardia'], files = ['tardia/nota.md']
+  const poll = (now: number, cursor: number, generation?: string, reconcile = false) =>
+    watchFiles(f.store, command('files.watch', f.scope, {watcherId:'tardia',dirs,files,cursor,generation,reconcile}), now)
+  const first = await poll(0, 0, undefined, true)
+  assert.equal(first.watching, 1)
+  assert.equal(first.cursor, 0)
+  assert.ok(first.generation)
+  assert.deepEqual(first.versions?.files, [['tardia/nota.md', 'error:ENOENT']])
+  mkdirSync(folder)
+  sweepWatchers(f.store, idleMs + 1)
+  const restarted = await poll(idleMs + 2, first.cursor, first.generation)
+  assert.equal(restarted.reset, true)
+  assert.notEqual(restarted.generation, first.generation)
+  assert.equal(restarted.watching, 2)
+  assert.match(restarted.versions?.files[0]?.[1] ?? '', /^\d+:/)
+  assert.deepEqual(names(await f.call('files.list', f.scope, {path:'tardia'})), ['nota.md'])
+  assert.equal((await f.call('files.read', f.scope, {path:'tardia/nota.md'})).content, 'durante o registro')
+})
+
+test('PACK reconciliação cobre a pasta acima do limite e ignora subárvores fechadas', async t => {
+  const f = await fixture(t)
+  const dirs = Array.from({length:watchLimit+1}, (_, index) => `p${index}`)
+  for (const dir of dirs) mkdirSync(join(f.root,dir))
+  const last = dirs.at(-1)!, hidden = join(f.root,dirs[0],'fechada')
+  mkdirSync(hidden)
+  const path = `${last}/nova.md`
+  const poll = (cursor: number, generation?: string) =>
+    watchFiles(f.store, command('files.watch', f.scope, {watcherId:'limite',dirs,files:[],cursor,generation,reconcile:true}))
+  const first = await poll(0)
+  assert.equal(first.watching, watchLimit)
+  const before = new Map(first.versions?.directories)
+  assert.equal(before.size, watchLimit+1)
+  writeFileSync(join(hidden,'ignorada.md'), 'fechada')
+  writeFileSync(join(f.root,path), 'perdida')
+  const reconciled = await poll(first.cursor,first.generation)
+  const after = new Map(reconciled.versions?.directories)
+  assert.equal(reconciled.watching, watchLimit)
+  assert.deepEqual(reconciled.changed, [])
+  assert.deepEqual([...after].filter(([dir, value]) => value !== before.get(dir)).map(([dir]) => dir), [last])
+  assert.equal(after.has(`${dirs[0]}/fechada`), false)
+  assert.equal((await f.call('files.read',f.scope,{path})).content,'perdida')
 })
 
 test('projeção mostra erro da pasta no lugar dos filhos', () => {
