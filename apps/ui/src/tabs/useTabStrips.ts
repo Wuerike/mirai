@@ -1,6 +1,6 @@
 import { useCallback,useRef,useState } from 'react'
-import { ApplicationError,command,layoutFor,removeTab,splitTab,tabKey,withTabLayout,
-  type Target,type TabGroupId,type TabStrip,type WorkspaceTab } from '@mirai/contracts'
+import { ApplicationError,command,layoutFor,moveTab,removeTab,splitTab,tabKey,withTabLayout,
+  type Target,type TabAnchor,type TabGroupId,type TabStrip,type WorkspaceTab } from '@mirai/contracts'
 import { errorText } from '../ui/useAction'
 
 export function stripKey(target:Target) {
@@ -8,9 +8,11 @@ export function stripKey(target:Target) {
 }
 export type TabEdit = {open:WorkspaceTab;group?:TabGroupId} | {select:string} | {close:string} | {focus:TabGroupId}
   | {replace:{from:string;tab:WorkspaceTab}[]} | {split:string;side:'left'|'right'} | {resize:number}
+  | {move:string;group:TabGroupId;anchor:TabAnchor}
 function apply(state:TabStrip,edit:TabEdit):TabStrip {
   if('close' in edit) return removeTab(state,edit.close)
   if('split' in edit) return splitTab(state,edit.split,edit.side)
+  if('move' in edit) return moveTab(state,edit.move,edit.group,edit.anchor)
   const layout=layoutFor(state)
   if('resize' in edit) return layout.groups.length===2 && edit.resize!==layout.ratio
     ? {...state,layout:{...layout,ratio:edit.resize}}

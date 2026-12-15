@@ -1,6 +1,6 @@
 import { t } from '../settings/text'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { tabKey,type TabGroup,type WorkspaceTab } from '@mirai/contracts'
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { tabKey,type TabAnchor,type TabGroup,type WorkspaceTab } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import { sessionKey,type Session } from '../navigation'
 import { unsavedKey, useUnsaved } from '../files/editorDrafts'
@@ -19,9 +19,10 @@ export function tabTitle(tab:WorkspaceTab,sessions:Session[]) {
 }
 
 type Props = {group:TabGroup;tabs:WorkspaceTab[];column:number;label:string;focused:boolean;focus:()=>void;
-  sessions:Session[];open:(tab:WorkspaceTab)=>void;close:(key:string)=>void;children:ReactNode}
+  sessions:Session[];open:(tab:WorkspaceTab)=>void;close:(key:string)=>void;children:ReactNode
+  drag:(event:PointerEvent<HTMLButtonElement>,key:string)=>void;dragged?:string;drop?:TabAnchor}
 
-export function WorkspaceTabs({group,tabs,column,label,focused,focus,sessions,open,close:remove,children}:Props) {
+export function WorkspaceTabs({group,tabs,column,label,focused,focus,sessions,open,close:remove,children,drag,dragged,drop}:Props) {
   const list=useRef<HTMLDivElement>(null)
   // Scroll only this strip. Revealing the tab must preserve focus and the workspace scroll position.
   // biome-ignore lint/correctness/useExhaustiveDependencies: selection and membership change the DOM nodes to observe.
@@ -69,10 +70,11 @@ export function WorkspaceTabs({group,tabs,column,label,focused,focus,sessions,op
     onPointerDownCapture={focus} onFocusCapture={focus}><div role="tablist" ref={list} aria-label={label}>
     {tabs.map((tab,i)=>{
       const id=tabKey(tab),title=tabTitle(tab,sessions)
-      return <div key={id} className="workspace-tab" data-selected={id===group.selected} data-dirty={dirty(tab) || undefined}
+      return <div key={id} className="workspace-tab" data-tab-key={id} data-selected={id===group.selected} data-dirty={dirty(tab) || undefined}
+        data-dragging={dragged===id || undefined}
         onAuxClick={event=>{if(event.button===1){event.preventDefault();close(id)}}}>
         <button id={tabButtonId(id)} role="tab" type="button" aria-controls={tabPanelId(id)} aria-selected={id===group.selected} tabIndex={id===group.selected?0:-1}
-          onClick={()=>open(tab)} onKeyDown={event=>{
+          onPointerDown={event=>drag(event,id)} onClick={()=>open(tab)} onKeyDown={event=>{
             const n=tabs.length
             const index=event.key==='ArrowLeft'?(i+n-1)%n:event.key==='ArrowRight'?(i+1)%n:event.key==='Home'?0:event.key==='End'?n-1:-1
             if(index>=0){event.preventDefault();open(tabs[index]);list.current?.querySelectorAll<HTMLElement>('[role=tab]')[index]?.focus()}
@@ -80,6 +82,7 @@ export function WorkspaceTabs({group,tabs,column,label,focused,focus,sessions,op
           }} title={tab.kind==='file'?tab.path+(dirty(tab)?t('unsavedTabSuffix'):''):tab.kind==='subagent'?t('subagentTabPrefix')+title:title}><Icon name={tabIcons[tab.kind]}/><span>{title}</span></button>
         <button type="button" className="icon-button tab-close" aria-label={(dirty(tab) ? t('closeUnsavedTabPrefix') : t('closeTabPrefix'))+title} title={t('closeTab')}
           onClick={()=>close(id)}><Icon name="close"/><span className="tab-dirty" aria-hidden="true"/></button>
+        {drop?.key===id && <span className="tab-drop-marker" data-edge={drop.edge} aria-hidden="true"/>}
       </div>})}
     </div>{children}
     {asking && <UnsavedDialog file={asking} onClose={()=>setAsking(undefined)} onDone={()=>{setAsking(undefined);remove(tabKey(asking))}}/>}

@@ -5,6 +5,7 @@ import type { Session } from '../navigation'
 import { t } from '../settings/text'
 import { minPaneWidth, PaneDivider } from './PaneDivider'
 import { tabButtonId, tabPanelId, WorkspaceTabs } from './WorkspaceTabs'
+import { useTabDrag } from './useTabDrag'
 import type { TabEdit } from './useTabStrips'
 
 type Props = {
@@ -25,6 +26,8 @@ export function WorkspacePane({activity,strip,sessions,edit,select,actions,conte
     }))
     return {layout,panes}
   },[strip])
+  const dragging=useTabDrag(layout,edit)
+  const drop=dragging.feedback?.drop
   const split=layout.groups.length===2
   const ratio=preview ?? layout.ratio
   // biome-ignore lint/correctness/useExhaustiveDependencies: the activity's ids name it; the object changes with every event.
@@ -33,14 +36,15 @@ export function WorkspacePane({activity,strip,sessions,edit,select,actions,conte
   function focus(group:TabGroupId){
     if(layout.focus!==group)edit({focus:group})
   }
-  return <div className="workspace-panes" data-split={split} style={{
+  return <div className="workspace-panes" data-split={split} {...dragging.handlers} style={{
     '--pane-left':`${ratio}fr`,'--pane-right':`${1-ratio}fr`,'--pane-minimum':`${minPaneWidth}px`,
   } as CSSProperties}>
     {split && <PaneDivider ratio={ratio} preview={setPreview} resize={value=>edit({resize:value})}/>}
     {panes.map(({group,items,column,focused,selected},index)=>
       <WorkspaceTabs key={group.id} group={group} tabs={items} column={column} sessions={sessions}
         label={t(split ? (index===0 ? 'leftActivityTabs' : 'rightActivityTabs') : 'activityTabs')}
-        focused={focused} focus={()=>focus(group.id)} open={select} close={key=>edit({close:key})}>
+        focused={focused} focus={()=>focus(group.id)} open={select} close={key=>edit({close:key})}
+        drag={dragging.begin} dragged={dragging.feedback?.key} drop={drop?.group===group.id && 'anchor' in drop ? drop.anchor : undefined}>
         {actions(group.id,selected,index===panes.length-1)}
       </WorkspaceTabs>
     )}
@@ -50,7 +54,8 @@ export function WorkspacePane({activity,strip,sessions,edit,select,actions,conte
       const key=tabKey(selected)
       return <section key={key} id={tabPanelId(key)} role="tabpanel" aria-labelledby={tabButtonId(key)}
         className={'workspace-pane-content'+(selected.kind==='session' || selected.kind==='subagent' ? ' chat-view' : '')}
-        data-pane={group.id} data-focused={focused} style={{gridColumn:column}}
+        data-pane={group.id} data-focused={focused} data-split-edge={drop?.group===group.id && 'side' in drop ? drop.side : undefined}
+        style={{gridColumn:column}}
         onPointerDownCapture={()=>focus(group.id)} onFocusCapture={()=>focus(group.id)}>
         {content(selected,group.id,focused)}
       </section>

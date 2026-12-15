@@ -128,6 +128,13 @@ main { grid-area: main; min-width: 0; min-height: 0; overflow: auto; display: fl
   outline: none; background: linear-gradient(to right, var(--side) 2px, var(--accent) 2px 5px, var(--side) 5px);
 }
 .workspace-pane-content { grid-row: 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: auto; background: var(--canvas); }
+.workspace-pane-content[data-split-edge] { position: relative; }
+.workspace-pane-content[data-split-edge]::after {
+  content: ''; position: absolute; z-index: 6; pointer-events: none;
+  inset-block: 0; inline-size: min(96px,20%); background: color-mix(in oklch,var(--accent) 12%,transparent);
+}
+.workspace-pane-content[data-split-edge=left]::after { left: 0; border-left: 2px solid var(--accent); }
+.workspace-pane-content[data-split-edge=right]::after { right: 0; border-right: 2px solid var(--accent); }
 .workspace-tabs { --tab-shoulder: 8px; grid-row: 1; flex: none; display: flex; align-items: stretch; gap: 2px; height: var(--bar-h); min-width: 0; padding: 0 4px; background: var(--side); box-shadow: inset 0 -1px 0 var(--line); }
 .workspace-tabs [role=tablist] { display: flex; align-items: stretch; gap: 10px; min-width: 0; padding-inline: var(--tab-shoulder); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .workspace-tab { position: relative; flex: none; display: flex; align-items: center; margin-top: 8px; padding-inline-end: 3px; border: 1px solid transparent; border-bottom: 0; border-radius: var(--r-lg) var(--r-lg) 0 0; color: var(--muted); }
@@ -143,7 +150,11 @@ main { grid-area: main; min-width: 0; min-height: 0; overflow: auto; display: fl
   content: ""; position: absolute; top: 50%; left: -6px; width: 1px; height: 18px; transform: translateY(-50%);
   background: var(--line); pointer-events: none;
 }
-.workspace-tab [role=tab] { display: flex; align-items: center; gap: 6px; max-width: 220px; height: 100%; min-height: 0; padding: 0 4px 0 12px; border: 0; border-radius: 0; background: transparent; color: inherit; }
+.workspace-tab [role=tab] { display: flex; align-items: center; gap: 6px; max-width: 220px; height: 100%; min-height: 0; padding: 0 4px 0 12px; border: 0; border-radius: 0; background: transparent; color: inherit; touch-action: none; user-select: none; }
+.workspace-tab[data-dragging] { opacity: .6; }
+.tab-drop-marker { position: absolute; z-index: 3; inset-block: 2px 0; width: 2px; background: var(--accent); pointer-events: none; }
+.tab-drop-marker[data-edge=before] { inset-inline-start: -5px; }
+.tab-drop-marker[data-edge=after] { inset-inline-end: -5px; }
 .workspace-tab [role=tab]:focus-visible { outline-offset: -2px; border-radius: var(--r-lg); }
 .workspace-tab [role=tab] > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-tab [role=tab] .icon { width: 13px; height: 13px; color: var(--muted); }

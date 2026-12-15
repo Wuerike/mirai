@@ -979,14 +979,21 @@ function readTabs(page){
   return packCommand(page,'tabs.read',page.scope)
 }
 
-async function clickTabLabel(page,title){
+async function tabPoint(page,title,position=.5){
   await waitFor(page,title=>[...document.querySelectorAll('.workspace-tab [role=tab]')].some(tab=>tab.textContent===title),title)
-  const point=await page.eval(title=>{
+  const {x,y,visible}=await page.eval((title,position)=>{
     const tab=[...document.querySelectorAll('.workspace-tab [role=tab]')].find(tab=>tab.textContent===title)
     const bounds=tab.getBoundingClientRect()
-    return [bounds.left+bounds.width/2,bounds.top+bounds.height/2]
-  },title)
-  await page.clickAt(...point)
+    const x=bounds.left+bounds.width*position,y=bounds.top+bounds.height/2
+    return {x,y,visible:tab.contains(document.elementFromPoint(x,y))}
+  },title,position)
+  assert.ok(visible,`Aba ${title} visível no ponto do gesto (${x}, ${y})`)
+  return {x,y}
+}
+
+async function clickTabLabel(page,title){
+  const {x,y}=await tabPoint(page,title)
+  await page.clickAt(x,y)
 }
 
 async function activityWithSessions(t,count){
@@ -1023,14 +1030,23 @@ async function waitPaneSelections(page,...titles){
 
 test('PACK-092 Reabrir restaura divisão proporção ordem e seleção',async t=>{
   const page=await activityWithSessions(t,4)
+  await resizeView(page,1600,900)
   await splitFromMenu(page)
-  await t.waitFor(async()=>assert.equal((await readTabs(page)).layout.groups.length,2),{timeout:8000})
-  const state=await readTabs(page)
-  const [one,two,three,four]=state.tabs.map(tabKey)
-  const layout={groups:[{id:'primary',keys:[three,one,two],selected:one},{id:'secondary',keys:[four],selected:four}],focus:'primary',ratio:.65}
-  const saved=await packCommand(page,'tabs.save',page.scope,{...state,selected:one,layout})
+  await waitPaneSelections(page,'Sessão 3','Sessão 4')
+  const [one,two,three,four]=(await readTabs(page)).tabs.map(tabKey)
+  await page.drag(await tabPoint(page,'Sessão 3'),await tabPoint(page,'Sessão 1',.2))
+  await clickTabLabel(page,'Sessão 1')
+  await dragDivider(page,.65)
+  const groups=[{id:'primary',keys:[three,one,two],selected:one},{id:'secondary',keys:[four],selected:four}]
+  await t.waitFor(async()=>{
+    const {layout}=await readTabs(page)
+    assert.deepEqual(layout.groups,groups)
+    assert.equal(layout.focus,'primary')
+    assert.ok(Math.abs(layout.ratio-.65)<.005,JSON.stringify(layout))
+  },{timeout:8000})
+  const saved=await readTabs(page)
   await page.restart()
-  await resizeView(page,1440,900)
+  await resizeView(page,1600,900)
   await waitFor(page,()=>document.querySelector('[role=tab][aria-selected=true]')?.textContent==='Sessão 1')
   await waitPaneSelections(page,'Sessão 1','Sessão 4')
   assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.workspace-tab [role=tab]')].map(tab=>tab.textContent)),['Sessão 3','Sessão 1','Sessão 2','Sessão 4'])
@@ -1039,7 +1055,7 @@ test('PACK-092 Reabrir restaura divisão proporção ordem e seleção',async t=
   assert.deepEqual(geometry.map(([focused])=>focused),['true','false'])
   assert.ok(Math.abs(geometry[0][1]/(geometry[0][1]+geometry[1][1])-.65)<.005)
   assert.deepEqual(await readTabs(page),saved)
-  assert.deepEqual(saved.layout,layout)
+  assert.deepEqual(saved.layout.groups,groups)
   assert.deepEqual(saved.tabs.map(tabKey),[three,one,two,four])
 })
 
@@ -1165,6 +1181,98 @@ test('PACK Divisor respeita os dois limites na janela mínima',async t=>{
     assert.ok(dimensions.panes.every(pane=>pane.left>=dimensions.left && pane.right<=dimensions.right && pane.top>=0 && pane.bottom<=480),JSON.stringify(dimensions))
     assert.deepEqual(await paneSelections(page),['Sessão 1','Sessão 2'])
   }
+})
+
+async function dragTabToPane(page,title,pane,position){
+  const destination=await page.eval((pane,position)=>{
+    const bounds=document.querySelectorAll('.workspace-pane-content')[pane].getBoundingClientRect()
+    return {x:bounds.left+bounds.width*position,y:bounds.top+bounds.height/2}
+  },pane,position)
+  await page.drag(await tabPoint(page,title),destination)
+}
+
+test('PACK-087 Arraste insere sem duplicação na posição indicada',async t=>{
+  const page=await activityWithSessions(t,4)
+  await resizeView(page,1440,900)
+  const [one,two,three,four]=(await readTabs(page)).tabs.map(tabKey)
+  await page.drag(await tabPoint(page,'Sessão 4'),await tabPoint(page,'Sessão 2',.2))
+  const order=()=>page.eval(()=>[...document.querySelectorAll('.workspace-tab [role=tab]')].map(tab=>tab.textContent))
+  assert.deepEqual(await order(),['Sessão 1','Sessão 4','Sessão 2','Sessão 3'])
+  await t.waitFor(async()=>assert.deepEqual((await readTabs(page)).tabs.map(tabKey),[one,four,two,three]),{timeout:8000})
+  await page.drag(await tabPoint(page,'Sessão 1'),{x:15,y:300})
+  assert.deepEqual(await order(),['Sessão 1','Sessão 4','Sessão 2','Sessão 3'])
+  assert.deepEqual((await readTabs(page)).tabs.map(tabKey),[one,four,two,three])
+})
+
+test('PACK-088 Soltar na lateral cria duas barras',async t=>{
+  const page=await activityWithSessions(t,3)
+  await dragTabToPane(page,'Sessão 3',0,.04)
+  await waitPaneSelections(page,'Sessão 3','Sessão 2')
+  const orders=()=>page.eval(()=>[...document.querySelectorAll('.workspace-tabs [role=tablist]')]
+    .map(list=>[...list.querySelectorAll('[role=tab]')].map(tab=>tab.textContent)))
+  assert.deepEqual(await orders(),[['Sessão 3'],['Sessão 1','Sessão 2']])
+  await dragTabToPane(page,'Sessão 3',0,.04)
+  assert.deepEqual(await orders(),[['Sessão 3'],['Sessão 1','Sessão 2']])
+  await clickCenter(page,'.workspace-tabs[data-pane="secondary"] .tab-close')
+  await waitPaneSelections(page,'Sessão 2')
+  assert.deepEqual(await orders(),[['Sessão 1','Sessão 2']])
+  assert.deepEqual(await paneWidths(page),[await page.eval(()=>document.querySelector('.workspace-panes').getBoundingClientRect().width)])
+})
+
+test('PACK-090 Mover entre lados preserva conteúdo e processo',async t=>{
+  const page=await activityWithSessions(t,1)
+  await resizeView(page,1440,900)
+  await chooseFromTabMenu(page,'Novo terminal')
+  await waitFor(page,()=>document.querySelector('.xterm-rows')?.textContent.includes('MIRAI>'))
+  const terminalTitle=(await paneSelections(page))[0]
+  const {terminals:[terminal]}=await packCommand(page,'terminal.list',page.scope)
+  assert.ok(Number.isInteger(terminal.pid) && terminal.pid>0)
+  const shell=(input)=>packCommand(page,'terminal.write',page.scope,{id:terminal.id,input})
+  const windows=process.platform==='win32'
+  await shell(windows ? 'set "PACK_TAB_STATE=permanece"\recho estado:%PACK_TAB_STATE%\r' : 'PACK_TAB_STATE=permanece; echo "estado:$PACK_TAB_STATE"\r')
+  await waitFor(page,()=>document.querySelector('.xterm-rows')?.textContent.includes('estado:permanece'))
+  await chooseFromTabMenu(page,'Novo arquivo')
+  await waitFor(page,()=>document.querySelector('.file-view .monaco-editor'))
+  await t.waitFor(async()=>assert.ok((await readTabs(page)).tabs.some(tab=>tab.kind==='file')),{timeout:8000})
+  const file=(await readTabs(page)).tabs.find(tab=>tab.kind==='file')
+  assert.ok(file)
+  const fileTitle=(await paneSelections(page))[0]
+  await splitFromMenu(page)
+  await waitPaneSelections(page,terminalTitle,fileTitle)
+  const draft='Edição local ainda pendente'
+  await waitFor(page,()=>document.querySelector('.file-view .view-lines'))
+  await clickCenter(page,'.file-view .view-lines')
+  await page.type(draft)
+  await waitFor(page,()=>document.querySelector('.file-status [role=status]')?.textContent==='Não salvo')
+  await waitFor(page,()=>document.querySelector('.xterm-rows')?.textContent.includes('estado:permanece'))
+  await page.eval(()=>{window.packTerminal=document.querySelector('.xterm')})
+  await dragTabToPane(page,terminalTitle,1,.55)
+  await waitPaneSelections(page,'Sessão 1',terminalTitle)
+  assert.equal(await page.eval(()=>document.querySelector('.workspace-pane-content[data-pane=secondary] .xterm')===window.packTerminal),true)
+  assert.equal((await packCommand(page,'terminal.list',page.scope)).terminals.find(item=>item.id===terminal.id)?.pid,terminal.pid)
+  await shell(windows ? 'echo depois:%PACK_TAB_STATE%\r' : 'echo "depois:$PACK_TAB_STATE"\r')
+  await waitFor(page,()=>document.querySelector('.xterm-rows')?.textContent.includes('depois:permanece'))
+
+  await clickTabLabel(page,fileTitle)
+  await waitFor(page,()=>document.querySelector('.file-view .view-lines')?.textContent.replace(/\s/g,' ').includes('Edição local ainda pendente'))
+  await page.eval(()=>{window.packFile=document.querySelector('.file-view')})
+  await dragTabToPane(page,fileTitle,0,.5)
+  await waitPaneSelections(page,fileTitle,terminalTitle)
+  assert.equal(await page.eval(()=>document.querySelector('.workspace-pane-content[data-pane=primary] .file-view')===window.packFile),true)
+  assert.equal(await page.eval(()=>document.querySelector('.file-status [role=status]').textContent),'Não salvo')
+  assert.equal((await packCommand(page,'files.read',file.target,{path:file.path})).content,'')
+  assert.equal((await packCommand(page,'draft.read',file.target,{path:file.path})).content,draft)
+
+  await clickTabLabel(page,'Sessão 1')
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  await clickCenter(page,'.composer-field textarea')
+  await page.type('Mensagem em preparação')
+  await page.eval(()=>{window.packComposer=document.querySelector('.composer-field textarea')})
+  await dragTabToPane(page,'Sessão 1',1,.5)
+  await waitPaneSelections(page,fileTitle,'Sessão 1')
+  assert.equal(await page.eval(()=>document.querySelector('.workspace-pane-content[data-pane=secondary] textarea')===window.packComposer),true)
+  assert.equal(await page.eval(()=>window.packComposer.value),'Mensagem em preparação')
+  assert.equal((await packCommand(page,'terminal.list',page.scope)).terminals.find(item=>item.id===terminal.id)?.pid,terminal.pid)
 })
 
 async function packWheelHistory(page, distance) {
