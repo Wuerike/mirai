@@ -44,6 +44,7 @@ export const enErrors = {
   claudeHistoryCannotBeBranched: "This Claude history cannot be used to create a branch",
   claudeControlOperationFailed: "Claude Code could not complete the requested operation",
   claudeConnectionClosed: "Claude connection closed",
+  claudeTranscriptRejected: "Claude conversation history was found but could not be validated for resuming",
   claudeConversationUnavailableForResume: "Claude conversation unavailable for resume",
   claudeDidNotConfirmTheRequestedAccessMode: "Claude did not confirm the requested access mode",
   claudeIsStillRunningInTheTerminal: "Claude is still running in the terminal",

@@ -33,13 +33,29 @@ test('PACK Claude lê o histórico e a identidade do projeto no perfil do client
   assert.deepEqual((await listClaudeSessions(cwd,env)).map(info=>info.sessionId),[id])
 })
 
+test('Claude lê, lista e ramifica o histórico depois de mudar para subdiretórios da atividade',async t=>{
+  const {cwd,env,write}=await profile(t),id=randomUUID()
+  const first=entry(cwd,id,'Na raiz')
+  const reply={cwd:join(cwd,'worktrees','projeto','apps'),sessionId:id,type:'assistant',uuid:randomUUID(),
+    parentUuid:first.uuid,message:{role:'assistant',id:'msg_fixture',content:[{type:'text',text:'No worktree'}]}}
+  const later={...entry(cwd,id,'De volta à raiz'),parentUuid:reply.uuid}
+  const hidden={...entry(join(cwd,'..','outside'),id,'Sidechain'),isSidechain:true}
+  await write(id,[first,reply,later,hidden])
+  assert.deepEqual((await getClaudeSession(cwd,id,env))?.messages.map(message=>message.uuid),[first.uuid,reply.uuid,later.uuid])
+  assert.deepEqual((await listClaudeSessions(cwd,env)).map(history=>history.sessionId),[id])
+  const branch=await forkClaudeHistory(cwd,id,reply.uuid,env)
+  assert.equal((await getClaudeSession(cwd,branch,env))?.messages.length,2)
+})
+
 test('PACK Claude recusa históricos alheios mesmo quando o nome da pasta coincide',async t=>{
   const {cwd,outside,write,folder,env}=await profile(t)
   const alien=randomUUID(),mismatch=randomUUID(),link=randomUUID()
   await write(alien,[entry(outside,alien,'Conteúdo alheio')])
   await write(mismatch,[entry(cwd,alien,'Identidade alheia')])
   if(process.platform!=='win32')await symlink(join(folder,alien+'.jsonl'),join(folder,link+'.jsonl'))
+  const log=t.mock.method(console,'warn',()=>{})
   assert.equal(await getClaudeSession(cwd,alien,env),undefined)
+  assert.deepEqual(log.mock.calls[0]?.arguments,['Claude history %s: %s',alien,'message is outside the project directory'])
   assert.equal(await getClaudeSession(cwd,mismatch,env),undefined)
   assert.equal(await getClaudeSession(cwd,link,env),undefined)
   assert.equal(await getClaudeSession(cwd,'../other-project',env),undefined)

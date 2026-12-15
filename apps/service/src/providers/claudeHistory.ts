@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { link, lstat, mkdtemp, open, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 
 export const claudeSessionId=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
@@ -45,17 +45,25 @@ async function projectFolder(cwd:string,env:NodeJS.ProcessEnv) {
   if(await lstat(folder).then(info=>info.isDirectory(),()=>false))return {folder,canonical}
 }
 
-async function read(cwd:string,folder:string,sessionId:string,after=0,before=Infinity):Promise<ClaudeHistory|undefined>{
+async function read(cwd:string,folder:string,sessionId:string,after=0,before=Infinity,onRejected?:()=>void):Promise<ClaudeHistory|undefined>{
   if(!claudeSessionId.test(sessionId))return
   const file=join(folder,sessionId+'.jsonl')
+  const reject=(reason:string):undefined=>{
+    console.warn('Claude history %s: %s',sessionId,reason)
+    if(named)onRejected?.()
+    return undefined
+  }
   const named=await lstat(file).catch(()=>undefined)
-  if(!named?.isFile()||named.nlink!==1||named.mtimeMs<after||named.mtimeMs>before)return
+  if(!named)return reject('transcript not found or inaccessible')
+  if(!named.isFile()||named.nlink!==1)return reject('transcript is not a regular file with one link')
+  if(named.mtimeMs<after||named.mtimeMs>before)return reject('transcript is outside the requested time window')
   const noFollow=process.platform==='win32'?0:constants.O_NOFOLLOW|constants.O_NONBLOCK
   const handle=await open(file,constants.O_RDONLY|noFollow).catch(()=>undefined)
-  if(!handle)return
+  if(!handle)return reject('transcript could not be opened')
   try{
     const saved=await handle.stat()
-    if(!saved.isFile()||!saved.size||saved.nlink!==1||saved.dev!==named.dev||saved.ino!==named.ino||await realpath(file)!==file)return
+    if(!saved.isFile()||!saved.size||saved.nlink!==1||saved.dev!==named.dev||saved.ino!==named.ino||await realpath(file).catch(()=>undefined)!==file)
+      return reject('transcript is empty or its file identity changed')
     const rows:Data[]=[],messages:ClaudeHistoryMessage[]=[]
     let customTitle:string|undefined,summary:string|undefined,valid=true
     const input=handle.createReadStream({autoClose:false,end:saved.size-1})
@@ -70,7 +78,10 @@ async function read(cwd:string,folder:string,sessionId:string,after=0,before=Inf
         else valid=false
         if(row.type==='user'||row.type==='assistant'){
           if(row.isSidechain===true)continue
-          if(row.sessionId!==sessionId||typeof row.cwd!=='string'||resolve(row.cwd)!==cwd)return
+          if(row.sessionId!==sessionId)return reject('message belongs to another session')
+          if(typeof row.cwd!=='string'||!isAbsolute(row.cwd))return reject('message has no absolute working directory')
+          const fromProject=relative(cwd,row.cwd)
+          if(fromProject==='..'||fromProject.startsWith('..'+sep)||isAbsolute(fromProject))return reject('message is outside the project directory')
           if(typeof row.uuid!=='string'||!isRecord(row.message)||row.message.role!==row.type){valid=false;continue}
           const content=row.message.content
           if((row.type==='assistant'&&typeof row.message.id!=='string')||
@@ -86,14 +97,16 @@ async function read(cwd:string,folder:string,sessionId:string,after=0,before=Inf
         }else if(row.type==='summary'&&typeof row.summary==='string')summary=row.summary
       }
     }finally{lines.close();input.destroy()}
-    if(messages.length)return {valid,sessionId,customTitle,summary,lastModified:saved.mtimeMs,messages,rows,file}
+    if(!messages.length)return reject('transcript has no valid messages')
+    if(!valid)reject('transcript contains invalid rows and cannot be branched')
+    return {valid,sessionId,customTitle,summary,lastModified:saved.mtimeMs,messages,rows,file}
   }finally{await handle.close()}
 }
 
-export async function getClaudeSession(cwd:string,sessionId:string,env=process.env) {
+export async function getClaudeSession(cwd:string,sessionId:string,env=process.env,onRejected?:()=>void) {
   if(!claudeSessionId.test(sessionId))return
   const project=await projectFolder(cwd,env)
-  if(project)return read(project.canonical,project.folder,sessionId)
+  if(project)return read(project.canonical,project.folder,sessionId,0,Infinity,onRejected)
 }
 
 export async function listClaudeSessions(cwd:string,env=process.env,after=0,before=Infinity){

@@ -87,8 +87,10 @@ export class Claude implements ChatProvider {
     const toolFree=summary||!this.permissions
     if(toolFree)this.permissions=undefined
     if(id&&!claudeSessionId.test(id))throw appError('claudeConversationUnavailableForResume')
-    const history=id?await getClaudeSession(this.cwd,id):undefined
-    if(id&&!history&&(strictResume||fork||resumeAt))throw appError('claudeConversationUnavailableForResume')
+    let rejected=false
+    const history=id?await getClaudeSession(this.cwd,id,process.env,()=>{rejected=true}):undefined
+    if(id&&!history&&(strictResume||fork||resumeAt))
+      throw appError(rejected?'claudeTranscriptRejected':'claudeConversationUnavailableForResume')
     if((fork||resumeAt)&&!(id&&fork&&resumeAt))throw appError('claudeConversationUnavailableForResume')
     const program=await (this.program?.(this.cwd)??resolveAgentProgram('claude',this.cwd))
     this.thread=fork&&id&&resumeAt?await forkClaudeHistory(this.cwd,id,resumeAt):id??randomUUID()

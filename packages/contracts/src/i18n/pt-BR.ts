@@ -46,6 +46,7 @@ export const ptBRErrors = {
   claudeHistoryCannotBeBranched: "Este histórico do Claude não permite criar uma ramificação",
   claudeControlOperationFailed: "Claude Code não concluiu a operação solicitada",
   claudeConnectionClosed: "Conexão Claude encerrada",
+  claudeTranscriptRejected: "O histórico da conversa Claude foi encontrado, mas não passou na validação para retomada",
   claudeConversationUnavailableForResume: "Conversa Claude indisponível para retomada",
   claudeDidNotConfirmTheRequestedAccessMode: "O Claude não confirmou o modo de acesso solicitado",
   claudeIsStillRunningInTheTerminal: "O Claude continua rodando no terminal",
