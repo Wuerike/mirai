@@ -1,6 +1,6 @@
 import { t } from '../settings/text'
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
-import { accessModes, type AccessMode, type AgentInventoryState, type ProviderName, command, isRecord } from '@mirai/contracts'
+import { accessModes, type AccessMode, type AgentInventoryState, type ProviderName, command, isRecord, readResourceMention } from '@mirai/contracts'
 import { sending, sendFailed } from './pending'
 import { Icon } from '../Icon'
 import { Handoff } from './Handoff'
@@ -110,7 +110,7 @@ function ModePicker({ session, limit, disabled }: { session: Session; limit?: Ac
  * The message field: Enter sends, Shift+Enter breaks the line, the draft survives per conversation.
  * While a turn runs and the field is empty, "Parar" takes the place of "Enviar".
  */
-export function Composer({ session, limit, connected, available, inventory, canExecute, failed, onResume }: { session: Session; limit?: AccessMode; connected: boolean; available: boolean; inventory?:AgentInventoryState; canExecute: boolean; failed: boolean; onResume:()=>void }) {
+export function Composer({ session, limit, connected, available, inventory, canExecute, failed, onResume, otherSessions }: { session: Session; otherSessions?:Session[]; limit?: AccessMode; connected: boolean; available: boolean; inventory?:AgentInventoryState; canExecute: boolean; failed: boolean; onResume:()=>void }) {
   const [choosingAgent, setChoosingAgent] = useState(false)
   const selection = useRef<Promise<boolean> | null>(null)
   const waitingToSend = useRef(false)
@@ -142,7 +142,7 @@ export function Composer({ session, limit, connected, available, inventory, canE
       start += part.text.length
     }
     return false
-  })
+  }, otherSessions)
   useEffect(() => {
     const fill = (event: globalThis.Event) => {
       const {text,focus} = (event as CustomEvent<{text:string;focus:boolean}>).detail
@@ -275,7 +275,7 @@ export function Composer({ session, limit, connected, available, inventory, canE
       <div className="composer-marks" ref={marks} aria-hidden="true">
         {mentionParts(draft, mention => mentions.current.has(mention)).map((part, index) => part.mention
           // biome-ignore lint/suspicious/noArrayIndexKey: the parts are the text's own order.
-          ? <mark key={index} title={mentions.current.get(part.text)}>{part.text}</mark> : part.text)}{'\u200b'}
+          ? <mark key={index} title={mentions.current.get(part.text)} data-resource={readResourceMention(mentions.current.get(part.text) ?? '')?.kind}>{part.text}</mark> : part.text)}{'\u200b'}
       </div>
       <textarea id={fieldId} ref={field} rows={2} placeholder={t('composerPlaceholder')}
         value={draft} onChange={e => { setDraft(e.target.value); setCaret(e.target.selectionStart) }} onSelect={e => setCaret(e.currentTarget.selectionStart)}

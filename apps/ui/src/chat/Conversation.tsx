@@ -113,7 +113,7 @@ export function Conversation({ session, connected, inventory, checkingAgents, ar
       {connected&&!canExecute&&!failure&&<p className="chat-note" role="status">
         {checkingAgents?t('agentSetupChecking'):agent+t(client?.status==='login'?'signInRequiredSuffix':'providerUnavailableSuffix')}
       </p>}
-      <Composer session={session} limit={limit} connected={connected} available={available} inventory={inventory} canExecute={canExecute} failed={!!failure} onResume={()=>setResuming(true)}/>
+      <Composer session={session} otherSessions={otherSessions} limit={limit} connected={connected} available={available} inventory={inventory} canExecute={canExecute} failed={!!failure} onResume={()=>setResuming(true)}/>
       {resuming && <ResumeSession sessions={otherSessions} close={()=>setResuming(false)} open={target=>open({kind:'session',target})}/>}
     </>}
     {archived && <p className="composer-mode archived-mode"><Icon name="shield"/><output aria-label={t('sessionAccessMode')}>{modeLabels[sessionEffectiveAccess(session)]}</output></p>}

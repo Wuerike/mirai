@@ -315,6 +315,8 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .composer-marks { max-height: calc(8 * 1.55em); padding: 2px 0; overflow: hidden; color: var(--text); font-size: var(--fs-md); line-height: 1.55; white-space: pre-wrap; overflow-wrap: break-word; pointer-events: none; }
 .composer-marks mark, .user-bubble .mention { border-radius: var(--r-sm); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent-line); color: var(--accent); }
 .composer-status { color: var(--faint); font-size: var(--fs-xs); }
+.composer-marks mark[data-resource=terminal], .user-bubble .mention[data-resource=terminal] { box-shadow: inset 0 -2px var(--accent); }
+.composer-marks mark[data-resource=session], .user-bubble .mention[data-resource=session] { box-shadow: inset 0 -2px var(--line); }
 .composer-error { color: var(--danger); font-size: var(--fs-xs); }
 .composer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: var(--h-lg); color: var(--faint); font-size: var(--fs-xs); }
 .model-picker { display: inline-flex; align-items: center; gap: 6px; }
@@ -324,6 +326,9 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .composer-chip:not(:disabled):hover, .composer-chip[aria-expanded=true] { border-color: transparent; background: var(--hover); color: var(--text); }
 .composer-chip .icon { width: 13px; height: 13px; }
 .composer-menu { position: absolute; z-index: 5; bottom: calc(100% + 6px); left: 0; right: 0; max-height: 18rem; overflow: auto; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--shadow-pop); }
+.mention-group { min-width: 0; margin: 0; padding: 0; border: 0; }
+.mention-group > button { justify-content: start; }
+.mention-group > button[aria-selected=true] { background: var(--hover); }
 .composer-menu-note { padding: 6px 8px; color: var(--faint); font-size: var(--fs-xs); }
 .composer-menu.mention strong { overflow: hidden; font-family: var(--mono); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
 .composer-menu.mention small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

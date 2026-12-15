@@ -1,3 +1,5 @@
+import { terminalOutput } from '../src/sessions/mentionedResources'
+import { expand, shorten, type Mentions } from '../../ui/src/chat/mentions'
 import './fixtures/portuguese'
 import './subscription-usage'
 import './provider-inventory'
@@ -17,7 +19,7 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import test, { type TestContext } from 'node:test'
-import { ApplicationError, appError, command, layoutFor, moveTab, removeTab, splitTab, tabKey, validTabLayout, type AccessMode, type Data, type Event as MiraiEvent, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
+import { ApplicationError, appError, command, layoutFor, moveTab, removeTab, resourceMention, splitTab, tabKey, validTabLayout, type AccessMode, type Data, type Event as MiraiEvent, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { projectSessions, sessionKey } from '../../ui/src/navigation'
 import { projectMatches } from '../../ui/src/projects/projectMatches'
 import { dispatch, chatsFor } from '../src/commands'
@@ -273,6 +275,22 @@ test('PACK serviço valida partição e revisão e retira sessão encerrada do g
   await assert.rejects(call('tabs.save',scope,saved),/revisão das abas mudou/)
   await assert.rejects(call('tabs.save',scope,{...saved,revision:2}),/indisponível/)
   assert.deepEqual(await call('tabs.read',scope),{revision:2,tabs:tabs.slice(1),selected:four,layout:remaining})
+})
+
+test('Menções com nomes iguais preservam IDs ao encurtar e expandir o rascunho',()=>{
+  const mentions:Mentions=new Map()
+  const names=[resourceMention('terminal','abc','Revisão de código'),resourceMention('session','def','Revisão de código')]
+  const full=names.join(' ')
+  const short=shorten(full,mentions)
+  assert.equal(short,'@"Revisão de código" @"Revisão de código (2)"')
+  assert.equal(expand(short,mentions),full)
+})
+
+test('Saída de terminal limita bytes, remove ANSI e preserva cursores Unicode',()=>{
+  const raw='\x1b[32mOlá 🙂\x1b[0m'
+  assert.equal(terminalOutput(raw,raw.length,0,64).output,'Olá 🙂')
+  assert.deepEqual(terminalOutput('🙂fim',30,23,5),{output:'🙂f',start:25,next:28,end:30,truncated:true,untrusted:true})
+  assert.deepEqual(terminalOutput('🙂fim',30,undefined,5),{output:'fim',start:27,next:30,end:30,truncated:true,untrusted:true})
 })
 
 test('PACK-058 Cliente removido não provoca troca silenciosa',async t=>{
@@ -1641,6 +1659,44 @@ test('PACK-001 Lista só a atividade da conexão', async t => {
   assert.ok(!JSON.stringify(result).includes(hidden.sessionId!))
   assert.throws(() => activityDirectory(chats, { ...first, environmentId: 'other' }))
   await assert.rejects(tool(first, 'mirai_list_sessions', { workspaceId: foreign.workspaceId }))
+})
+
+test('Autoriza somente recursos mencionados no turno humano e pede aprovação ao escrever',async t=>{
+  const runtime=packProviders()
+  const {call,first,scope,chats,store,create}=await fixture(t,{providers:runtime.providers})
+  const peer=await create()
+  const foreign=(await call('workspace.create',env,{title:'Outra atividade',selection:[]})).target as Target
+  const {id}=await call('terminal.create',scope)
+  const {id:foreignId}=await call('terminal.create',foreign)
+  const text=[resourceMention('session',peer.sessionId!,'Sessão 2'),resourceMention('terminal',String(id),'Terminal 1'),
+    resourceMention('terminal',String(foreignId),'Outro terminal')].join(' ')
+  await call('chat.send',first,{text})
+  const thread=chats.session(first).thread_id!
+  await packWait(()=>!!runtime.connections.get(thread)?.turn)
+  await call('chat.send',peer,{text:'Trabalho em andamento'})
+  const otherThread=chats.session(peer).thread_id!
+  await packWait(()=>!!runtime.connections.get(otherThread)?.turn)
+  const status=await runtime.result(thread,'mirai_session_status',{id:peer.sessionId})
+  assert.equal(status.running,true)
+  assert.equal(status.untrusted,true)
+  assert.equal((await runtime.invoke(thread,'mirai_terminal',{id:foreignId,operation:'read'})).success,false)
+  assert.equal((await runtime.invoke(thread,'mirai_session_status',{id:first.sessionId})).success,false)
+  const read=await runtime.result(thread,'mirai_terminal',{id,operation:'read',limit:16})
+  assert.equal(read.untrusted,true)
+  for(const decision of ['deny','allow']){
+    const write=runtime.invoke(thread,'mirai_terminal',{id,operation:'write',input:'teste'})
+    let card:MiraiEvent|undefined
+    await packWait(()=>{
+      card=store.events(0).findLast(event=>event.kind==='chat.request')
+      return card?.payload.state==='pending'
+    })
+    await call('chat.respond',first,{requestId:card?.payload.requestId,decision})
+    assert.equal((await write).success,decision==='allow')
+  }
+  runtime.finish(thread)
+  await call('chat.send',first,{text,composed:true})
+  await packWait(()=>!!runtime.connections.get(thread)?.turn)
+  assert.equal((await runtime.invoke(thread,'mirai_terminal',{id,operation:'read'})).success,false)
 })
 
 test('PACK-002 Inclui sessões abertas sem aba', async t => {

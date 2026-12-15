@@ -1,3 +1,5 @@
+import { readResourceMention } from '@mirai/contracts'
+
 /**
  * File mentions shown short in the composer: `@ElasticSearchProbe.cs` stands for
  * `@worktrees/…/HealthChecks/ElasticSearchProbe.cs`, which is what the agent receives.
@@ -13,6 +15,14 @@ const tokenOf = (path: string) => path.includes(' ') ? `@"${path}"` : `@${path}`
 export function shorten(text: string, mentions: Mentions) {
   return text.replace(token, (whole, lead: string, mention: string) => {
     if (mentions.has(mention)) return whole
+    const resource = readResourceMention(mention)
+    if (resource) {
+      const name = resource.label.replace(/["\r\n]/g, ' ').trim() || resource.kind
+      let short = tokenOf(name)
+      for (let number=2; mentions.has(short) && mentions.get(short)!==mention; number++) short=tokenOf(`${name} (${number})`)
+      mentions.set(short,mention)
+      return lead + short
+    }
     const path = pathOf(mention), folder = path.endsWith('/') ? '/' : ''
     if (!path.replace(/\/+$/, '').includes('/')) return whole
     const parts = path.replace(/\/+$/, '').split('/')
@@ -50,6 +60,8 @@ export function mentionParts(text: string, known?: (mention: string) => boolean)
 
 /** The name a sent mention shows: its last part, the full path staying in the tooltip. */
 export function mentionName(mention: string) {
+  const resource = readResourceMention(mention)
+  if(resource)return '@'+resource.label
   const path = pathOf(mention).replace(/\/+$/, '')
   return `@${path.split('/').at(-1)}`
 }

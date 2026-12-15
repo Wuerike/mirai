@@ -1568,6 +1568,34 @@ test('O rascunho conserva imagens ao sair da sessão e depois de uma falha de en
   await waitFor(page,selector=>!document.querySelector(selector) && document.querySelector('.user-message:not([data-pending]) .attachment'),thumbnail)
 })
 
+test('O menu de menções diferencia terminal e sessão com o mesmo nome',async t=>{
+  const page=await activityWithSessions(t,2)
+  const {tabs}=await readTabs(page)
+  const target=tabs[1].target
+  await packCommand(page,'session.rename',target,{title:'Revisão de dados'})
+  const {id}=await packCommand(page,'terminal.create',page.scope)
+  await packCommand(page,'terminal.rename',page.scope,{id,name:'Revisão de dados'})
+  await clickTabLabel(page,'Sessão 1')
+  await page.eval(()=>document.querySelector('.composer-field textarea').focus())
+  async function choose(group){
+    await page.type('@')
+    const selector='.composer-menu .mention-group [role=option]'
+    await waitFor(page,(selector,group)=>[...document.querySelectorAll(selector)].some(button=>
+      button.closest('fieldset').querySelector('legend').textContent===group && button.querySelector('strong').textContent==='Revisão de dados'),selector,group)
+    await page.eval((selector,group)=>[...document.querySelectorAll(selector)].find(button=>
+      button.closest('fieldset').querySelector('legend').textContent===group && button.querySelector('strong').textContent==='Revisão de dados').click(),selector,group)
+  }
+  await choose('Terminais')
+  await choose('Sessões')
+  assert.equal(await page.eval(()=>document.querySelector('.composer-field textarea').value),'@"Revisão de dados" @"Revisão de dados (2)" ')
+  await page.key('Enter')
+  await t.waitFor(async()=>withStore(page,store=>{
+    const text=store.events(0).findLast(event=>event.kind==='chat.message' && event.payload.role==='user')?.payload.text
+    assert.ok(text?.includes(`@terminal[id=${id},`))
+    assert.ok(text.includes(`@session[id=${target.sessionId},`))
+  }))
+})
+
 function readTabs(page){
   return packCommand(page,'tabs.read',page.scope)
 }

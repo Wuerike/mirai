@@ -1,3 +1,4 @@
+import { readResourceMention } from '@mirai/contracts'
 import { locale } from '../settings/locale'
 import { t } from '../settings/text'
 import { useLayoutEffect, useRef, useState } from 'react'
@@ -71,9 +72,9 @@ export function UserMessage({ event, turnId, handoff, markdown, target, running,
   return <div className="user-message" data-received={received || undefined} data-pending={event.payload.pending === true || undefined}>
     {handoff ? <Transfer receipt={handoff} text={text}/> : <div className={`user-bubble${folded ? ' folded' : ''}`} ref={bubble}><MessageImages attachments={event.payload.attachments} target={target}/>
       {received && <strong>{sender ? t('sessionMessageFrom', sender.title) : t('sessionMessageUnknownSender')}</strong>}
-      {mentionParts(text, mention => mention.includes('/')).map((part, index) => part.mention
+      {mentionParts(text, mention => !!readResourceMention(mention) || mention.includes('/')).map((part, index) => part.mention
         // biome-ignore lint/suspicious/noArrayIndexKey: the parts are the message's own order.
-        ? <span key={index} className="mention" title={part.text}>{mentionName(part.text)}</span> : part.text)}</div>}
+        ? <span key={index} className="mention" data-resource={readResourceMention(part.text)?.kind} title={part.text}>{mentionName(part.text)}</span> : part.text)}</div>}
     {event.payload.pending === true && <small role="status">{t('sendingMessage')}</small>}
     {typeof event.payload.failed === 'string' && <small role="alert">{t('sendFailedPrefix')} {isMessage(event.payload.issue) ? formatMessage(event.payload.issue,locale()) : event.payload.failed}</small>}
     {folded && <button type="button" className="ghost-button user-unfold" onClick={() => setFolded(false)}>{t('showEntireMessage')}</button>}

@@ -64,7 +64,16 @@ export async function communication(prompt, call, rejectNative, requestNative) {
   if (prompt.startsWith('PACK-SEND ')) {
     const list = JSON.parse(await call('mirai_list_sessions', { name: 'Destino PACK' }))
     assert.equal(list.status, 'unique')
-    const text = 'Comprovante ' + prompt.slice(10)
+    const [provider,session,terminal]=prompt.slice(10).split(' ')
+    const id=token=>/\[id=([^,]+)/.exec(token)?.[1]
+    assert.equal(id(session),list.destination.id)
+    const status=JSON.parse(await call('mirai_session_status',{id:id(session)}))
+    assert.equal(status.title,'Destino PACK')
+    assert.equal(status.untrusted,true)
+    const output=JSON.parse(await call('mirai_terminal',{id:id(terminal),operation:'read',limit:32}))
+    assert.equal(output.untrusted,true)
+    assert.equal(typeof output.output,'string')
+    const text = 'Comprovante ' + provider
     const result = JSON.parse(await call('mirai_send_message', { id: list.destination.id, operationId: text, text }))
     assert.equal(result.accepted, true)
     assert.equal(result.sessionId, list.destination.id)

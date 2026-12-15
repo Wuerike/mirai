@@ -2,7 +2,7 @@ import { ApplicationError, appError, eventErrorFields, isRecord, isTarget, resol
 import {initHandoffs,cancelHandoff,confirmHandoff,reconcileHandoff,previewHandoff,type ContextMessage} from './handoff'
 import {isProviderName,providerNames} from '@mirai/contracts'
 import { randomUUID } from 'node:crypto'
-import { accessModes, command, sessionAccessMode, sessionKey, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
+import { accessModes, command, readResourceMention, sessionAccessMode, sessionKey, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
 import { initAccess, sessionFile, decideAccess, draftsInstructions, effectiveAccessMode, reconcileAssignmentAccess, requiresMediatedTools } from '../delegations/writeAccess'
 import { changeDelegatedAccess } from '../delegations/changeAccess'
 import { questionsFor, initQuestions, recordQuestion, resolveQuestion, recordAnswer, pendingQuestion, forwardGuidance } from '../delegations/questions'
@@ -18,6 +18,7 @@ import { toolPolicy } from './permissions'
 import { fork, rewind } from './rewind'
 import { changeSession } from './lifecycle'
 import { listSessions } from './directory'
+import { mentionedSessionStatus, mentionedTerminal } from './mentionedResources'
 import { confirmInHistory, sendSessionMessage } from './message'
 import { activitySessionTitles } from './titles'
 import { sessionTools, sessionToolInstructions } from './toolCatalog'
@@ -368,7 +369,7 @@ export class Chats {
     const roleInstructions = branch ? '' : session.parent ? 'Use mirai_file to inspect the assigned directory and perform authorized file edits. Use this chat for the delegated task. If you need the person to decide, call mirai_ask and end the turn until answered. End with the final result in your reply. Mirai delivers it to the assigning session. You may also deliver it explicitly with mirai_result.' :
         'Whenever asked to delegate, call mirai_delegate. End that turn after dispatch. A later turn brings the result back to this session.' + (hasPrevious ? ' Start from this conversation and workspace files. Only use mirai_history to consult earlier conversations after explicit permission. Never retrieve history through shell, provider storage, or another session.' : '')
     const priorThread = session.thread_id
-    const catalogVersion = 3
+    const catalogVersion = 4
     const legacyCatalog = provider === 'codex' && !!priorThread && !this.store.sql.prepare(`SELECT 1 FROM native_session_tool_catalogs
       WHERE conversation=? AND provider=? AND thread=? AND version>=?`).get(session.conversation, provider, priorThread, catalogVersion)
     const connection = app.open(priorThread ?? undefined, sessionTools(session, !!hasPrevious),
@@ -489,6 +490,9 @@ export class Chats {
     const origin=this.session(this.target(session))
     const args = event.args ?? {}
     if (event.tool==='mirai_list_sessions') return JSON.stringify(listSessions(this, this.target(origin), args))
+    if (event.tool==='mirai_terminal')
+      return JSON.stringify(await mentionedTerminal(this,origin,event.turnId,args,()=>this.liveAccess(this.target(origin))))
+    if (event.tool==='mirai_session_status') return JSON.stringify(mentionedSessionStatus(this,origin,event.turnId,args))
     if (event.tool==='mirai_send_message') return JSON.stringify(await sendSessionMessage(this, this.target(origin), args, event.callId))
     if (event.tool==='mirai_set_access') return JSON.stringify(await changeDelegatedAccess(this, origin, event))
     if (event.tool==='mirai_file') return sessionFile(this,origin,args,event.callId)
@@ -587,7 +591,7 @@ export class Chats {
       const slashCommand = /^\s*\/[\p{L}\p{N}_:-]+(?=\s|$)/u.test(text)
       if (request.action === 'chat.send' && !composed && text.trim() && !slashCommand && /^Sessão \d+$/.test(session.title)) {
         const words = text.trim().split(/\s+/u)
-        const first = words.slice(0, 8).join(' ')
+        const first = words.slice(0, 8).map(word=>readResourceMention(word)?.label ?? word).join(' ')
         const title = Array.from(first).slice(0, 64).join('') + (words.length > 8 || first.length > 64 ? '…' : '')
         const updated = this.store.sql.prepare('UPDATE chat_sessions SET title_suggestion=? WHERE id=? AND title_suggestion IS NULL AND title=?')
           .run(title, session.id, session.title)

@@ -80,7 +80,7 @@ export function terminalClaude(store:Store,target:Target,id:string) {
   const session=sessions.get(store)?.get(id)
   if(!session || !sameScope(session,target)) throw appError('terminalUnavailableForThisTarget')
   watchClaude(session)
-  return {claude:session.claude,path:session.path,target:session.target}
+  return {claude:session.claude,path:session.path,target:session.target,name:session.name}
 }
 function sameScope(s:Session,target:Target) {
   return s.target.workspaceId===target.workspaceId && (!!target.workspaceId || s.target.sessionId===target.sessionId)

@@ -149,6 +149,7 @@ export function tabKey(tab:WorkspaceTab) {
 export * from './files.ts'
 export * from './git.ts'
 export * from './tabLayout.ts'
+export * from './resourceMentions.ts'
 
 export const providerNames={claude:'Claude Code',codex:'Codex',opencode:'OpenCode',copilot:'GitHub Copilot'} as const
 export type ProviderName=keyof typeof providerNames
