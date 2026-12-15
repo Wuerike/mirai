@@ -4,9 +4,8 @@
   --chat-column-width: 800px;
   --chat-panel-width: min(calc(100% - 24px), var(--chat-column-width));
 }
-.chat-view > :is(.main-notice, .assignment-panel, .delivery-review, .resource-location) { flex: none; width: var(--chat-panel-width); margin-inline: auto; }
+.chat-view > :is(.main-notice, .assignment-panel, .delivery-review) { flex: none; width: var(--chat-panel-width); margin-inline: auto; }
 .chat-view > :is(.assignment-panel, .delivery-review) { margin-block: 12px 0; }
-.chat-view > .resource-location { padding: 0 0 10px; }
 .conversation-body { flex: 1 0 0; min-height: min(300px, 55dvh); display: flex; flex-direction: column; }
 .conversation-body > * { flex: none; }
 .history-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; overscroll-behavior: contain; }

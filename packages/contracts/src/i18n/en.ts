@@ -541,7 +541,6 @@ export const en = {
     archivedActivitySelectionHint: "Open an activity in the sidebar to review its conversations or unarchive it.",
     archiveRetentionHint: "Archived activities stay here until their deletion date.",
     serviceDisconnectedRetryHint: "Service disconnected. Messages will resume sending when the connection returns.",
-    sessionLocation: "Session location",
     connecting: "Connecting…",
     serviceDisconnected: "Service disconnected",
     activityExplorer: "Activity explorer",

@@ -409,7 +409,6 @@ export function App() {
            inventory={agents.inventory} checkingAgents={agents.checking}
            previous={current.showPreviousConversations ? currentEnv?.events.filter(e=>(e.kind.startsWith('chat.') || e.kind.startsWith('turn.') || e.kind.startsWith('handoff.')) &&
             e.target.sessionId===current.target.sessionId && e.target.conversationId!==current.target.conversationId) : undefined} />}
-        {current.cwd && <details className="resource-location" key={"location-"+current.key}><summary>{t('sessionLocation')}</summary><code className="path">{current.cwd}</code></details>}
       </> : connected ? <Home onActivity={()=>openPanel('activity')} onProjects={()=>openProjects(true)}/> : <EmptyState title={waiting ? t('connecting') : t('serviceDisconnected')}/>}
     </main>
     {exploring && <aside id="workspace-explorer" aria-label={t('activityExplorer')} className="explorer" hidden={!explorerVisible}>

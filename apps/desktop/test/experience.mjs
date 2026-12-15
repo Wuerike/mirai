@@ -844,6 +844,64 @@ test('PACK-102 Token longo quebra sem corte na janela mínima',async t=>{
   await assertExecutionWidth(page)
 })
 
+test('PACK-079 Chat sem Local da sessão nos dois idiomas',async t=>{
+  const {page}=await packDelegationPage(t)
+  for(const [locale,location] of [['pt-BR','Local da sessão'],['en','Session location']]){
+    if(locale==='en'){
+      await clickCenter(page,'.rail-settings')
+      await settingsScreen(page,'appearance')
+      await waitFor(page,()=>document.querySelector('[data-preference=locale]'))
+      await page.eval(()=>document.querySelector('[data-preference=locale]').focus())
+      await page.chord('Home')
+      await waitFor(page,()=>document.documentElement.lang==='en')
+      await clickCenter(page,'.activity-rail [title^="Activities"]')
+    }
+    await waitFor(page,()=>document.querySelector('.nav-session'))
+    await clickCenter(page,'.nav-session')
+    await waitFor(page,()=>document.querySelector('.chat-view .chat-composer textarea'))
+    assert.equal(await page.eval(()=>document.documentElement.lang),locale)
+    const controls=await page.eval(()=>[...document.querySelectorAll('.chat-view :is(summary, button)')].map(
+      control=>[control.textContent.trim(),control.getAttribute('aria-label')]))
+    assert.ok(!controls.flat().includes(location),locale)
+  }
+})
+
+test('PACK Conversa preserva o caminho usado por ferramentas, explorador e terminal',async t=>{
+  const {page,origin}=await packDelegationPage(t)
+  const {path}=await packCommand(page,'files.list',page.scope)
+  const name='caminho-preservado.txt',absolute=join(path,name)
+  await writeFile(absolute,'Notas no diretório da sessão.\n')
+  await withStore(page,store=>store.append({target:origin,operationId:crypto.randomUUID()},'chat.item',{
+    kind:'tool',itemId:'relative-read',name:'Read',input:{file_path:absolute},state:'completed',at:Date.now(),
+  }))
+  await waitFor(page,name=>document.querySelector('.tool-path')?.textContent===name,name)
+  await clickCenter(page,'.tool-path')
+  await waitFor(page,()=>document.querySelector('.file-view .view-lines')?.textContent.replace(/\s/g,' ').includes('Notas no diretório da sessão.'))
+  await page.eval(()=>document.querySelector('.explorer-toggle')?.click())
+  const tree='.explorer [role=tree]'
+  const menu='.context-menu:popover-open [role=menuitem]'
+  await waitFor(page,(tree,name)=>[...document.querySelectorAll(tree+' .tree-name')].some(row=>row.textContent===name),tree,name)
+  await page.eval(tree=>document.querySelector(tree).focus(),tree)
+  await page.chord('Shift+F10')
+  await waitFor(page,menu=>document.querySelector(menu),menu)
+  assert.ok(await page.eval(menu=>[...document.querySelectorAll(menu)].some(
+    action=>action.textContent==='Revelar no gerenciador de arquivos'&&!action.disabled),menu))
+  await clickAgentControl(page,menu,'Mencionar no chat')
+  await waitFor(page,name=>document.activeElement.matches('.chat-composer textarea')&&document.activeElement.value==='@'+name+' ',name)
+  await page.key('Enter')
+  await waitFor(page,name=>document.querySelector('.user-message:not([data-pending]) .user-bubble')?.textContent.trim()==='@'+name,name)
+  await withStore(page,store=>{
+    const sent=store.events(0).findLast(event=>event.kind==='chat.message'&&event.payload.role==='user')
+    assert.equal(sent.payload.text.trim(),'@'+name)
+    assert.equal(sent.target.sessionId,origin.sessionId)
+  })
+  await newTab(page,'Novo terminal')
+  await waitFor(page,()=>document.querySelector('.xterm-rows')?.textContent.includes('MIRAI>'))
+  for(const key of process.platform==='win32'?'cd':'pwd')await page.key(key)
+  await page.key('Enter')
+  await waitFor(page,path=>document.querySelector('.xterm-rows')?.textContent.replace(/\\/g,'/').includes(path),path.replace(/\\/g,'/'))
+})
+
 async function packWheelHistory(page, distance) {
   const { x,y } = await page.eval(() => {
     const box = document.querySelector('.history-scroll').getBoundingClientRect()

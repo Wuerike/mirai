@@ -543,7 +543,6 @@ export const ptBR = {
     archivedActivitySelectionHint: "Abra uma atividade na barra lateral para rever as conversas ou desarquivá-la.",
     archiveRetentionHint: "Ao arquivar uma atividade, ela fica aqui até o prazo de exclusão.",
     serviceDisconnectedRetryHint: "Serviço desconectado. As mensagens voltam a ser enviadas quando a conexão retornar.",
-    sessionLocation: "Local da sessão",
     connecting: "Conectando…",
     serviceDisconnected: "Serviço desconectado",
     activityExplorer: "Explorador da atividade",
