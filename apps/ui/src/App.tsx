@@ -374,8 +374,6 @@ export function App() {
         <Tools key={tabKey(activeDocument)} item={activeDocument} onChat={target=>navigate(target)}/>) : noTab ? null : current ? <>
         {currentEnv?.connected === false && <Notice tone="warn" className="main-notice" role="status">{t('serviceDisconnectedRetryHint')}</Notice>}
         {current.assignment && <AssignmentPanel archived={activity?.archived} key={current.key} session={current} onOpen={navigate}/>}
-         {current.role==='independent' && visibleSessions.filter(s=>s.assignment?.parentId===current.target.sessionId)
-          .map(s=><AssignmentPanel archived={activity?.archived} key={s.key} session={s} onOpen={navigate} own={false}/>)}
         {reviewing && review && !activity?.archived ? <DeliveryReview key={reviewing.sequence} delivery={reviewing} approved={review.approved}
            current={current.target} title={current.title} connected={!!currentEnv?.connected} onRefresh={()=>openReview(reviewing)}
           messages={currentEnv?.events.filter(e=>(e.kind==='chat.message' || (e.kind==='chat.item' && e.payload.kind==='text' && e.payload.streaming===false && !e.payload.parentId)) &&

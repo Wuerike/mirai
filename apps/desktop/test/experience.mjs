@@ -265,12 +265,15 @@ async function delegationPage(t, prompt) {
   const page = await desktop(t)
   await waitFor(page, () => document.querySelector('#chat-message'))
   await message(page, prompt)
-  await waitFor(page, () => document.querySelector('button[aria-label="Abrir sessão filha Dizer oi"]'))
+  await waitFor(page, () => document.querySelector('.nav-session[title="Dizer oi"]'))
   return page
 }
 async function openChild(page) {
-  await page.eval(() => document.querySelector('button[aria-label="Abrir sessão filha Dizer oi"]').click())
-  await waitFor(page, () => document.querySelector('.workspace-tab[data-selected=true] [role=tab]')?.textContent === 'Dizer oi')
+  await page.eval(() => {
+    const toggle=document.querySelector('.nav-toggle[aria-expanded="false"]')
+    if (toggle?.getBoundingClientRect().width) toggle.click()
+  })
+  await packOpenSession(page,'Dizer oi')
 }
 
 test('ASSIGN-01 atribuição cria filha vinculada acessível pela origem', async t => {
@@ -532,6 +535,92 @@ test('PACK-024 Conflito mantém a decisão sem repetir a meta', async t => {
   await packWaitAccess(page,'Editar na atividade')
   await waitFor(page, () => document.querySelector('.timeline-row[data-index="0"] .user-bubble'))
   assert.deepEqual(await packCheckOneInstruction(page,instruction),{first:true,messages:1,fixed:false})
+})
+
+test('PACK-019 Nove delegadas preservam a altura da conversa', async t => {
+  const { page,origin } = await packDelegationPage(t)
+  const size = [1803,800]
+  await page.resize(size)
+  if (process.env.MIRAI_PACK_CAPTURES) {
+    await page.eval(() => localStorage.setItem('mirai.sidebar.width','308'))
+    await page.reload()
+    await waitFor(page, () => document.querySelector('#chat-message'))
+  }
+  const closeExplorer = await page.eval(() => document.querySelector('#workspace-explorer .explorer-heading > .icon-button')?.getBoundingClientRect().width > 0)
+  if (closeExplorer) await page.eval(() => document.querySelector('#workspace-explorer .explorer-heading > .icon-button').click())
+  if (closeExplorer) await waitFor(page, () => !document.querySelector('#workspace-explorer')?.checkVisibility())
+  if (process.env.MIRAI_PACK_CAPTURES) {
+    await packCommand(page,'session.rename',origin,{title:'Sessão 1'})
+    await message(page,'Objetivo: consolidar fontes e resultados da revisão.')
+    await waitFor(page, () => document.querySelector('.history-scroll')?.textContent.includes('Resultados: 17 divergências localizadas.'))
+  }
+  await message(page,'Confira o resumo e distribua a revisão das nove áreas.')
+  await waitFor(page, () => document.querySelector('.history-scroll').clientHeight > 350 &&
+    !document.querySelector('.user-message[data-pending]'))
+  const height = () => page.eval(() => document.querySelector('.history-scroll').clientHeight)
+  const before = await height()
+  const delegations = packReviewTitles.map((title,i) => ({title,instruction:i < 8 ? 'AGUARDAR FERRAMENTA' : 'Mantenha a análise em andamento'}))
+  for (const {title,instruction} of delegations) {
+    await packCommand(page,'assignment.start',origin,{title,instruction})
+  }
+  await waitFor(page, () => document.querySelectorAll('.nav-session').length === 10 &&
+    [...document.querySelectorAll('.nav-session')].filter(row => row.textContent.includes('Aprovação pendente')).length === 8)
+  assert.equal(await height(),before)
+  assert.equal(await page.eval(() => {
+    const nav = document.querySelector('.sidebar-panel nav').getBoundingClientRect()
+    return [...document.querySelectorAll('.nav-session .nav-status')].every(status => {
+      const bounds = status.getBoundingClientRect()
+      return bounds.top >= nav.top && bounds.bottom <= nav.bottom
+    })
+  }),true)
+  assert.equal(await page.eval(() => document.querySelector('.workspace-tab[data-selected=true] [role=tab]')?.textContent),'Sessão 1')
+  await packCapture(page,'origem',size)
+  for (const {title,instruction} of delegations) {
+    await packOpenSession(page,title)
+    await waitFor(page,instruction => document.querySelector('.timeline-row[data-index="0"] .user-bubble')?.textContent === instruction,instruction)
+  }
+})
+
+test('PACK-031 Lateral abre a filha e conserva pendências', async t => {
+  const { page,origin } = await packDelegationPage(t)
+  const children = [
+    ['Com aprovação','AGUARDAR FERRAMENTA','Aprovação pendente'],
+    ['Com pergunta','Pergunte o idioma.','Pergunta pendente'],
+    ['Em revisão','Anote os resultados',''],
+  ]
+  for (const [title,instruction] of children) await packCommand(page,'assignment.start',origin,{title,instruction})
+  const status = (title,pending) => waitFor(page,(title,pending) => {
+    const row = [...document.querySelectorAll('.nav-session')].find(item => item.title === title)
+    return row?.checkVisibility() && row.textContent.includes('Em andamento') && row.textContent.includes(pending)
+  },title,pending)
+  for (const [title,,pending] of children) await status(title,pending)
+  for (const [title,instruction,pending] of children) {
+    await packOpenSession(page,title)
+    await waitFor(page,instruction => document.querySelector('.timeline-row[data-index="0"] .user-bubble')?.textContent === instruction,instruction)
+    assert.equal(await page.eval(title => document.querySelector('.nav-session[aria-current="page"]')?.title === title,title),true)
+    if (pending) await waitFor(page,() => document.querySelector('.pending-dock .request-card'))
+    for (const [other,,otherPending] of children) await status(other,otherPending)
+  }
+})
+
+test('PACK-032 Histórico da origem não fixa cartões de filhas', async t => {
+  const { page,origin } = await packDelegationPage(t)
+  const names = ['Revisora de API','Revisora de testes']
+  await message(page,'Histórico visível da origem')
+  for (const title of names) await packCommand(page,'assignment.start',origin,{title,instruction:'Leia os resultados'})
+  for (const title of names) {
+    await packOpenSession(page,title)
+    await waitFor(page, () => document.querySelector('.user-bubble')?.textContent === 'Leia os resultados')
+    await packOpenSession(page,'Sessão 1')
+    assert.deepEqual(await page.eval(names => {
+      const history = document.querySelector('.history-scroll')
+      return [...document.querySelectorAll('main button, main .assignment-panel')].filter(element =>
+        !element.closest('.workspace-tabs') && (element.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+        names.some(name => (element.getAttribute('aria-label') ?? '').includes(name) || element.textContent.includes(name)))
+        .map(element => element.textContent)
+    },names),[])
+    assert.equal(await page.eval(() => document.querySelector('.history-scroll .user-bubble')?.textContent),'Histórico visível da origem')
+  }
 })
 
 test('ACCESS-05 recusa do sistema indica caminho causa e permite revalidar',async t=>{

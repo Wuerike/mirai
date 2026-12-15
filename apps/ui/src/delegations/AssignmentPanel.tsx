@@ -11,11 +11,16 @@ const labels:Record<string,string>={get active(){return t('inProgress')},get blo
 export function SessionLink({session,current,open}:{session:Session;current:boolean;open:()=>void}) {
   const job=session.assignment
   const pending=session.pendingRequests
-  const waiting=pending.some(r=>r.payload.kind==='approval') ? t('approvalPending') : pending.length || session.question ? t('questionPending') : undefined
-  const status=waiting ?? (job && (labels[job.state] ?? job.state))
+  const approval=pending.some(r=>r.payload.kind==='approval')
+  const question=session.question || pending.some(r=>r.payload.kind==='question')
+  const status=job && (labels[job.state] ?? job.state)
   return <button type="button" className="nav-session" title={session.title} aria-current={current ? 'page' : undefined} onClick={open}>
     <Icon name={session.role==='branch' ? 'branchFrom' : 'chat'}/><span className="nav-session-title">{session.title}</span>
-    {status && <small className={waiting || job?.state==='blocked' ? 'nav-status attention' : 'nav-status'}>{status}</small>}
+    {(status || approval || question) && <small className="nav-status">
+      {status && <span className={job?.state==='blocked' ? 'attention' : undefined}>{status}</span>}
+      {approval && <span className="attention">{status && ' · '}{t('approvalPending')}</span>}
+      {question && <span className="attention">{(status || approval) && ' · '}{t('questionPending')}</span>}
+    </small>}
   </button>
 }
 
@@ -27,20 +32,15 @@ export function AssignmentSummary({session}:{session:Session}) {
   </div>
 }
 
-export function AssignmentPanel({session,onOpen,own=true,archived}:{archived?:boolean;session:Session;onOpen:(target:Target)=>void;own?:boolean}) {
+export function AssignmentPanel({session,onOpen,archived}:{archived?:boolean;session:Session;onOpen:(target:Target)=>void}) {
   const {busy,error,run}=useAction()
   const job=session.assignment
   if (!job) return null
-  if (!own) return <div className="chat-notice">
-    <button type="button" className="ghost-button" aria-label={t('openNamedChildSession', session.title)} onClick={()=>onOpen(session.target)}>
-      <Icon name="branchFrom"/>{session.title} · {labels[job.state] ?? job.state}
-    </button>
-  </div>
   const conflict=session.conflict?.payload
   const blockers=Array.isArray(conflict?.blockers) ? conflict.blockers.filter(isRecord) : []
   const act=(action:string,decision?:string)=>void run(()=>window.mirai!.command(command(action,session.target,decision ? {decision,token:conflict?.token} : {})))
-  const promote=own && !archived && job.intent==='read' && job.state==='active' && session.accessMode!=='read-only'
-  const end=own && ['active','blocked'].includes(job.state)
+  const promote=!archived && job.intent==='read' && job.state==='active' && session.accessMode!=='read-only'
+  const end=['active','blocked'].includes(job.state)
   return <Notice className="assignment-panel" label={t('assignmentPrefix')+session.title} actions={(promote || end) && <>
       {promote && <button type="button" disabled={busy} onClick={()=>act('assignment.promote')}>{t('allowEditing')}</button>}
       {end && <button type="button" className="ghost-button" disabled={busy} onClick={()=>act('assignment.end')}>{t('endAssignment')}</button>}
