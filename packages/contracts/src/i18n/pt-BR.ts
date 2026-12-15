@@ -1,6 +1,8 @@
 import type { en, enErrors } from './en.ts'
 
 export const ptBRErrors = {
+  sessionMessagesCannotBeEdited: "Mensagens de sessões não podem ser editadas",
+  sessionMessagesFollowQueueOrder: "Mensagens de sessões seguem a ordem da fila",
   sessionCommunicationActivityOnly: "A comunicação entre sessões fica restrita à atividade atual",
   aMemoryDecisionAlreadyExistsForThisActivity: "A atividade já tem uma decisão de memória",
   activityArchived: "Atividade arquivada",

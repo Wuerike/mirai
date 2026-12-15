@@ -27,7 +27,7 @@ import { Store } from '../src/storage/database'
 import { recoverService, serve } from '../src/server'
 import { discover, LineClient } from '../src/client'
 import { updateBlockers } from '../src/updates'
-import { enqueue, queued } from '../src/sessions/queue'
+import { enqueue, queued, sessionMessageOperation } from '../src/sessions/queue'
 import { activitySessionTitles } from '../src/sessions/titles'
 import { activityDirectory } from '../src/sessions/directory'
 import { linkedAssignments, nativeDestinations } from '../src/sessions/nativeDestinations'
@@ -1415,4 +1415,89 @@ test('PACK-008 Nome ausente gera zero tentativas', async t => {
   }
   assert.deepEqual(sent, [])
   assert.equal(open.mock.callCount(), 0)
+})
+
+function packProviders() {
+  type Active = { receive: (event: ProviderEvent) => void; turn?: string; closed: boolean }
+  const connections = new Map<string, Active>()
+  const sends: { thread: string; text: string; priority?: string }[] = []
+  const providers: ProviderRegistry = { claude: (_cwd, receive) => {
+    const state: Active = { receive, closed: false }
+    return {
+      get running() { return !!state.turn },
+      open: async thread => { const id = thread ?? randomUUID(); connections.set(id, state); return id },
+      send: async (thread, { text }, options) => {
+        sends.push({ thread, text, priority: options?.priority })
+        if (state.turn) throw Error('Turn already running')
+        state.turn = randomUUID()
+        receive({ kind: 'started', threadId: thread, turnId: state.turn, at: Date.now() })
+        return state.turn
+      },
+      history: async () => [], models: async () => [], commands: async () => [], setModel: async () => {},
+      rewindFiles: async () => ({ canRewind: false }), setAccess: () => {}, toolResult: () => {},
+      interrupt: async () => assert.fail('interrupted an active turn'), close: () => { state.closed = true },
+    }
+  } }
+  function finish(thread: string) {
+    const state = connections.get(thread)
+    assert.ok(state?.turn && !state.closed)
+    const turnId = state.turn
+    state.turn = undefined
+    state.receive({ kind: 'completed', threadId: thread, turnId, status: 'completed', durationMs: 1, at: Date.now() })
+  }
+  return { providers, sends, finish, connections }
+}
+
+async function packWait(predicate: () => boolean) {
+  for (let i = 0; i < 100 && !predicate(); i++) await new Promise(resolve => setTimeout(resolve, 10))
+  assert.ok(predicate(), 'expected queue progress')
+}
+
+test('PACK-014 Sessão ocupada recebe em FIFO sem interrupção', async t => {
+  const runtime = packProviders()
+  const { call, store, create, first, chats } = await fixture(t, { providers: runtime.providers })
+  const recipient = await create()
+  await call('session.rename', first, { title: 'Pesquisa' })
+  await call('chat.send', recipient, { text: 'Trabalho em andamento' })
+  const thread = chats.session(recipient).thread_id!
+  for (const [index, text] of ['Primeira', 'Segunda'].entries())
+    await chats.enqueueSessionMessage(command('session.message', first, { text }, sessionMessageOperation(first, String(index))), recipient)
+  const history = () => store.events(0).filter(e => e.kind === 'chat.message' && e.target.sessionId === recipient.sessionId)
+  const sender = { sessionId: first.sessionId, title: 'Pesquisa' }
+  assert.deepEqual(queued(store, recipient).map(item => [item.text, item.sender]), [['Primeira', sender], ['Segunda', sender]])
+  assert.deepEqual(runtime.sends.map(s => [s.thread, s.text, s.priority]), [[thread, 'Trabalho em andamento', undefined]])
+  runtime.finish(thread)
+  await packWait(() => runtime.sends.length === 2)
+  assert.deepEqual(queued(store, recipient).map(item => item.text), ['Segunda'])
+  runtime.finish(thread)
+  await packWait(() => runtime.sends.length === 3)
+  assert.deepEqual(runtime.sends.map(s => [s.thread, s.text, s.priority]), [
+    [thread, 'Trabalho em andamento', undefined], [thread, 'Primeira', undefined], [thread, 'Segunda', undefined],
+  ])
+  assert.deepEqual(history().map(e => [e.payload.role, e.payload.text, e.payload.sender]), [
+    ['user', 'Trabalho em andamento', undefined], ['session', 'Primeira', sender], ['session', 'Segunda', sender],
+  ])
+})
+
+test('PACK-015 Repetir a operação após reconexão entrega uma vez', async t => {
+  const runtime = packProviders()
+  const { call, store, create, first, chats, db } = await fixture(t, { providers: runtime.providers })
+  const recipient = await create()
+  await call('chat.send', recipient, { text: 'Aguarde' })
+  const thread = chats.session(recipient).thread_id!
+  const request = command('session.message', first, { text: 'Da sessão' }, sessionMessageOperation(first, 'same-call'))
+  const firstResult = await chats.enqueueSessionMessage(request, recipient)
+  chats.close()
+  const reopened = new Store(db, env.environmentId)
+  const restored = chatsFor(reopened, runtime.providers)
+  try {
+    assert.deepEqual(await restored.enqueueSessionMessage(request, recipient), firstResult)
+    assert.deepEqual(queued(reopened, recipient).map(row => [row.text, row.paused, row.sender?.sessionId]), [['Da sessão', true, first.sessionId]])
+    await dispatch(reopened, command('chat.queue.resume', recipient))
+    await packWait(() => runtime.sends.length === 2)
+    assert.deepEqual(await restored.enqueueSessionMessage(request, recipient), firstResult)
+    assert.deepEqual(runtime.sends.map(s => [s.thread, s.text]), [[thread, 'Aguarde'], [thread, 'Da sessão']])
+    assert.equal(reopened.events(0).filter(e => e.kind === 'chat.message' && e.operationId === request.operationId).length, 1)
+    assert.deepEqual(queued(reopened, recipient), [])
+  } finally { restored.close(); reopened.close() }
 })

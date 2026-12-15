@@ -2,7 +2,7 @@ import { ApplicationError, appError, eventErrorFields, resolveLocale, type Local
 import {initHandoffs,cancelHandoff,confirmHandoff,reconcileHandoff,previewHandoff,type ContextMessage} from './handoff'
 import {isProviderName} from '@mirai/contracts'
 import { randomUUID } from 'node:crypto'
-import { accessModes, command, sessionAccessMode, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
+import { accessModes, command, sessionAccessMode, sessionKey, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
 import { initAccess, fileTool, sessionFile, decideAccess, requiresMediatedTools } from '../delegations/writeAccess'
 import { askTool, forwardTool, pendingTool, questionsFor, initQuestions, recordQuestion, resolveQuestion, recordAnswer, pendingQuestion, forwardGuidance } from '../delegations/questions'
 import { assignment, assignmentTools, finalAssignmentText, deliverAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
@@ -18,6 +18,7 @@ import { toolPolicy } from './permissions'
 import { fork, rewind } from './rewind'
 import { changeSession } from './lifecycle'
 import { listSessions } from './directory'
+import { activitySessionTitles } from './titles'
 import type { Store } from '../storage/database'
 
 import { advanceNativeCursor } from './nativeConversations'
@@ -584,13 +585,35 @@ export class Chats {
     return intent
   }
 
-  /** Records a queued message and sends it: a new turn, or with `steer` into the running one. */
-  private deliver(session: ChatSession, app: ChatProvider, item: Queued, steer = false) {
+  enqueueSessionMessage(request: Command, recipient: Target) {
+    if (this.update) throw appError('operationInProgress')
+    const origin = this.session(request.target)
+    if (recipient.environmentId !== request.target.environmentId || recipient.workspaceId !== origin.workspace)
+      throw appError('sessionCommunicationActivityOnly')
+    let fresh = false
+    const result = this.store.once(request, () => {
+      const destination = this.session(recipient)
+      const title = activitySessionTitles(this.store, origin.workspace, resolveLocale(destination.display_locale)).get(sessionKey(request.target)) ?? origin.title
+      fresh = true
+      return { ...enqueue(this.store, { ...request, target: recipient }, textField(request.payload.text, 'Mensagem'), true, [],
+        { sessionId: origin.id, title }), sessionId: destination.id }
+    })
+    if (fresh) void this.drain(recipient).catch(() => {})
+    return result
+  }
+
+  /** Records the prompt in the same transaction that removes it from the queue. */
+  private recordQueued(session: ChatSession, item: Queued, steer = false) {
     const request = command('chat.send', this.target(session), {}, item.operation)
-    const message=this.store.append(request, 'chat.message', { role: 'user', text: item.text, at: Date.now(), ...(item.attachments.length ? { attachments: item.attachments } : {}), ...(steer ? { steer: true } : {}) })
+    return this.store.append(request, 'chat.message', { role: item.sender ? 'session' : 'user', text: item.text, at: Date.now(),
+      ...(item.sender && { sender: item.sender }), ...(item.attachments.length ? { attachments: item.attachments } : {}), ...(steer ? { steer: true } : {}) })
+  }
+
+  private deliver(session: ChatSession, app: ChatProvider, item: Queued, sequence: number, steer = false) {
+    const request = command('chat.send', this.target(session), {}, item.operation)
     this.trackSend(Promise.resolve().then(() => app.send(session.thread_id ?? this.session(request.target).thread_id!, { text: item.text, images: loadImages(this.store, item.attachments) },
       { composed: item.composed, ...(steer ? { priority: 'now' as const } : {}) }))
-      .then(()=>{advanceNativeCursor(this.store,session,message.sequence)},error=>{this.store.append(request,'chat.failed',eventErrorFields(error))}))
+      .then(()=>{advanceNativeCursor(this.store,session,sequence)},error=>{this.store.append(request,'chat.failed',eventErrorFields(error))}))
   }
 
   /** Sends the first queued message when no turn runs and the queue is not paused. */
@@ -604,8 +627,11 @@ export class Chats {
       if (!queued(this.store, target).length) return
       const app = await this.connect(session)
       if (app.running) return
-      const item = next(this.store, command('queue.next', this.target(session)))
-      if (item) this.deliver(session, app, item)
+      const delivery = this.store.transaction(() => {
+        const item = next(this.store, command('queue.next', target))
+        return item ? { item, sequence: this.recordQueued(session, item).sequence } : undefined
+      })
+      if (delivery) this.deliver(session, app, delivery.item, delivery.sequence)
     })
   }
 
@@ -622,14 +648,15 @@ export class Chats {
     return this.serial(request.target, async () => {
       const session = this.session(request.target)
       const app = await this.connect(session)
-      let item: Queued | undefined, steer = false
+      let item: Queued | undefined, steer = false, sequence = 0
       const result = this.store.once(request, () => {
         item = next(this.store, request, String(request.payload.id))
         if (!item) throw appError('thisMessageIsNoLongerQueued')
         steer = app.running
+        sequence = this.recordQueued(session, item, steer).sequence
         return { sent: true }
       })
-      if (item) this.deliver(session, app, item, steer)
+      if (item) this.deliver(session, app, item, sequence, steer)
       return result
     })
   }

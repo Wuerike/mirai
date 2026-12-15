@@ -1,38 +1,50 @@
 import { appError } from "@mirai/contracts"
-import { randomUUID } from 'node:crypto'
-import type { Command, Data, Target } from '@mirai/contracts'
+import { createHash, randomUUID } from 'node:crypto'
+import type { Command, Data, SessionMessageSender, Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { attachmentList, type Attachment } from './attachments'
 
 /** A message sent while a turn ran, waiting for the next one. */
-export interface Queued { id: string; operation: string; text: string; attachments: Attachment[]; composed: boolean; paused: boolean }
+export interface Queued { id: string; operation: string; text: string; attachments: Attachment[]; composed: boolean; paused: boolean; sender?: SessionMessageSender }
+
+export function sessionMessageOperation(origin: Target, key: string) {
+  const source = JSON.stringify([origin.environmentId, origin.workspaceId, origin.sessionId, origin.conversationId, key])
+  return 'session-message-' + createHash('sha256').update(source).digest('hex')
+}
 
 export function initQueue(store: Store) {
   store.sql.exec(`CREATE TABLE IF NOT EXISTS chat_queue (id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES chat_sessions(id),
     conversation TEXT NOT NULL, operation TEXT NOT NULL UNIQUE, text TEXT NOT NULL, attachments TEXT NOT NULL, composed INTEGER NOT NULL,
-    position INTEGER NOT NULL, paused INTEGER NOT NULL)`)
+    position INTEGER NOT NULL, paused INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS chat_queue_session_order ON chat_queue(session,conversation,position);
+    CREATE TABLE IF NOT EXISTS chat_queue_senders (id TEXT PRIMARY KEY REFERENCES chat_queue(id) ON DELETE CASCADE, sender TEXT NOT NULL)`)
 }
 
 /** The queued messages of a conversation, in sending order. */
 export function queued(store: Store, target: Target): Queued[] {
-  return store.sql.prepare('SELECT * FROM chat_queue WHERE session=? AND conversation=? ORDER BY position')
+  return store.sql.prepare(`SELECT q.*, m.sender FROM chat_queue q LEFT JOIN chat_queue_senders m USING(id)
+    WHERE q.session=? AND q.conversation=? ORDER BY q.position`)
     .all(target.sessionId ?? '', target.conversationId ?? '')
     .map(row => ({ id: String(row.id), operation: String(row.operation), text: String(row.text), attachments: attachmentList(JSON.parse(String(row.attachments))),
-      composed: row.composed === 1, paused: row.paused === 1 }))
+      composed: row.composed === 1, paused: row.paused === 1,
+      ...(typeof row.sender === 'string' && { sender: JSON.parse(row.sender) as SessionMessageSender }) }))
 }
 
 /** Appends queue.updated with the whole list. */
 function publish(store: Store, request: Pick<Command, 'operationId' | 'target'>) {
   const items = queued(store, request.target)
-  store.append(request, 'queue.updated', { items: items.map(({ id, text, attachments }) => ({ id, text, attachments })), paused: items.some(i => i.paused) })
+  store.append(request, 'queue.updated', { items: items.map(({ id, text, attachments, sender }) =>
+    ({ id, text, attachments, ...(sender && { sender }) })), paused: items.some(i => i.paused) })
 }
 
 /** Puts a message behind the others, inside the caller's operation so a repeated send enqueues once. A paused queue stays paused. */
-export function enqueue(store: Store, request: Command, text: string, composed: boolean, attachments: Attachment[] = []): Data {
+export function enqueue(store: Store, request: Command, text: string, composed: boolean, attachments: Attachment[] = [], sender?: SessionMessageSender): Data {
   const items = queued(store, request.target)
   const position = Number(store.sql.prepare('SELECT COALESCE(MAX(position),0)+1 AS next FROM chat_queue WHERE session=?').get(request.target.sessionId ?? '')?.next)
-  store.sql.prepare('INSERT INTO chat_queue VALUES(?,?,?,?,?,?,?,?,?)').run(randomUUID(), request.target.sessionId ?? '', request.target.conversationId ?? '',
+  const id = randomUUID()
+  store.sql.prepare('INSERT INTO chat_queue VALUES(?,?,?,?,?,?,?,?,?)').run(id, request.target.sessionId ?? '', request.target.conversationId ?? '',
     request.operationId, text, JSON.stringify(attachments), Number(composed), position, Number(items.some(i => i.paused)))
+  if (sender) store.sql.prepare('INSERT INTO chat_queue_senders VALUES(?,?)').run(id, JSON.stringify(sender))
   publish(store, request)
   return { accepted: true, queued: true }
 }
@@ -53,6 +65,7 @@ export function edit(store: Store, request: Command): Data {
     const text = typeof request.payload.text === 'string' ? request.payload.text : ''
     const item = queued(store, request.target).find(i => i.id === String(request.payload.id))
     if (!item) throw appError('thisMessageWasAlreadySent')
+    if (item.sender) throw appError('sessionMessagesCannotBeEdited')
     if (!text.trim() && !item.attachments.length) throw appError('theMessageCannotBeEmpty')
     store.sql.prepare('UPDATE chat_queue SET text=? WHERE id=?').run(text, item.id)
     publish(store, request)
@@ -84,6 +97,7 @@ export function next(store: Store, request: Pick<Command, 'operationId' | 'targe
   const items = queued(store, request.target)
   const item = id === undefined ? (items[0]?.paused ? undefined : items[0]) : items.find(i => i.id === id)
   if (!item) return undefined
+  if (id !== undefined && item.sender) throw appError('sessionMessagesFollowQueueOrder')
   store.sql.prepare('DELETE FROM chat_queue WHERE id=?').run(item.id)
   publish(store, request)
   return item

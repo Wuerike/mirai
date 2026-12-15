@@ -1,4 +1,6 @@
 export const enErrors = {
+  sessionMessagesCannotBeEdited: "Messages from sessions cannot be edited",
+  sessionMessagesFollowQueueOrder: "Messages from sessions are sent in queue order",
   sessionCommunicationActivityOnly: "Session communication is restricted to the current activity",
   aMemoryDecisionAlreadyExistsForThisActivity: "A memory decision already exists for this activity",
   activityArchived: "Activity archived",
