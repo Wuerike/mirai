@@ -2199,6 +2199,11 @@ test('PACK-093 Ctrl Tab e inverso circulam no grupo em foco',async t=>{
   }
   await page.chord('Ctrl+Shift+Tab')
   await waitPaneSelections(page,'Sessão 3','Sessão 5')
+  await page.eval(()=>document.querySelector('.workspace-tabs[data-pane=primary] [aria-selected=true]').focus())
+  await page.chord('ArrowRight')
+  await waitPaneSelections(page,'Sessão 2','Sessão 5')
+  assert.deepEqual(await page.eval(()=>[document.activeElement.getAttribute('role'),
+    document.activeElement.matches(':focus-visible'),getComputedStyle(document.activeElement).outlineStyle]),['tab',true,'none'])
 })
 
 test('PACK-094 Atalhos de vizinhança por plataforma',async t=>{

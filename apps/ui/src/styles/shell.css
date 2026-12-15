@@ -197,6 +197,7 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 .tab-drop-marker[data-edge=before] { inset-inline-start: -5px; }
 .tab-drop-marker[data-edge=after] { inset-inline-end: -5px; }
 .workspace-tab [role=tab]:focus-visible { outline-offset: -2px; border-radius: var(--r-lg); }
+.workspace-tab[data-selected=true] [role=tab]:focus-visible { outline: none; }
 .workspace-tab [role=tab] > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-tab [role=tab] .icon { width: 13px; height: 13px; color: var(--muted); }
 .workspace-tab[data-selected=true] [role=tab] .icon { color: var(--accent); }
