@@ -392,7 +392,7 @@ test('historico especifico',async t=>{
     assert.equal(observed.claude,undefined)
     return
   }
-  // The terminal observes the CLI by pid/argv. Use a fixture process and a real SDK transcript, without credentials.
+  // The terminal observes the CLI by pid/argv. Use a fixture process and a native transcript, without credentials.
   const terminalThread=randomUUID(),cli=join(dir,'claude-fixture.cjs')
   writeFileSync(cli,"process.stdin.once('data',()=>process.exit(0));process.stdin.resume()")
   writeFileSync(join(folder,`${terminalThread}.jsonl`),JSON.stringify({...transcript[0],sessionId:terminalThread,message:{role:'user',content:'histórico do terminal'}})+'\n')
@@ -408,9 +408,15 @@ test('historico especifico',async t=>{
   }
   await terminalObserved(false);await assert.rejects(call('chat.adopt',scope,{terminalId:term.id}),/claude_running/)
   await call('terminal.write',scope,{id:term.id,input:'sair\r'});await terminalObserved(true)
-  const adopted=(await call('chat.adopt',scope,{terminalId:term.id})).target as Target
+  const [firstAdoption,retry]=await Promise.all([
+    call('chat.adopt',scope,{terminalId:term.id}),
+    call('chat.adopt',scope,{terminalId:term.id}),
+  ])
+  const adopted=firstAdoption.target as Target
+  assert.deepEqual(retry.target,adopted)
   assert.equal(chats.session(adopted).thread_id,terminalThread)
-  assert.ok(store.events(0).some(e=>e.target.sessionId===adopted.sessionId && e.payload.text==='histórico do terminal'))
+  assert.equal(store.events(0).filter(e=>e.target.sessionId===adopted.sessionId && e.payload.text==='histórico do terminal').length,1)
+  assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM chat_sessions WHERE thread_id=?').get(terminalThread)?.n,1)
   await call('session.end',adopted);assert.deepEqual((await call('chat.adopt',scope,{terminalId:term.id})).target,adopted)
   assert.equal(chats.session(adopted).ended_at,null)
 })

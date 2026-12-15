@@ -1,18 +1,18 @@
 import { appError } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import { accessModes, isRecord, type AccessMode, type Command } from '@mirai/contracts'
-import type { SessionMessage } from '@anthropic-ai/claude-agent-sdk'
+import { getClaudeSession, type ClaudeHistoryMessage } from '../providers/claudeHistory'
 import { historyEvents } from '../providers/translate'
 import { advanceNativeCursor } from './nativeConversations'
 import type { Chats, ChatSession } from './delegate'
 
 /** Where a branch lives and which Claude conversation it continues. */
-export interface Branch { workspace: string; cwd: string; title: string; titleSource?:{kind:'terminal'}|{kind:'branch';base:string;sessionId:string}; accessMode: AccessMode; thread: string; assignmentSession?:string|null }
+export interface Branch { workspace: string; cwd: string; title: string; titleSource?:{kind:'terminal'}|{kind:'branch';base:string;sessionId:string}; accessMode: AccessMode; thread: string; assignmentSession?:string|null; terminal?:true }
 
 /** Entries the interactive CLI writes for its own commands (`/exit`, `!ls`): not prompts of the person. */
 const localCommand = /^\s*<(command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat|bash-input|bash-stdout|bash-stderr)>/
 
-function local(m: SessionMessage) {
+function local(m: ClaudeHistoryMessage) {
   if (m.type !== 'user' || !isRecord(m.message)) return false
   const { content } = m.message
   const text = typeof content === 'string' ? content : Array.isArray(content) ? content.filter(b => isRecord(b) && b.type === 'text').map(b => String(b.text)).join('\n') : ''
@@ -24,10 +24,20 @@ function local(m: SessionMessage) {
  * It continues `thread`, whose saved turns are imported as settled turns of its first conversation.
  */
 export async function createBranch(chats: Chats, request: Command, branch: Branch) {
-  const sdk = await import('@anthropic-ai/claude-agent-sdk')
-  const messages = (await sdk.getSessionMessages(branch.thread, { dir: branch.cwd })).filter(m => !local(m))
+  const history=await getClaudeSession(branch.cwd,branch.thread)
+  if(!history)throw appError('claudeConversationUnavailableForResume')
+  const messages=history.messages.filter(m=>!local(m))
   return chats.store.once(request, () => {
     const { workspace, cwd, title, thread } = branch
+    if(branch.terminal){
+      const existing=chats.store.sql.prepare(`SELECT s.* FROM chat_sessions s JOIN native_conversations n ON n.session_id=s.id
+        WHERE n.provider='claude' AND n.thread_id=?`).get(thread) as unknown as ChatSession | undefined
+      if(existing){
+        if(existing.workspace!==workspace||existing.cwd!==cwd||existing.role!=='branch'||existing.parent||existing.thread_id!==thread)
+          throw appError('terminalClaudeNotFound')
+        return {target:chats.target(existing)}
+      }
+    }
     const parent=branch.assignmentSession ?? null
     let accessMode=branch.accessMode
     if(parent){

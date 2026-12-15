@@ -1,5 +1,6 @@
-import type { SDKMessage, SDKResultMessage, SessionMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { SDKMessage, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk'
 import { isRecord } from '@mirai/contracts'
+import type { ClaudeHistoryMessage } from './claudeHistory'
 import { planRelease, type Release } from './streaming'
 
 export type ToolState = 'running' | 'completed' | 'failed' | 'interrupted' | 'unfinished'
@@ -233,7 +234,7 @@ export function createTranslator(_cwd: string) {
 }
 
 /** The live mapping over a saved transcript; each prompt opens a turn closed by the next one. */
-export function historyEvents(messages: SessionMessage[], cwd: string): TimelineEvent[] {
+export function historyEvents(messages: ClaudeHistoryMessage[], cwd: string): TimelineEvent[] {
   const translator = createTranslator(cwd), out: TimelineEvent[] = []
   let last: string | undefined, turn = false
   const close = () => {
@@ -243,7 +244,6 @@ export function historyEvents(messages: SessionMessage[], cwd: string): Timeline
     last = undefined
   }
   for (const m of messages) {
-    if (m.type === 'system' || !isRecord(m.message)) continue
     if (m.type === 'assistant' && !m.parent_tool_use_id) last = m.uuid
     const events = translator.message({ ...m, message: m.message } as unknown as SDKMessage)
     if (events.some(e => e.kind === 'prompt')) { close(); turn = true }

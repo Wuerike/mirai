@@ -1,10 +1,12 @@
 import { appError } from "@mirai/contracts"
-import { sep } from 'node:path'
-import { command, sessionAccessMode, type Command, type Data } from '@mirai/contracts'
+import { isAbsolute, relative, sep } from 'node:path'
+import { realpath } from 'node:fs/promises'
+import { getClaudeSession, listClaudeSessions } from '../providers/claudeHistory'
+import { command, isTarget, sessionAccessMode, type Command, type Data, type Target } from '@mirai/contracts'
 import { terminalClaude } from '../environment/terminal'
 import { archived } from '../lifecycle/archive'
 import { createBranch } from './branch'
-import { textField, type Chats, type ChatSession } from './delegate'
+import { textField, type Chats } from './delegate'
 
 
 /**
@@ -12,37 +14,33 @@ import { textField, type Chats, type ChatSession } from './delegate'
  * branch session. Refused with `claude_running` while Claude Code still runs there (two writers corrupt it).
  */
 export async function adopt(chats: Chats, request: Command): Promise<Data> {
-  const done = chats.store.sql.prepare('SELECT result FROM operations WHERE id=?').get(request.operationId)
-  if (done) return JSON.parse(String(done.result)) as Data
+  const done=chats.store.receipt(request)
+  async function resume(target:Target) {
+    if(chats.session(target,true).ended_at!==null)await chats.changeSession(command('session.resume',target,{},'resume-'+request.operationId))
+    return {target}
+  }
+  if(done&&isTarget(done.target))return resume(done.target)
   const { claude, path, target } = terminalClaude(chats.store, request.target, textField(request.payload.terminalId, 'Terminal'))
   const workspace = target.workspaceId
   if (!workspace) throw appError('terminalOutsideAnActivity')
   if (archived(chats.store, workspace)) throw appError('activityArchived')
   if (!claude) throw appError('terminalClaudeNotFound')
   if (claude.endedAt === undefined) throw Error('claude_running')
-  const cwd = claude.cwd ?? path
-  if (cwd !== path && !cwd.startsWith(path + sep)) throw appError('theClaudeConversationInThisTerminalRunsOutside')
-  const sdk = await import('@anthropic-ai/claude-agent-sdk')
-  // The id on the command line first; else the conversation written while that process lived (the latest wins).
-  // Mirai's own sessions in the same folder write there too: theirs never count, so a terminal that wrote nothing has no conversation.
-  let thread = claude.sessionId && await sdk.getSessionInfo(claude.sessionId, { dir: cwd }) ? claude.sessionId : undefined
-  if (!thread) {
-    const owned = new Set(chats.store.sql.prepare("SELECT thread_id FROM native_conversations WHERE provider='claude'").all().map(r => r.thread_id))
-    const written = (await sdk.listSessions({ dir: cwd })).filter(s => s.lastModified >= claude.startedAt && s.lastModified <= (claude.endedAt ?? 0) + 5000)
-      .sort((a, b) => b.lastModified - a.lastModified)
-    thread = written.find(s => !owned.has(s.sessionId))?.sessionId
+  const [cwd,base]=await Promise.all([realpath(claude.cwd??path),realpath(path)])
+  const location=relative(base,cwd)
+  if(isAbsolute(location)||location==='..'||location.startsWith('..'+sep))throw appError('theClaudeConversationInThisTerminalRunsOutside')
+  let info=claude.sessionId?await getClaudeSession(cwd,claude.sessionId):undefined
+  if(!claude.sessionId){
+    const owned=new Set(chats.store.sql.prepare("SELECT thread_id FROM native_conversations WHERE provider='claude'").all().map(r=>r.thread_id))
+    const candidates=(await listClaudeSessions(cwd,process.env,claude.startedAt,claude.endedAt+5000))
+      .filter(session=>!owned.has(session.sessionId))
+    if(candidates.length===1)info=candidates[0]
   }
-  if (!thread) throw appError('terminalClaudeNotFound')
-  // Adopted already: that session goes on, since two sessions writing one conversation would corrupt it.
-  const adopted = chats.store.sql.prepare(`SELECT s.* FROM chat_sessions s JOIN native_conversations n ON n.conversation=s.conversation
-    WHERE n.provider='claude' AND n.thread_id=? AND s.workspace=?`).get(thread, workspace) as unknown as ChatSession | undefined
-  if (adopted) {
-    const target=chats.target(adopted)
-    if(adopted.ended_at!==null)await chats.changeSession(command('session.resume',target,{},'resume-'+request.operationId))
-    return chats.store.once(request,()=>({target}))
-  }
-  const info = await sdk.getSessionInfo(thread, { dir: cwd })
-  const name = (info?.customTitle || info?.summary || '').replace(/\s+/g, ' ').trim()
-  return createBranch(chats, request, { workspace, cwd, thread, accessMode: sessionAccessMode(request.payload.accessMode, 'workspace-write'),
-    title: name ? (name.length > 60 ? `${name.slice(0, 59)}…` : name) : 'Conversa do terminal',...(!name && {titleSource:{kind:'terminal' as const}}) })
+  if(!info)throw appError('terminalClaudeNotFound')
+  const name=(info.customTitle||info.summary||'').replace(/\s+/g,' ').trim()
+  const adopted=await createBranch(chats,request,{workspace,cwd,thread:info.sessionId,terminal:true,
+    accessMode:sessionAccessMode(request.payload.accessMode,'workspace-write'),
+    title:name?(name.length>60?`${name.slice(0,59)}…`:name):'Conversa do terminal',...!name&&{titleSource:{kind:'terminal'}}})
+  if(!isTarget(adopted.target))throw appError('terminalClaudeNotFound')
+  return resume(adopted.target)
 }
