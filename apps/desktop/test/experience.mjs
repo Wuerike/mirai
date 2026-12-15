@@ -2446,19 +2446,31 @@ test('PACK-050 Revelar no aviso usa a pasta do arquivo',async t=>{
 const revealLabel='Revelar no gerenciador de arquivos'
 const revealActivityTitle='Levantamento de issues PCA'
 const revealFolderName='issues'
-const revealFileName='issue-resumo.md'
+const revealFiles=['01-usuario.md','02-codigo.md','03-motivo.md','04-produto.md','05-operacao.md',
+  '06-contas.md','07-data.md','08-estorno.md','09-loja.md']
+const revealFileName=revealFiles[0]
 
-async function prepareRevealDrafts(page,size,tree=draftsTree) {
+async function prepareRevealDrafts(page,size,tree=draftsTree,visual=false) {
   await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   await packCommand(page,'workspace.rename',page.scope,{title:revealActivityTitle})
   const {path:root}=await packCommand(page,'files.list',page.scope)
   const folder=join(root,revealFolderName)
   await mkdir(folder)
-  for(const name of [revealFileName,'issue-produto.md','issue-conta.md','issue-categoria.md','issue-referencia.md',
-    'issue-operacao.md','issue-verificacao.md','issue-data.md','issue-tipo.md'])await writeFile(join(folder,name),'# Dados da prova de abertura\n')
-  await resizeView(page,...size)
+  for(const name of revealFiles)await writeFile(join(folder,name),`# ${name}\n\nExemplo sintético da atividade de teste.\n`)
+  if(visual && process.env.MIRAI_PACK_NATIVE_FRAME==='1'){
+    await page.resize(size)
+    const content=JSON.parse(runLinuxWindow(process.env.MIRAI_PACK_LINUX_SCRIPT,'fit',String(await page.x11WindowId()),...size.map(String)))
+    await waitFor(page,(width,height)=>innerWidth===width && innerHeight===height,...content)
+  }
+  else await resizeView(page,...size)
   await showDrafts(page,tree)
   await waitFor(page,title=>document.querySelector('.explorer-toolbar-title')?.textContent===title,revealActivityTitle)
+  if(visual)assert.equal(await page.eval(()=>devicePixelRatio),1)
+  if(visual && size[0]>=700){
+    // Set up the reported explorer view with no content tab selected.
+    await page.eval(()=>document.querySelector('.tab-close').click())
+    await waitFor(page,()=>!document.querySelector('.workspace-tab') && document.querySelector('.explorer-toolbar-title')?.checkVisibility())
+  }
   return folder
 }
 
@@ -2470,6 +2482,8 @@ async function openRevealMenu(page,name,tree=draftsTree,label=revealLabel){
     return [box.left+Math.min(box.width/2,32),box.top+box.height/2]
   },tree,name)
   await page.clickAt(x,y,1,'right')
+  await waitFor(page,(tree,name)=>[...document.querySelectorAll(tree+' [aria-selected=true] .tree-name')]
+    .some(row=>row.textContent===name),tree,name)
   await waitFor(page,label=>[...document.querySelectorAll('.context-menu:popover-open button')].some(button=>button.textContent===label),label)
   const point=await page.eval(label=>{
     const button=[...document.querySelectorAll('.context-menu:popover-open button')].find(item=>item.textContent===label)
@@ -2481,9 +2495,14 @@ async function openRevealMenu(page,name,tree=draftsTree,label=revealLabel){
 }
 
 const runLinuxWindow=(script,...args)=>execFileSync('/usr/bin/python3',[script,...args],{encoding:'utf8'})
-function closeLinuxManager(script) {
+function captureLinuxFolder(t,script,folder,destination,source){
+  const result=runLinuxWindow(script,'native',folder,destination,...revealFiles)
+  t.diagnostic(`${source} ${result.trim()}`)
+}
+
+function closeLinuxManager(script,next='native') {
   execFileSync('gapplication',['action','org.gnome.Nautilus','quit'],{stdio:'ignore'})
-  runLinuxWindow(script,'closed',revealFolderName)
+  runLinuxWindow(script,'closed',revealFolderName,next)
 }
 
 async function waitLinuxReveal(t,page,folder,count=1){
@@ -2500,15 +2519,25 @@ test('PACK-106 Revelar no menu abre a pasta selecionada ou a pasta do arquivo',a
   const linuxReveal=linux ? liveScript ? 'native' : 'probe' : undefined
   const page=await desktop(t,linux ? 'scripted' : 'reveal-files',{linuxReveal,visible:!!liveScript})
   const size=process.env.MIRAI_PACK_CAPTURES ? [540,594] : [700,480]
-  const folder=await prepareRevealDrafts(page,size)
+  const folder=await prepareRevealDrafts(page,size,draftsTree,!!liveScript)
   await page.fileRequests('start')
   for(const [index,name] of [revealFolderName,revealFileName].entries()){
     if(index)await clickDraftEntry(page,revealFolderName)
     const point=await openRevealMenu(page,name)
-    if(!index)await packCapture(page,'revelar',size)
+    if(!index){
+      const directory=process.env.MIRAI_PACK_CAPTURES
+      if(liveScript && directory){
+        await mkdir(directory,{recursive:true})
+        const capture=resolve(directory,'revelar.running.png')
+        runLinuxWindow(liveScript,'mirai',String(await page.x11WindowId()),...size.map(String),capture)
+        const png=await readFile(capture)
+        assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],size)
+      }else await packCapture(page,'revelar',size)
+    }
     await page.clickAt(...point)
     if(liveScript){
-      runLinuxWindow(liveScript,'native',revealFolderName,join(page.dir,'visible-folder.png'))
+      captureLinuxFolder(t,liveScript,folder,join(dirname(liveScript),index ? 'linux.file-parent.png' : 'linux.folder.png'),
+        index ? `Arquivo ${name} → pasta pai` : `Pasta ${name} → pasta`)
       closeLinuxManager(liveScript)
     }else if(linux)await waitLinuxReveal(t,page,folder,index+1)
     else await t.waitFor(async()=>{
@@ -2527,27 +2556,32 @@ if(process.platform==='linux')test('PACK-107 Linux revela na sessão gráfica at
   const script=process.env.MIRAI_PACK_LINUX_SCRIPT
   const page=await desktop(t,'scripted',{linuxReveal:script ? 'native' : 'probe',visible:!!script})
   const size=[1262,812]
-  const folder=await prepareRevealDrafts(page,size)
+  const folder=await prepareRevealDrafts(page,size,draftsTree,!!script)
   const direct=script && join(dirname(script),'linux.direct.png')
   const fromMirai=script && join(dirname(script),'linux.from-mirai.png')
   if(script){
     assert.match(execFileSync('gio',['mime','inode/directory'],{encoding:'utf8'}),/^.+: org\.gnome\.Nautilus\.desktop$/m)
     execFileSync('gio',['open','--',folder])
-    runLinuxWindow(script,'native',revealFolderName,direct)
+    captureLinuxFolder(t,script,folder,direct,'Abertura direta')
     closeLinuxManager(script)
   }
   const point=await openRevealMenu(page,revealFolderName)
   await page.clickAt(...point)
   await waitFor(page,()=>!document.querySelector('.context-menu:popover-open'))
   if(script){
-    runLinuxWindow(script,'native',revealFolderName,fromMirai)
+    captureLinuxFolder(t,script,folder,fromMirai,'Abertura pelo Mirai')
+    closeLinuxManager(script,'scene')
+    const scenePoint=await openRevealMenu(page,revealFolderName)
+    await page.clickAt(...scenePoint)
+    await waitFor(page,()=>!document.querySelector('.context-menu:popover-open'))
+    runLinuxWindow(script,'observe',folder,...revealFiles)
     await openRevealMenu(page,revealFolderName)
     await page.eval(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
     const directory=process.env.MIRAI_PACK_CAPTURES
     assert.ok(directory,'MIRAI_PACK_CAPTURES é necessário para a captura nativa')
     await mkdir(directory,{recursive:true})
     const scene=resolve(directory,'linux.running.png')
-    runLinuxWindow(script,'scene','Mirai',revealFolderName,scene)
+    t.diagnostic(runLinuxWindow(script,'scene',String(await page.x11WindowId()),folder,scene,...revealFiles).trim())
     const png=await readFile(scene)
     assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],size)
     closeLinuxManager(script)

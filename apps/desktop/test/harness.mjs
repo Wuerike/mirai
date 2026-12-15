@@ -127,6 +127,7 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
     wheel: (x,y,deltaX,deltaY) => rpc('pointer',{type:'mouseWheel',x,y,deltaX,deltaY}),
     clickAt: (x,y,count=1,button='left') => rpc('clickAt',{x,y,count,button}), selectAll: () => rpc('selectAll'),
     moveAt: (x,y) => rpc('pointer',{type:'mouseMoved',x,y}),
+    x11WindowId: () => rpc('x11WindowId'),
     async drag(from,to) {
       const press={button:'left',buttons:1,clickCount:1}
       await rpc('pointer',{type:'mousePressed',...press,...from})

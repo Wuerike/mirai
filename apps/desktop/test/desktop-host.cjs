@@ -21,7 +21,8 @@ async function start() {
   const options = windowOptions(resolve(preload),language.value)
   if(navigatorPlatform)options.webPreferences.additionalArguments.push(`--mirai-fixture-platform=${navigatorPlatform}`)
   const visible=process.env.MIRAI_FIXTURE_VISIBLE==='1'
-  const window = new BrowserWindow({ ...options, show: visible, ...(visible && {x:0,y:0,frame:false}),
+  const nativeFrame=visible && process.env.MIRAI_PACK_NATIVE_FRAME==='1'
+  const window = new BrowserWindow({ ...options, show: visible, ...(visible && {x:0,y:0,frame:nativeFrame}),
     webPreferences: { ...options.webPreferences, backgroundThrottling: false, offscreen: !visible } })
   if(visible)window.setMenuBarVisibility(false)
   window.webContents.setFrameRate(60)
@@ -117,9 +118,11 @@ async function start() {
       if (action === 'eval') result = await window.webContents.executeJavaScript(value, true)
       if (action === 'resize') {
         if(process.env.MIRAI_PACK_CAPTURES)window.setMinimumSize(Math.min(value[0],options.minWidth),Math.min(value[1],options.minHeight))
-        window.setContentSize(...value)
+        if(nativeFrame)window.setSize(...value)
+        else window.setContentSize(...value)
         if(visible)window.setPosition(0,0)
       }
+      if(action==='x11WindowId')result=window.getNativeWindowHandle().readUInt32LE(0)
       if (action === 'folders') pickedFolders=value
       if (action === 'sends') sends = value
       if (action === 'fileRequests') {
