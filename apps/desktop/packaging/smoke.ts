@@ -3,17 +3,32 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname,join,resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { command, SERVICE_API_REVISION } from '@mirai/contracts'
+import { parseArgs } from 'node:util'
+import { command, providerNames, SERVICE_API_REVISION } from '@mirai/contracts'
 import { discover, LineClient } from '../../service/src/client'
+import {productEvidence,readInstaller,readJson,sourceRevision,targetId,verifyInstalledProof,verifyMeasurement,writeProof,
+  type InstalledProof,type Measurement} from './pack-evidence'
 
 // Launch the shipped desktop. Its renderer must reach the preload and start the bundled service.
-const executable=process.argv[2]
+const {positionals,values}=parseArgs({allowPositionals:true,options:{pack:{type:'string'},out:{type:'string'}}})
+const [executable]=positionals
 assert.ok(executable,'Informe o caminho do executável instalado')
+assert.equal(!!values.pack,!!values.out,'Use --pack e --out para registrar a prova do pacote')
+const {platform,arch}=process
+const id=targetId({platform,arch})
+const measurement=values.pack?await readJson<Measurement>(join(dirname(values.pack),id+'.json')):undefined
+const revision=measurement?sourceRevision(process.cwd()):null
+const installer=values.pack?await readInstaller(values.pack):undefined
+if(measurement&&installer){
+  assert.ok(revision,'Informe a revisão limpa para a prova nativa')
+  verifyMeasurement(measurement,{platform,arch,file:installer.file},measurement.version,revision,installer)
+}
 const profile=await mkdtemp(join(tmpdir(),'Mirai smoke '))
+const absent=Object.fromEntries(Object.keys(providerNames).map(provider=>[`MIRAI_${provider.toUpperCase()}_PATH`,join(profile,'absent-'+provider)]))
 const app=spawn(resolve(executable),['--user-data-dir='+profile],{
-  env:{...process.env,MIRAI_WORKSPACE_ROOT:join(profile,'activities'),MIRAI_CODEX_PATH:join(profile,'absent-codex')},stdio:'inherit',
+  env:{...process.env,...absent,MIRAI_WORKSPACE_ROOT:join(profile,'activities')},stdio:'inherit',
 })
 const exit=once(app,'exit')
 let servicePid:number|undefined
@@ -33,6 +48,13 @@ async function check(signal:AbortSignal) {
       assert.equal(info.apiRevision,SERVICE_API_REVISION)
       const usage=await client.request(command('usage.read',{environmentId:'local'},{provider:'codex'}))
       assert.equal(usage.subscription,null)
+      if(measurement&&installer&&revision&&values.out){
+        assert.equal(typeof info.build,'string')
+        const product=await productEvidence(resolve(executable),platform,arch)
+        const record:InstalledProof={schema:1,platform,arch,revision,installer,product,serviceBuild:String(info.build)}
+        verifyInstalledProof(record,measurement,revision)
+        await writeProof(values.out,id,record)
+      }
       console.log('Desktop instalado conectado ao serviço local:',process.platform,process.arch)
     } finally {signal.removeEventListener('abort',timeout);client.close()}
     return

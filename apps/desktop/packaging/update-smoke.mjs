@@ -6,7 +6,9 @@ import { createReadStream } from 'node:fs'
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir, userInfo } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
+import { packageRecord } from './file-record.ts'
+export { packageRecord } from './file-record.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { pipeline } from 'node:stream/promises'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -30,14 +32,6 @@ export function smokeOptions(args) {
   assert.match(values.revision,/^[a-f0-9]{40}$/)
   assert.ok(values.from && values.to && values.out)
   return values
-}
-
-export async function packageRecord(path) {
-  const info=await lstat(path)
-  assert.ok(info.isFile() && info.size>0,path)
-  const digest=createHash('sha256')
-  for await (const chunk of createReadStream(path)) digest.update(chunk)
-  return {file:basename(path),size:info.size,sha256:digest.digest('hex')}
 }
 
 // The server has exactly four GET routes. Requests cannot supply file paths.

@@ -89,3 +89,88 @@ test('PACK Árvore do instalador rejeita executáveis e SDKs aninhados sob outro
   await writeFile(join(service,'bin','claude.exe'),'executável de ensaio')
   await assert.rejects(verifyPackContents(service),{message:'Cliente ou SDK embutido: bin/claude.exe'})
 })
+
+const candidateRevision='9'.repeat(40), digest='a'.repeat(64)
+
+async function measurements() {
+  const {baselineRevision,baselineVersion}=await import('../../desktop/packaging/pack-evidence.ts')
+  const {installerFiles}=await import('../../desktop/packaging/targets.ts')
+  return installerFiles(manifest.version).map((target,index)=>{
+    const reference=installerFiles(baselineVersion)[index]
+    const product={version:manifest.version,desktop:digest,service:digest,runtime:digest,packages:['zod'],forbidden:[]}
+    const conditions={machine:digest,system:'sistema de teste',node:'v24.21.0',electron:'45.7.0',
+      tool:digest,compression:'ensaio',signing:digest}
+    const before={schema:1 as const,...reference,version:baselineVersion,revision:baselineRevision,conditions,
+      installer:{file:reference.file,size:200,sha256:'b'.repeat(64)},product:{...product,version:baselineVersion}}
+    const after={...before,...target,version:manifest.version,revision:candidateRevision,
+      installer:{file:target.file,size:100,sha256:digest},product}
+    return {target,before,after}
+  })
+}
+
+test('PACK Medições rejeitam destino ausente ou duplicado',async()=>{
+  const {verifyPackMatrix}=await import('../../desktop/packaging/pack-evidence.ts')
+  const rows=await measurements()
+  assert.doesNotThrow(()=>verifyPackMatrix(rows,manifest.version,candidateRevision))
+  assert.throws(()=>verifyPackMatrix(rows.slice(1),manifest.version,candidateRevision),/destinos/)
+  assert.throws(()=>verifyPackMatrix([...rows.slice(0,-1),rows[0]],manifest.version,candidateRevision),/destinos/)
+})
+
+test('PACK Medição recusa revisão, bytes e SHA divergentes do artefato',async()=>{
+  const {verifyMeasurement}=await import('../../desktop/packaging/pack-evidence.ts')
+  const [{target,after}]=await measurements()
+  const verify=(record:typeof after)=>verifyMeasurement(record,target,manifest.version,candidateRevision,after.installer)
+  assert.doesNotThrow(()=>verify(after))
+  assert.throws(()=>verify({...after,revision:'8'.repeat(40)}),/revisão/)
+  assert.throws(()=>verify({...after,installer:{...after.installer,size:99}}),/bytes ou SHA/)
+  assert.throws(()=>verify({...after,installer:{...after.installer,sha256:'f'.repeat(64)}}),/bytes ou SHA/)
+})
+
+test('PACK SHA detecta adulteração do instalador com o mesmo tamanho',async t=>{
+  const {readInstaller,verifyMeasurement}=await import('../../desktop/packaging/pack-evidence.ts')
+  const [{target,after}]=await measurements()
+  const dir=await mkdtemp(join(tmpdir(),'mirai-artifact-'))
+  t.after(()=>rm(dir,{recursive:true,force:true}))
+  const path=join(dir,target.file)
+  await writeFile(path,'MZ artefato A')
+  const installer=await readInstaller(path)
+  const record={...after,installer}
+  verifyMeasurement(record,target,manifest.version,candidateRevision,installer)
+  await writeFile(path,'MZ artefato B')
+  const altered=await readInstaller(path)
+  assert.equal(altered.size,installer.size)
+  assert.throws(()=>verifyMeasurement(record,target,manifest.version,candidateRevision,altered),/bytes ou SHA/)
+})
+
+test('PACK Comparação exige redução sob as mesmas condições',async()=>{
+  const {verifyPackMatrix}=await import('../../desktop/packaging/pack-evidence.ts')
+  const [row,...rest]=await measurements()
+  assert.throws(()=>verifyPackMatrix([{...row,after:{...row.after,installer:{...row.after.installer,size:200}}},...rest],
+    manifest.version,candidateRevision),/menor/)
+  assert.throws(()=>verifyPackMatrix([{...row,after:{...row.after,conditions:{...row.after.conditions,tool:'e'.repeat(64)}}},...rest],
+    manifest.version,candidateRevision),/condições/)
+  assert.throws(()=>verifyPackMatrix([{...row,after:{...row.after,conditions:{...row.after.conditions,node:''}}},...rest],
+    manifest.version,candidateRevision),/condições/)
+})
+
+test('PACK Retomada recusa outro ID nativo ou outro instalador',async()=>{
+  const {verifyAgentEvidence}=await import('../../desktop/packaging/pack-evidence.ts')
+  const rows=await measurements()
+  const candidates=rows.map(row=>row.after)
+  const record={schema:1 as const,provider:'codex',clientVersion:'1.2.3',revision:candidateRevision,
+    platform:candidates[0].platform,arch:candidates[0].arch,installer:candidates[0].installer,
+    service:digest,first:{thread:digest,turn:'b'.repeat(64),answer:'c'.repeat(64),pid:10},
+    resumed:{thread:digest,turn:'d'.repeat(64),answer:'e'.repeat(64),pid:20},recalled:true}
+  assert.doesNotThrow(()=>verifyAgentEvidence(record,'codex',candidates,candidateRevision))
+  assert.throws(()=>verifyAgentEvidence({...record,resumed:{...record.resumed,thread:'b'.repeat(64)}},'codex',candidates,candidateRevision),/ID nativo/)
+  assert.throws(()=>verifyAgentEvidence({...record,installer:{...record.installer,sha256:'f'.repeat(64)}},'codex',candidates,candidateRevision),/instalador/)
+})
+
+test('PACK Código-fonte empacotado aceita revisão completa sem Git',async t=>{
+  const {sourceRevision}=await import('../../desktop/packaging/pack-evidence.ts')
+  const dir=await mkdtemp(join(tmpdir(),'mirai-source-tarball-'))
+  t.after(()=>rm(dir,{recursive:true,force:true}))
+  assert.equal(sourceRevision(dir,{}),null)
+  assert.equal(sourceRevision(dir,{MIRAI_PACK_REVISION:candidateRevision}),candidateRevision)
+  assert.throws(()=>sourceRevision(dir,{MIRAI_PACK_REVISION:'9abc'}),/revisão/)
+})

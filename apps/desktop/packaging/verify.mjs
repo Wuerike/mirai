@@ -4,38 +4,11 @@ import { access,lstat,open,readdir,readFile } from 'node:fs/promises'
 import { createHash, createPublicKey } from 'node:crypto'
 import { keyId, verifyManifest } from '../src/updates/manifest.ts'
 import { join } from 'node:path'
-import { assertReturn, packageRecord } from './update-smoke.mjs'
+import { assertReturn } from './update-smoke.mjs'
+import { packageRecord,verifyBinary as binary } from './file-record.ts'
 import { releaseStatus } from '../src/updates/release.ts'
 import { installerFiles, packageTarget } from './targets.ts'
 import { verifyPackContents,verifyServiceRuntime } from './verify-service.ts'
-
-async function binary(path,platform,arch) {
-  const file=await open(path)
-  try {
-    const header=Buffer.alloc(64)
-    await file.read(header)
-    if(platform==='win32') {
-      assert.equal(header.toString('ascii',0,2),'MZ',path)
-      const coff=Buffer.alloc(6)
-      await file.read(coff,0,6,header.readUInt32LE(60))
-      assert.equal(coff.readUInt32LE(),0x4550,path)
-      assert.equal(coff.readUInt16LE(4),arch==='arm64'?0xaa64:0x8664,path)
-    } else if(platform==='linux') {
-      assert.equal(header.subarray(0,4).toString('hex'),'7f454c46',path)
-      assert.equal(header.readUInt16LE(18),arch==='arm64'?183:62,path)
-    } else {
-      const cpu=arch==='arm64'?0x0100000c:0x01000007
-      if(header.readUInt32BE()===0xcffaedfe) assert.equal(header.readUInt32LE(4),cpu,path)
-      else {
-        const magic=header.readUInt32BE(),count=header.readUInt32BE(4)
-        assert.ok([0xcafebabe,0xcafebabf].includes(magic) && count>0 && count<=32,path)
-        const stride=magic===0xcafebabe?20:32,table=Buffer.alloc(count*stride)
-        await file.read(table,0,table.length,8)
-        assert.ok(Array.from({length:count},(_,i)=>table.readUInt32BE(i*stride)).includes(cpu),path)
-      }
-    }
-  } finally {await file.close()}
-}
 
 export async function verifyUpdateBundle(desktop,platform,expected) {
   const config = JSON.parse(await readFile(join(desktop,'update.json'),'utf8'))

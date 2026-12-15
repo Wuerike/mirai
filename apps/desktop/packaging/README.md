@@ -10,9 +10,41 @@ Use o sistema e a arquitetura de destino. Na raiz do projeto, com Node 24.21.0, 
 
 O ícone do aplicativo usa o Giro em Maré. O build do Windows incorpora o ICO no executável e no instalador. O macOS usa ICNS no bundle. Os builds locais do macOS usam assinatura ad hoc. Publicação com Developer ID e notarização Apple, ou assinatura Authenticode no Windows, exige credenciais do distribuidor.
 
-Instale Git e o VS Code no ambiente em que pretende usá-los e autentique os agentes desejados. O pacote inclui Node, PTY, DuckDB e os componentes nativos dos SDKs de Claude e Copilot. O serviço aceita os caminhos absolutos `MIRAI_CLAUDE_PATH` e `MIRAI_VSCODE_PATH` para instalações personalizadas.
+Instale Git e o VS Code no ambiente em que pretende usá-los. Em **Configurações → Sessões → Configurar agentes**, detecte ou instale o cliente oficial e siga a autenticação oferecida. O pacote inclui Node, PTY e DuckDB. O serviço aceita os caminhos absolutos `MIRAI_CODEX_PATH`, `MIRAI_CLAUDE_PATH`, `MIRAI_COPILOT_PATH`, `MIRAI_OPENCODE_PATH` e `MIRAI_VSCODE_PATH` para instalações personalizadas.
 
-O empacotador confere formato e arquitetura dos binários e executa o serviço, os SDKs, um terminal e uma consulta DuckDB. O workflow de distribuição instala cada artefato no sistema correspondente e abre o desktop com um perfil temporário para verificar a conexão ao serviço. Em uma execução manual, marque `verify_only` para obter os quatro artefatos e os resultados dos testes sem publicar a versão. Para repetir essa última prova localmente, use `npm run test:installed -- "<caminho do executável>"`.
+O empacotador confere formato e arquitetura dos binários, procura clientes e SDKs embutidos na árvore e executa o serviço, um terminal e uma consulta DuckDB. O workflow de distribuição instala cada artefato no sistema correspondente e abre o desktop com um perfil temporário para verificar a conexão ao serviço. Em uma execução manual, marque `verify_only` para obter os quatro artefatos e os resultados dos testes sem publicar a versão. Para repetir essa última prova localmente, use `npm run test:installed -- "<caminho do executável>"`.
+
+## Comparação com a distribuição anterior
+
+Use Windows x64, Linux x64, macOS arm64 e macOS x64 descartáveis. Em cada destino, compile a referência `11009c374da35c0bc88ac8c035a54cdbdb355b9a` e a revisão candidata na mesma máquina ou no mesmo job. Use a mesma versão de Node, Electron e compilador, a mesma compressão e o mesmo modo de assinatura. Mantenha as árvores de código em diretórios separados e execute `npm ci` e `npm run installer` em cada uma.
+
+O instalador e a medição candidata ficam em `dist/installers`. A medição registra a revisão, a arquitetura, os bytes, o SHA-256, as condições de build e o inventário do produto. Para registrar a referência a partir dos artefatos originais, execute na árvore candidata o comando abaixo. Guarde o JSON e o instalador original em `baseline` e o JSON e o instalador candidato em `current`, dentro de `dist/pack-evidence`.
+
+```sh
+node apps/desktop/packaging/pack-baseline.mjs --source "<árvore da referência>" --out dist/pack-evidence/baseline
+```
+
+Em CI com um tarball de código-fonte, defina `MIRAI_PACK_REVISION` com o SHA completo da revisão que originou o tarball. Para medir a referência, passe o SHA da referência nessa variável. Para compilar a candidata e registrar os ensaios dela, passe o SHA da candidata. O script também aceita `GITHUB_SHA` quando ele representa a árvore que está sendo usada. Num checkout Git, a revisão declarada precisa coincidir com `HEAD` e a prova exige a árvore limpa. Separe os dois builds no CI e arquive os JSONs junto dos instaladores correspondentes.
+
+Instale o artefato candidato do destino em uma máquina descartável. Use o caminho real do executável, como `/opt/mirai/Mirai`, `/Applications/Mirai.app/Contents/MacOS/Mirai` ou `%LOCALAPPDATA%\Programs\Mirai\Mirai.exe`. Mantenha o instalador original e o JSON do build no mesmo diretório. O ensaio abre o desktop com um perfil temporário, verifica a arquitetura do executável e do Node e compara a árvore instalada com a medição.
+
+```sh
+npm run test:installed -- "<executável instalado>" --pack "<instalador candidato>" --out dist/pack-evidence/installed
+```
+
+Para cada um de `codex`, `claude`, `copilot` e `opencode`, use um ambiente descartável e uma conta de teste autorizada. Comece com a detecção vazia, instale o cliente oficial pela interface, conclua o login e confira seu retorno às listas. Feche o desktop antes do ensaio automatizado. Ele inicia o serviço da instalação, abre uma conversa com o cliente escolhido, reinicia o serviço e pede que o cliente recupere um texto da primeira conversa pelo mesmo ID nativo. O teste pode consumir cota. Os registros guardam hashes de identificação e de respostas, sem texto de conversa ou credenciais.
+
+```sh
+npm run test:pack-agents -- --disposable --agent codex \
+  --executable "<executável instalado>" --pack "<instalador candidato>" --out dist/pack-evidence/agents
+```
+
+Reúna as pastas `baseline`, `current`, `installed` e `agents` dos destinos. A primeira contém os quatro instaladores originais e suas medições. A segunda contém os quatro candidatos e suas medições. A terceira contém quatro resultados de inicialização e de inspeção da instalação. A quarta contém os quatro registros de abertura e retomada com clientes reais. Na revisão candidata, execute os comandos abaixo. Use `MIRAI_PACK_EVIDENCE` se os arquivos estiverem em outra pasta.
+
+```sh
+npm run build:node
+node --test --test-isolation=none --test-reporter=spec apps/desktop/test/pack-native.mjs
+```
 
 ## Atualizações integradas
 
