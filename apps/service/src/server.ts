@@ -1,6 +1,7 @@
 import { appError, errorFields } from "@mirai/contracts"
 import type {UsageSources} from './providers/subscriptions'
 import type {ProviderRegistry} from './providers/provider'
+import {providerSetupFor,type ProviderSetupOptions} from './providers/setup'
 import { randomUUID } from 'node:crypto'
 import { createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
@@ -42,7 +43,7 @@ function updateGate(store:Store,sockets:Set<Socket>,scheduler:CleanupScheduler,b
     const {turns,terminals,otherClient}=status()
     if(turns || terminals || otherClient || busy() || chatsFor(store).updateConflict)throw appError('operationInProgress')
   }
-  async function request(socket:Socket,req:Command) {
+  async function request(socket:Socket,req:Command,desktop:boolean) {
     store.checkTarget(req)
     if(committed)throw appError('serviceDisconnected')
     if(req.action==='updates.status')return status()
@@ -70,16 +71,17 @@ function updateGate(store:Store,sockets:Set<Socket>,scheduler:CleanupScheduler,b
       } catch(error) {release(socket);throw error}
     }
     if(held)throw appError('operationInProgress')
-    return dispatch(store,req,socket)
+    return dispatch(store,req,socket,desktop)
   }
   return {request,release}
 }
 
-function serveClient(socket: Socket, store: Store, token: string, scheduler:CleanupScheduler, requests:Set<Promise<void>>,
+function serveClient(socket: Socket, store: Store, token: string,desktopToken:string, scheduler:CleanupScheduler, requests:Set<Promise<void>>,
   gate:ReturnType<typeof updateGate>,close:()=>Promise<void>) {
   let detach:(()=>void)|undefined
-  socket.once('close',()=>{gate.release(socket);releaseFiles(store,socket);releaseTerminalReaders(store,socket);detach?.()})
+  socket.once('close',()=>{gate.release(socket);releaseFiles(store,socket);releaseTerminalReaders(store,socket);providerSetupFor(store).release(socket);detach?.()})
   let authenticated = false
+  let desktop=false
   socket.on('error', () => socket.destroy())
   const lines = createInterface({ input: socket })
   lines.on('error',()=>socket.destroy())
@@ -89,11 +91,12 @@ function serveClient(socket: Socket, store: Store, token: string, scheduler:Clea
       if (!authenticated) {
         if (message?.token !== token || message.version !== PROTOCOL_VERSION) throw appError('invalidAccess')
         authenticated = true
+        desktop=message.desktopToken===desktopToken
         return
       }
       const request = parseCommand(message)
       detach ??= scheduler.attach()
-      const job=gate.request(socket,request).then(data => success(request, data), error => {
+      const job=gate.request(socket,request,desktop).then(data => success(request, data), error => {
         const {error:message,issue} = errorFields(error)
         return failure(request,message,issue)
       })
@@ -127,7 +130,8 @@ export function recoverService(store:Store) {
   return Promise.all([recoverAssignments(chats),chats.deliveries.flush(true)])
 }
 
-export async function serve(environmentId: string, dataDir: string,providers?:ProviderRegistry,usageSources?:UsageSources) {
+export async function serve(environmentId: string, dataDir: string,providers?:ProviderRegistry,usageSources?:UsageSources,
+  setupOptions?:ProviderSetupOptions) {
   await mkdir(dataDir, { recursive: true, mode: 0o700 })
   // The SQLite write lock serializes discovery and publication and is released by the OS on crash.
   const registry = new DatabaseSync(join(dataDir, 'registry.sqlite'))
@@ -138,8 +142,10 @@ export async function serve(environmentId: string, dataDir: string,providers?:Pr
     const store = new Store(join(dataDir, 'mirai.sqlite'), environmentId)
     if(usageSources)subscriptionsFor(store,usageSources)
     if(providers)chatsFor(store,providers)
+    const setup=providerSetupFor(store,setupOptions)
     const recovery=recoverService(store)
     const token = randomUUID()
+    const desktopToken=randomUUID()
     const socketName = 'mirai-' + randomUUID()
     const path = process.platform === 'win32' ? '\\\\.\\pipe\\' + socketName : join(tmpdir(), socketName + '.sock')
     const scheduler=new CleanupScheduler(store)
@@ -147,11 +153,11 @@ export async function serve(environmentId: string, dataDir: string,providers?:Pr
     const requests=new Set<Promise<void>>()
     let recovering=true
     void recovery.then(()=>{recovering=false},()=>{})
-    const gate=updateGate(store,sockets,scheduler,()=>recovering || requests.size>0)
+    const gate=updateGate(store,sockets,scheduler,()=>recovering || requests.size>0 || setup.busy)
     const server=createServer(socket=>{
       sockets.add(socket)
       socket.once('close',()=>sockets.delete(socket))
-      serveClient(socket,store,token,scheduler,requests,gate,close)
+      serveClient(socket,store,token,desktopToken,scheduler,requests,gate,close)
     })
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject)
@@ -160,7 +166,7 @@ export async function serve(environmentId: string, dataDir: string,providers?:Pr
     if (process.platform !== 'win32') await chmod(path, 0o600)
     store.append(command('service.start', { environmentId }), 'service.started', { pid: process.pid })
     const temp = join(dataDir, 'endpoint.' + token + '.json')
-    await writeFile(temp, JSON.stringify({ path, token, version: PROTOCOL_VERSION }), { mode: 0o600 })
+    await writeFile(temp, JSON.stringify({ path, token, desktopToken, version: PROTOCOL_VERSION }), { mode: 0o600 })
     await rename(temp, join(dataDir, 'endpoint.json'))
     let stopping:Promise<void>|undefined
     async function shutdown(){
@@ -170,6 +176,7 @@ export async function serve(environmentId: string, dataDir: string,providers?:Pr
       await closed
       chatsFor(store).close()
       try{
+        await setup.close()
         await recovery
         await Promise.all(requests)
       }finally{

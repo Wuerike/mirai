@@ -4,7 +4,12 @@ import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {dirname,join} from 'node:path'
 import test,{type TestContext} from 'node:test'
-import {ApplicationError,providerNames,type ProviderName} from '@mirai/contracts'
+import {appError,ApplicationError,command,providerNames,type AgentInstallation,type AgentInventoryState,type ProviderName} from '@mirai/contracts'
+import {dispatch} from '../src/commands'
+import {Store} from '../src/storage/database'
+import {providerSetupFor} from '../src/providers/setup'
+import {serve} from '../src/server'
+import {discover,LineClient} from '../src/client'
 import {downloadOfficialAgent, officialAgentSource, writeVerifiedAsset} from '../src/providers/installSources'
 import {installAgent,type InstallationOptions} from '../src/providers/install'
 import {probeAgentProgram,resolveAgentProgram} from '../src/providers/program'
@@ -112,4 +117,104 @@ test('PACK-071 Instalador sem executável válido não conclui',async t=>{
     assert.deepEqual(await readdir(join(root,'.local','share','mirai','agents')),[])
     await assert.rejects(resolveAgentProgram('claude',env.cwd,env.env),issue('agentUnavailableDetail'))
   }
+})
+
+test('PACK Instalação concorrente compartilha a reserva e posterga a detecção',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'mirai-install-lock-'))
+  const scope={environmentId:'test'}
+  const store=new Store(join(root,'db'),scope.environmentId),owner={}
+  let finish!:()=>void
+  const installed=new Promise<void>(done=>{finish=done})
+  const launches:ProviderName[]=[]
+  let ready=false
+  const setup=providerSetupFor(store,{
+    async install(id){
+      launches.push(id)
+      await installed
+      ready=true
+      return {client:{id,status:'ready'},reused:false}
+    },
+    async inspect(id){return {id,status:ready&&id==='claude'?'ready':'missing'}},
+  })
+  t.after(async()=>{finish();await setup.close();store.close();await rm(root,{recursive:true,force:true})})
+  const start=command('providers.install',scope,{provider:'claude',confirmed:true})
+  const duplicate=command('providers.install',scope,{provider:'claude',confirmed:true})
+  const request=async(action:string)=>dispatch(store,command(action,scope),owner,true)
+  const first=await dispatch(store,start,owner,true)
+  const second=await dispatch(store,duplicate,{},true)
+  assert.deepEqual(first,second)
+  assert.equal((first.installation as AgentInstallation).status,'installing')
+  const detection=request('providers.detect')
+  assert.equal((await request('providers.status')).inventory,null)
+  assert.deepEqual(launches,['claude'])
+  finish()
+  const {inventory}=await detection
+  assert.equal((inventory as AgentInventoryState).clients.find(row=>row.id==='claude')?.status,'ready')
+  const replay=await dispatch(store,start,owner,true)
+  assert.equal((replay.installation as AgentInstallation).status,'installed')
+  assert.deepEqual(launches,['claude'])
+})
+
+test('PACK Cancelamento e falha liberam somente a instalação esperada',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'mirai-install-cancel-'))
+  const scope={environmentId:'test'},store=new Store(join(root,'db'),scope.environmentId),owner={}
+  let attempts=0
+  const setup=providerSetupFor(store,{
+    async install(id,_environment,_confirmed,signal){
+      attempts++
+      if(attempts===1){
+        if(!signal.aborted)await new Promise<void>(done=>signal.addEventListener('abort',()=>done(),{once:true}))
+        throw appError('agentInstallInterrupted')
+      }
+      if(attempts===2)throw appError('agentInstallIntegrityFailed')
+      return {client:{id,status:'ready'},reused:false}
+    },
+    async inspect(id){return {id,status:'missing'}},
+  })
+  t.after(async()=>{await setup.close();store.close();await rm(root,{recursive:true,force:true})})
+  const call=(action:string,payload={})=>dispatch(store,command(action,scope,payload),owner,true)
+  await assert.rejects(call('providers.install',{provider:'claude',confirmed:true,command:'do something'}),issue('invalidAccess'))
+  assert.equal(attempts,0)
+  const payload={provider:'claude',confirmed:true}
+  const active=await call('providers.install',payload)
+  const operationId=(active.installation as AgentInstallation).operationId
+  await assert.rejects(call('providers.cancelInstall',{provider:'claude',operationId:'wrong'}),issue('invalidAccess'))
+  await call('providers.cancelInstall',{provider:'claude',operationId})
+  const wait=(status:string,reason?:string)=>t.waitFor(async()=>{
+    const [last]=(await call('providers.status')).installations as AgentInstallation[]
+    assert.equal(last.status,status)
+    assert.equal(last.issue?.code,reason)
+  })
+  await wait('failed','agentInstallInterrupted')
+  await call('providers.install',payload)
+  await wait('failed','agentInstallIntegrityFailed')
+  await call('providers.install',payload)
+  await wait('installed')
+  assert.equal(attempts,3)
+})
+
+test('PACK A conexão sem credencial do desktop não pode configurar agentes',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'mirai-install-desktop-'))
+  const scope={environmentId:'test'}
+  const old=process.env.MIRAI_WORKSPACE_ROOT
+  process.env.MIRAI_WORKSPACE_ROOT=join(dir,'workspaces')
+  const stop=await serve(scope.environmentId,dir,undefined,undefined,{
+    async inspect(id){return {id,status:'missing'}},
+  })
+  assert.ok(stop)
+  t.after(async()=>{
+    await stop()
+    if(old===undefined)delete process.env.MIRAI_WORKSPACE_ROOT
+    else process.env.MIRAI_WORKSPACE_ROOT=old
+    await rm(dir,{recursive:true,force:true})
+  })
+  const plain=await discover(dir),desktop=await discover(dir,true)
+  assert.ok(plain&&desktop)
+  const unauthorized=new LineClient(plain,plain),authorized=new LineClient(desktop,desktop)
+  await assert.rejects(unauthorized.request(command('providers.install',scope,{provider:'claude',confirmed:true})),issue('invalidAccess'))
+  await assert.rejects(unauthorized.request(command('providers.status',scope)),issue('invalidAccess'))
+  assert.deepEqual((await authorized.request(command('providers.detect',scope))).inventory,{
+    environmentId:scope.environmentId,generation:1,status:'checked',
+    clients:Object.keys(providerNames).map(id=>({id,status:'missing'})),
+  })
 })

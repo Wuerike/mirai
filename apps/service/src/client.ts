@@ -9,24 +9,25 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { Readable, Writable } from 'node:stream'
 import { type Command, type Data, isRecord, parseReply, PROTOCOL_VERSION } from '@mirai/contracts'
 
-export interface ConnectionOptions { environmentId: string; dataDir: string; program: string; runtime?: string }
-export interface Endpoint { path: string; token: string; version: number }
+export interface ConnectionOptions { environmentId: string; dataDir: string; program: string; runtime?: string; desktop?:boolean }
+export interface Endpoint { path: string; token: string; version: number; desktopToken?:string }
 
-export function connectEndpoint(endpoint: Endpoint): Promise<Socket> {
+export function connectEndpoint(endpoint: Endpoint,desktop=false): Promise<Socket> {
   return new Promise((resolve, reject) => {
     const socket = createConnection(endpoint.path)
     socket.once('error', reject)
     socket.once('connect', () => {
-      socket.write(JSON.stringify({ token: endpoint.token, version: PROTOCOL_VERSION }) + '\n')
+      socket.write(JSON.stringify({ token: endpoint.token, version: PROTOCOL_VERSION,
+        ...desktop&&{desktopToken:endpoint.desktopToken} }) + '\n')
       resolve(socket)
     })
   })
 }
 
-export async function discover(dataDir: string): Promise<Socket | undefined> {
+export async function discover(dataDir: string,desktop=false): Promise<Socket | undefined> {
   try {
     const endpoint = JSON.parse(await readFile(join(dataDir, 'endpoint.json'), 'utf8')) as Endpoint
-    const socket = await connectEndpoint(endpoint)
+    const socket = await connectEndpoint(endpoint,desktop)
     if (endpoint.version !== PROTOCOL_VERSION) { socket.destroy(); throw appError('incompatibleServiceVersion') }
     return socket
   } catch (error) {
@@ -36,7 +37,7 @@ export async function discover(dataDir: string): Promise<Socket | undefined> {
 }
 
 export async function connectService(options: ConnectionOptions): Promise<Socket> {
-  const existing = await discover(options.dataDir)
+  const existing = await discover(options.dataDir,options.desktop)
   if (existing) return existing
   const fromElectron = process.versions.electron && process.platform !== 'win32'
   const nullFd = fromElectron ? openSync('/dev/null', 'r+') : undefined
@@ -52,7 +53,7 @@ export async function connectService(options: ConnectionOptions): Promise<Socket
   child.unref()
   for (let attempt = 0; attempt < 200; attempt++) {
     await delay(50)
-    const socket = await discover(options.dataDir)
+    const socket = await discover(options.dataDir,options.desktop)
     if (socket) return socket
     if (launchError) throw launchError
     if (child.exitCode) throw appError('serviceExitedDuringStartup', child.exitCode)

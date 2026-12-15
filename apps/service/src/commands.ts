@@ -44,6 +44,7 @@ import { attachment } from './sessions/attachments'
 import { adopt } from './sessions/adopt'
 
 import {Subscriptions,type UsageSources} from './providers/subscriptions'
+import {providerSetupFor} from './providers/setup'
 const accountUsage=new WeakMap<Store,Subscriptions>()
 export function subscriptionsFor(store:Store,sources?:UsageSources){
   let usage=accountUsage.get(store)
@@ -58,9 +59,15 @@ export function chatsFor(store: Store, providers?:ProviderRegistry) {
   return chats
 }
 
-export async function dispatch(store: Store, request: Command, owner:object=store): Promise<Data> {
+export async function dispatch(store: Store, request: Command, owner:object=store, desktop=false): Promise<Data> {
   store.checkTarget(request)
   switch (request.action) {
+    case 'providers.status':
+    case 'providers.detect':
+    case 'providers.cancelInstall':
+    case 'providers.install':
+      if(!desktop)throw appError('invalidAccess')
+      return providerSetupFor(store).request(request,owner)
     case 'usage.read': {
       const provider=request.payload.provider
       if(!isProviderName(provider))throw appError('unknownProvider')

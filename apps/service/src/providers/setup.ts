@@ -1,0 +1,128 @@
+import {ApplicationError,appError,isProviderName,type AgentInstallation,type AgentInventoryState,type Command,type Target} from '@mirai/contracts'
+import {homedir} from 'node:os'
+import type {Store} from '../storage/database'
+import {AgentInventory,type AgentEnvironment,type inspectAgent} from './inventory'
+import {installAgent} from './install'
+import {wslLocation} from './program'
+
+export interface ProviderSetupOptions {
+  install?: typeof installAgent
+  inspect?: typeof inspectAgent
+}
+
+interface InstallationJob {
+  state: AgentInstallation
+  controller: AbortController
+  owner: object
+  pending: Promise<void>
+}
+
+const setups=new WeakMap<Store,ProviderSetup>()
+export function providerSetupFor(store:Store,options?:ProviderSetupOptions){
+  let setup=setups.get(store)
+  if(!setup){setup=new ProviderSetup(store,options);setups.set(store,setup)}
+  return setup
+}
+
+export function providerEnvironment(store:Store,target:Target):AgentEnvironment{
+  if(!target.workspaceId)return {id:target.environmentId,cwd:homedir()}
+  const cwd=store.sql.prepare('SELECT path FROM workspaces WHERE id=? AND ready=1').get(target.workspaceId)?.path
+  if(typeof cwd!=='string')throw appError('activityUnavailable')
+  const distribution=wslLocation(cwd)?.[1]
+  return distribution?{id:target.environmentId+':wsl:'+distribution.toLowerCase(),cwd:'\\\\wsl.localhost\\'+distribution+'\\'}:
+    {id:target.environmentId,cwd:homedir()}
+}
+
+class ProviderSetup {
+  private readonly inventory:AgentInventory
+  private readonly detections=new Map<string,Promise<AgentInventoryState>>()
+  private readonly jobs=new Map<string,InstallationJob>()
+  private closed=false
+
+  constructor(private readonly store:Store,private readonly options:ProviderSetupOptions={}){
+    this.inventory=new AgentInventory(options.inspect)
+  }
+
+  get busy(){return this.jobs.size>0}
+
+  release(owner:object){
+    for(const job of this.jobs.values())if(job.owner===owner)job.controller.abort()
+  }
+
+  async close(){
+    this.closed=true
+    for(const job of this.jobs.values())job.controller.abort()
+    await Promise.allSettled([...this.detections.values(),...Array.from(this.jobs.values(),job=>job.pending)])
+  }
+
+  private detect(environment:AgentEnvironment):Promise<AgentInventoryState>{
+    if(this.closed)return Promise.reject(appError('serviceDisconnected'))
+    const pending=this.detections.get(environment.id)
+    if(pending)return pending
+    const installing=Array.from(this.jobs.values()).filter(job=>job.state.environmentId===environment.id)
+    if(installing.length)return Promise.all(installing.map(job=>job.pending)).then(()=>this.detect(environment))
+    const result=this.inventory.detect(environment).finally(()=>this.detections.delete(environment.id))
+    this.detections.set(environment.id,result)
+    return result
+  }
+
+  private status(environment:AgentEnvironment,operationId?:string){
+    const rows=this.store.sql.prepare(`SELECT payload FROM events WHERE sequence IN (
+      SELECT MAX(sequence) FROM events WHERE kind='providers.installation' AND json_extract(payload,'$.environmentId')=?
+      AND (? IS NULL OR operation_id=?) GROUP BY json_extract(payload,'$.provider')) ORDER BY sequence`)
+      .all(environment.id,operationId??null,operationId??null)
+    return rows.map(row=>{
+      const installation=JSON.parse(String(row.payload)) as AgentInstallation
+      if(installation.status==='installing'&&this.jobs.get(installation.environmentId+'/'+installation.provider)?.state.operationId!==installation.operationId)
+        return {...installation,status:'failed' as const,issue:appError('agentInstallInterrupted').issue}
+      return installation
+    })
+  }
+
+  async request(request:Command,owner:object){
+    const {payload,target}=request
+    if(Object.keys(target).some(key=>key!=='environmentId'&&key!=='workspaceId'))throw appError('invalidAccess')
+    const environment=providerEnvironment(this.store,target)
+    if(request.action==='providers.detect'||request.action==='providers.status'){
+      if(Object.keys(payload).length)throw appError('invalidAccess')
+      return request.action==='providers.detect'?{inventory:await this.detect(environment)}:
+        {inventory:this.inventory.read(environment.id)??null,installations:this.status(environment)}
+    }
+    const provider=payload.provider
+    if(!isProviderName(provider))throw appError('unknownProvider')
+    const key=environment.id+'/'+provider
+    const active=this.jobs.get(key)
+    if(request.action==='providers.cancelInstall'){
+      if(Object.keys(payload).some(key=>key!=='provider'&&key!=='operationId')||!active||active.state.operationId!==payload.operationId)throw appError('invalidAccess')
+      active.controller.abort()
+      return {cancelled:true}
+    }
+    if(request.action!=='providers.install'||Object.keys(payload).some(key=>key!=='provider'&&key!=='confirmed'))throw appError('invalidAccess')
+    if(payload.confirmed!==true)throw appError('agentInstallConfirmationRequired')
+    if(this.closed)throw appError('serviceDisconnected')
+    if(this.store.receipt(request))return {installation:this.status(environment,request.operationId)[0]}
+    if(active)return {installation:active.state}
+    const controller=new AbortController()
+    const state:AgentInstallation={operationId:request.operationId,environmentId:environment.id,provider,status:'installing'}
+    const record=(update:AgentInstallation)=>this.store.append(request,'providers.installation',{...update})
+    const accepted=this.store.once(request,()=>{record(state);return {installation:state}})
+    const detected=this.detections.get(environment.id)
+    const pending=Promise.resolve(detected).then(async()=>{
+      try{
+        controller.signal.throwIfAborted()
+        const result=await (this.options.install??installAgent)(provider,environment,true,controller.signal)
+        record({...state,status:'installed',...result})
+      }catch(error){
+        const issue=controller.signal.aborted?appError('agentInstallInterrupted').issue:
+          error instanceof ApplicationError && error.issue.code.startsWith('agentInstall')?{code:error.issue.code,args:[]}:
+          appError('agentInstallFailed').issue
+        record({...state,status:'failed',issue})
+      }finally{
+        this.jobs.delete(key)
+        if(!this.closed)void this.detect(environment).catch(()=>{})
+      }
+    })
+    this.jobs.set(key,{state,controller,owner,pending})
+    return accepted
+  }
+}

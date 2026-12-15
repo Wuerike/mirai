@@ -47,7 +47,7 @@ function compatible(env:ServiceEnvironment,confirm:DesktopPaths['confirmRestart'
 export function desktopEnvironments(paths:DesktopPaths):Environment[] {
   const {program,runtime,userData}=paths
   const id='local'
-  const options={environmentId:id,dataDir:join(userData,'service'),program,runtime}
+  const options={environmentId:id,dataDir:join(userData,'service'),program,runtime,desktop:true}
   const native:ServiceEnvironment={id,connect:async approvedPid=>{
     if (approvedPid!==undefined) await retireService(options,approvedPid,buildOf(program))
     const socket=await connectService(options)
