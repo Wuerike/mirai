@@ -1,11 +1,14 @@
 import './fixtures/portuguese'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import fs from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import test, { type TestContext } from 'node:test'
-import { command, type Data, type Target } from '@mirai/contracts'
+import { command, type Command, type Data, type Target } from '@mirai/contracts'
 import { languageOf } from '../../ui/src/files/languages'
+import { FileDraftEditor } from '../../ui/src/files/editorDrafts'
 import { parseGitPatch, projectPatch, toolDiff } from '../../ui/src/chat/diff'
 import { relativePath } from '../../ui/src/files/ImageView'
 import { expand, mentionName, mentionParts, shorten } from '../../ui/src/chat/mentions'
@@ -44,6 +47,125 @@ test('draft.list lista só os arquivos com rascunho diferente do disco', async t
   // Writing the saved text back is how "Não salvar" drops a draft.
   await f.call('draft.put', f.scope, { path: 'b.txt', content: 'b', revision: put.revision, base: put.base })
   assert.deepEqual((await f.call('draft.list', f.scope)).drafts, [{ worktreeId: '', path: 'a.txt' }])
+})
+
+type EditorFixture = Awaited<ReturnType<typeof fixture>>
+type EditorTransport = (request:Command,dispatch:()=>Promise<Data>)=>Promise<Data>
+
+function barrier() {
+  let resolve!:()=>void
+  const promise=new Promise<void>(finish=>{resolve=finish})
+  return {promise,resolve}
+}
+
+function editorFor(t:TestContext,f:EditorFixture,path:string,intercept:EditorTransport=(_request,dispatch)=>dispatch()) {
+  const original = Object.getOwnPropertyDescriptor(globalThis,'window')
+  Object.defineProperty(globalThis,'window',{configurable:true,value:{
+    mirai:{command:(request:Command)=>intercept(request,()=>f.call(request.action,request.target,request.payload))},
+  }})
+  t.after(()=>{
+    if (original) Object.defineProperty(globalThis,'window',original)
+    else Reflect.deleteProperty(globalThis,'window')
+  })
+  return new FileDraftEditor({kind:'file',target:f.scope,path})
+}
+
+test('PACK-045 Conflito mantém texto local e versão do disco',async t=>{
+  const f=await fixture(t), path='nota.txt', disk=join(f.root,path)
+  writeFileSync(disk,'versão original')
+  const editor=editorFor(t,f,path)
+  await editor.refresh()
+  const base=editor.snapshot().draft?.base
+  await editor.edit('edição local')
+  writeFileSync(disk,'gravação externa')
+  await editor.refresh()
+  const inspected=editor.snapshot().draft
+  assert.deepEqual([inspected?.content,inspected?.saved,inspected?.base,inspected?.dirty,inspected?.conflict],
+    ['edição local','gravação externa',base,true,true])
+  await editor.save()
+  assert.equal(readFileSync(disk,'utf8'),'gravação externa')
+  const persisted=await f.call('draft.read',f.scope,{path})
+  assert.deepEqual([persisted.content,persisted.saved,persisted.base,persisted.dirty,persisted.conflict],
+    ['edição local','gravação externa',base,true,true])
+  assert.equal(editor.snapshot().draft?.content,'edição local')
+  assert.equal(editor.snapshot().draft?.conflict,true)
+})
+
+test('PACK-046 Resposta antiga não reverte versão atual',async t=>{
+  const f=await fixture(t), path='nota.txt', disk=join(f.root,path)
+  writeFileSync(disk,'antiga')
+  const captured=barrier(), release=barrier()
+  let first=true
+  const editor=editorFor(t,f,path,async(request,send)=>{
+    const result=await send()
+    if(request.action==='draft.read' && first) {
+      first=false
+      assert.equal(result.saved,'antiga')
+      captured.resolve()
+      await release.promise
+    }
+    return result
+  })
+  const outdated=editor.refresh()
+  await captured.promise
+  writeFileSync(disk,'atual')
+  await editor.refresh()
+  assert.deepEqual([editor.snapshot().draft?.content,editor.snapshot().draft?.saved],['atual','atual'])
+  await editor.edit('edição após a leitura atual')
+  release.resolve()
+  await outdated
+  const inspected=editor.snapshot().draft
+  assert.deepEqual([inspected?.content,inspected?.saved,inspected?.dirty,inspected?.conflict],
+    ['edição após a leitura atual','atual',true,false])
+})
+
+test('PACK edição durante salvamento fica no rascunho seguinte',async t=>{
+  const f=await fixture(t), path='nota.txt', disk=join(f.root,path)
+  writeFileSync(disk,'original')
+  const started=barrier(),release=barrier()
+  const editor=editorFor(t,f,path,async(request,send)=>{
+    if(request.action==='draft.save') { started.resolve(); await release.promise }
+    return send()
+  })
+  await editor.refresh()
+  await editor.edit('primeira revisão')
+  const saving=editor.save()
+  await started.promise
+  const editing=editor.edit('segunda revisão durante o salvamento')
+  release.resolve()
+  await Promise.all([saving,editing])
+  assert.equal(readFileSync(disk,'utf8'),'primeira revisão')
+  const next=editor.snapshot().draft
+  assert.deepEqual([next?.content,next?.saved,next?.dirty,next?.conflict],
+    ['segunda revisão durante o salvamento','primeira revisão',true,false])
+  assert.equal((await f.call('draft.read',f.scope,{path})).content,next?.content)
+  await editor.save()
+  assert.equal(readFileSync(disk,'utf8'),'segunda revisão durante o salvamento')
+  assert.equal((await f.call('draft.read',f.scope,{path})).dirty,false)
+})
+
+test('PACK salvamento revalida o disco após preparar a gravação atômica',async t=>{
+  const f=await fixture(t),path='nota.txt',disk=join(f.root,path)
+  writeFileSync(disk,'original')
+  const editor=editorFor(t,f,path)
+  await editor.refresh()
+  await editor.edit('edição local')
+  const open=fs.open
+  const intercepted=t.mock.method(fs,'open',async (...args:Parameters<typeof open>)=>{
+    const handle=await open(...args)
+    if(typeof args[0]==='string' && basename(args[0]).startsWith('.mirai-write-')) {
+      const replacement=join(f.root,'externa.tmp')
+      writeFileSync(replacement,'gravação concorrente')
+      renameSync(replacement,disk)
+    }
+    return handle
+  })
+  syncBuiltinESMExports()
+  t.after(()=>{intercepted.mock.restore();syncBuiltinESMExports()})
+  await editor.save()
+  assert.equal(readFileSync(disk,'utf8'),'gravação concorrente')
+  assert.equal(editor.snapshot().draft?.conflict,true)
+  assert.equal((await f.call('draft.read',f.scope,{path})).content,'edição local')
 })
 
 test('files.read recusa arquivo grande demais para o editor', async t => {

@@ -61,7 +61,7 @@ export async function resolveInside(area: {project: boolean; base: string}, path
   return {full, parts, reserved}
 }
 
-async function accessFile(store: Store, {action, target, payload}: Command,sessionRoot?:string) {
+async function accessFile(store: Store, {action, target, payload}: Pick<Command,'action'|'target'|'payload'>,sessionRoot?:string) {
   const area = await areaOf(store, target, sessionRoot)
   const create = action === 'files.create' || action === 'files.replace'
   if (action === 'files.create' && typeof payload.path === 'string') {
@@ -104,6 +104,10 @@ async function accessFile(store: Store, {action, target, payload}: Command,sessi
     const file=await open(temp,'wx',existing ? existing.mode & 0o777 : 0o644)
     try {
       try {await file.writeFile(payload.content,'utf8')} finally {await file.close()}
+      if (typeof payload.expectedContent==='string') {
+        const latest=await accessFile(store,{action:'files.read',target,payload:{path}},sessionRoot)
+        if (latest.content!==payload.expectedContent) throw appError('theFileChangedOnDiskYourDraftWas')
+      }
       await rename(temp,full)
     } finally {await unlink(temp).catch(err=>{if(err.code!=='ENOENT') throw err})}
     return {path:full}

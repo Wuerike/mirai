@@ -1,12 +1,13 @@
-import { appError } from "@mirai/contracts"
+import { ApplicationError, appError } from "@mirai/contracts"
 import { flushTabs } from '../tabs/useTabStrips'
 import { useSyncExternalStore } from 'react'
 import { command,tabKey,type Target,type WorkspaceTab } from '@mirai/contracts'
 
 type FileTab = Extract<WorkspaceTab,{kind:'file'}>
-type Loaded = {path:string;revision:number;base:string;content:string;saved:string;dirty:boolean}
+type DraftVersion = {revision:number;base:string}
+type Loaded = DraftVersion & {path:string;content:string;saved:string;dirty:boolean;diskBase:string;conflict:boolean}
 const queues=new Map<string,Promise<unknown>>()
-const unsent=new Map<string,{file:FileTab;text:string;revision:number;base:string}>()
+const unsent=new Map<string,DraftVersion & {file:FileTab;text:string;stored:boolean}>()
 
 /** Which open files hold edits not yet written to disk, so the tab strip can mark them and ask before closing. */
 const unsaved=new Set<string>()
@@ -38,36 +39,138 @@ function enqueue<T>(file:FileTab,run:()=>Promise<T>) {
   return next
 }
 
+async function readEditor(file:FileTab):Promise<Loaded> {
+  const result=await window.mirai!.command(command('draft.read',file.target,{path:file.path})) as Loaded
+  const pending=unsent.get(tabKey(file))
+  if (!pending) return result
+  return {...result,content:pending.text,base:pending.base,revision:pending.revision,dirty:true,
+    conflict:result.diskBase!==pending.base && result.saved!==pending.text}
+}
+
 export function loadEditor(file:FileTab) {
   return enqueue(file,async()=>{
-    const result=await window.mirai!.command(command('draft.read',file.target,{path:file.path})) as Loaded
-    const pending=unsent.get(tabKey(file))
-    const loaded=pending ? {...result,content:pending.text,base:pending.base,revision:pending.revision,dirty:true} : result
+    const loaded=await readEditor(file)
     markDirty(file,loaded.dirty)
     return loaded
   })
 }
-export function writeDraft(file:FileTab,text:string,version:{revision:number;base:string},saved?:string) {
+export function writeDraft(file:FileTab,text:string,version:DraftVersion,saved?:string) {
   const key=tabKey(file)
-  const pending={file,text,revision:version.revision,base:version.base}
+  const pending={file,text,...version,stored:false}
   unsent.set(key,pending)
   if(saved!==undefined) markDirty(file,text!==saved)
   return enqueue(file,async()=>{
     pending.revision=version.revision
-    const result=await window.mirai!.command(command('draft.put',file.target,{path:file.path,content:text,...version}))
+    pending.base=version.base
+    const result=await window.mirai!.command(command('draft.put',file.target,{path:file.path,content:text,revision:version.revision,base:version.base}))
     version.revision=Number(result.revision)
     version.base=String(result.base)
-    if(unsent.get(key)===pending)unsent.delete(key)
+    pending.stored=true
+    if(unsent.get(key)===pending){
+      unsent.delete(key)
+      if(typeof result.dirty==='boolean')markDirty(file,result.dirty)
+    }
+    return result
   })
 }
-export function saveDraft(file:FileTab,version:{revision:number;base:string}) {
+export function saveDraft(file:FileTab,version:DraftVersion) {
+  const key=tabKey(file), pending=unsent.get(key)
   return enqueue(file,async()=>{
-    if(unsent.has(tabKey(file)))throw appError('theEditHasNotBeenSavedToThe')
+    if(pending && !pending.stored)throw appError('theEditHasNotBeenSavedToThe')
     const result=await window.mirai!.command(command('draft.save',file.target,{path:file.path,revision:version.revision}))
     version.revision=Number(result.revision)
     version.base=String(result.base)
-    markDirty(file,false)
+    if(!unsent.has(key))markDirty(file,false)
   })
+}
+
+type EditorState = {draft?:Loaded;error?:unknown;saving:boolean}
+
+/** The buffer of one visible editor. Reads can overlap while draft mutations are ordered. */
+export class FileDraftEditor {
+  private state:EditorState={saving:false}
+  private version:DraftVersion={revision:0,base:''}
+  private listeners=new Set<()=>void>()
+  private reading=0
+  private editing=0
+  private readAfterSave=false
+  constructor(readonly file:FileTab) {}
+
+  snapshot=()=>this.state
+  subscribe=(receive:()=>void)=>{
+    this.listeners.add(receive)
+    return ()=>{this.listeners.delete(receive)}
+  }
+
+  cancelReads() {
+    ++this.reading
+    this.readAfterSave=false
+  }
+
+  async refresh() {
+    if(this.state.saving){this.readAfterSave=true;return}
+    const read=++this.reading, edit=this.editing
+    try {
+      // A newly mounted tab first waits for edits queued by its previous view.
+      if(!this.state.draft) await queues.get(tabKey(this.file))?.catch(()=>{})
+      const disk=await readEditor(this.file)
+      if(read!==this.reading)return
+      const local=this.state.draft
+      let draft=disk
+      if(local && (local.dirty || edit!==this.editing || unsent.has(tabKey(this.file)))) {
+        draft={...disk,...this.version,content:local.content,dirty:local.dirty || local.content!==disk.saved,
+          conflict:disk.diskBase!==this.version.base && disk.saved!==local.content}
+      } else {
+        this.version.revision=disk.revision
+        this.version.base=disk.base
+      }
+      this.publish({draft,saving:false})
+    } catch(error) {
+      if(read===this.reading)this.publish({...this.state,error})
+    }
+  }
+
+  async edit(text:string) {
+    const local=this.state.draft
+    if(!local || local.content===text)return
+    const edit=++this.editing
+    this.publish({...this.state,error:undefined,draft:{...local,content:text,dirty:text!==local.saved,
+      conflict:text!==local.saved && local.diskBase!==this.version.base}})
+    try {
+      const result=await writeDraft(this.file,text,this.version)
+      const draft=this.state.draft
+      if(draft && edit===this.editing)this.publish({...this.state,draft:{...draft,...this.version,
+        dirty:typeof result.dirty==='boolean' ? result.dirty : draft.dirty}})
+    } catch(error) {
+      if(edit===this.editing)this.publish({...this.state,error})
+    }
+  }
+
+  async save() {
+    const local=this.state.draft
+    if(this.state.saving || !local?.dirty)return
+    ++this.reading
+    this.publish({...this.state,saving:true,error:undefined})
+    try {
+      await saveDraft(this.file,this.version)
+      const draft=this.state.draft ?? local
+      this.publish({saving:false,draft:{...draft,...this.version,diskBase:this.version.base,saved:local.content,
+        dirty:draft.content!==local.content,conflict:false}})
+    } catch(error) {
+      this.publish({...this.state,saving:false,error})
+      if(error instanceof ApplicationError && error.issue.code==='theFileChangedOnDiskYourDraftWas')this.readAfterSave=true
+    }
+    if(this.readAfterSave) {
+      this.readAfterSave=false
+      await this.refresh()
+    }
+  }
+
+  private publish(state:EditorState) {
+    this.state=state
+    if(state.draft)markDirty(this.file,state.draft.dirty)
+    for(const receive of this.listeners)receive()
+  }
 }
 /** Writes a closed or background file's draft to disk. */
 export async function saveFile(file:FileTab) {

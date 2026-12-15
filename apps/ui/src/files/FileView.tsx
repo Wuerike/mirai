@@ -1,11 +1,11 @@
 import { shortcut } from '../settings/keyboard'
 import { t } from '../settings/text'
-import { loadEditor, saveDraft, unsavedKey, useUnsaved, writeDraft } from './editorDrafts'
+import { FileDraftEditor, unsavedKey, useUnsaved } from './editorDrafts'
 import { QueryView } from './QueryView'
 import { ImageView } from './ImageView'
 import { HtmlPreview } from '../chat/RichBlocks'
-import { lazy, Suspense, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
-import { command, tabKey, type Target } from '@mirai/contracts'
+import { lazy, Suspense, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type Ref } from 'react'
+import { appError, command, tabKey, type Target } from '@mirai/contracts'
 import { errorText } from '../ui/useAction'
 import type { Cursor, EditorHandle } from './editorTypes'
 import { languageLabel } from './languages'
@@ -44,20 +44,19 @@ export async function createUntitledFile(target:Target):Promise<OpenFile> {
 }
 
 export function FileView({file,editorRef,saveRef}:{file:OpenFile;editorRef:Ref<EditorHandle>;saveRef?:Ref<()=>void>}) {
-  const [content,setContent] = useState<string>()
-  const [saved,setSaved] = useState('')
-  const [absolute,setAbsolute] = useState('')
+  const [draftEditor] = useState(()=>new FileDraftEditor(file))
+  const {draft,error:failure,saving:busy} = useSyncExternalStore(draftEditor.subscribe,draftEditor.snapshot)
+  const content=draft?.content
+  const absolute=draft?.path
+  const dirty=!!draft?.dirty
+  const error=failure ? errorText(failure) : draft?.conflict ? errorText(appError('theFileChangedOnDiskYourDraftWas')) : ''
   const [cursor,setCursor] = useState<Cursor>()
   const [imageInfo,setImageInfo] = useState('')
-  const version=useRef({revision:0,base:''})
-  const [error,setError] = useState('')
-  const [busy,setBusy] = useState(false)
   const views=viewsOf(file.path)
   const unsaved=useUnsaved()
   const [mode,setMode] = useState<ViewMode>(()=>rememberedView(tabKey(file),file.path))
   // Only the text views read the file; a Parquet file or a large CSV in a query never loads into memory.
   const needsText=mode!=='query' && mode!=='image'
-  const loaded=content!==undefined
   const hold=useRef<Promise<unknown>>(Promise.resolve())
   useEffect(()=>{
     const editorId=crypto.randomUUID()
@@ -69,47 +68,30 @@ export function FileView({file,editorRef,saveRef}:{file:OpenFile;editorRef:Ref<E
     return ()=>{window.removeEventListener('pagehide',release);release()}
   },[file])
   useEffect(()=>{
-    if(!needsText || loaded) return
+    if(!needsText) return
     let active = true
-    void hold.current.then(()=>loadEditor(file)).then(result => {
-      if (active) {
-        version.current={revision:result.revision,base:result.base}
-        setAbsolute(result.path);setContent(result.content);setSaved(result.saved)
-      }
-    }).catch(err=>{if(active) setError(errorText(err))})
-    return ()=>{active=false}
-  },[file,needsText,loaded])
+    void hold.current.then(()=>{if(active)void draftEditor.refresh()})
+    return ()=>{active=false;draftEditor.cancelReads()}
+  },[draftEditor,needsText])
   function show(next:ViewMode) {
     rememberView(tabKey(file),next);setMode(next)
   }
-  const dirty=content!==undefined && content!==saved
-  async function save() {
-    if(busy || !dirty || content===undefined) return
-    setBusy(true);setError('')
-    try {await saveDraft(file,version.current); setSaved(content)}
-    catch(err) {setError(errorText(err))} finally {setBusy(false)}
-  }
-  function edit(text:string) {
-    setContent(text);setError('')
-    void writeDraft(file,text,version.current,saved).catch(err=>setError(errorText(err)))
-  }
+  const edit=(text:string)=>void draftEditor.edit(text)
   const view=useRef<HTMLElement>(null)
   const cycle=useRef<(()=>void)|undefined>(undefined)
   cycle.current=views.length>1 ? ()=>show(views[(views.indexOf(mode)+1)%views.length]) : undefined
-  const saveLatest=useRef(save)
-  saveLatest.current=save
-  useImperativeHandle(saveRef,()=>()=>void saveLatest.current(),[])
+  useImperativeHandle(saveRef,()=>()=>void draftEditor.save(),[draftEditor])
   useEffect(()=>{
     // Ctrl+S from any view of the file: the code editor, the rendered Markdown or the query.
     const section=view.current
     function keys(event:KeyboardEvent) {
-      if((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase()==='s'){event.preventDefault();void saveLatest.current()}
+      if((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase()==='s'){event.preventDefault();void draftEditor.save()}
       // Ctrl+Shift+V moves to the next view, as VS Code's "open preview".
       if((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && event.key.toLowerCase()==='v' && cycle.current){event.preventDefault();cycle.current()}
     }
     section?.addEventListener('keydown',keys)
     return ()=>section?.removeEventListener('keydown',keys)
-  },[])
+  },[draftEditor])
   const parts=file.path.split('/')
   return <section className="file-view" ref={view}>
     <div className="file-bar">

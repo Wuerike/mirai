@@ -34,14 +34,18 @@ export async function fileDraft(store:Store, req:Command) {
     const saved=String(disk.content), hash=digest(saved)
     const row=store.sql.prepare('SELECT revision,base,content,operation FROM file_drafts WHERE workspace_id=? AND worktree_id=? AND path=?').get(...key)
     const revision=Number(row?.revision ?? 0)
-    if(req.action==='draft.read') return {revision,base:row?.content!=null ? row.base : hash,content:row?.content ?? saved,saved,dirty:row?.content!=null,path:disk.path}
-    if(row?.operation===req.operationId) return {revision,base:row.base}
+    if(req.action==='draft.read') {
+      const dirty=row?.content!=null
+      return {revision,base:dirty ? row.base : hash,content:row?.content ?? saved,saved,dirty,path:disk.path,
+        diskBase:hash,conflict:dirty && row.base!==hash && row.content!==saved}
+    }
+    if(row?.operation===req.operationId) return {revision,base:row.base,dirty:row.content!=null}
     if(req.payload.revision!==revision) throw appError('theDraftRevisionChanged')
     let base:string, content:string|null
     if(req.action==='draft.save') {
       if(typeof row?.content!=='string') throw appError('noDraftToSave')
       if(hash!==row.base && saved!==row.content) throw appError('theFileChangedOnDiskYourDraftWas')
-      if(saved!==row.content) await activityFiles(store,{...req,action:'files.replace',payload:{path,content:row.content}})
+      if(saved!==row.content) await activityFiles(store,{...req,action:'files.replace',payload:{path,content:row.content,expectedContent:saved}})
       base=digest(row.content);content=null
     } else {
       if(typeof req.payload.content!=='string' || typeof req.payload.base!=='string') throw appError('invalidDraft')
@@ -50,7 +54,7 @@ export async function fileDraft(store:Store, req:Command) {
     }
     store.sql.prepare(`INSERT INTO file_drafts VALUES(?,?,?,?,?,?,?) ON CONFLICT(workspace_id,worktree_id,path) DO UPDATE SET
       revision=excluded.revision,base=excluded.base,content=excluded.content,operation=excluded.operation`).run(...key,revision+1,base,content,req.operationId)
-    return {revision:revision+1,base}
+    return {revision:revision+1,base,dirty:content!==null}
   })
   queue.set(id,job)
   try{return await job}finally{if(queue.get(id)===job)queue.delete(id)}
