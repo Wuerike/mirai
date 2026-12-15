@@ -53,7 +53,7 @@ async function start() {
   ipcMain.handle('mirai:command', async (_event, request) => {
     if (request.action==='usage.read' && existsSync(join(dir,'usage-error-'+request.payload.provider)))
       return {ok:false,error:'Conexão de uso interrompida no ensaio'}
-    const fileRequest=fileRequests && ['files.watch','files.list','draft.read','files.reveal'].includes(request.action)
+    const fileRequest=fileRequests && ['files.watch','files.list','draft.read','files.reveal','git.status','github.pr'].includes(request.action)
       ? {action:request.action,target:request.target,payload:request.payload}
       : undefined
     if(fileRequest){

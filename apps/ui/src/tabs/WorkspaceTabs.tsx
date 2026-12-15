@@ -1,5 +1,8 @@
+import { createPortal } from 'react-dom'
+import type { TabPreview } from './useTabDrag'
+import { eventKey, shortcut } from '../settings/keyboard'
 import { t } from '../settings/text'
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { tabKey,type TabAnchor,type TabGroup,type WorkspaceTab } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import { sessionKey,type Session } from '../navigation'
@@ -20,9 +23,9 @@ export function tabTitle(tab:WorkspaceTab,sessions:Session[]) {
 
 type Props = {group:TabGroup;tabs:WorkspaceTab[];column:number;label:string;focused:boolean;focus:()=>void;
   sessions:Session[];open:(tab:WorkspaceTab)=>void;close:(key:string)=>void;children:ReactNode
-  drag:(event:PointerEvent<HTMLButtonElement>,key:string)=>void;dragged?:string;drop?:TabAnchor}
+  drag:(event:PointerEvent<HTMLButtonElement>,key:string)=>void;preview?:TabPreview;drop?:TabAnchor}
 
-export function WorkspaceTabs({group,tabs,column,label,focused,focus,sessions,open,close:remove,children,drag,dragged,drop}:Props) {
+export function WorkspaceTabs({group,tabs,column,label,focused,focus,sessions,open,close:remove,children,drag,preview,drop}:Props) {
   const list=useRef<HTMLDivElement>(null)
   // Scroll only this strip. Revealing the tab must preserve focus and the workspace scroll position.
   // biome-ignore lint/correctness/useExhaustiveDependencies: selection and membership change the DOM nodes to observe.
@@ -48,16 +51,18 @@ export function WorkspaceTabs({group,tabs,column,label,focused,focus,sessions,op
   const selectedClose=useRef<(()=>void)|undefined>(undefined)
   const selected=group.selected
   selectedClose.current=focused && selected ? ()=>close(selected) : undefined
-  useEffect(()=>{
-    // Ctrl+W closes the selected tab, as in VS Code. A terminal keeps the key: there it erases the word before the cursor.
+  useLayoutEffect(()=>{
+    // Capture the configured close shortcut before xterm sends it to the shell.
     function keys(event:KeyboardEvent) {
-      if(!selectedClose.current || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase()!=='w') return
-      if((event.target as HTMLElement | null)?.closest?.('.xterm')) return
+      if(!selectedClose.current || !(event.target instanceof Element) || event.target.closest('[data-key-capture]'))return
+      const combo=eventKey(event)
+      if(!combo || combo!==shortcut('app.close','Mod+W'))return
       event.preventDefault()
-      if(!document.querySelector('dialog[open]')) selectedClose.current?.()
+      event.stopImmediatePropagation()
+      if(!document.querySelector('dialog[open]')) selectedClose.current()
     }
-    window.addEventListener('keydown',keys)
-    return ()=>window.removeEventListener('keydown',keys)
+    window.addEventListener('keydown',keys,true)
+    return ()=>window.removeEventListener('keydown',keys,true)
   },[])
   const dirty=(tab:WorkspaceTab)=>tab.kind==='file' && unsaved.has(unsavedKey(tab))
   function close(id:string) {
@@ -71,7 +76,7 @@ export function WorkspaceTabs({group,tabs,column,label,focused,focus,sessions,op
     {tabs.map((tab,i)=>{
       const id=tabKey(tab),title=tabTitle(tab,sessions)
       return <div key={id} className="workspace-tab" data-tab-key={id} data-selected={id===group.selected} data-dirty={dirty(tab) || undefined}
-        data-dragging={dragged===id || undefined}
+        data-dragging={preview?.key===id || undefined}
         onAuxClick={event=>{if(event.button===1){event.preventDefault();close(id)}}}>
         <button id={tabButtonId(id)} role="tab" type="button" aria-controls={tabPanelId(id)} aria-selected={id===group.selected} tabIndex={id===group.selected?0:-1}
           onPointerDown={event=>drag(event,id)} onClick={()=>open(tab)} onKeyDown={event=>{
@@ -83,6 +88,11 @@ export function WorkspaceTabs({group,tabs,column,label,focused,focus,sessions,op
           }} title={tab.kind==='file'?tab.path+(dirty(tab)?t('unsavedTabSuffix'):''):tab.kind==='subagent'?t('subagentTabPrefix')+title:title}><Icon name={tabIcons[tab.kind]}/><span>{title}</span></button>
         <button type="button" className="icon-button tab-close" aria-label={(dirty(tab) ? t('closeUnsavedTabPrefix') : t('closeTabPrefix'))+title} title={t('closeTab')}
           onClick={()=>close(id)}><Icon name="close"/><span className="tab-dirty" aria-hidden="true"/></button>
+        {preview?.key===id && createPortal(<div aria-hidden="true" className="tab-drag-preview"
+          style={{width:preview.width,height:preview.height,transform:`translate3d(${preview.x}px,${preview.y}px,0)`}}>
+          <Icon name={tabIcons[tab.kind]}/><span>{title}</span>
+          {dirty(tab) && <span className="tab-dirty"/>}
+        </div>,document.body)}
         {drop?.key===id && <span className="tab-drop-marker" data-edge={drop.edge} aria-hidden="true"/>}
       </div>})}
     </div>{children}

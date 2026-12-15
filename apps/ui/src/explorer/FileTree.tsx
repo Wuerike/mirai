@@ -11,7 +11,7 @@ import { errorText } from '../ui/useAction'
 import { clipboard, systemFiles, useClip } from './clipboard'
 import { createdFile, createdFolder, duplicated, moved as movedOp, pasted, renamed } from './operations'
 import { gitClass, gitLetterNames, pathsType, menuItems, menuKeys, menuLabels, pasteSource, UndoStack, decorations, type MenuItem } from './rules'
-import { ancestors, baseName, clipboardPaths, fileKind, joinPath, parentPath, projectRows, searchFiles, selectRows, treeKey, typeahead, withDeletedPaths, type Cache, type Input, type Row } from './tree'
+import { ancestors, baseName, clipboardPaths, fileKind, kindIcons, joinPath, parentPath, projectRows, searchFiles, selectRows, treeKey, typeahead, withDeletedPaths, type Cache, type Input, type Row } from './tree'
 import { visibleFiles } from './visibleFiles'
 
 /** What the panel asks of each root: its toolbar actions, and the focus when the arrows cross from one root to the next. */
@@ -40,7 +40,6 @@ const indent = 14
 const headHeight = 32
 /** One stack per window: undo works across roots, each operation carrying its own target. */
 const history = new UndoStack()
-const kindIcons = { code: 'fileCode', text: 'fileText', data: 'fileData', image: 'fileImage', file: 'file' } as const
 
 /**
  * One root of the explorer's tree (the activity's own folder or a project's checkout): its heading and its rows,

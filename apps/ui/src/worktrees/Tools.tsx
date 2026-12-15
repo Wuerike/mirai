@@ -19,7 +19,7 @@ function hasBoth(versions?:FileDiffVersions): versions is {kind:'text';original:
 }
 interface Section { label:string; blocks:PatchBlock[]; versions?:FileDiffVersions; previousPath?:string }
 
-function DiffView({target,file,staged}:{target:Target;file?:string;staged?:boolean}) {
+function DiffView({target,file,staged,name}:CheckoutTool) {
   const mode=useDiffMode()
   const {wrap,onKeyDownCapture}=useWordWrap()
   const [revision,refresh] = useState(0)
@@ -43,28 +43,40 @@ function DiffView({target,file,staged}:{target:Target;file?:string;staged?:boole
     }).catch(err=>{if(active) {setSections(undefined);setError(errorText(err))}})
     return ()=>{active=false}
   },[target,revision,file,staged])
+  const title=file===undefined ? name : sections?.[0]?.label ?? file+' · '+changeLabel(!!staged)
   // biome-ignore lint/a11y/noStaticElementInteractions: descendants include keyboard-focusable diff panes and mode buttons.
-  return <div className="diff-view" data-wrap={wrap} onKeyDownCapture={onKeyDownCapture}>
-    <div className="actions"><ModePicker mode={mode}/><button type="button" onClick={()=>refresh(n=>n+1)}><Icon name="refresh"/>{t('refreshDiff')}</button></div>
+  return <div className={file===undefined?'diff-view':'diff-view diff-section'} data-wrap={wrap} onKeyDownCapture={onKeyDownCapture}>
+    <header className="file-bar diff-bar">
+      <h2 title={title}><span>{title}</span></h2>
+      <ModePicker mode={mode} compact/>
+      <button className="icon-button" type="button" title={t('refreshDiff')} aria-label={t('refreshDiff')}
+        onClick={()=>refresh(n=>n+1)}><Icon name="refresh"/></button>
+    </header>
     {error && <p role="alert">{error}</p>}
     {!sections && !error && <p role="status">{t('loadingDiff')}</p>}
     {sections?.length === 0 && <p>{file===undefined ? t('checkoutHasNoChanges') : t('fileSideHasNoChanges')}</p>}
-    {sections?.map(({label,versions,blocks,previousPath})=>{
-      const complete=file!==undefined && hasBoth(versions)
-      return <section className={complete?'diff-section complete':'diff-section'} key={label}><h2>{label}</h2>
-        {complete ? <Suspense fallback={<p role="status">{t('loadingEditor')}</p>}><FileDiff path={file} previousPath={previousPath}
-          original={versions.original} modified={versions.modified} mode={mode} wrap={wrap}/></Suspense> :
-          versions?.kind==='binary' ? <p>{t('binaryFileDiffUnavailable')}</p> :
-          <>{versions?.kind==='text' && <p>{versions.original===null ? t('addedFile') : t('deletedFile')}</p>}
-            {versions?.kind==='unavailable' && <p>{t('gitPatchFallback')}</p>}
-            <PatchView blocks={blocks} mode={mode} wrap={wrap}/></>}
-      </section>
-    })}
+    {sections && sections.length>0 && <div className="diff-body">
+      {sections.map(({label,versions,blocks,previousPath})=>{
+        if(file===undefined) return <section className="diff-section" key={label}>
+          <h2>{label}</h2>
+          <PatchView blocks={blocks} mode={mode} wrap={wrap} checkout="project"/>
+        </section>
+        if(hasBoth(versions)) return <Suspense key={label} fallback={<p role="status">{t('loadingEditor')}</p>}>
+          <FileDiff path={file} previousPath={previousPath} original={versions.original} modified={versions.modified} mode={mode} wrap={wrap}/>
+        </Suspense>
+        if(versions?.kind==='binary') return <p key={label}>{t('binaryFileDiffUnavailable')}</p>
+        return <section className="diff-patch" key={label}>
+          {versions?.kind==='text' && <p>{versions.original===null ? t('addedFile') : t('deletedFile')}</p>}
+          {versions?.kind==='unavailable' && <p>{t('gitPatchFallback')}</p>}
+          <PatchView blocks={blocks} mode={mode} wrap={wrap} checkout="file"/>
+        </section>
+      })}
+    </div>}
   </div>
 }
 export function Tools({item,focused,onChat}:{item:CheckoutTool;focused?:boolean;onChat?:(target:Target)=>void}) {
   return <section className="tool-view">
-    {item.kind==='diff' ? <DiffView target={item.target} file={item.file} staged={item.staged}/> :
+    {item.kind==='diff' ? <DiffView {...item}/> :
       <Suspense fallback={<p className="tool-loading" role="status">{t('openingTerminal')}</p>}><TerminalView target={item.target} terminalId={item.terminalId} focused={focused} onChat={onChat}/></Suspense>}
   </section>
 }

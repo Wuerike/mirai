@@ -24,15 +24,45 @@ export const checkoutTarget = (activity: Activity, project: WorkspaceProject): T
   ({ ...activity.target, projectId: project.projectId, worktreeId: project.worktreeId })
 const sameFolder = (a: Target, b: Target) => (['environmentId', 'workspaceId', 'projectId', 'worktreeId'] as const).every(k => a[k] === b[k])
 
+// Refresh immediately on reopening, then wait for each request before scheduling the next.
+function useProjectPolling(key: string, observing: boolean, read: () => Promise<void>, delay: number) {
+  const lastRead = useRef<{key: string; time: number}>(undefined)
+  useEffect(() => {
+    if (!observing || !key) { lastRead.current = undefined; return }
+    let live = true, running = false, timer: ReturnType<typeof setTimeout>
+    const loop = async () => {
+      clearTimeout(timer)
+      if (document.hidden || running) return
+      running = true
+      await read()
+      running = false
+      if (live && !document.hidden) {
+        lastRead.current = { key, time: Date.now() }
+        timer = setTimeout(loop, delay)
+      }
+    }
+    document.addEventListener('visibilitychange', loop)
+    const last = lastRead.current
+    if (last?.key === key) timer = setTimeout(loop, Math.max(0, last.time + delay - Date.now()))
+    else void loop()
+    return () => {
+      live = false
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', loop)
+    }
+  }, [key, observing, read, delay])
+}
+
 /** The git status of each ready project, read again every 2 s while it is on screen and every 10 s otherwise. */
-function useStatuses(activity: Activity, projects: WorkspaceProject[], fast: boolean) {
+function useStatuses(activity: Activity, projects: WorkspaceProject[], observing: boolean, fast: boolean) {
   const [statuses, setStatuses] = useState<Record<string, StatusEntry>>({})
   const ready = useMemo(() => projects.filter(p => p.state === 'Pronta'), [projects])
   const key = ready.map(p => p.worktreeId).join()
-  const latest = useRef({ ready, activity })
-  latest.current = { ready, activity }
+  const latest = useRef({ ready, activity, observing })
+  latest.current = { ready, activity, observing }
   const read = useCallback(async (only?: string) => {
     for (const project of latest.current.ready) {
+      if (!latest.current.observing || document.hidden) break
       if (only && project.projectId !== only) continue
       try {
         const status = await window.mirai!.command(command('git.status', checkoutTarget(latest.current.activity, project))) as unknown as Status
@@ -40,19 +70,13 @@ function useStatuses(activity: Activity, projects: WorkspaceProject[], fast: boo
       } catch (err) { setStatuses(s => ({ ...s, [project.projectId]: { error: errorText(err) } })) }
     }
   }, [])
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the ready projects are read through a ref; their key restarts the loop.
-  useEffect(() => {
-    let live = true, timer: ReturnType<typeof setTimeout>
-    const loop = async () => { await read(); if (live) timer = setTimeout(() => void loop(), fast ? 2000 : 10_000) }
-    void loop()
-    return () => { live = false; clearTimeout(timer) }
-  }, [key, fast, read])
+  useProjectPolling(key, observing, read, fast ? 2000 : 10_000)
   const set = useCallback((projectId: string, status: Status) => setStatuses(s => ({ ...s, [projectId]: { status } })), [])
   return { statuses, set, read }
 }
 
 /** The pull request of each ready project's branch, read again every 30 s while a check runs and every 2 min otherwise. */
-function usePulls(activity: Activity, projects: WorkspaceProject[]) {
+function usePulls(activity: Activity, projects: WorkspaceProject[], observing: boolean) {
   const [pulls, setPulls] = useState<Record<string, PullInfo>>({})
   const ready = useMemo(() => projects.filter(p => p.state === 'Pronta'), [projects])
   const key = ready.map(p => p.worktreeId).join()
@@ -69,13 +93,7 @@ function usePulls(activity: Activity, projects: WorkspaceProject[]) {
   }, [])
   const all = Object.values(pulls).flatMap(p => p.checks ?? [])
   const delay = checksRefresh(all) ?? 120_000
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the ready projects are read through a ref; their key restarts the loop.
-  useEffect(() => {
-    let live = true
-    void read()
-    const timer = setInterval(() => { if (live) void read() }, delay)
-    return () => { live = false; clearInterval(timer) }
-  }, [key, delay, read])
+  useProjectPolling(key, observing, read, delay)
   return { pulls, read }
 }
 
@@ -83,8 +101,9 @@ function usePulls(activity: Activity, projects: WorkspaceProject[]) {
  * The activity's right panel. Arquivos is one tree whose roots are the activity's own folder (Rascunhos) and each project's checkout;
  * Alterações and Verificações list the same projects, one group each. Nothing here depends on a project chosen elsewhere.
  */
-export function RightSidebar({ activity, revision, host, activeFile, observing, close, onManage }: {
+export function RightSidebar({ activity, revision, host, activeFile, activeDiff, observing, close, onManage }: {
   activity: Activity; revision: number; host: TreeHost; activeFile?: { target: Target; path: string }; observing:boolean
+  activeDiff?: { target: Target; file?: string; staged?: boolean }
   close: () => void; onManage: () => void
 }) {
   const { projects, error: projectsError } = useWorkspaceProjects(activity.target, revision)
@@ -94,8 +113,8 @@ export function RightSidebar({ activity, revision, host, activeFile, observing, 
   const isOpen = (key: string) => !view.collapsed.includes(key)
   const openRoot = useCallback((key: string, open?: boolean) => save(v => toggleCollapsed(v, key, open)), [save])
 
-  const { statuses, set: setStatus, read: readStatus } = useStatuses(activity, projects ?? [], view.tab !== 'checks')
-  const { pulls, read: readPulls } = usePulls(activity, projects ?? [])
+  const { statuses, set: setStatus, read: readStatus } = useStatuses(activity, projects ?? [], observing, view.tab !== 'checks')
+  const { pulls, read: readPulls } = usePulls(activity, projects ?? [], observing)
   const ready = (projects ?? []).filter(p => p.state === 'Pronta')
   const changed = ready.reduce((sum, p) => sum + (statuses[p.projectId]?.status ? changedCount(statuses[p.projectId].status!) : 0), 0)
   const dot = checksDot(ready.flatMap(p => pulls[p.projectId]?.checks ?? []))
@@ -197,7 +216,7 @@ export function RightSidebar({ activity, revision, host, activeFile, observing, 
           {tab.id === 'changes' && badgeText(changed) && <span className="explorer-badge">{badgeText(changed)}</span>}
         </button>)}
       </div>
-      <button type="button" aria-label={t('collapseExplorer')} title={t('collapseExplorer')} className="icon-button" onClick={close}><Icon name="close"/></button>
+      <button type="button" aria-label={t('collapseExplorer')} title={t('collapseExplorer')+' ('+shortcut('app.toggleExplorer','Mod+Alt+B')+')'} className="icon-button" onClick={close}><Icon name="close"/></button>
     </header>
 
     <div className="explorer-toolbar">
@@ -238,6 +257,7 @@ export function RightSidebar({ activity, revision, host, activeFile, observing, 
             open={isOpen(`${view.tab}:${p.projectId}`)} toggle={() => openRoot(`${view.tab}:${p.projectId}`)}>
             {view.tab === 'changes'
               ? <Changes target={checkoutTarget(activity, p)} project={p} entry={statuses[p.projectId]} archived={!!activity.archived} open={host.open}
+                active={activeDiff && sameFolder(activeDiff.target, checkoutTarget(activity,p)) ? activeDiff : undefined}
                 onStatus={status => setStatus(p.projectId, status)}/>
               : <Checks info={pulls[p.projectId]} refresh={() => void readPulls(p.projectId)}/>}
           </Group>))}
@@ -259,7 +279,7 @@ function Group({ id, title, branch, meta, open, toggle, children }: {
       <h3 className="tree-head-title">
         <button id={`group-${id}`} type="button" className="tree-head-toggle" aria-expanded={open} onClick={toggle}>
           <span className="tree-twisty"><Icon name="chevronRight"/></span><Icon name="project"/>
-          <span className="tree-head-name">{title}</span><code className="tree-head-detail">{branch}</code>
+          <span className="tree-head-name">{title}</span><code className="tree-head-detail" title={branch}>{branch}</code>
         </button>
       </h3>
       {meta}

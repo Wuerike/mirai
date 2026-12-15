@@ -8,13 +8,14 @@ import { ConfirmDialog } from '../ui/Dialog'
 import { useAction } from '../ui/useAction'
 import type { WorkspaceProject } from '../worktrees/ProjectRow'
 import { gitClass, gitLetterNames } from './rules'
-import { baseName, parentPath } from './tree'
+import { baseName, fileKind, kindIcons, parentPath } from './tree'
 import type { StatusEntry } from './RightSidebar'
 
 const changePaths = (change: Change) => change.from ? [change.path,change.from] : [change.path]
 
 /** One project's changes: branch and sync, the commit box, and the staged, changed and conflicting files. */
-export function Changes({ target, project, entry, archived, open, onStatus }: {
+export function Changes({ target, project, entry, archived, open, active, onStatus }: {
+  active?: { file?: string; staged?: boolean }
   target: Target; project: WorkspaceProject; entry?: StatusEntry; archived: boolean; open: (tab: WorkspaceTab) => void; onStatus: (status: Status) => void
 }) {
   const { busy, error, run } = useAction()
@@ -32,40 +33,58 @@ export function Changes({ target, project, entry, archived, open, onStatus }: {
     return next
   }
   const showDiff = (change: Change, staged: boolean) => open({ kind: 'diff', target, name: project.name, path: project.path ?? '', file: change.path, staged })
+  // A staged file may have been renamed, removed or recreated in the working tree.
+  const workingTree = new Map(status.changes.map(change => [change.from ?? change.path, change]))
+  const fileAction = (change: Change) => {
+    const file = workingTree.get(change.path) ?? change
+    return file.letter === 'D' ? undefined : () => open({ kind: 'file', target, path: file.path })
+  }
   async function commit(all = false) {
     if (await git('git.commit', { message, all })) setMessage('')
   }
   const empty = !status.staged.length && !status.changes.length && !status.conflicts.length
   const writable = !archived
+  const remote = status.upstream || (status.branch ? t('noRemoteBranch') : t('detachedHead'))
   return <div className="changes">
-    <button type="button" className="ghost-button" aria-label={t('openNamedProjectDiff', project.name)}
-      onClick={()=>open({kind:'diff',target,name:project.name,path:project.path??''})}><Icon name="branch"/>{t('projectDiff')}</button>
-    <p className="changes-sync">{status.upstream ? <>{status.upstream} <span title={t('branchCommitCounts', status.ahead, status.behind)}>↑{status.ahead} ↓{status.behind}</span></> : status.branch ? t('noRemoteBranch') : t('detachedHead')}</p>
-    {writable && <div className="actions changes-sync-actions">
-      <button type="button" disabled={busy || !status.upstream} title={status.upstream ? t('pullFromBranchWithoutMerge', status.upstream) : t('theBranchHasNoRemoteBranch')}
-        onClick={() => void git('git.pull')}><Icon name="pull"/>Pull</button>
-      <button type="button" disabled={busy || !status.branch} title={status.upstream ? t('pushToBranch', status.upstream) : t('publishTheBranchToOrigin')}
-        onClick={() => void git('git.push')}><Icon name="send"/>Push</button>
-    </div>}
+    <div className="changes-sync">
+      <Icon name="branch"/>
+      <span className="changes-upstream" title={remote}>{remote}</span>
+      {status.upstream && <span className="changes-counts" title={t('branchCommitCounts', status.ahead, status.behind)}>
+        ↓{status.behind} ↑{status.ahead}
+      </span>}
+      <div className="changes-sync-actions">
+        {writable && <>
+          <button type="button" className="icon-button" aria-label="Pull" disabled={busy || !status.upstream}
+            title={status.upstream ? t('pullFromBranchWithoutMerge', status.upstream) : t('theBranchHasNoRemoteBranch')}
+            onClick={() => void git('git.pull')}><Icon name="pull"/></button>
+          <button type="button" className="icon-button" aria-label="Push" disabled={busy || !status.branch}
+            title={status.upstream ? t('pushToBranch', status.upstream) : t('publishTheBranchToOrigin')}
+            onClick={() => void git('git.push')}><Icon name="send"/></button>
+        </>}
+        <button type="button" className="icon-button" aria-label={t('openNamedProjectDiff', project.name)} title={t('projectDiff')}
+          aria-current={active && !active.file ? 'page' : undefined}
+          onClick={()=>open({kind:'diff',target,name:project.name,path:project.path??''})}><Icon name="compare"/></button>
+      </div>
+    </div>
     {writable && !empty && <form className="changes-commit" onSubmit={event => {
       event.preventDefault()
       if (!message.trim()) return
       if (!status.staged.length) setConfirm({ kind: 'stageAll' }); else void commit()
     }}>
       <label className="sr-only" htmlFor={`commit-${project.worktreeId}`}>{t('commitMessage')}</label>
-      <textarea id={`commit-${project.worktreeId}`} rows={2} placeholder={t('commitMessagePlaceholder')} value={message} onChange={e => setMessage(e.target.value)}
+      <textarea id={`commit-${project.worktreeId}`} rows={1} placeholder={t('commitMessagePlaceholder')} value={message} onChange={e => setMessage(e.target.value)}
         onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }}/>
       <button type="submit" className="primary" disabled={busy || !message.trim()} title={"Commit ("+shortcut("commit.submit","Mod+Enter")+")"}><Icon name="check"/>Commit</button>
     </form>}
     {error && <p className="explorer-error" role="alert">{error}</p>}
     {empty && <div className="explorer-empty"><p><strong>{t('noChanges')}</strong></p>
       <p>{status.upstream ? (status.ahead ? t('commitsToPush', status.ahead, status.ahead > 1 ? 's' : '', status.upstream) : t('nothingAheadOfBranch', status.upstream)) : t('nothingToPush')}</p></div>}
-    <ChangeGroup title={t('conflicts')} changes={status.conflicts} onOpen={c => showDiff(c, false)}
+    <ChangeGroup title={t('conflicts')} changes={status.conflicts} activePath={active?.staged ? undefined : active?.file} fileAction={fileAction} onDiff={c => showDiff(c, false)}
       each={writable ? [{label:'Stage',icon:'add',run:c=>void git('git.stage',{paths:changePaths(c)})}] : []} busy={busy}/>
-    <ChangeGroup title={changeLabel(true)} changes={status.staged} onOpen={c => showDiff(c, true)}
+    <ChangeGroup title={changeLabel(true)} changes={status.staged} activePath={active?.staged ? active.file : undefined} fileAction={fileAction} onDiff={c => showDiff(c, true)}
       all={writable ? { label: t('unstageAll'), icon: 'minus', run: () => void git('git.unstage',{paths:status.staged.flatMap(changePaths)}) } : undefined}
       each={writable ? [{ label: 'Unstage', icon: 'minus', run: c => void git('git.unstage', { paths: changePaths(c) }) }] : []} busy={busy}/>
-    <ChangeGroup title={changeLabel(false)} changes={status.changes} onOpen={c => showDiff(c, false)}
+    <ChangeGroup title={changeLabel(false)} changes={status.changes} activePath={active?.staged ? undefined : active?.file} fileAction={fileAction} onDiff={c => showDiff(c, false)}
       all={writable ? { label: t('stageAll'), icon: 'add', run: () => void git('git.stage',{paths:status.changes.flatMap(changePaths)}) } : undefined}
       each={writable ? [{ label: t('discard'), icon: 'rewind', run: c => setConfirm({ kind: 'discard', paths: changePaths(c) }) },
         { label: 'Stage', icon: 'add', run: c => void git('git.stage', { paths: changePaths(c) }) }] : []} busy={busy}/>
@@ -79,8 +98,9 @@ export function Changes({ target, project, entry, archived, open, onStatus }: {
 }
 
 type Action = { label: string; icon: 'add' | 'minus' | 'rewind'; run: (change: Change) => void }
-function ChangeGroup({ title, changes, onOpen, all, each = [], busy }: {
-  title: string; changes: Change[]; onOpen: (change: Change) => void; all?: { label: string; icon: 'add' | 'minus'; run: () => void }; each?: Action[]; busy?: boolean
+function ChangeGroup({ title, activePath, changes, fileAction, onDiff, all, each = [], busy }: {
+  title: string; activePath?: string; changes: Change[]; fileAction: (change: Change) => (() => void) | undefined
+  onDiff: (change: Change) => void; all?: { label: string; icon: 'add' | 'minus'; run: () => void }; each?: Action[]; busy?: boolean
 }) {
   const [open, setOpen] = useState(true)
   if (!changes.length) return null
@@ -89,13 +109,24 @@ function ChangeGroup({ title, changes, onOpen, all, each = [], busy }: {
       <button type="button" className="change-group-toggle" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="chevronRight"/>{title}<span className="explorer-count">{changes.length}</span></button>
       {all && <button type="button" className="icon-button" aria-label={all.label} title={all.label} disabled={busy} onClick={all.run}><Icon name={all.icon}/></button>}
     </header>
-    {open && <ul>{changes.map(change => <li key={change.path} className={`change-row${gitClass(change.letter)}`}>
-      <button type="button" className="change-file" title={change.from ? `${change.from} → ${change.path}` : change.path} onClick={() => onOpen(change)}>
-        <Icon name="file"/><span className="tree-name">{baseName(change.path)}</span><span className="tree-dir">{change.from ? `${change.from} → ${change.path}` : parentPath(change.path)}</span>
-      </button>
-      <span className="change-actions">{each.map(a => <button key={a.label} type="button" className="icon-button" aria-label={`${a.label} ${change.path}`} title={a.label}
-        disabled={busy} onClick={() => a.run(change)}><Icon name={a.icon}/></button>)}</span>
-      <span className="change-letter" title={gitLetterNames[change.letter]}>{change.letter}</span>
-    </li>)}</ul>}
+    {open && <ul>{changes.map(change => {
+      const openFile = fileAction(change)
+      const name=baseName(change.path), kind=fileKind(name)
+      const rename=change.from ? change.from+' → '+change.path : undefined
+      return <li key={change.path} className={'change-row'+gitClass(change.letter)}>
+        <button type="button" className={'change-file kind-'+kind} aria-current={activePath===change.path ? 'page' : undefined}
+          title={rename ?? change.path} onClick={() => onDiff(change)}>
+          <Icon name={kindIcons[kind]}/><span className="tree-name">{name}</span>
+          <span className="tree-dir">{rename ?? parentPath(change.path)}</span>
+        </button>
+        <span className="change-actions">
+          <button type="button" className="icon-button" aria-label={t('openFileAction')+' '+change.path}
+            title={openFile ? t('openFileAction') : t('deletedFile')} disabled={!openFile} onClick={openFile}><Icon name="openFile"/></button>
+          {each.map(a => <button key={a.label} type="button" className="icon-button" aria-label={a.label+' '+change.path} title={a.label}
+            disabled={busy} onClick={() => a.run(change)}><Icon name={a.icon}/></button>)}
+        </span>
+        <span className="change-letter" title={gitLetterNames[change.letter]}>{change.letter}</span>
+      </li>
+    })}</ul>}
   </section>
 }

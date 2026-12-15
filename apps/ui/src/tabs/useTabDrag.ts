@@ -4,7 +4,8 @@ import { tabButtonId } from './WorkspaceTabs'
 import type { TabEdit } from './useTabStrips'
 
 type Drop = {group:TabGroupId;anchor:TabAnchor} | {group:TabGroupId;side:'left'|'right'}
-type Gesture = {key:string;button:HTMLButtonElement;pointer:number;x:number;y:number;moved:boolean}
+type Gesture = {key:string;button:HTMLButtonElement;pointer:number;x:number;y:number;bounds:DOMRect;moved:boolean}
+export type TabPreview = {key:string;x:number;y:number;width:number;height:number}
 
 function destination(frame:HTMLElement,layout:TabLayout,key:string,x:number,y:number,autoScroll=false):Drop|undefined {
   // Pointer capture continues delivering events over other panels. Inspect the element under the cursor.
@@ -44,12 +45,13 @@ function destination(frame:HTMLElement,layout:TabLayout,key:string,x:number,y:nu
 export function useTabDrag(layout:TabLayout,edit:(edit:TabEdit)=>void) {
   const gesture=useRef<Gesture>(undefined)
   const suppressClick=useRef(false)
-  const [feedback,setFeedback]=useState<{key:string;drop?:Drop}>()
+  const [feedback,setFeedback]=useState<{preview:TabPreview;drop?:Drop}>()
   function begin(event:PointerEvent<HTMLButtonElement>,key:string){
     if(event.button!==0 || !event.isPrimary)return
     const button=event.currentTarget
+    const bounds=button.closest('.workspace-tab')!.getBoundingClientRect()
     button.setPointerCapture(event.pointerId)
-    gesture.current={key,button,pointer:event.pointerId,x:event.clientX,y:event.clientY,moved:false}
+    gesture.current={key,button,bounds,pointer:event.pointerId,x:event.clientX,y:event.clientY,moved:false}
   }
   function reset(){
     suppressClick.current=gesture.current?.moved ?? false
@@ -62,7 +64,8 @@ export function useTabDrag(layout:TabLayout,edit:(edit:TabEdit)=>void) {
     if(!active.moved && Math.hypot(event.clientX-active.x,event.clientY-active.y)<5)return
     active.moved=true
     const drop=destination(event.currentTarget,layout,active.key,event.clientX,event.clientY,true)
-    setFeedback({key:active.key,drop})
+    const {left,top,width,height}=active.bounds
+    setFeedback({drop,preview:{key:active.key,width,height,x:left+event.clientX-active.x,y:top+event.clientY-active.y}})
   }
   function end(event:PointerEvent<HTMLDivElement>){
     const active=gesture.current

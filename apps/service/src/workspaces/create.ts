@@ -9,7 +9,7 @@ import { recordOwnership } from '../lifecycle/removeActivityDisk'
 import { initCatalog } from '../projects/catalog'
 import { activityFolder, prepareWorkspaceRoot, verifyDirectoryWrite } from './folder'
 
-import { initWorktrees, insertSelection, startPending } from '../worktrees/prepare'
+import { initWorktrees, insertSelection, startPending, validateSelection } from '../worktrees/prepare'
 
 export function initWorkspaces(store: Store) {
   initCatalog(store)
@@ -71,16 +71,19 @@ export function recoverWorkspaces(chats: Chats) {
   }
 }
 
-export function createWorkspace(chats: Chats, req: Command) {
+export async function createWorkspace(chats: Chats, req: Command) {
   const {store}=chats
   initWorkspaces(store)
+  const previous=store.receipt(req)
+  if(previous)return finishCreation(chats,String(previous.id),req)
+  sessionAccessMode(req.payload.accessMode,'workspace-write')
+  const title = textField(req.payload.title,'Título')
+  const selection=await validateSelection(store,req.payload.selection)
   const {id} = store.once(req,() => {
-    sessionAccessMode(req.payload.accessMode,'workspace-write')
-    const title = textField(req.payload.title,'Título')
     const root=prepareWorkspaceRoot()
     const id = randomUUID()
     store.sql.prepare('INSERT INTO workspaces(id,title,root,operation) VALUES(?,?,?,?)').run(id,title,root,req.operationId)
-    insertSelection(store,id,req.payload.selection)
+    insertSelection(store,id,selection)
     return {id}
   })
   return finishCreation(chats,String(id),req)

@@ -1,6 +1,7 @@
 import { t } from '../settings/text'
 import { eventKey,shortcut } from '../settings/keyboard'
 import { useState,useSyncExternalStore,type KeyboardEvent } from 'react'
+import { Icon } from '../Icon'
 import type { DiffMode } from '../chat/diff'
 
 export const changeLabel=(staged:boolean)=>staged?t('inIndex'):t('localChanges')
@@ -24,10 +25,14 @@ export function useWordWrap(){
   return {wrap,onKeyDownCapture}
 }
 
-export function ModePicker({mode}:{mode:DiffMode}) {
-  return <fieldset className="diff-modes"><legend className="sr-only">{t('diffLayout')}</legend>
-    {(['unified','split'] as const).map(value=><button key={value} type="button" data-diff-mode={value} aria-pressed={mode===value}
+export function ModePicker({mode,compact=false}:{mode:DiffMode;compact?:boolean}) {
+  const choices=[
+    {value:'unified',label:t('unified'),icon:'unified'},
+    {value:'split',label:t('sideBySide'),icon:'split'},
+  ] as const
+  return <fieldset className={compact?'segmented file-views':'diff-modes'}><legend className="sr-only">{t('diffLayout')}</legend>
+    {choices.map(({value,label,icon})=><button key={value} type="button" data-diff-mode={value} title={label} aria-label={label} aria-pressed={mode===value}
       onClick={()=>{localStorage.setItem(key,value);changed.dispatchEvent(new Event('change'))}}>
-      {value==='unified'?t('unified'):t('sideBySide')}</button>)}
+      {compact && <Icon name={icon}/>}<span>{label}</span></button>)}
   </fieldset>
 }

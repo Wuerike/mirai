@@ -29,20 +29,32 @@ export function initWorktrees(store:Store) {
   }
 }
 
-export function insertSelection(store:Store, workspace:string, selection:unknown) {
+type SelectedProject = {projectId:string; reference:string}
+
+// Resolve Git references before entering the synchronous SQLite transaction.
+export async function validateSelection(store:Store,selection:unknown,workspace?:string) {
   if (!Array.isArray(selection)) throw appError('invalidSelection')
   const included = store.sql.prepare('SELECT 1 FROM inclusions WHERE workspace_id=? AND project_id=?')
   const registered = store.sql.prepare('SELECT name,path FROM projects WHERE id=?')
-  const insert = store.sql.prepare('INSERT INTO inclusions(workspace_id,project_id,reference) VALUES(?,?,?)')
+  const selected=new Map<string,SelectedProject>()
   for (const entry of selection) {
     if (!isRecord(entry)) throw appError('invalidProject')
     const projectId=textField(entry.projectId,'Projeto'), reference=textField(entry.reference,'Referência')
-    if(included.get(workspace,projectId))continue
+    if(selected.has(projectId) || (workspace && included.get(workspace,projectId)))continue
     const project=registered.get(projectId)
     if(!project)throw appError('unknownProject')
-    if(!cloneBranches(project.path).branches.includes(reference))throw appError('projectBranchUnavailable',project.name,reference)
-    insert.run(workspace,projectId,reference)
+    const {branches}=await cloneBranches(project.path)
+    if(!branches.includes(reference))throw appError('projectBranchUnavailable',project.name,reference)
+    selected.set(projectId,{projectId,reference})
   }
+  return [...selected.values()]
+}
+
+export function insertSelection(store:Store,workspace:string,selection:SelectedProject[]) {
+  // Another request may have included a project while Git was running.
+  const insert=store.sql.prepare(`INSERT INTO inclusions(workspace_id,project_id,reference) VALUES(?,?,?)
+    ON CONFLICT(workspace_id,project_id) DO NOTHING`)
+  for(const {projectId,reference} of selection)insert.run(workspace,projectId,reference)
 }
 
 export function startPending(store:Store, workspaceId:string, operationId:string) {
@@ -146,12 +158,18 @@ export function listWorkspaceProjects(store:Store,req:Command) {
   return {projects:projects.map(({error_issue,...project})=>({...project,projectId:project.projectId,...(error_issue && {issue:JSON.parse(String(error_issue))})}))}
 }
 
-export function addProjects(store:Store,req:Command) {
+export async function addProjects(store:Store,req:Command) {
   const workspace = textField(req.target.workspaceId,'Atividade')
-  const result = store.once(req,()=>{
+  function checkWorkspace() {
     if (archived(store,workspace)) throw appError('activityArchived')
     if (!store.sql.prepare('SELECT id FROM workspaces WHERE id=? AND ready=1').get(workspace)) throw appError('unknownActivity')
-    insertSelection(store,workspace,req.payload.selection)
+  }
+  const previous=store.receipt(req)
+  if(!previous)checkWorkspace()
+  const selection=previous ? [] : await validateSelection(store,req.payload.selection,workspace)
+  const result = store.once(req,()=>{
+    checkWorkspace()
+    insertSelection(store,workspace,selection)
     return {workspaceId:workspace}
   })
   startPending(store,workspace,req.operationId)
