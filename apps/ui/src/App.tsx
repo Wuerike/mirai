@@ -448,7 +448,7 @@ export function App() {
     </main>
     {exploring && <aside id="workspace-explorer" aria-label={t('activityExplorer')} className="explorer" hidden={!explorerVisible}>
       <RightSidebar key={sessionKey(activity.target)} activity={activity} revision={projectRevision} host={host} activeFile={activeFile}
-        close={toggleExplorer} onManage={()=>navigate(activity.target,'manage')}/>
+        observing={explorerVisible} close={toggleExplorer} onManage={()=>navigate(activity.target,'manage')}/>
     </aside>}
     {explorerVisible && !explorerCollapsed && <ExplorerResizer width={explorerWidth} resize={setExplorerWidth}/>}
     {drawer && <button type="button" className="drawer-backdrop" aria-label={t('closePanel')} onClick={()=>setDrawer(undefined)}/>}

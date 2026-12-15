@@ -83,8 +83,9 @@ function usePulls(activity: Activity, projects: WorkspaceProject[]) {
  * The activity's right panel. Arquivos is one tree whose roots are the activity's own folder (Rascunhos) and each project's checkout;
  * Alterações and Verificações list the same projects, one group each. Nothing here depends on a project chosen elsewhere.
  */
-export function RightSidebar({ activity, revision, host, activeFile, close, onManage }: {
-  activity: Activity; revision: number; host: TreeHost; activeFile?: { target: Target; path: string }; close: () => void; onManage: () => void
+export function RightSidebar({ activity, revision, host, activeFile, observing, close, onManage }: {
+  activity: Activity; revision: number; host: TreeHost; activeFile?: { target: Target; path: string }; observing:boolean
+  close: () => void; onManage: () => void
 }) {
   const { projects, error: projectsError } = useWorkspaceProjects(activity.target, revision)
   const [view, setView] = useState<SavedView>(() => readView(localStorage, activity.id))
@@ -160,6 +161,7 @@ export function RightSidebar({ activity, revision, host, activeFile, close, onMa
     const title = project?.name ?? t('drafts')
     return <div key={key} data-root={key}>
       <FileTree target={target} project={!!project} label={project ? t('filesForProject', project.name) : t('activityDrafts')} host={host}
+        observing={observing}
         expanded={view.expanded[key] ?? []} setExpanded={paths => save(v => ({ ...v, expanded: { ...v.expanded, [key]: paths } }))}
         active={activePath(target)} decor={project ? decorations(statuses[project.projectId]?.status) : undefined} query={query}
         register={c => { controls.current[key] = c }} scrollRef={scroll} current={currentRoot === key} onActivate={() => setCurrentRoot(key)}

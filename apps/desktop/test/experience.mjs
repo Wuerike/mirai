@@ -6,7 +6,7 @@ import {git,seedProjects} from './git-explorer.mjs'
 import './locale.mjs'
 import {tabKey} from '@mirai/contracts'
 import assert from 'node:assert/strict'
-import { mkdir, readFile, readdir, rm as removeFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rename, rm as removeFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { build } from 'esbuild'
@@ -1517,6 +1517,75 @@ test('PACK Navegação remapeada respeita a captura e a composição',async t=>{
   assert.deepEqual(await paneSelections(page),['Sessão 1','Sessão 3'])
   await page.chord('Ctrl+Alt+F11')
   await waitPaneSelections(page,'Sessão 2','Sessão 3')
+})
+
+const draftsTree='[role="tree"][aria-label="Rascunhos da atividade"]'
+const showDrafts=async page=>{
+  if(await page.eval(()=>!!document.querySelector('.explorer-toggle')))await clickCenter(page,'.explorer-toggle')
+  await waitFor(page,selector=>document.querySelector(selector)?.getBoundingClientRect().width>0,draftsTree)
+}
+async function clickDraftEntry(page,name) {
+  await waitFor(page,(selector,name)=>[...document.querySelectorAll(selector+' .tree-name')].some(node=>node.textContent===name),draftsTree,name)
+  const point=await page.eval((selector,name)=>{
+    const row=[...document.querySelectorAll(selector+' .tree-name')].find(node=>node.textContent===name).closest('[role=treeitem]')
+    const box=row.getBoundingClientRect()
+    return [box.left+box.width/2,box.top+box.height/2]
+  },draftsTree,name)
+  await page.clickAt(...point)
+}
+async function waitDraftEntries(page,present,absent=[]) {
+  await waitFor(page,(selector,present,absent)=>{
+    const names=[...document.querySelectorAll(selector+' .tree-name')].map(node=>node.textContent)
+    return present.every(name=>names.includes(name)) && absent.every(name=>!names.includes(name))
+  },draftsTree,present,absent)
+}
+
+test('PACK-043 Árvore acompanha criação renomeação e remoção',async t=>{
+  const page=await activityWithSessions(t,1)
+  await resizeView(page,1280,840)
+  const {path:root}=await packCommand(page,'files.list',page.scope)
+  const nested=join(root,'pasta','interna')
+  await mkdir(nested,{recursive:true})
+  await writeFile(join(nested,'estavel.txt'),'selecionado')
+  await showDrafts(page)
+  await clickDraftEntry(page,'pasta')
+  await clickDraftEntry(page,'interna')
+  await clickDraftEntry(page,'estavel.txt')
+  const rootFile=join(root,'raiz.txt'), innerFile=join(nested,'dentro.txt')
+  await Promise.all([writeFile(rootFile,'início'),writeFile(innerFile,'início')])
+  await waitDraftEntries(page,['raiz.txt','dentro.txt','estavel.txt'])
+  const rootRenamed=join(root,'raiz-renomeada.txt'), innerRenamed=join(nested,'dentro-renomeado.txt')
+  await Promise.all([rename(rootFile,rootRenamed),rename(innerFile,innerRenamed)])
+  await waitDraftEntries(page,['raiz-renomeada.txt','dentro-renomeado.txt'],['raiz.txt','dentro.txt'])
+  await Promise.all([removeFile(rootRenamed),removeFile(innerRenamed)])
+  await waitDraftEntries(page,['estavel.txt'],['raiz-renomeada.txt','dentro-renomeado.txt'])
+  assert.deepEqual(await page.eval(selector=>[...document.querySelectorAll(selector+' [aria-expanded=true] .tree-name')]
+    .map(node=>node.textContent),draftsTree),['pasta','interna'])
+  assert.equal(await page.eval(selector=>document.querySelector(selector+' [aria-selected=true] .tree-name')?.textContent,draftsTree),'estavel.txt')
+})
+
+test('PACK árvore oculta libera observação e recupera a pasta expandida ao voltar',async t=>{
+  const page=await activityWithSessions(t,1)
+  await resizeView(page,1280,840)
+  const {path:root}=await packCommand(page,'files.list',page.scope)
+  await mkdir(join(root,'pasta'))
+  await writeFile(join(root,'pasta','antes.txt'),'estado anterior')
+  await page.fileRequests('start')
+  await showDrafts(page)
+  await clickDraftEntry(page,'pasta')
+  await waitDraftEntries(page,['antes.txt'])
+  await t.waitFor(async()=>assert.ok((await page.fileRequests()).some(r=>r.action==='files.watch' && r.payload.dirs.includes('pasta'))),{timeout:8000})
+  await clickCenter(page,'button[aria-label="Recolher explorador"]')
+  await waitFor(page,()=>document.querySelector('#workspace-explorer').hidden)
+  await t.waitFor(async()=>assert.deepEqual((await page.fileRequests()).filter(r=>r.action==='files.watch').at(-1)?.payload.dirs,[]),{timeout:8000})
+  const before=await page.fileRequests()
+  await rename(join(root,'pasta','antes.txt'),join(root,'pasta','depois.txt'))
+  await new Promise(resolve=>setTimeout(resolve,1200))
+  assert.deepEqual(await page.fileRequests(),before)
+  await showDrafts(page)
+  await waitDraftEntries(page,['depois.txt'],['antes.txt'])
+  assert.deepEqual(await page.eval(selector=>[...document.querySelectorAll(selector+' [aria-expanded=true] .tree-name')]
+    .map(node=>node.textContent),draftsTree),['pasta'])
 })
 
 async function packWheelHistory(page, distance) {

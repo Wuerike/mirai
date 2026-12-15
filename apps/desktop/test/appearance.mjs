@@ -344,6 +344,10 @@ test('PACK-076 Seleção legível por mouse e teclado nos nove temas',async t=>{
 
 test('PACK-077 Cópia de seleção com menção não duplica texto',async t=>{
   const page=await composerWithMention(t)
+  await page.eval(async()=>{
+    await document.fonts.ready
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+  })
   const {first,last}=await selectionGeometry(page)
   await page.drag(first,last)
   await assertSelection(page,0,mentionDraft.length)

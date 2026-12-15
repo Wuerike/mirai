@@ -106,6 +106,7 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
   return {
     updates:value=>rpc('updates',value),
     folders:paths=>rpc('folders',paths),
+    fileRequests:action=>rpc('fileRequests',action),
     tabSaveGate:action=>rpc('tabSaveGate',action),
     paintKey:options=>rpc('paintKey',options),versions:()=>rpc('versions'),
     scope, dir, secondary, restart, chord:key=>rpc('chord',key), menu:()=>rpc('menu'), menuShortcuts:()=>rpc('menuShortcuts'), menuKey:key=>rpc('menuKey',key), evaluate: source => rpc('eval', source), eval: (fn, ...args) => rpc('eval', `(${fn.toString()})(...${JSON.stringify(args)})`),

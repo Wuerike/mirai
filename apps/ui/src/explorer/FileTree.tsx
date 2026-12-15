@@ -12,6 +12,7 @@ import { clipboard, systemFiles, useClip } from './clipboard'
 import { createdFile, createdFolder, duplicated, moved as movedOp, pasted, renamed } from './operations'
 import { gitClass, gitLetterNames, pathsType, menuItems, menuKeys, menuLabels, pasteSource, UndoStack, decorations, type MenuItem } from './rules'
 import { ancestors, baseName, clipboardPaths, fileKind, joinPath, parentPath, projectRows, searchFiles, selectRows, treeKey, typeahead, withDeletedPaths, type Cache, type Input, type Row } from './tree'
+import { visibleFiles } from './visibleFiles'
 
 /** What the panel asks of each root: its toolbar actions, and the focus when the arrows cross from one root to the next. */
 export interface TreeControls {
@@ -45,9 +46,9 @@ const kindIcons = { code: 'fileCode', text: 'fileText', data: 'fileData', image:
  * One root of the explorer's tree (the activity's own folder or a project's checkout): its heading and its rows,
  * virtualized inside the panel's shared scroll area so every root scrolls as one tree.
  */
-export function FileTree({ target, project, label, host, expanded, setExpanded, active, decor, query, register, head,
+export function FileTree({ target, project, label, host, expanded, setExpanded, active, decor, query, register, head, observing,
   scrollRef, current, onActivate, onEdge, say }: {
-  target: Target; project: boolean; label: string; host: TreeHost; expanded: string[]; setExpanded: (paths: string[]) => void
+  target: Target; project: boolean; label: string; host: TreeHost; expanded: string[]; setExpanded: (paths: string[]) => void; observing:boolean
   active?: string; decor?: ReturnType<typeof decorations>; query: string; register: (controls: TreeControls) => void
   head: TreeHead; scrollRef: RefObject<HTMLDivElement | null>
   /** The root the person is working in: it keeps its selection and shows its heading's tools. */
@@ -60,20 +61,22 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
   const call = useCallback((action: string, payload: Data = {}) => window.mirai!.command(command(action, JSON.parse(scope) as Target, payload)), [scope])
   const [cache, setCache] = useState<Cache>({})
   const [root, setRoot] = useState('')
-  const loading = useRef(new Set<string>())
+  const loading = useRef(new Map<string,symbol>())
   const expandedSet = useMemo(() => new Set(expanded), [expanded])
-  const latest = useRef({ expanded, setExpanded, cache })
-  latest.current = { expanded, setExpanded, cache }
+  const latest = useRef({ expanded, setExpanded })
+  latest.current = { expanded, setExpanded }
   const { collapsed } = head
 
   const load = useCallback(async (dir: string) => {
-    if (loading.current.has(dir)) return
-    loading.current.add(dir)
+    const request = Symbol()
+    loading.current.set(dir,request)
     try {
       const result = await call('files.list', { path: dir })
+      if (loading.current.get(dir)!==request) return
       if (dir === '') setRoot(String(result.path))
       setCache(c => ({ ...c, [dir]: { entries: result.entries as { name: string; directory: boolean }[] } }))
     } catch (err) {
+      if (loading.current.get(dir)!==request) return
       const message = errorText(err)
       // A folder that disappeared just closes; any other failure shows in its place.
       if (dir && /ENOENT/.test(message)) {
@@ -84,41 +87,41 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
         setCache(c => { const next = { ...c }; delete next[dir]; return next })
         latest.current.setExpanded(latest.current.expanded.filter(p => !isInside(p, dir)))
       } else setCache(c => ({ ...c, [dir]: { error: message } }))
-    } finally { loading.current.delete(dir) }
+    } finally { if (loading.current.get(dir)===request) loading.current.delete(dir) }
   }, [call, project])
 
   const openRequest = useRef(0)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset on a change of the root addressed by load.
   useEffect(() => {
-    setCache({}); setRoot(''); void load('')
-    return () => { ++openRequest.current }
+    setCache({}); setRoot('')
+    const pending = loading.current
+    return () => { ++openRequest.current; pending.clear() }
   }, [load])
-  useEffect(() => { for (const dir of expanded) if (!cache[dir] && cache[parentPath(dir)]?.entries?.some(e=>e.directory && e.name===baseName(dir))) void load(dir) }, [expanded, cache, load])
 
   const refresh = useCallback(() => { void load(''); for (const dir of latest.current.expanded) void load(dir) }, [load])
   const deletionKey = JSON.stringify([...(decor?.deleted.keys() ?? [])])
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a changed deletion set can restore or remove whole directories.
-  useEffect(() => { refresh() }, [deletionKey, refresh])
-  const reload = useCallback((dirs: string[]) => { for (const dir of new Set(dirs)) if (dir === '' || latest.current.cache[dir]) void load(dir) }, [load])
-
-  // The disk watch (AD-005): the shown folders are watched, and the ones that changed are read again. A closed root watches only its top.
-  const watcherId = useMemo(() => crypto.randomUUID(), [])
-  const open = useRef(!collapsed)
-  open.current = !collapsed
+  const deletions = useRef(deletionKey)
   useEffect(() => {
-    let live = true, cursor = 0, timer: ReturnType<typeof setTimeout>
-    async function poll() {
-      try {
-        const dirs = ['', ...(open.current ? latest.current.expanded.filter(d => latest.current.cache[d]?.entries) : [])]
-        const result = await call('files.watch', { watcherId, dirs, cursor })
-        if (!live) return
-        cursor = Number(result.cursor)
-        reload(result.changed as string[])
-      } catch { /* The next poll tries again; a read error shows on the folder. */ }
-      if (live) timer = setTimeout(() => void poll(), 1000)
-    }
-    void poll()
-    return () => { live = false; clearTimeout(timer) }
-  }, [call, watcherId, reload])
+    if (deletionKey!==deletions.current && observing) refresh()
+    deletions.current=deletionKey
+  }, [deletionKey, observing, refresh])
+  const reload = useCallback((dirs: string[]) => {
+    for (const dir of new Set(dirs)) if (!dir || latest.current.expanded.includes(dir)) void load(dir)
+  }, [load])
+
+  const subscription=useRef<ReturnType<typeof visibleFiles.observe>>(undefined)
+  useEffect(() => {
+    if (!observing) return
+    const handle=visibleFiles.observe(JSON.parse(scope) as Target,'directories',[],reload)
+    subscription.current=handle
+    return ()=>{ handle.close(); subscription.current=undefined }
+  }, [observing,scope,reload])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a replacement subscription needs the same paths even if the tree is unchanged.
+  useEffect(() => {
+    const reachable = (dir:string) => [...ancestors(dir),dir].every(path=>
+      cache[parentPath(path)]?.entries?.some(entry=>entry.directory && entry.name===baseName(path)))
+    subscription.current?.setPaths(['', ...(collapsed || query.trim() ? [] : expanded.filter(reachable))])
+  }, [collapsed,expanded,cache,query,observing,scope,reload])
 
   const [input, setInput] = useState<Input>()
   const [inputError, setInputError] = useState('')

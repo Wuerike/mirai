@@ -42,8 +42,11 @@ async function start() {
   let pickedFolders=[]
   ipcMain.handle('mirai:pickFolders',()=>pickedFolders)
   let sends = {}
+  let fileRequests
   let pauseTabSave=false, resumeTabSave
   ipcMain.handle('mirai:command', async (_event, request) => {
+    if (fileRequests && ['files.watch','files.list','draft.read','files.reveal'].includes(request.action))
+      fileRequests.push({action:request.action,target:request.target,payload:request.payload})
     if(request.action==='tabs.save' && pauseTabSave){
       pauseTabSave=false
       await new Promise(resolve=>{resumeTabSave=resolve})
@@ -98,6 +101,10 @@ async function start() {
       if (action === 'resize') window.setContentSize(...value)
       if (action === 'folders') pickedFolders=value
       if (action === 'sends') sends = value
+      if (action === 'fileRequests') {
+        if (value==='start') fileRequests=[]
+        else result=fileRequests
+      }
       if (action === 'tabSaveGate'){
         if(value==='pause')pauseTabSave=true
         if(value==='waiting')result=!!resumeTabSave
