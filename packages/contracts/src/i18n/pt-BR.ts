@@ -717,6 +717,7 @@ export const ptBR = {
     toolAllowedInMode: "{0} liberada em {1}",
     createInNewTab: "Criar em nova aba",
     newTab: "Nova aba",
+    splitRight: "Dividir para a direita",
     newSession: "Nova sessão",
     newFile: "Novo arquivo",
     newTerminal: "Novo terminal",

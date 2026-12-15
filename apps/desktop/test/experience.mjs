@@ -975,6 +975,83 @@ test('PACK Menção, foco e envio atingem o compositor do painel que recebeu o g
   assert.deepEqual(await fixtureDrafts(page),['','Guarde este texto'])
 })
 
+function readTabs(page){
+  return packCommand(page,'tabs.read',page.scope)
+}
+
+async function clickTabLabel(page,title){
+  await waitFor(page,title=>[...document.querySelectorAll('.workspace-tab [role=tab]')].some(tab=>tab.textContent===title),title)
+  const point=await page.eval(title=>{
+    const tab=[...document.querySelectorAll('.workspace-tab [role=tab]')].find(tab=>tab.textContent===title)
+    const bounds=tab.getBoundingClientRect()
+    return [bounds.left+bounds.width/2,bounds.top+bounds.height/2]
+  },title)
+  await page.clickAt(...point)
+}
+
+async function activityWithSessions(t,count){
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  for(let number=2;number<=count;number++){
+    await newTab(page,'Nova sessão')
+    await waitFor(page,n=>[...document.querySelectorAll('.workspace-tab [aria-selected=true]')].some(tab=>tab.textContent==='Sessão '+n),number)
+  }
+  await t.waitFor(async()=>assert.equal((await readTabs(page)).tabs.length,count),{timeout:8000})
+  return page
+}
+
+async function splitFromMenu(page){
+  await clickCenter(page,'.workspace-tabs button[aria-label="Nova aba"]')
+  await waitFor(page,()=>[...document.querySelectorAll('.new-tab-menu:popover-open [role=menuitem]')]
+    .some(item=>item.textContent==='Dividir para a direita'))
+  const point=await page.eval(()=>{
+    const option=[...document.querySelectorAll('.new-tab-menu:popover-open [role=menuitem]')].find(item=>item.textContent==='Dividir para a direita')
+    const bounds=option?.getBoundingClientRect()
+    return bounds && [bounds.left+bounds.width/2,bounds.top+bounds.height/2]
+  })
+  assert.ok(point,'O menu oferece divisão quando há mais de uma aba')
+  await page.clickAt(...point)
+}
+
+test('PACK-092 Reabrir restaura divisão proporção ordem e seleção',async t=>{
+  const page=await activityWithSessions(t,4)
+  await splitFromMenu(page)
+  await t.waitFor(async()=>assert.equal((await readTabs(page)).layout.groups.length,2),{timeout:8000})
+  const state=await readTabs(page)
+  const [one,two,three,four]=state.tabs.map(tabKey)
+  const layout={groups:[{id:'primary',keys:[three,one,two],selected:one},{id:'secondary',keys:[four],selected:four}],focus:'primary',ratio:.65}
+  const saved=await packCommand(page,'tabs.save',page.scope,{...state,selected:one,layout})
+  await page.restart()
+  await waitFor(page,()=>document.querySelector('[role=tab][aria-selected=true]')?.textContent==='Sessão 1')
+  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.workspace-tab [role=tab]')].map(tab=>tab.textContent)),['Sessão 3','Sessão 1','Sessão 2','Sessão 4'])
+  assert.deepEqual(await readTabs(page),saved)
+  assert.deepEqual(saved.layout,layout)
+  assert.deepEqual(saved.tabs.map(tabKey),[three,one,two,four])
+})
+
+test('PACK revisão concorrente reaplica a seleção existente e não reabre sessão encerrada',async t=>{
+  const page=await activityWithSessions(t,4)
+  const {tabs}=await readTabs(page)
+  for(const [title,ended,selected,remaining] of [
+    ['Sessão 2',tabs[0],tabs[1],tabs.slice(1)],
+    ['Sessão 3',tabs[2],tabs[1],[tabs[1],tabs[3]]],
+  ]){
+    await page.tabSaveGate('pause')
+    try{
+      await clickTabLabel(page,title)
+      await t.waitFor(async()=>assert.equal(await page.tabSaveGate('waiting'),true),{timeout:8000})
+      await packCommand(page,'session.end',ended.target)
+    }finally{await page.tabSaveGate('resume')}
+    await t.waitFor(async()=>{
+      const saved=await readTabs(page)
+      assert.deepEqual(saved.tabs,remaining)
+      assert.equal(saved.selected,tabKey(selected))
+    },{timeout:8000})
+    await waitFor(page,()=>document.querySelector('[role=tab][aria-selected=true]')?.textContent==='Sessão 2')
+    assert.equal(await page.eval(()=>document.querySelector('#workspace-main .notice[role=alert]')?.textContent ?? null),null)
+  }
+})
+
 async function packWheelHistory(page, distance) {
   const { x,y } = await page.eval(() => {
     const box = document.querySelector('.history-scroll').getBoundingClientRect()

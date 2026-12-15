@@ -1,32 +1,35 @@
-import { ApplicationError } from '@mirai/contracts'
 import { useCallback,useRef,useState } from 'react'
-import {command,tabKey,type Target,type TabStrip,type WorkspaceTab} from '@mirai/contracts'
+import { ApplicationError,command,layoutFor,removeTab,splitTab,tabKey,withTabLayout,
+  type Target,type TabStrip,type WorkspaceTab } from '@mirai/contracts'
 import { errorText } from '../ui/useAction'
 
 export function stripKey(target:Target) {
   return JSON.stringify([target.environmentId,target.workspaceId])
 }
-type Edit = {open:WorkspaceTab} | {close:string} | {replace:{from:string;tab:WorkspaceTab}[]}
+type Edit = {open:WorkspaceTab} | {select:string} | {close:string} | {replace:{from:string;tab:WorkspaceTab}[]} | {split:string;side:'left'|'right'}
 function apply(state:TabStrip,edit:Edit):TabStrip {
+  if('close' in edit) return removeTab(state,edit.close)
+  if('split' in edit) return splitTab(state,edit.split,edit.side)
+  const layout=layoutFor(state)
   if('replace' in edit) {
     // A renamed or moved file keeps its place in the strip, and its selection.
     const swaps=new Map(edit.replace.map(r=>[r.from,r.tab]))
     if(!state.tabs.some(t=>swaps.has(tabKey(t)))) return state
     const tabs=state.tabs.map(t=>swaps.get(tabKey(t)) ?? t)
-    const chosen=state.selected===null ? undefined : swaps.get(state.selected)
-    return {...state,tabs,selected:chosen ? tabKey(chosen) : state.selected}
+    const nextKey=(key:string)=>{const tab=swaps.get(key);return tab ? tabKey(tab) : key}
+    const groups=layout.groups.map(group=>({...group,keys:group.keys.map(nextKey),selected:group.selected===null ? null : nextKey(group.selected)}))
+    return withTabLayout({...state,tabs},{...layout,groups})
   }
-  if('open' in edit) {
-    const selected=tabKey(edit.open)
-    if(selected===state.selected) return state
-    const tabs=state.tabs.some(t=>tabKey(t)===selected) ? state.tabs : [...state.tabs,edit.open]
-    return {...state,tabs,selected}
-  }
-  const index=state.tabs.findIndex(t=>tabKey(t)===edit.close)
-  if(index<0) return state
-  const tabs=state.tabs.filter((_,i)=>i!==index)
-  const neighbor=tabs[index] ?? tabs[index-1]
-  return {...state,tabs,selected:edit.close!==state.selected ? state.selected : neighbor ? tabKey(neighbor) : null}
+  const key='select' in edit ? edit.select : tabKey(edit.open)
+  const existing=layout.groups.find(group=>group.keys.includes(key))
+  // Selecting an existing tab carries just its key. A stale selection cannot reopen a closed tab.
+  if(!existing && 'select' in edit) return state
+  if(existing?.selected===key && existing.id===layout.focus)return state
+  const focus=existing?.id ?? layout.focus
+  const tabs=existing || !('open' in edit) ? state.tabs : [...state.tabs,edit.open]
+  const groups=layout.groups.map(group=>group.id!==focus ? group :
+    {...group,selected:key,keys:existing ? group.keys : [...group.keys,key]})
+  return withTabLayout({...state,tabs},{...layout,groups,focus})
 }
 
 const pending=new Set<Promise<void>>()

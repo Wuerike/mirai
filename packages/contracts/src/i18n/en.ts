@@ -715,6 +715,7 @@ export const en = {
     toolAllowedInMode: "{0} allowed in {1}",
     createInNewTab: "Create in new tab",
     newTab: "New tab",
+    splitRight: "Split to the right",
     newSession: "New session",
     newFile: "New file",
     newTerminal: "New terminal",

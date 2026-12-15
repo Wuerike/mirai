@@ -12,7 +12,7 @@ import { SessionSubagents } from './chat/SessionSubagents'
 import { latestTasks, type SubagentTask } from './chat/subagents'
 import {SubscriptionFooter} from './SubscriptionFooter'
 import { Home } from './Home'
-import { formatMessage, command, isInside, tabKey, type WorkspaceTab, type Event, type Target } from '@mirai/contracts'
+import { formatMessage, command, isInside, layoutFor, tabKey, type WorkspaceTab, type Event, type Target } from '@mirai/contracts'
 import { ProjectAdd, ProjectDetail, ProjectList, useCatalog } from './projects/Catalog'
 import { WorkspaceForm, RenameActivity, projectActivities, type Activity } from './workspaces/WorkspaceForm'
 import { RightSidebar } from './explorer/RightSidebar'
@@ -194,6 +194,14 @@ export function App() {
       void update(scope,{open:item})
     }
   }
+  function selectTab(item:WorkspaceTab){
+    if(!scope)return
+    setDrawer(undefined);setReview(undefined)
+    const key=tabKey(item)
+    if(item.kind==='terminal' && key===strip?.selected)
+      window.document.querySelector<HTMLTextAreaElement>('.terminal-host textarea')?.focus()
+    void update(scope,{select:key})
+  }
   const activitySessions = sessions.filter(s=>s.target.workspaceId===workspaceId && s.target.environmentId===environmentId)
   const visibleSessions = activitySessions.filter(s=>!s.ended)
   const active = activities.filter(a=>!a.archived), archived = activities.filter(a=>a.archived)
@@ -370,9 +378,10 @@ export function App() {
     <main ref={workspaceMain} id="workspace-main" inert={!!drawer} className={showChat || (browsing && !panel && activeDocument?.kind==='subagent') ? 'chat-view' : undefined}>
       {viewTitle && !(showChat && !activity?.archived) && <h1 className="sr-only">{viewTitle}</h1>}
       {scope && strip && !panel && browsing && <WorkspaceTabs key={scopeId} activity={scope} strip={strip}
-        sessions={visibleSessions} open={openTab} close={id=>void update(scope,{close:id})}>
+        sessions={visibleSessions} open={selectTab} close={id=>void update(scope,{close:id})}>
         {scopeConnected && !activity.archived && <NewTabMenu activity={scope}
           resourceTarget={activeDocument?.kind!=='subagent' && activeDocument?.target.worktreeId ? activeDocument.target : scope}
+          split={tab && strip.tabs.length>1 && layoutFor(strip).groups.length===1 ? ()=>void update(scope,{split:tabKey(tab),side:'right'}) : undefined}
           open={item=>{
             if(item.kind==='session') return openNewSession(item.target)
             if(item.kind==='file') focusNewFile.current=tabKey(item)

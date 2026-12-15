@@ -39,7 +39,12 @@ async function start() {
   let pickedFolders=[]
   ipcMain.handle('mirai:pickFolders',()=>pickedFolders)
   let sends = {}
+  let pauseTabSave=false, resumeTabSave
   ipcMain.handle('mirai:command', async (_event, request) => {
+    if(request.action==='tabs.save' && pauseTabSave){
+      pauseTabSave=false
+      await new Promise(resolve=>{resumeTabSave=resolve})
+    }
     if (request.action === 'chat.send') {
       if (sends.invalidTitle) return api.commandResult({...request,action:'workspace.preview',payload:{}})
       if (typeof sends.externalError==='string') return {ok:false,error:sends.externalError}
@@ -90,6 +95,11 @@ async function start() {
       if (action === 'resize') window.setContentSize(...value)
       if (action === 'folders') pickedFolders=value
       if (action === 'sends') sends = value
+      if (action === 'tabSaveGate'){
+        if(value==='pause')pauseTabSave=true
+        if(value==='waiting')result=!!resumeTabSave
+        if(value==='resume'){resumeTabSave?.();resumeTabSave=undefined;pauseTabSave=false}
+      }
       if (action === 'type') await debug('Input.insertText', { text: value })
       if(action==='chord'){
         const parts=value.split('+'),name=parts.pop(),key=name.length===1?name.toLowerCase():name
