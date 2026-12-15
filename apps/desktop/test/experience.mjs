@@ -279,7 +279,7 @@ test('ASSIGN-01 atribuição cria filha vinculada acessível pela origem', async
   await waitFor(page,()=>document.querySelector('.title-suggestion p')?.getBoundingClientRect().width>=150
     && document.querySelector('.history-scroll')?.getBoundingClientRect().height>=40)
   await openChild(page)
-  await waitFor(page, () => document.querySelector('.assignment-goal')?.textContent === 'Diga oi.')
+  await waitFor(page, () => document.querySelector('.timeline-row[data-index="0"] .user-bubble')?.textContent === 'Diga oi.')
   await waitFor(page, () => document.querySelector('.assignment-summary')?.textContent.includes('Concluída'))
   assert.ok(await page.eval(() => document.querySelector('.conversation-body').textContent.includes('Oi! 👋')))
   const capture = join(tmpdir(), `mirai-atribuicao-entregue-${Date.now()}.png`)
@@ -417,6 +417,121 @@ test('PACK-039 Seletor reflete a próxima decisão efetiva', async t => {
   await assert.rejects(readFile(join(page.dir,'activities','desktop-test','seletor-leitura.txt')),{code:'ENOENT'})
   await packOpenSession(page,'Sessão 1')
   await packWaitAccess(page,'Somente leitura')
+})
+
+const packReviewTitles = [
+  'Revisar documentação', 'Revisar critérios', 'Revisar datas e fuso horário', 'Revisar cancelamentos',
+  'Revisar identificação da conta', 'Revisar integração', 'Revisar identificação do usuário',
+  'Revisar identificação da operação', 'Revisar produto',
+]
+const packReviewStart = 'Revise as notas da atividade.'
+const packReviewGoal = [
+  packReviewStart,
+  'CONTEXTO\nLeia o arquivo de objetivos e o roteiro de revisão na pasta Rascunhos. Compare o que foi registrado com os exemplos de testes e com os casos descritos na documentação. Identifique onde os nomes, as datas e as regras mudaram entre as versões e indique quais exemplos continuam válidos.',
+  'FONTES\nUse as anotações de revisão, as mensagens de exemplo e os resultados dos testes. Consulte a descrição inteira de cada caso antes de propor mudanças. Informe o arquivo e a seção que sustentam cada observação. Quando duas referências divergirem, registre as duas e diga qual é mais recente.',
+  'REGRAS\nPreserve o conteúdo original. Esta é uma revisão sem edição. Considere a descrição atual como ponto de partida e não reescreva a tarefa inteira. Marque separadamente os tópicos que exigem decisão, os que podem ser corrigidos de imediato e os que precisam de evidência adicional.',
+  'ENTREGA\nOrganize as propostas em adições, alterações e remoções. Indique as referências que sustentam cada proposta e as lacunas que precisam de confirmação. Encerre com um resumo breve do que merece atenção primeiro e uma lista de perguntas que a origem pode encaminhar à pessoa.',
+].join('\n\n')
+
+async function packCapture(page,name,size) {
+  const directory = process.env.MIRAI_PACK_CAPTURES
+  if (!directory) return
+  await mkdir(directory,{recursive:true})
+  const path = resolve(directory,`${name}.running.png`)
+  await page.eval(() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))))
+  await page.capture(path)
+  const png = await readFile(path)
+  assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],size)
+}
+
+async function packWheelHistory(page, distance) {
+  const { x,y } = await page.eval(() => {
+    const box = document.querySelector('.history-scroll').getBoundingClientRect()
+    return { x:Math.floor(box.left + box.width / 2), y:Math.floor(box.top + box.height / 2) }
+  })
+  await page.wheel(x,y,0,distance)
+}
+
+async function packReviewPage(t, size) {
+  const {page,origin} = await packDelegationPage(t)
+  await page.resize(size)
+  const capture = process.env.MIRAI_PACK_CAPTURES && size[0] === 2072
+  if (capture) {
+    await page.eval(() => localStorage.setItem('mirai.sidebar.width','300'))
+    await page.reload()
+    await waitFor(page, () => document.querySelector('#chat-message'))
+    const drafts=join(page.dir,'activities','desktop-test')
+    await mkdir(join(drafts,'referências'),{recursive:true})
+    await writeFile(join(drafts,'objetivos.md'),'# Objetivos da revisão\n')
+    await writeFile(join(drafts,'roteiro.md'),'# Roteiro da revisão\n')
+  }
+  await packCommand(page,'assignment.start',origin,{title:packReviewTitles[0],instruction:packReviewGoal,accessMode:'read-only'})
+  if (capture) {
+    await packOpenSession(page,packReviewTitles[0])
+    for (const title of packReviewTitles.slice(1)) {
+      await packCommand(page,'assignment.start',origin,{title,instruction:'Diga oi.',accessMode:'read-only'})
+      await packOpenSession(page,title)
+    }
+  }
+  await packOpenSession(page,packReviewTitles[0])
+  await waitFor(page, () => document.querySelector('.assignment-summary')?.textContent.includes('Concluída'))
+  await packWheelHistory(page,-10000)
+  await waitFor(page, marker => document.querySelector('.history-scroll').scrollTop < 2 &&
+    document.querySelector('.timeline-row[data-index="0"] .user-bubble')?.textContent.startsWith(marker),packReviewStart)
+  return page
+}
+
+const packCheckOneInstruction = (page,marker) => page.eval(marker => ({
+  first: document.querySelector('.timeline-row[data-index="0"] .user-bubble')?.textContent.startsWith(marker),
+  messages: [...document.querySelectorAll('.timeline-row .user-bubble')].filter(bubble => bubble.textContent.includes(marker)).length,
+  fixed: document.querySelector('.assignment-panel')?.textContent.includes(marker),
+}),marker)
+
+test('PACK-020 Instrução aparece em uma única mensagem inicial', async t => {
+  const size = [2072,984]
+  const page = await packReviewPage(t,size)
+  assert.deepEqual(await packCheckOneInstruction(page,packReviewStart),{first:true,messages:1,fixed:false})
+  await page.eval(() => document.querySelector('.timeline-row[data-index="0"] .user-unfold')?.click())
+  await waitFor(page, () => document.querySelector('.timeline-row[data-index="0"] .user-bubble:not(.folded)'))
+  await packCapture(page,'delegada',size)
+})
+
+test('PACK-021 Rolar oculta toda a instrução', async t => {
+  const page = await packReviewPage(t,[1280,840])
+  const visible = () => page.eval(marker => {
+    const scroller = document.querySelector('.history-scroll').getBoundingClientRect()
+    const bubble = document.querySelector('.timeline-row[data-index="0"] .user-bubble')
+    const bounds = bubble?.getBoundingClientRect()
+    return !!document.querySelector('.assignment-panel')?.textContent.includes(marker) ||
+      !!(bounds && bounds.bottom > scroller.top && bounds.top < scroller.bottom)
+  },packReviewStart)
+  assert.equal(await visible(),true)
+  await packWheelHistory(page,10000)
+  await waitFor(page, () => document.querySelector('.history-scroll').scrollTop > 700)
+  assert.equal(await visible(),false)
+  await packWheelHistory(page,-10000)
+  await waitFor(page, () => document.querySelector('.history-scroll').scrollTop < 2)
+  assert.equal(await visible(),true)
+})
+
+test('PACK-024 Conflito mantém a decisão sem repetir a meta', async t => {
+  const {page,origin} = await packDelegationPage(t)
+  const instruction = 'Verifique o inventário e compare o total com as notas.'
+  await packCommand(page,'assignment.start',origin,{title:'Editora ativa',instruction:'Mantenha a reserva',intent:'edit'})
+  await packCommand(page,'assignment.start',origin,{title:'Revisora',instruction,intent:'edit'})
+  await packOpenSession(page,'Revisora')
+  await waitFor(page, () => document.querySelector('.assignment-panel')?.textContent.includes('Conflito de edição'))
+  await waitFor(page, () => document.querySelector('.timeline-row[data-index="0"] .user-bubble'))
+  assert.deepEqual(await packCheckOneInstruction(page,instruction),{first:true,messages:1,fixed:false})
+  const act = label => page.eval(label => [...document.querySelectorAll('.assignment-panel button')].find(button => button.textContent === label).click(),label)
+  await act('Abrir sessão em andamento')
+  await waitFor(page, () => document.querySelector('.workspace-tab[data-selected=true] [role=tab]')?.textContent === 'Editora ativa')
+  await packOpenSession(page,'Revisora')
+  await act('Autorizar segunda edição')
+  await waitFor(page, () => !document.querySelector('.assignment-panel')?.textContent.includes('Conflito de edição'))
+  await packWaitAccess(page,'Editar na atividade')
+  await waitFor(page, () => document.querySelector('.timeline-row[data-index="0"] .user-bubble'))
+  assert.deepEqual(await packCheckOneInstruction(page,instruction),{first:true,messages:1,fixed:false})
 })
 
 test('ACCESS-05 recusa do sistema indica caminho causa e permite revalidar',async t=>{

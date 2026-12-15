@@ -59,6 +59,12 @@ Claude.prototype.send = async function(threadId, {text}) {
         patch:[{oldStart:3,newStart:3,lines:['-antes','+depois'+'ab'.repeat(1800)]},
           {oldStart:49,newStart:49,lines:[...Array.from({length:60},(_,n)=>' contexto '+n),' fim']}]}})
       event('completed',{status:'completed',durationMs:1})
+    } else if(text.startsWith('Revise as notas da atividade.')){
+      event('started',{})
+      const review = Array.from({length:24},(_,i) =>
+        `**Revisão ${i+1}**\n\nComparei a documentação e os testes. Registrei as diferenças, as fontes consultadas e os pontos que precisam de confirmação.`).join('\n\n')
+      event('item',{item:{kind:'text',itemId:randomUUID(),text:review,streaming:false,at:Date.now()}})
+      event('completed',{status:'completed',durationMs:1})
     } else if(text==='Histórico longo'){
       event('started',{})
       for(let i=0;i<80;i++)event('item',{item:{kind:'text',itemId:randomUUID(),text:'Parágrafo '+i,streaming:false,at:Date.now()}})

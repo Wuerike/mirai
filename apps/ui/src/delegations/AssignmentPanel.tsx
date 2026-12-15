@@ -23,7 +23,6 @@ export function AssignmentSummary({session}:{session:Session}) {
   const job=session.assignment
   if (!job) return null
   return <div className="assignment-summary">
-    <p className="assignment-goal">{job.goal}</p>
     <p className="field-hint">{job.names.join(', ') || t('activityRoot')} · {job.intent==='read' ? t('review') : t('assignmentEditing')} · {labels[job.state] ?? job.state}</p>
   </div>
 }
@@ -52,10 +51,9 @@ export function AssignmentPanel({session,onOpen,own=true,archived}:{archived?:bo
         <button type="button" className="primary" disabled={busy} onClick={()=>act('assignment.decide','allow')}>{t('authorizeSecondEditor')}</button>
         <button type="button" className="danger" disabled={busy} onClick={()=>act('assignment.decide','deny')}>{t('denySecondEditor')}</button>
       </>}>
-      <p>{session.title} · {job.goal}</p>
       <ul className="item-list">{blockers.map(b=><li key={JSON.stringify([b.tree,b.target])}>
         <span className="item-head"><strong>{String(b.title)}</strong>{isRecord(b.tree) && <code>{String(b.tree.name)}</code>}</span>
-        <span className="field-hint">{String(b.goal)}</span>
+        {b.goal!==job.goal && <span className="field-hint">{String(b.goal)}</span>}
         <button type="button" className="ghost-button" onClick={()=>onOpen(b.target as Target)}>{t('openRunningSession')}</button>
       </li>)}</ul>
     </Notice>}

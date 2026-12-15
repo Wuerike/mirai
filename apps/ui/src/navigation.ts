@@ -7,7 +7,7 @@ import { latestTasks, type SubagentTask } from './chat/subagents'
 
 declare global { interface Window { mirai?: DesktopApi } }
 export interface QueueItem { id: string; text: string; attachments: unknown[]; sender?: SessionMessageSender }
-export interface Session { provider?:ProviderName; titleSuggestion?:string; ended?:boolean; accessMode:AccessMode; assignment?:{goal:string;intent:string;state:string;names:string[];parentId:string;effectiveAccessMode?:AccessMode};conflict?:Event;authorization?:Event; key: string; target: Target; title: string; role: string; question?: Event;
+export interface Session { provider?:ProviderName; titleSuggestion?:string; ended?:boolean; accessMode:AccessMode; assignment?:{goal:string;intent:string;state:string;names:string[];parentId:string;initial:Event;effectiveAccessMode?:AccessMode};conflict?:Event;authorization?:Event; key: string; target: Target; title: string; role: string; question?: Event;
   /** Conversation events the timeline projects: chat.*, turn.* and queue.updated. */
   events: Event[]; queue: { items: QueueItem[]; paused: boolean }; pendingRequests: Event[]; running: boolean
   /** The conversation's Claude subagents, last state of each. */
@@ -66,6 +66,7 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
     if (event.kind==='assignment.updated') {
       const p=event.payload
       session.assignment={goal:String(p.goal),intent:String(p.intent),state:String(p.state),parentId:String(p.parentId),
+        initial:session.assignment?.initial ?? event,
         effectiveAccessMode:accessModes.find(mode=>mode===p.effectiveAccessMode),
         names:Array.isArray(p.trees) ? p.trees.filter(isRecord).map(t=>String(t.name)) : []}
       if(p.state!=='blocked') session.conflict=undefined
@@ -101,7 +102,16 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
     if (!session.failure && (event.kind === 'chat.failed' || event.kind === 'provider.disconnected')) session.status = eventErrorText(event.payload,language)
     if (event.kind === 'chat.messageDelivery' && p.state === 'unavailable') session.status = eventErrorText(p,language)
   }
-  for (const session of sessions.values()) session.tasks = latestTasks(session.events)
+  for (const session of sessions.values()) {
+    const job = session.assignment
+    if (job && job.initial.target.conversationId === session.target.conversationId) {
+      const operationId = 'instruction-' + session.target.delegationId
+      // A blocked assignment has its instruction before the provider can receive it.
+      if (!session.events.some(e => e.kind === 'chat.message' && e.operationId === operationId))
+        session.events.unshift({ ...job.initial, operationId, kind:'chat.message', payload:{ role:'user', text:job.goal } })
+    }
+    session.tasks = latestTasks(session.events)
+  }
   return [...sessions.values()]
 }
 interface EnvironmentView { id: string; connected?: boolean; error?:string; issue?:Message; events: Event[] }
