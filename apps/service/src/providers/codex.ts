@@ -1,7 +1,7 @@
 import manifest from '../../package.json'
 import { appError } from "@mirai/contracts"
 import {promisify} from 'node:util'
-import {execFile,spawn} from 'node:child_process'
+import {execFile} from 'node:child_process'
 import {once} from 'node:events'
 import {isRecord,type AccessMode,type Data} from '@mirai/contracts'
 import {accessUnchanged,currentAccess,providerMessageText,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent} from './provider'
@@ -9,28 +9,13 @@ import {LineRpc,type AgentLaunch} from './rpc'
 import {sessionMcp} from './mcp'
 import {isGlobalSessionTool} from '../sessions/permissions'
 
-// WSL account profiles can add Node and Codex through NVM. Keep profile output off the RPC stream.
-export const startInWslProfile = `login_shell=$(getent passwd "$(id -un)" | cut -d: -f7)
-case "$login_shell" in
-  */bash|*/zsh|*/fish) flags=-ilc ;;
-  *) login_shell=/bin/sh; flags=-lc ;;
-esac
-profile_path=$("$login_shell" "$flags" 'printenv PATH' </dev/null | tail -n 1)
-if [ -n "$profile_path" ]; then export PATH="$profile_path"; fi
-exec codex app-server`
+import {resolveAgentProgram,startAgentProgram} from './program'
 
 export const launchCodex=async(cwd:string)=>{
-  let binary=process.env.MIRAI_CODEX_PATH || 'codex'
-  let args=['app-server']
-  let agentCwd=cwd
-  if(process.platform==='win32' && !process.env.MIRAI_CODEX_PATH){
-    agentCwd=(await promisify(execFile)('wsl.exe',['--exec','wslpath','-a','-u',cwd],{encoding:'utf8',windowsHide:true,timeout:12_000})).stdout.trim()
-    binary='wsl.exe'
-    args=['--cd',agentCwd,'--exec','sh','-c',startInWslProfile]
-  }
-  const child=spawn(binary,args,{cwd,stdio:'pipe',windowsHide:true})
+  const program=await resolveAgentProgram('codex',cwd)
+  const child=startAgentProgram(program,['app-server'])
   await once(child,'spawn')
-  return {cwd:agentCwd,child}
+  return {cwd:program.cwd,child,distribution:program.distribution}
 }
 
 export class Codex implements ChatProvider {
@@ -45,7 +30,7 @@ export class Codex implements ChatProvider {
   private mcp?: Awaited<ReturnType<typeof sessionMcp>>
   constructor(private cwd:string,private emit:(event:ProviderEvent)=>void,private permissions:Permissions,private launch:AgentLaunch|typeof launchCodex=launchCodex){}
   async open(id?:string,tools:Data[]=[],instructions?:string,options:OpenOptions={}){
-    const {cwd,child}=await this.launch(this.cwd)
+    const {cwd,child,distribution}=await this.launch(this.cwd)
     const rpc=new LineRpc(child,'Codex',(m,p,i)=>this.receive(m,p,i),(text,issue)=>this.emit({kind:'disconnected',threadId:this.thread,text,issue}),false)
     this.rpc=rpc
     this.tools=new Set(tools.map(tool=>String(tool.name)))
@@ -65,8 +50,8 @@ export class Codex implements ChatProvider {
         this.emit({ kind:'tool', threadId:this.thread, turnId:this.turn, tool, args, callId, requestId:callId })
       }), false)
       const { command, args } = this.mcp.definition
-      const executable = process.platform === 'win32' && child.spawnfile === 'wsl.exe'
-        ? (await promisify(execFile)('wsl.exe', ['--exec', 'wslpath', '-a', '-u', command], { encoding: 'utf8', windowsHide: true, timeout: 12_000 })).stdout.trim()
+      const executable = distribution
+        ? (await promisify(execFile)('wsl.exe', ['--distribution', distribution, '--exec', 'wslpath', '-a', '-u', command], { encoding: 'utf8', windowsHide: true, timeout: 12_000 })).stdout.trim()
         : command
       mcpServers.mirai = { command:executable, args }
     }

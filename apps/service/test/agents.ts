@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {rm} from 'node:fs/promises'
-import {mkdirSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs'
-import {join} from 'node:path'
+import {copyFileSync,mkdirSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs'
+import {delimiter,join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {command,type AccessMode,type Event,type Target} from '@mirai/contracts'
 import {Store} from '../src/storage/database'
 import {chatsFor,dispatch} from '../src/commands'
+import {probeAgentProgram,resolveAgentProgram,startAgentProgram} from '../src/providers/program'
 import {controlledAgents} from './fixtures/agents'
 
 async function exercise(mode:'author'|'csv'|'diff'){
@@ -214,3 +215,53 @@ test('PACK-029 Acesso total não cria cartões extras na delegada', () => exerci
   await call('chat.send', origin, { text: 'PACK ferramentas com acesso total' })
   assert.deepEqual(await approvals(origin, after, 'independente'), delegated)
 }))
+
+test('PACK-056 Cada sessão inicia o executável do ambiente', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'mirai-client-path-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const first = join(root, 'first bin'), second = join(root, 'second bin')
+  mkdirSync(first); mkdirSync(second)
+  const binary = (directory: string, name: string, value: string) => {
+    const file = join(directory, name)
+    writeFileSync(file, '#!'+process.execPath+'\nprocess.stdout.write('+JSON.stringify(value)+'+" "+process.argv[2])\n', {mode:0o700})
+    return file
+  }
+  for (const id of ['codex', 'claude', 'copilot', 'opencode'] as const) {
+    const name = process.platform === 'win32' ? id + '.exe' : id
+    const install = process.platform === 'win32'
+      ? (directory: string) => {
+        const file = join(directory, name)
+        copyFileSync(process.execPath, file)
+        return file
+      }
+      : (directory: string) => binary(directory, name, directory)
+    const expected = install(first)
+    install(second)
+    const env = { PATH: first + delimiter + second, WSL_DISTRO_NAME: process.platform === 'linux' ? 'Fixture' : undefined }
+    const program = await resolveAgentProgram(id, root, env)
+    assert.equal(program.binary, expected)
+    const version = await probeAgentProgram(program)
+    const argv = process.platform === 'win32' ? ['--version'] : ['session']
+    const child = startAgentProgram(program, argv)
+    const lines = []
+    for await (const chunk of child.stdout) lines.push(String(chunk))
+    assert.equal(lines.join('').trim(), process.platform === 'win32' ? version : first+' session')
+    if(process.platform!=='win32')assert.equal(version, first+' --version')
+    assert.equal((await resolveAgentProgram(id, root, {...env, ['MIRAI_'+id.toUpperCase()+'_PATH']:join(second, name)})).binary, join(second, name))
+  }
+})
+
+test('PACK resolução de clientes respeita o perfil e não troca um caminho explícito ausente', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'mirai-client-profile-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const profile = join(root, 'profile'), working = join(root, 'activity')
+  mkdirSync(join(profile,'.local','bin'), {recursive:true}); mkdirSync(working)
+  const file = process.platform==='win32'?'claude.exe':'claude'
+  const homeBinary = join(profile,'.local','bin',file)
+  if(process.platform==='win32')copyFileSync(process.execPath,homeBinary)
+  else writeFileSync(homeBinary,'#!/bin/sh\n', {mode:0o700})
+  const env = { PATH: '.'+delimiter, HOME:profile, USERPROFILE:profile }
+  assert.equal((await resolveAgentProgram('claude',working,env)).binary,homeBinary)
+  await assert.rejects(resolveAgentProgram('claude',working,{...env,MIRAI_CLAUDE_PATH:join(root,'missing')}), /Claude Code/)
+  await assert.rejects(resolveAgentProgram('copilot',working,env), /Copilot/)
+})

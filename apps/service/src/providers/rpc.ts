@@ -2,7 +2,7 @@ import type {ChildProcessWithoutNullStreams} from 'node:child_process'
 import {createInterface} from 'node:readline'
 import {appError,type ApplicationError,isRecord,type Data,type Message} from '@mirai/contracts'
 
-export type AgentLaunch=(cwd:string)=>{cwd:string;child:ChildProcessWithoutNullStreams}
+export type AgentLaunch=(cwd:string)=>{cwd:string;child:ChildProcessWithoutNullStreams;distribution?:string}
 type RpcId=number|string
 
 /** Codex and ACP use one JSON object per line on a private stdio connection. */

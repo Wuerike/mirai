@@ -1,39 +1,28 @@
 import manifest from '../../package.json'
 import { appError } from "@mirai/contracts"
-import {execFileSync,spawn} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
-import {access} from 'node:fs/promises'
-import {basename,delimiter,join} from 'node:path'
+import {homedir} from 'node:os'
 import {isRecord,type AccessMode,type Data} from '@mirai/contracts'
 import {accessUnchanged,currentAccess,providerMessageText,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent} from './provider'
 import {LineRpc,type AgentLaunch} from './rpc'
 import {sessionMcp} from './mcp'
 import {globalSessionTools,isGlobalSessionTool} from '../sessions/permissions'
 
+import {probeAgentProgram,resolveAgentProgram,startAgentProgram} from './program'
+
 export const openCodeVersion='1.19.6'
-export async function openCodeProgram(){
-  const paths=(process.env.PATH??'').split(delimiter)
-  let binary=process.env.MIRAI_OPENCODE_PATH
-  if(!binary){
-    const candidates=paths.flatMap(dir=>[join(dir,'node_modules/opencode-ai/bin/opencode.exe'),join(dir,process.platform==='win32'?'opencode.exe':'opencode')])
-    const found=await Promise.all(candidates.map(path=>access(path).then(()=>path,()=>undefined)))
-    binary=found.find(Boolean)||'opencode'
-  }
-  const fromWindows=process.platform==='linux'&&!!process.env.WSL_DISTRO_NAME&&binary.endsWith('.exe')
-  return {binary,fromWindows}
+export function openCodeProgram(cwd=homedir()){
+  return resolveAgentProgram('opencode',cwd)
 }
 export async function launchOpenCode(cwd:string){
-  const {binary,fromWindows}=await openCodeProgram()
-  const program=fromWindows?'/init':binary, prefix=fromWindows?[binary,basename(binary)]:[]
+  const program=await openCodeProgram(cwd)
   const denyCommunication = Object.fromEntries(globalSessionTools.map(tool => [tool, 'deny']))
   const config=JSON.stringify({autoupdate:false,permission:{'*':'ask','mirai_mirai_*':'allow',...denyCommunication}})
-  const env={...process.env,OPENCODE_CONFIG_CONTENT:config,OPENCODE_DISABLE_AUTOUPDATE:'true',
-    WSLENV:[process.env.WSLENV,'OPENCODE_CONFIG_CONTENT','OPENCODE_DISABLE_AUTOUPDATE'].filter(Boolean).join(':')}
-  const options={cwd,env,windowsHide:true}
-  const version=execFileSync(program,[...prefix,'--version'],{...options,encoding:'utf8',timeout:10000}).trim()
+  const env={...program.env,OPENCODE_CONFIG_CONTENT:config,OPENCODE_DISABLE_AUTOUPDATE:'true',
+    WSLENV:[program.env.WSLENV,'OPENCODE_CONFIG_CONTENT','OPENCODE_DISABLE_AUTOUPDATE'].filter(Boolean).join(':')}
+  const version=await probeAgentProgram(program)
   if(version!==openCodeVersion)throw appError('openCodeVersion', version,openCodeVersion)
-  return {cwd:fromWindows?execFileSync('wslpath',['-w',cwd],{encoding:'utf8'}).trim():cwd,
-    fromWindows,child:spawn(program,[...prefix,'acp'],{...options,stdio:'pipe'})}
+  return {cwd:program.cwd,fromWindows:program.fromWindows,child:startAgentProgram(program,['acp'],env)}
 }
 
 export class OpenCode implements ChatProvider {
