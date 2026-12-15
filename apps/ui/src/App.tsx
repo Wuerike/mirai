@@ -63,6 +63,7 @@ export function App() {
   useEffect(()=>{
     const resize=()=>setWindowWidth(window.innerWidth)
     window.addEventListener('resize',resize)
+    resize()
     return ()=>window.removeEventListener('resize',resize)
   },[])
   useEffect(()=>{

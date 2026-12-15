@@ -4901,5 +4901,7 @@ test('PACK autoria da sessão aparece em inglês na janela mínima', async t => 
   await page.resize([700, 480])
   await waitFor(page, () => window.innerWidth === 700 && window.innerHeight === 480)
   const assertHistory = await packMessages(page, 'en')
+  const viewport=await page.eval(()=>document.querySelector('.history-scroll').getBoundingClientRect().toJSON())
+  assert.ok(viewport.width>=480 && viewport.height>0,`Área do histórico em 700×480 ${JSON.stringify(viewport)}`)
   await assertHistory()
 })
