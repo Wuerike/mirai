@@ -2,7 +2,7 @@ import { blockedError, appError, eventErrorFields } from "@mirai/contracts"
 import { accessModes, command, type Command, type Data, type Target } from '@mirai/contracts'
 import { type Chats, type ChatSession, textField } from '../sessions/delegate'
 import { archived } from '../lifecycle/archive'
-import { requestEdit, releaseAccess } from './writeAccess'
+import { effectiveAccessMode, requestEdit, releaseAccess } from './writeAccess'
 import type { Store } from '../storage/database'
 import { pendingActions } from '../sessions/lifecycle'
 
@@ -52,6 +52,7 @@ export function assignmentEvent(chats:Chats,session:ChatSession) {
   const row=assignment(chats.store,session.delegation!)!
   chats.store.append(command('assignment.update',chats.target(session)),'assignment.updated',{
     goal:row.goal,intent:row.intent,state:row.state,trees:JSON.parse(row.trees),parentId:session.parent,
+    effectiveAccessMode:effectiveAccessMode(chats,session),
   })
 }
 
@@ -79,9 +80,15 @@ export async function startAssignment(chats:Chats,req:Command) {
     assignmentEvent(chats,chats.session(target))
     return {target}
   }) as {target:Target}
-  const row=assignment(chats.store,target.delegationId!)!
-  if (row.state==='active') await chats.send(command('chat.send',target,{text:row.goal,composed:true},'instruction-'+row.id))
+  await sendAssignmentInstruction(chats, chats.session(target, true))
   return {target}
+}
+
+export async function sendAssignmentInstruction(chats: Chats, session: ChatSession) {
+  const row = assignment(chats.store, session.delegation!)
+  if (row?.state !== 'active' || session.ended_at !== null) return
+  const request = command('chat.send', chats.target(session), { text: row.goal, composed: true }, 'instruction-' + row.id)
+  if (!chats.store.sql.prepare('SELECT 1 FROM operations WHERE id=?').get(request.operationId)) await chats.send(request)
 }
 
 export function finalAssignmentText(chats: Chats, session: ChatSession, turn: string) {

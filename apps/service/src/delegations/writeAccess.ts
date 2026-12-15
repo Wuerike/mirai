@@ -2,12 +2,12 @@ import { blockedError, appError } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { userInfo } from 'node:os'
-import { command, type Command, type Data, type Target } from '@mirai/contracts'
+import { command, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
 import { archived } from '../lifecycle/archive'
 import { activityFiles } from '../files/files'
 import type { Store } from '../storage/database'
 import { type Chats,type ChatSession,textField } from '../sessions/delegate'
-import { assignment,assignmentEvent,readyTrees,type Assignment,type AssignmentTree } from './assign'
+import { assignment,assignmentEvent,readyTrees,sendAssignmentInstruction,type Assignment,type AssignmentTree } from './assign'
 import { conversationBlockers } from '../sessions/lifecycle'
 
 export function initAccess(store:Store) {
@@ -38,11 +38,21 @@ export function requiresMediatedTools(chats:Chats,session:ChatSession) {
   if (!row || !['active','blocked'].includes(row.state) || (row.state==='blocked' && row.intent==='edit'))
     throw appError('assignmentUnavailableForThisTurn')
   if (row.intent!=='edit' || row.state!=='active') return true
-  const reserved=chats.store.sql.prepare('SELECT tree FROM write_reservations WHERE job=?').all(row.id)
-  if (!destinations(row,session).every(tree=>reserved.some(entry=>entry.tree===tree.id)))
+  if (!hasReservations(chats.store,row,session))
     throw appError('editingRequiresAnAssignmentReservation')
   // A fork can outlive the source turn. Always recheck its reservation for unprompted writes.
   return session.role==='branch' || session.accessMode!=='full-access'
+}
+
+function hasReservations(store: Store, row: Assignment, session: ChatSession) {
+  const reserved=store.sql.prepare('SELECT tree FROM write_reservations WHERE job=?').all(row.id)
+  return destinations(row,session).every(tree=>reserved.some(entry=>entry.tree===tree.id))
+}
+
+export function effectiveAccessMode(chats: Chats, session: ChatSession): AccessMode {
+  if (session.accessMode === 'read-only' || !session.parent) return session.accessMode
+  const row = scopedAssignment(chats,session)
+  return row?.state === 'active' && row.intent === 'edit' && hasReservations(chats.store,row,session) ? session.accessMode : 'read-only'
 }
 
 function blockers(chats:Chats,row:Assignment,session:ChatSession) {
@@ -75,6 +85,19 @@ export function requestEdit(chats:Chats,session:ChatSession) {
   else reserve(chats,row,session)
 }
 
+// Apply the user's mode and its reservation decision under the same transaction.
+export function reconcileAssignmentAccess(chats: Chats, session: ChatSession) {
+  const row = assignment(chats.store,session.delegation!)!
+  const sql = chats.store.sql
+  if (session.accessMode === 'read-only' && row.state === 'blocked') {
+    sql.prepare("UPDATE assignments SET state='active',intent='read' WHERE id=?").run(row.id)
+    sql.prepare('DELETE FROM edit_conflicts WHERE job=?').run(row.id)
+  }
+  if (session.accessMode !== 'read-only' && row.state === 'active' && !hasReservations(chats.store,row,session))
+    requestEdit(chats,session)
+  assignmentEvent(chats,session)
+}
+
 export function releaseAccess(chats:Chats,session:ChatSession) {
   const sql=chats.store.sql
   const forks=sql.prepare("SELECT * FROM chat_sessions WHERE role='branch' AND parent=? AND ended_at IS NULL").all(session.id) as unknown as ChatSession[]
@@ -90,7 +113,7 @@ export function releaseAccess(chats:Chats,session:ChatSession) {
 export async function decideAccess(chats:Chats,req:Command) {
   const session=chats.session(req.target)
   if (!session.delegation) throw appError('selectTheAdditionalSession')
-  let refreshProvider=false
+  let changed=false
   chats.store.once(req,()=>{
     if (req.action!=='assignment.end' && archived(chats.store,session.workspace)) throw appError('activityArchived')
     const sql=chats.store.sql,row=assignment(chats.store,session.delegation!)!
@@ -122,16 +145,15 @@ export async function decideAccess(chats:Chats,req:Command) {
         }
       } else throw appError('invalidDecision')
     }
-    const current=assignment(chats.store,row.id)!
-    refreshProvider = session.accessMode==='full-access' && (req.action==='assignment.end' ||
-      (current.state==='active' && current.intent==='edit' && (row.intent!=='edit' || row.state!=='active')))
+    changed=true
     assignmentEvent(chats,session)
     return {target:req.target}
   })
-  if (refreshProvider) chats.disconnectSession(session.id)
+  if (changed && req.action==='assignment.end' && session.accessMode==='full-access') chats.disconnectSession(session.id)
+  else if (changed) await chats.refreshAccess(session)
   const current=assignment(chats.store,session.delegation)!
-  if (current.state==='active' && current.intent==='edit') await chats.send(command('chat.send',chats.target(session),{text:current.goal,composed:true},'instruction-'+current.id))
-  return {target:chats.target(session),state:current.state,intent:current.intent}
+  await sendAssignmentInstruction(chats,session)
+  return {target:chats.target(session),state:current.state,intent:current.intent,effectiveAccessMode:effectiveAccessMode(chats,session)}
 }
 
 export const fileTool={type:'function',name:'mirai_file',description:'Read and list files in the Mirai activity. With edit access, write creates or replaces a complete UTF-8 file. Mirai checks edit access and delegation reservations on every write. Paths are relative. Omit worktreeId for the activity root or the first assigned worktree.',

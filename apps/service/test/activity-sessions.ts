@@ -1837,3 +1837,43 @@ test('PACK-038 Nome ambíguo não muda nenhuma permissão', async t => {
   assert.equal(chats.session(a).accessMode, 'read-only')
   assert.equal(chats.session(b).accessMode, 'workspace-write')
 })
+
+test('PACK a promoção com reserva livre permite escrever sem reenviar a instrução', async t => {
+  const { call, first, path, sent, store, tool, chats } = await fixture(t, { accessMode: 'read-only' })
+  const instruction = 'Revise a configuração'
+  const child = (await call('assignment.start', first, { title: 'Revisora', instruction })).target as Target
+  assert.equal((await call('session.setAccessMode', child, { accessMode: 'workspace-write' })).effectiveAccessMode, 'workspace-write')
+  const file = join(path, 'config.txt')
+  await tool(child, 'mirai_file', { operation: 'write', path: 'config.txt', content: 'edição autorizada' })
+  assert.equal(readFileSync(file, 'utf8'), 'edição autorizada')
+  assert.deepEqual(store.sql.prepare('SELECT job FROM write_reservations').all().map(row => row.job), [child.delegationId])
+  assert.deepEqual(sent.filter(s => s.thread === chats.session(child).thread_id).map(s => s.text), [instruction])
+})
+
+test('PACK a promoção em conflito espera decisão e conserva a instrução original', async t => {
+  const { call, first, path, sent, store, tool, chats } = await fixture(t)
+  const holder = (await call('assignment.start', first, { title: 'Editora ativa', instruction: 'Aguarde', intent: 'edit' })).target as Target
+  const instruction = 'Preserve a configuração'
+  const child = (await call('assignment.start', first, { title: 'Revisora', instruction, accessMode: 'read-only' })).target as Target
+  const file = join(path, 'config.txt'), write = { operation: 'write', path: 'config.txt', content: 'edição autorizada' }
+  const conflictFor = () => store.events(0).findLast(e => e.target.sessionId === child.sessionId && e.kind === 'assignment.conflict')!
+  const choice = { accessMode: 'full-access' }
+  writeFileSync(file, 'original')
+  const pending = await call('session.setAccessMode', child, choice)
+  assert.equal(pending.effectiveAccessMode, 'read-only')
+  assert.deepEqual((conflictFor().payload.blockers as { target: Target; title: string }[]).map(b => [b.target.sessionId, b.title]),
+    [[holder.sessionId, 'Editora ativa']])
+  await assert.rejects(tool(child, 'mirai_file', write), { issue: { code: 'missingEditReservation', args: [file] } })
+  assert.equal(readFileSync(file, 'utf8'), 'original')
+  const denied = await call('assignment.decide', child, { decision: 'deny', token: conflictFor().payload.token })
+  assert.equal(denied.effectiveAccessMode, 'read-only')
+  await assert.rejects(tool(child, 'mirai_file', write), { issue: { code: 'missingEditReservation', args: [file] } })
+  await call('session.setAccessMode', child, choice)
+  const decision = { decision: 'allow', token: conflictFor().payload.token }
+  assert.equal((await call('assignment.decide', child, decision, 'human-allows')).effectiveAccessMode, 'full-access')
+  await call('assignment.decide', child, decision, 'human-allows')
+  await tool(child, 'mirai_file', write)
+  assert.equal(readFileSync(file, 'utf8'), 'edição autorizada')
+  assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM edit_authorizations WHERE job=?').get(child.delegationId!)?.n, 1)
+  assert.deepEqual(sent.filter(s => s.thread === chats.session(child).thread_id).map(s => s.text), [instruction])
+})

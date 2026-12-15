@@ -3,10 +3,10 @@ import {initHandoffs,cancelHandoff,confirmHandoff,reconcileHandoff,previewHandof
 import {isProviderName} from '@mirai/contracts'
 import { randomUUID } from 'node:crypto'
 import { accessModes, command, sessionAccessMode, sessionKey, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
-import { initAccess, sessionFile, decideAccess, requiresMediatedTools } from '../delegations/writeAccess'
+import { initAccess, sessionFile, decideAccess, effectiveAccessMode, reconcileAssignmentAccess, requiresMediatedTools } from '../delegations/writeAccess'
 import { changeDelegatedAccess } from '../delegations/changeAccess'
 import { questionsFor, initQuestions, recordQuestion, resolveQuestion, recordAnswer, pendingQuestion, forwardGuidance } from '../delegations/questions'
-import { assignment, delegatedAccess, finalAssignmentText, deliverAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
+import { assignment, assignmentEvent, delegatedAccess, finalAssignmentText, deliverAssignment, initAssignments, readyTrees, sendAssignmentInstruction, startAssignment } from '../delegations/assign'
 import type { ClaudeTransport } from '../providers/claude'
 import { providerMessageText, type ChatProvider, type Content, type OpenOptions, type ProviderEvent, type ProviderId, type ProviderRegistry } from '../providers/provider'
 import { providerRegistry } from '../providers/registry'
@@ -813,8 +813,9 @@ export class Chats {
         const choice = this.store.append({...request,target:this.target(session)}, 'session.accessMode', { accessMode })
         this.store.sql.prepare("UPDATE chat_sessions SET access_source='explicit',access_sequence=? WHERE id=?")
           .run(humanSequence ?? choice.sequence, session.id)
+        reconcileAssignmentAccess(this,{...session,accessMode})
       }
-      if(accessMode!==session.accessMode)changed.push(session)
+      if(accessMode!==session.accessMode || session.delegation)changed.push(session)
       const inherited=this.store.sql.prepare(`SELECT * FROM chat_sessions WHERE parent=? AND delegation IS NOT NULL
         AND access_source='inherited' AND accessMode<>?`).all(session.id,accessMode) as unknown as ChatSession[]
       changed.push(...inherited)
@@ -827,18 +828,24 @@ export class Chats {
         this.store.sql.prepare('UPDATE chat_sessions SET accessMode=? WHERE id=?').run(accessMode, s.id)
         if (s.id !== session.id || !session.delegation)
           this.store.append({...request,target:this.target(s)}, 'session.accessMode', { accessMode })
+        if (s.delegation && s.id !== session.id) assignmentEvent(this,{...s,accessMode})
       }
       return { accessMode }
     })
-    await Promise.all(changed.map(async s=>{
-      const app=await this.connections.get(s.id)?.catch(()=>undefined)
-      if(!app)return
-      const mode=this.accessMode(s.id)
-      let mediated = true
-      try { mediated = requiresMediatedTools(this, { ...s, accessMode:mode }) } catch {}
-      app.setAccess(mode, mediated, `Mirai: modo de acesso agora é ${modeLabels[mode]}`)
-    }))
-    return { accessMode: this.accessMode(session.id) }
+    await Promise.all(changed.map(s=>this.refreshAccess(s)))
+    const current = this.session(request.target, true)
+    if (current.delegation && changed.length) await sendAssignmentInstruction(this,current)
+    return { accessMode:current.accessMode, effectiveAccessMode:effectiveAccessMode(this,current) }
+  }
+
+  async refreshAccess(session: ChatSession) {
+    const app=await this.connections.get(session.id)?.catch(()=>undefined)
+    if(!app)return
+    const current=this.session(this.target(session),true)
+    let mediated = true
+    try { mediated = requiresMediatedTools(this,current) } catch {}
+    const mode=effectiveAccessMode(this,current)
+    app.setAccess(mode, mediated, `Mirai: modo de acesso agora é ${modeLabels[mode]}`)
   }
 
   /** `chat.rewind` and `chat.fork`, holding the session while Claude reopens. */
