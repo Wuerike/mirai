@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {readFileSync} from 'node:fs'
-import {resolve} from 'node:path'
-import test from 'node:test'
+import {cp,mkdir,mkdtemp,rm,symlink} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join,resolve} from 'node:path'
+import test,{type TestContext} from 'node:test'
 
 const manifest=JSON.parse(readFileSync('apps/service/package.json','utf8'))
 const lock=JSON.parse(readFileSync('package-lock.json','utf8'))
@@ -26,4 +28,35 @@ test('PACK Serviço importa sem os módulos dos SDKs instalados',()=>{
   `])
   assert.equal(execFileSync(process.execPath,['--import','./apps/service/test/fixtures/no-agent-sdks.mjs',
     'dist/service/main.cjs','--version'],{encoding:'utf8'}).trim(),'mirai-service '+manifest.version)
+})
+
+async function isolatedService(t:TestContext) {
+  const service=await mkdtemp(join(tmpdir(),'mirai-package-service-'))
+  t.after(()=>rm(service,{recursive:true,force:true,maxRetries:5,retryDelay:100}))
+  await cp('dist/service/main.cjs',join(service,'main.cjs'))
+  const modules=join(service,'node_modules')
+  await mkdir(modules)
+  for(const namespace of ['@lydell','@duckdb'])
+    await symlink(resolve('node_modules',namespace),join(modules,namespace),'junction')
+  return {service,modules}
+}
+
+test('PACK Verificador executa o serviço, um PTY e uma consulta DuckDB isolados',async t=>{
+  const {verifyServiceRuntime}=await import('../../desktop/packaging/verify-service.ts')
+  const {service}=await isolatedService(t)
+  assert.deepEqual(await verifyServiceRuntime(process.execPath,service,manifest.version,process.versions.node),{
+    node:process.version,service:'mirai-service '+manifest.version,pty:'PTY-OK',duckdb:'42',
+  })
+})
+
+test('PACK Verificador recusa a configuração com um SDK embutido',async t=>{
+  const {verifyServiceRuntime}=await import('../../desktop/packaging/verify-service.ts')
+  const {service,modules}=await isolatedService(t)
+  for(const name of ['@anthropic-ai/claude-agent-sdk-linux-x64','@github/copilot-sdk']){
+    const sdk=join(modules,name)
+    await mkdir(sdk,{recursive:true})
+    await assert.rejects(verifyServiceRuntime(process.execPath,service,manifest.version,process.versions.node),
+      {message:`Cliente ou SDK embutido: ${name}`})
+    await rm(sdk,{recursive:true})
+  }
 })

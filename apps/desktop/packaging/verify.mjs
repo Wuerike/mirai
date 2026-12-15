@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { assertReturn, packageRecord } from './update-smoke.mjs'
 import { releaseStatus } from '../src/updates/release.ts'
 import { installerFiles, packageTarget } from './targets.ts'
+import { verifyServiceRuntime } from './verify-service.ts'
 
 async function binary(path,platform,arch) {
   const file=await open(path)
@@ -65,9 +66,7 @@ export async function verifyPackage(product,platform,arch,version,nodeVersion,co
   await access(join(service,'main.cjs'))
   const t=packageTarget(platform,arch)
   const node=join(resources,'runtimes',t.id,'bin',t.binary)
-  const cli=join(modules,t.sdk,platform==='win32'?'claude.exe':'claude')
   await binary(node,platform,arch)
-  await binary(cli,platform,arch)
   const native=join(modules,t.pty,'prebuilds',t.id)
   const addons=(await readdir(native)).filter(name=>name.endsWith('.node'))
   assert.ok(addons.length,native)
@@ -77,34 +76,8 @@ export async function verifyPackage(product,platform,arch,version,nodeVersion,co
   const library=platform==='darwin'?'libduckdb.dylib':platform==='win32'?'duckdb.dll':'libduckdb.so'
   for(const file of ['duckdb.node',library]) await binary(join(modules,t.duckdb,file),platform,arch)
   if(platform===process.platform && arch===process.arch) {
-    const run=(args)=>execFileSync(node,args,{cwd:service,encoding:'utf8',timeout:30000}).trim()
-    assert.equal(run(['--version']),'v'+nodeVersion)
-    assert.equal(run(['main.cjs','--version']),'mirai-service '+version)
-    assert.match(execFileSync(cli,['--version'],{encoding:'utf8',timeout:30000}),/Claude Code/i)
-    assert.equal(run(['--input-type=module','-e',`
-      const {CopilotClient, RuntimeConnection} = await import('@github/copilot-sdk')
-      const client = new CopilotClient({connection:RuntimeConnection.forStdio({})})
-      try {
-        await client.start()
-        const status = await client.getAuthStatus()
-        if (typeof status.isAuthenticated === 'boolean') process.stdout.write('COPILOT-OK')
-      } finally { await client.forceStop() }
-    `]),'COPILOT-OK')
-    assert.equal(run(['-e',`(async()=>{
-      const sdk=await import('@anthropic-ai/claude-agent-sdk')
-      if(typeof sdk.query!=='function') process.exit(1)
-      const pty=require('@lydell/node-pty').spawn(process.execPath,['-e','console.log("PTY-OK")'],{cwd:process.cwd()})
-      let data='';pty.onData(s=>data+=s);pty.onExit(e=>{
-        if(e.exitCode || !data.includes('PTY-OK'))process.exit(1)
-        process.stdout.write('PTY-OK',()=>process.exit(0))
-      })
-    })()`]),'PTY-OK')
-    assert.equal(run(['-e',`(async()=>{
-      const {DuckDBInstance}=await import('@duckdb/node-api')
-      const connection=await (await DuckDBInstance.create(':memory:')).connect()
-      process.stdout.write(String((await connection.runAndReadAll('SELECT 40+2 AS n')).getRowsJS()[0][0]))
-    })()`]),'42')
-    console.log('Executados Node, serviço, CLI Claude --version, SDK Copilot, PTY e DuckDB',arch)
+    await verifyServiceRuntime(node,service,version,nodeVersion)
+    console.log('Executados Node, serviço, PTY e DuckDB',arch)
   }
 }
 
