@@ -28,6 +28,7 @@ import { Icon } from './Icon'
 import { SessionDefaultsContext, readSessionDefaults } from './sessions/defaults'
 import { SessionRow, TitleSuggestion } from './sessions/SessionActions'
 import { SettingsDetail, SettingsList, settingsTitle, type SettingsPage } from './settings/Settings'
+import { AgentSetup } from './settings/AgentSetup'
 import { ExplorerResizer, SidebarResizer, rail as railWidth, useExplorerWidth, useSidebarWidth } from './SidebarResizer'
 import { EmptyState, Notice } from './ui/Page'
 import { day, iso } from './ui/format'
@@ -136,6 +137,8 @@ export function App() {
   const currentEnv=environments.find(e=>e.id===scope?.environmentId)
   const scopeConnected=currentEnv?.connected
   const environmentId=scope?.environmentId,workspaceId=scope?.workspaceId
+  const setupTarget=scopeConnected&&scope ? {environmentId:scope.environmentId,workspaceId:scope.workspaceId} :
+    chosen ? {environmentId:chosen.id} : undefined
   const environmentEvents=currentEnv?.events
   const subagentsBySession=useMemo(()=>{
     const groups=new Map<string,SubagentTask[]>()
@@ -389,5 +392,7 @@ export function App() {
     </aside>}
     {explorerVisible && !explorerCollapsed && <ExplorerResizer width={explorerWidth} resize={setExplorerWidth}/>}
     {drawer && <button type="button" className="drawer-backdrop" aria-label={t('closePanel')} onClick={()=>setDrawer(undefined)}/>}
-  </div><SubscriptionFooter environmentId={usageEnv?.connected ? usageEnv.id : undefined}/></div></SessionDefaultsContext.Provider>
+  </div><SubscriptionFooter environmentId={usageEnv?.connected ? usageEnv.id : undefined}/>
+    {setupTarget&&<AgentSetup key={stripKey(setupTarget)} target={setupTarget}/>}
+  </div></SessionDefaultsContext.Provider>
 }

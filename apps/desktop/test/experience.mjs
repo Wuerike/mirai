@@ -6,7 +6,7 @@ import {git,seedProjects} from './git-explorer.mjs'
 import './locale.mjs'
 import {tabKey} from '@mirai/contracts'
 import assert from 'node:assert/strict'
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm as removeFile, writeFile } from 'node:fs/promises'
 import { platform, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test, { before } from 'node:test'
@@ -329,6 +329,94 @@ test('ASSIGN-04 impedimento aparece uma vez com acesso à sua resolução', asyn
 const packCommand = (page, action, target, payload = {}) => page.eval((action,target,payload) => window.mirai.command({
   version: 1, operationId: crypto.randomUUID(), action, target, payload,
 }), action, target, payload)
+
+const agentDialog='dialog.agent-setup[open]'
+const waitAgentText=(page,text)=>waitFor(page,(dialog,text)=>document.querySelector(dialog)?.textContent.includes(text),agentDialog,text)
+const clickAgentControl=async(page,selector,label)=>{
+  const [x,y]=await page.eval((selector,label)=>{
+    const button=[...document.querySelectorAll(selector)].find(button=>!label||button.textContent===label)
+    button.scrollIntoView({block:'nearest'})
+    const bounds=button.getBoundingClientRect()
+    return [bounds.left+bounds.width/2,bounds.top+bounds.height/2]
+  },selector,label)
+  await page.clickAt(x,y)
+}
+const clickAgentButton=async(page,label)=>{
+  await waitFor(page,(dialog,label)=>document.querySelector(dialog)?.getAnimations().every(animation=>animation.playState==='finished')&&
+    [...document.querySelectorAll(dialog+' button')].some(button=>button.textContent===label&&!button.disabled),agentDialog,label)
+  await clickAgentControl(page,agentDialog+' button',label)
+}
+const agentAttempts=async page=>(await readFile(join(page.dir,'agent-installs.jsonl'),'utf8').catch(error=>{
+  if(error.code==='ENOENT')return ''
+  throw error
+})).trim().split('\n').filter(Boolean).map(row=>JSON.parse(row))
+
+test('PACK-064 Entrada vazia oferece instalar ou continuar',async t=>{
+  const page=await desktop(t,'setup')
+  await page.resize([700,480])
+  await waitAgentText(page,'Nenhum cliente de agente encontrado')
+  assert.deepEqual(await page.eval(dialog=>[...document.querySelectorAll(dialog+' [data-install-agent]')].map(button=>button.textContent),agentDialog),
+    ['Instalar Claude Code','Instalar Codex','Instalar OpenCode','Instalar GitHub Copilot'])
+  await clickAgentButton(page,'Instalar Codex')
+  await waitAgentText(page,'Instalar Codex neste ambiente?')
+  assert.deepEqual(await agentAttempts(page),[])
+  await clickAgentButton(page,'Cancelar')
+  await clickAgentButton(page,'Continuar sem agente')
+  await waitFor(page,dialog=>!document.querySelector(dialog)&&document.querySelector('#chat-message'),agentDialog)
+  assert.deepEqual(await agentAttempts(page),[])
+})
+
+test('PACK-070 Progresso impede uma segunda instalação',async t=>{
+  const page=await desktop(t,'setup')
+  const pause=join(page.dir,'agent-install-pause')
+  await writeFile(pause,'pause')
+  await clickAgentButton(page,'Instalar Codex')
+  await clickAgentButton(page,'Confirmar instalação')
+  await waitAgentText(page,'Instalando Codex…')
+  assert.equal(await page.eval(dialog=>document.querySelector(dialog+' [data-install-agent="codex"]').disabled,agentDialog),true)
+  await clickAgentControl(page,agentDialog+' [data-install-agent="codex"]')
+  assert.deepEqual(await agentAttempts(page),[{id:'codex',environment:'test'}])
+  await removeFile(pause)
+  await waitAgentText(page,'Codex disponível')
+  await clickAgentButton(page,'Concluir')
+  await waitFor(page,dialog=>!document.querySelector(dialog),agentDialog)
+  assert.deepEqual(await agentAttempts(page),[{id:'codex',environment:'test'}])
+})
+
+test('PACK-073 Falha traduzida permite tentar de novo ou continuar',async t=>{
+  const runs=[
+    ['pt-BR','Instalar Codex','Confirmar instalação','O cliente instalado não conseguiu iniciar neste ambiente.',
+      'Tentar instalar Codex novamente','Continuar sem agente','Codex disponível'],
+    ['en','Install Codex','Confirm installation','The installed client could not start in this environment.',
+      'Retry installing Codex','Continue without an agent','Codex available'],
+  ]
+  for(const [locale,install,confirm,error,retry,proceed,complete] of runs){
+    const page=await desktop(t,'setup',{locale})
+    const failure=join(page.dir,'agent-install-fail')
+    await writeFile(failure,'failure')
+    await clickAgentButton(page,install)
+    await clickAgentButton(page,confirm)
+    await waitAgentText(page,error)
+    assert.ok(await page.eval((dialog,proceed)=>[...document.querySelectorAll(dialog+' button')].some(button=>button.textContent===proceed&&!button.disabled),agentDialog,proceed))
+    assert.deepEqual(await agentAttempts(page),[{id:'codex',environment:'test'}])
+    await removeFile(failure)
+    await clickAgentButton(page,retry)
+    await clickAgentButton(page,confirm)
+    await waitAgentText(page,complete)
+    assert.deepEqual(await agentAttempts(page),[{id:'codex',environment:'test'},{id:'codex',environment:'test'}])
+  }
+})
+
+test('PACK-074 Nova detecção não inicia instalação',async t=>{
+  const page=await desktop(t,'setup')
+  await waitAgentText(page,'Nenhum cliente de agente encontrado')
+  await writeFile(join(page.dir,'agent-present-opencode'),'external')
+  await clickAgentButton(page,'Detectar novamente')
+  await waitAgentText(page,'OpenCode disponível')
+  assert.deepEqual(await agentAttempts(page),[])
+  await clickAgentButton(page,'Concluir')
+  await waitFor(page,dialog=>!document.querySelector(dialog),agentDialog)
+})
 
 async function packDelegationPage(t) {
   const page = await desktop(t)

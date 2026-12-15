@@ -21,7 +21,7 @@ async function start() {
   window.webContents.setFrameRate(60)
   const api = new Gateway([{ id: 'test', connect: async () => {
     if (existsSync(join(dir,'restart-declined'))) throw appError('reopenMiraiToRestartTheServiceAndApply')
-    const socket = await discover(dir)
+    const socket = await discover(dir,true)
     return new LineClient(socket, socket)
   } }])
   const streams = new Map()
