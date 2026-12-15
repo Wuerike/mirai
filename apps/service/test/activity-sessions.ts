@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { command, tabKey, type AccessMode, type Data, type Event as MiraiEvent, type Target, type WorkspaceTab } from '@mirai/contracts'
-import { projectSessions } from '../../ui/src/navigation'
+import { projectSessions, sessionKey } from '../../ui/src/navigation'
 import { dispatch, chatsFor } from '../src/commands'
 import { closeTerminals } from '../src/environment/terminal'
 import { candidates, impediment } from '../src/lifecycle/eligibility'
@@ -28,6 +28,7 @@ import { recoverService, serve } from '../src/server'
 import { discover, LineClient } from '../src/client'
 import { updateBlockers } from '../src/updates'
 import { enqueue, queued } from '../src/sessions/queue'
+import { activitySessionTitles } from '../src/sessions/titles'
 
 const env={environmentId:'test'}
 async function fixture(t:TestContext,{offline=false,accessMode='workspace-write',providers}:{offline?:boolean;accessMode?:AccessMode;providers?:ProviderRegistry}={}) {
@@ -1251,4 +1252,36 @@ test('ACCESS-07 modo aprovação e reserva são distinguidos e respeitados após
     assert.equal(readFileSync(file,'utf8'),decision==='allow'?'edição autorizada':original)
     assert.equal(readFileSync(untouched,'utf8'),'independente')
   }
+})
+
+test('PACK-003 Renomear preserva o ID e atualiza o título', async t => {
+  const { store, call, create, scope } = await fixture(t)
+  const target = await create()
+  const key = sessionKey(target)
+  assert.equal(activitySessionTitles(store, scope.workspaceId!, 'en').get(key), 'Session 2')
+  assert.deepEqual((await call('session.rename', target, { title: 'Sessão 42' })).target, target)
+  for (const language of ['pt-BR', 'en'] as const) {
+    assert.equal(activitySessionTitles(store, scope.workspaceId!, language).get(key), 'Sessão 42')
+    assert.equal(projectSessions(store.events(0), language).find(session => session.key === key)?.title, 'Sessão 42')
+  }
+})
+
+test('PACK títulos de ramificação, terminal e contador usam o idioma da interface', async t => {
+  const { store, scope, first, call } = await fixture(t)
+  const record = (title: string, titleSource: Data) => {
+    const target = { ...scope, sessionId: randomUUID(), conversationId: randomUUID() }
+    store.append(command('session.create', target), 'session.opened', { title, titleSource, role: 'branch' })
+    return sessionKey(target)
+  }
+  const branch = record('Sessão 1 · ramificação', { kind: 'branch', sessionId: first.sessionId, base: 'Sessão 1' })
+  const terminal = record('Conversa do terminal', { kind: 'terminal' })
+  assert.deepEqual([...activitySessionTitles(store, scope.workspaceId!, 'en')], [
+    [sessionKey(first), 'Session 1'], [branch, 'Session 1 · branch'], [terminal, 'Terminal conversation'],
+  ])
+  assert.deepEqual([...activitySessionTitles(store, scope.workspaceId!, 'pt-BR')], [
+    [sessionKey(first), 'Sessão 1'], [branch, 'Sessão 1 · ramificação'], [terminal, 'Conversa do terminal'],
+  ])
+  const reset = (await call('chat.send', first, { text: '/clear' })).target as Target
+  await call('session.rename', reset, { title: 'Resumo' })
+  assert.equal(activitySessionTitles(store, scope.workspaceId!, 'en').get(sessionKey(first)), 'Resumo')
 })

@@ -1,9 +1,8 @@
-import type {Locale} from '@mirai/contracts'
 import {translate} from './settings/text'
 import {locale} from './settings/locale'
 import {type Message,eventErrorText, isProviderName,type ProviderName} from '@mirai/contracts'
 import { useEffect, useState } from 'react'
-import { sessionAccessMode, type AccessMode, command, type DesktopApi, type Event, isRecord, type Target } from '@mirai/contracts'
+import { projectSessionTitles, sessionKey, sessionAccessMode, type AccessMode, command, type DesktopApi, type Event, isRecord, type Target } from '@mirai/contracts'
 import { latestTasks, type SubagentTask } from './chat/subagents'
 
 declare global { interface Window { mirai?: DesktopApi } }
@@ -14,30 +13,16 @@ export interface Session { provider?:ProviderName; titleSuggestion?:string; ende
   /** The conversation's Claude subagents, last state of each. */
   tasks: SubagentTask[]
   assignmentSession?:string; model?: string; context?: { used: number; window?: number }; status?: string; cwd?: string; showPreviousConversations?: boolean; historyAllowed?: boolean; failure?: string }
-export function sessionKey(target: Target) {
-  return JSON.stringify([target.environmentId, target.workspaceId ?? '', target.sessionId ?? ''])
-}
-function openedTitle(event:Event,language:Locale,sessions:Map<string,Session>) {
-  const payload=event.payload, title=String(payload.title ?? event.target.sessionId)
-  const source=payload.titleSource
-  if(isRecord(source) && source.kind==='terminal')return translate(language,'terminalConversation')
-  if(isRecord(source) && source.kind==='branch') {
-    const parent=typeof source.sessionId==='string' ? sessions.get(sessionKey({...event.target,sessionId:source.sessionId})) : undefined
-    return translate(language,'branchTitle',parent?.title ?? source.base)
-  }
-  // Only the original opened event for an independent session comes from the
-  // automatic counter. Subsequent rename events always carry the person's text.
-  const match = payload.role === 'independent' && /^Sessão (\d+)$/.exec(title)
-  return match ? translate(language, 'defaultSessionTitle', match[1]) : title
-}
+export { sessionKey } from '@mirai/contracts'
 export function projectSessions(events: Event[], language=locale()): Session[] {
   const sessions = new Map<string, Session>()
+  const titles = projectSessionTitles(events, language)
   for (const event of events) {
     if (!event.target.sessionId) continue
     const key = sessionKey(event.target)
     if (event.kind === 'session.opened') {
       const previous = sessions.get(key)
-      sessions.set(key, { key,provider:isProviderName(event.payload.provider)?event.payload.provider:previous?.provider??'claude', target: event.target, title: openedTitle(event,language,sessions), titleSuggestion:previous?.titleSuggestion,
+      sessions.set(key, { key,provider:isProviderName(event.payload.provider)?event.payload.provider:previous?.provider??'claude', target: event.target, title: titles.get(key) ?? event.target.sessionId, titleSuggestion:previous?.titleSuggestion,
         accessMode:sessionAccessMode(event.payload.accessMode,event.payload.role==='additional'?'workspace-write':'read-only'),
         cwd: String(event.payload.cwd ?? ''), role: event.payload.role==='principal'?'independent':String(event.payload.role ?? 'additional'), events: previous?.events ?? [],
         queue: previous?.queue ?? { items: [], paused: false }, pendingRequests: previous?.pendingRequests ?? [], running: previous?.running ?? false, tasks: [],
@@ -64,7 +49,6 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
     if (event.target.conversationId !== session.target.conversationId) continue
     if (event.kind==='session.titleSuggested') session.titleSuggestion=String(event.payload.title)
     if (event.kind==='session.titleDecided' || event.kind==='session.renamed') session.titleSuggestion=undefined
-    if (event.kind==='session.renamed') session.title=String(event.payload.title)
     if (event.kind==='session.ended' || event.kind==='session.resumed') session.ended=event.kind==='session.ended'
     if ((event.kind==='session.opened' || event.kind==='session.scope') && typeof event.payload.assignmentSession==='string') session.assignmentSession=event.payload.assignmentSession
     if (event.kind==='assignment.conflict') session.conflict=event
