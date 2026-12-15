@@ -4,6 +4,7 @@ import {isProviderName} from '@mirai/contracts'
 import { randomUUID } from 'node:crypto'
 import { accessModes, command, sessionAccessMode, sessionKey, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
 import { initAccess, sessionFile, decideAccess, requiresMediatedTools } from '../delegations/writeAccess'
+import { changeDelegatedAccess } from '../delegations/changeAccess'
 import { questionsFor, initQuestions, recordQuestion, resolveQuestion, recordAnswer, pendingQuestion, forwardGuidance } from '../delegations/questions'
 import { assignment, delegatedAccess, finalAssignmentText, deliverAssignment, initAssignments, readyTrees, startAssignment } from '../delegations/assign'
 import type { ClaudeTransport } from '../providers/claude'
@@ -99,6 +100,8 @@ export class Chats {
       conversation TEXT NOT NULL, provider TEXT NOT NULL, thread TEXT NOT NULL,
       PRIMARY KEY(conversation,provider,thread),
       FOREIGN KEY(conversation,provider) REFERENCES native_conversations(conversation,provider) ON DELETE CASCADE)`)
+    if (!store.sql.prepare("SELECT 1 FROM pragma_table_info('native_session_tool_catalogs') WHERE name='version'").get())
+      store.sql.exec('ALTER TABLE native_session_tool_catalogs ADD COLUMN version INTEGER NOT NULL DEFAULT 1')
     initHandoffs(store)
     initQueue(store)
     store.sql.exec("CREATE INDEX IF NOT EXISTS session_message_delivery ON events(operation_id,sequence) WHERE kind='chat.messageDelivery'")
@@ -253,7 +256,6 @@ export class Chats {
     const access_source = parent && request.payload.accessMode === undefined ? 'inherited' : 'explicit'
     const session: ChatSession = { accessMode,access_source,provider, id: randomUUID(), workspace, conversation: randomUUID(),
       title, cwd, role, parent: parent?.id ?? null, delegation: parent ? request.operationId : null, thread_id: null, ended_at:null }
-    if(parent && accessModes.indexOf(accessMode)>accessModes.indexOf(parent.accessMode)) throw appError('limitedByTheOriginatingSessionSAccessMode')
     this.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,role,parent,delegation,thread_id,accessMode,provider,display_locale,access_source) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
       .run(session.id, session.workspace, session.conversation, cwd, title, session.role, session.parent, session.delegation, null, accessMode,provider, parent?.display_locale ?? 'en',access_source)
     const target = this.target(session)
@@ -358,7 +360,7 @@ export class Chats {
         'Whenever asked to delegate, call mirai_delegate. End that turn after dispatch. A later turn brings the result back to this session.' + (hasPrevious ? ' Start from this conversation and workspace files. Only use mirai_history to consult earlier conversations after explicit permission. Never retrieve history through shell, provider storage, or another session.' : '')
     const priorThread = session.thread_id
     const legacyCatalog = provider === 'codex' && !!priorThread && !this.store.sql.prepare(`SELECT 1 FROM native_session_tool_catalogs
-      WHERE conversation=? AND provider=? AND thread=?`).get(session.conversation, provider, priorThread)
+      WHERE conversation=? AND provider=? AND thread=? AND version>=?`).get(session.conversation, provider, priorThread, session.role==='independent' ? 2 : 1)
     const connection = app.open(priorThread ?? undefined, sessionTools(session, !!hasPrevious),
       `${roleInstructions} ${accessInstructions} ${sessionToolInstructions}`.trim(),
       { ...session.model ? { model: session.model } : {}, legacyCatalog, ...options })
@@ -368,7 +370,7 @@ export class Chats {
         session.thread_id = thread
         if(persist)this.store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run(thread, session.id)
         if (persist && provider === 'codex' && !priorThread)
-          this.store.sql.prepare('INSERT OR IGNORE INTO native_session_tool_catalogs VALUES(?,?,?)')
+          this.store.sql.prepare('INSERT OR IGNORE INTO native_session_tool_catalogs(conversation,provider,thread,version) VALUES(?,?,?,2)')
             .run(session.conversation, provider, thread)
         return app
       }).catch(error => {
@@ -476,6 +478,7 @@ export class Chats {
     const args = event.args ?? {}
     if (event.tool==='mirai_list_sessions') return JSON.stringify(listSessions(this, this.target(origin), args))
     if (event.tool==='mirai_send_message') return JSON.stringify(await sendSessionMessage(this, this.target(origin), args, event.callId))
+    if (event.tool==='mirai_set_access') return JSON.stringify(await changeDelegatedAccess(this, origin, event))
     if (event.tool==='mirai_file') return sessionFile(this,origin,args,event.callId)
     if (origin.role==='branch') throw appError('toolUnavailableInThisBranch')
     if (origin.parent && ['cancelled','declined'].includes(assignment(this.store,origin.delegation!)?.state ?? '')) throw appError('assignmentClosed')

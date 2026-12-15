@@ -5,7 +5,7 @@ function nameKey(title: string) {
   return title.trim().normalize('NFC').toLowerCase()
 }
 
-export function resolveDestination(destinations: DirectoryDestination[], name: unknown) {
+export function resolveDestination<T extends DirectoryDestination>(destinations: T[], name: unknown) {
   if (typeof name !== 'string' || !name.trim()) throw appError('invalidName')
   const key = nameKey(name)
   const candidates = destinations.filter(destination => nameKey(destination.title) === key)

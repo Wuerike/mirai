@@ -20,13 +20,16 @@ export const assignmentTools = [
 ]
 
 export function delegatedAccess(args: Data, prompt: string | undefined): Data {
-  const { accessMode, ...assignment } = args
-  const choice = prompt?.normalize('NFC').toLowerCase()
+  const assignment = { ...args }
+  delete assignment.accessMode
+  const choice = prompt?.trim().normalize('NFC').toLowerCase()
   if (choice && /\b(?:sem (?:edi(?:tar|ção)|altera(?:r|ções))|não (?:edite|altere|modifique|(?:deve|devem|pode|podem) editar)|(?:somente|apenas|só)(?: de)? leitura|read[- ]only|without (?:edits|editing|changes)|do not (?:edit|modify))\b/u.test(choice))
     return { ...assignment, intent: 'read', accessMode: 'read-only' }
-  if ((accessMode === 'workspace-write' && choice && /\b(?:editar na atividade|workspace-write)\b/u.test(choice)) ||
-      (accessMode === 'full-access' && choice && /\b(?:acesso total|full[- ]access)\b/u.test(choice)))
-    return { ...assignment, accessMode }
+  const requestedMode = choice?.match(/^(?:por favor[ ,]+|please )?(?:delegue|delegate|crie|create) [^\n.!?;:"“”]+ (?:com|with) (editar na atividade|workspace-write|acesso total|full[- ]access)[.!]?$/u)?.[1]
+  if (requestedMode) {
+    const mode = requestedMode === 'editar na atividade' || requestedMode === 'workspace-write' ? 'workspace-write' : 'full-access'
+    return { ...assignment, accessMode: mode }
+  }
   return assignment
 }
 

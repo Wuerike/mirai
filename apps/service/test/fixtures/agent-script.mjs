@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 export async function answer(prompt,call) {
+  if (prompt === 'PACK preparar acesso') return ''
   const [kind,name]=prompt.split(' ')
   if(kind==='EDITAR'){
     const file={path:'nota.txt',worktreeId:name}
@@ -17,6 +18,11 @@ export async function answer(prompt,call) {
 }
 
 export async function communication(prompt, call, rejectNative) {
+  if (prompt === 'Altere o acesso de Revisora para somente leitura.') {
+    const result = JSON.parse(await call('mirai_set_access', { name: 'Revisora', accessMode: 'read-only' }))
+    assert.equal(result.accessMode, 'read-only')
+    return 'Acesso alterado na delegada'
+  }
   if (prompt === 'PACK-DENY') {
     for (const name of ['ListAgents', 'SendMessage']) assert.equal(await rejectNative(name), true, name)
     await assert.rejects(call('mirai_list_sessions', { scope: 'global' }))

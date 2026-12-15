@@ -103,3 +103,38 @@ async function scopedCommunication(deny: boolean) {
 
 test('PACK-011 Os quatro canais vedam comunicação global nativa', () => scopedCommunication(true))
 test('PACK os quatro adaptadores publicam e encaminham as ferramentas da atividade', () => scopedCommunication(false))
+
+test('PACK os quatro adaptadores alteram o acesso da própria delegada', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mirai-agents-access-')), previous = process.env.MIRAI_WORKSPACE_ROOT
+  process.env.MIRAI_WORKSPACE_ROOT = join(dir, 'activities')
+  const env = { environmentId: 'test' }
+  const store = new Store(join(dir, 'db.sqlite'), env.environmentId), chats = chatsFor(store, controlledAgents())
+  const call = (action: string, target: Target, payload = {}) => dispatch(store, command(action, target, payload))
+  try {
+    const scope = (await call('workspace.create', env, { title: 'Origem', selection: [] })).target as Target
+    for (const provider of ['claude', 'codex', 'opencode', 'copilot']) {
+      const origin = (await call('session.create', scope, { provider, accessMode: 'workspace-write' })).target as Target
+      if (provider === 'codex') {
+        store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run('codex-catalogo-sem-acesso', origin.sessionId!)
+        store.sql.prepare('INSERT INTO native_session_tool_catalogs(conversation,provider,thread) VALUES(?,?,?)')
+          .run(origin.conversationId!, provider, 'codex-catalogo-sem-acesso')
+      }
+      const target = (await call('assignment.start', origin, { title: 'Revisora', instruction: 'PACK preparar acesso', intent: 'edit' })).target as Target
+      await call('chat.send', origin, { text: 'Altere o acesso de Revisora para somente leitura.' })
+      const events = () => store.events(0, 2048).filter(e => e.target.sessionId === origin.sessionId)
+      for (let i = 0; i < 100 && !events().some(e => e.kind === 'turn.completed'); i++) await new Promise(resolve => setTimeout(resolve, 20))
+      assert.equal(events().findLast(e => e.kind === 'turn.completed')?.payload.status, 'completed', provider)
+      assert.equal(events().findLast(e => e.kind === 'chat.item')?.payload.text, 'Acesso alterado na delegada', provider)
+      assert.equal(chats.session(target).accessMode, 'read-only')
+      assert.equal(chats.session(target).conversation, target.conversationId)
+      assert.equal(chats.session(origin).accessMode, 'workspace-write')
+      await call('assignment.end', target)
+    }
+  } finally {
+    chats.close()
+    store.close()
+    if (previous === undefined) delete process.env.MIRAI_WORKSPACE_ROOT
+    else process.env.MIRAI_WORKSPACE_ROOT = previous
+    await rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 })
+  }
+})
