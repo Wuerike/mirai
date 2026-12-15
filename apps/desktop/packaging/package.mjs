@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { packager } from '@electron/packager'
 import { execFileSync } from 'node:child_process'
-import { packageTarget } from './targets.ts'
+import { packageTarget,servicePackages } from './targets.ts'
 import { verifyPackage } from './verify.mjs'
 import { macSigning, updateConfiguration } from './update-config.mjs'
 
@@ -55,9 +55,7 @@ try {
   await mkdir(service)
   await cp('dist/service/main.cjs',join(service,'main.cjs'))
   await cp('dist/service/prepare-root.cjs',join(service,'prepare-root.cjs'))
-  // The SDK root entry embeds its JS peers. Its CLI, the PTY addon and DuckDB resolve their native packages at runtime.
-  for(const name of ['@github/copilot-sdk','vscode-jsonrpc','lossless-json','koffi','zod','@lydell/node-pty','@anthropic-ai/claude-agent-sdk','@duckdb/node-api','@duckdb/node-bindings']) await install(name)
-  for(const name of [target.pty,target.sdk,target.copilot,target.duckdb,target.koffi]) await install(name)
+  for(const name of servicePackages(target))await install(name)
   const archive=join(temp,'node-runtime')
   await extract(target.runtimePackage+'@'+nodeVersion,archive)
   const destination=join(runtimes,target.id)

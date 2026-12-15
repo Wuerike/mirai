@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {readFileSync} from 'node:fs'
-import {cp,mkdir,mkdtemp,rm,symlink} from 'node:fs/promises'
+import {cp,mkdir,mkdtemp,rm,symlink,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join,resolve} from 'node:path'
 import test,{type TestContext} from 'node:test'
@@ -59,4 +59,33 @@ test('PACK Verificador recusa a configuração com um SDK embutido',async t=>{
       {message:`Cliente ou SDK embutido: ${name}`})
     await rm(sdk,{recursive:true})
   }
+})
+
+test('PACK Quatro composições mantêm apenas componentes de serviço necessários',async()=>{
+  const {installerFiles,packageTarget,servicePackages}=await import('../../desktop/packaging/targets.ts')
+  for(const {platform,arch} of installerFiles(manifest.version)){
+    const target=packageTarget(platform,arch)
+    assert.deepEqual([...servicePackages(target)].sort(),[
+      '@duckdb/node-api','@duckdb/node-bindings',`@duckdb/node-bindings-${platform}-${arch}`,
+      '@lydell/node-pty',`@lydell/node-pty-${platform}-${arch}`,'zod',
+    ].sort())
+    assert.ok(target.runtimePackage.startsWith('node-'))
+  }
+})
+
+test('PACK Árvore do instalador rejeita executáveis e SDKs aninhados sob outros nomes',async t=>{
+  const {verifyPackContents}=await import('../../desktop/packaging/verify-service.ts')
+  const {service,modules}=await isolatedService(t)
+  const shared=join(modules,'zod')
+  await mkdir(shared)
+  await writeFile(join(shared,'package.json'),JSON.stringify({name:'zod'}))
+  assert.deepEqual(await verifyPackContents(service),{packages:['zod'],forbidden:[]})
+  const alias=join(modules,'zod','node_modules','transporte')
+  await mkdir(alias,{recursive:true})
+  await writeFile(join(alias,'package.json'),JSON.stringify({name:'@github/copilot-sdk'}))
+  await assert.rejects(verifyPackContents(service),{message:'Cliente ou SDK embutido: @github/copilot-sdk'})
+  await rm(alias,{recursive:true})
+  await mkdir(join(service,'bin'))
+  await writeFile(join(service,'bin','claude.exe'),'executável de ensaio')
+  await assert.rejects(verifyPackContents(service),{message:'Cliente ou SDK embutido: bin/claude.exe'})
 })

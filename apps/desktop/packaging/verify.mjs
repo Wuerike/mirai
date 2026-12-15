@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { assertReturn, packageRecord } from './update-smoke.mjs'
 import { releaseStatus } from '../src/updates/release.ts'
 import { installerFiles, packageTarget } from './targets.ts'
-import { verifyServiceRuntime } from './verify-service.ts'
+import { verifyPackContents,verifyServiceRuntime } from './verify-service.ts'
 
 async function binary(path,platform,arch) {
   const file=await open(path)
@@ -54,6 +54,7 @@ export async function verifyPackage(product,platform,arch,version,nodeVersion,co
   const resources=join(contents,platform==='darwin'?'Resources':'resources')
   const executable=platform==='darwin'?join(contents,'MacOS','Mirai'):join(product,platform==='win32'?'Mirai.exe':'Mirai')
   const service=join(resources,'service'),modules=join(service,'node_modules')
+  await verifyPackContents(contents)
   await binary(executable,platform,arch)
   for(const file of ['package.json','desktop/main.cjs','desktop/preload.cjs','ui/index.html','ui/mirai.svg','ui/mirai.png']) await access(join(resources,'app',file))
   assert.equal(JSON.parse(await readFile(join(resources,'app','package.json'))).version,version)
