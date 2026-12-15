@@ -280,6 +280,44 @@ async function continueWithoutAgent(page){
   await waitFor(page,dialog=>!document.querySelector(dialog)&&document.querySelector('.composer-field textarea'),agentDialog)
 }
 
+async function emptyProjectHome(t){
+  const page=await desktop(t,'setup')
+  await continueWithoutAgent(page)
+  await clickAgentControl(page,'.rail-brand')
+  await waitFor(page,()=>document.querySelector('.home .actions button'))
+  assert.deepEqual((await packCommand(page,'catalog.list',{environmentId:page.scope.environmentId})).projects,[])
+  return page
+}
+
+test('PACK-108 Catálogo vazio explica a criação só com título',async t=>{
+  const page=await emptyProjectHome(t)
+  await clickAgentControl(page,'.home .actions button','Iniciar atividade')
+  await waitFor(page,()=>document.querySelector('.page-lede')?.textContent==='Dê um título para começar com Rascunhos.')
+  assert.equal(await page.eval(()=>document.querySelector('.form [type=submit]').disabled),true)
+})
+
+test('PACK-119 Título sem projetos nem agentes abre Rascunhos',async t=>{
+  const page=await emptyProjectHome(t)
+  await clickAgentControl(page,'.home .actions button','Iniciar atividade')
+  await waitFor(page,()=>document.querySelector('.form input[required]'))
+  await clickAgentControl(page,'.form input[required]')
+  await page.type('Notas sem projeto')
+  await waitFor(page,()=>document.querySelector('.form [type=submit]')?.disabled===false)
+  await clickAgentControl(page,'.form [type=submit]')
+  await waitFor(page,()=>document.querySelector('.nav-activity-row [aria-expanded=true] .nav-activity-title')?.textContent==='Notas sem projeto')
+  await showDrafts(page)
+  assert.equal(await page.eval(()=>!!document.querySelector('dialog.agent-setup[open]')),false)
+  assert.deepEqual(await agentAttempts(page),[])
+})
+
+test('PACK-120 Iniciar atividade continua sendo a ação principal',async t=>{
+  const page=await emptyProjectHome(t)
+  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.home .actions button.primary')].map(button=>[button.textContent,button.disabled])),
+    [['Iniciar atividade',false]])
+  await clickAgentControl(page,'.home .actions button.primary','Iniciar atividade')
+  await waitFor(page,()=>document.querySelector('.page h1')?.textContent==='Nova atividade')
+})
+
 test('PACK-065 Sem agente preserva operações locais',async t=>{
   const page=await desktop(t,'setup-history')
   await page.resize([1280,840])

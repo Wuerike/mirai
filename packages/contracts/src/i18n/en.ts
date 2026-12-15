@@ -761,6 +761,7 @@ export const en = {
     deleteActivity: "Delete activity",
     projectFolderSelectionHint: "Choose the Git clone folders and the default branch for each.",
     activitySetupHint: "Name the task and select its projects.",
+    activityDraftsSetupHint: "Enter a title to start with Drafts.",
     projectNoun: "project",
     projectsNoun: "projects",
     fileNoun: "file",

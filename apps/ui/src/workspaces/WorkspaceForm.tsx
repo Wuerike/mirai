@@ -36,7 +36,7 @@ export function projectActivities(events:Event[]) {
 export function WorkspaceForm({environmentId, onOpen}: {environmentId: string; onOpen: (target: Target) => void}) {
   const {accessMode,provider}=useContext(SessionDefaultsContext)
   const [title, setTitle] = useState('')
-  const {catalog,error,setError} = useCatalog(environmentId)
+  const {catalog,loaded,error,setError} = useCatalog(environmentId)
   const [selection,setSelection] = useState<Selection[]>([])
   const [preview,setPreview] = useState({title:'',path:''})
   const [busy,setBusy] = useState(false)
@@ -60,7 +60,7 @@ export function WorkspaceForm({environmentId, onOpen}: {environmentId: string; o
     } catch(err) {setError(errorText(err))} finally {setBusy(false)}
   }
   const path=preview.title === title ? preview.path : ''
-  return <Page title={t('newActivity')} lede={t('activitySetupHint')}>
+  return <Page title={t('newActivity')} lede={t(loaded && !catalog.projects.length ? 'activityDraftsSetupHint' : 'activitySetupHint')}>
     <form className="form" onSubmit={submit}>
       <div className="field-group">
         <label>{t('activityTitle')}<input required value={title} autoComplete="off" placeholder={t('activityTitlePlaceholder')} onChange={e=>setTitle(e.target.value)}/></label>
