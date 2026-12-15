@@ -47,7 +47,7 @@ if (behavior === 'login-fixture') {
   console.log('Autenticação do cliente de teste')
 } else if (args.join(' ') === '--version') {
   if (behavior === 'broken') process.exit(2)
-  console.log(versions[provider])
+  console.log(behavior==='prefixed' ? 'opencode v2.5.1' : behavior==='no-version' ? 'opencode (development build)' : versions[provider])
 } else if (provider === 'claude' && args.join(' ') === 'auth status --json') {
   if (behavior === 'old') process.exit(2)
   console.log(JSON.stringify({loggedIn:signedIn}))

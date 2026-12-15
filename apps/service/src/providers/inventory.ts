@@ -63,7 +63,7 @@ export async function inspectAgent(id:ProviderName,environment:AgentEnvironment,
   }
   let version:string|undefined
   try{
-    version=(await probeAgentProgram(program)).match(/\b\d+\.\d+\.\d+(?:[-+][\w.-]+)?\b/)?.[0]
+    version=(await probeAgentProgram(program)).match(/(?<![\w.])v?(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)\b/)?.[1]
     if(!version)return {id,status:'incompatible'}
     return {id,status:await agentAuthenticated(id,program)?'ready':'login',version}
   }catch(error){

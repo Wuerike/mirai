@@ -76,6 +76,8 @@ test('PACK-061 Cliente sem login sinaliza autenticação',async t=>{
   }
   assert.deepEqual(await probe('signed-out','opencode'),{id:'opencode',status:'ready',version:'2.5.1'})
   assert.deepEqual(await probe('old','opencode'),{id:'opencode',status:'incompatible',version:'2.5.1'})
+  assert.deepEqual(await probe('prefixed','opencode'),{id:'opencode',status:'ready',version:'2.5.1'})
+  assert.deepEqual(await probe('no-version','opencode'),{id:'opencode',status:'incompatible'})
   const frames=(await readFile(trace,'utf8')).trim().split('\n').map(line=>JSON.parse(line))
   const signedOut=(id:ProviderName)=>frames.filter(frame=>frame.provider===id&&frame.behavior==='signed-out')
   for(const [id,expected] of [
