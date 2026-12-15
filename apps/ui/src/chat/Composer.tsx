@@ -119,11 +119,11 @@ function ModePicker({ session, limit, disabled }: { session: Session; limit?: Ac
  * The message field: Enter sends, Shift+Enter breaks the line, the draft survives per conversation.
  * While a turn runs and the field is empty, "Parar" takes the place of "Enviar".
  */
-export function Composer({ session, limit, connected, available, failed, onResume }: { session: Session; limit?: AccessMode; connected: boolean; available: boolean; failed: boolean; onResume:()=>void }) {
+export function Composer({ session, limit, connected, available, canExecute, failed, onResume }: { session: Session; limit?: AccessMode; connected: boolean; available: boolean; canExecute: boolean; failed: boolean; onResume:()=>void }) {
   const [choosingAgent, setChoosingAgent] = useState(false)
   const selection = useRef<Promise<boolean> | null>(null)
   const waitingToSend = useRef(false)
-  const canSend = connected && available && !failed
+  const canSend = canExecute && available && !failed
   const conversation = session.target.conversationId ?? session.key
   // The draft keeps mentions short; `mentions` holds their full paths, and the stored draft is the full text.
   const mentions = useRef<Mentions>(new Map())
@@ -283,10 +283,10 @@ export function Composer({ session, limit, connected, available, failed, onResum
     {error && <p className="composer-error" role="alert">{error}</p>}
     <div className="composer-bar">
       <Handoff key={conversation} session={session} connected={connected && available} choosingAgent={choosingAgent} onInitialChoice={chooseInitialAgent}/>
-      <ModelPicker key={providerCatalogKey(session)} session={session} disabled={!connected || choosingAgent}/>
+      <ModelPicker key={providerCatalogKey(session)} session={session} disabled={!canExecute || choosingAgent}/>
       <ModePicker session={session} limit={limit} disabled={session.target.delegationId
         ? !connected || !!session.ended || (!available && !session.conflict)
-        : !canSend}/>
+        : !connected || !available || failed}/>
       {session.context && <ContextRing context={session.context}/>}
       {stopping ? <button type="button" className="composer-stop" aria-label={t('stop')} title={t('stop')} disabled={!connected} onClick={() => void stop()}><span/></button>
         : <button type="submit" className="composer-send" aria-label={t('send')} title={t('send')}

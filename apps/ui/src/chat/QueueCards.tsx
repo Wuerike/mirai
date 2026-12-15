@@ -16,7 +16,7 @@ function ImageCount({count}:{count:number}) {
   return <span className="queue-images" title={label}><Icon name="image"/><span aria-hidden="true">{count}</span><span className="sr-only">{label}</span></span>
 }
 
-export function QueueCards({ session, connected }: { session: Session; connected: boolean }) {
+export function QueueCards({ session, connected, canExecute }: { session: Session; connected: boolean; canExecute:boolean }) {
   const [error, setError] = useState('')
   const [open, setOpen] = useState(true)
   const [editing, setEditing] = useState<Editing>()
@@ -72,7 +72,7 @@ export function QueueCards({ session, connected }: { session: Session; connected
       {!item.sender && <>
         <button type="button" className="ghost-button" aria-label={t('edit')} title={t('edit')}
           onClick={() => startEdit(item)}><Icon name="edit"/></button>
-        <button type="button" className="ghost-button" aria-label={t('sendNow')} title={t('sendNow')} disabled={!connected}
+        <button type="button" className="ghost-button" aria-label={t('sendNow')} title={t('sendNow')} disabled={!canExecute}
           onClick={() => void run('chat.queue.sendNow', { id: item.id })}><Icon name="send"/></button>
       </>}
       <button type="button" className="ghost-button" aria-label={t('remove')} title={t('remove')} disabled={!connected}
@@ -83,7 +83,7 @@ export function QueueCards({ session, connected }: { session: Session; connected
     <header className="queue-head">
       <button type="button" className="queue-toggle" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
         {items.length} {t('inQueue')}<Icon name="chevron"/></button>
-      {paused && <span className="queue-paused">{t('queuePaused')} <button type="button" className="ghost-button" disabled={!connected}
+      {paused && <span className="queue-paused">{t('queuePaused')} <button type="button" className="ghost-button" disabled={!canExecute}
         onClick={() => void run('chat.queue.resume')}>{t('resume')}</button></span>}
     </header>
     {open && <ul className="queue-list" id={listId}>

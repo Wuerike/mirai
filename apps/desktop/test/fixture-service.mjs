@@ -18,7 +18,7 @@ import { dispatch } from '../../service/src/commands.ts'
 // The controlled provider opens slowly. Only the short delegation scenarios receive an answer.
 const dir=process.argv.at(-1), mode=process.env.MIRAI_DESKTOP_TEST_AGENTS
 const scripted=mode==='scripted'||mode==='usage-scripted'
-const setup=mode==='setup'
+const setup=mode==='setup'||mode==='setup-history'
 if(scripted){
 const originalRunning = Object.getOwnPropertyDescriptor(Claude.prototype, 'running').get
 Object.defineProperty(Claude.prototype, 'running', { get() { return this.packWaiting || originalRunning.call(this) } })
@@ -168,8 +168,16 @@ const env = { environmentId: 'test' }
 const store = new Store(join(dir, 'mirai.sqlite'), env.environmentId)
 const activity = await dispatch(store, command('workspace.create', env, { title: 'Desktop test', selection: [], accessMode: 'workspace-write' }))
 await dispatch(store, command('navigation.select', activity.target))
+if(mode==='setup-history'){
+  const session=store.events(0).find(event=>event.kind==='workspace.created').payload.initialSession
+  store.append(command('chat.send',session),'chat.message',{role:'user',text:'Histórico guardado antes da remoção'})
+}
 store.close()
-const close=await serve(env.environmentId,dir,scripted?{...providerRegistry(),checkInstallation:undefined}:controlledAgents(mode==='offline'),
+const agents=scripted?{...providerRegistry(),checkInstallation:undefined}:controlledAgents(mode==='offline')
+if(setup)agents.checkInstallation=async id=>{
+  if(!existsSync(join(dir,'agent-present-'+id)))throw appError('agentUnavailableDetail',id,id)
+}
+const close=await serve(env.environmentId,dir,agents,
   usageFixtures(dir,mode),{
     async inspect(id){
       return {id,status:!setup||existsSync(join(dir,'agent-present-'+id))?'ready':'missing'}

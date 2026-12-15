@@ -3,8 +3,8 @@ import { command, type Event, type Target } from '@mirai/contracts'
 import { Notice } from '../ui/Page'
 import { useAction } from '../ui/useAction'
 
-export function DeliveryReview({ delivery, messages, current, title, approved, connected, onRefresh }: {
-  delivery: Event; messages: Event[]; current: Target; title:string; approved: Target; connected: boolean; onRefresh: () => void
+export function DeliveryReview({ delivery, messages, current, title, approved, connected, canExecute, onRefresh }: {
+  delivery: Event; messages: Event[]; current: Target; title:string; approved: Target; connected: boolean; canExecute:boolean; onRefresh: () => void
 }) {
   const { busy, error, run } = useAction()
   const reset = delivery.target.conversationId !== current.conversationId
@@ -14,7 +14,7 @@ export function DeliveryReview({ delivery, messages, current, title, approved, c
   return <Notice tone="warn" className="delivery-review" title={t('uncertainDelivery')} label={t('deliveryReview')} actions={<>
       <button type="button" disabled={!connected || busy} onClick={() => decide('received')}>{t('iAlreadyReceivedTheResult')}</button>
       {changed ? <button type="button" className="primary" disabled={busy} onClick={onRefresh}>{t('reviewNewDestination')}</button> :
-        <button type="button" className="primary" disabled={!connected || busy} onClick={() => decide('resend')}>{reset ? t('resendToTheCurrentConversation') : t('authorizeResend')}</button>}
+        <button type="button" className="primary" disabled={!canExecute || busy} onClick={() => decide('resend')}>{reset ? t('resendToTheCurrentConversation') : t('authorizeResend')}</button>}
     </>}>
     <p>{t('deliveryUncertaintyPrefix')} <strong>{title}</strong> {t('deliveryUncertaintyReviewHint')}</p>
     <section className="delivery-log" aria-label={t('originalDestinationHistory')} role="log">{messages.map(event =>

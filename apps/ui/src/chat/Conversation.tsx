@@ -3,7 +3,7 @@ import {providerNames} from '@mirai/contracts'
 import {createTerminal} from '../worktrees/Terminals'
 import { modeLabels } from '../sessions/AccessModePicker'
 import { useContext, useEffect, useMemo, useState } from 'react'
-import { command, type WorkspaceTab, type Event } from '@mirai/contracts'
+import { command, type WorkspaceTab, type Event, type AgentClient } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import { sessionEffectiveAccess, type Session } from '../navigation'
 import { PastTimeline, Timeline, type MarkdownActions } from './TimelineView'
@@ -48,12 +48,14 @@ function ChatStart() {
 }
 
 /** The session's chat: live timeline, queue and composer; archived sessions are read only. */
-export function Conversation({ session, connected, archived, previous, open, otherSessions }: { open:(item:WorkspaceTab)=>void; archived?:boolean; previous?:Event[]; session: Session; otherSessions:Session[]; connected: boolean }) {
+export function Conversation({ session, connected, client, checkingAgents, archived, previous, open, otherSessions }: { open:(item:WorkspaceTab)=>void; archived?:boolean; previous?:Event[]; session: Session; otherSessions:Session[]; connected: boolean; client?:AgentClient; checkingAgents:boolean }) {
   const messages = usePendingMessages(session.target.conversationId ?? session.key, session.events)
   const [resuming,setResuming]=useState(false)
   const job=session.assignment ?? otherSessions.find(s=>s.target.sessionId===session.assignmentSession)?.assignment
   const limit=otherSessions.find(s=>s.target.sessionId===session.assignmentSession)?.accessMode
   const available=!job || job.state==='active' || (job.intent==='read' && job.state==='blocked')
+  const canExecute=connected&&client?.status==='ready'
+  const agent=providerNames[session.provider??'claude']
   const [languages,setLanguages]=useState<string[]>([])
   useEffect(()=>{
     let active=true
@@ -94,7 +96,7 @@ export function Conversation({ session, connected, archived, previous, open, oth
     <Timeline conversation={session.target.conversationId ?? session.key} events={messages} cwd={cwd} target={session.target} markdown={markdown} readOnly={archived} toolCalls={toolCalls}
       running={session.running} onOpen={available ? target=>open({kind:'session',target}) : undefined}
       empty={!failure && (archived ? <p className="chat-start">{t('noMessagesInThisConversation')}</p> : <ChatStart/>)}/>
-    {failure && <div className="conversation-alert"><ConnectionError agent={providerNames[session.provider??'claude']} failure={failure} error={error} busy={busy} connected={connected} reconnect={()=>void sessionAction('chat.reconnect')}/></div>}
+    {failure && <div className="conversation-alert"><ConnectionError agent={agent} failure={failure} error={error} busy={busy} connected={canExecute} reconnect={()=>void sessionAction('chat.reconnect')}/></div>}
     {!!(conversations.length || rewound.length) && <details className="previous-conversations"><summary>{t('earlierConversations')}</summary>
       {conversations.map(([id,events])=><PastTimeline key={id} events={events} cwd={cwd} target={{...session.target,conversationId:id}} markdown={markdown} toolCalls={toolCalls}/>)}
       {rewound.map((events,i)=><PastTimeline key={`rewound:${events[0]?.sequence ?? i}`} events={events} cwd={cwd} target={session.target} markdown={markdown} toolCalls={toolCalls}/>)}
@@ -102,9 +104,12 @@ export function Conversation({ session, connected, archived, previous, open, oth
     {!archived && <>
       {!available && session.question && <p className="chat-note">{t('endedAssignmentAnswerHint')}</p>}
       <SubagentStrip session={session} open={task=>{ const tab=subagentTab(task); if(tab) open(tab) }}/>
-      <QueueCards session={session} connected={connected}/>
+      <QueueCards session={session} connected={connected} canExecute={canExecute}/>
       <PendingDock session={session}/>
-      <Composer session={session} limit={limit} connected={connected} available={available} failed={!!failure} onResume={()=>setResuming(true)}/>
+      {connected&&!canExecute&&!failure&&<p className="chat-note" role="status">
+        {checkingAgents?t('agentSetupChecking'):agent+t(client?.status==='login'?'signInRequiredSuffix':'providerUnavailableSuffix')}
+      </p>}
+      <Composer session={session} limit={limit} connected={connected} available={available} canExecute={canExecute} failed={!!failure} onResume={()=>setResuming(true)}/>
       {resuming && <ResumeSession sessions={otherSessions} close={()=>setResuming(false)} open={target=>open({kind:'session',target})}/>}
     </>}
     {archived && <p className="composer-mode archived-mode"><Icon name="shield"/><output aria-label={t('sessionAccessMode')}>{modeLabels[sessionEffectiveAccess(session)]}</output></p>}

@@ -29,6 +29,7 @@ import { SessionDefaultsContext, readSessionDefaults } from './sessions/defaults
 import { SessionRow, TitleSuggestion } from './sessions/SessionActions'
 import { SettingsDetail, SettingsList, settingsTitle, type SettingsPage } from './settings/Settings'
 import { AgentSetup } from './settings/AgentSetup'
+import { useAgentInventory } from './settings/useAgentInventory'
 import { ExplorerResizer, SidebarResizer, rail as railWidth, useExplorerWidth, useSidebarWidth } from './SidebarResizer'
 import { EmptyState, Notice } from './ui/Page'
 import { day, iso } from './ui/format'
@@ -137,8 +138,24 @@ export function App() {
   const currentEnv=environments.find(e=>e.id===scope?.environmentId)
   const scopeConnected=currentEnv?.connected
   const environmentId=scope?.environmentId,workspaceId=scope?.workspaceId
-  const setupTarget=scopeConnected&&scope ? {environmentId:scope.environmentId,workspaceId:scope.workspaceId} :
+  const setupTarget=scope ? (scopeConnected ? {environmentId:scope.environmentId,workspaceId:scope.workspaceId} : undefined) :
     chosen ? {environmentId:chosen.id} : undefined
+  const setupKey=setupTarget&&stripKey(setupTarget)
+  const [openSetup,setOpenSetup]=useState<string>()
+  const [dismissedSetup,setDismissedSetup]=useState<string>()
+  const agents=useAgentInventory(setupTarget,!!setupKey&&openSetup===setupKey)
+  const inventoryId=agents.inventory?.environmentId
+  useEffect(()=>{
+    if(!setupKey||agents.checking||dismissedSetup===setupKey)return
+    if(inventoryId && !agents.inventory?.clients.some(client=>client.status==='ready') &&
+        !localStorage.getItem('mirai:agent-setup:'+inventoryId) || agents.error)setOpenSetup(setupKey)
+  },[setupKey,agents.inventory,agents.error,agents.checking,inventoryId,dismissedSetup])
+  function dismissAgentSetup(){
+    if(inventoryId)localStorage.setItem('mirai:agent-setup:'+inventoryId,'continued')
+    setDismissedSetup(setupKey)
+    setOpenSetup(undefined)
+  }
+  const sessionClient=agents.inventory?.clients.find(client=>client.id===(current?.provider??'claude'))
   const environmentEvents=currentEnv?.events
   const subagentsBySession=useMemo(()=>{
     const groups=new Map<string,SubagentTask[]>()
@@ -378,9 +395,10 @@ export function App() {
         {currentEnv?.connected === false && <Notice tone="warn" className="main-notice" role="status">{t('serviceDisconnectedRetryHint')}</Notice>}
         {current.assignment && <AssignmentPanel archived={activity?.archived} key={current.key} session={current} onOpen={navigate}/>}
         {reviewing && review && !activity?.archived ? <DeliveryReview key={reviewing.sequence} delivery={reviewing} approved={review.approved}
-           current={current.target} title={current.title} connected={!!currentEnv?.connected} onRefresh={()=>openReview(reviewing)}
+           current={current.target} title={current.title} connected={!!currentEnv?.connected} canExecute={sessionClient?.status==='ready'} onRefresh={()=>openReview(reviewing)}
           messages={currentEnv?.events.filter(e=>(e.kind==='chat.message' || (e.kind==='chat.item' && e.payload.kind==='text' && e.payload.streaming===false && !e.payload.parentId)) &&
              sessionKey(e.target)===current.key && e.target.conversationId===reviewing.target.conversationId) ?? []} /> : <Conversation open={openTab} otherSessions={activitySessions.filter(s=>s.key!==current.key)} key={current.target.conversationId ?? current.key} session={current} connected={!!currentEnv?.connected} archived={activity?.archived}
+           client={sessionClient} checkingAgents={agents.checking}
            previous={current.showPreviousConversations ? currentEnv?.events.filter(e=>(e.kind.startsWith('chat.') || e.kind.startsWith('turn.') || e.kind.startsWith('handoff.')) &&
             e.target.sessionId===current.target.sessionId && e.target.conversationId!==current.target.conversationId) : undefined} />}
         {current.cwd && <details className="resource-location" key={"location-"+current.key}><summary>{t('sessionLocation')}</summary><code className="path">{current.cwd}</code></details>}
@@ -393,6 +411,6 @@ export function App() {
     {explorerVisible && !explorerCollapsed && <ExplorerResizer width={explorerWidth} resize={setExplorerWidth}/>}
     {drawer && <button type="button" className="drawer-backdrop" aria-label={t('closePanel')} onClick={()=>setDrawer(undefined)}/>}
   </div><SubscriptionFooter environmentId={usageEnv?.connected ? usageEnv.id : undefined}/>
-    {setupTarget&&<AgentSetup key={stripKey(setupTarget)} target={setupTarget}/>}
+    {setupTarget&&openSetup===setupKey&&<AgentSetup key={setupKey} target={setupTarget} state={agents} dismiss={dismissAgentSetup}/>}
   </div></SessionDefaultsContext.Provider>
 }

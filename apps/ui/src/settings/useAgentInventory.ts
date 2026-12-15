@@ -1,0 +1,74 @@
+import {command,type AgentInstallation,type AgentInventoryState,type Target} from '@mirai/contracts'
+import {useCallback,useEffect,useMemo,useState} from 'react'
+import {errorText} from '../ui/useAction'
+
+interface Snapshot {
+  scope: Target
+  inventory?: AgentInventoryState
+  installations: AgentInstallation[]
+  checking: boolean
+  error?: unknown
+}
+
+export function useAgentInventory(target:Target|undefined,watch:boolean) {
+  const environmentId=target?.environmentId,workspaceId=target?.workspaceId
+  const scope=useMemo(()=>environmentId?{environmentId,...workspaceId&&{workspaceId}}:undefined,[environmentId,workspaceId])
+  const [state,setState]=useState<Snapshot>()
+  const current=state?.scope===scope?state:undefined
+
+  const detect=useCallback(async()=>{
+    if(!scope)return
+    setState(previous=>({
+      ...(previous?.scope===scope?previous:{scope,installations:[]}),checking:true,error:undefined,
+    }))
+    try{
+      const reply=await window.mirai!.command(command('providers.detect',scope))
+      const inventory=reply.inventory as AgentInventoryState
+      setState(previous=>{
+        if(previous?.scope!==scope)return previous
+        return {...previous,checking:false,inventory:latest(previous.inventory,inventory)}
+      })
+    }catch(error){
+      setState(previous=>previous?.scope===scope?{...previous,checking:false,inventory:undefined,error}:previous)
+    }
+  },[scope])
+  useEffect(()=>{void detect()},[detect])
+
+  const polling=watch||current?.inventory?.status==='checking'||current?.installations.some(operation=>operation.status==='installing')
+  useEffect(()=>{
+    if(!scope||!polling)return
+    const target=scope
+    let active=true,timer:ReturnType<typeof setTimeout>
+    async function refresh(){
+      try{
+        const reply=await window.mirai!.command(command('providers.status',target))
+        if(!active)return
+        const snapshot=reply.inventory as AgentInventoryState|null
+        const installations=reply.installations as AgentInstallation[]
+        setState(previous=>previous?.scope===target?{
+          ...previous,installations,inventory:snapshot?latest(previous.inventory,snapshot):previous.inventory,
+        }:previous)
+      }catch{}
+      if(active)timer=setTimeout(()=>void refresh(),260)
+    }
+    void refresh()
+    return ()=>{active=false;clearTimeout(timer)}
+  },[scope,polling])
+
+  function acceptInstallation(entry:AgentInstallation){
+    setState(previous=>previous&&previous.scope===scope?{
+      ...previous,installations:[...previous.installations.filter(item=>item.provider!==entry.provider),entry],
+    }:previous)
+  }
+  return {inventory:current?.inventory,installations:current?.installations??[],detect,acceptInstallation,
+    checking:!!scope&&(!current||current.checking||current.inventory?.status==='checking'),
+    error:current?.error?errorText(current.error):''}
+}
+
+function latest(previous:AgentInventoryState|undefined,next:AgentInventoryState) {
+  if(previous?.environmentId===next.environmentId && (
+    previous.generation>next.generation ||
+    previous.generation===next.generation && previous.status!=='checking' && next.status==='checking'
+  ))return previous
+  return next
+}

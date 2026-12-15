@@ -1,10 +1,11 @@
-import {command,formatMessage,providerNames,type AgentClient,type AgentInstallation,type AgentInventoryState,type ProviderName,type Target} from '@mirai/contracts'
-import {useEffect,useState} from 'react'
+import {command,formatMessage,providerNames,type AgentClient,type AgentInstallation,type ProviderName,type Target} from '@mirai/contracts'
+import {useState} from 'react'
 import {Dialog} from '../ui/Dialog'
 import {useAction} from '../ui/useAction'
 import {AgentSignIn} from './AgentSignIn'
 import {locale} from './locale'
 import {t} from './text'
+import type {useAgentInventory} from './useAgentInventory'
 
 const providers=Object.keys(providerNames) as ProviderName[]
 const labels:Record<AgentClient['status'],Parameters<typeof t>[0]>={
@@ -12,80 +13,38 @@ const labels:Record<AgentClient['status'],Parameters<typeof t>[0]>={
   incompatible:'agentSetupIncompatible',failed:'agentSetupCheckFailed',
 }
 
-export function AgentSetup({target}:{target:Target}){
-  const [inventory,setInventory]=useState<AgentInventoryState>()
-  const [installations,setInstallations]=useState<AgentInstallation[]>([])
-  const [open,setOpen]=useState(false)
+export function AgentSetup({target,state,dismiss}:{target:Target;state:ReturnType<typeof useAgentInventory>;dismiss:()=>void}){
+  const {inventory,installations,checking,detect,acceptInstallation}=state
   const [selected,select]=useState<ProviderName>()
   const [signIn,setSignIn]=useState<{provider:ProviderName;operationId:string}>()
-  const detect=useAction(),install=useAction()
-  const {run:runDetect}=detect
-  const {environmentId,workspaceId}=target
-  const scope={environmentId,...workspaceId&&{workspaceId}}
-
-  useEffect(()=>{
-    let active=true
-    void runDetect(()=>window.mirai!.command(command('providers.detect',{environmentId,...workspaceId&&{workspaceId}}))).then(reply=>{
-      if(!active||!reply)return
-      const snapshot=reply.inventory as AgentInventoryState
-      setInventory(snapshot)
-      if(!snapshot.clients.some(client=>client.status==='ready')&&!localStorage.getItem('mirai:agent-setup:'+snapshot.environmentId))setOpen(true)
-    })
-    return ()=>{active=false}
-  },[environmentId,workspaceId,runDetect])
-
-  useEffect(()=>{
-    if(!open)return
-    let active=true,timer:ReturnType<typeof setTimeout>
-    const scope={environmentId,...workspaceId&&{workspaceId}}
-    async function refresh(){
-      try{
-        const reply=await window.mirai!.command(command('providers.status',scope))
-        if(!active)return
-        const snapshot=reply.inventory as AgentInventoryState|null
-        if(snapshot)setInventory(current=>current&&current.generation>snapshot.generation?current:snapshot)
-        setInstallations(reply.installations as AgentInstallation[])
-      }catch{}
-      if(active)timer=setTimeout(()=>void refresh(),260)
-    }
-    void refresh()
-    return ()=>{active=false;clearTimeout(timer)}
-  },[environmentId,workspaceId,open])
+  const install=useAction()
 
   function close(){
     if(selected){select(undefined);return}
     if(signIn){setSignIn(undefined);return}
-    if(inventory)localStorage.setItem('mirai:agent-setup:'+inventory.environmentId,'continued')
-    setOpen(false)
-  }
-
-  async function checkAgain(){
-    const reply=await detect.run(()=>window.mirai!.command(command('providers.detect',scope)))
-    if(reply)setInventory(reply.inventory as AgentInventoryState)
+    dismiss()
   }
 
   async function confirm(provider:ProviderName){
-    const result=await install.run(()=>window.mirai!.command(command('providers.install',scope,{provider,confirmed:true})))
+    const result=await install.run(()=>window.mirai!.command(command('providers.install',target,{provider,confirmed:true})))
     if(!result)return
     const entry=result.installation as AgentInstallation
-    setInstallations(current=>[...current.filter(item=>item.provider!==provider),entry])
+    acceptInstallation(entry)
     select(undefined)
   }
 
   async function startSignIn(provider:ProviderName){
-    const result=await install.run(()=>window.mirai!.command(command('providers.login',scope,{provider})))
+    const result=await install.run(()=>window.mirai!.command(command('providers.login',target,{provider})))
     if(typeof result?.operationId==='string')setSignIn({provider,operationId:result.operationId})
   }
 
-  if(!open)return null
   const available=inventory?.clients.some(client=>client.status==='ready')
-  const checking=detect.busy||inventory?.status==='checking'
-  const error=install.error||detect.error
+  const error=install.error||state.error
   const title=signIn?t('agentSetupSignIn',providerNames[signIn.provider]):
     selected?t('agentSetupConfirm',providerNames[selected]):t('agentSetupTitle')
   return <Dialog label={title} className="agent-setup" onClose={close}>
     <h2>{title}</h2>
-    {signIn?<AgentSignIn target={scope} operationId={signIn.operationId} back={()=>setSignIn(undefined)}/>:
+    {signIn?<AgentSignIn target={target} operationId={signIn.operationId} back={()=>setSignIn(undefined)}/>:
       selected?<div className="dialog-actions">
         <button type="button" onClick={()=>select(undefined)}>{t('cancel')}</button>
         <button type="button" className="primary" disabled={install.busy} onClick={()=>void confirm(selected)}>{t('agentSetupConfirmInstall')}</button>
@@ -115,14 +74,14 @@ export function AgentSetup({target}:{target:Target}){
                   disabled={checking||installing||install.busy} onClick={()=>select(provider)}>
                   {t(operation?.status==='failed'?'agentSetupRetryInstall':'agentSetupInstall',name)}</button>}
                 {installing&&<button type="button" disabled={install.busy} onClick={()=>void install.run(()=>window.mirai!.command(
-                  command('providers.cancelInstall',scope,{provider,operationId:operation.operationId})))}>
+                  command('providers.cancelInstall',target,{provider,operationId:operation.operationId})))}>
                   {t('agentSetupCancelInstall')}</button>}
               </div>
             </li>
           })}
         </ul>
         <div className="dialog-actions">
-          <button type="button" disabled={checking} onClick={()=>void checkAgain()}>{t('agentSetupDetectAgain')}</button>
+          <button type="button" disabled={checking} onClick={()=>void detect()}>{t('agentSetupDetectAgain')}</button>
           <button type="button" className="primary" onClick={close}>{t(available?'agentSetupDone':'agentSetupContinue')}</button>
         </div>
       </>}

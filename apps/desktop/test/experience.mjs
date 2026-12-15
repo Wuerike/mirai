@@ -333,12 +333,15 @@ const packCommand = (page, action, target, payload = {}) => page.eval((action,ta
 const agentDialog='dialog.agent-setup[open]'
 const waitAgentText=(page,text)=>waitFor(page,(dialog,text)=>document.querySelector(dialog)?.textContent.includes(text),agentDialog,text)
 const clickAgentControl=async(page,selector,label)=>{
-  const [x,y]=await page.eval((selector,label)=>{
+  const position=await page.eval((selector,label)=>{
     const button=[...document.querySelectorAll(selector)].find(button=>!label||button.textContent===label)
+    if(!button)return null
     button.scrollIntoView({block:'nearest'})
     const bounds=button.getBoundingClientRect()
     return [bounds.left+bounds.width/2,bounds.top+bounds.height/2]
   },selector,label)
+  assert.ok(position,`Controle ausente: ${selector} ${label??''}`)
+  const [x,y]=position
   await page.clickAt(x,y)
 }
 const clickAgentButton=async(page,label)=>{
@@ -363,6 +366,71 @@ test('PACK-064 Entrada vazia oferece instalar ou continuar',async t=>{
   await clickAgentButton(page,'Cancelar')
   await clickAgentButton(page,'Continuar sem agente')
   await waitFor(page,dialog=>!document.querySelector(dialog)&&document.querySelector('#chat-message'),agentDialog)
+  assert.deepEqual(await agentAttempts(page),[])
+})
+
+async function continueWithoutAgent(page){
+  await clickAgentButton(page,'Continuar sem agente')
+  await waitFor(page,dialog=>!document.querySelector(dialog)&&document.querySelector('#chat-message'),agentDialog)
+}
+
+test('PACK-065 Sem agente preserva operações locais',async t=>{
+  const page=await desktop(t,'setup-history')
+  await page.resize([1280,840])
+  await continueWithoutAgent(page)
+  await waitFor(page,()=>document.querySelector('.user-bubble')?.textContent==='Histórico guardado antes da remoção')
+  const project=join(page.dir,'projeto-local')
+  await mkdir(project)
+  git(project,'init','-q','-b','main')
+  git(project,'commit','--allow-empty','-qm','base')
+  await page.folders([project])
+  await clickAgentControl(page,'.activity-rail button[aria-label="Projetos"]')
+  await waitFor(page,()=>document.querySelector('.clone-form .folder-trigger'))
+  await clickAgentControl(page,'.clone-form .folder-trigger')
+  await waitFor(page,()=>document.querySelector('.clone-entry select')?.value==='main')
+  await clickAgentControl(page,'.clone-form [type=submit]')
+  await waitFor(page,()=>document.querySelector('.sidebar-panel .nav-entry-name')?.textContent==='projeto-local')
+  await clickAgentControl(page,'.activity-rail button[aria-label="Atividades"]')
+  await waitFor(page,()=>document.querySelector('button[aria-label="Nova atividade"]'))
+  await clickAgentControl(page,'button[aria-label="Nova atividade"]')
+  await waitFor(page,()=>document.querySelector('.form .path-preview'))
+  await clickAgentControl(page,'.form input[required]')
+  await page.type('Atividade sem agente')
+  await waitFor(page,()=>document.querySelector('.form [type=submit]')?.disabled===false)
+  await clickAgentControl(page,'.form [type=submit]')
+  await waitFor(page,()=>document.querySelector('.nav-activity-row [aria-expanded=true] .nav-activity-title')?.textContent==='Atividade sem agente')
+  await waitFor(page,()=>document.querySelector('button[aria-label="Nova aba"]'))
+  await newTab(page,'Novo arquivo')
+  await waitFor(page,()=>document.querySelector('.file-view .monaco-editor'))
+  await clickAgentControl(page,'.file-view .view-lines')
+  await page.type('Arquivo criado sem agente')
+  await waitFor(page,()=>document.querySelector('.file-view [role=status]')?.textContent==='Não salvo')
+  await page.chord('Mod+s')
+  await waitFor(page,()=>document.querySelector('.file-view [role=status]')?.textContent==='')
+  await clickAgentControl(page,'.rail-settings')
+  await waitFor(page,()=>document.querySelector('.settings-detail h1')?.textContent==='Sessões')
+  await page.restart()
+  await waitFor(page,()=>document.querySelector('.file-view .view-lines')?.textContent.replace(/\s/g,' ').includes('Arquivo criado sem agente'))
+  await page.eval(()=>[...document.querySelectorAll('.nav-activity-row [aria-expanded]')].find(button=>button.textContent==='Desktop test').click())
+  await waitFor(page,()=>document.querySelector('.user-bubble')?.textContent==='Histórico guardado antes da remoção')
+  assert.equal(await page.eval(dialog=>!!document.querySelector(dialog),agentDialog),false)
+  assert.deepEqual(await agentAttempts(page),[])
+})
+
+test('PACK-066 Execução indisponível preserva o texto',async t=>{
+  const page=await desktop(t,'setup')
+  await continueWithoutAgent(page)
+  const draft='Delegue esta revisão depois'
+  await clickAgentControl(page,'#chat-message')
+  await page.type(draft)
+  assert.equal(await page.eval(()=>document.querySelector('.composer-send').disabled),true)
+  await page.key('Enter')
+  assert.equal(await page.eval(()=>document.querySelector('#chat-message').value),draft)
+  const {tabs}=await packCommand(page,'tabs.read',page.scope)
+  await assert.rejects(packCommand(page,'assignment.start',tabs[0].target,{title:'Sem agente',instruction:draft}),/claude/i)
+  await page.restart()
+  await waitFor(page,draft=>document.querySelector('#chat-message')?.value===draft,draft)
+  assert.equal(await page.eval(()=>document.querySelectorAll('.user-bubble, .nav-session[title="Sem agente"]').length),0)
   assert.deepEqual(await agentAttempts(page),[])
 })
 
