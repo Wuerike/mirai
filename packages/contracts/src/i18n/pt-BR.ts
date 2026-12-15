@@ -420,6 +420,7 @@ export const ptBR = {
     windowMenu: "Menu da janela",
     previousTab: "Aba anterior",
     nextTab: "Próxima aba",
+    selectTabPosition: "Selecionar aba {0}",
     firstTab: "Primeira aba",
     lastTab: "Última aba",
     closeThisTab: "Fechar esta aba",

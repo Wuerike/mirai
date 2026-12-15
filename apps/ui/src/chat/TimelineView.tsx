@@ -97,7 +97,7 @@ export function Timeline({ conversation, events, cwd, target, toolCalls = 'colla
   })
   const far = virtualizer.getDistanceFromEnd() > followPx
   // The virtualizer keeps the end through rows that grow or arrive; a viewport that shrinks (queue cards, composer lines) is followed here.
-  const following = useRef(true)
+  const following = useRef(!saved || saved.end)
   useEffect(() => {
     const el = scroll.current
     if (!el) return
@@ -113,7 +113,7 @@ export function Timeline({ conversation, events, cwd, target, toolCalls = 'colla
     if (!saved || saved.end) latest.current.virtualizer.scrollToEnd()
     return () => {
       const { virtualizer, expanded } = latest.current
-      positions.set(conversation, { offset: virtualizer.scrollOffset ?? 0, end: virtualizer.getDistanceFromEnd() <= followPx,
+      positions.set(conversation, { offset: virtualizer.scrollOffset ?? 0, end: following.current,
         measurements: virtualizer.takeSnapshot(), expanded })
     }
   }, [conversation, saved])

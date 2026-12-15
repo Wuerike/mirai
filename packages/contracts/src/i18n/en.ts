@@ -418,6 +418,7 @@ export const en = {
     windowMenu: "Window menu",
     previousTab: "Previous tab",
     nextTab: "Next tab",
+    selectTabPosition: "Select tab {0}",
     firstTab: "First tab",
     lastTab: "Last tab",
     closeThisTab: "Close this tab",

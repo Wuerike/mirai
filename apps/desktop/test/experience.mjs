@@ -1348,6 +1348,177 @@ test('PACK-099 Salvar fechar e enviar atingem só o destino',async t=>{
   assert.equal((await packCommand(page,'draft.read',leftFile.target,{path:leftFile.path})).content,'Documento da esquerda')
 })
 
+const sessionTitle=number=>'Sessão '+number
+
+async function keyboardPanes(t,left,right,{navigatorPlatform=process.platform==='darwin'?'Linux x86_64':undefined,title=sessionTitle}={}){
+  const page=await desktop(t,'scripted',{navigatorPlatform})
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  const {tabs:[first],revision}=await readTabs(page)
+  const sessions=[first]
+  for(let number=2;number<=left.length+right.length;number++){
+    const {target}=await packCommand(page,'session.create',page.scope)
+    sessions.push({kind:'session',target})
+  }
+  for(const [index,tab] of sessions.entries()){
+    const number=index+1
+    if(title(number)!==sessionTitle(number))await packCommand(page,'session.rename',tab.target,{title:title(number)})
+  }
+  const groups=[left,right].map((numbers,index)=>{
+    const keys=numbers.map(number=>tabKey(sessions[number-1]))
+    return {id:index===0?'primary':'secondary',keys,selected:keys[0]}
+  })
+  const layout={groups,focus:'primary',ratio:.5}
+  await packCommand(page,'tabs.save',page.scope,{tabs:sessions,revision,selected:groups[0].selected,layout})
+  await page.reload()
+  await waitPaneSelections(page,title(left[0]),title(right[0]))
+  return {page,sessions}
+}
+
+test('PACK-093 Ctrl Tab e inverso circulam no grupo em foco',async t=>{
+  const {page}=await keyboardPanes(t,[2,1,3],[5,4])
+  await clickCenter(page,paneComposer('secondary'))
+  await page.chord('Ctrl+Shift+Tab')
+  await waitPaneSelections(page,'Sessão 2','Sessão 4')
+  await page.chord('Ctrl+Tab')
+  await waitPaneSelections(page,'Sessão 2','Sessão 5')
+  await clickCenter(page,paneComposer('primary'))
+  for(const name of ['Sessão 1','Sessão 3','Sessão 2']){
+    await page.chord('Ctrl+Tab')
+    await waitPaneSelections(page,name,'Sessão 5')
+  }
+  await page.chord('Ctrl+Shift+Tab')
+  await waitPaneSelections(page,'Sessão 3','Sessão 5')
+})
+
+test('PACK-094 Atalhos de vizinhança por plataforma',async t=>{
+  await t.test('Ctrl PgUp e PgDn no editor e no terminal',async t=>{
+    const {page}=await keyboardPanes(t,[1,2],[3])
+    await resizeView(page,1440,900)
+    await chooseFromTabMenu(page,'Novo arquivo','.workspace-tabs[data-pane="primary"]')
+    const editor=paneBody('primary')+' .view-lines'
+    await typeInPane(page,editor,'Edição durante a navegação')
+    await waitFor(page,selector=>document.querySelector(selector+' .file-status [role=status]')?.textContent==='Não salvo',paneBody('primary'))
+    const [fileTitle]=await paneSelections(page)
+    await page.chord('Ctrl+PageDown')
+    await waitPaneSelections(page,'Sessão 1','Sessão 3')
+    await page.chord('Ctrl+PageUp')
+    await waitPaneSelections(page,fileTitle,'Sessão 3')
+    await waitFor(page,selector=>document.querySelector(selector)?.textContent.replace(/\s/g,' ').includes('Edição durante a navegação'),editor)
+    await chooseFromTabMenu(page,'Novo terminal','.workspace-tabs[data-pane="secondary"]')
+    await waitFor(page,()=>document.querySelector('.xterm-rows')?.textContent.includes('MIRAI>'))
+    const [,terminalTitle]=await paneSelections(page)
+    await clickCenter(page,'.terminal-host .xterm')
+    await waitFor(page,()=>document.activeElement.closest('.xterm'))
+    await page.chord('Ctrl+PageDown')
+    assert.deepEqual(await paneSelections(page),[fileTitle,terminalTitle])
+  })
+  await t.test('Command Option com setas e Command com números no perfil Mac',async t=>{
+    const {page}=await keyboardPanes(t,[1,2,3],[4],{navigatorPlatform:'MacIntel'})
+    assert.equal(await page.eval(()=>navigator.platform),'MacIntel')
+    await clickCenter(page,paneComposer('primary'))
+    await page.chord('Ctrl+PageDown')
+    assert.deepEqual(await paneSelections(page),['Sessão 1','Sessão 4'])
+    await page.chord('Cmd+Alt+ArrowLeft')
+    await waitPaneSelections(page,'Sessão 3','Sessão 4')
+    await page.chord('Cmd+Alt+ArrowRight')
+    await waitPaneSelections(page,'Sessão 1','Sessão 4')
+    await page.chord('Cmd+2')
+    await waitPaneSelections(page,'Sessão 2','Sessão 4')
+    await page.chord('Cmd+9')
+    await waitPaneSelections(page,'Sessão 3','Sessão 4')
+  })
+})
+
+test('PACK-095 Posições um a oito respeitam o grupo em foco',async t=>{
+  const order=[8,7,6,5,4,3,2,1]
+  const {page}=await keyboardPanes(t,order,[9])
+  await clickCenter(page,paneComposer('primary'))
+  await page.chord('Ctrl+Tab')
+  await waitPaneSelections(page,'Sessão 7','Sessão 9')
+  for(const [index,number] of order.entries()){
+    await page.chord('Ctrl+'+(index+1))
+    await waitPaneSelections(page,sessionTitle(number),'Sessão 9')
+  }
+  await clickCenter(page,paneComposer('secondary'))
+  await page.chord('Ctrl+8')
+  assert.deepEqual(await paneSelections(page),['Sessão 1','Sessão 9'])
+})
+
+test('PACK-096 Nove seleciona a última aba',async t=>{
+  const {page}=await keyboardPanes(t,[1,2,3,4,5,6,7,8,9,10],[11])
+  await clickCenter(page,paneComposer('primary'))
+  await page.chord('Ctrl+9')
+  await waitPaneSelections(page,'Sessão 10','Sessão 11')
+  await clickCenter(page,paneComposer('secondary'))
+  await page.chord('Ctrl+9')
+  assert.deepEqual(await paneSelections(page),['Sessão 10','Sessão 11'])
+})
+
+test('PACK-097 Barra revela a aba sem deslocar o chat',async t=>{
+  const title=number=>`Sessão ${number} · Notas detalhadas da revisão do projeto`
+  const {page,sessions:[session]}=await keyboardPanes(t,[1,2,3,4,5,6,7,8,9,10],[11],{title})
+  await resizeView(page,700,480)
+  await withStore(page,store=>{
+    for(let index=1;index<=56;index++)store.append({target:session.target,operationId:crypto.randomUUID()},'chat.item',{
+      kind:'text',itemId:crypto.randomUUID(),provider:'claude',text:`Nota ${index} da revisão. Compare as fontes e registre a decisão.`,streaming:false,at:Date.now(),
+    })
+  })
+  const history=paneBody('primary')+' .history-scroll'
+  await waitFor(page,selector=>document.querySelector(selector)?.scrollTop>900,history)
+  await clickCenter(page,paneComposer('primary'))
+  const point=await page.eval(selector=>{
+    const bounds=document.querySelector(selector).getBoundingClientRect()
+    return [bounds.left+bounds.width/2,bounds.top+bounds.height/2]
+  },history)
+  await page.wheel(...point,0,-550)
+  await waitFor(page,selector=>{
+    const area=document.querySelector(selector)
+    return area.scrollTop>20 && area.scrollHeight-area.clientHeight-area.scrollTop>250
+  },history)
+  const before=await page.eval(selector=>document.querySelector(selector).scrollTop,history)
+  const lastVisible=()=>page.eval(title=>{
+    const strip=document.querySelector('.workspace-tabs[data-pane="primary"] [role=tablist]')
+    const tab=[...strip.querySelectorAll('[role=tab]')].find(el=>el.textContent===title)
+    const a=tab.getBoundingClientRect(),b=strip.getBoundingClientRect()
+    return a.left>=b.left-1&&a.right<=b.right+1
+  },title(10))
+  assert.equal(await lastVisible(),false)
+  await page.chord('Ctrl+9')
+  await waitPaneSelections(page,title(10),title(11))
+  await t.waitFor(async()=>assert.equal(await lastVisible(),true),{timeout:8000})
+  await page.chord('Ctrl+1')
+  await waitPaneSelections(page,title(1),title(11))
+  await waitFor(page,(selector,before)=>Math.abs(document.querySelector(selector).scrollTop-before)<=2,history,before)
+})
+
+test('PACK Navegação remapeada respeita a captura e a composição',async t=>{
+  const {page}=await keyboardPanes(t,[1,2],[3])
+  await openShortcutSettings(page)
+  await openRecorder(page,'app.tabPrevious')
+  await page.chord('Ctrl+Tab')
+  assert.equal(await page.eval(()=>document.querySelector('[data-key-capture]').value),'Ctrl+Tab')
+  assert.match(await page.eval(()=>document.querySelector('dialog [role=alert]').textContent),/Próxima aba/)
+  assert.equal(await page.eval(()=>document.querySelector('[data-apply-key]').disabled),true)
+  await page.key('Escape')
+  await waitFor(page,()=>!document.querySelector('dialog'))
+  await openRecorder(page,'app.tabNext')
+  await page.chord('Ctrl+Alt+F11')
+  await clickCenter(page,'[data-apply-key]')
+  await waitFor(page,()=>!document.querySelector('dialog'))
+  await page.restart()
+  await waitPaneSelections(page,'Sessão 1','Sessão 3')
+  await clickCenter(page,paneComposer('primary'))
+  await page.chord('Ctrl+Tab')
+  assert.deepEqual(await paneSelections(page),['Sessão 1','Sessão 3'])
+  assert.deepEqual(await page.eval(()=>{
+    const event=new KeyboardEvent('keydown',{key:'F11',code:'F11',ctrlKey:true,altKey:true,isComposing:true,bubbles:true,cancelable:true})
+    return [event.isComposing,document.activeElement.dispatchEvent(event)]
+  }),[true,true])
+  assert.deepEqual(await paneSelections(page),['Sessão 1','Sessão 3'])
+  await page.chord('Ctrl+Alt+F11')
+  await waitPaneSelections(page,'Sessão 2','Sessão 3')
+})
+
 async function packWheelHistory(page, distance) {
   const { x,y } = await page.eval(() => {
     const box = document.querySelector('.history-scroll').getBoundingClientRect()

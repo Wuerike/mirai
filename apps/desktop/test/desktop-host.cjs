@@ -15,7 +15,10 @@ async function start() {
   app.setPath('userData', join(dir, 'electron'))
   await app.whenReady()
   const language = desktopLocale(app.getPath('userData'),process.env.MIRAI_FIXTURE_LOCALE)
-  const options = windowOptions(resolve('dist/desktop/preload.cjs'),language.value)
+  const navigatorPlatform=process.env.MIRAI_FIXTURE_PLATFORM
+  const preload=navigatorPlatform ? 'dist/desktop-test-preload.cjs' : 'dist/desktop/preload.cjs'
+  const options = windowOptions(resolve(preload),language.value)
+  if(navigatorPlatform)options.webPreferences.additionalArguments.push(`--mirai-fixture-platform=${navigatorPlatform}`)
   const window = new BrowserWindow({ ...options, show: false,
     webPreferences: { ...options.webPreferences, backgroundThrottling: false, offscreen: true } })
   window.webContents.setFrameRate(60)
@@ -103,8 +106,9 @@ async function start() {
       if (action === 'type') await debug('Input.insertText', { text: value })
       if(action==='chord'){
         const parts=value.split('+'),name=parts.pop(),key=name.length===1?name.toLowerCase():name
-        const code=/^[a-z]$/i.test(name)?'Key'+name.toUpperCase():name
-        const virtual=({Enter:13,Escape:27,Tab:9,ArrowRight:39,ArrowDown:40,Home:36,End:35,Backspace:8,Delete:46})[name]??(/^F\d+$/.test(name)?111+Number(name.slice(1)):name.toUpperCase().charCodeAt(0))
+        const code=/^[a-z]$/i.test(name)?'Key'+name.toUpperCase():/^\d$/.test(name)?'Digit'+name:name
+        const virtual=({Enter:13,Escape:27,Tab:9,ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40,PageUp:33,PageDown:34,
+          Home:36,End:35,Backspace:8,Delete:46})[name]??(/^F\d+$/.test(name)?111+Number(name.slice(1)):name.toUpperCase().charCodeAt(0))
         const modifiers=parts.reduce((v,p)=>v|({Ctrl:2,Cmd:4,Alt:1,Shift:8,Mod:process.platform==='darwin'?4:2}[p]??0),0)
         const event={key,code,windowsVirtualKeyCode:virtual,modifiers}
         await debug('Input.dispatchKeyEvent',{...event,type:'rawKeyDown'})

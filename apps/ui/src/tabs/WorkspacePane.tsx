@@ -46,8 +46,10 @@ export function WorkspacePane({activity,strip,sessions,edit,select,save,actions,
     if(!pane || !selected || !pane.items.length)return true
     const {items,group}=pane
     const current=group.keys.indexOf(selected)
-    const next=(current+items.length+(navigation==='next' ? 1 : -1))%items.length
+    const next=typeof navigation==='number' ? navigation-1 : navigation==='last' ? items.length-1
+      : (current+items.length+(navigation==='next' ? 1 : -1))%items.length
     const item=items[next]
+    if(!item)return true
     const key=tabKey(item)
     if(key===selected)return true
     if(frame.current.contains(source))pendingFocus.current={key,composer:!!source.closest('.composer-field')}

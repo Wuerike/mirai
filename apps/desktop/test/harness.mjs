@@ -10,6 +10,8 @@ export async function buildFixtures() {
   const common = { bundle: true, platform: 'node', target: 'node24', packages: 'external' }
   await build({ ...common, format: 'esm', entryPoints: ['apps/desktop/test/fixture-service.mjs'], outfile: 'dist/desktop-test-service.mjs' })
   await build({ ...common, entryPoints: ['apps/desktop/test/desktop-host.cjs'], outfile: 'dist/desktop-test-host.cjs' })
+  await build({ ...common, packages:'bundle', external:['electron'],
+    entryPoints: ['apps/desktop/test/platform-preload.cjs'], outfile: 'dist/desktop-test-preload.cjs' })
 }
 
 function ready(child) {
@@ -47,7 +49,7 @@ async function quitChild(child){
   }finally{controller.abort()}
 }
 
-export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,secondaryAgents}={}) {
+export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,secondaryAgents,navigatorPlatform}={}) {
   const dir = await mkdtemp(join(tmpdir(), 'mirai-desktop-test-'))
   const children = []
   t.after(async () => {
@@ -77,7 +79,7 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
   const pending = new Map()
   async function launch() {
     host = spawn(electron, ['dist/desktop-test-host.cjs', dir], {stdio,env:{...process.env,MIRAI_FIXTURE_UPDATES:updates?'1':'',
-      MIRAI_FIXTURE_LOCALE:locale??'',MIRAI_FIXTURE_SECONDARY:secondary?.dir??''}})
+      MIRAI_FIXTURE_LOCALE:locale??'',MIRAI_FIXTURE_SECONDARY:secondary?.dir??'',MIRAI_FIXTURE_PLATFORM:navigatorPlatform??''}})
     children.push(host)
     await ready(host)
     host.on('message', ({ id, result, error }) => {

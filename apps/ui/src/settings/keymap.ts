@@ -31,7 +31,7 @@ export const scopes={
   terminal:{get label(){return t('interactiveTerminal')},selector:".xterm",parent:""},
 } as const
 export type Scope=keyof typeof scopes
-export type TabNavigation='next'|'previous'
+export type TabNavigation='next'|'previous'|'last'|number
 export interface Binding {
   id:string;scope:Scope;label:string;defaultKey:string;when?:string;command?:string;native?:boolean;readonly?:boolean
   tabNavigation?:TabNavigation
@@ -42,6 +42,14 @@ export function appBindings():Binding[]{
     {id:"app.close",scope:"app",label:t('closeTab'),defaultKey:platformKey("Mod+W")},
     {id:"app.tabNext",scope:"app",label:t('nextTab'),defaultKey:"Ctrl+Tab",tabNavigation:"next"},
     {id:"app.tabPrevious",scope:"app",label:t('previousTab'),defaultKey:"Ctrl+Shift+Tab",tabNavigation:"previous"},
+    {id:"app.tabNextNeighbor",scope:"app",label:t('nextTab'),defaultKey:platformKey(mac()?"Cmd+Alt+Right":"Ctrl+PageDown"),tabNavigation:"next"},
+    {id:"app.tabPreviousNeighbor",scope:"app",label:t('previousTab'),defaultKey:platformKey(mac()?"Cmd+Alt+Left":"Ctrl+PageUp"),tabNavigation:"previous"},
+    ...Array.from({length:8},(_,index)=>{
+      const position=index+1
+      return {id:`app.tabPosition.${position}`,scope:"app" as const,label:t('selectTabPosition',position),
+        defaultKey:platformKey(`Mod+${position}`),tabNavigation:position}
+    }),
+    {id:"app.tabLast",scope:"app",label:t('lastTab'),defaultKey:platformKey("Mod+9"),tabNavigation:"last"},
     {id:"tabs.prev",scope:"tabs",label:t('previousTab'),defaultKey:platformKey("Left")},
     {id:"tabs.next",scope:"tabs",label:t('nextTab'),defaultKey:platformKey("Right")},
     {id:"tabs.first",scope:"tabs",label:t('firstTab'),defaultKey:platformKey("Home")},
