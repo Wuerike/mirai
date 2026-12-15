@@ -180,6 +180,8 @@ if(setup)agents.checkInstallation=async id=>{
 const close=await serve(env.environmentId,dir,agents,
   usageFixtures(dir,mode),{
     async inspect(id){
+      const path=join(dir,'agent-status-'+id)
+      if(setup&&existsSync(path))return {id,status:readFileSync(path,'utf8')}
       return {id,status:!setup||existsSync(join(dir,'agent-present-'+id))?'ready':'missing'}
     },
     async install(id,environment,_approved,signal){

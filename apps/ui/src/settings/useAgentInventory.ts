@@ -1,6 +1,7 @@
-import {command,type AgentInstallation,type AgentInventoryState,type Target} from '@mirai/contracts'
+import {command,providerNames,type AgentClient,type AgentInstallation,type AgentInventoryState,type Target} from '@mirai/contracts'
 import {useCallback,useEffect,useMemo,useState} from 'react'
 import {errorText} from '../ui/useAction'
+import {t} from './text'
 
 interface Snapshot {
   scope: Target
@@ -71,4 +72,13 @@ function latest(previous:AgentInventoryState|undefined,next:AgentInventoryState)
     previous.generation===next.generation && previous.status!=='checking' && next.status==='checking'
   ))return previous
   return next
+}
+
+export function detectedAgents(inventory?:AgentInventoryState) {
+  return inventory?.clients.filter(client=>client.status==='ready'||client.status==='login')??[]
+}
+
+export function agentOptionLabel(client:AgentClient){
+  const label=providerNames[client.id]
+  return client.status==='login'?`${label} · ${t('agentSetupLoginPending')}`:label
 }

@@ -434,6 +434,70 @@ test('PACK-066 Execução indisponível preserva o texto',async t=>{
   assert.deepEqual(await agentAttempts(page),[])
 })
 
+const defaultAgent='.settings-detail select[aria-label="Agente padrão"]'
+const manageAgents='.settings-detail .agent-configuration button'
+const agentOptions=(page,selector)=>page.eval(selector=>[...document.querySelector(selector).options].filter(option=>option.value)
+  .map(option=>[option.value,option.textContent]),selector)
+
+async function openAgentSettings(page){
+  await waitFor(page,()=>document.querySelector('.rail-settings'))
+  await clickAgentControl(page,'.rail-settings')
+  await waitFor(page,()=>document.querySelector('.settings-detail h1')?.textContent==='Sessões')
+}
+
+async function rescanAgents(page,button,status,done){
+  await clickAgentControl(page,button)
+  await waitAgentText(page,'Configurar agentes')
+  await clickAgentButton(page,'Detectar novamente')
+  await waitAgentText(page,status)
+  await clickAgentButton(page,done)
+  await waitFor(page,dialog=>!document.querySelector(dialog),agentDialog)
+}
+
+test('PACK-067 Configuração oferece instalação em separado',async t=>{
+  const page=await desktop(t,'setup')
+  await continueWithoutAgent(page)
+  await openAgentSettings(page)
+  assert.deepEqual(await agentOptions(page,defaultAgent),[])
+  assert.equal(await page.eval(selector=>document.querySelector(selector).disabled,defaultAgent),true)
+  await waitFor(page,selector=>document.querySelector(selector),manageAgents)
+  await clickAgentControl(page,manageAgents)
+  await waitAgentText(page,'Nenhum cliente de agente encontrado')
+  await clickAgentButton(page,'Instalar Codex')
+  await waitAgentText(page,'Instalar Codex neste ambiente?')
+  await clickAgentButton(page,'Cancelar')
+  await clickAgentButton(page,'Continuar sem agente')
+  await waitFor(page,dialog=>!document.querySelector(dialog),agentDialog)
+  assert.deepEqual(await agentAttempts(page),[])
+  assert.deepEqual(await agentOptions(page,defaultAgent),[])
+})
+
+test('PACK Preferência de agente reaparece com o cliente e mantém login pendente visível',async t=>{
+  const page=await desktop(t,'setup')
+  await continueWithoutAgent(page)
+  await openAgentSettings(page)
+  await writeFile(join(page.dir,'agent-present-codex'),'externo')
+  await writeFile(join(page.dir,'agent-status-opencode'),'login')
+  await writeFile(join(page.dir,'agent-status-copilot'),'incompatible')
+  await rescanAgents(page,manageAgents,'Codex disponível','Concluir')
+  assert.deepEqual(await agentOptions(page,defaultAgent),[['codex','Codex'],['opencode','OpenCode · Autenticação pendente']])
+  await page.eval(selector=>document.querySelector(selector).focus(),defaultAgent)
+  await page.chord('Home')
+  await waitFor(page,selector=>document.querySelector(selector)?.value==='codex',defaultAgent)
+  await removeFile(join(page.dir,'agent-present-codex'))
+  await rescanAgents(page,manageAgents,'CodexAusente','Continuar sem agente')
+  assert.deepEqual(await agentOptions(page,defaultAgent),[['opencode','OpenCode · Autenticação pendente']])
+  assert.equal(await page.eval(selector=>document.querySelector(selector).value,defaultAgent),'')
+  await page.restart()
+  await openAgentSettings(page)
+  await waitFor(page,selector=>[...document.querySelector(selector).options].some(option=>option.value==='opencode'),defaultAgent)
+  assert.equal(await page.eval(selector=>document.querySelector(selector).value,defaultAgent),'')
+  await writeFile(join(page.dir,'agent-present-codex'),'externo')
+  await rescanAgents(page,manageAgents,'Codex disponível','Concluir')
+  assert.equal(await page.eval(selector=>document.querySelector(selector).value,defaultAgent),'codex')
+  assert.deepEqual(await agentAttempts(page),[])
+})
+
 test('PACK-070 Progresso impede uma segunda instalação',async t=>{
   const page=await desktop(t,'setup')
   const pause=join(page.dir,'agent-install-pause')

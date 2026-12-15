@@ -676,6 +676,7 @@ export const ptBR = {
     sessionNoun: "sessão",
     language: "Idioma",
     defaultAgent: "Agente padrão",
+    chooseAgent: "Escolher agente",
     agentSetupTitle: "Configurar agentes",
     agentSetupEmpty: "Nenhum cliente de agente encontrado neste ambiente.",
     agentSetupChecking: "Verificando clientes de agentes…",

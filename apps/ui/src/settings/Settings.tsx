@@ -1,5 +1,4 @@
 import { t } from './text'
-import {providerNames,type ProviderName} from '@mirai/contracts'
 import { useEffect, useState } from 'react'
 import { command, isRecord, type Data } from '@mirai/contracts'
 import { AccessModePicker, modeLabels } from '../sessions/AccessModePicker'
@@ -11,6 +10,7 @@ import { errorText } from '../ui/useAction'
 import { UpdateSettings } from '../updates/UpdateSettings'
 import { Appearance } from './AppearanceSettings'
 import { Shortcuts } from './Shortcuts'
+import {agentOptionLabel,detectedAgents,type useAgentInventory} from './useAgentInventory'
 export type SettingsPage = 'shortcuts'| 'appearance'| 'sessions'|'tools'|'archive'|'updates'
 
 const pages:{id:SettingsPage;title:string;value:(defaults:SessionDefaults)=>string}[] = [
@@ -32,15 +32,31 @@ export function SettingsList({defaults,selected,select}:{defaults:SessionDefault
   </section>
 }
 
-export function SettingsDetail({page,defaults,save,environmentId}:{page:SettingsPage;defaults:SessionDefaults;save:(defaults:SessionDefaults)=>void;environmentId?:string}) {
+export function SettingsDetail({page,defaults,save,environmentId,agents,configureAgents}:{
+  page:SettingsPage;defaults:SessionDefaults;save:(defaults:SessionDefaults)=>void;environmentId?:string
+  agents:ReturnType<typeof useAgentInventory>;configureAgents?:()=>void
+}) {
   function apply(value:SessionDefaults){ storeSessionDefaults(value); save(value) }
+  const clients=detectedAgents(agents.inventory)
+  const selected=clients.find(client=>client.id===defaults.provider)?.id??''
   return <Page title={settingsTitle(page)} className="settings-detail">
     {page==='updates' ? <UpdateSettings/> : page==='sessions' ? <>
       <section className="field-group">
-        <label>{t('defaultAgent')}<select value={defaults.provider} onChange={e=>apply({...defaults,provider:e.target.value as ProviderName})}>{Object.entries(providerNames).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
+        <label>{t('defaultAgent')}<select aria-label={t('defaultAgent')} value={selected} disabled={!clients.length}
+          onChange={e=>{
+            const client=clients.find(item=>item.id===e.target.value)
+            if(client)apply({...defaults,provider:client.id})
+          }}>
+          {!selected&&<option value="" disabled>{t('chooseAgent')}</option>}
+          {clients.map(client=><option key={client.id} value={client.id}>{agentOptionLabel(client)}</option>)}
+        </select></label>
         <AccessModePicker label={t('defaultAccessMode')}  value={defaults.accessMode} onChange={accessMode=>apply({...defaults,accessMode})}/>
         <p className="field-hint">{t('defaultAccessModeHint')}</p>
       </section>
+      {configureAgents&&<section className="field-group agent-configuration">
+        <button type="button" className="ghost-button" onClick={configureAgents}>{t('agentSetupTitle')}</button>
+        {agents.checking&&<p role="status">{t('agentSetupChecking')}</p>}
+      </section>}
       <section className="field-group">
         <label>{t('toolCalls')}<select value={defaults.toolCalls} onChange={e=>apply({...defaults,toolCalls:e.target.value as ToolCalls})}>
           {Object.entries(toolCallLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}

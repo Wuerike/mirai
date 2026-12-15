@@ -674,6 +674,7 @@ export const en = {
     sessionNoun: "session",
     language: "Language",
     defaultAgent: "Default agent",
+    chooseAgent: "Choose an agent",
     agentSetupTitle: "Set up agents",
     agentSetupEmpty: "No agent clients found in this environment.",
     agentSetupChecking: "Checking for agent clients…",

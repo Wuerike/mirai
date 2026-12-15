@@ -50,7 +50,7 @@ export function AgentSetup({target,state,dismiss}:{target:Target;state:ReturnTyp
         <button type="button" className="primary" disabled={install.busy} onClick={()=>void confirm(selected)}>{t('agentSetupConfirmInstall')}</button>
       </div>:<>
         {checking?<p role="status">{t('agentSetupChecking')}</p>:
-          inventory?.status==='failed'?<p role="alert">{t('agentSetupDetectionFailed')}</p>:
+          inventory?.status==='failed'||state.error?<p role="alert">{t('agentSetupDetectionFailed')}</p>:
           !inventory?.clients.some(client=>client.status==='ready'||client.status==='login')&&<p role="status">{t('agentSetupEmpty')}</p>}
         <ul className="agent-setup-list">
           {providers.map(provider=>{
