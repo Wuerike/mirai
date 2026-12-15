@@ -11,11 +11,12 @@ const providers=Object.keys(providerNames) as ProviderName[]
 function metric(value:UsageBalance|UsageWindow|null){
   if(!value)return t('unavailable')
   if('percent' in value)return formats().numbers.format(value.percent)+'%'
-  const amount=typeof value.value==='number'?formats().numbers.format(value.value):value.value
+  const {money,numbers}=formats()
+  const amount=typeof value.value==='number'?(/^[A-Z]{3}$/.test(value.unit)?money:numbers).format(value.value):value.value
   return amount+' '+(value.unit==='credits'?t('credits'):value.unit==='requests'?t('requests'):value.unit)
 }
 function summaryMetric(value:SubscriptionUsage['summary']){
-  return value?.label==='Extra'&&'percent' in value?`${value.label} ${Math.round(value.percent)}%`:metric(value)
+  return value?.label==='Extra'&&'percent' in value?`${value.label} ${metric(value)}`:metric(value)
 }
 function Time({at}:{at:number}){
   const date=new Date(at)

@@ -1,3 +1,4 @@
+import { formatsForLocale } from '../../ui/src/ui/format'
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { mkdtemp,rm } from 'node:fs/promises'
@@ -319,3 +320,13 @@ async function localCopilotUsage(t:TestContext,mode:string){
     prefix:[resolve('apps/service/test/fixtures/copilot-usage.mjs'),mode],
   }))
 }
+
+
+test('Cotas limitam percentuais e créditos a duas casas e fixam duas em moeda',()=>{
+  for(const [language,decimal] of [['pt-BR',','],['en','.']]){
+    const {numbers,money}=formatsForLocale(language)
+    assert.deepEqual([0.6000000000000005,6.299999999999997,61.08,99.996,0.004].map(value=>numbers.format(value)),
+      ['0'+decimal+'6','6'+decimal+'3','61'+decimal+'08','100','0'])
+    assert.deepEqual([194.6,1.23456789,0].map(value=>money.format(value)),['194'+decimal+'60','1'+decimal+'23','0'+decimal+'00'])
+  }
+})
