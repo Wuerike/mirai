@@ -1,6 +1,7 @@
 import './fixtures/portuguese'
 import './subscription-usage'
 import './provider-inventory'
+import './provider-installation'
 import './codex-wsl-profile'
 import './installer'
 import './workspace-access'
