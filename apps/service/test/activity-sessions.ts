@@ -19,6 +19,7 @@ import { basename, dirname, join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { command, layoutFor, moveTab, removeTab, splitTab, tabKey, validTabLayout, type AccessMode, type Data, type Event as MiraiEvent, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { projectSessions, sessionKey } from '../../ui/src/navigation'
+import { projectMatches } from '../../ui/src/projects/projectMatches'
 import { dispatch, chatsFor } from '../src/commands'
 import { closeTerminals } from '../src/environment/terminal'
 import { candidates, impediment } from '../src/lifecycle/eligibility'
@@ -39,6 +40,31 @@ import { activityDirectory } from '../src/sessions/directory'
 import { linkedAssignments, nativeDestinations } from '../src/sessions/nativeDestinations'
 
 const env={environmentId:'test'}
+
+const catalogForSearch={projects:[
+  {id:'reports',name:'Relatórios',path:'/git/equipe/Relatórios'},
+  {id:'support',name:'Suporte',path:'/git/equipe/Suporte'},
+  {id:'website',name:'Site',path:'/git/comercial/Site'},
+].map(project=>({...project,environmentId:env.environmentId,reference:'main',workspaces:[]}))}
+
+test('Catálogo sem termo lista somente projetos ainda não escolhidos',()=>{
+  const selection=[{projectId:'support',reference:'main'}]
+  const {eligible,matches}=projectMatches(catalogForSearch,selection,'  ')
+  assert.deepEqual(eligible.map(project=>project.id),['reports','website'])
+  assert.deepEqual(matches.map(project=>project.id),['reports','website'])
+  assert.deepEqual(projectMatches({projects:[]},[]),{eligible:[],matches:[]})
+})
+
+test('Catálogo combina nome e caminho e distingue filtro sem resultado',()=>{
+  const search=(query:string,selection=[{projectId:'support',reference:'main'}])=>projectMatches(catalogForSearch,selection,query)
+  assert.deepEqual(search(' LATÓ ').matches.map(project=>project.id),['reports'])
+  assert.deepEqual(search('EQUIPE').matches.map(project=>project.id),['reports'])
+  const unmatched=search('inexistente')
+  assert.deepEqual(unmatched.eligible.map(project=>project.id),['reports','website'])
+  assert.deepEqual(unmatched.matches,[])
+  const selected=catalogForSearch.projects.map(project=>({projectId:project.id,reference:project.reference}))
+  assert.deepEqual(search('',selected),{eligible:[],matches:[]})
+})
 
 test('PACK-080 Cinco tipos preservam identidade ao reordenar',()=>{
   const target={...env,workspaceId:'activity'}

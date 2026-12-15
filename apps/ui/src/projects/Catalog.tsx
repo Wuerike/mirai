@@ -2,6 +2,7 @@ import { t } from '../settings/text'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import {invoke} from './request'
 import {CloneForm} from './CloneForm'
+import {projectMatches} from './projectMatches'
 import {Icon} from '../Icon'
 import type {Activity} from '../workspaces/WorkspaceForm'
 import {Page} from '../ui/Page'
@@ -33,9 +34,8 @@ export function ProjectPicker({catalog, selection, change}: {
 }) {
   const [query,setQuery]=useState('')
   const picked=selection.map(s=>({...s,project:catalog.projects.find(p=>p.id===s.projectId)})).filter(s=>s.project)
-  const term=query.trim().toLowerCase()
-  const matches=term ? catalog.projects.filter(p=>!selection.some(s=>s.projectId===p.id) &&
-    (p.name.toLowerCase().includes(term) || p.path.toLowerCase().includes(term))).slice(0,8) : []
+  const term=query.trim()
+  const matches=term ? projectMatches(catalog,selection,query).matches.slice(0,8) : []
   const add=(project:Project)=>{change([...selection,{projectId:project.id,reference:project.reference}]);setQuery('')}
   return <fieldset className="project-picker"><legend>{t('projects')}</legend>
     {picked.map(({project,reference,projectId})=><div key={projectId} className="picked-project">
