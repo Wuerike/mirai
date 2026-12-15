@@ -2083,6 +2083,10 @@ test('PACK-023 Pedido de revisão impede edição com origem plena', async t => 
   await call('session.setAccessMode', first, { accessMode: 'full-access' })
   assert.equal(chats.session(child).accessMode, 'read-only')
   assert.equal(readFileSync(file, 'utf8'), 'original')
+  await call('session.setAccessMode', child, { accessMode:'workspace-write' })
+  await tool(child, 'mirai_file', write)
+  assert.equal(readFileSync(file, 'utf8'), 'alterado')
+  assert.equal(chats.session(child).accessMode, 'workspace-write')
 })
 
 test('PACK-033 Herdadas acompanham subida e descida', async t => {
@@ -2126,38 +2130,43 @@ test('PACK-025 Escolha manual supera o nível da origem', async t => {
   }
 })
 
-async function packOriginChoice(f: Awaited<ReturnType<typeof fixture>>, child: Target, accessMode: AccessMode) {
-  const user = command('chat.send', f.first, { text: `Altere o acesso de Revisora para ${accessMode}.` })
-  await dispatch(f.store, user)
-  const event = f.store.events(0).find(e => e.operationId === user.operationId && e.kind === 'chat.message')!
-  return { request: command('delegation.setAccessMode', child, { accessMode }), sequence: event.sequence }
-}
-
 test('PACK-035 Última escolha humana vence nos dois sentidos', async t => {
-  const f = await fixture(t, { accessMode: 'read-only' })
-  const { first, chats, call } = f
+  const runtime = packProviders()
+  const { first, chats, call, store } = await fixture(t, { accessMode: 'read-only', providers:runtime.providers })
   const child = (await call('assignment.start', first, { title: 'Revisora', instruction: 'Continue' })).target as Target
-  const older = await packOriginChoice(f, child, 'workspace-write')
+  await call('chat.send', first, { text:'Altere o acesso de Revisora para workspace-write.' })
+  const thread = chats.session(first).thread_id!
   await call('session.setAccessMode', child, { accessMode: 'read-only' })
-  assert.equal((await chats.setAccessMode(older.request, older.sequence)).accessMode, 'read-only')
+  const choose = (accessMode:AccessMode) => runtime.result(thread, 'mirai_set_access', { name:'Revisora', accessMode })
+  assert.equal((await choose('workspace-write')).accessMode, 'read-only')
   assert.equal(chats.session(child).accessMode, 'read-only')
+  runtime.finish(thread)
 
-  const recent = await packOriginChoice(f, child, 'full-access')
-  assert.equal((await chats.setAccessMode(recent.request, recent.sequence)).accessMode, 'full-access')
+  await call('chat.send', first, { text:'Altere o acesso de Revisora para full-access.' })
+  assert.equal((await choose('full-access')).accessMode, 'full-access')
   assert.equal(chats.session(child).accessMode, 'full-access')
   assert.equal(chats.session(first).accessMode, 'read-only')
+  await call('session.setAccessMode', child, { accessMode:'workspace-write' })
+  assert.equal(chats.session(child).accessMode, 'workspace-write')
+  assert.deepEqual(store.events(0).filter(e => e.kind === 'session.accessMode' && e.target.sessionId === child.sessionId)
+    .map(e => e.payload.accessMode), ['read-only','full-access','workspace-write'])
 })
 
 test('PACK-036 Repetição atrasada não reverte decisão posterior', async t => {
-  const f = await fixture(t, { accessMode: 'workspace-write' })
-  const { first, chats, call, store } = f
+  const runtime = packProviders()
+  const { first, chats, call, store } = await fixture(t, { providers:runtime.providers })
   const child = (await call('assignment.start', first, { title: 'Revisora', instruction: 'Continue' })).target as Target
-  const old = await packOriginChoice(f, child, 'read-only')
-  assert.equal((await chats.setAccessMode(old.request, old.sequence)).accessMode, 'read-only')
+  const text = 'Altere o acesso de Revisora para read-only.'
+  await call('chat.send', first, { text })
+  const thread = chats.session(first).thread_id!
+  const choose = () => runtime.result(thread, 'mirai_set_access', { name:'Revisora', accessMode:'read-only' })
+  assert.equal((await choose()).accessMode, 'read-only')
+  assert.equal((await call('chat.send', first, { text })).queued, true)
   await call('session.setAccessMode', child, { accessMode: 'workspace-write' })
-  assert.equal((await chats.setAccessMode(old.request, old.sequence)).accessMode, 'workspace-write')
-  const replay = command(old.request.action, child, old.request.payload)
-  assert.equal((await chats.setAccessMode(replay, old.sequence)).accessMode, 'workspace-write')
+  assert.equal((await choose()).accessMode, 'workspace-write')
+  runtime.finish(thread)
+  await packWait(() => runtime.sends.filter(send => send.thread===thread && send.text===text).length===2)
+  assert.equal((await choose()).accessMode, 'workspace-write')
   assert.equal(chats.session(child).accessMode, 'workspace-write')
   assert.deepEqual(store.events(0).filter(e => e.kind === 'session.accessMode' && e.target.sessionId === child.sessionId)
     .map(e => e.payload.accessMode), ['read-only', 'workspace-write'])
@@ -2168,15 +2177,17 @@ const packSetAccess = (f: Awaited<ReturnType<typeof fixture>>, turn: Awaited<Ret
     callId: randomUUID(), tool: 'mirai_set_access', args })
 
 test('PACK-026 Origem altera filha existente a pedido da pessoa', async t => {
-  const f = await fixture(t, { accessMode: 'read-only' })
-  const { first, chats, call, store } = f
-  const child = (await call('assignment.start', first, { title: 'Revisão de API', instruction: 'Confira os testes' })).target as Target
-  const turn = await packHumanTurn(f, first, 'Altere o acesso da delegada "Revisão de API" para acesso total.')
+  const runtime = packProviders()
+  const { first, chats, call, store } = await fixture(t, { accessMode: 'read-only', providers:runtime.providers })
+  const child = (await call('assignment.start', first, { title: 'Conferente', instruction: 'Confira os testes' })).target as Target
+  await call('chat.send', first, { text:'Você pode colocar a delegada Conferente em acesso total?',displayLocale:'pt-BR' })
+  const thread = chats.session(first).thread_id!
   const args = { id: child.sessionId, accessMode: 'full-access' }
-  await assert.rejects(packSetAccess(f, turn, { ...args, accessMode: 'workspace-write' }), { issue: { code: 'delegationAccessChoiceMismatch', args: [] } })
+  const mismatch = await runtime.invoke(thread, 'mirai_set_access', { ...args, accessMode:'workspace-write' })
+  assert.deepEqual(mismatch, { success:false,text:appError('delegationAccessChoiceMismatch').message })
   assert.equal(chats.session(child).accessMode, 'read-only')
   await call('session.rename', child, { title: 'Título atualizado' })
-  const changed = JSON.parse(await packSetAccess(f, turn, args))
+  const changed = await runtime.result(thread, 'mirai_set_access', args)
   assert.equal(changed.sessionId, child.sessionId)
   assert.equal(changed.accessMode, 'full-access')
   assert.equal(chats.session(child).conversation, child.conversationId)
@@ -2184,8 +2195,28 @@ test('PACK-026 Origem altera filha existente a pedido da pessoa', async t => {
   assert.equal(chats.session(first).accessMode, 'read-only')
   assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM assignments').get()?.n, 1)
   await call('session.setAccessMode', child, { accessMode: 'read-only' })
-  assert.equal(JSON.parse(await packSetAccess(f, turn, args)).accessMode, 'read-only')
+  assert.equal((await runtime.result(thread, 'mirai_set_access', args)).accessMode, 'read-only')
   assert.equal(chats.session(child).accessMode, 'read-only')
+  runtime.finish(thread)
+
+  await call('chat.send', first, { text:'Eu gostaria que Título atualizado pudesse trabalhar com acesso total.',displayLocale:'pt-BR' })
+  const confirmation = await runtime.result(thread, 'mirai_set_access', args)
+  assert.equal(confirmation.status, 'confirmation-required')
+  assert.equal(confirmation.sessionId, child.sessionId)
+  assert.equal(confirmation.title, 'Título atualizado')
+  assert.equal(confirmation.accessMode, 'full-access')
+  assert.equal(chats.session(child).accessMode, 'read-only')
+  runtime.finish(thread)
+  await call('chat.send', first, { text:'Sim.' })
+  assert.equal((await runtime.invoke(thread, 'mirai_set_access', args)).success,false)
+  assert.equal(chats.session(child).accessMode, 'read-only')
+  runtime.finish(thread)
+  await call('chat.send', first, { text:confirmation.confirmationPrompt })
+  assert.equal((await runtime.result(thread, 'mirai_set_access', args)).accessMode, 'full-access')
+  runtime.finish(thread)
+
+  await call('chat.send', first, { text:'Could you put the delegated session “Título atualizado” in read-only?',displayLocale:'en' })
+  assert.equal((await runtime.result(thread, 'mirai_set_access', {...args,accessMode:'read-only'})).accessMode, 'read-only')
 })
 
 test('PACK-027 Mensagem de agente não concede acesso', async t => {
@@ -2221,6 +2252,10 @@ test('PACK-038 Nome ambíguo não muda nenhuma permissão', async t => {
   assert.equal(result.status, 'ambiguous')
   assert.deepEqual(result.candidates.map((candidate: Data) => candidate.id), [a.sessionId, b.sessionId])
   assert.match(result.message, /identifique/i)
+  const missing = await packHumanTurn(f, first, 'Altere o acesso de Outra revisora para editar na atividade.')
+  const clarification = JSON.parse(await packSetAccess(f, missing, { name:'Outra revisora', accessMode:'workspace-write' }))
+  assert.equal(clarification.status,'missing')
+  assert.match(clarification.message,/identifique/i)
   for (const target of [a, b]) assert.equal(chats.session(target).accessMode, 'read-only')
   assert.equal(store.events(0).filter(e => e.kind === 'session.accessMode').length, 0)
   const resolved = await packHumanTurn(f, first, `Altere o acesso de ${b.sessionId} para editar na atividade`)
