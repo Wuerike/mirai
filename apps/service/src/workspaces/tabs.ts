@@ -1,5 +1,5 @@
-import { appError } from "@mirai/contracts"
-import { isRecord, isTarget, tabKey, type Command, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
+import { appError, isRecord, isTarget, layoutFor, removeTab, tabKey, validTabLayout, withTabLayout,
+  type Command, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { readyCheckout } from '../files/files'
 
@@ -18,31 +18,38 @@ function withTerminalNames(store:Store,workspace:string,tabs:WorkspaceTab[]) {
 function readTabs(store:Store,workspace:string):TabStrip {
   store.sql.exec(`CREATE TABLE IF NOT EXISTS workspace_tabs (
     workspace_id TEXT PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE,
-    revision INTEGER NOT NULL, tabs TEXT NOT NULL, selected TEXT)`)
+    revision INTEGER NOT NULL, tabs TEXT NOT NULL, selected TEXT, layout TEXT)`)
+  if(!store.sql.prepare("SELECT 1 FROM pragma_table_info('workspace_tabs') WHERE name='layout'").get())
+    store.sql.exec('ALTER TABLE workspace_tabs ADD COLUMN layout TEXT')
   const row=store.sql.prepare('SELECT * FROM workspace_tabs WHERE workspace_id=?').get(workspace)
-  if(row) return {revision:Number(row.revision),tabs:withTerminalNames(store,workspace,JSON.parse(String(row.tabs))),selected:row.selected as string|null}
+  if(row) {
+    const state={
+      revision:Number(row.revision),tabs:withTerminalNames(store,workspace,JSON.parse(String(row.tabs))),selected:row.selected as string|null,
+      layout:typeof row.layout==='string' ? JSON.parse(row.layout) : undefined,
+    }
+    return {...state,layout:layoutFor(state)}
+  }
   // Until the first tabs.save, use the initial session. Older activities put it in the event target or had none.
   const created=store.sql.prepare(`SELECT COALESCE(json_extract(payload,'$.initialSession'),target) AS target FROM events WHERE kind='workspace.created'
     AND json_extract(target,'$.workspaceId')=? LIMIT 1`).get(workspace)
   const target:Target|undefined=created && JSON.parse(String(created.target))
   const tabs:WorkspaceTab[]=target?.sessionId ? [{kind:'session',target}] : []
-  return {revision:0,tabs,selected:tabs.length ? tabKey(tabs[0]) : null}
+  const state={revision:0,tabs,selected:tabs.length ? tabKey(tabs[0]) : null}
+  return {...state,layout:layoutFor(state)}
 }
 
 function saveTabs(store:Store, workspace:string, state:TabStrip) {
-  store.sql.prepare('INSERT OR REPLACE INTO workspace_tabs VALUES(?,?,?,?)')
-    .run(workspace,state.revision,JSON.stringify(state.tabs),state.selected)
-  return state
+  const layout=layoutFor(state)
+  store.sql.prepare('INSERT OR REPLACE INTO workspace_tabs (workspace_id,revision,tabs,selected,layout) VALUES(?,?,?,?,?)')
+    .run(workspace,state.revision,JSON.stringify(state.tabs),state.selected,JSON.stringify(layout))
+  return {...state,layout}
 }
 
 /** Part of the same transaction that ends the session. In-flight tab saves must see the revision change. */
 export function removeSessionTab(store:Store, workspace:string, id:string) {
   const state=readTabs(store,workspace)
-  const index=state.tabs.findIndex(tab=>tab.kind==='session' && tab.target.sessionId===id)
-  if(index<0)return
-  const tabs=state.tabs.filter((_,i)=>i!==index), neighbor=tabs[index] ?? tabs[index-1]
-  const selected=state.selected===tabKey(state.tabs[index]) ? neighbor ? tabKey(neighbor) : null : state.selected
-  saveTabs(store,workspace,{tabs,selected,revision:state.revision+1})
+  const tab=state.tabs.find(tab=>tab.kind==='session' && tab.target.sessionId===id)
+  if(tab)saveTabs(store,workspace,{...removeTab(state,tabKey(tab)),revision:state.revision+1})
 }
 
 export function workspaceTabs(store:Store, request:Command) {
@@ -50,7 +57,7 @@ export function workspaceTabs(store:Store, request:Command) {
   if(!store.sql.prepare('SELECT 1 FROM workspaces WHERE id=? AND ready=1').get(workspace)) throw appError('unknownActivity')
   if(request.action==='tabs.read') return readTabs(store,workspace)
   return store.once(request,()=>{
-    const current=readTabs(store,workspace), {revision,tabs,selected}=request.payload
+    const current=readTabs(store,workspace), {revision,tabs,selected,layout}=request.payload
     if(revision!==current.revision) throw appError('tabRevisionChanged')
     if(!Array.isArray(tabs)) throw appError('invalidTabs')
     for(const tab of tabs) {
@@ -74,7 +81,13 @@ export function workspaceTabs(store:Store, request:Command) {
       }
     }
     const keys=tabs.map(tabKey)
-    if(new Set(keys).size!==keys.length || (keys.length ? !keys.includes(String(selected)) : selected!==null)) throw appError('invalidTabSelection')
-    return saveTabs(store,workspace,{tabs:withTerminalNames(store,workspace,tabs),selected:selected as string|null,revision:current.revision+1})
+    if(new Set(keys).size!==keys.length || (keys.length ? typeof selected!=='string' || !keys.includes(selected) : selected!==null))
+      throw appError('invalidTabSelection')
+    const state={tabs:withTerminalNames(store,workspace,tabs),selected:selected as string|null,revision:current.revision+1}
+    if(layout===undefined)return saveTabs(store,workspace,state)
+    if(!validTabLayout(tabs,layout))throw appError('invalidTabSelection')
+    const next=withTabLayout(state,layout)
+    if(next.selected!==selected)throw appError('invalidTabSelection')
+    return saveTabs(store,workspace,next)
   })
 }

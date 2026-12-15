@@ -140,6 +140,55 @@ async function fixture(t:TestContext,{offline=false,accessMode='workspace-write'
   return {store,chats,db,dir,scope,path,call,create,tool,checkout,open,sent,first,creation}
 }
 
+test('PACK-098 Layout anterior migra para uma coluna',async t=>{
+  const {call,db,store,scope,first}=await fixture(t)
+  const tabs:WorkspaceTab[]=[{kind:'file',path:'segundo.md',target:scope},{kind:'session',target:first},{kind:'file',path:'primeiro.md',target:scope}]
+  const selected=tabKey(tabs[1])
+  store.sql.exec(`DROP TABLE workspace_tabs;
+    CREATE TABLE workspace_tabs (
+      workspace_id TEXT PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE,
+      revision INTEGER NOT NULL, tabs TEXT NOT NULL, selected TEXT)`)
+  store.sql.prepare('INSERT INTO workspace_tabs VALUES(?,?,?,?)').run(scope.workspaceId!,8,JSON.stringify(tabs),selected)
+  const layout={groups:[{id:'primary',keys:tabs.map(tabKey),selected}],focus:'primary',ratio:.5}
+  const reopened=new Store(db,env.environmentId)
+  try {
+    assert.deepEqual(await dispatch(reopened,command('tabs.read',scope)),{revision:8,tabs,selected,layout})
+    const empty=await call('tabs.save',scope,{revision:8,tabs:[],selected:null})
+    assert.deepEqual(empty,{revision:9,tabs:[],selected:null,layout:{...layout,groups:[{id:'primary',keys:[],selected:null}]}})
+  } finally {reopened.close()}
+})
+
+test('PACK serviço valida partição e revisão e retira sessão encerrada do grupo certo',async t=>{
+  const {call,scope,first,create}=await fixture(t)
+  const tabs:WorkspaceTab[]=[
+    {kind:'session',target:first},
+    {kind:'file',path:'origem.md',target:scope},
+    {kind:'session',target:await create()},
+    {kind:'file',path:'outra.md',target:scope},
+  ]
+  const [one,two,three,four]=tabs.map(tabKey)
+  const left={id:'primary',keys:[one,two],selected:one}
+  const right={id:'secondary',keys:[three,four],selected:four}
+  const layout={groups:[left,right],focus:'secondary',ratio:.65}
+  for(const invalid of [
+    {...layout,groups:[left,right,{id:'third',keys:[],selected:null}]},
+    {...layout,groups:[left,{...right,keys:[one,three,four]}]},
+    {...layout,groups:[left,{...right,keys:[four]}]},
+    {...layout,groups:[{...left,selected:three},right]},
+    {...layout,focus:'third'},
+    {...layout,ratio:1},
+  ]) await assert.rejects(call('tabs.save',scope,{revision:0,tabs,selected:four,layout:invalid}),/Seleção de abas inválida/)
+  await assert.rejects(call('tabs.save',scope,{revision:0,tabs,selected:one,layout}),/Seleção de abas inválida/)
+  const saved=await call('tabs.save',scope,{revision:0,tabs,selected:four,layout})
+  assert.deepEqual(saved,{revision:1,tabs,selected:four,layout})
+  await call('session.end',first)
+  const remaining={...layout,groups:[{...left,keys:[two],selected:two},right]}
+  assert.deepEqual(await call('tabs.read',scope),{revision:2,tabs:tabs.slice(1),selected:four,layout:remaining})
+  await assert.rejects(call('tabs.save',scope,saved),/revisão das abas mudou/)
+  await assert.rejects(call('tabs.save',scope,{...saved,revision:2}),/indisponível/)
+  assert.deepEqual(await call('tabs.read',scope),{revision:2,tabs:tabs.slice(1),selected:four,layout:remaining})
+})
+
 test('PACK-058 Cliente removido não provoca troca silenciosa',async t=>{
   const other=t.mock.fn(()=>{throw Error('selected another client')})
   const providers=fixtureProviders()
