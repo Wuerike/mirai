@@ -160,7 +160,7 @@ p.chat-start { text-align: center; }
 /* User messages */
 .user-message { display: flex; flex-direction: column; align-items: flex-end; }
 .user-message[data-received] { align-items: flex-start; }
-.user-bubble { max-width: 80%; padding: 8px 14px; border-radius: var(--r-xl); background: var(--raised); font-size: var(--fs-md); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.user-bubble { max-width: 80%; padding: 8px 14px; border-radius: var(--r-xl); background: var(--chat-user-bg, var(--raised)); font-size: var(--fs-md); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .user-bubble.folded { max-height: 24rem; overflow: hidden; mask-image: linear-gradient(#000 80%, transparent); }
 .user-message.result .user-bubble { white-space: normal; }
 .user-bubble > strong { display: block; margin-bottom: 4px; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }

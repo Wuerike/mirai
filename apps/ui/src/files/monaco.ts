@@ -30,6 +30,8 @@ function highlighter() {
     const {colorMap}=core.setTheme(themeName)
     const theme=core.getTheme(themeName)
     const token=colorOf
+    // Shiki can include palette arrays, while Monaco accepts one color per key.
+    const colors=Object.fromEntries(Object.entries(theme.colors??{}).filter(([,value])=>typeof value==='string'))
     // One Monaco token per color of the theme, with a variant per combination of font styles.
     const rules:monaco.editor.ITokenThemeRule[]=[{token:'',foreground:theme.fg.slice(1)}]
     colorMap.forEach((color,index)=>{
@@ -39,13 +41,14 @@ function highlighter() {
         rules.push({token:`t${index}.f${style}`,fontStyle:fontStyles.filter((_,bit)=>style & (1<<bit)).join(' ')})
     })
     monaco.editor.defineTheme('mirai',{base:light?'vs':preset==='contrast'?'hc-black':'vs-dark',inherit:true,rules,colors:{
-      ...theme.colors,
+      ...colors,
       'diffEditor.insertedLineBackground':token('--added')+'38','diffEditor.removedLineBackground':token('--removed')+'38',
       'diffEditor.insertedTextBackground':token('--added')+'66','diffEditor.removedTextBackground':token('--removed')+'66',
       'editor.background':token('--canvas'),'editor.foreground':token('--text-soft'),
       'editorGutter.background':token('--canvas'),'editorLineNumber.foreground':token('--faint'),
       'editorLineNumber.activeForeground':token('--text'),'editor.lineHighlightBackground':token('--field'),
       'editor.lineHighlightBorder':token('--field'),'editor.selectionBackground':token('--selection'),
+      'editor.selectionForeground':token('--text'),
       'editorCursor.foreground':token('--accent'),'editorWidget.background':token('--raised'),
       'editorWidget.border':token('--line'),'input.background':token('--field'),'editorIndentGuide.background1':token('--line'),
       'editorIndentGuide.activeBackground1':token('--line-strong'),'scrollbarSlider.background':token('--hover')+'99',

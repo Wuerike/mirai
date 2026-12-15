@@ -1,6 +1,7 @@
 /*
  * Design tokens. Every color, size and radius in the other style sheets comes from here.
- * Neutrals lean slightly toward the accent's green (hue 165) so surfaces and accent read as one palette.
+ * The original neutrals lean toward green. The rose presets tint the shell and
+ * canvas according to their color studies.
  */
 :root {
   color-scheme: dark;
@@ -52,7 +53,7 @@
   --scrim: oklch(0.1 0.005 165 / 0.62);
   --shadow-pop: 0 12px 32px oklch(0.08 0.005 165 / 0.55);
 
-  /* xterm reads these as plain colors, so they stay in hex (same values as --code, --text, --accent, --selection) */
+  /* Terminal surfaces, text, cursor and selection */
   --terminal-bg: #141715;
   --terminal-fg: #e8ecea;
   --terminal-cursor: #a6d8bc;
@@ -92,7 +93,7 @@
 :root {
   --git-modified: var(--warn); --git-renamed: var(--accent); --git-conflict: var(--danger); --git-untracked: var(--added);
 }
-:root[data-theme=light] {
+:root:is([data-theme=light], [data-theme$="-light"]) {
   color-scheme: light;
   --canvas:#fafcfb; --rail:#dee7e2; --side:#edf2ef; --code:#f5f8f6; --field:#fff;
   --raised:#f0f5f2; --hover:#dce8e1; --line:#bacbc1; --field-line:#697d70; --line-strong:#667b6e;
@@ -112,11 +113,54 @@
   --syntax-keyword:#fda5ff; --syntax-string:#80ff9e; --syntax-number:#ffc580; --syntax-comment:#ccc;
   --terminal-bg:#000; --terminal-fg:#fff; --terminal-cursor:#ffed59; --terminal-selection:#375984;
 }
+:root[data-theme="amora-light"] {
+  --canvas:#f7f4fb; --rail:#e2d8ea; --side:#ede6f3; --code:#f0ebf5; --field:#fdfbff;
+  --raised:#f1ebf7; --hover:#e8deef; --line:#d7cadf; --field-line:#86758d; --line-strong:#a693b0;
+  --text:#261c30; --text-soft:#392a43; --muted:#55445f; --faint:#66536e;
+  --accent:#ab1761; --on-accent:#fff; --selected:#edd0e4; --selection:#dfacd1;
+}
+:root[data-theme="amora-dark"] {
+  --canvas:#241c2b; --rail:#291a30; --side:#201526; --code:#1c1423; --field:#291f31;
+  --raised:#302338; --hover:#3c2b47; --line:#4c3956; --field-line:#9b7b9b; --line-strong:#795b7e;
+  --text:#f8eaf8; --text-soft:#eddbed; --muted:#c9afca; --faint:#b29ab7;
+  --accent:#ff86c8; --on-accent:#32132a; --selected:#633254; --selection:#714365;
+}
+:root[data-theme="petala-light"] {
+  --canvas:#fcf7f5; --rail:#f3e4e4; --side:#f8eeee; --code:#f6ece9; --field:#fffafa;
+  --raised:#f8efee; --hover:#f1dfe2; --line:#e2cfd2; --field-line:#8d737a; --line-strong:#ab8e96;
+  --text:#341d25; --text-soft:#49303a; --muted:#644a54; --faint:#735660;
+  --accent:#b54c70; --on-accent:#fff; --selected:#f5d7df; --selection:#e9bdcb;
+}
+:root[data-theme="petala-dark"] {
+  --canvas:#1c191b; --rail:#211d20; --side:#201b1e; --code:#191618; --field:#262123;
+  --raised:#2a2427; --hover:#372d32; --line:#4b3e44; --field-line:#988184; --line-strong:#6f5961;
+  --text:#f9edef; --text-soft:#eddee2; --muted:#ccbac0; --faint:#ad99a1;
+  --accent:#f39eba; --on-accent:#321724; --selected:#53404a; --selection:#684450;
+}
+:root[data-theme="pitaya-light"] {
+  --canvas:#fcfcfd; --rail:#e7eaee; --side:#eef0f3; --code:#f1f3f5; --field:#fff;
+  --raised:#f2f3f6; --hover:#e5e8ed; --line:#d5d9e0; --field-line:#717984; --line-strong:#87919d;
+  --text:#191921; --text-soft:#2e3139; --muted:#4d5360; --faint:#5c6371;
+  --accent:#d80066; --on-accent:#fff; --selected:#f9d7e7; --selection:#efb8d2;
+}
+:root[data-theme="pitaya-dark"] {
+  --canvas:#181b20; --rail:#0e1014; --side:#12151a; --code:#101318; --field:#1e222a;
+  --raised:#242831; --hover:#2d333e; --line:#383e49; --field-line:#818894; --line-strong:#626d7d;
+  --text:#f3f5f8; --text-soft:#e0e5ec; --muted:#bac3d1; --faint:#9da8bb;
+  --accent:#ff4f99; --on-accent:#210d18; --selected:#4f273c; --selection:#783654;
+}
+
+:root:is([data-theme^="amora-"], [data-theme^="petala-"], [data-theme^="pitaya-"]) {
+  --accent-hover:color-mix(in oklch, var(--accent) 82%, var(--text));
+  --terminal-bg:var(--code); --terminal-fg:var(--text); --terminal-cursor:var(--accent); --terminal-selection:var(--selection);
+  --chat-user-bg:color-mix(in srgb, var(--accent) 21%, var(--canvas));
+}
+
 .appearance-colors { display:grid; grid-template-columns: repeat(auto-fit,minmax(9rem,1fr)); gap:12px; padding:12px; border:1px solid var(--line); }
 :root {
   --ansi-0:#2e3238; --ansi-1:#e06c75; --ansi-2:#81b88b; --ansi-3:#d7ba7d; --ansi-4:#6cb6ff; --ansi-5:#c678dd; --ansi-6:#56b6c2; --ansi-7:#c8ccd2; --ansi-8:#6b717a; --ansi-9:#f28b82; --ansi-10:#a9d9bf; --ansi-11:#e5c07b; --ansi-12:#8cc8ff; --ansi-13:#d7a3e8; --ansi-14:#7fd3dc; --ansi-15:#ecedef;
 }
-:root[data-theme=light] {
+:root:is([data-theme=light], [data-theme$="-light"]) {
   --ansi-0:#252a28; --ansi-1:#aa2333; --ansi-2:#286139; --ansi-3:#775600; --ansi-4:#155797; --ansi-5:#763483; --ansi-6:#196771; --ansi-7:#45584c; --ansi-8:#58605b; --ansi-9:#b52231; --ansi-10:#276c3e; --ansi-11:#775600; --ansi-12:#1f5b9e; --ansi-13:#89309d; --ansi-14:#12646e; --ansi-15:#3d4840;
 }
 :root[data-theme=contrast] {
