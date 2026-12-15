@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import test, { type TestContext } from 'node:test'
-import { command, type Command, type Data, type Target } from '@mirai/contracts'
+import { ApplicationError, command, type Command, type Data, type Target } from '@mirai/contracts'
 import { languageOf } from '../../ui/src/files/languages'
 import { FileDraftEditor } from '../../ui/src/files/editorDrafts'
 import { parseGitPatch, projectPatch, toolDiff } from '../../ui/src/chat/diff'
@@ -32,7 +32,8 @@ async function fixture(t: TestContext) {
   })
   const call = (action: string, target: Target, payload: Data = {}) => dispatch(store, command(action, target, payload))
   const activity = await call('workspace.create', env, { title: 'Editor', selection: [], accessMode: 'workspace-write' })
-  return { scope: activity.target as Target, root: String(activity.path), call }
+  const session=store.events(0).find(event=>event.kind==='workspace.created')?.payload.initialSession as Target
+  return { scope: activity.target as Target, root: String(activity.path), session, call }
 }
 
 test('draft.list lista só os arquivos com rascunho diferente do disco', async t => {
@@ -172,6 +173,52 @@ test('files.read recusa arquivo grande demais para o editor', async t => {
   const f = await fixture(t)
   writeFileSync(join(f.root, 'grande.csv'), Buffer.alloc(51 * 2 ** 20, 'a'))
   await assert.rejects(f.call('files.read', f.scope, { path: 'grande.csv' }), /grande demais/)
+})
+
+test('PACK-048 Texto UTF-8 desconhecido continua editável',async t=>{
+  const f=await fixture(t),path='notas.formato-local',disk=join(f.root,path)
+  writeFileSync(disk,'anotações em UTF-8 — ação')
+  assert.deepEqual(viewsOf(path),['code'])
+  const editor=editorFor(t,f,path)
+  await editor.refresh()
+  assert.equal(editor.snapshot().draft?.content,'anotações em UTF-8 — ação')
+  assert.equal(editor.snapshot().error,undefined)
+  await editor.edit('versão editada ✓')
+  await editor.save()
+  assert.equal(readFileSync(disk,'utf8'),'versão editada ✓')
+})
+
+test('PACK-049 Falta de acesso não é formato incompatível',async t=>{
+  const f=await fixture(t),path='privado.zip'
+  const {path:canonical}=await f.call('files.list',f.scope)
+  const disk=join(String(canonical),path)
+  writeFileSync(disk,Buffer.from([0xff,0x00]))
+  const open=fs.open
+  const intercepted=t.mock.method(fs,'open',async (...args:Parameters<typeof open>)=>{
+    if(args[0]===disk)throw Object.assign(Error('EACCES: permission denied'),{code:'EACCES'})
+    return open(...args)
+  })
+  syncBuiltinESMExports()
+  t.after(()=>{intercepted.mock.restore();syncBuiltinESMExports()})
+  const editor=editorFor(t,f,path)
+  await editor.refresh()
+  assert.equal(editor.snapshot().draft,undefined)
+  const error=editor.snapshot().error as NodeJS.ErrnoException
+  assert.equal(error.code,'EACCES')
+  assert.match(error.message,/permission denied/i)
+  assert.equal(error instanceof ApplicationError,false)
+  await assert.rejects(f.call('files.read',f.scope,{path:'ausente.zip'}),{code:'ENOENT'})
+})
+
+test('PACK binário sem leitor tem classificação própria e pode abrir por link',async t=>{
+  const f=await fixture(t)
+  const examples=[['invalido.zip',Buffer.from([0x50,0x4b,0xff])],['nulo.formato-local',Buffer.from([0x41,0x00])]] as const
+  for(const [path,bytes] of examples) {
+    writeFileSync(join(f.root,path),bytes)
+    await assert.rejects(f.call('draft.read',f.scope,{path}),error=>
+      error instanceof ApplicationError && error.issue.code==='binaryFile')
+    assert.deepEqual(await f.call('files.resolveLink',f.session,{href:path}),{kind:'file',path,target:f.scope})
+  }
 })
 
 test('linguagem do editor pelo nome, extensão ou #!', () => {

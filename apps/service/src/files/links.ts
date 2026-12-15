@@ -1,4 +1,4 @@
-import { appError } from "@mirai/contracts"
+import { ApplicationError, appError } from "@mirai/contracts"
 import {isAbsolute,relative as relativePath,resolve,sep} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import type {Command,Target} from '@mirai/contracts'
@@ -36,7 +36,12 @@ export async function resolveFileLink(store:Store,req:Command){
     const relative=relativePath(root.path,absolute)
     if(!relative || isAbsolute(relative) || relative==='..' || relative.startsWith('..'+sep))continue
     const path=relative.split(sep).join('/')
-    await activityFiles(store,{...req,action:'files.read',target:root.target,payload:{path}})
+    try {
+      await activityFiles(store,{...req,action:'files.read',target:root.target,payload:{path}})
+    } catch (error) {
+      // The file passed path and access checks. Its tab can show the matching viewer or fallback.
+      if (!(error instanceof ApplicationError) || error.issue.code!=='binaryFile') throw error
+    }
     return {kind:'file',path,target:root.target}
   }
   throw appError('fileOutsideTheActivity')

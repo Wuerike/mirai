@@ -129,7 +129,15 @@ async function accessFile(store: Store, {action, target, payload}: Pick<Command,
     }
     if (action === 'files.read') {
       if (stat.size > TEXT_LIMIT) throw appError('fileTooLargeForTheEditorMb', Math.round(stat.size / 2 ** 20))
-      const content = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true}).decode(await file.readFile())
+      const bytes = await file.readFile()
+      let content: string
+      try {
+        content = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true}).decode(bytes)
+      } catch (error) {
+        if (error instanceof TypeError && (error as NodeJS.ErrnoException).code==='ERR_ENCODING_INVALID_ENCODED_DATA')
+          throw appError('binaryFile')
+        throw error
+      }
       if (content.includes('\0')) throw appError('binaryFile')
       return {path: full, content}
     }
