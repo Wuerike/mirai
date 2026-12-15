@@ -4,6 +4,7 @@ import { Icon } from '../Icon'
 import { useContext, useEffect, useRef, useState, type FormEvent } from 'react'
 import { command, type Event, type Target } from '@mirai/contracts'
 import { invoke, ProjectPicker, type Selection, useCatalog } from '../projects/Catalog'
+import { CloneForm } from '../projects/CloneForm'
 import { SessionDefaultsContext } from '../sessions/defaults'
 import { Dialog } from '../ui/Dialog'
 import { Page } from '../ui/Page'
@@ -36,8 +37,9 @@ export function projectActivities(events:Event[]) {
 export function WorkspaceForm({environmentId, onOpen}: {environmentId: string; onOpen: (target: Target) => void}) {
   const {accessMode,provider}=useContext(SessionDefaultsContext)
   const [title, setTitle] = useState('')
-  const {catalog,loaded,error,setError} = useCatalog(environmentId)
+  const {catalog,loaded,error,setError,refresh} = useCatalog(environmentId)
   const [selection,setSelection] = useState<Selection[]>([])
+  const [registering,setRegistering] = useState(false)
   const [preview,setPreview] = useState({title:'',path:''})
   const [busy,setBusy] = useState(false)
   const previous = useRef<{key:string;id:string} | undefined>(undefined)
@@ -59,18 +61,38 @@ export function WorkspaceForm({environmentId, onOpen}: {environmentId: string; o
       onOpen(r.target as Target)
     } catch(err) {setError(errorText(err))} finally {setBusy(false)}
   }
+  async function registered(paths:string[]) {
+    if(!paths.length)return
+    const projects=new Map((await refresh()).map(project=>[project.path,project]))
+    setSelection(current=>{
+      const next=[...current]
+      const chosen=new Set(current.map(entry=>entry.projectId))
+      for(const path of paths){
+        const project=projects.get(path)
+        if(!project || chosen.has(project.id))continue
+        chosen.add(project.id)
+        next.push({projectId:project.id,reference:project.reference})
+      }
+      return next
+    })
+    setRegistering(false)
+  }
   const path=preview.title === title ? preview.path : ''
-  return <Page title={t('newActivity')} lede={t(loaded && !catalog.projects.length ? 'activityDraftsSetupHint' : 'activitySetupHint')}>
-    <form className="form" onSubmit={submit}>
+  return <Page title={t(registering ? 'registerProject' : 'newActivity')}
+    lede={t(registering ? 'projectFolderSelectionHint' : loaded && !catalog.projects.length ? 'activityDraftsSetupHint' : 'activitySetupHint')}>
+    <form className="form" onSubmit={submit} style={registering ? {display:'none'} : undefined}>
       <div className="field-group">
         <label>{t('activityTitle')}<input required value={title} autoComplete="off" placeholder={t('activityTitlePlaceholder')} onChange={e=>setTitle(e.target.value)}/></label>
         <p className="field-hint path-preview">{path ? <>{t('folder')} <output aria-label={t('creationPath')}>{path}</output></> : t('activityFolderPreviewHint')}</p>
       </div>
       <DirectoryAccess environmentId={environmentId}/>
       <ProjectPicker catalog={catalog} selection={selection} change={setSelection}/>
+      {loaded && <button type="button" disabled={busy} onClick={()=>setRegistering(true)}>{t('registerProject')}</button>}
       <button type="submit" className="primary" disabled={busy || !title.trim() || preview.title !== title}>{busy ? t('creating') : t('createActivity')}</button>
       {error && <p role="alert">{error}</p>}
     </form>
+    {registering && <CloneForm environmentId={environmentId} registered={catalog.projects.map(project=>project.path)} onSaved={registered}
+      onCancel={()=>{setRegistering(false);void refresh().catch(err=>setError(errorText(err)))}}/>}
   </Page>
 }
 

@@ -6,7 +6,7 @@ import {git,seedProjects} from './git-explorer.mjs'
 import './locale.mjs'
 import {tabKey} from '@mirai/contracts'
 import assert from 'node:assert/strict'
-import { mkdir, readFile, readdir, rename, rm as removeFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, realpath, rename, rm as removeFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { build } from 'esbuild'
@@ -316,6 +316,118 @@ test('PACK-120 Iniciar atividade continua sendo a ação principal',async t=>{
     [['Iniciar atividade',false]])
   await clickAgentControl(page,'.home .actions button.primary','Iniciar atividade')
   await waitFor(page,()=>document.querySelector('.page h1')?.textContent==='Nova atividade')
+})
+
+async function projectRepository(page,name,{branches=[]}={}) {
+  const path=join(page.dir,name)
+  await mkdir(path,{recursive:true})
+  git(path,'init','-q','-b','main')
+  git(path,'commit','--allow-empty','-qm','base')
+  for(const branch of branches)git(path,'branch',branch)
+  return realpath(path)
+}
+
+const projectEnvironment=page=>({environmentId:page.scope.environmentId})
+const projectSearch='.project-picker input[type=search]'
+
+async function openActivityForm(page,title='Planejar a revisão') {
+  await waitFor(page,()=>document.querySelector('button[aria-label="Nova atividade"]'))
+  await clickAgentControl(page,'button[aria-label="Nova atividade"]')
+  await waitFor(page,()=>document.querySelector('.form input[required]'))
+  await clickAgentControl(page,'.form input[required]')
+  await page.type(title)
+  await waitFor(page,()=>document.querySelector('.form .path-preview output'))
+}
+
+const activityFormValues=page=>page.eval(()=>({
+  title:document.querySelector('.form input[required]').value,
+  path:document.querySelector('.form .path-preview output').textContent,
+  query:document.querySelector('.form input[type=search]').value,
+  selected:[...document.querySelectorAll('.form .picked-project')].map(row=>[
+    row.querySelector('span').textContent,row.querySelector('input, select').value,
+  ]),
+}))
+
+async function addProjectMatch(page,name) {
+  await waitFor(page,selector=>document.querySelector(selector),projectSearch)
+  await clickAgentControl(page,projectSearch)
+  await page.type(name)
+  await waitFor(page,name=>[...document.querySelectorAll('.project-matches strong')].some(match=>match.textContent===name),name)
+  await page.key('Enter')
+  await waitFor(page,name=>[...document.querySelectorAll('.picked-project > span')].some(label=>label.textContent===name),name)
+}
+
+async function activityDraftWithProject(t) {
+  const page=await desktop(t)
+  const project=await projectRepository(page,'Revisão',{branches:['revisao']})
+  await packCommand(page,'project.save',projectEnvironment(page),{path:project,reference:'revisao'})
+  await openActivityForm(page)
+  await addProjectMatch(page,'Revisão')
+  await waitFor(page,()=>document.querySelector('.picked-project input, .picked-project select')?.value==='revisao')
+  return {page,project,values:await activityFormValues(page)}
+}
+
+async function openProjectRegistration(page) {
+  await clickAgentControl(page,'.page .form button','Cadastrar projeto')
+  await waitFor(page,()=>document.querySelector('.clone-form .folder-trigger'))
+}
+
+async function chooseRegistrationFolders(page,paths,names) {
+  await page.folders(paths)
+  await clickAgentControl(page,'.clone-form .folder-trigger')
+  await waitFor(page,names=>[...document.querySelectorAll('.clone-entry strong')].map(node=>node.textContent).join('|')===names.join('|'),names)
+}
+
+test('PACK-109 Cadastro preserva os campos em andamento',async t=>{
+  const {page,values}=await activityDraftWithProject(t)
+  await openProjectRegistration(page)
+  assert.deepEqual(await activityFormValues(page),values)
+  assert.deepEqual(values.selected,[['Revisão','revisao']])
+  assert.equal(await page.eval(()=>document.querySelector('.clone-form .folder-trigger').textContent),'Escolher pastas')
+})
+
+test('PACK-110 Retorno seleciona cada projeto novo uma vez',async t=>{
+  const {page,project,values}=await activityDraftWithProject(t)
+  const first=await projectRepository(page,'Relatórios'),second=await projectRepository(page,'Documentos')
+  await openProjectRegistration(page)
+  await chooseRegistrationFolders(page,[first,first+'/.',project+'/.',second],['Relatórios','Documentos'])
+  await clickAgentControl(page,'.clone-form button[type=submit]','Salvar projetos')
+  await waitFor(page,()=>!document.querySelector('.clone-form')&&document.querySelectorAll('.picked-project').length===3)
+  await waitFor(page,()=>[...document.querySelectorAll('.picked-project input, .picked-project select')].every(control=>!!control.value))
+  assert.deepEqual(await activityFormValues(page),{...values,selected:[...values.selected,['Relatórios','main'],['Documentos','main']]})
+  const {projects}=await packCommand(page,'catalog.list',projectEnvironment(page))
+  assert.deepEqual(projects.map(record=>record.path).sort(),[first,project,second].sort())
+})
+
+test('PACK-111 Cancelamento restaura formulário anterior',async t=>{
+  const {page,values}=await activityDraftWithProject(t)
+  const path=await projectRepository(page,'Documentos')
+  await clickAgentControl(page,projectSearch)
+  await page.type('consulta em andamento')
+  await openProjectRegistration(page)
+  await chooseRegistrationFolders(page,[path],['Documentos'])
+  await clickAgentControl(page,'.clone-form button','Cancelar')
+  await waitFor(page,()=>!document.querySelector('.clone-form')&&!document.querySelector('.form [type=submit]').disabled)
+  assert.deepEqual(await activityFormValues(page),{...values,query:'consulta em andamento'})
+  assert.deepEqual((await packCommand(page,'catalog.list',projectEnvironment(page))).projects.map(p=>p.name),['Revisão'])
+})
+
+test('PACK-121 Erro parcial indica a pasta e preserva o formulário',async t=>{
+  const {page,values}=await activityDraftWithProject(t)
+  const working=await projectRepository(page,'Documentos'),stale=await projectRepository(page,'Pasta a corrigir')
+  await openProjectRegistration(page)
+  await chooseRegistrationFolders(page,[working,stale],['Documentos','Pasta a corrigir'])
+  git(stale,'branch','-m','nova-branch')
+  await clickAgentControl(page,'.clone-form button[type=submit]','Salvar projetos')
+  await waitFor(page,()=>document.querySelector('.clone-entry [role=alert]')?.textContent==='Selecione uma branch disponível no clone')
+  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.clone-entry code')].map(code=>code.textContent)),[stale])
+  assert.deepEqual(await activityFormValues(page),values)
+  assert.deepEqual((await packCommand(page,'catalog.list',projectEnvironment(page))).projects.map(p=>p.name),['Documentos','Revisão'])
+  await clickAgentControl(page,'.clone-entry button','Remover')
+  await clickAgentControl(page,'.clone-form button[type=submit]','Salvar projeto')
+  await waitFor(page,()=>!document.querySelector('.clone-form')&&document.querySelectorAll('.picked-project').length===2)
+  await waitFor(page,()=>[...document.querySelectorAll('.picked-project input, .picked-project select')].every(control=>!!control.value))
+  assert.deepEqual(await activityFormValues(page),{...values,selected:[...values.selected,['Documentos','main']]})
 })
 
 test('PACK-065 Sem agente preserva operações locais',async t=>{
