@@ -8,7 +8,7 @@ import {isRecord,type Data} from '@mirai/contracts'
 
 // The child only relays bytes. Mirai executes the tool in the owning conversation.
 const relay="const s=require('node:net').connect(process.argv[1]);process.stdin.pipe(s).pipe(process.stdout);s.on('error',()=>process.exit(1));s.on('close',()=>process.exit())"
-export async function sessionMcp(tools:Data[],call:(name:string,args:Data)=>Promise<{text:string;success:boolean}>,fromWindows:boolean){
+export async function sessionMcp(tools:Data[],call:(name:string,args:Data,meta:Data)=>Promise<{text:string;success:boolean}>,fromWindows:boolean){
   const dir=process.platform==='win32'?undefined:mkdtempSync(join(tmpdir(),'mirai-mcp-'))
   const path=dir?join(dir,'rpc'):'\\\\.\\pipe\\mirai-'+randomUUID()
   const sockets=new Set<Socket>()
@@ -27,7 +27,7 @@ export async function sessionMcp(tools:Data[],call:(name:string,args:Data)=>Prom
       if(req.method==='initialize')result={protocolVersion:'2024-11-05',capabilities:{tools:{}},serverInfo:{name:'mirai',version:'1'}}
       else if(req.method==='tools/list')result={tools:tools.map(({name,description,inputSchema})=>({name,description,inputSchema}))}
       else if(req.method==='tools/call'&&tools.some(t=>t.name===params.name)&&isRecord(params.arguments)){
-        const {text,success}=await call(String(params.name),params.arguments)
+        const {text,success}=await call(String(params.name),params.arguments,isRecord(params._meta)?params._meta:{})
         result={isError:!success,content:[{type:'text',text}]}
       }else if(req.method==='ping')result={}
       else{socket.write(JSON.stringify({jsonrpc:'2.0',id:req.id,error:{code:-32601,message:'Método MCP desconhecido'}})+'\n');return}

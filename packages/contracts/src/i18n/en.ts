@@ -40,6 +40,7 @@ export const enErrors = {
   chooseAnotherAgent: "Choose another agent",
   chooseTheSessionToResumeInMirai: "Choose the session to resume in Mirai",
   chooseThisAccessModeWhenCreatingTheSession: "Choose this access mode when creating the session.",
+  claudeControlOperationFailed: "Claude Code could not complete the requested operation",
   claudeConnectionClosed: "Claude connection closed",
   claudeConversationUnavailableForResume: "Claude conversation unavailable for resume",
   claudeDidNotConfirmTheRequestedAccessMode: "Claude did not confirm the requested access mode",
