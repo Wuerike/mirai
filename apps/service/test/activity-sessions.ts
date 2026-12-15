@@ -1606,3 +1606,56 @@ test('PACK confirmação perdida consulta o histórico antes de confirmar a entr
   assert.equal(pool.length, 1)
   assert.match(pool[0], /Confirmação perdida$/)
 })
+
+test('PACK-022 Nova delegada herda o modo', async t => {
+  const { first, call, store, tool } = await fixture(t)
+  for (const accessMode of ['read-only', 'workspace-write', 'full-access']) {
+    await call('session.setAccessMode', first, { accessMode })
+    const operation = { title: accessMode, instruction: 'Continue a tarefa' }
+    const { sessionId } = JSON.parse(await tool(first, 'mirai_delegate', operation))
+    const child = store.sql.prepare('SELECT * FROM chat_sessions WHERE id=?').get(sessionId)!
+    assert.equal(child.accessMode, accessMode)
+    assert.equal(child.access_source, 'inherited')
+    assert.equal(child.parent, first.sessionId)
+  }
+})
+
+test('PACK-037 Reabrir mantém herança e escolha explícita', async t => {
+  const { first, call, chats, store, db } = await fixture(t, { accessMode: 'full-access' })
+  const input = (title: string, accessMode?: AccessMode) =>
+    ({ title, instruction: 'Continue a tarefa', ...(accessMode && { accessMode }) })
+  const legacy = (await call('assignment.start', first, input('Legado', 'workspace-write'))).target as Target
+  chats.close()
+  store.sql.exec('ALTER TABLE chat_sessions DROP COLUMN access_source')
+  const migrated = new Store(db, env.environmentId)
+  const migrating = chatsFor(migrated)
+  const start = async (title: string, accessMode?: AccessMode) =>
+    (await dispatch(migrated, command('assignment.start', first, input(title, accessMode)))).target as Target
+  let inherited: Target, explicit: Target
+  try {
+    assert.equal(migrating.session(legacy).access_source, 'explicit')
+    assert.equal(migrating.session(legacy).accessMode, 'workspace-write')
+    inherited = await start('Herdada')
+    explicit = await start('Explícita', 'read-only')
+  } finally {
+    migrating.close()
+    migrated.close()
+  }
+  for (let reopen = 0; reopen < 2; reopen++) {
+    const fresh = new Store(db, env.environmentId)
+    const reopened = chatsFor(fresh)
+    try {
+      for (const [target, mode, source] of [
+        [inherited, 'full-access', 'inherited'], [explicit, 'read-only', 'explicit'], [legacy, 'workspace-write', 'explicit'],
+      ] as const) {
+        const session = reopened.session(target)
+        assert.equal(session.accessMode, mode)
+        assert.equal(session.access_source, source)
+        assert.equal(session.conversation, target.conversationId)
+      }
+    } finally {
+      reopened.close()
+      fresh.close()
+    }
+  }
+})

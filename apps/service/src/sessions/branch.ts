@@ -36,7 +36,7 @@ export async function createBranch(chats: Chats, request: Command, branch: Branc
       const limit=source.accessMode as AccessMode
       if(accessModes.indexOf(accessMode)>accessModes.indexOf(limit))accessMode=limit
     }
-    const session: ChatSession = { accessMode, id: randomUUID(), workspace, conversation: randomUUID(), title, cwd, role: 'branch', parent, delegation: null, thread_id: thread, ended_at:null }
+    const session: ChatSession = { accessMode, access_source:'explicit', id: randomUUID(), workspace, conversation: randomUUID(), title, cwd, role: 'branch', parent, delegation: null, thread_id: thread, ended_at:null }
     chats.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,role,parent,delegation,thread_id,accessMode) VALUES(?,?,?,?,?,?,?,?,?,?)')
       .run(session.id, workspace, session.conversation, cwd, title, 'branch', parent, null, thread, accessMode)
     const target = chats.target(session), req = { ...request, target }

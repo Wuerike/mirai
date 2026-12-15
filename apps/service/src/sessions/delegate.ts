@@ -21,6 +21,7 @@ import { listSessions } from './directory'
 import { confirmInHistory, sendSessionMessage } from './message'
 import { activitySessionTitles } from './titles'
 import { sessionTools, sessionToolInstructions } from './toolCatalog'
+import { initAccessState } from './accessState'
 import type { Store } from '../storage/database'
 
 import { advanceNativeCursor } from './nativeConversations'
@@ -33,6 +34,7 @@ export interface ChatSession {
   display_locale?: Locale
   provider?:ProviderId
   accessMode:AccessMode
+  access_source:'explicit' | 'inherited'
   title_suggestion?:string|null
   id: string; workspace: string; conversation: string; cwd: string; title: string
   role: 'independent' | 'additional' | 'branch'; parent: string | null; delegation: string | null; thread_id: string | null; model?: string | null; ended_at: number | null
@@ -89,6 +91,7 @@ export class Chats {
     initArchive(store)
     initQuestions(store)
     initAssignments(store)
+    initAccessState(store)
     initAccess(store)
     initRestore(store)
     store.sql.exec(`CREATE TABLE IF NOT EXISTS native_session_tool_catalogs (
@@ -246,11 +249,12 @@ export class Chats {
     const accessMode = sessionAccessMode(request.payload.accessMode, parent?.accessMode ?? 'workspace-write')
     const provider=request.payload.provider??parent?.provider??'claude'
     if(!isProviderName(provider))throw appError('invalidAgent')
-    const session: ChatSession = { accessMode,provider, id: randomUUID(), workspace, conversation: randomUUID(),
+    const access_source = parent && request.payload.accessMode === undefined ? 'inherited' : 'explicit'
+    const session: ChatSession = { accessMode,access_source,provider, id: randomUUID(), workspace, conversation: randomUUID(),
       title, cwd, role, parent: parent?.id ?? null, delegation: parent ? request.operationId : null, thread_id: null, ended_at:null }
     if(parent && accessModes.indexOf(accessMode)>accessModes.indexOf(parent.accessMode)) throw appError('limitedByTheOriginatingSessionSAccessMode')
-    this.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,role,parent,delegation,thread_id,accessMode,provider,display_locale) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
-      .run(session.id, session.workspace, session.conversation, cwd, title, session.role, session.parent, session.delegation, null, accessMode,provider, parent?.display_locale ?? 'en')
+    this.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,role,parent,delegation,thread_id,accessMode,provider,display_locale,access_source) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run(session.id, session.workspace, session.conversation, cwd, title, session.role, session.parent, session.delegation, null, accessMode,provider, parent?.display_locale ?? 'en',access_source)
     const target = this.target(session)
     this.store.append({ ...request, target }, 'session.opened', { title, cwd, role: session.role,accessMode,provider })
     return { target }
@@ -474,7 +478,6 @@ export class Chats {
     if (event.tool==='mirai_delegate') {
       const accessMode=sessionAccessMode(args.accessMode,origin.accessMode)
       if (accessModes.indexOf(accessMode)>accessModes.indexOf(origin.accessMode)) throw appError('chooseThisAccessModeWhenCreatingTheSession')
-      args={...args,accessMode}
     }
     if (event.tool==='mirai_file') return sessionFile(this,origin,args,event.callId)
     if (origin.role==='branch') throw appError('toolUnavailableInThisBranch')
