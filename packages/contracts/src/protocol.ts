@@ -151,5 +151,16 @@ export * from './git.ts'
 export const providerNames={claude:'Claude Code',codex:'Codex',opencode:'OpenCode',copilot:'GitHub Copilot'} as const
 export type ProviderName=keyof typeof providerNames
 export const isProviderName=(value:unknown):value is ProviderName=>typeof value==='string' && Object.hasOwn(providerNames,value)
+export interface AgentClient {
+  id: ProviderName
+  status: 'missing' | 'login' | 'ready' | 'incompatible' | 'failed'
+  version?: string
+}
+export interface AgentInventoryState {
+  environmentId: string
+  generation: number
+  status: 'checking' | 'checked' | 'failed'
+  clients: AgentClient[]
+}
 
 export type {UsageWindow,UsageBalance,SubscriptionUsage} from './usage.ts'
