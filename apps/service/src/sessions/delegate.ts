@@ -251,7 +251,7 @@ export class Chats {
   private create(request: Command, cwd: string, title: string, workspace: string, parent?: ChatSession) {
     const role: ChatSession['role'] = parent ? 'additional' : 'independent'
     const accessMode = sessionAccessMode(request.payload.accessMode, parent?.accessMode ?? 'workspace-write')
-    const provider=request.payload.provider??parent?.provider??'claude'
+    const provider=(parent ? parent.provider : request.payload.provider)??'claude'
     if(!isProviderName(provider))throw appError('invalidAgent')
     const access_source = parent && request.payload.accessMode === undefined ? 'inherited' : 'explicit'
     const session: ChatSession = { accessMode,access_source,provider, id: randomUUID(), workspace, conversation: randomUUID(),
@@ -275,8 +275,7 @@ export class Chats {
   preview(req:Command){return previewHandoff(this,req)}
 
   async summarize(session:ChatSession,entries:ContextMessage[]):Promise<string>{
-    const factory=this.providers[session.provider??'claude']
-    if(!factory)throw appError('sourceAgentUnavailable')
+    const factory=await this.requireInstalled(session)
     const parts=new Map<string,string>()
     let finish!:(value:string)=>void,fail!:(error:Error)=>void
     const result=new Promise<string>((resolve,reject)=>{finish=resolve;fail=reject})
@@ -316,12 +315,22 @@ export class Chats {
     })
   }
 
-  /** The session's Claude process, opened on first use; `options` reopen its conversation at a point (rewind). */
+  async requireInstalled(session:ChatSession){
+    const provider=session.provider??'claude'
+    const factory=this.providers[provider]
+    if(!factory)throw appError('providerUnavailable',provider)
+    if(this.providers.checkInstallation)await this.providers.checkInstallation(provider,session.cwd)
+    return factory
+  }
+
+  /** The session's agent process, opened on first use. Options can reopen it at an earlier point. */
   async connect(session: ChatSession, options: OpenOptions = {}, persist=true): Promise<ChatProvider> {
     this.session(this.target(session))
     if (archived(this.store,session.workspace)) return Promise.reject(appError('activityArchived'))
     const restricted=requiresMediatedTools(this,session)
     if(persist && this.preparing.has(session.id))throw appError('agentSwitchInProgress')
+    const factory=await this.requireInstalled(session)
+    this.session(this.target(session))
     const current = this.connections.get(session.id)
     if (current) return current
     const target = this.target(session)
@@ -347,8 +356,6 @@ export class Chats {
       } else if (session.thread_id === event.threadId) this.onEvent(session, app, event)
     }
     const provider=session.provider ?? 'claude'
-    const factory=this.providers[provider]
-    if(!factory) throw appError('providerUnavailable', provider)
     const app=factory(session.cwd,receive,{mode:effectiveAccessMode(this,session),mediated:restricted,policy:()=>toolPolicy(this.store),
       current:()=>this.liveAccess(target),
       ask:(turnId,ask)=>!active()?Promise.resolve({decision:'deny'}):this.requests.open({...this.target(session),...(turnId ? {turnId} : {})},ask)})
@@ -558,6 +565,8 @@ export class Chats {
     // Images go to disk and to Claude; the operation log and the events keep only their names.
     const images = readImages(sent.payload.images), request = withoutImages(sent, images)
     const text = images.length ? String(request.payload.text ?? '') : textField(request.payload.text, 'Mensagem'), composed = request.payload.composed === true
+    const previous=this.store.receipt(request)
+    if(previous)return previous
     const app = await this.connect(session)
     session.thread_id=this.session(sent.target).thread_id
     requiresMediatedTools(this,session)
@@ -720,7 +729,7 @@ export class Chats {
         const session = this.session(target, true)
         const valid = (entry: Queued) => this.currentMessageRoute(this.session(target, true), entry.route)
         const app = valid(waiting) ? await this.connect(session, { strictResume: !!waiting.route }).catch(error => {
-          if (!waiting.route) throw error
+          if (!waiting.route || error instanceof ApplicationError && error.issue.code==='agentUnavailableDetail') throw error
           return undefined
         }) : undefined
         if (app?.running) return
@@ -749,6 +758,8 @@ export class Chats {
     }
     return this.serial(request.target, async () => {
       const session = this.session(request.target)
+      const previous=this.store.receipt(request)
+      if(previous)return previous
       const app = await this.connect(session)
       let item: Queued | undefined, steer = false, sequence = 0
       const result = this.store.once(request, () => {

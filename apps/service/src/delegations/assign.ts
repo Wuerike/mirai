@@ -60,6 +60,7 @@ export async function startAssignment(chats:Chats,req:Command) {
   const origin=chats.session(req.target)
   if (archived(chats.store,origin.workspace)) throw appError('activityArchived')
   if (origin.role!=='independent') throw appError('invalidDelegationTarget')
+  if(!chats.store.receipt(req))await chats.requireInstalled(origin)
   const {target}=chats.store.once(req,()=>{
     const ids=req.payload.worktreeIds ?? []
     if (!Array.isArray(ids) || !ids.every(id=>typeof id==='string') || new Set(ids).size!==ids.length) throw appError('invalidWorktrees')

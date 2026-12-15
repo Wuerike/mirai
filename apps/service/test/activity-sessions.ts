@@ -23,6 +23,8 @@ import { candidates, impediment } from '../src/lifecycle/eligibility'
 import { adoptLegacyFolder } from '../src/lifecycle/removeActivityDisk'
 import type { ProviderEvent, ProviderRegistry } from '../src/providers/provider'
 import { providerMessageText } from '../src/providers/provider'
+import { providerRegistry } from '../src/providers/registry'
+import { resolveAgentProgram } from '../src/providers/program'
 import { Claude } from '../src/providers/claude'
 import { initRestore } from '../src/sessions/restore'
 import { Store } from '../src/storage/database'
@@ -35,6 +37,7 @@ import { activityDirectory } from '../src/sessions/directory'
 import { linkedAssignments, nativeDestinations } from '../src/sessions/nativeDestinations'
 
 const env={environmentId:'test'}
+const fixtureProviders=()=>({...providerRegistry(),checkInstallation:undefined})
 async function fixture(t:TestContext,{offline=false,accessMode='workspace-write',providers}:{offline?:boolean;accessMode?:AccessMode;providers?:ProviderRegistry}={}) {
   const dir=mkdtempSync(join(tmpdir(),'mirai-sessions-'))
   const open=t.mock.method(Claude.prototype,'open',async(id?:string)=>{
@@ -47,7 +50,7 @@ async function fixture(t:TestContext,{offline=false,accessMode='workspace-write'
   t.mock.method(Claude.prototype,'commands',async()=>[])
   const old=process.env.MIRAI_WORKSPACE_ROOT
   process.env.MIRAI_WORKSPACE_ROOT=join(dir,'workspaces')
-  const db=join(dir,'mirai.sqlite'), store=new Store(db,env.environmentId),chats=chatsFor(store,providers)
+  const db=join(dir,'mirai.sqlite'), store=new Store(db,env.environmentId),chats=chatsFor(store,providers??fixtureProviders())
   t.after(async()=>{
     chats.close();closeTerminals(store);store.close()
     if(old===undefined)delete process.env.MIRAI_WORKSPACE_ROOT;else process.env.MIRAI_WORKSPACE_ROOT=old
@@ -71,6 +74,48 @@ async function fixture(t:TestContext,{offline=false,accessMode='workspace-write'
   }
   return {store,chats,db,dir,scope,path,call,create,tool,checkout,open,sent,first,creation}
 }
+
+test('PACK-058 Cliente removido não provoca troca silenciosa',async t=>{
+  const other=t.mock.fn(()=>{throw Error('selected another client')})
+  const providers=fixtureProviders()
+  providers.codex=other
+  const paths:NodeJS.ProcessEnv={MIRAI_CODEX_PATH:process.execPath}
+  const {call,chats,first,store,dir,sent}=await fixture(t,{providers:{
+    ...providers,checkInstallation:(id,cwd)=>resolveAgentProgram(id,cwd,paths),
+  }})
+  const binary=join(dir,process.platform==='win32'?'claude.exe':'claude')
+  writeFileSync(binary,'fixture',{mode:0o700})
+  paths.MIRAI_CLAUDE_PATH=binary
+  await call('chat.send',first,{text:'histórico preservado'})
+  const thread=chats.session(first).thread_id
+  rmSync(binary)
+  const action=command('chat.send',first,{text:'texto que o compositor retém'})
+  await assert.rejects(dispatch(store,action),/Claude Code/)
+  assert.equal(store.receipt(action),undefined)
+  assert.equal(chats.session(first).provider,'claude')
+  assert.equal(chats.session(first).thread_id,thread)
+  assert.deepEqual(sent.map(item=>item.text),['histórico preservado'])
+  assert.equal(other.mock.callCount(),0)
+  writeFileSync(binary,'fixture',{mode:0o700})
+  await dispatch(store,action)
+  assert.deepEqual(sent.map(item=>item.text),['histórico preservado','texto que o compositor retém'])
+})
+
+test('PACK Cliente indisponível mantém a fila e bloqueia a delegação',async t=>{
+  const paths:NodeJS.ProcessEnv={}
+  const {call,first,store,dir,chats}=await fixture(t,{providers:{
+    ...fixtureProviders(),checkInstallation:(id,cwd)=>resolveAgentProgram(id,cwd,paths),
+  }})
+  paths.MIRAI_CLAUDE_PATH=join(dir,'absent')
+  const waiting=command('chat.send',first)
+  enqueue(store,waiting,'texto em espera',false,[])
+  await assert.rejects(call('chat.queue.sendNow',first,{id:waiting.operationId}),/Claude Code/)
+  assert.equal(queued(store,first)[0]?.text,'texto em espera')
+  assert.deepEqual(chats.session(first).thread_id,null)
+  await assert.rejects(call('assignment.start',first,{title:'Filha',instruction:'Leia o arquivo'}),/Claude Code/)
+  assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM assignments').get()?.n,0)
+  assert.ok(!store.events(0).some(event=>event.kind==='chat.message'))
+})
 
 test('atualização conta turnos por sessão inclusive na atividade oculta',async t=>{
   const {store,call,first}=await fixture(t)
@@ -110,7 +155,7 @@ async function updateService(t:TestContext) {
   const dir=mkdtempSync(join(tmpdir(),'mirai-update-service-'))
   const old=process.env.MIRAI_WORKSPACE_ROOT
   process.env.MIRAI_WORKSPACE_ROOT=join(dir,'workspaces')
-  const stop=await serve(env.environmentId,dir)
+  const stop=await serve(env.environmentId,dir,fixtureProviders())
   assert.ok(stop)
   t.after(async()=>{
     await stop()
@@ -564,6 +609,7 @@ test('encerrar e retomar',async t=>{
   await call('session.end',newSession);await call('session.end',a);closeTerminals(store);chats.close()
   const restarted=new Store(db,env.environmentId),opens=open.mock.callCount()
   try {
+    chatsFor(restarted,fixtureProviders())
     await recoverService(restarted);assert.equal(open.mock.callCount(),opens)
     const prompts:Data[][]=[]
     t.mock.method(Claude.prototype,'send',async function(this:Claude,sessionId:string,content:{text:string}){
@@ -1644,7 +1690,7 @@ test('PACK-037 Reabrir mantém herança e escolha explícita', async t => {
   chats.close()
   store.sql.exec('ALTER TABLE chat_sessions DROP COLUMN access_source')
   const migrated = new Store(db, env.environmentId)
-  const migrating = chatsFor(migrated)
+  const migrating = chatsFor(migrated,fixtureProviders())
   const start = async (title: string, accessMode?: AccessMode) =>
     (await dispatch(migrated, command('assignment.start', first, input(title, accessMode)))).target as Target
   let inherited: Target, explicit: Target

@@ -58,4 +58,6 @@ export interface ChatProvider {
 }
 
 export type ProviderFactory = (cwd:string,emit:(event:ProviderEvent)=>void,permissions:Permissions)=>ChatProvider
-export type ProviderRegistry = Partial<Record<ProviderId,ProviderFactory>>
+export type ProviderRegistry = Partial<Record<ProviderId,ProviderFactory>> & {
+  checkInstallation?: (provider:ProviderId,cwd:string)=>Promise<unknown>
+}
