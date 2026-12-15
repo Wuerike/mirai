@@ -13,6 +13,7 @@ import { ancestors, clipboardPaths, fileKind, projectRows, searchFiles, selectRo
 import { badgeText, checkState, checkSummary, checksDot, checksRefresh, clampExplorerWidth, decorations, mentionText, menuItems, pasteSource, prStateLabel,
   readExplorerWidth, toggleCollapsed, readView, retarget, saveExplorerWidth, sortChecks, undoCreatedFile, UndoStack, writeView } from '../../ui/src/explorer/rules'
 import { createdFile, createdFolder, duplicated, moved, pasted, renamed, type Call } from '../../ui/src/explorer/operations'
+import { VisibleFiles } from '../../ui/src/explorer/visibleFiles'
 import { parseClipboardFiles } from '../../desktop/src/clipboardFiles'
 import { tabTitle } from '../../ui/src/tabs/WorkspaceTabs'
 import { chatsFor, dispatch } from '../src/commands'
@@ -241,6 +242,97 @@ test('PACK reconciliação cobre a pasta acima do limite e ignora subárvores fe
   assert.deepEqual([...after].filter(([dir, value]) => value !== before.get(dir)).map(([dir]) => dir), [last])
   assert.equal(after.has(`${dirs[0]}/fechada`), false)
   assert.equal((await f.call('files.read',f.scope,{path})).content,'perdida')
+})
+
+test('PACK-052 Evento perdido se recupera dentro de dez segundos', async t => {
+  const f = await fixture(t)
+  mkdirSync(join(f.root,'aberta'))
+  writeFileSync(join(f.root,'aba.md'),'original')
+  writeFileSync(join(f.root,'intacto.md'),'intacto')
+  const nativeWatch = fs.watch
+  const muted = t.mock.method(fs,'watch',(path:string,options:fs.WatchOptions)=>nativeWatch(path,options,()=>{}))
+  syncBuiltinESMExports()
+  t.after(()=>{ muted.mock.restore(); syncBuiltinESMExports() })
+  const notifications:string[] = []
+  const observer = new VisibleFiles(async (target,payload)=>{
+    const result = await watchFiles(f.store,command('files.watch',target,payload))
+    notifications.push(...result.changed)
+    return result
+  })
+  const read = new Map<string,string[]>()
+  const listed:string[][] = []
+  const tabs = observer.observe(f.scope,'files',['aba.md','intacto.md'],paths=>{
+    for(const path of paths) void f.call('files.read',f.scope,{path}).then(result=>{
+      read.set(path,[...(read.get(path)??[]),String(result.content)])
+    })
+  })
+  const tree = observer.observe(f.scope,'directories',['aberta'],paths=>{
+    for(const path of paths) void f.call('files.list',f.scope,{path}).then(result=>listed.push(names(result)))
+  })
+  t.after(()=>{ tabs.close(); tree.close() })
+  const until = async (condition:()=>boolean, deadline:number) => {
+    while(!condition() && performance.now()<deadline) await sleep(20)
+    assert.ok(condition())
+  }
+  await until(()=>read.size===2 && listed.length===1,performance.now()+2000)
+  assert.deepEqual(listed,[[]])
+  writeFileSync(join(f.root,'aberta','novo.md'),'nova entrada')
+  writeFileSync(join(f.root,'aba.md'),'nova versão')
+  const written = performance.now()
+  await until(()=>listed.at(-1)?.[0]==='novo.md' && read.get('aba.md')?.at(-1)==='nova versão',written+10_000)
+  assert.ok(performance.now()-written<=10_000)
+  assert.deepEqual(notifications,[])
+  assert.deepEqual(read.get('aba.md'),['original','nova versão'])
+  assert.deepEqual(read.get('intacto.md'),['intacto'])
+  assert.deepEqual(listed,[[],['novo.md']])
+  t.diagnostic(`Árvore e arquivo renderizáveis após ${Math.round(performance.now()-written)} ms sem evento`)
+})
+
+test('PACK arquivo visível mantém observação própria com explorador fechado e libera o alvo ao sair', async t => {
+  t.mock.timers.enable({apis:['setTimeout','Date'],now:1_000})
+  const calls:{target:Target; payload:Data}[] = []
+  let revision = 'inicial'
+  const observer = new VisibleFiles(async (target,payload)=>{
+    calls.push({target,payload})
+    const dirs = payload.dirs as string[], files = payload.files as string[]
+    return {changed:[],cursor:42,generation:target.environmentId,watching:dirs.length,
+      versions:{directories:dirs.map(path=>[path,'dir']),files:files.map(path=>[path,revision])}}
+  })
+  const activity = {...env,workspaceId:'mesma-atividade'}
+  const paths:string[][] = [], otherPaths:string[][] = []
+  const left = observer.observe(activity,'files',['esquerda.md'],paths.push.bind(paths))
+  const right = observer.observe({...activity,sessionId:'ignorada'},'files',['direita.md'],paths.push.bind(paths))
+  const other = observer.observe({...activity,environmentId:'outro'},'files',['direita.md'],otherPaths.push.bind(otherPaths))
+  const tick = async (ms:number) => {
+    t.mock.timers.tick(ms)
+    await Promise.resolve()
+    await Promise.resolve()
+  }
+  await tick(0)
+  assert.deepEqual(paths,[['esquerda.md'],['direita.md']])
+  assert.deepEqual(otherPaths,[['direita.md']])
+  assert.deepEqual(calls.map(c=>[c.target.environmentId,c.payload.dirs,c.payload.files]),[
+    ['test',[],['esquerda.md','direita.md']],['outro',[],['direita.md']],
+  ])
+  assert.notEqual(calls[0].payload.watcherId,calls[1].payload.watcherId)
+  left.close()
+  other.close()
+  await tick(0)
+  assert.deepEqual(calls.findLast(c=>c.target.environmentId==='test')?.payload.files,['direita.md'])
+  assert.deepEqual(calls.findLast(c=>c.target.environmentId==='outro')?.payload.files,[])
+  revision='depois da conexão'
+  observer.resume()
+  await tick(0)
+  assert.deepEqual(paths,[['esquerda.md'],['direita.md'],['direita.md']])
+  assert.deepEqual(otherPaths,[['direita.md']])
+  assert.equal(calls.at(-1)?.payload.cursor,0)
+  assert.equal(calls.at(-1)?.payload.reconcile,true)
+  const callsBeforeClose = calls.length
+  right.close()
+  await tick(0)
+  assert.deepEqual(calls.at(-1)?.payload.files,[])
+  await tick(10_000)
+  assert.equal(calls.length,callsBeforeClose+1)
 })
 
 test('projeção mostra erro da pasta no lugar dos filhos', () => {

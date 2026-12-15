@@ -1,0 +1,122 @@
+import { command, type FileVersions, type FileWatch, type Target } from '@mirai/contracts'
+
+const pollMs = 1_000
+const reconcileMs = 7_000
+type Kind = keyof FileVersions
+type Query = {watcherId:string;dirs:string[];files:string[];cursor:number;generation?:string;reconcile?:boolean}
+type Subscription = {kind:Kind; paths:Set<string>; seen:Map<string,string>; changed:(paths:string[])=>void}
+type Group = {
+  target:Target; id:string; subscriptions:Set<Subscription>; cursor:number; generation?:string
+  epoch:number; checked:number; dirty:boolean; open:boolean; pending:boolean; immediate:boolean; timer?:ReturnType<typeof setTimeout>
+}
+
+/** Share one watch per file area. Subscribers only read entries whose disk version changed. */
+export class VisibleFiles {
+  private groups = new Map<string,Group>()
+  constructor(private request:(target:Target,query:Query)=>Promise<FileWatch>) {}
+
+  observe(target:Target,kind:Kind,paths:string[],changed:(paths:string[])=>void) {
+    const {environmentId,workspaceId,projectId,worktreeId} = target
+    const key = JSON.stringify([environmentId,workspaceId,projectId,worktreeId])
+    const group = this.groups.get(key) ?? {
+      target:{environmentId,...workspaceId&&{workspaceId},...projectId&&{projectId},...worktreeId&&{worktreeId}},
+      id:crypto.randomUUID(),subscriptions:new Set<Subscription>(),
+      cursor:0,epoch:0,checked:0,dirty:true,open:false,pending:false,immediate:false,
+    }
+    this.groups.set(key,group)
+    const subscription:Subscription = {kind,paths:new Set(paths),seen:new Map(),changed}
+    group.subscriptions.add(subscription)
+    const update = () => {
+      group.dirty = true
+      this.schedule(key,group,0)
+    }
+    update()
+    return {
+      setPaths: (next:string[]) => {
+        if (!group.subscriptions.has(subscription)) return
+        const paths = new Set(next)
+        if (paths.size===subscription.paths.size && [...paths].every(path=>subscription.paths.has(path))) return
+        for (const path of subscription.seen.keys()) if (!paths.has(path)) subscription.seen.delete(path)
+        subscription.paths = paths
+        update()
+      },
+      close: () => { if (group.subscriptions.delete(subscription)) update() },
+    }
+  }
+
+  resume() {
+    for (const [key,group] of this.groups) {
+      group.epoch++
+      group.cursor = 0
+      group.generation = undefined
+      group.dirty = true
+      this.schedule(key,group,0)
+    }
+  }
+
+  private schedule(key:string,group:Group,delay:number) {
+    if (group.pending) {
+      if (!delay) group.immediate = true
+      return
+    }
+    clearTimeout(group.timer)
+    group.timer = setTimeout(()=>void this.poll(key,group),delay)
+  }
+
+  private async poll(key:string,group:Group) {
+    group.pending = true
+    group.immediate = false
+    const wanted = {directories:new Set<string>(),files:new Set<string>()}
+    for (const {kind,paths} of group.subscriptions) for (const path of paths) wanted[kind].add(path)
+    const dirs = [...wanted.directories], files = [...wanted.files]
+    const active = dirs.length>0 || files.length>0
+    const epoch = group.epoch, started = Date.now()
+    try {
+      if (active) {
+        const reconcile = group.dirty || started-group.checked>=reconcileMs
+        group.dirty = false
+        group.open = true
+        const result = await this.request(group.target,{watcherId:group.id,dirs,files,cursor:group.cursor,generation:group.generation,reconcile})
+        if (group.epoch!==epoch) return
+        group.generation = result.generation
+        group.cursor = result.cursor
+        if (reconcile || result.reset) group.checked = started
+        if (result.versions) this.publish(group,result.versions)
+      } else if (group.open) {
+        group.open = false
+        group.cursor = 0
+        group.generation = undefined
+        await this.request(group.target,{watcherId:group.id,dirs,files,cursor:0})
+      }
+    } catch {
+      group.cursor = 0
+      group.generation = undefined
+      group.dirty = true
+    } finally {
+      group.pending = false
+      if (group.immediate || active) this.schedule(key,group,group.immediate ? 0 : Math.max(0,pollMs-(Date.now()-started)))
+      else if (!group.subscriptions.size) this.groups.delete(key)
+    }
+  }
+
+  private publish(group:Group,versions:FileVersions) {
+    for (const {kind,paths,seen,changed} of group.subscriptions) {
+      const updates:string[] = []
+      for (const [path,version] of versions[kind]) {
+        if (!paths.has(path) || seen.get(path)===version) continue
+        seen.set(path,version)
+        updates.push(path)
+      }
+      if (updates.length) changed(updates)
+    }
+  }
+}
+
+export const visibleFiles = new VisibleFiles(async (target,query)=>
+  await window.mirai!.command(command('files.watch',target,query)) as FileWatch)
+
+if (typeof window!=='undefined') {
+  window.addEventListener('online',()=>visibleFiles.resume())
+  window.addEventListener('pageshow',()=>visibleFiles.resume())
+  document.addEventListener('visibilitychange',()=>{ if (!document.hidden) visibleFiles.resume() })
+}
