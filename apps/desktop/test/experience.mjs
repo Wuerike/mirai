@@ -1260,7 +1260,7 @@ async function packCapture(page,name,size) {
 
 const exportToken='atividade_revisao_'.repeat(12)
 const executionCommand="mkdir -p rascunhos/relatorios && printf '%s' '"+exportToken+"'"
-const executionOutput=[
+const exportDates=[
   '2026-05-20 1779246000',
   '2026-07-01 1782874800',
   '2026-08-01 1785553200',
@@ -1269,23 +1269,44 @@ const executionOutput=[
   '2026-11-01 1793502000',
   '2026-12-01 1796094000',
   '2027-01-01 1798772400',
-  'resultado_'.repeat(14),
 ].join('\n')
+const executionOutput=exportDates+'\n'+'resultado_'.repeat(14)
 const executionDescription='Exporta as anotações de revisão em arquivos Markdown, uma janela de tempo por tarefa. Referência '+exportToken
+const executionProof=[executionCommand,executionOutput,executionDescription]
+const referenceCommand=[
+  'mkdir -p exportacao &&',
+  'for d in 2026-05-20 2026-07-01 2026-08-01 2026-09-01 2026-10-01 2026-11-01 2026-12-01 2027-01-01;',
+  'do printf \'%s %s\\n\' "$d" "$(TZ=America/Sao_Paulo date -d "$d" +%s)"; done',
+].join(' ')
+const referenceDescription="export const meta = { name: 'exportar-canal', description: 'Organiza as conversas e respostas por janela mensal, verifica as datas de corte e salva o material em arquivos Markdown.' }"
+const referenceExecution=[referenceCommand,exportDates,referenceDescription]
+const referenceStart='Vou conferir o volume e o formato das conversas antes de exportar o canal.'
+const referencePlan='Vou usar sete tarefas em paralelo, uma por janela mensal, com saída em `exportacao/`.'
+const referenceAnswer=[
+  'Iniciei a exportação de sete janelas em paralelo, de maio a dezembro.',
+  '- 20/05 a 30/06, depois julho, agosto, setembro, outubro, novembro e dezembro.',
+  'Cada tarefa salva as conversas no formato `AAAA-MM-DD--tema.md` e marca anexos sem acesso com `[ANEXO NÃO LIDO]`.',
+  'Mensagens sem respostas vão para `mensagens-avulsas--janela.md`. Avisos de entrada no canal ficam de fora.',
+].join('\n\n')
 
-async function openLongExecution(t,size) {
+async function openLongExecution(t,size,{reference=false}={}) {
   const {page,origin}=await packDelegationPage(t)
   await page.resize(size)
   await waitFor(page,([width,height])=>window.innerWidth===width&&window.innerHeight===height,size)
+  const [command,output,description]=reference ? referenceExecution : executionProof
   await withStore(page,store=>{
     const at=Date.now()
     const append=(kind,payload)=>store.append({target:origin,operationId:crypto.randomUUID()},kind,{...payload,at})
     const answer=text=>append('chat.item',{kind:'text',itemId:crypto.randomUUID(),provider:'claude',text,streaming:false})
-    answer('Vou conferir o volume e o formato das anotações antes de montar os arquivos.')
-    answer('Separei a revisão em janelas mensais. Cada tarefa grava o material correspondente em `rascunhos/relatorios`.')
-    append('chat.item',{kind:'tool',itemId:'execution-command',name:'Bash',input:{command:executionCommand},state:'completed',output:executionOutput})
-    append('chat.item',{kind:'tool',itemId:'execution-workflow',name:'Workflow',input:{description:executionDescription},state:'completed'})
-    answer('Os relatórios ficam na pasta da atividade. Cada arquivo preserva as referências e os resultados da respectiva janela.')
+    answer(reference ? referenceStart : 'Vou conferir o volume e o formato das anotações antes de montar os arquivos.')
+    if(reference){
+      append('chat.item',{kind:'thinking',itemId:'execution-plan',text:'Conferir o formato das notas antes de dividir a exportação.',startedAt:at-1000,endedAt:at})
+      append('chat.item',{kind:'tool',itemId:'execution-context',name:'other',input:{description:'Consulta a estrutura de tópicos e respostas'},state:'completed'})
+    }
+    answer(reference ? referencePlan : 'Separei a revisão em janelas mensais. Cada tarefa grava o material correspondente em `rascunhos/relatorios`.')
+    append('chat.item',{kind:'tool',itemId:'execution-command',name:'Bash',input:{command},state:'completed',output})
+    append('chat.item',{kind:'tool',itemId:'execution-workflow',name:'Workflow',input:{description},state:'completed'})
+    answer(reference ? referenceAnswer : 'Os relatórios ficam na pasta da atividade. Cada arquivo preserva as referências e os resultados da respectiva janela.')
   })
   const toggle=async selector=>{
     await waitFor(page,s=>document.querySelector(s),selector)
@@ -1293,12 +1314,12 @@ async function openLongExecution(t,size) {
     await page.key('Enter')
     await waitFor(page,s=>document.querySelector(s)?.getAttribute('aria-expanded')==='true',selector)
   }
-  await toggle('.work-group > .fold-toggle')
+  await toggle(reference ? '.timeline-row.group ~ .timeline-row.group .fold-toggle' : '.work-group > .fold-toggle')
   await toggle('.work-group-rows > :first-child .tool-toggle')
   return page
 }
 
-async function assertExecutionWidth(page) {
+async function assertExecutionWidth(page,expected=executionProof) {
   const actual=await page.eval(()=>{
     const history=document.querySelector('.history-scroll')
     const column=history.querySelector('.timeline').getBoundingClientRect()
@@ -1322,7 +1343,7 @@ async function assertExecutionWidth(page) {
       }),
     }
   })
-  assert.deepEqual(actual.blocks.map(block=>block.text),[executionCommand,executionOutput,executionDescription])
+  assert.deepEqual(actual.blocks.map(block=>block.text),expected)
   assert.equal(actual.history[0],0)
   assert.ok(actual.history[1]<=actual.history[2]+1,'history has no horizontal overflow')
   for(const block of actual.blocks){
@@ -1338,21 +1359,29 @@ test('PACK-078 Execução expandida cabe na coluna',async t=>{
   await page.eval(()=>document.querySelector('.sidebar-resizer').focus())
   await page.chord('Home')
   await assertExecutionWidth(page)
-  await page.eval(()=>document.activeElement.blur())
-  await packWheelHistory(page,2000)
-  await waitFor(page,()=>!document.querySelector('.jump-end'))
-  const offset=await page.eval(()=>{
-    const history=document.querySelector('.history-scroll').getBoundingClientRect()
-    const group=document.querySelector('.work-group').getBoundingClientRect()
-    return Math.max(0,history.top+12-group.top)
+  const reference=await openLongExecution(t,size,{reference:true})
+  await reference.eval(()=>document.querySelector('.sidebar-resizer').focus())
+  await reference.chord('Home')
+  await reference.eval(()=>document.activeElement.blur())
+  await assertExecutionWidth(reference,referenceExecution)
+  await reference.eval(()=>document.fonts.ready.then(()=>true))
+  await waitFor(reference,()=>{
+    const history=document.querySelector('.history-scroll')
+    if(history.scrollTop===0 && document.querySelector('.jump-end'))return true
+    history.scrollTop=0
+    return false
   })
-  if(offset)await packWheelHistory(page,-offset)
-  await waitFor(page,()=>{
-    const history=document.querySelector('.history-scroll').getBoundingClientRect()
-    const group=document.querySelector('.work-group').getBoundingClientRect()
-    return group.top>=history.top-1&&group.bottom<=history.bottom+1&&!document.querySelector('.jump-end')
-  })
-  await packCapture(page,'execucao',size)
+  const referenceFrame=([width,height,start])=>{
+    const scroll=document.querySelector('.history-scroll'),history=scroll.getBoundingClientRect()
+    const intro=[...scroll.querySelectorAll('p')].find(p=>p.textContent===start)
+    const output=[...scroll.querySelectorAll('.work-group-rows .tool-pre')]
+    return innerWidth===width && innerHeight===height && intro?.getBoundingClientRect().top>=history.top &&
+      output.length===2 && output.every(block=>block.getBoundingClientRect().bottom<=history.bottom) &&
+      scroll.querySelector('.work-group button[aria-expanded=false]')?.textContent==='Usou 1 ferramenta'
+  }
+  const frame=[...size,referenceStart]
+  await packCapture(reference,'execucao',size)
+  assert.equal(await reference.eval(referenceFrame,frame),true)
 })
 
 test('PACK-102 Token longo quebra sem corte na janela mínima',async t=>{
@@ -1706,6 +1735,79 @@ async function dragTabToPane(page,title,pane,position){
   await page.drag(await tabPoint(page,title),destination)
 }
 
+test('PACK-080 Cinco tipos preservam identidade ao reordenar',async t=>{
+  const page=await activityWithSessions(t,1)
+  await resizeView(page,1800,900)
+  const {tabs:[session],revision}=await readTabs(page)
+  const {path:root}=await packCommand(page,'files.list',page.scope)
+  await writeFile(join(root,'ensaio.txt'),'Texto do arquivo de revisão')
+  const [project]=await seedProjects(page,['Projeto de ensaio'],{'mudanca.txt':'anterior\n'})
+  await writeFile(join(project.path,'mudanca.txt'),'mudança em andamento\n')
+  const {id,name,path}=await packCommand(page,'terminal.create',page.scope)
+  const tabs=[session,
+    {kind:'file',target:page.scope,path:'ensaio.txt'},
+    {kind:'terminal',target:page.scope,terminalId:id,name,path},
+    {kind:'diff',target:{...page.scope,projectId:project.projectId,worktreeId:project.worktreeId},name:project.name,path:project.path},
+    {kind:'subagent',target:session.target,toolUseId:'ensaio-revisor',name:'Revisor de ensaio'},
+  ]
+  const expected=['Sessão 1','ensaio.txt','Terminal · '+name,'Diff · '+project.name,'Revisor de ensaio']
+  const keys=tabs.map(tabKey)
+  await packCommand(page,'tabs.save',page.scope,{tabs,selected:keys[0],revision})
+  await page.reload()
+  const selector='.workspace-tabs .workspace-tab [role=tab]'
+  await waitFor(page,s=>document.querySelectorAll(s).length===5,selector)
+  const original=await page.eval(selector=>{
+    window.packOriginalTabs=[...document.querySelectorAll(selector)]
+    return window.packOriginalTabs.map(node=>[node.textContent,node.closest('.workspace-tab').dataset.tabKey])
+  },selector)
+  assert.deepEqual(original,expected.map((title,i)=>[title,keys[i]]))
+  const order=[0,1,2,3,4]
+  for(let iteration=0;iteration<tabs.length;iteration++){
+    const source=order.at(-1),destination=order[0]
+    await page.drag(await tabPoint(page,expected[source]),await tabPoint(page,expected[destination],.2))
+    order.unshift(order.pop())
+    const observed=await page.eval(selector=>[...document.querySelectorAll(selector)].map(node=>
+      [node.textContent,node.closest('.workspace-tab').dataset.tabKey,window.packOriginalTabs.indexOf(node)]),selector)
+    assert.deepEqual(observed,order.map(i=>[expected[i],keys[i],i]))
+    assert.deepEqual(await paneSelections(page),[expected[0]])
+    await t.waitFor(async()=>assert.deepEqual((await readTabs(page)).tabs,order.map(i=>tabs[i])),{timeout:8000})
+  }
+})
+
+test('PACK-091 Esvaziar um lado reúne o espaço',async t=>{
+  const {page,sessions}=await keyboardPanes(t,[1],[2])
+  await resizeView(page,1440,900)
+  const keys=sessions.map(tabKey)
+  const titles=['Sessão 1','Sessão 2']
+  for(const action of ['fechar','mover']){
+    for(const source of [0,1]){
+      const other=1-source
+      const {revision}=await readTabs(page)
+      const groups=keys.map((key,i)=>({id:i===0?'primary':'secondary',keys:[key],selected:key}))
+      const layout={groups,focus:groups[source].id,ratio:.5}
+      await packCommand(page,'tabs.save',page.scope,{revision,layout,tabs:sessions,selected:keys[source]})
+      await page.reload()
+      await waitPaneSelections(page,...titles)
+      const total=await page.eval(()=>document.querySelector('.workspace-panes').getBoundingClientRect().width)
+      const divided=await paneWidths(page)
+      assert.ok(divided.length===2 && divided.every(width=>width<total-100))
+      if(action==='fechar')await clickCenter(page,`.workspace-tabs[data-pane="${groups[source].id}"] .tab-close`)
+      else await dragTabToPane(page,titles[source],other,.5)
+      const selection=action==='fechar' ? other : source
+      const remaining=action==='fechar' ? [other] : [other,source]
+      await waitPaneSelections(page,titles[selection])
+      assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.workspace-tabs [role=tab]')].map(tab=>
+        [tab.textContent,tab.closest('.workspace-tab').dataset.tabKey])),remaining.map(i=>[titles[i],keys[i]]))
+      assert.deepEqual(await paneWidths(page),[total],`${action} o lado ${source} devolve a área inteira`)
+      assert.equal(await page.eval(()=>!!document.querySelector('.pane-divider')),false)
+      await t.waitFor(async()=>{
+        const saved=await readTabs(page)
+        assert.deepEqual(saved.layout.groups,[{id:groups[other].id,keys:remaining.map(i=>keys[i]),selected:keys[selection]}])
+      },{timeout:8000})
+    }
+  }
+})
+
 test('PACK-087 Arraste insere sem duplicação na posição indicada',async t=>{
   const page=await activityWithSessions(t,4)
   await resizeView(page,1440,900)
@@ -1957,6 +2059,33 @@ test('PACK-095 Posições um a oito respeitam o grupo em foco',async t=>{
   await clickCenter(page,paneComposer('secondary'))
   await page.chord('Ctrl+8')
   assert.deepEqual(await paneSelections(page),['Sessão 1','Sessão 9'])
+  await t.test('Cmd+1 a Cmd+8 nas duas colunas, posição ausente e terminal com foco',async t=>{
+    const right=[16,15,14,13,12,11,10,9]
+    const {page}=await keyboardPanes(t,order,right,{navigatorPlatform:'MacIntel'})
+    assert.equal(await page.eval(()=>navigator.platform),'MacIntel')
+    let selected=['Sessão 8','Sessão 16']
+    for(const [index,numbers] of [order,right].entries()){
+      await clickCenter(page,paneComposer(index===0?'primary':'secondary'))
+      await page.chord('Ctrl+Tab')
+      selected[index]=sessionTitle(numbers[1])
+      await waitPaneSelections(page,...selected)
+      for(const [position,number] of numbers.entries()){
+        await page.chord('Cmd+'+(position+1))
+        selected[index]=sessionTitle(number)
+        await waitPaneSelections(page,...selected)
+      }
+    }
+    await clickCenter(page,'.workspace-tabs[data-pane="secondary"] [data-selected=true] .tab-close')
+    await waitPaneSelections(page,'Sessão 1','Sessão 10')
+    await clickCenter(page,paneComposer('secondary'))
+    await page.chord('Cmd+8')
+    assert.deepEqual(await paneSelections(page),['Sessão 1','Sessão 10'])
+    await chooseFromTabMenu(page,'Novo terminal','.workspace-tabs[data-pane="secondary"]')
+    await waitFor(page,()=>document.querySelector('.xterm-rows')?.textContent.includes('MIRAI>') && document.activeElement.closest('.xterm'))
+    const terminal=await paneSelections(page)
+    await page.chord('Cmd+1')
+    assert.deepEqual(await paneSelections(page),terminal)
+  })
 })
 
 test('PACK-096 Nove seleciona a última aba',async t=>{
@@ -1967,6 +2096,16 @@ test('PACK-096 Nove seleciona a última aba',async t=>{
   await clickCenter(page,paneComposer('secondary'))
   await page.chord('Ctrl+9')
   assert.deepEqual(await paneSelections(page),['Sessão 10','Sessão 11'])
+  await t.test('Cmd+9 seleciona a última aba das duas colunas com mais de nove posições',async t=>{
+    const {page}=await keyboardPanes(t,[1,2,3,4,5,6,7,8,9,10],[11,12,13,14,15,16,17,18,19,20],{navigatorPlatform:'MacIntel'})
+    assert.equal(await page.eval(()=>navigator.platform),'MacIntel')
+    await clickCenter(page,paneComposer('primary'))
+    await page.chord('Cmd+9')
+    await waitPaneSelections(page,'Sessão 10','Sessão 11')
+    await clickCenter(page,paneComposer('secondary'))
+    await page.chord('Cmd+9')
+    await waitPaneSelections(page,'Sessão 10','Sessão 20')
+  })
 })
 
 test('PACK-097 Barra revela a aba sem deslocar o chat',async t=>{
@@ -2144,9 +2283,18 @@ test('PACK-044 Substituição externa atualiza aba sem trocar modo',async t=>{
 test('PACK-051 Mudança notificada chega dentro de dois segundos',async t=>{
   const name='visivel.txt'
   const {page,root}=await draftTestPage(t,{[name]:'original\r\nrepetido\r\n'})
+  await page.fileRequests('trace')
   await clickDraftEntry(page,name)
   await waitFileText(page,'original')
-  await page.fileRequests('start')
+  const watches=entries=>entries.filter(r=>r.action==='files.watch' && r.target.workspaceId===page.scope.workspaceId)
+  const baseline=await t.waitFor(async()=>{
+    const requests=watches(await page.fileRequests())
+    const entry=requests.findLast(r=>r.reply?.versions?.files.some(([path])=>path===name) &&
+      r.reply.versions.directories.some(([path])=>path==='') && r.payload.reconcile===true)
+    assert.ok(entry,'A observação de Rascunhos e do arquivo aberto já está instalada')
+    return entry
+  },{timeout:8000})
+  const initial=baseline.reply.versions
   const [updated,created]=await Promise.all([
     replaceDraft(join(root,name),'alterado\nfim\n'),
     writeFile(join(root,'nova-entrada.txt'),'outra sessão').then(()=>performance.now()),
@@ -2155,7 +2303,31 @@ test('PACK-051 Mudança notificada chega dentro de dois segundos',async t=>{
   const elapsed=performance.now()-Math.min(updated,created)
   assert.ok(elapsed<=2_000,'Arquivo ativo e árvore atualizados após '+Math.round(elapsed)+' ms')
   assert.equal(await page.eval(()=>document.querySelector('.file-status [role=status]').textContent),'')
-  assert.ok((await page.fileRequests()).some(r=>r.action==='files.watch' && r.payload.reconcile===false && r.payload.files.includes(name)))
+  const requests=(await page.fileRequests()).filter(r=>r.sent>baseline.received && r.target.workspaceId===page.scope.workspaceId)
+  const notifications=watches(requests)
+  assert.ok(notifications.length>0)
+  for(const reply of notifications){
+    assert.equal(reply.payload.reconcile,false,'reconciliação fora da janela de notificação')
+    assert.equal(reply.payload.generation,baseline.reply.generation)
+    if(reply.reply){
+      assert.equal(reply.reply.generation,baseline.reply.generation)
+      assert.equal(reply.reply.reset,undefined)
+    }
+  }
+  const changedItems=[
+    ['directories','','files.list',reply=>reply.entries.some(entry=>entry.name==='nova-entrada.txt')],
+    ['files',name,'draft.read',reply=>reply.content==='alterado\nfim\n'],
+  ]
+  for(const [kind,path,action,reflectsWrite] of changedItems){
+    const previous=new Map(initial[kind]).get(path)
+    const read=requests.find(r=>r.action===action && (r.payload.path ?? '')===path && r.reply && reflectsWrite(r.reply))
+    assert.ok(read?.sent,`Resposta da leitura de ${path} contém a mudança`)
+    const notification=notifications.findLast(r=>r.received<read.sent && r.reply?.changed.includes('') &&
+      r.reply.cursor>r.payload.cursor && r.reply.versions[kind].some(([notified,version])=>notified===path && version!==previous))
+    assert.ok(notification?.received,`Resposta de cursor notificou ${kind} ${path}`)
+  }
+  const finalText=await page.eval(()=>[...document.querySelectorAll('.file-view .view-line')].map(line=>line.textContent.trim()))
+  assert.deepEqual(finalText.filter(Boolean),['alterado','fim'])
   t.diagnostic('Arquivo e árvore atualizados em '+Math.round(elapsed)+' ms por notificação')
 })
 
@@ -2201,14 +2373,20 @@ const archiveName='backlog-listagem-sessoes.zip'
 // A ZIP containing a deflated README.txt.
 const archiveBytes=Buffer.from('UEsDBBQAAAAIAAAAj12OshieIAAAACAAAAAKAAAAUkVBRE1FLnR4dHMsKizNLMtXSMlXSM0rTswEslIVghKLk0vzMvKL9bgAUEsBAhQDFAAAAAgAAACPXY6yGJ4gAAAAIAAAAAoAAAAAAAAAAAAAAIABAAAAAFJFQURNRS50eHRQSwUGAAAAAAEAAQA4AAAASAAAAAAA','base64')
 const archiveSize=[1694,539]
+const archiveSiblings={
+  'catalogo.csv':'sessao,tema\nensaio,exportação\n',
+  'notas.md':'# Notas da atividade\n',
+  'roteiro.md':'# Roteiro de conferência\n',
+  'sumario.txt':'Resumo das conversas exportadas.\n',
+}
 
-async function openPackZip(page,{folder='',tree=draftsTree}={}) {
+async function openPackZip(page,{folder='',tree=draftsTree,siblings={}}={}) {
   await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   await resizeView(page,...archiveSize)
   const {path:root}=await packCommand(page,'files.list',page.scope)
   const directory=join(root,folder)
   if(folder)await mkdir(directory)
-  await writeFile(join(directory,archiveName),archiveBytes)
+  await Promise.all(Object.entries({[archiveName]:archiveBytes,...siblings}).map(([name,content])=>writeFile(join(directory,name),content)))
   await showDrafts(page,tree)
   if(folder)await clickDraftEntry(page,folder,tree)
   await clickDraftEntry(page,archiveName,tree)
@@ -2222,7 +2400,7 @@ test('PACK-047 ZIP sem prévia mostra aviso central no idioma',async t=>{
   ]
   for(const [locale,tree,notice,reveal] of languages) {
     const page=locale==='pt-BR' ? await activityWithSessions(t,2) : await desktop(t,'scripted',{locale})
-    await openPackZip(page,{tree})
+    await openPackZip(page,{tree,siblings:locale==='pt-BR' ? archiveSiblings : {}})
     await waitFor(page,notice=>document.querySelector('.file-no-preview [role=status]')?.textContent===notice,notice)
     const result=await page.eval(()=>{
       const body=document.querySelector('.file-body'),frame=body.getBoundingClientRect()
@@ -2238,7 +2416,16 @@ test('PACK-047 ZIP sem prévia mostra aviso central no idioma',async t=>{
     assert.equal(result.button,reveal)
     assert.doesNotMatch(result.all,/utf-8|encoded data/i)
     assert.ok(result.dx<=2 && result.dy<=2,JSON.stringify(result))
-    if(locale==='pt-BR')await packCapture(page,'zip',archiveSize)
+    if(locale==='pt-BR'){
+      await page.eval(()=>document.querySelector('.sidebar-resizer').focus())
+      await page.chord('Home')
+      await page.eval(()=>document.activeElement.blur())
+      await waitDraftEntries(page,Object.keys(archiveSiblings))
+      assert.deepEqual(await page.eval(tree=>[...document.querySelectorAll(tree+' [role=treeitem]')].map(row=>
+        [row.querySelector('.tree-name')?.textContent,row.getAttribute('aria-level'),row.getAttribute('aria-selected')]),tree),
+      [[archiveName,'1','true'],...Object.keys(archiveSiblings).map(name=>[name,'1','false'])])
+      await packCapture(page,'zip',archiveSize)
+    }
   }
 })
 

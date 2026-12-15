@@ -47,6 +47,11 @@ const roseAccents={
   'petala-light':'b54c70','petala-dark':'f39eba',
   'pitaya-light':'d80066','pitaya-dark':'ff4f99',
 }
+const roseSelections={
+  'amora-light':'edd0e4','amora-dark':'633254',
+  'petala-light':'f5d7df','petala-dark':'53404a',
+  'pitaya-light':'f9d7e7','pitaya-dark':'4f273c',
+}
 const rgb=hex=>hex.match(/../g).map(x=>parseInt(x,16))
 const luminance=ink=>{
   const [r,g,b]=ink.map(channel=>{
@@ -93,6 +98,7 @@ test('PACK-101 As seis paletas diferem em luminosidade e acentos',async t=>{
     assert.deepEqual(colors.active,rgb(hex),id+' sidebar icon')
     assert.deepEqual(colors.button,rgb(hex),id+' send button')
     assert.ok(colors.selected[0]>colors.selected[1],id+' rose selection')
+    assert.deepEqual(colors.selected,rgb(roseSelections[id]),id+' rendered sidebar selection')
     assert.notDeepEqual(colors.selected,colors.side,id+' selected row')
     assert.equal(luminance(colors.canvas)>.5,id.endsWith('-light'),id+' surface')
     assert.equal(await page.eval(()=>getComputedStyle(document.documentElement).colorScheme),id.endsWith('-light')?'light':'dark')

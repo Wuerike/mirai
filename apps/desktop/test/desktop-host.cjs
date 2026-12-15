@@ -47,12 +47,18 @@ async function start() {
   ipcMain.handle('mirai:pickFolders',()=>pickedFolders)
   let sends = {}
   let fileRequests
+  let traceWatchReplies=false, fileSequence=0
   let pauseTabSave=false, resumeTabSave
   ipcMain.handle('mirai:command', async (_event, request) => {
     if (request.action==='usage.read' && existsSync(join(dir,'usage-error-'+request.payload.provider)))
       return {ok:false,error:'Conexão de uso interrompida no ensaio'}
-    if (fileRequests && ['files.watch','files.list','draft.read','files.reveal'].includes(request.action))
-      fileRequests.push({action:request.action,target:request.target,payload:request.payload})
+    const fileRequest=fileRequests && ['files.watch','files.list','draft.read','files.reveal'].includes(request.action)
+      ? {action:request.action,target:request.target,payload:request.payload}
+      : undefined
+    if(fileRequest){
+      if(traceWatchReplies)fileRequest.sent=++fileSequence
+      fileRequests.push(fileRequest)
+    }
     if(request.action==='tabs.save' && pauseTabSave){
       pauseTabSave=false
       await new Promise(resolve=>{resumeTabSave=resolve})
@@ -64,7 +70,12 @@ async function start() {
       if (sends.fail) { sends.fail = false; throw Error('Conexão interrompida no ensaio') }
       if (sends.repeat) await api.request(request, language.value)
     }
-    return api.commandResult(request, language.value)
+    const response=await api.commandResult(request, language.value)
+    if(fileRequest?.sent){
+      fileRequest.received=++fileSequence
+      if(response.ok)fileRequest.reply=response.result
+    }
+    return response
   })
   ipcMain.handle('mirai:menuKeys',(_event,value)=>language.keys(value))
   ipcMain.handle('mirai:menuFocus',(event,value)=>event.sender.setIgnoreMenuShortcuts(value===true))
@@ -112,7 +123,11 @@ async function start() {
       if (action === 'folders') pickedFolders=value
       if (action === 'sends') sends = value
       if (action === 'fileRequests') {
-        if (value==='start') fileRequests=[]
+        if (value==='start' || value==='trace'){
+          fileRequests=[]
+          traceWatchReplies=value==='trace'
+          fileSequence=0
+        }
         else result=fileRequests
       }
       if (action === 'tabSaveGate'){
