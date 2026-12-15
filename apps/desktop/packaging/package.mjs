@@ -35,7 +35,9 @@ async function extract(spec,destination,expectedIntegrity) {
   const [archive]=JSON.parse(packed)
   if(expectedIntegrity && archive.integrity!==expectedIntegrity) throw Error('Integridade diferente do lockfile: '+spec)
   await mkdir(destination,{recursive:true})
-  execFileSync('tar',['-xf',join(temp,archive.filename),'-C',destination,'--strip-components','1'])
+  // Git Bash's GNU tar treats the colon in C:\ as a remote host separator.
+  const tar=platform==='win32' ? join(process.env.SystemRoot,'System32','tar.exe') : 'tar'
+  execFileSync(tar,['-xf',join(temp,archive.filename),'-C',destination,'--strip-components','1'])
 }
 
 async function install(name) {

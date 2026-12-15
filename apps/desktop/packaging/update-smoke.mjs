@@ -159,7 +159,8 @@ async function seed(page,profile) {
   await writeFile(join(path,file),'original',{flag:'wx'})
   const draft=await page.request('draft.read',target,{path:file})
   await page.request('draft.put',target,{path:file,base:draft.base,revision:draft.revision,content:marker})
-  await page.request('tabs.save',target,{...strip,tabs:[...strip.tabs,{kind:'file',path:file,target}]})
+  // Let the service derive the single-pane layout including the newly added draft.
+  await page.request('tabs.save',target,{revision:strip.revision,selected:strip.selected,tabs:[...strip.tabs,{kind:'file',path:file,target}]})
   const db=new DatabaseSync(join(profile,'service','mirai.sqlite'),{timeout:5000})
   try {
     db.prepare('INSERT INTO events(operation_id,target,kind,payload) VALUES (?,?,?,?)')
