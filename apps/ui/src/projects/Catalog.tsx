@@ -1,5 +1,5 @@
 import { t } from '../settings/text'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import {invoke} from './request'
 import {CloneForm} from './CloneForm'
 import {projectMatches} from './projectMatches'
@@ -33,10 +33,37 @@ export function ProjectPicker({catalog, selection, change}: {
   catalog:CatalogData; selection:Selection[]; change:(entries:Selection[])=>void
 }) {
   const [query,setQuery]=useState('')
+  const id=useId()
+  const anchor={'--menu-anchor':`--project${id.replace(/[^a-zA-Z0-9_-]/g,'')}`} as CSSProperties
+  const search=useRef<HTMLInputElement>(null)
+  const picker=useRef<HTMLDivElement>(null)
+  const menu=useRef<HTMLDivElement>(null)
   const picked=selection.map(s=>({...s,project:catalog.projects.find(p=>p.id===s.projectId)})).filter(s=>s.project)
-  const term=query.trim()
-  const matches=term ? projectMatches(catalog,selection,query).matches.slice(0,8) : []
-  const add=(project:Project)=>{change([...selection,{projectId:project.id,reference:project.reference}]);setQuery('')}
+  const {eligible,matches}=projectMatches(catalog,selection,query)
+  function show(){if(menu.current && !menu.current.matches(':popover-open'))menu.current.showPopover()}
+  const close=useCallback(()=>{if(menu.current?.matches(':popover-open'))menu.current.hidePopover()},[])
+  useEffect(()=>{
+    const dismiss=(event:PointerEvent)=>{if(event.target instanceof Node && !picker.current?.contains(event.target))close()}
+    document.addEventListener('pointerdown',dismiss,true)
+    return ()=>document.removeEventListener('pointerdown',dismiss,true)
+  },[close])
+  function add(project:Project){
+    change([...selection,{projectId:project.id,reference:project.reference}])
+    setQuery('');search.current?.focus();close()
+  }
+  function keyDown(event:KeyboardEvent){
+    if(event.key==='Escape' && menu.current?.matches(':popover-open')){
+      event.preventDefault();event.stopPropagation();search.current?.focus();close()
+    }
+    if(event.target!==search.current)return
+    if(event.key==='Enter'){
+      event.preventDefault()
+      if(menu.current?.matches(':popover-open') && matches[0])add(matches[0])
+    }
+    if(event.key==='ArrowDown'){
+      event.preventDefault();show();menu.current?.querySelector<HTMLButtonElement>('button')?.focus()
+    }
+  }
   return <fieldset className="project-picker"><legend>{t('projects')}</legend>
     {picked.map(({project,reference,projectId})=><div key={projectId} className="picked-project">
       <span>{project!.name}</span>
@@ -44,14 +71,20 @@ export function ProjectPicker({catalog, selection, change}: {
         onChange={e=>change(selection.map(s=>s.projectId===projectId ? {...s,reference:e.target.value} : s))}/>
       <button type="button" className="icon-button" aria-label={t('removeProjectPrefix')+project!.name} onClick={()=>change(selection.filter(s=>s.projectId!==projectId))}><Icon name="close"/></button>
     </div>)}
-    {catalog.projects.length ? <input type="search" aria-label={t('searchProjects')} placeholder={t('searchForAProjectToAdd')} autoComplete="off" value={query}
-      onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();if(matches[0])add(matches[0])}}}/> :
-      <p className="field-hint">{t('noRegisteredProjects')}</p>}
-    {term && <div className="project-matches">
-      {matches.map(project=><button type="button" key={project.id} onClick={()=>add(project)}>
-        <strong>{project.name}</strong><code>{project.path}</code></button>)}
-      {!matches.length && <p className="field-hint">{t('projectSearchEmpty')}</p>}
-    </div>}
+    {catalog.projects.length ?
+      // biome-ignore lint/a11y/noStaticElementInteractions: Escape closes the suggestions from either the field or its buttons.
+      <div className="project-search" ref={picker} onKeyDown={keyDown} onBlur={event=>{
+        if(event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))close()
+      }}>
+        <input ref={search} type="search" className="menu-trigger" style={anchor} aria-controls={id}
+          aria-label={t('searchProjects')} placeholder={t('searchForAProjectToAdd')} autoComplete="off" value={query}
+          onChange={event=>{setQuery(event.target.value);show()}} onFocus={show} onClick={show}/>
+        <div ref={menu} id={id} popover="manual" className="menu below project-matches" style={anchor}>
+          {matches.map(project=><button type="button" key={project.id} onClick={()=>add(project)}>
+            <strong>{project.name}</strong><code>{project.path}</code></button>)}
+          {!matches.length && <p className="field-hint" role="status">{t(query.trim() || eligible.length ? 'projectSearchEmpty' : 'allProjectsAlreadyAdded')}</p>}
+        </div>
+      </div> : <p className="field-hint">{t('noRegisteredProjects')}</p>}
   </fieldset>
 }
 

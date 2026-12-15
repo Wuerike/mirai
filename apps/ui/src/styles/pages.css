@@ -4,9 +4,11 @@
 .project-picker { display: grid; gap: 8px; }
 .picked-project { display: grid; grid-template-columns: minmax(0, 1fr) minmax(10rem, 16rem) auto; align-items: center; gap: 10px; }
 .picked-project > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.project-matches { display: grid; gap: 1px; max-height: 280px; overflow: auto; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--raised); }
-.project-matches button { display: grid; justify-content: start; justify-items: start; gap: 0; border-color: transparent; background: transparent; text-align: left; }
-.project-matches button:not(:disabled):hover { border-color: transparent; background: var(--hover); }
+.project-search input { width: 100%; }
+.project-matches.menu { width: anchor-size(width); min-width: 0; max-width: none; max-height: min(280px, 44vh); }
+.project-matches:popover-open { display: grid; gap: 1px; }
+.project-matches.menu > button { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
+.project-matches button > :is(strong, code) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-matches code { color: var(--muted); font-size: var(--fs-xs); }
 .project-matches .field-hint { padding: 4px 8px; }
 .path-preview { min-height: 1.5em; }

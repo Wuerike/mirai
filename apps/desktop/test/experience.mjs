@@ -331,8 +331,10 @@ const projectEnvironment=page=>({environmentId:page.scope.environmentId})
 const projectSearch='.project-picker input[type=search]'
 
 async function openActivityForm(page,title='Planejar a revisão') {
-  await waitFor(page,()=>document.querySelector('button[aria-label="Nova atividade"]'))
-  await clickAgentControl(page,'button[aria-label="Nova atividade"]')
+  const label=await page.eval(()=>document.documentElement.lang==='en' ? 'New activity' : 'Nova atividade')
+  const button=`button[aria-label="${label}"]`
+  await waitFor(page,selector=>document.querySelector(selector),button)
+  await clickAgentControl(page,button)
   await waitFor(page,()=>document.querySelector('.form input[required]'))
   await clickAgentControl(page,'.form input[required]')
   await page.type(title)
@@ -428,6 +430,105 @@ test('PACK-121 Erro parcial indica a pasta e preserva o formulário',async t=>{
   await waitFor(page,()=>!document.querySelector('.clone-form')&&document.querySelectorAll('.picked-project').length===2)
   await waitFor(page,()=>[...document.querySelectorAll('.picked-project input, .picked-project select')].every(control=>!!control.value))
   assert.deepEqual(await activityFormValues(page),{...values,selected:[...values.selected,['Documentos','main']]})
+})
+
+async function activityFormWithCatalog(t,names,{locale='pt-BR'}={}) {
+  const page=await desktop(t,'scripted',{locale})
+  for(const name of names){
+    const path=await projectRepository(page,name)
+    await packCommand(page,'project.save',projectEnvironment(page),{path,reference:'main'})
+  }
+  await openActivityForm(page)
+  await waitFor(page,selector=>document.querySelector(selector),projectSearch)
+  return page
+}
+
+const waitProjectMatches=(page,names)=>waitFor(page,names=>{
+  const list=document.querySelector('.project-matches')
+  return list?.getBoundingClientRect().height>0 && [...list.querySelectorAll('button strong')].map(label=>label.textContent).join('|')===names.join('|')
+},names)
+
+test('PACK-103 Foco sem termo lista todos os elegíveis',async t=>{
+  const page=await activityFormWithCatalog(t,['Alfa','Beta','Gama'])
+  await clickAgentControl(page,projectSearch)
+  await waitProjectMatches(page,['Alfa','Beta','Gama'])
+  await clickCenter(page,'.project-matches button:nth-child(2)')
+  await waitFor(page,()=>document.querySelector('.picked-project > span')?.textContent==='Beta')
+  await clickAgentControl(page,projectSearch)
+  await waitProjectMatches(page,['Alfa','Gama'])
+  assert.equal(await page.eval(selector=>document.querySelector(selector).value,projectSearch),'')
+})
+
+test('PACK-104 Busca filtra por nome e caminho',async t=>{
+  const page=await activityFormWithCatalog(t,['Alfa','caminho-especial/Beta','Gama'])
+  await clickAgentControl(page,projectSearch)
+  await page.type('LFA')
+  await waitProjectMatches(page,['Alfa'])
+  await page.selectAll()
+  await page.type('CAMINHO-ESPECIAL')
+  await waitProjectMatches(page,['Beta'])
+  await page.key('Enter')
+  await waitFor(page,()=>document.querySelector('.picked-project > span')?.textContent==='Beta')
+})
+
+test('PACK-112 Sugestões não deslocam o botão de criação',async t=>{
+  const page=await activityFormWithCatalog(t,['Alfa','Beta','Gama'])
+  const bounds=()=>page.eval(()=>[...document.querySelectorAll('.form input, .form output, .form > [role=status], .form > button')].map(element=>element.getBoundingClientRect().toJSON()))
+  for(const size of [[700,480],[1280,840]]){
+    await resizeView(page,...size)
+    await waitFor(page,()=>document.querySelector('.form > [role=status]')?.textContent.includes('verificada'))
+    const before=await bounds()
+    await clickCenter(page,projectSearch)
+    await waitProjectMatches(page,['Alfa','Beta','Gama'])
+    assert.deepEqual(await bounds(),before)
+    await page.key('Escape')
+    await waitFor(page,()=>!document.querySelector('.project-matches')?.getBoundingClientRect().height)
+  }
+})
+
+test('PACK-113 Rolagem alcança o último projeto',async t=>{
+  const names=Array.from({length:12},(_,index)=>`Projeto ${String(index+1).padStart(2,'0')}`)
+  const page=await activityFormWithCatalog(t,names)
+  await resizeView(page,700,480)
+  await clickAgentControl(page,projectSearch)
+  await waitProjectMatches(page,names)
+  const geometry=await page.eval(()=>{
+    const list=document.querySelector('.project-matches'),box=list.getBoundingClientRect()
+    return {x:box.left+18,y:box.top+18,scroll:list.scrollHeight-list.clientHeight,
+      hidden:list.lastElementChild.getBoundingClientRect().top>=box.bottom}
+  })
+  assert.ok(geometry.scroll>0 && geometry.hidden)
+  await page.wheel(geometry.x,geometry.y,0,geometry.scroll+160)
+  await waitFor(page,()=>{
+    const list=document.querySelector('.project-matches')
+    return list.scrollTop>0 && list.lastElementChild.getBoundingClientRect().bottom<=list.getBoundingClientRect().bottom
+  })
+  await clickCenter(page,'.project-matches button:last-of-type')
+  await waitFor(page,name=>document.querySelector('.picked-project > span')?.textContent===name,names.at(-1))
+})
+
+test('PACK-114 Escape e clique externo não selecionam',async t=>{
+  const page=await activityFormWithCatalog(t,['Alfa','Beta'])
+  for(const action of [()=>page.key('Escape'),()=>clickCenter(page,'.page-title h1')]){
+    await clickAgentControl(page,projectSearch)
+    await waitProjectMatches(page,['Alfa','Beta'])
+    await action()
+    await waitFor(page,()=>!document.querySelector('.project-matches')?.getBoundingClientRect().height)
+    assert.deepEqual((await activityFormValues(page)).selected,[])
+  }
+})
+
+test('PACK-115 Filtro vazio de resultados exibe mensagem localizada',async t=>{
+  for(const [locale,empty] of [['pt-BR','Nenhum projeto encontrado.'],['en','No projects found.']]){
+    const page=await activityFormWithCatalog(t,['Alfa'],{locale})
+    await clickAgentControl(page,projectSearch)
+    await page.type('sem correspondencia')
+    await waitProjectMatches(page,[])
+    assert.equal(await page.eval(()=>document.querySelector('.project-matches .field-hint').textContent),empty)
+    await page.selectAll()
+    await page.chord('Delete')
+    await waitProjectMatches(page,['Alfa'])
+  }
 })
 
 test('PACK-065 Sem agente preserva operações locais',async t=>{
