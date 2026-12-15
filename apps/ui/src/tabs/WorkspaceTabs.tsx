@@ -1,12 +1,14 @@
 import { t } from '../settings/text'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { tabKey,type TabStrip,type Target,type WorkspaceTab } from '@mirai/contracts'
+import { tabKey,type TabGroup,type WorkspaceTab } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import { sessionKey,type Session } from '../navigation'
-import { loadUnsaved, unsavedKey, useUnsaved } from '../files/editorDrafts'
+import { unsavedKey, useUnsaved } from '../files/editorDrafts'
 import { UnsavedDialog } from '../files/UnsavedDialog'
 
 const tabIcons = { session:'chat', file:'file', terminal:'terminal', diff:'diff', subagent:'tasks' } as const
+export const tabButtonId = (key:string)=>'workspace-tab-'+encodeURIComponent(key)
+export const tabPanelId = (key:string)=>'workspace-panel-'+encodeURIComponent(key)
 
 export function tabTitle(tab:WorkspaceTab,sessions:Session[]) {
   if(tab.kind==='file') return tab.path.split('/').at(-1)!
@@ -16,7 +18,10 @@ export function tabTitle(tab:WorkspaceTab,sessions:Session[]) {
   return (tab.kind==='terminal' ? 'Terminal' : 'Diff')+' · '+tab.name
 }
 
-export function WorkspaceTabs({activity,strip,sessions,open,close:remove,children}:{activity:Target;strip:TabStrip;sessions:Session[];open:(tab:WorkspaceTab)=>void;close:(key:string)=>void;children:ReactNode}) {
+type Props = {group:TabGroup;tabs:WorkspaceTab[];column:number;label:string;focused:boolean;focus:()=>void;
+  sessions:Session[];open:(tab:WorkspaceTab)=>void;close:(key:string)=>void;children:ReactNode}
+
+export function WorkspaceTabs({group,tabs,column,label,focused,focus,sessions,open,close:remove,children}:Props) {
   const list=useRef<HTMLDivElement>(null)
   // Scroll only this strip. Revealing the tab must preserve focus and the workspace scroll position.
   // biome-ignore lint/correctness/useExhaustiveDependencies: selection and membership change the DOM nodes to observe.
@@ -36,17 +41,16 @@ export function WorkspaceTabs({activity,strip,sessions,open,close:remove,childre
     observer.observe(tabs)
     for(const item of tabs.children)observer.observe(item)
     return ()=>observer.disconnect()
-  },[strip.selected,strip.tabs])
+  },[group.selected,tabs])
   const unsaved=useUnsaved()
   const [asking,setAsking]=useState<Extract<WorkspaceTab,{kind:'file'}>>()
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the activity's ids name it; the object changes with every event.
-  useEffect(()=>{void loadUnsaved(activity).catch(()=>{})},[activity.environmentId,activity.workspaceId])
   const selectedClose=useRef<(()=>void)|undefined>(undefined)
-  selectedClose.current=strip.selected ? ()=>close(strip.selected!) : undefined
+  const selected=group.selected
+  selectedClose.current=focused && selected ? ()=>close(selected) : undefined
   useEffect(()=>{
     // Ctrl+W closes the selected tab, as in VS Code. A terminal keeps the key: there it erases the word before the cursor.
     function keys(event:KeyboardEvent) {
-      if(!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase()!=='w') return
+      if(!selectedClose.current || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase()!=='w') return
       if((event.target as HTMLElement | null)?.closest?.('.xterm')) return
       event.preventDefault()
       if(!document.querySelector('dialog[open]')) selectedClose.current?.()
@@ -56,20 +60,22 @@ export function WorkspaceTabs({activity,strip,sessions,open,close:remove,childre
   },[])
   const dirty=(tab:WorkspaceTab)=>tab.kind==='file' && unsaved.has(unsavedKey(tab))
   function close(id:string) {
-    const tab=strip.tabs.find(t=>tabKey(t)===id)
+    const tab=tabs.find(t=>tabKey(t)===id)
     if(tab?.kind==='file' && dirty(tab)) setAsking(tab)
     else remove(id)
   }
-  return <div className="workspace-tabs"><div role="tablist" ref={list} aria-label={t('activityTabs')}>
-    {strip.tabs.map((tab,i)=>{
+  // biome-ignore lint/a11y/noStaticElementInteractions: pressing or focusing a control chooses its column for workspace commands.
+  return <div className="workspace-tabs" data-pane={group.id} data-focused={focused} style={{gridColumn:column}}
+    onPointerDownCapture={focus} onFocusCapture={focus}><div role="tablist" ref={list} aria-label={label}>
+    {tabs.map((tab,i)=>{
       const id=tabKey(tab),title=tabTitle(tab,sessions)
-      return <div key={id} className="workspace-tab" data-selected={id===strip.selected} data-dirty={dirty(tab) || undefined}
+      return <div key={id} className="workspace-tab" data-selected={id===group.selected} data-dirty={dirty(tab) || undefined}
         onAuxClick={event=>{if(event.button===1){event.preventDefault();close(id)}}}>
-        <button role="tab" type="button" aria-selected={id===strip.selected} tabIndex={id===strip.selected?0:-1}
+        <button id={tabButtonId(id)} role="tab" type="button" aria-controls={tabPanelId(id)} aria-selected={id===group.selected} tabIndex={id===group.selected?0:-1}
           onClick={()=>open(tab)} onKeyDown={event=>{
-            const n=strip.tabs.length
+            const n=tabs.length
             const index=event.key==='ArrowLeft'?(i+n-1)%n:event.key==='ArrowRight'?(i+1)%n:event.key==='Home'?0:event.key==='End'?n-1:-1
-            if(index>=0){event.preventDefault();open(strip.tabs[index]);list.current?.querySelectorAll<HTMLElement>('[role=tab]')[index]?.focus()}
+            if(index>=0){event.preventDefault();open(tabs[index]);list.current?.querySelectorAll<HTMLElement>('[role=tab]')[index]?.focus()}
             if(event.key==='Delete'){event.preventDefault();close(id)}
           }} title={tab.kind==='file'?tab.path+(dirty(tab)?t('unsavedTabSuffix'):''):tab.kind==='subagent'?t('subagentTabPrefix')+title:title}><Icon name={tabIcons[tab.kind]}/><span>{title}</span></button>
         <button type="button" className="icon-button tab-close" aria-label={(dirty(tab) ? t('closeUnsavedTabPrefix') : t('closeTabPrefix'))+title} title={t('closeTab')}

@@ -724,6 +724,8 @@ export const ptBR = {
     session: "Sessão",
     subagent: "Subagente",
     activityTabs: "Abas da atividade",
+    leftActivityTabs: "Abas da coluna esquerda",
+    rightActivityTabs: "Abas da coluna direita",
     unsavedTabSuffix: " · não salvo",
     subagentTabPrefix: "Subagente · ",
     closeUnsavedTabPrefix: "Fechar aba não salva ",

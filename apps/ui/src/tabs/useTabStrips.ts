@@ -1,16 +1,20 @@
 import { useCallback,useRef,useState } from 'react'
 import { ApplicationError,command,layoutFor,removeTab,splitTab,tabKey,withTabLayout,
-  type Target,type TabStrip,type WorkspaceTab } from '@mirai/contracts'
+  type Target,type TabGroupId,type TabStrip,type WorkspaceTab } from '@mirai/contracts'
 import { errorText } from '../ui/useAction'
 
 export function stripKey(target:Target) {
   return JSON.stringify([target.environmentId,target.workspaceId])
 }
-type Edit = {open:WorkspaceTab} | {select:string} | {close:string} | {replace:{from:string;tab:WorkspaceTab}[]} | {split:string;side:'left'|'right'}
-function apply(state:TabStrip,edit:Edit):TabStrip {
+export type TabEdit = {open:WorkspaceTab;group?:TabGroupId} | {select:string} | {close:string} | {focus:TabGroupId}
+  | {replace:{from:string;tab:WorkspaceTab}[]} | {split:string;side:'left'|'right'}
+function apply(state:TabStrip,edit:TabEdit):TabStrip {
   if('close' in edit) return removeTab(state,edit.close)
   if('split' in edit) return splitTab(state,edit.split,edit.side)
   const layout=layoutFor(state)
+  if('focus' in edit) return edit.focus!==layout.focus && layout.groups.some(group=>group.id===edit.focus)
+    ? withTabLayout(state,{...layout,focus:edit.focus})
+    : state
   if('replace' in edit) {
     // A renamed or moved file keeps its place in the strip, and its selection.
     const swaps=new Map(edit.replace.map(r=>[r.from,r.tab]))
@@ -25,7 +29,8 @@ function apply(state:TabStrip,edit:Edit):TabStrip {
   // Selecting an existing tab carries just its key. A stale selection cannot reopen a closed tab.
   if(!existing && 'select' in edit) return state
   if(existing?.selected===key && existing.id===layout.focus)return state
-  const focus=existing?.id ?? layout.focus
+  const requested='open' in edit && layout.groups.find(group=>group.id===edit.group)
+  const focus=existing?.id ?? (requested ? requested.id : layout.focus)
   const tabs=existing || !('open' in edit) ? state.tabs : [...state.tabs,edit.open]
   const groups=layout.groups.map(group=>group.id!==focus ? group :
     {...group,selected:key,keys:existing ? group.keys : [...group.keys,key]})
@@ -44,7 +49,7 @@ export function useTabStrips() {
   const [error,setError]=useState('')
   const queues=useRef(new Map<string,Promise<void>>())
   const generations=useRef(new Map<string,number>())
-  const update=useCallback((target:Target,edit?:Edit)=>{
+  const update=useCallback((target:Target,edit?:TabEdit)=>{
     const key=stripKey(target)
     const generation=(generations.current.get(key) ?? 0)+1
     generations.current.set(key,generation)

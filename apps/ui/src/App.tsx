@@ -1,7 +1,8 @@
 import { t } from './settings/text'
 import { errorText } from './ui/useAction'
 import { stripKey, useTabStrips } from './tabs/useTabStrips'
-import { tabTitle, WorkspaceTabs } from './tabs/WorkspaceTabs'
+import { tabPanelId, tabTitle } from './tabs/WorkspaceTabs'
+import { WorkspacePane } from './tabs/WorkspacePane'
 import { NewTabMenu } from './tabs/NewTabMenu'
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
 import { projectSessions, sessionKey, useEnvironments, type Session } from './navigation'
@@ -12,7 +13,7 @@ import { SessionSubagents } from './chat/SessionSubagents'
 import { latestTasks, type SubagentTask } from './chat/subagents'
 import {SubscriptionFooter} from './SubscriptionFooter'
 import { Home } from './Home'
-import { formatMessage, command, isInside, layoutFor, tabKey, type WorkspaceTab, type Event, type Target } from '@mirai/contracts'
+import { formatMessage, command, isInside, layoutFor, tabKey, type TabGroupId, type WorkspaceTab, type Event, type Target } from '@mirai/contracts'
 import { ProjectAdd, ProjectDetail, ProjectList, useCatalog } from './projects/Catalog'
 import { WorkspaceForm, RenameActivity, projectActivities, type Activity } from './workspaces/WorkspaceForm'
 import { RightSidebar } from './explorer/RightSidebar'
@@ -86,7 +87,6 @@ export function App() {
   const [review,setReview] = useState<{sequence:number;approved:Target}>()
   const [selected, select] = useState<string>()
   const focusComposer=useRef<string>(undefined)
-  const workspaceMain=useRef<HTMLElement>(null)
   const focusNewFile=useRef<string>(undefined)
   const {strips,update,error:tabError}=useTabStrips()
   const [panel, setPanel] = useState<'activity'>()
@@ -102,17 +102,17 @@ export function App() {
   const restored = useMemo(()=>environments.flatMap(env=>env.events.filter(e=>e.kind==='navigation.selected'))
     .sort((a,b)=>Number(b.payload.time)-Number(a.payload.time) || b.sequence-a.sequence)[0],[environments])
   const wanted = selected ?? (home ? undefined : restored && stripKey(restored.target))
-  function navigate(target:Target, page?:'manage') {
-    if(target.sessionId)void update(target,{open:{kind:'session',target}})
+  function navigate(target:Target, page?:'manage', group?:TabGroupId) {
+    if(target.sessionId)void update(target,{open:{kind:'session',target},group})
     setDrawer(undefined);setReview(undefined);select(stripKey(target));setPanel(undefined);setHome(false)
     setSection(page ?? (activities.find(a=>a.id===target.workspaceId && a.target.environmentId===target.environmentId)?.archived ? 'archive' : 'activities'))
     const {environmentId,workspaceId}=target
     void window.mirai!.command(command('navigation.select',{environmentId,workspaceId})).catch(err=>console.error(String(err)))
   }
   const activities = useMemo(()=>environments.flatMap(env=>projectActivities(env.events)),[environments])
-  function openNewSession(target:Target) {
+  function openNewSession(target:Target, group:TabGroupId) {
     focusComposer.current=sessionKey(target)
-    navigate(target)
+    navigate(target,undefined,group)
   }
   const activity = activities.find(a=>stripKey(a.target)===wanted)
   const managing = section==='manage' && !!activity
@@ -123,18 +123,20 @@ export function App() {
   const scope=activity?.target
   const scopeId=scope && stripKey(scope)
   const strip=scopeId ? strips[scopeId] : undefined
+  const layout=strip && layoutFor(strip)
   const tab=strip?.tabs.find(t=>tabKey(t)===strip.selected)
+  const panelId=tab && tabPanelId(tabKey(tab))
   const current=tab?.kind==='session' ? sessions.find(s=>s.key===sessionKey(tab.target) && !s.ended) : undefined
   useEffect(() => {
     if (!resolution || resolution !== current?.key) return
     const field = document.getElementById(composerFieldId(resolution))
-    const area = field?.closest('.chat-view') ?? workspaceMain.current
+    const area = field?.closest('.chat-view') ?? (panelId ? document.getElementById(panelId) : null)
     const selectors = ['.pending-dock input', '.pending-dock textarea', '.pending-dock button', '.assignment-panel button']
     const control = selectors.map(selector => area?.querySelector<HTMLElement>(selector)).find(Boolean) ?? field
     control?.focus()
     control?.scrollIntoView({block:'nearest'})
     setResolution(undefined)
-  }, [resolution, current?.key])
+  }, [resolution, current?.key,panelId])
   const activeDocument=tab && tab.kind!=='session' ? tab : undefined
   const noTab=!!activity && (!tab || (tab.kind==='session' && !current))
   const currentEnv=environments.find(e=>e.id===scope?.environmentId)
@@ -165,7 +167,6 @@ export function App() {
     }
     setOpenSetup(undefined)
   }
-  const sessionClient=agents.inventory?.clients.find(client=>client.id===(current?.provider??'claude'))
   const environmentEvents=currentEnv?.events
   const subagentsBySession=useMemo(()=>{
     const groups=new Map<string,SubagentTask[]>()
@@ -184,22 +185,28 @@ export function App() {
   useEffect(()=>{
     if(environmentId && workspaceId && scopeConnected)void update({environmentId,workspaceId})
   },[environmentId,workspaceId,scopeConnected,lastTabChange,update])
-  function openTab(item:WorkspaceTab){
+  function focusTerminal(item:WorkspaceTab){
+    if(item.kind==='terminal')
+      document.getElementById(tabPanelId(tabKey(item)))?.querySelector<HTMLTextAreaElement>('.terminal-host textarea')?.focus()
+  }
+  function openTab(item:WorkspaceTab,group?:TabGroupId){
     setDrawer(undefined); setReview(undefined)
     // A session the service just created (fork, "Continuar no chat") opens before its events arrive.
-    if(item.kind==='session') navigate(sessions.find(s=>s.key===sessionKey(item.target))?.target ?? item.target)
+    if(item.kind==='session') navigate(sessions.find(s=>s.key===sessionKey(item.target))?.target ?? item.target,undefined,group)
     else if(scope){
-      if(item.kind==='terminal' && tabKey(item)===strip?.selected)
-        window.document.querySelector<HTMLTextAreaElement>('.terminal-host textarea')?.focus()
-      void update(scope,{open:item})
+      focusTerminal(item)
+      void update(scope,{open:item,group})
     }
   }
   function selectTab(item:WorkspaceTab){
     if(!scope)return
-    setDrawer(undefined);setReview(undefined)
+    setDrawer(undefined)
     const key=tabKey(item)
-    if(item.kind==='terminal' && key===strip?.selected)
-      window.document.querySelector<HTMLTextAreaElement>('.terminal-host textarea')?.focus()
+    if(review){
+      const reviewKey=tabKey({kind:'session',target:review.approved})
+      if(layout?.groups.some(group=>group.keys.includes(key) && group.keys.includes(reviewKey)))setReview(undefined)
+    }
+    focusTerminal(item)
     void update(scope,{select:key})
   }
   const activitySessions = sessions.filter(s=>s.target.workspaceId===workspaceId && s.target.environmentId===environmentId)
@@ -225,7 +232,6 @@ export function App() {
     if (event.kind === 'delivery.delivered' || event.kind === 'delivery.queued') uncertain.delete(id)
   }
   const reviews = [...uncertain.values()]
-  const reviewing = reviews.find(e=>e.sequence===review?.sequence && sessionKey(e.target)===current?.key)
   function openReview(event:Event) {
     const origin = sessions.find(s=>s.key===sessionKey(event.target))
     if (!origin) return
@@ -339,6 +345,32 @@ export function App() {
     openPaths:target=>strip?.tabs.flatMap(t=>t.kind==='file' && sameArea(t.target,target) ? [t.path] : []) ?? [],
   }
   const activeFile = activeDocument?.kind==='file' ? {target:activeDocument.target,path:activeDocument.path} : undefined
+  function paneContent(item:WorkspaceTab, group:TabGroupId, focused:boolean){
+    const open=(value:WorkspaceTab)=>openTab(value,group)
+    if(item.kind==='file')return <FileView file={item} editorRef={editor=>{
+      if(editor && focusNewFile.current===tabKey(item)){focusNewFile.current=undefined;editor.focus()}
+    }}/>
+    if(item.kind==='subagent')return <SubagentView tab={item} open={open} events={environmentEvents ?? []}
+      session={activitySessions.find(s=>s.key===sessionKey(item.target))} archived={activity?.archived}/>
+    if(item.kind!=='session')return <Tools item={item} focused={focused} onChat={target=>navigate(target,undefined,group)}/>
+    const session=visibleSessions.find(s=>s.key===sessionKey(item.target))
+    if(!session)return null
+    const reviewing=review && reviews.find(e=>e.sequence===review.sequence && sessionKey(e.target)===session.key)
+    const client=agents.inventory?.clients.find(client=>client.id===(session.provider??'claude'))
+    return <>
+      {!activity?.archived && <TitleSuggestion session={session} connected={!!scopeConnected}/>}
+      {scopeConnected===false && <Notice tone="warn" className="main-notice" role="status">{t('serviceDisconnectedRetryHint')}</Notice>}
+      {session.assignment && <AssignmentPanel archived={activity?.archived} session={session} onOpen={target=>navigate(target,undefined,group)}/>}
+      {reviewing && review && !activity?.archived ? <DeliveryReview key={reviewing.sequence} delivery={reviewing} approved={review.approved}
+        current={session.target} title={session.title} connected={!!scopeConnected} canExecute={client?.status==='ready'} onRefresh={()=>openReview(reviewing)}
+        messages={environmentEvents?.filter(e=>(e.kind==='chat.message' || (e.kind==='chat.item' && e.payload.kind==='text' && e.payload.streaming===false && !e.payload.parentId)) &&
+          sessionKey(e.target)===session.key && e.target.conversationId===reviewing.target.conversationId) ?? []}/> :
+        <Conversation open={open} otherSessions={activitySessions.filter(s=>s.key!==session.key)} key={composerKey(session.target)} session={session}
+          connected={!!scopeConnected} archived={activity?.archived} inventory={agents.inventory} checkingAgents={agents.checking}
+          previous={session.showPreviousConversations ? environmentEvents?.filter(e=>(e.kind.startsWith('chat.') || e.kind.startsWith('turn.') || e.kind.startsWith('handoff.')) &&
+            e.target.sessionId===session.target.sessionId && e.target.conversationId!==session.target.conversationId) : undefined}/>}
+    </>
+  }
   return <SessionDefaultsContext.Provider value={defaults}><div className="workspace-frame"><div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')} data-nav-collapsed={navCollapsed || undefined} data-explorer-collapsed={explorerCollapsed || undefined} style={{'--side-width':sideWidth+'px','--explorer-width':explorerWidth+'px'} as CSSProperties}>
     <aside className="sidebar" id="workspace-navigation" inert={drawer==='explorer'} aria-label={t('navigation')}>
       <nav className="activity-rail" aria-label={t('sections')}>
@@ -375,22 +407,8 @@ export function App() {
           </> : <span>{t('home')}</span>}
       </nav>
     </header>
-    <main ref={workspaceMain} id="workspace-main" inert={!!drawer} className={showChat || (browsing && !panel && activeDocument?.kind==='subagent') ? 'chat-view' : undefined}>
+    <main id="workspace-main" inert={!!drawer}>
       {viewTitle && !(showChat && !activity?.archived) && <h1 className="sr-only">{viewTitle}</h1>}
-      {scope && strip && !panel && browsing && <WorkspaceTabs key={scopeId} activity={scope} strip={strip}
-        sessions={visibleSessions} open={selectTab} close={id=>void update(scope,{close:id})}>
-        {scopeConnected && !activity.archived && <NewTabMenu activity={scope}
-          resourceTarget={activeDocument?.kind!=='subagent' && activeDocument?.target.worktreeId ? activeDocument.target : scope}
-          split={tab && strip.tabs.length>1 && layoutFor(strip).groups.length===1 ? ()=>void update(scope,{split:tabKey(tab),side:'right'}) : undefined}
-          open={item=>{
-            if(item.kind==='session') return openNewSession(item.target)
-            if(item.kind==='file') focusNewFile.current=tabKey(item)
-            openTab(item)
-          }}/>}
-        {exploring && !explorerVisible && <button type="button" className="icon-button explorer-toggle" aria-label={t('showExplorer')} title={t('showExplorer')}
-          aria-expanded={false} aria-controls="workspace-explorer" onClick={toggleExplorer}><Icon name="panel"/></button>}
-      </WorkspaceTabs>}
-      {showChat && current && !activity?.archived && <TitleSuggestion key={current.key} session={current} connected={!!scopeConnected}/>}
       {environments.filter(env=>env.error).map(env=><Notice key={env.id} className="main-notice" role="status">{env.issue ? formatMessage(env.issue,language) : env.error}</Notice>)}
       {tabError && <Notice tone="error" className="main-notice" role="alert">{tabError}</Notice>}
       {catalogError && projectsView && <Notice tone="error" className="main-notice" role="alert">{catalogError}</Notice>}
@@ -406,21 +424,20 @@ export function App() {
          connected={!!scopeConnected} projectRevision={projectRevision} back={()=>navigate(activity.target)}
          memoryRevision={environmentEvents?.findLast(e=>e.target.workspaceId===workspaceId && e.kind==='memory.updated')?.sequence ?? 0}/> : archiveEmpty ? <EmptyState title={archived.length ? t('chooseAnArchivedActivity') : t('nothingArchived')}>
         <p>{archived.length ? t('archivedActivitySelectionHint') : t('archiveRetentionHint')}</p>
-      </EmptyState> : activeDocument ? (activeDocument.kind === 'file' ? <FileView key={JSON.stringify(activeDocument)} file={activeDocument} editorRef={editor=>{
-          if(editor && focusNewFile.current===tabKey(activeDocument)){focusNewFile.current=undefined;editor.focus()}
-        }}/> : activeDocument.kind === 'subagent' ? <SubagentView key={tabKey(activeDocument)} tab={activeDocument} open={openTab}
-          events={currentEnv?.events ?? []} session={activitySessions.find(s=>s.key===sessionKey(activeDocument.target))} archived={activity?.archived}/> :
-        <Tools key={tabKey(activeDocument)} item={activeDocument} onChat={target=>navigate(target)}/>) : noTab ? null : current ? <>
-        {currentEnv?.connected === false && <Notice tone="warn" className="main-notice" role="status">{t('serviceDisconnectedRetryHint')}</Notice>}
-        {current.assignment && <AssignmentPanel archived={activity?.archived} key={current.key} session={current} onOpen={navigate}/>}
-        {reviewing && review && !activity?.archived ? <DeliveryReview key={reviewing.sequence} delivery={reviewing} approved={review.approved}
-           current={current.target} title={current.title} connected={!!currentEnv?.connected} canExecute={sessionClient?.status==='ready'} onRefresh={()=>openReview(reviewing)}
-          messages={currentEnv?.events.filter(e=>(e.kind==='chat.message' || (e.kind==='chat.item' && e.payload.kind==='text' && e.payload.streaming===false && !e.payload.parentId)) &&
-             sessionKey(e.target)===current.key && e.target.conversationId===reviewing.target.conversationId) ?? []} /> : <Conversation open={openTab} otherSessions={activitySessions.filter(s=>s.key!==current.key)} key={composerKey(current.target)} session={current} connected={!!currentEnv?.connected} archived={activity?.archived}
-           inventory={agents.inventory} checkingAgents={agents.checking}
-           previous={current.showPreviousConversations ? currentEnv?.events.filter(e=>(e.kind.startsWith('chat.') || e.kind.startsWith('turn.') || e.kind.startsWith('handoff.')) &&
-            e.target.sessionId===current.target.sessionId && e.target.conversationId!==current.target.conversationId) : undefined} />}
-      </> : connected ? <Home onActivity={()=>openPanel('activity')} onProjects={()=>openProjects(true)}/> : <EmptyState title={waiting ? t('connecting') : t('serviceDisconnected')}/>}
+      </EmptyState> : scope && strip && browsing ? <WorkspacePane key={scopeId} activity={scope} strip={strip}
+        sessions={visibleSessions} edit={value=>void update(scope,value)} select={selectTab} content={paneContent}
+        actions={(group,item,last)=><>
+          {scopeConnected && !activity.archived && <NewTabMenu activity={scope}
+            resourceTarget={item?.kind!=='subagent' && item?.target.worktreeId ? item.target : scope}
+            split={item && strip.tabs.length>1 && layout?.groups.length===1 ? ()=>void update(scope,{split:tabKey(item),side:'right'}) : undefined}
+            open={value=>{
+              if(value.kind==='session') return openNewSession(value.target,group)
+              if(value.kind==='file') focusNewFile.current=tabKey(value)
+              openTab(value,group)
+            }}/>}
+          {last && !explorerVisible && <button type="button" className="icon-button explorer-toggle" aria-label={t('showExplorer')} title={t('showExplorer')}
+            aria-expanded={false} aria-controls="workspace-explorer" onClick={toggleExplorer}><Icon name="panel"/></button>}
+        </>}/> : noTab ? null : connected ? <Home onActivity={()=>openPanel('activity')} onProjects={()=>openProjects(true)}/> : <EmptyState title={waiting ? t('connecting') : t('serviceDisconnected')}/>}
     </main>
     {exploring && <aside id="workspace-explorer" aria-label={t('activityExplorer')} className="explorer" hidden={!explorerVisible}>
       <RightSidebar key={sessionKey(activity.target)} activity={activity} revision={projectRevision} host={host} activeFile={activeFile}

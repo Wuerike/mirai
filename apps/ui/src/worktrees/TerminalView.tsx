@@ -80,8 +80,10 @@ function ContinueInChat({target,id,onChat}:{target:Target;id:string;onChat?:(tar
   </div>
 }
 
-export default function TerminalView({target,terminalId,onChat}:{target:Target;terminalId?:string;onChat?:(target:Target)=>void}) {
+export default function TerminalView({target,terminalId,focused=true,onChat}:{target:Target;terminalId?:string;focused?:boolean;onChat?:(target:Target)=>void}) {
   const host = useRef<HTMLElement>(null)
+  const focusOnOpen = useRef(focused)
+  focusOnOpen.current=focused
   const [opened,setOpened]=useState(terminalId)
   const [review,setReview]=useState<string>()
   const reviewRef=useRef<HTMLTextAreaElement>(null)
@@ -112,7 +114,8 @@ export default function TerminalView({target,terminalId,onChat}:{target:Target;t
         const result = await api('terminal.read',{after, reader, wait: !firstRead})
         if (!active) return
         if(firstRead && typeof result.review==='string'){
-          setReview(result.review);requestAnimationFrame(()=>reviewRef.current?.focus())
+          setReview(result.review)
+          requestAnimationFrame(()=>{if(active && focusOnOpen.current)reviewRef.current?.focus()})
         }
         firstRead=false
         retry=250; setStatus('')
@@ -140,7 +143,8 @@ export default function TerminalView({target,terminalId,onChat}:{target:Target;t
       id=session.id
       setOpened(String(session.id))
       emulator.options.disableStdin=false
-      fit.fit(); resize(); emulator.focus()
+      fit.fit(); resize()
+      if(focusOnOpen.current)emulator.focus()
       void poll()
     }).catch(onError)
     return ()=>{

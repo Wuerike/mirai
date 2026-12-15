@@ -1000,17 +1000,25 @@ async function activityWithSessions(t,count){
   return page
 }
 
-async function splitFromMenu(page){
-  await clickCenter(page,'.workspace-tabs button[aria-label="Nova aba"]')
-  await waitFor(page,()=>[...document.querySelectorAll('.new-tab-menu:popover-open [role=menuitem]')]
-    .some(item=>item.textContent==='Dividir para a direita'))
-  const point=await page.eval(()=>{
-    const option=[...document.querySelectorAll('.new-tab-menu:popover-open [role=menuitem]')].find(item=>item.textContent==='Dividir para a direita')
+async function chooseFromTabMenu(page,label,strip='.workspace-tabs'){
+  await clickCenter(page,strip+' button[aria-label="Nova aba"]')
+  await waitFor(page,label=>[...document.querySelectorAll('.new-tab-menu:popover-open [role=menuitem]')]
+    .some(item=>item.textContent===label),label)
+  const point=await page.eval(label=>{
+    const option=[...document.querySelectorAll('.new-tab-menu:popover-open [role=menuitem]')].find(item=>item.textContent===label)
     const bounds=option?.getBoundingClientRect()
     return bounds && [bounds.left+bounds.width/2,bounds.top+bounds.height/2]
-  })
-  assert.ok(point,'O menu oferece divisão quando há mais de uma aba')
+  },label)
+  assert.ok(point,'O menu oferece '+label)
   await page.clickAt(...point)
+}
+
+const splitFromMenu=page=>chooseFromTabMenu(page,'Dividir para a direita')
+const paneSelections=page=>page.eval(()=>[...document.querySelectorAll('.workspace-tabs [role=tab][aria-selected=true]')].map(tab=>tab.textContent))
+
+async function waitPaneSelections(page,...titles){
+  await waitFor(page,names=>[...document.querySelectorAll('.workspace-tabs [role=tab][aria-selected=true]')]
+    .map(tab=>tab.textContent).join('|')===names.join('|'),titles)
 }
 
 test('PACK-092 Reabrir restaura divisão proporção ordem e seleção',async t=>{
@@ -1022,8 +1030,14 @@ test('PACK-092 Reabrir restaura divisão proporção ordem e seleção',async t=
   const layout={groups:[{id:'primary',keys:[three,one,two],selected:one},{id:'secondary',keys:[four],selected:four}],focus:'primary',ratio:.65}
   const saved=await packCommand(page,'tabs.save',page.scope,{...state,selected:one,layout})
   await page.restart()
+  await resizeView(page,1440,900)
   await waitFor(page,()=>document.querySelector('[role=tab][aria-selected=true]')?.textContent==='Sessão 1')
+  await waitPaneSelections(page,'Sessão 1','Sessão 4')
   assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.workspace-tab [role=tab]')].map(tab=>tab.textContent)),['Sessão 3','Sessão 1','Sessão 2','Sessão 4'])
+  const geometry=await page.eval(()=>[...document.querySelectorAll('#workspace-main [role=tabpanel]')].map(pane=>[pane.dataset.focused,pane.getBoundingClientRect().width]))
+  assert.equal(geometry.length,2)
+  assert.deepEqual(geometry.map(([focused])=>focused),['true','false'])
+  assert.ok(Math.abs(geometry[0][1]/(geometry[0][1]+geometry[1][1])-.65)<.005)
   assert.deepEqual(await readTabs(page),saved)
   assert.deepEqual(saved.layout,layout)
   assert.deepEqual(saved.tabs.map(tabKey),[three,one,two,four])
@@ -1050,6 +1064,47 @@ test('PACK revisão concorrente reaplica a seleção existente e não reabre ses
     await waitFor(page,()=>document.querySelector('[role=tab][aria-selected=true]')?.textContent==='Sessão 2')
     assert.equal(await page.eval(()=>document.querySelector('#workspace-main .notice[role=alert]')?.textContent ?? null),null)
   }
+})
+
+test('PACK-081 Divisão monta duas áreas distintas',async t=>{
+  const page=await activityWithSessions(t,1)
+  await resizeView(page,1280,840)
+  await chooseFromTabMenu(page,'Novo arquivo')
+  await waitFor(page,()=>document.querySelector('.file-view .monaco-editor'))
+  const file=await page.eval(()=>document.querySelector('.file-crumbs').textContent)
+  await splitFromMenu(page)
+  await waitPaneSelections(page,'Sessão 1',file)
+  await waitFor(page,()=>document.querySelector('.composer-field textarea')&&document.querySelector('.file-view .monaco-editor'))
+  const geometry=await page.eval(()=>[...document.querySelectorAll('#workspace-main [role=tabpanel]')].map(pane=>{
+    const {left,right,top,bottom}=pane.getBoundingClientRect()
+    return {left,right,top,bottom,label:document.getElementById(pane.getAttribute('aria-labelledby'))?.textContent,
+      content:pane.querySelector('.chat-composer') ? 'conversa' : pane.querySelector('.file-view .monaco-editor') ? 'arquivo' : null}
+  }))
+  assert.equal(geometry.length,2)
+  const [left,right]=geometry
+  assert.deepEqual([left.label,left.content,right.label,right.content],['Sessão 1','conversa',file,'arquivo'])
+  assert.ok(left.left<left.right && left.right<=right.left && right.left<right.right)
+  assert.deepEqual([left.top,left.bottom],[right.top,right.bottom])
+  await clickCenter(page,'.workspace-tabs[data-pane="secondary"] button[aria-label="Nova aba"]')
+  await waitFor(page,()=>document.querySelector('.new-tab-menu:popover-open [role=menuitem]'))
+  assert.equal(await page.eval(()=>[...document.querySelectorAll('.new-tab-menu:popover-open [role=menuitem]')]
+    .some(option=>option.textContent==='Dividir para a direita'&&!option.disabled)),false)
+})
+
+test('PACK-100 Cada painel mantém sua seleção',async t=>{
+  const page=await activityWithSessions(t,3)
+  await splitFromMenu(page)
+  await waitPaneSelections(page,'Sessão 2','Sessão 3')
+  await waitFor(page,()=>document.querySelectorAll('#workspace-main [role=tabpanel] textarea').length===2)
+  await page.eval(()=>{window.packRightComposer=document.querySelectorAll('#workspace-main [role=tabpanel] textarea')[1]})
+  await clickTabLabel(page,'Sessão 1')
+  await waitPaneSelections(page,'Sessão 1','Sessão 3')
+  assert.equal(await page.eval(()=>document.querySelectorAll('#workspace-main [role=tabpanel] textarea')[1]===window.packRightComposer),true)
+  await chooseFromTabMenu(page,'Nova sessão','.workspace-tabs[data-pane="secondary"]')
+  await waitPaneSelections(page,'Sessão 1','Sessão 4')
+  await clickTabLabel(page,'Sessão 3')
+  await waitPaneSelections(page,'Sessão 1','Sessão 3')
+  assert.deepEqual(await paneSelections(page),['Sessão 1','Sessão 3'])
 })
 
 async function packWheelHistory(page, distance) {

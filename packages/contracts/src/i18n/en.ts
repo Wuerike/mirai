@@ -722,6 +722,8 @@ export const en = {
     session: "Session",
     subagent: "Subagent",
     activityTabs: "Activity tabs",
+    leftActivityTabs: "Left column tabs",
+    rightActivityTabs: "Right column tabs",
     unsavedTabSuffix: " · unsaved",
     subagentTabPrefix: "Subagent · ",
     closeUnsavedTabPrefix: "Close unsaved tab ",

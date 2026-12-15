@@ -62,9 +62,9 @@ function DiffView({target,file,staged}:{target:Target;file?:string;staged?:boole
     })}
   </div>
 }
-export function Tools({item,onChat}:{item:CheckoutTool;onChat?:(target:Target)=>void}) {
+export function Tools({item,focused,onChat}:{item:CheckoutTool;focused?:boolean;onChat?:(target:Target)=>void}) {
   return <section className="tool-view">
     {item.kind==='diff' ? <DiffView target={item.target} file={item.file} staged={item.staged}/> :
-      <Suspense fallback={<p className="tool-loading" role="status">{t('openingTerminal')}</p>}><TerminalView target={item.target} terminalId={item.terminalId} onChat={onChat}/></Suspense>}
+      <Suspense fallback={<p className="tool-loading" role="status">{t('openingTerminal')}</p>}><TerminalView target={item.target} terminalId={item.terminalId} focused={focused} onChat={onChat}/></Suspense>}
   </section>
 }
