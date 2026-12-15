@@ -39,7 +39,7 @@ p.chat-start { text-align: center; }
 .new-divider { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--accent); font-size: var(--fs-2xs); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
 .new-divider::after { content: ""; flex: 1; border-top: 1px solid var(--accent-line); }
 .jump-end {
-  position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
+  flex: none; align-self: center; margin-block: 4px 8px;
   min-height: var(--h-sm); padding: 3px 12px; gap: 4px; border-radius: var(--r-pill);
   background: var(--raised); box-shadow: var(--shadow-pop); font-size: var(--fs-xs);
 }

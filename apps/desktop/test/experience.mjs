@@ -959,8 +959,8 @@ test('PACK-074 Nova detecção não inicia instalação',async t=>{
   await waitFor(page,dialog=>!document.querySelector(dialog),agentDialog)
 })
 
-async function packDelegationPage(t) {
-  const page = await desktop(t)
+async function packDelegationPage(t, agents) {
+  const page = await desktop(t,agents)
   await waitFor(page, () => document.querySelector('.composer-field textarea'))
   const { tabs } = await packCommand(page,'tabs.read',page.scope)
   const origin = tabs.find(tab => tab.kind === 'session').target
@@ -1051,18 +1051,36 @@ test('PACK-039 Seletor reflete a próxima decisão efetiva', async t => {
   await packWaitAccess(page,'Somente leitura')
 })
 
+test('PACK escolha de acesso alterna entre o seletor e o pedido à origem', async t => {
+  const {page,origin} = await packDelegationPage(t,'protocol')
+  await packCommand(page,'session.setAccessMode',origin,{accessMode:'read-only'})
+  await packCommand(page,'assignment.start',origin,{title:'Revisora',instruction:'PACK preparar acesso'})
+  await packOpenSession(page,'Revisora')
+  await packSelectAccess(page,'Acesso total')
+  await packWaitAccess(page,'Acesso total')
+  await packOpenSession(page,'Sessão 1')
+  await message(page,'Altere o acesso de Revisora para somente leitura.')
+  await waitFor(page,()=>document.querySelector('.history-scroll').textContent.includes('Acesso alterado na delegada'))
+  await packOpenSession(page,'Revisora')
+  await packWaitAccess(page,'Somente leitura')
+  await packSelectAccess(page,'Editar na atividade')
+  await packWaitAccess(page,'Editar na atividade')
+  await packOpenSession(page,'Sessão 1')
+  await packWaitAccess(page,'Somente leitura')
+})
+
 const packReviewTitles = [
-  'Revisar documentação', 'Revisar critérios', 'Revisar datas e fuso horário', 'Revisar cancelamentos',
-  'Revisar identificação da conta', 'Revisar integração', 'Revisar identificação do usuário',
-  'Revisar identificação da operação', 'Revisar produto',
+  'Revisar caso de validação', 'Revisar caso de devolução', 'Revisar datas e fuso horário', 'Revisar motivos de cancelamento',
+  'Revisar contas e referências', 'Revisar integração', 'Revisar identificador do usuário',
+  'Revisar identificador da operação', 'Revisar catálogo do produto',
 ]
 const packReviewStart = 'Revise as notas da atividade.'
 const packReviewGoal = [
-  packReviewStart,
-  'CONTEXTO\nLeia o arquivo de objetivos e o roteiro de revisão na pasta Rascunhos. Compare o que foi registrado com os exemplos de testes e com os casos descritos na documentação. Identifique onde os nomes, as datas e as regras mudaram entre as versões e indique quais exemplos continuam válidos.',
-  'FONTES\nUse as anotações de revisão, as mensagens de exemplo e os resultados dos testes. Consulte a descrição inteira de cada caso antes de propor mudanças. Informe o arquivo e a seção que sustentam cada observação. Quando duas referências divergirem, registre as duas e diga qual é mais recente.',
-  'REGRAS\nPreserve o conteúdo original. Esta é uma revisão sem edição. Considere a descrição atual como ponto de partida e não reescreva a tarefa inteira. Marque separadamente os tópicos que exigem decisão, os que podem ser corrigidos de imediato e os que precisam de evidência adicional.',
-  'ENTREGA\nOrganize as propostas em adições, alterações e remoções. Indique as referências que sustentam cada proposta e as lacunas que precisam de confirmação. Encerre com um resumo breve do que merece atenção primeiro e uma lista de perguntas que a origem pode encaminhar à pessoa.',
+  `${packReviewStart} O caso REV-104 em registros/caso-validacao.md faz parte da revisão REV-100. Compare a descrição com o comportamento documentado no checkout validador-pedidos e com as conversas de exemplo em referências/. Preserve a ordem dos acontecimentos e diferencie o que foi confirmado das hipóteses abertas.`,
+  'CONTEXTO\nLeia objetivos.md e roteiro.md em Rascunhos. Compare as regras descritas com os exemplos de testes e com os casos de entrada inválida, duplicidade e recuperação. Identifique onde os nomes, as datas e as regras mudaram entre as versões e indique quais exemplos continuam válidos. Confira também a legenda da tabela de estados antes de avaliar as linhas individuais.',
+  'FONTES PARA CONFRONTAR\n1. Consulte as conversas exportadas em referências/, inclusive respostas posteriores que esclarecem a decisão original.\n2. Consulte documentação/guia.md e documentação/notas.md na atividade e compare com o README do checkout.\n3. Procure a validação em src/validador/, os cenários em testes/ e os formatos documentados em esquemas/. Cite arquivo, seção e trecho suficiente para alguém localizar a evidência.',
+  'REGRAS\nPreserve o conteúdo original. Esta é uma revisão sem edição. Considere a descrição atual como ponto de partida e não reescreva a tarefa inteira. Separe divergências de nomenclatura, mudança real de comportamento e exemplos que ficaram obsoletos. Quando duas referências divergirem, registre as duas, indique qual parece mais recente e explique o critério. Limite o resultado ao caso REV-104 e registre pendências externas à parte.',
+  'ENTREGA\nOrganize as propostas em adições, alterações e remoções. Em cada proposta, inclua o trecho, a justificativa e a referência que sustenta a revisão. Identifique as lacunas que precisam de confirmação antes de editar. Encerre com um resumo breve do que merece atenção primeiro e uma lista de perguntas que a origem pode encaminhar à pessoa.',
 ].join('\n\n')
 
 async function packCapture(page,name,size) {
@@ -2215,28 +2233,75 @@ async function packWheelHistory(page, distance) {
   await page.wheel(x,y,0,distance)
 }
 
+async function prepareReviewCapture(page, sidebarWidth) {
+  const title='Levantamento de casos de integração'
+  await page.eval(width=>{
+    localStorage.setItem('mirai.sidebar.width',String(width))
+    localStorage.setItem('mirai.explorer.width','240')
+  },sidebarWidth)
+  await page.reload()
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  await packCommand(page,'workspace.rename',page.scope,{title:'Organizar referências antigas'})
+  const {target:scope,path} = await packCommand(page,'workspace.create',{environmentId:page.scope.environmentId},
+    {title,selection:[]})
+  for (const [file,text] of Object.entries({
+    'documentação/guia.md':'# Guia de integração',
+    'documentação/notas.md':'# Notas da revisão',
+    'registros/caso-validacao.md':'# Caso REV-104',
+    'referências/README.md':'# Conversas de exemplo',
+    'objetivos.md':'# Objetivos da revisão',
+    'roteiro.md':'# Roteiro da revisão',
+  })) {
+    const full=join(path,file)
+    await mkdir(dirname(full),{recursive:true})
+    await writeFile(full,text+'\n')
+  }
+  await waitFor(page,title=>[...document.querySelectorAll('.nav-activity-title')].some(node=>node.textContent===title),title)
+  await page.eval(title=>[...document.querySelectorAll('.nav-activity-title')].find(node=>node.textContent===title).closest('button').click(),title)
+  await waitFor(page,title=>document.querySelector('.nav-activity-row [aria-expanded=true] .nav-activity-title')?.textContent===title,title)
+  const {tabs}=await packCommand(page,'tabs.read',scope)
+  const [project]=await seedProjects({...page,scope},['validador-pedidos'],{
+    'src/validador/README.md':'# Validador\n',
+    'testes/casos.md':'# Cenários\n',
+    'esquemas/pedido.json':'{}\n',
+    'config/exemplo.json':'{}\n',
+    'documentação/README.md':'# Integração\n',
+    'amostras/pedido.json':'{}\n',
+    'README.md':'# Validador de pedidos\n',
+  })
+  return {origin:tabs.find(tab=>tab.kind==='session').target,project}
+}
+
 async function packReviewPage(t, size) {
-  const {page,origin} = await packDelegationPage(t)
+  const {page,origin:initial} = await packDelegationPage(t)
   await page.resize(size)
   const capture = process.env.MIRAI_PACK_CAPTURES && size[0] === 2072
+  const {origin,project}=capture ? await prepareReviewCapture(page,300) : {origin:initial}
   if (capture) {
-    await page.eval(() => localStorage.setItem('mirai.sidebar.width','300'))
-    await page.reload()
-    await waitFor(page, () => document.querySelector('.composer-field textarea'))
-    const drafts=join(page.dir,'activities','desktop-test')
-    await mkdir(join(drafts,'referências'),{recursive:true})
-    await writeFile(join(drafts,'objetivos.md'),'# Objetivos da revisão\n')
-    await writeFile(join(drafts,'roteiro.md'),'# Roteiro da revisão\n')
+    await waitDraftEntries(page,['documentação','registros','referências','objetivos.md','roteiro.md'])
+    await clickDraftEntry(page,'registros')
+    await waitFor(page,()=>[...document.querySelectorAll('.tree-root')].some(root=>root.querySelector('.tree-head-toggle')?.textContent.includes('validador-pedidos') &&
+      root.querySelector('[role=tree] .tree-name')))
   }
-  await packCommand(page,'assignment.start',origin,{title:packReviewTitles[0],instruction:packReviewGoal,accessMode:'read-only'})
+  await packCommand(page,'assignment.start',origin,{title:packReviewTitles[0],instruction:packReviewGoal,accessMode:'read-only',
+    ...(project && {worktreeIds:[project.worktreeId]})})
   if (capture) {
     await packOpenSession(page,packReviewTitles[0])
     for (const title of packReviewTitles.slice(1)) {
       await packCommand(page,'assignment.start',origin,{title,instruction:'Diga oi.',accessMode:'read-only'})
       await packOpenSession(page,title)
     }
+    await packOpenSession(page,'Sessão 1')
+    await waitFor(page,()=>document.querySelector('.workspace-tabs [role=tablist]').scrollLeft<2)
   }
   await packOpenSession(page,packReviewTitles[0])
+  if (capture) await waitFor(page,()=>{
+    const list=document.querySelector('.workspace-tabs [role=tablist]')
+    const [origin,...children]=list.querySelectorAll('[role=tab]')
+    const viewport=list.getBoundingClientRect()
+    return origin?.textContent==='Sessão 1' && origin.getBoundingClientRect().left>=viewport.left &&
+      children.filter(child=>child.getBoundingClientRect().right<=viewport.right).length>=5
+  })
   await waitFor(page, () => document.querySelector('.assignment-summary')?.textContent.includes('Concluída'))
   await packWheelHistory(page,-10000)
   await waitFor(page, marker => document.querySelector('.history-scroll').scrollTop < 2 &&
@@ -2256,7 +2321,19 @@ test('PACK-020 Instrução aparece em uma única mensagem inicial', async t => {
   assert.deepEqual(await packCheckOneInstruction(page,packReviewStart),{first:true,messages:1,fixed:false})
   await page.eval(() => document.querySelector('.timeline-row[data-index="0"] .user-unfold')?.click())
   await waitFor(page, () => document.querySelector('.timeline-row[data-index="0"] .user-bubble:not(.folded)'))
+  await waitFor(page, () => document.querySelector('.jump-end')?.checkVisibility())
+  assert.equal(await page.eval(() => {
+    const history = document.querySelector('.history-scroll').getBoundingClientRect()
+    const jump = document.querySelector('.jump-end').getBoundingClientRect()
+    const composer = document.querySelector('.chat-composer').getBoundingClientRect()
+    return history.bottom <= jump.top && jump.bottom <= composer.top
+  }),true,'Ir para o fim ocupa espaço próprio entre o histórico e o compositor')
   await packCapture(page,'delegada',size)
+  await clickCenter(page,'.jump-end')
+  await waitFor(page, () => {
+    const history = document.querySelector('.history-scroll')
+    return !document.querySelector('.jump-end') && history.scrollHeight-history.scrollTop-history.clientHeight<2
+  })
 })
 
 test('PACK-021 Rolar oculta toda a instrução', async t => {
@@ -2298,24 +2375,26 @@ test('PACK-024 Conflito mantém a decisão sem repetir a meta', async t => {
 })
 
 test('PACK-019 Nove delegadas preservam a altura da conversa', async t => {
-  const { page,origin } = await packDelegationPage(t)
+  const {page,origin:initial} = await packDelegationPage(t)
   const size = [1803,800]
   await page.resize(size)
-  if (process.env.MIRAI_PACK_CAPTURES) {
-    await page.eval(() => localStorage.setItem('mirai.sidebar.width','308'))
-    await page.reload()
-    await waitFor(page, () => document.querySelector('.composer-field textarea'))
-  }
+  const {origin}=process.env.MIRAI_PACK_CAPTURES ? await prepareReviewCapture(page,308) : {origin:initial}
   const closeExplorer = await page.eval(() => document.querySelector('#workspace-explorer .explorer-heading > .icon-button')?.getBoundingClientRect().width > 0)
   if (closeExplorer) await page.eval(() => document.querySelector('#workspace-explorer .explorer-heading > .icon-button').click())
   if (closeExplorer) await waitFor(page, () => !document.querySelector('#workspace-explorer')?.checkVisibility() &&
     document.activeElement?.matches('.explorer-toggle'))
   if (process.env.MIRAI_PACK_CAPTURES) {
     await packCommand(page,'session.rename',origin,{title:'Sessão 1'})
-    await message(page,'Objetivo: consolidar fontes e resultados da revisão.')
-    await waitFor(page, () => document.querySelector('.history-scroll')?.textContent.includes('Resultados: 17 divergências localizadas.'))
+    await message(page,'Quais ferramentas ajudam na revisão?')
+    await waitFor(page, () => document.querySelectorAll('.history-scroll tbody tr').length===5)
+    await packCommand(page,'chat.send',origin,{text:[
+      'Delegue uma revisão para cada caso em @registros/ e compare com as conversas em @referências/ , o guia em @documentação/ e a implementação em @src/validador/ .',
+      'Considere corretas as descrições atuais. Não edite os arquivos nesta etapa. Entregue propostas de adições, remoções e ajustes com a fonte de cada observação.',
+    ].join('\n\n')})
+    await waitFor(page,()=>document.querySelectorAll('.history-scroll .user-bubble .mention').length===4)
+  } else {
+    await message(page,'Confira o resumo e distribua a revisão das nove áreas.')
   }
-  await message(page,'Confira o resumo e distribua a revisão das nove áreas.')
   await waitFor(page, () => document.querySelector('.history-scroll').clientHeight > 350 &&
     !document.querySelector('.user-message[data-pending]'))
   const height = () => page.eval(() => document.querySelector('.history-scroll').clientHeight)
@@ -2368,18 +2447,23 @@ test('PACK-032 Histórico da origem não fixa cartões de filhas', async t => {
   const { page,origin } = await packDelegationPage(t)
   const names = ['Revisora de API','Revisora de testes']
   await message(page,'Histórico visível da origem')
+  await waitFor(page,()=>!document.querySelector('.user-message[data-pending]'))
+  const fixedRegion = () => page.eval(() => {
+    const view = document.querySelector('.chat-view')
+    const range = document.createRange()
+    range.selectNodeContents(view)
+    range.setEndBefore(view.querySelector('.history-scroll'))
+    const region = document.createElement('div')
+    region.append(range.cloneContents())
+    return region.innerHTML
+  })
+  const withoutDelegations = await fixedRegion()
   for (const title of names) await packCommand(page,'assignment.start',origin,{title,instruction:'Leia os resultados'})
   for (const title of names) {
     await packOpenSession(page,title)
     await waitFor(page, () => document.querySelector('.user-bubble')?.textContent === 'Leia os resultados')
     await packOpenSession(page,'Sessão 1')
-    assert.deepEqual(await page.eval(names => {
-      const history = document.querySelector('.history-scroll')
-      return [...document.querySelectorAll('main button, main .assignment-panel')].filter(element =>
-        !element.closest('.workspace-tabs') && (element.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING) &&
-        names.some(name => (element.getAttribute('aria-label') ?? '').includes(name) || element.textContent.includes(name)))
-        .map(element => element.textContent)
-    },names),[])
+    assert.equal(await fixedRegion(),withoutDelegations)
     assert.equal(await page.eval(() => document.querySelector('.history-scroll .user-bubble')?.textContent),'Histórico visível da origem')
   }
 })

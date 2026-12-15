@@ -68,6 +68,22 @@ Claude.prototype.send = async function(threadId, {text}) {
         patch:[{oldStart:3,newStart:3,lines:['-antes','+depois'+'ab'.repeat(1800)]},
           {oldStart:49,newStart:49,lines:[...Array.from({length:60},(_,n)=>' contexto '+n),' fim']}]}})
       event('completed',{status:'completed',durationMs:1})
+    } else if(text==='Quais ferramentas ajudam na revisão?'){
+      event('started',{})
+      const review = [
+        'Posso consultar o material da atividade e distribuir a revisão quando você escolher os casos. Estas ferramentas operam dentro desta atividade:',
+        '| Ferramenta | Uso na revisão |',
+        '| --- | --- |',
+        '| `mirai_file` | Lista as pastas e lê os arquivos indicados, sem alterá-los. |',
+        '| `mirai_worktrees` | Identifica os checkouts disponíveis na atividade. |',
+        '| `mirai_delegate` | Abre uma sessão de revisão para o caso indicado. |',
+        '| `mirai_questions` | Mostra as perguntas das sessões delegadas. |',
+        '| `mirai_forward` | Encaminha uma orientação com `text` para a delegada identificada por `delegationId`. |',
+        '',
+        'Usei `mirai_file` para consultar os registros e as referências. O escopo está em `objetivos.md` e o formato da revisão em `roteiro.md`. As sessões podem comparar os casos separadamente a partir dessas mesmas fontes.',
+      ].join('\n')
+      event('item',{item:{kind:'text',itemId:randomUUID(),text:review,streaming:false,at:Date.now()}})
+      event('completed',{status:'completed',durationMs:1})
     } else if(text.startsWith('Revise as notas da atividade.')){
       event('started',{})
       const review = Array.from({length:24},(_,i) =>
