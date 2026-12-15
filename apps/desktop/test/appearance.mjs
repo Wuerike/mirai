@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdir, readFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
 import test from 'node:test'
 import {desktop,newTab,waitFor} from './harness.mjs'
 import {git,seedConflict,seedProjects} from './git-explorer.mjs'
@@ -141,6 +142,121 @@ test('PACK Editor, diff e terminal mantêm a luminosidade e o contraste nos nove
     assert.equal(luminance(terminal.bg)>.5,id==='light'||id.endsWith('-light'),id+' terminal surface')
     assert.ok(contrastRatio(terminal.fg,terminal.bg)>=4.5,id+' terminal text')
   }
+})
+
+async function clickAtSelector(page,selector){
+  const [x,y]=await page.eval(selector=>{
+    const box=document.querySelector(selector).getBoundingClientRect()
+    return [box.left+box.width/2,box.top+box.height/2]
+  },selector)
+  await page.clickAt(x,y)
+}
+
+async function prepareThemePreviews(page,directory){
+  await mkdir(directory,{recursive:true})
+  await page.resize([1254,627])
+  await page.eval(()=>localStorage.setItem('mirai.sidebar.width','252'))
+  const {Store}=await import('../../service/src/storage/database.ts')
+  const store=new Store(join(page.dir,'mirai.sqlite'),page.scope.environmentId)
+  try{
+    for(const {target} of store.events(0).filter(event=>event.kind==='session.opened')){
+      const at=Date.now()
+      store.append({target,operationId:crypto.randomUUID()},'chat.message',{role:'user',text:'Organize as notas da pesquisa.',at})
+      store.append({target,operationId:crypto.randomUUID()},'chat.item',{
+        kind:'text',itemId:crypto.randomUUID(),text:'Salvei o resumo em Rascunhos.',streaming:false,at,
+      })
+    }
+  }finally{store.close()}
+  await page.reload()
+}
+
+test('PACK-086 Nove temas usam a aba integrada de Amora',async t=>{
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('#chat-message'))
+  for(const n of [2,3]){
+    await newTab(page,'Nova sessão')
+    await waitFor(page,n=>document.querySelector('.workspace-tab [aria-selected=true]')?.textContent==='Sessão '+n,n)
+  }
+  const previews=process.env.MIRAI_PACK_THEME_PREVIEWS
+  if(previews)await prepareThemePreviews(page,previews)
+  for(const [index,id] of themeIds.entries()){
+    await switchTheme(page,id)
+    const title='Sessão '+(index%2+1)
+    const selector='.workspace-tab [role=tab][title="'+title+'"]'
+    await waitFor(page,sel=>document.querySelector(sel),selector)
+    await clickAtSelector(page,selector)
+    await waitFor(page,sel=>document.querySelector(sel)?.getAttribute('aria-selected')==='true',selector)
+    const state=await page.eval(()=>{
+      const strip=document.querySelector('.workspace-tabs')
+      const tab=strip.querySelector('.workspace-tab[data-selected=true]')
+      const icon=tab.querySelector('[role=tab] .icon')
+      const inactive=strip.querySelector('.workspace-tab + .workspace-tab[data-selected=false]')
+      const skin=getComputedStyle(tab)
+      const separator=getComputedStyle(inactive,'::before')
+      const ctx=document.createElement('canvas').getContext('2d',{willReadFrequently:true})
+      const paint=color=>{
+        ctx.clearRect(0,0,1,1)
+        ctx.fillStyle=color
+        ctx.fillRect(0,0,1,1)
+        return [...ctx.getImageData(0,0,1,1).data].join(',')
+      }
+      return {
+        attached:tab.getBoundingClientRect().bottom===strip.getBoundingClientRect().bottom,
+        fill:skin.backgroundColor,canvas:getComputedStyle(document.documentElement).backgroundColor,
+        stripe:skin.boxShadow,border:paint(skin.borderTopColor),
+        icon:icon&&paint(getComputedStyle(icon).color),accent:paint(getComputedStyle(document.documentElement).getPropertyValue('--accent')),
+        shoulders:['::before','::after'].map(side=>getComputedStyle(tab,side).backgroundImage),
+        separator:[separator.content,separator.width,paint(separator.backgroundColor)],
+      }
+    })
+    assert.ok(state.attached,id)
+    assert.equal(state.fill,state.canvas,id)
+    assert.equal(state.icon,state.accent,id)
+    assert.equal(state.stripe,'none',id)
+    assert.notEqual(state.border,state.accent,id+' neutral top border')
+    assert.ok(state.shoulders.every(shoulder=>shoulder.startsWith('radial-gradient(')),id)
+    assert.equal(state.separator[0],'""',id)
+    assert.equal(state.separator[1],'1px',id)
+    assert.notEqual(state.separator[2],'0,0,0,0',id)
+    assert.notEqual(state.separator[2],state.accent,id+' subtle separator')
+    if(previews&&id in roseAccents){
+      await waitFor(page,()=>document.querySelector('.assistant-author')&&document.querySelector('.chat-composer textarea'))
+      await page.eval(()=>document.querySelector('.chat-composer textarea').focus())
+      await page.type('Confira o resumo em Rascunhos.')
+      await waitFor(page,()=>document.querySelector('.composer-send:not(:disabled)')&&!document.querySelector('.nav-swap').getAnimations().length)
+      const path=resolve(previews,id+'.png')
+      await page.capture(path)
+      const png=await readFile(path)
+      assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],[1254,627])
+      await page.selectAll()
+      await page.chord('Backspace')
+    }
+  }
+})
+
+test('PACK Aba de arquivo distingue edição pendente e mantém a confirmação ao fechar',async t=>{
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('#chat-message'))
+  await newTab(page,'Novo arquivo')
+  await waitFor(page,()=>document.querySelector('.file-view .view-lines'))
+  await clickAtSelector(page,'.file-view .view-lines')
+  await page.type('Edição pendente da aba')
+  const dirty='.workspace-tab[data-selected=true][data-dirty]'
+  await waitFor(page,s=>document.querySelector(s),dirty)
+  assert.ok(await page.eval(s=>{
+    const marker=document.querySelector(s+' .tab-dirty')
+    return marker.getClientRects().length>0&&getComputedStyle(marker).borderRadius==='50%'
+  },dirty))
+  await clickAtSelector(page,dirty+' .tab-close')
+  await waitFor(page,()=>document.querySelector('dialog[open] .dialog-actions .danger'))
+  await page.key('Escape')
+  await waitFor(page,()=>!document.querySelector('dialog[open]'))
+  assert.ok(await page.eval(()=>document.querySelector('.file-view .view-lines').textContent.replace(/\s/g,' ').includes('Edição pendente da aba')))
+  await clickAtSelector(page,dirty+' .tab-close')
+  await waitFor(page,()=>document.querySelector('dialog[open] .dialog-actions .danger'))
+  await clickAtSelector(page,'dialog[open] .dialog-actions .danger')
+  await waitFor(page,s=>!document.querySelector(s)&&!document.querySelector('dialog[open]'),dirty)
+  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.workspace-tab [role=tab]')].map(tab=>tab.textContent)),['Sessão 1'])
 })
 
 test('PACK-084 Aparência lista exatamente os nove temas',async t=>{
