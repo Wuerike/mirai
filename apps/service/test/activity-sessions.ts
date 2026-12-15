@@ -17,7 +17,7 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import test, { type TestContext } from 'node:test'
-import { ApplicationError, command, layoutFor, moveTab, removeTab, splitTab, tabKey, validTabLayout, type AccessMode, type Data, type Event as MiraiEvent, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
+import { ApplicationError, appError, command, layoutFor, moveTab, removeTab, splitTab, tabKey, validTabLayout, type AccessMode, type Data, type Event as MiraiEvent, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { projectSessions, sessionKey } from '../../ui/src/navigation'
 import { projectMatches } from '../../ui/src/projects/projectMatches'
 import { dispatch, chatsFor } from '../src/commands'
@@ -29,6 +29,7 @@ import { providerMessageText } from '../src/providers/provider'
 import { providerRegistry } from '../src/providers/registry'
 import { resolveAgentProgram } from '../src/providers/program'
 import { Claude } from '../src/providers/claude'
+import { forkClaudeHistory } from '../src/providers/claudeHistory'
 import { initRestore } from '../src/sessions/restore'
 import { Store } from '../src/storage/database'
 import { recoverService, serve } from '../src/server'
@@ -1519,11 +1520,20 @@ test('ACCESS-07 modo aprovação e reserva são distinguidos e respeitados após
 })
 
 test('PACK-003 Renomear preserva o ID e atualiza o título', async t => {
-  const { store, call, create, scope } = await fixture(t)
+  const runtime = packProviders()
+  const { store, call, create, scope, first, chats } = await fixture(t, { providers: runtime.providers })
   const target = await create()
   const key = sessionKey(target)
+  await call('chat.reconnect', first)
+  const thread = chats.session(first).thread_id!
+  const listing = async () => (await runtime.result(thread, 'mirai_list_sessions')).sessions as Data[]
   assert.equal(activitySessionTitles(store, scope.workspaceId!, 'en').get(key), 'Session 2')
+  const entry = { id: target.sessionId, title: 'Session 2', type: 'independent', available: true }
+  assert.deepEqual((await listing()).find(e => e.id === entry.id), entry)
   assert.deepEqual((await call('session.rename', target, { title: 'Sessão 42' })).target, target)
+  assert.deepEqual((await listing()).find(e => e.id === entry.id), { ...entry, title: 'Sessão 42' })
+  await call('chat.send', first, { text: 'Consulte o título', displayLocale: 'pt-BR' })
+  assert.deepEqual((await listing()).find(e => e.id === entry.id), { ...entry, title: 'Sessão 42' })
   for (const language of ['pt-BR', 'en'] as const) {
     assert.equal(activitySessionTitles(store, scope.workspaceId!, language).get(key), 'Sessão 42')
     assert.equal(projectSessions(store.events(0), language).find(session => session.key === key)?.title, 'Sessão 42')
@@ -1557,13 +1567,17 @@ function packTask(threadId: string, description: string, state: 'running' | 'com
 }
 
 test('PACK-004 Filha e subagente vinculados usam o escopo do pai', async t => {
-  const { store, call, scope, first, create, chats } = await fixture(t)
+  const runtime = packProviders()
+  const { store, call, scope, first, create, chats } = await fixture(t, { providers: runtime.providers })
   const child = (await call('assignment.start', first, { title: 'Filha', instruction: 'Revisar' })).target as Target
   const peer = await create()
-  for (const [target, name] of [[first, 'Pesquisa'], [peer, 'Inspeção']] as const) {
-    const row = chats.session(target)
-    const provider = await chats.connect(row)
-    chats['onEvent'](row, provider, packTask(row.thread_id!, name))
+  const outside = (await call('workspace.create', env, { title: 'Externa', selection: [] })).target as Target
+  const external = ((await call('tabs.read', outside)).tabs as WorkspaceTab[])[0].target
+  const externalChild = (await call('assignment.start', external, { title: 'Filha', instruction: 'Revisar' })).target as Target
+  for (const [target, name] of [[first, 'Pesquisa'], [peer, 'Inspeção'], [external, 'Pesquisa']] as const) {
+    await call('chat.reconnect', target)
+    const thread = chats.session(target).thread_id!
+    runtime.connections.get(thread)!.receive(packTask(thread, name))
   }
   assert.equal(linkedAssignments(store, scope.workspaceId!).get(child.sessionId!)?.parent, first.sessionId)
   const native = nativeDestinations(store, scope.workspaceId!)
@@ -1573,21 +1587,48 @@ test('PACK-004 Filha e subagente vinculados usam o escopo do pai', async t => {
   ])
   assert.equal(new Set(native.map(d => d.id)).size, 2)
   assert.deepEqual(nativeDestinations(store, scope.workspaceId!), native)
+  const inner = [
+    { id: first.sessionId, title: 'Session 1', type: 'independent', available: true },
+    { id: child.sessionId, title: 'Filha', type: 'delegated', available: true },
+    { id: peer.sessionId, title: 'Session 2', type: 'independent', available: true },
+    ...native.map(({id,title}) => ({ id, title, type: 'native', available: false })),
+  ]
+  for (const caller of [first, child])
+    assert.deepEqual((await runtime.result(chats.session(caller).thread_id!, 'mirai_list_sessions')).sessions, inner)
+  const outer = (await runtime.result(chats.session(external).thread_id!, 'mirai_list_sessions')).sessions as Data[]
+  assert.deepEqual(outer.slice(0, 2), [
+    { id: external.sessionId, title: 'Session 1', type: 'independent', available: true },
+    { id: externalChild.sessionId, title: 'Filha', type: 'delegated', available: true },
+  ])
+  assert.equal(outer.length, 3)
+  assert.deepEqual({ title: outer[2].title, type: outer[2].type, available: outer[2].available },
+    { title: 'Pesquisa', type: 'native', available: false })
+  assert.ok(!inner.some(destination => destination.id === outer[2].id))
 })
 
 test('PACK-005 Subagente sem vínculo não é candidato', async t => {
-  const { store, call, scope, first, create, chats } = await fixture(t)
+  const runtime = packProviders()
+  const { store, call, scope, first, create, chats } = await fixture(t, { providers: runtime.providers })
   const peer = await create()
-  const provider = await chats.connect(chats.session(first))
+  await call('chat.reconnect', first)
+  await call('chat.reconnect', peer)
   const old = chats.session(first)
-  chats['onEvent'](old, provider, packTask(old.thread_id!, 'Conversa antiga', 'completed'))
-  await call('chat.send', first, { text: '/clear' })
+  runtime.connections.get(old.thread_id!)!.receive(packTask(old.thread_id!, 'Conversa antiga', 'completed'))
+  assert.equal((await runtime.result(old.thread_id!, 'mirai_list_sessions', { name: 'Conversa antiga' })).status, 'unique')
+  const reset = (await call('chat.send', first, { text: '/clear' })).target as Target
   const orphan = packTask(old.thread_id!, 'Sem vínculo')
   if (orphan.kind !== 'task') assert.fail('expected a task')
   store.append(command('provider.event', peer), 'chat.task', { ...orphan.task, nativeThreadId: old.thread_id, provider: 'claude' })
   store.append(command('provider.event', { ...scope, sessionId: 'claude:apparently-valid', conversationId: first.conversationId }),
     'chat.task', { ...orphan.task, description: 'ID aparente', nativeThreadId: old.thread_id, provider: 'claude' })
   assert.deepEqual(nativeDestinations(store, scope.workspaceId!), [])
+  const thread = chats.session(reset).thread_id!
+  runtime.connections.get(thread)!.receive(packTask(thread, 'Vínculo atual'))
+  const valid = await runtime.result(thread, 'mirai_list_sessions', { name: 'Vínculo atual' })
+  assert.equal(valid.status, 'unique')
+  assert.equal(valid.destination.type, 'native')
+  for (const name of ['Conversa antiga', 'Sem vínculo', 'ID aparente'])
+    assert.deepEqual(await runtime.result(thread, 'mirai_list_sessions', { name }), { status: 'missing' })
 })
 
 test('PACK-001 Lista só a atividade da conexão', async t => {
@@ -1621,23 +1662,49 @@ test('PACK-002 Inclui sessões abertas sem aba', async t => {
 })
 
 test('PACK-018 Cada entrada tem tipo título ID e disponibilidade', async t => {
-  const { call, first, create, tool, chats } = await fixture(t)
+  const runtime = packProviders()
+  const { call, first, create, chats, dir, path } = await fixture(t, { providers: runtime.providers })
   const ended = await create()
   await call('session.end', ended)
   const child = (await call('assignment.start', first, { title: 'Delegada', instruction: 'Revisar' })).target as Target
-  const parent = chats.session(first)
-  const provider = await chats.connect(parent)
-  chats['onEvent'](parent, provider, packTask(parent.thread_id!, 'Fundo'))
-  const { sessions } = JSON.parse(await tool(first, 'mirai_list_sessions'))
-  assert.deepEqual(sessions.slice(0, 3), [
+  await call('chat.send', first, { text: 'Criar um ponto para ramificar' })
+  const thread = chats.session(first).thread_id!
+  const turn = runtime.connections.get(thread)?.turn
+  assert.ok(turn)
+  const reply = randomUUID()
+  const previousConfig = process.env.CLAUDE_CONFIG_DIR
+  process.env.CLAUDE_CONFIG_DIR = join(dir, 'claude-config')
+  t.after(() => {
+    if (previousConfig === undefined) delete process.env.CLAUDE_CONFIG_DIR
+    else process.env.CLAUDE_CONFIG_DIR = previousConfig
+  })
+  const folder = join(process.env.CLAUDE_CONFIG_DIR, 'projects', path.replace(/[^a-zA-Z0-9]/g, '-'))
+  mkdirSync(folder, { recursive: true })
+  const base = { cwd: path, sessionId: thread }
+  const transcript = [
+    { ...base, type: 'user', uuid: turn, parentUuid: null, message: { role: 'user', content: 'Criar um ponto para ramificar' } },
+    { ...base, type: 'assistant', uuid: reply, parentUuid: turn, message: { id: reply, role: 'assistant', content: [{ type: 'text', text: 'Resposta' }] } },
+  ]
+  writeFileSync(join(folder, `${thread}.jsonl`), transcript.map(row => JSON.stringify(row)).join('\n') + '\n')
+  runtime.finish(thread, 'completed', reply)
+  const branch = (await call('chat.fork', first, { turnId: turn })).target as Target
+  const published = [
     { id: first.sessionId, title: 'Session 1', type: 'independent', available: true },
     { id: ended.sessionId, title: 'Session 2', type: 'independent', available: false },
     { id: child.sessionId, title: 'Delegada', type: 'delegated', available: true },
-  ])
-  const native = sessions[3]
-  assert.deepEqual(native, { id: native.id, title: 'Fundo', type: 'native', available: false })
-  assert.equal(typeof native.id, 'string')
-  assert.equal(new Set(sessions.map((e: Data) => e.id)).size, 4)
+    { id: branch.sessionId, title: 'Session 1 · branch', type: 'branch', available: true },
+  ]
+  const connection = runtime.connections.get(thread)!
+  connection.receive(packTask(thread, 'Fundo'))
+  const { sessions } = await runtime.result(thread, 'mirai_list_sessions')
+  const native = sessions[4]
+  assert.equal(typeof native?.id, 'string')
+  assert.ok(native.id.trim())
+  assert.deepEqual(sessions, [...published, { id: native.id, title: 'Fundo', type: 'native', available: false }])
+  assert.equal(new Set(sessions.map((e: Data) => e.id)).size, 5)
+  connection.receive(packTask(thread, 'Fundo concluído', 'completed'))
+  const after = await runtime.result(thread, 'mirai_list_sessions')
+  assert.deepEqual(after.sessions, [...published, { id: native.id, title: 'Fundo concluído', type: 'native', available: false }])
 })
 
 test('PACK-006 Sessão 2 ignora homônima externa', async t => {
@@ -1667,27 +1734,41 @@ test('PACK-007 Duas candidatas devolvem os IDs e zero envios', async t => {
 })
 
 test('PACK-008 Nome ausente gera zero tentativas', async t => {
-  const { call, first, create, tool, sent, open } = await fixture(t)
+  const runtime = packProviders()
+  const { call, first, create, chats } = await fixture(t, { providers: runtime.providers })
   const peer = await create()
   await call('session.rename', peer, { title: 'Relatório contábil' })
+  await call('chat.reconnect', first)
+  const thread = chats.session(first).thread_id!
   for (const name of ['Relatório', 'relatorio-contabil', 'Relatório contabil', 'Relatório  contábil', 'Outro']) {
-    const result = JSON.parse(await tool(first, 'mirai_list_sessions', { name }))
+    const result = await runtime.result(thread, 'mirai_list_sessions', { name })
     assert.equal(result.status, 'missing')
     assert.ok(!JSON.stringify(result).includes(peer.sessionId!))
+    assert.deepEqual(await runtime.invoke(thread, 'mirai_send_message', { name, text: 'Não entregar', operationId: name }), {
+      success: false, text: appError('sessionDestinationNotFound').message,
+    })
   }
-  assert.deepEqual(sent, [])
-  assert.equal(open.mock.callCount(), 0)
+  assert.deepEqual(runtime.sends, [])
+  assert.deepEqual(runtime.opens, [thread])
 })
 
 function packProviders() {
-  type Active = { receive: (event: ProviderEvent) => void; turn?: string; closed: boolean }
+  type ToolReply = { text: string; success: boolean }
+  type Active = { receive: (event: ProviderEvent) => void; turn?: string; closed: boolean; tools: string[]; replies: Map<string, ToolReply> }
   const connections = new Map<string, Active>()
+  const opens: string[] = []
   const sends: { thread: string; text: string; priority?: string }[] = []
-  const providers: ProviderRegistry = { claude: (_cwd, receive) => {
-    const state: Active = { receive, closed: false }
+  const providers: ProviderRegistry = { claude: (cwd, receive) => {
+    const state: Active = { receive, closed: false, tools: [], replies: new Map() }
     return {
       get running() { return !!state.turn },
-      open: async thread => { const id = thread ?? randomUUID(); connections.set(id, state); return id },
+      open: async (thread, tools = []) => {
+        const id = thread ?? randomUUID()
+        opens.push(id)
+        state.tools = tools.map(tool => String(tool.name))
+        connections.set(id, state)
+        return id
+      },
       send: async (thread, { text }, options) => {
         sends.push({ thread, text, priority: options?.priority })
         if (state.turn) throw Error('Turn already running')
@@ -1696,18 +1777,36 @@ function packProviders() {
         return state.turn
       },
       history: async () => [], models: async () => [], commands: async () => [], setModel: async () => {},
-      rewindFiles: async () => ({ canRewind: false }), setAccess: () => {}, toolResult: () => {},
+      rewindFiles: async () => ({ canRewind: false }), setAccess: () => {},
+      forkThread: (thread, reply) => forkClaudeHistory(cwd, thread, reply),
+      toolResult: (id, text, success) => { state.replies.set(String(id), { text, success }) },
       interrupt: async () => assert.fail('interrupted an active turn'), close: () => { state.closed = true },
     }
   } }
-  function finish(thread: string, status: 'completed' | 'interrupted' = 'completed') {
+  function finish(thread: string, status: 'completed' | 'interrupted' = 'completed', lastAssistantUuid?: string) {
     const state = connections.get(thread)
     assert.ok(state?.turn && !state.closed)
     const turnId = state.turn
     state.turn = undefined
-    state.receive({ kind: 'completed', threadId: thread, turnId, status, durationMs: 1, at: Date.now() })
+    state.receive({ kind: 'completed', threadId: thread, turnId, status, durationMs: 1, at: Date.now(), lastAssistantUuid })
   }
-  return { providers, sends, finish, connections }
+  async function invoke(thread: string, tool: string, args: Data = {}) {
+    const state = connections.get(thread)
+    assert.ok(state && !state.closed)
+    assert.ok(state.tools.includes(tool), `expected published tool ${tool}`)
+    const requestId = randomUUID()
+    state.receive({ kind: 'tool', threadId: thread, turnId: state.turn, requestId, callId: requestId, tool, args })
+    await packWait(() => state.replies.has(requestId))
+    const reply = state.replies.get(requestId)!
+    state.replies.delete(requestId)
+    return reply
+  }
+  async function result(thread: string, tool: string, args?: Data) {
+    const response = await invoke(thread, tool, args)
+    assert.equal(response.success, true, response.text)
+    return JSON.parse(response.text)
+  }
+  return { providers, opens, sends, finish, connections, invoke, result }
 }
 
 async function packWait(predicate: () => boolean) {
@@ -1745,21 +1844,34 @@ test('PACK-015 Repetir a operação após reconexão entrega uma vez', async t =
   const runtime = packProviders()
   const { call, store, create, first, chats, db } = await fixture(t, { providers: runtime.providers })
   const recipient = await create()
+  await call('chat.reconnect', first)
+  const originThread = chats.session(first).thread_id!
+  const originConnection = runtime.connections.get(originThread)!
   await call('chat.send', recipient, { text: 'Aguarde' })
   const thread = chats.session(recipient).thread_id!
-  const request = command('session.message', first, { text: 'Da sessão' }, sessionMessageOperation(first, 'same-call'))
-  const firstResult = await chats.enqueueSessionMessage(request, recipient)
+  const request = { id: recipient.sessionId, text: 'Da sessão', operationId: 'same-call' }
+  const send = () => runtime.result(originThread, 'mirai_send_message', request)
+  const firstResult = await send()
+  assert.deepEqual(firstResult, { accepted: true, queued: true, sessionId: recipient.sessionId })
+  const waiting = queued(store, recipient)
+  assert.equal(waiting.length, 1)
+  const operation = waiting[0].operation
   chats.close()
   const reopened = new Store(db, env.environmentId)
   const restored = chatsFor(reopened, runtime.providers)
   try {
-    assert.deepEqual(await restored.enqueueSessionMessage(request, recipient), firstResult)
+    await dispatch(reopened, command('chat.reconnect', first))
+    assert.equal(originConnection.closed, true)
+    assert.notEqual(runtime.connections.get(originThread), originConnection)
+    assert.deepEqual(await send(), firstResult)
     assert.deepEqual(queued(reopened, recipient).map(row => [row.text, row.paused, row.sender?.sessionId]), [['Da sessão', true, first.sessionId]])
     await dispatch(reopened, command('chat.queue.resume', recipient))
     await packWait(() => runtime.sends.length === 2)
-    assert.deepEqual(await restored.enqueueSessionMessage(request, recipient), firstResult)
+    await packWait(() => reopened.events(0).some(e =>
+      e.operationId === operation && e.kind === 'chat.messageDelivery' && e.payload.state === 'delivered'))
+    assert.deepEqual(await send(), { ...firstResult, delivery: 'delivered' })
     assert.deepEqual(runtime.sends.map(s => [s.thread, s.text]), [[thread, 'Aguarde'], [thread, 'Da sessão']])
-    assert.equal(reopened.events(0).filter(e => e.kind === 'chat.message' && e.operationId === request.operationId).length, 1)
+    assert.equal(reopened.events(0).filter(e => e.kind === 'chat.message' && e.operationId === operation).length, 1)
     assert.deepEqual(queued(reopened, recipient), [])
   } finally { restored.close(); reopened.close() }
 })
@@ -1828,19 +1940,41 @@ test('PACK-016 Alvo encerrado ou sem canal não recebe', async t => {
 })
 
 test('PACK-017 Desempate envia apenas ao ID escolhido', async t => {
-  const { first, call, create, chats, sent, tool } = await fixture(t)
+  const runtime = packProviders()
+  const { first, call, create, chats, store } = await fixture(t, { providers: runtime.providers })
   const a = await create(), b = await create()
   await call('session.rename', a, { title: 'Destino' })
   await call('session.rename', b, { title: 'Destino' })
-  const request = { text: 'Só a escolhida' }
-  const ambiguous = JSON.parse(await tool(first, 'mirai_send_message', { ...request, name: 'Destino' }))
+  await call('chat.reconnect', first)
+  const thread = chats.session(first).thread_id!
+  const request = { text: 'Só a escolhida', operationId: 'chosen' }
+  const ambiguous = await runtime.result(thread, 'mirai_send_message', { ...request, name: 'Destino' })
   assert.deepEqual(ambiguous.candidates.map((candidate: Data) => candidate.id), [a.sessionId, b.sessionId])
-  assert.deepEqual(sent, [])
-  const result = JSON.parse(await tool(first, 'mirai_send_message', { ...request, id: b.sessionId }))
+  assert.deepEqual([...runtime.sends], [])
+  const result = await runtime.result(thread, 'mirai_send_message', { ...request, id: b.sessionId })
   assert.equal(result.sessionId, b.sessionId)
-  await packWait(() => sent.length === 1)
+  await packWait(() => runtime.sends.length === 1)
   assert.equal(chats.session(a).thread_id, null)
-  assert.deepEqual(sent, [{ thread: chats.session(b).thread_id, text: request.text }])
+  const delivered = [[chats.session(b).thread_id, request.text]]
+  assert.deepEqual(runtime.sends.map(send => [send.thread, send.text]), delivered)
+
+  const retry = { text: 'O alvo precisa continuar na atividade', operationId: 'scope-changed' }
+  const choices = await runtime.result(thread, 'mirai_send_message', { ...retry, name: 'Destino' })
+  assert.equal(choices.status, 'ambiguous')
+  assert.deepEqual(choices.candidates.map((candidate: Data) => candidate.id), [a.sessionId, b.sessionId])
+  const outside = (await call('workspace.create', env, { title: 'Outra atividade', selection: [] })).target as Target
+  // Simulate the scope changing after the tool returned its choices.
+  assert.equal(store.sql.prepare('UPDATE chat_sessions SET workspace=? WHERE id=?')
+    .run(outside.workspaceId!, a.sessionId!).changes, 1)
+  const moved = { ...a, workspaceId: outside.workspaceId }
+  assert.deepEqual(await runtime.invoke(thread, 'mirai_send_message', { ...retry, id: a.sessionId }), {
+    success: false, text: appError('sessionDestinationNotFound').message,
+  })
+  assert.deepEqual(runtime.opens, [thread, chats.session(b).thread_id])
+  assert.equal(chats.session(moved).thread_id, null)
+  assert.deepEqual(queued(store, moved), [])
+  assert.deepEqual(queued(store, b), [])
+  assert.deepEqual(runtime.sends.map(send => [send.thread, send.text]), delivered)
 })
 
 test('PACK confirmação perdida consulta o histórico antes de confirmar a entrega', async t => {
