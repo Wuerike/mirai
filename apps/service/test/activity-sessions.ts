@@ -17,7 +17,7 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import test, { type TestContext } from 'node:test'
-import { command, tabKey, type AccessMode, type Data, type Event as MiraiEvent, type Target, type WorkspaceTab } from '@mirai/contracts'
+import { command, layoutFor, moveTab, removeTab, splitTab, tabKey, validTabLayout, type AccessMode, type Data, type Event as MiraiEvent, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { projectSessions, sessionKey } from '../../ui/src/navigation'
 import { dispatch, chatsFor } from '../src/commands'
 import { closeTerminals } from '../src/environment/terminal'
@@ -39,6 +39,69 @@ import { activityDirectory } from '../src/sessions/directory'
 import { linkedAssignments, nativeDestinations } from '../src/sessions/nativeDestinations'
 
 const env={environmentId:'test'}
+
+test('PACK-080 Cinco tipos preservam identidade ao reordenar',()=>{
+  const target={...env,workspaceId:'activity'}
+  const session={...target,sessionId:'session'}
+  const tabs:WorkspaceTab[]=[
+    {kind:'session',target:session},
+    {kind:'file',target,path:'draft.md'},
+    {kind:'terminal',target,path:'/tmp',name:'Shell',terminalId:'terminal'},
+    {kind:'diff',target,path:'/tmp',name:'Changes',file:'draft.md',staged:true},
+    {kind:'subagent',target:session,toolUseId:'call',name:'Reviewer'},
+  ]
+  let state:TabStrip={tabs,selected:tabKey(tabs[1]),revision:0}
+  for(const tab of tabs.slice(1)) state=moveTab(state,tabKey(tab),'primary',{key:tabKey(state.tabs[0]),edge:'before'})
+  assert.deepEqual(state.tabs,[...tabs].reverse())
+  assert.deepEqual(state.tabs.map(tabKey),tabs.map(tabKey).reverse())
+  assert.equal(state.selected,tabKey(tabs[1]))
+  assert.equal(moveTab(state,tabKey(tabs[0]),'primary',{key:'removed in another revision',edge:'before'}),state)
+})
+
+test('PACK-082 Terceira coluna é inválida',()=>{
+  const tabs:WorkspaceTab[]=['one','two','three'].map(path=>({kind:'file',target:env,path}))
+  const [one,two,three]=tabs.map(tabKey)
+  const state={tabs,selected:one,revision:0}
+  const split=splitTab(state,three,'right')
+  assert.equal(validTabLayout(split.tabs,layoutFor(split)),true)
+  assert.deepEqual(layoutFor(split).groups.map(group=>group.keys),[[one,two],[three]])
+  assert.equal(splitTab(split,two,'left'),split)
+  const singleton={...state,tabs:[tabs[0]]}
+  assert.equal(splitTab(singleton,one,'right'),singleton)
+  const primary={id:'primary',keys:[one],selected:one}
+  const secondary={id:'secondary',keys:[two],selected:two}
+  const candidate={focus:'primary',ratio:.5}
+  assert.equal(validTabLayout(tabs,{...candidate,groups:[primary,secondary,{id:'third',keys:[three],selected:three}]}),false)
+  assert.equal(validTabLayout(tabs,{...candidate,groups:[primary,{...secondary,keys:[one,two,three]}]}),false)
+  assert.equal(validTabLayout(tabs,{...candidate,groups:[primary,secondary]}),false)
+  assert.equal(validTabLayout(tabs,{...candidate,groups:[{...primary,selected:two},{...secondary,keys:[two,three]}]}),false)
+})
+
+test('PACK-091 Esvaziar um lado reúne o espaço',()=>{
+  const tabs:WorkspaceTab[]=['one','two','three','four'].map(path=>({kind:'file',target:env,path}))
+  const [one,two,three,four]=tabs.map(tabKey)
+  const split=splitTab({tabs,selected:two,revision:7},four,'left')
+  const neighbor=removeTab(split,two)
+  assert.deepEqual(layoutFor(neighbor).groups.map(group=>group.selected),[four,three])
+  assert.equal(layoutFor(removeTab(removeTab(split,three),two)).groups[1].selected,one)
+  for(const result of [removeTab(split,four),moveTab(split,four,'primary',{key:three,edge:'after'})]){
+    const layout=layoutFor(result)
+    assert.equal(layout.groups.length,1)
+    assert.equal(layout.focus,'primary')
+    assert.deepEqual(layout.groups[0],{id:'primary',keys:result.tabs.map(tabKey),selected:result.selected})
+  }
+  const closed=removeTab(split,four)
+  assert.deepEqual(closed.tabs,tabs.slice(0,3))
+  assert.equal(closed.selected,two)
+  const moved=moveTab(split,four,'primary',{key:three,edge:'after'})
+  assert.deepEqual(moved.tabs,tabs)
+  assert.equal(moved.selected,four)
+  const empty=[one,two,three].reduce(removeTab,closed)
+  assert.deepEqual(empty.tabs,[])
+  assert.equal(empty.selected,null)
+  assert.equal(validTabLayout(empty.tabs,layoutFor(empty)),true)
+})
+
 const fixtureProviders=()=>({...providerRegistry(),checkInstallation:undefined})
 async function fixture(t:TestContext,{offline=false,accessMode='workspace-write',providers}:{offline?:boolean;accessMode?:AccessMode;providers?:ProviderRegistry}={}) {
   const dir=mkdtempSync(join(tmpdir(),'mirai-sessions-'))

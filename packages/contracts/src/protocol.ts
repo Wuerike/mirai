@@ -137,7 +137,6 @@ export type WorkspaceTab =
   /** A Claude subagent of the target session: `toolUseId` is the Agent call that launched it, `name` its description. */
   | {kind:'subagent'; target:Target; toolUseId:string; name:string}
 
-export type TabStrip = {tabs:WorkspaceTab[]; selected:string|null; revision:number}
 export function tabKey(tab:WorkspaceTab) {
   const {environmentId,workspaceId,projectId,worktreeId,sessionId}=tab.target
   return JSON.stringify([tab.kind,environmentId,workspaceId,projectId,worktreeId,
@@ -147,6 +146,7 @@ export function tabKey(tab:WorkspaceTab) {
 
 export * from './files.ts'
 export * from './git.ts'
+export * from './tabLayout.ts'
 
 export const providerNames={claude:'Claude Code',codex:'Codex',opencode:'OpenCode',copilot:'GitHub Copilot'} as const
 export type ProviderName=keyof typeof providerNames
