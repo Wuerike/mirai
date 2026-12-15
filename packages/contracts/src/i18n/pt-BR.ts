@@ -209,6 +209,7 @@ export const ptBRErrors = {
   revisionUnavailable: "Revisão indisponível",
   selectARegularFile: "Selecione um arquivo regular",
   selectAnAvailableBranchInTheClone: "Selecione uma branch disponível no clone",
+  projectBranchUnavailable: "A branch {1} não está disponível em {0}.",
   selectAnIndependentSessionToRestart: "Selecione uma sessão independente para reiniciar",
   selectAtLeastOneFile: "Selecione ao menos um arquivo",
   selectAtLeastOneItem: "Selecione ao menos um item",

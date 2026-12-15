@@ -17,7 +17,7 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import test, { type TestContext } from 'node:test'
-import { command, layoutFor, moveTab, removeTab, splitTab, tabKey, validTabLayout, type AccessMode, type Data, type Event as MiraiEvent, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
+import { ApplicationError, command, layoutFor, moveTab, removeTab, splitTab, tabKey, validTabLayout, type AccessMode, type Data, type Event as MiraiEvent, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { projectSessions, sessionKey } from '../../ui/src/navigation'
 import { projectMatches } from '../../ui/src/projects/projectMatches'
 import { dispatch, chatsFor } from '../src/commands'
@@ -165,6 +165,65 @@ async function fixture(t:TestContext,{offline=false,accessMode='workspace-write'
   }
   return {store,chats,db,dir,scope,path,call,create,tool,checkout,open,sent,first,creation}
 }
+
+async function repositoriesForSelection(t:TestContext) {
+  const f=await fixture(t)
+  const selected=[{name:'Disponível',reference:'alternativa'},{name:'Em revisão',reference:'revisao'}]
+  const selection=[]
+  const paths:string[]=[]
+  const git=(path:string,...args:string[])=>execFileSync('git',['-C',path,'-c','user.email=test@example.org','-c','user.name=Teste',...args],{stdio:'pipe'})
+  for(const {name,reference} of selected){
+    const path=join(f.dir,name)
+    mkdirSync(path)
+    git(path,'init','-q','-b','main')
+    git(path,'commit','--allow-empty','-qm','base')
+    git(path,'branch',reference)
+    git(path,'remote','add','origin',path)
+    const project=await f.call('project.save',env,{path,reference:'main'})
+    assert.deepEqual((await f.call('project.branches',env,{path})).branches,['main',reference].sort())
+    selection.push({projectId:project.id,reference})
+    paths.push(path)
+  }
+  git(paths[1],'branch','-d','revisao')
+  git(paths[1],'tag','revisao')
+  return {...f,selection,restore:()=>{git(paths[1],'tag','-d','revisao');git(paths[1],'branch','revisao')}}
+}
+
+const unavailableSelection=(error:unknown)=>{
+  assert.ok(error instanceof ApplicationError)
+  assert.deepEqual(error.issue,{code:'projectBranchUnavailable',args:['Em revisão','revisao']})
+  return true
+}
+
+test('Criar atividade revalida a branch removida e permite repetir após restaurá-la',async t=>{
+  const {store,call,selection,restore}=await repositoriesForSelection(t)
+  const title='Criação com revisão',before=await call('workspace.list',env),catalog=await call('catalog.list',env)
+  const {path}=await call('workspace.preview',env,{title})
+  const create=command('workspace.create',env,{title,selection})
+  await assert.rejects(dispatch(store,create),unavailableSelection)
+  assert.deepEqual(await call('workspace.list',env),before)
+  assert.deepEqual(await call('catalog.list',env),catalog)
+  assert.equal(fs.existsSync(String(path)),false)
+  assert.equal(store.events(0).some(event=>event.operationId===create.operationId),false)
+  restore()
+  const result=await dispatch(store,create)
+  await t.waitFor(async()=>{
+    const {projects}=await call('workspace.projects',result.target as Target)
+    assert.deepEqual((projects as Data[]).map(project=>[project.projectId,project.reference,project.state]),
+      selection.map(entry=>[entry.projectId,entry.reference,'Pronta']))
+  },{timeout:8000})
+})
+
+test('Incluir projetos recusa todo o lote se uma branch saiu do catálogo',async t=>{
+  const {store,call,scope,selection}=await repositoriesForSelection(t)
+  const catalog=await call('catalog.list',env)
+  const original=await call('workspace.projects',scope)
+  const add=command('workspace.addProjects',scope,{selection})
+  await assert.rejects(dispatch(store,add),unavailableSelection)
+  assert.deepEqual(await call('workspace.projects',scope),original)
+  assert.deepEqual(await call('catalog.list',env),catalog)
+  assert.equal(store.events(0).some(event=>event.operationId===add.operationId),false)
+})
 
 test('PACK-098 Layout anterior migra para uma coluna',async t=>{
   const {call,db,store,scope,first}=await fixture(t)

@@ -207,6 +207,7 @@ export const enErrors = {
   revisionUnavailable: "Revision unavailable",
   selectARegularFile: "Select a regular file",
   selectAnAvailableBranchInTheClone: "Select an available branch in the clone",
+  projectBranchUnavailable: "Branch {1} is unavailable in {0}.",
   selectAnIndependentSessionToRestart: "Select an independent session to restart",
   selectAtLeastOneFile: "Select at least one file",
   selectAtLeastOneItem: "Select at least one item",

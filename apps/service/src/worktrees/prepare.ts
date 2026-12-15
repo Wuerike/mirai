@@ -5,6 +5,7 @@ import type { Store } from '../storage/database'
 import { textField } from '../sessions/delegate'
 
 import { archived } from '../lifecycle/archive'
+import { cloneBranches } from '../projects/catalog'
 import { verifyDirectoryWrite } from '../workspaces/folder'
 import { copyManifest } from './copyManifest'
 import { createCheckout, checkoutLocation } from './checkout'
@@ -30,11 +31,17 @@ export function initWorktrees(store:Store) {
 
 export function insertSelection(store:Store, workspace:string, selection:unknown) {
   if (!Array.isArray(selection)) throw appError('invalidSelection')
-  const insert = store.sql.prepare(`INSERT INTO inclusions(workspace_id,project_id,reference) VALUES(?,?,?)
-    ON CONFLICT(workspace_id,project_id) DO NOTHING`)
+  const included = store.sql.prepare('SELECT 1 FROM inclusions WHERE workspace_id=? AND project_id=?')
+  const registered = store.sql.prepare('SELECT name,path FROM projects WHERE id=?')
+  const insert = store.sql.prepare('INSERT INTO inclusions(workspace_id,project_id,reference) VALUES(?,?,?)')
   for (const entry of selection) {
     if (!isRecord(entry)) throw appError('invalidProject')
-    insert.run(workspace,textField(entry.projectId,'Projeto'),textField(entry.reference,'Referência'))
+    const projectId=textField(entry.projectId,'Projeto'), reference=textField(entry.reference,'Referência')
+    if(included.get(workspace,projectId))continue
+    const project=registered.get(projectId)
+    if(!project)throw appError('unknownProject')
+    if(!cloneBranches(project.path).branches.includes(reference))throw appError('projectBranchUnavailable',project.name,reference)
+    insert.run(workspace,projectId,reference)
   }
 }
 
