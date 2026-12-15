@@ -8,7 +8,7 @@ import {resolveFileLink} from './files/links'
 import { activityFiles, areaOf, readyCheckout, resolveInside } from './files/files'
 import { checkoutDiff } from './worktrees/diff'
 import { runningBuild } from './build'
-import { manageFiles } from './files/manage'
+import { manageFiles, revealDirectory } from './files/manage'
 import { watchFiles } from './files/watch'
 import { checkoutGit } from './git/actions'
 import { pullRequest } from './git/github'
@@ -129,6 +129,9 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'files.copy':
     case 'files.trash':
     case 'files.reveal': return manageFiles(store, request)
+    case 'files.revealPath':
+      if(!desktop)throw appError('invalidAccess')
+      return {path:await revealDirectory(store,request.target,request.payload.path)}
     case 'files.watch': return watchFiles(store, request)
     case 'git.status':
     case 'git.stage':

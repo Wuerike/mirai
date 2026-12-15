@@ -6,6 +6,7 @@ import {git,seedProjects} from './git-explorer.mjs'
 import './locale.mjs'
 import {tabKey} from '@mirai/contracts'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, readdir, realpath, rename, rm as removeFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -2071,6 +2072,83 @@ test('PACK-050 Revelar no aviso usa a pasta do arquivo',async t=>{
   },{timeout:8000})
   const reveal=(await page.fileRequests()).filter(request=>request.action==='files.reveal')
   assert.deepEqual(reveal.map(request=>[request.payload.path,request.target]),[['pacotes/'+archiveName,page.scope]])
+})
+
+const revealLabel='Revelar no gerenciador de arquivos'
+const revealActivityTitle='Levantamento de issues PCA'
+const revealFolderName='issues'
+const revealFileName='issue-resumo.md'
+
+async function prepareRevealDrafts(page,size,tree=draftsTree) {
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  await packCommand(page,'workspace.rename',page.scope,{title:revealActivityTitle})
+  const {path:root}=await packCommand(page,'files.list',page.scope)
+  const folder=join(root,revealFolderName)
+  await mkdir(folder)
+  for(const name of [revealFileName,'issue-produto.md','issue-conta.md','issue-categoria.md','issue-referencia.md',
+    'issue-operacao.md','issue-verificacao.md','issue-data.md','issue-tipo.md'])await writeFile(join(folder,name),'# Dados da prova de abertura\n')
+  await resizeView(page,...size)
+  await showDrafts(page,tree)
+  await waitFor(page,title=>document.querySelector('.explorer-toolbar-title')?.textContent===title,revealActivityTitle)
+  return folder
+}
+
+async function openRevealMenu(page,name,tree=draftsTree,label=revealLabel){
+  await waitFor(page,(tree,name)=>[...document.querySelectorAll(tree+' .tree-name')].some(row=>row.textContent===name),tree,name)
+  const [x,y]=await page.eval((tree,name)=>{
+    const entry=[...document.querySelectorAll(tree+' .tree-name')].find(row=>row.textContent===name)
+    const box=entry.getBoundingClientRect()
+    return [box.left+Math.min(box.width/2,32),box.top+box.height/2]
+  },tree,name)
+  await page.clickAt(x,y,1,'right')
+  await waitFor(page,label=>[...document.querySelectorAll('.context-menu:popover-open button')].some(button=>button.textContent===label),label)
+  const point=await page.eval(label=>{
+    const button=[...document.querySelectorAll('.context-menu:popover-open button')].find(item=>item.textContent===label)
+    const box=button.getBoundingClientRect()
+    return [box.left+box.width/2,box.top+box.height/2]
+  },label)
+  await page.moveAt(...point)
+  return point
+}
+
+const runLinuxWindow=(script,...args)=>execFileSync('/usr/bin/python3',[script,...args],{encoding:'utf8'})
+function closeLinuxManager(script) {
+  execFileSync('gapplication',['action','org.gnome.Nautilus','quit'],{stdio:'ignore'})
+  runLinuxWindow(script,'closed',revealFolderName)
+}
+
+test('PACK-106 Revelar no menu abre a pasta selecionada ou a pasta do arquivo',async t=>{
+  const linux=process.platform==='linux'
+  const liveScript=linux ? process.env.MIRAI_PACK_LINUX_SCRIPT : undefined
+  const linuxReveal=linux ? liveScript ? 'native' : 'probe' : undefined
+  const page=await desktop(t,linux ? 'scripted' : 'reveal-files',{linuxReveal,visible:!!liveScript})
+  const size=process.env.MIRAI_PACK_CAPTURES ? [540,594] : [700,480]
+  const folder=await prepareRevealDrafts(page,size)
+  await page.fileRequests('start')
+  for(const [index,name] of [revealFolderName,revealFileName].entries()){
+    if(index)await clickDraftEntry(page,revealFolderName)
+    const point=await openRevealMenu(page,name)
+    if(!index)await packCapture(page,'revelar',size)
+    await page.clickAt(...point)
+    if(liveScript){
+      runLinuxWindow(liveScript,'native',revealFolderName,join(page.dir,'visible-folder.png'))
+      closeLinuxManager(liveScript)
+    }else await t.waitFor(async()=>{
+      if(linux){
+        const log=await readFile(join(page.dir,'gio.log'),'utf8')
+        const expected=['open','--',folder,process.env.DISPLAY??'',process.env.DBUS_SESSION_BUS_ADDRESS??'',process.env.GTK_THEME??''].join('\t')
+        assert.deepEqual(log.split('\n').filter(Boolean),Array(index+1).fill(expected))
+      }else{
+        const log=await readFile(join(page.dir,'revealed-folders.jsonl'),'utf8')
+        assert.deepEqual(log.trim().split('\n').map(line=>JSON.parse(line)),Array(index+1).fill(folder))
+      }
+    },{timeout:8000})
+    await waitFor(page,()=>!document.querySelector('.context-menu:popover-open'))
+  }
+  const reveal=(await page.fileRequests()).filter(request=>request.action==='files.reveal')
+  assert.deepEqual(reveal.map(request=>[request.payload.path,request.target]),[
+    [revealFolderName,page.scope],[revealFolderName+'/'+revealFileName,page.scope],
+  ])
 })
 
 async function packWheelHistory(page, distance) {

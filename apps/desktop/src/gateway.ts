@@ -1,8 +1,9 @@
 import { appError, errorFields, type Locale, type Message } from "@mirai/contracts"
 import { command, type Data, parseCommand, parseEvent, type StreamUpdate } from '@mirai/contracts'
+import { isAbsolute } from 'node:path'
 import type { LineClient } from '../../service/src/client'
 
-export interface Environment { id: string; connect: () => Promise<LineClient> }
+export interface Environment { id: string; connect: () => Promise<LineClient>; reveal?: (path:string) => Promise<void> }
 
 export function windowOptions(preload: string, locale:Locale='en') {
   return { width: 1280, height: 840, minWidth: 700, minHeight: 480,
@@ -27,7 +28,7 @@ export class Gateway {
     const req = parseCommand(input)
     if (language && (req.action === 'chat.send' || req.action === 'chat.answer'))
       req.payload = { ...req.payload, displayLocale: language }
-    if (req.action.startsWith('updates.')) throw appError('invalidAccess')
+    if (req.action.startsWith('updates.') || req.action==='files.revealPath') throw appError('invalidAccess')
     if (req.action === 'desktop.environments' && req.target.environmentId === 'desktop') {
       return { environments: this.environments.map(({ id }) => ({ id })) }
     }
@@ -43,6 +44,12 @@ export class Gateway {
     try {
       client = await connecting
       if (this.preparing) throw appError('operationInProgress')
+      if(req.action==='files.reveal' && env.reveal){
+        const {path}=await client.request({...req,action:'files.revealPath'})
+        if(typeof path!=='string' || !isAbsolute(path))throw appError('invalidPath')
+        await env.reveal(path)
+        return {}
+      }
       return await client.request(req)
     } catch (error) {
       if ((!client || client.disconnected) && this.clients.get(env.id) === connecting) this.clients.delete(env.id)

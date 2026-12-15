@@ -8,7 +8,7 @@ import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import test, { type TestContext } from 'node:test'
-import { command, copyName, fileNameError, parseStatus, changedCount, tabKey, type Data, type Target, type WorkspaceTab } from '@mirai/contracts'
+import { ApplicationError, command, copyName, fileNameError, formatMessage, parseStatus, changedCount, tabKey, type Data, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { ancestors, clipboardPaths, fileKind, projectRows, searchFiles, selectRows, sortEntries, treeKey, typeahead, type Cache, type Row } from '../../ui/src/explorer/tree'
 import { badgeText, checkState, checkSummary, checksDot, checksRefresh, clampExplorerWidth, decorations, mentionText, menuItems, pasteSource, prStateLabel,
   readExplorerWidth, toggleCollapsed, readView, retarget, saveExplorerWidth, sortChecks, undoCreatedFile, UndoStack, writeView } from '../../ui/src/explorer/rules'
@@ -18,7 +18,7 @@ import { parseClipboardFiles } from '../../desktop/src/clipboardFiles'
 import { tabTitle } from '../../ui/src/tabs/WorkspaceTabs'
 import { chatsFor, dispatch } from '../src/commands'
 import { closeTerminals } from '../src/environment/terminal'
-import { platform, trashPaths } from '../src/environment/native'
+import { platform, revealFolder, trashPaths } from '../src/environment/native'
 import { closeWatchers, idleMs, sweepWatchers, watchFiles, watchLimit } from '../src/files/watch'
 import { Store } from '../src/storage/database'
 
@@ -466,6 +466,53 @@ test('files.reveal abre a pasta do item', async t => {
   await f.call('files.reveal', f.scope, { path: 'notas/a.md' })
   await f.call('files.reveal', f.scope, { path: 'notas' })
   assert.deepEqual(f.revealed.map(p => relative(f.root, p)), ['notas', 'notas'])
+})
+
+test('Revelar resolve arquivo e pasta com espaços para o desktop autenticado',async t=>{
+  const f=await fixture(t)
+  const folder=join(f.root,'Pasta de revisão')
+  mkdirSync(folder);writeFileSync(join(folder,'Resumo da atividade.md'),'# Resumo')
+  const resolveForDesktop=(path:string,desktop=true)=>dispatch(f.store,command('files.revealPath',f.scope,{path}),f.store,desktop)
+  assert.deepEqual(await resolveForDesktop('Pasta de revisão'),{path:folder})
+  assert.deepEqual(await resolveForDesktop('Pasta de revisão/Resumo da atividade.md'),{path:folder})
+  await assert.rejects(resolveForDesktop('../mirai.sqlite'),(err:unknown)=>err instanceof ApplicationError && err.issue.code==='pathOutsideTheSelectedArea')
+  await assert.rejects(resolveForDesktop('Pasta de revisão',false),(err:unknown)=>err instanceof ApplicationError && err.issue.code==='invalidAccess')
+  assert.deepEqual(f.revealed,[])
+})
+
+if(process.platform==='linux')test('Gio recebe a pasta como um argumento e herda a sessão gráfica do lançador',async t=>{
+  const f=await fixture(t)
+  const folder=join(f.root,'Pasta de revisão'),log=join(f.dir,'gio.txt')
+  mkdirSync(folder)
+  const graphical={PATH:f.dir,DISPLAY:':83',WAYLAND_DISPLAY:'wayland-ensaio',DBUS_SESSION_BUS_ADDRESS:'unix:path=/tmp/mirai-ensaio',
+    GTK_THEME:'Adwaita:dark',QT_STYLE_OVERRIDE:'Breeze',XDG_CURRENT_DESKTOP:'GNOME',MIRAI_TEST_GIO_LOG:log}
+  const previous=Object.fromEntries(Object.keys(graphical).map(name=>[name,process.env[name]]))
+  t.after(()=>{for(const [name,value] of Object.entries(previous)){if(value===undefined)delete process.env[name];else process.env[name]=value}})
+  Object.assign(process.env,graphical)
+  writeFileSync(join(f.dir,'gio'),'#!/bin/sh\nprintf "%s\\n" "$#" "$@" "$DISPLAY" "$WAYLAND_DISPLAY" "$DBUS_SESSION_BUS_ADDRESS" "$GTK_THEME" "$QT_STYLE_OVERRIDE" "$XDG_CURRENT_DESKTOP" > "$MIRAI_TEST_GIO_LOG"\n',{mode:0o700})
+  await revealFolder(folder)
+  assert.deepEqual(readFileSync(log,'utf8').trimEnd().split('\n'),['3','open','--',folder,graphical.DISPLAY,graphical.WAYLAND_DISPLAY,
+    graphical.DBUS_SESSION_BUS_ADDRESS,graphical.GTK_THEME,graphical.QT_STYLE_OVERRIDE,graphical.XDG_CURRENT_DESKTOP])
+})
+
+if(process.platform==='linux')test('Gio ausente ou com falha preserva o motivo traduzível',async t=>{
+  const f=await fixture(t)
+  const currentPath=process.env.PATH
+  t.after(()=>{if(currentPath===undefined)delete process.env.PATH;else process.env.PATH=currentPath})
+  process.env.PATH=f.dir
+  await assert.rejects(revealFolder(f.root),(err:unknown)=>{
+    assert.ok(err instanceof ApplicationError)
+    assert.deepEqual(err.issue,{code:'fileManagerUnavailableGio',args:[]})
+    assert.equal(formatMessage(err.issue,'en'),'File manager unavailable (gio)')
+    return true
+  })
+  writeFileSync(join(f.dir,'gio'),'#!/bin/sh\nprintf "%s\\n" "sessão gráfica indisponível" >&2\nexit 1\n',{mode:0o700})
+  await assert.rejects(revealFolder(f.root),(err:unknown)=>{
+    assert.ok(err instanceof ApplicationError)
+    assert.deepEqual(err.issue,{code:'couldNotOpenTheFileManager',args:['sessão gráfica indisponível']})
+    assert.equal(formatMessage(err.issue,'pt-BR'),'Não foi possível abrir o gerenciador de arquivos: sessão gráfica indisponível')
+    return true
+  })
 })
 
 test('pilha de desfazer guarda 50 operações e refaz', async () => {

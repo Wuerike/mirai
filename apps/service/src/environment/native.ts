@@ -67,6 +67,7 @@ export async function trashPaths(paths:string[]):Promise<{count:number;error?:st
 }
 
 // PLATFORM(linux): gio open. Windows: Explorer. macOS: open routes the directory to Finder.
+/** Starts the file manager with the calling process's desktop environment. */
 export async function revealFolder(path:string) {
   try {
     if (process.platform === 'win32') {

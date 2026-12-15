@@ -1,7 +1,7 @@
 import { fork, spawn } from 'node:child_process'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { once } from 'node:events'
 import electron from 'electron'
 import { build } from 'esbuild'
@@ -49,7 +49,7 @@ async function quitChild(child){
   }finally{controller.abort()}
 }
 
-export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,secondaryAgents,navigatorPlatform}={}) {
+export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,secondaryAgents,navigatorPlatform,linuxReveal,visible=false}={}) {
   const dir = await mkdtemp(join(tmpdir(), 'mirai-desktop-test-'))
   const children = []
   t.after(async () => {
@@ -61,9 +61,19 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
     if(failures.length)throw new AggregateError(failures,'Fixture teardown failed')
   })
   const stdio = ['ignore', 'inherit', 'inherit', 'ipc']
+  const graphicalHost={}
+  if(linuxReveal==='probe'){
+    const bin=join(dir,'desktop-bin')
+    await mkdir(bin)
+    await writeFile(join(bin,'gio'),'#!/bin/sh\nprintf "%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n" "$1" "$2" "$3" "$DISPLAY" "$DBUS_SESSION_BUS_ADDRESS" "$GTK_THEME" >> "$MIRAI_FIXTURE_GIO_LOG"\n',{mode:0o700})
+    graphicalHost.PATH=bin+delimiter+process.env.PATH
+    graphicalHost.MIRAI_FIXTURE_GIO_LOG=join(dir,'gio.log')
+  }
+  const oldSession=linuxReveal ? {DISPLAY:':9797',WAYLAND_DISPLAY:'old-session',
+    DBUS_SESSION_BUS_ADDRESS:'unix:path=/tmp/mirai-test-previous-session',GTK_THEME:'Adwaita'} : {}
   function startService(path,mode,environmentId) {
     const service=fork('dist/desktop-test-service.mjs',[path],{stdio,execArgv:[],
-      env:{...process.env,MIRAI_DESKTOP_TEST_AGENTS:mode,MIRAI_FIXTURE_ENVIRONMENT:environmentId}})
+      env:{...process.env,...oldSession,MIRAI_DESKTOP_TEST_AGENTS:mode,MIRAI_FIXTURE_ENVIRONMENT:environmentId}})
     children.push(service)
     return ready(service)
   }
@@ -78,7 +88,8 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
   let next = 0
   const pending = new Map()
   async function launch() {
-    host = spawn(electron, ['dist/desktop-test-host.cjs', dir], {stdio,env:{...process.env,MIRAI_FIXTURE_UPDATES:updates?'1':'',
+    host = spawn(electron, ['dist/desktop-test-host.cjs', dir], {stdio,env:{...process.env,...graphicalHost,MIRAI_FIXTURE_UPDATES:updates?'1':'',
+      MIRAI_FIXTURE_LINUX_REVEAL:linuxReveal??'',MIRAI_FIXTURE_VISIBLE:visible?'1':'',
       MIRAI_FIXTURE_LOCALE:locale??'',MIRAI_FIXTURE_SECONDARY:secondary?.dir??'',MIRAI_FIXTURE_PLATFORM:navigatorPlatform??''}})
     children.push(host)
     await ready(host)
@@ -111,7 +122,8 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
     paintKey:options=>rpc('paintKey',options),versions:()=>rpc('versions'),
     scope, dir, secondary, restart, chord:key=>rpc('chord',key), menu:()=>rpc('menu'), menuShortcuts:()=>rpc('menuShortcuts'), menuKey:key=>rpc('menuKey',key), evaluate: source => rpc('eval', source), eval: (fn, ...args) => rpc('eval', `(${fn.toString()})(...${JSON.stringify(args)})`),
     wheel: (x,y,deltaX,deltaY) => rpc('pointer',{type:'mouseWheel',x,y,deltaX,deltaY}),
-    clickAt: (x,y,count=1) => rpc('clickAt',{x,y,count}), selectAll: () => rpc('selectAll'),
+    clickAt: (x,y,count=1,button='left') => rpc('clickAt',{x,y,count,button}), selectAll: () => rpc('selectAll'),
+    moveAt: (x,y) => rpc('pointer',{type:'mouseMoved',x,y}),
     async drag(from,to) {
       const press={button:'left',buttons:1,clickCount:1}
       await rpc('pointer',{type:'mousePressed',...press,...from})

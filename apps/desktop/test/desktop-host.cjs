@@ -9,6 +9,7 @@ const { appError } = require('@mirai/contracts')
 const { desktopLocale,menuBindings } = require('../src/menu.ts')
 const { Gateway, windowOptions } = require('../src/gateway.ts')
 const { LineClient, discover } = require('../../service/src/client.ts')
+const { revealFolder } = require('../../service/src/environment/native.ts')
 
 async function start() {
   const dir = process.argv.at(-1)
@@ -19,8 +20,10 @@ async function start() {
   const preload=navigatorPlatform ? 'dist/desktop-test-preload.cjs' : 'dist/desktop/preload.cjs'
   const options = windowOptions(resolve(preload),language.value)
   if(navigatorPlatform)options.webPreferences.additionalArguments.push(`--mirai-fixture-platform=${navigatorPlatform}`)
-  const window = new BrowserWindow({ ...options, show: false,
-    webPreferences: { ...options.webPreferences, backgroundThrottling: false, offscreen: true } })
+  const visible=process.env.MIRAI_FIXTURE_VISIBLE==='1'
+  const window = new BrowserWindow({ ...options, show: visible, ...(visible && {x:0,y:0,frame:false}),
+    webPreferences: { ...options.webPreferences, backgroundThrottling: false, offscreen: !visible } })
+  if(visible)window.setMenuBarVisibility(false)
   window.webContents.setFrameRate(60)
   const environment=(id,path)=>({id,connect:async()=>{
     if (existsSync(join(path,'restart-declined'))) throw appError('reopenMiraiToRestartTheServiceAndApply')
@@ -28,6 +31,7 @@ async function start() {
     return new LineClient(socket, socket)
   }})
   const environments=[environment('test',dir)]
+  if(process.env.MIRAI_FIXTURE_LINUX_REVEAL)environments[0].reveal=revealFolder
   if(process.env.MIRAI_FIXTURE_SECONDARY)environments.push(environment('secondary',process.env.MIRAI_FIXTURE_SECONDARY))
   const api = new Gateway(environments)
   const streams = new Map()
@@ -98,7 +102,11 @@ async function start() {
       }
       if(action==='menu')result=Menu.getApplicationMenu().items.map(item=>({label:item.label,items:item.submenu.items.map(i=>i.label)}))
       if (action === 'eval') result = await window.webContents.executeJavaScript(value, true)
-      if (action === 'resize') window.setContentSize(...value)
+      if (action === 'resize') {
+        if(process.env.MIRAI_PACK_CAPTURES)window.setMinimumSize(Math.min(value[0],options.minWidth),Math.min(value[1],options.minHeight))
+        window.setContentSize(...value)
+        if(visible)window.setPosition(0,0)
+      }
       if (action === 'folders') pickedFolders=value
       if (action === 'sends') sends = value
       if (action === 'fileRequests') {
@@ -132,7 +140,7 @@ async function start() {
       }
       if (action === 'clickAt') {
         for (let clickCount=1; clickCount<=value.count; clickCount++) {
-          const point={x:value.x,y:value.y,button:'left',clickCount}
+          const point={x:value.x,y:value.y,button:value.button,clickCount}
           await debug('Input.dispatchMouseEvent',{...point,type:'mousePressed'})
           await debug('Input.dispatchMouseEvent',{...point,type:'mouseReleased'})
         }

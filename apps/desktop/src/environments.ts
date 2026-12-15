@@ -4,6 +4,7 @@ import { command, SERVICE_API_REVISION } from '@mirai/contracts'
 import { connectService,LineClient } from '../../service/src/client'
 import { retireService } from '../../service/src/upgrade'
 import { buildOf } from '../../service/src/build'
+import { revealFolder } from '../../service/src/environment/native'
 import type { Environment } from './gateway'
 
 interface DesktopPaths {
@@ -48,7 +49,8 @@ export function desktopEnvironments(paths:DesktopPaths):Environment[] {
   const {program,runtime,userData}=paths
   const id='local'
   const options={environmentId:id,dataDir:join(userData,'service'),program,runtime,desktop:true}
-  const native:ServiceEnvironment={id,connect:async approvedPid=>{
+  // The detached service can outlive a Linux graphical session. Launch from the desktop that received the gesture.
+  const native:ServiceEnvironment={id,...(process.platform==='linux' && {reveal:revealFolder}),connect:async approvedPid=>{
     if (approvedPid!==undefined) await retireService(options,approvedPid,buildOf(program))
     const socket=await connectService(options)
     return new LineClient(socket,socket)

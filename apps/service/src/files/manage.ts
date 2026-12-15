@@ -27,9 +27,19 @@ function paths(value: unknown) {
   return value as string[]
 }
 
+export async function revealDirectory(store:Store,target:Target,path:unknown) {
+  const area=await areaOf(store,target)
+  const {full}=await resolveInside(area,String(path ?? ''))
+  return (await lstat(full)).isDirectory() ? full : dirname(full)
+}
+
 /** The explorer's file management: create a folder, rename, move, duplicate, copy, move to the trash and reveal. */
 export async function manageFiles(store: Store, {action, target, payload}: Command) {
-  if (action !== 'files.reveal') assertWritable(store, target)
+  if (action === 'files.reveal') {
+    await platform.reveal(await revealDirectory(store,target,payload.path))
+    return {}
+  }
+  assertWritable(store, target)
   const area = await areaOf(store, target)
   const nameError = (name: string, folder: string) => fileNameIssue(name, !area.project && folder === '')
 
@@ -156,11 +166,5 @@ export async function manageFiles(store: Store, {action, target, payload}: Comma
     return moved.error ? {trashed, failed: items[moved.count], error: moved.error,issue:moved.issue} : {trashed}
   }
 
-  if (action === 'files.reveal') {
-    const path = String(payload.path ?? '')
-    const {full} = await resolveInside(area, path)
-    await platform.reveal((await lstat(full)).isDirectory() ? full : dirname(full))
-    return {}
-  }
   throw appError('unknownFileAction')
 }
