@@ -1,3 +1,4 @@
+import './local-agent-registry'
 import './copilot-acp'
 import './claude-history'
 import './claude-cli'

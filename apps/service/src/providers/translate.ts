@@ -1,4 +1,4 @@
-import type { SDKMessage, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { ClaudeFrame,ClaudeResult } from './claudeProtocol'
 import { isRecord } from '@mirai/contracts'
 import type { ClaudeHistoryMessage } from './claudeHistory'
 import { planRelease, type Release } from './streaming'
@@ -25,10 +25,10 @@ export type TimelineEvent =
 export const outputHead = 4000
 
 // T3 terminalStatusFromResult.
-function terminalStatus(m: SDKResultMessage): TurnStatus {
+function terminalStatus(m: ClaudeResult): TurnStatus {
   if (m.terminal_reason === 'aborted_tools' || m.terminal_reason === 'aborted_streaming') return 'interrupted'
   if (m.subtype === 'success') return m.is_error ? 'failed' : 'completed'
-  const errors = m.errors.join('\n').toLowerCase()
+  const errors = (m.errors??[]).join('\n').toLowerCase()
   return errors.includes('interrupt') || errors.includes('cancel') ? 'interrupted' : 'failed'
 }
 
@@ -71,7 +71,7 @@ export function createTranslator(_cwd: string) {
     return [show(o, text || o.full)]
   }
 
-  function stream(event: Extract<SDKMessage, { type: 'stream_event' }>['event'], parent: string | null): TimelineEvent[] {
+  function stream(event: Extract<ClaudeFrame, { type: 'stream_event' }>['event'], parent: string | null | undefined): TimelineEvent[] {
     const key = parent ?? '', now = Date.now()
     if (event.type === 'message_start') {
       streaming.set(key, event.message.id)
@@ -111,7 +111,7 @@ export function createTranslator(_cwd: string) {
     return []
   }
 
-  function assistant(m: Extract<SDKMessage, { type: 'assistant' }>): TimelineEvent[] {
+  function assistant(m: Extract<ClaudeFrame, { type: 'assistant' }>): TimelineEvent[] {
     const parent = m.parent_tool_use_id, now = Date.now(), out: TimelineEvent[] = []
     if (!parent) lastAssistant = m.uuid
     // Each snapshot carries the blocks of one message in order, so the count gives the stream index.
@@ -132,7 +132,7 @@ export function createTranslator(_cwd: string) {
     return out
   }
 
-  function user(m: Extract<SDKMessage, { type: 'user' }>): TimelineEvent[] {
+  function user(m: Extract<ClaudeFrame, { type: 'user' }>): TimelineEvent[] {
     const content = m.message.content
     const results = Array.isArray(content) ? content.flatMap(b => b.type === 'tool_result' ? [b] : []) : []
     if (!results.length) {
@@ -176,35 +176,35 @@ export function createTranslator(_cwd: string) {
   }
 
   /** Subagents only: background shells, monitors, workflows and housekeeping tasks are left out. */
-  function task(m: Extract<SDKMessage, { type: 'system' }>): TimelineEvent[] {
+  function task(m: Extract<ClaudeFrame, { type: 'system' }>): TimelineEvent[] {
     const now = Date.now()
     const put = (t: ChatTask): TimelineEvent[] => { tasks.set(t.taskId, t); return [{ kind: 'task', task: t }] }
     if (m.subtype === 'task_started') {
-      if (m.ambient || m.skip_transcript || (m.task_type && m.task_type !== 'local_agent')) return []
-      return put({ taskId: m.task_id, ...(m.tool_use_id ? { toolUseId: m.tool_use_id } : {}), description: m.description,
+      if (!m.task_id || m.ambient || m.skip_transcript || (m.task_type && m.task_type !== 'local_agent')) return []
+      return put({ taskId: m.task_id, ...(m.tool_use_id ? { toolUseId: m.tool_use_id } : {}), description: m.description??'',
         ...(m.subagent_type ? { subagentType: m.subagent_type } : {}), background: m.is_backgrounded === true, state: 'running', startedAt: now, at: now })
     }
     const known = 'task_id' in m && typeof m.task_id === 'string' ? tasks.get(m.task_id) : undefined
     if (!known) return []
     if (m.subtype === 'task_progress') return put({ ...known, at: now })
-    if (m.subtype === 'task_updated') {
+    if (m.subtype === 'task_updated' && m.patch) {
       const { status, description, end_time, is_backgrounded } = m.patch
       const state = status === 'completed' || status === 'failed' || status === 'running' ? status : status === 'killed' ? 'stopped' : known.state
       return put({ ...known, state, ...(description ? { description } : {}), ...(is_backgrounded !== undefined ? { background: is_backgrounded } : {}),
         ...(end_time ? { endedAt: end_time } : {}), at: now })
     }
-    if (m.subtype === 'task_notification')
+    if (m.subtype === 'task_notification' && m.status)
       return put({ ...known, state: m.status, endedAt: known.endedAt ?? now, ...(m.summary ? { summary: m.summary } : {}), at: now })
     return []
   }
 
-  function result(m: SDKResultMessage): TimelineEvent[] {
+  function result(m: ClaudeResult): TimelineEvent[] {
     const status = terminalStatus(m)
     const out = status === 'completed' ? end('unfinished') : end('interrupted')
-    const window = model ? m.modelUsage[model]?.contextWindow : undefined
-    const text = status !== 'failed' ? undefined : m.subtype === 'success' ? m.result : m.errors.join('\n') || m.subtype
+    const window = model ? m.modelUsage?.[model]?.contextWindow : undefined
+    const text = status !== 'failed' ? undefined : m.subtype === 'success' ? m.result : m.errors?.join('\n') || m.subtype
     out.push({ kind: 'completed', status, at: Date.now(), durationMs: m.duration_ms,
-      usage: { inputTokens: m.usage.input_tokens + m.usage.cache_read_input_tokens + m.usage.cache_creation_input_tokens,
+      usage: { inputTokens: m.usage.input_tokens + (m.usage.cache_read_input_tokens??0) + (m.usage.cache_creation_input_tokens??0),
         outputTokens: m.usage.output_tokens, ...(context !== undefined ? { contextTokens: context } : {}) },
       ...(window ? { contextWindow: window } : {}), ...(resetsAt && status === 'failed' ? { resetsAt } : {}),
       ...(lastAssistant ? { lastAssistantUuid: lastAssistant } : {}), ...(text ? { text } : {}) })
@@ -213,7 +213,7 @@ export function createTranslator(_cwd: string) {
   }
 
   return {
-    message(m: SDKMessage): TimelineEvent[] {
+    message(m: ClaudeFrame): TimelineEvent[] {
       if ('uuid' in m && m.uuid) {
         if (seen.has(m.uuid)) return []
         seen.add(m.uuid)
@@ -245,7 +245,7 @@ export function historyEvents(messages: ClaudeHistoryMessage[], cwd: string): Ti
   }
   for (const m of messages) {
     if (m.type === 'assistant' && !m.parent_tool_use_id) last = m.uuid
-    const events = translator.message({ ...m, message: m.message } as unknown as SDKMessage)
+    const events = translator.message({ ...m, message: m.message } as unknown as ClaudeFrame)
     if (events.some(e => e.kind === 'prompt')) { close(); turn = true }
     out.push(...events)
   }

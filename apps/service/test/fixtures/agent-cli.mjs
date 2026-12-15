@@ -1,12 +1,44 @@
 import {createInterface} from 'node:readline'
 import {randomUUID} from 'node:crypto'
-import {appendFileSync} from 'node:fs'
+import {appendFileSync,existsSync,readFileSync,writeFileSync} from 'node:fs'
+import {join} from 'node:path'
 import {spawn} from 'node:child_process'
 import assert from 'node:assert/strict'
 import {answer,communication} from './agent-script.mjs'
 const [name,agentVersion='1.19.6',behavior,trace,allowed]=process.argv.slice(2),pending=new Map(),requests=new Map()
 let thread=randomUUID(), turnId, dynamicTools, config
 let server,seq=100,activePrompt
+const installed=behavior==='installed'
+const tracePath=process.env.MIRAI_TEST_AGENT_TRACE
+const statePath=installed?join(process.env.MIRAI_TEST_AGENT_STATE,name+'.json'):undefined
+const previous=[]
+function log(data){if(installed)appendFileSync(tracePath,JSON.stringify({provider:name,cwd:process.cwd(),...data})+'\n')}
+function openNative(id){
+  if(!installed)return
+  if(id){
+    const saved=JSON.parse(readFileSync(statePath,'utf8'))
+    assert.equal(saved.thread,id)
+    previous.push(...saved.previous)
+    if(name==='codex')dynamicTools=saved.dynamicTools
+  }
+  log({kind:'open',resume:Boolean(id)})
+}
+function remember(text){
+  if(!installed)return
+  previous.push(text)
+  writeFileSync(statePath,JSON.stringify({thread,previous,dynamicTools}))
+  log({kind:'prompt',text})
+}
+if(installed){
+  const flags=process.argv.slice(5)
+  if(name==='codex')assert.ok(flags.includes('app-server'))
+  if(name==='opencode')assert.ok(flags.includes('acp'))
+  if(name==='copilot'){
+    assert.ok(flags.includes('--acp'))
+    assert.ok(flags.includes('--stdio'))
+    assert.ok(flags.find(flag=>flag.startsWith('--available-tools=')).split('=')[1].split(',').every(tool=>tool.startsWith('mirai-mirai_')))
+  }
+}
 const send=packet=>process.stdout.write(JSON.stringify(packet)+'\n')
 const reply=(id,result)=>send({id,result}),notify=(method,params)=>send({method,params})
 async function file(args){
@@ -65,12 +97,14 @@ async function handle({method,params,id,result,error}){
   if(method==='account/read')reply(id,{account:{type:'chatgpt'}})
   if(method==='thread/start'||method==='thread/resume'){
     config=params.config;dynamicTools=params.dynamicTools;server=config?.mcp_servers?.mirai
-    thread=params.threadId??thread;reply(id,{thread:{id:thread}})
+    thread=params.threadId??thread;openNative(params.threadId);reply(id,{thread:{id:thread}})
   }
   if(method==='session/new'||method==='session/load'){
     if(behavior==='auth'){send({id,error:{code:-32000,message:'Authentication required'}});return}
     assert.equal(params.cwd,process.cwd())
-    server=params.mcpServers[0];thread=params.sessionId??thread
+    server=params.mcpServers[0];thread=params.sessionId??thread;openNative(params.sessionId)
+    if(installed&&method==='session/load')for(const text of previous)
+      notify('session/update',{sessionId:thread,update:{sessionUpdate:'user_message_chunk',content:{type:'text',text}}})
     const options=behavior==='config'?{configOptions:[{id:'model',category:'model',type:'select',currentValue:'default',
       options:[{value:'fixture/model',name:'Fixture Model',description:'Modelo de teste'}]}]}:{}
     if((behavior==='config'||behavior==='resume')&&method==='session/load')
@@ -85,18 +119,26 @@ async function handle({method,params,id,result,error}){
     assert.equal(params.value,'fixture/model')
     reply(id,{})
   }
-  if(method==='thread/read')reply(id,{thread:{id:thread,turns:[]}})
+  if(method==='thread/read')reply(id,{thread:{id:thread,turns:previous.map(text=>({
+    id:randomUUID(),status:'completed',items:[{type:'userMessage',content:[{type:'text',text}]}],
+  }))}})
   if(method==='turn/start'){
     turnId=randomUUID()
     notify('turn/started',{threadId:thread,turn:{id:turnId}})
     reply(id,{turn:{id:turnId}})
-    const text=await communication(params.input[0].text,scopedTool,rejectNative,requestNative)??await answer(params.input[0].text,file)
+    const prompt=params.input[0].text
+    remember(prompt)
+    const text=await communication(prompt,scopedTool,rejectNative,requestNative)??await answer(prompt,file)
     notify('item/completed',{threadId:thread,turnId,item:{id:randomUUID(),type:'agentMessage',text}})
     notify('turn/completed',{threadId:thread,turn:{id:turnId,status:'completed'}})
   }
   if(method==='session/prompt'){
     assert.equal(params.sessionId,thread)
     const prompt=params.prompt.at(-1).text
+    remember(prompt)
+    if(installed&&prompt==='PACK FIFO primeiro'){
+      while(!existsSync(join(process.env.MIRAI_TEST_AGENT_STATE,'release')))await new Promise(resolve=>setTimeout(resolve,20))
+    }
     if(prompt==='aguarde'){activePrompt=id;return}
     let text
     if(behavior==='service'){

@@ -41,6 +41,7 @@ export type ProviderId = 'claude' | 'codex' | 'opencode' | 'copilot'
 
 export interface ChatProvider {
   readonly running:boolean
+  readonly supportsSteering?:boolean
   open(thread?:string,tools?:Data[],instructions?:string,options?:OpenOptions):Promise<string>
   send(thread:string,content:Content,options?:{priority?:'now';composed?:boolean}):Promise<string>
   sendReviewed?(thread:string,text:string):Promise<string>

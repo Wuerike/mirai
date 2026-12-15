@@ -12,7 +12,7 @@
     "packages/*"
   ],
   "scripts": {
-    "test:activity-sessions": "esbuild apps/service/test/activity-sessions.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/activity-tests.mjs && node --test dist/activity-tests.mjs",
+    "test:activity-sessions": "esbuild apps/service/test/activity-sessions.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/activity-tests.mjs && node --import ./apps/service/test/fixtures/no-agent-sdks.mjs --test dist/activity-tests.mjs",
     "test:right-sidebar": "esbuild apps/service/test/right-sidebar.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/right-sidebar-tests.mjs && node --test dist/right-sidebar-tests.mjs",
     "test:file-editor": "esbuild apps/service/test/file-editor.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/file-editor-tests.mjs && node --test dist/file-editor-tests.mjs",
     "build:node": "node scripts/build-node.mjs",
@@ -25,7 +25,7 @@
     "installer": "npm run package:local && node apps/desktop/packaging/installer.mjs",
     "test:installed": "esbuild apps/desktop/packaging/smoke.ts --bundle --platform=node --format=esm --outfile=dist/installed-smoke.mjs && node dist/installed-smoke.mjs",
     "test:desktop": "npm run build && node --test apps/desktop/test/experience.mjs",
-    "test:agents": "esbuild apps/service/test/agents.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/agent-tests.mjs && node --test dist/agent-tests.mjs",
+    "test:agents": "esbuild apps/service/test/agents.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/agent-tests.mjs && node --import ./apps/service/test/fixtures/no-agent-sdks.mjs --test dist/agent-tests.mjs",
     "test:agents:live": "npm run build:node && esbuild apps/service/test/live-agents.mjs --bundle --platform=node --format=esm --packages=external --outfile=dist/live-agents.mjs && node dist/live-agents.mjs"
   },
   "devDependencies": {

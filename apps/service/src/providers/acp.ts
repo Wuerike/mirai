@@ -10,6 +10,7 @@ type AcpProcess=ReturnType<AgentLaunch>&{fromWindows?:boolean}
 export type AcpLaunch=(cwd:string,tools:Data[],options:OpenOptions)=>AcpProcess|Promise<AcpProcess>
 
 export class AcpConversation implements ChatProvider {
+  readonly supportsSteering=false
   private rpc?:LineRpc
   private mcp?:Awaited<ReturnType<typeof sessionMcp>>
   private thread=''

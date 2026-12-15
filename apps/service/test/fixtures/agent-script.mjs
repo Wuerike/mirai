@@ -18,6 +18,14 @@ export async function answer(prompt,call) {
 }
 
 export async function communication(prompt, call, rejectNative, requestNative) {
+  if(prompt==='PACK REGISTRY primeiro'){
+    await call('mirai_file',{operation:'write',path:'retomada.txt',content:'primeiro'})
+    return 'Gravação autorizada'
+  }
+  if(prompt==='PACK REGISTRY segundo'){
+    await assert.rejects(call('mirai_file',{operation:'write',path:'retomada.txt',content:'segundo'}),/modo desta sessão/i)
+    return 'Gravação recusada'
+  }
   if (prompt === 'PACK autorização durante turno') {
     assert.equal(await requestNative(), false)
     await assert.rejects(call('mirai_file', { operation: 'write', path: 'acesso.txt', content: 'indevido' }), /modo desta sessão/i)

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
+import {appendFileSync,existsSync,mkdirSync} from 'node:fs'
+import {join} from 'node:path'
 import {createInterface} from 'node:readline'
 import {answer,communication} from './agent-script.mjs'
 
@@ -11,6 +13,14 @@ assert.equal(value('--input-format'),'stream-json')
 assert.equal(value('--output-format'),'stream-json')
 assert.equal(value('--permission-mode'),'default')
 const sessionId=value('--resume')??value('--session-id')
+const installed=behavior==='installed'
+const cwd=process.cwd()
+const transcript=installed?join(process.env.CLAUDE_CONFIG_DIR,'projects',cwd.replace(/[^A-Za-z0-9]/g,'-'),sessionId+'.jsonl'):undefined
+function remember(row){
+  if(!transcript)return
+  const {type,uuid,message}=row
+  appendFileSync(transcript,JSON.stringify({type,uuid,message,cwd,sessionId,timestamp:new Date().toISOString(),isSidechain:false})+'\n')
+}
 const pending=new Map()
 let sequence=0
 let interrupted=false
@@ -52,6 +62,7 @@ function complete(){
 }
 async function agent(frame){
   send({...frame,isReplay:true})
+  remember(frame)
   const prompt=Array.isArray(frame.message.content)?frame.message.content.at(-1).text:frame.message.content
   const scoped=async(tool,args)=>mcp(async call=>{
     const id=randomUUID(),mcpName='mcp__mirai__'+tool
@@ -89,6 +100,12 @@ async function handle(frame){
   if(frame.type==='control_request'){
     const {subtype,mode,hooks}=frame.request
     if(subtype==='initialize'){
+      if(installed){
+        const resume=Boolean(value('--resume'))
+        if(resume)assert.ok(existsSync(transcript))
+        else mkdirSync(join(process.env.CLAUDE_CONFIG_DIR,'projects',cwd.replace(/[^A-Za-z0-9]/g,'-')),{recursive:true})
+        appendFileSync(process.env.MIRAI_TEST_AGENT_TRACE,JSON.stringify({provider:'claude',kind:'open',cwd,resume})+'\n')
+      }
       if(behavior==='summary'){
         assert.deepEqual(frame.request.systemPrompt,['Resumo isolado'])
         assert.equal(value('--tools'),'')
@@ -124,7 +141,7 @@ async function handle(frame){
   }
   assert.equal(frame.type,'user')
   assert.equal(frame.session_id,sessionId)
-  if(behavior==='agent')return agent(frame)
+  if(behavior==='agent'||installed)return agent(frame)
   if(behavior==='resume'||behavior==='summary'){
     if(behavior==='resume')assert.deepEqual(frame.message.content,[{type:'text',text:'Nova permissão'},
       {type:'image',source:{type:'base64',media_type:'image/png',data:'eA=='}},{type:'text',text:'/compact'}])

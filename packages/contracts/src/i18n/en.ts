@@ -100,6 +100,7 @@ export const enErrors = {
   agentAcpInvalidConversation: "Invalid {0} conversation",
   agentAcpSessionUnavailable: "{0} session is unavailable or busy",
   agentAcpImagesUnavailable: "{0} does not support image attachments",
+  immediateSendUnavailableWhileRunning: "{0} is running. The message remains in the queue.",
   agentAcpOperationUnavailable: "This operation is unavailable in {0}",
   agentAcpFileRewindUnavailable: "{0} cannot restore files in this session",
   incompatibleOpencodeAcpVersion: "Incompatible OpenCode ACP version",

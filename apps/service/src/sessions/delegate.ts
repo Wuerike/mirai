@@ -1,6 +1,6 @@
 import { ApplicationError, appError, eventErrorFields, isRecord, isTarget, resolveLocale, type Locale } from "@mirai/contracts"
 import {initHandoffs,cancelHandoff,confirmHandoff,reconcileHandoff,previewHandoff,type ContextMessage} from './handoff'
-import {isProviderName} from '@mirai/contracts'
+import {isProviderName,providerNames} from '@mirai/contracts'
 import { randomUUID } from 'node:crypto'
 import { accessModes, command, sessionAccessMode, sessionKey, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
 import { initAccess, sessionFile, decideAccess, effectiveAccessMode, reconcileAssignmentAccess, requiresMediatedTools } from '../delegations/writeAccess'
@@ -752,9 +752,10 @@ export class Chats {
       const app = await this.connect(session)
       let item: Queued | undefined, steer = false, sequence = 0
       const result = this.store.once(request, () => {
+        steer = app.running
+        if(steer&&app.supportsSteering===false)throw appError('immediateSendUnavailableWhileRunning',providerNames[session.provider??'claude'])
         item = next(this.store, request, String(request.payload.id))
         if (!item) throw appError('thisMessageIsNoLongerQueued')
-        steer = app.running
         sequence = this.recordQueued(session, item, steer).sequence
         return { sent: true }
       })

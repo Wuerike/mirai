@@ -102,6 +102,7 @@ export const ptBRErrors = {
   agentAcpInvalidConversation: "Conversa {0} inválida",
   agentAcpSessionUnavailable: "Sessão {0} indisponível ou ocupada",
   agentAcpImagesUnavailable: "{0} não aceita anexos de imagem",
+  immediateSendUnavailableWhileRunning: "{0} está em execução. A mensagem continua na fila.",
   agentAcpOperationUnavailable: "Operação indisponível no {0}",
   agentAcpFileRewindUnavailable: "{0} não oferece restauração de arquivos nesta sessão",
   incompatibleOpencodeAcpVersion: "Versão ACP do OpenCode incompatível",

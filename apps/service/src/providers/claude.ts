@@ -1,6 +1,6 @@
 import { appError, eventErrorFields } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
-import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { ClaudeFrame } from './claudeProtocol'
 import { isRecord, type AccessMode, type Data } from '@mirai/contracts'
 import { forkClaudeHistory, getClaudeSession, claudeSessionId } from './claudeHistory'
 import { openClaudeTransport, type ClaudeProgramSource } from './claudeTransport'
@@ -25,7 +25,7 @@ interface Turn {id:string; at:number; ids:Set<string>; steers:Set<string>; agent
  * Whether a frame answers one of the turn's messages: its replayed echo, or a frame Claude Code stamps with the messages it consumed
  * (CLI 2.1.345: `system/init` first, also before a local command's output, which comes ahead of the echo).
  */
-function stamped(turn:Turn,event:SDKMessage) {
+function stamped(turn:Turn,event:ClaudeFrame) {
   if(event.type==='user' && event.uuid && turn.ids.has(event.uuid)) return true
   const {user_message_uuid:one,user_message_uuids:all}=event as {user_message_uuid?:string;user_message_uuids?:string[]}
   return (all ?? (one ? [one] : [])).some(id=>turn.ids.has(id))
@@ -96,7 +96,7 @@ export class Claude implements ChatProvider {
     this.process=await openClaudeTransport(this.cwd,{
       ...history?{resume:this.thread}:{sessionId:this.thread},model,instructions,summary:toolFree,tools:definitions,
     },{
-      event:frame=>this.receive(frame as unknown as SDKMessage),
+      event:frame=>this.receive(frame as unknown as ClaudeFrame),
       control:(request,signal)=>this.control(request,signal),
       tool:(tool,args,meta)=>new Promise(resolve=>{
         const callId=typeof meta['claudecode/toolUseId']==='string'?meta['claudecode/toolUseId']:randomUUID()
@@ -163,7 +163,7 @@ export class Claude implements ChatProvider {
     this.emit({kind:'disconnected',threadId:this.thread,...eventErrorFields(error)})
   }
 
-  private receive(event:SDKMessage) {
+  private receive(event:ClaudeFrame) {
     if(this.closed)return
     if(event.session_id!==this.thread){
       if(event.type==='system'&&event.subtype==='init')this.disconnected(appError('invalidClaudeConversation'))
