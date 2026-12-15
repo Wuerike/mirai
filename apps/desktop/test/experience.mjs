@@ -580,6 +580,94 @@ test('PACK Compositor vazio mantém a sessão e o rascunho no ambiente de origem
   assert.deepEqual((await packCommand(page,'tabs.read',source.scope)).tabs[0].target,target)
 })
 
+async function usageRequests(page){
+  const text=await readFile(join(page.dir,'usage-requests.jsonl'),'utf8').catch(error=>{
+    if(error.code==='ENOENT')return ''
+    throw error
+  })
+  return text.trim().split('\n').filter(Boolean).map(line=>JSON.parse(line))
+}
+
+async function expectUsageAgents(page,providers){
+  await waitFor(page,providers=>document.querySelector('.subscription-detail')&&
+    JSON.stringify([...document.querySelectorAll('.subscription-detail [data-provider]')].map(row=>row.dataset.provider).sort())===JSON.stringify(providers),
+  providers.slice().sort())
+}
+
+async function showComposer(page){
+  await clickAgentControl(page,'.activity-rail button[aria-label="Atividades"]')
+  await waitFor(page,()=>document.querySelector('#chat-message'))
+}
+
+test('PACK-057 Três seletores refletem somente os detectados',async t=>{
+  const page=await usagePage(t,'usage-inventory')
+  await continueWithoutAgent(page)
+  await openAgentSettings(page)
+  await writeFile(join(page.dir,'agent-present-claude'),'externo')
+  await writeFile(join(page.dir,'agent-status-opencode'),'login')
+  await writeFile(join(page.dir,'agent-status-copilot'),'failed')
+  await writeFile(join(page.dir,'agent-status-codex'),'incompatible')
+  await rescanAgents(page,manageAgents,'Claude Code disponível','Concluir')
+  const options=[['claude','Claude Code'],['opencode','OpenCode · Autenticação pendente']]
+  assert.deepEqual(await agentOptions(page,defaultAgent),options)
+  await showComposer(page)
+  await waitComposerAgents(page,['claude','opencode'])
+  assert.deepEqual(await agentOptions(page,composerAgent),options)
+  await openUsage(page)
+  await expectUsageAgents(page,['claude','opencode'])
+  assert.match(await page.eval(()=>document.querySelector('.subscription-detail [data-provider=opencode]').textContent),/Autenticação pendente/)
+  const requests=(await usageRequests(page)).filter(entry=>entry.state==='requested')
+  assert.ok(requests.length>0)
+  assert.ok(requests.every(entry=>entry.provider==='claude'&&entry.environmentId==='test'))
+})
+
+test('PACK-062 Adicionar e remover atualiza os três menus',async t=>{
+  const page=await usagePage(t,'usage-inventory')
+  await continueWithoutAgent(page)
+  await openAgentSettings(page)
+  const blocked=join(page.dir,'usage-block-codex')
+  await writeFile(blocked,'pause')
+  try{
+    await clickAgentControl(page,manageAgents)
+    await clickAgentButton(page,'Instalar Codex')
+    await clickAgentButton(page,'Confirmar instalação')
+    await waitAgentText(page,'Codex disponível')
+    await clickAgentButton(page,'Concluir')
+    assert.deepEqual(await agentOptions(page,defaultAgent),[['codex','Codex']])
+    await showComposer(page)
+    await waitComposerAgents(page,['codex'])
+    await openUsage(page)
+    await t.waitFor(async()=>assert.ok((await usageRequests(page)).some(entry=>entry.provider==='codex'&&entry.state==='requested')))
+    await expectUsageAgents(page,[])
+    await page.key('Escape')
+    await waitFor(page,()=>!document.querySelector('.subscription-detail'))
+    await openAgentSettings(page)
+    await removeFile(join(page.dir,'agent-present-codex'))
+    await writeFile(join(page.dir,'agent-present-copilot'),'externo')
+    await rescanAgents(page,manageAgents,'GitHub Copilot disponível','Concluir')
+    assert.deepEqual(await agentOptions(page,defaultAgent),[['copilot','GitHub Copilot']])
+    await showComposer(page)
+    await waitComposerAgents(page,['copilot'])
+    await openUsage(page)
+    await expectUsageAgents(page,['copilot'])
+    await page.eval(()=>{
+      const footer=document.querySelector('.subscription-footer')
+      const watch=new MutationObserver(()=>{
+        if(footer.querySelector('[data-provider=codex]'))footer.dataset.staleAgent='codex'
+      })
+      watch.observe(footer,{childList:true,subtree:true})
+    })
+    await removeFile(blocked)
+    await t.waitFor(async()=>assert.ok((await usageRequests(page)).some(entry=>entry.provider==='codex'&&entry.state==='returned')))
+    await clickAgentControl(page,'.subscription-detail [aria-label="Atualizar assinaturas"]')
+    await waitFor(page,()=>document.querySelector('footer')?.getAttribute('aria-busy')==='false')
+    await expectUsageAgents(page,['copilot'])
+    assert.equal(await page.eval(()=>document.querySelector('.subscription-footer').dataset.staleAgent),undefined)
+    assert.deepEqual([...new Set((await usageRequests(page)).map(entry=>entry.provider))].sort(),['codex','copilot'])
+    assert.deepEqual(await agentAttempts(page),[{id:'codex',environment:'test'}])
+  }finally{await removeFile(blocked,{force:true})}
+})
+
 test('PACK-070 Progresso impede uma segunda instalação',async t=>{
   const page=await desktop(t,'setup')
   const pause=join(page.dir,'agent-install-pause')

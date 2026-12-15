@@ -15,7 +15,7 @@ function duration(minutes:unknown,fallback:string){
   if(n%1440===0)return n/1440+'d'
   return n%60===0?n/60+'h':n+'min'
 }
-export async function readCodexUsage(launch:AgentLaunch|typeof launchCodex=launchCodex,hold?:HoldUsage):Promise<UsageReading|null>{
+export async function readCodexUsage(launch:(cwd:string)=>ReturnType<AgentLaunch>|ReturnType<typeof launchCodex>=launchCodex,hold?:HoldUsage):Promise<UsageReading|null>{
   const {child}=await launch(process.cwd())
   const rpc=new LineRpc(child,'Codex',async()=>{},()=>{},false)
   const timer=setTimeout(()=>rpc.close(),12_000)

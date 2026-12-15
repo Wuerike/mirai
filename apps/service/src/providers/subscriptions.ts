@@ -1,42 +1,48 @@
 import type {ProviderName,SubscriptionUsage} from '@mirai/contracts'
-import {readClaudeUsage} from './claudeUsage'
+import {openClaudeUsage,readClaudeUsage} from './claudeUsage'
+import {launchCodex} from './codex'
 import {readCodexUsage} from './codexUsage'
-import {readCopilotUsage} from './copilotUsage'
+import {openCopilotUsage,readCopilotUsage} from './copilotUsage'
 import {readOpenCodeUsage} from './opencodeUsage'
-import {reading,type UsageReader,type UsageReading} from './usage'
+import {reading,type HoldUsage,type UsageReading} from './usage'
+import type {AgentEnvironment} from './inventory'
+import {resolveAgentProgram} from './program'
 
-export type UsageSources=Record<ProviderName,UsageReader>
+export type UsageSources=Record<ProviderName,(hold?:HoldUsage,environment?:AgentEnvironment)=>Promise<UsageReading|null>>
 const defaultSources:UsageSources={
-  claude:hold=>readClaudeUsage(undefined,hold),codex:hold=>readCodexUsage(undefined,hold),
-  opencode:hold=>readOpenCodeUsage(undefined,undefined,hold),copilot:hold=>readCopilotUsage(undefined,hold),
+  claude:(hold,env)=>readClaudeUsage(env?()=>openClaudeUsage(()=>resolveAgentProgram('claude',env.cwd,env.env)):undefined,hold),
+  codex:(hold,env)=>readCodexUsage(env?()=>launchCodex(env.cwd,env.env):undefined,hold),
+  opencode:(hold,env)=>readOpenCodeUsage(undefined,undefined,hold,env?.cwd),
+  copilot:(hold,env)=>readCopilotUsage(env?()=>openCopilotUsage(()=>resolveAgentProgram('copilot',env.cwd,env.env)):undefined,hold),
 }
 interface Entry {raw:UsageReading;view:SubscriptionUsage|null}
 export class Subscriptions {
-  private entries=new Map<ProviderName,Entry>()
-  private pending=new Map<ProviderName,Promise<SubscriptionUsage|null>>()
+  private entries=new Map<string,Entry>()
+  private pending=new Map<string,Promise<SubscriptionUsage|null>>()
   constructor(private sources:UsageSources=defaultSources){}
-  read(provider:ProviderName){
-    const pending=this.pending.get(provider)
+  read(provider:ProviderName,environment?:AgentEnvironment){
+    const key=JSON.stringify([environment?.id,provider])
+    const pending=this.pending.get(key)
     if(pending)return pending
-    const job=this.refresh(provider).finally(()=>this.pending.delete(provider))
-    this.pending.set(provider,job)
+    const job=this.refresh(key,provider,environment).finally(()=>this.pending.delete(key))
+    this.pending.set(key,job)
     return job
   }
-  private async refresh(provider:ProviderName):Promise<SubscriptionUsage|null>{
-    const last=this.entries.get(provider)
+  private async refresh(key:string,provider:ProviderName,environment?:AgentEnvironment):Promise<SubscriptionUsage|null>{
+    const last=this.entries.get(key)
     // Verify the configured account before suppressing a call for Retry-After.
     const hold=(account:string)=>last?.raw.account===account && (last.raw.retryAt??0)>Date.now()?last.raw:undefined
     let raw:UsageReading|null
-    try{raw=await this.sources[provider](hold)}
+    try{raw=await this.sources[provider](hold,environment)}
     catch{raw=last?.view?reading(null):null}
     if(!raw){
-      this.entries.delete(provider)
+      this.entries.delete(key)
       return null
     }
     if(last && raw===last.raw)return last.view
     const same=!!raw.account && raw.account===last?.raw.account
     if(raw.unconfirmed && !(same && last?.view)){
-      this.entries.set(provider,{raw,view:null})
+      this.entries.set(key,{raw,view:null})
       return null
     }
     let view:SubscriptionUsage
@@ -49,7 +55,7 @@ export class Subscriptions {
       view={provider,...(valid && raw.publicName?{publicName:raw.publicName}:{}),status:valid?(raw.cached?'stale':'available'):'unavailable',updatedAt:valid?(raw.cached?null:Date.now()):null,
         windows,balances,summary:peak??balances[0]??null}
     }
-    this.entries.set(provider,{raw,view})
+    this.entries.set(key,{raw,view})
     return view
   }
 }

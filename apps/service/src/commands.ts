@@ -44,7 +44,7 @@ import { attachment } from './sessions/attachments'
 import { adopt } from './sessions/adopt'
 
 import {Subscriptions,type UsageSources} from './providers/subscriptions'
-import {providerSetupFor} from './providers/setup'
+import {providerEnvironment,providerSetupFor} from './providers/setup'
 const accountUsage=new WeakMap<Store,Subscriptions>()
 export function subscriptionsFor(store:Store,sources?:UsageSources){
   let usage=accountUsage.get(store)
@@ -75,7 +75,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'usage.read': {
       const provider=request.payload.provider
       if(!isProviderName(provider))throw appError('unknownProvider')
-      return {subscription:await subscriptionsFor(store).read(provider)}
+      return {subscription:await subscriptionsFor(store).read(provider,providerEnvironment(store,request.target))}
     }
     case 'assignment.end':
     case 'assignment.promote':

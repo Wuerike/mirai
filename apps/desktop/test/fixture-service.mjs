@@ -18,7 +18,7 @@ import { dispatch } from '../../service/src/commands.ts'
 // The controlled provider opens slowly. Only the short delegation scenarios receive an answer.
 const dir=process.argv.at(-1), mode=process.env.MIRAI_DESKTOP_TEST_AGENTS
 const scripted=mode==='scripted'||mode==='usage-scripted'
-const setup=mode==='setup'||mode==='setup-history'
+const setup=mode==='setup'||mode==='setup-history'||mode==='usage-inventory'
 if(scripted){
 const originalRunning = Object.getOwnPropertyDescriptor(Claude.prototype, 'running').get
 Object.defineProperty(Claude.prototype, 'running', { get() { return this.packWaiting || originalRunning.call(this) } })

@@ -24,10 +24,19 @@ export async function windowsProfileCommand(paths=(process.env.PATH??'').split(d
   throw appError('windowsPowershellUnavailable')
 }
 
-async function configuredCredential():Promise<Credential|null>{
+async function configuredCredential(cwd?:string):Promise<Credential|null>{
+  const client=await openCodeProgram(cwd)
   let dataHome=process.env.XDG_DATA_HOME||join(homedir(),'.local','share')
   let inline=process.env.OPENCODE_AUTH_CONTENT,key=process.env.OPENCODE_API_KEY
-  if((await openCodeProgram()).fromWindows){
+  if(client.distribution){
+    const script='printf "%s\\0%s\\0%s" "${XDG_DATA_HOME:-$HOME/.local/share}" "$OPENCODE_AUTH_CONTENT" "$OPENCODE_API_KEY"'
+    const out=await promisify(execFile)('wsl.exe',['--distribution',client.distribution,'--exec','sh','-c',script],
+      {env:client.env,timeout:6000,windowsHide:true})
+    const [data,auth,apiKey]=out.stdout.split('\0')
+    if(!data.startsWith('/'))return null
+    dataHome=join('\\\\wsl.localhost\\'+client.distribution,data)
+    inline=auth;key=apiKey
+  }else if(client.fromWindows){
     // Ask the same Windows profile that launches ACP; WSL's HOME and OAuth stores belong to a different agent.
     const script=`$d=$env:XDG_DATA_HOME; if(!$d){$d=Join-Path $env:USERPROFILE '.local/share'}
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
@@ -55,8 +64,8 @@ async function configuredCredential():Promise<Credential|null>{
   }catch{return null}finally{db.close()}
 }
 
-export async function readOpenCodeUsage(source:()=>Promise<Credential|null>=configuredCredential,request:typeof fetch=fetch,hold?:HoldUsage):Promise<UsageReading|null>{
-  const c=await source()
+export async function readOpenCodeUsage(source:(cwd?:string)=>Promise<Credential|null>=configuredCredential,request:typeof fetch=fetch,hold?:HoldUsage,cwd?:string):Promise<UsageReading|null>{
+  const c=await source(cwd)
   if(!c)return null
   const account=accountKey(c.key,c.org??'')
   const held=hold?.(account)

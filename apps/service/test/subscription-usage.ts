@@ -121,6 +121,26 @@ import {dispatch,subscriptionsFor} from '../src/commands'
 import {Store} from '../src/storage/database'
 import {failed,reading,type UsageReader} from '../src/providers/usage'
 import {windowsProfileCommand} from '../src/providers/opencodeUsage'
+import {Subscriptions} from '../src/providers/subscriptions'
+
+test('PACK Leituras tardias de uso preservam a conta de cada ambiente',async()=>{
+  let finish=()=>{}
+  const wait=new Promise<void>(resolve=>{finish=resolve})
+  const none=async()=>null
+  const usage=new Subscriptions({claude:none,copilot:none,opencode:none,codex:async(_hold,environment)=>{
+    if(environment?.id==='test')await wait
+    return reading(environment?.id??'indefinido',[],[{label:'Créditos',unit:'credits',value:environment?.id==='test'?1:2}])
+  }})
+  const local={id:'test',cwd:'local'}, guest={id:'test:wsl:ubuntu',cwd:'guest'}
+  const old=usage.read('codex',local)
+  const current=usage.read('codex',guest)
+  try{
+    assert.notEqual(current,old)
+    assert.deepEqual((await current)?.summary,{label:'Créditos',unit:'credits',value:2})
+  }finally{finish()}
+  assert.deepEqual((await old)?.summary,{label:'Créditos',unit:'credits',value:1})
+  assert.deepEqual((await usage.read('codex',guest))?.summary,{label:'Créditos',unit:'credits',value:2})
+})
 
 test('leituras concorrentes preservam um retrato por conta e respeitam Retry-After mesmo ao trocar a identidade',async t=>{
   const store=new Store(':memory:','usage')

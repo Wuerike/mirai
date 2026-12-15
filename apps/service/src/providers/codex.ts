@@ -11,8 +11,8 @@ import {isGlobalSessionTool} from '../sessions/permissions'
 
 import {resolveAgentProgram,startAgentProgram} from './program'
 
-export const launchCodex=async(cwd:string)=>{
-  const program=await resolveAgentProgram('codex',cwd)
+export const launchCodex=async(cwd:string,env?:NodeJS.ProcessEnv)=>{
+  const program=await resolveAgentProgram('codex',cwd,env)
   const child=startAgentProgram(program,['app-server'])
   await once(child,'spawn')
   return {cwd:program.cwd,child,distribution:program.distribution}

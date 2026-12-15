@@ -1,5 +1,5 @@
 import {spawn} from 'node:child_process'
-import {existsSync,readFileSync} from 'node:fs'
+import {appendFileSync,existsSync,readFileSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {readClaudeUsage} from '../../service/src/providers/claudeUsage.ts'
@@ -12,7 +12,7 @@ export function usageFixtures(dir,mode){
   if(!mode.startsWith('usage'))return {claude:absent,codex:absent,copilot:absent,opencode:absent}
   const state=()=>existsSync(join(dir,'usage-state'))?readFileSync(join(dir,'usage-state'),'utf8'):'initial'
   const account=()=>({isAuthenticated:true,login:state().startsWith('second-')?'segunda-conta':'fixture',host:'https://github.com'})
-  return {
+  const sources={
     claude:()=>readClaudeUsage(async()=>({
       accountInfo:async()=>state()==='none'?{}:{subscriptionType:'pro',email:state()==='mismatch'?undefined:'fixture@example.invalid'},
       usage:async()=>{
@@ -37,4 +37,14 @@ export function usageFixtures(dir,mode){
     })),
     opencode:()=>readOpenCodeUsage(async()=>null),
   }
+  if(mode!=='usage-inventory')return sources
+  return Object.fromEntries(Object.entries(sources).map(([provider,source])=>[provider,async(_hold,environment)=>{
+    const file=join(dir,'usage-requests.jsonl')
+    const log=state=>appendFileSync(file,JSON.stringify({provider,environmentId:environment?.id,state})+'\n')
+    log('requested')
+    while(existsSync(join(dir,'usage-block-'+provider)))await delay(25)
+    const reply=await source()
+    log('returned')
+    return reply
+  }]))
 }

@@ -138,8 +138,11 @@ export function App() {
   const currentEnv=environments.find(e=>e.id===scope?.environmentId)
   const scopeConnected=currentEnv?.connected
   const environmentId=scope?.environmentId,workspaceId=scope?.workspaceId
-  const setupTarget=scope ? (scopeConnected ? {environmentId:scope.environmentId,workspaceId:scope.workspaceId} : undefined) :
-    chosen ? {environmentId:chosen.id} : undefined
+  const chosenId=chosen?.id
+  const setupTarget=useMemo(()=>environmentId?
+    (scopeConnected?{environmentId,...workspaceId&&{workspaceId}}:undefined):
+    chosenId?{environmentId:chosenId}:undefined,
+  [environmentId,workspaceId,scopeConnected,chosenId])
   const setupKey=setupTarget&&stripKey(setupTarget)
   const [openSetup,setOpenSetup]=useState<string>()
   const assessedSetups=useRef(new Set<string>())
@@ -326,7 +329,6 @@ export function App() {
     openPaths:target=>strip?.tabs.flatMap(t=>t.kind==='file' && sameArea(t.target,target) ? [t.path] : []) ?? [],
   }
   const activeFile = activeDocument?.kind==='file' ? {target:activeDocument.target,path:activeDocument.path} : undefined
-  const usageEnv=scope?currentEnv:chosen
   return <SessionDefaultsContext.Provider value={defaults}><div className="workspace-frame"><div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')} data-nav-collapsed={navCollapsed || undefined} data-explorer-collapsed={explorerCollapsed || undefined} style={{'--side-width':sideWidth+'px','--explorer-width':explorerWidth+'px'} as CSSProperties}>
     <aside className="sidebar" id="workspace-navigation" inert={drawer==='explorer'} aria-label={t('navigation')}>
       <nav className="activity-rail" aria-label={t('sections')}>
@@ -416,7 +418,7 @@ export function App() {
     </aside>}
     {explorerVisible && !explorerCollapsed && <ExplorerResizer width={explorerWidth} resize={setExplorerWidth}/>}
     {drawer && <button type="button" className="drawer-backdrop" aria-label={t('closePanel')} onClick={()=>setDrawer(undefined)}/>}
-  </div><SubscriptionFooter environmentId={usageEnv?.connected ? usageEnv.id : undefined}/>
+  </div><SubscriptionFooter target={setupTarget} inventory={agents.inventory} checking={agents.checking}/>
     {setupTarget&&openSetup===setupKey&&<AgentSetup key={setupKey} target={setupTarget} state={agents} dismiss={dismissAgentSetup}/>}
   </div></SessionDefaultsContext.Provider>
 }
