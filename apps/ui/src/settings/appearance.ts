@@ -1,6 +1,11 @@
 import { useSyncExternalStore } from 'react'
 
-export const presets={dark:'dark',light:'light',contrast:'highContrast'} as const
+export const presets={
+  dark:'dark',light:'light',contrast:'highContrast',
+  'amora-light':'amoraLight','amora-dark':'amoraDark',
+  'petala-light':'petalaLight','petala-dark':'petalaDark',
+  'pitaya-light':'pitayaLight','pitaya-dark':'pitayaDark',
+} as const
 export const slots={
   background:['background','--canvas'],text:['text','--text'],accent:['accent','--accent'],
   modified:['modified','--git-modified'],added:['added','--added'],deleted:['deleted','--removed'],

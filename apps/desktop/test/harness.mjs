@@ -126,3 +126,9 @@ export function waitUntil(predicate, ...args) {
 }
 
 export const waitFor = (page, fn, ...args) => page.evaluate(`(${waitUntil.toString()})((${fn.toString()}), ...${JSON.stringify(args)})`)
+
+export async function newTab(page, label) {
+  await page.eval(() => document.querySelector('button[aria-label="Nova aba"]').click())
+  await waitFor(page, () => document.querySelector('.new-tab-menu [role=menuitem]'))
+  await page.eval(label => [...document.querySelectorAll('.new-tab-menu [role=menuitem]')].find(el => el.textContent === label).click(), label)
+}

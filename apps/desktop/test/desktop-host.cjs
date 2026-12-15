@@ -94,7 +94,7 @@ async function start() {
       if(action==='chord'){
         const parts=value.split('+'),name=parts.pop(),key=name.length===1?name.toLowerCase():name
         const code=/^[a-z]$/i.test(name)?'Key'+name.toUpperCase():name
-        const virtual=({Enter:13,Escape:27,Tab:9,ArrowRight:39,Home:36,End:35,Backspace:8,Delete:46})[name]??(/^F\d+$/.test(name)?111+Number(name.slice(1)):name.toUpperCase().charCodeAt(0))
+        const virtual=({Enter:13,Escape:27,Tab:9,ArrowRight:39,ArrowDown:40,Home:36,End:35,Backspace:8,Delete:46})[name]??(/^F\d+$/.test(name)?111+Number(name.slice(1)):name.toUpperCase().charCodeAt(0))
         const modifiers=parts.reduce((v,p)=>v|({Ctrl:2,Cmd:4,Alt:1,Shift:8,Mod:process.platform==='darwin'?4:2}[p]??0),0)
         const event={key,code,windowsVirtualKeyCode:virtual,modifiers}
         await debug('Input.dispatchKeyEvent',{...event,type:'rawKeyDown'})

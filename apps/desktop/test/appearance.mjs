@@ -5,7 +5,7 @@ import test from 'node:test'
 import {desktop,waitFor} from './harness.mjs'
 import {git,seedConflict,seedProjects} from './git-explorer.mjs'
 
-async function appearance(page) {
+export async function appearance(page) {
   await waitFor(page,()=>document.querySelector('.rail-settings'))
   await page.eval(()=>document.querySelector('.rail-settings').click())
   await page.eval(()=>document.querySelector('[data-settings-page="appearance"]').click())
@@ -22,10 +22,46 @@ const color=(page,key,value)=>page.eval((key,value)=>{
   input.dispatchEvent(new Event('change',{bubbles:true}))
 },key,value)
 
-test('THEME-01 aparência oferece os três temas especificados',async t=>{
+const portugueseThemes=['Escuro','Claro','Alto contraste','Amora clara','Amora escura','Pétala clara','Pétala escura','Pitaya clara','Pitaya escura']
+const englishThemes=['Dark','Light','High contrast','Amora Light','Amora Dark','Pétala Light','Pétala Dark','Pitaya Light','Pitaya Dark']
+export const themeIds=['dark','light','contrast','amora-light','amora-dark','petala-light','petala-dark','pitaya-light','pitaya-dark']
+const themeOptions=page=>page.eval(()=>[...document.querySelectorAll('[data-preference=theme] option')].map(o=>o.textContent))
+
+export async function selectTheme(page,id){
+  await waitFor(page,()=>document.querySelector('[data-preference=theme]'))
+  await page.eval(()=>document.querySelector('[data-preference=theme]').focus())
+  await page.chord('Home')
+  for(let index=0;index<themeIds.indexOf(id);index++)await page.chord('ArrowDown')
+  await waitFor(page,value=>document.documentElement.dataset.theme===value,id)
+}
+
+test('PACK-084 Aparência lista exatamente os nove temas',async t=>{
+  const page=await desktop(t)
+  await appearance(page)
+  assert.deepEqual(await themeOptions(page),portugueseThemes)
+  await page.eval(()=>document.querySelector('[data-preference=locale]').focus())
+  await page.chord('Home')
+  await waitFor(page,()=>document.documentElement.lang==='en')
+  assert.deepEqual(await themeOptions(page),englishThemes)
+})
+
+test('PACK-085 Seis novas escolhas persistem no reinício',async t=>{
+  const page=await desktop(t)
+  for(const id of themeIds.slice(3)){
+    await appearance(page)
+    await selectTheme(page,id)
+    await page.restart()
+    await waitFor(page,value=>document.documentElement.dataset.theme===value,id)
+    await appearance(page)
+    assert.equal(await page.eval(()=>document.querySelector('[data-preference=theme]').selectedOptions[0].textContent),portugueseThemes[themeIds.indexOf(id)])
+    await page.eval(()=>document.querySelector('.rail-settings').click())
+  }
+})
+
+test('THEME-01 aparência oferece os nove temas especificados',async t=>{
   const page=await desktop(t,'scripted',{locale:null})
   await appearance(page)
-  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('[data-preference=theme] option')].map(o=>o.textContent)),['Dark','Light','High contrast'])
+  assert.deepEqual(await themeOptions(page),englishThemes)
   const backgrounds=[]
   for(const preset of ['dark','light','contrast']){
     await choose(page,preset)
