@@ -10,6 +10,7 @@ import { fillComposer } from './composerTarget'
 import { mentionName, mentionParts } from './mentions'
 import type { MarkdownActions } from './TimelineView'
 import type { HandoffReceipt } from './timeline'
+import {HandoffSummaryReceipt} from './HandoffStatus'
 import { ConfirmDialog } from '../ui/Dialog'
 import { clock, iso } from '../ui/format'
 import { errorText } from '../ui/useAction'
@@ -28,6 +29,7 @@ function RewindDialog({ turns, files, busy, close, confirm }: { turns: number; f
 
 function Transfer({receipt,text}:{receipt:HandoffReceipt;text:string}){
   const {state,source,destination}=receipt
+  if(receipt.configured&&state==='delivered')return <HandoffSummaryReceipt text={text}/>
   const status=state==='delivered'?t('delivered'):state==='uncertain'?t('uncertainDelivery'):state==='sending'?t('deliverySending'):t('statusUnavailable')
   const direction=destination && (source ? `${providerNames[source]} → ${providerNames[destination]}` : t('handoffDestination',providerNames[destination]))
   return <details className="handoff-receipt" data-state={state}>

@@ -480,3 +480,14 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .picker-switch-notice strong { display: block; color: var(--warn); font-weight: 500; }
 .picker-switch-notice small { display: block; }
 .picker-common-filters button { white-space: nowrap; }
+.picker-handoff-status { display: grid; gap: 5px; width: 100%; padding: 9px 10px; border: 1px solid var(--warn-line); border-radius: var(--r-md); background: color-mix(in srgb,var(--canvas),var(--warn) 9%); color: var(--text-soft); font-size: var(--fs-xs); }
+.conversation-body > .picker-handoff-status { width: min(calc(100% - 44px),660px); margin: 8px auto 12px; }
+.picker-handoff-status[data-state=delivered] { border-color: var(--accent-line); background: var(--accent-soft); }
+.picker-handoff-status[data-state=pending] { border-color: var(--line); background: var(--side); }
+.picker-handoff-status p { display: flex; align-items: baseline; gap: 5px; margin: 0; overflow-wrap: anywhere; }
+.picker-handoff-status .icon { align-self: center; width: 14px; height: 14px; flex: none; color: var(--warn); }
+.picker-handoff-status:is([data-state=delivered],[data-state=pending]) .icon { color: var(--accent); }
+.picker-handoff-status > div { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.picker-handoff-status > div button { min-height: 24px; padding: 3px 6px; font-size: var(--fs-xs); }
+.picker-handoff-status blockquote { margin: 0; border-left: 2px solid var(--accent-line); padding: 6px 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.picker-handoff-status .picker-handoff-detail { padding-inline-start: 19px; }

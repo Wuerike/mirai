@@ -3,3 +3,6 @@
 .picker-demo .composer-field textarea { color: var(--text); }
 .picker-demo .chat-composer:focus-within { outline: none; border-color: var(--field-line); }
 .picker-demo { --chat-column-width: 730px; }
+.picker-demo-history { width: min(calc(100% - 44px),660px); margin: 12px auto; padding-bottom: 12px; display: grid; gap: 8px; font-size: var(--fs-sm); color: var(--text-soft); }
+.picker-demo-history > p { margin: 0; }
+.picker-demo-history > p strong { display: block; font-size: var(--fs-xs); color: var(--text); }

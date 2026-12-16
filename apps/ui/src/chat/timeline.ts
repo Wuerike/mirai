@@ -14,6 +14,7 @@ export interface Subagent { rows: Row[]; tools: ToolItem[]; open: boolean }
 export interface HandoffReceipt {
   state:'sending'|'delivered'|'uncertain'|'unknown'
   source?:ProviderName
+  configured?:boolean
   destination?:ProviderName
 }
 export type Row =
@@ -53,6 +54,7 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
       const prior = handoffs.get(p.id)
       handoffs.set(p.id, {
         state: event.kind==='handoff.delivered' ? 'delivered' : event.kind==='handoff.uncertain' ? 'uncertain' : 'sending',
+        configured: typeof p.model==='string'||prior?.configured,
         source: isProviderName(p.source) ? p.source : prior?.source,
         destination: isProviderName(p.destination) ? p.destination : prior?.destination,
       })

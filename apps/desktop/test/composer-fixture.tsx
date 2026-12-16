@@ -1,3 +1,4 @@
+import {HandoffStatus,HandoffSummaryReceipt,type HandoffAttempt,type HandoffRecovery} from "../../ui/src/chat/HandoffStatus"
 import {PickerHandoffReview} from "../../ui/src/chat/PickerHandoffReview"
 import "./picker-fixture.css"
 import {ModelCatalogPanel,PickerAgentMark,effortLabel,type CatalogAgent,type PickerSelection} from "../../ui/src/chat/ModelCatalogPanel"
@@ -88,7 +89,7 @@ const fixtureAgents:CatalogAgent[]=[
   {id:'claude',label:'Claude',state:'ready'},{id:'codex',label:'Codex',state:'ready'},
   {id:'opencode',label:'OpenCode',state:'ready'},{id:'copilot',label:'Copilot',state:'unavailable',message:'Login pendente'},
 ]
-type PickerDemo={width?:number;eight?:boolean;fav?:'ready'|'unavailable';codex?:CatalogAgent['state'];long?:boolean;started?:boolean}
+type PickerDemo={width?:number;eight?:boolean;fav?:'ready'|'unavailable';codex?:CatalogAgent['state'];long?:boolean;started?:boolean;outcome?:'summary'|'history'|'delivered'|'resume_failed'}
 function demoAgents(options:PickerDemo):CatalogAgent[]{
   const agents=fixtureAgents.map(agent=>({...agent,models:catalogModels.filter(model=>model.provider===agent.id)}))
   if(options.codex){
@@ -108,24 +109,60 @@ function PickerDemo({options}:{options:PickerDemo}){
   const confirmed:PickerSelection={model:opus,effort:'high'}
   const [selection,setSelection]=useState<PickerSelection>(confirmed)
   const [review,setReview]=useState(false)
+  const popup=useRef<HTMLDivElement>(null)
+  const recovery=useRef<HandoffRecovery['action']|undefined>(undefined)
+  const [filter,setFilter]=useState<string>()
+  const [retried,setRetried]=useState(false)
   const [mode,setMode]=useState<HandoffMode>()
   const switching=options.started&&selection.model.provider!==confirmed.model.provider
   function back(){
     setReview(false)
     requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('.picker-search input')?.focus())
   }
+  const delivered=options.outcome==='delivered'
+  const displayed:PickerSelection=delivered?{model:gpt,effort:'xhigh'}:confirmed
+  const attempt:HandoffAttempt|undefined=options.outcome&&options.outcome!=='delivered'?{
+    id:'attempt-fixture',state:retried?'pending':options.outcome==='resume_failed'?'resume_failed':'rejected',
+    source:'claude',configuration:{provider:'codex',model:gpt.value,effort:'xhigh'},
+    mode:options.outcome==='history'?'history':'summary',
+    phase:options.outcome==='history'?'delivery':'summary',reason:options.outcome==='history'?'context':'quota',
+  }:undefined
+  function recover(command:HandoffRecovery){
+    if(command.action==='retrySummary'){setSelection({model:gpt,effort:'xhigh'});setRetried(true);return}
+    recovery.current=command.action
+    popup.current?.showPopover()
+  }
   return <section className="conversation-body picker-demo" style={{width:options.width??872,height:demoHeight}}>
     <header className="session-title-heading"><span>Sessão de teste</span><small>{options.started?'Sessão iniciada':'Rascunho'}</small></header>
-    <div className="history-scroll"/>
+    <div className="history-scroll">
+      {options.started&&<div className="picker-demo-history">
+        <div className="user-message"><div className="user-bubble">Revise o fluxo de seleção do composer.</div></div>
+        <p><strong>Claude Code</strong>Encontrei seletores separados para agente e modelo.</p>
+        <div className="user-message"><div className="user-bubble">Quero concentrar agente, modelo e effort em um seletor.</div></div>
+        <p><strong>Claude Code</strong>O painel lateral reúne agentes, modelos e níveis de effort.</p>
+        <div className="user-message"><div className="user-bubble">Depois de aplicar, mostre provider, modelo e effort em texto.</div></div>
+        <p><strong>Claude Code</strong>O botão passa a mostrar a configuração aplicada com os campos separados por pontos.</p>
+        {delivered&&<HandoffSummaryReceipt text={'Objetivo: unificar agente, modelo e effort no composer.\n\nDecisões: usar o painel lateral e mostrar provider, modelo e effort em texto após aplicar.\n\nPróximo passo: continuar a revisão do fluxo de troca de agente.'}/>}
+        <HandoffStatus attempt={attempt} onRecover={recover}/>
+        {retried&&<output aria-label="Destino da nova tentativa">{selection.model.provider} · {selection.model.value} · {selection.effort}</output>}
+      </div>}
+    </div>
     <form className="chat-composer" onSubmit={event=>event.preventDefault()}>
       <div className="composer-field"><textarea rows={2} placeholder="Escreva uma mensagem, / para comandos ou @ para arquivos…"/></div>
       <div className="composer-bar">
         <MenuButton label="Agente, modelo e esforço" role="dialog" placement="above" menuClassName="model-catalog-menu"
-          button={<><PickerAgentMark provider="claude"/>Claude Code <span>·</span> <b>Opus 4.6</b> <span>·</span>
-            <span className="picker-trigger-effort">{effortLabel('high')}</span></>} className="composer-chip picker-trigger"
-          onOpen={()=>{setSelection(confirmed);setReview(false);setMode(undefined)}}
+          button={<><PickerAgentMark provider={displayed.model.provider}/>{delivered?'Codex':'Claude Code'} <span>·</span> <b>{displayed.model.displayName}</b> <span>·</span>
+            <span className="picker-trigger-effort">{effortLabel(displayed.effort!)}</span></>} className="composer-chip picker-trigger"
+          popupRef={node=>{popup.current=node}} onOpen={()=>{
+            const next=recovery.current
+            recovery.current=undefined
+            setFilter(next==='catalog'?'codex':undefined)
+            setSelection(next&&next!=='catalog'?{model:gpt,effort:'xhigh'}:confirmed)
+            setReview(!!next&&next!=='catalog')
+            setMode(next==='summary'||next==='history'?next:undefined)
+          }}
           onEscape={()=>{if(!review)return false;back();return true}}>
-          {close=> <><ModelCatalogPanel agents={agents} hidden={review} confirmed={confirmed} selection={selection}
+          {close=> <><ModelCatalogPanel agents={agents} hidden={review} initialFilter={filter} confirmed={confirmed} selection={selection}
             onSelect={model=>setSelection({model,effort:modelKey(model)===modelKey(opus)?'high':model.defaultEffort})}
             onEffort={effort=>setSelection({...selection,effort})}
             onRetry={provider=>setAgents(items=>items.map(agent=>agent.id===provider?

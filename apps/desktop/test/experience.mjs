@@ -5639,3 +5639,63 @@ test('PICKER-C41 Oferece os dois modos sem estimar limites do provider',async t=
   }
   assert.equal(await page.eval(()=>!!document.querySelector('.picker-review textarea, .picker-review pre')),false)
 })
+
+async function handoffOutcomeDemo(t,outcome){
+  const page=await desktop(t)
+  await page.resize([900,620])
+  await waitFor(page,()=>document.getElementById('workspace-main'))
+  await loadComposerFixture(page)
+  await page.eval(outcome=>window.miraiComposerFixture.mountPicker({outcome,started:true}),outcome)
+  await waitFor(page,()=>document.querySelector('.picker-handoff-status'))
+  return page
+}
+const handoffButton=(page,label)=>page.eval(label=>{
+  const button=[...document.querySelectorAll('.picker-handoff-status button')].find(button=>button.textContent===label)
+  if(!button||button.disabled)throw Error('Ação de handoff indisponível '+label)
+  button.click()
+},label)
+const pendingReviewMode=page=>page.eval(()=>document.querySelector('.picker-review input:checked')?.value)
+test('PICKER-C51 Tenta resumo novamente no destino original',async t=>{
+  const page=await handoffOutcomeDemo(t,'summary')
+  assert.match(await page.eval(()=>document.querySelector('.picker-handoff-status').textContent),/informou que está sem cota.*Claude Code continua ativo/)
+  await pickerCapture(page,'handoff-erro-resumo')
+  await handoffButton(page,'Tentar resumo novamente')
+  await waitFor(page,()=>document.querySelector('.picker-handoff-status[data-state=pending]'))
+  assert.equal(await page.eval(()=>document.querySelector('output').textContent),'codex · gpt · xhigh')
+})
+test('PICKER-C52 Abre revisão em histórico após falha do resumo',async t=>{
+  const page=await handoffOutcomeDemo(t,'summary')
+  await handoffButton(page,'Usar histórico')
+  await waitFor(page,()=>document.querySelector('.picker-review'))
+  assert.equal(await pendingReviewMode(page),'history')
+  assert.equal(await page.eval(()=>document.querySelector('.picker-review footer button').disabled),false)
+})
+test('PICKER-C54 Abre revisão em resumo após rejeição do histórico',async t=>{
+  const page=await handoffOutcomeDemo(t,'history')
+  assert.match(await page.eval(()=>document.querySelector('.picker-handoff-status').textContent),/excede a janela de contexto.*Claude Code continua ativo/)
+  await pickerCapture(page,'handoff-erro-historico')
+  await handoffButton(page,'Usar resumo')
+  await waitFor(page,()=>document.querySelector('.picker-review'))
+  assert.equal(await pendingReviewMode(page),'summary')
+  assert.equal(await page.eval(()=>document.querySelector('.picker-review footer button').disabled),false)
+})
+test('PICKER-C55 Escolher outro modelo abre o filtro do destino',async t=>{
+  const page=await handoffOutcomeDemo(t,'history')
+  await handoffButton(page,'Escolher outro modelo')
+  await waitFor(page,selector=>document.querySelector(selector+'[aria-pressed=true]'),pickerFilter('codex'))
+  assert.deepEqual(await pickerNames(page),['GPT-5.4'])
+  assert.equal(await page.eval(()=>!!document.querySelector('.picker-review')),false)
+})
+test('PICKER-C61 Falha de retomada oferece revisar nova conversa',async t=>{
+  const page=await handoffOutcomeDemo(t,'resume_failed')
+  await handoffButton(page,'Revisar nova conversa')
+  await waitFor(page,()=>document.querySelector('.picker-review'))
+  assert.match(await page.eval(()=>document.querySelector('.picker-review-route').textContent),/Nova conversaCodexGPT-5.4 · Muito alto/)
+  assert.equal(await pendingReviewMode(page),undefined)
+  await page.key('Escape')
+  await page.key('Escape')
+  assert.equal(await page.eval(()=>!!document.querySelector('.picker-review')),false)
+  await page.eval(()=>window.miraiComposerFixture.mountPicker({outcome:'delivered',started:true}))
+  await waitFor(page,()=>document.querySelector('.picker-handoff-status[data-state=delivered] blockquote'))
+  await pickerCapture(page,'handoff-resumo-enviado')
+})
