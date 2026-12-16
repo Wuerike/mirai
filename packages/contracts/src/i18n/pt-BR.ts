@@ -660,6 +660,7 @@ export const ptBR = {
     pickerUseSummary: "Usar resumo",
     pickerRetrySummary: "Tentar resumo novamente",
     pickerAnotherModel: "Escolher outro modelo",
+    pickerRetryCatalog: "Tentar novamente",
     searchProjects: "Buscar projeto",
     searchForAProjectToAdd: "Buscar projeto para adicionar…",
     noRegisteredProjects: "Nenhum projeto cadastrado.",

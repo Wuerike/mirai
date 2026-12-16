@@ -42,4 +42,5 @@ export async function validateConfiguration(chats:Chats,session:ChatSession,choi
   const model=models.find(entry=>entry.value===choice.model)
   if(!model&&choice.model!=='default')throw appError('invalidModel')
   if(choice.effort&&!model?.efforts?.includes(choice.effort))throw appError('invalidEffort')
+  return model
 }

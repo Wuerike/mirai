@@ -658,6 +658,7 @@ export const en = {
     pickerUseSummary: "Use summary",
     pickerRetrySummary: "Retry summary",
     pickerAnotherModel: "Choose another model",
+    pickerRetryCatalog: "Try again",
     searchProjects: "Search projects",
     searchForAProjectToAdd: "Search for a project to add…",
     noRegisteredProjects: "No registered projects.",

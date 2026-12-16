@@ -11,6 +11,7 @@ import {OpenCode} from '../../service/src/providers/opencode.ts'
 import { Claude } from '../../service/src/providers/claude.ts'
 import { providerRegistry } from '../../service/src/providers/registry.ts'
 import { inspectAgent } from '../../service/src/providers/inventory.ts'
+import {ProviderRejected} from '../../service/src/providers/provider.ts'
 import { Store } from '../../service/src/storage/database.ts'
 import { serve } from '../../service/src/server.ts'
 import { dispatch } from '../../service/src/commands.ts'
@@ -19,7 +20,9 @@ import { platform } from '../../service/src/environment/native.ts'
 // The renderer, IPC, gateway, SQLite, event polling and PTY are production code.
 // The controlled provider opens slowly. Only the short delegation scenarios receive an answer.
 const dir=process.argv.at(-1), mode=process.env.MIRAI_DESKTOP_TEST_AGENTS
-const scripted=mode==='scripted'||mode==='usage-scripted'||mode==='reveal-files'
+process.env.MIRAI_FIXTURE_PICKER_CATALOG='1'
+const picker=mode==='picker'
+const scripted=picker||mode==='scripted'||mode==='usage-scripted'||mode==='reveal-files'
 const setup=mode==='setup'||mode==='setup-history'||mode==='setup-protocols'||mode==='usage-inventory'
 if(mode==='reveal-files')platform.reveal=async path=>{
   appendFileSync(join(dir,'revealed-folders.jsonl'),JSON.stringify(path)+'\n')
@@ -114,6 +117,8 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
   Agent.prototype.open=async function(id,_tools,_instructions,options={}){
     await delay(110)
     this.summary=options.summary
+    this.pickerModel=options.model
+    this.pickerEffort=options.effort
     if(!this.summary)trace({action:'openAttempt',agent,resume:id??null})
     if(this.summary&&existsSync(join(dir,'sem-resumo')))throw Error('origem sem login')
     if(id&&options.strictResume&&existsSync(join(dir,'falha-retomada')))throw Error('retomada indisponível')
@@ -134,13 +139,27 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
   }
   Agent.prototype.models=async()=>{
     await waitForCatalog('models')
+    if(picker&&existsSync(join(dir,'falhar-catalogo-'+agent)))throw Error('Catálogo de '+agent+' offline')
+    if(picker&&agent==='claude')return [
+      {value:'opus',displayName:'Opus 4.6',description:'Tarefas complexas e análise profunda',efforts:['low','medium','high','max'],defaultEffort:'high'},
+      {value:'sonnet',displayName:'Sonnet 4.6',description:'Equilíbrio entre velocidade e qualidade',efforts:['medium','high'],defaultEffort:'medium'},
+    ]
+    if(picker&&agent==='codex')return [
+      {value:'gpt',displayName:'GPT-5.4',description:'Programação e mudanças em vários arquivos',efforts:['medium','high','xhigh'],defaultEffort:'xhigh'},
+      {value:'mini',displayName:'GPT-5.4 mini',description:'Modelo menor',efforts:['low','medium'],defaultEffort:'medium'},
+    ]
     return [{value:'modelo-'+agent,displayName:'Modelo '+agent,description:agent}]
+
+  }
+  if(picker){
+    Agent.prototype.setModel=async function(model){this.pickerModel=model}
+    Agent.prototype.setEffort=async function(effort){this.pickerEffort=effort}
   }
   Agent.prototype.history=async thread=>{
     if(!existsSync(join(dir,'comprovante-disponivel')))return []
     const log=readFileSync(join(dir,'agent-transport.jsonl'),'utf8').trim().split('\n').map(line=>JSON.parse(line))
     return log.filter(r=>r.thread===thread && r.action==='send').map((r,index)=>({
-      id:'recebida-'+index,items:[{type:'userMessage',content:[{text:r.text}]}],
+      id:r.turnId??'recebida-'+index,status:'completed',items:[{type:'userMessage',content:[{text:r.text}]}],
     }))
   }
   Agent.prototype.close=()=>{}
@@ -153,10 +172,24 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
     return accepted
   }
   Agent.prototype.send=async function(threadId,content){
-    trace({action:this.summary?'summary':'send',agent,thread:threadId,text:content.text})
-    if(!this.summary&&agent==='claude'&&!content.text.startsWith('AUTOR ')&&!content.text.startsWith('AGUARDAR ')&&!content.text.startsWith('Objetivo: ')&&!['retornar','nova referência autorizada'].includes(content.text))
-      return original.call(this,threadId,content)
     const turnId=randomUUID(),at=Date.now()
+    trace({action:this.summary?'summary':'send',agent,thread:threadId,turnId,text:content.text,model:this.pickerModel,effort:this.pickerEffort})
+    if(picker&&content.text.startsWith('Mirai handoff ')){
+      if(existsSync(join(dir,'picker-context')))throw new ProviderRejected('Contexto rejeitado pelo destino','context')
+      if(existsSync(join(dir,'picker-pause-delivery'))){
+        while(!existsSync(join(dir,'picker-release-delivery')))await delay(20)
+      }
+    }
+    if(!this.summary&&agent==='claude'&&!content.text.startsWith('Mirai handoff ')&&!content.text.startsWith('AUTOR ')&&!content.text.startsWith('AGUARDAR ')&&!content.text.startsWith('Objetivo: ')&&!['retornar','nova referência autorizada'].includes(content.text))
+      return original.call(this,threadId,content)
+    if(picker&&this.summary&&existsSync(join(dir,'picker-quota'))){
+      this.emit({kind:'completed',threadId,turnId,at,durationMs:1,status:'failed',rejection:'quota',text:'Quota relatada pela origem'})
+      return turnId
+    }
+    if(picker&&content.text.startsWith('Mirai handoff ')&&existsSync(join(dir,'picker-drop-receipt'))){
+      this.emit({kind:'disconnected',threadId,text:'Conexão interrompida'})
+      return turnId
+    }
     this.emit({kind:'started',threadId,turnId,at})
     const end=()=>this.emit({kind:'completed',threadId,turnId,at:Date.now(),durationMs:1,status:'completed'})
     if(content.text==='AGUARDAR TURNO'){

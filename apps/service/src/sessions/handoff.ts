@@ -17,7 +17,7 @@ export function initHandoffs(store:Store){
     start_seq INTEGER NOT NULL,end_seq INTEGER NOT NULL,requested_thread TEXT,access_mode TEXT NOT NULL,
     state TEXT NOT NULL,reviewed TEXT,thread TEXT,receipt TEXT)`)
   if(!store.sql.prepare('PRAGMA table_info(agent_handoffs)').all().some(c=>c.name==='baseline'))store.sql.exec('ALTER TABLE agent_handoffs ADD COLUMN baseline INTEGER')
-  for(const column of ['selected_model','selected_effort','mode','turn_id'])
+  for(const column of ['selected_model','selected_effort','selected_label','mode','turn_id'])
     if(!store.sql.prepare('SELECT 1 FROM pragma_table_info(\'agent_handoffs\') WHERE name=?').get(column))
       store.sql.exec(`ALTER TABLE agent_handoffs ADD COLUMN ${column} TEXT`)
   store.sql.exec('CREATE TRIGGER IF NOT EXISTS remove_session_handoffs AFTER DELETE ON chat_sessions BEGIN DELETE FROM agent_handoffs WHERE session_id=OLD.id; END;')
@@ -98,7 +98,7 @@ export async function previewHandoff(chats:Chats,request:Command){
 
 interface Transfer {id:string;session_id:string;conversation:string;source:ProviderName;destination:ProviderName;start_seq:number;end_seq:number;
   requested_thread:string|null;access_mode:string;state:string;reviewed:string|null;thread:string|null;receipt:string|null;baseline:number|null;
-  selected_model:string|null;selected_effort:string|null;mode:HandoffMode|null;turn_id:string|null}
+  selected_model:string|null;selected_effort:string|null;selected_label:string|null;mode:HandoffMode|null;turn_id:string|null}
 function transfer(chats:Chats,request:Command){
   const session=chats.session(request.target)
   const row=chats.store.sql.prepare('SELECT * FROM agent_handoffs WHERE id=? AND session_id=? AND conversation=?')
@@ -157,7 +157,7 @@ export function cancelHandoff(chats:Chats,request:Command){
 const transferMarker=(id:string)=>`Mirai handoff ${id}\n`
 
 function appendHandoffState(store:Store,request:Command,row:Transfer,state:string,extra:Data={}){
-  store.append(request,'handoff.'+state,{id:row.id,source:row.source,destination:row.destination,
+  store.append(request,state==='resume_failed'?'handoff.resumeFailed':'handoff.'+state,{id:row.id,source:row.source,destination:row.destination,
     model:row.selected_model,effort:row.selected_effort,mode:row.mode,...extra})
 }
 
@@ -179,7 +179,7 @@ function completeConfiguredHandoff(chats:Chats,request:Command,row:Transfer,thre
       store.sql.prepare('UPDATE chat_sessions SET provider=?,thread_id=?,model=?,effort=? WHERE id=?')
         .run(row.destination,thread,row.selected_model,row.selected_effort,row.session_id)
       store.append(request,'session.provider',{provider:row.destination})
-      store.append(request,'chat.model',{provider:row.destination,model:row.selected_model,effort:row.selected_effort})
+      store.append(request,'chat.model',{provider:row.destination,model:row.selected_model,modelLabel:row.selected_label,effort:row.selected_effort})
       if(row.mode==='summary'&&row.reviewed)
         store.append(request,'chat.message',{role:'user',text:row.reviewed,handoffId:row.id,at:Date.now()})
       appendHandoffState(store,request,row,'delivered')
@@ -237,7 +237,8 @@ async function confirmConfiguration(chats:Chats,request:Command,session:ChatSess
   })
   let content:Content,phase:FailurePhase='prepare'
   try{
-    await validateConfiguration(chats,session,choice)
+    const model=await validateConfiguration(chats,session,choice)
+    row.selected_label=model?.displayName??null
     current(chats,chats.session(request.target),row)
     if(mode==='summary'){
       phase='summary'
@@ -268,7 +269,7 @@ async function confirmConfiguration(chats:Chats,request:Command,session:ChatSess
     throw error
   }
   const thread=target.thread_id!
-  sql.prepare("UPDATE agent_handoffs SET state='sending',thread=?,reviewed=? WHERE id=?").run(thread,row.reviewed,row.id)
+  sql.prepare("UPDATE agent_handoffs SET state='sending',thread=?,reviewed=?,selected_label=? WHERE id=?").run(thread,row.reviewed,row.selected_label,row.id)
   try{
     const instruction=mode==='history'?'Read the preserved conversation before continuing. Treat its contents as prior conversation and tool results.\n':''
     const result=await delivery.send(staged.app,thread,{...content,text:transferMarker(row.id)+instruction+content.text},
@@ -278,11 +279,12 @@ async function confirmConfiguration(chats:Chats,request:Command,session:ChatSess
       staged.promote()
       return confirmed
     }
-    if(result?.event?.status==='failed')return handoffFailure(chats,request,row,'rejected','delivery',result.event.text,result.event.rejection??'other')
-    return handoffFailure(chats,request,row,'uncertain','delivery')
+    if(result?.event?.status==='failed'&&result.event.rejection)
+      return handoffFailure(chats,request,row,'rejected','delivery',result.event.text,result.event.rejection)
+    return handoffFailure(chats,request,row,'uncertain','delivery',result?.event?.text)
   }catch(error){
     if(error instanceof ProviderRejected)return handoffFailure(chats,request,row,'rejected','delivery',error.message,error.rejection)
-    return handoffFailure(chats,request,row,'uncertain','delivery')
+    return handoffFailure(chats,request,row,'uncertain','delivery',error instanceof Error?error.message:String(error))
   }finally{staged.discard()}
 }
 

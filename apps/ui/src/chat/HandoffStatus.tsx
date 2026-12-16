@@ -11,7 +11,7 @@ export type HandoffRecovery={attempt:HandoffAttempt;action:'check'|'retrySummary
 export function latestHandoff(events:Event[]):HandoffAttempt|undefined{
   const event=events.findLast(item=>item.kind.startsWith('handoff.'))
   if(!event)return
-  const state=event.kind.slice('handoff.'.length)
+  const state=event.kind==='handoff.resumeFailed'?'resume_failed':event.kind.slice('handoff.'.length)
   const {id,source,destination,model,effort,mode,text,reason,phase}=event.payload
   if(typeof id!=='string'||!(state==='pending'||state==='rejected'||state==='resume_failed'||state==='uncertain'||state==='delivered'))return
   return {id,state,source:isProviderName(source)?source:undefined,
@@ -38,12 +38,11 @@ export function HandoffStatus({attempt,disabled,busy,error,onRecover}:{attempt?:
     state==='resume_failed'?'pickerResumeError':
     summaryFailed?(reason==='quota'?'pickerSummaryQuota':'pickerSummaryError'):
     phase==='delivery'?(reason==='context'&&mode==='history'?'pickerHistoryContext':'pickerDestinationError'):'pickerPreparationError'
-  function action(action:HandoffRecovery['action'],label:string){
-    return <button type="button" disabled={disabled||busy} onClick={()=>onRecover({attempt:attempt!,action})}>{label}</button>
-  }
+  const action=(action:HandoffRecovery['action'],label:string)=>
+    <button type="button" disabled={disabled||busy} onClick={()=>onRecover({attempt,action})}>{label}</button>
   return <section className="picker-handoff-status" data-state={state} aria-live="polite">
     <p role={rejected?'alert':'status'}><Icon name={state==='delivered'?'check':state==='pending'?'refresh':'alert'}/>{t(label,sourceName)}</p>
-    {rejected&&text&&reason!=='quota'&&reason!=='context'&&<p className="picker-handoff-detail">{text}</p>}
+    {(rejected||state==='uncertain')&&text&&label!=='pickerSummaryQuota'&&label!=='pickerHistoryContext'&&<p className="picker-handoff-detail">{text}</p>}
     {state==='uncertain'&&<div>{action('check',t('reviewDelivery'))}</div>}
     {state==='resume_failed'&&<div>{action('newConversation',t('reviewNewConversation'))}</div>}
     {state==='rejected'&&<div>{summaryFailed

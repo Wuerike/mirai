@@ -356,17 +356,6 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .composer-stop:not(:disabled):hover { background: color-mix(in oklch, var(--danger) 85%, var(--text)); }
 .composer-stop > span { width: 10px; height: 10px; border-radius: 2px; background: var(--rail); }
 
-.chat-agent-switch { display:flex; align-items:center; flex-wrap:wrap; gap:6px; min-width:0; }
-.chat-agent-switch select { field-sizing:content; width:auto; max-width:100%; color:var(--text); }
-.chat-agent-switch > span { font-size:.85em; }
-.handoff-dialog { width:min(38rem,calc(100% - 2rem)); }
-.native-thread code { display:block; margin-block-start:4px; user-select:all; overflow-wrap:anywhere; }
-.handoff-dialog label:has(textarea) { display:grid; gap:.4rem; }
-.handoff-dialog textarea { resize:vertical; width:100%; }
-.handoff-messages { display:grid; gap:.5rem; overflow:auto; max-height:10rem; margin:.5rem 0; }
-.handoff-messages strong { display:block; color:var(--muted); font-size:var(--fs-xs); }
-.handoff-messages label { display:flex; align-items:baseline; gap:.4rem; white-space:pre-wrap; overflow-wrap:anywhere; }
-
 /* The picker uses the conversation's width so split panes follow the same compact layout. */
 .conversation-body { container: conversation / inline-size; }
 .chat-composer { anchor-name: --picker-composer; anchor-scope: --picker-composer; }
@@ -491,3 +480,6 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .picker-handoff-status > div button { min-height: 24px; padding: 3px 6px; font-size: var(--fs-xs); }
 .picker-handoff-status blockquote { margin: 0; border-left: 2px solid var(--accent-line); padding: 6px 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .picker-handoff-status .picker-handoff-detail { padding-inline-start: 19px; }
+.picker-handoff-status > p { color: var(--text-soft); }
+.picker-handoff-status > p[role=alert]:last-child { color: var(--danger); }
+.picker-footer > button.primary:disabled { background: var(--raised); color: var(--faint); }

@@ -8,7 +8,7 @@ import { initAccess, sessionFile, decideAccess, draftsInstructions, effectiveAcc
 import { changeDelegatedAccess } from '../delegations/changeAccess'
 import { questionsFor, initQuestions, recordQuestion, resolveQuestion, recordAnswer, pendingQuestion, forwardGuidance } from '../delegations/questions'
 import { assignment, assignmentEvent, delegatedAccess, finalAssignmentText, deliverAssignment, initAssignments, readyTrees, sendAssignmentInstruction, startAssignment } from '../delegations/assign'
-import { providerMessageText, type ChatProvider, type Content, type OpenOptions, type ProviderAccess, type ProviderEvent, type ProviderId, type ProviderRegistry } from '../providers/provider'
+import { ProviderRejected, providerMessageText, type ChatProvider, type Content, type OpenOptions, type ProviderAccess, type ProviderEvent, type ProviderId, type ProviderRegistry } from '../providers/provider'
 import { providerRegistry } from '../providers/registry'
 import type { ChatItem } from '../providers/translate'
 import { Deliveries } from './delivery'
@@ -290,6 +290,7 @@ export class Chats {
       if(event.kind==='item'&&event.item.kind==='text')parts.set(event.item.itemId,event.item.text)
       if(event.kind==='completed'){
         if(event.status==='completed')finish([...parts.values()].join('\n'))
+        else if(event.rejection)fail(new ProviderRejected(event.text??appError('theSourceDidNotFinishTheSummary').message,event.rejection))
         else fail(appError('theSourceDidNotFinishTheSummary'))
       }
       if(event.kind==='disconnected')fail(Error(event.text))
@@ -834,7 +835,7 @@ export class Chats {
       const switching=provider!==choice.provider
       if(switching&&this.store.sql.prepare(`SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=?
         AND kind IN ('chat.message','turn.started') LIMIT 1`).get(session.conversation))throw appError('useAHandoffAfterTheFirstSend')
-      await validateConfiguration(this,session,choice)
+      const model=await validateConfiguration(this,session,choice)
       this.session(request.target)
       const connection=this.connections.get(session.id)
       const app=await connection
@@ -862,7 +863,7 @@ export class Chats {
           this.store.append(request,'session.provider',{provider:choice.provider})
         }
         this.store.sql.prepare('UPDATE chat_sessions SET model=?,effort=? WHERE id=?').run(choice.model,choice.effort??null,session.id)
-        this.store.append(request,'chat.model',choice)
+        this.store.append(request,'chat.model',{...choice,modelLabel:model?.displayName})
         return choice
       })
     })

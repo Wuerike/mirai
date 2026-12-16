@@ -84,6 +84,7 @@ export class AcpConversation implements ChatProvider {
         [{value:c.value,displayName:c.name,description:typeof c.description==='string'?c.description:''}]:[])
     }else if(isRecord(data.models)&&Array.isArray(data.models.availableModels)){
       this.modelOption=undefined
+      if(typeof data.models.currentModelId==='string')this.model=data.models.currentModelId
       this.available=data.models.availableModels.filter(isRecord).flatMap(m=>typeof m.modelId==='string'&&typeof m.name==='string'?
         [{value:m.modelId,displayName:m.name,description:''}]:[])
     }

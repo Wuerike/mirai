@@ -23,11 +23,11 @@ function AgentSelection({selection,label}:{selection:PickerSelection;label:strin
 }
 export function PickerHandoffReview({review,origin,mode,onMode,onBack,onConfirm,disabled,error}:Props){
   const heading=useRef<HTMLHeadingElement>(null)
-  useLayoutEffect(()=>{heading.current?.focus()},[review.id])
+  useLayoutEffect(()=>{heading.current?.focus()},[])
   return <div className="picker-review">
     <header>
       <button type="button" className="ghost-button" onClick={onBack}><span aria-hidden="true">←</span>{t('pickerBack')}</button>
-      <h2 ref={heading} tabIndex={-1}>{t('pickerReviewTitle')}</h2>
+      <h2 ref={heading} tabIndex={-1} data-menu-focus>{t('pickerReviewTitle')}</h2>
     </header>
     <div className="picker-review-body">
       <div className="picker-review-route">

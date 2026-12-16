@@ -1,11 +1,11 @@
-import {useEffect,useRef,useState,type KeyboardEvent,type ReactNode} from 'react'
-import type {EffortLevel} from '@mirai/contracts'
+import {useRef,useState,type KeyboardEvent,type ReactNode} from 'react'
+import type {AgentClient,EffortLevel} from '@mirai/contracts'
 import {Icon} from '../Icon'
 import {t} from '../settings/text'
 import {initialPickerFilter,toggleModelFavorite,useModelFavorites} from '../settings/modelFavorites'
 import {filterPickerModels,modelKey,orderedEfforts,pickerAgentName,type PickerFilter,type PickerModel} from './pickerRules'
 
-export type CatalogAgent={id:string;label:string;state:'ready'|'loading'|'error'|'unavailable';message?:string;models?:PickerModel[]}
+export type CatalogAgent={id:string;label:string;state:'ready'|'loading'|'error'|'unavailable';message?:string;models?:PickerModel[];inventoryStatus?:AgentClient['status'];fullLabel?:string}
 export type PickerSelection={model:PickerModel;effort?:EffortLevel}
 type Props={
   agents:CatalogAgent[];confirmed:PickerSelection;selection:PickerSelection;onSelect:(value:PickerModel)=>void
@@ -39,10 +39,10 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
   const unavailable=agents.filter(agent=>filter===agent.id || filter==='all' && agent.state==='error')
   const efforts=orderedEfforts(selection.model.efforts)
   const pending=modelKey(selection.model)!==modelKey(confirmed.model)||selection.effort!==confirmed.effort
-  useEffect(()=>{if(list.current)list.current.scrollTop=0},[filter,query])
 
   function chooseFilter(value:PickerFilter){
     setView(value)
+    if(list.current)list.current.scrollTop=0
     if(agentList.current)agentList.current.open=false
   }
   function navigateModels(event:KeyboardEvent){
@@ -81,7 +81,7 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
     })
   }
   function agentButtons(){
-    return agents.map(agent=><button key={agent.id} type="button" data-filter={agent.id} aria-pressed={filter===agent.id}
+    return agents.map(agent=><button key={agent.id} type="button" data-filter={agent.id} data-agent-status={agent.inventoryStatus} title={agent.fullLabel} aria-pressed={filter===agent.id}
       onClick={event=>{const summary=event.currentTarget.closest('details')?.querySelector('summary');chooseFilter(agent.id);summary?.focus()}}>
       <PickerAgentMark provider={agent.id}/>{agent.label}
     </button>)
@@ -90,11 +90,11 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
     <label className="picker-search">
       <Icon name="search"/>
       <input ref={search} data-menu-focus type="search" aria-label={t('pickerSearch')} placeholder={t('pickerSearch')}
-        value={query} onChange={event=>{setView(filter);setQuery(event.target.value)}} onKeyDown={navigateModels}/>
+        value={query} onChange={event=>{setView(filter);setQuery(event.target.value);if(list.current)list.current.scrollTop=0}} onKeyDown={event=>{if(event.key==='Enter')event.preventDefault();else navigateModels(event)}}/>
       <kbd>Esc</kbd>
     </label>
     <div className={`picker-columns${efforts.length||loadingEffort?' has-effort':''}`}>
-      <div className="picker-filters" aria-label={t('pickerAgents')}>
+      <nav className="picker-filters" aria-label={t('pickerAgents')}>
         <div className="picker-common-filters">
           <button type="button" aria-pressed={filter==='favorites'} data-filter="favorites" onClick={()=>chooseFilter('favorites')}>☆ {t('pickerFavorites')}</button>
           <button type="button" aria-pressed={filter==='all'} data-filter="all" onClick={()=>chooseFilter('all')}><Icon name="unified"/>{t('pickerAll')}</button>
@@ -104,7 +104,7 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
           <summary>{agents.find(agent=>agent.id===filter)?.label??t('pickerAgents')} <Icon name="chevron"/></summary>
           <div>{agentButtons()}</div>
         </details>
-      </div>
+      </nav>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Delegates arrow navigation to the model buttons. */}
       <div className="picker-model-list" ref={list} onKeyDown={event=>{
         if((event.target as HTMLElement).classList.contains('picker-model-select'))navigateModels(event)
@@ -117,7 +117,7 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
         {loading&&<p className="picker-note" role="status">{t('pickerLoadingModels')}</p>}
         {unavailable.filter(agent=>agent.state==='unavailable'||agent.state==='error').map(agent=><div className="picker-note" key={agent.id}>
           <p role={agent.state==='error'?'alert':'status'}>{agent.label} · {agent.message}</p>
-          {agent.state==='error'&&<button type="button" data-retry={agent.id} onClick={()=>onRetry(agent.id)}>{t('tryAgain')}</button>}
+          {agent.state==='error'&&<button type="button" data-retry={agent.id} onClick={()=>onRetry(agent.id)}>{t('pickerRetryCatalog')}</button>}
         </div>)}
         {!visible.length&&!legacy.length&&!loading&&!unavailable.some(agent=>agent.state==='error'||agent.state==='unavailable')&&
           <p className="picker-note" role="status">{t('pickerNoResults')}</p>}
@@ -127,6 +127,7 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
         {loadingEffort?<p role="status">{t('loading')}</p>:<div className="picker-effort-options" role="radiogroup" aria-label={t('pickerEffort')} onKeyDown={moveEffort}>
           {efforts.map((effort,index)=>{
             const checked=effort===selection.effort
+            // biome-ignore lint/a11y/useSemanticElements: The roving radio buttons retain focus while announcing the selected effort.
             return <button type="button" role="radio" aria-checked={checked} tabIndex={checked||(!selection.effort&&index===0)?0:-1}
               data-effort={effort} key={effort} onClick={()=>onEffort(effort)}>{effortLabel(effort)}</button>
           })}

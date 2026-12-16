@@ -12,7 +12,7 @@ export interface Session { provider?:ProviderName; titleSuggestion?:string; ende
   events: Event[]; queue: { items: QueueItem[]; paused: boolean }; pendingRequests: Event[]; running: boolean
   /** The conversation's Claude subagents, last state of each. */
   tasks: SubagentTask[]
-  assignmentSession?:string; model?: string; effort?:EffortLevel; context?: { used: number; window?: number }; status?: string; cwd?: string; showPreviousConversations?: boolean; historyAllowed?: boolean; failure?: string }
+  assignmentSession?:string; model?: string; modelLabel?: string; effort?:EffortLevel; context?: { used: number; window?: number }; status?: string; cwd?: string; showPreviousConversations?: boolean; historyAllowed?: boolean; failure?: string }
 export { sessionKey } from '@mirai/contracts'
 
 export function sessionEffectiveAccess(session: Session): AccessMode {
@@ -34,12 +34,13 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
         cwd: String(event.payload.cwd ?? ''), role: event.payload.role==='principal'?'independent':String(event.payload.role ?? 'additional'), events: previous?.events ?? [],
         queue: previous?.queue ?? { items: [], paused: false }, pendingRequests: previous?.pendingRequests ?? [], running: previous?.running ?? false, tasks: [],
         model: typeof event.payload.model === 'string' ? event.payload.model : previous?.model,
+        modelLabel:typeof event.payload.modelLabel==='string'?event.payload.modelLabel:previous?.modelLabel,
         effort:isEffortLevel(event.payload.effort)?event.payload.effort:previous?.effort,context: previous?.context })
     }
     const session = sessions.get(key)
     if (!session) continue
     if(event.kind==='session.provider' && isProviderName(event.payload.provider) && event.target.conversationId===session.target.conversationId){
-      session.provider=event.payload.provider;session.failure=undefined;session.model=undefined;session.effort=undefined
+      session.provider=event.payload.provider;session.failure=undefined;session.model=undefined;session.modelLabel=undefined;session.effort=undefined
     }
     if (event.kind === 'session.reset') {
       session.target = event.target
@@ -92,6 +93,7 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
       ...p.state === 'pending' ? [event] : []]
     if (event.kind === 'chat.model' && typeof p.model === 'string' && (p.provider===undefined||p.provider===session.provider)) {
       session.model=p.model
+      session.modelLabel=typeof p.modelLabel==='string'?p.modelLabel:undefined
       session.effort=isEffortLevel(p.effort)?p.effort:undefined
     }
     if (event.kind === 'turn.started') session.running = true

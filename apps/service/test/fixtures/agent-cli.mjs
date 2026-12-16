@@ -108,6 +108,8 @@ async function handle({method,params,id,result,error}){
     {id:'model-beta',model:'beta',displayName:'Beta',supportedReasoningEfforts:[{reasoningEffort:'medium'}],defaultReasoningEffort:'medium'},
     {id:'hidden-model',model:'hidden',displayName:'Hidden',hidden:true},
   ]})
+  if(method==='model/list'&&behavior!=='effort'&&process.env.MIRAI_FIXTURE_PICKER_CATALOG)
+    reply(id,{data:[{id:'fixture/codex',model:'fixture/codex',displayName:'Fixture Codex'}]})
   if(method==='thread/start'||method==='thread/resume'){
     config=params.config;dynamicTools=params.dynamicTools;server=config?.mcp_servers?.mirai;instructions=params.developerInstructions
     thread=params.threadId??thread;openNative(params.threadId);reply(id,{thread:{id:thread}})
@@ -119,7 +121,8 @@ async function handle({method,params,id,result,error}){
     if(installed&&method==='session/load')for(const text of previous)
       notify('session/update',{sessionId:thread,update:{sessionUpdate:'user_message_chunk',content:{type:'text',text}}})
     const options=behavior==='acp-effort'?{configOptions:pickerOptions()}:behavior==='config'?{configOptions:[{id:'model',category:'model',type:'select',currentValue:'default',
-      options:[{value:'fixture/model',name:'Fixture Model',description:'Modelo de teste'}]}]}:{}
+      options:[{value:'fixture/model',name:'Fixture Model',description:'Modelo de teste'}]}]}:
+      process.env.MIRAI_FIXTURE_PICKER_CATALOG?{models:{currentModelId:'fixture/'+name,availableModels:[{modelId:'fixture/'+name,name:'Fixture '+name}]}}:{}
     if((behavior==='config'||behavior==='resume')&&method==='session/load')
       notify('session/update',{sessionId:thread,update:{sessionUpdate:'user_message_chunk',content:{type:'text',
         text:behavior==='resume'?'Histórico SDK':'Conversa anterior '+thread}}})

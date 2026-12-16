@@ -37,13 +37,15 @@ export function MenuButton({label,button,buttonLabel,title,disabled,placement='b
     {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useAriaPropsSupportedByRole: the role is a prop, listbox or menu, both interactive and labelled. */}
     <div ref={element=>{menu.current=element;popupRef?.(element)}} id={id} popover="auto" role={role} aria-label={label} className={`menu ${placement} ${menuClassName}`} style={anchor}
       onKeyDown={keyDown} onToggle={event=>{
+        if(event.target!==event.currentTarget)return
         const opened=event.newState==='open'
         setOpen(opened)
         if(!opened){onClose?.();return}
         onOpen?.()
         requestAnimationFrame(()=>{
-          const selector=role==='dialog'?'[data-menu-focus]':'[aria-selected=true]:not(:disabled)'
-          ;(menu.current?.querySelector<HTMLElement>(selector) ?? items()[0])?.focus()
+          const selector=role==='dialog'?'[data-menu-focus]:not([inert] *)':'[aria-selected=true]:not(:disabled)'
+          const initial=menu.current?.querySelector<HTMLElement>(selector) ?? items()[0]
+          initial?.focus()
         })
       }}>
       {open && children(close)}

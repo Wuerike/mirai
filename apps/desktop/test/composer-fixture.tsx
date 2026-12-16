@@ -7,7 +7,7 @@ import {saveModelFavorite} from "../../ui/src/settings/modelFavorites"
 import {useRef,useState,type ReactNode} from "react"
 import {MenuButton} from "../../ui/src/ui/Menu"
 import { createRoot, type Root } from 'react-dom/client'
-import { sessionKey, type Target,type HandoffMode } from '@mirai/contracts'
+import { sessionKey,type EffortLevel,type Target,type HandoffMode } from '@mirai/contracts'
 import { Composer } from '../../ui/src/chat/Composer'
 import type { Session } from '../../ui/src/navigation'
 
@@ -132,7 +132,7 @@ function PickerDemo({options}:{options:PickerDemo}){
     recovery.current=command.action
     popup.current?.showPopover()
   }
-  return <section className="conversation-body picker-demo" style={{width:options.width??872,height:demoHeight}}>
+  return <section className="conversation-body picker-demo" style={{width:options.width??872,height:options.width===368?575:demoHeight}}>
     <header className="session-title-heading"><span>Sessão de teste</span><small>{options.started?'Sessão iniciada':'Rascunho'}</small></header>
     <div className="history-scroll">
       {options.started&&<div className="picker-demo-history">
@@ -185,5 +185,21 @@ export function mountPicker(options:PickerDemo={}){
   if(options.fav==='ready')for(const model of [opus,sonnet,gpt])saveModelFavorite(localStorage,model)
   if(options.fav==='unavailable')saveModelFavorite(localStorage,{...gpt,provider:'copilot'})
   mountFixture(<PickerDemo options={options}/>)
-  document.getElementById('composer-fixture')!.style.cssText='position:fixed;inset:0 auto auto 0;z-index:999;background:var(--canvas)'
+  showPickerFixture()
+}
+
+function showPickerFixture(){
+  const area=document.getElementById('composer-fixture')
+  if(area)area.style.cssText='position:fixed;inset:0 auto auto 0;z-index:999;background:var(--canvas)'
+}
+
+export function mountAppliedPicker(target:Target,model:string,modelLabel:string,effort:EffortLevel){
+  const session:Session={key:sessionKey(target),target,title:'Sessão de teste',provider:'claude',model,modelLabel,effort,
+    role:'independent',accessMode:'workspace-write',events:[],pendingRequests:[],running:false,tasks:[],queue:{items:[],paused:false}}
+  mountFixture(<section className="conversation-body picker-demo picker-applied" style={{width:872,height:170}}>
+    <header className="session-title-heading"><span>Sessão de teste</span><small>Rascunho</small></header>
+    <div className="history-scroll"/>
+    <Composer session={session} connected available canExecute failed={false} onResume={()=>{}}/>
+  </section>)
+  showPickerFixture()
 }
