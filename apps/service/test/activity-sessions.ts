@@ -31,7 +31,7 @@ import { projectSessions, sessionKey } from '../../ui/src/navigation'
 import { projectMatches } from '../../ui/src/projects/projectMatches'
 import { filterPickerModels,modelKey,orderedEfforts,type PickerModel } from '../../ui/src/chat/pickerRules'
 import { dispatch, chatsFor } from '../src/commands'
-import { closeTerminals } from '../src/environment/terminal'
+import { closeTerminals, liveTerminalCount, managedTerminalStatus, openTerminals, spawnSessionTerminal } from '../src/environment/terminal'
 import { candidates, impediment } from '../src/lifecycle/eligibility'
 import { adoptLegacyFolder } from '../src/lifecycle/removeActivityDisk'
 import type { Content, ProviderEvent, ProviderRegistry } from '../src/providers/provider'
@@ -272,6 +272,50 @@ test('MIRAI-SESSION-VIEW T2 descarta a geração anterior', async t => {
   assert.deepEqual(beginSessionView(store,firstRequest,viewOrigin),{generation:old.generation,created:false})
   assert.equal(readSessionView(store,first.sessionId!)?.terminalId,null)
   assert.equal(readSessionView(store,first.sessionId!)?.generation,current.generation)
+})
+
+test('MIRAI-SESSION-VIEW T3 executa com argumentos e diretório preservados', {timeout:20000}, async t => {
+  const {store,path,first,call}=await fixture(t)
+  const cwd=join(path,'diretório com espaços')
+  mkdirSync(cwd)
+  store.sql.prepare('UPDATE chat_sessions SET cwd=? WHERE id=?').run(cwd,first.sessionId!)
+  const script=join(cwd,'cli com espaços.cjs'), output=join(cwd,'argumentos.json')
+  writeFileSync(script,'require("node:fs").writeFileSync("argumentos.json",JSON.stringify(process.argv.slice(2)))')
+  const args=['--resume','native thread with spaces','$preservar']
+  const program={binary:process.execPath,command:process.execPath,prefix:[script],cwd,processCwd:cwd,env:process.env,fromWindows:false}
+  const opened=spawnSessionTerminal(store,first,'Agente',program,args)
+  await t.waitFor(()=>assert.equal(managedTerminalStatus(store,first,opened.id)?.exitCode,0),{timeout:12000})
+  assert.deepEqual(JSON.parse(readFileSync(output,'utf8')),args)
+  const snapshot=await call('terminal.read',first,{id:opened.id})
+  assert.equal(snapshot.exitCode,0)
+})
+
+test('MIRAI-SESSION-VIEW T3 mantém uma instância visível para a aba da sessão', {timeout:30000}, async t => {
+  const {store,path,first,scope,call,create}=await fixture(t)
+  const script=join(path,'cli interativa.cjs')
+  writeFileSync(script,'console.log("PTY PRONTO");process.stdin.resume();process.stdin.on("data",()=>process.exit(0))')
+  const program={binary:process.execPath,command:process.execPath,prefix:[script],cwd:path,processCwd:path,env:process.env,fromWindows:false}
+  const opened=spawnSessionTerminal(store,first,'Agente',program,[])
+  assert.equal(liveTerminalCount(store),1)
+  assert.equal(openTerminals(store,scope)[0].id,opened.id)
+  assert.deepEqual(await call('terminal.list',scope),{terminals:[]})
+  await t.waitFor(async ()=>assert.match(String((await call('terminal.read',first,{id:opened.id})).output),/PTY PRONTO/),{timeout:12000})
+  assert.equal(managedTerminalStatus(store,first,opened.id)?.pid,opened.pid)
+  assert.ok(opened.pid>0)
+  await assert.rejects(call('terminal.read',scope,{id:opened.id}),{issue:{code:'terminalUnavailableForThisTarget',args:[]}})
+  await assert.rejects(call('terminal.write',await create(),{id:opened.id,input:'x\r'}),{issue:{code:'terminalUnavailableForThisTarget',args:[]}})
+  await assert.rejects(call('terminal.close',first,{id:opened.id}),{issue:{code:'theTerminalIsStillRunning',args:[]}})
+  await assert.rejects(call('workspace.archive',scope),{issue:{code:'theTerminalIsStillRunning',args:[]}})
+  await call('terminal.write',first,{id:opened.id,input:'exit\r'})
+  await t.waitFor(()=>assert.equal(managedTerminalStatus(store,first,opened.id)?.exitCode,0),{timeout:12000})
+  assert.equal(liveTerminalCount(store),0)
+})
+
+test('MIRAI-SESSION-VIEW T3 recusa executar fora do diretório da sessão', async t => {
+  const {store,path,first}=await fixture(t)
+  const program={binary:process.execPath,command:process.execPath,prefix:[],cwd:path,processCwd:dirname(path),env:process.env,fromWindows:false}
+  assert.throws(()=>spawnSessionTerminal(store,first,'Agente',program,[]),{issue:{code:'terminalUnavailableForThisTarget',args:[]}})
+  assert.equal(liveTerminalCount(store),0)
 })
 
 const unavailableSelection=(error:unknown)=>{
