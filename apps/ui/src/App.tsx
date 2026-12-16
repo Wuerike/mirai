@@ -7,12 +7,11 @@ import { tabPanelId, tabTitle } from './tabs/WorkspaceTabs'
 import { WorkspacePane } from './tabs/WorkspacePane'
 import { NewTabMenu } from './tabs/NewTabMenu'
 import { type CSSProperties, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
-import { projectSessions, sessionKey, useEnvironments, type Session } from './navigation'
+import { projectActivitySessionGroups, projectSessions, sessionKey, useEnvironments, type Session } from './navigation'
 import { Conversation } from './chat/Conversation'
 import { SessionPane } from './chat/SessionPane'
 import { SubagentView } from './chat/SubagentView'
 import { SessionSubagents } from './chat/SessionSubagents'
-import { latestTasks, type SubagentTask } from './chat/subagents'
 import {SubscriptionFooter} from './SubscriptionFooter'
 import { Home } from './Home'
 import { canSplitTab, formatMessage, command, isInside, layoutFor, tabKey, type TabGroupId, type WorkspaceTab, type Target } from '@mirai/contracts'
@@ -194,17 +193,8 @@ export function App() {
     setOpenSetup(undefined)
   }
   const environmentEvents=currentEnv?.events
-  const subagentsBySession=useMemo(()=>{
-    const groups=new Map<string,SubagentTask[]>()
-    // Include previous conversations so resetting a chat doesn't hide its subagents.
-    const tasks=latestTasks(environmentEvents?.filter(e=>e.kind==='chat.task' && e.target.workspaceId===workspaceId) ?? [])
-    for (const task of tasks) {
-      const key=sessionKey(task.target), group=groups.get(key)
-      if (group) group.push(task)
-      else groups.set(key,[task])
-    }
-    return groups
-  },[environmentEvents,workspaceId])
+  const sessionGroups=useMemo(()=>projectActivitySessionGroups(sessions,environments.flatMap(env=>env.events)),[sessions,environments])
+  const activityGroup=scopeId ? sessionGroups.get(scopeId) : undefined
   const lastTabChange=currentEnv?.events.findLast(e=>e.target.workspaceId===workspaceId && (e.kind==='session.ended' || e.kind==='terminal.renamed'))?.sequence
   const projectRevision=currentEnv?.events.findLast(e=>e.target.workspaceId===workspaceId && e.kind.startsWith('worktree.'))?.sequence ?? 0
   // biome-ignore lint/correctness/useExhaustiveDependencies: sessions can end and terminals can be renamed in another window.
@@ -232,7 +222,7 @@ export function App() {
     void update(scope,{select:key})
   }
   const activitySessions = sessions.filter(s=>s.target.workspaceId===workspaceId && s.target.environmentId===environmentId)
-  const visibleSessions = activitySessions.filter(s=>!s.ended)
+  const visibleSessions = activityGroup?.open ?? []
   const active = activities.filter(a=>!a.archived), archived = activities.filter(a=>a.archived)
   const connected = environments.some(env => env.connected)
   const waiting = loading || environments.some(env => env.connected === undefined)
@@ -273,7 +263,7 @@ export function App() {
       </div>
       {open && <div className="nav-sessions">
         {activitySessions.map(session=>{
-          const tasks=subagentsBySession.get(session.key)
+          const tasks=activityGroup?.tasks.get(session.key)
           if (session.ended && !tasks) return null
           return <div key={session.key}>
             {session.ended ? <div className="nav-ended-session">{session.title} {t('endedSuffix')}</div> :

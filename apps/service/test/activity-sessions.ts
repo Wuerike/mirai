@@ -27,7 +27,8 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test, { type TestContext } from 'node:test'
 import { ApplicationError, appError, command, layoutFor, moveTab, removeTab, resourceMention, SERVICE_API_REVISION, splitTab, tabKey, validTabLayout, type AccessMode, type Data, type Event as MiraiEvent, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
-import { projectSessions, sessionKey } from '../../ui/src/navigation'
+import { stripKey } from '../../ui/src/tabs/useTabStrips'
+import { projectActivitySessionGroups, projectSessions, sessionKey } from '../../ui/src/navigation'
 import { projectMatches } from '../../ui/src/projects/projectMatches'
 import { filterPickerModels,modelKey,orderedEfforts,type PickerModel } from '../../ui/src/chat/pickerRules'
 import { dispatch, chatsFor } from '../src/commands'
@@ -3620,4 +3621,46 @@ test('PKT18 catálogo indisponível conserva o favorito e abre Todos até voltar
   assert.equal(initialPickerFilter([],favorites),'all')
   assert.equal(initialPickerFilter([{...model,provider:'claude'}],favorites),'all')
   assert.equal(initialPickerFilter([model],readModelFavorites(profile)),'favorites')
+})
+
+test('MIRAI-SESSION-VIEW T20 projeta sessões por ambiente e atividade',async t=>{
+  const {store,first,create,call,scope}=await fixture(t)
+  const closed=await create()
+  const task=(target:Target,taskId:string,state:string,description:string)=>{
+    store.append(command('provider.event',target),'chat.task',{taskId,state,description,at:1,startedAt:1})
+  }
+  task(first,'finish','running','Terminando')
+  task(first,'finish','completed','Terminou')
+  task(first,'active','running','Em execução')
+  task(closed,'old','completed','Histórico encerrado')
+  await call('session.end',closed)
+  const original=store.events(0)
+  const copy=original.filter(event=>event.target.sessionId===first.sessionId).map(event=>({...event,
+    target:{...event.target,environmentId:'secondary'},
+    payload:event.kind==='chat.task'?{...event.payload,description:'Outro ambiente'}:event.payload}))
+  const secondary={...scope,environmentId:'secondary'}
+  const groups=(events=original)=>projectActivitySessionGroups(
+    [...projectSessions(events),...projectSessions(copy)],[...events,...copy])
+
+  await t.test('isola o mesmo ID de atividade e sessão em outro ambiente',()=>{
+    const result=groups()
+    assert.equal(result.size,2)
+    assert.deepEqual(result.get(stripKey(secondary))?.open.map(session=>session.target.environmentId),['secondary'])
+    assert.equal(result.get(stripKey(secondary))?.tasks.get(sessionKey({...first,environmentId:'secondary'}))?.[0]?.description,'Outro ambiente')
+    assert.equal(result.get(stripKey(scope))?.tasks.get(sessionKey(first))?.[0]?.description,'Terminou')
+  })
+
+  await t.test('separa encerradas e conserva seu histórico de subagentes',()=>{
+    const group=groups().get(stripKey(scope))
+    assert.deepEqual(group?.open.map(session=>session.target.sessionId),[first.sessionId])
+    assert.deepEqual(group?.ended.map(session=>session.target.sessionId),[closed.sessionId])
+    assert.deepEqual(group?.tasks.get(sessionKey(closed))?.map(task=>[task.description,task.state]),[['Histórico encerrado','completed']])
+    assert.equal(group?.running,1)
+  })
+
+  await t.test('navegação de aba independe de sessões agrupadas e trabalho em execução',()=>{
+    const before=groups()
+    store.append(command('tabs.select',scope),'tabs.changed',{selected:tabKey({kind:'session',target:first})})
+    assert.deepEqual(groups(store.events(0)),before)
+  })
 })

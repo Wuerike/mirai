@@ -4,6 +4,7 @@ import {type Message,eventErrorText, isEffortLevel,isProviderName,type EffortLev
 import { useEffect, useState } from 'react'
 import { projectSessionTitles, sessionKey, sessionAccessMode, sessionMessageSender, type SessionMessageSender, type AccessMode, command, type DesktopApi, type Event, isRecord, type Target } from '@mirai/contracts'
 import { latestTasks, type SubagentTask } from './chat/subagents'
+import { stripKey } from './tabs/useTabStrips'
 
 declare global { interface Window { mirai?: DesktopApi } }
 export interface QueueItem { id: string; text: string; attachments: unknown[]; sender?: SessionMessageSender }
@@ -105,6 +106,45 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
   }
   return [...sessions.values()]
 }
+export interface ActivitySessionGroup {
+  open:Session[]
+  ended:Session[]
+  tasks:Map<string,SubagentTask[]>
+  running:number
+}
+
+export function projectActivitySessionGroups(sessions:Session[],events:Event[]) {
+  const groups=new Map<string,ActivitySessionGroup>()
+  const known=new Map(sessions.map(session=>[session.key,session]))
+  for(const session of sessions) {
+    const key=stripKey(session.target)
+    let group=groups.get(key)
+    if(!group){group={open:[],ended:[],tasks:new Map(),running:0};groups.set(key,group)}
+    const items=session.ended ? group.ended : group.open
+    items.push(session)
+  }
+  const eventsByActivity=new Map<string,Event[]>()
+  for(const event of events) {
+    if(event.kind!=='chat.task'||!known.has(sessionKey(event.target)))continue
+    const key=stripKey(event.target)
+    const activityEvents=eventsByActivity.get(key)
+    if(activityEvents)activityEvents.push(event)
+    else eventsByActivity.set(key,[event])
+  }
+  for(const [key,activityEvents] of eventsByActivity){
+    const group=groups.get(key)
+    if(!group)continue
+    for(const task of latestTasks(activityEvents)) {
+      const id=sessionKey(task.target)
+      const tasks=group.tasks.get(id)
+      if(tasks)tasks.push(task)
+      else group.tasks.set(id,[task])
+      if(task.state==='running'&&!known.get(id)?.ended)group.running++
+    }
+  }
+  return groups
+}
+
 interface EnvironmentView { id: string; connected?: boolean; error?:string; issue?:Message; events: Event[] }
 export function useEnvironments() {
   const [environments, setEnvironments] = useState<EnvironmentView[]>([])
