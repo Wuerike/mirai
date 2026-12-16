@@ -673,11 +673,10 @@ test('PACK Preferência de agente reaparece com o cliente e mantém login penden
   assert.deepEqual(await agentAttempts(page),[])
 })
 
-async function composerAgentOptions(page,available=true){
+async function composerAgentOptions(page){
   await openRealPicker(page)
-  const options=await page.eval(available=>[...document.querySelectorAll('.picker-wide-agents [data-agent-status]')]
-    .filter(button=>(['ready','login'].includes(button.dataset.agentStatus))===available)
-    .map(button=>[button.dataset.filter,button.title]),available)
+  const options=await page.eval(()=>[...document.querySelectorAll('.picker-wide-agents [data-filter]')]
+    .map(button=>[button.dataset.filter,button.title]))
   await page.key('Escape')
   await waitFor(page,()=>!document.querySelector('.model-catalog-menu:popover-open'))
   return options
@@ -690,11 +689,10 @@ async function waitComposerAgents(page,expected){
     return
   }
   await openRealPicker(page)
-  await waitFor(page,expected=>{
-    const buttons=[...document.querySelectorAll('.picker-wide-agents [data-agent-status]')]
-    return buttons.length===4&&JSON.stringify(buttons.filter(button=>['ready','login'].includes(button.dataset.agentStatus))
-      .map(button=>button.dataset.filter))===JSON.stringify(expected)
-  },expected)
+  await waitFor(page,expected=>['wide','narrow'].every(layout=>{
+    const buttons=[...document.querySelectorAll(`.picker-${layout}-agents [data-filter]`)]
+    return JSON.stringify(buttons.map(button=>button.dataset.filter))===JSON.stringify(expected)
+  }),expected)
   await page.key('Escape')
   await waitFor(page,()=>!document.querySelector('.model-catalog-menu:popover-open'))
 }
@@ -749,9 +747,6 @@ test('PACK Compositor vazio mantém a sessão e o rascunho no ambiente de origem
   await packCommand(page,'providers.detect',source.scope)
   await waitComposerAgents(page,['claude'])
   assert.equal(await page.eval(()=>document.querySelector('.picker-trigger').disabled),false)
-  assert.deepEqual(await composerAgentOptions(page,false),[
-    ['codex','Codex · não instalado'],['opencode','OpenCode · não instalado'],['copilot','GitHub Copilot · não instalado'],
-  ])
   const {tabs:[{target}]}=await packCommand(page,'tabs.read',source.scope)
   const draft='Rascunho do ambiente de origem'
   await clickAgentControl(page,'.composer-field textarea')
@@ -763,14 +758,15 @@ test('PACK Compositor vazio mantém a sessão e o rascunho no ambiente de origem
   await openFixtureActivity(page,first)
   await waitComposerAgents(page,['claude'])
   assert.equal(await page.eval(()=>document.querySelector('.composer-field textarea').value),draft)
-  await removeFile(join(source.dir,'agent-present-claude'))
-  await packCommand(page,'providers.detect',source.scope)
-  await waitComposerAgents(page,[])
-  await waitFor(page,()=>document.querySelector('.chat-note')?.textContent==='Claude Code está indisponível neste ambiente.')
   await openRealPicker(page)
   await choosePickerFilter(page,'claude')
+  await removeFile(join(source.dir,'agent-present-claude'))
+  await packCommand(page,'providers.detect',source.scope)
+  await waitFor(page,()=>document.querySelector('.model-catalog-menu:popover-open')&&
+    !document.querySelector('.picker-wide-agents [data-filter], .picker-narrow-agents')&&
+    document.querySelector('.picker-common-filters [data-filter=all]')?.getAttribute('aria-pressed')==='true')
+  await waitFor(page,()=>document.querySelector('.chat-note')?.textContent==='Claude Code está indisponível neste ambiente.')
   assert.deepEqual(await pickerNames(page),[])
-  await waitFor(page,()=>document.querySelector('.picker-note')?.textContent.includes('Claude · não instalado'))
   assert.equal(await page.eval(()=>document.querySelector('.picker-footer .primary').disabled),true)
   await page.key('Escape')
   assert.match(await triggerText(page),/Claude Code/)
@@ -902,7 +898,7 @@ test('PACK-061 Cliente sem login sinaliza autenticação',async t=>{
   assert.ok(await usageClientState(page,'opencode','OpenCode','Nenhuma assinatura identificada'))
 })
 
-test('PACK-057 Os seletores mostram agentes indisponíveis e o rodapé consulta os detectados',async t=>{
+test('PACK-057 Configurações lista todos os agentes e o composer e o rodapé exibem os detectados',async t=>{
   const page=await usagePage(t,'usage-inventory')
   await continueWithoutAgent(page)
   await openAgentSettings(page)
@@ -918,7 +914,6 @@ test('PACK-057 Os seletores mostram agentes indisponíveis e o rodapé consulta 
   await showComposer(page)
   await waitComposerAgents(page,['claude','opencode'])
   assert.deepEqual(await composerAgentOptions(page),options)
-  assert.deepEqual(await composerAgentOptions(page,false),disabled)
   await openUsage(page)
   await expectUsageAgents(page,['claude','opencode'])
   assert.match(await page.eval(()=>document.querySelector('.subscription-detail [data-provider=opencode]').textContent),/Autenticação pendente/)
@@ -3168,7 +3163,27 @@ test('AGENT-01 seleção inicial exibe o padrão e permite trocar antes do prime
   await waitFor(page,()=>document.querySelector('.picker-trigger .picker-agent-mark')?.dataset.provider==='opencode')
 })
 
-test('PICKER-C22 Motivos do inventário mantêm o rascunho',async t=>{
+test('Composer mostra o modelo efetivo do Codex antes de abrir o seletor ou enviar',async t=>{
+  const page=await pickerConversation(t)
+  await openAgentSettings(page)
+  await waitFor(page,selector=>document.querySelector(selector+' option[value=codex]:enabled'),defaultAgent)
+  await page.eval(selector=>{const el=document.querySelector(selector);el.value='codex';el.dispatchEvent(new Event('change',{bubbles:true}))},defaultAgent)
+  await showComposer(page)
+  await newTab(page,'Nova sessão')
+  await waitFor(page,()=>document.querySelector('.picker-trigger b')?.textContent==='GPT-5.4 mini')
+  assert.match(await triggerText(page),/Codex\s*·\s*GPT-5\.4 mini\s*·\s*Médio/)
+  assert.equal((await transport(page)).some(row=>row.agent==='codex'&&row.action==='open'),false)
+  await openRealPicker(page)
+  await waitFor(page,()=>document.querySelector('.picker-model-row[data-provider=codex][data-model=mini][data-selected=true]'))
+  assert.equal(await selectedEffort(page),'medium')
+  await page.key('Escape')
+  await message(page,'AUTOR com modelo automático')
+  await waitFor(page,()=>document.querySelector('.assistant-author[data-provider=codex]'))
+  const sent=(await transport(page)).find(row=>row.text==='AUTOR com modelo automático')
+  assert.deepEqual([sent.agent,sent.model,sent.effort],['codex',undefined,undefined])
+})
+
+test('PICKER-C22 Autenticação pendente fica visível e mantém o rascunho',async t=>{
   const page=await desktop(t,'setup')
   await continueWithoutAgent(page)
   await writeFile(join(page.dir,'agent-present-claude'),'externo')
@@ -3180,13 +3195,11 @@ test('PICKER-C22 Motivos do inventário mantêm o rascunho',async t=>{
   await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   await pick(page,'.composer-field textarea')
   await page.type('texto para tentar novamente')
+  await waitComposerAgents(page,['claude','copilot'])
   await openRealPicker(page)
-  for(const [id,pattern] of [['copilot',/Autenticação pendente/],['codex',/indisponível|falha/i]]){
-    await choosePickerFilter(page,id)
-    try{await waitFor(page,source=>new RegExp(source,'i').test(document.querySelector('.picker-note')?.textContent??''),pattern.source)}
-    catch(error){throw Error(`Status ${id}: ${await page.eval(()=>document.querySelector('.picker-model-list')?.textContent)}`,{cause:error})}
-    assert.deepEqual(await pickerNames(page),[])
-  }
+  await choosePickerFilter(page,'copilot')
+  await waitFor(page,()=>document.querySelector('.picker-note')?.textContent.includes('Autenticação pendente'))
+  assert.deepEqual(await pickerNames(page),[])
   await page.key('Escape')
   assert.equal(await page.eval(()=>document.querySelector('.composer-field textarea').value),'texto para tentar novamente')
 })

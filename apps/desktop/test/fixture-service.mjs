@@ -118,6 +118,7 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
     this.summary=options.summary
     this.pickerModel=options.model
     this.pickerEffort=options.effort
+    if(picker&&agent==='codex')this.openedModel={model:options.model??'mini',effort:options.effort??'medium'}
     if(!this.summary)trace({action:'openAttempt',agent,resume:id??null})
     if(this.summary&&existsSync(join(dir,'sem-resumo')))throw Error('origem sem login')
     if(id&&options.strictResume&&existsSync(join(dir,'falha-retomada')))throw Error('retomada indisponível')

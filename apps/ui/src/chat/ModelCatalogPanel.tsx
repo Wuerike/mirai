@@ -37,7 +37,8 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
   const search=useRef<HTMLInputElement>(null)
   const agentList=useRef<HTMLDetailsElement>(null)
   const models=agents.flatMap(agent=>agent.state==='ready'?agent.models??[]:[])
-  const filter=view??initialPickerFilter(models,favorites)
+  const filter=view!==undefined&&(view==='all'||view==='favorites'||agents.some(agent=>agent.id===view))
+    ? view : initialPickerFilter(models,favorites)
   const {visible,legacy}=filterPickerModels(models,filter,query,favorites)
   const loading=agents.some(agent=>(filter==='all'||filter==='favorites'||filter===agent.id)&&agent.state==='loading')
   const unavailable=agents.filter(agent=>filter===agent.id || filter==='all' && agent.state==='error')
@@ -131,10 +132,10 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
           <button type="button" aria-pressed={filter==='all'} data-filter="all" onClick={()=>chooseFilter('all')}><Icon name="unified"/>{t('pickerAll')}</button>
         </div>
         <div className="picker-wide-agents">{agentButtons()}</div>
-        <details className="picker-narrow-agents" ref={agentList}>
+        {agents.length>0&&<details className="picker-narrow-agents" ref={agentList}>
           <summary>{agents.find(agent=>agent.id===filter)?.label??t('pickerAgents')} <Icon name="chevron"/></summary>
           <div>{agentButtons()}</div>
-        </details>
+        </details>}
       </nav>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Delegates arrow navigation to the model buttons. */}
       <div className="picker-model-list" ref={list} onKeyDown={event=>{

@@ -34,6 +34,7 @@ function codexEffort(t: import('node:test').TestContext, behavior='effort') {
 test('PKT03 Codex anuncia níveis e padrão diferentes por modelo', async t=>{
   const {app}=codexEffort(t)
   await app.open()
+  assert.deepEqual(app.openedModel,{model:'beta',effort:'medium'})
   assert.deepEqual(await app.models(),[
     {value:'alpha',displayName:'Alpha',description:'',efforts:['low','high'],defaultEffort:'low'},
     {value:'beta',displayName:'Beta',description:'',efforts:['medium'],defaultEffort:'medium'},

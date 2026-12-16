@@ -1242,6 +1242,29 @@ test('PKT06 catálogo ligado ao modelo só altera a instância de consulta',asyn
   assert.equal(chats.session(first).model,null)
 })
 
+test('PKT06 catálogo Codex identifica o modelo efetivo sem iniciar a sessão principal',async t=>{
+  const {Codex}=await import('../src/providers/codex')
+  const models=[{value:'configured',displayName:'Configurado',description:''}]
+  t.mock.method(Codex.prototype,'models',async()=>models)
+  t.mock.method(Codex.prototype,'open',async function(this:InstanceType<typeof Codex>,thread?:string){
+    if(thread==='missing')throw Error('Thread unavailable')
+    this.openedModel=thread?{model:'restored',effort:'high'}:{model:'configured',effort:'medium'}
+    return thread??'ephemeral'
+  })
+  const {call,create,chats,store}=await fixture(t)
+  const target=await create({provider:'codex'})
+  assert.deepEqual(await call('chat.models',target,{provider:'codex'}),{provider:'codex',models,current:'configured',currentEffort:'medium'})
+  assert.equal(chats.session(target).thread_id,null)
+  assert.equal(chats.session(target).model,null)
+
+  const setThread=store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?')
+  setThread.run('saved',target.sessionId!)
+  assert.deepEqual(await call('chat.models',target,{provider:'codex'}),{provider:'codex',models,current:'restored',currentEffort:'high'})
+  assert.equal(chats.connectedProvider(target.sessionId!),undefined)
+  setThread.run('missing',target.sessionId!)
+  assert.deepEqual(await call('chat.models',target,{provider:'codex'}),{provider:'codex',models,current:'default'})
+})
+
 test('PKT06 indisponibilidade de catálogo é isolada do catálogo ativo',async t=>{
   t.mock.method(Claude.prototype,'models',async()=>[{value:'m',displayName:'Modelo',description:''}])
   const {first,call}=await fixture(t,{providers:{claude:fixtureProviders().claude!}})

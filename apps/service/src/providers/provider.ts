@@ -50,6 +50,7 @@ export type ProviderId = 'claude' | 'codex' | 'opencode' | 'copilot'
 
 export interface ChatProvider {
   readonly running:boolean
+  readonly openedModel?:{model:string;effort?:EffortLevel}
   readonly supportsSteering?:boolean
   readonly reopenOnAccessChange?:boolean
   open(thread?:string,tools?:Data[],instructions?:string,options?:OpenOptions):Promise<string>

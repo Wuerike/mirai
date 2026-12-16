@@ -126,7 +126,8 @@ async function handle({method,params,id,result,error}){
     reply(id,{data:[{id:'fixture/codex',model:'fixture/codex',displayName:'Fixture Codex'}]})
   if(method==='thread/start'||method==='thread/resume'){
     openingSandbox=params.sandbox;config=params.config;dynamicTools=params.dynamicTools;server=config?.mcp_servers?.mirai;instructions=params.developerInstructions
-    thread=params.threadId??thread;openNative(params.threadId);reply(id,{thread:{id:thread}})
+    thread=params.threadId??thread;openNative(params.threadId);reply(id,{thread:{id:thread},
+      ...(behavior==='effort'?{model:params.model??'beta',reasoningEffort:'medium'}:{})})
   }
   if(method==='session/new'||method==='session/load'){
     if(behavior==='auth'){send({id,error:{code:-32000,message:'Authentication required'}});return}

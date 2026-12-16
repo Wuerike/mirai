@@ -814,6 +814,8 @@ export class Chats {
     })
   }
 
+  connectedProvider(sessionId:string){return this.connections.get(sessionId)}
+
   models(request:Command){return sessionCatalog(this,request)}
 
   configure(request:Command){

@@ -363,7 +363,7 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
   max-height: none; margin-left: 0; padding: 0; overflow: hidden;
   border-color: var(--field-line); border-radius: var(--r-xl);
 }
-.picker-trigger { max-width: 100%; background: var(--side); color: var(--text-soft); }
+.picker-trigger { max-width: 100%; color: var(--text-soft); }
 .picker-trigger > :is(b,span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .picker-trigger > b { color: var(--text); }
 .picker-trigger-effort { font-weight: 600; color: var(--accent); }

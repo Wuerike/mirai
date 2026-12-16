@@ -35,6 +35,7 @@ export const launchCodex=async(cwd:string,env?:NodeJS.ProcessEnv,restricted=fals
 
 export class Codex implements ChatProvider {
   readonly reopenOnAccessChange = true
+  openedModel?:{model:string;effort?:EffortLevel}
   private rpc?:LineRpc
   private thread=''
   private turn=''
@@ -81,8 +82,10 @@ export class Codex implements ChatProvider {
     const common = { cwd, approvalPolicy:'never', sandbox:full?'danger-full-access':'read-only',
       developerInstructions:guidance, model:options.model, config, ...(!full && {environments:[]}) }
     const response=await rpc.request(id?'thread/resume':'thread/start',{...common,...id?
-      {threadId:id}:{dynamicTools:tools,ephemeral:options.summary??false}})
+      {threadId:id,...(options.summary&&{excludeTurns:true})}:{dynamicTools:tools,ephemeral:options.summary??false}})
     if(!isRecord(response.thread)||typeof response.thread.id!=='string'||(id && response.thread.id!==id))throw appError('invalidCodexConversationReference')
+    this.openedModel=typeof response.model==='string'&&response.model?{model:response.model,
+      ...(isEffortLevel(response.reasoningEffort)?{effort:response.reasoningEffort}:{})}:undefined
     this.model=options.model
     this.effort=options.effort
     this.thread=response.thread.id
