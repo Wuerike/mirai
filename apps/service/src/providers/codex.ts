@@ -3,13 +3,19 @@ import { appError } from "@mirai/contracts"
 import {promisify} from 'node:util'
 import {execFile} from 'node:child_process'
 import {once} from 'node:events'
-import {isRecord,type AccessMode,type Data} from '@mirai/contracts'
-import {currentAccess,providerMessageText,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent} from './provider'
-import {LineRpc,type AgentLaunch} from './rpc'
+import {isEffortLevel,isRecord,type AccessMode,type ChatModel,type Data,type EffortLevel} from '@mirai/contracts'
+import {currentAccess,providerMessageText,ProviderRejected,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent} from './provider'
+import {LineRpc,RpcRequestError,type AgentLaunch} from './rpc'
 import {sessionMcp} from './mcp'
 import {isGlobalSessionTool} from '../sessions/permissions'
 
 import {resolveAgentProgram,startAgentProgram} from './program'
+
+function codexRejection(data:unknown){
+  const code=isRecord(data)?data.codexErrorInfo:data
+  if(code==='contextWindowExceeded')return 'context'
+  if(code==='usageLimitExceeded'||code==='rateLimitExceeded'||code==='sessionBudgetExceeded'||code==='apiKeySpendLimitExceeded')return 'quota'
+}
 
 const localOnly = {
   'features.shell_tool':false, 'features.unified_exec':false, 'features.multi_agent':false, 'features.multi_agent_v2':false,
@@ -35,6 +41,7 @@ export class Codex implements ChatProvider {
   private at=0
   private sending=false
   private model?:string
+  private effort?:EffortLevel
   private tools=new Set<string>()
   private results=new Map<string,(result:Data)=>void>()
   private mcp?: Awaited<ReturnType<typeof sessionMcp>>
@@ -77,6 +84,7 @@ export class Codex implements ChatProvider {
       {threadId:id}:{dynamicTools:tools,ephemeral:options.summary??false}})
     if(!isRecord(response.thread)||typeof response.thread.id!=='string'||(id && response.thread.id!==id))throw appError('invalidCodexConversationReference')
     this.model=options.model
+    this.effort=options.effort
     this.thread=response.thread.id
     return this.thread
   }
@@ -91,7 +99,9 @@ export class Codex implements ChatProvider {
     }else if(method==='turn/completed'){
       if(this.turn===turnId)this.turn=''
       this.emit({kind:'completed',threadId,turnId,status:turn.status==='completed'?'completed':turn.status==='interrupted'?'interrupted':'failed',
-        durationMs:Date.now()-this.at,at:Date.now(),...isRecord(turn.error)?{text:String(turn.error.message)}:{}})
+        durationMs:Date.now()-this.at,at:Date.now(),...isRecord(turn.error)?{
+          text:String(turn.error.message),rejection:codexRejection(turn.error)??'other',
+        }:{}})
     }else if(method==='item/completed' && isRecord(p.item) && p.item.type==='agentMessage'){
       this.emit({kind:'item',threadId,turnId,item:{kind:'text',itemId:String(p.item.id),text:String(p.item.text),streaming:false,at:Date.now()}})
     }else if(method==='item/tool/call' && id!==undefined && isGlobalSessionTool(p.tool)){
@@ -119,17 +129,27 @@ export class Codex implements ChatProvider {
     this.sending=true
     try{
       const full=currentAccess(this.permissions).mode==='full-access'
-      const res=await this.rpc.request('turn/start',{threadId:thread,input,model:this.model,approvalPolicy:'never',
+      const res=await this.rpc.request('turn/start',{threadId:thread,input,model:this.model,effort:this.effort==='default'?null:this.effort,approvalPolicy:'never',
         sandboxPolicy:full ? {type:'dangerFullAccess'} : {type:'readOnly',networkAccess:false},
         ...(!full && {environments:[]})})
       if(!isRecord(res.turn)||typeof res.turn.id!=='string')throw appError('invalidCodexTurn')
       return res.turn.id
+    }catch(error){
+      const rejection=error instanceof RpcRequestError?codexRejection(error.data):undefined
+      if(rejection&&error instanceof Error)throw new ProviderRejected(error.message,rejection)
+      throw error
     }finally{this.sending=false}
   }
   async history(thread:string){
     if(!this.rpc||thread!==this.thread)throw appError('invalidCodexConversation')
     const data=await this.rpc.request('thread/read',{threadId:thread,includeTurns:true})
     return isRecord(data.thread)&&Array.isArray(data.thread.turns)?data.thread.turns.filter(isRecord):[]
+  }
+  async findHandoffReceipt(thread:string,marker:string,turnId?:string){
+    const turn=(await this.history(thread)).find(entry=>entry.status==='completed'&&(!turnId||entry.id===turnId)&&
+      Array.isArray(entry.items)&&entry.items.some(item=>isRecord(item)&&item.type==='userMessage'&&Array.isArray(item.content)&&
+        item.content.some(part=>isRecord(part)&&typeof part.text==='string'&&part.text.startsWith(marker))))
+    return typeof turn?.id==='string'?turn.id:undefined
   }
   async interrupt(){if(this.turn)await this.rpc?.request('turn/interrupt',{threadId:this.thread,turnId:this.turn})}
   toolResult(id:number|string,text:string,success:boolean){
@@ -138,9 +158,17 @@ export class Codex implements ChatProvider {
   }
   setAccess(mode:AccessMode,mediated:boolean){Object.assign(this.permissions,{mode,mediated})}
   async setModel(model?:string){this.model=model}
-  async models(){
+  async setEffort(effort?:EffortLevel){this.effort=effort}
+  async models():Promise<ChatModel[]>{
     const result=await this.rpc?.request('model/list',{})
-    return Array.isArray(result?.data)?result.data.filter(isRecord).map(m=>({value:String(m.model),displayName:String(m.displayName),description:String(m.description??'')})):[]
+    return Array.isArray(result?.data)?result.data.filter(isRecord).flatMap(model=>{
+      if(model.hidden===true||typeof model.model!=='string'||typeof model.displayName!=='string')return []
+      const efforts=Array.isArray(model.supportedReasoningEfforts)?model.supportedReasoningEfforts.filter(isRecord)
+        .map(option=>option.reasoningEffort).filter(isEffortLevel):[]
+      const defaultEffort=isEffortLevel(model.defaultReasoningEffort)&&efforts.includes(model.defaultReasoningEffort)?model.defaultReasoningEffort:undefined
+      return [{value:model.model,displayName:model.displayName,description:String(model.description??''),
+        ...(efforts.length?{efforts}:{}),...(defaultEffort?{defaultEffort}:{})}]
+    }):[]
   }
   async commands(){return []}
   async close() {

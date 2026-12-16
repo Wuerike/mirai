@@ -10,6 +10,7 @@ interface StartOptions {
   sessionId?:string
   resume?:string
   model?:string
+  effort?:string
   instructions?:string
   tools?:Data[]
   summary?:boolean
@@ -120,14 +121,14 @@ class ClaudeStream {
 
 export async function openClaudeTransport(cwd:string,options:StartOptions,handlers:Handler,resolveProgram=installed) {
   const program=await resolveProgram(cwd)
-  const {summary,tools=[],sessionId,resume,model,instructions,accessMode='ask-for-approval'}=options
+  const {summary,tools=[],sessionId,resume,model,effort,instructions,accessMode='ask-for-approval'}=options
   const mcp=summary||!tools.length?undefined:await sessionMcp(tools,handlers.tool,program.fromWindows)
   const args=['--print','--verbose','--input-format','stream-json','--output-format','stream-json',
     '--await-initialize','--permission-mode',!summary && accessMode==='full-access' ? 'bypassPermissions' : 'default',
     '--include-partial-messages','--replay-user-messages',
     '--disallowedTools',globalSessionTools.join(','),
     ...sessionId?['--session-id',sessionId]:[],...resume?['--resume',resume]:[],
-    ...model?['--model',model]:[]]
+    ...model?['--model',model]:[],...effort?['--effort',effort]:[]]
   if(summary){
     args.push('--tools','','--strict-mcp-config','--setting-sources','','--settings','{"disableAllHooks":true}',
       '--disable-slash-commands','--no-session-persistence','--permission-prompts','none')

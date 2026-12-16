@@ -137,14 +137,24 @@ async function handle(frame){
           assert.equal(value('--model'),'fixture-model')
         }
       }
+      if(behavior==='effort-resume'){
+        assert.equal(value('--resume'),sessionId)
+        assert.equal(value('--effort'),'high')
+      }
+      const models=behavior.startsWith('effort')?[
+        {value:'fixture-model',displayName:'Modelo Fixture',description:'',supportedEffortLevels:['low','high']},
+        {value:'quick',displayName:'Rápido',description:''},
+      ]:[{value:'fixture-model',displayName:'Modelo Fixture',description:''}]
       reply(frame.request_id,{hooks_applied:behavior!=='no-hook',hook_on_failure_supported:true,
-        models:[{value:'fixture-model',displayName:'Modelo Fixture',description:''}],commands:[{name:'compact',description:'Compactar',argumentHint:''}]})
+        models,commands:[{name:'compact',description:'Compactar',argumentHint:''}]})
     }else if(subtype==='set_permission_mode'){
       effectiveMode=mode
       reply(frame.request_id,{mode})
-    }
-    else if(subtype==='set_model'){
+    }else if(subtype==='set_model'){
       assert.equal(frame.request.model,'second-model')
+      reply(frame.request_id,{})
+    }else if(subtype==='apply_flag_settings'&&behavior==='effort'){
+      assert.deepEqual(frame.request.settings,{effortLevel:'low'})
       reply(frame.request_id,{})
     }else if(subtype==='interrupt'){
       interrupted=true
@@ -155,6 +165,19 @@ async function handle(frame){
   assert.equal(frame.type,'user')
   assert.equal(frame.session_id,sessionId)
   if(behavior==='agent'||installed)return agent(frame)
+  if(behavior==='handoff'){
+    const prompt=frame.message.content
+    send({...frame,isReplay:true})
+    if(prompt==='desconectar'){process.exit(0)}
+    if(prompt==='cota'){
+      event({type:'assistant',error:'rate_limit',message:{id:randomUUID(),role:'assistant',content:[]}})
+      event({type:'result',subtype:'success',is_error:true,result:'Rate limit',duration_ms:1,usage:{input_tokens:1,output_tokens:0}})
+    }else{
+      assert.deepEqual(prompt,[{type:'image',source:{type:'base64',media_type:'image/png',data:'eA=='}},{type:'text',text:'histórico'}])
+      complete()
+    }
+    return
+  }
   if(behavior==='resume'||behavior==='summary'){
     if(behavior==='resume')assert.deepEqual(frame.message.content,[{type:'text',text:'Nova permissão'},
       {type:'image',source:{type:'base64',media_type:'image/png',data:'eA=='}},{type:'text',text:'/compact'}])

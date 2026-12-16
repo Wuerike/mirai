@@ -1,6 +1,6 @@
 import {translate} from './settings/text'
 import {locale} from './settings/locale'
-import {type Message,eventErrorText, isProviderName,type ProviderName} from '@mirai/contracts'
+import {type Message,eventErrorText, isEffortLevel,isProviderName,type EffortLevel,type ProviderName} from '@mirai/contracts'
 import { useEffect, useState } from 'react'
 import { projectSessionTitles, sessionKey, sessionAccessMode, sessionMessageSender, type SessionMessageSender, type AccessMode, command, type DesktopApi, type Event, isRecord, type Target } from '@mirai/contracts'
 import { latestTasks, type SubagentTask } from './chat/subagents'
@@ -12,7 +12,7 @@ export interface Session { provider?:ProviderName; titleSuggestion?:string; ende
   events: Event[]; queue: { items: QueueItem[]; paused: boolean }; pendingRequests: Event[]; running: boolean
   /** The conversation's Claude subagents, last state of each. */
   tasks: SubagentTask[]
-  model?: string; context?: { used: number; window?: number }; status?: string; cwd?: string; showPreviousConversations?: boolean; archivedHistory?: string[]; historyAllowed?: boolean; failure?: string }
+  model?: string; modelLabel?: string; effort?: EffortLevel; context?: { used: number; window?: number }; status?: string; cwd?: string; showPreviousConversations?: boolean; archivedHistory?: string[]; historyAllowed?: boolean; failure?: string }
 export { sessionKey } from '@mirai/contracts'
 
 export function projectSessions(events: Event[], language=locale()): Session[] {
@@ -27,11 +27,15 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
         accessMode:sessionAccessMode(event.payload.accessMode,'full-access'),
         cwd: String(event.payload.cwd ?? ''), events: previous?.events ?? [],
         queue: previous?.queue ?? { items: [], paused: false }, pendingRequests: previous?.pendingRequests ?? [], running: previous?.running ?? false, tasks: [],
-        model: typeof event.payload.model === 'string' ? event.payload.model : previous?.model, context: previous?.context })
+        model: typeof event.payload.model === 'string' ? event.payload.model : previous?.model,
+        modelLabel:typeof event.payload.modelLabel==='string'?event.payload.modelLabel:previous?.modelLabel,
+        effort:isEffortLevel(event.payload.effort)?event.payload.effort:previous?.effort,context: previous?.context })
     }
     const session = sessions.get(key)
     if (!session) continue
-    if(event.kind==='session.provider' && isProviderName(event.payload.provider)){session.provider=event.payload.provider;session.failure=undefined;session.model=undefined}
+    if(event.kind==='session.provider' && isProviderName(event.payload.provider) && event.target.conversationId===session.target.conversationId){
+      session.provider=event.payload.provider;session.failure=undefined;session.model=undefined;session.modelLabel=undefined;session.effort=undefined
+    }
     if (event.kind === 'session.reset') {
       session.target = event.target
       session.events = []
@@ -77,7 +81,11 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
       .map(i => ({ id: String(i.id), text: String(i.text ?? ''), attachments: Array.isArray(i.attachments) ? i.attachments : [], sender: sessionMessageSender(i.sender) })) : [] }
     if (event.kind === 'chat.request') session.pendingRequests = [...session.pendingRequests.filter(r => r.payload.requestId !== p.requestId),
       ...p.state === 'pending' ? [event] : []]
-    if (event.kind === 'chat.model' && typeof p.model === 'string') session.model = p.model
+    if (event.kind === 'chat.model' && typeof p.model === 'string' && (p.provider===undefined||p.provider===session.provider)) {
+      session.model=p.model
+      session.modelLabel=typeof p.modelLabel==='string'?p.modelLabel:undefined
+      session.effort=isEffortLevel(p.effort)?p.effort:undefined
+    }
     if (event.kind === 'turn.started') session.running = true
     if (event.kind === 'turn.completed') {
       session.running = false

@@ -1,10 +1,11 @@
 import { sessionFile, readyTrees, draftsInstructions } from './files'
 import { ApplicationError, appError, eventErrorFields, isRecord, isTarget, resolveLocale, type Locale } from "@mirai/contracts"
-import {initHandoffs,cancelHandoff,confirmHandoff,reconcileHandoff,previewHandoff,type ContextMessage} from './handoff'
+import {initHandoffs,cancelHandoff,confirmHandoff,reconcileHandoff,previewHandoff,prepareHandoff,type ContextMessage} from './handoff'
 import {isProviderName,providerNames} from '@mirai/contracts'
 import { createHash, randomUUID } from 'node:crypto'
-import { accessModes, command, readResourceMention, sessionAccessMode, sessionKey, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
-import { accessUnchanged, providerMessageText, type ChatProvider, type Content, type OpenOptions, type ProviderAccess, type ProviderEvent, type ProviderId, type ProviderRegistry } from '../providers/provider'
+import { setTimeout as delay } from 'node:timers/promises'
+import { accessModes, command, readResourceMention, sessionAccessMode, sessionKey, type AccessMode, type Command, type Data, type EffortLevel, type Target } from '@mirai/contracts'
+import { accessUnchanged, providerMessageText, ProviderRejected, type ChatProvider, type Content, type OpenOptions, type ProviderAccess, type ProviderEvent, type ProviderId, type ProviderRegistry } from '../providers/provider'
 import { providerRegistry } from '../providers/registry'
 import type { ChatItem } from '../providers/translate'
 import { edit, enqueue, initQueue, next, pause, queued, recordRouteDecision, remove, resume, type MessageRoute, type Queued } from './queue'
@@ -25,6 +26,7 @@ import { allowHistory, archiveConversation, initRestore, previousMessages } from
 
 import { initMemory } from '../lifecycle/memory'
 import { archived, initArchive } from '../lifecycle/archive'
+import { configuration, sessionCatalog, validateConfiguration } from './catalog'
 
 export interface ChatSession {
   display_locale?: Locale
@@ -33,7 +35,7 @@ export interface ChatSession {
   next_access_mode?: AccessMode | null
   title_suggestion?:string|null
   id: string; workspace: string; conversation: string; cwd: string; title: string
-  thread_id: string | null; model?: string | null; ended_at: number | null
+  thread_id: string | null; model?: string | null; effort?: EffortLevel | null; ended_at: number | null
 }
 const fieldCodes = {
   Terminal:'invalidTerminal', Item:'invalidItem', Atividade:'invalidActivity', Pergunta:'invalidQuestion', Resultado:'invalidResult', Resposta:'invalidAnswer', Mensagem:'invalidMessage', Modelo:'invalidModel', Nome:'invalidName', Turno:'invalidTurn', Título:'invalidTitle', Instrução:'invalidInstruction', Operação:'invalidOperation', Arquivo:'invalidFile', Caminho:'invalidPath', Referência:'invalidReference', Projeto:'invalidProject'
@@ -45,11 +47,14 @@ export function textField(value: unknown, label: keyof typeof fieldCodes): strin
 
 /** Bytes of a tool output kept in chat_outputs. */
 const maxOutput = 1 << 20
+const catalogVersion = 6
 
 const modeInstructions: Record<AccessMode,string> = {
   'ask-for-approval': 'This turn uses Ask for approval. Reading and searching local files is allowed. Mirai asks before edits, commands, network access or external tool calls that still require approval.',
   'full-access': 'This turn uses Full access. Use native tools to edit files and run commands beyond the activity when the task calls for it. Mirai does not require tool approval in this mode.',
 }
+
+interface Staging { receive:(event:ProviderEvent)=>void; promoted:boolean; connection?:Promise<ChatProvider> }
 
 export class Chats {
   readonly requests: Requests
@@ -61,6 +66,7 @@ export class Chats {
   private connections = new Map<string, Promise<ChatProvider>>()
   private closing = new Map<string,Promise<void>>()
   private messageApprovals = new Map<string, AbortController>()
+  private staging = new Set<Promise<ChatProvider>>()
   private accessRevisions = new Map<string, number>()
   /** What a mirai_file write replaced, by call, until its settled item is recorded with it (up to 1 MB). */
   readonly replaced = new Map<string, string>()
@@ -76,6 +82,7 @@ export class Chats {
     CREATE TABLE IF NOT EXISTS chat_outputs (session_id TEXT NOT NULL REFERENCES chat_sessions(id), item_id TEXT NOT NULL, output TEXT NOT NULL,
       cut INTEGER NOT NULL, PRIMARY KEY(session_id,item_id))`)
     if (!store.sql.prepare('PRAGMA table_info(chat_sessions)').all().some(column => column.name === 'model')) store.sql.exec('ALTER TABLE chat_sessions ADD COLUMN model TEXT')
+    if (!store.sql.prepare("SELECT 1 FROM pragma_table_info('chat_sessions') WHERE name='effort'").get()) store.sql.exec('ALTER TABLE chat_sessions ADD COLUMN effort TEXT')
     if (!store.sql.prepare("SELECT 1 FROM pragma_table_info('chat_sessions') WHERE name='display_locale'").get())
       store.sql.exec("ALTER TABLE chat_sessions ADD COLUMN display_locale TEXT NOT NULL DEFAULT 'en'")
     store.sql.exec('CREATE INDEX IF NOT EXISTS chat_sessions_workspace ON chat_sessions(workspace)')
@@ -261,17 +268,26 @@ export class Chats {
     return this.serial(req.target,async()=>{
       if(req.action==='handoff.cancel')return cancelHandoff(this,req)
       if(req.action==='handoff.check')return reconcileHandoff(this,req)
-      const session=this.session(req.target)
-      if (!(await this.connections.get(session.id))?.running) await this.applyPendingMode(session)
+      const session=await this.settleHandoffAccess(req.target)
       this.preparing.add(session.id)
       try{return await confirmHandoff(this,req)}finally{this.preparing.delete(session.id)}
     })
   }
-  async preview(req:Command){
-    await this.serial(req.target,async()=>{
-      const session=this.session(req.target)
-      if (!(await this.connections.get(session.id))?.running) await this.applyPendingMode(session)
+  private async settleHandoffAccess(target:Target){
+    const session=this.session(target)
+    if (!(await this.connections.get(session.id))?.running) await this.applyPendingMode(session)
+    return session
+  }
+
+  prepareHandoff(req:Command){
+    return this.serial(req.target,async()=>{
+      await this.settleHandoffAccess(req.target)
+      return prepareHandoff(this,req)
     })
+  }
+
+  async preview(req:Command){
+    await this.serial(req.target,()=>this.settleHandoffAccess(req.target))
     return previewHandoff(this,req)
   }
 
@@ -284,6 +300,7 @@ export class Chats {
       if(event.kind==='item'&&event.item.kind==='text')parts.set(event.item.itemId,event.item.text)
       if(event.kind==='completed'){
         if(event.status==='completed')finish([...parts.values()].join('\n'))
+        else if(event.rejection)fail(new ProviderRejected(event.text??appError('theSourceDidNotFinishTheSummary').message,event.rejection))
         else fail(appError('theSourceDidNotFinishTheSummary'))
       }
       if(event.kind==='disconnected')fail(Error(event.text))
@@ -309,7 +326,7 @@ export class Chats {
       return this.store.once(req,()=>{
         if(this.store.sql.prepare("SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=? AND kind IN ('chat.message','turn.started')").get(session.conversation))throw appError('useAHandoffAfterTheFirstSend')
         this.disconnectSession(session.id)
-        this.store.sql.prepare('UPDATE chat_sessions SET provider=?,thread_id=NULL,model=NULL WHERE id=?').run(provider,session.id)
+        this.store.sql.prepare('UPDATE chat_sessions SET provider=?,thread_id=NULL,model=NULL,effort=NULL WHERE id=?').run(provider,session.id)
         this.store.append(req,'session.provider',{provider})
         return {provider}
       })
@@ -324,8 +341,31 @@ export class Chats {
     return factory
   }
 
+  async stageDestination(session:ChatSession, receive:Staging['receive']){
+    const startsThread = !session.thread_id
+    const stage:Staging={receive,promoted:false}
+    const app=await this.connect(session,{strictResume:true},false,stage)
+    const connection=stage.connection!
+    return {
+      app,
+      promote:()=>{
+        const source=this.connections.get(session.id)
+        stage.promoted=true
+        this.staging.delete(connection)
+        this.connections.set(session.id,connection)
+        void source?.then(agent=>agent.close()).catch(()=>{})
+        if(startsThread&&session.provider==='codex'&&session.thread_id)
+          this.store.sql.prepare('INSERT OR IGNORE INTO native_session_tool_catalogs(conversation,provider,thread,version) VALUES(?,?,?,?)')
+            .run(session.conversation,session.provider,session.thread_id,catalogVersion)
+      },
+      discard:()=>{
+        if(this.staging.delete(connection))app.close()
+      },
+    }
+  }
+
   /** The session's agent process, opened on first use. Options can reopen it at an earlier point. */
-  async connect(session: ChatSession, options: OpenOptions = {}, persist=true): Promise<ChatProvider> {
+  async connect(session: ChatSession, options: OpenOptions = {}, persist=true, stage?:Staging): Promise<ChatProvider> {
     await this.closing.get(session.id)
     this.session(this.target(session))
     if (archived(this.store,session.workspace)) return Promise.reject(appError('activityArchived'))
@@ -336,13 +376,19 @@ export class Chats {
     if (persist && latest.provider !== session.provider) return this.connect(latest,options)
     if (persist) Object.assign(session,latest)
     const current = this.connections.get(session.id)
-    if (current) return current
+    if (current&&!stage) return current
     const fileInstructions = draftsInstructions(this, session)
     const target = this.target(session)
-    const active=()=>persist || this.store.sql.prepare('SELECT provider FROM chat_sessions WHERE id=?').get(session.id)?.provider===session.provider
+    const active=()=>stage?stage.promoted:persist || this.store.sql.prepare('SELECT provider FROM chat_sessions WHERE id=?').get(session.id)?.provider===session.provider
     let opened = false
     const receive = (event:ProviderEvent) => {
       if (this.closed) return
+      if(stage&&!stage.promoted){
+        if(!this.staging.has(connection))return
+        if(event.kind==='tool')app.toolResult(event.requestId,'A passagem aguarda confirmação',false)
+        else stage.receive(event)
+        return
+      }
       if (this.connections.get(session.id) !== connection) return
       if(!active()){
         if(event.kind==='tool')app.toolResult(event.requestId,'A passagem aguarda confirmação',false)
@@ -367,17 +413,16 @@ export class Chats {
     const hasPrevious = this.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=? LIMIT 1').get(session.id)
     const historyInstructions=hasPrevious ? 'Only use mirai_history to consult earlier conversations after explicit permission.' : ''
     const priorThread = session.thread_id
-    const catalogVersion = 6
     const legacyCatalog = provider === 'codex' && !!priorThread && !this.store.sql.prepare(`SELECT 1 FROM native_session_tool_catalogs
       WHERE conversation=? AND provider=? AND thread=? AND version>=?`).get(session.conversation, provider, priorThread, catalogVersion)
     const connection = app.open(priorThread ?? undefined, sessionTools(!!hasPrevious),
       `${modeInstructions[session.accessMode]} ${historyInstructions} ${fileInstructions} ${sessionToolInstructions}`.trim(),
-      { ...session.model ? { model: session.model } : {}, legacyCatalog, ...provider==='claude'&&priorThread?{
+      { model:session.model??undefined,effort:session.effort??undefined, legacyCatalog, ...provider==='claude'&&priorThread?{
         strictResume:!!this.store.sql.prepare('SELECT 1 FROM native_conversations WHERE conversation=? AND provider=? AND last_sequence>0')
           .get(session.conversation,provider),
       }:{}, ...options })
       .then(async thread => {
-        if (this.closed || this.connections.get(session.id)!==connection) throw appError('connectionClosed')
+        if (this.closed || (stage ? !this.staging.has(connection) : this.connections.get(session.id)!==connection)) throw appError('connectionClosed')
         opened = true
         session.thread_id = thread
         if(persist)this.store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run(thread, session.id)
@@ -386,12 +431,14 @@ export class Chats {
             .run(session.conversation, provider, thread, catalogVersion)
         return app
       }).catch(async error => {
+        this.staging.delete(connection)
         if (this.connections.get(session.id) === connection) this.connections.delete(session.id)
         await app.close()
         if (persist && !this.closed) this.store.append(command('provider.reconnect',target),'provider.intervention',eventErrorFields(error))
         throw error
       })
-    this.connections.set(session.id, connection)
+    if(stage){stage.connection=connection;this.staging.add(connection)}
+    else this.connections.set(session.id, connection)
     return connection
   }
 
@@ -767,11 +814,52 @@ export class Chats {
     })
   }
 
-  /** The models the session's Claude Code offers, and the chosen one. */
-  async models(request: Command) {
-    const session = this.session(request.target)
-    const app = await this.connect(session)
-    return { models: (await app.models()).map(({ value, displayName, description }) => ({ value, displayName, description })), current: session.model ?? 'default' }
+  models(request:Command){return sessionCatalog(this,request)}
+
+  configure(request:Command){
+    return this.serial(request.target,async()=>{
+      const existing=this.store.receipt(request)
+      if(existing)return existing
+      const session=this.session(request.target)
+      if(archived(this.store,session.workspace))throw appError('activityArchived')
+      const provider=session.provider??'claude'
+      const choice=configuration(request.action==='chat.setEffort'?
+        {provider,model:session.model??'default',effort:request.payload.effort}:request.payload)
+      const switching=provider!==choice.provider
+      if(switching&&this.store.sql.prepare(`SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=?
+        AND kind IN ('chat.message','turn.started') LIMIT 1`).get(session.conversation))throw appError('useAHandoffAfterTheFirstSend')
+      const model=await validateConfiguration(this,session,choice)
+      this.session(request.target)
+      const connection=this.connections.get(session.id)
+      const app=await connection
+      if(switching){
+        await this.disconnectSession(session.id)
+      }else if(app){
+        while(app.running&&!this.closed&&this.connections.get(session.id)===connection)await delay(25)
+        this.session(request.target)
+        if(this.closed||this.connections.get(session.id)!==connection)throw appError('agentDisconnected',providerNames[provider])
+        try{
+          if(choice.model!==(session.model??'default'))await app.setModel(choice.model)
+          if(choice.effort||session.effort){
+            if(!app.setEffort)throw appError('invalidEffort')
+            await app.setEffort(choice.effort)
+          }
+        }catch(error){
+          // Reconnect from the last confirmed tuple if a provider changed only part of it.
+          await this.disconnectSession(session.id)
+          throw error
+        }
+      }
+      return this.store.once(request,()=>{
+        if(switching){
+          this.store.sql.prepare('UPDATE chat_sessions SET provider=?,thread_id=NULL WHERE id=?').run(choice.provider,session.id)
+          this.store.append(request,'session.provider',{provider:choice.provider})
+        }
+        this.store.sql.prepare('UPDATE chat_sessions SET model=?,effort=? WHERE id=?').run(choice.model,choice.effort??null,session.id)
+        this.store.append(request,'chat.model',{...choice,modelLabel:model?.displayName})
+        return choice
+      })
+    })
   }
 
   /** The `/` commands the session's Claude Code offers, plus Mirai's "/clear" and "/new" (both archive the conversation). */
@@ -793,7 +881,7 @@ export class Chats {
     const app = await this.connect(session)
     await app.setModel(model)
     return this.store.once(request, () => {
-      this.store.sql.prepare('UPDATE chat_sessions SET model=? WHERE id=?').run(model, session.id)
+      this.store.sql.prepare('UPDATE chat_sessions SET model=?,effort=NULL WHERE id=?').run(model, session.id)
       this.store.append(request, 'chat.model', { model })
       return { model }
     })
@@ -917,6 +1005,6 @@ export class Chats {
   close() {
     this.closed = true
     for (const id of this.messageApprovals.keys()) this.cancelMessageApproval(id)
-    for (const connection of this.connections.values()) void connection.then(app => app.close(), () => {})
+    for (const connection of [...this.connections.values(), ...this.staging]) void connection.then(app => app.close(), () => {})
   }
 }

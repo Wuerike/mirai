@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { type Command, type Data, type Event, appError, parseEvent } from '@mirai/contracts'
-import { backupProfile, checkProfileEnvironment, migrateProfile } from './migrateProfile'
+import { backupProfile, checkProfileEnvironment, migrateProfile } from './migrateProfile.ts'
 
 const schemaVersion = 2
 

@@ -12,6 +12,8 @@ interface ClaudeHistoryMessage {
   uuid:string
   session_id:string
   parent_tool_use_id:string|null
+  parentUuid?: string
+  isApiErrorMessage?: boolean
   message:Data
 }
 
@@ -83,7 +85,9 @@ async function read(cwd:string,folder:string,sessionId:string,onRejected?:()=>vo
             continue
           }
           messages.push({type:row.type,uuid:row.uuid,session_id:sessionId,
-            parent_tool_use_id:typeof row.parent_tool_use_id==='string'?row.parent_tool_use_id:null,message:row.message})
+            parent_tool_use_id:typeof row.parent_tool_use_id==='string'?row.parent_tool_use_id:null,
+            ...(typeof row.parentUuid==='string' && {parentUuid:row.parentUuid}),
+            ...(row.isApiErrorMessage === true && {isApiErrorMessage:true}),message:row.message})
         }else if(row.sessionId===sessionId){
           if(row.type==='custom-title'&&typeof row.customTitle==='string')customTitle=row.customTitle
           if(row.type==='ai-title'&&typeof row.aiTitle==='string')summary=row.aiTitle
@@ -100,4 +104,29 @@ export async function getClaudeSession(cwd:string,sessionId:string,env=process.e
   if(!claudeSessionId.test(sessionId))return
   const project=await projectFolder(cwd,env)
   if(project)return read(project.canonical,project.folder,sessionId,onRejected)
+}
+
+/** A saved prompt alone cannot establish that Claude completed the handoff. */
+export async function claudeHandoffReceipt(cwd:string,thread:string,marker:string,turnId?:string){
+  let invalid=false
+  const history=await getClaudeSession(cwd,thread,process.env,()=>{invalid=true})
+  if(!history||invalid)return
+  const chain=new Set<string>()
+  for(const row of history.messages){
+    if(row.parent_tool_use_id)continue
+    if(typeof row.parentUuid==='string'&&chain.has(row.parentUuid)){
+      if(row.type==='assistant'&&isRecord(row.message)&&!row.isApiErrorMessage&&
+        (row.message.stop_reason==='end_turn'||row.message.stop_reason==='stop_sequence'))return row.uuid
+      if(row.type==='user'){
+        const content=isRecord(row.message)?row.message.content:undefined
+        if(!Array.isArray(content)||!content.length||!content.every(block=>isRecord(block)&&block.type==='tool_result'))continue
+      }
+      chain.add(row.uuid)
+    }else if(row.type==='user'&&(!turnId||row.uuid===turnId)&&isRecord(row.message)){
+      const content=row.message.content
+      const matches=typeof content==='string'?content.startsWith(marker):Array.isArray(content)&&
+        content.some(block=>isRecord(block)&&block.type==='text'&&typeof block.text==='string'&&block.text.startsWith(marker))
+      if(matches)chain.add(row.uuid)
+    }
+  }
 }

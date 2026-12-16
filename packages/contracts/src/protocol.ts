@@ -7,7 +7,7 @@ export * from './sessionMessage.ts'
 
 export const PROTOCOL_VERSION = 1 as const
 // Bump when the desktop requires new service commands or incompatible command semantics.
-export const SERVICE_API_REVISION = 24
+export const SERVICE_API_REVISION = 25
 
 export const accessModes = ['ask-for-approval','full-access'] as const
 export type AccessMode = typeof accessModes[number]
@@ -154,6 +154,30 @@ export * from './resourceMentions.ts'
 export const providerNames={claude:'Claude Code',codex:'Codex',opencode:'OpenCode',copilot:'GitHub Copilot'} as const
 export type ProviderName=keyof typeof providerNames
 export const isProviderName=(value:unknown):value is ProviderName=>typeof value==='string' && Object.hasOwn(providerNames,value)
+
+export const effortLevels = ['none','minimal','low','medium','high','xhigh','max','ultra','default'] as const
+export type EffortLevel = typeof effortLevels[number]
+export const isEffortLevel = (value: unknown): value is EffortLevel => effortLevels.some(level => level === value)
+
+export type ChatConfiguration = { provider: ProviderName; model: string; effort?: EffortLevel }
+export type ChatModel = {
+  value: string
+  displayName: string
+  description: string
+  efforts?: readonly EffortLevel[]
+  defaultEffort?: EffortLevel
+  legacy?: boolean
+}
+export type ChatModelCatalog = {
+  provider: ProviderName
+  models: ChatModel[]
+  current?: string
+  currentEffort?: EffortLevel
+}
+
+export type HandoffMode = 'summary' | 'history'
+export type HandoffStatus = 'ready' | 'preparing' | 'sending' | 'delivered' | 'rejected' | 'uncertain' | 'cancelled' | 'resume_failed'
+
 export interface AgentClient {
   id: ProviderName
   status: 'missing' | 'login' | 'ready' | 'incompatible' | 'failed'

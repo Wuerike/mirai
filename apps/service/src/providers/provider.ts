@@ -1,8 +1,12 @@
-import type { AccessMode, Data, Message, SessionMessageSender } from '@mirai/contracts'
+import type { AccessMode, ChatModel, Data, EffortLevel, Message, SessionMessageSender } from '@mirai/contracts'
 import type { Answer, Ask } from '../sessions/requests'
 import type { TimelineEvent } from './translate'
 
-export type ProviderEvent = { threadId: string; turnId?: string } & (
+export type ProviderRejection = 'quota' | 'context' | 'other'
+export class ProviderRejected extends Error {
+  constructor(message:string,readonly rejection:ProviderRejection){super(message)}
+}
+export type ProviderEvent = { threadId: string; turnId?: string; rejection?: ProviderRejection } & (
   | Exclude<TimelineEvent, { kind: 'prompt' }>
   | { kind: 'started'; at: number; initiator?: 'agent' }
   | { kind: 'tool'; requestId: string; callId: string; tool: string; args: Data }
@@ -17,7 +21,13 @@ export interface Content {
 export function providerMessageText(content: Content) {
   return content.sessionMessage ? JSON.stringify({ miraiSessionMessage: content.sessionMessage }) + '\n\n' + content.text : content.text
 }
-export interface OpenOptions { strictResume?:boolean; summary?:boolean; model?: string; legacyCatalog?: boolean }
+export interface OpenOptions {
+  strictResume?:boolean
+  summary?:boolean
+  model?:string
+  effort?:EffortLevel
+  legacyCatalog?:boolean
+}
 
 /** How the session's tool calls are decided: Mirai's policy first, then a card. Without it a session has no tools. */
 export interface Permissions {
@@ -46,13 +56,16 @@ export interface ChatProvider {
   send(thread:string,content:Content,options?:{priority?:'now';composed?:boolean}):Promise<string>
   sendReviewed?(thread:string,text:string):Promise<string>
   history(thread:string):Promise<Data[]>
+  findHandoffReceipt?(thread:string,marker:string,turnId?:string):Promise<string|undefined>
   interrupt():Promise<void>
   close():void|Promise<void>
   setAccess(mode:AccessMode,mediated:boolean,note:string):void|Promise<void>
   toolResult(id:number|string,text:string,success:boolean):void
-  models():Promise<{value:string;displayName:string;description:string}[]>
+  models():Promise<ChatModel[]>
+  modelCapabilities?(model:string):Promise<ChatModel|undefined>
   commands():Promise<{name:string;description:string;argumentHint:string}[]>
   setModel(model?:string):Promise<void>
+  setEffort?(effort?:EffortLevel):Promise<void>
 }
 
 export type ProviderFactory = (cwd:string,emit:(event:ProviderEvent)=>void,permissions:Permissions)=>ChatProvider

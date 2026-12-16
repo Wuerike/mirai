@@ -2,6 +2,7 @@ import { appError } from '@mirai/contracts'
 import { randomUUID } from 'node:crypto'
 import { renameSync, rmSync } from 'node:fs'
 import type { DatabaseSync } from 'node:sqlite'
+import { handoffContextPosition } from './handoffPosition.ts'
 
 export function checkProfileEnvironment(sql: DatabaseSync, environmentId: string) {
   const count = sql.prepare(`SELECT COUNT(*) AS n FROM sqlite_schema
@@ -25,8 +26,10 @@ export function backupProfile(sql: DatabaseSync, file: string) {
 }
 
 export function migrateProfile(sql: DatabaseSync) {
+  const recoverable = recoverableHandoffs(sql)
   if (hasTable(sql, 'chat_sessions')) migrateSessions(sql)
   migrateEvents(sql)
+  migrateHandoffContext(sql,recoverable)
   migrateReceipts(sql)
   if (hasTable(sql, 'workspace_tabs')) {
     sql.exec(`UPDATE workspace_tabs SET tabs=(${normalizeTabs('workspace_tabs.tabs')})
@@ -43,6 +46,24 @@ export function migrateProfile(sql: DatabaseSync) {
   if (sql.prepare('PRAGMA foreign_key_check').get()) throw appError('incompatibleDatabaseVersion')
 }
 
+function recoverableHandoffs(sql:DatabaseSync) {
+  if (!hasTable(sql,'chat_sessions') ||
+    !sql.prepare("SELECT 1 FROM pragma_table_info('agent_handoffs') WHERE name='selected_model'").get()) return []
+  const rows=sql.prepare(`SELECT h.id,h.session_id,h.conversation,h.end_seq FROM agent_handoffs h
+    JOIN chat_sessions s ON s.id=h.session_id AND s.conversation=h.conversation
+    WHERE h.state IN ('sending','uncertain') AND h.selected_model IS NOT NULL
+      AND h.source=s.provider AND h.access_mode=s.accessMode`).all()
+  return rows.filter(row=>row.end_seq===handoffContextPosition(sql,String(row.conversation)))
+}
+
+function migrateHandoffContext(sql:DatabaseSync,rows:ReturnType<typeof recoverableHandoffs>) {
+  if (!rows.length) return
+  // Migration can append an access event. Carry forward cuts that were still current under the old policy.
+  const update=sql.prepare(`UPDATE agent_handoffs SET access_mode=(SELECT accessMode FROM chat_sessions WHERE id=?),
+    end_seq=? WHERE id=?`)
+  for (const row of rows) update.run(row.session_id,handoffContextPosition(sql,String(row.conversation)),row.id)
+}
+
 function hasTable(sql: DatabaseSync, name: string) {
   return sql.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(name) !== undefined
 }
@@ -51,6 +72,7 @@ function migrateSessions(sql: DatabaseSync) {
   // Rebuild because delegation was UNIQUE. Foreign keys retain the original table name.
   const definitions = sql.prepare(`SELECT sql FROM sqlite_schema WHERE tbl_name='chat_sessions' AND sql IS NOT NULL
     AND (type='trigger' OR (type='index' AND name='chat_sessions_workspace'))`).all()
+  const effort = sql.prepare("SELECT 1 FROM pragma_table_info('chat_sessions') WHERE name='effort'").get() ? 'effort' : 'NULL'
   sql.exec(`DROP TABLE IF EXISTS edit_conflicts;
     DROP TABLE IF EXISTS write_reservations;
     DROP TABLE IF EXISTS edit_authorizations;
@@ -62,14 +84,14 @@ function migrateSessions(sql: DatabaseSync) {
     CREATE TABLE migrated_chat_sessions (
       id TEXT PRIMARY KEY, workspace TEXT NOT NULL, conversation TEXT NOT NULL UNIQUE, cwd TEXT NOT NULL,
       title TEXT NOT NULL, thread_id TEXT, accessMode TEXT NOT NULL, next_access_mode TEXT,
-      model TEXT, display_locale TEXT NOT NULL DEFAULT 'en', title_suggestion TEXT, ended_at INTEGER,
+      model TEXT, effort TEXT, display_locale TEXT NOT NULL DEFAULT 'en', title_suggestion TEXT, ended_at INTEGER,
       provider TEXT NOT NULL DEFAULT 'claude'
     );
-    INSERT INTO migrated_chat_sessions(id,workspace,conversation,cwd,title,thread_id,accessMode,model,display_locale,title_suggestion,ended_at,provider)
+    INSERT INTO migrated_chat_sessions(id,workspace,conversation,cwd,title,thread_id,accessMode,model,effort,display_locale,title_suggestion,ended_at,provider)
       SELECT id,workspace,conversation,cwd,title,thread_id,
         CASE WHEN accessMode='full-access' AND parent IS NULL AND delegation IS NULL THEN 'full-access'
           ELSE 'ask-for-approval' END,
-        model,display_locale,title_suggestion,ended_at,provider FROM chat_sessions;
+        model,${effort},display_locale,title_suggestion,ended_at,provider FROM chat_sessions;
 
     DROP TABLE chat_sessions;
     ALTER TABLE migrated_chat_sessions RENAME TO chat_sessions;`)

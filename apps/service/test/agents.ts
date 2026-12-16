@@ -15,9 +15,65 @@ import {chatsFor,dispatch} from '../src/commands'
 import {closeTerminals} from '../src/environment/terminal'
 import {probeAgentProgram,resolveAgentProgram,startAgentProgram} from '../src/providers/program'
 import {OpenCode} from '../src/providers/opencode'
+import {Codex} from '../src/providers/codex'
 import type {AgentLaunch} from '../src/providers/rpc'
 import type {ProviderEvent} from '../src/providers/provider'
 import {controlledAgents} from './fixtures/agents'
+
+function codexEffort(t: import('node:test').TestContext, behavior='effort') {
+  const cwd = mkdtempSync(join(tmpdir(), 'mirai-codex-effort-'))
+  const trace = join(cwd, 'trace.jsonl')
+  const events:ProviderEvent[]=[]
+  const app = new Codex(cwd, event=>events.push(event), {mode:'ask-for-approval',mediated:true,
+    ask:async()=>({decision:'deny'})}, (path:string)=>({cwd:path,child:spawn(process.execPath,
+      [resolve('apps/service/test/fixtures/agent-cli.mjs'),'codex','fixture',behavior,trace],{cwd:path,stdio:'pipe'})}))
+  t.after(async()=>{app.close();await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})})
+  return {app,events,calls:()=>readFileSync(trace,'utf8').trim().split('\n').map(line=>JSON.parse(line))}
+}
+
+test('PKT03 Codex anuncia níveis e padrão diferentes por modelo', async t=>{
+  const {app}=codexEffort(t)
+  await app.open()
+  assert.deepEqual(await app.models(),[
+    {value:'alpha',displayName:'Alpha',description:'',efforts:['low','high'],defaultEffort:'low'},
+    {value:'beta',displayName:'Beta',description:'',efforts:['medium'],defaultEffort:'medium'},
+  ])
+})
+
+test('PKT03 Codex envia effort com o modelo no primeiro turno retomado', async t=>{
+  const {app,calls}=codexEffort(t)
+  const thread=await app.open('destino',[],undefined,{model:'alpha',effort:'high'})
+  await app.send(thread,{text:'Continue a conversa.'})
+  const turn=calls().find(({method})=>method==='turn/start')
+  assert.equal(turn.params.threadId,'destino')
+  assert.equal(turn.params.model,'alpha')
+  assert.equal(turn.params.effort,'high')
+  assert.deepEqual(turn.params.sandboxPolicy,{type:'readOnly',networkAccess:false})
+})
+
+test('PKT12 Codex distingue início de turno do desfecho confirmado',async t=>{
+  const {app,events}=codexEffort(t,'handoff-codex')
+  const thread=await app.open()
+  const turn=await app.send(thread,{text:'contexto'})
+  assert.equal(events.some(event=>event.kind==='completed'),false)
+  await t.waitFor(()=>assert.ok(events.some(event=>event.kind==='completed'&&event.turnId===turn&&event.status==='completed')))
+})
+
+test('PKT12 Codex transmite as rejeições estruturadas de contexto e cota',async t=>{
+  const {app,events}=codexEffort(t,'handoff-codex')
+  const thread=await app.open()
+  const turn=await app.send(thread,{text:'rejeição'})
+  await t.waitFor(()=>assert.equal(events.find(event=>event.kind==='completed'&&event.turnId===turn)?.rejection,'context'))
+  await assert.rejects(app.send(thread,{text:'recusa-rpc'}),{rejection:'quota'})
+})
+
+test('PKT12 Codex desconectado antes do resultado não afirma rejeição',async t=>{
+  const {app,events}=codexEffort(t,'handoff-codex')
+  const thread=await app.open()
+  await app.send(thread,{text:'desconexão'})
+  await t.waitFor(()=>assert.ok(events.some(event=>event.kind==='disconnected')))
+  assert.equal(events.some(event=>event.rejection||event.kind==='completed'),false)
+})
 
 async function exercise(mode:'author'|'csv'|'diff'){
   const dir=mkdtempSync(join(tmpdir(),'mirai-agents-')),prev=process.env.MIRAI_WORKSPACE_ROOT

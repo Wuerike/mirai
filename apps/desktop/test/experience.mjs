@@ -673,12 +673,30 @@ test('PACK Preferência de agente reaparece com o cliente e mantém login penden
   assert.deepEqual(await agentAttempts(page),[])
 })
 
-const composerAgent='.chat-agent-switch select'
-async function waitComposerAgents(page,ids){
-  await waitFor(page,(selector,ids)=>{
-    const options=document.querySelector(selector)?.options
-    return options&&JSON.stringify([...options].filter(option=>!option.disabled).map(option=>option.value))===JSON.stringify(ids)
-  },composerAgent,ids)
+async function composerAgentOptions(page,available=true){
+  await openRealPicker(page)
+  const options=await page.eval(available=>[...document.querySelectorAll('.picker-wide-agents [data-agent-status]')]
+    .filter(button=>(['ready','login'].includes(button.dataset.agentStatus))===available)
+    .map(button=>[button.dataset.filter,button.title]),available)
+  await page.key('Escape')
+  await waitFor(page,()=>!document.querySelector('.model-catalog-menu:popover-open'))
+  return options
+}
+
+async function waitComposerAgents(page,expected){
+  await waitFor(page,()=>document.querySelector('.picker-trigger'))
+  if(await page.eval(()=>!!document.querySelector('dialog.agent-setup[open]'))){
+    assert.deepEqual(expected,[])
+    return
+  }
+  await openRealPicker(page)
+  await waitFor(page,expected=>{
+    const buttons=[...document.querySelectorAll('.picker-wide-agents [data-agent-status]')]
+    return buttons.length===4&&JSON.stringify(buttons.filter(button=>['ready','login'].includes(button.dataset.agentStatus))
+      .map(button=>button.dataset.filter))===JSON.stringify(expected)
+  },expected)
+  await page.key('Escape')
+  await waitFor(page,()=>!document.querySelector('.model-catalog-menu:popover-open'))
 }
 
 test('PACK Compositor guarda a revisão quando o destino desaparece',async t=>{
@@ -687,34 +705,30 @@ test('PACK Compositor guarda a revisão quando o destino desaparece',async t=>{
   await continueWithoutAgent(page)
   for(const provider of ['claude','codex'])await writeFile(join(page.dir,'agent-present-'+provider),'externo')
   await packCommand(page,'providers.detect',page.scope)
-  await waitComposerAgents(page,['claude','codex'])
   const {tabs:[{target}]}=await packCommand(page,'tabs.read',page.scope)
-  await message(page,'Guarde a conversa de origem')
-  await waitFor(page,selector=>document.querySelector(selector)?.disabled===false,providerSelect)
-  await page.eval(selector=>document.querySelector(selector).focus(),providerSelect)
-  await page.chord('ArrowDown')
-  await waitFor(page,selector=>document.querySelector(selector),reviewText)
-  const review='Revisão preparada para o Codex'
-  await revise(page,review)
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  await pick(page,'.composer-field textarea')
+  await page.type('AUTOR conversa de origem')
+  await waitFor(page,()=>!document.querySelector('.composer-send')?.disabled)
+  await page.key('Enter')
+  await waitFor(page,()=>document.querySelector('.assistant-author'))
+  await openRealReview(page,'codex','fixture/codex')
+  await pick(page,'.picker-review input[value=history]')
   await removeFile(join(page.dir,'agent-present-codex'))
   await packCommand(page,'providers.detect',page.scope)
-  await waitComposerAgents(page,['claude'])
-  assert.equal(await page.eval(selector=>document.querySelector(selector).value,reviewText),review)
-  assert.equal(await page.eval(()=>document.querySelector('.handoff-dialog .dialog-actions .primary').disabled),true)
+  await waitFor(page,()=>document.querySelector('.picker-review .primary')?.disabled===true)
+  assert.equal(await pendingReviewMode(page),'history')
   assert.deepEqual((await packCommand(page,'tabs.read',page.scope)).tabs[0].target,target)
-  await packCommand(page,'navigation.select',page.secondary.scope)
-  await waitFor(page,()=>!document.querySelector('.handoff-dialog')&&
-    document.querySelector('.nav-activity-row [aria-expanded=true] .nav-activity-title')?.textContent==='Outro ambiente')
-  await openFixtureActivity(page,'Desktop test')
-  await waitFor(page,(selector,review)=>document.querySelector(selector)?.value===review,reviewText,review)
-  assert.equal(await page.eval(()=>document.querySelector('.handoff-dialog .dialog-actions .primary').disabled),true)
   await writeFile(join(page.dir,'agent-present-codex'),'externo')
   await packCommand(page,'providers.detect',page.scope)
-  await waitFor(page,()=>document.querySelector('.handoff-dialog .dialog-actions .primary')?.disabled===false)
-  assert.equal(await page.eval(selector=>document.querySelector(selector).value,reviewText),review)
-  await clickAgentControl(page,'.handoff-dialog .dialog-actions button','Cancelar')
-  await waitFor(page,()=>!document.querySelector('.handoff-dialog'))
-  assert.equal(await page.eval(selector=>document.querySelector(selector).value,providerSelect),'claude')
+  await waitFor(page,()=>document.querySelector('.picker-review .primary')?.disabled===false)
+  assert.equal(await pendingReviewMode(page),'history')
+  await packCommand(page,'navigation.select',page.secondary.scope)
+  await waitFor(page,()=>!document.querySelector('.picker-review')&&
+    document.querySelector('.nav-activity-row [aria-expanded=true] .nav-activity-title')?.textContent==='Outro ambiente')
+  await openFixtureActivity(page,'Desktop test')
+  assert.match(await triggerText(page),/Claude Code/)
+  assert.equal(await page.eval(()=>!!document.querySelector('.picker-review')),false)
 })
 
 const fixtureActivityButton='.nav-activity-row button[aria-expanded]'
@@ -734,8 +748,8 @@ test('PACK Compositor vazio mantém a sessão e o rascunho no ambiente de origem
   await writeFile(join(source.dir,'agent-present-claude'),'externo')
   await packCommand(page,'providers.detect',source.scope)
   await waitComposerAgents(page,['claude'])
-  assert.equal(await page.eval(selector=>document.querySelector(selector).disabled,composerAgent),false)
-  assert.deepEqual(await disabledAgentOptions(page,composerAgent),[
+  assert.equal(await page.eval(()=>document.querySelector('.picker-trigger').disabled),false)
+  assert.deepEqual(await composerAgentOptions(page,false),[
     ['codex','Codex · não instalado'],['opencode','OpenCode · não instalado'],['copilot','GitHub Copilot · não instalado'],
   ])
   const {tabs:[{target}]}=await packCommand(page,'tabs.read',source.scope)
@@ -753,11 +767,13 @@ test('PACK Compositor vazio mantém a sessão e o rascunho no ambiente de origem
   await packCommand(page,'providers.detect',source.scope)
   await waitComposerAgents(page,[])
   await waitFor(page,()=>document.querySelector('.chat-note')?.textContent==='Claude Code está indisponível neste ambiente.')
-  await clickAgentControl(page,composerAgent)
-  assert.deepEqual(await page.eval(selector=>{
-    const select=document.querySelector(selector)
-    return [select.disabled,select.value,select.selectedOptions[0]?.disabled]
-  },composerAgent),[false,'claude',true])
+  await openRealPicker(page)
+  await choosePickerFilter(page,'claude')
+  assert.deepEqual(await pickerNames(page),[])
+  await waitFor(page,()=>document.querySelector('.picker-note')?.textContent.includes('Claude · não instalado'))
+  assert.equal(await page.eval(()=>document.querySelector('.picker-footer .primary').disabled),true)
+  await page.key('Escape')
+  assert.match(await triggerText(page),/Claude Code/)
   assert.equal(await page.eval(()=>document.querySelector('.composer-field textarea').value),draft)
   assert.deepEqual((await packCommand(page,'tabs.read',source.scope)).tabs[0].target,target)
 })
@@ -876,7 +892,7 @@ test('PACK-061 Cliente sem login sinaliza autenticação',async t=>{
   await clickAgentButton(page,'Concluir')
   await showComposer(page)
   await waitComposerAgents(page,options.map(([id])=>id))
-  assert.deepEqual(await agentOptions(page,composerAgent),options)
+  assert.deepEqual(await composerAgentOptions(page),options)
   await openUsage(page)
   await expectUsageAgents(page,['claude','codex','copilot','opencode'])
   for(const [id,name] of signedOut)assert.deepEqual(await page.eval(s=>{
@@ -901,8 +917,8 @@ test('PACK-057 Os seletores mostram agentes indisponíveis e o rodapé consulta 
   assert.deepEqual(await disabledAgentOptions(page,defaultAgent),disabled)
   await showComposer(page)
   await waitComposerAgents(page,['claude','opencode'])
-  assert.deepEqual(await agentOptions(page,composerAgent),options)
-  assert.deepEqual(await disabledAgentOptions(page,composerAgent),disabled)
+  assert.deepEqual(await composerAgentOptions(page),options)
+  assert.deepEqual(await composerAgentOptions(page,false),disabled)
   await openUsage(page)
   await expectUsageAgents(page,['claude','opencode'])
   assert.match(await page.eval(()=>document.querySelector('.subscription-detail [data-provider=opencode]').textContent),/Autenticação pendente/)
@@ -1438,11 +1454,16 @@ test('PACK Conversa preserva o caminho usado por ferramentas, explorador e termi
 const fixturePanels='#composer-fixture .conversation-body'
 const fixtureField=panel=>fixturePanels+':nth-child('+panel+') .composer-field textarea'
 let composerFixture
-async function mountComposers(page,targets,path){
-  composerFixture??=build({bundle:true,write:false,jsx:'automatic',format:'iife',globalName:'miraiComposerFixture',
+async function loadComposerFixture(page){
+  composerFixture??=build({bundle:true,write:false,jsx:'automatic',format:'iife',globalName:'miraiComposerFixture',outdir:'dist/composer-fixture',
     define:{'process.env.NODE_ENV':'"production"'},entryPoints:['apps/desktop/test/composer-fixture.tsx']})
-  const {outputFiles:[script]}=await composerFixture
-  await page.evaluate(script.text)
+  const {outputFiles}=await composerFixture
+  await page.evaluate(outputFiles.find(file=>file.path.endsWith('.js')).text)
+  const css=outputFiles.find(file=>file.path.endsWith('.css'))
+  if(css)await page.eval(styles=>{const node=document.createElement('style');node.textContent=styles;document.head.append(node)},css.text)
+}
+async function mountComposers(page,targets,path){
+  await loadComposerFixture(page)
   await page.eval((targets,path)=>window.miraiComposerFixture.mount(targets,path),targets,path)
   await waitFor(page,(panels,count)=>document.querySelectorAll(panels+' textarea').length===count,fixturePanels,targets.length)
 }
@@ -3118,42 +3139,58 @@ test('ACCESS-05 recusa do sistema indica caminho causa e permite revalidar',asyn
 })
 
 test('AGENT-01 seleção inicial exibe o padrão e permite trocar antes do primeiro envio',async t=>{
-  const page=await desktop(t,'protocol')
-  await waitFor(page,()=>document.querySelector('[aria-label="Agente da conversa"]'))
-  assert.equal(await page.eval(()=>document.querySelector('[aria-label="Agente da conversa"]').value),'claude')
-  for(const name of ['codex','opencode','copilot','claude']){
-    if(name!=='codex')await newTab(page,'Nova sessão')
-    await chooseInitialAgent(page,name)
+  const page=await pickerConversation(t)
+  assert.match(await triggerText(page),/Claude Code/)
+  for(const [index,[name,model]] of [['codex','gpt'],['opencode','modelo-opencode'],['copilot','modelo-copilot'],['claude','opus']].entries()){
+    if(index>0){
+      await newTab(page,'Nova sessão')
+      await waitFor(page,title=>document.querySelector('.workspace-tab[data-selected=true]')?.textContent.includes(title),`Sessão ${index+1}`)
+    }
+    await waitFor(page,()=>document.querySelector('.picker-trigger:not(:disabled)'))
+    await openRealPicker(page)
+    await selectRealModel(page,name,model)
+    await applyPicker(page)
+    await waitFor(page,name=>document.querySelector('.picker-trigger .picker-agent-mark')?.dataset.provider===name&&
+      !document.querySelector('.model-catalog-menu:popover-open'),name)
     await message(page,'AUTOR '+name)
     await waitFor(page,name=>document.querySelector('.assistant-author')?.dataset.provider===name,name)
     assert.ok(await page.eval(name=>document.querySelector('.conversation-body').textContent.includes('Resposta de '+name),name))
   }
-  await page.eval(()=>document.querySelector('button[aria-label="Configurações"]').click())
+  await openAgentSettings(page)
   await waitFor(page,selector=>document.querySelector(selector+' option[value=opencode]:enabled'),defaultAgent)
   await page.eval(selector=>{const el=document.querySelector(selector);el.value='opencode';el.dispatchEvent(new Event('change',{bubbles:true}))},defaultAgent)
+  await waitFor(page,selector=>document.querySelector(selector).value==='opencode',defaultAgent)
   await page.reload()
   await waitFor(page,()=>document.querySelector('button[aria-label^="Atividades"]'))
   await page.eval(()=>document.querySelector('button[aria-label^="Atividades"]').click())
   await waitFor(page,()=>document.querySelector('button[aria-label="Nova aba"]'))
   await newTab(page,'Nova sessão')
-  await waitFor(page,()=>document.querySelector('[aria-label="Agente da conversa"]')?.value==='opencode')
+  await waitFor(page,()=>document.querySelector('.picker-trigger .picker-agent-mark')?.dataset.provider==='opencode')
 })
 
-test('AGENT-03 indisponibilidade e falta de login preservam o prompt',async t=>{
-  const page=await desktop(t,'offline')
-  async function unavailable(provider,expected,text){
-    await chooseInitialAgent(page,provider)
-    await message(page,text)
-    await waitFor(page,expected=>document.querySelector('.conversation-body').textContent.includes(expected),expected)
-    assert.ok(await page.eval(text=>document.querySelector('.conversation-body').textContent.includes(text)||document.querySelector('.composer-field textarea').value===text,text))
+test('PICKER-C22 Motivos do inventário mantêm o rascunho',async t=>{
+  const page=await desktop(t,'setup')
+  await continueWithoutAgent(page)
+  await writeFile(join(page.dir,'agent-present-claude'),'externo')
+  await writeFile(join(page.dir,'agent-present-copilot'),'externo')
+  await writeFile(join(page.dir,'agent-present-codex'),'externo')
+  await writeFile(join(page.dir,'agent-status-copilot'),'login')
+  await writeFile(join(page.dir,'agent-status-codex'),'failed')
+  await packCommand(page,'providers.detect',page.scope)
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  await pick(page,'.composer-field textarea')
+  await page.type('texto para tentar novamente')
+  await openRealPicker(page)
+  for(const [id,pattern] of [['copilot',/Autenticação pendente/],['codex',/indisponível|falha/i]]){
+    await choosePickerFilter(page,id)
+    try{await waitFor(page,source=>new RegExp(source,'i').test(document.querySelector('.picker-note')?.textContent??''),pattern.source)}
+    catch(error){throw Error(`Status ${id}: ${await page.eval(()=>document.querySelector('.picker-model-list')?.textContent)}`,{cause:error})}
+    assert.deepEqual(await pickerNames(page),[])
   }
-  await unavailable('copilot','GitHub Copilot precisa de login','texto para tentar novamente')
-  await newTab(page,'Nova sessão')
-  await waitFor(page,()=>document.querySelector('.workspace-tab[data-selected=true] [role=tab]')?.textContent==='Sessão 2')
-  await unavailable('codex','Codex indisponível','segundo prompt preservado')
+  await page.key('Escape')
+  assert.equal(await page.eval(()=>document.querySelector('.composer-field textarea').value),'texto para tentar novamente')
 })
 
-const providerSelect='[aria-label="Trocar agente"]',reviewText='dialog.handoff-dialog textarea'
 async function handoffPage(t){
   const page=await desktop(t)
   await waitFor(page,()=>document.querySelector('.composer-field textarea'))
@@ -3161,49 +3198,11 @@ async function handoffPage(t){
   await waitFor(page,()=>document.querySelector('.assistant-author'))
   return page
 }
-async function startPreview(page,name){
-  await waitFor(page,(sel,name)=>{
-    const select=document.querySelector(sel)
-    return select&&!select.disabled&&[...select.options].some(option=>option.value===name&&!option.disabled)
-  },providerSelect,name)
-  await page.eval((sel,name)=>{const el=document.querySelector(sel);el.value=name;el.dispatchEvent(new Event('change',{bubbles:true}))},providerSelect,name)
-}
-async function preview(page,name){
-  await startPreview(page,name)
-  await waitFor(page,sel=>document.querySelector(sel),reviewText)
-}
-async function revise(page,text){
-  await page.eval(sel=>document.querySelector(sel).select(),reviewText)
-  await page.type(text)
-}
 async function dialogAction(page,label){
   await page.eval(label=>[...document.querySelectorAll('dialog button')].find(b=>b.textContent===label).click(),label)
 }
-async function sendReview(page) {
-  await page.eval(()=>[...document.querySelectorAll('dialog button')].find(b=>b.textContent.startsWith('Enviar e trocar para ')).click())
-}
-async function confirm(page,name,text){
-  await preview(page,name);await revise(page,text);await sendReview(page)
-  await waitFor(page,(sel,name)=>document.querySelector(sel)?.value===name&&!document.querySelector('dialog'),providerSelect,name)
-}
 async function transport(page){
   return (await readFile(join(page.dir,'agent-transport.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(line))
-}
-
-async function chooseInitialAgent(page, name) {
-  await waitFor(page,name=>{
-    const select=document.querySelector('[aria-label="Agente da conversa"]')
-    return select&&!select.disabled&&[...select.options].some(option=>option.value===name&&!option.disabled)
-  },name)
-  await page.eval(name => {
-    const select = document.querySelector('[aria-label="Agente da conversa"]')
-    select.value = name
-    select.dispatchEvent(new Event('change', { bubbles: true }))
-  }, name)
-  await waitFor(page, name => {
-    const select = document.querySelector('[aria-label="Agente da conversa"]')
-    return select?.value === name && !select.disabled
-  }, name)
 }
 
 async function captureReview(page,name,size=[1440,900]) {
@@ -3226,309 +3225,11 @@ async function captureReview(page,name,size=[1440,900]) {
   }
 }
 
-test('REV CHAT-01 controle do agente conserva o lugar junto ao modelo e acesso após o primeiro envio', async t => {
-  const page = await desktop(t)
-  await chooseInitialAgent(page, 'opencode')
-  const order = () => page.eval(() => {
-    const bar = document.querySelector('.composer-bar')
-    return [...bar.querySelectorAll('select, .model-picker > button:first-child')].map(el => el.tagName==='SELECT' ? el.value : el.textContent)
-  })
-  const before = await order()
-  assert.equal(before[0], 'opencode')
-  assert.equal(before.length, 3)
-  await message(page, 'AUTOR teste')
-  await waitFor(page, () => document.querySelector('.assistant-author')?.dataset.provider==='opencode')
-  assert.deepEqual(await order(), before)
-  await captureReview(page,'compositor.png')
-})
-
-test('REV CHAT-02 primeiro prompt chega ao agente escolhido na sessão vazia', async t => {
-  const page = await desktop(t)
-  await chooseInitialAgent(page, 'opencode')
-  assert.equal(await page.eval(() => !!document.querySelector('dialog')), false)
-  await message(page, 'AUTOR primeiro destino')
-  await waitFor(page, () => document.querySelector('.assistant-author')?.dataset.provider==='opencode')
-  assert.deepEqual((await transport(page)).filter(row => row.action==='send').map(row => [row.agent,row.text]), [['opencode','AUTOR primeiro destino']])
-})
-
-test('REV CHAT-03 conversa iniciada identifica a troca como ação que exige revisão', async t => {
-  const page = await handoffPage(t)
-  const label = await page.eval(() => document.querySelector('.composer-bar select option[value=opencode]')?.textContent)
-  assert.match(label ?? '', /revisar.*OpenCode|OpenCode.*revisar/i)
-  await preview(page, 'opencode')
-  assert.equal(await page.eval(() => document.querySelector('dialog h2').textContent), 'Claude Code → OpenCode')
-  assert.deepEqual((await transport(page)).filter(row => row.agent==='opencode' && row.action==='send'), [])
-})
-
-test('REV CHAT-05 resposta tardia do agente anterior não substitui modelos nem comandos atuais', async t => {
-  const page = await desktop(t)
-  await chooseInitialAgent(page, 'codex')
-  await writeFile(join(page.dir,'segurar-catalogo'),'')
-  await page.eval(() => document.querySelector('.model-picker button').click())
-  await page.eval(() => document.querySelector('.composer-field textarea').focus())
-  await page.type('/catalogo')
-  async function catalogReturned(action,agent) {
-    for (let tries=0; tries<120; tries++){
-      const records=await transport(page).catch(err=>{
-        if(err.code==='ENOENT')return []
-        throw err
-      })
-      if(['models','commands'].every(kind=>records.some(row=>row.agent===agent && row.action===action && row.kind===kind)))return
-      await new Promise(resolve=>setTimeout(resolve,50))
-    }
-    assert.fail(agent+' '+action+' não completou ambas as consultas')
-  }
-  const lists = () => page.eval(() => [...document.querySelectorAll('.composer-menu [role=option] strong, .model-picker [role=option] strong')].map(el=>el.textContent))
-  try {
-    await catalogReturned('catalog-start','codex')
-    await chooseInitialAgent(page, 'opencode')
-    await page.eval(() => document.querySelector('.model-picker button').click())
-    await catalogReturned('catalog-end','opencode')
-    await waitFor(page,()=>document.querySelector('.model-picker [role=option] strong')?.textContent==='Modelo opencode'
-      && document.querySelector('.composer-menu [role=option] strong')?.textContent==='/catalogo-opencode')
-  } finally {
-    await writeFile(join(page.dir,'liberar-catalogo'),'')
-  }
-  await catalogReturned('catalog-end','codex')
-  // Let the gateway settle both late replies before checking the visible choices.
-  await page.eval(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
-  assert.deepEqual(await lists(), ['/catalogo-opencode','Modelo opencode'])
-})
-
-async function codexConversation(t) {
-  const page=await desktop(t)
-  await chooseInitialAgent(page,'codex')
-  await message(page,'AUTOR origem Codex')
-  await waitFor(page,()=>document.querySelector('.assistant-author')?.dataset.provider==='codex')
-  return page
-}
 async function withStore(page,visit) {
   const {Store}=await import('../../service/src/storage/database.ts')
   const store=new Store(join(page.dir,'mirai.sqlite'),page.scope.environmentId)
   try {return await visit(store)} finally {store.close()}
 }
-test('REV PASS-01 Codex aparece como origem enquanto prepara a prévia para OpenCode', async t=>{
-  const page=await codexConversation(t)
-  await writeFile(join(page.dir,'segurar-resumo'),'')
-  try {
-    await startPreview(page,'opencode')
-    await waitFor(page,()=>document.querySelector('dialog [role=status]')?.textContent.includes('Codex'))
-    assert.match(await page.eval(()=>document.querySelector('dialog [role=status]').textContent),/Codex.*resumo.*OpenCode/)
-  } finally {await writeFile(join(page.dir,'liberar-resumo'),'')}
-})
-test('REV PASS-02 prévia tardia após cancelar produz zero envios e mantém a origem', async t=>{
-  const page=await codexConversation(t)
-  await writeFile(join(page.dir,'segurar-resumo'),'')
-  try {
-    await startPreview(page,'opencode')
-    await waitFor(page,()=>document.querySelector('dialog [role=status]'))
-    await dialogAction(page,'Cancelar')
-    await waitFor(page,()=>!document.querySelector('dialog'))
-  } finally {await writeFile(join(page.dir,'liberar-resumo'),'')}
-  await withStore(page,async store=>{
-    for(let n=0;n<160;n++){
-      if(store.sql.prepare("SELECT 1 FROM agent_handoffs WHERE destination='opencode' AND state='cancelled'").get())break
-      await new Promise(resolve=>setTimeout(resolve,40))
-    }
-    assert.equal(store.sql.prepare("SELECT state FROM agent_handoffs WHERE destination='opencode'").get()?.state,'cancelled')
-  })
-  assert.equal(await page.eval(sel=>document.querySelector(sel)?.value,providerSelect),'codex')
-  assert.equal(await page.eval(()=>!!document.querySelector('dialog')),false)
-  assert.deepEqual((await transport(page)).filter(e=>e.agent==='opencode' && e.action==='send'),[])
-})
-test('REV PASS-09 botão e Escape cancelam na mesma aba com zero envios', async t=>{
-  const page=await handoffPage(t)
-  const tab=()=>page.eval(()=>document.querySelector('.workspace-tab[data-selected=true] [role=tab]').textContent)
-  const original=await tab()
-  for(const useEscape of [false,true]){
-    await preview(page,'opencode')
-    if(useEscape)await page.key('Escape')
-    else await dialogAction(page,'Cancelar')
-    await waitFor(page,()=>!document.querySelector('dialog'))
-    assert.equal(await tab(),original)
-    assert.equal(await page.eval(sel=>document.querySelector(sel)?.value,providerSelect),'claude')
-  }
-  assert.deepEqual((await transport(page)).filter(e=>e.agent==='opencode' && e.action==='send'),[])
-})
-test('REV CHAT-04 cancelar devolve o foco ao seletor de agente habilitado', async t=>{
-  const page=await handoffPage(t)
-  await page.eval(()=>{
-    window.firstReviewModal = new Promise(resolve=>{
-      const observer=new MutationObserver(()=>{
-        const dialog=document.querySelector('dialog.handoff-dialog textarea')?.closest('dialog')
-        if(dialog){
-          observer.disconnect()
-          resolve(dialog.matches(':modal'))
-        }
-      })
-      observer.observe(document.body,{childList:true,subtree:true})
-    })
-  })
-  await preview(page,'opencode')
-  assert.equal(await page.eval(()=>window.firstReviewModal),true)
-  await page.key('Escape')
-  await waitFor(page,sel=>document.activeElement?.matches(sel) && !document.activeElement.disabled,providerSelect)
-  assert.equal(await page.eval(()=>document.activeElement.value),'claude')
-})
-test('REV PASS-11 turno solicitação tarefa e fila indicam cada bloqueio até a liberação', async t=>{
-  const page=await handoffPage(t)
-  await withStore(page, async store=>{
-    const target=store.events(0).find(e=>e.kind==='session.opened').target
-    const publish=(kind,payload)=>store.append({target:{...target,turnId:'ensaio'},operationId:crypto.randomUUID()},kind,payload)
-    const request={kind:'approval',tool:'Read',input:{path:'notas'},requestId:'manual'}
-    const task={taskId:'aux',description:'Analisar notas',background:true,startedAt:Date.now(),at:Date.now()}
-    for(const [reason,kind,on,done,off] of [
-      ['turno em andamento','turn.started',{at:Date.now()},'turn.completed',{status:'completed',at:Date.now()}],
-      ['solicitação pendente','chat.request',{...request,state:'pending'},'chat.request',{...request,state:'allowed'}],
-      ['tarefa em andamento','chat.task',{...task,state:'running'},'chat.task',{...task,state:'completed'}],
-      ['mensagem na fila','queue.updated',{items:[{id:'fila',text:'próxima',attachments:[]}],paused:true},'queue.updated',{items:[],paused:false}],
-    ]){
-      publish(kind,on)
-      await waitFor(page,(sel,reason)=>document.querySelector(sel)?.disabled &&
-        document.querySelector('.chat-agent-switch [role=status]')?.textContent.includes(reason),providerSelect,reason)
-      publish(done,off)
-      await waitFor(page,sel=>!document.querySelector(sel).disabled && !document.querySelector('.chat-agent-switch [role=status]'),providerSelect)
-    }
-  })
-  await preview(page,'opencode')
-  assert.equal(await page.eval(()=>document.querySelector('dialog h2').textContent),'Claude Code → OpenCode')
-})
-
-async function editPassage(t) {
-  const page=await handoffPage(t)
-  await preview(page,'opencode')
-  await page.eval(()=>document.querySelector('.handoff-dialog details summary').click())
-  return page
-}
-const finalText=page=>page.eval(sel=>document.querySelector(sel).value,reviewText)
-const markMessage=(page,index)=>page.eval(index=>document.querySelectorAll('.handoff-messages input')[index].click(),index)
-test('REV PASS-03 textos idênticos de dois autores têm rótulos distintos', async t=>{
-  const page=await handoffPage(t)
-  await withStore(page,store=>{
-    const target=store.events(0).find(e=>e.kind==='session.opened').target
-    const put=(kind,payload)=>store.append({target,operationId:crypto.randomUUID()},kind,payload)
-    put('chat.message',{role:'user',text:'a mesma observação'})
-    put('chat.item',{kind:'text',itemId:'duplicada',text:'a mesma observação',provider:'codex',streaming:false,at:Date.now()})
-  })
-  await preview(page,'opencode')
-  await page.eval(()=>document.querySelector('.handoff-dialog summary').click())
-  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.handoff-messages input')]
-    .map(input=>input.labels[0].innerText.trim()).filter(text=>text.includes('a mesma observação')).map(text=>text.split(/\s+/)[0])),['Você','Codex'])
-})
-test('REV PASS-04 marcar e desmarcar conserva a edição integral', async t=>{
-  const page=await editPassage(t)
-  const edited='  texto escolhido\nsegunda linha  '
-  await revise(page,edited)
-  for(const index of [1,0,1]){
-    await markMessage(page,index)
-    assert.equal(await finalText(page),edited)
-  }
-})
-test('REV PASS-05 inserção no cursor preserva prefixo e sufixo e segue a ordem da conversa', async t=>{
-  const page=await desktop(t)
-  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
-  await withStore(page,store=>{
-    const target=store.events(0).find(e=>e.kind==='session.opened').target
-    for(const text of ['A\r\nB','XYZ'])store.append({target,operationId:crypto.randomUUID()},'chat.message',{role:'user',text})
-  })
-  await preview(page,'opencode')
-  await page.eval(()=>document.querySelector('.handoff-dialog details summary').click())
-  const select=(start,end)=>page.eval((sel,start,end)=>document.querySelector(sel).setSelectionRange(start,end),reviewText,start,end)
-  const range=()=>page.eval(sel=>{const field=document.querySelector(sel);return [field.selectionStart,field.selectionEnd]},reviewText)
-  assert.equal(await finalText(page),'A\nB\nXYZ')
-  await select(3,3)
-  await markMessage(page,1);await dialogAction(page,'Inserir mensagens')
-  assert.equal(await finalText(page),'A\nBXYZ\nXYZ')
-  assert.deepEqual(await range(),[6,6])
-  await dialogAction(page,'Desfazer inserção')
-  assert.equal(await finalText(page),'A\nB\nXYZ')
-  assert.deepEqual(await range(),[3,3])
-  await select(2,3)
-  await markMessage(page,1);await markMessage(page,0)
-  await dialogAction(page,'Inserir mensagens')
-  const approved='A\nA\nB\n\nXYZ\nXYZ'
-  assert.equal(await finalText(page),approved)
-  assert.deepEqual(await range(),[10,10])
-  await captureReview(page,'editor-passagem.png')
-  await sendReview(page);await waitFor(page,()=>!document.querySelector('dialog'))
-  assert.deepEqual((await transport(page)).filter(r=>r.agent==='opencode'&&r.action==='send').map(r=>r.text),[approved])
-})
-test('REV PASS-06 desfazer restaura exatamente a versão anterior à inserção', async t=>{
-  const page=await editPassage(t)
-  await revise(page,'manter trecho escolhido')
-  await page.eval(sel=>document.querySelector(sel).setSelectionRange(7,13),reviewText)
-  await markMessage(page,0);await dialogAction(page,'Inserir mensagens')
-  assert.equal(await finalText(page),'manter AUTOR claude escolhido')
-  await dialogAction(page,'Desfazer inserção')
-  assert.equal(await finalText(page),'manter trecho escolhido')
-  assert.deepEqual(await page.eval(sel=>{const el=document.querySelector(sel);return [el.selectionStart,el.selectionEnd]},reviewText),[7,13])
-})
-test('REV PASS-07 campo final e ação de envio identificam OpenCode', async t=>{
-  const page=await editPassage(t)
-  assert.equal(await page.eval(sel=>document.querySelector(sel).labels[0].childNodes[0].textContent,reviewText),'Texto para OpenCode')
-  assert.equal(await page.eval(()=>document.querySelector('dialog .primary').textContent),'Enviar e trocar para OpenCode')
-})
-test('REV PASS-10 falha do resumo permite digitação manual e inserção de mensagens', async t=>{
-  const page=await handoffPage(t)
-  await writeFile(join(page.dir,'sem-resumo'),'')
-  await preview(page,'codex')
-  assert.equal(await finalText(page),'')
-  assert.ok(await page.eval(()=>document.querySelector('dialog .primary').disabled))
-  await revise(page,'Manual. ')
-  await markMessage(page,1)
-  await dialogAction(page,'Inserir mensagens')
-  assert.equal(await finalText(page),'Manual. Resposta de claude')
-  await sendReview(page);await waitFor(page,()=>!document.querySelector('dialog'))
-  assert.deepEqual((await transport(page)).filter(row=>row.agent==='codex'&&row.action==='send').map(row=>row.text),['Manual. Resposta de claude'])
-})
-
-test('REV PASS-08 duas confirmações entregam exatamente um texto idêntico ao aprovado',async t=>{
-  const page=await handoffPage(t)
-  await preview(page,'opencode')
-  const text='  Manter acentuação!\n\nConclusão com espaços.  '
-  await revise(page,text)
-  const originalTarget=await withStore(page,store=>store.events(0).find(e=>e.kind==='session.opened').target)
-  await page.eval(()=>{const send=document.querySelector('dialog .primary');send.click();send.click()})
-  await waitFor(page,sel=>document.querySelector(sel)?.value==='opencode'&&!document.querySelector('dialog'),providerSelect)
-  assert.deepEqual((await transport(page)).filter(r=>r.agent==='opencode'&&r.action==='send').map(r=>r.text),[text])
-  await withStore(page,store=>{
-    const events=store.events(0)
-    const messages=events.filter(e=>e.kind==='chat.message'&&e.payload.handoffId)
-    assert.equal(messages.length,1)
-    assert.equal(messages[0].target.sessionId,originalTarget.sessionId)
-    assert.equal(messages[0].target.conversationId,originalTarget.conversationId)
-    assert.equal(messages[0].payload.text,text)
-    assert.deepEqual(events.filter(e=>e.kind==='handoff.delivered').map(e=>e.payload.id),[messages[0].payload.handoffId])
-  })
-})
-test('REV PASS-12 mudar histórico ou acesso exige nova revisão antes de qualquer envio',async t=>{
-  const page=await handoffPage(t)
-  await preview(page,'opencode')
-  await withStore(page,async store=>{
-    const target=store.events(0).find(e=>e.kind==='session.opened').target
-    assert.match(await finalText(page),/AUTOR claude/)
-    for(const change of ['histórico','acesso']){
-      await revise(page,'versão desatualizada '+change)
-      await page.eval(sel=>{window.previaAnterior=document.querySelector(sel)},reviewText)
-      if(change==='histórico'){
-        store.append({target,operationId:crypto.randomUUID()},'chat.message',{role:'user',text:'Arquivo novo confirmado'})
-      }else{
-        await page.eval(target=>window.mirai.command({version:1,operationId:crypto.randomUUID(),action:'session.setAccessMode',target,payload:{accessMode:'ask-for-approval'}}),target)
-      }
-      await sendReview(page)
-      await waitFor(page,sel=>document.querySelector(sel)&&document.querySelector(sel)!==window.previaAnterior &&
-        document.querySelector('dialog [role=alert]')?.textContent.includes('Confira a prévia atualizada'),reviewText)
-      const entries=['AUTOR claude','Resposta de claude','Arquivo novo confirmado']
-      assert.equal(await finalText(page),entries.join('\n'))
-      assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.handoff-messages label span')].map(el=>el.lastChild.textContent)),entries)
-      assert.deepEqual((await transport(page)).filter(r=>r.agent==='opencode'&&r.action==='send'),[])
-    }
-    await revise(page,'somente a revisão final')
-    await sendReview(page);await waitFor(page,()=>!document.querySelector('dialog'))
-    assert.deepEqual((await transport(page)).filter(r=>r.agent==='opencode'&&r.action==='send').map(r=>r.text),['somente a revisão final'])
-  })
-})
-
 test('VIDA-06 Interface e serviço removem Ramificar daqui Voltar até aqui e Continuar no chat', async t => {
   const page=await handoffPage(t)
   const {buttons,copy}=await page.eval(()=>({
@@ -3564,35 +3265,6 @@ test('VIDA-06 Interface e serviço removem Ramificar daqui Voltar até aqui e Co
     /Comando desconhecido: chat.adopt/)
 })
 
-async function pendingTransfer(t,visit){
-  const page=await codexConversation(t)
-  await writeFile(join(page.dir,'segurar-entrega'),'')
-  await preview(page,'opencode');await revise(page,'Texto recebido pelo destino')
-  await sendReview(page)
-  try {
-    await waitFor(page,()=>document.querySelector('.handoff-receipt[data-state=sending]') && !document.querySelector('dialog'))
-    await visit(page)
-  }finally{await writeFile(join(page.dir,'liberar-entrega'),'')}
-  await waitFor(page,()=>document.querySelector('.handoff-receipt[data-state=delivered]'))
-  return page
-}
-test('REV REC-01 linha em envio identifica OpenCode durante a espera',async t=>{
-  await pendingTransfer(t,async page=>{
-    const summary=await page.eval(()=>document.querySelector('.handoff-receipt summary').innerText)
-    assert.match(summary,/OpenCode/);assert.match(summary,/Em envio/)
-  })
-})
-test('REV REC-02 recibo atualiza a mesma linha com origem destino e estado entregue',async t=>{
-  const page=await pendingTransfer(t,async page=>{
-    await page.eval(()=>{window.linhaPendente=document.querySelector('.handoff-receipt')})
-  })
-  assert.ok(await page.eval(()=>document.querySelectorAll('.handoff-receipt').length===1 &&
-    document.querySelector('.handoff-receipt')===window.linhaPendente))
-  assert.match(await page.eval(()=>window.linhaPendente.querySelector('summary').innerText),/Codex.*OpenCode[\s\S]*Entregue/)
-  await page.eval(()=>window.linhaPendente.querySelector('summary').click())
-  assert.equal(await page.eval(()=>window.linhaPendente.querySelector('pre').innerText),'Texto recebido pelo destino')
-  await captureReview(page,'recibo.png')
-})
 test('REV REC-03 histórico legado reaberto expande o texto integral pelo identificador',async t=>{
   const page=await handoffPage(t),text='  Trecho exato\nsegunda linha  '
   await withStore(page,store=>{
@@ -3609,206 +3281,6 @@ test('REV REC-03 histórico legado reaberto expande o texto integral pelo identi
   assert.equal(await page.eval(text=>[...document.querySelectorAll('.user-bubble')].filter(el=>el.textContent===text).length,text),1)
   await page.eval(()=>document.querySelector('.handoff-receipt summary').click())
   assert.equal(await page.eval(()=>document.querySelector('.handoff-receipt[open] pre').textContent),text)
-})
-test('REV REC-04 entrega incerta persiste no reinício e conferência não reenvia',async t=>{
-  const page=await handoffPage(t)
-  await writeFile(join(page.dir,'perder-recibo'),'')
-  await preview(page,'opencode');await revise(page,'somente uma entrega');await sendReview(page)
-  const uncertain=()=>waitFor(page,()=>document.querySelector('.handoff-receipt[data-state=uncertain] summary')?.textContent.includes('Entrega incerta'))
-  await uncertain();await page.restart();await uncertain()
-  const check=()=>page.eval(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='Conferir entrega').click())
-  await check()
-  await waitFor(page,()=>document.querySelector('.chat-agent-switch [role=alert]')?.textContent.includes('ainda não confirmou'))
-  await uncertain()
-  await writeFile(join(page.dir,'comprovante-disponivel'),'')
-  await check()
-  await waitFor(page,()=>document.querySelector('.handoff-receipt[data-state=delivered] summary')?.textContent.includes('Entregue'))
-  assert.deepEqual((await transport(page)).filter(r=>r.agent==='opencode'&&r.action==='send').map(r=>r.text),['somente uma entrega'])
-})
-async function returnToCodex(t) {
-  const page=await codexConversation(t)
-  const thread=(await transport(page)).find(row=>row.agent==='codex'&&row.action==='open').thread
-  await confirm(page,'opencode','levar este contexto para OpenCode')
-  await message(page,'AUTOR nova anotação exclusiva do OpenCode')
-  await waitFor(page,()=>[...document.querySelectorAll('.md-block')].some(el=>el.textContent==='Resposta de nova anotação exclusiva do OpenCode'))
-  await preview(page,'codex')
-  return {page,thread}
-}
-test('REV REC-05 retorno a Codex retoma sua conversa e a prévia cobre apenas as novidades', async t=>{
-  const {page,thread}=await returnToCodex(t)
-  assert.equal(await page.eval(()=>document.querySelector('dialog .native-thread code')?.textContent),thread)
-  assert.match(await page.eval(()=>document.querySelector('dialog').innerText),/desde a última participação de Codex/)
-  assert.equal(await finalText(page),['levar este contexto para OpenCode','Recebi levar este contexto para OpenCode',
-    'AUTOR nova anotação exclusiva do OpenCode','Resposta de nova anotação exclusiva do OpenCode'].join('\n'))
-  await page.eval(()=>document.querySelector('dialog .native-thread summary').click())
-  await captureReview(page,'retomada.png')
-  await revise(page,'voltar ao Codex');await sendReview(page)
-  await waitFor(page,()=>[...document.querySelectorAll('.handoff-receipt')].at(-1)?.dataset.state==='delivered' &&
-    document.querySelector('[aria-label="Trocar agente"]')?.value==='codex' && !document.querySelector('dialog'))
-  const opens=(await transport(page)).filter(row=>row.action==='open'&&row.agent==='codex')
-  assert.equal(opens.at(-1).resume,thread)
-})
-test('REV REC-06 falha na retomada exige revisar uma conversa nova antes do envio',async t=>{
-  const {page,thread}=await returnToCodex(t)
-  const sent=async()=>(await transport(page)).filter(row=>row.action==='send'&&row.agent==='codex').map(row=>row.text)
-  await writeFile(join(page.dir,'falha-retomada'),'')
-  await sendReview(page)
-  await waitFor(page,()=>document.querySelector('dialog [role=alert]')?.textContent.includes('Não foi possível retomar'))
-  assert.deepEqual(await sent(),['AUTOR origem Codex'])
-  assert.match(await page.eval(()=>document.querySelector('dialog [role=alert]').textContent),/Codex/)
-  await dialogAction(page,'Revisar nova conversa')
-  await waitFor(page,()=>document.querySelector('dialog.handoff-dialog textarea'))
-  const fresh=await finalText(page)
-  assert.match(fresh,/AUTOR origem Codex/)
-  assert.match(fresh,/nova anotação exclusiva do OpenCode/)
-  assert.match(await page.eval(()=>document.querySelector('dialog').innerText),/todo o histórico disponível/)
-  assert.deepEqual(await sent(),['AUTOR origem Codex'])
-  await revise(page,'abrir com o texto autorizado');await sendReview(page)
-  await waitFor(page,()=>document.querySelector('[aria-label="Trocar agente"]')?.value==='codex'&&!document.querySelector('dialog'))
-  assert.deepEqual(await sent(),['AUTOR origem Codex','abrir com o texto autorizado'])
-  const latest=(await transport(page)).filter(row=>row.action==='open'&&row.agent==='codex').at(-1)
-  assert.equal(latest.resume,null);assert.notEqual(latest.thread,thread)
-})
-
-test('SESSION-01 troca mantém aba atividade sessão e histórico após reabrir',async t=>{
-  const page=await handoffPage(t)
-  await newTab(page,'Nova sessão')
-  await waitFor(page,()=>document.querySelector('.workspace-tab[data-selected=true] [role=tab]')?.textContent==='Sessão 2')
-  await message(page,'AUTOR origem 731')
-  await waitFor(page,()=>document.querySelector('.md-block')?.textContent==='Resposta de origem 731')
-  await page.eval(async scope=>{
-    const call=(action,target,payload={})=>window.mirai.command({version:1,operationId:crypto.randomUUID(),action,target,payload})
-    const {tabs}=await call('tabs.read',scope)
-    for(const tab of tabs)await call('session.rename',tab.target,{title:'Caderno'})
-  },page.scope)
-  await waitFor(page,()=>[...document.querySelectorAll('.workspace-tab [role=tab]')].filter(e=>e.textContent==='Caderno').length===2)
-  async function selected(){
-    return page.eval(async scope=>{
-      const call=(action,target)=>window.mirai.command({version:1,operationId:crypto.randomUUID(),action,target,payload:{}})
-      const {target}=await call('navigation.read',scope)
-      const {tabs,selected}=await call('tabs.read',target)
-      const index=[...document.querySelectorAll('.workspace-tab [role=tab]')].findIndex(t=>t.getAttribute('aria-selected')==='true')
-      return {target,selected,index,tab:tabs[index]}
-    },page.scope)
-  }
-  const history=()=>page.eval(()=>[...document.querySelectorAll('.timeline-row')].flatMap(row=>{
-    const user=row.querySelector('.user-bubble'),agent=row.querySelector('.assistant-author')
-    const transfer=row.querySelector('.handoff-receipt pre')
-    if(transfer)return [['handoff',transfer.textContent]]
-    if(user)return [['user',user.textContent]]
-    return agent?[[agent.dataset.provider,row.querySelector('.md-block').textContent]]:[]
-  }))
-  const original=await selected()
-  assert.equal(original.target.workspaceId,page.scope.workspaceId)
-  assert.equal(original.index,1)
-  assert.equal(original.tab.target.workspaceId,page.scope.workspaceId)
-  assert.ok(original.tab.target.sessionId && original.tab.target.conversationId)
-  assert.equal(original.selected,tabKey(original.tab))
-  const first=[['user','AUTOR origem 731'],['claude','Resposta de origem 731']]
-  assert.deepEqual(await history(),first)
-  await confirm(page,'codex','instrução revisada 904')
-  const expected=[...first,['handoff','instrução revisada 904'],['codex','Recebi instrução revisada 904']]
-  async function check(){
-    await waitFor(page,()=>document.querySelector('[aria-label="Trocar agente"]')?.value==='codex' &&
-      [...document.querySelectorAll('.md-block')].some(el=>el.textContent==='Recebi instrução revisada 904'))
-    assert.deepEqual(await selected(),original)
-    assert.deepEqual(await history(),expected)
-  }
-  await check()
-  await page.restart()
-  await check()
-  assert.deepEqual((await transport(page)).filter(r=>r.agent==='codex'&&r.action==='send').map(r=>r.text),['instrução revisada 904'])
-})
-test('SESSION-02 prévia editável mostra origem destino objetivo decisões arquivos resultados e pendências',async t=>{
-  const page=await desktop(t)
-  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
-  const prompt='Objetivo: conciliar o lote 482. Decisões: preservar os identificadores. Arquivos: compras-482.csv.'
-  const result='Resultados: 17 divergências localizadas.\nPendências: revisar as três linhas duplicadas.'
-  await message(page,prompt)
-  await waitFor(page,()=>document.querySelector('.assistant-author'))
-  await preview(page,'codex')
-  assert.equal(await page.eval(()=>document.querySelector('dialog h2').textContent),'Claude Code → Codex')
-  assert.equal(await page.eval(sel=>document.querySelector(sel).value,reviewText),prompt+'\n'+result)
-  await revise(page,'nova redação')
-  assert.equal(await page.eval(sel=>document.querySelector(sel).value,reviewText),'nova redação')
-})
-test('SESSION-03 origem indisponível permite passagem manual ou mensagens selecionadas',async t=>{
-  const page=await handoffPage(t)
-  await writeFile(join(page.dir,'sem-resumo'),'')
-  await preview(page,'opencode')
-  assert.equal(await page.eval(sel=>document.querySelector(sel).value,reviewText),'')
-  await page.eval(()=>document.querySelector('dialog input[type=checkbox]').click())
-  await dialogAction(page,'Inserir mensagens')
-  assert.equal(await page.eval(sel=>document.querySelector(sel).value,reviewText),'AUTOR claude')
-  await revise(page,'somente o que revisei')
-  await sendReview(page)
-  await waitFor(page,()=>!document.querySelector('dialog'))
-  assert.deepEqual((await transport(page)).filter(r=>r.agent==='opencode'&&r.action==='send').map(r=>r.text),['somente o que revisei'])
-})
-test('SESSION-05 cancelamento preserva agente e envia zero mensagens ao destino',async t=>{
-  const page=await handoffPage(t)
-  await preview(page,'copilot');await dialogAction(page,'Cancelar')
-  await waitFor(page,()=>!document.querySelector('dialog'))
-  assert.equal(await page.eval(sel=>document.querySelector(sel).value,providerSelect),'claude')
-  assert.equal((await transport(page)).filter(r=>r.agent==='copilot').length,0)
-})
-test('SESSION-06 retorno retoma a conversa nativa com prévia somente das novidades',async t=>{
-  const page=await handoffPage(t)
-  await confirm(page,'codex','novidades da passagem')
-  await message(page,'AUTOR lote 639 conciliado')
-  await waitFor(page,()=>[...document.querySelectorAll('.md-block')].some(el=>el.textContent==='Resposta de lote 639 conciliado'))
-  await preview(page,'claude')
-  assert.equal(await page.eval(sel=>document.querySelector(sel).value,reviewText),
-    ['novidades da passagem','Recebi novidades da passagem','AUTOR lote 639 conciliado','Resposta de lote 639 conciliado'].join('\n'))
-  assert.ok(await page.eval(()=>document.querySelector('dialog').textContent.includes('Retomar conversa existente')))
-  const log=await transport(page),source=log.find(r=>r.agent==='claude'&&r.action==='open')
-  const summary=log.filter(r=>r.action==='summary').at(-1)
-  assert.equal(summary.agent,'codex')
-  assert.ok(summary.text.includes('novidades da passagem'))
-  assert.ok(!summary.text.includes('AUTOR claude'))
-  await revise(page,'retornar');await sendReview(page)
-  await waitFor(page,()=>!document.querySelector('dialog'))
-  const resumed=(await transport(page)).filter(r=>r.agent==='claude'&&r.action==='open').at(-1)
-  assert.equal(resumed.resume,source.thread)
-})
-test('SESSION-07 falha de retomada exige nova prévia antes de abrir conversa',async t=>{
-  const page=await handoffPage(t)
-  await confirm(page,'codex','passagem original')
-  const original=(await transport(page)).find(row=>row.agent==='claude'&&row.action==='open').thread
-  const attempts=async()=>(await transport(page)).filter(r=>r.agent==='claude'&&r.action==='openAttempt').map(r=>r.resume)
-  assert.deepEqual(await attempts(),[null])
-  await writeFile(join(page.dir,'falha-retomada'),'')
-  await preview(page,'claude');await sendReview(page)
-  await waitFor(page,()=>[...document.querySelectorAll('dialog button')].some(b=>b.textContent==='Revisar nova conversa'))
-  assert.deepEqual(await attempts(),[null,original])
-  assert.equal((await transport(page)).filter(r=>r.agent==='claude'&&r.action==='send').length,1)
-  await dialogAction(page,'Revisar nova conversa')
-  await waitFor(page,()=>document.querySelector('dialog')?.textContent.includes('Abrir nova conversa'))
-  assert.deepEqual(await attempts(),[null,original])
-  await revise(page,'nova referência autorizada');await sendReview(page)
-  await waitFor(page,()=>!document.querySelector('dialog'))
-  const log=await transport(page)
-  assert.deepEqual(await attempts(),[null,original,null])
-  const replacement=log.filter(r=>r.agent==='claude'&&r.action==='open').at(-1)
-  assert.equal(replacement.resume,null)
-  assert.notEqual(replacement.thread,original)
-  assert.deepEqual(log.filter(r=>r.agent==='claude'&&r.action==='send').map(r=>r.text),['AUTOR claude','nova referência autorizada'])
-})
-test('SESSION-08 turno e ferramenta pendentes impedem troca até resolução',async t=>{
-  const page=await handoffPage(t)
-  await message(page,'AGUARDAR TURNO')
-  await waitFor(page,sel=>document.querySelector(sel)?.disabled &&
-    document.querySelector('.chat-agent-switch [role=status]')?.textContent==='Troca indisponível · turno em andamento',providerSelect)
-  await writeFile(join(page.dir,'terminar-turno'),'')
-  await waitFor(page,sel=>!document.querySelector(sel).disabled && !document.querySelector('.chat-agent-switch [role=status]'),providerSelect)
-  await packSelectAccess(page,'Pedir aprovação')
-  await packWaitAccess(page,'Pedir aprovação')
-  await message(page,'AGUARDAR FERRAMENTA')
-  await pendingApproval(page)
-  assert.equal(await page.eval(sel=>document.querySelector(sel).disabled,providerSelect),true)
-  await chooseApproval(page,'Permitir uma vez')
-  await waitFor(page,sel=>!document.querySelector(sel).disabled,providerSelect)
-  await preview(page,'copilot')
 })
 
 const meter='footer > button[aria-haspopup=dialog]'
@@ -4618,51 +4090,26 @@ test('REV LOC-03 novas ações contagens avisos e estados aparecem em inglês pr
   await waitFor(page,()=>document.querySelector('.md-block p'))
   assert.deepEqual(await transcript(),original)
   await verifyEnglishTitleAnnouncements(page)
-  const trigger='[aria-label="Switch agent"]'
-  await waitFor(page,s=>document.querySelector(s) && !document.querySelector(s).disabled,trigger)
-  assert.equal(await page.eval(s=>document.querySelector(s+' option[value=opencode]').textContent,trigger),'Switch to OpenCode and review…')
-  async function reviewSwitch(destination){
-    await waitFor(page,s=>document.querySelector(s) && !document.querySelector(s).disabled,trigger)
-    await page.eval((s,name)=>{
-      const control=document.querySelector(s)
-      control.value=name
-      control.dispatchEvent(new Event('change',{bubbles:true}))
-    },trigger,destination)
-    await waitFor(page,sel=>document.querySelector(sel),reviewText)
-  }
-  await reviewSwitch('opencode')
-  const preview=await page.eval(sel=>{const field=document.querySelector(sel),dialog=field.closest('dialog')
-    return [dialog.ariaLabel,dialog.querySelector('summary').innerText,field.labels[0].firstChild.textContent,dialog.querySelector('.primary').innerText]
-  },reviewText)
-  assert.deepEqual(preview,['Context handoff','Select messages','Text for OpenCode','Send and switch to OpenCode'])
-  await page.eval(()=>document.querySelector('.handoff-dialog summary').click())
-  await markMessage(page,0)
-  await dialogAction(page,'Insert messages')
-  await dialogAction(page,'Undo insertion')
-  await revise(page,'Conservar o texto exatamente.')
-  await dialogAction(page,'Send and switch to OpenCode')
-  await waitFor(page,()=>document.querySelector('.handoff-receipt[data-state=delivered]'))
-  assert.match(await page.eval(()=>document.querySelector('.handoff-receipt summary').innerText),/Delivered/)
-  await page.eval(()=>document.querySelector('.handoff-receipt summary').click())
-  assert.equal(await page.eval(()=>document.querySelector('.handoff-receipt pre').innerText),'Conservar o texto exatamente.')
-  await reviewSwitch('claude')
-  const notices=()=>page.eval(()=>[...document.querySelectorAll('dialog p')].map(p=>p.innerText))
-  const resumed=await notices()
-  assert.ok(resumed.includes('Resume existing conversation'))
-  assert.ok(resumed.includes('The preview includes updates since Claude Code last took part.'))
-  assert.equal(await page.eval(()=>document.querySelector('dialog .native-thread summary').innerText),'Identify the Claude Code conversation')
+  await openRealReview(page,'opencode','modelo-opencode')
+  assert.deepEqual(await page.eval(()=>[
+    document.querySelector('.picker-review h2').textContent,
+    document.querySelector('.picker-review legend').textContent,
+    ...[...document.querySelectorAll('.picker-review-mode strong')].map(node=>node.textContent),
+    document.querySelector('.picker-review .primary').textContent,
+  ]),['Review agent switch','How should the context be passed?','Summary','History','Confirm switch'])
+  assert.equal(await page.eval(()=>!!document.querySelector('.picker-review textarea')),false)
+  await confirmRealReview(page,'summary')
+  await waitFor(page,()=>document.querySelector('.picker-handoff-status[data-state=delivered] blockquote')?.textContent.includes('Atividade arquivada'))
+  await openRealReview(page,'claude','modelo-claude')
+  assert.match(await page.eval(()=>document.querySelector('.picker-review-route').textContent),/Resume conversation/)
   await writeFile(join(page.dir,'falha-retomada'),'')
-  await dialogAction(page,'Send and switch to Claude Code')
-  await waitFor(page,()=>document.querySelector('dialog [role=alert]'))
-  assert.equal(await page.eval(()=>document.querySelector('dialog [role=alert]').innerText),'Could not resume the Claude Code conversation. Review a new conversation before sending.')
-  await dialogAction(page,'Review new conversation')
-  await waitFor(page,sel=>document.querySelector(sel) && !document.querySelector(sel).disabled,reviewText)
-  const fresh=await notices()
-  assert.ok(fresh.includes('Open new conversation'))
-  assert.ok(fresh.includes('The new conversation starts with the text below, prepared from the full available history.'))
-  assert.match(await finalText(page),/Atividade arquivada/)
-  await dialogAction(page,'Cancel')
-  await waitFor(page,()=>!document.querySelector('.handoff-dialog'))
+  await confirmRealReview(page,'history')
+  await waitFor(page,()=>document.querySelector('.picker-handoff-status[data-state=resume_failed]'))
+  await handoffButton(page,'Review new conversation')
+  await waitFor(page,()=>document.querySelector('.picker-review-route')?.textContent.includes('New conversation'))
+  await page.key('Escape')
+  await page.key('Escape')
+  await waitFor(page,()=>!document.querySelector('.picker-review'))
   await page.eval(s=>document.querySelector(s).click(),meter)
   await waitFor(page,()=>document.querySelector('dialog[aria-label="Subscription usage"]'))
   assert.match(await page.eval(s=>document.querySelector(s).getAttribute('aria-description'),meter),/Claude Code 87% · Current · High usage/)
@@ -5229,4 +4676,802 @@ test('PACK autoria da sessão aparece em inglês na janela mínima', async t => 
   const viewport=await page.eval(()=>document.querySelector('.history-scroll').getBoundingClientRect().toJSON())
   assert.ok(viewport.width>=480 && viewport.height>0,`Área do histórico em 700×480 ${JSON.stringify(viewport)}`)
   await assertHistory()
+})
+
+async function openMenuFixture(t){
+  const page=await desktop(t)
+  await waitFor(page,()=>document.getElementById('workspace-main'))
+  await loadComposerFixture(page)
+  await page.eval(()=>window.miraiComposerFixture.mountMenu())
+  const trigger='#composer-fixture .menu-trigger'
+  await waitFor(page,selector=>document.querySelector(selector),trigger)
+  await clickCenter(page,trigger)
+  await waitFor(page,()=>document.activeElement?.getAttribute('aria-label')==='Buscar')
+  return page
+}
+
+test('PKT19 Esc na revisão devolve o foco à busca no mesmo diálogo',async t=>{
+  const page=await openMenuFixture(t)
+  await clickCenter(page,'#composer-fixture [role=dialog] button')
+  await waitFor(page,()=>document.activeElement?.textContent==='Transferência')
+  await page.key('Escape')
+  await waitFor(page,()=>document.activeElement?.getAttribute('aria-label')==='Buscar')
+  assert.equal(await page.eval(()=>!!document.querySelector('#composer-fixture [role=dialog]:popover-open')),true)
+})
+
+test('PKT19 Esc no catálogo fecha o diálogo e devolve foco ao botão',async t=>{
+  const page=await openMenuFixture(t)
+  await page.key('Escape')
+  await waitFor(page,()=>document.activeElement?.classList.contains('menu-trigger'))
+  assert.equal(await page.eval(()=>!!document.querySelector('#composer-fixture [role=dialog]:popover-open')),false)
+})
+
+test('PKT19 clique fora fecha a superfície composta',async t=>{
+  const page=await openMenuFixture(t)
+  await clickCenter(page,'#menu-outside')
+  await waitFor(page,()=>!document.querySelector('#composer-fixture [role=dialog]:popover-open'))
+})
+
+const picker='.model-catalog-menu:popover-open'
+const pickerTrigger='#composer-fixture .picker-trigger'
+const pickerSearch=picker+' input[type=search]'
+const pickerModels=picker+' .picker-model-row'
+const pickerModel=(provider,model)=>pickerModels+`[data-provider="${provider}"][data-model="${model}"] .picker-model-select`
+const pickerFilter=id=>picker+` [data-filter="${id}"]`
+const pickerEffort=level=>picker+` [data-effort="${level}"]`
+const pickerNames=page=>page.eval(selector=>[...document.querySelectorAll(selector)].map(row=>row.querySelector('strong').textContent),pickerModels)
+const pickerSelected=page=>page.eval(selector=>{
+  const row=document.querySelector(selector+'[data-selected=true]')
+  return row?[row.dataset.provider,row.dataset.model]:null
+},pickerModels)
+const selectedEffort=page=>page.eval(selector=>document.querySelector(selector+' [role=radio][aria-checked=true]')?.dataset.effort,picker)
+const pick=async(page,selector)=>{await clickCenter(page,selector)}
+const pickerCapture=async(page,name,width=872)=>{
+  if(process.env.MIRAI_PICKER_CAPTURES){
+    await page.moveAt(width-4,5)
+    await page.eval(async name=>{
+      document.querySelector('.picker-search input')?.blur()
+      const frame=document.querySelector('.picker-demo-frame[data-started]')
+      if(frame)frame.scrollTop=/handoff-(resumo-enviado|erro-)/.test(name)?10:0
+      if(name==='handoff-resumo-enviado'){
+        const scroll=document.querySelector('.picker-demo .history-scroll')
+        const receipt=document.querySelector('.picker-handoff-status[data-state=delivered]')
+        if(scroll&&receipt)scroll.scrollTop=Math.max(0,receipt.getBoundingClientRect().bottom-scroll.getBoundingClientRect().bottom+4)
+      }
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+      const buttons=document.querySelectorAll('.model-catalog-menu .picker-footer button')
+      await Promise.all([...buttons].flatMap(button=>button.getAnimations()).map(animation=>animation.finished.catch(()=>{})))
+      await new Promise(resolve=>requestAnimationFrame(resolve))
+    },name)
+    await page.capture({path:resolve('.specs/features/picker-unificado/captures',name+'.running.png'),rect:{x:0,y:0,width,height:width===368?575:name==='selecao-aplicada'?170:590}})
+  }
+}
+
+async function openPickerDemo(t,options={}){
+  const page=await desktop(t)
+  await page.resize([900,620])
+  await waitFor(page,()=>document.getElementById('workspace-main'))
+  await loadComposerFixture(page)
+  await page.eval(options=>window.miraiComposerFixture.mountPicker(options),options)
+  await waitFor(page,selector=>document.querySelector(selector),pickerTrigger)
+  if(options.started)await page.eval(selector=>document.querySelector(selector).click(),pickerTrigger)
+  else await pick(page,pickerTrigger)
+  await waitFor(page,selector=>document.activeElement?.matches(selector),pickerSearch)
+  return page
+}
+
+test('PKT20 painel largo e agentes com rolagem própria',async t=>{
+  const page=await openPickerDemo(t,{fav:'ready'})
+  await pickerCapture(page,'painel-lateral')
+  await page.key('Escape')
+  await page.eval(()=>window.miraiComposerFixture.mountPicker({eight:true,fav:'ready'}))
+  await waitFor(page,()=>document.querySelector('#composer-fixture .picker-trigger'))
+  await pick(page,pickerTrigger)
+  await waitFor(page,selector=>document.querySelector(selector),pickerSearch)
+  const sizes=await page.eval(()=>{
+    const rail=document.querySelector('.picker-wide-agents'),fixed=document.querySelector('.picker-common-filters')
+    const y=fixed.getBoundingClientRect().top
+    rail.scrollTop=100
+    return {buttons:rail.querySelectorAll('button').length,scrolled:rail.scrollTop>0,fixed:fixed.getBoundingClientRect().top===y}
+  })
+  assert.deepEqual(sizes,{buttons:8,scrolled:true,fixed:true})
+  await page.eval(()=>{document.querySelector('.picker-wide-agents').scrollTop=0})
+  await pickerCapture(page,'painel-lateral-oito-agentes')
+})
+
+test('PICKER-C02 Painel estreito preserva o cabeçalho e exibe agentes no menu compacto',async t=>{
+  const page=await openPickerDemo(t,{width:368,fav:'ready',eight:true})
+  assert.deepEqual(await page.eval(selector=>{
+    const design=document.querySelector(selector),box=design.getBoundingClientRect()
+    const heading=document.querySelector('.picker-demo .session-title-heading').getBoundingClientRect()
+    const trigger=document.querySelector('#composer-fixture .picker-trigger').getBoundingClientRect()
+    const send=document.querySelector('#composer-fixture .composer-send').getBoundingClientRect()
+    const sameRow=send.top<trigger.bottom&&trigger.top<send.bottom
+    const fields=[...document.querySelectorAll('#composer-fixture .picker-trigger > :is(b,span)')]
+    const readable=fields.every(field=>field.scrollWidth<=field.clientWidth+1)
+    return [Math.round(box.width),box.left>=0,box.right<=368,box.top>=heading.bottom-1,sameRow,readable,
+      getComputedStyle(design.querySelector('.picker-wide-agents')).display]
+  },picker),[352,true,true,true,true,true,'none'])
+  await pickerCapture(page,'painel-lateral-estreito',368)
+  await pick(page,picker+' summary')
+  assert.equal(await page.eval(()=>document.querySelector('.picker-narrow-agents[open]').querySelectorAll('button').length),8)
+  await pick(page,picker+' .picker-narrow-agents [data-filter=codex]')
+  await waitFor(page,()=>document.querySelector('.picker-narrow-agents:not([open])')&&!!document.querySelector('.picker-model-list'))
+  assert.deepEqual(await pickerNames(page),['GPT-5.4'])
+})
+
+test('PICKER-C03 Marca o modelo pendente por agente e ID',async t=>{
+  const page=await openPickerDemo(t)
+  await pick(page,pickerModel('codex','gpt'))
+  assert.deepEqual(await pickerSelected(page),['codex','gpt'])
+  assert.equal(await page.eval(()=>document.querySelectorAll('.picker-model-row[data-selected=true]').length),1)
+})
+test('PICKER-C04 Mostra a configuração confirmada durante mudanças',async t=>{
+  const page=await pickerConversation(t)
+  await openRealPicker(page)
+  await selectRealModel(page,'claude','opus')
+  await applyPicker(page)
+  await waitFor(page,()=>document.querySelector('.picker-trigger').textContent.includes('Opus 4.6'))
+  await openRealPicker(page)
+  await selectRealModel(page,'codex','gpt')
+  assert.match(await triggerText(page),/Claude Code\s*·\s*Opus 4.6\s*·\s*Alto/)
+  assert.equal(await selectedEffort(page),'xhigh')
+})
+test('PICKER-C12 Filtra modelos pelo agente selecionado',async t=>{
+  const page=await openPickerDemo(t)
+  await pick(page,pickerFilter('codex'))
+  assert.deepEqual(await pickerNames(page),['GPT-5.4'])
+})
+test('PICKER-C13 Todos busca no catálogo de cada agente',async t=>{
+  const page=await openPickerDemo(t)
+  await pick(page,pickerFilter('codex'))
+  await pick(page,pickerFilter('all'))
+  assert.deepEqual(await pickerNames(page),['Opus 4.6','Sonnet 4.6','GPT-5.4','Open Mini'])
+  await pick(page,pickerSearch)
+  await page.type('code')
+  assert.deepEqual(await pickerNames(page),['Opus 4.6','Sonnet 4.6','GPT-5.4','Open Mini'])
+  await page.selectAll()
+  await page.type('gpt')
+  assert.deepEqual(await pickerNames(page),['GPT-5.4'])
+})
+test('PICKER-C15 Informa busca sem resultados',async t=>{
+  const page=await openPickerDemo(t)
+  await page.type('modelo inexistente')
+  await waitFor(page,()=>document.querySelector('.picker-note')?.textContent==='Nenhum modelo encontrado.')
+  assert.deepEqual(await pickerNames(page),[])
+})
+test('PICKER-C17 Abre em favoritos com um item utilizável',async t=>{
+  const page=await openPickerDemo(t,{fav:'ready'})
+  assert.equal(await page.eval(selector=>document.querySelector(selector).getAttribute('aria-pressed'),pickerFilter('favorites')),'true')
+  assert.deepEqual(await pickerNames(page),['Opus 4.6','Sonnet 4.6','GPT-5.4'])
+})
+test('PICKER-C18 Abre em todos quando favoritos estão indisponíveis',async t=>{
+  const page=await openPickerDemo(t,{fav:'unavailable',codex:'unavailable'})
+  assert.equal(await page.eval(selector=>document.querySelector(selector).getAttribute('aria-pressed'),pickerFilter('all')),'true')
+  assert.deepEqual(await pickerNames(page),['Opus 4.6','Sonnet 4.6','Open Mini'])
+})
+test('PICKER-C19 Exibe somente favoritos correspondentes à busca',async t=>{
+  const page=await openPickerDemo(t,{fav:'ready'})
+  await page.type('opus')
+  await waitFor(page,()=>document.querySelectorAll('.picker-model-row').length===1)
+  assert.deepEqual(await pickerNames(page),['Opus 4.6'])
+  assert.equal(await page.eval(()=>!!document.querySelector('.picker-legacy')),false)
+})
+test('PICKER-C21 Expande modelos anteriores preservando busca e filtro',async t=>{
+  const page=await openPickerDemo(t)
+  await pick(page,pickerFilter('codex'))
+  await pick(page,pickerSearch)
+  await page.type('gpt')
+  await pick(page,picker+' .picker-legacy')
+  assert.deepEqual(await pickerNames(page),['GPT-5.4','GPT anterior'])
+  await pick(page,picker+' .picker-legacy')
+  assert.deepEqual(await pickerNames(page),['GPT-5.4'])
+  assert.equal(await page.eval(selector=>document.querySelector(selector).value,pickerSearch),'gpt')
+  assert.equal(await page.eval(selector=>document.querySelector(selector).getAttribute('aria-pressed'),pickerFilter('codex')),'true')
+})
+test('PICKER-C22 Bloqueia modelos indisponíveis com o motivo',async t=>{
+  const page=await openPickerDemo(t)
+  await pick(page,pickerFilter('copilot'))
+  assert.deepEqual(await pickerNames(page),[])
+  assert.equal(await page.eval(()=>document.querySelector('.picker-note').textContent),'Copilot · Login pendente')
+})
+test('PICKER-C23 Indica catálogo carregando',async t=>{
+  const page=await openPickerDemo(t,{codex:'loading'})
+  await pick(page,pickerFilter('codex'))
+  assert.equal(await page.eval(()=>document.querySelector('.picker-note[role=status]').textContent),'Carregando modelos…')
+})
+test('PICKER-C24 Retenta somente o catálogo que falhou',async t=>{
+  const page=await openPickerDemo(t,{codex:'error'})
+  assert.match(await page.eval(()=>document.querySelector('.picker-note [role=alert]').textContent),/Catálogo offline/)
+  assert.equal(await page.eval(selector=>document.querySelector(selector).textContent,picker+' [data-retry=codex]'),'Tentar novamente')
+  await pick(page,picker+' [data-retry=codex]')
+  assert.deepEqual(await pickerNames(page),['Opus 4.6','Sonnet 4.6','GPT-5.4','Open Mini'])
+})
+test('PICKER-C25 Setas saltam resultados indisponíveis',async t=>{
+  const page=await openPickerDemo(t,{codex:'unavailable'})
+  for(const name of ['Opus 4.6','Sonnet 4.6','Open Mini']){
+    await page.chord('ArrowDown')
+    assert.equal(await page.eval(()=>document.activeElement.querySelector('strong').textContent),name)
+  }
+  await page.chord('ArrowUp')
+  assert.equal(await page.eval(()=>document.activeElement.querySelector('strong').textContent),'Sonnet 4.6')
+})
+test('PICKER-C26 Enter torna o modelo focado a seleção pendente',async t=>{
+  const page=await openPickerDemo(t)
+  await page.chord('ArrowDown')
+  await page.chord('ArrowDown')
+  await page.key('Enter')
+  assert.deepEqual(await pickerSelected(page),['claude','sonnet'])
+})
+test('PICKER-C27 Oferece somente níveis anunciados para o modelo',async t=>{
+  const page=await openPickerDemo(t)
+  await pick(page,pickerModel('codex','gpt'))
+  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('[data-effort]')].map(e=>e.dataset.effort)),['low','medium','high','xhigh'])
+})
+test('PICKER-C28 Omite esforço para modelo sem níveis',async t=>{
+  const page=await openPickerDemo(t)
+  await pick(page,pickerModel('opencode','mini'))
+  assert.equal(await page.eval(()=>document.querySelector('.picker-effort')),null)
+})
+test('PICKER-C30 Marca o nível escolhido no grupo de esforço',async t=>{
+  const page=await openPickerDemo(t)
+  await pick(page,pickerEffort('low'))
+  assert.equal(await selectedEffort(page),'low')
+  assert.equal(await page.eval(()=>document.querySelectorAll('[role=radio][aria-checked=true]').length),1)
+})
+test('PICKER-C31 Percorre níveis de esforço por teclado',async t=>{
+  const page=await openPickerDemo(t)
+  await pick(page,pickerEffort('high'))
+  await page.chord('ArrowDown')
+  assert.equal(await selectedEffort(page),'max')
+  await page.chord('ArrowRight')
+  assert.equal(await selectedEffort(page),'low')
+  await page.chord('ArrowLeft')
+  assert.equal(await selectedEffort(page),'max')
+})
+test('PICKER-C32 Respeita o padrão do modelo e restaura esforço confirmado',async t=>{
+  const page=await openPickerDemo(t)
+  await pick(page,pickerEffort('low'))
+  await pick(page,pickerModel('claude','sonnet'))
+  assert.equal(await selectedEffort(page),'medium')
+  await pick(page,pickerModel('claude','opus'))
+  assert.equal(await selectedEffort(page),'high')
+})
+
+const pickerReview='.picker-review',reviewButton='.picker-catalog .picker-footer button'
+async function openReviewDemo(t,options={}){
+  const page=await openPickerDemo(t,{...options,started:true})
+  await selectRealModel(page,'codex','gpt')
+  return page
+}
+test('PICKER-C38 Revisão mantém posição largura e altura',async t=>{
+  for(const width of [872,368]){
+    const page=await openReviewDemo(t,{width,fav:'ready'})
+    const box=()=>page.eval(selector=>document.querySelector(selector).getBoundingClientRect().toJSON(),picker)
+    const before=await box()
+    assert.equal(await page.eval(selector=>document.querySelector(selector).textContent,reviewButton),'Revisar troca')
+    if(width===872)await pickerCapture(page,'handoff-aviso')
+    await pick(page,reviewButton)
+    await waitFor(page,()=>document.activeElement?.textContent==='Revisar troca de agente')
+    assert.deepEqual(await box(),before)
+    if(width===368)assert.ok(await page.eval(selector=>
+      document.querySelector(selector).getBoundingClientRect().top>=document.querySelector('.picker-demo .session-title-heading').getBoundingClientRect().bottom-1,picker))
+    await pick(page,width===368?pickerReview+' input[value=history]':pickerReview+' input[value=summary]')
+    await pickerCapture(page,width===872?'handoff-revisao':'handoff-revisao-estreita',width)
+  }
+})
+test('PICKER-C39 Voltar conserva busca filtro modelo esforço e rolagem',async t=>{
+  const page=await openReviewDemo(t,{long:true})
+  await pick(page,pickerFilter('codex'))
+  await pick(page,pickerEffort('high'))
+  await pick(page,pickerSearch)
+  await page.type('gpt')
+  await page.eval(()=>{document.querySelector('.picker-model-list').scrollTop=170})
+  const state=()=>page.eval(()=>({
+    filter:document.querySelector('[data-filter=codex][aria-pressed=true]')?.dataset.filter,
+    query:document.querySelector('.picker-search input').value,
+    model:document.querySelector('.picker-model-row[data-selected=true]').dataset.model,
+    effort:document.querySelector('[role=radio][aria-checked=true]').dataset.effort,
+    scroll:document.querySelector('.picker-model-list').scrollTop,
+  }))
+  const before=await state()
+  assert.deepEqual(before,{filter:'codex',query:'gpt',model:'gpt',effort:'high',scroll:170})
+  for(const back of [()=>pick(page,pickerReview+' header button'),()=>page.key('Escape')]){
+    await pick(page,reviewButton)
+    await back()
+    await waitFor(page,selector=>document.activeElement?.matches(selector),pickerSearch)
+    assert.deepEqual(await state(),before)
+  }
+})
+test('PICKER-C40 Só habilita confirmação de troca após escolher modo',async t=>{
+  const page=await openReviewDemo(t)
+  await pick(page,reviewButton)
+  assert.equal(await page.eval(()=>document.querySelector('.picker-review footer button').disabled),true)
+  assert.equal(await page.eval(()=>document.querySelectorAll('.picker-review input:checked').length),0)
+})
+test('PICKER-C41 Oferece os dois modos sem estimar limites do provider',async t=>{
+  const page=await openReviewDemo(t)
+  await pick(page,reviewButton)
+  for(const mode of ['summary','history']){
+    await pick(page,`.picker-review input[value=${mode}]`)
+    assert.equal(await page.eval(()=>document.querySelector('.picker-review input:checked').value),mode)
+    assert.equal(await page.eval(()=>document.querySelector('.picker-review footer button').disabled),false)
+  }
+  assert.equal(await page.eval(()=>!!document.querySelector('.picker-review textarea, .picker-review pre')),false)
+})
+
+async function handoffOutcomeDemo(t,outcome){
+  const page=await desktop(t)
+  await page.resize([900,620])
+  await waitFor(page,()=>document.getElementById('workspace-main'))
+  await loadComposerFixture(page)
+  await page.eval(outcome=>window.miraiComposerFixture.mountPicker({outcome,started:true}),outcome)
+  await waitFor(page,()=>document.querySelector('.picker-handoff-status'))
+  return page
+}
+const handoffButton=(page,label)=>page.eval(label=>{
+  const button=[...document.querySelectorAll('.picker-handoff-status button')].find(button=>button.textContent===label)
+  if(!button||button.disabled)throw Error('Ação de handoff indisponível '+label)
+  button.click()
+},label)
+const pendingReviewMode=page=>page.eval(()=>document.querySelector('.picker-review input:checked')?.value)
+test('PICKER-C51 Tenta resumo novamente no destino original',async t=>{
+  const page=await handoffOutcomeDemo(t,'summary')
+  assert.match(await page.eval(()=>document.querySelector('.picker-handoff-status').textContent),/informou que está sem cota.*Claude Code continua ativo/)
+  await pickerCapture(page,'handoff-erro-resumo')
+  await handoffButton(page,'Tentar resumo novamente')
+  await waitFor(page,()=>document.querySelector('.picker-handoff-status[data-state=pending]'))
+  assert.equal(await page.eval(()=>document.querySelector('output').textContent),'codex · gpt · xhigh')
+})
+test('PICKER-C52 Abre revisão em histórico após falha do resumo',async t=>{
+  const page=await handoffOutcomeDemo(t,'summary')
+  await handoffButton(page,'Usar histórico')
+  await waitFor(page,()=>document.querySelector('.picker-review'))
+  assert.equal(await pendingReviewMode(page),'history')
+  assert.equal(await page.eval(()=>document.querySelector('.picker-review footer button').disabled),false)
+})
+test('PICKER-C54 Abre revisão em resumo após rejeição do histórico',async t=>{
+  const page=await handoffOutcomeDemo(t,'history')
+  assert.match(await page.eval(()=>document.querySelector('.picker-handoff-status').textContent),/excede a janela de contexto.*Claude Code continua ativo/)
+  await pickerCapture(page,'handoff-erro-historico')
+  await handoffButton(page,'Usar resumo')
+  await waitFor(page,()=>document.querySelector('.picker-review'))
+  assert.equal(await pendingReviewMode(page),'summary')
+  assert.equal(await page.eval(()=>document.querySelector('.picker-review footer button').disabled),false)
+})
+test('PICKER-C55 Escolher outro modelo abre o filtro do destino',async t=>{
+  const page=await handoffOutcomeDemo(t,'history')
+  await handoffButton(page,'Escolher outro modelo')
+  await waitFor(page,selector=>document.querySelector(selector+'[aria-pressed=true]'),pickerFilter('codex'))
+  assert.deepEqual(await pickerNames(page),['GPT-5.4'])
+  assert.equal(await page.eval(()=>!!document.querySelector('.picker-review')),false)
+})
+test('PICKER-C61 Falha de retomada oferece revisar nova conversa',async t=>{
+  const page=await handoffOutcomeDemo(t,'resume_failed')
+  await handoffButton(page,'Revisar nova conversa')
+  await waitFor(page,()=>document.querySelector('.picker-review'))
+  assert.match(await page.eval(()=>document.querySelector('.picker-review-route').textContent),/Nova conversaCodexGPT-5.4 · Muito alto/)
+  assert.equal(await pendingReviewMode(page),undefined)
+  await page.key('Escape')
+  await page.key('Escape')
+  assert.equal(await page.eval(()=>!!document.querySelector('.picker-review')),false)
+  await page.eval(()=>window.miraiComposerFixture.mountPicker({outcome:'delivered',started:true}))
+  await waitFor(page,()=>document.querySelector('.picker-handoff-status[data-state=delivered] blockquote'))
+  await pickerCapture(page,'handoff-resumo-enviado')
+})
+
+const realPickerTrigger='.conversation-body .picker-trigger'
+async function pickerConversation(t,options={}){
+  const page=await desktop(t,'picker',options)
+  await waitFor(page,()=>!!document.querySelector('.picker-trigger:not(:disabled)'))
+  return page
+}
+async function openRealPicker(page){
+  await waitFor(page,()=>document.querySelector('.picker-trigger:not(:disabled)'))
+  await page.eval(()=>{if(!document.querySelector('.model-catalog-menu:popover-open'))document.querySelector('.picker-trigger').click()})
+  await waitFor(page,selector=>document.querySelector(selector),pickerSearch)
+}
+async function choosePickerFilter(page,id){
+  await page.eval(id=>{
+    const panel=document.querySelector('.model-catalog-menu:popover-open')
+    const wide=panel.querySelector('.picker-wide-agents')
+    if(wide.getClientRects().length){wide.querySelector(`[data-filter=${id}]`).click();return}
+    const narrow=panel.querySelector('.picker-narrow-agents')
+    narrow.open=true
+    narrow.querySelector(`[data-filter=${id}]`).click()
+  },id)
+}
+async function selectRealModel(page,provider,id){
+  const selector=pickerModel(provider,id)
+  try{await waitFor(page,selector=>document.querySelector(selector),selector)}
+  catch(error){
+    const catalog=await page.eval(()=>document.querySelector('.model-catalog-menu:popover-open')?.textContent)
+    throw Error(`Modelo ${provider}/${id} ausente no catálogo: ${catalog}`,{cause:error})
+  }
+  await page.eval(selector=>{const button=document.querySelector(selector);button.scrollIntoView({block:'nearest'});button.click()},selector)
+}
+async function applyPicker(page){
+  await waitFor(page,selector=>document.querySelector(selector)?.disabled===false,reviewButton)
+  await pick(page,reviewButton)
+}
+async function openRealReview(page,provider='codex',model='gpt'){
+  await openRealPicker(page)
+  await selectRealModel(page,provider,model)
+  await applyPicker(page)
+  await waitFor(page,()=>document.querySelector('.picker-review'))
+}
+async function confirmRealReview(page,mode){
+  if(mode)await pick(page,`.picker-review input[value=${mode}]`)
+  await waitFor(page,()=>document.querySelector('.picker-review .primary')?.disabled===false)
+  await pick(page,'.picker-review .primary')
+}
+const triggerText=page=>page.eval(selector=>document.querySelector(selector).innerText.replace(/\s+/g,' ').trim(),realPickerTrigger)
+const selectedConversation=page=>withStore(page,store=>store.events(0).findLast(event=>event.kind==='session.opened').target)
+
+test('PKT23 seleção aplicada e primeiro envio usam o modelo e esforço escolhidos',async t=>{
+  const page=await pickerConversation(t)
+  await openRealPicker(page)
+  await selectRealModel(page,'claude','opus')
+  await pick(page,pickerEffort('medium'))
+  await applyPicker(page)
+  await waitFor(page,()=>!document.querySelector('.model-catalog-menu:popover-open')&&document.querySelector('.picker-trigger').textContent.includes('Opus 4.6'))
+  assert.match(await triggerText(page),/Claude Code\s*·\s*Opus 4.6\s*·\s*Médio/)
+  const applied=await withStore(page,store=>store.events(0).findLast(event=>event.kind==='chat.model').payload)
+  assert.deepEqual([applied.model,applied.modelLabel,applied.effort],['opus','Opus 4.6','medium'])
+  await message(page,'AUTOR seleção inicial')
+  await waitFor(page,()=>!!document.querySelector('.assistant-author[data-provider=claude]'))
+  const sent=(await transport(page)).find(row=>row.text==='AUTOR seleção inicial')
+  assert.deepEqual([sent.agent,sent.model,sent.effort],['claude','opus','medium'])
+  await openRealPicker(page)
+  await selectRealModel(page,'claude','sonnet')
+  await applyPicker(page)
+  await waitFor(page,()=>document.querySelector('.picker-trigger').textContent.includes('Sonnet 4.6'))
+  await message(page,'AUTOR configuração local')
+  const log=await transport(page)
+  const next=log.find(row=>row.text==='AUTOR configuração local')
+  if(!next)await waitFor(page,()=>document.querySelector('.history-scroll')?.textContent.includes('Resposta de configuração local'))
+  const updated=(await transport(page)).find(row=>row.text==='AUTOR configuração local')
+  assert.deepEqual([updated.thread,updated.model,updated.effort],[sent.thread,'sonnet','medium'])
+  if(process.env.MIRAI_PICKER_CAPTURES){
+    const target=await selectedConversation(page)
+    await page.resize([900,620])
+    await loadComposerFixture(page)
+    await page.eval((target,applied)=>window.miraiComposerFixture.mountAppliedPicker(target,applied.model,applied.modelLabel,applied.effort),target,applied)
+    await waitFor(page,()=>document.querySelector('#composer-fixture .picker-trigger')?.textContent.includes('Médio'))
+    await pickerCapture(page,'selecao-aplicada')
+  }
+})
+
+test('PICKER-C08 Mostra dois campos quando effort está ausente',async t=>{
+  const page=await pickerConversation(t)
+  await openRealPicker(page)
+  await selectRealModel(page,'opencode','modelo-opencode')
+  await applyPicker(page)
+  await waitFor(page,()=>document.querySelector('.picker-trigger').textContent.includes('Modelo opencode'))
+  const text=await triggerText(page)
+  assert.match(text,/OpenCode\s*·\s*Modelo opencode$/)
+  assert.equal(text.split('·').length,2)
+})
+test('PICKER-C09 Fechar descarta escolhas pendentes',async t=>{
+  const page=await pickerConversation(t)
+  await page.eval(()=>document.querySelector('.composer-field textarea').focus())
+  await page.type('rascunho mantido durante a seleção')
+  for(const dismiss of [()=>page.key('Escape'),()=>pick(page,'.composer-field textarea')]){
+    await openRealPicker(page)
+    await selectRealModel(page,'codex','gpt')
+    assert.deepEqual(await pickerSelected(page),['codex','gpt'])
+    await dismiss()
+    await waitFor(page,selector=>!document.querySelector(selector),picker)
+    assert.match(await triggerText(page),/Claude Code/)
+    await openRealPicker(page)
+    await waitFor(page,selector=>document.activeElement.matches(selector),pickerSearch)
+    await page.key('Enter')
+    assert.equal(await page.eval(()=>document.querySelector('.composer-field textarea').value),'rascunho mantido durante a seleção')
+    assert.equal(await page.eval(()=>document.querySelectorAll('.user-bubble').length),0)
+    assert.notDeepEqual(await pickerSelected(page),['codex','gpt'])
+    await page.key('Escape')
+    await waitFor(page,selector=>!document.querySelector(selector),picker)
+  }
+})
+test('PICKER-C10 Esc devolve foco ao botão do composer',async t=>{
+  const page=await pickerConversation(t)
+  await openRealPicker(page)
+  await waitFor(page,selector=>document.activeElement.matches(selector),pickerSearch)
+  await page.key('Escape')
+  assert.equal(await page.eval(selector=>document.activeElement.matches(selector),realPickerTrigger),true)
+})
+test('PICKER-C16 Estrela persiste por agente modelo e perfil após reabrir',async t=>{
+  const page=await pickerConversation(t)
+  await openRealPicker(page)
+  const star='.picker-model-row[data-provider=codex][data-model=gpt] .picker-star'
+  await waitFor(page,selector=>document.querySelector(selector),star)
+  await page.eval(selector=>document.querySelector(selector).click(),star)
+  assert.equal(await page.eval(selector=>document.querySelector(selector).getAttribute('aria-pressed'),star),'true')
+  await page.restart()
+  await waitFor(page,selector=>document.querySelector(selector),realPickerTrigger)
+  await openRealPicker(page)
+  await waitFor(page,selector=>document.querySelector(selector+'[aria-pressed=true]'),pickerFilter('favorites'))
+  assert.deepEqual(await pickerNames(page),['GPT-5.4'])
+  await pick(page,pickerFilter('all'))
+  const shared='.picker-model-row[data-provider=codex][data-model=shared] .picker-star'
+  const other='.picker-model-row[data-provider=claude][data-model=shared] .picker-star'
+  for(const checked of ['true','false']){
+    await page.eval(selector=>document.querySelector(selector).click(),shared)
+    assert.equal(await page.eval(selector=>document.querySelector(selector).getAttribute('aria-pressed'),shared),checked)
+    assert.equal(await page.eval(selector=>document.querySelector(selector).getAttribute('aria-pressed'),other),'false')
+  }
+  await page.restart()
+  await openRealPicker(page)
+  await waitFor(page,selector=>document.querySelector(selector+'[aria-pressed=true]'),pickerFilter('favorites'))
+  assert.deepEqual(await pickerNames(page),['GPT-5.4'])
+})
+test('PICKER-C42 Confirmar fecha picker e mostra andamento no chat',async t=>{
+  const page=await pickerConversation(t)
+  await message(page,'AUTOR transferência')
+  await waitFor(page,()=>document.querySelector('.assistant-author[data-provider=claude]'))
+  await writeFile(join(page.dir,'picker-pause-delivery'),'')
+  t.after(()=>writeFile(join(page.dir,'picker-release-delivery'),'').catch(()=>{}))
+  await openRealReview(page)
+  await confirmRealReview(page,'history')
+  await waitFor(page,()=>document.querySelector('.picker-handoff-status[data-state=pending]'))
+  assert.equal(await page.eval(selector=>!!document.querySelector(selector),picker),false)
+  assert.match(await page.eval(()=>document.querySelector('.picker-handoff-status[data-state=pending]').textContent),/Enviando o histórico/)
+  await t.waitFor(async()=>assert.match((await transport(page)).find(row=>row.action==='send'&&row.agent==='codex')?.text??'',/Read the preserved conversation/))
+  assert.match(await triggerText(page),/Claude Code/)
+  await writeFile(join(page.dir,'picker-release-delivery'),'')
+  await waitFor(page,()=>document.querySelector('.picker-handoff-status[data-state=delivered]'))
+  assert.match(await triggerText(page),/Codex\s*·\s*GPT-5.4\s*·\s*Muito alto/)
+})
+
+test('PICKER-C49 Mostra configuração do destino somente após entrega',async t=>{
+  const page=await pickerConversation(t)
+  await message(page,'AUTOR prepare resumo')
+  await waitFor(page,()=>document.querySelector('.assistant-author'))
+  await writeFile(join(page.dir,'picker-pause-delivery'),'')
+  t.after(()=>writeFile(join(page.dir,'picker-release-delivery'),'').catch(()=>{}))
+  await openRealReview(page)
+  await confirmRealReview(page,'summary')
+  await waitFor(page,()=>document.querySelector('.picker-handoff-status[data-state=pending]'))
+  assert.match(await triggerText(page),/Claude Code/)
+  await writeFile(join(page.dir,'picker-release-delivery'),'')
+  await waitFor(page,()=>document.querySelector('.picker-handoff-status[data-state=delivered] blockquote'))
+  assert.match(await triggerText(page),/Codex\s*·\s*GPT-5.4\s*·\s*Muito alto/)
+  const sends=(await transport(page)).filter(row=>row.action==='send'&&row.agent==='codex')
+  assert.equal(sends.length,1)
+  assert.match(sends[0].text,/prepare resumo/)
+  assert.deepEqual([sends[0].model,sends[0].effort],['gpt','xhigh'])
+})
+
+test('PICKER-C63 Mantém modelo registrado fora do catálogo',async t=>{
+  const page=await pickerConversation(t),target=await selectedConversation(page)
+  await withStore(page,store=>store.append({target,operationId:'stored-missing-model'},'chat.model',{model:'fora-do-catálogo',effort:'medium'}))
+  await waitFor(page,()=>document.querySelector('.picker-trigger').textContent.includes('fora-do-catálogo'))
+  await openRealPicker(page)
+  await selectRealModel(page,'claude','opus')
+  assert.match(await triggerText(page),/Claude Code\s*·\s*fora-do-catálogo\s*·\s*Médio/)
+  await page.key('Escape')
+  assert.match(await triggerText(page),/fora-do-catálogo/)
+})
+test('PICKER-C65 Resposta atrasada não afeta outra conversa',async t=>{
+  const page=await pickerConversation(t)
+  await writeFile(join(page.dir,'segurar-catalogo'),'')
+  t.after(()=>writeFile(join(page.dir,'liberar-catalogo'),'').catch(()=>{}))
+  await openRealPicker(page)
+  await waitFor(page,()=>document.querySelector('.picker-note[role=status]')?.textContent==='Carregando modelos…')
+  await page.key('Escape')
+  await newTab(page,'Nova sessão')
+  await waitFor(page,()=>document.querySelector('.workspace-tab[data-selected=true]')?.textContent.includes('Sessão 2'))
+  await writeFile(join(page.dir,'liberar-catalogo'),'')
+  assert.match(await triggerText(page),/Claude Code/)
+  assert.equal(await page.eval(selector=>!!document.querySelector(selector),picker),false)
+  await openRealPicker(page)
+  await selectRealModel(page,'codex','gpt')
+  await applyPicker(page)
+  await waitFor(page,()=>document.querySelector('.picker-trigger').textContent.includes('GPT-5.4'))
+  const applied=await withStore(page,store=>store.events(0).filter(event=>event.kind==='chat.model'))
+  const sessions=await withStore(page,store=>store.events(0).filter(event=>event.kind==='session.opened'))
+  assert.deepEqual(applied.map(event=>event.target.sessionId),[sessions[1].target.sessionId])
+})
+test('PICKER-C67 Recuperação não reinicia outro catálogo',async t=>{
+  const page=await pickerConversation(t)
+  await writeFile(join(page.dir,'falhar-catalogo-codex'),'')
+  await openRealPicker(page)
+  await waitFor(page,()=>document.querySelector('[data-retry=codex]'))
+  await waitFor(page,()=>document.querySelector('.picker-model-row[data-provider=claude]'))
+  await removeFile(join(page.dir,'falhar-catalogo-codex'))
+  await page.eval(()=>document.querySelector('[data-retry=codex]').click())
+  await waitFor(page,()=>document.querySelector('.picker-model-row[data-provider=codex]'))
+  const requests=(await transport(page)).filter(row=>row.action==='catalog-start'&&row.kind==='models')
+  assert.equal(requests.filter(row=>row.agent==='codex').length,2)
+  assert.equal(requests.filter(row=>row.agent==='claude').length,1)
+})
+test('PICKER-C52 Recupera pelo histórico depois de tentar resumo novamente',async t=>{
+  const page=await pickerConversation(t)
+  await message(page,'AUTOR contexto em disco')
+  await waitFor(page,()=>document.querySelector('.assistant-author'))
+  await writeFile(join(page.dir,'picker-quota'),'')
+  await openRealReview(page)
+  await confirmRealReview(page,'summary')
+  await waitFor(page,()=>document.querySelector('.picker-handoff-status[data-state=rejected]'))
+  assert.match(await triggerText(page),/Claude Code/)
+  assert.match(await page.eval(()=>document.querySelector('.picker-handoff-status').textContent),/informou que está sem cota/)
+  await handoffButton(page,'Tentar resumo novamente')
+  await t.waitFor(async()=>assert.equal((await transport(page)).filter(row=>row.action==='summary').length,2))
+  await waitFor(page,()=>document.querySelector('.picker-handoff-status[data-state=rejected]'))
+  await handoffButton(page,'Usar histórico')
+  await waitFor(page,()=>document.querySelector('.picker-review'))
+  assert.equal(await pendingReviewMode(page),'history')
+  assert.equal((await transport(page)).filter(row=>row.action==='send'&&row.agent==='codex').length,0)
+  await confirmRealReview(page)
+  await waitFor(page,()=>document.querySelector('.picker-handoff-status[data-state=delivered]'))
+  const log=await transport(page)
+  assert.equal(log.filter(row=>row.action==='summary').length,2)
+  assert.match(log.find(row=>row.action==='send'&&row.agent==='codex').text,/contexto em disco/)
+})
+
+test('PICKER-C61 Retomada aplica o destino escolhido e oferece nova conversa se a retomada falhar',async t=>{
+  const page=await pickerConversation(t)
+  await message(page,'AUTOR primeira conversa')
+  await waitFor(page,()=>document.querySelector('.assistant-author'))
+  const initial=(await transport(page)).find(row=>row.action==='open'&&row.agent==='claude')
+  await openRealReview(page)
+  await confirmRealReview(page,'history')
+  await waitFor(page,()=>document.querySelector('.picker-trigger').textContent.includes('GPT-5.4'))
+  await openRealReview(page,'claude','sonnet')
+  assert.match(await page.eval(()=>document.querySelector('.picker-review-route').textContent),/Retomar conversaClaude CodeSonnet 4.6 · Médio/)
+  await writeFile(join(page.dir,'falha-retomada'),'')
+  await confirmRealReview(page,'history')
+  try{await waitFor(page,()=>document.querySelector('.picker-handoff-status[data-state=resume_failed]'))}
+  catch(error){
+    const state=await withStore(page,store=>store.events(0).filter(event=>event.kind.startsWith('handoff.')).map(event=>[event.kind,event.payload]))
+    const attempts=await withStore(page,store=>store.sql.prepare('SELECT state,requested_thread FROM agent_handoffs').all())
+    const alert=await page.eval(()=>[...document.querySelectorAll('[role=alert]')].map(node=>node.textContent))
+    const log=(await transport(page)).slice(-9).map(row=>[row.action,row.agent,row.resume])
+    throw Error(JSON.stringify({state,attempts,alert,log}),{cause:error})
+  }
+  assert.match(await triggerText(page),/Codex/)
+  await handoffButton(page,'Revisar nova conversa')
+  await waitFor(page,()=>document.querySelector('.picker-review-route')?.textContent.includes('Nova conversa'))
+  assert.equal(await pendingReviewMode(page),undefined)
+  await confirmRealReview(page,'history')
+  await waitFor(page,()=>document.querySelector('.picker-trigger').textContent.includes('Sonnet 4.6'))
+  const log=await transport(page)
+  const attempts=log.filter(row=>row.agent==='claude'&&row.action==='openAttempt')
+  const output=log.filter(row=>row.agent==='claude'&&row.action==='send').at(-1)
+  assert.deepEqual(attempts.map(row=>row.resume),[null,initial.thread,null])
+  assert.deepEqual([output.model,output.effort],['sonnet','medium'])
+  assert.notEqual(output.thread,initial.thread)
+  await page.restart()
+  await waitFor(page,()=>document.querySelector('.picker-trigger')?.textContent.includes('Sonnet 4.6'))
+  assert.match(await page.eval(()=>document.querySelector('.conversation-body').textContent),/AUTOR primeira conversa/)
+})
+test('PKT23 entrega incerta reinicia bloqueada e só concede troca após comprovante',async t=>{
+  const page=await pickerConversation(t)
+  await message(page,'AUTOR entrega com recibo tardio')
+  await waitFor(page,()=>document.querySelector('.assistant-author'))
+  await writeFile(join(page.dir,'picker-drop-receipt'),'')
+  await openRealReview(page)
+  await confirmRealReview(page,'history')
+  await waitFor(page,()=>document.querySelector('.picker-handoff-status[data-state=uncertain]'))
+  await page.restart()
+  await waitFor(page,()=>document.querySelector('.picker-handoff-status[data-state=uncertain]'))
+  assert.match(await triggerText(page),/Claude Code/)
+  assert.equal(await page.eval(selector=>document.querySelector(selector).disabled,realPickerTrigger),true)
+  await handoffButton(page,'Conferir entrega')
+  await waitFor(page,()=>document.querySelector('.picker-handoff-status [role=alert]'))
+  await writeFile(join(page.dir,'comprovante-disponivel'),'')
+  await handoffButton(page,'Conferir entrega')
+  await waitFor(page,()=>document.querySelector('.picker-trigger').textContent.includes('GPT-5.4'))
+  assert.equal((await transport(page)).filter(row=>row.action==='send'&&row.agent==='codex').length,1)
+})
+test('PKT23 revisão vencida reabre com o destino e exige novo modo',async t=>{
+  const page=await pickerConversation(t)
+  await message(page,'AUTOR revisão com novos registros')
+  await waitFor(page,()=>document.querySelector('.assistant-author'))
+  await openRealReview(page)
+  const target=await selectedConversation(page)
+  await withStore(page,store=>store.append({target,operationId:'review-context-update'},'chat.message',{role:'user',text:'Novo contexto confirmado'}))
+  await confirmRealReview(page,'history')
+  await waitFor(page,()=>document.querySelector('.picker-review .primary')?.disabled===true&&document.querySelector('.picker-review input:checked')===null)
+  assert.match(await page.eval(()=>document.querySelector('.picker-review-route').textContent),/CodexGPT-5.4 · Muito alto/)
+  assert.equal((await transport(page)).filter(row=>row.action==='send'&&row.agent==='codex').length,0)
+  await confirmRealReview(page,'history')
+  await waitFor(page,()=>document.querySelector('.picker-trigger').textContent.includes('GPT-5.4'))
+  const send=(await transport(page)).find(row=>row.action==='send'&&row.agent==='codex')
+  assert.match(send.text,/Novo contexto confirmado/)
+})
+
+test('PICKER-C32 Restaura níveis do modelo ACP confirmado ao reabrir',async t=>{
+  const page=await desktop(t,'picker-acp')
+  await openRealPicker(page)
+  await selectRealModel(page,'opencode','enhanced')
+  await waitFor(page,()=>document.querySelector('[data-effort=medium][aria-checked=true]'))
+  await applyPicker(page)
+  await waitFor(page,()=>document.querySelector('.picker-trigger').textContent.includes('Enhanced'))
+  await page.restart()
+  await openRealPicker(page)
+  await waitFor(page,()=>document.querySelector('[data-effort=medium][aria-checked=true]'))
+  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('[data-effort]')].map(option=>option.dataset.effort)),['medium','high'])
+  await pick(page,pickerEffort('high'))
+  await applyPicker(page)
+  await waitFor(page,()=>document.querySelector('.picker-trigger').textContent.includes('Alto'))
+  const target=await selectedConversation(page)
+  const {current,currentEffort}=await packCommand(page,'chat.models',target,{provider:'opencode',model:'enhanced'})
+  assert.deepEqual([current,currentEffort],['enhanced','high'])
+})
+
+test('PICKER-C33 Corrige no picker depois da rejeição do esforço',async t=>{
+  const page=await pickerConversation(t)
+  await openRealPicker(page)
+  await selectRealModel(page,'claude','opus')
+  await applyPicker(page)
+  await waitFor(page,()=>document.querySelector('.picker-trigger').textContent.includes('Opus 4.6'))
+  await message(page,'AUTOR esforço ajustável')
+  await waitFor(page,()=>document.querySelector('.assistant-author'))
+  await writeFile(join(page.dir,'picker-reject-effort'),'')
+  await openRealPicker(page)
+  await pick(page,pickerEffort('low'))
+  await applyPicker(page)
+  await waitFor(page,()=>document.querySelector('.picker-footer [role=alert]')?.textContent.includes('rejeitou o esforço'))
+  assert.match(await triggerText(page),/Opus 4.6\s*·\s*Alto/)
+  await removeFile(join(page.dir,'picker-reject-effort'))
+  await pick(page,pickerEffort('medium'))
+  await applyPicker(page)
+  await waitFor(page,()=>document.querySelector('.picker-trigger').textContent.includes('Médio'))
+})
+
+test('PICKER-C54 Recupera uma rejeição de histórico pelo catálogo ou pelo resumo',async t=>{
+  const page=await pickerConversation(t)
+  await message(page,'AUTOR histórico acima da janela')
+  await waitFor(page,()=>document.querySelector('.assistant-author'))
+  await writeFile(join(page.dir,'picker-context'),'')
+  await openRealReview(page)
+  await confirmRealReview(page,'history')
+  await waitFor(page,()=>document.querySelector('.picker-handoff-status[data-state=rejected]'))
+  assert.match(await page.eval(()=>document.querySelector('.picker-handoff-status').textContent),/excede a janela de contexto/)
+  const attempted=(await transport(page)).filter(row=>row.action==='send'&&row.agent==='codex').length
+  await handoffButton(page,'Escolher outro modelo')
+  await waitFor(page,selector=>document.querySelector(selector+'[aria-pressed=true]'),pickerFilter('codex'))
+  await waitFor(page,()=>document.querySelector('.picker-model-row[data-provider=codex]'))
+  assert.deepEqual(await pickerNames(page),['GPT-5.4','GPT-5.4 mini','Shared Codex'])
+  await page.key('Escape')
+  await waitFor(page,selector=>!document.querySelector(selector),picker)
+  await handoffButton(page,'Usar resumo')
+  await waitFor(page,()=>document.querySelector('.picker-review'))
+  assert.equal(await pendingReviewMode(page),'summary')
+  assert.equal((await transport(page)).filter(row=>row.action==='send'&&row.agent==='codex').length,attempted)
+  await removeFile(join(page.dir,'picker-context'))
+  await confirmRealReview(page)
+  await waitFor(page,()=>document.querySelector('.picker-handoff-status[data-state=delivered] blockquote'))
+})
+
+test('PICKER-C65 Configuração atrasada é aplicada apenas à conversa de origem',async t=>{
+  const page=await pickerConversation(t)
+  const original=await selectedConversation(page)
+  await openRealPicker(page)
+  await selectRealModel(page,'codex','gpt')
+  await writeFile(join(page.dir,'segurar-catalogo'),'')
+  t.after(()=>writeFile(join(page.dir,'liberar-catalogo'),'').catch(()=>{}))
+  await applyPicker(page)
+  await waitFor(page,selector=>document.querySelector(selector)?.textContent.includes('Carregando'),reviewButton)
+  await pick(page,'.composer-field textarea')
+  await newTab(page,'Nova sessão')
+  await waitFor(page,()=>document.querySelector('.workspace-tab[data-selected=true]')?.textContent.includes('Sessão 2'))
+  await writeFile(join(page.dir,'liberar-catalogo'),'')
+  await t.waitFor(async()=>{
+    const confirmed=await withStore(page,store=>store.events(0).filter(event=>event.kind==='chat.model'))
+    assert.deepEqual(confirmed.map(event=>event.target.sessionId),[original.sessionId])
+  })
+  assert.match(await triggerText(page),/Claude Code/)
+  assert.equal(await page.eval(selector=>!!document.querySelector(selector),picker),false)
+})
+
+test('PICKER-C66 Composer desconectado mantém a configuração e bloqueia o picker',async t=>{
+  const page=await pickerConversation(t),target=await selectedConversation(page)
+  await loadComposerFixture(page)
+  await page.eval(target=>window.miraiComposerFixture.mountAppliedPicker(target,'opus','Opus 4.6','medium',false),target)
+  await waitFor(page,selector=>document.querySelector(selector+':disabled'),pickerTrigger)
+  await page.eval(selector=>document.querySelector(selector).click(),pickerTrigger)
+  assert.equal(await page.eval(selector=>!!document.querySelector(selector),picker),false)
+  assert.match(await page.eval(selector=>document.querySelector(selector).textContent,pickerTrigger),/Claude Code·Opus 4.6·Médio/)
 })

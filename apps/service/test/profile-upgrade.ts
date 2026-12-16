@@ -127,6 +127,44 @@ test('Atualiza um perfil da v0.3/v0.4 com sessões, histórico e abas', async t 
     assert.equal(backup.prepare('SELECT COUNT(*) AS n FROM assignments').get()?.n,1)
   } finally { backup.close() }
 
+  const pickerFile = join(dir,'picker.sqlite')
+  copyFileSync(join(dir,backups[0]),pickerFile)
+  const picker = new DatabaseSync(pickerFile)
+  picker.exec(`ALTER TABLE chat_sessions ADD COLUMN effort TEXT;
+    UPDATE chat_sessions SET effort='high' WHERE id='main';
+    CREATE TABLE agent_handoffs (id TEXT PRIMARY KEY,session_id TEXT NOT NULL,conversation TEXT NOT NULL,source TEXT NOT NULL,destination TEXT NOT NULL,
+      start_seq INTEGER NOT NULL,end_seq INTEGER NOT NULL,requested_thread TEXT,access_mode TEXT NOT NULL,
+      state TEXT NOT NULL,reviewed TEXT,thread TEXT,receipt TEXT,selected_model TEXT,selected_effort TEXT,mode TEXT,turn_id TEXT);
+    INSERT INTO agent_handoffs(id,session_id,conversation,source,destination,start_seq,end_seq,access_mode,state,thread,selected_model,selected_effort,mode,turn_id)
+      SELECT 'pending','child','third','claude','codex',0,MAX(sequence),'full-access','sending','codex-thread','gpt','low','history','sent'
+      FROM events WHERE json_extract(target,'$.conversationId')='third';
+    INSERT INTO agent_handoffs(id,session_id,conversation,source,destination,start_seq,end_seq,access_mode,state,thread,selected_model,selected_effort,mode,turn_id)
+      SELECT 'stale',session_id,conversation,source,destination,0,end_seq-1,access_mode,'uncertain',thread,selected_model,selected_effort,mode,turn_id
+      FROM agent_handoffs WHERE id='pending';`)
+  picker.close()
+  const updatedPicker = new Store(pickerFile,scope.environmentId)
+  const pickerChats=chatsFor(updatedPicker,{codex(_cwd,_emit,permissions){
+    assert.equal(permissions.mode,'ask-for-approval')
+    return {
+      running:false,async open(thread){assert.equal(thread,'codex-thread');return thread},
+      async send(){assert.fail('Conferir um handoff migra o recibo sem reenviar contexto')},
+      async findHandoffReceipt(thread,marker,turn){
+        assert.deepEqual([thread,marker,turn],['codex-thread','Mirai handoff pending\n','sent'])
+        return 'sent'
+      },
+      history:async()=>[],interrupt:async()=>{},close:()=>{},setAccess:()=>{},toolResult:()=>{},
+      models:async()=>[],commands:async()=>[],setModel:async()=>{},
+    }
+  }})
+  try {
+    assert.equal(pickerChats.session(full).effort,'high')
+    const target={...scope,sessionId:child.sessionId,conversationId:child.conversationId}
+    assert.deepEqual(await dispatch(updatedPicker,command('handoff.check',target,{id:'stale'})),{id:'stale',state:'uncertain'})
+    assert.deepEqual(await dispatch(updatedPicker,command('handoff.check',target,{id:'pending'})),{id:'pending',state:'delivered'})
+    const session=pickerChats.session(target)
+    assert.deepEqual([session.provider,session.model,session.effort],['codex','gpt','low'])
+  } finally { pickerChats.close(); updatedPicker.close() }
+
   // A failure after rebuilding the tables must leave the original version and session rows in place.
   const invalid = join(dir,'invalid.sqlite')
   copyFileSync(join(dir,backups[0]),invalid)

@@ -13,6 +13,69 @@ import { claudeProgram } from './fixtures/claude-program'
 const thread='9c52046e-818c-4d4d-898b-586762985755'
 const tools=[{name:'mirai_file',description:'Arquivos da atividade',inputSchema:{type:'object',properties:{operation:{type:'string'}}}}]
 
+test('PKT13 Claude correlaciona o turno concluído com o contexto e imagem recebidos',async t=>{
+  const events:ProviderEvent[]=[]
+  const app=new Claude(tmpdir(),event=>events.push(event),permissions,claudeProgram('handoff'))
+  t.after(()=>app.close())
+  const thread=await app.open()
+  const turn=await app.send(thread,{text:'histórico',images:[{mediaType:'image/png',data:'eA=='}]})
+  await until(()=>events.some(event=>event.kind==='completed'&&event.turnId===turn&&event.status==='completed'))
+})
+
+test('PKT13 Claude preserva a cota informada no desfecho da tentativa',async t=>{
+  const events:ProviderEvent[]=[]
+  const app=new Claude(tmpdir(),event=>events.push(event),permissions,claudeProgram('handoff'))
+  t.after(()=>app.close())
+  const thread=await app.open()
+  const turn=await app.send(thread,{text:'cota'})
+  await until(()=>events.some(event=>event.kind==='completed'&&event.turnId===turn&&event.status==='failed'&&event.rejection==='quota'))
+})
+
+test('PKT13 Claude separa perda de processo de conclusão do contexto',async t=>{
+  const events:ProviderEvent[]=[]
+  const app=new Claude(tmpdir(),event=>events.push(event),permissions,claudeProgram('handoff'))
+  t.after(()=>app.close())
+  const thread=await app.open()
+  await app.send(thread,{text:'desconectar'})
+  await until(()=>events.some(event=>event.kind==='disconnected'))
+  assert.equal(events.some(event=>event.kind==='completed'),false)
+})
+
+test('PKT04 Claude expõe somente níveis anunciados pelo modelo', async t=>{
+  const app=new Claude(tmpdir(),()=>{},permissions,claudeProgram('effort'))
+  t.after(()=>app.close())
+  await app.open()
+  assert.deepEqual(await app.models(),[
+    {value:'fixture-model',displayName:'Modelo Fixture',description:'',efforts:['low','high']},
+    {value:'quick',displayName:'Rápido',description:''},
+  ])
+})
+
+test('PKT04 Claude aplica esforço ao processo da sessão existente', async t=>{
+  const app=new Claude(tmpdir(),()=>{},permissions,claudeProgram('effort'))
+  t.after(()=>app.close())
+  await app.open()
+  await app.setEffort('low')
+  assert.equal(app.running,false)
+})
+
+test('PKT04 Claude abre destino retomado com o nível recém selecinado', async t=>{
+  const cwd=await mkdtemp(join(tmpdir(),'mirai-claude-effort-'))
+  const folder=join(cwd,'projects',cwd.replace(/[^A-Za-z0-9]/g,'-'))
+  await mkdir(folder,{recursive:true})
+  await writeFile(join(folder,thread+'.jsonl'),JSON.stringify({type:'user',sessionId:thread,cwd,
+    uuid:'e15ce4e3-3a74-43c6-b345-1f557c42c3ad',parentUuid:null,message:{role:'user',content:'Pedido anterior'}})+'\n')
+  const previous=process.env.CLAUDE_CONFIG_DIR
+  process.env.CLAUDE_CONFIG_DIR=cwd
+  const app=new Claude(cwd,()=>{},permissions,claudeProgram('effort-resume'))
+  t.after(async()=>{
+    app.close()
+    if(previous===undefined)delete process.env.CLAUDE_CONFIG_DIR;else process.env.CLAUDE_CONFIG_DIR=previous
+    await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})
+  })
+  assert.equal(await app.open(thread,[],undefined,{effort:'high'}),thread)
+})
+
 test('PACK Claude troca aprovações, chamadas MCP, eventos e interrupção com processo stream-json', async t=>{
   const seen:Data[]=[], calls:Data[]=[], choices:Data[]=[]
   const wire=await openClaudeTransport(tmpdir(),{sessionId:thread,tools},{
@@ -61,7 +124,6 @@ test('PACK Claude bloqueia cliente que não confirma o hook de segurança', asyn
 
 test('PACK Claude retoma o ID gravado e conserva anexos, comandos, modelos',async t=>{
   const cwd=await mkdtemp(join(tmpdir(),'mirai-claude-resume-'))
-  t.after(()=>rm(cwd,{recursive:true,force:true}))
   const config=join(cwd,'profile'),folder=join(config,'projects',cwd.replace(/[^A-Za-z0-9]/g,'-'))
   await mkdir(folder,{recursive:true})
   const oldMessage='e15ce4e3-3a74-43c6-b345-1f557c42c3ad'
@@ -72,7 +134,7 @@ test('PACK Claude retoma o ID gravado e conserva anexos, comandos, modelos',asyn
   t.after(()=>{if(previous===undefined)delete process.env.CLAUDE_CONFIG_DIR;else process.env.CLAUDE_CONFIG_DIR=previous})
   const events:ProviderEvent[]=[]
   const app=new Claude(cwd,event=>events.push(event),permissions,claudeProgram('resume'))
-  t.after(()=>app.close())
+  t.after(async()=>{app.close();await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})})
   assert.equal(await app.open(thread,[], 'Instruções do Mirai', {strictResume:true,model:'fixture-model'}),thread)
   assert.equal((await app.history(thread))[0]?.id,oldMessage)
   assert.deepEqual(await app.models(),[{value:'fixture-model',displayName:'Modelo Fixture',description:''}])
@@ -86,12 +148,11 @@ test('PACK Claude retoma o ID gravado e conserva anexos, comandos, modelos',asyn
 
 test('PACK Claude não abre substituta e isola resumo sem ferramentas',async t=>{
   const cwd=await mkdtemp(join(tmpdir(),'mirai-claude-summary-'))
-  t.after(()=>rm(cwd,{recursive:true,force:true}))
   const missing=new Claude(cwd,()=>{},permissions,async()=>assert.fail('Retomada inválida não inicia processo'))
   await assert.rejects(missing.open(thread,[],undefined,{strictResume:true}),/retomada/)
   const events:ProviderEvent[]=[]
   const summary=new Claude(cwd,event=>events.push(event),undefined,claudeProgram('summary'))
-  t.after(()=>summary.close())
+  t.after(async()=>{summary.close();await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})})
   const id=await summary.open(undefined,tools,'Resumo isolado',{summary:true})
   await summary.send(id,{text:'Resuma'})
   await until(()=>events.some(e=>e.kind==='completed'))
@@ -107,3 +168,34 @@ async function until(condition:()=>boolean){
   }
   assert.fail('O cliente não concluiu o turno')
 }
+
+test('PICKER-C58 Claude confirma pelo desfecho nativo ligado ao prompt',async t=>{
+  const cwd=await mkdtemp(join(tmpdir(),'mirai-claude-receipt-'))
+  const folder=join(cwd,'projects',cwd.replace(/[^A-Za-z0-9]/g,'-'))
+  await mkdir(folder,{recursive:true})
+  const previous=process.env.CLAUDE_CONFIG_DIR
+  process.env.CLAUDE_CONFIG_DIR=cwd
+  const app=new Claude(cwd,()=>{},permissions,claudeProgram('effort-resume'))
+  t.after(async()=>{
+    app.close()
+    if(previous===undefined)delete process.env.CLAUDE_CONFIG_DIR
+    else process.env.CLAUDE_CONFIG_DIR=previous
+    await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})
+  })
+  const marker='Mirai handoff receipt\n',user='prompt-uuid'
+  const rows:Data[]=[{type:'user',sessionId:thread,cwd,uuid:user,parentUuid:null,message:{role:'user',content:marker+'contexto'}}]
+  const log=join(folder,thread+'.jsonl')
+  const save=()=>writeFile(log,rows.map(row=>JSON.stringify(row)).join('\n')+'\n')
+  await save()
+  await app.open(thread,[],undefined,{effort:'high'})
+  assert.equal(await app.findHandoffReceipt(thread,marker,user),undefined)
+  rows.push({type:'assistant',sessionId:thread,cwd,uuid:'unrelated',parentUuid:'outro',
+    message:{id:'message-unrelated',role:'assistant',content:[{type:'text',text:'Outra resposta'}],stop_reason:'end_turn'}})
+  await save()
+  assert.equal(await app.findHandoffReceipt(thread,marker,user),undefined)
+  rows.push({type:'assistant',sessionId:thread,cwd,uuid:'confirmed',parentUuid:user,
+    message:{id:'message-confirmed',role:'assistant',content:[{type:'text',text:'Recebido'}],stop_reason:'end_turn'}})
+  await save()
+  assert.equal(await app.findHandoffReceipt(thread,marker,user),'confirmed')
+  assert.equal(await app.findHandoffReceipt(thread,marker,'wrong-turn'),undefined)
+})

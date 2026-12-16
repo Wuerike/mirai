@@ -392,8 +392,13 @@ async function openEditCard(page) {
 async function codexDiff(t,markdownLink=false) {
   const page=await desktop(t,'protocol')
   const [{path,worktreeId}]=await seedProjects(page,['Api'],{'nota.txt':'uma\nantiga\núltima\n','segunda.txt':'antes\n'})
-  await waitFor(page,()=>document.querySelector('[aria-label="Agente da conversa"]'))
-  await page.eval(()=>{const el=document.querySelector('[aria-label="Agente da conversa"]');el.value='codex';el.dispatchEvent(new Event('change',{bubbles:true}))})
+  await waitFor(page,()=>document.querySelector('.picker-trigger'))
+  await click(page,'.picker-trigger')
+  const model='.picker-model-row[data-provider=codex][data-model="fixture/codex"] .picker-model-select'
+  await waitFor(page,selector=>document.querySelector(selector),model)
+  await click(page,model)
+  await click(page,'.picker-footer .primary')
+  await waitFor(page,()=>document.querySelector('.picker-trigger [data-provider=codex]'))
   if(markdownLink)writeFileSync(join(page.dir,'activities','desktop-test','nota.txt'),'homônima da raiz\n')
   await sendChat(page,'EDITAR '+worktreeId+(markdownLink?' LINK':''))
   await waitFor(page,()=>document.querySelector('.assistant-author[data-provider="codex"]'))

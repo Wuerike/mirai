@@ -1,3 +1,4 @@
+import {initialPickerFilter,readModelFavorites,saveModelFavorite} from "../../ui/src/settings/modelFavorites"
 import { terminalOutput } from '../src/sessions/mentionedResources'
 import { expand, shorten, type Mentions } from '../../ui/src/chat/mentions'
 import './fixtures/portuguese'
@@ -25,6 +26,7 @@ import test, { type TestContext } from 'node:test'
 import { ApplicationError, appError, command, layoutFor, moveTab, removeTab, resourceMention, splitTab, tabKey, validTabLayout, type AccessMode, type Data, type Event as MiraiEvent, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { projectSessions, sessionKey } from '../../ui/src/navigation'
 import { projectMatches } from '../../ui/src/projects/projectMatches'
+import { filterPickerModels,modelKey,orderedEfforts,type PickerModel } from '../../ui/src/chat/pickerRules'
 import { dispatch, chatsFor } from '../src/commands'
 import { closeTerminals } from '../src/environment/terminal'
 import { candidates, impediment } from '../src/lifecycle/eligibility'
@@ -41,9 +43,36 @@ import { discover, LineClient } from '../src/client'
 import { updateBlockers } from '../src/updates'
 import { enqueue, queued } from '../src/sessions/queue'
 import { activitySessionTitles } from '../src/sessions/titles'
+import { handoffHistory } from '../src/sessions/handoffContext'
+import { readImages, saveImages } from '../src/sessions/attachments'
 import { activityDirectory } from '../src/sessions/directory'
 
 const env={environmentId:'test'}
+
+const pickerRows:PickerModel[]=[
+  {provider:'claude',value:'depth',displayName:'Profundo',description:'Análise em muitos arquivos'},
+  {provider:'codex',value:'depth',displayName:'Profundo',description:'Iteração rápida'},
+  {provider:'claude',value:'old',displayName:'Anterior',description:'Catálogo antigo',legacy:true},
+]
+test('PICKER-C14 Busca combina todos os termos e normaliza acento',()=>{
+  assert.deepEqual(filterPickerModels(pickerRows,'all','CLAUDE analise',new Set()).visible,[pickerRows[0]])
+  assert.deepEqual(filterPickerModels(pickerRows,'claude','CODEx depth',new Set()).visible,[])
+  assert.deepEqual(filterPickerModels(pickerRows,'codex','depth rapida',new Set()).visible,[pickerRows[1]])
+  assert.deepEqual(filterPickerModels(pickerRows,'all','PROFUNDO análise',new Set()).visible,[pickerRows[0]])
+})
+test('PICKER-C20 Recolhe anteriores e conserva favoritos na visão própria',()=>{
+  const favorite=new Set([modelKey(pickerRows[2])])
+  assert.deepEqual(filterPickerModels(pickerRows,'all','',favorite),{visible:pickerRows.slice(0,2),legacy:[pickerRows[2]]})
+  assert.deepEqual(filterPickerModels(pickerRows,'favorites','antigo',favorite),{visible:[pickerRows[2]],legacy:[]})
+})
+test('PICKER-C29 Mantém a ordem dos níveis reconhecidos',()=>{
+  assert.deepEqual(orderedEfforts(['ultra','default','max','low','high','minimal','low','xhigh','none','medium']),
+    ['none','minimal','low','medium','high','xhigh','max','ultra','default'])
+})
+test('PKT17 modelos com mesmo ID mantêm identidades distintas por agente',()=>{
+  const favorite=new Set([modelKey(pickerRows[1])])
+  assert.deepEqual(filterPickerModels(pickerRows,'favorites','depth',favorite).visible,[pickerRows[1]])
+})
 
 const catalogForSearch={projects:[
   {id:'reports',name:'Relatórios',path:'/git/equipe/Relatórios'},
@@ -771,7 +800,7 @@ test('SESS-10 Contrato e base usam sessões comuns sem campos e tabelas de atrib
   for(const table of ['assignments','pending_questions','write_reservations','edit_conflicts','edit_authorizations','chat_deliveries'])
     assert.equal(store.sql.prepare('SELECT 1 FROM sqlite_master WHERE name=?').get(table),undefined)
   assert.throws(()=>command('session.end',{...first,delegationId:'retirado'} as Target),{issue:{code:'invalidCommandOrIncompatibleVersion',args:[]}})
-  assert.equal((await call('system.info',env)).apiRevision,24)
+  assert.equal((await call('system.info',env)).apiRevision,25)
   const old=join(dir,'base-anterior.sqlite')
   const previous=new DatabaseSync(old)
   previous.exec("CREATE TABLE example (text TEXT); INSERT INTO example VALUES ('preservar'); PRAGMA user_version=1")
@@ -1183,6 +1212,439 @@ test('Copilot identifica login, retoma a sessão e recusa ferramentas antes da e
   await app.interrupt()
   for(let i=0;i<500&&app.running;i++)await new Promise(r=>setTimeout(r,5))
   assert.equal(latest('turn.completed')?.status,'interrupted')
+})
+
+test('PKT06 consultar outro catálogo preserva a conexão e a sessão ativa',async t=>{
+  const providers=fixtureProviders()
+  const mock=t.mock.method(Claude.prototype,'models',async()=>[
+    {value:'model-a',displayName:'Modelo A',description:'isolado',efforts:['low' as const]},
+  ])
+  providers.codex=providers.claude
+  const {store,chats,first,call}=await fixture(t,{providers})
+  const current=chats.session(first),app=await chats.connect(current)
+  const previous=store.sql.prepare('SELECT provider,thread_id,model FROM chat_sessions WHERE id=?').get(first.sessionId!)
+  assert.deepEqual(await call('chat.models',first,{provider:'codex'}),{provider:'codex',models:[
+    {value:'model-a',displayName:'Modelo A',description:'isolado',efforts:['low']},
+  ]})
+  assert.notEqual(mock.mock.calls[0].this,app)
+  assert.equal(await chats.connect(chats.session(first)),app)
+  assert.deepEqual(store.sql.prepare('SELECT provider,thread_id,model FROM chat_sessions WHERE id=?').get(first.sessionId!),previous)
+})
+
+test('PKT06 catálogo ligado ao modelo só altera a instância de consulta',async t=>{
+  const change=t.mock.method(Claude.prototype,'setModel',async()=>{})
+  t.mock.method(Claude.prototype,'models',async()=>[{value:'m',displayName:'Modelo',description:''}])
+  const {chats,first,call}=await fixture(t)
+  const active=await chats.connect(chats.session(first))
+  await call('chat.models',first,{provider:'claude',model:'m'})
+  assert.equal(change.mock.calls[0].arguments[0],'m')
+  assert.notEqual(change.mock.calls[0].this,active)
+  assert.equal(chats.session(first).model,null)
+})
+
+test('PKT06 indisponibilidade de catálogo é isolada do catálogo ativo',async t=>{
+  t.mock.method(Claude.prototype,'models',async()=>[{value:'m',displayName:'Modelo',description:''}])
+  const {first,call}=await fixture(t,{providers:{claude:fixtureProviders().claude!}})
+  await assert.rejects(call('chat.models',first,{provider:'copilot'}),/copilot/i)
+  assert.deepEqual(await call('chat.models',first),{current:'default',models:[{value:'m',displayName:'Modelo',description:''}]})
+})
+
+function pickerModels(t:TestContext,reject=false){
+  t.mock.method(Claude.prototype,'models',async()=>[
+    {value:'depth',displayName:'Depth',description:'',efforts:['low','high']},
+    {value:'plain',displayName:'Plain',description:''},
+  ])
+  const model=t.mock.method(Claude.prototype,'setModel',async()=>{})
+  const effort=t.mock.method(Claude.prototype,'setEffort',async(value?:string)=>{
+    if(reject&&value==='high')throw Error('nível recusado')
+  })
+  return {model,effort}
+}
+
+test('PICKER-C05 Primeiro turno usa a configuração do rascunho',async t=>{
+  pickerModels(t)
+  const providers=fixtureProviders()
+  const factory=providers.claude
+  assert.ok(factory)
+  const codex=t.mock.fn(factory)
+  providers.codex=codex
+  providers.claude=()=>assert.fail('O primeiro envio deve abrir o Codex')
+  const {first,call,open,sent}=await fixture(t,{providers})
+  await call('chat.configure',first,{provider:'codex',model:'depth',effort:'high'})
+  await call('chat.send',first,{text:'primeiro turno'})
+  const launch=open.mock.calls.find(call=>call.arguments[3]?.summary!==true)
+  assert.equal(launch?.arguments[3]?.model,'depth')
+  assert.equal(launch.arguments[3]?.effort,'high')
+  assert.equal(codex.mock.calls.length,2)
+  assert.equal(sent.at(-1)?.text,'primeiro turno')
+})
+
+test('PICKER-C06 Próximo turno mantém conversa e usa a escolha local',async t=>{
+  const {model,effort}=pickerModels(t)
+  const {first,chats,call,sent}=await fixture(t)
+  const previous=await chats.connect(chats.session(first))
+  const thread=chats.session(first).thread_id
+  await call('chat.send',first,{text:'primeiro turno'})
+  await call('chat.configure',first,{provider:'claude',model:'depth',effort:'low'})
+  await call('chat.send',first,{text:'segundo turno'})
+  assert.equal(model.mock.calls.at(-1)?.this,previous)
+  assert.deepEqual(model.mock.calls.at(-1)?.arguments,['depth'])
+  assert.deepEqual(effort.mock.calls.at(-1)?.arguments,['low'])
+  assert.equal(sent.at(-1)?.thread,thread)
+})
+
+test('PICKER-C33 Rejeição de esforço mantém a configuração confirmada',async t=>{
+  pickerModels(t,true)
+  const {first,chats,call}=await fixture(t)
+  await chats.connect(chats.session(first))
+  await call('chat.configure',first,{provider:'claude',model:'depth',effort:'low'})
+  await assert.rejects(call('chat.configure',first,{provider:'claude',model:'depth',effort:'high'}),/recusado/)
+  assert.deepEqual([chats.session(first).model,chats.session(first).effort],['depth','low'])
+  await call('chat.configure',first,{provider:'claude',model:'plain'})
+  assert.equal(chats.session(first).model,'plain')
+  assert.equal(chats.session(first).effort,null)
+})
+
+test('PICKER-C34 Reabre a conversa com o modelo e esforço gravados',async t=>{
+  pickerModels(t)
+  const {first,call,chats,open}=await fixture(t)
+  await call('chat.configure',first,{provider:'claude',model:'depth',effort:'high'})
+  await chats.connect(chats.session(first))
+  const thread=chats.session(first).thread_id
+  await chats.disconnectSession(first.sessionId!)
+  await chats.connect(chats.session(first))
+  assert.equal(open.mock.calls.at(-1)?.arguments[0],thread)
+  assert.deepEqual([open.mock.calls.at(-1)?.arguments[3]?.model,open.mock.calls.at(-1)?.arguments[3]?.effort],['depth','high'])
+})
+
+test('PICKER-C64 Configuração indisponível conserva a seleção confirmada',async t=>{
+  pickerModels(t)
+  const {first,call,chats}=await fixture(t)
+  await call('chat.configure',first,{provider:'claude',model:'depth',effort:'low'})
+  const reply=await call('chat.models',first,{provider:'claude'})
+  assert.ok((reply.models as Data[]).some(model=>model.value==='plain'))
+  t.mock.method(Claude.prototype,'models',async()=>[{value:'depth',displayName:'Depth',description:'',efforts:['low']}])
+  await assert.rejects(call('chat.configure',first,{provider:'claude',model:'plain'}),/modelo|model/i)
+  assert.deepEqual([chats.session(first).model,chats.session(first).effort],['depth','low'])
+})
+
+test('PKT07 não escolhe outro agente em conversa iniciada sem handoff',async t=>{
+  pickerModels(t)
+  const {first,call,chats}=await fixture(t)
+  await call('chat.send',first,{text:'iniciada'})
+  await assert.rejects(call('chat.configure',first,{provider:'codex',model:'depth'}),/passagem|handoff/i)
+  assert.equal(chats.session(first).provider,'claude')
+})
+
+test('PKT08 projeção restaura effort confirmado da conversa exibida',async t=>{
+  const {store,first}=await fixture(t)
+  store.append(command('chat.configure',first),'chat.model',{provider:'claude',model:'depth',effort:'high'})
+  store.append(command('chat.configure',{...first,conversationId:'previous'}),'chat.model',{model:'outro'})
+  const session=projectSessions(store.events(0)).find(s=>s.key===sessionKey(first))
+  assert.deepEqual([session?.model,session?.effort],['depth','high'])
+})
+
+test('PKT08 evento legado de modelo preserva o nome e remove effort anterior',async t=>{
+  const {store,first}=await fixture(t)
+  store.append(command('chat.configure',first),'chat.model',{provider:'claude',model:'depth',effort:'high'})
+  store.append(command('chat.setModel',first),'chat.model',{model:'legado'})
+  const session=projectSessions(store.events(0)).find(s=>s.key===sessionKey(first))
+  assert.deepEqual([session?.model,session?.effort],['legado',undefined])
+})
+
+test('PICKER-C45 Histórico usa a conversa ativa em ordem respeitando os recuos',async t=>{
+  const {store,chats,first,create,call,inputs}=await configuredTransfer(t)
+  const other=await create()
+  const add=(target:Target,kind:string,payload:Data)=>store.append(command('test.event',target),kind,payload)
+  add(first,'chat.message',{role:'user',text:'mensagem válida'})
+  add({...first,turnId:'first'},'turn.started',{})
+  add({...first,turnId:'first'},'chat.item',{itemId:'response',kind:'text',text:'parcial',provider:'claude',streaming:true})
+  add({...first,turnId:'first'},'chat.item',{itemId:'agent',kind:'tool',name:'Agent',state:'running'})
+  add(first,'chat.item',{itemId:'read',parentId:'agent',kind:'tool',name:'Read',state:'completed',output:'achado do subagente'})
+  add({...first,turnId:'first'},'chat.item',{itemId:'agent',kind:'tool',name:'Agent',state:'completed',output:'resultado do agente'})
+  add({...first,turnId:'first'},'chat.item',{itemId:'response',kind:'text',text:'resposta válida',provider:'claude',streaming:false})
+  add({...first,turnId:'first'},'turn.completed',{status:'completed'})
+  add(first,'chat.message',{role:'session',text:'mensagem entre sessões revertida'})
+  add({...first,turnId:'reverted'},'turn.started',{})
+  add({...first,turnId:'reverted'},'chat.item',{kind:'text',text:'resposta revertida',streaming:false})
+  add({...first,turnId:'reverted'},'turn.completed',{status:'completed'})
+  add(first,'chat.rewound',{fromTurnId:'reverted'})
+  add(other,'chat.message',{role:'user',text:'outra sessão'})
+  add(first,'chat.message',{role:'user',text:'continuação'})
+  const context=handoffHistory(store,chats.session(first),store.events(0).at(-1)!.sequence)
+  const reviewed=await call('handoff.prepare',first,{provider:'codex',model:'depth',effort:'high'})
+  assert.equal((await call('handoff.confirm',first,{id:reviewed.id,mode:'history'})).state,'delivered')
+  assert.equal(inputs[0].text.slice(inputs[0].text.indexOf('[')),context.text)
+  const entries=(JSON.parse(context.text) as Data[]).slice(1)
+  assert.deepEqual(entries.map(row=>[row.role,row.itemId,row.parentId]),[
+    ['user',undefined,undefined],['claude','response',undefined],['claude','agent',undefined],['claude','read','agent'],['user',undefined,undefined],
+  ])
+  assert.deepEqual(entries.map(row=>row.text),['mensagem válida','resposta válida',
+    JSON.stringify({tool:'Agent',result:'resultado do agente',state:'completed'}),
+    JSON.stringify({tool:'Read',result:'achado do subagente',state:'completed'}),'continuação'])
+  assert.doesNotMatch(context.text,/parcial|revertid|outra sessão/)
+})
+
+test('PKT09 inclui os anexos persistidos da conversa e respeita o corte confirmado',async t=>{
+  const {store,chats,first}=await fixture(t)
+  const data='iVBORw0KGgo='
+  const attachments=saveImages(store,first.sessionId!,readImages([{name:'captura.png',data}]))
+  const cut=store.append(command('chat.send',first),'chat.message',{role:'user',text:'Veja a imagem',attachments}).sequence
+  store.append(command('chat.send',first),'chat.message',{role:'user',text:'posterior ao corte'})
+  const context=handoffHistory(store,chats.session(first),cut)
+  assert.deepEqual(context.images,[{mediaType:'image/png',data}])
+  assert.equal(JSON.parse(context.text)[0].attachments[0].name,'captura.png')
+  assert.equal(JSON.parse(context.text).length,1)
+})
+
+test('PKT10 preparação registra configuração e destino de retomada sem enviar',async t=>{
+  const {store,chats,first,call,sent}=await fixture(t)
+  const message=store.append(command('chat.send',first),'chat.message',{role:'user',text:'Começar'})
+  store.sql.prepare('INSERT INTO native_conversations VALUES(?,?,?,?,?)').run(first.sessionId!,first.conversationId!,'codex','destino',message.sequence)
+  const summarize=t.mock.method(chats,'summarize',async()=>assert.fail('O preparo não resume'))
+  const prepared=await call('handoff.prepare',first,{provider:'codex',model:'depth',effort:'high'})
+  assert.deepEqual([prepared.resume,prepared.threadId,prepared.configuration,prepared.cut],
+    [true,'destino',{provider:'codex',model:'depth',effort:'high'},message.sequence])
+  assert.equal(sent.length,0)
+  assert.equal(summarize.mock.calls.length,0)
+  assert.equal(chats.session(first).provider,'claude')
+})
+
+test('PKT10 novo destino usa uma revisão idempotente da mesma operação',async t=>{
+  const {first,call}=await fixture(t)
+  const choice={provider:'codex',model:'depth'}
+  const initial=await call('handoff.prepare',first,choice,'prepare-picker-test')
+  assert.equal(initial.resume,false)
+  assert.deepEqual(await call('handoff.prepare',first,choice,'prepare-picker-test'),initial)
+})
+
+test('PICKER-C62 Bloqueios da sessão impedem o handoff e mostram razão',async t=>{
+  const {store,first,call}=await fixture(t)
+  const req=command('test.event',{...first,turnId:'active'})
+  async function blocks(reason:RegExp){
+    await assert.rejects(call('handoff.prepare',first,{provider:'codex',model:'depth'}),reason)
+    assert.equal(store.sql.prepare('SELECT COUNT(*) AS count FROM agent_handoffs').get()?.count,0)
+  }
+  store.append(req,'turn.started',{at:0});await blocks(/turno em andamento/)
+  store.append(req,'turn.completed',{status:'completed'})
+  store.append(req,'chat.task',{taskId:'running',state:'running'});await blocks(/tarefa/)
+  store.append(req,'chat.task',{taskId:'running',state:'completed'})
+  for(const [kind,reason] of [['approval',/aprovação/],['question',/pergunta/]] as const){
+    store.append(req,'chat.request',{requestId:kind,kind,state:'pending'});await blocks(reason)
+    store.append(req,'chat.request',{requestId:kind,kind,state:'answered'})
+  }
+  store.sql.prepare("INSERT INTO chat_queue VALUES('q',?,?,'op','esperar','[]',0,1,1)").run(first.sessionId!,first.conversationId!)
+  await blocks(/fila/)
+})
+
+test('PICKER-C66 Bloqueia ações proibidas pelo estado da sessão',async t=>{
+  const {first,call,create,scope}=await fixture(t)
+  await call('session.end',first)
+  await assert.rejects(call('handoff.prepare',first,{provider:'codex',model:'depth'}),/encerrada/)
+  const active=await create()
+  await call('workspace.archive',scope)
+  await assert.rejects(call('handoff.prepare',active,{provider:'codex',model:'depth'}),/arquivada/i)
+  await assert.rejects(call('chat.configure',active,{provider:'codex',model:'depth'}),/arquivada/i)
+})
+
+test('PKT11 prepara destino novo com modelo e effort sem trocar a origem',async t=>{
+  const providers=fixtureProviders()
+  providers.codex=providers.claude
+  const {chats,first,open}=await fixture(t,{providers})
+  const current=chats.session(first), app=await chats.connect(current)
+  const destination={...chats.session(first),provider:'codex' as const,thread_id:null,model:'depth',effort:'high' as const}
+  const staged=await chats.stageDestination(destination,()=>{})
+  assert.equal(open.mock.calls.at(-1)?.arguments[3]?.model,'depth')
+  assert.equal(open.mock.calls.at(-1)?.arguments[3]?.effort,'high')
+  assert.equal(await chats.connect(chats.session(first)),app)
+  assert.equal(chats.session(first).provider,'claude')
+  staged.discard()
+})
+
+test('PKT11 prepara a retomada com o identificador nativo do destino',async t=>{
+  const {chats,first,open}=await fixture(t)
+  const destination={...chats.session(first),thread_id:'destino-existente',model:'depth',effort:'low' as const}
+  const staged=await chats.stageDestination(destination,()=>{})
+  assert.equal(open.mock.calls.at(-1)?.arguments[0],'destino-existente')
+  assert.equal(open.mock.calls.at(-1)?.arguments[3]?.strictResume,true)
+  assert.equal(destination.thread_id,'destino-existente')
+  assert.equal(chats.session(first).thread_id,null)
+  staged.discard()
+})
+
+test('PKT11 promoção usa a instância preparada após salvar a configuração',async t=>{
+  const {chats,first,store}=await fixture(t)
+  const source=await chats.connect(chats.session(first))
+  const destination={...chats.session(first),thread_id:null,model:'depth',effort:'low' as const}
+  const staged=await chats.stageDestination(destination,()=>{})
+  assert.notEqual(staged.app,source)
+  store.sql.prepare('UPDATE chat_sessions SET model=?,effort=?,thread_id=? WHERE id=?').run('depth','low',destination.thread_id,first.sessionId!)
+  staged.promote()
+  assert.equal(await chats.connect(chats.session(first)),staged.app)
+  assert.equal(chats.session(first).thread_id,destination.thread_id)
+})
+
+async function configuredTransfer(t:TestContext,rejection?:'context'|'other'|'disconnect',resume=false){
+  const opened:{id:string;options:import('../src/providers/provider').OpenOptions}[]=[]
+  const inputs:{thread:string;text:string;model?:string;effort?:string}[]=[]
+  let receipt:string|undefined
+  const providers=fixtureProviders()
+  providers.codex=(_cwd,receive)=>{
+    let config:import('../src/providers/provider').OpenOptions={}
+    return {
+    running:false,async open(id,_tools,_instructions,options={}){
+      const thread=id??'novo-codex'
+      config=options
+      opened.push({id:thread,options})
+      return thread
+    },
+    async send(thread,content){
+      inputs.push({thread,text:content.text,model:config.model,effort:config.effort})
+      const turnId='transfer-turn'
+      receive({kind:'started',threadId:thread,turnId,at:0})
+      if(rejection==='disconnect')receive({kind:'disconnected',threadId:thread,text:'transport'})
+      else receive({kind:'completed',threadId:thread,turnId,status:rejection?'failed':'completed',
+        durationMs:1,at:1,text:rejection?'Rejeição retornada':undefined,rejection})
+      return turnId
+    },
+    history:async()=>[],interrupt:async()=>{},close:()=>{},setAccess:()=>{},toolResult:()=>{},
+    findHandoffReceipt:async(_thread,marker)=>receipt&&inputs[0]?.text.startsWith(marker)?receipt:undefined,
+    models:async()=>[{value:'depth',displayName:'Depth',description:'',efforts:['low','high']}],
+    commands:async()=>[],setModel:async()=>{},
+    }
+  }
+  const f=await fixture(t,{providers})
+  const summary=t.mock.method(f.chats,'summarize',async()=> 'Síntese da origem')
+  f.store.append(command('chat.send',f.first),'chat.message',{role:'user',text:'Contexto gravado'})
+  if(resume)f.store.sql.prepare('INSERT INTO native_conversations VALUES(?,?,?,?,?)').run(f.first.sessionId!,f.first.conversationId!,'codex','retomar-codex',0)
+  const prepared=await f.call('handoff.prepare',f.first,{provider:'codex',model:'depth',effort:'high'})
+  const confirm=(mode:'summary'|'history'='history')=>f.call('handoff.confirm',f.first,{id:prepared.id,mode})
+  return {...f,summary,inputs,opened,confirm,prepared,providers,receiveReceipt:(id:string)=>{receipt=id}}
+}
+
+test('PICKER-C43 Confirmação por resumo gera síntese para o destino',async t=>{
+  const f=await configuredTransfer(t)
+  assert.equal(f.summary.mock.calls.length,0)
+  assert.equal((await f.confirm('summary')).state,'delivered')
+  assert.equal(f.summary.mock.calls.length,1)
+  assert.ok(f.inputs[0].text.endsWith('Síntese da origem'))
+  assert.ok(f.store.events(0).some(event=>event.kind==='chat.message'&&event.payload.text==='Síntese da origem'))
+})
+
+test('PICKER-C46 Histórico independe da origem ao preparar contexto',async t=>{
+  const f=await configuredTransfer(t)
+  f.providers.claude=()=>assert.fail('Histórico deve funcionar sem conectar a origem')
+  assert.equal((await f.confirm()).state,'delivered')
+  assert.equal(f.summary.mock.calls.length,0)
+  assert.match(f.inputs[0].text,/Contexto gravado/)
+})
+
+test('PICKER-C47 Conversa nova recebe a seleção desde a primeira ação',async t=>{
+  const f=await configuredTransfer(t)
+  await f.confirm()
+  assert.deepEqual([f.inputs[0].thread,f.inputs[0].model,f.inputs[0].effort],['novo-codex','depth','high'])
+})
+
+test('PICKER-C48 Retomada recebe a seleção atual desde a primeira ação',async t=>{
+  const f=await configuredTransfer(t,undefined,true)
+  await f.confirm()
+  assert.deepEqual([f.inputs[0].thread,f.inputs[0].model,f.inputs[0].effort],['retomar-codex','depth','high'])
+})
+
+test('PICKER-C56 Erro genérico não vira limite ou falta de cota',async t=>{
+  const f=await configuredTransfer(t,'other')
+  assert.equal((await f.confirm()).state,'rejected')
+  const rejected=f.store.events(0).find(event=>event.kind==='handoff.rejected')
+  assert.deepEqual([rejected?.payload.phase,rejected?.payload.reason,rejected?.payload.text],['delivery','other','Rejeição retornada'])
+  const summary=await configuredTransfer(t)
+  summary.summary.mock.mockImplementationOnce(async()=>{throw Error('Falha de origem')})
+  assert.equal((await summary.confirm('summary')).state,'rejected')
+  const sourceFailure=summary.store.events(0).find(event=>event.kind==='handoff.rejected')
+  assert.deepEqual([sourceFailure?.payload.phase,sourceFailure?.payload.reason,sourceFailure?.payload.text],['summary','other','Falha de origem'])
+})
+
+test('PICKER-C57 Rejeição demonstrada preserva a configuração da origem',async t=>{
+  const f=await configuredTransfer(t,'context')
+  for(const mode of ['history','summary'] as const){
+    const setup=mode==='history'?f:await configuredTransfer(t)
+    if(mode==='summary')setup.summary.mock.mockImplementationOnce(async()=>{throw Error('Falha de origem')})
+    setup.store.sql.prepare('UPDATE chat_sessions SET model=?,effort=? WHERE id=?').run('origin-model','medium',setup.first.sessionId!)
+    const before=setup.chats.session(setup.first)
+    assert.equal((await setup.confirm(mode)).state,'rejected')
+    const after=setup.chats.session(setup.first)
+    assert.deepEqual([after.provider,after.thread_id,after.model,after.effort],['claude',before.thread_id,'origin-model','medium'])
+  }
+})
+
+test('PICKER-C59 Confirmações repetidas produzem uma única entrega',async t=>{
+  const f=await configuredTransfer(t)
+  const outcomes=await Promise.all([f.confirm(),f.confirm()])
+  assert.deepEqual(outcomes.map(result=>result.state),['delivered','delivered'])
+  assert.equal(f.inputs.length,1)
+  assert.equal(f.store.events(0).filter(event=>event.kind==='handoff.delivered').length,1)
+})
+
+test('PICKER-C60 Mudança da conversa ou acesso exige nova confirmação',async t=>{
+  for(const change of ['message','access']){
+    const f=await configuredTransfer(t)
+    if(change==='message')f.store.append(command('chat.send',f.first),'chat.message',{role:'user',text:'Novo contexto após revisão'})
+    else await f.call('session.setAccessMode',f.first,{accessMode:'ask-for-approval'})
+    await assert.rejects(f.confirm(),/nova prévia/)
+    assert.equal(f.inputs.length,0)
+    const fresh=await f.call('handoff.prepare',f.first,{provider:'codex',model:'depth',effort:'high'})
+    assert.notEqual(fresh.id,f.prepared.id)
+    assert.equal((await f.call('handoff.confirm',f.first,{id:fresh.id,mode:'history'})).state,'delivered')
+    assert.deepEqual(f.inputs.map(input=>input.thread),['novo-codex'])
+  }
+})
+
+test('PICKER-C60 revisão inclui o modo agendado para o próximo turno',async t=>{
+  const f=await configuredTransfer(t)
+  await f.call('handoff.cancel',f.first,{id:f.prepared.id})
+  f.store.sql.prepare("UPDATE chat_sessions SET next_access_mode='ask-for-approval' WHERE id=?").run(f.first.sessionId!)
+  const prepared=await f.call('handoff.prepare',f.first,{provider:'codex',model:'depth'})
+  assert.equal(f.chats.session(f.first).accessMode,'ask-for-approval')
+  assert.equal((await f.call('handoff.confirm',f.first,{id:prepared.id,mode:'history'})).state,'delivered')
+  assert.equal(f.inputs.length,1)
+})
+
+test('PKT15 queda durante o envio não promove destino nem declara rejeição',async t=>{
+  const f=await configuredTransfer(t,'disconnect')
+  assert.equal((await f.confirm()).state,'uncertain')
+  assert.equal(f.chats.session(f.first).provider,'claude')
+  assert.equal(f.store.events(0).filter(event=>event.kind==='handoff.rejected').length,0)
+})
+
+test('PICKER-C58 Conferência após restart impede repetição incerta',async t=>{
+  const f=await configuredTransfer(t,'disconnect')
+  assert.equal((await f.confirm()).state,'uncertain')
+  const reopened=new Store(f.db,env.environmentId)
+  const chats=chatsFor(reopened,f.providers)
+  try {
+    const check=()=>dispatch(reopened,command('handoff.check',f.first,{id:f.prepared.id}))
+    assert.equal((await check()).state,'uncertain')
+    assert.equal(f.inputs.length,1)
+    await assert.rejects(dispatch(reopened,command('handoff.prepare',f.first,{provider:'codex',model:'depth'})),/Confira/)
+    f.receiveReceipt('turn-transfer-confirmed')
+    assert.equal((await check()).state,'delivered')
+    assert.deepEqual([chats.session(f.first).provider,chats.session(f.first).model,chats.session(f.first).effort],['codex','depth','high'])
+    assert.equal(f.inputs.length,1)
+  } finally {
+    chats.close()
+    reopened.close()
+  }
+})
+
+test('PKT16 reabertura distingue preparo interrompido de envio indeterminado',async t=>{
+  const f=await configuredTransfer(t)
+  f.store.sql.prepare("UPDATE agent_handoffs SET state='preparing',mode='summary' WHERE id=?").run(String(f.prepared.id))
+  const reopened=new Store(f.db,env.environmentId)
+  const chats=chatsFor(reopened,f.providers)
+  try{
+    assert.equal(reopened.sql.prepare('SELECT state FROM agent_handoffs WHERE id=?').get(String(f.prepared.id))?.state,'rejected')
+    assert.equal(chats.session(f.first).provider,'claude')
+    assert.equal(f.inputs.length,0)
+  }finally{chats.close();reopened.close()}
 })
 
 test('prévia delimita as novidades por conversa e consulta só a origem, com composição manual e bloqueios',async t=>{
@@ -1987,4 +2449,29 @@ test('SESS-06 Envio entre modos iguais ou para Pedir aprovação segue direto',a
   await packWait(()=>runtime.sends.length===3)
   assert.deepEqual(runtime.sends.map(entry=>entry.text),['Pergunta','Resultado','Entre totais'])
   assert.ok(!store.events(0).some(event=>event.kind==='chat.request'))
+})
+
+function favoriteStorage(){
+  const values=new Map<string,string>()
+  return {getItem:(key:string)=>values.get(key)??null,setItem:(key:string,value:string)=>{values.set(key,value)}}
+}
+
+test('PKT18 favoritos persistem no perfil e não se confundem entre agentes',()=>{
+  const profile=favoriteStorage(),other=favoriteStorage()
+  const model={provider:'codex' as const,value:'shared',displayName:'Shared',description:''}
+  saveModelFavorite(profile,model)
+  assert.deepEqual([...readModelFavorites(profile)],[modelKey(model)])
+  assert.equal(readModelFavorites(other).size,0)
+  saveModelFavorite(profile,{...model,provider:'claude'})
+  saveModelFavorite(profile,model)
+  assert.deepEqual([...readModelFavorites(profile)],[modelKey({...model,provider:'claude'})])
+})
+
+test('PKT18 catálogo indisponível conserva o favorito e abre Todos até voltar',()=>{
+  const profile=favoriteStorage(),model={provider:'codex' as const,value:'favorite',displayName:'Favorite',description:''}
+  saveModelFavorite(profile,model)
+  const favorites=readModelFavorites(profile)
+  assert.equal(initialPickerFilter([],favorites),'all')
+  assert.equal(initialPickerFilter([{...model,provider:'claude'}],favorites),'all')
+  assert.equal(initialPickerFilter([model],readModelFavorites(profile)),'favorites')
 })

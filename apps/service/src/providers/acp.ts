@@ -1,8 +1,8 @@
 import manifest from '../../package.json'
-import { appError,isRecord,type AccessMode,type Data } from '@mirai/contracts'
+import { appError,isEffortLevel,isRecord,type AccessMode,type ChatModel,type Data,type EffortLevel } from '@mirai/contracts'
 import { randomUUID } from 'node:crypto'
 import { isGlobalSessionTool } from '../sessions/permissions'
-import { accessUnchanged,currentAccess,providerMessageText,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent } from './provider'
+import { accessUnchanged,currentAccess,providerMessageText,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent,type ProviderRejection } from './provider'
 import { LineRpc,RpcRequestError,type AgentLaunch } from './rpc'
 import { sessionMcp } from './mcp'
 
@@ -27,6 +27,7 @@ export class AcpConversation implements ChatProvider {
   private past:Data[]=[]
   private model?:string
   private modelOption?:string
+  private thought?:{id:string;levels:EffortLevel[];current?:EffortLevel}
   private images=false
   private available:{value:string;displayName:string;description:string}[]=[]
   private availableCommands:{name:string;description:string;argumentHint:string}[]=[]
@@ -64,6 +65,7 @@ export class AcpConversation implements ChatProvider {
         [instructions,'Use mirai_file for local reads, searches and edits. Use mirai_exec for terminal commands and network access. Mirai handles approvals for writes and commands.'].filter(Boolean).join('\n') : instructions
       this.modelsFrom(session)
       if(options.model)await this.setModel(options.model)
+      if(options.effort)await this.setEffort(options.effort)
       return this.thread
     } catch(error) {
       await this.close()
@@ -74,6 +76,14 @@ export class AcpConversation implements ChatProvider {
   }
   private modelsFrom(data:Data){
     const configs=Array.isArray(data.configOptions)?data.configOptions.filter(isRecord):[]
+    if(Array.isArray(data.configOptions)){
+      const thought=configs.find(option=>option.category==='thought_level'&&option.type==='select')
+      const levels=Array.isArray(thought?.options)?thought.options.filter(isRecord)
+        .flatMap(option=>Array.isArray(option.options)?option.options.filter(isRecord):[option])
+        .map(option=>option.value).filter(isEffortLevel):[]
+      this.thought=typeof thought?.id==='string'&&levels.length?{id:thought.id,levels,
+        current:isEffortLevel(thought.currentValue)&&levels.includes(thought.currentValue)?thought.currentValue:undefined}:undefined
+    }
     const option=configs.find(c=>c.category==='model'&&c.type==='select')
     if(option&&typeof option.id==='string'&&Array.isArray(option.options)){
       this.modelOption=option.id
@@ -83,6 +93,7 @@ export class AcpConversation implements ChatProvider {
         [{value:c.value,displayName:c.name,description:typeof c.description==='string'?c.description:''}]:[])
     }else if(isRecord(data.models)&&Array.isArray(data.models.availableModels)){
       this.modelOption=undefined
+      if(typeof data.models.currentModelId==='string')this.model=data.models.currentModelId
       this.available=data.models.availableModels.filter(isRecord).flatMap(m=>typeof m.modelId==='string'&&typeof m.name==='string'?
         [{value:m.modelId,displayName:m.name,description:''}]:[])
     }
@@ -141,16 +152,16 @@ export class AcpConversation implements ChatProvider {
     this.text=''
     this.emit({kind:'started',threadId,turnId,at})
 
-    const finish=(status:'completed'|'failed'|'interrupted',text?:string)=>{
+    const finish=(status:'completed'|'failed'|'interrupted',text?:string,rejection?:ProviderRejection)=>{
       if(this.turn!==turnId)return
       if(status==='completed')this.acknowledge?.resolve();else this.acknowledge?.reject(Error(text??'Turno interrompido'))
       if(this.text)this.emitText(false)
       this.turn=''
       if(status==='completed')this.past.push({id:turnId,status,items:[{type:'userMessage',content:[{type:'text',text:message}]}]})
-      this.emit({kind:'completed',threadId,turnId,status,at:Date.now(),durationMs:Date.now()-at,text})
+      this.emit({kind:'completed',threadId,turnId,status,at:Date.now(),durationMs:Date.now()-at,text,rejection})
     }
     void this.rpc.request('session/prompt',{sessionId:threadId,prompt}).then(result=>finish(result.stopReason==='cancelled'?'interrupted':'completed'),error=>finish('failed',this.agent==='Copilot'&&error instanceof RpcRequestError&&error.code===-32000
-      ?appError('githubCopilotRequiresSignInAuthenticateTheCopilot').message:String(error)))
+      ?appError('githubCopilotRequiresSignInAuthenticateTheCopilot').message:String(error),error instanceof RpcRequestError?'other':undefined))
     return turnId
   }
   async sendReviewed(thread:string,text:string){
@@ -171,9 +182,22 @@ export class AcpConversation implements ChatProvider {
       ? await this.rpc.request('session/set_config_option',{sessionId,configId:this.modelOption,value:model},10_000)
       : await this.rpc.request('session/set_model',{sessionId,modelId:model},10_000)
     this.model=model
+    this.thought=undefined
     this.modelsFrom(result)
   }
-  async models(){return this.available}
+  async setEffort(effort?:EffortLevel){
+    if(effort===undefined)return
+    if(!this.rpc||!this.thought?.levels.includes(effort))throw appError('agentAcpOperationUnavailable',this.agent)
+    if(effort===this.thought.current)return
+    const result=await this.rpc.request('session/set_config_option',{sessionId:this.thread,configId:this.thought.id,value:effort},10_000)
+    this.thought.current=effort
+    this.modelsFrom(result)
+  }
+  async models():Promise<ChatModel[]>{
+    const thought=this.thought
+    return thought?this.available.map(model=>model.value===this.model?{...model,efforts:thought.levels,
+      ...(thought.current?{defaultEffort:thought.current}:{})}:model):this.available
+  }
   async commands(){return this.availableCommands}
   async close(){
     const rpc=this.rpc

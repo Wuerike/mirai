@@ -81,7 +81,7 @@ test('PACK-056 Cada sessão inicia o executável do ambiente',async t=>{
     const dir=join(root,environmentId),bin=join(dir,'bin'),trace=join(dir,'protocol.jsonl')
     await mkdir(bin,{recursive:true})
     const paths=await Promise.all(fixtures.map(async provider=>({provider,...await installFixture(bin,provider)})))
-    const child=spawn(process.execPath,['--import',resolve('apps/service/test/fixtures/no-agent-sdks.mjs'),
+    const child=spawn(process.execPath,['--import',pathToFileURL(resolve('apps/service/test/fixtures/no-agent-sdks.mjs')).href,
       resolve('dist/service/main.cjs'),'--serve',environmentId,join(dir,'profile')],{
       env:{...process.env,HOME:dir,USERPROFILE:dir,CLAUDE_CONFIG_DIR:join(dir,'claude'),
         MIRAI_WORKSPACE_ROOT:join(dir,'activities'),MIRAI_TEST_AGENT_STATE:dir,MIRAI_TEST_AGENT_TRACE:trace,

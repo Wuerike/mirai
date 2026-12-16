@@ -7,6 +7,14 @@ import assert from 'node:assert/strict'
 import {answer,communication,draftsContext,mediatedAccess,nativeAccess} from './agent-script.mjs'
 const [name,agentVersion='1.19.6',behavior,trace,allowed]=process.argv.slice(2),pending=new Map(),requests=new Map()
 let thread=randomUUID(), turnId, dynamicTools, config, instructions, openingSandbox, modeId, allowAll
+let pickerModel='reasoning', pickerEffort='low'
+const enhancedModel=process.env.MIRAI_FIXTURE_PICKER_CATALOG==='1'
+const pickerOptions=()=>[
+  {id:'model',category:'model',type:'select',currentValue:pickerModel,
+    options:[{value:'reasoning',name:'Reasoning'},{value:'plain',name:'Plain'},...enhancedModel?[{value:'enhanced',name:'Enhanced'}]:[]]},
+  ...pickerModel!=='plain'?[{id:'reason',category:'thought_level',type:'select',currentValue:pickerEffort,
+    options:[pickerModel==='enhanced'?{value:'medium',name:'Medium'}:{value:'low',name:'Low'},{value:'high',name:'High'}]}]:[],
+]
 let server,seq=100,activePrompt
 const installed=behavior==='installed'
 const tracePath=process.env.MIRAI_TEST_AGENT_TRACE
@@ -109,6 +117,13 @@ async function handle({method,params,id,result,error}){
     agentInfo:{name:name==='copilot'?'Copilot':'OpenCode',version:agentVersion},
     agentCapabilities:{loadSession:behavior!=='no-resume',promptCapabilities:{image:true}}})
   if(method==='account/read')reply(id,{account:{type:'chatgpt'}})
+  if(method==='model/list'&&behavior==='effort')reply(id,{data:[
+    {id:'model-alpha',model:'alpha',displayName:'Alpha',supportedReasoningEfforts:[{reasoningEffort:'low'},{reasoningEffort:'high'}],defaultReasoningEffort:'low'},
+    {id:'model-beta',model:'beta',displayName:'Beta',supportedReasoningEfforts:[{reasoningEffort:'medium'}],defaultReasoningEffort:'medium'},
+    {id:'hidden-model',model:'hidden',displayName:'Hidden',hidden:true},
+  ]})
+  if(method==='model/list'&&behavior!=='effort'&&process.env.MIRAI_FIXTURE_PICKER_CATALOG)
+    reply(id,{data:[{id:'fixture/codex',model:'fixture/codex',displayName:'Fixture Codex'}]})
   if(method==='thread/start'||method==='thread/resume'){
     openingSandbox=params.sandbox;config=params.config;dynamicTools=params.dynamicTools;server=config?.mcp_servers?.mirai;instructions=params.developerInstructions
     thread=params.threadId??thread;openNative(params.threadId);reply(id,{thread:{id:thread}})
@@ -119,8 +134,9 @@ async function handle({method,params,id,result,error}){
     server=params.mcpServers[0];thread=params.sessionId??thread;openNative(params.sessionId)
     if(installed&&method==='session/load')for(const text of previous)
       notify('session/update',{sessionId:thread,update:{sessionUpdate:'user_message_chunk',content:{type:'text',text}}})
-    const options=behavior==='config'?{configOptions:[{id:'model',category:'model',type:'select',currentValue:'default',
-      options:[{value:'fixture/model',name:'Fixture Model',description:'Modelo de teste'}]}]}:{}
+    const options=behavior==='acp-effort'?{configOptions:pickerOptions()}:behavior==='config'?{configOptions:[{id:'model',category:'model',type:'select',currentValue:'default',
+      options:[{value:'fixture/model',name:'Fixture Model',description:'Modelo de teste'}]}]}:
+      process.env.MIRAI_FIXTURE_PICKER_CATALOG?{models:{currentModelId:'fixture/'+name,availableModels:[{modelId:'fixture/'+name,name:'Fixture '+name}]}}:{}
     if((behavior==='config'||behavior==='resume')&&method==='session/load')
       notify('session/update',{sessionId:thread,update:{sessionUpdate:'user_message_chunk',content:{type:'text',
         text:behavior==='resume'?'Histórico SDK':'Conversa anterior '+thread}}})
@@ -130,6 +146,14 @@ async function handle({method,params,id,result,error}){
   if(method==='session/set_model'&&behavior==='config')send({id,error:{code:-32601,message:'Use session/set_config_option'}})
   if(method==='session/set_config_option'){
     assert.equal(params.sessionId,thread)
+    if(behavior==='acp-effort'){
+      if(params.configId==='model'){
+        pickerModel=params.value
+        if(pickerModel==='enhanced')pickerEffort='medium'
+      }else {assert.equal(params.configId,'reason');assert.notEqual(pickerModel,'plain');pickerEffort=params.value}
+      reply(id,{configOptions:pickerOptions()})
+      return
+    }
     assert.equal(params.configId,'model')
     assert.equal(params.value,'fixture/model')
     reply(id,{})
@@ -139,6 +163,20 @@ async function handle({method,params,id,result,error}){
   }))}})
   if(method==='turn/start'){
     turnId=randomUUID()
+    if(behavior==='handoff-codex'){
+      const prompt=params.input[0].text
+      if(prompt==='recusa-rpc'){
+        send({id,error:{code:-32000,message:'Provider rejected',data:{codexErrorInfo:'usageLimitExceeded'}}})
+        return
+      }
+      notify('turn/started',{threadId:thread,turn:{id:turnId}})
+      reply(id,{turn:{id:turnId}})
+      if(prompt==='desconexão'){process.exit(0)}
+      setTimeout(()=>notify('turn/completed',{threadId:thread,turn:prompt==='rejeição'?
+        {id:turnId,status:'failed',error:{message:'Context rejected',codexErrorInfo:'contextWindowExceeded'}}:
+        {id:turnId,status:'completed'}}),40)
+      return
+    }
     notify('turn/started',{threadId:thread,turn:{id:turnId}})
     reply(id,{turn:{id:turnId}})
     const prompt=params.input[0].text
@@ -168,6 +206,13 @@ async function handle({method,params,id,result,error}){
   if(method==='session/prompt'){
     assert.equal(params.sessionId,thread)
     const prompt=params.prompt.at(-1).text
+    if(behavior==='handoff-acp'){
+      if(prompt==='desconexão'){process.exit(0)}
+      if(prompt==='rejeição'){send({id,error:{code:-32602,message:'Entrada recusada'}});return}
+      notify('session/update',{sessionId:thread,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'Recebi o contexto'}}})
+      setTimeout(()=>reply(id,{stopReason:'end_turn'}),40)
+      return
+    }
     remember(prompt)
     if(installed&&prompt==='PACK FIFO primeiro'){
       while(!existsSync(join(process.env.MIRAI_TEST_AGENT_STATE,'release')))await new Promise(resolve=>setTimeout(resolve,20))

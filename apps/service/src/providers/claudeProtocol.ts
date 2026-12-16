@@ -40,7 +40,7 @@ export interface ClaudeResult extends SessionFrame {
 export type ClaudeFrame =
   | ClaudeResult
   | SessionFrame & {type:'stream_event';parent_tool_use_id:string|null;event:StreamEvent}
-  | SessionFrame & {type:'assistant';parent_tool_use_id?:string|null;message:{id:string;content:ClaudeBlock[]}}
+  | SessionFrame & {type:'assistant';parent_tool_use_id?:string|null;error?:string;message:{id:string;content:ClaudeBlock[]}}
   | SessionFrame & {type:'user';isReplay?:boolean;parent_tool_use_id?:string|null;tool_use_result?:unknown;message:{content:string|ClaudeBlock[]}}
   | SessionFrame & {type:'rate_limit_event';rate_limit_info:{status:string;resetsAt?:number}}
   | SessionFrame & {type:'system';subtype:string;task_id?:string;tool_use_id?:string;description?:string;subagent_type?:string;

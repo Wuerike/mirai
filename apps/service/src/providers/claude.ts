@@ -1,15 +1,15 @@
 import { appError, eventErrorFields } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import type { ClaudeFrame } from './claudeProtocol'
-import { isRecord, type AccessMode, type Data } from '@mirai/contracts'
-import { getClaudeSession, claudeSessionId } from './claudeHistory'
+import { isEffortLevel, isRecord, type AccessMode, type ChatModel, type Data, type EffortLevel } from '@mirai/contracts'
+import { getClaudeSession, claudeHandoffReceipt, claudeSessionId } from './claudeHistory'
 import { openClaudeTransport, type ClaudeProgramSource } from './claudeTransport'
 import { resolveAgentProgram } from './program'
 import { createTranslator, type TimelineEvent } from './translate'
 import { isGlobalSessionTool } from '../sessions/permissions'
 import type { Question } from '../sessions/requests'
 
-import { accessUnchanged, currentAccess, providerMessageText, type ChatProvider, type Content, type OpenOptions, type Permissions, type ProviderEvent } from './provider'
+import { accessUnchanged, currentAccess, providerMessageText, ProviderRejected, type ChatProvider, type Content, type OpenOptions, type Permissions, type ProviderEvent, type ProviderRejection } from './provider'
 
 function questionsOf(input: Record<string, unknown>): Question[] {
   return (Array.isArray(input.questions) ? input.questions.filter(isRecord) : []).map(q => ({ question: String(q.question ?? ''),
@@ -20,7 +20,7 @@ function questionsOf(input: Record<string, unknown>): Question[] {
 
 const taskEvents=new Set(['task_started','task_progress','task_updated','task_notification'])
 
-interface Turn {id:string; at:number; ids:Set<string>; steers:Set<string>; agent?:boolean; accepted:()=>void; reject:(err:Error)=>void}
+interface Turn {id:string; at:number; ids:Set<string>; steers:Set<string>; agent?:boolean; rejection?:ProviderRejection; accepted:()=>void; reject:(err:Error)=>void}
 /**
  * Whether a frame answers one of the turn's messages: its replayed echo, or a frame Claude Code stamps with the messages it consumed
  * (CLI 2.1.345: `system/init` first, also before a local command's output, which comes ahead of the echo).
@@ -69,7 +69,7 @@ export class Claude implements ChatProvider {
       `A pessoa negou a aprovação da ferramenta ${tool}${input.file_path ? ' em '+input.file_path : ''}${answer.message ? ': '+answer.message : '.'}`}
   }
 
-  async open(id?:string,definitions:Data[]=[],instructions?:string,{model,summary,strictResume=true}:OpenOptions={}) {
+  async open(id?:string,definitions:Data[]=[],instructions?:string,{model,effort,summary,strictResume=true}:OpenOptions={}) {
     const toolFree=summary||!this.permissions
     if(toolFree)this.permissions=undefined
     if(id&&!claudeSessionId.test(id))throw appError('claudeConversationUnavailableForResume')
@@ -81,7 +81,7 @@ export class Claude implements ChatProvider {
     this.thread=id??randomUUID()
     this.own=new Set(definitions.map(def=>`mcp__mirai__${String(def.name)}`))
     this.process=await openClaudeTransport(this.cwd,{
-      ...history?{resume:this.thread}:{sessionId:this.thread},model,instructions,summary:toolFree,tools:definitions,
+      ...history?{resume:this.thread}:{sessionId:this.thread},model,effort:effort==='default'?undefined:effort,instructions,summary:toolFree,tools:definitions,
       accessMode:this.permissions && currentAccess(this.permissions).mode,
     },{
       event:frame=>this.receive(frame as unknown as ClaudeFrame),
@@ -116,10 +116,10 @@ export class Claude implements ChatProvider {
   }
 
   /** A subagent's items and tasks go without a turn: they belong to the turn of the call that launched it, which may have ended. */
-  private forward(events:TimelineEvent[],turnId?:string) {
+  private forward(events:TimelineEvent[],turnId?:string,rejection?:ProviderRejection) {
     for (const e of events) if (e.kind!=='prompt') {
       const own=turnId && e.kind!=='task' && !(e.kind==='item' && e.item.parentId) ? {turnId} : {}
-      this.emit({...e,threadId:this.thread,...own})
+      this.emit({...e,threadId:this.thread,...own,...e.kind==='completed'&&e.status==='failed'&&rejection?{rejection}:{}})
     }
   }
 
@@ -173,6 +173,7 @@ export class Claude implements ChatProvider {
     const turn=this.active
     if(!turn) return
     if(!turn.agent && 'user_message_uuid' in event && event.user_message_uuid && !turn.ids.has(event.user_message_uuid)) return
+    if(event.type==='assistant'&&event.error)turn.rejection=event.error==='rate_limit'||event.error==='billing_error'?'quota':'other'
     if((event.type==='user' && event.uuid===turn.id) || event.type==='assistant' || event.type==='stream_event') turn.accepted()
     if(event.type==='user' && event.uuid) turn.steers.delete(event.uuid)
     // A steer Claude Code has not taken yet aborts this run and starts another one for it: the turn goes on.
@@ -181,10 +182,10 @@ export class Claude implements ChatProvider {
     if(event.type==='result') {
       this.active=undefined
       clearInterval(this.ticker)
-      if(event.is_error) turn.reject(appError('claudeTurnFailed', event.subtype))
+      if(event.is_error) turn.reject(new ProviderRejected(event.result??appError('claudeTurnFailed',event.subtype).message,turn.rejection??'other'))
       else turn.accepted()
     }
-    this.forward(events,turn.id)
+    this.forward(events,turn.id,event.type==='result'&&event.is_error?turn.rejection??'other':undefined)
   }
 
   /** Starts a turn, or with priority 'now' joins the running one. Refuses while another turn runs: the caller decides when to send. */
@@ -232,10 +233,17 @@ export class Claude implements ChatProvider {
   }
   async interrupt() { await this.live().request('interrupt') }
   async setModel(model?:string) { await this.live().request('set_model',{model}) }
-  async models() {
+  async setEffort(effort?:EffortLevel) {
+    await this.live().request('apply_flag_settings',{settings:{effortLevel:effort&&effort!=='default'?effort:null}})
+  }
+  async models():Promise<ChatModel[]> {
     const {models}=this.live().initialization
-    return Array.isArray(models)?models.filter(isRecord).flatMap(m=>typeof m.value==='string'&&typeof m.displayName==='string'?
-      [{value:m.value,displayName:m.displayName,description:typeof m.description==='string'?m.description:''}] : []):[]
+    return Array.isArray(models)?models.filter(isRecord).flatMap(model=>{
+      if(typeof model.value!=='string'||typeof model.displayName!=='string')return []
+      const efforts=Array.isArray(model.supportedEffortLevels)?model.supportedEffortLevels.filter(isEffortLevel):[]
+      return [{value:model.value,displayName:model.displayName,description:typeof model.description==='string'?model.description:'',
+        ...(efforts.length?{efforts}:{})}]
+    }):[]
   }
   async commands() {
     const {commands}=this.live().initialization
@@ -243,6 +251,11 @@ export class Claude implements ChatProvider {
       [{name:c.name,description:typeof c.description==='string'?c.description:'',argumentHint:typeof c.argumentHint==='string'?c.argumentHint:''}]:[]):[]
   }
   contextUsage() { return this.live().request('get_context_usage',{detail:'summary'}) }
+  findHandoffReceipt(thread:string,marker:string,turnId?:string){
+    if(thread===this.thread)return claudeHandoffReceipt(this.cwd,thread,marker,turnId)
+    return Promise.resolve(undefined)
+  }
+
   async history(thread:string):Promise<Data[]> {
     if(thread!==this.thread) throw appError('invalidClaudeConversation')
     const messages=(await getClaudeSession(this.cwd,thread))?.messages??[]
