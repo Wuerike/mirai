@@ -24,7 +24,7 @@ function codexEffort(t: import('node:test').TestContext) {
   const cwd = mkdtempSync(join(tmpdir(), 'mirai-codex-effort-'))
   const trace = join(cwd, 'trace.jsonl')
   const app = new Codex(cwd, () => {}, {mode:'read-only',mediated:true,policy:()=>({'read-only':[],'workspace-write':[]}),
-    ask:async()=>({decision:'deny'})}, path=>({cwd:path,child:spawn(process.execPath,
+    ask:async()=>({decision:'deny'})}, (path:string)=>({cwd:path,child:spawn(process.execPath,
       [resolve('apps/service/test/fixtures/agent-cli.mjs'),'codex','fixture','effort',trace],{cwd:path,stdio:'pipe'})}))
   t.after(async()=>{app.close();await rm(cwd,{recursive:true,force:true})})
   return {app, calls:()=>readFileSync(trace,'utf8').trim().split('\n').map(line=>JSON.parse(line))}
