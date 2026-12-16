@@ -111,7 +111,7 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
     effort:value.effort,
   })
   const confirmed=makeSelection(actual)
-  const selection=draft?{...makeSelection(configuration(draft)??actual),effort:draft.effort}:confirmed
+  const selection=draft?{...draft,model:makeSelection(configuration(draft)??actual).model}:confirmed
   const destination=agents.find(agent=>agent.id===selection.model.provider)
   const effortKey=JSON.stringify([modelKey(selection.model),isProviderName(selection.model.provider)?catalogRevisions?.[selection.model.provider]:undefined])
   const currentEffortKey=useRef(effortKey)
@@ -235,7 +235,7 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
     if(!choice||configurationJob.current||disabled)return
     setError('')
     setApplying(true)
-    configurationJob.current=request('chat.configure',{...choice,catalogRevision:catalogs[choice.provider]?.revision}).then(()=>{
+    configurationJob.current=request('chat.configure',{...choice,useAgentDefault:selection.useAgentDefault,catalogRevision:catalogs[choice.provider]?.revision}).then(()=>{
       close()
       return true
     }).catch(error=>{setError(errorText(error));return false}).finally(()=>{
@@ -349,12 +349,12 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
         <span className="picker-trigger-effort">{effortLabel(actual.effort)}</span></>}<Icon name="chevron"/></>}>
     {()=> <>
       <ModelCatalogPanel agents={agents} confirmed={confirmed} selection={selection} initialFilter={initialFilter}
-        hidden={!!review} onSelect={choose} onEffort={(effort:EffortLevel)=>{setError('');setDraft({...selection,effort})}}
+        hidden={!!review} onSelect={choose} onEffort={(effort:EffortLevel)=>{setError('');setDraft({model:selection.model,effort})}}
         onRetry={id=>{if(isProviderName(id))void loadCatalog(id,true)}} loadingEffort={effortLoading} error={error||selectionIssue}
         effortOutdated={selection.model.effortConfirmedAt!==undefined&&Date.now()-selection.model.effortConfirmedAt>=modelCatalogOutdatedMs}
         effortError={modelAvailable?effortError:undefined}
         onEffortRetry={()=>discoverEffort(selection.model,true,changed&&selection.model.efforts===undefined)}
-        onUseDefault={()=>{effortRequest.current++;setEffortLookup(undefined);setDraft({...selection,effort:undefined})}}
+        onUseDefault={()=>{effortRequest.current++;setEffortLookup(undefined);setDraft({model:selection.model,useAgentDefault:true})}}
         notice={needsHandoff&&<div className="picker-switch-notice"><span aria-hidden="true">⇄</span><div>
           <strong>{blocked?`${t('switchUnavailablePrefix')} ${blocked}`:t('pickerContextRequired')}</strong>
           <small>{t('pickerDestination',pickerAgentName(selection.model.provider),selection.model.displayName)}</small>

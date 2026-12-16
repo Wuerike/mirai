@@ -6,7 +6,7 @@ import {initialPickerFilter,toggleModelFavorite,useModelFavorites} from '../sett
 import {filterPickerModels,modelKey,orderedEfforts,pickerAgentName,type PickerFilter,type PickerModel} from './pickerRules'
 
 export type CatalogAgent={id:string;label:string;state:'ready'|'loading'|'error'|'unavailable';message?:string;models?:PickerModel[];inventoryStatus?:AgentClient['status'];fullLabel?:string;outdated?:boolean}
-export type PickerSelection={model:PickerModel;effort?:EffortLevel}
+export type PickerSelection={model:PickerModel;effort?:EffortLevel;useAgentDefault?:true}
 type Props={
   agents:CatalogAgent[];confirmed:PickerSelection;selection:PickerSelection;onSelect:(value:PickerModel)=>void
   onEffort:(effort:EffortLevel)=>void;onRetry:(provider:string)=>void;initialFilter?:PickerFilter

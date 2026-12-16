@@ -55,7 +55,11 @@ if (behavior === 'login-fixture') {
 } else if(provider==='codex'&&args.join(' ')==='app-server'){
   rpc({initialize:{},'account/read':{requiresOpenaiAuth:true,account:signedIn?{type:'chatgpt'}:null}})
 } else if(provider==='copilot'&&args.join(' ')==='--headless --stdio --no-auto-update --disable-client-telemetry'){
-  rpc({ping:{protocolVersion:4},'auth.getStatus':{isAuthenticated:signedIn}},true)
+  rpc({ping:{protocolVersion:4},'auth.getStatus':{isAuthenticated:signedIn},...behavior==='catalog'&&{'models.list':{models:[
+    {id:'reasoning',name:'Reasoning',supportedReasoningEfforts:['medium','high'],defaultReasoningEffort:'medium'},
+    {id:'plain',name:'Plain',capabilities:{supports:{reasoningEffort:false}}},
+    {id:'disabled',name:'Disabled',policy:{state:'disabled'}},
+  ]}}},true)
 } else if(provider==='copilot'&&args.join(' ')==='--acp --stdio --no-auto-update --disable-builtin-mcps'||
   provider==='opencode'&&args.join(' ')==='acp'){
   rpc({initialize:{protocolVersion:1,agentInfo:{name:provider==='opencode'?'OpenCode':provider},agentCapabilities:{loadSession:behavior!=='old'}}})

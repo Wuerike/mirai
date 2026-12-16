@@ -28,6 +28,8 @@ export class AcpConversation implements ChatProvider {
   private model?:string
   private modelOption?:string
   private effortModel?:string
+  private hasModelList=false
+  private discardProbe=false
   private thought?:{id:string;levels:EffortLevel[];current?:EffortLevel}
   private images=false
   private available:{value:string;displayName:string;description:string}[]=[]
@@ -62,6 +64,7 @@ export class AcpConversation implements ChatProvider {
       if(id ? session.sessionId!==undefined && session.sessionId!==id : typeof session.sessionId!=='string'||!session.sessionId)
         throw appError('agentAcpInvalidConversation',this.agent)
       this.thread=id??String(session.sessionId)
+      this.discardProbe=options.catalogProbe===true&&!id&&isRecord(capabilities.sessionCapabilities)&&!!capabilities.sessionCapabilities.delete
       if (this.agent==='OpenCode' && accessMode==='ask-for-approval' && !options.summary)
         await rpc.request('session/set_mode',{sessionId:this.thread,modeId:'mirai_approval'},10_000)
       this.instructions=this.agent==='Copilot' && accessMode==='ask-for-approval' && !options.summary ?
@@ -89,12 +92,14 @@ export class AcpConversation implements ChatProvider {
     }
     const option=configs.find(c=>c.category==='model'&&c.type==='select')
     if(option&&typeof option.id==='string'&&Array.isArray(option.options)){
+      this.hasModelList=true
       this.modelOption=option.id
       this.model=typeof option.currentValue==='string'?option.currentValue:undefined
       const choices=option.options.filter(isRecord).flatMap(c=>Array.isArray(c.options)?c.options.filter(isRecord):[c])
       this.available=choices.flatMap(c=>typeof c.value==='string'&&typeof c.name==='string'?
         [{value:c.value,displayName:c.name,description:typeof c.description==='string'?c.description:''}]:[])
     }else if(isRecord(data.models)&&Array.isArray(data.models.availableModels)){
+      this.hasModelList=true
       this.modelOption=undefined
       if(typeof data.models.currentModelId==='string')this.model=data.models.currentModelId
       this.available=data.models.availableModels.filter(isRecord).flatMap(m=>typeof m.modelId==='string'&&typeof m.name==='string'?
@@ -185,13 +190,21 @@ export class AcpConversation implements ChatProvider {
   async setModel(model?:string){
     if(!model||model===this.model||!this.rpc)return
     const sessionId=this.thread
-    const result=this.modelOption
-      ? await this.rpc.request('session/set_config_option',{sessionId,configId:this.modelOption,value:model},10_000)
-      : await this.rpc.request('session/set_model',{sessionId,modelId:model},10_000)
+    const previous={model:this.model,thought:this.thought,effortModel:this.effortModel}
     this.model=model
     this.thought=undefined
     this.effortModel=undefined
-    this.modelsFrom(result)
+    try{
+      const result=this.modelOption
+        ? await this.rpc.request('session/set_config_option',{sessionId,configId:this.modelOption,value:model},10_000)
+        : await this.rpc.request('session/set_model',{sessionId,modelId:model},10_000)
+      this.modelsFrom(result)
+    }catch(error){
+      this.model=previous.model
+      this.thought=previous.thought
+      this.effortModel=previous.effortModel
+      throw error
+    }
   }
   async setEffort(effort?:EffortLevel){
     if(effort===undefined){
@@ -206,18 +219,13 @@ export class AcpConversation implements ChatProvider {
     this.modelsFrom(result)
   }
   async models():Promise<ChatModel[]>{
+    if(!this.hasModelList)throw appError('agentInvalidReply',this.agent)
     const thought=this.thought
     return this.available.map(model=>{
       if(model.value!==this.model)return model
-      if(thought)return {...model,efforts:thought.levels,...thought.current?{defaultEffort:thought.current}:{}}
+      if(thought&&model.value===this.effortModel)return {...model,efforts:thought.levels}
       return model.value===this.effortModel?{...model,efforts:[]}:model
     })
-  }
-  async modelCapabilities(value:string):Promise<ChatModel|undefined>{
-    if(value!==this.model)return undefined
-    const listed=this.available.find(row=>row.value===value)
-    if(!listed||!this.thought&&value!==this.effortModel)return undefined
-    return {...listed,efforts:this.thought?.levels??[]}
   }
   async commands(){return this.availableCommands}
   async close(){
@@ -228,6 +236,10 @@ export class AcpConversation implements ChatProvider {
     for(const id of this.callbacks.keys())this.toolResult(id,'Sessão encerrada',false)
     this.mcp?.close()
     this.mcp=undefined
+    if(this.discardProbe&&this.thread){
+      this.discardProbe=false
+      await rpc?.request('session/delete',{sessionId:this.thread},1500).catch(()=>{})
+    }
     await rpc?.closeAndWait()
   }
 }

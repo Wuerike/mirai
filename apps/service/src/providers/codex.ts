@@ -166,14 +166,17 @@ export class Codex implements ChatProvider {
   async setEffort(effort?:EffortLevel){this.effort=effort}
   async models():Promise<ChatModel[]>{
     const result=await this.rpc?.request('model/list',{})
-    return Array.isArray(result?.data)?result.data.filter(isRecord).flatMap(model=>{
-      if(model.hidden===true||typeof model.model!=='string'||typeof model.displayName!=='string')return []
+    if(!Array.isArray(result?.data))throw appError('agentInvalidReply','Codex')
+    return result.data.flatMap(model=>{
+      if(!isRecord(model))throw appError('agentInvalidReply','Codex')
+      if(model.hidden===true)return []
+      if(typeof model.model!=='string'||typeof model.displayName!=='string')throw appError('agentInvalidReply','Codex')
       const efforts=Array.isArray(model.supportedReasoningEfforts)?model.supportedReasoningEfforts.filter(isRecord)
         .map(option=>option.reasoningEffort).filter(isEffortLevel):[]
       const defaultEffort=isEffortLevel(model.defaultReasoningEffort)&&efforts.includes(model.defaultReasoningEffort)?model.defaultReasoningEffort:undefined
       return [{value:model.model,displayName:model.displayName,description:String(model.description??''),
         ...(efforts.length?{efforts}:{}),...(defaultEffort?{defaultEffort}:{})}]
-    }):[]
+    })
   }
   async commands(){return []}
   async close() {

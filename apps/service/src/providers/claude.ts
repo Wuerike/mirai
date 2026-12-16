@@ -238,12 +238,13 @@ export class Claude implements ChatProvider {
   }
   async models():Promise<ChatModel[]> {
     const {models}=this.live().initialization
-    return Array.isArray(models)?models.filter(isRecord).flatMap(model=>{
-      if(typeof model.value!=='string'||typeof model.displayName!=='string')return []
+    if(!Array.isArray(models))throw appError('agentInvalidReply','Claude Code')
+    return models.flatMap(model=>{
+      if(!isRecord(model)||typeof model.value!=='string'||typeof model.displayName!=='string')throw appError('agentInvalidReply','Claude Code')
       const efforts=Array.isArray(model.supportedEffortLevels)?model.supportedEffortLevels.filter(isEffortLevel):[]
       return [{value:model.value,displayName:model.displayName,description:typeof model.description==='string'?model.description:'',
         ...(efforts.length?{efforts}:{})}]
-    }):[]
+    })
   }
   async commands() {
     const {commands}=this.live().initialization

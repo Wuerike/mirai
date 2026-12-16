@@ -4,6 +4,7 @@ import type { ChatProvider } from '../providers/provider'
 import {providerEnvironment,providerSetupFor} from '../providers/setup'
 import {catalogFresh,ModelCatalogCache} from './modelCatalogCache'
 import {archived} from '../lifecycle/archive'
+import {RpcRequestError} from '../providers/rpc'
 
 const caches=new WeakMap<Chats,ModelCatalogCache>()
 type OpenedModel=ChatProvider['openedModel']
@@ -17,34 +18,43 @@ function cacheFor(chats:Chats){
 
 export function closeSessionCatalog(chats:Chats){return caches.get(chats)?.close()}
 
-/** Read a disposable session's catalog and the model selected by the provider at startup. */
-export async function probeCatalog(chats:Chats,session:ChatSession,provider:ProviderName,model?:string,thread?:string,stop?:AbortSignal,onlyCurrent=false) {
+async function boundedCatalog<T>(provider:ProviderName,stop:AbortSignal|undefined,run:(signal:AbortSignal)=>Promise<T>) {
   const deadline=AbortSignal.timeout(45_000)
   const signal=stop?AbortSignal.any([deadline,stop]):deadline
-  let app:ChatProvider|undefined
   let cancel!:()=>void
   const cancelled=new Promise<never>((_,reject)=>{
     cancel=()=>reject(appError('agentDisconnected',providerNames[provider]))
     if(signal.aborted)cancel()
     else signal.addEventListener('abort',cancel,{once:true})
   })
-  const run=async()=>{
+  try{return await Promise.race([run(signal),cancelled])}
+  finally{signal.removeEventListener('abort',cancel)}
+}
+
+/** Read a disposable session's catalog and the model selected by the provider at startup. */
+export async function probeCatalog(chats:Chats,session:ChatSession,provider:ProviderName,model?:string,thread?:string,stop?:AbortSignal,
+  {onlyCurrent=false,detached=false,background=false,selectOnOpen=false}={}) {
+  let app:ChatProvider|undefined
+  try{return await boundedCatalog(provider,stop,async signal=>{
     const factory=await chats.requireInstalled({...session,provider})
     signal.throwIfAborted()
     app=factory(session.cwd,()=>{},{mode:'ask-for-approval',mediated:true,ask:async()=>({decision:'deny'})})
-    await app.open(thread,[],undefined,{summary:true,signal})
+    if(detached&&app.readModelCatalog){
+      try{return {models:await app.readModelCatalog(signal),openedModel:undefined}}
+      catch(error){if(background||!(error instanceof RpcRequestError)||error.code!==-32601)throw error}
+    }
+    signal.throwIfAborted()
+    await app.open(thread,[],undefined,{summary:true,signal,catalogProbe:!thread,...selectOnOpen&&{model}})
     signal.throwIfAborted()
     if(onlyCurrent)return {models:[],openedModel:app.openedModel}
     const models=await app.models()
     const openedModel=app.openedModel
-    if(!model||!models.some(item=>item.value===model))return {models,openedModel}
+    if(selectOnOpen||!model||!models.some(item=>item.value===model))return {models,openedModel}
     signal.throwIfAborted()
     await app.setModel(model)
     signal.throwIfAborted()
     return {models:await app.models(),openedModel}
-  }
-  try{return await Promise.race([run(),cancelled])}
-  finally{signal.removeEventListener('abort',cancel);await app?.close()}
+  })}finally{await app?.close()}
 }
 
 function catalogPolicy(value:unknown):CatalogPolicy|undefined {
@@ -56,15 +66,15 @@ function contextFor(chats:Chats,target:Target,session:ChatSession,provider:Provi
   return providerSetupFor(chats.store).catalogContext(providerEnvironment(chats.store,target),session.cwd,provider)
 }
 
-async function probeForSession(chats:Chats,session:ChatSession,provider:ProviderName,thread:string|undefined,signal:AbortSignal){
+async function probeForSession(chats:Chats,session:ChatSession,provider:ProviderName,thread:string|undefined,signal:AbortSignal,background:boolean){
   if(thread){
-    const active=await chats.connectedProvider(session.id)?.catch(()=>undefined)
+    const active=await boundedCatalog(provider,signal,async()=>chats.connectedProvider(session.id)?.catch(()=>undefined))
     try{
-      const result=await probeCatalog(chats,session,provider,undefined,thread,signal)
-      return {...result,openedModel:active?.openedModel??result.openedModel}
+      if(active?.openedModel)return {models:await boundedCatalog(provider,signal,()=>active.models()),openedModel:active.openedModel}
+      return await probeCatalog(chats,session,provider,undefined,thread,signal)
     }catch(error){if(signal.aborted)throw error}
   }
-  const result=await probeCatalog(chats,session,provider,undefined,undefined,signal)
+  const result=await probeCatalog(chats,session,provider,undefined,undefined,signal,{detached:true,background})
   return thread?{...result,openedModel:undefined}:result
 }
 
@@ -91,23 +101,22 @@ async function cachedSessionCatalog(chats:Chats,request:Command,session:ChatSess
     if(model){
       if(!(await cache.snapshot(scope))?.models.some(row=>row.value===model))throw appError('invalidModel')
       await cache.refreshEffort(scope,model,async signal=>{
-        const app=isCurrent?await chats.connectedProvider(session.id)?.catch(()=>undefined):undefined
-        const live=await app?.modelCapabilities?.(model)
-        const row=live??(await probeCatalog(chats,session,provider,model,undefined,signal)).models.find(item=>item.value===model)
+        const row=(await probeCatalog(chats,session,provider,model,undefined,signal)).models.find(item=>item.value===model)
         if(row?.efforts===undefined)throw appError('agentAcpOperationUnavailable',providerNames[provider])
         return {levels:[...row.efforts],defaultEffort:row.defaultEffort}
       },force)
     }else{
+      const background=request.payload.background===true
       const result=await cache.refresh(scope,async signal=>{
-        const observed=await probeForSession(chats,session,provider,thread,signal)
+        const observed=await probeForSession(chats,session,provider,thread,signal,background)
         remember(observed.openedModel)
         return observed.models
-      },{force,background:request.payload.background===true})
+      },{force,background})
       if(useCodexDefault&&result&&!defaults.has(currentKey)){
-        const active=await chats.connectedProvider(session.id)?.catch(()=>undefined)
+        const active=await boundedCatalog(provider,cache.signal,async()=>chats.connectedProvider(session.id)?.catch(()=>undefined))
         if(active?.openedModel)remember(active.openedModel)
         else if(scope.current()){
-          const opened=await probeCatalog(chats,session,provider,undefined,thread,cache.signal,true).catch(()=>undefined)
+          const opened=await probeCatalog(chats,session,provider,undefined,thread,cache.signal,{onlyCurrent:true}).catch(()=>undefined)
           remember(opened?.openedModel)
         }
       }
@@ -170,6 +179,12 @@ function validateModel(choice:ChatConfiguration,model:ChatModel|undefined){
   if(!model&&choice.model!=='default')throw appError('invalidModel')
   if(choice.effort&&!model?.efforts?.includes(choice.effort))throw appError('invalidEffort')
   return model
+}
+
+export async function validateDelegation(chats:Chats,session:ChatSession,choice:ChatConfiguration){
+  const {models}=await probeCatalog(chats,session,choice.provider,choice.model==='default'?undefined:choice.model,
+    undefined,undefined,{selectOnOpen:true})
+  validateModel(choice,models.find(row=>row.value===choice.model))
 }
 
 export async function validateConfiguration(chats:Chats,session:ChatSession,choice:ChatConfiguration,revision?:unknown) {

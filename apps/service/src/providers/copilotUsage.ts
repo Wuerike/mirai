@@ -1,7 +1,7 @@
 import {appError,isRecord} from '@mirai/contracts'
 import {homedir} from 'node:os'
-import {resolveAgentProgram,startAgentProgram,type AgentProgram} from './program'
-import {LineRpc} from './rpc'
+import {resolveAgentProgram,type AgentProgram} from './program'
+import {copilotHeadless} from './copilot'
 import {accountKey,failed,numeric,reading,renewal,windowUsage,type UsageBalance,type UsageWindow,type HoldUsage,type UsageReading} from './usage'
 
 interface Identity {isAuthenticated:boolean;login?:string;host?:string;authType?:string}
@@ -14,8 +14,7 @@ interface Source {
 }
 export async function openCopilotUsage(resolveProgram:(cwd:string)=>Promise<AgentProgram>=cwd=>resolveAgentProgram('copilot',cwd)):Promise<Source>{
   const program=await resolveProgram(homedir())
-  const child=startAgentProgram(program,['--headless','--stdio','--no-auto-update','--disable-client-telemetry'])
-  const rpc=new LineRpc(child,'Copilot',async()=>{throw appError('agentAcpOperationUnavailable','Copilot')},()=>{},true,'length')
+  const rpc=copilotHeadless(program)
   const auth=async():Promise<Identity>=>{
     const status=await rpc.request('auth.getStatus',{},8000)
     return {isAuthenticated:status.isAuthenticated===true,

@@ -9,11 +9,13 @@ const [name,agentVersion='1.19.6',behavior,trace,allowed]=process.argv.slice(2),
 let thread=randomUUID(), turnId, dynamicTools, config, instructions, openingSandbox, modeId, allowAll
 let pickerModel='reasoning', pickerEffort='low'
 const enhancedModel=process.env.MIRAI_FIXTURE_PICKER_CATALOG==='1'
+const delegatedEffort=process.env.MIRAI_FIXTURE_ACP_DEFAULT
 const pickerOptions=()=>[
   {id:'model',category:'model',type:'select',currentValue:pickerModel,
     options:[{value:'reasoning',name:'Reasoning'},{value:'plain',name:'Plain'},...enhancedModel?[{value:'enhanced',name:'Enhanced'}]:[]]},
   ...pickerModel!=='plain'?[{id:'reason',category:'thought_level',type:'select',currentValue:pickerEffort,
-    options:[pickerModel==='enhanced'?{value:'medium',name:'Medium'}:{value:'low',name:'Low'},{value:'high',name:'High'}]}]:[],
+    options:[pickerModel==='enhanced'?{value:'medium',name:'Medium'}:{value:'low',name:'Low'},{value:'high',name:'High'},
+      ...delegatedEffort?[{value:'default',name:'Default'}]:[]]}]:[],
 ]
 let server,seq=100,activePrompt
 const installed=behavior==='installed'
@@ -115,13 +117,15 @@ async function handle({method,params,id,result,error}){
   if(trace&&method)appendFileSync(trace,JSON.stringify({method,params})+'\n')
   if(method==='initialize')reply(id,name==='codex'?{}:{protocolVersion:behavior==='protocol'?2:1,
     agentInfo:{name:name==='copilot'?'Copilot':'OpenCode',version:agentVersion},
-    agentCapabilities:{loadSession:behavior!=='no-resume',promptCapabilities:{image:true}}})
+    agentCapabilities:{loadSession:behavior!=='no-resume',promptCapabilities:{image:true},
+      ...delegatedEffort&&{sessionCapabilities:{delete:{}}}}})
   if(method==='account/read')reply(id,{account:{type:'chatgpt'}})
   if(method==='model/list'&&behavior==='effort')reply(id,{data:[
     {id:'model-alpha',model:'alpha',displayName:'Alpha',supportedReasoningEfforts:[{reasoningEffort:'low'},{reasoningEffort:'high'}],defaultReasoningEffort:'low'},
     {id:'model-beta',model:'beta',displayName:'Beta',supportedReasoningEfforts:[{reasoningEffort:'medium'}],defaultReasoningEffort:'medium'},
     {id:'hidden-model',model:'hidden',displayName:'Hidden',hidden:true},
   ]})
+  if(method==='model/list'&&behavior==='catalog-incomplete')reply(id,{})
   if(method==='model/list'&&behavior!=='effort'&&process.env.MIRAI_FIXTURE_PICKER_CATALOG)
     reply(id,{data:[{id:'fixture/codex',model:'fixture/codex',displayName:'Fixture Codex'}]})
   if(method==='thread/start'||method==='thread/resume'){
@@ -144,6 +148,7 @@ async function handle({method,params,id,result,error}){
     reply(id,{...method==='session/new'?{sessionId:thread}:behavior==='wrong-id'?{sessionId:'different'}:{},...options})
   }
   if(method==='session/set_mode'){modeId=params.modeId;reply(id,{})}
+  if(method==='session/delete'&&delegatedEffort){assert.equal(params.sessionId,thread);reply(id,{})}
   if(method==='session/set_model'&&behavior==='config')send({id,error:{code:-32601,message:'Use session/set_config_option'}})
   if(method==='session/set_config_option'){
     assert.equal(params.sessionId,thread)
@@ -151,7 +156,12 @@ async function handle({method,params,id,result,error}){
       if(params.configId==='model'){
         pickerModel=params.value
         if(pickerModel==='enhanced')pickerEffort='medium'
-      }else {assert.equal(params.configId,'reason');assert.notEqual(pickerModel,'plain');pickerEffort=params.value}
+      }else {
+        assert.equal(params.configId,'reason')
+        assert.notEqual(pickerModel,'plain')
+        if(params.value==='default'&&delegatedEffort==='reject'){send({id,error:{code:-32001,message:'Padrão recusado'}});return}
+        pickerEffort=params.value
+      }
       reply(id,{configOptions:pickerOptions()})
       return
     }

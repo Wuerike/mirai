@@ -27,6 +27,7 @@ export interface OpenOptions {
   model?:string
   effort?:EffortLevel
   legacyCatalog?:boolean
+  catalogProbe?:boolean
   signal?:AbortSignal
 }
 
@@ -64,7 +65,7 @@ export interface ChatProvider {
   setAccess(mode:AccessMode,mediated:boolean,note:string):void|Promise<void>
   toolResult(id:number|string,text:string,success:boolean):void
   models():Promise<ChatModel[]>
-  modelCapabilities?(model:string):Promise<ChatModel|undefined>
+  readModelCatalog?(signal:AbortSignal):Promise<ChatModel[]>
   commands():Promise<{name:string;description:string;argumentHint:string}[]>
   setModel(model?:string):Promise<void>
   setEffort?(effort?:EffortLevel):Promise<void>

@@ -17,7 +17,7 @@ async function cacheFixture(t:TestContext){
   return {cache,advance:(elapsed:number)=>{now+=elapsed},now:()=>now}
 }
 
-test('CAT-04 faz zero sondagens para lista com menos de trinta minutos',async t=>{
+test('O cache considera uma lista recente no último milissegundo',async t=>{
   const {cache,advance}=await cacheFixture(t)
   await cache.refresh(scope,async()=>models)
   advance(30*minute-1)
@@ -25,7 +25,7 @@ test('CAT-04 faz zero sondagens para lista com menos de trinta minutos',async t=
   assert.deepEqual(cached?.models,models)
 })
 
-test('CAT-07 compartilha uma sondagem de listagem entre demandas equivalentes',async t=>{
+test('O cache compartilha uma listagem em andamento',async t=>{
   const {cache}=await cacheFixture(t)
   let publish!:()=>void
   const ready=new Promise<void>(resolve=>{publish=resolve})
@@ -39,7 +39,26 @@ test('CAT-07 compartilha uma sondagem de listagem entre demandas equivalentes',a
   assert.deepEqual(entries.map(entry=>entry?.models),[models,models])
 })
 
-test('CAT-09 inicia a atualização sob demanda no limite de trinta minutos',async t=>{
+test('CATAPI-04 preserva a próxima antecipação e dá prioridade à demanda explícita',async t=>{
+  const {cache}=await cacheFixture(t)
+  const distinct=(key:string)=>({...scope,key})
+  let start!:()=>void,release!:()=>void
+  const ready=new Promise<void>(resolve=>{start=resolve})
+  const blocked=new Promise<void>(resolve=>{release=resolve})
+  const first=cache.refresh(scope,async()=>{start();await blocked;return models},{background:true})
+  await ready
+  const events:string[]=[]
+  const second=cache.refresh(distinct('two'),async()=>{events.push('queued');return models},{background:true})
+  const promoted=cache.refresh(distinct('three'),async()=>assert.fail('a demanda explícita já cumpriu esta sondagem'),{background:true})
+  await cache.refresh(distinct('three'),async()=>{events.push('explicit');return models})
+  assert.deepEqual(events,['explicit'])
+  release()
+  const results=await Promise.all([first,second,promoted])
+  assert.deepEqual(events,['explicit','queued'])
+  assert.deepEqual(results.map(result=>result?.models),[models,models,models])
+})
+
+test('O cache revalida a lista a partir do limite de idade',async t=>{
   const {cache,advance,now}=await cacheFixture(t)
   await cache.refresh(scope,async()=>models)
   advance(30*minute)
@@ -49,7 +68,7 @@ test('CAT-09 inicia a atualização sob demanda no limite de trinta minutos',asy
   assert.deepEqual(entry?.models,newer)
 })
 
-test('CAT-10 mantém zero sondagens após vencer o prazo sem demanda',async t=>{
+test('A idade sozinha não dispara uma chamada no cache',async t=>{
   const {cache,advance}=await cacheFixture(t)
   let calls=0
   await cache.refresh(scope,async()=>{calls++;return models})
@@ -59,7 +78,7 @@ test('CAT-10 mantém zero sondagens após vencer o prazo sem demanda',async t=>{
   assert.equal((await cache.snapshot(scope))?.confirmedAt,1000)
 })
 
-test('EFF-02 consulta só o modelo ACP selecionado com esforço desconhecido',async t=>{
+test('O cache grava esforço de um único ID de modelo',async t=>{
   const {cache}=await cacheFixture(t)
   await cache.refresh(scope,async()=>[...models,{value:'two',displayName:'Two',description:''}])
   const result=await cache.refreshEffort(scope,'two',async(_signal,model)=>{
@@ -70,7 +89,7 @@ test('EFF-02 consulta só o modelo ACP selecionado com esforço desconhecido',as
   assert.deepEqual((await cache.snapshot(scope))?.efforts.map(row=>row.model),['two'])
 })
 
-test('EFF-03 compartilha uma sondagem de esforço para duas demandas do mesmo modelo',async t=>{
+test('O cache compartilha esforço de uma consulta em andamento',async t=>{
   const {cache}=await cacheFixture(t)
   await cache.refresh(scope,async()=>models)
   let start!:()=>void,release!:()=>void
@@ -83,7 +102,7 @@ test('EFF-03 compartilha uma sondagem de esforço para duas demandas do mesmo mo
   assert.deepEqual((await Promise.all([first,second])).map(row=>row?.levels),[['low'],['low']])
 })
 
-test('EFF-04 conserva a idade do esforço ausente na nova lista',async t=>{
+test('O cache conserva o esforço ausente numa listagem',async t=>{
   const {cache,advance,now}=await cacheFixture(t)
   await cache.refresh(scope,async()=>models)
   await cache.refreshEffort(scope,'one',async()=>({levels:['high']}))
@@ -94,7 +113,7 @@ test('EFF-04 conserva a idade do esforço ausente na nova lista',async t=>{
   assert.deepEqual(entry?.efforts.map(row=>[row.confirmedAt,row.levels]),[[effortTime,['high']]])
 })
 
-test('EFF-05 revalida esforço do modelo ao selecionar após trinta minutos',async t=>{
+test('O cache usa a idade do esforço para decidir a revalidação',async t=>{
   const {cache,advance,now}=await cacheFixture(t)
   await cache.refresh(scope,async()=>models)
   await cache.refreshEffort(scope,'one',async()=>({levels:['low']}))
@@ -105,7 +124,7 @@ test('EFF-05 revalida esforço do modelo ao selecionar após trinta minutos',asy
   assert.deepEqual(refreshed,{model:'one',confirmedAt:now(),levels:['high']})
 })
 
-test('EFF-11 considera completo o modelo com zero níveis anunciados',async t=>{
+test('O cache reaproveita um conjunto de opções vazio',async t=>{
   const {cache}=await cacheFixture(t)
   await cache.refresh(scope,async()=>models)
   await cache.refreshEffort(scope,'one',async()=>({levels:[]}))

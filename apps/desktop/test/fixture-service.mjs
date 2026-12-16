@@ -26,6 +26,10 @@ process.env.MIRAI_FIXTURE_PICKER_CATALOG='1'
 const picker=mode==='picker'
 const scripted=picker||mode==='scripted'||mode==='usage-scripted'||mode==='reveal-files'
 const setup=mode==='setup'||mode==='setup-history'||mode==='setup-protocols'||mode==='usage-inventory'
+const catalogProfile=()=>{
+  const path=join(dir,'catalog-profile')
+  return existsSync(path)?readFileSync(path,'utf8'):'original'
+}
 if(mode==='reveal-files')platform.reveal=async path=>{
   appendFileSync(join(dir,'revealed-folders.jsonl'),JSON.stringify(path)+'\n')
 }
@@ -120,7 +124,11 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
     this.summary=options.summary
     this.pickerModel=options.model
     this.pickerEffort=options.effort
-    if(picker&&agent==='codex')this.openedModel={model:options.model??'mini',effort:options.effort??'medium'}
+    this.catalogProfile=catalogProfile()
+    if(picker&&agent==='codex')this.openedModel={
+      model:options.model??(id==='catalog-default-a'?'gpt':'mini'),
+      effort:options.effort??(id==='catalog-default-a'?'xhigh':'medium'),
+    }
     if(!this.summary)trace({action:'openAttempt',agent,resume:id??null})
     if(this.summary&&existsSync(join(dir,'sem-resumo')))throw Error('origem sem login')
     if(id&&options.strictResume&&existsSync(join(dir,'falha-retomada')))throw Error('retomada indisponível')
@@ -145,6 +153,12 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
   Agent.prototype.models=async function(){
     await waitForCatalog('models')
     if(picker&&existsSync(join(dir,'falhar-catalogo-'+agent)))throw Error('Catálogo de '+agent+' offline')
+    if(picker&&agent==='claude'){
+      const hold=join(dir,'segurar-perfil-'+this.catalogProfile)
+      const release=join(dir,'liberar-perfil-'+this.catalogProfile)
+      while(existsSync(hold)&&!existsSync(release))await delay(20)
+      if(this.catalogProfile!=='original')return [{value:'novo-perfil',displayName:'Modelo Novo Perfil',description:''}]
+    }
     if(picker&&agent==='claude')return [
       {value:'opus',displayName:'Opus 4.6',description:'Tarefas complexas e análise profunda',efforts:['low','medium','high','max'],defaultEffort:'high'},
       {value:'sonnet',displayName:'Sonnet 4.6',description:'Equilíbrio entre velocidade e qualidade',efforts:['medium','high'],defaultEffort:'medium'},
@@ -160,6 +174,7 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
       generic,
       {value:'enhanced',displayName:'Enhanced',description:'',...this.pickerModel==='enhanced'&&{efforts:['medium','high'],defaultEffort:'medium'}},
       {value:'fast',displayName:'Fast',description:'',...this.pickerModel==='fast'&&{efforts:['low'],defaultEffort:'low'}},
+      {value:'plain',displayName:'Plain',description:'',...this.pickerModel==='plain'&&{efforts:[]}},
     ]
     return [generic]
 
@@ -257,7 +272,9 @@ if(mode==='setup-history'){
   store.append(command('chat.send',session),'chat.message',{role:'user',text:'Histórico guardado antes da remoção'})
 }
 store.close()
-const agents=scripted?{...providerRegistry(),checkInstallation:undefined}:controlledAgents(mode==='offline',mode==='picker-acp')
+const agents=scripted?{...providerRegistry(),checkInstallation:undefined,copilot:(cwd,emit,permissions)=>
+  new Copilot(cwd,emit,permissions,()=>{throw Error('O provedor de teste não inicia binário nativo')}),
+}:controlledAgents(mode==='offline',mode==='picker-acp')
 if(setup)agents.checkInstallation=async id=>{
   if(!existsSync(join(dir,'agent-present-'+id)))throw appError('agentUnavailableDetail',id,id)
 }
@@ -275,7 +292,7 @@ const close=await serve(env.environmentId,dir,agents,
       const path=agentStatus(id)
       if(setup&&existsSync(path))return {id,status:readFileSync(path,'utf8')}
       const status=!setup||existsSync(join(dir,'agent-present-'+id))?'ready':'missing'
-      return {id,status,...picker&&status==='ready'?{version:'1.0.0',catalogIdentity:`picker-${id}`}:{}}
+      return {id,status,...picker&&status==='ready'?{version:'1.0.0',catalogIdentity:`picker-${id}-${id==='claude'?catalogProfile():'original'}`}:{}}
     },
     async install(id,environment,_approved,signal){
       appendFileSync(join(dir,'agent-installs.jsonl'),JSON.stringify({id,environment:environment.id})+'\n')

@@ -20,7 +20,8 @@ export class ModelCatalogCache {
   private readonly loaded:Promise<void>
   private saving=Promise.resolve()
   private dirty=false
-  private background=false
+  private backgroundTail=Promise.resolve()
+  private readonly queued=new Map<string,Promise<StoredModelCatalog|undefined>>()
 
   constructor(private readonly directory:string,private readonly now=Date.now){
     this.loaded=readModelCatalog(directory).then(entries=>{
@@ -45,18 +46,22 @@ export class ModelCatalogCache {
     return entry.catalog
   }
 
-  async refresh(scope:CatalogContext,probe:CatalogProbe,{force,background}:RefreshOptions={}) {
+  async refresh(scope:CatalogContext,probe:CatalogProbe,{force,background}:RefreshOptions={}):Promise<StoredModelCatalog|undefined> {
     const before=await this.snapshot(scope)
     if(!scope.current()||this.lifetime.signal.aborted)return undefined
     const jobKey=JSON.stringify([scope.key,scope.revision])
     const active=this.listings.get(jobKey)
     if(active)return active
-    if(!force&&catalogFresh(before?.confirmedAt,this.now())||background&&this.background)return before
-    if(background)this.background=true
-    const job=this.observe(scope,probe).finally(()=>{
-      this.listings.delete(jobKey)
-      if(background)this.background=false
-    })
+    if(!force&&catalogFresh(before?.confirmedAt,this.now()))return before
+    if(background){
+      const waiting=this.queued.get(jobKey)
+      if(waiting)return waiting
+      const job=this.backgroundTail.then(()=>this.refresh(scope,probe,{force})).finally(()=>this.queued.delete(jobKey))
+      this.queued.set(jobKey,job)
+      this.backgroundTail=job.then(()=>{},()=>{})
+      return job
+    }
+    const job=this.observe(scope,probe).finally(()=>this.listings.delete(jobKey))
     this.listings.set(jobKey,job)
     return job
   }
@@ -120,6 +125,7 @@ export class ModelCatalogCache {
   async close(){
     this.lifetime.abort()
     await Promise.allSettled([...this.listings.values(),...this.effortRequests.values()])
+    await this.backgroundTail
     await this.saving
   }
 }

@@ -16,14 +16,14 @@ import './profile-upgrade'
 import './profile-upgrade'
 import './terminal-shell'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync,spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test, { type TestContext } from 'node:test'
 import { ApplicationError, appError, command, layoutFor, moveTab, removeTab, resourceMention, splitTab, tabKey, validTabLayout, type AccessMode, type Data, type Event as MiraiEvent, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
@@ -39,7 +39,9 @@ import { providerMessageText } from '../src/providers/provider'
 import { providerRegistry } from '../src/providers/registry'
 import { resolveAgentProgram } from '../src/providers/program'
 import { Claude } from '../src/providers/claude'
-import { probeCatalog } from '../src/sessions/catalog'
+import { Copilot,readCopilotCatalog } from '../src/providers/copilot'
+import { OpenCode } from '../src/providers/opencode'
+import { Codex } from '../src/providers/codex'
 import { initRestore } from '../src/sessions/restore'
 import { Store } from '../src/storage/database'
 import { providerSetupFor } from '../src/providers/setup'
@@ -1288,7 +1290,8 @@ test('VAL-03 mantém padrão efetivo próprio em duas conversas do Codex',async 
   const first=await create({provider:'codex'}),second=await create({provider:'codex'})
   const assign=store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?')
   assign.run('native-a',first.sessionId!);assign.run('native-b',second.sessionId!)
-  const [a,b]=await Promise.all([first,second].map(target=>call('chat.models',target,{provider:'codex'})))
+  await Promise.all([first,second].map(target=>call('chat.models',target,{provider:'codex',catalogPolicy:'refresh'})))
+  const [a,b]=await Promise.all([first,second].map(target=>call('chat.models',target,{provider:'codex',catalogPolicy:'snapshot'})))
   assert.deepEqual([a.current,a.currentEffort,b.current,b.currentEffort],['a','low','b','high'])
 })
 
@@ -1297,35 +1300,42 @@ test('VAL-04 deixa a configuração da conversa ativa intacta durante sondagem',
   let started!:()=>void,release!:()=>void
   const ready=new Promise<void>(resolve=>{started=resolve})
   const blocked=new Promise<void>(resolve=>{release=resolve})
-  t.mock.method(Claude.prototype,'models',async()=>[model])
+  const list=t.mock.method(Claude.prototype,'models',async()=>[model])
   const change=t.mock.method(Claude.prototype,'setModel',async()=>{started();await blocked})
   const {store,chats,first,call}=await fixture(t)
   const active=await chats.connect(chats.session(first))
   const read=()=>store.sql.prepare('SELECT thread_id,model,effort FROM chat_sessions WHERE id=?').get(first.sessionId!)
   const before=read()
-  const catalog=call('chat.models',first,{provider:'claude',model:'candidate'})
+  await call('chat.models',first,{provider:'claude',catalogPolicy:'refresh'})
+  const catalog=call('chat.models',first,{provider:'claude',model:'candidate',catalogPolicy:'refresh'})
   await ready
   assert.deepEqual(read(),before)
   assert.notEqual(change.mock.calls[0].this,active)
+  list.mock.mockImplementation(async()=>[{...model,efforts:['high']}])
   release()
-  assert.deepEqual((await catalog).models,[model])
+  assert.deepEqual((await catalog).models,[{...model,efforts:['high']}])
   assert.deepEqual(read(),before)
 })
 
-test('VAL-05 encerra a sondagem expirada e admite a tentativa seguinte',async t=>{
-  let start!:()=>void
-  const ready=new Promise<void>(resolve=>{start=resolve})
-  const probe=t.mock.method(Claude.prototype,'models',async()=>{start();return new Promise(()=>{})})
+test('VAL-05 encerra a sondagem expirada e admite a tentativa seguinte',{timeout:2000},async t=>{
+  const timeout=AbortSignal.timeout.bind(AbortSignal)
+  t.mock.method(AbortSignal,'timeout',()=>timeout(40))
+  const model={value:'one',displayName:'One',description:''}
+  const probe=t.mock.method(Claude.prototype,'models',async()=>new Promise<typeof model[]>(()=>{}))
   const close=t.mock.method(Claude.prototype,'close',()=>{})
-  const {chats,first}=await fixture(t)
-  const session=chats.session(first),cancel=new AbortController()
-  const next=probeCatalog(chats,session,'claude',undefined,undefined,cancel.signal)
-  await ready
-  cancel.abort()
-  await assert.rejects(next)
+  const {call,chats,first}=await fixture(t)
+  const catalog=()=>call('chat.models',first,{provider:'claude',catalogPolicy:'refresh'})
+  const expired={issue:{code:'agentDisconnected',args:['Claude Code']}}
+  await assert.rejects(catalog(),expired)
+  assert.equal(probe.mock.calls.length,1)
   assert.equal(close.mock.calls.length,1)
-  probe.mock.mockImplementation(async()=>[])
-  assert.deepEqual((await probeCatalog(chats,session,'claude')).models,[])
+  probe.mock.mockImplementation(async()=>[model])
+  assert.deepEqual((await catalog()).models,[model])
+  t.mock.method(chats,'connectedProvider',()=>new Promise<Awaited<NonNullable<ReturnType<typeof chats.connectedProvider>>>>(()=>{}))
+  const effort=()=>call('chat.models',first,{provider:'claude',model:'one',catalogPolicy:'refresh'})
+  t.mock.method(Claude.prototype,'setModel',async()=>{})
+  probe.mock.mockImplementation(async()=>[{...model,efforts:['high']}])
+  assert.deepEqual((await effort()).models,[{...model,efforts:['high']}])
 })
 
 test('CAT-18 descobre catálogo quando a leitura do cache salvo falha',async t=>{
@@ -1362,18 +1372,209 @@ test('CATAPI-03 lê dados disponíveis sem abrir agente',async t=>{
   assert.equal(open.mock.calls.length,0)
 })
 
+test('CATAPI-05 lista os modelos do Copilot sem criar uma sessão ACP',async t=>{
+  const providers={...fixtureProviders(),copilot:(cwd:string,emit:(event:ProviderEvent)=>void,permissions:Parameters<NonNullable<ProviderRegistry['copilot']>>[2])=>
+    new Copilot(cwd,emit,permissions,()=>{throw Error('A listagem não abre uma sessão ACP')},(cwd,signal)=>readCopilotCatalog(cwd,signal,async()=>({
+      binary:process.execPath,command:process.execPath,cwd,processCwd:cwd,fromWindows:false,
+      env:{...process.env,MIRAI_TEST_INVENTORY_TRACE:join(dir,'catalog-rpc.log')},
+      prefix:[resolve('apps/service/test/fixtures/inventory-cli.cjs'),'copilot','catalog'],
+    })))}
+  const {dir,call,first}=await fixture(t,{providers})
+  const list=await call('chat.models',first,{provider:'copilot',catalogPolicy:'refresh',background:true})
+  assert.deepEqual(list.models,[
+    {value:'reasoning',displayName:'Reasoning',description:'',efforts:['medium','high'],defaultEffort:'medium'},
+    {value:'plain',displayName:'Plain',description:'',efforts:[]},
+  ])
+  const methods=readFileSync(join(dir,'catalog-rpc.log'),'utf8').trim().split('\n').map(line=>JSON.parse(line).method).filter(Boolean)
+  assert.deepEqual(methods,['ping','models.list'])
+})
+
+const catalogRows=[
+  {value:'one',displayName:'One',description:''},
+  {value:'two',displayName:'Two',description:''},
+]
+
+async function observedCatalog(t:TestContext){
+  const {call,first,create}=await fixture(t)
+  let now=Date.now()
+  t.mock.method(Date,'now',()=>now)
+  const list=t.mock.method(Claude.prototype,'models',async()=>catalogRows)
+  const read=(catalogPolicy:'snapshot'|'refresh'|'retry'='refresh',target=first)=>call('chat.models',target,{provider:'claude',catalogPolicy})
+  return {list,read,create,advance:(time:number)=>{now+=time},now:()=>now}
+}
+
+test('CAT-04 faz zero sondagens para lista com menos de trinta minutos',async t=>{
+  const {list,read,advance}=await observedCatalog(t)
+  await read()
+  advance(30*60_000-1)
+  assert.deepEqual((await read('snapshot')).models,catalogRows)
+  assert.deepEqual((await read()).models,catalogRows)
+  assert.equal(list.mock.calls.length,1)
+})
+
+test('CAT-07 compartilha uma sondagem de listagem entre demandas equivalentes',async t=>{
+  const {list,read,create}=await observedCatalog(t)
+  const second=await create({provider:'claude'})
+  let start!:()=>void,release!:()=>void
+  const ready=new Promise<void>(resolve=>{start=resolve})
+  const blocked=new Promise<void>(resolve=>{release=resolve})
+  list.mock.mockImplementation(async()=>{start();await blocked;return catalogRows})
+  const a=read()
+  await ready
+  const b=read('refresh',second)
+  await new Promise<void>(resolve=>setImmediate(resolve))
+  release()
+  const responses=await Promise.all([a,b])
+  assert.equal(list.mock.calls.length,1)
+  assert.deepEqual(responses.map(row=>row.models),[catalogRows,catalogRows])
+})
+
+test('CAT-09 inicia a atualização sob demanda no limite de trinta minutos',async t=>{
+  const {list,read,advance,now}=await observedCatalog(t)
+  const old=await read()
+  advance(30*60_000)
+  let start!:()=>void,release!:()=>void
+  const ready=new Promise<void>(resolve=>{start=resolve})
+  const blocked=new Promise<void>(resolve=>{release=resolve})
+  list.mock.mockImplementation(async()=>{start();await blocked;return catalogRows.slice(1)})
+  const pending=read()
+  await ready
+  assert.deepEqual(await read('snapshot'),old)
+  release()
+  const latest=await pending
+  assert.equal(latest.catalogConfirmedAt,now())
+  assert.deepEqual(latest.models,catalogRows.slice(1))
+})
+
+test('CAT-10 mantém zero sondagens após vencer o prazo sem demanda',async t=>{
+  const {list,read,advance}=await observedCatalog(t)
+  const old=await read()
+  advance(24*60*60_000)
+  await new Promise<void>(resolve=>setImmediate(resolve))
+  assert.deepEqual(await read('snapshot'),old)
+  assert.equal(list.mock.calls.length,1)
+})
+
+function acpCatalogFixture(t:TestContext,Adapter:typeof OpenCode|typeof Copilot){
+  const state=new WeakMap<object,string>()
+  t.mock.method(Adapter.prototype,'open',async()=> 'probe')
+  t.mock.method(Adapter.prototype,'close',async()=>{})
+  let efforts:Array<'low'|'high'>=['low']
+  const choose=t.mock.method(Adapter.prototype,'setModel',async function(this:object,id:string){state.set(this,id)})
+  t.mock.method(Adapter.prototype,'models',async function(this:object){
+    return catalogRows.map(row=>state.get(this)===row.value?{...row,efforts}:row)
+  })
+  return {choose,select:(provider:object,model:string)=>state.set(provider,model),announce:(levels:Array<'low'|'high'>)=>{efforts=levels}}
+}
+
+test('EFF-02 consulta só o modelo ACP selecionado com esforço desconhecido',async t=>{
+  const openCode=acpCatalogFixture(t,OpenCode)
+  const copilot=acpCatalogFixture(t,Copilot)
+  const {call,first}=await fixture(t,{providers:{...fixtureProviders(),
+    copilot:(cwd,emit,permissions)=>new Copilot(cwd,emit,permissions,()=>{throw Error('A abertura está simulada')}),
+  }})
+  for(const [provider,adapter] of [['opencode',openCode],['copilot',copilot]] as const){
+    await call('chat.models',first,{provider,catalogPolicy:'refresh'})
+    const result=await call('chat.models',first,{provider,model:'two',catalogPolicy:'refresh'})
+    assert.deepEqual(adapter.choose.mock.calls.map(call=>call.arguments),[['two']])
+    assert.deepEqual(result.models,[catalogRows[0],{...catalogRows[1],efforts:['low']}])
+  }
+})
+
+test('EFF-03 compartilha uma sondagem de esforço para duas demandas do mesmo modelo',async t=>{
+  const {choose,select}=acpCatalogFixture(t,OpenCode)
+  const {call,first}=await fixture(t)
+  await call('chat.models',first,{provider:'opencode',catalogPolicy:'refresh'})
+  let start!:()=>void,release!:()=>void
+  const ready=new Promise<void>(resolve=>{start=resolve})
+  const blocked=new Promise<void>(resolve=>{release=resolve})
+  choose.mock.mockImplementationOnce(async function(this:object,model:string){
+    assert.equal(model,'two')
+    start()
+    await blocked
+    select(this,model)
+  })
+  const read=()=>call('chat.models',first,{provider:'opencode',model:'two',catalogPolicy:'refresh'})
+  const firstRead=read()
+  await ready
+  const secondRead=read()
+  await new Promise<void>(resolve=>setImmediate(resolve))
+  release()
+  const results=await Promise.all([firstRead,secondRead])
+  const models=[catalogRows[0],{...catalogRows[1],efforts:['low']}]
+  assert.deepEqual(results.map(result=>result.models),[models,models])
+  assert.equal(choose.mock.calls.length,1)
+})
+
+test('EFF-04 conserva a idade do esforço ausente na nova lista',async t=>{
+  acpCatalogFixture(t,OpenCode)
+  const {call,first}=await fixture(t)
+  let now=Date.now()
+  t.mock.method(Date,'now',()=>now)
+  const read=(model?:string)=>call('chat.models',first,{provider:'opencode',catalogPolicy:'refresh',model})
+  await read()
+  const effort=await read('one')
+  const effortTime=(effort.effortConfirmedAt as Data).one
+  assert.equal(effortTime,now)
+  now+=30*60_000
+  const latest=await read()
+  assert.equal(latest.catalogConfirmedAt,now)
+  assert.equal((latest.effortConfirmedAt as Data).one,effortTime)
+  assert.deepEqual(latest.models,[{...catalogRows[0],efforts:['low']},catalogRows[1]])
+})
+
+test('EFF-05 revalida esforço do modelo ao selecionar após trinta minutos',async t=>{
+  const {choose,announce}=acpCatalogFixture(t,OpenCode)
+  const {call,first}=await fixture(t)
+  let now=Date.now()
+  t.mock.method(Date,'now',()=>now)
+  await call('chat.models',first,{provider:'opencode',catalogPolicy:'refresh'})
+  const read=()=>call('chat.models',first,{provider:'opencode',model:'one',catalogPolicy:'refresh'})
+  await read()
+  now+=30*60_000-1
+  announce(['high'])
+  assert.deepEqual((await read()).models,[{...catalogRows[0],efforts:['low']},catalogRows[1]])
+  assert.equal(choose.mock.calls.length,1)
+  now++
+  const result=await read()
+  assert.equal((result.effortConfirmedAt as Data).one,now)
+  assert.deepEqual(result.models,[{...catalogRows[0],efforts:['high']},catalogRows[1]])
+  assert.equal(choose.mock.calls.length,2)
+})
+
+test('EFF-11 considera completo o modelo com zero níveis anunciados',async t=>{
+  const {choose,announce}=acpCatalogFixture(t,OpenCode)
+  const {call,first}=await fixture(t)
+  await call('chat.models',first,{provider:'opencode',catalogPolicy:'refresh'})
+  announce([])
+  const read=()=>call('chat.models',first,{provider:'opencode',model:'one',catalogPolicy:'refresh'})
+  assert.deepEqual((await read()).models,[{...catalogRows[0],efforts:[]},catalogRows[1]])
+  assert.deepEqual((await read()).models,[{...catalogRows[0],efforts:[]},catalogRows[1]])
+  assert.equal(choose.mock.calls.length,1)
+})
+
 test('VAL-01 exige confirmação atual para modelo ou esforço vencido',async t=>{
   let now=Date.now()
   t.mock.method(Date,'now',()=>now)
-  const list=t.mock.method(Claude.prototype,'models',async()=>[{value:'one',displayName:'One',description:'',efforts:['high' as const]}])
+  const one={value:'one',displayName:'One',description:''}
+  const other={value:'other',displayName:'Other',description:''}
+  const list=t.mock.method(Claude.prototype,'models',async()=>[{...one,efforts:['high' as const]},other])
   t.mock.method(Claude.prototype,'setModel',async()=>{})
   const {call,first,chats}=await fixture(t)
   const primed=await call('chat.models',first,{provider:'claude',catalogPolicy:'refresh'})
+  await call('chat.configure',first,{provider:'claude',model:'other',catalogRevision:primed.catalogRevision})
   now+=30*60_000
-  list.mock.mockImplementation(async()=>[{value:'one',displayName:'One',description:'',efforts:['low']}])
+  list.mock.mockImplementation(async()=>[one,other])
+  const refreshed=await call('chat.models',first,{provider:'claude',catalogPolicy:'refresh'})
+  assert.equal(refreshed.catalogConfirmedAt,now)
+  assert.equal((refreshed.effortConfirmedAt as Data).one,primed.catalogConfirmedAt)
+  list.mock.mockImplementation(async()=>[{...one,efforts:['low']},other])
   await assert.rejects(call('chat.configure',first,{provider:'claude',model:'one',effort:'high',catalogRevision:primed.catalogRevision}),{issue:{code:'invalidEffort',args:[]}})
-  assert.ok(list.mock.calls.length>1)
-  assert.equal(chats.session(first).effort,null)
+  assert.equal(chats.session(first).model,'other')
+  now+=30*60_000
+  list.mock.mockImplementation(async()=>[other])
+  await assert.rejects(call('chat.configure',first,{provider:'claude',model:'one',catalogRevision:primed.catalogRevision}),{issue:{code:'invalidModel',args:[]}})
+  assert.deepEqual([chats.session(first).model,chats.session(first).effort],['other',null])
 })
 
 test('VAL-02 preserva configuração após rejeição do modelo ou esforço',async t=>{
@@ -1382,8 +1583,9 @@ test('VAL-02 preserva configuração após rejeição do modelo ou esforço',asy
   const {call,first,chats}=await fixture(t)
   await call('chat.configure',first,{provider:'claude',model:'before',effort:'low'})
   await assert.rejects(call('chat.configure',first,{provider:'claude',model:'gone'}),{issue:{code:'invalidModel',args:[]}})
-  list.mock.mockImplementation(async()=>[])
-  await assert.rejects(call('chat.configure',first,{provider:'claude',model:'before',effort:'high'}))
+  assert.deepEqual([chats.session(first).model,chats.session(first).effort],['before','low'])
+  list.mock.mockImplementation(async()=>[{value:'before',displayName:'Before',description:'',efforts:['low']}])
+  await assert.rejects(call('chat.configure',first,{provider:'claude',model:'before',effort:'high'}),{issue:{code:'invalidEffort',args:[]}})
   assert.deepEqual([chats.session(first).model,chats.session(first).effort],['before','low'])
 })
 
@@ -1423,6 +1625,54 @@ test('CATCONF-03 confirma delegação sem enviar um nível ao abrir a primeira s
   const used=open.mock.calls.find(item=>item.arguments[3]?.summary!==true)
   assert.equal(used?.arguments[3]?.model,'one')
   assert.equal(used?.arguments[3]?.effort,undefined)
+})
+
+test('CATCONF-04 delega esforço no ACP somente quando o agente aceita e descarta a sonda',async t=>{
+  let mode='accept'
+  const {dir,create,call,chats}=await fixture(t,{providers:{...fixtureProviders(),
+    opencode:(cwd,emit,permissions)=>new OpenCode(cwd,emit,permissions,(cwd,_tools,options)=>{
+      const trace=join(dir,options.catalogProbe?'probe-rpc.log':'active-rpc.log')
+      return {cwd,child:spawn(process.execPath,[resolve('apps/service/test/fixtures/agent-cli.mjs'),'opencode','1.19.6','acp-effort',trace],{
+        cwd,stdio:'pipe',env:{...process.env,MIRAI_FIXTURE_ACP_DEFAULT:mode},
+      })}
+    }),
+  }})
+  const readTrace=(name:string)=>readFileSync(join(dir,name+'-rpc.log'),'utf8').trim().split('\n').map(line=>JSON.parse(line))
+  const target=await create({provider:'opencode'})
+  const list=await call('chat.models',target,{provider:'opencode',catalogPolicy:'refresh'})
+  const reasoning=(list.models as Data[]).find(row=>row.value==='reasoning')
+  assert.deepEqual(reasoning?.efforts,['low','high','default'])
+  assert.equal(reasoning?.defaultEffort,undefined)
+  const selected=()=>chats.session(target)
+  const configure=(target:Target,effort?:string)=>call('chat.configure',target,{provider:'opencode',model:'reasoning',effort,
+    useAgentDefault:effort===undefined,catalogRevision:list.catalogRevision})
+  await configure(target,'high')
+  await chats.connect(selected())
+  await configure(target)
+  assert.equal(selected().effort,null)
+  assert.ok(readTrace('active').some(row=>row.method==='session/set_config_option'&&row.params.value==='default'))
+  assert.equal(readTrace('active').some(row=>row.method==='session/delete'),false)
+  assert.ok(readTrace('probe').some(row=>row.method==='session/delete'))
+  mode='reject'
+  const refused=await create({provider:'opencode'})
+  await configure(refused,'high')
+  await chats.connect(chats.session(refused))
+  await assert.rejects(configure(refused),/Padrão recusado/)
+  assert.deepEqual([chats.session(refused).model,chats.session(refused).effort],['reasoning','high'])
+})
+
+test('CATAPI-06 resposta nativa incompleta conserva o último catálogo confirmado',async t=>{
+  let behavior='effort'
+  const {create,call}=await fixture(t,{providers:{...fixtureProviders(),codex:(cwd,emit,permissions)=>new Codex(cwd,emit,permissions,()=>{
+    return {cwd,child:spawn(process.execPath,[resolve('apps/service/test/fixtures/agent-cli.mjs'),'codex','0.98.0',behavior],{cwd,stdio:'pipe'})}
+  })}})
+  const target=await create({provider:'codex'})
+  const read=(catalogPolicy:'snapshot'|'refresh'|'retry')=>call('chat.models',target,{provider:'codex',catalogPolicy})
+  const first=await read('refresh')
+  assert.deepEqual((first.models as Data[]).map(row=>row.value),['alpha','beta'])
+  behavior='catalog-incomplete'
+  await assert.rejects(read('retry'),{issue:{code:'agentInvalidReply',args:['Codex']}})
+  assert.deepEqual(await read('snapshot'),first)
 })
 
 function pickerModels(t:TestContext,reject=false){

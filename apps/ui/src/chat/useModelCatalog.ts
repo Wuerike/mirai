@@ -19,7 +19,7 @@ export function useModelCatalog(target:Target){
 export function requestModelCatalog(target:Target,provider:ProviderName,revision:string|undefined,policy:CatalogPolicy,
   options:{background?:boolean;model?:string}={}){
   const key=targetKey(target)
-  const pendingKey=JSON.stringify([key,provider,revision,policy==='snapshot',options.model])
+  const pendingKey=JSON.stringify([key,provider,revision,policy==='snapshot',options.model,options.background===true])
   const pending=requests.get(pendingKey)
   if(pending)return pending
   const request=window.mirai!.command(command('chat.models',target,{provider,catalogPolicy:policy,...options})).then(reply=>{

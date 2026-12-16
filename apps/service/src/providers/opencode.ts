@@ -7,7 +7,7 @@ import type { Permissions,ProviderEvent } from './provider'
 export function openCodeProgram(cwd=homedir()){
   return resolveAgentProgram('opencode',cwd)
 }
-export const launchOpenCode:AcpLaunch=async(cwd,_tools,{ accessMode, summary, signal })=>{
+export const launchOpenCode:AcpLaunch=async(cwd,_tools,{ accessMode, summary, signal, catalogProbe })=>{
   const program=await openCodeProgram(cwd)
   signal?.throwIfAborted()
   const denyCommunication = Object.fromEntries(globalSessionTools.map(tool => [tool, 'deny']))
@@ -22,6 +22,8 @@ export const launchOpenCode:AcpLaunch=async(cwd,_tools,{ accessMode, summary, si
   })
   const overrides = {
     OPENCODE_CONFIG_CONTENT:config, OPENCODE_PERMISSION:JSON.stringify(permission), OPENCODE_DISABLE_AUTOUPDATE:'true',
+    // The probe uses the same workspace and credentials with a private session database.
+    ...(catalogProbe&&{OPENCODE_DB:':memory:'}),
     ...(!full && {OPENCODE_DISABLE_PROJECT_CONFIG:'true'}),
   }
   const env={...program.env,...overrides,WSLENV:[program.env.WSLENV,...Object.keys(overrides)].filter(Boolean).join(':')}

@@ -5247,9 +5247,26 @@ test('EFF-07 ignora níveis atrasados de modelo deixado para trás',async t=>{
   await selectEnhanced(page)
   await waitEffortLookup(page,'effort-start','enhanced')
   await selectRealModel(page,'opencode','fast')
+  await waitFor(page,()=>document.querySelector('[data-effort=low]'))
+  await page.eval(()=>{
+    window.lateEffortOptions=[]
+    const observer=new MutationObserver(()=>{
+      if(document.querySelector('.picker-model-row[data-selected=true]')?.dataset.model==='fast'&&document.querySelector('[data-effort=high]'))
+        window.lateEffortOptions.push('high')
+    })
+    observer.observe(document.querySelector('.picker-catalog'),{childList:true,subtree:true})
+  })
   await writeFile(join(page.dir,'liberar-effort-enhanced'),'')
   await waitEffortLookup(page,'effort-end','enhanced')
-  await waitFor(page,()=>document.querySelector('[data-effort=low]'))
+  const target=await selectedConversation(page)
+  for(let attempt=0;attempt<100;attempt++){
+    const result=await packCommand(page,'chat.models',target,{provider:'opencode',catalogPolicy:'snapshot'})
+    if(result.effortConfirmedAt?.enhanced!==undefined)break
+    assert.notEqual(attempt,99,'O serviço precisa publicar o resultado atrasado')
+    await new Promise(resolve=>setTimeout(resolve,20))
+  }
+  await page.eval(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+  assert.deepEqual(await page.eval(()=>window.lateEffortOptions),[])
   assert.deepEqual(await effortLevelsShown(page),['low'])
   assert.equal(await page.eval(()=>document.querySelector('.picker-model-row[data-selected=true]').dataset.model),'fast')
 })
@@ -5287,6 +5304,24 @@ test('EFF-10 aplica o modelo com esforço delegado após escolha explícita',asy
   const saved=await withStore(page,store=>store.events(0).findLast(event=>event.kind==='chat.model').payload)
   assert.deepEqual([saved.provider,saved.model,saved.effort??null],['opencode','enhanced',null])
   assert.deepEqual(await effortLookups(page,'effort-start'),['enhanced'])
+  await message(page,'AUTOR primeiro turno com padrão do agente')
+  await waitFor(page,()=>document.querySelector('.assistant-author'))
+  const sent=(await transport(page)).findLast(row=>row.action==='send')
+  assert.deepEqual([sent.agent,sent.model,sent.effort],['opencode','enhanced',undefined])
+})
+
+test('EFF-11 apresenta zero níveis como uma descoberta concluída',async t=>{
+  const page=await pickerConversation(t)
+  await openRealPicker(page)
+  await selectRealModel(page,'opencode','plain')
+  await waitFor(page,selector=>document.querySelector(selector)?.disabled===false,reviewButton)
+  assert.deepEqual(await effortLevelsShown(page),[])
+  assert.equal(await page.eval(()=>!!document.querySelector('[data-effort-retry]')),false)
+  await closeModelCatalog(page)
+  await openRealPicker(page)
+  await selectRealModel(page,'opencode','plain')
+  await waitFor(page,selector=>document.querySelector(selector)?.disabled===false,reviewButton)
+  assert.deepEqual(await effortLookups(page,'effort-start'),['plain'])
 })
 
 test('CAT-03 desenha lista conhecida na primeira renderização do menu',async t=>{
@@ -5344,6 +5379,7 @@ test('CAT-11 mantém a lista pesquisável quando uma atualização falha',async 
   await openRealPicker(page)
   await waitCatalogActions(page,'claude','catalog-end',oldQueries+1)
   await choosePickerFilter(page,'claude')
+  await waitFor(page,()=>document.querySelector('[data-retry=claude]'))
   await page.eval(()=>document.querySelector('.picker-search input').focus())
   await page.type('opus')
   await waitFor(page,()=>document.querySelectorAll('.picker-model-row').length===1)
@@ -5392,13 +5428,76 @@ test('CAT-15 tenta novamente somente o catálogo do agente acionado',async t=>{
   await openRealPicker(page)
   await choosePickerFilter(page,'codex')
   await waitFor(page,()=>document.querySelector('[data-retry=codex]'))
-  await waitCatalogActions(page,'claude','catalog-end',1)
-  const claude=(await catalogActions(page,'claude','catalog-start')).length
+  const others=['claude','opencode','copilot']
+  await Promise.all(others.map(provider=>waitCatalogActions(page,provider,'catalog-end',1)))
+  const countOther=()=>Promise.all(others.map(async provider=>(await catalogActions(page,provider,'catalog-start')).length))
+  const before=await countOther()
   await removeFile(join(page.dir,'falhar-catalogo-codex'))
   await pick(page,'[data-retry=codex]')
   await waitFor(page,()=>document.querySelector('[data-model=gpt]'))
-  assert.equal((await catalogActions(page,'claude','catalog-start')).length,claude)
+  assert.deepEqual(await countOther(),before)
   assert.equal((await catalogActions(page,'codex','catalog-start')).length,2)
+})
+
+test('CAT-16 retira o catálogo anterior do seletor ao detectar outro perfil',async t=>{
+  const page=await pickerConversation(t)
+  await openRealPicker(page)
+  await choosePickerFilter(page,'claude')
+  await waitFor(page,()=>document.querySelector('[data-model=opus]'))
+  const oldCount=(await catalogActions(page,'claude','catalog-start')).length
+  const target=await selectedConversation(page)
+  await writeFile(join(page.dir,'segurar-perfil-original'),'')
+  await writeFile(join(page.dir,'segurar-perfil-novo'),'')
+  t.after(()=>Promise.all(['original','novo'].map(name=>writeFile(join(page.dir,'liberar-perfil-'+name),'').catch(()=>{}))))
+  const oldReply=packCommand(page,'chat.models',target,{provider:'claude',catalogPolicy:'retry'})
+  await waitCatalogActions(page,'claude','catalog-start',oldCount+1)
+  await writeFile(join(page.dir,'catalog-profile'),'novo')
+  await packCommand(page,'providers.detect',page.scope)
+  await waitFor(page,()=>!document.querySelector('[data-model=opus]'))
+  assert.deepEqual(await pickerNames(page),[])
+  await writeFile(join(page.dir,'liberar-perfil-novo'),'')
+  await waitFor(page,()=>document.querySelector('[data-model=novo-perfil]'))
+  await writeFile(join(page.dir,'liberar-perfil-original'),'')
+  assert.equal((await oldReply).models,undefined)
+  assert.deepEqual(await pickerNames(page),['Modelo Novo Perfil'])
+})
+
+test('CAT-10 não sonda por idade enquanto o seletor permanece fechado',async t=>{
+  const page=await pickerConversation(t,{catalogClock:catalogClockStart})
+  await openRealPicker(page)
+  const providers=['claude','codex','opencode','copilot']
+  await Promise.all(providers.map(provider=>waitCatalogActions(page,provider,'catalog-end',1)))
+  await closeModelCatalog(page)
+  const count=()=>Promise.all(providers.map(async provider=>(await catalogActions(page,provider,'catalog-start')).length))
+  const before=await count()
+  await setCatalogClock(page,24*60*60_000)
+  await new Promise(resolve=>setTimeout(resolve,1100))
+  assert.deepEqual(await count(),before)
+})
+
+test('VAL-03 mostra o padrão efetivo de cada conversa Codex no Compose',async t=>{
+  const page=await pickerConversation(t),first=await selectedConversation(page)
+  await newTab(page,'Nova sessão')
+  await waitFor(page,()=>document.querySelector('.workspace-tab[data-selected=true]')?.textContent.includes('Sessão 2'))
+  const second=await selectedConversation(page)
+  await withStore(page,store=>{
+    for(const [target,thread] of [[first,'catalog-default-a'],[second,'catalog-default-b']]){
+      store.sql.prepare("UPDATE chat_sessions SET provider='codex',thread_id=? WHERE id=?").run(thread,target.sessionId)
+      store.append({target,operationId:thread},'session.provider',{provider:'codex'})
+    }
+  })
+  await page.restart()
+  await openRealPicker(page)
+  await waitFor(page,()=>document.querySelector('.picker-trigger b')?.textContent==='GPT-5.4 mini')
+  assert.match(await triggerText(page),/GPT-5\.4 mini\s*·\s*Médio/)
+  await closeModelCatalog(page)
+  const firstTab=tabKey({kind:'session',target:first})
+  await page.eval(key=>[...document.querySelectorAll('.workspace-tab')]
+    .find(tab=>tab.dataset.tabKey===key).querySelector('[role=tab]').click(),firstTab)
+  await waitFor(page,key=>document.querySelector('.workspace-tab[data-selected=true]')?.dataset.tabKey===key,firstTab)
+  await openRealPicker(page)
+  await waitFor(page,()=>document.querySelector('.picker-trigger b')?.textContent==='GPT-5.4')
+  assert.match(await triggerText(page),/GPT-5\.4\s*·\s*Muito alto/)
 })
 
 test('PKT23 seleção aplicada e primeiro envio usam o modelo e esforço escolhidos',async t=>{
@@ -5678,7 +5777,8 @@ test('PICKER-C32 Restaura níveis do modelo ACP confirmado ao reabrir',async t=>
   const page=await desktop(t,'picker-acp')
   await openRealPicker(page)
   await selectRealModel(page,'opencode','enhanced')
-  await waitFor(page,()=>document.querySelector('[data-effort=medium][aria-checked=true]'))
+  await waitFor(page,()=>document.querySelector('[data-effort=medium][aria-checked=false]'))
+  await pick(page,pickerEffort('medium'))
   await applyPicker(page)
   await waitFor(page,()=>document.querySelector('.picker-trigger').textContent.includes('Enhanced'))
   await page.restart()

@@ -26,7 +26,7 @@ import { allowHistory, archiveConversation, initRestore, previousMessages } from
 
 import { initMemory } from '../lifecycle/memory'
 import { archived, initArchive } from '../lifecycle/archive'
-import { closeSessionCatalog, configuration, sessionCatalog, validateConfiguration } from './catalog'
+import { closeSessionCatalog, configuration, sessionCatalog, validateConfiguration, validateDelegation } from './catalog'
 
 export interface ChatSession {
   display_locale?: Locale
@@ -834,6 +834,10 @@ export class Chats {
       this.session(request.target)
       const connection=this.connections.get(session.id)
       const app=await connection
+      if(request.payload.useAgentDefault===true&&choice.effort===undefined&&(switching||!app)){
+        await validateDelegation(this,session,choice)
+        this.session(request.target)
+      }
       if(switching){
         await this.disconnectSession(session.id)
       }else if(app){
