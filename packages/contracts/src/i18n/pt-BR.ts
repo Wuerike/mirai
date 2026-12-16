@@ -1033,6 +1033,7 @@ export const ptBR = {
     htmlPreview: "Visualização do HTML",
     collapseNamedActivity: "Recolher {0}",
     expandNamedActivity: "Expandir {0}",
+    sessionSubagentsLabel: "Subagentes",
     subagentsForSession: "Subagentes de {0}",
     showLess: "Ver menos",
     showAllWithCount: "Ver todos ({0})",

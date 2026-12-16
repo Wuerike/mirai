@@ -1031,6 +1031,7 @@ export const en = {
     htmlPreview: "HTML preview",
     collapseNamedActivity: "Collapse {0}",
     expandNamedActivity: "Expand {0}",
+    sessionSubagentsLabel: "Subagents",
     subagentsForSession: "Subagents for {0}",
     showLess: "Show less",
     showAllWithCount: "Show all ({0})",

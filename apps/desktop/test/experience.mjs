@@ -6183,3 +6183,77 @@ test('MIRAI-SESSION-VIEW T21 recolhe pelo teclado sem fechar outra atividade',as
   assert.deepEqual(await packCommand(page,'tabs.read',page.secondary.scope),before)
   await waitPaneSelections(page,'Sessão 1')
 })
+
+const nestedTasks=title=>`.nav-sessions > div:has(> .session-row .nav-session[title="${title}"]) .nav-subagents`
+const nestedToggle=title=>nestedTasks(title)+' .nav-subagents-toggle'
+const endSessionButton=title=>`.session-row:has(.nav-session[title="${title}"]) .end-session`
+
+async function setNestedTask(page,target,taskId,state,description=taskId){
+  await withStore(page,store=>{
+    store.append({target,operationId:crypto.randomUUID()},'chat.task',
+      {taskId,toolUseId:taskId,description,state,at:2,startedAt:1,...state==='completed'&&{endedAt:2}})
+  })
+}
+
+test('MIRAI-SESSION-VIEW NAV-02 expande e recolhe só os subagentes da sessão',async t=>{
+  const page=await activityWithSessions(t,2)
+  await page.resize([1280,840])
+  const {tabs:[first,second]}=await readTabs(page)
+  await setNestedTask(page,first.target,'audit','completed','Revisar registros')
+  await setNestedTask(page,second.target,'check','completed','Verificar relatório')
+  await waitFor(page,()=>document.querySelectorAll('.nav-subagents li').length===2)
+  await clickCenter(page,nestedToggle('Sessão 1'))
+  await waitFor(page,s=>document.querySelector(s)?.getAttribute('aria-expanded')==='false',nestedToggle('Sessão 1'))
+  assert.equal(await page.eval(s=>document.querySelector(s+' ul').hidden,nestedTasks('Sessão 1')),true)
+  assert.equal(await page.eval(s=>document.querySelector(s+' ul').hidden,nestedTasks('Sessão 2')),false)
+  await page.chord('ArrowRight')
+  await waitFor(page,s=>document.querySelector(s)?.getAttribute('aria-expanded')==='true',nestedToggle('Sessão 1'))
+  await waitPaneSelections(page,'Sessão 2')
+})
+
+test('MIRAI-SESSION-VIEW NAV-03 sinaliza subagente ativo no grupo recolhido',async t=>{
+  const page=await activityWithSessions(t,1)
+  await page.resize([1280,840])
+  const {tabs:[session]}=await readTabs(page)
+  await setNestedTask(page,session.target,'active','running','Processar fila')
+  await waitFor(page,s=>document.querySelector(s),nestedToggle('Sessão 1'))
+  await clickCenter(page,nestedToggle('Sessão 1'))
+  const badge=nestedTasks('Sessão 1')+' .nav-subagent-running'
+  assert.equal(await page.eval(s=>document.querySelector(s)?.getAttribute('aria-label'),badge),'1 subagente rodando')
+  await clickCenter(page,activityToggle('Desktop test'))
+  const activityBadge=activityEntry('Desktop test')+' .nav-activity-running'
+  await waitFor(page,s=>document.querySelector(s)?.getAttribute('aria-label')==='1 subagente rodando',activityBadge)
+  await setNestedTask(page,session.target,'active','completed','Processar fila')
+  await waitFor(page,s=>!document.querySelector(s),activityBadge)
+  await clickCenter(page,activityToggle('Desktop test'))
+  await waitFor(page,s=>document.querySelector(s)?.getAttribute('aria-expanded')==='false',nestedToggle('Sessão 1'))
+  assert.equal(await page.eval(s=>!!document.querySelector(s),badge),false)
+})
+
+test('MIRAI-SESSION-VIEW NAV-04 encerra e retira sessão com subagentes',async t=>{
+  const page=await activityWithSessions(t,2)
+  await page.resize([1280,840])
+  const {tabs:[first,second]}=await readTabs(page)
+  await setNestedTask(page,first.target,'finished','completed','Subagente encerrado')
+  await setNestedTask(page,second.target,'other','completed','Subagente vizinho')
+  await waitFor(page,()=>document.querySelectorAll('.nav-subagents li').length===2)
+  await clickCenter(page,endSessionButton('Sessão 1'))
+  await waitFor(page,()=>!document.querySelector('.nav-session[title="Sessão 1"]')&&!document.querySelector('.nav-ended-session')&&
+    ![...document.querySelectorAll('.nav-subagents li')].some(row=>row.textContent.includes('Subagente encerrado')))
+  assert.ok(await page.eval(s=>document.querySelector(s)?.textContent.includes('Subagente vizinho'),nestedTasks('Sessão 2')))
+})
+
+test('MIRAI-SESSION-VIEW NAV-08 mostra bloqueio de encerramento na árvore',async t=>{
+  const page=await activityWithSessions(t,1)
+  await page.resize([1280,840])
+  const {tabs:[session]}=await readTabs(page)
+  await setNestedTask(page,session.target,'hold','running','Subagente em execução')
+  await waitFor(page,s=>document.querySelector(s+' li.running'),nestedTasks('Sessão 1'))
+  await clickCenter(page,endSessionButton('Sessão 1'))
+  await waitFor(page,()=>document.querySelector('.session-end-issue[role=alert]')?.textContent.match(/tarefa|subagente/i))
+  assert.ok(await page.eval(s=>document.querySelector(s)?.textContent.includes('Subagente em execução'),nestedTasks('Sessão 1')))
+  await waitPaneSelections(page,'Sessão 1')
+  await setNestedTask(page,session.target,'hold','completed','Subagente em execução')
+  await clickCenter(page,endSessionButton('Sessão 1'))
+  await waitFor(page,()=>!document.querySelector('.nav-session[title="Sessão 1"]')&&!document.querySelector('.nav-subagents'))
+})

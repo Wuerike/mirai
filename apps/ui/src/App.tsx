@@ -138,6 +138,7 @@ export function App() {
   const scope=activity?.target
   const scopeId=scope && stripKey(scope)
   const [activityExpansion,setActivityExpansion]=useState<Record<string,boolean>>({})
+  const [subagentExpansion,setSubagentExpansion]=useState<Record<string,boolean>>({})
   useEffect(()=>{
     if(scopeId)setActivityExpansion(current=>current[scopeId]===undefined ? {...current,[scopeId]:true} : current)
   },[scopeId])
@@ -257,7 +258,6 @@ export function App() {
     const setExpanded=(value:boolean)=>setActivityExpansion(current=>({...current,[key]:value}))
     const groupId='activity-sessions-'+encodeURIComponent(key)
     const group=sessionGroups.get(key)
-    const groupSessions=activity===a ? activitySessions : [...group?.open ?? [],...group?.ended ?? []]
     const env=environments.find(e=>e.id===a.target.environmentId)
     const running=group?.running ?? 0
     const runningLabel=running===1?t('oneSubagentRunning'):t('runningSubagentCount',running)
@@ -285,14 +285,12 @@ export function App() {
         </div>
       </div>
       {expanded && <div className="nav-sessions" id={groupId}>
-        {groupSessions.map(session=>{
-          const tasks=group?.tasks.get(session.key)
-          if (session.ended && !tasks) return null
+        {group?.open.map(session=>{
+          const tasks=group.tasks.get(session.key)
           return <div key={session.key}>
-            {session.ended ? <div className="nav-ended-session">{session.title} {t('endedSuffix')}</div> :
-              <SessionRow session={session} archived={a.archived} connected={!!env?.connected} end={()=>endSession(session)}>
+            <SessionRow session={session} archived={a.archived} connected={!!env?.connected} end={()=>endSession(session)}>
                 <SessionLink session={session} current={session.key===showSession} open={()=>navigate(session.target)}/>
-              </SessionRow>}
+            </SessionRow>
             {endReason && endIssue?.row === session.key && <div className="session-end-issue" role="alert">
               <p>{endReason}</p>
               <button type="button" className="ghost-button" onClick={()=>{
@@ -301,7 +299,9 @@ export function App() {
                 setEndIssue(undefined)
               }}>{t('resolvePendingItem')}</button>
             </div>}
-            {tasks && <SessionSubagents tasks={tasks} sessionTitle={session.title} selected={activity===a ? strip?.selected : undefined} open={openActivityTab}/>}
+            {tasks && <SessionSubagents tasks={tasks} sessionTitle={session.title} selected={activity===a ? strip?.selected : undefined}
+              expanded={subagentExpansion[session.key]??true} expand={value=>setSubagentExpansion(current=>({...current,[session.key]:value}))}
+              open={openActivityTab}/>}
           </div>
         })}
         {env?.connected && <Terminals target={a.target} currentId={activity===a&&tab?.kind==='terminal' ? tab.terminalId : undefined}
