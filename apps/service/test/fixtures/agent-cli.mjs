@@ -7,6 +7,13 @@ import assert from 'node:assert/strict'
 import {answer,communication,draftsContext} from './agent-script.mjs'
 const [name,agentVersion='1.19.6',behavior,trace,allowed]=process.argv.slice(2),pending=new Map(),requests=new Map()
 let thread=randomUUID(), turnId, dynamicTools, config, instructions
+let pickerModel='reasoning', pickerEffort='low'
+const pickerOptions=()=>[
+  {id:'model',category:'model',type:'select',currentValue:pickerModel,
+    options:[{value:'reasoning',name:'Reasoning'},{value:'plain',name:'Plain'}]},
+  ...pickerModel==='reasoning'?[{id:'reason',category:'thought_level',type:'select',currentValue:pickerEffort,
+    options:[{value:'low',name:'Low'},{value:'high',name:'High'}]}]:[],
+]
 let server,seq=100,activePrompt
 const installed=behavior==='installed'
 const tracePath=process.env.MIRAI_TEST_AGENT_TRACE
@@ -111,7 +118,7 @@ async function handle({method,params,id,result,error}){
     server=params.mcpServers[0];thread=params.sessionId??thread;openNative(params.sessionId)
     if(installed&&method==='session/load')for(const text of previous)
       notify('session/update',{sessionId:thread,update:{sessionUpdate:'user_message_chunk',content:{type:'text',text}}})
-    const options=behavior==='config'?{configOptions:[{id:'model',category:'model',type:'select',currentValue:'default',
+    const options=behavior==='acp-effort'?{configOptions:pickerOptions()}:behavior==='config'?{configOptions:[{id:'model',category:'model',type:'select',currentValue:'default',
       options:[{value:'fixture/model',name:'Fixture Model',description:'Modelo de teste'}]}]}:{}
     if((behavior==='config'||behavior==='resume')&&method==='session/load')
       notify('session/update',{sessionId:thread,update:{sessionUpdate:'user_message_chunk',content:{type:'text',
@@ -121,6 +128,12 @@ async function handle({method,params,id,result,error}){
   if(method==='session/set_model'&&behavior==='config')send({id,error:{code:-32601,message:'Use session/set_config_option'}})
   if(method==='session/set_config_option'){
     assert.equal(params.sessionId,thread)
+    if(behavior==='acp-effort'){
+      if(params.configId==='model')pickerModel=params.value
+      else {assert.equal(params.configId,'reason');assert.equal(pickerModel,'reasoning');pickerEffort=params.value}
+      reply(id,{configOptions:pickerOptions()})
+      return
+    }
     assert.equal(params.configId,'model')
     assert.equal(params.value,'fixture/model')
     reply(id,{})

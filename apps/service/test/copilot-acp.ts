@@ -12,6 +12,37 @@ const permissions={mode:'full-access' as const,mediated:false,policy:()=>({'read
 const oldId='3c3fa21d-9687-4eb5-81f8-739b79b158fc'
 const tools=[{name:'mirai_file',description:'Arquivos da atividade',inputSchema:{type:'object'}}]
 
+async function effortSession(t: import('node:test').TestContext) {
+  const cwd=await mkdtemp(join(tmpdir(),'mirai-acp-effort-'))
+  const fixture=copilotFixture(cwd,'acp-effort')
+  const app=new Copilot(cwd,()=>{},permissions,fixture.launch)
+  t.after(async()=>{app.close();await rm(cwd,{recursive:true,force:true})})
+  return {app,fixture}
+}
+
+test('PKT05 ACP associa o seletor anunciado somente ao modelo atual', async t=>{
+  const {app}=await effortSession(t)
+  await app.open(oldId)
+  assert.deepEqual(await app.models(),[
+    {value:'reasoning',displayName:'Reasoning',description:'',efforts:['low','high'],defaultEffort:'low'},
+    {value:'plain',displayName:'Plain',description:''},
+  ])
+})
+test('PKT05 ACP aplica a opção nativa após carregar a conversa', async t=>{
+  const {app,fixture}=await effortSession(t)
+  await app.open(oldId,[],undefined,{model:'reasoning',effort:'high'})
+  assert.deepEqual(fixture.frames().find(frame=>frame.method==='session/set_config_option')?.params,
+    {sessionId:oldId,configId:'reason',value:'high'})
+})
+test('PKT05 ACP deixa de oferecer effort quando o novo modelo não anuncia níveis', async t=>{
+  const {app,fixture}=await effortSession(t)
+  await app.open(oldId)
+  await app.setModel('plain')
+  assert.equal((await app.models()).some(model=>model.efforts?.length),false)
+  await assert.rejects(app.setEffort('high'))
+  assert.equal(fixture.frames().some(frame=>frame.params.configId==='reason'),false)
+})
+
 test('PACK Copilot reabre o ID do SDK por ACP, conserva ferramentas e permite cancelar',async t=>{
   const cwd=await mkdtemp(join(tmpdir(),'mirai-copilot-acp-'))
   t.after(()=>rm(cwd,{recursive:true,force:true}))
