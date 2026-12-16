@@ -2,7 +2,7 @@ import { appError, command, type Data, type Target } from '@mirai/contracts'
 import { join } from 'node:path'
 import { activityFiles } from '../files/files'
 import { archived } from '../lifecycle/archive'
-import { type Chats, type ChatSession, textField } from './delegate'
+import { type Chats, type ChatSession, textField } from './chats'
 
 export interface SessionWorktree {id:string;name:string;path:string;projectId:string}
 

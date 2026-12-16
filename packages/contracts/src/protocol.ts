@@ -7,7 +7,7 @@ export * from './sessionMessage.ts'
 
 export const PROTOCOL_VERSION = 1 as const
 // Bump when the desktop requires new service commands or incompatible command semantics.
-export const SERVICE_API_REVISION = 23
+export const SERVICE_API_REVISION = 24
 
 export const accessModes = ['read-only','workspace-write','full-access'] as const
 export type AccessMode = typeof accessModes[number]
@@ -18,7 +18,7 @@ export function sessionAccessMode(value: unknown, fallback: AccessMode): AccessM
 }
 
 export type Data = Record<string, unknown>
-const targetKeys = ['environmentId', 'workspaceId', 'sessionId', 'conversationId', 'turnId', 'delegationId', 'projectId', 'worktreeId'] as const
+const targetKeys = ['environmentId', 'workspaceId', 'sessionId', 'conversationId', 'turnId', 'projectId', 'worktreeId'] as const
 export type Target = { environmentId: string } & Partial<Record<(typeof targetKeys)[number], string>>
 
 export interface Command {

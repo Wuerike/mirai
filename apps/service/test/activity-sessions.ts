@@ -18,6 +18,7 @@ import { syncBuiltinESMExports } from 'node:module'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import test, { type TestContext } from 'node:test'
 import { ApplicationError, appError, command, layoutFor, moveTab, removeTab, resourceMention, splitTab, tabKey, validTabLayout, type AccessMode, type Data, type Event as MiraiEvent, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { projectSessions, sessionKey } from '../../ui/src/navigation'
@@ -750,6 +751,26 @@ test('encerrar e retomar',async t=>{
     assert.equal(prompts.length,1);assert.ok(prompts[0].some(row=>row.conversa===a.conversationId && row.texto==='persistir'))
     assert.equal(restarted.sql.prepare('SELECT COUNT(*) AS n FROM chat_sessions WHERE ended_at IS NULL').get()?.n,0)
   } finally {chatsFor(restarted).close();restarted.close()}
+})
+
+test('SESS-10 Contrato e base usam sessões comuns sem campos e tabelas de atribuição',async t=>{
+  const {first,call,dir,store}=await fixture(t)
+  const opened=store.events(0).find(e=>e.kind==='session.opened')!
+  assert.equal(opened.target.sessionId,first.sessionId)
+  for(const key of ['role','delegationId','parent'])assert.ok(!(key in opened.payload)&&!(key in opened.target))
+  const columns=store.sql.prepare('PRAGMA table_info(chat_sessions)').all().map(row=>row.name)
+  assert.deepEqual(columns.filter(column=>['role','parent','delegation','access_source','access_sequence'].includes(String(column))),[])
+  for(const table of ['assignments','pending_questions','write_reservations','edit_conflicts','edit_authorizations','chat_deliveries'])
+    assert.equal(store.sql.prepare('SELECT 1 FROM sqlite_master WHERE name=?').get(table),undefined)
+  assert.throws(()=>command('session.end',{...first,delegationId:'retirado'} as Target),{issue:{code:'invalidCommandOrIncompatibleVersion',args:[]}})
+  assert.equal((await call('system.info',env)).apiRevision,24)
+  const old=join(dir,'base-anterior.sqlite')
+  const previous=new DatabaseSync(old)
+  previous.exec("CREATE TABLE example (text TEXT); INSERT INTO example VALUES ('preservar'); PRAGMA user_version=1")
+  previous.close()
+  const original=readFileSync(old)
+  assert.throws(()=>new Store(old,env.environmentId),{issue:{code:'incompatibleDatabaseVersion',args:[]}})
+  assert.deepEqual(readFileSync(old),original)
 })
 
 test('migracao e protecoes',async t=>{

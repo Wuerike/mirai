@@ -1,7 +1,7 @@
 import { blockedError, appError } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import { type Command, type Target } from '@mirai/contracts'
-import type { Chats, ChatSession } from './delegate'
+import type { Chats, ChatSession } from './chats'
 import type { Store } from '../storage/database'
 import { initNativeConversations } from './nativeConversations'
 import { conversationBlockers } from './lifecycle'

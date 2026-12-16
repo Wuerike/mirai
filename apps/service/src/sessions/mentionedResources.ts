@@ -3,7 +3,7 @@ import { appError, command, mentionsResource, type Data, type MentionResource } 
 import { terminal, terminalClaude } from '../environment/terminal'
 import { archived } from '../lifecycle/archive'
 import { humanTurnPrompt } from './accessState'
-import type { Chats, ChatSession } from './delegate'
+import type { Chats, ChatSession } from './chats'
 import { activityDirectory, checkDirectoryScope, describeDestination } from './directory'
 import { queued } from './queue'
 import { accessUnchanged, type ProviderAccess } from '../providers/provider'

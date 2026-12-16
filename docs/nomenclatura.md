@@ -477,7 +477,7 @@ Valores guardados, que misturam idiomas e grafias:
 
 **Chaves do `Target`** (`packages/contracts/src/protocol.ts:14`):
 `environmentId`, `workspaceId` (atividade), `sessionId`, `conversationId`,
-`turnId`, `delegationId`, `projectId`, `worktreeId`.
+`turnId`, `projectId`, `worktreeId`.
 
 **Comandos por namespace** (`apps/service/src/commands.ts`):
 
@@ -534,7 +534,7 @@ Valores guardados, que misturam idiomas e grafias:
 |---|---|---|
 | `apps/service/src/workspaces/` | workspaces | criação de atividade, nome da pasta e abas |
 | `apps/service/src/worktrees/` | worktrees | preparação, checkout, diff e `mirai.json` |
-| `apps/service/src/sessions/delegate.ts` | delegação | a classe `Chats`, todo o motor de sessões |
+| `apps/service/src/sessions/chats.ts` | delegação | a classe `Chats`, todo o motor de sessões |
 | `apps/service/src/sessions/lifecycle.ts` | ciclo de vida | renomear, encerrar e retomar sessão (outro `lifecycle/` existe ao lado) |
 | `apps/service/src/sessions/restore.ts` | restauração | navegação, conversas anteriores, `/clear` |
 | `apps/service/src/lifecycle/` | ciclo de vida | arquivamento, memória, exclusão, limpeza de worktrees |
@@ -754,7 +754,7 @@ catálogo e na atividade. "Cadastrar" e "Acrescentar" saem.
 | Hoje | Proposta |
 |---|---|
 | `apps/service/src/workspaces/` | `apps/service/src/activities/` |
-| `apps/service/src/sessions/delegate.ts` | `apps/service/src/sessions/chats.ts` (ou `sessions.ts`) |
+| `apps/service/src/sessions/chats.ts` | `apps/service/src/sessions/chats.ts` (ou `sessions.ts`) |
 | `apps/service/src/sessions/lifecycle.ts` | `apps/service/src/sessions/end.ts` |
 | `apps/service/src/sessions/restore.ts` | `apps/service/src/sessions/history.ts` e `navigation.ts` |
 | `apps/service/src/environment/` | `apps/service/src/native/` |
@@ -806,7 +806,7 @@ deduzidos da leitura do código, sem teste.
 
 - **`textField`** monta "<rótulo> inválido" também para substantivos
   femininos: "Referência inválido", "Atividade inválido"
-  (`apps/service/src/sessions/delegate.ts:27`).
+  (`apps/service/src/sessions/chats.ts:27`).
 - **O mapa de estados da interface** não tem `Preparando` nem `Recolhida`;
   `Preparando` só aparece certo por acaso
   (`apps/ui/src/explorer/RightSidebar.tsx:267`).

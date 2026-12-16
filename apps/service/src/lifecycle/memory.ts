@@ -6,7 +6,7 @@ import type { Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { Claude } from '../providers/claude'
 import { finishArchive, markArchived } from './archive'
-import type { Chats } from '../sessions/delegate'
+import type { Chats } from '../sessions/chats'
 
 export function initMemory(store:Store) {
   store.sql.exec(`CREATE TABLE IF NOT EXISTS activity_memory (workspace TEXT PRIMARY KEY, state TEXT NOT NULL,

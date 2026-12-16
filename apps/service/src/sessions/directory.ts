@@ -1,6 +1,6 @@
 import { appError, resolveLocale, sessionKey, type Data, type Target } from '@mirai/contracts'
 import { archived } from '../lifecycle/archive'
-import type { Chats, ChatSession } from './delegate'
+import type { Chats, ChatSession } from './chats'
 import { resolveDestination } from './resolveDestination'
 import { activitySessionTitles } from './titles'
 

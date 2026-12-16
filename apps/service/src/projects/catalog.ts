@@ -6,7 +6,7 @@ import { nativeTools } from '../environment/native'
 import { runTool } from '../environment/process'
 import type { Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
-import { textField } from '../sessions/delegate'
+import { textField } from '../sessions/chats'
 
 const initialized=new WeakSet<Store>()
 export function initCatalog(store: Store) {

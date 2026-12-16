@@ -3,7 +3,7 @@ import type {ChatProvider} from '../providers/provider'
 import {isRecord,isProviderName,type Command,type Data,type ProviderName} from '@mirai/contracts'
 import {archived} from '../lifecycle/archive'
 import {conversationBlockers} from './lifecycle'
-import type {Chats,ChatSession} from './delegate'
+import type {Chats,ChatSession} from './chats'
 import type {Store} from '../storage/database'
 
 export interface ContextMessage {sequence:number;role:string;text:string}

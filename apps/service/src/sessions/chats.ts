@@ -185,7 +185,7 @@ export class Chats {
   session(target: Target, includeEnded=false): ChatSession {
     const row = this.store.sql.prepare('SELECT * FROM chat_sessions WHERE id=?').get(target.sessionId ?? '') as unknown as ChatSession | undefined
     if (!row || target.environmentId !== this.store.environmentId || row.workspace !== target.workspaceId ||
-      row.conversation !== target.conversationId || target.delegationId !== undefined) throw appError('invalidConversationTarget')
+      row.conversation !== target.conversationId) throw appError('invalidConversationTarget')
     if (!includeEnded && row.ended_at!==null) throw appError('sessionEnded')
     return row
   }

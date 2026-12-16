@@ -3,7 +3,7 @@ import {isAbsolute,relative as relativePath,resolve,sep} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import type {Command,Target} from '@mirai/contracts'
 import type {Store} from '../storage/database'
-import type {ChatSession} from '../sessions/delegate'
+import type {ChatSession} from '../sessions/chats'
 import {activityFiles} from './files'
 
 export function resolveLinkPath(cwd:string,href:string){

@@ -3,7 +3,7 @@ import type { Command } from '@mirai/contracts'
 import { archived } from '../lifecycle/archive'
 import type { Store } from '../storage/database'
 import { removeSessionTab } from '../workspaces/tabs'
-import { type Chats, type ChatSession, textField } from './delegate'
+import { type Chats, type ChatSession, textField } from './chats'
 
 /** Work that would lose its conversation on reset, or its agent on close. */
 export function conversationBlockers(store:Store, session:ChatSession) {

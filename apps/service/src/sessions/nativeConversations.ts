@@ -1,5 +1,5 @@
 import type { Store } from '../storage/database'
-import type { ChatSession } from './delegate'
+import type { ChatSession } from './chats'
 
 /** Runs inside the restore transaction. Legacy references belong to Claude, including resets. */
 export function initNativeConversations(store:Store) {

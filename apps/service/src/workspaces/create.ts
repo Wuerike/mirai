@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync, lstatSync, unlinkSync } from 'n
 import { join } from 'node:path'
 import { sessionAccessMode, type Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
-import { type Chats, textField } from '../sessions/delegate'
+import { type Chats, textField } from '../sessions/chats'
 import { recordOwnership } from '../lifecycle/removeActivityDisk'
 import { initCatalog } from '../projects/catalog'
 import { activityFolder, prepareWorkspaceRoot, verifyDirectoryWrite } from './folder'

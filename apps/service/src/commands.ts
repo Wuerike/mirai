@@ -3,7 +3,7 @@ import { SERVICE_API_REVISION, isProviderName, type Command, type Data } from '@
 import type { Store } from './storage/database'
 
 import type { ProviderRegistry } from './providers/provider'
-import { Chats } from './sessions/delegate'
+import { Chats } from './sessions/chats'
 import {resolveFileLink} from './files/links'
 import { activityFiles, areaOf, readyCheckout, resolveInside } from './files/files'
 import { checkoutDiff } from './worktrees/diff'

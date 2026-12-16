@@ -2,7 +2,7 @@ import { appError } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import type { Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
-import type { Chats } from '../sessions/delegate'
+import type { Chats } from '../sessions/chats'
 import { endWorkspaceTerminals } from '../environment/terminal'
 import { adoptLegacyFolder } from './removeActivityDisk'
 import { archivePreview } from './archivePreview'

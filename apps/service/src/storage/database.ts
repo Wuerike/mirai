@@ -5,6 +5,8 @@ import { dirname } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { type Command, type Data, type Event, parseEvent } from '@mirai/contracts'
 
+const schemaVersion=2
+
 export class Store {
   readonly sql: DatabaseSync
   readonly environmentId: string
@@ -16,8 +18,11 @@ export class Store {
     this.dir = dirname(file)
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
     this.sql = new DatabaseSync(file)
-    this.sql.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON')
     try {
+      this.sql.exec('PRAGMA busy_timeout=5000')
+      const existing=this.sql.prepare('PRAGMA user_version').get()?.user_version
+      if(existing!==0 && existing!==schemaVersion)throw appError('incompatibleDatabaseVersion')
+      this.sql.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON')
       this.transaction(() => {
         const version = this.sql.prepare('PRAGMA user_version').get()?.user_version
         if (version === 0) {
@@ -29,10 +34,10 @@ export class Store {
               operation_id TEXT NOT NULL, target TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL
             );
             CREATE INDEX session_events ON events(json_extract(target, '$.sessionId'), sequence);
-            PRAGMA user_version=1;
+            PRAGMA user_version=${schemaVersion};
           `)
           this.sql.prepare('INSERT INTO environment(id) VALUES (?)').run(environmentId)
-        } else if (version !== 1) throw appError('incompatibleDatabaseVersion')
+        } else if (version !== schemaVersion) throw appError('incompatibleDatabaseVersion')
         if (this.sql.prepare('SELECT id FROM environment').get()?.id !== environmentId) throw appError('databaseBelongsToAnotherEnvironment')
         this.sql.exec(`CREATE INDEX IF NOT EXISTS terminal_events ON events(kind,json_extract(target,'$.workspaceId'),sequence)
           WHERE kind='terminal.created' OR kind='terminal.renamed'`)

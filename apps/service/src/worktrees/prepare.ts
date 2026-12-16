@@ -2,7 +2,7 @@ import { appError, errorFields, type Message } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import { isRecord, type Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
-import { textField } from '../sessions/delegate'
+import { textField } from '../sessions/chats'
 
 import { archived } from '../lifecycle/archive'
 import { cloneBranches } from '../projects/catalog'

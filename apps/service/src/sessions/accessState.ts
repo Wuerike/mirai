@@ -1,5 +1,5 @@
 import type { Store } from '../storage/database'
-import type { ChatSession } from './delegate'
+import type { ChatSession } from './chats'
 
 /** Only a prompt submitted to this conversation for the calling turn can carry a choice. */
 export function humanTurnPrompt(store: Store, session: ChatSession, turn: string | undefined, direct = false) {

@@ -1,7 +1,7 @@
 import { appError, command, isRecord, type Command, type Data, type Target } from '@mirai/contracts'
 import { providerMessageText, type ChatProvider, type Content } from '../providers/provider'
 import type { Store } from '../storage/database'
-import type { Chats } from './delegate'
+import type { Chats } from './chats'
 import { activityDirectory, checkDirectoryScope, describeDestination } from './directory'
 import { sessionMessageOperation } from './queue'
 import { resolveDestination } from './resolveDestination'
