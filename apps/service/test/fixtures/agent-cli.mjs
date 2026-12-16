@@ -96,6 +96,11 @@ async function handle({method,params,id,result,error}){
     agentInfo:{name:name==='copilot'?'Copilot':'OpenCode',version:agentVersion},
     agentCapabilities:{loadSession:behavior!=='no-resume',promptCapabilities:{image:true}}})
   if(method==='account/read')reply(id,{account:{type:'chatgpt'}})
+  if(method==='model/list'&&behavior==='effort')reply(id,{data:[
+    {id:'model-alpha',model:'alpha',displayName:'Alpha',supportedReasoningEfforts:[{reasoningEffort:'low'},{reasoningEffort:'high'}],defaultReasoningEffort:'low'},
+    {id:'model-beta',model:'beta',displayName:'Beta',supportedReasoningEfforts:[{reasoningEffort:'medium'}],defaultReasoningEffort:'medium'},
+    {id:'hidden-model',model:'hidden',displayName:'Hidden',hidden:true},
+  ]})
   if(method==='thread/start'||method==='thread/resume'){
     config=params.config;dynamicTools=params.dynamicTools;server=config?.mcp_servers?.mirai;instructions=params.developerInstructions
     thread=params.threadId??thread;openNative(params.threadId);reply(id,{thread:{id:thread}})

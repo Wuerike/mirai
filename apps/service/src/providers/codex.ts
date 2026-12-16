@@ -3,7 +3,7 @@ import { appError } from "@mirai/contracts"
 import {promisify} from 'node:util'
 import {execFile} from 'node:child_process'
 import {once} from 'node:events'
-import {isRecord,type AccessMode,type Data} from '@mirai/contracts'
+import {isEffortLevel,isRecord,type AccessMode,type ChatModel,type Data,type EffortLevel} from '@mirai/contracts'
 import {accessUnchanged,currentAccess,providerMessageText,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent} from './provider'
 import {LineRpc,type AgentLaunch} from './rpc'
 import {sessionMcp} from './mcp'
@@ -25,6 +25,7 @@ export class Codex implements ChatProvider {
   private at=0
   private sending=false
   private model?:string
+  private effort?:EffortLevel
   private tools=new Set<string>()
   private results=new Map<string,(result:Data)=>void>()
   private mcp?: Awaited<ReturnType<typeof sessionMcp>>
@@ -62,6 +63,7 @@ export class Codex implements ChatProvider {
     const response=await rpc.request(id?'thread/resume':'thread/start',{...common,...id?{threadId:id}:{dynamicTools:tools,environments:[],ephemeral:options.summary??false}})
     if(!isRecord(response.thread)||typeof response.thread.id!=='string'||(id && response.thread.id!==id))throw appError('invalidCodexConversationReference')
     this.model=options.model
+    this.effort=options.effort
     this.thread=response.thread.id
     return this.thread
   }
@@ -109,7 +111,8 @@ export class Codex implements ChatProvider {
     }
     this.sending=true
     try{
-      const res=await this.rpc.request('turn/start',{threadId:thread,input,model:this.model,environments:[]})
+      const res=await this.rpc.request('turn/start',{threadId:thread,input,model:this.model,
+        effort:this.effort==='default'?null:this.effort,environments:[]})
       if(!isRecord(res.turn)||typeof res.turn.id!=='string')throw appError('invalidCodexTurn')
       return res.turn.id
     }finally{this.sending=false}
@@ -126,9 +129,17 @@ export class Codex implements ChatProvider {
   }
   setAccess(mode:AccessMode,mediated:boolean){Object.assign(this.permissions,{mode,mediated})}
   async setModel(model?:string){this.model=model}
-  async models(){
+  async setEffort(effort?:EffortLevel){this.effort=effort}
+  async models():Promise<ChatModel[]>{
     const result=await this.rpc?.request('model/list',{})
-    return Array.isArray(result?.data)?result.data.filter(isRecord).map(m=>({value:String(m.model),displayName:String(m.displayName),description:String(m.description??'')})):[]
+    return Array.isArray(result?.data)?result.data.filter(isRecord).flatMap(model=>{
+      if(model.hidden===true||typeof model.model!=='string'||typeof model.displayName!=='string')return []
+      const efforts=Array.isArray(model.supportedReasoningEfforts)?model.supportedReasoningEfforts.filter(isRecord)
+        .map(option=>option.reasoningEffort).filter(isEffortLevel):[]
+      const defaultEffort=isEffortLevel(model.defaultReasoningEffort)&&efforts.includes(model.defaultReasoningEffort)?model.defaultReasoningEffort:undefined
+      return [{value:model.model,displayName:model.displayName,description:String(model.description??''),
+        ...(efforts.length?{efforts}:{}),...(defaultEffort?{defaultEffort}:{})}]
+    }):[]
   }
   async commands(){return []}
   async rewindFiles(){return {canRewind:false,error:'Codex não oferece restauração de arquivos nesta sessão'}}

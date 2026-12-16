@@ -15,9 +15,39 @@ import {chatsFor,dispatch} from '../src/commands'
 import {closeTerminals} from '../src/environment/terminal'
 import {probeAgentProgram,resolveAgentProgram,startAgentProgram} from '../src/providers/program'
 import {OpenCode} from '../src/providers/opencode'
+import {Codex} from '../src/providers/codex'
 import type {AgentLaunch} from '../src/providers/rpc'
 import type {ProviderEvent} from '../src/providers/provider'
 import {controlledAgents} from './fixtures/agents'
+
+function codexEffort(t: import('node:test').TestContext) {
+  const cwd = mkdtempSync(join(tmpdir(), 'mirai-codex-effort-'))
+  const trace = join(cwd, 'trace.jsonl')
+  const app = new Codex(cwd, () => {}, {mode:'read-only',mediated:true,policy:()=>({'read-only':[],'workspace-write':[]}),
+    ask:async()=>({decision:'deny'})}, path=>({cwd:path,child:spawn(process.execPath,
+      [resolve('apps/service/test/fixtures/agent-cli.mjs'),'codex','fixture','effort',trace],{cwd:path,stdio:'pipe'})}))
+  t.after(async()=>{app.close();await rm(cwd,{recursive:true,force:true})})
+  return {app, calls:()=>readFileSync(trace,'utf8').trim().split('\n').map(line=>JSON.parse(line))}
+}
+
+test('PKT03 Codex anuncia níveis e padrão diferentes por modelo', async t=>{
+  const {app}=codexEffort(t)
+  await app.open()
+  assert.deepEqual(await app.models(),[
+    {value:'alpha',displayName:'Alpha',description:'',efforts:['low','high'],defaultEffort:'low'},
+    {value:'beta',displayName:'Beta',description:'',efforts:['medium'],defaultEffort:'medium'},
+  ])
+})
+
+test('PKT03 Codex envia effort com o modelo no primeiro turno retomado', async t=>{
+  const {app,calls}=codexEffort(t)
+  const thread=await app.open('destino',[],undefined,{model:'alpha',effort:'high'})
+  await app.send(thread,{text:'Continue a conversa.'})
+  const turn=calls().find(({method})=>method==='turn/start')
+  assert.equal(turn.params.threadId,'destino')
+  assert.equal(turn.params.model,'alpha')
+  assert.equal(turn.params.effort,'high')
+})
 
 async function exercise(mode:'author'|'csv'|'diff'){
   const dir=mkdtempSync(join(tmpdir(),'mirai-agents-')),prev=process.env.MIRAI_WORKSPACE_ROOT
