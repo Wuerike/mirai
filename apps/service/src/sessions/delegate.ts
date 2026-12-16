@@ -30,6 +30,7 @@ import { allowHistory, archiveConversation, initRestore, previousMessages } from
 
 import { initMemory } from '../lifecycle/memory'
 import { archived, initArchive } from '../lifecycle/archive'
+import { sessionCatalog } from './catalog'
 
 export interface ChatSession {
   display_locale?: Locale
@@ -781,12 +782,7 @@ export class Chats {
     })
   }
 
-  /** The models the session's Claude Code offers, and the chosen one. */
-  async models(request: Command) {
-    const session = this.session(request.target)
-    const app = await this.connect(session)
-    return { models: (await app.models()).map(({ value, displayName, description }) => ({ value, displayName, description })), current: session.model ?? 'default' }
-  }
+  models(request:Command){return sessionCatalog(this,request)}
 
   /** The `/` commands the session's Claude Code offers, plus Mirai's "/clear" and "/new" (both archive the conversation). */
   async commands(request: Command) {

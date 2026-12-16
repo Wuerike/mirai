@@ -1343,6 +1343,41 @@ test('Copilot identifica login, retoma a sessão e recusa ferramentas antes da e
   assert.equal(latest('turn.completed')?.status,'interrupted')
 })
 
+test('PKT06 consultar outro catálogo preserva a conexão e a sessão ativa',async t=>{
+  const providers=fixtureProviders()
+  const mock=t.mock.method(Claude.prototype,'models',async()=>[
+    {value:'model-a',displayName:'Modelo A',description:'isolado',efforts:['low' as const]},
+  ])
+  providers.codex=providers.claude
+  const {store,chats,first,call}=await fixture(t,{providers})
+  const current=chats.session(first),app=await chats.connect(current)
+  const previous=store.sql.prepare('SELECT provider,thread_id,model FROM chat_sessions WHERE id=?').get(first.sessionId!)
+  assert.deepEqual(await call('chat.models',first,{provider:'codex'}),{provider:'codex',models:[
+    {value:'model-a',displayName:'Modelo A',description:'isolado',efforts:['low']},
+  ]})
+  assert.notEqual(mock.mock.calls[0].this,app)
+  assert.equal(await chats.connect(chats.session(first)),app)
+  assert.deepEqual(store.sql.prepare('SELECT provider,thread_id,model FROM chat_sessions WHERE id=?').get(first.sessionId!),previous)
+})
+
+test('PKT06 catálogo ligado ao modelo só altera a instância de consulta',async t=>{
+  const change=t.mock.method(Claude.prototype,'setModel',async()=>{})
+  t.mock.method(Claude.prototype,'models',async()=>[{value:'m',displayName:'Modelo',description:''}])
+  const {chats,first,call}=await fixture(t)
+  const active=await chats.connect(chats.session(first))
+  await call('chat.models',first,{provider:'claude',model:'m'})
+  assert.equal(change.mock.calls[0].arguments[0],'m')
+  assert.notEqual(change.mock.calls[0].this,active)
+  assert.equal(chats.session(first).model,null)
+})
+
+test('PKT06 indisponibilidade de catálogo é isolada do catálogo ativo',async t=>{
+  t.mock.method(Claude.prototype,'models',async()=>[{value:'m',displayName:'Modelo',description:''}])
+  const {first,call}=await fixture(t,{providers:{claude:fixtureProviders().claude!}})
+  await assert.rejects(call('chat.models',first,{provider:'copilot'}),/copilot/i)
+  assert.deepEqual(await call('chat.models',first),{current:'default',models:[{value:'m',displayName:'Modelo',description:''}]})
+})
+
 test('prévia delimita as novidades por conversa e consulta só a origem, com composição manual e bloqueios',async t=>{
   const {store,chats,first,call,create}=await fixture(t)
   const other=await create()
