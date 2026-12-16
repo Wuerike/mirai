@@ -57,6 +57,8 @@ const maxOutput = 1 << 20
 /** The names the person sees in the mode picker (apps/ui sessions/AccessModePicker.tsx). */
 const modeLabels: Record<AccessMode, string> = { 'read-only': 'Somente leitura', 'workspace-write': 'Editar na atividade', 'full-access': 'Acesso total' }
 
+interface Staging { receive:(event:ProviderEvent)=>void; promoted:boolean; connection?:Promise<ChatProvider> }
+
 export class Chats {
   readonly deliveries: Deliveries
   readonly requests: Requests
@@ -66,6 +68,7 @@ export class Chats {
   private closed = false
   private preparing=new Set<string>()
   private connections = new Map<string, Promise<ChatProvider>>()
+  private staging = new Set<Promise<ChatProvider>>()
   private accessRevisions = new Map<string, number>()
   /** What a mirai_file write replaced, by call, until its settled item is recorded with it (up to 1 MB). */
   readonly replaced = new Map<string, string>()
@@ -327,8 +330,30 @@ export class Chats {
     return factory
   }
 
+  async stageDestination(session:ChatSession, receive:Staging['receive']){
+    const stage:Staging={receive,promoted:false}
+    const app=await this.connect(session,{strictResume:true},false,stage)
+    const connection=stage.connection!
+    return {
+      app,
+      promote:()=>{
+        const source=this.connections.get(session.id)
+        stage.promoted=true
+        this.staging.delete(connection)
+        this.connections.set(session.id,connection)
+        void source?.then(agent=>agent.close(),()=>{})
+        if(session.provider==='codex'&&session.thread_id)
+          this.store.sql.prepare('INSERT OR IGNORE INTO native_session_tool_catalogs(conversation,provider,thread,version) VALUES(?,?,?,4)')
+            .run(session.conversation,session.provider,session.thread_id)
+      },
+      discard:()=>{
+        if(this.staging.delete(connection))app.close()
+      },
+    }
+  }
+
   /** The session's agent process, opened on first use. Options can reopen it at an earlier point. */
-  async connect(session: ChatSession, options: OpenOptions = {}, persist=true): Promise<ChatProvider> {
+  async connect(session: ChatSession, options: OpenOptions = {}, persist=true, stage?:Staging): Promise<ChatProvider> {
     this.session(this.target(session))
     if (archived(this.store,session.workspace)) return Promise.reject(appError('activityArchived'))
     const restricted=requiresMediatedTools(this,session)
@@ -336,13 +361,19 @@ export class Chats {
     const factory=await this.requireInstalled(session)
     this.session(this.target(session))
     const current = this.connections.get(session.id)
-    if (current) return current
+    if (current&&!stage) return current
     const fileInstructions = draftsInstructions(this, session)
     const target = this.target(session)
-    const active=()=>persist || this.store.sql.prepare('SELECT provider FROM chat_sessions WHERE id=?').get(session.id)?.provider===session.provider
+    const active=()=>stage?stage.promoted:persist || this.store.sql.prepare('SELECT provider FROM chat_sessions WHERE id=?').get(session.id)?.provider===session.provider
     let opened = false
     const receive = (event:ProviderEvent) => {
       if (this.closed) return
+      if(stage&&!stage.promoted){
+        if(!this.staging.has(connection))return
+        if(event.kind==='tool')app.toolResult(event.requestId,'A passagem aguarda confirmação',false)
+        else stage.receive(event)
+        return
+      }
       if (this.connections.get(session.id) !== connection) return
       if(!active()){
         if(event.kind==='tool')app.toolResult(event.requestId,'A passagem aguarda confirmação',false)
@@ -382,7 +413,10 @@ export class Chats {
           .get(session.conversation,provider),
       }:{}, ...options })
       .then(thread => {
-        if (this.closed || this.connections.get(session.id)!==connection) {app.close(); throw appError('connectionClosed')}
+        if (this.closed || (stage?!this.staging.has(connection):this.connections.get(session.id)!==connection)){
+          app.close()
+          throw appError('connectionClosed')
+        }
         opened = true
         session.thread_id = thread
         if(persist)this.store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run(thread, session.id)
@@ -391,12 +425,14 @@ export class Chats {
             .run(session.conversation, provider, thread, catalogVersion)
         return app
       }).catch(error => {
+        this.staging.delete(connection)
         if (this.connections.get(session.id) === connection) this.connections.delete(session.id)
         app.close()
         if (persist && !this.closed) this.store.append(command('provider.reconnect',target),'provider.intervention',eventErrorFields(error))
         throw error
       })
-    this.connections.set(session.id, connection)
+    if(stage){stage.connection=connection;this.staging.add(connection)}
+    else this.connections.set(session.id, connection)
     return connection
   }
 
@@ -957,5 +993,5 @@ export class Chats {
     }
   }
 
-  close() { this.closed = true; for (const connection of this.connections.values()) void connection.then(app => app.close(), () => {}) }
+  close() { this.closed = true; for (const connection of [...this.connections.values(),...this.staging]) void connection.then(app => app.close(), () => {}) }
 }

@@ -1533,6 +1533,43 @@ test('PICKER-C66 Bloqueia ações proibidas pelo estado da sessão',async t=>{
   await assert.rejects(call('handoff.prepare',first,{provider:'codex',model:'depth'}),/encerrada/)
 })
 
+test('PKT11 prepara destino novo com modelo e effort sem trocar a origem',async t=>{
+  const providers=fixtureProviders()
+  providers.codex=providers.claude
+  const {chats,first,open}=await fixture(t,{providers})
+  const current=chats.session(first), app=await chats.connect(current)
+  const destination={...chats.session(first),provider:'codex' as const,thread_id:null,model:'depth',effort:'high' as const}
+  const staged=await chats.stageDestination(destination,()=>{})
+  assert.equal(open.mock.calls.at(-1)?.arguments[3]?.model,'depth')
+  assert.equal(open.mock.calls.at(-1)?.arguments[3]?.effort,'high')
+  assert.equal(await chats.connect(chats.session(first)),app)
+  assert.equal(chats.session(first).provider,'claude')
+  staged.discard()
+})
+
+test('PKT11 prepara a retomada com o identificador nativo do destino',async t=>{
+  const {chats,first,open}=await fixture(t)
+  const destination={...chats.session(first),thread_id:'destino-existente',model:'depth',effort:'low' as const}
+  const staged=await chats.stageDestination(destination,()=>{})
+  assert.equal(open.mock.calls.at(-1)?.arguments[0],'destino-existente')
+  assert.equal(open.mock.calls.at(-1)?.arguments[3]?.strictResume,true)
+  assert.equal(destination.thread_id,'destino-existente')
+  assert.equal(chats.session(first).thread_id,null)
+  staged.discard()
+})
+
+test('PKT11 promoção usa a instância preparada após salvar a configuração',async t=>{
+  const {chats,first,store}=await fixture(t)
+  const source=await chats.connect(chats.session(first))
+  const destination={...chats.session(first),thread_id:null,model:'depth',effort:'low' as const}
+  const staged=await chats.stageDestination(destination,()=>{})
+  assert.notEqual(staged.app,source)
+  store.sql.prepare('UPDATE chat_sessions SET model=?,effort=?,thread_id=? WHERE id=?').run('depth','low',destination.thread_id,first.sessionId!)
+  staged.promote()
+  assert.equal(await chats.connect(chats.session(first)),staged.app)
+  assert.equal(chats.session(first).thread_id,destination.thread_id)
+})
+
 test('prévia delimita as novidades por conversa e consulta só a origem, com composição manual e bloqueios',async t=>{
   const {store,chats,first,call,create}=await fixture(t)
   const other=await create()
