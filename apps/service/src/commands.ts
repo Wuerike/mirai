@@ -11,6 +11,7 @@ import { runningBuild } from './build'
 import { manageFiles, revealDirectory } from './files/manage'
 import { watchFiles } from './files/watch'
 import { checkoutGit } from './git/actions'
+import { prepareHandoff } from './sessions/handoff'
 import { pullRequest } from './git/github'
 import { terminal } from './environment/terminal'
 import { launchEditor } from './environment/editor'
@@ -190,6 +191,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'navigation.read': return readNavigation(chatsFor(store).store)
     case 'handoff.confirm': case 'handoff.cancel': case 'handoff.check': return chatsFor(store).handoff(request)
     case 'handoff.preview': return chatsFor(store).preview(request)
+    case 'handoff.prepare': return prepareHandoff(chatsFor(store),request)
     case 'session.selectProvider': return chatsFor(store).selectProvider(request)
     case 'session.create': return chatsFor(store).createIndependent(request)
     case 'session.decideTitle':

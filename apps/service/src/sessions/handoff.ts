@@ -8,6 +8,7 @@ import type {Chats,ChatSession} from './delegate'
 import type {Store} from '../storage/database'
 
 import {contextMessages} from './handoffContext'
+import {configuration} from './catalog'
 export type {ContextMessage} from './handoffContext'
 export function initHandoffs(store:Store){
   store.sql.exec(`CREATE TABLE IF NOT EXISTS agent_handoffs(
@@ -15,6 +16,9 @@ export function initHandoffs(store:Store){
     start_seq INTEGER NOT NULL,end_seq INTEGER NOT NULL,requested_thread TEXT,access_mode TEXT NOT NULL,
     state TEXT NOT NULL,reviewed TEXT,thread TEXT,receipt TEXT)`)
   if(!store.sql.prepare('PRAGMA table_info(agent_handoffs)').all().some(c=>c.name==='baseline'))store.sql.exec('ALTER TABLE agent_handoffs ADD COLUMN baseline INTEGER')
+  for(const column of ['selected_model','selected_effort','mode','turn_id'])
+    if(!store.sql.prepare('SELECT 1 FROM pragma_table_info(\'agent_handoffs\') WHERE name=?').get(column))
+      store.sql.exec(`ALTER TABLE agent_handoffs ADD COLUMN ${column} TEXT`)
   store.sql.exec('CREATE TRIGGER IF NOT EXISTS remove_session_handoffs AFTER DELETE ON chat_sessions BEGIN DELETE FROM agent_handoffs WHERE session_id=OLD.id; END;')
   const interrupted=store.sql.prepare("SELECT id,session_id,conversation,destination FROM agent_handoffs WHERE state='sending'").all()
   for(const row of interrupted){
@@ -34,8 +38,31 @@ export function handoffAvailable(chats:Chats,session:ChatSession){
 }
 export function contextPosition(store:Store,session:ChatSession){
   const row=store.sql.prepare(`SELECT MAX(sequence) AS seq FROM events WHERE json_extract(target,'$.conversationId')=? AND
-    kind IN ('chat.message','chat.item','turn.completed','chat.rewound','session.provider','chat.request','session.accessMode')`).get(session.conversation)
+    kind IN ('chat.message','chat.item','turn.completed','chat.rewound','session.provider','chat.model','chat.request','session.accessMode','session.scope')`).get(session.conversation)
   return Number(row?.seq??0)
+}
+
+export function prepareHandoff(chats:Chats,request:Command){
+  const {store}=chats
+  return store.once(request,()=>{
+    const session=chats.session(request.target)
+    const source=session.provider??'claude'
+    const choice=configuration(request.payload)
+    if(choice.provider===source)throw appError('chooseAnotherAgent')
+    handoffAvailable(chats,session)
+    const native=store.sql.prepare('SELECT thread_id,last_sequence FROM native_conversations WHERE conversation=? AND provider=?')
+      .get(session.conversation,choice.provider)
+    const replace=request.payload.replace
+    if(replace && !store.sql.prepare("SELECT 1 FROM agent_handoffs WHERE id=? AND conversation=? AND destination=? AND state='resume_failed'")
+      .get(String(replace),session.conversation,choice.provider))throw appError('resumeMustFailBeforeReplacingTheConversation')
+    const thread=replace?null:native?.thread_id??null
+    const cut=contextPosition(store,session)
+    store.sql.prepare(`INSERT INTO agent_handoffs(id,session_id,conversation,source,destination,start_seq,end_seq,
+      requested_thread,access_mode,state,selected_model,selected_effort) VALUES(?,?,?,?,?,?,?,?,?,'ready',?,?)`)
+      .run(request.operationId,session.id,session.conversation,source,choice.provider,replace?0:Number(native?.last_sequence??0),
+        cut,thread,session.accessMode,choice.model,choice.effort??null)
+    return {id:request.operationId,source,configuration:choice,cut,resume:!!thread,...thread?{threadId:String(thread)}:{}}
+  })
 }
 export async function previewHandoff(chats:Chats,request:Command){
   const session=chats.session(request.target),source=session.provider??'claude',destination=request.payload.provider

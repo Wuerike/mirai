@@ -1499,6 +1499,40 @@ test('PKT09 inclui os anexos persistidos da conversa e respeita o corte confirma
   assert.equal(JSON.parse(context.text).length,1)
 })
 
+test('PKT10 preparação registra configuração e destino de retomada sem enviar',async t=>{
+  const {store,chats,first,call,sent}=await fixture(t)
+  const message=store.append(command('chat.send',first),'chat.message',{role:'user',text:'Começar'})
+  store.sql.prepare('INSERT INTO native_conversations VALUES(?,?,?,?,?)').run(first.sessionId!,first.conversationId!,'codex','destino',message.sequence)
+  const summarize=t.mock.method(chats,'summarize',async()=>assert.fail('O preparo não resume'))
+  const prepared=await call('handoff.prepare',first,{provider:'codex',model:'depth',effort:'high'})
+  assert.deepEqual([prepared.resume,prepared.threadId,prepared.configuration,prepared.cut],
+    [true,'destino',{provider:'codex',model:'depth',effort:'high'},message.sequence])
+  assert.equal(sent.length,0)
+  assert.equal(summarize.mock.calls.length,0)
+  assert.equal(chats.session(first).provider,'claude')
+})
+
+test('PKT10 novo destino usa uma revisão idempotente da mesma operação',async t=>{
+  const {first,call}=await fixture(t)
+  const choice={provider:'codex',model:'depth'}
+  const initial=await call('handoff.prepare',first,choice,'prepare-picker-test')
+  assert.equal(initial.resume,false)
+  assert.deepEqual(await call('handoff.prepare',first,choice,'prepare-picker-test'),initial)
+})
+
+test('PICKER-C62 Bloqueios da sessão impedem o handoff e mostram razão',async t=>{
+  const {store,first,call}=await fixture(t)
+  store.append(command('test.event',{...first,turnId:'active'}),'turn.started',{at:0})
+  await assert.rejects(call('handoff.prepare',first,{provider:'codex',model:'depth'}),/turno em andamento/)
+  assert.equal(store.sql.prepare('SELECT COUNT(*) AS count FROM agent_handoffs').get()?.count,0)
+})
+
+test('PICKER-C66 Bloqueia ações proibidas pelo estado da sessão',async t=>{
+  const {first,call}=await fixture(t)
+  await call('session.end',first)
+  await assert.rejects(call('handoff.prepare',first,{provider:'codex',model:'depth'}),/encerrada/)
+})
+
 test('prévia delimita as novidades por conversa e consulta só a origem, com composição manual e bloqueios',async t=>{
   const {store,chats,first,call,create}=await fixture(t)
   const other=await create()
