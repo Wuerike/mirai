@@ -46,7 +46,7 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
       session.running = false
       session.context = undefined
       session.status = undefined
-      session.showPreviousConversations = event.payload.command !== '/clear'
+      session.showPreviousConversations = true
       session.archivedHistory = undefined
       session.historyAllowed = false
       session.failure = undefined

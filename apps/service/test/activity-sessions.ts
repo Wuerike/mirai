@@ -1442,11 +1442,11 @@ test('reset e conferencia',async t=>{
     const next=(await call('chat.send',a,{text})).target as Target
     assert.equal(next.sessionId,a.sessionId);assert.notEqual(next.conversationId,a.conversationId);a=next
     const showPrevious=()=>projectSessions(store.events(0)).find(s=>s.target.conversationId===next.conversationId)?.showPreviousConversations
-    assert.equal(showPrevious(),text==='/new')
+    assert.equal(showPrevious(),true)
     // Reopening a conversation created by an older service uses its original reset command too.
     store.sql.prepare("UPDATE events SET payload=json_remove(payload,'$.command') WHERE kind='session.reset'").run()
     initRestore(store)
-    assert.equal(showPrevious(),text==='/new')
+    assert.equal(showPrevious(),true)
     await assert.rejects(tool(a,'mirai_history'),/Autorize/)
     await call('chat.allowHistory',a);assert.match(await tool(a,'mirai_history'),/mensagem anterior/)
   }

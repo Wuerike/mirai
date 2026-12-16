@@ -6340,3 +6340,33 @@ test('MIRAI-SESSION-VIEW NAV-09 mantém diálogo e permite retomar após falha',
   assert.equal(await page.eval(s=>!!document.querySelector(s+'[open]'),activityResumeDialog),false)
   assert.deepEqual((await readTabs(page)).tabs,[original])
 })
+
+async function legacyHistoryPage(t){
+  const {page,origin}=await packActivityPage(t)
+  const {legacyConversation}=await import('../../service/test/fixtures/legacy-conversation.ts')
+  const target=await withStore(page,store=>{
+    const first=legacyConversation(store,origin,'/new','Histórico guardado pelo antigo new')
+    return legacyConversation(store,first,'/clear','Histórico guardado pelo antigo clear')
+  })
+  await page.restartService()
+  await waitFor(page,()=>document.querySelector('.previous-conversations summary'))
+  await clickCenter(page,'.previous-conversations summary')
+  return {page,target}
+}
+
+test('MIRAI-SESSION-VIEW HIST-06 abre histórico legado de new e clear',async t=>{
+  const {page,target}=await legacyHistoryPage(t)
+  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.previous-conversations .user-bubble')].map(el=>el.textContent)),
+    ['Histórico guardado pelo antigo new','Histórico guardado pelo antigo clear'])
+  assert.equal(await page.eval(()=>document.querySelectorAll('.previous-conversations textarea,.previous-conversations .composer-send').length),0)
+  assert.equal((await readTabs(page)).tabs[0].target.sessionId,target.sessionId)
+})
+
+test('MIRAI-SESSION-VIEW T24 leitura na tela mantém a autorização do agente separada',async t=>{
+  const {page,target}=await legacyHistoryPage(t)
+  const permission=()=>withStore(page,store=>store.sql.prepare('SELECT conversation FROM history_consent WHERE conversation=?').get(target.conversationId))
+  assert.equal(await permission(),undefined)
+  await clickAgentControl(page,'.chat-notice button','Permitir leitura')
+  await t.waitFor(async()=>assert.equal((await permission())?.conversation,target.conversationId))
+  assert.equal(await page.eval(()=>document.querySelectorAll('.previous-conversations .user-bubble').length),2)
+})
