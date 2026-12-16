@@ -1,10 +1,8 @@
-import { blockedError, appError } from "@mirai/contracts"
-import { randomUUID } from 'node:crypto'
+import { appError } from "@mirai/contracts"
 import { type Command, type Target } from '@mirai/contracts'
 import type { Chats, ChatSession } from './chats'
 import type { Store } from '../storage/database'
 import { initNativeConversations } from './nativeConversations'
-import { conversationBlockers } from './lifecycle'
 
 export function initRestore(store:Store) {
   store.transaction(()=>{
@@ -41,21 +39,6 @@ export function selectActivity(store:Store, req:Command) {
 export function readNavigation(store:Store) {
   const row=store.sql.prepare('SELECT workspace_id FROM navigation').get()
   return {target:row ? {environmentId:store.environmentId,workspaceId:String(row.workspace_id)} : null}
-}
-
-export function archiveConversation(chats:Chats, req:Command) {
-  return chats.store.once(req,()=>{
-    const current=chats.session(req.target)
-    const blockers=conversationBlockers(chats.store,current)
-    if(blockers.length) throw blockedError('cannotRestart',blockers,'; ')
-    const sql=chats.store.sql
-    sql.prepare('INSERT INTO previous_conversations VALUES(?,?,?)').run(current.conversation,current.id,current.thread_id)
-    const conversation=randomUUID()
-    sql.prepare('UPDATE chat_sessions SET conversation=?,thread_id=NULL WHERE id=?').run(conversation,current.id)
-    const target={...chats.target(current),conversationId:conversation}
-    chats.store.append({...req,target},'session.reset',{previous:current.conversation,command:String(req.payload.text).trim()})
-    return {target}
-  }) as {target:Target}
 }
 
 export function allowHistory(chats:Chats,req:Command) {

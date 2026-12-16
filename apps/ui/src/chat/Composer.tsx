@@ -1,7 +1,7 @@
 import { t } from '../settings/text'
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
-import { accessModes, type AccessMode, type AgentInventoryState, command, readResourceMention } from '@mirai/contracts'
-import { sending, sendFailed } from './pending'
+import { accessModes, appError, type AccessMode, type AgentInventoryState, command, readResourceMention } from '@mirai/contracts'
+import { sending, sendFailed, sendRedirected } from './pending'
 import { Icon } from '../Icon'
 import { useProviderModelPicker } from './ProviderModelPicker'
 import { type Session } from '../navigation'
@@ -60,7 +60,7 @@ function ModePicker({ session, disabled }: { session: Session; disabled: boolean
  * The message field: Enter sends, Shift+Enter breaks the line, the draft survives per conversation.
  * While a turn runs and the field is empty, "Parar" takes the place of "Enviar".
  */
-export function Composer({ session, connected, inventory, catalogRevisions, canExecute, failed, onResume, otherSessions }: { session: Session; otherSessions?:Session[]; connected: boolean; inventory?:AgentInventoryState; catalogRevisions?:import('./useModelCatalog').CatalogRevisions; canExecute: boolean; failed: boolean; onResume:()=>void }) {
+export function Composer({ session, connected, inventory, catalogRevisions, canExecute, failed, otherSessions }: { session: Session; otherSessions?:Session[]; connected: boolean; inventory?:AgentInventoryState; catalogRevisions?:import('./useModelCatalog').CatalogRevisions; canExecute: boolean; failed: boolean }) {
   const {picker,status,configurationJob,transferBlocked}=useProviderModelPicker({session,connected,inventory,catalogRevisions})
   const waitingToSend = useRef(false)
   const canSend = canExecute && !failed && !transferBlocked
@@ -110,7 +110,6 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
   const imageError=imageDraftError(images)
   const attachmentErrors=imageError && !refused.includes(imageError) ? [...refused,imageError] : refused
   const text = draft.trim()
-  const resume=text==='/resume'
   const stopping = session.running && !text && !images.length
 
   function attach(files: File[]) {
@@ -170,7 +169,6 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
 
   async function send(event?: FormEvent) {
     event?.preventDefault()
-    if(resume && connected && !transferBlocked){setDraft('');onResume();return}
     if ((!text && !images.length) || !canSend) return
     if (configurationJob.current) {
       if (waitingToSend.current) return
@@ -184,17 +182,26 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
     const sent = takeComposerImages(session.target)
     setError(''); setRefused([]); setDraft('')
     const request = command('chat.send', session.target, { text: submitted })
+    const restoreDraft=()=>{
+      if(finishComposerImages(session.target,sent,false)&&submitted){
+        const current=readComposerDraft(session.target)
+        fillComposer(session.target,current ? submitted+'\n'+current : submitted,false)
+      }
+    }
     sending(conversation, request)
     try {
       if (sent.length) request.payload.images = await encodeImages(sent)
-      await window.mirai!.command(request)
+      const result=await window.mirai!.command(request)
+      if(result.route==='terminal'){
+        sendRedirected(conversation,request.operationId)
+        restoreDraft()
+        setError(errorText(appError('agentNativeCommandRequiresTerminal')))
+        return
+      }
       finishComposerImages(session.target,sent,true)
     } catch (err) {
       sendFailed(conversation, request.operationId, err)
-      if (finishComposerImages(session.target,sent,false) && submitted) {
-        const current = readComposerDraft(session.target)
-        fillComposer(session.target,current ? submitted+'\n'+current : submitted,false)
-      }
+      restoreDraft()
     }
   }
   async function stop() {
@@ -234,7 +241,7 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
       {session.context && <ContextRing context={session.context}/>}
       {stopping ? <button type="button" className="composer-stop" aria-label={t('stop')} title={t('stop')} disabled={!connected} onClick={() => void stop()}><span/></button>
         : <button type="submit" className="composer-send" aria-label={t('send')} title={t('send')}
-           disabled={!connected || transferBlocked || (!canSend && !resume) || (!text && !images.length) || !!imageError}><Icon name="send"/></button>}
+           disabled={!connected || transferBlocked || !canSend || (!text && !images.length) || !!imageError}><Icon name="send"/></button>}
     </div>
   </form></>
 }

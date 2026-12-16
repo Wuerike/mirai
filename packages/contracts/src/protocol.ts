@@ -36,7 +36,6 @@ export interface SessionCommandCatalog extends Data {
   status:'loading'|'ready'|'empty'
   context:SessionCommandContext
   commands:{name:string;description:string;argumentHint:string}[]
-  localOnly?:true
 }
 
 export interface SessionViewStatus extends Data {

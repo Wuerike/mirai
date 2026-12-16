@@ -15,7 +15,6 @@ import { usePendingMessages } from './pending'
 import { Composer } from './Composer'
 import { composerKey } from './composerTarget'
 import { SessionDefaultsContext } from '../sessions/defaults'
-import { ResumeSession } from '../sessions/SessionActions'
 import { Notice } from '../ui/Page'
 import { errorText } from '../ui/useAction'
 
@@ -39,7 +38,7 @@ function ChatStart() {
   return <div className="chat-start">
     <h2>{t('startTheConversation')}</h2>
     <dl className="chat-tips">
-      <div><dt><kbd>/</kbd></dt><dd>{t('conversationCommandExamples')} <code>/resume</code></dd></div>
+      <div><dt><kbd>/</kbd></dt><dd>{t('conversationCommandExamples')}</dd></div>
       <div><dt><kbd>@</kbd></dt><dd>{t('mentionAnActivityFile')}</dd></div>
       <div><dt><kbd>Ctrl</kbd>+<kbd>V</kbd></dt><dd>{t('pasteImagesOrDragThemHere')}</dd></div>
       <div><dt><kbd>Shift</kbd>+<kbd>Enter</kbd></dt><dd>{t('insertALineBreakWithoutSending')}</dd></div>
@@ -51,7 +50,6 @@ function ChatStart() {
 export function Conversation({ session, connected, inventory, catalogRevisions, checkingAgents, archived, previous, open, otherSessions, viewLocked=false }: { open:(item:WorkspaceTab)=>void; archived?:boolean; viewLocked?:boolean; previous?:Event[]; session: Session; otherSessions:Session[]; connected: boolean; inventory?:AgentInventoryState; catalogRevisions?:import('./useModelCatalog').CatalogRevisions; checkingAgents:boolean }) {
   const conversation = composerKey(session.target)
   const messages = usePendingMessages(conversation, session.events)
-  const [resuming,setResuming]=useState(false)
   const provider=session.provider??'claude'
   const client=inventory?.clients.find(item=>item.id===provider)
   const canExecute=connected&&client?.status==='ready'
@@ -104,8 +102,7 @@ export function Conversation({ session, connected, inventory, catalogRevisions, 
       {connected&&!canExecute&&!failure&&<p className="chat-note" role="status">
         {checkingAgents?t('agentSetupChecking'):agent+t(client?.status==='login'?'signInRequiredSuffix':'providerUnavailableSuffix')}
       </p>}
-      <Composer session={session} otherSessions={otherSessions} connected={connected} inventory={inventory} catalogRevisions={catalogRevisions} canExecute={canExecute} failed={!!failure} onResume={()=>setResuming(true)}/>
-      {resuming && <ResumeSession sessions={otherSessions} close={()=>setResuming(false)} open={target=>open({kind:'session',target})}/>}
+      <Composer session={session} otherSessions={otherSessions} connected={connected} inventory={inventory} catalogRevisions={catalogRevisions} canExecute={canExecute} failed={!!failure}/>
     </>}
     {archived && <p className="composer-mode archived-mode"><Icon name="shield"/><output aria-label={t('sessionAccessMode')}>{modeLabels[session.accessMode]}</output></p>}
   </section>

@@ -1457,22 +1457,20 @@ test('Terminal acompanha o histórico do Claude disponível',async t=>{
 })
 
 test('reset e conferencia',async t=>{
-  const {call,create,store,tool}=await fixture(t)
-  let a=await create()
-  const menu=(await call('chat.commands',a)).commands as {name:string;description:string}[]
-  assert.deepEqual(menu.filter(c=>c.description==='Reiniciar contexto desta sessão').map(c=>c.name).sort(),['clear','new'])
-  for (const text of ['/new','/clear']) {
-    await call('chat.send',a,{text:'mensagem anterior'})
-    const next=(await call('chat.send',a,{text})).target as Target
-    assert.equal(next.sessionId,a.sessionId);assert.notEqual(next.conversationId,a.conversationId);a=next
-    const showPrevious=()=>projectSessions(store.events(0)).find(s=>s.target.conversationId===next.conversationId)?.showPreviousConversations
-    assert.equal(showPrevious(),true)
-    // Reopening a conversation created by an older service uses its original reset command too.
-    store.sql.prepare("UPDATE events SET payload=json_remove(payload,'$.command') WHERE kind='session.reset'").run()
+  const {store,create,call,tool}=await fixture(t)
+  const {legacyConversation}=await import('./fixtures/legacy-conversation')
+  let target=await create()
+  for(const shortcut of ['/new','/clear'] as const){
+    const next=legacyConversation(store,target,shortcut,'mensagem anterior')
+    assert.equal(next.sessionId,target.sessionId)
+    assert.notEqual(next.conversationId,target.conversationId)
+    target=next
+    assert.equal(projectSessions(store.events(0)).find(s=>s.target.conversationId===next.conversationId)?.showPreviousConversations,true)
     initRestore(store)
-    assert.equal(showPrevious(),true)
-    await assert.rejects(tool(a,'mirai_history'),/Autorize/)
-    await call('chat.allowHistory',a);assert.match(await tool(a,'mirai_history'),/mensagem anterior/)
+    assert.equal(store.events(0).findLast(event=>event.kind==='session.reset')?.payload.command,shortcut)
+    await assert.rejects(tool(target,'mirai_history'),/Autorize/)
+    await call('chat.allowHistory',target)
+    assert.match(await tool(target,'mirai_history'),/mensagem anterior/)
   }
 })
 
@@ -3687,4 +3685,25 @@ test('MIRAI-SESSION-VIEW T20 projeta sessões por ambiente e atividade',async t=
     store.append(command('tabs.select',scope),'tabs.changed',{selected:tabKey({kind:'session',target:first})})
     assert.deepEqual(groups(store.events(0)),before)
   })
+})
+
+test('MIRAI-SESSION-VIEW CMD-06 retira os três atalhos próprios',async t=>{
+  const {call,first,create,store,chats,catalogues,sent}=await nativeCommandFixture(t)
+  const ended=await create()
+  await call('session.end',ended)
+  const names=['new','clear','resume']
+  const originalMessages=store.events(0).filter(event=>event.kind==='session.reset').length
+  catalogues.claude=async()=>[]
+  assert.deepEqual((await call('chat.commands',first,{connect:false})).commands,[])
+  assert.deepEqual((await call('chat.commands',first)).commands,[])
+  await call('chat.send',first,{text:'/new'})
+  assert.equal(sent.at(-1)?.route,'text')
+  catalogues.claude=async()=>names.map(name=>({name,description:'Nativo '+name,argumentHint:''}))
+  assert.deepEqual((await call('chat.commands',first)).commands,await catalogues.claude())
+
+  for(const name of names)await call('chat.send',first,{text:'/'+name})
+  assert.deepEqual(sent.slice(1).map(entry=>[entry.text,entry.route,entry.thread]),names.map(name=>['/'+name,'native',chats.session(first).thread_id]))
+  assert.equal(chats.session(first).conversation,first.conversationId)
+  assert.notEqual(chats.session(ended,true).ended_at,null)
+  assert.equal(store.events(0).filter(event=>event.kind==='session.reset').length,originalMessages)
 })

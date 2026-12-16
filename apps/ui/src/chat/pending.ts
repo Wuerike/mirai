@@ -29,6 +29,11 @@ export function sendFailed(key: string, id: string, reason: unknown) {
   if (previous) update(key, previous.map(e => e.operationId === id ? { ...e, payload: { ...e.payload, pending: false, failed:error,issue } } : e))
 }
 
+export function sendRedirected(key:string,id:string) {
+  const pending=conversations.get(key)
+  if(pending)update(key,pending.filter(event=>event.operationId!==id))
+}
+
 export function usePendingMessages(key: string, events: Event[]) {
   const pending = useSyncExternalStore(subscribe, () => conversations.get(key) ?? empty)
   const receipts = new Set(events.filter(e => e.kind === 'queue.updated' || e.kind === 'chat.message').map(e => e.operationId))

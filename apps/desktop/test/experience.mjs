@@ -1764,10 +1764,7 @@ test('VIDA-01 Fechar aba e reabrir por Atividades mantém a sessão e o históri
 })
 
 async function resumePicker(page,title) {
-  await page.eval(()=>document.querySelector('.composer-field textarea').focus())
-  await page.type('/resume')
-  await page.key('Escape')
-  await page.key('Enter')
+  await resumeFromActivity(page,'Desktop test')
   await waitFor(page,title=>[...document.querySelectorAll('dialog .picker-items button')].some(button=>button.querySelector('span').textContent===title),title)
 }
 
@@ -2369,10 +2366,10 @@ test('Tab e Shift Tab mantêm o foco sem impedir sugestões e indentação',asyn
     await page.chord(combo)
     assert.ok(await page.eval(()=>document.activeElement.matches('.composer-field textarea')))
   }
-  await page.type('/ne')
-  await waitFor(page,()=>document.querySelector('.composer-menu [role=option] strong')?.textContent==='/new')
+  await page.type('/cat')
+  await waitFor(page,()=>document.querySelector('.composer-menu [role=option] strong')?.textContent==='/catalogo-claude')
   await page.chord('Tab')
-  await waitFor(page,()=>document.querySelector('.composer-field textarea').value==='/new ')
+  await waitFor(page,()=>document.querySelector('.composer-field textarea').value==='/catalogo-claude ')
   await newTab(page,'Novo arquivo')
   await waitFor(page,()=>document.querySelector('.code-editor .monaco-editor [role=textbox]'))
   await page.eval(()=>document.querySelector('.code-editor .monaco-editor [role=textbox]').focus())
@@ -6369,4 +6366,31 @@ test('MIRAI-SESSION-VIEW T24 leitura na tela mantém a autorização do agente s
   await clickAgentControl(page,'.chat-notice button','Permitir leitura')
   await t.waitFor(async()=>assert.equal((await permission())?.conversation,target.conversationId))
   assert.equal(await page.eval(()=>document.querySelectorAll('.previous-conversations .user-bubble').length),2)
+})
+
+test('MIRAI-SESSION-VIEW T25 encaminha nomes nativos e conserva controles da atividade',async t=>{
+  const {page,origin}=await activeSessionFixture(t)
+  const names=['new','clear','resume']
+  await writeFile(join(page.dir,'session-view-commands-claude'),JSON.stringify(names.map(name=>({name,description:'Nativo '+name,argumentHint:''}))))
+  await message(page,'AUTOR histórico antes dos comandos')
+  await visibleTranscript(page,['AUTOR histórico antes dos comandos','Resposta de histórico antes dos comandos'])
+  const before=await readTabs(page)
+  for(const name of names){
+    await clickCenter(page,'.composer-field textarea')
+    await page.type('/'+name)
+    await page.key('Escape')
+    await page.key('Enter')
+    await t.waitFor(async()=>{
+      const log=await readFile(join(page.dir,'agent-transport.jsonl'),'utf8')
+      assert.ok(log.trim().split('\n').map(row=>JSON.parse(row)).some(row=>row.action==='nativeCommand'&&row.text==='/'+name))
+    })
+  }
+  assert.equal(await page.eval(()=>!!document.querySelector('dialog[aria-label="Retomar sessão"]')),false)
+  assert.deepEqual(await readTabs(page),before)
+  await visibleTranscript(page,['AUTOR histórico antes dos comandos','Resposta de histórico antes dos comandos'])
+  await newTab(page,'Nova sessão')
+  await waitPaneSelections(page,'Sessão 2')
+  await packCommand(page,'session.end',origin)
+  await resumeFromActivity(page,'Desktop test')
+  await waitFor(page,s=>document.querySelector(s+' .picker-items button span')?.textContent==='Sessão 1',activityResumeDialog)
 })

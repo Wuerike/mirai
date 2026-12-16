@@ -148,6 +148,8 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
     trace({action:'catalog-end',agent,kind})
   }
   Agent.prototype.commands=async()=>{
+    const native=join(dir,'session-view-commands-'+agent)
+    if(sessionView&&existsSync(native))return JSON.parse(readFileSync(native,'utf8'))
     await waitForCatalog('commands')
     return [{name:'catalogo-'+agent,description:agent,argumentHint:''}]
   }
@@ -203,6 +205,10 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
     }))
   }
   if(sessionView){
+    Agent.prototype.runCommand=async function(thread,content){
+      trace({action:'nativeCommand',thread,agent,text:content.text})
+      return this.send(thread,content)
+    }
     function transcript(threadId) {
       const file=join(dir,'session-view-'+threadId+'.jsonl')
       return existsSync(file) ? readFileSync(file,'utf8').trim().split('\n').map(line=>JSON.parse(line)) : []

@@ -58,7 +58,7 @@ export function ActivityResume({title,sessions,connected,open}:{
   </>
 }
 
-export function ResumeSession({sessions,open,close,activityTitle}:{sessions:Session[];open:(target:Target)=>void;close:()=>void;activityTitle?:string}) {
+function ResumeSession({sessions,open,close,activityTitle}:{sessions:Session[];open:(target:Target)=>void;close:()=>void;activityTitle?:string}) {
   const {busy,error,run}=useAction()
   async function resume(session:Session) {
     const result=await run(()=>window.mirai!.command(command('session.resume',session.target)))

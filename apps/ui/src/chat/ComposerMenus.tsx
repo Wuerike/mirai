@@ -1,6 +1,6 @@
 import { t } from '../settings/text'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { command, isRecord, providerNames, resourceMention, type MentionResource } from '@mirai/contracts'
+import { command, isRecord, resourceMention, type MentionResource } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import type { Session } from '../navigation'
 import { relativePath } from './labels'
@@ -32,8 +32,7 @@ function loadCommands(session: Session,connect:boolean) {
   if (!list) {
     list = window.mirai!.command(command('chat.commands', session.target,{connect})).then(result => {
       const items=(Array.isArray(result.commands) ? result.commands : []).filter(isRecord)
-        .map(c => ({ key: String(c.name), label: `/${String(c.name)}`, get description(){ return ['new','clear'].includes(String(c.name)) ? t('resetThisSessionsContext') : c.name==='resume' ? t('resumeActivitySession') : String(c.description ?? '') }, insert: `/${String(c.name)} ` }))
-      if(result.localOnly)items.push({key:'',get label(){return t('listProviderCommands',providerNames[session.provider ?? 'claude'])},get description(){return t('connectTheAgent')},insert:''})
+        .map(c => ({ key: String(c.name), label: `/${String(c.name)}`, description:String(c.description??''), insert: `/${String(c.name)} ` }))
       return items
     })
     if (connect) {
@@ -98,8 +97,7 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
   // A mention already picked (the caret on it after a click or a drop) is not a search.
   const found = typed && !(typed.kind === '@' && onMention(caret)) ? typed : undefined
   const kind = found?.kind
-  const [allCommands,setAllCommands]=useState(false)
-  const connect=kind==='/' && allowProvider && (allCommands || !'resume'.startsWith(found?.query.toLowerCase() ?? ''))
+  const connect=kind==='/' && allowProvider
   const catalog = providerCatalogKey(session)
   const [loaded, setSource] = useState<{ catalog: string; kind: '/' | '@'; items: Item[]; pending: number; error?: string }>()
   const source = loaded?.catalog === catalog ? loaded : undefined
@@ -111,7 +109,7 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
   latest.current = session
   // Commands are cached per session. Files and terminals may change between mentions.
   useEffect(() => {
-    if (!kind) {setSource(undefined);setAllCommands(false);return}
+    if (!kind) {setSource(undefined);return}
     let live = true
     const lists=kind==='/' ? [loadCommands(latest.current,connect)] : [loadFiles(latest.current),loadTerminals(latest.current)]
     setSource({catalog,kind,items:[],pending:lists.length})
@@ -132,7 +130,7 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
     .map(other=>resourceItem('session',other.target.sessionId!,other.title))
   const matches=(source?.kind===kind ? source?.items ?? [] : [])
     .concat(sessions)
-    .filter(item => kind!=='/' || allowProvider || ['new','clear','resume'].includes(item.key))
+    .filter(() => kind!=='/' || allowProvider)
     .filter(item => kind==='/' ? item.key.toLowerCase().startsWith(query) : item.label.toLowerCase().includes(query))
   const groups=kind==='@' ? mentionGroups.map(group=>({...group,items:matches.filter(item=>item.group===group.id).slice(0,20)})) : []
   const items=kind==='@' ? groups.flatMap(group=>group.items) : matches
@@ -141,7 +139,6 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
   const menu=useRef<HTMLDivElement>(null)
   function choose(item: Item) {
     if (!found) return
-    if(found.kind==='/' && !item.key){setAllCommands(true);return}
     const text = draft.slice(0, found.start) + item.insert + draft.slice(caret).replace(/^\S*/, '')
     apply(text, found.start + item.insert.length)
   }

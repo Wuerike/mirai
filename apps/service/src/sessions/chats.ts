@@ -26,7 +26,7 @@ import { sessionTools, sessionToolInstructions } from './toolCatalog'
 import type { Store } from '../storage/database'
 
 import { advanceNativeCursor } from './nativeConversations'
-import { allowHistory, archiveConversation, initRestore, previousMessages } from './restore'
+import { allowHistory, initRestore, previousMessages } from './restore'
 
 import { initMemory } from '../lifecycle/memory'
 import { archived, initArchive } from '../lifecycle/archive'
@@ -610,21 +610,6 @@ export class Chats {
 
   send(request: Command): Promise<Data> {
     if (request.target.workspaceId && archived(this.store,request.target.workspaceId)) return Promise.reject(appError('activityArchived'))
-    if (request.action==='chat.send' && String(request.payload.text).trim()==='/resume') return Promise.reject(appError('chooseTheSessionToResumeInMirai'))
-    if (request.action === 'chat.send' && ['/clear','/new'].includes(String(request.payload.text).trim())) {
-      return this.serial(request.target,async () => {
-        requireChatControl(this.store,this.session(request.target).id)
-        const result=archiveConversation(this,request)
-        const active=this.store.sql.prepare('SELECT conversation FROM chat_sessions WHERE id=?').get(result.target.sessionId!)
-        if (active?.conversation !== result.target.conversationId) return result
-        const current=this.session(result.target)
-        if (current.thread_id) return result
-        // The old process ends like a lost one: its subagents end unfinished and its cards expire.
-        await this.disconnectSession(current.id)
-        await this.connect(current)
-        return result
-      })
-    }
     return this.serial(request.target, () => this.sendNow(request))
   }
 
@@ -976,11 +961,8 @@ export class Chats {
   async commands(request: Command):Promise<SessionCommandCatalog> {
     const session=this.session(request.target)
     requireChatControl(this.store,session.id)
-    const own = ['clear','new'].map(name=>({name,description:'Reiniciar contexto desta sessão',argumentHint:''}))
-    own.push({name:'resume',description:'Retomar uma sessão desta atividade',argumentHint:''})
-    // Typing the local /resume command, including its initial slash, must not start a provider.
     const app = request.payload.connect===false ? await this.connections.get(session.id) : await this.connect(session)
-    if(!app)return {commands:own,localOnly:true,status:'loading',context:this.commandContext(session)}
+    if(!app)return {commands:[],status:'loading',context:this.commandContext(session)}
     const connection=this.connections.get(session.id)
     if(request.payload.refresh===true)await app.refreshCommands?.()
     const native=app.runCommand?await app.commands():[]
@@ -990,9 +972,8 @@ export class Chats {
     if(!bound||this.connections.get(session.id)!==connection||
       current.provider!==session.provider||current.thread_id!==session.thread_id)
       throw appError('agentNativeCommandContextChanged')
-    const offered = native.filter(c => !['new','clear','resume'].includes(c.name))
-      .map(({ name, description, argumentHint }) => ({ name, description, argumentHint }))
-    return {commands:[...own,...offered],status:offered.length?'ready':'empty',context:this.commandContext(current,app)}
+    const offered=native.map(({ name, description, argumentHint }) => ({ name, description, argumentHint }))
+    return {commands:offered,status:offered.length?'ready':'empty',context:this.commandContext(current,app)}
   }
 
   /** The next turn uses the chosen model, and so does the session after reopening. */

@@ -36,7 +36,7 @@ export function mount(targets: Target[], cwd: string) {
     }
     return <section key={key} className="conversation-body">
       <div className="history-scroll">{session.title}</div>
-      <Composer session={session} connected canExecute failed={false} onResume={()=>{}}/>
+      <Composer session={session} connected canExecute failed={false}/>
     </section>
   }))
 }
@@ -204,7 +204,7 @@ export function mountAppliedPicker(target:Target,model:string,modelLabel:string,
   mountFixture(<section className="conversation-body picker-demo picker-applied" style={{width:872,height:170}}>
     <header className="session-title-heading"><span><Icon name="chat"/>Sessão de teste</span><small>Rascunho</small></header>
     <div className="history-scroll"/>
-    <Composer session={session} connected={connected} canExecute={connected} failed={false} onResume={()=>{}}/>
+    <Composer session={session} connected={connected} canExecute={connected} failed={false}/>
   </section>)
   showPickerFixture()
 }
