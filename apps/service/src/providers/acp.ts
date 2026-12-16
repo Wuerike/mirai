@@ -1,8 +1,10 @@
 import manifest from '../../package.json'
 import { appError,isEffortLevel,isRecord,type AccessMode,type ChatModel,type Data,type EffortLevel } from '@mirai/contracts'
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { isGlobalSessionTool } from '../sessions/permissions'
-import { accessUnchanged,currentAccess,providerMessageText,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent,type ProviderRejection } from './provider'
+import { accessUnchanged,currentAccess,isNativeCommandName,providerCommandName,providerMessageText,
+  type ChatProvider,type Content,type NativeCommand,type OpenOptions,type Permissions,type ProviderEvent,type ProviderRejection } from './provider'
 import { LineRpc,RpcRequestError,type AgentLaunch } from './rpc'
 import { sessionMcp } from './mcp'
 import type { AgentProgram } from './program'
@@ -37,7 +39,8 @@ export class AcpConversation implements ChatProvider {
   private thought?:{id:string;levels:EffortLevel[];current?:EffortLevel}
   private images=false
   private available:{value:string;displayName:string;description:string}[]=[]
-  private availableCommands:{name:string;description:string;argumentHint:string}[]=[]
+  private availableCommands:NativeCommand[]=[]
+  private openingCommands?:Map<string,NativeCommand[]>
   private callbacks=new Map<string,(r:{text:string;success:boolean})=>void>()
   constructor(protected cwd:string,private emit:(event:ProviderEvent)=>void,private permissions:Permissions,
     private launch:AcpLaunch,private agent:'OpenCode'|'Copilot'){}
@@ -64,10 +67,14 @@ export class AcpConversation implements ChatProvider {
       }),!!fromWindows)
       options.signal?.throwIfAborted()
       this.thread=id??''
+      this.openingCommands=new Map()
       const session=await rpc.request(id?'session/load':'session/new',{cwd,mcpServers:this.mcp?[this.mcp.definition]:[],...id?{sessionId:id}:{}},30_000)
       if(id ? session.sessionId!==undefined && session.sessionId!==id : typeof session.sessionId!=='string'||!session.sessionId)
         throw appError('agentAcpInvalidConversation',this.agent)
       this.thread=id??String(session.sessionId)
+      const initialCommands=this.openingCommands?.get(this.thread)??[]
+      this.openingCommands=undefined
+      this.setCommands(initialCommands)
       this.program=program
       this.createdThread=id===undefined
       this.discardProbe=options.catalogProbe===true&&!id&&isRecord(capabilities.sessionCapabilities)&&!!capabilities.sessionCapabilities.delete
@@ -124,6 +131,14 @@ export class AcpConversation implements ChatProvider {
     }
   }
   private async receive(method:string,p:Data,id?:string|number):Promise<Data|void>{
+    if(id===undefined&&method==='session/update'&&typeof p.sessionId==='string'&&isRecord(p.update)&&
+      p.update.sessionUpdate==='available_commands_update'&&Array.isArray(p.update.availableCommands)){
+      const commands=p.update.availableCommands.filter(isRecord).flatMap(c=>isNativeCommandName(c.name)&&typeof c.description==='string'?
+        [{name:c.name,description:c.description,argumentHint:isRecord(c.input)&&typeof c.input.hint==='string'?c.input.hint:''}]:[])
+      if(this.openingCommands)this.openingCommands.set(p.sessionId,commands)
+      else if(p.sessionId===this.thread&&this.thread)this.setCommands(commands)
+      return
+    }
     if(p.sessionId!==this.thread||!this.thread){if(id!==undefined)throw appError('agentAcpInvalidConversation',this.agent);return}
     if(method==='session/request_permission'){
       const tool=isRecord(p.toolCall)?p.toolCall:{}
@@ -147,10 +162,6 @@ export class AcpConversation implements ChatProvider {
       const u=p.update
       if(this.turn&&['agent_message_chunk','user_message_chunk','tool_call','agent_thought_chunk'].includes(String(u.sessionUpdate)))this.acknowledge?.resolve()
       if(u.sessionUpdate==='config_option_update')this.modelsFrom(u)
-      if(u.sessionUpdate==='available_commands_update'&&Array.isArray(u.availableCommands)){
-        this.availableCommands=u.availableCommands.filter(isRecord).flatMap(c=>typeof c.name==='string'&&typeof c.description==='string'?
-          [{name:c.name,description:c.description,argumentHint:isRecord(c.input)&&typeof c.input.hint==='string'?c.input.hint:''}]:[])
-      }
       if(u.sessionUpdate==='agent_message_chunk'&&this.turn&&isRecord(u.content)&&u.content.type==='text'){
         this.text+=String(u.content.text)
         this.emitText(true)
@@ -159,17 +170,38 @@ export class AcpConversation implements ChatProvider {
         this.past.push({id:randomUUID(),status:'completed',items:[{type:'userMessage',content:[u.content]}]})
     }else if(id!==undefined)throw appError('agentAcpOperationUnavailable',this.agent)
   }
+  private setCommands(commands:NativeCommand[]) {
+    if(isDeepStrictEqual(this.availableCommands,commands))return
+    this.availableCommands=commands
+    this.emit({kind:'commandsChanged',threadId:this.thread})
+  }
   private emitText(streaming:boolean){
     this.emit({kind:'item',threadId:this.thread,turnId:this.turn,item:{kind:'text',itemId:this.turn+'-text',at:Date.now(),text:this.text,streaming}})
   }
   get running(){return !!this.turn}
-  async send(threadId:string,content:Content){
+  private isCommand(content:Content){
+    const name=providerCommandName(providerMessageText(content))
+    return this.availableCommands.some(command=>command.name===name)
+  }
+  private canExecuteCommands(){
+    // OpenCode expands shell blocks in command templates before tool permissions apply.
+    return this.agent!=='OpenCode'||currentAccess(this.permissions).mode==='full-access'
+  }
+  send(threadId:string,content:Content){
+    return this.prompt(threadId,content,this.isCommand(content))
+  }
+  async runCommand(threadId:string,content:Content){
+    if(!this.isCommand(content))throw appError('agentNativeCommandUnavailable')
+    return this.prompt(threadId,content,true)
+  }
+  private async prompt(threadId:string,content:Content,command:boolean){
     if(!this.rpc||threadId!==this.thread||this.turn)throw appError('agentAcpSessionUnavailable',this.agent)
+    if(command&&!this.canExecuteCommands())throw appError('agentNativeCommandUnavailable')
+    if(command&&this.agent==='Copilot'&&content.images?.length)throw appError('agentNativeCommandImagesUnavailable')
     if(content.images?.length&&!this.images)throw appError('agentAcpImagesUnavailable',this.agent)
     const turnId=randomUUID(),at=Date.now()
     this.turn=turnId
     const message=providerMessageText(content)
-    const command=this.availableCommands.some(c=>message===`/${c.name}`||message.startsWith(`/${c.name} `))
     const context=command?'':[this.instructions,this.note].filter(Boolean).join('\n\n')
     const prompt=[...context?[{type:'text',text:context,annotations:{audience:['assistant']}}]:[],
       ...(content.images??[]).map(i=>({type:'image',mimeType:i.mediaType,data:i.data})),{type:'text',text:message}]
@@ -240,11 +272,14 @@ export class AcpConversation implements ChatProvider {
       return model.value===this.effortModel?{...model,efforts:[]}:model
     })
   }
-  async commands(){return this.availableCommands}
+  async commands(){return this.canExecuteCommands()?this.availableCommands:[]}
+  terminalCommands(){return this.canExecuteCommands()?[]:this.availableCommands}
   async close(){
     const rpc=this.rpc
     if (!rpc) return this.closing
     this.rpc=undefined
+    this.openingCommands=undefined
+    this.availableCommands=[]
     this.acknowledge?.reject(appError('agentDisconnected',this.agent))
     this.turn=''
     for(const id of this.callbacks.keys())this.toolResult(id,'Sessão encerrada',false)

@@ -64,6 +64,8 @@ if(installed){
 }
 const send=packet=>process.stdout.write(JSON.stringify(packet)+'\n')
 const reply=(id,result)=>send({id,result}),notify=(method,params)=>send({method,params})
+const slash=(sessionId,availableCommands)=>notify('session/update',{sessionId,update:{sessionUpdate:'available_commands_update',availableCommands}})
+const slashCatalog=[{name:'review',description:'Revisar alterações',input:{hint:'arquivo ou pasta'}}]
 async function file(args){
   if(name==='codex'){
     const id=++seq
@@ -145,6 +147,11 @@ async function handle({method,params,id,result,error}){
     if((behavior==='config'||behavior==='resume')&&method==='session/load')
       notify('session/update',{sessionId:thread,update:{sessionUpdate:'user_message_chunk',content:{type:'text',
         text:behavior==='resume'?'Histórico SDK':'Conversa anterior '+thread}}})
+    if(behavior==='slash-early'){
+      slash(thread,slashCatalog)
+      slash('other-thread',[{name:'foreign',description:'Outra sessão'}])
+    }
+    if(behavior==='slash-late')slash(thread,[])
     reply(id,{...method==='session/new'?{sessionId:thread}:behavior==='wrong-id'?{sessionId:'different'}:{},...options})
   }
   if(method==='session/set_mode'){modeId=params.modeId;reply(id,{})}
@@ -217,6 +224,15 @@ async function handle({method,params,id,result,error}){
   if(method==='session/prompt'){
     assert.equal(params.sessionId,thread)
     const prompt=params.prompt.at(-1).text
+    if(behavior==='slash-early'||behavior==='slash-late'){
+      if(prompt==='Atualize catálogo')slash(thread,slashCatalog)
+      if(prompt==='Catálogo alheio')slash('other-thread',[{name:'foreign',description:'Outra sessão'}])
+      if(prompt==='Limpe catálogo')slash(thread,[])
+      const response=prompt.startsWith('/review ')?'Revisão nativa concluída':'Texto recebido'
+      notify('session/update',{sessionId:thread,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:response}}})
+      reply(id,{stopReason:'end_turn'})
+      return
+    }
     if(behavior==='handoff-acp'){
       if(prompt==='desconexão'){process.exit(0)}
       if(prompt==='rejeição'){send({id,error:{code:-32602,message:'Entrada recusada'}});return}

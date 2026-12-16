@@ -14,7 +14,8 @@ export type ProviderEvent = { threadId: string; turnId?: string; rejection?: Pro
   | { kind: 'started'; at: number; initiator?: 'agent' }
   | { kind: 'tool'; requestId: string; callId: string; tool: string; args: Data }
   | { kind: 'disconnected'; text: string; issue?: Message }
-  | { kind: 'compacted' })
+  | { kind: 'compacted' }
+  | { kind: 'commandsChanged' })
 export interface Content {
   text: string
   images?: { mediaType: string; data: string }[]
@@ -24,6 +25,20 @@ export interface Content {
 export function providerMessageText(content: Content) {
   return content.sessionMessage ? JSON.stringify({ miraiSessionMessage: content.sessionMessage }) + '\n\n' + content.text : content.text
 }
+
+export interface NativeCommand {
+  name:string
+  description:string
+  argumentHint:string
+}
+
+// OpenCode can advertise commands under a nested path inside its commands directory.
+const nativeCommandSegment='[a-zA-Z0-9][a-zA-Z0-9_.:-]*'
+const nativeCommandPattern=nativeCommandSegment+'(?:/'+nativeCommandSegment+')*'
+const nativeCommandName=new RegExp('^'+nativeCommandPattern+'$')
+const nativeCommandStart=new RegExp('^/('+nativeCommandPattern+')(?=\\s|$)')
+export const isNativeCommandName=(name:unknown):name is string=>typeof name==='string'&&nativeCommandName.test(name)
+export const providerCommandName=(text:string)=>nativeCommandStart.exec(text)?.[1]
 export interface OpenOptions {
   strictResume?:boolean
   summary?:boolean
@@ -89,7 +104,9 @@ export interface ChatProvider {
   toolResult(id:number|string,text:string,success:boolean):void
   models():Promise<ChatModel[]>
   readModelCatalog?(signal:AbortSignal):Promise<ChatModel[]>
-  commands():Promise<{name:string;description:string;argumentHint:string}[]>
+  commands():Promise<NativeCommand[]>
+  terminalCommands?():readonly NativeCommand[]
+  runCommand?(thread:string,content:Content):Promise<string>
   setModel(model?:string):Promise<void>
   setEffort?(effort?:EffortLevel):Promise<void>
 }

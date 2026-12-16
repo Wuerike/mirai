@@ -84,6 +84,52 @@ test('MIRAI-SESSION-VIEW T13 Copilot rejeita outra conversa, diretório e perfil
   await assert.rejects(app.readTerminalHistory(origin),/verify|verificar/i)
 })
 
+async function copilotSlash(t:import('node:test').TestContext,behavior:'slash-early'|'slash-late'){
+  const cwd=await mkdtemp(join(tmpdir(),'mirai-acp-commands-'))
+  const fixture=copilotFixture(cwd,behavior)
+  const events:ProviderEvent[]=[]
+  const app=new Copilot(cwd,event=>events.push(event),permissions,fixture.launch)
+  t.after(async()=>{await app.close();await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})})
+  const thread=await app.open(undefined,[],'Instrução do chat')
+  return {app,fixture,events,thread}
+}
+
+test('MIRAI-SESSION-VIEW T14 ACP preserva o catálogo recebido antes do ID',async t=>{
+  const {app}=await copilotSlash(t,'slash-early')
+  assert.deepEqual(await app.commands(),[{name:'review',description:'Revisar alterações',argumentHint:'arquivo ou pasta'}])
+})
+
+test('MIRAI-SESSION-VIEW T14 ACP substitui catálogo vazio e ignora conexão divergente',async t=>{
+  const {app,events,thread}=await copilotSlash(t,'slash-late')
+  assert.deepEqual(await app.commands(),[])
+  const send=async(text:string)=>{
+    await app.send(thread,{text})
+    await t.waitFor(()=>assert.equal(app.running,false))
+  }
+  await send('Atualize catálogo')
+  assert.deepEqual((await app.commands()).map(c=>c.name),['review'])
+  await send('Catálogo alheio')
+  assert.deepEqual((await app.commands()).map(c=>c.name),['review'])
+  await send('Limpe catálogo')
+  assert.deepEqual(await app.commands(),[])
+  assert.deepEqual(events.filter(e=>e.kind==='commandsChanged').map(e=>e.threadId),[thread,thread])
+})
+
+test('MIRAI-SESSION-VIEW CMD-04 executa a operação nativa com argumentos',async t=>{
+  const {app,fixture,events,thread}=await copilotSlash(t,'slash-early')
+  const text='/review  "arquivo de teste.md"\t --detalhe'
+  const turn=await app.runCommand(thread,{text})
+  await t.waitFor(()=>assert.ok(events.some(e=>e.kind==='completed'&&e.turnId===turn&&e.status==='completed')))
+  assert.deepEqual(fixture.frames().find(frame=>frame.method==='session/prompt')?.params,
+    {sessionId:thread,prompt:[{type:'text',text}]})
+  assert.ok(events.some(e=>e.kind==='item'&&e.item.kind==='text'&&e.item.text==='Revisão nativa concluída'))
+  await app.send(thread,{text:'/review/arquivo absoluto'})
+  await t.waitFor(()=>assert.equal(app.running,false))
+  const next=fixture.frames().filter(frame=>frame.method==='session/prompt').at(-1)
+  assert.deepEqual(next?.params.prompt,[{type:'text',text:'Instrução do chat',annotations:{audience:['assistant']}},
+    {type:'text',text:'/review/arquivo absoluto'}])
+})
+
 test('MIRAI-SESSION-VIEW T4 encerramentos paralelos do ACP aguardam a mesma saída',async t=>{
   const root=await mkdtemp(join(tmpdir(),'mirai-acp-exit-'))
   const fixture=copilotFixture(root,'acp-effort')

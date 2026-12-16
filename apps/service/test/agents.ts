@@ -460,6 +460,17 @@ function openCodeFixture(version:string, behavior:string, emit:(event:ProviderEv
   return {provider,get child(){return child}}
 }
 
+test('MIRAI-SESSION-VIEW T14 OpenCode conserva a política ao descobrir comandos com templates arbitrários',async t=>{
+  const {provider}=openCodeFixture('1.19.6','slash-early')
+  t.after(()=>provider.close())
+  const thread=await provider.open()
+  assert.deepEqual(await provider.commands(),[])
+  assert.equal(provider.terminalCommands()[0]?.name,'review')
+  await assert.rejects(provider.runCommand(thread,{text:'/review argumento'}),/comando|command/i)
+  await assert.rejects(provider.send(thread,{text:'/review argumento'}),/comando|command/i)
+  assert.equal(provider.running,false)
+})
+
 test('PACK OpenCode negocia ACP e reabre o mesmo ID em versões compatíveis', async t => {
   for(const version of ['1.19.6','2.2.0']){
     const first=openCodeFixture(version,'config')
