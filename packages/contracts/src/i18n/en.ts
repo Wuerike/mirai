@@ -254,6 +254,7 @@ export const enErrors = {
   theSourceDidNotFinishTheSummary: "The source did not finish the summary",
   theTerminalIsStillRunning: "The terminal is still running",
   agentExitUnconfirmed: "The agent process exit could not be confirmed",
+  agentTerminalHasControl: "Exit the agent in the terminal first",
   theTitleSuggestionIsAlreadyClosed: "The title suggestion is already closed",
   theWorktreeBranchChanged: "The worktree branch changed",
   thisMessageIsNoLongerQueued: "This message is no longer queued",

@@ -14,6 +14,7 @@ import { sessionExecute } from './execute'
 import { clearGrants, initGrants } from './permissions'
 import { initAttachments, loadImages, readImages, saveImages, withoutImages } from './attachments'
 import { changeSession } from './lifecycle'
+import { requireChatControl, sessionViewBlocker } from './sessionViewState'
 import { checkDirectoryScope, listSessions } from './directory'
 import { mentionedSessionStatus, mentionedTerminal } from './mentionedResources'
 import { confirmInHistory, sendSessionMessage } from './message'
@@ -63,6 +64,7 @@ export class Chats {
   private update?:{started:boolean;drains:Map<string,Target>}
   private closed = false
   private preparing=new Set<string>()
+  private nativeReads=new Map<string,number>()
   private connections = new Map<string, Promise<ChatProvider>>()
   private closing = new Map<string,Promise<void>>()
   private messageApprovals = new Map<string, AbortController>()
@@ -205,7 +207,23 @@ export class Chats {
   }
 
   canReceiveMessage(session: ChatSession) {
-    return session.ended_at === null && !!this.providers[session.provider ?? 'claude']
+    return session.ended_at === null && !!this.providers[session.provider ?? 'claude'] &&
+      !sessionViewBlocker(this.store,session.id)
+  }
+
+  async readNativeConversation<T>(session: ChatSession, read:()=>Promise<T>):Promise<T> {
+    requireChatControl(this.store,session.id)
+    this.nativeReads.set(session.id,(this.nativeReads.get(session.id) ?? 0)+1)
+    try { return await read() }
+    finally {
+      const remaining=(this.nativeReads.get(session.id) ?? 1)-1
+      if (remaining) this.nativeReads.set(session.id,remaining)
+      else this.nativeReads.delete(session.id)
+    }
+  }
+
+  hasNativeReader(sessionId:string) {
+    return this.nativeReads.has(sessionId)
   }
 
   createSession(request:Command) {
@@ -275,6 +293,7 @@ export class Chats {
   }
   private async settleHandoffAccess(target:Target){
     const session=this.session(target)
+    requireChatControl(this.store,session.id)
     if (!(await this.connections.get(session.id))?.running) await this.applyPendingMode(session)
     return session
   }
@@ -321,6 +340,7 @@ export class Chats {
   selectProvider(req:Command){
     return this.serial(req.target,async()=>{
       const session=this.session(req.target), provider=req.payload.provider
+      requireChatControl(this.store,session.id)
       if(!isProviderName(provider))throw appError('invalidAgent')
       if(archived(this.store,session.workspace))throw appError('activityArchived')
       return this.store.once(req,()=>{
@@ -368,10 +388,12 @@ export class Chats {
   async connect(session: ChatSession, options: OpenOptions = {}, persist=true, stage?:Staging): Promise<ChatProvider> {
     await this.closing.get(session.id)
     this.session(this.target(session))
+    requireChatControl(this.store,session.id)
     if (archived(this.store,session.workspace)) return Promise.reject(appError('activityArchived'))
     if(persist && this.preparing.has(session.id))throw appError('agentSwitchInProgress')
     const factory=await this.requireInstalled(session)
     const latest = this.session(this.target(session))
+    requireChatControl(this.store,session.id)
     if (persist && this.preparing.has(session.id)) throw appError('agentSwitchInProgress')
     if (persist && latest.provider !== session.provider) return this.connect(latest,options)
     if (persist) Object.assign(session,latest)
@@ -543,6 +565,7 @@ export class Chats {
     if (request.action==='chat.send' && String(request.payload.text).trim()==='/resume') return Promise.reject(appError('chooseTheSessionToResumeInMirai'))
     if (request.action === 'chat.send' && ['/clear','/new'].includes(String(request.payload.text).trim())) {
       return this.serial(request.target,async () => {
+        requireChatControl(this.store,this.session(request.target).id)
         const result=archiveConversation(this,request)
         const active=this.store.sql.prepare('SELECT conversation FROM chat_sessions WHERE id=?').get(result.target.sessionId!)
         if (active?.conversation !== result.target.conversationId) return result
@@ -560,6 +583,7 @@ export class Chats {
   /** Sends at once when the session is idle; while a turn runs, or others wait in the queue, the message joins the queue. */
   private async sendNow(sent: Command): Promise<Data> {
     const session = this.session(sent.target)
+    requireChatControl(this.store,session.id)
     const { displayLocale, ...payload } = sent.payload
     sent = { ...sent, payload }
     if (displayLocale !== undefined) {
@@ -747,6 +771,7 @@ export class Chats {
       return Promise.resolve()
     }
     return this.serial(target, async () => {
+      if (target.sessionId && sessionViewBlocker(this.store,target.sessionId)) return
       while (true) {
         const waiting = queued(this.store, target)[0]
         if (!waiting || waiting.paused) return
@@ -780,7 +805,7 @@ export class Chats {
 
   /** `chat.queue.remove`, `chat.queue.edit`, `chat.queue.resume` and `chat.queue.sendNow` ("Enviar agora": into the running turn, or as a new one). */
   queue(request: Command): Promise<Data> | Data {
-    this.session(request.target)
+    requireChatControl(this.store,this.session(request.target).id)
     if (request.action === 'chat.queue.remove') {
       const result=remove(this.store,request)
       this.cancelMessageApproval(String(request.payload.id))
@@ -823,6 +848,7 @@ export class Chats {
       const existing=this.store.receipt(request)
       if(existing)return existing
       const session=this.session(request.target)
+      requireChatControl(this.store,session.id)
       if(archived(this.store,session.workspace))throw appError('activityArchived')
       const provider=session.provider??'claude'
       const choice=configuration(request.action==='chat.setEffort'?
@@ -871,6 +897,7 @@ export class Chats {
   /** The `/` commands the session's Claude Code offers, plus Mirai's "/clear" and "/new" (both archive the conversation). */
   async commands(request: Command) {
     const session=this.session(request.target)
+    requireChatControl(this.store,session.id)
     const own = ['clear','new'].map(name=>({name,description:'Reiniciar contexto desta sessão',argumentHint:''}))
     own.push({name:'resume',description:'Retomar uma sessão desta atividade',argumentHint:''})
     // Typing the local /resume command, including its initial slash, must not start a provider.
@@ -883,19 +910,22 @@ export class Chats {
 
   /** The next turn uses the chosen model, and so does the session after reopening. */
   async setModel(request: Command) {
-    const session = this.session(request.target), model = textField(request.payload.model, 'Modelo')
-    const app = await this.connect(session)
-    await app.setModel(model)
-    return this.store.once(request, () => {
-      this.store.sql.prepare('UPDATE chat_sessions SET model=?,effort=NULL WHERE id=?').run(model, session.id)
-      this.store.append(request, 'chat.model', { model })
-      return { model }
+    return this.serial(request.target,async ()=>{
+      const session = this.session(request.target), model = textField(request.payload.model, 'Modelo')
+      const app = await this.connect(session)
+      await app.setModel(model)
+      return this.store.once(request, () => {
+        this.store.sql.prepare('UPDATE chat_sessions SET model=?,effort=NULL WHERE id=?').run(model, session.id)
+        this.store.append(request, 'chat.model', { model })
+        return { model }
+      })
     })
   }
 
   setAccessMode(request: Command) {
     return this.serial(request.target, async () => {
       const session = this.session(request.target)
+      requireChatControl(this.store,session.id)
       const accessMode = accessModes.find(mode => mode === request.payload.accessMode)
       if (!accessMode) throw appError('invalidAccessMode')
       if (archived(this.store,session.workspace)) throw appError('activityArchived')
@@ -975,13 +1005,14 @@ export class Chats {
 
   /** `chat.respond`: the person's answer to an approval or question card. */
   respond(request: Command) {
-    this.session(request.target)
+    requireChatControl(this.store,this.session(request.target).id)
     return this.requests.respond(request)
   }
 
   /** Interrupts the running turn without ending the session. */
   async stop(request: Command) {
     const session = this.session(request.target)
+    requireChatControl(this.store,session.id)
     let fresh = false
     const result = this.store.once(request, () => { fresh = true; return { stopped: true } })
     const app = fresh ? await this.connections.get(session.id)?.catch(() => undefined) : undefined

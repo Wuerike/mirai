@@ -318,6 +318,62 @@ test('MIRAI-SESSION-VIEW T3 recusa executar fora do diretório da sessão', asyn
   assert.equal(liveTerminalCount(store),0)
 })
 
+function reserveTestTerminal(store: Store, target: Target) {
+  const intent=beginSessionView(store,command('session.viewTerminal',target),viewOrigin)
+  recordSessionViewTerminal(store,target.sessionId!,intent.generation,{terminalId:'fixture-pty',processId:123})
+  return intent
+}
+
+test('MIRAI-SESSION-VIEW VIEW-09 reserva entrada à visão que tem posse', async t => {
+  const {store,chats,first,call,create,open,sent}=await fixture(t)
+  const sender=await create()
+  const block=reserveTestTerminal(store,first)
+  const before=store.events(0)
+  const issue={issue:{code:'agentTerminalHasControl',args:[]}}
+  await assert.rejects(call('chat.send',first,{text:'Não envie'}),issue)
+  await assert.rejects(call('chat.queue.sendNow',first,{id:'pending'}),issue)
+  await assert.rejects(call('chat.reconnect',first),issue)
+  await assert.rejects(chats.acceptSessionMessage(command('session.message',sender,{text:'Mantenha o destino'}),chats.session(first)),
+    {issue:{code:'sessionDestinationUnavailable',args:[]}})
+  assert.deepEqual(store.events(0),before)
+  assert.equal(open.mock.callCount(),0)
+  assert.equal(sent.length,0)
+  finishSessionView(store,first.sessionId!,block.generation,'terminal')
+  await call('chat.send',first,{text:'Chat retomado'})
+  await t.waitFor(()=>assert.equal(sent.at(-1)?.text,'Chat retomado'))
+})
+
+test('MIRAI-SESSION-VIEW ERR-03 bloqueia encerramento enquanto TUI tem posse', async t => {
+  const {store,chats,first,call}=await fixture(t)
+  const intent=reserveTestTerminal(store,first)
+  await assert.rejects(call('session.end',first),(error: unknown)=>{
+    assert.ok(error instanceof ApplicationError)
+    assert.equal(error.issue.code,'cannotEnd')
+    assert.deepEqual(error.issue.reasons?.items,[{code:'agentTerminalHasControl',args:[]}])
+    return true
+  })
+  assert.equal(chats.session(first).ended_at,null)
+  assert.equal(readSessionView(store,first.sessionId!)?.terminalId,'fixture-pty')
+  finishSessionView(store,first.sessionId!,intent.generation,'terminal')
+  await call('session.end',first)
+  assert.notEqual(chats.session(first,true).ended_at,null)
+})
+
+test('MIRAI-SESSION-VIEW T5 impede mudanças e catálogos conectados enquanto TUI tem posse', async t => {
+  const {store,chats,first,call,open}=await fixture(t)
+  reserveTestTerminal(store,first)
+  const issue={issue:{code:'agentTerminalHasControl',args:[]}}
+  await assert.rejects(call('session.selectProvider',first,{provider:'codex'}),issue)
+  await assert.rejects(call('session.setAccessMode',first,{accessMode:'ask-for-approval'}),issue)
+  await assert.rejects(call('chat.setModel',first,{model:'other'}),issue)
+  await assert.rejects(call('chat.commands',first),issue)
+  await assert.rejects(call('chat.models',first),issue)
+  await assert.rejects(call('chat.send',first,{text:'/clear'}),issue)
+  assert.equal(open.mock.callCount(),0)
+  assert.equal(chats.session(first).provider,'claude')
+  assert.equal(chats.session(first).conversation,first.conversationId)
+})
+
 const unavailableSelection=(error:unknown)=>{
   assert.ok(error instanceof ApplicationError)
   assert.deepEqual(error.issue,{code:'projectBranchUnavailable',args:['Em revisão','revisao']})

@@ -23,6 +23,17 @@ export interface SessionViewTransition extends SessionViewOrigin {
   processId: number | null
 }
 
+export function sessionViewBlocker(store: Store, sessionId: string) {
+  const phase=store.sql.prepare('SELECT phase FROM session_view_transitions WHERE session_id=?').get(sessionId)?.phase
+  if (phase==='terminal') return 'agentTerminalHasControl'
+  if (phase) return 'operationInProgress'
+}
+
+export function requireChatControl(store: Store, sessionId: string) {
+  const blocker=sessionViewBlocker(store,sessionId)
+  if (blocker) throw appError(blocker)
+}
+
 export function readSessionView(store: Store, sessionId: string): SessionViewTransition | undefined {
   const row = store.sql.prepare(`SELECT session_id AS sessionId, conversation, generation, operation_id AS operationId,
     phase, provider, thread_id AS threadId, profile, cwd, checkpoint, terminal_id AS terminalId, process_id AS processId

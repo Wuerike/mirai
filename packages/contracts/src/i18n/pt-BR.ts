@@ -256,6 +256,7 @@ export const ptBRErrors = {
   theSourceDidNotFinishTheSummary: "A origem não concluiu o resumo",
   theTerminalIsStillRunning: "O terminal continua em execução",
   agentExitUnconfirmed: "Não foi possível confirmar o encerramento do processo do agente",
+  agentTerminalHasControl: "Saia primeiro do agente no terminal",
   theTitleSuggestionIsAlreadyClosed: "A sugestão de título já foi encerrada",
   theWorktreeBranchChanged: "A branch da worktree foi alterada",
   thisMessageIsNoLongerQueued: "Esta mensagem não está mais na fila",

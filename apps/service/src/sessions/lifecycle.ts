@@ -4,11 +4,14 @@ import { archived } from '../lifecycle/archive'
 import type { Store } from '../storage/database'
 import { removeSessionTab } from '../workspaces/tabs'
 import { clearGrants } from './permissions'
+import { sessionViewBlocker } from './sessionViewState'
 import { type Chats, type ChatSession, textField } from './chats'
 
 /** Work that would lose its conversation on reset, or its agent on close. */
 export function conversationBlockers(store:Store, session:ChatSession) {
   const {sql}=store, reasons:SimpleMessage[]=[]
+  const viewBlocker=sessionViewBlocker(store,session.id)
+  if (viewBlocker) reasons.push({code:viewBlocker,args:[]})
   if(sql.prepare(`SELECT 1 FROM events start WHERE kind='turn.started' AND json_extract(target,'$.sessionId')=?
     AND NOT EXISTS (SELECT 1 FROM events finish WHERE finish.kind='turn.completed'
       AND json_extract(finish.target,'$.sessionId')=json_extract(start.target,'$.sessionId')
