@@ -182,6 +182,7 @@ export interface AgentClient {
   id: ProviderName
   status: 'missing' | 'login' | 'ready' | 'incompatible' | 'failed'
   version?: string
+  catalogIdentity?: string
 }
 export interface AgentInventoryState {
   environmentId: string

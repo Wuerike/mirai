@@ -1,4 +1,5 @@
-import {ApplicationError,appError,isProviderName,type AgentInstallation,type AgentInventoryState,type Command,type Target} from '@mirai/contracts'
+import {ApplicationError,appError,isProviderName,providerNames,type AgentClient,type AgentInstallation,type AgentInventoryState,type Command,type ProviderName,type Target} from '@mirai/contracts'
+import {createHash,randomUUID} from 'node:crypto'
 import {homedir} from 'node:os'
 import type {Store} from '../storage/database'
 import {AgentInventory,type AgentEnvironment,type inspectAgent} from './inventory'
@@ -40,6 +41,9 @@ class ProviderSetup {
   private readonly logins:ProviderLogins
   private readonly detections=new Map<string,Promise<AgentInventoryState>>()
   private readonly jobs=new Map<string,InstallationJob>()
+  private readonly catalogServiceId=randomUUID()
+  private readonly catalogRevisions=new Map<string,number>()
+  private readonly catalogClients=new Map<string,AgentClient>()
   private closed=false
 
   constructor(private readonly store:Store,private readonly options:ProviderSetupOptions={}){
@@ -51,6 +55,32 @@ class ProviderSetup {
   }
 
   get busy(){return this.jobs.size>0||this.logins.busy}
+
+  private revision(key:string){return this.catalogRevisions.get(key)??0}
+
+  private invalidateCatalog(key:string){
+    this.catalogClients.delete(key)
+    this.catalogRevisions.set(key,this.revision(key)+1)
+  }
+
+  catalogContext(environment:AgentEnvironment,cwd:string,provider:ProviderName){
+    const agentKey=JSON.stringify([environment.id,provider])
+    const agent=this.catalogClients.get(agentKey)
+    const epoch=this.revision(agentKey)
+    const persistent=agent?.status==='ready'&&!!agent.catalogIdentity&&!!agent.version
+    const key=createHash('sha256').update(JSON.stringify([
+      environment.id,cwd,provider,agent?.version,persistent?agent?.catalogIdentity:[this.catalogServiceId,epoch],
+    ])).digest('hex')
+    return {key,persistent,revision:`${this.catalogServiceId}:${epoch}`,current:()=>!this.closed&&this.revision(agentKey)===epoch}
+  }
+
+  private catalogStatus(environment:AgentEnvironment){
+    return Object.fromEntries(Object.keys(providerNames).map(id=>[id,`${this.catalogServiceId}:${this.revision(JSON.stringify([environment.id,id]))}`]))
+  }
+
+  private publicInventory(snapshot:AgentInventoryState|null){
+    return snapshot&&{...snapshot,clients:snapshot.clients.map(({catalogIdentity:_,...client})=>client)}
+  }
 
   release(owner:object){
     for(const job of this.jobs.values())if(job.owner===owner)job.controller.abort()
@@ -69,7 +99,19 @@ class ProviderSetup {
     if(pending)return pending
     const installing=Array.from(this.jobs.values()).filter(job=>job.state.environmentId===environment.id)
     if(installing.length)return Promise.all(installing.map(job=>job.pending)).then(()=>this.detect(environment))
-    const result=this.inventory.detect(environment).finally(()=>this.detections.delete(environment.id))
+    const epochs=this.catalogStatus(environment)
+    const result=this.inventory.detect(environment).then(snapshot=>{
+      const latest=this.catalogStatus(environment)
+      for(const client of snapshot.clients){
+        if(epochs[client.id]!==latest[client.id])continue
+        const key=JSON.stringify([environment.id,client.id])
+        const previous=this.catalogClients.get(key)
+        if(previous?.catalogIdentity!==client.catalogIdentity||previous?.version!==client.version||previous?.status!==client.status)
+          this.catalogRevisions.set(key,this.revision(key)+1)
+        this.catalogClients.set(key,client)
+      }
+      return snapshot
+    }).finally(()=>this.detections.delete(environment.id))
     this.detections.set(environment.id,result)
     return result
   }
@@ -95,12 +137,15 @@ class ProviderSetup {
       if(this.closed)throw appError('serviceDisconnected')
       if(request.action==='providers.login'&&isProviderName(payload.provider)&&this.jobs.has(environment.id+'/'+payload.provider))
         throw appError('operationInProgress')
-      return this.logins.request(request,environment,owner)
+      const starting=request.action==='providers.login'&&isProviderName(payload.provider)&&!this.logins.running(environment,payload.provider)
+      const result=this.logins.request(request,environment,owner)
+      if(starting)this.invalidateCatalog(JSON.stringify([environment.id,payload.provider]))
+      return result
     }
     if(request.action==='providers.detect'||request.action==='providers.status'){
       if(Object.keys(payload).length)throw appError('invalidAccess')
-      return request.action==='providers.detect'?{inventory:await this.detect(environment)}:
-        {inventory:this.inventory.read(environment.id)??null,installations:this.status(environment)}
+      if(request.action==='providers.detect')return {inventory:this.publicInventory(await this.detect(environment)),catalogRevisions:this.catalogStatus(environment)}
+      return {inventory:this.publicInventory(this.inventory.read(environment.id)??null),installations:this.status(environment),catalogRevisions:this.catalogStatus(environment)}
     }
     const provider=payload.provider
     if(!isProviderName(provider))throw appError('unknownProvider')
@@ -121,6 +166,7 @@ class ProviderSetup {
     const state:AgentInstallation={operationId:request.operationId,environmentId:environment.id,provider,status:'installing'}
     const record=(update:AgentInstallation)=>this.store.append(request,'providers.installation',{...update})
     const accepted=this.store.once(request,()=>{record(state);return {installation:state}})
+    this.invalidateCatalog(JSON.stringify([environment.id,provider]))
     const detected=this.detections.get(environment.id)
     const pending=Promise.resolve(detected).then(async()=>{
       try{

@@ -1,4 +1,8 @@
 import manifest from '../../package.json'
+import {createHash} from 'node:crypto'
+import {stat} from 'node:fs/promises'
+import {homedir} from 'node:os'
+import {join,resolve as resolvePath} from 'node:path'
 import {ApplicationError,appError,isRecord,providerNames,type AgentClient,type AgentInventoryState,type ProviderName} from '@mirai/contracts'
 import {probeAgentProgram,resolveAgentProgram,runAgentProgram,startAgentProgram,type AgentProgram} from './program'
 import {openCopilotUsage} from './copilotUsage'
@@ -13,7 +17,39 @@ export interface AgentEnvironment {
 const providers=Object.keys(providerNames) as ProviderName[]
 const unsupported=()=>appError('agentAcpIncompatible','')
 
-async function claudeStatus(program:AgentProgram) {
+function identity(...values:unknown[]) {
+  return createHash('sha256').update(JSON.stringify(values)).digest('hex')
+}
+
+async function fileStamp(path:string) {
+  try{
+    const file=await stat(path)
+    return [path,file.ino,file.ctimeMs,file.mtimeMs,file.size]
+  }catch(error){
+    if(isRecord(error)&&error.code==='ENOENT')return [path]
+    throw error
+  }
+}
+
+async function catalogIdentity(id:ProviderName,program:AgentProgram,account:string|undefined) {
+  const {env}=program
+  const setup=Object.entries(env).filter(([key])=>/^(HOME$|USERPROFILE$|XDG_|MIRAI_|CODEX_|OPENAI_|CLAUDE_|ANTHROPIC_|COPILOT_|GITHUB_|GH_|OPENCODE_)|_API_KEY$/.test(key)).sort(([a],[b])=>a.localeCompare(b))
+  if(id!=='opencode')return account?identity(program.binary,program.distribution,account,setup):undefined
+  if(program.distribution||program.fromWindows)return undefined
+  const home=(process.platform==='win32'?env.USERPROFILE:env.HOME)||homedir()
+  const data=join(env.XDG_DATA_HOME||join(home,'.local','share'),'opencode')
+  const config=join(env.XDG_CONFIG_HOME||join(home,'.config'),'opencode')
+  const paths=[join(data,'auth.json'),join(data,'opencode.db'),join(data,'opencode.db-wal'),
+    join(config,'opencode.json'),join(config,'opencode.jsonc')]
+  if(env.OPENCODE_CONFIG)paths.push(resolvePath(program.cwd,env.OPENCODE_CONFIG))
+  if(env.OPENCODE_CONFIG_DIR)paths.push(...['opencode.json','opencode.jsonc'].map(name=>resolvePath(program.cwd,env.OPENCODE_CONFIG_DIR!,name)))
+  const stamps=await Promise.all(paths.map(fileStamp)).catch(()=>undefined)
+  return stamps?identity(program.binary,setup,stamps):undefined
+}
+
+type Authentication={ready:boolean;account?:string}
+
+async function claudeStatus(program:AgentProgram):Promise<Authentication> {
   const status=await runAgentProgram(program,['auth','status','--json']).catch((error:unknown)=>{
     if(isRecord(error)&&error.code===1&&typeof error.stdout==='string'&&error.stdout.trim())return error.stdout
     if(isRecord(error)&&error.code===2)throw unsupported()
@@ -21,10 +57,11 @@ async function claudeStatus(program:AgentProgram) {
   })
   const data:unknown=JSON.parse(status)
   if(!isRecord(data)||typeof data.loggedIn!=='boolean')throw unsupported()
-  return data.loggedIn
+  const account=[data.accountId,data.email].find(value=>typeof value==='string'&&value.trim())
+  return {ready:data.loggedIn,...account?{account:identity(account,data.orgId??data.organization)}:{}}
 }
 
-async function agentAuthenticated(id:ProviderName,program:AgentProgram):Promise<boolean> {
+async function agentAuthenticated(id:ProviderName,program:AgentProgram):Promise<Authentication> {
   if(id==='claude')return claudeStatus(program)
   const codex=id==='codex'
   const args=codex?['app-server']:id==='copilot'?
@@ -39,18 +76,21 @@ async function agentAuthenticated(id:ProviderName,program:AgentProgram):Promise<
       rpc.notify('initialized')
       const auth=await rpc.request('account/read',{refreshToken:false},5000)
       if(typeof auth.requiresOpenaiAuth!=='boolean')throw unsupported()
-      return !!auth.account||!auth.requiresOpenaiAuth
+      const account=isRecord(auth.account)?[auth.account.accountId,auth.account.email].find(value=>typeof value==='string'&&value.trim()):undefined
+      return {ready:!!auth.account||!auth.requiresOpenaiAuth,...account?{account:identity(account)}:{}}
     }
     const hello=await rpc.request('initialize',{protocolVersion:1,clientCapabilities:{},clientInfo},5000)
     if(hello.protocolVersion!==1||!isRecord(hello.agentInfo)||hello.agentInfo.name?.toString().toLowerCase()!==id||
       !isRecord(hello.agentCapabilities)||hello.agentCapabilities.loadSession!==true)throw unsupported()
   }finally{rpc.close()}
   // OpenCode can open conversations using its built-in models without a provider account.
-  if(id==='opencode')return true
+  if(id==='opencode')return {ready:true}
   const usage=await openCopilotUsage(async()=>program)
   try{
     await usage.start()
-    return (await usage.active()).isAuthenticated||!!program.env.COPILOT_PROVIDER_BASE_URL
+    const active=await usage.active()
+    return {ready:active.isAuthenticated||!!program.env.COPILOT_PROVIDER_BASE_URL,
+      ...active.login&&active.host?{account:identity(active.login,active.host,active.authType)}:{}}
   }finally{await usage.close()}
 }
 
@@ -65,7 +105,9 @@ export async function inspectAgent(id:ProviderName,environment:AgentEnvironment,
   try{
     version=(await probeAgentProgram(program)).match(/(?<![\w.])v?(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)\b/)?.[1]
     if(!version)return {id,status:'incompatible'}
-    return {id,status:await agentAuthenticated(id,program)?'ready':'login',version}
+    const auth=await agentAuthenticated(id,program)
+    const binding=auth.ready?await catalogIdentity(id,program,auth.account):undefined
+    return {id,status:auth.ready?'ready':'login',version,...binding?{catalogIdentity:binding}:{}}
   }catch(error){
     const incompatible=error instanceof ApplicationError && error.issue.code==='agentAcpIncompatible' ||
       error instanceof RpcRequestError && error.code===-32601
