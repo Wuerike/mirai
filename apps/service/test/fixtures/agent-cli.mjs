@@ -6,7 +6,7 @@ import {spawn} from 'node:child_process'
 import assert from 'node:assert/strict'
 import {answer,communication,draftsContext} from './agent-script.mjs'
 const [name,agentVersion='1.19.6',behavior,trace,allowed]=process.argv.slice(2),pending=new Map(),requests=new Map()
-let thread=randomUUID(), turnId, dynamicTools, config, instructions, openingSandbox, modeId
+let thread=randomUUID(), turnId, dynamicTools, config, instructions, openingSandbox, modeId, allowAll
 let server,seq=100,activePrompt
 const installed=behavior==='installed'
 const tracePath=process.env.MIRAI_TEST_AGENT_TRACE
@@ -36,7 +36,14 @@ if(installed){
   if(name==='copilot'){
     assert.ok(flags.includes('--acp'))
     assert.ok(flags.includes('--stdio'))
-    assert.ok(flags.find(flag=>flag.startsWith('--available-tools=')).split('=')[1].split(',').every(tool=>tool.startsWith('mirai-mirai_')))
+    allowAll=flags.includes('--allow-all')
+    const catalog=flags.find(flag=>flag.startsWith('--available-tools='))
+    if(allowAll){
+      assert.equal(catalog,undefined)
+      assert.ok(flags.includes('--no-sandbox'))
+    }else{
+      assert.ok(catalog.split('=')[1].split(',').every(tool=>tool.startsWith('mirai-mirai_')))
+    }
   }
 }
 const send=packet=>process.stdout.write(JSON.stringify(packet)+'\n')
@@ -145,8 +152,12 @@ async function handle({method,params,id,result,error}){
         assert.equal(config['features.shell_tool'],false)
         assert.equal(params.sandboxPolicy.networkAccess,false)
         assert.equal(JSON.parse(await scopedTool('mirai_file',{path:source,operation:'read'})).content,'conteúdo externo')
-        await assert.rejects(scopedTool('mirai_file',{path:'autorizado.txt',operation:'write',content:'ask'}),/aprovação negada/i)
-        await assert.rejects(scopedTool('mirai_exec',{command:'printf teste'}),/aprovação negada/i)
+        const search=JSON.parse(await scopedTool('mirai_file',{path:source,operation:'search',query:'externo'}))
+        assert.equal(search.matches[0].text,'conteúdo externo')
+        if(mode!=='read'){
+          await assert.rejects(scopedTool('mirai_file',{path:'autorizado.txt',operation:'write',content:'ask'}),/aprovação negada/i)
+          await assert.rejects(scopedTool('mirai_exec',{command:'printf teste'}),/aprovação negada/i)
+        }
       }
       text='Permissões conferidas'
     }else text=await draftsContext(prompt,instructions,()=>dynamicTools??mcp(),scopedTool)??await communication(prompt,scopedTool,rejectNative,requestNative)??await answer(prompt,file)
@@ -166,6 +177,7 @@ async function handle({method,params,id,result,error}){
       const {mode,source,destination}=JSON.parse(prompt.slice('MIRAI ACP ACCESS '.length))
       const full=mode==='full'
       const permission=JSON.parse(process.env.OPENCODE_PERMISSION??'{}')
+      if(name==='copilot')assert.equal(allowAll,full)
       if(name==='opencode'){
         assert.equal(permission['*'],full?'allow':'ask')
         assert.equal(modeId,full?undefined:'mirai_approval')
@@ -186,10 +198,20 @@ async function handle({method,params,id,result,error}){
         assert.equal(permission.external_directory,'allow')
         await approve('read','ler',{filePath:source},'allow')
         assert.equal(readFileSync(source,'utf8'),'conteúdo externo')
-        await approve('edit','editar',{filePath:destination},'deny')
-        await approve('execute','comando',{command:'printf teste'},'deny')
-        await approve('fetch','rede',{url:'https://example.test/'},'deny')
-        await approve('other','notes_save',{title:'Teste'},'deny')
+        if(mode!=='read'){
+          await approve('edit','editar',{filePath:destination},'deny')
+          await approve('execute','comando',{command:'printf teste'},'deny')
+          await approve('fetch','rede',{url:'https://example.test/'},'deny')
+          await approve('other','notes_save',{title:'Teste'},'deny')
+        }
+      }else{
+        assert.equal(JSON.parse(await scopedTool('mirai_file',{path:source,operation:'read'})).content,'conteúdo externo')
+        const search=JSON.parse(await scopedTool('mirai_file',{path:source,operation:'search',query:'externo'}))
+        assert.equal(search.matches[0].text,'conteúdo externo')
+        if(mode!=='read'){
+          await assert.rejects(scopedTool('mirai_file',{path:'autorizado.txt',operation:'write',content:'ask'}),/aprovação negada/i)
+          await assert.rejects(scopedTool('mirai_exec',{command:'printf teste'}),/aprovação negada/i)
+        }
       }
       text='Permissões conferidas'
     }else if(behavior==='service'){

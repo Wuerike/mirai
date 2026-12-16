@@ -184,85 +184,85 @@ test('PACK Copilot preserva o texto e a fila FIFO quando Enviar agora está indi
   assert.deepEqual(frames.filter(entry=>entry.kind==='prompt').map(entry=>entry.text),messages)
 })
 
-test('Claude aplica o modo no hook antes de ler, editar, executar, acessar a rede ou chamar MCP',async t=>{
-  const {root,path,target,call,chats,records}=await localFixture(t,'claude')
+const accessProtocols: Record<ProviderId,{prompt:string; restrictedTools:string[]}> = {
+  claude:{prompt:'MIRAI AUTH ',restrictedTools:['Write','Bash','WebFetch','mcp__notes__save']},
+  codex:{prompt:'MIRAI CODEX ACCESS ',restrictedTools:['mirai_file','mirai_exec']},
+  opencode:{prompt:'MIRAI ACP ACCESS ',restrictedTools:['Edit','Bash','WebFetch','notes_save']},
+  copilot:{prompt:'MIRAI ACP ACCESS ',restrictedTools:['mirai_file','mirai_exec']},
+}
+
+async function scopedAccess(t:TestContext,provider:ProviderId) {
+  const fixture=await localFixture(t,provider)
+  const {root,path,target,call,records}=fixture
   const source=join(root,'externo.txt'), destination=join(path,'autorizado.txt')
   await writeFile(source,'conteúdo externo')
-  await call('session.setAccessMode',target,{accessMode:'ask-for-approval'})
-  const prompt=(mode:string)=>'MIRAI AUTH '+JSON.stringify({mode,source,destination})
-  await call('chat.send',target,{text:prompt('ask')})
-  const thread=chats.session(target).thread_id
+  const {prompt,restrictedTools}=accessProtocols[provider]
+  const send=(mode:'read'|'ask'|'full')=>call('chat.send',target,{text:prompt+JSON.stringify({mode,source,destination})})
+  const approvals=()=>records().filter(e=>e.kind==='chat.request'&&e.payload.state==='pending')
   const card=()=>records().findLast(e=>e.kind==='chat.request')?.payload
-  for(const tool of ['Write','Bash','WebFetch','mcp__notes__save']){
-    await until(()=>card()?.state==='pending'&&card()?.tool===tool)
-    if(tool==='Write'){
+  const finished=async(count:number)=>{
+    await until(()=>records().filter(e=>e.kind==='turn.completed').length===count)
+    assert.equal(records().findLast(e=>e.kind==='turn.completed')?.payload.status,'completed')
+  }
+  async function denyTools(onFirst?:()=>Promise<void>){
+    for(const tool of restrictedTools){
+      await until(()=>card()?.state==='pending'&&card()?.tool===tool)
+      await assert.rejects(readFile(destination),{code:'ENOENT'})
+      if(tool===restrictedTools[0])await onFirst?.()
+      await call('chat.respond',target,{requestId:card()?.requestId,decision:'deny'})
+    }
+  }
+  return {...fixture,send,finished,denyTools,approvals,destination,restrictedTools}
+}
+
+test('PERM-04 Os quatro agentes executam ferramentas nativas em Acesso total sem cartão do Mirai',async t=>{
+  for(const provider of Object.keys(accessProtocols) as ProviderId[]) await t.test(provider,async t=>{
+    const {send,finished,destination,approvals}=await scopedAccess(t,provider)
+    await send('full')
+    await finished(1)
+    assert.equal(await readFile(destination,'utf8'),'full')
+    assert.deepEqual(approvals(),[])
+  })
+})
+
+test('PERM-07 O primeiro turno após a troca usa o novo modo e preserva a conversa',async t=>{
+  for(const provider of Object.keys(accessProtocols) as ProviderId[]) await t.test(provider,async t=>{
+    const {call,target,send,finished,denyTools,chats,destination,restrictedTools,approvals}=await scopedAccess(t,provider)
+    await call('session.setAccessMode',target,{accessMode:'ask-for-approval'})
+    await send('ask')
+    const thread=chats.session(target).thread_id
+    await denyTools(async()=>{
       await call('session.setAccessMode',target,{accessMode:'full-access'})
       assert.equal(chats.session(target).accessMode,'ask-for-approval')
-      await assert.rejects(readFile(destination),{code:'ENOENT'})
-    }
-    await call('chat.respond',target,{requestId:card()?.requestId,decision:'deny'})
-  }
-  await until(()=>records().some(e=>e.kind==='turn.completed'))
-  assert.equal(records().findLast(e=>e.kind==='turn.completed')?.payload.status,'completed')
-  assert.equal(records().filter(e=>e.kind==='chat.request'&&e.payload.state==='pending').length,4)
-  await assert.rejects(readFile(destination),{code:'ENOENT'})
-  await call('chat.send',target,{text:prompt('full')})
-  await until(()=>records().filter(e=>e.kind==='turn.completed').length===2)
-  assert.equal(records().findLast(e=>e.kind==='turn.completed')?.payload.status,'completed')
-  assert.equal(chats.session(target).thread_id,thread)
-  assert.equal(chats.session(target).accessMode,'full-access')
-  assert.equal(await readFile(destination,'utf8'),'full')
-  assert.equal(records().filter(e=>e.kind==='chat.request'&&e.payload.state==='pending').length,4)
+    })
+    await finished(1)
+    await send('full')
+    await finished(2)
+    assert.equal(chats.session(target).thread_id,thread)
+    assert.equal(chats.session(target).accessMode,'full-access')
+    assert.equal(await readFile(destination,'utf8'),'full')
+    assert.equal(approvals().length,restrictedTools.length)
+  })
 })
 
-test('Codex reabre a conversa com o sandbox do próximo turno e medeia operações restritas',async t=>{
-  const {root,path,target,call,chats,records}=await localFixture(t,'codex')
-  const source=join(root,'externo.txt'), destination=join(path,'autorizado.txt')
-  await writeFile(source,'conteúdo externo')
-  await call('session.setAccessMode',target,{accessMode:'ask-for-approval'})
-  const prompt=(mode:string)=>'MIRAI CODEX ACCESS '+JSON.stringify({mode,source,destination})
-  await call('chat.send',target,{text:prompt('ask')})
-  const thread=chats.session(target).thread_id
-  const card=()=>records().findLast(e=>e.kind==='chat.request')?.payload
-  for(const tool of ['mirai_file','mirai_exec']){
-    await until(()=>card()?.state==='pending'&&card()?.tool===tool)
-    if(tool==='mirai_file')await call('session.setAccessMode',target,{accessMode:'full-access'})
-    await assert.rejects(readFile(destination),{code:'ENOENT'})
-    await call('chat.respond',target,{requestId:card()?.requestId,decision:'deny'})
-  }
-  await until(()=>records().some(e=>e.kind==='turn.completed'))
-  assert.equal(records().findLast(e=>e.kind==='turn.completed')?.payload.status,'completed')
-  assert.equal(chats.session(target).accessMode,'ask-for-approval')
-  await call('chat.send',target,{text:prompt('full')})
-  await until(()=>records().filter(e=>e.kind==='turn.completed').length===2)
-  assert.equal(records().findLast(e=>e.kind==='turn.completed')?.payload.status,'completed')
-  assert.equal(chats.session(target).thread_id,thread)
-  assert.equal(await readFile(destination,'utf8'),'full')
-  assert.equal(records().filter(e=>e.kind==='chat.request'&&e.payload.state==='pending').length,2)
+test('APROV-01 Leitura e busca local inclusive fora da atividade não pedem aprovação',async t=>{
+  for(const provider of Object.keys(accessProtocols) as ProviderId[]) await t.test(provider,async t=>{
+    const {target,call,send,finished,approvals}=await scopedAccess(t,provider)
+    await call('session.setAccessMode',target,{accessMode:'ask-for-approval'})
+    await send('read')
+    await finished(1)
+    assert.deepEqual(approvals(),[])
+  })
 })
 
-test('OpenCode aplica as decisões ACP uma vez e carrega o mesmo histórico na troca de modo',async t=>{
-  const {root,path,target,call,chats,records}=await localFixture(t,'opencode')
-  const source=join(root,'externo.txt'), destination=join(path,'autorizado.txt')
-  await writeFile(source,'conteúdo externo')
-  await call('session.setAccessMode',target,{accessMode:'ask-for-approval'})
-  const prompt=(mode:string)=>'MIRAI ACP ACCESS '+JSON.stringify({mode,source,destination})
-  await call('chat.send',target,{text:prompt('ask')})
-  const thread=chats.session(target).thread_id
-  const card=()=>records().findLast(e=>e.kind==='chat.request')?.payload
-  for(const tool of ['Edit','Bash','WebFetch','notes_save']){
-    await until(()=>card()?.state==='pending'&&card()?.tool===tool)
-    if(tool==='Edit')await call('session.setAccessMode',target,{accessMode:'full-access'})
+test('APROV-02 APROV-04 Operações restritas aguardam aprovação e a negativa impede o efeito',async t=>{
+  for(const provider of Object.keys(accessProtocols) as ProviderId[]) await t.test(provider,async t=>{
+    const {target,call,send,finished,denyTools,approvals,destination,restrictedTools}=await scopedAccess(t,provider)
+    await call('session.setAccessMode',target,{accessMode:'ask-for-approval'})
+    await send('ask')
+    await denyTools()
+    await finished(1)
+    assert.deepEqual(approvals().map(e=>e.payload.tool),restrictedTools)
     await assert.rejects(readFile(destination),{code:'ENOENT'})
-    await call('chat.respond',target,{requestId:card()?.requestId,decision:'deny'})
-  }
-  await until(()=>records().some(e=>e.kind==='turn.completed'))
-  assert.equal(records().findLast(e=>e.kind==='turn.completed')?.payload.status,'completed')
-  assert.equal(chats.session(target).accessMode,'ask-for-approval')
-  await call('chat.send',target,{text:prompt('full')})
-  await until(()=>records().filter(e=>e.kind==='turn.completed').length===2)
-  assert.equal(records().findLast(e=>e.kind==='turn.completed')?.payload.status,'completed')
-  assert.equal(chats.session(target).thread_id,thread)
-  assert.equal(await readFile(destination,'utf8'),'full')
-  assert.equal(records().filter(e=>e.kind==='chat.request'&&e.payload.state==='pending').length,4)
+  })
 })

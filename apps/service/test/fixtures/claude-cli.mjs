@@ -74,9 +74,11 @@ async function agent(frame){
     await hook('Read',{file_path:source},'allow')
     assert.equal(readFileSync(source,'utf8'),'conteúdo externo')
     await hook('Grep',{path:source,pattern:'externo'},'allow')
-    await hook('Write',{file_path:destination,content:mode},mode==='full'?'allow':'deny')
-    if(mode==='full')writeFileSync(destination,mode)
-    else{
+    if(mode==='full'){
+      await hook('Write',{file_path:destination,content:mode},'allow')
+      writeFileSync(destination,mode)
+    }else if(mode!=='read'){
+      await hook('Write',{file_path:destination,content:mode},'deny')
       await hook('Bash',{command:'printf teste'},'deny')
       await hook('WebFetch',{url:'https://example.test/'},'deny')
       await hook('mcp__notes__save',{title:'Teste'},'deny')

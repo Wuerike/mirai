@@ -60,7 +60,8 @@ export class AcpConversation implements ChatProvider {
       this.thread=id??String(session.sessionId)
       if (this.agent==='OpenCode' && accessMode==='ask-for-approval' && !options.summary)
         await rpc.request('session/set_mode',{sessionId:this.thread,modeId:'mirai_approval'},10_000)
-      this.instructions=instructions
+      this.instructions=this.agent==='Copilot' && accessMode==='ask-for-approval' && !options.summary ?
+        [instructions,'Use mirai_file for local reads, searches and edits. Use mirai_exec for terminal commands and network access. Mirai handles approvals for writes and commands.'].filter(Boolean).join('\n') : instructions
       this.modelsFrom(session)
       if(options.model)await this.setModel(options.model)
       return this.thread
