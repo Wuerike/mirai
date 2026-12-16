@@ -31,7 +31,6 @@ import { providerMessageText } from '../src/providers/provider'
 import { providerRegistry } from '../src/providers/registry'
 import { resolveAgentProgram } from '../src/providers/program'
 import { Claude } from '../src/providers/claude'
-import { forkClaudeHistory } from '../src/providers/claudeHistory'
 import { initRestore } from '../src/sessions/restore'
 import { Store } from '../src/storage/database'
 import { recoverService, serve } from '../src/server'
@@ -639,40 +638,17 @@ test('sessoes independentes na raiz',async t=>{
   assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM write_reservations').get()?.n,0)
 })
 
-test('historico especifico',async t=>{
-  const {call,chats,store,scope,dir,create,tool,checkout}=await fixture(t)
-  const {tree,cwd:path}=checkout(),otherTree=checkout().tree,independent=await create()
-  const source=(await call('assignment.start',independent,{title:'Leitura',instruction:'ler',intent:'read',worktreeIds:[tree]})).target as Target
-  const thread=chats.session(source).thread_id!,turnId=randomUUID(),reply=randomUUID(),later=randomUUID()
+test('Terminal acompanha o histórico do Claude disponível',async t=>{
+  const {call,chats,store,scope,dir,create}=await fixture(t)
+  const source=await create()
+  const {cwd:path}=chats.session(source)
   const previous=process.env.CLAUDE_CONFIG_DIR
   process.env.CLAUDE_CONFIG_DIR=join(dir,'claude-config')
   t.after(()=>{if(previous===undefined)delete process.env.CLAUDE_CONFIG_DIR;else process.env.CLAUDE_CONFIG_DIR=previous})
   const folder=join(process.env.CLAUDE_CONFIG_DIR,'projects',path.replace(/[^a-zA-Z0-9]/g,'-'))
   mkdirSync(folder,{recursive:true})
-  const base={cwd:path,sessionId:thread,timestamp:new Date().toISOString(),isSidechain:false}
-  const transcript=[{...base,type:'user',uuid:turnId,parentUuid:null,message:{role:'user',content:'mensagem original'}},
-    {...base,type:'assistant',uuid:reply,parentUuid:turnId,message:{id:reply,role:'assistant',content:[{type:'text',text:'resposta'}]}},
-    {...base,type:'user',uuid:later,parentUuid:reply,message:{role:'user',content:'turno posterior'}}]
-  writeFileSync(join(folder,`${thread}.jsonl`),transcript.map(row=>JSON.stringify(row)).join('\n')+'\n')
-  const req=command('provider.event',{...source,turnId})
-  store.append(req,'turn.started',{});store.append(req,'turn.completed',{lastAssistantUuid:reply})
-  const laterReq=command('provider.event',{...source,turnId:later});store.append(laterReq,'turn.started',{});store.append(laterReq,'turn.completed',{})
-  const branch=(await call('chat.fork',source,{turnId})).target as Target
-  const opened=store.events(0).find(e=>e.kind==='session.opened' && e.target.sessionId===branch.sessionId)
-  assert.deepEqual(opened?.payload.titleSource,{kind:'branch',base:'Leitura',sessionId:source.sessionId})
-  assert.notEqual(branch.sessionId,source.sessionId);assert.equal(chats.session(branch).role,'branch')
-  assert.deepEqual(store.events(0).filter(e=>e.target.sessionId===branch.sessionId && e.kind==='chat.message').map(e=>e.payload.text),['mensagem original'])
-  assert.equal(chats.session(branch).accessMode,chats.session(source).accessMode)
-  assert.equal(chats.session(branch).parent,source.sessionId)
-  await assert.rejects(call('session.setAccessMode',branch,{accessMode:'full-access'}),/origem/)
-  store.sql.prepare('UPDATE chat_sessions SET parent=NULL WHERE id=?').run(branch.sessionId!)
-  initRestore(store);assert.equal(chats.session(branch).parent,source.sessionId)
-  await assert.rejects(tool(branch,'mirai_file',{operation:'list',worktreeId:otherTree}),/fora da atribuição/)
-  await assert.rejects(tool(branch,'mirai_file',{operation:'write',path:'x',content:'x'}),/Somente leitura/)
-  await call('assignment.promote',source)
-  await tool(branch,'mirai_file',{operation:'write',path:'x',content:'reservado'})
-  await tool(source,'mirai_result',{result:'feito'});await chats.deliveries.flush()
-  await assert.rejects(tool(branch,'mirai_file',{operation:'write',path:'x',content:'depois'}),/encerrada/)
+  const transcript=[{cwd:path,type:'user',uuid:randomUUID(),parentUuid:null,
+    timestamp:new Date().toISOString(),message:{role:'user',content:'histórico do terminal'}}]
   const term=await call('terminal.create',source)
   await assert.rejects(call('chat.adopt',scope,{terminalId:term.id}),/conversa do Claude/)
   if(process.platform!=='linux'){
@@ -1373,6 +1349,16 @@ test('prévia delimita as novidades por conversa e consulta só a origem, com co
   await assert.rejects(()=>call('handoff.preview',first,{provider:'codex'}),/solicitação|pedido|resposta|pergunta/)
 })
 
+test('Ramificar daqui é recusado e deixa a sessão e a conversa intactas', async t => {
+  const {call,chats,store,first}=await fixture(t)
+  await call('chat.send',first,{text:'Mensagem original'})
+  const before=store.events(0),session=chats.session(first)
+  await assert.rejects(call('chat.fork',first,{turnId:randomUUID()}),
+    {issue:{code:'unknownCommand',args:['chat.fork']}})
+  assert.deepEqual(store.events(0),before)
+  assert.deepEqual(chats.session(first),session)
+})
+
 test('Voltar até aqui é recusado e preserva o histórico e as novidades da passagem',async t=>{
   const {store,chats,first,call}=await fixture(t)
   const append=(kind:string,payload:Data,turnId?:string)=>store.append(command('chat.test',turnId?{...first,turnId}:first),kind,payload)
@@ -1736,45 +1722,25 @@ test('PACK-002 Inclui sessões abertas sem aba', async t => {
 
 test('PACK-018 Cada entrada tem tipo título ID e disponibilidade', async t => {
   const runtime = packProviders()
-  const { call, first, create, chats, dir, path } = await fixture(t, { providers: runtime.providers })
+  const { call, first, create, chats } = await fixture(t, { providers: runtime.providers })
   const ended = await create()
   await call('session.end', ended)
   const child = (await call('assignment.start', first, { title: 'Delegada', instruction: 'Revisar' })).target as Target
-  await call('chat.send', first, { text: 'Criar um ponto para ramificar' })
+  await call('chat.send', first, { text: 'Abrir o diretório' })
   const thread = chats.session(first).thread_id!
-  const turn = runtime.connections.get(thread)?.turn
-  assert.ok(turn)
-  const reply = randomUUID()
-  const previousConfig = process.env.CLAUDE_CONFIG_DIR
-  process.env.CLAUDE_CONFIG_DIR = join(dir, 'claude-config')
-  t.after(() => {
-    if (previousConfig === undefined) delete process.env.CLAUDE_CONFIG_DIR
-    else process.env.CLAUDE_CONFIG_DIR = previousConfig
-  })
-  const folder = join(process.env.CLAUDE_CONFIG_DIR, 'projects', path.replace(/[^a-zA-Z0-9]/g, '-'))
-  mkdirSync(folder, { recursive: true })
-  const base = { cwd: path, sessionId: thread }
-  const transcript = [
-    { ...base, type: 'user', uuid: turn, parentUuid: null, message: { role: 'user', content: 'Criar um ponto para ramificar' } },
-    { ...base, type: 'assistant', uuid: reply, parentUuid: turn, message: { id: reply, role: 'assistant', content: [{ type: 'text', text: 'Resposta' }] } },
-  ]
-  writeFileSync(join(folder, `${thread}.jsonl`), transcript.map(row => JSON.stringify(row)).join('\n') + '\n')
-  runtime.finish(thread, 'completed', reply)
-  const branch = (await call('chat.fork', first, { turnId: turn })).target as Target
   const published = [
     { id: first.sessionId, title: 'Session 1', type: 'independent', available: true },
     { id: ended.sessionId, title: 'Session 2', type: 'independent', available: false },
     { id: child.sessionId, title: 'Delegada', type: 'delegated', available: true },
-    { id: branch.sessionId, title: 'Session 1 · branch', type: 'branch', available: true },
   ]
   const connection = runtime.connections.get(thread)!
   connection.receive(packTask(thread, 'Fundo'))
   const { sessions } = await runtime.result(thread, 'mirai_list_sessions')
-  const native = sessions[4]
+  const native = sessions[3]
   assert.equal(typeof native?.id, 'string')
   assert.ok(native.id.trim())
   assert.deepEqual(sessions, [...published, { id: native.id, title: 'Fundo', type: 'native', available: false }])
-  assert.equal(new Set(sessions.map((e: Data) => e.id)).size, 5)
+  assert.equal(new Set(sessions.map((e: Data) => e.id)).size, 4)
   connection.receive(packTask(thread, 'Fundo concluído', 'completed'))
   const after = await runtime.result(thread, 'mirai_list_sessions')
   assert.deepEqual(after.sessions, [...published, { id: native.id, title: 'Fundo concluído', type: 'native', available: false }])
@@ -1851,7 +1817,6 @@ function packProviders() {
       },
       history: async () => [], models: async () => [], commands: async () => [], setModel: async () => {},
       setAccess: () => {},
-      forkThread: (thread, reply) => forkClaudeHistory(cwd, thread, reply),
       toolResult: (id, text, success) => { state.replies.set(String(id), { text, success }) },
       interrupt: async () => assert.fail('interrupted an active turn'), close: () => { state.closed = true },
     }

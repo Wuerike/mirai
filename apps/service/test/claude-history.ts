@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import type { Data } from '@mirai/contracts'
-import { forkClaudeHistory, getClaudeSession, listClaudeSessions } from '../src/providers/claudeHistory'
+import { getClaudeSession, listClaudeSessions } from '../src/providers/claudeHistory'
 
 async function profile(t:TestContext){
   const root=await mkdtemp(join(tmpdir(),'mirai-claude-history-'))
@@ -33,7 +33,7 @@ test('PACK Claude lê o histórico e a identidade do projeto no perfil do client
   assert.deepEqual((await listClaudeSessions(cwd,env)).map(info=>info.sessionId),[id])
 })
 
-test('Claude lê, lista e ramifica o histórico depois de mudar para subdiretórios da atividade',async t=>{
+test('Claude lê e lista o histórico depois de mudar para subdiretórios da atividade',async t=>{
   const {cwd,env,write}=await profile(t),id=randomUUID()
   const first=entry(cwd,id,'Na raiz')
   const reply={cwd:join(cwd,'worktrees','projeto','apps'),sessionId:id,type:'assistant',uuid:randomUUID(),
@@ -43,8 +43,6 @@ test('Claude lê, lista e ramifica o histórico depois de mudar para subdiretór
   await write(id,[first,reply,later,hidden])
   assert.deepEqual((await getClaudeSession(cwd,id,env))?.messages.map(message=>message.uuid),[first.uuid,reply.uuid,later.uuid])
   assert.deepEqual((await listClaudeSessions(cwd,env)).map(history=>history.sessionId),[id])
-  const branch=await forkClaudeHistory(cwd,id,reply.uuid,env)
-  assert.equal((await getClaudeSession(cwd,branch,env))?.messages.length,2)
 })
 
 test('PACK Claude recusa históricos alheios mesmo quando o nome da pasta coincide',async t=>{
@@ -62,30 +60,13 @@ test('PACK Claude recusa históricos alheios mesmo quando o nome da pasta coinci
   assert.deepEqual(await listClaudeSessions(cwd,env),[])
 })
 
-test('PACK Claude ramifica até a mensagem solicitada sem reescrever a conversa original',async t=>{
-  const {cwd,env,write,folder}=await profile(t),id=randomUUID()
-  const user=entry(cwd,id,'Pedido original')
-  const reply={cwd,sessionId:id,type:'assistant',uuid:randomUUID(),parentUuid:user.uuid,
-    message:{role:'assistant',id:'msg_fixture',content:[{type:'text',text:'Resposta autorizada'}]}}
-  const later={...entry(cwd,id,'Turno excluído'),parentUuid:reply.uuid}
-  const attachment={cwd,sessionId:id,type:'attachment',uuid:randomUUID(),parentUuid:user.uuid,
-    attachment:{type:'date',date:'2026-12-14'}}
-  await write(id,[user,attachment,{...reply,parentUuid:attachment.uuid},later,{type:'api-request-route',provider:'unrecorded',credential:'unrecorded',sessionId:id}])
-  const original=await readFile(join(folder,id+'.jsonl'),'utf8')
-  const branch=await forkClaudeHistory(cwd,id,reply.uuid,env)
-  assert.notEqual(branch,id)
-  const history=await getClaudeSession(cwd,branch,env)
-  assert.deepEqual(history?.messages.map(m=>m.message),[user.message,reply.message])
-  assert.ok(history?.messages.every(m=>m.session_id===branch&&m.uuid!==user.uuid&&m.uuid!==reply.uuid))
-  assert.equal(await readFile(join(folder,id+'.jsonl'),'utf8'),original)
-})
-
-test('PACK Claude recusa ramificação com contexto nativo incompatível',async t=>{
-  const {cwd,env,write,folder}=await profile(t),id=randomUUID()
+test('PACK Claude lê a conversa original com metadados de sessão',async t=>{
+  const {cwd,env,write}=await profile(t),id=randomUUID()
   const user=entry(cwd,id,'Pedido original')
   const reply={cwd,sessionId:id,type:'assistant',uuid:randomUUID(),parentUuid:user.uuid,
     message:{role:'assistant',id:'msg_fixture',content:[{type:'text',text:'Resposta autorizada'}]}}
   await write(id,[user,reply,{sessionId:id,type:'session-owner',restricted:true}])
-  await assert.rejects(forkClaudeHistory(cwd,id,reply.uuid,env),/ramifica/)
-  assert.deepEqual(await readdir(folder),[id+'.jsonl'])
+  const history=await getClaudeSession(cwd,id,env)
+  assert.deepEqual(history?.messages.map(m=>m.uuid),[user.uuid,reply.uuid])
+  assert.deepEqual((await listClaudeSessions(cwd,env)).map(m=>m.sessionId),[id])
 })

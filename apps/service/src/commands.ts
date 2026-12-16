@@ -201,7 +201,6 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'chat.output': return chatsFor(store).output(request)
     case 'chat.attachment': chatsFor(store).session(request.target); return attachment(store, request)
     case 'chat.stop': return chatsFor(store).stop(request)
-    case 'chat.fork': return chatsFor(store).fork(request)
     case 'chat.adopt': return adopt(chatsFor(store), request)
     case 'chat.respond': return chatsFor(store).respond(request)
     case 'chat.models': return chatsFor(store).models(request)

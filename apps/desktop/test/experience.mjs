@@ -3683,7 +3683,7 @@ test('REV PASS-12 mudar histórico ou acesso exige nova revisão antes de qualqu
   })
 })
 
-test('Menu da mensagem conserva copiar e retira Voltar até aqui', async t => {
+test('Menu da mensagem conserva copiar e retira Voltar até aqui e Ramificar daqui', async t => {
   const page=await handoffPage(t)
   const {buttons,copy}=await page.eval(()=>({
     buttons:[...document.querySelectorAll('.user-actions button')].map(button=>button.textContent.trim()),
@@ -3691,6 +3691,7 @@ test('Menu da mensagem conserva copiar e retira Voltar até aqui', async t => {
   }))
   assert.equal(copy,true)
   assert.ok(!buttons.includes('Voltar até aqui'))
+  assert.ok(!buttons.includes('Ramificar daqui'))
 })
 
 async function pendingTransfer(t,visit){

@@ -26,22 +26,6 @@ export function initRestore(store:Store) {
       WHERE e.kind='session.reset' AND json_extract(e.payload,'$.command') IS NULL`).all()
     const setCommand=store.sql.prepare("UPDATE events SET payload=json_set(payload,'$.command',?) WHERE sequence=?")
     for (const reset of resets) setCommand.run(String(reset.text).trim(),reset.sequence)
-    // Fork receipts identify the source even on databases which originally saved every branch with parent=NULL.
-    const scoped=store.sql.prepare(`WITH RECURSIVE forks(source,child) AS (
-      SELECT json_extract(request,'$.target.sessionId'),json_extract(result,'$.target.sessionId') FROM operations
-      WHERE json_extract(request,'$.action')='chat.fork'
-    ), scoped(id,owner) AS (
-      SELECT id,id FROM chat_sessions WHERE delegation IS NOT NULL
-      UNION SELECT f.child,s.owner FROM forks f JOIN scoped s ON f.source=s.id
-    ) UPDATE chat_sessions AS branch SET parent=(SELECT owner FROM scoped WHERE id=branch.id)
-      WHERE role='branch' AND parent IS NULL AND id IN (SELECT id FROM scoped) RETURNING *`).all() as unknown as ChatSession[]
-    const capped=store.sql.prepare(`UPDATE chat_sessions AS child SET accessMode=(SELECT p.accessMode FROM chat_sessions p WHERE p.id=child.parent)
-      WHERE role='branch' AND EXISTS (SELECT 1 FROM chat_sessions p WHERE p.id=child.parent AND
-      ((p.accessMode='read-only' AND child.accessMode<>'read-only') OR (p.accessMode='workspace-write' AND child.accessMode='full-access'))) RETURNING *`).all() as unknown as ChatSession[]
-    for(const s of [...scoped,...capped]) {
-      const target={environmentId:store.environmentId,workspaceId:s.workspace,sessionId:s.id,conversationId:s.conversation}
-      store.append({operationId:randomUUID(),target},'session.scope',{assignmentSession:s.parent,accessMode:s.accessMode})
-    }
   })
 }
 

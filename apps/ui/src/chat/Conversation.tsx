@@ -94,8 +94,7 @@ export function Conversation({ session, connected, inventory, checkingAgents, ar
       <button type="button" disabled={!connected || busy} onClick={()=>void sessionAction('chat.allowHistory')}>{t('allowReading')}</button>}>
       <p>{t('earlierConversationAccessHint')}</p>
     </Notice>}
-    <Timeline conversation={conversation} events={messages} cwd={cwd} target={session.target} markdown={markdown} readOnly={archived} toolCalls={toolCalls}
-      running={session.running} onOpen={available ? target=>open({kind:'session',target}) : undefined}
+    <Timeline conversation={conversation} events={messages} cwd={cwd} target={session.target} markdown={markdown} toolCalls={toolCalls}
       empty={!failure && (archived ? <p className="chat-start">{t('noMessagesInThisConversation')}</p> : <ChatStart/>)}/>
     {failure && <div className="conversation-alert"><ConnectionError agent={agent} failure={failure} error={error} busy={busy} connected={canExecute} reconnect={()=>void sessionAction('chat.reconnect')}/></div>}
     {!!conversations.length && <details className="previous-conversations"><summary>{t('earlierConversations')}</summary>

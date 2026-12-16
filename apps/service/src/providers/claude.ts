@@ -2,7 +2,7 @@ import { appError, eventErrorFields } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import type { ClaudeFrame } from './claudeProtocol'
 import { isRecord, type AccessMode, type Data } from '@mirai/contracts'
-import { forkClaudeHistory, getClaudeSession, claudeSessionId } from './claudeHistory'
+import { getClaudeSession, claudeSessionId } from './claudeHistory'
 import { openClaudeTransport, type ClaudeProgramSource } from './claudeTransport'
 import { resolveAgentProgram } from './program'
 import { createTranslator, type TimelineEvent } from './translate'
@@ -83,17 +83,16 @@ export class Claude implements ChatProvider {
       `A pessoa negou a aprovação da ferramenta ${tool}${input.file_path ? ' em '+input.file_path : ''}${answer.message ? ': '+answer.message : '.'}`}
   }
 
-  async open(id?:string,definitions:Data[]=[],instructions?:string,{resumeAt,fork,model,summary,strictResume=true}:OpenOptions={}) {
+  async open(id?:string,definitions:Data[]=[],instructions?:string,{model,summary,strictResume=true}:OpenOptions={}) {
     const toolFree=summary||!this.permissions
     if(toolFree)this.permissions=undefined
     if(id&&!claudeSessionId.test(id))throw appError('claudeConversationUnavailableForResume')
     let rejected=false
     const history=id?await getClaudeSession(this.cwd,id,process.env,()=>{rejected=true}):undefined
-    if(id&&!history&&(strictResume||fork||resumeAt))
+    if(id&&!history&&strictResume)
       throw appError(rejected?'claudeTranscriptRejected':'claudeConversationUnavailableForResume')
-    if((fork||resumeAt)&&!(id&&fork&&resumeAt))throw appError('claudeConversationUnavailableForResume')
     const program=await (this.program?.(this.cwd)??resolveAgentProgram('claude',this.cwd))
-    this.thread=fork&&id&&resumeAt?await forkClaudeHistory(this.cwd,id,resumeAt):id??randomUUID()
+    this.thread=id??randomUUID()
     this.own=new Set(definitions.map(def=>`mcp__mirai__${String(def.name)}`))
     this.process=await openClaudeTransport(this.cwd,{
       ...history?{resume:this.thread}:{sessionId:this.thread},model,instructions,summary:toolFree,tools:definitions,
@@ -252,10 +251,6 @@ export class Claude implements ChatProvider {
       [{name:c.name,description:typeof c.description==='string'?c.description:'',argumentHint:typeof c.argumentHint==='string'?c.argumentHint:''}]:[]):[]
   }
   contextUsage() { return this.live().request('get_context_usage',{detail:'summary'}) }
-  forkThread(thread:string,lastMessage:string) {
-    return forkClaudeHistory(this.cwd,thread,lastMessage)
-  }
-
   async history(thread:string):Promise<Data[]> {
     if(thread!==this.thread) throw appError('invalidClaudeConversation')
     const messages=(await getClaudeSession(this.cwd,thread))?.messages??[]

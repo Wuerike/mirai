@@ -17,7 +17,7 @@ export interface HandoffReceipt {
   destination?:ProviderName
 }
 export type Row =
-  | { kind: 'user'; key: string; event: Event; turnId?: string; handoff?:HandoffReceipt }
+  | { kind: 'user'; key: string; event: Event; handoff?:HandoffReceipt }
   | { kind: 'text'; key: string; item: TextItem }
   | { kind: 'thinking'; key: string; item: ThinkingItem; live: boolean }
   | { kind: 'tool'; key: string; item: ToolItem; subagent?: Subagent }
@@ -28,7 +28,7 @@ export type Row =
   | { kind: 'turnEnd'; key: string; turnId: string; status: Exclude<TurnStatus, 'completed'>; text?: string; resetsAt?: number }
   | { kind: 'working'; key: string; turnId: string; startedAt: number }
 
-interface Entry { key: string; turn?: string; event?: Event; itemId?: string; requestId?: string; opens?: string }
+interface Entry { key: string; turn?: string; event?: Event; itemId?: string; requestId?: string }
 interface Turn { startedAt: number; completed?: Data }
 interface Unit { row: Row; turn?: string }
 
@@ -47,7 +47,7 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
   const deliveries = new Map<string,Data>()
   const messages = new Set<number>(), operations = new Set<string>()
   const entries: Entry[] = []
-  let anchor: number | undefined, open: string | undefined
+  let open: string | undefined
   for (const event of events) {
     const turnId = event.target.turnId, p = event.payload
     if (typeof p.id === 'string' && ['handoff.pending','handoff.delivered','handoff.uncertain'].includes(event.kind)) {
@@ -62,7 +62,6 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
     if (event.kind === 'chat.message' && (p.role === 'user' || p.role === 'result' || p.role === 'session')) {
       // A steer enters the running turn, a message written after its turn started (a delivered result) carries it; any other opens the next one.
       const steer = p.steer === true ? open : turnId && turns.has(turnId) ? turnId : undefined
-      if (!steer && anchor === undefined) anchor = entries.length
       if (messages.has(event.sequence)) continue
       messages.add(event.sequence)
       // Imported conversations can include several distinct messages from the same import operation.
@@ -80,10 +79,7 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
       requests.set(id, event)
     }
     if (event.kind === 'turn.started' && turnId) {
-      const opener = anchor === undefined ? undefined : entries[anchor]
-      if (opener?.event) opener.opens = turnId
       turns.set(turnId, { startedAt: Number(p.at) })
-      anchor = undefined
       open = turnId
     }
     if (event.kind === 'turn.completed' && turnId) {
@@ -148,7 +144,7 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
       const event = delivery?.state === 'uncertain'
         ? { ...entry.event, payload: { ...entry.event.payload, failed: delivery.error, issue: delivery.issue } }
         : entry.event
-      return [{ row: { kind:'user', key:entry.key, event, turnId:entry.opens, handoff }, turn }]
+      return [{ row: { kind:'user', key:entry.key, event, handoff }, turn }]
     }
     if (entry.requestId) {
       // A pending card waits above the composer (`Session.pendingRequests`); a settled one leaves a receipt where it was asked.

@@ -30,13 +30,12 @@ function TurnEnd({ row }: { row: Extract<Row, { kind: 'turnEnd' }> }) {
   return <div className="turn-end failed" role="alert"><strong>{t('turnFailed')}</strong>{row.text && <pre className="tool-pre">{row.text}</pre>}</div>
 }
 
-interface RowContext { expanded:ReadonlySet<string>; cwd: string; target: Target; markdown: MarkdownActions; toggle: (key: string) => void; readOnly?: boolean
-  running?: boolean; onOpen?: (target: Target) => void }
+interface RowContext { expanded:ReadonlySet<string>; cwd: string; target: Target; markdown: MarkdownActions; toggle: (key: string) => void }
 
 function renderRow(row: Row, context: RowContext): ReactNode {
-  const { cwd, target, markdown, toggle, readOnly } = context
+  const { cwd, target, markdown, toggle } = context
   switch (row.kind) {
-    case 'user': return <UserMessage handoff={row.handoff} event={row.event} turnId={row.turnId} markdown={markdown} target={target} running={context.running} readOnly={readOnly} onOpen={context.onOpen}/>
+    case 'user': return <UserMessage handoff={row.handoff} event={row.event} markdown={markdown} target={target}/>
     case 'text': return <><small className="assistant-author" data-provider={row.item.provider??'claude'}>{providerNames[row.item.provider??'claude']}</small><Markdown text={row.item.text} streaming={row.item.streaming} {...markdown}/></>
     case 'thinking': return <Thinking item={row.item} live={row.live}/>
     case 'tool': return row.subagent ? <SubagentRow row={{ ...row, subagent: row.subagent }} cwd={cwd} toggle={toggle} render={member => renderRow(member, context)}/>
@@ -71,13 +70,12 @@ export function PastTimeline({ events, cwd, target, toolCalls = 'collapsed', mar
   const language=useLocale()
   // biome-ignore lint/correctness/useExhaustiveDependencies: derived tool summaries use the selected language.
   const rows = useMemo(() => project(events, toolCalls, expanded), [events, toolCalls, expanded, language])
-  return <div className="past-timeline">{rows.map(row => <div key={row.key} className={`timeline-row ${row.kind}`}>{renderRow(row, { cwd, target, markdown, toggle, expanded, readOnly: true })}</div>)}</div>
+  return <div className="past-timeline">{rows.map(row => <div key={row.key} className={`timeline-row ${row.kind}`}>{renderRow(row, { cwd, target, markdown, toggle, expanded })}</div>)}</div>
 }
 
 /** The conversation as a virtualized list that follows its end while the person is within 48 px of it. */
-export function Timeline({ conversation, events, cwd, target, toolCalls = 'collapsed', markdown, empty, readOnly, running, onOpen }: {
-  conversation: string; events: Event[]; cwd: string; target: Target; toolCalls?: ToolCalls; markdown: MarkdownActions; empty?: ReactNode; readOnly?: boolean
-  running?: boolean; onOpen?: (target: Target) => void
+export function Timeline({ conversation, events, cwd, target, toolCalls = 'collapsed', markdown, empty }: {
+  conversation: string; events: Event[]; cwd: string; target: Target; toolCalls?: ToolCalls; markdown: MarkdownActions; empty?: ReactNode
 }) {
   const saved = positions.get(conversation)
   const [expanded, toggle] = useExpanded(saved?.expanded)
@@ -137,7 +135,7 @@ export function Timeline({ conversation, events, cwd, target, toolCalls = 'colla
           return <div key={item.key} data-index={item.index} ref={virtualizer.measureElement} className={`timeline-row ${row.kind}`}
             style={{ transform: `translateY(${item.start}px)` }}>
             {row.key === fresh && <div className="new-divider"><span>{t('newMessages')}</span></div>}
-            {renderRow(row, { cwd, target, markdown, toggle, expanded, readOnly, running, onOpen })}
+            {renderRow(row, { cwd, target, markdown, toggle, expanded })}
           </div>
         })}
       </div> : empty}

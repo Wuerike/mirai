@@ -38,7 +38,7 @@ export function SubagentView({ tab, events, session, open, archived }: {
       {task?.summary && <p className="subagent-summary" title={task.summary}>{summaryLine(task.summary)}</p>}
     </header>
     <Timeline conversation={`subagent:${sessionId}:${tab.toolUseId}`} events={rooted} cwd={session?.cwd ?? ''} target={tab.target} markdown={markdown}
-      readOnly toolCalls={toolCalls} empty={<p className="subagent-empty">{running ? t('subagentHasNoActivity') : t('noActivityRecorded')}</p>}/>
+      toolCalls={toolCalls} empty={<p className="subagent-empty">{running ? t('subagentHasNoActivity') : t('noActivityRecorded')}</p>}/>
     {!archived && session && !session.ended && session.target.conversationId===conversationId && task &&
       <PendingDock session={session} requests={session.pendingRequests.filter(r => r.payload.agentId === task.taskId)}/>}
   </section>

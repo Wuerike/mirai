@@ -18,7 +18,7 @@ export interface Content {
 export function providerMessageText(content: Content) {
   return content.sessionMessage ? JSON.stringify({ miraiSessionMessage: content.sessionMessage }) + '\n\n' + content.text : content.text
 }
-export interface OpenOptions { strictResume?:boolean; summary?:boolean; resumeAt?: string; fork?: boolean; model?: string; legacyCatalog?: boolean }
+export interface OpenOptions { strictResume?:boolean; summary?:boolean; model?: string; legacyCatalog?: boolean }
 
 /** How the session's tool calls are decided: Mirai's policy first, then a card. Without it a session has no tools. */
 export interface Permissions {
@@ -53,7 +53,6 @@ export interface ChatProvider {
   models():Promise<{value:string;displayName:string;description:string}[]>
   commands():Promise<{name:string;description:string;argumentHint:string}[]>
   setModel(model?:string):Promise<void>
-  forkThread?(thread:string,lastMessage:string):Promise<string>
 }
 
 export type ProviderFactory = (cwd:string,emit:(event:ProviderEvent)=>void,permissions:Permissions)=>ChatProvider
