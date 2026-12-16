@@ -6,7 +6,7 @@ import { getClaudeSession, claudeSessionId } from './claudeHistory'
 import { openClaudeTransport, type ClaudeProgramSource } from './claudeTransport'
 import { resolveAgentProgram } from './program'
 import { createTranslator, type TimelineEvent } from './translate'
-import { decidePermission, grantsOf, isGlobalSessionTool, sessionGrantable, type Grant } from '../sessions/permissions'
+import { isGlobalSessionTool } from '../sessions/permissions'
 import type { Question } from '../sessions/requests'
 
 import { accessUnchanged, currentAccess, providerMessageText, type ChatProvider, type Content, type OpenOptions, type Permissions, type ProviderEvent } from './provider'
@@ -42,9 +42,6 @@ export class Claude implements ChatProvider {
   private translator:ReturnType<typeof createTranslator>
   private ticker?: NodeJS.Timeout
   private callbacks=new Map<string,(response:{text:string;success:boolean})=>void>()
-  /** What "Permitir nesta sessão" released while this process lives. */
-  private granted:Grant[]=[]
-  private grantRevision?:number
   /** Sent with the next message, in a text block before it: the instructions fixed at open no longer tell the current access mode. */
   private note?:string
   /** Full names of the tools this process registered on Mirai's MCP server. */
@@ -53,32 +50,26 @@ export class Claude implements ChatProvider {
     this.translator=createTranslator(cwd)
   }
 
-  private decide(tool:string,input:Record<string,unknown>) {
-    const p=this.permissions
-    if (!p) return 'deny'
-    const access = currentAccess(p)
-    return decidePermission({tool,input,...access,granted:this.grantRevision===access.revision ? this.granted : [],own:this.own})
+  private decision(tool: string) {
+    if (!this.permissions || isGlobalSessionTool(tool)) return 'deny'
+    if (this.own.has(tool) || ['Read', 'Glob', 'Grep', 'ToolSearch'].includes(tool)) return 'allow'
+    return 'ask'
   }
-  /** A card's answer as Claude Code reads it. Suggestions go back for this session only: 'localSettings' writes into the person's project. */
-  private async card(tool:string,input:Record<string,unknown>,{signal,suggestions=[],agentID}:{signal:AbortSignal;suggestions?:unknown[];agentID?:string}):Promise<Data> {
+
+  private async card(tool:string,input:Record<string,unknown>,{signal,agentID}:{signal:AbortSignal;agentID?:string}):Promise<Data> {
     if (isGlobalSessionTool(tool)) return { behavior: 'deny', message: appError('sessionCommunicationActivityOnly').message }
-    if(this.decide(tool,input)==='allow') return {behavior:'allow',updatedInput:input}
-    if(!this.permissions || this.decide(tool,input)==='deny') return {behavior:'deny',message:'Esta sessão não usa ferramentas.'}
+    if(this.decision(tool)==='allow') return {behavior:'allow',updatedInput:input}
+    if(!this.permissions) return {behavior:'deny',message:'Esta sessão não usa ferramentas.'}
     const question=tool==='AskUserQuestion'
     const access=currentAccess(this.permissions)
     // A subagent's card (agentID = its task id) waits for that subagent, also after the turn that launched it ended.
     const answer=await this.permissions.ask(this.active?.id,{kind:question ? 'question' : 'approval',tool,input,signal,...(agentID ? {agentId:agentID} : {}),
-      ...(question ? {questions:questionsOf(input)} : {grantable:sessionGrantable(tool,access.mediated)})})
+      ...(question ? {questions:questionsOf(input)} : { ...(tool === 'Bash' && { access: 'terminal' as const }),
+        ...(tool === 'ExitPlanMode' && { grantable: false }) })})
     if(answer.decision==='answer') return {behavior:'allow',updatedInput:{...input,answers:answer.answers}}
     if (!question && !accessUnchanged(access,currentAccess(this.permissions)))
       return {behavior:'deny',message:appError('accessChangedDuringApproval').message}
-    if(answer.decision==='allow') return {behavior:'allow',updatedInput:input}
-    if(answer.decision==='allowSession') {
-      if (this.grantRevision !== access.revision) this.granted=[]
-      this.grantRevision=access.revision
-      this.granted.push(...grantsOf(tool,input,suggestions))
-      return {behavior:'allow',updatedInput:input}
-    }
+    if(answer.decision==='allow'||answer.decision==='allowSession') return {behavior:'allow',updatedInput:input}
     return {behavior:'deny',message:answer.decision==='expired' ? 'O pedido expirou sem resposta da pessoa.' :
       `A pessoa negou a aprovação da ferramenta ${tool}${input.file_path ? ' em '+input.file_path : ''}${answer.message ? ': '+answer.message : '.'}`}
   }
@@ -113,13 +104,12 @@ export class Claude implements ChatProvider {
   private async control(request:Data,signal:AbortSignal):Promise<Data> {
     if(request.subtype==='can_use_tool'&&typeof request.tool_name==='string'&&isRecord(request.input)){
       return this.card(request.tool_name,request.input,{signal,
-        suggestions:Array.isArray(request.permission_suggestions)?request.permission_suggestions.filter(isRecord):[],
         agentID:typeof request.agent_id==='string'?request.agent_id:undefined})
     }
     const input=isRecord(request.input)?request.input:{}
     if(request.subtype!=='hook_callback'||input.hook_event_name!=='PreToolUse'||typeof input.tool_name!=='string')
       throw appError('claudeControlOperationFailed')
-    const tool=input.tool_name,decision=this.decide(tool,isRecord(input.tool_input)?input.tool_input:{})
+    const tool=input.tool_name,decision=this.decision(tool)
     return {hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:decision,...decision==='deny'?
       {permissionDecisionReason:isGlobalSessionTool(tool)?appError('sessionCommunicationActivityOnly').message:'Esta sessão não usa ferramentas.'}:{}}}
   }

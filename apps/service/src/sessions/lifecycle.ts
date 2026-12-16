@@ -3,6 +3,7 @@ import type { Command } from '@mirai/contracts'
 import { archived } from '../lifecycle/archive'
 import type { Store } from '../storage/database'
 import { removeSessionTab } from '../workspaces/tabs'
+import { clearGrants } from './permissions'
 import { type Chats, type ChatSession, textField } from './chats'
 
 /** Work that would lose its conversation on reset, or its agent on close. */
@@ -56,6 +57,7 @@ export function changeSession(chats:Chats,req:Command) {
       const reasons=conversationBlockers(chats.store,s)
       if(reasons.length) throw blockedError('cannotEnd',reasons,'; ')
       sql.prepare('UPDATE chat_sessions SET ended_at=? WHERE id=?').run(Date.now(),s.id)
+      clearGrants(chats.store, s.id)
       removeSessionTab(chats.store,s.workspace,s.id)
       chats.store.append(req,'session.ended',{})
     }

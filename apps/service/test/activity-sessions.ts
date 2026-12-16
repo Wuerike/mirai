@@ -1784,3 +1784,107 @@ test('PACK confirmação perdida consulta o histórico antes de confirmar a entr
   assert.equal(pool.length, 1)
   assert.match(pool[0], /Confirmação perdida$/)
 })
+
+function approvalCard(store: Store, target: Target) {
+  const card = store.events(0).findLast(event => event.kind === 'chat.request' && event.target.sessionId === target.sessionId)
+  assert.ok(card && card.payload.state === 'pending')
+  return card.payload.requestId
+}
+
+test('APROV-03 Permitir uma vez executa a chamada e a repetição pede aprovação',async t=>{
+  const {store,chats,call,first}=await fixture(t,{accessMode:'ask-for-approval'})
+  const ask = { kind:'approval', tool:'Write', input:{file_path:'dados.csv'} } as const
+  const firstCall = chats.requests.authorize(first,ask)
+  const firstCard=approvalCard(store,first)
+  await call('chat.respond',first,{requestId:firstCard,decision:'allow'})
+  assert.equal((await firstCall).decision,'allow')
+  const repeat=chats.requests.authorize(first,ask)
+  const secondCard=approvalCard(store,first)
+  assert.notEqual(secondCard,firstCard)
+  await call('chat.respond',first,{requestId:secondCard,decision:'deny'})
+  assert.equal((await repeat).decision,'deny')
+})
+
+test('APROV-06 Permitir terminal na sessão aceita executáveis e argumentos diferentes',async t=>{
+  const {store,chats,call,first}=await fixture(t,{accessMode:'ask-for-approval'})
+  const prompt=chats.requests.authorize(first,{kind:'approval',tool:'Bash',access:'terminal',input:{command:'npm test xpto'}})
+  await call('chat.respond',first,{requestId:approvalCard(store,first),decision:'allowSession'})
+  assert.equal((await prompt).decision,'allowSession')
+  for (const [tool,command] of [['Bash','npm test --watch'],['mirai_terminal','git status']]) {
+    assert.equal((await chats.requests.authorize(first,{kind:'approval',tool,access:'terminal',input:{command}})).decision,'allow')
+  }
+  assert.equal(store.events(0).filter(event=>event.kind==='chat.request' && event.payload.state==='pending').length,1)
+})
+
+test('APROV-07 Permitir ferramenta na sessão não aprova outra ferramenta',async t=>{
+  const {store,chats,call,first,create}=await fixture(t,{accessMode:'ask-for-approval'})
+  const peer=await create({accessMode:'ask-for-approval'})
+  const edit=(target:Target,tool:string,path:string)=>chats.requests.authorize(target,{kind:'approval',tool,input:{path}})
+  const prompt=edit(first,'Edit','um.txt')
+  await call('chat.respond',first,{requestId:approvalCard(store,first),decision:'allowSession'})
+  assert.equal((await prompt).decision,'allowSession')
+  assert.equal((await edit(first,'Edit','outro.txt')).decision,'allow')
+  for(const [target,tool] of [[first,'Bash'],[peer,'Edit']] as const){
+    const waiting=edit(target,tool,'outro.txt')
+    await call('chat.respond',target,{requestId:approvalCard(store,target),decision:'deny'})
+    assert.equal((await waiting).decision,'deny')
+  }
+})
+
+test('APROV-08 Concessão sobrevive a fechar a aba e reiniciar o Mirai',async t=>{
+  const {store,db,chats,call,scope,first}=await fixture(t,{accessMode:'ask-for-approval'})
+  const ask={kind:'approval',tool:'Write',input:{path:'dados.csv'}} as const
+  const waiting=chats.requests.authorize(first,ask)
+  await call('chat.respond',first,{requestId:approvalCard(store,first),decision:'allowSession'})
+  assert.equal((await waiting).decision,'allowSession')
+  const tabs=await call('tabs.read',scope)
+  await call('tabs.save',scope,{revision:tabs.revision,tabs:[],selected:null})
+  assert.deepEqual((await call('tabs.read',scope)).tabs,[])
+  const reopened=new Store(db,env.environmentId)
+  const reloaded=chatsFor(reopened,fixtureProviders())
+  try{
+    assert.equal((await reloaded.requests.authorize(first,ask)).decision,'allow')
+  }finally{reloaded.close();reopened.close()}
+})
+
+test('APROV-09 Encerrar ou efetivar outro modo limpa concessões da sessão',async t=>{
+  const runtime=packProviders()
+  const {store,chats,call,first}=await fixture(t,{accessMode:'ask-for-approval',providers:runtime.providers})
+  const ask={kind:'approval',tool:'Write',input:{}} as const
+  const choose=async(decision:'allowSession'|'deny')=>{
+    const waiting=chats.requests.authorize(first,ask)
+    await call('chat.respond',first,{requestId:approvalCard(store,first),decision})
+    assert.equal((await waiting).decision,decision)
+  }
+  await choose('allowSession')
+  await call('chat.send',first,{text:'Primeiro turno'})
+  const thread=chats.session(first).thread_id!
+  await packWait(()=>!!runtime.connections.get(thread)?.turn)
+  await call('session.setAccessMode',first,{accessMode:'full-access'})
+  assert.equal((await chats.requests.authorize(first,ask)).decision,'allow')
+  assert.equal(store.sql.prepare('SELECT COUNT(*) AS total FROM session_tool_grants').get()?.total,1)
+  runtime.finish(thread)
+  await call('chat.send',first,{text:'Mudança efetiva'})
+  await packWait(()=>!!runtime.connections.get(thread)?.turn)
+  assert.equal(chats.session(first).accessMode,'full-access')
+  assert.equal(store.sql.prepare('SELECT COUNT(*) AS total FROM session_tool_grants').get()?.total,0)
+  runtime.finish(thread)
+  await call('session.setAccessMode',first,{accessMode:'ask-for-approval'})
+  await choose('allowSession')
+  await call('session.end',first)
+  await call('session.resume',first)
+  await choose('deny')
+})
+
+test('APROV-10 Cancelar antes da decisão impede a execução e a concessão tardia',async t=>{
+  const {store,chats,call,first}=await fixture(t,{accessMode:'ask-for-approval'})
+  const abort=new AbortController()
+  const ask={kind:'approval',tool:'Bash',access:'terminal',input:{command:'git status'}} as const
+  const waiting=chats.requests.authorize(first,{...ask,signal:abort.signal})
+  const requestId=approvalCard(store,first)
+  abort.abort()
+  assert.equal((await waiting).decision,'expired')
+  await assert.rejects(call('chat.respond',first,{requestId,decision:'allowSession'}),/respondid/)
+  assert.equal((await chats.requests.authorize(first,{...ask,signal:abort.signal})).decision,'expired')
+  assert.equal(store.sql.prepare('SELECT COUNT(*) AS total FROM session_tool_grants').get()?.total,0)
+})

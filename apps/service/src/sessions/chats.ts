@@ -9,6 +9,7 @@ import { providerRegistry } from '../providers/registry'
 import type { ChatItem } from '../providers/translate'
 import { edit, enqueue, initQueue, next, pause, queued, remove, resume, type MessageRoute, type Queued } from './queue'
 import { Requests } from './requests'
+import { clearGrants, initGrants } from './permissions'
 import { initAttachments, loadImages, readImages, saveImages, withoutImages } from './attachments'
 import { changeSession } from './lifecycle'
 import { checkDirectoryScope, listSessions } from './directory'
@@ -95,6 +96,7 @@ export class Chats {
     initAttachments(store)
     this.endTurns()
     // Cards left pending waited on a Claude process that ended with the service.
+    initGrants(store)
     this.requests = new Requests(store)
     this.requests.expire()
     // The turn a queue waited on ended with the service.
@@ -352,7 +354,7 @@ export class Chats {
     const provider=session.provider ?? 'claude'
     const app=factory(session.cwd,receive,{mode:session.accessMode,mediated:false,
       current:()=>this.liveAccess(target),
-      ask:(turnId,ask)=>!active()?Promise.resolve({decision:'deny'}):this.requests.open({...this.target(session),...(turnId ? {turnId} : {})},ask)})
+      ask:(turnId,ask)=>!active()?Promise.resolve({decision:'deny'}):this.requests.authorize({...this.target(session),...(turnId ? {turnId} : {})},ask)})
     const hasPrevious = this.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=? LIMIT 1').get(session.id)
     const historyInstructions=hasPrevious ? 'Only use mirai_history to consult earlier conversations after explicit permission.' : ''
     const priorThread = session.thread_id
@@ -775,6 +777,7 @@ export class Chats {
 
   private changeAccessMode(session: ChatSession, accessMode: AccessMode, request: Command) {
     const changed = accessMode !== session.accessMode
+    if (changed) clearGrants(this.store, session.id)
     if (changed || session.next_access_mode) {
       this.store.sql.prepare('UPDATE chat_sessions SET accessMode=?,next_access_mode=NULL WHERE id=?').run(accessMode,session.id)
       this.store.append(request, 'session.accessMode', { accessMode })
