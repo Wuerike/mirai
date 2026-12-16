@@ -1625,6 +1625,49 @@ test('SESS-07 Pedido e resultado chegam por mensagem e ambas as sessões continu
   assert.equal(chats.session(peer).ended_at,null)
 })
 
+test('SESS-02 Nova sessão copia o modo efetivo e escolhe seus modos seguintes independentemente',async t=>{
+  const {first,tool,chats,call,path}=await fixture(t,{accessMode:'workspace-write'})
+  const {target}=JSON.parse(await tool(first,'mirai_create_session',{title:'Revisão',operationId:'revisao'})) as {target:Target}
+  assert.notEqual(target.sessionId,first.sessionId)
+  assert.equal(chats.session(target).cwd,path)
+  assert.equal(chats.session(target).title,'Revisão')
+  assert.equal(chats.session(target).provider,chats.session(first).provider)
+  assert.equal(chats.session(target).accessMode,'workspace-write')
+  await call('session.setAccessMode',first,{accessMode:'full-access'})
+  assert.equal(chats.session(target).accessMode,'workspace-write')
+  await call('session.setAccessMode',target,{accessMode:'read-only'})
+  assert.equal(chats.session(first).accessMode,'full-access')
+})
+
+test('SESS-03 Ferramentas de sessão listam criam e enviam apenas na atividade de origem',async t=>{
+  const {first,tool,chats,call}=await fixture(t)
+  const foreign=(await call('workspace.create',env,{title:'Outra',selection:[]})).target as Target
+  const other=(await call('session.create',foreign)).target as Target
+  await assert.rejects(tool(first,'mirai_create_session',{workspaceId:foreign.workspaceId,operationId:'foreign'}),
+    {issue:{code:'sessionCommunicationActivityOnly',args:[]}})
+  const {target}=JSON.parse(await tool(first,'mirai_create_session',{scope:'activity',operationId:'local'})) as {target:Target}
+  assert.equal(chats.session(target).workspace,first.workspaceId)
+  const sessions=JSON.parse(await tool(first,'mirai_list_sessions')).sessions as Data[]
+  assert.deepEqual(sessions.map(session=>session.id),[first.sessionId,target.sessionId])
+  await assert.rejects(tool(first,'mirai_send_message',{id:other.sessionId,text:'Fora',operationId:'foreign'}),
+    {issue:{code:'sessionDestinationNotFound',args:[]}})
+})
+
+test('SESS-08 Repetir operações cria uma sessão e entrega uma mensagem',async t=>{
+  const {first,tool,store,call}=await fixture(t)
+  const create={title:'Criada uma vez',operationId:'idempotencia'}
+  const firstResult=JSON.parse(await tool(first,'mirai_create_session',create)) as {target:Target}
+  await call('session.setAccessMode',first,{accessMode:'full-access'})
+  assert.deepEqual(JSON.parse(await tool(first,'mirai_create_session',create)),firstResult)
+  await assert.rejects(tool(first,'mirai_create_session',{...create,title:'Outro conteúdo'}),
+    {issue:{code:'operationKeyAlreadyUsedForADifferentRequest',args:[]}})
+  const message={id:firstResult.target.sessionId,text:'entregar uma vez',operationId:'mensagem'}
+  await tool(first,'mirai_send_message',message)
+  await tool(first,'mirai_send_message',message)
+  await t.waitFor(()=>assert.equal(store.events(0,512).filter(e=>e.kind==='chat.message'&&e.payload.text===message.text).length,1))
+  assert.equal(store.events(0,512).filter(e=>e.kind==='session.opened').length,2)
+})
+
 test('PACK-012 Nome único entrega uma vez sem confirmação', async t => {
   const { first, call, create, chats, sent, tool } = await fixture(t)
   const target = await create()

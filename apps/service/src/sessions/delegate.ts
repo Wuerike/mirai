@@ -2,7 +2,7 @@ import { sessionFile, readyTrees, draftsInstructions } from './files'
 import { ApplicationError, appError, eventErrorFields, isRecord, isTarget, resolveLocale, type Locale } from "@mirai/contracts"
 import {initHandoffs,cancelHandoff,confirmHandoff,reconcileHandoff,previewHandoff,type ContextMessage} from './handoff'
 import {isProviderName,providerNames} from '@mirai/contracts'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { accessModes, command, readResourceMention, sessionAccessMode, sessionKey, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
 import { providerMessageText, type ChatProvider, type Content, type OpenOptions, type ProviderAccess, type ProviderEvent, type ProviderId, type ProviderRegistry } from '../providers/provider'
 import { providerRegistry } from '../providers/registry'
@@ -12,7 +12,7 @@ import { Requests } from './requests'
 import { initAttachments, loadImages, readImages, saveImages, withoutImages } from './attachments'
 import { toolPolicy } from './permissions'
 import { changeSession } from './lifecycle'
-import { listSessions } from './directory'
+import { checkDirectoryScope, listSessions } from './directory'
 import { mentionedSessionStatus, mentionedTerminal } from './mentionedResources'
 import { confirmInHistory, sendSessionMessage } from './message'
 import { activitySessionTitles } from './titles'
@@ -194,21 +194,37 @@ export class Chats {
     return session.ended_at === null && !!this.providers[session.provider ?? 'claude']
   }
 
-  createIndependent(request:Command) {
+  createSession(request:Command) {
     return this.store.once(request,()=>{
       const workspace=textField(request.target.workspaceId,'Atividade')
-      const row=this.store.sql.prepare('SELECT path FROM workspaces WHERE id=? AND ready=1').get(workspace)
-      if(!row || archived(this.store,workspace))throw appError('activityUnavailable')
       if(request.payload.worktreeId!==undefined || request.payload.projectId!==undefined || request.target.worktreeId || request.target.projectId)
         throw appError('newIndependentSessionsStartAtTheActivityRoot')
-      return this.insertIndependent(request,workspace,String(row.path))
+      return this.insertSession(request,workspace,this.activityRoot(workspace))
     })
   }
 
   /** Called inside the transaction that creates the session or its activity. */
-  insertIndependent(request:Command,workspace:string,cwd:string) {
+  insertSession(request:Command,workspace:string,cwd:string,title?:string) {
     const count=this.store.sql.prepare("SELECT COUNT(*) AS n FROM chat_sessions WHERE workspace=?").get(workspace)!
-    return this.create(request,cwd,'Sessão '+(Number(count.n)+1),workspace)
+    return this.create(request,cwd,title??'Sessão '+(Number(count.n)+1),workspace)
+  }
+
+  private activityRoot(workspace:string) {
+    const row=this.store.sql.prepare('SELECT path FROM workspaces WHERE id=? AND ready=1').get(workspace)
+    if(typeof row?.path!=='string' || archived(this.store,workspace))throw appError('activityUnavailable')
+    return row.path
+  }
+
+  private createFromSession(origin:ChatSession,args:Data) {
+    checkDirectoryScope(args,['title','operationId'])
+    const title=args.title===undefined ? undefined : textField(args.title,'Título').trim()
+    const operationId=textField(args.operationId,'Operação')
+    if(operationId.length>256)throw appError('invalidOperation')
+    const originTarget=this.target(origin)
+    const key=createHash('sha256').update(JSON.stringify([originTarget,operationId])).digest('hex')
+    const request=command('session.createFromSession',originTarget,title===undefined ? {} : {title},'session-create-'+key)
+    return this.store.once(request,()=>this.insertSession({...request,payload:{accessMode:this.liveAccess(originTarget).mode,
+      provider:origin.provider,displayLocale:origin.display_locale}},origin.workspace,this.activityRoot(origin.workspace),title))
   }
 
   changeSession(request:Command) {
@@ -227,8 +243,8 @@ export class Chats {
     if(!isProviderName(provider))throw appError('invalidAgent')
     const session: ChatSession = {accessMode,provider,id:randomUUID(),workspace,conversation:randomUUID(),
       title,cwd,thread_id:null,ended_at:null}
-    this.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,accessMode,provider) VALUES(?,?,?,?,?,?,?)')
-      .run(session.id,workspace,session.conversation,cwd,title,accessMode,provider)
+    this.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,accessMode,provider,display_locale) VALUES(?,?,?,?,?,?,?,?)')
+      .run(session.id,workspace,session.conversation,cwd,title,accessMode,provider,resolveLocale(request.payload.displayLocale))
     const target=this.target(session)
     this.store.append({...request,target},'session.opened',{title,cwd,accessMode,provider})
     return {target}
@@ -333,7 +349,7 @@ export class Chats {
     const hasPrevious = this.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=? LIMIT 1').get(session.id)
     const historyInstructions=hasPrevious ? 'Only use mirai_history to consult earlier conversations after explicit permission.' : ''
     const priorThread = session.thread_id
-    const catalogVersion = 4
+    const catalogVersion = 5
     const legacyCatalog = provider === 'codex' && !!priorThread && !this.store.sql.prepare(`SELECT 1 FROM native_session_tool_catalogs
       WHERE conversation=? AND provider=? AND thread=? AND version>=?`).get(session.conversation, provider, priorThread, catalogVersion)
     const connection = app.open(priorThread ?? undefined, sessionTools(!!hasPrevious),
@@ -444,6 +460,7 @@ export class Chats {
     if(this.update)throw appError('operationInProgress')
     const origin=this.session(this.target(session))
     const args = event.args ?? {}
+    if (event.tool==='mirai_create_session') return JSON.stringify(this.createFromSession(origin,args))
     if (event.tool==='mirai_list_sessions') return JSON.stringify(listSessions(this, this.target(origin), args))
     if (event.tool==='mirai_terminal')
       return JSON.stringify(await mentionedTerminal(this,origin,event.turnId,args,()=>this.liveAccess(this.target(origin))))

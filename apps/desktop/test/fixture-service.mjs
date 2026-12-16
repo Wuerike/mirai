@@ -59,6 +59,10 @@ Claude.prototype.send = async function(threadId, {text}) {
         event('completed', { status:'completed', durationMs:1 })
       }, 25)
       timer.unref()
+    } else if (text === 'PACK criar sessão comum') {
+      event('started', {})
+      tool('mirai_create_session',{title:'Revisora',operationId:'pack-desktop-create'})
+      event('completed',{status:'completed',durationMs:1})
     } else if (text.startsWith('PACK enviar para ')) {
       event('started', {})
       tool('mirai_send_message', { name:text.slice('PACK enviar para '.length), text:'Resumo de outra sessão', operationId:'pack-desktop-message' })

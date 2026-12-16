@@ -51,7 +51,7 @@ function finishCreation(chats: Chats, id: string, request: Command) {
     const cwd = String(path)
     verifyDirectoryWrite(cwd)
     store.transaction(() => {
-      const {target:initialSession}=chats.insertIndependent(request,id,cwd)
+      const {target:initialSession}=chats.insertSession(request,id,cwd)
       store.append({...request,target},'workspace.created',{title:row.title,path:cwd,initialSession})
       recordOwnership(store,id,cwd)
       store.sql.prepare('UPDATE workspaces SET ready=1 WHERE id=?').run(id)

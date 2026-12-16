@@ -2,6 +2,10 @@ import { fileTool } from './files'
 
 const scope = { type: 'string', enum: ['activity'] }
 const communicationTools = [
+  { type: 'function', name: 'mirai_create_session',
+    description: 'Create a session in the current activity. The session starts with your agent and access mode. Use the returned target.sessionId to send it a message or ask it to work on a task. Reuse operationId when retrying the same creation.',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['operationId'],
+      properties: { scope, title: { type: 'string' }, operationId: { type: 'string', maxLength: 256 } } } },
   { type: 'function', name: 'mirai_list_sessions',
     description: 'List sessions in the current activity. To locate a session, give its complete visible name. If several sessions match, ask the person to choose one of the returned IDs.',
     inputSchema: { type: 'object', additionalProperties: false, properties: { scope, name: { type: 'string' } } } },

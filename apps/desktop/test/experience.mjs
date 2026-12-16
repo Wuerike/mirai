@@ -1589,6 +1589,16 @@ test('Reabrir aba guarda só os 20 últimos fechamentos e funciona sem abas aber
   assert.deepEqual((await readTabs(page)).tabs,sessions.slice(1))
 })
 
+test('SESS-01 Sessão criada pelo agente aparece em Atividades com os controles comuns',async t=>{
+  const page=await handoffPage(t)
+  await message(page,'PACK criar sessão comum')
+  await waitFor(page,()=>document.querySelector('.nav-session[title="Revisora"]'))
+  await packOpenSession(page,'Revisora')
+  await waitPaneSelections(page,'Revisora')
+  assert.equal(await page.eval(()=>!!document.querySelector('.session-row:has([title="Revisora"]) .end-session')),true)
+  assert.equal(await page.eval(()=>!!document.querySelector('.composer-mode .composer-chip')),true)
+})
+
 test('VIDA-01 Fechar aba e reabrir por Atividades mantém a sessão e o histórico',async t=>{
   const page=await handoffPage(t)
   const {tabs:[original]}=await readTabs(page)
