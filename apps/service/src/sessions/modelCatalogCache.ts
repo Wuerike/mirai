@@ -28,6 +28,8 @@ export class ModelCatalogCache {
     })
   }
 
+  get signal(){return this.lifetime.signal}
+
   async snapshot(scope:CatalogContext){
     await this.loaded
     if(!scope.current()||this.lifetime.signal.aborted)return undefined

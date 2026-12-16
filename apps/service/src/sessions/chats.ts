@@ -26,7 +26,7 @@ import { allowHistory, archiveConversation, initRestore, previousMessages } from
 
 import { initMemory } from '../lifecycle/memory'
 import { archived, initArchive } from '../lifecycle/archive'
-import { configuration, sessionCatalog, validateConfiguration } from './catalog'
+import { closeSessionCatalog, configuration, sessionCatalog, validateConfiguration } from './catalog'
 
 export interface ChatSession {
   display_locale?: Locale
@@ -1008,5 +1008,6 @@ export class Chats {
     this.closed = true
     for (const id of this.messageApprovals.keys()) this.cancelMessageApproval(id)
     for (const connection of [...this.connections.values(), ...this.staging]) void connection.then(app => app.close(), () => {})
+    return closeSessionCatalog(this)
   }
 }

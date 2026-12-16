@@ -42,6 +42,7 @@ import { Claude } from '../src/providers/claude'
 import { probeCatalog } from '../src/sessions/catalog'
 import { initRestore } from '../src/sessions/restore'
 import { Store } from '../src/storage/database'
+import { providerSetupFor } from '../src/providers/setup'
 import { recoverService, serve } from '../src/server'
 import { discover, LineClient } from '../src/client'
 import { updateBlockers } from '../src/updates'
@@ -180,7 +181,7 @@ async function fixture(t:TestContext,{offline=false,accessMode='full-access',pro
   process.env.MIRAI_WORKSPACE_ROOT=join(dir,'workspaces')
   const db=join(dir,'mirai.sqlite'), store=new Store(db,env.environmentId),chats=chatsFor(store,providers??fixtureProviders())
   t.after(async()=>{
-    chats.close();closeTerminals(store);store.close()
+    await chats.close();closeTerminals(store);store.close()
     if(old===undefined)delete process.env.MIRAI_WORKSPACE_ROOT;else process.env.MIRAI_WORKSPACE_ROOT=old
     await rm(dir,{recursive:true,force:true,maxRetries:8,retryDelay:100})
   })
@@ -1325,6 +1326,40 @@ test('VAL-05 encerra a sondagem expirada e admite a tentativa seguinte',async t=
   assert.equal(close.mock.calls.length,1)
   probe.mock.mockImplementation(async()=>[])
   assert.deepEqual((await probeCatalog(chats,session,'claude')).models,[])
+})
+
+test('CAT-18 descobre catálogo quando a leitura do cache salvo falha',async t=>{
+  const models=[{value:'one',displayName:'One',description:''}]
+  t.mock.method(Claude.prototype,'models',async()=>models)
+  const {store,dir,call,first}=await fixture(t)
+  const setup=providerSetupFor(store,{inspect:async id=>({id,status:'ready',version:'1.0.0',catalogIdentity:`account-${id}`})})
+  await setup.request(command('providers.detect',env),store)
+  writeFileSync(join(dir,'model-catalog.json'),'{corrupt')
+  assert.equal((await call('chat.models',first,{provider:'claude',catalogPolicy:'snapshot'})).models,undefined)
+  const refreshed=await call('chat.models',first,{provider:'claude',catalogPolicy:'refresh'})
+  assert.deepEqual(refreshed.models,models)
+  assert.deepEqual((await call('chat.models',first,{provider:'claude',catalogPolicy:'snapshot'})).models,models)
+})
+
+test('CATAPI-01 rejeita política inválida sem iniciar sonda',async t=>{
+  const {call,first,open}=await fixture(t)
+  await assert.rejects(call('chat.models',first,{provider:'claude',catalogPolicy:'invalid'}),{issue:{code:'invalidOperation',args:[]}})
+  assert.equal(open.mock.calls.length,0)
+})
+
+test('CATAPI-02 conserva a resposta do chamador legado',async t=>{
+  t.mock.method(Claude.prototype,'models',async()=>[{value:'legacy',displayName:'Legacy',description:''}])
+  const {call,first}=await fixture(t)
+  assert.deepEqual(await call('chat.models',first),{current:'default',models:[{value:'legacy',displayName:'Legacy',description:''}]})
+})
+
+test('CATAPI-03 lê dados disponíveis sem abrir agente',async t=>{
+  const {call,first,open}=await fixture(t)
+  const reply=await call('chat.models',first,{provider:'claude',catalogPolicy:'snapshot'})
+  assert.equal(reply.provider,'claude')
+  assert.equal(reply.models,undefined)
+  assert.equal(typeof reply.catalogRevision,'string')
+  assert.equal(open.mock.calls.length,0)
 })
 
 function pickerModels(t:TestContext,reject=false){

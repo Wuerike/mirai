@@ -1,9 +1,24 @@
-import { appError, isEffortLevel, isProviderName, providerNames, type ChatConfiguration, type Command, type Data, type ProviderName } from '@mirai/contracts'
+import { appError, isEffortLevel, isProviderName, providerNames, type CatalogPolicy,type ChatConfiguration,type ChatModelCatalogSnapshot,type Command,type Data,type ProviderName } from '@mirai/contracts'
 import type { Chats, ChatSession } from './chats'
 import type { ChatProvider } from '../providers/provider'
+import {providerEnvironment,providerSetupFor} from '../providers/setup'
+import {ModelCatalogCache} from './modelCatalogCache'
+import {archived} from '../lifecycle/archive'
+
+const caches=new WeakMap<Chats,ModelCatalogCache>()
+type OpenedModel=ChatProvider['openedModel']
+const codexDefaults=new WeakMap<Chats,Map<string,OpenedModel>>()
+
+function cacheFor(chats:Chats){
+  let cache=caches.get(chats)
+  if(!cache){cache=new ModelCatalogCache(chats.store.dir);caches.set(chats,cache)}
+  return cache
+}
+
+export function closeSessionCatalog(chats:Chats){return caches.get(chats)?.close()}
 
 /** Read a disposable session's catalog and the model selected by the provider at startup. */
-export async function probeCatalog(chats:Chats,session:ChatSession,provider:ProviderName,model?:string,thread?:string,stop?:AbortSignal) {
+export async function probeCatalog(chats:Chats,session:ChatSession,provider:ProviderName,model?:string,thread?:string,stop?:AbortSignal,onlyCurrent=false) {
   const deadline=AbortSignal.timeout(45_000)
   const signal=stop?AbortSignal.any([deadline,stop]):deadline
   let app:ChatProvider|undefined
@@ -19,6 +34,7 @@ export async function probeCatalog(chats:Chats,session:ChatSession,provider:Prov
     app=factory(session.cwd,()=>{},{mode:'ask-for-approval',mediated:true,ask:async()=>({decision:'deny'})})
     await app.open(thread,[],undefined,{summary:true,signal})
     signal.throwIfAborted()
+    if(onlyCurrent)return {models:[],openedModel:app.openedModel}
     const models=await app.models()
     const openedModel=app.openedModel
     if(!model||!models.some(item=>item.value===model))return {models,openedModel}
@@ -31,9 +47,96 @@ export async function probeCatalog(chats:Chats,session:ChatSession,provider:Prov
   finally{signal.removeEventListener('abort',cancel);await app?.close()}
 }
 
+function catalogPolicy(value:unknown):CatalogPolicy|undefined {
+  if(value===undefined||value==='snapshot'||value==='refresh'||value==='retry')return value
+  throw appError('invalidOperation')
+}
+
+function contextFor(chats:Chats,request:Command,session:ChatSession,provider:ProviderName){
+  return providerSetupFor(chats.store).catalogContext(providerEnvironment(chats.store,request.target),session.cwd,provider)
+}
+
+async function probeForSession(chats:Chats,session:ChatSession,provider:ProviderName,thread:string|undefined,signal:AbortSignal){
+  if(thread){
+    const active=await chats.connectedProvider(session.id)?.catch(()=>undefined)
+    try{
+      const result=await probeCatalog(chats,session,provider,undefined,thread,signal)
+      return {...result,openedModel:active?.openedModel??result.openedModel}
+    }catch(error){if(signal.aborted)throw error}
+  }
+  const result=await probeCatalog(chats,session,provider,undefined,undefined,signal)
+  return thread?{...result,openedModel:undefined}:result
+}
+
+async function cachedSessionCatalog(chats:Chats,request:Command,session:ChatSession,provider:ProviderName,policy:CatalogPolicy):Promise<ChatModelCatalogSnapshot> {
+  if(archived(chats.store,session.workspace))throw appError('activityArchived')
+  const scope=contextFor(chats,request,session,provider)
+  const cache=cacheFor(chats)
+  const model=request.payload.model
+  if(model!==undefined&&(typeof model!=='string'||!model))throw appError('invalidModel')
+  const isCurrent=provider===(session.provider??'claude')
+  const useCodexDefault=provider==='codex'&&isCurrent&&(!session.model||session.model==='default')
+  const thread=useCodexDefault?session.thread_id??undefined:undefined
+  const defaults=codexDefaults.get(chats)??new Map<string,OpenedModel>()
+  if(useCodexDefault)codexDefaults.set(chats,defaults)
+  const currentKey=JSON.stringify([session.conversation,thread,scope.key,scope.revision])
+  const remember=(value:OpenedModel)=>{
+    if(!useCodexDefault||!scope.current())return
+    defaults.set(currentKey,value)
+    const oldest=defaults.keys().next().value
+    if(defaults.size>64&&oldest!==undefined)defaults.delete(oldest)
+  }
+  if(policy!=='snapshot'){
+    const force=policy==='retry'
+    if(model){
+      if(!(await cache.snapshot(scope))?.models.some(row=>row.value===model))throw appError('invalidModel')
+      await cache.refreshEffort(scope,model,async signal=>{
+        const app=isCurrent?await chats.connectedProvider(session.id)?.catch(()=>undefined):undefined
+        const live=await app?.modelCapabilities?.(model)
+        const row=live??(await probeCatalog(chats,session,provider,model,undefined,signal)).models.find(item=>item.value===model)
+        if(row?.efforts===undefined)throw appError('agentAcpOperationUnavailable',providerNames[provider])
+        return {levels:[...row.efforts],defaultEffort:row.defaultEffort}
+      },force)
+    }else{
+      const result=await cache.refresh(scope,async signal=>{
+        const observed=await probeForSession(chats,session,provider,thread,signal)
+        remember(observed.openedModel)
+        return observed.models
+      },{force,background:request.payload.background===true})
+      if(useCodexDefault&&result&&!defaults.has(currentKey)){
+        const active=await chats.connectedProvider(session.id)?.catch(()=>undefined)
+        if(active?.openedModel)remember(active.openedModel)
+        else if(scope.current()){
+          const opened=await probeCatalog(chats,session,provider,undefined,thread,cache.signal,true).catch(()=>undefined)
+          remember(opened?.openedModel)
+        }
+      }
+    }
+  }
+  const catalog=await cache.snapshot(scope)
+  const latest=chats.session(request.target)
+  const effective=defaults.get(currentKey)
+  const efforts=new Map(catalog?.efforts.map(row=>[row.model,row]))
+  const models=catalog?.models.map(row=>{
+    const effort=efforts.get(row.value)
+    return effort?{...row,efforts:effort.levels,...effort.defaultEffort?{defaultEffort:effort.defaultEffort}:{}}:row
+  })
+  const reply:ChatModelCatalogSnapshot={provider,catalogRevision:scope.revision,
+    ...catalog&&{models,catalogConfirmedAt:catalog.confirmedAt,effortConfirmedAt:Object.fromEntries(catalog.efforts.map(row=>[row.model,row.confirmedAt]))}}
+  if(provider!==(latest.provider??'claude'))return reply
+  const explicit=latest.model&&latest.model!=='default'?latest.model:undefined
+  const currentEffort=latest.effort??(!explicit?effective?.effort:undefined)
+  return {...reply,current:explicit??effective?.model??'default',...(currentEffort?{currentEffort}:{})}
+}
+
 export async function sessionCatalog(chats:Chats,request:Command) {
   const session=chats.session(request.target)
   const provider=request.payload.provider
+  const policy=catalogPolicy(request.payload.catalogPolicy)
+  if(policy){
+    if(!isProviderName(provider))throw appError('invalidAgent')
+    return cachedSessionCatalog(chats,request,session,provider,policy)
+  }
   if(provider===undefined)return {models:await (await chats.connect(session)).models(),current:session.model??'default'}
   if(!isProviderName(provider))throw appError('invalidAgent')
   const model=typeof request.payload.model==='string'?request.payload.model:undefined

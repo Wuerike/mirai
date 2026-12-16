@@ -176,6 +176,13 @@ export type ChatModelCatalog = {
   current?: string
   currentEffort?: EffortLevel
 }
+export type CatalogPolicy='snapshot'|'refresh'|'retry'
+export type ChatModelCatalogSnapshot=Omit<ChatModelCatalog,'models'>&{
+  models?:ChatModel[]
+  catalogRevision:string
+  catalogConfirmedAt?:number
+  effortConfirmedAt?:Record<string,number>
+}
 
 export type HandoffMode = 'summary' | 'history'
 export type HandoffStatus = 'ready' | 'preparing' | 'sending' | 'delivered' | 'rejected' | 'uncertain' | 'cancelled' | 'resume_failed'

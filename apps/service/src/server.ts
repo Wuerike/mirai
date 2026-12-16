@@ -172,8 +172,9 @@ export async function serve(environmentId: string, dataDir: string,providers?:Pr
       for(const socket of sockets)socket.destroy()
       // Socket close releases terminal long polls and file leases before the database closes.
       await closed
-      chatsFor(store).close()
+      const chatsClosed=chatsFor(store).close()
       try{
+        await chatsClosed
         await setup.close()
         await recovery
         await Promise.all(requests)
