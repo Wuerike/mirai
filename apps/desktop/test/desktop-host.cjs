@@ -51,6 +51,8 @@ async function start() {
   let traceWatchReplies=false, fileSequence=0
   let pauseTabSave=false, resumeTabSave
   ipcMain.handle('mirai:command', async (_event, request) => {
+    if(request.action==='session.resume'&&existsSync(join(dir,'session-resume-failure')))
+      return {ok:false,error:'Retomada interrompida no ensaio'}
     if (request.action==='usage.read' && existsSync(join(dir,'usage-error-'+request.payload.provider)))
       return {ok:false,error:'Conexão de uso interrompida no ensaio'}
     const fileRequest=fileRequests && ['files.watch','files.list','draft.read','files.reveal','git.status','github.pr'].includes(request.action)

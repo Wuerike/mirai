@@ -29,7 +29,7 @@ import { SessionLink } from './sessions/SessionActions'
 import { ActivityManagement } from './workspaces/ActivityManagement'
 import { Icon } from './Icon'
 import { SessionDefaultsContext, readSessionDefaults } from './sessions/defaults'
-import { SessionRow, TitleSuggestion } from './sessions/SessionActions'
+import { ActivityResume, SessionRow, TitleSuggestion } from './sessions/SessionActions'
 import { SettingsDetail, SettingsList, settingsTitle, type SettingsPage } from './settings/Settings'
 import { AgentSetup } from './settings/AgentSetup'
 import { useAgentInventory } from './settings/useAgentInventory'
@@ -277,8 +277,9 @@ export function App() {
         <button type="button" className={'nav-activity-link'+(selected?' active-workspace':'')} title={a.title} aria-current={selected?'page':undefined} onClick={()=>navigate(a.target)}>
           <Icon name={expanded ? 'folderOpen' : 'folder'}/>
           <span className="nav-activity-title">{a.title}
-            {a.archived && a.expiresAt && <small>{t('deleteOn')} <time dateTime={iso(a.expiresAt)}>{day(a.expiresAt)}</time></small>}</span>{!expanded&&running>0&&<small className="nav-activity-running" title={runningLabel} aria-label={runningLabel}>{running}</small>}</button>
+            {a.archived && a.expiresAt && <small>{t('deleteOn')} <time dateTime={iso(a.expiresAt)}>{day(a.expiresAt)}</time></small>}</span>{!expanded&&running>0&&<small className="nav-activity-running" title={runningLabel}><span aria-hidden="true">{running}</span><span className="sr-only">{runningLabel}</span></small>}</button>
         <div className="nav-activity-tools">
+          {!a.archived&&group&&<ActivityResume title={a.title} sessions={group.ended} connected={!!env?.connected} open={navigate}/>}
           <RenameActivity activity={a} disabled={!env?.connected}/>
           <button type="button" className="session-icon activity-manage" disabled={!env?.connected} aria-label={t('manageNamedActivity', a.title)} title={t('manageActivity')}
             aria-current={managing && activity===a ? 'page' : undefined} onClick={()=>navigate(a.target,'manage')}><Icon name="settings"/></button>

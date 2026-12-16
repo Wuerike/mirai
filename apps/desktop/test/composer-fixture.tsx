@@ -212,11 +212,11 @@ export function mountAppliedPicker(target:Target,model:string,modelLabel:string,
 function SessionViewFixture({initial,next}:{initial:SessionViewStatus;next?:Partial<SessionViewStatus>}){
   const [status,setStatus]=useState(initial)
   const [action,setAction]=useState('')
-  return <>
+  return <div data-fixture-provider={status.provider}>
     <SessionView status={status} onTerminal={async confirmation=>{setAction('terminal:'+confirmation.provider)}} onChat={async()=>{setAction('chat')}}/>
     {next&&<button type="button" id="session-view-next" onClick={()=>setStatus({...status,...next})}>Confirmar troca na fixture</button>}
     <output id="session-view-action">{action}</output>
-  </>
+  </div>
 }
 
 export function mountSessionView(status:SessionViewStatus,next?:Partial<SessionViewStatus>){

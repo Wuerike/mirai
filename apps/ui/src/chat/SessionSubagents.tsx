@@ -18,15 +18,16 @@ export function SessionSubagents({ tasks, sessionTitle, selected, expanded, expa
   const finished = tasks.filter(t => t.state !== 'running').sort((a, b) => (b.endedAt ?? b.at) - (a.endedAt ?? a.at))
   const now = useNow(expanded&&running.length > 0)
   const ordered = [...running, ...finished], shown = all ? ordered : ordered.slice(0, recent)
+  const signal=!expanded&&running.length>0
   const runningLabel=running.length===1 ? t('oneSubagentRunning') : t('runningSubagentCount',running.length)
   return <div className="nav-subagents">
     <button type="button" className="nav-subagents-toggle" aria-label={t('subagentsForSession',sessionTitle)}
-      aria-expanded={expanded} aria-controls={listId} onClick={()=>expand(!expanded)} onKeyDown={event=>{
+      aria-expanded={expanded} aria-controls={listId} aria-describedby={signal ? listId+'-running' : undefined} onClick={()=>expand(!expanded)} onKeyDown={event=>{
         const next=treeExpansionForKey(event.key,expanded)
         if(next!==undefined){event.preventDefault();expand(next)}
       }}>
       <Icon name={expanded?'chevron':'chevronRight'}/><span>{t('sessionSubagentsLabel')}</span>
-      {!expanded&&running.length>0&&<small className="nav-subagent-running" aria-label={runningLabel} title={runningLabel}>{running.length}</small>}
+      {signal&&<small className="nav-subagent-running" title={runningLabel}><span aria-hidden="true">{running.length}</span><span className="sr-only" id={listId+'-running'}>{runningLabel}</span></small>}
     </button>
     <ul id={listId} hidden={!expanded} aria-label={t('subagentsForSession', sessionTitle)}>{shown.map(task => {
       const tab = subagentTab(task)

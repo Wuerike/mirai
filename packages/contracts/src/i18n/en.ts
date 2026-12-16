@@ -730,6 +730,7 @@ export const en = {
     askForApprovalHint: "Reads freely. Asks before editing, running commands, or using the network.",
     accessModeNextTurn: "Applies on the next turn.",
     fullAccess: "Full access",
+    resumeSessionInActivity: "Resume session in {0}",
     resumeSession: "Resume session",
     sessionEndedAdjective: "ended",
     noOtherSessionsInThisActivity: "No other sessions in this activity.",

@@ -5878,7 +5878,7 @@ async function mountSessionView(page,state={},next){
   await waitFor(page,()=>document.getElementById('workspace-main'))
   await loadComposerFixture(page)
   await page.eval((state,next)=>window.miraiComposerFixture.mountSessionView(state,next),{...initialSessionView,...state},next)
-  await waitFor(page,selector=>document.querySelector(selector),viewBar)
+  await waitFor(page,(selector,provider)=>document.querySelector(selector)?.closest('[data-fixture-provider]')?.dataset.fixtureProvider===provider,viewBar,state.provider??initialSessionView.provider)
 }
 
 test('MIRAI-SESSION-VIEW T18 identifica os quatro agentes na confirmação',async t=>{
@@ -6219,10 +6219,10 @@ test('MIRAI-SESSION-VIEW NAV-03 sinaliza subagente ativo no grupo recolhido',asy
   await waitFor(page,s=>document.querySelector(s),nestedToggle('Sessão 1'))
   await clickCenter(page,nestedToggle('Sessão 1'))
   const badge=nestedTasks('Sessão 1')+' .nav-subagent-running'
-  assert.equal(await page.eval(s=>document.querySelector(s)?.getAttribute('aria-label'),badge),'1 subagente rodando')
+  assert.equal(await page.eval(s=>document.querySelector(s+' .sr-only')?.textContent,badge),'1 subagente rodando')
   await clickCenter(page,activityToggle('Desktop test'))
   const activityBadge=activityEntry('Desktop test')+' .nav-activity-running'
-  await waitFor(page,s=>document.querySelector(s)?.getAttribute('aria-label')==='1 subagente rodando',activityBadge)
+  await waitFor(page,s=>document.querySelector(s+' .sr-only')?.textContent==='1 subagente rodando',activityBadge)
   await setNestedTask(page,session.target,'active','completed','Processar fila')
   await waitFor(page,s=>!document.querySelector(s),activityBadge)
   await clickCenter(page,activityToggle('Desktop test'))
@@ -6256,4 +6256,87 @@ test('MIRAI-SESSION-VIEW NAV-08 mostra bloqueio de encerramento na árvore',asyn
   await setNestedTask(page,session.target,'hold','completed','Subagente em execução')
   await clickCenter(page,endSessionButton('Sessão 1'))
   await waitFor(page,()=>!document.querySelector('.nav-session[title="Sessão 1"]')&&!document.querySelector('.nav-subagents'))
+})
+
+const activityResume=title=>activityEntry(title)+' .activity-resume'
+const activityResumeDialog='dialog[aria-label="Retomar sessão"]'
+async function resumeFromActivity(page,title){
+  const button=activityResume(title)
+  await waitFor(page,s=>document.querySelector(s+':enabled'),button)
+  await clickCenter(page,button)
+  await waitFor(page,s=>document.querySelector(s+'[open]'),activityResumeDialog)
+}
+
+test('MIRAI-SESSION-VIEW NAV-05 retoma com todas as abas fechadas',async t=>{
+  const page=await activityWithSessions(t,1)
+  await page.resize([1280,840])
+  const {tabs:[original]}=await readTabs(page)
+  await clickCenter(page,endSessionButton('Sessão 1'))
+  await waitPaneSelections(page)
+  assert.deepEqual((await readTabs(page)).tabs,[])
+  assert.equal(await page.eval(()=>document.querySelectorAll('.nav-sessions .session-row').length),0)
+  await resumeFromActivity(page,'Desktop test')
+  assert.equal(await page.eval(s=>document.querySelector(s+' .picker-items button span')?.textContent,activityResumeDialog),'Sessão 1')
+  await clickCenter(page,activityResumeDialog+' .picker-items button')
+  await waitPaneSelections(page,'Sessão 1')
+  assert.deepEqual((await readTabs(page)).tabs,[original])
+})
+
+test('MIRAI-SESSION-VIEW NAV-06 lista encerradas da atividade de origem',async t=>{
+  const page=await desktop(t,'scripted',{secondaryAgents:'scripted'})
+  await page.resize([1280,840])
+  await openFixtureActivity(page,'Desktop test')
+  const {tabs:[active]}=await readTabs(page)
+  const {target:closed}=await packCommand(page,'session.create',page.scope)
+  await packCommand(page,'session.rename',active.target,{title:'Aberta nesta atividade'})
+  await packCommand(page,'session.rename',closed,{title:'Encerrada nesta atividade'})
+  await packCommand(page,'session.end',closed)
+  const {tabs:[other]}=await packCommand(page,'tabs.read',page.secondary.scope)
+  await packCommand(page,'session.rename',other.target,{title:'Encerrada em outro ambiente'})
+  await packCommand(page,'session.end',other.target)
+  await resumeFromActivity(page,'Desktop test')
+  assert.deepEqual(await page.eval(s=>[...document.querySelectorAll(s+' .picker-items button span')].map(el=>el.textContent),activityResumeDialog),['Encerrada nesta atividade'])
+  await page.key('Escape')
+  await resumeFromActivity(page,'Outro ambiente')
+  assert.deepEqual(await page.eval(s=>[...document.querySelectorAll(s+' .picker-items button span')].map(el=>el.textContent),activityResumeDialog),['Encerrada em outro ambiente'])
+})
+
+test('MIRAI-SESSION-VIEW NAV-07 reabre conversa e histórico dos subagentes',async t=>{
+  const page=await activityWithSessions(t,1)
+  await page.resize([1280,840])
+  const {tabs:[original]}=await readTabs(page)
+  await message(page,'AUTOR conversa original')
+  await visibleTranscript(page,['AUTOR conversa original','Resposta de conversa original'])
+  await setNestedTask(page,original.target,'detail','completed','Subagente do histórico')
+  await withStore(page,store=>store.append({target:original.target,operationId:crypto.randomUUID()},'chat.item',
+    {kind:'text',itemId:'task-reply',parentId:'detail',text:'Trecho produzido pelo subagente',streaming:false,at:2}))
+  await waitFor(page,s=>document.querySelector(s+' li'),nestedTasks('Sessão 1'))
+  await clickCenter(page,endSessionButton('Sessão 1'))
+  await waitPaneSelections(page)
+  await resumeFromActivity(page,'Desktop test')
+  await clickCenter(page,activityResumeDialog+' .picker-items button')
+  await waitPaneSelections(page,'Sessão 1')
+  await visibleTranscript(page,['AUTOR conversa original','Resposta de conversa original'])
+  assert.deepEqual((await readTabs(page)).tabs,[original])
+  await clickCenter(page,nestedTasks('Sessão 1')+' li button')
+  await waitPaneSelections(page,'Subagente do histórico')
+  await waitFor(page,()=>document.querySelector('.workspace-pane-content')?.textContent.includes('Trecho produzido pelo subagente'))
+})
+
+test('MIRAI-SESSION-VIEW NAV-09 mantém diálogo e permite retomar após falha',async t=>{
+  const page=await activityWithSessions(t,1)
+  await page.resize([1280,840])
+  const {tabs:[original]}=await readTabs(page)
+  await packCommand(page,'session.end',original.target)
+  await waitPaneSelections(page)
+  await writeFile(join(page.dir,'session-resume-failure'),'')
+  await resumeFromActivity(page,'Desktop test')
+  await clickCenter(page,activityResumeDialog+' .picker-items button')
+  await waitFor(page,s=>document.querySelector(s+'[open] [role=alert]')?.textContent.includes('Retomada interrompida no ensaio'),activityResumeDialog)
+  assert.deepEqual((await readTabs(page)).tabs,[])
+  await removeFile(join(page.dir,'session-resume-failure'))
+  await clickCenter(page,activityResumeDialog+' .picker-items button')
+  await waitPaneSelections(page,'Sessão 1')
+  assert.equal(await page.eval(s=>!!document.querySelector(s+'[open]'),activityResumeDialog),false)
+  assert.deepEqual((await readTabs(page)).tabs,[original])
 })

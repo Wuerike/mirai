@@ -1,6 +1,7 @@
 import { Icon } from '../Icon'
 import { t } from '../settings/text'
 import { command, type Target } from '@mirai/contracts'
+import { createPortal } from 'react-dom'
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ActivityItemRow } from '../ActivityItemRow'
 import type { Session } from '../navigation'
@@ -39,7 +40,25 @@ export function SessionRow({session,archived,connected,end,children}:{end:()=>Pr
     end={archived ? undefined : end}>{children}</ActivityItemRow>
 }
 
-export function ResumeSession({sessions,open,close}:{sessions:Session[];open:(target:Target)=>void;close:()=>void}) {
+export function ActivityResume({title,sessions,connected,open}:{
+  title:string; sessions:Session[]; connected:boolean; open:(target:Target)=>void
+}) {
+  const [show,setShow]=useState(false)
+  const trigger=useRef<HTMLButtonElement>(null)
+  if(!sessions.length)return null
+  function close(){
+    setShow(false)
+    requestAnimationFrame(()=>trigger.current?.focus())
+  }
+  return <>
+    <button type="button" ref={trigger} className="session-icon activity-resume" aria-haspopup="dialog"
+      title={t('resumeSession')} aria-label={t('resumeSessionInActivity',title)} disabled={!connected}
+      onClick={()=>setShow(true)}><Icon name="play"/></button>
+    {show&&createPortal(<ResumeSession sessions={sessions} activityTitle={title} close={close} open={open}/>,document.body)}
+  </>
+}
+
+export function ResumeSession({sessions,open,close,activityTitle}:{sessions:Session[];open:(target:Target)=>void;close:()=>void;activityTitle?:string}) {
   const {busy,error,run}=useAction()
   async function resume(session:Session) {
     const result=await run(()=>window.mirai!.command(command('session.resume',session.target)))
@@ -47,6 +66,7 @@ export function ResumeSession({sessions,open,close}:{sessions:Session[];open:(ta
   }
   return <Dialog label={t('resumeSession')} onClose={close}>
     <h2>{t('resumeSession')}</h2>
+    {activityTitle&&<p>{activityTitle}</p>}
     {sessions.length ? <div className="picker-items">{sessions.map(s=><button type="button" key={s.key} disabled={busy} onClick={()=>void resume(s)}>
       <span>{s.title}</span>{s.ended && <small>{t('sessionEndedAdjective')}</small>}</button>)}</div> : <p>{t('noOtherSessionsInThisActivity')}</p>}
     {error && <p role="alert">{error}</p>}

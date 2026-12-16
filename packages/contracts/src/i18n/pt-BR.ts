@@ -732,6 +732,7 @@ export const ptBR = {
     askForApprovalHint: "Lê livremente. Pede aprovação para editar, executar comandos ou usar a rede.",
     accessModeNextTurn: "Vale no próximo turno.",
     fullAccess: "Acesso total",
+    resumeSessionInActivity: "Retomar sessão em {0}",
     resumeSession: "Retomar sessão",
     sessionEndedAdjective: "encerrada",
     noOtherSessionsInThisActivity: "Nenhuma outra sessão nesta atividade.",
