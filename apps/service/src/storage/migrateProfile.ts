@@ -12,9 +12,9 @@ export function checkProfileEnvironment(sql: DatabaseSync, environmentId: string
     throw appError('databaseBelongsToAnotherEnvironment')
 }
 
-export function backupProfile(sql: DatabaseSync, file: string) {
+export function backupProfile(sql: DatabaseSync, file: string, version: number) {
   // SQLite's snapshot includes changes still in the WAL. A new name keeps any earlier backup intact.
-  const backup = `${file}.schema-1-${randomUUID()}.bak`
+  const backup = `${file}.schema-${version}-${randomUUID()}.bak`
   const pending = `${backup}.pending`
   try {
     sql.prepare('VACUUM INTO ?').run(pending)
@@ -23,6 +23,29 @@ export function backupProfile(sql: DatabaseSync, file: string) {
     rmSync(pending, {force:true})
     throw error
   }
+}
+
+export function migrateSessionViews(sql: DatabaseSync) {
+  sql.exec(`
+    CREATE TABLE session_view_transitions (
+      session_id TEXT PRIMARY KEY REFERENCES chat_sessions(id) ON DELETE CASCADE,
+      generation TEXT NOT NULL UNIQUE,
+      operation_id TEXT NOT NULL,
+      phase TEXT NOT NULL CHECK(phase IN ('opening','terminal','returning')),
+      conversation TEXT NOT NULL, provider TEXT NOT NULL,
+      thread_id TEXT NOT NULL, profile TEXT NOT NULL, cwd TEXT NOT NULL,
+      checkpoint TEXT,
+      terminal_id TEXT, process_id INTEGER,
+      CHECK(checkpoint IS NULL OR json_valid(checkpoint))
+    );
+    CREATE TABLE native_history_receipts (
+      session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+      conversation TEXT NOT NULL, provider TEXT NOT NULL, thread_id TEXT NOT NULL,
+      message_id TEXT NOT NULL, sequence INTEGER NOT NULL REFERENCES events(sequence) ON DELETE CASCADE,
+      PRIMARY KEY(session_id,conversation,provider,thread_id,message_id)
+    );
+  `)
+  if (sql.prepare('PRAGMA foreign_key_check').get()) throw appError('incompatibleDatabaseVersion')
 }
 
 export function migrateProfile(sql: DatabaseSync) {

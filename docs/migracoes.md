@@ -6,11 +6,12 @@ compartilhar a mesma migração.
 
 ## Caminhos de atualização
 
-| Release de origem | Esquema | Na primeira abertura com o código da v0.5 |
+| Release de origem | Esquema | Na primeira abertura com o esquema 3 |
 | --- | --- | --- |
-| v0.3.0, v0.3.1 e v0.4.0 | `1` | Faz backup e migra diretamente para `2`. |
-| Instalação limpa | Banco vazio | Inicializa o banco no esquema `2`. |
-| Perfil já migrado | `2` | Abre o banco existente. |
+| v0.3.0, v0.3.1 e v0.4.0 | `1` | Faz backup e executa as etapas `1 → 2 → 3`. |
+| Perfil da v0.5 anterior à troca de visão | `2` | Faz backup e adiciona as tabelas do esquema `3`. |
+| Instalação limpa | Banco vazio | Inicializa o banco no esquema `3`. |
+| Perfil já migrado | `3` | Abre o banco existente. |
 
 Use a **v0.3.0 como piso de atualização direta**. A recomendação é reavaliar
 esse piso na v1.0. Se o piso mudar, registre nas notas da versão a origem
@@ -22,7 +23,7 @@ antigos, depois de testar esse caminho.
 | Arquivo | Onde mexer |
 | --- | --- |
 | [`database.ts`](../apps/service/src/storage/database.ts) | `Store` lê `user_version`, valida o ambiente, inicia a transação e grava a versão do esquema. |
-| [`migrateProfile.ts`](../apps/service/src/storage/migrateProfile.ts) | Cria o backup e executa a transformação `1 → 2` das tabelas e dos dados persistidos. |
+| [`migrateProfile.ts`](../apps/service/src/storage/migrateProfile.ts) | Cria o backup e executa as etapas `1 → 2` e `2 → 3`. |
 | [`server.ts`](../apps/service/src/server.ts) e [`environments.ts`](../apps/desktop/src/environments.ts) | O desktop escolhe a pasta do serviço e solicita o reinício de um serviço antigo quando necessário. O serviço abre o banco antes de publicar a conexão. |
 | [`chats.ts`](../apps/service/src/sessions/chats.ts), [`restore.ts`](../apps/service/src/sessions/restore.ts) e [`tabs.ts`](../apps/service/src/workspaces/tabs.ts) | Inicializam tabelas e colunas conforme cada área é carregada. Confira esses pontos ao alterar sessões, histórico ou abas. |
 | [`defaults.ts`](../apps/ui/src/sessions/defaults.ts) | Traduz os valores antigos da preferência de acesso guardada no `localStorage` do desktop. |
@@ -34,6 +35,9 @@ delegação passam para **Pedir aprovação**. O script também ajusta as refer�
 das abas, os eventos do histórico e os registros de operações já executadas.
 Confira esses três lugares sempre que mudar a forma de identificar uma sessão.
 
+A migração `2 → 3` cria os registros da troca de visão e os recibos de
+importação. As sessões e os eventos anteriores são preservados.
+
 ## Backups e diagnóstico
 
 O banco do desktop fica em `service/mirai.sqlite` dentro da pasta de dados do
@@ -41,8 +45,8 @@ Mirai. Na instalação padrão do Windows, o caminho é
 `%APPDATA%\Mirai\service\mirai.sqlite`. Um perfil aberto com `--user-data-dir`
 usa a pasta indicada na opção.
 
-Antes de atualizar o esquema `1`, o serviço cria
-`mirai.sqlite.schema-1-<id>.bak` na mesma pasta. O SQLite copia o estado
+Antes de atualizar um esquema anterior, o serviço cria
+`mirai.sqlite.schema-<versão>-<id>.bak` na mesma pasta. O SQLite copia o estado
 confirmado, incluindo alterações ainda no WAL. O arquivo usa o sufixo
 `.pending` até a conclusão da cópia. O backup cobre o SQLite. Anexos e
 worktrees vivem em seus próprios diretórios.
@@ -73,8 +77,8 @@ try {
 node -e $inspect $db
 ```
 
-Num banco atualizado, espere `user_version: 2` e `quick_check: 'ok'`. Se o
-esquema ainda for `1`, confira qual serviço está rodando e se há espaço para
+Num banco atualizado, espere `user_version: 3` e `quick_check: 'ok'`. Se o
+esquema ainda for `1` ou `2`, confira qual serviço está rodando e se há espaço para
 o backup na pasta do perfil.
 
 Use o mesmo comando com o caminho de um `.bak` para conferir a cópia. Se
