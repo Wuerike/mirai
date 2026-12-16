@@ -1,5 +1,7 @@
 import { appError, command, type Data, type Target } from '@mirai/contracts'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
+import { open, readdir } from 'node:fs/promises'
+import { constants } from 'node:fs'
 import { activityFiles } from '../files/files'
 import { archived } from '../lifecycle/archive'
 import { type Chats, type ChatSession, textField } from './chats'
@@ -12,21 +14,38 @@ export function readyTrees(chats:Chats,workspace:string):SessionWorktree[] {
     JOIN projects p ON p.id=w.project_id WHERE w.workspace_id=? AND i.state='Pronta'`).all(workspace) as unknown as SessionWorktree[]
 }
 
-export const fileTool={type:'function',name:'mirai_file',description:'Read and list files using relative paths. Rascunhos (Drafts) is the activity file root given in the session context. Do not create a Rascunhos or Drafts subfolder. Without worktreeId, paths are relative to the session directory. Use worktreeId to select a worktree in this activity. Write creates or replaces a complete UTF-8 text file. Use an authorized binary mechanism for ZIP archives.',
+export const fileTool={type:'function',name:'mirai_file',description:'Read and list local files using relative or absolute paths. Search a text file for a literal string using query. Rascunhos (Drafts) is the activity file root given in the session context. Do not create a Rascunhos or Drafts subfolder. Without worktreeId, paths are relative to the session directory. Use worktreeId to select a worktree in this activity. Write creates or replaces a complete UTF-8 text file. Use an authorized binary mechanism for ZIP archives.',
   inputSchema:{type:'object',required:['operation','path'],additionalProperties:false,properties:{
-    operation:{type:'string',enum:['list','read','write']},path:{type:'string'},worktreeId:{type:'string'},content:{type:'string'},
+    operation:{type:'string',enum:['list','read','search','write']},path:{type:'string'},query:{type:'string'},worktreeId:{type:'string'},content:{type:'string'},
   }}}
 
-export async function sessionFile(chats:Chats,session:ChatSession,args:Data,callId?:string) {
+export async function sessionFile(chats:Chats,session:ChatSession,args:Data,callId?:string,turn?:string) {
   if (archived(chats.store,session.workspace)) throw appError('activityArchived')
   const tree=args.worktreeId ? readyTrees(chats,session.workspace).find(tree=>tree.id===args.worktreeId) : undefined
   if (args.worktreeId && !tree) throw appError('worktreeUnavailableInThisActivity')
   const root = tree ? undefined : session.cwd
   const target:Target={...chats.target(session),...(tree ? {worktreeId:tree.id,projectId:tree.projectId} : {})}
   const operation=textField(args.operation,'Operação'), path=args.path
-  if (operation==='read' || operation==='list') return JSON.stringify(await activityFiles(chats.store,command('files.'+operation,target,{path}),root))
+  if (operation==='read' || operation==='list' || operation==='search') {
+    const fileOperation=operation==='search' ? 'read' : operation
+    const result = !tree && typeof path === 'string' && isAbsolute(path)
+      ? await readLocal(path,fileOperation)
+      : await activityFiles(chats.store,command('files.'+fileOperation,target,{path}),root)
+    if (operation!=='search') return JSON.stringify(result)
+    const query=textField(args.query,'Referência')
+    const lines=String(result.content ?? '').split('\n')
+    const matches=[]
+    for (const [index,text] of lines.entries()) {
+      if (text.includes(query)) matches.push({line:index+1,text:text.slice(0,4096)})
+      if (matches.length===200) break
+    }
+    return JSON.stringify({path:result.path,matches})
+  }
   if (operation!=='write' || typeof args.content!=='string') throw appError('invalidWrite')
   const destination=join(tree?.path ?? session.cwd,textField(path,'Arquivo'))
+  await chats.authorizeTool(session,turn,{
+    kind:'approval',tool:'mirai_file',input:{operation,path:destination,content:args.content},
+  })
   // The file it replaces, for the row's diff: Claude only learns that it was replaced.
   const before=await activityFiles(chats.store,command('files.read',target,{path}),root).then(r=>typeof r.content==='string' ? r.content : undefined,()=>undefined)
   const result=await activityFiles(chats.store,command('files.replace',target,{path,content:args.content}),root).catch(error=>{
@@ -35,6 +54,22 @@ export async function sessionFile(chats:Chats,session:ChatSession,args:Data,call
   })
   if (callId && before!==undefined && Buffer.byteLength(before)<=1<<20) chats.replaced.set(callId,before)
   return JSON.stringify({...result,...(before!==undefined ? {replaced:true} : {})})
+}
+
+async function readLocal(path: string, operation: 'list'|'read') {
+  if (operation==='list') {
+    const children=await readdir(path,{withFileTypes:true})
+    return {path,entries:children.map(entry=>({name:entry.name,directory:entry.isDirectory()}))}
+  }
+  const file=await open(path,constants.O_RDONLY|constants.O_NONBLOCK)
+  try {
+    const info=await file.stat()
+    if (!info.isFile()) throw appError('selectARegularFile')
+    const limit=1<<20
+    const bytes=Buffer.alloc(limit)
+    const {bytesRead}=await file.read(bytes,0,limit,0)
+    return {path,content:bytes.subarray(0,bytesRead).toString('utf8'),truncated:bytesRead===limit}
+  } finally { await file.close() }
 }
 
 export function draftsInstructions(chats:Chats,session:ChatSession) {

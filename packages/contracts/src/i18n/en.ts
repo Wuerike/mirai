@@ -2,6 +2,7 @@ export const enErrors = {
   invalidSessionDestination: "Choose a session by ID or complete display name",
   sessionDestinationNotFound: "No matching destination in this activity",
   resourceMentionRequired: "Mention this terminal or session in the current message to grant access",
+  sessionToolDenied: "Approval denied for tool {0}",
   terminalWriteDenied: "Terminal input was denied",
   sessionDestinationUnavailable: "The selected session cannot receive messages",
   delegationAccessNeedsHumanRequest: "Ask the person for the delegation's full name or ID and its intended access mode in this originating session",

@@ -6,7 +6,6 @@ import { humanTurnPrompt } from './accessState'
 import type { Chats, ChatSession } from './chats'
 import { activityDirectory, checkDirectoryScope, describeDestination } from './directory'
 import { queued } from './queue'
-import { accessUnchanged, type ProviderAccess } from '../providers/provider'
 
 function authorize(chats:Chats,origin:ChatSession,turn:string|undefined,kind:MentionResource,id:unknown) {
   if(archived(chats.store,origin.workspace))throw appError('activityArchived')
@@ -40,7 +39,7 @@ export function terminalOutput(output:string,end:number,after?:number,limit=8192
   }
 }
 
-export async function mentionedTerminal(chats:Chats,origin:ChatSession,turn:string|undefined,args:Data,access:()=>ProviderAccess) {
+export async function mentionedTerminal(chats:Chats,origin:ChatSession,turn:string|undefined,args:Data) {
   checkDirectoryScope(args,['id','operation','input','after','limit'])
   const id=authorize(chats,origin,turn,'terminal',args.id)
   const target=chats.target(origin)
@@ -55,15 +54,11 @@ export async function mentionedTerminal(chats:Chats,origin:ChatSession,turn:stri
   }
   if(args.operation!=='write' || typeof args.input!=='string' || !args.input || Buffer.byteLength(args.input)>32768)
     throw appError('invalidTerminalInput')
-  const before=access()
-  const {claude,name}=terminalClaude(chats.store,target,id)
-  if(before.mode!=='full-access' || before.mediated || (claude && !claude.endedAt)){
-    const answer=await chats.requests.open({...target,turnId:turn},{
-      kind:'approval',tool:'mirai_terminal',input:{terminal:name,id,input:args.input},grantable:false,
-    })
-    if(answer.decision!=='allow' || !accessUnchanged(before,access()))throw appError('terminalWriteDenied')
-    authorize(chats,chats.session(target),turn,'terminal',id)
-  }
+  const {name}=terminalClaude(chats.store,target,id)
+  await chats.authorizeTool(origin,turn,{
+    kind:'approval',tool:'mirai_terminal',access:'terminal',input:{terminal:name,id,input:args.input},
+  })
+  authorize(chats,chats.session(target),turn,'terminal',id)
   await terminal(chats.store,command('terminal.write',target,{id,input:args.input}))
   return {written:true}
 }

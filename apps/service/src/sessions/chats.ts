@@ -4,11 +4,12 @@ import {initHandoffs,cancelHandoff,confirmHandoff,reconcileHandoff,previewHandof
 import {isProviderName,providerNames} from '@mirai/contracts'
 import { createHash, randomUUID } from 'node:crypto'
 import { accessModes, command, readResourceMention, sessionAccessMode, sessionKey, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
-import { providerMessageText, type ChatProvider, type Content, type OpenOptions, type ProviderAccess, type ProviderEvent, type ProviderId, type ProviderRegistry } from '../providers/provider'
+import { accessUnchanged, providerMessageText, type ChatProvider, type Content, type OpenOptions, type ProviderAccess, type ProviderEvent, type ProviderId, type ProviderRegistry } from '../providers/provider'
 import { providerRegistry } from '../providers/registry'
 import type { ChatItem } from '../providers/translate'
 import { edit, enqueue, initQueue, next, pause, queued, remove, resume, type MessageRoute, type Queued } from './queue'
-import { Requests } from './requests'
+import { Requests, type Ask } from './requests'
+import { sessionExecute } from './execute'
 import { clearGrants, initGrants } from './permissions'
 import { initAttachments, loadImages, readImages, saveImages, withoutImages } from './attachments'
 import { changeSession } from './lifecycle'
@@ -358,7 +359,7 @@ export class Chats {
     const hasPrevious = this.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=? LIMIT 1').get(session.id)
     const historyInstructions=hasPrevious ? 'Only use mirai_history to consult earlier conversations after explicit permission.' : ''
     const priorThread = session.thread_id
-    const catalogVersion = 5
+    const catalogVersion = 6
     const legacyCatalog = provider === 'codex' && !!priorThread && !this.store.sql.prepare(`SELECT 1 FROM native_session_tool_catalogs
       WHERE conversation=? AND provider=? AND thread=? AND version>=?`).get(session.conversation, provider, priorThread, catalogVersion)
     const connection = app.open(priorThread ?? undefined, sessionTools(!!hasPrevious),
@@ -472,10 +473,11 @@ export class Chats {
     if (event.tool==='mirai_create_session') return JSON.stringify(this.createFromSession(origin,args))
     if (event.tool==='mirai_list_sessions') return JSON.stringify(listSessions(this, this.target(origin), args))
     if (event.tool==='mirai_terminal')
-      return JSON.stringify(await mentionedTerminal(this,origin,event.turnId,args,()=>this.liveAccess(this.target(origin))))
+      return JSON.stringify(await mentionedTerminal(this,origin,event.turnId,args))
     if (event.tool==='mirai_session_status') return JSON.stringify(mentionedSessionStatus(this,origin,event.turnId,args))
     if (event.tool==='mirai_send_message') return JSON.stringify(await sendSessionMessage(this, this.target(origin), args, event.callId))
-    if (event.tool==='mirai_file') return sessionFile(this,origin,args,event.callId)
+    if (event.tool==='mirai_file') return sessionFile(this,origin,args,event.callId,event.turnId)
+    if (event.tool==='mirai_exec') return sessionExecute(this,origin,event.turnId,args)
     if (event.tool==='mirai_worktrees') return JSON.stringify(readyTrees(this,origin.workspace))
     if (event.tool==='mirai_history') return previousMessages(this,origin)
     throw appError('unknownCommand',event.tool)
@@ -795,6 +797,15 @@ export class Chats {
     if (changed) await this.refreshAccess(session)
   }
 
+  async authorizeTool(session: ChatSession, turnId: string | undefined, ask: Ask) {
+    const target = this.target(session)
+    const before = this.liveAccess(target)
+    const answer = await this.requests.authorize({ ...target, ...(turnId && { turnId }) }, ask)
+    if (answer.decision !== 'allow' && answer.decision !== 'allowSession')
+      throw appError('sessionToolDenied',ask.tool)
+    if (!accessUnchanged(before,this.liveAccess(target))) throw appError('accessChangedDuringApproval')
+  }
+
   private liveAccess(target: Target): ProviderAccess {
     const revision=this.accessRevisions.get(target.sessionId!) ?? 0
     try {
@@ -827,8 +838,8 @@ export class Chats {
     let fresh = false
     const result = this.store.once(request, () => { fresh = true; return { stopped: true } })
     const app = fresh ? await this.connections.get(session.id)?.catch(() => undefined) : undefined
-    if (app?.running) await app.interrupt()
     if (fresh) { this.requests.expire({ sessionId: session.id }); this.endTasks(session.id) }
+    if (app?.running) await app.interrupt()
     return result
   }
 

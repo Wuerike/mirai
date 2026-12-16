@@ -1792,28 +1792,43 @@ function approvalCard(store: Store, target: Target) {
 }
 
 test('APROV-03 Permitir uma vez executa a chamada e a repetição pede aprovação',async t=>{
-  const {store,chats,call,first}=await fixture(t,{accessMode:'ask-for-approval'})
-  const ask = { kind:'approval', tool:'Write', input:{file_path:'dados.csv'} } as const
-  const firstCall = chats.requests.authorize(first,ask)
+  const {store,call,first,path,tool}=await fixture(t,{accessMode:'ask-for-approval'})
+  const file = join(path,'dados.csv')
+  writeFileSync(file,'original')
+  const args = {operation:'write',path:'dados.csv',content:'editado'}
+  const firstCall = tool(first,'mirai_file',args)
   const firstCard=approvalCard(store,first)
+  assert.equal(readFileSync(file,'utf8'),'original')
   await call('chat.respond',first,{requestId:firstCard,decision:'allow'})
-  assert.equal((await firstCall).decision,'allow')
-  const repeat=chats.requests.authorize(first,ask)
+  await firstCall
+  assert.equal(readFileSync(file,'utf8'),'editado')
+  const repeat=assert.rejects(tool(first,'mirai_file',{...args,content:'recusado'}),/Aprovação negada/)
   const secondCard=approvalCard(store,first)
   assert.notEqual(secondCard,firstCard)
   await call('chat.respond',first,{requestId:secondCard,decision:'deny'})
-  assert.equal((await repeat).decision,'deny')
+  await repeat
+  assert.equal(readFileSync(file,'utf8'),'editado')
 })
 
 test('APROV-06 Permitir terminal na sessão aceita executáveis e argumentos diferentes',async t=>{
-  const {store,chats,call,first}=await fixture(t,{accessMode:'ask-for-approval'})
-  const prompt=chats.requests.authorize(first,{kind:'approval',tool:'Bash',access:'terminal',input:{command:'npm test xpto'}})
+  const {store,call,first,tool,path}=await fixture(t,{accessMode:'ask-for-approval'})
+  const pending=tool(first,'mirai_exec',{command:"printf '%s' inicial"})
   await call('chat.respond',first,{requestId:approvalCard(store,first),decision:'allowSession'})
-  assert.equal((await prompt).decision,'allowSession')
-  for (const [tool,command] of [['Bash','npm test --watch'],['mirai_terminal','git status']]) {
-    assert.equal((await chats.requests.authorize(first,{kind:'approval',tool,access:'terminal',input:{command}})).decision,'allow')
-  }
+  assert.equal(JSON.parse(await pending).stdout,'inicial')
+  assert.equal(JSON.parse(await tool(first,'mirai_exec',{command:"printf '%s' segundo"})).stdout,'segundo')
+  assert.equal(JSON.parse(await tool(first,'mirai_exec',{command:'pwd'})).stdout.trim(),path)
   assert.equal(store.events(0).filter(event=>event.kind==='chat.request' && event.payload.state==='pending').length,1)
+})
+
+test('Ferramenta local lê lista e busca conteúdo fora da atividade sem cartão',async t=>{
+  const {store,first,dir,tool}=await fixture(t,{accessMode:'ask-for-approval'})
+  const path=join(dir,'externo.txt')
+  writeFileSync(path,'primeira linha\ntexto a localizar\n')
+  assert.match(JSON.parse(await tool(first,'mirai_file',{operation:'read',path})).content,/primeira linha/)
+  assert.ok(JSON.parse(await tool(first,'mirai_file',{operation:'list',path:dir})).entries.some((entry:Data)=>entry.name==='externo.txt'))
+  assert.deepEqual(JSON.parse(await tool(first,'mirai_file',{operation:'search',path,query:'localizar'})).matches,
+    [{line:2,text:'texto a localizar'}])
+  assert.ok(!store.events(0).some(event=>event.kind==='chat.request'))
 })
 
 test('APROV-07 Permitir ferramenta na sessão não aprova outra ferramenta',async t=>{

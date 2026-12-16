@@ -147,12 +147,17 @@ for(const provider of Object.keys(providers) as ProviderId[])test(`PACK Registro
   const resumed=await chats.connect(chats.session(target))
   assert.equal(chats.session(target).thread_id,thread)
   assert.ok((await resumed.history(thread)).some(turn=>JSON.stringify(turn).includes(first)))
+  await call('session.setAccessMode',target,{accessMode:'ask-for-approval'})
   await call('chat.send',target,{text:second})
+  await until(()=>records().some(e=>e.kind==='chat.request'&&e.payload.state==='pending'))
+  assert.equal(await readFile(file,'utf8'),'primeiro')
+  const requestId=records().findLast(e=>e.kind==='chat.request')?.payload.requestId
+  await call('chat.respond',target,{requestId,decision:'deny'})
   await until(()=>records().filter(e=>e.kind==='turn.completed').length===2)
   assert.equal(records().findLast(e=>e.kind==='turn.completed')?.payload.status,'completed')
   assert.deepEqual(records().filter(e=>e.kind==='chat.item'&&e.payload.kind==='text'&&e.payload.streaming===false)
-    .map(e=>[e.payload.provider,e.payload.text]),[[provider,'Gravação autorizada'],[provider,'Gravação autorizada']])
-  assert.equal(await readFile(file,'utf8'),'segundo')
+    .map(e=>[e.payload.provider,e.payload.text]),[[provider,'Gravação autorizada'],[provider,'Gravação recusada']])
+  assert.equal(await readFile(file,'utf8'),'primeiro')
   const frames=(await readFile(join(root,'protocol.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(line) as Data)
   assert.deepEqual(frames.filter(entry=>entry.kind==='open').map(entry=>[entry.provider,entry.cwd,entry.resume]),[
     [provider,path,false],[provider,path,true],

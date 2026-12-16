@@ -38,8 +38,8 @@ export async function communication(prompt, call, rejectNative, requestNative) {
     return 'Gravação autorizada'
   }
   if(prompt==='PACK REGISTRY segundo'){
-    await call('mirai_file',{operation:'write',path:'retomada.txt',content:'segundo'})
-    return 'Gravação autorizada'
+    await assert.rejects(call('mirai_file',{operation:'write',path:'retomada.txt',content:'segundo'}),/aprovação negada/i)
+    return 'Gravação recusada'
   }
   if (prompt === 'PACK autorização durante turno') {
     assert.equal(await requestNative(), false)
