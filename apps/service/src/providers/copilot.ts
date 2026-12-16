@@ -5,6 +5,7 @@ import type { Permissions,ProviderEvent } from './provider'
 
 export const launchCopilot:AcpLaunch=async(cwd,tools,options)=>{
   const program=await resolveAgentProgram('copilot',cwd)
+  options.signal?.throwIfAborted()
   const available=tools.map(tool=>`mirai-${String(tool.name)}`).join(',')||'none'
   const full=options.accessMode==='full-access' && !options.summary
   const args=['--acp','--stdio','--no-auto-update',

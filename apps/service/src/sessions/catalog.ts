@@ -1,20 +1,34 @@
-import { appError, isEffortLevel, isProviderName, type ChatConfiguration, type Command, type Data, type ProviderName } from '@mirai/contracts'
+import { appError, isEffortLevel, isProviderName, providerNames, type ChatConfiguration, type Command, type Data, type ProviderName } from '@mirai/contracts'
 import type { Chats, ChatSession } from './chats'
+import type { ChatProvider } from '../providers/provider'
 
 /** Read a disposable session's catalog and the model selected by the provider at startup. */
-async function probeCatalog(chats:Chats,session:ChatSession,provider:ProviderName,model?:string,thread?:string) {
-  const factory=await chats.requireInstalled({...session,provider})
-  const app=factory(session.cwd,()=>{},{
-    mode:'ask-for-approval',mediated:true,ask:async()=>({decision:'deny'}),
+export async function probeCatalog(chats:Chats,session:ChatSession,provider:ProviderName,model?:string,thread?:string,stop?:AbortSignal) {
+  const deadline=AbortSignal.timeout(45_000)
+  const signal=stop?AbortSignal.any([deadline,stop]):deadline
+  let app:ChatProvider|undefined
+  let cancel!:()=>void
+  const cancelled=new Promise<never>((_,reject)=>{
+    cancel=()=>reject(appError('agentDisconnected',providerNames[provider]))
+    if(signal.aborted)cancel()
+    else signal.addEventListener('abort',cancel,{once:true})
   })
-  try{
-    await app.open(thread,[],undefined,{summary:true})
+  const run=async()=>{
+    const factory=await chats.requireInstalled({...session,provider})
+    signal.throwIfAborted()
+    app=factory(session.cwd,()=>{},{mode:'ask-for-approval',mediated:true,ask:async()=>({decision:'deny'})})
+    await app.open(thread,[],undefined,{summary:true,signal})
+    signal.throwIfAborted()
     const models=await app.models()
     const openedModel=app.openedModel
     if(!model||!models.some(item=>item.value===model))return {models,openedModel}
+    signal.throwIfAborted()
     await app.setModel(model)
+    signal.throwIfAborted()
     return {models:await app.models(),openedModel}
-  }finally{await app.close()}
+  }
+  try{return await Promise.race([run(),cancelled])}
+  finally{signal.removeEventListener('abort',cancel);await app?.close()}
 }
 
 export async function sessionCatalog(chats:Chats,request:Command) {

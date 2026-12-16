@@ -39,6 +39,7 @@ import { providerMessageText } from '../src/providers/provider'
 import { providerRegistry } from '../src/providers/registry'
 import { resolveAgentProgram } from '../src/providers/program'
 import { Claude } from '../src/providers/claude'
+import { probeCatalog } from '../src/sessions/catalog'
 import { initRestore } from '../src/sessions/restore'
 import { Store } from '../src/storage/database'
 import { recoverService, serve } from '../src/server'
@@ -1273,6 +1274,57 @@ test('PKT06 indisponibilidade de catálogo é isolada do catálogo ativo',async 
   const {first,call}=await fixture(t,{providers:{claude:fixtureProviders().claude!}})
   await assert.rejects(call('chat.models',first,{provider:'copilot'}),/copilot/i)
   assert.deepEqual(await call('chat.models',first),{current:'default',models:[{value:'m',displayName:'Modelo',description:''}]})
+})
+
+test('VAL-03 mantém padrão efetivo próprio em duas conversas do Codex',async t=>{
+  const {Codex}=await import('../src/providers/codex')
+  t.mock.method(Codex.prototype,'open',async function(this:InstanceType<typeof Codex>,thread?:string){
+    this.openedModel=thread==='native-a'?{model:'a',effort:'low'}:{model:'b',effort:'high'}
+    return thread??'temporary'
+  })
+  t.mock.method(Codex.prototype,'models',async()=>[])
+  const {create,store,call}=await fixture(t)
+  const first=await create({provider:'codex'}),second=await create({provider:'codex'})
+  const assign=store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?')
+  assign.run('native-a',first.sessionId!);assign.run('native-b',second.sessionId!)
+  const [a,b]=await Promise.all([first,second].map(target=>call('chat.models',target,{provider:'codex'})))
+  assert.deepEqual([a.current,a.currentEffort,b.current,b.currentEffort],['a','low','b','high'])
+})
+
+test('VAL-04 deixa a configuração da conversa ativa intacta durante sondagem',async t=>{
+  const model={value:'candidate',displayName:'Candidate',description:''}
+  let started!:()=>void,release!:()=>void
+  const ready=new Promise<void>(resolve=>{started=resolve})
+  const blocked=new Promise<void>(resolve=>{release=resolve})
+  t.mock.method(Claude.prototype,'models',async()=>[model])
+  const change=t.mock.method(Claude.prototype,'setModel',async()=>{started();await blocked})
+  const {store,chats,first,call}=await fixture(t)
+  const active=await chats.connect(chats.session(first))
+  const read=()=>store.sql.prepare('SELECT thread_id,model,effort FROM chat_sessions WHERE id=?').get(first.sessionId!)
+  const before=read()
+  const catalog=call('chat.models',first,{provider:'claude',model:'candidate'})
+  await ready
+  assert.deepEqual(read(),before)
+  assert.notEqual(change.mock.calls[0].this,active)
+  release()
+  assert.deepEqual((await catalog).models,[model])
+  assert.deepEqual(read(),before)
+})
+
+test('VAL-05 encerra a sondagem expirada e admite a tentativa seguinte',async t=>{
+  let start!:()=>void
+  const ready=new Promise<void>(resolve=>{start=resolve})
+  const probe=t.mock.method(Claude.prototype,'models',async()=>{start();return new Promise(()=>{})})
+  const close=t.mock.method(Claude.prototype,'close',()=>{})
+  const {chats,first}=await fixture(t)
+  const session=chats.session(first),cancel=new AbortController()
+  const next=probeCatalog(chats,session,'claude',undefined,undefined,cancel.signal)
+  await ready
+  cancel.abort()
+  await assert.rejects(next)
+  assert.equal(close.mock.calls.length,1)
+  probe.mock.mockImplementation(async()=>[])
+  assert.deepEqual((await probeCatalog(chats,session,'claude')).models,[])
 })
 
 function pickerModels(t:TestContext,reject=false){

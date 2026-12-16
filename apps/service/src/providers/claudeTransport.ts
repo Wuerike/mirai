@@ -15,6 +15,7 @@ interface StartOptions {
   tools?:Data[]
   summary?:boolean
   accessMode?:AccessMode
+  signal?:AbortSignal
 }
 
 type ToolReply={text:string;success:boolean}
@@ -121,6 +122,8 @@ class ClaudeStream {
 
 export async function openClaudeTransport(cwd:string,options:StartOptions,handlers:Handler,resolveProgram=installed) {
   const program=await resolveProgram(cwd)
+  const {signal}=options
+  signal?.throwIfAborted()
   const {summary,tools=[],sessionId,resume,model,effort,instructions,accessMode='ask-for-approval'}=options
   const mcp=summary||!tools.length?undefined:await sessionMcp(tools,handlers.tool,program.fromWindows)
   const args=['--print','--verbose','--input-format','stream-json','--output-format','stream-json',
@@ -141,7 +144,10 @@ export async function openClaudeTransport(cwd:string,options:StartOptions,handle
   }
   const env={...program.env,CLAUDE_CODE_ENTRYPOINT:'sdk-ts',CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING:'false'}
   const stream=new ClaudeStream(startAgentProgram(program,args,env),handlers,()=>mcp?.close())
+  const abort=()=>stream.close()
+  signal?.addEventListener('abort',abort,{once:true})
   try{
+    signal?.throwIfAborted()
     stream.initialization=await stream.request('initialize',summary
       ? {systemPrompt:instructions===undefined?undefined:[instructions]}
       : {appendSystemPrompt:instructions,systemPromptSnapshot:false,forwardSubagentText:true,
@@ -155,5 +161,7 @@ export async function openClaudeTransport(cwd:string,options:StartOptions,handle
   }catch(error){
     stream.close()
     throw error
+  }finally{
+    signal?.removeEventListener('abort',abort)
   }
 }

@@ -27,6 +27,7 @@ export class AcpConversation implements ChatProvider {
   private past:Data[]=[]
   private model?:string
   private modelOption?:string
+  private effortModel?:string
   private thought?:{id:string;levels:EffortLevel[];current?:EffortLevel}
   private images=false
   private available:{value:string;displayName:string;description:string}[]=[]
@@ -37,6 +38,7 @@ export class AcpConversation implements ChatProvider {
   async open(id?:string,tools:Data[]=[],instructions='',options:OpenOptions={}){
     const accessMode=currentAccess(this.permissions).mode
     const {cwd,child,fromWindows}=await this.launch(this.cwd,tools,{...options,accessMode})
+    if(options.signal?.aborted){child.kill();options.signal.throwIfAborted()}
     const rpc=new LineRpc(child,this.agent,(m,p,i)=>this.receive(m,p,i),(text,issue)=>{
       void this.close().then(()=>this.emit({kind:'disconnected',threadId:this.thread,text,issue}))
     })
@@ -48,14 +50,15 @@ export class AcpConversation implements ChatProvider {
       const capabilities=isRecord(hello.agentCapabilities)?hello.agentCapabilities:{}
       if(capabilities.loadSession!==true)throw appError('agentAcpResumeUnsupported',this.agent)
       this.images=isRecord(capabilities.promptCapabilities)&&capabilities.promptCapabilities.image===true
-      this.mcp=await sessionMcp(tools,(name,args)=>new Promise(resolve=>{
+      if(!options.summary||tools.length)this.mcp=await sessionMcp(tools,(name,args)=>new Promise(resolve=>{
         if(!this.turn){resolve({success:false,text:appError('agentAcpSessionUnavailable',this.agent).message});return}
         const callId=randomUUID()
         this.callbacks.set(callId,resolve)
         this.emit({kind:'tool',threadId:this.thread,turnId:this.turn,requestId:callId,callId,tool:name,args})
       }),!!fromWindows)
+      options.signal?.throwIfAborted()
       this.thread=id??''
-      const session=await rpc.request(id?'session/load':'session/new',{cwd,mcpServers:[this.mcp.definition],...id?{sessionId:id}:{}},30_000)
+      const session=await rpc.request(id?'session/load':'session/new',{cwd,mcpServers:this.mcp?[this.mcp.definition]:[],...id?{sessionId:id}:{}},30_000)
       if(id ? session.sessionId!==undefined && session.sessionId!==id : typeof session.sessionId!=='string'||!session.sessionId)
         throw appError('agentAcpInvalidConversation',this.agent)
       this.thread=id??String(session.sessionId)
@@ -96,6 +99,10 @@ export class AcpConversation implements ChatProvider {
       if(typeof data.models.currentModelId==='string')this.model=data.models.currentModelId
       this.available=data.models.availableModels.filter(isRecord).flatMap(m=>typeof m.modelId==='string'&&typeof m.name==='string'?
         [{value:m.modelId,displayName:m.name,description:''}]:[])
+    }
+    if(Array.isArray(data.configOptions)){
+      const named=option?.currentValue??(isRecord(data.models)?data.models.currentModelId:undefined)
+      this.effortModel=typeof named==='string'?named:undefined
     }
   }
   private async receive(method:string,p:Data,id?:string|number):Promise<Data|void>{
@@ -183,6 +190,7 @@ export class AcpConversation implements ChatProvider {
       : await this.rpc.request('session/set_model',{sessionId,modelId:model},10_000)
     this.model=model
     this.thought=undefined
+    this.effortModel=undefined
     this.modelsFrom(result)
   }
   async setEffort(effort?:EffortLevel){
@@ -195,8 +203,17 @@ export class AcpConversation implements ChatProvider {
   }
   async models():Promise<ChatModel[]>{
     const thought=this.thought
-    return thought?this.available.map(model=>model.value===this.model?{...model,efforts:thought.levels,
-      ...(thought.current?{defaultEffort:thought.current}:{})}:model):this.available
+    return this.available.map(model=>{
+      if(model.value!==this.model)return model
+      if(thought)return {...model,efforts:thought.levels,...thought.current?{defaultEffort:thought.current}:{}}
+      return model.value===this.effortModel?{...model,efforts:[]}:model
+    })
+  }
+  async modelCapabilities(value:string):Promise<ChatModel|undefined>{
+    if(value!==this.model)return undefined
+    const listed=this.available.find(row=>row.value===value)
+    if(!listed||!this.thought&&value!==this.effortModel)return undefined
+    return {...listed,efforts:this.thought?.levels??[]}
   }
   async commands(){return this.availableCommands}
   async close(){

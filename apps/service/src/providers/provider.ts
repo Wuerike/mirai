@@ -27,6 +27,7 @@ export interface OpenOptions {
   model?:string
   effort?:EffortLevel
   legacyCatalog?:boolean
+  signal?:AbortSignal
 }
 
 /** How the session's tool calls are decided: Mirai's policy first, then a card. Without it a session has no tools. */

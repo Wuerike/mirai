@@ -5,6 +5,8 @@ export type CatalogContext={key:string;revision:string;persistent:boolean;curren
 type Entry={catalog:StoredModelCatalog;revision?:string;persistent:boolean}
 type RefreshOptions={force?:boolean;background?:boolean}
 type CatalogProbe=(signal:AbortSignal)=>Promise<readonly ChatModel[]>
+type EffortObservation=StoredModelCatalog['efforts'][number]
+type EffortProbe=(signal:AbortSignal,model:string)=>Promise<Pick<EffortObservation,'levels'|'defaultEffort'>>
 
 export function catalogFresh(confirmedAt:number|undefined,now=Date.now()) {
   return confirmedAt!==undefined&&now>=confirmedAt&&now-confirmedAt<modelCatalogRefreshMs
@@ -13,6 +15,7 @@ export function catalogFresh(confirmedAt:number|undefined,now=Date.now()) {
 export class ModelCatalogCache {
   private readonly entries=new Map<string,Entry>()
   private readonly listings=new Map<string,Promise<StoredModelCatalog|undefined>>()
+  private readonly effortRequests=new Map<string,Promise<EffortObservation|undefined>>()
   private readonly lifetime=new AbortController()
   private readonly loaded:Promise<void>
   private saving=Promise.resolve()
@@ -53,6 +56,28 @@ export class ModelCatalogCache {
     return job
   }
 
+  async refreshEffort(scope:CatalogContext,model:string,probe:EffortProbe,force=false){
+    const before=await this.snapshot(scope)
+    if(!before?.models.some(row=>row.value===model))return undefined
+    const key=JSON.stringify([scope.key,scope.revision,model])
+    const active=this.effortRequests.get(key)
+    if(active)return active
+    const known=before.efforts.find(row=>row.model===model)
+    if(!force&&catalogFresh(known?.confirmedAt,this.now()))return known
+    const job=this.observeEffort(scope,model,probe).finally(()=>this.effortRequests.delete(key))
+    this.effortRequests.set(key,job)
+    return job
+  }
+
+  private async observeEffort(scope:CatalogContext,model:string,probe:EffortProbe){
+    const observed=await probe(this.lifetime.signal,model)
+    const latest=await this.snapshot(scope)
+    if(!latest?.models.some(row=>row.value===model))return undefined
+    const effort={model,confirmedAt:this.now(),...observed}
+    this.update(scope,{...latest,efforts:[...latest.efforts.filter(row=>row.model!==model),effort]})
+    return effort
+  }
+
   private async observe(scope:CatalogContext,probe:CatalogProbe){
     const models=await probe(this.lifetime.signal)
     const previous=await this.snapshot(scope)
@@ -89,7 +114,7 @@ export class ModelCatalogCache {
 
   async close(){
     this.lifetime.abort()
-    await Promise.allSettled(this.listings.values())
+    await Promise.allSettled([...this.listings.values(),...this.effortRequests.values()])
     await this.saving
   }
 }

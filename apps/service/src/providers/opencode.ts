@@ -7,8 +7,9 @@ import type { Permissions,ProviderEvent } from './provider'
 export function openCodeProgram(cwd=homedir()){
   return resolveAgentProgram('opencode',cwd)
 }
-export const launchOpenCode:AcpLaunch=async(cwd,_tools,{ accessMode, summary })=>{
+export const launchOpenCode:AcpLaunch=async(cwd,_tools,{ accessMode, summary, signal })=>{
   const program=await openCodeProgram(cwd)
+  signal?.throwIfAborted()
   const denyCommunication = Object.fromEntries(globalSessionTools.map(tool => [tool, 'deny']))
   const full=accessMode==='full-access' && !summary
   const permission = full ? { '*':'allow',...denyCommunication } : {

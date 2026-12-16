@@ -69,7 +69,7 @@ export class Claude implements ChatProvider {
       `A pessoa negou a aprovação da ferramenta ${tool}${input.file_path ? ' em '+input.file_path : ''}${answer.message ? ': '+answer.message : '.'}`}
   }
 
-  async open(id?:string,definitions:Data[]=[],instructions?:string,{model,effort,summary,strictResume=true}:OpenOptions={}) {
+  async open(id?:string,definitions:Data[]=[],instructions?:string,{model,effort,summary,strictResume=true,signal}:OpenOptions={}) {
     const toolFree=summary||!this.permissions
     if(toolFree)this.permissions=undefined
     if(id&&!claudeSessionId.test(id))throw appError('claudeConversationUnavailableForResume')
@@ -82,7 +82,7 @@ export class Claude implements ChatProvider {
     this.own=new Set(definitions.map(def=>`mcp__mirai__${String(def.name)}`))
     this.process=await openClaudeTransport(this.cwd,{
       ...history?{resume:this.thread}:{sessionId:this.thread},model,effort:effort==='default'?undefined:effort,instructions,summary:toolFree,tools:definitions,
-      accessMode:this.permissions && currentAccess(this.permissions).mode,
+      accessMode:this.permissions && currentAccess(this.permissions).mode,signal,
     },{
       event:frame=>this.receive(frame as unknown as ClaudeFrame),
       control:(request,signal)=>this.control(request,signal),

@@ -58,3 +58,56 @@ test('CAT-10 mantém zero sondagens após vencer o prazo sem demanda',async t=>{
   assert.equal(calls,1)
   assert.equal((await cache.snapshot(scope))?.confirmedAt,1000)
 })
+
+test('EFF-02 consulta só o modelo ACP selecionado com esforço desconhecido',async t=>{
+  const {cache}=await cacheFixture(t)
+  await cache.refresh(scope,async()=>[...models,{value:'two',displayName:'Two',description:''}])
+  const result=await cache.refreshEffort(scope,'two',async(_signal,model)=>{
+    assert.equal(model,'two')
+    return {levels:['medium','high']}
+  })
+  assert.deepEqual(result?.levels,['medium','high'])
+  assert.deepEqual((await cache.snapshot(scope))?.efforts.map(row=>row.model),['two'])
+})
+
+test('EFF-03 compartilha uma sondagem de esforço para duas demandas do mesmo modelo',async t=>{
+  const {cache}=await cacheFixture(t)
+  await cache.refresh(scope,async()=>models)
+  let start!:()=>void,release!:()=>void
+  const ready=new Promise<void>(resolve=>{start=resolve})
+  const blocked=new Promise<void>(resolve=>{release=resolve})
+  const first=cache.refreshEffort(scope,'one',async()=>{start();await blocked;return {levels:['low']}})
+  await ready
+  const second=cache.refreshEffort(scope,'one',async()=>assert.fail('uma sondagem por modelo'))
+  release()
+  assert.deepEqual((await Promise.all([first,second])).map(row=>row?.levels),[['low'],['low']])
+})
+
+test('EFF-04 conserva a idade do esforço ausente na nova lista',async t=>{
+  const {cache,advance,now}=await cacheFixture(t)
+  await cache.refresh(scope,async()=>models)
+  await cache.refreshEffort(scope,'one',async()=>({levels:['high']}))
+  const effortTime=now()
+  advance(30*minute)
+  const entry=await cache.refresh(scope,async()=>models)
+  assert.equal(entry?.confirmedAt,now())
+  assert.deepEqual(entry?.efforts.map(row=>[row.confirmedAt,row.levels]),[[effortTime,['high']]])
+})
+
+test('EFF-05 revalida esforço do modelo ao selecionar após trinta minutos',async t=>{
+  const {cache,advance,now}=await cacheFixture(t)
+  await cache.refresh(scope,async()=>models)
+  await cache.refreshEffort(scope,'one',async()=>({levels:['low']}))
+  advance(30*minute-1)
+  assert.deepEqual((await cache.refreshEffort(scope,'one',async()=>assert.fail('esforço ainda recente')))?.levels,['low'])
+  advance(1)
+  const refreshed=await cache.refreshEffort(scope,'one',async()=>({levels:['high']}))
+  assert.deepEqual(refreshed,{model:'one',confirmedAt:now(),levels:['high']})
+})
+
+test('EFF-11 considera completo o modelo com zero níveis anunciados',async t=>{
+  const {cache}=await cacheFixture(t)
+  await cache.refresh(scope,async()=>models)
+  await cache.refreshEffort(scope,'one',async()=>({levels:[]}))
+  assert.deepEqual((await cache.refreshEffort(scope,'one',async()=>assert.fail('zero níveis é dado conhecido')))?.levels,[])
+})

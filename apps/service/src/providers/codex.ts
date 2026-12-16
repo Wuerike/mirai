@@ -24,12 +24,13 @@ const localOnly = {
   mcp_servers:{},
 }
 
-export const launchCodex=async(cwd:string,env?:NodeJS.ProcessEnv,restricted=false)=>{
+export const launchCodex=async(cwd:string,env?:NodeJS.ProcessEnv,restricted=false,signal?:AbortSignal)=>{
   const program=await resolveAgentProgram('codex',cwd,env)
+  signal?.throwIfAborted()
   const overrides=restricted ? Object.entries(localOnly).flatMap(([key,value])=>['-c',
     `${key}=${typeof value==='object'?'{}':JSON.stringify(value)}`]) : []
   const child=startAgentProgram(program,[...overrides,'app-server'])
-  await once(child,'spawn')
+  try{await once(child,'spawn',{signal})}catch(error){child.kill();throw error}
   return {cwd:program.cwd,child,distribution:program.distribution}
 }
 
@@ -49,7 +50,8 @@ export class Codex implements ChatProvider {
   constructor(private cwd:string,private emit:(event:ProviderEvent)=>void,private permissions:Permissions,private launch:AgentLaunch|typeof launchCodex=launchCodex){}
   async open(id?:string,tools:Data[]=[],instructions?:string,options:OpenOptions={}){
     const full = !options.summary && currentAccess(this.permissions).mode==='full-access'
-    const {cwd,child,distribution}=await this.launch(this.cwd,undefined,!full)
+    const {cwd,child,distribution}=await this.launch(this.cwd,undefined,!full,options.signal)
+    if(options.signal?.aborted){child.kill();options.signal.throwIfAborted()}
     const rpc=new LineRpc(child,'Codex',(m,p,i)=>this.receive(m,p,i),(text,issue)=>this.emit({kind:'disconnected',threadId:this.thread,text,issue}),false)
     this.rpc=rpc
     this.tools=new Set(tools.map(tool=>String(tool.name)))
