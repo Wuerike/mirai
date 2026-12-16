@@ -1,9 +1,10 @@
-import type { AccessMode, Data, Message, SessionMessageSender } from '@mirai/contracts'
+import type { AccessMode, ChatModel, Data, EffortLevel, Message, SessionMessageSender } from '@mirai/contracts'
 import type { ToolPolicy } from '../sessions/permissions'
 import type { Answer, Ask } from '../sessions/requests'
 import type { TimelineEvent } from './translate'
 
-export type ProviderEvent = { threadId: string; turnId?: string } & (
+export type ProviderRejection = 'quota' | 'context' | 'other'
+export type ProviderEvent = { threadId: string; turnId?: string; rejection?: ProviderRejection } & (
   | Exclude<TimelineEvent, { kind: 'prompt' }>
   | { kind: 'started'; at: number; initiator?: 'agent' }
   | { kind: 'tool'; requestId: string; callId: string; tool: string; args: Data }
@@ -18,7 +19,15 @@ export interface Content {
 export function providerMessageText(content: Content) {
   return content.sessionMessage ? JSON.stringify({ miraiSessionMessage: content.sessionMessage }) + '\n\n' + content.text : content.text
 }
-export interface OpenOptions { strictResume?:boolean; summary?:boolean; resumeAt?: string; fork?: boolean; model?: string; legacyCatalog?: boolean }
+export interface OpenOptions {
+  strictResume?:boolean
+  summary?:boolean
+  resumeAt?:string
+  fork?:boolean
+  model?:string
+  effort?:EffortLevel
+  legacyCatalog?:boolean
+}
 
 /** How the session's tool calls are decided: Mirai's policy first, then a card. Without it a session has no tools. */
 export interface Permissions {
@@ -50,9 +59,11 @@ export interface ChatProvider {
   close():void
   setAccess(mode:AccessMode,mediated:boolean,note:string):void
   toolResult(id:number|string,text:string,success:boolean):void
-  models():Promise<{value:string;displayName:string;description:string}[]>
+  models():Promise<ChatModel[]>
+  modelCapabilities?(model:string):Promise<ChatModel|undefined>
   commands():Promise<{name:string;description:string;argumentHint:string}[]>
   setModel(model?:string):Promise<void>
+  setEffort?(effort?:EffortLevel):Promise<void>
   rewindFiles(turnId:string,dryRun?:boolean):Promise<{canRewind:boolean;error?:string;filesChanged?:string[]}>
   forkThread?(thread:string,lastMessage:string):Promise<string>
 }
