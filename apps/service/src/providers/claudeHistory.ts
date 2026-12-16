@@ -2,9 +2,10 @@ import { appError, isRecord, type Data } from '@mirai/contracts'
 import { constants } from 'node:fs'
 import { lstat, open, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { join, posix, resolve, win32 } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { NativeViewHistory } from '../sessions/importNativeHistory'
+import { runAgentProgram, type AgentProgram } from './program'
 
 export const claudeSessionId=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 
@@ -35,23 +36,43 @@ function projectKey(cwd:string) {
   return key.slice(0,200)+'-'+Math.abs(hash).toString(36)
 }
 
-export function claudeProfile(cwd:string,env:NodeJS.ProcessEnv) {
+function claudeProfile(cwd:string,env:NodeJS.ProcessEnv) {
   return env.CLAUDE_CONFIG_DIR ? resolve(cwd,env.CLAUDE_CONFIG_DIR)
     : join((process.platform==='win32'?env.USERPROFILE:env.HOME)||homedir(),'.claude')
 }
 
-async function projectFolder(cwd:string,env:NodeJS.ProcessEnv) {
-  const canonical=await realpath(cwd)
-  const home=claudeProfile(cwd,env)
-  const projects=join(home,'projects')
+interface ClaudeTranscriptLocation {
+  canonical:string
+  profile:string
+}
+
+async function localTranscriptLocation(cwd:string,env:NodeJS.ProcessEnv) {
+  return {canonical:await realpath(cwd),profile:claudeProfile(cwd,env)}
+}
+
+export async function claudeTranscriptLocation(program:AgentProgram):Promise<ClaudeTranscriptLocation> {
+  if(program.fromWindows)throw appError('agentTerminalOriginUnavailable')
+  if(!program.distribution)return localTranscriptLocation(program.cwd,program.env)
+  const guest={...program,prefix:program.prefix.slice(0,-1)}
+  const result=await runAgentProgram(guest,['sh','-c',
+    'printf "%s\\n" "$(pwd -P)" "$(realpath -m -- "${CLAUDE_CONFIG_DIR:-$HOME/.claude}")"'])
+  const [canonical,profile,...extra]=result.split(/\r?\n/)
+  const safeGuestPath=(value:string|undefined)=>!!value?.startsWith('/')&&!value.includes('\\')
+  if(!safeGuestPath(canonical)||!safeGuestPath(profile)||extra.length)throw appError('agentTerminalOriginUnavailable')
+  return {canonical,profile:'\\\\wsl.localhost\\'+program.distribution+profile.replaceAll('/','\\')}
+}
+
+async function projectFolder({canonical,profile}:ClaudeTranscriptLocation) {
+  const projects=join(profile,'projects')
   if(!await lstat(projects).then(info=>info.isDirectory(),()=>false))return
   const folder=join(await realpath(projects),projectKey(canonical))
-  if(await lstat(folder).then(info=>info.isDirectory(),()=>false))return {folder,canonical}
+  if(await lstat(folder).then(info=>info.isDirectory(),()=>false))return folder
 }
 
 async function read(cwd:string,folder:string,sessionId:string,onRejected?:()=>void):Promise<ClaudeHistory|undefined>{
   if(!claudeSessionId.test(sessionId))return
   const file=join(folder,sessionId+'.jsonl')
+  const {isAbsolute,relative,sep}=cwd.startsWith('/')?posix:win32
   const reject=(reason:string):undefined=>{
     console.warn('Claude history %s: %s',sessionId,reason)
     if(named)onRejected?.()
@@ -109,16 +130,20 @@ async function read(cwd:string,folder:string,sessionId:string,onRejected?:()=>vo
   }finally{await handle.close()}
 }
 
-export async function getClaudeSession(cwd:string,sessionId:string,env=process.env,onRejected?:()=>void) {
+export async function getClaudeSessionAt(location:ClaudeTranscriptLocation,sessionId:string,onRejected?:()=>void) {
   if(!claudeSessionId.test(sessionId))return
-  const project=await projectFolder(cwd,env)
-  if(project)return read(project.canonical,project.folder,sessionId,onRejected)
+  const folder=await projectFolder(location)
+  if(folder)return read(location.canonical,folder,sessionId,onRejected)
 }
 
-export async function claudeTerminalMessages(cwd:string,sessionId:string,env:NodeJS.ProcessEnv) {
+export async function getClaudeSession(cwd:string,sessionId:string,env=process.env,onRejected?:()=>void) {
+  if(!claudeSessionId.test(sessionId))return
+  return getClaudeSessionAt(await localTranscriptLocation(cwd,env),sessionId,onRejected)
+}
+
+export async function claudeTerminalMessages(location:ClaudeTranscriptLocation,sessionId:string) {
   if(!claudeSessionId.test(sessionId))throw appError('agentTerminalOriginUnavailable')
-  const canonical=await realpath(cwd)
-  const profile=claudeProfile(cwd,env)
+  const {canonical,profile}=location
   const source=join(profile,'projects',projectKey(canonical),sessionId+'.jsonl')
   const existing=await lstat(source).catch((error:NodeJS.ErrnoException)=>{
     if(error.code==='ENOENT')return undefined
@@ -127,7 +152,7 @@ export async function claudeTerminalMessages(cwd:string,sessionId:string,env:Nod
   const messages:NativeViewHistory['messages'][number][]=[]
   if(!existing)return {exists:false,messages}
   let rejected=false
-  const history=await getClaudeSession(cwd,sessionId,env,()=>{rejected=true})
+  const history=await getClaudeSessionAt(location,sessionId,()=>{rejected=true})
   if(!history||rejected)throw appError('nativeHistoryUnverified')
   for(const row of history.messages){
     if(row.isMeta||row.parent_tool_use_id||row.isApiErrorMessage)continue
@@ -143,9 +168,9 @@ export async function claudeTerminalMessages(cwd:string,sessionId:string,env:Nod
 }
 
 /** A saved prompt alone cannot establish that Claude completed the handoff. */
-export async function claudeHandoffReceipt(cwd:string,thread:string,marker:string,turnId?:string){
+export async function claudeHandoffReceipt(cwd:string,thread:string,marker:string,turnId?:string,location?:ClaudeTranscriptLocation){
   let invalid=false
-  const history=await getClaudeSession(cwd,thread,process.env,()=>{invalid=true})
+  const history=await getClaudeSessionAt(location??await localTranscriptLocation(cwd,process.env),thread,()=>{invalid=true})
   if(!history||invalid)return
   const chain=new Set<string>()
   for(const row of history.messages){

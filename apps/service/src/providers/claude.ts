@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import type { ClaudeFrame } from './claudeProtocol'
 import { isEffortLevel, isRecord, type AccessMode, type ChatModel, type Data, type EffortLevel } from '@mirai/contracts'
-import { getClaudeSession, claudeHandoffReceipt, claudeSessionId, claudeProfile, claudeTerminalMessages } from './claudeHistory'
+import { getClaudeSession, getClaudeSessionAt, claudeHandoffReceipt, claudeSessionId, claudeTranscriptLocation, claudeTerminalMessages } from './claudeHistory'
 import { openClaudeTransport, type ClaudeProgramSource } from './claudeTransport'
 import { resolveAgentProgram, type AgentProgram } from './program'
 import type { SessionViewOrigin } from '../sessions/sessionViewState'
@@ -88,11 +88,14 @@ export class Claude implements ChatProvider {
     const toolFree=summary||!this.permissions
     if(toolFree)this.permissions=undefined
     if(id&&!claudeSessionId.test(id))throw appError('claudeConversationUnavailableForResume')
+    const program=this.nativeProgram??await (this.program?.(this.cwd)??resolveAgentProgram('claude',this.cwd))
     let rejected=false
-    const history=id?await getClaudeSession(this.cwd,id,this.nativeProgram?.env??process.env,()=>{rejected=true}):undefined
+    const reject=()=>{rejected=true}
+    let history:Awaited<ReturnType<typeof getClaudeSession>>
+    if(id)history=program.fromWindows ? await getClaudeSession(this.cwd,id,program.env,reject)
+      : await getClaudeSessionAt(await claudeTranscriptLocation(program),id,reject)
     if(id&&!history&&strictResume&&(rejected||this.verifiedEmpty!==id))
       throw appError(rejected?'claudeTranscriptRejected':'claudeConversationUnavailableForResume')
-    const program=this.nativeProgram??await (this.program?.(this.cwd)??resolveAgentProgram('claude',this.cwd))
     this.nativeProgram=program
     this.verifiedEmpty=undefined
     this.hadConversation=!!history
@@ -118,10 +121,11 @@ export class Claude implements ChatProvider {
 
   async prepareTerminal({threadId}:{threadId:string;title:string}) {
     const program=this.nativeProgram
-    if(!program||threadId!==this.thread||program.cwd!==this.cwd)throw appError('agentTerminalOriginUnavailable')
-    const {exists,messages}=await claudeTerminalMessages(this.cwd,threadId,program.env)
+    if(!program||threadId!==this.thread||program.processCwd!==this.cwd)throw appError('agentTerminalOriginUnavailable')
+    const location=await claudeTranscriptLocation(program)
+    const {exists,messages}=await claudeTerminalMessages(location,threadId)
     if(!exists&&this.hadConversation)throw appError('agentTerminalOriginUnavailable')
-    const origin={provider:'claude' as const,threadId,profile:claudeProfile(this.cwd,program.env),cwd:this.cwd,
+    const origin={provider:'claude' as const,threadId,profile:location.profile,cwd:this.cwd,
       checkpoint:messages.length?{id:messages.at(-1)!.id}:null}
     return {origin,program,args:[exists?'--resume':'--session-id',threadId]}
   }
@@ -129,9 +133,11 @@ export class Claude implements ChatProvider {
   async readTerminalHistory(origin:SessionViewOrigin) {
     const program=await (this.program?.(this.cwd)??resolveAgentProgram('claude',this.cwd))
     const {threadId,checkpoint:since}=origin
-    if(origin.provider!=='claude'||origin.cwd!==this.cwd||program.cwd!==this.cwd||
-        claudeProfile(this.cwd,program.env)!==origin.profile)throw appError('agentTerminalOriginUnavailable')
-    const {exists,messages}=await claudeTerminalMessages(this.cwd,threadId,program.env)
+    if(origin.provider!=='claude'||origin.cwd!==this.cwd||program.processCwd!==this.cwd)
+      throw appError('agentTerminalOriginUnavailable')
+    const location=await claudeTranscriptLocation(program)
+    if(location.profile!==origin.profile)throw appError('agentTerminalOriginUnavailable')
+    const {exists,messages}=await claudeTerminalMessages(location,threadId)
     const last=since===null?-1:messages.findIndex(m=>m.id===since.id)
     if(since!==null&&last<0)throw appError('nativeHistoryUnverified')
     this.nativeProgram=program
@@ -337,14 +343,19 @@ export class Claude implements ChatProvider {
   terminalCommands(){return (this.advertisedCommands??[]).filter(command=>command.name==='clear')}
   async refreshCommands(){await this.live().request('reload_skills')}
   contextUsage() { return this.live().request('get_context_usage',{detail:'summary'}) }
-  findHandoffReceipt(thread:string,marker:string,turnId?:string){
-    if(thread===this.thread)return claudeHandoffReceipt(this.cwd,thread,marker,turnId)
-    return Promise.resolve(undefined)
+  async findHandoffReceipt(thread:string,marker:string,turnId?:string){
+    const program=this.nativeProgram
+    if(thread===this.thread&&program)
+      return claudeHandoffReceipt(this.cwd,thread,marker,turnId,program.fromWindows?undefined:await claudeTranscriptLocation(program))
   }
 
   async history(thread:string):Promise<Data[]> {
     if(thread!==this.thread) throw appError('invalidClaudeConversation')
-    const messages=(await getClaudeSession(this.cwd,thread))?.messages??[]
+    const program=this.nativeProgram
+    const history=program&&!program.fromWindows
+      ? await getClaudeSessionAt(await claudeTranscriptLocation(program),thread)
+      : await getClaudeSession(this.cwd,thread)
+    const messages=history?.messages??[]
     const open=[this.active?.id,this.waiting?.id].filter(id=>id!==undefined)
     const turns:Data[]=messages.filter(m=>m.type==='user' && !m.parent_tool_use_id && m.session_id===thread && isRecord(m.message))
       .map(m=>{

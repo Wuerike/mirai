@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import type { Data } from '@mirai/contracts'
-import { getClaudeSession } from '../src/providers/claudeHistory'
+import { getClaudeSession, getClaudeSessionAt } from '../src/providers/claudeHistory'
 
 async function profile(t:TestContext){
   const root=await mkdtemp(join(tmpdir(),'mirai-claude-history-'))
@@ -41,6 +41,20 @@ test('Claude lê o histórico depois de mudar para subdiretórios da atividade',
   const hidden={...entry(join(cwd,'..','outside'),id,'Sidechain'),isSidechain:true}
   await write(id,[first,reply,later,hidden])
   assert.deepEqual((await getClaudeSession(cwd,id,env))?.messages.map(message=>message.uuid),[first.uuid,reply.uuid,later.uuid])
+})
+
+test('MIRAI-SESSION-VIEW T10 Claude valida diretórios do WSL na transcrição lida pelo host',async t=>{
+  const {config}=await profile(t)
+  const canonical='/home/mirai/atividade'
+  const folder=join(config,'projects',canonical.replace(/[^A-Za-z0-9]/g,'-'))
+  const id=randomUUID(),prompt=entry(canonical,id,'Original')
+  await mkdir(folder,{recursive:true})
+  const file=join(folder,id+'.jsonl')
+  await writeFile(file,JSON.stringify(prompt)+'\n')
+  const location={canonical,profile:config}
+  assert.deepEqual((await getClaudeSessionAt(location,id))?.messages.map(row=>row.uuid),[prompt.uuid])
+  await writeFile(file,JSON.stringify(entry(canonical+'-alheia',id,'Alheia'))+'\n')
+  assert.equal(await getClaudeSessionAt(location,id),undefined)
 })
 
 test('PACK Claude recusa históricos alheios mesmo quando o nome da pasta coincide',async t=>{
