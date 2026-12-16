@@ -19,11 +19,11 @@ async function effortSession(t: import('node:test').TestContext) {
   return {app,fixture}
 }
 
-test('PKT05 ACP associa o seletor anunciado somente ao modelo atual', async t=>{
+test('PKT05 ACP associa os níveis ao modelo atual sem presumir o nível padrão', async t=>{
   const {app}=await effortSession(t)
   await app.open(oldId)
   assert.deepEqual(await app.models(),[
-    {value:'reasoning',displayName:'Reasoning',description:'',efforts:['low','high'],defaultEffort:'low'},
+    {value:'reasoning',displayName:'Reasoning',description:'',efforts:['low','high']},
     {value:'plain',displayName:'Plain',description:''},
   ])
 })
