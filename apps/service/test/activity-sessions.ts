@@ -39,6 +39,8 @@ import { discover, LineClient } from '../src/client'
 import { updateBlockers } from '../src/updates'
 import { enqueue, queued, sessionMessageOperation } from '../src/sessions/queue'
 import { activitySessionTitles } from '../src/sessions/titles'
+import { handoffHistory } from '../src/sessions/handoffContext'
+import { readImages, saveImages } from '../src/sessions/attachments'
 import { activityDirectory } from '../src/sessions/directory'
 import { linkedAssignments, nativeDestinations } from '../src/sessions/nativeDestinations'
 
@@ -1466,6 +1468,35 @@ test('PKT08 evento legado de modelo preserva o nome e remove effort anterior',as
   store.append(command('chat.setModel',first),'chat.model',{model:'legado'})
   const session=projectSessions(store.events(0)).find(s=>s.key===sessionKey(first))
   assert.deepEqual([session?.model,session?.effort],['legado',undefined])
+})
+
+test('PICKER-C45 Histórico usa a conversa ativa em ordem respeitando os recuos',async t=>{
+  const {store,chats,first,create}=await fixture(t)
+  const other=await create()
+  const add=(target:Target,kind:string,payload:Data)=>store.append(command('test.event',target),kind,payload)
+  add(first,'chat.message',{role:'user',text:'mensagem válida'})
+  add({...first,turnId:'first'},'turn.started',{})
+  add({...first,turnId:'first'},'chat.item',{kind:'text',text:'resposta válida',provider:'claude',streaming:false})
+  add(first,'chat.message',{role:'user',text:'prompt revertido'})
+  add({...first,turnId:'reverted'},'turn.started',{})
+  add({...first,turnId:'reverted'},'chat.item',{kind:'text',text:'resposta revertida',streaming:false})
+  add(first,'chat.rewound',{fromTurnId:'reverted'})
+  add(other,'chat.message',{role:'user',text:'outra sessão'})
+  add(first,'chat.message',{role:'user',text:'continuação'})
+  const context=handoffHistory(store,chats.session(first),store.events(0).at(-1)!.sequence)
+  assert.deepEqual((JSON.parse(context.text) as Data[]).map(row=>row.text),['mensagem válida','resposta válida','continuação'])
+})
+
+test('PKT09 inclui os anexos persistidos da conversa e respeita o corte confirmado',async t=>{
+  const {store,chats,first}=await fixture(t)
+  const data='iVBORw0KGgo='
+  const attachments=saveImages(store,first.sessionId!,readImages([{name:'captura.png',data}]))
+  const cut=store.append(command('chat.send',first),'chat.message',{role:'user',text:'Veja a imagem',attachments}).sequence
+  store.append(command('chat.send',first),'chat.message',{role:'user',text:'posterior ao corte'})
+  const context=handoffHistory(store,chats.session(first),cut)
+  assert.deepEqual(context.images,[{mediaType:'image/png',data}])
+  assert.equal(JSON.parse(context.text)[0].attachments[0].name,'captura.png')
+  assert.equal(JSON.parse(context.text).length,1)
 })
 
 test('prévia delimita as novidades por conversa e consulta só a origem, com composição manual e bloqueios',async t=>{

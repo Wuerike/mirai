@@ -7,7 +7,8 @@ import {conversationBlockers} from './lifecycle'
 import type {Chats,ChatSession} from './delegate'
 import type {Store} from '../storage/database'
 
-export interface ContextMessage {sequence:number;role:string;text:string}
+import {contextMessages} from './handoffContext'
+export type {ContextMessage} from './handoffContext'
 export function initHandoffs(store:Store){
   store.sql.exec(`CREATE TABLE IF NOT EXISTS agent_handoffs(
     id TEXT PRIMARY KEY,session_id TEXT NOT NULL,conversation TEXT NOT NULL,source TEXT NOT NULL,destination TEXT NOT NULL,
@@ -36,36 +37,6 @@ export function contextPosition(store:Store,session:ChatSession){
     kind IN ('chat.message','chat.item','turn.completed','chat.rewound','session.provider','chat.request','session.accessMode')`).get(session.conversation)
   return Number(row?.seq??0)
 }
-function messages(store:Store,session:ChatSession,from:number,to:number):ContextMessage[]{
-  // Keep turn boundaries before the destination's watermark: a later rewind can reach across it.
-  const rows=store.sql.prepare(`SELECT sequence,kind,json_extract(target,'$.turnId') AS turn,payload FROM events
-    WHERE json_extract(target,'$.conversationId')=? AND sequence<=? AND (kind IN ('turn.started','chat.rewound') OR
-    (sequence>? AND (kind='chat.message' OR (kind='chat.item' AND json_extract(payload,'$.parentId') IS NULL AND
-    ((json_extract(payload,'$.kind')='text' AND json_extract(payload,'$.streaming')=0) OR
-    (json_extract(payload,'$.kind')='tool' AND json_extract(payload,'$.state') IN ('failed','completed'))))))) ORDER BY sequence`).all(session.conversation,to,from)
-  const entries:ContextMessage[]=[],starts=new Map<string,number>()
-  let opener:number|undefined
-  for(const row of rows){
-    const p=JSON.parse(String(row.payload)),sequence=Number(row.sequence)
-    if(row.kind==='turn.started'){
-      starts.set(String(row.turn),opener??sequence)
-      opener=undefined
-    }else if(row.kind==='chat.rewound'){
-      const start=starts.get(String(p.fromTurnId))
-      if(start!==undefined){
-        while(entries.length && entries[entries.length-1].sequence>=start)entries.pop()
-        for(const [turn,at] of starts)if(at>=start)starts.delete(turn)
-        opener=undefined
-      }
-    }else{
-      // The opening prompt usually precedes turn.started and has no turn ID in the event log.
-      if(row.kind==='chat.message' && (p.role==='user'||p.role==='result') && !p.steer && !starts.has(String(row.turn)))opener??=sequence
-      const text=p.kind==='tool'?JSON.stringify({tool:p.name,input:p.input,result:p.output}):String(p.text??'')
-      entries.push({sequence,role:row.kind==='chat.message'?String(p.role):String(p.provider??'claude'),text})
-    }
-  }
-  return entries
-}
 export async function previewHandoff(chats:Chats,request:Command){
   const session=chats.session(request.target),source=session.provider??'claude',destination=request.payload.provider
   if(!isProviderName(destination)||destination===source)throw appError('chooseAnotherAgent')
@@ -79,7 +50,7 @@ export async function previewHandoff(chats:Chats,request:Command){
     fresh=true
   }
   const from=fresh?0:Number(native?.last_sequence??0),to=contextPosition(store,session)
-  const entries=messages(store,session,from,to)
+  const entries=contextMessages(store,session,from,to)
   let text='',reason=''
   try{if(entries.length)text=await chats.summarize(session,entries)}
   catch(error){reason=String(error)}
