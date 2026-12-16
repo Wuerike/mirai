@@ -41,6 +41,20 @@ type CodexLaunch=(cwd:string,env?:NodeJS.ProcessEnv,restricted?:boolean,signal?:
 const codexThreadId=/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i
 const codexInitialize={clientInfo:{name:'mirai',version:manifest.version},capabilities:{experimentalApi:true}}
 
+function supportsCompaction(userAgent:unknown) {
+  const version=typeof userAgent==='string'?/^mirai\/(\d+)\.(\d+)\.(\d+)(?:\s|$)/.exec(userAgent):null
+  if(!version)return false
+  const [major,minor,patch]=version.slice(1).map(Number)
+  return major>0||minor>177||minor===177&&patch>=4
+}
+
+interface NativeCompaction {
+  start:(turnId:string)=>void
+  reject:(error:Error)=>void
+  turnId?:string
+  completedItem:boolean
+}
+
 async function codexTerminalMessages(rpc:LineRpc,cwd:string,id:string) {
   const query={threadId:id}
   const {thread}=await rpc.request('thread/read',{...query,includeTurns:false},8000)
@@ -94,6 +108,8 @@ export class Codex implements ChatProvider {
   private turn=''
   private at=0
   private sending=false
+  private canCompact=false
+  private compaction?:NativeCompaction
   private model?:string
   private effort?:EffortLevel
   private tools=new Set<string>()
@@ -108,6 +124,7 @@ export class Codex implements ChatProvider {
     this.rpc=rpc
     this.tools=new Set(tools.map(tool=>String(tool.name)))
     const init=await rpc.request('initialize',codexInitialize)
+    this.canCompact=!options.summary&&supportsCompaction(init.userAgent)
     this.profile=typeof init.codexHome==='string'?init.codexHome:undefined
     this.program=program
     rpc.notify('initialized')
@@ -155,13 +172,26 @@ export class Codex implements ChatProvider {
     const threadId=this.thread
     if(method==='turn/started'){
       this.turn=turnId;this.at=Date.now()
+      if(this.compaction&&!this.compaction.turnId&&turnId){
+        this.compaction.turnId=turnId
+        this.compaction.start(turnId)
+      }
       this.emit({kind:'started',threadId,turnId,at:this.at})
     }else if(method==='turn/completed'){
       if(this.turn===turnId)this.turn=''
-      this.emit({kind:'completed',threadId,turnId,status:turn.status==='completed'?'completed':turn.status==='interrupted'?'interrupted':'failed',
+      const compact=!!this.compaction&&turnId===this.compaction.turnId?this.compaction:undefined
+      if(compact)this.compaction=undefined
+      const missingBoundary=compact&&turn.status==='completed'&&!compact.completedItem
+      if(compact?.completedItem&&turn.status==='completed'){
+        this.empty=false
+        this.emit({kind:'compacted',threadId,turnId})
+      }
+      this.emit({kind:'completed',threadId,turnId,status:turn.status==='completed'&&!missingBoundary?'completed':turn.status==='interrupted'?'interrupted':'failed',
         durationMs:Date.now()-this.at,at:Date.now(),...isRecord(turn.error)?{
           text:String(turn.error.message),rejection:codexRejection(turn.error)??'other',
-        }:{}})
+        }:missingBoundary?{text:appError('codexCompactionUnconfirmed').message}:{}})
+    }else if(method==='item/completed'&&isRecord(p.item)&&p.item.type==='contextCompaction'){
+      if(this.compaction&&turnId===this.compaction.turnId)this.compaction.completedItem=true
     }else if(method==='item/completed' && isRecord(p.item) && p.item.type==='agentMessage'){
       this.emit({kind:'item',threadId,turnId,item:{kind:'text',itemId:String(p.item.id),text:String(p.item.text),streaming:false,at:Date.now()}})
     }else if(method==='item/tool/call' && id!==undefined && isGlobalSessionTool(p.tool)){
@@ -200,6 +230,33 @@ export class Codex implements ChatProvider {
       if(rejection&&error instanceof Error)throw new ProviderRejected(error.message,rejection)
       throw error
     }finally{this.sending=false}
+  }
+  async runCommand(thread:string,content:Content){
+    if(!this.rpc||thread!==this.thread)throw appError('codexSessionUnavailable')
+    if(!this.canCompact||providerMessageText(content).trimEnd()!=='/compact')throw appError('agentNativeCommandUnavailable')
+    if(content.images?.length)throw appError('agentNativeCommandImagesUnavailable')
+    if(this.running)throw appError('codexTurnInProgress')
+    this.sending=true
+    let start!:(turnId:string)=>void,reject!:(error:Error)=>void
+    const started=new Promise<string>((resolve,fail)=>{start=resolve;reject=fail})
+    const compaction:NativeCompaction={start,reject,completedItem:false}
+    this.compaction=compaction
+    const timeout=setTimeout(()=>compaction.reject(appError('codexCompactionUnconfirmed')),10_000)
+    try{
+      const [turn]=await Promise.all([started,this.rpc.request('thread/compact/start',{threadId:thread},10_000)])
+      return turn
+    }catch(error){
+      if(this.compaction===compaction&&!compaction.turnId)this.compaction=undefined
+      if(error instanceof RpcRequestError&&error.code===-32601){
+        this.canCompact=false
+        this.emit({kind:'commandsChanged',threadId:thread})
+        throw appError('agentNativeCommandUnavailable')
+      }
+      throw error
+    }finally{
+      clearTimeout(timeout)
+      this.sending=false
+    }
   }
   async history(thread:string){
     if(!this.rpc||thread!==this.thread)throw appError('invalidCodexConversation')
@@ -259,11 +316,15 @@ export class Codex implements ChatProvider {
         ...(efforts.length?{efforts}:{}),...(defaultEffort?{defaultEffort}:{})}]
     })
   }
-  async commands(){return []}
+  async commands(){
+    return this.canCompact&&this.rpc?[{name:'compact',description:'Compact conversation context',argumentHint:''}]:[]
+  }
   async close() {
     const rpc=this.rpc
     if (!rpc) return this.closing
     this.rpc=undefined
+    this.compaction?.reject(appError('connectionClosed'))
+    this.compaction=undefined
     this.mcp?.close()
     this.mcp=undefined
     this.turn=''

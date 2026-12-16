@@ -117,7 +117,9 @@ async function handle({method,params,id,result,error}){
   if(!method && requests.has(id)){requests.get(id)({result,error});requests.delete(id);return}
   if(!method && pending.has(id)){if(!result.success)throw Error(result.contentItems[0].text);pending.get(id)(result.contentItems[0].text);pending.delete(id);return}
   if(trace&&method)appendFileSync(trace,JSON.stringify({method,params})+'\n')
-  if(method==='initialize')reply(id,name==='codex'?{}:{protocolVersion:behavior==='protocol'?2:1,
+  if(method==='initialize')reply(id,name==='codex'
+    ?behavior?.startsWith('compact')?{userAgent:'mirai/'+(behavior==='compact-old'?'0.177.3':'0.177.4')+' (fixture)'}:{}
+    :{protocolVersion:behavior==='protocol'?2:1,
     agentInfo:{name:name==='copilot'?'Copilot':'OpenCode',version:agentVersion},
     agentCapabilities:{loadSession:behavior!=='no-resume',promptCapabilities:{image:true},
       ...delegatedEffort&&{sessionCapabilities:{delete:{}}}}})
@@ -179,6 +181,22 @@ async function handle({method,params,id,result,error}){
   if(method==='thread/read')reply(id,{thread:{id:thread,turns:previous.map(text=>({
     id:randomUUID(),status:'completed',items:[{type:'userMessage',content:[{type:'text',text}]}],
   }))}})
+  if(method==='thread/compact/start'){
+    assert.equal(params.threadId,thread)
+    if(behavior==='compact-unavailable'){send({id,error:{code:-32601,message:'Método indisponível'}});return}
+    const compact=turnId=randomUUID()
+    const boundary={type:'contextCompaction',id:'fixture-compaction'}
+    notify('turn/started',{threadId:thread,turn:{id:compact,status:'inProgress'}})
+    notify('item/completed',{threadId:'foreign-thread',turnId:compact,item:boundary})
+    reply(id,{})
+    if(behavior==='compact-failure'){
+      notify('turn/completed',{threadId:thread,turn:{id:compact,status:'failed',error:{message:'Compactação recusada'}}})
+      return
+    }
+    if(behavior!=='compact-unconfirmed')notify('item/completed',{threadId:thread,turnId:compact,item:boundary})
+    notify('turn/completed',{threadId:thread,turn:{id:compact,status:'completed'}})
+    return
+  }
   if(method==='turn/start'){
     turnId=randomUUID()
     if(behavior==='handoff-codex'){

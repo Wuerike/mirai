@@ -231,6 +231,57 @@ test('PKT12 Codex desconectado antes do resultado não afirma rejeição',async 
   assert.equal(events.some(event=>event.rejection||event.kind==='completed'),false)
 })
 
+test('MIRAI-SESSION-VIEW T16 Codex compacta via RPC e confirma no turno original',async t=>{
+  const {app,events,calls}=codexEffort(t,'compact-success')
+  const thread=await app.open()
+  assert.deepEqual((await app.commands()).map(c=>c.name),['compact'])
+  const turn=await app.runCommand(thread,{text:'/compact'})
+  await t.waitFor(()=>assert.ok(events.some(event=>event.kind==='completed'&&event.turnId===turn&&event.status==='completed')))
+  assert.deepEqual(events.filter(e=>e.kind==='compacted').map(e=>[e.threadId,e.turnId]),[[thread,turn]])
+  assert.deepEqual(calls().filter(frame=>frame.method.includes('/compact/')||frame.method==='turn/start'),
+    [{method:'thread/compact/start',params:{threadId:thread}}])
+})
+
+test('MIRAI-SESSION-VIEW T16 Codex publica a falha da compactação',async t=>{
+  const {app,events}=codexEffort(t,'compact-failure')
+  const thread=await app.open()
+  const turn=await app.runCommand(thread,{text:'/compact'})
+  const result=await awaitRecord(()=>events.find(e=>e.kind==='completed'&&e.turnId===turn))
+  assert.ok(result.kind==='completed')
+  assert.equal(result.status,'failed')
+  assert.equal(result.text,'Compactação recusada')
+  assert.equal(events.some(e=>e.kind==='compacted'),false)
+})
+
+test('MIRAI-SESSION-VIEW T16 Codex exige a compactação concluída no mesmo ID',async t=>{
+  const {app,events}=codexEffort(t,'compact-unconfirmed')
+  const thread=await app.open()
+  const turn=await app.runCommand(thread,{text:'/compact'})
+  const result=await awaitRecord(()=>events.find(e=>e.kind==='completed'&&e.turnId===turn))
+  assert.ok(result.kind==='completed')
+  assert.equal(result.status,'failed')
+  assert.match(result.text??'',/compact/)
+  assert.equal(events.some(e=>e.kind==='compacted'),false)
+})
+
+test('MIRAI-SESSION-VIEW T16 Codex preserva caminhos e não oferece um RPC indisponível',async t=>{
+  const {app,calls}=codexEffort(t,'compact-old')
+  const thread=await app.open()
+  assert.deepEqual(await app.commands(),[])
+  await assert.rejects(app.runCommand(thread,{text:'/compact'}),/comando|command/i)
+  await app.send(thread,{text:'/compact/arquivo.log'})
+  assert.equal(calls().find(frame=>frame.method==='turn/start')?.params.input[0].text,'/compact/arquivo.log')
+  assert.equal(calls().some(frame=>frame.method==='thread/compact/start'),false)
+})
+
+test('MIRAI-SESSION-VIEW T16 Codex retira o comando se o app-server rejeita o método',async t=>{
+  const {app,events}=codexEffort(t,'compact-unavailable')
+  const thread=await app.open()
+  await assert.rejects(app.runCommand(thread,{text:'/compact'}),/comando|command/i)
+  assert.deepEqual(await app.commands(),[])
+  assert.deepEqual(events.filter(e=>e.kind==='commandsChanged').map(e=>e.threadId),[thread])
+})
+
 async function exercise(mode:'author'|'csv'|'diff'){
   const dir=mkdtempSync(join(tmpdir(),'mirai-agents-')),prev=process.env.MIRAI_WORKSPACE_ROOT
   process.env.MIRAI_WORKSPACE_ROOT=join(dir,'atividades')

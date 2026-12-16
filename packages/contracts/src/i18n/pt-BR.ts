@@ -261,6 +261,7 @@ export const ptBRErrors = {
   agentTerminalOriginUnavailable: "Não foi possível verificar a conversa, o perfil ou o diretório do agente para o terminal",
   agentNativeCommandUnavailable: "Este comando não está disponível na sessão atual do agente",
   agentNativeCommandImagesUnavailable: "Este comando nativo não aceita imagens anexadas",
+  codexCompactionUnconfirmed: "O Codex não confirmou a compactação desta conversa",
   agentTerminalStartFailed: "Não foi possível iniciar o agente no terminal",
   cannotOpenAgentTerminal: "Não foi possível abrir o terminal do agente com pendências na sessão: {0}",
   nativeHistoryUnverified: "Não foi possível verificar o histórico da conversa original do agente",
