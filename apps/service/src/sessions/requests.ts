@@ -1,13 +1,13 @@
 import { appError } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
-import { command, isRecord, type Command, type Data, type Target } from '@mirai/contracts'
+import { command, isRecord, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { activeMode, grant, granted, permissionKey } from './permissions'
 
 /** A question of a card: AskUserQuestion's, or mirai_ask's with no options (free answer). */
 export interface Question { question: string; header?: string; options: { label: string; description?: string }[]; multiSelect: boolean }
 /** `grantable: false`: the card offers no "Permitir nesta sessão" (the session cards this tool every time). `agentId`: the subagent (task id) that asks. */
-export interface Ask { kind: 'approval' | 'question'; tool: string; input: Record<string, unknown>; questions?: Question[]; grantable?: boolean; access?: 'read' | 'terminal'; agentId?: string; signal?: AbortSignal }
+export interface Ask { kind: 'approval' | 'question'; tool: string; input: Record<string, unknown>; questions?: Question[]; grantable?: boolean; access?: 'read' | 'terminal'; agentId?: string; queuedMessage?: string; signal?: AbortSignal }
 export interface Answer { decision: 'allow' | 'allowSession' | 'deny' | 'answer' | 'expired'; message?: string; answers?: Record<string, string> }
 
 const states: Record<string, string> = { allow: 'allowed', allowSession: 'allowedSession', deny: 'denied' }
@@ -24,23 +24,23 @@ export function lastRequest(store: Store, requestId: string): { target: Target; 
  * `pending → allowed | allowedSession | denied | answered | expired`.
  */
 export class Requests {
-  private waiting = new Map<string, { finish: (answer: Answer) => void; key?: string; checkMode: boolean }>()
+  private waiting = new Map<string, { finish: (answer: Answer) => void; key?: string; mode?: AccessMode }>()
   constructor(private store: Store) {}
 
   /** Apply the effective session mode and ask only for operations that still require a decision. */
-  authorize(target: Target, ask: Ask): Promise<Answer> {
+  authorize(target: Target, ask: Ask, fromEarlierRestrictedTurn = false): Promise<Answer> {
     if (ask.signal?.aborted) return Promise.resolve({ decision: 'expired' })
     const mode = activeMode(this.store, target)
     if (!mode) return Promise.resolve({ decision: 'deny' })
     if (ask.kind === 'question') return this.open(target, ask)
     const key = permissionKey(ask)
-    if (mode === 'full-access' || ask.access === 'read' || (key && granted(this.store, target, key)))
+    if ((mode === 'full-access' && !fromEarlierRestrictedTurn) || ask.access === 'read' || (key && granted(this.store, target, key)))
       return Promise.resolve({ decision: 'allow' })
-    return this.open(target, ask, key, true)
+    return this.open(target, ask, key, mode)
   }
 
   /** Records a pending card and waits for the person, or for the request to expire. */
-  open(target: Target, { signal, ...ask }: Ask, key?: string, checkMode = false): Promise<Answer> {
+  private open(target: Target, { signal, ...ask }: Ask, key?: string, mode?: AccessMode): Promise<Answer> {
     if (signal?.aborted) return Promise.resolve({ decision: 'expired' })
     const requestId = randomUUID()
     this.store.append(command('chat.request', target), 'chat.request', {
@@ -48,7 +48,7 @@ export class Requests {
     })
     return new Promise(resolve => {
       const abort = () => this.expire({ requestId })
-      this.waiting.set(requestId, { key, checkMode, finish: answer => {
+      this.waiting.set(requestId, { key, mode, finish: answer => {
         signal?.removeEventListener('abort', abort)
         this.waiting.delete(requestId)
         resolve(answer)
@@ -67,7 +67,7 @@ export class Requests {
         throw appError('requestNotFound')
       if (last.payload.state !== 'pending') throw appError('thisRequestWasAlreadyAnswered')
       const waiter = this.waiting.get(requestId)
-      if (!waiter || (waiter.checkMode && activeMode(this.store, last.target) !== 'ask-for-approval')) throw appError('thisRequestExpired')
+      if (!waiter || (waiter.mode && activeMode(this.store, last.target) !== waiter.mode)) throw appError('thisRequestExpired')
       let state: string, extra: Data = {}
       if (last.payload.kind === 'question') {
         const given = isRecord(request.payload.answers) ? request.payload.answers : {}

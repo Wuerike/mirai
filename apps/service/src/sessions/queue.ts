@@ -1,11 +1,11 @@
 import { appError } from "@mirai/contracts"
 import { createHash, randomUUID } from 'node:crypto'
-import type { Command, Data, ProviderName, SessionMessageSender, Target } from '@mirai/contracts'
+import type { AccessMode, Command, Data, ProviderName, SessionMessageSender, Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { attachmentList, type Attachment } from './attachments'
 
 /** A message sent while a turn ran, waiting for the next one. */
-export interface MessageRoute { origin: Target; provider: ProviderName; thread: string }
+export interface MessageRoute { origin: Target; originMode: AccessMode; provider: ProviderName; thread: string; approved?: boolean }
 export interface Queued { id: string; operation: string; text: string; attachments: Attachment[]; composed: boolean; paused: boolean; sender?: SessionMessageSender; route?: MessageRoute }
 
 export function sessionMessageOperation(origin: Target, key: string) {
@@ -32,6 +32,11 @@ export function queued(store: Store, target: Target): Queued[] {
         composed: row.composed === 1, paused: row.paused === 1,
         ...(sender && { sender: { sessionId: sender.sessionId, title: sender.title }, route: sender.route }) }
     })
+}
+
+export function recordRouteDecision(store: Store, id: string, approved: boolean) {
+  store.sql.prepare("UPDATE chat_queue_senders SET sender=json_set(sender,'$.route.approved',json(?)) WHERE id=?")
+    .run(JSON.stringify(approved),id)
 }
 
 /** Appends queue.updated with the whole list. */

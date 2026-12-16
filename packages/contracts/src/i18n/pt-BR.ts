@@ -4,6 +4,7 @@ export const ptBRErrors = {
   invalidSessionDestination: "Escolha uma sessão pelo ID ou pelo nome completo exibido",
   sessionDestinationNotFound: "Nenhum destino correspondente nesta atividade",
   resourceMentionRequired: "Mencione este terminal ou sessão na mensagem atual para conceder acesso",
+  sessionMessageDenied: "O envio foi negado antes do início do turno no destino",
   sessionToolDenied: "Aprovação negada para a ferramenta {0}",
   terminalWriteDenied: "A entrada no terminal foi negada",
   sessionDestinationUnavailable: "A sessão selecionada não pode receber mensagens",

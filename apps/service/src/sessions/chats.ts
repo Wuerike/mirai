@@ -7,7 +7,7 @@ import { accessModes, command, readResourceMention, sessionAccessMode, sessionKe
 import { accessUnchanged, providerMessageText, type ChatProvider, type Content, type OpenOptions, type ProviderAccess, type ProviderEvent, type ProviderId, type ProviderRegistry } from '../providers/provider'
 import { providerRegistry } from '../providers/registry'
 import type { ChatItem } from '../providers/translate'
-import { edit, enqueue, initQueue, next, pause, queued, remove, resume, type MessageRoute, type Queued } from './queue'
+import { edit, enqueue, initQueue, next, pause, queued, recordRouteDecision, remove, resume, type MessageRoute, type Queued } from './queue'
 import { Requests, type Ask } from './requests'
 import { sessionExecute } from './execute'
 import { clearGrants, initGrants } from './permissions'
@@ -57,6 +57,7 @@ export class Chats {
   private closed = false
   private preparing=new Set<string>()
   private connections = new Map<string, Promise<ChatProvider>>()
+  private messageApprovals = new Map<string, AbortController>()
   private accessRevisions = new Map<string, number>()
   /** What a mirai_file write replaced, by call, until its settled item is recorded with it (up to 1 MB). */
   readonly replaced = new Map<string, string>()
@@ -439,7 +440,7 @@ export class Chats {
         AND json_extract(target,'$.turnId')=? LIMIT 1`).get(session.id, turnId)) return
       // The main agent's cards end with the turn; a subagent still running keeps its own until it ends.
       const running = new Set(this.runningTasks(session.id).map(row => String(JSON.parse(String(row.payload)).taskId)))
-      this.requests.expire({ sessionId: session.id }, p => typeof p.agentId !== 'string' || !running.has(p.agentId))
+      this.requests.expire({ sessionId: session.id }, p => !p.queuedMessage && (typeof p.agentId !== 'string' || !running.has(p.agentId)))
       const { status, at, durationMs, usage, contextWindow, resetsAt, lastAssistantUuid, text } = event
       const completed=this.store.append(req,'turn.completed',{status,at,durationMs,usage,contextWindow,resetsAt,lastAssistantUuid,text})
       advanceNativeCursor(this.store,session,completed.sequence)
@@ -553,6 +554,7 @@ export class Chats {
   }
 
   acceptSessionMessage(request: Command, selected: ChatSession) {
+    const originMode = this.session(request.target).accessMode
     const recipient = this.target(selected)
     return this.serial(recipient, async () => {
       this.session(request.target)
@@ -570,7 +572,7 @@ export class Chats {
         if (!this.canReceiveMessage(opened) || opened.provider !== current.provider || !opened.thread_id ||
             opened.thread_id !== (thread ?? current.thread_id)) throw unavailable()
         return this.enqueueSessionMessage(request, recipient, {
-          origin: request.target, provider: opened.provider ?? 'claude', thread: opened.thread_id,
+          origin: request.target, originMode, provider: opened.provider ?? 'claude', thread: opened.thread_id,
         })
       } catch (error) {
         if (error instanceof ApplicationError && ['invalidConversationTarget','sessionEnded'].includes(error.issue.code)) throw unavailable()
@@ -579,7 +581,7 @@ export class Chats {
     })
   }
 
-  enqueueSessionMessage(request: Command, recipient: Target, route?: MessageRoute) {
+  private enqueueSessionMessage(request: Command, recipient: Target, route: MessageRoute) {
     if (this.update) throw appError('operationInProgress')
     const origin = this.session(request.target)
     if (recipient.environmentId !== request.target.environmentId || recipient.workspaceId !== origin.workspace)
@@ -623,13 +625,13 @@ export class Chats {
       }))
   }
 
-  private recordMessageDelivery(request: Command, state: 'delivered' | 'uncertain' | 'unavailable', turnId?: string) {
+  private recordMessageDelivery(request: Command, state: 'delivered' | 'uncertain' | 'unavailable' | 'denied', turnId?: string) {
     if (!this.store.sql.isOpen) return
     const previous = this.store.sql.prepare(`SELECT json_extract(payload,'$.state') AS state FROM events
       WHERE operation_id=? AND kind='chat.messageDelivery' ORDER BY sequence DESC LIMIT 1`).get(request.operationId)?.state
     if (previous === state || previous === 'delivered') return
     this.store.append(request, 'chat.messageDelivery', { state, ...(turnId && { turnId }),
-      ...(state !== 'delivered' && eventErrorFields(appError(state === 'uncertain' ? 'sessionMessageUncertain' : 'sessionDestinationUnavailable'))) })
+      ...(state !== 'delivered' && eventErrorFields(appError(state === 'uncertain' ? 'sessionMessageUncertain' : state==='denied' ? 'sessionMessageDenied' : 'sessionDestinationUnavailable'))) })
   }
 
   private async reconcileSessionMessages(session: ChatSession, app: ChatProvider) {
@@ -658,6 +660,32 @@ export class Chats {
     catch (error) { if (error instanceof ApplicationError) return false; throw error }
   }
 
+  /** The card lives in the sender session. Waiting on it must leave both session queues unlocked. */
+  private requestMessageApproval(session: ChatSession, entry: Queued, route: MessageRoute) {
+    if (this.messageApprovals.has(entry.id)) return
+    const controller = new AbortController()
+    const recipient = this.target(session)
+    this.messageApprovals.set(entry.id, controller)
+    const title = activitySessionTitles(this.store,session.workspace,resolveLocale(session.display_locale))
+      .get(sessionKey(recipient)) ?? session.title
+    void this.requests.authorize(route.origin,{
+      kind:'approval',tool:'mirai_send_message',queuedMessage:entry.id,signal:controller.signal,
+      input:{destination:title,sessionId:session.id,text:entry.text},
+    },true).then(answer=>{
+      if (controller.signal.aborted || !this.store.sql.isOpen) return
+      recordRouteDecision(this.store,entry.id,answer.decision==='allow'||answer.decision==='allowSession')
+    }).finally(()=>{
+      if (this.messageApprovals.get(entry.id)!==controller) return
+      this.messageApprovals.delete(entry.id)
+      if (!this.closed) void this.drain(recipient).catch(()=>{})
+    }).catch(()=>{})
+  }
+
+  private cancelMessageApproval(id: string) {
+    this.messageApprovals.get(id)?.abort()
+    this.messageApprovals.delete(id)
+  }
+
   /** Sends the first queued message when no turn runs and the queue is not paused. */
   private drain(target: Target) {
     if(this.update){
@@ -675,13 +703,20 @@ export class Chats {
           return undefined
         }) : undefined
         if (app?.running) return
-        if (app) await this.applyPendingMode(session)
+        const route = waiting.route
+        if (app && route?.approved === undefined && route?.originMode === 'ask-for-approval' &&
+            (session.next_access_mode ?? session.accessMode) === 'full-access') {
+          this.requestMessageApproval(session,waiting,route)
+          return
+        }
+        this.cancelMessageApproval(waiting.id)
+        if (app && route?.approved !== false) await this.applyPendingMode(session)
         const delivery = this.store.transaction(() => {
           if (queued(this.store, target)[0]?.id !== waiting.id) return undefined
           const item = next(this.store, command('queue.next', target))
           if (!item) return undefined
-          if (app && valid(item)) return { item, sequence: this.recordQueued(session, item).sequence }
-          this.recordMessageDelivery(command('session.message', target, {}, item.operation), 'unavailable')
+          if (app && item.route?.approved !== false && valid(item)) return { item, sequence: this.recordQueued(session, item).sequence }
+          this.recordMessageDelivery(command('session.message', target, {}, item.operation), item.route?.approved===false ? 'denied' : 'unavailable')
           return undefined
         })
         if (delivery && app) { this.deliver(session, app, delivery.item, delivery.sequence); return }
@@ -692,7 +727,12 @@ export class Chats {
   /** `chat.queue.remove`, `chat.queue.edit`, `chat.queue.resume` and `chat.queue.sendNow` ("Enviar agora": into the running turn, or as a new one). */
   queue(request: Command): Promise<Data> | Data {
     this.session(request.target)
-    if (request.action === 'chat.queue.remove') return remove(this.store, request)
+    if (request.action === 'chat.queue.remove') {
+      const result=remove(this.store,request)
+      this.cancelMessageApproval(String(request.payload.id))
+      void this.drain(request.target).catch(()=>{})
+      return result
+    }
     if (request.action === 'chat.queue.edit') return edit(this.store, request)
     if (request.action === 'chat.queue.resume') {
       const result = resume(this.store, request)
@@ -773,6 +813,7 @@ export class Chats {
         return { accessMode }
       })
       if (changed) await this.refreshAccess(session)
+      if (!running) void this.drain(request.target).catch(()=>{})
       return result
     })
   }
@@ -858,5 +899,9 @@ export class Chats {
     }
   }
 
-  close() { this.closed = true; for (const connection of this.connections.values()) void connection.then(app => app.close(), () => {}) }
+  close() {
+    this.closed = true
+    for (const id of this.messageApprovals.keys()) this.cancelMessageApproval(id)
+    for (const connection of this.connections.values()) void connection.then(app => app.close(), () => {})
+  }
 }

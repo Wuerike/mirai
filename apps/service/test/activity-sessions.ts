@@ -37,7 +37,7 @@ import { Store } from '../src/storage/database'
 import { recoverService, serve } from '../src/server'
 import { discover, LineClient } from '../src/client'
 import { updateBlockers } from '../src/updates'
-import { enqueue, queued, sessionMessageOperation } from '../src/sessions/queue'
+import { enqueue, queued } from '../src/sessions/queue'
 import { activitySessionTitles } from '../src/sessions/titles'
 import { activityDirectory } from '../src/sessions/directory'
 
@@ -1086,19 +1086,23 @@ test('Codex abre, retoma e interrompe o turno pelo app-server e respeita as deci
   const {spawn}=await import('node:child_process')
   const {resolve}=await import('node:path')
   const open=(cwd:string)=>({cwd,child:spawn(process.execPath,[resolve('apps/service/test/fixtures/codex.mjs')],{cwd,stdio:'pipe'})})
-  const {store,chats,first,call,path}=await fixture(t,{providers:{codex:(cwd,emit,p)=>new Codex(cwd,emit,p,open)}})
+  const {store,chats,first,call,path}=await fixture(t,{accessMode:'ask-for-approval',providers:{codex:(cwd,emit,p)=>new Codex(cwd,emit,p,open)}})
   store.sql.prepare("UPDATE chat_sessions SET provider='codex' WHERE id=?").run(first.sessionId!)
   await call('chat.send',first,{text:'csv'})
-  async function waitFor(kind:string) {
+  async function waitFor(kind:string,tool?:string) {
     for(let i=0;i<500;i++){
       const event=store.sql.prepare('SELECT payload FROM events WHERE kind=? ORDER BY sequence DESC LIMIT 1').get(kind)
-      if(event)return JSON.parse(String(event.payload))
+      if(event){
+        const payload=JSON.parse(String(event.payload))
+        if(!tool||payload.tool===tool)return payload
+      }
       await new Promise(r=>setTimeout(r,10))
     }
     throw Error('Evento ausente: '+kind)
   }
-  const card=await waitFor('chat.request')
-  assert.equal(card.tool,'Bash')
+  const write=await waitFor('chat.request','mirai_file')
+  await call('chat.respond',first,{requestId:write.requestId,decision:'allow'})
+  const card=await waitFor('chat.request','Bash')
   await call('chat.respond',first,{requestId:card.requestId,decision:'deny'})
   assert.equal((await waitFor('turn.completed')).status,'completed')
   assert.equal(readFileSync(join(path,'resultado.csv'),'utf8'),'nome,valor\nMirai,1\n')
@@ -1119,12 +1123,13 @@ test('OpenCode 1.19.6 usa a atividade, isola eventos e encaminha permissões ant
   const {spawn}=await import('node:child_process')
   const {resolve}=await import('node:path')
   const launch=(cwd:string)=>({cwd,child:spawn(process.execPath,[resolve('apps/service/test/fixtures/opencode.mjs')],{cwd,stdio:'pipe'})})
-  const {store,chats,first,call,path}=await fixture(t,{providers:{opencode:(cwd,emit,p)=>new OpenCode(cwd,emit,p,launch)}})
+  const {store,chats,first,call,path}=await fixture(t,{accessMode:'ask-for-approval',providers:{opencode:(cwd,emit,p)=>new OpenCode(cwd,emit,p,launch)}})
   store.sql.prepare("UPDATE chat_sessions SET provider='opencode' WHERE id=?").run(first.sessionId!)
   const latest=(kind:string)=>JSON.parse(String(store.sql.prepare('SELECT payload FROM events WHERE kind=? ORDER BY sequence DESC LIMIT 1').get(kind)?.payload??'null'))
   await call('chat.send',first,{text:'csv'})
-  for(let i=0;i<500&&!latest('chat.request');i++)await new Promise(r=>setTimeout(r,10))
-  assert.equal(latest('chat.request')?.tool,'Bash')
+  await packWait(()=>latest('chat.request')?.tool==='mirai_file')
+  await call('chat.respond',first,{requestId:latest('chat.request').requestId,decision:'allow'})
+  await packWait(()=>latest('chat.request')?.tool==='Bash'&&latest('chat.request')?.state==='pending')
   await call('chat.respond',first,{requestId:latest('chat.request').requestId,decision:'deny'})
   for(let i=0;i<500&&!latest('turn.completed');i++)await new Promise(r=>setTimeout(r,10))
   assert.equal(latest('turn.completed')?.status,'completed')
@@ -1143,7 +1148,7 @@ test('Copilot identifica login, retoma a sessão e recusa ferramentas antes da e
   const {Copilot}=await import('../src/providers/copilot')
   const {copilotFixture}=await import('./fixtures/copilot')
   let runtime:ReturnType<typeof copilotFixture>|undefined
-  const {store,first,call,chats,path}=await fixture(t,{providers:{copilot:(cwd,emit,p)=>{
+  const {store,first,call,chats,path}=await fixture(t,{accessMode:'ask-for-approval',providers:{copilot:(cwd,emit,p)=>{
     runtime??=copilotFixture(cwd)
     return new Copilot(cwd,emit,p,runtime.launch)
   }}})
@@ -1154,8 +1159,9 @@ test('Copilot identifica login, retoma a sessão e recusa ferramentas antes da e
   runtime.loggedIn=true
   await call('chat.send',first,{text:'csv'})
   const latest=(kind:string)=>JSON.parse(String(store.sql.prepare('SELECT payload FROM events WHERE kind=? ORDER BY sequence DESC LIMIT 1').get(kind)?.payload??'null'))
-  for(let i=0;i<500&&!latest('chat.request');i++)await new Promise(r=>setTimeout(r,5))
-  assert.equal(latest('chat.request')?.tool,'Bash')
+  await packWait(()=>latest('chat.request')?.tool==='mirai_file')
+  await call('chat.respond',first,{requestId:latest('chat.request').requestId,decision:'allow'})
+  await packWait(()=>latest('chat.request')?.tool==='Bash'&&latest('chat.request')?.state==='pending')
   await call('chat.respond',first,{requestId:latest('chat.request').requestId,decision:'deny'})
   for(let i=0;i<500&&!latest('turn.completed');i++)await new Promise(r=>setTimeout(r,5))
   assert.equal(latest('turn.completed')?.status,'completed')
@@ -1535,15 +1541,15 @@ async function packWait(predicate: () => boolean) {
   assert.ok(predicate(), 'expected queue progress')
 }
 
-test('PACK-014 Sessão ocupada recebe em FIFO sem interrupção', async t => {
+test('SESS-04 Destino ocupado recebe mensagens em ordem com o remetente correto', async t => {
   const runtime = packProviders()
-  const { call, store, create, first, chats } = await fixture(t, { providers: runtime.providers })
+  const { call, store, create, first, chats, tool } = await fixture(t, { providers: runtime.providers })
   const recipient = await create()
   await call('session.rename', first, { title: 'Pesquisa' })
   await call('chat.send', recipient, { text: 'Trabalho em andamento' })
   const thread = chats.session(recipient).thread_id!
   for (const [index, text] of ['Primeira', 'Segunda'].entries())
-    await chats.enqueueSessionMessage(command('session.message', first, { text }, sessionMessageOperation(first, String(index))), recipient)
+    await tool(first,'mirai_send_message',{id:recipient.sessionId,text,operationId:String(index)})
   const history = () => store.events(0).filter(e => e.kind === 'chat.message' && e.target.sessionId === recipient.sessionId)
   const sender = { sessionId: first.sessionId, title: 'Pesquisa' }
   assert.deepEqual(queued(store, recipient).map(item => [item.text, item.sender]), [['Primeira', sender], ['Segunda', sender]])
@@ -1902,4 +1908,53 @@ test('APROV-10 Cancelar antes da decisão impede a execução e a concessão tar
   await assert.rejects(call('chat.respond',first,{requestId,decision:'allowSession'}),/respondid/)
   assert.equal((await chats.requests.authorize(first,{...ask,signal:abort.signal})).decision,'expired')
   assert.equal(store.sql.prepare('SELECT COUNT(*) AS total FROM session_tool_grants').get()?.total,0)
+})
+
+test('SESS-05 Destino em Acesso total aguarda aprovação inclusive após troca de modo na fila', async t=>{
+  const runtime=packProviders()
+  const {call,store,chats,first,create,tool}=await fixture(t,{accessMode:'ask-for-approval',providers:runtime.providers})
+  const full=await create({title:'Destino total',accessMode:'full-access'})
+  const peer=await create({accessMode:'ask-for-approval'})
+  await call('session.rename',peer,{title:'Destino na fila'})
+  const message=(target:Target,text:string)=>tool(first,'mirai_send_message',{id:target.sessionId,text,operationId:text})
+  const pending = () => store.events(0).findLast(e=>e.kind==='chat.request'&&e.target.sessionId===first.sessionId)?.payload
+  await message(full,'Recusar este')
+  await packWait(()=>pending()?.state==='pending')
+  const denial=approvalCard(store,first)
+  assert.equal(runtime.sends.length,0)
+  await call('chat.respond',first,{requestId:denial,decision:'deny'})
+  await packWait(()=>queued(store,full).length===0)
+  const rejected=JSON.parse(await message(full,'Recusar este'))
+  assert.equal(rejected.delivery,'denied')
+  assert.equal(runtime.sends.length,0)
+
+  await call('chat.send',peer,{text:'Turno em andamento'})
+  const thread=chats.session(peer).thread_id!
+  await message(peer,'Aprovar este')
+  await packWait(()=>queued(store,peer).length===1)
+  assert.equal(pending()?.requestId,denial)
+  await call('session.setAccessMode',peer,{accessMode:'full-access'})
+  runtime.finish(thread)
+  await packWait(()=>pending()?.state==='pending')
+  assert.equal(runtime.sends.length,1)
+  assert.deepEqual(pending()?.input,{destination:'Destino na fila',sessionId:peer.sessionId,text:'Aprovar este'})
+  await call('chat.respond',first,{requestId:approvalCard(store,first),decision:'allow'})
+  await packWait(()=>runtime.sends.length===2)
+  assert.equal(chats.session(peer).accessMode,'full-access')
+  assert.deepEqual(runtime.sends.map(entry=>entry.text),['Turno em andamento','Aprovar este'])
+  assert.equal(queued(store,peer).length,0)
+})
+
+test('SESS-06 Envio entre modos iguais ou para Pedir aprovação segue direto',async t=>{
+  const runtime=packProviders()
+  const {store,first,create,tool}=await fixture(t,{accessMode:'ask-for-approval',providers:runtime.providers})
+  const ask=await create({accessMode:'ask-for-approval'})
+  const full=await create({accessMode:'full-access'})
+  const anotherFull=await create({accessMode:'full-access'})
+  for(const [origin,destination,text] of [[first,ask,'Pergunta'],[full,first,'Resultado'],[full,anotherFull,'Entre totais']] as const){
+    await tool(origin,'mirai_send_message',{id:destination.sessionId,text,operationId:text})
+  }
+  await packWait(()=>runtime.sends.length===3)
+  assert.deepEqual(runtime.sends.map(entry=>entry.text),['Pergunta','Resultado','Entre totais'])
+  assert.ok(!store.events(0).some(event=>event.kind==='chat.request'))
 })
