@@ -32,7 +32,7 @@ export function initNativeConversations(store:Store) {
     END;`)
 }
 
-export function advanceNativeCursor(store:Store,session:ChatSession,sequence:number) {
+export function advanceNativeCursor(store:Store,session:Pick<ChatSession,'conversation'|'provider'|'thread_id'>,sequence:number) {
   if(!store.sql.isOpen) return
   store.sql.prepare(`UPDATE native_conversations SET last_sequence=MAX(last_sequence,?)
     WHERE conversation=? AND provider=? AND thread_id=?`).run(sequence,session.conversation,session.provider ?? 'claude',session.thread_id)

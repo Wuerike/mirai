@@ -71,3 +71,9 @@ export function finishSessionView(store: Store, sessionId: string, generation: s
     .run(sessionId,generation,phase)
   if (!result.changes) throw appError('operationInProgress')
 }
+
+export function beginSessionViewReturn(store: Store, sessionId: string, generation: string) {
+  const result=store.sql.prepare(`UPDATE session_view_transitions SET phase='returning'
+    WHERE session_id=? AND generation=? AND phase='terminal'`).run(sessionId,generation)
+  if (!result.changes) throw appError('operationInProgress')
+}

@@ -68,7 +68,8 @@ export function contextMessages(store:Store,session:ChatSession,from:number,to:n
         p.kind==='tool'&&(p.state==='failed'||p.state==='completed'))))continue
     }
     // The opening prompt usually precedes turn.started and has no turn ID in the event log.
-    if(kind==='chat.message' && (p.role==='user'||p.role==='result'||full&&p.role==='session') && !p.steer && !starts.has(String(turn)))opener??=sequence
+    if(kind==='chat.message' && (p.role==='user'||p.role==='result'||full&&p.role==='session') && p.source!=='terminal' &&
+      !p.steer && !starts.has(String(turn)))opener??=sequence
     const text=p.kind==='tool'?JSON.stringify({tool:p.name,input:p.input,result:p.output,...full?{state:p.state,patch:p.patch}:{}})
       :String((p.kind==='orphan'?p.output:p.text)??'')
     const attachments=attachmentList(p.attachments)

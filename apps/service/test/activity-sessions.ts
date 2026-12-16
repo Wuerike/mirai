@@ -53,7 +53,8 @@ import { activitySessionTitles } from '../src/sessions/titles'
 import { handoffHistory } from '../src/sessions/handoffContext'
 import { readImages, saveImages } from '../src/sessions/attachments'
 import { activityDirectory } from '../src/sessions/directory'
-import { beginSessionView, finishSessionView, readSessionView, recordSessionViewTerminal } from '../src/sessions/sessionViewState'
+import { beginSessionView, beginSessionViewReturn, finishSessionView, readSessionView, recordSessionViewTerminal } from '../src/sessions/sessionViewState'
+import { importNativeHistory, type NativeViewHistory } from '../src/sessions/importNativeHistory'
 
 const env={environmentId:'test'}
 
@@ -372,6 +373,82 @@ test('MIRAI-SESSION-VIEW T5 impede mudanças e catálogos conectados enquanto TU
   assert.equal(open.mock.callCount(),0)
   assert.equal(chats.session(first).provider,'claude')
   assert.equal(chats.session(first).conversation,first.conversationId)
+})
+
+async function nativeHistoryFixture(t: TestContext) {
+  const f=await fixture(t)
+  const origin={...viewOrigin,cwd:f.path}
+  f.store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run(origin.threadId,f.first.sessionId!)
+  const old=f.store.append(command('chat.send',f.first),'chat.message',{role:'user',text:'Antes do terminal'})
+  const {generation}=beginSessionView(f.store,command('session.viewTerminal',f.first),origin)
+  recordSessionViewTerminal(f.store,f.first.sessionId!,generation,{terminalId:'fixture-pty',processId:123})
+  beginSessionViewReturn(f.store,f.first.sessionId!,generation)
+  const request=command('session.viewChat',f.first)
+  const history:NativeViewHistory={
+    ...origin,since:origin.checkpoint,checkpoint:{cursor:'new-response'},complete:true,
+    messages:[
+      {id:'new-1',role:'user',text:'Mesmo texto',at:100},
+      {id:'new-2',role:'user',text:'Mesmo texto',at:200},
+      {id:'new-response',role:'assistant',text:'Resposta concluída',at:300},
+    ],
+  }
+  return {...f,origin,old,generation,request,history}
+}
+
+test('MIRAI-SESSION-VIEW HIST-02 importa uma vez e preserva posição',async t=>{
+  const {store,db,first,old,generation,request,history}=await nativeHistoryFixture(t)
+  assert.equal(importNativeHistory(store,request,generation,history),3)
+  assert.equal(importNativeHistory(store,request,generation,history),0)
+  const reloaded=new Store(db,env.environmentId)
+  try {
+    assert.equal(importNativeHistory(reloaded,request,generation,history),0)
+    assert.deepEqual(reloaded.events(0).find(e=>e.sequence===old.sequence),old)
+    const imported=reloaded.events(old.sequence).filter(e=>e.payload.source==='terminal')
+    assert.deepEqual(imported.map(e=>[e.kind,e.payload.text,e.payload.at,e.target.turnId]),[
+      ['chat.message','Mesmo texto',100,undefined],['chat.message','Mesmo texto',200,undefined],
+      ['chat.item','Resposta concluída',300,undefined],
+    ])
+    assert.equal(imported[0].payload.role,'user')
+    assert.equal(imported[2].payload.streaming,false)
+    assert.deepEqual(readSessionView(reloaded,first.sessionId!)?.checkpoint,history.checkpoint)
+    assert.equal(reloaded.sql.prepare('SELECT last_sequence FROM native_conversations WHERE thread_id=?')
+      .get(history.threadId)?.last_sequence,imported[2].sequence)
+  } finally { reloaded.close() }
+})
+
+test('MIRAI-SESSION-VIEW HIST-03 mantém vínculo quando TUI abre outra conversa',async t=>{
+  const {store,chats,first,origin,generation,request,history}=await nativeHistoryFixture(t)
+  const before=store.events(0)
+  for(const divergent of [{threadId:'another-thread'},{provider:'codex' as const},{profile:'other-profile'},{cwd:'other-directory'}])
+    assert.throws(()=>importNativeHistory(store,request,generation,{...history,...divergent}),
+      {issue:{code:'nativeHistoryUnverified',args:[]}})
+  assert.deepEqual(store.events(0),before)
+  assert.equal(chats.session(first).thread_id,origin.threadId)
+  assert.equal(store.sql.prepare('SELECT COUNT(*) AS total FROM native_history_receipts').get()?.total,0)
+})
+
+test('MIRAI-SESSION-VIEW T6 preserva checkpoint se a leitura está incompleta ou começa em outro corte',async t=>{
+  const {store,first,origin,generation,request,history}=await nativeHistoryFixture(t)
+  const before=store.events(0)
+  for(const page of [{...history,complete:false},{...history,since:{cursor:'wrong'}},
+    {...history,messages:[history.messages[0],{...history.messages[1],id:''}]}])
+    assert.throws(()=>importNativeHistory(store,request,generation,page),{issue:{code:'nativeHistoryUnverified',args:[]}})
+  assert.deepEqual(store.events(0),before)
+  assert.deepEqual(readSessionView(store,first.sessionId!)?.checkpoint,origin.checkpoint)
+  assert.equal(importNativeHistory(store,request,generation,history),3)
+})
+
+test('MIRAI-SESSION-VIEW T6 reverte eventos e recibos quando a gravação falha no meio',async t=>{
+  const {store,first,origin,generation,request,history}=await nativeHistoryFixture(t)
+  const before=store.events(0)
+  store.sql.exec(`CREATE TRIGGER reject_second_receipt BEFORE INSERT ON native_history_receipts
+    WHEN NEW.message_id='new-2' BEGIN SELECT RAISE(ABORT,'fixture write failed'); END`)
+  assert.throws(()=>importNativeHistory(store,request,generation,history),/fixture write failed/)
+  assert.deepEqual(store.events(0),before)
+  assert.deepEqual(readSessionView(store,first.sessionId!)?.checkpoint,origin.checkpoint)
+  assert.equal(store.sql.prepare('SELECT COUNT(*) AS total FROM native_history_receipts').get()?.total,0)
+  store.sql.exec('DROP TRIGGER reject_second_receipt')
+  assert.equal(importNativeHistory(store,request,generation,history),3)
 })
 
 const unavailableSelection=(error:unknown)=>{
