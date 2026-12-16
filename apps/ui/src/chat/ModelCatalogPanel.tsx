@@ -1,4 +1,4 @@
-import {useRef,useState,type KeyboardEvent,type ReactNode} from 'react'
+import {useLayoutEffect,useRef,useState,type KeyboardEvent,type ReactNode} from 'react'
 import type {AgentClient,EffortLevel} from '@mirai/contracts'
 import {Icon} from '../Icon'
 import {t} from '../settings/text'
@@ -32,6 +32,7 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
   const [view,setView]=useState<PickerFilter|undefined>(initialFilter)
   const [query,setQuery]=useState('')
   const [legacyOpen,setLegacyOpen]=useState(false)
+  const catalog=useRef<HTMLDivElement>(null)
   const list=useRef<HTMLDivElement>(null)
   const search=useRef<HTMLInputElement>(null)
   const agentList=useRef<HTMLDetailsElement>(null)
@@ -42,6 +43,33 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
   const unavailable=agents.filter(agent=>filter===agent.id || filter==='all' && agent.state==='error')
   const efforts=orderedEfforts(selection.model.efforts)
   const pending=modelKey(selection.model)!==modelKey(confirmed.model)||selection.effort!==confirmed.effort
+
+  useLayoutEffect(()=>{
+    const panel=catalog.current?.closest<HTMLElement>('.model-catalog-menu')
+    const composer=panel?.closest('.chat-composer')
+    const conversation=composer?.closest('.conversation-body')
+    if(!panel||!composer||!conversation)return
+    const heading=conversation.querySelector(':scope > .session-title-heading')
+    function resize(){
+      if(!panel||!composer||!conversation)return
+      const top=Math.max(0,conversation.getBoundingClientRect().top,heading?.getBoundingClientRect().bottom??0)
+      const height=Math.floor(composer.getBoundingClientRect().top-top-8)
+      panel.style.setProperty('--picker-room',`${Math.max(136,height)}px`)
+    }
+    resize()
+    const observer=new ResizeObserver(resize)
+    observer.observe(composer)
+    observer.observe(conversation)
+    if(heading)observer.observe(heading)
+    window.addEventListener('resize',resize)
+    window.addEventListener('scroll',resize,true)
+    return ()=>{
+      observer.disconnect()
+      window.removeEventListener('resize',resize)
+      window.removeEventListener('scroll',resize,true)
+      panel.style.removeProperty('--picker-room')
+    }
+  },[])
 
   function chooseFilter(value:PickerFilter){
     setView(value)
@@ -89,7 +117,7 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
       <PickerAgentMark provider={agent.id}/>{agent.label}
     </button>)
   }
-  return <div className="picker-catalog" inert={hidden} aria-hidden={hidden||undefined} data-hidden={hidden||undefined}>
+  return <div ref={catalog} className="picker-catalog" inert={hidden} aria-hidden={hidden||undefined} data-hidden={hidden||undefined}>
     <label className="picker-search">
       <Icon name="search"/>
       <input ref={search} data-menu-focus type="search" aria-label={t('pickerSearch')} placeholder={t('pickerSearch')}

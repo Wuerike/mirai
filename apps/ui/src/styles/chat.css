@@ -370,7 +370,7 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .picker-trigger > b { color: var(--text); }
 .picker-trigger-effort { font-weight: 600; color: var(--accent); }
 .picker-trigger[aria-expanded=true] > .icon:last-child { transform: rotate(180deg); }
-.picker-catalog { display: grid; grid-template-rows: auto minmax(0,1fr) auto; height: min(352px,calc(100dvh - 150px)); }
+.picker-catalog { display: grid; grid-template-rows: auto minmax(0,1fr) auto; height: min(352px,calc(100dvh - 150px),var(--picker-room,100dvh)); }
 .picker-catalog[data-hidden] { visibility: hidden; }
 .picker-search { display: flex; align-items: center; gap: 8px; margin: 9px; padding: 0 10px; min-height: 34px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--canvas); color: var(--faint); }
 .picker-search:focus-within { border-color: var(--accent-line); }
@@ -426,10 +426,13 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .picker-footer > button { flex: none; min-height: 29px; font-size: var(--fs-xs); }
 
 @container conversation (max-width: 555px) {
-  .composer-bar:has(.picker-trigger) { column-gap: 4px; }
-  .composer-bar:has(.picker-trigger) .composer-chip { gap: 3px; padding-inline: 5px; }
+  .composer-bar:has(.picker-trigger) { flex-wrap: nowrap; column-gap: 4px; }
+  .composer-bar:has(.picker-trigger) .composer-chip { min-width: 0; gap: 3px; padding-inline: 5px; }
+  .composer-bar:has(.picker-trigger) .composer-mode { min-width: 0; }
+  .composer-bar:has(.picker-trigger) .composer-mode > .composer-chip { overflow: hidden; white-space: nowrap; }
+  .picker-trigger > .picker-dot, .picker-trigger > .icon { flex: none; }
   .menu.model-catalog-menu { width: calc(100cqw - 16px); margin-left: -4px; }
-  .picker-catalog { height: min(405px,calc(100dvh - 146px)); }
+  .picker-catalog { height: min(405px,calc(100dvh - 146px),var(--picker-room,100dvh)); }
   .picker-columns, .picker-columns.has-effort { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr) auto; }
   .picker-filters { position: relative; flex-direction: row; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); }
   .picker-common-filters { display: flex; padding: 0; border: 0; }

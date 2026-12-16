@@ -4898,12 +4898,17 @@ test('PKT20 painel largo e agentes com rolagem própria',async t=>{
   await pickerCapture(page,'painel-lateral-oito-agentes')
 })
 
-test('PKT20 painel estreito exibe agentes no menu compacto',async t=>{
+test('PICKER-C02 Painel estreito preserva o cabeçalho e exibe agentes no menu compacto',async t=>{
   const page=await openPickerDemo(t,{width:368,fav:'ready',eight:true})
   assert.deepEqual(await page.eval(selector=>{
     const design=document.querySelector(selector),box=design.getBoundingClientRect()
-    return [Math.round(box.width),box.left>=0,box.right<=368,getComputedStyle(design.querySelector('.picker-wide-agents')).display]
-  },picker),[352,true,true,'none'])
+    const heading=document.querySelector('.picker-demo .session-title-heading').getBoundingClientRect()
+    const trigger=document.querySelector('#composer-fixture .picker-trigger').getBoundingClientRect()
+    const send=document.querySelector('#composer-fixture .composer-send').getBoundingClientRect()
+    const sameRow=send.top<trigger.bottom&&trigger.top<send.bottom
+    return [Math.round(box.width),box.left>=0,box.right<=368,box.top>=heading.bottom-1,sameRow,
+      getComputedStyle(design.querySelector('.picker-wide-agents')).display]
+  },picker),[352,true,true,true,true,'none'])
   await pickerCapture(page,'painel-lateral-estreito',368)
   await pick(page,picker+' summary')
   assert.equal(await page.eval(()=>document.querySelector('.picker-narrow-agents[open]').querySelectorAll('button').length),8)
@@ -5053,7 +5058,7 @@ test('PICKER-C32 Respeita o padrão do modelo e restaura esforço confirmado',as
 const pickerReview='.picker-review',reviewButton='.picker-catalog .picker-footer button'
 async function openReviewDemo(t,options={}){
   const page=await openPickerDemo(t,{...options,started:true})
-  await pick(page,pickerModel('codex','gpt'))
+  await selectRealModel(page,'codex','gpt')
   return page
 }
 test('PICKER-C38 Revisão mantém posição largura e altura',async t=>{
@@ -5066,6 +5071,8 @@ test('PICKER-C38 Revisão mantém posição largura e altura',async t=>{
     await pick(page,reviewButton)
     await waitFor(page,()=>document.activeElement?.textContent==='Revisar troca de agente')
     assert.deepEqual(await box(),before)
+    if(width===368)assert.ok(await page.eval(selector=>
+      document.querySelector(selector).getBoundingClientRect().top>=document.querySelector('.picker-demo .session-title-heading').getBoundingClientRect().bottom-1,picker))
     await pick(page,width===368?pickerReview+' input[value=history]':pickerReview+' input[value=summary]')
     await pickerCapture(page,width===872?'handoff-revisao':'handoff-revisao-estreita',width)
   }
