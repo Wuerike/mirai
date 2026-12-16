@@ -2,13 +2,13 @@ import {command,type CatalogPolicy,type Data,type ProviderName,type Target} from
 import {useSyncExternalStore} from 'react'
 
 export type CatalogRevisions=Partial<Record<ProviderName,string>>
-type Snapshots=Partial<Record<ProviderName,Data>>
-const empty:Snapshots={}
-const snapshots=new Map<string,Snapshots>()
+const empty:ReadonlyMap<string,Data>=new Map()
+const snapshots=new Map<string,ReadonlyMap<string,Data>>()
 const requests=new Map<string,Promise<Data>>()
 const subscribers=new Set<()=>void>()
 
 const targetKey=(target:Target)=>JSON.stringify([target.environmentId,target.workspaceId,target.sessionId,target.conversationId])
+export const modelCatalogKey=(provider:ProviderName,revision:string|undefined)=>JSON.stringify([provider,revision])
 function subscribe(update:()=>void){subscribers.add(update);return ()=>{subscribers.delete(update)}}
 
 export function useModelCatalog(target:Target){
@@ -24,12 +24,16 @@ export function requestModelCatalog(target:Target,provider:ProviderName,revision
   if(pending)return pending
   const request=window.mirai!.command(command('chat.models',target,{provider,catalogPolicy:policy,...options})).then(reply=>{
     if(revision!==undefined&&reply.catalogRevision!==revision)return reply
-    const previous=snapshots.get(key)??empty
-    const old=previous[provider]
-    if(old?.catalogRevision===reply.catalogRevision&&typeof old?.catalogConfirmedAt==='number'&&
+    const entry=modelCatalogKey(provider,typeof reply.catalogRevision==='string'?reply.catalogRevision:undefined)
+    const next=new Map(snapshots.get(key))
+    const old=next.get(entry)
+    if(typeof old?.catalogConfirmedAt==='number'&&
       (typeof reply.catalogConfirmedAt!=='number'||old.catalogConfirmedAt>reply.catalogConfirmedAt))return reply
+    next.delete(entry)
+    next.set(entry,reply)
+    if(next.size>32){const oldest=next.keys().next().value;if(oldest!==undefined)next.delete(oldest)}
     snapshots.delete(key)
-    snapshots.set(key,{...previous,[provider]:reply})
+    snapshots.set(key,next)
     if(snapshots.size>64){const oldest=snapshots.keys().next().value;if(oldest!==undefined)snapshots.delete(oldest)}
     for(const update of subscribers)update()
     return reply

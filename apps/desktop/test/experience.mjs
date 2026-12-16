@@ -5182,6 +5182,113 @@ async function closeModelCatalog(page){
   await waitFor(page,()=>!document.querySelector('.model-catalog-menu:popover-open, .picker-catalog'))
 }
 
+const effortLevelsShown=page=>page.eval(()=>[...document.querySelectorAll('.picker-effort-options [data-effort]')].map(option=>option.dataset.effort))
+const effortLookups=async(page,action)=>(await transport(page)).filter(row=>row.action===action).map(row=>row.model)
+
+async function waitEffortLookup(page,action,model){
+  for(let attempt=0;attempt<250;attempt++){
+    if((await effortLookups(page,action)).includes(model))return
+    await new Promise(resolve=>setTimeout(resolve,25))
+  }
+  throw Error(`Esforço de ${model} não alcançou ${action}`)
+}
+
+async function selectEnhanced(page){
+  await openRealPicker(page)
+  await selectRealModel(page,'opencode','enhanced')
+}
+
+test('EFF-01 mostra níveis conhecidos na primeira renderização após restaurar o cache',async t=>{
+  const page=await pickerConversation(t)
+  await selectEnhanced(page)
+  await waitFor(page,()=>document.querySelector('[data-effort=high]'))
+  const before=await effortLookups(page,'effort-start')
+  assert.deepEqual(before,['enhanced'])
+  const {previous,current}=await page.restartService()
+  assert.notEqual(current,previous)
+  await openRealPicker(page)
+  const selector=pickerModel('opencode','enhanced')
+  await waitFor(page,selector=>document.querySelector(selector),selector)
+  const firstFrame=await page.eval(selector=>new Promise((resolve,reject)=>{
+    const timeout=setTimeout(()=>{observer.disconnect();reject(Error('O modelo não foi selecionado'))},3000)
+    const observer=new MutationObserver(()=>{
+      if(document.querySelector(selector)?.closest('.picker-model-row').dataset.selected!=='true')return
+      clearTimeout(timeout)
+      observer.disconnect()
+      resolve([...document.querySelectorAll('.picker-effort-options [data-effort]')].map(option=>option.dataset.effort))
+    })
+    observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-selected']})
+    document.querySelector(selector).click()
+  }),selector)
+  assert.deepEqual(firstFrame,['medium','high'])
+  assert.deepEqual(await effortLookups(page,'effort-start'),before)
+})
+
+test('EFF-06 sinaliza níveis desatualizados às vinte e quatro horas',async t=>{
+  const page=await pickerConversation(t,{catalogClock:catalogClockStart})
+  await selectEnhanced(page)
+  await waitFor(page,()=>document.querySelector('[data-effort=high]'))
+  await closeModelCatalog(page)
+  await setCatalogClock(page,24*60*60_000)
+  await writeFile(join(page.dir,'segurar-effort-enhanced'),'')
+  t.after(()=>writeFile(join(page.dir,'liberar-effort-enhanced'),'').catch(()=>{}))
+  await selectEnhanced(page)
+  await waitFor(page,()=>document.querySelector('[data-effort-stale]'))
+  assert.deepEqual(await effortLevelsShown(page),['medium','high'])
+  assert.deepEqual(await effortLookups(page,'effort-end'),['enhanced'])
+  await writeFile(join(page.dir,'liberar-effort-enhanced'),'')
+  await waitFor(page,()=>!document.querySelector('[data-effort-stale]'))
+})
+
+test('EFF-07 ignora níveis atrasados de modelo deixado para trás',async t=>{
+  const page=await pickerConversation(t)
+  await writeFile(join(page.dir,'segurar-effort-enhanced'),'')
+  t.after(()=>writeFile(join(page.dir,'liberar-effort-enhanced'),'').catch(()=>{}))
+  await selectEnhanced(page)
+  await waitEffortLookup(page,'effort-start','enhanced')
+  await selectRealModel(page,'opencode','fast')
+  await writeFile(join(page.dir,'liberar-effort-enhanced'),'')
+  await waitEffortLookup(page,'effort-end','enhanced')
+  await waitFor(page,()=>document.querySelector('[data-effort=low]'))
+  assert.deepEqual(await effortLevelsShown(page),['low'])
+  assert.equal(await page.eval(()=>document.querySelector('.picker-model-row[data-selected=true]').dataset.model),'fast')
+})
+
+async function failEnhanced(page){
+  await writeFile(join(page.dir,'falhar-effort-enhanced'),'')
+  await selectEnhanced(page)
+  await waitFor(page,()=>document.querySelector('[data-effort-retry]'))
+}
+
+test('EFF-08 oferece tentativa e padrão explícito após falha de esforço',async t=>{
+  const page=await pickerConversation(t)
+  await failEnhanced(page)
+  assert.match(await page.eval(()=>document.querySelector('.picker-effort [role=alert]').textContent),/Esforço indisponível/)
+  assert.equal(await page.eval(()=>document.querySelector('[data-effort-default]').textContent),'Usar padrão do agente')
+  assert.equal(await page.eval(selector=>document.querySelector(selector).disabled,reviewButton),true)
+})
+
+test('EFF-09 repete a descoberta de esforço somente para o modelo selecionado',async t=>{
+  const page=await pickerConversation(t)
+  await failEnhanced(page)
+  await removeFile(join(page.dir,'falhar-effort-enhanced'))
+  await pick(page,'[data-effort-retry]')
+  await waitFor(page,()=>document.querySelector('[data-effort=high]'))
+  assert.deepEqual(await effortLookups(page,'effort-start'),['enhanced','enhanced'])
+  assert.deepEqual(await effortLevelsShown(page),['medium','high'])
+})
+
+test('EFF-10 aplica o modelo com esforço delegado após escolha explícita',async t=>{
+  const page=await pickerConversation(t)
+  await failEnhanced(page)
+  await pick(page,'[data-effort-default]')
+  await applyPicker(page)
+  await waitFor(page,()=>document.querySelector('.picker-trigger').textContent.includes('Enhanced'))
+  const saved=await withStore(page,store=>store.events(0).findLast(event=>event.kind==='chat.model').payload)
+  assert.deepEqual([saved.provider,saved.model,saved.effort??null],['opencode','enhanced',null])
+  assert.deepEqual(await effortLookups(page,'effort-start'),['enhanced'])
+})
+
 test('CAT-03 desenha lista conhecida na primeira renderização do menu',async t=>{
   const page=await pickerConversation(t)
   await openRealPicker(page)

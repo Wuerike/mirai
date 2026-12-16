@@ -1,5 +1,5 @@
-import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
-import {ApplicationError,command,isEffortLevel,isProviderName,isRecord,modelCatalogOutdatedMs,providerNames,
+import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
+import {ApplicationError,command,isEffortLevel,isProviderName,isRecord,modelCatalogOutdatedMs,modelCatalogRefreshMs,providerNames,
   type AgentInventoryState,type ChatConfiguration,type Data,type EffortLevel,type HandoffMode,type ProviderName} from '@mirai/contracts'
 import {Icon} from '../Icon'
 import type {Session} from '../navigation'
@@ -11,22 +11,28 @@ import {HandoffStatus,latestHandoff,type HandoffAttempt,type HandoffRecovery} fr
 import {effortLabel,ModelCatalogPanel,PickerAgentMark,type CatalogAgent,type PickerSelection} from './ModelCatalogPanel'
 import {PickerHandoffReview,type PickerReview} from './PickerHandoffReview'
 import {modelKey,pickerAgentName,type PickerModel} from './pickerRules'
-import {requestModelCatalog,useModelCatalog,type CatalogRevisions} from './useModelCatalog'
+import {modelCatalogKey,requestModelCatalog,useModelCatalog,type CatalogRevisions} from './useModelCatalog'
 
 type Catalog=CatalogLoad&{models?:PickerModel[];current?:string;currentEffort?:EffortLevel;confirmedAt?:number}
 type CatalogLoad={error?:string;revision?:string}
 type Options={session:Session;connected:boolean;inventory?:AgentInventoryState;catalogRevisions?:CatalogRevisions}
 
 function catalogModels(data:Data,provider:ProviderName):PickerModel[]{
+  const confirmed=isRecord(data.effortConfirmedAt)?data.effortConfirmedAt:{}
   return Array.isArray(data.models)?data.models.filter(isRecord).flatMap(entry=>{
     if(typeof entry.value!=='string'||typeof entry.displayName!=='string')return []
+    const effortConfirmedAt=Object.hasOwn(confirmed,entry.value)?confirmed[entry.value]:undefined
     return [{provider,value:entry.value,displayName:entry.displayName,description:String(entry.description??''),
       efforts:Array.isArray(entry.efforts)?entry.efforts.filter(isEffortLevel):undefined,
+      effortConfirmedAt:typeof effortConfirmedAt==='number'?effortConfirmedAt:undefined,
       defaultEffort:isEffortLevel(entry.defaultEffort)?entry.defaultEffort:undefined,legacy:entry.legacy===true}]
   }):[]
 }
 
 const hasModelSpecificEffort=(provider:string)=>provider==='opencode'||provider==='copilot'
+const needsEffortRefresh=(model:PickerModel)=>model.efforts===undefined
+  ? hasModelSpecificEffort(model.provider)
+  : model.effortConfirmedAt!==undefined&&Date.now()-model.effortConfirmedAt>=modelCatalogRefreshMs
 
 function configuration({model,effort}:PickerSelection):ChatConfiguration|undefined{
   return isProviderName(model.provider)?{provider:model.provider,model:model.value,effort}:undefined
@@ -48,7 +54,8 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
   const catalogs=useMemo(()=>{
     const result:Partial<Record<ProviderName,Catalog>>={}
     for(const id of Object.keys(providerNames) as ProviderName[]){
-      const stored=snapshots[id],local=loads[id],revision=catalogRevisions?.[id]
+      const local=loads[id],revision=catalogRevisions?.[id]
+      const stored=snapshots.get(modelCatalogKey(id,revision))
       const localCurrent=local?.revision===revision?local:undefined
       if(stored&&stored.catalogRevision===revision&&Array.isArray(stored.models))result[id]={
         ...localCurrent,models:catalogModels(stored,id),revision,
@@ -73,11 +80,11 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
   const [error,setError]=useState('')
   const [chatError,setChatError]=useState('')
   const [localAttempt,setLocalAttempt]=useState<HandoffAttempt>()
-  const [effortLoading,setEffortLoading]=useState(false)
-  const [effortError,setEffortError]=useState('')
+  const [effortLookup,setEffortLookup]=useState<{key:string;loading?:boolean;error?:string}>()
   const element=useRef<HTMLDivElement|null>(null)
   const preparation=useRef(0)
   const effortRequest=useRef(0)
+  const confirmedEffortDemand=useRef<string|undefined>(undefined)
   const reviewId=useRef<string|undefined>(undefined)
   const configurationJob=useRef<Promise<boolean>|null>(null)
   const transferJob=useRef(false)
@@ -104,8 +111,13 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
     effort:value.effort,
   })
   const confirmed=makeSelection(actual)
-  const selection=draft??confirmed
+  const selection=draft?{...makeSelection(configuration(draft)??actual),effort:draft.effort}:confirmed
   const destination=agents.find(agent=>agent.id===selection.model.provider)
+  const effortKey=JSON.stringify([modelKey(selection.model),isProviderName(selection.model.provider)?catalogRevisions?.[selection.model.provider]:undefined])
+  const currentEffortKey=useRef(effortKey)
+  useLayoutEffect(()=>{currentEffortKey.current=effortKey},[effortKey])
+  const effortLoading=effortLookup?.key===effortKey&&effortLookup.loading===true
+  const effortError=effortLookup?.key===effortKey?effortLookup.error:undefined
   const changed=modelKey(selection.model)!==modelKey(confirmed.model)||selection.effort!==confirmed.effort
   const started=session.events.some(event=>event.kind==='chat.message'||event.kind==='turn.started')
   const needsHandoff=started&&selection.model.provider!==confirmed.model.provider
@@ -143,18 +155,45 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
 
   useEffect(()=>{
     if(!open)return
-    const deadlines=Object.values(catalogs).flatMap(row=>row.confirmedAt===undefined?[]:[row.confirmedAt+modelCatalogOutdatedMs-Date.now()]).filter(delay=>delay>0)
+    const now=Date.now()
+    const deadlines=[...Object.values(catalogs).map(row=>row.confirmedAt),selection.model.effortConfirmedAt]
+      .flatMap(time=>time===undefined?[]:[time+modelCatalogOutdatedMs-now]).filter(delay=>delay>0).sort((a,b)=>a-b)
     if(!deadlines.length)return
     let timer:ReturnType<typeof setTimeout>|undefined
     let previous=0
     const schedule=()=>{
-      const next=deadlines.filter(delay=>delay>previous).sort((a,b)=>a-b)[0]
+      const next=deadlines.find(delay=>delay>previous)
       if(next===undefined)return
       timer=setTimeout(()=>{previous=next;updateCatalogAge(value=>value+1);schedule()},next-previous)
     }
     schedule()
     return ()=>clearTimeout(timer)
-  },[open,catalogs])
+  },[open,catalogs,selection.model.effortConfirmedAt])
+
+  const discoverEffort=useCallback((model:PickerModel,retry=false,adoptDefault=false)=>{
+    const {provider,value}=model
+    if(!isProviderName(provider))return
+    const token=++effortRequest.current
+    const revision=catalogRevisions?.[provider]
+    const key=JSON.stringify([modelKey(model),revision])
+    setEffortLookup({key,loading:model.efforts===undefined})
+    void requestModelCatalog(target,provider,revision,retry?'retry':'refresh',{model:value}).then(data=>{
+      if(token!==effortRequest.current||currentEffortKey.current!==key)return
+      const result=catalogModels(data,provider).find(item=>item.value===value)
+      if(data.catalogRevision!==revision||result?.efforts===undefined)throw Error(t('pickerEffortUnavailable'))
+      if(adoptDefault)setDraft(previous=>previous&&modelKey(previous.model)===modelKey(model)&&previous.effort===undefined
+        ? {...previous,effort:result.defaultEffort}:previous)
+      setEffortLookup(undefined)
+    }).catch(error=>{
+      if(token===effortRequest.current&&currentEffortKey.current===key)setEffortLookup({key,error:errorText(error)})
+    })
+  },[target,catalogRevisions])
+
+  useEffect(()=>{
+    if(!open||!connected||draft||!modelAvailable||!needsEffortRefresh(confirmed.model)||confirmedEffortDemand.current===effortKey)return
+    confirmedEffortDemand.current=effortKey
+    discoverEffort(confirmed.model)
+  },[open,connected,draft,modelAvailable,confirmed.model,effortKey,discoverEffort])
 
   function focusSearch(){
     requestAnimationFrame(()=>element.current?.querySelector<HTMLInputElement>('.picker-search input')?.focus())
@@ -174,34 +213,21 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
   function closePicker(){
     setOpen(false)
     effortRequest.current++
+    confirmedEffortDemand.current=undefined
     setDraft(undefined)
-    setEffortLoading(false)
-    setEffortError('')
+    setEffortLookup(undefined)
     leaveReview()
   }
 
   function choose(model:PickerModel){
     const key=modelKey(model)
-    if(key===modelKey(selection.model)&&!effortError&&(!hasModelSpecificEffort(model.provider)||selection.model.efforts!==undefined))return
-    const token=++effortRequest.current
+    if(key===modelKey(selection.model))return
+    effortRequest.current++
     setError('')
-    setEffortError('')
-    setEffortLoading(false)
+    setEffortLookup(undefined)
     const same=key===modelKey(confirmed.model)
     setDraft({model,effort:same?confirmed.effort:model.defaultEffort})
-    // ACP can advertise effort only for the model selected in the disposable catalogue session.
-    const provider=model.provider
-    if(!hasModelSpecificEffort(provider)||model.efforts!==undefined||!isProviderName(provider))return
-    setEffortLoading(true)
-    void request('chat.models',{provider,model:model.value}).then(data=>{
-      if(token!==effortRequest.current)return
-      const result=catalogModels(data,provider).find(item=>modelKey(item)===key)
-      if(result)setDraft({model:result,effort:same?confirmed.effort:result.defaultEffort})
-    }).catch(error=>{
-      if(token===effortRequest.current)setEffortError(errorText(error))
-    }).finally(()=>{
-      if(token===effortRequest.current)setEffortLoading(false)
-    })
+    if(needsEffortRefresh(model))discoverEffort(model,false,!same&&model.efforts===undefined)
   }
 
   function apply(){
@@ -209,7 +235,7 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
     if(!choice||configurationJob.current||disabled)return
     setError('')
     setApplying(true)
-    configurationJob.current=request('chat.configure',choice).then(()=>{
+    configurationJob.current=request('chat.configure',{...choice,catalogRevision:catalogs[choice.provider]?.revision}).then(()=>{
       close()
       return true
     }).catch(error=>{setError(errorText(error));return false}).finally(()=>{
@@ -258,7 +284,7 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
     setChatError('')
     setLocalAttempt({id,state:'pending',configuration:choice,mode:chosenMode,source:provider})
     try{
-      await request('handoff.confirm',{id,mode:chosenMode})
+      await request('handoff.confirm',{id,mode:chosenMode,catalogRevision:catalogs[choice.provider]?.revision})
     }catch(error){
       cancel(id)
       setChatError(errorText(error))
@@ -324,7 +350,11 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
     {()=> <>
       <ModelCatalogPanel agents={agents} confirmed={confirmed} selection={selection} initialFilter={initialFilter}
         hidden={!!review} onSelect={choose} onEffort={(effort:EffortLevel)=>{setError('');setDraft({...selection,effort})}}
-        onRetry={id=>{if(isProviderName(id))void loadCatalog(id,true)}} loadingEffort={effortLoading} error={error||effortError||selectionIssue}
+        onRetry={id=>{if(isProviderName(id))void loadCatalog(id,true)}} loadingEffort={effortLoading} error={error||selectionIssue}
+        effortOutdated={selection.model.effortConfirmedAt!==undefined&&Date.now()-selection.model.effortConfirmedAt>=modelCatalogOutdatedMs}
+        effortError={modelAvailable?effortError:undefined}
+        onEffortRetry={()=>discoverEffort(selection.model,true,changed&&selection.model.efforts===undefined)}
+        onUseDefault={()=>{effortRequest.current++;setEffortLookup(undefined);setDraft({...selection,effort:undefined})}}
         notice={needsHandoff&&<div className="picker-switch-notice"><span aria-hidden="true">⇄</span><div>
           <strong>{blocked?`${t('switchUnavailablePrefix')} ${blocked}`:t('pickerContextRequired')}</strong>
           <small>{t('pickerDestination',pickerAgentName(selection.model.provider),selection.model.displayName)}</small>

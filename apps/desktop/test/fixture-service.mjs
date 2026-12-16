@@ -142,7 +142,7 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
     await waitForCatalog('commands')
     return [{name:'catalogo-'+agent,description:agent,argumentHint:''}]
   }
-  Agent.prototype.models=async()=>{
+  Agent.prototype.models=async function(){
     await waitForCatalog('models')
     if(picker&&existsSync(join(dir,'falhar-catalogo-'+agent)))throw Error('Catálogo de '+agent+' offline')
     if(picker&&agent==='claude')return [
@@ -155,11 +155,25 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
       {value:'mini',displayName:'GPT-5.4 mini',description:'Modelo menor',efforts:['low','medium'],defaultEffort:'medium'},
       {value:'shared',displayName:'Shared Codex',description:''},
     ]
-    return [{value:'modelo-'+agent,displayName:'Modelo '+agent,description:agent}]
+    const generic={value:'modelo-'+agent,displayName:'Modelo '+agent,description:agent}
+    if(picker&&agent==='opencode')return [
+      generic,
+      {value:'enhanced',displayName:'Enhanced',description:'',...this.pickerModel==='enhanced'&&{efforts:['medium','high'],defaultEffort:'medium'}},
+      {value:'fast',displayName:'Fast',description:'',...this.pickerModel==='fast'&&{efforts:['low'],defaultEffort:'low'}},
+    ]
+    return [generic]
 
   }
   if(picker){
-    Agent.prototype.setModel=async function(model){this.pickerModel=model}
+    Agent.prototype.setModel=async function(model){
+      if(agent==='opencode'&&this.summary){
+        trace({action:'effort-start',agent,model})
+        while(existsSync(join(dir,'segurar-effort-'+model))&&!existsSync(join(dir,'liberar-effort-'+model)))await delay(20)
+        if(existsSync(join(dir,'falhar-effort-'+model)))throw Error('Esforço indisponível para '+model)
+        trace({action:'effort-end',agent,model})
+      }
+      this.pickerModel=model
+    }
     Agent.prototype.setEffort=async function(effort){
       if(existsSync(join(dir,'picker-reject-effort')))throw Error('O modelo rejeitou o esforço escolhido')
       this.pickerEffort=effort

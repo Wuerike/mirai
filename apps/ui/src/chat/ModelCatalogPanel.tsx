@@ -11,6 +11,7 @@ type Props={
   agents:CatalogAgent[];confirmed:PickerSelection;selection:PickerSelection;onSelect:(value:PickerModel)=>void
   onEffort:(effort:EffortLevel)=>void;onRetry:(provider:string)=>void;initialFilter?:PickerFilter
   action?:ReactNode;notice?:ReactNode;hidden?:boolean;error?:string;loadingEffort?:boolean
+  effortOutdated?:boolean;effortError?:string;onEffortRetry?:()=>void;onUseDefault?:()=>void
 }
 
 const effortLabels={
@@ -27,7 +28,8 @@ export function PickerAgentMark({provider}:{provider:string}){
   </span>
 }
 
-export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,onRetry,initialFilter,action,notice,hidden,error,loadingEffort}:Props){
+export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,onRetry,initialFilter,action,notice,hidden,error,loadingEffort,
+  effortOutdated,effortError,onEffortRetry,onUseDefault}:Props){
   const favorites=useModelFavorites()
   const [view,setView]=useState<PickerFilter|undefined>(initialFilter)
   const [query,setQuery]=useState('')
@@ -44,6 +46,7 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
   const unavailable=agents.filter(agent=>filter===agent.id || filter==='all' && (agent.state==='error'||agent.state==='ready'&&!!agent.message))
   const outdated=agents.filter(agent=>agent.outdated&&(filter==='all'||filter==='favorites'||filter===agent.id))
   const efforts=orderedEfforts(selection.model.efforts)
+  const showEffort=efforts.length>0||loadingEffort||!!effortError||effortOutdated
   const pending=modelKey(selection.model)!==modelKey(confirmed.model)||selection.effort!==confirmed.effort
 
   useLayoutEffect(()=>{
@@ -126,7 +129,7 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
         value={query} onChange={event=>{setView(filter);setQuery(event.target.value);if(list.current)list.current.scrollTop=0}} onKeyDown={event=>{if(event.key==='Enter')event.preventDefault();else navigateModels(event)}}/>
       <kbd>Esc</kbd>
     </label>
-    <div className={`picker-columns${efforts.length||loadingEffort?' has-effort':''}`}>
+    <div className={`picker-columns${showEffort?' has-effort':''}`}>
       <nav className="picker-filters" aria-label={t('pickerAgents')}>
         <div className="picker-common-filters">
           <button type="button" aria-pressed={filter==='favorites'} data-filter="favorites" onClick={()=>chooseFilter('favorites')}>☆ {t('pickerFavorites')}</button>
@@ -156,15 +159,22 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
         {!visible.length&&!legacy.length&&!loading&&!unavailable.some(agent=>agent.state==='error'||agent.state==='unavailable')&&
           <p className="picker-note" role="status">{t('pickerNoResults')}</p>}
       </div>
-      {!!(efforts.length||loadingEffort)&&<div className="picker-effort">
+      {showEffort&&<div className="picker-effort">
         <h3>{t('pickerEffort')}</h3><p>{selection.model.displayName}</p>
-        {loadingEffort?<p role="status">{t('loading')}</p>:<div className="picker-effort-options" role="radiogroup" aria-label={t('pickerEffort')} onKeyDown={moveEffort}>
+        {effortOutdated&&<p role="status" data-effort-stale>{t('pickerEffortOutdated')}</p>}
+        {loadingEffort&&<p role="status">{t('loading')}</p>}
+        {!!efforts.length&&<div className="picker-effort-options" role="radiogroup" aria-label={t('pickerEffort')} onKeyDown={moveEffort}>
           {efforts.map((effort,index)=>{
             const checked=effort===selection.effort
             // biome-ignore lint/a11y/useSemanticElements: The roving radio buttons retain focus while announcing the selected effort.
             return <button type="button" role="radio" aria-checked={checked} tabIndex={checked||(!selection.effort&&index===0)?0:-1}
               data-effort={effort} key={effort} onClick={()=>onEffort(effort)}>{effortLabel(effort)}</button>
           })}
+        </div>}
+        {effortError&&<div className="picker-note picker-effort-error">
+          <p role="alert">{effortError}</p>
+          <button type="button" data-effort-retry onClick={onEffortRetry}>{t('pickerRetryCatalog')}</button>
+          <button type="button" data-effort-default onClick={onUseDefault}>{t('pickerUseAgentDefault')}</button>
         </div>}
       </div>}
     </div>

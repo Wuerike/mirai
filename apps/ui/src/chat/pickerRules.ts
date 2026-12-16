@@ -1,6 +1,6 @@
 import { effortLevels,isProviderName,providerNames,type ChatModel,type EffortLevel } from '@mirai/contracts'
 
-export type PickerModel = ChatModel & {provider:string;agentLabel?:string}
+export type PickerModel = ChatModel & {provider:string;agentLabel?:string;effortConfirmedAt?:number}
 export type PickerFilter = string
 
 export function pickerAgentName(provider:string){return isProviderName(provider)?providerNames[provider]:provider}
