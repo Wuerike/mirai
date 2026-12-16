@@ -1,3 +1,4 @@
+import {initialPickerFilter,readModelFavorites,saveModelFavorite} from "../../ui/src/settings/modelFavorites"
 import { terminalOutput } from '../src/sessions/mentionedResources'
 import { expand, shorten, type Mentions } from '../../ui/src/chat/mentions'
 import './fixtures/portuguese'
@@ -2763,4 +2764,29 @@ test('PACK a promoção em conflito espera decisão e conserva a instrução ori
   assert.equal(readFileSync(file, 'utf8'), 'edição autorizada')
   assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM edit_authorizations WHERE job=?').get(child.delegationId!)?.n, 1)
   assert.deepEqual(sent.filter(s => s.thread === chats.session(child).thread_id).map(s => s.text), [instruction])
+})
+
+function favoriteStorage(){
+  const values=new Map<string,string>()
+  return {getItem:(key:string)=>values.get(key)??null,setItem:(key:string,value:string)=>{values.set(key,value)}}
+}
+
+test('PKT18 favoritos persistem no perfil e não se confundem entre agentes',()=>{
+  const profile=favoriteStorage(),other=favoriteStorage()
+  const model={provider:'codex' as const,value:'shared',displayName:'Shared',description:''}
+  saveModelFavorite(profile,model)
+  assert.deepEqual([...readModelFavorites(profile)],[modelKey(model)])
+  assert.equal(readModelFavorites(other).size,0)
+  saveModelFavorite(profile,{...model,provider:'claude'})
+  saveModelFavorite(profile,model)
+  assert.deepEqual([...readModelFavorites(profile)],[modelKey({...model,provider:'claude'})])
+})
+
+test('PKT18 catálogo indisponível conserva o favorito e abre Todos até voltar',()=>{
+  const profile=favoriteStorage(),model={provider:'codex' as const,value:'favorite',displayName:'Favorite',description:''}
+  saveModelFavorite(profile,model)
+  const favorites=readModelFavorites(profile)
+  assert.equal(initialPickerFilter([],favorites),'all')
+  assert.equal(initialPickerFilter([{...model,provider:'claude'}],favorites),'all')
+  assert.equal(initialPickerFilter([model],readModelFavorites(profile)),'favorites')
 })
