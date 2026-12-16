@@ -43,6 +43,35 @@ test('PKT05 ACP deixa de oferecer effort quando o novo modelo não anuncia níve
   assert.equal(fixture.frames().some(frame=>frame.params.configId==='reason'),false)
 })
 
+async function handoffSession(t:import('node:test').TestContext){
+  const cwd=await mkdtemp(join(tmpdir(),'mirai-acp-handoff-'))
+  const events:ProviderEvent[]=[]
+  const app=new Copilot(cwd,event=>events.push(event),permissions,copilotFixture(cwd,'handoff-acp').launch)
+  t.after(async()=>{app.close();await rm(cwd,{recursive:true,force:true})})
+  await app.open(oldId)
+  return {app,events}
+}
+
+test('PKT14 ACP respeita resposta final mesmo após atualização parcial',async t=>{
+  const {app,events}=await handoffSession(t)
+  const turn=await app.send(oldId,{text:'contexto'})
+  assert.equal(events.some(event=>event.kind==='completed'),false)
+  await t.waitFor(()=>assert.ok(events.some(event=>event.kind==='completed'&&event.turnId===turn&&event.status==='completed')))
+})
+
+test('PKT14 ACP apresenta uma rejeição genérica sem inventar causa',async t=>{
+  const {app,events}=await handoffSession(t)
+  const turn=await app.send(oldId,{text:'rejeição'})
+  await t.waitFor(()=>assert.equal(events.find(event=>event.kind==='completed'&&event.turnId===turn)?.rejection,'other'))
+})
+
+test('PKT14 ACP separa queda de conexão de erro retornado pelo agente',async t=>{
+  const {app,events}=await handoffSession(t)
+  await app.send(oldId,{text:'desconexão'})
+  await t.waitFor(()=>assert.ok(events.some(event=>event.kind==='disconnected')))
+  assert.equal(events.some(event=>event.kind==='completed'||event.rejection),false)
+})
+
 test('PACK Copilot reabre o ID do SDK por ACP, conserva ferramentas e permite cancelar',async t=>{
   const cwd=await mkdtemp(join(tmpdir(),'mirai-copilot-acp-'))
   t.after(()=>rm(cwd,{recursive:true,force:true}))

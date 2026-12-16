@@ -168,6 +168,13 @@ async function handle({method,params,id,result,error}){
   if(method==='session/prompt'){
     assert.equal(params.sessionId,thread)
     const prompt=params.prompt.at(-1).text
+    if(behavior==='handoff-acp'){
+      if(prompt==='desconexão'){process.exit(0)}
+      if(prompt==='rejeição'){send({id,error:{code:-32602,message:'Entrada recusada'}});return}
+      notify('session/update',{sessionId:thread,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'Recebi o contexto'}}})
+      setTimeout(()=>reply(id,{stopReason:'end_turn'}),40)
+      return
+    }
     remember(prompt)
     if(installed&&prompt==='PACK FIFO primeiro'){
       while(!existsSync(join(process.env.MIRAI_TEST_AGENT_STATE,'release')))await new Promise(resolve=>setTimeout(resolve,20))

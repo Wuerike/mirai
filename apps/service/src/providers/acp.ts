@@ -2,7 +2,7 @@ import manifest from '../../package.json'
 import { appError,isEffortLevel,isRecord,type AccessMode,type ChatModel,type Data,type EffortLevel } from '@mirai/contracts'
 import { randomUUID } from 'node:crypto'
 import { isGlobalSessionTool } from '../sessions/permissions'
-import { accessUnchanged,currentAccess,providerMessageText,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent } from './provider'
+import { accessUnchanged,currentAccess,providerMessageText,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent,type ProviderRejection } from './provider'
 import { LineRpc,RpcRequestError,type AgentLaunch } from './rpc'
 import { sessionMcp } from './mcp'
 
@@ -137,16 +137,16 @@ export class AcpConversation implements ChatProvider {
     this.text=''
     this.emit({kind:'started',threadId,turnId,at})
 
-    const finish=(status:'completed'|'failed'|'interrupted',text?:string)=>{
+    const finish=(status:'completed'|'failed'|'interrupted',text?:string,rejection?:ProviderRejection)=>{
       if(this.turn!==turnId)return
       if(status==='completed')this.acknowledge?.resolve();else this.acknowledge?.reject(Error(text??'Turno interrompido'))
       if(this.text)this.emitText(false)
       this.turn=''
       if(status==='completed')this.past.push({id:turnId,status,items:[{type:'userMessage',content:[{type:'text',text:message}]}]})
-      this.emit({kind:'completed',threadId,turnId,status,at:Date.now(),durationMs:Date.now()-at,text})
+      this.emit({kind:'completed',threadId,turnId,status,at:Date.now(),durationMs:Date.now()-at,text,rejection})
     }
     void this.rpc.request('session/prompt',{sessionId:threadId,prompt}).then(result=>finish(result.stopReason==='cancelled'?'interrupted':'completed'),error=>finish('failed',this.agent==='Copilot'&&error instanceof RpcRequestError&&error.code===-32000
-      ?appError('githubCopilotRequiresSignInAuthenticateTheCopilot').message:String(error)))
+      ?appError('githubCopilotRequiresSignInAuthenticateTheCopilot').message:String(error),error instanceof RpcRequestError?'other':undefined))
     return turnId
   }
   async sendReviewed(thread:string,text:string){
