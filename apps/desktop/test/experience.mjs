@@ -5171,6 +5171,129 @@ test('CAT-08 mostra lista persistida após reiniciar o processo do serviço',asy
   await writeFile(join(page.dir,'liberar-catalogo-claude'),'')
 })
 
+const catalogClockStart=1_800_000_000_000
+async function setCatalogClock(page,elapsed){
+  const now=catalogClockStart+elapsed
+  await writeFile(join(page.dir,'catalog-clock'),String(now))
+  await page.eval(now=>{Date.now=()=>now},now)
+}
+async function closeModelCatalog(page){
+  await page.key('Escape')
+  await waitFor(page,()=>!document.querySelector('.model-catalog-menu:popover-open, .picker-catalog'))
+}
+
+test('CAT-03 desenha lista conhecida na primeira renderização do menu',async t=>{
+  const page=await pickerConversation(t)
+  await openRealPicker(page)
+  await waitFor(page,()=>document.querySelector('[data-model=opus]')&&document.querySelector('[data-model=gpt]'))
+  await closeModelCatalog(page)
+  const firstFrame=await page.eval(()=>new Promise((resolve,reject)=>{
+    const timeout=setTimeout(()=>{observer.disconnect();reject(Error('O catálogo não abriu'))},3000)
+    const observer=new MutationObserver(()=>{
+      if(!document.querySelector('.picker-catalog'))return
+      clearTimeout(timeout)
+      observer.disconnect()
+      resolve([...document.querySelectorAll('.picker-model-row')].map(row=>row.dataset.model))
+    })
+    observer.observe(document.body,{childList:true,subtree:true})
+    document.querySelector('.picker-trigger').click()
+  }))
+  assert.ok(firstFrame.includes('opus')&&firstFrame.includes('gpt'))
+})
+
+test('CAT-05 indica carregamento quando falta uma lista',async t=>{
+  const page=await pickerConversation(t,{catalogPending:'codex'})
+  t.after(()=>writeFile(join(page.dir,'liberar-catalogo-codex'),'').catch(()=>{}))
+  await openRealPicker(page)
+  await choosePickerFilter(page,'codex')
+  await waitCatalogActions(page,'codex','catalog-start',1)
+  await waitFor(page,()=>document.querySelector('.picker-note[role=status]')?.textContent==='Carregando modelos…')
+  assert.deepEqual(await pickerNames(page),[])
+  await writeFile(join(page.dir,'liberar-catalogo-codex'),'')
+})
+
+test('CAT-06 permite pesquisar a lista que chegou enquanto outro agente aguarda',async t=>{
+  const page=await pickerConversation(t,{catalogPending:'codex'})
+  t.after(()=>writeFile(join(page.dir,'liberar-catalogo-codex'),'').catch(()=>{}))
+  await openRealPicker(page)
+  await waitFor(page,()=>document.querySelector('[data-model=opus]'))
+  await waitCatalogActions(page,'codex','catalog-start',1)
+  await page.eval(()=>document.querySelector('.picker-search input').focus())
+  await page.type('opus')
+  await waitFor(page,()=>document.querySelectorAll('.picker-model-row').length===1)
+  assert.deepEqual(await pickerNames(page),['Opus 4.6'])
+  assert.equal((await catalogActions(page,'codex','catalog-end')).length,0)
+  await writeFile(join(page.dir,'liberar-catalogo-codex'),'')
+})
+
+test('CAT-11 mantém a lista pesquisável quando uma atualização falha',async t=>{
+  const page=await pickerConversation(t,{catalogClock:catalogClockStart})
+  await openRealPicker(page)
+  await waitFor(page,()=>document.querySelector('[data-model=opus]'))
+  await closeModelCatalog(page)
+  const oldQueries=(await catalogActions(page,'claude','catalog-end')).length
+  await writeFile(join(page.dir,'falhar-catalogo-claude'),'')
+  await setCatalogClock(page,30*60_000)
+  await openRealPicker(page)
+  await waitCatalogActions(page,'claude','catalog-end',oldQueries+1)
+  await choosePickerFilter(page,'claude')
+  await page.eval(()=>document.querySelector('.picker-search input').focus())
+  await page.type('opus')
+  await waitFor(page,()=>document.querySelectorAll('.picker-model-row').length===1)
+  assert.deepEqual(await pickerNames(page),['Opus 4.6'])
+})
+
+test('CAT-12 sinaliza a lista às vinte e quatro horas sem esconder os modelos',async t=>{
+  const page=await pickerConversation(t,{catalogClock:catalogClockStart})
+  await openRealPicker(page)
+  await waitFor(page,()=>document.querySelector('[data-model=opus]'))
+  await closeModelCatalog(page)
+  await writeFile(join(page.dir,'falhar-catalogo-claude'),'')
+  await setCatalogClock(page,24*60*60_000)
+  await openRealPicker(page)
+  await choosePickerFilter(page,'claude')
+  await waitFor(page,()=>document.querySelector('[data-catalog-stale=claude]'))
+  assert.ok((await pickerNames(page)).includes('Opus 4.6'))
+})
+
+test('CAT-13 substitui lista desatualizada e retira modelo removido',async t=>{
+  const page=await pickerConversation(t,{catalogClock:catalogClockStart})
+  await openRealPicker(page)
+  await waitFor(page,()=>document.querySelector('[data-model=opus]'))
+  await closeModelCatalog(page)
+  await writeFile(join(page.dir,'catalog-removed-opus'),'')
+  await setCatalogClock(page,30*60_000)
+  await openRealPicker(page)
+  await choosePickerFilter(page,'claude')
+  await waitFor(page,()=>!document.querySelector('[data-model=opus]')&&document.querySelector('[data-model=sonnet]'))
+  assert.deepEqual(await pickerNames(page),['Sonnet 4.6','Shared Claude'])
+})
+
+test('CAT-14 oferece nova tentativa após falha sem lista anterior',async t=>{
+  const page=await pickerConversation(t)
+  await writeFile(join(page.dir,'falhar-catalogo-codex'),'')
+  await openRealPicker(page)
+  await choosePickerFilter(page,'codex')
+  await waitFor(page,()=>document.querySelector('[data-retry=codex]'))
+  assert.equal(await page.eval(()=>document.querySelector('[data-retry=codex]').textContent),'Tentar novamente')
+  assert.deepEqual(await pickerNames(page),[])
+})
+
+test('CAT-15 tenta novamente somente o catálogo do agente acionado',async t=>{
+  const page=await pickerConversation(t)
+  await writeFile(join(page.dir,'falhar-catalogo-codex'),'')
+  await openRealPicker(page)
+  await choosePickerFilter(page,'codex')
+  await waitFor(page,()=>document.querySelector('[data-retry=codex]'))
+  await waitCatalogActions(page,'claude','catalog-end',1)
+  const claude=(await catalogActions(page,'claude','catalog-start')).length
+  await removeFile(join(page.dir,'falhar-catalogo-codex'))
+  await pick(page,'[data-retry=codex]')
+  await waitFor(page,()=>document.querySelector('[data-model=gpt]'))
+  assert.equal((await catalogActions(page,'claude','catalog-start')).length,claude)
+  assert.equal((await catalogActions(page,'codex','catalog-start')).length,2)
+})
+
 test('PKT23 seleção aplicada e primeiro envio usam o modelo e esforço escolhidos',async t=>{
   const page=await pickerConversation(t)
   await openRealPicker(page)

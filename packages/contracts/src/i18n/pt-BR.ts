@@ -609,6 +609,7 @@ export const ptBR = {
     pickerLegacy: "Modelos anteriores",
     pickerNoResults: "Nenhum modelo encontrado.",
     pickerLoadingModels: "Carregando modelos…",
+    pickerCatalogOutdated: "Catálogo desatualizado",
     pickerFavoriteModel: "Favoritar {0}",
     pickerUnfavoriteModel: "Remover {0} dos favoritos",
     pickerCurrent: "Seleção atual",

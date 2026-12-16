@@ -20,6 +20,8 @@ import { platform } from '../../service/src/environment/native.ts'
 // The renderer, IPC, gateway, SQLite, event polling and PTY are production code.
 // The controlled provider opens slowly. The short scripted conversations receive an answer.
 const dir=process.argv.at(-1), mode=process.env.MIRAI_DESKTOP_TEST_AGENTS
+const catalogClock=join(dir,'catalog-clock')
+if(existsSync(catalogClock))Date.now=()=>Number(readFileSync(catalogClock,'utf8'))
 process.env.MIRAI_FIXTURE_PICKER_CATALOG='1'
 const picker=mode==='picker'
 const scripted=picker||mode==='scripted'||mode==='usage-scripted'||mode==='reveal-files'
@@ -147,7 +149,7 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
       {value:'opus',displayName:'Opus 4.6',description:'Tarefas complexas e análise profunda',efforts:['low','medium','high','max'],defaultEffort:'high'},
       {value:'sonnet',displayName:'Sonnet 4.6',description:'Equilíbrio entre velocidade e qualidade',efforts:['medium','high'],defaultEffort:'medium'},
       {value:'shared',displayName:'Shared Claude',description:''},
-    ]
+    ].filter(model=>model.value!=='opus'||!existsSync(join(dir,'catalog-removed-opus')))
     if(picker&&agent==='codex')return [
       {value:'gpt',displayName:'GPT-5.4',description:'Programação e mudanças em vários arquivos',efforts:['medium','high','xhigh'],defaultEffort:'xhigh'},
       {value:'mini',displayName:'GPT-5.4 mini',description:'Modelo menor',efforts:['low','medium'],defaultEffort:'medium'},

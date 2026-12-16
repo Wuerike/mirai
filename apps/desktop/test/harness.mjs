@@ -49,7 +49,7 @@ async function quitChild(child){
   }finally{controller.abort()}
 }
 
-export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,secondaryAgents,navigatorPlatform,linuxReveal,visible=false,catalogPending}={}) {
+export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,secondaryAgents,navigatorPlatform,linuxReveal,visible=false,catalogPending,catalogClock}={}) {
   const dir = await mkdtemp(join(tmpdir(), 'mirai-desktop-test-'))
   const children = []
   t.after(async () => {
@@ -62,6 +62,7 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
   })
   const stdio = ['ignore', 'inherit', 'inherit', 'ipc']
   if(catalogPending)await writeFile(join(dir,`segurar-catalogo-${catalogPending}`),'')
+  if(catalogClock!==undefined)await writeFile(join(dir,'catalog-clock'),String(catalogClock))
   const graphicalHost={}
   if(linuxReveal==='probe' || linuxReveal==='missing'){
     const bin=join(dir,'desktop-bin')

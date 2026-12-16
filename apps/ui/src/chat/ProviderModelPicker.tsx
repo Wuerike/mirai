@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
-import {ApplicationError,command,isEffortLevel,isProviderName,isRecord,providerNames,
+import {ApplicationError,command,isEffortLevel,isProviderName,isRecord,modelCatalogOutdatedMs,providerNames,
   type AgentInventoryState,type ChatConfiguration,type Data,type EffortLevel,type HandoffMode,type ProviderName} from '@mirai/contracts'
 import {Icon} from '../Icon'
 import type {Session} from '../navigation'
@@ -13,7 +13,8 @@ import {PickerHandoffReview,type PickerReview} from './PickerHandoffReview'
 import {modelKey,pickerAgentName,type PickerModel} from './pickerRules'
 import {requestModelCatalog,useModelCatalog,type CatalogRevisions} from './useModelCatalog'
 
-type Catalog={models?:PickerModel[];error?:string;current?:string;currentEffort?:EffortLevel;revision?:string}
+type Catalog=CatalogLoad&{models?:PickerModel[];current?:string;currentEffort?:EffortLevel;confirmedAt?:number}
+type CatalogLoad={error?:string;revision?:string}
 type Options={session:Session;connected:boolean;inventory?:AgentInventoryState;catalogRevisions?:CatalogRevisions}
 
 function catalogModels(data:Data,provider:ProviderName):PickerModel[]{
@@ -42,25 +43,26 @@ function switchBlocker(session:Session,attempt?:HandoffAttempt){
 
 export function useProviderModelPicker({session,connected,inventory,catalogRevisions}:Options){
   const provider=session.provider??'claude'
-  const [localCatalogs,setCatalogs]=useState<Partial<Record<ProviderName,Catalog>>>({})
+  const [loads,setLoads]=useState<Partial<Record<ProviderName,CatalogLoad>>>({})
   const snapshots=useModelCatalog(session.target)
   const catalogs=useMemo(()=>{
     const result:Partial<Record<ProviderName,Catalog>>={}
     for(const id of Object.keys(providerNames) as ProviderName[]){
-      const stored=snapshots[id],local=localCatalogs[id],revision=catalogRevisions?.[id]
+      const stored=snapshots[id],local=loads[id],revision=catalogRevisions?.[id]
       const localCurrent=local?.revision===revision?local:undefined
       if(stored&&stored.catalogRevision===revision&&Array.isArray(stored.models))result[id]={
         ...localCurrent,models:catalogModels(stored,id),revision,
         current:typeof stored.current==='string'&&stored.current!=='default'?stored.current:undefined,
         currentEffort:isEffortLevel(stored.currentEffort)?stored.currentEffort:undefined,
+        confirmedAt:typeof stored.catalogConfirmedAt==='number'?stored.catalogConfirmedAt:undefined,
       }
       else if(localCurrent)result[id]=localCurrent
     }
     return result
-  },[localCatalogs,snapshots,catalogRevisions])
-  const catalogRequests=useRef(new Set<ProviderName>())
-  const [names,setNames]=useState<Partial<Record<ProviderName,PickerModel[]>>>({})
+  },[loads,snapshots,catalogRevisions])
+  const catalogRequests=useRef(new Set<string>())
   const [open,setOpen]=useState(false)
+  const [,updateCatalogAge]=useState(0)
   const [draft,setDraft]=useState<PickerSelection>()
   const [mode,setMode]=useState<HandoffMode>()
   const [review,setReview]=useState<PickerReview>()
@@ -91,11 +93,11 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
     const label=client.id==='claude'?'Claude':client.id==='copilot'?'Copilot':providerNames[client.id]
     const identity={id:client.id,label,inventoryStatus:client.status,fullLabel:agentOptionLabel(client)}
     if(client.status!=='ready')return {...identity,state:'unavailable',message:agentOptionLabel(client).slice(providerNames[client.id].length).replace(/^ · /,'')||t('loading')}
-    return {...identity,state:result?.error?'error':result?.models?'ready':'loading',
-      message:result?.error,models:result?.models}
+    return {...identity,state:result?.models?'ready':result?.error?'error':'loading',
+      message:result?.error,models:result?.models,outdated:result?.confirmedAt!==undefined&&Date.now()-result.confirmedAt>=modelCatalogOutdatedMs}
   })
   const makeSelection=(value:ChatConfiguration):PickerSelection=>({
-    model:catalogs[value.provider]?.models?.find(model=>model.value===value.model)??names[value.provider]?.find(model=>model.value===value.model)??{
+    model:catalogs[value.provider]?.models?.find(model=>model.value===value.model)??{
       provider:value.provider,value:value.model,displayName:(value.provider===provider&&value.model===session.model?session.modelLabel:undefined)??
         (value.model==='default'?t('defaultModel'):value.model),description:'',
     },
@@ -121,33 +123,38 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
   useEffect(()=>()=>{preparation.current++;effortRequest.current++;if(reviewId.current)cancel(reviewId.current)},[cancel])
 
   const loadCatalog=useCallback(async(id:ProviderName,retry=false)=>{
-    if(catalogRequests.current.has(id))return
-    catalogRequests.current.add(id)
     const revision=catalogRevisions?.[id]
-    setCatalogs(previous=>({...previous,[id]:{...previous[id],revision,error:undefined}}))
+    const key=JSON.stringify([id,revision])
+    if(catalogRequests.current.has(key))return
+    catalogRequests.current.add(key)
+    setLoads(previous=>({...previous,[id]:{revision}}))
     try{
-      const data=await requestModelCatalog(target,id,revision,retry?'retry':'refresh')
-      if(!Array.isArray(data.models))return
-      const models=catalogModels(data,id)
-      const current=typeof data.current==='string'&&data.current&&data.current!=='default'?data.current:undefined
-      const currentEffort=current&&isEffortLevel(data.currentEffort)?data.currentEffort:undefined
-      setCatalogs(previous=>({...previous,[id]:{models,current,currentEffort,revision}}))
-      setNames(previous=>({...previous,[id]:models}))
+      if(!retry)await requestModelCatalog(target,id,revision,'snapshot')
+      await requestModelCatalog(target,id,revision,retry?'retry':'refresh')
     }catch(error){
-      setCatalogs(previous=>({...previous,[id]:{...previous[id],revision,error:errorText(error)}}))
-    }finally{catalogRequests.current.delete(id)}
+      setLoads(previous=>previous[id]?.revision!==revision?previous:{...previous,[id]:{revision,error:errorText(error)}})
+    }finally{catalogRequests.current.delete(key)}
   },[target,catalogRevisions])
 
-  const codexReady=detected.some(client=>client.id==='codex'&&client.status==='ready')
   useEffect(()=>{
-    if(canOpen&&codexDefault&&codexReady)void loadCatalog('codex')
-  },[canOpen,codexDefault,codexReady,loadCatalog])
+    if(!open||!connected)return
+    for(const client of detected)if(client.status==='ready')void loadCatalog(client.id)
+  },[open,connected,detected,loadCatalog])
 
   useEffect(()=>{
-    if(open&&connected)for(const client of detected){
-      if(client.status==='ready'&&!catalogs[client.id])void loadCatalog(client.id)
+    if(!open)return
+    const deadlines=Object.values(catalogs).flatMap(row=>row.confirmedAt===undefined?[]:[row.confirmedAt+modelCatalogOutdatedMs-Date.now()]).filter(delay=>delay>0)
+    if(!deadlines.length)return
+    let timer:ReturnType<typeof setTimeout>|undefined
+    let previous=0
+    const schedule=()=>{
+      const next=deadlines.filter(delay=>delay>previous).sort((a,b)=>a-b)[0]
+      if(next===undefined)return
+      timer=setTimeout(()=>{previous=next;updateCatalogAge(value=>value+1);schedule()},next-previous)
     }
-  },[open,connected,detected,catalogs,loadCatalog])
+    schedule()
+    return ()=>clearTimeout(timer)
+  },[open,catalogs])
 
   function focusSearch(){
     requestAnimationFrame(()=>element.current?.querySelector<HTMLInputElement>('.picker-search input')?.focus())
@@ -236,7 +243,6 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
     const recovery=nextOpen.current
     nextOpen.current=undefined
     setInitialFilter(recovery?.attempt.configuration?.provider)
-    for(const client of detected)if(client.status==='ready')void loadCatalog(client.id)
     if(recovery?.attempt.configuration&&recovery.action!=='catalog'){
       const value=makeSelection(recovery.attempt.configuration)
       setDraft(value)

@@ -5,7 +5,7 @@ import {t} from '../settings/text'
 import {initialPickerFilter,toggleModelFavorite,useModelFavorites} from '../settings/modelFavorites'
 import {filterPickerModels,modelKey,orderedEfforts,pickerAgentName,type PickerFilter,type PickerModel} from './pickerRules'
 
-export type CatalogAgent={id:string;label:string;state:'ready'|'loading'|'error'|'unavailable';message?:string;models?:PickerModel[];inventoryStatus?:AgentClient['status'];fullLabel?:string}
+export type CatalogAgent={id:string;label:string;state:'ready'|'loading'|'error'|'unavailable';message?:string;models?:PickerModel[];inventoryStatus?:AgentClient['status'];fullLabel?:string;outdated?:boolean}
 export type PickerSelection={model:PickerModel;effort?:EffortLevel}
 type Props={
   agents:CatalogAgent[];confirmed:PickerSelection;selection:PickerSelection;onSelect:(value:PickerModel)=>void
@@ -41,7 +41,8 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
     ? view : initialPickerFilter(models,favorites)
   const {visible,legacy}=filterPickerModels(models,filter,query,favorites)
   const loading=agents.some(agent=>(filter==='all'||filter==='favorites'||filter===agent.id)&&agent.state==='loading')
-  const unavailable=agents.filter(agent=>filter===agent.id || filter==='all' && agent.state==='error')
+  const unavailable=agents.filter(agent=>filter===agent.id || filter==='all' && (agent.state==='error'||agent.state==='ready'&&!!agent.message))
+  const outdated=agents.filter(agent=>agent.outdated&&(filter==='all'||filter==='favorites'||filter===agent.id))
   const efforts=orderedEfforts(selection.model.efforts)
   const pending=modelKey(selection.model)!==modelKey(confirmed.model)||selection.effort!==confirmed.effort
 
@@ -147,9 +148,10 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
           <Icon name={legacyOpen?'chevron':'chevronRight'}/>{t('pickerLegacy')}
         </button>{legacyOpen&&rows(legacy)}</>}
         {loading&&<p className="picker-note" role="status">{t('pickerLoadingModels')}</p>}
-        {unavailable.filter(agent=>agent.state==='unavailable'||agent.state==='error').map(agent=><div className="picker-note" key={agent.id}>
-          <p role={agent.state==='error'?'alert':'status'}>{agent.label} · {agent.message}</p>
-          {agent.state==='error'&&<button type="button" data-retry={agent.id} onClick={()=>onRetry(agent.id)}>{t('pickerRetryCatalog')}</button>}
+        {outdated.map(agent=><p key={agent.id} className="picker-note" role="status" data-catalog-stale={agent.id}>{agent.label} · {t('pickerCatalogOutdated')}</p>)}
+        {unavailable.filter(agent=>agent.state==='unavailable'||!!agent.message).map(agent=><div className="picker-note" key={agent.id}>
+          <p role={agent.state==='unavailable'?'status':'alert'}>{agent.label} · {agent.message}</p>
+          {agent.state!=='unavailable'&&<button type="button" data-retry={agent.id} onClick={()=>onRetry(agent.id)}>{t('pickerRetryCatalog')}</button>}
         </div>)}
         {!visible.length&&!legacy.length&&!loading&&!unavailable.some(agent=>agent.state==='error'||agent.state==='unavailable')&&
           <p className="picker-note" role="status">{t('pickerNoResults')}</p>}

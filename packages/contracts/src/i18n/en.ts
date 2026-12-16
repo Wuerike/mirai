@@ -607,6 +607,7 @@ export const en = {
     pickerLegacy: "Previous models",
     pickerNoResults: "No models found.",
     pickerLoadingModels: "Loading models…",
+    pickerCatalogOutdated: "Catalog out of date",
     pickerFavoriteModel: "Favorite {0}",
     pickerUnfavoriteModel: "Remove {0} from favorites",
     pickerCurrent: "Current selection",
