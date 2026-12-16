@@ -62,7 +62,14 @@ export function beginSessionView(store: Store, request: Command, origin: Session
 export function recordSessionViewTerminal(store: Store, sessionId: string, generation: string,
   terminal: { terminalId: string; processId: number }) {
   const result = store.sql.prepare(`UPDATE session_view_transitions SET phase='terminal',terminal_id=?,process_id=?
-    WHERE session_id=? AND generation=? AND phase='opening'`).run(terminal.terminalId,terminal.processId,sessionId,generation)
+    WHERE session_id=? AND generation=? AND phase='opening' AND (terminal_id IS NULL OR terminal_id=?)`)
+    .run(terminal.terminalId,terminal.processId,sessionId,generation,terminal.terminalId)
+  if (!result.changes) throw appError('operationInProgress')
+}
+
+export function reserveSessionViewTerminal(store: Store, sessionId: string, generation: string, terminalId: string) {
+  const result=store.sql.prepare(`UPDATE session_view_transitions SET terminal_id=?
+    WHERE session_id=? AND generation=? AND phase='opening' AND terminal_id IS NULL`).run(terminalId,sessionId,generation)
   if (!result.changes) throw appError('operationInProgress')
 }
 

@@ -1,6 +1,8 @@
 import { appError, type AccessMode, type ChatModel, type Data, type EffortLevel, type Message, type SessionMessageSender } from '@mirai/contracts'
 import type { Answer, Ask } from '../sessions/requests'
 import type { TimelineEvent } from './translate'
+import type { AgentProgram } from './program'
+import type { SessionViewOrigin } from '../sessions/sessionViewState'
 
 export type ProviderRejection = 'quota' | 'context' | 'other'
 export class ProviderRejected extends Error {
@@ -50,6 +52,13 @@ export function accessUnchanged(before: ProviderAccess, after: ProviderAccess) {
 
 export type ProviderId = 'claude' | 'codex' | 'opencode' | 'copilot'
 
+export interface SessionTerminalPlan {
+  /** Provider-verified native conversation, profile, directory and checkpoint. */
+  origin: SessionViewOrigin
+  program: AgentProgram
+  args: string[]
+}
+
 /** A transfer can proceed only after the source transport has released its process. */
 export async function awaitAgentExit(closing: void | Promise<void>, timeoutMs=8000) {
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -69,6 +78,7 @@ export interface ChatProvider {
   send(thread:string,content:Content,options?:{priority?:'now';composed?:boolean}):Promise<string>
   sendReviewed?(thread:string,text:string):Promise<string>
   history(thread:string):Promise<Data[]>
+  prepareTerminal?(context:{threadId:string;title:string}):Promise<SessionTerminalPlan>
   findHandoffReceipt?(thread:string,marker:string,turnId?:string):Promise<string|undefined>
   interrupt():Promise<void>
   /** Process-backed providers resolve only after their child has exited. */

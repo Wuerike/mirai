@@ -34,7 +34,7 @@ import { dispatch, chatsFor } from '../src/commands'
 import { closeTerminals, liveTerminalCount, managedTerminalStatus, openTerminals, spawnSessionTerminal } from '../src/environment/terminal'
 import { candidates, impediment } from '../src/lifecycle/eligibility'
 import { adoptLegacyFolder } from '../src/lifecycle/removeActivityDisk'
-import type { Content, ProviderEvent, ProviderRegistry } from '../src/providers/provider'
+import type { Content, ProviderEvent, ProviderRegistry, SessionTerminalPlan } from '../src/providers/provider'
 import { providerMessageText } from '../src/providers/provider'
 import { providerRegistry } from '../src/providers/registry'
 import { resolveAgentProgram } from '../src/providers/program'
@@ -449,6 +449,138 @@ test('MIRAI-SESSION-VIEW T6 reverte eventos e recibos quando a gravação falha 
   assert.equal(store.sql.prepare('SELECT COUNT(*) AS total FROM native_history_receipts').get()?.total,0)
   store.sql.exec('DROP TRIGGER reject_second_receipt')
   assert.equal(importNativeHistory(store,request,generation,history),3)
+})
+
+async function sessionViewFixture(t:TestContext) {
+  const providers=fixtureProviders(), base=providers.claude!
+  const trace:string[]=[]
+  const control:{plan?:Partial<SessionTerminalPlan>;problem?:Error;closing?:Promise<void>;exitEarly?:boolean}={}
+  let prepared:SessionTerminalPlan|undefined
+  providers.claude=(cwd,emit,permissions)=>{
+    const provider=base(cwd,emit,permissions)
+    return Object.assign(provider,{
+      prepareTerminal:async ({threadId}: {threadId:string})=>{
+        trace.push('prepare')
+        if(control.problem)throw control.problem
+        const script=join(cwd,'owned terminal.cjs')
+        writeFileSync(script,control.exitEarly?'process.exit(7)':
+          'console.log("CLI PRONTA");process.stdin.resume();process.stdin.on("data",()=>process.exit(0))')
+        prepared={
+          origin:{...viewOrigin,cwd,threadId},
+          program:{binary:process.execPath,command:process.execPath,prefix:[script],cwd,processCwd:cwd,env:process.env,fromWindows:false},
+          args:['--resume',threadId],...control.plan,
+        }
+        return prepared
+      },
+      close:()=>{trace.push('close');return control.closing},
+      interrupt:async()=>{trace.push('interrupt')},
+    })
+  }
+  const f=await fixture(t,{providers,accessMode:'ask-for-approval'})
+  const req=(target=f.first,id?:string)=>command('session.viewTerminal',target,{confirmedPolicy:true},id)
+  const enter=(request=req())=>f.chats.openSessionTerminal(request)
+  const finish=async(id:string)=>{
+    await f.call('terminal.write',f.first,{id,input:'exit\r'})
+    await t.waitFor(()=>assert.equal(managedTerminalStatus(f.store,f.first,id)?.exitCode,0),{timeout:12000})
+  }
+  return {...f,enter,finish,req,trace,control,prepared:()=>prepared}
+}
+
+test('MIRAI-SESSION-VIEW VIEW-07 mantém visão para cinco tipos de pendência',async t=>{
+  const {store,first,enter,trace,open}=await sessionViewFixture(t)
+  const turn=command('test.event',{...first,turnId:randomUUID()})
+  const event=command('test.event',first)
+  const cases=[
+    ['activeTurnBlocker',()=>store.append(turn,'turn.started',{}),()=>store.append(turn,'turn.completed',{})],
+    ['agentTaskRunning',()=>store.append(event,'chat.task',{taskId:'task',state:'running'}),
+      ()=>store.append(event,'chat.task',{taskId:'task',state:'completed'})],
+    ['pendingApproval',()=>store.append(event,'chat.request',{requestId:'approval',kind:'approval',state:'pending'}),
+      ()=>store.append(event,'chat.request',{requestId:'approval',kind:'approval',state:'answered'})],
+    ['pendingQuestion',()=>store.append(event,'chat.request',{requestId:'question',kind:'question',state:'pending'}),
+      ()=>store.append(event,'chat.request',{requestId:'question',kind:'question',state:'answered'})],
+    ['queuedMessage',()=>enqueue(store,command('chat.queue.enqueue',first,{text:'Fila'}),'Fila',false),
+      ()=>store.sql.prepare('DELETE FROM chat_queue WHERE session=?').run(first.sessionId!)],
+  ] as const
+  for (const [reason,arrange,cleanup] of cases) {
+    arrange()
+    await assert.rejects(enter(),error=>{
+      assert.ok(error instanceof ApplicationError)
+      assert.equal(error.issue.code,'cannotOpenAgentTerminal')
+      assert.deepEqual(error.issue.reasons?.items,[{code:reason,args:[]}])
+      return true
+    })
+    assert.equal(readSessionView(store,first.sessionId!),undefined)
+    cleanup()
+  }
+  assert.deepEqual(trace,[])
+  assert.equal(open.mock.callCount(),0)
+  assert.equal(liveTerminalCount(store),0)
+})
+
+test('MIRAI-SESSION-VIEW VIEW-16 inicia um destino para a troca concorrente',{timeout:30000},async t=>{
+  const {store,chats,first,enter,req,trace,finish,sent,prepared}=await sessionViewFixture(t)
+  const request=req()
+  const [initial,second,replayed]=await Promise.all([enter(request),enter(),enter(request)])
+  assert.equal(initial.view,'terminal')
+  const id=initial.terminalId!
+  assert.ok(id)
+  assert.equal(second.terminalId,id)
+  assert.equal(replayed.terminalId,id)
+  assert.deepEqual(trace,['prepare','close'])
+  assert.equal(liveTerminalCount(store),1)
+  const origin=readSessionView(store,first.sessionId!)
+  const session=chats.session(first)
+  assert.equal(origin?.threadId,session.thread_id)
+  assert.deepEqual(prepared()?.args,['--resume',session.thread_id])
+  assert.equal(origin?.cwd,session.cwd)
+  assert.equal(origin?.profile,viewOrigin.profile)
+  assert.equal(session.accessMode,'ask-for-approval')
+  assert.equal(sent.length,0)
+  await finish(id)
+})
+
+test('MIRAI-SESSION-VIEW VIEW-15 recupera falha sem mudar o vínculo',{timeout:30000},async t=>{
+  const {store,chats,first,enter,control,finish}=await sessionViewFixture(t)
+  await chats.connect(chats.session(first))
+  const original=chats.session(first).thread_id
+  control.exitEarly=true
+  await assert.rejects(enter(),{issue:{code:'agentTerminalStartFailed',args:[]}})
+  assert.equal(readSessionView(store,first.sessionId!),undefined)
+  assert.equal(chats.session(first).thread_id,original)
+  assert.equal(liveTerminalCount(store),0)
+  control.exitEarly=false
+  const opened=await enter()
+  assert.equal(readSessionView(store,first.sessionId!)?.threadId,original)
+  await finish(opened.terminalId!)
+})
+
+test('MIRAI-SESSION-VIEW ERR-01 explica indisponibilidade de agente e perfil',async t=>{
+  const {store,chats,first,enter,control,trace}=await sessionViewFixture(t)
+  await assert.rejects(enter(command('session.viewTerminal',first)),{issue:{code:'agentTerminalPolicyConfirmation',args:[]}})
+  assert.deepEqual(trace,[])
+  control.problem=appError('providerUnavailable','claude')
+  await assert.rejects(enter(),{issue:{code:'providerUnavailable',args:['claude']}})
+  control.problem=undefined
+  const session=chats.session(first)
+  for (const bad of [{profile:''},{threadId:'different'},{cwd:'different'}]) {
+    control.plan={origin:{...viewOrigin,cwd:session.cwd,threadId:session.thread_id!,...bad}}
+    await assert.rejects(enter(),{issue:{code:'agentTerminalOriginUnavailable',args:[]}})
+    assert.equal(chats.session(first).thread_id,session.thread_id)
+    assert.equal(readSessionView(store,first.sessionId!),undefined)
+  }
+  assert.equal(liveTerminalCount(store),0)
+  assert.ok(!trace.includes('close'))
+})
+
+test('MIRAI-SESSION-VIEW T7 conserva bloqueio se a saída da origem é incerta', async t=>{
+  const {store,first,enter,control,call,trace}=await sessionViewFixture(t)
+  control.closing=Promise.reject(appError('agentExitUnconfirmed'))
+  void control.closing.catch(()=>{})
+  await assert.rejects(enter(),{issue:{code:'agentExitUnconfirmed',args:[]}})
+  assert.equal(readSessionView(store,first.sessionId!)?.phase,'opening')
+  assert.equal(liveTerminalCount(store),0)
+  assert.deepEqual(trace,['prepare','close'])
+  await assert.rejects(call('chat.send',first,{text:'Ainda sem posse'}),{issue:{code:'operationInProgress',args:[]}})
 })
 
 const unavailableSelection=(error:unknown)=>{

@@ -2,6 +2,7 @@ import { appError } from "@mirai/contracts"
 import { basename, sep } from 'node:path'
 import { readdirSync, readFileSync, readlinkSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
+import { stripVTControlCharacters } from 'node:util'
 import { spawn, type IPty } from '@lydell/node-pty'
 import type { Command,Data,Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
@@ -9,12 +10,13 @@ import type { AgentProgram } from '../providers/program'
 import { nativeTools } from './native'
 import { readyCheckout } from '../files/files'
 import { archived } from '../lifecycle/archive'
+import { readSessionView, reserveSessionViewTerminal } from '../sessions/sessionViewState'
 
 /** A Claude Code process seen under the terminal's shell; `endedAt` once it is gone. */
 export interface TerminalClaude { pid:number; startedAt:number; endedAt?:number; sessionId?:string; cwd?:string }
 interface Session {
   id:string; pty:IPty; target:Target; path:string; name:string
-  readers: Map<string, { owner: object; wake: () => void }>; end:number; history:string; exitCode?:number; closing?:boolean; review?:string; claude?:TerminalClaude; managed?:true
+  readers: Map<string, { owner: object; wake: () => void }>; end:number; history:string; exitCode?:number; closing?:boolean; review?:string; claude?:TerminalClaude; managed?:true; generation?:string
 }
 const sessions = new WeakMap<Store,Map<string,Session>>()
 const maxHistory = 512 * 1024
@@ -140,21 +142,36 @@ function canAccess(s: Session, target: Target) {
   )) && (!target.worktreeId || target.worktreeId===s.target.worktreeId)
 }
 
-export function spawnSessionTerminal(store: Store, target: Target, name: string, program: AgentProgram, args: string[]) {
+export function spawnSessionTerminal(store: Store, target: Target, name: string, program: AgentProgram, args: string[], generation?:string) {
   store.checkTarget({target})
   const row=store.sql.prepare('SELECT workspace,conversation,cwd,ended_at FROM chat_sessions WHERE id=?').get(target.sessionId ?? '')
   if (!row || row.workspace!==target.workspaceId || row.conversation!==target.conversationId ||
       row.ended_at!==null || row.cwd!==program.processCwd || target.worktreeId || target.projectId)
     throw appError('terminalUnavailableForThisTarget')
   if (target.workspaceId && archived(store,target.workspaceId)) throw appError('activityArchived')
-  const session=startTerminal(registryFor(store),target,String(row.cwd),name,randomUUID(),program,[...program.prefix,...args],true)
+  const id=randomUUID()
+  if (generation) reserveSessionViewTerminal(store,target.sessionId!,generation,id)
+  const session=startTerminal(registryFor(store),target,String(row.cwd),name,id,program,[...program.prefix,...args],true)
+  session.generation=generation
   // ConPTY assigns the process ID asynchronously after connecting its pipes.
   return { ...info(session), get pid(){ return session.pty.pid } }
 }
 
+export function releaseSessionTerminal(store: Store, target: Target, id: string) {
+  const pool=sessions.get(store), session=pool?.get(id)
+  if (session?.managed && session.exitCode!==undefined && canAccess(session,target)) pool?.delete(id)
+}
+
+export function abortSessionTerminalStartup(store: Store, target: Target, id: string, generation: string) {
+  const session=sessions.get(store)?.get(id), view=readSessionView(store,target.sessionId!)
+  if (session?.generation===generation && view?.generation===generation && view.phase==='opening' &&
+      view.terminalId===id && canAccess(session,target) && session.exitCode===undefined) session.pty.kill()
+}
+
 export function managedTerminalStatus(store: Store, target: Target, id: string) {
   const session=sessions.get(store)?.get(id)
-  if (session?.managed && canAccess(session,target)) return {pid:session.pty.pid,exitCode:session.exitCode}
+  if (session?.managed && canAccess(session,target)) return {pid:session.pty.pid,exitCode:session.exitCode,
+    hasOutput:!!stripVTControlCharacters(session.history).trim()}
 }
 export function openTerminals(store:Store,target:Target) {
   return Array.from(sessions.get(store)?.values() ?? []).filter(s=>sameScope(s,target) && s.exitCode===undefined && !s.closing).map(info)
@@ -248,11 +265,16 @@ export function terminal(store:Store, req:Command, owner:object = store) {
     })
   }
   if(action==='terminal.close'){
-    if(session.managed && session.exitCode===undefined)throw appError('theTerminalIsStillRunning')
+    if(session.managed && (session.exitCode===undefined || session.generation))throw appError('theTerminalIsStillRunning')
     if(!session.closing && session.exitCode===undefined){session.pty.kill();session.closing=true}
     else if(session.exitCode!==undefined)pool.delete(session.id)
   }else{
     if(session.closing || session.exitCode!==undefined)throw appError('terminalClosed')
+    if (session.generation && ['terminal.write','terminal.submitReview'].includes(action)) {
+      const view=readSessionView(store,target.sessionId!)
+      if (view?.phase!=='terminal' || view.terminalId!==session.id || view.generation!==session.generation)
+        throw appError('operationInProgress')
+    }
     if(action==='terminal.rename') {
       const name=typeof payload.name==='string' ? payload.name.trim() : ''
       if(!name || /[\r\n]/.test(name)) throw appError('invalidTerminalName')

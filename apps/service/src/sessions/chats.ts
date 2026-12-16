@@ -15,6 +15,7 @@ import { clearGrants, initGrants } from './permissions'
 import { initAttachments, loadImages, readImages, saveImages, withoutImages } from './attachments'
 import { changeSession } from './lifecycle'
 import { requireChatControl, sessionViewBlocker } from './sessionViewState'
+import { openSessionTerminal } from './sessionView'
 import { checkDirectoryScope, listSessions } from './directory'
 import { mentionedSessionStatus, mentionedTerminal } from './mentionedResources'
 import { confirmInHistory, sendSessionMessage } from './message'
@@ -224,6 +225,10 @@ export class Chats {
 
   hasNativeReader(sessionId:string) {
     return this.nativeReads.has(sessionId)
+  }
+
+  openSessionTerminal(request:Command) {
+    return this.serial(request.target,()=>openSessionTerminal(this,request))
   }
 
   createSession(request:Command) {
