@@ -1570,6 +1570,103 @@ test('PKT11 promoção usa a instância preparada após salvar a configuração'
   assert.equal(chats.session(first).thread_id,destination.thread_id)
 })
 
+async function configuredTransfer(t:TestContext,rejection?:'context'|'other'|'disconnect',resume=false){
+  const opened:{id:string;options:import('../src/providers/provider').OpenOptions}[]=[]
+  const inputs:{thread:string;text:string}[]=[]
+  const providers=fixtureProviders()
+  providers.codex=(_cwd,receive)=>({
+    running:false,async open(id,_tools,_instructions,options={}){
+      const thread=id??'novo-codex'
+      opened.push({id:thread,options})
+      return thread
+    },
+    async send(thread,content){
+      inputs.push({thread,text:content.text})
+      const turnId='transfer-turn'
+      receive({kind:'started',threadId:thread,turnId,at:0})
+      if(rejection==='disconnect')receive({kind:'disconnected',threadId:thread,text:'transport'})
+      else receive({kind:'completed',threadId:thread,turnId,status:rejection?'failed':'completed',
+        durationMs:1,at:1,text:rejection?'Rejeição retornada':undefined,rejection})
+      return turnId
+    },
+    history:async()=>[],interrupt:async()=>{},close:()=>{},setAccess:()=>{},toolResult:()=>{},
+    models:async()=>[{value:'depth',displayName:'Depth',description:'',efforts:['low','high']}],
+    commands:async()=>[],setModel:async()=>{},rewindFiles:async()=>({canRewind:false}),
+  })
+  const f=await fixture(t,{providers})
+  const summary=t.mock.method(f.chats,'summarize',async()=> 'Síntese da origem')
+  f.store.append(command('chat.send',f.first),'chat.message',{role:'user',text:'Contexto gravado'})
+  if(resume)f.store.sql.prepare('INSERT INTO native_conversations VALUES(?,?,?,?,?)').run(f.first.sessionId!,f.first.conversationId!,'codex','retomar-codex',0)
+  const prepared=await f.call('handoff.prepare',f.first,{provider:'codex',model:'depth',effort:'high'})
+  const confirm=(mode:'summary'|'history'='history')=>f.call('handoff.confirm',f.first,{id:prepared.id,mode})
+  return {...f,summary,inputs,opened,confirm,prepared}
+}
+
+test('PICKER-C43 Confirmação por resumo gera síntese para o destino',async t=>{
+  const f=await configuredTransfer(t)
+  assert.equal(f.summary.mock.calls.length,0)
+  assert.equal((await f.confirm('summary')).state,'delivered')
+  assert.equal(f.summary.mock.calls.length,1)
+  assert.ok(f.inputs[0].text.endsWith('Síntese da origem'))
+  assert.ok(f.store.events(0).some(event=>event.kind==='chat.message'&&event.payload.text==='Síntese da origem'))
+})
+
+test('PICKER-C46 Histórico independe da origem ao preparar contexto',async t=>{
+  const f=await configuredTransfer(t)
+  assert.equal((await f.confirm()).state,'delivered')
+  assert.equal(f.summary.mock.calls.length,0)
+  assert.match(f.inputs[0].text,/Contexto gravado/)
+})
+
+test('PICKER-C47 Conversa nova recebe a seleção desde a primeira ação',async t=>{
+  const f=await configuredTransfer(t)
+  await f.confirm()
+  assert.deepEqual([f.inputs[0].thread,f.opened.at(-1)?.options.model,f.opened.at(-1)?.options.effort],['novo-codex','depth','high'])
+})
+
+test('PICKER-C48 Retomada recebe a seleção atual desde a primeira ação',async t=>{
+  const f=await configuredTransfer(t,undefined,true)
+  await f.confirm()
+  assert.deepEqual([f.inputs[0].thread,f.opened.at(-1)?.options.model,f.opened.at(-1)?.options.effort],['retomar-codex','depth','high'])
+})
+
+test('PICKER-C56 Erro genérico não vira limite ou falta de cota',async t=>{
+  const f=await configuredTransfer(t,'other')
+  assert.equal((await f.confirm()).state,'rejected')
+  const rejected=f.store.events(0).find(event=>event.kind==='handoff.rejected')
+  assert.deepEqual([rejected?.payload.reason,rejected?.payload.text],['other','Rejeição retornada'])
+})
+
+test('PICKER-C57 Rejeição demonstrada preserva a configuração da origem',async t=>{
+  const f=await configuredTransfer(t,'context')
+  const before=f.chats.session(f.first)
+  assert.equal((await f.confirm()).state,'rejected')
+  const after=f.chats.session(f.first)
+  assert.deepEqual([after.provider,after.thread_id,after.model,after.effort],[before.provider,before.thread_id,before.model,before.effort])
+})
+
+test('PICKER-C59 Confirmações repetidas produzem uma única entrega',async t=>{
+  const f=await configuredTransfer(t)
+  const outcomes=await Promise.all([f.confirm(),f.confirm()])
+  assert.deepEqual(outcomes.map(result=>result.state),['delivered','delivered'])
+  assert.equal(f.inputs.length,1)
+  assert.equal(f.store.events(0).filter(event=>event.kind==='handoff.delivered').length,1)
+})
+
+test('PICKER-C60 Mudança da conversa ou acesso exige nova confirmação',async t=>{
+  const f=await configuredTransfer(t)
+  f.store.append(command('chat.send',f.first),'chat.message',{role:'user',text:'Novo contexto após revisão'})
+  await assert.rejects(f.confirm(),/nova prévia/)
+  assert.deepEqual(f.inputs,[])
+})
+
+test('PKT15 queda durante o envio não promove destino nem declara rejeição',async t=>{
+  const f=await configuredTransfer(t,'disconnect')
+  assert.equal((await f.confirm()).state,'uncertain')
+  assert.equal(f.chats.session(f.first).provider,'claude')
+  assert.equal(f.store.events(0).filter(event=>event.kind==='handoff.rejected').length,0)
+})
+
 test('prévia delimita as novidades por conversa e consulta só a origem, com composição manual e bloqueios',async t=>{
   const {store,chats,first,call,create}=await fixture(t)
   const other=await create()

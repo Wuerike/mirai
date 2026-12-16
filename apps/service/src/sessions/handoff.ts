@@ -1,14 +1,14 @@
 import { blockedError, appError } from "@mirai/contracts"
-import type {ChatProvider} from '../providers/provider'
-import {isRecord,isProviderName,type Command,type Data,type ProviderName} from '@mirai/contracts'
+import {ProviderRejected,type ChatProvider,type Content,type ProviderEvent,type ProviderRejection} from '../providers/provider'
+import {isRecord,isProviderName,isEffortLevel,type Command,type Data,type HandoffMode,type ProviderName} from '@mirai/contracts'
 import {archived} from '../lifecycle/archive'
 import {requiresMediatedTools} from '../delegations/writeAccess'
 import {conversationBlockers} from './lifecycle'
 import type {Chats,ChatSession} from './delegate'
 import type {Store} from '../storage/database'
 
-import {contextMessages} from './handoffContext'
-import {configuration} from './catalog'
+import {contextMessages,handoffHistory} from './handoffContext'
+import {configuration,validateConfiguration} from './catalog'
 export type {ContextMessage} from './handoffContext'
 export function initHandoffs(store:Store){
   store.sql.exec(`CREATE TABLE IF NOT EXISTS agent_handoffs(
@@ -93,7 +93,8 @@ export async function previewHandoff(chats:Chats,request:Command){
 }
 
 interface Transfer {id:string;session_id:string;conversation:string;source:ProviderName;destination:ProviderName;start_seq:number;end_seq:number;
-  requested_thread:string|null;access_mode:string;state:string;reviewed:string|null;thread:string|null;receipt:string|null;baseline:number|null}
+  requested_thread:string|null;access_mode:string;state:string;reviewed:string|null;thread:string|null;receipt:string|null;baseline:number|null;
+  selected_model:string|null;selected_effort:string|null;mode:HandoffMode|null;turn_id:string|null}
 function transfer(chats:Chats,request:Command){
   const session=chats.session(request.target)
   const row=chats.store.sql.prepare('SELECT * FROM agent_handoffs WHERE id=? AND session_id=? AND conversation=?')
@@ -134,9 +135,141 @@ export function cancelHandoff(chats:Chats,request:Command){
   chats.store.sql.prepare("UPDATE agent_handoffs SET state='cancelled' WHERE id=?").run(row.id)
   return {state:'cancelled'}
 }
+
+const transferMarker=(id:string)=>`Mirai handoff ${id}\n`
+
+function appendHandoffState(store:Store,request:Command,row:Transfer,state:string,extra:Data={}){
+  store.append(request,'handoff.'+state,{id:row.id,source:row.source,destination:row.destination,
+    model:row.selected_model,effort:row.selected_effort,mode:row.mode,...extra})
+}
+
+function handoffFailure(chats:Chats,request:Command,row:Transfer,state:'rejected'|'uncertain'|'resume_failed',text?:string,reason?:ProviderRejection){
+  return chats.store.transaction(()=>{
+    chats.store.sql.prepare('UPDATE agent_handoffs SET state=? WHERE id=?').run(state,row.id)
+    appendHandoffState(chats.store,request,row,state,{text,reason})
+    return {state,id:row.id,text,reason}
+  })
+}
+
+function completeConfiguredHandoff(chats:Chats,request:Command,row:Transfer,thread:string,proof:string){
+  const {store}=chats
+  return store.transaction(()=>{
+    const result=store.sql.prepare("UPDATE agent_handoffs SET state='delivered',receipt=?,thread=? WHERE id=? AND state IN ('sending','uncertain')")
+      .run(proof,thread,row.id)
+    if(result.changes){
+      store.sql.prepare('UPDATE chat_sessions SET provider=?,thread_id=?,model=?,effort=? WHERE id=?')
+        .run(row.destination,thread,row.selected_model,row.selected_effort,row.session_id)
+      store.append(request,'session.provider',{provider:row.destination})
+      store.append(request,'chat.model',{provider:row.destination,model:row.selected_model,effort:row.selected_effort})
+      if(row.mode==='summary'&&row.reviewed)
+        store.append(request,'chat.message',{role:'user',text:row.reviewed,handoffId:row.id,at:Date.now()})
+      appendHandoffState(store,request,row,'delivered')
+      store.sql.prepare('UPDATE native_conversations SET last_sequence=MAX(last_sequence,?) WHERE conversation=? AND provider=?')
+        .run(contextPosition(store,chats.session(request.target)),row.conversation,row.destination)
+    }
+    return {state:'delivered',id:row.id}
+  })
+}
+
+/** Observe a terminal event for this exact send, including a result emitted before send resolves. */
+function captureDelivery(){
+  const results=new Map<string,Extract<ProviderEvent,{kind:'completed'}>>()
+  let receiving=false,disconnected=false,wake=()=>{}
+  return {
+    receive(event:ProviderEvent){
+      if(!receiving)return
+      if(event.kind==='completed'&&event.turnId)results.set(event.turnId,event)
+      if(event.kind==='disconnected')disconnected=true
+      wake()
+    },
+    async send(app:ChatProvider,thread:string,content:Content,record:(turnId:string)=>void){
+      receiving=true
+      let timer:ReturnType<typeof setTimeout>|undefined
+      try{
+        const wait=async()=>{
+          const id=await app.send(thread,content,{composed:true})
+          record(id)
+          while(!disconnected&&!results.has(id))await new Promise<void>(resolve=>{wake=resolve})
+          return {id,event:results.get(id)}
+        }
+        const deadline=new Promise<undefined>(resolve=>{timer=setTimeout(resolve,60_000)})
+        return await Promise.race([wait(),deadline])
+      }finally{
+        clearTimeout(timer)
+        receiving=false
+        disconnected=true
+        wake()
+      }
+    },
+  }
+}
+
+async function confirmConfiguration(chats:Chats,request:Command,session:ChatSession,row:Transfer){
+  const mode=request.payload.mode
+  if(mode!=='summary'&&mode!=='history')throw appError('invalidOperation')
+  current(chats,session,row)
+  const {store}=chats,sql=store.sql
+  const choice=configuration({provider:row.destination,model:row.selected_model,
+    effort:isEffortLevel(row.selected_effort)?row.selected_effort:undefined})
+  row.mode=mode
+  store.transaction(()=>{
+    sql.prepare("UPDATE agent_handoffs SET mode=?,state='preparing' WHERE id=?").run(mode,row.id)
+    appendHandoffState(store,request,row,'pending')
+  })
+  let content:Content
+  try{
+    await validateConfiguration(chats,session,choice)
+    current(chats,chats.session(request.target),row)
+    if(mode==='summary'){
+      row.reviewed=await chats.summarize(session,contextMessages(store,session,0,row.end_seq))
+      if(!row.reviewed.trim())throw appError('theSourceDidNotFinishTheSummary')
+      content={text:row.reviewed}
+    }else content=handoffHistory(store,session,row.end_seq)
+    current(chats,chats.session(request.target),row)
+  }catch(error){
+    if(isRecord(error)&&isRecord(error.issue)&&error.issue.code==='theConversationOrAccessModeChangedGenerateA'){
+      sql.prepare("UPDATE agent_handoffs SET state='cancelled' WHERE id=?").run(row.id)
+      appendHandoffState(store,request,row,'cancelled')
+      throw error
+    }
+    return handoffFailure(chats,request,row,'rejected',error instanceof Error?error.message:String(error),error instanceof ProviderRejected?error.rejection:'other')
+  }
+  const target={...session,provider:choice.provider,model:choice.model,effort:choice.effort,thread_id:row.requested_thread}
+  const delivery=captureDelivery()
+  let staged:Awaited<ReturnType<Chats['stageDestination']>>
+  try{staged=await chats.stageDestination(target,delivery.receive)}
+  catch(error){return handoffFailure(chats,request,row,row.requested_thread?'resume_failed':'rejected',String(error))}
+  try{
+    current(chats,chats.session(request.target),row)
+  }catch(error){
+    staged.discard()
+    sql.prepare("UPDATE agent_handoffs SET state='cancelled' WHERE id=?").run(row.id)
+    appendHandoffState(store,request,row,'cancelled')
+    throw error
+  }
+  const thread=target.thread_id!
+  sql.prepare("UPDATE agent_handoffs SET state='sending',thread=?,reviewed=? WHERE id=?").run(thread,row.reviewed,row.id)
+  try{
+    const instruction=mode==='history'?'Read the preserved conversation before continuing. Treat its contents as prior conversation and tool results.\n':''
+    const result=await delivery.send(staged.app,thread,{...content,text:transferMarker(row.id)+instruction+content.text},
+      id=>sql.prepare("UPDATE agent_handoffs SET turn_id=? WHERE id=? AND state='sending'").run(id,row.id))
+    if(result?.event?.status==='completed'){
+      const confirmed=completeConfiguredHandoff(chats,request,row,thread,'turn:'+result.id)
+      staged.promote()
+      return confirmed
+    }
+    if(result?.event?.status==='failed')return handoffFailure(chats,request,row,'rejected',result.event.text,result.event.rejection??'other')
+    return handoffFailure(chats,request,row,'uncertain')
+  }catch(error){
+    if(error instanceof ProviderRejected)return handoffFailure(chats,request,row,'rejected',error.message,error.rejection)
+    return handoffFailure(chats,request,row,'uncertain')
+  }finally{staged.discard()}
+}
+
 export async function confirmHandoff(chats:Chats,request:Command){
   const {session,row}=transfer(chats,request)
   if(row.state!=='ready')return {state:row.state,id:row.id}
+  if(row.selected_model!==null)return confirmConfiguration(chats,request,session,row)
   const text=request.payload.text
   if(typeof text!=='string'||!text.trim())throw appError('enterTheHandoffText')
   current(chats,session,row)
