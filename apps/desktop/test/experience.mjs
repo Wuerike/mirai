@@ -1462,11 +1462,14 @@ test('PACK Conversa preserva o caminho usado por ferramentas, explorador e termi
 const fixturePanels='#composer-fixture .conversation-body'
 const fixtureField=panel=>fixturePanels+':nth-child('+panel+') .composer-field textarea'
 let composerFixture
-async function mountComposers(page,targets,path){
+async function loadComposerFixture(page){
   composerFixture??=build({bundle:true,write:false,jsx:'automatic',format:'iife',globalName:'miraiComposerFixture',
     define:{'process.env.NODE_ENV':'"production"'},entryPoints:['apps/desktop/test/composer-fixture.tsx']})
   const {outputFiles:[script]}=await composerFixture
   await page.evaluate(script.text)
+}
+async function mountComposers(page,targets,path){
+  await loadComposerFixture(page)
   await page.eval((targets,path)=>window.miraiComposerFixture.mount(targets,path),targets,path)
   await waitFor(page,(panels,count)=>document.querySelectorAll(panels+' textarea').length===count,fixturePanels,targets.length)
 }
@@ -5355,4 +5358,38 @@ test('PACK autoria da sessão aparece em inglês na janela mínima', async t => 
   const viewport=await page.eval(()=>document.querySelector('.history-scroll').getBoundingClientRect().toJSON())
   assert.ok(viewport.width>=480 && viewport.height>0,`Área do histórico em 700×480 ${JSON.stringify(viewport)}`)
   await assertHistory()
+})
+
+async function openMenuFixture(t){
+  const page=await desktop(t)
+  await waitFor(page,()=>document.getElementById('workspace-main'))
+  await loadComposerFixture(page)
+  await page.eval(()=>window.miraiComposerFixture.mountMenu())
+  const trigger='#composer-fixture .menu-trigger'
+  await waitFor(page,selector=>document.querySelector(selector),trigger)
+  await clickCenter(page,trigger)
+  await waitFor(page,()=>document.activeElement?.getAttribute('aria-label')==='Buscar')
+  return page
+}
+
+test('PKT19 Esc na revisão devolve o foco à busca no mesmo diálogo',async t=>{
+  const page=await openMenuFixture(t)
+  await clickCenter(page,'#composer-fixture [role=dialog] button')
+  await waitFor(page,()=>document.activeElement?.textContent==='Transferência')
+  await page.key('Escape')
+  await waitFor(page,()=>document.activeElement?.getAttribute('aria-label')==='Buscar')
+  assert.equal(await page.eval(()=>!!document.querySelector('#composer-fixture [role=dialog]:popover-open')),true)
+})
+
+test('PKT19 Esc no catálogo fecha o diálogo e devolve foco ao botão',async t=>{
+  const page=await openMenuFixture(t)
+  await page.key('Escape')
+  await waitFor(page,()=>document.activeElement?.classList.contains('menu-trigger'))
+  assert.equal(await page.eval(()=>!!document.querySelector('#composer-fixture [role=dialog]:popover-open')),false)
+})
+
+test('PKT19 clique fora fecha a superfície composta',async t=>{
+  const page=await openMenuFixture(t)
+  await clickCenter(page,'#menu-outside')
+  await waitFor(page,()=>!document.querySelector('#composer-fixture [role=dialog]:popover-open'))
 })

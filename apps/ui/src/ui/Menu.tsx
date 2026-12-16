@@ -4,17 +4,27 @@ import { useId, useRef, useState, type CSSProperties, type KeyboardEvent, type R
  * A button that opens a list in the top layer, anchored to it: Esc or a click outside closes it,
  * arrows and Home/End move between the enabled items, and the chosen (or first) item takes the focus.
  */
-export function MenuButton({label,button,buttonLabel,title,disabled,placement='below',className='',menuClassName='',role='listbox',onOpen,children}:{
+export function MenuButton({label,button,buttonLabel,title,disabled,placement='below',className='',menuClassName='',role='listbox',onOpen,onClose,onEscape,children,popupRef}:{
   label:string;button:ReactNode;buttonLabel?:string;title?:string;disabled?:boolean;placement?:'above'|'below';className?:string;menuClassName?:string
-  role?:'listbox'|'menu';onOpen?:()=>void;children:(close:()=>void)=>ReactNode
+  role?:'listbox'|'menu'|'dialog';onOpen?:()=>void;onClose?:()=>void;onEscape?:()=>boolean
+  popupRef?:(element:HTMLDivElement|null)=>void;children:(close:()=>void)=>ReactNode
 }) {
   const id=useId()
   const anchor={'--menu-anchor':`--menu${id.replace(/[^a-zA-Z0-9_-]/g,'')}`} as CSSProperties
   const menu=useRef<HTMLDivElement>(null)
+  const trigger=useRef<HTMLButtonElement>(null)
   const [open,setOpen]=useState(false)
   const close=()=>menu.current?.hidePopover()
   const items=()=>[...menu.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []]
   function keyDown(event:KeyboardEvent) {
+    if(role==='dialog'){
+      if(event.key==='Escape'){
+        event.preventDefault()
+        event.stopPropagation()
+        if(!onEscape?.()){close();trigger.current?.focus()}
+      }
+      return
+    }
     const list=items(), at=list.indexOf(document.activeElement as HTMLButtonElement)
     const next=event.key==='ArrowDown' ? (at+1)%list.length : event.key==='ArrowUp' ? (at-1+list.length)%list.length
       : event.key==='Home' ? 0 : event.key==='End' ? list.length-1 : -1
@@ -22,16 +32,19 @@ export function MenuButton({label,button,buttonLabel,title,disabled,placement='b
     event.preventDefault();list[next].focus()
   }
   return <>
-    <button type="button" className={`menu-trigger ${className}`} style={anchor} popoverTarget={id} disabled={disabled}
+    <button ref={trigger} type="button" className={`menu-trigger ${className}`} style={anchor} popoverTarget={id} disabled={disabled}
       aria-haspopup={role} aria-expanded={open} aria-label={buttonLabel} title={title}>{button}</button>
     {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useAriaPropsSupportedByRole: the role is a prop, listbox or menu, both interactive and labelled. */}
-    <div ref={menu} id={id} popover="auto" role={role} aria-label={label} className={`menu ${placement} ${menuClassName}`} style={anchor}
+    <div ref={element=>{menu.current=element;popupRef?.(element)}} id={id} popover="auto" role={role} aria-label={label} className={`menu ${placement} ${menuClassName}`} style={anchor}
       onKeyDown={keyDown} onToggle={event=>{
         const opened=event.newState==='open'
         setOpen(opened)
-        if(!opened) return
+        if(!opened){onClose?.();return}
         onOpen?.()
-        requestAnimationFrame(()=>(menu.current?.querySelector<HTMLButtonElement>('[aria-selected=true]:not(:disabled)') ?? items()[0])?.focus())
+        requestAnimationFrame(()=>{
+          const selector=role==='dialog'?'[data-menu-focus]':'[aria-selected=true]:not(:disabled)'
+          ;(menu.current?.querySelector<HTMLElement>(selector) ?? items()[0])?.focus()
+        })
       }}>
       {open && children(close)}
     </div>
