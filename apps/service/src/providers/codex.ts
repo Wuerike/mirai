@@ -3,13 +3,16 @@ import { appError } from "@mirai/contracts"
 import {promisify} from 'node:util'
 import {execFile} from 'node:child_process'
 import {once} from 'node:events'
+import {win32,posix} from 'node:path'
 import {isEffortLevel,isRecord,type AccessMode,type ChatModel,type Data,type EffortLevel} from '@mirai/contracts'
 import {currentAccess,providerMessageText,ProviderRejected,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent} from './provider'
 import {LineRpc,RpcRequestError,type AgentLaunch} from './rpc'
 import {sessionMcp} from './mcp'
 import {isGlobalSessionTool} from '../sessions/permissions'
 
-import {resolveAgentProgram,startAgentProgram} from './program'
+import {resolveAgentProgram,startAgentProgram,type AgentProgram} from './program'
+import type { SessionViewOrigin } from '../sessions/sessionViewState'
+import type { NativeViewHistory } from '../sessions/importNativeHistory'
 
 function codexRejection(data:unknown){
   const code=isRecord(data)?data.codexErrorInfo:data
@@ -31,7 +34,60 @@ export const launchCodex=async(cwd:string,env?:NodeJS.ProcessEnv,restricted=fals
     `${key}=${typeof value==='object'?'{}':JSON.stringify(value)}`]) : []
   const child=startAgentProgram(program,[...overrides,'app-server'])
   try{await once(child,'spawn',{signal})}catch(error){child.kill();throw error}
-  return {cwd:program.cwd,child,distribution:program.distribution}
+  return {cwd:program.cwd,child,distribution:program.distribution,program}
+}
+
+type CodexLaunch=(cwd:string,env?:NodeJS.ProcessEnv,restricted?:boolean,signal?:AbortSignal)=>
+  ReturnType<AgentLaunch> & {program?:AgentProgram} | ReturnType<typeof launchCodex>
+const codexThreadId=/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i
+const codexInitialize={clientInfo:{name:'mirai',version:manifest.version},capabilities:{experimentalApi:true}}
+
+function matchingDirectory(expected:string,actual:unknown) {
+  if(typeof actual!=='string')return false
+  return win32.isAbsolute(expected)&&!expected.startsWith('/')
+    ? win32.resolve(expected).toLowerCase()===win32.resolve(actual).toLowerCase()
+    : actual.startsWith('/')&&posix.normalize(expected)===posix.normalize(actual)
+}
+
+async function codexTerminalMessages(rpc:LineRpc,cwd:string,id:string) {
+  const query={threadId:id}
+  const {thread}=await rpc.request('thread/read',{...query,includeTurns:false},8000)
+  if(!isRecord(thread)||thread.id!==id||!matchingDirectory(cwd,thread.cwd))throw appError('agentTerminalOriginUnavailable')
+  const turns:Data[]=[]
+  if(thread.historyMode==='legacy'){
+    const {thread:full}=await rpc.request('thread/read',{...query,includeTurns:true},8000)
+    if(!isRecord(full)||full.id!==id||!matchingDirectory(cwd,full.cwd)||!Array.isArray(full.turns))throw appError('nativeHistoryUnverified')
+    turns.push(...full.turns)
+  }else{
+    const seen=new Set<string>()
+    let cursor:string|undefined
+    do {
+      const page=await rpc.request('thread/turns/list',{...query,limit:100,itemsView:'full',sortDirection:'asc',cursor},8000)
+      if(!Array.isArray(page.data)|| (page.nextCursor!=null&&(typeof page.nextCursor!=='string'||!page.nextCursor||seen.has(page.nextCursor))))
+        throw appError('nativeHistoryUnverified')
+      for(const turn of page.data)turns.push(turn)
+      cursor=typeof page.nextCursor==='string'?page.nextCursor:undefined
+      if(cursor)seen.add(cursor)
+    }while (cursor)
+  }
+  const messages:NativeViewHistory['messages'][number][]=[]
+  for(const turn of turns){
+    if(!isRecord(turn)||typeof turn.id!=='string'||!Array.isArray(turn.items)||
+        (turn.itemsView!==undefined&&turn.itemsView!=='full'))throw appError('nativeHistoryUnverified')
+    for(const item of turn.items){
+      if(!isRecord(item))throw appError('nativeHistoryUnverified')
+      const role=item.type==='userMessage'?'user':item.type==='agentMessage'&&turn.status==='completed'?'assistant':undefined
+      if(!role)continue
+      if(typeof item.id!=='string'||!item.id)throw appError('nativeHistoryUnverified')
+      const text=role==='user'&&Array.isArray(item.content)?item.content.filter(isRecord)
+        .filter(part=>part.type==='text'&&typeof part.text==='string').map(part=>String(part.text)).join('\n'):item.text
+      if(typeof text!=='string')throw appError('nativeHistoryUnverified')
+      if(!text.trim())continue
+      const time=role==='user'?turn.startedAt:turn.completedAt
+      messages.push({id:turn.id+':'+item.id,role,text,at:typeof time==='number'?time*1000:0})
+    }
+  }
+  return messages
 }
 
 export class Codex implements ChatProvider {
@@ -40,6 +96,9 @@ export class Codex implements ChatProvider {
   private rpc?:LineRpc
   private closing?:Promise<void>
   private thread=''
+  private profile?:string
+  private program?:AgentProgram
+  private empty=false
   private turn=''
   private at=0
   private sending=false
@@ -48,15 +107,17 @@ export class Codex implements ChatProvider {
   private tools=new Set<string>()
   private results=new Map<string,(result:Data)=>void>()
   private mcp?: Awaited<ReturnType<typeof sessionMcp>>
-  constructor(private cwd:string,private emit:(event:ProviderEvent)=>void,private permissions:Permissions,private launch:AgentLaunch|typeof launchCodex=launchCodex){}
+  constructor(private cwd:string,private emit:(event:ProviderEvent)=>void,private permissions:Permissions,private launch:CodexLaunch=launchCodex){}
   async open(id?:string,tools:Data[]=[],instructions?:string,options:OpenOptions={}){
     const full = !options.summary && currentAccess(this.permissions).mode==='full-access'
-    const {cwd,child,distribution}=await this.launch(this.cwd,undefined,!full,options.signal)
+    const {cwd,child,distribution,program}=await this.launch(this.cwd,undefined,!full,options.signal)
     if(options.signal?.aborted){child.kill();options.signal.throwIfAborted()}
     const rpc=new LineRpc(child,'Codex',(m,p,i)=>this.receive(m,p,i),(text,issue)=>this.emit({kind:'disconnected',threadId:this.thread,text,issue}),false)
     this.rpc=rpc
     this.tools=new Set(tools.map(tool=>String(tool.name)))
-    await rpc.request('initialize',{clientInfo:{name:'mirai',version:manifest.version},capabilities:{experimentalApi:true}})
+    const init=await rpc.request('initialize',codexInitialize)
+    this.profile=typeof init.codexHome==='string'?init.codexHome:undefined
+    this.program=program
     rpc.notify('initialized')
     const auth=await rpc.request('account/read',{refreshToken:false})
     if(!auth.account && auth.requiresOpenaiAuth!==false)throw appError('codexRequiresSignInRunCodexLoginIn')
@@ -92,6 +153,7 @@ export class Codex implements ChatProvider {
     this.model=options.model
     this.effort=options.effort
     this.thread=response.thread.id
+    this.empty=!id&&!options.summary
     return this.thread
   }
   private async receive(method:string,p:Data,id?:string|number):Promise<Data|void>{
@@ -133,6 +195,7 @@ export class Codex implements ChatProvider {
       return this.turn
     }
     this.sending=true
+    this.empty=false
     try{
       const full=currentAccess(this.permissions).mode==='full-access'
       const res=await this.rpc.request('turn/start',{threadId:thread,input,model:this.model,effort:this.effort==='default'?null:this.effort,approvalPolicy:'never',
@@ -150,6 +213,31 @@ export class Codex implements ChatProvider {
     if(!this.rpc||thread!==this.thread)throw appError('invalidCodexConversation')
     const data=await this.rpc.request('thread/read',{threadId:thread,includeTurns:true})
     return isRecord(data.thread)&&Array.isArray(data.thread.turns)?data.thread.turns.filter(isRecord):[]
+  }
+  async prepareTerminal({threadId,title}:{threadId:string;title:string}) {
+    const {rpc,program,profile}=this
+    if(!rpc||!program||!profile||threadId!==this.thread||!codexThreadId.test(threadId))
+      throw appError('agentTerminalOriginUnavailable')
+    if(this.empty)await rpc.request('thread/name/set',{threadId,name:title},8000)
+    const messages=await codexTerminalMessages(rpc,program.cwd,threadId)
+    return {origin:{provider:'codex' as const,threadId,profile,cwd:this.cwd,
+      checkpoint:messages.length?{id:messages.at(-1)!.id}:null},program,args:['resume',threadId]}
+  }
+  async readTerminalHistory(origin:SessionViewOrigin) {
+    const {threadId,checkpoint:since}=origin
+    if(origin.provider!=='codex'||origin.cwd!==this.cwd||!codexThreadId.test(threadId))
+      throw appError('agentTerminalOriginUnavailable')
+    const {cwd,child}=await this.launch(this.cwd,undefined,true)
+    const rpc=new LineRpc(child,'Codex',async()=>undefined,()=>{},false)
+    try{
+      const init=await rpc.request('initialize',codexInitialize,8000)
+      rpc.notify('initialized')
+      if(init.codexHome!==origin.profile)throw appError('agentTerminalOriginUnavailable')
+      const messages=await codexTerminalMessages(rpc,cwd,threadId)
+      const last=since===null?-1:messages.findIndex(m=>m.id===since.id)
+      if(since!==null&&last<0)throw appError('nativeHistoryUnverified')
+      return {...origin,since,checkpoint:messages.length?{id:messages.at(-1)!.id}:null,complete:true,messages:messages.slice(last+1)}
+    }finally{await rpc.closeAndWait()}
   }
   async findHandoffReceipt(thread:string,marker:string,turnId?:string){
     const turn=(await this.history(thread)).find(entry=>entry.status==='completed'&&(!turnId||entry.id===turnId)&&

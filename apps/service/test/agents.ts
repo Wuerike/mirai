@@ -21,6 +21,62 @@ import {LineRpc,type AgentLaunch} from '../src/providers/rpc'
 import {awaitAgentExit,type ProviderEvent} from '../src/providers/provider'
 import {controlledAgents} from './fixtures/agents'
 
+function codexTerminalFixture(t:import('node:test').TestContext,flavor='history') {
+  const cwd=mkdtempSync(join(tmpdir(),'mirai-codex-terminal-'))
+  const trace=join(cwd,'trace'),persisted=join(cwd,'persisted'), thread='01a00000-0000-7000-8000-000000000001'
+  const clients:Codex[]=[]
+  const create=(kind=flavor)=>{
+    const app=new Codex(cwd,()=>{},{mode:'ask-for-approval',mediated:true,ask:async()=>({decision:'deny'})},
+      path=>{
+        const program={cwd:path,processCwd:path,binary:process.execPath,command:process.execPath,fromWindows:false,prefix:[],env:{...process.env}}
+        return {cwd:path,program,child:spawn(process.execPath,[resolve('apps/service/test/fixtures/codex-session-view.mjs'),
+          thread,trace,persisted,kind,path],{cwd:path,stdio:'pipe'})}
+      })
+    clients.push(app)
+    return app
+  }
+  t.after(async()=>{await Promise.all(clients.map(app=>app.close()));await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})})
+  return {create,thread,cwd,persisted,trace:()=>readFileSync(trace,'utf8').trim().split('\n').map(line=>JSON.parse(line))}
+}
+
+test('MIRAI-SESSION-VIEW T11 Codex reserva o ID vazio sem iniciar turno',async t=>{
+  const {create,thread,cwd,persisted,trace}=codexTerminalFixture(t,'empty')
+  const app=create()
+  await app.open()
+  const {origin,args}=await app.prepareTerminal({threadId:thread,title:'Sessão vazia'})
+  assert.equal(readFileSync(persisted,'utf8'),'named')
+  assert.deepEqual(args,['resume',thread])
+  assert.deepEqual(origin,{provider:'codex',cwd,profile:cwd,threadId:thread,checkpoint:null})
+  await app.close()
+  assert.deepEqual((await create().readTerminalHistory(origin)).messages,[])
+  assert.ok(trace().some(row=>row.method==='thread/name/set'&&row.params.name==='Sessão vazia'))
+  assert.ok(trace().every(row=>row.method!=='turn/start'))
+})
+
+test('MIRAI-SESSION-VIEW T11 Codex pagina e importa mensagens originais após a âncora',async t=>{
+  const {create,thread,trace}=codexTerminalFixture(t)
+  const app=create()
+  await app.open(thread)
+  const {origin}=await app.prepareTerminal({threadId:thread,title:'Sessão'})
+  const history=await create().readTerminalHistory({...origin,checkpoint:{id:'before:before-answer'}})
+  assert.deepEqual(history.messages.map(message=>[message.id,message.text,message.at]),[
+    ['interrupted:interrupted-user','Com interrupção',2000],
+    ['terminal:terminal-user','Do terminal',3000],
+    ['terminal:terminal-answer','Resposta do terminal',4000],
+  ])
+  assert.ok(trace().some(row=>row.method==='thread/turns/list'&&row.params.cursor==='second'))
+  assert.ok(trace().every(row=>row.method!=='thread/name/set'))
+})
+
+test('MIRAI-SESSION-VIEW T11 Codex recusa outro perfil, diretório ou ID antes da leitura',async t=>{
+  const {create,thread}=codexTerminalFixture(t)
+  const app=create()
+  await app.open(thread)
+  const {origin}=await app.prepareTerminal({threadId:thread,title:'Sessão'})
+  for(const kind of ['foreign-profile','foreign-cwd','foreign-thread'])
+    await assert.rejects(create(kind).readTerminalHistory(origin),{issue:{code:'agentTerminalOriginUnavailable',args:[]}})
+})
+
 test('MIRAI-SESSION-VIEW T4 encerramentos paralelos do Codex aguardam a mesma saída',async t=>{
   const cwd=mkdtempSync(join(tmpdir(),'mirai-codex-exit-'))
   const trace=join(cwd,'trace.jsonl')
