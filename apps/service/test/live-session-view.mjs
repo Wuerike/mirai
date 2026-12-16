@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as delay } from 'node:timers/promises'
-import { promisify, stripVTControlCharacters } from 'node:util'
+import { promisify } from 'node:util'
 import { command, providerNames } from '@mirai/contracts'
 import { discover, LineClient } from '../src/client.ts'
 import { officialAgentSource } from '../src/providers/installSources.ts'
@@ -109,6 +109,18 @@ function readSession(profile,target){
 }
 
 async function terminalFor(call,target,provider){
+  // xterm's browser bundle references this global when imported without a window.
+  globalThis.self??=globalThis
+  const {default:xterm}=await import('@xterm/xterm')
+  const emulator=new xterm.Terminal({cols,rows,allowProposedApi:true})
+  const nativeStates=[]
+  let copilotIdle=false
+  if(provider==='copilot')emulator.parser.registerOscHandler(7501,state=>{
+    nativeStates.push(state)
+    if(nativeStates.length>8)nativeStates.shift()
+    if(state.startsWith('state=')&&state.endsWith(':app=copilot'))copilotIdle=state==='state=idle:app=copilot'
+    return true
+  })
   const state=await call('session.view',target)
   assert.ok(state.canOpenTerminal,state.issue?.code??'Terminal indisponível')
   const begin=performance.now()
@@ -116,14 +128,18 @@ async function terminalFor(call,target,provider){
   let startupError
   void opening.catch(error=>{startupError=error})
   const reader=crypto.randomUUID()
-  let id,after=0,screen='',trusted=false,exitCode,interactive=false
+  let id,after=0,trusted=false,exitCode,interactive=false
   const write=input=>call('terminal.write',target,{id,reader,input})
-  const display=()=>stripVTControlCharacters(screen).replace(/\s+/g,'')
+  const screen=()=>{
+    const buffer=emulator.buffer.active
+    return Array.from({length:buffer.baseY+rows},(_,row)=>buffer.getLine(row)?.translateToString(true)??'').join('\n')
+  }
+  const display=()=>screen().replace(/\s+/g,'')
   async function frame(){
     const packet=await call('terminal.read',target,{id,after,reader})
     after=packet.end
     exitCode=packet.exitCode
-    screen=(screen+packet.output).slice(-260000)
+    if(packet.output)await new Promise(resolve=>emulator.write(packet.output,resolve))
     if(exitCode!==undefined)return
     for(const [query,answer] of terminalQueries)if(packet.output.includes(query))await write(answer)
     if(interactive&&!trusted&&trustPrompt.test(display())){
@@ -148,54 +164,75 @@ async function terminalFor(call,target,provider){
   assert.equal((await opening).terminalId,id)
   async function typeText(text){
     for(const char of text){await write(char);await delay(80)}
-    await delay(400)
+    if(provider==='codex')await see(text)
+    else await delay(400)
     await write('\r')
   }
+  async function terminalError(error){
+    const status=await call('session.view',target).catch(()=>undefined)
+    throw Error(error.message+' · '+JSON.stringify({
+      phase:status?.phase,issue:status?.issue?.code,exitCode,nativeStates,lastFrame:screen().trimEnd().slice(-1000),
+    }),{cause:error})
+  }
   async function see(text){
-    await poll(async()=>{await frame();return display().includes(text.replace(/\s+/g,''))},'texto da TUI: '+text)
+    try{
+      await poll(async()=>{await frame();return display().includes(text.replace(/\s+/g,''))},'texto da TUI: '+text)
+    }catch(error){
+      await terminalError(error)
+    }
   }
   return {
     duration:Math.round(performance.now()-begin),
     async prompt(text,previous){
       await see(previous)
       if(provider==='copilot'){
-        await poll(async()=>{await frame();return /Interactive.{0,40}Manual Approval/i.test(stripVTControlCharacters(screen))},'entrada interativa do Copilot')
-        await delay(1000)
-        for(let attempt=0;attempt<3;attempt++){
-          const before=after
-          await write('\x1b[200~'+text+'\x1b[201~')
-          await delay(400)
-          await frame()
-          const offset=Math.max(0,before-(after-screen.length))
-          if(stripVTControlCharacters(screen.slice(offset)).replace(/\s+/g,'').includes(text)){
-            await write('\r')
-            return
+        try{
+          await poll(async()=>{await frame();return copilotIdle},'estado ocioso do Copilot')
+          for(let attempt=0;attempt<3;attempt++){
+            await write('\x1b[200~'+text+'\x1b[201~')
+            const label='eco do prompt do Copilot'
+            const echoed=await poll(async()=>{await frame();return display().includes(text)},label,2500).catch(error=>{
+              if(error.message!=='Tempo esgotado em '+label)throw error
+              return false
+            })
+            if(echoed){
+              await write('\r')
+              return
+            }
+            await write('\x15')
+            await delay(300)
           }
-          await write('\x15')
-          await delay(300)
+          throw Error('Copilot não exibiu o texto colado antes do envio')
+        }catch(error){
+          await terminalError(error)
         }
-        throw Error('Copilot não exibiu o texto colado antes do envio')
       }
       await delay(1800)
       await typeText(text)
     },
     see,
     async close(empty=false){
-      if(empty&&provider==='opencode')await poll(async()=>{
+      try{
+        if(empty&&provider==='opencode')await poll(async()=>{
+          await frame()
+          return /ctrl\+pcommands|askanything|ctrl\+x/i.test(display())
+        },'entrada interativa do OpenCode')
+        await delay(empty?1500:600)
         await frame()
-        return /ctrl\+pcommands|askanything|ctrl\+x/i.test(display())
-      },'entrada interativa do OpenCode')
-      await delay(empty?1500:600)
-      await frame()
-      if(exitCode===undefined&&provider==='opencode'){
-        await write('\x18');await delay(220);await write('q')
-      }else if(exitCode===undefined&&provider==='codex'){
-        await typeText('/exit')
-      }else if(exitCode===undefined){
-        await write('\x03');await delay(650)
-        if(!(await call('session.view',target)).canReturnToChat)await write('\x03').catch(()=>{})
+        if(exitCode===undefined&&provider==='opencode'){
+          await write('\x18');await delay(220);await write('q')
+        }else if(exitCode===undefined&&provider==='codex'){
+          await typeText('/exit')
+        }else if(exitCode===undefined){
+          await write('\x03');await delay(650)
+          if(!(await call('session.view',target)).canReturnToChat)await write('\x03').catch(()=>{})
+        }
+        await poll(async()=>(await call('session.view',target)).canReturnToChat,'saída da TUI',13000)
+      }catch(error){
+        await terminalError(error)
+      }finally{
+        emulator.dispose()
       }
-      await poll(async()=>(await call('session.view',target)).canReturnToChat,'saída da TUI',13000)
     },
   }
 }
@@ -362,7 +399,8 @@ async function runProvider(provider){
     console.log(provider+' — operação nativa '+text+' concluiu na conexão anunciada')
     assert.ifError(model.state.error)
   } catch(error){
-    throw Error(provider+' em '+stage+': '+String(error.message??error))
+    const diagnostic=provider==='copilot' ? ' · invocações ao modelo: '+model.state.calls+' · resultado da ferramenta nativa: '+model.state.nativeResult : ''
+    throw Error(provider+' em '+stage+': '+String(error.message??error)+diagnostic)
   } finally {
     clearTimeout(timer)
     client?.close()
