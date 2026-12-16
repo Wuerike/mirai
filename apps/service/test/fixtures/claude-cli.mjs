@@ -155,6 +155,19 @@ async function handle(frame){
   assert.equal(frame.type,'user')
   assert.equal(frame.session_id,sessionId)
   if(behavior==='agent'||installed)return agent(frame)
+  if(behavior==='handoff'){
+    const prompt=frame.message.content
+    send({...frame,isReplay:true})
+    if(prompt==='desconectar'){process.exit(0)}
+    if(prompt==='cota'){
+      event({type:'assistant',error:'rate_limit',message:{id:randomUUID(),role:'assistant',content:[]}})
+      event({type:'result',subtype:'success',is_error:true,result:'Rate limit',duration_ms:1,usage:{input_tokens:1,output_tokens:0}})
+    }else{
+      assert.deepEqual(prompt,[{type:'image',source:{type:'base64',media_type:'image/png',data:'eA=='}},{type:'text',text:'histórico'}])
+      complete()
+    }
+    return
+  }
   if(behavior==='resume'||behavior==='summary'){
     if(behavior==='resume')assert.deepEqual(frame.message.content,[{type:'text',text:'Nova permissão'},
       {type:'image',source:{type:'base64',media_type:'image/png',data:'eA=='}},{type:'text',text:'/compact'}])

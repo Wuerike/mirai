@@ -13,6 +13,34 @@ import { claudeProgram } from './fixtures/claude-program'
 const thread='9c52046e-818c-4d4d-898b-586762985755'
 const tools=[{name:'mirai_file',description:'Arquivos da atividade',inputSchema:{type:'object',properties:{operation:{type:'string'}}}}]
 
+test('PKT13 Claude correlaciona o turno concluído com o contexto e imagem recebidos',async t=>{
+  const events:ProviderEvent[]=[]
+  const app=new Claude(tmpdir(),event=>events.push(event),permissions,claudeProgram('handoff'))
+  t.after(()=>app.close())
+  const thread=await app.open()
+  const turn=await app.send(thread,{text:'histórico',images:[{mediaType:'image/png',data:'eA=='}]})
+  await until(()=>events.some(event=>event.kind==='completed'&&event.turnId===turn&&event.status==='completed'))
+})
+
+test('PKT13 Claude preserva a cota informada no desfecho da tentativa',async t=>{
+  const events:ProviderEvent[]=[]
+  const app=new Claude(tmpdir(),event=>events.push(event),permissions,claudeProgram('handoff'))
+  t.after(()=>app.close())
+  const thread=await app.open()
+  const turn=await app.send(thread,{text:'cota'})
+  await until(()=>events.some(event=>event.kind==='completed'&&event.turnId===turn&&event.status==='failed'&&event.rejection==='quota'))
+})
+
+test('PKT13 Claude separa perda de processo de conclusão do contexto',async t=>{
+  const events:ProviderEvent[]=[]
+  const app=new Claude(tmpdir(),event=>events.push(event),permissions,claudeProgram('handoff'))
+  t.after(()=>app.close())
+  const thread=await app.open()
+  await app.send(thread,{text:'desconectar'})
+  await until(()=>events.some(event=>event.kind==='disconnected'))
+  assert.equal(events.some(event=>event.kind==='completed'),false)
+})
+
 test('PKT04 Claude expõe somente níveis anunciados pelo modelo', async t=>{
   const app=new Claude(tmpdir(),()=>{},permissions,claudeProgram('effort'))
   t.after(()=>app.close())

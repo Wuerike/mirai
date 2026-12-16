@@ -9,7 +9,7 @@ import { createTranslator, type TimelineEvent } from './translate'
 import { decidePermission, grantsOf, isGlobalSessionTool, sessionGrantable, type Grant } from '../sessions/permissions'
 import type { Question } from '../sessions/requests'
 
-import { accessUnchanged, currentAccess, providerMessageText, type ChatProvider, type Content, type OpenOptions, type Permissions, type ProviderEvent } from './provider'
+import { accessUnchanged, currentAccess, providerMessageText, ProviderRejected, type ChatProvider, type Content, type OpenOptions, type Permissions, type ProviderEvent, type ProviderRejection } from './provider'
 
 function questionsOf(input: Record<string, unknown>): Question[] {
   return (Array.isArray(input.questions) ? input.questions.filter(isRecord) : []).map(q => ({ question: String(q.question ?? ''),
@@ -20,7 +20,7 @@ function questionsOf(input: Record<string, unknown>): Question[] {
 
 const taskEvents=new Set(['task_started','task_progress','task_updated','task_notification'])
 
-interface Turn {id:string; at:number; ids:Set<string>; steers:Set<string>; agent?:boolean; accepted:()=>void; reject:(err:Error)=>void}
+interface Turn {id:string; at:number; ids:Set<string>; steers:Set<string>; agent?:boolean; rejection?:ProviderRejection; accepted:()=>void; reject:(err:Error)=>void}
 /**
  * Whether a frame answers one of the turn's messages: its replayed echo, or a frame Claude Code stamps with the messages it consumed
  * (CLI 2.1.345: `system/init` first, also before a local command's output, which comes ahead of the echo).
@@ -127,10 +127,10 @@ export class Claude implements ChatProvider {
   }
 
   /** A subagent's items and tasks go without a turn: they belong to the turn of the call that launched it, which may have ended. */
-  private forward(events:TimelineEvent[],turnId?:string) {
+  private forward(events:TimelineEvent[],turnId?:string,rejection?:ProviderRejection) {
     for (const e of events) if (e.kind!=='prompt') {
       const own=turnId && e.kind!=='task' && !(e.kind==='item' && e.item.parentId) ? {turnId} : {}
-      this.emit({...e,threadId:this.thread,...own})
+      this.emit({...e,threadId:this.thread,...own,...e.kind==='completed'&&e.status==='failed'&&rejection?{rejection}:{}})
     }
   }
 
@@ -184,6 +184,7 @@ export class Claude implements ChatProvider {
     const turn=this.active
     if(!turn) return
     if(!turn.agent && 'user_message_uuid' in event && event.user_message_uuid && !turn.ids.has(event.user_message_uuid)) return
+    if(event.type==='assistant'&&event.error)turn.rejection=event.error==='rate_limit'||event.error==='billing_error'?'quota':'other'
     if((event.type==='user' && event.uuid===turn.id) || event.type==='assistant' || event.type==='stream_event') turn.accepted()
     if(event.type==='user' && event.uuid) turn.steers.delete(event.uuid)
     // A steer Claude Code has not taken yet aborts this run and starts another one for it: the turn goes on.
@@ -192,10 +193,10 @@ export class Claude implements ChatProvider {
     if(event.type==='result') {
       this.active=undefined
       clearInterval(this.ticker)
-      if(event.is_error) turn.reject(appError('claudeTurnFailed', event.subtype))
+      if(event.is_error) turn.reject(new ProviderRejected(event.result??appError('claudeTurnFailed',event.subtype).message,turn.rejection??'other'))
       else turn.accepted()
     }
-    this.forward(events,turn.id)
+    this.forward(events,turn.id,event.type==='result'&&event.is_error?turn.rejection??'other':undefined)
   }
 
   /** Starts a turn, or with priority 'now' joins the running one. Refuses while another turn runs: the caller decides when to send. */
