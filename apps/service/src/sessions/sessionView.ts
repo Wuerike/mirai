@@ -1,30 +1,102 @@
 import { setTimeout as delay } from 'node:timers/promises'
-import { appError, blockedError, type Command, type Target } from '@mirai/contracts'
+import { isDeepStrictEqual } from 'node:util'
+import { ApplicationError, appError, blockedError, isMessage, isRecord, type Command,
+  type SessionViewStatus, type Target } from '@mirai/contracts'
 import { abortSessionTerminalStartup, managedTerminalStatus, releaseSessionTerminal, spawnSessionTerminal } from '../environment/terminal'
+import { archived } from '../lifecycle/archive'
 import { awaitAgentExit, type ChatProvider } from '../providers/provider'
 import type { Store } from '../storage/database'
 import type { ChatSession, Chats } from './chats'
 import { conversationBlockers } from './lifecycle'
 import { importNativeHistory, requireNativeHistory, type NativeViewHistory } from './importNativeHistory'
 import { beginSessionView, beginSessionViewReturn, finishSessionView, readSessionView, recordSessionTerminalProcess,
-  recordSessionViewTerminal, type SessionViewPhase, type SessionViewTransition } from './sessionViewState'
-
-export interface SessionViewStatus {
-  view: 'chat' | 'terminal'
-  phase: 'idle' | SessionViewPhase
-  terminalId?: string
-}
+  recordSessionViewTerminal, type SessionViewTransition } from './sessionViewState'
 
 export interface RestoreChatView {
   generation:string
   read:(app:ChatProvider)=>Promise<void>
 }
 
-export function sessionViewStatus(chats: Chats, session: ChatSession): SessionViewStatus {
+function viewSession(chats:Chats,target:Target) {
+  if (target.projectId || target.worktreeId || target.turnId) throw appError('invalidConversationTarget')
+  return chats.session(target)
+}
+
+function sessionViewStatus(chats: Chats, session: ChatSession): SessionViewStatus {
   const current=readSessionView(chats.store,session.id)
-  if (!current) return {view:'chat',phase:'idle'}
-  if (current.phase==='terminal') return {view:'terminal',phase:'terminal',terminalId:current.terminalId!}
-  return {view:'chat',phase:current.phase}
+  const target=chats.target(session),provider=session.provider ?? 'claude'
+  const status:SessionViewStatus={view:'chat',phase:'idle',provider,canOpenTerminal:false,canReturnToChat:false}
+  if (!current) {
+    if (archived(chats.store,session.workspace)) status.issue=appError('activityArchived').issue
+    else if (!chats.supportsTerminal(session)) status.issue=appError('agentTerminalUnavailable').issue
+    else {
+      const reasons=conversationBlockers(chats.store,session)
+      if (chats.hasNativeReader(session.id)) reasons.push({code:'operationInProgress',args:[]})
+      if (reasons.length) status.issue=blockedError('cannotOpenAgentTerminal',reasons,', ').issue
+      else {
+        status.canOpenTerminal=true
+        status.confirmation={target,provider}
+      }
+    }
+    return status
+  }
+  status.phase=current.phase
+  if (current.phase==='returning') return { ...status,canReturnToChat:true }
+  if (current.phase==='terminal') {
+    status.view='terminal'
+    if (current.terminalId) status.terminalId=current.terminalId
+  }
+  try { requireTerminalExit(chats.store,target,current); status.canReturnToChat=true }
+  catch (error) {
+    if (current.phase==='terminal' && error instanceof ApplicationError) status.issue=error.issue
+  }
+  return status
+}
+
+function publishView(chats:Chats,request:Command,session:ChatSession,error?:unknown) {
+  const status=sessionViewStatus(chats,session)
+  if (error instanceof ApplicationError) status.issue=error.issue
+  chats.store.append(request,'session.view.changed',status)
+  return status
+}
+
+export async function readSessionViewStatus(chats:Chats,request:Command) {
+  const session=viewSession(chats,request.target)
+  const status=sessionViewStatus(chats,session)
+  if (status.canOpenTerminal) {
+    try { await chats.requireInstalled(session) }
+    catch (error) {
+      return {...status,canOpenTerminal:false,confirmation:undefined,
+        issue:error instanceof ApplicationError ? error.issue : appError('agentTerminalUnavailable').issue}
+    }
+  }
+  const latest=chats.store.sql.prepare(`SELECT payload FROM events WHERE kind='session.view.changed'
+    AND json_extract(target,'$.sessionId')=? AND json_extract(target,'$.conversationId')=? ORDER BY sequence DESC LIMIT 1`)
+    .get(session.id,session.conversation)
+  if (latest) {
+    const state=JSON.parse(String(latest.payload))
+    if ((status.canOpenTerminal || status.phase!=='idle') && state.provider===status.provider &&
+        state.phase===status.phase && isMessage(state.issue)) status.issue=state.issue
+  }
+  return status
+}
+
+export async function changeSessionView(chats:Chats,request:Command,destination:'terminal'|'chat') {
+  const session=viewSession(chats,request.target)
+  if (destination==='terminal') {
+    const confirmation=request.payload.confirmation
+    if (isRecord(confirmation) && !isDeepStrictEqual(confirmation.target,chats.target(session))) throw appError('invalidConversationTarget')
+    if (request.payload.confirmedPolicy!==true || !isRecord(confirmation) || confirmation.provider!==(session.provider ?? 'claude'))
+      throw appError('agentTerminalPolicyConfirmation')
+  }
+  try {
+    return destination==='terminal' ? await openSessionTerminal(chats,request,session) : await restoreSessionChat(chats,request,session)
+  } catch (error) {
+    const failure=error instanceof ApplicationError ? error :
+      appError(destination==='terminal'?'agentTerminalStartFailed':'nativeHistoryUnverified')
+    publishView(chats,request,session,failure)
+    throw failure
+  }
 }
 
 function requireIdle(chats: Chats, session: ChatSession, provider?: ChatProvider) {
@@ -34,12 +106,14 @@ function requireIdle(chats: Chats, session: ChatSession, provider?: ChatProvider
   if (reasons.length) throw blockedError('cannotOpenAgentTerminal',reasons,', ')
 }
 
-export async function openSessionTerminal(chats: Chats, request: Command) {
+async function openSessionTerminal(chats: Chats, request: Command,session:ChatSession) {
   const { store }=chats
-  const session=chats.session(request.target)
-  if (request.target.projectId || request.target.worktreeId || request.target.turnId) throw appError('invalidConversationTarget')
-  if (request.payload.confirmedPolicy!==true) throw appError('agentTerminalPolicyConfirmation')
-  if (store.receipt(request) || readSessionView(store,session.id)) return sessionViewStatus(chats,session)
+  if (store.receipt(request)) return sessionViewStatus(chats,session)
+  if (readSessionView(store,session.id)) {
+    store.once(request,()=>({alreadyOpening:true}))
+    return sessionViewStatus(chats,session)
+  }
+  if (!chats.supportsTerminal(session)) throw appError('agentTerminalUnavailable')
   requireIdle(chats,session)
   const app=await chats.connect(session,{strictResume:!!session.thread_id})
   requireIdle(chats,session,app)
@@ -53,6 +127,7 @@ export async function openSessionTerminal(chats: Chats, request: Command) {
       plan.program.processCwd!==latest.cwd) throw appError('agentTerminalOriginUnavailable')
   requireIdle(chats,latest,app)
   const { generation }=beginSessionView(store,request,origin)
+  publishView(chats,request,latest)
 
   const closing=chats.disconnectSession(session.id,true)
   try {
@@ -60,14 +135,22 @@ export async function openSessionTerminal(chats: Chats, request: Command) {
   } catch (error) {
     // A late resolution still proves that the chat can regain control. A rejected close cannot.
     void closing?.then(()=>{
-      if (store.sql.isOpen) finishSessionView(store,session.id,generation,'opening')
+      if (store.sql.isOpen) {
+        finishSessionView(store,session.id,generation,'opening')
+        publishView(chats,request,latest,error)
+      }
     }).catch(()=>{})
     throw error
   }
   const target=chats.target(latest)
   let terminalId:string|undefined
   try {
-    const terminal=spawnSessionTerminal(store,target,origin.provider,plan.program,plan.args,generation)
+    const terminal=spawnSessionTerminal(store,target,origin.provider,plan.program,plan.args,{
+      generation,onExit:()=>{
+        const current=readSessionView(store,session.id)
+        if (current?.generation===generation) publishView(chats,request,latest)
+      },
+    })
     terminalId=terminal.id
     const deadline=Date.now()+6500
     let knownPid=0
@@ -81,7 +164,7 @@ export async function openSessionTerminal(chats: Chats, request: Command) {
       // The first PTY frame proves the CLI is rendering. The adapter has already verified the native binding.
       if (status?.hasOutput && status.pid>0) {
         recordSessionViewTerminal(store,session.id,generation,{terminalId:terminal.id,processId:status.pid})
-        return sessionViewStatus(chats,session)
+        return publishView(chats,request,latest)
       }
       if (Date.now()>=deadline) throw appError('agentTerminalStartFailed')
       await delay(25)
@@ -121,12 +204,14 @@ function requireTerminalExit(store:Store,target:Target,current:SessionViewTransi
   throw appError('agentExitUnconfirmed')
 }
 
-export async function restoreSessionChat(chats:Chats,request:Command):Promise<SessionViewStatus> {
-  const {store}=chats,session=chats.session(request.target),target=chats.target(session)
-  if (request.target.projectId || request.target.worktreeId || request.target.turnId) throw appError('invalidConversationTarget')
+async function restoreSessionChat(chats:Chats,request:Command,session:ChatSession):Promise<SessionViewStatus> {
+  const {store}=chats,target=chats.target(session)
   if (store.receipt(request)) return sessionViewStatus(chats,session)
   const current=readSessionView(store,session.id)
-  if (!current) return sessionViewStatus(chats,session)
+  if (!current) {
+    store.once(request,()=>({alreadyInChat:true}))
+    return sessionViewStatus(chats,session)
+  }
   if (current.conversation!==session.conversation || current.threadId!==session.thread_id ||
       current.provider!==(session.provider ?? 'claude') || current.cwd!==session.cwd) throw appError('agentTerminalOriginUnavailable')
 
@@ -135,9 +220,10 @@ export async function restoreSessionChat(chats:Chats,request:Command):Promise<Se
     if (current.phase==='opening') {
       finishSessionView(store,session.id,current.generation,'opening')
       if (current.terminalId) releaseSessionTerminal(store,target,current.terminalId)
-      return sessionViewStatus(chats,session)
+      return publishView(chats,request,session)
     }
     beginSessionViewReturn(store,session.id,current.generation)
+    publishView(chats,request,session)
   }
   let history:NativeViewHistory|undefined
   await chats.connect(session,{strictResume:true},true,undefined,{
@@ -159,5 +245,5 @@ export async function restoreSessionChat(chats:Chats,request:Command):Promise<Se
     throw error
   }
   if (current.terminalId) releaseSessionTerminal(store,target,current.terminalId)
-  return sessionViewStatus(chats,session)
+  return publishView(chats,request,session)
 }

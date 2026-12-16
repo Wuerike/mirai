@@ -26,7 +26,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test, { type TestContext } from 'node:test'
-import { ApplicationError, appError, command, layoutFor, moveTab, removeTab, resourceMention, splitTab, tabKey, validTabLayout, type AccessMode, type Data, type Event as MiraiEvent, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
+import { ApplicationError, appError, command, layoutFor, moveTab, removeTab, resourceMention, SERVICE_API_REVISION, splitTab, tabKey, validTabLayout, type AccessMode, type Data, type Event as MiraiEvent, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { projectSessions, sessionKey } from '../../ui/src/navigation'
 import { projectMatches } from '../../ui/src/projects/projectMatches'
 import { filterPickerModels,modelKey,orderedEfforts,type PickerModel } from '../../ui/src/chat/pickerRules'
@@ -452,7 +452,8 @@ test('MIRAI-SESSION-VIEW T6 reverte eventos e recibos quando a gravação falha 
 })
 
 async function sessionViewFixture(t:TestContext) {
-  const providers=fixtureProviders(), base=providers.claude!
+  const providers:ProviderRegistry=fixtureProviders(), base=providers.claude!
+  providers.terminalProviders=['claude']
   const trace:string[]=[]
   const control:{plan?:Partial<SessionTerminalPlan>;problem?:Error;closing?:Promise<void>;exitEarly?:boolean;
     read?:(origin:SessionViewOrigin)=>Promise<NativeViewHistory>;
@@ -489,7 +490,8 @@ async function sessionViewFixture(t:TestContext) {
     })
   }
   const f=await fixture(t,{providers,accessMode:'ask-for-approval'})
-  const req=(target=f.first,id?:string)=>command('session.viewTerminal',target,{confirmedPolicy:true},id)
+  const req=(target=f.first,id?:string)=>command('session.viewTerminal',target,
+    {confirmedPolicy:true,confirmation:{target,provider:'claude'}},id)
   const enter=(request=req())=>f.chats.openSessionTerminal(request)
   const finish=async(id:string)=>{
     await f.call('terminal.write',f.first,{id,input:'exit\r'})
@@ -688,6 +690,77 @@ test('MIRAI-SESSION-VIEW T8 preserva o histórico se a conversa nativa sumir',{t
   assert.equal(chats.session(first).thread_id,thread)
   assert.deepEqual(store.events(0).find(e=>e.sequence===original.sequence),original)
   assert.equal(readSessionView(store,first.sessionId!)?.phase,'returning')
+})
+
+test('MIRAI-SESSION-VIEW T9 vincula a confirmação do desktop ao alvo e ao agente',async t=>{
+  const {store,first,create,call,trace}=await sessionViewFixture(t)
+  const peer=await create()
+  const status=await call('session.view',first)
+  assert.deepEqual(status.confirmation,{target:first,provider:'claude'})
+  const confirmed={confirmedPolicy:true,confirmation:status.confirmation}
+  for (const invalid of [peer,{...first,conversationId:'old-conversation'},{...first,workspaceId:'another-workspace'}])
+    await assert.rejects(call('session.viewTerminal',invalid,confirmed),{issue:{code:'invalidConversationTarget',args:[]}})
+  await assert.rejects(call('session.viewTerminal',{...first,environmentId:'other'},confirmed),
+    {issue:{code:'targetBelongsToAnotherEnvironment',args:[]}})
+  await assert.rejects(call('session.viewTerminal',first,{confirmedPolicy:true,confirmation:{target:first,provider:'codex'}}),
+    {issue:{code:'agentTerminalPolicyConfirmation',args:[]}})
+  await assert.rejects(call('session.viewTerminal',first,{confirmation:status.confirmation}),
+    {issue:{code:'agentTerminalPolicyConfirmation',args:[]}})
+  assert.equal(trace.length,0)
+  assert.equal(liveTerminalCount(store),0)
+})
+
+test('MIRAI-SESSION-VIEW T9 publica abertura, saída e volta da mesma sessão',{timeout:30000},async t=>{
+  const {store,first,control,call,finish}=await sessionViewFixture(t)
+  let release!:()=>void
+  control.closing=new Promise<void>(resolve=>{release=resolve})
+  const confirmation=(await call('session.view',first)).confirmation
+  const opening=call('session.viewTerminal',first,{confirmedPolicy:true,confirmation})
+  try {
+    await t.waitFor(async()=>assert.equal((await call('session.view',first)).phase,'opening'))
+    const phase=store.events(0).findLast(e=>e.kind==='session.view.changed')
+    assert.deepEqual(phase?.target,first)
+    assert.equal(phase?.payload.phase,'opening')
+  } finally { release() }
+  const terminal=await opening
+  assert.equal(terminal.phase,'terminal')
+  const repeated=command('session.viewTerminal',first,{confirmedPolicy:true,confirmation})
+  assert.equal((await dispatch(store,repeated)).terminalId,terminal.terminalId)
+  assert.equal((await call('session.view',first)).terminalId,terminal.terminalId)
+  await assert.rejects(call('session.viewChat',first),{issue:{code:'agentTerminalHasControl',args:[]}})
+  assert.deepEqual((await call('session.view',first)).issue,{code:'agentTerminalHasControl',args:[]})
+  await finish(String(terminal.terminalId))
+  assert.equal((await call('session.view',first)).canReturnToChat,true)
+  const chat=await call('session.viewChat',first)
+  assert.equal(chat.view,'chat')
+  assert.equal(chat.phase,'idle')
+  assert.equal((await dispatch(store,repeated)).phase,'idle')
+  assert.deepEqual(store.events(0).filter(e=>e.kind==='session.view.changed').map(e=>e.payload.phase),
+    ['opening','terminal','terminal','terminal','returning','idle'])
+})
+
+test('MIRAI-SESSION-VIEW T9 apresenta indisponibilidade e permite nova tentativa',{timeout:30000},async t=>{
+  const {first,control,providers,call,finish}=await sessionViewFixture(t)
+  providers.terminalProviders=[]
+  assert.deepEqual((await call('session.view',first)).issue,{code:'agentTerminalUnavailable',args:[]})
+  providers.terminalProviders=['claude']
+  providers.checkInstallation=async()=>{throw appError('agentUnavailableDetail','Claude Code','fixture')}
+  const missing=await call('session.view',first)
+  assert.equal(missing.canOpenTerminal,false)
+  assert.deepEqual(missing.issue,{code:'agentUnavailableDetail',args:['Claude Code','fixture']})
+  providers.checkInstallation=undefined
+  const confirmation=(await call('session.view',first)).confirmation
+  const confirmed={confirmedPolicy:true,confirmation}
+  control.problem=appError('agentTerminalOriginUnavailable')
+  await assert.rejects(call('session.viewTerminal',first,confirmed),{issue:{code:'agentTerminalOriginUnavailable',args:[]}})
+  const failed=await call('session.view',first)
+  assert.equal(failed.view,'chat')
+  assert.deepEqual(failed.issue,{code:'agentTerminalOriginUnavailable',args:[]})
+  assert.equal(failed.canOpenTerminal,true)
+  control.problem=undefined
+  const opened=await call('session.viewTerminal',first,confirmed)
+  await finish(String(opened.terminalId))
+  assert.equal((await call('session.view',first)).issue,undefined)
 })
 
 const unavailableSelection=(error:unknown)=>{
@@ -1268,7 +1341,7 @@ test('SESS-10 Contrato e base usam sessões comuns sem campos e tabelas de atrib
   for(const table of ['assignments','pending_questions','write_reservations','edit_conflicts','edit_authorizations','chat_deliveries'])
     assert.equal(store.sql.prepare('SELECT 1 FROM sqlite_master WHERE name=?').get(table),undefined)
   assert.throws(()=>command('session.end',{...first,delegationId:'retirado'} as Target),{issue:{code:'invalidCommandOrIncompatibleVersion',args:[]}})
-  assert.equal((await call('system.info',env)).apiRevision,25)
+  assert.equal((await call('system.info',env)).apiRevision,SERVICE_API_REVISION)
   const old=join(dir,'base-anterior.sqlite')
   const previous=new DatabaseSync(old)
   previous.exec("CREATE TABLE example (text TEXT); INSERT INTO example VALUES ('preservar'); PRAGMA user_version=1")

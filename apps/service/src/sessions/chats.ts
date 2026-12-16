@@ -15,7 +15,7 @@ import { clearGrants, initGrants } from './permissions'
 import { initAttachments, loadImages, readImages, saveImages, withoutImages } from './attachments'
 import { changeSession } from './lifecycle'
 import { readSessionView, requireChatControl, sessionViewBlocker } from './sessionViewState'
-import { openSessionTerminal, restoreSessionChat, type RestoreChatView } from './sessionView'
+import { changeSessionView, readSessionViewStatus, type RestoreChatView } from './sessionView'
 import { checkDirectoryScope, listSessions } from './directory'
 import { mentionedSessionStatus, mentionedTerminal } from './mentionedResources'
 import { confirmInHistory, sendSessionMessage } from './message'
@@ -228,11 +228,19 @@ export class Chats {
   }
 
   openSessionTerminal(request:Command) {
-    return this.serial(request.target,()=>openSessionTerminal(this,request))
+    return this.serial(request.target,()=>changeSessionView(this,request,'terminal'))
   }
 
   restoreSessionChat(request:Command) {
-    return this.serial(request.target,()=>restoreSessionChat(this,request))
+    return this.serial(request.target,()=>changeSessionView(this,request,'chat'))
+  }
+
+  viewSession(request:Command) {
+    return readSessionViewStatus(this,request)
+  }
+
+  supportsTerminal(session:ChatSession) {
+    return this.providers.terminalProviders?.includes(session.provider ?? 'claude') ?? false
   }
 
   createSession(request:Command) {

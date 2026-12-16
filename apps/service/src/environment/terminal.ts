@@ -143,7 +143,8 @@ function canAccess(s: Session, target: Target) {
   )) && (!target.worktreeId || target.worktreeId===s.target.worktreeId)
 }
 
-export function spawnSessionTerminal(store: Store, target: Target, name: string, program: AgentProgram, args: string[], generation?:string) {
+export function spawnSessionTerminal(store: Store, target: Target, name: string, program: AgentProgram, args: string[],
+  link?:{generation:string;onExit:()=>void}) {
   store.checkTarget({target})
   const row=store.sql.prepare('SELECT workspace,conversation,cwd,ended_at FROM chat_sessions WHERE id=?').get(target.sessionId ?? '')
   if (!row || row.workspace!==target.workspaceId || row.conversation!==target.conversationId ||
@@ -151,9 +152,13 @@ export function spawnSessionTerminal(store: Store, target: Target, name: string,
     throw appError('terminalUnavailableForThisTarget')
   if (target.workspaceId && archived(store,target.workspaceId)) throw appError('activityArchived')
   const id=randomUUID()
+  const generation=link?.generation
   if (generation) reserveSessionViewTerminal(store,target.sessionId!,generation,id,!program.fromWindows)
   const session=startTerminal(registryFor(store),target,String(row.cwd),name,id,program,[...program.prefix,...args],true,(exitCode)=>{
-    if (generation && store.sql.isOpen) recordSessionTerminalExit(store,target.sessionId!,generation,id,exitCode)
+    if (link && store.sql.isOpen) {
+      recordSessionTerminalExit(store,target.sessionId!,link.generation,id,exitCode)
+      link.onExit()
+    }
   })
   session.generation=generation
   // ConPTY assigns the process ID asynchronously after connecting its pipes.
