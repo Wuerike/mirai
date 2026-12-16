@@ -78,13 +78,6 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 
 /* Settings */
 .settings-detail .field-group { max-width: 30rem; }
-.tool-policy { display: grid; gap: 10px; max-width: 42rem; }
-.tool-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
-.tool-table caption { padding-bottom: 8px; color: var(--faint); font-size: var(--fs-xs); text-align: left; caption-side: top; }
-.tool-table :is(th, td) { padding: 7px 16px 7px 0; border-bottom: 1px solid var(--line); font-weight: 400; text-align: left; }
-.tool-table thead th { color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
-.tool-table td { width: 9rem; }
-.tool-table code { font-size: var(--fs-xs); }
 
 /* Activity management and archive */
 .managed-projects { display: grid; margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: var(--r-lg); }

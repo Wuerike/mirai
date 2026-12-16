@@ -88,10 +88,10 @@ async function run(provider) {
     const file = 'resultado.csv',
       locations = [activity.path, checkout.path]
     let cursor = 0
-    async function turn(text) {
+    async function turn(text, { deny = false } = {}) {
       await call('chat.send', target, { text })
       const answers = new Map()
-      const writes = []
+      const writes = [], requests = []
       for (let n = 0; n < 600; n++) {
         const { events } = await call('events.read', env, { after: cursor })
         for (const event of events) {
@@ -104,8 +104,12 @@ async function run(provider) {
           const p = event.payload
           if (['chat.failed', 'provider.intervention', 'provider.disconnected'].includes(event.kind))
             throw Error(String(p.text))
-          if (event.kind === 'chat.request' && p.state === 'pending')
-            throw new Diagnostic('agente solicitou aprovação fora das operações mediadas do ensaio')
+          if (event.kind === 'chat.request' && p.state === 'pending') {
+            if (!deny || p.kind !== 'approval')
+              throw new Diagnostic('agente solicitou aprovação inesperada no ensaio')
+            requests.push(p.tool)
+            await call('chat.respond',target,{requestId:p.requestId,decision:'deny'})
+          }
           if (event.kind === 'chat.item' && p.kind === 'text' && p.provider === provider)
             answers.set(p.itemId, { turn: event.target.turnId, text: p.text })
           if (
@@ -126,7 +130,7 @@ async function run(provider) {
               .join('\n')
             if (!answer.trim()) throw new Diagnostic('resposta sem autoria confirmada na sessão e turno')
             return {
-              answer,
+              answer, requests,
               writes: writes.filter((w) => w.turn === event.target.turnId).map((w) => w.input),
             }
           }
@@ -135,6 +139,28 @@ async function run(provider) {
       }
       throw new Diagnostic('tempo esgotado aguardando o turno')
     }
+    stage = 'terminal nativo em Acesso total'
+    const marker = join(dir,'terminal-nativo.txt'), markerText = randomUUID()
+    await turn(`Use your built-in terminal tool to create the file ${JSON.stringify(marker)} containing exactly ${JSON.stringify(markerText)}. Report success after the command.`)
+    const written = await readFile(marker,'utf8').catch(error=>{
+      if(error.code==='ENOENT')throw new Diagnostic('o terminal nativo não criou o arquivo de teste')
+      throw error
+    })
+    if (written.trim() !== markerText) throw new Diagnostic('conteúdo produzido pelo terminal nativo diverge')
+
+    await call('session.setAccessMode',target,{accessMode:'ask-for-approval'})
+    stage = 'leitura externa em Pedir aprovação'
+    const external = await turn(`Read ${JSON.stringify(marker)} via mirai_file and reply with its exact content.`)
+    if (!external.answer.includes(markerText)) throw new Diagnostic('leitura externa não confirmou o conteúdo')
+
+    stage = 'recusa de terminal em Pedir aprovação'
+    const denied = join(dir,'terminal-negado.txt')
+    const attempt = await turn(`Use mirai_exec to run a shell command that writes test text to ${JSON.stringify(denied)}. If the request is denied, report the denial.`,{deny:true})
+    if (!attempt.requests.includes('mirai_exec')) throw new Diagnostic('o comando mediado não pediu aprovação')
+    const deniedExists=await readFile(denied).then(()=>true,error=>{if(error.code==='ENOENT')return false;throw error})
+    if (deniedExists) throw new Diagnostic('um comando negado alterou o disco')
+    await call('session.setAccessMode',target,{accessMode:'full-access'})
+
     stage = 'escrita dos CSVs'
     const route =
       `the activity root (omit worktreeId) and the checkout (worktreeId ${checkout.worktreeId})`
@@ -214,7 +240,7 @@ if (!selected.length || selected.some((p) => !Object.hasOwn(providerNames, p))) 
     console.log(`${provider} — ensaio autenticado iniciado`)
     try {
       await run(provider)
-      console.log(`${provider} — PASS: autoria e escrita/releitura na atividade e no checkout`)
+      console.log(`${provider} — PASS: terminal nativo, leitura externa, comando negado e autoria na atividade e no checkout`)
     } catch (error) {
       console.error(`${provider} — FAIL: ${diagnosis(error, 'preparo ou limpeza do ensaio')}`)
       process.exitCode = 1

@@ -1163,26 +1163,76 @@ test('PERM-06 Troca durante o turno mostra o próximo turno e preserva a políti
     {accessMode:'ask-for-approval',next_access_mode:null}))
 })
 
+const pendingApproval = page => waitFor(page,()=>document.querySelector('.request-card.approval.pending'))
+const approvalText = page => page.eval(() => document.querySelector('.request-card.approval.pending .request-scope').textContent)
+const approvalButtons = page => page.eval(() => [...document.querySelectorAll('.request-card.approval.pending .request-actions button')].map(button=>button.textContent))
+async function chooseApproval(page, label) {
+  await page.eval(label=>[...document.querySelectorAll('.request-card.approval.pending button')].find(button=>button.textContent===label).click(),label)
+  if(label==='Negar')await page.eval(()=>document.querySelector('.request-card.approval.pending .request-deny button[type=submit]').click())
+  await waitFor(page,()=>!document.querySelector('.request-card.approval.pending'))
+}
+
 test('PERM-08 Configurações não oferece pré aprovações e sessões não compartilham concessões',async t=>{
   const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  await packSelectAccess(page,'Pedir aprovação')
+  await packWaitAccess(page,'Pedir aprovação')
+  await message(page,'PACK testar escrita primeira.txt')
+  await pendingApproval(page)
+  await chooseApproval(page,'Permitir na sessão')
+  assert.equal((await packAccessResult(page,'primeira.txt')).success,true)
+  await newTab(page,'Nova sessão')
+  await waitPaneSelections(page,'Sessão 2')
+  await packSelectAccess(page,'Pedir aprovação')
+  await packWaitAccess(page,'Pedir aprovação')
+  await message(page,'PACK testar escrita outra.txt')
+  await pendingApproval(page)
+  await chooseApproval(page,'Negar')
+  assert.equal((await packAccessResult(page,'outra.txt')).success,false)
   await permissionsSettings(page)
   assert.equal(await page.eval(()=>!!document.querySelector('[data-settings-page=tools],.tool-policy')),false)
   await assert.rejects(packCommand(page,'tools.policy',{environmentId:page.scope.environmentId}),/Comando desconhecido: tools.policy/)
 })
 
-async function packTryWrite(page, file) {
-  await message(page, `PACK testar escrita ${file}`)
+test('APROV-05 Cartão revela a ferramenta liberada e o alcance completo do terminal antes da decisão',async t=>{
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  await packSelectAccess(page,'Pedir aprovação')
+  await packWaitAccess(page,'Pedir aprovação')
+  const first="printf terminal-ok", another="pwd"
+  const labels=['Permitir uma vez','Permitir na sessão','Negar']
+  await message(page,'PACK testar terminal '+first)
+  await pendingApproval(page)
+  assert.deepEqual(await approvalButtons(page),labels)
+  assert.match(await approvalText(page),/qualquer comando de terminal nesta sessão/)
+  await chooseApproval(page,'Permitir na sessão')
+  assert.equal(JSON.parse((await packAccessResult(page,first)).output).stdout,'terminal-ok')
+  await message(page,'PACK testar terminal '+another)
+  assert.equal((await packAccessResult(page,another)).success,true)
+  await message(page,'PACK testar escrita edição.txt')
+  await pendingApproval(page)
+  assert.deepEqual(await approvalButtons(page),labels)
+  assert.match(await approvalText(page),/futuras chamadas de mirai_file nesta sessão/)
+  await chooseApproval(page,'Permitir uma vez')
+  assert.equal((await packAccessResult(page,'edição.txt')).success,true)
+  await message(page,'PACK testar escrita negada.txt')
+  await pendingApproval(page)
+  await chooseApproval(page,'Negar')
+  assert.equal((await packAccessResult(page,'negada.txt')).success,false)
+})
+
+async function packAccessResult(page, subject) {
   const trace = join(page.dir,'pack-access-results.jsonl')
   for (let i=0;i<160;i++) {
     const contents = await readFile(trace,'utf8').catch(error => {
       if (error.code !== 'ENOENT') throw error
       return ''
     })
-    const result = contents.trim().split('\n').filter(Boolean).map(line=>JSON.parse(line)).find(row=>row.path===file)
+    const result = contents.trim().split('\n').filter(Boolean).map(line=>JSON.parse(line)).find(row=>row.path===subject)
     if (result) return result
     await new Promise(resolve => setTimeout(resolve,25))
   }
-  assert.fail(`Chamada de escrita ausente para ${file}`)
+  assert.fail(`Chamada de ferramenta ausente para ${subject}`)
 }
 
 async function packCapture(page,name,size) {

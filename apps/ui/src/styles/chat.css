@@ -208,7 +208,7 @@ p.chat-start { text-align: center; }
 .request-actions, .request-deny { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .request-deny input { flex: 1; width: auto; min-width: 12rem; min-height: var(--h-md); font-size: var(--fs-sm); }
 .request-actions .icon { width: 15px; height: 15px; }
-.request-state, .request-answer { color: var(--faint); font-size: var(--fs-sm); }
+.request-scope, .request-state, .request-answer { color: var(--faint); font-size: var(--fs-sm); }
 .request-state:is(.allowed, .allowedSession), .request-answer.answered { color: var(--accent); }
 .request-state.denied { color: var(--danger); }
 .request-question { display: grid; gap: 10px; }

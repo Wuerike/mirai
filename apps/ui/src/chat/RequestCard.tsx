@@ -1,5 +1,5 @@
 import { t } from '../settings/text'
-import { useState, type KeyboardEvent } from 'react'
+import { useId, useState, type KeyboardEvent } from 'react'
 import { command, isRecord, type Data, type Event, type Target } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import { toolLabel, toolName } from './labels'
@@ -11,7 +11,9 @@ const stateLabels: Record<string, string> = { get allowed(){return t('allowed')}
 
 /** What the call touches: the command, the path, the address or the plan; otherwise its input. */
 function detail(tool: string, input: Data) {
-  for (const key of ['command', 'plan', 'file_path', 'notebook_path', 'path', 'url', 'pattern', 'query'])
+  if (typeof input.destination==='string' && typeof input.text==='string') return `${input.destination}\n${input.text}`
+  if (typeof input.terminal==='string' && typeof input.input==='string') return `${input.terminal}\n${input.input}`
+  for (const key of ['command', 'plan', 'file_path', 'filePath', 'filepath', 'notebook_path', 'path', 'url', 'pattern', 'query'])
     if (typeof input[key] === 'string' && input[key]) return String(input[key])
   return Object.keys(input).length ? JSON.stringify(input, null, 2) : tool
 }
@@ -64,28 +66,36 @@ interface CardProps { payload: Data; state: string; readOnly: boolean; busy: boo
 function ApprovalCard({ payload, state, readOnly, busy, send }: CardProps) {
   const [denying, setDenying] = useState(false), [reason, setReason] = useState('')
   const tool = String(payload.tool), input = isRecord(payload.input) ? payload.input : {}
+  const scopeId=useId()
   const plan = tool === 'ExitPlanMode', pending = state === 'pending'
+  const terminal=payload.access==='terminal'
+  const name = terminal ? 'Terminal' : tool.startsWith('mcp__') ? tool.slice(5).replace('__', ' / ') : toolName(tool)
+  const sessionGrant = !plan && payload.grantable === true
   const decide = (decision: string, message?: string) => void send('chat.respond', { decision, ...(message ? { message } : {}) })
   const buttons = pending || state === 'expired'
-  return <section className={`request-card approval ${state}`} aria-label={plan ? t('requestToExitPlanMode') : t('requestToUseTool', toolName(tool))}>
+  return <section className={`request-card approval ${state}`} aria-label={plan ? t('requestToExitPlanMode') : t('requestToUseTool', name)}>
     <header className="request-header">{plan ? t('plan') : t('approval')}</header>
-    <p className="request-title">{plan ? t('claudeExitPlanModePrompt') : <>{t('claudeToolRequestPrefix')} <strong>{toolName(tool)}</strong></>}</p>
+    <p className="request-title">{plan ? t('claudeExitPlanModePrompt') : <strong>{name}</strong>}</p>
     <pre className="request-detail">{detail(tool, input)}</pre>
+    {pending && sessionGrant && <p className="request-scope" id={scopeId}>
+      {t('approvalOnceScope')} {terminal ? t('approvalTerminalScope') : t('approvalToolScope',name)}
+    </p>}
     {!pending && <p className={`request-state ${state}`}>{stateLabels[state] ?? state}{typeof payload.message === 'string' && ` · ${payload.message}`}</p>}
     {buttons && !readOnly && (denying && pending ? <form className="request-deny" onSubmit={e => { e.preventDefault(); decide('deny', reason.trim()) }}>
       <input aria-label={t('reasonForDenial')} placeholder={t('optionalDenialReason')} autoComplete="off" value={reason} onChange={e => setReason(e.target.value)}/>
       <button type="submit" className="danger" disabled={busy}>{t('deny')}</button>
       <button type="button" className="ghost-button" disabled={busy} onClick={() => setDenying(false)}>{t('cancel')}</button>
     </form> : <div className="request-actions">
-      <button type="button" className="primary" disabled={!pending || busy} onClick={() => decide('allow')}>{t('allow')}</button>
-      {!plan && payload.grantable !== false && <button type="button" className="ghost-button" disabled={!pending || busy} onClick={() => decide('allowSession')}>{t('allowForThisSession')}</button>}
+      <button type="button" className="primary" disabled={!pending || busy} onClick={() => decide('allow')}>{t('allowOnce')}</button>
+      {sessionGrant && <button type="button" className="ghost-button" aria-describedby={pending?scopeId:undefined}
+        disabled={!pending || busy} onClick={() => decide('allowSession')}>{t('allowForThisSession')}</button>}
       <button type="button" className="ghost-button" disabled={!pending || busy} onClick={() => setDenying(true)}>{t('deny')}</button>
     </div>)}
   </section>
 }
 
 function QuestionCard({ payload, state, readOnly, busy, send }: CardProps) {
-  const questions = questionsOf(payload), free = payload.tool === 'mirai_ask'
+  const questions = questionsOf(payload)
   const answers = isRecord(payload.answers) ? payload.answers : {}
   const [picked, setPicked] = useState<Record<string, string[]>>({}), [other, setOther] = useState<Record<string, string>>({})
   const pending = state === 'pending' && !readOnly
@@ -95,12 +105,7 @@ function QuestionCard({ payload, state, readOnly, busy, send }: CardProps) {
     return q.multiSelect ? [...chosen, ...typed ? [typed] : []] : typed ? [typed] : chosen.slice(0, 1)
   }
   const complete = questions.every(q => answer(q).length)
-  function submit(values: Record<string, string[]>) {
-    if (free) {
-      const text = values[questions[0]?.question]?.[0] ?? ''
-      void send('chat.answer', { text, answers: { answer: text } })
-    } else void send('chat.respond', { answers: values })
-  }
+  const submit=(answers:Record<string,string[]>)=>void send('chat.respond',{answers})
   const collect = () => Object.fromEntries(questions.map(q => [q.question, answer(q)]))
   function pick(q: Question, label: string) {
     // One question with one choice is answered by the click.
@@ -129,11 +134,11 @@ function QuestionCard({ payload, state, readOnly, busy, send }: CardProps) {
             {numbered && i < 9 && <kbd className="request-number" title={t('answerShortcutKey', i + 1)}>{i + 1}</kbd>}<span><strong>{o.label}</strong>{o.description && <small>{o.description}</small>}</span>
           </button>)}
         </fieldset>}
-        <textarea className="request-other" rows={free ? 3 : 1} aria-label={free ? t('answerNoun') : t('otherAnswer')} placeholder={free ? t('writeYourAnswer') : t('otherAnswerPlaceholder')}
+        <textarea className="request-other" rows={q.options.length ? 1 : 3} aria-label={q.options.length ? t('otherAnswer') : t('answerNoun')} placeholder={q.options.length ? t('otherAnswerPlaceholder') : t('writeYourAnswer')}
           value={other[q.question] ?? ''} onChange={e => setOther(current => ({ ...current, [q.question]: e.target.value }))}/>
       </>}
     </div>)}
-    {pending && (free || questions.length > 1 || questions.some(q => q.multiSelect) || Object.values(other).some(v => v.trim())) &&
+    {pending && (questions.length > 1 || questions.some(q => q.multiSelect || !q.options.length) || Object.values(other).some(v => v.trim())) &&
       <div className="request-actions"><button type="button" className="primary" disabled={busy || !complete} onClick={() => submit(collect())}>
         <Icon name="send"/>{t('submitAnswer')}</button></div>}
   </section>

@@ -49,6 +49,11 @@ Claude.prototype.send = async function(threadId, {text}) {
       event('started',{})
       this.packAccessCall = { id, path, finish: () => event('completed',{ status:'completed', durationMs:1 }) }
       event('tool',{tool:'mirai_file',args:{operation:'write',path,content:'Edição comprovada'}, requestId:id,callId:id})
+    } else if (text.startsWith('PACK testar terminal ')) {
+      const command=text.slice('PACK testar terminal '.length), id=randomUUID()
+      event('started',{})
+      this.packAccessCall = {id,path:command,finish:()=>event('completed',{status:'completed',durationMs:1})}
+      event('tool',{tool:'mirai_exec',args:{command},requestId:id,callId:id})
     } else if (text === 'PACK manter turno aberto') {
       this.packWaiting = true
       event('started', {})

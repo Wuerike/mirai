@@ -4,7 +4,7 @@ import { command, isRecord, type AccessMode, type Command, type Data, type Targe
 import type { Store } from '../storage/database'
 import { activeMode, grant, granted, permissionKey } from './permissions'
 
-/** A question of a card: AskUserQuestion's, or mirai_ask's with no options (free answer). */
+/** A structured question. An empty option list accepts a free answer. */
 export interface Question { question: string; header?: string; options: { label: string; description?: string }[]; multiSelect: boolean }
 /** `grantable: false`: the card offers no "Permitir nesta sessão" (the session cards this tool every time). `agentId`: the subagent (task id) that asks. */
 export interface Ask { kind: 'approval' | 'question'; tool: string; input: Record<string, unknown>; questions?: Question[]; grantable?: boolean; access?: 'read' | 'terminal'; agentId?: string; queuedMessage?: string; signal?: AbortSignal }
