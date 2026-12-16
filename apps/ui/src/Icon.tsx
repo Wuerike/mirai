@@ -1,4 +1,9 @@
 const paths = {
+  claudeMark: 'M12 2v20M2 12h20M5 5l14 14M5 19 19 5M8 3l8 18M3 16l18-8',
+  copilotMark: 'M8 7V5m8 2V5M5 7h14v12H5ZM3 10h2m14 0h2m-12 1v2m6-2v2',
+  compassStar: 'M12 3c0 5-4 9-9 9 5 0 9 4 9 9 0-5 4-9 9-9-5 0-9-4-9-9Z',
+  summaryCard: 'M3 4h18v16H3zM7 8h10M7 12h7M7 16h10',
+  historyFolder: 'M3 5h6l2 2h10v5H3ZM3 16h18v4H3Z',
   tasks: 'M11 6h9M11 12h9M11 18h9m-16.5-12 1.5 1.5L8 4.5m-4.5 7.5 1.5 1.5L8 10.5m-4.5 7.5 1.5 1.5L8 16.5',
   play:'m7 4 14 8-14 8z',
   copy:'M8 8h12v13H8zM5 17H3V3h12v2',

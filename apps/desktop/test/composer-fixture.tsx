@@ -1,3 +1,4 @@
+import {Icon} from "../../ui/src/Icon"
 import {HandoffStatus,HandoffSummaryReceipt,type HandoffAttempt,type HandoffRecovery} from "../../ui/src/chat/HandoffStatus"
 import {PickerHandoffReview} from "../../ui/src/chat/PickerHandoffReview"
 import "./picker-fixture.css"
@@ -79,7 +80,7 @@ const opus:PickerModel={provider:'claude',value:'opus',displayName:'Opus 4.6',de
   efforts:['max','high','medium','low'],defaultEffort:'high'}
 const sonnet:PickerModel={...opus,value:'sonnet',displayName:'Sonnet 4.6',description:'Equilíbrio entre velocidade e qualidade',defaultEffort:'medium'}
 const gpt:PickerModel={provider:'codex',value:'gpt',displayName:'GPT-5.4',description:'Programação e mudanças em vários arquivos',
-  efforts:['xhigh','high','medium'],defaultEffort:'xhigh'}
+  efforts:['xhigh','high','medium','low'],defaultEffort:'xhigh'}
 const catalogModels=[
   opus,sonnet,{...opus,value:'old',displayName:'Opus 4.1',legacy:true},
   gpt,{provider:'codex',value:'old',displayName:'GPT anterior',description:'Modelo anterior',legacy:true},
@@ -97,8 +98,7 @@ function demoAgents(options:PickerDemo):CatalogAgent[]{
     Object.assign(agent,{state:options.codex,message:'Catálogo offline',models:options.codex==='unavailable'?agent.models:[]})
   }
   if(options.long)agents[1].models.push(...Array.from({length:16},(_,index)=>({...gpt,value:'gpt-'+index,displayName:'GPT-5.4 '+index})))
-  if(options.eight)for(const label of ['Gemini','Mistral','Qwen','Perplexity']){
-    const id=label.toLowerCase()
+  if(options.eight)for(const [id,label] of [['gemini','Gemini CLI'],['aider','Aider'],['goose','Goose'],['amp','Amp']]){
     agents.push({id,label,state:'ready',models:[{provider:id,value:'one',displayName:label+' 1',description:''}]})
   }
   return agents
@@ -132,8 +132,11 @@ function PickerDemo({options}:{options:PickerDemo}){
     recovery.current=command.action
     popup.current?.showPopover()
   }
-  return <section className="conversation-body picker-demo" style={{width:options.width??872,height:options.width===368?575:demoHeight}}>
-    <header className="session-title-heading"><span>Sessão de teste</span><small>{options.started?'Sessão iniciada':'Rascunho'}</small></header>
+  const height=options.width===368?575:demoHeight
+  return <div className="picker-demo-frame" data-started={options.started||undefined} data-narrow={options.width===368||undefined} style={{width:options.width??872,height}}>
+    {options.started&&<header className="picker-demo-shell"><Icon name="panel"/>Painel lateral</header>}
+    <section className="conversation-body picker-demo" style={{height}}>
+      <header className="session-title-heading"><span><Icon name="chat"/>Sessão de teste</span><small>{options.started?'Sessão iniciada':'Rascunho'}</small></header>
     <div className="history-scroll">
       {options.started&&<div className="picker-demo-history">
         <div className="user-message"><div className="user-bubble">Revise o fluxo de seleção do composer.</div></div>
@@ -152,7 +155,7 @@ function PickerDemo({options}:{options:PickerDemo}){
       <div className="composer-bar">
         <MenuButton label="Agente, modelo e esforço" role="dialog" placement="above" menuClassName="model-catalog-menu"
           button={<><PickerAgentMark provider={displayed.model.provider}/>{delivered?'Codex':'Claude Code'} <span>·</span> <b>{displayed.model.displayName}</b> <span>·</span>
-            <span className="picker-trigger-effort">{effortLabel(displayed.effort!)}</span></>} className="composer-chip picker-trigger"
+            <span className="picker-trigger-effort">{displayed.effort&&effortLabel(displayed.effort)}</span><Icon name="chevron"/></>} className="composer-chip picker-trigger"
           popupRef={node=>{popup.current=node}} onOpen={()=>{
             const next=recovery.current
             recovery.current=undefined
@@ -173,11 +176,12 @@ function PickerDemo({options}:{options:PickerDemo}){
           {review&&<PickerHandoffReview origin={confirmed} review={{id:'fixture',selection,resume:false}} mode={mode}
             onBack={back} onMode={setMode} onConfirm={close}/>}</>}
         </MenuButton>
-        <span className="composer-mode"><button type="button" className="composer-chip">Padrão</button></span>
-        <button type="button" className="composer-send" disabled aria-label="Enviar">↑</button>
+        <span className="composer-mode"><button type="button" className="composer-chip"><Icon name="shield"/>Padrão<Icon name="chevron"/></button></span>
+        <button type="button" className="composer-send" disabled aria-label="Enviar"><Icon name="send"/></button>
       </div>
     </form>
-  </section>
+    </section>
+  </div>
 }
 
 export function mountPicker(options:PickerDemo={}){
@@ -193,13 +197,13 @@ function showPickerFixture(){
   if(area)area.style.cssText='position:fixed;inset:0 auto auto 0;z-index:999;background:var(--canvas)'
 }
 
-export function mountAppliedPicker(target:Target,model:string,modelLabel:string,effort:EffortLevel){
+export function mountAppliedPicker(target:Target,model:string,modelLabel:string,effort:EffortLevel,connected=true){
   const session:Session={key:sessionKey(target),target,title:'Sessão de teste',provider:'claude',model,modelLabel,effort,
     role:'independent',accessMode:'workspace-write',events:[],pendingRequests:[],running:false,tasks:[],queue:{items:[],paused:false}}
   mountFixture(<section className="conversation-body picker-demo picker-applied" style={{width:872,height:170}}>
-    <header className="session-title-heading"><span>Sessão de teste</span><small>Rascunho</small></header>
+    <header className="session-title-heading"><span><Icon name="chat"/>Sessão de teste</span><small>Rascunho</small></header>
     <div className="history-scroll"/>
-    <Composer session={session} connected available canExecute failed={false} onResume={()=>{}}/>
+    <Composer session={session} connected={connected} available canExecute={connected} failed={false} onResume={()=>{}}/>
   </section>)
   showPickerFixture()
 }

@@ -143,17 +143,22 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
     if(picker&&agent==='claude')return [
       {value:'opus',displayName:'Opus 4.6',description:'Tarefas complexas e análise profunda',efforts:['low','medium','high','max'],defaultEffort:'high'},
       {value:'sonnet',displayName:'Sonnet 4.6',description:'Equilíbrio entre velocidade e qualidade',efforts:['medium','high'],defaultEffort:'medium'},
+      {value:'shared',displayName:'Shared Claude',description:''},
     ]
     if(picker&&agent==='codex')return [
       {value:'gpt',displayName:'GPT-5.4',description:'Programação e mudanças em vários arquivos',efforts:['medium','high','xhigh'],defaultEffort:'xhigh'},
       {value:'mini',displayName:'GPT-5.4 mini',description:'Modelo menor',efforts:['low','medium'],defaultEffort:'medium'},
+      {value:'shared',displayName:'Shared Codex',description:''},
     ]
     return [{value:'modelo-'+agent,displayName:'Modelo '+agent,description:agent}]
 
   }
   if(picker){
     Agent.prototype.setModel=async function(model){this.pickerModel=model}
-    Agent.prototype.setEffort=async function(effort){this.pickerEffort=effort}
+    Agent.prototype.setEffort=async function(effort){
+      if(existsSync(join(dir,'picker-reject-effort')))throw Error('O modelo rejeitou o esforço escolhido')
+      this.pickerEffort=effort
+    }
   }
   Agent.prototype.history=async thread=>{
     if(!existsSync(join(dir,'comprovante-disponivel')))return []
@@ -232,7 +237,7 @@ if(mode==='setup-history'){
   store.append(command('chat.send',session),'chat.message',{role:'user',text:'Histórico guardado antes da remoção'})
 }
 store.close()
-const agents=scripted?{...providerRegistry(),checkInstallation:undefined}:controlledAgents(mode==='offline')
+const agents=scripted?{...providerRegistry(),checkInstallation:undefined}:controlledAgents(mode==='offline',mode==='picker-acp')
 if(setup)agents.checkInstallation=async id=>{
   if(!existsSync(join(dir,'agent-present-'+id)))throw appError('agentUnavailableDetail',id,id)
 }

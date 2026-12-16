@@ -659,6 +659,7 @@ export const en = {
     pickerRetrySummary: "Retry summary",
     pickerAnotherModel: "Choose another model",
     pickerRetryCatalog: "Try again",
+    pickerModelUnavailable: "The selected model is no longer available in this agent’s catalogue.",
     searchProjects: "Search projects",
     searchForAProjectToAdd: "Search for a project to add…",
     noRegisteredProjects: "No registered projects.",

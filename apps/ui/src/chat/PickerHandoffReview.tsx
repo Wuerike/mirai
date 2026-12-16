@@ -9,8 +9,8 @@ export type PickerReview={id:string;resume:boolean;selection:PickerSelection}
 type Props={review:PickerReview;origin:PickerSelection;mode?:HandoffMode;onMode:(mode:HandoffMode)=>void;onBack:()=>void;onConfirm:()=>void;disabled?:boolean;error?:string}
 
 const modes=[
-  {value:'summary',title:'pickerSummary',description:'pickerSummaryHelp',icon:'fileText'},
-  {value:'history',title:'pickerHistory',description:'pickerHistoryHelp',icon:'folderOpen'},
+  {value:'summary',title:'pickerSummary',description:'pickerSummaryHelp',icon:'summaryCard'},
+  {value:'history',title:'pickerHistory',description:'pickerHistoryHelp',icon:'historyFolder'},
 ] as const
 
 function AgentSelection({selection,label}:{selection:PickerSelection;label:string}){

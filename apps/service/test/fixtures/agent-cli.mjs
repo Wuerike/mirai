@@ -8,11 +8,12 @@ import {answer,communication,draftsContext} from './agent-script.mjs'
 const [name,agentVersion='1.19.6',behavior,trace,allowed]=process.argv.slice(2),pending=new Map(),requests=new Map()
 let thread=randomUUID(), turnId, dynamicTools, config, instructions
 let pickerModel='reasoning', pickerEffort='low'
+const enhancedModel=process.env.MIRAI_FIXTURE_PICKER_CATALOG==='1'
 const pickerOptions=()=>[
   {id:'model',category:'model',type:'select',currentValue:pickerModel,
-    options:[{value:'reasoning',name:'Reasoning'},{value:'plain',name:'Plain'}]},
-  ...pickerModel==='reasoning'?[{id:'reason',category:'thought_level',type:'select',currentValue:pickerEffort,
-    options:[{value:'low',name:'Low'},{value:'high',name:'High'}]}]:[],
+    options:[{value:'reasoning',name:'Reasoning'},{value:'plain',name:'Plain'},...enhancedModel?[{value:'enhanced',name:'Enhanced'}]:[]]},
+  ...pickerModel!=='plain'?[{id:'reason',category:'thought_level',type:'select',currentValue:pickerEffort,
+    options:[pickerModel==='enhanced'?{value:'medium',name:'Medium'}:{value:'low',name:'Low'},{value:'high',name:'High'}]}]:[],
 ]
 let server,seq=100,activePrompt
 const installed=behavior==='installed'
@@ -132,8 +133,10 @@ async function handle({method,params,id,result,error}){
   if(method==='session/set_config_option'){
     assert.equal(params.sessionId,thread)
     if(behavior==='acp-effort'){
-      if(params.configId==='model')pickerModel=params.value
-      else {assert.equal(params.configId,'reason');assert.equal(pickerModel,'reasoning');pickerEffort=params.value}
+      if(params.configId==='model'){
+        pickerModel=params.value
+        if(pickerModel==='enhanced')pickerEffort='medium'
+      }else {assert.equal(params.configId,'reason');assert.notEqual(pickerModel,'plain');pickerEffort=params.value}
       reply(id,{configOptions:pickerOptions()})
       return
     }

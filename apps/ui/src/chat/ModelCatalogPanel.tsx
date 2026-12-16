@@ -19,9 +19,12 @@ const effortLabels={
 } as const
 export const effortLabel=(effort:EffortLevel)=>t(effortLabels[effort])
 
-const marks:Record<string,string>={claude:'✳',codex:'›_',opencode:'‹/›',copilot:'♙'}
+const marks={claude:'claudeMark',codex:'terminal',opencode:'code',copilot:'copilotMark',gemini:'compassStar'} as const
 export function PickerAgentMark({provider}:{provider:string}){
-  return <span aria-hidden="true" className="picker-agent-mark" data-provider={provider}>{Object.hasOwn(marks,provider)?marks[provider]:provider.slice(0,1).toUpperCase()}</span>
+  const icon=Object.hasOwn(marks,provider)?marks[provider as keyof typeof marks]:undefined
+  return <span aria-hidden="true" className="picker-agent-mark" data-provider={provider}>
+    {icon?<Icon name={icon}/>:provider.slice(0,1).toUpperCase()}
+  </span>
 }
 
 export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,onRetry,initialFilter,action,notice,hidden,error,loadingEffort}:Props){

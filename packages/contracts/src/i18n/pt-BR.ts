@@ -661,6 +661,7 @@ export const ptBR = {
     pickerRetrySummary: "Tentar resumo novamente",
     pickerAnotherModel: "Escolher outro modelo",
     pickerRetryCatalog: "Tentar novamente",
+    pickerModelUnavailable: "O modelo selecionado saiu do catálogo do agente.",
     searchProjects: "Buscar projeto",
     searchForAProjectToAdd: "Buscar projeto para adicionar…",
     noRegisteredProjects: "Nenhum projeto cadastrado.",

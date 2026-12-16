@@ -24,6 +24,8 @@ function catalogModels(data:Data,provider:ProviderName):PickerModel[]{
   }):[]
 }
 
+const hasModelSpecificEffort=(provider:string)=>provider==='opencode'||provider==='copilot'
+
 function configuration({model,effort}:PickerSelection):ChatConfiguration|undefined{
   return isProviderName(model.provider)?{provider:model.provider,model:model.value,effort}:undefined
 }
@@ -39,6 +41,7 @@ function switchBlocker(session:Session,attempt?:HandoffAttempt){
 
 export function useProviderModelPicker({session,connected,inventory}:Options){
   const provider=session.provider??'claude'
+  const activeCatalogModel=hasModelSpecificEffort(provider)?session.model:undefined
   const [catalogs,setCatalogs]=useState<Partial<Record<ProviderName,Catalog>>>({})
   const catalogRequests=useRef(new Set<ProviderName>())
   const [names,setNames]=useState<Partial<Record<ProviderName,PickerModel[]>>>({})
@@ -92,17 +95,21 @@ export function useProviderModelPicker({session,connected,inventory}:Options){
   const blocked=switchBlocker(session,attempt)
   const transferBlocked=attempt?.state==='pending'||attempt?.state==='uncertain'
   const canOpen=connected&&!session.ended&&!transferBlocked
+  const modelAvailable=destination?.models?.some(model=>model.value===selection.model.value)
+  const selectionIssue=changed&&(destination?.state==='unavailable'||destination?.state==='error')?destination.message:
+    changed&&destination?.state==='ready'&&!modelAvailable?t('pickerModelUnavailable'):undefined
   const disabled=preparing||applying||effortLoading||!canOpen||destination?.state!=='ready'||
-    !destination.models?.some(model=>model.value===selection.model.value)||!!effortError||needsHandoff&&!!blocked
+    !modelAvailable||!!effortError||needsHandoff&&!!blocked
   const cancel=useCallback((id:string)=>{void request('handoff.cancel',{id}).catch(()=>{})},[request])
   useEffect(()=>()=>{preparation.current++;effortRequest.current++;if(reviewId.current)cancel(reviewId.current)},[cancel])
 
-  const loadCatalog=useCallback(async(id:ProviderName)=>{
+  const loadCatalog=useCallback(async(id:ProviderName,model?:string)=>{
     if(catalogRequests.current.has(id))return
     catalogRequests.current.add(id)
     setCatalogs(previous=>({...previous,[id]:{}}))
     try{
-      const models=catalogModels(await request('chat.models',{provider:id}),id)
+      const models=catalogModels(await request('chat.models',{provider:id,model}),id).map(item=>
+        item.value===model&&item.efforts===undefined?{...item,efforts:[]}:item)
       setCatalogs(previous=>({...previous,[id]:{models}}))
       setNames(previous=>({...previous,[id]:models}))
     }catch(error){
@@ -112,9 +119,9 @@ export function useProviderModelPicker({session,connected,inventory}:Options){
 
   useEffect(()=>{
     if(open&&connected)for(const client of readyAgents){
-      if(client.status==='ready'&&!catalogs[client.id])void loadCatalog(client.id)
+      if(client.status==='ready'&&!catalogs[client.id])void loadCatalog(client.id,client.id===provider?activeCatalogModel:undefined)
     }
-  },[open,connected,readyAgents,catalogs,loadCatalog])
+  },[open,connected,readyAgents,catalogs,loadCatalog,provider,activeCatalogModel])
 
   function focusSearch(){
     requestAnimationFrame(()=>element.current?.querySelector<HTMLInputElement>('.picker-search input')?.focus())
@@ -142,7 +149,7 @@ export function useProviderModelPicker({session,connected,inventory}:Options){
 
   function choose(model:PickerModel){
     const key=modelKey(model)
-    if(key===modelKey(selection.model)&&!effortError)return
+    if(key===modelKey(selection.model)&&!effortError&&(!hasModelSpecificEffort(model.provider)||selection.model.efforts!==undefined))return
     const token=++effortRequest.current
     setError('')
     setEffortError('')
@@ -151,7 +158,7 @@ export function useProviderModelPicker({session,connected,inventory}:Options){
     setDraft({model,effort:same?confirmed.effort:model.defaultEffort})
     // ACP can advertise effort only for the model selected in the disposable catalogue session.
     const provider=model.provider
-    if((provider!=='opencode'&&provider!=='copilot')||model.efforts!==undefined)return
+    if(!hasModelSpecificEffort(provider)||model.efforts!==undefined||!isProviderName(provider))return
     setEffortLoading(true)
     void request('chat.models',{provider,model:model.value}).then(data=>{
       if(token!==effortRequest.current)return
@@ -203,7 +210,7 @@ export function useProviderModelPicker({session,connected,inventory}:Options){
     const recovery=nextOpen.current
     nextOpen.current=undefined
     setInitialFilter(recovery?.attempt.configuration?.provider)
-    for(const client of readyAgents)if(client.status==='ready')void loadCatalog(client.id)
+    for(const client of readyAgents)if(client.status==='ready')void loadCatalog(client.id,client.id===provider?activeCatalogModel:undefined)
     if(recovery?.attempt.configuration&&recovery.action!=='catalog'){
       const value=makeSelection(recovery.attempt.configuration)
       setDraft(value)
@@ -284,7 +291,7 @@ export function useProviderModelPicker({session,connected,inventory}:Options){
     {()=> <>
       <ModelCatalogPanel agents={agents} confirmed={confirmed} selection={selection} initialFilter={initialFilter}
         hidden={!!review} onSelect={choose} onEffort={(effort:EffortLevel)=>{setError('');setDraft({...selection,effort})}}
-        onRetry={id=>{if(isProviderName(id))void loadCatalog(id)}} loadingEffort={effortLoading} error={error||effortError}
+        onRetry={id=>{if(isProviderName(id))void loadCatalog(id,id===provider?activeCatalogModel:undefined)}} loadingEffort={effortLoading} error={error||effortError||selectionIssue}
         notice={needsHandoff&&<div className="picker-switch-notice"><span aria-hidden="true">⇄</span><div>
           <strong>{blocked?`${t('switchUnavailablePrefix')} ${blocked}`:t('pickerContextRequired')}</strong>
           <small>{t('pickerDestination',pickerAgentName(selection.model.provider),selection.model.displayName)}</small>
@@ -294,7 +301,7 @@ export function useProviderModelPicker({session,connected,inventory}:Options){
           else apply()
         }}>{preparing||applying?t('loading'):t(needsHandoff?'pickerReviewSwitch':'apply')}</button>}/>
       {review&&<PickerHandoffReview review={review} origin={confirmed} mode={mode} onMode={setMode}
-        onBack={()=>{leaveReview();focusSearch()}} onConfirm={submitReview} disabled={disabled} error={error||(destination?.state==='unavailable'||destination?.state==='error'?destination.message:undefined)}/>}
+        onBack={()=>{leaveReview();focusSearch()}} onConfirm={submitReview} disabled={disabled} error={error||selectionIssue}/>}
     </>}
   </MenuButton>
   const status=<><HandoffStatus attempt={attempt} disabled={!connected||session.ended||!!blocked&&attempt?.state!=='uncertain'}

@@ -2,7 +2,7 @@ import { appError, eventErrorFields } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import type { ClaudeFrame } from './claudeProtocol'
 import { isEffortLevel, isRecord, type AccessMode, type ChatModel, type Data, type EffortLevel } from '@mirai/contracts'
-import { forkClaudeHistory, getClaudeSession, claudeSessionId } from './claudeHistory'
+import { forkClaudeHistory, getClaudeSession, claudeHandoffReceipt, claudeSessionId } from './claudeHistory'
 import { openClaudeTransport, type ClaudeProgramSource } from './claudeTransport'
 import { resolveAgentProgram } from './program'
 import { createTranslator, type TimelineEvent } from './translate'
@@ -268,6 +268,11 @@ export class Claude implements ChatProvider {
   }
   forkThread(thread:string,lastMessage:string) {
     return forkClaudeHistory(this.cwd,thread,lastMessage)
+  }
+
+  findHandoffReceipt(thread:string,marker:string,turnId?:string){
+    if(thread===this.thread)return claudeHandoffReceipt(this.cwd,thread,marker,turnId)
+    return Promise.resolve(undefined)
   }
 
   async history(thread:string):Promise<Data[]> {

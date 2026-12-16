@@ -242,7 +242,7 @@ async function confirmConfiguration(chats:Chats,request:Command,session:ChatSess
     current(chats,chats.session(request.target),row)
     if(mode==='summary'){
       phase='summary'
-      row.reviewed=await chats.summarize(session,contextMessages(store,session,0,row.end_seq))
+      row.reviewed=await chats.summarize(session,contextMessages(store,session,0,row.end_seq,{full:true}))
       if(!row.reviewed.trim())throw appError('theSourceDidNotFinishTheSummary')
       content={text:row.reviewed}
     }else content=handoffHistory(store,session,row.end_seq)

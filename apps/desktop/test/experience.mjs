@@ -3322,7 +3322,7 @@ test('AGENT-01 seleção inicial exibe o padrão e permite trocar antes do prime
   await waitFor(page,()=>document.querySelector('.picker-trigger .picker-agent-mark')?.dataset.provider==='opencode')
 })
 
-test('AGENT-03 provider sem login ou indisponível mantém o rascunho',async t=>{
+test('PICKER-C22 Motivos do inventário mantêm o rascunho',async t=>{
   const page=await desktop(t,'setup')
   await continueWithoutAgent(page)
   await writeFile(join(page.dir,'agent-present-claude'),'externo')
@@ -4848,7 +4848,20 @@ const pick=async(page,selector)=>{await clickCenter(page,selector)}
 const pickerCapture=async(page,name,width=872)=>{
   if(process.env.MIRAI_PICKER_CAPTURES){
     await page.moveAt(width-4,5)
-    await page.eval(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+    await page.eval(async name=>{
+      document.querySelector('.picker-search input')?.blur()
+      const frame=document.querySelector('.picker-demo-frame[data-started]')
+      if(frame)frame.scrollTop=/handoff-(resumo-enviado|erro-)/.test(name)?10:0
+      if(name==='handoff-resumo-enviado'){
+        const scroll=document.querySelector('.picker-demo .history-scroll')
+        const receipt=document.querySelector('.picker-handoff-status[data-state=delivered]')
+        if(scroll&&receipt)scroll.scrollTop=Math.max(0,receipt.getBoundingClientRect().bottom-scroll.getBoundingClientRect().bottom+4)
+      }
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+      const buttons=document.querySelectorAll('.model-catalog-menu .picker-footer button')
+      await Promise.all([...buttons].flatMap(button=>button.getAnimations()).map(animation=>animation.finished.catch(()=>{})))
+      await new Promise(resolve=>requestAnimationFrame(resolve))
+    },name)
     await page.capture({path:resolve('.specs/features/picker-unificado/captures',name+'.running.png'),rect:{x:0,y:0,width,height:width===368?575:name==='selecao-aplicada'?170:590}})
   }
 }
@@ -4860,7 +4873,8 @@ async function openPickerDemo(t,options={}){
   await loadComposerFixture(page)
   await page.eval(options=>window.miraiComposerFixture.mountPicker(options),options)
   await waitFor(page,selector=>document.querySelector(selector),pickerTrigger)
-  await pick(page,pickerTrigger)
+  if(options.started)await page.eval(selector=>document.querySelector(selector).click(),pickerTrigger)
+  else await pick(page,pickerTrigger)
   await waitFor(page,selector=>document.activeElement?.matches(selector),pickerSearch)
   return page
 }
@@ -4869,7 +4883,7 @@ test('PKT20 painel largo e agentes com rolagem própria',async t=>{
   const page=await openPickerDemo(t,{fav:'ready'})
   await pickerCapture(page,'painel-lateral')
   await page.key('Escape')
-  await page.eval(()=>window.miraiComposerFixture.mountPicker({eight:true}))
+  await page.eval(()=>window.miraiComposerFixture.mountPicker({eight:true,fav:'ready'}))
   await waitFor(page,()=>document.querySelector('#composer-fixture .picker-trigger'))
   await pick(page,pickerTrigger)
   await waitFor(page,selector=>document.querySelector(selector),pickerSearch)
@@ -4905,9 +4919,14 @@ test('PICKER-C03 Marca o modelo pendente por agente e ID',async t=>{
   assert.equal(await page.eval(()=>document.querySelectorAll('.picker-model-row[data-selected=true]').length),1)
 })
 test('PICKER-C04 Mostra a configuração confirmada durante mudanças',async t=>{
-  const page=await openPickerDemo(t)
-  await pick(page,pickerModel('codex','gpt'))
-  assert.match(await page.eval(selector=>document.querySelector(selector).textContent,pickerTrigger),/Claude Code.*Opus 4.6.*Alto/)
+  const page=await pickerConversation(t)
+  await openRealPicker(page)
+  await selectRealModel(page,'claude','opus')
+  await applyPicker(page)
+  await waitFor(page,()=>document.querySelector('.picker-trigger').textContent.includes('Opus 4.6'))
+  await openRealPicker(page)
+  await selectRealModel(page,'codex','gpt')
+  assert.match(await triggerText(page),/Claude Code\s*·\s*Opus 4.6\s*·\s*Alto/)
   assert.equal(await selectedEffort(page),'xhigh')
 })
 test('PICKER-C12 Filtra modelos pelo agente selecionado',async t=>{
@@ -4920,6 +4939,12 @@ test('PICKER-C13 Todos busca no catálogo de cada agente',async t=>{
   await pick(page,pickerFilter('codex'))
   await pick(page,pickerFilter('all'))
   assert.deepEqual(await pickerNames(page),['Opus 4.6','Sonnet 4.6','GPT-5.4','Open Mini'])
+  await pick(page,pickerSearch)
+  await page.type('code')
+  assert.deepEqual(await pickerNames(page),['Opus 4.6','Sonnet 4.6','GPT-5.4','Open Mini'])
+  await page.selectAll()
+  await page.type('gpt')
+  assert.deepEqual(await pickerNames(page),['GPT-5.4'])
 })
 test('PICKER-C15 Informa busca sem resultados',async t=>{
   const page=await openPickerDemo(t)
@@ -4939,9 +4964,10 @@ test('PICKER-C18 Abre em todos quando favoritos estão indisponíveis',async t=>
 })
 test('PICKER-C19 Exibe somente favoritos correspondentes à busca',async t=>{
   const page=await openPickerDemo(t,{fav:'ready'})
-  await page.type('claude')
-  await waitFor(page,()=>document.querySelectorAll('.picker-model-row').length===2)
-  assert.deepEqual(await pickerNames(page),['Opus 4.6','Sonnet 4.6'])
+  await page.type('opus')
+  await waitFor(page,()=>document.querySelectorAll('.picker-model-row').length===1)
+  assert.deepEqual(await pickerNames(page),['Opus 4.6'])
+  assert.equal(await page.eval(()=>!!document.querySelector('.picker-legacy')),false)
 })
 test('PICKER-C21 Expande modelos anteriores preservando busca e filtro',async t=>{
   const page=await openPickerDemo(t)
@@ -4953,6 +4979,7 @@ test('PICKER-C21 Expande modelos anteriores preservando busca e filtro',async t=
   await pick(page,picker+' .picker-legacy')
   assert.deepEqual(await pickerNames(page),['GPT-5.4'])
   assert.equal(await page.eval(selector=>document.querySelector(selector).value,pickerSearch),'gpt')
+  assert.equal(await page.eval(selector=>document.querySelector(selector).getAttribute('aria-pressed'),pickerFilter('codex')),'true')
 })
 test('PICKER-C22 Bloqueia modelos indisponíveis com o motivo',async t=>{
   const page=await openPickerDemo(t)
@@ -4968,6 +4995,7 @@ test('PICKER-C23 Indica catálogo carregando',async t=>{
 test('PICKER-C24 Retenta somente o catálogo que falhou',async t=>{
   const page=await openPickerDemo(t,{codex:'error'})
   assert.match(await page.eval(()=>document.querySelector('.picker-note [role=alert]').textContent),/Catálogo offline/)
+  assert.equal(await page.eval(selector=>document.querySelector(selector).textContent,picker+' [data-retry=codex]'),'Tentar novamente')
   await pick(page,picker+' [data-retry=codex]')
   assert.deepEqual(await pickerNames(page),['Opus 4.6','Sonnet 4.6','GPT-5.4','Open Mini'])
 })
@@ -4977,6 +5005,8 @@ test('PICKER-C25 Setas saltam resultados indisponíveis',async t=>{
     await page.chord('ArrowDown')
     assert.equal(await page.eval(()=>document.activeElement.querySelector('strong').textContent),name)
   }
+  await page.chord('ArrowUp')
+  assert.equal(await page.eval(()=>document.activeElement.querySelector('strong').textContent),'Sonnet 4.6')
 })
 test('PICKER-C26 Enter torna o modelo focado a seleção pendente',async t=>{
   const page=await openPickerDemo(t)
@@ -4988,7 +5018,7 @@ test('PICKER-C26 Enter torna o modelo focado a seleção pendente',async t=>{
 test('PICKER-C27 Oferece somente níveis anunciados para o modelo',async t=>{
   const page=await openPickerDemo(t)
   await pick(page,pickerModel('codex','gpt'))
-  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('[data-effort]')].map(e=>e.dataset.effort)),['medium','high','xhigh'])
+  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('[data-effort]')].map(e=>e.dataset.effort)),['low','medium','high','xhigh'])
 })
 test('PICKER-C28 Omite esforço para modelo sem níveis',async t=>{
   const page=await openPickerDemo(t)
@@ -5008,6 +5038,8 @@ test('PICKER-C31 Percorre níveis de esforço por teclado',async t=>{
   assert.equal(await selectedEffort(page),'max')
   await page.chord('ArrowRight')
   assert.equal(await selectedEffort(page),'low')
+  await page.chord('ArrowLeft')
+  assert.equal(await selectedEffort(page),'max')
 })
 test('PICKER-C32 Respeita o padrão do modelo e restaura esforço confirmado',async t=>{
   const page=await openPickerDemo(t)
@@ -5026,7 +5058,7 @@ async function openReviewDemo(t,options={}){
 }
 test('PICKER-C38 Revisão mantém posição largura e altura',async t=>{
   for(const width of [872,368]){
-    const page=await openReviewDemo(t,{width})
+    const page=await openReviewDemo(t,{width,fav:'ready'})
     const box=()=>page.eval(selector=>document.querySelector(selector).getBoundingClientRect().toJSON(),picker)
     const before=await box()
     assert.equal(await page.eval(selector=>document.querySelector(selector).textContent,reviewButton),'Revisar troca')
@@ -5034,7 +5066,7 @@ test('PICKER-C38 Revisão mantém posição largura e altura',async t=>{
     await pick(page,reviewButton)
     await waitFor(page,()=>document.activeElement?.textContent==='Revisar troca de agente')
     assert.deepEqual(await box(),before)
-    await pick(page,pickerReview+' input[value=summary]')
+    await pick(page,width===368?pickerReview+' input[value=history]':pickerReview+' input[value=summary]')
     await pickerCapture(page,width===872?'handoff-revisao':'handoff-revisao-estreita',width)
   }
 })
@@ -5194,6 +5226,8 @@ test('PKT23 seleção aplicada e primeiro envio usam o modelo e esforço escolhi
   await applyPicker(page)
   await waitFor(page,()=>!document.querySelector('.model-catalog-menu:popover-open')&&document.querySelector('.picker-trigger').textContent.includes('Opus 4.6'))
   assert.match(await triggerText(page),/Claude Code\s*·\s*Opus 4.6\s*·\s*Médio/)
+  const applied=await withStore(page,store=>store.events(0).findLast(event=>event.kind==='chat.model').payload)
+  assert.deepEqual([applied.model,applied.modelLabel,applied.effort],['opus','Opus 4.6','medium'])
   await message(page,'AUTOR seleção inicial')
   await waitFor(page,()=>!!document.querySelector('.assistant-author[data-provider=claude]'))
   const sent=(await transport(page)).find(row=>row.text==='AUTOR seleção inicial')
@@ -5212,7 +5246,7 @@ test('PKT23 seleção aplicada e primeiro envio usam o modelo e esforço escolhi
     const target=await selectedConversation(page)
     await page.resize([900,620])
     await loadComposerFixture(page)
-    await page.eval(target=>window.miraiComposerFixture.mountAppliedPicker(target,'opus','Opus 4.6','medium'),target)
+    await page.eval((target,applied)=>window.miraiComposerFixture.mountAppliedPicker(target,applied.model,applied.modelLabel,applied.effort),target,applied)
     await waitFor(page,()=>document.querySelector('#composer-fixture .picker-trigger')?.textContent.includes('Médio'))
     await pickerCapture(page,'selecao-aplicada')
   }
@@ -5268,6 +5302,18 @@ test('PICKER-C16 Estrela persiste por agente modelo e perfil após reabrir',asyn
   await openRealPicker(page)
   await waitFor(page,selector=>document.querySelector(selector+'[aria-pressed=true]'),pickerFilter('favorites'))
   assert.deepEqual(await pickerNames(page),['GPT-5.4'])
+  await pick(page,pickerFilter('all'))
+  const shared='.picker-model-row[data-provider=codex][data-model=shared] .picker-star'
+  const other='.picker-model-row[data-provider=claude][data-model=shared] .picker-star'
+  for(const checked of ['true','false']){
+    await page.eval(selector=>document.querySelector(selector).click(),shared)
+    assert.equal(await page.eval(selector=>document.querySelector(selector).getAttribute('aria-pressed'),shared),checked)
+    assert.equal(await page.eval(selector=>document.querySelector(selector).getAttribute('aria-pressed'),other),'false')
+  }
+  await page.restart()
+  await openRealPicker(page)
+  await waitFor(page,selector=>document.querySelector(selector+'[aria-pressed=true]'),pickerFilter('favorites'))
+  assert.deepEqual(await pickerNames(page),['GPT-5.4'])
 })
 test('PICKER-C42 Confirmar fecha picker e mostra andamento no chat',async t=>{
   const page=await pickerConversation(t)
@@ -5279,6 +5325,8 @@ test('PICKER-C42 Confirmar fecha picker e mostra andamento no chat',async t=>{
   await confirmRealReview(page,'history')
   await waitFor(page,()=>document.querySelector('.picker-handoff-status[data-state=pending]'))
   assert.equal(await page.eval(selector=>!!document.querySelector(selector),picker),false)
+  assert.match(await page.eval(()=>document.querySelector('.picker-handoff-status[data-state=pending]').textContent),/Enviando o histórico/)
+  await t.waitFor(async()=>assert.match((await transport(page)).find(row=>row.action==='send'&&row.agent==='codex')?.text??'',/Read the preserved conversation/))
   assert.match(await triggerText(page),/Claude Code/)
   await writeFile(join(page.dir,'picker-release-delivery'),'')
   await waitFor(page,()=>document.querySelector('.picker-handoff-status[data-state=delivered]'))
@@ -5347,7 +5395,7 @@ test('PICKER-C67 Recuperação não reinicia outro catálogo',async t=>{
   assert.equal(requests.filter(row=>row.agent==='codex').length,2)
   assert.equal(requests.filter(row=>row.agent==='claude').length,1)
 })
-test('PKT23 rejeição por cota preserva a origem e histórico recupera a troca real',async t=>{
+test('PICKER-C52 Recupera pelo histórico depois de tentar resumo novamente',async t=>{
   const page=await pickerConversation(t)
   await message(page,'AUTOR contexto em disco')
   await waitFor(page,()=>document.querySelector('.assistant-author'))
@@ -5357,6 +5405,9 @@ test('PKT23 rejeição por cota preserva a origem e histórico recupera a troca 
   await waitFor(page,()=>document.querySelector('.picker-handoff-status[data-state=rejected]'))
   assert.match(await triggerText(page),/Claude Code/)
   assert.match(await page.eval(()=>document.querySelector('.picker-handoff-status').textContent),/informou que está sem cota/)
+  await handoffButton(page,'Tentar resumo novamente')
+  await t.waitFor(async()=>assert.equal((await transport(page)).filter(row=>row.action==='summary').length,2))
+  await waitFor(page,()=>document.querySelector('.picker-handoff-status[data-state=rejected]'))
   await handoffButton(page,'Usar histórico')
   await waitFor(page,()=>document.querySelector('.picker-review'))
   assert.equal(await pendingReviewMode(page),'history')
@@ -5364,11 +5415,11 @@ test('PKT23 rejeição por cota preserva a origem e histórico recupera a troca 
   await confirmRealReview(page)
   await waitFor(page,()=>document.querySelector('.picker-handoff-status[data-state=delivered]'))
   const log=await transport(page)
-  assert.equal(log.filter(row=>row.action==='summary').length,1)
+  assert.equal(log.filter(row=>row.action==='summary').length,2)
   assert.match(log.find(row=>row.action==='send'&&row.agent==='codex').text,/contexto em disco/)
 })
 
-test('PKT23 retomada aplica o destino escolhido e oferece nova conversa se a retomada falhar',async t=>{
+test('PICKER-C61 Retomada aplica o destino escolhido e oferece nova conversa se a retomada falhar',async t=>{
   const page=await pickerConversation(t)
   await message(page,'AUTOR primeira conversa')
   await waitFor(page,()=>document.querySelector('.assistant-author'))
@@ -5438,4 +5489,99 @@ test('PKT23 revisão vencida reabre com o destino e exige novo modo',async t=>{
   await waitFor(page,()=>document.querySelector('.picker-trigger').textContent.includes('GPT-5.4'))
   const send=(await transport(page)).find(row=>row.action==='send'&&row.agent==='codex')
   assert.match(send.text,/Novo contexto confirmado/)
+})
+
+test('PICKER-C32 Restaura níveis do modelo ACP confirmado ao reabrir',async t=>{
+  const page=await desktop(t,'picker-acp')
+  await openRealPicker(page)
+  await selectRealModel(page,'opencode','enhanced')
+  await waitFor(page,()=>document.querySelector('[data-effort=medium][aria-checked=true]'))
+  await applyPicker(page)
+  await waitFor(page,()=>document.querySelector('.picker-trigger').textContent.includes('Enhanced'))
+  await page.restart()
+  await openRealPicker(page)
+  await waitFor(page,()=>document.querySelector('[data-effort=medium][aria-checked=true]'))
+  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('[data-effort]')].map(option=>option.dataset.effort)),['medium','high'])
+  await pick(page,pickerEffort('high'))
+  await applyPicker(page)
+  await waitFor(page,()=>document.querySelector('.picker-trigger').textContent.includes('Alto'))
+  const target=await selectedConversation(page)
+  const {current,currentEffort}=await packCommand(page,'chat.models',target,{provider:'opencode',model:'enhanced'})
+  assert.deepEqual([current,currentEffort],['enhanced','high'])
+})
+
+test('PICKER-C33 Corrige no picker depois da rejeição do esforço',async t=>{
+  const page=await pickerConversation(t)
+  await openRealPicker(page)
+  await selectRealModel(page,'claude','opus')
+  await applyPicker(page)
+  await waitFor(page,()=>document.querySelector('.picker-trigger').textContent.includes('Opus 4.6'))
+  await message(page,'AUTOR esforço ajustável')
+  await waitFor(page,()=>document.querySelector('.assistant-author'))
+  await writeFile(join(page.dir,'picker-reject-effort'),'')
+  await openRealPicker(page)
+  await pick(page,pickerEffort('low'))
+  await applyPicker(page)
+  await waitFor(page,()=>document.querySelector('.picker-footer [role=alert]')?.textContent.includes('rejeitou o esforço'))
+  assert.match(await triggerText(page),/Opus 4.6\s*·\s*Alto/)
+  await removeFile(join(page.dir,'picker-reject-effort'))
+  await pick(page,pickerEffort('medium'))
+  await applyPicker(page)
+  await waitFor(page,()=>document.querySelector('.picker-trigger').textContent.includes('Médio'))
+})
+
+test('PICKER-C54 Recupera uma rejeição de histórico pelo catálogo ou pelo resumo',async t=>{
+  const page=await pickerConversation(t)
+  await message(page,'AUTOR histórico acima da janela')
+  await waitFor(page,()=>document.querySelector('.assistant-author'))
+  await writeFile(join(page.dir,'picker-context'),'')
+  await openRealReview(page)
+  await confirmRealReview(page,'history')
+  await waitFor(page,()=>document.querySelector('.picker-handoff-status[data-state=rejected]'))
+  assert.match(await page.eval(()=>document.querySelector('.picker-handoff-status').textContent),/excede a janela de contexto/)
+  const attempted=(await transport(page)).filter(row=>row.action==='send'&&row.agent==='codex').length
+  await handoffButton(page,'Escolher outro modelo')
+  await waitFor(page,selector=>document.querySelector(selector+'[aria-pressed=true]'),pickerFilter('codex'))
+  await waitFor(page,()=>document.querySelector('.picker-model-row[data-provider=codex]'))
+  assert.deepEqual(await pickerNames(page),['GPT-5.4','GPT-5.4 mini','Shared Codex'])
+  await page.key('Escape')
+  await waitFor(page,selector=>!document.querySelector(selector),picker)
+  await handoffButton(page,'Usar resumo')
+  await waitFor(page,()=>document.querySelector('.picker-review'))
+  assert.equal(await pendingReviewMode(page),'summary')
+  assert.equal((await transport(page)).filter(row=>row.action==='send'&&row.agent==='codex').length,attempted)
+  await removeFile(join(page.dir,'picker-context'))
+  await confirmRealReview(page)
+  await waitFor(page,()=>document.querySelector('.picker-handoff-status[data-state=delivered] blockquote'))
+})
+
+test('PICKER-C65 Configuração atrasada é aplicada apenas à conversa de origem',async t=>{
+  const page=await pickerConversation(t)
+  const original=await selectedConversation(page)
+  await openRealPicker(page)
+  await selectRealModel(page,'codex','gpt')
+  await writeFile(join(page.dir,'segurar-catalogo'),'')
+  t.after(()=>writeFile(join(page.dir,'liberar-catalogo'),'').catch(()=>{}))
+  await applyPicker(page)
+  await waitFor(page,selector=>document.querySelector(selector)?.textContent.includes('Carregando'),reviewButton)
+  await pick(page,'.composer-field textarea')
+  await newTab(page,'Nova sessão')
+  await waitFor(page,()=>document.querySelector('.workspace-tab[data-selected=true]')?.textContent.includes('Sessão 2'))
+  await writeFile(join(page.dir,'liberar-catalogo'),'')
+  await t.waitFor(async()=>{
+    const confirmed=await withStore(page,store=>store.events(0).filter(event=>event.kind==='chat.model'))
+    assert.deepEqual(confirmed.map(event=>event.target.sessionId),[original.sessionId])
+  })
+  assert.match(await triggerText(page),/Claude Code/)
+  assert.equal(await page.eval(selector=>!!document.querySelector(selector),picker),false)
+})
+
+test('PICKER-C66 Composer desconectado mantém a configuração e bloqueia o picker',async t=>{
+  const page=await pickerConversation(t),target=await selectedConversation(page)
+  await loadComposerFixture(page)
+  await page.eval(target=>window.miraiComposerFixture.mountAppliedPicker(target,'opus','Opus 4.6','medium',false),target)
+  await waitFor(page,selector=>document.querySelector(selector+':disabled'),pickerTrigger)
+  await page.eval(selector=>document.querySelector(selector).click(),pickerTrigger)
+  assert.equal(await page.eval(selector=>!!document.querySelector(selector),picker),false)
+  assert.match(await page.eval(selector=>document.querySelector(selector).textContent,pickerTrigger),/Claude Code·Opus 4.6·Médio/)
 })

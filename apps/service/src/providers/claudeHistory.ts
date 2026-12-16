@@ -184,3 +184,27 @@ export async function forkClaudeHistory(cwd:string,source:string,lastMessage:str
     return thread
   }finally{await rm(scratch,{recursive:true,force:true})}
 }
+
+/** A saved prompt alone cannot establish that Claude completed the handoff. */
+export async function claudeHandoffReceipt(cwd:string,thread:string,marker:string,turnId?:string){
+  const history=await getClaudeSession(cwd,thread)
+  if(!history?.valid)return
+  const chain=new Set<string>()
+  for(const row of history.rows){
+    if(typeof row.uuid!=='string'||row.sessionId!==thread||row.isSidechain===true||row.parent_tool_use_id)continue
+    if(typeof row.parentUuid==='string'&&chain.has(row.parentUuid)){
+      if(row.type==='assistant'&&isRecord(row.message)&&!row.isApiErrorMessage&&
+        (row.message.stop_reason==='end_turn'||row.message.stop_reason==='stop_sequence'))return row.uuid
+      if(row.type==='user'){
+        const content=isRecord(row.message)?row.message.content:undefined
+        if(!Array.isArray(content)||!content.length||!content.every(block=>isRecord(block)&&block.type==='tool_result'))continue
+      }
+      chain.add(row.uuid)
+    }else if(row.type==='user'&&(!turnId||row.uuid===turnId)&&isRecord(row.message)){
+      const content=row.message.content
+      const matches=typeof content==='string'?content.startsWith(marker):Array.isArray(content)&&
+        content.some(block=>isRecord(block)&&block.type==='text'&&typeof block.text==='string'&&block.text.startsWith(marker))
+      if(matches)chain.add(row.uuid)
+    }
+  }
+}

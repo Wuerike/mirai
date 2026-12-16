@@ -57,6 +57,7 @@ test('PICKER-C14 Busca combina todos os termos e normaliza acento',()=>{
   assert.deepEqual(filterPickerModels(pickerRows,'all','CLAUDE analise',new Set()).visible,[pickerRows[0]])
   assert.deepEqual(filterPickerModels(pickerRows,'claude','CODEx depth',new Set()).visible,[])
   assert.deepEqual(filterPickerModels(pickerRows,'codex','depth rapida',new Set()).visible,[pickerRows[1]])
+  assert.deepEqual(filterPickerModels(pickerRows,'all','PROFUNDO análise',new Set()).visible,[pickerRows[0]])
 })
 test('PICKER-C20 Recolhe anteriores e conserva favoritos na visão própria',()=>{
   const favorite=new Set([modelKey(pickerRows[2])])
@@ -64,7 +65,8 @@ test('PICKER-C20 Recolhe anteriores e conserva favoritos na visão própria',()=
   assert.deepEqual(filterPickerModels(pickerRows,'favorites','antigo',favorite),{visible:[pickerRows[2]],legacy:[]})
 })
 test('PICKER-C29 Mantém a ordem dos níveis reconhecidos',()=>{
-  assert.deepEqual(orderedEfforts(['default','max','low','high','low','none']),['none','low','high','max','default'])
+  assert.deepEqual(orderedEfforts(['ultra','default','max','low','high','minimal','low','xhigh','none','medium']),
+    ['none','minimal','low','medium','high','xhigh','max','ultra','default'])
 })
 test('PKT17 modelos com mesmo ID mantêm identidades distintas por agente',()=>{
   const favorite=new Set([modelKey(pickerRows[1])])
@@ -1420,13 +1422,19 @@ function pickerModels(t:TestContext,reject=false){
 test('PICKER-C05 Primeiro turno usa a configuração do rascunho',async t=>{
   pickerModels(t)
   const providers=fixtureProviders()
-  providers.codex=providers.claude
-  const {first,call,open}=await fixture(t,{providers})
+  const factory=providers.claude
+  assert.ok(factory)
+  const codex=t.mock.fn(factory)
+  providers.codex=codex
+  providers.claude=()=>assert.fail('O primeiro envio deve abrir o Codex')
+  const {first,call,open,sent}=await fixture(t,{providers})
   await call('chat.configure',first,{provider:'codex',model:'depth',effort:'high'})
   await call('chat.send',first,{text:'primeiro turno'})
   const launch=open.mock.calls.find(call=>call.arguments[3]?.summary!==true)
   assert.equal(launch?.arguments[3]?.model,'depth')
   assert.equal(launch.arguments[3]?.effort,'high')
+  assert.equal(codex.mock.calls.length,2)
+  assert.equal(sent.at(-1)?.text,'primeiro turno')
 })
 
 test('PICKER-C06 Próximo turno mantém conversa e usa a escolha local',async t=>{
@@ -1438,6 +1446,7 @@ test('PICKER-C06 Próximo turno mantém conversa e usa a escolha local',async t=
   await call('chat.configure',first,{provider:'claude',model:'depth',effort:'low'})
   await call('chat.send',first,{text:'segundo turno'})
   assert.equal(model.mock.calls.at(-1)?.this,previous)
+  assert.deepEqual(model.mock.calls.at(-1)?.arguments,['depth'])
   assert.deepEqual(effort.mock.calls.at(-1)?.arguments,['low'])
   assert.equal(sent.at(-1)?.thread,thread)
 })
@@ -1447,8 +1456,11 @@ test('PICKER-C33 Rejeição de esforço mantém a configuração confirmada',asy
   const {first,chats,call}=await fixture(t)
   await chats.connect(chats.session(first))
   await call('chat.configure',first,{provider:'claude',model:'depth',effort:'low'})
-  await assert.rejects(call('chat.setEffort',first,{effort:'high'}),/recusado/)
+  await assert.rejects(call('chat.configure',first,{provider:'claude',model:'depth',effort:'high'}),/recusado/)
   assert.deepEqual([chats.session(first).model,chats.session(first).effort],['depth','low'])
+  await call('chat.configure',first,{provider:'claude',model:'plain'})
+  assert.equal(chats.session(first).model,'plain')
+  assert.equal(chats.session(first).effort,null)
 })
 
 test('PICKER-C34 Reabre a conversa com o modelo e esforço gravados',async t=>{
@@ -1467,7 +1479,10 @@ test('PICKER-C64 Configuração indisponível conserva a seleção confirmada',a
   pickerModels(t)
   const {first,call,chats}=await fixture(t)
   await call('chat.configure',first,{provider:'claude',model:'depth',effort:'low'})
-  await assert.rejects(call('chat.configure',first,{provider:'claude',model:'plain',effort:'high'}),/esforço|effort/i)
+  const reply=await call('chat.models',first,{provider:'claude'})
+  assert.ok((reply.models as Data[]).some(model=>model.value==='plain'))
+  t.mock.method(Claude.prototype,'models',async()=>[{value:'depth',displayName:'Depth',description:'',efforts:['low']}])
+  await assert.rejects(call('chat.configure',first,{provider:'claude',model:'plain'}),/modelo|model/i)
   assert.deepEqual([chats.session(first).model,chats.session(first).effort],['depth','low'])
 })
 
@@ -1496,20 +1511,34 @@ test('PKT08 evento legado de modelo preserva o nome e remove effort anterior',as
 })
 
 test('PICKER-C45 Histórico usa a conversa ativa em ordem respeitando os recuos',async t=>{
-  const {store,chats,first,create}=await fixture(t)
+  const {store,chats,first,create,call,inputs}=await configuredTransfer(t)
   const other=await create()
   const add=(target:Target,kind:string,payload:Data)=>store.append(command('test.event',target),kind,payload)
   add(first,'chat.message',{role:'user',text:'mensagem válida'})
   add({...first,turnId:'first'},'turn.started',{})
-  add({...first,turnId:'first'},'chat.item',{kind:'text',text:'resposta válida',provider:'claude',streaming:false})
-  add(first,'chat.message',{role:'user',text:'prompt revertido'})
+  add({...first,turnId:'first'},'chat.item',{itemId:'response',kind:'text',text:'parcial',provider:'claude',streaming:true})
+  add({...first,turnId:'first'},'chat.item',{itemId:'agent',kind:'tool',name:'Agent',state:'running'})
+  add(first,'chat.item',{itemId:'read',parentId:'agent',kind:'tool',name:'Read',state:'completed',output:'achado do subagente'})
+  add({...first,turnId:'first'},'chat.item',{itemId:'agent',kind:'tool',name:'Agent',state:'completed',output:'resultado do agente'})
+  add({...first,turnId:'first'},'chat.item',{itemId:'response',kind:'text',text:'resposta válida',provider:'claude',streaming:false})
+  add(first,'chat.message',{role:'session',text:'mensagem entre sessões revertida'})
   add({...first,turnId:'reverted'},'turn.started',{})
   add({...first,turnId:'reverted'},'chat.item',{kind:'text',text:'resposta revertida',streaming:false})
   add(first,'chat.rewound',{fromTurnId:'reverted'})
   add(other,'chat.message',{role:'user',text:'outra sessão'})
   add(first,'chat.message',{role:'user',text:'continuação'})
   const context=handoffHistory(store,chats.session(first),store.events(0).at(-1)!.sequence)
-  assert.deepEqual((JSON.parse(context.text) as Data[]).map(row=>row.text),['mensagem válida','resposta válida','continuação'])
+  const reviewed=await call('handoff.prepare',first,{provider:'codex',model:'depth',effort:'high'})
+  assert.equal((await call('handoff.confirm',first,{id:reviewed.id,mode:'history'})).state,'delivered')
+  assert.equal(inputs[0].text.slice(inputs[0].text.indexOf('[')),context.text)
+  const entries=(JSON.parse(context.text) as Data[]).slice(1)
+  assert.deepEqual(entries.map(row=>[row.role,row.itemId,row.parentId]),[
+    ['user',undefined,undefined],['claude','response',undefined],['claude','agent',undefined],['claude','read','agent'],['user',undefined,undefined],
+  ])
+  assert.deepEqual(entries.map(row=>row.text),['mensagem válida','resposta válida',
+    JSON.stringify({tool:'Agent',result:'resultado do agente',state:'completed'}),
+    JSON.stringify({tool:'Read',result:'achado do subagente',state:'completed'}),'continuação'])
+  assert.doesNotMatch(context.text,/parcial|revertid|outra sessão/)
 })
 
 test('PKT09 inclui os anexos persistidos da conversa e respeita o corte confirmado',async t=>{
@@ -1547,15 +1576,31 @@ test('PKT10 novo destino usa uma revisão idempotente da mesma operação',async
 
 test('PICKER-C62 Bloqueios da sessão impedem o handoff e mostram razão',async t=>{
   const {store,first,call}=await fixture(t)
-  store.append(command('test.event',{...first,turnId:'active'}),'turn.started',{at:0})
-  await assert.rejects(call('handoff.prepare',first,{provider:'codex',model:'depth'}),/turno em andamento/)
-  assert.equal(store.sql.prepare('SELECT COUNT(*) AS count FROM agent_handoffs').get()?.count,0)
+  const req=command('test.event',{...first,turnId:'active'})
+  async function blocks(reason:RegExp){
+    await assert.rejects(call('handoff.prepare',first,{provider:'codex',model:'depth'}),reason)
+    assert.equal(store.sql.prepare('SELECT COUNT(*) AS count FROM agent_handoffs').get()?.count,0)
+  }
+  store.append(req,'turn.started',{at:0});await blocks(/turno em andamento/)
+  store.append(req,'turn.completed',{status:'completed'})
+  store.append(req,'chat.task',{taskId:'running',state:'running'});await blocks(/tarefa/)
+  store.append(req,'chat.task',{taskId:'running',state:'completed'})
+  for(const [kind,reason] of [['approval',/aprovação/],['question',/pergunta/]] as const){
+    store.append(req,'chat.request',{requestId:kind,kind,state:'pending'});await blocks(reason)
+    store.append(req,'chat.request',{requestId:kind,kind,state:'answered'})
+  }
+  store.sql.prepare("INSERT INTO chat_queue VALUES('q',?,?,'op','esperar','[]',0,1,1)").run(first.sessionId!,first.conversationId!)
+  await blocks(/fila/)
 })
 
 test('PICKER-C66 Bloqueia ações proibidas pelo estado da sessão',async t=>{
-  const {first,call}=await fixture(t)
+  const {first,call,create,scope}=await fixture(t)
   await call('session.end',first)
   await assert.rejects(call('handoff.prepare',first,{provider:'codex',model:'depth'}),/encerrada/)
+  const active=await create()
+  await call('workspace.archive',scope)
+  await assert.rejects(call('handoff.prepare',active,{provider:'codex',model:'depth'}),/arquivada/i)
+  await assert.rejects(call('chat.configure',active,{provider:'codex',model:'depth'}),/arquivada/i)
 })
 
 test('PKT11 prepara destino novo com modelo e effort sem trocar a origem',async t=>{
@@ -1597,17 +1642,20 @@ test('PKT11 promoção usa a instância preparada após salvar a configuração'
 
 async function configuredTransfer(t:TestContext,rejection?:'context'|'other'|'disconnect',resume=false){
   const opened:{id:string;options:import('../src/providers/provider').OpenOptions}[]=[]
-  const inputs:{thread:string;text:string}[]=[]
+  const inputs:{thread:string;text:string;model?:string;effort?:string}[]=[]
   let receipt:string|undefined
   const providers=fixtureProviders()
-  providers.codex=(_cwd,receive)=>({
+  providers.codex=(_cwd,receive)=>{
+    let config:import('../src/providers/provider').OpenOptions={}
+    return {
     running:false,async open(id,_tools,_instructions,options={}){
       const thread=id??'novo-codex'
+      config=options
       opened.push({id:thread,options})
       return thread
     },
     async send(thread,content){
-      inputs.push({thread,text:content.text})
+      inputs.push({thread,text:content.text,model:config.model,effort:config.effort})
       const turnId='transfer-turn'
       receive({kind:'started',threadId:thread,turnId,at:0})
       if(rejection==='disconnect')receive({kind:'disconnected',threadId:thread,text:'transport'})
@@ -1619,7 +1667,8 @@ async function configuredTransfer(t:TestContext,rejection?:'context'|'other'|'di
     findHandoffReceipt:async(_thread,marker)=>receipt&&inputs[0]?.text.startsWith(marker)?receipt:undefined,
     models:async()=>[{value:'depth',displayName:'Depth',description:'',efforts:['low','high']}],
     commands:async()=>[],setModel:async()=>{},rewindFiles:async()=>({canRewind:false}),
-  })
+    }
+  }
   const f=await fixture(t,{providers})
   const summary=t.mock.method(f.chats,'summarize',async()=> 'Síntese da origem')
   f.store.append(command('chat.send',f.first),'chat.message',{role:'user',text:'Contexto gravado'})
@@ -1640,6 +1689,7 @@ test('PICKER-C43 Confirmação por resumo gera síntese para o destino',async t=
 
 test('PICKER-C46 Histórico independe da origem ao preparar contexto',async t=>{
   const f=await configuredTransfer(t)
+  f.providers.claude=()=>assert.fail('Histórico deve funcionar sem conectar a origem')
   assert.equal((await f.confirm()).state,'delivered')
   assert.equal(f.summary.mock.calls.length,0)
   assert.match(f.inputs[0].text,/Contexto gravado/)
@@ -1648,28 +1698,38 @@ test('PICKER-C46 Histórico independe da origem ao preparar contexto',async t=>{
 test('PICKER-C47 Conversa nova recebe a seleção desde a primeira ação',async t=>{
   const f=await configuredTransfer(t)
   await f.confirm()
-  assert.deepEqual([f.inputs[0].thread,f.opened.at(-1)?.options.model,f.opened.at(-1)?.options.effort],['novo-codex','depth','high'])
+  assert.deepEqual([f.inputs[0].thread,f.inputs[0].model,f.inputs[0].effort],['novo-codex','depth','high'])
 })
 
 test('PICKER-C48 Retomada recebe a seleção atual desde a primeira ação',async t=>{
   const f=await configuredTransfer(t,undefined,true)
   await f.confirm()
-  assert.deepEqual([f.inputs[0].thread,f.opened.at(-1)?.options.model,f.opened.at(-1)?.options.effort],['retomar-codex','depth','high'])
+  assert.deepEqual([f.inputs[0].thread,f.inputs[0].model,f.inputs[0].effort],['retomar-codex','depth','high'])
 })
 
 test('PICKER-C56 Erro genérico não vira limite ou falta de cota',async t=>{
   const f=await configuredTransfer(t,'other')
   assert.equal((await f.confirm()).state,'rejected')
   const rejected=f.store.events(0).find(event=>event.kind==='handoff.rejected')
-  assert.deepEqual([rejected?.payload.reason,rejected?.payload.text],['other','Rejeição retornada'])
+  assert.deepEqual([rejected?.payload.phase,rejected?.payload.reason,rejected?.payload.text],['delivery','other','Rejeição retornada'])
+  const summary=await configuredTransfer(t)
+  summary.summary.mock.mockImplementationOnce(async()=>{throw Error('Falha de origem')})
+  assert.equal((await summary.confirm('summary')).state,'rejected')
+  const sourceFailure=summary.store.events(0).find(event=>event.kind==='handoff.rejected')
+  assert.deepEqual([sourceFailure?.payload.phase,sourceFailure?.payload.reason,sourceFailure?.payload.text],['summary','other','Falha de origem'])
 })
 
 test('PICKER-C57 Rejeição demonstrada preserva a configuração da origem',async t=>{
   const f=await configuredTransfer(t,'context')
-  const before=f.chats.session(f.first)
-  assert.equal((await f.confirm()).state,'rejected')
-  const after=f.chats.session(f.first)
-  assert.deepEqual([after.provider,after.thread_id,after.model,after.effort],[before.provider,before.thread_id,before.model,before.effort])
+  for(const mode of ['history','summary'] as const){
+    const setup=mode==='history'?f:await configuredTransfer(t)
+    if(mode==='summary')setup.summary.mock.mockImplementationOnce(async()=>{throw Error('Falha de origem')})
+    setup.store.sql.prepare('UPDATE chat_sessions SET model=?,effort=? WHERE id=?').run('origin-model','medium',setup.first.sessionId!)
+    const before=setup.chats.session(setup.first)
+    assert.equal((await setup.confirm(mode)).state,'rejected')
+    const after=setup.chats.session(setup.first)
+    assert.deepEqual([after.provider,after.thread_id,after.model,after.effort],['claude',before.thread_id,'origin-model','medium'])
+  }
 })
 
 test('PICKER-C59 Confirmações repetidas produzem uma única entrega',async t=>{
@@ -1681,10 +1741,17 @@ test('PICKER-C59 Confirmações repetidas produzem uma única entrega',async t=>
 })
 
 test('PICKER-C60 Mudança da conversa ou acesso exige nova confirmação',async t=>{
-  const f=await configuredTransfer(t)
-  f.store.append(command('chat.send',f.first),'chat.message',{role:'user',text:'Novo contexto após revisão'})
-  await assert.rejects(f.confirm(),/nova prévia/)
-  assert.deepEqual(f.inputs,[])
+  for(const change of ['message','access']){
+    const f=await configuredTransfer(t)
+    if(change==='message')f.store.append(command('chat.send',f.first),'chat.message',{role:'user',text:'Novo contexto após revisão'})
+    else await f.call('session.setAccessMode',f.first,{accessMode:'read-only'})
+    await assert.rejects(f.confirm(),/nova prévia/)
+    assert.equal(f.inputs.length,0)
+    const fresh=await f.call('handoff.prepare',f.first,{provider:'codex',model:'depth',effort:'high'})
+    assert.notEqual(fresh.id,f.prepared.id)
+    assert.equal((await f.call('handoff.confirm',f.first,{id:fresh.id,mode:'history'})).state,'delivered')
+    assert.deepEqual(f.inputs.map(input=>input.thread),['novo-codex'])
+  }
 })
 
 test('PKT15 queda durante o envio não promove destino nem declara rejeição',async t=>{

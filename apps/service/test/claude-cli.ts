@@ -171,3 +171,34 @@ async function until(condition:()=>boolean){
   }
   assert.fail('O cliente não concluiu o turno')
 }
+
+test('PICKER-C58 Claude confirma pelo desfecho nativo ligado ao prompt',async t=>{
+  const cwd=await mkdtemp(join(tmpdir(),'mirai-claude-receipt-'))
+  const folder=join(cwd,'projects',cwd.replace(/[^A-Za-z0-9]/g,'-'))
+  await mkdir(folder,{recursive:true})
+  const previous=process.env.CLAUDE_CONFIG_DIR
+  process.env.CLAUDE_CONFIG_DIR=cwd
+  const app=new Claude(cwd,()=>{},permissions,claudeProgram('effort-resume'))
+  t.after(async()=>{
+    app.close()
+    if(previous===undefined)delete process.env.CLAUDE_CONFIG_DIR
+    else process.env.CLAUDE_CONFIG_DIR=previous
+    await rm(cwd,{recursive:true,force:true})
+  })
+  const marker='Mirai handoff receipt\n',user='prompt-uuid'
+  const rows:Data[]=[{type:'user',sessionId:thread,cwd,uuid:user,parentUuid:null,message:{role:'user',content:marker+'contexto'}}]
+  const log=join(folder,thread+'.jsonl')
+  const save=()=>writeFile(log,rows.map(row=>JSON.stringify(row)).join('\n')+'\n')
+  await save()
+  await app.open(thread,[],undefined,{effort:'high'})
+  assert.equal(await app.findHandoffReceipt(thread,marker,user),undefined)
+  rows.push({type:'assistant',sessionId:thread,cwd,uuid:'unrelated',parentUuid:'outro',
+    message:{id:'message-unrelated',role:'assistant',content:[{type:'text',text:'Outra resposta'}],stop_reason:'end_turn'}})
+  await save()
+  assert.equal(await app.findHandoffReceipt(thread,marker,user),undefined)
+  rows.push({type:'assistant',sessionId:thread,cwd,uuid:'confirmed',parentUuid:user,
+    message:{id:'message-confirmed',role:'assistant',content:[{type:'text',text:'Recebido'}],stop_reason:'end_turn'}})
+  await save()
+  assert.equal(await app.findHandoffReceipt(thread,marker,user),'confirmed')
+  assert.equal(await app.findHandoffReceipt(thread,marker,'wrong-turn'),undefined)
+})

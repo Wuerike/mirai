@@ -365,7 +365,7 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
   max-height: none; margin-left: 0; padding: 0; overflow: hidden;
   border-color: var(--field-line); border-radius: var(--r-xl);
 }
-.picker-trigger { max-width: 100%; color: var(--text-soft); }
+.picker-trigger { max-width: 100%; background: var(--side); color: var(--text-soft); }
 .picker-trigger > :is(b,span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .picker-trigger > b { color: var(--text); }
 .picker-trigger-effort { font-weight: 600; color: var(--accent); }
@@ -381,6 +381,7 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .picker-columns.has-effort { grid-template-columns: 121px minmax(0,1fr) 137px; }
 .picker-filters { min-height: 0; display: flex; flex-direction: column; gap: 4px; padding: 6px; background: var(--side); border-right: 1px solid var(--line); }
 .picker-common-filters { flex: none; display: grid; gap: 2px; padding-bottom: 5px; border-bottom: 1px solid var(--line); }
+.picker-filters .picker-wide-agents > button { min-height: 31px; }
 .picker-wide-agents { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .picker-filters button, .picker-legacy, .picker-effort-options > button {
   min-height: 27px; justify-content: flex-start; border-color: transparent; background: transparent; font-size: var(--fs-xs); color: var(--text-soft);
@@ -399,7 +400,8 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .picker-model-select:not(:disabled):hover { background: transparent; }
 .picker-model-select > .icon { width: 14px; color: var(--accent); flex: none; }
 .picker-model-icon { width: 27px; height: 27px; display: grid; place-items: center; flex: none; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--side); }
-.picker-agent-mark { color: var(--text-soft); white-space: nowrap; }
+.picker-agent-mark { display: inline-flex; align-items: center; color: var(--text-soft); white-space: nowrap; }
+.picker-agent-mark .icon { width: 13px; height: 13px; }
 .picker-agent-mark[data-provider=claude] { color: #e9a480; }
 .picker-agent-mark[data-provider=opencode] { color: #9fc7f8; }
 .picker-agent-mark[data-provider=copilot] { color: #c1b2e7; }
@@ -424,6 +426,8 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .picker-footer > button { flex: none; min-height: 29px; font-size: var(--fs-xs); }
 
 @container conversation (max-width: 555px) {
+  .composer-bar:has(.picker-trigger) { column-gap: 4px; }
+  .composer-bar:has(.picker-trigger) .composer-chip { gap: 3px; padding-inline: 5px; }
   .menu.model-catalog-menu { width: calc(100cqw - 16px); margin-left: -4px; }
   .picker-catalog { height: min(405px,calc(100dvh - 146px)); }
   .picker-columns, .picker-columns.has-effort { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr) auto; }
@@ -457,7 +461,9 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .picker-review-mode:hover { background: var(--hover); }
 .picker-review-mode:has(input:checked) { border-color: var(--accent-line); background: var(--accent-soft); }
 .picker-review-mode strong { color: var(--text); font-size: var(--fs-sm); font-weight: 600; }
-.picker-review-mode input { margin: 0 3px 0 0; accent-color: var(--accent); }
+.picker-review-mode input { appearance: none; width: 14px; height: 14px; margin: 0 3px 0 0; border: 1px solid var(--faint); border-radius: 50%; background: transparent; }
+.picker-review-mode input:checked { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 3px, transparent 3.5px); }
+.picker-review-mode:has(input:checked) .picker-model-icon { border-color: var(--accent-line); color: var(--accent); }
 .picker-review-mode .icon { width: 15px; }
 .picker-review .picker-footer { border-top: 1px solid var(--line); }
 @container conversation (max-width: 555px) {
