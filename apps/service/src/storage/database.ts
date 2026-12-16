@@ -1,11 +1,11 @@
-import { appError } from "@mirai/contracts"
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { type Command, type Data, type Event, parseEvent } from '@mirai/contracts'
+import { type Command, type Data, type Event, appError, parseEvent } from '@mirai/contracts'
+import { backupProfile, checkProfileEnvironment, migrateProfile } from './migrateProfile'
 
-const schemaVersion=2
+const schemaVersion = 2
 
 export class Store {
   readonly sql: DatabaseSync
@@ -20,9 +20,15 @@ export class Store {
     this.sql = new DatabaseSync(file)
     try {
       this.sql.exec('PRAGMA busy_timeout=5000')
-      const existing=this.sql.prepare('PRAGMA user_version').get()?.user_version
-      if(existing!==0 && existing!==schemaVersion)throw appError('incompatibleDatabaseVersion')
-      this.sql.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON')
+      const existing = this.sql.prepare('PRAGMA user_version').get()?.user_version
+      if (existing !== 0 && existing !== 1 && existing !== schemaVersion) throw appError('incompatibleDatabaseVersion')
+      if (existing === 1) {
+        checkProfileEnvironment(this.sql, environmentId)
+        backupProfile(this.sql, file)
+      }
+      this.sql.exec('PRAGMA journal_mode=WAL')
+      // Rebuilding the parent table must not cascade into native threads, queues and attachments.
+      if (existing === 1) this.sql.exec('PRAGMA foreign_keys=OFF')
       this.transaction(() => {
         const version = this.sql.prepare('PRAGMA user_version').get()?.user_version
         if (version === 0) {
@@ -37,11 +43,16 @@ export class Store {
             PRAGMA user_version=${schemaVersion};
           `)
           this.sql.prepare('INSERT INTO environment(id) VALUES (?)').run(environmentId)
+        } else if (version === 1) {
+          checkProfileEnvironment(this.sql, environmentId)
+          migrateProfile(this.sql)
+          this.sql.exec(`PRAGMA user_version=${schemaVersion}`)
         } else if (version !== schemaVersion) throw appError('incompatibleDatabaseVersion')
         if (this.sql.prepare('SELECT id FROM environment').get()?.id !== environmentId) throw appError('databaseBelongsToAnotherEnvironment')
         this.sql.exec(`CREATE INDEX IF NOT EXISTS terminal_events ON events(kind,json_extract(target,'$.workspaceId'),sequence)
           WHERE kind='terminal.created' OR kind='terminal.renamed'`)
       })
+      this.sql.exec('PRAGMA foreign_keys=ON')
     } catch (error) { this.sql.close(); throw error }
   }
 

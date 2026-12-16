@@ -13,10 +13,13 @@ export const SessionDefaultsContext = createContext(initialDefaults)
 export function readSessionDefaults(): SessionDefaults {
   try {
     const value = JSON.parse(localStorage.getItem(storageKey) ?? 'null')
+    const accessMode = value?.accessMode === 'read-only' || value?.accessMode === 'workspace-write'
+      ? 'ask-for-approval'
+      : accessModes.find(mode=>mode===value?.accessMode) ?? initialDefaults.accessMode
     return {
       provider:isProviderName(value?.provider)?value.provider:'claude',
       archiveDays:Number.isSafeInteger(value?.archiveDays) && value.archiveDays>0 ? value.archiveDays : 15,
-      accessMode: accessModes.find(mode=>mode===value?.accessMode) ?? initialDefaults.accessMode,
+      accessMode,
       toolCalls: (['collapsed','expanded','hidden'] as const).find(mode=>mode===value?.toolCalls) ?? initialDefaults.toolCalls,
     }
   } catch { return initialDefaults }

@@ -12,7 +12,7 @@ export interface Session { provider?:ProviderName; titleSuggestion?:string; ende
   events: Event[]; queue: { items: QueueItem[]; paused: boolean }; pendingRequests: Event[]; running: boolean
   /** The conversation's Claude subagents, last state of each. */
   tasks: SubagentTask[]
-  model?: string; context?: { used: number; window?: number }; status?: string; cwd?: string; showPreviousConversations?: boolean; historyAllowed?: boolean; failure?: string }
+  model?: string; context?: { used: number; window?: number }; status?: string; cwd?: string; showPreviousConversations?: boolean; archivedHistory?: string[]; historyAllowed?: boolean; failure?: string }
 export { sessionKey } from '@mirai/contracts'
 
 export function projectSessions(events: Event[], language=locale()): Session[] {
@@ -41,6 +41,7 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
       session.context = undefined
       session.status = undefined
       session.showPreviousConversations = event.payload.command !== '/clear'
+      session.archivedHistory = undefined
       session.historyAllowed = false
       session.failure = undefined
     }
@@ -56,6 +57,10 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
     if (event.kind==='session.titleSuggested') session.titleSuggestion=String(event.payload.title)
     if (event.kind==='session.titleDecided' || event.kind==='session.renamed') session.titleSuggestion=undefined
     if (event.kind==='session.ended' || event.kind==='session.resumed') session.ended=event.kind==='session.ended'
+    if (event.kind === 'session.historyArchived' && typeof event.payload.conversationId === 'string') {
+      session.archivedHistory ??= []
+      session.archivedHistory.push(event.payload.conversationId)
+    }
     if (event.kind === 'history.allowed') session.historyAllowed = true
     if (event.kind === 'provider.reconnecting') session.status = translate(language, 'agentReconnecting')
     if (event.kind === 'provider.intervention') {

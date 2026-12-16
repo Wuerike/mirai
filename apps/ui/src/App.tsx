@@ -368,8 +368,10 @@ export function App() {
       {scopeConnected===false && <Notice tone="warn" className="main-notice" role="status">{t('serviceDisconnectedRetryHint')}</Notice>}
         <Conversation open={open} otherSessions={activitySessions.filter(s=>s.key!==session.key)} key={composerKey(session.target)} session={session}
           connected={!!scopeConnected} archived={activity?.archived} inventory={agents.inventory} checkingAgents={agents.checking}
-          previous={session.showPreviousConversations ? environmentEvents?.filter(e=>(e.kind.startsWith('chat.') || e.kind.startsWith('turn.') || e.kind.startsWith('handoff.')) &&
-            e.target.sessionId===session.target.sessionId && e.target.conversationId!==session.target.conversationId) : undefined}/>
+          previous={session.showPreviousConversations || session.archivedHistory?.length ? environmentEvents?.filter(e=>
+            e.target.sessionId===session.target.sessionId && e.target.conversationId!==session.target.conversationId &&
+            (session.showPreviousConversations || session.archivedHistory?.includes(e.target.conversationId ?? '')) &&
+            (e.kind.startsWith('chat.') || e.kind.startsWith('turn.') || e.kind.startsWith('handoff.'))) : undefined}/>
     </>
   }
   return <SessionDefaultsContext.Provider value={defaults}><div className="workspace-frame"><div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')} data-nav-collapsed={navCollapsed || undefined} data-explorer-collapsed={explorerCollapsed || undefined} style={{'--panel-gap':panelGap+'px','--side-width':panelWidth+'px','--explorer-width':explorerWidth+'px'} as CSSProperties}>
