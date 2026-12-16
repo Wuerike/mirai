@@ -253,7 +253,7 @@ test('PACK OpenCode negocia ACP e reabre o mesmo ID em versões compatíveis', a
     const first=openCodeFixture(version,'config')
     t.after(()=>first.provider.close())
     const thread=await first.provider.open()
-    first.provider.close()
+    await first.provider.close()
     const entries:ProviderEvent[]=[]
     const resumed=openCodeFixture(version,'config',event=>entries.push(event))
     try {
@@ -265,7 +265,7 @@ test('PACK OpenCode negocia ACP e reabre o mesmo ID em versões compatíveis', a
       assert.equal(done.threadId,thread)
       assert.equal(done.turnId,turn)
       assert.equal(done.status,'completed')
-    } finally { resumed.provider.close() }
+    } finally { await resumed.provider.close() }
   }
 })
 

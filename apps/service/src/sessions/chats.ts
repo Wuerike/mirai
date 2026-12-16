@@ -46,8 +46,10 @@ export function textField(value: unknown, label: keyof typeof fieldCodes): strin
 /** Bytes of a tool output kept in chat_outputs. */
 const maxOutput = 1 << 20
 
-/** The names the person sees in the mode picker (apps/ui sessions/AccessModePicker.tsx). */
-const modeLabels: Record<AccessMode, string> = { 'ask-for-approval': 'Pedir aprovação', 'full-access': 'Acesso total' }
+const modeInstructions: Record<AccessMode,string> = {
+  'ask-for-approval': 'This turn uses Ask for approval. Reading and searching local files is allowed. Mirai asks before edits, commands, network access or external tool calls that still require approval.',
+  'full-access': 'This turn uses Full access. Use native tools to edit files and run commands beyond the activity when the task calls for it. Mirai does not require tool approval in this mode.',
+}
 
 export class Chats {
   readonly requests: Requests
@@ -57,6 +59,7 @@ export class Chats {
   private closed = false
   private preparing=new Set<string>()
   private connections = new Map<string, Promise<ChatProvider>>()
+  private closing = new Map<string,Promise<void>>()
   private messageApprovals = new Map<string, AbortController>()
   private accessRevisions = new Map<string, number>()
   /** What a mirai_file write replaced, by call, until its settled item is recorded with it (up to 1 MB). */
@@ -295,7 +298,7 @@ export class Chats {
       const deadline=new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(appError('summaryTimedOut')),45000)})
       const [,text]=await Promise.race([Promise.all([run(),result]),deadline])
       return text
-    }finally{clearTimeout(timer);app.close()}
+    }finally{clearTimeout(timer);await app.close()}
   }
 
   selectProvider(req:Command){
@@ -323,6 +326,7 @@ export class Chats {
 
   /** The session's agent process, opened on first use. Options can reopen it at an earlier point. */
   async connect(session: ChatSession, options: OpenOptions = {}, persist=true): Promise<ChatProvider> {
+    await this.closing.get(session.id)
     this.session(this.target(session))
     if (archived(this.store,session.workspace)) return Promise.reject(appError('activityArchived'))
     if(persist && this.preparing.has(session.id))throw appError('agentSwitchInProgress')
@@ -367,13 +371,13 @@ export class Chats {
     const legacyCatalog = provider === 'codex' && !!priorThread && !this.store.sql.prepare(`SELECT 1 FROM native_session_tool_catalogs
       WHERE conversation=? AND provider=? AND thread=? AND version>=?`).get(session.conversation, provider, priorThread, catalogVersion)
     const connection = app.open(priorThread ?? undefined, sessionTools(!!hasPrevious),
-      `${historyInstructions} ${fileInstructions} ${sessionToolInstructions}`.trim(),
+      `${modeInstructions[session.accessMode]} ${historyInstructions} ${fileInstructions} ${sessionToolInstructions}`.trim(),
       { ...session.model ? { model: session.model } : {}, legacyCatalog, ...provider==='claude'&&priorThread?{
         strictResume:!!this.store.sql.prepare('SELECT 1 FROM native_conversations WHERE conversation=? AND provider=? AND last_sequence>0')
           .get(session.conversation,provider),
       }:{}, ...options })
-      .then(thread => {
-        if (this.closed || this.connections.get(session.id)!==connection) {app.close(); throw appError('connectionClosed')}
+      .then(async thread => {
+        if (this.closed || this.connections.get(session.id)!==connection) throw appError('connectionClosed')
         opened = true
         session.thread_id = thread
         if(persist)this.store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run(thread, session.id)
@@ -381,9 +385,9 @@ export class Chats {
           this.store.sql.prepare('INSERT OR IGNORE INTO native_session_tool_catalogs(conversation,provider,thread,version) VALUES(?,?,?,?)')
             .run(session.conversation, provider, thread, catalogVersion)
         return app
-      }).catch(error => {
+      }).catch(async error => {
         if (this.connections.get(session.id) === connection) this.connections.delete(session.id)
-        app.close()
+        await app.close()
         if (persist && !this.closed) this.store.append(command('provider.reconnect',target),'provider.intervention',eventErrorFields(error))
         throw error
       })
@@ -747,7 +751,7 @@ export class Chats {
       const previous=this.store.receipt(request)
       if(previous)return previous
       let app = await this.connect(session)
-      if (!app.running && queued(this.store, request.target).some(item => item.id === request.payload.id))
+      if (!app.running && queued(this.store, request.target).some(item => item.id === request.payload.id && !item.sender))
         app = await this.applyPendingMode(session) ?? app
       let item: Queued | undefined, steer = false, sequence = 0
       const result = this.store.once(request, () => {
@@ -870,7 +874,7 @@ export class Chats {
       return this.connect(this.session(this.target(session)),{strictResume:true})
     }
     const {mode,mediated}=this.liveAccess(this.target(session))
-    try { await app.setAccess(mode, mediated, `Mirai: modo de acesso agora é ${modeLabels[mode]}`) }
+    try { await app.setAccess(mode, mediated, modeInstructions[mode]) }
     catch(error) { await this.disconnectSession(session.id); throw error }
   }
 
@@ -898,7 +902,10 @@ export class Chats {
     this.connections.delete(id)
     this.requests.expire({ sessionId: id })
     this.endTurns(id,'interrupted')
-    return connection?.then(app=>app.close(),()=>{})
+    if (!connection) return this.closing.get(id)
+    const closing=connection.then(app=>app.close(),()=>{}).finally(()=>this.closing.delete(id))
+    this.closing.set(id,closing)
+    return closing
   }
 
   disconnectWorkspace(workspace: string) {

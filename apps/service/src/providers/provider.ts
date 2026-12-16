@@ -47,7 +47,7 @@ export interface ChatProvider {
   sendReviewed?(thread:string,text:string):Promise<string>
   history(thread:string):Promise<Data[]>
   interrupt():Promise<void>
-  close():void
+  close():void|Promise<void>
   setAccess(mode:AccessMode,mediated:boolean,note:string):void|Promise<void>
   toolResult(id:number|string,text:string,success:boolean):void
   models():Promise<{value:string;displayName:string;description:string}[]>

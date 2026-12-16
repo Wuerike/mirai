@@ -78,8 +78,8 @@ export function draftsInstructions(chats:Chats,session:ChatSession) {
   const relativePaths=root===session.cwd ? 'Relative mirai_file paths without a worktreeId start at this root.'
     : `Relative mirai_file paths without a worktreeId start in this session directory: ${JSON.stringify(session.cwd)}.`
   return [
-    `"Rascunhos" ("Drafts") is the activity file root: ${JSON.stringify(root)}. Use this directory even when it is empty. Do not create a Rascunhos or Drafts subfolder.`,
+    `"Rascunhos" ("Drafts") is the activity file root: ${JSON.stringify(root)}. When saving in Rascunhos, use this directory even if it is empty. Do not create a Rascunhos or Drafts subfolder.`,
     relativePaths,
-    'The tool mirai_file writes only UTF-8 text. A ZIP requires an authorized binary mechanism within the activity scope.',
+    'The tool mirai_file writes only UTF-8 text. To create a ZIP in the activity, use an authorized binary tool within the activity scope.',
   ].join(' ')
 }

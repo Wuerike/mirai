@@ -14,9 +14,11 @@ export class LineRpc {
   private sequence=0
   private pending=new Map<number,{resolve:(result:Data)=>void;reject:(err:Error)=>void}>()
   private ended=false
+  private readonly exited:Promise<void>
   constructor(private child:ChildProcessWithoutNullStreams,private name:string,
     receive:(method:string,params:Data,id?:RpcId)=>Promise<Data|void>,
     disconnected:(message:string,issue?:Message)=>void,private jsonrpc=true,private framing:'lines'|'length'='lines') {
+    this.exited=new Promise(resolve=>child.once('close',()=>resolve()))
     // Drain stderr without retaining prompts, tokens or account information.
     child.stderr.resume()
     const fail=(reason:ApplicationError)=>{
@@ -86,6 +88,13 @@ export class LineRpc {
       this.pending.set(id,{resolve:result=>{clearTimeout(timer);resolve(result)},reject:error=>{clearTimeout(timer);reject(error)}})
     })
   }
+  async closeAndWait() {
+    this.close()
+    const timeout=setTimeout(()=>this.child.kill('SIGKILL'),3000)
+    timeout.unref()
+    try { await this.exited } finally { clearTimeout(timeout) }
+  }
+
   close(reason:Error=appError('connectionClosed')){
     if(this.ended)return
     this.ended=true

@@ -67,7 +67,7 @@ export class Codex implements ChatProvider {
       mcpServers.mirai = { command:executable, args }
     }
     const config = { 'features.agent_message_board':false, 'features.agent_message_board_mcp':false,
-      ...(!full && localOnly), ...(Object.keys(mcpServers).length && {mcp_servers:mcpServers}) }
+      ...(full ? {'features.shell_tool':true,'features.unified_exec':true} : localOnly), ...(Object.keys(mcpServers).length && {mcp_servers:mcpServers}) }
     const guidance = full ? instructions : [
       instructions, 'Use mirai_file for local reads, searches and text edits. Use mirai_exec for terminal commands and network access. Mirai handles approvals for writes and commands.',
     ].filter(Boolean).join('\n')
@@ -143,5 +143,13 @@ export class Codex implements ChatProvider {
     return Array.isArray(result?.data)?result.data.filter(isRecord).map(m=>({value:String(m.model),displayName:String(m.displayName),description:String(m.description??'')})):[]
   }
   async commands(){return []}
-  close(){this.rpc?.close();this.mcp?.close();this.mcp=undefined;this.turn='';for(const id of this.results.keys())this.toolResult(id,'Sessão encerrada',false)}
+  async close() {
+    const rpc=this.rpc
+    this.rpc=undefined
+    this.mcp?.close()
+    this.mcp=undefined
+    this.turn=''
+    for (const id of this.results.keys()) this.toolResult(id,'Sessão encerrada',false)
+    await rpc?.closeAndWait()
+  }
 }

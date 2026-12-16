@@ -52,7 +52,7 @@ async function summarize(store:Store, workspace:string) {
       return completed
     }
     return await Promise.race([completed,generate()])
-  } finally { clearTimeout(timeout); app.close(); await rm(cwd,{recursive:true,force:true}) }
+  } finally { clearTimeout(timeout); await app.close(); await rm(cwd,{recursive:true,force:true}) }
 }
 
 export async function generateMemory(chats:Chats, req:Command) {

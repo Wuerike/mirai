@@ -227,7 +227,7 @@ test('PERM-04 Os quatro agentes executam ferramentas nativas em Acesso total sem
 
 test('PERM-07 O primeiro turno após a troca usa o novo modo e preserva a conversa',async t=>{
   for(const provider of Object.keys(accessProtocols) as ProviderId[]) await t.test(provider,async t=>{
-    const {call,target,send,finished,denyTools,chats,destination,restrictedTools,approvals}=await scopedAccess(t,provider)
+    const {call,target,send,finished,denyTools,chats,records,destination,restrictedTools,approvals}=await scopedAccess(t,provider)
     await call('session.setAccessMode',target,{accessMode:'ask-for-approval'})
     await send('ask')
     const thread=chats.session(target).thread_id
@@ -240,6 +240,11 @@ test('PERM-07 O primeiro turno após a troca usa o novo modo e preserva a conver
     await finished(2)
     assert.equal(chats.session(target).thread_id,thread)
     assert.equal(chats.session(target).accessMode,'full-access')
+    assert.ok(thread)
+    const resumed=await chats.connect(chats.session(target))
+    const earlier=records().find(event=>event.kind==='chat.message'&&event.payload.role==='user')?.payload.text
+    assert.equal(typeof earlier,'string')
+    assert.ok((await resumed.history(thread)).some(turn=>JSON.stringify(turn).includes(JSON.stringify(earlier))))
     assert.equal(await readFile(destination,'utf8'),'full')
     assert.equal(approvals().length,restrictedTools.length)
   })

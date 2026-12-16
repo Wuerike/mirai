@@ -1898,15 +1898,15 @@ test('APROV-09 Encerrar ou efetivar outro modo limpa concessões da sessão',asy
 })
 
 test('APROV-10 Cancelar antes da decisão impede a execução e a concessão tardia',async t=>{
-  const {store,chats,call,first}=await fixture(t,{accessMode:'ask-for-approval'})
-  const abort=new AbortController()
-  const ask={kind:'approval',tool:'Bash',access:'terminal',input:{command:'git status'}} as const
-  const waiting=chats.requests.authorize(first,{...ask,signal:abort.signal})
+  const {store,chats,call,first,path,tool}=await fixture(t,{accessMode:'ask-for-approval'})
+  const waiting=assert.rejects(tool(first,'mirai_file',{operation:'write',path:'cancelado.txt',content:'cancele'}),/Aprovação negada/)
   const requestId=approvalCard(store,first)
-  abort.abort()
-  assert.equal((await waiting).decision,'expired')
+  await call('chat.stop',first)
+  await waiting
+  assert.throws(()=>readFileSync(join(path,'cancelado.txt')),{code:'ENOENT'})
   await assert.rejects(call('chat.respond',first,{requestId,decision:'allowSession'}),/respondid/)
-  assert.equal((await chats.requests.authorize(first,{...ask,signal:abort.signal})).decision,'expired')
+  const signal=AbortSignal.abort()
+  assert.equal((await chats.requests.authorize(first,{kind:'approval',tool:'Bash',access:'terminal',input:{},signal})).decision,'expired')
   assert.equal(store.sql.prepare('SELECT COUNT(*) AS total FROM session_tool_grants').get()?.total,0)
 })
 

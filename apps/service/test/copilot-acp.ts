@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { once } from 'node:events'
 import { mkdtemp,rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -37,7 +36,7 @@ test('PACK Copilot sem login, retomada ou com ID divergente encerra sem criar ou
     const app=new Copilot(cwd,()=>{},permissions,fixture.launch)
     t.after(()=>app.close())
     await assert.rejects(app.open(oldId,tools),reason)
-    if(fixture.child.exitCode===null)await once(fixture.child,'close')
+    assert.ok(fixture.child.exitCode!==null || fixture.child.signalCode!==null)
     assert.equal(fixture.frames().some(f=>f.method==='session/new'),false)
     assert.equal(app.running,false)
   }

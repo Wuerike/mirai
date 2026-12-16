@@ -1,6 +1,6 @@
 import {createInterface} from 'node:readline'
 import {randomUUID} from 'node:crypto'
-import {appendFileSync,existsSync,readFileSync,writeFileSync} from 'node:fs'
+import {appendFileSync,existsSync,readFileSync,unlinkSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {spawn} from 'node:child_process'
 import assert from 'node:assert/strict'
@@ -20,6 +20,12 @@ function openNative(id){
     assert.equal(saved.thread,id)
     previous.push(...saved.previous)
     if(name==='codex')dynamicTools=saved.dynamicTools
+  }
+  if (name==='codex') {
+    const writer=join(process.env.MIRAI_TEST_AGENT_STATE,thread+'.writer')
+    writeFileSync(writer,'writing',{flag:'wx'})
+    process.once('exit',()=>{if(existsSync(writer))unlinkSync(writer)})
+    process.once('SIGTERM',()=>setTimeout(()=>process.exit(0),35))
   }
   log({kind:'open',resume:Boolean(id)})
 }
@@ -146,7 +152,7 @@ async function handle({method,params,id,result,error}){
       assert.equal(params.sandboxPolicy.type,full?'dangerFullAccess':'readOnly')
       if(full){
         assert.equal(params.environments,undefined)
-        assert.notEqual(config['features.shell_tool'],false)
+        assert.equal(config['features.shell_tool'],true)
         writeFileSync(destination,'full')
       }else{
         assert.equal(config['features.shell_tool'],false)

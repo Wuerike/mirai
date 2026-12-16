@@ -37,7 +37,7 @@ export class AcpConversation implements ChatProvider {
     const accessMode=currentAccess(this.permissions).mode
     const {cwd,child,fromWindows}=await this.launch(this.cwd,tools,{...options,accessMode})
     const rpc=new LineRpc(child,this.agent,(m,p,i)=>this.receive(m,p,i),(text,issue)=>{
-      this.close();this.emit({kind:'disconnected',threadId:this.thread,text,issue})
+      void this.close().then(()=>this.emit({kind:'disconnected',threadId:this.thread,text,issue}))
     })
     this.rpc=rpc
     try {
@@ -66,7 +66,7 @@ export class AcpConversation implements ChatProvider {
       if(options.model)await this.setModel(options.model)
       return this.thread
     } catch(error) {
-      this.close()
+      await this.close()
       if(this.agent==='Copilot'&&error instanceof RpcRequestError&&error.code===-32000)
         throw appError('githubCopilotRequiresSignInAuthenticateTheCopilot')
       throw error
@@ -175,5 +175,14 @@ export class AcpConversation implements ChatProvider {
   }
   async models(){return this.available}
   async commands(){return this.availableCommands}
-  close(){this.acknowledge?.reject(appError('agentDisconnected',this.agent));this.turn='';for(const id of this.callbacks.keys())this.toolResult(id,'Sessão encerrada',false);this.mcp?.close();this.mcp=undefined;this.rpc?.close();this.rpc=undefined}
+  async close(){
+    const rpc=this.rpc
+    this.rpc=undefined
+    this.acknowledge?.reject(appError('agentDisconnected',this.agent))
+    this.turn=''
+    for(const id of this.callbacks.keys())this.toolResult(id,'Sessão encerrada',false)
+    this.mcp?.close()
+    this.mcp=undefined
+    await rpc?.closeAndWait()
+  }
 }

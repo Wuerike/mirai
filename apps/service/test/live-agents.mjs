@@ -129,6 +129,8 @@ async function run(provider) {
               .map((a) => a.text)
               .join('\n')
             if (!answer.trim()) throw new Diagnostic('resposta sem autoria confirmada na sessão e turno')
+            if (/exceeded your monthly quota|premium request limit/i.test(answer))
+              throw new Diagnostic('cota ou limite do provedor')
             return {
               answer, requests,
               writes: writes.filter((w) => w.turn === event.target.turnId).map((w) => w.input),
