@@ -1,11 +1,13 @@
-import { exec } from 'node:child_process'
+import { exec, execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { appError, type Data } from '@mirai/contracts'
 import type { Chats, ChatSession } from './chats'
 import { readyTrees } from './files'
+import { wslLocation } from '../providers/program'
 import { checkDirectoryScope } from './directory'
 
 const execute = promisify(exec)
+const executeFile = promisify(execFile)
 
 export const executeTool = {
   type:'function', name:'mirai_exec',
@@ -28,7 +30,12 @@ export async function sessionExecute(chats: Chats, session: ChatSession, turn: s
   const cwd = worktreeId === undefined ? session.cwd : tree().path
   await chats.authorizeTool(session,turn,{kind:'approval',tool:'mirai_exec',access:'terminal',input:{command,cwd}})
   if (worktreeId !== undefined && tree().path !== cwd) throw appError('worktreeUnavailableInThisActivity')
-  const output = await execute(command,{cwd,timeout:120_000,maxBuffer:1<<20,windowsHide:true}).then(
+  const options={timeout:120_000,maxBuffer:1<<20,windowsHide:true}
+  const guest=wslLocation(cwd)
+  const operation=guest
+    ? executeFile('wsl.exe',['--distribution',guest[1],'--cd',guest[2]?.replaceAll('\\','/')||'/','--exec','/bin/sh','-c',command],options)
+    : execute(command,{cwd,...options})
+  const output = await operation.then(
     ({stdout,stderr})=>({stdout,stderr,exitCode:0}),
     error=>{
       if (typeof error.code !== 'number') throw error
