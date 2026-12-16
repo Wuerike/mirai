@@ -3683,7 +3683,7 @@ test('REV PASS-12 mudar histórico ou acesso exige nova revisão antes de qualqu
   })
 })
 
-test('Menu da mensagem conserva copiar e retira Voltar até aqui e Ramificar daqui', async t => {
+test('VIDA-06 Interface e serviço removem Ramificar daqui Voltar até aqui e Continuar no chat', async t => {
   const page=await handoffPage(t)
   const {buttons,copy}=await page.eval(()=>({
     buttons:[...document.querySelectorAll('.user-actions button')].map(button=>button.textContent.trim()),
@@ -3692,6 +3692,18 @@ test('Menu da mensagem conserva copiar e retira Voltar até aqui e Ramificar daq
   assert.equal(copy,true)
   assert.ok(!buttons.includes('Voltar até aqui'))
   assert.ok(!buttons.includes('Ramificar daqui'))
+  const session=await withStore(page,store=>store.events(0).find(e=>e.kind==='session.opened').target)
+  for(const action of ['chat.fork','chat.rewind']){
+    await assert.rejects(page.eval((action,target)=>window.mirai.command({version:1,operationId:crypto.randomUUID(),action,target,payload:{}}),action,session),
+      new RegExp('Comando desconhecido: '+action))
+  }
+  await newTab(page,'Novo terminal')
+  await waitFor(page,()=>document.querySelector('.xterm-rows')?.textContent.includes('MIRAI>'))
+  const terminal=await page.eval(scope=>window.mirai.command({version:1,operationId:crypto.randomUUID(),action:'terminal.list',target:scope,payload:{}}),page.scope)
+  assert.ok(terminal.terminals[0]?.id)
+  assert.equal(await page.eval(()=>[...document.querySelectorAll('.terminal-view button')].some(button=>button.textContent.includes('Continuar no chat'))),false)
+  await assert.rejects(page.eval((target,terminalId)=>window.mirai.command({version:1,operationId:crypto.randomUUID(),action:'chat.adopt',target,payload:{terminalId}}),page.scope,terminal.terminals[0].id),
+    /Comando desconhecido: chat.adopt/)
 })
 
 async function pendingTransfer(t,visit){

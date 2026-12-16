@@ -1,13 +1,13 @@
 import { isRecord, type Data } from '@mirai/contracts'
 import { constants } from 'node:fs'
-import { lstat, open, readdir, realpath } from 'node:fs/promises'
+import { lstat, open, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 
 export const claudeSessionId=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 
-export interface ClaudeHistoryMessage {
+interface ClaudeHistoryMessage {
   type:'user'|'assistant'
   uuid:string
   session_id:string
@@ -19,7 +19,6 @@ interface ClaudeHistory {
   sessionId:string
   customTitle?:string
   summary?:string
-  lastModified:number
   messages:ClaudeHistoryMessage[]
 }
 
@@ -41,7 +40,7 @@ async function projectFolder(cwd:string,env:NodeJS.ProcessEnv) {
   if(await lstat(folder).then(info=>info.isDirectory(),()=>false))return {folder,canonical}
 }
 
-async function read(cwd:string,folder:string,sessionId:string,after=0,before=Infinity,onRejected?:()=>void):Promise<ClaudeHistory|undefined>{
+async function read(cwd:string,folder:string,sessionId:string,onRejected?:()=>void):Promise<ClaudeHistory|undefined>{
   if(!claudeSessionId.test(sessionId))return
   const file=join(folder,sessionId+'.jsonl')
   const reject=(reason:string):undefined=>{
@@ -52,7 +51,6 @@ async function read(cwd:string,folder:string,sessionId:string,after=0,before=Inf
   const named=await lstat(file).catch(()=>undefined)
   if(!named)return reject('transcript not found or inaccessible')
   if(!named.isFile()||named.nlink!==1)return reject('transcript is not a regular file with one link')
-  if(named.mtimeMs<after||named.mtimeMs>before)return reject('transcript is outside the requested time window')
   const noFollow=process.platform==='win32'?0:constants.O_NOFOLLOW|constants.O_NONBLOCK
   const handle=await open(file,constants.O_RDONLY|noFollow).catch(()=>undefined)
   if(!handle)return reject('transcript could not be opened')
@@ -94,25 +92,12 @@ async function read(cwd:string,folder:string,sessionId:string,after=0,before=Inf
     }finally{lines.close();input.destroy()}
     if(!messages.length)return reject('transcript has no valid messages')
     if(!valid)reject('transcript contains invalid rows')
-    return {sessionId,customTitle,summary,lastModified:saved.mtimeMs,messages}
+    return {sessionId,customTitle,summary,messages}
   }finally{await handle.close()}
 }
 
 export async function getClaudeSession(cwd:string,sessionId:string,env=process.env,onRejected?:()=>void) {
   if(!claudeSessionId.test(sessionId))return
   const project=await projectFolder(cwd,env)
-  if(project)return read(project.canonical,project.folder,sessionId,0,Infinity,onRejected)
-}
-
-export async function listClaudeSessions(cwd:string,env=process.env,after=0,before=Infinity){
-  const project=await projectFolder(cwd,env)
-  if(!project)return []
-  const files=await readdir(project.folder)
-  const found:ClaudeHistory[]=[]
-  for(const name of files){
-    if(!name.endsWith('.jsonl'))continue
-    const history=await read(project.canonical,project.folder,name.slice(0,-6),after,before)
-    if(history)found.push(history)
-  }
-  return found.sort((a,b)=>b.lastModified-a.lastModified)
+  if(project)return read(project.canonical,project.folder,sessionId,onRejected)
 }

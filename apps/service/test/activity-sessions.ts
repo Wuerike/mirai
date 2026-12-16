@@ -650,7 +650,7 @@ test('Terminal acompanha o histórico do Claude disponível',async t=>{
   const transcript=[{cwd:path,type:'user',uuid:randomUUID(),parentUuid:null,
     timestamp:new Date().toISOString(),message:{role:'user',content:'histórico do terminal'}}]
   const term=await call('terminal.create',source)
-  await assert.rejects(call('chat.adopt',scope,{terminalId:term.id}),/conversa do Claude/)
+  await assert.rejects(call('chat.adopt',scope,{terminalId:term.id}),{issue:{code:'unknownCommand',args:['chat.adopt']}})
   if(process.platform!=='linux'){
     // Automatic adoption inspects the Linux procfs process tree. The chat history assertions above apply on every OS.
     const terminals=(await call('terminal.list',scope)).terminals as {id:string;claude?:unknown}[]
@@ -673,19 +673,12 @@ test('Terminal acompanha o histórico do Claude disponível',async t=>{
     }
     assert.fail('O terminal não observou o processo da fixture')
   }
-  await terminalObserved(false);await assert.rejects(call('chat.adopt',scope,{terminalId:term.id}),/claude_running/)
-  await call('terminal.write',scope,{id:term.id,input:'sair\r'});await terminalObserved(true)
-  const [firstAdoption,retry]=await Promise.all([
-    call('chat.adopt',scope,{terminalId:term.id}),
-    call('chat.adopt',scope,{terminalId:term.id}),
-  ])
-  const adopted=firstAdoption.target as Target
-  assert.deepEqual(retry.target,adopted)
-  assert.equal(chats.session(adopted).thread_id,terminalThread)
-  assert.equal(store.events(0).filter(e=>e.target.sessionId===adopted.sessionId && e.payload.text==='histórico do terminal').length,1)
-  assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM chat_sessions WHERE thread_id=?').get(terminalThread)?.n,1)
-  await call('session.end',adopted);assert.deepEqual((await call('chat.adopt',scope,{terminalId:term.id})).target,adopted)
-  assert.equal(chats.session(adopted).ended_at,null)
+  await terminalObserved(false)
+  await call('terminal.write',scope,{id:term.id,input:'sair\r'})
+  await terminalObserved(true)
+  const before=store.events(0)
+  await assert.rejects(call('chat.adopt',scope,{terminalId:term.id}),{issue:{code:'unknownCommand',args:['chat.adopt']}})
+  assert.deepEqual(store.events(0),before)
 })
 
 test('delegacao na origem',async t=>{

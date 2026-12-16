@@ -1,6 +1,5 @@
 import type { ClaudeFrame,ClaudeResult } from './claudeProtocol'
 import { isRecord } from '@mirai/contracts'
-import type { ClaudeHistoryMessage } from './claudeHistory'
 import { planRelease, type Release } from './streaming'
 
 export type ToolState = 'running' | 'completed' | 'failed' | 'interrupted' | 'unfinished'
@@ -231,24 +230,4 @@ export function createTranslator(_cwd: string) {
     flush(now: number): TimelineEvent[] { return [...open.values()].flatMap(o => release(o, now)) },
     end,
   }
-}
-
-/** The live mapping over a saved transcript; each prompt opens a turn closed by the next one. */
-export function historyEvents(messages: ClaudeHistoryMessage[], cwd: string): TimelineEvent[] {
-  const translator = createTranslator(cwd), out: TimelineEvent[] = []
-  let last: string | undefined, turn = false
-  const close = () => {
-    if (!turn) return
-    out.push(...translator.end('unfinished'), { kind: 'completed', status: 'completed', at: Date.now(), durationMs: 0,
-      ...(last ? { lastAssistantUuid: last } : {}) })
-    last = undefined
-  }
-  for (const m of messages) {
-    if (m.type === 'assistant' && !m.parent_tool_use_id) last = m.uuid
-    const events = translator.message({ ...m, message: m.message } as unknown as ClaudeFrame)
-    if (events.some(e => e.kind === 'prompt')) { close(); turn = true }
-    out.push(...events)
-  }
-  close()
-  return out
 }

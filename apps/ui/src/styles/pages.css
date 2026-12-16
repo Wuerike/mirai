@@ -116,8 +116,6 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .agent-setup-terminal { background: var(--terminal-bg); border-radius: var(--r-md); overflow: auto; padding: 6px; }
 .terminal-host { flex: 1; min-height: 240px; padding: 6px; border-radius: var(--r-md); background: var(--terminal-bg); overflow: hidden; }
 .terminal-view > [role=status] { color: var(--muted); font-size: var(--fs-sm); }
-.terminal-claude { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--muted); font-size: var(--fs-sm); }
-.terminal-claude [role=alert] { width: 100%; }
 .terminal-review { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--raised); }
 .terminal-review textarea { min-height: 4em; font: var(--fs-sm)/1.5 var(--mono); }
 .folder-trigger { justify-self: start; }

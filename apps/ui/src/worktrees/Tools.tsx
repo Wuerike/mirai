@@ -79,9 +79,9 @@ function DiffView(item:CheckoutTool) {
     </div>}
   </div>
 }
-export function Tools({item,focused,onChat}:{item:CheckoutTool;focused?:boolean;onChat?:(target:Target)=>void}) {
+export function Tools({item,focused}:{item:CheckoutTool;focused?:boolean}) {
   return <section className="tool-view">
     {item.kind==='diff' ? <DiffView {...item}/> :
-      <Suspense fallback={<p className="tool-loading" role="status">{t('openingTerminal')}</p>}><TerminalView target={item.target} terminalId={item.terminalId} focused={focused} onChat={onChat}/></Suspense>}
+      <Suspense fallback={<p className="tool-loading" role="status">{t('openingTerminal')}</p>}><TerminalView target={item.target} terminalId={item.terminalId} focused={focused}/></Suspense>}
   </section>
 }

@@ -207,7 +207,7 @@ export function App() {
   }
   function openTab(item:WorkspaceTab,group?:TabGroupId){
     setDrawer(undefined); setReview(undefined)
-    // A session the service just created (fork, "Continuar no chat") opens before its events arrive.
+    // A session the service just created can open before its events arrive.
     if(item.kind==='session') navigate(sessions.find(s=>s.key===sessionKey(item.target))?.target ?? item.target,undefined,group)
     else if(scope){
       focusTerminal(item)
@@ -387,7 +387,7 @@ export function App() {
     }}/>
     if(item.kind==='subagent')return <SubagentView tab={item} open={open} events={environmentEvents ?? []}
       session={activitySessions.find(s=>s.key===sessionKey(item.target))} archived={activity?.archived}/>
-    if(item.kind!=='session')return <Tools item={item} focused={focused} onChat={target=>navigate(target,undefined,group)}/>
+    if(item.kind!=='session')return <Tools item={item} focused={focused}/>
     const session=visibleSessions.find(s=>s.key===sessionKey(item.target))
     if(!session)return null
     const reviewing=review && reviews.find(e=>e.sequence===review.sequence && sessionKey(e.target)===session.key)

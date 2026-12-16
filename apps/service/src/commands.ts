@@ -41,7 +41,6 @@ import { deleteWorkspace } from './lifecycle/delete'
 import { archivePreview } from './lifecycle/archivePreview'
 import { readPolicy, setToolPolicy } from './sessions/permissions'
 import { attachment } from './sessions/attachments'
-import { adopt } from './sessions/adopt'
 
 import {Subscriptions,type UsageSources} from './providers/subscriptions'
 import {providerEnvironment,providerSetupFor} from './providers/setup'
@@ -201,7 +200,6 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'chat.output': return chatsFor(store).output(request)
     case 'chat.attachment': chatsFor(store).session(request.target); return attachment(store, request)
     case 'chat.stop': return chatsFor(store).stop(request)
-    case 'chat.adopt': return adopt(chatsFor(store), request)
     case 'chat.respond': return chatsFor(store).respond(request)
     case 'chat.models': return chatsFor(store).models(request)
     case 'chat.commands': return chatsFor(store).commands(request)

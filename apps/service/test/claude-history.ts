@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import type { Data } from '@mirai/contracts'
-import { getClaudeSession, listClaudeSessions } from '../src/providers/claudeHistory'
+import { getClaudeSession } from '../src/providers/claudeHistory'
 
 async function profile(t:TestContext){
   const root=await mkdtemp(join(tmpdir(),'mirai-claude-history-'))
@@ -30,10 +30,9 @@ test('PACK Claude lê o histórico e a identidade do projeto no perfil do client
   assert.equal(result?.sessionId,id)
   assert.equal(result?.customTitle,'Título da conversa')
   assert.deepEqual(result?.messages.map(m=>[m.uuid,m.session_id,m.message]),[[prompt.uuid,id,prompt.message],[response.uuid,id,response.message]])
-  assert.deepEqual((await listClaudeSessions(cwd,env)).map(info=>info.sessionId),[id])
 })
 
-test('Claude lê e lista o histórico depois de mudar para subdiretórios da atividade',async t=>{
+test('Claude lê o histórico depois de mudar para subdiretórios da atividade',async t=>{
   const {cwd,env,write}=await profile(t),id=randomUUID()
   const first=entry(cwd,id,'Na raiz')
   const reply={cwd:join(cwd,'worktrees','projeto','apps'),sessionId:id,type:'assistant',uuid:randomUUID(),
@@ -42,7 +41,6 @@ test('Claude lê e lista o histórico depois de mudar para subdiretórios da ati
   const hidden={...entry(join(cwd,'..','outside'),id,'Sidechain'),isSidechain:true}
   await write(id,[first,reply,later,hidden])
   assert.deepEqual((await getClaudeSession(cwd,id,env))?.messages.map(message=>message.uuid),[first.uuid,reply.uuid,later.uuid])
-  assert.deepEqual((await listClaudeSessions(cwd,env)).map(history=>history.sessionId),[id])
 })
 
 test('PACK Claude recusa históricos alheios mesmo quando o nome da pasta coincide',async t=>{
@@ -57,7 +55,6 @@ test('PACK Claude recusa históricos alheios mesmo quando o nome da pasta coinci
   assert.equal(await getClaudeSession(cwd,mismatch,env),undefined)
   assert.equal(await getClaudeSession(cwd,link,env),undefined)
   assert.equal(await getClaudeSession(cwd,'../other-project',env),undefined)
-  assert.deepEqual(await listClaudeSessions(cwd,env),[])
 })
 
 test('PACK Claude lê a conversa original com metadados de sessão',async t=>{
@@ -68,5 +65,4 @@ test('PACK Claude lê a conversa original com metadados de sessão',async t=>{
   await write(id,[user,reply,{sessionId:id,type:'session-owner',restricted:true}])
   const history=await getClaudeSession(cwd,id,env)
   assert.deepEqual(history?.messages.map(m=>m.uuid),[user.uuid,reply.uuid])
-  assert.deepEqual((await listClaudeSessions(cwd,env)).map(m=>m.sessionId),[id])
 })

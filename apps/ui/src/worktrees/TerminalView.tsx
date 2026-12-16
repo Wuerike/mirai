@@ -1,14 +1,11 @@
 import { shortcut } from '../settings/keyboard'
 import { onAppearance,colorOf } from '../settings/appearance'
 import { t } from '../settings/text'
-import { appError } from "@mirai/contracts"
-import { useContext, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
-import { command, isRecord, type Data, type Target } from '@mirai/contracts'
-import { SessionDefaultsContext } from '../sessions/defaults'
+import { command, type Data, type Target } from '@mirai/contracts'
 import '@xterm/xterm/css/xterm.css'
-import { ConfirmDialog } from '../ui/Dialog'
 import { errorText } from '../ui/useAction'
 
 /** The terminal's colors, read from the theme tokens so xterm matches the rest of the window. */
@@ -17,74 +14,11 @@ function terminalTheme() {
   const keys=['black','red','green','yellow','blue','magenta','cyan','white','brightBlack','brightRed','brightGreen','brightYellow','brightBlue','brightMagenta','brightCyan','brightWhite']
   return {...Object.fromEntries(keys.map((k,i)=>[k,token('--ansi-'+i)])),background:token('--terminal-bg'),foreground:token('--terminal-fg'),cursor:token('--terminal-cursor'),selectionBackground:token('--terminal-selection')}
 }
-const wait=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms))
-type Claude={pid:number;endedAt?:number}
 
-/** The terminal's Claude Code, as `terminal.list` reports it. */
-async function claudeOf(target:Target,id:string):Promise<Claude|undefined> {
-  const {terminals}=await window.mirai!.command(command('terminal.list',target))
-  const item=Array.isArray(terminals) ? terminals.filter(isRecord).find(t=>t.id===id) : undefined
-  return isRecord(item?.claude) ? item.claude as Claude : undefined
-}
-
-/** "Continuar no chat": the Claude Code conversation of this terminal goes on in a new chat session. */
-function ContinueInChat({target,id,onChat}:{target:Target;id:string;onChat?:(target:Target)=>void}) {
-  const defaults=useContext(SessionDefaultsContext)
-  const [claude,setClaude]=useState<Claude>()
-  const [busy,setBusy]=useState(false),[confirming,setConfirming]=useState(false),[error,setError]=useState('')
-  const destination=JSON.stringify(target)
-  useEffect(()=>{
-    let active=true,timer:ReturnType<typeof setTimeout>
-    const scope=JSON.parse(destination) as Target
-    async function refresh(){
-      try { const found=await claudeOf(scope,id); if(active)setClaude(found) } catch { /* the terminal view shows terminal errors */ }
-      if(active)timer=setTimeout(()=>void refresh(),1000)
-    }
-    void refresh()
-    return ()=>{active=false;clearTimeout(timer)}
-  },[destination,id])
-  const adopt=()=>window.mirai!.command(command('chat.adopt',target,{terminalId:id,accessMode:defaults.accessMode}))
-  async function attempt(run:()=>Promise<Data>) {
-    setBusy(true);setError('')
-    try {
-      const result=await run()
-      if(isRecord(result.target))onChat?.(result.target as Target)
-    } catch(err) {
-      const message=errorText(err)
-      if(message.includes('claude_running'))setConfirming(true)
-      else setError(message)
-    } finally {setBusy(false)}
-  }
-  // Ctrl+C twice ends Claude Code's interactive prompt; the chat waits for the process to end.
-  async function end() {
-    setConfirming(false)
-    await attempt(async()=>{
-      for(const _ of [1,2]){await window.mirai!.command(command('terminal.write',target,{id,input:'\x03'}));await wait(400)}
-      for(let tries=0;tries<40;tries++){
-        const found=await claudeOf(target,id)
-        if(!found || found.endedAt)return adopt()
-        await wait(250)
-      }
-      throw appError('claudeIsStillRunningInTheTerminal')
-    })
-  }
-  if(!claude && !error)return null
-  return <div className="terminal-claude">
-    {claude && <><span>{claude.endedAt ? t('claudeTerminalConversation') : t('claudeRunningInTerminal')}</span>
-      <button type="button" className="primary" disabled={busy} onClick={()=>void attempt(adopt)}>{busy ? t('openingProject') : t('continueInChat')}</button></>}
-    {error && <p role="alert">{error}</p>}
-    {confirming && <ConfirmDialog title={t('confirmContinueTerminalInChat')} confirm={t('endAndContinue')}
-      onClose={()=>setConfirming(false)} onConfirm={()=>void end()}>
-      <p>{t('continueTerminalInChatWarning')}</p>
-    </ConfirmDialog>}
-  </div>
-}
-
-export default function TerminalView({target,terminalId,focused=true,onChat}:{target:Target;terminalId?:string;focused?:boolean;onChat?:(target:Target)=>void}) {
+export default function TerminalView({target,terminalId,focused=true}:{target:Target;terminalId?:string;focused?:boolean}) {
   const host = useRef<HTMLElement>(null)
   const focusOnOpen = useRef(focused)
   focusOnOpen.current=focused
-  const [opened,setOpened]=useState(terminalId)
   const [review,setReview]=useState<string>()
   const reviewRef=useRef<HTMLTextAreaElement>(null)
   const [status,setStatus] = useState('')
@@ -146,7 +80,6 @@ export default function TerminalView({target,terminalId,focused=true,onChat}:{ta
     void (terminalId ? Promise.resolve({id:terminalId}) : api('terminal.open')).then(session=>{
       if (!active) return
       id=session.id
-      setOpened(String(session.id))
       fit.fit(); resize()
       if(focusOnOpen.current)emulator.focus()
       void poll()
@@ -164,7 +97,7 @@ export default function TerminalView({target,terminalId,focused=true,onChat}:{ta
       setReview(undefined);host.current?.querySelector('textarea')?.focus()
     }catch(err){setStatus(errorText(err))}
   }
-  return <div className="terminal-view">{opened && <ContinueInChat target={target} id={opened} onChat={onChat}/>}{review!==undefined && <label className="terminal-review">{t('commandToReview')}
+  return <div className="terminal-view">{review!==undefined && <label className="terminal-review">{t('commandToReview')}
     <textarea ref={reviewRef} spellCheck={false} value={review} onChange={e=>setReview(e.target.value)} onKeyDown={e=>{
       if(e.key==='Enter' && !e.shiftKey && !e.nativeEvent.isComposing){e.preventDefault();void submit()}
     }}/><small className="field-hint">{t('terminalInputShortcuts',shortcut("review.submit","Enter"),shortcut("review.newline","Shift+Enter"))}</small></label>}<section ref={host} className="terminal-host" aria-label={t('interactiveTerminal')}/>
