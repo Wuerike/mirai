@@ -4906,9 +4906,11 @@ test('PICKER-C02 Painel estreito preserva o cabeçalho e exibe agentes no menu c
     const trigger=document.querySelector('#composer-fixture .picker-trigger').getBoundingClientRect()
     const send=document.querySelector('#composer-fixture .composer-send').getBoundingClientRect()
     const sameRow=send.top<trigger.bottom&&trigger.top<send.bottom
-    return [Math.round(box.width),box.left>=0,box.right<=368,box.top>=heading.bottom-1,sameRow,
+    const fields=[...document.querySelectorAll('#composer-fixture .picker-trigger > :is(b,span)')]
+    const readable=fields.every(field=>field.scrollWidth<=field.clientWidth+1)
+    return [Math.round(box.width),box.left>=0,box.right<=368,box.top>=heading.bottom-1,sameRow,readable,
       getComputedStyle(design.querySelector('.picker-wide-agents')).display]
-  },picker),[352,true,true,true,true,'none'])
+  },picker),[352,true,true,true,true,true,'none'])
   await pickerCapture(page,'painel-lateral-estreito',368)
   await pick(page,picker+' summary')
   assert.equal(await page.eval(()=>document.querySelector('.picker-narrow-agents[open]').querySelectorAll('button').length),8)

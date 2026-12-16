@@ -428,9 +428,11 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 @container conversation (max-width: 555px) {
   .composer-bar:has(.picker-trigger) { flex-wrap: nowrap; column-gap: 4px; }
   .composer-bar:has(.picker-trigger) .composer-chip { min-width: 0; gap: 3px; padding-inline: 5px; }
+  .composer-bar:has(.picker-trigger) .picker-trigger { flex: none; max-width: calc(100% - 96px); font-size: 11px; }
   .composer-bar:has(.picker-trigger) .composer-mode { min-width: 0; }
   .composer-bar:has(.picker-trigger) .composer-mode > .composer-chip { overflow: hidden; white-space: nowrap; }
   .picker-trigger > .picker-dot, .picker-trigger > .icon { flex: none; }
+  .picker-trigger .icon { width: 11px; height: 11px; }
   .menu.model-catalog-menu { width: calc(100cqw - 16px); margin-left: -4px; }
   .picker-catalog { height: min(405px,calc(100dvh - 146px),var(--picker-room,100dvh)); }
   .picker-columns, .picker-columns.has-effort { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr) auto; }

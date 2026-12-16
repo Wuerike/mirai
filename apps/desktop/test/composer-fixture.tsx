@@ -154,7 +154,7 @@ function PickerDemo({options}:{options:PickerDemo}){
       <div className="composer-field"><textarea rows={2} placeholder="Escreva uma mensagem, / para comandos ou @ para arquivos…"/></div>
       <div className="composer-bar">
         <MenuButton label="Agente, modelo e esforço" role="dialog" placement="above" menuClassName="model-catalog-menu"
-          button={<><PickerAgentMark provider={displayed.model.provider}/>{delivered?'Codex':'Claude Code'} <span>·</span> <b>{displayed.model.displayName}</b> <span>·</span>
+          button={<><PickerAgentMark provider={displayed.model.provider}/><span>{delivered?'Codex':'Claude Code'}</span><span className="picker-dot">·</span><b>{displayed.model.displayName}</b><span className="picker-dot">·</span>
             <span className="picker-trigger-effort">{displayed.effort&&effortLabel(displayed.effort)}</span><Icon name="chevron"/></>} className="composer-chip picker-trigger"
           popupRef={node=>{popup.current=node}} onOpen={()=>{
             const next=recovery.current
