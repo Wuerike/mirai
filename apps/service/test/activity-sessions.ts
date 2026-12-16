@@ -53,6 +53,7 @@ import { activitySessionTitles } from '../src/sessions/titles'
 import { handoffHistory } from '../src/sessions/handoffContext'
 import { readImages, saveImages } from '../src/sessions/attachments'
 import { activityDirectory } from '../src/sessions/directory'
+import { beginSessionView, finishSessionView, readSessionView, recordSessionViewTerminal } from '../src/sessions/sessionViewState'
 
 const env={environmentId:'test'}
 
@@ -228,6 +229,50 @@ async function repositoriesForSelection(t:TestContext) {
   git(paths[1],'tag','revisao')
   return {...f,selection,restore:()=>{git(paths[1],'tag','-d','revisao');git(paths[1],'branch','revisao')}}
 }
+
+const viewOrigin = { provider:'claude' as const, threadId:'native-1', profile:'local-profile', cwd:'native-cwd', checkpoint:{cursor:'last-message'} }
+
+test('MIRAI-SESSION-VIEW T2 conserva a intenção e a confirmação em outro processo', async t => {
+  const {store,db,first}=await fixture(t)
+  const request=command('session.viewTerminal',first)
+  const started=beginSessionView(store,request,viewOrigin)
+  assert.equal(started.created,true)
+  const reloaded=new Store(db,env.environmentId)
+  try {
+    assert.deepEqual(readSessionView(reloaded,first.sessionId!),{
+      ...viewOrigin,sessionId:first.sessionId,conversation:first.conversationId,generation:started.generation,
+      operationId:request.operationId,phase:'opening',terminalId:null,processId:null,
+    })
+    recordSessionViewTerminal(reloaded,first.sessionId!,started.generation,{terminalId:'managed-pty',processId:123})
+    assert.deepEqual(readSessionView(store,first.sessionId!),{
+      ...viewOrigin,sessionId:first.sessionId,conversation:first.conversationId,generation:started.generation,
+      operationId:request.operationId,phase:'terminal',terminalId:'managed-pty',processId:123,
+    })
+  } finally { reloaded.close() }
+})
+
+test('MIRAI-SESSION-VIEW T2 repete operação sem reservar outro terminal', async t => {
+  const {store,first}=await fixture(t)
+  const request=command('session.viewTerminal',first)
+  const started=beginSessionView(store,request,viewOrigin)
+  assert.deepEqual(beginSessionView(store,request,viewOrigin),{generation:started.generation,created:false})
+  assert.throws(()=>beginSessionView(store,command(request.action,first),viewOrigin),{issue:{code:'operationInProgress',args:[]}})
+  assert.equal(readSessionView(store,first.sessionId!)?.operationId,request.operationId)
+})
+
+test('MIRAI-SESSION-VIEW T2 descarta a geração anterior', async t => {
+  const {store,first}=await fixture(t)
+  const firstRequest=command('session.viewTerminal',first)
+  const old=beginSessionView(store,firstRequest,viewOrigin)
+  finishSessionView(store,first.sessionId!,old.generation,'opening')
+  const current=beginSessionView(store,command(firstRequest.action,first),viewOrigin)
+  assert.notEqual(current.generation,old.generation)
+  assert.throws(()=>recordSessionViewTerminal(store,first.sessionId!,old.generation,{terminalId:'late-pty',processId:123}),
+    {issue:{code:'operationInProgress',args:[]}})
+  assert.deepEqual(beginSessionView(store,firstRequest,viewOrigin),{generation:old.generation,created:false})
+  assert.equal(readSessionView(store,first.sessionId!)?.terminalId,null)
+  assert.equal(readSessionView(store,first.sessionId!)?.generation,current.generation)
+})
 
 const unavailableSelection=(error:unknown)=>{
   assert.ok(error instanceof ApplicationError)
