@@ -170,7 +170,10 @@ async function start() {
         await debug('Input.dispatchKeyEvent',{...key,type:'rawKeyDown'})
         await debug('Input.dispatchKeyEvent',{...key,type:'keyUp'})
       }
-      if (action === 'capture') await writeFile(value, (await window.webContents.capturePage()).toPNG())
+      if (action === 'capture') {
+        const {path,rect}=typeof value==='string'?{path:value,rect:undefined}:value
+        await writeFile(path,(await window.webContents.capturePage(rect)).toPNG())
+      }
       if (action === 'pixels') result=(await window.webContents.capturePage(value)).toBitmap().toString('base64')
       if (action === 'clipboardText') result=await clipboard.readText()
       if (action === 'reload') {

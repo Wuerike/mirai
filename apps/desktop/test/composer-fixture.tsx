@@ -1,3 +1,7 @@
+import "./picker-fixture.css"
+import {ModelCatalogPanel,PickerAgentMark,effortLabel,type CatalogAgent,type PickerSelection} from "../../ui/src/chat/ModelCatalogPanel"
+import {modelKey,type PickerModel} from "../../ui/src/chat/pickerRules"
+import {saveModelFavorite} from "../../ui/src/settings/modelFavorites"
 import {useRef,useState,type ReactNode} from "react"
 import {MenuButton} from "../../ui/src/ui/Menu"
 import { createRoot, type Root } from 'react-dom/client'
@@ -67,4 +71,69 @@ function mountFixture(content:ReactNode){
   }
   fixture=createRoot(area)
   fixture.render(content)
+}
+
+const opus:PickerModel={provider:'claude',value:'opus',displayName:'Opus 4.6',description:'Tarefas complexas e análise profunda',
+  efforts:['max','high','medium','low'],defaultEffort:'high'}
+const sonnet:PickerModel={...opus,value:'sonnet',displayName:'Sonnet 4.6',description:'Equilíbrio entre velocidade e qualidade',defaultEffort:'medium'}
+const gpt:PickerModel={provider:'codex',value:'gpt',displayName:'GPT-5.4',description:'Programação e mudanças em vários arquivos',
+  efforts:['xhigh','high','medium'],defaultEffort:'xhigh'}
+const catalogModels=[
+  opus,sonnet,{...opus,value:'old',displayName:'Opus 4.1',legacy:true},
+  gpt,{provider:'codex',value:'old',displayName:'GPT anterior',description:'Modelo anterior',legacy:true},
+  {provider:'opencode',value:'mini',displayName:'Open Mini',description:'Modelo sem effort'},
+]
+const fixtureAgents:CatalogAgent[]=[
+  {id:'claude',label:'Claude',state:'ready'},{id:'codex',label:'Codex',state:'ready'},
+  {id:'opencode',label:'OpenCode',state:'ready'},{id:'copilot',label:'Copilot',state:'unavailable',message:'Login pendente'},
+]
+type PickerDemo={width?:number;eight?:boolean;fav?:'ready'|'unavailable';codex?:CatalogAgent['state'];long?:boolean;started?:boolean}
+function demoAgents(options:PickerDemo):CatalogAgent[]{
+  const agents=fixtureAgents.map(agent=>({...agent,models:catalogModels.filter(model=>model.provider===agent.id)}))
+  if(options.codex){
+    const agent=agents[1]
+    Object.assign(agent,{state:options.codex,message:'Catálogo offline',models:options.codex==='unavailable'?agent.models:[]})
+  }
+  if(options.long)agents[1].models.push(...Array.from({length:16},(_,index)=>({...gpt,value:'gpt-'+index,displayName:'GPT-5.4 '+index})))
+  if(options.eight)for(const label of ['Gemini','Mistral','Qwen','Perplexity']){
+    const id=label.toLowerCase()
+    agents.push({id,label,state:'ready',models:[{provider:id,value:'one',displayName:label+' 1',description:''}]})
+  }
+  return agents
+}
+const demoHeight=590
+function PickerDemo({options}:{options:PickerDemo}){
+  const [agents,setAgents]=useState(()=>demoAgents(options))
+  const confirmed:PickerSelection={model:opus,effort:'high'}
+  const [selection,setSelection]=useState<PickerSelection>(confirmed)
+  return <section className="conversation-body picker-demo" style={{width:options.width??872,height:demoHeight}}>
+    <header className="session-title-heading"><span>Sessão de teste</span><small>{options.started?'Sessão iniciada':'Rascunho'}</small></header>
+    <div className="history-scroll"/>
+    <form className="chat-composer" onSubmit={event=>event.preventDefault()}>
+      <div className="composer-field"><textarea rows={2} placeholder="Escreva uma mensagem, / para comandos ou @ para arquivos…"/></div>
+      <div className="composer-bar">
+        <MenuButton label="Agente, modelo e esforço" role="dialog" placement="above" menuClassName="model-catalog-menu"
+          button={<><PickerAgentMark provider="claude"/>Claude Code <span>·</span> <b>Opus 4.6</b> <span>·</span>
+            <span className="picker-trigger-effort">{effortLabel('high')}</span></>} className="composer-chip picker-trigger"
+          onOpen={()=>setSelection(confirmed)}>
+          {()=> <ModelCatalogPanel agents={agents} confirmed={confirmed} selection={selection}
+            onSelect={model=>setSelection({model,effort:modelKey(model)===modelKey(opus)?'high':model.defaultEffort})}
+            onEffort={effort=>setSelection({...selection,effort})}
+            onRetry={provider=>setAgents(items=>items.map(agent=>agent.id===provider?
+              {...agent,state:'ready',models:catalogModels.filter(model=>model.provider===provider)}:agent))}
+            action={<button type="button" className="primary" disabled={modelKey(selection.model)===modelKey(opus)&&selection.effort==='high'}>Aplicar</button>}/>}
+        </MenuButton>
+        <span className="composer-mode"><button type="button" className="composer-chip">Padrão</button></span>
+        <button type="button" className="composer-send" disabled aria-label="Enviar">↑</button>
+      </div>
+    </form>
+  </section>
+}
+
+export function mountPicker(options:PickerDemo={}){
+  localStorage.removeItem('mirai.modelFavorites')
+  if(options.fav==='ready')for(const model of [opus,sonnet,gpt])saveModelFavorite(localStorage,model)
+  if(options.fav==='unavailable')saveModelFavorite(localStorage,{...gpt,provider:'copilot'})
+  mountFixture(<PickerDemo options={options}/>)
+  document.getElementById('composer-fixture')!.style.cssText='position:fixed;inset:0 auto auto 0;z-index:999;background:var(--canvas)'
 }

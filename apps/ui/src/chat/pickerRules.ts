@@ -1,7 +1,9 @@
-import { effortLevels,providerNames,type ChatModel,type EffortLevel,type ProviderName } from '@mirai/contracts'
+import { effortLevels,isProviderName,providerNames,type ChatModel,type EffortLevel } from '@mirai/contracts'
 
-export type PickerModel = ChatModel & {provider:ProviderName}
-export type PickerFilter = 'all'|'favorites'|ProviderName
+export type PickerModel = ChatModel & {provider:string;agentLabel?:string}
+export type PickerFilter = string
+
+export function pickerAgentName(provider:string){return isProviderName(provider)?providerNames[provider]:provider}
 
 export function modelKey(model:Pick<PickerModel,'provider'|'value'>) {
   return JSON.stringify([model.provider,model.value])
@@ -14,7 +16,7 @@ export function filterPickerModels(models:readonly PickerModel[],filter:PickerFi
   const visible:PickerModel[]=[],legacy:PickerModel[]=[]
   for(const model of models){
     if(filter==='favorites'?!favorites.has(modelKey(model)):filter!=='all'&&filter!==model.provider)continue
-    const text=fold([model.displayName,model.value,model.description,providerNames[model.provider]].join(' '))
+    const text=fold([model.displayName,model.value,model.description,model.agentLabel??pickerAgentName(model.provider)].join(' '))
     if(!terms.every(term=>text.includes(term)))continue
     if(model.legacy&&filter!=='favorites')legacy.push(model)
     else visible.push(model)

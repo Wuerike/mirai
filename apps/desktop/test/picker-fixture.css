@@ -1,0 +1,5 @@
+.picker-demo { background: var(--canvas); }
+.picker-demo .session-title-heading { display: flex; justify-content: space-between; align-items: center; min-height: 38px; padding-inline: 16px; color: var(--text-soft); font-size: var(--fs-xs); }
+.picker-demo .composer-field textarea { color: var(--text); }
+.picker-demo .chat-composer:focus-within { outline: none; border-color: var(--field-line); }
+.picker-demo { --chat-column-width: 730px; }

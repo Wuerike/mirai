@@ -1463,10 +1463,12 @@ const fixturePanels='#composer-fixture .conversation-body'
 const fixtureField=panel=>fixturePanels+':nth-child('+panel+') .composer-field textarea'
 let composerFixture
 async function loadComposerFixture(page){
-  composerFixture??=build({bundle:true,write:false,jsx:'automatic',format:'iife',globalName:'miraiComposerFixture',
+  composerFixture??=build({bundle:true,write:false,jsx:'automatic',format:'iife',globalName:'miraiComposerFixture',outdir:'dist/composer-fixture',
     define:{'process.env.NODE_ENV':'"production"'},entryPoints:['apps/desktop/test/composer-fixture.tsx']})
-  const {outputFiles:[script]}=await composerFixture
-  await page.evaluate(script.text)
+  const {outputFiles}=await composerFixture
+  await page.evaluate(outputFiles.find(file=>file.path.endsWith('.js')).text)
+  const css=outputFiles.find(file=>file.path.endsWith('.css'))
+  if(css)await page.eval(styles=>{const node=document.createElement('style');node.textContent=styles;document.head.append(node)},css.text)
 }
 async function mountComposers(page,targets,path){
   await loadComposerFixture(page)
@@ -5392,4 +5394,188 @@ test('PKT19 clique fora fecha a superfície composta',async t=>{
   const page=await openMenuFixture(t)
   await clickCenter(page,'#menu-outside')
   await waitFor(page,()=>!document.querySelector('#composer-fixture [role=dialog]:popover-open'))
+})
+
+const picker='.model-catalog-menu:popover-open'
+const pickerTrigger='#composer-fixture .picker-trigger'
+const pickerSearch=picker+' input[type=search]'
+const pickerModels=picker+' .picker-model-row'
+const pickerModel=(provider,model)=>pickerModels+`[data-provider="${provider}"][data-model="${model}"] .picker-model-select`
+const pickerFilter=id=>picker+` [data-filter="${id}"]`
+const pickerEffort=level=>picker+` [data-effort="${level}"]`
+const pickerNames=page=>page.eval(selector=>[...document.querySelectorAll(selector)].map(row=>row.querySelector('strong').textContent),pickerModels)
+const pickerSelected=page=>page.eval(selector=>{
+  const row=document.querySelector(selector+'[data-selected=true]')
+  return row?[row.dataset.provider,row.dataset.model]:null
+},pickerModels)
+const selectedEffort=page=>page.eval(selector=>document.querySelector(selector+' [role=radio][aria-checked=true]')?.dataset.effort,picker)
+const pick=async(page,selector)=>{await clickCenter(page,selector)}
+const pickerCapture=async(page,name,width=872)=>{
+  if(process.env.MIRAI_PICKER_CAPTURES){
+    await page.moveAt(width-4,5)
+    await page.eval(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+    await page.capture({path:resolve('.specs/features/picker-unificado/captures',name+'.running.png'),rect:{x:0,y:0,width,height:590}})
+  }
+}
+
+async function openPickerDemo(t,options={}){
+  const page=await desktop(t)
+  await page.resize([900,620])
+  await waitFor(page,()=>document.getElementById('workspace-main'))
+  await loadComposerFixture(page)
+  await page.eval(options=>window.miraiComposerFixture.mountPicker(options),options)
+  await waitFor(page,selector=>document.querySelector(selector),pickerTrigger)
+  await pick(page,pickerTrigger)
+  await waitFor(page,selector=>document.activeElement?.matches(selector),pickerSearch)
+  return page
+}
+
+test('PKT20 painel largo e agentes com rolagem própria',async t=>{
+  const page=await openPickerDemo(t,{fav:'ready'})
+  await pickerCapture(page,'painel-lateral')
+  await page.key('Escape')
+  await page.eval(()=>window.miraiComposerFixture.mountPicker({eight:true}))
+  await waitFor(page,()=>document.querySelector('#composer-fixture .picker-trigger'))
+  await pick(page,pickerTrigger)
+  await waitFor(page,selector=>document.querySelector(selector),pickerSearch)
+  const sizes=await page.eval(()=>{
+    const rail=document.querySelector('.picker-wide-agents'),fixed=document.querySelector('.picker-common-filters')
+    const y=fixed.getBoundingClientRect().top
+    rail.scrollTop=100
+    return {buttons:rail.querySelectorAll('button').length,scrolled:rail.scrollTop>0,fixed:fixed.getBoundingClientRect().top===y}
+  })
+  assert.deepEqual(sizes,{buttons:8,scrolled:true,fixed:true})
+  await page.eval(()=>{document.querySelector('.picker-wide-agents').scrollTop=0})
+  await pickerCapture(page,'painel-lateral-oito-agentes')
+})
+
+test('PKT20 painel estreito exibe agentes no menu compacto',async t=>{
+  const page=await openPickerDemo(t,{width:368,fav:'ready',eight:true})
+  assert.deepEqual(await page.eval(selector=>{
+    const design=document.querySelector(selector),box=design.getBoundingClientRect()
+    return [Math.round(box.width),box.left>=0,box.right<=368,getComputedStyle(design.querySelector('.picker-wide-agents')).display]
+  },picker),[352,true,true,'none'])
+  await pickerCapture(page,'painel-lateral-estreito',368)
+  await pick(page,picker+' summary')
+  assert.equal(await page.eval(()=>document.querySelector('.picker-narrow-agents[open]').querySelectorAll('button').length),8)
+})
+
+test('PICKER-C03 Marca o modelo pendente por agente e ID',async t=>{
+  const page=await openPickerDemo(t)
+  await pick(page,pickerModel('codex','gpt'))
+  assert.deepEqual(await pickerSelected(page),['codex','gpt'])
+  assert.equal(await page.eval(()=>document.querySelectorAll('.picker-model-row[data-selected=true]').length),1)
+})
+test('PICKER-C04 Mostra a configuração confirmada durante mudanças',async t=>{
+  const page=await openPickerDemo(t)
+  await pick(page,pickerModel('codex','gpt'))
+  assert.match(await page.eval(selector=>document.querySelector(selector).textContent,pickerTrigger),/Claude Code.*Opus 4.6.*Alto/)
+  assert.equal(await selectedEffort(page),'xhigh')
+})
+test('PICKER-C12 Filtra modelos pelo agente selecionado',async t=>{
+  const page=await openPickerDemo(t)
+  await pick(page,pickerFilter('codex'))
+  assert.deepEqual(await pickerNames(page),['GPT-5.4'])
+})
+test('PICKER-C13 Todos busca no catálogo de cada agente',async t=>{
+  const page=await openPickerDemo(t)
+  await pick(page,pickerFilter('codex'))
+  await pick(page,pickerFilter('all'))
+  assert.deepEqual(await pickerNames(page),['Opus 4.6','Sonnet 4.6','GPT-5.4','Open Mini'])
+})
+test('PICKER-C15 Informa busca sem resultados',async t=>{
+  const page=await openPickerDemo(t)
+  await page.type('modelo inexistente')
+  await waitFor(page,()=>document.querySelector('.picker-note')?.textContent==='Nenhum modelo encontrado.')
+  assert.deepEqual(await pickerNames(page),[])
+})
+test('PICKER-C17 Abre em favoritos com um item utilizável',async t=>{
+  const page=await openPickerDemo(t,{fav:'ready'})
+  assert.equal(await page.eval(selector=>document.querySelector(selector).getAttribute('aria-pressed'),pickerFilter('favorites')),'true')
+  assert.deepEqual(await pickerNames(page),['Opus 4.6','Sonnet 4.6','GPT-5.4'])
+})
+test('PICKER-C18 Abre em todos quando favoritos estão indisponíveis',async t=>{
+  const page=await openPickerDemo(t,{fav:'unavailable',codex:'unavailable'})
+  assert.equal(await page.eval(selector=>document.querySelector(selector).getAttribute('aria-pressed'),pickerFilter('all')),'true')
+  assert.deepEqual(await pickerNames(page),['Opus 4.6','Sonnet 4.6','Open Mini'])
+})
+test('PICKER-C19 Exibe somente favoritos correspondentes à busca',async t=>{
+  const page=await openPickerDemo(t,{fav:'ready'})
+  await page.type('claude')
+  await waitFor(page,()=>document.querySelectorAll('.picker-model-row').length===2)
+  assert.deepEqual(await pickerNames(page),['Opus 4.6','Sonnet 4.6'])
+})
+test('PICKER-C21 Expande modelos anteriores preservando busca e filtro',async t=>{
+  const page=await openPickerDemo(t)
+  await pick(page,pickerFilter('codex'))
+  await pick(page,pickerSearch)
+  await page.type('gpt')
+  await pick(page,picker+' .picker-legacy')
+  assert.deepEqual(await pickerNames(page),['GPT-5.4','GPT anterior'])
+  await pick(page,picker+' .picker-legacy')
+  assert.deepEqual(await pickerNames(page),['GPT-5.4'])
+  assert.equal(await page.eval(selector=>document.querySelector(selector).value,pickerSearch),'gpt')
+})
+test('PICKER-C22 Bloqueia modelos indisponíveis com o motivo',async t=>{
+  const page=await openPickerDemo(t)
+  await pick(page,pickerFilter('copilot'))
+  assert.deepEqual(await pickerNames(page),[])
+  assert.equal(await page.eval(()=>document.querySelector('.picker-note').textContent),'Copilot · Login pendente')
+})
+test('PICKER-C23 Indica catálogo carregando',async t=>{
+  const page=await openPickerDemo(t,{codex:'loading'})
+  await pick(page,pickerFilter('codex'))
+  assert.equal(await page.eval(()=>document.querySelector('.picker-note[role=status]').textContent),'Carregando modelos…')
+})
+test('PICKER-C24 Retenta somente o catálogo que falhou',async t=>{
+  const page=await openPickerDemo(t,{codex:'error'})
+  assert.match(await page.eval(()=>document.querySelector('.picker-note [role=alert]').textContent),/Catálogo offline/)
+  await pick(page,picker+' [data-retry=codex]')
+  assert.deepEqual(await pickerNames(page),['Opus 4.6','Sonnet 4.6','GPT-5.4','Open Mini'])
+})
+test('PICKER-C25 Setas saltam resultados indisponíveis',async t=>{
+  const page=await openPickerDemo(t,{codex:'unavailable'})
+  for(const name of ['Opus 4.6','Sonnet 4.6','Open Mini']){
+    await page.chord('ArrowDown')
+    assert.equal(await page.eval(()=>document.activeElement.querySelector('strong').textContent),name)
+  }
+})
+test('PICKER-C26 Enter torna o modelo focado a seleção pendente',async t=>{
+  const page=await openPickerDemo(t)
+  await page.chord('ArrowDown')
+  await page.chord('ArrowDown')
+  await page.key('Enter')
+  assert.deepEqual(await pickerSelected(page),['claude','sonnet'])
+})
+test('PICKER-C27 Oferece somente níveis anunciados para o modelo',async t=>{
+  const page=await openPickerDemo(t)
+  await pick(page,pickerModel('codex','gpt'))
+  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('[data-effort]')].map(e=>e.dataset.effort)),['medium','high','xhigh'])
+})
+test('PICKER-C28 Omite esforço para modelo sem níveis',async t=>{
+  const page=await openPickerDemo(t)
+  await pick(page,pickerModel('opencode','mini'))
+  assert.equal(await page.eval(()=>document.querySelector('.picker-effort')),null)
+})
+test('PICKER-C30 Marca o nível escolhido no grupo de esforço',async t=>{
+  const page=await openPickerDemo(t)
+  await pick(page,pickerEffort('low'))
+  assert.equal(await selectedEffort(page),'low')
+  assert.equal(await page.eval(()=>document.querySelectorAll('[role=radio][aria-checked=true]').length),1)
+})
+test('PICKER-C31 Percorre níveis de esforço por teclado',async t=>{
+  const page=await openPickerDemo(t)
+  await pick(page,pickerEffort('high'))
+  await page.chord('ArrowDown')
+  assert.equal(await selectedEffort(page),'max')
+  await page.chord('ArrowRight')
+  assert.equal(await selectedEffort(page),'low')
+})
+test('PICKER-C32 Respeita o padrão do modelo e restaura esforço confirmado',async t=>{
+  const page=await openPickerDemo(t)
+  await pick(page,pickerEffort('low'))
+  await pick(page,pickerModel('claude','sonnet'))
+  assert.equal(await selectedEffort(page),'medium')
+  await pick(page,pickerModel('claude','opus'))
+  assert.equal(await selectedEffort(page),'high')
 })
