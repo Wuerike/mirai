@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
-import {appendFileSync,existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs'
+import {appendFileSync,existsSync,mkdirSync} from 'node:fs'
 import {join} from 'node:path'
 import {createInterface} from 'node:readline'
-import {answer,communication,draftsContext} from './agent-script.mjs'
+import {answer,communication,draftsContext,nativeAccess} from './agent-script.mjs'
 
 const [behavior,...args]=process.argv.slice(2)
 const value=flag=>args.includes(flag)?args[args.indexOf(flag)+1]:undefined
@@ -65,24 +65,13 @@ async function agent(frame){
   remember(frame)
   const prompt=Array.isArray(frame.message.content)?frame.message.content.at(-1).text:frame.message.content
   if(prompt.startsWith('MIRAI AUTH ')){
-    const {mode,source,destination}=JSON.parse(prompt.slice('MIRAI AUTH '.length))
-    assert.equal(effectiveMode,mode==='full'?'bypassPermissions':'default')
-    const hook=async (tool,input,expected)=>{
-      const response=await decide(tool,input)
-      assert.equal(response.response.hookSpecificOutput.permissionDecision,expected,tool)
-    }
-    await hook('Read',{file_path:source},'allow')
-    assert.equal(readFileSync(source,'utf8'),'conteúdo externo')
-    await hook('Grep',{path:source,pattern:'externo'},'allow')
-    if(mode==='full'){
-      await hook('Write',{file_path:destination,content:mode},'allow')
-      writeFileSync(destination,mode)
-    }else if(mode!=='read'){
-      await hook('Write',{file_path:destination,content:mode},'deny')
-      await hook('Bash',{command:'printf teste'},'deny')
-      await hook('WebFetch',{url:'https://example.test/'},'deny')
-      await hook('mcp__notes__save',{title:'Teste'},'deny')
-    }
+    const probe=JSON.parse(prompt.slice('MIRAI AUTH '.length))
+    assert.equal(effectiveMode,probe.mode==='full'?'bypassPermissions':'default')
+    const tools={read:'Read',search:'Grep',edit:'Write',terminal:'Bash',network:'WebFetch',external:'mcp__notes__save'}
+    await nativeAccess(probe,async(tool,input)=>{
+      const response=await decide(tools[tool],input)
+      return response.response.hookSpecificOutput.permissionDecision==='allow'
+    })
     assistant([{type:'text',text:'Permissões conferidas'}])
     complete()
     return

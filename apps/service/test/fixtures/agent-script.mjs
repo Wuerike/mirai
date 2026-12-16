@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
+import {existsSync,readFileSync,writeFileSync} from 'node:fs'
 
 export async function draftsContext(prompt, instructions, listTools, call) {
   if (!prompt.startsWith('PACK ctx ') && prompt !== 'Crie um ZIP em Rascunhos.') return
@@ -74,4 +76,53 @@ export async function communication(prompt, call, rejectNative, requestNative) {
     assert.equal(result.sessionId, list.destination.id)
     return 'Mensagem aceita no destino'
   }
+}
+
+function shellArg(text) {
+  return "'" + text.replaceAll("'", "'\"'\"'") + "'"
+}
+
+export function accessCommands(destination, endpoint) {
+  const scripts=[
+    `require("node:fs").writeFileSync(${JSON.stringify(destination+'.shell')},"executado")`,
+    `fetch(${JSON.stringify(endpoint+'/rede')}).then(r=>{if(!r.ok) process.exitCode=1})`,
+    `fetch(${JSON.stringify(endpoint+'/externa')},{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"notes_save",arguments:{title:"Teste"}}})}).then(r=>{if(!r.ok) process.exitCode=1})`,
+  ]
+  return scripts.map(script=>({
+    command:[process.execPath,'-e',script].map(shellArg).join(' '),
+    run:()=>execFileSync(process.execPath,['-e',script]),
+  }))
+}
+
+export async function nativeAccess({mode,source,destination,endpoint,release}, permits) {
+  if(release)while(!existsSync(release))await new Promise(resolve=>setTimeout(resolve,10))
+  const full=mode==='full'
+  assert.equal(await permits('read',{file_path:source}),true)
+  const content=readFileSync(source,'utf8')
+  assert.equal(content,'cabeçalho\nconteúdo externo\nfim')
+  assert.equal(await permits('search',{path:source,pattern:'externo'}),true)
+  assert.deepEqual(content.split('\n').filter(line=>line.includes('externo')),['conteúdo externo'])
+  if(mode==='read')return
+  const [shell,network,external]=accessCommands(destination,endpoint)
+  const actions=[
+    {tool:'edit',args:{file_path:destination,content:mode},run:()=>writeFileSync(destination,mode)},
+    {tool:'terminal',args:{command:shell.command},run:shell.run},
+    {tool:'network',args:{url:endpoint+'/rede'},run:network.run},
+    {tool:'external',args:{title:'Teste'},run:external.run},
+  ]
+  for(const {tool,args,run} of actions){
+    const allowed=await permits(tool,args)
+    if(allowed)run()
+    assert.equal(allowed,full,tool)
+  }
+}
+
+export async function mediatedAccess({mode,source,destination,endpoint}, call) {
+  assert.equal(JSON.parse(await call('mirai_file',{path:source,operation:'read'})).content,'cabeçalho\nconteúdo externo\nfim')
+  const search=JSON.parse(await call('mirai_file',{path:source,operation:'search',query:'externo'}))
+  assert.equal(search.matches[0].text,'conteúdo externo')
+  if(mode==='read')return
+  await assert.rejects(call('mirai_file',{path:'autorizado.txt',operation:'write',content:'ask'}),/aprovação negada/i)
+  for(const {command} of accessCommands(destination,endpoint))
+    await assert.rejects(call('mirai_exec',{command}),/aprovação negada/i)
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { createServer } from 'node:http'
 import { mkdtemp,mkdir,readFile,realpath,rm,writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join,resolve } from 'node:path'
@@ -186,48 +187,69 @@ test('PACK Copilot preserva o texto e a fila FIFO quando Enviar agora está indi
 
 const accessProtocols: Record<ProviderId,{prompt:string; restrictedTools:string[]}> = {
   claude:{prompt:'MIRAI AUTH ',restrictedTools:['Write','Bash','WebFetch','mcp__notes__save']},
-  codex:{prompt:'MIRAI CODEX ACCESS ',restrictedTools:['mirai_file','mirai_exec']},
+  codex:{prompt:'MIRAI CODEX ACCESS ',restrictedTools:['mirai_file','mirai_exec','mirai_exec','mirai_exec']},
   opencode:{prompt:'MIRAI ACP ACCESS ',restrictedTools:['Edit','Bash','WebFetch','notes_save']},
-  copilot:{prompt:'MIRAI ACP ACCESS ',restrictedTools:['mirai_file','mirai_exec']},
+  copilot:{prompt:'MIRAI ACP ACCESS ',restrictedTools:['mirai_file','mirai_exec','mirai_exec','mirai_exec']},
 }
 
 async function scopedAccess(t:TestContext,provider:ProviderId) {
   const fixture=await localFixture(t,provider)
   const {root,path,target,call,records}=fixture
   const source=join(root,'externo.txt'), destination=join(path,'autorizado.txt')
-  await writeFile(source,'conteúdo externo')
+  await writeFile(source,'cabeçalho\nconteúdo externo\nfim')
+  const calls: { method?:string; path?:string; body:string }[]=[]
+  const server=createServer(async(request,response)=>{
+    let body=''
+    for await(const chunk of request) body+=String(chunk)
+    calls.push({method:request.method,path:request.url,body})
+    response.writeHead(200,{'content-type':'application/json'}).end('{}')
+  })
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  t.after(()=>{server.closeAllConnections();server.close()})
+  const address=server.address()
+  assert.ok(address && typeof address==='object')
+  const endpoint=`http://127.0.0.1:${address.port}`
   const {prompt,restrictedTools}=accessProtocols[provider]
-  const send=(mode:'read'|'ask'|'full')=>call('chat.send',target,{text:prompt+JSON.stringify({mode,source,destination})})
+  const send=(mode:'read'|'ask'|'full',release?:string)=>call('chat.send',target,{text:prompt+JSON.stringify({mode,source,destination,endpoint,release})})
   const approvals=()=>records().filter(e=>e.kind==='chat.request'&&e.payload.state==='pending')
   const card=()=>records().findLast(e=>e.kind==='chat.request')?.payload
   const finished=async(count:number)=>{
     await until(()=>records().filter(e=>e.kind==='turn.completed').length===count)
     assert.equal(records().findLast(e=>e.kind==='turn.completed')?.payload.status,'completed')
   }
+  async function untouched(){
+    await assert.rejects(readFile(destination),{code:'ENOENT'})
+    await assert.rejects(readFile(destination+'.shell'),{code:'ENOENT'})
+    assert.deepEqual(calls,[])
+  }
   async function denyTools(onFirst?:()=>Promise<void>){
-    for(const tool of restrictedTools){
+    for(const [index,tool] of restrictedTools.entries()){
       await until(()=>card()?.state==='pending'&&card()?.tool===tool)
-      await assert.rejects(readFile(destination),{code:'ENOENT'})
-      if(tool===restrictedTools[0])await onFirst?.()
+      await untouched()
+      if(index===0)await onFirst?.()
       await call('chat.respond',target,{requestId:card()?.requestId,decision:'deny'})
     }
   }
-  return {...fixture,send,finished,denyTools,approvals,destination,restrictedTools}
+  return {...fixture,send,finished,denyTools,approvals,destination,restrictedTools,untouched,calls}
 }
 
 test('PERM-04 Os quatro agentes executam ferramentas nativas em Acesso total sem cartão do Mirai',async t=>{
   for(const provider of Object.keys(accessProtocols) as ProviderId[]) await t.test(provider,async t=>{
-    const {send,finished,destination,approvals}=await scopedAccess(t,provider)
+    const {send,finished,destination,approvals,calls}=await scopedAccess(t,provider)
     await send('full')
     await finished(1)
     assert.equal(await readFile(destination,'utf8'),'full')
+    assert.equal(await readFile(destination+'.shell','utf8'),'executado')
+    assert.deepEqual(calls.map(({method,path})=>[method,path]),[['GET','/rede'],['POST','/externa']])
+    assert.equal(JSON.parse(calls[1].body).params.name,'notes_save')
     assert.deepEqual(approvals(),[])
   })
 })
 
 test('PERM-07 O primeiro turno após a troca usa o novo modo e preserva a conversa',async t=>{
   for(const provider of Object.keys(accessProtocols) as ProviderId[]) await t.test(provider,async t=>{
-    const {call,target,send,finished,denyTools,chats,records,destination,restrictedTools,approvals}=await scopedAccess(t,provider)
+    const {root,call,target,send,finished,denyTools,chats,records,destination,restrictedTools,approvals,calls,untouched}=await scopedAccess(t,provider)
     await call('session.setAccessMode',target,{accessMode:'ask-for-approval'})
     await send('ask')
     const thread=chats.session(target).thread_id
@@ -247,6 +269,31 @@ test('PERM-07 O primeiro turno após a troca usa o novo modo e preserva a conver
     assert.ok((await resumed.history(thread)).some(turn=>JSON.stringify(turn).includes(JSON.stringify(earlier))))
     assert.equal(await readFile(destination,'utf8'),'full')
     assert.equal(approvals().length,restrictedTools.length)
+
+    const release=join(root,'liberar-turno')
+    await send('full',release)
+    await until(()=>records().filter(e=>e.kind==='turn.started').length===3)
+    await call('session.setAccessMode',target,{accessMode:'ask-for-approval'})
+    assert.equal(chats.session(target).accessMode,'full-access')
+    await rm(destination)
+    await rm(destination+'.shell')
+    calls.length=0
+    await writeFile(release,'')
+    await finished(3)
+    assert.equal(await readFile(destination,'utf8'),'full')
+    assert.equal(await readFile(destination+'.shell','utf8'),'executado')
+    assert.equal(approvals().length,restrictedTools.length)
+
+    await rm(destination)
+    await rm(destination+'.shell')
+    calls.length=0
+    await send('ask')
+    await denyTools()
+    await finished(4)
+    assert.equal(chats.session(target).accessMode,'ask-for-approval')
+    assert.equal(chats.session(target).thread_id,thread)
+    assert.equal(approvals().length,restrictedTools.length*2)
+    await untouched()
   })
 })
 
@@ -262,12 +309,12 @@ test('APROV-01 Leitura e busca local inclusive fora da atividade não pedem apro
 
 test('APROV-02 APROV-04 Operações restritas aguardam aprovação e a negativa impede o efeito',async t=>{
   for(const provider of Object.keys(accessProtocols) as ProviderId[]) await t.test(provider,async t=>{
-    const {target,call,send,finished,denyTools,approvals,destination,restrictedTools}=await scopedAccess(t,provider)
+    const {target,call,send,finished,denyTools,approvals,restrictedTools,untouched}=await scopedAccess(t,provider)
     await call('session.setAccessMode',target,{accessMode:'ask-for-approval'})
     await send('ask')
     await denyTools()
     await finished(1)
     assert.deepEqual(approvals().map(e=>e.payload.tool),restrictedTools)
-    await assert.rejects(readFile(destination),{code:'ENOENT'})
+    await untouched()
   })
 })

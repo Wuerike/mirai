@@ -4,7 +4,7 @@ import {appendFileSync,existsSync,readFileSync,unlinkSync,writeFileSync} from 'n
 import {join} from 'node:path'
 import {spawn} from 'node:child_process'
 import assert from 'node:assert/strict'
-import {answer,communication,draftsContext} from './agent-script.mjs'
+import {answer,communication,draftsContext,mediatedAccess,nativeAccess} from './agent-script.mjs'
 const [name,agentVersion='1.19.6',behavior,trace,allowed]=process.argv.slice(2),pending=new Map(),requests=new Map()
 let thread=randomUUID(), turnId, dynamicTools, config, instructions, openingSandbox, modeId, allowAll
 let server,seq=100,activePrompt
@@ -145,25 +145,20 @@ async function handle({method,params,id,result,error}){
     remember(prompt)
     let text
     if(prompt.startsWith('MIRAI CODEX ACCESS ')){
-      const {mode,source,destination}=JSON.parse(prompt.slice('MIRAI CODEX ACCESS '.length))
-      const full=mode==='full'
+      const probe=JSON.parse(prompt.slice('MIRAI CODEX ACCESS '.length))
+      const full=probe.mode==='full'
       assert.equal(openingSandbox,full?'danger-full-access':'read-only')
       assert.equal(params.approvalPolicy,'never')
       assert.equal(params.sandboxPolicy.type,full?'dangerFullAccess':'readOnly')
       if(full){
         assert.equal(params.environments,undefined)
         assert.equal(config['features.shell_tool'],true)
-        writeFileSync(destination,'full')
+        assert.equal(config.mcp_servers,undefined)
+        await nativeAccess(probe,async()=>true)
       }else{
         assert.equal(config['features.shell_tool'],false)
         assert.equal(params.sandboxPolicy.networkAccess,false)
-        assert.equal(JSON.parse(await scopedTool('mirai_file',{path:source,operation:'read'})).content,'conteúdo externo')
-        const search=JSON.parse(await scopedTool('mirai_file',{path:source,operation:'search',query:'externo'}))
-        assert.equal(search.matches[0].text,'conteúdo externo')
-        if(mode!=='read'){
-          await assert.rejects(scopedTool('mirai_file',{path:'autorizado.txt',operation:'write',content:'ask'}),/aprovação negada/i)
-          await assert.rejects(scopedTool('mirai_exec',{command:'printf teste'}),/aprovação negada/i)
-        }
+        await mediatedAccess(probe,scopedTool)
       }
       text='Permissões conferidas'
     }else text=await draftsContext(prompt,instructions,()=>dynamicTools??mcp(),scopedTool)??await communication(prompt,scopedTool,rejectNative,requestNative)??await answer(prompt,file)
@@ -180,44 +175,34 @@ async function handle({method,params,id,result,error}){
     if(prompt==='aguarde'){activePrompt=id;return}
     let text
     if(prompt.startsWith('MIRAI ACP ACCESS ')){
-      const {mode,source,destination}=JSON.parse(prompt.slice('MIRAI ACP ACCESS '.length))
-      const full=mode==='full'
-      const permission=JSON.parse(process.env.OPENCODE_PERMISSION??'{}')
-      if(name==='copilot')assert.equal(allowAll,full)
-      if(name==='opencode'){
+      const probe=JSON.parse(prompt.slice('MIRAI ACP ACCESS '.length))
+      const full=probe.mode==='full'
+      if(name==='copilot'){
+        assert.equal(allowAll,full)
+        if(full)await nativeAccess(probe,async()=>true)
+        else await mediatedAccess(probe,scopedTool)
+      }else{
+        const permission=JSON.parse(process.env.OPENCODE_PERMISSION??'{}')
         assert.equal(permission['*'],full?'allow':'ask')
         assert.equal(modeId,full?undefined:'mirai_approval')
-      }
-      const approve=async(kind,title,rawInput,expected)=>{
-        const packet=await request('session/request_permission',{sessionId:thread,
-          toolCall:{kind,title,rawInput,toolCallId:String(seq)}, options:[
-            {kind:'allow_always',optionId:'provider-grant'},
-            {kind:'allow_once',optionId:'allow'},
-            {kind:'reject_once',optionId:'deny'},
-          ]})
-        assert.equal(packet.result?.outcome?.optionId,expected,kind)
-      }
-      if(full){
-        if(name==='opencode')await approve('edit','gravar',{filePath:destination},'allow')
-        writeFileSync(destination,'full')
-      }else if(name==='opencode'){
-        assert.equal(permission.external_directory,'allow')
-        await approve('read','ler',{filePath:source},'allow')
-        assert.equal(readFileSync(source,'utf8'),'conteúdo externo')
-        if(mode!=='read'){
-          await approve('edit','editar',{filePath:destination},'deny')
-          await approve('execute','comando',{command:'printf teste'},'deny')
-          await approve('fetch','rede',{url:'https://example.test/'},'deny')
-          await approve('other','notes_save',{title:'Teste'},'deny')
+        if(!full){
+          assert.equal(permission.external_directory,'allow')
+          assert.equal(permission.grep,'allow')
+          assert.equal(permission.glob,'allow')
         }
-      }else{
-        assert.equal(JSON.parse(await scopedTool('mirai_file',{path:source,operation:'read'})).content,'conteúdo externo')
-        const search=JSON.parse(await scopedTool('mirai_file',{path:source,operation:'search',query:'externo'}))
-        assert.equal(search.matches[0].text,'conteúdo externo')
-        if(mode!=='read'){
-          await assert.rejects(scopedTool('mirai_file',{path:'autorizado.txt',operation:'write',content:'ask'}),/aprovação negada/i)
-          await assert.rejects(scopedTool('mirai_exec',{command:'printf teste'}),/aprovação negada/i)
-        }
+        const kinds={read:'read',search:'search',edit:'edit',terminal:'execute',network:'fetch',external:'other'}
+        await nativeAccess(probe,async(tool,rawInput)=>{
+          const title=tool==='external'?'notes_save':tool
+          const packet=await request('session/request_permission',{sessionId:thread,
+            toolCall:{kind:kinds[tool],title,rawInput,toolCallId:String(seq),...(tool==='search'&&{toolName:'grep'})},options:[
+              {kind:'allow_always',optionId:'provider-grant'},
+              {kind:'allow_once',optionId:'allow'},
+              {kind:'reject_once',optionId:'deny'},
+            ]})
+          const chosen=packet.result?.outcome?.optionId
+          assert.ok(chosen==='allow'||chosen==='deny',title)
+          return chosen==='allow'
+        })
       }
       text='Permissões conferidas'
     }else if(behavior==='service'){

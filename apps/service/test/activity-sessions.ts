@@ -27,7 +27,7 @@ import { dispatch, chatsFor } from '../src/commands'
 import { closeTerminals } from '../src/environment/terminal'
 import { candidates, impediment } from '../src/lifecycle/eligibility'
 import { adoptLegacyFolder } from '../src/lifecycle/removeActivityDisk'
-import type { ProviderEvent, ProviderRegistry } from '../src/providers/provider'
+import type { Content, ProviderEvent, ProviderRegistry } from '../src/providers/provider'
 import { providerMessageText } from '../src/providers/provider'
 import { providerRegistry } from '../src/providers/registry'
 import { resolveAgentProgram } from '../src/providers/program'
@@ -754,10 +754,16 @@ test('encerrar e retomar',async t=>{
 })
 
 test('SESS-10 Contrato e base usam sessões comuns sem campos e tabelas de atribuição',async t=>{
-  const {first,call,dir,store}=await fixture(t)
-  const opened=store.events(0).find(e=>e.kind==='session.opened')!
-  assert.equal(opened.target.sessionId,first.sessionId)
-  for(const key of ['role','delegationId','parent'])assert.ok(!(key in opened.payload)&&!(key in opened.target))
+  const {first,call,dir,store,tool}=await fixture(t)
+  const {target}=JSON.parse(await tool(first,'mirai_create_session',{operationId:'contrato'})) as {target:Target}
+  const opened=store.events(0).filter(e=>e.kind==='session.opened')
+  assert.deepEqual(opened.map(e=>e.target.sessionId),[first.sessionId,target.sessionId])
+  for(const event of opened)
+    for(const key of ['role','delegationId','parent','parentSessionId','access_source','status'])
+      assert.ok(!(key in event.payload)&&!(key in event.target))
+  const rows=store.sql.prepare('SELECT workspace,cwd,provider,accessMode,ended_at FROM chat_sessions WHERE id IN (?,?)').all(first.sessionId!,target.sessionId!)
+  assert.equal(rows.length,2)
+  assert.deepEqual(rows[0],rows[1])
   const columns=store.sql.prepare('PRAGMA table_info(chat_sessions)').all().map(row=>row.name)
   assert.deepEqual(columns.filter(column=>['role','parent','delegation','access_source','access_sequence'].includes(String(column))),[])
   for(const table of ['assignments','pending_questions','write_reservations','edit_conflicts','edit_authorizations','chat_deliveries'])
@@ -1485,7 +1491,7 @@ function packProviders() {
   type Active = { receive: (event: ProviderEvent) => void; turn?: string; closed: boolean; tools: string[]; replies: Map<string, ToolReply> }
   const connections = new Map<string, Active>()
   const opens: string[] = []
-  const sends: { thread: string; text: string; priority?: string }[] = []
+  const sends: { thread: string; text: string; priority?: string; sessionMessage?: Content['sessionMessage'] }[] = []
   const providers: ProviderRegistry = { claude: (cwd, receive) => {
     const state: Active = { receive, closed: false, tools: [], replies: new Map() }
     return {
@@ -1497,8 +1503,8 @@ function packProviders() {
         connections.set(id, state)
         return id
       },
-      send: async (thread, { text }, options) => {
-        sends.push({ thread, text, priority: options?.priority })
+      send: async (thread, { text, sessionMessage }, options) => {
+        sends.push({ thread, text, priority: options?.priority, ...(sessionMessage && {sessionMessage}) })
         if (state.turn) throw Error('Turn already running')
         state.turn = randomUUID()
         receive({ kind: 'started', threadId: thread, turnId: state.turn, at: Date.now() })
@@ -1559,8 +1565,8 @@ test('SESS-04 Destino ocupado recebe mensagens em ordem com o remetente correto'
   assert.deepEqual(queued(store, recipient).map(item => item.text), ['Segunda'])
   runtime.finish(thread)
   await packWait(() => runtime.sends.length === 3)
-  assert.deepEqual(runtime.sends.map(s => [s.thread, s.text, s.priority]), [
-    [thread, 'Trabalho em andamento', undefined], [thread, 'Primeira', undefined], [thread, 'Segunda', undefined],
+  assert.deepEqual(runtime.sends.map(s => [s.thread, s.text, s.priority, s.sessionMessage?.sender]), [
+    [thread, 'Trabalho em andamento', undefined, undefined], [thread, 'Primeira', undefined, sender], [thread, 'Segunda', undefined, sender],
   ])
   assert.deepEqual(history().map(e => [e.payload.role, e.payload.text, e.payload.sender]), [
     ['user', 'Trabalho em andamento', undefined], ['session', 'Primeira', sender], ['session', 'Segunda', sender],
@@ -1638,8 +1644,8 @@ test('PACK-010 Recusa ID externo e escopo global com acesso total', async t => {
 })
 
 test('SESS-07 Pedido e resultado chegam por mensagem e ambas as sessões continuam disponíveis', async t => {
-  const {first,create,tool,store,chats}=await fixture(t)
-  const peer=await create()
+  const {first,tool,store,chats}=await fixture(t)
+  const {target:peer}=JSON.parse(await tool(first,'mirai_create_session',{title:'Revisora',operationId:'criar revisora'})) as {target:Target}
   await tool(first,'mirai_send_message',{id:peer.sessionId,text:'Revise este arquivo',operationId:'pedido'})
   await tool(peer,'mirai_send_message',{id:first.sessionId,text:'Revisão concluída',operationId:'resultado'})
   const delivered=()=>store.events(0,512).filter(event=>event.kind==='chat.message'&&event.payload.role==='session')
@@ -1651,19 +1657,29 @@ test('SESS-07 Pedido e resultado chegam por mensagem e ambas as sessões continu
   assert.deepEqual(directory.map(session=>[session.id,session.available]),[[first.sessionId,true],[peer.sessionId,true]])
   assert.equal(chats.session(first).ended_at,null)
   assert.equal(chats.session(peer).ended_at,null)
+  assert.ok(!store.events(0).some(event=>/^(assignment|delegation)\./.test(event.kind) ||
+    event.kind.startsWith('session.') && (event.payload.status==='completed' || 'delegationId' in event.payload)))
 })
 
 test('SESS-02 Nova sessão copia o modo efetivo e escolhe seus modos seguintes independentemente',async t=>{
-  const {first,tool,chats,call,path}=await fixture(t,{accessMode:'ask-for-approval'})
-  const {target}=JSON.parse(await tool(first,'mirai_create_session',{title:'Revisão',operationId:'revisao'})) as {target:Target}
+  const runtime=packProviders()
+  const {first,chats,call,path}=await fixture(t,{accessMode:'ask-for-approval',providers:runtime.providers})
+  await call('chat.send',first,{text:'Turno em Pedir aprovação'})
+  const thread=chats.session(first).thread_id!
+  await call('session.setAccessMode',first,{accessMode:'full-access'})
+  assert.equal(chats.session(first).next_access_mode,'full-access')
+  const {target}=await runtime.result(thread,'mirai_create_session',{title:'Revisão',operationId:'revisao'}) as {target:Target}
   assert.notEqual(target.sessionId,first.sessionId)
   assert.equal(chats.session(target).cwd,path)
   assert.equal(chats.session(target).title,'Revisão')
   assert.equal(chats.session(target).provider,chats.session(first).provider)
   assert.equal(chats.session(target).accessMode,'ask-for-approval')
-  await call('session.setAccessMode',first,{accessMode:'full-access'})
+  runtime.finish(thread)
+  await call('chat.send',first,{text:'Turno em Acesso total'})
+  assert.equal(chats.session(first).accessMode,'full-access')
   assert.equal(chats.session(target).accessMode,'ask-for-approval')
   await call('session.setAccessMode',target,{accessMode:'full-access'})
+  runtime.finish(thread)
   await call('session.setAccessMode',first,{accessMode:'ask-for-approval'})
   assert.equal(chats.session(target).accessMode,'full-access')
   assert.equal(chats.session(first).accessMode,'ask-for-approval')
@@ -1684,18 +1700,30 @@ test('SESS-03 Ferramentas de sessão listam criam e enviam apenas na atividade d
 })
 
 test('SESS-08 Repetir operações cria uma sessão e entrega uma mensagem',async t=>{
-  const {first,tool,store,call}=await fixture(t)
+  const runtime=packProviders()
+  const {first,tool,store,call,chats}=await fixture(t,{providers:runtime.providers})
   const create={title:'Criada uma vez',operationId:'idempotencia'}
   const firstResult=JSON.parse(await tool(first,'mirai_create_session',create)) as {target:Target}
-  await call('session.setAccessMode',first,{accessMode:'full-access'})
+  await call('session.setAccessMode',first,{accessMode:'ask-for-approval'})
   assert.deepEqual(JSON.parse(await tool(first,'mirai_create_session',create)),firstResult)
   await assert.rejects(tool(first,'mirai_create_session',{...create,title:'Outro conteúdo'}),
     {issue:{code:'operationKeyAlreadyUsedForADifferentRequest',args:[]}})
-  const message={id:firstResult.target.sessionId,text:'entregar uma vez',operationId:'mensagem'}
-  await tool(first,'mirai_send_message',message)
-  await tool(first,'mirai_send_message',message)
-  await t.waitFor(()=>assert.equal(store.events(0,512).filter(e=>e.kind==='chat.message'&&e.payload.text===message.text).length,1))
-  assert.equal(store.events(0,512).filter(e=>e.kind==='session.opened').length,2)
+  await call('session.setAccessMode',first,{accessMode:'full-access'})
+  const destination=firstResult.target
+  await call('chat.send',destination,{text:'Bloqueia a fila enquanto a origem repete'})
+  const thread=chats.session(destination).thread_id!
+  const message={id:destination.sessionId,text:'entregar uma vez',operationId:'mensagem'}
+  const send=()=>tool(first,'mirai_send_message',message)
+  await Promise.all([send(),send(),send()])
+  assert.deepEqual(queued(store,destination).map(item=>item.text),[message.text])
+  runtime.finish(thread)
+  await packWait(()=>store.events(0).some(e=>e.kind==='chat.messageDelivery'&&e.payload.state==='delivered'))
+  runtime.finish(thread)
+  assert.equal(JSON.parse(await send()).delivery,'delivered')
+  assert.deepEqual(queued(store,destination),[])
+  assert.equal(runtime.sends.filter(entry=>entry.thread===thread&&entry.text===message.text).length,1)
+  assert.equal(store.events(0).filter(e=>e.kind==='chat.message'&&e.payload.text===message.text).length,1)
+  assert.equal(store.events(0).filter(e=>e.kind==='session.opened').length,2)
 })
 
 test('PACK-012 Nome único entrega uma vez sem confirmação', async t => {
