@@ -130,8 +130,10 @@ export async function sessionModel(provider){
         (provider!=='claude'||results.some(result=>result.is_error===true))
       const tool=toolId&&!results.length ? chooseTool(provider,state,data,mode) : undefined
       const send=provider==='claude'?anthropic:provider==='codex'?responses:completions
+      // Native clients can ask for a title with the prompt text and no tools.
+      const text=toolId&&!tool&&!results.length ? 'MIRAI_SYNTHETIC_METADATA' : replyFor(mode)
       res.writeHead(200,{'Content-Type':'text/event-stream'})
-      res.end(send(data,++state.calls,replyFor(mode),tool))
+      res.end(send(data,++state.calls,text,tool))
     } catch (error) {
       state.error=error
       if(!res.headersSent)res.writeHead(500)
