@@ -2,9 +2,10 @@ import { appError, eventErrorFields } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import type { ClaudeFrame } from './claudeProtocol'
 import { isEffortLevel, isRecord, type AccessMode, type ChatModel, type Data, type EffortLevel } from '@mirai/contracts'
-import { getClaudeSession, claudeHandoffReceipt, claudeSessionId } from './claudeHistory'
+import { getClaudeSession, claudeHandoffReceipt, claudeSessionId, claudeProfile, claudeTerminalMessages } from './claudeHistory'
 import { openClaudeTransport, type ClaudeProgramSource } from './claudeTransport'
-import { resolveAgentProgram } from './program'
+import { resolveAgentProgram, type AgentProgram } from './program'
+import type { SessionViewOrigin } from '../sessions/sessionViewState'
 import { createTranslator, type TimelineEvent } from './translate'
 import { isGlobalSessionTool } from '../sessions/permissions'
 import type { Question } from '../sessions/requests'
@@ -33,6 +34,9 @@ function stamped(turn:Turn,event:ClaudeFrame) {
 
 export class Claude implements ChatProvider {
   private thread=''
+  private nativeProgram?:AgentProgram
+  private verifiedEmpty?:string
+  private hadConversation=false
   /** The turn Claude Code's frames go to. */
   private active?: Turn
   /** The person's turn once written, until Claude Code's first frame stamped with its message: frames before that one belong to a turn Claude Code started by itself. */
@@ -74,10 +78,13 @@ export class Claude implements ChatProvider {
     if(toolFree)this.permissions=undefined
     if(id&&!claudeSessionId.test(id))throw appError('claudeConversationUnavailableForResume')
     let rejected=false
-    const history=id?await getClaudeSession(this.cwd,id,process.env,()=>{rejected=true}):undefined
-    if(id&&!history&&strictResume)
+    const history=id?await getClaudeSession(this.cwd,id,this.nativeProgram?.env??process.env,()=>{rejected=true}):undefined
+    if(id&&!history&&strictResume&&(rejected||this.verifiedEmpty!==id))
       throw appError(rejected?'claudeTranscriptRejected':'claudeConversationUnavailableForResume')
-    const program=await (this.program?.(this.cwd)??resolveAgentProgram('claude',this.cwd))
+    const program=this.nativeProgram??await (this.program?.(this.cwd)??resolveAgentProgram('claude',this.cwd))
+    this.nativeProgram=program
+    this.verifiedEmpty=undefined
+    this.hadConversation=!!history
     this.thread=id??randomUUID()
     this.own=new Set(definitions.map(def=>`mcp__mirai__${String(def.name)}`))
     this.process=await openClaudeTransport(this.cwd,{
@@ -95,6 +102,29 @@ export class Claude implements ChatProvider {
     },async()=>program)
     if(this.closed){this.process.close();throw appError('claudeConnectionClosed')}
     return this.thread
+  }
+
+  async prepareTerminal({threadId}:{threadId:string;title:string}) {
+    const program=this.nativeProgram
+    if(!program||threadId!==this.thread||program.cwd!==this.cwd)throw appError('agentTerminalOriginUnavailable')
+    const {exists,messages}=await claudeTerminalMessages(this.cwd,threadId,program.env)
+    if(!exists&&this.hadConversation)throw appError('agentTerminalOriginUnavailable')
+    const origin={provider:'claude' as const,threadId,profile:claudeProfile(this.cwd,program.env),cwd:this.cwd,
+      checkpoint:messages.length?{id:messages.at(-1)!.id}:null}
+    return {origin,program,args:[exists?'--resume':'--session-id',threadId]}
+  }
+
+  async readTerminalHistory(origin:SessionViewOrigin) {
+    const program=await (this.program?.(this.cwd)??resolveAgentProgram('claude',this.cwd))
+    const {threadId,checkpoint:since}=origin
+    if(origin.provider!=='claude'||origin.cwd!==this.cwd||program.cwd!==this.cwd||
+        claudeProfile(this.cwd,program.env)!==origin.profile)throw appError('agentTerminalOriginUnavailable')
+    const {exists,messages}=await claudeTerminalMessages(this.cwd,threadId,program.env)
+    const last=since===null?-1:messages.findIndex(m=>m.id===since.id)
+    if(since!==null&&last<0)throw appError('nativeHistoryUnverified')
+    this.nativeProgram=program
+    this.verifiedEmpty=exists?undefined:threadId
+    return {...origin,since,checkpoint:messages.length?{id:messages.at(-1)!.id}:null,complete:true,messages:messages.slice(last+1)}
   }
 
   private async control(request:Data,signal:AbortSignal):Promise<Data> {
@@ -212,6 +242,7 @@ export class Claude implements ChatProvider {
     }
     // The turn starts when it is written: Claude Code may hold its first output until the model answers.
     const at=Date.now()
+    this.hadConversation=true
     this.emit({kind:'started',threadId:thread,turnId:id,at})
     return new Promise((resolve,reject)=>{
       this.waiting={id,at,ids:new Set([id]),steers:new Set(),reject,accepted:()=>resolve(id)}

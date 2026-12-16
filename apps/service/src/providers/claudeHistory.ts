@@ -1,9 +1,10 @@
-import { isRecord, type Data } from '@mirai/contracts'
+import { appError, isRecord, type Data } from '@mirai/contracts'
 import { constants } from 'node:fs'
 import { lstat, open, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
+import type { NativeViewHistory } from '../sessions/importNativeHistory'
 
 export const claudeSessionId=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 
@@ -14,6 +15,8 @@ interface ClaudeHistoryMessage {
   parent_tool_use_id:string|null
   parentUuid?: string
   isApiErrorMessage?: boolean
+  isMeta?: boolean
+  timestamp?: string
   message:Data
 }
 
@@ -32,10 +35,14 @@ function projectKey(cwd:string) {
   return key.slice(0,200)+'-'+Math.abs(hash).toString(36)
 }
 
+export function claudeProfile(cwd:string,env:NodeJS.ProcessEnv) {
+  return env.CLAUDE_CONFIG_DIR ? resolve(cwd,env.CLAUDE_CONFIG_DIR)
+    : join((process.platform==='win32'?env.USERPROFILE:env.HOME)||homedir(),'.claude')
+}
+
 async function projectFolder(cwd:string,env:NodeJS.ProcessEnv) {
   const canonical=await realpath(cwd)
-  const home=env.CLAUDE_CONFIG_DIR ? resolve(cwd,env.CLAUDE_CONFIG_DIR)
-    : join((process.platform==='win32'?env.USERPROFILE:env.HOME)||homedir(),'.claude')
+  const home=claudeProfile(cwd,env)
   const projects=join(home,'projects')
   if(!await lstat(projects).then(info=>info.isDirectory(),()=>false))return
   const folder=join(await realpath(projects),projectKey(canonical))
@@ -87,7 +94,9 @@ async function read(cwd:string,folder:string,sessionId:string,onRejected?:()=>vo
           messages.push({type:row.type,uuid:row.uuid,session_id:sessionId,
             parent_tool_use_id:typeof row.parent_tool_use_id==='string'?row.parent_tool_use_id:null,
             ...(typeof row.parentUuid==='string' && {parentUuid:row.parentUuid}),
-            ...(row.isApiErrorMessage === true && {isApiErrorMessage:true}),message:row.message})
+            ...(row.isApiErrorMessage === true && {isApiErrorMessage:true}),
+            ...(row.isMeta===true || row.isCompactSummary===true || row.isVisibleInTranscriptOnly===true ? {isMeta:true}:{}),
+            ...(typeof row.timestamp==='string' ? {timestamp:row.timestamp}:{}),message:row.message})
         }else if(row.sessionId===sessionId){
           if(row.type==='custom-title'&&typeof row.customTitle==='string')customTitle=row.customTitle
           if(row.type==='ai-title'&&typeof row.aiTitle==='string')summary=row.aiTitle
@@ -104,6 +113,33 @@ export async function getClaudeSession(cwd:string,sessionId:string,env=process.e
   if(!claudeSessionId.test(sessionId))return
   const project=await projectFolder(cwd,env)
   if(project)return read(project.canonical,project.folder,sessionId,onRejected)
+}
+
+export async function claudeTerminalMessages(cwd:string,sessionId:string,env:NodeJS.ProcessEnv) {
+  if(!claudeSessionId.test(sessionId))throw appError('agentTerminalOriginUnavailable')
+  const canonical=await realpath(cwd)
+  const profile=claudeProfile(cwd,env)
+  const source=join(profile,'projects',projectKey(canonical),sessionId+'.jsonl')
+  const existing=await lstat(source).catch((error:NodeJS.ErrnoException)=>{
+    if(error.code==='ENOENT')return undefined
+    throw appError('nativeHistoryUnverified')
+  })
+  const messages:NativeViewHistory['messages'][number][]=[]
+  if(!existing)return {exists:false,messages}
+  let rejected=false
+  const history=await getClaudeSession(cwd,sessionId,env,()=>{rejected=true})
+  if(!history||rejected)throw appError('nativeHistoryUnverified')
+  for(const row of history.messages){
+    if(row.isMeta||row.parent_tool_use_id||row.isApiErrorMessage)continue
+    if(row.type==='assistant'&&row.message.stop_reason!=='end_turn'&&row.message.stop_reason!=='stop_sequence')continue
+    const {content}=row.message
+    const text=typeof content==='string'?content:Array.isArray(content)?content
+      .filter(isRecord).filter(block=>block.type==='text'&&typeof block.text==='string').map(block=>String(block.text)).join('\n'):''
+    if(!text.trim()||/^<(?:local-command-|command-name>|command-message>|command-args>)/.test(text))continue
+    const at=Date.parse(row.timestamp??'')
+    messages.push({id:row.uuid,role:row.type,text,at:Number.isFinite(at)?at:0})
+  }
+  return {exists:true,messages}
 }
 
 /** A saved prompt alone cannot establish that Claude completed the handoff. */
