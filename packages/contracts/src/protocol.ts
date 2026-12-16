@@ -160,6 +160,8 @@ export type EffortLevel = typeof effortLevels[number]
 export const isEffortLevel = (value: unknown): value is EffortLevel => effortLevels.some(level => level === value)
 
 export type ChatConfiguration = { provider: ProviderName; model: string; effort?: EffortLevel }
+export const modelCatalogRefreshMs=30*60_000
+export const modelCatalogOutdatedMs=24*60*60_000
 export type ChatModel = {
   value: string
   displayName: string

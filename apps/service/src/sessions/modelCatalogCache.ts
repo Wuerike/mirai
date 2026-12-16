@@ -1,0 +1,95 @@
+import {modelCatalogRefreshMs,type ChatModel} from '@mirai/contracts'
+import {modelCatalogLimit,readModelCatalog,writeModelCatalog,type StoredModelCatalog} from '../providers/modelCatalogPersistence'
+
+export type CatalogContext={key:string;revision:string;persistent:boolean;current:()=>boolean}
+type Entry={catalog:StoredModelCatalog;revision?:string;persistent:boolean}
+type RefreshOptions={force?:boolean;background?:boolean}
+type CatalogProbe=(signal:AbortSignal)=>Promise<readonly ChatModel[]>
+
+export function catalogFresh(confirmedAt:number|undefined,now=Date.now()) {
+  return confirmedAt!==undefined&&now>=confirmedAt&&now-confirmedAt<modelCatalogRefreshMs
+}
+
+export class ModelCatalogCache {
+  private readonly entries=new Map<string,Entry>()
+  private readonly listings=new Map<string,Promise<StoredModelCatalog|undefined>>()
+  private readonly lifetime=new AbortController()
+  private readonly loaded:Promise<void>
+  private saving=Promise.resolve()
+  private dirty=false
+  private background=false
+
+  constructor(private readonly directory:string,private readonly now=Date.now){
+    this.loaded=readModelCatalog(directory).then(entries=>{
+      for(const catalog of entries)this.entries.set(catalog.scope,{catalog,persistent:true})
+    })
+  }
+
+  async snapshot(scope:CatalogContext){
+    await this.loaded
+    if(!scope.current()||this.lifetime.signal.aborted)return undefined
+    const entry=this.entries.get(scope.key)
+    if(!entry)return undefined
+    if(entry.revision===undefined ? !scope.persistent : entry.revision!==scope.revision)return undefined
+    entry.revision=scope.revision
+    this.entries.delete(scope.key)
+    this.entries.set(scope.key,entry)
+    return entry.catalog
+  }
+
+  async refresh(scope:CatalogContext,probe:CatalogProbe,{force,background}:RefreshOptions={}) {
+    const before=await this.snapshot(scope)
+    if(!scope.current()||this.lifetime.signal.aborted)return undefined
+    const jobKey=JSON.stringify([scope.key,scope.revision])
+    const active=this.listings.get(jobKey)
+    if(active)return active
+    if(!force&&catalogFresh(before?.confirmedAt,this.now())||background&&this.background)return before
+    if(background)this.background=true
+    const job=this.observe(scope,probe).finally(()=>{
+      this.listings.delete(jobKey)
+      if(background)this.background=false
+    })
+    this.listings.set(jobKey,job)
+    return job
+  }
+
+  private async observe(scope:CatalogContext,probe:CatalogProbe){
+    const models=await probe(this.lifetime.signal)
+    const previous=await this.snapshot(scope)
+    if(!scope.current()||this.lifetime.signal.aborted)return undefined
+    const confirmedAt=this.now()
+    const efforts=new Map(previous?.efforts.map(entry=>[entry.model,entry]))
+    for(const row of models)if(row.efforts!==undefined)efforts.set(row.value,{
+      model:row.value,confirmedAt,levels:[...row.efforts],defaultEffort:row.defaultEffort,
+    })
+    const catalog={scope:scope.key,confirmedAt,
+      models:models.map(({value,displayName,description,legacy})=>({value,displayName,description,...legacy?{legacy}:{}})),
+      efforts:models.flatMap(row=>{const effort=efforts.get(row.value);return effort?[effort]:[]}),
+    }
+    this.update(scope,catalog)
+    return catalog
+  }
+
+  private update(scope:CatalogContext,catalog:StoredModelCatalog){
+    this.entries.delete(scope.key)
+    this.entries.set(scope.key,{catalog,revision:scope.revision,persistent:scope.persistent})
+    if(this.entries.size>modelCatalogLimit){
+      const oldest=this.entries.keys().next().value
+      if(oldest!==undefined)this.entries.delete(oldest)
+    }
+    if(scope.persistent&&!this.dirty){
+      this.dirty=true
+      this.saving=this.saving.then(async()=>{
+        this.dirty=false
+        const records=[...this.entries.values()].filter(entry=>entry.persistent).map(entry=>entry.catalog)
+        await writeModelCatalog(this.directory,records)
+      }).catch(()=>{})
+    }
+  }
+
+  async close(){
+    this.lifetime.abort()
+    await Promise.allSettled(this.listings.values())
+    await this.saving
+  }
+}
