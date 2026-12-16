@@ -1378,6 +1378,80 @@ test('PKT06 indisponibilidade de catálogo é isolada do catálogo ativo',async 
   assert.deepEqual(await call('chat.models',first),{current:'default',models:[{value:'m',displayName:'Modelo',description:''}]})
 })
 
+function pickerModels(t:TestContext,reject=false){
+  t.mock.method(Claude.prototype,'models',async()=>[
+    {value:'depth',displayName:'Depth',description:'',efforts:['low','high']},
+    {value:'plain',displayName:'Plain',description:''},
+  ])
+  const model=t.mock.method(Claude.prototype,'setModel',async()=>{})
+  const effort=t.mock.method(Claude.prototype,'setEffort',async(value?:string)=>{
+    if(reject&&value==='high')throw Error('nível recusado')
+  })
+  return {model,effort}
+}
+
+test('PICKER-C05 Primeiro turno usa a configuração do rascunho',async t=>{
+  pickerModels(t)
+  const providers=fixtureProviders()
+  providers.codex=providers.claude
+  const {first,call,open}=await fixture(t,{providers})
+  await call('chat.configure',first,{provider:'codex',model:'depth',effort:'high'})
+  await call('chat.send',first,{text:'primeiro turno'})
+  const launch=open.mock.calls.find(call=>call.arguments[3]?.summary!==true)
+  assert.equal(launch?.arguments[3]?.model,'depth')
+  assert.equal(launch.arguments[3]?.effort,'high')
+})
+
+test('PICKER-C06 Próximo turno mantém conversa e usa a escolha local',async t=>{
+  const {model,effort}=pickerModels(t)
+  const {first,chats,call,sent}=await fixture(t)
+  const previous=await chats.connect(chats.session(first))
+  const thread=chats.session(first).thread_id
+  await call('chat.send',first,{text:'primeiro turno'})
+  await call('chat.configure',first,{provider:'claude',model:'depth',effort:'low'})
+  await call('chat.send',first,{text:'segundo turno'})
+  assert.equal(model.mock.calls.at(-1)?.this,previous)
+  assert.deepEqual(effort.mock.calls.at(-1)?.arguments,['low'])
+  assert.equal(sent.at(-1)?.thread,thread)
+})
+
+test('PICKER-C33 Rejeição de esforço mantém a configuração confirmada',async t=>{
+  pickerModels(t,true)
+  const {first,chats,call}=await fixture(t)
+  await chats.connect(chats.session(first))
+  await call('chat.configure',first,{provider:'claude',model:'depth',effort:'low'})
+  await assert.rejects(call('chat.setEffort',first,{effort:'high'}),/recusado/)
+  assert.deepEqual([chats.session(first).model,chats.session(first).effort],['depth','low'])
+})
+
+test('PICKER-C34 Reabre a conversa com o modelo e esforço gravados',async t=>{
+  pickerModels(t)
+  const {first,call,chats,open}=await fixture(t)
+  await call('chat.configure',first,{provider:'claude',model:'depth',effort:'high'})
+  await chats.connect(chats.session(first))
+  const thread=chats.session(first).thread_id
+  await chats.disconnectSession(first.sessionId!)
+  await chats.connect(chats.session(first))
+  assert.equal(open.mock.calls.at(-1)?.arguments[0],thread)
+  assert.deepEqual([open.mock.calls.at(-1)?.arguments[3]?.model,open.mock.calls.at(-1)?.arguments[3]?.effort],['depth','high'])
+})
+
+test('PICKER-C64 Configuração indisponível conserva a seleção confirmada',async t=>{
+  pickerModels(t)
+  const {first,call,chats}=await fixture(t)
+  await call('chat.configure',first,{provider:'claude',model:'depth',effort:'low'})
+  await assert.rejects(call('chat.configure',first,{provider:'claude',model:'plain',effort:'high'}),/esforço|effort/i)
+  assert.deepEqual([chats.session(first).model,chats.session(first).effort],['depth','low'])
+})
+
+test('PKT07 não escolhe outro agente em conversa iniciada sem handoff',async t=>{
+  pickerModels(t)
+  const {first,call,chats}=await fixture(t)
+  await call('chat.send',first,{text:'iniciada'})
+  await assert.rejects(call('chat.configure',first,{provider:'codex',model:'depth'}),/passagem|handoff/i)
+  assert.equal(chats.session(first).provider,'claude')
+})
+
 test('prévia delimita as novidades por conversa e consulta só a origem, com composição manual e bloqueios',async t=>{
   const {store,chats,first,call,create}=await fixture(t)
   const other=await create()

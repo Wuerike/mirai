@@ -311,6 +311,7 @@ export const enErrors = {
   invalidItem: "Invalid item",
   invalidMessage: "Invalid message",
   invalidModel: "Invalid model",
+  invalidEffort: "Effort level unavailable for this model",
   invalidName: "Invalid name",
   invalidOperation: "Invalid operation",
   invalidQuestion: "Invalid question",

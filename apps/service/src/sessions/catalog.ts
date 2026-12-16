@@ -1,4 +1,4 @@
-import { appError, isProviderName, type ChatModel, type Command, type ProviderName } from '@mirai/contracts'
+import { appError, isEffortLevel, isProviderName, type ChatConfiguration, type ChatModel, type Command, type Data, type ProviderName } from '@mirai/contracts'
 import type { Chats, ChatSession } from './delegate'
 
 /** Query another agent without replacing or starting the session's own connection. */
@@ -24,5 +24,22 @@ export async function sessionCatalog(chats:Chats,request:Command) {
   const model=typeof request.payload.model==='string'?request.payload.model:undefined
   const models=await probeCatalog(chats,session,provider,model)
   chats.session(request.target)
-  return {provider,models,...provider===(session.provider??'claude')?{current:session.model??'default'}:{}}
+  return {provider,models,...provider===(session.provider??'claude')?{
+    current:session.model??'default',...(session.effort?{currentEffort:session.effort}:{}),
+  }:{}}
+}
+
+export function configuration(payload:Data):ChatConfiguration {
+  const {provider,model,effort}=payload
+  if(!isProviderName(provider))throw appError('invalidAgent')
+  if(typeof model!=='string'||!model.trim())throw appError('invalidModel')
+  if(effort!==undefined&&!isEffortLevel(effort))throw appError('invalidEffort')
+  return {provider,model,...effort===undefined?{}:{effort}}
+}
+
+export async function validateConfiguration(chats:Chats,session:ChatSession,choice:ChatConfiguration) {
+  const models=await probeCatalog(chats,session,choice.provider,choice.effort?choice.model:undefined)
+  const model=models.find(entry=>entry.value===choice.model)
+  if(!model&&choice.model!=='default')throw appError('invalidModel')
+  if(choice.effort&&!model?.efforts?.includes(choice.effort))throw appError('invalidEffort')
 }

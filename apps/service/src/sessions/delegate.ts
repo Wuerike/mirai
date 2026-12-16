@@ -2,7 +2,8 @@ import { ApplicationError, appError, eventErrorFields, isRecord, isTarget, resol
 import {initHandoffs,cancelHandoff,confirmHandoff,reconcileHandoff,previewHandoff,type ContextMessage} from './handoff'
 import {isProviderName,providerNames} from '@mirai/contracts'
 import { randomUUID } from 'node:crypto'
-import { accessModes, command, readResourceMention, sessionAccessMode, sessionKey, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
+import { accessModes, command, readResourceMention, sessionAccessMode, sessionKey, type AccessMode, type Command, type Data, type EffortLevel, type Target } from '@mirai/contracts'
+import { setTimeout as delay } from 'node:timers/promises'
 import { initAccess, sessionFile, decideAccess, draftsInstructions, effectiveAccessMode, reconcileAssignmentAccess, requiresMediatedTools } from '../delegations/writeAccess'
 import { changeDelegatedAccess } from '../delegations/changeAccess'
 import { questionsFor, initQuestions, recordQuestion, resolveQuestion, recordAnswer, pendingQuestion, forwardGuidance } from '../delegations/questions'
@@ -30,7 +31,7 @@ import { allowHistory, archiveConversation, initRestore, previousMessages } from
 
 import { initMemory } from '../lifecycle/memory'
 import { archived, initArchive } from '../lifecycle/archive'
-import { sessionCatalog } from './catalog'
+import { configuration, sessionCatalog, validateConfiguration } from './catalog'
 
 export interface ChatSession {
   display_locale?: Locale
@@ -40,7 +41,7 @@ export interface ChatSession {
   access_sequence?:number
   title_suggestion?:string|null
   id: string; workspace: string; conversation: string; cwd: string; title: string
-  role: 'independent' | 'additional' | 'branch'; parent: string | null; delegation: string | null; thread_id: string | null; model?: string | null; ended_at: number | null
+  role: 'independent' | 'additional' | 'branch'; parent: string | null; delegation: string | null; thread_id: string | null; model?: string | null; effort?:EffortLevel|null; ended_at: number | null
 }
 const fieldCodes = {
   Terminal:'invalidTerminal', Item:'invalidItem', Atividade:'invalidActivity', Pergunta:'invalidQuestion', Resultado:'invalidResult', Resposta:'invalidAnswer', Mensagem:'invalidMessage', Modelo:'invalidModel', Nome:'invalidName', Turno:'invalidTurn', Delegação:'invalidDelegation', Orientação:'invalidGuidance', Título:'invalidTitle', Instrução:'invalidInstruction', Operação:'invalidOperation', Arquivo:'invalidFile', Caminho:'invalidPath', Referência:'invalidReference', Projeto:'invalidProject'
@@ -81,6 +82,7 @@ export class Chats {
     CREATE TABLE IF NOT EXISTS chat_outputs (session_id TEXT NOT NULL REFERENCES chat_sessions(id), item_id TEXT NOT NULL, output TEXT NOT NULL,
       cut INTEGER NOT NULL, PRIMARY KEY(session_id,item_id))`)
     if (!store.sql.prepare('PRAGMA table_info(chat_sessions)').all().some(column => column.name === 'model')) store.sql.exec('ALTER TABLE chat_sessions ADD COLUMN model TEXT')
+    if (!store.sql.prepare("SELECT 1 FROM pragma_table_info('chat_sessions') WHERE name='effort'").get()) store.sql.exec('ALTER TABLE chat_sessions ADD COLUMN effort TEXT')
     if (!store.sql.prepare("SELECT 1 FROM pragma_table_info('chat_sessions') WHERE name='display_locale'").get())
       store.sql.exec("ALTER TABLE chat_sessions ADD COLUMN display_locale TEXT NOT NULL DEFAULT 'en'")
     store.sql.exec('CREATE INDEX IF NOT EXISTS chat_sessions_workspace ON chat_sessions(workspace)')
@@ -310,7 +312,7 @@ export class Chats {
       return this.store.once(req,()=>{
         if(this.store.sql.prepare("SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=? AND kind IN ('chat.message','turn.started')").get(session.conversation))throw appError('useAHandoffAfterTheFirstSend')
         this.disconnectSession(session.id)
-        this.store.sql.prepare('UPDATE chat_sessions SET provider=?,thread_id=NULL,model=NULL WHERE id=?').run(provider,session.id)
+        this.store.sql.prepare('UPDATE chat_sessions SET provider=?,thread_id=NULL,model=NULL,effort=NULL WHERE id=?').run(provider,session.id)
         this.store.append(req,'session.provider',{provider})
         return {provider}
       })
@@ -375,7 +377,7 @@ export class Chats {
       WHERE conversation=? AND provider=? AND thread=? AND version>=?`).get(session.conversation, provider, priorThread, catalogVersion)
     const connection = app.open(priorThread ?? undefined, sessionTools(session, !!hasPrevious),
       `${roleInstructions} ${accessInstructions} ${fileInstructions} ${sessionToolInstructions}`.trim(),
-      { ...session.model ? { model: session.model } : {}, legacyCatalog, ...provider==='claude'&&priorThread?{
+      { model:session.model??undefined,effort:session.effort??undefined,legacyCatalog, ...provider==='claude'&&priorThread?{
         strictResume:!!this.store.sql.prepare('SELECT 1 FROM native_conversations WHERE conversation=? AND provider=? AND last_sequence>0')
           .get(session.conversation,provider),
       }:{}, ...options })
@@ -784,6 +786,52 @@ export class Chats {
 
   models(request:Command){return sessionCatalog(this,request)}
 
+  configure(request:Command){
+    return this.serial(request.target,async()=>{
+      const existing=this.store.receipt(request)
+      if(existing)return existing
+      const session=this.session(request.target)
+      if(archived(this.store,session.workspace))throw appError('activityArchived')
+      const provider=session.provider??'claude'
+      const choice=configuration(request.action==='chat.setEffort'?
+        {provider,model:session.model??'default',effort:request.payload.effort}:request.payload)
+      const switching=provider!==choice.provider
+      if(switching&&this.store.sql.prepare(`SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=?
+        AND kind IN ('chat.message','turn.started') LIMIT 1`).get(session.conversation))throw appError('useAHandoffAfterTheFirstSend')
+      await validateConfiguration(this,session,choice)
+      this.session(request.target)
+      const connection=this.connections.get(session.id)
+      const app=await connection
+      if(switching){
+        await this.disconnectSession(session.id)
+      }else if(app){
+        while(app.running&&!this.closed&&this.connections.get(session.id)===connection)await delay(25)
+        this.session(request.target)
+        if(this.closed||this.connections.get(session.id)!==connection)throw appError('agentDisconnected',providerNames[provider])
+        try{
+          if(choice.model!==(session.model??'default'))await app.setModel(choice.model)
+          if(choice.effort||session.effort){
+            if(!app.setEffort)throw appError('invalidEffort')
+            await app.setEffort(choice.effort)
+          }
+        }catch(error){
+          // Reconnect from the last confirmed tuple if a provider changed only part of it.
+          await this.disconnectSession(session.id)
+          throw error
+        }
+      }
+      return this.store.once(request,()=>{
+        if(switching){
+          this.store.sql.prepare('UPDATE chat_sessions SET provider=?,thread_id=NULL WHERE id=?').run(choice.provider,session.id)
+          this.store.append(request,'session.provider',{provider:choice.provider})
+        }
+        this.store.sql.prepare('UPDATE chat_sessions SET model=?,effort=? WHERE id=?').run(choice.model,choice.effort??null,session.id)
+        this.store.append(request,'chat.model',choice)
+        return choice
+      })
+    })
+  }
+
   /** The `/` commands the session's Claude Code offers, plus Mirai's "/clear" and "/new" (both archive the conversation). */
   async commands(request: Command) {
     const session=this.session(request.target)
@@ -803,7 +851,7 @@ export class Chats {
     const app = await this.connect(session)
     await app.setModel(model)
     return this.store.once(request, () => {
-      this.store.sql.prepare('UPDATE chat_sessions SET model=? WHERE id=?').run(model, session.id)
+      this.store.sql.prepare('UPDATE chat_sessions SET model=?,effort=NULL WHERE id=?').run(model, session.id)
       this.store.append(request, 'chat.model', { model })
       return { model }
     })

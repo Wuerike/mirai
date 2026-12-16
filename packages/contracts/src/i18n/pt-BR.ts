@@ -313,6 +313,7 @@ export const ptBRErrors = {
   invalidItem: "Item inválido",
   invalidMessage: "Mensagem inválido",
   invalidModel: "Modelo inválido",
+  invalidEffort: "Nível de effort indisponível para este modelo",
   invalidName: "Nome inválido",
   invalidOperation: "Operação inválido",
   invalidQuestion: "Pergunta inválido",
