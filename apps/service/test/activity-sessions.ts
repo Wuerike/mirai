@@ -1573,6 +1573,7 @@ test('PKT11 promoção usa a instância preparada após salvar a configuração'
 async function configuredTransfer(t:TestContext,rejection?:'context'|'other'|'disconnect',resume=false){
   const opened:{id:string;options:import('../src/providers/provider').OpenOptions}[]=[]
   const inputs:{thread:string;text:string}[]=[]
+  let receipt:string|undefined
   const providers=fixtureProviders()
   providers.codex=(_cwd,receive)=>({
     running:false,async open(id,_tools,_instructions,options={}){
@@ -1590,6 +1591,7 @@ async function configuredTransfer(t:TestContext,rejection?:'context'|'other'|'di
       return turnId
     },
     history:async()=>[],interrupt:async()=>{},close:()=>{},setAccess:()=>{},toolResult:()=>{},
+    findHandoffReceipt:async(_thread,marker)=>receipt&&inputs[0]?.text.startsWith(marker)?receipt:undefined,
     models:async()=>[{value:'depth',displayName:'Depth',description:'',efforts:['low','high']}],
     commands:async()=>[],setModel:async()=>{},rewindFiles:async()=>({canRewind:false}),
   })
@@ -1599,7 +1601,7 @@ async function configuredTransfer(t:TestContext,rejection?:'context'|'other'|'di
   if(resume)f.store.sql.prepare('INSERT INTO native_conversations VALUES(?,?,?,?,?)').run(f.first.sessionId!,f.first.conversationId!,'codex','retomar-codex',0)
   const prepared=await f.call('handoff.prepare',f.first,{provider:'codex',model:'depth',effort:'high'})
   const confirm=(mode:'summary'|'history'='history')=>f.call('handoff.confirm',f.first,{id:prepared.id,mode})
-  return {...f,summary,inputs,opened,confirm,prepared}
+  return {...f,summary,inputs,opened,confirm,prepared,providers,receiveReceipt:(id:string)=>{receipt=id}}
 }
 
 test('PICKER-C43 Confirmação por resumo gera síntese para o destino',async t=>{
@@ -1665,6 +1667,34 @@ test('PKT15 queda durante o envio não promove destino nem declara rejeição',a
   assert.equal((await f.confirm()).state,'uncertain')
   assert.equal(f.chats.session(f.first).provider,'claude')
   assert.equal(f.store.events(0).filter(event=>event.kind==='handoff.rejected').length,0)
+})
+
+test('PICKER-C58 Conferência após restart impede repetição incerta',async t=>{
+  const f=await configuredTransfer(t,'disconnect')
+  assert.equal((await f.confirm()).state,'uncertain')
+  const reopened=new Store(f.db,env.environmentId)
+  const chats=chatsFor(reopened,f.providers)
+  t.after(()=>{chats.close();reopened.close()})
+  const check=()=>dispatch(reopened,command('handoff.check',f.first,{id:f.prepared.id}))
+  assert.equal((await check()).state,'uncertain')
+  assert.equal(f.inputs.length,1)
+  await assert.rejects(dispatch(reopened,command('handoff.prepare',f.first,{provider:'codex',model:'depth'})),/Confira/)
+  f.receiveReceipt('turn-transfer-confirmed')
+  assert.equal((await check()).state,'delivered')
+  assert.deepEqual([chats.session(f.first).provider,chats.session(f.first).model,chats.session(f.first).effort],['codex','depth','high'])
+  assert.equal(f.inputs.length,1)
+})
+
+test('PKT16 reabertura distingue preparo interrompido de envio indeterminado',async t=>{
+  const f=await configuredTransfer(t)
+  f.store.sql.prepare("UPDATE agent_handoffs SET state='preparing',mode='summary' WHERE id=?").run(String(f.prepared.id))
+  const reopened=new Store(f.db,env.environmentId)
+  const chats=chatsFor(reopened,f.providers)
+  try{
+    assert.equal(reopened.sql.prepare('SELECT state FROM agent_handoffs WHERE id=?').get(String(f.prepared.id))?.state,'rejected')
+    assert.equal(chats.session(f.first).provider,'claude')
+    assert.equal(f.inputs.length,0)
+  }finally{chats.close();reopened.close()}
 })
 
 test('prévia delimita as novidades por conversa e consulta só a origem, com composição manual e bloqueios',async t=>{

@@ -1,4 +1,5 @@
 import { blockedError, appError } from "@mirai/contracts"
+import { clearTimeout, setTimeout } from 'node:timers'
 import {ProviderRejected,type ChatProvider,type Content,type ProviderEvent,type ProviderRejection} from '../providers/provider'
 import {isRecord,isProviderName,isEffortLevel,type Command,type Data,type HandoffMode,type ProviderName} from '@mirai/contracts'
 import {archived} from '../lifecycle/archive'
@@ -20,12 +21,15 @@ export function initHandoffs(store:Store){
     if(!store.sql.prepare('SELECT 1 FROM pragma_table_info(\'agent_handoffs\') WHERE name=?').get(column))
       store.sql.exec(`ALTER TABLE agent_handoffs ADD COLUMN ${column} TEXT`)
   store.sql.exec('CREATE TRIGGER IF NOT EXISTS remove_session_handoffs AFTER DELETE ON chat_sessions BEGIN DELETE FROM agent_handoffs WHERE session_id=OLD.id; END;')
-  const interrupted=store.sql.prepare("SELECT id,session_id,conversation,destination FROM agent_handoffs WHERE state='sending'").all()
+  const interrupted=store.sql.prepare("SELECT * FROM agent_handoffs WHERE state IN ('sending','preparing')").all()
   for(const row of interrupted){
-    store.sql.prepare("UPDATE agent_handoffs SET state='uncertain' WHERE id=?").run(row.id)
+    const state=row.state==='preparing'?'rejected':'uncertain'
+    store.sql.prepare("UPDATE agent_handoffs SET state=? WHERE id=?").run(state,row.id)
     const session=store.sql.prepare('SELECT workspace,delegation FROM chat_sessions WHERE id=?').get(row.session_id)
     if(session)store.append({operationId:String(row.id),target:{environmentId:store.environmentId,workspaceId:String(session.workspace),sessionId:String(row.session_id),
-      conversationId:String(row.conversation),...(session.delegation?{delegationId:String(session.delegation)}:{})}},'handoff.uncertain',{id:row.id,destination:row.destination})
+      conversationId:String(row.conversation),...(session.delegation?{delegationId:String(session.delegation)}:{})}},'handoff.'+state,
+    {id:row.id,destination:row.destination,...row.selected_model?{model:row.selected_model,effort:row.selected_effort,mode:row.mode}:{},
+      ...state==='rejected'?{text:appError('connectionClosed').message,reason:'other'}:{}})
   }
 }
 export function handoffAvailable(chats:Chats,session:ChatSession){
@@ -123,6 +127,20 @@ function receipt(chats:Chats,request:Command,row:Transfer,proof:string){
 }
 export async function reconcileHandoff(chats:Chats,request:Command){
   const {session,row}=transfer(chats,request)
+  if(row.selected_model!==null&&row.state==='uncertain'&&row.thread){
+    if(session.provider!==row.source||session.accessMode!==row.access_mode||contextPosition(chats.store,session)!==row.end_seq)
+      return {state:row.state,id:row.id}
+    const target={...session,provider:row.destination,model:row.selected_model,
+      effort:isEffortLevel(row.selected_effort)?row.selected_effort:undefined,thread_id:row.thread}
+    const staged=await chats.stageDestination(target,()=>{})
+    try{
+      const proof=await staged.app.findHandoffReceipt?.(row.thread,transferMarker(row.id),row.turn_id??undefined)
+      if(!proof)return {state:row.state,id:row.id}
+      const result=completeConfiguredHandoff(chats,request,row,row.thread,'history:'+proof)
+      staged.promote()
+      return result
+    }finally{staged.discard()}
+  }
   if(row.state!=='uncertain'||session.provider!==row.destination||session.thread_id!==row.thread||row.baseline===null)return {state:row.state,id:row.id}
   const app=await chats.connect(session)
   const hits=matching(await app.history(row.thread!),row.reviewed!)
@@ -192,7 +210,7 @@ function captureDelivery(){
           while(!disconnected&&!results.has(id))await new Promise<void>(resolve=>{wake=resolve})
           return {id,event:results.get(id)}
         }
-        const deadline=new Promise<undefined>(resolve=>{timer=setTimeout(resolve,60_000)})
+        const deadline=new Promise<undefined>(resolve=>{timer=setTimeout(()=>resolve(undefined),60_000)})
         return await Promise.race([wait(),deadline])
       }finally{
         clearTimeout(timer)

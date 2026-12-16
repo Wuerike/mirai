@@ -134,6 +134,12 @@ export class Codex implements ChatProvider {
     const data=await this.rpc.request('thread/read',{threadId:thread,includeTurns:true})
     return isRecord(data.thread)&&Array.isArray(data.thread.turns)?data.thread.turns.filter(isRecord):[]
   }
+  async findHandoffReceipt(thread:string,marker:string,turnId?:string){
+    const turn=(await this.history(thread)).find(entry=>entry.status==='completed'&&(!turnId||entry.id===turnId)&&
+      Array.isArray(entry.items)&&entry.items.some(item=>isRecord(item)&&item.type==='userMessage'&&Array.isArray(item.content)&&
+        item.content.some(part=>isRecord(part)&&typeof part.text==='string'&&part.text.startsWith(marker))))
+    return typeof turn?.id==='string'?turn.id:undefined
+  }
   async interrupt(){if(this.turn)await this.rpc?.request('turn/interrupt',{threadId:this.thread,turnId:this.turn})}
   toolResult(id:number|string,text:string,success:boolean){
     this.results.get(String(id))?.({contentItems:[{type:'inputText',text}],success})

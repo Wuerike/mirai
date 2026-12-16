@@ -58,6 +58,7 @@ export interface ChatProvider {
   send(thread:string,content:Content,options?:{priority?:'now';composed?:boolean}):Promise<string>
   sendReviewed?(thread:string,text:string):Promise<string>
   history(thread:string):Promise<Data[]>
+  findHandoffReceipt?(thread:string,marker:string,turnId?:string):Promise<string|undefined>
   interrupt():Promise<void>
   close():void
   setAccess(mode:AccessMode,mediated:boolean,note:string):void
