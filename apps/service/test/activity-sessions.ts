@@ -1452,6 +1452,22 @@ test('PKT07 não escolhe outro agente em conversa iniciada sem handoff',async t=
   assert.equal(chats.session(first).provider,'claude')
 })
 
+test('PKT08 projeção restaura effort confirmado da conversa exibida',async t=>{
+  const {store,first}=await fixture(t)
+  store.append(command('chat.configure',first),'chat.model',{provider:'claude',model:'depth',effort:'high'})
+  store.append(command('chat.configure',{...first,conversationId:'previous'}),'chat.model',{model:'outro'})
+  const session=projectSessions(store.events(0)).find(s=>s.key===sessionKey(first))
+  assert.deepEqual([session?.model,session?.effort],['depth','high'])
+})
+
+test('PKT08 evento legado de modelo preserva o nome e remove effort anterior',async t=>{
+  const {store,first}=await fixture(t)
+  store.append(command('chat.configure',first),'chat.model',{provider:'claude',model:'depth',effort:'high'})
+  store.append(command('chat.setModel',first),'chat.model',{model:'legado'})
+  const session=projectSessions(store.events(0)).find(s=>s.key===sessionKey(first))
+  assert.deepEqual([session?.model,session?.effort],['legado',undefined])
+})
+
 test('prévia delimita as novidades por conversa e consulta só a origem, com composição manual e bloqueios',async t=>{
   const {store,chats,first,call,create}=await fixture(t)
   const other=await create()
