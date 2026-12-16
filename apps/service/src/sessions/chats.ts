@@ -466,19 +466,24 @@ export class Chats {
     const priorThread = session.thread_id
     const legacyCatalog = provider === 'codex' && !!priorThread && !this.store.sql.prepare(`SELECT 1 FROM native_session_tool_catalogs
       WHERE conversation=? AND provider=? AND thread=? AND version>=?`).get(session.conversation, provider, priorThread, catalogVersion)
-    const open = () => app.open(priorThread ?? undefined, sessionTools(!!hasPrevious),
+    const open = (reallocate=false) => app.open(reallocate?undefined:priorThread??undefined, sessionTools(!!hasPrevious),
       `${modeInstructions[session.accessMode]} ${historyInstructions} ${fileInstructions} ${sessionToolInstructions}`.trim(),
       { model:session.model??undefined,effort:session.effort??undefined, legacyCatalog, ...provider==='claude'&&priorThread?{
         strictResume:!!this.store.sql.prepare('SELECT 1 FROM native_conversations WHERE conversation=? AND provider=? AND last_sequence>0')
           .get(session.conversation,provider),
       }:{}, ...options })
-    const connection = (restore ? restore.read(app).then(()=>{checkControl();return open()}) : open())
+    let reallocated=false
+    const connection = (restore ? restore.read(app).then(reallocate=>{
+      checkControl()
+      reallocated=reallocate
+      return open(reallocate)
+    }) : open())
       .then(async thread => {
         if (this.closed || (stage ? !this.staging.has(connection) : this.connections.get(session.id)!==connection)) throw appError('connectionClosed')
-        if (restore && thread!==priorThread) throw appError('agentTerminalOriginUnavailable')
+        if (restore && !reallocated && thread!==priorThread) throw appError('agentTerminalOriginUnavailable')
         opened = true
         session.thread_id = thread
-        if(persist)this.store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run(thread, session.id)
+        if(persist&&!reallocated)this.store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run(thread, session.id)
         if (persist && provider === 'codex' && !priorThread)
           this.store.sql.prepare('INSERT OR IGNORE INTO native_session_tool_catalogs(conversation,provider,thread,version) VALUES(?,?,?,?)')
             .run(session.conversation, provider, thread, catalogVersion)

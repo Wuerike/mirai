@@ -451,16 +451,16 @@ test('MIRAI-SESSION-VIEW T6 reverte eventos e recibos quando a gravação falha 
   assert.equal(importNativeHistory(store,request,generation,history),3)
 })
 
-async function sessionViewFixture(t:TestContext) {
+async function sessionViewFixture(t:TestContext,agent:'claude'|'copilot'='claude') {
   const providers:ProviderRegistry=fixtureProviders(), base=providers.claude!
-  providers.terminalProviders=['claude']
+  providers.terminalProviders=[agent]
   const trace:string[]=[]
   const control:{plan?:Partial<SessionTerminalPlan>;problem?:Error;closing?:Promise<void>;exitEarly?:boolean;
     read?:(origin:SessionViewOrigin)=>Promise<NativeViewHistory>;
     returnedThread?:string}={}
   const openings:{thread?:string;options?:Data;mode:AccessMode}[]=[]
   let prepared:SessionTerminalPlan|undefined
-  providers.claude=(cwd,emit,permissions)=>{
+  providers[agent]=(cwd,emit,permissions)=>{
     const provider=base(cwd,emit,permissions)
     const providerOpen=provider.open.bind(provider)
     return Object.assign(provider,{
@@ -471,7 +471,7 @@ async function sessionViewFixture(t:TestContext) {
         writeFileSync(script,control.exitEarly?'process.exit(7)':
           'console.log("CLI PRONTA");process.stdin.resume();process.stdin.on("data",()=>process.exit(0))')
         prepared={
-          origin:{...viewOrigin,cwd,threadId},
+          origin:{...viewOrigin,cwd,threadId,provider:agent,checkpoint:agent==='copilot'?{reserved:true}:viewOrigin.checkpoint},
           program:{binary:process.execPath,command:process.execPath,prefix:[script],cwd,processCwd:cwd,env:process.env,fromWindows:false},
           args:['--resume',threadId],...control.plan,
         }
@@ -490,8 +490,9 @@ async function sessionViewFixture(t:TestContext) {
     })
   }
   const f=await fixture(t,{providers,accessMode:'ask-for-approval'})
+  if(agent==='copilot')await f.chats.selectProvider(command('session.provider',f.first,{provider:agent}))
   const req=(target=f.first,id?:string)=>command('session.viewTerminal',target,
-    {confirmedPolicy:true,confirmation:{target,provider:'claude'}},id)
+    {confirmedPolicy:true,confirmation:{target,provider:agent}},id)
   const enter=(request=req())=>f.chats.openSessionTerminal(request)
   const finish=async(id:string)=>{
     await f.call('terminal.write',f.first,{id,input:'exit\r'})
@@ -499,6 +500,41 @@ async function sessionViewFixture(t:TestContext) {
   }
   return {...f,enter,finish,req,trace,control,providers,openings,prepared:()=>prepared}
 }
+
+test('MIRAI-SESSION-VIEW T13 Copilot retorna à mesma sessão vazia após saída sem transcript',{timeout:30000},async t=>{
+  const {store,chats,first,enter,finish,control,openings,sent}=await sessionViewFixture(t,'copilot')
+  const id=(await enter()).terminalId!
+  const original=chats.session(first).thread_id
+  await finish(id)
+  const request=command('session.viewChat',first)
+  control.read=async()=>{throw appError('nativeHistoryUnverified')}
+  await assert.rejects(chats.restoreSessionChat(request),{issue:{code:'nativeHistoryUnverified',args:[]}})
+  assert.equal(chats.session(first).thread_id,original)
+  control.read=async origin=>({...origin,since:origin.checkpoint,complete:true,messages:[],unmaterialized:true})
+  control.returnedThread='next-empty-native'
+  assert.equal((await chats.restoreSessionChat(request)).view,'chat')
+  assert.equal((await chats.restoreSessionChat(request)).view,'chat')
+  assert.equal(openings.length,2)
+  assert.equal(openings.at(-1)?.thread,undefined)
+  assert.equal(openings.at(-1)?.mode,'ask-for-approval')
+  assert.equal(chats.session(first).thread_id,'next-empty-native')
+  assert.equal(chats.session(first).conversation,first.conversationId)
+  assert.equal(store.sql.prepare('SELECT thread_id FROM native_conversations WHERE conversation=?').get(first.conversationId!)?.thread_id,'next-empty-native')
+  assert.deepEqual(sent,[])
+})
+
+test('MIRAI-SESSION-VIEW T13 Copilot não renova o vínculo se há histórico gravado',{timeout:30000},async t=>{
+  const {store,chats,first,enter,finish,control,openings}=await sessionViewFixture(t,'copilot')
+  const original=store.append(command('test.old',first),'chat.message',{role:'user',text:'Original'})
+  const id=(await enter()).terminalId!
+  const thread=chats.session(first).thread_id
+  await finish(id)
+  control.read=async origin=>({...origin,since:origin.checkpoint,complete:true,messages:[],unmaterialized:true})
+  await assert.rejects(chats.restoreSessionChat(command('session.viewChat',first)),{issue:{code:'nativeHistoryUnverified',args:[]}})
+  assert.equal(openings.length,1)
+  assert.equal(chats.session(first).thread_id,thread)
+  assert.deepEqual(store.events(0).find(e=>e.sequence===original.sequence),original)
+})
 
 test('MIRAI-SESSION-VIEW VIEW-07 mantém visão para cinco tipos de pendência',async t=>{
   const {store,first,enter,trace,open}=await sessionViewFixture(t)

@@ -9,6 +9,7 @@ export interface NativeViewHistory extends SessionViewOrigin {
   since: Data | null
   complete: boolean
   messages: readonly { id: string; role: 'user' | 'assistant'; text: string; at: number }[]
+  unmaterialized?:true
 }
 
 export function requireNativeHistory(origin:SessionViewOrigin,history:NativeViewHistory) {

@@ -14,7 +14,7 @@ import { beginSessionView, beginSessionViewReturn, finishSessionView, readSessio
 
 export interface RestoreChatView {
   generation:string
-  read:(app:ChatProvider)=>Promise<void>
+  read:(app:ChatProvider)=>Promise<boolean>
 }
 
 function viewSession(chats:Chats,target:Target) {
@@ -204,6 +204,19 @@ function requireTerminalExit(store:Store,target:Target,current:SessionViewTransi
   throw appError('agentExitUnconfirmed')
 }
 
+function requireEmptyCopilotReservation(store:Store,view:SessionViewTransition,history:NativeViewHistory) {
+  const {sessionId,conversation,threadId,provider}=view
+  if(provider!=='copilot'||view.checkpoint?.reserved!==true||history.messages.length||
+    !isDeepStrictEqual(history.since,view.checkpoint)||!isDeepStrictEqual(history.checkpoint,view.checkpoint)||
+    !store.sql.prepare(`SELECT 1 FROM native_conversations
+      WHERE session_id=? AND conversation=? AND thread_id=? AND provider=? AND last_sequence=0
+      AND NOT EXISTS(SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=?
+        AND kind IN ('chat.message','chat.item','turn.started','turn.completed'))
+      AND NOT EXISTS(SELECT 1 FROM native_history_receipts WHERE session_id=? AND conversation=? AND thread_id=? AND provider=?)`)
+      .get(sessionId,conversation,threadId,provider,conversation,sessionId,conversation,threadId,provider))
+    throw appError('nativeHistoryUnverified')
+}
+
 async function restoreSessionChat(chats:Chats,request:Command,session:ChatSession):Promise<SessionViewStatus> {
   const {store}=chats,target=chats.target(session)
   if (store.receipt(request)) return sessionViewStatus(chats,session)
@@ -231,12 +244,22 @@ async function restoreSessionChat(chats:Chats,request:Command,session:ChatSessio
       if (!app.readTerminalHistory) throw appError('agentTerminalUnavailable')
       history=await app.readTerminalHistory(current)
       requireNativeHistory(current,history)
+      if(history.unmaterialized)requireEmptyCopilotReservation(store,current,history)
+      return history.unmaterialized===true
     },
   })
   try {
     if (!history) throw appError('nativeHistoryUnverified')
-    importNativeHistory(store,request,current.generation,history)
+    const imported=history
+    if(!imported.unmaterialized)importNativeHistory(store,request,current.generation,imported)
     store.once(request,()=>{
+      if(imported.unmaterialized){
+        requireEmptyCopilotReservation(store,current,imported)
+        const changed=store.sql.prepare(`UPDATE chat_sessions SET thread_id=?
+          WHERE id=? AND conversation=? AND provider='copilot' AND thread_id=? AND ended_at IS NULL`)
+          .run(session.thread_id,session.id,session.conversation,current.threadId)
+        if(!changed.changes)throw appError('agentTerminalOriginUnavailable')
+      }
       finishSessionView(store,session.id,current.generation,'returning')
       return {restored:true}
     })

@@ -22,6 +22,7 @@ export class AcpConversation implements ChatProvider {
   private mcp?:Awaited<ReturnType<typeof sessionMcp>>
   private thread=''
   private program?:AgentProgram
+  private createdThread=false
   private acknowledge?:{resolve:()=>void;reject:(e:Error)=>void}
   private turn=''
   private text=''
@@ -68,6 +69,7 @@ export class AcpConversation implements ChatProvider {
         throw appError('agentAcpInvalidConversation',this.agent)
       this.thread=id??String(session.sessionId)
       this.program=program
+      this.createdThread=id===undefined
       this.discardProbe=options.catalogProbe===true&&!id&&isRecord(capabilities.sessionCapabilities)&&!!capabilities.sessionCapabilities.delete
       if (this.agent==='OpenCode' && accessMode==='ask-for-approval' && !options.summary)
         await rpc.request('session/set_mode',{sessionId:this.thread,modeId:'mirai_approval'},10_000)
@@ -87,6 +89,9 @@ export class AcpConversation implements ChatProvider {
   protected terminalProgram(threadId:string) {
     if(!this.rpc||!this.program||threadId!==this.thread)throw appError('agentTerminalOriginUnavailable')
     return this.program
+  }
+  protected createdInConnection(threadId:string) {
+    return this.createdThread&&threadId===this.thread
   }
   private modelsFrom(data:Data){
     const configs=Array.isArray(data.configOptions)?data.configOptions.filter(isRecord):[]
