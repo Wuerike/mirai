@@ -143,6 +143,20 @@ async function handle({method,params,id,result,error}){
   }))}})
   if(method==='turn/start'){
     turnId=randomUUID()
+    if(behavior==='handoff-codex'){
+      const prompt=params.input[0].text
+      if(prompt==='recusa-rpc'){
+        send({id,error:{code:-32000,message:'Provider rejected',data:{codexErrorInfo:'usageLimitExceeded'}}})
+        return
+      }
+      notify('turn/started',{threadId:thread,turn:{id:turnId}})
+      reply(id,{turn:{id:turnId}})
+      if(prompt==='desconexão'){process.exit(0)}
+      setTimeout(()=>notify('turn/completed',{threadId:thread,turn:prompt==='rejeição'?
+        {id:turnId,status:'failed',error:{message:'Context rejected',codexErrorInfo:'contextWindowExceeded'}}:
+        {id:turnId,status:'completed'}}),40)
+      return
+    }
     notify('turn/started',{threadId:thread,turn:{id:turnId}})
     reply(id,{turn:{id:turnId}})
     const prompt=params.input[0].text

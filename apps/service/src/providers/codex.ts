@@ -4,12 +4,18 @@ import {promisify} from 'node:util'
 import {execFile} from 'node:child_process'
 import {once} from 'node:events'
 import {isEffortLevel,isRecord,type AccessMode,type ChatModel,type Data,type EffortLevel} from '@mirai/contracts'
-import {accessUnchanged,currentAccess,providerMessageText,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent} from './provider'
-import {LineRpc,type AgentLaunch} from './rpc'
+import {accessUnchanged,currentAccess,providerMessageText,ProviderRejected,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent} from './provider'
+import {LineRpc,RpcRequestError,type AgentLaunch} from './rpc'
 import {sessionMcp} from './mcp'
 import {isGlobalSessionTool} from '../sessions/permissions'
 
 import {resolveAgentProgram,startAgentProgram} from './program'
+
+function codexRejection(data:unknown){
+  const code=isRecord(data)?data.codexErrorInfo:data
+  if(code==='contextWindowExceeded')return 'context'
+  if(code==='usageLimitExceeded'||code==='rateLimitExceeded'||code==='sessionBudgetExceeded'||code==='apiKeySpendLimitExceeded')return 'quota'
+}
 
 export const launchCodex=async(cwd:string,env?:NodeJS.ProcessEnv)=>{
   const program=await resolveAgentProgram('codex',cwd,env)
@@ -78,7 +84,9 @@ export class Codex implements ChatProvider {
     }else if(method==='turn/completed'){
       if(this.turn===turnId)this.turn=''
       this.emit({kind:'completed',threadId,turnId,status:turn.status==='completed'?'completed':turn.status==='interrupted'?'interrupted':'failed',
-        durationMs:Date.now()-this.at,at:Date.now(),...isRecord(turn.error)?{text:String(turn.error.message)}:{}})
+        durationMs:Date.now()-this.at,at:Date.now(),...isRecord(turn.error)?{
+          text:String(turn.error.message),rejection:codexRejection(turn.error)??'other',
+        }:{}})
     }else if(method==='item/completed' && isRecord(p.item) && p.item.type==='agentMessage'){
       this.emit({kind:'item',threadId,turnId,item:{kind:'text',itemId:String(p.item.id),text:String(p.item.text),streaming:false,at:Date.now()}})
     }else if(method==='item/tool/call' && id!==undefined && isGlobalSessionTool(p.tool)){
@@ -115,6 +123,10 @@ export class Codex implements ChatProvider {
         effort:this.effort==='default'?null:this.effort,environments:[]})
       if(!isRecord(res.turn)||typeof res.turn.id!=='string')throw appError('invalidCodexTurn')
       return res.turn.id
+    }catch(error){
+      const rejection=error instanceof RpcRequestError?codexRejection(error.data):undefined
+      if(rejection&&error instanceof Error)throw new ProviderRejected(error.message,rejection)
+      throw error
     }finally{this.sending=false}
   }
   async history(thread:string){

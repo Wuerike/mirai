@@ -6,7 +6,7 @@ export type AgentLaunch=(cwd:string)=>{cwd:string;child:ChildProcessWithoutNullS
 type RpcId=number|string
 
 export class RpcRequestError extends Error {
-  constructor(message:string,readonly code?:number){super(message)}
+  constructor(message:string,readonly code?:number,readonly data?:unknown){super(message)}
 }
 
 /** Provider JSON-RPC uses a private stdio connection with line or Content-Length framing. */
@@ -40,7 +40,8 @@ export class LineRpc {
       }else if(typeof id==='number'){
         const task=this.pending.get(id)
         this.pending.delete(id)
-        if(isRecord(frame.error))task?.reject(new RpcRequestError(name+': '+String(frame.error.message),typeof frame.error.code==='number'?frame.error.code:undefined))
+        if(isRecord(frame.error))task?.reject(new RpcRequestError(name+': '+String(frame.error.message),
+          typeof frame.error.code==='number'?frame.error.code:undefined,frame.error.data))
         else task?.resolve(isRecord(frame.result)?frame.result:{})
       }
     }

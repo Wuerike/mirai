@@ -4,6 +4,9 @@ import type { Answer, Ask } from '../sessions/requests'
 import type { TimelineEvent } from './translate'
 
 export type ProviderRejection = 'quota' | 'context' | 'other'
+export class ProviderRejected extends Error {
+  constructor(message:string,readonly rejection:ProviderRejection){super(message)}
+}
 export type ProviderEvent = { threadId: string; turnId?: string; rejection?: ProviderRejection } & (
   | Exclude<TimelineEvent, { kind: 'prompt' }>
   | { kind: 'started'; at: number; initiator?: 'agent' }
