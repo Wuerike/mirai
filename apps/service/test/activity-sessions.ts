@@ -1768,15 +1768,19 @@ test('PICKER-C58 Conferência após restart impede repetição incerta',async t=
   assert.equal((await f.confirm()).state,'uncertain')
   const reopened=new Store(f.db,env.environmentId)
   const chats=chatsFor(reopened,f.providers)
-  t.after(()=>{chats.close();reopened.close()})
-  const check=()=>dispatch(reopened,command('handoff.check',f.first,{id:f.prepared.id}))
-  assert.equal((await check()).state,'uncertain')
-  assert.equal(f.inputs.length,1)
-  await assert.rejects(dispatch(reopened,command('handoff.prepare',f.first,{provider:'codex',model:'depth'})),/Confira/)
-  f.receiveReceipt('turn-transfer-confirmed')
-  assert.equal((await check()).state,'delivered')
-  assert.deepEqual([chats.session(f.first).provider,chats.session(f.first).model,chats.session(f.first).effort],['codex','depth','high'])
-  assert.equal(f.inputs.length,1)
+  try {
+    const check=()=>dispatch(reopened,command('handoff.check',f.first,{id:f.prepared.id}))
+    assert.equal((await check()).state,'uncertain')
+    assert.equal(f.inputs.length,1)
+    await assert.rejects(dispatch(reopened,command('handoff.prepare',f.first,{provider:'codex',model:'depth'})),/Confira/)
+    f.receiveReceipt('turn-transfer-confirmed')
+    assert.equal((await check()).state,'delivered')
+    assert.deepEqual([chats.session(f.first).provider,chats.session(f.first).model,chats.session(f.first).effort],['codex','depth','high'])
+    assert.equal(f.inputs.length,1)
+  } finally {
+    chats.close()
+    reopened.close()
+  }
 })
 
 test('PKT16 reabertura distingue preparo interrompido de envio indeterminado',async t=>{

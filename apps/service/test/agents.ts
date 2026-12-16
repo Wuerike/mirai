@@ -27,7 +27,7 @@ function codexEffort(t: import('node:test').TestContext, behavior='effort') {
   const app = new Codex(cwd, event=>events.push(event), {mode:'read-only',mediated:true,policy:()=>({'read-only':[],'workspace-write':[]}),
     ask:async()=>({decision:'deny'})}, (path:string)=>({cwd:path,child:spawn(process.execPath,
       [resolve('apps/service/test/fixtures/agent-cli.mjs'),'codex','fixture',behavior,trace],{cwd:path,stdio:'pipe'})}))
-  t.after(async()=>{app.close();await rm(cwd,{recursive:true,force:true})})
+  t.after(async()=>{app.close();await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})})
   return {app,events,calls:()=>readFileSync(trace,'utf8').trim().split('\n').map(line=>JSON.parse(line))}
 }
 

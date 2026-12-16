@@ -71,7 +71,7 @@ test('PKT04 Claude abre destino retomado com o nível recém selecinado', async 
   t.after(async()=>{
     app.close()
     if(previous===undefined)delete process.env.CLAUDE_CONFIG_DIR;else process.env.CLAUDE_CONFIG_DIR=previous
-    await rm(cwd,{recursive:true,force:true})
+    await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})
   })
   assert.equal(await app.open(thread,[],undefined,{effort:'high'}),thread)
 })
@@ -124,7 +124,6 @@ test('PACK Claude bloqueia cliente que não confirma o hook de segurança', asyn
 
 test('PACK Claude retoma o ID gravado e conserva anexos, comandos, modelos e checkpoints',async t=>{
   const cwd=await mkdtemp(join(tmpdir(),'mirai-claude-resume-'))
-  t.after(()=>rm(cwd,{recursive:true,force:true}))
   const config=join(cwd,'profile'),folder=join(config,'projects',cwd.replace(/[^A-Za-z0-9]/g,'-'))
   await mkdir(folder,{recursive:true})
   const oldMessage='e15ce4e3-3a74-43c6-b345-1f557c42c3ad'
@@ -135,7 +134,7 @@ test('PACK Claude retoma o ID gravado e conserva anexos, comandos, modelos e che
   t.after(()=>{if(previous===undefined)delete process.env.CLAUDE_CONFIG_DIR;else process.env.CLAUDE_CONFIG_DIR=previous})
   const events:ProviderEvent[]=[]
   const app=new Claude(cwd,event=>events.push(event),permissions,claudeProgram('resume'))
-  t.after(()=>app.close())
+  t.after(async()=>{app.close();await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})})
   assert.equal(await app.open(thread,[], 'Instruções do Mirai', {strictResume:true,model:'fixture-model'}),thread)
   assert.equal((await app.history(thread))[0]?.id,oldMessage)
   assert.deepEqual(await app.models(),[{value:'fixture-model',displayName:'Modelo Fixture',description:''}])
@@ -150,12 +149,11 @@ test('PACK Claude retoma o ID gravado e conserva anexos, comandos, modelos e che
 
 test('PACK Claude não abre substituta e isola resumo sem ferramentas',async t=>{
   const cwd=await mkdtemp(join(tmpdir(),'mirai-claude-summary-'))
-  t.after(()=>rm(cwd,{recursive:true,force:true}))
   const missing=new Claude(cwd,()=>{},permissions,async()=>assert.fail('Retomada inválida não inicia processo'))
   await assert.rejects(missing.open(thread,[],undefined,{strictResume:true}),/retomada/)
   const events:ProviderEvent[]=[]
   const summary=new Claude(cwd,event=>events.push(event),undefined,claudeProgram('summary'))
-  t.after(()=>summary.close())
+  t.after(async()=>{summary.close();await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})})
   const id=await summary.open(undefined,tools,'Resumo isolado',{summary:true})
   await summary.send(id,{text:'Resuma'})
   await until(()=>events.some(e=>e.kind==='completed'))
@@ -183,7 +181,7 @@ test('PICKER-C58 Claude confirma pelo desfecho nativo ligado ao prompt',async t=
     app.close()
     if(previous===undefined)delete process.env.CLAUDE_CONFIG_DIR
     else process.env.CLAUDE_CONFIG_DIR=previous
-    await rm(cwd,{recursive:true,force:true})
+    await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})
   })
   const marker='Mirai handoff receipt\n',user='prompt-uuid'
   const rows:Data[]=[{type:'user',sessionId:thread,cwd,uuid:user,parentUuid:null,message:{role:'user',content:marker+'contexto'}}]

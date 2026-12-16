@@ -16,7 +16,7 @@ async function effortSession(t: import('node:test').TestContext) {
   const cwd=await mkdtemp(join(tmpdir(),'mirai-acp-effort-'))
   const fixture=copilotFixture(cwd,'acp-effort')
   const app=new Copilot(cwd,()=>{},permissions,fixture.launch)
-  t.after(async()=>{app.close();await rm(cwd,{recursive:true,force:true})})
+  t.after(async()=>{app.close();await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})})
   return {app,fixture}
 }
 
@@ -47,7 +47,7 @@ async function handoffSession(t:import('node:test').TestContext){
   const cwd=await mkdtemp(join(tmpdir(),'mirai-acp-handoff-'))
   const events:ProviderEvent[]=[]
   const app=new Copilot(cwd,event=>events.push(event),permissions,copilotFixture(cwd,'handoff-acp').launch)
-  t.after(async()=>{app.close();await rm(cwd,{recursive:true,force:true})})
+  t.after(async()=>{app.close();await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})})
   await app.open(oldId)
   return {app,events}
 }
@@ -74,10 +74,9 @@ test('PKT14 ACP separa queda de conexão de erro retornado pelo agente',async t=
 
 test('PACK Copilot reabre o ID do SDK por ACP, conserva ferramentas e permite cancelar',async t=>{
   const cwd=await mkdtemp(join(tmpdir(),'mirai-copilot-acp-'))
-  t.after(()=>rm(cwd,{recursive:true,force:true}))
   const fixture=copilotFixture(cwd,'resume'),events:ProviderEvent[]=[]
   const app=new Copilot(cwd,e=>events.push(e),permissions,fixture.launch)
-  t.after(()=>app.close())
+  t.after(async()=>{app.close();await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})})
   assert.equal(await app.open(oldId,tools),oldId)
   const saved=await app.history(oldId)
   assert.deepEqual(saved[0]?.items,[{type:'userMessage',content:[{type:'text',text:'Histórico SDK'}]}])
