@@ -22,6 +22,7 @@ import test, { type TestContext } from 'node:test'
 import { ApplicationError, appError, command, layoutFor, moveTab, removeTab, resourceMention, splitTab, tabKey, validTabLayout, type AccessMode, type Data, type Event as MiraiEvent, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { projectSessions, sessionKey } from '../../ui/src/navigation'
 import { projectMatches } from '../../ui/src/projects/projectMatches'
+import { filterPickerModels,modelKey,orderedEfforts,type PickerModel } from '../../ui/src/chat/pickerRules'
 import { dispatch, chatsFor } from '../src/commands'
 import { closeTerminals } from '../src/environment/terminal'
 import { candidates, impediment } from '../src/lifecycle/eligibility'
@@ -45,6 +46,29 @@ import { activityDirectory } from '../src/sessions/directory'
 import { linkedAssignments, nativeDestinations } from '../src/sessions/nativeDestinations'
 
 const env={environmentId:'test'}
+
+const pickerRows:PickerModel[]=[
+  {provider:'claude',value:'depth',displayName:'Profundo',description:'Análise em muitos arquivos'},
+  {provider:'codex',value:'depth',displayName:'Profundo',description:'Iteração rápida'},
+  {provider:'claude',value:'old',displayName:'Anterior',description:'Catálogo antigo',legacy:true},
+]
+test('PICKER-C14 Busca combina todos os termos e normaliza acento',()=>{
+  assert.deepEqual(filterPickerModels(pickerRows,'all','CLAUDE analise',new Set()).visible,[pickerRows[0]])
+  assert.deepEqual(filterPickerModels(pickerRows,'claude','CODEx depth',new Set()).visible,[])
+  assert.deepEqual(filterPickerModels(pickerRows,'codex','depth rapida',new Set()).visible,[pickerRows[1]])
+})
+test('PICKER-C20 Recolhe anteriores e conserva favoritos na visão própria',()=>{
+  const favorite=new Set([modelKey(pickerRows[2])])
+  assert.deepEqual(filterPickerModels(pickerRows,'all','',favorite),{visible:pickerRows.slice(0,2),legacy:[pickerRows[2]]})
+  assert.deepEqual(filterPickerModels(pickerRows,'favorites','antigo',favorite),{visible:[pickerRows[2]],legacy:[]})
+})
+test('PICKER-C29 Mantém a ordem dos níveis reconhecidos',()=>{
+  assert.deepEqual(orderedEfforts(['default','max','low','high','low','none']),['none','low','high','max','default'])
+})
+test('PKT17 modelos com mesmo ID mantêm identidades distintas por agente',()=>{
+  const favorite=new Set([modelKey(pickerRows[1])])
+  assert.deepEqual(filterPickerModels(pickerRows,'favorites','depth',favorite).visible,[pickerRows[1]])
+})
 
 const catalogForSearch={projects:[
   {id:'reports',name:'Relatórios',path:'/git/equipe/Relatórios'},
