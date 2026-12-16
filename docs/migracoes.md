@@ -127,6 +127,3 @@ $profile = Join-Path $env:TEMP 'mirai-teste-migracao'
 $env:MIRAI_WORKSPACE_ROOT = Join-Path $profile 'atividades'
 npm start -- "--user-data-dir=$profile"
 ```
-
-Confira também o [roteiro de testes manuais](roteiro-de-testes-manuais.md)
-para validar os fluxos do desktop que a migração afetar.
