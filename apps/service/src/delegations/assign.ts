@@ -6,7 +6,8 @@ import { effectiveAccessMode, requestEdit, releaseAccess } from './writeAccess'
 import type { Store } from '../storage/database'
 import { pendingActions } from '../sessions/lifecycle'
 
-export interface AssignmentTree {id:string;name:string;path:string;projectId:string}
+import { readyTrees } from '../sessions/files'
+export type { SessionWorktree as AssignmentTree } from '../sessions/files'
 export interface Assignment {id:string;session_id:string;goal:string;intent:'read'|'edit';state:string;trees:string}
 
 export const assignmentTools = [
@@ -36,12 +37,6 @@ export function delegatedAccess(args: Data, prompt: string | undefined): Data {
 export function initAssignments(store:Store) {
   store.sql.exec(`CREATE TABLE IF NOT EXISTS assignments (id TEXT PRIMARY KEY,session_id TEXT NOT NULL UNIQUE REFERENCES chat_sessions(id),
     goal TEXT NOT NULL,intent TEXT NOT NULL,state TEXT NOT NULL,trees TEXT NOT NULL)`)
-}
-
-export function readyTrees(chats:Chats,workspace:string):AssignmentTree[] {
-  if (!chats.store.sql.prepare("SELECT 1 FROM sqlite_master WHERE name='worktrees'").get()) return []
-  return chats.store.sql.prepare(`SELECT w.id,w.project_id AS projectId,p.name,w.path FROM worktrees w JOIN inclusions i USING(workspace_id,project_id)
-    JOIN projects p ON p.id=w.project_id WHERE w.workspace_id=? AND i.state='Pronta'`).all(workspace) as unknown as AssignmentTree[]
 }
 
 export function assignment(store:Store,id:string) {

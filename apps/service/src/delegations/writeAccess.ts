@@ -1,13 +1,12 @@
 import { blockedError, appError } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
-import { join } from 'node:path'
 import { userInfo } from 'node:os'
-import { command, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
+import { command, type AccessMode, type Command, type Data } from '@mirai/contracts'
 import { archived } from '../lifecycle/archive'
-import { activityFiles } from '../files/files'
+import { fileOperation } from '../sessions/files'
 import type { Store } from '../storage/database'
-import { type Chats,type ChatSession,textField } from '../sessions/delegate'
-import { assignment,assignmentEvent,readyTrees,sendAssignmentInstruction,type Assignment,type AssignmentTree } from './assign'
+import { type Chats,type ChatSession } from '../sessions/delegate'
+import { assignment,assignmentEvent,sendAssignmentInstruction,type Assignment,type AssignmentTree } from './assign'
 import { conversationBlockers } from '../sessions/lifecycle'
 
 export function initAccess(store:Store) {
@@ -174,33 +173,15 @@ export function draftsInstructions(chats: Chats, session: ChatSession) {
   ].filter(Boolean).join(' ')
 }
 
-export const fileTool={type:'function',name:'mirai_file',description:'Read and list files using relative paths. Rascunhos (Drafts) is the activity file root given in the session context. Do not create a Rascunhos or Drafts subfolder. Without worktreeId, paths start in the first assigned worktree when one is assigned, or in the session directory otherwise. Use worktreeId to select another authorized worktree. Write creates or replaces a complete UTF-8 text file with edit access and any required reservation. Use an authorized binary mechanism for ZIP archives.',
-  inputSchema:{type:'object',required:['operation','path'],additionalProperties:false,properties:{
-    operation:{type:'string',enum:['list','read','write']},path:{type:'string'},worktreeId:{type:'string'},content:{type:'string'},
-  }}}
-
-export async function sessionFile(chats:Chats,session:ChatSession,args:Data,callId?:string) {
+export function assignmentFile(chats:Chats,session:ChatSession,args:Data,callId?:string) {
   if (archived(chats.store,session.workspace)) throw appError('activityArchived')
   const row=scopedAssignment(chats,session)
   if (session.parent && (!row || !['active','blocked'].includes(row.state))) throw appError('assignmentClosed')
-  const trees:AssignmentTree[]=row ? JSON.parse(row.trees) : readyTrees(chats,session.workspace)
+  const trees:AssignmentTree[]=row ? JSON.parse(row.trees) : []
   const tree=args.worktreeId ? trees.find(t=>t.id===args.worktreeId) : row ? trees[0] : undefined
-  const root = tree ? undefined : session.cwd
   if (args.worktreeId && !tree) throw appError('worktreeOutsideTheAssignment')
-  const target:Target={...chats.target(session),...(tree ? {worktreeId:tree.id,projectId:tree.projectId} : {})}
-  const operation=textField(args.operation,'Operação'), path=args.path
-  if (operation==='read' || operation==='list') return JSON.stringify(await activityFiles(chats.store,command('files.'+operation,target,{path}),root))
-  if (operation!=='write' || typeof args.content!=='string') throw appError('invalidWrite')
-  const destination=join(tree?.path ?? session.cwd,textField(path,'Arquivo'))
-  if (session.accessMode==='read-only') throw appError('sessionReadOnly', destination)
-  if (row && !chats.store.sql.prepare('SELECT 1 FROM write_reservations WHERE job=? AND tree=?').get(row.id,tree?.id ?? 'root-'+session.workspace))
-    throw appError('missingEditReservation', destination)
-  // The file it replaces, for the row's diff: Claude only learns that it was replaced.
-  const before=await activityFiles(chats.store,command('files.read',target,{path}),root).then(r=>typeof r.content==='string' ? r.content : undefined,()=>undefined)
-  const result=await activityFiles(chats.store,command('files.replace',target,{path,content:args.content}),root).catch(error=>{
-    if((error as NodeJS.ErrnoException).code) throw Object.assign(appError('assignmentWriteDenied',destination,String(error)),{cause:error})
-    throw error
+  return fileOperation(chats,session,args,tree,callId,destination=>{
+    if (row && !chats.store.sql.prepare('SELECT 1 FROM write_reservations WHERE job=? AND tree=?').get(row.id,tree?.id ?? 'root-'+session.workspace))
+      throw appError('missingEditReservation', destination)
   })
-  if (callId && before!==undefined && Buffer.byteLength(before)<=1<<20) chats.replaced.set(callId,before)
-  return JSON.stringify({...result,...(before!==undefined ? {replaced:true} : {})})
 }

@@ -1,6 +1,6 @@
 import { assignmentTools } from '../delegations/assign'
 import { askTool, forwardTool, pendingTool } from '../delegations/questions'
-import { fileTool } from '../delegations/writeAccess'
+import { fileTool } from './files'
 import { changeAccessTool } from '../delegations/changeAccess'
 import type { ChatSession } from './delegate'
 

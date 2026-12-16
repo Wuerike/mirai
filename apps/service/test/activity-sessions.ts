@@ -1099,6 +1099,18 @@ if(process.platform!=='win32' && process.getuid?.()!==0) test('checkout existent
   assert.equal((await state('Pronta')).path,cwd)
 })
 
+test('SESS-09 Duas sessões editam o mesmo worktree sem reserva nem aviso',async t=>{
+  const {first,create,checkout,tool,store}=await fixture(t)
+  const second=await create(),{tree,cwd}=checkout()
+  for(const [session,content] of [[first,'primeira edição'],[second,'segunda edição']] as const){
+    const args={worktreeId:tree,path:'compartilhado.txt'}
+    await tool(session,'mirai_file',{...args,operation:'write',content})
+    assert.equal(readFileSync(join(cwd,args.path),'utf8'),content)
+    assert.equal(JSON.parse(await tool(session,'mirai_file',{...args,operation:'read'})).content,content)
+  }
+  assert.ok(!store.events(0).some(e=>e.kind==='assignment.conflict'||e.kind==='assignment.authorized'))
+})
+
 test('modo da sessão, reserva de edição e recusa do disco identificam o arquivo e preservam seu conteúdo',async t=>{
   const {chats,path,first,tool,call}=await fixture(t)
   const args={operation:'write',path:'dados.csv',content:'alterado'}
