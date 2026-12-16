@@ -77,6 +77,71 @@ test('MIRAI-SESSION-VIEW T11 Codex recusa outro perfil, diretório ou ID antes d
     await assert.rejects(create(kind).readTerminalHistory(origin),{issue:{code:'agentTerminalOriginUnavailable',args:[]}})
 })
 
+function openCodeTerminalFixture(t:import('node:test').TestContext){
+  const cwd=mkdtempSync(join(tmpdir(),'mirai-opencode-terminal-'))
+  const file=join(cwd,'export.json'), thread='ses_nativeOpenCode'
+  const save=(messages:object[],directory=cwd)=>writeFileSync(file,JSON.stringify({info:{id:thread,directory},messages}))
+  const row=(id:string,role:string,value:string,completed=true)=>({info:{id,role,sessionID:thread,time:{created:300,...completed?{completed:400}:{}}},
+    parts:[{id:id+'-text',messageID:id,sessionID:thread,type:'text',text:value}]})
+  const clients:OpenCode[]=[]
+  const create=(profile=cwd)=>{
+    const program={cwd,processCwd:cwd,binary:process.execPath,command:process.execPath,fromWindows:false,
+      prefix:[resolve('apps/service/test/fixtures/opencode-session-view.mjs'),file],
+      env:{...process.env,XDG_DATA_HOME:profile}}
+    const app=new OpenCode(cwd,()=>{},{mode:'ask-for-approval',mediated:true,ask:async()=>({decision:'deny'})},
+      path=>({cwd:path,program,child:startAgentProgram(program,['acp'])}),async()=>program)
+    clients.push(app)
+    return app
+  }
+  t.after(async()=>{await Promise.all(clients.map(app=>app.close()));await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})})
+  return {thread,cwd,row,save,create}
+}
+
+test('MIRAI-SESSION-VIEW T12 OpenCode mantém IDs e extrai exportação em duas idas à TUI',async t=>{
+  const {thread,cwd,row,save,create}=openCodeTerminalFixture(t)
+  const start=row('start','user','Antes')
+  save([start])
+  const chat=create()
+  assert.equal(await chat.open(),thread)
+  const first=await chat.prepareTerminal({threadId:thread,title:'Sessão'})
+  assert.deepEqual(first.args,['--session',thread])
+  assert.equal(first.origin.cwd,cwd)
+  await chat.close()
+  const native=row('native','user','Do terminal')
+  const answer=row('response','assistant','Resposta')
+  save([start,native,answer])
+  const returned=create()
+  const history=await returned.readTerminalHistory(first.origin)
+  assert.deepEqual(history.messages.map(({id,text})=>[id,text]),[['native','Do terminal'],['response','Resposta']])
+  assert.equal(await returned.open(thread),thread)
+  const second=await returned.prepareTerminal({threadId:thread,title:'Sessão'})
+  await returned.close()
+  save([start,native,answer,row('later','user','De novo'),row('partial','assistant','Parcial',false)])
+  assert.deepEqual((await create().readTerminalHistory(second.origin)).messages.map(({id,text})=>[id,text]),[['later','De novo']])
+})
+
+test('MIRAI-SESSION-VIEW T12 OpenCode vincula uma sessão ACP sem mensagens',async t=>{
+  const {thread,save,create}=openCodeTerminalFixture(t)
+  save([])
+  const app=create()
+  await app.open()
+  const {origin,args}=await app.prepareTerminal({threadId:thread,title:'Vazia'})
+  assert.deepEqual(args,['--session',thread])
+  assert.equal(origin.checkpoint,null)
+  assert.deepEqual((await create().readTerminalHistory(origin)).messages,[])
+})
+
+test('MIRAI-SESSION-VIEW T12 OpenCode recusa exportação de diretório e perfil alheios',async t=>{
+  const {thread,cwd,save,create}=openCodeTerminalFixture(t)
+  save([])
+  const app=create()
+  await app.open()
+  const {origin}=await app.prepareTerminal({threadId:thread,title:'Sessão'})
+  await assert.rejects(create(cwd+'-other').readTerminalHistory(origin),{issue:{code:'agentTerminalOriginUnavailable',args:[]}})
+  save([],cwd+'-other')
+  await assert.rejects(create().readTerminalHistory(origin),{issue:{code:'agentTerminalOriginUnavailable',args:[]}})
+})
+
 test('MIRAI-SESSION-VIEW T4 encerramentos paralelos do Codex aguardam a mesma saída',async t=>{
   const cwd=mkdtempSync(join(tmpdir(),'mirai-codex-exit-'))
   const trace=join(cwd,'trace.jsonl')

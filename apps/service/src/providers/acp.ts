@@ -5,8 +5,9 @@ import { isGlobalSessionTool } from '../sessions/permissions'
 import { accessUnchanged,currentAccess,providerMessageText,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent,type ProviderRejection } from './provider'
 import { LineRpc,RpcRequestError,type AgentLaunch } from './rpc'
 import { sessionMcp } from './mcp'
+import type { AgentProgram } from './program'
 
-type AcpProcess=ReturnType<AgentLaunch>&{fromWindows?:boolean}
+type AcpProcess=ReturnType<AgentLaunch>&{fromWindows?:boolean;program?:AgentProgram}
 type AcpOptions = OpenOptions & { accessMode: AccessMode }
 export type AcpLaunch=(cwd:string,tools:Data[],options:AcpOptions)=>AcpProcess|Promise<AcpProcess>
 
@@ -20,6 +21,7 @@ export class AcpConversation implements ChatProvider {
   private closing?:Promise<void>
   private mcp?:Awaited<ReturnType<typeof sessionMcp>>
   private thread=''
+  private program?:AgentProgram
   private acknowledge?:{resolve:()=>void;reject:(e:Error)=>void}
   private turn=''
   private text=''
@@ -36,11 +38,11 @@ export class AcpConversation implements ChatProvider {
   private available:{value:string;displayName:string;description:string}[]=[]
   private availableCommands:{name:string;description:string;argumentHint:string}[]=[]
   private callbacks=new Map<string,(r:{text:string;success:boolean})=>void>()
-  constructor(private cwd:string,private emit:(event:ProviderEvent)=>void,private permissions:Permissions,
+  constructor(protected cwd:string,private emit:(event:ProviderEvent)=>void,private permissions:Permissions,
     private launch:AcpLaunch,private agent:'OpenCode'|'Copilot'){}
   async open(id?:string,tools:Data[]=[],instructions='',options:OpenOptions={}){
     const accessMode=currentAccess(this.permissions).mode
-    const {cwd,child,fromWindows}=await this.launch(this.cwd,tools,{...options,accessMode})
+    const {cwd,child,fromWindows,program}=await this.launch(this.cwd,tools,{...options,accessMode})
     if(options.signal?.aborted){child.kill();options.signal.throwIfAborted()}
     const rpc=new LineRpc(child,this.agent,(m,p,i)=>this.receive(m,p,i),(text,issue)=>{
       void this.close().then(()=>this.emit({kind:'disconnected',threadId:this.thread,text,issue}))
@@ -65,6 +67,7 @@ export class AcpConversation implements ChatProvider {
       if(id ? session.sessionId!==undefined && session.sessionId!==id : typeof session.sessionId!=='string'||!session.sessionId)
         throw appError('agentAcpInvalidConversation',this.agent)
       this.thread=id??String(session.sessionId)
+      this.program=program
       this.discardProbe=options.catalogProbe===true&&!id&&isRecord(capabilities.sessionCapabilities)&&!!capabilities.sessionCapabilities.delete
       if (this.agent==='OpenCode' && accessMode==='ask-for-approval' && !options.summary)
         await rpc.request('session/set_mode',{sessionId:this.thread,modeId:'mirai_approval'},10_000)
@@ -80,6 +83,10 @@ export class AcpConversation implements ChatProvider {
         throw appError('githubCopilotRequiresSignInAuthenticateTheCopilot')
       throw error
     }
+  }
+  protected terminalProgram(threadId:string) {
+    if(!this.rpc||!this.program||threadId!==this.thread)throw appError('agentTerminalOriginUnavailable')
+    return this.program
   }
   private modelsFrom(data:Data){
     const configs=Array.isArray(data.configOptions)?data.configOptions.filter(isRecord):[]

@@ -3,14 +3,13 @@ import { appError } from "@mirai/contracts"
 import {promisify} from 'node:util'
 import {execFile} from 'node:child_process'
 import {once} from 'node:events'
-import {win32,posix} from 'node:path'
 import {isEffortLevel,isRecord,type AccessMode,type ChatModel,type Data,type EffortLevel} from '@mirai/contracts'
 import {currentAccess,providerMessageText,ProviderRejected,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent} from './provider'
 import {LineRpc,RpcRequestError,type AgentLaunch} from './rpc'
 import {sessionMcp} from './mcp'
 import {isGlobalSessionTool} from '../sessions/permissions'
 
-import {resolveAgentProgram,startAgentProgram,type AgentProgram} from './program'
+import {matchingNativeDirectory,resolveAgentProgram,startAgentProgram,type AgentProgram} from './program'
 import type { SessionViewOrigin } from '../sessions/sessionViewState'
 import type { NativeViewHistory } from '../sessions/importNativeHistory'
 
@@ -42,21 +41,14 @@ type CodexLaunch=(cwd:string,env?:NodeJS.ProcessEnv,restricted?:boolean,signal?:
 const codexThreadId=/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i
 const codexInitialize={clientInfo:{name:'mirai',version:manifest.version},capabilities:{experimentalApi:true}}
 
-function matchingDirectory(expected:string,actual:unknown) {
-  if(typeof actual!=='string')return false
-  return win32.isAbsolute(expected)&&!expected.startsWith('/')
-    ? win32.resolve(expected).toLowerCase()===win32.resolve(actual).toLowerCase()
-    : actual.startsWith('/')&&posix.normalize(expected)===posix.normalize(actual)
-}
-
 async function codexTerminalMessages(rpc:LineRpc,cwd:string,id:string) {
   const query={threadId:id}
   const {thread}=await rpc.request('thread/read',{...query,includeTurns:false},8000)
-  if(!isRecord(thread)||thread.id!==id||!matchingDirectory(cwd,thread.cwd))throw appError('agentTerminalOriginUnavailable')
+  if(!isRecord(thread)||thread.id!==id||!matchingNativeDirectory(cwd,thread.cwd))throw appError('agentTerminalOriginUnavailable')
   const turns:Data[]=[]
   if(thread.historyMode==='legacy'){
     const {thread:full}=await rpc.request('thread/read',{...query,includeTurns:true},8000)
-    if(!isRecord(full)||full.id!==id||!matchingDirectory(cwd,full.cwd)||!Array.isArray(full.turns))throw appError('nativeHistoryUnverified')
+    if(!isRecord(full)||full.id!==id||!matchingNativeDirectory(cwd,full.cwd)||!Array.isArray(full.turns))throw appError('nativeHistoryUnverified')
     turns.push(...full.turns)
   }else{
     const seen=new Set<string>()

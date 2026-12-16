@@ -3,7 +3,7 @@ import { execFile, spawn } from 'node:child_process'
 import { constants } from 'node:fs'
 import { access, readFile, stat } from 'node:fs/promises'
 import { homedir, userInfo } from 'node:os'
-import { basename, delimiter, isAbsolute, join, relative, win32 } from 'node:path'
+import { basename, delimiter, isAbsolute, join, posix, relative, win32 } from 'node:path'
 import { promisify } from 'node:util'
 import type { ProviderId } from './provider'
 
@@ -166,9 +166,17 @@ export async function resolveAgentProgram(id:ProviderId,cwd:string,environment:N
   return {...found,cwd:agentCwd,processCwd:cwd,env}
 }
 
-export async function runAgentProgram(program:AgentProgram,args:string[],env=program.env) {
+export function matchingNativeDirectory(expected:string,actual:unknown) {
+  if(typeof actual!=='string')return false
+  return win32.isAbsolute(expected)&&!expected.startsWith('/')
+    ? win32.isAbsolute(actual)&&win32.normalize(expected).toLowerCase()===win32.normalize(actual).toLowerCase()
+    : actual.startsWith('/')&&posix.normalize(expected)===posix.normalize(actual)
+}
+
+export async function runAgentProgram(program:AgentProgram,args:string[],env=program.env,
+  {timeout=10_000,maxBuffer}:{timeout?:number;maxBuffer?:number}={}) {
   return (await exec(program.command,[...program.prefix,...args],{
-    cwd:program.processCwd,env,encoding:'utf8',timeout:10_000,windowsHide:true,
+    cwd:program.processCwd,env,encoding:'utf8',timeout,...maxBuffer===undefined?{}:{maxBuffer},windowsHide:true,
   })).stdout.trim()
 }
 
