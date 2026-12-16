@@ -78,7 +78,7 @@ test('PACK Claude retoma o ID gravado e conserva anexos, comandos, modelos',asyn
   assert.deepEqual(await app.models(),[{value:'fixture-model',displayName:'Modelo Fixture',description:''}])
   assert.deepEqual(await app.commands(),[{name:'compact',description:'Compactar',argumentHint:''}])
   await app.setModel('second-model')
-  app.setAccess('ask-for-approval',true,'Nova permissão')
+  await app.setAccess('ask-for-approval',true,'Nova permissão')
   const turn=await app.send(thread,{text:'/compact',images:[{mediaType:'image/png',data:'eA=='}]})
   await until(()=>events.some(event=>event.kind==='completed'&&event.turnId===turn))
   assert.equal(events.findLast(e=>e.kind==='item'&&e.item.kind==='text'&&e.item.text==='Resumido')?.threadId,thread)

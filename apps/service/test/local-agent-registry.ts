@@ -183,3 +183,34 @@ test('PACK Copilot preserva o texto e a fila FIFO quando Enviar agora está indi
   const frames=(await readFile(join(root,'protocol.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(line) as Data)
   assert.deepEqual(frames.filter(entry=>entry.kind==='prompt').map(entry=>entry.text),messages)
 })
+
+test('Claude aplica o modo no hook antes de ler, editar, executar, acessar a rede ou chamar MCP',async t=>{
+  const {root,path,target,call,chats,records}=await localFixture(t,'claude')
+  const source=join(root,'externo.txt'), destination=join(path,'autorizado.txt')
+  await writeFile(source,'conteúdo externo')
+  await call('session.setAccessMode',target,{accessMode:'ask-for-approval'})
+  const prompt=(mode:string)=>'MIRAI AUTH '+JSON.stringify({mode,source,destination})
+  await call('chat.send',target,{text:prompt('ask')})
+  const thread=chats.session(target).thread_id
+  const card=()=>records().findLast(e=>e.kind==='chat.request')?.payload
+  for(const tool of ['Write','Bash','WebFetch','mcp__notes__save']){
+    await until(()=>card()?.state==='pending'&&card()?.tool===tool)
+    if(tool==='Write'){
+      await call('session.setAccessMode',target,{accessMode:'full-access'})
+      assert.equal(chats.session(target).accessMode,'ask-for-approval')
+      await assert.rejects(readFile(destination),{code:'ENOENT'})
+    }
+    await call('chat.respond',target,{requestId:card()?.requestId,decision:'deny'})
+  }
+  await until(()=>records().some(e=>e.kind==='turn.completed'))
+  assert.equal(records().findLast(e=>e.kind==='turn.completed')?.payload.status,'completed')
+  assert.equal(records().filter(e=>e.kind==='chat.request'&&e.payload.state==='pending').length,4)
+  await assert.rejects(readFile(destination),{code:'ENOENT'})
+  await call('chat.send',target,{text:prompt('full')})
+  await until(()=>records().filter(e=>e.kind==='turn.completed').length===2)
+  assert.equal(records().findLast(e=>e.kind==='turn.completed')?.payload.status,'completed')
+  assert.equal(chats.session(target).thread_id,thread)
+  assert.equal(chats.session(target).accessMode,'full-access')
+  assert.equal(await readFile(destination,'utf8'),'full')
+  assert.equal(records().filter(e=>e.kind==='chat.request'&&e.payload.state==='pending').length,4)
+})

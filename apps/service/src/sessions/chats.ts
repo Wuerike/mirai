@@ -863,7 +863,8 @@ export class Chats {
     const app=await this.connections.get(session.id)?.catch(()=>undefined)
     if(!app)return
     const {mode,mediated}=this.liveAccess(this.target(session))
-    app.setAccess(mode, mediated, `Mirai: modo de acesso agora é ${modeLabels[mode]}`)
+    try { await app.setAccess(mode, mediated, `Mirai: modo de acesso agora é ${modeLabels[mode]}`) }
+    catch(error) { await this.disconnectSession(session.id); throw error }
   }
 
 

@@ -1,4 +1,4 @@
-import { appError, isRecord, type Data } from '@mirai/contracts'
+import { appError, isRecord, type AccessMode, type Data } from '@mirai/contracts'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { createInterface } from 'node:readline'
@@ -13,6 +13,7 @@ interface StartOptions {
   instructions?:string
   tools?:Data[]
   summary?:boolean
+  accessMode?:AccessMode
 }
 
 type ToolReply={text:string;success:boolean}
@@ -92,6 +93,13 @@ class ClaudeStream {
     })
   }
 
+  async setAccessMode(accessMode: AccessMode) {
+    const mode = accessMode === 'full-access' ? 'bypassPermissions' : 'default'
+    const effective = await this.request('set_permission_mode',{mode})
+    if (effective.mode !== mode && !(mode==='default' && effective.mode==='manual'))
+      throw appError('claudeDidNotConfirmTheRequestedAccessMode')
+  }
+
   private disconnect(error:Error) {
     if(this.closed)return
     this.close(error)
@@ -112,10 +120,11 @@ class ClaudeStream {
 
 export async function openClaudeTransport(cwd:string,options:StartOptions,handlers:Handler,resolveProgram=installed) {
   const program=await resolveProgram(cwd)
-  const {summary,tools=[],sessionId,resume,model,instructions}=options
+  const {summary,tools=[],sessionId,resume,model,instructions,accessMode='ask-for-approval'}=options
   const mcp=summary||!tools.length?undefined:await sessionMcp(tools,handlers.tool,program.fromWindows)
   const args=['--print','--verbose','--input-format','stream-json','--output-format','stream-json',
-    '--await-initialize','--permission-mode','default','--include-partial-messages','--replay-user-messages',
+    '--await-initialize','--permission-mode',!summary && accessMode==='full-access' ? 'bypassPermissions' : 'default',
+    '--include-partial-messages','--replay-user-messages',
     '--disallowedTools',globalSessionTools.join(','),
     ...sessionId?['--session-id',sessionId]:[],...resume?['--resume',resume]:[],
     ...model?['--model',model]:[]]
@@ -123,7 +132,7 @@ export async function openClaudeTransport(cwd:string,options:StartOptions,handle
     args.push('--tools','','--strict-mcp-config','--setting-sources','','--settings','{"disableAllHooks":true}',
       '--disable-slash-commands','--no-session-persistence','--permission-prompts','none')
   }else{
-    args.push('--setting-sources','user,project,local','--permission-prompt-tool','stdio','--forward-subagent-text')
+    args.push('--setting-sources','user,project,local','--permission-prompt-tool','stdio','--forward-subagent-text','--allow-dangerously-skip-permissions')
     if(mcp){
       const {command,args:relayArgs}=mcp.definition
       args.push('--mcp-config',JSON.stringify({mcpServers:{mirai:{command,args:relayArgs}}}))
@@ -135,12 +144,11 @@ export async function openClaudeTransport(cwd:string,options:StartOptions,handle
     stream.initialization=await stream.request('initialize',summary
       ? {systemPrompt:instructions===undefined?undefined:[instructions]}
       : {appendSystemPrompt:instructions,systemPromptSnapshot:false,forwardSubagentText:true,
-        hooks:{PreToolUse:[{hookCallbackIds:[preToolHook],timeout:30,onFailure:'block'}]}})
+        hooks:{PreToolUse:[{hookCallbackIds:[preToolHook],timeout:600,onFailure:'block'}]}})
     if(!summary){
       if(stream.initialization.hooks_applied!==true||stream.initialization.hook_on_failure_supported!==true)
         throw appError('claudeDidNotConfirmTheRequestedAccessMode')
-      const effective=await stream.request('set_permission_mode',{mode:'default'})
-      if(effective.mode!=='default'&&effective.mode!=='manual')throw appError('claudeDidNotConfirmTheRequestedAccessMode')
+      await stream.setAccessMode(accessMode)
     }
     return stream
   }catch(error){

@@ -50,21 +50,16 @@ export class Claude implements ChatProvider {
     this.translator=createTranslator(cwd)
   }
 
-  private decision(tool: string) {
-    if (!this.permissions || isGlobalSessionTool(tool)) return 'deny'
-    if (this.own.has(tool) || ['Read', 'Glob', 'Grep', 'ToolSearch'].includes(tool)) return 'allow'
-    return 'ask'
-  }
-
   private async card(tool:string,input:Record<string,unknown>,{signal,agentID}:{signal:AbortSignal;agentID?:string}):Promise<Data> {
     if (isGlobalSessionTool(tool)) return { behavior: 'deny', message: appError('sessionCommunicationActivityOnly').message }
-    if(this.decision(tool)==='allow') return {behavior:'allow',updatedInput:input}
     if(!this.permissions) return {behavior:'deny',message:'Esta sessão não usa ferramentas.'}
+    if(this.own.has(tool)||tool==='ToolSearch') return {behavior:'allow',updatedInput:input}
     const question=tool==='AskUserQuestion'
+    const kind=tool==='Bash' ? 'terminal' : ['Read','Glob','Grep'].includes(tool) ? 'read' : undefined
     const access=currentAccess(this.permissions)
     // A subagent's card (agentID = its task id) waits for that subagent, also after the turn that launched it ended.
     const answer=await this.permissions.ask(this.active?.id,{kind:question ? 'question' : 'approval',tool,input,signal,...(agentID ? {agentId:agentID} : {}),
-      ...(question ? {questions:questionsOf(input)} : { ...(tool === 'Bash' && { access: 'terminal' as const }),
+      ...(question ? {questions:questionsOf(input)} : { ...(kind && { access: kind }),
         ...(tool === 'ExitPlanMode' && { grantable: false }) })})
     if(answer.decision==='answer') return {behavior:'allow',updatedInput:{...input,answers:answer.answers}}
     if (!question && !accessUnchanged(access,currentAccess(this.permissions)))
@@ -87,6 +82,7 @@ export class Claude implements ChatProvider {
     this.own=new Set(definitions.map(def=>`mcp__mirai__${String(def.name)}`))
     this.process=await openClaudeTransport(this.cwd,{
       ...history?{resume:this.thread}:{sessionId:this.thread},model,instructions,summary:toolFree,tools:definitions,
+      accessMode:this.permissions && currentAccess(this.permissions).mode,
     },{
       event:frame=>this.receive(frame as unknown as ClaudeFrame),
       control:(request,signal)=>this.control(request,signal),
@@ -109,9 +105,14 @@ export class Claude implements ChatProvider {
     const input=isRecord(request.input)?request.input:{}
     if(request.subtype!=='hook_callback'||input.hook_event_name!=='PreToolUse'||typeof input.tool_name!=='string')
       throw appError('claudeControlOperationFailed')
-    const tool=input.tool_name,decision=this.decision(tool)
-    return {hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:decision,...decision==='deny'?
-      {permissionDecisionReason:isGlobalSessionTool(tool)?appError('sessionCommunicationActivityOnly').message:'Esta sessão não usa ferramentas.'}:{}}}
+    const tool=input.tool_name
+    // Claude sends the structured question through can_use_tool.
+    if (tool==='AskUserQuestion') return {hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'ask'}}
+    const decision=await this.card(tool,isRecord(input.tool_input)?input.tool_input:{},{
+      signal,agentID:typeof input.agent_id==='string'?input.agent_id:undefined,
+    })
+    return {hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:decision.behavior,
+      ...((typeof decision.message==="string") && {permissionDecisionReason:decision.message})}}
   }
 
   /** A subagent's items and tasks go without a turn: they belong to the turn of the call that launched it, which may have ended. */
@@ -217,9 +218,10 @@ export class Claude implements ChatProvider {
     })
   }
   get running() { return !!(this.active || this.waiting) }
-  /** The next tool call, also inside the running turn, follows the new mode; Claude reads `note` with the next message. */
-  setAccess(mode:AccessMode,mediated:boolean,note:string) {
+  /** Configure the existing conversation before the next turn. */
+  async setAccess(mode:AccessMode,mediated:boolean,note:string) {
     if(!this.permissions) return
+    await this.process?.setAccessMode(mode)
     this.permissions.mode=mode
     this.permissions.mediated=mediated
     this.note=note

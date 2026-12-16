@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
-import {appendFileSync,existsSync,mkdirSync} from 'node:fs'
+import {appendFileSync,existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {createInterface} from 'node:readline'
 import {answer,communication,draftsContext} from './agent-script.mjs'
@@ -11,7 +11,7 @@ const value=flag=>args.includes(flag)?args[args.indexOf(flag)+1]:undefined
 for(const flag of ['--print','--verbose','--await-initialize','--replay-user-messages'])assert.ok(args.includes(flag),flag)
 assert.equal(value('--input-format'),'stream-json')
 assert.equal(value('--output-format'),'stream-json')
-assert.equal(value('--permission-mode'),'default')
+assert.ok(['default','bypassPermissions'].includes(value('--permission-mode')))
 const sessionId=value('--resume')??value('--session-id')
 const installed=behavior==='installed'
 const cwd=process.cwd()
@@ -23,7 +23,7 @@ function remember(row){
 }
 const pending=new Map()
 let sequence=0
-let interrupted=false, instructions
+let interrupted=false, instructions, effectiveMode=value('--permission-mode')
 const send=frame=>process.stdout.write(JSON.stringify(frame)+'\n')
 const event=frame=>send({session_id:sessionId,uuid:randomUUID(),...frame})
 const reply=(id,data)=>send({type:'control_response',response:{subtype:'success',request_id:id,response:data}})
@@ -64,6 +64,27 @@ async function agent(frame){
   send({...frame,isReplay:true})
   remember(frame)
   const prompt=Array.isArray(frame.message.content)?frame.message.content.at(-1).text:frame.message.content
+  if(prompt.startsWith('MIRAI AUTH ')){
+    const {mode,source,destination}=JSON.parse(prompt.slice('MIRAI AUTH '.length))
+    assert.equal(effectiveMode,mode==='full'?'bypassPermissions':'default')
+    const hook=async (tool,input,expected)=>{
+      const response=await decide(tool,input)
+      assert.equal(response.response.hookSpecificOutput.permissionDecision,expected,tool)
+    }
+    await hook('Read',{file_path:source},'allow')
+    assert.equal(readFileSync(source,'utf8'),'conteúdo externo')
+    await hook('Grep',{path:source,pattern:'externo'},'allow')
+    await hook('Write',{file_path:destination,content:mode},mode==='full'?'allow':'deny')
+    if(mode==='full')writeFileSync(destination,mode)
+    else{
+      await hook('Bash',{command:'printf teste'},'deny')
+      await hook('WebFetch',{url:'https://example.test/'},'deny')
+      await hook('mcp__notes__save',{title:'Teste'},'deny')
+    }
+    assistant([{type:'text',text:'Permissões conferidas'}])
+    complete()
+    return
+  }
   const scoped=async(tool,args)=>mcp(async call=>{
     const id=randomUUID(),mcpName='mcp__mirai__'+tool
     const response=await call('tools/call',{name:tool,arguments:args,_meta:{'claudecode/toolUseId':id}})
@@ -127,7 +148,10 @@ async function handle(frame){
       }
       reply(frame.request_id,{hooks_applied:behavior!=='no-hook',hook_on_failure_supported:true,
         models:[{value:'fixture-model',displayName:'Modelo Fixture',description:''}],commands:[{name:'compact',description:'Compactar',argumentHint:''}]})
-    }else if(subtype==='set_permission_mode')reply(frame.request_id,{mode})
+    }else if(subtype==='set_permission_mode'){
+      effectiveMode=mode
+      reply(frame.request_id,{mode})
+    }
     else if(subtype==='set_model'){
       assert.equal(frame.request.model,'second-model')
       reply(frame.request_id,{})
