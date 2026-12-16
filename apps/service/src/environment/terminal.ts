@@ -21,9 +21,9 @@ interface Session {
 }
 const sessions = new WeakMap<Store,Map<string,Session>>()
 const maxHistory = 512 * 1024
-// DA, DSR, keyboard and window reports, DEC mode reports, and OSC color replies.
+// Device, keyboard, window, focus, DEC mode, and OSC color reports.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: these are terminal device replies.
-const startupReplies=/^(?:\x1b\[[?=>\d;:]*[Rcntu]|\x1b\[[?\d;]*\$y|\x1b\](?:4;\d+|1[012]);rgb:[0-9a-f/]+(?:\x07|\x1b\\))+(?![\s\S])/i
+const startupReplies=/^(?:\x1b\[[?=>\d;:]*[Rcntu]|\x1b\[[IO]|\x1b\[[?\d;]*\$y|\x1b\](?:4;\d+|1[012]);rgb:[0-9a-fA-F/]+(?:\x07|\x1b\\))+(?![\s\S])/
 
 function dimension(value:unknown) {
   if (typeof value !== 'number' || !Number.isInteger(value) || value<1 || value>4096) throw appError('invalidDimension')
