@@ -16,7 +16,7 @@ import { readSessionView, recordSessionTerminalExit, reserveSessionViewTerminal 
 export interface TerminalClaude { pid:number; startedAt:number; endedAt?:number; sessionId?:string; cwd?:string }
 interface Session {
   id:string; pty:IPty; target:Target; path:string; name:string
-  readers: Map<string, { owner: object; wake: () => void }>; end:number; history:string; exitCode?:number; closing?:boolean; review?:string; claude?:TerminalClaude; managed?:true; generation?:string
+  readers: Map<string, { owner: object; wake: () => void }>; end:number; history:string; exitCode?:number; closing?:boolean; inputClosed?:true; review?:string; claude?:TerminalClaude; managed?:true; generation?:string
 }
 const sessions = new WeakMap<Store,Map<string,Session>>()
 const maxHistory = 512 * 1024
@@ -31,15 +31,17 @@ function info(session:Session) {
     ...(session.managed && {managed:session.managed}),...session.claude ? {claude:session.claude} : {}}
 }
 
-function releaseManagedConpty(pty: IPty) {
+type WindowsConpty = IPty & {_agent?:{
+  exitCode?:number
+  inSocket?:{destroy(): unknown;once(event:'error',listener:()=>void): unknown}
+  _conoutSocketWorker?:{dispose(): void}
+}}
+
+function releaseManagedConpty(pty: WindowsConpty) {
   // The pinned Windows adapter only disposes its output worker from the kill path
   // after subsequent output. A natural exit leaves that worker listening.
-  const { _agent }=pty as IPty & {_agent?:{
-    inSocket?:{destroy(): unknown}
-    _conoutSocketWorker?:{dispose(): void}
-  }}
-  _agent?.inSocket?.destroy()
-  _agent?._conoutSocketWorker?.dispose()
+  pty._agent?.inSocket?.destroy()
+  pty._agent?._conoutSocketWorker?.dispose()
 }
 
 function startTerminal(registry: Map<string,Session>, target: Target, path: string, name: string, id: string,
@@ -57,15 +59,36 @@ function startTerminal(registry: Map<string,Session>, target: Target, path: stri
   // Only ordinary shell terminals need process-tree discovery.
   const watch=managed ? undefined : setInterval(()=>watchClaude(created),1000)
   watch?.unref()
-  pty.onExit(({exitCode})=>{
+  const conpty=managed&&process.platform==='win32'?pty as WindowsConpty:undefined
+  // A write already queued when the CLI exits may fail on the ConPTY input socket.
+  conpty?._agent?.inSocket?.once('error',()=>{created.inputClosed=true})
+  let confirmExit:NodeJS.Timeout|undefined
+  function exited(exitCode:number) {
     if (created.exitCode!==undefined) return
     clearInterval(watch)
+    clearInterval(confirmExit)
     created.exitCode=exitCode
-    if (managed && process.platform==='win32') releaseManagedConpty(pty)
+    if (conpty) releaseManagedConpty(conpty)
     onExit?.(exitCode)
     for (const reader of created.readers.values()) reader.wake()
     if (!managed) watchClaude(created)
     if (created.closing) registry.delete(id)
+  }
+  pty.onExit(({exitCode})=>{
+    if (Number.isInteger(exitCode)) {
+      exited(exitCode)
+      return
+    }
+    if (!conpty?._agent || confirmExit || created.exitCode!==undefined) return
+    created.inputClosed=true
+    // The output pipe can close before ConPTY receives the native process exit.
+    // Keep ownership with the terminal until the native status is available.
+    const deadline=Date.now()+5000
+    confirmExit=setInterval(()=>{
+      const code=conpty._agent?.exitCode
+      if (code!==undefined && Number.isInteger(code)) exited(code)
+      else if (Date.now()>=deadline) clearInterval(confirmExit)
+    },25).unref()
   })
   return created
 }
@@ -153,7 +176,7 @@ export function spawnSessionTerminal(store: Store, target: Target, name: string,
   if (target.workspaceId && archived(store,target.workspaceId)) throw appError('activityArchived')
   const id=randomUUID()
   const generation=link?.generation
-  if (generation) reserveSessionViewTerminal(store,target.sessionId!,generation,id,!program.fromWindows)
+  if (generation) reserveSessionViewTerminal(store,target.sessionId!,generation,id,!program.fromWindows&&!program.distribution)
   const session=startTerminal(registryFor(store),target,String(row.cwd),name,id,program,[...program.prefix,...args],true,(exitCode)=>{
     if (link && store.sql.isOpen) {
       recordSessionTerminalExit(store,target.sessionId!,link.generation,id,exitCode)
@@ -277,7 +300,7 @@ export function terminal(store:Store, req:Command, owner:object = store) {
     if(!session.closing && session.exitCode===undefined){session.pty.kill();session.closing=true}
     else if(session.exitCode!==undefined)pool.delete(session.id)
   }else{
-    if(session.closing || session.exitCode!==undefined)throw appError('terminalClosed')
+    if(session.closing || session.inputClosed || session.exitCode!==undefined)throw appError('terminalClosed')
     if (session.generation && ['terminal.write','terminal.submitReview'].includes(action)) {
       const view=readSessionView(store,target.sessionId!)
       if (view?.phase!=='terminal' || view.terminalId!==session.id || view.generation!==session.generation)

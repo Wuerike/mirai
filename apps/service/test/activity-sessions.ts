@@ -20,7 +20,7 @@ import { execFileSync,spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import fs from 'node:fs'
-import { syncBuiltinESMExports } from 'node:module'
+import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -500,6 +500,36 @@ async function sessionViewFixture(t:TestContext,agent:'claude'|'copilot'='claude
   }
   return {...f,enter,finish,req,trace,control,providers,openings,prepared:()=>prepared}
 }
+
+test('MIRAI-SESSION-VIEW T3 aguarda a confirmação do ConPTY depois de o pipe fechar',
+  {skip:process.platform!=='win32',timeout:30000},async t=>{
+    type WindowsTerminalFixture={_agent:object;emit:(event:string,...args:unknown[])=>boolean}
+    const require=createRequire(import.meta.url)
+    const implementation=dirname(require.resolve(`@lydell/node-pty-win32-${process.arch}`))
+    const {WindowsTerminal}=require(join(implementation,'windowsTerminal.js')) as
+      {WindowsTerminal:{prototype:WindowsTerminalFixture}}
+    const emit=WindowsTerminal.prototype.emit
+    let pipeClosed=false,nativeExit=false
+    t.mock.method(WindowsTerminal.prototype,'emit',function(this:WindowsTerminalFixture,event:string,...args:unknown[]){
+      if(event!=='exit')return emit.call(this,event,...args)
+      Object.defineProperty(this._agent,'exitCode',{configurable:true,get:()=>nativeExit?0:undefined})
+      pipeClosed=true
+      return emit.call(this,event,undefined)
+    })
+    const {store,first,call,enter}=await sessionViewFixture(t)
+    const id=(await enter()).terminalId!
+    try {
+      await call('terminal.write',first,{id,input:'exit\r'})
+      await t.waitFor(()=>assert.equal(pipeClosed,true))
+      assert.equal(readSessionView(store,first.sessionId!)?.exitCode,null)
+      await assert.rejects(call('terminal.write',first,{id,input:'artefato tardio'}),{issue:{code:'terminalClosed',args:[]}})
+      await assert.rejects(call('session.viewChat',first),{issue:{code:'agentTerminalHasControl',args:[]}})
+    } finally {
+      nativeExit=true
+    }
+    await t.waitFor(()=>assert.equal(readSessionView(store,first.sessionId!)?.exitCode,0))
+    assert.equal((await call('session.viewChat',first)).view,'chat')
+  })
 
 test('MIRAI-SESSION-VIEW T13 Copilot retorna à mesma sessão vazia após saída sem transcript',{timeout:30000},async t=>{
   const {store,chats,first,enter,finish,control,openings,sent}=await sessionViewFixture(t,'copilot')
