@@ -130,6 +130,7 @@ async function handle(frame){
         assert.equal(hooks,undefined)
       }else{
         assert.equal(hooks.PreToolUse[0].onFailure,'block')
+        assert.equal(hooks.PreSkillShellCommand[0].onFailure,'block')
         if(behavior==='resume'){
           assert.equal(frame.request.appendSystemPrompt,'Instruções do Mirai')
           assert.equal(value('--resume'),sessionId)
@@ -153,6 +154,12 @@ async function handle(frame){
     }else if(subtype==='set_model'){
       assert.equal(frame.request.model,'second-model')
       reply(frame.request_id,{})
+    }else if(subtype==='reload_skills'&&behavior==='commands'){
+      reply(frame.request_id,{skills:['review']})
+      event({type:'system',subtype:'commands_changed',session_id:'another-session',commands:[{name:'foreign'}]})
+      event({type:'system',subtype:'commands_changed',commands:[
+        {name:'review',description:'Revisão nativa',argumentHint:'arquivo'},{name:'clear',description:'Limpar contexto'},
+      ]})
     }else if(subtype==='apply_flag_settings'&&behavior==='effort'){
       assert.deepEqual(frame.request.settings,{effortLevel:'low'})
       reply(frame.request_id,{})
@@ -185,6 +192,23 @@ async function handle(frame){
     send({...frame,isReplay:true})
     assistant([{type:'text',text:'Resumido'}])
     complete()
+    return
+  }
+  if(behavior==='commands'){
+    event({type:'system',subtype:'init',user_message_uuids:[frame.uuid]})
+    if(frame.message.content==='/review   "arquivo de teste.md"'){
+      const decision=await request({subtype:'hook_callback',callback_id:'mirai-skill-shell',
+        input:{hook_event_name:'PreSkillShellCommand',session_id:sessionId,tool_name:'Bash',tool_input:{command:'echo fixture'}}})
+      assert.equal(decision.response.hookSpecificOutput.permissionDecision,'deny')
+      event({type:'user',isReplay:true,message:{content:'<local-command-stdout>Validação nativa</local-command-stdout>'}})
+      send({...frame,isReplay:true})
+      event({type:'result',subtype:'success',is_error:false,result:'',num_turns:0,duration_ms:5,usage:{input_tokens:0,output_tokens:0}})
+    }else{
+      assert.equal(frame.message.content,'/review/arquivo comum')
+      send({...frame,isReplay:true})
+      assistant([{type:'text',text:'Resposta de texto comum'}])
+      complete()
+    }
     return
   }
   assert.equal(frame.message.content,'TRANSPORT')

@@ -232,6 +232,42 @@ test('PACK Claude retoma o ID gravado e conserva anexos, comandos, modelos',asyn
   assert.equal(events.findLast(e=>e.kind==='item'&&e.item.kind==='text'&&e.item.text==='Resumido')?.threadId,thread)
 })
 
+async function claudeCommands(t:import('node:test').TestContext){
+  const cwd=await mkdtemp(join(tmpdir(),'mirai-claude-commands-'))
+  const events:ProviderEvent[]=[]
+  const approvals:{turn?:string;tool:string}[]=[]
+  const app=new Claude(cwd,event=>events.push(event),{...permissions,ask:async(turn,ask)=>{
+    approvals.push({turn,tool:ask.tool})
+    return {decision:'deny'}
+  }},claudeProgram('commands'))
+  t.after(async()=>{await app.close();await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})})
+  const id=await app.open()
+  return {app,id,events,approvals}
+}
+
+test('MIRAI-SESSION-VIEW T15 Claude acompanha o catálogo da sessão sem iniciar turno',async t=>{
+  const {app,id,events}=await claudeCommands(t)
+  assert.deepEqual(await app.commands(),[{name:'compact',description:'Compactar',argumentHint:''}])
+  await app.refreshCommands()
+  await until(()=>events.some(e=>e.kind==='commandsChanged'))
+  assert.deepEqual(await app.commands(),[{name:'review',description:'Revisão nativa',argumentHint:'arquivo'}])
+  assert.deepEqual(app.terminalCommands().map(c=>c.name),['clear'])
+  assert.deepEqual(events.map(e=>[e.kind,e.threadId]),[['commandsChanged',id]])
+})
+
+test('MIRAI-SESSION-VIEW T15 Claude exibe a saída do comando nativo e o texto comum',async t=>{
+  const {app,id,events,approvals}=await claudeCommands(t)
+  await app.refreshCommands()
+  await until(()=>events.some(e=>e.kind==='commandsChanged'))
+  const native=await app.runCommand(id,{text:'/review   "arquivo de teste.md"'})
+  await until(()=>events.some(e=>e.kind==='completed'&&e.turnId===native&&e.status==='completed'))
+  const ordinary=await app.send(id,{text:'/review/arquivo comum'})
+  await until(()=>events.some(e=>e.kind==='completed'&&e.turnId===ordinary&&e.status==='completed'))
+  assert.deepEqual(events.flatMap(e=>e.kind==='item'&&e.item.kind==='text'?[[e.turnId,e.item.text]]:[]),
+    [[native,'Validação nativa'],[ordinary,'Resposta de texto comum']])
+  assert.deepEqual(approvals,[{turn:native,tool:'Bash'}])
+})
+
 test('PACK Claude não abre substituta e isola resumo sem ferramentas',async t=>{
   const cwd=await mkdtemp(join(tmpdir(),'mirai-claude-summary-'))
   const missing=new Claude(cwd,()=>{},permissions,async()=>assert.fail('Retomada inválida não inicia processo'))

@@ -31,6 +31,7 @@ export interface ClaudeResult extends SessionFrame {
   terminal_reason?:string
   is_error:boolean
   result?:string
+  num_turns?:number
   errors?:string[]
   duration_ms:number
   usage:TokenUsage
@@ -43,7 +44,7 @@ export type ClaudeFrame =
   | SessionFrame & {type:'assistant';parent_tool_use_id?:string|null;error?:string;message:{id:string;content:ClaudeBlock[]}}
   | SessionFrame & {type:'user';isReplay?:boolean;parent_tool_use_id?:string|null;tool_use_result?:unknown;message:{content:string|ClaudeBlock[]}}
   | SessionFrame & {type:'rate_limit_event';rate_limit_info:{status:string;resetsAt?:number}}
-  | SessionFrame & {type:'system';subtype:string;task_id?:string;tool_use_id?:string;description?:string;subagent_type?:string;
+  | SessionFrame & {type:'system';subtype:string;commands?:unknown;task_id?:string;tool_use_id?:string;description?:string;subagent_type?:string;
       ambient?:boolean;skip_transcript?:boolean;task_type?:string;is_backgrounded?:boolean;
       patch?:{status?:string;description?:string;end_time?:number;is_backgrounded?:boolean};
       status?:'completed'|'failed'|'stopped';summary?:string}

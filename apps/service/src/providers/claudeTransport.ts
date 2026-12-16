@@ -29,6 +29,7 @@ interface Handler {
 export type ClaudeProgramSource=(cwd:string)=>Promise<AgentProgram>
 const installed:ClaudeProgramSource=cwd=>resolveAgentProgram('claude',cwd)
 const preToolHook='mirai-pre-tool'
+const skillShellHook='mirai-skill-shell'
 
 /** Claude Code print mode's stream-json control channel also carries its turn events. */
 class ClaudeStream {
@@ -74,7 +75,8 @@ class ClaudeStream {
     const controller=new AbortController()
     this.decisions.set(id,controller)
     try{
-      if(request.subtype!=='can_use_tool'&&(request.subtype!=='hook_callback'||request.callback_id!==preToolHook))
+      if(request.subtype!=='can_use_tool'&&(request.subtype!=='hook_callback'||
+        (request.callback_id!==preToolHook&&request.callback_id!==skillShellHook)))
         throw appError('claudeControlOperationFailed')
       const response=await this.handlers.control(request,controller.signal)
       if(!controller.signal.aborted&&!this.closed)this.send({type:'control_response',response:{request_id:id,subtype:'success',response}})
@@ -163,7 +165,8 @@ export async function openClaudeTransport(cwd:string,options:StartOptions,handle
     stream.initialization=await stream.request('initialize',summary
       ? {systemPrompt:instructions===undefined?undefined:[instructions]}
       : {appendSystemPrompt:instructions,systemPromptSnapshot:false,forwardSubagentText:true,
-        hooks:{PreToolUse:[{hookCallbackIds:[preToolHook],timeout:600,onFailure:'block'}]}})
+        hooks:{PreToolUse:[{hookCallbackIds:[preToolHook],timeout:600,onFailure:'block'}],
+          PreSkillShellCommand:[{hookCallbackIds:[skillShellHook],timeout:600,onFailure:'block'}]}})
     if(!summary){
       if(stream.initialization.hooks_applied!==true||stream.initialization.hook_on_failure_supported!==true)
         throw appError('claudeDidNotConfirmTheRequestedAccessMode')

@@ -1,5 +1,6 @@
 import { appError, eventErrorFields } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import type { ClaudeFrame } from './claudeProtocol'
 import { isEffortLevel, isRecord, type AccessMode, type ChatModel, type Data, type EffortLevel } from '@mirai/contracts'
 import { getClaudeSession, claudeHandoffReceipt, claudeSessionId, claudeProfile, claudeTerminalMessages } from './claudeHistory'
@@ -10,7 +11,8 @@ import { createTranslator, type TimelineEvent } from './translate'
 import { isGlobalSessionTool } from '../sessions/permissions'
 import type { Question } from '../sessions/requests'
 
-import { accessUnchanged, currentAccess, providerMessageText, ProviderRejected, type ChatProvider, type Content, type OpenOptions, type Permissions, type ProviderEvent, type ProviderRejection } from './provider'
+import { accessUnchanged, currentAccess, isNativeCommandName, providerCommandName, providerMessageText, ProviderRejected,
+  type ChatProvider, type Content, type NativeCommand, type OpenOptions, type Permissions, type ProviderEvent, type ProviderRejection } from './provider'
 
 function questionsOf(input: Record<string, unknown>): Question[] {
   return (Array.isArray(input.questions) ? input.questions.filter(isRecord) : []).map(q => ({ question: String(q.question ?? ''),
@@ -21,7 +23,15 @@ function questionsOf(input: Record<string, unknown>): Question[] {
 
 const taskEvents=new Set(['task_started','task_progress','task_updated','task_notification'])
 
-interface Turn {id:string; at:number; ids:Set<string>; steers:Set<string>; agent?:boolean; rejection?:ProviderRejection; accepted:()=>void; reject:(err:Error)=>void}
+interface Turn {
+  id:string; at:number; ids:Set<string>; steers:Set<string>; agent?:boolean; rejection?:ProviderRejection
+  accepted:()=>void; reject:(err:Error)=>void; command?:true; hasText?:boolean
+}
+function commandList(value:unknown):NativeCommand[] {
+  return Array.isArray(value)?value.filter(isRecord).flatMap(c=>isNativeCommandName(c.name)?
+    [{name:c.name,description:typeof c.description==='string'?c.description:'',
+      argumentHint:typeof c.argumentHint==='string'?c.argumentHint:''}]:[]):[]
+}
 /**
  * Whether a frame answers one of the turn's messages: its replayed echo, or a frame Claude Code stamps with the messages it consumed
  * (CLI 2.1.345: `system/init` first, also before a local command's output, which comes ahead of the echo).
@@ -46,6 +56,7 @@ export class Claude implements ChatProvider {
   private translator:ReturnType<typeof createTranslator>
   private ticker?: NodeJS.Timeout
   private callbacks=new Map<string,(response:{text:string;success:boolean})=>void>()
+  private advertisedCommands?:NativeCommand[]
   /** Sent with the next message, in a text block before it: the instructions fixed at open no longer tell the current access mode. */
   private note?:string
   /** Full names of the tools this process registered on Mirai's MCP server. */
@@ -59,10 +70,10 @@ export class Claude implements ChatProvider {
     if(!this.permissions) return {behavior:'deny',message:'Esta sessão não usa ferramentas.'}
     if(this.own.has(tool)||tool==='ToolSearch') return {behavior:'allow',updatedInput:input}
     const question=tool==='AskUserQuestion'
-    const kind=tool==='Bash' ? 'terminal' : ['Read','Glob','Grep'].includes(tool) ? 'read' : undefined
+    const kind=tool==='Bash'||tool==='PowerShell' ? 'terminal' : ['Read','Glob','Grep'].includes(tool) ? 'read' : undefined
     const access=currentAccess(this.permissions)
     // A subagent's card (agentID = its task id) waits for that subagent, also after the turn that launched it ended.
-    const answer=await this.permissions.ask(this.active?.id,{kind:question ? 'question' : 'approval',tool,input,signal,...(agentID ? {agentId:agentID} : {}),
+    const answer=await this.permissions.ask(this.active?.id??this.waiting?.id,{kind:question ? 'question' : 'approval',tool,input,signal,...(agentID ? {agentId:agentID} : {}),
       ...(question ? {questions:questionsOf(input)} : { ...(kind && { access: kind }),
         ...(tool === 'ExitPlanMode' && { grantable: false }) })})
     if(answer.decision==='answer') return {behavior:'allow',updatedInput:{...input,answers:answer.answers}}
@@ -101,6 +112,7 @@ export class Claude implements ChatProvider {
       disconnected:error=>this.disconnected(error),
     },async()=>program)
     if(this.closed){this.process.close();throw appError('claudeConnectionClosed')}
+    this.advertisedCommands??=commandList(this.process.initialization.commands)
     return this.thread
   }
 
@@ -133,6 +145,13 @@ export class Claude implements ChatProvider {
         agentID:typeof request.agent_id==='string'?request.agent_id:undefined})
     }
     const input=isRecord(request.input)?request.input:{}
+    if(request.subtype==='hook_callback'&&input.hook_event_name==='PreSkillShellCommand'){
+      if(input.session_id!==this.thread||(input.tool_name!=='Bash'&&input.tool_name!=='PowerShell')||
+        !isRecord(input.tool_input)||typeof input.tool_input.command!=='string')throw appError('claudeControlOperationFailed')
+      const decision=await this.card(input.tool_name,input.tool_input,{signal})
+      return {hookSpecificOutput:{hookEventName:'PreSkillShellCommand',permissionDecision:decision.behavior,
+        ...(typeof decision.message==='string'&&{permissionDecisionReason:decision.message})}}
+    }
     if(request.subtype!=='hook_callback'||input.hook_event_name!=='PreToolUse'||typeof input.tool_name!=='string')
       throw appError('claudeControlOperationFailed')
     const tool=input.tool_name
@@ -191,6 +210,14 @@ export class Claude implements ChatProvider {
       if(event.type==='system'&&event.subtype==='init')this.disconnected(appError('invalidClaudeConversation'))
       return
     }
+    if(event.type==='system'&&event.subtype==='commands_changed'&&Array.isArray(event.commands)){
+      const commands=commandList(event.commands)
+      if(!isDeepStrictEqual(this.advertisedCommands,commands)){
+        this.advertisedCommands=commands
+        this.emit({kind:'commandsChanged',threadId:this.thread})
+      }
+      return
+    }
     if(event.type==='system' && event.subtype==='compact_boundary') this.emit({kind:'compacted',threadId:this.thread})
     // Subagents (a background one also after its turn ended) are kept apart from the turn's own flow.
     if(('parent_tool_use_id' in event && event.parent_tool_use_id) || (event.type==='system' && taskEvents.has(event.subtype))) {
@@ -208,21 +235,46 @@ export class Claude implements ChatProvider {
     if(event.type==='user' && event.uuid) turn.steers.delete(event.uuid)
     // A steer Claude Code has not taken yet aborts this run and starts another one for it: the turn goes on.
     if(event.type==='result' && turn.steers.size) return
+    if(turn.command&&event.type==='user'&&event.isReplay&&typeof event.message.content==='string'){
+      const output=/^<local-command-(stdout|stderr)>([\s\S]*?)<\/local-command-\1>$/.exec(event.message.content)
+      if(output?.[2].trim()){
+        this.commandOutput(turn,output[2].trim(),event.uuid)
+        return
+      }
+    }
     const events=this.translator.message(event)
+    if(turn.command&&events.some(e=>e.kind==='item'&&e.item.kind==='text'))turn.hasText=true
     if(event.type==='result') {
       this.active=undefined
       clearInterval(this.ticker)
       if(event.is_error) turn.reject(new ProviderRejected(event.result??appError('claudeTurnFailed',event.subtype).message,turn.rejection??'other'))
-      else turn.accepted()
+      else {
+        if(turn.command&&!turn.hasText&&event.num_turns===0&&event.result?.trim())this.commandOutput(turn,event.result,event.uuid)
+        turn.accepted()
+      }
     }
     this.forward(events,turn.id,event.type==='result'&&event.is_error?turn.rejection??'other':undefined)
   }
 
+  private commandOutput(turn:Turn,text:string,uuid=turn.id){
+    turn.hasText=true
+    this.forward([{kind:'item',item:{kind:'text',itemId:'claude-command:'+uuid,text,at:Date.now(),streaming:false}}],turn.id)
+  }
+
   /** Starts a turn, or with priority 'now' joins the running one. Refuses while another turn runs: the caller decides when to send. */
-  async send(thread:string,prompt:Content,{priority,composed}:{priority?:'now';composed?:boolean}={}):Promise<string> {
+  send(thread:string,prompt:Content,options?:{priority?:'now';composed?:boolean}){
+    return this.sendTurn(thread,prompt,options)
+  }
+  async runCommand(thread:string,prompt:Content){
+    const name=providerCommandName(providerMessageText(prompt))
+    if(!(await this.commands()).some(command=>command.name===name))throw appError('agentNativeCommandUnavailable')
+    return this.sendTurn(thread,prompt,{command:true})
+  }
+  private async sendTurn(thread:string,prompt:Content,{priority,composed,command}:{priority?:'now';composed?:boolean;command?:true}={}):Promise<string> {
     if(this.closed || thread!==this.thread || !this.process) throw appError('claudeSessionUnavailable')
     // A message joins the person's turn waiting for Claude Code, else the running one.
     const text=providerMessageText(prompt), {images=[]}=prompt
+    if(providerCommandName(text.trimStart())==='clear')throw appError('agentNativeCommandUnavailable')
     const joined=this.waiting ?? this.active
     if(joined && priority!=='now') throw appError('turnInProgress')
     const note=this.note
@@ -245,7 +297,7 @@ export class Claude implements ChatProvider {
     this.hadConversation=true
     this.emit({kind:'started',threadId:thread,turnId:id,at})
     return new Promise((resolve,reject)=>{
-      this.waiting={id,at,ids:new Set([id]),steers:new Set(),reject,accepted:()=>resolve(id)}
+      this.waiting={id,at,ids:new Set([id]),steers:new Set(),reject,accepted:()=>resolve(id),command}
       this.live().send(message)
     })
   }
@@ -278,10 +330,12 @@ export class Claude implements ChatProvider {
     })
   }
   async commands() {
-    const {commands}=this.live().initialization
-    return Array.isArray(commands)?commands.filter(isRecord).flatMap(c=>typeof c.name==='string'?
-      [{name:c.name,description:typeof c.description==='string'?c.description:'',argumentHint:typeof c.argumentHint==='string'?c.argumentHint:''}]:[]):[]
+    this.live()
+    return (this.advertisedCommands??[]).filter(command=>command.name!=='clear')
   }
+  // Claude Code rotates its session UUID on /clear.
+  terminalCommands(){return (this.advertisedCommands??[]).filter(command=>command.name==='clear')}
+  async refreshCommands(){await this.live().request('reload_skills')}
   contextUsage() { return this.live().request('get_context_usage',{detail:'summary'}) }
   findHandoffReceipt(thread:string,marker:string,turnId?:string){
     if(thread===this.thread)return claudeHandoffReceipt(this.cwd,thread,marker,turnId)

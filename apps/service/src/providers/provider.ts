@@ -105,6 +105,7 @@ export interface ChatProvider {
   models():Promise<ChatModel[]>
   readModelCatalog?(signal:AbortSignal):Promise<ChatModel[]>
   commands():Promise<NativeCommand[]>
+  refreshCommands?():Promise<void>
   terminalCommands?():readonly NativeCommand[]
   runCommand?(thread:string,content:Content):Promise<string>
   setModel(model?:string):Promise<void>
