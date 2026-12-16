@@ -8,14 +8,13 @@ import { WorkspacePane } from './tabs/WorkspacePane'
 import { NewTabMenu } from './tabs/NewTabMenu'
 import { type CSSProperties, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { projectSessions, sessionKey, useEnvironments, type Session } from './navigation'
-import { DeliveryReview } from './chat/DeliveryReview'
 import { Conversation } from './chat/Conversation'
 import { SubagentView } from './chat/SubagentView'
 import { SessionSubagents } from './chat/SessionSubagents'
 import { latestTasks, type SubagentTask } from './chat/subagents'
 import {SubscriptionFooter} from './SubscriptionFooter'
 import { Home } from './Home'
-import { canSplitTab, formatMessage, command, isInside, layoutFor, tabKey, type TabGroupId, type WorkspaceTab, type Event, type Target } from '@mirai/contracts'
+import { canSplitTab, formatMessage, command, isInside, layoutFor, tabKey, type TabGroupId, type WorkspaceTab, type Target } from '@mirai/contracts'
 import { ProjectAdd, ProjectDetail, ProjectList, useCatalog } from './projects/Catalog'
 import { WorkspaceForm, RenameActivity, projectActivities, type Activity } from './workspaces/WorkspaceForm'
 import { RightSidebar } from './explorer/RightSidebar'
@@ -26,7 +25,7 @@ import { discardComposerImages } from './chat/composerImages'
 import { FileView } from './files/FileView'
 import { Terminals } from './worktrees/Terminals'
 import { Tools } from './worktrees/Tools'
-import { AssignmentPanel, SessionLink } from './delegations/AssignmentPanel'
+import { SessionLink } from './sessions/SessionActions'
 import { ActivityManagement } from './workspaces/ActivityManagement'
 import { Icon } from './Icon'
 import { SessionDefaultsContext, readSessionDefaults } from './sessions/defaults'
@@ -51,7 +50,7 @@ import { useLocale } from './settings/locale'
 
 export function App() {
   const language = useLocale()
-  const [endIssue, setEndIssue] = useState<{row:string; target:Target; job?:string; error:unknown}>()
+  const [endIssue, setEndIssue] = useState<{row:string; target:Target; error:unknown}>()
   const [resolution, setResolution] = useState<string>()
   const endAttempt = useRef(0)
   const [defaults, setDefaults] = useState(readSessionDefaults)
@@ -90,7 +89,6 @@ export function App() {
     }
   }, [drawer])
   const { environments, loading } = useEnvironments()
-  const [review,setReview] = useState<{sequence:number;approved:Target}>()
   const [selected, select] = useState<string>()
   const focusComposer=useRef<string>(undefined)
   const focusNewFile=useRef<string>(undefined)
@@ -111,7 +109,7 @@ export function App() {
   const wanted = selected ?? (home ? undefined : restored && stripKey(restored.target))
   function navigate(target:Target, page?:'manage', group?:TabGroupId) {
     if(target.sessionId)void update(target,{open:{kind:'session',target},group})
-    setDrawer(undefined);setReview(undefined);select(stripKey(target));setPanel(undefined);setHome(false)
+    setDrawer(undefined);select(stripKey(target));setPanel(undefined);setHome(false)
     setSection(page ?? (activities.find(a=>a.id===target.workspaceId && a.target.environmentId===target.environmentId)?.archived ? 'archive' : 'activities'))
     const {environmentId,workspaceId}=target
     void window.mirai!.command(command('navigation.select',{environmentId,workspaceId})).catch(err=>console.error(String(err)))
@@ -147,7 +145,7 @@ export function App() {
     if (!resolution || resolution !== current?.key) return
     const field = document.getElementById(composerFieldId(resolution))
     const area = field?.closest('.chat-view') ?? (panelId ? document.getElementById(panelId) : null)
-    const selectors = ['.pending-dock input', '.pending-dock textarea', '.pending-dock button', '.assignment-panel button']
+    const selectors = ['.pending-dock input', '.pending-dock textarea', '.pending-dock button']
     const control = selectors.map(selector => area?.querySelector<HTMLElement>(selector)).find(Boolean) ?? field
     control?.focus()
     control?.scrollIntoView({block:'nearest'})
@@ -206,7 +204,7 @@ export function App() {
       document.getElementById(tabPanelId(tabKey(item)))?.querySelector<HTMLTextAreaElement>('.terminal-host textarea')?.focus()
   }
   function openTab(item:WorkspaceTab,group?:TabGroupId){
-    setDrawer(undefined); setReview(undefined)
+    setDrawer(undefined)
     // A session the service just created can open before its events arrive.
     if(item.kind==='session') navigate(sessions.find(s=>s.key===sessionKey(item.target))?.target ?? item.target,undefined,group)
     else if(scope){
@@ -218,10 +216,6 @@ export function App() {
     if(!scope)return
     setDrawer(undefined)
     const key=tabKey(item)
-    if(review){
-      const reviewKey=tabKey({kind:'session',target:review.approved})
-      if(layout?.groups.some(group=>group.keys.includes(key) && group.keys.includes(reviewKey)))setReview(undefined)
-    }
     focusTerminal(item)
     void update(scope,{select:key})
   }
@@ -238,21 +232,7 @@ export function App() {
     void refreshCatalog().catch(()=>{})
   }
   function goHome() {
-    setDrawer(undefined);setPanel(undefined);setReview(undefined);select(undefined);setHome(true);setSection('activities')
-  }
-  const uncertain = new Map<string, Event>()
-  for (const env of environments) for (const event of env.events) {
-    if (!event.kind.startsWith('delivery.')) continue
-    const id = JSON.stringify([env.id,event.payload.delegationId])
-    if (event.kind === 'delivery.uncertain') uncertain.set(id,event)
-    if (event.kind === 'delivery.delivered' || event.kind === 'delivery.queued') uncertain.delete(id)
-  }
-  const reviews = [...uncertain.values()]
-  function openReview(event:Event) {
-    const origin = sessions.find(s=>s.key===sessionKey(event.target))
-    if (!origin) return
-    navigate(origin.target)
-    setReview({sequence:event.sequence,approved:origin.target})
+    setDrawer(undefined);setPanel(undefined);select(undefined);setHome(true);setSection('activities')
   }
   async function endSession(session: Session) {
     const attempt = ++endAttempt.current
@@ -260,15 +240,10 @@ export function App() {
     try { await window.mirai!.command(command('session.end', session.target)) }
     catch (error) {
       if (attempt !== endAttempt.current) return
-      const job = activitySessions.find(s => !s.ended && s.assignment && ['active','blocked'].includes(s.assignment.state) &&
-        (s.key === session.key || s.assignment.parentId === session.target.sessionId))
-      setEndIssue({row:session.key, target:job?.target ?? session.target, job:job?.key, error})
+      setEndIssue({row:session.key,target:session.target,error})
     }
   }
-  const blockedJob = endIssue?.job && activitySessions.find(s => s.key === endIssue.job && s.assignment && ['active','blocked'].includes(s.assignment.state))
-  const endReason = blockedJob
-    ? `${blockedJob.question ? t('answerPending') : blockedJob.pendingRequests.length ? t('decisionPending') : t('assignmentPending')}: ${blockedJob.title}`
-    : endIssue && !endIssue.job ? errorText(endIssue.error) : undefined
+  const endReason=endIssue ? errorText(endIssue.error) : undefined
   function entry(a:Activity) {
     const open=!panel && !managing && activity===a
     const env=environments.find(e=>e.id===a.target.environmentId)
@@ -296,9 +271,8 @@ export function App() {
             {endReason && endIssue?.row === session.key && <div className="session-end-issue" role="alert">
               <p>{endReason}</p>
               <button type="button" className="ghost-button" onClick={()=>{
-                const delivery = reviews.find(e=>sessionKey(e.target) === sessionKey(endIssue.target))
-                if (delivery) openReview(delivery)
-                else { setResolution(sessionKey(endIssue.target)); navigate(endIssue.target) }
+                setResolution(sessionKey(endIssue.target))
+                navigate(endIssue.target)
                 setEndIssue(undefined)
               }}>{t('resolvePendingItem')}</button>
             </div>}
@@ -307,11 +281,10 @@ export function App() {
         })}
         {scopeConnected && <Terminals target={a.target} currentId={tab?.kind==='terminal' ? tab.terminalId : undefined}
           open={openTab} close={key=>void update(a.target,{close:key})}/>}
-        {reviews.filter(event=>stripKey(event.target)===stripKey(a.target)).map(event=><button type="button" className="nav-attention" key={event.operationId} onClick={()=>openReview(event)}>{t('reviewDeliveryPrefix')} {sessions.find(s=>s.key===sessionKey(event.target))?.title}</button>)}
       </div>}
     </div>
   }
-  const attention = reviews.length>0 || sessions.some(s=>s.question || s.pendingRequests.length || s.assignment?.state==='blocked')
+  const attention = sessions.some(s=>s.pendingRequests.length)
   const rail:{id:typeof view;label:string;icon:'tasks'|'project'|'archive';disabled?:boolean;badge?:boolean;open:()=>void}[] = [
     {id:'activities',label:attention ? t('activitiesNeedAttention') : t('activities'),icon:'tasks',badge:attention,open:()=>{setDrawer(undefined);setSection('activities')}},
     {id:'projects',label:t('projects'),icon:'project',disabled:!connected,open:()=>openProjects()},
@@ -390,20 +363,13 @@ export function App() {
     if(item.kind!=='session')return <Tools item={item} focused={focused}/>
     const session=visibleSessions.find(s=>s.key===sessionKey(item.target))
     if(!session)return null
-    const reviewing=review && reviews.find(e=>e.sequence===review.sequence && sessionKey(e.target)===session.key)
-    const client=agents.inventory?.clients.find(client=>client.id===(session.provider??'claude'))
     return <>
       {!activity?.archived && <TitleSuggestion session={session} connected={!!scopeConnected}/>}
       {scopeConnected===false && <Notice tone="warn" className="main-notice" role="status">{t('serviceDisconnectedRetryHint')}</Notice>}
-      {session.assignment && <AssignmentPanel archived={activity?.archived} session={session} onOpen={target=>navigate(target,undefined,group)}/>}
-      {reviewing && review && !activity?.archived ? <DeliveryReview key={reviewing.sequence} delivery={reviewing} approved={review.approved}
-        current={session.target} title={session.title} connected={!!scopeConnected} canExecute={client?.status==='ready'} onRefresh={()=>openReview(reviewing)}
-        messages={environmentEvents?.filter(e=>(e.kind==='chat.message' || (e.kind==='chat.item' && e.payload.kind==='text' && e.payload.streaming===false && !e.payload.parentId)) &&
-          sessionKey(e.target)===session.key && e.target.conversationId===reviewing.target.conversationId) ?? []}/> :
         <Conversation open={open} otherSessions={activitySessions.filter(s=>s.key!==session.key)} key={composerKey(session.target)} session={session}
           connected={!!scopeConnected} archived={activity?.archived} inventory={agents.inventory} checkingAgents={agents.checking}
           previous={session.showPreviousConversations ? environmentEvents?.filter(e=>(e.kind.startsWith('chat.') || e.kind.startsWith('turn.') || e.kind.startsWith('handoff.')) &&
-            e.target.sessionId===session.target.sessionId && e.target.conversationId!==session.target.conversationId) : undefined}/>}
+            e.target.sessionId===session.target.sessionId && e.target.conversationId!==session.target.conversationId) : undefined}/>
     </>
   }
   return <SessionDefaultsContext.Provider value={defaults}><div className="workspace-frame"><div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')} data-nav-collapsed={navCollapsed || undefined} data-explorer-collapsed={explorerCollapsed || undefined} style={{'--panel-gap':panelGap+'px','--side-width':panelWidth+'px','--explorer-width':explorerWidth+'px'} as CSSProperties}>

@@ -20,17 +20,16 @@ Use uma atividade de teste com dois projetos Git locais. Em um deles, faça um c
 - [ ] Tente trocar durante uma resposta e, separadamente, enquanto houver aprovação de ferramenta pendente. O Mirai deve explicar o que aguarda e liberar a troca depois da resolução.
 - [ ] Se o agente de origem estiver indisponível, abra a troca e componha a passagem manualmente ou selecione mensagens. Se a retomada de uma conversa nativa falhar, confira se aparece uma nova prévia para confirmar antes de o Mirai abrir outra conversa no provedor.
 
-## 3. Atribuir trabalho a uma sessão filha
+## 3. Trocar mensagens entre sessões
 
-- [ ] Na sessão principal, peça “Delegue a uma sessão filha a tarefa de responder apenas ‘Oi’”. Abra a filha pelo vínculo da atribuição. Confira que o resultado chega uma única vez à origem, que a tarefa fica concluída e que reabrir a origem preserva essa entrega única.
-- [ ] Feche apenas a aba da filha e reabra-a. A sessão deve continuar acessível. Depois da entrega, use a ação de encerrar a sessão. Sem pendências, um único acionamento deve bastar.
-- [ ] Delegue outra tarefa e peça que a filha faça uma pergunta antes de terminar. Tente encerrar com a pergunta pendente. A interface deve mostrar a pendência uma vez. Use **Resolver pendência**, responda no local indicado e conclua. Repita com a janela estreita para conferir que a pergunta e o campo de resposta continuam acessíveis.
+- [ ] Abra duas sessões na mesma atividade. Peça à primeira para enviar uma solicitação de revisão à segunda. Confira o nome da sessão remetente na mensagem e devolva o resultado pela conversa.
+- [ ] Feche a aba da segunda sessão e reabra pelo nome em Atividades. Confira a mesma conversa. Use **Encerrar sessão** e retome pelo **/resume** na primeira sessão.
+- [ ] Tente enviar a uma sessão de outra atividade. Confira que a sessão não aparece entre os destinos e que o envio é recusado.
 
 ## 4. Escrita na pasta da atividade e nos projetos
 
 - [ ] No modo **Editar na atividade**, peça “Crie teste-mirai.csv na raiz desta atividade com duas colunas e duas linhas de dados. Reabra o arquivo e mostre o caminho e o conteúdo lido”. Abra o CSV em **Arquivos** e compare. Repita indicando explicitamente a pasta de um projeto da atividade.
 - [ ] Troque de Codex para OpenCode na mesma sessão e peça que acrescente uma linha ao CSV autorizado. Confira a linha no arquivo em disco. Repita em modo somente leitura e verifique se a recusa identifica o modo.
-- [ ] Teste uma ferramenta que exige aprovação e um arquivo reservado por outra atribuição de edição. Confira se cada bloqueio explica a própria causa e se trocar de agente preserva a restrição.
 - [ ] Se tiver uma pasta de teste sem permissão de escrita para o serviço, configure-a como destino. Confira o caminho e a causa na interface. Corrija a permissão dessa pasta ou selecione uma gravável, use **Revalidar acesso** e repita o teste do CSV.
 - [ ] Para validar instalação, use uma raiz de teste em uma instalação Linux com o pacote `.deb`. Confira que o serviço consegue criar, ler e remover o arquivo de diagnóstico. Repita na primeira inicialização via npm, ao trocar a raiz e ao preparar uma atividade ou checkout. A pasta precisa estar gravável para o usuário do serviço e a verificação deve limpar o arquivo temporário. Eventuais ajustes de instalação devem ficar restritos à pasta administrada.
 

@@ -287,7 +287,7 @@ export const ptBRErrors = {
   worktreeOutsideTheAssignment: "Worktree fora da atribuição",
   worktreeUnavailableInThisActivity: "Worktree indisponível nesta atividade",
   assignmentCannotClose: "Não é possível encerrar a atribuição: {0}",
-  assignmentWriteDenied: "O sistema de arquivos recusou a gravação em {0}: {1}",
+  sessionFileWriteDenied: "O sistema de arquivos recusou a gravação em {0}: {1}",
   cannotEnd: "Não é possível encerrar: {0}. Resolva as pendências ou feche apenas a aba.",
   cannotRestart: "Não é possível reiniciar: {0}",
   cannotSwitch: "Troca indisponível: {0}",

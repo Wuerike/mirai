@@ -3,8 +3,6 @@ import {isAbsolute,relative as relativePath,resolve,sep} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import type {Command,Target} from '@mirai/contracts'
 import type {Store} from '../storage/database'
-import {scopedAssignment} from '../delegations/writeAccess'
-import type {AssignmentTree} from '../delegations/assign'
 import type {ChatSession} from '../sessions/delegate'
 import {activityFiles} from './files'
 
@@ -27,10 +25,6 @@ export async function resolveFileLink(store:Store,req:Command){
   const candidates=worktreeId ? roots.filter(root=>root.target.worktreeId===worktreeId &&
     (!req.target.projectId || root.target.projectId===req.target.projectId)) : roots
   if(!candidates.length)throw appError('checkoutUnavailableInThisActivity')
-  if(worktreeId){
-    const scope=scopedAssignment({store},session)
-    if(scope && !(JSON.parse(scope.trees) as AssignmentTree[]).some(tree=>tree.id===worktreeId))throw appError('checkoutOutsideTheAssignment')
-  }
   const absolute=resolveLinkPath(worktreeId ? candidates[0].path : session.cwd,req.payload.href)
   for(const root of candidates){
     const relative=relativePath(root.path,absolute)

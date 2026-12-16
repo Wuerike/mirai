@@ -128,8 +128,7 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
   const setActive = (index: number) => setPick({ query, index })
   useEffect(() => { if (!id) setClosed(undefined) }, [id])
 
-  const sessions = kind!=='@' ? [] : otherSessions.filter(other=>!other.ended && other.target.sessionId &&
-    (!other.assignment || other.assignment.state==='active' || other.assignment.state==='blocked' && other.assignment.intent==='read'))
+  const sessions = kind!=='@' ? [] : otherSessions.filter(other=>!other.ended && other.target.sessionId)
     .map(other=>resourceItem('session',other.target.sessionId!,other.title))
   const matches=(source?.kind===kind ? source?.items ?? [] : [])
     .concat(sessions)

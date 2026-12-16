@@ -27,7 +27,7 @@ export function adoptLegacyFolder(store:Store,id:string) {
   if(store.sql.prepare('SELECT 1 FROM workspace_ownership WHERE workspace=?').get(id))return
   const row=store.sql.prepare(`SELECT w.path,w.root FROM workspaces w JOIN chat_sessions s ON s.workspace=w.id
     JOIN events e ON e.operation_id=w.operation AND e.kind='workspace.created'
-     WHERE w.id=? AND w.ready=1 AND s.cwd=w.path AND s.role='independent'
+     WHERE w.id=? AND w.ready=1 AND s.cwd=w.path
      AND s.id=json_extract(e.target,'$.sessionId')
     AND json_extract(e.target,'$.workspaceId')=w.id AND json_extract(e.payload,'$.path')=w.path`).get(id)
   if(!row || dirname(String(row.path))!==realpathSync(String(row.root)))throw appError('folderOriginUnavailable')

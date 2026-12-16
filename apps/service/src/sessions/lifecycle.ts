@@ -24,7 +24,7 @@ export function pendingActions(store: Store, session: ChatSession) {
   if(sql.prepare('SELECT 1 FROM chat_queue WHERE session=? LIMIT 1').get(session.id)) reasons.push({code:'queuedMessage',args:[]})
   const cards=latest('chat.request','requestId').filter(card=>card.state==='pending')
   if(cards.some(card=>card.kind==='approval')) reasons.push({code:'pendingApproval',args:[]})
-  if(cards.some(card=>card.kind==='question') || sql.prepare('SELECT 1 FROM pending_questions WHERE conversation=?').get(session.conversation))
+  if(cards.some(card=>card.kind==='question'))
     reasons.push({code:'pendingQuestion',args:[]})
   return reasons
 }
@@ -54,12 +54,6 @@ export function changeSession(chats:Chats,req:Command) {
       }
     } else {
       const reasons=conversationBlockers(chats.store,s)
-      const jobs=sql.prepare(`SELECT child.title FROM assignments a JOIN chat_sessions child ON child.id=a.session_id
-        WHERE (child.parent=? OR child.id=?) AND a.state IN ('active','blocked')`).all(s.id,s.id)
-      for(const job of jobs) reasons.push({code:'pendingAssignmentNamed',args:[String(job.title)]})
-      if(sql.prepare(`SELECT 1 FROM chat_deliveries WHERE state<>'delivered' AND
-        (json_extract(target,'$.sessionId')=? OR json_extract(origin,'$.sessionId')=?) LIMIT 1`).get(s.id,s.id))
-        reasons.push({code:'unconfirmedDelivery',args:[]})
       if(reasons.length) throw blockedError('cannotEnd',reasons,'; ')
       sql.prepare('UPDATE chat_sessions SET ended_at=? WHERE id=?').run(Date.now(),s.id)
       removeSessionTab(chats.store,s.workspace,s.id)

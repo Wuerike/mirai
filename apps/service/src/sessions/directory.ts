@@ -1,16 +1,14 @@
 import { appError, resolveLocale, sessionKey, type Data, type Target } from '@mirai/contracts'
 import { archived } from '../lifecycle/archive'
 import type { Chats, ChatSession } from './delegate'
-import { linkedAssignments, nativeDestinations } from './nativeDestinations'
 import { resolveDestination } from './resolveDestination'
 import { activitySessionTitles } from './titles'
 
 export interface DirectoryDestination {
   id: string
   title: string
-  type: 'independent' | 'branch' | 'delegated' | 'native'
   available: boolean
-  session?: ChatSession
+  session: ChatSession
 }
 
 export function activityDirectory(chats: Chats, caller: Target): DirectoryDestination[] {
@@ -20,21 +18,8 @@ export function activityDirectory(chats: Chats, caller: Target): DirectoryDestin
   const titles = activitySessionTitles(store, origin.workspace, resolveLocale(origin.display_locale))
   const rows = store.sql.prepare('SELECT * FROM chat_sessions WHERE workspace=? ORDER BY rowid')
     .all(origin.workspace) as unknown as ChatSession[]
-  const assignments = linkedAssignments(store, origin.workspace)
-  const destinations: DirectoryDestination[] = []
-  for (const session of rows) {
-    if (session.role === 'additional' && !assignments.has(session.id)) continue
-    destinations.push({
-      id: session.id,
-      title: titles.get(sessionKey(chats.target(session))) ?? session.title,
-      type: session.role === 'additional' ? 'delegated' : session.role,
-      available: chats.canReceiveMessage(session),
-      session,
-    })
-  }
-  for (const { id, title } of nativeDestinations(store, origin.workspace))
-    destinations.push({ id, title, type: 'native', available: false })
-  return destinations
+  return rows.map(session=>({id:session.id,title:titles.get(sessionKey(chats.target(session))) ?? session.title,
+    available:chats.canReceiveMessage(session),session}))
 }
 
 export function checkDirectoryScope(args: Data, allowed: readonly string[]) {
@@ -52,6 +37,6 @@ export function listSessions(chats: Chats, caller: Target, args: Data) {
   return result
 }
 
-export function describeDestination({ id, title, type, available }: DirectoryDestination) {
-  return { id, title, type, available }
+export function describeDestination({ id, title, available }: DirectoryDestination) {
+  return { id, title, available }
 }

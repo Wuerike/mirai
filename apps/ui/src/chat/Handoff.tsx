@@ -37,7 +37,7 @@ export function Handoff({session,connected,inventory,choosingAgent,onInitialChoi
   const pending=session.events.findLast(e=>e.kind.startsWith('handoff.'))
   const uncertain=pending?.kind==='handoff.uncertain'
   const sending=pending?.kind==='handoff.pending'
-  const blocked=sending?t('handoffInProgressBlocker'):uncertain?t('uncertainDeliveryBlocker'):(session.pendingRequests.length || session.question)?t('pendingRequestBlocker'):session.running?t('turnInProgressBlocker'):
+  const blocked=sending?t('handoffInProgressBlocker'):uncertain?t('uncertainDeliveryBlocker'):session.pendingRequests.length?t('pendingRequestBlocker'):session.running?t('turnInProgressBlocker'):
     session.queue.items.length?t('queuedMessageBlocker'):session.tasks.some(t=>t.state==='running')?t('taskInProgressBlocker'):undefined
   const disabled=!connected || busy || !!preparing || choosingAgent || !!blocked
   useEffect(()=>{

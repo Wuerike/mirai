@@ -4,10 +4,8 @@ import { t } from '../settings/text'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { formatMessage,isMessage,providerNames,sessionMessageSender, type Event, type Target } from '@mirai/contracts'
 import { Icon } from '../Icon'
-import { Markdown } from './Markdown'
 import { MessageImages } from './Attachments'
 import { mentionName, mentionParts } from './mentions'
-import type { MarkdownActions } from './TimelineView'
 import type { HandoffReceipt } from './timeline'
 import { clock, iso } from '../ui/format'
 
@@ -24,16 +22,14 @@ function Transfer({receipt,text}:{receipt:HandoffReceipt;text:string}){
   </details>
 }
 
-export function UserMessage({ event, handoff, markdown, target }: {
-  event: Event; handoff?: HandoffReceipt; markdown: MarkdownActions; target: Target
+export function UserMessage({ event, handoff, target }: {
+  event: Event; handoff?: HandoffReceipt; target: Target
 }) {
   const text = String(event.payload.text ?? ''), at = Number(event.payload.at)
   const bubble = useRef<HTMLDivElement>(null)
   const [folded, setFolded] = useState<boolean>()
   const [copied, setCopied] = useState(false)
   useLayoutEffect(() => { if (folded === undefined && (bubble.current?.scrollHeight ?? 0) > tall) setFolded(true) }, [folded])
-  if (event.payload.role === 'result') return <div className="user-message result"><div className="user-bubble">
-    <strong>{t('resultFromTheAdditionalSession')}</strong><Markdown text={text} {...markdown}/></div></div>
   const received = event.payload.role === 'session'
   const sender = received ? sessionMessageSender(event.payload.sender) : undefined
   return <div className="user-message" data-received={received || undefined} data-pending={event.payload.pending === true || undefined}>

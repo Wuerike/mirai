@@ -1,19 +1,14 @@
-import { sessionFile, readyTrees } from './files'
+import { sessionFile, readyTrees, draftsInstructions } from './files'
 import { ApplicationError, appError, eventErrorFields, isRecord, isTarget, resolveLocale, type Locale } from "@mirai/contracts"
 import {initHandoffs,cancelHandoff,confirmHandoff,reconcileHandoff,previewHandoff,type ContextMessage} from './handoff'
 import {isProviderName,providerNames} from '@mirai/contracts'
 import { randomUUID } from 'node:crypto'
 import { accessModes, command, readResourceMention, sessionAccessMode, sessionKey, type AccessMode, type Command, type Data, type Target } from '@mirai/contracts'
-import { initAccess, assignmentFile, decideAccess, draftsInstructions, effectiveAccessMode, reconcileAssignmentAccess, requiresMediatedTools } from '../delegations/writeAccess'
-import { changeDelegatedAccess } from '../delegations/changeAccess'
-import { questionsFor, initQuestions, recordQuestion, resolveQuestion, recordAnswer, pendingQuestion, forwardGuidance } from '../delegations/questions'
-import { assignment, assignmentEvent, delegatedAccess, finalAssignmentText, deliverAssignment, initAssignments, sendAssignmentInstruction, startAssignment } from '../delegations/assign'
 import { providerMessageText, type ChatProvider, type Content, type OpenOptions, type ProviderAccess, type ProviderEvent, type ProviderId, type ProviderRegistry } from '../providers/provider'
 import { providerRegistry } from '../providers/registry'
 import type { ChatItem } from '../providers/translate'
-import { Deliveries } from './delivery'
 import { edit, enqueue, initQueue, next, pause, queued, remove, resume, type MessageRoute, type Queued } from './queue'
-import { lastRequest, Requests } from './requests'
+import { Requests } from './requests'
 import { initAttachments, loadImages, readImages, saveImages, withoutImages } from './attachments'
 import { toolPolicy } from './permissions'
 import { changeSession } from './lifecycle'
@@ -22,7 +17,6 @@ import { mentionedSessionStatus, mentionedTerminal } from './mentionedResources'
 import { confirmInHistory, sendSessionMessage } from './message'
 import { activitySessionTitles } from './titles'
 import { sessionTools, sessionToolInstructions } from './toolCatalog'
-import { humanTurnPrompt, initAccessState } from './accessState'
 import type { Store } from '../storage/database'
 
 import { advanceNativeCursor } from './nativeConversations'
@@ -35,11 +29,9 @@ export interface ChatSession {
   display_locale?: Locale
   provider?:ProviderId
   accessMode:AccessMode
-  access_source:'explicit' | 'inherited'
-  access_sequence?:number
   title_suggestion?:string|null
   id: string; workspace: string; conversation: string; cwd: string; title: string
-  role: 'independent' | 'additional' | 'branch'; parent: string | null; delegation: string | null; thread_id: string | null; model?: string | null; ended_at: number | null
+  thread_id: string | null; model?: string | null; ended_at: number | null
 }
 const fieldCodes = {
   Terminal:'invalidTerminal', Item:'invalidItem', Atividade:'invalidActivity', Pergunta:'invalidQuestion', Resultado:'invalidResult', Resposta:'invalidAnswer', Mensagem:'invalidMessage', Modelo:'invalidModel', Nome:'invalidName', Turno:'invalidTurn', Delegação:'invalidDelegation', Orientação:'invalidGuidance', Título:'invalidTitle', Instrução:'invalidInstruction', Operação:'invalidOperation', Arquivo:'invalidFile', Caminho:'invalidPath', Referência:'invalidReference', Projeto:'invalidProject'
@@ -56,7 +48,6 @@ const maxOutput = 1 << 20
 const modeLabels: Record<AccessMode, string> = { 'read-only': 'Somente leitura', 'workspace-write': 'Editar na atividade', 'full-access': 'Acesso total' }
 
 export class Chats {
-  readonly deliveries: Deliveries
   readonly requests: Requests
   private locks = new Map<string, Promise<unknown>>()
   private sending=0
@@ -70,11 +61,10 @@ export class Chats {
   /** The turn each subagent call ran in, by session and call. */
   private launches = new Map<string, string>()
   constructor(readonly store: Store, private providers:ProviderRegistry=providerRegistry()) {
-    // chat_outputs is keyed by session and item: a fork or an adoption repeats the tool ids of the conversation it continues.
     if (store.sql.prepare('PRAGMA table_info(chat_outputs)').all().some(column => column.name === 'session_id' && column.pk === 0)) store.sql.exec('DROP TABLE chat_outputs')
     store.sql.exec(`CREATE TABLE IF NOT EXISTS chat_sessions (
       id TEXT PRIMARY KEY, workspace TEXT NOT NULL, conversation TEXT NOT NULL UNIQUE, cwd TEXT NOT NULL,
-      title TEXT NOT NULL, role TEXT NOT NULL, parent TEXT REFERENCES chat_sessions(id), delegation TEXT UNIQUE, thread_id TEXT,
+      title TEXT NOT NULL, thread_id TEXT,
       accessMode TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS chat_outputs (session_id TEXT NOT NULL REFERENCES chat_sessions(id), item_id TEXT NOT NULL, output TEXT NOT NULL,
@@ -92,10 +82,6 @@ export class Chats {
     }
     initMemory(store)
     initArchive(store)
-    initQuestions(store)
-    initAssignments(store)
-    initAccessState(store)
-    initAccess(store)
     initRestore(store)
     store.sql.exec(`CREATE TABLE IF NOT EXISTS native_session_tool_catalogs (
       conversation TEXT NOT NULL, provider TEXT NOT NULL, thread TEXT NOT NULL,
@@ -107,12 +93,6 @@ export class Chats {
     initQueue(store)
     store.sql.exec("CREATE INDEX IF NOT EXISTS session_message_delivery ON events(operation_id,sequence) WHERE kind='chat.messageDelivery'")
     initAttachments(store)
-    this.deliveries = new Deliveries(store, (target, action) => this.serial(target, async () => {
-      const session = this.session(target)
-      const app = await this.connect(session)
-      const thread = this.session(target).thread_id!
-      return action({ history: () => app.history(thread), send: (text, opts) => app.send(thread, { text }, opts) })
-    }))
     this.endTurns()
     // Cards left pending waited on a Claude process that ended with the service.
     this.requests = new Requests(store)
@@ -180,7 +160,6 @@ export class Chats {
     this.update=undefined
     if(!held || this.closed)return
     for(const target of held.drains.values())void this.drain(target).catch(()=>{})
-    void this.deliveries.flush()
   }
 
   // Sending can outlive the session lock before the provider reports turn.started.
@@ -200,22 +179,19 @@ export class Chats {
 
   target(session: ChatSession): Target {
     return { environmentId: this.store.environmentId, workspaceId: session.workspace, sessionId: session.id,
-      conversationId: session.conversation, ...(session.delegation ? { delegationId: session.delegation } : {}) }
+      conversationId: session.conversation }
   }
 
   session(target: Target, includeEnded=false): ChatSession {
     const row = this.store.sql.prepare('SELECT * FROM chat_sessions WHERE id=?').get(target.sessionId ?? '') as unknown as ChatSession | undefined
     if (!row || target.environmentId !== this.store.environmentId || row.workspace !== target.workspaceId ||
-      row.conversation !== target.conversationId || (target.delegationId ?? null) !== row.delegation) throw appError('invalidConversationTarget')
+      row.conversation !== target.conversationId || target.delegationId !== undefined) throw appError('invalidConversationTarget')
     if (!includeEnded && row.ended_at!==null) throw appError('sessionEnded')
     return row
   }
 
   canReceiveMessage(session: ChatSession) {
-    if (session.ended_at !== null || !this.providers[session.provider ?? 'claude']) return false
-    try { requiresMediatedTools(this, session) }
-    catch (error) { if (error instanceof ApplicationError) return false; throw error }
-    return true
+    return session.ended_at === null && !!this.providers[session.provider ?? 'claude']
   }
 
   createIndependent(request:Command) {
@@ -231,7 +207,7 @@ export class Chats {
 
   /** Called inside the transaction that creates the session or its activity. */
   insertIndependent(request:Command,workspace:string,cwd:string) {
-    const count=this.store.sql.prepare("SELECT COUNT(*) AS n FROM chat_sessions WHERE workspace=? AND role='independent'").get(workspace)!
+    const count=this.store.sql.prepare("SELECT COUNT(*) AS n FROM chat_sessions WHERE workspace=?").get(workspace)!
     return this.create(request,cwd,'Sessão '+(Number(count.n)+1),workspace)
   }
 
@@ -245,23 +221,17 @@ export class Chats {
     })
   }
 
-  createAdditional(request:Command,cwd:string,title:string,parent:ChatSession) {
-    return this.create(request,cwd,title,parent.workspace,parent)
-  }
-
-  private create(request: Command, cwd: string, title: string, workspace: string, parent?: ChatSession) {
-    const role: ChatSession['role'] = parent ? 'additional' : 'independent'
-    const accessMode = sessionAccessMode(request.payload.accessMode, parent?.accessMode ?? 'workspace-write')
-    const provider=(parent ? parent.provider : request.payload.provider)??'claude'
+  private create(request: Command, cwd: string, title: string, workspace: string) {
+    const accessMode = sessionAccessMode(request.payload.accessMode, 'workspace-write')
+    const provider=request.payload.provider ?? 'claude'
     if(!isProviderName(provider))throw appError('invalidAgent')
-    const access_source = parent && request.payload.accessMode === undefined ? 'inherited' : 'explicit'
-    const session: ChatSession = { accessMode,access_source,provider, id: randomUUID(), workspace, conversation: randomUUID(),
-      title, cwd, role, parent: parent?.id ?? null, delegation: parent ? request.operationId : null, thread_id: null, ended_at:null }
-    this.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,role,parent,delegation,thread_id,accessMode,provider,display_locale,access_source) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
-      .run(session.id, session.workspace, session.conversation, cwd, title, session.role, session.parent, session.delegation, null, accessMode,provider, parent?.display_locale ?? 'en',access_source)
-    const target = this.target(session)
-    this.store.append({ ...request, target }, 'session.opened', { title, cwd, role: session.role,accessMode,provider })
-    return { target }
+    const session: ChatSession = {accessMode,provider,id:randomUUID(),workspace,conversation:randomUUID(),
+      title,cwd,thread_id:null,ended_at:null}
+    this.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,accessMode,provider) VALUES(?,?,?,?,?,?,?)')
+      .run(session.id,workspace,session.conversation,cwd,title,accessMode,provider)
+    const target=this.target(session)
+    this.store.append({...request,target},'session.opened',{title,cwd,accessMode,provider})
+    return {target}
   }
 
   handoff(req:Command){
@@ -328,7 +298,6 @@ export class Chats {
   async connect(session: ChatSession, options: OpenOptions = {}, persist=true): Promise<ChatProvider> {
     this.session(this.target(session))
     if (archived(this.store,session.workspace)) return Promise.reject(appError('activityArchived'))
-    const restricted=requiresMediatedTools(this,session)
     if(persist && this.preparing.has(session.id))throw appError('agentSwitchInProgress')
     const factory=await this.requireInstalled(session)
     this.session(this.target(session))
@@ -358,22 +327,17 @@ export class Chats {
       } else if (session.thread_id === event.threadId) this.onEvent(session, app, event)
     }
     const provider=session.provider ?? 'claude'
-    const app=factory(session.cwd,receive,{mode:effectiveAccessMode(this,session),mediated:restricted,policy:()=>toolPolicy(this.store),
+    const app=factory(session.cwd,receive,{mode:session.accessMode,mediated:false,policy:()=>toolPolicy(this.store),
       current:()=>this.liveAccess(target),
       ask:(turnId,ask)=>!active()?Promise.resolve({decision:'deny'}):this.requests.open({...this.target(session),...(turnId ? {turnId} : {})},ask)})
     const hasPrevious = this.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=? LIMIT 1').get(session.id)
-    const accessInstructions = session.accessMode==='read-only' ? 'Mirai access: read only.' : session.parent ?
-      'Mirai grants file edits only for reserved assignment directories. Use mirai_file and respect its authorization result.' :
-      'The person enabled editing in this Mirai session. Use the Mirai workspace API mirai_file (write, read, list) with a relative path to create, update or inspect files in this activity. Mirai validates the destination and permission for each request.'
-    const branch = session.role === 'branch'
-    const roleInstructions = branch ? '' : session.parent ? 'Use mirai_file to inspect the assigned directory and perform authorized file edits. Use this chat for the delegated task. If you need the person to decide, call mirai_ask and end the turn until answered. End with the final result in your reply. Mirai delivers it to the assigning session. You may also deliver it explicitly with mirai_result.' :
-        'Whenever asked to delegate, call mirai_delegate. End that turn after dispatch. A later turn brings the result back to this session.' + (hasPrevious ? ' Start from this conversation and workspace files. Only use mirai_history to consult earlier conversations after explicit permission. Never retrieve history through shell, provider storage, or another session.' : '')
+    const historyInstructions=hasPrevious ? 'Only use mirai_history to consult earlier conversations after explicit permission.' : ''
     const priorThread = session.thread_id
     const catalogVersion = 4
     const legacyCatalog = provider === 'codex' && !!priorThread && !this.store.sql.prepare(`SELECT 1 FROM native_session_tool_catalogs
       WHERE conversation=? AND provider=? AND thread=? AND version>=?`).get(session.conversation, provider, priorThread, catalogVersion)
-    const connection = app.open(priorThread ?? undefined, sessionTools(session, !!hasPrevious),
-      `${roleInstructions} ${accessInstructions} ${fileInstructions} ${sessionToolInstructions}`.trim(),
+    const connection = app.open(priorThread ?? undefined, sessionTools(!!hasPrevious),
+      `${historyInstructions} ${fileInstructions} ${sessionToolInstructions}`.trim(),
       { ...session.model ? { model: session.model } : {}, legacyCatalog, ...provider==='claude'&&priorThread?{
         strictResume:!!this.store.sql.prepare('SELECT 1 FROM native_conversations WHERE conversation=? AND provider=? AND last_sequence>0')
           .get(session.conversation,provider),
@@ -447,35 +411,26 @@ export class Chats {
     if (event.kind === 'completed') {
       if (turnId && this.store.sql.prepare(`SELECT 1 FROM events WHERE kind='turn.completed' AND json_extract(target,'$.sessionId')=?
         AND json_extract(target,'$.turnId')=? LIMIT 1`).get(session.id, turnId)) return
-      const final = event.status === 'completed' && session.role === 'additional' && turnId
-        ? finalAssignmentText(this, session, turnId) : undefined
       // The main agent's cards end with the turn; a subagent still running keeps its own until it ends.
       const running = new Set(this.runningTasks(session.id).map(row => String(JSON.parse(String(row.payload)).taskId)))
       this.requests.expire({ sessionId: session.id }, p => typeof p.agentId !== 'string' || !running.has(p.agentId))
       const { status, at, durationMs, usage, contextWindow, resetsAt, lastAssistantUuid, text } = event
-      const record = () => {
-        const event=this.store.append(req, 'turn.completed', { status, at, durationMs, usage, contextWindow, resetsAt, lastAssistantUuid, text })
-        advanceNativeCursor(this.store,session,event.sequence)
-        return event
-      }
-      if (final) deliverAssignment(this, session, final, record)
-      else record()
+      const completed=this.store.append(req,'turn.completed',{status,at,durationMs,usage,contextWindow,resetsAt,lastAssistantUuid,text})
+      advanceNativeCursor(this.store,session,completed.sequence)
       // A completed turn sends the next queued message; an interrupted or failed one holds the queue.
       if (status === 'completed') void this.drain(this.target(session)).catch(() => {})
       else pause(this.store, command('queue.pause', this.target(session)))
     }
-    if (event.kind === 'completed' && session.role === 'independent') void this.deliveries.flush(true, session.id)
     if (event.kind === 'compacted') this.store.append(req, 'thread.compacted', {})
     if (event.kind === 'tool') {
       const id = event.requestId
-      const owner=session.role==='branch' && session.parent ? {...target,sessionId:session.parent} : target
       // Claude streams native tool items. The other protocols deliver the file invocation and wait for our result.
       const mediatedWrite = (session.provider ?? 'claude')!=='claude' && event.tool==='mirai_file' && event.args.operation==='write'
       const item = mediatedWrite ? {kind:'tool' as const,itemId:JSON.stringify([session.id,turnId,event.callId]),
         name:event.tool,input:event.args,at:Date.now()} : undefined
       if(item)this.recordItem(session,req,{...item,state:'running'})
       const call=item ? {...event,callId:item.itemId} : event
-      const result=session.parent ? this.serial(owner,()=>this.tool(session,call),'tool') : this.tool(session,call)
+      const result=this.tool(session,call)
       const finish=(output:string,success:boolean)=>{
         try {
           if(item)this.recordItem(session,req,{...item,state:success?'completed':'failed',output})
@@ -494,37 +449,10 @@ export class Chats {
       return JSON.stringify(await mentionedTerminal(this,origin,event.turnId,args,()=>this.liveAccess(this.target(origin))))
     if (event.tool==='mirai_session_status') return JSON.stringify(mentionedSessionStatus(this,origin,event.turnId,args))
     if (event.tool==='mirai_send_message') return JSON.stringify(await sendSessionMessage(this, this.target(origin), args, event.callId))
-    if (event.tool==='mirai_set_access') return JSON.stringify(await changeDelegatedAccess(this, origin, event))
-    if (event.tool==='mirai_file') return (origin.parent ? assignmentFile : sessionFile)(this,origin,args,event.callId)
-    if (origin.role==='branch') throw appError('toolUnavailableInThisBranch')
-    if (origin.parent && ['cancelled','declined'].includes(assignment(this.store,origin.delegation!)?.state ?? '')) throw appError('assignmentClosed')
-    if (origin.parent && event.tool==='mirai_ask' && assignment(this.store,origin.delegation!)?.state==='completed') throw appError('assignmentCompleted')
-    if (origin.parent && event.tool==='mirai_ask' && event.callId) {
-      recordQuestion(this.store,command('assignment.ask',this.target(origin)),event.callId,[{id:'answer',question:textField(args.question,'Pergunta')}])
-      return 'Pergunta registrada. Encerre o turno e aguarde a resposta.'
-    }
-    if (origin.role==='independent' && event.tool==='mirai_questions') return JSON.stringify(questionsFor(this,origin))
-    if (origin.role==='independent' && event.tool==='mirai_forward' && event.callId)
-      return JSON.stringify(await forwardGuidance(this,command('assignment.forward',this.target(origin),args,event.callId)))
-    if (origin.role==='independent' && event.tool==='mirai_worktrees') return JSON.stringify(readyTrees(this,origin.workspace))
-    if (origin.role === 'independent' && event.tool === 'mirai_history') return previousMessages(this,origin)
-    if (origin.parent && event.tool === 'mirai_result') {
-      if (Object.keys(args).some(k => k !== 'result')) throw appError('invalidResultDestination')
-      deliverAssignment(this, origin, textField(args.result, 'Resultado'))
-      return 'Resultado registrado para a sessão de origem.'
-    }
-    if (origin.role !== 'independent' || event.tool !== 'mirai_delegate' || !event.callId ||
-        Object.keys(args).some(key => !['title','instruction','intent','worktreeIds','accessMode'].includes(key))) throw appError('invalidDelegationTarget')
-    const prompt = humanTurnPrompt(this.store, origin, event.turnId)
-    const request = command('assignment.start',this.target(origin),delegatedAccess(args, prompt?.text),event.callId)
-    const {target} = await startAssignment(this,request)
-    return JSON.stringify({ sessionId: target.sessionId, delegationId: target.delegationId })
-  }
-
-  access(request:Command) {
-    // Completion and file tools share the session lock with cancellation. Starting a turn takes its own lock.
-    if(request.action==='assignment.end') return this.serial(request.target,()=>decideAccess(this,request),'tool')
-    return decideAccess(this,request)
+    if (event.tool==='mirai_file') return sessionFile(this,origin,args,event.callId)
+    if (event.tool==='mirai_worktrees') return JSON.stringify(readyTrees(this,origin.workspace))
+    if (event.tool==='mirai_history') return previousMessages(this,origin)
+    throw appError('unknownCommand',event.tool)
   }
 
   send(request: Command): Promise<Data> {
@@ -540,7 +468,6 @@ export class Chats {
         // The old process ends like a lost one: its subagents end unfinished and its cards expire.
         await this.disconnectSession(current.id)
         await this.connect(current)
-        void this.deliveries.flush(false,current.id)
         return result
       })
     }
@@ -556,18 +483,6 @@ export class Chats {
       session.display_locale = resolveLocale(displayLocale)
       this.store.sql.prepare('UPDATE chat_sessions SET display_locale=? WHERE id=?').run(session.display_locale, session.id)
     }
-    if(session.delegation && assignment(this.store,session.delegation)?.state==='completed') {
-      // Older versions accepted results with an unanswered question. Preserve the answer without restarting a completed job.
-      if(sent.action!=='chat.answer')throw appError('assignmentCompleted')
-      return this.store.once(sent,()=>{
-        const q=pendingQuestion(this.store,session.conversation)
-        if(!q || sent.payload.requestId!==q.requestId)throw appError('questionAlreadyClosed')
-        const text=textField(sent.payload.text,'Resposta')
-        this.store.append(sent,'chat.message',{role:'user',text,at:Date.now()})
-        recordAnswer(this.store,sent,q.requestId)
-        return {accepted:true}
-      })
-    }
     // Images go to disk and to Claude; the operation log and the events keep only their names.
     const images = readImages(sent.payload.images), request = withoutImages(sent, images)
     const text = images.length ? String(request.payload.text ?? '') : textField(request.payload.text, 'Mensagem'), composed = request.payload.composed === true
@@ -575,16 +490,10 @@ export class Chats {
     if(previous)return previous
     const app = await this.connect(session)
     session.thread_id=this.session(sent.target).thread_id
-    requiresMediatedTools(this,session)
-    const question = pendingQuestion(this.store,session.conversation)
     const waiting = app.running || queued(this.store, request.target).some(item => !item.paused)
     let sequence=0
     let fresh = false
     const intent = this.store.once(request, () => {
-      if (request.action==='chat.answer' && (!question || request.payload.requestId!==question.requestId)) {
-        const state=lastRequest(this.store,String(request.payload.requestId ?? ''))?.payload.state
-        throw appError(state!==undefined && state!=='pending' ? 'thisRequestWasAlreadyAnswered' : 'questionClosedBeforeSending')
-      }
       fresh = true
       // A slash command starts with a command name (possibly plugin:name).
       // An absolute path such as /var/log/app.log is ordinary prompt text.
@@ -604,14 +513,12 @@ export class Chats {
     })
     if (!fresh) return intent
     if (waiting) {
-      if (question && question.requestId !== undefined) resolveQuestion(this.store,request,question.requestId)
       if (!app.running) void this.drain(request.target).catch(() => {})
       return intent
     }
     // The lock is free once the turn is written, so a message sent before Claude answers joins the queue.
     this.trackSend(app.send(session.thread_id ?? this.session(request.target).thread_id!, { text, images: images.map(({ mediaType, data }) => ({ mediaType, data })) }, { composed }).then(() => {
       advanceNativeCursor(this.store,session,sequence)
-      if (question && question.requestId !== undefined) resolveQuestion(this.store,request,question.requestId)
     }, error => {this.store.append(request, 'chat.failed', eventErrorFields(error))}))
     return intent
   }
@@ -791,7 +698,7 @@ export class Chats {
   /** The `/` commands the session's Claude Code offers, plus Mirai's "/clear" and "/new" (both archive the conversation). */
   async commands(request: Command) {
     const session=this.session(request.target)
-    const own = session.role==='independent' ? ['clear','new'].map(name=>({name,description:'Reiniciar contexto desta sessão',argumentHint:''})) : []
+    const own = ['clear','new'].map(name=>({name,description:'Reiniciar contexto desta sessão',argumentHint:''}))
     own.push({name:'resume',description:'Retomar uma sessão desta atividade',argumentHint:''})
     // Typing the local /resume command, including its initial slash, must not start a provider.
     const app = request.payload.connect===false ? await this.connections.get(session.id) : await this.connect(session)
@@ -813,57 +720,28 @@ export class Chats {
     })
   }
 
-  private accessMode(id: string): AccessMode {
-    return sessionAccessMode(this.store.sql.prepare('SELECT accessMode FROM chat_sessions WHERE id=?').get(id)?.accessMode, 'read-only')
-  }
-
-  /**
-   * `session.setAccessMode {accessMode}`: kept for the session, applied by its live Claude from the next tool call on
-   * (also inside the running turn), and told to Claude with the next message.
-   */
-  async setAccessMode(request: Command, humanSequence?: number) {
-    const session = this.session(request.target), accessMode = accessModes.find(mode => mode === request.payload.accessMode)
-    if (!accessMode) throw appError('invalidAccessMode')
-    if (archived(this.store, session.workspace)) throw appError('activityArchived')
-    const changed:ChatSession[]=[]
-    this.store.once(request, () => {
-      if (session.role==='branch' && session.parent && accessModes.indexOf(accessMode) > accessModes.indexOf(this.accessMode(session.parent)))
-        throw appError('limitedByTheOriginatingSessionSAccessMode')
-      if (session.delegation) {
-        if (humanSequence !== undefined && humanSequence <= (session.access_sequence ?? 0)) return { accessMode: session.accessMode }
-        const choice = this.store.append({...request,target:this.target(session)}, 'session.accessMode', { accessMode })
-        this.store.sql.prepare("UPDATE chat_sessions SET access_source='explicit',access_sequence=? WHERE id=?")
-          .run(humanSequence ?? choice.sequence, session.id)
-        reconcileAssignmentAccess(this,{...session,accessMode})
+  async setAccessMode(request: Command) {
+    const session=this.session(request.target),accessMode=accessModes.find(mode=>mode===request.payload.accessMode)
+    if(!accessMode)throw appError('invalidAccessMode')
+    if(archived(this.store,session.workspace))throw appError('activityArchived')
+    let changed=false
+    this.store.once(request,()=>{
+      if(accessMode!==session.accessMode){
+        this.store.sql.prepare('UPDATE chat_sessions SET accessMode=? WHERE id=?').run(accessMode,session.id)
+        this.store.append({...request,target:this.target(session)},'session.accessMode',{accessMode})
+        changed=true
       }
-      if(accessMode!==session.accessMode || session.delegation)changed.push(session)
-      const inherited=this.store.sql.prepare(`SELECT * FROM chat_sessions WHERE parent=? AND delegation IS NOT NULL
-        AND access_source='inherited' AND accessMode<>?`).all(session.id,accessMode) as unknown as ChatSession[]
-      changed.push(...inherited)
-      const forks=this.store.sql.prepare("SELECT * FROM chat_sessions WHERE parent=? AND role='branch'")
-      for (const owner of [...changed]) {
-        const branches = forks.all(owner.id) as unknown as ChatSession[]
-        changed.push(...branches.filter(branch=>accessModes.indexOf(branch.accessMode)>accessModes.indexOf(accessMode)))
-      }
-      for (const s of changed) {
-        this.store.sql.prepare('UPDATE chat_sessions SET accessMode=? WHERE id=?').run(accessMode, s.id)
-        if (s.id !== session.id || !session.delegation)
-          this.store.append({...request,target:this.target(s)}, 'session.accessMode', { accessMode })
-        if (s.delegation && s.id !== session.id) assignmentEvent(this,{...s,accessMode})
-      }
-      return { accessMode }
+      return {accessMode}
     })
-    await Promise.all(changed.map(s=>this.refreshAccess(s)))
-    const current = this.session(request.target, true)
-    if (current.delegation && changed.length) await sendAssignmentInstruction(this,current)
-    return { accessMode:current.accessMode, effectiveAccessMode:effectiveAccessMode(this,current) }
+    if(changed)await this.refreshAccess(session)
+    return {accessMode:this.session(request.target).accessMode}
   }
 
   private liveAccess(target: Target): ProviderAccess {
     const revision=this.accessRevisions.get(target.sessionId!) ?? 0
     try {
       const current=this.session(target)
-      return { mode:effectiveAccessMode(this,current), mediated:requiresMediatedTools(this,current), revision }
+      return { mode:current.accessMode, mediated:false, revision }
     } catch {
       return { mode:'read-only', mediated:true, revision }
     }

@@ -4,8 +4,7 @@
   --chat-column-width: 800px;
   --chat-panel-width: min(calc(100% - 24px), var(--chat-column-width));
 }
-.chat-view > :is(.main-notice, .assignment-panel, .delivery-review) { flex: none; width: var(--chat-panel-width); margin-inline: auto; }
-.chat-view > :is(.assignment-panel, .delivery-review) { margin-block: 12px 0; }
+.chat-view > .main-notice { flex: none; width: var(--chat-panel-width); margin-inline: auto; }
 .conversation-body { flex: 1 0 0; min-height: min(300px, 55dvh); display: flex; flex-direction: column; }
 .conversation-body > * { flex: none; }
 .history-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; overscroll-behavior: contain; }
@@ -166,7 +165,6 @@ p.chat-start { text-align: center; }
 .user-message[data-received] { align-items: flex-start; }
 .user-bubble { max-width: 80%; padding: 8px 14px; border-radius: var(--r-xl); background: var(--chat-user-bg, var(--raised)); font-size: var(--fs-md); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .user-bubble.folded { max-height: 24rem; overflow: hidden; mask-image: linear-gradient(#000 80%, transparent); }
-.user-message.result .user-bubble { white-space: normal; }
 .user-bubble > strong { display: block; margin-bottom: 4px; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
 .user-unfold { align-self: flex-end; }
 .handoff-receipt { align-self:stretch; min-width:0; border:1px solid var(--line); border-radius:var(--r-md); background:var(--raised); }

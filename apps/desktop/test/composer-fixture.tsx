@@ -20,13 +20,13 @@ export function mount(targets: Target[], cwd: string) {
   fixture.render(targets.map((target, index) => {
     const key = sessionKey(target)
     const session: Session = {
-      key, target, cwd, title: `Sessão ${index + 1}`, provider: 'claude', role: 'independent',
+      key, target, cwd, title: `Sessão ${index + 1}`, provider: 'claude',
       accessMode: 'workspace-write', events: [], pendingRequests: [], running: false,
       tasks: [], queue: { items: [], paused: false },
     }
     return <section key={key} className="conversation-body">
       <div className="history-scroll">{session.title}</div>
-      <Composer session={session} connected available canExecute failed={false} onResume={()=>{}}/>
+      <Composer session={session} connected canExecute failed={false} onResume={()=>{}}/>
     </section>
   }))
 }

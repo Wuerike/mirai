@@ -31,7 +31,7 @@ async function summarize(store:Store, workspace:string) {
     e.kind,COALESCE(json_extract(e.payload,'$.role'),CASE WHEN e.kind='chat.item' THEN 'assistant' END) AS papel,json_extract(e.payload,'$.text') AS texto,
     json_extract(e.payload,'$.questions') AS perguntas FROM events e
     JOIN chat_sessions s ON s.id=json_extract(e.target,'$.sessionId')
-    WHERE s.workspace=? AND (e.kind IN ('session.opened','session.reset','chat.message','chat.question','delivery.queued') OR (e.kind='chat.item'
+    WHERE s.workspace=? AND (e.kind IN ('session.opened','session.reset','chat.message') OR (e.kind='chat.item'
       AND json_extract(e.payload,'$.kind')='text' AND json_extract(e.payload,'$.streaming')=0 AND json_extract(e.payload,'$.parentId') IS NULL))
     ORDER BY e.sequence`).all(workspace)
   const cwd=await mkdtemp(join(tmpdir(),'mirai-memory-'))

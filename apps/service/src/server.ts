@@ -19,7 +19,6 @@ import { initCleanup,recoverCleanup } from './lifecycle/remove'
 import { closeWatchers } from './files/watch'
 import { releaseFiles } from './files/use'
 import { recoverMemory } from './lifecycle/memory'
-import { recoverAssignments } from './delegations/assign'
 import { recoverPreparations } from './worktrees/prepare'
 import { closeTerminals, releaseTerminalReaders } from './environment/terminal'
 import { prepareWorkspaceRoot, workspaceRoot } from './workspaces/folder'
@@ -112,7 +111,7 @@ function serveClient(socket: Socket, store: Store, token: string,desktopToken:st
   })
 }
 
-export function recoverService(store:Store) {
+export async function recoverService(store:Store) {
   const request=command('workspace.verifyAccess',{environmentId:store.environmentId})
   const path=workspaceRoot()
   try {
@@ -127,7 +126,6 @@ export function recoverService(store:Store) {
   recoverCleanup(store)
   recoverMemory(store)
   recoverPreparations(store)
-  return Promise.all([recoverAssignments(chats),chats.deliveries.flush(true)])
 }
 
 export async function serve(environmentId: string, dataDir: string,providers?:ProviderRegistry,usageSources?:UsageSources,

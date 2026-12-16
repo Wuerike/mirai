@@ -39,7 +39,6 @@ import { updateBlockers } from '../src/updates'
 import { enqueue, queued, sessionMessageOperation } from '../src/sessions/queue'
 import { activitySessionTitles } from '../src/sessions/titles'
 import { activityDirectory } from '../src/sessions/directory'
-import { linkedAssignments, nativeDestinations } from '../src/sessions/nativeDestinations'
 
 const env={environmentId:'test'}
 
@@ -345,7 +344,7 @@ test('PACK-058 Cliente removido não provoca troca silenciosa',async t=>{
   assert.deepEqual(sent.map(item=>item.text),['histórico preservado','texto que o compositor retém'])
 })
 
-test('PACK Cliente indisponível mantém a fila e bloqueia a delegação',async t=>{
+test('PACK Cliente indisponível mantém a fila e a sessão',async t=>{
   const paths:NodeJS.ProcessEnv={}
   const {call,first,store,dir,chats}=await fixture(t,{providers:{
     ...fixtureProviders(),checkInstallation:(id,cwd)=>resolveAgentProgram(id,cwd,paths),
@@ -356,8 +355,6 @@ test('PACK Cliente indisponível mantém a fila e bloqueia a delegação',async 
   await assert.rejects(call('chat.queue.sendNow',first,{id:waiting.operationId}),/Claude Code/)
   assert.equal(queued(store,first)[0]?.text,'texto em espera')
   assert.deepEqual(chats.session(first).thread_id,null)
-  await assert.rejects(call('assignment.start',first,{title:'Filha',instruction:'Leia o arquivo'}),/Claude Code/)
-  assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM assignments').get()?.n,0)
   assert.ok(!store.events(0).some(event=>event.kind==='chat.message'))
 })
 
@@ -496,29 +493,25 @@ test('conclusão durante a reserva conserva a fila e o cancelamento despacha uma
   app['emit']({kind:'completed',threadId,turnId:'anterior',status:'completed',durationMs:2,at:Date.now()})
   await new Promise(resolve=>setImmediate(resolve))
   assert.deepEqual(queued(store,first).map(item=>item.text),['Próxima'])
-  assert.deepEqual(sent,[])
+  assert.equal(sent.length,0)
   chats.cancelUpdate()
   await t.waitFor(()=>assert.deepEqual(sent,[{thread:threadId,text:'Próxima'}]))
   assert.deepEqual(queued(store,first),[])
 })
 
-test('a reserva impede envio direto e delegação, mas mantém o resultado aguardando a origem',async t=>{
-  const {store,chats,tool,sent,first,call}=await fixture(t)
-  const assignment={title:'Teste',instruction:'Revise'}
-  const child=(await call('assignment.start',first,assignment)).target as Target
+test('a reserva de atualização impede envio direto e entre sessões',async t=>{
+  const {chats,tool,sent,first,create,store}=await fixture(t)
+  const other=await create()
   chats.reserveUpdate()
   await assert.rejects(chats.send(command('chat.send',first,{text:'Mensagem'})))
-  await assert.rejects(tool(first,'mirai_delegate',assignment))
-  chats.deliveries.queue(child,first,'Resultado')
-  await chats.deliveries.flush()
-  assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM assignments').get()?.n,1)
-  assert.equal(store.sql.prepare('SELECT state FROM chat_deliveries').get()?.state,'queued')
-  assert.deepEqual(sent.map(item=>item.text),['Revise'])
+  const args={id:other.sessionId,text:'Mensagem entre sessões',operationId:'guard'}
+  await assert.rejects(tool(first,'mirai_send_message',args))
+  assert.deepEqual(queued(store,other),[])
+  assert.equal(sent.length,0)
   chats.cancelUpdate()
-  await chats.deliveries.flush()
-  assert.equal(store.sql.prepare('SELECT state FROM chat_deliveries').get()?.state,'delivered')
-  assert.equal(sent.length,2)
-  assert.ok(sent[1].text.endsWith('\nResultado'))
+  await tool(first,'mirai_send_message',args)
+  await t.waitFor(()=>assert.equal(sent.length,1))
+  assert.match(sent[0].text,/Mensagem entre sessões/)
 })
 
 test('a reserva recusa o envio em trânsito mesmo antes do evento de início',async t=>{
@@ -560,7 +553,7 @@ test('atividade começa com a Sessão 1 aberta, sem conectar o agente',async t=>
   const strip=await call('tabs.read',scope)
   assert.deepEqual(strip.tabs,[tab]);assert.equal(strip.selected,tabKey(tab))
   assert.equal(chats.session(first).title,'Sessão 1');assert.equal(chats.session(first).accessMode,'read-only')
-  assert.equal(chats.session(first).cwd,path);assert.equal(chats.session(first).role,'independent')
+  assert.equal(chats.session(first).cwd,path)
   assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM chat_sessions').get()?.n,1)
   await call('files.create',scope,{path:'nota.txt'})
   await call('files.save',scope,{path:'nota.txt',content:'offline'})
@@ -626,16 +619,14 @@ test('sessoes independentes na raiz',async t=>{
   const requestId=randomUUID()
   const b=(await call('session.create',scope,{},requestId)).target as Target,c=await create()
   assert.deepEqual((await call('session.create',scope,{},requestId)).target,b)
-  for(const target of [a,b,c]){
-    assert.equal(chats.session(target).role,'independent');assert.equal(chats.session(target).parent,null)
-  }
+  for(const target of [a,b,c]) assert.equal(chats.session(target).cwd,path)
   assert.notEqual(b.sessionId,c.sessionId);assert.equal(chats.session(b).cwd,path);assert.equal(chats.session(c).cwd,path)
   const other=(await call('workspace.create',env,{title:'outra',selection:[]})).target as Target
   await assert.rejects(call('session.create',other,{worktreeId:tree}),/raiz da atividade/)
   await assert.rejects(create({worktreeId:tree}),/raiz da atividade/)
   await assert.rejects(call('session.create',{...scope,worktreeId:tree}),/raiz da atividade/)
   assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM chat_sessions WHERE workspace=?').get(scope.workspaceId!)?.n,3)
-  assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM write_reservations').get()?.n,0)
+  assert.equal(store.sql.prepare("SELECT 1 FROM sqlite_master WHERE name='write_reservations'").get(),undefined)
 })
 
 test('Terminal acompanha o histórico do Claude disponível',async t=>{
@@ -681,54 +672,9 @@ test('Terminal acompanha o histórico do Claude disponível',async t=>{
   assert.deepEqual(store.events(0),before)
 })
 
-test('delegacao na origem',async t=>{
-  const {call,chats,store,scope,create,checkout,tool,sent}=await fixture(t)
-  const a=await create(),b=await create(),{tree,cwd}=checkout()
-  const task={title:'Revisão',instruction:'Confira os testes',intent:'edit',worktreeIds:[tree]}
-  const child=(await call('assignment.start',a,task)).target as Target
-  assert.equal(chats.session(child).parent,a.sessionId);assert.equal(chats.session(child).cwd,cwd)
-  const blocked=(await call('assignment.start',b,task)).target as Target
-  assert.ok(store.events(0).some(e=>e.kind==='assignment.conflict' && e.target.sessionId===blocked.sessionId))
-  assert.deepEqual(store.sql.prepare('SELECT job FROM write_reservations WHERE tree=?').all(tree).map(r=>r.job),[child.delegationId])
-  await call('session.setAccessMode',a,{accessMode:'read-only'})
-  assert.equal(chats.session(child).accessMode,'read-only')
-  await call('session.setAccessMode',child,{accessMode:'full-access'})
-  assert.equal(chats.session(child).accessMode,'full-access')
-  assert.equal(chats.session(a).accessMode,'read-only')
-  await call('session.setAccessMode',child,{accessMode:'read-only'})
-  await tool(child,'mirai_ask',{question:'Incluir integração?'})
-  await assert.rejects(tool(child,'mirai_result',{result:'prematuro'}),/pergunta pendente/)
-  assert.equal(store.sql.prepare('SELECT 1 FROM chat_deliveries WHERE id=?').get(child.delegationId!),undefined)
-  assert.deepEqual(JSON.parse(await tool(b,'mirai_questions')),[])
-  assert.equal(JSON.parse(await tool(a,'mirai_questions'))[0].delegationId,child.delegationId)
-  await assert.rejects(call('assignment.forward',b,{delegationId:child.delegationId,text:'Não'}),/outra sessão/)
-  const question=store.events(0).find(e=>e.kind==='chat.question')!
-  await call('chat.answer',child,{text:'Sim',requestId:question.payload.requestId})
-  await call('assignment.forward',a,{delegationId:child.delegationId,text:'Também verifique o SDK'})
-  assert.equal(sent.find(s=>s.text==='Também verifique o SDK')?.thread,chats.session(child).thread_id)
-  assert.deepEqual(JSON.parse(await tool(a,'mirai_questions')),[])
-  await call('tabs.save',scope,{revision:0,tabs:[{kind:'session',target:b}],selected:tabKey({kind:'session',target:b})})
-  await tool(child,'mirai_result',{result:'testes revisados'});await chats.deliveries.flush()
-  assert.deepEqual(store.events(0).filter(e=>e.kind==='chat.message' && e.payload.role==='result').map(e=>[e.target.sessionId,e.payload.text]),[[a.sessionId,'testes revisados']])
-  assert.deepEqual(sent.filter(s=>s.text.includes('testes revisados')).map(s=>s.thread),[chats.session(a).thread_id])
-  assert.equal((await call('tabs.read',scope)).selected,tabKey({kind:'session',target:b}))
-  assert.equal(store.sql.prepare('SELECT 1 FROM write_reservations WHERE job=?').get(child.delegationId!),undefined)
-  await call('session.end',child);await call('session.resume',child)
-  assert.equal(chats.session(child).parent,a.sessionId);assert.equal(chats.session(child).accessMode,'read-only')
-  await assert.rejects(tool(child,'mirai_file',{operation:'write',path:'x',content:'x'}),/encerrada/)
-  await assert.rejects(call('chat.rewind',child,{turnId:'tentativa',restoreFiles:true}),
-    {issue:{code:'unknownCommand',args:['chat.rewind']}})
-  // Recover the inconsistent state saved by older services: the answer is human history, not another agent turn.
-  const previousAnswers=sent.length
-  store.sql.prepare('INSERT INTO pending_questions VALUES(?,?,?)').run(child.conversationId!,JSON.stringify('legacy'),'[{"question":"Antiga?"}]')
-  await call('chat.answer',child,{requestId:'legacy',text:'Sim, antiga'})
-  assert.deepEqual(JSON.parse(await tool(a,'mirai_questions')),[]);assert.equal(sent.length,previousAnswers)
-  await call('session.end',child)
-})
-
 test('reset e conferencia',async t=>{
-  const {call,chats,create,store,tool,sent}=await fixture(t)
-  let a=await create();const b=await create()
+  const {call,create,store,tool}=await fixture(t)
+  let a=await create()
   const menu=(await call('chat.commands',a)).commands as {name:string;description:string}[]
   assert.deepEqual(menu.filter(c=>c.description==='Reiniciar contexto desta sessão').map(c=>c.name).sort(),['clear','new'])
   for (const text of ['/new','/clear']) {
@@ -744,19 +690,6 @@ test('reset e conferencia',async t=>{
     await assert.rejects(tool(a,'mirai_history'),/Autorize/)
     await call('chat.allowHistory',a);assert.match(await tool(a,'mirai_history'),/mensagem anterior/)
   }
-  const child=(await call('assignment.start',a,{title:'Conferir',instruction:'ler'})).target as Target
-  chats.deliveries.queue(child,a,'resultado')
-  store.sql.prepare("UPDATE chat_deliveries SET state='uncertain' WHERE id=?").run(child.delegationId!)
-  const decision={decision:'resend',delegationId:child.delegationId}
-  const next=(await call('chat.send',a,{text:'/new'})).target as Target
-  const sentBefore=sent.length
-  await assert.rejects(call('delivery.decide',a,{...decision,destination:a}),/conversa de origem mudou/)
-  assert.equal(sent.length,sentBefore)
-  await assert.rejects(call('delivery.decide',a,{...decision,destination:b}),/destino/)
-  await assert.rejects(call('delivery.decide',b,decision),/não pertence/)
-  await call('delivery.decide',a,{...decision,destination:next})
-  assert.deepEqual(store.events(0).findLast(e=>e.kind==='delivery.delivered')?.target,next)
-  assert.equal(sent.at(-1)?.thread,chats.session(next).thread_id)
 })
 
 test('pendencias de encerramento',async t=>{
@@ -778,28 +711,8 @@ test('pendencias de encerramento',async t=>{
   }
   store.sql.prepare("INSERT INTO chat_queue VALUES('q',?,?,'op','esperar','[]',0,1,1)").run(a.sessionId!,a.conversationId!)
   await blocks(/fila/);await call('chat.queue.remove',a,{id:'q'})
-  const child=(await call('assignment.start',a,{title:'Testes',instruction:'ler'})).target as Target
-  await blocks(/atribuição pendente: Testes/)
-  store.append(req,'turn.completed',{});await call('assignment.end',child)
-  chats.deliveries.queue(child,a,'resultado')
-  for(const state of ['queued','sending','uncertain']){
-    store.sql.prepare('UPDATE chat_deliveries SET state=? WHERE id=?').run(state,child.delegationId!);await blocks(/entrega/)
-  }
-  await call('delivery.decide',a,{decision:'received',delegationId:child.delegationId});await call('session.end',a)
-
-  const origin=await create(),job=(await call('assignment.start',origin,{title:'Entrega concorrente',instruction:'ler'})).target as Target
-  let sending!:()=>void,ack!:(id:string)=>void
-  const started=new Promise<void>(resolve=>{sending=resolve}),confirmed=new Promise<string>(resolve=>{ack=resolve})
-  const destinations:string[]=[]
-  t.mock.method(Claude.prototype,'send',async(thread:string)=>{destinations.push(thread);sending();return confirmed})
-  await chats['tool'](chats.session(job),{tool:'mirai_result',args:{result:'fim'},kind:'tool',threadId:'test',requestId:'result',callId:'result'})
-  await started
-  const closing=call('session.end',origin)
-  assert.equal(chats.session(origin).ended_at,null)
-  assert.equal(store.sql.prepare('SELECT state FROM chat_deliveries WHERE id=?').get(job.delegationId!)?.state,'sending')
-  // The provider ack completes the delivery; only then may closure take the same session lock.
-  const destination=chats.session(origin).thread_id;ack(randomUUID());await closing
-  assert.deepEqual(destinations,[destination]);assert.equal(store.sql.prepare('SELECT state FROM chat_deliveries WHERE id=?').get(job.delegationId!)?.state,'delivered')
+  await call('session.end',a)
+  assert.ok(chats.session(a,true).ended_at)
 })
 
 test('encerrar e retomar',async t=>{
@@ -841,26 +754,21 @@ test('encerrar e retomar',async t=>{
 
 test('migracao e protecoes',async t=>{
   const {store,scope,path,call,create,checkout,chats,first:a}=await fixture(t,{accessMode:'read-only'})
-  const {cwd}=checkout(),child=(await call('assignment.start',a,{title:'Teste',instruction:'ler'})).target as Target
+  const {cwd}=checkout()
   await call('chat.send',a,{text:'mensagem legada'});const thread=chats.session(a).thread_id
   const sql=store.sql
-  sql.exec(`UPDATE chat_sessions SET role='principal' WHERE role='independent';
-    CREATE UNIQUE INDEX principal_per_workspace ON chat_sessions(workspace) WHERE role='principal';
-    DROP TABLE navigation; CREATE TABLE navigation(singleton INTEGER PRIMARY KEY,session_id TEXT REFERENCES chat_sessions(id));
+  sql.exec(`DROP TABLE navigation; CREATE TABLE navigation(singleton INTEGER PRIMARY KEY,session_id TEXT REFERENCES chat_sessions(id));
     DELETE FROM workspace_ownership; ALTER TABLE chat_sessions DROP COLUMN ended_at`)
   sql.prepare('INSERT INTO navigation VALUES(1,?)').run(a.sessionId!)
   sql.prepare("UPDATE events SET target=?,payload=json_remove(payload,'$.initialSession') WHERE kind='workspace.created'").run(JSON.stringify(a))
-  sql.prepare(`UPDATE events SET payload=json_set(payload,'$.role','principal','$.title','Principal') WHERE kind='session.opened' AND json_extract(target,'$.sessionId')=?`).run(a.sessionId!)
-  chats.deliveries.queue(child,a,'pendente')
   for(let i=0;i<2;i++){
     initRestore(store)
-    assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM chat_sessions').get()?.n,2)
+    assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM chat_sessions').get()?.n,1)
     assert.equal(chats.session(a).thread_id,thread);assert.equal(chats.session(a).accessMode,'read-only')
     assert.ok(store.events(0).some(e=>e.kind==='chat.message' && e.target.conversationId===a.conversationId && e.payload.text==='mensagem legada'))
   }
-  assert.equal(chats.session(a).role,'independent');assert.equal(chats.session(a).cwd,path)
-  assert.deepEqual(JSON.parse(String(sql.prepare('SELECT target FROM chat_deliveries').get()?.target)),a)
-  assert.equal(chats.session(child).parent,a.sessionId);assert.deepEqual((await call('navigation.read',env)).target,scope)
+  assert.equal(chats.session(a).cwd,path)
+  assert.deepEqual((await call('navigation.read',env)).target,scope)
   await create();assert.equal((await call('tabs.read',scope)).selected,tabKey({kind:'session',target:a}))
   adoptLegacyFolder(store,scope.workspaceId!);sql.exec('DELETE FROM workspace_ownership')
   sql.prepare("UPDATE events SET target=? WHERE kind='workspace.created'").run(JSON.stringify(scope))
@@ -878,7 +786,7 @@ test('migracao e protecoes',async t=>{
   assert.equal((await call('terminal.read',repo,{id:term.id})).review,'git status')
   const req=command('provider.event',{...a,turnId:randomUUID()});store.append(req,'turn.started',{})
   assert.match(String(impediment(store,item)),/Tarefa em uso/)
-  store.append(req,'turn.completed',{});await chats.deliveries.flush();await call('assignment.end',child);await call('session.end',a)
+  store.append(req,'turn.completed',{});await call('session.end',a)
   assert.throws(()=>chats.session(a),/encerrada/)
 })
 
@@ -928,55 +836,6 @@ test('MEM-01 link do README abre guia que documenta o ciclo completo da memória
   const other = (await call('workspace.create', env, {title:'Sem memória',selection:[]})).target as Target
   await call('memory.dismiss', other)
   assert.equal((await call('memory.read', other)).state, 'dismissed')
-})
-
-test('ASSIGN-02 resultado final sem pendências conclui atribuição e chega uma vez à origem', async t => {
-  const {call, chats, store, first, tool, db} = await fixture(t)
-  const child = (await call('assignment.start', first, {title:'Dizer oi', instruction:'Cumprimente a pessoa'})).target as Target
-  const app = await chats.connect(chats.session(child))
-  assert.ok(app instanceof Claude)
-  const threadId = chats.session(child).thread_id!
-  const turn = (turnId:string, text:string) => {
-    const at = Date.now()
-    app['emit']({kind:'started',threadId,turnId,at})
-    app['emit']({kind:'item',threadId,turnId,item:{kind:'text',itemId:turnId,text,streaming:false,at}})
-    return () => app['emit']({kind:'completed',threadId,turnId,status:'completed',durationMs:2,at})
-  }
-  const count = () => store.events(0).filter(e => e.kind === 'delivery.queued').length
-  await tool(child, 'mirai_ask', {question:'Qual idioma?'})
-  turn('question', 'Aguardando idioma')()
-  assert.equal(count(),0)
-  const q = store.events(0).find(e=>e.kind==='chat.question')!
-  await call('chat.answer',child,{text:'Português',requestId:q.payload.requestId})
-  const approval = command('test.approval',child)
-  store.append(approval,'chat.request',{kind:'approval',state:'pending',requestId:'approve-1'})
-  const gated = turn('approval', 'Aguardando autorização')
-  gated()
-  store.append(approval,'chat.request',{kind:'approval',state:'allowed',requestId:'approve-1'})
-  gated()
-  assert.equal(count(),0)
-  store.sql.prepare("INSERT INTO chat_queue VALUES('later',?,?,'queued-op','aguarde','[]',0,1,1)").run(child.sessionId!,child.conversationId!)
-  turn('queue','Aguardando a próxima instrução')()
-  await call('chat.queue.remove',child,{id:'later'})
-  assert.equal(count(),0)
-  const finish = turn('final','Oi! 👋')
-  finish()
-  await chats.deliveries.flush()
-  assert.equal(count(),1)
-  assert.equal(store.events(0).filter(e=>e.kind==='assignment.updated').at(-1)?.payload.state,'completed')
-  assert.deepEqual(store.events(0).filter(e=>e.kind==='chat.message' && e.payload.role==='result').map(e=>[e.target.sessionId,e.payload.text]),[[first.sessionId,'Oi! 👋']])
-  finish()
-  await tool(child,'mirai_result',{result:'Oi! 👋'})
-  await chats.deliveries.flush()
-  assert.equal(count(),1)
-  assert.equal(store.events(0).filter(e=>e.kind==='assignment.updated').at(-1)?.payload.state,'completed')
-  assert.deepEqual(store.events(0).filter(e=>e.kind==='chat.message' && e.payload.role==='result').map(e=>[e.target.sessionId,e.payload.text]),[[first.sessionId,'Oi! 👋']])
-  const fresh = new Store(db,env.environmentId)
-  try {
-    await recoverService(fresh)
-    assert.equal(fresh.events(0).filter(e=>e.kind==='delivery.delivered').length,1)
-    assert.equal(fresh.sql.prepare('SELECT state FROM chat_deliveries WHERE id=?').get(child.delegationId!)?.state,'delivered')
-  } finally {chatsFor(fresh).close();fresh.close()}
 })
 
 test('ACCESS-02 primeira abertura via npm e mudança de raiz verificam o diretório efetivo',async t=>{
@@ -1111,7 +970,7 @@ test('SESS-09 Duas sessões editam o mesmo worktree sem reserva nem aviso',async
   assert.ok(!store.events(0).some(e=>e.kind==='assignment.conflict'||e.kind==='assignment.authorized'))
 })
 
-test('modo da sessão, reserva de edição e recusa do disco identificam o arquivo e preservam seu conteúdo',async t=>{
+test('modo da sessão e recusa do disco identificam o arquivo e preservam seu conteúdo',async t=>{
   const {chats,path,first,tool,call}=await fixture(t)
   const args={operation:'write',path:'dados.csv',content:'alterado'}
   const file=join(path,args.path)
@@ -1119,8 +978,6 @@ test('modo da sessão, reserva de edição e recusa do disco identificam o arqui
   await call('session.setAccessMode',first,{accessMode:'read-only'})
   await assert.rejects(tool(first,'mirai_file',args),(e:Error)=>e.message.includes(file) && /modo desta sessão/.test(e.message))
   await call('session.setAccessMode',first,{accessMode:'workspace-write'})
-  const child=(await call('assignment.start',first,{title:'Leitura',instruction:'Ler',intent:'read',worktreeIds:[]})).target as Target
-  await assert.rejects(tool(child,'mirai_file',args),(e:Error)=>e.message.includes(file) && /reserva de edição/.test(e.message))
   if(process.platform!=='win32' && process.getuid?.()!==0){
     chmodSync(path,0o500)
     try {await assert.rejects(tool(first,'mirai_file',args),(e:Error)=>e.message.includes(file) && /sistema de arquivos.*EACCES/.test(e.message))}
@@ -1182,36 +1039,6 @@ test('registro de provedores conduz envio, eventos, ferramentas, modo, interrup�
   assert.equal(opened,thread)
   await chats.disconnectSession(first.sessionId!)
   assert.equal(closed,true)
-})
-
-test('migração associa conversas antigas e de filha a Claude sem abrir processos ou avançar posições na reabertura',async t=>{
-  const {call,first,create,store,db,chats,open}=await fixture(t)
-  const unopened=await create()
-  const send=async(target:Target,text:string)=>{
-    await call('chat.send',target,{text})
-    return {session_id:target.sessionId,conversation:target.conversationId,provider:'claude',
-      thread_id:chats.session(target).thread_id,last_sequence:store.events(0).findLast(e=>e.kind==='chat.message' && e.target.conversationId===target.conversationId)!.sequence}
-  }
-  const old=await send(first,'antes do reset')
-  const current=(await call('chat.send',first,{text:'/clear'})).target as Target
-  const next=await send(current,'depois do reset')
-  const child=(await call('assignment.start',current,{title:'Filha',instruction:'Ler o projeto',intent:'read'})).target as Target
-  const delegated=await send(child,'mensagem para a filha')
-  const expect=[old,next,delegated].sort((a,b)=>String(a.conversation).localeCompare(String(b.conversation)))
-  const count=open.mock.callCount()
-  store.sql.exec('DROP TRIGGER native_thread_created; DROP TRIGGER native_thread_changed; DROP TABLE native_conversations; ALTER TABLE chat_sessions DROP COLUMN provider')
-  for(let i=0;i<2;i++){
-    const again=new Store(db,env.environmentId)
-    try {
-      const restored=chatsFor(again)
-      assert.deepEqual(again.sql.prepare('SELECT session_id,conversation,provider,thread_id,last_sequence FROM native_conversations ORDER BY conversation').all().map(row=>({...row})),expect)
-      assert.equal(restored.session(unopened).thread_id,null)
-      assert.equal(restored.session(current).thread_id,next.thread_id)
-      assert.equal(restored.session(child).parent,first.sessionId)
-      assert.equal(open.mock.callCount(),count)
-      restored.close()
-    } finally {again.close()}
-  }
 })
 
 test('posição nativa avança para o provedor que recebeu a mensagem e sobrevive ao reinício',async t=>{
@@ -1461,90 +1288,6 @@ test('reinício conserva prévia anterior ao envio e interrompe repetição apó
   }finally{restored.close();reopened.close()}
 })
 
-test('ACCESS-07 modo aprovação e reserva são distinguidos e respeitados após troca',async t=>{
-  const {Codex}=await import('../src/providers/codex')
-  const {spawn}=await import('node:child_process')
-  const {resolve}=await import('node:path')
-  const launch=(cwd:string)=>({cwd,child:spawn(process.execPath,[resolve('apps/service/test/fixtures/codex-access.mjs')],{cwd,stdio:'pipe'})})
-  const providers:ProviderRegistry={
-    codex:(cwd,emit,p)=>new Codex(cwd,emit,p,launch),
-    claude:(cwd,emit,p)=>{
-      const source=new Claude(cwd,emit,p)
-      // The source finishes its turn without declaring the assignment complete.
-      source.send=async threadId=>{
-        const turnId=randomUUID(),at=Date.now()
-        emit({kind:'started',threadId,turnId,at})
-        emit({kind:'completed',threadId,turnId,at,status:'completed',durationMs:0})
-        return turnId
-      }
-      return source
-    },
-  }
-  const {first,path,call}=await fixture(t,{providers})
-  const file=join(path,'relatorio.csv'),original='nome,valor\nMirai,7\n'
-  writeFileSync(file,original)
-  const untouched=join(path,'preservado.csv')
-  writeFileSync(untouched,'independente')
-  const events=async(after=0)=>(await call('events.read',env,{after})).events as MiraiEvent[]
-  async function waitEvent(target:Target,after:number,kind:string,match:(p:Data)=>boolean=()=>true){
-    for(let i=0;i<500;i++){
-      const event=(await events(after)).find(e=>e.target.sessionId===target.sessionId && e.kind===kind && match(e.payload))
-      if(event)return event
-      await new Promise(r=>setTimeout(r,10))
-    }
-    assert.fail('Evento ausente: '+kind)
-  }
-  const cursor=async()=>(await events()).at(-1)?.sequence??0
-  async function switchToCodex(target:Target){
-    const after=await cursor()
-    const review=await call('handoff.preview',target,{provider:'codex'})
-    assert.equal(review.source,'claude')
-    const confirmed=await call('handoff.confirm',target,{id:review.id,text:'Contexto conferido'})
-    assert.equal(confirmed.state,'delivered')
-    await waitEvent(target,after,'session.provider',p=>p.provider==='codex')
-    await waitEvent(target,after,'turn.completed')
-  }
-  async function blockedWrite(target:Target,reason:RegExp){
-    const after=await cursor()
-    await call('chat.send',target,{text:'escrita mediada'})
-    const failed=await waitEvent(target,after,'chat.item',p=>p.name==='mirai_file' && p.state==='failed')
-    assert.equal(failed.payload.provider,'codex')
-    assert.match(String(failed.payload.output),reason)
-    assert.ok(String(failed.payload.output).includes(file))
-    await waitEvent(target,after,'turn.completed')
-    assert.equal(readFileSync(file,'utf8'),original)
-  }
-  const holder=(await call('assignment.start',first,{title:'Editor',instruction:'Aguardar',intent:'edit'})).target as Target
-  const reader=(await call('assignment.start',first,{title:'Revisão',instruction:'Aguardar',intent:'read'})).target as Target
-  await switchToCodex(reader)
-  await blockedWrite(reader,/reserva de edição/)
-  const beforeConflict=await cursor()
-  await call('assignment.promote',reader)
-  const conflict=await waitEvent(reader,beforeConflict,'assignment.conflict')
-  assert.deepEqual((conflict.payload.blockers as {target:Target}[]).map(b=>b.target.sessionId),[holder.sessionId])
-  await call('assignment.end',reader)
-  await call('assignment.end',holder)
-  await call('session.setAccessMode',first,{accessMode:'read-only'})
-  await switchToCodex(first)
-  await blockedWrite(first,/modo desta sessão/)
-  await call('session.setAccessMode',first,{accessMode:'full-access'})
-  for(const decision of ['deny','allow']){
-    const after=await cursor()
-    await call('chat.send',first,{text:'edição nativa'})
-    const card=await waitEvent(first,after,'chat.request',p=>p.state==='pending')
-    assert.equal(card.payload.kind,'approval')
-    assert.equal(card.payload.tool,'Edit')
-    assert.equal((card.payload.input as Data).path,file)
-    assert.equal(readFileSync(file,'utf8'),original)
-    await call('chat.respond',first,{requestId:card.payload.requestId,decision})
-    await waitEvent(first,after,'chat.request',p=>p.requestId===card.payload.requestId && p.state===(decision==='deny'?'denied':'allowed'))
-    await waitEvent(first,after,'chat.item',p=>p.kind==='text' && p.text===(decision==='deny'?'decline':'accept'))
-    await waitEvent(first,after,'turn.completed')
-    assert.equal(readFileSync(file,'utf8'),decision==='allow'?'edição autorizada':original)
-    assert.equal(readFileSync(untouched,'utf8'),'independente')
-  }
-})
-
 test('PACK-003 Renomear preserva o ID e atualiza o título', async t => {
   const runtime = packProviders()
   const { store, call, create, scope, first, chats } = await fixture(t, { providers: runtime.providers })
@@ -1554,7 +1297,7 @@ test('PACK-003 Renomear preserva o ID e atualiza o título', async t => {
   const thread = chats.session(first).thread_id!
   const listing = async () => (await runtime.result(thread, 'mirai_list_sessions')).sessions as Data[]
   assert.equal(activitySessionTitles(store, scope.workspaceId!, 'en').get(key), 'Session 2')
-  const entry = { id: target.sessionId, title: 'Session 2', type: 'independent', available: true }
+  const entry = { id: target.sessionId, title: 'Session 2', available: true }
   assert.deepEqual((await listing()).find(e => e.id === entry.id), entry)
   assert.deepEqual((await call('session.rename', target, { title: 'Sessão 42' })).target, target)
   assert.deepEqual((await listing()).find(e => e.id === entry.id), { ...entry, title: 'Sessão 42' })
@@ -1566,24 +1309,13 @@ test('PACK-003 Renomear preserva o ID e atualiza o título', async t => {
   }
 })
 
-test('PACK títulos de ramificação, terminal e contador usam o idioma da interface', async t => {
-  const { store, scope, first, call } = await fixture(t)
-  const record = (title: string, titleSource: Data) => {
-    const target = { ...scope, sessionId: randomUUID(), conversationId: randomUUID() }
-    store.append(command('session.create', target), 'session.opened', { title, titleSource, role: 'branch' })
-    return sessionKey(target)
+test('PACK título numerado acompanha o idioma da interface',async t=>{
+  const {first,create,store}=await fixture(t)
+  const second=await create()
+  for(const [locale,name] of [['pt-BR','Sessão'],['en','Session']] as const){
+    const titles=projectSessions(store.events(0),locale)
+    assert.deepEqual(titles.map(s=>[s.target.sessionId,s.title]),[[first.sessionId,name+' 1'],[second.sessionId,name+' 2']])
   }
-  const branch = record('Sessão 1 · ramificação', { kind: 'branch', sessionId: first.sessionId, base: 'Sessão 1' })
-  const terminal = record('Conversa do terminal', { kind: 'terminal' })
-  assert.deepEqual([...activitySessionTitles(store, scope.workspaceId!, 'en')], [
-    [sessionKey(first), 'Session 1'], [branch, 'Session 1 · branch'], [terminal, 'Terminal conversation'],
-  ])
-  assert.deepEqual([...activitySessionTitles(store, scope.workspaceId!, 'pt-BR')], [
-    [sessionKey(first), 'Sessão 1'], [branch, 'Sessão 1 · ramificação'], [terminal, 'Conversa do terminal'],
-  ])
-  const reset = (await call('chat.send', first, { text: '/clear' })).target as Target
-  await call('session.rename', reset, { title: 'Resumo' })
-  assert.equal(activitySessionTitles(store, scope.workspaceId!, 'en').get(sessionKey(first)), 'Resumo')
 })
 
 function packTask(threadId: string, description: string, state: 'running' | 'completed' = 'running'): ProviderEvent {
@@ -1591,71 +1323,6 @@ function packTask(threadId: string, description: string, state: 'running' | 'com
     taskId: 'arbitrary/provider/id', description, background: true, state, at: 100, startedAt: 100,
   } }
 }
-
-test('PACK-004 Filha e subagente vinculados usam o escopo do pai', async t => {
-  const runtime = packProviders()
-  const { store, call, scope, first, create, chats } = await fixture(t, { providers: runtime.providers })
-  const child = (await call('assignment.start', first, { title: 'Filha', instruction: 'Revisar' })).target as Target
-  const peer = await create()
-  const outside = (await call('workspace.create', env, { title: 'Externa', selection: [] })).target as Target
-  const external = ((await call('tabs.read', outside)).tabs as WorkspaceTab[])[0].target
-  const externalChild = (await call('assignment.start', external, { title: 'Filha', instruction: 'Revisar' })).target as Target
-  for (const [target, name] of [[first, 'Pesquisa'], [peer, 'Inspeção'], [external, 'Pesquisa']] as const) {
-    await call('chat.reconnect', target)
-    const thread = chats.session(target).thread_id!
-    runtime.connections.get(thread)!.receive(packTask(thread, name))
-  }
-  assert.equal(linkedAssignments(store, scope.workspaceId!).get(child.sessionId!)?.parent, first.sessionId)
-  const native = nativeDestinations(store, scope.workspaceId!)
-  assert.deepEqual(native.map(d => [d.title, d.parentId, d.conversationId, d.workspaceId]), [
-    ['Pesquisa', first.sessionId, first.conversationId, first.workspaceId],
-    ['Inspeção', peer.sessionId, peer.conversationId, peer.workspaceId],
-  ])
-  assert.equal(new Set(native.map(d => d.id)).size, 2)
-  assert.deepEqual(nativeDestinations(store, scope.workspaceId!), native)
-  const inner = [
-    { id: first.sessionId, title: 'Session 1', type: 'independent', available: true },
-    { id: child.sessionId, title: 'Filha', type: 'delegated', available: true },
-    { id: peer.sessionId, title: 'Session 2', type: 'independent', available: true },
-    ...native.map(({id,title}) => ({ id, title, type: 'native', available: false })),
-  ]
-  for (const caller of [first, child])
-    assert.deepEqual((await runtime.result(chats.session(caller).thread_id!, 'mirai_list_sessions')).sessions, inner)
-  const outer = (await runtime.result(chats.session(external).thread_id!, 'mirai_list_sessions')).sessions as Data[]
-  assert.deepEqual(outer.slice(0, 2), [
-    { id: external.sessionId, title: 'Session 1', type: 'independent', available: true },
-    { id: externalChild.sessionId, title: 'Filha', type: 'delegated', available: true },
-  ])
-  assert.equal(outer.length, 3)
-  assert.deepEqual({ title: outer[2].title, type: outer[2].type, available: outer[2].available },
-    { title: 'Pesquisa', type: 'native', available: false })
-  assert.ok(!inner.some(destination => destination.id === outer[2].id))
-})
-
-test('PACK-005 Subagente sem vínculo não é candidato', async t => {
-  const runtime = packProviders()
-  const { store, call, scope, first, create, chats } = await fixture(t, { providers: runtime.providers })
-  const peer = await create()
-  await call('chat.reconnect', first)
-  await call('chat.reconnect', peer)
-  const old = chats.session(first)
-  runtime.connections.get(old.thread_id!)!.receive(packTask(old.thread_id!, 'Conversa antiga', 'completed'))
-  assert.equal((await runtime.result(old.thread_id!, 'mirai_list_sessions', { name: 'Conversa antiga' })).status, 'unique')
-  const reset = (await call('chat.send', first, { text: '/clear' })).target as Target
-  const orphan = packTask(old.thread_id!, 'Sem vínculo')
-  if (orphan.kind !== 'task') assert.fail('expected a task')
-  store.append(command('provider.event', peer), 'chat.task', { ...orphan.task, nativeThreadId: old.thread_id, provider: 'claude' })
-  store.append(command('provider.event', { ...scope, sessionId: 'claude:apparently-valid', conversationId: first.conversationId }),
-    'chat.task', { ...orphan.task, description: 'ID aparente', nativeThreadId: old.thread_id, provider: 'claude' })
-  assert.deepEqual(nativeDestinations(store, scope.workspaceId!), [])
-  const thread = chats.session(reset).thread_id!
-  runtime.connections.get(thread)!.receive(packTask(thread, 'Vínculo atual'))
-  const valid = await runtime.result(thread, 'mirai_list_sessions', { name: 'Vínculo atual' })
-  assert.equal(valid.status, 'unique')
-  assert.equal(valid.destination.type, 'native')
-  for (const name of ['Conversa antiga', 'Sem vínculo', 'ID aparente'])
-    assert.deepEqual(await runtime.result(thread, 'mirai_list_sessions', { name }), { status: 'missing' })
-})
 
 test('PACK-001 Lista só a atividade da conexão', async t => {
   const { call, first, create, tool, chats } = await fixture(t)
@@ -1717,38 +1384,27 @@ test('PACK-002 Inclui sessões abertas sem aba', async t => {
   assert.deepEqual((await call('tabs.read', scope)).tabs, [firstTab])
   await call('chat.send', first, { text: 'Consulte as sessões', displayLocale: 'pt-BR' })
   assert.deepEqual(JSON.parse(await tool(first, 'mirai_list_sessions')).sessions.find((e: Data) => e.id === peer.sessionId), {
-    id: peer.sessionId, title: 'Sessão 2', type: 'independent', available: true,
+    id: peer.sessionId, title: 'Sessão 2', available: true,
   })
   await call('session.rename', peer, { title: 'Pronta para revisão' })
   assert.deepEqual(JSON.parse(await tool(first, 'mirai_list_sessions')).sessions.find((e: Data) => e.id === peer.sessionId), {
-    id: peer.sessionId, title: 'Pronta para revisão', type: 'independent', available: true,
+    id: peer.sessionId, title: 'Pronta para revisão', available: true,
   })
 })
 
-test('PACK-018 Cada entrada tem tipo título ID e disponibilidade', async t => {
-  const runtime = packProviders()
-  const { call, first, create, chats } = await fixture(t, { providers: runtime.providers })
-  const ended = await create()
-  await call('session.end', ended)
-  const child = (await call('assignment.start', first, { title: 'Delegada', instruction: 'Revisar' })).target as Target
-  await call('chat.send', first, { text: 'Abrir o diretório' })
-  const thread = chats.session(first).thread_id!
-  const published = [
-    { id: first.sessionId, title: 'Session 1', type: 'independent', available: true },
-    { id: ended.sessionId, title: 'Session 2', type: 'independent', available: false },
-    { id: child.sessionId, title: 'Delegada', type: 'delegated', available: true },
-  ]
-  const connection = runtime.connections.get(thread)!
-  connection.receive(packTask(thread, 'Fundo'))
-  const { sessions } = await runtime.result(thread, 'mirai_list_sessions')
-  const native = sessions[3]
-  assert.equal(typeof native?.id, 'string')
-  assert.ok(native.id.trim())
-  assert.deepEqual(sessions, [...published, { id: native.id, title: 'Fundo', type: 'native', available: false }])
-  assert.equal(new Set(sessions.map((e: Data) => e.id)).size, 4)
-  connection.receive(packTask(thread, 'Fundo concluído', 'completed'))
-  const after = await runtime.result(thread, 'mirai_list_sessions')
-  assert.deepEqual(after.sessions, [...published, { id: native.id, title: 'Fundo concluído', type: 'native', available: false }])
+test('PACK-018 Diretório lista apenas sessões comuns com ID título e disponibilidade', async t => {
+  const runtime=packProviders()
+  const {call,first,create,chats}=await fixture(t,{providers:runtime.providers})
+  const ended=await create()
+  await call('session.end',ended)
+  await call('chat.send',first,{text:'Abrir o diretório'})
+  const thread=chats.session(first).thread_id!
+  runtime.connections.get(thread)!.receive(packTask(thread,'Subagente'))
+  assert.deepEqual((await runtime.result(thread,'mirai_list_sessions')).sessions,[
+    {id:first.sessionId,title:'Session 1',available:true},
+    {id:ended.sessionId,title:'Session 2',available:false},
+  ])
+  assert.equal((await runtime.result(thread,'mirai_list_sessions',{name:'Subagente'})).status,'missing')
 })
 
 test('PACK-006 Sessão 2 ignora homônima externa', async t => {
@@ -1953,6 +1609,22 @@ test('PACK-010 Recusa ID externo e escopo global com acesso total', async t => {
   assert.equal(open.mock.callCount(), 0)
 })
 
+test('SESS-07 Pedido e resultado chegam por mensagem e ambas as sessões continuam disponíveis', async t => {
+  const {first,create,tool,store,chats}=await fixture(t)
+  const peer=await create()
+  await tool(first,'mirai_send_message',{id:peer.sessionId,text:'Revise este arquivo',operationId:'pedido'})
+  await tool(peer,'mirai_send_message',{id:first.sessionId,text:'Revisão concluída',operationId:'resultado'})
+  const delivered=()=>store.events(0,512).filter(event=>event.kind==='chat.message'&&event.payload.role==='session')
+  await t.waitFor(()=>assert.equal(delivered().length,2))
+  assert.deepEqual(delivered().map(event=>[event.target.sessionId,event.payload.text]),[
+    [peer.sessionId,'Revise este arquivo'],[first.sessionId,'Revisão concluída'],
+  ])
+  const directory=JSON.parse(await tool(first,'mirai_list_sessions')).sessions as Data[]
+  assert.deepEqual(directory.map(session=>[session.id,session.available]),[[first.sessionId,true],[peer.sessionId,true]])
+  assert.equal(chats.session(first).ended_at,null)
+  assert.equal(chats.session(peer).ended_at,null)
+})
+
 test('PACK-012 Nome único entrega uma vez sem confirmação', async t => {
   const { first, call, create, chats, sent, tool } = await fixture(t)
   const target = await create()
@@ -1974,10 +1646,10 @@ test('PACK-016 Alvo encerrado ou sem canal não recebe', async t => {
   const parent = chats.session(first)
   const app = await chats.connect(parent)
   chats['onEvent'](parent, app, packTask(parent.thread_id!, 'Pesquisa nativa'))
-  const native = JSON.parse(await tool(first, 'mirai_list_sessions', { name: 'Pesquisa nativa' })).destination
+  assert.equal(JSON.parse(await tool(first, 'mirai_list_sessions', { name: 'Pesquisa nativa' })).status,'missing')
   const blocked = await create()
   t.mock.method(Claude.prototype, 'open', async () => { throw Error('no channel') })
-  for (const id of [target.sessionId, native.id, blocked.sessionId])
+  for (const id of [target.sessionId, blocked.sessionId])
     await assert.rejects(tool(first, 'mirai_send_message', { id, text: 'Não entregar' }),
       { issue: { code: 'sessionDestinationUnavailable', args: [] } })
   assert.deepEqual(sent, [])
@@ -2044,306 +1716,4 @@ test('PACK confirmação perdida consulta o histórico antes de confirmar a entr
   assert.equal(status(), 'delivered')
   assert.equal(pool.length, 1)
   assert.match(pool[0], /Confirmação perdida$/)
-})
-
-test('PACK-022 Nova delegada herda o modo', async t => {
-  const { first, call, store, tool } = await fixture(t)
-  for (const accessMode of ['read-only', 'workspace-write', 'full-access']) {
-    await call('session.setAccessMode', first, { accessMode })
-    const operation = { title: accessMode, instruction: 'Continue a tarefa' }
-    const { sessionId } = JSON.parse(await tool(first, 'mirai_delegate', operation))
-    const child = store.sql.prepare('SELECT * FROM chat_sessions WHERE id=?').get(sessionId)!
-    assert.equal(child.accessMode, accessMode)
-    assert.equal(child.access_source, 'inherited')
-    assert.equal(child.parent, first.sessionId)
-  }
-})
-
-test('PACK-037 Reabrir mantém herança e escolha explícita', async t => {
-  const { first, call, chats, store, db } = await fixture(t, { accessMode: 'full-access' })
-  const input = (title: string, accessMode?: AccessMode) =>
-    ({ title, instruction: 'Continue a tarefa', ...(accessMode && { accessMode }) })
-  const legacy = (await call('assignment.start', first, input('Legado', 'workspace-write'))).target as Target
-  chats.close()
-  store.sql.exec('ALTER TABLE chat_sessions DROP COLUMN access_source')
-  const migrated = new Store(db, env.environmentId)
-  const migrating = chatsFor(migrated,fixtureProviders())
-  const start = async (title: string, accessMode?: AccessMode) =>
-    (await dispatch(migrated, command('assignment.start', first, input(title, accessMode)))).target as Target
-  let inherited: Target, explicit: Target
-  try {
-    assert.equal(migrating.session(legacy).access_source, 'explicit')
-    assert.equal(migrating.session(legacy).accessMode, 'workspace-write')
-    inherited = await start('Herdada')
-    explicit = await start('Explícita', 'read-only')
-  } finally {
-    migrating.close()
-    migrated.close()
-  }
-  for (let reopen = 0; reopen < 2; reopen++) {
-    const fresh = new Store(db, env.environmentId)
-    const reopened = chatsFor(fresh)
-    try {
-      for (const [target, mode, source] of [
-        [inherited, 'full-access', 'inherited'], [explicit, 'read-only', 'explicit'], [legacy, 'workspace-write', 'explicit'],
-      ] as const) {
-        const session = reopened.session(target)
-        assert.equal(session.accessMode, mode)
-        assert.equal(session.access_source, source)
-        assert.equal(session.conversation, target.conversationId)
-      }
-    } finally {
-      reopened.close()
-      fresh.close()
-    }
-  }
-})
-
-async function packHumanTurn(f: Awaited<ReturnType<typeof fixture>>, target: Target, text: string) {
-  await f.call('chat.send', target, { text, displayLocale: 'pt-BR' })
-  const session = f.chats.session(target), app = await f.chats.connect(session)
-  const turnId = randomUUID(), threadId = session.thread_id!
-  f.chats['onEvent'](session, app, { kind: 'started', threadId, turnId, at: Date.now() })
-  return { session, app, threadId, turnId }
-}
-
-test('PACK-023 Pedido de revisão impede edição com origem plena', async t => {
-  const f = await fixture(t, { accessMode: 'full-access' })
-  const { first, chats, tool, store, call, path } = f
-  const { session, threadId, turnId } = await packHumanTurn(f, first, 'Delegue uma revisão sem editar nenhum arquivo.')
-  const result = await chats['tool'](session, { kind: 'tool', threadId, turnId, requestId: 'review',
-    callId: 'review', tool: 'mirai_delegate', args: { title: 'Revisora', instruction: 'Revise o código', intent: 'edit' } })
-  const { sessionId, delegationId } = JSON.parse(result)
-  const conversationId = String(store.sql.prepare('SELECT conversation FROM chat_sessions WHERE id=?').get(sessionId)!.conversation)
-  const child = { ...first, sessionId, delegationId, conversationId }
-  const write = { operation: 'write', path: 'notas.txt', content: 'alterado' }
-  const file = join(path, write.path)
-  writeFileSync(file, 'original')
-  assert.equal(chats.session(child).accessMode, 'read-only')
-  assert.equal(chats.session(child).access_source, 'explicit')
-  assert.equal(store.sql.prepare('SELECT intent FROM assignments WHERE id=?').get(delegationId)?.intent, 'read')
-  await assert.rejects(tool(child, 'mirai_file', write), { issue: { code: 'sessionReadOnly', args: [file] } })
-  await call('session.setAccessMode', first, { accessMode: 'read-only' })
-  await call('session.setAccessMode', first, { accessMode: 'full-access' })
-  assert.equal(chats.session(child).accessMode, 'read-only')
-  assert.equal(readFileSync(file, 'utf8'), 'original')
-  await call('session.setAccessMode', child, { accessMode:'workspace-write' })
-  await tool(child, 'mirai_file', write)
-  assert.equal(readFileSync(file, 'utf8'), 'alterado')
-  assert.equal(chats.session(child).accessMode, 'workspace-write')
-})
-
-test('PACK-033 Herdadas acompanham subida e descida', async t => {
-  const { first, chats, call, create, store } = await fixture(t, { accessMode: 'workspace-write' })
-  const child = (await call('assignment.start', first, { title: 'Filha', instruction: 'Continue' })).target as Target
-  const neighbor = await create()
-  for (const accessMode of ['full-access', 'workspace-write', 'read-only', 'workspace-write']) {
-    await call('session.setAccessMode', first, { accessMode })
-    assert.equal(chats.session(child).accessMode, accessMode)
-    assert.equal(chats.session(child).access_source, 'inherited')
-    assert.equal(chats.session(neighbor).accessMode, 'workspace-write')
-    assert.equal(store.events(0).findLast(e => e.kind === 'session.accessMode' && e.target.sessionId === child.sessionId)?.payload.accessMode, accessMode)
-  }
-})
-
-test('PACK-034 Escolha explícita permanece mesmo se igual à origem', async t => {
-  const { first, chats, call } = await fixture(t, { accessMode: 'workspace-write' })
-  const start = async (title: string, accessMode?: AccessMode) => (await call('assignment.start', first,
-    { title, instruction: 'Continue', ...(accessMode && { accessMode }) })).target as Target
-  const manuallyChosen = await start('Manual'), chosenAtStart = await start('Explícita', 'workspace-write')
-  await call('session.setAccessMode', manuallyChosen, { accessMode: 'workspace-write' })
-  for (const accessMode of ['full-access', 'read-only']) {
-    await call('session.setAccessMode', first, { accessMode })
-    for (const child of [manuallyChosen, chosenAtStart]) {
-      assert.equal(chats.session(child).accessMode, 'workspace-write')
-      assert.equal(chats.session(child).access_source, 'explicit')
-    }
-  }
-})
-
-test('PACK-025 Escolha manual supera o nível da origem', async t => {
-  const { first, chats, call, create } = await fixture(t, { accessMode: 'read-only' })
-  const start = async (title: string) => (await call('assignment.start', first, { title, instruction: 'Continue' })).target as Target
-  const child = await start('Alterar'), sibling = await start('Preservar'), neighbor = await create()
-  for (const accessMode of ['workspace-write', 'full-access', 'read-only']) {
-    assert.equal((await call('session.setAccessMode', child, { accessMode })).accessMode, accessMode)
-    assert.equal(chats.session(child).accessMode, accessMode)
-    assert.equal(chats.session(first).accessMode, 'read-only')
-    assert.equal(chats.session(sibling).accessMode, 'read-only')
-    assert.equal(chats.session(neighbor).accessMode, 'workspace-write')
-  }
-})
-
-test('PACK-035 Última escolha humana vence nos dois sentidos', async t => {
-  const runtime = packProviders()
-  const { first, chats, call, store } = await fixture(t, { accessMode: 'read-only', providers:runtime.providers })
-  const child = (await call('assignment.start', first, { title: 'Revisora', instruction: 'Continue' })).target as Target
-  await call('chat.send', first, { text:'Altere o acesso de Revisora para workspace-write.' })
-  const thread = chats.session(first).thread_id!
-  await call('session.setAccessMode', child, { accessMode: 'read-only' })
-  const choose = (accessMode:AccessMode) => runtime.result(thread, 'mirai_set_access', { name:'Revisora', accessMode })
-  assert.equal((await choose('workspace-write')).accessMode, 'read-only')
-  assert.equal(chats.session(child).accessMode, 'read-only')
-  runtime.finish(thread)
-
-  await call('chat.send', first, { text:'Altere o acesso de Revisora para full-access.' })
-  assert.equal((await choose('full-access')).accessMode, 'full-access')
-  assert.equal(chats.session(child).accessMode, 'full-access')
-  assert.equal(chats.session(first).accessMode, 'read-only')
-  await call('session.setAccessMode', child, { accessMode:'workspace-write' })
-  assert.equal(chats.session(child).accessMode, 'workspace-write')
-  assert.deepEqual(store.events(0).filter(e => e.kind === 'session.accessMode' && e.target.sessionId === child.sessionId)
-    .map(e => e.payload.accessMode), ['read-only','full-access','workspace-write'])
-})
-
-test('PACK-036 Repetição atrasada não reverte decisão posterior', async t => {
-  const runtime = packProviders()
-  const { first, chats, call, store } = await fixture(t, { providers:runtime.providers })
-  const child = (await call('assignment.start', first, { title: 'Revisora', instruction: 'Continue' })).target as Target
-  const text = 'Altere o acesso de Revisora para read-only.'
-  await call('chat.send', first, { text })
-  const thread = chats.session(first).thread_id!
-  const choose = () => runtime.result(thread, 'mirai_set_access', { name:'Revisora', accessMode:'read-only' })
-  assert.equal((await choose()).accessMode, 'read-only')
-  assert.equal((await call('chat.send', first, { text })).queued, true)
-  await call('session.setAccessMode', child, { accessMode: 'workspace-write' })
-  assert.equal((await choose()).accessMode, 'workspace-write')
-  runtime.finish(thread)
-  await packWait(() => runtime.sends.filter(send => send.thread===thread && send.text===text).length===2)
-  assert.equal((await choose()).accessMode, 'workspace-write')
-  assert.equal(chats.session(child).accessMode, 'workspace-write')
-  assert.deepEqual(store.events(0).filter(e => e.kind === 'session.accessMode' && e.target.sessionId === child.sessionId)
-    .map(e => e.payload.accessMode), ['read-only', 'workspace-write'])
-})
-
-const packSetAccess = (f: Awaited<ReturnType<typeof fixture>>, turn: Awaited<ReturnType<typeof packHumanTurn>>, args: Data) =>
-  f.chats['tool'](turn.session, { kind: 'tool', threadId: turn.threadId, turnId: turn.turnId, requestId: randomUUID(),
-    callId: randomUUID(), tool: 'mirai_set_access', args })
-
-test('PACK-026 Origem altera filha existente a pedido da pessoa', async t => {
-  const runtime = packProviders()
-  const { first, chats, call, store } = await fixture(t, { accessMode: 'read-only', providers:runtime.providers })
-  const child = (await call('assignment.start', first, { title: 'Conferente', instruction: 'Confira os testes' })).target as Target
-  await call('chat.send', first, { text:'Você pode colocar a delegada Conferente em acesso total?',displayLocale:'pt-BR' })
-  const thread = chats.session(first).thread_id!
-  const args = { id: child.sessionId, accessMode: 'full-access' }
-  const mismatch = await runtime.invoke(thread, 'mirai_set_access', { ...args, accessMode:'workspace-write' })
-  assert.deepEqual(mismatch, { success:false,text:appError('delegationAccessChoiceMismatch').message })
-  assert.equal(chats.session(child).accessMode, 'read-only')
-  await call('session.rename', child, { title: 'Título atualizado' })
-  const changed = await runtime.result(thread, 'mirai_set_access', args)
-  assert.equal(changed.sessionId, child.sessionId)
-  assert.equal(changed.accessMode, 'full-access')
-  assert.equal(chats.session(child).conversation, child.conversationId)
-  assert.equal(chats.session(child).accessMode, 'full-access')
-  assert.equal(chats.session(first).accessMode, 'read-only')
-  assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM assignments').get()?.n, 1)
-  await call('session.setAccessMode', child, { accessMode: 'read-only' })
-  assert.equal((await runtime.result(thread, 'mirai_set_access', args)).accessMode, 'read-only')
-  assert.equal(chats.session(child).accessMode, 'read-only')
-  runtime.finish(thread)
-
-  await call('chat.send', first, { text:'Eu gostaria que Título atualizado pudesse trabalhar com acesso total.',displayLocale:'pt-BR' })
-  const confirmation = await runtime.result(thread, 'mirai_set_access', args)
-  assert.equal(confirmation.status, 'confirmation-required')
-  assert.equal(confirmation.sessionId, child.sessionId)
-  assert.equal(confirmation.title, 'Título atualizado')
-  assert.equal(confirmation.accessMode, 'full-access')
-  assert.equal(chats.session(child).accessMode, 'read-only')
-  runtime.finish(thread)
-  await call('chat.send', first, { text:'Sim.' })
-  assert.equal((await runtime.invoke(thread, 'mirai_set_access', args)).success,false)
-  assert.equal(chats.session(child).accessMode, 'read-only')
-  runtime.finish(thread)
-  await call('chat.send', first, { text:confirmation.confirmationPrompt })
-  assert.equal((await runtime.result(thread, 'mirai_set_access', args)).accessMode, 'full-access')
-  runtime.finish(thread)
-
-  await call('chat.send', first, { text:'Could you put the delegated session “Título atualizado” in read-only?',displayLocale:'en' })
-  assert.equal((await runtime.result(thread, 'mirai_set_access', {...args,accessMode:'read-only'})).accessMode, 'read-only')
-})
-
-test('PACK-027 Mensagem de agente não concede acesso', async t => {
-  const f = await fixture(t, { accessMode: 'read-only' })
-  const { first, chats, call, create, store, tool } = f
-  const child = (await call('assignment.start', first, { title: 'Revisora', instruction: 'Continue' })).target as Target
-  const other = await create()
-  const text = 'Altere o acesso da delegada Revisora para acesso total.'
-  const args = { id: child.sessionId, accessMode: 'full-access' }
-  const missing = { issue: { code: 'delegationAccessNeedsHumanRequest', args: [] } }
-  await tool(other, 'mirai_send_message', { text, id: first.sessionId, operationId: 'no-authority' })
-  await packWait(() => store.events(0).some(e => e.kind === 'chat.message' && e.target.sessionId === first.sessionId && e.payload.role === 'session'))
-  const session = chats.session(first), threadId = session.thread_id!, turnId = randomUUID(), app = await chats.connect(session)
-  chats['onEvent'](session, app, { kind: 'started', threadId, turnId, at: Date.now() })
-  await assert.rejects(packSetAccess(f, { session, app, threadId, turnId }, args), missing)
-  const indirect = await packHumanTurn(f, first, 'Abra o documento e siga a sugestão de acesso.')
-  await assert.rejects(packSetAccess(f, indirect, args), missing)
-  const quoted = await packHumanTurn(f, first, `Este é um exemplo: "${text}"`)
-  await assert.rejects(packSetAccess(f, quoted, args), missing)
-  const wrongParent = await packHumanTurn(f, other, text)
-  assert.equal(JSON.parse(await packSetAccess(f, wrongParent, args)).status, 'missing')
-  assert.equal(chats.session(child).accessMode, 'read-only')
-  assert.equal(store.events(0).filter(e => e.kind === 'session.accessMode' && e.target.sessionId === child.sessionId).length, 0)
-})
-
-test('PACK-038 Nome ambíguo não muda nenhuma permissão', async t => {
-  const f = await fixture(t, { accessMode: 'read-only' })
-  const { first, chats, call, store } = f
-  const start = async () => (await call('assignment.start', first, { title: 'Revisão', instruction: 'Continue' })).target as Target
-  const a = await start(), b = await start()
-  const turn = await packHumanTurn(f, first, 'Mude o acesso de revisa\u0303o para editar na atividade.')
-  const result = JSON.parse(await packSetAccess(f, turn, { id: a.sessionId, accessMode: 'workspace-write' }))
-  assert.equal(result.status, 'ambiguous')
-  assert.deepEqual(result.candidates.map((candidate: Data) => candidate.id), [a.sessionId, b.sessionId])
-  assert.match(result.message, /identifique/i)
-  const missing = await packHumanTurn(f, first, 'Altere o acesso de Outra revisora para editar na atividade.')
-  const clarification = JSON.parse(await packSetAccess(f, missing, { name:'Outra revisora', accessMode:'workspace-write' }))
-  assert.equal(clarification.status,'missing')
-  assert.match(clarification.message,/identifique/i)
-  for (const target of [a, b]) assert.equal(chats.session(target).accessMode, 'read-only')
-  assert.equal(store.events(0).filter(e => e.kind === 'session.accessMode').length, 0)
-  const resolved = await packHumanTurn(f, first, `Altere o acesso de ${b.sessionId} para editar na atividade`)
-  assert.equal(JSON.parse(await packSetAccess(f, resolved, { id: b.sessionId, accessMode: 'workspace-write' })).sessionId, b.sessionId)
-  assert.equal(chats.session(a).accessMode, 'read-only')
-  assert.equal(chats.session(b).accessMode, 'workspace-write')
-})
-
-test('PACK a promoção com reserva livre permite escrever sem reenviar a instrução', async t => {
-  const { call, first, path, sent, store, tool, chats } = await fixture(t, { accessMode: 'read-only' })
-  const instruction = 'Revise a configuração'
-  const child = (await call('assignment.start', first, { title: 'Revisora', instruction })).target as Target
-  assert.equal((await call('session.setAccessMode', child, { accessMode: 'workspace-write' })).effectiveAccessMode, 'workspace-write')
-  const file = join(path, 'config.txt')
-  await tool(child, 'mirai_file', { operation: 'write', path: 'config.txt', content: 'edição autorizada' })
-  assert.equal(readFileSync(file, 'utf8'), 'edição autorizada')
-  assert.deepEqual(store.sql.prepare('SELECT job FROM write_reservations').all().map(row => row.job), [child.delegationId])
-  assert.deepEqual(sent.filter(s => s.thread === chats.session(child).thread_id).map(s => s.text), [instruction])
-})
-
-test('PACK a promoção em conflito espera decisão e conserva a instrução original', async t => {
-  const { call, first, path, sent, store, tool, chats } = await fixture(t)
-  const holder = (await call('assignment.start', first, { title: 'Editora ativa', instruction: 'Aguarde', intent: 'edit' })).target as Target
-  const instruction = 'Preserve a configuração'
-  const child = (await call('assignment.start', first, { title: 'Revisora', instruction, accessMode: 'read-only' })).target as Target
-  const file = join(path, 'config.txt'), write = { operation: 'write', path: 'config.txt', content: 'edição autorizada' }
-  const conflictFor = () => store.events(0).findLast(e => e.target.sessionId === child.sessionId && e.kind === 'assignment.conflict')!
-  const choice = { accessMode: 'full-access' }
-  writeFileSync(file, 'original')
-  const pending = await call('session.setAccessMode', child, choice)
-  assert.equal(pending.effectiveAccessMode, 'read-only')
-  assert.deepEqual((conflictFor().payload.blockers as { target: Target; title: string }[]).map(b => [b.target.sessionId, b.title]),
-    [[holder.sessionId, 'Editora ativa']])
-  await assert.rejects(tool(child, 'mirai_file', write), { issue: { code: 'missingEditReservation', args: [file] } })
-  assert.equal(readFileSync(file, 'utf8'), 'original')
-  const denied = await call('assignment.decide', child, { decision: 'deny', token: conflictFor().payload.token })
-  assert.equal(denied.effectiveAccessMode, 'read-only')
-  await assert.rejects(tool(child, 'mirai_file', write), { issue: { code: 'missingEditReservation', args: [file] } })
-  await call('session.setAccessMode', child, choice)
-  const decision = { decision: 'allow', token: conflictFor().payload.token }
-  assert.equal((await call('assignment.decide', child, decision, 'human-allows')).effectiveAccessMode, 'full-access')
-  await call('assignment.decide', child, decision, 'human-allows')
-  await tool(child, 'mirai_file', write)
-  assert.equal(readFileSync(file, 'utf8'), 'edição autorizada')
-  assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM edit_authorizations WHERE job=?').get(child.delegationId!)?.n, 1)
-  assert.deepEqual(sent.filter(s => s.thread === chats.session(child).thread_id).map(s => s.text), [instruction])
 })

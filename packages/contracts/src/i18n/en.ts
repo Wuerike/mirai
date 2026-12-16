@@ -285,7 +285,7 @@ export const enErrors = {
   worktreeOutsideTheAssignment: "Worktree outside the assignment",
   worktreeUnavailableInThisActivity: "Worktree unavailable in this activity",
   assignmentCannotClose: "Cannot close the assignment: {0}",
-  assignmentWriteDenied: "The file system refused to write to {0}: {1}",
+  sessionFileWriteDenied: "The file system refused to write to {0}: {1}",
   cannotEnd: "Cannot end: {0}. Resolve the pending items or close just the tab.",
   cannotRestart: "Cannot restart: {0}",
   cannotSwitch: "Cannot switch: {0}",

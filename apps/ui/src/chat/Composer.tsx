@@ -4,7 +4,7 @@ import { accessModes, type AccessMode, type AgentInventoryState, type ProviderNa
 import { sending, sendFailed } from './pending'
 import { Icon } from '../Icon'
 import { Handoff } from './Handoff'
-import { sessionEffectiveAccess, type Session } from '../navigation'
+import { type Session } from '../navigation'
 import { addImages, DraftImages, encodeImages, imageDraftError, type DraftImage } from './Attachments'
 import { providerCatalogKey, useComposerMenus } from './ComposerMenus'
 import { modeLabels } from '../sessions/AccessModePicker'
@@ -74,17 +74,17 @@ function ModelPicker({ session, disabled }: { session: Session; disabled: boolea
 }
 
 /** Selects a mode and shows the access confirmed for the next tool call. */
-function ModePicker({ session, limit, disabled }: { session: Session; limit?: AccessMode; disabled: boolean }) {
+function ModePicker({ session, disabled }: { session: Session; disabled: boolean }) {
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState('')
-  const current = sessionEffectiveAccess(session)
+  const current = session.accessMode
   async function apply(accessMode: AccessMode) {
     setConfirming(false); setError('')
     try { await window.mirai!.command(command('session.setAccessMode', session.target, { accessMode })) }
     catch (err) { setError(errorText(err)) }
   }
   function choose(mode: AccessMode) {
-    if (mode === current && !session.target.delegationId) return
+    if (mode === current) return
     if (mode === 'full-access' && mode !== current) setConfirming(true)
     else void apply(mode)
   }
@@ -92,9 +92,8 @@ function ModePicker({ session, limit, disabled }: { session: Session; limit?: Ac
     <MenuButton label={t('accessMode')} className="composer-chip" placement="above" disabled={disabled} onOpen={() => setError('')}
       buttonLabel={t('currentSessionAccessMode', modeLabels[current])} button={<><Icon name="shield"/>{modeLabels[current]}<Icon name="chevron"/></>}>
       {close => accessModes.map(mode => {
-        const above = !!limit && accessModes.indexOf(mode) > accessModes.indexOf(limit)
-        return <button key={mode} type="button" role="option" aria-selected={mode === current} disabled={above} onClick={() => { close(); choose(mode) }}>
-          <span><strong>{modeLabels[mode]}</strong>{above && <small>{t('limitedByTheOriginatingSessionsAccessMode')}</small>}</span>{mode === current && <Icon name="check"/>}
+        return <button key={mode} type="button" role="option" aria-selected={mode === current} onClick={() => { close(); choose(mode) }}>
+          <strong>{modeLabels[mode]}</strong>{mode === current && <Icon name="check"/>}
         </button>
       })}
     </MenuButton>
@@ -110,11 +109,11 @@ function ModePicker({ session, limit, disabled }: { session: Session; limit?: Ac
  * The message field: Enter sends, Shift+Enter breaks the line, the draft survives per conversation.
  * While a turn runs and the field is empty, "Parar" takes the place of "Enviar".
  */
-export function Composer({ session, limit, connected, available, inventory, canExecute, failed, onResume, otherSessions }: { session: Session; otherSessions?:Session[]; limit?: AccessMode; connected: boolean; available: boolean; inventory?:AgentInventoryState; canExecute: boolean; failed: boolean; onResume:()=>void }) {
+export function Composer({ session, connected, inventory, canExecute, failed, onResume, otherSessions }: { session: Session; otherSessions?:Session[]; connected: boolean; inventory?:AgentInventoryState; canExecute: boolean; failed: boolean; onResume:()=>void }) {
   const [choosingAgent, setChoosingAgent] = useState(false)
   const selection = useRef<Promise<boolean> | null>(null)
   const waitingToSend = useRef(false)
-  const canSend = canExecute && available && !failed
+  const canSend = canExecute && !failed
   const conversation = composerKey(session.target)
   const fieldId = composerFieldId(session.key)
   // The draft keeps mentions short; `mentions` holds their full paths, and the stored draft is the full text.
@@ -287,11 +286,9 @@ export function Composer({ session, limit, connected, available, inventory, canE
     {session.status && !session.running && <span className="composer-status" role="status">{session.status}</span>}
     {error && <p className="composer-error" role="alert">{error}</p>}
     <div className="composer-bar">
-      <Handoff key={conversation} session={session} connected={connected && available} inventory={inventory} choosingAgent={choosingAgent} onInitialChoice={chooseInitialAgent}/>
+      <Handoff key={conversation} session={session} connected={connected} inventory={inventory} choosingAgent={choosingAgent} onInitialChoice={chooseInitialAgent}/>
       <ModelPicker key={providerCatalogKey(session)} session={session} disabled={!canExecute || choosingAgent}/>
-      <ModePicker session={session} limit={limit} disabled={session.target.delegationId
-        ? !connected || !!session.ended || (!available && !session.conflict)
-        : !connected || !available || failed}/>
+      <ModePicker session={session} disabled={!connected || failed}/>
       {session.context && <ContextRing context={session.context}/>}
       {stopping ? <button type="button" className="composer-stop" aria-label={t('stop')} title={t('stop')} disabled={!connected} onClick={() => void stop()}><span/></button>
         : <button type="submit" className="composer-send" aria-label={t('send')} title={t('send')}

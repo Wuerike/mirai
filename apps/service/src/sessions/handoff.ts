@@ -2,7 +2,6 @@ import { blockedError, appError } from "@mirai/contracts"
 import type {ChatProvider} from '../providers/provider'
 import {isRecord,isProviderName,type Command,type Data,type ProviderName} from '@mirai/contracts'
 import {archived} from '../lifecycle/archive'
-import {requiresMediatedTools} from '../delegations/writeAccess'
 import {conversationBlockers} from './lifecycle'
 import type {Chats,ChatSession} from './delegate'
 import type {Store} from '../storage/database'
@@ -18,14 +17,13 @@ export function initHandoffs(store:Store){
   const interrupted=store.sql.prepare("SELECT id,session_id,conversation,destination FROM agent_handoffs WHERE state='sending'").all()
   for(const row of interrupted){
     store.sql.prepare("UPDATE agent_handoffs SET state='uncertain' WHERE id=?").run(row.id)
-    const session=store.sql.prepare('SELECT workspace,delegation FROM chat_sessions WHERE id=?').get(row.session_id)
+    const session=store.sql.prepare('SELECT workspace FROM chat_sessions WHERE id=?').get(row.session_id)
     if(session)store.append({operationId:String(row.id),target:{environmentId:store.environmentId,workspaceId:String(session.workspace),sessionId:String(row.session_id),
-      conversationId:String(row.conversation),...(session.delegation?{delegationId:String(session.delegation)}:{})}},'handoff.uncertain',{id:row.id,destination:row.destination})
+      conversationId:String(row.conversation)}},'handoff.uncertain',{id:row.id,destination:row.destination})
   }
 }
 export function handoffAvailable(chats:Chats,session:ChatSession){
   if(archived(chats.store,session.workspace))throw appError('activityArchived')
-  requiresMediatedTools(chats,session)
   if(chats.store.sql.prepare("SELECT 1 FROM agent_handoffs WHERE conversation=? AND state IN ('uncertain','sending')").get(session.conversation))
     throw appError('reviewThePendingHandoff')
   const reasons=conversationBlockers(chats.store,session)

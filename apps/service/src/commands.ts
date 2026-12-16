@@ -27,8 +27,6 @@ import { selectActivity, readNavigation } from './sessions/restore'
 
 import { addProjects, reorderProjects, retryPreparation, listWorkspaceProjects } from './worktrees/prepare'
 
-import { forwardGuidance } from './delegations/questions'
-import { startAssignment } from './delegations/assign'
 
 import { fileDraft, listDrafts } from './files/drafts'
 import { queryData } from './files/query'
@@ -76,11 +74,6 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
       if(!isProviderName(provider))throw appError('unknownProvider')
       return {subscription:await subscriptionsFor(store).read(provider,providerEnvironment(store,request.target))}
     }
-    case 'assignment.end':
-    case 'assignment.promote':
-    case 'assignment.decide': return chatsFor(store).access(request)
-    case 'assignment.forward': return forwardGuidance(chatsFor(store),request)
-    case 'assignment.start': return startAssignment(chatsFor(store),request)
     case 'cleanup.policy': return cleanupPolicy(store)
     case 'tools.policy': return readPolicy(store)
     case 'tools.setPolicy': return setToolPolicy(store,request)
@@ -184,7 +177,6 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'project.editor': return launchEditor((await cloneRoot(request.payload.path)).path)
     case 'project.save': return saveProject(store, request)
     case 'project.remove': return removeProject(store, request)
-    case 'delivery.decide': return chatsFor(store).deliveries.decide(request)
     case 'navigation.select': return selectActivity(chatsFor(store).store,request)
     case 'navigation.read': return readNavigation(chatsFor(store).store)
     case 'handoff.confirm': case 'handoff.cancel': case 'handoff.check': return chatsFor(store).handoff(request)
@@ -209,7 +201,6 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'chat.queue.edit':
     case 'chat.queue.resume':
     case 'chat.queue.sendNow': return chatsFor(store).queue(request)
-    case 'chat.answer':
     case 'chat.send': return chatsFor(store).send(request)
     case 'system.info':
       return { pid: process.pid, environmentId: store.environmentId, apiRevision: SERVICE_API_REVISION, build: runningBuild }

@@ -1,3 +1,4 @@
+import { Icon } from '../Icon'
 import { t } from '../settings/text'
 import { command, type Target } from '@mirai/contracts'
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -18,6 +19,18 @@ export function useCreateSession(target:Target) {
     retry.current=undefined
     return result.target as Target
   }
+}
+
+export function SessionLink({session,current,open}:{session:Session;current:boolean;open:()=>void}) {
+  const approval=session.pendingRequests.some(request=>request.payload.kind==='approval')
+  const question=session.pendingRequests.some(request=>request.payload.kind==='question')
+  return <button type="button" className="nav-session" title={session.title} aria-current={current ? 'page' : undefined} onClick={open}>
+    <Icon name="chat"/><span className="nav-session-title">{session.title}</span>
+    {(approval || question) && <small className="nav-status">
+      {approval && <span className="attention">{t('approvalPending')}</span>}
+      {question && <span className="attention">{approval && ' · '}{t('questionPending')}</span>}
+    </small>}
+  </button>
 }
 
 export function SessionRow({session,archived,connected,end,children}:{end:()=>Promise<unknown>;session:Session;archived?:boolean;connected:boolean;children:ReactNode}) {

@@ -66,14 +66,9 @@ Uma **sessão** é um chat com o agente (Claude Code) dentro da atividade.
 Cada sessão roda na pasta da atividade e começa como "Sessão 1", "Sessão 2"
 e assim por diante. Uma sessão contém uma ou mais **conversas**: `/clear` e
 `/new` começam uma conversa nova, e as anteriores ficam em "Conversas
-anteriores". Cada conversa é feita de **turnos**. O código tem três papéis
-de sessão:
-
-- `independent`: a sessão comum, que a pessoa cria.
-- `additional`: a sessão que recebe uma **delegação** de outra. A interface
-  chama a relação de "Atribuição" e a sessão de "sessão adicional".
-- `branch`: a sessão criada por **Ramificar daqui** ou por **Continuar no
-  chat**. Na interface, "ramificação".
+anteriores". Cada conversa é feita de **turnos**. Sessões de uma atividade podem criar
+outras sessões e trocar mensagens para passar tarefas e resultados. Cada
+sessão mantém suas próprias permissões e seu histórico.
 
 **Subagentes** são os agentes que o próprio Claude cria com a ferramenta
 Task/Agent. Eles aparecem sob a sessão que os iniciou e na linha
@@ -114,9 +109,6 @@ de atividades arquivadas depois de N dias.
 | Sessão | Sessão | transcript em `~/.claude/projects/…` | `session`, `chat_sessions`, `Chats`, `ChatSession`, `Session` |
 | Conversa | Conversa, "Conversas anteriores" | — | `conversation`, `conversationId`, `previous_conversations` |
 | Id da sessão no Claude | — | `<threadId>.jsonl` | `thread_id`, `thread` |
-| Sessão delegada | "sessão adicional", "sessão delegada" (README) | — | role `additional` |
-| Ramificação | "Ramificar daqui", "· ramificação" | — | role `branch`, `createBranch`, `fork` |
-| Delegação | "Atribuição", "tarefa delegada", "Delegar" | — | `assignment`, `delegation`, `delegationId`, `job` |
 | Entrega do resultado | "Entrega", "Conferir entrega" | — | `delivery`, `chat_deliveries` |
 | Subagente do Claude | "Subagente", "Delegando … tarefa" | — | `task`, `chat.task`, `SubagentTask`, `ChatTask` |
 | Terminal | Terminal | — | `terminal`, `interface Session` (PTY) |
@@ -413,7 +405,6 @@ tabela `worktree_copies`. O README ainda não documenta o arquivo.
 | Caminho | O que é |
 |---|---|
 | `~/.claude/projects/<cwd com não alfanuméricos trocados por ->/<threadId>.jsonl` | transcript de cada sessão. Exemplo: `-home-…-mirai-workspaces-teste` |
-| `~/.claude/file-history/<threadId>/` | cópias de arquivos para Voltar até aqui |
 | `~/.claude/settings.json`, `<cwd>/.claude/…`, `CLAUDE.md` | configuração lida em toda sessão |
 | `mcp__mirai__mirai_*` | ferramentas do servidor MCP `mirai`: `mirai_file`, `mirai_delegate`, `mirai_worktrees`, `mirai_ask`, `mirai_forward`, `mirai_questions`, `mirai_history`, `mirai_result` |
 
@@ -461,9 +452,6 @@ tabela `worktree_copies`. O README ainda não documenta o arquivo.
 | `chat_outputs`, `chat_attachments`, `chat_queue` | saídas, imagens, fila | |
 | `chat_deliveries` | entrega | id = id da delegação |
 | `previous_conversations`, `history_consent` | conversas anteriores | |
-| `pending_questions` | perguntas de delegação | |
-| `assignments` | **delegação** | id = `delegationId` |
-| `write_reservations`, `edit_conflicts`, `edit_authorizations` | escrita das delegações | a coluna `job` é a delegação; `tree` é a worktree |
 | `tool_policy` | ferramentas liberadas por modo | |
 | `archived_workspaces`, `deleted_workspaces`, `retired_operations` | arquivamento e exclusão | |
 | `workspace_ownership`, `workspace_deletions`, `deleted_checkouts` | exclusão do disco | sem sufixo `_id`; `tree` = worktree |
@@ -480,9 +468,7 @@ Valores guardados, que misturam idiomas e grafias:
 | Campo | Valores |
 |---|---|
 | `inclusions.state` | `pending` / `Preparando` / `Pronta` / `AguardaEscolha` / `Falhou` / `Recolhida` |
-| `chat_sessions.role` | `independent` / `additional` / `branch` (antes `principal`) |
 | modo de acesso | `read-only` / `workspace-write` / `full-access` |
-| `assignments.intent` / `.state` | `read`, `edit` / `active`, `blocked`, `completed`, `cancelled`, `declined` |
 | `chat_deliveries.state` | `queued`, `sending`, `delivered`, `uncertain` |
 | `cleanup_jobs.state` | `queued`, `removing`, `preserved`, `done` |
 | `activity_memory.state` | `none`, `generating`, `review`, `failed`, `approved`, `dismissed` |
@@ -504,7 +490,6 @@ Valores guardados, que misturam idiomas e grafias:
 | `memory.*` | read, generate, approve, dismiss |
 | `session.*` | create, rename, end, resume, setAccessMode |
 | `chat.*` | send, answer, stop, respond, rewind, fork, adopt, allowHistory, reconnect, output, attachment, models, commands, setModel, queue.remove/edit/resume/sendNow |
-| `assignment.*` | start, end, promote, decide, forward |
 | `delivery.*` | decide |
 | `draft.*` | read, list, put, save |
 | `files.*` | list, read, readBinary, create, save, mkdir, rename, move, duplicate, copy, trash, reveal, watch, hold, release, resolveLink |
@@ -526,7 +511,6 @@ Valores guardados, que misturam idiomas e grafias:
 | `chat.*` | item, task, message, failed, model, request, question, answered, rewound |
 | `turn.*`, `thread.*`, `queue.*` | started, completed / compacted / updated |
 | `provider.*` | disconnected, reconnecting, reconnected, intervention |
-| `assignment.*` | updated, failed, conflict, authorized |
 | `delivery.*` | queued, sending, delivered, uncertain, blocked |
 | outros | `history.allowed`, `navigation.selected`, `memory.updated`, `cleanup.policy`, `tools.policy`, `terminal.created`, `terminal.renamed`, `service.started` |
 
@@ -539,8 +523,6 @@ Valores guardados, que misturam idiomas e grafias:
 | Projeto | `initCatalog`, `catalog`, `cloneBranches`, `projectDetails`, `saveProject`, `removeProject` | `Project`, `useCatalog`, `ProjectPicker`, `ProjectList`, `ProjectDetail`, `ProjectAdd`, `CloneForm` |
 | Projeto na atividade | `insertSelection`, `listWorkspaceProjects`, `addProjects` | `WorkspaceProject`, `useWorkspaceProjects`, `Selection` |
 | Worktree | `prepare`, `startPending`, `retryPreparation`, `checkoutLocation`, `createCheckout`, `readyCheckout`, `checkoutDiff`, `checkoutGit`, `readyTrees`, `removeTrees`, `Candidate` | `checkoutTarget`, `PendingRoot`, `projectState`, `CheckoutTool`, `Tools` |
-| Sessão | classe `Chats` (em `sessions/delegate.ts`), `ChatSession`, `createIndependent`, `createAdditional`, `createBranch`, `changeSession`, `fork`, `rewind`, `adopt` | `Session`, `sessionKey`, `projectSessions` (em `navigation.ts`), `SessionRow`, `SessionLink` (em `delegations/AssignmentPanel.tsx`) |
-| Delegação | `startAssignment`, `completeAssignment`, `scopedAssignment`, `Deliveries` | `AssignmentPanel`, `AssignmentSummary`, `DeliveryReview` |
 | Subagente | `ChatTask` | `SubagentTask`, `latestTasks`, `SubagentView`, `SessionSubagents`, `SubagentStrip` |
 | Terminal | `terminal`, `interface Session` (o PTY) | `Terminals`, `TerminalView`, `ContinueInChat` |
 | Edição não salva | `fileDraft`, `listDrafts` | `editorDrafts.ts`: `writeDraft`, `saveDraft`, `useUnsaved`, `draftKey` |
@@ -557,7 +539,6 @@ Valores guardados, que misturam idiomas e grafias:
 | `apps/service/src/sessions/restore.ts` | restauração | navegação, conversas anteriores, `/clear` |
 | `apps/service/src/lifecycle/` | ciclo de vida | arquivamento, memória, exclusão, limpeza de worktrees |
 | `apps/service/src/environment/` | ambiente | programas do sistema (git, gh, gio, VS Code), PTYs |
-| `apps/service/src/delegations/` | delegações | `assignments`, perguntas, reserva de escrita |
 | `apps/ui/src/workspaces/` | workspaces | formulário de atividade e gestão da atividade |
 | `apps/ui/src/worktrees/` | worktrees | terminais, aba de diff/terminal e o hook de projetos |
 | `apps/ui/src/worktrees/ProjectRow.tsx` | linha de projeto | só o hook `useWorkspaceProjects` |
@@ -626,9 +607,6 @@ Estas colisões mais confundem quem usa e quem mantém o código.
 | Área fora do Git | Rascunhos, pasta da atividade, Raiz da atividade, Local da sessão, playground, `draftsKey`, `activityRoot`, `area.base` |
 | Cópia Git do projeto | projeto, checkout, worktree, repositório, tree, inclusion (parcial), Candidate |
 | Projeto | projeto, clone, repositório, catálogo |
-| Delegação | atribuição, tarefa delegada, delegação, assignment, delegation, job, additional |
-| Sessão delegada | sessão adicional, sessão delegada, `additional` |
-| Sessão comum | sessão, sessão independente, sessão principal, `independent`, `principal` (legado) |
 | Agente | agente, Claude, Claude Code |
 | Painel direito | Explorador, Painel da atividade, Sidebar direita, `RightSidebar`, `explorer` |
 | Arquivamento | Arquivo, Arquivadas, Arquivamento |
@@ -729,10 +707,6 @@ renomeações baratas: banco, eventos e pastas podem mudar sem migração.
 | Sessão | Sessão | `session` | — |
 | Conversa | Conversa | `conversation` | — |
 | Id da sessão no Claude | — | `claudeSessionId` (no lugar de `thread_id`) | — |
-| Sessão comum | Sessão | role `independent` | — |
-| Sessão delegada | Sessão delegada | role `delegated` (no lugar de `additional`) | — |
-| Ramificação | Ramificação | role `fork` (no lugar de `branch`) | — |
-| Delegação | Delegação (verbo Delegar) | `delegation`, `delegationId`, `delegation.*`, tabela `delegations` | — |
 | Entrega | Entrega do resultado | `delivery` | — |
 | Subagente do Claude | Subagente | `subagent` (no lugar de `task`, `chat.task`, `ChatTask`) | — |
 | Terminal | Terminal | `terminal`; o PTY vira `TerminalProcess` | — |
@@ -784,7 +758,6 @@ catálogo e na atividade. "Cadastrar" e "Acrescentar" saem.
 | `apps/service/src/sessions/lifecycle.ts` | `apps/service/src/sessions/end.ts` |
 | `apps/service/src/sessions/restore.ts` | `apps/service/src/sessions/history.ts` e `navigation.ts` |
 | `apps/service/src/environment/` | `apps/service/src/native/` |
-| `apps/service/src/delegations/` | mantém; renomeia `assign.ts` e o vocabulário interno para `delegation` |
 | `apps/ui/src/workspaces/` | `apps/ui/src/activities/` |
 | `apps/ui/src/worktrees/` | `apps/ui/src/terminals/` (terminais) e `apps/ui/src/diff/` (aba de diff) |
 | `apps/ui/src/worktrees/ProjectRow.tsx` | `apps/ui/src/activities/useActivityProjects.ts` |

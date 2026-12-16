@@ -1,15 +1,6 @@
 import type { Store } from '../storage/database'
 import type { ChatSession } from './delegate'
 
-export function initAccessState(store: Store) {
-  const columns = store.sql.prepare("SELECT name FROM pragma_table_info('chat_sessions')").all()
-  // Previous versions did not record whether a mode had been chosen or inherited.
-  if (!columns.some(column => column.name === 'access_source'))
-    store.sql.exec("ALTER TABLE chat_sessions ADD COLUMN access_source TEXT NOT NULL DEFAULT 'explicit' CHECK(access_source IN ('explicit','inherited'))")
-  if (!columns.some(column => column.name === 'access_sequence'))
-    store.sql.exec('ALTER TABLE chat_sessions ADD COLUMN access_sequence INTEGER NOT NULL DEFAULT 0')
-}
-
 /** Only a prompt submitted to this conversation for the calling turn can carry a choice. */
 export function humanTurnPrompt(store: Store, session: ChatSession, turn: string | undefined, direct = false) {
   if (!turn) return

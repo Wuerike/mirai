@@ -17,15 +17,11 @@ export function deleteWorkspace(store:Store,req:Command) {
   store.transaction(()=>{
     const sql=store.sql
     const sessions='SELECT id FROM chat_sessions WHERE workspace=?1'
-    const jobs='SELECT id FROM assignments WHERE session_id IN ('+sessions+')'
     const conversations='SELECT conversation FROM chat_sessions WHERE workspace=?1 UNION SELECT conversation FROM previous_conversations WHERE session_id IN ('+sessions+')'
     const run=(statement:string)=>sql.prepare(statement).run({'1':id})
-    for(const table of ['history_consent','pending_questions'])run('DELETE FROM '+table+' WHERE conversation IN ('+conversations+')')
+    run('DELETE FROM history_consent WHERE conversation IN ('+conversations+')')
     run('DELETE FROM previous_conversations WHERE session_id IN ('+sessions+')')
     run('DELETE FROM navigation WHERE workspace_id=?1')
-    for(const table of ['edit_conflicts','edit_authorizations','write_reservations'])run('DELETE FROM '+table+' WHERE job IN ('+jobs+')')
-    run('DELETE FROM assignments WHERE session_id IN ('+sessions+')')
-    run("DELETE FROM chat_deliveries WHERE json_extract(origin,'$.workspaceId')=?1 OR json_extract(target,'$.workspaceId')=?1")
     run('DELETE FROM chat_sessions WHERE workspace=?1')
     run('DELETE FROM worktree_copies WHERE worktree_id IN (SELECT id FROM worktrees WHERE workspace_id=?1)')
     for(const table of ['worktrees','inclusions','archived_workspaces'])run('DELETE FROM '+table+' WHERE workspace_id=?1')

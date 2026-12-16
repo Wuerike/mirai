@@ -17,7 +17,7 @@ import { dispatch } from '../../service/src/commands.ts'
 import { platform } from '../../service/src/environment/native.ts'
 
 // The renderer, IPC, gateway, SQLite, event polling and PTY are production code.
-// The controlled provider opens slowly. Only the short delegation scenarios receive an answer.
+// The controlled provider opens slowly. The short scripted conversations receive an answer.
 const dir=process.argv.at(-1), mode=process.env.MIRAI_DESKTOP_TEST_AGENTS
 const scripted=mode==='scripted'||mode==='usage-scripted'||mode==='reveal-files'
 const setup=mode==='setup'||mode==='setup-history'||mode==='setup-protocols'||mode==='usage-inventory'
@@ -77,9 +77,6 @@ Claude.prototype.send = async function(threadId, {text}) {
         '| --- | --- |',
         '| `mirai_file` | Lista as pastas e lê os arquivos indicados, sem alterá-los. |',
         '| `mirai_worktrees` | Identifica os checkouts disponíveis na atividade. |',
-        '| `mirai_delegate` | Abre uma sessão de revisão para o caso indicado. |',
-        '| `mirai_questions` | Mostra as perguntas das sessões delegadas. |',
-        '| `mirai_forward` | Encaminha uma orientação com `text` para a delegada identificada por `delegationId`. |',
         '',
         'Usei `mirai_file` para consultar os registros e as referências. O escopo está em `objetivos.md` e o formato da revisão em `roteiro.md`. As sessões podem comparar os casos separadamente a partir dessas mesmas fontes.',
       ].join('\n')
@@ -94,14 +91,7 @@ Claude.prototype.send = async function(threadId, {text}) {
     } else if(text==='Histórico longo'){
       event('started',{})
       for(let i=0;i<80;i++)event('item',{item:{kind:'text',itemId:randomUUID(),text:'Parágrafo '+i,streaming:false,at:Date.now()}})
-    } else if (text === 'Delegue um cumprimento' || text === 'Delegue e aguarde o idioma') {
-      tool('mirai_delegate', { title:'Dizer oi', instruction:text === 'Delegue um cumprimento' ? 'Diga oi.' : 'Pergunte o idioma.', intent:'read' })
-    } else if (text === 'Diga oi.' || text === 'Português') {
-      event('started', {})
-      event('item', {item:{kind:'text',itemId:randomUUID(),text:'Oi! 👋',streaming:false,at:Date.now()}})
-      event('completed', {status:'completed',durationMs:1})
-    } else if (text === 'Pergunte o idioma.') {
-      tool('mirai_ask', {question:'Em qual idioma?'})
+
     }
   }, 30)
   return turnId

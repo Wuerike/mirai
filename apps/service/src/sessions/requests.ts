@@ -20,8 +20,7 @@ export function lastRequest(store: Store, requestId: string): { target: Target; 
 
 /**
  * Approval and question cards for `canUseTool`. Each change appends `chat.request` with the whole request:
- * `pending → allowed | allowedSession | denied | answered | expired`. mirai_ask questions (questions.ts) share the
- * event but are answered by `chat.answer` and never expire with the turn.
+ * `pending → allowed | allowedSession | denied | answered | expired`.
  */
 export class Requests {
   private waiting = new Map<string, (answer: Answer) => void>()
@@ -46,7 +45,6 @@ export class Requests {
       if (!last || last.target.sessionId !== request.target.sessionId || last.target.conversationId !== request.target.conversationId)
         throw appError('requestNotFound')
       if (last.payload.state !== 'pending') throw appError('thisRequestWasAlreadyAnswered')
-      if (last.payload.tool === 'mirai_ask') throw appError('answerThisQuestionInTheConversationCard')
       if (!this.waiting.has(requestId)) throw appError('thisRequestExpired')
       let state: string, extra: Data = {}
       if (last.payload.kind === 'question') {
@@ -80,7 +78,7 @@ export class Requests {
   expire({ sessionId, requestId }: { sessionId?: string; requestId?: string } = {}, which: (payload: Data) => boolean = () => true) {
     const rows = this.store.sql.prepare(`SELECT target,payload FROM events WHERE sequence IN (SELECT MAX(sequence) FROM events
       WHERE kind='chat.request' AND (? IS NULL OR json_extract(target,'$.sessionId')=?) AND (? IS NULL OR json_extract(payload,'$.requestId')=?)
-      GROUP BY json_extract(payload,'$.requestId')) AND json_extract(payload,'$.state')='pending' AND json_extract(payload,'$.tool')<>'mirai_ask'`)
+      GROUP BY json_extract(payload,'$.requestId')) AND json_extract(payload,'$.state')='pending'`)
       .all(sessionId ?? null, sessionId ?? null, requestId ?? null, requestId ?? null)
     for (const row of rows) {
       const payload = JSON.parse(String(row.payload))

@@ -5,7 +5,7 @@ import { modeLabels } from '../sessions/AccessModePicker'
 import { useContext, useEffect, useMemo, useState } from 'react'
 import { command, type WorkspaceTab, type Event, type AgentInventoryState } from '@mirai/contracts'
 import { Icon } from '../Icon'
-import { sessionEffectiveAccess, type Session } from '../navigation'
+import { type Session } from '../navigation'
 import { PastTimeline, Timeline, type MarkdownActions } from './TimelineView'
 import { QueueCards } from './QueueCards'
 import { SubagentStrip } from './SubagentStrip'
@@ -52,9 +52,6 @@ export function Conversation({ session, connected, inventory, checkingAgents, ar
   const conversation = composerKey(session.target)
   const messages = usePendingMessages(conversation, session.events)
   const [resuming,setResuming]=useState(false)
-  const job=session.assignment ?? otherSessions.find(s=>s.target.sessionId===session.assignmentSession)?.assignment
-  const limit=otherSessions.find(s=>s.target.sessionId===session.assignmentSession)?.accessMode
-  const available=!job || job.state==='active' || (job.intent==='read' && job.state==='blocked')
   const provider=session.provider??'claude'
   const client=inventory?.clients.find(item=>item.id===provider)
   const canExecute=connected&&client?.status==='ready'
@@ -62,12 +59,12 @@ export function Conversation({ session, connected, inventory, checkingAgents, ar
   const [languages,setLanguages]=useState<string[]>([])
   useEffect(()=>{
     let active=true
-    if(connected && !archived && available)void window.mirai!.command(command('terminal.languages',{environmentId:session.target.environmentId})).then(r=>{
+    if(connected && !archived)void window.mirai!.command(command('terminal.languages',{environmentId:session.target.environmentId})).then(r=>{
       if(active)setLanguages(r.languages as string[])
     }).catch(()=>{if(active)setLanguages([])})
     else setLanguages([])
     return ()=>{active=false}
-  },[session.target.environmentId,connected,archived,available])
+  },[session.target.environmentId,connected,archived])
   const markdown:MarkdownActions={languages,
     runCommand: async (content,intent)=>open(await createTerminal(session.target,false,{command:content,intent})),
     onFile: async (href,worktreeId)=>open(await window.mirai!.command(command('files.resolveLink',worktreeId ? {...session.target,worktreeId} : session.target,{href})) as WorkspaceTab)}
@@ -101,16 +98,15 @@ export function Conversation({ session, connected, inventory, checkingAgents, ar
       {conversations.map(([id,events])=><PastTimeline key={id} events={events} cwd={cwd} target={{...session.target,conversationId:id}} markdown={markdown} toolCalls={toolCalls}/>)}
     </details>}
     {!archived && <>
-      {!available && session.question && <p className="chat-note">{t('endedAssignmentAnswerHint')}</p>}
       <SubagentStrip session={session} open={task=>{ const tab=subagentTab(task); if(tab) open(tab) }}/>
       <QueueCards session={session} connected={connected} canExecute={canExecute}/>
       <PendingDock session={session}/>
       {connected&&!canExecute&&!failure&&<p className="chat-note" role="status">
         {checkingAgents?t('agentSetupChecking'):agent+t(client?.status==='login'?'signInRequiredSuffix':'providerUnavailableSuffix')}
       </p>}
-      <Composer session={session} otherSessions={otherSessions} limit={limit} connected={connected} available={available} inventory={inventory} canExecute={canExecute} failed={!!failure} onResume={()=>setResuming(true)}/>
+      <Composer session={session} otherSessions={otherSessions} connected={connected} inventory={inventory} canExecute={canExecute} failed={!!failure} onResume={()=>setResuming(true)}/>
       {resuming && <ResumeSession sessions={otherSessions} close={()=>setResuming(false)} open={target=>open({kind:'session',target})}/>}
     </>}
-    {archived && <p className="composer-mode archived-mode"><Icon name="shield"/><output aria-label={t('sessionAccessMode')}>{modeLabels[sessionEffectiveAccess(session)]}</output></p>}
+    {archived && <p className="composer-mode archived-mode"><Icon name="shield"/><output aria-label={t('sessionAccessMode')}>{modeLabels[session.accessMode]}</output></p>}
   </section>
 }

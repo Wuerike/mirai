@@ -59,7 +59,7 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
       })
     }
     if (event.kind === 'chat.messageDelivery') deliveries.set(event.operationId,p)
-    if (event.kind === 'chat.message' && (p.role === 'user' || p.role === 'result' || p.role === 'session')) {
+    if (event.kind === 'chat.message' && (p.role === 'user' || p.role === 'session')) {
       // A steer enters the running turn, a message written after its turn started (a delivered result) carries it; any other opens the next one.
       const steer = p.steer === true ? open : turnId && turns.has(turnId) ? turnId : undefined
       if (messages.has(event.sequence)) continue

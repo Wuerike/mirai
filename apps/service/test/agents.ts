@@ -9,7 +9,7 @@ import {rm} from 'node:fs/promises'
 import {copyFileSync,existsSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,writeFileSync} from 'node:fs'
 import {delimiter,join,resolve} from 'node:path'
 import {tmpdir} from 'node:os'
-import {command,resourceMention,type AccessMode,type Event,type Target} from '@mirai/contracts'
+import {command,resourceMention,type Target} from '@mirai/contracts'
 import {Store} from '../src/storage/database'
 import {chatsFor,dispatch} from '../src/commands'
 import {closeTerminals} from '../src/environment/terminal'
@@ -117,73 +117,6 @@ async function scopedCommunication(deny: boolean) {
 test('PACK-011 Os quatro canais vedam comunicação global nativa', () => scopedCommunication(true))
 test('PACK os quatro adaptadores publicam e encaminham as ferramentas da atividade', () => scopedCommunication(false))
 
-test('PACK os quatro adaptadores alteram o acesso da própria delegada', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'mirai-agents-access-')), previous = process.env.MIRAI_WORKSPACE_ROOT
-  process.env.MIRAI_WORKSPACE_ROOT = join(dir, 'activities')
-  const env = { environmentId: 'test' }
-  const store = new Store(join(dir, 'db.sqlite'), env.environmentId), chats = chatsFor(store, controlledAgents())
-  const call = (action: string, target: Target, payload = {}) => dispatch(store, command(action, target, payload))
-  try {
-    const scope = (await call('workspace.create', env, { title: 'Origem', selection: [] })).target as Target
-    for (const provider of ['claude', 'codex', 'opencode', 'copilot']) {
-      const origin = (await call('session.create', scope, { provider, accessMode: 'workspace-write' })).target as Target
-      if (provider === 'codex') {
-        store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run('codex-catalogo-sem-acesso', origin.sessionId!)
-        store.sql.prepare('INSERT INTO native_session_tool_catalogs(conversation,provider,thread) VALUES(?,?,?)')
-          .run(origin.conversationId!, provider, 'codex-catalogo-sem-acesso')
-      }
-      const target = (await call('assignment.start', origin, { title: 'Revisora', instruction: 'PACK preparar acesso', intent: 'edit' })).target as Target
-      await call('chat.send', origin, { text: 'Altere o acesso de Revisora para somente leitura.' })
-      const events = () => store.events(0, 2048).filter(e => e.target.sessionId === origin.sessionId)
-      for (let i = 0; i < 100 && !events().some(e => e.kind === 'turn.completed'); i++) await new Promise(resolve => setTimeout(resolve, 20))
-      assert.equal(events().findLast(e => e.kind === 'turn.completed')?.payload.status, 'completed', provider)
-      assert.equal(events().findLast(e => e.kind === 'chat.item')?.payload.text, 'Acesso alterado na delegada', provider)
-      assert.equal(chats.session(target).accessMode, 'read-only')
-      assert.equal(chats.session(target).conversation, target.conversationId)
-      assert.equal(chats.session(origin).accessMode, 'workspace-write')
-      await call('assignment.end', target)
-    }
-  } finally {
-    chats.close()
-    store.close()
-    if (previous === undefined) delete process.env.MIRAI_WORKSPACE_ROOT
-    else process.env.MIRAI_WORKSPACE_ROOT = previous
-    await rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 })
-  }
-})
-
-async function exerciseDelegatedAccess(mode: AccessMode, probe: (context: {
-  origin: Target; child: Target; file: string
-  call: (action: string, target: Target, payload?: Record<string, unknown>) => ReturnType<typeof dispatch>
-  records: (target: Target) => Event[]
-}) => Promise<void>) {
-  const dir = mkdtempSync(join(tmpdir(), 'mirai-agents-live-access-')), previous = process.env.MIRAI_WORKSPACE_ROOT
-  process.env.MIRAI_WORKSPACE_ROOT = join(dir, 'activities')
-  const env = { environmentId: 'test' }
-  const store = new Store(join(dir, 'db.sqlite'), env.environmentId), chats = chatsFor(store, controlledAgents())
-  const call = (action: string, target: Target, payload = {}) => dispatch(store, command(action, target, payload))
-  try {
-    for (const provider of ['claude', 'codex', 'opencode', 'copilot']) {
-      const activity = await call('workspace.create', env, { title: provider, selection: [] })
-      const scope = activity.target as Target
-      const origin = (await call('session.create', scope, { provider, accessMode: mode })).target as Target
-      const file = join(String(activity.path), 'acesso.txt')
-      writeFileSync(file, 'original')
-      const instruction = mode === 'full-access' ? 'PACK ferramentas com acesso total' : 'PACK autorização durante turno'
-      const child = (await call('assignment.start', origin, { title: 'Revisora', instruction, intent: 'edit' })).target as Target
-      await probe({ origin, child, file, call, records: target => store.events(0, 2048).filter(e => e.target.sessionId === target.sessionId) })
-    }
-  } finally {
-    chats.close()
-    store.close()
-    if (previous === undefined) delete process.env.MIRAI_WORKSPACE_ROOT
-    else process.env.MIRAI_WORKSPACE_ROOT = previous
-    await rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 })
-  }
-}
-
-const approvalCards = (events: Event[]) => events.filter(e => e.kind === 'chat.request' && e.payload.kind === 'approval' && e.payload.state === 'pending')
-
 async function awaitRecord<T>(read: () => T | undefined) {
   for (let i = 0; i < 100; i++) {
     const value = read()
@@ -193,42 +126,7 @@ async function awaitRecord<T>(read: () => T | undefined) {
   return assert.fail('Registro esperado não chegou')
 }
 
-test('PACK-028 Mudança durante o turno vale na próxima chamada', () => exerciseDelegatedAccess('workspace-write', async ({ child, file, call, records }) => {
-  const pending = await awaitRecord(() => approvalCards(records(child)).at(-1))
-  const turn = records(child).find(e => e.kind === 'turn.started')
-  assert.ok(turn?.target.turnId)
-  assert.equal(records(child).some(e => e.kind === 'turn.completed'), false)
-  assert.equal((await call('session.setAccessMode', child, { accessMode: 'read-only' })).effectiveAccessMode, 'read-only')
-  await assert.rejects(call('chat.respond', child, { requestId: pending.payload.requestId, decision: 'allow' }))
-  await awaitRecord(() => records(child).find(e => e.kind === 'turn.completed'))
-  const events = records(child)
-  assert.equal(events.findLast(e => e.kind === 'chat.request' && e.payload.requestId === pending.payload.requestId)?.payload.state, 'expired')
-  assert.deepEqual(events.filter(e => e.kind === 'turn.completed').map(e => [e.target.turnId, e.payload.status]), [[turn.target.turnId, 'completed']])
-  assert.equal(events.findLast(e => e.kind === 'chat.item' && e.payload.kind === 'text')?.payload.text, 'Escrita recusada no mesmo turno')
-  assert.equal(readFileSync(file, 'utf8'), 'original')
-}))
-
-test('PACK-029 Acesso total não cria cartões extras na delegada', () => exerciseDelegatedAccess('full-access', async ({ origin, child, file, call, records }) => {
-  async function approvals(target: Target, from: number, box: string) {
-    const events = () => records(target).filter(e => e.sequence > from)
-    const action = await awaitRecord(() => events().find(e => approvalCards([e]).length || e.kind === 'turn.completed'))
-    if (action.kind === 'chat.request') await call('chat.respond', target, { requestId: action.payload.requestId, decision: 'allow' })
-    const done = await awaitRecord(() => events().find(e => e.kind === 'turn.completed'))
-    assert.equal(done.payload.status, 'completed', box)
-    assert.equal(events().findLast(e => e.kind === 'chat.item' && e.payload.kind === 'text')?.payload.text, 'Ferramentas concluídas', box)
-    assert.equal(readFileSync(file, 'utf8'), 'gravado', box)
-    return approvalCards(events()).map(e => e.payload.tool)
-  }
-  const delegated = await approvals(child, 0, 'delegada')
-  await awaitRecord(() => records(origin).find(e => e.kind === 'chat.message' && e.payload.role === 'result'))
-  await awaitRecord(() => records(origin).find(e => e.kind === 'turn.completed'))
-  const after = records(origin).at(-1)?.sequence ?? 0
-  writeFileSync(file, 'original')
-  await call('chat.send', origin, { text: 'PACK ferramentas com acesso total' })
-  assert.deepEqual(await approvals(origin, after, 'independente'), delegated)
-}))
-
-async function exerciseDrafts(mode: 'context' | 'assignment' | 'zip' | 'description') {
+async function exerciseDrafts(mode: 'context' | 'zip' | 'description') {
   const dir = mkdtempSync(join(tmpdir(), 'mirai-agents-drafts-')), previous = process.env.MIRAI_WORKSPACE_ROOT
   process.env.MIRAI_WORKSPACE_ROOT = join(dir, 'activities')
   const env = { environmentId: 'test' }
@@ -247,56 +145,31 @@ async function exerciseDrafts(mode: 'context' | 'assignment' | 'zip' | 'descript
       const activity = await call('workspace.create', env, {title:provider,selection:[],accessMode:'full-access'})
       const scope = activity.target as Target, root = realpathSync(String(activity.path))
       const origin = (await call('session.create', scope, {provider,accessMode:'full-access'})).target as Target
-      if (mode === 'assignment') {
-        const checkout = join(root, 'worktrees', provider)
-        mkdirSync(checkout,{recursive:true})
-        store.sql.prepare('INSERT INTO projects VALUES(?,?,?,?)').run(provider,provider,join(dir,provider),'main')
-        store.sql.prepare('INSERT INTO inclusions VALUES(?,?,?,?)').run(scope.workspaceId!,provider,'main','Pronta')
-        store.sql.prepare('INSERT INTO worktrees(id,workspace_id,project_id,path,commit_id) VALUES(?,?,?,?,?)')
-          .run(provider,scope.workspaceId!,provider,checkout,'abc')
-        for (const intent of ['read','edit']) {
-          const child = (await call('assignment.start',origin,{
-            title:'Revisora',instruction:'PACK ctx '+(intent==='read'?'review':'checkout'),intent,
-            worktreeIds:[provider],accessMode:intent==='read'?'read-only':'full-access',
-          })).target as Target
-          const result = await outcome(child)
-          assert.ok(result.instructions.includes(`"Rascunhos" ("Drafts") is the activity file root: ${JSON.stringify(root)}`),provider)
-          assert.ok(result.instructions.includes(`First assigned worktree: ${JSON.stringify(checkout)}`),provider)
-          assert.match(result.instructions,/writes? .* (assigned|assignment) .* reserv/i,provider)
-          assert.equal(result.root.path,checkout,provider)
-          if(intent==='read') assert.ok(result.write?.error,provider)
-          else {
-            assert.equal(result.write?.path,join(checkout,'nota.txt'),provider)
-            assert.equal(readFileSync(join(checkout,'nota.txt'),'utf8'),'somente no checkout',provider)
-          }
-          assert.equal(existsSync(join(root,'nota.txt')),false,provider)
+      await call('chat.send',origin,{text:mode==='zip'?'Crie um ZIP em Rascunhos.':'PACK ctx '+mode})
+      const result = await outcome(origin)
+      assert.deepEqual(result.root,{path:root,entries:[]},provider)
+      if (mode === 'context' || mode === 'zip')
+        assert.ok(result.instructions.includes(`"Rascunhos" ("Drafts") is the activity file root: ${JSON.stringify(root)}`),provider)
+      if (mode === 'zip') {
+        assert.match(result.instructions,/mirai_file .* UTF-8 .* ZIP/i,provider)
+        assert.match(result.instructions,/ZIP .* authorized binary .* (permissions|scope)/i,provider)
+      }
+      if (mode === 'description') {
+        const verifyDescription = (description: string) => {
+          assert.match(description,/Rascunhos.*Drafts.*activity (file )?root/i,provider)
+          assert.match(description,/without worktreeId.*session directory/i,provider)
+          assert.match(description,/use worktreeId.*worktree in this activity/i,provider)
+          assert.match(description,/do not create a .*Rascunhos/i,provider)
+          assert.match(description,/UTF-8.*ZIP/i,provider)
         }
-      } else {
-        await call('chat.send',origin,{text:mode==='zip'?'Crie um ZIP em Rascunhos.':'PACK ctx '+mode})
-        const result = await outcome(origin)
-        assert.deepEqual(result.root,{path:root,entries:[]},provider)
-        if (mode === 'context' || mode === 'zip')
-          assert.ok(result.instructions.includes(`"Rascunhos" ("Drafts") is the activity file root: ${JSON.stringify(root)}`),provider)
-        if (mode === 'zip') {
-          assert.match(result.instructions,/mirai_file .* UTF-8 .* ZIP/i,provider)
-          assert.match(result.instructions,/ZIP .* authorized binary .* (permissions|scope)/i,provider)
-        }
-        if (mode === 'description') {
-          const verifyDescription = (description: string) => {
-            assert.match(description,/Rascunhos.*Drafts.*activity (file )?root/i,provider)
-            assert.match(description,/first assigned worktree/i,provider)
-            assert.match(description,/do not create a .*Rascunhos/i,provider)
-            assert.match(description,/UTF-8.*ZIP/i,provider)
-          }
-          verifyDescription(result.description)
-          if(provider==='codex') {
-            const legacy = (await call('session.create',scope,{provider})).target as Target
-            store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run('codex-old-file-tool',legacy.sessionId!)
-            store.sql.prepare('INSERT INTO native_session_tool_catalogs(conversation,provider,thread,version) VALUES(?,?,?,2)')
-              .run(legacy.conversationId!,provider,'codex-old-file-tool')
-            await call('chat.send',legacy,{text:'PACK ctx description'})
-            verifyDescription((await outcome(legacy)).description)
-          }
+        verifyDescription(result.description)
+        if(provider==='codex') {
+          const legacy = (await call('session.create',scope,{provider})).target as Target
+          store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run('codex-old-file-tool',legacy.sessionId!)
+          store.sql.prepare('INSERT INTO native_session_tool_catalogs(conversation,provider,thread,version) VALUES(?,?,?,2)')
+            .run(legacy.conversationId!,provider,'codex-old-file-tool')
+          await call('chat.send',legacy,{text:'PACK ctx description'})
+          verifyDescription((await outcome(legacy)).description)
         }
       }
     }
@@ -310,7 +183,7 @@ async function exerciseDrafts(mode: 'context' | 'assignment' | 'zip' | 'descript
 }
 
 test('PACK-040 Contexto aponta Rascunhos e Drafts para a raiz real',()=>exerciseDrafts('context'))
-test('PACK-041 Árvore atribuída não se confunde com Rascunhos',()=>exerciseDrafts('assignment'))
+
 test('PACK-042 ZIP usa destino vazio e distingue escrita UTF-8',()=>exerciseDrafts('zip'))
 test('PACK-053 Descrição de mirai_file diferencia raiz e árvore',()=>exerciseDrafts('description'))
 

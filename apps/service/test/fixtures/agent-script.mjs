@@ -51,11 +51,6 @@ export async function communication(prompt, call, rejectNative, requestNative) {
     await call('mirai_file', { operation: 'write', path: 'acesso.txt', content: 'gravado' })
     return 'Ferramentas concluídas'
   }
-  if (prompt === 'Altere o acesso de Revisora para somente leitura.') {
-    const result = JSON.parse(await call('mirai_set_access', { name: 'Revisora', accessMode: 'read-only' }))
-    assert.equal(result.accessMode, 'read-only')
-    return 'Acesso alterado na delegada'
-  }
   if (prompt === 'PACK-DENY') {
     for (const name of ['ListAgents', 'SendMessage']) assert.equal(await rejectNative(name), true, name)
     await assert.rejects(call('mirai_list_sessions', { scope: 'global' }))

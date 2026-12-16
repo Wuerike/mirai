@@ -8,9 +8,7 @@ import { conversationBlockers } from './lifecycle'
 
 export function initRestore(store:Store) {
   store.transaction(()=>{
-    store.sql.exec(`DROP INDEX IF EXISTS principal_per_workspace;
-    UPDATE chat_sessions SET role='independent' WHERE role='principal';
-    CREATE TABLE IF NOT EXISTS previous_conversations (conversation TEXT PRIMARY KEY,session_id TEXT NOT NULL REFERENCES chat_sessions(id),thread_id TEXT);
+    store.sql.exec(`CREATE TABLE IF NOT EXISTS previous_conversations (conversation TEXT PRIMARY KEY,session_id TEXT NOT NULL REFERENCES chat_sessions(id),thread_id TEXT);
     CREATE TABLE IF NOT EXISTS history_consent (conversation TEXT PRIMARY KEY, operation TEXT NOT NULL);`)
     if (!store.sql.prepare('PRAGMA table_info(chat_sessions)').all().some(c=>c.name==='ended_at'))
       store.sql.exec('ALTER TABLE chat_sessions ADD COLUMN ended_at INTEGER')
@@ -48,7 +46,6 @@ export function readNavigation(store:Store) {
 export function archiveConversation(chats:Chats, req:Command) {
   return chats.store.once(req,()=>{
     const current=chats.session(req.target)
-    if (current.role!=='independent') throw appError('selectAnIndependentSessionToRestart')
     const blockers=conversationBlockers(chats.store,current)
     if(blockers.length) throw blockedError('cannotRestart',blockers,'; ')
     const sql=chats.store.sql
@@ -56,7 +53,6 @@ export function archiveConversation(chats:Chats, req:Command) {
     const conversation=randomUUID()
     sql.prepare('UPDATE chat_sessions SET conversation=?,thread_id=NULL WHERE id=?').run(conversation,current.id)
     const target={...chats.target(current),conversationId:conversation}
-    chats.deliveries.resetTarget(chats.target(current),target)
     chats.store.append({...req,target},'session.reset',{previous:current.conversation,command:String(req.payload.text).trim()})
     return {target}
   }) as {target:Target}
@@ -65,7 +61,7 @@ export function archiveConversation(chats:Chats, req:Command) {
 export function allowHistory(chats:Chats,req:Command) {
   return chats.store.once(req,()=>{
     const session=chats.session(req.target)
-    if (session.role!=='independent' || !chats.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=?').get(session.id))
+    if (!chats.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=?').get(session.id))
       throw appError('noEarlierConversationsInThisSession')
     chats.store.sql.prepare('INSERT OR REPLACE INTO history_consent VALUES(?,?)').run(session.conversation,req.operationId)
     chats.store.append(req,'history.allowed',{})
