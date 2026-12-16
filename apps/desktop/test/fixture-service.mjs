@@ -24,7 +24,8 @@ const catalogClock=join(dir,'catalog-clock')
 if(existsSync(catalogClock))Date.now=()=>Number(readFileSync(catalogClock,'utf8'))
 process.env.MIRAI_FIXTURE_PICKER_CATALOG='1'
 const picker=mode==='picker'
-const scripted=picker||mode==='scripted'||mode==='usage-scripted'||mode==='reveal-files'
+const sessionView=mode==='session-view'
+const scripted=sessionView||picker||mode==='scripted'||mode==='usage-scripted'||mode==='reveal-files'
 const setup=mode==='setup'||mode==='setup-history'||mode==='setup-protocols'||mode==='usage-inventory'
 const catalogProfile=()=>{
   const path=join(dir,'catalog-profile')
@@ -200,6 +201,25 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
     return log.filter(r=>r.thread===thread && r.action==='send').map((r,index)=>({
       id:r.turnId??'recebida-'+index,status:'completed',items:[{type:'userMessage',content:[{text:r.text}]}],
     }))
+  }
+  if(sessionView){
+    function transcript(threadId) {
+      const file=join(dir,'session-view-'+threadId+'.jsonl')
+      return existsSync(file) ? readFileSync(file,'utf8').trim().split('\n').map(line=>JSON.parse(line)) : []
+    }
+    Agent.prototype.prepareTerminal=async function({threadId}){
+      const messages=transcript(threadId)
+      const origin={provider:agent,threadId,profile:dir,cwd:this.cwd,checkpoint:messages.length?{id:messages.at(-1).id}:null}
+      return {origin,program:{binary:process.execPath,command:process.execPath,prefix:[],cwd:this.cwd,processCwd:this.cwd,env:process.env,fromWindows:false},
+        args:[resolve('apps/desktop/test/session-view-terminal.mjs'),join(dir,'session-view-'+threadId+'.jsonl'),join(dir,'session-view-hold')]}
+    }
+    Agent.prototype.readTerminalHistory=async function(origin){
+      const failure=join(dir,'session-view-history-failure')
+      if(existsSync(failure)&&readFileSync(failure,'utf8')==='missing')throw appError('agentTerminalOriginUnavailable')
+      const messages=transcript(origin.threadId), last=messages.findIndex(message=>message.id===origin.checkpoint?.id)
+      return {...origin,since:origin.checkpoint,complete:!existsSync(failure)&&(!origin.checkpoint||last>=0),
+        checkpoint:messages.length?{id:messages.at(-1).id}:null,messages:messages.slice(last+1)}
+    }
   }
   Agent.prototype.close=()=>{}
   Agent.prototype.sendReviewed=async function(thread,text){

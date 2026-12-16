@@ -15,10 +15,11 @@ function terminalTheme() {
   return {...Object.fromEntries(keys.map((k,i)=>[k,token('--ansi-'+i)])),background:token('--terminal-bg'),foreground:token('--terminal-fg'),cursor:token('--terminal-cursor'),selectionBackground:token('--terminal-selection')}
 }
 
-export default function TerminalView({target,terminalId,focused=true}:{target:Target;terminalId?:string;focused?:boolean}) {
+export default function TerminalView({target,terminalId,focused=true,interactive=true}:{target:Target;terminalId?:string;focused?:boolean;interactive?:boolean}) {
   const host = useRef<HTMLElement>(null)
-  const focusOnOpen = useRef(focused)
-  focusOnOpen.current=focused
+  const focusOnOpen = useRef(focused&&interactive)
+  focusOnOpen.current=focused&&interactive
+  const wasInteractive=useRef(interactive)
   const [review,setReview]=useState<string>()
   const reviewRef=useRef<HTMLTextAreaElement>(null)
   const [status,setStatus] = useState('')
@@ -51,12 +52,16 @@ export default function TerminalView({target,terminalId,focused=true}:{target:Ta
           setReview(result.review)
           requestAnimationFrame(()=>{if(active && focusOnOpen.current)reviewRef.current?.focus()})
         }
-        // Replaying ConPTY's device queries must not type xterm's answers into the live shell.
-        if (firstRead) {
+        // A fresh managed terminal needs startup replies. Backlog on a later attach
+        // can contain old device queries whose replies would be typed into the live CLI.
+        if (firstRead&&!result.answerStartupQueries) {
           const enableInput=()=>{if(active) emulator.options.disableStdin=false}
           if (result.output) emulator.write(String(result.output),enableInput)
           else enableInput()
-        } else if (result.output) emulator.write(String(result.output))
+        } else {
+          emulator.options.disableStdin=false
+          if(result.output)emulator.write(String(result.output))
+        }
         firstRead=false
         retry=250; setStatus('')
         after=Number(result.end)
@@ -75,7 +80,7 @@ export default function TerminalView({target,terminalId,focused=true}:{target:Ta
     observer.observe(host.current)
     let writes=Promise.resolve()
     const input = emulator.onData(input=>{
-      if(id) writes=writes.then(async()=>{await api('terminal.write',{input})}).catch(onError)
+      if(id) writes=writes.then(async()=>{await api('terminal.write',{reader,input})}).catch(onError)
     })
     void (terminalId ? Promise.resolve({id:terminalId}) : api('terminal.open')).then(session=>{
       if (!active) return
@@ -90,6 +95,10 @@ export default function TerminalView({target,terminalId,focused=true}:{target:Ta
       unsubscribe();observer.disconnect();input.dispose();resized.dispose();emulator.dispose()
     }
   },[destination,terminalId])
+  useEffect(()=>{
+    if(interactive&&!wasInteractive.current&&focused)host.current?.querySelector<HTMLTextAreaElement>('textarea')?.focus()
+    wasInteractive.current=interactive
+  },[interactive,focused])
   async function submit(){
     if(review===undefined || !terminalId)return
     try{
@@ -100,6 +109,6 @@ export default function TerminalView({target,terminalId,focused=true}:{target:Ta
   return <div className="terminal-view">{review!==undefined && <label className="terminal-review">{t('commandToReview')}
     <textarea ref={reviewRef} spellCheck={false} value={review} onChange={e=>setReview(e.target.value)} onKeyDown={e=>{
       if(e.key==='Enter' && !e.shiftKey && !e.nativeEvent.isComposing){e.preventDefault();void submit()}
-    }}/><small className="field-hint">{t('terminalInputShortcuts',shortcut("review.submit","Enter"),shortcut("review.newline","Shift+Enter"))}</small></label>}<section ref={host} className="terminal-host" aria-label={t('interactiveTerminal')}/>
+    }}/><small className="field-hint">{t('terminalInputShortcuts',shortcut("review.submit","Enter"),shortcut("review.newline","Shift+Enter"))}</small></label>}<section ref={host} className="terminal-host" inert={!interactive} aria-label={t('interactiveTerminal')}/>
     {status && <p role="status">{status}</p>}</div>
 }

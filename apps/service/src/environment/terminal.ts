@@ -16,10 +16,14 @@ import { readSessionView, recordSessionTerminalExit, reserveSessionViewTerminal 
 export interface TerminalClaude { pid:number; startedAt:number; endedAt?:number; sessionId?:string; cwd?:string }
 interface Session {
   id:string; pty:IPty; target:Target; path:string; name:string
+  startupReader?:true|{owner:object;reader:string}
   readers: Map<string, { owner: object; wake: () => void }>; end:number; history:string; exitCode?:number; closing?:boolean; inputClosed?:true; review?:string; claude?:TerminalClaude; managed?:true; generation?:string
 }
 const sessions = new WeakMap<Store,Map<string,Session>>()
 const maxHistory = 512 * 1024
+// DA, DSR, keyboard and window reports, DEC mode reports, and OSC color replies.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: these are terminal device replies.
+const startupReplies=/^(?:\x1b\[[?=>\d;:]*[Rcntu]|\x1b\[[?\d;]*\$y|\x1b\](?:4;\d+|1[012]);rgb:[0-9a-f/]+(?:\x07|\x1b\\))+(?![\s\S])/i
 
 function dimension(value:unknown) {
   if (typeof value !== 'number' || !Number.isInteger(value) || value<1 || value>4096) throw appError('invalidDimension')
@@ -272,14 +276,19 @@ export function terminal(store:Store, req:Command, owner:object = store) {
   if (action === 'terminal.cancelRead') {
     const reader = session.readers.get(String(payload.reader))
     if (reader?.owner === owner) reader.wake()
+    if(session.startupReader!==true&&session.startupReader?.owner===owner&&session.startupReader.reader===payload.reader)
+      session.startupReader=undefined
     return {}
   }
   if(action==='terminal.read') {
     const after=payload.after ?? 0
     if(typeof after!=='number' || !Number.isSafeInteger(after) || after<0 || after>session.end)throw appError('invalidCursor')
+    const initial=!!(session.managed&&!session.startupReader&&session.exitCode===undefined&&after===0&&payload.wait!==true
+      &&typeof payload.reader==='string'&&payload.reader.length>0&&payload.reader.length<=128)
+    if(initial)session.startupReader={owner,reader:String(payload.reader)}
     const snapshot = () => {
       const start = session.end - session.history.length
-      return { output: session.history.slice(Math.max(0, after - start)), end: session.end, exitCode: session.exitCode, review: session.review }
+      return { output: session.history.slice(Math.max(0, after - start)), end: session.end, exitCode: session.exitCode, review: session.review, ...(initial&&{answerStartupQueries:true}) }
     }
     if (payload.wait !== true || after < session.end || session.exitCode !== undefined) return snapshot()
     const reader = payload.reader
@@ -301,10 +310,16 @@ export function terminal(store:Store, req:Command, owner:object = store) {
     else if(session.exitCode!==undefined)pool.delete(session.id)
   }else{
     if(session.closing || session.inputClosed || session.exitCode!==undefined)throw appError('terminalClosed')
+    let startupWrite=false
     if (session.generation && ['terminal.write','terminal.submitReview'].includes(action)) {
       const view=readSessionView(store,target.sessionId!)
-      if (view?.phase!=='terminal' || view.terminalId!==session.id || view.generation!==session.generation)
+      if (view?.terminalId!==session.id || view.generation!==session.generation)
         throw appError('operationInProgress')
+      const startup=session.startupReader
+      startupWrite=view.phase==='opening' && action==='terminal.write' && startup!==true &&
+        !!startup && startup.owner===owner && startup.reader===payload.reader &&
+        typeof payload.input==='string' && startupReplies.test(payload.input)
+      if (view.phase!=='terminal' && !startupWrite) throw appError('operationInProgress')
     }
     if(action==='terminal.rename') {
       const name=typeof payload.name==='string' ? payload.name.trim() : ''
@@ -326,6 +341,7 @@ export function terminal(store:Store, req:Command, owner:object = store) {
     if(action==='terminal.resize')session.pty.resize(dimension(payload.cols),dimension(payload.rows))
     if(action==='terminal.write'){
       if(typeof payload.input!=='string')throw appError('invalidTerminalInput')
+      if(session.managed&&!startupWrite)session.startupReader=true
       session.pty.write(payload.input)
     }
   }
@@ -340,6 +356,7 @@ export function terminalInUse(store:Store,id:string,path:string|null) {
 export function releaseTerminalReaders(store: Store, owner: object) {
   for (const session of sessions.get(store)?.values() ?? []) {
     for (const reader of session.readers.values()) if (reader.owner === owner) reader.wake()
+    if(session.startupReader!==true&&session.startupReader?.owner===owner)session.startupReader=undefined
   }
 }
 

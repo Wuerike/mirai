@@ -7,7 +7,7 @@ import { latestTasks, type SubagentTask } from './chat/subagents'
 
 declare global { interface Window { mirai?: DesktopApi } }
 export interface QueueItem { id: string; text: string; attachments: unknown[]; sender?: SessionMessageSender }
-export interface Session { provider?:ProviderName; titleSuggestion?:string; ended?:boolean; accessMode:AccessMode; nextAccessMode?:AccessMode; key: string; target: Target; title: string;
+export interface Session { provider?:ProviderName; titleSuggestion?:string; ended?:boolean; accessMode:AccessMode; nextAccessMode?:AccessMode; key: string; target: Target; title: string; viewState?:Event;
   /** Conversation events the timeline projects: chat.*, turn.* and queue.updated. */
   events: Event[]; queue: { items: QueueItem[]; paused: boolean }; pendingRequests: Event[]; running: boolean
   /** The conversation's Claude subagents, last state of each. */
@@ -39,6 +39,7 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
     if (event.kind === 'session.reset') {
       session.target = event.target
       session.events = []
+      session.viewState=undefined
       session.queue = { items: [], paused: false }
       session.pendingRequests = []
       session.running = false
@@ -58,6 +59,7 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
       session.nextAccessMode=event.payload.accessMode === null ? undefined : sessionAccessMode(event.payload.accessMode,session.accessMode)
     }
     if (event.target.conversationId !== session.target.conversationId) continue
+    if(event.kind==='session.view.changed')session.viewState=event
     if (event.kind==='session.titleSuggested') session.titleSuggestion=String(event.payload.title)
     if (event.kind==='session.titleDecided' || event.kind==='session.renamed') session.titleSuggestion=undefined
     if (event.kind==='session.ended' || event.kind==='session.resumed') session.ended=event.kind==='session.ended'

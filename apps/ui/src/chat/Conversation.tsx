@@ -48,7 +48,7 @@ function ChatStart() {
 }
 
 /** The session's chat: live timeline, queue and composer; archived sessions are read only. */
-export function Conversation({ session, connected, inventory, catalogRevisions, checkingAgents, archived, previous, open, otherSessions }: { open:(item:WorkspaceTab)=>void; archived?:boolean; previous?:Event[]; session: Session; otherSessions:Session[]; connected: boolean; inventory?:AgentInventoryState; catalogRevisions?:import('./useModelCatalog').CatalogRevisions; checkingAgents:boolean }) {
+export function Conversation({ session, connected, inventory, catalogRevisions, checkingAgents, archived, previous, open, otherSessions, viewLocked=false }: { open:(item:WorkspaceTab)=>void; archived?:boolean; viewLocked?:boolean; previous?:Event[]; session: Session; otherSessions:Session[]; connected: boolean; inventory?:AgentInventoryState; catalogRevisions?:import('./useModelCatalog').CatalogRevisions; checkingAgents:boolean }) {
   const conversation = composerKey(session.target)
   const messages = usePendingMessages(conversation, session.events)
   const [resuming,setResuming]=useState(false)
@@ -87,17 +87,17 @@ export function Conversation({ session, connected, inventory, catalogRevisions, 
   }
   const cwd=session.cwd ?? ''
   return <section className="conversation-body" aria-label={t('conversation')}>
-    {!archived && session.showPreviousConversations && !session.historyAllowed && <Notice tone="warn" className="chat-notice" actions={
+    {!archived && !viewLocked && session.showPreviousConversations && !session.historyAllowed && <Notice tone="warn" className="chat-notice" actions={
       <button type="button" disabled={!connected || busy} onClick={()=>void sessionAction('chat.allowHistory')}>{t('allowReading')}</button>}>
       <p>{t('earlierConversationAccessHint')}</p>
     </Notice>}
     <Timeline conversation={conversation} events={messages} cwd={cwd} target={session.target} markdown={markdown} toolCalls={toolCalls}
       empty={!failure && (archived ? <p className="chat-start">{t('noMessagesInThisConversation')}</p> : <ChatStart/>)}/>
-    {failure && <div className="conversation-alert"><ConnectionError agent={agent} failure={failure} error={error} busy={busy} connected={canExecute} reconnect={()=>void sessionAction('chat.reconnect')}/></div>}
+    {failure && !viewLocked && <div className="conversation-alert"><ConnectionError agent={agent} failure={failure} error={error} busy={busy} connected={canExecute} reconnect={()=>void sessionAction('chat.reconnect')}/></div>}
     {!!conversations.length && <details className="previous-conversations"><summary>{t('earlierConversations')}</summary>
       {conversations.map(([id,events])=><PastTimeline key={id} events={events} cwd={cwd} target={{...session.target,conversationId:id}} markdown={markdown} toolCalls={toolCalls}/>)}
     </details>}
-    {!archived && <>
+    {!archived && !viewLocked && <>
       <SubagentStrip session={session} open={task=>{ const tab=subagentTab(task); if(tab) open(tab) }}/>
       <QueueCards session={session} connected={connected} canExecute={canExecute}/>
       <PendingDock session={session}/>

@@ -455,7 +455,7 @@ async function sessionViewFixture(t:TestContext,agent:'claude'|'copilot'='claude
   const providers:ProviderRegistry=fixtureProviders(), base=providers.claude!
   providers.terminalProviders=[agent]
   const trace:string[]=[]
-  const control:{plan?:Partial<SessionTerminalPlan>;problem?:Error;closing?:Promise<void>;exitEarly?:boolean;
+  const control:{plan?:Partial<SessionTerminalPlan>;problem?:Error;closing?:Promise<void>;exitEarly?:boolean;queryTerminal?:boolean;
     read?:(origin:SessionViewOrigin)=>Promise<NativeViewHistory>;
     returnedThread?:string}={}
   const openings:{thread?:string;options?:Data;mode:AccessMode}[]=[]
@@ -468,8 +468,11 @@ async function sessionViewFixture(t:TestContext,agent:'claude'|'copilot'='claude
         trace.push('prepare')
         if(control.problem)throw control.problem
         const script=join(cwd,'owned terminal.cjs')
-        writeFileSync(script,control.exitEarly?'process.exit(7)':
-          'console.log("CLI PRONTA");process.stdin.resume();process.stdin.on("data",()=>process.exit(0))')
+        const ready='console.log("CLI PRONTA");process.stdin.resume();process.stdin.on("data",()=>process.exit(0))'
+        const handshake='process.stdin.setRawMode(true);let data="";function receive(chunk){data+=chunk;'+
+          'if(!data.includes("\\x1b[1;1R"))return;process.stdin.off("data",receive);'+ready+'}'+
+          'process.stdin.on("data",receive);process.stdout.write("\\x1b[6n")'
+        writeFileSync(script,control.exitEarly?'process.exit(7)':control.queryTerminal?handshake:ready)
         prepared={
           origin:{...viewOrigin,cwd,threadId,provider:agent,checkpoint:agent==='copilot'?{reserved:true}:viewOrigin.checkpoint},
           program:{binary:process.execPath,command:process.execPath,prefix:[script],cwd,processCwd:cwd,env:process.env,fromWindows:false},
@@ -893,7 +896,33 @@ test('MIRAI-SESSION-VIEW T9 publica abertura, saída e volta da mesma sessão',{
   assert.equal(chat.phase,'idle')
   assert.equal((await dispatch(store,repeated)).phase,'idle')
   assert.deepEqual(store.events(0).filter(e=>e.kind==='session.view.changed').map(e=>e.payload.phase),
-    ['opening','terminal','terminal','terminal','returning','idle'])
+    ['opening','opening','terminal','terminal','terminal','returning','idle'])
+})
+
+test('MIRAI-SESSION-VIEW T19 negocia a abertura antes de liberar a digitação',{timeout:30000},async t=>{
+  const {first,control,call,enter,finish}=await sessionViewFixture(t)
+  control.queryTerminal=true
+  const opening=enter()
+  void opening.catch(()=>{})
+  let id:unknown
+  await t.waitFor(async()=>{
+    const status=await call('session.view',first)
+    assert.equal(status.phase,'opening')
+    assert.equal(status.view,'chat')
+    assert.equal(status.canReturnToChat,false)
+    id=status.terminalId
+    assert.equal(typeof id,'string')
+    assert.ok(String((await call('terminal.read',first,{id})).output).includes('\x1b[6n'))
+  },{timeout:6000})
+  const reader=randomUUID()
+  assert.equal((await call('terminal.read',first,{id,reader})).answerStartupQueries,true)
+  assert.equal((await call('terminal.read',first,{id,reader:'outro'})).answerStartupQueries,undefined)
+  await assert.rejects(call('terminal.write',first,{id,reader,input:'pergunta\r'}),{issue:{code:'operationInProgress',args:[]}})
+  await assert.rejects(call('terminal.write',first,{id,reader:'outro',input:'\x1b[1;1R'}),{issue:{code:'operationInProgress',args:[]}})
+  await call('terminal.write',first,{id,reader,input:'\x1b[1;1R'})
+  assert.equal((await opening).phase,'terminal')
+  await finish(String(id))
+  assert.equal((await call('session.viewChat',first)).view,'chat')
 })
 
 test('MIRAI-SESSION-VIEW T9 apresenta indisponibilidade e permite nova tentativa',{timeout:30000},async t=>{

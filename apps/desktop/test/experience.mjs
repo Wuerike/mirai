@@ -5934,3 +5934,208 @@ test('MIRAI-SESSION-VIEW T18 apresenta falha e mantém ação de recuperar',asyn
   await clickCenter(page,viewButton('chat'))
   await waitFor(page,()=>document.querySelector('#session-view-action').textContent==='chat')
 })
+
+const paneView='.workspace-pane-content[data-focused=true] .session-view'
+const paneMode=mode=>paneView+' button[data-view='+mode+']'
+const terminalReady='.xterm-rows'
+const savedDraftImage='.chat-composer .attachment img[alt="rascunho.png"]'
+
+async function activeSessionFixture(t){
+  const {page,origin}=await packActivityPage(t,'session-view')
+  await waitFor(page,s=>document.querySelector(s+':enabled'),paneMode('terminal'))
+  return {page,origin}
+}
+
+async function requestSessionTerminal(page){
+  await waitFor(page,s=>document.querySelector(s+':enabled'),paneMode('terminal'))
+  await clickCenter(page,paneMode('terminal'))
+  await waitFor(page,s=>document.querySelector(s),viewDialog)
+}
+
+async function openSessionTerminalFixture(page){
+  await requestSessionTerminal(page)
+  await clickCenter(page,viewDialog+' button.primary')
+  await waitFor(page,s=>document.querySelector(s)?.textContent.includes('Terminal da sessão pronto'),terminalReady)
+  await waitFor(page,s=>document.querySelector(s+'[aria-pressed=true]'),paneMode('terminal'))
+}
+
+async function terminalLine(page,text){
+  await waitFor(page,()=>document.activeElement?.matches('.xterm-helper-textarea'))
+  for(const key of text)await page.key(key)
+  await page.key('Enter')
+}
+
+async function closeSessionTerminalFixture(page){
+  await terminalLine(page,'sair')
+  await waitFor(page,s=>document.querySelector(s+':enabled'),paneMode('chat'))
+}
+
+async function returnSessionChatFixture(page){
+  await closeSessionTerminalFixture(page)
+  await clickCenter(page,paneMode('chat'))
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+}
+
+test('MIRAI-SESSION-VIEW VIEW-01 nova sessão começa no chat',async t=>{
+  const {page}=await activeSessionFixture(t)
+  await newTab(page,'Nova sessão')
+  await waitPaneSelections(page,'Sessão 2')
+  await waitFor(page,s=>document.querySelector(s+'[aria-pressed=true]') && document.querySelector('.composer-field textarea'),paneMode('chat'))
+  assert.deepEqual((await packCommand(page,'terminal.list',page.scope)).terminals,[])
+})
+
+test('MIRAI-SESSION-VIEW VIEW-02 oferece troca nos quatro agentes',async t=>{
+  const {page}=await activeSessionFixture(t)
+  for(const [provider,name] of [['claude','Claude Code'],['codex','Codex'],['opencode','OpenCode'],['copilot','GitHub Copilot']]){
+    const title='Sessão '+provider
+    const {target}=await packCommand(page,'session.create',page.scope,{provider})
+    await packCommand(page,'session.rename',target,{title})
+    await packOpenSession(page,title)
+    await requestSessionTerminal(page)
+    assert.match(await page.eval(s=>document.querySelector(s).textContent,viewDialog),new RegExp(name))
+    await page.key('Escape')
+  }
+})
+
+test('MIRAI-SESSION-VIEW VIEW-03 confirma política nativa antes de abrir',async t=>{
+  const {page,origin}=await activeSessionFixture(t)
+  await requestSessionTerminal(page)
+  assert.match(await page.eval(s=>document.querySelector(s).textContent,viewDialog),/permissões e aprovações de Claude Code/)
+  assert.equal(await withStore(page,store=>store.sql.prepare('SELECT COUNT(*) AS count FROM session_view_transitions WHERE session_id=?').get(origin.sessionId).count),0)
+  await clickCenter(page,viewDialog+' button.primary')
+  await waitFor(page,s=>document.querySelector(s)?.textContent.includes('Terminal da sessão pronto'),terminalReady)
+  assert.match((await packCommand(page,'session.view',origin)).terminalId,/^[0-9a-f-]{36}$/i)
+  await returnSessionChatFixture(page)
+})
+
+test('MIRAI-SESSION-VIEW VIEW-04 cancelar mantém o chat',async t=>{
+  const {page,origin}=await activeSessionFixture(t)
+  const before=await readTabs(page)
+  await requestSessionTerminal(page)
+  await clickCenter(page,viewDialog+' .dialog-actions button:first-child')
+  assert.ok(await page.eval(s=>document.querySelector(s+'[aria-pressed=true]')&&!!document.querySelector('.composer-field textarea'),paneMode('chat')))
+  assert.deepEqual(await readTabs(page),before)
+  assert.equal(await withStore(page,store=>store.sql.prepare('SELECT COUNT(*) AS count FROM session_view_transitions WHERE session_id=?').get(origin.sessionId).count),0)
+})
+
+test('MIRAI-SESSION-VIEW VIEW-08 pede saída da CLI viva',async t=>{
+  const {page}=await activeSessionFixture(t)
+  await openSessionTerminalFixture(page)
+  assert.equal(await page.eval(s=>document.querySelector(s).disabled,paneMode('chat')),true)
+  assert.equal(await page.eval(s=>document.querySelector(s+' [role=status]').textContent,paneView),'Saia primeiro do agente no terminal')
+  assert.ok(await page.eval(s=>!!document.querySelector(s+'[aria-pressed=true]'),paneMode('terminal')))
+  await returnSessionChatFixture(page)
+})
+
+test('MIRAI-SESSION-VIEW VIEW-12 mantém a mesma aba selecionada',async t=>{
+  const {page}=await activeSessionFixture(t)
+  const before=await readTabs(page)
+  const selection=()=>page.eval(()=>document.querySelector('.workspace-tab[data-selected=true] [role=tab]').id)
+  const selected=await selection()
+  await openSessionTerminalFixture(page)
+  assert.equal(await selection(),selected)
+  await returnSessionChatFixture(page)
+  assert.equal(await selection(),selected)
+  const after=await readTabs(page)
+  assert.deepEqual(after.tabs,before.tabs)
+  assert.equal(after.selected,before.selected)
+  await waitFor(page,()=>document.activeElement?.matches('.composer-field textarea'))
+})
+
+test('MIRAI-SESSION-VIEW VIEW-13 reabre a aba com a mesma TUI viva',async t=>{
+  const {page,origin}=await activeSessionFixture(t)
+  await openSessionTerminalFixture(page)
+  const {terminalId}=await packCommand(page,'session.view',origin)
+  await terminalLine(page,'Registro antes de fechar')
+  await waitFor(page,s=>document.querySelector(s)?.textContent.includes('Resposta nativa: Registro antes de fechar'),terminalReady)
+  await clickCenter(page,'.workspace-tab[data-selected=true] .tab-close')
+  await waitPaneSelections(page)
+  await packOpenSession(page,'Sessão 1')
+  await waitFor(page,s=>document.querySelector(s)?.textContent.includes('Resposta nativa: Registro antes de fechar'),terminalReady)
+  assert.equal((await packCommand(page,'session.view',origin)).terminalId,terminalId)
+  await returnSessionChatFixture(page)
+})
+
+test('MIRAI-SESSION-VIEW VIEW-14 mostra a transição na aba',async t=>{
+  const {page}=await activeSessionFixture(t)
+  await writeFile(join(page.dir,'session-view-hold'),'')
+  await requestSessionTerminal(page)
+  await clickCenter(page,viewDialog+' button.primary')
+  await waitFor(page,s=>document.querySelector(s+' [role=status]')?.textContent==='Abrindo terminal…',paneView)
+  await waitFor(page,()=>document.querySelector('.terminal-host[inert]'))
+  assert.equal(await page.eval(()=>document.activeElement?.matches('.xterm-helper-textarea')),false)
+  await removeFile(join(page.dir,'session-view-hold'))
+  await waitFor(page,s=>document.querySelector(s+'[aria-pressed=true]'),paneMode('terminal'))
+  await waitFor(page,s=>document.querySelector(s)?.textContent.includes('Terminal da sessão pronto'),terminalReady)
+  await returnSessionChatFixture(page)
+})
+
+const visibleTranscript=(page,expected)=>waitFor(page,values=>{
+  const rows=[...document.querySelectorAll('.timeline-row')]
+  const text=rows.map(row=>(row.querySelector('.user-bubble')??row.querySelector('.md-block')??row).textContent.trim())
+  const found=values.map(value=>text.indexOf(value))
+  return found.every((position,i)=>position>=0&&(i===0||position>found[i-1])) && values.every(value=>text.filter(row=>row===value).length===1)
+},expected)
+
+test('MIRAI-SESSION-VIEW HIST-01 exibe prompts e respostas na ordem nativa',async t=>{
+  const {page}=await activeSessionFixture(t)
+  await message(page,'AUTOR antes')
+  await visibleTranscript(page,['AUTOR antes','Resposta de antes'])
+  await openSessionTerminalFixture(page)
+  await terminalLine(page,'Primeiro trecho')
+  await waitFor(page,s=>document.querySelector(s)?.textContent.includes('Resposta nativa: Primeiro trecho'),terminalReady)
+  await terminalLine(page,'Segundo trecho')
+  await waitFor(page,s=>document.querySelector(s)?.textContent.includes('Resposta nativa: Segundo trecho'),terminalReady)
+  await returnSessionChatFixture(page)
+  await visibleTranscript(page,['AUTOR antes','Resposta de antes','Primeiro trecho','Resposta nativa: Primeiro trecho','Segundo trecho','Resposta nativa: Segundo trecho'])
+})
+
+test('MIRAI-SESSION-VIEW HIST-04 mantém histórico local durante erro de importação',async t=>{
+  const {page}=await activeSessionFixture(t)
+  await message(page,'AUTOR histórico local')
+  await visibleTranscript(page,['AUTOR histórico local','Resposta de histórico local'])
+  await openSessionTerminalFixture(page)
+  await terminalLine(page,'Trecho recuperado')
+  await waitFor(page,s=>document.querySelector(s)?.textContent.includes('Resposta nativa: Trecho recuperado'),terminalReady)
+  await writeFile(join(page.dir,'session-view-history-failure'),'partial')
+  await closeSessionTerminalFixture(page)
+  await clickCenter(page,paneMode('chat'))
+  await waitFor(page,s=>document.querySelector(s+' [role=alert]')?.textContent.includes('Não foi possível verificar o histórico'),paneView)
+  await visibleTranscript(page,['AUTOR histórico local','Resposta de histórico local'])
+  assert.equal(await page.eval(()=>!!document.querySelector('.composer-field textarea')),false)
+  await removeFile(join(page.dir,'session-view-history-failure'))
+  await clickCenter(page,paneMode('chat'))
+  await visibleTranscript(page,['AUTOR histórico local','Resposta de histórico local','Trecho recuperado','Resposta nativa: Trecho recuperado'])
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+})
+
+test('MIRAI-SESSION-VIEW HIST-05 restaura rascunho e anexos',async t=>{
+  const {page}=await activeSessionFixture(t)
+  await clickCenter(page,'.composer-field textarea')
+  await page.type('Rascunho da ida e volta')
+  await page.eval(()=>{
+    const data=new DataTransfer()
+    data.items.add(new File([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aArsAAAAASUVORK5CYII='),c=>c.charCodeAt(0))],
+      'rascunho.png',{type:'image/png'}))
+    document.querySelector('.composer-field textarea').dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}))
+  })
+  await waitFor(page,s=>document.querySelector(s)?.src.startsWith('blob:'),savedDraftImage)
+  const before=await page.eval(s=>document.querySelector(s).src,savedDraftImage)
+  await openSessionTerminalFixture(page)
+  await returnSessionChatFixture(page)
+  assert.deepEqual(await page.eval(s=>[document.querySelector('.composer-field textarea').value,document.querySelector(s).src],savedDraftImage),['Rascunho da ida e volta',before])
+})
+
+test('MIRAI-SESSION-VIEW ERR-02 preserva o histórico se a conversa nativa sumir',async t=>{
+  const {page,origin}=await activeSessionFixture(t)
+  await message(page,'AUTOR antes da perda')
+  await visibleTranscript(page,['AUTOR antes da perda','Resposta de antes da perda'])
+  await openSessionTerminalFixture(page)
+  await writeFile(join(page.dir,'session-view-history-failure'),'missing')
+  await closeSessionTerminalFixture(page)
+  await clickCenter(page,paneMode('chat'))
+  await waitFor(page,s=>document.querySelector(s+' [role=alert]')?.textContent.includes('Não foi possível verificar a conversa'),paneView)
+  await visibleTranscript(page,['AUTOR antes da perda','Resposta de antes da perda'])
+  assert.equal(await page.eval(()=>!!document.querySelector('.composer-field textarea')),false)
+  assert.equal((await readTabs(page)).tabs[0].target.conversationId,origin.conversationId)
+})

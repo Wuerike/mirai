@@ -42,6 +42,8 @@ function sessionViewStatus(chats: Chats, session: ChatSession): SessionViewStatu
   }
   status.phase=current.phase
   if (current.phase==='returning') return { ...status,canReturnToChat:true }
+  if (current.phase==='opening' && current.terminalId && managedTerminalStatus(chats.store,target,current.terminalId))
+    status.terminalId=current.terminalId
   if (current.phase==='terminal') {
     status.view='terminal'
     if (current.terminalId) status.terminalId=current.terminalId
@@ -152,6 +154,8 @@ async function openSessionTerminal(chats: Chats, request: Command,session:ChatSe
       },
     })
     terminalId=terminal.id
+    // Attach the emulator before waiting for visible output. A TUI can ask it for terminal settings first.
+    publishView(chats,request,latest)
     const deadline=Date.now()+6500
     let knownPid=0
     for (;;) {
@@ -161,7 +165,7 @@ async function openSessionTerminal(chats: Chats, request: Command,session:ChatSe
         knownPid=status.pid
         recordSessionTerminalProcess(store,session.id,generation,terminal.id,knownPid)
       }
-      // The first PTY frame proves the CLI is rendering. The adapter has already verified the native binding.
+      // A ConPTY control frame can precede a failed launch. Wait for the CLI to render text.
       if (status?.hasOutput && status.pid>0) {
         recordSessionViewTerminal(store,session.id,generation,{terminalId:terminal.id,processId:status.pid})
         return publishView(chats,request,latest)
