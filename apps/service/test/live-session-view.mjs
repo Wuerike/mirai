@@ -1,0 +1,399 @@
+import assert from 'node:assert/strict'
+import { execFile, spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { setTimeout as delay } from 'node:timers/promises'
+import { promisify, stripVTControlCharacters } from 'node:util'
+import { command, providerNames } from '@mirai/contracts'
+import { discover, LineClient } from '../src/client.ts'
+import { officialAgentSource } from '../src/providers/installSources.ts'
+import { resolveAgentProgram } from '../src/providers/program.ts'
+import { allowedName, allowedText, deniedCommand, deniedName, prompts, replyFor, sessionModel } from './fixtures/live-session-model.mjs'
+
+const run=promisify(execFile)
+const standardEnv=['Path','PATH','PATHEXT','SystemRoot','SYSTEMROOT','WINDIR','ComSpec','TEMP','TMP','TMPDIR','SHELL','LANG']
+const cols=120,rows=38
+const terminalQueries=[
+  ['\x1b[6n','\x1b[1;1R'],['\x1b[c','\x1b[?1;2c'],['\x1b[>c','\x1b[>0;276;0c'],
+  ['\x1b[?u','\x1b[?0u'],['\x1b[18t',`\x1b[8;${rows};${cols}t`],['\x1b]11;?','\x1b]11;rgb:0000/0000/0000\x1b\\'],
+]
+const trustPrompt=/trustthisfolder|trustthecontents|yes,proceed|yes,itrust|trustthefiles|doyoutrust|wanttoworkinthisfolder/i
+const nativeCommands={
+  claude:['compact','/compact preserve synthetic marker'],
+  codex:['compact','/compact'],
+  opencode:['mirai-probe','/mirai-probe FLAG-WALK'],
+  copilot:['session','/session info'],
+}
+const longPrompt=prompts.long+' '+('Mirai synthetic history. '.repeat(900)).trim()
+
+async function poll(check,label,timeout=28000){
+  const deadline=performance.now()+timeout
+  while(performance.now()<deadline){
+    const value=await check()
+    if(value)return value
+    await delay(100)
+  }
+  throw Error('Tempo esgotado em '+label)
+}
+
+async function fileContents(path){
+  const buffer=await readFile(path).catch(error=>{if(error.code==='ENOENT')return undefined;throw error})
+  if(!buffer)return
+  return (buffer[0]===0xff&&buffer[1]===0xfe ? buffer.subarray(2).toString('utf16le') : buffer.toString('utf8')).trim()
+}
+
+async function profileFor(provider,root,url){
+  const profile=join(root,'profile')
+  await mkdir(profile)
+  const env=Object.fromEntries(standardEnv.filter(key=>process.env[key]!==undefined).map(key=>[key,process.env[key]]))
+  Object.assign(env,{USERPROFILE:root,HOME:root,APPDATA:profile,LOCALAPPDATA:profile,TERM:'xterm-256color',COLORTERM:'truecolor'})
+  if(provider==='claude'){
+    Object.assign(env,{CLAUDE_CONFIG_DIR:profile,ENABLE_TOOL_SEARCH:'false',ANTHROPIC_BASE_URL:url,
+      ANTHROPIC_AUTH_TOKEN:'synthetic-local-only',CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:'1',DISABLE_AUTOUPDATER:'1'})
+    await writeFile(join(profile,'.claude.json'),JSON.stringify({theme:'dark',hasCompletedOnboarding:true}))
+    await writeFile(join(profile,'settings.json'),JSON.stringify({permissions:{defaultMode:'acceptEdits'}}))
+  }
+  if(provider==='codex'){
+    Object.assign(env,{CODEX_HOME:profile,MIRAI_SYNTHETIC_MODEL_KEY:'synthetic'})
+    await writeFile(join(profile,'config.toml'),`model = "gpt-5.4"
+model_provider = "probe"
+approval_policy = "never"
+sandbox_mode = "danger-full-access"
+[model_providers.probe]
+name = "Local synthetic"
+base_url = "${url}/v1"
+wire_api = "responses"
+env_key = "MIRAI_SYNTHETIC_MODEL_KEY"
+[windows]
+sandbox = "unelevated"
+`)
+  }
+  if(provider==='opencode'){
+    for(const folder of ['config','data','state','cache'])await mkdir(join(root,folder))
+    Object.assign(env,{XDG_CONFIG_HOME:join(root,'config'),XDG_DATA_HOME:join(root,'data'),XDG_STATE_HOME:join(root,'state'),
+      XDG_CACHE_HOME:join(root,'cache'),OPENCODE_DISABLE_AUTOUPDATE:'true',OPENCODE_DISABLE_MODELS_FETCH:'true',
+      OPENCODE_DB:join(root,'history.sqlite'),OPENCODE_CONFIG:join(root,'opencode.json')})
+    const model='mirai-probe/probe'
+    await writeFile(env.OPENCODE_CONFIG,JSON.stringify({provider:{'mirai-probe':{name:'Mirai probe',npm:'@ai-sdk/openai-compatible',
+      options:{baseURL:url+'/v1',apiKey:'synthetic'},models:{probe:{name:'Synthetic model',limit:{context:32000,output:1024}}}}},
+      model,small_model:model,enabled_providers:['mirai-probe'],autoupdate:false,permission:{bash:'allow'}}))
+  }
+  if(provider==='copilot')Object.assign(env,{COPILOT_HOME:profile,XDG_CONFIG_HOME:profile,COPILOT_PROVIDER_TYPE:'openai',
+    COPILOT_PROVIDER_BASE_URL:url+'/v1',COPILOT_PROVIDER_API_KEY:'synthetic',COPILOT_MODEL:'probe'})
+  return {profile,env}
+}
+
+async function configureDirectory(provider,profile,cwd){
+  if(provider==='codex'){
+    await appendFile(join(profile,'config.toml'),`[projects.${JSON.stringify(process.platform==='win32'?cwd.toLowerCase():cwd)}]\ntrust_level = "trusted"\n`)
+  }
+  if(provider==='copilot')await writeFile(join(profile,'permissions-config.json'),JSON.stringify({locations:{[cwd]:{tool_approvals:[{kind:'write'}]}}}))
+  if(provider==='opencode'){
+    const commands=join(cwd,'.opencode','commands')
+    await mkdir(commands,{recursive:true})
+    await writeFile(join(commands,'mirai-probe.md'),'---\ndescription: Synthetic verification command\n---\nMIRAI_EXPANSION $ARGUMENTS\n')
+  }
+}
+
+function readSession(profile,target){
+  const db=new DatabaseSync(join(profile,'mirai.sqlite'),{readOnly:true})
+  try{
+    return {
+      session:{...db.prepare('SELECT conversation,thread_id,cwd,accessMode AS mode FROM chat_sessions WHERE id=?').get(target.sessionId)},
+      view:db.prepare('SELECT provider,profile,cwd,thread_id,process_id FROM session_view_transitions WHERE session_id=?').get(target.sessionId),
+    }
+  } finally {db.close()}
+}
+
+async function terminalFor(call,target,provider){
+  const state=await call('session.view',target)
+  assert.ok(state.canOpenTerminal,state.issue?.code??'Terminal indisponível')
+  const begin=performance.now()
+  const opening=call('session.viewTerminal',target,{confirmation:state.confirmation,confirmedPolicy:true})
+  let startupError
+  void opening.catch(error=>{startupError=error})
+  const reader=crypto.randomUUID()
+  let id,after=0,screen='',trusted=false,exitCode,interactive=false
+  const write=input=>call('terminal.write',target,{id,reader,input})
+  const display=()=>stripVTControlCharacters(screen).replace(/\s+/g,'')
+  async function frame(){
+    const packet=await call('terminal.read',target,{id,after,reader})
+    after=packet.end
+    exitCode=packet.exitCode
+    screen=(screen+packet.output).slice(-260000)
+    if(exitCode!==undefined)return
+    for(const [query,answer] of terminalQueries)if(packet.output.includes(query))await write(answer)
+    if(interactive&&!trusted&&trustPrompt.test(display())){
+      trusted=true
+      await delay(350)
+      if(provider==='claude'){await write('\x1b[B');await delay(150)}
+      await write('\r')
+    }
+  }
+
+  await poll(async()=>{
+    if(startupError)throw startupError
+    const view=await call('session.view',target)
+    if(view.terminalId&&!id){
+      id=view.terminalId
+      await call('terminal.resize',target,{id,cols,rows})
+    }
+    interactive=view.phase==='terminal'
+    if(id)await frame()
+    return interactive
+  },'abertura da TUI',60000)
+  assert.equal((await opening).terminalId,id)
+  async function typeText(text){
+    for(const char of text){await write(char);await delay(80)}
+    await delay(400)
+    await write('\r')
+  }
+  async function see(text){
+    await poll(async()=>{await frame();return display().includes(text.replace(/\s+/g,''))},'texto da TUI: '+text)
+  }
+  return {
+    duration:Math.round(performance.now()-begin),
+    async prompt(text,previous){
+      await see(previous)
+      if(provider==='copilot'){
+        await poll(async()=>{await frame();return /Interactive.{0,40}Manual Approval/i.test(stripVTControlCharacters(screen))},'entrada interativa do Copilot')
+        await delay(1000)
+        for(let attempt=0;attempt<3;attempt++){
+          const before=after
+          await write('\x1b[200~'+text+'\x1b[201~')
+          await delay(400)
+          await frame()
+          const offset=Math.max(0,before-(after-screen.length))
+          if(stripVTControlCharacters(screen.slice(offset)).replace(/\s+/g,'').includes(text)){
+            await write('\r')
+            return
+          }
+          await write('\x15')
+          await delay(300)
+        }
+        throw Error('Copilot não exibiu o texto colado antes do envio')
+      }
+      await delay(1800)
+      await typeText(text)
+    },
+    see,
+    async close(empty=false){
+      if(empty&&provider==='opencode')await poll(async()=>{
+        await frame()
+        return /ctrl\+pcommands|askanything|ctrl\+x/i.test(display())
+      },'entrada interativa do OpenCode')
+      await delay(empty?1500:600)
+      await frame()
+      if(exitCode===undefined&&provider==='opencode'){
+        await write('\x18');await delay(220);await write('q')
+      }else if(exitCode===undefined&&provider==='codex'){
+        await typeText('/exit')
+      }else if(exitCode===undefined){
+        await write('\x03');await delay(650)
+        if(!(await call('session.view',target)).canReturnToChat)await write('\x03').catch(()=>{})
+      }
+      await poll(async()=>(await call('session.view',target)).canReturnToChat,'saída da TUI',13000)
+    },
+  }
+}
+
+async function runProvider(provider){
+  const source=officialAgentSource(provider,process.platform,process.arch)
+  const bundled=resolve('dist/session-native-binaries',provider,source.entry)
+  const binary=existsSync(bundled)?bundled:(await resolveAgentProgram(provider,process.cwd())).binary
+  const expected=source.url.match(/\d+\.\d+\.\d+/)?.[0]
+  assert.ok(expected,'A distribuição deve declarar uma versão para o agente')
+  const root=await mkdtemp(resolve('dist/mirai-session-view-'))
+  const workspace=await mkdtemp(join(tmpdir(),'mirai-native-activity-'))
+  const serviceProfile=join(root,'mirai-profile')
+  const model=await sessionModel(provider)
+  const scope={environmentId:'native-session-view'}
+  let client,child,stopped,timer,stage='perfil e versão'
+  const call=(action,target,payload={})=>client.request(command(action,target,payload))
+
+  async function history(target,after=0){
+    const {events}=await call('events.read',scope,{after})
+    return events.filter(event=>event.target.sessionId===target.sessionId&&event.target.conversationId===target.conversationId)
+  }
+
+  function texts(events){
+    return events.filter(event=>event.kind==='chat.message'||
+      event.kind==='chat.item'&&event.payload.kind==='text'&&event.payload.streaming!==true)
+      .map(event=>event.payload.text)
+  }
+
+  async function completed(target,after){
+    return poll(async()=>{
+      const events=await history(target,after)
+      const failure=events.find(event=>['chat.failed','provider.disconnected','provider.intervention'].includes(event.kind))
+      if(failure)throw Error(failure.kind+' '+String(failure.payload.text??''))
+      const finish=events.find(event=>event.kind==='turn.completed')
+      if(!finish)return
+      assert.equal(finish.payload.status,'completed',String(finish.payload.text??''))
+      return events
+    },'conclusão do turno')
+  }
+
+  async function send(target,text){
+    const last=(await history(target)).at(-1)?.sequence??0
+    await call('chat.send',target,{text})
+    return completed(target,last)
+  }
+
+  function verifyOrigin(target,baseline){
+    const {session,view}=readSession(serviceProfile,target)
+    assert.deepEqual(session,baseline)
+    assert.equal(view.provider,provider)
+    assert.equal(view.cwd,baseline.cwd)
+    assert.equal(view.thread_id,baseline.thread_id)
+    assert.ok(view.profile&&view.process_id>0)
+    return view.profile
+  }
+
+  try{
+    const {profile,env}=await profileFor(provider,root,model.url)
+    const {stdout,stderr}=await run(binary,['--version'],{cwd:root,env,timeout:45000,windowsHide:true})
+    assert.equal((stdout+stderr).match(/\d+\.\d+\.\d+/)?.[0],expected,'Versão esperada da distribuição')
+    child=spawn(process.execPath,[resolve('dist/service/main.cjs'),'--serve',scope.environmentId,serviceProfile],{
+      env:{...env,MIRAI_WORKSPACE_ROOT:workspace,['MIRAI_'+provider.toUpperCase()+'_PATH']:binary},stdio:'ignore',windowsHide:true,
+    })
+    stopped=new Promise(resolve=>{child.once('error',resolve);child.once('close',resolve)})
+    timer=setTimeout(()=>child.kill(),240000).unref()
+    const socket=await poll(()=>discover(serviceProfile),'conexão do serviço')
+    client=new LineClient(socket,socket)
+    const activity=await call('workspace.create',scope,{title:'Native session view',selection:[],accessMode:'ask-for-approval'})
+    model.state.cwd=activity.path
+    await configureDirectory(provider,profile,activity.path)
+    const {target}=await call('session.create',activity.target,{provider,accessMode:'ask-for-approval'})
+
+    stage='sessão vazia'
+    const empty=await terminalFor(call,target,provider)
+    const initial=readSession(serviceProfile,target).session
+    assert.equal(initial.cwd,activity.path)
+    assert.equal(initial.conversation,target.conversationId)
+    const profileId=verifyOrigin(target,initial)
+    assert.deepEqual(texts(await history(target)),[])
+    await empty.close(true)
+    assert.equal((await call('session.viewChat',target)).phase,'idle')
+    assert.equal(model.state.calls,0)
+    assert.deepEqual(texts(await history(target)),[])
+    const emptyRestored=readSession(serviceProfile,target).session
+    assert.deepEqual({...emptyRestored,thread_id:initial.thread_id},initial)
+    if(provider!=='copilot')assert.equal(emptyRestored.thread_id,initial.thread_id)
+    console.log(provider+' — sessão vazia, abertura '+empty.duration+' ms')
+
+    stage='primeiro turno no chat'
+    assert.ok(texts(await send(target,prompts.short)).includes(replyFor('short')))
+    const baseline=readSession(serviceProfile,target).session
+    assert.equal(baseline.mode,'ask-for-approval')
+    stage='passagem com histórico curto'
+    const first=await terminalFor(call,target,provider)
+    assert.equal(verifyOrigin(target,baseline),profileId)
+    await first.prompt(prompts.policy,replyFor('short'))
+    await first.see(replyFor('policy'))
+    assert.equal(await fileContents(join(activity.path,allowedName)),allowedText)
+    assert.equal(model.state.nativeResult,true)
+    assert.ok(!(await history(target)).some(event=>event.kind==='chat.request'))
+    await first.close()
+
+    async function importHistory(label,terminal,expected){
+      const started=performance.now()
+      const restoring=call('session.viewChat',target)
+      void restoring.catch(()=>{})
+      const saved=await history(target)
+      assert.equal(texts(saved)[0],prompts.short)
+      const visible=Math.round(performance.now()-started)
+      assert.equal((await restoring).phase,'idle')
+      const synced=Math.round(performance.now()-started)
+      assert.deepEqual(readSession(serviceProfile,target).session,baseline)
+      const actual=texts(await history(target))
+      for(const text of expected)assert.equal(actual.filter(item=>item===text).length,1,'Ocorrências de '+text.slice(0,50))
+      const positions=expected.map(text=>actual.indexOf(text))
+      assert.deepEqual(positions,[...positions].sort((a,b)=>a-b))
+      console.log(provider+' — '+label+', abrir '+terminal.duration+' ms, ler o histórico local '+visible+' ms, sincronizar '+synced+' ms')
+    }
+
+    await importHistory('histórico curto',first,[prompts.short,replyFor('short'),prompts.policy,replyFor('policy')])
+
+    stage='primeiro turno com política do Mirai restaurada'
+    const last=(await history(target)).at(-1)?.sequence??0
+    await call('chat.send',target,{text:prompts.restore})
+    const request=await poll(async()=>(await history(target,last)).find(event=>event.kind==='chat.request'&&
+      event.payload.state==='pending'&&event.payload.tool==='mirai_exec')?.payload,'cartão de aprovação do Mirai')
+    assert.equal(request.input.command,deniedCommand)
+    await call('chat.respond',target,{requestId:request.requestId,decision:'deny'})
+    assert.ok(texts(await completed(target,last)).includes(replyFor('restore')))
+    assert.equal(model.state.refused,true)
+    assert.equal(await fileContents(join(activity.path,deniedName)),undefined)
+
+    stage='passagem com histórico longo'
+    assert.ok(texts(await send(target,longPrompt)).includes(replyFor('long')))
+    const second=await terminalFor(call,target,provider)
+    assert.equal(verifyOrigin(target,baseline),profileId)
+    await second.prompt(prompts.second,replyFor('long'))
+    await second.see(replyFor('second'))
+    await second.close()
+    await importHistory('histórico longo',second,[prompts.short,replyFor('short'),prompts.policy,replyFor('policy'),
+      prompts.restore,replyFor('restore'),longPrompt,replyFor('long'),prompts.second,replyFor('second')])
+
+    stage='operação nativa do catálogo'
+    const {target:commandTarget}=await call('session.create',activity.target,{provider,accessMode:provider==='opencode'?'full-access':'ask-for-approval'})
+    await send(commandTarget,prompts.command)
+    const [name,text]=nativeCommands[provider]
+    const catalogue=await poll(async()=>{
+      const result=await call('chat.commands',commandTarget)
+      return result.commands.some(command=>command.name===name)?result:undefined
+    },'catálogo nativo')
+    const commandSession=readSession(serviceProfile,commandTarget).session
+    assert.equal(catalogue.context.provider,provider)
+    assert.equal(catalogue.context.threadId,commandSession.thread_id)
+    assert.ok(catalogue.context.connectionId)
+    const modelCalls=model.state.calls
+    const result=await send(commandTarget,text)
+    if(provider==='copilot'){
+      assert.ok(texts(result).some(text=>text.includes('Session Info')&&text.includes(commandSession.thread_id)&&text.includes('Working directory')))
+      assert.equal(model.state.calls,modelCalls)
+    }else if(provider==='opencode'){
+      assert.equal(model.state.expanded,true)
+    }else assert.ok(result.some(event=>event.kind==='thread.compacted'))
+    console.log(provider+' — operação nativa '+text+' concluiu na conexão anunciada')
+    assert.ifError(model.state.error)
+  } catch(error){
+    throw Error(provider+' em '+stage+': '+String(error.message??error))
+  } finally {
+    clearTimeout(timer)
+    client?.close()
+    child?.kill()
+    if(stopped)await Promise.race([stopped,delay(5000)])
+    model.close()
+    await Promise.all([root,workspace].map(path=>rm(path,{force:true,recursive:true,maxRetries:6,retryDelay:200})))
+  }
+}
+
+export async function runSessionViews(args){
+  const all=Object.keys(providerNames)
+  const selected=args.length ? [...new Set(args)] : all
+  if(selected.some(provider=>!all.includes(provider)))throw Error('Agente desconhecido no ensaio da troca de visão')
+  let passed=0
+  for(const provider of selected){
+    try{
+      await runProvider(provider)
+      console.log(provider+' — PASS troca integrada de visão')
+      passed++
+    }catch(error){
+      console.error(error.message)
+      process.exitCode=1
+    }
+  }
+  if(passed===all.length){
+    console.log('PASS MIRAI-SESSION-VIEW CMD-05 executa comando real nos quatro providers')
+    console.log('PASS MIRAI-SESSION-VIEW VIEW-05 retoma mesmo ID perfil e diretório')
+    console.log('PASS MIRAI-SESSION-VIEW VIEW-06 vincula sessão vazia sem prompt artificial')
+    console.log('PASS MIRAI-SESSION-VIEW VIEW-10 terminal aplica a política do agente')
+    console.log('PASS MIRAI-SESSION-VIEW VIEW-11 primeiro turno de volta restaura a política do chat')
+    console.log('PASS MIRAI-SESSION-VIEW T27 importa duas passagens e mede históricos curto e longo')
+  }
+}

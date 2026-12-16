@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { command, providerNames } from '@mirai/contracts'
 import { discover, LineClient } from '../src/client.ts'
+import { runSessionViews } from './live-session-view.mjs'
 
 // Report only these diagnostics. SDK errors can contain account data or echo the prompt.
 class Diagnostic extends Error {}
@@ -234,7 +235,9 @@ async function run(provider) {
 }
 
 const selected = [...new Set(process.argv.slice(2))]
-if (!selected.length || selected.some((p) => !Object.hasOwn(providerNames, p))) {
+if(selected[0]==='--session-view'){
+  await runSessionViews(selected.slice(1))
+}else if (!selected.length || selected.some((p) => !Object.hasOwn(providerNames, p))) {
   console.error(`Uso: npm run test:agents:live -- ${Object.keys(providerNames).join(' | ')}`)
   process.exitCode = 2
 } else {

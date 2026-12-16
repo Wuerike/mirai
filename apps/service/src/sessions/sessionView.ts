@@ -163,7 +163,7 @@ async function openSessionTerminal(chats: Chats, request: Command,session:ChatSe
     terminalId=terminal.id
     // Attach the emulator before waiting for visible output. A TUI can ask it for terminal settings first.
     publishView(chats,request,latest)
-    const deadline=Date.now()+6500
+    const deadline=Date.now()+15_000
     let knownPid=0
     for (;;) {
       const status=managedTerminalStatus(store,target,terminal.id)

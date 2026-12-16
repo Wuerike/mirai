@@ -944,6 +944,8 @@ test('MIRAI-SESSION-VIEW T19 negocia a abertura antes de liberar a digitação',
   assert.equal((await call('terminal.read',first,{id,reader:'outro'})).answerStartupQueries,undefined)
   await assert.rejects(call('terminal.write',first,{id,reader,input:'pergunta\r'}),{issue:{code:'operationInProgress',args:[]}})
   await assert.rejects(call('terminal.write',first,{id,reader:'outro',input:'\x1b[1;1R'}),{issue:{code:'operationInProgress',args:[]}})
+  await new Promise(resolve=>setTimeout(resolve,7000))
+  assert.equal((await call('session.view',first)).phase,'opening')
   await call('terminal.write',first,{id,reader,input:'\x1b[1;1R'})
   assert.equal((await opening).phase,'terminal')
   await finish(String(id))
