@@ -76,7 +76,7 @@ export async function createWorkspace(chats: Chats, req: Command) {
   initWorkspaces(store)
   const previous=store.receipt(req)
   if(previous)return finishCreation(chats,String(previous.id),req)
-  sessionAccessMode(req.payload.accessMode,'workspace-write')
+  sessionAccessMode(req.payload.accessMode,'full-access')
   const title = textField(req.payload.title,'Título')
   const selection=await validateSelection(store,req.payload.selection)
   const {id} = store.once(req,() => {

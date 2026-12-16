@@ -57,7 +57,7 @@ export class Claude implements ChatProvider {
     const p=this.permissions
     if (!p) return 'deny'
     const access = currentAccess(p)
-    return decidePermission({tool,input,...access,policy:p.policy(),granted:this.grantRevision===access.revision ? this.granted : [],own:this.own})
+    return decidePermission({tool,input,...access,granted:this.grantRevision===access.revision ? this.granted : [],own:this.own})
   }
   /** A card's answer as Claude Code reads it. Suggestions go back for this session only: 'localSettings' writes into the person's project. */
   private async card(tool:string,input:Record<string,unknown>,{signal,suggestions=[],agentID}:{signal:AbortSignal;suggestions?:unknown[];agentID?:string}):Promise<Data> {

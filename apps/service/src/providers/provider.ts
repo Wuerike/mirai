@@ -1,5 +1,4 @@
 import type { AccessMode, Data, Message, SessionMessageSender } from '@mirai/contracts'
-import type { ToolPolicy } from '../sessions/permissions'
 import type { Answer, Ask } from '../sessions/requests'
 import type { TimelineEvent } from './translate'
 
@@ -22,7 +21,7 @@ export interface OpenOptions { strictResume?:boolean; summary?:boolean; model?: 
 
 /** How the session's tool calls are decided: Mirai's policy first, then a card. Without it a session has no tools. */
 export interface Permissions {
-  mode: AccessMode; mediated: boolean; policy: () => ToolPolicy
+  mode: AccessMode; mediated: boolean;
   current?: () => ProviderAccess
   ask: (turnId: string | undefined, ask: Ask) => Promise<Answer>
 }

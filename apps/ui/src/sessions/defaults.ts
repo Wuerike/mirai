@@ -5,7 +5,7 @@ import { createContext, useContext, useState } from 'react'
 import type { ToolCalls } from '../chat/timeline'
 
 export interface SessionDefaults { provider:ProviderName; archiveDays:number; accessMode:AccessMode; toolCalls:ToolCalls }
-const initialDefaults: SessionDefaults = {provider:'claude',archiveDays:15,accessMode:'workspace-write',toolCalls:'collapsed'}
+const initialDefaults: SessionDefaults = {provider:'claude',archiveDays:15,accessMode:'full-access',toolCalls:'collapsed'}
 export const toolCallLabels: Record<ToolCalls,string> = {get collapsed(){return t('collapsed')},get expanded(){return t('expanded')},get hidden(){return t('hidden')}}
 const storageKey = 'mirai.sessionDefaults.v1'
 export const SessionDefaultsContext = createContext(initialDefaults)

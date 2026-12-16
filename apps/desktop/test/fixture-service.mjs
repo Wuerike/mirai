@@ -185,7 +185,7 @@ if (process.platform === 'win32') {
 const env = { environmentId: process.env.MIRAI_FIXTURE_ENVIRONMENT??'test' }
 const store = new Store(join(dir, 'mirai.sqlite'), env.environmentId)
 const activity = await dispatch(store, command('workspace.create', env, {
-  title:env.environmentId==='secondary'?'Outro ambiente':'Desktop test',selection:[],accessMode:'workspace-write',
+  title:env.environmentId==='secondary'?'Outro ambiente':'Desktop test',selection:[],accessMode:'full-access',
 }))
 if(env.environmentId!=='secondary')await dispatch(store, command('navigation.select', activity.target))
 if(mode==='setup-history'){

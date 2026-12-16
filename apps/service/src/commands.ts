@@ -37,7 +37,6 @@ import { generateMemory, decideMemory, memoryState } from './lifecycle/memory'
 import { archiveState, archived, archiveWorkspace, finishArchive, restoreWorkspace } from './lifecycle/archive'
 import { deleteWorkspace } from './lifecycle/delete'
 import { archivePreview } from './lifecycle/archivePreview'
-import { readPolicy, setToolPolicy } from './sessions/permissions'
 import { attachment } from './sessions/attachments'
 
 import {Subscriptions,type UsageSources} from './providers/subscriptions'
@@ -75,8 +74,6 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
       return {subscription:await subscriptionsFor(store).read(provider,providerEnvironment(store,request.target))}
     }
     case 'cleanup.policy': return cleanupPolicy(store)
-    case 'tools.policy': return readPolicy(store)
-    case 'tools.setPolicy': return setToolPolicy(store,request)
     case 'cleanup.setPolicy': return setPolicy(store,request)
     case 'worktree.remove':
     case 'cleanup.confirm': return removeTrees(store,request)

@@ -1,23 +1,20 @@
 import { t } from './text'
-import { useEffect, useState } from 'react'
-import { command, isRecord, type Data } from '@mirai/contracts'
+import { useState } from 'react'
 import { AccessModePicker, modeLabels } from '../sessions/AccessModePicker'
 import { storeSessionDefaults, toolCallLabels, type SessionDefaults } from '../sessions/defaults'
 import type { ToolCalls } from '../chat/timeline'
 import { Page } from '../ui/Page'
-import { errorText } from '../ui/useAction'
 
 import { UpdateSettings } from '../updates/UpdateSettings'
 import { Appearance } from './AppearanceSettings'
 import { Shortcuts } from './Shortcuts'
 import {agentOptionLabel,agentOptions,selectableAgent,type useAgentInventory} from './useAgentInventory'
-export type SettingsPage = 'shortcuts'| 'appearance'| 'sessions'|'tools'|'archive'|'updates'
+export type SettingsPage = 'shortcuts'| 'appearance'| 'sessions'|'archive'|'updates'
 
 const pages:{id:SettingsPage;title:string;value:(defaults:SessionDefaults)=>string}[] = [
   {id:'sessions',get title(){return t('sessions')},value:d=>modeLabels[d.accessMode]},
   {id:'shortcuts',get title(){return t('keyboardShortcuts')},value:()=>t('keyBindings')},
   {id:'appearance',get title(){return t('appearanceAndLanguage')},value:()=>t('themeAndColors')},
-  {id:'tools',get title(){return t('tools')},value:()=>t('allowedWithoutApproval')},
   {id:'updates',get title(){return t('updates')},value:()=>t('updateCheckVersion')},
   {id:'archive',get title(){return t('archiving')},value:d=>t(d.archiveDays===1 ? 'deleteAfterOneDay' : 'deleteAfterDays',d.archiveDays)},
 ]
@@ -32,8 +29,8 @@ export function SettingsList({defaults,selected,select}:{defaults:SessionDefault
   </section>
 }
 
-export function SettingsDetail({page,defaults,save,environmentId,agents,configureAgents}:{
-  page:SettingsPage;defaults:SessionDefaults;save:(defaults:SessionDefaults)=>void;environmentId?:string
+export function SettingsDetail({page,defaults,save,agents,configureAgents}:{
+  page:SettingsPage;defaults:SessionDefaults;save:(defaults:SessionDefaults)=>void;
   agents:ReturnType<typeof useAgentInventory>;configureAgents?:()=>void
 }) {
   function apply(value:SessionDefaults){ storeSessionDefaults(value); save(value) }
@@ -61,7 +58,7 @@ export function SettingsDetail({page,defaults,save,environmentId,agents,configur
         </select></label>
         <p className="field-hint">{t('toolCallDisplayHint')}</p>
       </section>
-    </> : page==='shortcuts' ? <Shortcuts/> : page==='appearance' ? <Appearance/> : page==='tools' ? <ToolPolicy environmentId={environmentId}/> : <ArchiveDays defaults={defaults} apply={apply}/>}
+    </> : page==='shortcuts' ? <Shortcuts/> : page==='appearance' ? <Appearance/> : <ArchiveDays defaults={defaults} apply={apply}/>}
   </Page>
 }
 
@@ -78,48 +75,5 @@ function ArchiveDays({defaults,apply}:{defaults:SessionDefaults;apply:(defaults:
       }}/></label>
     {valid ? <p className="field-hint">{t('defaultDeletionPeriodHint')}</p> :
       <p role="alert">{t('invalidDeletionPeriod')}</p>}
-  </section>
-}
-
-const policyModes=['read-only','workspace-write'] as const
-interface Policy { policy:Record<string,string[]>; tools:string[] }
-function parsePolicy(result:Data):Policy {
-  const policy=isRecord(result.policy) ? result.policy : {}
-  return {tools:Array.isArray(result.tools) ? result.tools.map(String) : [],
-    policy:Object.fromEntries(policyModes.map(mode=>[mode,Array.isArray(policy[mode]) ? policy[mode].map(String) : []]))}
-}
-
-/** Claude Code's native tools with a "Liberada" switch per mode, kept by the service. */
-function ToolPolicy({environmentId}:{environmentId?:string}) {
-  const [state,setState]=useState<Policy>()
-  const [error,setError]=useState('')
-  useEffect(()=>{
-    if(!environmentId) return
-    let active=true
-    window.mirai!.command(command('tools.policy',{environmentId})).then(r=>{if(active)setState(parsePolicy(r))},err=>{if(active)setError(errorText(err))})
-    return ()=>{active=false}
-  },[environmentId])
-  async function toggle(mode:string,tool:string,allowed:boolean) {
-    if(!environmentId) return
-    setError('')
-    const previous=state
-    // The switch moves at once; the service's answer replaces it, or a failure puts it back.
-    setState(current=>current && {...current,policy:{...current.policy,[mode]:allowed ? [...current.policy[mode],tool] : current.policy[mode].filter(t=>t!==tool)}})
-    try { setState(parsePolicy(await window.mirai!.command(command('tools.setPolicy',{environmentId},{mode,tool,allowed})))) }
-    catch(err) { setState(previous); setError(errorText(err)) }
-  }
-  return <section className="tool-policy">
-    <p className="field-hint">{t('allowedToolsHint')}</p>
-    <p className="field-hint">{t('fullAccessExceptions')}</p>
-    {!environmentId && <p role="status">{t('serviceDisconnected')}</p>}
-    {error && <p role="alert">{error}</p>}
-    {state && <table className="tool-table">
-      <caption>{t('allowedWithoutApprovalByMode')}</caption>
-      <thead><tr><th scope="col">{t('toolLabel')}</th>{policyModes.map(mode=><th scope="col" key={mode}>{modeLabels[mode]}</th>)}</tr></thead>
-      <tbody>{state.tools.map(tool=><tr key={tool}><th scope="row"><code>{tool}</code></th>
-        {policyModes.map(mode=><td key={mode}><input type="checkbox" className="switch" checked={state.policy[mode].includes(tool)}
-          aria-label={t('toolAllowedInMode', tool, modeLabels[mode])} onChange={e=>void toggle(mode,tool,e.target.checked)}/></td>)}
-      </tr>)}</tbody>
-    </table>}
   </section>
 }

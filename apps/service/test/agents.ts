@@ -24,7 +24,7 @@ async function exercise(mode:'author'|'csv'|'diff'){
   process.env.MIRAI_WORKSPACE_ROOT=join(dir,'atividades')
   const store=new Store(join(dir,'db.sqlite'),'test'),chats=chatsFor(store,controlledAgents())
   try{
-    const activity=await dispatch(store,command('workspace.create',{environmentId:'test'},{title:'CSV',selection:[],accessMode:'workspace-write'}))
+    const activity=await dispatch(store,command('workspace.create',{environmentId:'test'},{title:'CSV',selection:[],accessMode:'full-access'}))
     const scope=activity.target as Target,root=String(activity.path),checkout=join(root,'worktrees','checkout')
     mkdirSync(join(root,'dados'));mkdirSync(join(checkout,'dados'),{recursive:true})
     store.sql.prepare('INSERT INTO projects VALUES(?,?,?,?)').run('proj','checkout',join(dir,'repo'),'main')
@@ -240,7 +240,7 @@ test('PACK resolução de clientes respeita o perfil e não troca um caminho exp
 function openCodeFixture(version:string, behavior:string, emit:(event:ProviderEvent)=>void=()=>{}) {
   let child:ReturnType<AgentLaunch>['child']
   const provider=new OpenCode(tmpdir(),emit,{
-    mode:'read-only',mediated:true,policy:()=>({'read-only':[],'workspace-write':[]}),ask:async()=>({decision:'deny'}),
+    mode:'ask-for-approval',mediated:true,ask:async()=>({decision:'deny'}),
   },cwd=>{
     child=spawn(process.execPath,[resolve('apps/service/test/fixtures/agent-cli.mjs'),'opencode',version,behavior],{cwd,stdio:'pipe'})
     return {cwd,child}

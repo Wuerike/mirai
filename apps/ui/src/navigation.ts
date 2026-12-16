@@ -7,7 +7,7 @@ import { latestTasks, type SubagentTask } from './chat/subagents'
 
 declare global { interface Window { mirai?: DesktopApi } }
 export interface QueueItem { id: string; text: string; attachments: unknown[]; sender?: SessionMessageSender }
-export interface Session { provider?:ProviderName; titleSuggestion?:string; ended?:boolean; accessMode:AccessMode; key: string; target: Target; title: string;
+export interface Session { provider?:ProviderName; titleSuggestion?:string; ended?:boolean; accessMode:AccessMode; nextAccessMode?:AccessMode; key: string; target: Target; title: string;
   /** Conversation events the timeline projects: chat.*, turn.* and queue.updated. */
   events: Event[]; queue: { items: QueueItem[]; paused: boolean }; pendingRequests: Event[]; running: boolean
   /** The conversation's Claude subagents, last state of each. */
@@ -24,7 +24,7 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
     if (event.kind === 'session.opened') {
       const previous = sessions.get(key)
       sessions.set(key, { key,provider:isProviderName(event.payload.provider)?event.payload.provider:previous?.provider??'claude', target: event.target, title: titles.get(key) ?? event.target.sessionId, titleSuggestion:previous?.titleSuggestion,
-        accessMode:sessionAccessMode(event.payload.accessMode,'workspace-write'),
+        accessMode:sessionAccessMode(event.payload.accessMode,'full-access'),
         cwd: String(event.payload.cwd ?? ''), events: previous?.events ?? [],
         queue: previous?.queue ?? { items: [], paused: false }, pendingRequests: previous?.pendingRequests ?? [], running: previous?.running ?? false, tasks: [],
         model: typeof event.payload.model === 'string' ? event.payload.model : previous?.model, context: previous?.context })
@@ -45,8 +45,12 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
       session.failure = undefined
     }
     // The mode belongs to the session, whatever conversation it is in.
-    if (event.kind==='session.accessMode' || event.kind==='session.scope') {
+    if (event.kind==='session.accessMode') {
       session.accessMode=sessionAccessMode(event.payload.accessMode,session.accessMode)
+      session.nextAccessMode=undefined
+    }
+    if (event.kind==='session.accessModePending') {
+      session.nextAccessMode=event.payload.accessMode === null ? undefined : sessionAccessMode(event.payload.accessMode,session.accessMode)
     }
     if (event.target.conversationId !== session.target.conversationId) continue
     if (event.kind==='session.titleSuggested') session.titleSuggestion=String(event.payload.title)

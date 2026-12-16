@@ -56,7 +56,6 @@ export async function mentionedTerminal(chats:Chats,origin:ChatSession,turn:stri
   if(args.operation!=='write' || typeof args.input!=='string' || !args.input || Buffer.byteLength(args.input)>32768)
     throw appError('invalidTerminalInput')
   const before=access()
-  if(before.mode==='read-only')throw appError('sessionReadOnly',id)
   const {claude,name}=terminalClaude(chats.store,target,id)
   if(before.mode!=='full-access' || before.mediated || (claude && !claude.endedAt)){
     const answer=await chats.requests.open({...target,turnId:turn},{

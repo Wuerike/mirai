@@ -21,7 +21,7 @@ export function mount(targets: Target[], cwd: string) {
     const key = sessionKey(target)
     const session: Session = {
       key, target, cwd, title: `Sessão ${index + 1}`, provider: 'claude',
-      accessMode: 'workspace-write', events: [], pendingRequests: [], running: false,
+      accessMode: 'full-access', events: [], pendingRequests: [], running: false,
       tasks: [], queue: { items: [], paused: false },
     }
     return <section key={key} className="conversation-body">

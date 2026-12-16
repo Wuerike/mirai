@@ -91,7 +91,7 @@ export class Codex implements ChatProvider {
     else if(method==='item/commandExecution/requestApproval'||method==='item/fileChange/requestApproval'){
       if(turnId!==this.turn)return {decision:'decline'}
       const access=currentAccess(this.permissions)
-      if(access.mode==='read-only' && access.mediated)return {decision:'decline'}
+      if(access.mediated)return {decision:'decline'}
       const answer=await this.permissions.ask(turnId,{kind:'approval',tool:method.includes('commandExecution')?'Bash':'Edit',input:p,grantable:false})
       // A native escalation can bypass the sandbox and the activity reservation.
       return {decision:answer.decision==='allow' && access.mode==='full-access' && !access.mediated &&

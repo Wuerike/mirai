@@ -70,7 +70,7 @@ async function run(provider) {
     const activity = await call('workspace.create', env, {
       title: 'Synthetic CSV',
       selection: [{ projectId: id, reference: 'main' }],
-      accessMode: 'workspace-write',
+      accessMode: 'full-access',
     })
     let checkout
     for (let n = 0; n < 150; n++) {
@@ -83,7 +83,7 @@ async function run(provider) {
     if (checkout?.state !== 'Pronta') throw new Diagnostic('checkout Git indisponível')
     const { target } = await call('session.create', activity.target, {
       provider,
-      accessMode: 'workspace-write',
+      accessMode: 'full-access',
     })
     const file = 'resultado.csv',
       locations = [activity.path, checkout.path]

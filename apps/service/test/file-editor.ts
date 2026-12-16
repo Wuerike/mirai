@@ -31,7 +31,7 @@ async function fixture(t: TestContext) {
     rmSync(dir, { recursive: true, force: true })
   })
   const call = (action: string, target: Target, payload: Data = {}) => dispatch(store, command(action, target, payload))
-  const activity = await call('workspace.create', env, { title: 'Editor', selection: [], accessMode: 'workspace-write' })
+  const activity = await call('workspace.create', env, { title: 'Editor', selection: [], accessMode: 'full-access' })
   const session=store.events(0).find(event=>event.kind==='workspace.created')?.payload.initialSession as Target
   return { scope: activity.target as Target, root: String(activity.path), session, call }
 }

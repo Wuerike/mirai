@@ -27,7 +27,6 @@ export async function sessionFile(chats:Chats,session:ChatSession,args:Data,call
   if (operation==='read' || operation==='list') return JSON.stringify(await activityFiles(chats.store,command('files.'+operation,target,{path}),root))
   if (operation!=='write' || typeof args.content!=='string') throw appError('invalidWrite')
   const destination=join(tree?.path ?? session.cwd,textField(path,'Arquivo'))
-  if (session.accessMode==='read-only') throw appError('sessionReadOnly', destination)
   // The file it replaces, for the row's diff: Claude only learns that it was replaced.
   const before=await activityFiles(chats.store,command('files.read',target,{path}),root).then(r=>typeof r.content==='string' ? r.content : undefined,()=>undefined)
   const result=await activityFiles(chats.store,command('files.replace',target,{path,content:args.content}),root).catch(error=>{

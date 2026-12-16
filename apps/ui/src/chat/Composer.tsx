@@ -8,7 +8,6 @@ import { type Session } from '../navigation'
 import { addImages, DraftImages, encodeImages, imageDraftError, type DraftImage } from './Attachments'
 import { providerCatalogKey, useComposerMenus } from './ComposerMenus'
 import { modeLabels } from '../sessions/AccessModePicker'
-import { ConfirmDialog } from '../ui/Dialog'
 import { MenuButton } from '../ui/Menu'
 import { errorText } from '../ui/useAction'
 import { draggedPaths, mentionText, pathsType } from '../explorer/rules'
@@ -75,32 +74,23 @@ function ModelPicker({ session, disabled }: { session: Session; disabled: boolea
 
 /** Selects a mode and shows the access confirmed for the next tool call. */
 function ModePicker({ session, disabled }: { session: Session; disabled: boolean }) {
-  const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState('')
-  const current = session.accessMode
+  const current = session.nextAccessMode ?? session.accessMode
   async function apply(accessMode: AccessMode) {
-    setConfirming(false); setError('')
+    setError('')
     try { await window.mirai!.command(command('session.setAccessMode', session.target, { accessMode })) }
     catch (err) { setError(errorText(err)) }
-  }
-  function choose(mode: AccessMode) {
-    if (mode === current) return
-    if (mode === 'full-access' && mode !== current) setConfirming(true)
-    else void apply(mode)
   }
   return <span className="model-picker composer-mode">
     <MenuButton label={t('accessMode')} className="composer-chip" placement="above" disabled={disabled} onOpen={() => setError('')}
       buttonLabel={t('currentSessionAccessMode', modeLabels[current])} button={<><Icon name="shield"/>{modeLabels[current]}<Icon name="chevron"/></>}>
       {close => accessModes.map(mode => {
-        return <button key={mode} type="button" role="option" aria-selected={mode === current} onClick={() => { close(); choose(mode) }}>
-          <strong>{modeLabels[mode]}</strong>{mode === current && <Icon name="check"/>}
+        return <button key={mode} type="button" role="option" aria-selected={mode === current} onClick={() => { close(); if(mode!==current)void apply(mode) }}>
+          <span><strong>{modeLabels[mode]}</strong><small>{t(mode==='full-access' ? 'fullAccessWarning' : 'askForApprovalHint')}</small></span>{mode === current && <Icon name="check"/>}
         </button>
       })}
     </MenuButton>
-    {confirming && <ConfirmDialog title={t('confirmFullAccess')} confirm={t('allowFullAccess')} tone="danger"
-      onClose={() => setConfirming(false)} onConfirm={() => void apply('full-access')}>
-      <p>{t('fullAccessWarning')}</p>
-    </ConfirmDialog>}
+    {session.nextAccessMode && <small className="field-hint" role="status">{t('accessModeNextTurn')}</small>}
     {error && <span className="composer-error" role="alert">{error}</span>}
   </span>
 }

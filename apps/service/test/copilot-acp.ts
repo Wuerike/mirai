@@ -8,7 +8,7 @@ import type { ProviderEvent } from '../src/providers/provider'
 import { Copilot } from '../src/providers/copilot'
 import { copilotFixture } from './fixtures/copilot'
 
-const permissions={mode:'full-access' as const,mediated:false,policy:()=>({'read-only':[],'workspace-write':[]}),ask:async()=>({decision:'allow' as const})}
+const permissions={mode:'full-access' as const,mediated:false,ask:async()=>({decision:'allow' as const})}
 const oldId='3c3fa21d-9687-4eb5-81f8-739b79b158fc'
 const tools=[{name:'mirai_file',description:'Arquivos da atividade',inputSchema:{type:'object'}}]
 

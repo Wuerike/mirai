@@ -86,7 +86,7 @@ export class AcpConversation implements ChatProvider {
       const access=currentAccess(this.permissions)
       const prohibited = [tool.title,tool.kind,tool.toolName].some(value=>isGlobalSessionTool(value)||
         this.agent==='Copilot'&&typeof value==='string'&&['write_agent','read_agent','task'].includes(value))
-      const answer=this.turn && !prohibited && !(access.mode==='read-only' && access.mediated)
+      const answer=this.turn && !prohibited && !(access.mediated)
         ? await this.permissions.ask(this.turn,{kind:'approval',tool:name,input:tool,grantable:false}) : undefined
       const allow=answer?.decision==='allow' && access.mode==='full-access' && !access.mediated && accessUnchanged(access,currentAccess(this.permissions))
       const options=Array.isArray(p.options)?p.options.filter(isRecord):[]

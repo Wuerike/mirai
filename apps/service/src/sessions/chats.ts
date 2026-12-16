@@ -10,7 +10,6 @@ import type { ChatItem } from '../providers/translate'
 import { edit, enqueue, initQueue, next, pause, queued, remove, resume, type MessageRoute, type Queued } from './queue'
 import { Requests } from './requests'
 import { initAttachments, loadImages, readImages, saveImages, withoutImages } from './attachments'
-import { toolPolicy } from './permissions'
 import { changeSession } from './lifecycle'
 import { checkDirectoryScope, listSessions } from './directory'
 import { mentionedSessionStatus, mentionedTerminal } from './mentionedResources'
@@ -29,6 +28,7 @@ export interface ChatSession {
   display_locale?: Locale
   provider?:ProviderId
   accessMode:AccessMode
+  next_access_mode?: AccessMode | null
   title_suggestion?:string|null
   id: string; workspace: string; conversation: string; cwd: string; title: string
   thread_id: string | null; model?: string | null; ended_at: number | null
@@ -45,7 +45,7 @@ export function textField(value: unknown, label: keyof typeof fieldCodes): strin
 const maxOutput = 1 << 20
 
 /** The names the person sees in the mode picker (apps/ui sessions/AccessModePicker.tsx). */
-const modeLabels: Record<AccessMode, string> = { 'read-only': 'Somente leitura', 'workspace-write': 'Editar na atividade', 'full-access': 'Acesso total' }
+const modeLabels: Record<AccessMode, string> = { 'ask-for-approval': 'Pedir aprovação', 'full-access': 'Acesso total' }
 
 export class Chats {
   readonly requests: Requests
@@ -65,7 +65,7 @@ export class Chats {
     store.sql.exec(`CREATE TABLE IF NOT EXISTS chat_sessions (
       id TEXT PRIMARY KEY, workspace TEXT NOT NULL, conversation TEXT NOT NULL UNIQUE, cwd TEXT NOT NULL,
       title TEXT NOT NULL, thread_id TEXT,
-      accessMode TEXT NOT NULL
+      accessMode TEXT NOT NULL, next_access_mode TEXT
     );
     CREATE TABLE IF NOT EXISTS chat_outputs (session_id TEXT NOT NULL REFERENCES chat_sessions(id), item_id TEXT NOT NULL, output TEXT NOT NULL,
       cut INTEGER NOT NULL, PRIMARY KEY(session_id,item_id))`)
@@ -238,7 +238,7 @@ export class Chats {
   }
 
   private create(request: Command, cwd: string, title: string, workspace: string) {
-    const accessMode = sessionAccessMode(request.payload.accessMode, 'workspace-write')
+    const accessMode = sessionAccessMode(request.payload.accessMode, 'full-access')
     const provider=request.payload.provider ?? 'claude'
     if(!isProviderName(provider))throw appError('invalidAgent')
     const session: ChatSession = {accessMode,provider,id:randomUUID(),workspace,conversation:randomUUID(),
@@ -255,11 +255,18 @@ export class Chats {
       if(req.action==='handoff.cancel')return cancelHandoff(this,req)
       if(req.action==='handoff.check')return reconcileHandoff(this,req)
       const session=this.session(req.target)
+      if (!(await this.connections.get(session.id))?.running) await this.applyPendingMode(session)
       this.preparing.add(session.id)
       try{return await confirmHandoff(this,req)}finally{this.preparing.delete(session.id)}
     })
   }
-  preview(req:Command){return previewHandoff(this,req)}
+  async preview(req:Command){
+    await this.serial(req.target,async()=>{
+      const session=this.session(req.target)
+      if (!(await this.connections.get(session.id))?.running) await this.applyPendingMode(session)
+    })
+    return previewHandoff(this,req)
+  }
 
   async summarize(session:ChatSession,entries:ContextMessage[]):Promise<string>{
     const factory=await this.requireInstalled(session)
@@ -274,7 +281,7 @@ export class Chats {
       }
       if(event.kind==='disconnected')fail(Error(event.text))
       if(event.kind==='tool')app.toolResult(event.requestId,'Resumo sem ferramentas',false)
-    },{mode:'read-only',mediated:true,policy:()=>({'read-only':[],'workspace-write':[]}),ask:async()=>({decision:'deny'})})
+    },{mode:'ask-for-approval',mediated:true,ask:async()=>({decision:'deny'})})
     let timer:ReturnType<typeof setTimeout>|undefined
     try{
       const run=async()=>{
@@ -343,7 +350,7 @@ export class Chats {
       } else if (session.thread_id === event.threadId) this.onEvent(session, app, event)
     }
     const provider=session.provider ?? 'claude'
-    const app=factory(session.cwd,receive,{mode:session.accessMode,mediated:false,policy:()=>toolPolicy(this.store),
+    const app=factory(session.cwd,receive,{mode:session.accessMode,mediated:false,
       current:()=>this.liveAccess(target),
       ask:(turnId,ask)=>!active()?Promise.resolve({decision:'deny'}):this.requests.open({...this.target(session),...(turnId ? {turnId} : {})},ask)})
     const hasPrevious = this.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=? LIMIT 1').get(session.id)
@@ -508,6 +515,7 @@ export class Chats {
     const app = await this.connect(session)
     session.thread_id=this.session(sent.target).thread_id
     const waiting = app.running || queued(this.store, request.target).some(item => !item.paused)
+    if (!waiting) await this.applyPendingMode(session)
     let sequence=0
     let fresh = false
     const intent = this.store.once(request, () => {
@@ -663,6 +671,7 @@ export class Chats {
           return undefined
         }) : undefined
         if (app?.running) return
+        if (app) await this.applyPendingMode(session)
         const delivery = this.store.transaction(() => {
           if (queued(this.store, target)[0]?.id !== waiting.id) return undefined
           const item = next(this.store, command('queue.next', target))
@@ -691,6 +700,8 @@ export class Chats {
       const previous=this.store.receipt(request)
       if(previous)return previous
       const app = await this.connect(session)
+      if (!app.running && queued(this.store, request.target).some(item => item.id === request.payload.id))
+        await this.applyPendingMode(session)
       let item: Queued | undefined, steer = false, sequence = 0
       const result = this.store.once(request, () => {
         steer = app.running
@@ -737,21 +748,48 @@ export class Chats {
     })
   }
 
-  async setAccessMode(request: Command) {
-    const session=this.session(request.target),accessMode=accessModes.find(mode=>mode===request.payload.accessMode)
-    if(!accessMode)throw appError('invalidAccessMode')
-    if(archived(this.store,session.workspace))throw appError('activityArchived')
-    let changed=false
-    this.store.once(request,()=>{
-      if(accessMode!==session.accessMode){
-        this.store.sql.prepare('UPDATE chat_sessions SET accessMode=? WHERE id=?').run(accessMode,session.id)
-        this.store.append({...request,target:this.target(session)},'session.accessMode',{accessMode})
-        changed=true
-      }
-      return {accessMode}
+  setAccessMode(request: Command) {
+    return this.serial(request.target, async () => {
+      const session = this.session(request.target)
+      const accessMode = accessModes.find(mode => mode === request.payload.accessMode)
+      if (!accessMode) throw appError('invalidAccessMode')
+      if (archived(this.store,session.workspace)) throw appError('activityArchived')
+      const running = (await this.connections.get(session.id))?.running
+      let changed = false
+      const result = this.store.once(request, () => {
+        if (running) {
+          const pending = accessMode === session.accessMode ? null : accessMode
+          if (pending !== (session.next_access_mode ?? null)) {
+            this.store.sql.prepare('UPDATE chat_sessions SET next_access_mode=? WHERE id=?').run(pending, session.id)
+            this.store.append(request, 'session.accessModePending', { accessMode: pending })
+          }
+          return { accessMode: session.accessMode, nextAccessMode: pending }
+        }
+        changed = this.changeAccessMode(session, accessMode, request)
+        return { accessMode }
+      })
+      if (changed) await this.refreshAccess(session)
+      return result
     })
-    if(changed)await this.refreshAccess(session)
-    return {accessMode:this.session(request.target).accessMode}
+  }
+
+  private changeAccessMode(session: ChatSession, accessMode: AccessMode, request: Command) {
+    const changed = accessMode !== session.accessMode
+    if (changed || session.next_access_mode) {
+      this.store.sql.prepare('UPDATE chat_sessions SET accessMode=?,next_access_mode=NULL WHERE id=?').run(accessMode,session.id)
+      this.store.append(request, 'session.accessMode', { accessMode })
+      session.accessMode = accessMode
+      session.next_access_mode = null
+    }
+    return changed
+  }
+
+  private async applyPendingMode(session: ChatSession) {
+    const pending = session.next_access_mode
+    if (!pending) return
+    const request = command('session.applyAccessMode', this.target(session))
+    const changed = this.store.transaction(() => this.changeAccessMode(session, pending, request))
+    if (changed) await this.refreshAccess(session)
   }
 
   private liveAccess(target: Target): ProviderAccess {
@@ -760,7 +798,7 @@ export class Chats {
       const current=this.session(target)
       return { mode:current.accessMode, mediated:false, revision }
     } catch {
-      return { mode:'read-only', mediated:true, revision }
+      return { mode:'ask-for-approval', mediated:true, revision }
     }
   }
 

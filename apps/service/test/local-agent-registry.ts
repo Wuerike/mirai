@@ -63,7 +63,7 @@ async function localFixture(t:TestContext,provider:ProviderId){
   t.after(async()=>{chats.close();store.close();await rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:100})})
   const call=(action:string,target:Target,payload:Data={})=>dispatch(store,command(action,target,payload))
   const activity=await call('workspace.create',scope,{title:'Clientes locais',selection:[]})
-  const target=(await call('session.create',activity.target as Target,{provider,accessMode:'workspace-write'})).target as Target
+  const target=(await call('session.create',activity.target as Target,{provider,accessMode:'full-access'})).target as Target
   const records=()=>store.events(0,2048).filter(event=>event.target.sessionId===target.sessionId)
   return {root,path:String(activity.path),target,call,chats,records}
 }
@@ -103,7 +103,7 @@ test('PACK-056 Cada sessão inicia o executável do ambiente',async t=>{
   }))
   for(const {call,scope,trace,paths,path} of environments){
     for(const {provider} of paths){
-      const {target}=await call('session.create',scope,{provider,accessMode:'workspace-write'})
+      const {target}=await call('session.create',scope,{provider,accessMode:'full-access'})
       const session=target as Target
       assert.equal(session.environmentId,scope.environmentId)
       await call('chat.send',session,{text:'PACK REGISTRY primeiro'})
@@ -147,13 +147,12 @@ for(const provider of Object.keys(providers) as ProviderId[])test(`PACK Registro
   const resumed=await chats.connect(chats.session(target))
   assert.equal(chats.session(target).thread_id,thread)
   assert.ok((await resumed.history(thread)).some(turn=>JSON.stringify(turn).includes(first)))
-  await call('session.setAccessMode',target,{accessMode:'read-only'})
   await call('chat.send',target,{text:second})
   await until(()=>records().filter(e=>e.kind==='turn.completed').length===2)
   assert.equal(records().findLast(e=>e.kind==='turn.completed')?.payload.status,'completed')
   assert.deepEqual(records().filter(e=>e.kind==='chat.item'&&e.payload.kind==='text'&&e.payload.streaming===false)
-    .map(e=>[e.payload.provider,e.payload.text]),[[provider,'Gravação autorizada'],[provider,'Gravação recusada']])
-  assert.equal(await readFile(file,'utf8'),'primeiro')
+    .map(e=>[e.payload.provider,e.payload.text]),[[provider,'Gravação autorizada'],[provider,'Gravação autorizada']])
+  assert.equal(await readFile(file,'utf8'),'segundo')
   const frames=(await readFile(join(root,'protocol.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(line) as Data)
   assert.deepEqual(frames.filter(entry=>entry.kind==='open').map(entry=>[entry.provider,entry.cwd,entry.resume]),[
     [provider,path,false],[provider,path,true],

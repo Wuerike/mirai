@@ -1087,16 +1087,88 @@ async function packSelectAccess(page, mode) {
   await page.eval(() => document.querySelector('.composer-mode .composer-chip').click())
   await waitFor(page, () => document.querySelector('.composer-mode [role=option]'))
   assert.deepEqual(await page.eval(() => [...document.querySelectorAll('.composer-mode [role=option]')].map(option => [option.querySelector('strong').textContent,option.disabled])),
-    [['Somente leitura',false],['Editar na atividade',false],['Acesso total',false]])
+    [['Pedir aprovação',false],['Acesso total',false]])
   await page.eval(mode => [...document.querySelectorAll('.composer-mode [role=option]')].find(option => option.querySelector('strong').textContent === mode).click(),mode)
-  if (mode === 'Acesso total') {
-    await waitFor(page, () => [...document.querySelectorAll('dialog[open] button')].some(button => button.textContent === 'Permitir acesso total'))
-    await page.eval(() => [...document.querySelectorAll('dialog[open] button')].find(button => button.textContent === 'Permitir acesso total').click())
-  }
 }
 
-const packAccessLabel = page => page.eval(() => document.querySelector('.composer-mode .composer-chip').getAttribute('aria-label'))
 const packWaitAccess = (page, mode) => waitFor(page, mode => document.querySelector('.composer-mode .composer-chip')?.getAttribute('aria-label') === `Modo de acesso da sessão: ${mode}`,mode)
+
+async function permissionsSettings(page){
+  await waitFor(page,()=>document.querySelector('.rail-settings'))
+  await page.eval(()=>document.querySelector('.rail-settings').click())
+  await settingsScreen(page,'sessions')
+  await waitFor(page,()=>document.querySelector('.settings-detail select[aria-label="Modo de acesso padrão"]'))
+}
+
+test('PERM-01 Uma sessão criada sem preferência começa em Acesso total',async t=>{
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  await newTab(page,'Nova sessão')
+  await waitPaneSelections(page,'Sessão 2')
+  await packWaitAccess(page,'Acesso total')
+})
+
+test('PERM-02 Preferência vale para novas sessões e preserva o modo das existentes',async t=>{
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  await packWaitAccess(page,'Acesso total')
+  await permissionsSettings(page)
+  await page.eval(()=>{
+    const select=document.querySelector('.settings-detail select[aria-label="Modo de acesso padrão"]')
+    select.value='ask-for-approval'; select.dispatchEvent(new Event('change',{bubbles:true}))
+  })
+  await page.eval(()=>document.querySelector('.activity-rail button[aria-label="Atividades"]').click())
+  await packWaitAccess(page,'Acesso total')
+  await newTab(page,'Nova sessão')
+  await waitPaneSelections(page,'Sessão 2')
+  await packWaitAccess(page,'Pedir aprovação')
+})
+
+test('PERM-03 Configurações e seletor mostram dois modos em português e inglês',async t=>{
+  for(const [locale,label,options] of [['pt-BR','Modo de acesso padrão',['Pedir aprovação','Acesso total']],['en','Default access mode',['Ask for approval','Full access']]]){
+    const page=await desktop(t,'scripted',{locale})
+    await waitFor(page,()=>document.querySelector('.composer-mode .composer-chip'))
+    await page.eval(()=>document.querySelector('.composer-mode .composer-chip').click())
+    assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.composer-mode [role=option] strong')].map(e=>e.textContent)),options)
+    await page.key('Escape')
+    await page.eval(()=>document.querySelector('.rail-settings').click())
+    await settingsScreen(page,'sessions')
+    assert.deepEqual(await page.eval(label=>[...document.querySelectorAll('select[aria-label="'+label+'"] option')].map(e=>e.textContent),label),options)
+  }
+})
+
+test('PERM-05 Seleção de Acesso total pede zero confirmações adicionais',async t=>{
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  await packSelectAccess(page,'Pedir aprovação')
+  await packWaitAccess(page,'Pedir aprovação')
+  await packSelectAccess(page,'Acesso total')
+  await packWaitAccess(page,'Acesso total')
+  assert.equal(await page.eval(()=>document.querySelectorAll('dialog[open]').length),0)
+})
+
+test('PERM-06 Troca durante o turno mostra o próximo turno e preserva a política atual',async t=>{
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  await message(page,'PACK manter turno aberto')
+  await waitFor(page,()=>document.querySelector('.composer-stop'))
+  await packSelectAccess(page,'Pedir aprovação')
+  await waitFor(page,()=>document.querySelector('.composer-mode [role=status]')?.textContent.includes('próximo turno'))
+  await withStore(page,store=>assert.deepEqual({...store.sql.prepare('SELECT accessMode,next_access_mode FROM chat_sessions').get()},
+    {accessMode:'full-access',next_access_mode:'ask-for-approval'}))
+  await writeFile(join(page.dir,'pack-release'),'')
+  await waitFor(page,()=>!document.querySelector('.composer-stop'))
+  await message(page,'AUTOR Claude depois da troca')
+  await withStore(page,store=>assert.deepEqual({...store.sql.prepare('SELECT accessMode,next_access_mode FROM chat_sessions').get()},
+    {accessMode:'ask-for-approval',next_access_mode:null}))
+})
+
+test('PERM-08 Configurações não oferece pré aprovações e sessões não compartilham concessões',async t=>{
+  const page=await desktop(t)
+  await permissionsSettings(page)
+  assert.equal(await page.eval(()=>!!document.querySelector('[data-settings-page=tools],.tool-policy')),false)
+  await assert.rejects(packCommand(page,'tools.policy',{environmentId:page.scope.environmentId}),/Comando desconhecido: tools.policy/)
+})
 
 async function packTryWrite(page, file) {
   await message(page, `PACK testar escrita ${file}`)
@@ -1637,6 +1709,7 @@ test('VIDA-03 Resume retoma pela lista a mesma sessão encerrada e seu históric
   await waitFor(page,()=>!document.querySelector('.nav-sessions .nav-session[title="Sessão 1"]'))
   await page.eval(()=>document.querySelector('.composer-field textarea').focus())
   await page.type('/resume')
+  await page.key('Escape')
   await page.key('Enter')
   await waitFor(page,()=>document.querySelector('dialog .picker-items button'))
   await page.eval(()=>[...document.querySelectorAll('dialog .picker-items button')].find(b=>b.textContent.includes('Sessão 1')).click())
@@ -3353,7 +3426,7 @@ test('REV PASS-12 mudar histórico ou acesso exige nova revisão antes de qualqu
       if(change==='histórico'){
         store.append({target,operationId:crypto.randomUUID()},'chat.message',{role:'user',text:'Arquivo novo confirmado'})
       }else{
-        await page.eval(target=>window.mirai.command({version:1,operationId:crypto.randomUUID(),action:'session.setAccessMode',target,payload:{accessMode:'read-only'}}),target)
+        await page.eval(target=>window.mirai.command({version:1,operationId:crypto.randomUUID(),action:'session.setAccessMode',target,payload:{accessMode:'ask-for-approval'}}),target)
       }
       await sendReview(page)
       await waitFor(page,sel=>document.querySelector(sel)&&document.querySelector(sel)!==window.previaAnterior &&
@@ -4077,7 +4150,7 @@ test('REV NAV-08 salvar ou cancelar retorna à atividade e a inclusão aguarda c
   const page=await desktop(t)
   const request=(action,target,payload={})=>page.eval((action,target,payload)=>window.mirai.command({version:1,action,target,payload,operationId:crypto.randomUUID()}),action,target,payload)
   const env={environmentId:page.scope.environmentId}
-  const other=(await request('workspace.create',env,{title:'Atividade de controle',selection:[],accessMode:'workspace-write'})).target
+  const other=(await request('workspace.create',env,{title:'Atividade de controle',selection:[],accessMode:'full-access'})).target
   const path=join(page.dir,'Relatorios')
   await mkdir(path)
   git(path,'init','-q','-b','main')

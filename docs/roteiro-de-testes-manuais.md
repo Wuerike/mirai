@@ -26,10 +26,11 @@ Use uma atividade de teste com dois projetos Git locais. Em um deles, faça um c
 - [ ] Feche a aba da segunda sessão e reabra pelo nome em Atividades. Confira a mesma conversa. Use **Encerrar sessão** e retome pelo **/resume** na primeira sessão.
 - [ ] Tente enviar a uma sessão de outra atividade. Confira que a sessão não aparece entre os destinos e que o envio é recusado.
 
-## 4. Escrita na pasta da atividade e nos projetos
+## 4. Acesso da sessão e escrita em arquivos
 
-- [ ] No modo **Editar na atividade**, peça “Crie teste-mirai.csv na raiz desta atividade com duas colunas e duas linhas de dados. Reabra o arquivo e mostre o caminho e o conteúdo lido”. Abra o CSV em **Arquivos** e compare. Repita indicando explicitamente a pasta de um projeto da atividade.
-- [ ] Troque de Codex para OpenCode na mesma sessão e peça que acrescente uma linha ao CSV autorizado. Confira a linha no arquivo em disco. Repita em modo somente leitura e verifique se a recusa identifica o modo.
+- [ ] Crie uma sessão com a preferência de fábrica. Confira **Acesso total** no seletor. Peça para criar um CSV descartável na atividade e releia o arquivo. A operação deve seguir diretamente.
+- [ ] Troque para **Pedir aprovação** enquanto um turno está em andamento. Confira o aviso de próximo turno. No turno seguinte, peça para ler o CSV e depois acrescentar uma linha. A leitura segue direto e a escrita aguarda o cartão. Use **Permitir uma vez**, **Permitir na sessão** ou **Negar** e confira o conteúdo em disco.
+- [ ] Em **Pedir aprovação**, peça dois comandos de terminal diferentes. Use **Permitir na sessão** no primeiro cartão. Confira que o segundo comando segue direto e que uma nova sessão pede aprovação para o mesmo comando.
 - [ ] Se tiver uma pasta de teste sem permissão de escrita para o serviço, configure-a como destino. Confira o caminho e a causa na interface. Corrija a permissão dessa pasta ou selecione uma gravável, use **Revalidar acesso** e repita o teste do CSV.
 - [ ] Para validar instalação, use uma raiz de teste em uma instalação Linux com o pacote `.deb`. Confira que o serviço consegue criar, ler e remover o arquivo de diagnóstico. Repita na primeira inicialização via npm, ao trocar a raiz e ao preparar uma atividade ou checkout. A pasta precisa estar gravável para o usuário do serviço e a verificação deve limpar o arquivo temporário. Eventuais ajustes de instalação devem ficar restritos à pasta administrada.
 

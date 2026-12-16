@@ -78,7 +78,7 @@ test('PACK Claude retoma o ID gravado e conserva anexos, comandos, modelos',asyn
   assert.deepEqual(await app.models(),[{value:'fixture-model',displayName:'Modelo Fixture',description:''}])
   assert.deepEqual(await app.commands(),[{name:'compact',description:'Compactar',argumentHint:''}])
   await app.setModel('second-model')
-  app.setAccess('read-only',true,'Nova permissão')
+  app.setAccess('ask-for-approval',true,'Nova permissão')
   const turn=await app.send(thread,{text:'/compact',images:[{mediaType:'image/png',data:'eA=='}]})
   await until(()=>events.some(event=>event.kind==='completed'&&event.turnId===turn))
   assert.equal(events.findLast(e=>e.kind==='item'&&e.item.kind==='text'&&e.item.text==='Resumido')?.threadId,thread)
@@ -99,7 +99,7 @@ test('PACK Claude não abre substituta e isola resumo sem ferramentas',async t=>
   assert.ok(events.some(e=>e.kind==='item'&&e.item.kind==='text'&&e.item.text==='Resumido'))
 })
 
-const permissions={mode:'read-only' as const,mediated:false,policy:()=>({'read-only':[],'workspace-write':[]}),ask:async()=>({decision:'deny' as const})}
+const permissions={mode:'ask-for-approval' as const,mediated:false,ask:async()=>({decision:'deny' as const})}
 async function until(condition:()=>boolean){
   for(let i=0;i<100;i++){
     if(condition())return

@@ -131,7 +131,7 @@ test('PACK-091 Esvaziar um lado reúne o espaço',()=>{
 })
 
 const fixtureProviders=()=>({...providerRegistry(),checkInstallation:undefined})
-async function fixture(t:TestContext,{offline=false,accessMode='workspace-write',providers}:{offline?:boolean;accessMode?:AccessMode;providers?:ProviderRegistry}={}) {
+async function fixture(t:TestContext,{offline=false,accessMode='full-access',providers}:{offline?:boolean;accessMode?:AccessMode;providers?:ProviderRegistry}={}) {
   const dir=mkdtempSync(join(tmpdir(),'mirai-sessions-'))
   const open=t.mock.method(Claude.prototype,'open',async(id?:string)=>{
     if(offline)throw Error('offline')
@@ -547,13 +547,13 @@ test('turno iniciado na preparação impede a parada mesmo se terminar antes da 
 })
 
 test('atividade começa com a Sessão 1 aberta, sem conectar o agente',async t=>{
-  const {store,chats,call,scope,open,first,creation,create,path}=await fixture(t,{offline:true,accessMode:'read-only'})
+  const {store,chats,call,scope,open,first,creation,create,path}=await fixture(t,{offline:true,accessMode:'ask-for-approval'})
   assert.deepEqual(Object.keys(scope).sort(),['environmentId','workspaceId'])
   await dispatch(store,creation)
   const tab:WorkspaceTab={kind:'session',target:first}
   const strip=await call('tabs.read',scope)
   assert.deepEqual(strip.tabs,[tab]);assert.equal(strip.selected,tabKey(tab))
-  assert.equal(chats.session(first).title,'Sessão 1');assert.equal(chats.session(first).accessMode,'read-only')
+  assert.equal(chats.session(first).title,'Sessão 1');assert.equal(chats.session(first).accessMode,'ask-for-approval')
   assert.equal(chats.session(first).cwd,path)
   assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM chat_sessions').get()?.n,1)
   await call('files.create',scope,{path:'nota.txt'})
@@ -614,9 +614,9 @@ test('terminais numerados por atividade e renomeados sem trocar a aba ou o proce
 })
 
 test('sessoes independentes na raiz',async t=>{
-  const {store,chats,call,scope,path,create,checkout,first:a}=await fixture(t,{accessMode:'read-only'})
+  const {store,chats,call,scope,path,create,checkout,first:a}=await fixture(t,{accessMode:'ask-for-approval'})
   const {tree}=checkout()
-  assert.equal(chats.session(a).cwd,path);assert.equal(chats.session(a).accessMode,'read-only')
+  assert.equal(chats.session(a).cwd,path);assert.equal(chats.session(a).accessMode,'ask-for-approval')
   const requestId=randomUUID()
   const b=(await call('session.create',scope,{},requestId)).target as Target,c=await create()
   assert.deepEqual((await call('session.create',scope,{},requestId)).target,b)
@@ -774,7 +774,7 @@ test('SESS-10 Contrato e base usam sessões comuns sem campos e tabelas de atrib
 })
 
 test('migracao e protecoes',async t=>{
-  const {store,scope,path,call,create,checkout,chats,first:a}=await fixture(t,{accessMode:'read-only'})
+  const {store,scope,path,call,create,checkout,chats,first:a}=await fixture(t,{accessMode:'ask-for-approval'})
   const {cwd}=checkout()
   await call('chat.send',a,{text:'mensagem legada'});const thread=chats.session(a).thread_id
   const sql=store.sql
@@ -785,7 +785,7 @@ test('migracao e protecoes',async t=>{
   for(let i=0;i<2;i++){
     initRestore(store)
     assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM chat_sessions').get()?.n,1)
-    assert.equal(chats.session(a).thread_id,thread);assert.equal(chats.session(a).accessMode,'read-only')
+    assert.equal(chats.session(a).thread_id,thread);assert.equal(chats.session(a).accessMode,'ask-for-approval')
     assert.ok(store.events(0).some(e=>e.kind==='chat.message' && e.target.conversationId===a.conversationId && e.payload.text==='mensagem legada'))
   }
   assert.equal(chats.session(a).cwd,path)
@@ -991,28 +991,25 @@ test('SESS-09 Duas sessões editam o mesmo worktree sem reserva nem aviso',async
   assert.ok(!store.events(0).some(e=>e.kind==='assignment.conflict'||e.kind==='assignment.authorized'))
 })
 
-test('modo da sessão e recusa do disco identificam o arquivo e preservam seu conteúdo',async t=>{
-  const {chats,path,first,tool,call}=await fixture(t)
+test('recusa do disco identifica o arquivo e preservam seu conteúdo',async t=>{
+  const {chats,path,first,tool}=await fixture(t)
   const args={operation:'write',path:'dados.csv',content:'alterado'}
   const file=join(path,args.path)
   writeFileSync(file,'original')
-  await call('session.setAccessMode',first,{accessMode:'read-only'})
-  await assert.rejects(tool(first,'mirai_file',args),(e:Error)=>e.message.includes(file) && /modo desta sessão/.test(e.message))
-  await call('session.setAccessMode',first,{accessMode:'workspace-write'})
   if(process.platform!=='win32' && process.getuid?.()!==0){
     chmodSync(path,0o500)
     try {await assert.rejects(tool(first,'mirai_file',args),(e:Error)=>e.message.includes(file) && /sistema de arquivos.*EACCES/.test(e.message))}
     finally {chmodSync(path,0o700)}
   }
   assert.equal(readFileSync(file,'utf8'),'original')
-  assert.equal(chats.session(first).accessMode,'workspace-write')
+  assert.equal(chats.session(first).accessMode,'full-access')
 })
 
 test('negativa de aprovação identifica a ferramenta solicitada e seu destino',async t=>{
   const {path}=await fixture(t)
   const file=join(path,'relatorio.csv')
   const provider=new Claude(path,()=>{},{
-    mode:'workspace-write',mediated:false,policy:()=>({'read-only':[],'workspace-write':[]}),
+    mode:'ask-for-approval',mediated:false,
     ask:async(_turn,request)=>{
       assert.equal(request.kind,'approval');assert.equal(request.tool,'Write')
       assert.equal(request.input.file_path,file)
@@ -1028,7 +1025,7 @@ test('negativa de aprovação identifica a ferramenta solicitada e seu destino',
 test('registro de provedores conduz envio, eventos, ferramentas, modo, interrupção e reconexão pelos comandos de chat',async t=>{
   const thread='conversa-nativa-controlada'
   let receive!:(event:ProviderEvent)=>void, opened:string|undefined, cwd='', active=false, closed=false
-  let mode:AccessMode='read-only', prompt='', outcome:{text:string;success:boolean}|undefined
+  let mode:AccessMode='ask-for-approval', prompt='', outcome:{text:string;success:boolean}|undefined
   const providers:ProviderRegistry={claude:(directory,emit,permissions)=>{
     cwd=directory;mode=permissions.mode;receive=emit
     return {
@@ -1044,20 +1041,24 @@ test('registro de provedores conduz envio, eventos, ferramentas, modo, interrup�
   }}
   const {call,store,first,path,chats}=await fixture(t,{providers})
   await call('chat.send',first,{text:'grave o relatório'})
-  assert.equal(prompt,'grave o relatório');assert.equal(cwd,path);assert.equal(mode,'workspace-write')
+  assert.equal(prompt,'grave o relatório');assert.equal(cwd,path);assert.equal(mode,'full-access')
   receive({kind:'started',threadId:thread,turnId:'turno',at:Date.now()})
   receive({kind:'tool',threadId:thread,turnId:'turno',requestId:'arquivo',callId:'arquivo',tool:'mirai_file',args:{operation:'write',path:'resultado.csv',content:'a,b\n1,2'}})
   for(let n=0;!outcome && n<100;n++) await new Promise(r=>setTimeout(r,5))
   assert.equal(outcome?.success,true)
   assert.equal(readFileSync(join(path,'resultado.csv'),'utf8'),'a,b\n1,2')
-  await call('session.setAccessMode',first,{accessMode:'read-only'})
-  assert.equal(mode,'read-only')
+  await call('session.setAccessMode',first,{accessMode:'ask-for-approval'})
+  assert.equal(mode,'full-access')
+  assert.equal(chats.session(first).next_access_mode,'ask-for-approval')
   await call('chat.stop',first)
   assert.equal(active,false)
   assert.equal(store.events(0).filter(e=>e.kind==='turn.completed').at(-1)?.payload.status,'interrupted')
   receive({kind:'disconnected',threadId:thread,text:'conexão perdida'})
   await call('chat.reconnect',first)
   assert.equal(opened,thread)
+  await call('chat.send',first,{text:'segundo turno'})
+  assert.equal(mode,'ask-for-approval')
+  assert.equal(chats.session(first).next_access_mode,null)
   await chats.disconnectSession(first.sessionId!)
   assert.equal(closed,true)
 })
@@ -1245,7 +1246,7 @@ test('SESSION-04 confirmação repetida entrega o texto revisado exatamente uma 
   let failResume=false,failSend=false,received=false
   let duringOpen:(()=>void)|undefined
   const providers:ProviderRegistry={codex:(_cwd,_emit,permissions)=>({
-    running:false,open:async id=>{threads.push(id);duringOpen?.();duringOpen=undefined;if(id&&failResume)throw Error('retomada falhou');assert.equal(permissions.mode,'workspace-write');return id??'nova'},
+    running:false,open:async id=>{threads.push(id);duringOpen?.();duringOpen=undefined;if(id&&failResume)throw Error('retomada falhou');assert.equal(permissions.mode,'full-access');return id??'nova'},
     history:async()=>received?[{id:'n',items:[{type:'userMessage',content:[{type:'text',text:'sem recibo'}]}]}]:[],
     send:async(_thread,{text})=>{log.push(text);if(failSend)throw Error('transporte caiu');return 'recibo'},
     close(){},interrupt:async()=>{},models:async()=>[],commands:async()=>[],toolResult(){},setAccess(){},async setModel(){}
@@ -1264,7 +1265,7 @@ test('SESSION-04 confirmação repetida entrega o texto revisado exatamente uma 
   store.append(command('chat.test',second),'chat.message',{role:'user',text:'novidade'})
   await assert.rejects(()=>call('handoff.confirm',second,{id:old.id,text:'antes'}),/nova prévia/)
   const pending=await preview(second)
-  await call('session.setAccessMode',second,{accessMode:'read-only'})
+  await call('session.setAccessMode',second,{accessMode:'ask-for-approval'})
   await assert.rejects(()=>call('handoff.confirm',second,{id:pending.id,text:'antes'}),/nova prévia/)
   assert.deepEqual(log,['  só este trecho  '])
   const changing=await create(),during=await preview(changing)
@@ -1359,7 +1360,7 @@ test('PACK-001 Lista só a atividade da conexão', async t => {
 
 test('Autoriza somente recursos mencionados no turno humano e pede aprovação ao escrever',async t=>{
   const runtime=packProviders()
-  const {call,first,scope,chats,store,create}=await fixture(t,{providers:runtime.providers})
+  const {call,first,scope,chats,store,create}=await fixture(t,{providers:runtime.providers,accessMode:'ask-for-approval'})
   const peer=await create()
   const foreign=(await call('workspace.create',env,{title:'Outra atividade',selection:[]})).target as Target
   const {id}=await call('terminal.create',scope)
@@ -1647,17 +1648,19 @@ test('SESS-07 Pedido e resultado chegam por mensagem e ambas as sessões continu
 })
 
 test('SESS-02 Nova sessão copia o modo efetivo e escolhe seus modos seguintes independentemente',async t=>{
-  const {first,tool,chats,call,path}=await fixture(t,{accessMode:'workspace-write'})
+  const {first,tool,chats,call,path}=await fixture(t,{accessMode:'ask-for-approval'})
   const {target}=JSON.parse(await tool(first,'mirai_create_session',{title:'Revisão',operationId:'revisao'})) as {target:Target}
   assert.notEqual(target.sessionId,first.sessionId)
   assert.equal(chats.session(target).cwd,path)
   assert.equal(chats.session(target).title,'Revisão')
   assert.equal(chats.session(target).provider,chats.session(first).provider)
-  assert.equal(chats.session(target).accessMode,'workspace-write')
+  assert.equal(chats.session(target).accessMode,'ask-for-approval')
   await call('session.setAccessMode',first,{accessMode:'full-access'})
-  assert.equal(chats.session(target).accessMode,'workspace-write')
-  await call('session.setAccessMode',target,{accessMode:'read-only'})
-  assert.equal(chats.session(first).accessMode,'full-access')
+  assert.equal(chats.session(target).accessMode,'ask-for-approval')
+  await call('session.setAccessMode',target,{accessMode:'full-access'})
+  await call('session.setAccessMode',first,{accessMode:'ask-for-approval'})
+  assert.equal(chats.session(target).accessMode,'full-access')
+  assert.equal(chats.session(first).accessMode,'ask-for-approval')
 })
 
 test('SESS-03 Ferramentas de sessão listam criam e enviam apenas na atividade de origem',async t=>{

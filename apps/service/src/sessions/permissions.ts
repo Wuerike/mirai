@@ -1,11 +1,4 @@
-import { appError } from "@mirai/contracts"
-import type { AccessMode, Command, Data } from '@mirai/contracts'
-import type { Store } from '../storage/database'
-
-/** Modes whose tools the person releases in Settings > Ferramentas. Full access releases everything. */
-export const policyModes = ['read-only', 'workspace-write'] as const
-export type PolicyMode = typeof policyModes[number]
-export type ToolPolicy = Record<PolicyMode, string[]>
+import type { AccessMode } from '@mirai/contracts'
 
 export const globalSessionTools = ['ListAgents', 'SendMessage', 'list_agents', 'send_message', 'listagents', 'sendmessage']
 
@@ -15,54 +8,8 @@ export function isGlobalSessionTool(tool: unknown) {
   return name === 'listagents' || name === 'sendmessage'
 }
 
-/**
- * Claude Code's native tools, as the `system/init` message of CLI 2.1.345 lists them with the `claude_code` preset,
- * plus Glob, Grep, MultiEdit, WebFetch and TodoWrite that other builds offer. AskUserQuestion and ExitPlanMode
- * are left out: they always become a card; so is ToolSearch, always allowed. Task is listed as Agent, the name its calls carry.
- */
-export const nativeToolNames = ['Read', 'Glob', 'Grep', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Bash', 'Monitor', 'WebFetch', 'WebSearch',
-  'Agent', 'TodoWrite', 'Skill', 'EnterPlanMode', 'EnterWorktree', 'ExitWorktree', 'CronCreate', 'CronDelete', 'CronList',
-  'ScheduleWakeup', 'RemoteTrigger', 'PushNotification', 'TaskStop', 'Workflow', 'ReportFindings', 'McpTaskCheck',
-  'DesignSync', 'PublishPlugin', 'ShareOnboardingGuide']
-const defaults = ['Read', 'Glob', 'Grep']
-/** What a mediated delegated session never runs without a card. */
-const mediatedTools = ['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Bash']
-
-/** The table starts with Read, Glob and Grep released in both modes, so turning all of them off stays off. */
-function table(store: Store) {
-  if (store.sql.prepare("SELECT 1 FROM sqlite_master WHERE name='tool_policy'").get()) return
-  store.transaction(() => {
-    store.sql.exec('CREATE TABLE tool_policy (mode TEXT NOT NULL, tool TEXT NOT NULL, PRIMARY KEY(mode,tool))')
-    for (const mode of policyModes) for (const tool of defaults) store.sql.prepare('INSERT INTO tool_policy VALUES(?,?)').run(mode, tool)
-  })
-}
-
-export function toolPolicy(store: Store): ToolPolicy {
-  table(store)
-  const policy: ToolPolicy = { 'read-only': [], 'workspace-write': [] }
-  for (const row of store.sql.prepare('SELECT mode,tool FROM tool_policy ORDER BY rowid').all())
-    if (!isGlobalSessionTool(row.tool)) policy[row.mode as PolicyMode]?.push(String(row.tool))
-  return policy
-}
-
-/** `tools.policy`: the released tools per mode and the tools there are to release. */
-export function readPolicy(store: Store): Data { return { policy: toolPolicy(store), tools: nativeToolNames } }
-
-/** `tools.setPolicy {mode, tool, allowed}`: applies from the next call on, in every session of that mode. */
-export function setToolPolicy(store: Store, request: Command): Data {
-  const { mode, tool, allowed } = request.payload
-  if (!policyModes.some(m => m === mode)) throw appError('invalidAccessMode')
-  if (typeof tool !== 'string' || !nativeToolNames.includes(tool)) throw appError('unknownTool')
-  if (typeof allowed !== 'boolean') throw appError('invalidChoice')
-  table(store)
-  return store.once(request, () => {
-    if (allowed) store.sql.prepare('INSERT OR IGNORE INTO tool_policy VALUES(?,?)').run(String(mode), tool)
-    else store.sql.prepare('DELETE FROM tool_policy WHERE mode=? AND tool=?').run(String(mode), tool)
-    const policy = toolPolicy(store)
-    store.append(request, 'tools.policy', { policy })
-    return { policy, tools: nativeToolNames }
-  })
-}
+const readTools = ['Read','Glob','Grep']
+const mediatedTools = ['Edit','MultiEdit','Write','NotebookEdit','Bash']
 
 /**
  * What "Permitir nesta sessão" released: a rule Claude suggested (`rule`, its ruleContent), the whole tool when the
@@ -127,8 +74,8 @@ export function sessionGrantable(tool: string, mediated: boolean) {
 }
 
 /** Whether a call runs without a card. */
-export function decidePermission({ tool, input, mode, policy, mediated, granted, own }: {
-  tool: string; input: Record<string, unknown>; mode: AccessMode; policy: ToolPolicy; mediated: boolean; granted: readonly Grant[]
+export function decidePermission({ tool, input, mode, mediated, granted, own }: {
+  tool: string; input: Record<string, unknown>; mode: AccessMode; mediated: boolean; granted: readonly Grant[]
   /** The full names (`mcp__mirai__mirai_file`) of the tools Mirai registered on its own MCP server for this session. */
   own: ReadonlySet<string>
 }): 'allow' | 'ask' | 'deny' {
@@ -139,7 +86,7 @@ export function decidePermission({ tool, input, mode, policy, mediated, granted,
   // ToolSearch only loads the schema of a deferred tool (Mirai's own among them, beside the person's MCP servers); the call that follows is decided on its own.
   if (own.has(tool) || name === 'ToolSearch') return 'allow'
   // A mediated session edits and runs commands through Mirai, whatever its mode.
-  if (mediated && mediatedTools.includes(name)) return mode==='read-only' ? 'deny' : 'ask'
+  if (mediated && mediatedTools.includes(name)) return 'deny'
   if (mode === 'full-access') return 'allow'
-  return policy[mode].includes(name) || isGranted(granted, name, input) ? 'allow' : 'ask'
+  return readTools.includes(name) || isGranted(granted, name, input) ? 'allow' : 'ask'
 }

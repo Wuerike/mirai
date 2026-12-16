@@ -40,7 +40,7 @@ async function fixture(t: TestContext) {
     rmSync(dir, { recursive: true, force: true })
   })
   const call = (action: string, target: Target, payload: Data = {}) => dispatch(store, command(action, target, payload))
-  const activity = await call('workspace.create', env, { title: 'Barra direita', selection: [], accessMode: 'workspace-write' })
+  const activity = await call('workspace.create', env, { title: 'Barra direita', selection: [], accessMode: 'full-access' })
   const scope = activity.target as Target, root = String(activity.path)
   /** A ready project whose checkout is a real git repository with one commit. */
   function checkout(files: Record<string, string> = { 'README.md': 'oi\n' }) {

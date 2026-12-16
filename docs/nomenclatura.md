@@ -118,7 +118,7 @@ de atividades arquivadas depois de N dias.
 | Arquivamento | Seção "Arquivo"; "Arquivadas" (README); "Arquivamento" (Configurações) | — | `archive`, `archived_workspaces` |
 | Memória | "Memória da atividade", "Rascunho da memória" | — | `activity_memory`, `memory.*`, `draft` |
 | Limpeza de worktrees | "Limpeza de worktrees", "recolher" | — | `cleanup`, `cleanup_jobs`, estado `Recolhida` |
-| Modo de acesso | Somente leitura / Editar na atividade / Acesso total | — | `read-only` / `workspace-write` / `full-access` |
+| Modo de acesso | Pedir aprovação / Acesso total | — | `ask-for-approval` / `full-access` |
 
 ---
 
@@ -218,7 +218,7 @@ relação com branch Git.
 - **Turno**: "turno", "Falha no turno", "Trabalhou por …".
 
 **Modo de acesso.** "Modo de acesso", "Modo de acesso padrão". Valores:
-"Somente leitura", "Editar na atividade" e "Acesso total". Termos ligados:
+"Pedir aprovação" e "Acesso total". Termos ligados:
 "modo de plano" e "edição mediada".
 
 **Delegação.** Não há um nome único:
@@ -468,7 +468,7 @@ Valores guardados, que misturam idiomas e grafias:
 | Campo | Valores |
 |---|---|
 | `inclusions.state` | `pending` / `Preparando` / `Pronta` / `AguardaEscolha` / `Falhou` / `Recolhida` |
-| modo de acesso | `read-only` / `workspace-write` / `full-access` |
+| modo de acesso | `ask-for-approval` / `full-access` |
 | `chat_deliveries.state` | `queued`, `sending`, `delivered`, `uncertain` |
 | `cleanup_jobs.state` | `queued`, `removing`, `preserved`, `done` |
 | `activity_memory.state` | `none`, `generating`, `review`, `failed`, `approved`, `dismissed` |
@@ -625,7 +625,7 @@ diz `workspace` em quase toda a pilha:
 - pastas `workspaces/`;
 - `WorkspaceForm`, `WorkspaceTabs`;
 - CSS `.workspace-*`;
-- modo `workspace-write`;
+- modo `ask-for-approval`;
 - pasta física `~/mirai/workspaces`.
 
 O código também usa `activity`, mas sem regra (`activityFolder`,
