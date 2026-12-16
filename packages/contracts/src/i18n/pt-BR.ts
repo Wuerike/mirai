@@ -1031,6 +1031,8 @@ export const ptBR = {
     viewDiagram: "Ver diagrama",
     diagram: "Diagrama",
     htmlPreview: "Visualização do HTML",
+    collapseNamedActivity: "Recolher {0}",
+    expandNamedActivity: "Expandir {0}",
     subagentsForSession: "Subagentes de {0}",
     showLess: "Ver menos",
     showAllWithCount: "Ver todos ({0})",

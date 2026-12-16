@@ -240,7 +240,7 @@ test('PACK-119 Título sem projetos nem agentes abre Rascunhos',async t=>{
   await page.type('Notas sem projeto')
   await waitFor(page,()=>document.querySelector('.form [type=submit]')?.disabled===false)
   await clickAgentControl(page,'.form [type=submit]')
-  await waitFor(page,()=>document.querySelector('.nav-activity-row [aria-expanded=true] .nav-activity-title')?.textContent==='Notas sem projeto')
+  await waitFor(page,()=>document.querySelector('.nav-activity-link[aria-current=page] .nav-activity-title')?.textContent==='Notas sem projeto')
   await showDrafts(page)
   assert.equal(await page.eval(()=>!!document.querySelector('dialog.agent-setup[open]')),false)
   assert.deepEqual(await agentAttempts(page),[])
@@ -510,7 +510,7 @@ test('PACK-116 Criação e inclusão aceitam apenas branch disponível',async t=
   await addProjectMatch(page,'Repositório')
   await selectReviewBranch(page,'z-revisao')
   await clickAgentControl(page,'.form button[type=submit]')
-  await waitFor(page,title=>document.querySelector('.nav-activity-row [aria-expanded=true] .nav-activity-title')?.textContent===title,title)
+  await waitFor(page,title=>document.querySelector('.nav-activity-link[aria-current=page] .nav-activity-title')?.textContent===title,title)
   const {workspaces}=await packCommand(page,'workspace.list',projectEnvironment(page))
   const created={...projectEnvironment(page),workspaceId:workspaces.find(workspace=>workspace.title===title).id}
   await clickAgentControl(page,'button[aria-label="Gerenciar Desktop test"]')
@@ -572,7 +572,7 @@ test('PACK-065 Sem agente preserva operações locais',async t=>{
   await page.type('Atividade sem agente')
   await waitFor(page,()=>document.querySelector('.form [type=submit]')?.disabled===false)
   await clickAgentControl(page,'.form [type=submit]')
-  await waitFor(page,()=>document.querySelector('.nav-activity-row [aria-expanded=true] .nav-activity-title')?.textContent==='Atividade sem agente')
+  await waitFor(page,()=>document.querySelector('.nav-activity-link[aria-current=page] .nav-activity-title')?.textContent==='Atividade sem agente')
   await waitFor(page,()=>document.querySelector('button[aria-label="Nova aba"]'))
   await newTab(page,'Novo arquivo')
   await waitFor(page,()=>document.querySelector('.file-view .monaco-editor'))
@@ -585,7 +585,7 @@ test('PACK-065 Sem agente preserva operações locais',async t=>{
   await waitFor(page,()=>document.querySelector('.settings-detail h1')?.textContent==='Sessões')
   await page.restart()
   await waitFor(page,()=>document.querySelector('.file-view .view-lines')?.textContent.replace(/\s/g,' ').includes('Arquivo criado sem agente'))
-  await page.eval(()=>[...document.querySelectorAll('.nav-activity-row [aria-expanded]')].find(button=>button.textContent==='Desktop test').click())
+  await page.eval(()=>[...document.querySelectorAll('.nav-activity-link')].find(button=>button.textContent==='Desktop test').click())
   await waitFor(page,()=>document.querySelector('.user-bubble')?.textContent==='Histórico guardado antes da remoção')
   assert.equal(await page.eval(dialog=>!!document.querySelector(dialog),agentDialog),false)
   assert.deepEqual(await agentAttempts(page),[])
@@ -723,24 +723,24 @@ test('PACK Compositor guarda a revisão quando o destino desaparece',async t=>{
   assert.equal(await pendingReviewMode(page),'history')
   await packCommand(page,'navigation.select',page.secondary.scope)
   await waitFor(page,()=>!document.querySelector('.picker-review')&&
-    document.querySelector('.nav-activity-row [aria-expanded=true] .nav-activity-title')?.textContent==='Outro ambiente')
+    document.querySelector('.nav-activity-link[aria-current=page] .nav-activity-title')?.textContent==='Outro ambiente')
   await openFixtureActivity(page,'Desktop test')
   assert.match(await triggerText(page),/Claude Code/)
   assert.equal(await page.eval(()=>!!document.querySelector('.picker-review')),false)
 })
 
-const fixtureActivityButton='.nav-activity-row button[aria-expanded]'
+const fixtureActivityButton='.nav-activity-link'
 async function openFixtureActivity(page,title) {
   await waitFor(page,(selector,title)=>[...document.querySelectorAll(selector)].some(button=>button.textContent===title),fixtureActivityButton,title)
   await clickAgentControl(page,fixtureActivityButton,title)
-  await waitFor(page,(selector,title)=>document.querySelector(selector+'[aria-expanded=true]')?.textContent===title,fixtureActivityButton,title)
+  await waitFor(page,(selector,title)=>document.querySelector(selector+'[aria-current=page]')?.textContent===title,fixtureActivityButton,title)
 }
 
 test('PACK Compositor vazio mantém a sessão e o rascunho no ambiente de origem',async t=>{
   const page=await desktop(t,'setup',{secondaryAgents:'setup'})
   await page.resize([1280,840])
   await continueWithoutAgent(page)
-  const first=await page.eval(selector=>document.querySelector(selector+'[aria-expanded=true]').textContent,fixtureActivityButton)
+  const first=await page.eval(selector=>document.querySelector(selector+'[aria-current=page]').textContent,fixtureActivityButton)
   const second=first==='Desktop test'?'Outro ambiente':'Desktop test'
   const source=first==='Desktop test'?page:page.secondary
   await writeFile(join(source.dir,'agent-present-claude'),'externo')
@@ -1843,7 +1843,7 @@ test('VIDA-05 Atividades e chat exibem sessões comuns sem painel nem status de 
 test('Reabrir aba separa atividades e ignora sessões encerradas',async t=>{
   const page=await desktop(t,'scripted',{secondaryAgents:'scripted'})
   await waitFor(page,()=>document.querySelector('.composer-field textarea'))
-  const first=await page.eval(selector=>document.querySelector(selector+'[aria-expanded=true]').textContent,fixtureActivityButton)
+  const first=await page.eval(selector=>document.querySelector(selector+'[aria-current=page]').textContent,fixtureActivityButton)
   const second=first==='Desktop test'?'Outro ambiente':'Desktop test'
   const source=first==='Desktop test'?page:page.secondary
   await newTab(page,'Nova sessão')
@@ -6138,4 +6138,48 @@ test('MIRAI-SESSION-VIEW ERR-02 preserva o histórico se a conversa nativa sumir
   await visibleTranscript(page,['AUTOR antes da perda','Resposta de antes da perda'])
   assert.equal(await page.eval(()=>!!document.querySelector('.composer-field textarea')),false)
   assert.equal((await readTabs(page)).tabs[0].target.conversationId,origin.conversationId)
+})
+
+const activityEntry=title=>`.nav-activity:has(.nav-activity-link[title="${title}"])`
+const activityToggle=title=>activityEntry(title)+' .nav-activity-toggle'
+async function waitActivityExpansion(page,title,expanded){
+  await waitFor(page,(selector,expanded)=>document.querySelector(selector)?.getAttribute('aria-expanded')===String(expanded),activityToggle(title),expanded)
+}
+
+test('MIRAI-SESSION-VIEW NAV-01 recolhe atividade sem alterar a aba',async t=>{
+  const page=await desktop(t)
+  await page.resize([1280,840])
+  const {path}=await packCommand(page,'files.list',page.scope)
+  await writeFile(join(path,'aba-preservada.txt'),'Arquivo visível ao recolher a atividade.')
+  await waitFor(page,()=>[...document.querySelectorAll('.tree-name')].some(node=>node.textContent==='aba-preservada.txt'))
+  await clickAgentControl(page,'.tree-name','aba-preservada.txt')
+  await waitPaneSelections(page,'aba-preservada.txt')
+  const tabs=await readTabs(page)
+  await waitActivityExpansion(page,'Desktop test',true)
+  await clickCenter(page,activityToggle('Desktop test'))
+  await waitActivityExpansion(page,'Desktop test',false)
+  assert.equal(await page.eval(s=>!!document.querySelector(s+' .nav-sessions'),activityEntry('Desktop test')),false)
+  assert.deepEqual(await readTabs(page),tabs)
+  await clickCenter(page,activityToggle('Desktop test'))
+  await waitFor(page,s=>document.querySelector(s+' .nav-sessions .nav-session'),activityEntry('Desktop test'))
+  await waitPaneSelections(page,'aba-preservada.txt')
+})
+
+test('MIRAI-SESSION-VIEW T21 recolhe pelo teclado sem fechar outra atividade',async t=>{
+  const page=await desktop(t,'scripted',{secondaryAgents:'scripted'})
+  await page.resize([1280,840])
+  await openFixtureActivity(page,'Desktop test')
+  await waitActivityExpansion(page,'Desktop test',true)
+  await openFixtureActivity(page,'Outro ambiente')
+  await waitActivityExpansion(page,'Outro ambiente',true)
+  const before=await packCommand(page,'tabs.read',page.secondary.scope)
+  await page.eval(s=>document.querySelector(s).focus(),activityToggle('Desktop test'))
+  await page.chord('ArrowLeft')
+  await waitActivityExpansion(page,'Desktop test',false)
+  await waitActivityExpansion(page,'Outro ambiente',true)
+  await page.chord('ArrowRight')
+  await waitActivityExpansion(page,'Desktop test',true)
+  await waitActivityExpansion(page,'Outro ambiente',true)
+  assert.deepEqual(await packCommand(page,'tabs.read',page.secondary.scope),before)
+  await waitPaneSelections(page,'Sessão 1')
 })

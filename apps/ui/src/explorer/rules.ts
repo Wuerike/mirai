@@ -36,6 +36,11 @@ export const toggleCollapsed = (view: SavedView, key: string, open?: boolean): S
   return { ...view, collapsed: opening ? view.collapsed.filter(k => k !== key) : [...view.collapsed, key] }
 }
 
+export function treeExpansionForKey(key:string,expanded:boolean) {
+  if(key==='ArrowLeft'&&expanded)return false
+  if(key==='ArrowRight'&&!expanded)return true
+}
+
 export const explorerWidth = { min: 240, max: 560, initial: 300 }
 export const clampExplorerWidth = (value: number) => Math.round(Math.min(explorerWidth.max, Math.max(explorerWidth.min, value)))
 const widthKey = 'mirai.explorer.width'

@@ -97,7 +97,10 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 .nav-count { grid-column: 2; grid-row: 1 / span 2; color: var(--accent); font-size: var(--fs-xs); font-weight: 500; font-variant-numeric: tabular-nums; }
 
 /* Activities and their sessions, terminals and subagents */
-.nav-activity-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-inline-end: 3px; }
+.nav-activity-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; padding-inline-end: 3px; }
+.sidebar-panel nav .nav-activity-toggle { justify-content: center; padding: 0; }
+.sidebar-panel nav .nav-activity-link { gap: 6px; padding-inline: 4px; }
+.nav-activity-running { color: var(--accent); margin-inline-start: auto; }
 .nav-activity-title { display: grid; min-width: 0; }
 .nav-activity-title small { color: var(--faint); font-size: var(--fs-xs); font-weight: 400; }
 .nav-activity-tools { display: flex; align-items: center; opacity: 0; }

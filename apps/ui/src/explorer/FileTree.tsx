@@ -10,7 +10,7 @@ import { ContextMenu } from '../ui/ContextMenu'
 import { errorText } from '../ui/useAction'
 import { clipboard, systemFiles, useClip } from './clipboard'
 import { createdFile, createdFolder, duplicated, moved as movedOp, pasted, renamed } from './operations'
-import { gitClass, gitLetterNames, pathsType, menuItems, menuKeys, menuLabels, pasteSource, UndoStack, decorations, type MenuItem } from './rules'
+import { gitClass, gitLetterNames, pathsType, menuItems, menuKeys, menuLabels, pasteSource, UndoStack, decorations, treeExpansionForKey, type MenuItem } from './rules'
 import { ancestors, baseName, clipboardPaths, fileKind, kindIcons, joinPath, parentPath, projectRows, searchFiles, selectRows, treeKey, typeahead, withDeletedPaths, type Cache, type Input, type Row } from './tree'
 import { visibleFiles } from './visibleFiles'
 
@@ -374,10 +374,10 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
 
   function headKey(event: KeyboardEvent<HTMLButtonElement>) {
     const key = event.key
+    const expansion=treeExpansionForKey(key,!collapsed)
     if (key === 'ArrowDown') { event.preventDefault(); if (!focusRow(0)) onEdge('down') }
     else if (key === 'ArrowUp') { event.preventDefault(); onEdge('up') }
-    else if (key === 'ArrowRight' && collapsed) { event.preventDefault(); head.toggle(true) }
-    else if (key === 'ArrowLeft' && !collapsed) { event.preventDefault(); head.toggle(false) }
+    else if (expansion!==undefined) { event.preventDefault(); head.toggle(expansion) }
     else if ((key === 'F10' && event.shiftKey) || key === 'ContextMenu') {
       event.preventDefault()
       const box = event.currentTarget.getBoundingClientRect()

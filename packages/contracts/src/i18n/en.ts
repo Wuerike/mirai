@@ -1029,6 +1029,8 @@ export const en = {
     viewDiagram: "View diagram",
     diagram: "Diagram",
     htmlPreview: "HTML preview",
+    collapseNamedActivity: "Collapse {0}",
+    expandNamedActivity: "Expand {0}",
     subagentsForSession: "Subagents for {0}",
     showLess: "Show less",
     showAllWithCount: "Show all ({0})",

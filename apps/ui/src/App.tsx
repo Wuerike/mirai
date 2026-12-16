@@ -18,7 +18,7 @@ import { canSplitTab, formatMessage, command, isInside, layoutFor, tabKey, type 
 import { ProjectAdd, ProjectDetail, ProjectList, useCatalog } from './projects/Catalog'
 import { WorkspaceForm, RenameActivity, projectActivities, type Activity } from './workspaces/WorkspaceForm'
 import { RightSidebar } from './explorer/RightSidebar'
-import { mentionText, retarget } from './explorer/rules'
+import { mentionText, retarget, treeExpansionForKey } from './explorer/rules'
 import type { TreeHost } from './explorer/FileTree'
 import { appendToComposer, composerFieldId, composerKey } from './chat/composerTarget'
 import { discardComposerImages } from './chat/composerImages'
@@ -137,6 +137,10 @@ export function App() {
   const settingsView = view==='settings'
   const scope=activity?.target
   const scopeId=scope && stripKey(scope)
+  const [activityExpansion,setActivityExpansion]=useState<Record<string,boolean>>({})
+  useEffect(()=>{
+    if(scopeId)setActivityExpansion(current=>current[scopeId]===undefined ? {...current,[scopeId]:true} : current)
+  },[scopeId])
   const strip=scopeId ? strips[scopeId] : undefined
   const layout=strip && layoutFor(strip)
   const tab=strip?.tabs.find(t=>tabKey(t)===strip.selected)
@@ -247,27 +251,46 @@ export function App() {
   }
   const endReason=endIssue ? errorText(endIssue.error) : undefined
   function entry(a:Activity) {
-    const open=!panel && !managing && activity===a
+    const selected=!panel && !managing && activity===a
+    const key=stripKey(a.target)
+    const expanded=activityExpansion[key] ?? activity===a
+    const setExpanded=(value:boolean)=>setActivityExpansion(current=>({...current,[key]:value}))
+    const groupId='activity-sessions-'+encodeURIComponent(key)
+    const group=sessionGroups.get(key)
+    const groupSessions=activity===a ? activitySessions : [...group?.open ?? [],...group?.ended ?? []]
     const env=environments.find(e=>e.id===a.target.environmentId)
+    const running=group?.running ?? 0
+    const runningLabel=running===1?t('oneSubagentRunning'):t('runningSubagentCount',running)
+    function openActivityTab(item:WorkspaceTab){
+      if(activity===a){openTab(item);return}
+      navigate(a.target)
+      void update(a.target,{open:item})
+    }
     return <div key={sessionKey(a.target)} className="nav-activity">
       <div className="nav-activity-row">
-        <button type="button" className={open ? 'active-workspace' : undefined} aria-expanded={open} onClick={()=>navigate(a.target)}>
-          <Icon name={open ? 'folderOpen' : 'folder'}/>
+        <button type="button" className="nav-activity-toggle"
+          aria-label={t(expanded?'collapseNamedActivity':'expandNamedActivity',a.title)}
+          aria-expanded={expanded} aria-controls={expanded ? groupId : undefined} onClick={()=>setExpanded(!expanded)} onKeyDown={event=>{
+            const next=treeExpansionForKey(event.key,expanded)
+            if(next!==undefined){event.preventDefault();setExpanded(next)}
+          }}><Icon name={expanded ? 'chevron' : 'chevronRight'}/></button>
+        <button type="button" className={'nav-activity-link'+(selected?' active-workspace':'')} title={a.title} aria-current={selected?'page':undefined} onClick={()=>navigate(a.target)}>
+          <Icon name={expanded ? 'folderOpen' : 'folder'}/>
           <span className="nav-activity-title">{a.title}
-            {a.archived && a.expiresAt && <small>{t('deleteOn')} <time dateTime={iso(a.expiresAt)}>{day(a.expiresAt)}</time></small>}</span></button>
+            {a.archived && a.expiresAt && <small>{t('deleteOn')} <time dateTime={iso(a.expiresAt)}>{day(a.expiresAt)}</time></small>}</span>{!expanded&&running>0&&<small className="nav-activity-running" title={runningLabel} aria-label={runningLabel}>{running}</small>}</button>
         <div className="nav-activity-tools">
           <RenameActivity activity={a} disabled={!env?.connected}/>
           <button type="button" className="session-icon activity-manage" disabled={!env?.connected} aria-label={t('manageNamedActivity', a.title)} title={t('manageActivity')}
             aria-current={managing && activity===a ? 'page' : undefined} onClick={()=>navigate(a.target,'manage')}><Icon name="settings"/></button>
         </div>
       </div>
-      {open && <div className="nav-sessions">
-        {activitySessions.map(session=>{
-          const tasks=activityGroup?.tasks.get(session.key)
+      {expanded && <div className="nav-sessions" id={groupId}>
+        {groupSessions.map(session=>{
+          const tasks=group?.tasks.get(session.key)
           if (session.ended && !tasks) return null
           return <div key={session.key}>
             {session.ended ? <div className="nav-ended-session">{session.title} {t('endedSuffix')}</div> :
-              <SessionRow session={session} archived={a.archived} connected={!!scopeConnected} end={()=>endSession(session)}>
+              <SessionRow session={session} archived={a.archived} connected={!!env?.connected} end={()=>endSession(session)}>
                 <SessionLink session={session} current={session.key===showSession} open={()=>navigate(session.target)}/>
               </SessionRow>}
             {endReason && endIssue?.row === session.key && <div className="session-end-issue" role="alert">
@@ -278,11 +301,11 @@ export function App() {
                 setEndIssue(undefined)
               }}>{t('resolvePendingItem')}</button>
             </div>}
-            {tasks && <SessionSubagents tasks={tasks} sessionTitle={session.title} selected={strip?.selected} open={openTab}/>}
+            {tasks && <SessionSubagents tasks={tasks} sessionTitle={session.title} selected={activity===a ? strip?.selected : undefined} open={openActivityTab}/>}
           </div>
         })}
-        {scopeConnected && <Terminals target={a.target} currentId={tab?.kind==='terminal' ? tab.terminalId : undefined}
-          open={openTab} close={key=>void update(a.target,{close:key})}/>}
+        {env?.connected && <Terminals target={a.target} currentId={activity===a&&tab?.kind==='terminal' ? tab.terminalId : undefined}
+          open={openActivityTab} close={key=>void update(a.target,{close:key})}/>}
       </div>}
     </div>
   }
