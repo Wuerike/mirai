@@ -4,21 +4,31 @@ import {promisify} from 'node:util'
 import {execFile} from 'node:child_process'
 import {once} from 'node:events'
 import {isRecord,type AccessMode,type Data} from '@mirai/contracts'
-import {accessUnchanged,currentAccess,providerMessageText,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent} from './provider'
+import {currentAccess,providerMessageText,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent} from './provider'
 import {LineRpc,type AgentLaunch} from './rpc'
 import {sessionMcp} from './mcp'
 import {isGlobalSessionTool} from '../sessions/permissions'
 
 import {resolveAgentProgram,startAgentProgram} from './program'
 
-export const launchCodex=async(cwd:string,env?:NodeJS.ProcessEnv)=>{
+const localOnly = {
+  'features.shell_tool':false, 'features.unified_exec':false, 'features.multi_agent':false, 'features.multi_agent_v2':false,
+  'features.apps':false, 'features.plugins':false, 'features.hooks':false, 'features.browser_use':false,
+  'features.computer_use':false, 'features.skill_mcp_dependency_install':false, web_search:'disabled',
+  mcp_servers:{},
+}
+
+export const launchCodex=async(cwd:string,env?:NodeJS.ProcessEnv,restricted=false)=>{
   const program=await resolveAgentProgram('codex',cwd,env)
-  const child=startAgentProgram(program,['app-server'])
+  const overrides=restricted ? Object.entries(localOnly).flatMap(([key,value])=>['-c',
+    `${key}=${typeof value==='object'?'{}':JSON.stringify(value)}`]) : []
+  const child=startAgentProgram(program,[...overrides,'app-server'])
   await once(child,'spawn')
   return {cwd:program.cwd,child,distribution:program.distribution}
 }
 
 export class Codex implements ChatProvider {
+  readonly reopenOnAccessChange = true
   private rpc?:LineRpc
   private thread=''
   private turn=''
@@ -30,7 +40,8 @@ export class Codex implements ChatProvider {
   private mcp?: Awaited<ReturnType<typeof sessionMcp>>
   constructor(private cwd:string,private emit:(event:ProviderEvent)=>void,private permissions:Permissions,private launch:AgentLaunch|typeof launchCodex=launchCodex){}
   async open(id?:string,tools:Data[]=[],instructions?:string,options:OpenOptions={}){
-    const {cwd,child,distribution}=await this.launch(this.cwd)
+    const full = !options.summary && currentAccess(this.permissions).mode==='full-access'
+    const {cwd,child,distribution}=await this.launch(this.cwd,undefined,!full)
     const rpc=new LineRpc(child,'Codex',(m,p,i)=>this.receive(m,p,i),(text,issue)=>this.emit({kind:'disconnected',threadId:this.thread,text,issue}),false)
     this.rpc=rpc
     this.tools=new Set(tools.map(tool=>String(tool.name)))
@@ -55,11 +66,15 @@ export class Codex implements ChatProvider {
         : command
       mcpServers.mirai = { command:executable, args }
     }
-    // Keep direct native writes sandboxed. Mirai validates the activity, checkout and current mode on each dynamic call.
-    const common={cwd,approvalPolicy:'untrusted',sandbox:'read-only',approvalsReviewer:'user',developerInstructions:instructions,
-      model:options.model,config:{'features.shell_tool':false,'features.unified_exec':false,'features.multi_agent':false,
-        'features.multi_agent_v2':false,'features.apps':false,'features.plugins':false,web_search:'disabled',mcp_servers:mcpServers}}
-    const response=await rpc.request(id?'thread/resume':'thread/start',{...common,...id?{threadId:id}:{dynamicTools:tools,environments:[],ephemeral:options.summary??false}})
+    const config = { 'features.agent_message_board':false, 'features.agent_message_board_mcp':false,
+      ...(!full && localOnly), ...(Object.keys(mcpServers).length && {mcp_servers:mcpServers}) }
+    const guidance = full ? instructions : [
+      instructions, 'Use mirai_file for local reads, searches and text edits. Use mirai_exec for terminal commands and network access. Mirai handles approvals for writes and commands.',
+    ].filter(Boolean).join('\n')
+    const common = { cwd, approvalPolicy:'never', sandbox:full?'danger-full-access':'read-only',
+      developerInstructions:guidance, model:options.model, config, ...(!full && {environments:[]}) }
+    const response=await rpc.request(id?'thread/resume':'thread/start',{...common,...id?
+      {threadId:id}:{dynamicTools:tools,ephemeral:options.summary??false}})
     if(!isRecord(response.thread)||typeof response.thread.id!=='string'||(id && response.thread.id!==id))throw appError('invalidCodexConversationReference')
     this.model=options.model
     this.thread=response.thread.id
@@ -89,13 +104,7 @@ export class Codex implements ChatProvider {
       })
     }else if(method==='item/permissions/requestApproval')return {permissions:{},scope:'turn'}
     else if(method==='item/commandExecution/requestApproval'||method==='item/fileChange/requestApproval'){
-      if(turnId!==this.turn)return {decision:'decline'}
-      const access=currentAccess(this.permissions)
-      if(access.mediated)return {decision:'decline'}
-      const answer=await this.permissions.ask(turnId,{kind:'approval',tool:method.includes('commandExecution')?'Bash':'Edit',input:p,grantable:false})
-      // A native escalation can bypass the sandbox and the activity reservation.
-      return {decision:answer.decision==='allow' && access.mode==='full-access' && !access.mediated &&
-        accessUnchanged(access,currentAccess(this.permissions))?'accept':'decline'}
+      return {decision:'decline'}
     }else if(id!==undefined)throw appError('codexToolOutsideTheSession')
   }
   get running(){return this.sending||!!this.turn}
@@ -109,7 +118,10 @@ export class Codex implements ChatProvider {
     }
     this.sending=true
     try{
-      const res=await this.rpc.request('turn/start',{threadId:thread,input,model:this.model,environments:[]})
+      const full=currentAccess(this.permissions).mode==='full-access'
+      const res=await this.rpc.request('turn/start',{threadId:thread,input,model:this.model,approvalPolicy:'never',
+        sandboxPolicy:full ? {type:'dangerFullAccess'} : {type:'readOnly',networkAccess:false},
+        ...(!full && {environments:[]})})
       if(!isRecord(res.turn)||typeof res.turn.id!=='string')throw appError('invalidCodexTurn')
       return res.turn.id
     }finally{this.sending=false}

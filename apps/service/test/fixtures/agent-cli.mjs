@@ -6,7 +6,7 @@ import {spawn} from 'node:child_process'
 import assert from 'node:assert/strict'
 import {answer,communication,draftsContext} from './agent-script.mjs'
 const [name,agentVersion='1.19.6',behavior,trace,allowed]=process.argv.slice(2),pending=new Map(),requests=new Map()
-let thread=randomUUID(), turnId, dynamicTools, config, instructions
+let thread=randomUUID(), turnId, dynamicTools, config, instructions, openingSandbox
 let server,seq=100,activePrompt
 const installed=behavior==='installed'
 const tracePath=process.env.MIRAI_TEST_AGENT_TRACE
@@ -70,8 +70,8 @@ async function scopedTool(tool,args){
 }
 async function rejectNative(tool){
   if(name==='codex'){
-    assert.equal(config['features.multi_agent'],false)
-    assert.equal(config['features.multi_agent_v2'],false)
+    assert.equal(config['features.agent_message_board'],false)
+    assert.equal(config['features.agent_message_board_mcp'],false)
     const packet=await request('item/tool/call',{threadId:thread,turnId,tool,callId:String(seq),arguments:{}})
     return packet.result?.success===false || !!packet.error
   }
@@ -97,7 +97,7 @@ async function handle({method,params,id,result,error}){
     agentCapabilities:{loadSession:behavior!=='no-resume',promptCapabilities:{image:true}}})
   if(method==='account/read')reply(id,{account:{type:'chatgpt'}})
   if(method==='thread/start'||method==='thread/resume'){
-    config=params.config;dynamicTools=params.dynamicTools;server=config?.mcp_servers?.mirai;instructions=params.developerInstructions
+    openingSandbox=params.sandbox;config=params.config;dynamicTools=params.dynamicTools;server=config?.mcp_servers?.mirai;instructions=params.developerInstructions
     thread=params.threadId??thread;openNative(params.threadId);reply(id,{thread:{id:thread}})
   }
   if(method==='session/new'||method==='session/load'){
@@ -129,7 +129,26 @@ async function handle({method,params,id,result,error}){
     reply(id,{turn:{id:turnId}})
     const prompt=params.input[0].text
     remember(prompt)
-    const text=await draftsContext(prompt,instructions,()=>dynamicTools??mcp(),scopedTool)??await communication(prompt,scopedTool,rejectNative,requestNative)??await answer(prompt,file)
+    let text
+    if(prompt.startsWith('MIRAI CODEX ACCESS ')){
+      const {mode,source,destination}=JSON.parse(prompt.slice('MIRAI CODEX ACCESS '.length))
+      const full=mode==='full'
+      assert.equal(openingSandbox,full?'danger-full-access':'read-only')
+      assert.equal(params.approvalPolicy,'never')
+      assert.equal(params.sandboxPolicy.type,full?'dangerFullAccess':'readOnly')
+      if(full){
+        assert.equal(params.environments,undefined)
+        assert.notEqual(config['features.shell_tool'],false)
+        writeFileSync(destination,'full')
+      }else{
+        assert.equal(config['features.shell_tool'],false)
+        assert.equal(params.sandboxPolicy.networkAccess,false)
+        assert.equal(JSON.parse(await scopedTool('mirai_file',{path:source,operation:'read'})).content,'conteúdo externo')
+        await assert.rejects(scopedTool('mirai_file',{path:'autorizado.txt',operation:'write',content:'ask'}),/aprovação negada/i)
+        await assert.rejects(scopedTool('mirai_exec',{command:'printf teste'}),/aprovação negada/i)
+      }
+      text='Permissões conferidas'
+    }else text=await draftsContext(prompt,instructions,()=>dynamicTools??mcp(),scopedTool)??await communication(prompt,scopedTool,rejectNative,requestNative)??await answer(prompt,file)
     notify('item/completed',{threadId:thread,turnId,item:{id:randomUUID(),type:'agentMessage',text}})
     notify('turn/completed',{threadId:thread,turn:{id:turnId,status:'completed'}})
   }

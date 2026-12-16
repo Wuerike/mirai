@@ -5,7 +5,7 @@ let turnId='turn-csv'
 const send=frame=>process.stdout.write(JSON.stringify(frame)+'\n')
 const notify=(method,params)=>send({method,params:{threadId,turnId,...params}})
 const result=(id,value)=>send({id,result:value})
-const tool=(id,args)=>send({id,method:'item/tool/call',params:{threadId,turnId,tool:'mirai_file',callId:String(id),arguments:{path:'resultado.csv',...args}}})
+const tool=(id,args,name='mirai_file')=>send({id,method:'item/tool/call',params:{threadId,turnId,tool:name,callId:String(id),arguments:args}})
 for await(const line of createInterface({input:process.stdin})){
   const {method,id,params,result:reply}=JSON.parse(line)
   switch(method){
@@ -23,19 +23,19 @@ for await(const line of createInterface({input:process.stdin})){
       turnId=params.input[0].text==='aguarde'?'turn-wait':'turn-csv'
       notify('turn/started',{turn:{id:turnId}})
       result(id,{turn:{id:turnId}})
-      if(turnId==='turn-csv')tool(910,{operation:'write',content:'nome,valor\nMirai,1\n'})
+      if(turnId==='turn-csv')tool(910,{operation:'write',path:'resultado.csv',content:'nome,valor\nMirai,1\n'})
       break
     case 'turn/interrupt':
       assert.equal(params.turnId,'turn-wait')
       notify('turn/completed',{turn:{id:turnId,status:'interrupted'}});result(id,{});break
     case undefined:
-      if(id===910){assert.equal(reply.success,true);tool(911,{operation:'read'})}
+      if(id===910){assert.equal(reply.success,true);tool(911,{operation:'read',path:'resultado.csv'})}
       if(id===911){
         assert.ok(reply.contentItems[0].text.includes('Mirai,1'))
-        send({id:912,method:'item/commandExecution/requestApproval',params:{threadId,turnId,command:'echo teste'}})
+        tool(912,{command:'echo teste'},'mirai_exec')
       }
       if(id===912){
-        assert.equal(reply.decision,'decline');notify('item/completed',{item:{type:'agentMessage',id:'answer',text:'Mirai,1 / declined'}})
+        assert.equal(reply.success,false);notify('item/completed',{item:{type:'agentMessage',id:'answer',text:'Mirai,1 / declined'}})
         notify('turn/completed',{turn:{id:turnId,status:'completed'}})
       }
   }

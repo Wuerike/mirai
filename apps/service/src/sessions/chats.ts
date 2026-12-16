@@ -327,7 +327,10 @@ export class Chats {
     if (archived(this.store,session.workspace)) return Promise.reject(appError('activityArchived'))
     if(persist && this.preparing.has(session.id))throw appError('agentSwitchInProgress')
     const factory=await this.requireInstalled(session)
-    this.session(this.target(session))
+    const latest = this.session(this.target(session))
+    if (persist && this.preparing.has(session.id)) throw appError('agentSwitchInProgress')
+    if (persist && latest.provider !== session.provider) return this.connect(latest,options)
+    if (persist) Object.assign(session,latest)
     const current = this.connections.get(session.id)
     if (current) return current
     const fileInstructions = draftsInstructions(this, session)
@@ -517,10 +520,10 @@ export class Chats {
     const text = images.length ? String(request.payload.text ?? '') : textField(request.payload.text, 'Mensagem'), composed = request.payload.composed === true
     const previous=this.store.receipt(request)
     if(previous)return previous
-    const app = await this.connect(session)
+    let app = await this.connect(session)
     session.thread_id=this.session(sent.target).thread_id
     const waiting = app.running || queued(this.store, request.target).some(item => !item.paused)
-    if (!waiting) await this.applyPendingMode(session)
+    if (!waiting) app = await this.applyPendingMode(session) ?? app
     let sequence=0
     let fresh = false
     const intent = this.store.once(request, () => {
@@ -698,7 +701,7 @@ export class Chats {
         if (!waiting || waiting.paused) return
         const session = this.session(target, true)
         const valid = (entry: Queued) => this.currentMessageRoute(this.session(target, true), entry.route)
-        const app = valid(waiting) ? await this.connect(session, { strictResume: !!waiting.route }).catch(error => {
+        let app = valid(waiting) ? await this.connect(session, { strictResume: !!waiting.route }).catch(error => {
           if (!waiting.route || error instanceof ApplicationError && error.issue.code==='agentUnavailableDetail') throw error
           return undefined
         }) : undefined
@@ -710,7 +713,7 @@ export class Chats {
           return
         }
         this.cancelMessageApproval(waiting.id)
-        if (app && route?.approved !== false) await this.applyPendingMode(session)
+        if (app && route?.approved !== false) app = await this.applyPendingMode(session) ?? app
         const delivery = this.store.transaction(() => {
           if (queued(this.store, target)[0]?.id !== waiting.id) return undefined
           const item = next(this.store, command('queue.next', target))
@@ -743,9 +746,9 @@ export class Chats {
       const session = this.session(request.target)
       const previous=this.store.receipt(request)
       if(previous)return previous
-      const app = await this.connect(session)
+      let app = await this.connect(session)
       if (!app.running && queued(this.store, request.target).some(item => item.id === request.payload.id))
-        await this.applyPendingMode(session)
+        app = await this.applyPendingMode(session) ?? app
       let item: Queued | undefined, steer = false, sequence = 0
       const result = this.store.once(request, () => {
         steer = app.running
@@ -835,7 +838,7 @@ export class Chats {
     if (!pending) return
     const request = command('session.applyAccessMode', this.target(session))
     const changed = this.store.transaction(() => this.changeAccessMode(session, pending, request))
-    if (changed) await this.refreshAccess(session)
+    if (changed) return this.refreshAccess(session)
   }
 
   async authorizeTool(session: ChatSession, turnId: string | undefined, ask: Ask) {
@@ -862,6 +865,10 @@ export class Chats {
     this.requests.expire({sessionId:session.id},p=>p.kind==='approval')
     const app=await this.connections.get(session.id)?.catch(()=>undefined)
     if(!app)return
+    if (app.reopenOnAccessChange) {
+      await this.disconnectSession(session.id)
+      return this.connect(this.session(this.target(session)),{strictResume:true})
+    }
     const {mode,mediated}=this.liveAccess(this.target(session))
     try { await app.setAccess(mode, mediated, `Mirai: modo de acesso agora é ${modeLabels[mode]}`) }
     catch(error) { await this.disconnectSession(session.id); throw error }

@@ -1102,7 +1102,7 @@ test('Codex abre, retoma e interrompe o turno pelo app-server e respeita as deci
   }
   const write=await waitFor('chat.request','mirai_file')
   await call('chat.respond',first,{requestId:write.requestId,decision:'allow'})
-  const card=await waitFor('chat.request','Bash')
+  const card=await waitFor('chat.request','mirai_exec')
   await call('chat.respond',first,{requestId:card.requestId,decision:'deny'})
   assert.equal((await waitFor('turn.completed')).status,'completed')
   assert.equal(readFileSync(join(path,'resultado.csv'),'utf8'),'nome,valor\nMirai,1\n')
