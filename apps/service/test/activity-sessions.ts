@@ -3707,3 +3707,20 @@ test('MIRAI-SESSION-VIEW CMD-06 retira os três atalhos próprios',async t=>{
   assert.notEqual(chats.session(ended,true).ended_at,null)
   assert.equal(store.events(0).filter(event=>event.kind==='session.reset').length,originalMessages)
 })
+
+test('MIRAI-SESSION-VIEW T26 lê catálogo enquanto a conexão reserva o primeiro ID',async t=>{
+  const {call,first}=await nativeCommandFixture(t)
+  let reserve!:()=>void
+  const reserved=new Promise<void>(resolve=>{reserve=resolve})
+  t.mock.method(Claude.prototype,'open',async()=>{
+    await reserved
+    return 'first-native-command-thread'
+  })
+  const firstRead=call('chat.commands',first)
+  const duplicate=call('chat.commands',first)
+  reserve()
+  const [original,current]=await Promise.all([firstRead,duplicate])
+  assert.equal((original.context as Data).threadId,'first-native-command-thread')
+  assert.deepEqual(current.context,original.context)
+  assert.deepEqual(current.commands,original.commands)
+})

@@ -500,3 +500,5 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .session-view-actions button { padding: 3px 8px; }
 .session-view-actions [aria-pressed=true] { opacity: 1; color: var(--text); }
 .session-view > p { margin: 0; font-size: .85rem; }
+
+.composer-terminal-command { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--text-soft); }

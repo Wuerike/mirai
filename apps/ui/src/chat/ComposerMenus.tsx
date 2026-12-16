@@ -1,12 +1,12 @@
 import { t } from '../settings/text'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { command, isRecord, resourceMention, type MentionResource } from '@mirai/contracts'
+import { appError, command, isRecord, providerNames, resourceMention, type MentionResource } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import type { Session } from '../navigation'
 import { relativePath } from './labels'
 import { errorText } from '../ui/useAction'
 
-interface Item { key: string; label: string; description?: string; insert: string; group?: 'file'|MentionResource }
+interface Item { key: string; label: string; description?: string; argumentHint?:string; insert: string; group?: 'file'|MentionResource }
 /** What the text before the caret asks for: "/" at the start of the message, "@" at the start of a word. */
 interface Trigger { kind: '/' | '@'; start: number; query: string }
 
@@ -23,24 +23,15 @@ export function providerCatalogKey(session: Session) {
   return JSON.stringify([session.key, session.target.conversationId, session.provider ?? 'claude'])
 }
 
-/** Full command lists are reusable only within the same native conversation and provider. */
-const commandLists = new Map<string, Promise<Item[]>>()
-
-function loadCommands(session: Session,connect:boolean) {
-  const key = providerCatalogKey(session)
-  let list = commandLists.get(key)
-  if (!list) {
-    list = window.mirai!.command(command('chat.commands', session.target,{connect})).then(result => {
-      const items=(Array.isArray(result.commands) ? result.commands : []).filter(isRecord)
-        .map(c => ({ key: String(c.name), label: `/${String(c.name)}`, description:String(c.description??''), insert: `/${String(c.name)} ` }))
-      return items
-    })
-    if (connect) {
-      commandLists.set(key, list)
-      list.catch(() => { if (commandLists.get(key) === list) commandLists.delete(key) })
-    }
-  }
-  return list
+async function loadCommands(session:Session,connect:boolean,refresh:boolean) {
+  const provider=session.provider??'claude'
+  const result=await window.mirai!.command(command('chat.commands',session.target,{connect,refresh}))
+  if(!isRecord(result.context)||result.context.provider!==provider)throw appError('agentNativeCommandContextChanged')
+  if(!Array.isArray(result.commands))throw appError('agentInvalidReply',providerNames[provider])
+  const items=result.commands.filter(isRecord).flatMap((entry):Item[]=>
+    typeof entry.name==='string' ? [{key:entry.name,label:'/'+entry.name,description:String(entry.description??''),
+      argumentHint:String(entry.argumentHint??''),insert:'/'+entry.name+' '}] : [])
+  return {items,pending:result.status==='loading'?1:0}
 }
 
 /**
@@ -99,29 +90,38 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
   const kind = found?.kind
   const connect=kind==='/' && allowProvider
   const catalog = providerCatalogKey(session)
-  const [loaded, setSource] = useState<{ catalog: string; kind: '/' | '@'; items: Item[]; pending: number; error?: string }>()
-  const source = loaded?.catalog === catalog ? loaded : undefined
+  const [loaded, setSource] = useState<{ catalog: string; revision?:number; kind: '/' | '@'; items: Item[]; pending: number; error?: string }>()
+  const commandRevision=kind==='/' ? session.events.findLast(event=>event.kind==='chat.commands.changed'&&
+    isRecord(event.payload.context)&&event.payload.context.provider===(session.provider??'claude'))?.sequence : undefined
+  const source=loaded?.catalog===catalog&&loaded.kind===kind&&loaded.revision===commandRevision ? loaded : undefined
+  const catalogMode=catalog+session.accessMode
   // The highlighted item, back to the first whenever the query changes.
   const [pick, setPick] = useState({ query: '', index: 0 })
   const [closed, setClosed] = useState<string>()
   const id = found && `${found.kind}${found.start}`
+  const open=!!found&&closed!==id
   const latest = useRef(session)
   latest.current = session
-  // Commands are cached per session. Files and terminals may change between mentions.
-  useEffect(() => {
-    if (!kind) {setSource(undefined);return}
-    let live = true
-    const lists=kind==='/' ? [loadCommands(latest.current,connect)] : [loadFiles(latest.current),loadTerminals(latest.current)]
-    setSource({catalog,kind,items:[],pending:lists.length})
-    for(const list of lists){
-      void list.then(items=>{
-        if(live)setSource(current=>current && {...current,items:[...current.items,...items],pending:current.pending-1})
-      },error=>{
-        if(live)setSource(current=>current && {...current,error:errorText(error),pending:current.pending-1})
-      })
-    }
-    return () => { live = false }
-  }, [kind,connect,catalog])
+  const refreshing=useRef<string>(undefined)
+  // Each menu opening discovers a fresh catalog. Notifications re-read that connection without rediscovering skills again.
+  useEffect(()=>{
+    if(!open||kind!=='/')refreshing.current=undefined
+    if(!open||!kind){setSource(undefined);return}
+    let live=true
+    const current=latest.current
+    const refresh=connect&&refreshing.current!==catalogMode
+    if(kind==='/')refreshing.current=catalogMode
+    const lists=kind==='/'
+      ? [loadCommands(current,connect,refresh)]
+      : [loadFiles(current),loadTerminals(current)].map(list=>list.then(items=>({items,pending:0})))
+    setSource({catalog,revision:commandRevision,kind,items:[],pending:lists.length})
+    for(const list of lists)void list.then(result=>{
+      if(live)setSource(previous=>previous&&{...previous,items:[...previous.items,...result.items],pending:previous.pending-1+result.pending})
+    },error=>{
+      if(live)setSource(previous=>previous&&{...previous,error:errorText(error),pending:previous.pending-1})
+    })
+    return ()=>{live=false}
+  },[open,kind,connect,catalog,catalogMode,commandRevision])
   const query = found?.query.toLowerCase() ?? ''
   const setActive = (index: number) => setPick({ query, index })
   useEffect(() => { if (!id) setClosed(undefined) }, [id])
@@ -135,7 +135,6 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
   const groups=kind==='@' ? mentionGroups.map(group=>({...group,items:matches.filter(item=>item.group===group.id).slice(0,20)})) : []
   const items=kind==='@' ? groups.flatMap(group=>group.items) : matches
   const active = pick.query===query && items.length ? Math.min(pick.index,items.length-1) : 0
-  const open = !!found && closed !== id
   const menu=useRef<HTMLDivElement>(null)
   function choose(item: Item) {
     if (!found) return
@@ -165,7 +164,7 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
     return <button key={item.key} type="button" role="option" aria-selected={index===active} tabIndex={-1}
       onMouseDown={event=>event.preventDefault()} onMouseEnter={()=>setActive(index)} onClick={()=>choose(item)}>
       {icon && <Icon name={icon}/>}<span><strong>{item.label}{id && <small title={id}>{' · '+id.slice(0,8)}</small>}</strong>
-        {item.description && <small>{item.description}</small>}</span>
+        {item.description && <small>{item.description}</small>}{item.argumentHint && <small className="command-argument">{item.argumentHint}</small>}</span>
     </button>
   }
   const node = open && <div className="composer-menu mention" ref={menu} role="listbox" aria-label={kind==='/' ? t('commands') : t('mentions')}>

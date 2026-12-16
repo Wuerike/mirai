@@ -4,7 +4,7 @@ const {measurePaint}=require('./paint.cjs')
 const { app, BrowserWindow, clipboard, ipcMain, Menu } = require('electron')
 const { resolve, join } = require('node:path')
 const { writeFile } = require('node:fs/promises')
-const { existsSync } = require('node:fs')
+const { appendFileSync, existsSync } = require('node:fs')
 const { appError } = require('@mirai/contracts')
 const { desktopLocale,menuBindings } = require('../src/menu.ts')
 const { Gateway, windowOptions } = require('../src/gateway.ts')
@@ -74,6 +74,9 @@ async function start() {
       if (sends.repeat) await api.request(request, language.value)
     }
     const response=await api.commandResult(request, language.value)
+    const commandReplies=join(dir,'session-view-command-replies')
+    if(request.action==='chat.commands'&&response.ok&&existsSync(commandReplies))
+      appendFileSync(commandReplies,JSON.stringify(response.result.context)+'\n')
     if(fileRequest?.sent){
       fileRequest.received=++fileSequence
       if(response.ok)fileRequest.reply=response.result

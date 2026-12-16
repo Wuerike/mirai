@@ -5,12 +5,16 @@ import { t } from '../settings/text'
 import { ConfirmDialog } from '../ui/Dialog'
 import { useAction } from '../ui/useAction'
 
-export function SessionView({status,onTerminal,onChat}:{
+export function SessionView({status,onTerminal,onChat,requested,dismissRequested}:{
   status:SessionViewStatus
   onTerminal:(confirmation:SessionViewConfirmation)=>Promise<void>
   onChat:()=>Promise<void>
+  requested?:SessionViewConfirmation
+  dismissRequested?:()=>void
 }) {
-  const [confirmation,setConfirmation]=useState<SessionViewConfirmation>()
+  const [manual,setManual]=useState<SessionViewConfirmation>()
+  const confirmation=requested?.provider===status.provider ? requested : manual
+  function dismiss(){setManual(undefined);dismissRequested?.()}
   const {busy,error,run}=useAction()
   const {view,phase,issue}=status
   const progress=phase==='opening' ? t('openingTerminal')
@@ -23,13 +27,13 @@ export function SessionView({status,onTerminal,onChat}:{
       <button type="button" data-view="chat" aria-pressed={view==='chat'}
         disabled={busy||!status.canReturnToChat} onClick={()=>void run(onChat)}>{t('sessionChatView')}</button>
       <button type="button" data-view="terminal" aria-pressed={view==='terminal'}
-        disabled={busy||!status.canOpenTerminal} onClick={()=>setConfirmation(status.confirmation)}>{t('sessionTerminalView')}</button>
+        disabled={busy||!status.canOpenTerminal} onClick={()=>setManual(status.confirmation)}>{t('sessionTerminalView')}</button>
     </fieldset>
     {(problem||progress)&&<p role={error||phase==='returning'&&issue ? 'alert' : 'status'}>{problem||progress}</p>}
     {confirmation&&<ConfirmDialog title={t('openAgentTerminal')} confirm={t('sessionTerminalView')}
-      busy={busy||!status.canOpenTerminal||status.provider!==confirmation.provider} onClose={()=>setConfirmation(undefined)}
+      busy={busy||!status.canOpenTerminal||status.provider!==confirmation.provider} onClose={dismiss}
       onConfirm={()=>{
-        setConfirmation(undefined)
+        dismiss()
         void run(()=>onTerminal(confirmation))
       }}>
       <p>{t('agentTerminalNativePolicy',name)}</p>

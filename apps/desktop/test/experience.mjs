@@ -6394,3 +6394,105 @@ test('MIRAI-SESSION-VIEW T25 encaminha nomes nativos e conserva controles da ati
   await resumeFromActivity(page,'Desktop test')
   await waitFor(page,s=>document.querySelector(s+' .picker-items button span')?.textContent==='Sessão 1',activityResumeDialog)
 })
+
+const slashMenu='.composer-menu[aria-label="Comandos"]'
+const slashLabels=page=>page.eval(s=>[...document.querySelectorAll(s+' [role=option] strong')].map(el=>el.textContent),slashMenu)
+const commandFixture=(page,provider,records)=>writeFile(join(page.dir,'session-view-commands-'+provider),JSON.stringify(records))
+const commandItem=(name,description='',argumentHint='')=>({name,description,argumentHint})
+
+async function invokeSlashMenu(page){
+  await clickCenter(page,'.composer-field textarea')
+  await page.chord('Mod+A')
+  await page.chord('Backspace')
+  await page.type('/')
+  await waitFor(page,s=>document.querySelector(s),slashMenu)
+}
+
+test('MIRAI-SESSION-VIEW CMD-01 lista comandos do contexto atual',async t=>{
+  const {page}=await activeSessionFixture(t)
+  await commandFixture(page,'claude',[commandItem('analisar'),commandItem('verificar')])
+  await invokeSlashMenu(page)
+  await waitFor(page,s=>document.querySelectorAll(s+' [role=option]').length===2,slashMenu)
+  assert.deepEqual(await slashLabels(page),['/analisar','/verificar'])
+})
+
+test('MIRAI-SESSION-VIEW CMD-02 substitui catálogo vazio por atualização',async t=>{
+  const {page}=await activeSessionFixture(t)
+  await commandFixture(page,'claude',[])
+  await invokeSlashMenu(page)
+  await waitFor(page,s=>document.querySelector(s+' .composer-menu-note')?.textContent.includes('Nenhum comando'),slashMenu)
+  await commandFixture(page,'claude',[commandItem('atualizado')])
+  await writeFile(join(page.dir,'session-view-command-change-claude'),'um')
+  await waitFor(page,s=>document.querySelector(s+' [role=option] strong')?.textContent==='/atualizado',slashMenu)
+  assert.deepEqual(await slashLabels(page),['/atualizado'])
+})
+
+test('MIRAI-SESSION-VIEW CMD-03 mostra nome descrição e argumento',async t=>{
+  const {page}=await activeSessionFixture(t)
+  await commandFixture(page,'claude',[commandItem('revisar','Revisa as mudanças do agente','<arquivo> [modo]')])
+  await invokeSlashMenu(page)
+  await waitFor(page,s=>document.querySelector(s+' [role=option]'),slashMenu)
+  assert.deepEqual(await page.eval(s=>[...document.querySelectorAll(s+' [role=option] :is(strong,small)')].map(el=>el.textContent),slashMenu),
+    ['/revisar','Revisa as mudanças do agente','<arquivo> [modo]'])
+})
+
+test('MIRAI-SESSION-VIEW CMD-07 oferece terminal e mantém o texto',async t=>{
+  const {page,origin}=await activeSessionFixture(t)
+  const text='/terminal-setup configurar'
+  await clickCenter(page,'.composer-field textarea')
+  await page.type(text)
+  await page.key('Enter')
+  await waitFor(page,()=>document.querySelector('.composer-terminal-command button'))
+  assert.equal(await page.eval(()=>document.querySelector('.composer-field textarea').value),text)
+  assert.equal((await packCommand(page,'session.view',origin)).terminalId,undefined)
+  assert.equal(await withStore(page,store=>store.events(0).some(event=>event.kind==='chat.message'&&event.payload.text===text)),false)
+  await clickCenter(page,'.composer-terminal-command button')
+  await waitFor(page,s=>document.querySelector(s)?.textContent.includes('permissões e aprovações de Claude Code'),viewDialog)
+  assert.equal((await packCommand(page,'session.view',origin)).terminalId,undefined)
+  await page.key('Escape')
+  assert.equal(await page.eval(()=>document.querySelector('.composer-field textarea').value),text)
+})
+
+test('MIRAI-SESSION-VIEW CMD-08 mostra descoberta pendente',async t=>{
+  const {page}=await activeSessionFixture(t)
+  const hold=join(page.dir,'session-view-command-hold-claude')
+  await commandFixture(page,'claude',[commandItem('concluido')])
+  await writeFile(hold,'')
+  await invokeSlashMenu(page)
+  await waitFor(page,s=>document.querySelector(s+' .composer-menu-note')?.textContent.includes('Carregando'),slashMenu)
+  assert.deepEqual(await slashLabels(page),[])
+  await removeFile(hold)
+  await waitFor(page,s=>document.querySelector(s+' [role=option] strong')?.textContent==='/concluido',slashMenu)
+})
+
+test('MIRAI-SESSION-VIEW CMD-09 distingue catálogo vazio de falha',async t=>{
+  const {page}=await activeSessionFixture(t)
+  await commandFixture(page,'claude',[])
+  await invokeSlashMenu(page)
+  await waitFor(page,s=>document.querySelector(s+' .composer-menu-note')?.textContent.includes('Nenhum comando'),slashMenu)
+  await writeFile(join(page.dir,'session-view-command-error-claude'),'')
+  await writeFile(join(page.dir,'session-view-command-change-claude'),'falha')
+  await waitFor(page,s=>document.querySelector(s+' .composer-menu-note')?.textContent==='Catálogo da sessão indisponível no ensaio',slashMenu)
+  assert.deepEqual(await slashLabels(page),[])
+})
+
+test('MIRAI-SESSION-VIEW ERR-05 ignora catálogo atrasado de contexto anterior',async t=>{
+  const {page}=await activeSessionFixture(t)
+  const {target}=await packCommand(page,'session.create',page.scope,{provider:'codex'})
+  await packCommand(page,'session.rename',target,{title:'Outro catálogo'})
+  const hold=join(page.dir,'session-view-command-hold-claude')
+  await commandFixture(page,'claude',[commandItem('velho')])
+  await commandFixture(page,'codex',[commandItem('atual')])
+  await writeFile(hold,'')
+  const delivered=join(page.dir,'session-view-command-replies')
+  await writeFile(delivered,'')
+  await invokeSlashMenu(page)
+  await t.waitFor(async()=>assert.match(await readFile(join(page.dir,'agent-transport.jsonl'),'utf8'),/"action":"commandHeld","agent":"claude"/))
+  await packOpenSession(page,'Outro catálogo')
+  await invokeSlashMenu(page)
+  await waitFor(page,s=>document.querySelector(s+' [role=option] strong')?.textContent==='/atual',slashMenu)
+  await removeFile(hold)
+  await t.waitFor(async()=>assert.match(await readFile(delivered,'utf8'),/"provider":"claude"/))
+  await page.eval(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+  assert.deepEqual(await slashLabels(page),['/atual'])
+})

@@ -389,10 +389,10 @@ export function App() {
     if(item.kind!=='session')return <Tools item={item} focused={focused}/>
     const session=visibleSessions.find(s=>s.key===sessionKey(item.target))
     if(!session)return null
-    return <SessionPane key={composerKey(session.target)} session={session} connected={!!scopeConnected} archived={activity?.archived} focused={focused}>{locked=><>
+    return <SessionPane key={composerKey(session.target)} session={session} connected={!!scopeConnected} archived={activity?.archived} focused={focused}>{(locked,openTerminal)=><>
       {!activity?.archived && !locked && <TitleSuggestion session={session} connected={!!scopeConnected}/>}
       {scopeConnected===false && <Notice tone="warn" className="main-notice" role="status">{t('serviceDisconnectedRetryHint')}</Notice>}
-        <Conversation open={open} otherSessions={activitySessions.filter(s=>s.key!==session.key)} session={session} viewLocked={locked}
+        <Conversation open={open} otherSessions={activitySessions.filter(s=>s.key!==session.key)} session={session} viewLocked={locked} openTerminal={openTerminal}
           connected={!!scopeConnected} archived={activity?.archived} inventory={agents.inventory} catalogRevisions={catalogRevisions} checkingAgents={agents.checking}
           previous={session.showPreviousConversations || session.archivedHistory?.length ? environmentEvents?.filter(e=>
             e.target.sessionId===session.target.sessionId && e.target.conversationId!==session.target.conversationId &&

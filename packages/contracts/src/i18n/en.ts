@@ -1345,6 +1345,7 @@ export const en = {
     sessionView: "Session view",
     sessionChatView: "Chat",
     sessionTerminalView: "Terminal",
+    agentCommandTerminalHint: "Run this command in the agent terminal.",
     openAgentTerminal: "Open agent terminal",
     agentTerminalNativePolicy: "The terminal will use the permissions and approvals of {0}. Mirai’s access policy will apply again when you return to chat.",
     restoringSessionChat: "Restoring chat and syncing history…",

@@ -11,7 +11,7 @@ const TerminalView=lazy(()=>import('../worktrees/TerminalView'))
 type Snapshot={scope:string;sequence?:number;status?:SessionViewStatus;error?:string}
 
 export function SessionPane({session,connected,archived,focused,children}:{
-  session:Session; connected:boolean; archived?:boolean; focused:boolean; children:(locked:boolean)=>ReactNode
+  session:Session; connected:boolean; archived?:boolean; focused:boolean; children:(locked:boolean,openTerminal?:(confirmation:SessionViewConfirmation)=>void)=>ReactNode
 }) {
   const target=JSON.stringify(session.target)
   const provider=session.provider??'claude'
@@ -20,6 +20,7 @@ export function SessionPane({session,connected,archived,focused,children}:{
   const sequence=event?.sequence
   const [snapshot,setSnapshot]=useState<Snapshot>()
   const [transition,setTransition]=useState<'terminal'|'chat'>()
+  const [requested,setRequested]=useState<SessionViewConfirmation>()
   const restoreFocus=useRef(false)
   const mutation=useRef(0)
   const runningTask=session.tasks.some(task=>task.state==='running')
@@ -68,11 +69,11 @@ export function SessionPane({session,connected,archived,focused,children}:{
 
   if(archived)return children(false)
   return <>
-    <SessionView status={status} onTerminal={confirmation=>change('terminal',confirmation)} onChat={()=>change('chat')}/>
+    <SessionView status={status} requested={requested} dismissRequested={()=>setRequested(undefined)} onTerminal={confirmation=>change('terminal',confirmation)} onChat={()=>change('chat')}/>
     {fresh?.error&&<p role="alert" className="chat-note">{fresh.error}</p>}
     {status.terminalId ?
       <Suspense fallback={<p role="status">{t('openingTerminal')}</p>}>
         <TerminalView target={session.target} terminalId={status.terminalId} focused={focused} interactive={phase==='terminal'}/>
-      </Suspense> : children(locked)}
+      </Suspense> : children(locked,setRequested)}
   </>
 }

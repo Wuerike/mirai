@@ -964,13 +964,15 @@ export class Chats {
     const app = request.payload.connect===false ? await this.connections.get(session.id) : await this.connect(session)
     if(!app)return {commands:[],status:'loading',context:this.commandContext(session)}
     const connection=this.connections.get(session.id)
+    const thread=this.session(request.target).thread_id
     if(request.payload.refresh===true)await app.refreshCommands?.()
     const native=app.runCommand?await app.commands():[]
     const bound=connection&&await connection===app
     const current=this.session(request.target)
     requireChatControl(this.store,current.id)
     if(!bound||this.connections.get(session.id)!==connection||
-      current.provider!==session.provider||current.thread_id!==session.thread_id)
+      current.provider!==session.provider||current.thread_id!==thread||
+      (session.thread_id!==null&&session.thread_id!==thread))
       throw appError('agentNativeCommandContextChanged')
     const offered=native.map(({ name, description, argumentHint }) => ({ name, description, argumentHint }))
     return {commands:offered,status:offered.length?'ready':'empty',context:this.commandContext(current,app)}

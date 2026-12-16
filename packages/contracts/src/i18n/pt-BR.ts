@@ -1347,6 +1347,7 @@ export const ptBR = {
     sessionView: "Visão da sessão",
     sessionChatView: "Chat",
     sessionTerminalView: "Terminal",
+    agentCommandTerminalHint: "Execute este comando no terminal do agente.",
     openAgentTerminal: "Abrir terminal do agente",
     agentTerminalNativePolicy: "O terminal seguirá as permissões e aprovações de {0}. Ao voltar ao chat, a política do Mirai será aplicada novamente.",
     restoringSessionChat: "Recuperando o chat e sincronizando o histórico…",

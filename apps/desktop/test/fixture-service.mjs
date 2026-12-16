@@ -134,6 +134,17 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
     if(this.summary&&existsSync(join(dir,'sem-resumo')))throw Error('origem sem login')
     if(id&&options.strictResume&&existsSync(join(dir,'falha-retomada')))throw Error('retomada indisponível')
     const thread=id??randomUUID()
+    if(sessionView&&!this.summary){
+      const change=join(dir,'session-view-command-change-'+agent)
+      const revision=()=>existsSync(change)?readFileSync(change,'utf8'):undefined
+      let previous=revision()
+      this.commandTicker=setInterval(()=>{
+        const current=revision()
+        if(current===previous)return
+        previous=current
+        this.emit({kind:'commandsChanged',threadId:thread})
+      },30).unref()
+    }
     if(!this.summary)trace({action:'open',agent,thread,resume:id??null})
     return thread
   }
@@ -147,9 +158,16 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
     }
     trace({action:'catalog-end',agent,kind})
   }
+  if(agent==='claude')Agent.prototype.refreshCommands=async()=>{}
   Agent.prototype.commands=async()=>{
-    const native=join(dir,'session-view-commands-'+agent)
-    if(sessionView&&existsSync(native))return JSON.parse(readFileSync(native,'utf8'))
+    if(sessionView){
+      const file=join(dir,'session-view-commands-'+agent)
+      const hold=join(dir,'session-view-command-hold-'+agent)
+      if(existsSync(hold))trace({action:'commandHeld',agent})
+      while(existsSync(hold))await delay(20)
+      if(existsSync(join(dir,'session-view-command-error-'+agent)))throw Error('Catálogo da sessão indisponível no ensaio')
+      if(existsSync(file))return JSON.parse(readFileSync(file,'utf8'))
+    }
     await waitForCatalog('commands')
     return [{name:'catalogo-'+agent,description:agent,argumentHint:''}]
   }
@@ -227,7 +245,7 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
         checkpoint:messages.length?{id:messages.at(-1).id}:null,messages:messages.slice(last+1)}
     }
   }
-  Agent.prototype.close=()=>{}
+  Agent.prototype.close=function(){clearInterval(this.commandTicker)}
   Agent.prototype.sendReviewed=async function(thread,text){
     if(existsSync(join(dir,'segurar-entrega'))){
       while(!existsSync(join(dir,'liberar-entrega')))await delay(20)
