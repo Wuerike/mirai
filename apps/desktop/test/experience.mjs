@@ -5121,6 +5121,56 @@ async function confirmRealReview(page,mode){
 const triggerText=page=>page.eval(selector=>document.querySelector(selector).innerText.replace(/\s+/g,' ').trim(),realPickerTrigger)
 const selectedConversation=page=>withStore(page,store=>store.events(0).findLast(event=>event.kind==='session.opened').target)
 
+async function catalogActions(page,provider,action){
+  try{
+    const trace=await readFile(join(page.dir,'agent-transport.jsonl'),'utf8')
+    return trace.trim().split('\n').map(line=>JSON.parse(line)).filter(row=>row.agent===provider&&row.action===action&&row.kind==='models')
+  }catch(error){if(error.code==='ENOENT')return [];throw error}
+}
+
+async function waitCatalogActions(page,provider,action,count){
+  for(let attempt=0;attempt<250;attempt++){
+    if((await catalogActions(page,provider,action)).length>=count)return
+    await new Promise(resolve=>setTimeout(resolve,25))
+  }
+  throw Error(`Catálogo ${provider} não alcançou ${action} ${count}`)
+}
+
+test('CAT-01 inicia o catálogo da conversa restaurada com seletor fechado',async t=>{
+  const page=await pickerConversation(t,{catalogPending:'claude'})
+  t.after(()=>writeFile(join(page.dir,'liberar-catalogo-claude'),'').catch(()=>{}))
+  await waitCatalogActions(page,'claude','catalog-start',1)
+  assert.equal(await page.eval(()=>!!document.querySelector('.model-catalog-menu:popover-open')),false)
+  assert.equal((await catalogActions(page,'claude','catalog-end')).length,0)
+  await writeFile(join(page.dir,'liberar-catalogo-claude'),'')
+})
+
+test('CAT-02 permite editar mensagem durante o pré-carregamento',async t=>{
+  const page=await pickerConversation(t,{catalogPending:'claude'})
+  t.after(()=>writeFile(join(page.dir,'liberar-catalogo-claude'),'').catch(()=>{}))
+  await waitCatalogActions(page,'claude','catalog-start',1)
+  await page.eval(()=>document.querySelector('.composer-field textarea').focus())
+  await page.type('Rascunho durante a descoberta')
+  assert.equal(await page.eval(()=>document.querySelector('.composer-field textarea').value),'Rascunho durante a descoberta')
+  assert.equal((await catalogActions(page,'claude','catalog-end')).length,0)
+  await writeFile(join(page.dir,'liberar-catalogo-claude'),'')
+})
+
+test('CAT-08 mostra lista persistida após reiniciar o processo do serviço',async t=>{
+  const page=await pickerConversation(t)
+  await openRealPicker(page)
+  await waitFor(page,()=>document.querySelector('[data-model=opus]'))
+  const traceBefore=(await catalogActions(page,'claude','catalog-end')).length
+  await writeFile(join(page.dir,'segurar-catalogo-claude'),'')
+  t.after(()=>writeFile(join(page.dir,'liberar-catalogo-claude'),'').catch(()=>{}))
+  const {previous,current}=await page.restartService()
+  assert.notEqual(current,previous)
+  await openRealPicker(page)
+  await waitFor(page,()=>document.querySelector('[data-model=opus]'))
+  assert.equal((await catalogActions(page,'claude','catalog-end')).length,traceBefore)
+  await writeFile(join(page.dir,'liberar-catalogo-claude'),'')
+})
+
 test('PKT23 seleção aplicada e primeiro envio usam o modelo e esforço escolhidos',async t=>{
   const page=await pickerConversation(t)
   await openRealPicker(page)

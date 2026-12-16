@@ -60,8 +60,8 @@ function ModePicker({ session, disabled }: { session: Session; disabled: boolean
  * The message field: Enter sends, Shift+Enter breaks the line, the draft survives per conversation.
  * While a turn runs and the field is empty, "Parar" takes the place of "Enviar".
  */
-export function Composer({ session, connected, inventory, canExecute, failed, onResume, otherSessions }: { session: Session; otherSessions?:Session[]; connected: boolean; inventory?:AgentInventoryState; canExecute: boolean; failed: boolean; onResume:()=>void }) {
-  const {picker,status,configurationJob,transferBlocked}=useProviderModelPicker({session,connected,inventory})
+export function Composer({ session, connected, inventory, catalogRevisions, canExecute, failed, onResume, otherSessions }: { session: Session; otherSessions?:Session[]; connected: boolean; inventory?:AgentInventoryState; catalogRevisions?:import('./useModelCatalog').CatalogRevisions; canExecute: boolean; failed: boolean; onResume:()=>void }) {
+  const {picker,status,configurationJob,transferBlocked}=useProviderModelPicker({session,connected,inventory,catalogRevisions})
   const waitingToSend = useRef(false)
   const canSend = canExecute && !failed && !transferBlocked
   const conversation = composerKey(session.target)

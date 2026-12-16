@@ -128,6 +128,9 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
   }
   async function waitForCatalog(kind){
     trace({action:'catalog-start',agent,kind})
+    if(kind==='models'&&existsSync(join(dir,`segurar-catalogo-${agent}`))){
+      while(!existsSync(join(dir,`liberar-catalogo-${agent}`)))await delay(20)
+    }
     if(agent==='codex' && existsSync(join(dir,'segurar-catalogo'))){
       while(!existsSync(join(dir,'liberar-catalogo')))await delay(20)
     }
@@ -228,7 +231,8 @@ if (process.platform === 'win32') {
 }
 const env = { environmentId: process.env.MIRAI_FIXTURE_ENVIRONMENT??'test' }
 const store = new Store(join(dir, 'mirai.sqlite'), env.environmentId)
-const activity = await dispatch(store, command('workspace.create', env, {
+const restored=process.env.MIRAI_FIXTURE_RESTART==='1'?store.events(0).find(event=>event.kind==='workspace.created'):undefined
+const activity = restored??await dispatch(store, command('workspace.create', env, {
   title:env.environmentId==='secondary'?'Outro ambiente':'Desktop test',selection:[],accessMode:'full-access',
 }))
 if(env.environmentId!=='secondary')await dispatch(store, command('navigation.select', activity.target))
@@ -254,7 +258,8 @@ const close=await serve(env.environmentId,dir,agents,
       if(mode==='setup-protocols')return inspectAgent(id,environment,async()=>fixtureProgram(environment,id,'signed-out'))
       const path=agentStatus(id)
       if(setup&&existsSync(path))return {id,status:readFileSync(path,'utf8')}
-      return {id,status:!setup||existsSync(join(dir,'agent-present-'+id))?'ready':'missing'}
+      const status=!setup||existsSync(join(dir,'agent-present-'+id))?'ready':'missing'
+      return {id,status,...picker&&status==='ready'?{version:'1.0.0',catalogIdentity:`picker-${id}`}:{}}
     },
     async install(id,environment,_approved,signal){
       appendFileSync(join(dir,'agent-installs.jsonl'),JSON.stringify({id,environment:environment.id})+'\n')

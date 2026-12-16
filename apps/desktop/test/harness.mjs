@@ -49,7 +49,7 @@ async function quitChild(child){
   }finally{controller.abort()}
 }
 
-export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,secondaryAgents,navigatorPlatform,linuxReveal,visible=false}={}) {
+export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,secondaryAgents,navigatorPlatform,linuxReveal,visible=false,catalogPending}={}) {
   const dir = await mkdtemp(join(tmpdir(), 'mirai-desktop-test-'))
   const children = []
   t.after(async () => {
@@ -61,6 +61,7 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
     if(failures.length)throw new AggregateError(failures,'Fixture teardown failed')
   })
   const stdio = ['ignore', 'inherit', 'inherit', 'ipc']
+  if(catalogPending)await writeFile(join(dir,`segurar-catalogo-${catalogPending}`),'')
   const graphicalHost={}
   if(linuxReveal==='probe' || linuxReveal==='missing'){
     const bin=join(dir,'desktop-bin')
@@ -74,18 +75,19 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
   }
   const oldSession=linuxReveal ? {DISPLAY:':9797',WAYLAND_DISPLAY:'old-session',
     DBUS_SESSION_BUS_ADDRESS:'unix:path=/tmp/mirai-test-previous-session',GTK_THEME:'Adwaita'} : {}
-  function startService(path,mode,environmentId) {
+  function startService(path,mode,environmentId,restart=false) {
     const service=fork('dist/desktop-test-service.mjs',[path],{stdio,execArgv:[],
-      env:{...process.env,...oldSession,MIRAI_DESKTOP_TEST_AGENTS:mode,MIRAI_FIXTURE_ENVIRONMENT:environmentId}})
+      env:{...process.env,...oldSession,MIRAI_DESKTOP_TEST_AGENTS:mode,MIRAI_FIXTURE_ENVIRONMENT:environmentId,MIRAI_FIXTURE_RESTART:restart?'1':''}})
     children.push(service)
-    return ready(service)
+    return {service,ready:ready(service)}
   }
-  const {scope}=await startService(dir,agents,'test')
+  let primary=startService(dir,agents,'test')
+  const {scope}=await primary.ready
   let secondary
   if(secondaryAgents){
     const directory=join(dir,'secondary')
     await mkdir(directory)
-    secondary={dir:directory,...await startService(directory,secondaryAgents,'secondary')}
+    secondary={dir:directory,...await startService(directory,secondaryAgents,'secondary').ready}
   }
   let host
   let next = 0
@@ -114,6 +116,15 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
     await quitChild(host)
     await launch()
   }
+  const restartService=async()=>{
+    await quitChild(host)
+    const previous=primary.service.pid
+    await quitChild(primary.service)
+    primary=startService(dir,agents,'test',true)
+    await primary.ready
+    await launch()
+    return {previous,current:primary.service.pid}
+  }
   const rpc = (action, value) => new Promise((resolve, reject) => {
     const id = ++next
     pending.set(id, { resolve, reject })
@@ -125,7 +136,7 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
     fileRequests:action=>rpc('fileRequests',action),
     tabSaveGate:action=>rpc('tabSaveGate',action),
     paintKey:options=>rpc('paintKey',options),versions:()=>rpc('versions'),
-    scope, dir, secondary, restart, chord:key=>rpc('chord',key), menu:()=>rpc('menu'), menuShortcuts:()=>rpc('menuShortcuts'), menuKey:key=>rpc('menuKey',key), evaluate: source => rpc('eval', source), eval: (fn, ...args) => rpc('eval', `(${fn.toString()})(...${JSON.stringify(args)})`),
+    scope, dir, secondary, restart,restartService, chord:key=>rpc('chord',key), menu:()=>rpc('menu'), menuShortcuts:()=>rpc('menuShortcuts'), menuKey:key=>rpc('menuKey',key), evaluate: source => rpc('eval', source), eval: (fn, ...args) => rpc('eval', `(${fn.toString()})(...${JSON.stringify(args)})`),
     pointer:event=>rpc('pointer',event),
     wheel: (x,y,deltaX,deltaY) => rpc('pointer',{type:'mouseWheel',x,y,deltaX,deltaY}),
     clickAt: (x,y,count=1,button='left') => rpc('clickAt',{x,y,count,button}), selectAll: () => rpc('selectAll'),

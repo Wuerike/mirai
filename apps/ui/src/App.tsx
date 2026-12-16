@@ -33,6 +33,7 @@ import { SessionRow, TitleSuggestion } from './sessions/SessionActions'
 import { SettingsDetail, SettingsList, settingsTitle, type SettingsPage } from './settings/Settings'
 import { AgentSetup } from './settings/AgentSetup'
 import { useAgentInventory } from './settings/useAgentInventory'
+import { preloadModelCatalog } from './chat/useModelCatalog'
 import { ExplorerResizer, SidebarResizer, panelGap, rail as railWidth, useExplorerWidth, useSidebarWidth } from './SidebarResizer'
 import { EmptyState, Notice } from './ui/Page'
 import { day, iso } from './ui/format'
@@ -165,6 +166,16 @@ export function App() {
   const [openSetup,setOpenSetup]=useState<string>()
   const assessedSetups=useRef(new Set<string>())
   const agents=useAgentInventory(setupTarget,!!setupKey&&openSetup===setupKey)
+  const activeTarget=useRef(current?.target)
+  activeTarget.current=current?.target
+  const activeSessionKey=current?.key,activeProvider=current?.provider??'claude'
+  const {inventory,catalogRevisions}=agents
+  useEffect(()=>{
+    const target=activeTarget.current
+    if(!activeSessionKey||!target||!scopeConnected||activity?.archived||!inventory)return
+    const ready=inventory.clients.filter(agent=>agent.status==='ready').map(agent=>agent.id)
+    return preloadModelCatalog(target,activeProvider,ready,catalogRevisions)
+  },[activeSessionKey,activeProvider,scopeConnected,activity?.archived,inventory,catalogRevisions])
   const inventoryId=agents.inventory?.environmentId
   useEffect(()=>{
     if(!setupKey||agents.checking||(!inventoryId&&!agents.error))return
@@ -367,7 +378,7 @@ export function App() {
       {!activity?.archived && <TitleSuggestion session={session} connected={!!scopeConnected}/>}
       {scopeConnected===false && <Notice tone="warn" className="main-notice" role="status">{t('serviceDisconnectedRetryHint')}</Notice>}
         <Conversation open={open} otherSessions={activitySessions.filter(s=>s.key!==session.key)} key={composerKey(session.target)} session={session}
-          connected={!!scopeConnected} archived={activity?.archived} inventory={agents.inventory} checkingAgents={agents.checking}
+          connected={!!scopeConnected} archived={activity?.archived} inventory={agents.inventory} catalogRevisions={catalogRevisions} checkingAgents={agents.checking}
           previous={session.showPreviousConversations || session.archivedHistory?.length ? environmentEvents?.filter(e=>
             e.target.sessionId===session.target.sessionId && e.target.conversationId!==session.target.conversationId &&
             (session.showPreviousConversations || session.archivedHistory?.includes(e.target.conversationId ?? '')) &&

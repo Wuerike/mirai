@@ -2,12 +2,14 @@ import {command,providerNames,type AgentClient,type AgentInstallation,type Agent
 import {useCallback,useEffect,useMemo,useState} from 'react'
 import {errorText} from '../ui/useAction'
 import {t} from './text'
+import type {CatalogRevisions} from '../chat/useModelCatalog'
 
 interface Snapshot {
   scope: Target
   inventory?: AgentInventoryState
   installations: AgentInstallation[]
   checking: boolean
+  catalogRevisions?: CatalogRevisions
   error?: unknown
 }
 
@@ -27,7 +29,8 @@ export function useAgentInventory(target:Target|undefined,watch:boolean) {
       const inventory=reply.inventory as AgentInventoryState
       setState(previous=>{
         if(previous?.scope!==scope)return previous
-        return {...previous,checking:false,inventory:latest(previous.inventory,inventory)}
+        return {...previous,checking:false,inventory:latest(previous.inventory,inventory),
+          catalogRevisions:revisions(previous.catalogRevisions,reply.catalogRevisions as CatalogRevisions|undefined)}
       })
     }catch(error){
       setState(previous=>previous?.scope===scope?{...previous,checking:false,error}:previous)
@@ -50,10 +53,11 @@ export function useAgentInventory(target:Target|undefined,watch:boolean) {
         setState(previous=>{
           if(previous?.scope!==target)return previous
           const inventory=snapshot?latest(previous.inventory,snapshot):previous.inventory
+          const catalogRevisions=revisions(previous.catalogRevisions,reply.catalogRevisions as CatalogRevisions|undefined)
           const sameOperations=previous.installations.length===installations.length&&previous.installations.every((item,index)=>
             item.operationId===installations[index].operationId&&item.status===installations[index].status)
-          if(inventory===previous.inventory&&sameOperations)return previous
-          return {...previous,installations,inventory,error:inventory!==previous.inventory?undefined:previous.error}
+          if(inventory===previous.inventory&&sameOperations&&catalogRevisions===previous.catalogRevisions)return previous
+          return {...previous,installations,inventory,catalogRevisions,error:inventory!==previous.inventory?undefined:previous.error}
         })
       }catch{}
       if(active)timer=setTimeout(()=>void refresh(),interval)
@@ -67,9 +71,14 @@ export function useAgentInventory(target:Target|undefined,watch:boolean) {
       ...previous,installations:[...previous.installations.filter(item=>item.provider!==entry.provider),entry],
     }:previous)
   }
-  return {inventory:current?.error?undefined:current?.inventory,installations:current?.installations??[],detect,acceptInstallation,
+  return {inventory:current?.error?undefined:current?.inventory,catalogRevisions:current?.catalogRevisions,installations:current?.installations??[],detect,acceptInstallation,
     checking:!!scope&&(!current||current.checking||current.inventory?.status==='checking'),
     error:current?.error?errorText(current.error):''}
+}
+
+function revisions(previous:CatalogRevisions|undefined,next:CatalogRevisions|undefined){
+  if(!next||previous&&providers.every(id=>previous[id]===next[id]))return previous
+  return next
 }
 
 function latest(previous:AgentInventoryState|undefined,next:AgentInventoryState) {

@@ -11,9 +11,10 @@ import {HandoffStatus,latestHandoff,type HandoffAttempt,type HandoffRecovery} fr
 import {effortLabel,ModelCatalogPanel,PickerAgentMark,type CatalogAgent,type PickerSelection} from './ModelCatalogPanel'
 import {PickerHandoffReview,type PickerReview} from './PickerHandoffReview'
 import {modelKey,pickerAgentName,type PickerModel} from './pickerRules'
+import {requestModelCatalog,useModelCatalog,type CatalogRevisions} from './useModelCatalog'
 
-type Catalog={models?:PickerModel[];error?:string;current?:string;currentEffort?:EffortLevel}
-type Options={session:Session;connected:boolean;inventory?:AgentInventoryState}
+type Catalog={models?:PickerModel[];error?:string;current?:string;currentEffort?:EffortLevel;revision?:string}
+type Options={session:Session;connected:boolean;inventory?:AgentInventoryState;catalogRevisions?:CatalogRevisions}
 
 function catalogModels(data:Data,provider:ProviderName):PickerModel[]{
   return Array.isArray(data.models)?data.models.filter(isRecord).flatMap(entry=>{
@@ -39,10 +40,24 @@ function switchBlocker(session:Session,attempt?:HandoffAttempt){
   if(session.tasks.some(task=>task.state==='running'))return t('taskInProgressBlocker')
 }
 
-export function useProviderModelPicker({session,connected,inventory}:Options){
+export function useProviderModelPicker({session,connected,inventory,catalogRevisions}:Options){
   const provider=session.provider??'claude'
-  const activeCatalogModel=hasModelSpecificEffort(provider)?session.model:undefined
-  const [catalogs,setCatalogs]=useState<Partial<Record<ProviderName,Catalog>>>({})
+  const [localCatalogs,setCatalogs]=useState<Partial<Record<ProviderName,Catalog>>>({})
+  const snapshots=useModelCatalog(session.target)
+  const catalogs=useMemo(()=>{
+    const result:Partial<Record<ProviderName,Catalog>>={}
+    for(const id of Object.keys(providerNames) as ProviderName[]){
+      const stored=snapshots[id],local=localCatalogs[id],revision=catalogRevisions?.[id]
+      const localCurrent=local?.revision===revision?local:undefined
+      if(stored&&stored.catalogRevision===revision&&Array.isArray(stored.models))result[id]={
+        ...localCurrent,models:catalogModels(stored,id),revision,
+        current:typeof stored.current==='string'&&stored.current!=='default'?stored.current:undefined,
+        currentEffort:isEffortLevel(stored.currentEffort)?stored.currentEffort:undefined,
+      }
+      else if(localCurrent)result[id]=localCurrent
+    }
+    return result
+  },[localCatalogs,snapshots,catalogRevisions])
   const catalogRequests=useRef(new Set<ProviderName>())
   const [names,setNames]=useState<Partial<Record<ProviderName,PickerModel[]>>>({})
   const [open,setOpen]=useState(false)
@@ -105,22 +120,23 @@ export function useProviderModelPicker({session,connected,inventory}:Options){
   const cancel=useCallback((id:string)=>{void request('handoff.cancel',{id}).catch(()=>{})},[request])
   useEffect(()=>()=>{preparation.current++;effortRequest.current++;if(reviewId.current)cancel(reviewId.current)},[cancel])
 
-  const loadCatalog=useCallback(async(id:ProviderName,model?:string)=>{
+  const loadCatalog=useCallback(async(id:ProviderName,retry=false)=>{
     if(catalogRequests.current.has(id))return
     catalogRequests.current.add(id)
-    setCatalogs(previous=>({...previous,[id]:{current:previous[id]?.current,currentEffort:previous[id]?.currentEffort}}))
+    const revision=catalogRevisions?.[id]
+    setCatalogs(previous=>({...previous,[id]:{...previous[id],revision,error:undefined}}))
     try{
-      const data=await request('chat.models',{provider:id,model})
-      const models=catalogModels(data,id).map(item=>
-        item.value===model&&item.efforts===undefined?{...item,efforts:[]}:item)
+      const data=await requestModelCatalog(target,id,revision,retry?'retry':'refresh')
+      if(!Array.isArray(data.models))return
+      const models=catalogModels(data,id)
       const current=typeof data.current==='string'&&data.current&&data.current!=='default'?data.current:undefined
       const currentEffort=current&&isEffortLevel(data.currentEffort)?data.currentEffort:undefined
-      setCatalogs(previous=>({...previous,[id]:{models,current,currentEffort}}))
+      setCatalogs(previous=>({...previous,[id]:{models,current,currentEffort,revision}}))
       setNames(previous=>({...previous,[id]:models}))
     }catch(error){
-      setCatalogs(previous=>({...previous,[id]:{...previous[id],error:errorText(error)}}))
+      setCatalogs(previous=>({...previous,[id]:{...previous[id],revision,error:errorText(error)}}))
     }finally{catalogRequests.current.delete(id)}
-  },[request])
+  },[target,catalogRevisions])
 
   const codexReady=detected.some(client=>client.id==='codex'&&client.status==='ready')
   useEffect(()=>{
@@ -129,9 +145,9 @@ export function useProviderModelPicker({session,connected,inventory}:Options){
 
   useEffect(()=>{
     if(open&&connected)for(const client of detected){
-      if(client.status==='ready'&&!catalogs[client.id])void loadCatalog(client.id,client.id===provider?activeCatalogModel:undefined)
+      if(client.status==='ready'&&!catalogs[client.id])void loadCatalog(client.id)
     }
-  },[open,connected,detected,catalogs,loadCatalog,provider,activeCatalogModel])
+  },[open,connected,detected,catalogs,loadCatalog])
 
   function focusSearch(){
     requestAnimationFrame(()=>element.current?.querySelector<HTMLInputElement>('.picker-search input')?.focus())
@@ -220,7 +236,7 @@ export function useProviderModelPicker({session,connected,inventory}:Options){
     const recovery=nextOpen.current
     nextOpen.current=undefined
     setInitialFilter(recovery?.attempt.configuration?.provider)
-    for(const client of detected)if(client.status==='ready')void loadCatalog(client.id,client.id===provider?activeCatalogModel:undefined)
+    for(const client of detected)if(client.status==='ready')void loadCatalog(client.id)
     if(recovery?.attempt.configuration&&recovery.action!=='catalog'){
       const value=makeSelection(recovery.attempt.configuration)
       setDraft(value)
@@ -302,7 +318,7 @@ export function useProviderModelPicker({session,connected,inventory}:Options){
     {()=> <>
       <ModelCatalogPanel agents={agents} confirmed={confirmed} selection={selection} initialFilter={initialFilter}
         hidden={!!review} onSelect={choose} onEffort={(effort:EffortLevel)=>{setError('');setDraft({...selection,effort})}}
-        onRetry={id=>{if(isProviderName(id))void loadCatalog(id,id===provider?activeCatalogModel:undefined)}} loadingEffort={effortLoading} error={error||effortError||selectionIssue}
+        onRetry={id=>{if(isProviderName(id))void loadCatalog(id,true)}} loadingEffort={effortLoading} error={error||effortError||selectionIssue}
         notice={needsHandoff&&<div className="picker-switch-notice"><span aria-hidden="true">⇄</span><div>
           <strong>{blocked?`${t('switchUnavailablePrefix')} ${blocked}`:t('pickerContextRequired')}</strong>
           <small>{t('pickerDestination',pickerAgentName(selection.model.provider),selection.model.displayName)}</small>
