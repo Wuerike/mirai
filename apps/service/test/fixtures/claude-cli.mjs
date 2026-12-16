@@ -131,10 +131,6 @@ async function handle(frame){
     else if(subtype==='set_model'){
       assert.equal(frame.request.model,'second-model')
       reply(frame.request_id,{})
-    }else if(subtype==='rewind_files'){
-      assert.equal(frame.request.user_message_id,'e15ce4e3-3a74-43c6-b345-1f557c42c3ad')
-      assert.equal(frame.request.dry_run,true)
-      reply(frame.request_id,{canRewind:true,filesChanged:['notes.txt']})
     }else if(subtype==='interrupt'){
       interrupted=true
       reply(frame.request_id,{})

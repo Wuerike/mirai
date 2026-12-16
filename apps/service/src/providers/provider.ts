@@ -53,7 +53,6 @@ export interface ChatProvider {
   models():Promise<{value:string;displayName:string;description:string}[]>
   commands():Promise<{name:string;description:string;argumentHint:string}[]>
   setModel(model?:string):Promise<void>
-  rewindFiles(turnId:string,dryRun?:boolean):Promise<{canRewind:boolean;error?:string;filesChanged?:string[]}>
   forkThread?(thread:string,lastMessage:string):Promise<string>
 }
 

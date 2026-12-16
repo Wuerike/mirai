@@ -7,7 +7,6 @@ import { command, type WorkspaceTab, type Event, type AgentInventoryState } from
 import { Icon } from '../Icon'
 import { sessionEffectiveAccess, type Session } from '../navigation'
 import { PastTimeline, Timeline, type MarkdownActions } from './TimelineView'
-import { rewoundParts } from './timeline'
 import { QueueCards } from './QueueCards'
 import { SubagentStrip } from './SubagentStrip'
 import { subagentTab } from './subagents'
@@ -84,8 +83,6 @@ export function Conversation({ session, connected, inventory, checkingAgents, ar
     }
     return [...byConversation]
   },[previous])
-  // Turns taken out by "Voltar até aqui" stay readable beside the earlier conversations.
-  const rewound = useMemo(()=>rewoundParts(session.events),[session.events])
   async function sessionAction(action: string) {
     setBusy(true); setError('')
     try { await window.mirai!.command(command(action,session.target)) }
@@ -101,9 +98,8 @@ export function Conversation({ session, connected, inventory, checkingAgents, ar
       running={session.running} onOpen={available ? target=>open({kind:'session',target}) : undefined}
       empty={!failure && (archived ? <p className="chat-start">{t('noMessagesInThisConversation')}</p> : <ChatStart/>)}/>
     {failure && <div className="conversation-alert"><ConnectionError agent={agent} failure={failure} error={error} busy={busy} connected={canExecute} reconnect={()=>void sessionAction('chat.reconnect')}/></div>}
-    {!!(conversations.length || rewound.length) && <details className="previous-conversations"><summary>{t('earlierConversations')}</summary>
+    {!!conversations.length && <details className="previous-conversations"><summary>{t('earlierConversations')}</summary>
       {conversations.map(([id,events])=><PastTimeline key={id} events={events} cwd={cwd} target={{...session.target,conversationId:id}} markdown={markdown} toolCalls={toolCalls}/>)}
-      {rewound.map((events,i)=><PastTimeline key={`rewound:${events[0]?.sequence ?? i}`} events={events} cwd={cwd} target={session.target} markdown={markdown} toolCalls={toolCalls}/>)}
     </details>}
     {!archived && <>
       {!available && session.question && <p className="chat-note">{t('endedAssignmentAnswerHint')}</p>}

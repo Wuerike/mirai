@@ -6,25 +6,14 @@ import { formatMessage,isMessage,command,providerNames,sessionMessageSender, typ
 import { Icon } from '../Icon'
 import { Markdown } from './Markdown'
 import { MessageImages } from './Attachments'
-import { fillComposer } from './composerTarget'
 import { mentionName, mentionParts } from './mentions'
 import type { MarkdownActions } from './TimelineView'
 import type { HandoffReceipt } from './timeline'
-import { ConfirmDialog } from '../ui/Dialog'
 import { clock, iso } from '../ui/format'
 import { errorText } from '../ui/useAction'
 
 /** Above this height (24rem) a message folds behind "Mostrar mensagem inteira". */
 const tall = 384
-
-function RewindDialog({ turns, files, busy, close, confirm }: { turns: number; files: boolean; busy: boolean; close: () => void; confirm: (restore: boolean) => void }) {
-  const [restore, setRestore] = useState(false)
-  return <ConfirmDialog title={t('confirmRewindMessage')} confirm={t('goBackHere')} busy={busy} onClose={close} onConfirm={() => confirm(restore)}>
-    <p>{t(turns===1?'rewindOneTurnHint':'rewindMultipleTurnsHint',turns)}</p>
-    {files && <label><input type="checkbox" checked={restore} onChange={e => setRestore(e.target.checked)}/>{t('alsoRestoreFiles')}</label>}
-    <p className="field-hint">{t('fileEditsNotRestoredHint')}</p>
-  </ConfirmDialog>
-}
 
 function Transfer({receipt,text}:{receipt:HandoffReceipt;text:string}){
   const {state,source,destination}=receipt
@@ -37,8 +26,7 @@ function Transfer({receipt,text}:{receipt:HandoffReceipt;text:string}){
 }
 
 /**
- * The person's message: a bubble on the right; on hover its time, copy, "Voltar até aqui" and "Ramificar daqui"
- * (only on a message that opened a turn, never while a turn runs).
+ * The person's message with its timestamp, copy action, and branching action when the turn supports it.
  */
 export function UserMessage({ event, turnId, handoff, markdown, target, running, readOnly, onOpen }: {
   event: Event; turnId?: string; handoff?: HandoffReceipt; markdown: MarkdownActions; target: Target; running?: boolean; readOnly?: boolean; onOpen?: (target: Target) => void
@@ -49,7 +37,6 @@ export function UserMessage({ event, turnId, handoff, markdown, target, running,
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
-  const [confirming, setConfirming] = useState<{ turns: number; files: boolean }>()
   useLayoutEffect(() => { if (folded === undefined && (bubble.current?.scrollHeight ?? 0) > tall) setFolded(true) }, [folded])
   if (event.payload.role === 'result') return <div className="user-message result"><div className="user-bubble">
     <strong>{t('resultFromTheAdditionalSession')}</strong><Markdown text={text} {...markdown}/></div></div>
@@ -61,9 +48,6 @@ export function UserMessage({ event, turnId, handoff, markdown, target, running,
     try { return await action() } catch (err) { setError(errorText(err)); return undefined } finally { setBusy(false) }
   }
   const call = (action: string, payload: Data) => window.mirai!.command(command(action, target, { turnId, ...payload }))
-  async function rewind(restoreFiles: boolean) {
-    if (await run(() => call('chat.rewind', { restoreFiles }))) { setConfirming(undefined); fillComposer(target, text) }
-  }
   async function fork() {
     const result = await run(() => call('chat.fork', {}))
     if (result?.target) onOpen?.(result.target as Target)
@@ -84,13 +68,9 @@ export function UserMessage({ event, turnId, handoff, markdown, target, running,
         onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}><Icon name={copied ? 'check' : 'copy'}/></button>
       {actions && <>
         <button type="button" className="ghost-button" disabled={disabled} title={running ? t('waitForTheTurnToFinish') : undefined}
-          onClick={() => void run(() => call('chat.rewind', { dryRun: true })).then(r => r && setConfirming({ turns: Number(r.turns), files: r.files === true }))}>
-          <Icon name="rewind"/>{t('goBackHere')}</button>
-        <button type="button" className="ghost-button" disabled={disabled} title={running ? t('waitForTheTurnToFinish') : undefined}
           onClick={() => void fork()}><Icon name="branchFrom"/>{t('branchFromHere')}</button>
       </>}
     </div>
     {error && <p className="user-error" role="alert">{error}</p>}
-    {confirming && <RewindDialog {...confirming} busy={busy} close={() => setConfirming(undefined)} confirm={restore => void rewind(restore)}/>}
   </div>
 }

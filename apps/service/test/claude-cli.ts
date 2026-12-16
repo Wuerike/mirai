@@ -59,7 +59,7 @@ test('PACK Claude bloqueia cliente que não confirma o hook de segurança', asyn
   },claudeProgram('no-hook')),/permiss|access|acesso/i)
 })
 
-test('PACK Claude retoma o ID gravado e conserva anexos, comandos, modelos e checkpoints',async t=>{
+test('PACK Claude retoma o ID gravado e conserva anexos, comandos, modelos',async t=>{
   const cwd=await mkdtemp(join(tmpdir(),'mirai-claude-resume-'))
   t.after(()=>rm(cwd,{recursive:true,force:true}))
   const config=join(cwd,'profile'),folder=join(config,'projects',cwd.replace(/[^A-Za-z0-9]/g,'-'))
@@ -82,7 +82,6 @@ test('PACK Claude retoma o ID gravado e conserva anexos, comandos, modelos e che
   const turn=await app.send(thread,{text:'/compact',images:[{mediaType:'image/png',data:'eA=='}]})
   await until(()=>events.some(event=>event.kind==='completed'&&event.turnId===turn))
   assert.equal(events.findLast(e=>e.kind==='item'&&e.item.kind==='text'&&e.item.text==='Resumido')?.threadId,thread)
-  assert.deepEqual(await app.rewindFiles(oldMessage,true),{canRewind:true,filesChanged:['notes.txt']})
 })
 
 test('PACK Claude não abre substituta e isola resumo sem ferramentas',async t=>{

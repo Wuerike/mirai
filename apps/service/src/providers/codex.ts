@@ -131,6 +131,5 @@ export class Codex implements ChatProvider {
     return Array.isArray(result?.data)?result.data.filter(isRecord).map(m=>({value:String(m.model),displayName:String(m.displayName),description:String(m.description??'')})):[]
   }
   async commands(){return []}
-  async rewindFiles(){return {canRewind:false,error:'Codex não oferece restauração de arquivos nesta sessão'}}
   close(){this.rpc?.close();this.mcp?.close();this.mcp=undefined;this.turn='';for(const id of this.results.keys())this.toolResult(id,'Sessão encerrada',false)}
 }

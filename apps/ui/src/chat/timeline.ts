@@ -29,7 +29,7 @@ export type Row =
   | { kind: 'working'; key: string; turnId: string; startedAt: number }
 
 interface Entry { key: string; turn?: string; event?: Event; itemId?: string; requestId?: string; opens?: string }
-interface Turn { startedAt: number; anchor: number; completed?: Data }
+interface Turn { startedAt: number; completed?: Data }
 interface Unit { row: Row; turn?: string }
 
 const isTask = (item: ToolItem) => item.name === 'Task' || item.name === 'Agent'
@@ -46,7 +46,8 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
   const handoffs = new Map<string,HandoffReceipt>()
   const deliveries = new Map<string,Data>()
   const messages = new Set<number>(), operations = new Set<string>()
-  let entries: Entry[] = [], anchor: number | undefined, open: string | undefined
+  const entries: Entry[] = []
+  let anchor: number | undefined, open: string | undefined
   for (const event of events) {
     const turnId = event.target.turnId, p = event.payload
     if (typeof p.id === 'string' && ['handoff.pending','handoff.delivered','handoff.uncertain'].includes(event.kind)) {
@@ -81,7 +82,7 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
     if (event.kind === 'turn.started' && turnId) {
       const opener = anchor === undefined ? undefined : entries[anchor]
       if (opener?.event) opener.opens = turnId
-      turns.set(turnId, { startedAt: Number(p.at), anchor: anchor ?? entries.length })
+      turns.set(turnId, { startedAt: Number(p.at) })
       anchor = undefined
       open = turnId
     }
@@ -90,16 +91,6 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
       if (turn) turn.completed = p
       if (open === turnId) open = undefined
       if (p.status !== 'completed') entries.push({ key: `end:${turnId}`, turn: turnId })
-    }
-    if (event.kind === 'chat.rewound') {
-      // The rewound turn and every later one leave the conversation, with the messages that opened them.
-      const from = turns.get(String(p.fromTurnId))
-      if (from) {
-        entries = entries.slice(0, from.anchor)
-        for (const [id, turn] of turns) if (turn.anchor >= from.anchor) turns.delete(id)
-        if (open && !turns.has(open)) open = undefined
-        anchor = undefined
-      }
     }
   }
 
@@ -203,25 +194,4 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
   const running = open ? turns.get(open) : undefined
   if (open && running) rows.push({ kind: 'working', key: `working:${open}`, turnId: open, startedAt: running.startedAt })
   return rows
-}
-
-/**
- * What each rewind took out of the conversation, for "Conversas anteriores": the events from the message that
- * opened the rewound turn up to the rewind, anchored as `projectTimeline` anchors them.
- */
-export function rewoundParts(events: Event[]): Event[][] {
-  const parts: Event[][] = [], starts = new Map<string, number>()
-  let anchor: number | undefined
-  events.forEach((event, index) => {
-    const p = event.payload, turnId = event.target.turnId
-    if (event.kind === 'chat.message' && (p.role === 'user' || p.role === 'result' || p.role === 'session') && p.steer !== true && !(turnId && starts.has(turnId)))
-      anchor ??= index
-    if (event.kind === 'turn.started' && turnId) { starts.set(turnId, anchor ?? index); anchor = undefined }
-    if (event.kind === 'chat.rewound') {
-      const from = starts.get(String(p.fromTurnId))
-      if (from !== undefined) parts.push(events.slice(from, index))
-      anchor = undefined
-    }
-  })
-  return parts
 }

@@ -747,9 +747,8 @@ test('delegacao na origem',async t=>{
   await call('session.end',child);await call('session.resume',child)
   assert.equal(chats.session(child).parent,a.sessionId);assert.equal(chats.session(child).accessMode,'read-only')
   await assert.rejects(tool(child,'mirai_file',{operation:'write',path:'x',content:'x'}),/encerrada/)
-  const rewind=t.mock.method(Claude.prototype,'rewindFiles',async()=>({canRewind:true}))
-  await assert.rejects(call('chat.rewind',child,{turnId:'tentativa',restoreFiles:true}),/histórico disponível para consulta/)
-  assert.equal(rewind.mock.callCount(),0)
+  await assert.rejects(call('chat.rewind',child,{turnId:'tentativa',restoreFiles:true}),
+    {issue:{code:'unknownCommand',args:['chat.rewind']}})
   // Recover the inconsistent state saved by older services: the answer is human history, not another agent turn.
   const previousAnswers=sent.length
   store.sql.prepare('INSERT INTO pending_questions VALUES(?,?,?)').run(child.conversationId!,JSON.stringify('legacy'),'[{"question":"Antiga?"}]')
@@ -1178,7 +1177,6 @@ test('registro de provedores conduz envio, eventos, ferramentas, modo, interrup�
       open:async id=>{opened=id;return thread},
       send:async (_thread,content)=>{prompt=content.text;active=true;return 'turno'},
       history:async()=>[],models:async()=>[],commands:async()=>[],setModel:async()=>{},
-      rewindFiles:async()=>({canRewind:false}),
       interrupt:async()=>{active=false;emit({kind:'completed',turnId:'turno',threadId:thread,status:'interrupted',at:Date.now(),durationMs:1})},
       setAccess:next=>{mode=next},
       toolResult:(_id,text,success)=>{outcome={text,success}},
@@ -1375,7 +1373,7 @@ test('prévia delimita as novidades por conversa e consulta só a origem, com co
   await assert.rejects(()=>call('handoff.preview',first,{provider:'codex'}),/solicitação|pedido|resposta|pergunta/)
 })
 
-test('retroceder invalida a prévia e preserva apenas o histórico vigente, inclusive ao retomar',async t=>{
+test('Voltar até aqui é recusado e preserva o histórico e as novidades da passagem',async t=>{
   const {store,chats,first,call}=await fixture(t)
   const append=(kind:string,payload:Data,turnId?:string)=>store.append(command('chat.test',turnId?{...first,turnId}:first),kind,payload)
   function turn(id:string){
@@ -1387,28 +1385,20 @@ test('retroceder invalida a prévia e preserva apenas o histórico vigente, incl
   }
   t.mock.method(chats,'summarize',async(_session:unknown,entries:{text:string}[])=>entries.map(e=>e.text).join('\n'))
   const preview=(provider:string)=>call('handoff.preview',first,{provider})
-  turn('preservado')
-  const known=turn('retirado')
+  turn('primeiro')
+  const known=turn('já recebido')
   store.sql.prepare('INSERT INTO native_conversations VALUES(?,?,?,?,?)').run(first.sessionId!,first.conversationId!,'codex','retomar',known)
-  turn('também retirado')
-  const old=await preview('opencode')
-  assert.match(String(old.text),/também retirado/)
-  const rewound=await call('chat.rewind',first,{turnId:'retirado'})
-  assert.equal(rewound.turns,2)
-  await assert.rejects(()=>call('handoff.confirm',first,{id:old.id,text:old.text}),/nova prévia/)
-  assert.equal(store.events(0).filter(e=>e.kind==='handoff.pending').length,0)
-  const emptyDelta=await preview('codex')
-  assert.deepEqual(emptyDelta.messages,[])
-  assert.equal(emptyDelta.text,'')
   turn('posterior')
-  turn('recuado novamente')
-  await call('chat.rewind',first,{turnId:'recuado novamente'})
+  const before=store.events(0)
+  await assert.rejects(call('chat.rewind',first,{turnId:'já recebido',restoreFiles:true}),
+    {issue:{code:'unknownCommand',args:['chat.rewind']}})
+  assert.deepEqual(store.events(0),before)
   const full=await preview('opencode'),delta=await preview('codex')
-  const retained=['preservado','resposta preservado','posterior','resposta posterior']
+  const retained=['primeiro','resposta primeiro','já recebido','resposta já recebido','posterior','resposta posterior']
   assert.deepEqual((full.messages as Data[]).map(m=>m.text),retained)
   assert.equal(full.text,retained.join('\n'))
-  assert.deepEqual((delta.messages as Data[]).map(m=>m.text),retained.slice(2))
-  assert.equal(delta.text,retained.slice(2).join('\n'))
+  assert.deepEqual((delta.messages as Data[]).map(m=>m.text),retained.slice(3))
+  assert.equal(delta.text,retained.slice(3).join('\n'))
 })
 
 test('SESSION-04 confirmação repetida entrega o texto revisado exatamente uma vez',async t=>{
@@ -1419,7 +1409,7 @@ test('SESSION-04 confirmação repetida entrega o texto revisado exatamente uma 
     running:false,open:async id=>{threads.push(id);duringOpen?.();duringOpen=undefined;if(id&&failResume)throw Error('retomada falhou');assert.equal(permissions.mode,'workspace-write');return id??'nova'},
     history:async()=>received?[{id:'n',items:[{type:'userMessage',content:[{type:'text',text:'sem recibo'}]}]}]:[],
     send:async(_thread,{text})=>{log.push(text);if(failSend)throw Error('transporte caiu');return 'recibo'},
-    close(){},interrupt:async()=>{},models:async()=>[],commands:async()=>[],rewindFiles:async()=>({canRewind:false}),toolResult(){},setAccess(){},async setModel(){}
+    close(){},interrupt:async()=>{},models:async()=>[],commands:async()=>[],toolResult(){},setAccess(){},async setModel(){}
   })}
   const {call,chats,store,first,create}=await fixture(t,{providers})
   t.mock.method(chats,'summarize',async()=>'rascunho')
@@ -1860,7 +1850,7 @@ function packProviders() {
         return state.turn
       },
       history: async () => [], models: async () => [], commands: async () => [], setModel: async () => {},
-      rewindFiles: async () => ({ canRewind: false }), setAccess: () => {},
+      setAccess: () => {},
       forkThread: (thread, reply) => forkClaudeHistory(cwd, thread, reply),
       toolResult: (id, text, success) => { state.replies.set(String(id), { text, success }) },
       interrupt: async () => assert.fail('interrupted an active turn'), close: () => { state.closed = true },
@@ -1969,7 +1959,8 @@ test('PACK-009 Revalida o alvo após mudança de conversa', async t => {
   const turn = runtime.connections.get(oldThread)?.turn
   assert.ok(turn)
   runtime.finish(oldThread, 'interrupted')
-  await call('chat.rewind', recipient, { turnId: turn })
+  chats.disconnectSession(recipient.sessionId!)
+  store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run('conversa-substituída',recipient.sessionId!)
   assert.notEqual(chats.session(recipient).thread_id, oldThread)
   const homonym = await create()
   await call('session.rename', homonym, { title: chats.session(recipient).title })

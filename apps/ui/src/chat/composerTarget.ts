@@ -24,7 +24,6 @@ export function writeComposerDraft(key: string, text: string) {
   else localStorage.removeItem(draftKey(key))
 }
 
-/** Returns the text of a rewound message to its own composer. */
 export function fillComposer(target: Target, text: string, focus = true) {
   const key = composerKey(target)
   writeComposerDraft(key, text)

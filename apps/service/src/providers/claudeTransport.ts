@@ -129,7 +129,7 @@ export async function openClaudeTransport(cwd:string,options:StartOptions,handle
       args.push('--mcp-config',JSON.stringify({mcpServers:{mirai:{command,args:relayArgs}}}))
     }
   }
-  const env={...program.env,CLAUDE_CODE_ENTRYPOINT:'sdk-ts',CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING:summary?'false':'true'}
+  const env={...program.env,CLAUDE_CODE_ENTRYPOINT:'sdk-ts',CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING:'false'}
   const stream=new ClaudeStream(startAgentProgram(program,args,env),handlers,()=>mcp?.close())
   try{
     stream.initialization=await stream.request('initialize',summary

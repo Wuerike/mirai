@@ -252,11 +252,6 @@ export class Claude implements ChatProvider {
       [{name:c.name,description:typeof c.description==='string'?c.description:'',argumentHint:typeof c.argumentHint==='string'?c.argumentHint:''}]:[]):[]
   }
   contextUsage() { return this.live().request('get_context_usage',{detail:'summary'}) }
-  async rewindFiles(turnId:string,dryRun=false) {
-    const result=await this.live().request('rewind_files',{user_message_id:turnId,dry_run:dryRun})
-    return {canRewind:result.canRewind===true,...typeof result.error==='string'?{error:result.error}:{},
-      ...Array.isArray(result.filesChanged)?{filesChanged:result.filesChanged.filter((f):f is string=>typeof f==='string')}:{}}
-  }
   forkThread(thread:string,lastMessage:string) {
     return forkClaudeHistory(this.cwd,thread,lastMessage)
   }

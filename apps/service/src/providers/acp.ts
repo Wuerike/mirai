@@ -161,6 +161,5 @@ export class AcpConversation implements ChatProvider {
   }
   async models(){return this.available}
   async commands(){return this.availableCommands}
-  async rewindFiles(){return {canRewind:false,error:appError('agentAcpFileRewindUnavailable',this.agent).message}}
   close(){this.acknowledge?.reject(appError('agentDisconnected',this.agent));this.turn='';for(const id of this.callbacks.keys())this.toolResult(id,'Sessão encerrada',false);this.mcp?.close();this.mcp=undefined;this.rpc?.close();this.rpc=undefined}
 }

@@ -3660,15 +3660,11 @@ test('REV PASS-12 mudar histórico ou acesso exige nova revisão antes de qualqu
   await preview(page,'opencode')
   await withStore(page,async store=>{
     const target=store.events(0).find(e=>e.kind==='session.opened').target
-    const turnId=store.events(0).find(e=>e.kind==='turn.started').target.turnId
     assert.match(await finalText(page),/AUTOR claude/)
-    for(const change of ['recuo','histórico','acesso']){
+    for(const change of ['histórico','acesso']){
       await revise(page,'versão desatualizada '+change)
       await page.eval(sel=>{window.previaAnterior=document.querySelector(sel)},reviewText)
-      if(change==='recuo'){
-        const result=await page.eval((target,turnId)=>window.mirai.command({version:1,operationId:crypto.randomUUID(),action:'chat.rewind',target,payload:{turnId}}),target,turnId)
-        assert.equal(result.turns,1)
-      }else if(change==='histórico'){
+      if(change==='histórico'){
         store.append({target,operationId:crypto.randomUUID()},'chat.message',{role:'user',text:'Arquivo novo confirmado'})
       }else{
         await page.eval(target=>window.mirai.command({version:1,operationId:crypto.randomUUID(),action:'session.setAccessMode',target,payload:{accessMode:'read-only'}}),target)
@@ -3676,20 +3672,25 @@ test('REV PASS-12 mudar histórico ou acesso exige nova revisão antes de qualqu
       await sendReview(page)
       await waitFor(page,sel=>document.querySelector(sel)&&document.querySelector(sel)!==window.previaAnterior &&
         document.querySelector('dialog [role=alert]')?.textContent.includes('Confira a prévia atualizada'),reviewText)
-      if(change==='recuo'){
-        assert.equal(await finalText(page),'')
-        assert.equal(await page.eval(()=>document.querySelectorAll('.handoff-messages input').length),0)
-        assert.ok(await page.eval(()=>document.querySelector('dialog .primary').disabled))
-      }else{
-        assert.equal(await finalText(page),'Arquivo novo confirmado')
-        assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.handoff-messages label span')].map(el=>el.lastChild.textContent)),['Arquivo novo confirmado'])
-      }
+      const entries=['AUTOR claude','Resposta de claude','Arquivo novo confirmado']
+      assert.equal(await finalText(page),entries.join('\n'))
+      assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.handoff-messages label span')].map(el=>el.lastChild.textContent)),entries)
       assert.deepEqual((await transport(page)).filter(r=>r.agent==='opencode'&&r.action==='send'),[])
     }
     await revise(page,'somente a revisão final')
     await sendReview(page);await waitFor(page,()=>!document.querySelector('dialog'))
     assert.deepEqual((await transport(page)).filter(r=>r.agent==='opencode'&&r.action==='send').map(r=>r.text),['somente a revisão final'])
   })
+})
+
+test('Menu da mensagem conserva copiar e retira Voltar até aqui', async t => {
+  const page=await handoffPage(t)
+  const {buttons,copy}=await page.eval(()=>({
+    buttons:[...document.querySelectorAll('.user-actions button')].map(button=>button.textContent.trim()),
+    copy:!!document.querySelector('.user-actions button[aria-label="Copiar mensagem"]'),
+  }))
+  assert.equal(copy,true)
+  assert.ok(!buttons.includes('Voltar até aqui'))
 })
 
 async function pendingTransfer(t,visit){

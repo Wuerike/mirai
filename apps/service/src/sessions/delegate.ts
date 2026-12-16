@@ -15,7 +15,7 @@ import { edit, enqueue, initQueue, next, pause, queued, remove, resume, type Mes
 import { lastRequest, Requests } from './requests'
 import { initAttachments, loadImages, readImages, saveImages, withoutImages } from './attachments'
 import { toolPolicy } from './permissions'
-import { fork, rewind } from './rewind'
+import { fork } from './rewind'
 import { changeSession } from './lifecycle'
 import { listSessions } from './directory'
 import { mentionedSessionStatus, mentionedTerminal } from './mentionedResources'
@@ -878,8 +878,7 @@ export class Chats {
     app.setAccess(mode, mediated, `Mirai: modo de acesso agora é ${modeLabels[mode]}`)
   }
 
-  /** `chat.rewind` and `chat.fork`, holding the session while Claude reopens. */
-  rewind(request: Command) { return this.serial(request.target, () => request.action === 'chat.fork' ? fork(this, request) : rewind(this, request)) }
+  fork(request: Command) { return this.serial(request.target, () => fork(this, request)) }
 
   /** `chat.respond`: the person's answer to an approval or question card. */
   respond(request: Command) {
