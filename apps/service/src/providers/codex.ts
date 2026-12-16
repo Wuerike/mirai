@@ -41,7 +41,7 @@ type CodexLaunch=(cwd:string,env?:NodeJS.ProcessEnv,restricted?:boolean,signal?:
 const codexThreadId=/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i
 const codexInitialize={clientInfo:{name:'mirai',version:manifest.version},capabilities:{experimentalApi:true}}
 
-function supportsCompaction(userAgent:unknown) {
+function supportsModernSessionOperations(userAgent:unknown) {
   const version=typeof userAgent==='string'?/^mirai\/(\d+)\.(\d+)\.(\d+)(?:\s|$)/.exec(userAgent):null
   if(!version)return false
   const [major,minor,patch]=version.slice(1).map(Number)
@@ -109,6 +109,7 @@ export class Codex implements ChatProvider {
   private at=0
   private sending=false
   private canCompact=false
+  private supportsDaemonFlag=false
   private compaction?:NativeCompaction
   private model?:string
   private effort?:EffortLevel
@@ -124,7 +125,8 @@ export class Codex implements ChatProvider {
     this.rpc=rpc
     this.tools=new Set(tools.map(tool=>String(tool.name)))
     const init=await rpc.request('initialize',codexInitialize)
-    this.canCompact=!options.summary&&supportsCompaction(init.userAgent)
+    this.supportsDaemonFlag=supportsModernSessionOperations(init.userAgent)
+    this.canCompact=!options.summary&&this.supportsDaemonFlag
     this.profile=typeof init.codexHome==='string'?init.codexHome:undefined
     this.program=program
     rpc.notify('initialized')
@@ -270,7 +272,8 @@ export class Codex implements ChatProvider {
     if(this.empty)await rpc.request('thread/name/set',{threadId,name:title},8000)
     const messages=await codexTerminalMessages(rpc,program.cwd,threadId)
     return {origin:{provider:'codex' as const,threadId,profile,cwd:this.cwd,
-      checkpoint:messages.length?{id:messages.at(-1)!.id}:null},program,args:['resume',threadId]}
+      checkpoint:messages.length?{id:messages.at(-1)!.id}:null},program,
+      args:[...this.supportsDaemonFlag?['--no-daemon']:[],'resume',threadId]}
   }
   async readTerminalHistory(origin:SessionViewOrigin) {
     const {threadId,checkpoint:since}=origin

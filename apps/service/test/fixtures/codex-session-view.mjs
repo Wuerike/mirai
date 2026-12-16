@@ -14,7 +14,8 @@ for await(const line of createInterface({input:process.stdin})){
   if(id===undefined)continue
   let value={}
   switch(method){
-    case 'initialize': value={codexHome:flavor==='foreign-profile'?cwd+'-other':cwd};break
+    case 'initialize': value={codexHome:flavor==='foreign-profile'?cwd+'-other':cwd,
+      ...(flavor==='empty'&&{userAgent:'mirai/0.177.4 (Windows 10.0.26300; x86_64) unknown (mirai; 0.5.1)'})};break
     case 'account/read': value={requiresOpenaiAuth:false};break
     case 'thread/start':
     case 'thread/resume': value={thread:{id:thread,cwd}};break

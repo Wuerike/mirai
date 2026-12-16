@@ -45,7 +45,7 @@ test('MIRAI-SESSION-VIEW T11 Codex reserva o ID vazio sem iniciar turno',async t
   await app.open()
   const {origin,args}=await app.prepareTerminal({threadId:thread,title:'Sessão vazia'})
   assert.equal(readFileSync(persisted,'utf8'),'named')
-  assert.deepEqual(args,['resume',thread])
+  assert.deepEqual(args,['--no-daemon','resume',thread])
   assert.deepEqual(origin,{provider:'codex',cwd,profile:cwd,threadId:thread,checkpoint:null})
   await app.close()
   assert.deepEqual((await create().readTerminalHistory(origin)).messages,[])
@@ -57,7 +57,8 @@ test('MIRAI-SESSION-VIEW T11 Codex pagina e importa mensagens originais após a 
   const {create,thread,trace}=codexTerminalFixture(t)
   const app=create()
   await app.open(thread)
-  const {origin}=await app.prepareTerminal({threadId:thread,title:'Sessão'})
+  const {origin,args}=await app.prepareTerminal({threadId:thread,title:'Sessão'})
+  assert.deepEqual(args,['resume',thread])
   const history=await create().readTerminalHistory({...origin,checkpoint:{id:'before:before-answer'}})
   assert.deepEqual(history.messages.map(message=>[message.id,message.text,message.at]),[
     ['interrupted:interrupted-user','Com interrupção',2000],
