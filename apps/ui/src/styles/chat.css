@@ -450,3 +450,33 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
   .picker-effort-options > button { min-height: 23px; }
   .picker-effort-options > button::before { display: none; }
 }
+
+.picker-review { position: absolute; inset: 0; display: grid; grid-template-rows: auto minmax(0,1fr) auto; background: var(--raised); }
+.picker-review > header { display: flex; align-items: center; gap: 4px; min-height: 45px; padding: 5px 10px; border-bottom: 1px solid var(--line); background: var(--side); }
+.picker-review > header button { gap: 4px; min-height: 27px; padding: 3px 6px; color: var(--text-soft); font-size: var(--fs-xs); }
+.picker-review h2 { margin: 0; font-size: var(--fs-md); outline: none; }
+.picker-review-body { display: grid; align-content: start; gap: 12px; min-height: 0; padding: 12px; overflow: auto; }
+.picker-review-route { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; gap: 9px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--side); color: var(--text-soft); }
+.picker-review-agent { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.picker-review-agent div { display: grid; min-width: 0; }
+.picker-review-agent strong { color: var(--text); font-size: var(--fs-sm); }
+.picker-review-agent:last-child strong { color: var(--accent); }
+.picker-review-agent small, .picker-review-mode small { display: block; color: var(--text-soft); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.picker-review fieldset { display: grid; gap: 2px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.picker-review legend { padding: 0 0 5px; font-size: var(--fs-xs); font-weight: 600; }
+.picker-review-mode { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 8px; min-height: 47px; padding: 5px 8px; border: 1px solid transparent; border-radius: var(--r-md); cursor: pointer; }
+.picker-review-mode:hover { background: var(--hover); }
+.picker-review-mode:has(input:checked) { border-color: var(--accent-line); background: var(--accent-soft); }
+.picker-review-mode strong { color: var(--text); font-size: var(--fs-sm); font-weight: 600; }
+.picker-review-mode input { margin: 0 3px 0 0; accent-color: var(--accent); }
+.picker-review-mode .icon { width: 15px; }
+.picker-review .picker-footer { border-top: 1px solid var(--line); }
+@container conversation (max-width: 555px) {
+  .picker-review-body { padding: 10px; }
+  .picker-review-route { gap: 5px; padding-inline: 7px; }
+  .picker-review-agent { gap: 4px; }
+}
+.picker-switch-notice { display: flex; gap: 7px; align-items: center; }
+.picker-switch-notice strong { display: block; color: var(--warn); font-weight: 500; }
+.picker-switch-notice small { display: block; }
+.picker-common-filters button { white-space: nowrap; }

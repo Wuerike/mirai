@@ -1,3 +1,4 @@
+import {PickerHandoffReview} from "../../ui/src/chat/PickerHandoffReview"
 import "./picker-fixture.css"
 import {ModelCatalogPanel,PickerAgentMark,effortLabel,type CatalogAgent,type PickerSelection} from "../../ui/src/chat/ModelCatalogPanel"
 import {modelKey,type PickerModel} from "../../ui/src/chat/pickerRules"
@@ -5,7 +6,7 @@ import {saveModelFavorite} from "../../ui/src/settings/modelFavorites"
 import {useRef,useState,type ReactNode} from "react"
 import {MenuButton} from "../../ui/src/ui/Menu"
 import { createRoot, type Root } from 'react-dom/client'
-import { sessionKey, type Target } from '@mirai/contracts'
+import { sessionKey, type Target,type HandoffMode } from '@mirai/contracts'
 import { Composer } from '../../ui/src/chat/Composer'
 import type { Session } from '../../ui/src/navigation'
 
@@ -106,6 +107,13 @@ function PickerDemo({options}:{options:PickerDemo}){
   const [agents,setAgents]=useState(()=>demoAgents(options))
   const confirmed:PickerSelection={model:opus,effort:'high'}
   const [selection,setSelection]=useState<PickerSelection>(confirmed)
+  const [review,setReview]=useState(false)
+  const [mode,setMode]=useState<HandoffMode>()
+  const switching=options.started&&selection.model.provider!==confirmed.model.provider
+  function back(){
+    setReview(false)
+    requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('.picker-search input')?.focus())
+  }
   return <section className="conversation-body picker-demo" style={{width:options.width??872,height:demoHeight}}>
     <header className="session-title-heading"><span>Sessão de teste</span><small>{options.started?'Sessão iniciada':'Rascunho'}</small></header>
     <div className="history-scroll"/>
@@ -115,13 +123,18 @@ function PickerDemo({options}:{options:PickerDemo}){
         <MenuButton label="Agente, modelo e esforço" role="dialog" placement="above" menuClassName="model-catalog-menu"
           button={<><PickerAgentMark provider="claude"/>Claude Code <span>·</span> <b>Opus 4.6</b> <span>·</span>
             <span className="picker-trigger-effort">{effortLabel('high')}</span></>} className="composer-chip picker-trigger"
-          onOpen={()=>setSelection(confirmed)}>
-          {()=> <ModelCatalogPanel agents={agents} confirmed={confirmed} selection={selection}
+          onOpen={()=>{setSelection(confirmed);setReview(false);setMode(undefined)}}
+          onEscape={()=>{if(!review)return false;back();return true}}>
+          {close=> <><ModelCatalogPanel agents={agents} hidden={review} confirmed={confirmed} selection={selection}
             onSelect={model=>setSelection({model,effort:modelKey(model)===modelKey(opus)?'high':model.defaultEffort})}
             onEffort={effort=>setSelection({...selection,effort})}
             onRetry={provider=>setAgents(items=>items.map(agent=>agent.id===provider?
               {...agent,state:'ready',models:catalogModels.filter(model=>model.provider===provider)}:agent))}
-            action={<button type="button" className="primary" disabled={modelKey(selection.model)===modelKey(opus)&&selection.effort==='high'}>Aplicar</button>}/>}
+            notice={switching&&<div className="picker-switch-notice"><span aria-hidden="true">⇄</span><div><strong>Trocar de agente requer um handoff</strong><small>Destino · Codex · GPT-5.4</small></div></div>}
+            action={<button type="button" className="primary" onClick={()=>{setReview(!!switching);setMode(undefined)}}
+              disabled={modelKey(selection.model)===modelKey(opus)&&selection.effort==='high'}>{switching?'Revisar troca':'Aplicar'}</button>}/>
+          {review&&<PickerHandoffReview origin={confirmed} review={{id:'fixture',selection,resume:false}} mode={mode}
+            onBack={back} onMode={setMode} onConfirm={close}/>}</>}
         </MenuButton>
         <span className="composer-mode"><button type="button" className="composer-chip">Padrão</button></span>
         <button type="button" className="composer-send" disabled aria-label="Enviar">↑</button>

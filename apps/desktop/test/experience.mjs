@@ -5579,3 +5579,63 @@ test('PICKER-C32 Respeita o padrão do modelo e restaura esforço confirmado',as
   await pick(page,pickerModel('claude','opus'))
   assert.equal(await selectedEffort(page),'high')
 })
+
+const pickerReview='.picker-review',reviewButton='.picker-catalog .picker-footer button'
+async function openReviewDemo(t,options={}){
+  const page=await openPickerDemo(t,{...options,started:true})
+  await pick(page,pickerModel('codex','gpt'))
+  return page
+}
+test('PICKER-C38 Revisão mantém posição largura e altura',async t=>{
+  for(const width of [872,368]){
+    const page=await openReviewDemo(t,{width})
+    const box=()=>page.eval(selector=>document.querySelector(selector).getBoundingClientRect().toJSON(),picker)
+    const before=await box()
+    assert.equal(await page.eval(selector=>document.querySelector(selector).textContent,reviewButton),'Revisar troca')
+    if(width===872)await pickerCapture(page,'handoff-aviso')
+    await pick(page,reviewButton)
+    await waitFor(page,()=>document.activeElement?.textContent==='Revisar troca de agente')
+    assert.deepEqual(await box(),before)
+    await pick(page,pickerReview+' input[value=summary]')
+    await pickerCapture(page,width===872?'handoff-revisao':'handoff-revisao-estreita',width)
+  }
+})
+test('PICKER-C39 Voltar conserva busca filtro modelo esforço e rolagem',async t=>{
+  const page=await openReviewDemo(t,{long:true})
+  await pick(page,pickerFilter('codex'))
+  await pick(page,pickerEffort('high'))
+  await pick(page,pickerSearch)
+  await page.type('gpt')
+  await page.eval(()=>{document.querySelector('.picker-model-list').scrollTop=170})
+  const state=()=>page.eval(()=>({
+    filter:document.querySelector('[data-filter=codex][aria-pressed=true]')?.dataset.filter,
+    query:document.querySelector('.picker-search input').value,
+    model:document.querySelector('.picker-model-row[data-selected=true]').dataset.model,
+    effort:document.querySelector('[role=radio][aria-checked=true]').dataset.effort,
+    scroll:document.querySelector('.picker-model-list').scrollTop,
+  }))
+  const before=await state()
+  assert.deepEqual(before,{filter:'codex',query:'gpt',model:'gpt',effort:'high',scroll:170})
+  for(const back of [()=>pick(page,pickerReview+' header button'),()=>page.key('Escape')]){
+    await pick(page,reviewButton)
+    await back()
+    await waitFor(page,selector=>document.activeElement?.matches(selector),pickerSearch)
+    assert.deepEqual(await state(),before)
+  }
+})
+test('PICKER-C40 Só habilita confirmação de troca após escolher modo',async t=>{
+  const page=await openReviewDemo(t)
+  await pick(page,reviewButton)
+  assert.equal(await page.eval(()=>document.querySelector('.picker-review footer button').disabled),true)
+  assert.equal(await page.eval(()=>document.querySelectorAll('.picker-review input:checked').length),0)
+})
+test('PICKER-C41 Oferece os dois modos sem estimar limites do provider',async t=>{
+  const page=await openReviewDemo(t)
+  await pick(page,reviewButton)
+  for(const mode of ['summary','history']){
+    await pick(page,`.picker-review input[value=${mode}]`)
+    assert.equal(await page.eval(()=>document.querySelector('.picker-review input:checked').value),mode)
+    assert.equal(await page.eval(()=>document.querySelector('.picker-review footer button').disabled),false)
+  }
+  assert.equal(await page.eval(()=>!!document.querySelector('.picker-review textarea, .picker-review pre')),false)
+})
