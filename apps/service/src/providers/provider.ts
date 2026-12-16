@@ -73,6 +73,7 @@ export interface SessionTerminalPlan {
   origin: SessionViewOrigin
   program: AgentProgram
   args: string[]
+  applyNativePolicy?:()=>Promise<void>
 }
 
 /** A transfer can proceed only after the source transport has released its process. */

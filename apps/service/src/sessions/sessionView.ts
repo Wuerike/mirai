@@ -131,6 +131,9 @@ async function openSessionTerminal(chats: Chats, request: Command,session:ChatSe
   const { generation }=beginSessionView(store,request,origin)
   publishView(chats,request,latest)
 
+  let policyFailure:unknown
+  try { await plan.applyNativePolicy?.() }
+  catch(error) { policyFailure=error??appError('agentTerminalStartFailed') }
   const closing=chats.disconnectSession(session.id,true)
   try {
     await awaitAgentExit(closing)
@@ -143,6 +146,10 @@ async function openSessionTerminal(chats: Chats, request: Command,session:ChatSe
       }
     }).catch(()=>{})
     throw error
+  }
+  if (policyFailure!==undefined) {
+    finishSessionView(store,session.id,generation,'opening')
+    throw policyFailure
   }
   const target=chats.target(latest)
   let terminalId:string|undefined

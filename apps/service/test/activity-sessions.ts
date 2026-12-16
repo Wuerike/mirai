@@ -900,6 +900,30 @@ test('MIRAI-SESSION-VIEW T9 publica abertura, saída e volta da mesma sessão',{
     ['opening','opening','terminal','terminal','terminal','returning','idle'])
 })
 
+test('MIRAI-SESSION-VIEW T7 fecha o adaptador se a aplicação da política nativa falhar',{timeout:30000},async t=>{
+  const {store,chats,first,control,call,enter,trace,sent,openings}=await sessionViewFixture(t)
+  let attempted=false
+  control.plan={applyNativePolicy:async()=>{
+    assert.equal(readSessionView(store,first.sessionId!)?.phase,'opening')
+    assert.equal(liveTerminalCount(store),0)
+    trace.push('native-policy')
+    attempted=true
+    throw appError('agentTerminalStartFailed')
+  }}
+  await assert.rejects(enter(),{issue:{code:'agentTerminalStartFailed',args:[]}})
+  assert.equal(attempted,true)
+  assert.deepEqual(trace,['prepare','native-policy','close'])
+  assert.equal(readSessionView(store,first.sessionId!),undefined)
+  assert.equal(liveTerminalCount(store),0)
+  const original=chats.session(first).thread_id
+  assert.ok(original)
+  await call('chat.send',first,{text:'Após falha de política'})
+  assert.deepEqual(openings.map(({thread,mode})=>({thread,mode})),[
+    {thread:undefined,mode:'ask-for-approval'},{thread:original,mode:'ask-for-approval'},
+  ])
+  assert.deepEqual(sent,[{thread:original,text:'Após falha de política'}])
+})
+
 test('MIRAI-SESSION-VIEW T19 negocia a abertura antes de liberar a digitação',{timeout:30000},async t=>{
   const {first,control,call,enter,finish}=await sessionViewFixture(t)
   control.queryTerminal=true

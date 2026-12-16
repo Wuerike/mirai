@@ -43,14 +43,39 @@ test('MIRAI-SESSION-VIEW T11 Codex reserva o ID vazio sem iniciar turno',async t
   const {create,thread,cwd,persisted,trace}=codexTerminalFixture(t,'empty')
   const app=create()
   await app.open()
-  const {origin,args}=await app.prepareTerminal({threadId:thread,title:'Sessão vazia'})
+  const {origin,args,applyNativePolicy}=await app.prepareTerminal({threadId:thread,title:'Sessão vazia'})
   assert.equal(readFileSync(persisted,'utf8'),'named')
   assert.deepEqual(args,['--no-daemon','resume',thread])
   assert.deepEqual(origin,{provider:'codex',cwd,profile:cwd,threadId:thread,checkpoint:null})
+  assert.equal(trace().some(row=>row.method==='thread/settings/update'),false)
+  assert.equal(typeof applyNativePolicy,'function')
+  await applyNativePolicy!()
+  assert.deepEqual(trace().find(row=>row.method==='thread/settings/update').params,
+    {threadId:thread,approvalPolicy:'never',approvalsReviewer:'user',sandboxPolicy:{type:'dangerFullAccess'}})
   await app.close()
   assert.deepEqual((await create().readTerminalHistory(origin)).messages,[])
   assert.ok(trace().some(row=>row.method==='thread/name/set'&&row.params.name==='Sessão vazia'))
   assert.ok(trace().every(row=>row.method!=='turn/start'))
+})
+
+test('MIRAI-SESSION-VIEW T11 Codex aplica um perfil nativo nomeado sem abrir turno',async t=>{
+  const {create,thread,cwd,trace}=codexTerminalFixture(t,'native-profile')
+  const app=create()
+  await app.open(thread)
+  const plan=await app.prepareTerminal({threadId:thread,title:'Sessão'})
+  assert.deepEqual(trace().find(row=>row.method==='thread/start').params,{cwd,ephemeral:true})
+  await plan.applyNativePolicy!()
+  assert.deepEqual(trace().find(row=>row.method==='thread/settings/update').params,
+    {threadId:thread,approvalPolicy:'on-request',approvalsReviewer:'user',permissions:'native-workspace'})
+  assert.ok(trace().every(row=>row.method!=='turn/start'))
+})
+
+test('MIRAI-SESSION-VIEW T11 Codex recusa uma política sem origem nativa comprovada',async t=>{
+  const {create,thread,trace}=codexTerminalFixture(t,'native-policy-failure')
+  const app=create()
+  await app.open(thread)
+  await assert.rejects(app.prepareTerminal({threadId:thread,title:'Sessão'}),{issue:{code:'agentTerminalOriginUnavailable',args:[]}})
+  assert.ok(trace().every(row=>row.method!=='thread/settings/update'))
 })
 
 test('MIRAI-SESSION-VIEW T11 Codex pagina e importa mensagens originais após a âncora',async t=>{

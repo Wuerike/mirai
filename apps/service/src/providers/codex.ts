@@ -48,6 +48,21 @@ function supportsModernSessionOperations(userAgent:unknown) {
   return major>0||minor>177||minor===177&&patch>=4
 }
 
+async function codexTerminalPolicy(rpc:LineRpc,cwd:string,threadId:string):Promise<Data> {
+  // The app-server can resolve its own defaults and named profiles without a model turn.
+  const native=await rpc.request('thread/start',{cwd,ephemeral:true},8000)
+  if(!isRecord(native.thread)||native.thread.ephemeral!==true||typeof native.thread.id!=='string'||native.thread.id===threadId)
+    throw appError('agentTerminalOriginUnavailable')
+  const {approvalPolicy,approvalsReviewer,activePermissionProfile,sandbox}=native
+  if(typeof approvalPolicy!=='string'&&!(isRecord(approvalPolicy)&&isRecord(approvalPolicy.granular)))
+    throw appError('agentTerminalOriginUnavailable')
+  const review=typeof approvalsReviewer==='string'?{approvalsReviewer}:{}
+  if(isRecord(activePermissionProfile)&&typeof activePermissionProfile.id==='string'&&activePermissionProfile.id)
+    return {threadId,approvalPolicy,...review,permissions:activePermissionProfile.id}
+  if(!isRecord(sandbox)||typeof sandbox.type!=='string')throw appError('agentTerminalOriginUnavailable')
+  return {threadId,approvalPolicy,...review,sandboxPolicy:sandbox}
+}
+
 interface NativeCompaction {
   start:(turnId:string)=>void
   reject:(error:Error)=>void
@@ -271,9 +286,11 @@ export class Codex implements ChatProvider {
       throw appError('agentTerminalOriginUnavailable')
     if(this.empty)await rpc.request('thread/name/set',{threadId,name:title},8000)
     const messages=await codexTerminalMessages(rpc,program.cwd,threadId)
+    const policy=this.supportsDaemonFlag?await codexTerminalPolicy(rpc,program.cwd,threadId):undefined
     return {origin:{provider:'codex' as const,threadId,profile,cwd:this.cwd,
       checkpoint:messages.length?{id:messages.at(-1)!.id}:null},program,
-      args:[...this.supportsDaemonFlag?['--no-daemon']:[],'resume',threadId]}
+      args:[...this.supportsDaemonFlag?['--no-daemon']:[],'resume',threadId],
+      ...(policy&&{applyNativePolicy:async()=>{await rpc.request('thread/settings/update',policy,8000)}})}
   }
   async readTerminalHistory(origin:SessionViewOrigin) {
     const {threadId,checkpoint:since}=origin

@@ -15,9 +15,18 @@ for await(const line of createInterface({input:process.stdin})){
   let value={}
   switch(method){
     case 'initialize': value={codexHome:flavor==='foreign-profile'?cwd+'-other':cwd,
-      ...(flavor==='empty'&&{userAgent:'mirai/0.177.4 (Windows 10.0.26300; x86_64) unknown (mirai; 0.5.1)'})};break
+      ...(['empty','native-profile','native-policy-failure'].includes(flavor)&&{userAgent:'mirai/0.177.4 (Windows 10.0.26300; x86_64) unknown (mirai; 0.5.1)'})};break
     case 'account/read': value={requiresOpenaiAuth:false};break
     case 'thread/start':
+      if(params.ephemeral&&!params.dynamicTools){
+        value={thread:{id:thread+'-ephemeral',cwd,ephemeral:flavor!=='native-policy-failure'},
+          approvalPolicy:flavor==='native-profile'?'on-request':'never',approvalsReviewer:'user',
+          activePermissionProfile:flavor==='native-profile'?{id:'native-workspace'}:null,
+          sandbox:{type:'dangerFullAccess'}}
+        break
+      }
+      value={thread:{id:thread,cwd}}
+      break
     case 'thread/resume': value={thread:{id:thread,cwd}};break
     case 'thread/name/set': writeFileSync(persisted,'named');break
     case 'thread/read':
