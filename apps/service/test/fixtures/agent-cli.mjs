@@ -184,7 +184,8 @@ async function handle({method,params,id,result,error}){
   if(method==='thread/compact/start'){
     assert.equal(params.threadId,thread)
     if(behavior==='compact-unavailable'){send({id,error:{code:-32601,message:'Método indisponível'}});return}
-    const compact=turnId=randomUUID()
+    turnId=randomUUID()
+    const compact=turnId
     const boundary={type:'contextCompaction',id:'fixture-compaction'}
     notify('turn/started',{threadId:thread,turn:{id:compact,status:'inProgress'}})
     notify('item/completed',{threadId:'foreign-thread',turnId:compact,item:boundary})
