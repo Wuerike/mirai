@@ -35,7 +35,7 @@ export function migrateSessionViews(sql: DatabaseSync) {
       conversation TEXT NOT NULL, provider TEXT NOT NULL,
       thread_id TEXT NOT NULL, profile TEXT NOT NULL, cwd TEXT NOT NULL,
       checkpoint TEXT,
-      terminal_id TEXT, process_id INTEGER,
+      terminal_id TEXT, process_id INTEGER, exit_code INTEGER, local_process INTEGER NOT NULL DEFAULT 0,
       CHECK(checkpoint IS NULL OR json_valid(checkpoint))
     );
     CREATE TABLE native_history_receipts (

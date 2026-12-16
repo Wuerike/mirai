@@ -53,7 +53,7 @@ import { activitySessionTitles } from '../src/sessions/titles'
 import { handoffHistory } from '../src/sessions/handoffContext'
 import { readImages, saveImages } from '../src/sessions/attachments'
 import { activityDirectory } from '../src/sessions/directory'
-import { beginSessionView, beginSessionViewReturn, finishSessionView, readSessionView, recordSessionViewTerminal } from '../src/sessions/sessionViewState'
+import { beginSessionView, beginSessionViewReturn, finishSessionView, readSessionView, recordSessionViewTerminal, type SessionViewOrigin } from '../src/sessions/sessionViewState'
 import { importNativeHistory, type NativeViewHistory } from '../src/sessions/importNativeHistory'
 
 const env={environmentId:'test'}
@@ -242,12 +242,12 @@ test('MIRAI-SESSION-VIEW T2 conserva a intenção e a confirmação em outro pro
   try {
     assert.deepEqual(readSessionView(reloaded,first.sessionId!),{
       ...viewOrigin,sessionId:first.sessionId,conversation:first.conversationId,generation:started.generation,
-      operationId:request.operationId,phase:'opening',terminalId:null,processId:null,
+      operationId:request.operationId,phase:'opening',terminalId:null,processId:null,exitCode:null,localProcess:false,
     })
     recordSessionViewTerminal(reloaded,first.sessionId!,started.generation,{terminalId:'managed-pty',processId:123})
     assert.deepEqual(readSessionView(store,first.sessionId!),{
       ...viewOrigin,sessionId:first.sessionId,conversation:first.conversationId,generation:started.generation,
-      operationId:request.operationId,phase:'terminal',terminalId:'managed-pty',processId:123,
+      operationId:request.operationId,phase:'terminal',terminalId:'managed-pty',processId:123,exitCode:null,localProcess:false,
     })
   } finally { reloaded.close() }
 })
@@ -416,7 +416,7 @@ test('MIRAI-SESSION-VIEW HIST-02 importa uma vez e preserva posição',async t=>
   } finally { reloaded.close() }
 })
 
-test('MIRAI-SESSION-VIEW HIST-03 mantém vínculo quando TUI abre outra conversa',async t=>{
+test('MIRAI-SESSION-VIEW T6 rejeita histórico de outro vínculo nativo',async t=>{
   const {store,chats,first,origin,generation,request,history}=await nativeHistoryFixture(t)
   const before=store.events(0)
   for(const divergent of [{threadId:'another-thread'},{provider:'codex' as const},{profile:'other-profile'},{cwd:'other-directory'}])
@@ -454,10 +454,14 @@ test('MIRAI-SESSION-VIEW T6 reverte eventos e recibos quando a gravação falha 
 async function sessionViewFixture(t:TestContext) {
   const providers=fixtureProviders(), base=providers.claude!
   const trace:string[]=[]
-  const control:{plan?:Partial<SessionTerminalPlan>;problem?:Error;closing?:Promise<void>;exitEarly?:boolean}={}
+  const control:{plan?:Partial<SessionTerminalPlan>;problem?:Error;closing?:Promise<void>;exitEarly?:boolean;
+    read?:(origin:SessionViewOrigin)=>Promise<NativeViewHistory>;
+    returnedThread?:string}={}
+  const openings:{thread?:string;options?:Data;mode:AccessMode}[]=[]
   let prepared:SessionTerminalPlan|undefined
   providers.claude=(cwd,emit,permissions)=>{
     const provider=base(cwd,emit,permissions)
+    const providerOpen=provider.open.bind(provider)
     return Object.assign(provider,{
       prepareTerminal:async ({threadId}: {threadId:string})=>{
         trace.push('prepare')
@@ -472,6 +476,14 @@ async function sessionViewFixture(t:TestContext) {
         }
         return prepared
       },
+      open:async (...args:Parameters<typeof provider.open>)=>{
+        openings.push({thread:args[0],options:args[3]&&{...args[3]},mode:permissions.mode})
+        return control.returnedThread ?? providerOpen(...args)
+      },
+      readTerminalHistory:async (origin:SessionViewOrigin)=>{
+        trace.push('read')
+        return control.read ? control.read(origin) : {...origin,since:origin.checkpoint,complete:true,messages:[]}
+      },
       close:()=>{trace.push('close');return control.closing},
       interrupt:async()=>{trace.push('interrupt')},
     })
@@ -483,7 +495,7 @@ async function sessionViewFixture(t:TestContext) {
     await f.call('terminal.write',f.first,{id,input:'exit\r'})
     await t.waitFor(()=>assert.equal(managedTerminalStatus(f.store,f.first,id)?.exitCode,0),{timeout:12000})
   }
-  return {...f,enter,finish,req,trace,control,prepared:()=>prepared}
+  return {...f,enter,finish,req,trace,control,providers,openings,prepared:()=>prepared}
 }
 
 test('MIRAI-SESSION-VIEW VIEW-07 mantém visão para cinco tipos de pendência',async t=>{
@@ -557,7 +569,7 @@ test('MIRAI-SESSION-VIEW VIEW-15 recupera falha sem mudar o vínculo',{timeout:3
 test('MIRAI-SESSION-VIEW ERR-01 explica indisponibilidade de agente e perfil',async t=>{
   const {store,chats,first,enter,control,trace}=await sessionViewFixture(t)
   await assert.rejects(enter(command('session.viewTerminal',first)),{issue:{code:'agentTerminalPolicyConfirmation',args:[]}})
-  assert.deepEqual(trace,[])
+  assert.equal(trace.length,0)
   control.problem=appError('providerUnavailable','claude')
   await assert.rejects(enter(),{issue:{code:'providerUnavailable',args:['claude']}})
   control.problem=undefined
@@ -581,6 +593,101 @@ test('MIRAI-SESSION-VIEW T7 conserva bloqueio se a saída da origem é incerta',
   assert.equal(liveTerminalCount(store),0)
   assert.deepEqual(trace,['prepare','close'])
   await assert.rejects(call('chat.send',first,{text:'Ainda sem posse'}),{issue:{code:'operationInProgress',args:[]}})
+})
+
+test('MIRAI-SESSION-VIEW T8 requer saída da CLI e restaura a política do chat',{timeout:30000},async t=>{
+  const {store,chats,first,enter,finish,trace,openings,call,sent}=await sessionViewFixture(t)
+  store.sql.prepare('UPDATE chat_sessions SET model=?, effort=? WHERE id=?').run('model-before','high',first.sessionId!)
+  const id=(await enter()).terminalId!
+  const thread=chats.session(first).thread_id
+  const request=command('session.viewChat',first)
+  await assert.rejects(chats.restoreSessionChat(request),{issue:{code:'agentTerminalHasControl',args:[]}})
+  assert.equal(readSessionView(store,first.sessionId!)?.terminalId,id)
+  assert.deepEqual(trace,['prepare','close'])
+  await finish(id)
+  assert.equal((await chats.restoreSessionChat(request)).view,'chat')
+  assert.equal(readSessionView(store,first.sessionId!),undefined)
+  assert.equal(openings.at(-1)?.thread,thread)
+  assert.equal(openings.at(-1)?.mode,'ask-for-approval')
+  assert.equal(openings.at(-1)?.options?.model,'model-before')
+  assert.equal(openings.at(-1)?.options?.effort,'high')
+  await assert.rejects(call('terminal.write',first,{id,input:'x'}),{issue:{code:'terminalUnavailableForThisTarget',args:[]}})
+  await call('chat.send',first,{text:'Primeiro turno de volta'})
+  await t.waitFor(()=>assert.deepEqual(sent,[{thread,text:'Primeiro turno de volta'}]))
+})
+
+test('MIRAI-SESSION-VIEW T8 retoma após reabrir o perfil com saída registrada',{timeout:30000},async t=>{
+  const {store,db,first,enter,finish,providers}=await sessionViewFixture(t)
+  const id=(await enter()).terminalId!
+  await finish(id)
+  const reloaded=new Store(db,env.environmentId)
+  const restarted=chatsFor(reloaded,providers)
+  try {
+    assert.equal(managedTerminalStatus(reloaded,first,id),undefined)
+    assert.equal(readSessionView(reloaded,first.sessionId!)?.generation,readSessionView(store,first.sessionId!)?.generation)
+    assert.equal((await restarted.restoreSessionChat(command('session.viewChat',first))).view,'chat')
+    assert.equal(readSessionView(store,first.sessionId!),undefined)
+  } finally { await restarted.close(); reloaded.close() }
+})
+
+test('MIRAI-SESSION-VIEW T8 mantém histórico local e tenta de novo após leitura parcial',{timeout:30000},async t=>{
+  const {store,chats,first,enter,finish,control,call,sent}=await sessionViewFixture(t)
+  const before=store.append(command('test.old',first),'chat.message',{role:'user',text:'Histórico local'})
+  const id=(await enter()).terminalId!
+  await finish(id)
+  const page=(origin:SessionViewOrigin,complete:boolean):NativeViewHistory=>({...origin,since:origin.checkpoint,
+    checkpoint:{cursor:'response'},complete,messages:[{id:'response',role:'assistant',text:'Resposta nativa',at:10}]})
+  control.read=async origin=>page(origin,false)
+  const request=command('session.viewChat',first)
+  await assert.rejects(chats.restoreSessionChat(request),{issue:{code:'nativeHistoryUnverified',args:[]}})
+  await assert.rejects(call('chat.send',first,{text:'Aguarde histórico'}),{issue:{code:'operationInProgress',args:[]}})
+  assert.equal(readSessionView(store,first.sessionId!)?.phase,'returning')
+  assert.deepEqual(store.events(0).find(e=>e.sequence===before.sequence),before)
+  assert.equal(store.events(0).filter(e=>e.payload.source==='terminal').length,0)
+  control.read=async origin=>page(origin,true)
+  assert.equal((await chats.restoreSessionChat(request)).phase,'idle')
+  assert.equal((await chats.restoreSessionChat(request)).phase,'idle')
+  assert.deepEqual(store.events(0).filter(e=>e.payload.source==='terminal').map(e=>e.payload.text),['Resposta nativa'])
+  assert.equal(sent.length,0)
+})
+
+test('MIRAI-SESSION-VIEW HIST-03 mantém vínculo quando TUI abre outra conversa',{timeout:30000},async t=>{
+  const {store,chats,first,enter,finish,control}=await sessionViewFixture(t)
+  const id=(await enter()).terminalId!
+  const initial=chats.session(first).thread_id
+  await finish(id)
+  const request=command('session.viewChat',first)
+  let activeNativeThread='another-thread'
+  const windows=new Map([
+    ['another-thread',[{id:'other',role:'assistant' as const,text:'Não importa da outra conversa',at:10}]],
+    [initial!,[{id:'original',role:'assistant' as const,text:'Mostra da conversa original',at:10}]],
+  ])
+  control.read=async origin=>{
+    assert.equal(activeNativeThread,'another-thread')
+    const messages=windows.get(origin.threadId)!
+    activeNativeThread=origin.threadId
+    return {...origin,since:origin.checkpoint,complete:true,messages}
+  }
+  assert.equal((await chats.restoreSessionChat(request)).view,'chat')
+  assert.equal(chats.session(first).thread_id,initial)
+  assert.deepEqual(store.events(0).filter(e=>e.payload.source==='terminal').map(e=>e.payload.text),['Mostra da conversa original'])
+})
+
+test('MIRAI-SESSION-VIEW T8 preserva o histórico se a conversa nativa sumir',{timeout:30000},async t=>{
+  const {store,chats,first,enter,finish,control}=await sessionViewFixture(t)
+  const original=store.append(command('test.old',first),'chat.message',{role:'user',text:'Histórico original'})
+  const id=(await enter()).terminalId!
+  const thread=chats.session(first).thread_id
+  await finish(id)
+  control.read=async()=>{throw appError('agentTerminalOriginUnavailable')}
+  const request=command('session.viewChat',first)
+  await assert.rejects(chats.restoreSessionChat(request),{issue:{code:'agentTerminalOriginUnavailable',args:[]}})
+  control.read=undefined
+  control.returnedThread='replacement-thread'
+  await assert.rejects(chats.restoreSessionChat(request),{issue:{code:'agentTerminalOriginUnavailable',args:[]}})
+  assert.equal(chats.session(first).thread_id,thread)
+  assert.deepEqual(store.events(0).find(e=>e.sequence===original.sequence),original)
+  assert.equal(readSessionView(store,first.sessionId!)?.phase,'returning')
 })
 
 const unavailableSelection=(error:unknown)=>{

@@ -5,7 +5,7 @@ import {isProviderName,providerNames} from '@mirai/contracts'
 import { createHash, randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { accessModes, command, readResourceMention, sessionAccessMode, sessionKey, type AccessMode, type Command, type Data, type EffortLevel, type Target } from '@mirai/contracts'
-import { accessUnchanged, providerMessageText, ProviderRejected, type ChatProvider, type Content, type OpenOptions, type ProviderAccess, type ProviderEvent, type ProviderId, type ProviderRegistry } from '../providers/provider'
+import { accessUnchanged, awaitAgentExit, providerMessageText, ProviderRejected, type ChatProvider, type Content, type OpenOptions, type ProviderAccess, type ProviderEvent, type ProviderId, type ProviderRegistry } from '../providers/provider'
 import { providerRegistry } from '../providers/registry'
 import type { ChatItem } from '../providers/translate'
 import { edit, enqueue, initQueue, next, pause, queued, recordRouteDecision, remove, resume, type MessageRoute, type Queued } from './queue'
@@ -14,8 +14,8 @@ import { sessionExecute } from './execute'
 import { clearGrants, initGrants } from './permissions'
 import { initAttachments, loadImages, readImages, saveImages, withoutImages } from './attachments'
 import { changeSession } from './lifecycle'
-import { requireChatControl, sessionViewBlocker } from './sessionViewState'
-import { openSessionTerminal } from './sessionView'
+import { readSessionView, requireChatControl, sessionViewBlocker } from './sessionViewState'
+import { openSessionTerminal, restoreSessionChat, type RestoreChatView } from './sessionView'
 import { checkDirectoryScope, listSessions } from './directory'
 import { mentionedSessionStatus, mentionedTerminal } from './mentionedResources'
 import { confirmInHistory, sendSessionMessage } from './message'
@@ -231,6 +231,10 @@ export class Chats {
     return this.serial(request.target,()=>openSessionTerminal(this,request))
   }
 
+  restoreSessionChat(request:Command) {
+    return this.serial(request.target,()=>restoreSessionChat(this,request))
+  }
+
   createSession(request:Command) {
     return this.store.once(request,()=>{
       const workspace=textField(request.target.workspaceId,'Atividade')
@@ -390,23 +394,35 @@ export class Chats {
   }
 
   /** The session's agent process, opened on first use. Options can reopen it at an earlier point. */
-  async connect(session: ChatSession, options: OpenOptions = {}, persist=true, stage?:Staging): Promise<ChatProvider> {
-    await this.closing.get(session.id)
+  async connect(session: ChatSession, options: OpenOptions = {}, persist=true, stage?:Staging, restore?:RestoreChatView): Promise<ChatProvider> {
+    const checkControl=()=>{
+      if (!restore) return requireChatControl(this.store,session.id)
+      const view=readSessionView(this.store,session.id)
+      if (view?.phase!=='returning' || view.generation!==restore.generation) throw appError('operationInProgress')
+    }
+    if (restore) await awaitAgentExit(this.closing.get(session.id))
+    else await this.closing.get(session.id)
     this.session(this.target(session))
-    requireChatControl(this.store,session.id)
+    checkControl()
     if (archived(this.store,session.workspace)) return Promise.reject(appError('activityArchived'))
     if(persist && this.preparing.has(session.id))throw appError('agentSwitchInProgress')
     const factory=await this.requireInstalled(session)
     const latest = this.session(this.target(session))
-    requireChatControl(this.store,session.id)
+    checkControl()
     if (persist && this.preparing.has(session.id)) throw appError('agentSwitchInProgress')
-    if (persist && latest.provider !== session.provider) return this.connect(latest,options)
+    if (persist && latest.provider !== session.provider) {
+      if (restore) throw appError('agentTerminalOriginUnavailable')
+      return this.connect(latest,options)
+    }
     if (persist) Object.assign(session,latest)
     const current = this.connections.get(session.id)
+    if (current && restore) throw appError('operationInProgress')
     if (current&&!stage) return current
     const fileInstructions = draftsInstructions(this, session)
     const target = this.target(session)
-    const active=()=>stage?stage.promoted:persist || this.store.sql.prepare('SELECT provider FROM chat_sessions WHERE id=?').get(session.id)?.provider===session.provider
+    const active=()=>stage?stage.promoted:
+      (!restore || !sessionViewBlocker(this.store,session.id)) &&
+      (persist || this.store.sql.prepare('SELECT provider FROM chat_sessions WHERE id=?').get(session.id)?.provider===session.provider)
     let opened = false
     const receive = (event:ProviderEvent) => {
       if (this.closed) return
@@ -417,7 +433,7 @@ export class Chats {
         return
       }
       if (this.connections.get(session.id) !== connection) return
-      if(!active()){
+      if(!active() && (!restore || event.kind!=='disconnected')){
         if(event.kind==='tool')app.toolResult(event.requestId,'A passagem aguarda confirmação',false)
         return
       }
@@ -442,14 +458,16 @@ export class Chats {
     const priorThread = session.thread_id
     const legacyCatalog = provider === 'codex' && !!priorThread && !this.store.sql.prepare(`SELECT 1 FROM native_session_tool_catalogs
       WHERE conversation=? AND provider=? AND thread=? AND version>=?`).get(session.conversation, provider, priorThread, catalogVersion)
-    const connection = app.open(priorThread ?? undefined, sessionTools(!!hasPrevious),
+    const open = () => app.open(priorThread ?? undefined, sessionTools(!!hasPrevious),
       `${modeInstructions[session.accessMode]} ${historyInstructions} ${fileInstructions} ${sessionToolInstructions}`.trim(),
       { model:session.model??undefined,effort:session.effort??undefined, legacyCatalog, ...provider==='claude'&&priorThread?{
         strictResume:!!this.store.sql.prepare('SELECT 1 FROM native_conversations WHERE conversation=? AND provider=? AND last_sequence>0')
           .get(session.conversation,provider),
       }:{}, ...options })
+    const connection = (restore ? restore.read(app).then(()=>{checkControl();return open()}) : open())
       .then(async thread => {
         if (this.closed || (stage ? !this.staging.has(connection) : this.connections.get(session.id)!==connection)) throw appError('connectionClosed')
+        if (restore && thread!==priorThread) throw appError('agentTerminalOriginUnavailable')
         opened = true
         session.thread_id = thread
         if(persist)this.store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run(thread, session.id)
@@ -460,7 +478,8 @@ export class Chats {
       }).catch(async error => {
         this.staging.delete(connection)
         if (this.connections.get(session.id) === connection) this.connections.delete(session.id)
-        await app.close()
+        if (restore) await awaitAgentExit(this.trackAgentExit(session.id,Promise.resolve().then(()=>app.close()),true))
+        else await app.close()
         if (persist && !this.closed) this.store.append(command('provider.reconnect',target),'provider.intervention',eventErrorFields(error))
         throw error
       })
@@ -1026,16 +1045,21 @@ export class Chats {
     return result
   }
 
-  /** Closes the session's Claude process; the returned promise settles once it is closed. */
-  disconnectSession(id:string) {
+  private trackAgentExit(id:string,closing:Promise<void>,requireExit:boolean) {
+    const clear=()=>{if (this.closing.get(id)===closing) this.closing.delete(id)}
+    this.closing.set(id,closing)
+    void closing.then(clear,()=>{if(!requireExit)clear()})
+    return closing
+  }
+
+  /** Closes the chat transport and reports when its process has exited. */
+  disconnectSession(id:string,requireExit=false) {
     const connection=this.connections.get(id)
     this.connections.delete(id)
     this.requests.expire({ sessionId: id })
     this.endTurns(id,'interrupted')
     if (!connection) return this.closing.get(id)
-    const closing=connection.then(app=>app.close(),()=>{}).finally(()=>this.closing.delete(id))
-    this.closing.set(id,closing)
-    return closing
+    return this.trackAgentExit(id,connection.then(app=>app.close(),()=>{}),requireExit)
   }
 
   disconnectWorkspace(workspace: string) {

@@ -21,6 +21,8 @@ export interface SessionViewTransition extends SessionViewOrigin {
   phase: SessionViewPhase
   terminalId: string | null
   processId: number | null
+  exitCode: number | null
+  localProcess: boolean
 }
 
 export function sessionViewBlocker(store: Store, sessionId: string) {
@@ -36,10 +38,11 @@ export function requireChatControl(store: Store, sessionId: string) {
 
 export function readSessionView(store: Store, sessionId: string): SessionViewTransition | undefined {
   const row = store.sql.prepare(`SELECT session_id AS sessionId, conversation, generation, operation_id AS operationId,
-    phase, provider, thread_id AS threadId, profile, cwd, checkpoint, terminal_id AS terminalId, process_id AS processId
+    phase, provider, thread_id AS threadId, profile, cwd, checkpoint, terminal_id AS terminalId, process_id AS processId,
+    exit_code AS exitCode, local_process AS localProcess
     FROM session_view_transitions WHERE session_id=?`).get(sessionId) as unknown as
-    (Omit<SessionViewTransition, 'checkpoint'> & { checkpoint: string | null }) | undefined
-  if (row) return { ...row, checkpoint: row.checkpoint === null ? null : JSON.parse(row.checkpoint) as Data }
+    (Omit<SessionViewTransition, 'checkpoint'|'localProcess'> & { checkpoint: string | null; localProcess:number }) | undefined
+  if (row) return { ...row, checkpoint: row.checkpoint === null ? null : JSON.parse(row.checkpoint) as Data,localProcess:row.localProcess===1 }
 }
 
 export function beginSessionView(store: Store, request: Command, origin: SessionViewOrigin) {
@@ -67,10 +70,20 @@ export function recordSessionViewTerminal(store: Store, sessionId: string, gener
   if (!result.changes) throw appError('operationInProgress')
 }
 
-export function reserveSessionViewTerminal(store: Store, sessionId: string, generation: string, terminalId: string) {
-  const result=store.sql.prepare(`UPDATE session_view_transitions SET terminal_id=?
-    WHERE session_id=? AND generation=? AND phase='opening' AND terminal_id IS NULL`).run(terminalId,sessionId,generation)
+export function reserveSessionViewTerminal(store: Store, sessionId: string, generation: string, terminalId: string, localProcess:boolean) {
+  const result=store.sql.prepare(`UPDATE session_view_transitions SET terminal_id=?,local_process=?
+    WHERE session_id=? AND generation=? AND phase='opening' AND terminal_id IS NULL`).run(terminalId,localProcess?1:0,sessionId,generation)
   if (!result.changes) throw appError('operationInProgress')
+}
+
+export function recordSessionTerminalProcess(store:Store,sessionId:string,generation:string,terminalId:string,pid:number) {
+  store.sql.prepare(`UPDATE session_view_transitions SET process_id=?
+    WHERE session_id=? AND generation=? AND terminal_id=? AND phase='opening'`).run(pid,sessionId,generation,terminalId)
+}
+
+export function recordSessionTerminalExit(store:Store,sessionId:string,generation:string,terminalId:string,exitCode:number) {
+  store.sql.prepare(`UPDATE session_view_transitions SET exit_code=?
+    WHERE session_id=? AND generation=? AND terminal_id=?`).run(exitCode,sessionId,generation,terminalId)
 }
 
 export function finishSessionView(store: Store, sessionId: string, generation: string, phase: SessionViewPhase) {

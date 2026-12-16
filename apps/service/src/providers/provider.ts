@@ -3,6 +3,7 @@ import type { Answer, Ask } from '../sessions/requests'
 import type { TimelineEvent } from './translate'
 import type { AgentProgram } from './program'
 import type { SessionViewOrigin } from '../sessions/sessionViewState'
+import type { NativeViewHistory } from '../sessions/importNativeHistory'
 
 export type ProviderRejection = 'quota' | 'context' | 'other'
 export class ProviderRejected extends Error {
@@ -79,6 +80,7 @@ export interface ChatProvider {
   sendReviewed?(thread:string,text:string):Promise<string>
   history(thread:string):Promise<Data[]>
   prepareTerminal?(context:{threadId:string;title:string}):Promise<SessionTerminalPlan>
+  readTerminalHistory?(origin:SessionViewOrigin):Promise<NativeViewHistory>
   findHandoffReceipt?(thread:string,marker:string,turnId?:string):Promise<string|undefined>
   interrupt():Promise<void>
   /** Process-backed providers resolve only after their child has exited. */

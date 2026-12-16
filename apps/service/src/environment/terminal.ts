@@ -10,7 +10,7 @@ import type { AgentProgram } from '../providers/program'
 import { nativeTools } from './native'
 import { readyCheckout } from '../files/files'
 import { archived } from '../lifecycle/archive'
-import { readSessionView, reserveSessionViewTerminal } from '../sessions/sessionViewState'
+import { readSessionView, recordSessionTerminalExit, reserveSessionViewTerminal } from '../sessions/sessionViewState'
 
 /** A Claude Code process seen under the terminal's shell; `endedAt` once it is gone. */
 export interface TerminalClaude { pid:number; startedAt:number; endedAt?:number; sessionId?:string; cwd?:string }
@@ -43,7 +43,7 @@ function releaseManagedConpty(pty: IPty) {
 }
 
 function startTerminal(registry: Map<string,Session>, target: Target, path: string, name: string, id: string,
-  program: Pick<AgentProgram,'command'|'processCwd'|'env'>, args: string[], managed?: true) {
+  program: Pick<AgentProgram,'command'|'processCwd'|'env'>, args: string[], managed?: true,onExit?:(code:number)=>void) {
   // The bundled ConPTY closes without node-pty forking a visible console-list helper.
   const pty=spawn(program.command,args,{useConptyDll:process.platform==='win32',
     cwd:nativeTools().cwd(program.processCwd),name:'xterm-256color',cols:80,rows:24,env:program.env})
@@ -62,6 +62,7 @@ function startTerminal(registry: Map<string,Session>, target: Target, path: stri
     clearInterval(watch)
     created.exitCode=exitCode
     if (managed && process.platform==='win32') releaseManagedConpty(pty)
+    onExit?.(exitCode)
     for (const reader of created.readers.values()) reader.wake()
     if (!managed) watchClaude(created)
     if (created.closing) registry.delete(id)
@@ -150,8 +151,10 @@ export function spawnSessionTerminal(store: Store, target: Target, name: string,
     throw appError('terminalUnavailableForThisTarget')
   if (target.workspaceId && archived(store,target.workspaceId)) throw appError('activityArchived')
   const id=randomUUID()
-  if (generation) reserveSessionViewTerminal(store,target.sessionId!,generation,id)
-  const session=startTerminal(registryFor(store),target,String(row.cwd),name,id,program,[...program.prefix,...args],true)
+  if (generation) reserveSessionViewTerminal(store,target.sessionId!,generation,id,!program.fromWindows)
+  const session=startTerminal(registryFor(store),target,String(row.cwd),name,id,program,[...program.prefix,...args],true,(exitCode)=>{
+    if (generation && store.sql.isOpen) recordSessionTerminalExit(store,target.sessionId!,generation,id,exitCode)
+  })
   session.generation=generation
   // ConPTY assigns the process ID asynchronously after connecting its pipes.
   return { ...info(session), get pid(){ return session.pty.pid } }
@@ -315,6 +318,16 @@ export function releaseTerminalReaders(store: Store, owner: object) {
 export function closeTerminals(store:Store) {
   for(const session of sessions.get(store)?.values() ?? []) if(session.exitCode===undefined)session.pty.kill()
   sessions.delete(store)
+}
+
+export async function closeManagedTerminals(store:Store) {
+  const live=[...sessions.get(store)?.values() ?? []].filter(s=>s.generation && s.exitCode===undefined)
+  await Promise.all(live.map(session=>new Promise<void>(resolve=>{
+    const timer=setTimeout(finish,5000)
+    const listener=session.pty.onExit(finish)
+    function finish() { clearTimeout(timer);listener.dispose();resolve() }
+    try { session.pty.kill() } catch { finish() }
+  })))
 }
 
 export function hasWorkspaceProcess(store:Store,id:string){
