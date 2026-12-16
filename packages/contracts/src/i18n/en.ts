@@ -258,6 +258,8 @@ export const enErrors = {
   agentTerminalUnavailable: "The native terminal is unavailable for this agent",
   agentTerminalOriginUnavailable: "Could not verify the agent conversation, profile or directory for the terminal",
   agentNativeCommandUnavailable: "This command is unavailable in the agent's current session",
+  agentNativeCommandContextChanged: "The agent connection changed while loading commands",
+  agentNativeCommandRequiresTerminal: "Open the agent terminal to run this command",
   agentNativeCommandImagesUnavailable: "This native command does not accept attached images",
   codexCompactionUnconfirmed: "Codex did not confirm compaction of this conversation",
   agentTerminalStartFailed: "Could not start the agent in the terminal",

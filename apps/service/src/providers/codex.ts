@@ -233,7 +233,7 @@ export class Codex implements ChatProvider {
   }
   async runCommand(thread:string,content:Content){
     if(!this.rpc||thread!==this.thread)throw appError('codexSessionUnavailable')
-    if(!this.canCompact||providerMessageText(content).trimEnd()!=='/compact')throw appError('agentNativeCommandUnavailable')
+    if(!this.canCompact||providerMessageText(content).trim()!=='/compact')throw appError('agentNativeCommandUnavailable')
     if(content.images?.length)throw appError('agentNativeCommandImagesUnavailable')
     if(this.running)throw appError('codexTurnInProgress')
     this.sending=true

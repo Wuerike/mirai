@@ -266,7 +266,7 @@ export class Claude implements ChatProvider {
     return this.sendTurn(thread,prompt,options)
   }
   async runCommand(thread:string,prompt:Content){
-    const name=providerCommandName(providerMessageText(prompt))
+    const name=providerCommandName(providerMessageText(prompt).trimStart())
     if(!(await this.commands()).some(command=>command.name===name))throw appError('agentNativeCommandUnavailable')
     return this.sendTurn(thread,prompt,{command:true})
   }

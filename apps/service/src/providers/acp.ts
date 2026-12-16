@@ -180,7 +180,7 @@ export class AcpConversation implements ChatProvider {
   }
   get running(){return !!this.turn}
   private isCommand(content:Content){
-    const name=providerCommandName(providerMessageText(content))
+    const name=providerCommandName(providerMessageText(content).trimStart())
     return this.availableCommands.some(command=>command.name===name)
   }
   private canExecuteCommands(){

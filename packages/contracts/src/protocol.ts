@@ -26,6 +26,19 @@ export interface SessionViewConfirmation {
   provider: string
 }
 
+export interface SessionCommandContext extends Data {
+  provider:ProviderName
+  threadId:string|null
+  connectionId:string|null
+}
+
+export interface SessionCommandCatalog extends Data {
+  status:'loading'|'ready'|'empty'
+  context:SessionCommandContext
+  commands:{name:string;description:string;argumentHint:string}[]
+  localOnly?:true
+}
+
 export interface SessionViewStatus extends Data {
   provider: string
   view: 'chat' | 'terminal'

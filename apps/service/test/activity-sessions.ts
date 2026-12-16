@@ -34,7 +34,7 @@ import { dispatch, chatsFor } from '../src/commands'
 import { closeTerminals, liveTerminalCount, managedTerminalStatus, openTerminals, spawnSessionTerminal } from '../src/environment/terminal'
 import { candidates, impediment } from '../src/lifecycle/eligibility'
 import { adoptLegacyFolder } from '../src/lifecycle/removeActivityDisk'
-import type { Content, ProviderEvent, ProviderRegistry, SessionTerminalPlan } from '../src/providers/provider'
+import type { Content, NativeCommand, ProviderEvent, ProviderRegistry, SessionTerminalPlan } from '../src/providers/provider'
 import { providerMessageText } from '../src/providers/provider'
 import { providerRegistry } from '../src/providers/registry'
 import { resolveAgentProgram } from '../src/providers/program'
@@ -534,6 +534,97 @@ test('MIRAI-SESSION-VIEW T13 Copilot não renova o vínculo se há histórico gr
   assert.equal(openings.length,1)
   assert.equal(chats.session(first).thread_id,thread)
   assert.deepEqual(store.events(0).find(e=>e.sequence===original.sequence),original)
+})
+
+async function nativeCommandFixture(t:TestContext){
+  const providers=fixtureProviders(),base=providers.claude!
+  const sent:{provider:string;thread:string;text:string;route:'native'|'text'}[]=[]
+  const catalogues:Record<'claude'|'codex',()=>Promise<NativeCommand[]>>={
+    claude:async()=>[{name:'review',description:'Revisão Claude',argumentHint:'alvo'}],
+    codex:async()=>[{name:'review',description:'Revisão Codex',argumentHint:'arquivo'}],
+  }
+  const notify:Partial<Record<'claude'|'codex',()=>void>>={}
+  for(const name of ['claude','codex'] as const){
+    providers[name]=(cwd,emit,permissions)=>{
+      const provider=base(cwd,emit,permissions)
+      const open=provider.open.bind(provider)
+      return Object.assign(provider,{
+        open:async (...args:Parameters<typeof provider.open>)=>{
+          const thread=await open(...args)
+          notify[name]=()=>emit({kind:'commandsChanged',threadId:thread})
+          return thread
+        },
+        commands:()=>catalogues[name](),
+        runCommand:async(thread:string,{text}:Content)=>{sent.push({provider:name,thread,text,route:'native'});return randomUUID()},
+        send:async(thread:string,{text}:Content)=>{sent.push({provider:name,thread,text,route:'text'});return randomUUID()},
+      })
+    }
+  }
+  const f=await fixture(t,{providers})
+  const codex=(target=f.first)=>f.chats.selectProvider(command('session.provider',target,{provider:'codex'}))
+  return {...f,catalogues,sent,notify,codex}
+}
+
+test('MIRAI-SESSION-VIEW ERR-04 envia comando homônimo ao provider ativo',async t=>{
+  const {call,chats,first,create,codex,sent}=await nativeCommandFixture(t)
+  const second=await create()
+  await codex(second)
+  await call('chat.send',first,{text:'/review relatorio'})
+  await call('chat.send',second,{text:'/review  "outro arquivo" aussi'})
+  assert.deepEqual(sent,[
+    {provider:'claude',thread:chats.session(first).thread_id,text:'/review relatorio',route:'native'},
+    {provider:'codex',thread:chats.session(second).thread_id,text:'/review  "outro arquivo" aussi',route:'native'},
+  ])
+})
+
+test('MIRAI-SESSION-VIEW CMD-10 envia caminhos absolutos como texto',async t=>{
+  const {call,chats,first,sent}=await nativeCommandFixture(t)
+  await call('chat.send',first,{text:'/review/equipe/pedido.txt'})
+  assert.deepEqual(sent,[{provider:'claude',thread:chats.session(first).thread_id,text:'/review/equipe/pedido.txt',route:'text'}])
+})
+
+test('MIRAI-SESSION-VIEW T17 orienta abrir a TUI e preserva a entrada',async t=>{
+  const {call,store,first,sent}=await nativeCommandFixture(t)
+  const result=await call('chat.send',first,{text:'/terminal-setup'})
+  assert.deepEqual(result,{route:'terminal',confirmation:{target:first,provider:'claude'}})
+  assert.deepEqual(sent,[])
+  assert.equal(store.events(0).some(e=>e.kind==='chat.message'&&e.payload.text==='/terminal-setup'),false)
+  assert.equal(liveTerminalCount(store),0)
+})
+
+test('MIRAI-SESSION-VIEW T17 recusa o catálogo concluído após troca de provider',async t=>{
+  const {call,first,codex,catalogues}=await nativeCommandFixture(t)
+  let release!:()=>void,entered!:()=>void
+  const ready=new Promise<void>(resolve=>{entered=resolve})
+  catalogues.claude=async()=>{
+    await new Promise<void>(resolve=>{release=resolve;entered()})
+    return [{name:'review',description:'Resposta antiga',argumentHint:''}]
+  }
+  const stale=call('chat.commands',first)
+  const rejected=assert.rejects(stale,{issue:{code:'agentNativeCommandContextChanged',args:[]}})
+  await ready
+  await codex()
+  const current=await call('chat.commands',first)
+  release()
+  await rejected
+  assert.equal((current.context as Data).provider,'codex')
+  assert.deepEqual((current.commands as NativeCommand[]).find(c=>c.name==='review'),
+    {name:'review',description:'Revisão Codex',argumentHint:'arquivo'})
+})
+
+test('MIRAI-SESSION-VIEW T17 vincula lista vazia e atualização à geração da conexão',async t=>{
+  const {call,first,store,catalogues,notify}=await nativeCommandFixture(t)
+  assert.equal((await call('chat.commands',first,{connect:false})).status,'loading')
+  catalogues.claude=async()=>[]
+  const empty=await call('chat.commands',first)
+  assert.equal(empty.status,'empty')
+  assert.equal(typeof (empty.context as Data).connectionId,'string')
+  catalogues.claude=async()=>[{name:'review',description:'Revisão nova',argumentHint:'novo argumento'}]
+  notify.claude!()
+  const updated=await call('chat.commands',first)
+  assert.equal(updated.status,'ready')
+  assert.deepEqual(updated.context,empty.context)
+  assert.deepEqual(store.events(0).findLast(e=>e.kind==='chat.commands.changed')?.payload.context,updated.context)
 })
 
 test('MIRAI-SESSION-VIEW VIEW-07 mantém visão para cinco tipos de pendência',async t=>{

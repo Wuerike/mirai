@@ -4,8 +4,10 @@ import {initHandoffs,cancelHandoff,confirmHandoff,reconcileHandoff,previewHandof
 import {isProviderName,providerNames} from '@mirai/contracts'
 import { createHash, randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import { accessModes, command, readResourceMention, sessionAccessMode, sessionKey, type AccessMode, type Command, type Data, type EffortLevel, type Target } from '@mirai/contracts'
-import { accessUnchanged, awaitAgentExit, providerMessageText, ProviderRejected, type ChatProvider, type Content, type OpenOptions, type ProviderAccess, type ProviderEvent, type ProviderId, type ProviderRegistry } from '../providers/provider'
+import { accessModes, command, readResourceMention, sessionAccessMode, sessionKey, type AccessMode, type Command, type Data,
+  type EffortLevel, type SessionCommandCatalog, type SessionCommandContext, type Target } from '@mirai/contracts'
+import { accessUnchanged, awaitAgentExit, providerCommandName, providerMessageText, ProviderRejected,
+  type ChatProvider, type Content, type OpenOptions, type ProviderAccess, type ProviderEvent, type ProviderId, type ProviderRegistry } from '../providers/provider'
 import { providerRegistry } from '../providers/registry'
 import type { ChatItem } from '../providers/translate'
 import { edit, enqueue, initQueue, next, pause, queued, recordRouteDecision, remove, resume, type MessageRoute, type Queued } from './queue'
@@ -50,6 +52,12 @@ export function textField(value: unknown, label: keyof typeof fieldCodes): strin
 /** Bytes of a tool output kept in chat_outputs. */
 const maxOutput = 1 << 20
 const catalogVersion = 6
+const terminalCommands:Record<ProviderId,readonly string[]>={
+  claude:['resume','exit','terminal-setup'],
+  codex:['new','clear','resume','exit','quit'],
+  copilot:['new','clear','resume','exit','quit'],
+  opencode:['new','sessions'],
+}
 
 const modeInstructions: Record<AccessMode,string> = {
   'ask-for-approval': 'This turn uses Ask for approval. Reading and searching local files is allowed. Mirai asks before edits, commands, network access or external tool calls that still require approval.',
@@ -67,6 +75,7 @@ export class Chats {
   private preparing=new Set<string>()
   private nativeReads=new Map<string,number>()
   private connections = new Map<string, Promise<ChatProvider>>()
+  private commandConnections = new WeakMap<ChatProvider,string>()
   private closing = new Map<string,Promise<void>>()
   private messageApprovals = new Map<string, AbortController>()
   private staging = new Set<Promise<ChatProvider>>()
@@ -461,6 +470,7 @@ export class Chats {
     const app=factory(session.cwd,receive,{mode:session.accessMode,mediated:false,
       current:()=>this.liveAccess(target),
       ask:(turnId,ask)=>!active()?Promise.resolve({decision:'deny'}):this.requests.authorize({...this.target(session),...(turnId ? {turnId} : {})},ask)})
+    this.commandConnections.set(app,randomUUID())
     const hasPrevious = this.store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=? LIMIT 1').get(session.id)
     const historyInstructions=hasPrevious ? 'Only use mirai_history to consult earlier conversations after explicit permission.' : ''
     const priorThread = session.thread_id
@@ -536,6 +546,7 @@ export class Chats {
     const turnId = event.turnId ?? (parent ? this.launchTurn(session.id, parent) : undefined)
     const target = { ...this.target(session), ...(turnId ? { turnId } : {}) }
     const req = command('provider.event', target)
+    if(event.kind==='commandsChanged')this.store.append(req,'chat.commands.changed',{context:this.commandContext(session,app)})
     if (event.kind === 'item') {
       this.recordItem(session, req, event.item, event.output)
       if (turnId && event.item.kind === 'tool' && ['Agent', 'Task'].includes(event.item.name)) this.launches.set(session.id + ':' + event.item.itemId, turnId)
@@ -617,6 +628,20 @@ export class Chats {
     return this.serial(request.target, () => this.sendNow(request))
   }
 
+  private commandContext(session:ChatSession,app?:ChatProvider):SessionCommandContext {
+    return {provider:session.provider??'claude',threadId:session.thread_id,
+      connectionId:app?this.commandConnections.get(app)??null:null}
+  }
+
+  private async commandRoute(session:ChatSession,app:ChatProvider,text:string) {
+    const name=providerCommandName(text.trimStart())
+    if(!name)return 'text'
+    if(app.runCommand&&(await app.commands()).some(command=>command.name===name))return 'native'
+    if(this.supportsTerminal(session)&&(terminalCommands[session.provider??'claude'].includes(name)||
+      app.terminalCommands?.().some(command=>command.name===name)))return 'terminal'
+    return 'text'
+  }
+
   /** Sends at once when the session is idle; while a turn runs, or others wait in the queue, the message joins the queue. */
   private async sendNow(sent: Command): Promise<Data> {
     const session = this.session(sent.target)
@@ -636,14 +661,15 @@ export class Chats {
     session.thread_id=this.session(sent.target).thread_id
     const waiting = app.running || queued(this.store, request.target).some(item => !item.paused)
     if (!waiting) app = await this.applyPendingMode(session) ?? app
+    const route=await this.commandRoute(session,app,text)
+    if(route==='terminal')return this.store.once(request,()=>({
+      route,confirmation:{target:this.target(session),provider:session.provider??'claude'},
+    }))
     let sequence=0
     let fresh = false
     const intent = this.store.once(request, () => {
       fresh = true
-      // A slash command starts with a command name (possibly plugin:name).
-      // An absolute path such as /var/log/app.log is ordinary prompt text.
-      const slashCommand = /^\s*\/[\p{L}\p{N}_:-]+(?=\s|$)/u.test(text)
-      if (request.action === 'chat.send' && !composed && text.trim() && !slashCommand && /^Sessão \d+$/.test(session.title)) {
+      if (request.action === 'chat.send' && !composed && text.trim() && route==='text' && /^Sessão \d+$/.test(session.title)) {
         const words = text.trim().split(/\s+/u)
         const first = words.slice(0, 8).map(word=>readResourceMention(word)?.label ?? word).join(' ')
         const title = Array.from(first).slice(0, 64).join('') + (words.length > 8 || first.length > 64 ? '…' : '')
@@ -662,7 +688,10 @@ export class Chats {
       return intent
     }
     // The lock is free once the turn is written, so a message sent before Claude answers joins the queue.
-    this.trackSend(app.send(session.thread_id ?? this.session(request.target).thread_id!, { text, images: images.map(({ mediaType, data }) => ({ mediaType, data })) }, { composed }).then(() => {
+    const thread=session.thread_id??this.session(request.target).thread_id!
+    const content={text,images:images.map(({mediaType,data})=>({mediaType,data}))}
+    const delivery=route==='native'?app.runCommand!(thread,content):app.send(thread,content,{composed})
+    this.trackSend(delivery.then(() => {
       advanceNativeCursor(this.store,session,sequence)
     }, error => {this.store.append(request, 'chat.failed', eventErrorFields(error))}))
     return intent
@@ -726,9 +755,16 @@ export class Chats {
     const content: Content = { text: item.text, images: loadImages(this.store, item.attachments),
       ...(item.sender && { sessionMessage: { operation: item.operation, sender: item.sender } }) }
     const thread = session.thread_id ?? this.session(request.target).thread_id!
-    this.trackSend(Promise.resolve().then(() => item.sender && app.sendReviewed
-      ? app.sendReviewed(thread, providerMessageText(content))
-      : app.send(thread, content, { composed: item.composed, ...(steer ? { priority: 'now' as const } : {}) }))
+    this.trackSend(Promise.resolve().then(async()=>{
+      if(item.sender&&app.sendReviewed)return app.sendReviewed(thread,providerMessageText(content))
+      const route=item.sender?'text':await this.commandRoute(session,app,content.text)
+      if(route==='terminal')throw appError('agentNativeCommandRequiresTerminal')
+      if(route==='native'){
+        if(steer)throw appError('turnInProgress')
+        return app.runCommand!(thread,content)
+      }
+      return app.send(thread,content,{composed:item.composed,...steer&&{priority:'now'}})
+    })
       .then(turnId => {
         advanceNativeCursor(this.store, session, sequence)
         if (item.sender) this.recordMessageDelivery(request, 'delivered', turnId)
@@ -860,8 +896,14 @@ export class Chats {
       const previous=this.store.receipt(request)
       if(previous)return previous
       let app = await this.connect(session)
-      if (!app.running && queued(this.store, request.target).some(item => item.id === request.payload.id && !item.sender))
+      const candidate=queued(this.store,request.target).find(item=>item.id===request.payload.id)
+      if (!app.running && candidate && !candidate.sender)
         app = await this.applyPendingMode(session) ?? app
+      if(candidate&&!candidate.sender){
+        const route=await this.commandRoute(session,app,candidate.text)
+        if(route==='terminal')return this.store.once(request,()=>({route,confirmation:{target:this.target(session),provider:session.provider??'claude'}}))
+        if(route==='native'&&app.running)throw appError('turnInProgress')
+      }
       let item: Queued | undefined, steer = false, sequence = 0
       const result = this.store.once(request, () => {
         steer = app.running
@@ -931,18 +973,26 @@ export class Chats {
     })
   }
 
-  /** The `/` commands the session's Claude Code offers, plus Mirai's "/clear" and "/new" (both archive the conversation). */
-  async commands(request: Command) {
+  async commands(request: Command):Promise<SessionCommandCatalog> {
     const session=this.session(request.target)
     requireChatControl(this.store,session.id)
     const own = ['clear','new'].map(name=>({name,description:'Reiniciar contexto desta sessão',argumentHint:''}))
     own.push({name:'resume',description:'Retomar uma sessão desta atividade',argumentHint:''})
     // Typing the local /resume command, including its initial slash, must not start a provider.
     const app = request.payload.connect===false ? await this.connections.get(session.id) : await this.connect(session)
-    if(!app)return {commands:own,localOnly:true}
-    const offered = (await app.commands()).filter(c => !['new','clear','resume'].includes(c.name))
+    if(!app)return {commands:own,localOnly:true,status:'loading',context:this.commandContext(session)}
+    const connection=this.connections.get(session.id)
+    if(request.payload.refresh===true)await app.refreshCommands?.()
+    const native=app.runCommand?await app.commands():[]
+    const bound=connection&&await connection===app
+    const current=this.session(request.target)
+    requireChatControl(this.store,current.id)
+    if(!bound||this.connections.get(session.id)!==connection||
+      current.provider!==session.provider||current.thread_id!==session.thread_id)
+      throw appError('agentNativeCommandContextChanged')
+    const offered = native.filter(c => !['new','clear','resume'].includes(c.name))
       .map(({ name, description, argumentHint }) => ({ name, description, argumentHint }))
-    return { commands: [...own, ...offered] }
+    return {commands:[...own,...offered],status:offered.length?'ready':'empty',context:this.commandContext(current,app)}
   }
 
   /** The next turn uses the chosen model, and so does the session after reopening. */
