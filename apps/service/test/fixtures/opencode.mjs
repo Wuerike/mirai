@@ -23,6 +23,7 @@ for await(const line of createInterface({input:process.stdin})){
     server=params.mcpServers[0]
     result(id,{sessionId})
   }
+  if(method==='session/set_mode'){assert.equal(params.modeId,'mirai_approval');result(id,{})}
   if(method==='session/prompt'){
     assert.equal(params.sessionId,sessionId)
     turn=id

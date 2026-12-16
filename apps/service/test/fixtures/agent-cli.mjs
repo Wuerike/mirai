@@ -6,7 +6,7 @@ import {spawn} from 'node:child_process'
 import assert from 'node:assert/strict'
 import {answer,communication,draftsContext} from './agent-script.mjs'
 const [name,agentVersion='1.19.6',behavior,trace,allowed]=process.argv.slice(2),pending=new Map(),requests=new Map()
-let thread=randomUUID(), turnId, dynamicTools, config, instructions, openingSandbox
+let thread=randomUUID(), turnId, dynamicTools, config, instructions, openingSandbox, modeId
 let server,seq=100,activePrompt
 const installed=behavior==='installed'
 const tracePath=process.env.MIRAI_TEST_AGENT_TRACE
@@ -113,6 +113,7 @@ async function handle({method,params,id,result,error}){
         text:behavior==='resume'?'Histórico SDK':'Conversa anterior '+thread}}})
     reply(id,{...method==='session/new'?{sessionId:thread}:behavior==='wrong-id'?{sessionId:'different'}:{},...options})
   }
+  if(method==='session/set_mode'){modeId=params.modeId;reply(id,{})}
   if(method==='session/set_model'&&behavior==='config')send({id,error:{code:-32601,message:'Use session/set_config_option'}})
   if(method==='session/set_config_option'){
     assert.equal(params.sessionId,thread)
@@ -161,7 +162,37 @@ async function handle({method,params,id,result,error}){
     }
     if(prompt==='aguarde'){activePrompt=id;return}
     let text
-    if(behavior==='service'){
+    if(prompt.startsWith('MIRAI ACP ACCESS ')){
+      const {mode,source,destination}=JSON.parse(prompt.slice('MIRAI ACP ACCESS '.length))
+      const full=mode==='full'
+      const permission=JSON.parse(process.env.OPENCODE_PERMISSION??'{}')
+      if(name==='opencode'){
+        assert.equal(permission['*'],full?'allow':'ask')
+        assert.equal(modeId,full?undefined:'mirai_approval')
+      }
+      const approve=async(kind,title,rawInput,expected)=>{
+        const packet=await request('session/request_permission',{sessionId:thread,
+          toolCall:{kind,title,rawInput,toolCallId:String(seq)}, options:[
+            {kind:'allow_always',optionId:'provider-grant'},
+            {kind:'allow_once',optionId:'allow'},
+            {kind:'reject_once',optionId:'deny'},
+          ]})
+        assert.equal(packet.result?.outcome?.optionId,expected,kind)
+      }
+      if(full){
+        if(name==='opencode')await approve('edit','gravar',{filePath:destination},'allow')
+        writeFileSync(destination,'full')
+      }else if(name==='opencode'){
+        assert.equal(permission.external_directory,'allow')
+        await approve('read','ler',{filePath:source},'allow')
+        assert.equal(readFileSync(source,'utf8'),'conteúdo externo')
+        await approve('edit','editar',{filePath:destination},'deny')
+        await approve('execute','comando',{command:'printf teste'},'deny')
+        await approve('fetch','rede',{url:'https://example.test/'},'deny')
+        await approve('other','notes_save',{title:'Teste'},'deny')
+      }
+      text='Permissões conferidas'
+    }else if(behavior==='service'){
       assert.ok(JSON.parse(allowed).includes('mirai_file'))
       const data='nome,valor\nMirai,1\n'
       await file({operation:'write',path:'resultado.csv',content:data})

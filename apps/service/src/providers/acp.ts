@@ -7,7 +7,12 @@ import { LineRpc,RpcRequestError,type AgentLaunch } from './rpc'
 import { sessionMcp } from './mcp'
 
 type AcpProcess=ReturnType<AgentLaunch>&{fromWindows?:boolean}
-export type AcpLaunch=(cwd:string,tools:Data[],options:OpenOptions)=>AcpProcess|Promise<AcpProcess>
+type AcpOptions = OpenOptions & { accessMode: AccessMode }
+export type AcpLaunch=(cwd:string,tools:Data[],options:AcpOptions)=>AcpProcess|Promise<AcpProcess>
+
+function optionForDecision(options: Data[], allow: boolean) {
+  return options.find(option => option.kind===(allow?'allow_once':'reject_once'))
+}
 
 export class AcpConversation implements ChatProvider {
   readonly supportsSteering=false
@@ -29,7 +34,8 @@ export class AcpConversation implements ChatProvider {
   constructor(private cwd:string,private emit:(event:ProviderEvent)=>void,private permissions:Permissions,
     private launch:AcpLaunch,private agent:'OpenCode'|'Copilot'){}
   async open(id?:string,tools:Data[]=[],instructions='',options:OpenOptions={}){
-    const {cwd,child,fromWindows}=await this.launch(this.cwd,tools,options)
+    const accessMode=currentAccess(this.permissions).mode
+    const {cwd,child,fromWindows}=await this.launch(this.cwd,tools,{...options,accessMode})
     const rpc=new LineRpc(child,this.agent,(m,p,i)=>this.receive(m,p,i),(text,issue)=>{
       this.close();this.emit({kind:'disconnected',threadId:this.thread,text,issue})
     })
@@ -52,6 +58,8 @@ export class AcpConversation implements ChatProvider {
       if(id ? session.sessionId!==undefined && session.sessionId!==id : typeof session.sessionId!=='string'||!session.sessionId)
         throw appError('agentAcpInvalidConversation',this.agent)
       this.thread=id??String(session.sessionId)
+      if (this.agent==='OpenCode' && accessMode==='ask-for-approval' && !options.summary)
+        await rpc.request('session/set_mode',{sessionId:this.thread,modeId:'mirai_approval'},10_000)
       this.instructions=instructions
       this.modelsFrom(session)
       if(options.model)await this.setModel(options.model)
@@ -82,15 +90,20 @@ export class AcpConversation implements ChatProvider {
     if(p.sessionId!==this.thread||!this.thread){if(id!==undefined)throw appError('agentAcpInvalidConversation',this.agent);return}
     if(method==='session/request_permission'){
       const tool=isRecord(p.toolCall)?p.toolCall:{}
-      const name=tool.kind==='execute'?'Bash':tool.kind==='edit'?'Edit':String(tool.title??tool.kind)
       const access=currentAccess(this.permissions)
       const prohibited = [tool.title,tool.kind,tool.toolName].some(value=>isGlobalSessionTool(value)||
-        this.agent==='Copilot'&&typeof value==='string'&&['write_agent','read_agent','task'].includes(value))
-      const answer=this.turn && !prohibited && !(access.mediated)
-        ? await this.permissions.ask(this.turn,{kind:'approval',tool:name,input:tool,grantable:false}) : undefined
-      const allow=answer?.decision==='allow' && access.mode==='full-access' && !access.mediated && accessUnchanged(access,currentAccess(this.permissions))
+        this.agent==='Copilot'&&typeof value==='string'&&['write_agent','read_agent'].includes(value))
+      const kind = String(tool.kind ?? '')
+      const name = kind==='execute' ? 'Bash' : kind==='edit' ? 'Edit' : kind==='fetch' ? 'WebFetch'
+        : String(tool.toolName ?? tool.title ?? kind)
+      const localRead = kind==='read' || kind==='search' && ['glob','grep','list'].includes(String(tool.toolName))
+      const answer=this.turn && !prohibited && !access.mediated
+        ? await this.permissions.ask(this.turn,{kind:'approval',tool:name,
+          input:{...tool,...(isRecord(tool.rawInput)?tool.rawInput:{})},
+          ...(kind==='execute' ? {access:'terminal'} : localRead ? {access:'read'} : {})}) : undefined
+      const allow = (answer?.decision==='allow'||answer?.decision==='allowSession') && accessUnchanged(access,currentAccess(this.permissions))
       const options=Array.isArray(p.options)?p.options.filter(isRecord):[]
-      const option=options.find(o=>o.kind===(allow?'allow_once':'reject_once'))
+      const option=optionForDecision(options,allow)
       return {outcome:option?{outcome:'selected',optionId:option.optionId}:{outcome:'cancelled'}}
     }
     if(method==='session/update'&&isRecord(p.update)){

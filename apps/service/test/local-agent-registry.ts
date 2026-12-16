@@ -240,3 +240,29 @@ test('Codex reabre a conversa com o sandbox do próximo turno e medeia operaçõ
   assert.equal(await readFile(destination,'utf8'),'full')
   assert.equal(records().filter(e=>e.kind==='chat.request'&&e.payload.state==='pending').length,2)
 })
+
+test('OpenCode aplica as decisões ACP uma vez e carrega o mesmo histórico na troca de modo',async t=>{
+  const {root,path,target,call,chats,records}=await localFixture(t,'opencode')
+  const source=join(root,'externo.txt'), destination=join(path,'autorizado.txt')
+  await writeFile(source,'conteúdo externo')
+  await call('session.setAccessMode',target,{accessMode:'ask-for-approval'})
+  const prompt=(mode:string)=>'MIRAI ACP ACCESS '+JSON.stringify({mode,source,destination})
+  await call('chat.send',target,{text:prompt('ask')})
+  const thread=chats.session(target).thread_id
+  const card=()=>records().findLast(e=>e.kind==='chat.request')?.payload
+  for(const tool of ['Edit','Bash','WebFetch','notes_save']){
+    await until(()=>card()?.state==='pending'&&card()?.tool===tool)
+    if(tool==='Edit')await call('session.setAccessMode',target,{accessMode:'full-access'})
+    await assert.rejects(readFile(destination),{code:'ENOENT'})
+    await call('chat.respond',target,{requestId:card()?.requestId,decision:'deny'})
+  }
+  await until(()=>records().some(e=>e.kind==='turn.completed'))
+  assert.equal(records().findLast(e=>e.kind==='turn.completed')?.payload.status,'completed')
+  assert.equal(chats.session(target).accessMode,'ask-for-approval')
+  await call('chat.send',target,{text:prompt('full')})
+  await until(()=>records().filter(e=>e.kind==='turn.completed').length===2)
+  assert.equal(records().findLast(e=>e.kind==='turn.completed')?.payload.status,'completed')
+  assert.equal(chats.session(target).thread_id,thread)
+  assert.equal(await readFile(destination,'utf8'),'full')
+  assert.equal(records().filter(e=>e.kind==='chat.request'&&e.payload.state==='pending').length,4)
+})
