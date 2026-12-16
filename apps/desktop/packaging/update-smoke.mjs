@@ -153,7 +153,7 @@ async function connect(port,ui,signal) {
 // Seed a prior conversation locally. A smoke test must never contact an agent or use a login.
 async function seed(page,profile) {
   const marker=randomUUID()
-  const {target,path}=await page.request('workspace.create',local,{title:'Mirai '+marker,selection:[],accessMode:'workspace-write',provider:'codex'})
+  const {target,path}=await page.request('workspace.create',local,{title:'Mirai '+marker,selection:[],accessMode:'ask-for-approval',provider:'codex'})
   const strip=await page.request('tabs.read',target)
   const file='draft.txt'
   await writeFile(join(path,file),'original',{flag:'wx'})
