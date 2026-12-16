@@ -1,3 +1,4 @@
+import {SessionView} from '../../ui/src/chat/SessionView'
 import {Icon} from "../../ui/src/Icon"
 import {HandoffStatus,HandoffSummaryReceipt,type HandoffAttempt,type HandoffRecovery} from "../../ui/src/chat/HandoffStatus"
 import {PickerHandoffReview} from "../../ui/src/chat/PickerHandoffReview"
@@ -8,7 +9,7 @@ import {saveModelFavorite} from "../../ui/src/settings/modelFavorites"
 import {useRef,useState,type ReactNode} from "react"
 import {MenuButton} from "../../ui/src/ui/Menu"
 import { createRoot, type Root } from 'react-dom/client'
-import { sessionKey,type EffortLevel,type Target,type HandoffMode } from '@mirai/contracts'
+import { sessionKey,type EffortLevel,type Target,type HandoffMode,type SessionViewStatus } from '@mirai/contracts'
 import { Composer } from '../../ui/src/chat/Composer'
 import type { Session } from '../../ui/src/navigation'
 
@@ -206,4 +207,19 @@ export function mountAppliedPicker(target:Target,model:string,modelLabel:string,
     <Composer session={session} connected={connected} canExecute={connected} failed={false} onResume={()=>{}}/>
   </section>)
   showPickerFixture()
+}
+
+function SessionViewFixture({initial,next}:{initial:SessionViewStatus;next?:Partial<SessionViewStatus>}){
+  const [status,setStatus]=useState(initial)
+  const [action,setAction]=useState('')
+  return <>
+    <SessionView status={status} onTerminal={async confirmation=>{setAction('terminal:'+confirmation.provider)}} onChat={async()=>{setAction('chat')}}/>
+    {next&&<button type="button" id="session-view-next" onClick={()=>setStatus({...status,...next})}>Confirmar troca na fixture</button>}
+    <output id="session-view-action">{action}</output>
+  </>
+}
+
+export function mountSessionView(status:SessionViewStatus,next?:Partial<SessionViewStatus>){
+  if(status.canOpenTerminal)status.confirmation={target:{environmentId:'fixture',workspaceId:'fixture',sessionId:'fixture',conversationId:'fixture'},provider:status.provider}
+  mountFixture(<SessionViewFixture initial={status} next={next}/>)
 }

@@ -494,3 +494,9 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .picker-handoff-status > p { color: var(--text-soft); }
 .picker-handoff-status > p[role=alert]:last-child { color: var(--danger); }
 .picker-footer > button.primary:disabled { background: var(--raised); color: var(--faint); }
+
+.session-view { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 6px 12px; }
+.session-view-actions { display: flex; gap: 4px; }
+.session-view-actions button { padding: 3px 8px; }
+.session-view-actions [aria-pressed=true] { opacity: 1; color: var(--text); }
+.session-view > p { margin: 0; font-size: .85rem; }

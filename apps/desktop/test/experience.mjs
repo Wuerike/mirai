@@ -5868,3 +5868,69 @@ test('PICKER-C66 Composer desconectado mantém a configuração e bloqueia o pic
   assert.equal(await page.eval(selector=>!!document.querySelector(selector),picker),false)
   assert.match(await page.eval(selector=>document.querySelector(selector).textContent,pickerTrigger),/Claude Code·Opus 4.6·Médio/)
 })
+
+const viewBar='#composer-fixture .session-view'
+const viewButton=(view)=>viewBar+' button[data-view='+view+']'
+const viewDialog='dialog[aria-label="Abrir terminal do agente"]'
+const initialSessionView={provider:'claude',view:'chat',phase:'idle',canOpenTerminal:true,canReturnToChat:false}
+
+async function mountSessionView(page,state={},next){
+  await waitFor(page,()=>document.getElementById('workspace-main'))
+  await loadComposerFixture(page)
+  await page.eval((state,next)=>window.miraiComposerFixture.mountSessionView(state,next),{...initialSessionView,...state},next)
+  await waitFor(page,selector=>document.querySelector(selector),viewBar)
+}
+
+test('MIRAI-SESSION-VIEW T18 identifica os quatro agentes na confirmação',async t=>{
+  const page=await desktop(t)
+  for (const [provider,name] of [['claude','Claude Code'],['codex','Codex'],['opencode','OpenCode'],['copilot','GitHub Copilot']]) {
+    await mountSessionView(page,{provider})
+    await clickCenter(page,viewButton('terminal'))
+    const copy=await page.eval(selector=>document.querySelector(selector).textContent,viewDialog)
+    assert.ok(copy.includes(name),copy)
+    await page.key('Escape')
+    await waitFor(page,selector=>!document.querySelector(selector),viewDialog)
+  }
+})
+
+test('MIRAI-SESSION-VIEW T18 aguarda confirmação explícita da política nativa',async t=>{
+  const page=await desktop(t)
+  await mountSessionView(page)
+  await clickCenter(page,viewButton('terminal'))
+  assert.match(await page.eval(s=>document.querySelector(s).textContent,viewDialog),/permissões e aprovações de Claude Code/)
+  assert.equal(await page.eval(()=>document.querySelector('#session-view-action').textContent),'')
+  await clickCenter(page,viewDialog+' button.primary')
+  await waitFor(page,()=>document.querySelector('#session-view-action').textContent==='terminal:claude')
+})
+
+test('MIRAI-SESSION-VIEW T18 cancelar conserva o chat ativo',async t=>{
+  const page=await desktop(t)
+  await mountSessionView(page)
+  await clickCenter(page,viewButton('terminal'))
+  await clickCenter(page,viewDialog+' .dialog-actions button:first-child')
+  assert.deepEqual(await page.eval(s=>[!!document.querySelector(s),document.querySelector('[data-view=chat][aria-pressed=true]')?.textContent,document.querySelector('#session-view-action').textContent],viewDialog),[false,'Chat',''])
+})
+
+test('MIRAI-SESSION-VIEW T18 exibe progresso e visão resultante',async t=>{
+  const page=await desktop(t)
+  await mountSessionView(page,{phase:'opening',canOpenTerminal:false},{view:'terminal',phase:'terminal',canOpenTerminal:false})
+  assert.match(await page.eval(s=>document.querySelector(s+' [role=status]').textContent,viewBar),/Abrindo terminal/)
+  await page.eval(()=>document.querySelector('#session-view-next').click())
+  await waitFor(page,s=>document.querySelector(s)?.getAttribute('aria-pressed')==='true',viewButton('terminal'))
+  assert.equal(await page.eval(s=>!!document.querySelector(s+' [role=status]'),viewBar),false)
+})
+
+test('MIRAI-SESSION-VIEW T18 mostra saída exigida enquanto a TUI vive',async t=>{
+  const page=await desktop(t)
+  await mountSessionView(page,{view:'terminal',phase:'terminal',canOpenTerminal:false,issue:{code:'agentTerminalHasControl',args:[]}})
+  assert.equal(await page.eval(s=>document.querySelector(s).disabled,viewButton('chat')),true)
+  assert.equal(await page.eval(s=>document.querySelector(s+' [role=status]').textContent,viewBar),'Saia primeiro do agente no terminal')
+})
+
+test('MIRAI-SESSION-VIEW T18 apresenta falha e mantém ação de recuperar',async t=>{
+  const page=await desktop(t)
+  await mountSessionView(page,{phase:'returning',canOpenTerminal:false,canReturnToChat:true,issue:{code:'nativeHistoryUnverified',args:[]}})
+  assert.match(await page.eval(s=>document.querySelector(s+' [role=alert]').textContent,viewBar),/Não foi possível verificar o histórico/)
+  await clickCenter(page,viewButton('chat'))
+  await waitFor(page,()=>document.querySelector('#session-view-action').textContent==='chat')
+})
