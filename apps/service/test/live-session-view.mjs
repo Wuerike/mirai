@@ -114,6 +114,11 @@ async function terminalFor(call,target,provider){
   const {default:xterm}=await import('@xterm/xterm')
   const emulator=new xterm.Terminal({cols,rows,allowProposedApi:true})
   const nativeStates=[]
+  const codexReplies=[]
+  if(provider==='codex')emulator.onData(input=>{
+    // The headless emulator has no focus to report when DECSET 1004 is enabled.
+    if(input!=='\x1b[I'&&input!=='\x1b[O')codexReplies.push(input)
+  })
   let copilotIdle=false
   if(provider==='copilot')emulator.parser.registerOscHandler(7501,state=>{
     nativeStates.push(state)
@@ -129,19 +134,28 @@ async function terminalFor(call,target,provider){
   void opening.catch(error=>{startupError=error})
   const reader=crypto.randomUUID()
   let id,after=0,trusted=false,exitCode,interactive=false
-  const write=input=>call('terminal.write',target,{id,reader,input})
+  const write=async input=>{
+    try{return await call('terminal.write',target,{id,reader,input})}
+    catch(error){throw Error(error.message+' · entrada '+JSON.stringify(input),{cause:error})}
+  }
   const screen=()=>{
     const buffer=emulator.buffer.active
     return Array.from({length:buffer.baseY+rows},(_,row)=>buffer.getLine(row)?.translateToString(true)??'').join('\n')
   }
   const display=()=>screen().replace(/\s+/g,'')
+  const cursorLine=()=>{
+    const buffer=emulator.buffer.active
+    return buffer.getLine(buffer.baseY+buffer.cursorY)?.translateToString(true)??''
+  }
   async function frame(){
     const packet=await call('terminal.read',target,{id,after,reader})
     after=packet.end
     exitCode=packet.exitCode
     if(packet.output)await new Promise(resolve=>emulator.write(packet.output,resolve))
     if(exitCode!==undefined)return
-    for(const [query,answer] of terminalQueries)if(packet.output.includes(query))await write(answer)
+    if(provider==='codex'){
+      for(const reply of codexReplies.splice(0))await write(reply)
+    }else for(const [query,answer] of terminalQueries)if(packet.output.includes(query))await write(answer)
     if(interactive&&!trusted&&trustPrompt.test(display())){
       trusted=true
       await delay(350)
@@ -164,14 +178,21 @@ async function terminalFor(call,target,provider){
   assert.equal((await opening).terminalId,id)
   async function typeText(text){
     for(const char of text){await write(char);await delay(80)}
-    if(provider==='codex')await see(text)
-    else await delay(400)
+    await delay(400)
     await write('\r')
+  }
+  async function codexReady(){
+    await poll(async()=>{
+      await frame()
+      return emulator.modes.bracketedPasteMode&&emulator.buffer.active.cursorX<=2&&/^›(?: |$)/.test(cursorLine())&&
+        !/esc to interrupt|esc para interromper/i.test(screen().split('\n').slice(-rows).join('\n'))
+    },'entrada ociosa do Codex')
   }
   async function terminalError(error){
     const status=await call('session.view',target).catch(()=>undefined)
     throw Error(error.message+' · '+JSON.stringify({
       phase:status?.phase,issue:status?.issue?.code,exitCode,nativeStates,lastFrame:screen().trimEnd().slice(-1000),
+      ...(provider==='codex'&&{cursorLine:cursorLine(),cursorX:emulator.buffer.active.cursorX,bracketedPasteMode:emulator.modes.bracketedPasteMode}),
     }),{cause:error})
   }
   async function see(text){
@@ -185,6 +206,17 @@ async function terminalFor(call,target,provider){
     duration:Math.round(performance.now()-begin),
     async prompt(text,previous){
       await see(previous)
+      if(provider==='codex'){
+        try{
+          await codexReady()
+          await write('\x1b[200~'+text+'\x1b[201~')
+          await poll(async()=>{await frame();return cursorLine().replace(/^› +/,'')===text},'eco do prompt do Codex')
+          await write('\r')
+        }catch(error){
+          await terminalError(error)
+        }
+        return
+      }
       if(provider==='copilot'){
         try{
           await poll(async()=>{await frame();return copilotIdle},'estado ocioso do Copilot')
@@ -222,12 +254,16 @@ async function terminalFor(call,target,provider){
         if(exitCode===undefined&&provider==='opencode'){
           await write('\x18');await delay(220);await write('q')
         }else if(exitCode===undefined&&provider==='codex'){
-          await typeText('/exit')
+          await codexReady()
+          await write('\x04')
         }else if(exitCode===undefined){
           await write('\x03');await delay(650)
           if(!(await call('session.view',target)).canReturnToChat)await write('\x03').catch(()=>{})
         }
-        await poll(async()=>(await call('session.view',target)).canReturnToChat,'saída da TUI',13000)
+        await poll(async()=>{
+          if((await call('session.view',target)).canReturnToChat)return true
+          if(provider==='codex')await frame()
+        },'saída da TUI',13000)
       }catch(error){
         await terminalError(error)
       }finally{
