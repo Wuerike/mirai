@@ -830,7 +830,7 @@ export class Chats {
       const switching=provider!==choice.provider
       if(switching&&this.store.sql.prepare(`SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=?
         AND kind IN ('chat.message','turn.started') LIMIT 1`).get(session.conversation))throw appError('useAHandoffAfterTheFirstSend')
-      const model=await validateConfiguration(this,session,choice)
+      const model=await validateConfiguration(this,session,choice,request.payload.catalogRevision)
       this.session(request.target)
       const connection=this.connections.get(session.id)
       const app=await connection

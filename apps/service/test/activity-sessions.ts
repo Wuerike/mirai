@@ -1362,6 +1362,69 @@ test('CATAPI-03 lê dados disponíveis sem abrir agente',async t=>{
   assert.equal(open.mock.calls.length,0)
 })
 
+test('VAL-01 exige confirmação atual para modelo ou esforço vencido',async t=>{
+  let now=Date.now()
+  t.mock.method(Date,'now',()=>now)
+  const list=t.mock.method(Claude.prototype,'models',async()=>[{value:'one',displayName:'One',description:'',efforts:['high' as const]}])
+  t.mock.method(Claude.prototype,'setModel',async()=>{})
+  const {call,first,chats}=await fixture(t)
+  const primed=await call('chat.models',first,{provider:'claude',catalogPolicy:'refresh'})
+  now+=30*60_000
+  list.mock.mockImplementation(async()=>[{value:'one',displayName:'One',description:'',efforts:['low']}])
+  await assert.rejects(call('chat.configure',first,{provider:'claude',model:'one',effort:'high',catalogRevision:primed.catalogRevision}),{issue:{code:'invalidEffort',args:[]}})
+  assert.ok(list.mock.calls.length>1)
+  assert.equal(chats.session(first).effort,null)
+})
+
+test('VAL-02 preserva configuração após rejeição do modelo ou esforço',async t=>{
+  const list=t.mock.method(Claude.prototype,'models',async()=>[{value:'before',displayName:'Before',description:'',efforts:['low' as const]}])
+  t.mock.method(Claude.prototype,'setModel',async()=>{})
+  const {call,first,chats}=await fixture(t)
+  await call('chat.configure',first,{provider:'claude',model:'before',effort:'low'})
+  await assert.rejects(call('chat.configure',first,{provider:'claude',model:'gone'}),{issue:{code:'invalidModel',args:[]}})
+  list.mock.mockImplementation(async()=>[])
+  await assert.rejects(call('chat.configure',first,{provider:'claude',model:'before',effort:'high'}))
+  assert.deepEqual([chats.session(first).model,chats.session(first).effort],['before','low'])
+})
+
+test('CATCONF-01 preserva esforço confirmado quando o adaptador recusa a delegação',async t=>{
+  t.mock.method(Claude.prototype,'models',async()=>[{value:'one',displayName:'One',description:'',efforts:['high' as const]}])
+  t.mock.method(Claude.prototype,'setModel',async()=>{})
+  t.mock.method(Claude.prototype,'setEffort',async (value?:string)=>{if(value===undefined)throw Error('padrão indisponível')})
+  const {call,first,chats}=await fixture(t)
+  await call('chat.configure',first,{provider:'claude',model:'one',effort:'high'})
+  await chats.connect(chats.session(first))
+  await assert.rejects(call('chat.configure',first,{provider:'claude',model:'one'}),/padrão indisponível/)
+  assert.equal(chats.session(first).effort,'high')
+})
+
+test('CATCONF-02 compartilha confirmação de listagem equivalente ainda em andamento',async t=>{
+  let start!:()=>void,release!:()=>void
+  const ready=new Promise<void>(resolve=>{start=resolve})
+  const blocked=new Promise<void>(resolve=>{release=resolve})
+  const list=t.mock.method(Claude.prototype,'models',async()=>{start();await blocked;return [{value:'one',displayName:'One',description:''}]})
+  const {call,first,chats}=await fixture(t)
+  const refresh=call('chat.models',first,{provider:'claude',catalogPolicy:'refresh'})
+  await ready
+  const confirm=call('chat.configure',first,{provider:'claude',model:'one'})
+  await new Promise<void>(resolve=>setImmediate(resolve))
+  release()
+  await Promise.all([refresh,confirm])
+  assert.equal(list.mock.calls.length,1)
+  assert.equal(chats.session(first).model,'one')
+})
+
+test('CATCONF-03 confirma delegação sem enviar um nível ao abrir a primeira sessão',async t=>{
+  t.mock.method(Claude.prototype,'models',async()=>[{value:'one',displayName:'One',description:'',efforts:['low' as const]}])
+  const {call,first,chats,open}=await fixture(t)
+  await call('chat.configure',first,{provider:'claude',model:'one'})
+  await call('chat.send',first,{text:'começar'})
+  assert.equal(chats.session(first).effort,null)
+  const used=open.mock.calls.find(item=>item.arguments[3]?.summary!==true)
+  assert.equal(used?.arguments[3]?.model,'one')
+  assert.equal(used?.arguments[3]?.effort,undefined)
+})
+
 function pickerModels(t:TestContext,reject=false){
   t.mock.method(Claude.prototype,'models',async()=>[
     {value:'depth',displayName:'Depth',description:'',efforts:['low','high']},

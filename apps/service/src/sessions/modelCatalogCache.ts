@@ -30,6 +30,9 @@ export class ModelCatalogCache {
 
   get signal(){return this.lifetime.signal}
 
+  listing(scope:CatalogContext){return this.listings.get(JSON.stringify([scope.key,scope.revision]))}
+  effortRequest(scope:CatalogContext,model:string){return this.effortRequests.get(JSON.stringify([scope.key,scope.revision,model]))}
+
   async snapshot(scope:CatalogContext){
     await this.loaded
     if(!scope.current()||this.lifetime.signal.aborted)return undefined

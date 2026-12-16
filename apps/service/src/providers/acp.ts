@@ -194,7 +194,11 @@ export class AcpConversation implements ChatProvider {
     this.modelsFrom(result)
   }
   async setEffort(effort?:EffortLevel){
-    if(effort===undefined)return
+    if(effort===undefined){
+      if(!this.thought&&this.effortModel===this.model&&this.model!==undefined)return
+      if(!this.thought?.levels.includes('default'))throw appError('agentAcpOperationUnavailable',this.agent)
+      effort='default'
+    }
     if(!this.rpc||!this.thought?.levels.includes(effort))throw appError('agentAcpOperationUnavailable',this.agent)
     if(effort===this.thought.current)return
     const result=await this.rpc.request('session/set_config_option',{sessionId:this.thread,configId:this.thought.id,value:effort},10_000)

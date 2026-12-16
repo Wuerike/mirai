@@ -1,8 +1,8 @@
-import { appError, isEffortLevel, isProviderName, providerNames, type CatalogPolicy,type ChatConfiguration,type ChatModelCatalogSnapshot,type Command,type Data,type ProviderName } from '@mirai/contracts'
+import { appError, isEffortLevel, isProviderName, providerNames, type CatalogPolicy,type ChatConfiguration,type ChatModel,type ChatModelCatalogSnapshot,type Command,type Data,type ProviderName,type Target } from '@mirai/contracts'
 import type { Chats, ChatSession } from './chats'
 import type { ChatProvider } from '../providers/provider'
 import {providerEnvironment,providerSetupFor} from '../providers/setup'
-import {ModelCatalogCache} from './modelCatalogCache'
+import {catalogFresh,ModelCatalogCache} from './modelCatalogCache'
 import {archived} from '../lifecycle/archive'
 
 const caches=new WeakMap<Chats,ModelCatalogCache>()
@@ -52,8 +52,8 @@ function catalogPolicy(value:unknown):CatalogPolicy|undefined {
   throw appError('invalidOperation')
 }
 
-function contextFor(chats:Chats,request:Command,session:ChatSession,provider:ProviderName){
-  return providerSetupFor(chats.store).catalogContext(providerEnvironment(chats.store,request.target),session.cwd,provider)
+function contextFor(chats:Chats,target:Target,session:ChatSession,provider:ProviderName){
+  return providerSetupFor(chats.store).catalogContext(providerEnvironment(chats.store,target),session.cwd,provider)
 }
 
 async function probeForSession(chats:Chats,session:ChatSession,provider:ProviderName,thread:string|undefined,signal:AbortSignal){
@@ -70,7 +70,7 @@ async function probeForSession(chats:Chats,session:ChatSession,provider:Provider
 
 async function cachedSessionCatalog(chats:Chats,request:Command,session:ChatSession,provider:ProviderName,policy:CatalogPolicy):Promise<ChatModelCatalogSnapshot> {
   if(archived(chats.store,session.workspace))throw appError('activityArchived')
-  const scope=contextFor(chats,request,session,provider)
+  const scope=contextFor(chats,request.target,session,provider)
   const cache=cacheFor(chats)
   const model=request.payload.model
   if(model!==undefined&&(typeof model!=='string'||!model))throw appError('invalidModel')
@@ -166,10 +166,27 @@ export function configuration(payload:Data):ChatConfiguration {
   return {provider,model,...effort===undefined?{}:{effort}}
 }
 
-export async function validateConfiguration(chats:Chats,session:ChatSession,choice:ChatConfiguration) {
-  const {models}=await probeCatalog(chats,session,choice.provider,choice.effort?choice.model:undefined)
-  const model=models.find(entry=>entry.value===choice.model)
+function validateModel(choice:ChatConfiguration,model:ChatModel|undefined){
   if(!model&&choice.model!=='default')throw appError('invalidModel')
   if(choice.effort&&!model?.efforts?.includes(choice.effort))throw appError('invalidEffort')
   return model
+}
+
+export async function validateConfiguration(chats:Chats,session:ChatSession,choice:ChatConfiguration,revision?:unknown) {
+  const cache=caches.get(chats)
+  const scope=cache?contextFor(chats,chats.target(session),session,choice.provider):undefined
+  if(revision!==undefined&&(!scope||revision!==scope.revision))throw appError('invalidOperation')
+  if(cache&&scope){
+    const listed=await cache.listing(scope)?.catch(()=>undefined)
+    const catalog=listed??(revision!==undefined?await cache.snapshot(scope):undefined)
+    if(catalog&&catalogFresh(catalog.confirmedAt)&&scope.current()){
+      const selected=catalog.models.find(row=>row.value===choice.model)
+      if(!choice.effort)return validateModel(choice,selected)
+      const effort=await cache.effortRequest(scope,choice.model)?.catch(()=>undefined)??catalog.efforts.find(row=>row.model===choice.model)
+      if(selected&&scope.current()&&catalogFresh(effort?.confirmedAt))return validateModel(choice,{...selected,efforts:effort?.levels})
+    }
+  }
+  const {models}=await probeCatalog(chats,session,choice.provider,choice.effort?choice.model:undefined)
+  if(scope&&!scope.current())throw appError('invalidOperation')
+  return validateModel(choice,models.find(entry=>entry.value===choice.model))
 }

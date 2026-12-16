@@ -234,7 +234,7 @@ async function confirmConfiguration(chats:Chats,request:Command,session:ChatSess
   })
   let content:Content,phase:FailurePhase='prepare'
   try{
-    const model=await validateConfiguration(chats,session,choice)
+    const model=await validateConfiguration(chats,session,choice,request.payload.catalogRevision)
     row.selected_label=model?.displayName??null
     current(chats,chats.session(request.target),row)
     if(mode==='summary'){
