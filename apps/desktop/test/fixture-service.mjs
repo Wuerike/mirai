@@ -163,7 +163,7 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
       return turnId
     }
     if(content.text==='AGUARDAR FERRAMENTA'){
-      void this.permissions.ask(turnId,{kind:'approval',tool:'Read',input:{path:'notas'},grantable:false}).then(end)
+      void this.permissions.ask(turnId,{kind:'approval',tool:'Write',input:{path:'notas'},grantable:false}).then(end)
       return turnId
     }
     if(this.summary && existsSync(join(dir,'segurar-resumo'))){

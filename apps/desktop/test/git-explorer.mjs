@@ -315,6 +315,8 @@ test('diff de arquivo usa as duas versões e o diff de projeto exibe os blocos d
 
 async function point(page,selector,dx=12,dy=8) {
   return page.eval(async(s,x,y)=>{
+    const cell=document.querySelector(s)
+    if(cell?.matches('.patch-code'))cell.scrollIntoView({block:'nearest',inline:'start'})
     let previous='',stable=0
     for(let frame=0;frame<90;frame++){
       await new Promise(resolve=>requestAnimationFrame(resolve))

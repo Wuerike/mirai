@@ -177,18 +177,18 @@ test('alerta do serviço usa o idioma atual ao adiar reinício',async t=>{
   await waitFor(page,()=>[...document.querySelectorAll('.main-notice')].some(e=>e.textContent.includes('Reabra o Mirai')))
 })
 
-test('sessão ativa, ramificações homônimas e imagens na fila nos dois idiomas',async t=>{
+test('sessão ativa, sessões homônimas e imagens na fila nos dois idiomas',async t=>{
   const page=await desktop(t,'scripted',{locale:null})
   const {Store}=await import('../../service/src/storage/database.ts')
   const store=new Store(join(page.dir,'mirai.sqlite'),page.scope.environmentId)
   try {
     const parent=store.events(0).find(e=>e.kind==='session.opened').target
     const append=(kind,payload,target=parent)=>store.append({target,operationId:crypto.randomUUID()},kind,payload)
-    const fork=()=>append('session.opened',{role:'branch',title:'Sessão 1 · ramificação',titleSource:{kind:'branch',base:'Sessão 1',sessionId:parent.sessionId}},
+    const peer=()=>append('session.opened',{title:'Relatório'},
       {...parent,sessionId:crypto.randomUUID(),conversationId:crypto.randomUUID()})
-    fork()
+    peer()
     append('session.renamed',{title:'Sessão 1'})
-    fork()
+    peer()
     append('queue.updated',{items:[1,2].map(n=>({id:String(n),text:'imagens',attachments:Array(n).fill({})})),paused:false})
     append('turn.started',{at:Date.now()},{...parent,turnId:crypto.randomUUID()})
   } finally {
@@ -197,7 +197,7 @@ test('sessão ativa, ramificações homônimas e imagens na fila nos dois idioma
   await waitFor(page,()=>document.querySelectorAll('.queue-images').length===2)
   const counts=()=>page.eval(()=>[...document.querySelectorAll('.queue-images')].map(el=>[el.title,el.querySelector('.sr-only').textContent]))
   assert.deepEqual(await counts(),[['1 image','1 image'],['2 images','2 images']])
-  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.nav-session-title')].map(el=>el.textContent)),['Sessão 1','Session 1 · branch','Sessão 1 · branch'])
+  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.nav-session-title')].map(el=>el.textContent)),['Sessão 1','Relatório','Relatório'])
   await page.eval(()=>document.querySelector('.end-session').click())
   await waitFor(page,()=>document.querySelector('.session-end-issue'))
   assert.match(await page.eval(()=>document.querySelector('.session-end-issue p').textContent),/Cannot end: turn in progress\./)
