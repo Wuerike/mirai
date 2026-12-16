@@ -13,6 +13,41 @@ import { claudeProgram } from './fixtures/claude-program'
 const thread='9c52046e-818c-4d4d-898b-586762985755'
 const tools=[{name:'mirai_file',description:'Arquivos da atividade',inputSchema:{type:'object',properties:{operation:{type:'string'}}}}]
 
+test('PKT04 Claude expõe somente níveis anunciados pelo modelo', async t=>{
+  const app=new Claude(tmpdir(),()=>{},permissions,claudeProgram('effort'))
+  t.after(()=>app.close())
+  await app.open()
+  assert.deepEqual(await app.models(),[
+    {value:'fixture-model',displayName:'Modelo Fixture',description:'',efforts:['low','high']},
+    {value:'quick',displayName:'Rápido',description:''},
+  ])
+})
+
+test('PKT04 Claude aplica esforço ao processo da sessão existente', async t=>{
+  const app=new Claude(tmpdir(),()=>{},permissions,claudeProgram('effort'))
+  t.after(()=>app.close())
+  await app.open()
+  await app.setEffort('low')
+  assert.equal(app.running,false)
+})
+
+test('PKT04 Claude abre destino retomado com o nível recém selecinado', async t=>{
+  const cwd=await mkdtemp(join(tmpdir(),'mirai-claude-effort-'))
+  const folder=join(cwd,'projects',cwd.replace(/[^A-Za-z0-9]/g,'-'))
+  await mkdir(folder,{recursive:true})
+  await writeFile(join(folder,thread+'.jsonl'),JSON.stringify({type:'user',sessionId:thread,cwd,
+    uuid:'e15ce4e3-3a74-43c6-b345-1f557c42c3ad',parentUuid:null,message:{role:'user',content:'Pedido anterior'}})+'\n')
+  const previous=process.env.CLAUDE_CONFIG_DIR
+  process.env.CLAUDE_CONFIG_DIR=cwd
+  const app=new Claude(cwd,()=>{},permissions,claudeProgram('effort-resume'))
+  t.after(async()=>{
+    app.close()
+    if(previous===undefined)delete process.env.CLAUDE_CONFIG_DIR;else process.env.CLAUDE_CONFIG_DIR=previous
+    await rm(cwd,{recursive:true,force:true})
+  })
+  assert.equal(await app.open(thread,[],undefined,{effort:'high'}),thread)
+})
+
 test('PACK Claude troca aprovações, chamadas MCP, eventos e interrupção com processo stream-json', async t=>{
   const seen:Data[]=[], calls:Data[]=[], choices:Data[]=[]
   const wire=await openClaudeTransport(tmpdir(),{sessionId:thread,tools},{

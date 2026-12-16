@@ -1,7 +1,7 @@
 import { appError, eventErrorFields } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
 import type { ClaudeFrame } from './claudeProtocol'
-import { isRecord, type AccessMode, type Data } from '@mirai/contracts'
+import { isEffortLevel, isRecord, type AccessMode, type ChatModel, type Data, type EffortLevel } from '@mirai/contracts'
 import { forkClaudeHistory, getClaudeSession, claudeSessionId } from './claudeHistory'
 import { openClaudeTransport, type ClaudeProgramSource } from './claudeTransport'
 import { resolveAgentProgram } from './program'
@@ -83,7 +83,7 @@ export class Claude implements ChatProvider {
       `A pessoa negou a aprovação da ferramenta ${tool}${input.file_path ? ' em '+input.file_path : ''}${answer.message ? ': '+answer.message : '.'}`}
   }
 
-  async open(id?:string,definitions:Data[]=[],instructions?:string,{resumeAt,fork,model,summary,strictResume=true}:OpenOptions={}) {
+  async open(id?:string,definitions:Data[]=[],instructions?:string,{resumeAt,fork,model,effort,summary,strictResume=true}:OpenOptions={}) {
     const toolFree=summary||!this.permissions
     if(toolFree)this.permissions=undefined
     if(id&&!claudeSessionId.test(id))throw appError('claudeConversationUnavailableForResume')
@@ -96,7 +96,8 @@ export class Claude implements ChatProvider {
     this.thread=fork&&id&&resumeAt?await forkClaudeHistory(this.cwd,id,resumeAt):id??randomUUID()
     this.own=new Set(definitions.map(def=>`mcp__mirai__${String(def.name)}`))
     this.process=await openClaudeTransport(this.cwd,{
-      ...history?{resume:this.thread}:{sessionId:this.thread},model,instructions,summary:toolFree,tools:definitions,
+      ...history?{resume:this.thread}:{sessionId:this.thread},model,effort:effort==='default'?undefined:effort,
+      instructions,summary:toolFree,tools:definitions,
     },{
       event:frame=>this.receive(frame as unknown as ClaudeFrame),
       control:(request,signal)=>this.control(request,signal),
@@ -241,10 +242,17 @@ export class Claude implements ChatProvider {
   }
   async interrupt() { await this.live().request('interrupt') }
   async setModel(model?:string) { await this.live().request('set_model',{model}) }
-  async models() {
+  async setEffort(effort?:EffortLevel) {
+    await this.live().request('apply_flag_settings',{settings:{effortLevel:effort&&effort!=='default'?effort:null}})
+  }
+  async models():Promise<ChatModel[]> {
     const {models}=this.live().initialization
-    return Array.isArray(models)?models.filter(isRecord).flatMap(m=>typeof m.value==='string'&&typeof m.displayName==='string'?
-      [{value:m.value,displayName:m.displayName,description:typeof m.description==='string'?m.description:''}] : []):[]
+    return Array.isArray(models)?models.filter(isRecord).flatMap(model=>{
+      if(typeof model.value!=='string'||typeof model.displayName!=='string')return []
+      const efforts=Array.isArray(model.supportedEffortLevels)?model.supportedEffortLevels.filter(isEffortLevel):[]
+      return [{value:model.value,displayName:model.displayName,description:typeof model.description==='string'?model.description:'',
+        ...(efforts.length?{efforts}:{})}]
+    }):[]
   }
   async commands() {
     const {commands}=this.live().initialization
