@@ -253,6 +253,7 @@ export const enErrors = {
   theServiceRespondedForADifferentEnvironment: "The service responded for a different environment.",
   theSourceDidNotFinishTheSummary: "The source did not finish the summary",
   theTerminalIsStillRunning: "The terminal is still running",
+  agentExitUnconfirmed: "The agent process exit could not be confirmed",
   theTitleSuggestionIsAlreadyClosed: "The title suggestion is already closed",
   theWorktreeBranchChanged: "The worktree branch changed",
   thisMessageIsNoLongerQueued: "This message is no longer queued",

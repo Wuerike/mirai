@@ -17,6 +17,7 @@ function optionForDecision(options: Data[], allow: boolean) {
 export class AcpConversation implements ChatProvider {
   readonly supportsSteering=false
   private rpc?:LineRpc
+  private closing?:Promise<void>
   private mcp?:Awaited<ReturnType<typeof sessionMcp>>
   private thread=''
   private acknowledge?:{resolve:()=>void;reject:(e:Error)=>void}
@@ -230,16 +231,20 @@ export class AcpConversation implements ChatProvider {
   async commands(){return this.availableCommands}
   async close(){
     const rpc=this.rpc
+    if (!rpc) return this.closing
     this.rpc=undefined
     this.acknowledge?.reject(appError('agentDisconnected',this.agent))
     this.turn=''
     for(const id of this.callbacks.keys())this.toolResult(id,'Sessão encerrada',false)
     this.mcp?.close()
     this.mcp=undefined
-    if(this.discardProbe&&this.thread){
-      this.discardProbe=false
-      await rpc?.request('session/delete',{sessionId:this.thread},1500).catch(()=>{})
-    }
-    await rpc?.closeAndWait()
+    this.closing=(async()=>{
+      if(this.discardProbe&&this.thread){
+        this.discardProbe=false
+        await rpc.request('session/delete',{sessionId:this.thread},1500).catch(()=>{})
+      }
+      await rpc.closeAndWait()
+    })()
+    await this.closing
   }
 }

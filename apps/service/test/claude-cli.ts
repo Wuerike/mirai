@@ -8,10 +8,26 @@ import type { Data } from '@mirai/contracts'
 import { Claude } from '../src/providers/claude'
 import type { ProviderEvent } from '../src/providers/provider'
 import { openClaudeTransport } from '../src/providers/claudeTransport'
+import { awaitAgentExit } from '../src/providers/provider'
 import { claudeProgram } from './fixtures/claude-program'
 
 const thread='9c52046e-818c-4d4d-898b-586762985755'
 const tools=[{name:'mirai_file',description:'Arquivos da atividade',inputSchema:{type:'object',properties:{operation:{type:'string'}}}}]
+
+test('MIRAI-SESSION-VIEW T4 Claude confirma o fim do processo que carregou a sessão', async t=>{
+  const wire=await openClaudeTransport(tmpdir(),{sessionId:thread},{
+    event:()=>{},control:async()=>({}),tool:async()=>({text:'',success:false}),disconnected:()=>{},
+  },claudeProgram())
+  t.after(()=>wire.close())
+  await awaitAgentExit(wire.closeAndWait())
+  assert.ok(wire.child.exitCode!==null || wire.child.signalCode!==null)
+})
+
+test('MIRAI-SESSION-VIEW T4 informa quando a saída não foi confirmada', async ()=>{
+  await assert.rejects(awaitAgentExit(new Promise(()=>{}),20),{
+    issue:{code:'agentExitUnconfirmed',args:[]},
+  })
+})
 
 test('PKT13 Claude correlaciona o turno concluído com o contexto e imagem recebidos',async t=>{
   const events:ProviderEvent[]=[]

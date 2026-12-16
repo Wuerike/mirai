@@ -3,13 +3,25 @@ import { mkdtemp,rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import type { ProviderEvent } from '../src/providers/provider'
+import { awaitAgentExit, type ProviderEvent } from '../src/providers/provider'
 import { Copilot } from '../src/providers/copilot'
 import { copilotFixture } from './fixtures/copilot'
 
 const permissions={mode:'full-access' as const,mediated:false,ask:async()=>({decision:'allow' as const})}
 const oldId='3c3fa21d-9687-4eb5-81f8-739b79b158fc'
 const tools=[{name:'mirai_file',description:'Arquivos da atividade',inputSchema:{type:'object'}}]
+
+test('MIRAI-SESSION-VIEW T4 encerramentos paralelos do ACP aguardam a mesma saída',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'mirai-acp-exit-'))
+  const fixture=copilotFixture(root,'acp-effort')
+  const app=new Copilot(root,()=>{},permissions,fixture.launch)
+  t.after(async()=>{await app.close();await rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:100})})
+  await app.open(oldId)
+  const first=app.close()
+  await awaitAgentExit(app.close())
+  assert.ok(fixture.child.exitCode!==null || fixture.child.signalCode!==null)
+  await first
+})
 
 async function effortSession(t: import('node:test').TestContext) {
   const cwd=await mkdtemp(join(tmpdir(),'mirai-acp-effort-'))

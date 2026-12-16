@@ -281,6 +281,6 @@ export class Claude implements ChatProvider {
     this.waiting?.reject(appError('claudeConnectionClosed'))
     for(const id of this.callbacks.keys()) this.toolResult(id,'Conexão encerrada',false)
     this.active=this.waiting=undefined
-    this.process?.close()
+    return this.process?.closeAndWait()
   }
 }

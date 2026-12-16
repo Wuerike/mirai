@@ -255,6 +255,7 @@ export const ptBRErrors = {
   theServiceRespondedForADifferentEnvironment: "O serviço respondeu por outro ambiente.",
   theSourceDidNotFinishTheSummary: "A origem não concluiu o resumo",
   theTerminalIsStillRunning: "O terminal continua em execução",
+  agentExitUnconfirmed: "Não foi possível confirmar o encerramento do processo do agente",
   theTitleSuggestionIsAlreadyClosed: "A sugestão de título já foi encerrada",
   theWorktreeBranchChanged: "A branch da worktree foi alterada",
   thisMessageIsNoLongerQueued: "Esta mensagem não está mais na fila",

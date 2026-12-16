@@ -1,4 +1,4 @@
-import type { AccessMode, ChatModel, Data, EffortLevel, Message, SessionMessageSender } from '@mirai/contracts'
+import { appError, type AccessMode, type ChatModel, type Data, type EffortLevel, type Message, type SessionMessageSender } from '@mirai/contracts'
 import type { Answer, Ask } from '../sessions/requests'
 import type { TimelineEvent } from './translate'
 
@@ -50,6 +50,16 @@ export function accessUnchanged(before: ProviderAccess, after: ProviderAccess) {
 
 export type ProviderId = 'claude' | 'codex' | 'opencode' | 'copilot'
 
+/** A transfer can proceed only after the source transport has released its process. */
+export async function awaitAgentExit(closing: void | Promise<void>, timeoutMs=8000) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([closing,new Promise<never>((_,reject)=>{
+      timer=setTimeout(()=>reject(appError('agentExitUnconfirmed')),timeoutMs)
+    })])
+  } finally { clearTimeout(timer) }
+}
+
 export interface ChatProvider {
   readonly running:boolean
   readonly openedModel?:{model:string;effort?:EffortLevel}
@@ -61,6 +71,7 @@ export interface ChatProvider {
   history(thread:string):Promise<Data[]>
   findHandoffReceipt?(thread:string,marker:string,turnId?:string):Promise<string|undefined>
   interrupt():Promise<void>
+  /** Process-backed providers resolve only after their child has exited. */
   close():void|Promise<void>
   setAccess(mode:AccessMode,mediated:boolean,note:string):void|Promise<void>
   toolResult(id:number|string,text:string,success:boolean):void

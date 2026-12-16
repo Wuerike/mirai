@@ -36,8 +36,11 @@ class ClaudeStream {
   private pending=new Map<string,{resolve:(data:Data)=>void;reject:(error:Error)=>void}>()
   private decisions=new Map<string,AbortController>()
   private closed=false
+  private readonly exited: Promise<void>
+  private closing?: Promise<void>
 
   constructor(readonly child:ChildProcessWithoutNullStreams,private handlers:Handler,private release:()=>void) {
+    this.exited=new Promise(resolve=>child.once('close',()=>resolve()))
     child.stderr.resume()
     child.once('error',error=>this.disconnect(appError('agentUnavailableDetail','Claude Code',error.message)))
     child.stdin.on('error',()=>this.disconnect(appError('claudeProcessDisconnected')))
@@ -117,6 +120,15 @@ class ClaudeStream {
     this.child.stdin.end()
     this.child.kill()
     this.release()
+  }
+
+  closeAndWait() {
+    if (this.closing) return this.closing
+    this.close()
+    const force=setTimeout(()=>this.child.kill('SIGKILL'),3000)
+    force.unref()
+    this.closing=this.exited.finally(()=>clearTimeout(force))
+    return this.closing
   }
 }
 

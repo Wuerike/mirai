@@ -38,6 +38,7 @@ export class Codex implements ChatProvider {
   readonly reopenOnAccessChange = true
   openedModel?:{model:string;effort?:EffortLevel}
   private rpc?:LineRpc
+  private closing?:Promise<void>
   private thread=''
   private turn=''
   private at=0
@@ -181,11 +182,13 @@ export class Codex implements ChatProvider {
   async commands(){return []}
   async close() {
     const rpc=this.rpc
+    if (!rpc) return this.closing
     this.rpc=undefined
     this.mcp?.close()
     this.mcp=undefined
     this.turn=''
     for (const id of this.results.keys()) this.toolResult(id,'Sessão encerrada',false)
-    await rpc?.closeAndWait()
+    this.closing=rpc.closeAndWait()
+    await this.closing
   }
 }

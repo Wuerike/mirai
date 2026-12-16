@@ -5,6 +5,7 @@ import './claude-cli'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {spawn} from 'node:child_process'
+import {once} from 'node:events'
 import {rm} from 'node:fs/promises'
 import {copyFileSync,existsSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,writeFileSync} from 'node:fs'
 import {delimiter,join,resolve} from 'node:path'
@@ -16,9 +17,42 @@ import {closeTerminals} from '../src/environment/terminal'
 import {probeAgentProgram,resolveAgentProgram,startAgentProgram} from '../src/providers/program'
 import {OpenCode} from '../src/providers/opencode'
 import {Codex} from '../src/providers/codex'
-import type {AgentLaunch} from '../src/providers/rpc'
-import type {ProviderEvent} from '../src/providers/provider'
+import {LineRpc,type AgentLaunch} from '../src/providers/rpc'
+import {awaitAgentExit,type ProviderEvent} from '../src/providers/provider'
 import {controlledAgents} from './fixtures/agents'
+
+test('MIRAI-SESSION-VIEW T4 encerramentos paralelos do Codex aguardam a mesma saída',async t=>{
+  const cwd=mkdtempSync(join(tmpdir(),'mirai-codex-exit-'))
+  const trace=join(cwd,'trace.jsonl')
+  const child=spawn(process.execPath,[resolve('apps/service/test/fixtures/agent-cli.mjs'),'codex','fixture','effort',trace],{cwd,stdio:'pipe'})
+  const app=new Codex(cwd,()=>{}, {mode:'ask-for-approval',mediated:true,ask:async()=>({decision:'deny'})},
+    (path:string)=>({cwd:path,child}))
+  t.after(async()=>{await app.close();await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})})
+  await app.open()
+  const first=app.close()
+  await awaitAgentExit(app.close())
+  assert.ok(child.exitCode!==null || child.signalCode!==null)
+  await first
+})
+
+test('MIRAI-SESSION-VIEW T4 fechar a saída do protocolo não confirma o encerramento', {timeout:10000}, async t=>{
+  const script='process.stdin.resume(); process.stdin.on("end",()=>setTimeout(()=>process.exit(0),300))'
+  const child=spawn(process.execPath,['-e',script],{stdio:'pipe'})
+  t.after(()=>{if(child.exitCode===null && child.signalCode===null)child.kill()})
+  const channels=Promise.all([once(child.stdout,'close'),once(child.stderr,'close')])
+  const rpc=new LineRpc(child,'Fixture',async()=>{},()=>{})
+  child.stdout.destroy()
+  child.stderr.destroy()
+  await channels
+  assert.equal(child.exitCode,null)
+  const kill=t.mock.method(child,'kill',()=>true)
+  try {
+    await assert.rejects(awaitAgentExit(rpc.closeAndWait(),30),{issue:{code:'agentExitUnconfirmed',args:[]}})
+    assert.equal(child.exitCode,null)
+    await awaitAgentExit(rpc.closeAndWait())
+    assert.equal(child.exitCode,0)
+  } finally { kill.mock.restore() }
+})
 
 function codexEffort(t: import('node:test').TestContext, behavior='effort') {
   const cwd = mkdtempSync(join(tmpdir(), 'mirai-codex-effort-'))
