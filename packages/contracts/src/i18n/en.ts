@@ -257,6 +257,7 @@ export const enErrors = {
   agentTerminalPolicyConfirmation: "Confirm that the terminal will use the agent's permissions",
   agentTerminalUnavailable: "The native terminal is unavailable for this agent",
   agentTerminalOriginUnavailable: "Could not verify the agent conversation, profile or directory for the terminal",
+  agentTerminalProfileUnavailable: "The agent profile for this conversation is unavailable",
   agentNativeCommandUnavailable: "This command is unavailable in the agent's current session",
   agentNativeCommandContextChanged: "The agent connection changed while loading commands",
   agentNativeCommandRequiresTerminal: "Open the agent terminal to run this command",

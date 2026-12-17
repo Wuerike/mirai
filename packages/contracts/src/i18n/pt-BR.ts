@@ -259,6 +259,7 @@ export const ptBRErrors = {
   agentTerminalPolicyConfirmation: "Confirme que o terminal vai usar as permissões do agente",
   agentTerminalUnavailable: "O terminal nativo está indisponível para este agente",
   agentTerminalOriginUnavailable: "Não foi possível verificar a conversa, o perfil ou o diretório do agente para o terminal",
+  agentTerminalProfileUnavailable: "O perfil do agente desta conversa está indisponível",
   agentNativeCommandUnavailable: "Este comando não está disponível na sessão atual do agente",
   agentNativeCommandContextChanged: "A conexão do agente mudou durante a consulta de comandos",
   agentNativeCommandRequiresTerminal: "Abra o terminal do agente para executar este comando",

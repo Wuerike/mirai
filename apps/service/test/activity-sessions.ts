@@ -787,15 +787,30 @@ test('MIRAI-SESSION-VIEW VIEW-15 recupera falha sem mudar o vínculo',{timeout:3
   assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM native_history_receipts WHERE session_id=?')
     .get(first.sessionId!)?.n,imported.length)
   assert.equal(sent.length,0)
-  assert.equal(chats.session(first).thread_id,original)
-  assert.equal(liveTerminalCount(store),0)
+})
+
+test('MIRAI-SESSION-VIEW VIEW-15 recupera falha sem mudar o vínculo',{timeout:30000},async t=>{
+  const {store,chats,first,call,enter,control,finish}=await sessionViewFixture(t)
+  await chats.connect(chats.session(first))
+  const original=chats.session(first).thread_id
+  for(const failure of [true,'with-output'] as const){
+    control.exitEarly=failure
+    await assert.rejects(enter(),{issue:{code:'agentTerminalStartFailed',args:[]}})
+    assert.equal(readSessionView(store,first.sessionId!),undefined)
+    assert.equal(chats.session(first).thread_id,original)
+    assert.equal(liveTerminalCount(store),0)
+    assert.deepEqual(await call('session.view',first),{
+      view:'chat',phase:'idle',provider:'claude',canOpenTerminal:true,canReturnToChat:false,
+      confirmation:{target:first,provider:'claude'},issue:{code:'agentTerminalStartFailed',args:[]},
+    })
+  }
   control.exitEarly=false
   const opened=await enter()
   assert.equal(readSessionView(store,first.sessionId!)?.threadId,original)
   await finish(opened.terminalId!)
 })
 
-test('MIRAI-SESSION-VIEW ERR-01 explica indisponibilidade de agente e perfil',async t=>{
+test('MIRAI-SESSION-VIEW T7 recusa confirmação ausente e origem divergente',async t=>{
   const {store,chats,first,enter,control,trace}=await sessionViewFixture(t)
   await assert.rejects(enter(command('session.viewTerminal',first)),{issue:{code:'agentTerminalPolicyConfirmation',args:[]}})
   assert.equal(trace.length,0)
@@ -811,6 +826,75 @@ test('MIRAI-SESSION-VIEW ERR-01 explica indisponibilidade de agente e perfil',as
   }
   assert.equal(liveTerminalCount(store),0)
   assert.ok(!trace.includes('close'))
+})
+
+test('MIRAI-SESSION-VIEW ERR-01 explica indisponibilidade de agente e perfil',{timeout:30000},async t=>{
+  const openClaude=Claude.prototype.open,sendClaude=Claude.prototype.send
+  const environment:NodeJS.ProcessEnv={...process.env}
+  const providers=providerRegistry()
+  providers.checkInstallation=(id,cwd)=>resolveAgentProgram(id,cwd,environment)
+  providers.claude=(cwd,emit,permissions)=>{
+    const app=new Claude(cwd,emit,permissions,async path=>{
+      const program=await resolveAgentProgram('claude',path,environment)
+      return {...program,prefix:[resolve('apps/service/test/fixtures/claude-cli.mjs'),'installed']}
+    })
+    return Object.assign(app,{open:openClaude.bind(app),send:sendClaude.bind(app)})
+  }
+  const {store,chats,dir,first,scope,call}=await fixture(t,{providers})
+  const binary=join(dir,process.platform==='win32'?'claude.exe':'claude')
+  const profile=join(dir,'claude-profile')
+  fs.copyFileSync(process.execPath,binary)
+  if(process.platform!=='win32')chmodSync(binary,0o755)
+  Object.assign(environment,{MIRAI_CLAUDE_PATH:binary,CLAUDE_CONFIG_DIR:profile,MIRAI_TEST_AGENT_TRACE:join(dir,'claude-trace.jsonl')})
+
+  const text='Preserve esta mensagem da conversa'
+  await call('chat.send',first,{text})
+  await t.waitFor(()=>assert.ok(store.events(0).some(event=>event.kind==='turn.completed'&&event.payload.status==='completed')))
+  const thread=chats.session(first).thread_id!
+  const agent=await chats.connectedProvider(first.sessionId!)
+  assert.ok(agent?.prepareTerminal)
+  const {origin,args}=await agent.prepareTerminal({threadId:thread,title:'Atividade'})
+  assert.deepEqual(args,['--resume',thread])
+  assert.equal(origin.profile,profile)
+  assert.ok(origin.checkpoint?.id)
+  const {confirmation}=await call('session.view',first)
+  const confirm={confirmedPolicy:true,confirmation}
+  const tabs=await call('tabs.read',scope)
+  const history=store.events(0).filter(event=>event.kind==='chat.message'||event.kind==='chat.item')
+  assert.ok(history.some(event=>event.payload.text===text))
+  const verifyPreserved=async()=>{
+    assert.equal(chats.session(first).thread_id,thread)
+    assert.equal(chats.session(first).conversation,first.conversationId)
+    const native=store.sql.prepare('SELECT session_id,thread_id FROM native_conversations WHERE conversation=? AND provider=?')
+      .get(first.conversationId!,'claude')
+    assert.equal(native?.session_id,first.sessionId)
+    assert.equal(native?.thread_id,thread)
+    assert.deepEqual(store.events(0).filter(event=>event.kind==='chat.message'||event.kind==='chat.item'),history)
+    assert.deepEqual(await call('tabs.read',scope),tabs)
+    assert.equal(readSessionView(store,first.sessionId!),undefined)
+    assert.equal(liveTerminalCount(store),0)
+  }
+
+  fs.renameSync(profile,profile+'-offline')
+  const profileIssue={code:'agentTerminalProfileUnavailable',args:[]}
+  await assert.rejects(call('session.viewTerminal',first,confirm),{issue:profileIssue})
+  assert.deepEqual((await call('session.view',first)).issue,profileIssue)
+  await verifyPreserved()
+  fs.renameSync(profile+'-offline',profile)
+  assert.deepEqual((await agent.prepareTerminal({threadId:thread,title:'Atividade'})).origin,origin)
+
+  await chats.disconnectSession(first.sessionId!)
+  fs.renameSync(binary,binary+'-offline')
+  const binaryIssue={code:'agentUnavailableDetail',args:['Claude Code',binary]}
+  const unavailable=await call('session.view',first)
+  assert.equal(unavailable.canOpenTerminal,false)
+  assert.deepEqual(unavailable.issue,binaryIssue)
+  await assert.rejects(call('session.viewTerminal',first,confirm),{issue:binaryIssue})
+  await verifyPreserved()
+  fs.renameSync(binary+'-offline',binary)
+  assert.equal((await call('session.view',first)).canOpenTerminal,true)
+  const reconnected=await chats.connect(chats.session(first),{strictResume:true})
+  assert.deepEqual((await reconnected.prepareTerminal!({threadId:thread,title:'Atividade'})).origin,origin)
 })
 
 test('MIRAI-SESSION-VIEW T7 conserva bloqueio se a saída da origem é incerta', async t=>{

@@ -1,5 +1,6 @@
 import { appError, eventErrorFields } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
+import { stat } from 'node:fs/promises'
 import { isDeepStrictEqual } from 'node:util'
 import type { ClaudeFrame } from './claudeProtocol'
 import { isEffortLevel, isRecord, type AccessMode, type ChatModel, type Data, type EffortLevel } from '@mirai/contracts'
@@ -31,6 +32,10 @@ function commandList(value:unknown):NativeCommand[] {
   return Array.isArray(value)?value.filter(isRecord).flatMap(c=>isNativeCommandName(c.name)?
     [{name:c.name,description:typeof c.description==='string'?c.description:'',
       argumentHint:typeof c.argumentHint==='string'?c.argumentHint:''}]:[]):[]
+}
+
+async function requireClaudeProfile(profile:string) {
+  if(!await stat(profile).then(info=>info.isDirectory(),()=>false))throw appError('agentTerminalProfileUnavailable')
 }
 /**
  * Whether a frame answers one of the turn's messages: its replayed echo, or a frame Claude Code stamps with the messages it consumed
@@ -123,6 +128,7 @@ export class Claude implements ChatProvider {
     const program=this.nativeProgram
     if(!program||threadId!==this.thread||program.processCwd!==this.cwd)throw appError('agentTerminalOriginUnavailable')
     const location=await claudeTranscriptLocation(program)
+    if(this.hadConversation)await requireClaudeProfile(location.profile)
     const {exists,messages}=await claudeTerminalMessages(location,threadId)
     if(!exists&&this.hadConversation)throw appError('agentTerminalOriginUnavailable')
     const origin={provider:'claude' as const,threadId,profile:location.profile,cwd:this.cwd,
@@ -137,6 +143,7 @@ export class Claude implements ChatProvider {
       throw appError('agentTerminalOriginUnavailable')
     const location=await claudeTranscriptLocation(program)
     if(location.profile!==origin.profile)throw appError('agentTerminalOriginUnavailable')
+    if(since!==null)await requireClaudeProfile(location.profile)
     const {exists,messages}=await claudeTerminalMessages(location,threadId)
     const last=since===null?-1:messages.findIndex(m=>m.id===since.id)
     if(since!==null&&last<0)throw appError('nativeHistoryUnverified')
