@@ -129,6 +129,13 @@ async function start() {
         }
       }
       if(action==='menu')result=Menu.getApplicationMenu().items.map(item=>({label:item.label,items:item.submenu.items.map(i=>i.label)}))
+      if (action === 'probe') {
+        const probe = new BrowserWindow({show:false, webPreferences:{sandbox:true,offscreen:true}})
+        try {
+          await probe.loadURL('about:blank')
+          result = await probe.webContents.executeJavaScript(value)
+        } finally { probe.destroy() }
+      }
       if (action === 'eval') result = await window.webContents.executeJavaScript(value, true)
       if (action === 'resize') {
         if(process.env.MIRAI_PACK_CAPTURES)window.setMinimumSize(Math.min(value[0],options.minWidth),Math.min(value[1],options.minHeight))

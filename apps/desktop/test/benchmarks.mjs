@@ -100,3 +100,44 @@ test('CHAT-01 envio frio e quente aparecem no p95 de até 100 ms', () => {
 test('TERM-01 eco real do PTY aparece no p95 de até 50 ms', () => {
   assert.ok(latency.terminal.p95 <= 50, String(latency.terminal.p95))
 })
+
+test('VSC SQL compares TextMate engines in Electron', async t => {
+  const { build } = await import('esbuild')
+  const sql = await readFile('apps/service/test/fixtures/schema-v2.sql', 'utf8')
+  const page = await desktop(t)
+  const results = []
+  for (const [engine, factory] of [
+    ['javascript', "import {createJavaScriptRegexEngine} from 'shiki/engine/javascript'; const engine=()=>createJavaScriptRegexEngine({forgiving:true})"],
+    ['oniguruma', "import {createOnigurumaEngine} from 'shiki/engine/oniguruma'; const engine=()=>createOnigurumaEngine(import('shiki/wasm'))"],
+  ]) {
+    const { outputFiles: [bundle] } = await build({
+      bundle: true, write: false, minify: true, platform: 'browser',
+      stdin: { resolveDir: process.cwd(), contents: `
+        import { createHighlighterCore } from 'shiki/core'
+        import sql from '@shikijs/langs/sql'
+        import dark from '@shikijs/themes/dark-plus'
+        ${factory}
+        globalThis.sqlProbe = async lines => {
+          const start = performance.now()
+          const core = await createHighlighterCore({ langs:[sql], themes:[dark], engine:engine() })
+          const grammar = core.getLanguage('sql')
+          const ready = performance.now()
+          let state = null, tokens = 0
+          for (const line of lines) {
+            const result = grammar.tokenizeLine(line, state, 500)
+            if (result.stoppedEarly) throw Error('SQL timeout')
+            state = result.ruleStack
+            tokens += result.tokens.length
+          }
+          const end = performance.now()
+          core.dispose()
+          return { openMs: ready-start, tokenizeMs: end-ready, tokens, lines: lines.length }
+        }` },
+    })
+    const sample = await page.probe(bundle.text + '\n globalThis.sqlProbe(' + JSON.stringify(sql.trimEnd().split(/\r?\n/)) + ')')
+    assert.ok(sample.tokens > sample.lines)
+    results.push({ engine, bytes: bundle.contents.length, ...sample })
+  }
+  t.diagnostic(JSON.stringify(results))
+  if (process.env.MIRAI_EVIDENCE) await writeFile(join(process.env.MIRAI_EVIDENCE, 'sql.json'), JSON.stringify(results, null, 2))
+})
