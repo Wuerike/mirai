@@ -535,3 +535,10 @@ test('missing icon theme cannot replace color theme',()=>{
  assert.equal(resolveTheme('color','dark',[],undefined).missing,false)
  assert.equal(resolveTheme('icon','absent',[],undefined).missing,true)
 })
+
+test('rejects invalid session defaults before persisting the profile',()=>{
+ for(const [key,value] of Object.entries({'mirai.sessions.accessMode':'ask','mirai.sessions.defaultAgent':'unknown','mirai.sessions.toolCalls':'show'})){
+  assert.equal(invalidSetting({[key]:value}),key)
+ }
+ assert.equal(invalidSetting({'mirai.sessions.accessMode':'ask-for-approval','mirai.sessions.defaultAgent':'codex','mirai.sessions.toolCalls':'hidden'}),undefined)
+})

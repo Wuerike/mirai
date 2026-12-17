@@ -1,12 +1,12 @@
 import {ImportPreview} from "./ImportPreview"
 import {lazy,Suspense,useState} from 'react'
-import {defaults,findPreferences,labels} from '../../../../packages/contracts/src/catalog'
+import {choices,defaults,findPreferences,labels} from '../../../../packages/contracts/src/catalog'
 import {saveDocument,updateSettings,useProfile} from './profile'
 const Editor=lazy(()=>import('../files/CodeEditor'))
 function Property({name,value}:{name:string,value:unknown}){
  const [draft,setDraft]=useState(typeof value==='object'?JSON.stringify(value):String(value))
  const title=labels[name]??name
- const options=name==='editor.wordWrap'?['off','on']:typeof value==='boolean'?['true','false']:undefined
+ const options=choices[name]??(typeof value==='boolean'?['true','false']:undefined)
  const [err,setErr]=useState('')
  function apply(){
   try{

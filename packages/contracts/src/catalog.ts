@@ -1,3 +1,10 @@
+import {accessModes,providerNames} from './protocol.ts'
+export const choices:Partial<Record<string,readonly string[]>>={
+ 'editor.wordWrap':['off','on'],
+ 'mirai.sessions.defaultAgent':Object.keys(providerNames),
+ 'mirai.sessions.accessMode':accessModes,
+ 'mirai.sessions.toolCalls':['collapsed','expanded','hidden']
+}
 export const defaults={
  'editor.fontFamily':'"JetBrains Mono Variable", ui-monospace, monospace',
  'editor.fontSize':13,'editor.fontLigatures':false,'editor.wordWrap':'off','editor.minimap.enabled':true,
@@ -12,7 +19,8 @@ export function invalidSetting(values:Settings){
   if(!Object.hasOwn(defaults,key))return false
   const v=values[key], fallback=defaults[key as keyof typeof defaults]
   if(key==='workbench.iconTheme')return v!==null&&typeof v!=='string'
-  if(key==='editor.wordWrap')return v!=='off'&&v!=='on'
+  const options=choices[key]
+  if(options)return typeof v!=='string'||!options.includes(v)
   if(typeof fallback==='number')return typeof v!=='number'||!Number.isSafeInteger(v)||v<=0
   if(typeof fallback==='object')return !v||Array.isArray(v)||typeof v!=='object'
   return typeof v!==typeof fallback
