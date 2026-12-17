@@ -172,6 +172,13 @@ export async function claudeHandoffReceipt(cwd:string,thread:string,marker:strin
   let invalid=false
   const history=await getClaudeSessionAt(location??await localTranscriptLocation(cwd,process.env),thread,()=>{invalid=true})
   if(!history||invalid)return
+  const prompts=history.messages.filter(row=>{
+    if(row.type!=='user'||row.parent_tool_use_id||row.isMeta||turnId&&row.uuid!==turnId)return false
+    const content=row.message.content
+    return typeof content==='string'?content.startsWith(marker):Array.isArray(content)&&
+      content.some(block=>isRecord(block)&&block.type==='text'&&typeof block.text==='string'&&block.text.startsWith(marker))
+  })
+  if(prompts.length!==1)return
   const chain=new Set<string>()
   for(const row of history.messages){
     if(row.parent_tool_use_id)continue
@@ -183,11 +190,6 @@ export async function claudeHandoffReceipt(cwd:string,thread:string,marker:strin
         if(!Array.isArray(content)||!content.length||!content.every(block=>isRecord(block)&&block.type==='tool_result'))continue
       }
       chain.add(row.uuid)
-    }else if(row.type==='user'&&(!turnId||row.uuid===turnId)&&isRecord(row.message)){
-      const content=row.message.content
-      const matches=typeof content==='string'?content.startsWith(marker):Array.isArray(content)&&
-        content.some(block=>isRecord(block)&&block.type==='text'&&typeof block.text==='string'&&block.text.startsWith(marker))
-      if(matches)chain.add(row.uuid)
-    }
+    }else if(row.uuid===prompts[0].uuid)chain.add(row.uuid)
   }
 }

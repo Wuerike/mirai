@@ -30,6 +30,7 @@
     "test:agents:live": "npm run build:node && esbuild apps/service/test/live-agents.mjs --bundle --platform=node --format=esm --packages=external --outfile=dist/live-agents.mjs && node dist/live-agents.mjs"
   },
   "devDependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.100.0",
     "@agentclientprotocol/codex-acp": "2.16.0",
     "@biomejs/biome": "2.6.10",
     "@electron/packager": "20.3.1",

@@ -79,7 +79,8 @@ export async function askAcpx(permissions:Permissions,turnId:string,request:AcpE
   if(signal.aborted||answer.decision==='expired')return {action:'cancel'}
   if(answer.decision!=='answer')return {action:'decline'}
   const content=fields.flatMap(({key,field,question})=>{
-    const value=formValue(field,question.options,answer.selections?.[question.question]??answer.answers?.[question.question])
+    const selection=question.multiSelect?answer.selections?.[question.question]:answer.answers?.[question.question]
+    const value=formValue(field,question.options,selection)
     return value===undefined?[]:[[key,value] as const]
   })
   return content.length===fields.length?{action:'accept',content:Object.fromEntries(content)}:{action:'decline'}

@@ -7,11 +7,12 @@ export class AcpxMetadata {
   private connection?:ChildProcess
   private pending=new Map<string,{resolve:()=>void;reject:(error:Error)=>void}>()
 
-  attach(child:ChildProcess){
+  attach(child:ChildProcess,discard?:(message:Data)=>boolean){
     if(!child.stdin||!child.stdout)return child
     this.connection=child
     const stream=child.stdout
     const output=mapAcpLines(message=>{
+      if(isRecord(message)&&discard?.(message))return undefined
       const id=isRecord(message)&&typeof message.id==='string'?message.id:undefined
       if(!id)return message
       const task=this.pending.get(id)
@@ -33,17 +34,24 @@ export class AcpxMetadata {
     return child
   }
 
-  async setTitle(sessionId:string,title:string){
+  setTitle(sessionId:string,title:string){
+    return this.request('session/set_title',{sessionId,title})
+  }
+
+  answerQuestion(id:string,answers?:Record<string,string>){
+    return this.request('_mirai/answer',{id,answers})
+  }
+
+  private async request(method:string,params:Data){
     const input=this.connection?.stdin
     if(!input||input.destroyed)throw appError('agentTerminalOriginUnavailable')
-    const id=`mirai-title-${randomUUID()}`
-    const params:Data={sessionId,title}
+    const id=`mirai-control-${randomUUID()}`
     let timer:ReturnType<typeof setTimeout>|undefined
     try {
       await new Promise<void>((resolve,reject)=>{
         this.pending.set(id,{resolve,reject})
         timer=setTimeout(()=>reject(appError('agentTerminalOriginUnavailable')),8000)
-        input.write(`${JSON.stringify({jsonrpc:'2.0',id,method:'session/set_title',params})}\n`)
+        input.write(`${JSON.stringify({jsonrpc:'2.0',id,method,params})}\n`)
       })
     } finally {
       clearTimeout(timer)

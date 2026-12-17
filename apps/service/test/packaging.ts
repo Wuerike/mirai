@@ -40,6 +40,7 @@ async function isolatedService(t:TestContext) {
   await cp('dist/service/main.cjs',join(service,'main.cjs'))
   await cp('dist/service/acpx-runtime.mjs',join(service,'acpx-runtime.mjs'))
   await cp('dist/service/codex-acp.mjs',join(service,'codex-acp.mjs'))
+  await cp('dist/service/claude-acp.mjs',join(service,'claude-acp.mjs'))
   const modules=join(service,'node_modules')
   await mkdir(modules)
   for(const namespace of ['@lydell','@duckdb'])
@@ -49,9 +50,11 @@ async function isolatedService(t:TestContext) {
 
 test('ACPX-PACK inicia um turno pelo módulo ESM do serviço isolado',async t=>{
   const {service}=await isolatedService(t)
-  const runtime=readFileSync(join(service,'acpx-runtime.mjs'))
-  const buildDigest=createHash('sha256').update(runtime).digest('hex')
-  assert.ok(readFileSync(join(service,'main.cjs'),'utf8').includes(buildDigest))
+  const main=readFileSync(join(service,'main.cjs'),'utf8')
+  for(const asset of ['acpx-runtime.mjs','claude-acp.mjs','codex-acp.mjs']){
+    const buildDigest=createHash('sha256').update(readFileSync(join(service,asset))).digest('hex')
+    assert.ok(main.includes(buildDigest),asset)
+  }
   const result=execFileSync(process.execPath,['--input-type=module','-e',`
     import assert from 'node:assert/strict'
     import { createAcpRuntime, createAgentRegistry, createFileSessionStore } from './acpx-runtime.mjs'

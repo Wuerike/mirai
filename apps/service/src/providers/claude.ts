@@ -16,7 +16,7 @@ import { accessUnchanged, currentAccess, isNativeCommandName, providerCommandNam
   type ChatProvider, type Content, type NativeCommand, type OpenOptions, type Permissions, type ProviderEvent, type ProviderRejection,
   type SessionTerminalContext } from './provider'
 
-function questionsOf(input: Record<string, unknown>): Question[] {
+export function questionsOf(input: Record<string, unknown>): Question[] {
   return (Array.isArray(input.questions) ? input.questions.filter(isRecord) : []).map(q => ({ question: String(q.question ?? ''),
     ...(typeof q.header === 'string' ? { header: q.header } : {}), multiSelect: q.multiSelect === true,
     options: (Array.isArray(q.options) ? q.options.filter(isRecord) : []).map(o => ({ label: String(o.label ?? ''),
@@ -38,6 +38,35 @@ function commandList(value:unknown):NativeCommand[] {
 async function requireClaudeProfile(profile:string) {
   if(!await stat(profile).then(info=>info.isDirectory(),()=>false))throw appError('agentTerminalProfileUnavailable')
 }
+export async function claudeNativePlan(program:AgentProgram,cwd:string,
+  {threadId,model,effort}:SessionTerminalContext,hadConversation:boolean){
+  if(program.processCwd!==cwd)throw appError('agentTerminalOriginUnavailable')
+  const location=await claudeTranscriptLocation(program)
+  if(hadConversation)await requireClaudeProfile(location.profile)
+  const {exists,messages}=await claudeTerminalMessages(location,threadId)
+  if(!exists&&hadConversation)throw appError('agentTerminalOriginUnavailable')
+  const origin={provider:'claude' as const,threadId,profile:location.profile,cwd,
+    checkpoint:messages.length?{id:messages.at(-1)!.id}:null}
+  const args=[exists?'--resume':'--session-id',threadId]
+  if(model)args.push('--model',model)
+  if(effort)args.push('--effort',effort)
+  return {origin,program,args}
+}
+
+export async function claudeNativeHistory(program:AgentProgram,cwd:string,origin:SessionViewOrigin){
+  const {threadId,checkpoint:since}=origin
+  if(origin.provider!=='claude'||origin.cwd!==cwd||program.processCwd!==cwd)
+    throw appError('agentTerminalOriginUnavailable')
+  const location=await claudeTranscriptLocation(program)
+  if(location.profile!==origin.profile)throw appError('agentTerminalOriginUnavailable')
+  if(since!==null)await requireClaudeProfile(location.profile)
+  const {exists,messages}=await claudeTerminalMessages(location,threadId)
+  const last=since===null?-1:messages.findIndex(m=>m.id===since.id)
+  if(since!==null&&last<0)throw appError('nativeHistoryUnverified')
+  return {exists,history:{...origin,since,checkpoint:messages.length?{id:messages.at(-1)!.id}:null,
+    complete:true,messages:messages.slice(last+1)}}
+}
+
 /**
  * Whether a frame answers one of the turn's messages: its replayed echo, or a frame Claude Code stamps with the messages it consumed
  * (CLI 2.1.345: `system/init` first, also before a local command's output, which comes ahead of the echo).
@@ -125,35 +154,18 @@ export class Claude implements ChatProvider {
     return this.thread
   }
 
-  async prepareTerminal({threadId,model,effort}:SessionTerminalContext) {
+  async prepareTerminal(context:SessionTerminalContext) {
     const program=this.nativeProgram
-    if(!program||threadId!==this.thread||program.processCwd!==this.cwd)throw appError('agentTerminalOriginUnavailable')
-    const location=await claudeTranscriptLocation(program)
-    if(this.hadConversation)await requireClaudeProfile(location.profile)
-    const {exists,messages}=await claudeTerminalMessages(location,threadId)
-    if(!exists&&this.hadConversation)throw appError('agentTerminalOriginUnavailable')
-    const origin={provider:'claude' as const,threadId,profile:location.profile,cwd:this.cwd,
-      checkpoint:messages.length?{id:messages.at(-1)!.id}:null}
-    const args=[exists?'--resume':'--session-id',threadId]
-    if(model)args.push('--model',model)
-    if(effort)args.push('--effort',effort)
-    return {origin,program,args}
+    if(!program||context.threadId!==this.thread)throw appError('agentTerminalOriginUnavailable')
+    return claudeNativePlan(program,this.cwd,context,this.hadConversation)
   }
 
   async readTerminalHistory(origin:SessionViewOrigin) {
     const program=await (this.program?.(this.cwd)??resolveAgentProgram('claude',this.cwd))
-    const {threadId,checkpoint:since}=origin
-    if(origin.provider!=='claude'||origin.cwd!==this.cwd||program.processCwd!==this.cwd)
-      throw appError('agentTerminalOriginUnavailable')
-    const location=await claudeTranscriptLocation(program)
-    if(location.profile!==origin.profile)throw appError('agentTerminalOriginUnavailable')
-    if(since!==null)await requireClaudeProfile(location.profile)
-    const {exists,messages}=await claudeTerminalMessages(location,threadId)
-    const last=since===null?-1:messages.findIndex(m=>m.id===since.id)
-    if(since!==null&&last<0)throw appError('nativeHistoryUnverified')
+    const {history,exists}=await claudeNativeHistory(program,this.cwd,origin)
     this.nativeProgram=program
-    this.verifiedEmpty=exists?undefined:threadId
-    return {...origin,since,checkpoint:messages.length?{id:messages.at(-1)!.id}:null,complete:true,messages:messages.slice(last+1)}
+    this.verifiedEmpty=exists?undefined:origin.threadId
+    return history
   }
 
   private async control(request:Data,signal:AbortSignal):Promise<Data> {

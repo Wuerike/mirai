@@ -1,5 +1,5 @@
 import { appError,isEffortLevel,isRecord,type AccessMode,type ChatModel,type Data,type EffortLevel } from '@mirai/contracts'
-import type { AcpJsonRpcMessage,AcpRuntime,AcpRuntimeEvent,AcpRuntimeHandle,AcpRuntimeOptions,AcpRuntimeTurn,AcpSessionRecord } from 'acpx/runtime'
+import type { AcpJsonRpcMessage,AcpPermissionDecision,AcpPermissionRequest,AcpRuntime,AcpRuntimeEvent,AcpRuntimeHandle,AcpRuntimeOptions,AcpRuntimeTurn,AcpSessionRecord } from 'acpx/runtime'
 import { spawn,type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { join,resolve } from 'node:path'
@@ -11,7 +11,7 @@ import { currentAccess,isNativeCommandName,providerCommandName,providerMessageTe
 import type { NativeViewHistory } from '../sessions/importNativeHistory'
 import type { AgentProgram } from './program'
 import { mapAcpInput } from './acpxInput'
-import { outputHead,type ChatItem,type ToolState } from './translate'
+import { outputHead,type ChatItem,type ToolState,type Usage } from './translate'
 
 export type AcpxLaunch = (options:OpenOptions,tools:Data[]) => AcpxAgent | Promise<AcpxAgent>
 export interface AcpxAgent {
@@ -21,6 +21,7 @@ export interface AcpxAgent {
   launchProcess?:AcpRuntimeOptions['launchProcess']
   mcpFromWindows?:boolean
   mcpName?:string
+  nativeInstructions?:boolean
   program?:AgentProgram
 }
 
@@ -32,6 +33,8 @@ type Turn = {
   tools:Map<string,Extract<ChatItem,{kind:'tool'}>>
   acknowledge?:(accepted:boolean)=>void
   leadingContext?:string
+  usage?:Usage
+  contextWindow?:number
 }
 
 const toolNames:Record<string,string> = { execute:'Bash', edit:'Edit', fetch:'WebFetch', read:'Read', search:'Grep' }
@@ -58,7 +61,7 @@ export class AcpxConversation implements ChatProvider {
   private processes=new Set<Promise<void>>()
   private active?:Turn
   private mcp?:Awaited<ReturnType<typeof sessionMcp>>
-  private callbacks=new Map<string,(result:{text:string;success:boolean})=>void>()
+  private callbacks=new Map<string,{turnId?:string;resolve:(result:{text:string;success:boolean})=>void}>()
   private catalog:NativeCommand[]=[]
   private bufferedCatalog=new Map<string,NativeCommand[]>()
   private commandUpdate=false
@@ -70,7 +73,7 @@ export class AcpxConversation implements ChatProvider {
   openedModel?:{model:string;effort?:EffortLevel}
 
   constructor(protected cwd:string,protected provider:ProviderId,protected emit:(event:ProviderEvent)=>void,
-    private launch:AcpxLaunch,private permissions?:Permissions){}
+    private launch:AcpxLaunch,protected permissions?:Permissions){}
 
   get running(){return this.active!==undefined}
   get supportsSteering(){return this.steering}
@@ -80,6 +83,16 @@ export class AcpxConversation implements ChatProvider {
   }
 
   protected nativeCommands(){return this.catalog}
+  protected get activeTurnId(){return this.active?.id}
+  protected toolItemId(turnId:string,toolId:string){return `${turnId}:${toolId}`}
+
+  protected authorizePermission(approval:AcpPermissionRequest,signal:AbortSignal):Promise<AcpPermissionDecision>{
+    const id=this.activeTurnId
+    return this.permissions&&id&&approval.sessionId===this.thread?
+      approveAcpx(this.permissions,this.provider,id,approval,signal):Promise.resolve({outcome:'cancel'})
+  }
+
+  protected observeSessionUpdate(_sessionId:string,_update:Data){}
 
   protected async setNativeMode(mode:string){
     const {runtime,handle}=this.live()
@@ -92,13 +105,14 @@ export class AcpxConversation implements ChatProvider {
     const [exports,agent]=await Promise.all([loadRuntime(),this.launch(options,tools)])
     options.signal?.throwIfAborted()
     const records=new Map<string,AcpSessionRecord>()
-    if(tools.length&&this.permissions)this.mcp=await sessionMcp(tools,(tool,args)=>this.callTool(tool,args),!!agent.mcpFromWindows)
+    if(tools.length&&this.permissions)this.mcp=await sessionMcp(tools,(tool,args,meta)=>this.callTool(tool,args,meta),!!agent.mcpFromWindows)
     const launchProcess=agent.launchProcess??spawn
     const runtime=exports.createAcpRuntime({
       cwd:agent.cwd,agentProcessEnv:agent.env,
-      launchProcess:(command,args,options)=>{
-        const child=launchProcess(command,args,options)
-        if(agent.program)mapAcpInput(child,message=>this.decorate(message,agent.program))
+      launchProcess:(command,args,spawnOptions)=>{
+        const child=launchProcess(command,args,spawnOptions)
+        if(agent.program)mapAcpInput(child,message=>this.decorate(message,agent.program,
+          agent.nativeInstructions?instructions:undefined,options.summary))
         return this.trackProcess(child)
       },
       agentRegistry:exports.createAgentRegistry({overrides:{[this.provider]:agent.argv}}),
@@ -106,6 +120,7 @@ export class AcpxConversation implements ChatProvider {
       permissionMode:'deny-all',fs:false,terminal:false,
       mcpServers:this.mcp?[{...this.mcp.definition,name:agent.mcpName??this.mcp.definition.name}]:[],
       elicitationModes:this.permissions?['form']:[],
+      onPermissionRequest:(approval,{signal})=>this.authorizePermission(approval,signal),
       onAcpMessage:(direction,message)=>{if(direction==='inbound')this.observe(message)},
     })
     this.runtime=runtime
@@ -123,7 +138,7 @@ export class AcpxConversation implements ChatProvider {
       this.created=id===undefined
       this.config=hasRecords(status.details?.configOptions)
       this.steering=(await runtime.getCapabilities?.({handle:this.handle}))?.steer===true
-      this.instructions=instructions
+      this.instructions=agent.nativeInstructions?'':instructions
       const buffered=this.bufferedCatalog.get(thread)
       this.bufferedCatalog.clear()
       if(buffered)this.setCommands(buffered)
@@ -142,11 +157,13 @@ export class AcpxConversation implements ChatProvider {
     return {runtime:this.runtime,handle:this.handle}
   }
 
-  private decorate(message:Data,program?:AgentProgram){
+  private decorate(message:Data,program?:AgentProgram,instructions?:string,summary=false){
     if(!isRecord(message.params))return
     const params=message.params
     if(program&&['session/new','session/load','session/resume'].includes(String(message.method))){
       params.cwd=program.cwd
+      if(instructions)params._meta={...(isRecord(params._meta)?params._meta:{}),
+        systemPrompt:summary?instructions:{type:'preset',preset:'claude_code',append:instructions}}
     }
     const turn=this.active
     if(message.method==='session/prompt'&&params.sessionId===this.thread&&Array.isArray(params.prompt)&&turn?.leadingContext){
@@ -180,6 +197,7 @@ export class AcpxConversation implements ChatProvider {
     }
     if(sessionId===this.thread&&update.sessionUpdate==='config_option_update')
       this.config=hasRecords(update.configOptions)
+    this.observeSessionUpdate(sessionId,update)
   }
 
   private setCommands(commands:NativeCommand[]){
@@ -232,7 +250,7 @@ export class AcpxConversation implements ChatProvider {
     const permissions=this.permissions
     const request=runtime.startTurn({handle,text,attachments:content.images,mode:'prompt',requestId:id,...permissions&&{
       onPermissionRequest:(approval,{signal})=>this.active?.id===id&&approval.sessionId===thread
-        ? approveAcpx(permissions,this.provider,id,approval,signal) : Promise.resolve({outcome:'cancel'}),
+        ? this.authorizePermission(approval,signal) : Promise.resolve({outcome:'cancel'}),
       onElicitation:(form,{signal})=>this.active?.id===id&&'sessionId' in form&&form.sessionId===thread
         ? askAcpx(permissions,id,form,signal) : Promise.resolve({action:'cancel'}),
     }})
@@ -261,7 +279,7 @@ export class AcpxConversation implements ChatProvider {
     }catch(failure){error=failure instanceof Error?failure.message:String(failure)}
     if(this.active!==turn)return
     turn.acknowledge?.(status==='completed')
-    this.finishCallbacks()
+    this.finishCallbacks(turn.id)
     const at=Date.now()
     for(const item of turn.texts.values())
       this.emit({kind:'item',threadId:thread,turnId:turn.id,item:item.kind==='text'?{...item,streaming:false}:{...item,endedAt:at}})
@@ -271,7 +289,8 @@ export class AcpxConversation implements ChatProvider {
       this.past.push({id:turn.id,status,items:[{type:'userMessage',content:[{type:'text',text:message}]}]})
     }
     this.active=undefined
-    this.emit({kind:'completed',threadId:thread,turnId:turn.id,status,at,durationMs:at-turn.at,text:error})
+    this.emit({kind:'completed',threadId:thread,turnId:turn.id,status,at,durationMs:at-turn.at,text:error,
+      usage:turn.usage,contextWindow:turn.contextWindow})
   }
 
   private publish(threadId:string,turn:Turn,event:AcpRuntimeEvent){
@@ -287,7 +306,7 @@ export class AcpxConversation implements ChatProvider {
       this.emit({kind:'item',threadId,turnId,item})
     }
     if(event.type==='tool_call'&&event.toolCallId){
-      const itemId=`${turnId}:${event.toolCallId}`,previous=turn.tools.get(itemId)
+      const itemId=this.toolItemId(turnId,event.toolCallId),previous=turn.tools.get(itemId)
       const result=event.content?.flatMap(part=>part.type==='content'&&part.content.type==='text'?[part.content.text]:[]).join('\n')
       const output=result || (typeof event.rawOutput==='string'?event.rawOutput:previous?.output)
       const item={
@@ -300,6 +319,13 @@ export class AcpxConversation implements ChatProvider {
     }
     if(event.type==='status'&&event.compaction?.status==='completed')
       this.emit({kind:'compacted',threadId,turnId})
+    if(event.type==='status'&&event.tag==='usage_update'){
+      const {breakdown}=event
+      if(typeof event.size==='number')turn.contextWindow=event.size
+      if(breakdown&&(breakdown.inputTokens!==undefined||breakdown.outputTokens!==undefined))
+        turn.usage={inputTokens:(breakdown.inputTokens??0)+(breakdown.cachedReadTokens??0)+(breakdown.cachedWriteTokens??0),
+          outputTokens:breakdown.outputTokens??0,contextTokens:event.used}
+    }
   }
 
   async models():Promise<ChatModel[]>{
@@ -359,21 +385,28 @@ export class AcpxConversation implements ChatProvider {
     if(this.permissions)Object.assign(this.permissions,{mode,mediated})
     this.note=note
   }
-  private async callTool(tool:string,args:Data){
-    const turn=this.active
-    if(!turn||!this.thread)return {text:appError('agentAcpSessionUnavailable',this.provider).message,success:false}
+  protected managedToolOwner(_meta:Data):{callId:string;turnId?:string}|undefined{
+    const turnId=this.activeTurnId
+    if(turnId)return {callId:randomUUID(),turnId}
+  }
+
+  private async callTool(tool:string,args:Data,meta:Data){
+    const owner=this.managedToolOwner(meta)
+    if(!owner||!this.thread)return {text:appError('agentAcpSessionUnavailable',this.provider).message,success:false}
     return new Promise<{text:string;success:boolean}>(resolve=>{
-      const callId=randomUUID()
-      this.callbacks.set(callId,resolve)
-      this.emit({kind:'tool',threadId:this.thread,turnId:turn.id,requestId:callId,callId,tool,args})
+      const requestId=randomUUID()
+      this.callbacks.set(requestId,{turnId:owner.turnId,resolve})
+      this.emit({kind:'tool',threadId:this.thread,...owner,requestId,tool,args})
     })
   }
   toolResult(id:number|string,text:string,success:boolean){
-    this.callbacks.get(String(id))?.({text,success})
+    this.callbacks.get(String(id))?.resolve({text,success})
     this.callbacks.delete(String(id))
   }
-  private finishCallbacks(){
-    for(const id of this.callbacks.keys())this.toolResult(id,appError('agentAcpSessionUnavailable',this.provider).message,false)
+  private finishCallbacks(turnId?:string){
+    for(const [id,callback] of this.callbacks)
+      if(turnId===undefined||callback.turnId===turnId)
+        this.toolResult(id,appError('agentAcpSessionUnavailable',this.provider).message,false)
   }
   close(){
     if(this.closing)return this.closing

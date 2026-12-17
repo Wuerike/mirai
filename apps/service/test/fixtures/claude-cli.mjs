@@ -7,8 +7,9 @@ import {createInterface} from 'node:readline'
 import {answer,communication,draftsContext,nativeAccess} from './agent-script.mjs'
 
 const [behavior,...args]=process.argv.slice(2)
-const value=flag=>args.includes(flag)?args[args.indexOf(flag)+1]:undefined
-for(const flag of ['--print','--verbose','--await-initialize','--replay-user-messages'])assert.ok(args.includes(flag),flag)
+const value=flag=>args.includes(flag)?args[args.indexOf(flag)+1]:args.find(arg=>arg.startsWith(flag+'='))?.slice(flag.length+1)
+const sdk=args.some(arg=>arg.startsWith('--permission-mode='))
+for(const flag of [...sdk?[]:['--print'],'--verbose','--await-initialize','--replay-user-messages'])assert.ok(args.includes(flag),flag)
 assert.equal(value('--input-format'),'stream-json')
 assert.equal(value('--output-format'),'stream-json')
 assert.ok(['default','bypassPermissions'].includes(value('--permission-mode')))
@@ -23,7 +24,7 @@ function remember(row){
 }
 const pending=new Map()
 let sequence=0
-let interrupted=false, instructions, effectiveMode=value('--permission-mode')
+let interrupted=false, instructions, hookId='mirai-pre-tool',effectiveMode=value('--permission-mode')
 const send=frame=>process.stdout.write(JSON.stringify(frame)+'\n')
 const event=frame=>send({session_id:sessionId,uuid:randomUUID(),...frame})
 const reply=(id,data)=>send({type:'control_response',response:{subtype:'success',request_id:id,response:data}})
@@ -49,10 +50,10 @@ async function mcp(run){
 }
 
 function decide(tool,input={}){
-  return request({subtype:'hook_callback',callback_id:'mirai-pre-tool',
-    input:{hook_event_name:'PreToolUse',tool_name:tool,tool_input:input}})
+  return request({subtype:'hook_callback',callback_id:hookId,...(sdk&&{tool_use_id:randomUUID()}),
+    input:{hook_event_name:'PreToolUse',tool_name:tool,tool_input:input,...(sdk&&{session_id:sessionId})}})
 }
-const approve=(tool,input={})=>request({subtype:'can_use_tool',tool_name:tool,input})
+const approve=(tool,input={})=>request({subtype:'can_use_tool',tool_name:tool,input,...(sdk&&{tool_use_id:randomUUID()})})
 function assistant(content){
   event({type:'assistant',message:{id:randomUUID(),role:'assistant',content}})
 }
@@ -131,6 +132,7 @@ async function handle(frame){
       }else{
         assert.equal(hooks.PreToolUse[0].onFailure,'block')
         assert.equal(hooks.PreSkillShellCommand[0].onFailure,'block')
+        if(sdk)hookId=hooks.PreToolUse[0].hookCallbackIds[0]
         if(behavior==='resume'){
           assert.equal(frame.request.appendSystemPrompt,'Instruções do Mirai')
           assert.equal(value('--resume'),sessionId)
@@ -150,7 +152,7 @@ async function handle(frame){
         models,commands:[{name:'compact',description:'Compactar',argumentHint:''}]})
     }else if(subtype==='set_permission_mode'){
       effectiveMode=mode
-      reply(frame.request_id,{mode})
+      reply(frame.request_id,{mode:behavior==='wrong-mode'?'acceptEdits':mode})
     }else if(subtype==='set_model'){
       assert.equal(frame.request.model,'second-model')
       reply(frame.request_id,{})
@@ -166,11 +168,13 @@ async function handle(frame){
     }else if(subtype==='interrupt'){
       interrupted=true
       reply(frame.request_id,{})
-    }
+    }else if(sdk&&subtype==='get_context_usage')reply(frame.request_id,{rawMaxTokens:200000})
+    else if(sdk)reply(frame.request_id,{})
     return
   }
   assert.equal(frame.type,'user')
-  assert.equal(frame.session_id,sessionId)
+  assert.ok(frame.session_id===sessionId||sdk&&frame.session_id==='')
+  if(sdk)frame.session_id=sessionId
   if(behavior==='agent'||installed)return agent(frame)
   if(behavior==='handoff'){
     const prompt=frame.message.content

@@ -329,6 +329,7 @@ const agents=scripted?{...providerRegistry(),checkInstallation:undefined,copilot
   new Copilot(cwd,emit,permissions,()=>{throw Error('O provedor de teste não inicia binário nativo')}),
   opencode:(cwd,emit,permissions)=>new OpenCode(cwd,emit,permissions),
   codex:(cwd,emit,permissions)=>new Codex(cwd,emit,permissions),
+  claude:(cwd,emit,permissions)=>new Claude(cwd,emit,permissions),
 }:controlledAgents(mode==='offline',mode==='picker-acp')
 if(setup)agents.checkInstallation=async id=>{
   if(!existsSync(join(dir,'agent-present-'+id)))throw appError('agentUnavailableDetail',id,id)

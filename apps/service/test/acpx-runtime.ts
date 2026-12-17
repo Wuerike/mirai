@@ -145,7 +145,7 @@ test('ACPX-POL-02 devolve a resposta à pergunta de origem',{timeout:40000},asyn
   }})
   const thread=await app.open(),turn=await app.send(thread,{text:'form'})
   assert.equal(await received.promise,turn)
-  responded.resolve({decision:'answer',answers:{level:'2',formats:'a, b, text'},selections:{formats:['a, b','text']}})
+  responded.resolve({decision:'answer',answers:{level:'2',formats:'a, b, text'},selections:{level:['2'],formats:['a, b','text']}})
   await f.next(done(turn))
   assert.deepEqual(JSON.parse(finalText(f,turn)),{action:'accept',content:{level:2,formats:['a, b','text']}})
 })

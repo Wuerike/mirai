@@ -20,6 +20,7 @@ import {probeAgentProgram,resolveAgentProgram,startAgentProgram} from '../src/pr
 import {OpenCode,OpenCodeAcpx} from '../src/providers/opencode'
 import {providerRegistry} from '../src/providers/registry'
 import {Codex,CodexAcpx} from '../src/providers/codex'
+import {ClaudeAcpx} from '../src/providers/claudeAcpx'
 import { acpxProgram } from '../src/providers/acpxProgram'
 import {LineRpc,type AgentLaunch} from '../src/providers/rpc'
 import {awaitAgentExit,type Permissions,type ProviderEvent} from '../src/providers/provider'
@@ -651,3 +652,101 @@ test('ACPX-AGENT codex usa acpx pelo fluxo padrão e conserva o perfil',{timeout
     {timeout:15000})
   assert.equal(JSON.parse(await readFile(log,'utf8')),'Codex perfil recuperado')
 })
+
+test('ACPX-AGENT claude usa acpx pelo fluxo padrão e conserva o perfil',{timeout:55000},async t=>{
+  const cwd=await mkdtemp(join(tmpdir(),'mirai-acpx-claude-')),profile=join(cwd,'profile')
+  mkdirSync(profile)
+  const log=join(cwd,'prompt.jsonl'),thread=randomUUID()
+  const events:ProviderEvent[]=[]
+  const app=claudeAcpxFixture(cwd,profile,thread,events,{mode:'ask-for-approval',mediated:false,
+    ask:async()=>({decision:'deny'})},log)
+  t.after(async()=>{await app.close();await rm(cwd,{recursive:true,force:true,maxRetries:5,retryDelay:100})})
+  assert.equal(await app.open(),thread)
+  const {origin,args}=await app.prepareTerminal({threadId:thread,title:'Perfil Claude'})
+  assert.equal(origin.profile,profile)
+  assert.equal(origin.threadId,thread)
+  assert.deepEqual(args,['--session-id',thread])
+  const turn=await app.send(thread,{text:'Claude perfil confirmado'})
+  await t.waitFor(()=>assert.ok(events.some(event=>event.kind==='completed'&&event.turnId===turn&&event.status==='completed')),
+    {timeout:15000})
+  assert.equal(JSON.parse(await readFile(log,'utf8')),'Claude perfil confirmado')
+  const marker='[entrega-confirmada]'
+  const project=join(profile,'projects',cwd.replace(/[^A-Za-z0-9]/g,'-'))
+  mkdirSync(project,{recursive:true})
+  const file=join(project,thread+'.jsonl')
+  const prompt={type:'user',cwd,sessionId:thread,uuid:randomUUID(),message:{role:'user',content:marker+' Contexto'}}
+  const answer={type:'assistant',cwd,sessionId:thread,uuid:randomUUID(),parentUuid:prompt.uuid,
+    message:{id:'msg_recovered',role:'assistant',stop_reason:'end_turn',content:[{type:'text',text:'Recebido'}]}}
+  writeFileSync(file,[prompt,answer].map(row=>JSON.stringify(row)).join('\n')+'\n')
+  assert.equal((await app.history(thread))[0]?.id,prompt.uuid)
+  assert.equal(await app.findHandoffReceipt(thread,marker),answer.uuid)
+  writeFileSync(file,JSON.stringify({...prompt,uuid:randomUUID()})+'\n',{flag:'a'})
+  assert.equal(await app.findHandoffReceipt(thread,marker),undefined)
+})
+
+test('ACPX-07 acompanha estado e histórico dos subagentes',{timeout:55000},async t=>{
+  const cwd=await mkdtemp(join(tmpdir(),'mirai-acpx-claude-task-'))
+  const thread=randomUUID(),events:ProviderEvent[]=[],requests:Array<{turnId?:string;agentId?:string;tool:string}>=[]
+  const app=claudeAcpxFixture(cwd,cwd,thread,events,{mode:'ask-for-approval',mediated:false,
+    ask:async(turnId,request)=>{
+      requests.push({turnId,agentId:request.agentId,tool:request.tool})
+      return request.kind==='question'?{decision:'answer',answers:{'Qual formato?':'JSON'}}:{decision:'deny'}
+    }})
+  t.after(async()=>{await app.close();await rm(cwd,{recursive:true,force:true,maxRetries:5,retryDelay:100})})
+  await app.open(undefined,[{name:'mirai_file',description:'Arquivo da atividade',inputSchema:{type:'object'}}])
+  const turn=await app.send(thread,{text:'claude-background'})
+  await t.waitFor(()=>assert.ok(events.some(event=>event.kind==='completed'&&event.turnId===turn)),{timeout:15000})
+  writeFileSync(join(cwd,'background-ready'),'')
+  const tool=()=>events.find(event=>event.kind==='tool'&&event.callId==='background-file')
+  await t.waitFor(()=>assert.ok(tool()),{timeout:15000})
+  const call=tool()
+  assert.ok(call?.kind==='tool')
+  assert.equal(call.turnId,undefined)
+  assert.equal(call.tool,'mirai_file')
+  app.toolResult(call.requestId,'Arquivo da atividade',true)
+  await t.waitFor(()=>assert.ok(events.some(event=>event.kind==='task'&&event.task.state==='completed')),{timeout:15000})
+  assert.deepEqual(requests,[
+    {turnId:undefined,agentId:'task-a',tool:'Bash'},{turnId:undefined,agentId:'task-a',tool:'AskUserQuestion'},
+  ])
+  const active=events.findIndex(event=>event.kind==='task'&&event.task.background&&event.task.state==='running')
+  const finished=events.findIndex(event=>event.kind==='completed'&&event.turnId===turn)
+  const done=events.findIndex(event=>event.kind==='task'&&event.task.state==='completed')
+  assert.ok(active>=0&&finished>active&&done>finished,JSON.stringify(events))
+  assert.ok(events.some(event=>event.kind==='item'&&event.item.kind==='text'&&event.item.parentId==='launch-task-a'&&
+    !event.item.streaming&&event.item.text==='Subagente recebeu JSON'))
+  assert.ok(events.every(event=>event.kind!=='item'||event.item.kind!=='text'||!!event.item.parentId||
+    !event.item.text.includes('Subagente recebeu')))
+  assert.equal(events.filter(event=>event.kind==='task'&&event.task.taskId!=='task-a').length,0)
+})
+
+function claudeAcpxFixture(cwd:string,profile:string,thread:string,events:ProviderEvent[],permissions:Permissions,log?:string){
+  const program={binary:process.execPath,command:process.execPath,prefix:[],cwd,processCwd:cwd,fromWindows:false,
+    env:{...process.env,CLAUDE_CONFIG_DIR:profile,MIRAI_FIXTURE_ACPX_ID:thread,MIRAI_FIXTURE_ACPX_LOG:log}}
+  return new ClaudeAcpx(cwd,event=>events.push(event),permissions,async()=>program,async source=>({
+    ...acpxProgram(source,[resolve('apps/service/test/fixtures/acpx-agent.mjs')]),program:source,
+  }))
+}
+
+for(const [behavior,title] of [
+  ['no-hook','recusa a inicialização sem confirmação dos hooks'],
+  ['wrong-mode','recusa um modo de permissão diferente do solicitado'],
+]){
+  test(`ACPX-CLAUDE ${title}`,{timeout:45000},async t=>{
+    const cwd=await mkdtemp(join(tmpdir(),'mirai-acpx-claude-guard-'))
+    const program={binary:process.execPath,command:process.execPath,
+      prefix:[resolve('apps/service/test/fixtures/claude-cli.mjs'),behavior],cwd,processCwd:cwd,fromWindows:false,
+      env:{...process.env,CLAUDE_CONFIG_DIR:cwd}}
+    const events:ProviderEvent[]=[]
+    const app=new ClaudeAcpx(cwd,event=>events.push(event),{mode:'ask-for-approval',mediated:false,
+      ask:async()=>assert.fail('Não há turno autorizado para pedir uma ferramenta')},async()=>program)
+    t.after(async()=>{await app.close();await rm(cwd,{recursive:true,force:true,maxRetries:5,retryDelay:100})})
+    await assert.rejects(app.open(),(error:unknown)=>{
+      assert.ok(error instanceof Error)
+      const details='data' in error?JSON.stringify(error.data):error.message
+      assert.match(details??error.message,behavior==='wrong-mode'?/Claude did not confirm the permission mode/i:
+        /Claude did not confirm the Mirai permission hooks/i)
+      return true
+    })
+    assert.equal(events.some(event=>event.kind==='started'),false)
+  })
+}

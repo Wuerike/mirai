@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { appendFileSync,existsSync,writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 
 const sessionId = process.env.MIRAI_FIXTURE_ACPX_ID ?? 'native-fixture-session'
 const profile = process.env.MIRAI_FIXTURE_ACPX_LOG
@@ -18,20 +19,19 @@ const configs=[option('model',['model-a','model-b']),option('thought_level',['lo
 let held
 let mcp
 let pending
+let background
 
-async function useMcp(){
+async function withMcp(run){
   const child=spawn(mcp.command,mcp.args,{stdio:['pipe','pipe','ignore']})
   try {
     const replies=createInterface({input:child.stdout})
-    const invoke=async(name,id)=>{
+    const invoke=async(name,id,meta)=>{
       const next=once(replies,'line')
-      child.stdin.write(`${JSON.stringify({jsonrpc:'2.0',id,method:'tools/call',params:{name,arguments:{path:'./note.txt'}}})}\n`)
+      child.stdin.write(`${JSON.stringify({jsonrpc:'2.0',id,method:'tools/call',params:{name,arguments:{path:'./note.txt'},_meta:meta}})}\n`)
       const [line]=await next
       return JSON.parse(line)
     }
-    const outside=await invoke('outside_activity',1)
-    const inside=await invoke('mirai_file',2)
-    say(JSON.stringify({outside:outside.error?.code,inside:inside.result}))
+    return await run(invoke)
   } finally {child.kill()}
 }
 
@@ -49,6 +49,12 @@ for await (const line of lines) {
       say(allowed?'allowed':'denied')
     }
     finish(turn)
+    continue
+  }
+  if(!method&&id==='claude-background-permission'){
+    if(result?.outcome?.optionId!=='deny')throw Error('O subagente recebeu uma aprovação inesperada')
+    event({sessionUpdate:'session_info_update',_meta:{miraiQuestion:{id:'background-question',agentId:'task-a',
+      questions:[{question:'Qual formato?',options:[{label:'JSON'},{label:'Texto'}]}]}}})
     continue
   }
   if (method === 'initialize') {
@@ -74,6 +80,17 @@ for await (const line of lines) {
     const entry=configs.find(item=>item.id===params.configId)
     if(entry)entry.currentValue=params.value
     send({id,result:{configOptions:configs}})
+  } else if(method==='_mirai/answer'&&params.id==='background-question'&&background){
+    const answer=params.answers?.['Qual formato?']
+    const childUpdate=update=>send({method:'session/update',params:{sessionId:'task-a',update}})
+    childUpdate({sessionUpdate:'tool_call',toolCallId:'background-file',title:'mirai_file',kind:'read',status:'in_progress'})
+    const file=await withMcp(invoke=>invoke('mirai_file',3,{'claudecode/toolUseId':'background-file'}))
+    if(file.result?.content[0]?.text!=='Arquivo da atividade')throw Error('O subagente não recebeu o resultado do Mirai')
+    childUpdate({sessionUpdate:'tool_call_update',toolCallId:'background-file',status:'completed'})
+    childUpdate({sessionUpdate:'agent_message_chunk',content:{type:'text',text:'Subagente recebeu '+answer}})
+    event({sessionUpdate:'session_info_update',_meta:{miraiTask:{taskId:'task-a',state:'completed',summary:'Respondido'}}})
+    background=false
+    send({id,result:{}})
   } else if(method==='_session/steering'&&held!==undefined){
     say(`steered: ${params.prompt[0].text}`)
     send({id,result:{outcome:'injected'}})
@@ -82,6 +99,22 @@ for await (const line of lines) {
   } else if (method === 'session/prompt' && params.sessionId === sessionId) {
     const text = params.prompt.filter(block=>block.type==='text'&&!block.annotations?.audience?.includes('assistant')).map(block=>block.text).join('\n')
     if(profile)appendFileSync(profile,`${JSON.stringify(text)}\n`)
+    if(text==='claude-background'){
+      background=true
+      event({sessionUpdate:'tool_call',toolCallId:'launch-task-a',title:'Agent',kind:'other',status:'in_progress'})
+      event({sessionUpdate:'session_info_update',_meta:{miraiTask:{taskId:'task-a',toolUseId:'launch-task-a',
+        description:'Prova de subagente',background:true,state:'running'}}})
+      event({sessionUpdate:'tool_call_update',toolCallId:'launch-task-a',status:'completed'})
+      finish(id)
+      void (async()=>{
+        while(!existsSync(join(process.cwd(),'background-ready')))await delay(20,undefined,{ref:false})
+        send({id:'claude-background-permission',method:'session/request_permission',params:{sessionId,
+          options:[{optionId:'allow',name:'Allow',kind:'allow_once'},{optionId:'deny',name:'Deny',kind:'reject_once'}],
+          toolCall:{toolCallId:'background-bash',name:'Bash',title:'Bash',kind:'execute',rawInput:{command:'echo example'},
+            _meta:{miraiAgentId:'task-a'}}}})
+      })()
+      continue
+    }
     if(text.endsWith('lost-receipt'))process.exit(9)
     const operation=text.split('\n').at(-1)
     if(operation==='write'||operation==='execute'){
@@ -102,7 +135,15 @@ for await (const line of lines) {
         }}}})
       continue
     }
-    if(operation==='mcp'){await useMcp();finish(id);continue}
+    if(operation==='mcp'){
+      await withMcp(async invoke=>{
+        const outside=await invoke('outside_activity',1)
+        const inside=await invoke('mirai_file',2)
+        say(JSON.stringify({outside:outside.error?.code,inside:inside.result}))
+      })
+      finish(id)
+      continue
+    }
     if(text==='hold'){held=id;say('held');continue}
     if(text==='trace'){
       event({sessionUpdate:'tool_call',toolCallId:'tool-1',title:'Read file',kind:'read',status:'in_progress',rawInput:{file_path:'note.txt'}})

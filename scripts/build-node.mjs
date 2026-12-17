@@ -31,14 +31,16 @@ if (import.meta.main) {
     entryPoints:[requireService.resolve('acpx/runtime')], outfile:runtime,
     bundle:true, format:'esm', platform:'node', target:'node24',
   })
-  const digest=createHash('sha256').update(await readFile(runtime)).digest('hex')
-  const codex='dist/service/codex-acp.mjs'
-  await build({entryPoints:['scripts/codex-acp-entry.mjs'],outfile:codex,bundle:true,format:'esm',platform:'node',target:'node24'})
-  const codexDigest=createHash('sha256').update(await readFile(codex)).digest('hex')
+  const assets=[`// acpx-runtime ${createHash('sha256').update(await readFile(runtime)).digest('hex')}`]
+  for(const agent of ['codex','claude']){
+    const outfile=`dist/service/${agent}-acp.mjs`
+    await build({entryPoints:[`scripts/${agent}-acp-entry.mjs`],outfile,bundle:true,format:'esm',platform:'node',target:'node24'})
+    assets.push(`// ${agent}-acp ${createHash('sha256').update(await readFile(outfile)).digest('hex')}`)
+  }
   const { 'service/main':service, ...desktopEntries }=nodeBuildOptions.entryPoints
   await build({...nodeBuildOptions,entryPoints:desktopEntries})
   // The desktop compares the main bundle to decide whether it must replace a running service.
   await build({...nodeBuildOptions,entryPoints:{'service/main':service},
-    banner:{js:`// acpx-runtime ${digest}\n// codex-acp ${codexDigest}`}})
+    banner:{js:assets.join('\n')}})
   if (process.platform === 'linux') await buildLinuxUpdate('dist/desktop/linux-update.cjs')
 }
