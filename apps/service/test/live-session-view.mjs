@@ -133,7 +133,7 @@ async function terminalFor(call,target,provider){
   let startupError
   void opening.catch(error=>{startupError=error})
   const reader=crypto.randomUUID()
-  let id,after=0,trusted=false,exitCode,interactive=false
+  let id,after=0,trusted=false,exitCode,interactive=false,choosingClaudeMode=false,keptClaudeMode=false
   const write=async input=>{
     try{return await call('terminal.write',target,{id,reader,input})}
     catch(error){throw Error(error.message+' · entrada '+JSON.stringify(input),{cause:error})}
@@ -162,6 +162,16 @@ async function terminalFor(call,target,provider){
       if(provider==='claude'){await write('\x1b[B');await delay(150)}
       await write('\r')
     }
+    if(interactive&&provider==='claude'&&!keptClaudeMode&&screen().includes('Make auto mode your default permission mode?')){
+      const selected=cursorLine().trim()
+      if(selected==='❯ Yes, set auto mode as my default permission mode'&&!choosingClaudeMode){
+        choosingClaudeMode=true
+        await write('\x1b[B')
+      }else if(selected==='❯ No, keep accept edits'){
+        keptClaudeMode=true
+        await write('\r')
+      }
+    }
   }
 
   await poll(async()=>{
@@ -188,6 +198,12 @@ async function terminalFor(call,target,provider){
         !/esc to interrupt|esc para interromper/i.test(screen().split('\n').slice(-rows).join('\n'))
     },'entrada ociosa do Codex')
   }
+  async function openCodeReady(){
+    await poll(async()=>{
+      await frame()
+      return /ctrl\+pcommands|askanything|ctrl\+x/i.test(display())
+    },'entrada interativa do OpenCode')
+  }
   async function terminalError(error){
     const status=await call('session.view',target).catch(()=>undefined)
     throw Error(error.message+' · '+JSON.stringify({
@@ -205,7 +221,13 @@ async function terminalFor(call,target,provider){
   return {
     duration:Math.round(performance.now()-begin),
     async prompt(text,previous){
-      await see(previous)
+      if(previous)await see(previous)
+      else if(provider==='opencode')await openCodeReady()
+      else if(provider==='claude')await poll(async()=>{
+        await frame()
+        const selected=cursorLine().trim()
+        return /^❯(?:\s|$)/.test(selected)&&!/^❯\s+(?:Yes, |No, )/.test(selected)
+      },'entrada interativa do Claude')
       if(provider==='codex'){
         try{
           await codexReady()
@@ -245,10 +267,7 @@ async function terminalFor(call,target,provider){
     see,
     async close(empty=false){
       try{
-        if(empty&&provider==='opencode')await poll(async()=>{
-          await frame()
-          return /ctrl\+pcommands|askanything|ctrl\+x/i.test(display())
-        },'entrada interativa do OpenCode')
+        if(empty&&provider==='opencode')await openCodeReady()
         await delay(empty?1500:600)
         await frame()
         if(exitCode===undefined&&provider==='opencode'){
@@ -357,6 +376,40 @@ async function runProvider(provider){
     assert.deepEqual({...emptyRestored,thread_id:initial.thread_id},initial)
     if(provider!=='copilot')assert.equal(emptyRestored.thread_id,initial.thread_id)
     console.log(provider+' — sessão vazia, abertura '+empty.duration+' ms')
+
+    stage='primeiro turno na TUI'
+    const {target:tuiTarget}=await call('session.create',activity.target,{provider,accessMode:'ask-for-approval'})
+    assert.notEqual(tuiTarget.sessionId,target.sessionId)
+    assert.notEqual(tuiTarget.conversationId,target.conversationId)
+    const unbound=readSession(serviceProfile,tuiTarget).session
+    assert.equal(unbound.thread_id,null)
+    assert.equal(unbound.cwd,activity.path)
+    assert.equal(unbound.conversation,tuiTarget.conversationId)
+    const tui=await terminalFor(call,tuiTarget,provider)
+    const bound=readSession(serviceProfile,tuiTarget).session
+    assert.ok(bound.thread_id)
+    assert.notEqual(bound.thread_id,initial.thread_id)
+    assert.deepEqual({...bound,thread_id:null},unbound)
+    assert.equal(verifyOrigin(tuiTarget,bound),profileId)
+    assert.equal(model.state.calls,0)
+    assert.deepEqual(texts(await history(tuiTarget)),[])
+    const firstPrompt=prompts.short+'_FIRST_TURN_IN_TERMINAL'
+    const firstReply=replyFor('short')
+    await tui.prompt(firstPrompt)
+    await tui.see(firstReply)
+    assert.ok(model.state.calls>0)
+    assert.deepEqual(texts(await history(tuiTarget)),[])
+    await tui.close()
+    const returning=performance.now()
+    const tuiRestored=await call('session.viewChat',tuiTarget)
+    assert.equal(tuiRestored.view,'chat')
+    assert.equal(tuiRestored.phase,'idle')
+    const tuiSync=Math.round(performance.now()-returning)
+    assert.deepEqual(readSession(serviceProfile,tuiTarget).session,bound)
+    assert.deepEqual(texts(await history(tuiTarget)),[firstPrompt,firstReply])
+    assert.deepEqual(texts(await history(target)),[])
+    await call('session.end',tuiTarget)
+    console.log(provider+' — primeiro turno iniciado na TUI, abertura '+tui.duration+' ms, sincronizar '+tuiSync+' ms')
 
     stage='primeiro turno no chat'
     assert.ok(texts(await send(target,prompts.short)).includes(replyFor('short')))
