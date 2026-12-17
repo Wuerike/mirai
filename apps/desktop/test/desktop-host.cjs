@@ -75,8 +75,10 @@ async function start() {
     }
     const response=await api.commandResult(request, language.value)
     const commandReplies=join(dir,'session-view-command-replies')
-    if(request.action==='chat.commands'&&response.ok&&existsSync(commandReplies))
-      appendFileSync(commandReplies,JSON.stringify(response.result.context)+'\n')
+    if(request.action==='chat.commands'&&existsSync(commandReplies))
+      appendFileSync(commandReplies,JSON.stringify({
+        sessionId:request.target.sessionId,ok:response.ok,...response.ok&&response.result.context,
+      })+'\n')
     if(fileRequest?.sent){
       fileRequest.received=++fileSequence
       if(response.ok)fileRequest.reply=response.result

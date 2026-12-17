@@ -6064,7 +6064,18 @@ test('MIRAI-SESSION-VIEW VIEW-14 mostra a transição na aba',async t=>{
   await removeFile(join(page.dir,'session-view-hold'))
   await waitFor(page,s=>document.querySelector(s+'[aria-pressed=true]'),paneMode('terminal'))
   await waitFor(page,s=>document.querySelector(s)?.textContent.includes('Terminal da sessão pronto'),terminalReady)
-  await returnSessionChatFixture(page)
+  const hold=join(page.dir,'session-view-history-hold')
+  await writeFile(hold,'')
+  try{
+    await closeSessionTerminalFixture(page)
+    await clickCenter(page,paneMode('chat'))
+    await waitFor(page,s=>document.querySelector(s+' [role=status]')?.textContent===
+      'Recuperando o chat e sincronizando o histórico…',paneView)
+    assert.equal(await page.eval(()=>!!document.querySelector('.composer-field textarea')),false)
+  }finally{
+    await removeFile(hold)
+  }
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
 })
 
 const visibleTranscript=(page,expected)=>waitFor(page,values=>{
@@ -6088,19 +6099,27 @@ test('MIRAI-SESSION-VIEW HIST-01 exibe prompts e respostas na ordem nativa',asyn
 })
 
 test('MIRAI-SESSION-VIEW HIST-04 mantém histórico local durante erro de importação',async t=>{
-  const {page}=await activeSessionFixture(t)
+  const {page,origin}=await activeSessionFixture(t)
   await message(page,'AUTOR histórico local')
   await visibleTranscript(page,['AUTOR histórico local','Resposta de histórico local'])
   await openSessionTerminalFixture(page)
   await terminalLine(page,'Trecho recuperado')
   await waitFor(page,s=>document.querySelector(s)?.textContent.includes('Resposta nativa: Trecho recuperado'),terminalReady)
-  await writeFile(join(page.dir,'session-view-history-failure'),'partial')
+  const failure=join(page.dir,'session-view-history-failure')
+  const latestIssue=()=>withStore(page,store=>store.events(0).findLast(event=>
+    event.kind==='session.view.changed'&&event.target.sessionId===origin.sessionId&&event.payload.issue?.code==='nativeHistoryUnverified'
+  )?.sequence??0)
   await closeSessionTerminalFixture(page)
-  await clickCenter(page,paneMode('chat'))
-  await waitFor(page,s=>document.querySelector(s+' [role=alert]')?.textContent.includes('Não foi possível verificar o histórico'),paneView)
-  await visibleTranscript(page,['AUTOR histórico local','Resposta de histórico local'])
-  assert.equal(await page.eval(()=>!!document.querySelector('.composer-field textarea')),false)
-  await removeFile(join(page.dir,'session-view-history-failure'))
+  for(const reason of ['partial','read-error']){
+    await writeFile(failure,reason)
+    const before=await latestIssue()
+    await clickCenter(page,paneMode('chat'))
+    await t.waitFor(async()=>assert.ok(await latestIssue()>before))
+    await waitFor(page,s=>document.querySelector(s+' [role=alert]')?.textContent.includes('Não foi possível verificar o histórico'),paneView)
+    await visibleTranscript(page,['AUTOR histórico local','Resposta de histórico local'])
+    assert.equal(await page.eval(()=>!!document.querySelector('.composer-field textarea')),false)
+  }
+  await removeFile(failure)
   await clickCenter(page,paneMode('chat'))
   await visibleTranscript(page,['AUTOR histórico local','Resposta de histórico local','Trecho recuperado','Resposta nativa: Trecho recuperado'])
   await waitFor(page,()=>document.querySelector('.composer-field textarea'))
@@ -6426,11 +6445,36 @@ async function invokeSlashMenu(page){
 }
 
 test('MIRAI-SESSION-VIEW CMD-01 lista comandos do contexto atual',async t=>{
-  const {page}=await activeSessionFixture(t)
-  await commandFixture(page,'claude',[commandItem('analisar'),commandItem('verificar')])
-  await invokeSlashMenu(page)
-  await waitFor(page,s=>document.querySelectorAll(s+' [role=option]').length===2,slashMenu)
-  assert.deepEqual(await slashLabels(page),['/analisar','/verificar'])
+  const {page,origin}=await activeSessionFixture(t)
+  const {target:second}=await packCommand(page,'session.create',page.scope,{provider:'claude',accessMode:'full-access'})
+  const {target:third}=await packCommand(page,'session.create',page.scope,{provider:'codex',accessMode:'full-access'})
+  await packCommand(page,'session.rename',second,{title:'Outra sessão Claude'})
+  await packCommand(page,'session.rename',third,{title:'Sessão Codex'})
+  const connect=async target=>(await packCommand(page,'chat.commands',target,{connect:true})).context.threadId
+  const seed=async(agent,thread,mode,name)=>writeFile(join(page.dir,`session-view-commands-${agent}-${thread}-${mode}`),
+    JSON.stringify([commandItem(name)]))
+  const firstThread=await connect(origin)
+  await seed('claude',firstThread,'full-access','analisar')
+  await seed('claude',firstThread,'ask-for-approval','verificar')
+  await seed('claude',await connect(second),'full-access','revisar-segunda')
+  await seed('codex',await connect(third),'full-access','inspecionar-codex')
+
+  async function expectCommand(name){
+    await invokeSlashMenu(page)
+    await t.waitFor(async()=>assert.deepEqual(await slashLabels(page),['/'+name]))
+    await page.key('Escape')
+  }
+  await expectCommand('analisar')
+  assert.deepEqual(await packCommand(page,'chat.send',origin,{text:'/apenas-terminal'}),{
+    route:'terminal',confirmation:{target:origin,provider:'claude'},
+  })
+  await packSelectAccess(page,'Pedir aprovação')
+  await packWaitAccess(page,'Pedir aprovação')
+  await expectCommand('verificar')
+  await packOpenSession(page,'Outra sessão Claude')
+  await expectCommand('revisar-segunda')
+  await packOpenSession(page,'Sessão Codex')
+  await expectCommand('inspecionar-codex')
 })
 
 test('MIRAI-SESSION-VIEW CMD-02 substitui catálogo vazio por atualização',async t=>{
@@ -6494,22 +6538,39 @@ test('MIRAI-SESSION-VIEW CMD-09 distingue catálogo vazio de falha',async t=>{
 })
 
 test('MIRAI-SESSION-VIEW ERR-05 ignora catálogo atrasado de contexto anterior',async t=>{
-  const {page}=await activeSessionFixture(t)
-  const {target}=await packCommand(page,'session.create',page.scope,{provider:'codex'})
-  await packCommand(page,'session.rename',target,{title:'Outro catálogo'})
-  const hold=join(page.dir,'session-view-command-hold-claude')
-  await commandFixture(page,'claude',[commandItem('velho')])
-  await commandFixture(page,'codex',[commandItem('atual')])
-  await writeFile(hold,'')
+  const {page,origin}=await activeSessionFixture(t)
+  const {target:second}=await packCommand(page,'session.create',page.scope,{provider:'claude'})
+  await packCommand(page,'session.rename',second,{title:'Outro catálogo'})
+  const thread=async target=>(await packCommand(page,'chat.commands',target,{connect:true})).context.threadId
+  const firstThread=await thread(origin)
+  const secondThread=await thread(second)
+  const fixture=async(id,name)=>writeFile(join(page.dir,`session-view-commands-claude-${id}-full-access`),
+    JSON.stringify([commandItem(name)]))
+  await fixture(firstThread,'primeira-sessao')
+  await fixture(secondThread,'segunda-sessao')
+  await commandFixture(page,'codex',[commandItem('novo-provider')])
   const delivered=join(page.dir,'session-view-command-replies')
   await writeFile(delivered,'')
-  await invokeSlashMenu(page)
-  await t.waitFor(async()=>assert.match(await readFile(join(page.dir,'agent-transport.jsonl'),'utf8'),/"action":"commandHeld","agent":"claude"/))
-  await packOpenSession(page,'Outro catálogo')
-  await invokeSlashMenu(page)
-  await waitFor(page,s=>document.querySelector(s+' [role=option] strong')?.textContent==='/atual',slashMenu)
-  await removeFile(hold)
-  await t.waitFor(async()=>assert.match(await readFile(delivered,'utf8'),/"provider":"claude"/))
-  await page.eval(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
-  assert.deepEqual(await slashLabels(page),['/atual'])
+  const replies=async()=> (await readFile(delivered,'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse)
+  async function arrivingLate(id,change,expected,oldReply){
+    const hold=join(page.dir,'session-view-command-hold-claude-'+id)
+    await writeFile(hold,'')
+    try{
+      await invokeSlashMenu(page)
+      await t.waitFor(async()=>assert.ok((await transport(page)).some(row=>row.action==='commandHeld'&&row.thread===id)))
+      await change()
+      await invokeSlashMenu(page)
+      await t.waitFor(async()=>assert.deepEqual(await slashLabels(page),[expected]))
+    }finally{
+      await removeFile(hold)
+    }
+    await t.waitFor(async()=>assert.ok((await replies()).some(oldReply)))
+    await page.eval(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+    assert.deepEqual(await slashLabels(page),[expected])
+    await page.key('Escape')
+  }
+  await arrivingLate(firstThread,()=>packOpenSession(page,'Outro catálogo'),'/segunda-sessao',
+    row=>row.ok&&row.threadId===firstThread)
+  await arrivingLate(secondThread,()=>packCommand(page,'session.selectProvider',second,{provider:'codex'}),'/novo-provider',
+    row=>!row.ok&&row.sessionId===second.sessionId)
 })
