@@ -6284,18 +6284,35 @@ test('MIRAI-SESSION-VIEW NAV-06 lista encerradas da atividade de origem',async t
   await page.resize([1280,840])
   await openFixtureActivity(page,'Desktop test')
   const {tabs:[active]}=await readTabs(page)
-  const {target:closed}=await packCommand(page,'session.create',page.scope)
   await packCommand(page,'session.rename',active.target,{title:'Aberta nesta atividade'})
-  await packCommand(page,'session.rename',closed,{title:'Encerrada nesta atividade'})
-  await packCommand(page,'session.end',closed)
+  const closedTitles=['Encerrada alfa','Encerrada beta']
+  for(const title of closedTitles){
+    const {target}=await packCommand(page,'session.create',page.scope)
+    await packCommand(page,'session.rename',target,{title})
+    await packCommand(page,'session.end',target)
+  }
+  const {target:localActivity}=await packCommand(page,'workspace.create',{environmentId:page.scope.environmentId},
+    {title:'Outra atividade local',selection:[],accessMode:'full-access'})
+  assert.equal(localActivity.environmentId,page.scope.environmentId)
+  assert.notEqual(localActivity.workspaceId,page.scope.workspaceId)
+  const {tabs:[local]}=await packCommand(page,'tabs.read',localActivity)
+  await packCommand(page,'session.rename',local.target,{title:'Encerrada em outra atividade local'})
+  await packCommand(page,'session.end',local.target)
   const {tabs:[other]}=await packCommand(page,'tabs.read',page.secondary.scope)
   await packCommand(page,'session.rename',other.target,{title:'Encerrada em outro ambiente'})
   await packCommand(page,'session.end',other.target)
-  await resumeFromActivity(page,'Desktop test')
-  assert.deepEqual(await page.eval(s=>[...document.querySelectorAll(s+' .picker-items button span')].map(el=>el.textContent),activityResumeDialog),['Encerrada nesta atividade'])
-  await page.key('Escape')
-  await resumeFromActivity(page,'Outro ambiente')
-  assert.deepEqual(await page.eval(s=>[...document.querySelectorAll(s+' .picker-items button span')].map(el=>el.textContent),activityResumeDialog),['Encerrada em outro ambiente'])
+  for(const [activity,expected] of [
+    ['Desktop test',closedTitles],
+    ['Outra atividade local',['Encerrada em outra atividade local']],
+    ['Outro ambiente',['Encerrada em outro ambiente']],
+  ]){
+    await resumeFromActivity(page,activity)
+    const choices=await page.eval(s=>[...document.querySelectorAll(s+' .picker-items button span')]
+      .map(el=>el.textContent).sort(),activityResumeDialog)
+    assert.deepEqual(choices,expected,activity)
+    await page.key('Escape')
+    await waitFor(page,s=>!document.querySelector(s+'[open]'),activityResumeDialog)
+  }
 })
 
 test('MIRAI-SESSION-VIEW NAV-07 reabre conversa e histórico dos subagentes',async t=>{
