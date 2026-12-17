@@ -714,7 +714,8 @@ test('MIRAI-SESSION-VIEW VIEW-07 mantém visão para cinco tipos de pendência',
 })
 
 test('MIRAI-SESSION-VIEW VIEW-16 inicia um destino para a troca concorrente',{timeout:30000},async t=>{
-  const {store,chats,first,enter,req,trace,finish,sent,prepared}=await sessionViewFixture(t)
+  const {store,chats,first,call,enter,req,trace,finish,sent,prepared,control,openings}=await sessionViewFixture(t)
+  store.sql.prepare('UPDATE chat_sessions SET model=?, effort=? WHERE id=?').run('modelo original','high',first.sessionId!)
   const request=req()
   const [initial,second,replayed]=await Promise.all([enter(request),enter(),enter(request)])
   assert.equal(initial.view,'terminal')
@@ -742,6 +743,50 @@ test('MIRAI-SESSION-VIEW VIEW-15 recupera falha sem mudar o vínculo',{timeout:3
   control.exitEarly=true
   await assert.rejects(enter(),{issue:{code:'agentTerminalStartFailed',args:[]}})
   assert.equal(readSessionView(store,first.sessionId!),undefined)
+
+  let releaseRead!:()=>void
+  const gate=new Promise<void>(resolve=>{releaseRead=resolve})
+  control.read=async origin=>{
+    await gate
+    return {...origin,since:origin.checkpoint,checkpoint:{cursor:'resposta'},complete:true,messages:[
+      {id:'prompt',role:'user',text:'Pergunta da TUI',at:10},
+      {id:'answer',role:'assistant',text:'Resposta da TUI',at:20},
+    ]}
+  }
+  const restore=command('session.viewChat',first)
+  const pending=[dispatch(store,restore)]
+  try {
+    await t.waitFor(()=>assert.deepEqual(trace,['prepare','close','read']))
+    pending.push(dispatch(store,restore),call('session.viewChat',first))
+    assert.equal((await call('session.view',first)).phase,'returning')
+    assert.equal(openings.length,1)
+    assert.equal(store.events(0).filter(e=>e.payload.source==='terminal').length,0)
+  } finally {
+    releaseRead()
+    await Promise.allSettled(pending)
+  }
+  for (const result of await Promise.all(pending)) {
+    assert.equal(result.view,'chat')
+    assert.equal(result.phase,'idle')
+  }
+  assert.deepEqual(trace,['prepare','close','read'])
+  assert.equal(openings.length,2)
+  assert.equal(openings[1].thread,session.thread_id)
+  assert.equal(openings[1].mode,session.accessMode)
+  assert.equal(openings[1].options?.model,'modelo original')
+  assert.equal(openings[1].options?.effort,'high')
+  assert.equal(chats.session(first).thread_id,session.thread_id)
+  assert.equal(chats.session(first).conversation,first.conversationId)
+  assert.equal(readSessionView(store,first.sessionId!),undefined)
+  const events=store.events(0)
+  assert.equal(events.filter(e=>e.kind==='session.view.changed'&&e.payload.phase==='returning').length,1)
+  const imported=events.filter(e=>e.payload.source==='terminal')
+  assert.deepEqual(imported.map(e=>[e.kind,e.target,e.payload.text]),[
+    ['chat.message',first,'Pergunta da TUI'],['chat.item',first,'Resposta da TUI'],
+  ])
+  assert.equal(store.sql.prepare('SELECT COUNT(*) AS n FROM native_history_receipts WHERE session_id=?')
+    .get(first.sessionId!)?.n,imported.length)
+  assert.equal(sent.length,0)
   assert.equal(chats.session(first).thread_id,original)
   assert.equal(liveTerminalCount(store),0)
   control.exitEarly=false
