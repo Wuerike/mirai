@@ -179,6 +179,7 @@ export function startKeyboard(){
       if(pending){sequence.begin(keys,target);event.preventDefault();event.stopImmediatePropagation();return}
       if(rule){
         const row=rows.find(r=>commandId(r.id)===rule.command)
+        if(row?.id==='wrap.toggle'&&effective(row)===combo)return
         if(row?.sidebar){
           if(!event.repeat)toggleSidebar?.(row.sidebar,target)
         }else if(rule.command==='mirai.markdown.bold'){

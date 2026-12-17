@@ -60,7 +60,7 @@ export function Shortcuts(){
       <label>{t('pressTheNewShortcut')}<input ref={captureInput} data-key-capture readOnly value={key} onKeyDown={event=>{
         const navigation=!event.ctrlKey&&!event.altKey&&!event.metaKey
         if(!captureNavigation && navigation){
-          if(event.key==='Tab')return
+          if(event.key==='Tab'){event.preventDefault();event.stopPropagation();return}
           if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeRecorder();return}
         }
         event.preventDefault();event.stopPropagation()

@@ -130,6 +130,8 @@ test('KEYS-04 restauração aplica os atalhos originais',async t=>{
     await activity(page)
     await openFile(page,'nota.md')
     await waitFor(page,()=>document.querySelector('.md-document'))
+    await waitFor(page,()=>document.querySelector(".md-document")?.textContent==="abcdef")
+    await page.eval(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))))
     await page.eval(()=>document.querySelector('.md-document').focus())
     await page.selectAll()
     const bold=()=>page.eval(()=>!!document.querySelector('.md-document strong'))
@@ -138,7 +140,9 @@ test('KEYS-04 restauração aplica os atalhos originais',async t=>{
       await page.chord('Ctrl+Alt+F9')
       assert.equal(await bold(),initial)
     }
+    await waitFor(page,()=>document.activeElement.matches('.md-document')&&getSelection().toString()==='abcdef')
     await page.chord(markdownKey)
+    await waitFor(page,expected=>!!document.querySelector(".md-document strong")===expected,!initial)
     assert.equal(await bold(),!initial)
     if(unused){
       await page.chord('Ctrl+Alt+F8')
