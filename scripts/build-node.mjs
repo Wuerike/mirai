@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { build } from 'esbuild'
 
 export const nodeBuildOptions = {
@@ -22,6 +25,17 @@ export function buildLinuxUpdate(outfile) {
 }
 
 if (import.meta.main) {
-  await build(nodeBuildOptions)
+  const runtime='dist/service/acpx-runtime.mjs'
+  const requireService=createRequire(new URL('../apps/service/package.json',import.meta.url))
+  await build({
+    entryPoints:[requireService.resolve('acpx/runtime')], outfile:runtime,
+    bundle:true, format:'esm', platform:'node', target:'node24',
+  })
+  const digest=createHash('sha256').update(await readFile(runtime)).digest('hex')
+  const { 'service/main':service, ...desktopEntries }=nodeBuildOptions.entryPoints
+  await build({...nodeBuildOptions,entryPoints:desktopEntries})
+  // The desktop compares the main bundle to decide whether it must replace a running service.
+  await build({...nodeBuildOptions,entryPoints:{'service/main':service},
+    banner:{js:'// acpx-runtime '+digest}})
   if (process.platform === 'linux') await buildLinuxUpdate('dist/desktop/linux-update.cjs')
 }

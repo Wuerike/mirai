@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
+import {createHash} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {cp,mkdir,mkdtemp,rm,symlink,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
@@ -34,12 +35,44 @@ async function isolatedService(t:TestContext) {
   const service=await mkdtemp(join(tmpdir(),'mirai-package-service-'))
   t.after(()=>rm(service,{recursive:true,force:true,maxRetries:5,retryDelay:100}))
   await cp('dist/service/main.cjs',join(service,'main.cjs'))
+  await cp('dist/service/acpx-runtime.mjs',join(service,'acpx-runtime.mjs'))
   const modules=join(service,'node_modules')
   await mkdir(modules)
   for(const namespace of ['@lydell','@duckdb'])
     await symlink(resolve('node_modules',namespace),join(modules,namespace),'junction')
   return {service,modules}
 }
+
+test('ACPX-PACK inicia um turno pelo módulo ESM do serviço isolado',async t=>{
+  const {service}=await isolatedService(t)
+  const runtime=readFileSync(join(service,'acpx-runtime.mjs'))
+  const buildDigest=createHash('sha256').update(runtime).digest('hex')
+  assert.ok(readFileSync(join(service,'main.cjs'),'utf8').includes(buildDigest))
+  const result=execFileSync(process.execPath,['--input-type=module','-e',`
+    import assert from 'node:assert/strict'
+    import { createAcpRuntime, createAgentRegistry, createFileSessionStore } from './acpx-runtime.mjs'
+    const cwd=process.cwd()
+    const runtime=createAcpRuntime({
+      cwd, permissionMode:'deny-all', fs:false, terminal:false,
+      sessionStore:createFileSessionStore({stateDir:cwd+'/state'}),
+      agentRegistry:createAgentRegistry({overrides:{fixture:[process.execPath,process.argv[1]]}}),
+    })
+    try {
+      const handle=await runtime.ensureSession({sessionKey:'pack',agent:'fixture',mode:'persistent'})
+      const turn=runtime.startTurn({handle,text:'mensagem do pacote',mode:'prompt',requestId:'pack-turn'})
+      let text=''
+      for await (const event of turn.events) if(event.type==='text_delta')text+=event.text
+      assert.equal((await turn.result).status,'completed')
+      assert.equal((await runtime.getStatus({handle})).backendSessionId,'native-fixture-session')
+      console.log(text)
+    } finally {
+      await runtime.shutdown()
+    }
+  `,resolve('apps/service/test/fixtures/acpx-agent.mjs')],{
+    cwd:service,encoding:'utf8',timeout:30000,env:{...process.env,NODE_PATH:''},
+  })
+  assert.equal(result.trim(),'fixture: mensagem do pacote')
+})
 
 test('PACK Verificador executa o serviço, um PTY e uma consulta DuckDB isolados',async t=>{
   const {verifyServiceRuntime}=await import('../../desktop/packaging/verify-service.ts')
