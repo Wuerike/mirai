@@ -6803,3 +6803,69 @@ test('VSC-05 AC-10 Settings and migration',async t=>{
  await page.eval(()=>document.querySelector('.preference-transfer summary').click());await page.eval(()=>document.querySelector('[data-export-preview]').click());await waitFor(page,()=>document.querySelector('[data-omitted]'))
  assert.match(await page.eval(()=>document.querySelector('[data-omitted]').textContent),/mirai.sessions.archiveDays/)
 })
+
+async function demoTheme(page,version='1.0.0',manual=false){
+ const dir=join(page.dir,manual?'manual':'extensions/demo')
+ await mkdir(dir,{recursive:true})
+ await writeFile(join(dir,'package.json'),JSON.stringify({version,main:'main.js',contributes:{themes:[{label:'Mirai Ocean',path:'colors.json'}],iconThemes:[{id:'ocean-icons',path:'icons.json'}]}}))
+ await writeFile(join(dir,'main.js'),'require("node:fs").writeFileSync(__dirname+"/executed","1")')
+ await writeFile(join(dir,'colors.json'),'{"colors":{"editor.background":"#193153","editor.foreground":"#aabbcc"}}')
+ await writeFile(join(dir,'icons.json'),'{"file":"dot","iconDefinitions":{"dot":{"iconPath":"dot.svg"}}}')
+ await writeFile(join(dir,'dot.svg'),'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6" fill="cyan"/></svg>')
+ return dir
+}
+const themeClick=(page,selector)=>page.eval(s=>document.querySelector(s).click(),selector)
+async function openThemes(page){
+ await themeClick(page,'[data-settings-page=appearance]')
+ await waitFor(page,()=>document.querySelector('[data-rescan]'))
+ await themeClick(page,'[data-rescan]')
+}
+for(const ac of ['01','02','03','04','05','06','07','08'])test('VSC-02 AC-'+ac+' Local theme catalog',async t=>{
+ const page=await settingsPage(t)
+ const dir=await demoTheme(page,'1.0.0',ac==='02')
+ const base=await readFile(page.settings,'utf8')
+ await openThemes(page)
+ if(ac==='02')await themeClick(page,'[data-import-theme]')
+ await waitFor(page,()=>document.querySelector('[data-theme-id="Mirai Ocean"]'))
+ assert.ok(await page.eval(()=>!!document.querySelector('[data-theme-id="ocean-icons"]')))
+ await themeClick(page,'[data-theme-id="Mirai Ocean"] [data-preview]')
+ await waitFor(page,()=>document.querySelector('[data-theme-preview]'))
+ assert.equal(await readFile(page.settings,'utf8'),base)
+ assert.match(await page.eval(()=>document.querySelector('[data-theme-preview]').style.background),/25, 49, 83/)
+ if(ac==='03')await evidence(page,'09-temas')
+ await themeClick(page,'[data-theme-id="Mirai Ocean"] [data-install]')
+ await waitFor(page,()=>getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim()==='#193153')
+ assert.equal(JSON.parse(await readFile(page.settings,'utf8'))['workbench.colorTheme'],'Mirai Ocean')
+ assert.equal(JSON.parse(await readFile(join(page.dir,'electron','themes.json'),'utf8'))[0].colors['editor.background'],'#193153')
+ await assert.rejects(readFile(join(dir,'executed')),{code:'ENOENT'})
+ if(ac==='05'){
+  await removeFile(dir,{recursive:true});await page.reload()
+  await waitFor(page,()=>getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim()==='#193153')
+  assert.equal(await page.eval(()=>document.documentElement.style.getPropertyValue('--canvas')),'#193153')
+ }
+ if(ac==='06'){
+  await demoTheme(page,'2.0.0');await themeClick(page,'[data-rescan]')
+  await waitFor(page,()=>document.querySelector('[data-update-theme]'))
+  assert.match(await page.eval(()=>document.querySelector('[data-update-theme]').textContent),/2.0.0/)
+ }
+})
+for(const ac of ['01','02','03','04','05','06'])test('VSC-04 AC-'+ac+' Missing themes',async t=>{
+ const page=await settingsPage(t)
+ const request='{"workbench.colorTheme":"Mirai Ocean","workbench.iconTheme":"absent"}'
+ await writeFile(page.settings,request)
+ await openThemes(page)
+ await waitFor(page,()=>document.querySelector('[data-missing=color]'))
+ assert.match(await page.eval(()=>document.querySelector('[data-missing=color]').textContent),/Mirai Ocean.*dark/)
+ assert.equal(await page.eval(()=>document.documentElement.dataset.theme),'dark')
+ await demoTheme(page,'1.0.0',ac==='05')
+ await themeClick(page,ac==='05'?'[data-import-theme]':'[data-rescan]')
+ await waitFor(page,()=>document.documentElement.style.getPropertyValue('--canvas')==='#193153')
+ assert.equal(await readFile(page.settings,'utf8'),request)
+ assert.match(await page.eval(()=>document.querySelector('[data-missing=icon]').textContent),/absent/)
+})
+test('VSC-05 AC-13 Settings and migration',async t=>{
+ const page=await settingsPage(t)
+ await writeFile(page.settings,'{"workbench.colorCustomizations":{"editor.background":"#243423"}}')
+ await waitFor(page,()=>document.documentElement.style.getPropertyValue('--canvas')==='#243423')
+ assert.equal(await page.eval(()=>document.documentElement.style.getPropertyValue('--code')),'#243423')
+})

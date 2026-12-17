@@ -1,3 +1,5 @@
+import {fileImage,useThemes} from "../settings/themeResolution"
+import {useAppearance} from "../settings/appearance"
 import { shortcut } from '../settings/keyboard'
 import { t } from '../settings/text'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
@@ -56,6 +58,7 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
   onEdge: (direction: 'up' | 'down') => void
   say: (text: string, error?: boolean) => void
 }) {
+  useThemes();useAppearance()
   const scope = JSON.stringify(target)
   const call = useCallback((action: string, payload: Data = {}) => window.mirai!.command(command(action, JSON.parse(scope) as Target, payload)), [scope])
   const [cache, setCache] = useState<Cache>({})
@@ -523,7 +526,7 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
       {!list ? <p className="tree-note">{t('searching')}</p> : list.error ? <p className="tree-note" role="alert">{list.error}</p> : <>
         {list.truncated && <p className="tree-note">{t('fileSearchResultLimit')}</p>}
         {results.length ? <ul aria-label={t('fileResultsInFolder', head.title)}>{results.map(path => <li key={path}><button type="button" className="tree-result" onClick={() => openFile(path)}>
-          <Icon name={kindIcons[fileKind(baseName(path))]}/><span className="tree-name">{baseName(path)}</span><span className="tree-dir">{parentPath(path)}</span>
+          {fileImage(baseName(path))?<img src={fileImage(baseName(path))} width="16" height="16" alt=""/>:<Icon name={kindIcons[fileKind(baseName(path))]}/>}<span className="tree-name">{baseName(path)}</span><span className="tree-dir">{parentPath(path)}</span>
         </button></li>)}</ul> : <p className="tree-note">{t('noMatchingFilePrefix')}{query.trim()}”</p>}
       </>}
     </div>}
@@ -564,7 +567,7 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
             onDragStart={event => dragStart(event, row)} onDragOver={event => dragOver(event, row)} onDrop={event => dropOn(event, row)}
             onDragEnd={() => { setDrop(undefined); clearTimeout(hover.current?.timer); hover.current = undefined }}>
             <span className="tree-twisty">{row.directory && <Icon name="chevronRight"/>}</span>
-            <Icon name={row.directory ? (row.expanded ? 'folderOpen' : 'folder') : kindIcons[kind ?? 'file']}/>
+            {fileImage(row.name,row.directory,row.expanded)?<img src={fileImage(row.name,row.directory,row.expanded)} width="16" height="16" alt=""/>:<Icon name={row.directory ? (row.expanded ? 'folderOpen' : 'folder') : kindIcons[kind ?? 'file']}/>}
             <span className="tree-name">{row.name}</span>
             {row.loading && <span className="tree-dir">…</span>}
             {letter && <span className="tree-git" aria-hidden="true">{letter}</span>}

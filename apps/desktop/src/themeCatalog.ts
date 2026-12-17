@@ -21,3 +21,21 @@ export async function scanThemes(dir:string,root=join(homedir(),'.vscode','exten
  }
  return [...catalog.values()]
 }
+
+export function themeManager(dir:string,root?:string){
+ let pending:LocalTheme[]=[]
+ return async (action:string,id?:string,kind?:string,path?:string)=>{
+  if(action==='preview'&&path){
+   const {loadThemes}=await import('./themePackage')
+   pending=await loadThemes(path)
+   if(!pending.length)throw Error('Nenhum tema compatível')
+  }
+  if(action==='install'){
+   const sources=[...pending,...await discoverThemes(root??join(homedir(),'.vscode','extensions'))]
+   const item=sources.find(t=>t.kind===kind&&t.id===id)
+   if(item)await installThemes(dir,[item])
+   pending=pending.filter(t=>t!==item)
+  }
+  return {items:await scanThemes(dir,root),pending}
+ }
+}

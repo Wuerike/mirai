@@ -3,6 +3,7 @@ import { type DesktopApi, type Locale, resolveLocale, parseCommand, type StreamU
 import { updateApi } from './updates/ipc'
 
 const api = {
+  themes:(action:string,id?:string,kind?:string)=>ipcRenderer.invoke("themes",action,id,kind),
   openPreferences:(settings:string,keys:string)=>ipcRenderer.invoke("preferences:open",settings,keys),
   savePreferenceFile:(doc:string,base:string,next:string)=>ipcRenderer.invoke("preferences:save",doc,base,next),
   watchPreferences:(notify:()=>void)=>{ipcRenderer.on("preferences:changed",()=>notify())},

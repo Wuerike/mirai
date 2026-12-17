@@ -62,3 +62,16 @@ function read(){
   apply({preset:'dark',colors:{}})
 }
 export function bootAppearance(){read();window.addEventListener('storage',event=>{if(event.key===storage||event.key===null)read()})}
+
+export function applyExternal(preset:Preset,source:Record<string,string>,custom?:Record<string,string>){
+ const colors:Appearance['colors']={}
+ for(const [slot,key] of Object.entries({background:'editor.background',text:'editor.foreground',accent:'focusBorder',added:'gitDecoration.addedResourceForeground',deleted:'gitDecoration.deletedResourceForeground',modified:'gitDecoration.modifiedResourceForeground'})){
+  const v=source[key]
+  if(typeof v==='string'&&/^#([a-f0-9]{3,4}|[a-f0-9]{6}|[a-f0-9]{8})$/i.test(v))colors[slot as Slot]=v
+ }
+ for(const slot of Object.keys(slots) as Slot[]){
+  const v=custom?.[slot]
+  if(typeof v==='string'&&/^#[a-f0-9]{6}$/i.test(v))colors[slot]=v
+ }
+ apply({preset,colors})
+}
