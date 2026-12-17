@@ -36,14 +36,14 @@ export function ImportPreview(){
  <label>Importar settings.json ou keybindings.json<input data-import-file type="file" accept=".json,.jsonc" onChange={e=>{const file=e.target.files?.[0];if(file)void preview(file)}}/></label>
  {error&&<p role="alert">{error}</p>}
  {plan&&<section><h3>Revisar alterações</h3>
- <button type="button" data-keep-all onClick={()=>select(false)}>Manter atuais</button>
- <button type="button" data-replace-all onClick={()=>select(true)}>Substituir conflitos</button>
- {plan.items.map((item,i)=><label key={item.name+JSON.stringify(item.value)}>
+ <div className="settings-actions"><button type="button" data-keep-all onClick={()=>select(false)}>Manter atuais</button>
+ <button type="button" data-replace-all onClick={()=>select(true)}>Substituir conflitos</button></div>
+ <div className="import-list">{plan.items.map((item,i)=><label className="import-choice" key={item.name+JSON.stringify(item.value)}>
  <input type="checkbox" data-import-item disabled={item.status==='unsupported'} checked={item.selected} onChange={e=>select(e.target.checked,i)}/>
- {item.name} · {item.status==='unsupported'?'Sem suporte':item.status==='conflict'?'Conflito':'Compatível'}
- <small>{JSON.stringify(item.current)??'—'} → {JSON.stringify(item.value)}</small></label>)}
- <button type="button" onClick={()=>setPlan(undefined)}>Cancelar</button>
- <button type="button" data-apply-import onClick={()=>void apply()}>Importar</button></section>}
+ <span>{item.name} · {item.status==='unsupported'?'Sem suporte':item.status==='conflict'?'Conflito':'Compatível'}
+ <small>{JSON.stringify(item.current)??'—'} → {JSON.stringify(item.value)}</small></span></label>)}</div>
+ <div className="settings-actions"><button type="button" onClick={()=>setPlan(undefined)}>Cancelar</button>
+ <button type="button" className="primary" data-apply-import onClick={()=>void apply()}>Importar</button></div></section>}
  {undo&&<button type="button" data-undo-import onClick={async()=>{if(await saveDocument(undo.doc,undo.base,undo.next))setUndo(undefined)}}>Desfazer importação</button>}
  <ExportSettings commands={commands}/>
  </details>

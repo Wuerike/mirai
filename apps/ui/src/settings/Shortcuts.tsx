@@ -53,7 +53,7 @@ export function Shortcuts(){
     if(group)group.push(row)
     else groups.set(row.scope,[row])
   }
-  return <section className="field-group"><label>{t('searchCommands')}<input type="search" ref={search} value={filter} onChange={e=>setFilter(e.target.value)}/></label>
+  return <section className="shortcut-settings"><label>{t('searchCommands')}<input type="search" name="command-search" autoComplete="off" ref={search} value={filter} onChange={e=>setFilter(e.target.value)}/></label>
     <button type="button" data-reset-keys aria-busy={busy} disabled={busy||!Object.keys(overrides).length} onClick={()=>void save({})}>{t('restoreDefaultShortcuts')}</button>
     {editing&&<Dialog label={t('changeShortcut')} onClose={closeRecorder}>
       <h2>{editing.label}</h2><p>{scopes[editing.scope].label}</p>
@@ -77,7 +77,7 @@ export function Shortcuts(){
         <button type="button" data-apply-key className="primary" disabled={!key||!!conflicts.length||busy} onClick={()=>void save({...overrides,[editing.id]:key})}>{t('apply')}</button></div>
     </Dialog>}
     {saved&&<small data-saved-rule role="status">Salvo · {saved}</small>}
-    {diagnostic&&<p data-diagnostic>{diagnostic}</p>}
+    {diagnostic&&<p role="status" data-diagnostic>{diagnostic}</p>}
     {error&&<p role="alert">{error}</p>}
     {!rows.length&&!error&&<p role="status">{t('loadingShortcuts')}</p>}
     {!!rows.length && <p className="shortcut-count" role="status">{matches.length===0 ? t('noCommandsFound') :
@@ -89,12 +89,12 @@ export function Shortcuts(){
       <tbody>{entries.map(row=>
         <tr key={row.id} data-command={row.id}><th scope="row">{row.label}</th><td>{scopes[row.scope].label}{row.when&&<small>{row.when}</small>}
           {row.native===false&&<small>{t('nativeNavigation')}</small>}</td><td>{row.readonly?<kbd>—</kbd>:<button type="button" aria-label={t('changeNamedShortcut',row.label)} onClick={e=>{opener.current=e.currentTarget;setEditing(row);setKey('')}}><kbd>{effective(row)||'—'}</kbd></button>}
-          {!row.readonly&&<details><summary aria-label={row.label}>…</summary>
+          {!row.readonly&&<details className="shortcut-actions"><summary aria-label={row.label}>…</summary><div className="settings-actions">
            {['primary','disable','enable','remove'].map((action,i)=><button key={action} type="button" data-rule-action={action} onClick={async()=>{if(await modifyRule(row,action))setSaved(row.label)}}>{['Principal','Desativar','Reativar','Remover'][i]}</button>)}
            <button type="button" data-diagnose onClick={e=>{
             const {ctx,rule,candidates}=inspectShortcut(effective(row),e.currentTarget)
             report('Foco · '+(Object.entries(ctx).filter(([,v])=>v).map(([k])=>k).join(', ')||'global')+' · '+candidates.map(c=>(c.rule.when||'global')+' '+c.active).join(', ')+' → '+(rule?.command??commandId(row.id)))
-           }}>Diagnóstico</button></details>}</td></tr>)}</tbody>
+           }}>Diagnóstico</button></div></details>}</td></tr>)}</tbody>
       </table></details>)}
   </section>
 }
