@@ -54,6 +54,7 @@ export function App() {
   const [resolution, setResolution] = useState<string>()
   const endAttempt = useRef(0)
   const [defaults, setDefaults] = useState(readSessionDefaults)
+  useEffect(()=>{const refresh=()=>setDefaults(readSessionDefaults());window.addEventListener("mirai-defaults",refresh);return ()=>window.removeEventListener("mirai-defaults",refresh)},[])
   const [windowWidth,setWindowWidth] = useState(()=>window.innerWidth)
   const [drawer, setDrawer] = useState<Sidebar>()
   const [navPinned, setNavPinned] = useState(true)

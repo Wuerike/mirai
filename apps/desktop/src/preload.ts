@@ -3,6 +3,9 @@ import { type DesktopApi, type Locale, resolveLocale, parseCommand, type StreamU
 import { updateApi } from './updates/ipc'
 
 const api = {
+  openPreferences:(settings:string,keys:string)=>ipcRenderer.invoke("preferences:open",settings,keys),
+  savePreferenceFile:(doc:string,base:string,next:string)=>ipcRenderer.invoke("preferences:save",doc,base,next),
+  watchPreferences:(notify:()=>void)=>{ipcRenderer.on("preferences:changed",()=>notify())},
   updates: updateApi(ipcRenderer),
   initialLocale: resolveLocale(process.argv.find(arg => arg.startsWith('--mirai-locale='))?.slice('--mirai-locale='.length)),
   request: (request: Parameters<DesktopApi['command']>[0]) => ipcRenderer.invoke('mirai:command', parseCommand(request)).catch(error => {

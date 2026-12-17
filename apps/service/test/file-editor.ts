@@ -403,3 +403,39 @@ test('profile write rejects stale revision without replacing user text',async t=
  await assert.rejects(replaceProfileFile(file,'old','new'),/revision/)
  assert.equal(readFileSync(file,'utf8'),'{}')
 })
+
+import {Preferences} from '../../desktop/src/preferences'
+function profileFixture(t:TestContext){
+ const dir=mkdtempSync(join(tmpdir(),'mirai-profile-'))
+ const p=new Preferences(dir,()=>{})
+ t.after(()=>{p.close();rmSync(dir,{recursive:true,force:true})})
+ return {dir,p}
+}
+test('profile migration preserves both initial files on retry',async t=>{
+ const {p}=profileFixture(t)
+ await p.open('{"editor.fontSize":16}','[{"key":"ctrl+b","command":"x"}]')
+ assert.deepEqual(await p.open('{}','[]'),{settings:'{"editor.fontSize":16}',keys:'[{"key":"ctrl+b","command":"x"}]'})
+})
+test('profile merges unrelated disk changes',async t=>{
+ const {p,dir}=profileFixture(t)
+ await p.open('{}','[]')
+ writeFileSync(join(dir,'settings.json'),'{"editor.fontSize":18}')
+ const result=await p.save('settings','{}','{"editor.wordWrap":"on"}')
+ assert.deepEqual(JSON.parse(result.text),{'editor.fontSize':18,'editor.wordWrap':'on'})
+})
+test('profile conflicting edits keep disk untouched',async t=>{
+ const {p,dir}=profileFixture(t)
+ await p.open('{}','[]')
+ writeFileSync(join(dir,'settings.json'),'{"editor.fontSize":18}')
+ const r=await p.save('settings','{}','{"editor.fontSize":14}')
+ assert.deepEqual(r.conflicts,['editor.fontSize'])
+ assert.equal(readFileSync(join(dir,'settings.json'),'utf8'),r.text)
+})
+test('profile merges independent keybinding changes in file order',async t=>{
+ const {p,dir}=profileFixture(t)
+ const base='[{"command":"a","key":"x"},{"command":"b","key":"y"}]'
+ await p.open('{}',base)
+ writeFileSync(join(dir,'keybindings.json'),base.replace('"x"','"w"'))
+ const r=await p.save('keys',base,base.replace('"y"','"z"'))
+ assert.deepEqual(JSON.parse(r.text),[{command:'a',key:'w'},{command:'b',key:'z'}])
+})

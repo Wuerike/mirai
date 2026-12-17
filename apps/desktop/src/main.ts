@@ -1,3 +1,4 @@
+import {Preferences} from "./preferences"
 import { appError, translate } from "@mirai/contracts"
 import { app, BrowserWindow, clipboard, dialog, ipcMain, powerMonitor, session, shell, type IpcMainInvokeEvent } from 'electron'
 import { readFileSync } from 'node:fs'
@@ -134,6 +135,10 @@ app.whenReady().then(async () => {
     })
   }
   language=desktopLocale(profile)
+  const preferences=new Preferences(profile,()=>{for(const win of BrowserWindow.getAllWindows())win.webContents.send("preferences:changed")})
+  app.once("will-quit",()=>preferences.close())
+  ipcMain.handle("preferences:open",(event,settings,keys)=>{verified(event);return preferences.open(settings,keys)})
+  ipcMain.handle("preferences:save",(event,doc,base,next)=>{verified(event);return preferences.save(doc,base,next)})
   registerUpdateIpc(ipcMain,verified,updates?.controller)
   ipcMain.handle('mirai:command', (event, request) => { verified(event); return gateway.commandResult(request, language.value) })
   ipcMain.handle('mirai:menuKeys',(event,value)=>{verified(event);language.keys(value)})

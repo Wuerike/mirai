@@ -123,6 +123,9 @@ export interface UpdateSnapshot {
 }
 
 export interface DesktopApi {
+  openPreferences?: (settings:string,keys:string)=>Promise<{settings:string,keys:string}>
+  savePreferenceFile?: (doc:"settings"|"keys",base:string,next:string)=>Promise<{text:string,conflicts:string[]}>
+  watchPreferences?: (notify:()=>void)=>void
   updates?: {
     snapshot: () => Promise<UpdateSnapshot|undefined>
     act: (action:UpdateAction,offerId?:string) => Promise<void>
