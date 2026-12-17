@@ -13,6 +13,7 @@ export const prompts={
   expanded:'MIRAI_EXPANSION FLAG-WALK',
 }
 export const replyFor=key=>'MIRAI_REPLY_'+key.toUpperCase()
+export const firstTerminalPrompt=prompts.short+'_FIRST_TURN_IN_TERMINAL'
 export const allowedName='mirai-native-policy.txt'
 export const allowedText='NATIVE_PROFILE_APPROVAL'
 export const restrictedDir='mirai-native-restricted'
@@ -133,6 +134,14 @@ export async function sessionModel(provider){
       }
       const data=JSON.parse(body||'{}')
       const mode=requestMode(body)
+      if(!state.firstTerminalSelection&&body.includes(firstTerminalPrompt)){
+        // Title requests can include the prompt. Codex can put turn tools in input instead of tools.
+        const hasTurnTools=requestTools(data).length||provider==='codex'&&data.input?.some(item=>item.type==='additional_tools')
+        if(hasTurnTools)state.firstTerminalSelection={
+          model:data.model,
+          effort:data.reasoning?.effort??data.reasoning_effort??data.output_config?.effort,
+        }
+      }
       if(mode==='expanded')state.expanded=true
       const toolId={restore:restoredId,policy:terminalId,restricted:restrictedId}[mode]
       const results=toolId?readToolResults(data,provider,toolId):[]

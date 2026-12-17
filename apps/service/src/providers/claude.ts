@@ -13,7 +13,8 @@ import { isGlobalSessionTool } from '../sessions/permissions'
 import type { Question } from '../sessions/requests'
 
 import { accessUnchanged, currentAccess, isNativeCommandName, providerCommandName, providerMessageText, ProviderRejected,
-  type ChatProvider, type Content, type NativeCommand, type OpenOptions, type Permissions, type ProviderEvent, type ProviderRejection } from './provider'
+  type ChatProvider, type Content, type NativeCommand, type OpenOptions, type Permissions, type ProviderEvent, type ProviderRejection,
+  type SessionTerminalContext } from './provider'
 
 function questionsOf(input: Record<string, unknown>): Question[] {
   return (Array.isArray(input.questions) ? input.questions.filter(isRecord) : []).map(q => ({ question: String(q.question ?? ''),
@@ -124,7 +125,7 @@ export class Claude implements ChatProvider {
     return this.thread
   }
 
-  async prepareTerminal({threadId}:{threadId:string;title:string}) {
+  async prepareTerminal({threadId,model,effort}:SessionTerminalContext) {
     const program=this.nativeProgram
     if(!program||threadId!==this.thread||program.processCwd!==this.cwd)throw appError('agentTerminalOriginUnavailable')
     const location=await claudeTranscriptLocation(program)
@@ -133,7 +134,10 @@ export class Claude implements ChatProvider {
     if(!exists&&this.hadConversation)throw appError('agentTerminalOriginUnavailable')
     const origin={provider:'claude' as const,threadId,profile:location.profile,cwd:this.cwd,
       checkpoint:messages.length?{id:messages.at(-1)!.id}:null}
-    return {origin,program,args:[exists?'--resume':'--session-id',threadId]}
+    const args=[exists?'--resume':'--session-id',threadId]
+    if(model)args.push('--model',model)
+    if(effort)args.push('--effort',effort)
+    return {origin,program,args}
   }
 
   async readTerminalHistory(origin:SessionViewOrigin) {

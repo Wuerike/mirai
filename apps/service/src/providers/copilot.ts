@@ -9,7 +9,7 @@ import { globalSessionTools } from '../sessions/permissions'
 import type { SessionViewOrigin } from '../sessions/sessionViewState'
 import { AcpConversation,type AcpLaunch } from './acp'
 import { matchingNativeDirectory,resolveAgentProgram,runAgentProgram,startAgentProgram,type AgentProgram } from './program'
-import type { Permissions,ProviderEvent } from './provider'
+import type { Permissions,ProviderEvent,SessionTerminalContext } from './provider'
 import {LineRpc} from './rpc'
 
 const copilotSessionId=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
@@ -148,15 +148,18 @@ export class Copilot extends AcpConversation {
     super(workspace,emit,permissions,launch,'Copilot')
     if(discover)this.readModelCatalog=signal=>discover(workspace,signal)
   }
-  async prepareTerminal({threadId}:{threadId:string;title:string}) {
+  async prepareTerminal({threadId,model,effort}:SessionTerminalContext) {
     const program=this.terminalProgram(threadId)
     const profile=await copilotProfile(program).catch(()=>{throw appError('agentTerminalOriginUnavailable')})
     const messages=await readCopilotTerminal(program.cwd,profile,threadId)
     if(!messages&&!this.createdInConnection(threadId))throw appError('agentTerminalOriginUnavailable')
     const last=messages?.at(-1)
+    const args=[(messages?'--resume=':'--session-id=')+threadId,'--no-auto-update']
+    if(model)args.push('--model',model)
+    if(effort)args.push('--reasoning-effort',effort)
     return {origin:{provider:'copilot' as const,threadId,profile,cwd:this.cwd,
       checkpoint:messages?last?{id:last.id}:null:{reserved:true}},
-      program,args:[(messages?'--resume=':'--session-id=')+threadId,'--no-auto-update']}
+      program,args}
   }
   async readTerminalHistory(origin:SessionViewOrigin):Promise<NativeViewHistory> {
     const program=await this.terminalSource(this.cwd)

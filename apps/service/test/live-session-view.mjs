@@ -11,12 +11,20 @@ import { command, providerNames } from '@mirai/contracts'
 import { discover, LineClient } from '../src/client.ts'
 import { officialAgentSource } from '../src/providers/installSources.ts'
 import { resolveAgentProgram } from '../src/providers/program.ts'
-import { allowedName, allowedText, deniedCommand, deniedName, prompts, replyFor, restrictedDir, restrictedMarker, restrictedName, sessionModel } from './fixtures/live-session-model.mjs'
+import { allowedName, allowedText, deniedCommand, deniedName, firstTerminalPrompt, prompts, replyFor, restrictedDir, restrictedMarker, restrictedName, sessionModel } from './fixtures/live-session-model.mjs'
 
 const run=promisify(execFile)
 const nativeTurnTimeout=60_000
 const standardEnv=['Path','PATH','PATHEXT','SystemRoot','SYSTEMROOT','WINDIR','ComSpec','TEMP','TMP','TMPDIR','SHELL','LANG']
 const cols=120,rows=38
+const openCodeSelectedModel={id:'selected',name:'Selected synthetic model'}
+const claudeSonnetModel='claude-sonnet-4-6'
+const selectedModels={
+  claude:{model:'sonnet',effort:'low'},
+  codex:{model:'gpt-6-sol',effort:'low'},
+  copilot:{model:'mirai-probe/gpt-5.4',effort:'low'},
+  opencode:{model:'mirai-probe/'+openCodeSelectedModel.id},
+}
 const terminalQueries=[
   ['\x1b[6n','\x1b[1;1R'],['\x1b[c','\x1b[?1;2c'],['\x1b[>c','\x1b[>0;276;0c'],
   ['\x1b[?u','\x1b[?0u'],['\x1b[18t',`\x1b[8;${rows};${cols}t`],['\x1b]11;?','\x1b]11;rgb:0000/0000/0000\x1b\\'],
@@ -58,14 +66,17 @@ async function profileFor(provider,root,url){
   Object.assign(env,{USERPROFILE:root,HOME:root,APPDATA:profile,LOCALAPPDATA:profile,TERM:'xterm-256color',COLORTERM:'truecolor'})
   if(provider==='claude'){
     Object.assign(env,{CLAUDE_CONFIG_DIR:profile,ENABLE_TOOL_SEARCH:'false',ANTHROPIC_BASE_URL:url,
+      ANTHROPIC_DEFAULT_SONNET_MODEL:claudeSonnetModel,
       ANTHROPIC_AUTH_TOKEN:'synthetic-local-only',CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:'1',DISABLE_AUTOUPDATER:'1'})
     await writeFile(join(profile,'.claude.json'),JSON.stringify({theme:'dark',hasCompletedOnboarding:true}))
-    await writeFile(join(profile,'settings.json'),JSON.stringify({permissions:{defaultMode:'acceptEdits',deny:['Edit(./'+restrictedDir+'/**)']}}))
+    await writeFile(join(profile,'settings.json'),JSON.stringify({model:'haiku',effortLevel:'high',
+      permissions:{defaultMode:'acceptEdits',deny:['Edit(./'+restrictedDir+'/**)']}}))
   }
   if(provider==='codex'){
     Object.assign(env,{CODEX_HOME:profile,MIRAI_SYNTHETIC_MODEL_KEY:'synthetic'})
     await writeFile(join(profile,'config.toml'),`model = "gpt-5.4"
 model_provider = "probe"
+model_reasoning_effort = "high"
 approval_policy = "never"
 sandbox_mode = "danger-full-access"
 [model_providers.probe]
@@ -83,13 +94,26 @@ sandbox = "unelevated"
       XDG_CACHE_HOME:join(root,'cache'),OPENCODE_DISABLE_AUTOUPDATE:'true',OPENCODE_DISABLE_MODELS_FETCH:'true',
       OPENCODE_DB:join(root,'history.sqlite'),OPENCODE_CONFIG:join(root,'opencode.json')})
     const model='mirai-probe/probe'
+    const limit={context:32000,output:1024}
+    const models={
+      probe:{name:'Synthetic model',limit},
+      [openCodeSelectedModel.id]:{name:openCodeSelectedModel.name,limit},
+    }
     await writeFile(env.OPENCODE_CONFIG,JSON.stringify({provider:{'mirai-probe':{name:'Mirai probe',npm:'@ai-sdk/openai-compatible',
-      options:{baseURL:url+'/v1',apiKey:'synthetic'},models:{probe:{name:'Synthetic model',limit:{context:32000,output:1024}}}}},
+      options:{baseURL:url+'/v1',apiKey:'synthetic'},models}},
       model,small_model:model,enabled_providers:['mirai-probe'],autoupdate:false,
       permission:{bash:{'*':'allow',['echo '+restrictedMarker+'*']:'deny'}}}))
   }
-  if(provider==='copilot')Object.assign(env,{COPILOT_HOME:profile,XDG_CONFIG_HOME:profile,COPILOT_PROVIDER_TYPE:'openai',
-    COPILOT_PROVIDER_BASE_URL:url+'/v1',COPILOT_PROVIDER_API_KEY:'synthetic',COPILOT_MODEL:'probe'})
+  if(provider==='copilot'){
+    Object.assign(env,{COPILOT_HOME:profile,XDG_CONFIG_HOME:profile,COPILOT_MODEL:'mirai-probe/probe'})
+    await writeFile(join(profile,'providers.json'),JSON.stringify({
+      providers:[{name:'mirai-probe',type:'openai',baseUrl:url+'/v1',apiKey:'synthetic'}],
+      models:[
+        {id:'probe',provider:'mirai-probe'},
+        {id:'gpt-5.4',provider:'mirai-probe',capabilities:{supports:{reasoning_effort:['low','high']}}},
+      ],
+    }))
+  }
   return {profile,env}
 }
 
@@ -109,7 +133,7 @@ function readSession(profile,target){
   const db=new DatabaseSync(join(profile,'mirai.sqlite'),{readOnly:true})
   try{
     return {
-      session:{...db.prepare('SELECT conversation,thread_id,cwd,accessMode AS mode FROM chat_sessions WHERE id=?').get(target.sessionId)},
+      session:{...db.prepare('SELECT conversation,thread_id,cwd,model,effort,accessMode AS mode FROM chat_sessions WHERE id=?').get(target.sessionId)},
       view:db.prepare('SELECT provider,profile,cwd,thread_id,process_id FROM session_view_transitions WHERE session_id=?').get(target.sessionId),
     }
   } finally {db.close()}
@@ -391,15 +415,18 @@ async function runProvider(provider){
     const restrictedRoot=join(provider==='copilot'?root:activity.path,restrictedDir)
     await mkdir(restrictedRoot)
     model.state.restrictedPath=join(restrictedRoot,restrictedName)
+    const selection={provider,...selectedModels[provider]}
     const {target}=await call('session.create',activity.target,{provider,accessMode:'ask-for-approval'})
 
     stage='sessão vazia'
+    if(provider==='opencode')await call('chat.configure',target,selection)
     const empty=await terminalFor(call,target,provider)
     const initial=readSession(serviceProfile,target).session
     assert.equal(initial.cwd,activity.path)
     assert.equal(initial.conversation,target.conversationId)
     const profileId=verifyOrigin(target,initial)
     assert.deepEqual(texts(await history(target)),[])
+    if(provider==='opencode')await empty.see(openCodeSelectedModel.name)
     await empty.close(true)
     assert.equal((await call('session.viewChat',target)).phase,'idle')
     assert.equal(model.state.calls,0)
@@ -519,8 +546,11 @@ async function runProvider(provider){
     const {target:tuiTarget}=await call('session.create',activity.target,{provider,accessMode:'ask-for-approval'})
     assert.notEqual(tuiTarget.sessionId,target.sessionId)
     assert.notEqual(tuiTarget.conversationId,target.conversationId)
+    await call('chat.configure',tuiTarget,selection)
     const unbound=readSession(serviceProfile,tuiTarget).session
     assert.equal(unbound.thread_id,null)
+    assert.equal(unbound.model,selection.model)
+    assert.equal(unbound.effort,selection.effort??null)
     assert.equal(unbound.cwd,activity.path)
     assert.equal(unbound.conversation,tuiTarget.conversationId)
     const tui=await terminalFor(call,tuiTarget,provider)
@@ -531,11 +561,16 @@ async function runProvider(provider){
     assert.equal(verifyOrigin(tuiTarget,bound),profileId)
     assert.equal(model.state.calls,callsBeforeTui)
     assert.deepEqual(texts(await history(tuiTarget)),[])
-    const firstPrompt=prompts.short+'_FIRST_TURN_IN_TERMINAL'
+    if(provider==='opencode')await tui.see(openCodeSelectedModel.name)
+    const firstPrompt=firstTerminalPrompt
     const firstReply=replyFor('short')
     await tui.prompt(firstPrompt)
     await tui.see(firstReply)
     assert.ok(model.state.calls>callsBeforeTui)
+    if(provider!=='opencode'){
+      const expectedModel=provider==='claude'?claudeSonnetModel:provider==='copilot'?'gpt-5.4':selection.model
+      assert.deepEqual(model.state.firstTerminalSelection,{model:expectedModel,effort:selection.effort})
+    }
     assert.deepEqual(texts(await history(tuiTarget)),[])
     await tui.close()
     const returning=performance.now()
@@ -546,6 +581,18 @@ async function runProvider(provider){
     assert.deepEqual(readSession(serviceProfile,tuiTarget).session,bound)
     assert.deepEqual(texts(await history(tuiTarget)),[firstPrompt,firstReply])
     assert.deepEqual(texts(await history(target)),previousMessages)
+    if(provider==='opencode'){
+      const {stdout:transcript}=await run(binary,['export',String(bound.thread_id),'--pure'],{cwd:activity.path,env,timeout:30000})
+      const userMessages=JSON.parse(transcript).messages.filter(message=>message.info.role==='user')
+      assert.equal(userMessages.length,1)
+      assert.equal(userMessages[0].info.model.modelID,openCodeSelectedModel.id)
+      assert.equal(userMessages[0].info.model.providerID,'mirai-probe')
+      const reopened=await terminalFor(call,tuiTarget,provider)
+      await reopened.see(openCodeSelectedModel.name)
+      await reopened.close()
+      assert.equal((await call('session.viewChat',tuiTarget)).phase,'idle')
+      assert.deepEqual(texts(await history(tuiTarget)),[firstPrompt,firstReply])
+    }
     await call('session.end',tuiTarget)
     console.log(provider+' — primeiro turno iniciado na TUI, abertura '+tui.duration+' ms, sincronizar '+tuiSync+' ms')
 

@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { globalSessionTools } from '../sessions/permissions'
 import { AcpConversation,type AcpLaunch } from './acp'
 import { matchingNativeDirectory,resolveAgentProgram,runAgentProgram,startAgentProgram,type AgentProgram } from './program'
-import type { Permissions,ProviderEvent } from './provider'
+import type { Permissions,ProviderEvent,SessionTerminalContext } from './provider'
 import type { NativeViewHistory } from '../sessions/importNativeHistory'
 import type { SessionViewOrigin } from '../sessions/sessionViewState'
 
@@ -74,11 +74,14 @@ export class OpenCode extends AcpConversation {
     private terminalSource=openCodeProgram){
     super(cwd,emit,permissions,launch,'OpenCode')
   }
-  async prepareTerminal({threadId}:{threadId:string;title:string}) {
+  async prepareTerminal({threadId,model}:SessionTerminalContext) {
     const program=this.terminalProgram(threadId)
     const messages=await readOpenCodeTerminal(program,threadId)
+    const args=['--session',threadId]
+    // An empty thread has no native message from which the TUI can recover the selected model.
+    if(model)args.push('--model',model)
     return {origin:{provider:'opencode' as const,threadId,profile:openCodeProfile(program),cwd:this.cwd,
-      checkpoint:messages.length?{id:messages.at(-1)!.id}:null},program,args:['--session',threadId]}
+      checkpoint:messages.length?{id:messages.at(-1)!.id}:null},program,args}
   }
   async readTerminalHistory(origin:SessionViewOrigin) {
     const program=await this.terminalSource(this.cwd)

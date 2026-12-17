@@ -121,7 +121,9 @@ async function openSessionTerminal(chats: Chats, request: Command,session:ChatSe
   requireIdle(chats,session,app)
   if (!app.prepareTerminal) throw appError('agentTerminalUnavailable')
   if (!session.thread_id) throw appError('agentTerminalOriginUnavailable')
-  const plan=await app.prepareTerminal({threadId:session.thread_id,title:session.title})
+  const plan=await app.prepareTerminal({threadId:session.thread_id,title:session.title,
+    model:session.model==='default'?undefined:session.model??undefined,
+    effort:session.effort==='default'?undefined:session.effort??undefined})
   const latest=chats.session(request.target)
   const { origin }=plan
   if (origin.provider!==(latest.provider ?? 'claude') || origin.threadId!==session.thread_id ||

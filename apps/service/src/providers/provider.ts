@@ -68,6 +68,13 @@ export function accessUnchanged(before: ProviderAccess, after: ProviderAccess) {
 
 export type ProviderId = 'claude' | 'codex' | 'opencode' | 'copilot'
 
+export interface SessionTerminalContext {
+  threadId:string
+  title:string
+  model?:string
+  effort?:EffortLevel
+}
+
 export interface SessionTerminalPlan {
   /** Provider-verified native conversation, profile, directory and checkpoint. */
   origin: SessionViewOrigin
@@ -95,7 +102,7 @@ export interface ChatProvider {
   send(thread:string,content:Content,options?:{priority?:'now';composed?:boolean}):Promise<string>
   sendReviewed?(thread:string,text:string):Promise<string>
   history(thread:string):Promise<Data[]>
-  prepareTerminal?(context:{threadId:string;title:string}):Promise<SessionTerminalPlan>
+  prepareTerminal?(context:SessionTerminalContext):Promise<SessionTerminalPlan>
   readTerminalHistory?(origin:SessionViewOrigin):Promise<NativeViewHistory>
   findHandoffReceipt?(thread:string,marker:string,turnId?:string):Promise<string|undefined>
   interrupt():Promise<void>

@@ -4,7 +4,8 @@ import {promisify} from 'node:util'
 import {execFile} from 'node:child_process'
 import {once} from 'node:events'
 import {isEffortLevel,isRecord,type AccessMode,type ChatModel,type Data,type EffortLevel} from '@mirai/contracts'
-import {currentAccess,providerMessageText,ProviderRejected,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent} from './provider'
+import {currentAccess,providerMessageText,ProviderRejected,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent,
+  type SessionTerminalContext} from './provider'
 import {LineRpc,RpcRequestError,type AgentLaunch} from './rpc'
 import {sessionMcp} from './mcp'
 import {isGlobalSessionTool} from '../sessions/permissions'
@@ -280,16 +281,19 @@ export class Codex implements ChatProvider {
     const data=await this.rpc.request('thread/read',{threadId:thread,includeTurns:true})
     return isRecord(data.thread)&&Array.isArray(data.thread.turns)?data.thread.turns.filter(isRecord):[]
   }
-  async prepareTerminal({threadId,title}:{threadId:string;title:string}) {
+  async prepareTerminal({threadId,title,model,effort}:SessionTerminalContext) {
     const {rpc,program,profile}=this
     if(!rpc||!program||!profile||threadId!==this.thread||!codexThreadId.test(threadId))
       throw appError('agentTerminalOriginUnavailable')
     if(this.empty)await rpc.request('thread/name/set',{threadId,name:title},8000)
     const messages=await codexTerminalMessages(rpc,program.cwd,threadId)
     const policy=this.supportsDaemonFlag?await codexTerminalPolicy(rpc,program.cwd,threadId):undefined
+    const args=[...this.supportsDaemonFlag?['--no-daemon']:[],'resume',threadId]
+    if(model)args.push('--model',model)
+    if(effort)args.push('--config','model_reasoning_effort='+JSON.stringify(effort))
     return {origin:{provider:'codex' as const,threadId,profile,cwd:this.cwd,
       checkpoint:messages.length?{id:messages.at(-1)!.id}:null},program,
-      args:[...this.supportsDaemonFlag?['--no-daemon']:[],'resume',threadId],
+      args,
       ...(policy&&{applyNativePolicy:async()=>{await rpc.request('thread/settings/update',policy,8000)}})}
   }
   async readTerminalHistory(origin:SessionViewOrigin) {
