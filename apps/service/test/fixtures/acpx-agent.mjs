@@ -76,7 +76,7 @@ for await (const line of lines) {
     finish(held)
     held=undefined
   } else if (method === 'session/prompt' && params.sessionId === sessionId) {
-    const text = params.prompt.filter(block=>block.type==='text').map(block=>block.text).join('\n')
+    const text = params.prompt.filter(block=>block.type==='text'&&!block.annotations?.audience?.includes('assistant')).map(block=>block.text).join('\n')
     if(profile)appendFileSync(profile,`${JSON.stringify(text)}\n`)
     if(text.endsWith('lost-receipt'))process.exit(9)
     const operation=text.split('\n').at(-1)

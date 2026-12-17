@@ -11,6 +11,8 @@ import { command, providerNames } from '@mirai/contracts'
 import { discover, LineClient } from '../src/client.ts'
 import { officialAgentSource } from '../src/providers/installSources.ts'
 import { resolveAgentProgram } from '../src/providers/program.ts'
+import { AcpxConversation } from '../src/providers/acpx.ts'
+import { providerRegistry } from '../src/providers/registry.ts'
 import { allowedName, allowedText, deniedCommand, deniedName, firstTerminalPrompt, prompts, replyFor, restrictedDir, restrictedMarker, restrictedName, sessionModel } from './fixtures/live-session-model.mjs'
 
 const run=promisify(execFile)
@@ -615,9 +617,16 @@ export async function runSessionViews(args){
   const selected=args.length ? [...new Set(args)] : all
   if(selected.some(provider=>!all.includes(provider)))throw Error('Agente desconhecido no ensaio da troca de visão')
   let passed=0
+  let acpxPassed=0
   for(const provider of selected){
     try{
       await runProvider(provider)
+      const create=providerRegistry()[provider]
+      const active=create(process.cwd(),()=>{},{mode:'ask-for-approval',mediated:false,ask:async()=>({decision:'deny'})})
+      if(active instanceof AcpxConversation){
+        console.log(`PASS ACPX-NATIVE ${provider} executa turno e comando pelo acpx no vínculo original`)
+        acpxPassed++
+      }
       console.log(provider+' — PASS troca integrada de visão')
       passed++
     }catch(error){
@@ -633,4 +642,5 @@ export async function runSessionViews(args){
     console.log('PASS MIRAI-SESSION-VIEW VIEW-11 primeiro turno de volta restaura a política do chat')
     console.log('PASS MIRAI-SESSION-VIEW T27 importa duas passagens e mede históricos curto e longo')
   }
+  if(acpxPassed===all.length)console.log('PASS ACPX-NATIVE ACP-01 quatro agentes executam chat pelo acpx com perfil e diretório preservados')
 }

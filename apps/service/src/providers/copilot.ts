@@ -1,4 +1,4 @@
-import {appError,isEffortLevel,isRecord,type ChatModel} from '@mirai/contracts'
+import {appError,isEffortLevel,isRecord,type ChatModel,type Data} from '@mirai/contracts'
 import { constants } from 'node:fs'
 import { lstat,open,realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -8,8 +8,10 @@ import type { NativeViewHistory } from '../sessions/importNativeHistory'
 import { globalSessionTools } from '../sessions/permissions'
 import type { SessionViewOrigin } from '../sessions/sessionViewState'
 import { AcpConversation,type AcpLaunch } from './acp'
+import { AcpxConversation, type AcpxLaunch } from './acpx'
+import { acpxProgram } from './acpxProgram'
 import { matchingNativeDirectory,resolveAgentProgram,runAgentProgram,startAgentProgram,type AgentProgram } from './program'
-import type { Permissions,ProviderEvent,SessionTerminalContext } from './provider'
+import { currentAccess,type Content,type OpenOptions,type Permissions,type ProviderEvent,type SessionTerminalContext } from './provider'
 import {LineRpc} from './rpc'
 
 const copilotSessionId=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
@@ -128,16 +130,19 @@ export async function readCopilotCatalog(cwd:string,signal:AbortSignal,resolve=r
   }
 }
 
-export const launchCopilot:AcpLaunch=async(cwd,tools,options)=>{
-  const program=await copilotProgram(cwd)
-  options.signal?.throwIfAborted()
+function copilotArguments(tools:Parameters<AcpLaunch>[1],options:{accessMode:string;summary?:boolean;model?:string}){
   const available=tools.map(tool=>`mirai-${String(tool.name)}`).join(',')||'none'
   const full=options.accessMode==='full-access' && !options.summary
-  const args=['--acp','--stdio','--no-auto-update',
+  return ['--acp','--stdio','--no-auto-update',
     ...(full ? ['--allow-all','--no-sandbox',...globalSessionTools.concat('write_agent','read_agent').map(tool=>`--deny-tool=${tool}`)]
       : ['--disable-builtin-mcps','--disable-mcp-server','computer-use',`--available-tools=${available}`]),
     ...tools.length?['--allow-tool=mirai']:[],...options.model?['--model',options.model]:[]]
-  return {cwd:program.cwd,fromWindows:program.fromWindows,program,child:startAgentProgram(program,args)}
+}
+
+export const launchCopilot:AcpLaunch=async(cwd,tools,options)=>{
+  const program=await copilotProgram(cwd)
+  options.signal?.throwIfAborted()
+  return {cwd:program.cwd,fromWindows:program.fromWindows,program,child:startAgentProgram(program,copilotArguments(tools,options))}
 }
 
 export class Copilot extends AcpConversation {
@@ -148,32 +153,82 @@ export class Copilot extends AcpConversation {
     super(workspace,emit,permissions,launch,'Copilot')
     if(discover)this.readModelCatalog=signal=>discover(workspace,signal)
   }
-  async prepareTerminal({threadId,model,effort}:SessionTerminalContext) {
-    const program=this.terminalProgram(threadId)
-    const profile=await copilotProfile(program).catch(()=>{throw appError('agentTerminalOriginUnavailable')})
-    const messages=await readCopilotTerminal(program.cwd,profile,threadId)
-    if(!messages&&!this.createdInConnection(threadId))throw appError('agentTerminalOriginUnavailable')
-    const last=messages?.at(-1)
-    const args=[(messages?'--resume=':'--session-id=')+threadId,'--no-auto-update']
-    if(model)args.push('--model',model)
-    if(effort)args.push('--reasoning-effort',effort)
-    return {origin:{provider:'copilot' as const,threadId,profile,cwd:this.cwd,
-      checkpoint:messages?last?{id:last.id}:null:{reserved:true}},
-      program,args}
+  prepareTerminal(context:SessionTerminalContext) {
+    return prepareCopilotTerminal(this.cwd,this.terminalProgram(context.threadId),this.createdInConnection(context.threadId),context)
   }
-  async readTerminalHistory(origin:SessionViewOrigin):Promise<NativeViewHistory> {
-    const program=await this.terminalSource(this.cwd)
-    const profile=await copilotProfile(program).catch(()=>{throw appError('agentTerminalOriginUnavailable')})
-    const {threadId,checkpoint:since}=origin
-    if(origin.provider!=='copilot'||origin.cwd!==this.cwd||origin.profile!==profile)
-      throw appError('agentTerminalOriginUnavailable')
-    const messages=await readCopilotTerminal(program.cwd,profile,threadId)
-    if(!messages){
-      if(since?.reserved!==true)throw appError('nativeHistoryUnverified')
-      return {...origin,since,complete:true,messages:[],unmaterialized:true as const}
+  async readTerminalHistory(origin:SessionViewOrigin) {
+    return readCopilotHistory(this.cwd,await this.terminalSource(this.cwd),origin)
+  }
+}
+
+async function prepareCopilotTerminal(cwd:string,program:AgentProgram,created:boolean,{threadId,model,effort}:SessionTerminalContext) {
+  const profile=await copilotProfile(program).catch(()=>{throw appError('agentTerminalOriginUnavailable')})
+  const messages=await readCopilotTerminal(program.cwd,profile,threadId)
+  if(!messages&&!created)throw appError('agentTerminalOriginUnavailable')
+  const last=messages?.at(-1)
+  const args=[(messages?'--resume=':'--session-id=')+threadId,'--no-auto-update']
+  if(model)args.push('--model',model)
+  if(effort)args.push('--reasoning-effort',effort)
+  return {origin:{provider:'copilot' as const,threadId,profile,cwd,
+    checkpoint:messages?last?{id:last.id}:null:{reserved:true}},
+    program,args}
+}
+
+async function readCopilotHistory(cwd:string,program:AgentProgram,origin:SessionViewOrigin):Promise<NativeViewHistory> {
+  const profile=await copilotProfile(program).catch(()=>{throw appError('agentTerminalOriginUnavailable')})
+  const {threadId,checkpoint:since}=origin
+  if(origin.provider!=='copilot'||origin.cwd!==cwd||origin.profile!==profile)
+    throw appError('agentTerminalOriginUnavailable')
+  const messages=await readCopilotTerminal(program.cwd,profile,threadId)
+  if(!messages){
+    if(since?.reserved!==true)throw appError('nativeHistoryUnverified')
+    return {...origin,since,complete:true,messages:[],unmaterialized:true as const}
+  }
+  const last=typeof since?.id==='string'?messages.findIndex(m=>m.id===since.id):-1
+  if(typeof since?.id==='string'&&last<0)throw appError('nativeHistoryUnverified')
+  return {...origin,since,checkpoint:messages.length?{id:messages.at(-1)!.id}:null,complete:true,messages:messages.slice(last+1)}
+}
+
+export class CopilotAcpx extends AcpxConversation {
+  readonly reopenOnAccessChange=true
+
+  constructor(cwd:string,emit:(event:ProviderEvent)=>void,permissions:Permissions,private source=copilotProgram){
+    const launch:AcpxLaunch=async(options,tools)=>{
+      const program=await source(cwd)
+      options.signal?.throwIfAborted()
+      return acpxProgram(program,copilotArguments(tools,{...options,accessMode:currentAccess(permissions).mode}))
+
     }
-    const last=typeof since?.id==='string'?messages.findIndex(m=>m.id===since.id):-1
-    if(typeof since?.id==='string'&&last<0)throw appError('nativeHistoryUnverified')
-    return {...origin,since,checkpoint:messages.length?{id:messages.at(-1)!.id}:null,complete:true,messages:messages.slice(last+1)}
+    super(cwd,'copilot',emit,launch,permissions)
+  }
+
+  readModelCatalog(signal:AbortSignal){return readCopilotCatalog(this.cwd,signal)}
+
+  override async open(thread?:string,tools:Data[]=[],instructions='',options:OpenOptions={}){
+    const mediated=!options.summary&&this.access().mode==='ask-for-approval'
+    const guidance='Use mirai_file for local reads, searches and edits. Use mirai_exec for terminal commands and network access. Mirai handles approvals for writes and commands.'
+    return super.open(thread,tools,mediated?[instructions,guidance].filter(Boolean).join('\n'):instructions,options)
+  }
+
+  override async runCommand(thread:string,content:Content){
+    if(content.images?.length)throw appError('agentNativeCommandImagesUnavailable')
+    return super.runCommand(thread,content)
+  }
+
+  async prepareTerminal(context:SessionTerminalContext){
+    const program=this.program
+    if(!program||context.threadId!==this.thread)throw appError('agentTerminalOriginUnavailable')
+    return prepareCopilotTerminal(this.cwd,program,this.created,context)
+  }
+
+  async readTerminalHistory(origin:SessionViewOrigin){
+    return readCopilotHistory(this.cwd,await this.source(this.cwd),origin)
+  }
+
+  async history(thread:string){
+    const program=this.program
+    if(!program||thread!==this.thread)throw appError('agentAcpInvalidConversation','copilot')
+    const profile=await copilotProfile(program).catch(()=>{throw appError('agentTerminalOriginUnavailable')})
+    return this.userHistory(await readCopilotTerminal(program.cwd,profile,thread)??[])
   }
 }

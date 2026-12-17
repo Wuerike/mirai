@@ -1,6 +1,6 @@
 import {createInterface} from 'node:readline'
 import {randomUUID} from 'node:crypto'
-import {appendFileSync,existsSync,readFileSync,unlinkSync,writeFileSync} from 'node:fs'
+import {appendFileSync,existsSync,mkdirSync,readFileSync,unlinkSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {spawn} from 'node:child_process'
 import assert from 'node:assert/strict'
@@ -22,6 +22,12 @@ const installed=behavior==='installed'
 const tracePath=process.env.MIRAI_TEST_AGENT_TRACE
 const statePath=installed?join(process.env.MIRAI_TEST_AGENT_STATE,name+'.json'):undefined
 const previous=[]
+function copilotEvent(type,data){
+  if(name!=='copilot'||!process.env.COPILOT_HOME)return
+  const folder=join(process.env.COPILOT_HOME,'session-state',thread)
+  mkdirSync(folder,{recursive:true})
+  appendFileSync(join(folder,'events.jsonl'),`${JSON.stringify({type,id:randomUUID(),timestamp:new Date().toISOString(),data})}\n`)
+}
 function log(data){if(installed)appendFileSync(tracePath,JSON.stringify({provider:name,cwd:process.cwd(),...data})+'\n')}
 function openNative(id){
   if(!installed)return
@@ -37,12 +43,14 @@ function openNative(id){
     process.once('exit',()=>{if(existsSync(writer))unlinkSync(writer)})
     process.once('SIGTERM',()=>setTimeout(()=>process.exit(0),35))
   }
+  copilotEvent(id?'session.resume':'session.start',{sessionId:thread,context:{cwd:process.cwd()}})
   log({kind:'open',resume:Boolean(id)})
 }
 function remember(text){
   if(!installed)return
   previous.push(text)
   writeFileSync(statePath,JSON.stringify({thread,previous,dynamicTools}))
+  copilotEvent('user.message',{content:text})
   log({kind:'prompt',text})
 }
 if(installed){
@@ -62,7 +70,7 @@ if(installed){
     }
   }
 }
-const send=packet=>process.stdout.write(JSON.stringify(packet)+'\n')
+const send=packet=>process.stdout.write(`${JSON.stringify(name==='codex'?packet:{jsonrpc:'2.0',...packet})}\n`)
 const reply=(id,result)=>send({id,result}),notify=(method,params)=>send({method,params})
 const slash=(sessionId,availableCommands)=>notify('session/update',{sessionId,update:{sessionUpdate:'available_commands_update',availableCommands}})
 const slashCatalog=[{name:'review',description:'Revisar alterações',input:{hint:'arquivo ou pasta'}}]
@@ -101,7 +109,7 @@ async function rejectNative(tool){
     return packet.result?.success===false || !!packet.error
   }
   const packet=await request('session/request_permission',{sessionId:thread,toolCall:{kind:'other',title:tool,toolCallId:tool},
-    options:[{kind:'allow_once',optionId:'yes'},{kind:'reject_once',optionId:'no'}]})
+    options:[{kind:'allow_once',optionId:'yes',name:'Allow'},{kind:'reject_once',optionId:'no',name:'Deny'}]})
   return packet.result?.outcome?.optionId==='no'
 }
 async function requestNative() {
@@ -110,7 +118,7 @@ async function requestNative() {
     return reply.result?.decision === 'accept'
   }
   const reply = await request('session/request_permission', { sessionId: thread, toolCall: { kind: 'execute', title: 'Fixture', toolCallId: 'fixture-shell' },
-    options: [{ kind: 'allow_once', optionId: 'yes' }, { kind: 'reject_once', optionId: 'no' }] })
+    options: [{ kind: 'allow_once', optionId: 'yes', name:'Allow' }, { kind: 'reject_once', optionId: 'no', name:'Deny' }] })
   return reply.result?.outcome?.optionId === 'yes'
 }
 async function handle({method,params,id,result,error}){
@@ -119,7 +127,7 @@ async function handle({method,params,id,result,error}){
   if(trace&&method)appendFileSync(trace,JSON.stringify({method,params})+'\n')
   if(method==='initialize')reply(id,name==='codex'
     ?behavior?.startsWith('compact')?{userAgent:'mirai/'+(behavior==='compact-old'?'0.177.3':'0.177.4')+' (fixture)'}:{}
-    :{protocolVersion:behavior==='protocol'?2:1,
+    :{protocolVersion:behavior==='protocol'?2:1,authMethods:[],
     agentInfo:{name:name==='copilot'?'Copilot':'OpenCode',version:agentVersion},
     agentCapabilities:{loadSession:behavior!=='no-resume',promptCapabilities:{image:true},
       ...delegatedEffort&&{sessionCapabilities:{delete:{}}}}})

@@ -55,6 +55,7 @@ async function localFixture(t:TestContext,provider:ProviderId){
   env(t,'MIRAI_WORKSPACE_ROOT',join(root,'activities'))
   env(t,'MIRAI_TEST_AGENT_TRACE',join(root,'protocol.jsonl'))
   env(t,'MIRAI_TEST_AGENT_STATE',root)
+  env(t,'COPILOT_HOME',join(root,'copilot'))
   const profile=join(root,'claude-profile')
   await mkdir(profile)
   env(t,'CLAUDE_CONFIG_DIR',profile)
@@ -83,7 +84,7 @@ test('PACK-056 Cada sessão inicia o executável do ambiente',async t=>{
     const paths=await Promise.all(fixtures.map(async provider=>({provider,...await installFixture(bin,provider)})))
     const child=spawn(process.execPath,['--import',pathToFileURL(resolve('apps/service/test/fixtures/no-agent-sdks.mjs')).href,
       resolve('dist/service/main.cjs'),'--serve',environmentId,join(dir,'profile')],{
-      env:{...process.env,HOME:dir,USERPROFILE:dir,CLAUDE_CONFIG_DIR:join(dir,'claude'),
+      env:{...process.env,HOME:dir,USERPROFILE:dir,CLAUDE_CONFIG_DIR:join(dir,'claude'),COPILOT_HOME:join(dir,'copilot'),
         MIRAI_WORKSPACE_ROOT:join(dir,'activities'),MIRAI_TEST_AGENT_STATE:dir,MIRAI_TEST_AGENT_TRACE:trace,
         ...Object.fromEntries(paths.map(({provider,program})=>[`MIRAI_${provider.toUpperCase()}_PATH`,program]))},
       stdio:['ignore','ignore','inherit'],

@@ -6,17 +6,21 @@ import { join,resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { approveAcpx,askAcpx } from './acpxPermissions'
 import { sessionMcp } from './mcp'
-import { isNativeCommandName,providerCommandName,providerMessageText,
+import { currentAccess,isNativeCommandName,providerCommandName,providerMessageText,
   type ChatProvider,type Content,type NativeCommand,type OpenOptions,type Permissions,type ProviderEvent,type ProviderId } from './provider'
+import type { NativeViewHistory } from '../sessions/importNativeHistory'
+import type { AgentProgram } from './program'
+import { mapAcpInput } from './acpxInput'
 import { outputHead,type ChatItem,type ToolState } from './translate'
 
-export type AcpxLaunch = (options:OpenOptions) => AcpxAgent | Promise<AcpxAgent>
+export type AcpxLaunch = (options:OpenOptions,tools:Data[]) => AcpxAgent | Promise<AcpxAgent>
 export interface AcpxAgent {
   argv:string[]
   cwd:string
   env?:Record<string,string>
   launchProcess?:AcpRuntimeOptions['launchProcess']
   mcpFromWindows?:boolean
+  program?:AgentProgram
 }
 
 type Turn = {
@@ -26,6 +30,7 @@ type Turn = {
   texts:Map<string,Extract<ChatItem,{kind:'text'|'thinking'}>>
   tools:Map<string,Extract<ChatItem,{kind:'tool'}>>
   acknowledge?:(accepted:boolean)=>void
+  leadingContext?:string
 }
 
 const toolNames:Record<string,string> = { execute:'Bash', edit:'Edit', fetch:'WebFetch', read:'Read', search:'Grep' }
@@ -41,6 +46,8 @@ export class AcpxConversation implements ChatProvider {
   private runtime?:AcpRuntime
   private handle?:AcpRuntimeHandle
   protected thread=''
+  protected program?:AgentProgram
+  protected created=false
   private closing?:Promise<void>
   private processes=new Set<Promise<void>>()
   private active?:Turn
@@ -62,15 +69,24 @@ export class AcpxConversation implements ChatProvider {
   get running(){return this.active!==undefined}
   get supportsSteering(){return this.steering}
 
+  protected access(){
+    return this.permissions?currentAccess(this.permissions):{mode:'ask-for-approval' as const,mediated:true}
+  }
+
   async open(id?:string,tools:Data[]=[],instructions='',options:OpenOptions={}){
     options.signal?.throwIfAborted()
-    const [exports,agent]=await Promise.all([loadRuntime(),this.launch(options)])
+    const [exports,agent]=await Promise.all([loadRuntime(),this.launch(options,tools)])
     options.signal?.throwIfAborted()
     const records=new Map<string,AcpSessionRecord>()
     if(tools.length&&this.permissions)this.mcp=await sessionMcp(tools,(tool,args)=>this.callTool(tool,args),!!agent.mcpFromWindows)
+    const launchProcess=agent.launchProcess??spawn
     const runtime=exports.createAcpRuntime({
       cwd:agent.cwd,agentProcessEnv:agent.env,
-      launchProcess:(command,args,options)=>this.trackProcess((agent.launchProcess??spawn)(command,args,options)),
+      launchProcess:(command,args,options)=>{
+        const child=launchProcess(command,args,options)
+        if(agent.program)mapAcpInput(child,message=>this.decorate(message,agent.program))
+        return this.trackProcess(child)
+      },
       agentRegistry:exports.createAgentRegistry({overrides:{[this.provider]:agent.argv}}),
       sessionStore:{load:async key=>records.get(key),save:async record=>{records.set(record.acpxRecordId,record)}},
       permissionMode:'deny-all',fs:false,terminal:false,
@@ -89,6 +105,8 @@ export class AcpxConversation implements ChatProvider {
       const thread=status?.backendSessionId
       if(!thread||id&&thread!==id)throw appError('agentAcpInvalidConversation',this.provider)
       this.thread=thread
+      this.program=agent.program
+      this.created=id===undefined
       this.config=hasRecords(status.details?.configOptions)
       this.steering=(await runtime.getCapabilities?.({handle:this.handle}))?.steer===true
       this.instructions=instructions
@@ -108,6 +126,19 @@ export class AcpxConversation implements ChatProvider {
   private live(){
     if(!this.runtime||!this.handle||!this.thread)throw appError('agentAcpSessionUnavailable',this.provider)
     return {runtime:this.runtime,handle:this.handle}
+  }
+
+  private decorate(message:Data,program?:AgentProgram){
+    if(!isRecord(message.params))return
+    const params=message.params
+    if(program&&['session/new','session/load','session/resume'].includes(String(message.method))){
+      params.cwd=program.cwd
+    }
+    const turn=this.active
+    if(message.method==='session/prompt'&&params.sessionId===this.thread&&Array.isArray(params.prompt)&&turn?.leadingContext){
+      params.prompt.unshift({type:'text',text:turn.leadingContext,annotations:{audience:['assistant']}})
+      turn.leadingContext=undefined
+    }
   }
 
   private trackProcess(child:ChildProcess){
@@ -182,7 +213,8 @@ export class AcpxConversation implements ChatProvider {
     const {runtime,handle}=this.live()
     if(thread!==this.thread||this.active)throw appError('agentAcpSessionUnavailable',this.provider)
     const id=randomUUID(),at=Date.now(),message=providerMessageText(content)
-    const text=composed?message:[this.instructions,this.note,message].filter(Boolean).join('\n\n')
+    const context=composed?'':[this.instructions,this.note].filter(Boolean).join('\n\n')
+    const text=this.program?message:[context,message].filter(Boolean).join('\n\n')
     const permissions=this.permissions
     const request=runtime.startTurn({handle,text,attachments:content.images,mode:'prompt',requestId:id,...permissions&&{
       onPermissionRequest:(approval,{signal})=>this.active?.id===id&&approval.sessionId===thread
@@ -190,7 +222,7 @@ export class AcpxConversation implements ChatProvider {
       onElicitation:(form,{signal})=>this.active?.id===id&&'sessionId' in form&&form.sessionId===thread
         ? askAcpx(permissions,id,form,signal) : Promise.resolve({action:'cancel'}),
     }})
-    const turn:Turn={id,at,request,texts:new Map(),tools:new Map(),acknowledge}
+    const turn:Turn={id,at,request,texts:new Map(),tools:new Map(),acknowledge,leadingContext:this.program?context:undefined}
     this.active=turn
     try{await request.promptStarted}
     catch(error){
@@ -294,6 +326,12 @@ export class AcpxConversation implements ChatProvider {
   async history(thread:string){
     if(thread!==this.thread)throw appError('agentAcpInvalidConversation',this.provider)
     return this.past
+  }
+  protected userHistory(messages:NativeViewHistory['messages']):Data[]{
+    return messages.filter(message=>message.role==='user').map(message=>{
+      const {id,text}=message
+      return {id,status:'completed',items:[{type:'userMessage',content:[{type:'text',text}]}]}
+    })
   }
   async findHandoffReceipt(thread:string,marker:string){
     const matches=(await this.history(thread)).filter(turn=>turn.status==='completed'&&

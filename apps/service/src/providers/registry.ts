@@ -1,4 +1,4 @@
-import { Copilot } from './copilot'
+import { CopilotAcpx } from './copilot'
 import { OpenCode } from './opencode'
 import { Codex } from './codex'
 import { Claude } from './claude'
@@ -6,5 +6,5 @@ import type { ProviderRegistry } from './provider'
 import { resolveAgentProgram } from './program'
 
 export function providerRegistry():ProviderRegistry {
-  return {checkInstallation:resolveAgentProgram,terminalProviders:['claude','codex','opencode','copilot'],copilot:(cwd,emit,p)=>new Copilot(cwd,emit,p),opencode:(cwd,emit,p)=>new OpenCode(cwd,emit,p),codex:(cwd,emit,p)=>new Codex(cwd,emit,p),claude:(cwd,emit,permissions)=>new Claude(cwd,emit,permissions)}
+  return {checkInstallation:resolveAgentProgram,terminalProviders:['claude','codex','opencode','copilot'],copilot:(cwd,emit,p)=>new CopilotAcpx(cwd,emit,p),opencode:(cwd,emit,p)=>new OpenCode(cwd,emit,p),codex:(cwd,emit,p)=>new Codex(cwd,emit,p),claude:(cwd,emit,permissions)=>new Claude(cwd,emit,permissions)}
 }

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
-import { appendFile,mkdir,mkdtemp,rm,writeFile } from 'node:fs/promises'
+import { appendFile,mkdir,mkdtemp,readFile,realpath,rm,writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join,resolve } from 'node:path'
 import test from 'node:test'
 import { awaitAgentExit, type ProviderEvent } from '../src/providers/provider'
-import { Copilot } from '../src/providers/copilot'
+import { Copilot,CopilotAcpx } from '../src/providers/copilot'
+import { providerRegistry } from '../src/providers/registry'
 import { copilotFixture } from './fixtures/copilot'
 
 const permissions={mode:'full-access' as const,mediated:false,ask:async()=>({decision:'allow' as const})}
@@ -230,4 +231,33 @@ test('PACK Copilot sem login, retomada ou com ID divergente encerra sem criar ou
     assert.equal(fixture.frames().some(f=>f.method==='session/new'),false)
     assert.equal(app.running,false)
   }
+})
+
+test('ACPX-AGENT copilot usa acpx pelo fluxo padrão e conserva o perfil',{timeout:60000},async t=>{
+  const cwd=await mkdtemp(join(tmpdir(),'mirai-acpx-copilot-'))
+  const profile=join(cwd,'profile')
+  const log=join(profile,'prompts.jsonl')
+  const folder=join(profile,'session-state',oldId)
+  await mkdir(folder,{recursive:true})
+  await writeFile(log,'')
+  await writeFile(join(folder,'events.jsonl'),JSON.stringify({
+    type:'session.start',id:'start',data:{sessionId:oldId,context:{cwd}},
+  })+'\n')
+  const events:ProviderEvent[]=[]
+  const make=providerRegistry().copilot
+  assert.ok(make)
+  assert.ok(make(cwd,()=>{},permissions) instanceof CopilotAcpx)
+  const app=new CopilotAcpx(cwd,event=>events.push(event),permissions,async()=>({
+    binary:process.execPath,command:process.execPath,prefix:[resolve('apps/service/test/fixtures/acpx-agent.mjs')],cwd,processCwd:cwd,
+    env:{...process.env,COPILOT_HOME:profile,MIRAI_FIXTURE_ACPX_LOG:log,MIRAI_FIXTURE_ACPX_ID:oldId},fromWindows:false,
+  }))
+  t.after(async()=>{await app.close();await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})})
+  assert.equal(await app.open(oldId,[],'Instruction for assistant',{strictResume:true}),oldId)
+  const turn=await app.send(oldId,{text:'copilot profile'})
+  await t.waitFor(()=>assert.ok(events.some(event=>event.kind==='completed'&&event.turnId===turn&&event.status==='completed')),{timeout:20000})
+  assert.deepEqual(JSON.parse(await readFile(log,'utf8')),'copilot profile')
+  const terminal=await app.prepareTerminal({threadId:oldId,title:'Copilot'})
+  assert.equal(terminal.origin.profile,await realpath(profile))
+  assert.deepEqual(terminal.args,[`--resume=${oldId}`,'--no-auto-update'])
+  assert.equal((await app.readTerminalHistory(terminal.origin)).threadId,oldId)
 })
