@@ -11,6 +11,7 @@ import { currentAccess,isNativeCommandName,providerCommandName,providerMessageTe
 import type { NativeViewHistory } from '../sessions/importNativeHistory'
 import type { AgentProgram } from './program'
 import { mapAcpInput } from './acpxInput'
+import { wslAcpPath } from './acpxProgram'
 import { outputHead,type ChatItem,type ToolState,type Usage } from './translate'
 
 export type AcpxLaunch = (options:OpenOptions,tools:Data[]) => AcpxAgent | Promise<AcpxAgent>
@@ -105,6 +106,8 @@ export class AcpxConversation implements ChatProvider {
     const [exports,agent]=await Promise.all([loadRuntime(),this.launch(options,tools)])
     options.signal?.throwIfAborted()
     const records=new Map<string,AcpSessionRecord>()
+    const hostRelay=tools.length&&this.permissions&&agent.program?.distribution?
+      await wslAcpPath(agent.program.distribution,process.execPath):undefined
     if(tools.length&&this.permissions)this.mcp=await sessionMcp(tools,(tool,args,meta)=>this.callTool(tool,args,meta),!!agent.mcpFromWindows)
     const launchProcess=agent.launchProcess??spawn
     const runtime=exports.createAcpRuntime({
@@ -118,7 +121,8 @@ export class AcpxConversation implements ChatProvider {
       agentRegistry:exports.createAgentRegistry({overrides:{[this.provider]:agent.argv}}),
       sessionStore:{load:async key=>records.get(key),save:async record=>{records.set(record.acpxRecordId,record)}},
       permissionMode:'deny-all',fs:false,terminal:false,
-      mcpServers:this.mcp?[{...this.mcp.definition,name:agent.mcpName??this.mcp.definition.name}]:[],
+      mcpServers:this.mcp?[{...this.mcp.definition,name:agent.mcpName??this.mcp.definition.name,
+        command:hostRelay??this.mcp.definition.command}]:[],
       elicitationModes:this.permissions?['form']:[],
       onPermissionRequest:(approval,{signal})=>this.authorizePermission(approval,signal),
       onAcpMessage:(direction,message)=>{if(direction==='inbound')this.observe(message)},

@@ -21,7 +21,9 @@ import {OpenCode,OpenCodeAcpx} from '../src/providers/opencode'
 import {providerRegistry} from '../src/providers/registry'
 import {Codex,CodexAcpx} from '../src/providers/codex'
 import {ClaudeAcpx} from '../src/providers/claudeAcpx'
-import { acpxProgram } from '../src/providers/acpxProgram'
+import { acpxProgram,wslAcpPath } from '../src/providers/acpxProgram'
+import { acpxAdapter } from '../src/providers/acpxAdapter'
+import { AcpxConversation } from '../src/providers/acpx'
 import {LineRpc,type AgentLaunch} from '../src/providers/rpc'
 import {awaitAgentExit,type Permissions,type ProviderEvent} from '../src/providers/provider'
 import {controlledAgents} from './fixtures/agents'
@@ -750,3 +752,38 @@ for(const [behavior,title] of [
     assert.equal(events.some(event=>event.kind==='started'),false)
   })
 }
+
+const wslAcpDistro=process.env.MIRAI_TEST_WSL_DISTRO
+test('ACPX-WSL inicia o runtime do pacote e media ferramentas no host',
+  {skip:!wslAcpDistro||process.platform!=='win32',timeout:55000},async t=>{
+  if(!wslAcpDistro)return
+  const cwd=await mkdtemp(join(tmpdir(),'mirai-acpx-wsl-'))
+  const guest=await wslAcpPath(wslAcpDistro,cwd)
+  const profile=join(cwd,'profile.jsonl')
+  const program={binary:'/usr/bin/true',command:'wsl.exe',
+    prefix:['--distribution',wslAcpDistro,'--cd',guest,'--exec','env','PATH=/usr/bin:/bin','/usr/bin/true'],
+    cwd:guest,processCwd:cwd,fromWindows:false,distribution:wslAcpDistro,env:{...process.env}}
+  const events:ProviderEvent[]=[]
+  const thread=randomUUID()
+  const app=new AcpxConversation(cwd,'codex',event=>events.push(event),()=>acpxAdapter(program,
+    '../../apps/service/test/fixtures/acpx-agent.mjs',{
+      MIRAI_FIXTURE_ACPX_ID:thread,MIRAI_FIXTURE_ACPX_LOG:guest+'/profile.jsonl',
+    }),{mode:'ask-for-approval',mediated:false,ask:async()=>({decision:'deny'})})
+  t.after(async()=>{await app.close();await rm(cwd,{recursive:true,force:true,maxRetries:5,retryDelay:100})})
+  const opened=await app.open(undefined,[{name:'mirai_file',description:'Leitura na atividade',inputSchema:{type:'object'}}])
+  assert.equal(opened,thread)
+  const turn=await app.send(thread,{text:'mcp'})
+  const pending=()=>events.find(event=>event.kind==='tool')
+  await t.waitFor(()=>assert.ok(pending()),{timeout:15000})
+  const tool=pending()
+  assert.ok(tool?.kind==='tool')
+  assert.equal(tool.threadId,thread)
+  assert.equal(tool.turnId,turn)
+  assert.equal(tool.tool,'mirai_file')
+  app.toolResult(tool.requestId,'Resultado do host',true)
+  await t.waitFor(()=>assert.ok(events.some(event=>event.kind==='completed'&&event.turnId===turn&&event.status==='completed')),
+    {timeout:15000})
+  assert.ok(events.some(event=>event.kind==='item'&&event.item.kind==='text'&&!event.item.streaming&&
+    event.item.text.includes('Resultado do host')))
+  assert.equal(JSON.parse((await readFile(profile,'utf8')).trim()),'mcp')
+})

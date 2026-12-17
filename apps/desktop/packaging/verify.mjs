@@ -44,6 +44,7 @@ export async function verifyPackage(product,platform,arch,version,nodeVersion,co
   const t=packageTarget(platform,arch)
   const node=join(resources,'runtimes',t.id,'bin',t.binary)
   await binary(node,platform,arch)
+  if(platform==='win32')await binary(join(resources,'runtimes',`linux-${arch}`,'bin','node'),'linux',arch)
   const native=join(modules,t.pty,'prebuilds',t.id)
   const addons=(await readdir(native)).filter(name=>name.endsWith('.node'))
   assert.ok(addons.length,native)

@@ -67,8 +67,15 @@ try {
   await mkdir(join(destination,'bin'),{recursive:true})
   await cp(join(archive,'bin',target.binary),join(destination,'bin',target.binary))
   // The Windows npm runtime contains only node.exe. Use the license from the same Node release.
-  const licenseSource=platform==='win32' ? join(temp,'node-license') : archive
-  if (platform==='win32') await extract('node-linux-x64@'+nodeVersion,licenseSource)
+  const licenseSource=platform==='win32' ? join(temp,'node-wsl') : archive
+  if (platform==='win32') {
+    const guest=packageTarget('linux',arch)
+    await extract(guest.runtimePackage+'@'+nodeVersion,licenseSource)
+    const guestDestination=join(runtimes,guest.id)
+    await mkdir(join(guestDestination,'bin'),{recursive:true})
+    await cp(join(licenseSource,'bin',guest.binary),join(guestDestination,'bin',guest.binary))
+    await cp(join(licenseSource,'LICENSE'),join(guestDestination,'LICENSE'))
+  }
   await cp(join(licenseSource,'LICENSE'),join(destination,'LICENSE'))
   const [product]=await packager({dir:app,out:join(root,'dist','packages'),name:'Mirai',platform,arch,
     electronVersion:manifest.devDependencies.electron,appVersion:manifest.version,appBundleId:'dev.mirai.desktop',
