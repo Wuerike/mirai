@@ -447,3 +447,42 @@ test('preference search by key and localized title',()=>{
 test('restore removes only selected override',()=>{
  assert.deepEqual(readConfig(editConfig('{"editor.fontSize":14,"other":5}',["editor.fontSize"],undefined)),{other:5})
 })
+import {resolveKeys} from '../../../packages/contracts/src/bindings'
+import {matchesWhen} from '../../../packages/contracts/src/when'
+const shared=[{key:'ctrl+b',command:'global'},{key:'ctrl+b',command:'bold',when:'markdownFocus'}]
+function resolve(rules:typeof shared,keys='ctrl+b',base:typeof shared=[]){
+ return resolveKeys(base,rules,keys,{markdownFocus:true},new Set(['global','bold']))
+}
+test('VSC-06 AC-01 Keyboard rules',()=>{
+ assert.equal(resolve(shared).rule?.command,'bold')
+ assert.equal(resolve(shared.toReversed()).rule?.command,'global')
+})
+test('VSC-06 AC-03 Keyboard rules',()=>{
+ assert.equal(resolve([{key:'ctrl+b',command:'-bold'}],'ctrl+b',shared).rule?.command,'global')
+})
+test('VSC-06 AC-04 Keyboard rules',()=>{
+ assert.equal(resolve([...shared,{command:'unknown',key:'ctrl+b'},{command:'global',key:'ctrl+b',when:'!unknown'}]).rule?.command,'bold')
+})
+test('VSC-06 AC-05 Keyboard rules',()=>{
+ assert.ok(resolve([...shared,{key:'ctrl+b x',command:'global'}]).pending)
+})
+test('VSC-06 AC-06 Keyboard rules',()=>{
+ const rule={command:'global',key:'ctrl+b x',args:{n:42}}
+ assert.deepEqual(resolve([rule],'ctrl+b x').rule,rule)
+})
+test('VSC-06 AC-07 Keyboard rules',()=>{
+ const ctx={editorTextFocus:true,editorReadonly:false,editorLangId:'sql'}
+ assert.ok(matchesWhen('editorTextFocus && (!editorReadonly || editorLangId == markdown) && editorLangId != javascript',ctx))
+ assert.ok(!matchesWhen('!editorTextFocus || editorLangId == markdown',ctx))
+ assert.ok(!matchesWhen('!extensionMissing || editorTextFocus',ctx))
+})
+import {ChordState} from '../../../packages/contracts/src/chords'
+test('prefix expires or resets when focus moves',()=>{
+ const state=new ChordState()
+ state.begin('ctrl+k',1,0)
+ assert.equal(state.next('x',1,100),'ctrl+k x')
+ state.begin('ctrl+k',1,0)
+ assert.equal(state.next('x',2,110),'x')
+ state.begin('ctrl+k',1,0)
+ assert.equal(state.next('x',1,6000),'x')
+})
