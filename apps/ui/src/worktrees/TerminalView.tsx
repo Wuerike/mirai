@@ -1,3 +1,4 @@
+import {profile} from "../settings/profile"
 import { shortcut } from '../settings/keyboard'
 import { onAppearance,colorOf } from '../settings/appearance'
 import { t } from '../settings/text'
@@ -34,13 +35,15 @@ export default function TerminalView({target,terminalId,focused=true}:{target:Ta
     let after=0, firstRead=true
     Terminal.strings.promptLabel=t('terminalInput')
     const emulator = new Terminal({disableStdin:true,screenReaderMode:true,fontSize:14,theme:terminalTheme()})
-    const unsubscribe=onAppearance(()=>{emulator.options.theme=terminalTheme()})
+    const unsubscribe=onAppearance(()=>{emulator.options.theme=terminalTheme();applyFont()})
     const fit = new FitAddon()
     emulator.loadAddon(fit)
     emulator.open(host.current)
     // The bundled mono face loads on demand; xterm measures its cells again when the family changes.
     const mono=getComputedStyle(document.documentElement).getPropertyValue('--mono').trim()
-    if(mono) void document.fonts.load(`14px ${mono}`).then(()=>{if(active){emulator.options.fontFamily=mono;fit.fit()}},()=>{})
+    function applyFont(){const {values}=profile();emulator.options.fontFamily=String(values["terminal.integrated.fontFamily"]||mono);emulator.options.fontSize=Number(values["terminal.integrated.fontSize"]);fit.fit()}
+    applyFont()
+    if(mono)void document.fonts.load(`14px ${mono}`).then(()=>{if(active)applyFont()},()=>{})
     const api = (action:string,payload:Data={})=>window.mirai!.command(command(action,scope,{id,...payload}))
     const onError = (error:unknown)=>{if(active) setStatus(errorText(error))}
     async function poll() {

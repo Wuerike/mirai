@@ -16,6 +16,11 @@ async function start() {
   app.setPath('userData', join(dir, 'electron'))
   await app.whenReady()
   const language = desktopLocale(app.getPath('userData'),process.env.MIRAI_FIXTURE_LOCALE)
+  const {Preferences}=require("../src/preferences.ts")
+  const prefs=new Preferences(app.getPath("userData"),()=>window.webContents.send("preferences:changed"))
+  ipcMain.handle("preferences:open",(_,settings,keys)=>prefs.open(settings,keys))
+  ipcMain.handle("preferences:save",(_,doc,base,next)=>prefs.save(doc,base,next))
+  app.once("will-quit",()=>prefs.close())
   const navigatorPlatform=process.env.MIRAI_FIXTURE_PLATFORM
   const preload=navigatorPlatform ? 'dist/desktop-test-preload.cjs' : 'dist/desktop/preload.cjs'
   const options = windowOptions(resolve(preload),language.value)

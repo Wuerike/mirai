@@ -1,7 +1,9 @@
+import {useProfile} from "../settings/profile"
+import {defaults} from "../../../../packages/contracts/src/catalog"
 import { readTabView, writeTabView } from '../tabs/tabViewState'
 import { useWordWrap } from '../diff/Mode'
 import { t } from '../settings/text'
-import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
+import { useEffect, useMemo, useImperativeHandle, useRef, type Ref } from 'react'
 import { languageOf } from './languages'
 import { monaco, prepareLanguage } from './monaco'
 
@@ -25,7 +27,12 @@ export default function CodeEditor({path,value,onChange,onCursor,onSubmit,compac
   view?:string
   handle?:Ref<EditorHandle>
 }) {
-  const {wrap,onKeyDownCapture}=useWordWrap()
+  const {values}=useProfile()
+  const {wrap:toggle,onKeyDownCapture}=useWordWrap()
+  const wrap=toggle!==(values["editor.wordWrap"]==="on")
+  const font=useMemo(()=>({fontFamily:String(values["editor.fontFamily"]),fontSize:Number(values["editor.fontSize"]),fontLigatures:!!values["editor.fontLigatures"],minimap:{enabled:!compact&&!!values["editor.minimap.enabled"]}}),[values,compact])
+  const options=useRef(font);options.current=font
+  useEffect(()=>{editor.current?.updateOptions(font)},[font])
   const latestWrap=useRef(wrap)
   latestWrap.current=wrap
   const host=useRef<HTMLDivElement>(null)
@@ -60,6 +67,11 @@ export default function CodeEditor({path,value,onChange,onCursor,onSubmit,compac
       if(callbacks.current.onSubmit) instance.addAction({id:'mirai.submit',label:t('runQuery'),
         keybindings:[monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter],run:()=>callbacks.current.onSubmit?.()})
       editor.current=instance
+      instance.updateOptions(options.current)
+      if(path==="settings.json"){
+        const provider=monaco.languages.registerCompletionItemProvider(id,{provideCompletionItems:(active,pos)=>({suggestions:active!==model?[]:Object.keys(defaults).map(label=>({label,kind:monaco.languages.CompletionItemKind.Property,insertText:JSON.stringify(label),range:new monaco.Range(pos.lineNumber,pos.column,pos.lineNumber,pos.column)}))})})
+        instance.onDidDispose(()=>provider.dispose())
+      }
       const saved=tab && readTabView<monaco.editor.ICodeEditorViewState>(tab,view)
       if(saved)instance.restoreViewState(saved)
       const report=()=>{

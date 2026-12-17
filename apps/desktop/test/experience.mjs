@@ -6656,3 +6656,106 @@ test('ACPX-UI POL-02 envia o formulário com o campo opcional em branco',async t
   })
   assert.deepEqual((await answered()).map(row=>[row.thread,row.answers]),[[thread,{Formato:'JSON'}]])
 })
+
+async function settingsPage(t){
+ const page=await desktop(t)
+ await waitFor(page,()=>document.querySelector('.rail-settings'))
+ await page.eval(()=>document.querySelector('.rail-settings').click())
+ await page.eval(()=>document.querySelector('[data-settings-page=preferences]').click())
+ await waitFor(page,()=>document.getElementById('editor.fontSize'))
+ page.settings=join(page.dir,'electron','settings.json')
+ return page
+}
+async function evidence(page,name){
+ if(process.env.MIRAI_EVIDENCE){
+  await mkdir(process.env.MIRAI_EVIDENCE,{recursive:true})
+  await page.capture(join(process.env.MIRAI_EVIDENCE,name+'.png'))
+ }
+}
+async function setControl(page,id,value){
+ await page.eval((id,value)=>{
+  const e=document.getElementById(id)
+  e.focus()
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,value)
+  e.dispatchEvent(new Event('input',{bubbles:true}))
+ },id,value)
+ await page.eval(id=>document.getElementById(id).dispatchEvent(new FocusEvent('focusout',{bubbles:true})),id)
+}
+for(const ac of ['01','03','04','06','07'])test('VSC-03 AC-'+ac+' Concurrent edits',async t=>{
+ const page=await settingsPage(t)
+ await writeFile(page.settings,'{"editor.fontSize":18}')
+ await waitFor(page,()=>document.getElementById('editor.fontSize')?.value==='18')
+ if(ac==='01'){
+  assert.equal(await page.eval(()=>document.getElementById('editor.fontSize').value),'18')
+  await evidence(page,'04-editor')
+ }else if(ac==='03'||ac==='04'){
+  await page.eval(()=>window.mirai.savePreferenceFile('settings','{"editor.fontSize":18}','{"editor.fontSize":20}'))
+  const r=await page.eval(()=>window.mirai.savePreferenceFile('settings','{"editor.fontSize":18}','{"editor.fontSize":22}'))
+  assert.deepEqual(r.conflicts,['editor.fontSize'])
+  assert.equal(JSON.parse(r.text)['editor.fontSize'],20)
+  if(ac==='04'){
+   await page.eval(text=>window.mirai.savePreferenceFile('settings',text,'{"editor.fontSize":22}'),r.text)
+   assert.equal(JSON.parse(await readFile(page.settings,'utf8'))['editor.fontSize'],22)
+  }
+ }else{
+  await writeFile(page.settings,'{\n "editor.fontSize": }')
+  await waitFor(page,()=>document.querySelector('.settings-detail [role=alert]')?.textContent.includes('2:'))
+  assert.equal(await page.eval(()=>document.getElementById('editor.fontSize').value),'18')
+  assert.match(await page.eval(()=>document.querySelector('.settings-detail [role=alert]').textContent),/2:\d+/)
+ }
+})
+for(const ac of ['01','02','03','04','05','06','07','08','11','12'])test('VSC-05 AC-'+ac+' Settings and migration',async t=>{
+ const page=await settingsPage(t)
+ if(ac==='01'||ac==='02'){
+  await page.eval(()=>{localStorage.setItem('mirai.shortcuts.v1',JSON.stringify({'app.tabNext':'Alt+A','app.tabNextNeighbor':'Alt+B'}));localStorage.setItem('mirai.sessionDefaults.v1','{"archiveDays":26}')})
+  const keys=join(page.dir,'electron','keybindings.json')
+  await removeFile(keys);await removeFile(page.settings)
+  await page.reload()
+  await waitFor(page,()=>document.querySelector('.rail-settings'))
+  const first=await readFile(keys,'utf8')
+  assert.deepEqual(JSON.parse(first).map(x=>x.key),['Alt+A','Alt+B'])
+  assert.equal(JSON.parse(await readFile(page.settings,'utf8'))['mirai.sessions.archiveDays'],26)
+  await page.reload();await waitFor(page,()=>document.querySelector('.rail-settings'))
+  assert.equal(await readFile(keys,'utf8'),first)
+ }else if(ac==='04'){
+  await writeFile(page.settings,'{"terminal.integrated.fontSize":19,"terminal.integrated.fontFamily":"monospace"}')
+  await waitFor(page,()=>document.getElementById('terminal.integrated.fontSize')?.value==='19')
+  await page.eval(()=>document.querySelector('.activity-rail button:nth-child(2)').click())
+  await newTab(page,'Novo terminal')
+  await waitFor(page,()=>document.querySelector('.xterm-rows'))
+  assert.equal(await page.eval(()=>getComputedStyle(document.querySelector('.xterm-rows')).fontSize),'19px')
+ }else if(ac==='03'||ac==='05'){
+  await setControl(page,'editor.fontSize','18')
+  await waitFor(page,()=>document.getElementById('editor.fontSize')?.value==='18')
+  await page.eval(()=>document.querySelector('[data-json=settings]').click())
+  await waitFor(page,()=>document.querySelector('.monaco-editor .view-lines'))
+  assert.equal(await page.eval(()=>getComputedStyle(document.querySelector('.view-lines')).fontSize),'18px')
+  await evidence(page,'04-jsonc')
+  await page.eval(()=>document.querySelector('[data-close-json]').click())
+  await page.eval(()=>document.querySelector('[data-json=keys]').click())
+  await waitFor(page,()=>document.querySelector('.monaco-editor'))
+  assert.equal(await page.eval(()=>document.querySelector('.settings-detail h3').textContent),'keybindings.json')
+ }else if(ac==='06'){
+  await page.eval(()=>document.querySelector('.settings-detail [type=search]').focus());await page.type('editor.fontSize')
+  await waitFor(page,()=>!document.getElementById('editor.fontFamily'))
+  assert.ok(await page.eval(()=>!!document.getElementById('editor.fontSize')))
+ }else if(ac==='07'){
+  await setControl(page,'editor.fontSize','18')
+  await waitFor(page,()=>document.querySelector('[data-restore="editor.fontSize"]'))
+  await page.eval(()=>document.querySelector('[data-restore="editor.fontSize"]').click())
+  await waitFor(page,()=>document.getElementById('editor.fontSize')?.value==='13')
+  assert.equal(JSON.parse(await readFile(page.settings,'utf8'))['editor.fontSize'],undefined)
+ }else if(ac==='08'){
+  await writeFile(page.settings,'{"editor.fontSize":"bad"}')
+  await waitFor(page,()=>document.querySelector('.settings-detail [role=alert]')?.textContent.includes('editor.fontSize'))
+  assert.equal(await page.eval(()=>document.getElementById('editor.fontSize').value),'13')
+ }else if(ac==='11'){
+  const before=await readFile(page.settings,'utf8')
+  await assert.rejects(page.eval(text=>window.mirai.savePreferenceFile('settings',text,'{'),before))
+  assert.equal(await readFile(page.settings,'utf8'),before)
+ }else{
+  await setControl(page,'mirai.sessions.archiveDays','24')
+  await waitFor(page,()=>document.querySelector('[data-restore="mirai.sessions.archiveDays"]'))
+  assert.equal(JSON.parse(await readFile(page.settings,'utf8'))['mirai.sessions.archiveDays'],24)
+ }
+})
