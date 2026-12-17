@@ -1371,7 +1371,7 @@ test('SAFE-05 segundo cliente, nova tarefa ou parada recusada impedem o instalad
   assert.deepEqual(await call('updates.status'),{turns:0,terminals:1,otherClient:false})
   await assert.rejects(call('updates.reserve'))
   await call('terminal.close',{id},scope)
-  await t.waitFor(async()=>assert.equal((await call('updates.status')).terminals,0))
+  await t.waitFor(async()=>assert.equal((await call('updates.status')).terminals,0),process.platform==='win32'?{timeout:12000}:undefined)
   const {reservation}=await call('updates.reserve')
   const late=await connect()
   await late.call('updates.status')
@@ -3640,11 +3640,12 @@ test('APROV-03 Permitir uma vez executa a chamada e a repetição pede aprovaç�
 
 test('APROV-06 Permitir terminal na sessão aceita executáveis e argumentos diferentes',async t=>{
   const {store,call,first,tool,path}=await fixture(t,{accessMode:'ask-for-approval'})
-  const pending=tool(first,'mirai_exec',{command:"printf '%s' inicial"})
+  const windows=process.platform==='win32'
+  const pending=tool(first,'mirai_exec',{command:windows?'echo inicial':"printf '%s' inicial"})
   await call('chat.respond',first,{requestId:approvalCard(store,first),decision:'allowSession'})
-  assert.equal(JSON.parse(await pending).stdout,'inicial')
-  assert.equal(JSON.parse(await tool(first,'mirai_exec',{command:"printf '%s' segundo"})).stdout,'segundo')
-  assert.equal(JSON.parse(await tool(first,'mirai_exec',{command:'pwd'})).stdout.trim(),path)
+  assert.equal(JSON.parse(await pending).stdout.trim(),'inicial')
+  assert.equal(JSON.parse(await tool(first,'mirai_exec',{command:windows?'echo segundo':"printf '%s' segundo"})).stdout.trim(),'segundo')
+  assert.equal(JSON.parse(await tool(first,'mirai_exec',{command:windows?'cd':'pwd'})).stdout.trim(),path)
   assert.equal(store.events(0).filter(event=>event.kind==='chat.request' && event.payload.state==='pending').length,1)
 })
 
