@@ -1,3 +1,58 @@
+import {profile,saveDocument} from './profile'
+import {readConfig} from '../../../../packages/contracts/src/jsonc'
+import {validRule,resolveKeys,type Rule} from '../../../../packages/contracts/src/bindings'
+import {ChordState} from '../../../../packages/contracts/src/chords'
+import {bindingId,commandId,sharedCommands} from './keymap'
+import {editConfig} from '../../../../packages/contracts/src/jsonc'
+let cache='',cached:Rule[]=[]
+export function userRules(){
+ if(cache!==profile().keys){
+  cache=profile().keys
+  cached=(readConfig(cache,true) as unknown[]).filter(validRule)
+ }
+ return cached
+}
+function writeRules(next:Rule[]){
+ let text=profile().keys
+ const original=readConfig(text,true) as unknown[]
+ for(let i=original.length-1;i>=0;i--){
+  const row=original[i]
+  if(validRule(row)&&!next.some(r=>JSON.stringify(r)===JSON.stringify(row)))text=editConfig(text,[i],undefined)
+ }
+ for(const row of next)if(!original.some(r=>JSON.stringify(r)===JSON.stringify(row)))text=editConfig(text,[-1],row)
+ return saveDocument('keys',text)
+}
+let toggleSidebar:((side:Sidebar,target:Element)=>boolean)|undefined
+const sequence=new ChordState()
+export function inspectShortcut(key:string,target:Element){
+ const ctx={
+  'mirai.markdownFocus':!!target.closest('.md-document'),markdownFocus:!!target.closest('.md-document'),
+  editorTextFocus:!!target.closest('.monaco-editor,.md-document'),editorReadonly:!!target.closest('[aria-readonly=true]'),
+  terminalFocus:!!target.closest('.xterm'),inputFocus:!!target.closest('input,textarea,[contenteditable=true]'),
+  filesExplorerFocus:!!target.closest('.right-sidebar'),editorLangId:target.closest('[data-mode-id]')?.getAttribute('data-mode-id')??'',
+ }
+ const rows=appBindings().filter(b=>target.closest(scopes[b.scope].selector)||b.scope==='app')
+ const known=new Set([...rows.map(r=>commandId(r.id)),'mirai.markdown.bold'])
+ const rules=userRules().filter(r=>r.command!=='mirai.markdown.bold'||ctx.markdownFocus)
+ const result=resolveKeys([],rules,key,ctx,known)
+ return {...result,ctx,rows}
+}
+export async function modifyRule(row:Binding,action:string){
+ const command=commandId(row.id)
+ const rules=userRules()
+ const meta=JSON.parse(localStorage.getItem('mirai.keyPresentation')??'{}')
+ if(action==='primary')meta[command]={primary:effective(row)}
+ else{
+  const saved=rules.filter(r=>r.command===command)
+  const next=rules.filter(r=>r.command!==command&&r.command!=='-'+command)
+  if(action==='enable')next.push(...(meta[command]?.saved??[]))
+  else next.push({command:'-'+command,key:''})
+  if(!await writeRules(next))return false
+  meta[command]=action==='disable'?{saved}:undefined
+ }
+ localStorage.setItem('mirai.keyPresentation',JSON.stringify(meta))
+ return true
+}
 import {useSyncExternalStore} from 'react'
 import {appBindings,platformKey,reservedForMarkdown,scopes,type Binding,type Sidebar,type TabNavigation} from './keymap'
 
@@ -15,6 +70,12 @@ function publish(next:Overrides){
   for(const notify of subscribers)notify()
 }
 export async function saveBindings(value:Overrides){
+  value={...value}
+  for(const row of appBindings())if(value[row.id]===row.defaultKey)delete value[row.id]
+  const changed=new Set([...Object.keys(value),...Object.keys(overrides)].filter(id=>value[id]!==overrides[id]))
+  const next:Rule[]=userRules().filter(r=>!changed.has(bindingId(r.command.replace(/^-/,'') )))
+  for(const id of changed)if(value[id]!==undefined)next.push({command:commandId(id),key:value[id]})
+  if(!await writeRules(next))throw Error('Não foi possível salvar os atalhos')
   const native=Object.fromEntries(Object.entries(value).filter(([id])=>id.startsWith('native.')).map(([id,key])=>[id.slice(7),key]))
   await window.mirai?.setMenuBindings?.(native)
   localStorage.setItem(storage,JSON.stringify(value))
@@ -53,6 +114,7 @@ function browserAction(b:Binding,target:Element){
 const forwarded=new WeakSet<Event>()
 // Let editors handle their shortcuts first, including Monaco's Ctrl+K Ctrl+B sequence.
 export function registerSidebarToggle(toggle:(side:Sidebar,source:Element)=>boolean){
+  toggleSidebar=toggle
   const sidebars=appBindings().filter(b=>b.sidebar)
   function onKeyDown(event:KeyboardEvent){
     const target=event.target
@@ -78,7 +140,22 @@ export function startKeyboard(){
     const saved=JSON.parse(localStorage.getItem(storage)??'{}')
     publish(Object.fromEntries(Object.entries(saved).filter(([,v])=>typeof v==='string')) as Overrides)
   }catch{publish({})}}
-  read()
+  function sync(){
+    const next:Overrides={}
+    for(const r of userRules()){
+      if(r.when)continue
+      const id=bindingId(r.command.replace(/^-/,''))
+      if(r.command.startsWith('-'))next[id]=''
+      else if(r.command.startsWith('mirai.')||Object.hasOwn(sharedCommands,id))next[id]=r.key.split(' ').map(platformKey).join(' ')
+    }
+    localStorage.setItem(storage,JSON.stringify(next))
+    const native=Object.fromEntries(Object.entries(next).filter(([id])=>id.startsWith('native.')).map(([id,k])=>[id.slice(7),k]))
+    if(Object.keys(native).length||Object.keys(overrides).some(id=>id.startsWith('native.')))void window.mirai?.setMenuBindings?.(native)
+    publish(next)
+  }
+  if(window.mirai?.openPreferences)sync()
+  else read()
+  window.addEventListener('mirai-keys',sync)
   window.addEventListener('storage',e=>{if(e.key===storage||e.key===null)read()})
   const defaultRows=appBindings()
   const directBindings=defaultRows.filter(b=>b.sidebar||b.id==='app.close')
@@ -90,12 +167,31 @@ export function startKeyboard(){
     if(!(target instanceof Element)||forwarded.has(event))return
     const terminal=target.closest('.xterm')
     // Cancel browser focus traversal only. Editors and suggestion lists still receive the key.
-    if(event.key==='Tab' && !event.ctrlKey && !event.altKey && !event.metaKey && !terminal)event.preventDefault()
+    if(!target.closest('[data-key-capture]')&&event.key==='Tab' && !event.ctrlKey && !event.altKey && !event.metaKey && !terminal)event.preventDefault()
     if(target.closest('[data-key-capture]'))return
     const combo=eventKey(event)
     if(!combo)return
     // Handle tab switching and reopening before xterm sends the keys to the shell.
     if(terminal && !terminalTabBindings.some(b=>effective(b)===combo))return
+    const keys=sequence.next(combo,target)
+    if(!terminal&&!target.closest('dialog[open],:popover-open')&&profile().keys.length>2){
+      const {rule,pending,rows}=inspectShortcut(keys,target)
+      if(pending){sequence.begin(keys,target);event.preventDefault();event.stopImmediatePropagation();return}
+      if(rule){
+        const row=rows.find(r=>commandId(r.id)===rule.command)
+        if(row?.sidebar){
+          if(!event.repeat)toggleSidebar?.(row.sidebar,target)
+        }else if(rule.command==='mirai.markdown.bold'){
+          document.execCommand('bold')
+        }else if(row?.tabNavigation!==undefined)navigateTabs?.(row.tabNavigation,target)
+        else if(row&&row.defaultKey!==combo){
+          const original=asKeyboardEvent(row.defaultKey)
+          forwarded.add(original)
+          if(target.dispatchEvent(original))browserAction(row,target)
+        }else return
+        event.preventDefault();event.stopImmediatePropagation();return
+      }
+    }
     if(directBindings.some(b=>effective(b)===combo))return
     const changed=forwardedRows.filter(b=>b.id in overrides&&target.closest(scopes[b.scope].selector))
     const binding=changed.find(b=>effective(b)===combo)

@@ -1,5 +1,5 @@
 import { monaco } from '../files/monaco'
-import { bindings,observeBindings } from './keyboard'
+import { bindings,observeBindings,userRules } from './keyboard'
 import { mac } from './keymap'
 import { KeyCodeUtils } from 'monaco-editor/esm/vs/base/common/keyCodes.js'
 import { StandaloneServices } from 'monaco-editor/esm/vs/editor/standalone/browser/standaloneServices.js'
@@ -44,6 +44,13 @@ export function installMonacoBindings(){
       if(value===undefined||!row.command)continue
       rules.push({command:'-'+row.command,keybinding:encode(row.defaultKey),when:row.when})
       if(value)rules.push({command:row.command,keybinding:encode(value),when:row.when})
+    }
+    const available=new Set(monacoBindings().map(r=>r.command))
+    for(const item of userRules()){
+      if(!available.has(item.command.replace(/^-/,'') )||!item.key||item.key.split(' ').length>2)continue
+      if(item.when&&!monacoBindings().some(r=>r.when===item.when)&&!['editorTextFocus','editorFocus','editorTextFocus && !editorReadonly'].includes(item.when))continue
+      const key=encode(item.key.split(' ').map(platformKey).join(' '))
+      if(key)rules.push({command:item.command,keybinding:key,when:item.when,commandArgs:item.args})
     }
     previous=rules.length?monaco.editor.addKeybindingRules(rules):undefined
   }

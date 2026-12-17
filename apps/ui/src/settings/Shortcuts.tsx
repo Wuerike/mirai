@@ -1,3 +1,5 @@
+import {inspectShortcut,modifyRule} from "./keyboard"
+import {commandId} from "./keymap"
 import { Dialog } from '../ui/Dialog'
 import { effective,eventKey,saveBindings,useBindings } from './keyboard'
 import { useEffect,useLayoutEffect,useRef,useState } from 'react'
@@ -6,6 +8,7 @@ import { t } from './text'
 import { useLocale } from './locale'
 
 export function Shortcuts(){
+  const [saved,setSaved]=useState(""),[diagnostic,report]=useState("")
   const search=useRef<HTMLInputElement>(null)
   const language=useLocale()
   const overrides=useBindings()
@@ -73,6 +76,8 @@ export function Shortcuts(){
         <button type="button" aria-pressed={captureNavigation} onClick={()=>{setCaptureNavigation(true);captureInput.current?.focus()}}>{t('recordANavigationKey')}</button>
         <button type="button" data-apply-key className="primary" disabled={!key||!!conflicts.length||busy} onClick={()=>void save({...overrides,[editing.id]:key})}>{t('apply')}</button></div>
     </Dialog>}
+    {saved&&<small data-saved-rule role="status">Salvo · {saved}</small>}
+    {diagnostic&&<p data-diagnostic>{diagnostic}</p>}
     {error&&<p role="alert">{error}</p>}
     {!rows.length&&!error&&<p role="status">{t('loadingShortcuts')}</p>}
     {!!rows.length && <p className="shortcut-count" role="status">{matches.length===0 ? t('noCommandsFound') :
@@ -83,7 +88,13 @@ export function Shortcuts(){
       <table className="shortcut-table"><thead><tr><th>{t('action')}</th><th>{t('context')}</th><th>{t('shortcut')}</th></tr></thead>
       <tbody>{entries.map(row=>
         <tr key={row.id} data-command={row.id}><th scope="row">{row.label}</th><td>{scopes[row.scope].label}{row.when&&<small>{row.when}</small>}
-          {row.native===false&&<small>{t('nativeNavigation')}</small>}</td><td>{row.readonly?<kbd>—</kbd>:<button type="button" aria-label={t('changeNamedShortcut',row.label)} onClick={e=>{opener.current=e.currentTarget;setEditing(row);setKey('')}}><kbd>{effective(row)||'—'}</kbd></button>}</td></tr>)}</tbody>
+          {row.native===false&&<small>{t('nativeNavigation')}</small>}</td><td>{row.readonly?<kbd>—</kbd>:<button type="button" aria-label={t('changeNamedShortcut',row.label)} onClick={e=>{opener.current=e.currentTarget;setEditing(row);setKey('')}}><kbd>{effective(row)||'—'}</kbd></button>}
+          {!row.readonly&&<details><summary aria-label={row.label}>…</summary>
+           {['primary','disable','enable','remove'].map((action,i)=><button key={action} type="button" data-rule-action={action} onClick={async()=>{if(await modifyRule(row,action))setSaved(row.label)}}>{['Principal','Desativar','Reativar','Remover'][i]}</button>)}
+           <button type="button" data-diagnose onClick={e=>{
+            const {ctx,rule,candidates}=inspectShortcut(effective(row),e.currentTarget)
+            report('Foco · '+(Object.entries(ctx).filter(([,v])=>v).map(([k])=>k).join(', ')||'global')+' · '+candidates.map(c=>(c.rule.when||'global')+' '+c.active).join(', ')+' → '+(rule?.command??commandId(row.id)))
+           }}>Diagnóstico</button></details>}</td></tr>)}</tbody>
       </table></details>)}
   </section>
 }

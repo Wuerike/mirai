@@ -166,3 +166,18 @@ export function overlaps(a:Binding,b:Binding,key=''){
   }
   return ancestors(a.scope).includes(b.scope)||ancestors(b.scope).includes(a.scope)
 }
+
+export const sharedCommands:Record<string,string>={
+ 'app.toggleNavigation':'workbench.action.toggleSidebarVisibility',
+ 'app.toggleExplorer':'workbench.action.toggleAuxiliaryBar',
+ 'app.close':'workbench.action.closeActiveEditor',
+ 'app.reopen':'workbench.action.reopenClosedEditor',
+ 'app.tabNext':'workbench.action.nextEditor',
+ 'app.tabPrevious':'workbench.action.previousEditor',
+ 'file.save':'workbench.action.files.save',
+ 'wrap.toggle':'editor.action.toggleWordWrap',
+}
+export function commandId(id:string){return sharedCommands[id]??'mirai.'+id}
+export function bindingId(command:string){
+ return Object.keys(sharedCommands).find(id=>sharedCommands[id]===command)??command.replace(/^mirai\./,'')
+}

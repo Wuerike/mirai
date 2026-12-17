@@ -27,7 +27,7 @@ function seed(){
 }
 function accept(doc:Doc,text:string){
  const obj=readConfig(text,doc==='keys')
- if(doc==='keys'){publish({keys:text,error:''});return}
+ if(doc==='keys'){publish({keys:text,error:''});window.dispatchEvent(new Event('mirai-keys'));return}
  const invalid=invalidSetting(obj as Settings)
  if(invalid)throw Error(invalid)
  const values:Settings={...defaults,...obj}

@@ -368,3 +368,46 @@ test('KEYS-05 Alt+Z alterna quebra visual e preserva o texto no editor e nos dif
   await page.eval(()=>document.querySelector('.tool-toggle').click())
   for(const mode of ['split','unified'])await verifyPatch(mode,'depois'+'ab'.repeat(1800),true)
 })
+
+test('VSC-06 AC-02 Keyboard rules',async t=>{
+ const page=await desktop(t)
+ await seedProjects(page,['Api'],{'exemplo.md':'abcdef'})
+ await openFile(page,'exemplo.md')
+ await waitFor(page,()=>document.querySelector('.md-document'))
+ await page.eval(()=>document.querySelector('.md-document').focus())
+ await page.selectAll();await page.chord('Mod+B')
+ await waitFor(page,()=>document.querySelector('.md-document strong')?.textContent==='abcdef')
+ assert.equal(await page.eval(()=>document.querySelector('.sidebar-panel').hidden),false)
+ await page.eval(()=>document.querySelector('[role=tab][title="Arquivos"]').focus())
+ await page.chord('Mod+B')
+ await waitFor(page,()=>document.querySelector('.sidebar-panel').hidden)
+ assert.equal(await page.eval(()=>document.querySelector('.sidebar-panel').hidden),true)
+})
+for(const ac of ['08','09','10','11','12'])test('VSC-06 AC-'+ac+' Keyboard rules',async t=>{
+ const page=await desktop(t)
+ await shortcuts(page)
+ const selector='[data-command="app.toggleNavigation"]'
+ if(ac==='12'){
+  await changeKey(page,'app.toggleNavigation','Ctrl+B',false)
+  assert.equal(await page.eval(()=>document.querySelector('.sidebar-panel').hidden),false)
+  assert.equal(await page.eval(()=>document.querySelector('[data-key-capture]').value),'Ctrl+B')
+  return
+ }
+ if(ac==='11'){
+  await page.eval(()=>document.querySelector('[data-command="app.toggleNavigation"] [data-diagnose]').click())
+  const report=await page.eval(()=>document.querySelector('[data-diagnostic]').textContent)
+  if(process.env.MIRAI_EVIDENCE)await page.capture(join(process.env.MIRAI_EVIDENCE,'06-diagnostico.png'))
+  assert.match(report,/Foco.*global.*workbench.action.toggleSidebarVisibility/i)
+  return
+ }
+ const file=join(page.dir,'electron','keybindings.json')
+ const op=ac==='08'?'primary':ac==='09'?'disable':'remove'
+ await page.eval((s,a)=>document.querySelector(s+' [data-rule-action="'+a+'"]').click(),selector,op)
+ await waitFor(page,()=>document.querySelector('[data-saved-rule]'))
+ const keys=JSON.parse(await readFile(file,'utf8'))
+ if(ac==='08')assert.deepEqual(keys,[])
+ else assert.ok(keys.some(r=>r.command==='-workbench.action.toggleSidebarVisibility'))
+ await page.reload();await shortcuts(page)
+ const result=await page.eval(s=>document.querySelector(s+' kbd').textContent,selector)
+ assert.equal(result,ac==='08'?'Ctrl+B':'—')
+})
