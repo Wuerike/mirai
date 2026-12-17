@@ -27,7 +27,8 @@
     "test:pack-agents": "esbuild apps/desktop/packaging/pack-agents.ts --bundle --platform=node --format=esm --outfile=dist/pack-agents.mjs && node dist/pack-agents.mjs",
     "test:desktop": "npm run build && node --test --test-concurrency=1 apps/desktop/test/benchmarks.mjs apps/desktop/test/experience.mjs",
     "test:agents": "npm run build:node && esbuild apps/service/test/agents.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/agent-tests.mjs && node --import ./apps/service/test/fixtures/no-agent-sdks.mjs --test dist/agent-tests.mjs",
-    "test:agents:live": "npm run build:node && esbuild apps/service/test/live-agents.mjs --bundle --platform=node --format=esm --packages=external --outfile=dist/live-agents.mjs && node dist/live-agents.mjs"
+    "test:agents:live": "npm run build:node && esbuild apps/service/test/live-agents.mjs --bundle --platform=node --format=esm --packages=external --outfile=dist/live-agents.mjs && node dist/live-agents.mjs",
+    "test:schema": "esbuild apps/service/test/schema.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/schema-tests.mjs && node --import ./apps/service/test/fixtures/no-agent-sdks.mjs --test dist/schema-tests.mjs"
   },
   "devDependencies": {
     "@agentclientprotocol/claude-agent-acp": "0.100.0",
