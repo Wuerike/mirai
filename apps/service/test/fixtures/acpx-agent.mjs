@@ -1,4 +1,8 @@
 import { createInterface } from 'node:readline'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 const sessionId = 'native-fixture-session'
 const lines = createInterface({ input: process.stdin })
@@ -10,19 +14,51 @@ const option=(category,values)=>({id:category,category,name:category,type:'selec
   options:values.map(value=>({value,name:value}))})
 const configs=[option('model',['model-a','model-b']),option('thought_level',['low','high'])]
 let held
+let mcp
+let pending
+
+async function useMcp(){
+  const child=spawn(mcp.command,mcp.args,{stdio:['pipe','pipe','ignore']})
+  try {
+    const replies=createInterface({input:child.stdout})
+    const invoke=async(name,id)=>{
+      const next=once(replies,'line')
+      child.stdin.write(`${JSON.stringify({jsonrpc:'2.0',id,method:'tools/call',params:{name,arguments:{path:'./note.txt'}}})}\n`)
+      const [line]=await next
+      return JSON.parse(line)
+    }
+    const outside=await invoke('outside_activity',1)
+    const inside=await invoke('mirai_file',2)
+    say(JSON.stringify({outside:outside.error?.code,inside:inside.result}))
+  } finally {child.kill()}
+}
 
 for await (const line of lines) {
-  const { id, method, params } = JSON.parse(line)
+  const { id, method, params, result } = JSON.parse(line)
   if(method==='session/cancel'&&held!==undefined){finish(held,'cancelled');held=undefined}
   if (id === undefined) continue
+  if(!method&&pending&&id===pending.request){
+    const {kind,turn}=pending
+    pending=undefined
+    if(kind==='form')say(JSON.stringify(result))
+    else{
+      const allowed=result?.outcome?.optionId==='allow'
+      if(allowed)writeFileSync(join(process.cwd(),kind),kind)
+      say(allowed?'allowed':'denied')
+    }
+    finish(turn)
+    continue
+  }
   if (method === 'initialize') {
     send({ id, result:{ protocolVersion:1, authMethods:[], agentInfo:{ name:'fixture', version:'1' },
       agentCapabilities:{ loadSession:true, promptCapabilities:{ image:true },sessionCapabilities:{close:{}} },
       _meta:{steering:{supported:true}} } })
   } else if (method === 'session/new') {
+    mcp=params.mcpServers[0]
     event({sessionUpdate:'available_commands_update',availableCommands:[{name:'inspect',description:'Inspect',input:{hint:'path'}}]})
     send({ id, result:{ sessionId,configOptions:configs } })
   } else if (method === 'session/load' && params.sessionId === sessionId) {
+    mcp=params.mcpServers[0]
     send({ id, result:{configOptions:configs} })
   } else if(method==='session/close'&&params.sessionId===sessionId){
     send({id,result:{}})
@@ -39,6 +75,26 @@ for await (const line of lines) {
     held=undefined
   } else if (method === 'session/prompt' && params.sessionId === sessionId) {
     const text = params.prompt.filter(block=>block.type==='text').map(block=>block.text).join('\n')
+    const operation=text.split('\n').at(-1)
+    if(operation==='write'||operation==='execute'){
+      const request=`approval-${id}`
+      pending={turn:id,request,kind:operation}
+      const kind=operation==='execute'?'execute':'edit'
+      send({id:request,method:'session/request_permission',params:{sessionId,
+        options:[{optionId:'allow',name:'Allow',kind:'allow_once'},{optionId:'deny',name:'Deny',kind:'reject_once'}],
+        toolCall:{toolCallId:`tool-${id}`,title:operation,kind,rawInput:{path:operation}}}})
+      continue
+    }
+    if(operation==='form'){
+      const request=`form-${id}`
+      pending={turn:id,request,kind:operation}
+      send({id:request,method:'elicitation/create',params:{sessionId,mode:'form',message:'Choose output',
+        requestedSchema:{type:'object',required:['level','formats'],properties:{
+          level:{type:'integer'},formats:{type:'array',items:{type:'string',enum:['text','a, b']}},
+        }}}})
+      continue
+    }
+    if(operation==='mcp'){await useMcp();finish(id);continue}
     if(text==='hold'){held=id;say('held');continue}
     if(text==='trace'){
       event({sessionUpdate:'tool_call',toolCallId:'tool-1',title:'Read file',kind:'read',status:'in_progress',rawInput:{file_path:'note.txt'}})

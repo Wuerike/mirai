@@ -1,10 +1,12 @@
-import { appError,isEffortLevel,isRecord,type ChatModel,type Data,type EffortLevel } from '@mirai/contracts'
+import { appError,isEffortLevel,isRecord,type AccessMode,type ChatModel,type Data,type EffortLevel } from '@mirai/contracts'
 import type { AcpJsonRpcMessage,AcpRuntime,AcpRuntimeEvent,AcpRuntimeHandle,AcpRuntimeOptions,AcpRuntimeTurn,AcpSessionRecord } from 'acpx/runtime'
 import { randomUUID } from 'node:crypto'
 import { join,resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { approveAcpx,askAcpx } from './acpxPermissions'
+import { sessionMcp } from './mcp'
 import { isNativeCommandName,providerCommandName,providerMessageText,
-  type ChatProvider,type Content,type NativeCommand,type OpenOptions,type ProviderEvent,type ProviderId } from './provider'
+  type ChatProvider,type Content,type NativeCommand,type OpenOptions,type Permissions,type ProviderEvent,type ProviderId } from './provider'
 import { outputHead,type ChatItem,type ToolState } from './translate'
 
 export type AcpxLaunch = (options:OpenOptions) => AcpxAgent | Promise<AcpxAgent>
@@ -13,6 +15,7 @@ export interface AcpxAgent {
   cwd:string
   env?:Record<string,string>
   launchProcess?:AcpRuntimeOptions['launchProcess']
+  mcpFromWindows?:boolean
 }
 
 type Turn = {
@@ -38,6 +41,8 @@ export class AcpxConversation implements ChatProvider {
   protected thread=''
   private closing?:Promise<void>
   private active?:Turn
+  private mcp?:Awaited<ReturnType<typeof sessionMcp>>
+  private callbacks=new Map<string,(result:{text:string;success:boolean})=>void>()
   private catalog:NativeCommand[]=[]
   private bufferedCatalog=new Map<string,NativeCommand[]>()
   private commandUpdate=false
@@ -49,21 +54,24 @@ export class AcpxConversation implements ChatProvider {
   openedModel?:{model:string;effort?:EffortLevel}
 
   constructor(protected cwd:string,protected provider:ProviderId,protected emit:(event:ProviderEvent)=>void,
-    private launch:AcpxLaunch){}
+    private launch:AcpxLaunch,private permissions?:Permissions){}
 
   get running(){return this.active!==undefined}
   get supportsSteering(){return this.steering}
 
-  async open(id?:string,_tools:Data[]=[],instructions='',options:OpenOptions={}){
+  async open(id?:string,tools:Data[]=[],instructions='',options:OpenOptions={}){
     options.signal?.throwIfAborted()
     const [exports,agent]=await Promise.all([loadRuntime(),this.launch(options)])
     options.signal?.throwIfAborted()
     const records=new Map<string,AcpSessionRecord>()
+    if(tools.length&&this.permissions)this.mcp=await sessionMcp(tools,(tool,args)=>this.callTool(tool,args),!!agent.mcpFromWindows)
     const runtime=exports.createAcpRuntime({
       cwd:agent.cwd,agentProcessEnv:agent.env,launchProcess:agent.launchProcess,
       agentRegistry:exports.createAgentRegistry({overrides:{[this.provider]:agent.argv}}),
       sessionStore:{load:async key=>records.get(key),save:async record=>{records.set(record.acpxRecordId,record)}},
       permissionMode:'deny-all',fs:false,terminal:false,
+      mcpServers:this.mcp?[this.mcp.definition]:[],
+      elicitationModes:this.permissions?['form']:[],
       onAcpMessage:(direction,message)=>{if(direction==='inbound')this.observe(message)},
     })
     this.runtime=runtime
@@ -153,7 +161,13 @@ export class AcpxConversation implements ChatProvider {
     if(thread!==this.thread||this.active)throw appError('agentAcpSessionUnavailable',this.provider)
     const id=randomUUID(),at=Date.now(),message=providerMessageText(content)
     const text=command?message:[this.instructions,this.note,message].filter(Boolean).join('\n\n')
-    const request=runtime.startTurn({handle,text,attachments:content.images,mode:'prompt',requestId:id})
+    const permissions=this.permissions
+    const request=runtime.startTurn({handle,text,attachments:content.images,mode:'prompt',requestId:id,...permissions&&{
+      onPermissionRequest:(approval,{signal})=>this.active?.id===id&&approval.sessionId===thread
+        ? approveAcpx(permissions,this.provider,id,approval,signal) : Promise.resolve({outcome:'cancel'}),
+      onElicitation:(form,{signal})=>this.active?.id===id&&'sessionId' in form&&form.sessionId===thread
+        ? askAcpx(permissions,id,form,signal) : Promise.resolve({action:'cancel'}),
+    }})
     const turn:Turn={id,at,request,texts:new Map(),tools:new Map()}
     this.active=turn
     try{await request.promptStarted}
@@ -177,6 +191,7 @@ export class AcpxConversation implements ChatProvider {
       if(result.status==='failed')error=result.error.message
     }catch(failure){error=failure instanceof Error?failure.message:String(failure)}
     if(this.active!==turn)return
+    this.finishCallbacks()
     const at=Date.now()
     for(const item of turn.texts.values())
       this.emit({kind:'item',threadId:thread,turnId:turn.id,item:item.kind==='text'?{...item,streaming:false}:{...item,endedAt:at}})
@@ -257,11 +272,32 @@ export class AcpxConversation implements ChatProvider {
     return this.past
   }
   async interrupt(){await this.active?.request.cancel()}
-  setAccess(_mode:unknown,_mediated:boolean,note:string){this.note=note}
-  toolResult(_id:number|string,_text:string,_success:boolean){}
+  setAccess(mode:AccessMode,mediated:boolean,note:string){
+    if(this.permissions)Object.assign(this.permissions,{mode,mediated})
+    this.note=note
+  }
+  private async callTool(tool:string,args:Data){
+    const turn=this.active
+    if(!turn||!this.thread)return {text:appError('agentAcpSessionUnavailable',this.provider).message,success:false}
+    return new Promise<{text:string;success:boolean}>(resolve=>{
+      const callId=randomUUID()
+      this.callbacks.set(callId,resolve)
+      this.emit({kind:'tool',threadId:this.thread,turnId:turn.id,requestId:callId,callId,tool,args})
+    })
+  }
+  toolResult(id:number|string,text:string,success:boolean){
+    this.callbacks.get(String(id))?.({text,success})
+    this.callbacks.delete(String(id))
+  }
+  private finishCallbacks(){
+    for(const id of this.callbacks.keys())this.toolResult(id,appError('agentAcpSessionUnavailable',this.provider).message,false)
+  }
   close(){
     if(this.closing)return this.closing
     this.active=undefined
+    this.finishCallbacks()
+    this.mcp?.close()
+    this.mcp=undefined
     this.handle=undefined
     const runtime=this.runtime
     this.runtime=undefined

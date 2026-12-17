@@ -1,21 +1,22 @@
 import assert from 'node:assert/strict'
-import { mkdtemp,rm } from 'node:fs/promises'
+import { access,mkdtemp,readFile,rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join,resolve } from 'node:path'
 import test,{type TestContext} from 'node:test'
 import { AcpxConversation } from '../src/providers/acpx'
-import type { ProviderEvent } from '../src/providers/provider'
+import type { Permissions,ProviderEvent } from '../src/providers/provider'
+import type { Answer } from '../src/sessions/requests'
 
 async function fixture(t:TestContext){
   const cwd=await mkdtemp(join(tmpdir(),'mirai-acpx-test-'))
   const events:ProviderEvent[]=[]
   const listeners=new Set<(event:ProviderEvent)=>void>()
   const clients:AcpxConversation[]=[]
-  const create=()=>{
+  const create=(permissions?:Permissions)=>{
     const app=new AcpxConversation(cwd,'copilot',event=>{
       events.push(event)
       for(const listener of listeners)listener(event)
-    },()=>({cwd,argv:[process.execPath,resolve('apps/service/test/fixtures/acpx-agent.mjs')]}))
+    },()=>({cwd,argv:[process.execPath,resolve('apps/service/test/fixtures/acpx-agent.mjs')]}),permissions)
     clients.push(app)
     return app
   }
@@ -31,10 +32,18 @@ async function fixture(t:TestContext){
     await Promise.all(clients.map(app=>app.close()))
     await rm(cwd,{force:true,recursive:true,maxRetries:5,retryDelay:100})
   })
-  return {create,events,next}
+  return {create,events,next,cwd}
 }
 
 const done=(turn:string)=>(event:ProviderEvent)=>event.turnId===turn&&event.kind==='completed'
+const finalText=(f:Awaited<ReturnType<typeof fixture>>,turn:string)=>f.events.flatMap(event=>
+  event.kind==='item'&&event.turnId===turn&&event.item.kind==='text'&&!event.item.streaming?[event.item.text]:[]).join('')
+
+function deferred<T>(){
+  let resolve!:(value:T)=>void
+  const promise=new Promise<T>(finish=>{resolve=finish})
+  return {promise,resolve}
+}
 
 test('ACPX-02 entrega texto e ferramentas na sessão de origem',{timeout:30000},async t=>{
   const f=await fixture(t), app=f.create(), thread=await app.open()
@@ -94,4 +103,85 @@ test('ACPX-06 retoma as opções confirmadas de modelo e esforço',{timeout:3000
   await f.next(done(turn))
   assert.ok(f.events.some(event=>event.kind==='item'&&event.turnId===turn&&event.item.kind==='text'&&
     event.item.text==='model-b high'))
+})
+
+test('ACPX-POL-01 impede edição e comando sem aprovação',{timeout:40000},async t=>{
+  const f=await fixture(t)
+  const approvals=new Map<string,ReturnType<typeof deferred<Answer>>>()
+  const received=new Map<string,ReturnType<typeof deferred<string|undefined>>>()
+  for(const tool of ['Edit','Bash']){
+    approvals.set(tool,deferred())
+    received.set(tool,deferred())
+  }
+  const app=f.create({mode:'ask-for-approval',mediated:false,ask:(turn,ask)=>{
+    received.get(ask.tool)?.resolve(turn)
+    return approvals.get(ask.tool)?.promise??Promise.resolve({decision:'deny'})
+  }})
+  const thread=await app.open()
+  for(const [operation,tool,decision] of [['write','Edit','deny'],['execute','Bash','allow']] as const){
+    const turn=await app.send(thread,{text:operation})
+    assert.equal(await received.get(tool)?.promise,turn)
+    const file=join(f.cwd,operation)
+    await assert.rejects(access(file),{code:'ENOENT'})
+    approvals.get(tool)?.resolve({decision})
+    await f.next(done(turn))
+    if(decision==='deny'){
+      await assert.rejects(access(file),{code:'ENOENT'})
+      assert.equal(finalText(f,turn),'denied')
+    }else{
+      assert.equal(await readFile(file,'utf8'),operation)
+      assert.equal(finalText(f,turn),'allowed')
+    }
+  }
+})
+
+test('ACPX-POL-02 devolve a resposta à pergunta de origem',{timeout:40000},async t=>{
+  const f=await fixture(t), responded=deferred<Answer>(), received=deferred<string|undefined>()
+  const app=f.create({mode:'ask-for-approval',mediated:false,ask:(turn,ask)=>{
+    assert.equal(ask.kind,'question')
+    assert.deepEqual(ask.questions?.map(q=>[q.question,q.multiSelect]),[['level',false],['formats',true]])
+    received.resolve(turn)
+    return responded.promise
+  }})
+  const thread=await app.open(),turn=await app.send(thread,{text:'form'})
+  assert.equal(await received.promise,turn)
+  responded.resolve({decision:'answer',answers:{level:'2',formats:'a, b, text'},selections:{formats:['a, b','text']}})
+  await f.next(done(turn))
+  assert.deepEqual(JSON.parse(finalText(f,turn)),{action:'accept',content:{level:2,formats:['a, b','text']}})
+})
+
+test('ACPX-POL-03 restringe ferramentas à atividade autorizada',{timeout:40000},async t=>{
+  const f=await fixture(t)
+  const app=f.create({mode:'ask-for-approval',mediated:false,ask:async()=>({decision:'deny'})})
+  const thread=await app.open(undefined,[{name:'mirai_file',description:'Active workspace file',inputSchema:{type:'object'}}])
+  const turn=await app.send(thread,{text:'mcp'})
+  const call=await f.next(event=>event.kind==='tool')
+  assert.equal(call.threadId,thread)
+  assert.equal(call.turnId,turn)
+  assert.equal(call.kind==='tool'&&call.tool,'mirai_file')
+  assert.deepEqual(call.kind==='tool'&&call.args,{path:'./note.txt'})
+  if(call.kind==='tool')app.toolResult(call.requestId,'activity authorized',true)
+  await f.next(done(turn))
+  assert.equal(f.events.filter(event=>event.kind==='tool').length,1)
+  assert.deepEqual(JSON.parse(finalText(f,turn)),{outside:-32601,inside:{isError:false,content:[{type:'text',text:'activity authorized'}]}})
+})
+
+test('ACPX-POL-04 aplica a mudança de acesso às operações seguintes',{timeout:40000},async t=>{
+  const f=await fixture(t), pending=deferred<Answer>(), asked=deferred<void>()
+  const permissions:Permissions={mode:'full-access',mediated:false,ask:async()=>{
+    if(permissions.mode==='ask-for-approval')return {decision:'deny'}
+    asked.resolve()
+    return pending.promise
+  }}
+  const app=f.create(permissions), thread=await app.open(),before=await app.send(thread,{text:'execute'})
+  await asked.promise
+  app.setAccess('ask-for-approval',false,'Require approval')
+  pending.resolve({decision:'allow'})
+  await f.next(done(before))
+  assert.equal(finalText(f,before),'denied')
+  const after=await app.send(thread,{text:'write'})
+  await f.next(done(after))
+  assert.equal(finalText(f,after),'denied')
+  await assert.rejects(access(join(f.cwd,'execute')),{code:'ENOENT'})
+  await assert.rejects(access(join(f.cwd,'write')),{code:'ENOENT'})
 })
