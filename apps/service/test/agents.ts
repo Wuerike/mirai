@@ -9,7 +9,7 @@ import {spawn} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {once} from 'node:events'
 import {mkdtemp,readFile,rm} from 'node:fs/promises'
-import {copyFileSync,existsSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,writeFileSync} from 'node:fs'
+import {copyFileSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,writeFileSync} from 'node:fs'
 import {delimiter,join,resolve} from 'node:path'
 import {tmpdir} from 'node:os'
 import {command,resourceMention,type Target} from '@mirai/contracts'
@@ -25,157 +25,10 @@ import { acpxProgram,wslAcpPath } from '../src/providers/acpxProgram'
 import { acpxAdapter } from '../src/providers/acpxAdapter'
 import { AcpxConversation } from '../src/providers/acpx'
 import {LineRpc,type AgentLaunch} from '../src/providers/rpc'
-import {awaitAgentExit,type Permissions,type ProviderEvent} from '../src/providers/provider'
+import {type Permissions,type ProviderEvent} from '../src/providers/provider'
 import {controlledAgents} from './fixtures/agents'
 
-function codexTerminalFixture(t:import('node:test').TestContext,flavor='history') {
-  const cwd=mkdtempSync(join(tmpdir(),'mirai-codex-terminal-'))
-  const trace=join(cwd,'trace'),persisted=join(cwd,'persisted'), thread='01a00000-0000-7000-8000-000000000001'
-  const clients:Codex[]=[]
-  const create=(kind=flavor)=>{
-    const app=new Codex(cwd,()=>{},{mode:'ask-for-approval',mediated:true,ask:async()=>({decision:'deny'})},
-      path=>{
-        const program={cwd:path,processCwd:path,binary:process.execPath,command:process.execPath,fromWindows:false,prefix:[],env:{...process.env}}
-        return {cwd:path,program,child:spawn(process.execPath,[resolve('apps/service/test/fixtures/codex-session-view.mjs'),
-          thread,trace,persisted,kind,path],{cwd:path,stdio:'pipe'})}
-      })
-    clients.push(app)
-    return app
-  }
-  t.after(async()=>{await Promise.all(clients.map(app=>app.close()));await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})})
-  return {create,thread,cwd,persisted,trace:()=>readFileSync(trace,'utf8').trim().split('\n').map(line=>JSON.parse(line))}
-}
-
-test('MIRAI-SESSION-VIEW T11 Codex reserva o ID vazio sem iniciar turno',async t=>{
-  const {create,thread,cwd,persisted,trace}=codexTerminalFixture(t,'empty')
-  const app=create()
-  await app.open()
-  const {origin,args,applyNativePolicy}=await app.prepareTerminal({threadId:thread,title:'Sessão vazia'})
-  assert.equal(readFileSync(persisted,'utf8'),'named')
-  assert.deepEqual(args,['--no-daemon','resume',thread])
-  assert.deepEqual(origin,{provider:'codex',cwd,profile:cwd,threadId:thread,checkpoint:null})
-  assert.equal(trace().some(row=>row.method==='thread/settings/update'),false)
-  assert.equal(typeof applyNativePolicy,'function')
-  await applyNativePolicy!()
-  assert.deepEqual(trace().find(row=>row.method==='thread/settings/update').params,
-    {threadId:thread,approvalPolicy:'never',approvalsReviewer:'user',sandboxPolicy:{type:'dangerFullAccess'}})
-  await app.close()
-  assert.deepEqual((await create().readTerminalHistory(origin)).messages,[])
-  assert.ok(trace().some(row=>row.method==='thread/name/set'&&row.params.name==='Sessão vazia'))
-  assert.ok(trace().every(row=>row.method!=='turn/start'))
-})
-
-test('MIRAI-SESSION-VIEW T11 Codex aplica um perfil nativo nomeado sem abrir turno',async t=>{
-  const {create,thread,cwd,trace}=codexTerminalFixture(t,'native-profile')
-  const app=create()
-  await app.open(thread)
-  const plan=await app.prepareTerminal({threadId:thread,title:'Sessão'})
-  assert.deepEqual(trace().find(row=>row.method==='thread/start').params,{cwd,ephemeral:true})
-  await plan.applyNativePolicy!()
-  assert.deepEqual(trace().find(row=>row.method==='thread/settings/update').params,
-    {threadId:thread,approvalPolicy:'on-request',approvalsReviewer:'user',permissions:'native-workspace'})
-  assert.ok(trace().every(row=>row.method!=='turn/start'))
-})
-
-test('MIRAI-SESSION-VIEW T11 Codex recusa uma política sem origem nativa comprovada',async t=>{
-  const {create,thread,trace}=codexTerminalFixture(t,'native-policy-failure')
-  const app=create()
-  await app.open(thread)
-  await assert.rejects(app.prepareTerminal({threadId:thread,title:'Sessão'}),{issue:{code:'agentTerminalOriginUnavailable',args:[]}})
-  assert.ok(trace().every(row=>row.method!=='thread/settings/update'))
-})
-
-test('MIRAI-SESSION-VIEW T11 Codex pagina e importa mensagens originais após a âncora',async t=>{
-  const {create,thread,trace}=codexTerminalFixture(t)
-  const app=create()
-  await app.open(thread)
-  const {origin,args}=await app.prepareTerminal({threadId:thread,title:'Sessão'})
-  assert.deepEqual(args,['resume',thread])
-  const history=await create().readTerminalHistory({...origin,checkpoint:{id:'before:before-answer'}})
-  assert.deepEqual(history.messages.map(message=>[message.id,message.text,message.at]),[
-    ['interrupted:interrupted-user','Com interrupção',2000],
-    ['terminal:terminal-user','Do terminal',3000],
-    ['terminal:terminal-answer','Resposta do terminal',4000],
-  ])
-  assert.ok(trace().some(row=>row.method==='thread/turns/list'&&row.params.cursor==='second'))
-  assert.ok(trace().every(row=>row.method!=='thread/name/set'))
-})
-
-test('MIRAI-SESSION-VIEW T11 Codex recusa outro perfil, diretório ou ID antes da leitura',async t=>{
-  const {create,thread}=codexTerminalFixture(t)
-  const app=create()
-  await app.open(thread)
-  const {origin}=await app.prepareTerminal({threadId:thread,title:'Sessão'})
-  for(const kind of ['foreign-profile','foreign-cwd','foreign-thread'])
-    await assert.rejects(create(kind).readTerminalHistory(origin),{issue:{code:'agentTerminalOriginUnavailable',args:[]}})
-})
-
-function openCodeTerminalFixture(t:import('node:test').TestContext){
-  const cwd=mkdtempSync(join(tmpdir(),'mirai-opencode-terminal-'))
-  const file=join(cwd,'export.json'), thread='ses_nativeOpenCode'
-  const save=(messages:object[],directory=cwd)=>writeFileSync(file,JSON.stringify({info:{id:thread,directory},messages}))
-  const row=(id:string,role:string,value:string,completed=true)=>({info:{id,role,sessionID:thread,time:{created:300,...completed?{completed:400}:{}}},
-    parts:[{id:id+'-text',messageID:id,sessionID:thread,type:'text',text:value}]})
-  const clients:OpenCode[]=[]
-  const create=(profile=cwd)=>{
-    const program={cwd,processCwd:cwd,binary:process.execPath,command:process.execPath,fromWindows:false,
-      prefix:[resolve('apps/service/test/fixtures/opencode-session-view.mjs'),file],
-      env:{...process.env,XDG_DATA_HOME:profile}}
-    const app=new OpenCode(cwd,()=>{},{mode:'ask-for-approval',mediated:true,ask:async()=>({decision:'deny'})},
-      path=>({cwd:path,program,child:startAgentProgram(program,['acp'])}),async()=>program)
-    clients.push(app)
-    return app
-  }
-  t.after(async()=>{await Promise.all(clients.map(app=>app.close()));await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})})
-  return {thread,cwd,row,save,create}
-}
-
-test('MIRAI-SESSION-VIEW T12 OpenCode mantém IDs e extrai exportação em duas idas à TUI',async t=>{
-  const {thread,cwd,row,save,create}=openCodeTerminalFixture(t)
-  const start=row('start','user','Antes')
-  save([start])
-  const chat=create()
-  assert.equal(await chat.open(),thread)
-  const first=await chat.prepareTerminal({threadId:thread,title:'Sessão'})
-  assert.deepEqual(first.args,['--session',thread])
-  assert.equal(first.origin.cwd,cwd)
-  await chat.close()
-  const native=row('native','user','Do terminal')
-  const answer=row('response','assistant','Resposta')
-  save([start,native,answer])
-  const returned=create()
-  const history=await returned.readTerminalHistory(first.origin)
-  assert.deepEqual(history.messages.map(({id,text})=>[id,text]),[['native','Do terminal'],['response','Resposta']])
-  assert.equal(await returned.open(thread),thread)
-  const second=await returned.prepareTerminal({threadId:thread,title:'Sessão'})
-  await returned.close()
-  save([start,native,answer,row('later','user','De novo'),row('partial','assistant','Parcial',false)])
-  assert.deepEqual((await create().readTerminalHistory(second.origin)).messages.map(({id,text})=>[id,text]),[['later','De novo']])
-})
-
-test('MIRAI-SESSION-VIEW T12 OpenCode vincula uma sessão ACP sem mensagens',async t=>{
-  const {thread,save,create}=openCodeTerminalFixture(t)
-  save([])
-  const app=create()
-  await app.open()
-  const {origin,args}=await app.prepareTerminal({threadId:thread,title:'Vazia'})
-  assert.deepEqual(args,['--session',thread])
-  assert.equal(origin.checkpoint,null)
-  assert.deepEqual((await create().readTerminalHistory(origin)).messages,[])
-})
-
-test('MIRAI-SESSION-VIEW T12 OpenCode recusa exportação de diretório e perfil alheios',async t=>{
-  const {thread,cwd,save,create}=openCodeTerminalFixture(t)
-  save([])
-  const app=create()
-  await app.open()
-  const {origin}=await app.prepareTerminal({threadId:thread,title:'Sessão'})
-  await assert.rejects(create(cwd+'-other').readTerminalHistory(origin),{issue:{code:'agentTerminalOriginUnavailable',args:[]}})
-  save([],cwd+'-other')
-  await assert.rejects(create().readTerminalHistory(origin),{issue:{code:'agentTerminalOriginUnavailable',args:[]}})
-})
-
-test('MIRAI-SESSION-VIEW T4 encerramentos paralelos do Codex aguardam a mesma saída',async t=>{
+test('T4 encerramentos paralelos do Codex aguardam a mesma saída',async t=>{
   const cwd=mkdtempSync(join(tmpdir(),'mirai-codex-exit-'))
   const trace=join(cwd,'trace.jsonl')
   const child=spawn(process.execPath,[resolve('apps/service/test/fixtures/agent-cli.mjs'),'codex','fixture','effort',trace],{cwd,stdio:'pipe'})
@@ -184,12 +37,12 @@ test('MIRAI-SESSION-VIEW T4 encerramentos paralelos do Codex aguardam a mesma sa
   t.after(async()=>{await app.close();await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})})
   await app.open()
   const first=app.close()
-  await awaitAgentExit(app.close())
+  await app.close()
   assert.ok(child.exitCode!==null || child.signalCode!==null)
   await first
 })
 
-test('MIRAI-SESSION-VIEW T4 fechar a saída do protocolo não confirma o encerramento', {timeout:10000}, async t=>{
+test('T4 fechar a saída do protocolo não confirma o encerramento', {timeout:10000}, async t=>{
   const script='process.stdin.resume(); process.stdin.on("end",()=>setTimeout(()=>process.exit(0),300))'
   const child=spawn(process.execPath,['-e',script],{stdio:'pipe'})
   t.after(()=>{if(child.exitCode===null && child.signalCode===null)child.kill()})
@@ -201,9 +54,13 @@ test('MIRAI-SESSION-VIEW T4 fechar a saída do protocolo não confirma o encerra
   assert.equal(child.exitCode,null)
   const kill=t.mock.method(child,'kill',()=>true)
   try {
-    await assert.rejects(awaitAgentExit(rpc.closeAndWait(),30),{issue:{code:'agentExitUnconfirmed',args:[]}})
+    const result=await Promise.race([
+      rpc.closeAndWait().then(()=>'exited'),
+      new Promise(resolve=>setTimeout(()=>resolve('waiting'),30)),
+    ])
+    assert.equal(result,'waiting')
     assert.equal(child.exitCode,null)
-    await awaitAgentExit(rpc.closeAndWait())
+    await rpc.closeAndWait()
     assert.equal(child.exitCode,0)
   } finally { kill.mock.restore() }
 })
@@ -264,7 +121,7 @@ test('PKT12 Codex desconectado antes do resultado não afirma rejeição',async 
   assert.equal(events.some(event=>event.rejection||event.kind==='completed'),false)
 })
 
-test('MIRAI-SESSION-VIEW T16 Codex compacta via RPC e confirma no turno original',async t=>{
+test('T16 Codex compacta via RPC e confirma no turno original',async t=>{
   const {app,events,calls}=codexEffort(t,'compact-success')
   const thread=await app.open()
   assert.deepEqual((await app.commands()).map(c=>c.name),['compact'])
@@ -275,7 +132,7 @@ test('MIRAI-SESSION-VIEW T16 Codex compacta via RPC e confirma no turno original
     [{method:'thread/compact/start',params:{threadId:thread}}])
 })
 
-test('MIRAI-SESSION-VIEW T16 Codex publica a falha da compactação',async t=>{
+test('T16 Codex publica a falha da compactação',async t=>{
   const {app,events}=codexEffort(t,'compact-failure')
   const thread=await app.open()
   const turn=await app.runCommand(thread,{text:'/compact'})
@@ -286,7 +143,7 @@ test('MIRAI-SESSION-VIEW T16 Codex publica a falha da compactação',async t=>{
   assert.equal(events.some(e=>e.kind==='compacted'),false)
 })
 
-test('MIRAI-SESSION-VIEW T16 Codex exige a compactação concluída no mesmo ID',async t=>{
+test('T16 Codex exige a compactação concluída no mesmo ID',async t=>{
   const {app,events}=codexEffort(t,'compact-unconfirmed')
   const thread=await app.open()
   const turn=await app.runCommand(thread,{text:'/compact'})
@@ -297,7 +154,7 @@ test('MIRAI-SESSION-VIEW T16 Codex exige a compactação concluída no mesmo ID'
   assert.equal(events.some(e=>e.kind==='compacted'),false)
 })
 
-test('MIRAI-SESSION-VIEW T16 Codex preserva caminhos e não oferece um RPC indisponível',async t=>{
+test('T16 Codex preserva caminhos e não oferece um RPC indisponível',async t=>{
   const {app,calls}=codexEffort(t,'compact-old')
   const thread=await app.open()
   assert.deepEqual(await app.commands(),[])
@@ -307,7 +164,7 @@ test('MIRAI-SESSION-VIEW T16 Codex preserva caminhos e não oferece um RPC indis
   assert.equal(calls().some(frame=>frame.method==='thread/compact/start'),false)
 })
 
-test('MIRAI-SESSION-VIEW T16 Codex retira o comando se o app-server rejeita o método',async t=>{
+test('T16 Codex retira o comando se o app-server rejeita o método',async t=>{
   const {app,events}=codexEffort(t,'compact-unavailable')
   const thread=await app.open()
   await assert.rejects(app.runCommand(thread,{text:'/compact'}),/comando|command/i)
@@ -544,12 +401,11 @@ function openCodeFixture(version:string, behavior:string, emit:(event:ProviderEv
   return {provider,get child(){return child}}
 }
 
-test('MIRAI-SESSION-VIEW T14 OpenCode conserva a política ao descobrir comandos com templates arbitrários',async t=>{
+test('T14 OpenCode conserva a política ao descobrir comandos com templates arbitrários',async t=>{
   const {provider}=openCodeFixture('1.19.6','slash-early')
   t.after(()=>provider.close())
   const thread=await provider.open()
   assert.deepEqual(await provider.commands(),[])
-  assert.equal(provider.terminalCommands()[0]?.name,'review')
   await assert.rejects(provider.runCommand(thread,{text:'/review argumento'}),/comando|command/i)
   await assert.rejects(provider.send(thread,{text:'/review argumento'}),/comando|command/i)
   assert.equal(provider.running,false)
@@ -608,7 +464,6 @@ test('ACPX-AGENT opencode usa acpx pelo fluxo padrão e conserva o perfil',{time
   })
   assert.equal(await restricted.open(),thread)
   assert.deepEqual(await restricted.commands(),[])
-  assert.equal(restricted.terminalCommands()[0]?.name,'inspect')
   await assert.rejects(restricted.runCommand(thread,{text:'/inspect file'}))
   const raw='/home/user/file.txt'
   const sent=await restricted.send(thread,{text:raw},{composed:true})
@@ -664,10 +519,6 @@ test('ACPX-AGENT claude usa acpx pelo fluxo padrão e conserva o perfil',{timeou
     ask:async()=>({decision:'deny'})},log)
   t.after(async()=>{await app.close();await rm(cwd,{recursive:true,force:true,maxRetries:5,retryDelay:100})})
   assert.equal(await app.open(),thread)
-  const {origin,args}=await app.prepareTerminal({threadId:thread,title:'Perfil Claude'})
-  assert.equal(origin.profile,profile)
-  assert.equal(origin.threadId,thread)
-  assert.deepEqual(args,['--session-id',thread])
   const turn=await app.send(thread,{text:'Claude perfil confirmado'})
   await t.waitFor(()=>assert.ok(events.some(event=>event.kind==='completed'&&event.turnId===turn&&event.status==='completed')),
     {timeout:15000})

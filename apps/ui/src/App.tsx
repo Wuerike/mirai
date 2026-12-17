@@ -6,10 +6,9 @@ import { stripKey, useTabStrips } from './tabs/useTabStrips'
 import { tabPanelId, tabTitle } from './tabs/WorkspaceTabs'
 import { WorkspacePane } from './tabs/WorkspacePane'
 import { NewTabMenu } from './tabs/NewTabMenu'
-import { type CSSProperties, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { Fragment, type CSSProperties, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { projectActivitySessionGroups, projectSessions, sessionKey, useEnvironments, type Session } from './navigation'
 import { Conversation } from './chat/Conversation'
-import { SessionPane } from './chat/SessionPane'
 import { SubagentView } from './chat/SubagentView'
 import { SessionSubagents } from './chat/SessionSubagents'
 import {SubscriptionFooter} from './SubscriptionFooter'
@@ -389,16 +388,16 @@ export function App() {
     if(item.kind!=='session')return <Tools item={item} focused={focused}/>
     const session=visibleSessions.find(s=>s.key===sessionKey(item.target))
     if(!session)return null
-    return <SessionPane key={composerKey(session.target)} session={session} connected={!!scopeConnected} archived={activity?.archived} focused={focused}>{(locked,openTerminal)=><>
-      {!activity?.archived && !locked && <TitleSuggestion session={session} connected={!!scopeConnected}/>}
+    return <Fragment key={composerKey(session.target)}>
+      {!activity?.archived && <TitleSuggestion session={session} connected={!!scopeConnected}/>}
       {scopeConnected===false && <Notice tone="warn" className="main-notice" role="status">{t('serviceDisconnectedRetryHint')}</Notice>}
-        <Conversation open={open} otherSessions={activitySessions.filter(s=>s.key!==session.key)} session={session} viewLocked={locked} openTerminal={openTerminal}
-          connected={!!scopeConnected} archived={activity?.archived} inventory={agents.inventory} catalogRevisions={catalogRevisions} checkingAgents={agents.checking}
-          previous={session.showPreviousConversations || session.archivedHistory?.length ? environmentEvents?.filter(e=>
-            e.target.sessionId===session.target.sessionId && e.target.conversationId!==session.target.conversationId &&
-            (session.showPreviousConversations || session.archivedHistory?.includes(e.target.conversationId ?? '')) &&
-            (e.kind.startsWith('chat.') || e.kind.startsWith('turn.') || e.kind.startsWith('handoff.'))) : undefined}/>
-    </>}</SessionPane>
+      <Conversation open={open} otherSessions={activitySessions.filter(s=>s.key!==session.key)} session={session}
+        connected={!!scopeConnected} archived={activity?.archived} inventory={agents.inventory} catalogRevisions={catalogRevisions} checkingAgents={agents.checking}
+        previous={session.showPreviousConversations || session.archivedHistory?.length ? environmentEvents?.filter(e=>
+          e.target.sessionId===session.target.sessionId && e.target.conversationId!==session.target.conversationId &&
+          (session.showPreviousConversations || session.archivedHistory?.includes(e.target.conversationId ?? '')) &&
+          (e.kind.startsWith('chat.') || e.kind.startsWith('turn.') || e.kind.startsWith('handoff.'))) : undefined}/>
+    </Fragment>
   }
   return <SessionDefaultsContext.Provider value={defaults}><div className="workspace-frame"><div className={'shell' + (explorerVisible ? ' with-explorer' : '') + (drawer === 'navigation' ? ' nav-open' : '')} data-nav-collapsed={navCollapsed || undefined} data-explorer-collapsed={explorerCollapsed || undefined} style={{'--panel-gap':panelGap+'px','--side-width':panelWidth+'px','--explorer-width':explorerWidth+'px'} as CSSProperties}>
     <aside className="sidebar" id="workspace-navigation" inert={drawer==='explorer'} aria-label={t('navigation')}>

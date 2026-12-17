@@ -5,11 +5,10 @@ import { AcpxConversation } from './acpx'
 import { acpxAdapter } from './acpxAdapter'
 import { AcpxMetadata } from './acpxMetadata'
 import { claudeHandoffReceipt,claudeSessionId,claudeTranscriptLocation,getClaudeSession,getClaudeSessionAt } from './claudeHistory'
-import { claudeNativePlan,claudeNativeHistory,questionsOf } from './claude'
-import type { SessionViewOrigin } from '../sessions/sessionViewState'
+import { questionsOf } from './claude'
 import { isGlobalSessionTool } from '../sessions/permissions'
 import { resolveAgentProgram,type AgentProgram } from './program'
-import { accessUnchanged,currentAccess,type OpenOptions,type Permissions,type ProviderEvent,type SessionTerminalContext } from './provider'
+import { accessUnchanged,currentAccess,providerCommandName,providerMessageText,type Content,type OpenOptions,type Permissions,type ProviderEvent } from './provider'
 import { outputHead,type ChatItem,type ChatTask,type ToolState } from './translate'
 
 type Task = { task:ChatTask; items:Map<string,ChatItem>; toolIds:Set<string> }
@@ -21,7 +20,6 @@ export class ClaudeAcpx extends AcpxConversation {
   private knownTools=new Set<string>()
   private tasks=new Map<string,Task>()
   private questions=new Map<string,AbortController>()
-  private hadConversation=false
 
   constructor(cwd:string,emit:(event:ProviderEvent)=>void,permissions:Permissions,
     private source=(path:string)=>resolveAgentProgram('claude',path),adapter=acpxAdapter){
@@ -53,7 +51,6 @@ export class ClaudeAcpx extends AcpxConversation {
     if(id&&!history&&options.strictResume!==false&&(rejected||this.nativeSession.empty!==id))
       throw appError(rejected?'claudeTranscriptRejected':'claudeConversationUnavailableForResume')
     this.nativeSession.empty=history?undefined:id
-    this.hadConversation=!!history
     this.knownTools=new Set(tools.map(tool=>'mcp__mirai__'+String(tool.name)))
     const thread=await super.open(id,tools,instructions,options)
     if(options.summary)return thread
@@ -65,20 +62,6 @@ export class ClaudeAcpx extends AcpxConversation {
   private async transcript(program:AgentProgram,id:string,onRejected?:()=>void){
     return program.fromWindows?getClaudeSession(this.cwd,id,program.env,onRejected)
       :getClaudeSessionAt(await claudeTranscriptLocation(program),id,onRejected)
-  }
-
-  async prepareTerminal(context:SessionTerminalContext){
-    const program=this.program
-    if(!program||context.threadId!==this.thread)throw appError('agentTerminalOriginUnavailable')
-    return claudeNativePlan(program,this.cwd,context,this.hadConversation||this.hasPrompted)
-  }
-
-  async readTerminalHistory(origin:SessionViewOrigin){
-    const program=await this.source(this.cwd)
-    const {history,exists}=await claudeNativeHistory(program,this.cwd,origin)
-    this.nativeSession.program=program
-    this.nativeSession.empty=exists?undefined:origin.threadId
-    return history
   }
 
   override async history(thread:string):Promise<Data[]>{
@@ -102,8 +85,13 @@ export class ClaudeAcpx extends AcpxConversation {
   }
 
   override async commands(){return (await super.commands()).filter(command=>command.name!=='clear')}
+
+  override async send(thread:string,content:Content,options?:{priority?:'now';composed?:boolean}){
+    // Claude Code rotates its session UUID on /clear.
+    if(providerCommandName(providerMessageText(content).trimStart())==='clear')throw appError('agentNativeCommandUnavailable')
+    return super.send(thread,content,options)
+  }
   async refreshCommands(){await this.metadata.refreshCommands(this.thread)}
-  terminalCommands(){return this.nativeCommands().filter(command=>command.name==='clear')}
 
   override async setAccess(mode:AccessMode,mediated:boolean,note:string){
     await this.setNativeMode(mode==='full-access'?'bypassPermissions':'default')

@@ -74,7 +74,7 @@ async function start() {
       if (sends.repeat) await api.request(request, language.value)
     }
     const response=await api.commandResult(request, language.value)
-    const commandReplies=join(dir,'session-view-command-replies')
+    const commandReplies=join(dir,'native-command-replies')
     if(request.action==='chat.commands'&&existsSync(commandReplies))
       appendFileSync(commandReplies,JSON.stringify({
         sessionId:request.target.sessionId,ok:response.ok,...response.ok&&response.result.context,

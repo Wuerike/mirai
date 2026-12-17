@@ -2,28 +2,21 @@ import { appError } from "@mirai/contracts"
 import { basename, sep } from 'node:path'
 import { readdirSync, readFileSync, readlinkSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { stripVTControlCharacters } from 'node:util'
 import { spawn, type IPty } from '@lydell/node-pty'
-import type { Command,Data,ProviderName,Target } from '@mirai/contracts'
+import type { Command,Data,Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
-import type { AgentProgram } from '../providers/program'
 import { nativeTools } from './native'
 import { readyCheckout } from '../files/files'
 import { archived } from '../lifecycle/archive'
-import { readSessionView, recordSessionTerminalExit, reserveSessionViewTerminal } from '../sessions/sessionViewState'
 
 /** A Claude Code process seen under the terminal's shell; `endedAt` once it is gone. */
 export interface TerminalClaude { pid:number; startedAt:number; endedAt?:number; sessionId?:string; cwd?:string }
 interface Session {
   id:string; pty:IPty; target:Target; path:string; name:string
-  startupReader?:true|{owner:object;reader:string}
-  readers: Map<string, { owner: object; wake: () => void }>; end:number; history:string; exitCode?:number; closing?:boolean; inputClosed?:true; review?:string; claude?:TerminalClaude; managed?:true; generation?:string
+  readers: Map<string, { owner: object; wake: () => void }>; end:number; history:string; exitCode?:number; closing?:boolean; review?:string; claude?:TerminalClaude
 }
 const sessions = new WeakMap<Store,Map<string,Session>>()
 const maxHistory = 512 * 1024
-// Device, keyboard, window, focus, DEC mode, and OSC color reports.
-// biome-ignore lint/suspicious/noControlCharactersInRegex: these are terminal device replies.
-const startupReplies=/^(?:\x1b\[[?=>\d;:]*[Rcntu]|\x1b\[[IO]|\x1b\[[?\d;]*\$y|\x1b\](?:4;\d+|1[012]);rgb:[0-9a-fA-F/]+(?:\x07|\x1b\\))+(?![\s\S])/
 
 function dimension(value:unknown) {
   if (typeof value !== 'number' || !Number.isInteger(value) || value<1 || value>4096) throw appError('invalidDimension')
@@ -32,67 +25,30 @@ function dimension(value:unknown) {
 
 function info(session:Session) {
   return {id:session.id,pid:session.pty.pid,path:session.path,name:session.name,target:session.target,
-    ...(session.managed && {managed:session.managed}),...session.claude ? {claude:session.claude} : {}}
+    ...session.claude ? {claude:session.claude} : {}}
 }
 
-type WindowsConpty = IPty & {_agent?:{
-  exitCode?:number
-  inSocket?:{destroy(): unknown;once(event:'error',listener:()=>void): unknown}
-  _conoutSocketWorker?:{dispose(): void}
-}}
-
-function releaseManagedConpty(pty: WindowsConpty) {
-  // The pinned Windows adapter only disposes its output worker from the kill path
-  // after subsequent output. A natural exit leaves that worker listening.
-  pty._agent?.inSocket?.destroy()
-  pty._agent?._conoutSocketWorker?.dispose()
-}
-
-function startTerminal(registry: Map<string,Session>, target: Target, path: string, name: string, id: string,
-  program: Pick<AgentProgram,'command'|'processCwd'|'env'>, args: string[], managed?: true,onExit?:(code:number)=>void) {
+function startTerminal(registry: Map<string,Session>, target: Target, path: string, name: string, id: string) {
   // The bundled ConPTY closes without node-pty forking a visible console-list helper.
-  const pty=spawn(program.command,args,{useConptyDll:process.platform==='win32',
-    cwd:nativeTools().cwd(program.processCwd),name:'xterm-256color',cols:80,rows:24,env:program.env})
-  const created:Session={id,pty,readers:new Map(),end:0,history:'',path,target,name,managed}
+  const tools=nativeTools()
+  const pty=spawn(tools.shell,[],{useConptyDll:process.platform==='win32',
+    cwd:tools.cwd(path),name:'xterm-256color',cols:80,rows:24,env:process.env})
+  const created:Session={id,pty,readers:new Map(),end:0,history:'',path,target,name}
   registry.set(id,created)
   pty.onData(data=>{
     created.history=(created.history+data).slice(-maxHistory)
     created.end+=data.length
     for (const reader of created.readers.values()) reader.wake()
   })
-  // Only ordinary shell terminals need process-tree discovery.
-  const watch=managed ? undefined : setInterval(()=>watchClaude(created),1000)
-  watch?.unref()
-  const conpty=managed&&process.platform==='win32'?pty as WindowsConpty:undefined
-  // A write already queued when the CLI exits may fail on the ConPTY input socket.
-  conpty?._agent?.inSocket?.once('error',()=>{created.inputClosed=true})
-  let confirmExit:NodeJS.Timeout|undefined
-  function exited(exitCode:number) {
-    if (created.exitCode!==undefined) return
-    clearInterval(watch)
-    clearInterval(confirmExit)
-    created.exitCode=exitCode
-    if (conpty) releaseManagedConpty(conpty)
-    onExit?.(exitCode)
-    for (const reader of created.readers.values()) reader.wake()
-    if (!managed) watchClaude(created)
-    if (created.closing) registry.delete(id)
-  }
+  const watch=setInterval(()=>watchClaude(created),1000)
+  watch.unref()
   pty.onExit(({exitCode})=>{
-    if (Number.isInteger(exitCode)) {
-      exited(exitCode)
-      return
-    }
-    if (!conpty?._agent || confirmExit || created.exitCode!==undefined) return
-    created.inputClosed=true
-    // The output pipe can close before ConPTY receives the native process exit.
-    // Keep ownership with the terminal until the native status is available.
-    const deadline=Date.now()+5000
-    confirmExit=setInterval(()=>{
-      const code=conpty._agent?.exitCode
-      if (code!==undefined && Number.isInteger(code)) exited(code)
-      else if (Date.now()>=deadline) clearInterval(confirmExit)
-    },25).unref()
+    if (!Number.isInteger(exitCode) || created.exitCode!==undefined) return
+    clearInterval(watch)
+    created.exitCode=exitCode
+    for (const reader of created.readers.values()) reader.wake()
+    watchClaude(created)
+    if (created.closing) registry.delete(id)
   })
   return created
 }
@@ -156,7 +112,7 @@ function watchClaude(session:Session) {
 /** The terminal's Claude Code, freshly read, with where the terminal runs. */
 export function terminalClaude(store:Store,target:Target,id:string) {
   const session=sessions.get(store)?.get(id)
-  if(!session || session.managed || !canAccess(session,target)) throw appError('terminalUnavailableForThisTarget')
+  if(!session || !canAccess(session,target)) throw appError('terminalUnavailableForThisTarget')
   watchClaude(session)
   return {claude:session.claude,path:session.path,target:session.target,name:session.name}
 }
@@ -164,63 +120,9 @@ function sameScope(s:Session,target:Target) {
   return s.target.workspaceId===target.workspaceId && (!!target.workspaceId || s.target.sessionId===target.sessionId)
 }
 function canAccess(s: Session, target: Target) {
-  return sameScope(s,target) && (!s.managed || (
-    s.target.environmentId===target.environmentId && s.target.sessionId===target.sessionId &&
-    s.target.conversationId===target.conversationId
-  )) && (!target.worktreeId || target.worktreeId===s.target.worktreeId)
+  return sameScope(s,target) && (!target.worktreeId || target.worktreeId===s.target.worktreeId)
 }
 
-export function spawnSessionTerminal(store: Store, target: Target, name: string, program: AgentProgram, args: string[],
-  link?:{generation:string;onExit:()=>void}) {
-  store.checkTarget({target})
-  const row=store.sql.prepare('SELECT workspace,conversation,cwd,ended_at FROM chat_sessions WHERE id=?').get(target.sessionId ?? '')
-  if (!row || row.workspace!==target.workspaceId || row.conversation!==target.conversationId ||
-      row.ended_at!==null || row.cwd!==program.processCwd || target.worktreeId || target.projectId)
-    throw appError('terminalUnavailableForThisTarget')
-  if (target.workspaceId && archived(store,target.workspaceId)) throw appError('activityArchived')
-  const id=randomUUID()
-  const generation=link?.generation
-  if (generation) reserveSessionViewTerminal(store,target.sessionId!,generation,id,!program.fromWindows&&!program.distribution)
-  const session=startTerminal(registryFor(store),target,String(row.cwd),name,id,program,[...program.prefix,...args],true,(exitCode)=>{
-    if (link && store.sql.isOpen) {
-      recordSessionTerminalExit(store,target.sessionId!,link.generation,id,exitCode)
-      link.onExit()
-    }
-  })
-  session.generation=generation
-  // ConPTY assigns the process ID asynchronously after connecting its pipes.
-  return { ...info(session), get pid(){ return session.pty.pid } }
-}
-
-export function releaseSessionTerminal(store: Store, target: Target, id: string) {
-  const pool=sessions.get(store), session=pool?.get(id)
-  if (session?.managed && session.exitCode!==undefined && canAccess(session,target)) pool?.delete(id)
-}
-
-export function abortSessionTerminalStartup(store: Store, target: Target, id: string, generation: string) {
-  const session=sessions.get(store)?.get(id), view=readSessionView(store,target.sessionId!)
-  if (session?.generation===generation && view?.generation===generation && view.phase==='opening' &&
-      view.terminalId===id && canAccess(session,target) && session.exitCode===undefined) session.pty.kill()
-}
-
-function hasInteractiveDisplay(provider:ProviderName,output:string) {
-  // Copilot reports input state over OSC, including when it is waiting for a choice.
-  if(provider==='copilot')return output.includes('\x1b]7501;state=idle:app=copilot\x07')||
-    output.includes('\x1b]7501;state=idle:app=copilot\x1b\\')
-  // Ignore ConPTY's own focus reports, window titles, and plain startup diagnostics.
-  if(!output.includes('\x1b[?2004h'))return false
-  const display=stripVTControlCharacters(output)
-  if(provider==='claude')return display.includes('❯')
-  if(provider==='codex')return display.includes('›') || /do you trust|trust this (directory|folder)/i.test(display)
-  // OpenTUI paints the input and its footer in synchronized frames.
-  return output.includes('\x1b[?2026h')&&/(?:ask\s*anything|agents|commands)/i.test(display)
-}
-
-export function managedTerminalStatus(store: Store, target: Target, id: string, provider?:ProviderName) {
-  const session=sessions.get(store)?.get(id)
-  if (session?.managed && canAccess(session,target)) return {pid:session.pty.pid,exitCode:session.exitCode,
-    ...(provider&&{ready:hasInteractiveDisplay(provider,session.history)})}
-}
 export function openTerminals(store:Store,target:Target) {
   return Array.from(sessions.get(store)?.values() ?? []).filter(s=>sameScope(s,target) && s.exitCode===undefined && !s.closing).map(info)
 }
@@ -252,14 +154,14 @@ export function terminal(store:Store, req:Command, owner:object = store) {
   }
   const pool=registryFor(store)
   if(action==='terminal.list') {
-    for(const session of pool.values()) if(!session.managed && sameScope(session,target)) watchClaude(session)
-    return {terminals:openTerminals(store,target).filter(item=>!item.managed)}
+    for(const session of pool.values()) if(sameScope(session,target)) watchClaude(session)
+    return {terminals:openTerminals(store,target)}
   }
   if(action==='terminal.create' || action==='terminal.open') {
     const path=location(store,target)
     // The original API reattaches a checkout terminal. New callers create a distinct one.
     if(action==='terminal.open') {
-      const existing=openTerminals(store,target).find(s=>s.path===path && !s.managed)
+      const existing=openTerminals(store,target).find(s=>s.path===path)
       if(existing)return existing
     }
     return store.once(req,()=>{
@@ -270,12 +172,11 @@ export function terminal(store:Store, req:Command, owner:object = store) {
         AND json_extract(target,'$.workspaceId') IS ? AND (? IS NOT NULL OR json_extract(target,'$.sessionId') IS ?)
         ORDER BY sequence DESC LIMIT 1`).get(target.workspaceId ?? null,target.workspaceId ?? null,target.sessionId ?? null)
       let number=Number(last?.number ?? 0)+1
-      const names=new Set(openTerminals(store,target).filter(item=>!item.managed).map(term=>term.name))
+      const names=new Set(openTerminals(store,target).map(term=>term.name))
       while(names.has(String(number))) number++
       const id=randomUUID()
       store.append(req,'terminal.created',{id,number})
-      const tools=nativeTools()
-      const created=startTerminal(pool,target,path,String(number),id,{command:tools.shell,processCwd:path,env:process.env},[])
+      const created=startTerminal(pool,target,path,String(number),id)
       if(typeof content==='string'){
         if(payload.intent==='review')created.review=content
         else created.pty.write(content.replace(/\r?\n/g,'\r')+'\r')
@@ -289,19 +190,14 @@ export function terminal(store:Store, req:Command, owner:object = store) {
   if (action === 'terminal.cancelRead') {
     const reader = session.readers.get(String(payload.reader))
     if (reader?.owner === owner) reader.wake()
-    if(session.startupReader!==true&&session.startupReader?.owner===owner&&session.startupReader.reader===payload.reader)
-      session.startupReader=undefined
     return {}
   }
   if(action==='terminal.read') {
     const after=payload.after ?? 0
     if(typeof after!=='number' || !Number.isSafeInteger(after) || after<0 || after>session.end)throw appError('invalidCursor')
-    const initial=!!(session.managed&&!session.startupReader&&session.exitCode===undefined&&after===0&&payload.wait!==true
-      &&typeof payload.reader==='string'&&payload.reader.length>0&&payload.reader.length<=128)
-    if(initial)session.startupReader={owner,reader:String(payload.reader)}
     const snapshot = () => {
       const start = session.end - session.history.length
-      return { output: session.history.slice(Math.max(0, after - start)), end: session.end, exitCode: session.exitCode, review: session.review, ...(initial&&{answerStartupQueries:true}) }
+      return { output: session.history.slice(Math.max(0, after - start)), end: session.end, exitCode: session.exitCode, review: session.review }
     }
     if (payload.wait !== true || after < session.end || session.exitCode !== undefined) return snapshot()
     const reader = payload.reader
@@ -318,22 +214,10 @@ export function terminal(store:Store, req:Command, owner:object = store) {
     })
   }
   if(action==='terminal.close'){
-    if(session.managed && (session.exitCode===undefined || session.generation))throw appError('theTerminalIsStillRunning')
     if(!session.closing && session.exitCode===undefined){session.pty.kill();session.closing=true}
     else if(session.exitCode!==undefined)pool.delete(session.id)
   }else{
-    if(session.closing || session.inputClosed || session.exitCode!==undefined)throw appError('terminalClosed')
-    let startupWrite=false
-    if (session.generation && ['terminal.write','terminal.submitReview'].includes(action)) {
-      const view=readSessionView(store,target.sessionId!)
-      if (view?.terminalId!==session.id || view.generation!==session.generation)
-        throw appError('operationInProgress')
-      const startup=session.startupReader
-      startupWrite=view.phase==='opening' && action==='terminal.write' && startup!==true &&
-        !!startup && startup.owner===owner && startup.reader===payload.reader &&
-        typeof payload.input==='string' && startupReplies.test(payload.input)
-      if (view.phase!=='terminal' && !startupWrite) throw appError('operationInProgress')
-    }
+    if(session.closing || session.exitCode!==undefined)throw appError('terminalClosed')
     if(action==='terminal.rename') {
       const name=typeof payload.name==='string' ? payload.name.trim() : ''
       if(!name || /[\r\n]/.test(name)) throw appError('invalidTerminalName')
@@ -354,7 +238,6 @@ export function terminal(store:Store, req:Command, owner:object = store) {
     if(action==='terminal.resize')session.pty.resize(dimension(payload.cols),dimension(payload.rows))
     if(action==='terminal.write'){
       if(typeof payload.input!=='string')throw appError('invalidTerminalInput')
-      if(session.managed&&!startupWrite)session.startupReader=true
       session.pty.write(payload.input)
     }
   }
@@ -369,23 +252,12 @@ export function terminalInUse(store:Store,id:string,path:string|null) {
 export function releaseTerminalReaders(store: Store, owner: object) {
   for (const session of sessions.get(store)?.values() ?? []) {
     for (const reader of session.readers.values()) if (reader.owner === owner) reader.wake()
-    if(session.startupReader!==true&&session.startupReader?.owner===owner)session.startupReader=undefined
   }
 }
 
 export function closeTerminals(store:Store) {
   for(const session of sessions.get(store)?.values() ?? []) if(session.exitCode===undefined)session.pty.kill()
   sessions.delete(store)
-}
-
-export async function closeManagedTerminals(store:Store) {
-  const live=[...sessions.get(store)?.values() ?? []].filter(s=>s.generation && s.exitCode===undefined)
-  await Promise.all(live.map(session=>new Promise<void>(resolve=>{
-    const timer=setTimeout(finish,5000)
-    const listener=session.pty.onExit(finish)
-    function finish() { clearTimeout(timer);listener.dispose();resolve() }
-    try { session.pty.kill() } catch { finish() }
-  })))
 }
 
 export function hasWorkspaceProcess(store:Store,id:string){
@@ -396,7 +268,6 @@ export async function endWorkspaceTerminals(store:Store,id:string) {
   const pool=sessions.get(store)
   if(!pool)return
   const live=[...pool.values()].filter(s=>s.target.workspaceId===id && s.exitCode===undefined)
-  if(live.some(session=>session.managed))throw appError('theTerminalIsStillRunning')
   await Promise.all(live.map(session=>
     new Promise<void>((resolve,reject)=>{
       const timer=setTimeout(()=>{listener.dispose();reject(appError('theTerminalIsStillRunning'))},10000)

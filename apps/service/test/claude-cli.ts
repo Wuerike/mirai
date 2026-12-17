@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import test, { type TestContext } from 'node:test'
+import test from 'node:test'
 import { once } from 'node:events'
 import { access,mkdir,mkdtemp,rm,writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -8,95 +8,18 @@ import type { Data } from '@mirai/contracts'
 import { Claude } from '../src/providers/claude'
 import type { ProviderEvent } from '../src/providers/provider'
 import { openClaudeTransport } from '../src/providers/claudeTransport'
-import { awaitAgentExit } from '../src/providers/provider'
 import { claudeProgram } from './fixtures/claude-program'
 
 const thread='9c52046e-818c-4d4d-898b-586762985755'
 const tools=[{name:'mirai_file',description:'Arquivos da atividade',inputSchema:{type:'object',properties:{operation:{type:'string'}}}}]
 
-async function terminalClaude(t: TestContext) {
-  const cwd=await mkdtemp(join(tmpdir(),'mirai-claude-terminal-'))
-  const config=join(cwd,'isolated'),folder=join(config,'projects',cwd.replace(/[^A-Za-z0-9]/g,'-'))
-  await mkdir(folder,{recursive:true})
-  const previous=process.env.CLAUDE_CONFIG_DIR
-  process.env.CLAUDE_CONFIG_DIR=config
-  t.after(()=>{if(previous===undefined)delete process.env.CLAUDE_CONFIG_DIR;else process.env.CLAUDE_CONFIG_DIR=previous})
-  const source=async(path:string)=>({...await claudeProgram()(path),env:{...process.env,CLAUDE_CONFIG_DIR:config}})
-  const clients:Claude[]=[]
-  const create=()=>{const app=new Claude(cwd,()=>{},permissions,source);clients.push(app);return app}
-  const app=create()
-  t.after(async()=>{await Promise.all(clients.map(app=>app.close()));await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})})
-  const row=(role:string,uuid:string,value:unknown,extra:Data={})=>({
-    type:role,sessionId:thread,cwd,timestamp:'2026-12-16T19:00:00.000Z',uuid,
-    message:{role,...(role==='assistant'?{id:uuid,stop_reason:'end_turn'}:{}),content:value},...extra,
-  })
-  const save=(rows:Data[])=>writeFile(join(folder,thread+'.jsonl'),rows.map(row=>JSON.stringify(row)).join('\n')+'\n')
-  return {app,cwd,config,row,save,create}
-}
-
-test('MIRAI-SESSION-VIEW T10 Claude retoma o ID no perfil da abertura e importa o trecho final',async t=>{
-  const {app,cwd,config,row,save,create}=await terminalClaude(t)
-  const before=row('user','before','antes')
-  await save([before])
-  await app.open(thread)
-  const plan=await app.prepareTerminal({threadId:thread,title:'Sessão'})
-  assert.deepEqual(plan.args,['--resume',thread])
-  assert.equal(plan.origin.cwd,cwd)
-  assert.equal(plan.program.env.CLAUDE_CONFIG_DIR,config)
-  await app.close()
-  const text=(value:string)=>[{type:'text',text:value}]
-  await save([before,row('user','compact','resumo automático',{isCompactSummary:true}),
-    row('user','new-user','No terminal'),
-    row('assistant','partial',text('parcial'),{message:{role:'assistant',id:'partial',stop_reason:null,content:text('parcial')}}),
-    row('assistant','child',text('subagente'),{parent_tool_use_id:'tool'}),
-    row('assistant','final',text('Resposta'))])
-  const destination=create()
-  const history=await destination.readTerminalHistory(plan.origin)
-  assert.deepEqual(history.messages.map(m=>[m.id,m.role,m.text]),[
-    ['new-user','user','No terminal'],['final','assistant','Resposta'],
-  ])
-  assert.equal(await destination.open(thread,[],undefined,{strictResume:true}),thread)
-})
-
-test('MIRAI-SESSION-VIEW T10 Claude mantém a reserva vazia e reabre sem prompt',async t=>{
-  const {app,create}=await terminalClaude(t)
-  const id=await app.open()
-  const plan=await app.prepareTerminal({threadId:id,title:'Vazia'})
-  assert.deepEqual(plan.args,['--session-id',id])
-  assert.equal(plan.origin.checkpoint,null)
-  await app.close()
-  const destination=create()
-  assert.deepEqual((await destination.readTerminalHistory(plan.origin)).messages,[])
-  assert.equal(await destination.open(id,[],undefined,{strictResume:true}),id)
-})
-
-test('MIRAI-SESSION-VIEW T10 Claude rejeita perfil, conversa e corte divergentes',async t=>{
-  const {app,row,save,create}=await terminalClaude(t)
-  await save([row('user','before','antes')])
-  await app.open(thread)
-  const {origin}=await app.prepareTerminal({threadId:thread,title:'Sessão'})
-  await app.close()
-  const destination=create()
-  await assert.rejects(destination.readTerminalHistory({...origin,profile:'outro'}),{issue:{code:'agentTerminalOriginUnavailable',args:[]}})
-  await save([row('user','foreign','alheia',{sessionId:'other'})])
-  await assert.rejects(destination.readTerminalHistory(origin),{issue:{code:'nativeHistoryUnverified',args:[]}})
-  await save([row('user','new','sem âncora')])
-  await assert.rejects(destination.readTerminalHistory(origin),{issue:{code:'nativeHistoryUnverified',args:[]}})
-})
-
-test('MIRAI-SESSION-VIEW T4 Claude confirma o fim do processo que carregou a sessão', async t=>{
+test('T4 Claude confirma o fim do processo que carregou a sessão', async t=>{
   const wire=await openClaudeTransport(tmpdir(),{sessionId:thread},{
     event:()=>{},control:async()=>({}),tool:async()=>({text:'',success:false}),disconnected:()=>{},
   },claudeProgram())
   t.after(()=>wire.close())
-  await awaitAgentExit(wire.closeAndWait())
+  await wire.closeAndWait()
   assert.ok(wire.child.exitCode!==null || wire.child.signalCode!==null)
-})
-
-test('MIRAI-SESSION-VIEW T4 informa quando a saída não foi confirmada', async ()=>{
-  await assert.rejects(awaitAgentExit(new Promise(()=>{}),20),{
-    issue:{code:'agentExitUnconfirmed',args:[]},
-  })
 })
 
 test('PKT13 Claude correlaciona o turno concluído com o contexto e imagem recebidos',async t=>{
@@ -245,17 +168,16 @@ async function claudeCommands(t:import('node:test').TestContext){
   return {app,id,events,approvals}
 }
 
-test('MIRAI-SESSION-VIEW T15 Claude acompanha o catálogo da sessão sem iniciar turno',async t=>{
+test('T15 Claude acompanha o catálogo da sessão sem iniciar turno',async t=>{
   const {app,id,events}=await claudeCommands(t)
   assert.deepEqual(await app.commands(),[{name:'compact',description:'Compactar',argumentHint:''}])
   await app.refreshCommands()
   await until(()=>events.some(e=>e.kind==='commandsChanged'))
   assert.deepEqual(await app.commands(),[{name:'review',description:'Revisão nativa',argumentHint:'arquivo'}])
-  assert.deepEqual(app.terminalCommands().map(c=>c.name),['clear'])
   assert.deepEqual(events.map(e=>[e.kind,e.threadId]),[['commandsChanged',id]])
 })
 
-test('MIRAI-SESSION-VIEW T15 Claude exibe a saída do comando nativo e o texto comum',async t=>{
+test('T15 Claude exibe a saída do comando nativo e o texto comum',async t=>{
   const {app,id,events,approvals}=await claudeCommands(t)
   await app.refreshCommands()
   await until(()=>events.some(e=>e.kind==='commandsChanged'))

@@ -24,8 +24,8 @@ const catalogClock=join(dir,'catalog-clock')
 if(existsSync(catalogClock))Date.now=()=>Number(readFileSync(catalogClock,'utf8'))
 process.env.MIRAI_FIXTURE_PICKER_CATALOG='1'
 const picker=mode==='picker'
-const sessionView=mode==='session-view'
-const scripted=sessionView||picker||mode==='scripted'||mode==='usage-scripted'||mode==='reveal-files'
+const nativeCommands=mode==='native-commands'
+const scripted=nativeCommands||picker||mode==='scripted'||mode==='usage-scripted'||mode==='reveal-files'
 const setup=mode==='setup'||mode==='setup-history'||mode==='setup-protocols'||mode==='usage-inventory'
 const catalogProfile=()=>{
   const path=join(dir,'catalog-profile')
@@ -54,7 +54,7 @@ Claude.prototype.send = async function(threadId, {text}) {
   const event = (kind, data) => this.emit({ kind, turnId, threadId, at: Date.now(), ...data })
   const tool = (name, args) => event('tool', { tool:name, args, requestId:randomUUID(), callId:randomUUID() })
   setTimeout(() => {
-    if (sessionView&&text.startsWith('/review ')) {
+    if (nativeCommands&&text.startsWith('/review ')) {
       event('started',{})
       event('item',{item:{kind:'text',itemId:randomUUID(),text:'Texto recebido: '+text,streaming:false,at:Date.now()}})
       event('completed',{status:'completed',durationMs:1})
@@ -136,7 +136,7 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
     }
     if(!this.summary)trace({action:'openAttempt',agent,resume:id??null})
     const unavailable=join(dir,'acpx-open-unavailable')
-    if(sessionView&&!this.summary&&existsSync(unavailable)){
+    if(nativeCommands&&!this.summary&&existsSync(unavailable)){
       const status=readFileSync(unavailable,'utf8')
       trace({action:'acpxOpenRejected',agent,status})
       throw Error(status==='login'?'Claude Code sem login no ensaio':'Claude Code indisponível no ensaio')
@@ -144,10 +144,10 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
     if(this.summary&&existsSync(join(dir,'sem-resumo')))throw Error('origem sem login')
     if(id&&options.strictResume&&existsSync(join(dir,'falha-retomada')))throw Error('retomada indisponível')
     const thread=id??randomUUID()
-    if(sessionView&&!this.summary){
-      this.sessionViewThread=thread
-      const change=join(dir,'session-view-command-change-'+agent)
-      const scoped=join(dir,`session-view-command-change-${agent}-${thread}`)
+    if(nativeCommands&&!this.summary){
+      this.commandThread=thread
+      const change=join(dir,'native-command-change-'+agent)
+      const scoped=join(dir,`native-command-change-${agent}-${thread}`)
       const revision=()=>[change,scoped].map(file=>existsSync(file)?readFileSync(file,'utf8'):'').join('\n')
       let previous=revision()
       this.commandTicker=setInterval(()=>{
@@ -172,21 +172,20 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
   }
   if(agent==='claude')Agent.prototype.refreshCommands=async()=>{}
   Agent.prototype.commands=async function(){
-    if(sessionView){
-      const thread=this.sessionViewThread
+    if(nativeCommands){
+      const thread=this.commandThread
       const mode=(this.permissions?.current?.()??this.permissions)?.mode
-      const scoped=join(dir,`session-view-commands-${agent}-${thread}-${mode}`)
-      const file=existsSync(scoped)?scoped:join(dir,'session-view-commands-'+agent)
-      const holds=[join(dir,'session-view-command-hold-'+agent),join(dir,`session-view-command-hold-${agent}-${thread}`)]
+      const scoped=join(dir,`native-commands-${agent}-${thread}-${mode}`)
+      const file=existsSync(scoped)?scoped:join(dir,'native-commands-'+agent)
+      const holds=[join(dir,'native-command-hold-'+agent),join(dir,`native-command-hold-${agent}-${thread}`)]
       if(holds.some(existsSync))trace({action:'commandHeld',agent,thread})
       while(holds.some(existsSync))await delay(20)
-      if(existsSync(join(dir,'session-view-command-error-'+agent)))throw Error('Catálogo da sessão indisponível no ensaio')
+      if(existsSync(join(dir,'native-command-error-'+agent)))throw Error('Catálogo da sessão indisponível no ensaio')
       if(existsSync(file))return JSON.parse(readFileSync(file,'utf8'))
     }
     await waitForCatalog('commands')
     return [{name:'catalogo-'+agent,description:agent,argumentHint:''}]
   }
-  if(sessionView)Agent.prototype.terminalCommands=()=>[{name:'apenas-terminal',description:'',argumentHint:''}]
   Agent.prototype.models=async function(){
     await waitForCatalog('models')
     if(picker&&existsSync(join(dir,'falhar-catalogo-'+agent)))throw Error('Catálogo de '+agent+' offline')
@@ -238,7 +237,7 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
       id:r.turnId??'recebida-'+index,status:'completed',items:[{type:'userMessage',content:[{text:r.text}]}],
     }))
   }
-  if(sessionView){
+  if(nativeCommands){
     Agent.prototype.runCommand=async function(thread,content){
       const turnId=randomUUID(),at=Date.now()
       trace({action:'nativeCommand',thread,agent,text:content.text,turnId})
@@ -251,27 +250,6 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
         return turnId
       }
       return this.send(thread,content)
-    }
-    function transcript(threadId) {
-      const file=join(dir,'session-view-'+threadId+'.jsonl')
-      return existsSync(file) ? readFileSync(file,'utf8').trim().split('\n').map(line=>JSON.parse(line)) : []
-    }
-    Agent.prototype.prepareTerminal=async function({threadId}){
-      const messages=transcript(threadId)
-      const origin={provider:agent,threadId,profile:dir,cwd:this.cwd,checkpoint:messages.length?{id:messages.at(-1).id}:null}
-      return {origin,program:{binary:process.execPath,command:process.execPath,prefix:[],cwd:this.cwd,processCwd:this.cwd,env:process.env,fromWindows:false},
-        args:[resolve('apps/desktop/test/session-view-terminal.mjs'),join(dir,'session-view-'+threadId+'.jsonl'),join(dir,'session-view-hold'),agent]}
-    }
-    Agent.prototype.readTerminalHistory=async function(origin){
-      const hold=join(dir,'session-view-history-hold')
-      while(existsSync(hold))await delay(20)
-      const failurePath=join(dir,'session-view-history-failure')
-      const failure=existsSync(failurePath)?readFileSync(failurePath,'utf8'):undefined
-      if(failure==='missing')throw appError('agentTerminalOriginUnavailable')
-      if(failure==='read-error')throw appError('nativeHistoryUnverified')
-      const messages=transcript(origin.threadId), last=messages.findIndex(message=>message.id===origin.checkpoint?.id)
-      return {...origin,since:origin.checkpoint,complete:!failure&&(!origin.checkpoint||last>=0),
-        checkpoint:messages.length?{id:messages.at(-1).id}:null,messages:messages.slice(last+1)}
     }
   }
   Agent.prototype.close=function(){clearInterval(this.commandTicker)}

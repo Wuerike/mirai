@@ -3,9 +3,9 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { type Command, type Data, type Event, appError, parseEvent } from '@mirai/contracts'
-import { backupProfile, checkProfileEnvironment, migrateProfile, migrateSessionViews } from './migrateProfile.ts'
+import { backupProfile, checkProfileEnvironment, migrateProfile, removeSessionViews } from './migrateProfile.ts'
 
-const schemaVersion = 3
+const schemaVersion = 4
 
 export class Store {
   readonly sql: DatabaseSync
@@ -21,9 +21,9 @@ export class Store {
     try {
       this.sql.exec('PRAGMA busy_timeout=5000')
       const existing = this.sql.prepare('PRAGMA user_version').get()?.user_version
-      if (existing !== 0 && existing !== 1 && existing !== 2 && existing !== schemaVersion)
+      if (existing !== 0 && existing !== 1 && existing !== 2 && existing !== 3 && existing !== schemaVersion)
         throw appError('incompatibleDatabaseVersion')
-      if (existing === 1 || existing === 2) {
+      if (existing === 1 || existing === 2 || existing === 3) {
         checkProfileEnvironment(this.sql, environmentId)
         backupProfile(this.sql, file, existing)
       }
@@ -46,12 +46,10 @@ export class Store {
         } else if (version === 1) {
           checkProfileEnvironment(this.sql, environmentId)
           migrateProfile(this.sql)
-        } else if (version !== 2 && version !== schemaVersion) throw appError('incompatibleDatabaseVersion')
+        } else if (version !== 2 && version !== 3 && version !== schemaVersion) throw appError('incompatibleDatabaseVersion')
         if (this.sql.prepare('SELECT id FROM environment').get()?.id !== environmentId) throw appError('databaseBelongsToAnotherEnvironment')
-        if (version !== schemaVersion) {
-          migrateSessionViews(this.sql)
-          this.sql.exec(`PRAGMA user_version=${schemaVersion}`)
-        }
+        if (version === 3) removeSessionViews(this.sql)
+        if (version !== schemaVersion) this.sql.exec(`PRAGMA user_version=${schemaVersion}`)
         this.sql.exec(`CREATE INDEX IF NOT EXISTS terminal_events ON events(kind,json_extract(target,'$.workspaceId'),sequence)
           WHERE kind='terminal.created' OR kind='terminal.renamed'`)
       })

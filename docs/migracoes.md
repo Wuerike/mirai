@@ -6,12 +6,13 @@ compartilhar a mesma migração.
 
 ## Caminhos de atualização
 
-| Release de origem | Esquema | Na primeira abertura com o esquema 3 |
+| Release de origem | Esquema | Na primeira abertura com o esquema 4 |
 | --- | --- | --- |
-| v0.3.0, v0.3.1 e v0.4.0 | `1` | Faz backup e executa as etapas `1 → 2 → 3`. |
-| Perfil da v0.5 anterior à troca de visão | `2` | Faz backup e adiciona as tabelas do esquema `3`. |
-| Instalação limpa | Banco vazio | Inicializa o banco no esquema `3`. |
-| Perfil já migrado | `3` | Abre o banco existente. |
+| v0.3.0, v0.3.1 e v0.4.0 | `1` | Faz backup, migra as sessões e avança ao esquema `4`. |
+| Perfil com esquema `2` | `2` | Faz backup e avança ao esquema `4`. |
+| Perfil com esquema `3` | `3` | Faz backup e remove o estado da troca entre chat e terminal. |
+| Instalação limpa | Banco vazio | Inicializa o banco no esquema `4`. |
+| Perfil já migrado | `4` | Abre o banco existente. |
 
 Use a **v0.3.0 como piso de atualização direta**. A recomendação é reavaliar
 esse piso na v1.0. Se o piso mudar, registre nas notas da versão a origem
@@ -23,7 +24,7 @@ antigos, depois de testar esse caminho.
 | Arquivo | Onde mexer |
 | --- | --- |
 | [`database.ts`](../apps/service/src/storage/database.ts) | `Store` lê `user_version`, valida o ambiente, inicia a transação e grava a versão do esquema. |
-| [`migrateProfile.ts`](../apps/service/src/storage/migrateProfile.ts) | Cria o backup e executa as etapas `1 → 2` e `2 → 3`. |
+| [`migrateProfile.ts`](../apps/service/src/storage/migrateProfile.ts) | Cria o backup, migra sessões do esquema `1` e remove o estado da troca de visão do esquema `3`. |
 | [`server.ts`](../apps/service/src/server.ts) e [`environments.ts`](../apps/desktop/src/environments.ts) | O desktop escolhe a pasta do serviço e solicita o reinício de um serviço antigo quando necessário. O serviço abre o banco antes de publicar a conexão. |
 | [`chats.ts`](../apps/service/src/sessions/chats.ts), [`restore.ts`](../apps/service/src/sessions/restore.ts) e [`tabs.ts`](../apps/service/src/workspaces/tabs.ts) | Inicializam tabelas e colunas conforme cada área é carregada. Confira esses pontos ao alterar sessões, histórico ou abas. |
 | [`defaults.ts`](../apps/ui/src/sessions/defaults.ts) | Traduz os valores antigos da preferência de acesso guardada no `localStorage` do desktop. |
@@ -35,8 +36,10 @@ delegação passam para **Pedir aprovação**. O script também ajusta as refer�
 das abas, os eventos do histórico e os registros de operações já executadas.
 Confira esses três lugares sempre que mudar a forma de identificar uma sessão.
 
-A migração `2 → 3` cria os registros da troca de visão e os recibos de
-importação. As sessões e os eventos anteriores são preservados.
+A migração `3 → 4` remove as transições, os eventos e os recibos usados
+pela troca de visão. As sessões, os vínculos com os agentes e as mensagens
+já importadas permanecem no chat. Bancos dos esquemas `1` e `2` avançam
+sem criar as tabelas da troca de visão.
 
 ## Backups e diagnóstico
 
@@ -77,9 +80,9 @@ try {
 node -e $inspect $db
 ```
 
-Num banco atualizado, espere `user_version: 3` e `quick_check: 'ok'`. Se o
-esquema ainda for `1` ou `2`, confira qual serviço está rodando e se há espaço para
-o backup na pasta do perfil.
+Num banco atualizado, espere `user_version: 4` e `quick_check: 'ok'`. Se o
+esquema ainda estiver entre `1` e `3`, confira qual serviço está rodando e
+se há espaço para o backup na pasta do perfil.
 
 Use o mesmo comando com o caminho de um `.bak` para conferir a cópia. Se
 precisar testar a recuperação, coloque uma cópia do `.bak` com o nome
@@ -93,9 +96,9 @@ descartáveis quando o teste envolver operações no disco.
 
 1. **Identifique os esquemas de origem.** Confira o `user_version` dos
    releases suportados e faça uma cópia de teste criada pela versão antiga.
-   Se a próxima versão de esquema for `3`, mantenha `1 → 2` e adicione
-   `2 → 3` em uma função identificável. Amplie a abertura do `Store` para
-   executar as etapas em ordem, inclusive no salto direto de `1` para `3`.
+   Adicione a próxima migração em uma função identificável. Amplie a
+   abertura do `Store` para executar as etapas aplicáveis em ordem,
+   inclusive na atualização direta a partir do esquema `1`.
 2. **Liste os dados a preservar.** Confira tabelas, índices, gatilhos e
    chaves estrangeiras. Se mudar o protocolo, revise também os JSON gravados
    em eventos, registros de operações e abas. Preserve os campos de conteúdo

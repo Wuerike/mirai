@@ -6,7 +6,7 @@ import type { ProviderRegistry } from './provider'
 import { resolveAgentProgram } from './program'
 
 export function providerRegistry():ProviderRegistry {
-  return {checkInstallation:resolveAgentProgram,terminalProviders:['claude','codex','opencode','copilot'],
+  return {checkInstallation:resolveAgentProgram,
     copilot:(cwd,emit,p)=>new CopilotAcpx(cwd,emit,p),
     opencode:(cwd,emit,p)=>new OpenCodeAcpx(cwd,emit,p),
     codex:(cwd,emit,p)=>new CodexAcpx(cwd,emit,p),

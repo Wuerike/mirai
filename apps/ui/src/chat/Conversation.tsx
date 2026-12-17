@@ -3,7 +3,7 @@ import {providerNames} from '@mirai/contracts'
 import {createTerminal} from '../worktrees/Terminals'
 import { modeLabels } from '../sessions/AccessModePicker'
 import { useContext, useEffect, useMemo, useState } from 'react'
-import { command, type WorkspaceTab, type Event, type AgentInventoryState, type SessionViewConfirmation } from '@mirai/contracts'
+import { command, type WorkspaceTab, type Event, type AgentInventoryState } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import { type Session } from '../navigation'
 import { PastTimeline, Timeline, type MarkdownActions } from './TimelineView'
@@ -47,7 +47,7 @@ function ChatStart() {
 }
 
 /** The session's chat: live timeline, queue and composer; archived sessions are read only. */
-export function Conversation({ session, connected, inventory, catalogRevisions, checkingAgents, archived, previous, open, otherSessions, viewLocked=false, openTerminal }: { open:(item:WorkspaceTab)=>void; openTerminal?:(confirmation:SessionViewConfirmation)=>void; archived?:boolean; viewLocked?:boolean; previous?:Event[]; session: Session; otherSessions:Session[]; connected: boolean; inventory?:AgentInventoryState; catalogRevisions?:import('./useModelCatalog').CatalogRevisions; checkingAgents:boolean }) {
+export function Conversation({ session, connected, inventory, catalogRevisions, checkingAgents, archived, previous, open, otherSessions }: { open:(item:WorkspaceTab)=>void; archived?:boolean; previous?:Event[]; session: Session; otherSessions:Session[]; connected: boolean; inventory?:AgentInventoryState; catalogRevisions?:import('./useModelCatalog').CatalogRevisions; checkingAgents:boolean }) {
   const conversation = composerKey(session.target)
   const messages = usePendingMessages(conversation, session.events)
   const provider=session.provider??'claude'
@@ -85,24 +85,24 @@ export function Conversation({ session, connected, inventory, catalogRevisions, 
   }
   const cwd=session.cwd ?? ''
   return <section className="conversation-body" aria-label={t('conversation')}>
-    {!archived && !viewLocked && session.showPreviousConversations && !session.historyAllowed && <Notice tone="warn" className="chat-notice" actions={
+    {!archived && session.showPreviousConversations && !session.historyAllowed && <Notice tone="warn" className="chat-notice" actions={
       <button type="button" disabled={!connected || busy} onClick={()=>void sessionAction('chat.allowHistory')}>{t('allowReading')}</button>}>
       <p>{t('earlierConversationAccessHint')}</p>
     </Notice>}
     <Timeline conversation={conversation} events={messages} cwd={cwd} target={session.target} markdown={markdown} toolCalls={toolCalls}
       empty={!failure && (archived ? <p className="chat-start">{t('noMessagesInThisConversation')}</p> : <ChatStart/>)}/>
-    {failure && !viewLocked && <div className="conversation-alert"><ConnectionError agent={agent} failure={failure} error={error} busy={busy} connected={canExecute} reconnect={()=>void sessionAction('chat.reconnect')}/></div>}
+    {failure && <div className="conversation-alert"><ConnectionError agent={agent} failure={failure} error={error} busy={busy} connected={canExecute} reconnect={()=>void sessionAction('chat.reconnect')}/></div>}
     {!!conversations.length && <details className="previous-conversations"><summary>{t('earlierConversations')}</summary>
       {conversations.map(([id,events])=><PastTimeline key={id} events={events} cwd={cwd} target={{...session.target,conversationId:id}} markdown={markdown} toolCalls={toolCalls}/>)}
     </details>}
-    {!archived && !viewLocked && <>
+    {!archived && <>
       <SubagentStrip session={session} open={task=>{ const tab=subagentTab(task); if(tab) open(tab) }}/>
       <QueueCards session={session} connected={connected} canExecute={canExecute}/>
       <PendingDock session={session}/>
       {connected&&!canExecute&&!failure&&<p className="chat-note" role="status">
         {checkingAgents?t('agentSetupChecking'):agent+t(client?.status==='login'?'signInRequiredSuffix':'providerUnavailableSuffix')}
       </p>}
-      <Composer session={session} otherSessions={otherSessions} connected={connected} inventory={inventory} catalogRevisions={catalogRevisions} canExecute={canExecute} failed={!!failure} openTerminal={openTerminal}/>
+      <Composer session={session} otherSessions={otherSessions} connected={connected} inventory={inventory} catalogRevisions={catalogRevisions} canExecute={canExecute} failed={!!failure}/>
     </>}
     {archived && <p className="composer-mode archived-mode"><Icon name="shield"/><output aria-label={t('sessionAccessMode')}>{modeLabels[session.accessMode]}</output></p>}
   </section>

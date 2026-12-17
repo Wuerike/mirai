@@ -17,7 +17,7 @@ export class AcpxMetadata {
       const task=this.pending.get(id)
       if(!task)return message
       this.pending.delete(id)
-      if(isRecord(message)&&isRecord(message.error))task.reject(appError('agentTerminalOriginUnavailable'))
+      if(isRecord(message)&&isRecord(message.error))task.reject(appError('claudeControlOperationFailed'))
       else task.resolve()
       return undefined
     },acpOutputLimit)
@@ -27,14 +27,10 @@ export class AcpxMetadata {
     child.once('exit',()=>{
       if(this.connection!==child)return
       this.connection=undefined
-      for(const task of this.pending.values())task.reject(appError('agentTerminalOriginUnavailable'))
+      for(const task of this.pending.values())task.reject(appError('claudeControlOperationFailed'))
       this.pending.clear()
     })
     return child
-  }
-
-  setTitle(sessionId:string,title:string){
-    return this.request('session/set_title',{sessionId,title})
   }
 
   answerQuestion(id:string,answers?:Record<string,string>){
@@ -47,13 +43,13 @@ export class AcpxMetadata {
 
   private async request(method:string,params:Data){
     const input=this.connection?.stdin
-    if(!input||input.destroyed)throw appError('agentTerminalOriginUnavailable')
+    if(!input||input.destroyed)throw appError('claudeControlOperationFailed')
     const id=`mirai-control-${randomUUID()}`
     let timer:ReturnType<typeof setTimeout>|undefined
     try {
       await new Promise<void>((resolve,reject)=>{
         this.pending.set(id,{resolve,reject})
-        timer=setTimeout(()=>reject(appError('agentTerminalOriginUnavailable')),8000)
+        timer=setTimeout(()=>reject(appError('claudeControlOperationFailed')),8000)
         input.write(`${JSON.stringify({jsonrpc:'2.0',id,method,params})}\n`)
       })
     } finally {

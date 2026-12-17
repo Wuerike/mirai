@@ -34,30 +34,27 @@ async function boundedCatalog<T>(provider:ProviderName,stop:AbortSignal|undefine
 /** Read a disposable session's catalog and the model selected by the provider at startup. */
 export async function probeCatalog(chats:Chats,session:ChatSession,provider:ProviderName,model?:string,thread?:string,stop?:AbortSignal,
   {onlyCurrent=false,detached=false,background=false,selectOnOpen=false}={}) {
-  const run=async ()=>{
-    let app:ChatProvider|undefined
-    try{return await boundedCatalog(provider,stop,async signal=>{
-      const factory=await chats.requireInstalled({...session,provider})
-      signal.throwIfAborted()
-      app=factory(session.cwd,()=>{},{mode:'ask-for-approval',mediated:true,ask:async()=>({decision:'deny'})})
-      if(detached&&app.readModelCatalog){
-        try{return {models:await app.readModelCatalog(signal),openedModel:undefined}}
-        catch(error){if(background||!(error instanceof RpcRequestError)||error.code!==-32601)throw error}
-      }
-      signal.throwIfAborted()
-      await app.open(thread,[],undefined,{summary:true,signal,catalogProbe:!thread,...selectOnOpen&&{model}})
-      signal.throwIfAborted()
-      if(onlyCurrent)return {models:[],openedModel:app.openedModel}
-      const models=await app.models()
-      const openedModel=app.openedModel
-      if(selectOnOpen||!model||!models.some(item=>item.value===model))return {models,openedModel}
-      signal.throwIfAborted()
-      await app.setModel(model)
-      signal.throwIfAborted()
-      return {models:await app.models(),openedModel}
-    })}finally{await app?.close()}
-  }
-  return thread ? chats.readNativeConversation(session,run) : run()
+  let app:ChatProvider|undefined
+  try{return await boundedCatalog(provider,stop,async signal=>{
+    const factory=await chats.requireInstalled({...session,provider})
+    signal.throwIfAborted()
+    app=factory(session.cwd,()=>{},{mode:'ask-for-approval',mediated:true,ask:async()=>({decision:'deny'})})
+    if(detached&&app.readModelCatalog){
+      try{return {models:await app.readModelCatalog(signal),openedModel:undefined}}
+      catch(error){if(background||!(error instanceof RpcRequestError)||error.code!==-32601)throw error}
+    }
+    signal.throwIfAborted()
+    await app.open(thread,[],undefined,{summary:true,signal,catalogProbe:!thread,...selectOnOpen&&{model}})
+    signal.throwIfAborted()
+    if(onlyCurrent)return {models:[],openedModel:app.openedModel}
+    const models=await app.models()
+    const openedModel=app.openedModel
+    if(selectOnOpen||!model||!models.some(item=>item.value===model))return {models,openedModel}
+    signal.throwIfAborted()
+    await app.setModel(model)
+    signal.throwIfAborted()
+    return {models:await app.models(),openedModel}
+  })}finally{await app?.close()}
 }
 
 function catalogPolicy(value:unknown):CatalogPolicy|undefined {

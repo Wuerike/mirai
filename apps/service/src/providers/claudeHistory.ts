@@ -4,7 +4,6 @@ import { lstat, open, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, posix, resolve, win32 } from 'node:path'
 import { createInterface } from 'node:readline'
-import type { NativeViewHistory } from '../sessions/importNativeHistory'
 import { runAgentProgram, type AgentProgram } from './program'
 
 export const claudeSessionId=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
@@ -51,14 +50,14 @@ async function localTranscriptLocation(cwd:string,env:NodeJS.ProcessEnv) {
 }
 
 export async function claudeTranscriptLocation(program:AgentProgram):Promise<ClaudeTranscriptLocation> {
-  if(program.fromWindows)throw appError('agentTerminalOriginUnavailable')
+  if(program.fromWindows)throw appError('claudeTranscriptRejected')
   if(!program.distribution)return localTranscriptLocation(program.cwd,program.env)
   const guest={...program,prefix:program.prefix.slice(0,-1)}
   const result=await runAgentProgram(guest,['sh','-c',
     'printf "%s\\n" "$(pwd -P)" "$(realpath -m -- "${CLAUDE_CONFIG_DIR:-$HOME/.claude}")"'])
   const [canonical,profile,...extra]=result.split(/\r?\n/)
   const safeGuestPath=(value:string|undefined)=>!!value?.startsWith('/')&&!value.includes('\\')
-  if(!safeGuestPath(canonical)||!safeGuestPath(profile)||extra.length)throw appError('agentTerminalOriginUnavailable')
+  if(!safeGuestPath(canonical)||!safeGuestPath(profile)||extra.length)throw appError('claudeTranscriptRejected')
   return {canonical,profile:'\\\\wsl.localhost\\'+program.distribution+profile.replaceAll('/','\\')}
 }
 
@@ -139,32 +138,6 @@ export async function getClaudeSessionAt(location:ClaudeTranscriptLocation,sessi
 export async function getClaudeSession(cwd:string,sessionId:string,env=process.env,onRejected?:()=>void) {
   if(!claudeSessionId.test(sessionId))return
   return getClaudeSessionAt(await localTranscriptLocation(cwd,env),sessionId,onRejected)
-}
-
-export async function claudeTerminalMessages(location:ClaudeTranscriptLocation,sessionId:string) {
-  if(!claudeSessionId.test(sessionId))throw appError('agentTerminalOriginUnavailable')
-  const {canonical,profile}=location
-  const source=join(profile,'projects',projectKey(canonical),sessionId+'.jsonl')
-  const existing=await lstat(source).catch((error:NodeJS.ErrnoException)=>{
-    if(error.code==='ENOENT')return undefined
-    throw appError('nativeHistoryUnverified')
-  })
-  const messages:NativeViewHistory['messages'][number][]=[]
-  if(!existing)return {exists:false,messages}
-  let rejected=false
-  const history=await getClaudeSessionAt(location,sessionId,()=>{rejected=true})
-  if(!history||rejected)throw appError('nativeHistoryUnverified')
-  for(const row of history.messages){
-    if(row.isMeta||row.parent_tool_use_id||row.isApiErrorMessage)continue
-    if(row.type==='assistant'&&row.message.stop_reason!=='end_turn'&&row.message.stop_reason!=='stop_sequence')continue
-    const {content}=row.message
-    const text=typeof content==='string'?content:Array.isArray(content)?content
-      .filter(isRecord).filter(block=>block.type==='text'&&typeof block.text==='string').map(block=>String(block.text)).join('\n'):''
-    if(!text.trim()||/^<(?:local-command-|command-name>|command-message>|command-args>)/.test(text))continue
-    const at=Date.parse(row.timestamp??'')
-    messages.push({id:row.uuid,role:row.type,text,at:Number.isFinite(at)?at:0})
-  }
-  return {exists:true,messages}
 }
 
 /** A saved prompt alone cannot establish that Claude completed the handoff. */

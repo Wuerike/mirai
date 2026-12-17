@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type { Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import type { Chats } from '../sessions/chats'
-import { endWorkspaceTerminals, openTerminals } from '../environment/terminal'
+import { endWorkspaceTerminals } from '../environment/terminal'
 import { adoptLegacyFolder } from './removeActivityDisk'
 import { archivePreview } from './archivePreview'
 
@@ -24,7 +24,6 @@ export function markArchived(store:Store,req:Command) {
   const id=req.target.workspaceId ?? ''
   const existing=archiveState(store,id)
   if(existing)return existing
-  if (openTerminals(store,req.target).some(terminal=>terminal.managed)) throw appError('theTerminalIsStillRunning')
   const days=req.payload.days ?? 15, time=Date.now()
   if(typeof days!=='number' || !Number.isInteger(days) || days<1 || !Number.isSafeInteger(time+days*86400000) || time+days*86400000>8.64e15)throw appError('enterAPositiveWholeNumberOfDays')
   const preview=archivePreview(store,{environmentId:store.environmentId,workspaceId:id})

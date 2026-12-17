@@ -1,7 +1,7 @@
 import { t } from '../settings/text'
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
-import { accessModes, appError, isProviderName, isRecord, isTarget, type AccessMode, type AgentInventoryState, type SessionViewConfirmation, command, readResourceMention } from '@mirai/contracts'
-import { sending, sendFailed, sendRedirected } from './pending'
+import { accessModes, type AccessMode, type AgentInventoryState, command, readResourceMention } from '@mirai/contracts'
+import { sending, sendFailed } from './pending'
 import { Icon } from '../Icon'
 import { useProviderModelPicker } from './ProviderModelPicker'
 import { type Session } from '../navigation'
@@ -60,7 +60,7 @@ function ModePicker({ session, disabled }: { session: Session; disabled: boolean
  * The message field: Enter sends, Shift+Enter breaks the line, the draft survives per conversation.
  * While a turn runs and the field is empty, "Parar" takes the place of "Enviar".
  */
-export function Composer({ session, connected, inventory, catalogRevisions, canExecute, failed, otherSessions, openTerminal }: { session: Session; otherSessions?:Session[]; connected: boolean; inventory?:AgentInventoryState; catalogRevisions?:import('./useModelCatalog').CatalogRevisions; canExecute: boolean; failed: boolean; openTerminal?:(confirmation:SessionViewConfirmation)=>void }) {
+export function Composer({ session, connected, inventory, catalogRevisions, canExecute, failed, otherSessions }: { session: Session; otherSessions?:Session[]; connected: boolean; inventory?:AgentInventoryState; catalogRevisions?:import('./useModelCatalog').CatalogRevisions; canExecute: boolean; failed: boolean }) {
   const {picker,status,configurationJob,transferBlocked}=useProviderModelPicker({session,connected,inventory,catalogRevisions})
   const waitingToSend = useRef(false)
   const canSend = canExecute && !failed && !transferBlocked
@@ -74,7 +74,6 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
     setDraftState(text)
   }
   const [error, setError] = useState('')
-  const [terminalRoute,setTerminalRoute]=useState<SessionViewConfirmation>()
   const images = useComposerImages(session.target)
   const [refused, setRefused] = useState<string[]>([])
   const [caret, setCaret] = useState(0)
@@ -181,7 +180,7 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
     if (!submitted.trim() && !currentImages.length) return
     if (imageDraftError(currentImages)) return
     const sent = takeComposerImages(session.target)
-    setError(''); setTerminalRoute(undefined); setRefused([]); setDraft('')
+    setError(''); setRefused([]); setDraft('')
     const request = command('chat.send', session.target, { text: submitted })
     const restoreDraft=()=>{
       if(finishComposerImages(session.target,sent,false)&&submitted){
@@ -192,15 +191,7 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
     sending(conversation, request)
     try {
       if (sent.length) request.payload.images = await encodeImages(sent)
-      const result=await window.mirai!.command(request)
-      if(result.route==='terminal'){
-        sendRedirected(conversation,request.operationId)
-        restoreDraft()
-        if(isRecord(result.confirmation)&&isTarget(result.confirmation.target)&&isProviderName(result.confirmation.provider)){
-          setTerminalRoute({target:result.confirmation.target,provider:result.confirmation.provider})
-        }else setError(errorText(appError('agentNativeCommandRequiresTerminal')))
-        return
-      }
+      await window.mirai!.command(request)
       finishComposerImages(session.target,sent,true)
     } catch (err) {
       sendFailed(conversation, request.operationId, err)
@@ -238,11 +229,6 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
     {attachmentErrors.map(message => <p key={message} className="composer-error" role="alert">{message}</p>)}
     {session.status && !session.running && <span className="composer-status" role="status">{session.status}</span>}
     {error && <p className="composer-error" role="alert">{error}</p>}
-    {openTerminal&&terminalRoute?.provider===(session.provider??'claude')&&composerKey(terminalRoute.target)===conversation&&
-      <div className="composer-terminal-command">
-        <span role="status">{t('agentCommandTerminalHint')}</span>
-        <button type="button" onClick={()=>{setTerminalRoute(undefined);openTerminal(terminalRoute)}}>{t('sessionTerminalView')}</button>
-      </div>}
     <div className="composer-bar">
       {picker}
       <ModePicker session={session} disabled={!connected || failed || transferBlocked}/>

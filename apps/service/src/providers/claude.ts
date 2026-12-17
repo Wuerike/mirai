@@ -1,20 +1,17 @@
 import { appError, eventErrorFields } from "@mirai/contracts"
 import { randomUUID } from 'node:crypto'
-import { stat } from 'node:fs/promises'
 import { isDeepStrictEqual } from 'node:util'
 import type { ClaudeFrame } from './claudeProtocol'
 import { isEffortLevel, isRecord, type AccessMode, type ChatModel, type Data, type EffortLevel } from '@mirai/contracts'
-import { getClaudeSession, getClaudeSessionAt, claudeHandoffReceipt, claudeSessionId, claudeTranscriptLocation, claudeTerminalMessages } from './claudeHistory'
+import { getClaudeSession, getClaudeSessionAt, claudeHandoffReceipt, claudeSessionId, claudeTranscriptLocation } from './claudeHistory'
 import { openClaudeTransport, type ClaudeProgramSource } from './claudeTransport'
 import { resolveAgentProgram, type AgentProgram } from './program'
-import type { SessionViewOrigin } from '../sessions/sessionViewState'
 import { createTranslator, type TimelineEvent } from './translate'
 import { isGlobalSessionTool } from '../sessions/permissions'
 import type { Question } from '../sessions/requests'
 
 import { accessUnchanged, currentAccess, isNativeCommandName, providerCommandName, providerMessageText, ProviderRejected,
-  type ChatProvider, type Content, type NativeCommand, type OpenOptions, type Permissions, type ProviderEvent, type ProviderRejection,
-  type SessionTerminalContext } from './provider'
+  type ChatProvider, type Content, type NativeCommand, type OpenOptions, type Permissions, type ProviderEvent, type ProviderRejection } from './provider'
 
 export function questionsOf(input: Record<string, unknown>): Question[] {
   return (Array.isArray(input.questions) ? input.questions.filter(isRecord) : []).map(q => ({ question: String(q.question ?? ''),
@@ -35,38 +32,6 @@ function commandList(value:unknown):NativeCommand[] {
       argumentHint:typeof c.argumentHint==='string'?c.argumentHint:''}]:[]):[]
 }
 
-async function requireClaudeProfile(profile:string) {
-  if(!await stat(profile).then(info=>info.isDirectory(),()=>false))throw appError('agentTerminalProfileUnavailable')
-}
-export async function claudeNativePlan(program:AgentProgram,cwd:string,
-  {threadId,model,effort}:SessionTerminalContext,hadConversation:boolean){
-  if(program.processCwd!==cwd)throw appError('agentTerminalOriginUnavailable')
-  const location=await claudeTranscriptLocation(program)
-  if(hadConversation)await requireClaudeProfile(location.profile)
-  const {exists,messages}=await claudeTerminalMessages(location,threadId)
-  if(!exists&&hadConversation)throw appError('agentTerminalOriginUnavailable')
-  const origin={provider:'claude' as const,threadId,profile:location.profile,cwd,
-    checkpoint:messages.length?{id:messages.at(-1)!.id}:null}
-  const args=[exists?'--resume':'--session-id',threadId]
-  if(model)args.push('--model',model)
-  if(effort)args.push('--effort',effort)
-  return {origin,program,args}
-}
-
-export async function claudeNativeHistory(program:AgentProgram,cwd:string,origin:SessionViewOrigin){
-  const {threadId,checkpoint:since}=origin
-  if(origin.provider!=='claude'||origin.cwd!==cwd||program.processCwd!==cwd)
-    throw appError('agentTerminalOriginUnavailable')
-  const location=await claudeTranscriptLocation(program)
-  if(location.profile!==origin.profile)throw appError('agentTerminalOriginUnavailable')
-  if(since!==null)await requireClaudeProfile(location.profile)
-  const {exists,messages}=await claudeTerminalMessages(location,threadId)
-  const last=since===null?-1:messages.findIndex(m=>m.id===since.id)
-  if(since!==null&&last<0)throw appError('nativeHistoryUnverified')
-  return {exists,history:{...origin,since,checkpoint:messages.length?{id:messages.at(-1)!.id}:null,
-    complete:true,messages:messages.slice(last+1)}}
-}
-
 /**
  * Whether a frame answers one of the turn's messages: its replayed echo, or a frame Claude Code stamps with the messages it consumed
  * (CLI 2.1.345: `system/init` first, also before a local command's output, which comes ahead of the echo).
@@ -80,8 +45,6 @@ function stamped(turn:Turn,event:ClaudeFrame) {
 export class Claude implements ChatProvider {
   private thread=''
   private nativeProgram?:AgentProgram
-  private verifiedEmpty?:string
-  private hadConversation=false
   /** The turn Claude Code's frames go to. */
   private active?: Turn
   /** The person's turn once written, until Claude Code's first frame stamped with its message: frames before that one belong to a turn Claude Code started by itself. */
@@ -123,17 +86,15 @@ export class Claude implements ChatProvider {
     const toolFree=summary||!this.permissions
     if(toolFree)this.permissions=undefined
     if(id&&!claudeSessionId.test(id))throw appError('claudeConversationUnavailableForResume')
-    const program=this.nativeProgram??await (this.program?.(this.cwd)??resolveAgentProgram('claude',this.cwd))
+    const program=await (this.program?.(this.cwd)??resolveAgentProgram('claude',this.cwd))
     let rejected=false
     const reject=()=>{rejected=true}
     let history:Awaited<ReturnType<typeof getClaudeSession>>
     if(id)history=program.fromWindows ? await getClaudeSession(this.cwd,id,program.env,reject)
       : await getClaudeSessionAt(await claudeTranscriptLocation(program),id,reject)
-    if(id&&!history&&strictResume&&(rejected||this.verifiedEmpty!==id))
+    if(id&&!history&&strictResume)
       throw appError(rejected?'claudeTranscriptRejected':'claudeConversationUnavailableForResume')
     this.nativeProgram=program
-    this.verifiedEmpty=undefined
-    this.hadConversation=!!history
     this.thread=id??randomUUID()
     this.own=new Set(definitions.map(def=>`mcp__mirai__${String(def.name)}`))
     this.process=await openClaudeTransport(this.cwd,{
@@ -152,20 +113,6 @@ export class Claude implements ChatProvider {
     if(this.closed){this.process.close();throw appError('claudeConnectionClosed')}
     this.advertisedCommands??=commandList(this.process.initialization.commands)
     return this.thread
-  }
-
-  async prepareTerminal(context:SessionTerminalContext) {
-    const program=this.nativeProgram
-    if(!program||context.threadId!==this.thread)throw appError('agentTerminalOriginUnavailable')
-    return claudeNativePlan(program,this.cwd,context,this.hadConversation)
-  }
-
-  async readTerminalHistory(origin:SessionViewOrigin) {
-    const program=await (this.program?.(this.cwd)??resolveAgentProgram('claude',this.cwd))
-    const {history,exists}=await claudeNativeHistory(program,this.cwd,origin)
-    this.nativeProgram=program
-    this.verifiedEmpty=exists?undefined:origin.threadId
-    return history
   }
 
   private async control(request:Data,signal:AbortSignal):Promise<Data> {
@@ -303,6 +250,7 @@ export class Claude implements ChatProvider {
     if(this.closed || thread!==this.thread || !this.process) throw appError('claudeSessionUnavailable')
     // A message joins the person's turn waiting for Claude Code, else the running one.
     const text=providerMessageText(prompt), {images=[]}=prompt
+    // Claude Code rotates its session UUID on /clear.
     if(providerCommandName(text.trimStart())==='clear')throw appError('agentNativeCommandUnavailable')
     const joined=this.waiting ?? this.active
     if(joined && priority!=='now') throw appError('turnInProgress')
@@ -323,7 +271,6 @@ export class Claude implements ChatProvider {
     }
     // The turn starts when it is written: Claude Code may hold its first output until the model answers.
     const at=Date.now()
-    this.hadConversation=true
     this.emit({kind:'started',threadId:thread,turnId:id,at})
     return new Promise((resolve,reject)=>{
       this.waiting={id,at,ids:new Set([id]),steers:new Set(),reject,accepted:()=>resolve(id),command}
@@ -362,8 +309,6 @@ export class Claude implements ChatProvider {
     this.live()
     return (this.advertisedCommands??[]).filter(command=>command.name!=='clear')
   }
-  // Claude Code rotates its session UUID on /clear.
-  terminalCommands(){return (this.advertisedCommands??[]).filter(command=>command.name==='clear')}
   async refreshCommands(){await this.live().request('reload_skills')}
   contextUsage() { return this.live().request('get_context_usage',{detail:'summary'}) }
   async findHandoffReceipt(thread:string,marker:string,turnId?:string){

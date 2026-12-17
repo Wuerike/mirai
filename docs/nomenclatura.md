@@ -524,7 +524,7 @@ Valores guardados, que misturam idiomas e grafias:
 | Projeto na atividade | `insertSelection`, `listWorkspaceProjects`, `addProjects` | `WorkspaceProject`, `useWorkspaceProjects`, `Selection` |
 | Worktree | `prepare`, `startPending`, `retryPreparation`, `checkoutLocation`, `createCheckout`, `readyCheckout`, `checkoutDiff`, `checkoutGit`, `readyTrees`, `removeTrees`, `Candidate` | `checkoutTarget`, `PendingRoot`, `projectState`, `CheckoutTool`, `Tools` |
 | Subagente | `ChatTask` | `SubagentTask`, `latestTasks`, `SubagentView`, `SessionSubagents`, `SubagentStrip` |
-| Terminal | `terminal`, `interface Session` (o PTY) | `Terminals`, `TerminalView`, `ContinueInChat` |
+| Terminal | `terminal`, `interface Session` (o PTY) | `Terminals`, `TerminalView` |
 | Edição não salva | `fileDraft`, `listDrafts` | `editorDrafts.ts`: `writeDraft`, `saveDraft`, `useUnsaved`, `draftKey` |
 | Ambiente | `Store.environmentId`; pasta `environment/` com ferramentas do sistema | `Environment`, `ServiceEnvironment`, `useEnvironments` |
 

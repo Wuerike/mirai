@@ -4,26 +4,24 @@ import { lstat,open,realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join,resolve } from 'node:path'
 import { createInterface } from 'node:readline'
-import type { NativeViewHistory } from '../sessions/importNativeHistory'
 import { globalSessionTools } from '../sessions/permissions'
-import type { SessionViewOrigin } from '../sessions/sessionViewState'
 import { AcpConversation,type AcpLaunch } from './acp'
 import { AcpxConversation, type AcpxLaunch } from './acpx'
 import { acpxProgram } from './acpxProgram'
 import { matchingNativeDirectory,resolveAgentProgram,runAgentProgram,startAgentProgram,type AgentProgram } from './program'
-import { currentAccess,type Content,type OpenOptions,type Permissions,type ProviderEvent,type SessionTerminalContext } from './provider'
+import { currentAccess,type Content,type OpenOptions,type Permissions,type ProviderEvent } from './provider'
 import {LineRpc} from './rpc'
 
 const copilotSessionId=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 const copilotProgram=(cwd:string)=>resolveAgentProgram('copilot',cwd)
 
 async function copilotProfile(program:AgentProgram) {
-  if(program.fromWindows)throw appError('agentTerminalOriginUnavailable')
+  if(program.fromWindows)throw appError('nativeHistoryUnverified')
   if(program.distribution){
     const guest={...program,prefix:program.prefix.slice(0,-1)}
     const home=await runAgentProgram(guest,['sh','-c','printf "%s" "${COPILOT_HOME:-$HOME/.copilot}"'])
     if(!/^\/(?:[^\r\n\\]+\/)*[^\r\n\\]+$/.test(home)||home.split('/').some(part=>part==='..'))
-      throw appError('agentTerminalOriginUnavailable')
+      throw appError('nativeHistoryUnverified')
     return realpath('\\\\wsl.localhost\\'+program.distribution+home.replaceAll('/','\\'))
   }
   const {env}=program
@@ -31,9 +29,8 @@ async function copilotProfile(program:AgentProgram) {
     join((process.platform==='win32'?env.USERPROFILE:env.HOME)||homedir(),'.copilot'))
 }
 
-type CopilotMessage=NativeViewHistory['messages'][number]
-async function readCopilotTerminal(cwd:string,profile:string,id:string) {
-  if(!copilotSessionId.test(id))throw appError('agentTerminalOriginUnavailable')
+async function readCopilotMessages(cwd:string,profile:string,id:string) {
+  if(!copilotSessionId.test(id))throw appError('nativeHistoryUnverified')
   const missing=(error:NodeJS.ErrnoException)=>{
     if(error.code==='ENOENT')return undefined
     throw appError('nativeHistoryUnverified')
@@ -58,8 +55,7 @@ async function readCopilotTerminal(cwd:string,profile:string,id:string) {
       throw appError('nativeHistoryUnverified')
     const stream=file.createReadStream({autoClose:false,end:info.size-1})
     const lines=createInterface({input:stream,crlfDelay:Infinity})
-    const messages:CopilotMessage[]=[]
-    const provisional=new Map<string,CopilotMessage>()
+    const messages:{id:string;text:string}[]=[]
     let started=false
     try{
       for await(const line of lines){
@@ -68,30 +64,17 @@ async function readCopilotTerminal(cwd:string,profile:string,id:string) {
         try{row=JSON.parse(line)}catch{throw appError('nativeHistoryUnverified')}
         if(!isRecord(row)||!isRecord(row.data))throw appError('nativeHistoryUnverified')
         const {data,type}=row
-        if(data.sessionId!==undefined&&data.sessionId!==id)throw appError('agentTerminalOriginUnavailable')
+        if(data.sessionId!==undefined&&data.sessionId!==id)throw appError('nativeHistoryUnverified')
         if(type==='session.start'||type==='session.resume'){
           if(type==='session.start'&&(started||data.sessionId!==id)||
-            !isRecord(data.context)||!matchingNativeDirectory(cwd,data.context.cwd))throw appError('agentTerminalOriginUnavailable')
+            !isRecord(data.context)||!matchingNativeDirectory(cwd,data.context.cwd))throw appError('nativeHistoryUnverified')
           if(type==='session.start')started=true
-          provisional.clear()
         }
         if(!started)throw appError('nativeHistoryUnverified')
         if(row.agentId||data.agentId||data.parentToolCallId)continue
-        const turn=typeof data.turnId==='string'?data.turnId:undefined
-        if(turn&&type==='assistant.turn_start')provisional.delete(turn)
-        if(turn&&type==='assistant.turn_end'){
-          const final=provisional.get(turn)
-          if(final&&data.status!=='cancelled'&&data.status!=='failed')messages.push(final)
-          provisional.delete(turn)
-        }
-        if(type!=='user.message'&&type!=='assistant.message')continue
+        if(type!=='user.message')continue
         if(typeof row.id!=='string'||!row.id||typeof data.content!=='string')throw appError('nativeHistoryUnverified')
-        const timestamp=typeof row.timestamp==='string'?Date.parse(row.timestamp):0
-        const message:CopilotMessage={id:row.id,role:type==='user.message'?'user':'assistant',
-          text:data.content,at:Number.isFinite(timestamp)?timestamp:0}
-        if(!message.text.trim())continue
-        if(message.role==='user')messages.push(message)
-        else if(turn&&Array.isArray(data.toolRequests)&&!data.toolRequests.length)provisional.set(turn,message)
+        if(data.content.trim())messages.push({id:row.id,text:data.content})
       }
     }finally{lines.close();stream.destroy()}
     if(!started)throw appError('nativeHistoryUnverified')
@@ -142,57 +125,23 @@ function copilotArguments(tools:Parameters<AcpLaunch>[1],options:{accessMode:str
 export const launchCopilot:AcpLaunch=async(cwd,tools,options)=>{
   const program=await copilotProgram(cwd)
   options.signal?.throwIfAborted()
-  return {cwd:program.cwd,fromWindows:program.fromWindows,program,child:startAgentProgram(program,copilotArguments(tools,options))}
+  return {cwd:program.cwd,fromWindows:program.fromWindows,child:startAgentProgram(program,copilotArguments(tools,options))}
 }
 
 export class Copilot extends AcpConversation {
   readonly reopenOnAccessChange = true
   readonly readModelCatalog?: (signal:AbortSignal)=>Promise<ChatModel[]>
   constructor(workspace:string,emit:(event:ProviderEvent)=>void,permissions:Permissions,launch:AcpLaunch=launchCopilot,
-    discover=launch===launchCopilot?readCopilotCatalog:undefined,private terminalSource=copilotProgram){
+    discover=launch===launchCopilot?readCopilotCatalog:undefined){
     super(workspace,emit,permissions,launch,'Copilot')
     if(discover)this.readModelCatalog=signal=>discover(workspace,signal)
   }
-  prepareTerminal(context:SessionTerminalContext) {
-    return prepareCopilotTerminal(this.cwd,this.terminalProgram(context.threadId),this.createdInConnection(context.threadId),context)
-  }
-  async readTerminalHistory(origin:SessionViewOrigin) {
-    return readCopilotHistory(this.cwd,await this.terminalSource(this.cwd),origin)
-  }
-}
-
-async function prepareCopilotTerminal(cwd:string,program:AgentProgram,created:boolean,{threadId,model,effort}:SessionTerminalContext) {
-  const profile=await copilotProfile(program).catch(()=>{throw appError('agentTerminalOriginUnavailable')})
-  const messages=await readCopilotTerminal(program.cwd,profile,threadId)
-  if(!messages&&!created)throw appError('agentTerminalOriginUnavailable')
-  const last=messages?.at(-1)
-  const args=[(messages?'--resume=':'--session-id=')+threadId,'--no-auto-update']
-  if(model)args.push('--model',model)
-  if(effort)args.push('--reasoning-effort',effort)
-  return {origin:{provider:'copilot' as const,threadId,profile,cwd,
-    checkpoint:messages?last?{id:last.id}:null:{reserved:true}},
-    program,args}
-}
-
-async function readCopilotHistory(cwd:string,program:AgentProgram,origin:SessionViewOrigin):Promise<NativeViewHistory> {
-  const profile=await copilotProfile(program).catch(()=>{throw appError('agentTerminalOriginUnavailable')})
-  const {threadId,checkpoint:since}=origin
-  if(origin.provider!=='copilot'||origin.cwd!==cwd||origin.profile!==profile)
-    throw appError('agentTerminalOriginUnavailable')
-  const messages=await readCopilotTerminal(program.cwd,profile,threadId)
-  if(!messages){
-    if(since?.reserved!==true)throw appError('nativeHistoryUnverified')
-    return {...origin,since,complete:true,messages:[],unmaterialized:true as const}
-  }
-  const last=typeof since?.id==='string'?messages.findIndex(m=>m.id===since.id):-1
-  if(typeof since?.id==='string'&&last<0)throw appError('nativeHistoryUnverified')
-  return {...origin,since,checkpoint:messages.length?{id:messages.at(-1)!.id}:null,complete:true,messages:messages.slice(last+1)}
 }
 
 export class CopilotAcpx extends AcpxConversation {
   readonly reopenOnAccessChange=true
 
-  constructor(cwd:string,emit:(event:ProviderEvent)=>void,permissions:Permissions,private source=copilotProgram){
+  constructor(cwd:string,emit:(event:ProviderEvent)=>void,permissions:Permissions,source=copilotProgram){
     const launch:AcpxLaunch=async(options,tools)=>{
       const program=await source(cwd)
       options.signal?.throwIfAborted()
@@ -215,20 +164,10 @@ export class CopilotAcpx extends AcpxConversation {
     return super.runCommand(thread,content)
   }
 
-  async prepareTerminal(context:SessionTerminalContext){
-    const program=this.program
-    if(!program||context.threadId!==this.thread)throw appError('agentTerminalOriginUnavailable')
-    return prepareCopilotTerminal(this.cwd,program,this.created,context)
-  }
-
-  async readTerminalHistory(origin:SessionViewOrigin){
-    return readCopilotHistory(this.cwd,await this.source(this.cwd),origin)
-  }
-
   async history(thread:string){
     const program=this.program
     if(!program||thread!==this.thread)throw appError('agentAcpInvalidConversation','copilot')
-    const profile=await copilotProfile(program).catch(()=>{throw appError('agentTerminalOriginUnavailable')})
-    return this.userHistory(await readCopilotTerminal(program.cwd,profile,thread)??[])
+    const profile=await copilotProfile(program).catch(()=>{throw appError('nativeHistoryUnverified')})
+    return this.userHistory(await readCopilotMessages(program.cwd,profile,thread)??[])
   }
 }

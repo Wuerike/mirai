@@ -25,25 +25,14 @@ export function backupProfile(sql: DatabaseSync, file: string, version: number) 
   }
 }
 
-export function migrateSessionViews(sql: DatabaseSync) {
+export function removeSessionViews(sql: DatabaseSync) {
+  // Imported messages are ordinary chat events. Only their import receipts and the view state are obsolete.
   sql.exec(`
-    CREATE TABLE session_view_transitions (
-      session_id TEXT PRIMARY KEY REFERENCES chat_sessions(id) ON DELETE CASCADE,
-      generation TEXT NOT NULL UNIQUE,
-      operation_id TEXT NOT NULL,
-      phase TEXT NOT NULL CHECK(phase IN ('opening','terminal','returning')),
-      conversation TEXT NOT NULL, provider TEXT NOT NULL,
-      thread_id TEXT NOT NULL, profile TEXT NOT NULL, cwd TEXT NOT NULL,
-      checkpoint TEXT,
-      terminal_id TEXT, process_id INTEGER, exit_code INTEGER, local_process INTEGER NOT NULL DEFAULT 0,
-      CHECK(checkpoint IS NULL OR json_valid(checkpoint))
-    );
-    CREATE TABLE native_history_receipts (
-      session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
-      conversation TEXT NOT NULL, provider TEXT NOT NULL, thread_id TEXT NOT NULL,
-      message_id TEXT NOT NULL, sequence INTEGER NOT NULL REFERENCES events(sequence) ON DELETE CASCADE,
-      PRIMARY KEY(session_id,conversation,provider,thread_id,message_id)
-    );
+    DROP TABLE native_history_receipts;
+    DROP TABLE session_view_transitions;
+    DELETE FROM events WHERE kind='session.view.changed';
+    DELETE FROM operations WHERE json_extract(request,'$.action') IN ('session.view','session.viewTerminal','session.viewChat')
+      OR (json_extract(request,'$.action') IN ('chat.send','chat.queue.sendNow') AND json_extract(result,'$.route')='terminal');
   `)
   if (sql.prepare('PRAGMA foreign_key_check').get()) throw appError('incompatibleDatabaseVersion')
 }

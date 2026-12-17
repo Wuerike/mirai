@@ -7,7 +7,7 @@ export * from './sessionMessage.ts'
 
 export const PROTOCOL_VERSION = 1 as const
 // Bump when the desktop requires new service commands or incompatible command semantics.
-export const SERVICE_API_REVISION = 26
+export const SERVICE_API_REVISION = 27
 
 export const accessModes = ['ask-for-approval','full-access'] as const
 export type AccessMode = typeof accessModes[number]
@@ -21,11 +21,6 @@ export type Data = Record<string, unknown>
 const targetKeys = ['environmentId', 'workspaceId', 'sessionId', 'conversationId', 'turnId', 'projectId', 'worktreeId'] as const
 export type Target = { environmentId: string } & Partial<Record<(typeof targetKeys)[number], string>>
 
-export interface SessionViewConfirmation {
-  target: Target
-  provider: string
-}
-
 export interface SessionCommandContext extends Data {
   provider:ProviderName
   threadId:string|null
@@ -36,17 +31,6 @@ export interface SessionCommandCatalog extends Data {
   status:'loading'|'ready'|'empty'
   context:SessionCommandContext
   commands:{name:string;description:string;argumentHint:string}[]
-}
-
-export interface SessionViewStatus extends Data {
-  provider: string
-  view: 'chat' | 'terminal'
-  phase: 'idle' | 'opening' | 'terminal' | 'returning'
-  terminalId?: string
-  canOpenTerminal: boolean
-  canReturnToChat: boolean
-  confirmation?: SessionViewConfirmation
-  issue?: Message
 }
 
 export interface Command {

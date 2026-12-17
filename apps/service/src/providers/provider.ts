@@ -1,9 +1,6 @@
-import { appError, type AccessMode, type ChatModel, type Data, type EffortLevel, type Message, type SessionMessageSender } from '@mirai/contracts'
+import type { AccessMode, ChatModel, Data, EffortLevel, Message, SessionMessageSender } from '@mirai/contracts'
 import type { Answer, Ask } from '../sessions/requests'
 import type { TimelineEvent } from './translate'
-import type { AgentProgram } from './program'
-import type { SessionViewOrigin } from '../sessions/sessionViewState'
-import type { NativeViewHistory } from '../sessions/importNativeHistory'
 
 export type ProviderRejection = 'quota' | 'context' | 'other'
 export class ProviderRejected extends Error {
@@ -68,32 +65,6 @@ export function accessUnchanged(before: ProviderAccess, after: ProviderAccess) {
 
 export type ProviderId = 'claude' | 'codex' | 'opencode' | 'copilot'
 
-export interface SessionTerminalContext {
-  threadId:string
-  title:string
-  model?:string
-  effort?:EffortLevel
-}
-
-export interface SessionTerminalPlan {
-  /** Provider-verified native conversation, profile, directory and checkpoint. */
-  origin: SessionViewOrigin
-  program: AgentProgram
-  args: string[]
-  applyNativePolicy?:()=>Promise<void>
-}
-
-/** A transfer can proceed only after the source transport has released its process. */
-// The acpx cleanup budget is eight seconds. Allow the Windows host to report process exit afterwards.
-export async function awaitAgentExit(closing: void | Promise<void>, timeoutMs=process.platform==='win32'?12000:8000) {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    await Promise.race([closing,new Promise<never>((_,reject)=>{
-      timer=setTimeout(()=>reject(appError('agentExitUnconfirmed')),timeoutMs)
-    })])
-  } finally { clearTimeout(timer) }
-}
-
 export interface ChatProvider {
   readonly running:boolean
   readonly openedModel?:{model:string;effort?:EffortLevel}
@@ -103,8 +74,6 @@ export interface ChatProvider {
   send(thread:string,content:Content,options?:{priority?:'now';composed?:boolean}):Promise<string>
   sendReviewed?(thread:string,text:string):Promise<string>
   history(thread:string):Promise<Data[]>
-  prepareTerminal?(context:SessionTerminalContext):Promise<SessionTerminalPlan>
-  readTerminalHistory?(origin:SessionViewOrigin):Promise<NativeViewHistory>
   findHandoffReceipt?(thread:string,marker:string,turnId?:string):Promise<string|undefined>
   interrupt():Promise<void>
   /** Process-backed providers resolve only after their child has exited. */
@@ -115,7 +84,6 @@ export interface ChatProvider {
   readModelCatalog?(signal:AbortSignal):Promise<ChatModel[]>
   commands():Promise<NativeCommand[]>
   refreshCommands?():Promise<void>
-  terminalCommands?():readonly NativeCommand[]
   runCommand?(thread:string,content:Content):Promise<string>
   setModel(model?:string):Promise<void>
   setEffort?(effort?:EffortLevel):Promise<void>
@@ -124,5 +92,4 @@ export interface ChatProvider {
 export type ProviderFactory = (cwd:string,emit:(event:ProviderEvent)=>void,permissions:Permissions)=>ChatProvider
 export type ProviderRegistry = Partial<Record<ProviderId,ProviderFactory>> & {
   checkInstallation?: (provider:ProviderId,cwd:string)=>Promise<unknown>
-  terminalProviders?: readonly ProviderId[]
 }

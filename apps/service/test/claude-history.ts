@@ -43,7 +43,7 @@ test('Claude lê o histórico depois de mudar para subdiretórios da atividade',
   assert.deepEqual((await getClaudeSession(cwd,id,env))?.messages.map(message=>message.uuid),[first.uuid,reply.uuid,later.uuid])
 })
 
-test('MIRAI-SESSION-VIEW T10 Claude valida diretórios do WSL na transcrição lida pelo host',async t=>{
+test('Claude valida diretórios do WSL na transcrição lida pelo host',async t=>{
   const {config}=await profile(t)
   const canonical='/home/mirai/atividade'
   const folder=join(config,'projects',canonical.replace(/[^A-Za-z0-9]/g,'-'))

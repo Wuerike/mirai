@@ -8,7 +8,6 @@ import { approveAcpx,askAcpx } from './acpxPermissions'
 import { sessionMcp } from './mcp'
 import { currentAccess,isNativeCommandName,providerCommandName,providerMessageText,
   type ChatProvider,type Content,type NativeCommand,type OpenOptions,type Permissions,type ProviderEvent,type ProviderId } from './provider'
-import type { NativeViewHistory } from '../sessions/importNativeHistory'
 import type { AgentProgram } from './program'
 import { filterAcpOutput,mapAcpInput } from './acpxInput'
 import { wslAcpPath } from './acpxProgram'
@@ -56,7 +55,6 @@ export class AcpxConversation implements ChatProvider {
   private handle?:AcpRuntimeHandle
   protected thread=''
   protected program?:AgentProgram
-  protected created=false
   protected hasPrompted=false
   private closing?:Promise<void>
   private processes=new Set<Promise<void>>()
@@ -83,7 +81,6 @@ export class AcpxConversation implements ChatProvider {
     return this.permissions?currentAccess(this.permissions):{mode:'ask-for-approval' as const,mediated:true}
   }
 
-  protected nativeCommands(){return this.catalog}
   protected get activeTurnId(){return this.active?.id}
   protected toolItemId(turnId:string,toolId:string){return `${turnId}:${toolId}`}
 
@@ -141,7 +138,6 @@ export class AcpxConversation implements ChatProvider {
       if(!thread||id&&thread!==id)throw appError('agentAcpInvalidConversation',this.provider)
       this.thread=thread
       this.program=agent.program
-      this.created=id===undefined
       this.config=hasRecords(status.details?.configOptions)
       this.steering=(await runtime.getCapabilities?.({handle:this.handle}))?.steer===true
       this.instructions=agent.nativeInstructions?'':instructions
@@ -384,8 +380,8 @@ export class AcpxConversation implements ChatProvider {
     if(thread!==this.thread)throw appError('agentAcpInvalidConversation',this.provider)
     return this.past
   }
-  protected userHistory(messages:NativeViewHistory['messages']):Data[]{
-    return messages.filter(message=>message.role==='user').map(message=>{
+  protected userHistory(messages:readonly {id:string;text:string}[]):Data[]{
+    return messages.map(message=>{
       const {id,text}=message
       return {id,status:'completed',items:[{type:'userMessage',content:[{type:'text',text}]}]}
     })
