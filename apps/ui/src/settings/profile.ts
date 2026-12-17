@@ -39,23 +39,29 @@ function accept(doc:Doc,text:string){
  window.dispatchEvent(new StorageEvent('storage',{key:'mirai.appearance'}))
  window.dispatchEvent(new Event('mirai-defaults'))
 }
+// The main process serializes writes. Chain rapid controls against the most
+// recent submitted text so acknowledgements cannot rewind the active choice.
+let submitted:string|undefined
+let revision=0
 export async function bootProfile(){
  const open=window.mirai?.openPreferences
  if(!open)return
  async function refresh(initial=false){
   try{
+   const started=revision
    const files=await open!(...initial?seed():['{}','[]'] as const)
    const errors:string[]=[]
-   for(const doc of ['settings','keys'] as const)try{accept(doc,files[doc])}catch(err){errors.push(doc+' '+String(err))}
+   for(const doc of ['settings','keys'] as const)try{if(doc==='keys'||(started===revision&&submitted===undefined))accept(doc,files[doc])}catch(err){errors.push(doc+' '+String(err))}
    publish({error:errors.join('\n')})
   }catch(error){publish({error:String(error)})}
  }
  window.mirai?.watchPreferences?.(()=>void refresh())
  await refresh(true)
 }
-export async function saveDocument(doc:Doc,next:string,base=state[doc]){
+export async function saveDocument(doc:Doc,next:string,base=state[doc],request?:number){
  try{
   const result=await window.mirai?.savePreferenceFile?.(doc,base,next)
+  if(request!==undefined&&request!==revision)return !result?.conflicts.length
   if(result?.conflicts.length){
    publish({conflict:{doc,base,next,disk:result.text,fields:result.conflicts}})
    return false
@@ -66,10 +72,14 @@ export async function saveDocument(doc:Doc,next:string,base=state[doc]){
  }catch(error){publish({error:String(error)});return false}
 }
 export function updateSettings(patch:Settings){
- const base=state.settings
+ const base=submitted??state.settings
  let text=base
  for(const [key,value] of Object.entries(patch))text=editConfig(text,[key],value)
- return saveDocument('settings',text,base)
+ const request=++revision
+ submitted=text
+ return saveDocument('settings',text,base,request).finally(()=>{
+  if(request===revision)submitted=undefined
+ })
 }
 export async function resolveConflict(local:boolean){
  const c=state.conflict

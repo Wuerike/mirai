@@ -111,6 +111,7 @@ async function start() {
   }
   process.on('message', async ({ id, action, value }) => {
     if (action === 'quit') {
+      await prefs.drain()
       app.quit()
       return
     }

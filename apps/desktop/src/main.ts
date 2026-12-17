@@ -20,6 +20,7 @@ const origin = pathToFileURL(ui).href
 const sandbox = pathToFileURL(join(__dirname, '../ui/sandbox.html')).href
 const windows = new Map<number, Map<string, () => void>>()
 let language:ReturnType<typeof desktopLocale>
+let preferences:Preferences
 let quitting = false
 let prepared = false
 let updates:Awaited<ReturnType<typeof desktopUpdates>>|undefined
@@ -52,7 +53,7 @@ function openWindow() {
     event.preventDefault()
     if(flushing)return
     flushing=true
-    void contents.executeJavaScript('window.miraiFlushEdits?.()').then(()=>{
+    void contents.executeJavaScript('window.miraiFlushEdits?.()').then(()=>preferences.drain()).then(()=>{
       readyToClose=true
       if (quitting) app.quit()
       else window.close()
@@ -145,7 +146,7 @@ app.whenReady().then(async () => {
     }
     return themes(action,id,kind)
   })
-  const preferences=new Preferences(profile,()=>{for(const win of BrowserWindow.getAllWindows())win.webContents.send("preferences:changed")})
+  preferences=new Preferences(profile,()=>{for(const win of BrowserWindow.getAllWindows())win.webContents.send("preferences:changed")})
   app.once("will-quit",()=>preferences.close())
   ipcMain.handle("preferences:open",(event,settings,keys)=>{verified(event);return preferences.open(settings,keys)})
   ipcMain.handle("preferences:save",(event,doc,base,next)=>{verified(event);return preferences.save(doc,base,next)})

@@ -54,7 +54,7 @@ export function Shortcuts(){
     else groups.set(row.scope,[row])
   }
   return <section className="field-group"><label>{t('searchCommands')}<input type="search" ref={search} value={filter} onChange={e=>setFilter(e.target.value)}/></label>
-    <button type="button" data-reset-keys disabled={busy||!Object.keys(overrides).length} onClick={()=>void save({})}>{t('restoreDefaultShortcuts')}</button>
+    <button type="button" data-reset-keys aria-busy={busy} disabled={busy||!Object.keys(overrides).length} onClick={()=>void save({})}>{t('restoreDefaultShortcuts')}</button>
     {editing&&<Dialog label={t('changeShortcut')} onClose={closeRecorder}>
       <h2>{editing.label}</h2><p>{scopes[editing.scope].label}</p>
       <label>{t('pressTheNewShortcut')}<input ref={captureInput} data-key-capture readOnly value={key} onKeyDown={event=>{

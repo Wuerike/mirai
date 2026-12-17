@@ -170,7 +170,7 @@ test('KEYS-04 restauração aplica os atalhos originais',async t=>{
   await reloadWithMenu('Ctrl+Alt+F6')
   await shortcuts(page)
   await page.eval(()=>document.querySelector('[data-reset-keys]').click())
-  await waitFor(page,()=>document.querySelector('[data-reset-keys]').disabled)
+  await waitFor(page,()=>document.querySelector('[data-reset-keys][aria-busy=false]')?.disabled)
   assert.deepEqual(await rendered(),originals)
   assert.deepEqual((await page.menuShortcuts()).find(row=>row.role==='reload'),originalMenu)
   assert.equal(await page.menuKey('Ctrl+Alt+F6'),null)

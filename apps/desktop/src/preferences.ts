@@ -18,6 +18,7 @@ export class Preferences{
  private watcher?:FSWatcher
  private timer?:NodeJS.Timeout
  private tail=Promise.resolve()
+ drain(){return this.tail}
  constructor(private dir:string,private changed:()=>void){}
  private file(doc:Doc){return join(this.dir,doc==='settings'?'settings.json':'keybindings.json')}
  private queue<T>(fn:()=>Promise<T>){
