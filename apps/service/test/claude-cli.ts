@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { once } from 'node:events'
-import { mkdir,mkdtemp,rm,writeFile } from 'node:fs/promises'
+import { access,mkdir,mkdtemp,rm,writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Data } from '@mirai/contracts'
@@ -270,8 +270,14 @@ test('MIRAI-SESSION-VIEW T15 Claude exibe a saída do comando nativo e o texto c
 
 test('PACK Claude não abre substituta e isola resumo sem ferramentas',async t=>{
   const cwd=await mkdtemp(join(tmpdir(),'mirai-claude-summary-'))
-  const missing=new Claude(cwd,()=>{},permissions,async()=>assert.fail('Retomada inválida não inicia processo'))
-  await assert.rejects(missing.open(thread,[],undefined,{strictResume:true}),/retomada/)
+  const marker=join(cwd,'processo-iniciado')
+  const missing=new Claude(cwd,()=>{},permissions,async path=>({
+    ...await claudeProgram()(path),env:{...process.env,CLAUDE_CONFIG_DIR:join(cwd,'perfil-vazio')},
+    prefix:['-e','require("node:fs").writeFileSync(process.argv[1], "iniciado")',marker,'--'],
+  }))
+  await assert.rejects(missing.open(thread,[],undefined,{strictResume:true}),
+    {issue:{code:'claudeConversationUnavailableForResume',args:[]}})
+  await assert.rejects(access(marker),{code:'ENOENT'})
   const events:ProviderEvent[]=[]
   const summary=new Claude(cwd,event=>events.push(event),undefined,claudeProgram('summary'))
   t.after(async()=>{summary.close();await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})})
