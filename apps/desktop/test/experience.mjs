@@ -6646,6 +6646,11 @@ test('ACPX-UI CMD-04 executa comando e mostra resultado sem trocar de visão',as
   await page.key('Enter')
   await visibleTranscript(page,['Revisão de arquivo.md concluída'])
   await t.waitFor(async()=>assert.ok((await transport(page)).some(row=>row.action==='nativeCommand'&&row.text==='/review arquivo.md')))
+  assert.ok((await transport(page)).every(row=>row.action!=='send'||row.text!=='/review arquivo.md'))
+  await commandFixture(page,'claude',[])
+  await packCommand(page,'chat.send',origin,{text:'/review arquivo.md'})
+  await visibleTranscript(page,['Revisão de arquivo.md concluída','Texto recebido: /review arquivo.md'])
+  assert.equal((await transport(page)).filter(row=>row.action==='nativeCommand'&&row.text==='/review arquivo.md').length,1)
   assert.equal((await packCommand(page,'session.view',origin)).terminalId,undefined)
   assert.ok(await page.eval(s=>!!document.querySelector(s+'[aria-pressed=true]'),paneMode('chat')))
 })
@@ -6688,7 +6693,37 @@ test('ACPX-UI ERR-01 ignora atualização de um contexto anterior',async t=>{
   await packOpenSession(page,'Catálogo atual')
   await invokeSlashMenu(page)
   await t.waitFor(async()=>assert.deepEqual(await slashLabels(page),['/atual']))
+  const cursor=await withStore(page,store=>store.events(0).at(-1)?.sequence??0)
   await seed(first,'atrasado')
-  await writeFile(join(page.dir,'session-view-command-change-claude'),'atrasado')
-  await t.waitFor(async()=>assert.deepEqual(await slashLabels(page),['/atual']))
+  await writeFile(join(page.dir,`session-view-command-change-claude-${first}`),'atrasado')
+  await t.waitFor(async()=>assert.ok(await withStore(page,store=>store.events(cursor).some(event=>
+    event.kind==='chat.commands.changed'&&event.target.sessionId===origin.sessionId&&event.payload.context.threadId===first))))
+  await page.eval(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+  assert.deepEqual(await slashLabels(page),['/atual'])
+  await seed(second,'atual-revisado')
+  await writeFile(join(page.dir,`session-view-command-change-claude-${second}`),'atual-revisado')
+  await t.waitFor(async()=>assert.deepEqual(await slashLabels(page),['/atual-revisado']))
+})
+
+test('ACPX-UI POL-02 envia o formulário com o campo opcional em branco',async t=>{
+  const {page,origin}=await activeSessionFixture(t)
+  await packCommand(page,'chat.send',origin,{text:'AGUARDAR FORMULÁRIO ACP'})
+  const card='.request-card.question.pending'
+  await waitFor(page,selector=>document.querySelector(selector)?.textContent.includes('Sufixo (opcional)'),card)
+  assert.equal(await page.eval(selector=>document.querySelector(selector+' .request-actions button').disabled,card),true)
+  await clickCenter(page,card+' .request-option:first-child')
+  const submit=card+' .request-actions button:enabled'
+  await page.eval(selector=>document.querySelector(selector).scrollIntoView({block:'nearest'}),submit)
+  await waitFor(page,selector=>{
+    const button=document.querySelector(selector),rect=button.getBoundingClientRect()
+    return button.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2))
+  },submit)
+  await clickCenter(page,submit)
+  const thread=(await packCommand(page,'chat.commands',origin)).context.threadId
+  const answered=async()=>(await transport(page)).filter(row=>row.action==='formAnswer')
+  await t.waitFor(async()=>assert.equal((await answered()).length,1),{timeout:5000}).catch(async error=>{
+    const requests=await withStore(page,store=>store.events(0).filter(event=>event.kind==='chat.request').map(event=>event.payload))
+    throw Error(JSON.stringify(requests),{cause:error})
+  })
+  assert.deepEqual((await answered()).map(row=>[row.thread,row.answers]),[[thread,{Formato:'JSON'}]])
 })

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { access,mkdtemp,readFile,rm } from 'node:fs/promises'
+import { access,mkdtemp,readFile,rm,writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join,resolve } from 'node:path'
 import test,{type TestContext} from 'node:test'
@@ -49,6 +49,14 @@ test('ACPX-02 entrega texto e ferramentas na sessão de origem',{timeout:30000},
   const f=await fixture(t), app=f.create(), thread=await app.open()
   const turn=await app.send(thread,{text:'trace'})
   assert.deepEqual(await app.commands(),[{name:'inspect',description:'Inspect',argumentHint:'path'}])
+  const release=join(f.cwd,'release-trace')
+  await t.waitFor(()=>{
+    assert.ok(f.events.some(event=>event.kind==='item'&&event.turnId===turn&&event.item.kind==='text'&&
+      event.item.streaming&&event.item.text==='fixture: '))
+    assert.ok(f.events.some(event=>event.kind==='item'&&event.turnId===turn&&event.item.kind==='tool'&&
+      event.item.state==='running'))
+    assert.ok(!f.events.some(done(turn)))
+  },{timeout:5000}).finally(()=>writeFile(release,''))
   const result=await f.next(done(turn))
   assert.equal(result.kind==='completed'&&result.status,'completed')
   const items=f.events.filter(event=>event.kind==='item')
@@ -63,10 +71,22 @@ test('ACPX-02 entrega texto e ferramentas na sessão de origem',{timeout:30000},
 
 test('ACPX-03 envia a imagem no turno correspondente',{timeout:30000},async t=>{
   const f=await fixture(t), app=f.create(), thread=await app.open()
-  const turn=await app.send(thread,{text:'image',images:[{mediaType:'image/png',data:'aW1hZ2U='}]})
+  const images=[{mediaType:'image/png',data:'aW1hZ2U='},{mediaType:'image/jpeg',data:'c2VndW5kYQ=='}]
+  const turn=await app.send(thread,{text:'image',images})
   await f.next(done(turn))
-  assert.ok(f.events.some(event=>event.kind==='item'&&event.turnId===turn&&event.item.kind==='text'&&
-    event.item.text==='image: image/png aW1hZ2U='))
+  assert.deepEqual(JSON.parse(finalText(f,turn)),images.map(image=>[image.mediaType,image.data]))
+  assert.ok(f.events.filter(event=>event.kind==='item').every(event=>event.threadId===thread&&event.turnId===turn))
+})
+
+test('ACPX-ERR-01 isola texto, ferramenta e catálogo de outro vínculo',{timeout:30000},async t=>{
+  const f=await fixture(t),app=f.create(),thread=await app.open()
+  const initial=await app.commands()
+  assert.deepEqual(initial.map(command=>command.name),['inspect'])
+  const turn=await app.send(thread,{text:'foreign-update'})
+  await f.next(done(turn))
+  assert.equal(finalText(f,turn),'active text')
+  assert.ok(f.events.every(event=>event.kind!=='item'||event.item.kind!=='tool'))
+  assert.deepEqual(await app.commands(),initial)
 })
 
 test('ACPX-04 cancela o turno ativo e publica o desfecho',{timeout:30000},async t=>{

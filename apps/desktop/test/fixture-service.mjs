@@ -54,9 +54,9 @@ Claude.prototype.send = async function(threadId, {text}) {
   const event = (kind, data) => this.emit({ kind, turnId, threadId, at: Date.now(), ...data })
   const tool = (name, args) => event('tool', { tool:name, args, requestId:randomUUID(), callId:randomUUID() })
   setTimeout(() => {
-    if (sessionView&&text==='/review arquivo.md') {
+    if (sessionView&&text.startsWith('/review ')) {
       event('started',{})
-      event('item',{item:{kind:'text',itemId:randomUUID(),text:'Revisão de arquivo.md concluída',streaming:false,at:Date.now()}})
+      event('item',{item:{kind:'text',itemId:randomUUID(),text:'Texto recebido: '+text,streaming:false,at:Date.now()}})
       event('completed',{status:'completed',durationMs:1})
     } else if (text.startsWith('PACK testar escrita ')) {
       const path = text.slice('PACK testar escrita '.length), id = randomUUID()
@@ -147,7 +147,8 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
     if(sessionView&&!this.summary){
       this.sessionViewThread=thread
       const change=join(dir,'session-view-command-change-'+agent)
-      const revision=()=>existsSync(change)?readFileSync(change,'utf8'):undefined
+      const scoped=join(dir,`session-view-command-change-${agent}-${thread}`)
+      const revision=()=>[change,scoped].map(file=>existsSync(file)?readFileSync(file,'utf8'):'').join('\n')
       let previous=revision()
       this.commandTicker=setInterval(()=>{
         const current=revision()
@@ -239,7 +240,16 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
   }
   if(sessionView){
     Agent.prototype.runCommand=async function(thread,content){
-      trace({action:'nativeCommand',thread,agent,text:content.text})
+      const turnId=randomUUID(),at=Date.now()
+      trace({action:'nativeCommand',thread,agent,text:content.text,turnId})
+      if(content.text.startsWith('/review ')){
+        const file=content.text.slice('/review '.length)
+        const event=(kind,data)=>this.emit({kind,threadId:thread,turnId,at,...data})
+        event('started',{})
+        event('item',{item:{kind:'text',itemId:randomUUID(),text:`Revisão de ${file} concluída`,streaming:false,at}})
+        event('completed',{status:'completed',durationMs:1})
+        return turnId
+      }
       return this.send(thread,content)
     }
     function transcript(threadId) {
@@ -300,6 +310,15 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
     }
     if(content.text==='AGUARDAR FERRAMENTA'){
       void this.permissions.ask(turnId,{kind:'approval',tool:'Write',input:{path:'notas'},grantable:false}).then(end)
+      return turnId
+    }
+    if(content.text==='AGUARDAR FORMULÁRIO ACP'){
+      const questions=[{question:'Formato',options:[{label:'JSON'},{label:'Texto'}],multiSelect:false,required:true},
+        {question:'Sufixo',options:[],multiSelect:false,required:false}]
+      void this.permissions.ask(turnId,{kind:'question',tool:'AskUserQuestion',input:{},questions}).then(answer=>{
+        trace({action:'formAnswer',thread:threadId,turnId,answers:answer.answers})
+        end()
+      })
       return turnId
     }
     if(this.summary && existsSync(join(dir,'segurar-resumo'))){

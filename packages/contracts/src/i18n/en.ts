@@ -1011,6 +1011,7 @@ export const en = {
     claudeExitPlanModePrompt: "Claude wants to exit plan mode and start executing",
     reasonForDenial: "Reason for denial",
     optionalDenialReason: "Reason, optional…",
+    optionalQuestion: "{0} (optional)",
     deny: "Deny",
     allow: "Allow",
     allowOnce: "Allow once",

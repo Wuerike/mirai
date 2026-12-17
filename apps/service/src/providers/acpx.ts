@@ -10,7 +10,7 @@ import { currentAccess,isNativeCommandName,providerCommandName,providerMessageTe
   type ChatProvider,type Content,type NativeCommand,type OpenOptions,type Permissions,type ProviderEvent,type ProviderId } from './provider'
 import type { NativeViewHistory } from '../sessions/importNativeHistory'
 import type { AgentProgram } from './program'
-import { mapAcpInput } from './acpxInput'
+import { filterAcpOutput,mapAcpInput } from './acpxInput'
 import { wslAcpPath } from './acpxProgram'
 import { outputHead,type ChatItem,type ToolState,type Usage } from './translate'
 
@@ -94,6 +94,7 @@ export class AcpxConversation implements ChatProvider {
   }
 
   protected observeSessionUpdate(_sessionId:string,_update:Data){}
+  protected observeForeignSessionUpdate(_sessionId:string,_update:Data){}
 
   protected async setNativeMode(mode:string){
     const {runtime,handle}=this.live()
@@ -116,6 +117,7 @@ export class AcpxConversation implements ChatProvider {
         const child=launchProcess(command,args,spawnOptions)
         if(agent.program)mapAcpInput(child,message=>this.decorate(message,agent.program,
           agent.nativeInstructions?instructions:undefined,options.summary))
+        filterAcpOutput(child,message=>this.discardForeignUpdate(message,id))
         return this.trackProcess(child)
       },
       agentRegistry:exports.createAgentRegistry({overrides:{[this.provider]:agent.argv}}),
@@ -184,6 +186,15 @@ export class AcpxConversation implements ChatProvider {
     this.processes.add(exited)
     void exited.then(()=>this.processes.delete(exited))
     return child
+  }
+
+  private discardForeignUpdate(message:Data,resumeId?:string){
+    const thread=this.thread||resumeId
+    if(!thread||message.method!=='session/update'||'id' in message||!isRecord(message.params))return false
+    const {sessionId,update}=message.params
+    if(sessionId===thread)return false
+    if(typeof sessionId==='string'&&isRecord(update))this.observeForeignSessionUpdate(sessionId,update)
+    return true
   }
 
   private observe(message:AcpJsonRpcMessage){

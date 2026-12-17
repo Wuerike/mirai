@@ -1013,6 +1013,7 @@ export const ptBR = {
     claudeExitPlanModePrompt: "O Claude quer sair do modo de plano e começar a executar",
     reasonForDenial: "Motivo da negação",
     optionalDenialReason: "Motivo, opcional…",
+    optionalQuestion: "{0} (opcional)",
     deny: "Negar",
     allow: "Permitir",
     allowOnce: "Permitir uma vez",

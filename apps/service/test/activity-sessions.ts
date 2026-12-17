@@ -13,7 +13,6 @@ import './installer'
 import './packaging'
 import './workspace-access'
 import './profile-upgrade'
-import './profile-upgrade'
 import './terminal-shell'
 import assert from 'node:assert/strict'
 import { execFileSync,spawn } from 'node:child_process'
@@ -196,7 +195,7 @@ async function fixture(t:TestContext,{offline=false,accessMode='full-access',pro
   process.env.MIRAI_WORKSPACE_ROOT=join(dir,'workspaces')
   const db=join(dir,'mirai.sqlite'), store=new Store(db,env.environmentId),chats=chatsFor(store,providers??fixtureProviders())
   t.after(async()=>{
-    await chats.close();closeTerminals(store);store.close()
+    if(store.sql.isOpen){await chats.close();closeTerminals(store);store.close()}
     if(old===undefined)delete process.env.MIRAI_WORKSPACE_ROOT;else process.env.MIRAI_WORKSPACE_ROOT=old
     await rm(dir,{recursive:true,force:true,maxRetries:8,retryDelay:100})
   })
@@ -208,12 +207,12 @@ async function fixture(t:TestContext,{offline=false,accessMode='full-access',pro
   const first=initial[0].target
   const create=async(payload:Data={})=>(await call('session.create',scope,payload)).target as Target
   const tool=(target:Target,name:string,args:Data={})=>chats['tool'](chats.session(target),{kind:'tool',threadId:'test',requestId:'test',callId:randomUUID(),tool:name,args})
-  function checkout(state='Pronta') {
-    const tree=randomUUID(),project=randomUUID(),cwd=join(path,'worktrees',tree)
+  function checkout(state='Pronta',workspace=scope.workspaceId!,directory=path) {
+    const tree=randomUUID(),project=randomUUID(),cwd=join(directory,'worktrees',tree)
     mkdirSync(cwd,{recursive:true})
     store.sql.prepare('INSERT INTO projects VALUES(?,?,?,?)').run(project,'api',join(dir,project),'main')
-    store.sql.prepare('INSERT INTO inclusions VALUES(?,?,?,?)').run(scope.workspaceId!,project,'main',state)
-    store.sql.prepare('INSERT INTO worktrees(id,workspace_id,project_id,path,commit_id) VALUES(?,?,?,?,?)').run(tree,scope.workspaceId!,project,cwd,'abc')
+    store.sql.prepare('INSERT INTO inclusions VALUES(?,?,?,?)').run(workspace,project,'main',state)
+    store.sql.prepare('INSERT INTO worktrees(id,workspace_id,project_id,path,commit_id) VALUES(?,?,?,?,?)').run(tree,workspace,project,cwd,'abc')
     return {tree,cwd}
   }
   return {store,chats,db,dir,scope,path,call,create,tool,checkout,open,sent,first,creation}
@@ -3926,25 +3925,32 @@ async function acpxContinuity(t:TestContext){
     {id:'terminal-answer',role:'assistant' as const,text:'Resposta no terminal',at:20}]
   const profile=(provider:string)=>join(profiles,provider+'.jsonl')
   const terminalProfile=(provider:string)=>join(profiles,provider+'-terminal.json')
+  const lateReceipts=new Map<string,{id:string;text:string}>()
   const sent=(provider:string):string[]=>existsSync(profile(provider))?
     readFileSync(profile(provider),'utf8').trim().split('\n').filter(Boolean).map(line=>JSON.parse(line)):[]
   const ready=(provider:string)=>writeFileSync(profile(provider),'')
   const providers:ProviderRegistry={terminalProviders:['claude']}
   for(const provider of ['claude','copilot'] as const){
     providers[provider]=(cwd,emit,permissions)=>{
+      const program={binary:process.execPath,command:process.execPath,prefix:[],cwd,processCwd:cwd,env:process.env,fromWindows:false}
       const app=new AcpxConversation(cwd,provider,emit,()=>({
-        cwd,argv:[process.execPath,resolve('apps/service/test/fixtures/acpx-agent.mjs')],
+        cwd,program,argv:[process.execPath,resolve('apps/service/test/fixtures/acpx-agent.mjs')],
         env:{MIRAI_FIXTURE_ACPX_ID:'saved-'+provider,MIRAI_FIXTURE_ACPX_LOG:profile(provider)},
       }),permissions)
+      const history=app.history.bind(app)
       return Object.assign(app,{
+        history:async(thread:string)=>{
+          const recorded=await history(thread), receipt=lateReceipts.get(thread)
+          return receipt?[...recorded,{id:receipt.id,status:'completed',items:[{type:'userMessage',
+            content:[{type:'text',text:receipt.text}]}]}]:recorded
+        },
         prepareTerminal:async({threadId}:SessionTerminalContext)=>{
           const origin={provider,threadId,profile:profile(provider),cwd,checkpoint:null}
           const script=[
             'process.stdout.write("\\x1b[?2004h❯");process.stdin.resume()',
             'process.stdin.on("data",()=>{require("node:fs").writeFileSync(process.argv[1],process.argv[2]);process.exit(0)})',
           ].join(';')
-          return {origin,args:['-e',script,terminalProfile(provider),JSON.stringify(terminalMessages)],
-            program:{binary:process.execPath,command:process.execPath,prefix:[],cwd,processCwd:cwd,env:process.env,fromWindows:false}}
+          return {origin,args:['-e',script,terminalProfile(provider),JSON.stringify(terminalMessages)],program}
         },
         readTerminalHistory:async(origin:SessionViewOrigin)=>{
           assert.deepEqual([origin.profile,origin.threadId,origin.cwd],[profile(provider),'saved-'+provider,cwd])
@@ -3955,6 +3961,19 @@ async function acpxContinuity(t:TestContext){
     }
   }
   const f=await fixture(t,{providers})
+  const reopen=async(...targets:Target[])=>{
+    for(const target of targets)await f.chats.disconnectSession(target.sessionId!)
+    await f.chats.close()
+    closeTerminals(f.store)
+    f.store.close()
+    const store=new Store(f.db,env.environmentId),chats=chatsFor(store,providers)
+    const close=async()=>{
+      for(const target of targets)await chats.disconnectSession(target.sessionId!)
+      await chats.close()
+      store.close()
+    }
+    return {store,chats,close,call:(action:string,target:Target,payload:Data={})=>dispatch(store,command(action,target,payload))}
+  }
   const history=(target=f.first)=>f.store.events(0).filter(event=>event.target.conversationId===target.conversationId)
   const send=async(text:string,target=f.first)=>{
     const count=history(target).filter(event=>event.kind==='turn.completed').length
@@ -3967,8 +3986,83 @@ async function acpxContinuity(t:TestContext){
     assert.equal(readSessionView(f.store,f.first.sessionId!)?.profile,profile('claude'))
     return String(result.terminalId)
   }
-  return {...f,send,history,enter,sent,ready,providers}
+  return {...f,send,history,enter,sent,ready,providers,reopen,lateReceipts}
 }
+
+function acpxAnswers(store:Store,target:Target){
+  return store.events(0).filter(event=>event.target.conversationId===target.conversationId&&event.kind==='chat.item'&&
+    event.payload.kind==='text'&&event.payload.streaming===false).map(event=>event.payload)
+}
+
+test('ACPX-05 serviço injeta a mensagem escolhida e drena a fila em ordem',{timeout:50000},async t=>{
+  const f=await acpxContinuity(t)
+  await f.call('chat.send',f.first,{text:'hold'})
+  await t.waitFor(()=>assert.ok(f.history().some(event=>event.kind==='chat.item'&&event.payload.text==='held')),{timeout:10000})
+  const active=f.history().find(event=>event.kind==='turn.started')?.target.turnId
+  for(const text of ['fila A','agora','fila B'])await f.call('chat.send',f.first,{text})
+  const waiting=queued(f.store,f.first)
+  assert.deepEqual(waiting.map(item=>item.text),['fila A','agora','fila B'])
+  assert.deepEqual(f.sent('claude'),['hold'])
+  await f.call('chat.queue.sendNow',f.first,{id:waiting[1].id})
+  await t.waitFor(()=>assert.equal(f.history().filter(event=>event.kind==='turn.completed').length,3),{timeout:20000})
+  const steered=f.history().filter(event=>event.kind==='chat.item'&&String(event.payload.text).includes('steered: agora'))
+  assert.ok(steered.length>0&&steered.every(event=>event.target.turnId===active))
+  assert.deepEqual(f.sent('claude'),['hold','fila A','fila B'])
+  assert.deepEqual(queued(f.store,f.first),[])
+})
+
+test('ACPX-06 serviço recupera a última configuração após reiniciar',{timeout:50000},async t=>{
+  const f=await acpxContinuity(t)
+  await f.send('Antes da escolha')
+  const choice={provider:'claude',model:'model-b',effort:'high'}
+  assert.deepEqual(await f.call('chat.configure',f.first,choice),choice)
+  const reopened=await f.reopen(f.first)
+  try{
+    await reopened.call('chat.send',f.first,{text:'choices'})
+    await t.waitFor(()=>assert.deepEqual(acpxAnswers(reopened.store,f.first).map(item=>item.text),
+      ['fixture: Antes da escolha','model-b high']),{timeout:15000})
+    assert.equal(reopened.chats.session(f.first).thread_id,'saved-claude')
+  }finally{await reopened.close()}
+})
+
+test('ACPX-POL-02 serviço devolve respostas distintas e omite o opcional vazio',{timeout:50000},async t=>{
+  const f=await acpxContinuity(t),second=await f.create({provider:'copilot'})
+  const targets=[f.first,second]
+  for(const target of targets)await f.call('chat.send',target,{text:'form-optional'})
+  const pending=(target:Target)=>f.history(target).find(event=>event.kind==='chat.request'&&event.payload.state==='pending')
+  await t.waitFor(()=>assert.ok(targets.every(pending)),{timeout:12000})
+  const requests=targets.map(target=>pending(target)!.payload.requestId)
+  assert.notEqual(requests[0],requests[1])
+  await assert.rejects(f.call('chat.respond',second,{requestId:requests[0],answers:{format:'json'}}))
+  await assert.rejects(f.call('chat.respond',f.first,{requestId:requests[0],answers:{suffix:'csv'}}))
+  await f.call('chat.respond',second,{requestId:requests[1],answers:{format:'text',suffix:'log'}})
+  await f.call('chat.respond',f.first,{requestId:requests[0],answers:{format:'json',suffix:[]}})
+  await t.waitFor(()=>assert.deepEqual(targets.map(target=>acpxAnswers(f.store,target).map(item=>JSON.parse(String(item.text)))),
+    [[{action:'accept',content:{format:'json'}}],[{action:'accept',content:{format:'text',suffix:'log'}}]]),{timeout:15000})
+})
+
+test('ACPX-POL-03 serviço autoriza a atividade de origem e recusa outro worktree',{timeout:50000},async t=>{
+  const f=await acpxContinuity(t)
+  await f.call('session.setAccessMode',f.first,{accessMode:'ask-for-approval'})
+  const other=await f.call('workspace.create',env,{title:'Outra atividade',selection:[]})
+  const local=f.checkout(),outside=f.checkout('Pronta',(other.target as Target).workspaceId!,String(other.path))
+  const insideFile=join(local.cwd,'proof.txt'),outsideFile=join(outside.cwd,'proof.txt')
+  writeFileSync(insideFile,'origem')
+  writeFileSync(outsideFile,'outra atividade')
+  await f.call('chat.send',f.first,{text:`scoped-file ${local.tree} ${outside.tree}`})
+  const pending=()=>f.history().filter(event=>event.kind==='chat.request'&&event.payload.state==='pending')
+  await t.waitFor(()=>assert.equal(pending().length,1),{timeout:15000})
+  assert.equal((pending()[0].payload.input as Data).path,insideFile)
+  assert.equal(readFileSync(insideFile,'utf8'),'origem')
+  await f.call('chat.respond',f.first,{requestId:pending()[0].payload.requestId,decision:'allow'})
+  await t.waitFor(()=>assert.equal(acpxAnswers(f.store,f.first).length,1),{timeout:15000})
+  const result=JSON.parse(String(acpxAnswers(f.store,f.first)[0].text))
+  assert.match(result.outside.content[0].text,/atividade/i)
+  assert.equal(result.outside.isError,true)
+  assert.equal(result.inside.isError,false)
+  assert.equal(readFileSync(insideFile,'utf8'),'escrita autorizada')
+  assert.equal(readFileSync(outsideFile,'utf8'),'outra atividade')
+})
 
 function seedAcpxConversation(f:Awaited<ReturnType<typeof acpxContinuity>>){
   f.store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run('saved-claude',f.first.sessionId!)
@@ -4009,11 +4103,21 @@ test('ACPX-HIS-03 entrega a passagem confirmada com recibo na mesma conversa',{t
   const confirm=await f.call('handoff.confirm',f.first,{id:handoff.id,mode:'history'})
   assert.equal(confirm.state,'delivered')
   assert.equal(f.chats.session(f.first).thread_id,'saved-copilot')
-  assert.equal(f.store.sql.prepare('SELECT receipt FROM agent_handoffs WHERE id=?').get(String(handoff.id))?.receipt?.toString().startsWith('turn:'),true)
-  assert.ok(f.history().some(event=>event.kind==='chat.message'&&event.payload.text==='Pergunta inicial'))
+  const record=f.store.sql.prepare('SELECT turn_id,receipt FROM agent_handoffs WHERE id=?').get(String(handoff.id))
+  assert.equal(typeof record?.turn_id,'string')
+  assert.equal(record?.receipt,`turn:${record?.turn_id}`)
+  const passage=f.sent('copilot').filter(text=>text.startsWith(`Mirai handoff ${handoff.id}\n`))
+  assert.equal(passage.length,1)
+  assert.deepEqual(JSON.parse(passage[0].split('\n').at(-1)!).map((item:Data)=>[item.role,item.text]),
+    [['user','Pergunta inicial'],['claude','fixture: Pergunta inicial']])
+  const connection=await f.chats.connectedProvider(f.first.sessionId!)
+  assert.ok(connection)
+  const turns=await connection.history('saved-copilot')
+  assert.deepEqual(turns.find(turn=>turn.id===record?.turn_id)?.items,
+    [{type:'userMessage',content:[{type:'text',text:passage[0]}]}])
   await f.send('Continuação da conversa')
-  assert.ok(f.history().some(event=>event.kind==='chat.item'&&event.payload.provider==='copilot'&&
-    event.payload.streaming===false&&typeof event.payload.text==='string'&&event.payload.text.endsWith('Continuação da conversa')))
+  assert.deepEqual(acpxAnswers(f.store,f.first).map(item=>[item.provider,item.text]),
+    [['claude','fixture: Pergunta inicial'],['copilot','fixture: Continuação da conversa']])
   assert.equal(f.sent('copilot').filter(text=>text.startsWith(`Mirai handoff ${handoff.id}`)).length,1)
 })
 
@@ -4023,12 +4127,18 @@ test('ACPX-HIS-04 incorpora a volta do terminal uma vez',{timeout:85000},async t
   const id=await f.enter()
   await f.call('terminal.write',f.first,{id,input:'exit\r'})
   await t.waitFor(()=>assert.equal(managedTerminalStatus(f.store,f.first,id)?.exitCode,0),{timeout:12000})
-  const restore=command('session.viewChat',f.first)
-  const result=await Promise.all([dispatch(f.store,restore),dispatch(f.store,restore)])
+  const result=await Promise.all([f.call('session.viewChat',f.first),f.call('session.viewChat',f.first)])
   assert.ok(result.every(state=>state.view==='chat'))
   assert.equal(f.chats.session(f.first).thread_id,'saved-claude')
   assert.deepEqual(f.history().filter(event=>event.payload.source==='terminal').map(event=>event.payload.text),
     ['Pergunta no terminal','Resposta no terminal'])
+  const reopened=await f.reopen(f.first)
+  try{
+    assert.equal((await reopened.call('session.viewChat',f.first)).view,'chat')
+    assert.equal(reopened.chats.session(f.first).thread_id,'saved-claude')
+    assert.deepEqual(reopened.store.events(0).filter(event=>event.target.conversationId===f.first.conversationId&&
+      event.payload.source==='terminal').map(event=>event.payload.text),['Pergunta no terminal','Resposta no terminal'])
+  }finally{await reopened.close()}
 })
 
 test('ACPX-HIS-05 impede envio concorrente enquanto o terminal detém a sessão',{timeout:65000},async t=>{
@@ -4048,13 +4158,38 @@ test('ACPX-HIS-05 impede envio concorrente enquanto o terminal detém a sessão'
 test('ACPX-ERR-02 mantém envio incerto recuperável e sem reenvio',{timeout:70000},async t=>{
   const f=await acpxContinuity(t)
   const destination=await f.create({provider:'copilot'})
+  const image={name:'captura.png',mediaType:'image/png',data:'iVBORw0KGgo='}
+  const ordinary=command('chat.send',f.first,{text:'composer-lost-receipt',images:[image]})
+  assert.equal((await dispatch(f.store,ordinary)).accepted,true)
+  await t.waitFor(()=>assert.ok(f.history().some(event=>event.kind==='turn.completed'&&event.payload.status==='failed')),{timeout:20000})
   const payload={id:destination.sessionId,text:'lost-receipt',operationId:'acpx-uncertain'}
   await f.tool(f.first,'mirai_send_message',payload)
-  const delivery=()=>f.history(destination).findLast(event=>event.kind==='chat.messageDelivery')?.payload.state
-  await t.waitFor(()=>assert.equal(delivery(),'uncertain'),{timeout:20000})
+  const delivery=(store:Store)=>store.events(0).filter(event=>event.target.conversationId===destination.conversationId&&
+    event.kind==='chat.messageDelivery').map(event=>[event.payload.state,event.payload.turnId])
+  await t.waitFor(()=>assert.deepEqual(delivery(f.store),[['uncertain',undefined]]),{timeout:20000})
   assert.equal(JSON.parse(await f.tool(f.first,'mirai_send_message',payload)).delivery,'uncertain')
-  await f.call('chat.reconnect',destination)
-  assert.equal(delivery(),'uncertain')
-  assert.ok(f.history(destination).some(event=>event.kind==='chat.message'&&event.payload.text===payload.text))
-  assert.equal(f.sent('copilot').filter(text=>text.endsWith(payload.text)).length,1)
+  const reopened=await f.reopen(f.first,destination)
+  try{
+    await reopened.call('chat.reconnect',f.first)
+    assert.equal((await dispatch(reopened.store,ordinary)).accepted,true)
+    const history=reopened.store.events(0)
+    const composer=history.filter(event=>event.operationId===ordinary.operationId&&event.kind==='chat.message')
+    assert.equal(composer.length,1)
+    assert.equal(composer[0].payload.text,ordinary.payload.text)
+    const attachment=(composer[0].payload.attachments as Data[])[0]
+    assert.deepEqual(await reopened.call('chat.attachment',f.first,{id:attachment.id}),image)
+    assert.deepEqual(f.sent('claude'),[ordinary.payload.text])
+    await reopened.call('chat.reconnect',destination)
+    assert.deepEqual(delivery(reopened.store),[['uncertain',undefined]])
+    assert.equal(history.filter(event=>event.target.conversationId===destination.conversationId&&
+      event.kind==='chat.message'&&event.payload.text===payload.text).length,1)
+    const sent=f.sent('copilot')
+    assert.equal(sent.length,1)
+    assert.ok(sent[0].endsWith(payload.text))
+    f.lateReceipts.set('saved-copilot',{id:'recibo-tardio',text:sent[0]})
+    await reopened.call('chat.reconnect',destination)
+    await reopened.call('chat.reconnect',destination)
+    assert.deepEqual(delivery(reopened.store),[['uncertain',undefined],['delivered','recibo-tardio']])
+    assert.deepEqual(f.sent('copilot'),sent)
+  }finally{await reopened.close()}
 })

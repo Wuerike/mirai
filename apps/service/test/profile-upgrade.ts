@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
-import { copyFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { command, tabKey, type Data, type Target } from '@mirai/contracts'
 import { chatsFor, dispatch } from '../src/commands'
+import { AcpxConversation } from '../src/providers/acpx'
+import type { ProviderRegistry } from '../src/providers/provider'
 import { Store } from '../src/storage/database'
 import { projectSessions } from '../../ui/src/navigation'
 
@@ -126,6 +128,50 @@ test('Atualiza um perfil da v0.3/v0.4 com sessões, histórico e abas', async t 
     assert.equal(backup.prepare('PRAGMA user_version').get()?.user_version,1)
     assert.equal(backup.prepare('SELECT COUNT(*) AS n FROM assignments').get()?.n,1)
   } finally { backup.close() }
+
+  const originDir=join(dir,'original-profile'),alternateDir=join(dir,'alternate-profile')
+  function restoredProfile(folder:string,nativePrompt:string){
+    mkdirSync(folder)
+    const path=join(folder,'mirai.sqlite'), transcript=join(folder,'claude.jsonl')
+    copyFileSync(join(dir,backups[0]),path)
+    const source=new DatabaseSync(path)
+    try{
+      assert.equal(source.prepare('PRAGMA user_version').get()?.user_version,1)
+      source.prepare('UPDATE chat_sessions SET cwd=?').run(folder)
+      source.prepare('UPDATE workspaces SET root=?,path=?').run(folder,folder)
+    }finally{source.close()}
+    writeFileSync(transcript,JSON.stringify(nativePrompt)+'\n')
+    const providers:ProviderRegistry={claude:(cwd,emit,permissions)=>new AcpxConversation(cwd,'claude',emit,()=>({
+      cwd,argv:[process.execPath,resolve('apps/service/test/fixtures/acpx-agent.mjs')],
+      env:{MIRAI_FIXTURE_ACPX_ID:'old-thread',MIRAI_FIXTURE_ACPX_LOG:join(cwd,'claude.jsonl')},
+    }),permissions)}
+    const store=new Store(path,scope.environmentId)
+    const chats=chatsFor(store,providers)
+    const nativePrompts=()=>readFileSync(transcript,'utf8').trim().split('\n').map(line=>String(JSON.parse(line)))
+    return {store,chats,nativePrompts}
+  }
+  const original=restoredProfile(originDir,'Keep this message'),alternate=restoredProfile(alternateDir,'Other profile')
+  const target={...scope,sessionId:child.sessionId,conversationId:child.conversationId}
+  try{
+    assert.deepEqual(original.store.events(0).filter(event=>event.kind==='chat.message'&&event.target.sessionId===target.sessionId&&
+      event.target.conversationId===target.conversationId).map(event=>[event.payload.role,event.payload.text]),
+      [['user','Keep this message'],['assistant','Continue here']])
+    assert.equal((await dispatch(alternate.store,command('chat.reconnect',target))).connected,true)
+    assert.equal((await dispatch(original.store,command('chat.reconnect',target))).connected,true)
+    assert.equal(original.chats.session(target).thread_id,'old-thread')
+    assert.equal(alternate.chats.session(target).thread_id,'old-thread')
+    await dispatch(original.store,command('chat.send',target,{text:'After the upgrade'}))
+    await t.waitFor(()=>assert.ok(original.store.events(0).some(event=>event.target.conversationId===target.conversationId&&
+      event.kind==='turn.completed'&&event.payload.status==='completed')),{timeout:15000})
+    assert.deepEqual(original.nativePrompts().map(text=>text.split('\n').at(-1)),['Keep this message','After the upgrade'])
+    assert.deepEqual(alternate.nativePrompts(),['Other profile'])
+  }finally{
+    for(const {store,chats} of [original,alternate]){
+      await chats.disconnectSession(target.sessionId!)
+      await chats.close()
+      store.close()
+    }
+  }
 
   const pickerFile = join(dir,'picker.sqlite')
   copyFileSync(join(dir,backups[0]),pickerFile)

@@ -1,18 +1,17 @@
 import { appError,isRecord,type Data } from '@mirai/contracts'
 import type { ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mapAcpLines } from './acpxInput'
+import { acpOutputLimit,mapAcpLines } from './acpxInput'
 
 export class AcpxMetadata {
   private connection?:ChildProcess
   private pending=new Map<string,{resolve:()=>void;reject:(error:Error)=>void}>()
 
-  attach(child:ChildProcess,discard?:(message:Data)=>boolean){
+  attach(child:ChildProcess){
     if(!child.stdin||!child.stdout)return child
     this.connection=child
     const stream=child.stdout
     const output=mapAcpLines(message=>{
-      if(isRecord(message)&&discard?.(message))return undefined
       const id=isRecord(message)&&typeof message.id==='string'?message.id:undefined
       if(!id)return message
       const task=this.pending.get(id)
@@ -21,7 +20,7 @@ export class AcpxMetadata {
       if(isRecord(message)&&isRecord(message.error))task.reject(appError('agentTerminalOriginUnavailable'))
       else task.resolve()
       return undefined
-    })
+    },acpOutputLimit)
     stream.on('error',error=>output.destroy(error))
     stream.pipe(output)
     child.stdout=output

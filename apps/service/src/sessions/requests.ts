@@ -5,7 +5,7 @@ import type { Store } from '../storage/database'
 import { activeMode, grant, granted, permissionKey } from './permissions'
 
 /** A structured question. An empty option list accepts a free answer. */
-export interface Question { question: string; header?: string; options: { label: string; description?: string }[]; multiSelect: boolean }
+export interface Question { question: string; header?: string; options: { label: string; description?: string }[]; multiSelect: boolean; required?: boolean }
 /** `grantable: false`: the card offers no "Permitir nesta sessão" (the session cards this tool every time). `agentId`: the subagent (task id) that asks. */
 export interface Ask { kind: 'approval' | 'question'; tool: string; input: Record<string, unknown>; questions?: Question[]; grantable?: boolean; access?: 'read' | 'terminal'; agentId?: string; queuedMessage?: string; signal?: AbortSignal }
 export interface Answer { decision: 'allow' | 'allowSession' | 'deny' | 'answer' | 'expired'; message?: string; answers?: Record<string, string>; selections?: Record<string, string[]> }
@@ -77,7 +77,10 @@ export class Requests {
           const key = String(q.question)
           const value = Object.hasOwn(given,key) ? given[key] : undefined
           const text = (Array.isArray(value) ? value.map(String).join(', ') : typeof value === 'string' ? value : '').trim()
-          if (!text) throw appError('answerAllQuestions')
+          if (!text) {
+            if (q.required === false) continue
+            throw appError('answerAllQuestions')
+          }
           answers[key] = text
           if (Array.isArray(value)) selections[key] = value.map(String)
         }

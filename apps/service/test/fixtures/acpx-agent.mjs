@@ -25,9 +25,9 @@ async function withMcp(run){
   const child=spawn(mcp.command,mcp.args,{stdio:['pipe','pipe','ignore']})
   try {
     const replies=createInterface({input:child.stdout})
-    const invoke=async(name,id,meta)=>{
+    const invoke=async(name,id,meta,args={path:'./note.txt'})=>{
       const next=once(replies,'line')
-      child.stdin.write(`${JSON.stringify({jsonrpc:'2.0',id,method:'tools/call',params:{name,arguments:{path:'./note.txt'},_meta:meta}})}\n`)
+      child.stdin.write(`${JSON.stringify({jsonrpc:'2.0',id,method:'tools/call',params:{name,arguments:args,_meta:meta}})}\n`)
       const [line]=await next
       return JSON.parse(line)
     }
@@ -42,7 +42,7 @@ for await (const line of lines) {
   if(!method&&pending&&id===pending.request){
     const {kind,turn}=pending
     pending=undefined
-    if(kind==='form')say(JSON.stringify(result))
+    if(kind.startsWith('form'))say(JSON.stringify(result))
     else{
       const allowed=result?.outcome?.optionId==='allow'
       if(allowed)writeFileSync(join(process.cwd(),kind),kind)
@@ -135,6 +135,15 @@ for await (const line of lines) {
         }}}})
       continue
     }
+    if(operation==='form-optional'){
+      const request=`form-${id}`
+      pending={turn:id,request,kind:operation}
+      send({id:request,method:'elicitation/create',params:{sessionId,mode:'form',message:'Choose format',
+        requestedSchema:{type:'object',required:['format'],properties:{
+          format:{type:'string',enum:['json','text']},suffix:{type:'string'},
+        }}}})
+      continue
+    }
     if(operation==='mcp'){
       await withMcp(async invoke=>{
         const outside=await invoke('outside_activity',1)
@@ -144,16 +153,39 @@ for await (const line of lines) {
       finish(id)
       continue
     }
-    if(text==='hold'){held=id;say('held');continue}
+    if(operation?.startsWith('scoped-file ')){
+      const [local,foreign]=operation.slice('scoped-file '.length).split(' ')
+      await withMcp(async invoke=>{
+        const write=(id,worktreeId)=>invoke('mirai_file',id,undefined,
+          {operation:'write',path:'proof.txt',worktreeId,content:'escrita autorizada'})
+        const outside=await write(1,foreign)
+        const inside=await write(2,local)
+        say(JSON.stringify({outside:outside.result,inside:inside.result}))
+      })
+      finish(id)
+      continue
+    }
+    if(operation==='hold'){held=id;say('held');continue}
     if(text==='trace'){
+      say('fixture: ')
       event({sessionUpdate:'tool_call',toolCallId:'tool-1',title:'Read file',kind:'read',status:'in_progress',rawInput:{file_path:'note.txt'}})
+      while(!existsSync(join(process.cwd(),'release-trace')))await delay(20)
       event({sessionUpdate:'tool_call_update',toolCallId:'tool-1',status:'completed',
         content:[{type:'content',content:{type:'text',text:'file body'}}]})
+      say('trace')
+      finish(id)
+      continue
     }
     if(text==='image'){
-      const image=params.prompt.find(block=>block.type==='image')
-      say(`image: ${image?.mimeType} ${image?.data}`)
-    }else if(text==='choices')say(configs.map(item=>item.currentValue).join(' '))
+      const images=params.prompt.filter(block=>block.type==='image')
+      say(JSON.stringify(images.map(({mimeType,data})=>[mimeType,data])))
+    }else if(text==='foreign-update'){
+      const stale=update=>send({method:'session/update',params:{sessionId:'previous-session',update}})
+      stale({sessionUpdate:'available_commands_update',availableCommands:[{name:'stale',description:'Previous session'}]})
+      stale({sessionUpdate:'agent_message_chunk',content:{type:'text',text:'previous text'}})
+      stale({sessionUpdate:'tool_call',toolCallId:'stale-tool',title:'Previous tool',kind:'read',status:'in_progress'})
+      say('active text')
+    }else if(operation==='choices')say(configs.map(item=>item.currentValue).join(' '))
     else say(`fixture: ${text}`)
     finish(id)
   } else {

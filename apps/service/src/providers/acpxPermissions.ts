@@ -62,6 +62,7 @@ export async function askAcpx(permissions:Permissions,turnId:string,request:AcpE
   if(request.mode!=='form'||!('requestedSchema' in request))return {action:'decline'}
   const schema=request.requestedSchema
   if(!isRecord(schema)||!isRecord(schema.properties))return {action:'decline'}
+  const required=new Set(values(schema.required))
   const definitions=Object.entries(schema.properties)
   const fields=definitions.flatMap(([key,field])=>{
     if(!isRecord(field)||!['string','integer','number','boolean','array'].includes(String(field.type)))return []
@@ -70,7 +71,7 @@ export async function askAcpx(permissions:Permissions,turnId:string,request:AcpE
     if(multiSelect&&!options.length)return []
     const title=typeof field.title==='string'?field.title:key
     const question:Question={question:title===key?key:`${title} (${key})`,
-      ...(typeof field.description==='string'&&{header:field.description}),options,multiSelect}
+      ...(typeof field.description==='string'&&{header:field.description}),options,multiSelect,required:required.has(key)}
     return [{key,field,question}]
   })
   if(!fields.length||fields.length!==definitions.length)return {action:'decline'}
@@ -78,10 +79,13 @@ export async function askAcpx(permissions:Permissions,turnId:string,request:AcpE
     questions:fields.map(field=>field.question),signal})
   if(signal.aborted||answer.decision==='expired')return {action:'cancel'}
   if(answer.decision!=='answer')return {action:'decline'}
-  const content=fields.flatMap(({key,field,question})=>{
+  const content:Record<string,FormValue>=Object.create(null)
+  for(const {key,field,question} of fields){
     const selection=question.multiSelect?answer.selections?.[question.question]:answer.answers?.[question.question]
+    if(selection===undefined&&!question.required)continue
     const value=formValue(field,question.options,selection)
-    return value===undefined?[]:[[key,value] as const]
-  })
-  return content.length===fields.length?{action:'accept',content:Object.fromEntries(content)}:{action:'decline'}
+    if(value===undefined)return {action:'decline'}
+    content[key]=value
+  }
+  return {action:'accept',content}
 }

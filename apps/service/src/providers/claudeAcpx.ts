@@ -27,7 +27,6 @@ export class ClaudeAcpx extends AcpxConversation {
     private source=(path:string)=>resolveAgentProgram('claude',path),adapter=acpxAdapter){
     const metadata=new AcpxMetadata()
     const nativeSession:{program?:AgentProgram;empty?:string}={}
-    let childMessage:((message:Data)=>boolean)|undefined
     super(cwd,'claude',emit,async(options)=>{
       const program=nativeSession.program??await source(cwd)
       options.signal?.throwIfAborted()
@@ -39,18 +38,10 @@ export class ClaudeAcpx extends AcpxConversation {
         ...(shim&&{MIRAI_CLAUDE_LAUNCHER:JSON.stringify([program.command,...program.prefix])}),
       })
       const launch=launched.launchProcess
-      return {...launched,nativeInstructions:true,launchProcess:launch&&((...args)=>metadata.attach(launch(...args),childMessage))}
+      return {...launched,nativeInstructions:true,launchProcess:launch&&((...args)=>metadata.attach(launch(...args)))}
     },permissions)
     this.metadata=metadata
     this.nativeSession=nativeSession
-    childMessage=message=>{
-      const params=message.params
-      if(!this.thread||message.method!=='session/update'||!isRecord(params)||
-        typeof params.sessionId!=='string'||params.sessionId===this.thread||!isRecord(params.update))return false
-      const child=this.tasks.get(params.sessionId)
-      if(child?.task.state==='running')this.childUpdate(child,params.update)
-      return true
-    }
   }
 
   override async open(id?:string,tools:Data[]=[],instructions='',options:OpenOptions={}){
@@ -166,6 +157,11 @@ export class ClaudeAcpx extends AcpxConversation {
       if(isRecord(meta.miraiQuestion))void this.question(meta.miraiQuestion)
       if(typeof meta.miraiQuestionCancel==='string')this.questions.get(meta.miraiQuestionCancel)?.abort()
     }
+  }
+
+  protected override observeForeignSessionUpdate(sessionId:string,update:Data){
+    const child=this.tasks.get(sessionId)
+    if(child?.task.state==='running')this.childUpdate(child,update)
   }
 
   private updateTask(data:Data){

@@ -5,7 +5,7 @@ import { Icon } from '../Icon'
 import { toolLabel, toolName } from './labels'
 import { errorText } from '../ui/useAction'
 
-interface Question { question: string; header?: string; options: { label: string; description?: string }[]; multiSelect: boolean }
+interface Question { question: string; header?: string; options: { label: string; description?: string }[]; multiSelect: boolean; required: boolean }
 
 const stateLabels: Record<string, string> = { get allowed(){return t('allowed')}, get allowedSession(){return t('allowedInThisSession')}, get denied(){return t('denied')}, get expired(){return t('expired')}, get answered(){return t('answered')} }
 
@@ -20,7 +20,7 @@ function detail(tool: string, input: Data) {
 
 function questionsOf(payload: Data): Question[] {
   return (Array.isArray(payload.questions) ? payload.questions.filter(isRecord) : []).map(q => ({ question: String(q.question ?? ''),
-    header: typeof q.header === 'string' ? q.header : undefined, multiSelect: q.multiSelect === true,
+    header: typeof q.header === 'string' ? q.header : undefined, multiSelect: q.multiSelect === true, required: q.required !== false,
     options: (Array.isArray(q.options) ? q.options.filter(isRecord) : []).map(o => ({ label: String(o.label ?? ''),
       description: typeof o.description === 'string' ? o.description : undefined })) }))
 }
@@ -104,15 +104,17 @@ function QuestionCard({ payload, state, readOnly, busy, send }: CardProps) {
     const typed = other[q.question]?.trim(), chosen = picked[q.question] ?? []
     return q.multiSelect ? [...chosen, ...typed ? [typed] : []] : typed ? [typed] : chosen.slice(0, 1)
   }
-  const complete = questions.every(q => answer(q).length)
+  const complete = questions.every(q => !q.required || answer(q).length)
   const submit=(answers:Record<string,string[]>)=>void send('chat.respond',{answers})
-  const collect = () => Object.fromEntries(questions.map(q => [q.question, answer(q)]))
+  const collect = () => Object.fromEntries(questions.map(q => [q.question, answer(q)] as const).filter(([,values]) => values.length))
   function pick(q: Question, label: string) {
     // One question with one choice is answered by the click.
-    if (questions.length === 1 && !q.multiSelect) return submit({ [q.question]: [label] })
+    if (questions.length === 1 && q.required && !q.multiSelect) return submit({ [q.question]: [label] })
     setPicked(current => {
       const chosen = current[q.question] ?? []
-      return { ...current, [q.question]: q.multiSelect ? chosen.includes(label) ? chosen.filter(l => l !== label) : [...chosen, label] : [label] }
+      const selected=q.multiSelect?chosen.includes(label)?chosen.filter(l=>l!==label):[...chosen,label]:
+        !q.required&&chosen.includes(label)?[]:[label]
+      return { ...current, [q.question]: selected }
     })
   }
   const numbered = questions.length === 1
@@ -126,7 +128,7 @@ function QuestionCard({ payload, state, readOnly, busy, send }: CardProps) {
   return <section className={`request-card question ${state}`} aria-label={t('claudeQuestion')} onKeyDown={digit}>
     {questions.map(q => <div key={q.question} className="request-question">
       <header className="request-header">{q.header ?? t('question')}</header>
-      <p className="request-text">{q.question}</p>
+      <p className="request-text">{q.required?q.question:t('optionalQuestion',q.question)}</p>
       {!pending ? <p className={`request-answer ${state}`}>{typeof answers[q.question] === 'string' ? String(answers[q.question]) : stateLabels[state] ?? state}</p> : <>
         {!!q.options.length && <fieldset className="request-options" aria-label={q.question}>
           {q.options.map((o, i) => <button key={o.label} type="button" disabled={busy}
@@ -138,7 +140,7 @@ function QuestionCard({ payload, state, readOnly, busy, send }: CardProps) {
           value={other[q.question] ?? ''} onChange={e => setOther(current => ({ ...current, [q.question]: e.target.value }))}/>
       </>}
     </div>)}
-    {pending && (questions.length > 1 || questions.some(q => q.multiSelect || !q.options.length) || Object.values(other).some(v => v.trim())) &&
+    {pending && (questions.length > 1 || questions.some(q => !q.required || q.multiSelect || !q.options.length) || Object.values(other).some(v => v.trim())) &&
       <div className="request-actions"><button type="button" className="primary" disabled={busy || !complete} onClick={() => submit(collect())}>
         <Icon name="send"/>{t('submitAnswer')}</button></div>}
   </section>

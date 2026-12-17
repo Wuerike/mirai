@@ -11,8 +11,6 @@ import { command, providerNames } from '@mirai/contracts'
 import { discover, LineClient } from '../src/client.ts'
 import { officialAgentSource } from '../src/providers/installSources.ts'
 import { resolveAgentProgram } from '../src/providers/program.ts'
-import { AcpxConversation } from '../src/providers/acpx.ts'
-import { providerRegistry } from '../src/providers/registry.ts'
 import { allowedName, allowedText, deniedCommand, deniedName, firstTerminalPrompt, prompts, replyFor, restrictedDir, restrictedMarker, restrictedName, sessionModel } from './fixtures/live-session-model.mjs'
 
 const run=promisify(execFile)
@@ -402,10 +400,25 @@ async function runProvider(provider){
 
   try{
     const {profile,env}=await profileFor(provider,root,model.url)
+    const trace=join(root,'acpx-turns.jsonl')
+    const recorded=async()=> (await readFile(trace,'utf8')).trim().split('\n').map(JSON.parse)
+    async function verifyAcpPrompt(text,session){
+      const frames=await recorded()
+      const matching=frames.filter(frame=>frame.method==='session/prompt'&&frame.sessionId===session.thread_id&&
+        frame.texts?.includes(text))
+      assert.equal(matching.length,1,`O runtime acpx deve registrar um prompt em ${session.thread_id}`)
+      const [prompt]=matching
+      assert.equal(prompt.home,root)
+      assert.equal(prompt.profile,env.CLAUDE_CONFIG_DIR??env.CODEX_HOME??env.COPILOT_HOME??env.XDG_CONFIG_HOME)
+      assert.ok(frames.some(frame=>frame.connection===prompt.connection&&frame.cwd===session.cwd&&
+        ['session/new','session/load','session/resume'].includes(frame.method)))
+    }
     const {stdout,stderr}=await run(binary,['--version'],{cwd:root,env,timeout:45000,windowsHide:true})
     assert.equal((stdout+stderr).match(/\d+\.\d+\.\d+/)?.[0],expected,'Versão esperada da distribuição')
-    child=spawn(process.execPath,[resolve('dist/service/main.cjs'),'--serve',scope.environmentId,serviceProfile],{
-      env:{...env,MIRAI_WORKSPACE_ROOT:workspace,['MIRAI_'+provider.toUpperCase()+'_PATH']:binary},stdio:'ignore',windowsHide:true,
+    child=spawn(process.execPath,['--require',resolve('apps/service/test/fixtures/trace-acpx-runtime.cjs'),
+      resolve('dist/service/main.cjs'),'--serve',scope.environmentId,serviceProfile],{
+      env:{...env,MIRAI_WORKSPACE_ROOT:workspace,MIRAI_NATIVE_ACPX_TRACE:trace,['MIRAI_'+provider.toUpperCase()+'_PATH']:binary},
+      stdio:'ignore',windowsHide:true,
     })
     stopped=new Promise(resolve=>{child.once('error',resolve);child.once('close',resolve)})
     timer=setTimeout(()=>child.kill(),360000).unref()
@@ -442,6 +455,7 @@ async function runProvider(provider){
     assert.ok(texts(await send(target,prompts.short)).includes(replyFor('short')))
     const baseline=readSession(serviceProfile,target).session
     assert.equal(baseline.mode,'ask-for-approval')
+    await verifyAcpPrompt(prompts.short,baseline)
     stage='passagem com histórico curto'
     const first=await terminalFor(call,target,provider)
     assert.equal(verifyOrigin(target,baseline),profileId)
@@ -541,6 +555,7 @@ async function runProvider(provider){
     assert.ok(catalogue.context.connectionId)
     const modelCalls=model.state.calls
     const result=await send(commandTarget,text)
+    await verifyAcpPrompt(text,commandSession)
     if(provider==='copilot'){
       assert.ok(texts(result).some(text=>text.includes('Session Info')&&text.includes(commandSession.thread_id)&&text.includes('Working directory')))
       assert.equal(model.state.calls,modelCalls)
@@ -630,16 +645,10 @@ export async function runSessionViews(args){
   const selected=args.length ? [...new Set(args)] : all
   if(selected.some(provider=>!all.includes(provider)))throw Error('Agente desconhecido no ensaio da troca de visão')
   let passed=0
-  let acpxPassed=0
   for(const provider of selected){
     try{
       await runProvider(provider)
-      const create=providerRegistry()[provider]
-      const active=create(process.cwd(),()=>{},{mode:'ask-for-approval',mediated:false,ask:async()=>({decision:'deny'})})
-      if(active instanceof AcpxConversation){
-        console.log(`PASS ACPX-NATIVE ${provider} executa turno e comando pelo acpx no vínculo original`)
-        acpxPassed++
-      }
+      console.log(`PASS ACPX-NATIVE ${provider} executa turno e comando pelo acpx no vínculo original`)
       console.log(provider+' — PASS troca integrada de visão')
       passed++
     }catch(error){
@@ -655,5 +664,5 @@ export async function runSessionViews(args){
     console.log('PASS MIRAI-SESSION-VIEW VIEW-11 primeiro turno de volta restaura a política do chat')
     console.log('PASS MIRAI-SESSION-VIEW T27 importa duas passagens e mede históricos curto e longo')
   }
-  if(acpxPassed===all.length)console.log('PASS ACPX-NATIVE ACP-01 quatro agentes executam chat pelo acpx com perfil e diretório preservados')
+  if(passed===all.length)console.log('PASS ACPX-NATIVE ACP-01 quatro agentes executam chat pelo acpx com perfil e diretório preservados')
 }
