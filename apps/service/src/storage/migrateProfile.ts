@@ -12,9 +12,9 @@ export function checkProfileEnvironment(sql: DatabaseSync, environmentId: string
     throw appError('databaseBelongsToAnotherEnvironment')
 }
 
-export function backupProfile(sql: DatabaseSync, file: string, version: number) {
+export function backupProfile(sql: DatabaseSync, file: string) {
   // SQLite's snapshot includes changes still in the WAL. A new name keeps any earlier backup intact.
-  const backup = `${file}.schema-${version}-${randomUUID()}.bak`
+  const backup = `${file}.schema-1-${randomUUID()}.bak`
   const pending = `${backup}.pending`
   try {
     sql.prepare('VACUUM INTO ?').run(pending)
@@ -23,18 +23,6 @@ export function backupProfile(sql: DatabaseSync, file: string, version: number) 
     rmSync(pending, {force:true})
     throw error
   }
-}
-
-export function removeSessionViews(sql: DatabaseSync) {
-  // Imported messages are ordinary chat events. Only their import receipts and the view state are obsolete.
-  sql.exec(`
-    DROP TABLE native_history_receipts;
-    DROP TABLE session_view_transitions;
-    DELETE FROM events WHERE kind='session.view.changed';
-    DELETE FROM operations WHERE json_extract(request,'$.action') IN ('session.view','session.viewTerminal','session.viewChat')
-      OR (json_extract(request,'$.action') IN ('chat.send','chat.queue.sendNow') AND json_extract(result,'$.route')='terminal');
-  `)
-  if (sql.prepare('PRAGMA foreign_key_check').get()) throw appError('incompatibleDatabaseVersion')
 }
 
 export function migrateProfile(sql: DatabaseSync) {

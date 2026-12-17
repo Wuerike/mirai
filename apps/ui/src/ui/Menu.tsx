@@ -36,11 +36,14 @@ export function MenuButton({label,button,buttonLabel,title,disabled,placement='b
       aria-haspopup={role} aria-expanded={open} aria-label={buttonLabel} title={title}>{button}</button>
     {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useAriaPropsSupportedByRole: the role is a prop, listbox or menu, both interactive and labelled. */}
     <div ref={element=>{menu.current=element;popupRef?.(element)}} id={id} popover="auto" role={role} aria-label={label} className={`menu ${placement} ${menuClassName}`} style={anchor}
-      onKeyDown={keyDown} onToggle={event=>{
+      onKeyDown={keyDown} onBeforeToggle={event=>{
+        // Rapid reopenings can coalesce toggle events. Discard pending choices on close.
+        if(event.target===event.currentTarget&&event.newState==='closed')onClose?.()
+      }} onToggle={event=>{
         if(event.target!==event.currentTarget)return
         const opened=event.newState==='open'
         setOpen(opened)
-        if(!opened){onClose?.();return}
+        if(!opened)return
         onOpen?.()
         requestAnimationFrame(()=>{
           const selector=role==='dialog'?'[data-menu-focus]:not([inert] *)':'[aria-selected=true]:not(:disabled)'

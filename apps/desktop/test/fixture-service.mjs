@@ -219,7 +219,7 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
       {value:'mini',displayName:'GPT-5.4 mini',description:'Modelo menor',efforts:['low','medium'],defaultEffort:'medium'},
       {value:'shared',displayName:'Shared Codex',description:''},
     ]
-    const generic={value:'modelo-'+agent,displayName:'Modelo '+agent,description:agent}
+    const generic={value:'modelo-'+agent,displayName:'Modelo '+agent,description:agent,efforts:[]}
     if(picker&&agent==='opencode')return [
       generic,
       {value:'enhanced',displayName:'Enhanced',description:'',...this.pickerModel==='enhanced'&&{efforts:['medium','high'],defaultEffort:'medium'}},

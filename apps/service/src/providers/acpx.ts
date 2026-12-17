@@ -114,6 +114,8 @@ export class AcpxConversation implements ChatProvider {
       cwd:agent.cwd,agentProcessEnv:agent.env,
       launchProcess:(command,args,spawnOptions)=>{
         const child=launchProcess(command,args,spawnOptions)
+        // ACPX also launches CLI probes with stdin disabled. Their output is plain text.
+        if(!child.stdin)return child
         if(agent.program)mapAcpInput(child,message=>this.decorate(message,agent.program,
           agent.nativeInstructions?instructions:undefined,options.summary))
         this.attachProcess(child)
@@ -348,7 +350,7 @@ export class AcpxConversation implements ChatProvider {
     const efforts=this.efforts()
     return (status?.models?.availableModels??status?.models?.availableModelIds.map(modelId=>({modelId,name:modelId}))??[])
       .map(model=>({value:model.modelId,displayName:model.name,description:'',
-        ...(model.modelId===status?.models?.currentModelId&&efforts.length>0&&{efforts})}))
+        ...(model.modelId===status?.models?.currentModelId&&{efforts})}))
   }
   private async readStatus(){
     const {runtime,handle}=this.live()

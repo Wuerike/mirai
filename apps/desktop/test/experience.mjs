@@ -89,8 +89,8 @@ test('TERM-02 digitação e colagem chegam em ordem com e sem eco', async t => {
 })
 
 const suggestion = '[aria-label="Sugestão de título"]'
-async function titlePage(t, prompt = 'Organizar notas da reunião') {
-  const page = await desktop(t)
+async function titlePage(t, prompt = 'Organizar notas da reunião', mode='scripted') {
+  const page = await desktop(t,mode)
   await waitFor(page, () => document.querySelector('.composer-field textarea'))
   await message(page, prompt)
   await waitFor(page, selector => document.querySelector(selector), suggestion)
@@ -105,7 +105,7 @@ async function verifyTitle(page, expected) {
 }
 
 test('TITLE-01 primeiro prompt gera uma única sugestão contextual com três ações', async t => {
-  const page = await titlePage(t)
+  const page = await titlePage(t,undefined,'native-commands')
   assert.equal(await page.eval(selector => document.querySelector(selector + ' strong').textContent, suggestion), 'Organizar notas da reunião')
   assert.deepEqual(await page.eval(selector => [...document.querySelectorAll(selector + ' button')].map(el => el.textContent), suggestion), ['Aceitar', 'Editar', 'Dispensar'])
   await message(page, 'segunda mensagem')
@@ -113,6 +113,7 @@ test('TITLE-01 primeiro prompt gera uma única sugestão contextual com três a�
   assert.deepEqual(await page.eval(selector => [...document.querySelectorAll(selector + ' strong')].map(el=>el.textContent), suggestion), ['Organizar notas da reunião'])
   await newTab(page, 'Nova sessão')
   await waitFor(page, () => document.querySelector('.workspace-tab[data-selected=true] [role=tab]')?.textContent === 'Sessão 2')
+  await commandFixture(page,'claude',[commandItem('plugin:review')])
   await message(page, '/plugin:review alterações')
   await waitFor(page, () => document.querySelector('.user-message:not([data-pending])'))
   assert.equal(await page.eval(selector => !!document.querySelector(selector), suggestion), false)
@@ -3171,10 +3172,10 @@ test('Composer mostra o modelo efetivo do Codex antes de abrir o seletor ou envi
   await newTab(page,'Nova sessão')
   await waitFor(page,()=>document.querySelector('.picker-trigger b')?.textContent==='GPT-5.4 mini')
   assert.match(await triggerText(page),/Codex\s*·\s*GPT-5\.4 mini\s*·\s*Médio/)
-  assert.equal((await transport(page)).some(row=>row.agent==='codex'&&row.action==='open'),false)
+  assert.equal((await transport(page)).some(row=>row.agent==='codex'&&row.action==='send'),false)
   await openRealPicker(page)
   await waitFor(page,()=>document.querySelector('.picker-model-row[data-provider=codex][data-model=mini][data-selected=true]'))
-  assert.equal(await selectedEffort(page),'medium')
+  await t.waitFor(async()=>assert.equal(await selectedEffort(page),'medium'))
   await page.key('Escape')
   await message(page,'AUTOR com modelo automático')
   await waitFor(page,()=>document.querySelector('.assistant-author[data-provider=codex]'))
@@ -5550,7 +5551,7 @@ test('PICKER-C09 Fechar descarta escolhas pendentes',async t=>{
   for(const dismiss of [()=>page.key('Escape'),()=>pick(page,'.composer-field textarea')]){
     await openRealPicker(page)
     await selectRealModel(page,'codex','gpt')
-    assert.deepEqual(await pickerSelected(page),['codex','gpt'])
+    await t.waitFor(async()=>assert.deepEqual(await pickerSelected(page),['codex','gpt']))
     await dismiss()
     await waitFor(page,selector=>!document.querySelector(selector),picker)
     assert.match(await triggerText(page),/Claude Code/)

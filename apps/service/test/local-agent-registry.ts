@@ -42,6 +42,14 @@ async function installFixture(root:string,provider:ProviderId){
   await writeFile(entry,`
     import {appendFileSync} from 'node:fs'
     import {fileURLToPath} from 'node:url'
+    if(process.argv[2]==="auth" && process.argv[3]==="status" && ${JSON.stringify(claude)}){
+      console.log(JSON.stringify({loggedIn:true}))
+      process.exit(0)
+    }
+    if(process.argv[2]==="--help" && ${JSON.stringify(provider)}==="copilot"){
+      console.log("Usage: copilot --acp --stdio")
+      process.exit(0)
+    }
     appendFileSync(process.env.MIRAI_TEST_AGENT_TRACE,
       JSON.stringify({provider:${JSON.stringify(provider)},kind:'launch',entry:fileURLToPath(import.meta.url),cwd:process.cwd()})+'\\n')
     process.argv.splice(2,0,...${JSON.stringify(args)})
@@ -55,7 +63,7 @@ async function localFixture(t:TestContext,provider:ProviderId){
   env(t,'MIRAI_WORKSPACE_ROOT',join(root,'activities'))
   env(t,'MIRAI_TEST_AGENT_TRACE',join(root,'protocol.jsonl'))
   env(t,'MIRAI_TEST_AGENT_STATE',root)
-  env(t,'COPILOT_HOME',join(root,'copilot'))
+  env(t,'COPILOT_HOME',join(root,'copilot-home'))
   const profile=join(root,'claude-profile')
   await mkdir(profile)
   env(t,'CLAUDE_CONFIG_DIR',profile)
@@ -231,7 +239,7 @@ test('PACK Copilot preserva o texto e a fila FIFO quando Enviar agora está indi
   assert.deepEqual(queued().map(e=>e.text),messages.slice(1))
   assert.deepEqual(records().filter(e=>e.kind==='chat.message').map(e=>e.payload.text),messages.slice(0,1))
   await writeFile(join(root,'release'),'')
-  await until(()=>records().filter(e=>e.kind==='turn.completed').length===3)
+  await t.waitFor(()=>assert.equal(records().filter(e=>e.kind==='turn.completed').length,3),{timeout:10000,interval:20})
   assert.deepEqual(records().filter(e=>e.kind==='chat.message').map(e=>e.payload.text),messages)
   const frames=(await readFile(join(root,'protocol.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(line) as Data)
   assert.deepEqual(frames.filter(entry=>entry.kind==='prompt').map(entry=>entry.text),messages)

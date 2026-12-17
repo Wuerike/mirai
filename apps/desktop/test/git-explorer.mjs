@@ -316,11 +316,15 @@ test('diff de arquivo usa as duas versões e o diff de projeto exibe os blocos d
 async function point(page,selector,dx=12,dy=8) {
   return page.eval(async(s,x,y)=>{
     const cell=document.querySelector(s)
-    if(cell?.matches('.patch-code'))cell.scrollIntoView({block:'nearest',inline:'start'})
+    if(cell?.matches('.patch-code'))cell.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})
     let previous='',stable=0
     for(let frame=0;frame<90;frame++){
       await new Promise(resolve=>requestAnimationFrame(resolve))
       const el=document.querySelector(s),box=el.getBoundingClientRect(),point=[box.left+x,box.top+y]
+      if(el.matches('.patch-code')){
+        const pane=el.closest('.patch-pane').getBoundingClientRect()
+        point[0]=Math.max(point[0],pane.left+pane.width/2)
+      }
       const current=point.join(',')
       stable=current===previous?stable+1:0
       previous=current

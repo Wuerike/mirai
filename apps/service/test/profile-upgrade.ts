@@ -119,7 +119,7 @@ test('Atualiza um perfil da v0.3/v0.4 com sessões, histórico e abas', async t 
   } finally { legacy.close() }
 
   const reopened = new Store(file,scope.environmentId)
-  try { assert.equal(reopened.sql.prepare('PRAGMA user_version').get()?.user_version,4) }
+  try { assert.equal(reopened.sql.prepare('PRAGMA user_version').get()?.user_version,2) }
   finally { reopened.close() }
   const backups = readdirSync(dir).filter(name=>name.endsWith('.bak'))
   assert.equal(backups.length,1)
@@ -245,20 +245,18 @@ function profileV2(file: string) {
 }
 
 test('Abre perfil novo com o esquema atual', t => {
-  const dir = mkdtempSync(join(tmpdir(),'mirai-view-new-'))
+  const dir = mkdtempSync(join(tmpdir(),'mirai-profile-new-'))
   t.after(() => rmSync(dir,{recursive:true,force:true}))
   const store = new Store(join(dir,'mirai.sqlite'),'local')
   try {
-    assert.equal(store.sql.prepare('PRAGMA user_version').get()?.user_version,4)
-    assert.equal(store.sql.prepare("SELECT name FROM sqlite_schema WHERE name='session_view_transitions'").get(),undefined)
-    assert.equal(store.sql.prepare("SELECT name FROM sqlite_schema WHERE name='native_history_receipts'").get(),undefined)
+    assert.equal(store.sql.prepare('PRAGMA user_version').get()?.user_version,2)
     assert.equal(store.sql.prepare('PRAGMA quick_check').get()?.quick_check,'ok')
   } finally { store.close() }
   assert.equal(readdirSync(dir).some(name=>name.endsWith('.bak')),false)
 })
 
-test('Migra v2 com histórico no WAL sem repetir backup', t => {
-  const dir = mkdtempSync(join(tmpdir(),'mirai-view-v2-'))
+test('Reabre o esquema da v0.5.1 com histórico no WAL sem criar backup', t => {
+  const dir = mkdtempSync(join(tmpdir(),'mirai-profile-v2-'))
   t.after(() => rmSync(dir,{recursive:true,force:true}))
   const file = join(dir,'mirai.sqlite')
   const v2 = profileV2(file)
@@ -266,7 +264,7 @@ test('Migra v2 com histórico no WAL sem repetir backup', t => {
     for (let i=0; i<2; i++) {
       const store = new Store(file,'local')
       try {
-        assert.equal(store.sql.prepare('PRAGMA user_version').get()?.user_version,4)
+        assert.equal(store.sql.prepare('PRAGMA user_version').get()?.user_version,2)
         assert.equal(store.events(0)[0].payload.text,'texto do WAL')
         assert.equal(store.sql.prepare('SELECT thread_id FROM native_conversations').get()?.thread_id,'native')
         assert.equal(store.sql.prepare('SELECT selected FROM workspace_tabs').get()?.selected,'session')
@@ -274,91 +272,5 @@ test('Migra v2 com histórico no WAL sem repetir backup', t => {
       } finally { store.close() }
     }
   } finally { v2.close() }
-  const backups = readdirSync(dir).filter(name=>name.endsWith('.bak'))
-  assert.equal(backups.length,1)
-  assert.match(backups[0],/^mirai\.sqlite\.schema-2-/)
-  const backup = new DatabaseSync(join(dir,backups[0]),{readOnly:true})
-  try {
-    assert.equal(backup.prepare('PRAGMA user_version').get()?.user_version,2)
-    assert.equal(backup.prepare("SELECT json_extract(payload,'$.text') AS text FROM events").get()?.text,'texto do WAL')
-  } finally { backup.close() }
-})
-
-function profileV3(file:string){
-  const sql=profileV2(file)
-  const target={environmentId:'local',workspaceId:'activity',sessionId:'session',conversationId:'chat'}
-  const open=command('session.viewTerminal',target,{},'open-terminal')
-  const send=command('chat.send',target,{text:'Mensagem registrada'},'send-chat')
-  const redirect=command('chat.send',target,{text:'/terminal-setup'},'redirect-chat')
-  const sendQueued=command('chat.queue.sendNow',target,{id:'queued'},'redirect-queue')
-  sql.exec(`PRAGMA user_version=3;
-    CREATE TABLE session_view_transitions (session_id TEXT REFERENCES chat_sessions(id), phase TEXT NOT NULL);
-    CREATE TABLE native_history_receipts (sequence INTEGER REFERENCES events(sequence));
-    INSERT INTO session_view_transitions VALUES('session','terminal');`)
-  const event=sql.prepare('INSERT INTO events(operation_id,target,kind,payload) VALUES(?,?,?,?)')
-  event.run(open.operationId,JSON.stringify(target),'session.view.changed',JSON.stringify({view:'terminal'}))
-  const imported=event.run('import-terminal',JSON.stringify(target),'chat.message',
-    JSON.stringify({role:'user',text:'Mensagem já importada',source:'terminal'})).lastInsertRowid
-  sql.prepare('INSERT INTO native_history_receipts VALUES(?)').run(imported)
-  const receipt=sql.prepare('INSERT INTO operations VALUES(?,?,?)')
-  receipt.run(open.operationId,JSON.stringify(open),JSON.stringify({view:'terminal'}))
-  receipt.run(send.operationId,JSON.stringify(send),JSON.stringify({accepted:true}))
-  receipt.run(redirect.operationId,JSON.stringify(redirect),JSON.stringify({route:'terminal'}))
-  receipt.run(sendQueued.operationId,JSON.stringify(sendQueued),JSON.stringify({route:'terminal'}))
-  return {sql,target,send,redirect,sendQueued}
-}
-
-test('Migra perfil v3 e mantém as mensagens já importadas', async t=>{
-  const dir=mkdtempSync(join(tmpdir(),'mirai-profile-v3-'))
-  t.after(()=>rmSync(dir,{recursive:true,force:true}))
-  const file=join(dir,'mirai.sqlite')
-  const {sql,target,send,redirect,sendQueued}=profileV3(file)
-  sql.close()
-  for(let i=0;i<2;i++){
-    const store=new Store(file,'local')
-    try{
-      assert.equal(store.sql.prepare('PRAGMA user_version').get()?.user_version,4)
-      assert.deepEqual(store.sql.prepare(`SELECT name FROM sqlite_schema
-        WHERE name IN ('session_view_transitions','native_history_receipts')`).all(),[])
-      assert.deepEqual(store.events(0).map(event=>[event.sequence,event.kind,event.payload.text]),[
-        [1,'chat.message','texto do WAL'],[3,'chat.message','Mensagem já importada'],
-      ])
-      assert.equal(store.sql.prepare('SELECT thread_id FROM native_conversations').get()?.thread_id,'native')
-      assert.equal(store.sql.prepare('SELECT selected FROM workspace_tabs').get()?.selected,'session')
-      assert.deepEqual(store.receipt(send),{accepted:true})
-      assert.equal(store.receipt(redirect),undefined)
-      assert.equal(store.receipt(sendQueued),undefined)
-      for(const action of ['session.view','session.viewTerminal','session.viewChat'])
-        await assert.rejects(dispatch(store,command(action,target)),{issue:{code:'unknownCommand',args:[action]}})
-      assert.deepEqual(store.sql.prepare('PRAGMA foreign_key_check').all(),[])
-    }finally{store.close()}
-  }
-  const backups=readdirSync(dir).filter(name=>name.endsWith('.bak'))
-  assert.equal(backups.length,1)
-  assert.match(backups[0],/^mirai\.sqlite\.schema-3-/)
-  const backup=new DatabaseSync(join(dir,backups[0]),{readOnly:true})
-  try{
-    assert.equal(backup.prepare('PRAGMA user_version').get()?.user_version,3)
-    assert.equal(backup.prepare('SELECT phase FROM session_view_transitions').get()?.phase,'terminal')
-  }finally{backup.close()}
-})
-
-test('Reverte a migração v3 quando a remoção dos eventos falha', t=>{
-  const dir=mkdtempSync(join(tmpdir(),'mirai-profile-v3-failure-'))
-  t.after(()=>rmSync(dir,{recursive:true,force:true}))
-  const file=join(dir,'mirai.sqlite')
-  const {sql}=profileV3(file)
-  try{
-    sql.exec(`CREATE TRIGGER block_event_delete BEFORE DELETE ON events
-      BEGIN SELECT RAISE(ABORT,'falha simulada'); END;`)
-  }finally{sql.close()}
-  assert.throws(()=>new Store(file,'local'),/falha simulada/)
-  const after=new DatabaseSync(file,{readOnly:true})
-  try{
-    assert.equal(after.prepare('PRAGMA user_version').get()?.user_version,3)
-    assert.equal(after.prepare('SELECT phase FROM session_view_transitions').get()?.phase,'terminal')
-    assert.equal(after.prepare('SELECT sequence FROM native_history_receipts').get()?.sequence,3)
-    assert.equal(after.prepare("SELECT sequence FROM events WHERE kind='session.view.changed'").get()?.sequence,2)
-  }finally{after.close()}
-  assert.equal(readdirSync(dir).filter(name=>name.endsWith('.bak')).length,1)
+  assert.deepEqual(readdirSync(dir).filter(name=>name.endsWith('.bak') || name.endsWith('.pending')),[])
 })
