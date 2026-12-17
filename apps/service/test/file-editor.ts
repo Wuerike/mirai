@@ -1,6 +1,6 @@
 import './fixtures/portuguese'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -501,4 +501,37 @@ test('VSC-05 AC-09 Settings and migration',()=>{
  const result=exportSettings('settings','{"editor.fontSize":15,"mirai.locale":"en","unknown":1}',[])
  assert.deepEqual(JSON.parse(result.text),{'editor.fontSize':15})
  assert.deepEqual(result.omitted,['mirai.locale','unknown'])
+})
+import {zipSync,strToU8} from 'fflate'
+import {loadThemes} from '../../desktop/src/themePackage'
+import {installThemes,scanThemes} from '../../desktop/src/themeCatalog'
+import {resolveTheme} from '../../ui/src/settings/themeResolution'
+const manifest={version:'1.0.0',main:'main.js',contributes:{themes:[{label:'Demo',path:'themes/test.json'}]}}
+test('theme import reads declarative VSIX without running JavaScript',async t=>{
+ const {dir}=profileFixture(t)
+ writeFileSync(join(dir,'theme.vsix'),zipSync({'extension/package.json':strToU8(JSON.stringify(manifest)),'extension/main.js':strToU8('throw Error("unexpected execution")'),'extension/themes/test.json':strToU8('{"colors":{"editor.background":"#123456"}}')}))
+ const [theme]=await loadThemes(join(dir,'theme.vsix'))
+ assert.equal(theme.colors['editor.background'],'#123456')
+})
+test('theme resources cannot escape extension root',async t=>{
+ const {dir}=profileFixture(t)
+ writeFileSync(join(dir,'package.json'),JSON.stringify({...manifest,contributes:{themes:[{label:'Escape',path:'../secret.json'}]}}))
+ await assert.rejects(loadThemes(dir),/inválido/)
+})
+test('local catalog survives deletion and identifies available updates',async t=>{
+ const {dir}=profileFixture(t)
+ const ext=join(dir,'extensions','demo')
+ mkdirSync(join(ext,'themes'),{recursive:true})
+ writeFileSync(join(ext,'package.json'),JSON.stringify(manifest))
+ writeFileSync(join(ext,'themes/test.json'),'{"colors":{"editor.background":"#123456"}}')
+ const data=await loadThemes(ext)
+ await installThemes(dir,data)
+ writeFileSync(join(ext,'package.json'),JSON.stringify({...manifest,version:'2.0.0'}))
+ assert.equal((await scanThemes(dir,join(dir,'extensions')))[0].update,'2.0.0')
+ rmSync(ext,{recursive:true})
+ assert.equal((await scanThemes(dir,join(dir,'extensions')))[0].colors['editor.background'],'#123456')
+})
+test('missing icon theme cannot replace color theme',()=>{
+ assert.equal(resolveTheme('color','dark',[],undefined).missing,false)
+ assert.equal(resolveTheme('icon','absent',[],undefined).missing,true)
 })
