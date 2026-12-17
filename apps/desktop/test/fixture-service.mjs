@@ -54,7 +54,11 @@ Claude.prototype.send = async function(threadId, {text}) {
   const event = (kind, data) => this.emit({ kind, turnId, threadId, at: Date.now(), ...data })
   const tool = (name, args) => event('tool', { tool:name, args, requestId:randomUUID(), callId:randomUUID() })
   setTimeout(() => {
-    if (text.startsWith('PACK testar escrita ')) {
+    if (sessionView&&text==='/review arquivo.md') {
+      event('started',{})
+      event('item',{item:{kind:'text',itemId:randomUUID(),text:'Revisão de arquivo.md concluída',streaming:false,at:Date.now()}})
+      event('completed',{status:'completed',durationMs:1})
+    } else if (text.startsWith('PACK testar escrita ')) {
       const path = text.slice('PACK testar escrita '.length), id = randomUUID()
       event('started',{})
       this.packAccessCall = { id, path, finish: () => event('completed',{ status:'completed', durationMs:1 }) }
@@ -131,6 +135,12 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
       effort:options.effort??(id==='catalog-default-a'?'xhigh':'medium'),
     }
     if(!this.summary)trace({action:'openAttempt',agent,resume:id??null})
+    const unavailable=join(dir,'acpx-open-unavailable')
+    if(sessionView&&!this.summary&&existsSync(unavailable)){
+      const status=readFileSync(unavailable,'utf8')
+      trace({action:'acpxOpenRejected',agent,status})
+      throw Error(status==='login'?'Claude Code sem login no ensaio':'Claude Code indisponível no ensaio')
+    }
     if(this.summary&&existsSync(join(dir,'sem-resumo')))throw Error('origem sem login')
     if(id&&options.strictResume&&existsSync(join(dir,'falha-retomada')))throw Error('retomada indisponível')
     const thread=id??randomUUID()

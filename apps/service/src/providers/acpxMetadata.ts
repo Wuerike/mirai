@@ -42,6 +42,10 @@ export class AcpxMetadata {
     return this.request('_mirai/answer',{id,answers})
   }
 
+  refreshCommands(sessionId:string){
+    return this.request('_mirai/reload_commands',{sessionId})
+  }
+
   private async request(method:string,params:Data){
     const input=this.connection?.stdin
     if(!input||input.destroyed)throw appError('agentTerminalOriginUnavailable')

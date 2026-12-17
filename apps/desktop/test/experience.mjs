@@ -6574,3 +6574,121 @@ test('MIRAI-SESSION-VIEW ERR-05 ignora catálogo atrasado de contexto anterior',
   await arrivingLate(secondThread,()=>packCommand(page,'session.selectProvider',second,{provider:'codex'}),'/novo-provider',
     row=>!row.ok&&row.sessionId===second.sessionId)
 })
+
+test('ACPX-UI ACP-08 conserva a entrada quando o agente ou login falta',async t=>{
+  const {page}=await activeSessionFixture(t)
+  const unavailable=join(page.dir,'acpx-open-unavailable')
+  const draft='/review arquivo de teste.md'
+  for(const [status,title] of [['missing','Agente indisponível'],['login','Agente sem login']]){
+    await writeFile(unavailable,status)
+    const {target}=await packCommand(page,'session.create',page.scope,{provider:'claude'})
+    await packCommand(page,'session.rename',target,{title})
+    await packOpenSession(page,title)
+    await clickCenter(page,'.composer-field textarea')
+    await page.chord('Mod+A')
+    await page.type(draft)
+    await page.key('Enter')
+    await waitFor(page,()=>document.querySelector('.composer-field textarea').value.includes('/review'))
+    await t.waitFor(async()=>assert.ok((await transport(page)).some(row=>row.action==='acpxOpenRejected'&&row.status===status)))
+    await waitFor(page,expected=>[...document.querySelectorAll('.workspace-pane-content[data-focused=true] [role=alert]')]
+      .some(alert=>alert.textContent.includes(expected)),
+      status==='missing'?'Claude Code indisponível no ensaio':'Claude Code sem login no ensaio')
+    assert.equal(await page.eval(()=>document.querySelector('.composer-field textarea').value),draft)
+  }
+})
+
+test('ACPX-UI CMD-01 abre o catálogo completo no modo da sessão',async t=>{
+  const {page,origin}=await activeSessionFixture(t)
+  const {context}=await packCommand(page,'chat.commands',origin,{connect:true})
+  const ids=Array.from({length:24},(_,n)=>'comando-'+(n+1))
+  await writeFile(join(page.dir,`session-view-commands-claude-${context.threadId}-full-access`),JSON.stringify([...ids,ids[0]].map(name=>commandItem(name))))
+  await invokeSlashMenu(page)
+  await t.waitFor(async()=>assert.deepEqual(await slashLabels(page),ids.map(name=>'/'+name)))
+  await page.key('Escape')
+  await writeFile(join(page.dir,`session-view-commands-claude-${context.threadId}-ask-for-approval`),
+    JSON.stringify([commandItem('consulta')]))
+  await packSelectAccess(page,'Pedir aprovação')
+  await packWaitAccess(page,'Pedir aprovação')
+  await invokeSlashMenu(page)
+  await t.waitFor(async()=>assert.deepEqual(await slashLabels(page),['/consulta']))
+})
+
+test('ACPX-UI CMD-02 atualiza o menu aberto quando o agente muda o catálogo',async t=>{
+  const {page}=await activeSessionFixture(t)
+  await commandFixture(page,'claude',[commandItem('existente'),commandItem('remover')])
+  await invokeSlashMenu(page)
+  await t.waitFor(async()=>assert.deepEqual(await slashLabels(page),['/existente','/remover']))
+  await commandFixture(page,'claude',[commandItem('existente'),commandItem('adicionado')])
+  await writeFile(join(page.dir,'session-view-command-change-claude'),'acpx-catalog')
+  await t.waitFor(async()=>assert.deepEqual(await slashLabels(page),['/existente','/adicionado']))
+  assert.equal(await page.eval(()=>document.querySelector('.composer-field textarea').value),'/')
+})
+
+test('ACPX-UI CMD-03 mostra descrição e dica de argumento',async t=>{
+  const {page}=await activeSessionFixture(t)
+  await commandFixture(page,'claude',[commandItem('review','Revisar mudanças','<arquivo>')])
+  await invokeSlashMenu(page)
+  await waitFor(page,s=>document.querySelector(s+' [role=option]'),slashMenu)
+  assert.deepEqual(await page.eval(s=>[...document.querySelectorAll(s+' [role=option] :is(strong,small)')].map(el=>el.textContent),slashMenu),
+    ['/review','Revisar mudanças','<arquivo>'])
+  await page.key('Tab')
+  await page.type('arquivo de teste.md')
+  assert.equal(await page.eval(()=>document.querySelector('.composer-field textarea').value),'/review arquivo de teste.md')
+})
+
+test('ACPX-UI CMD-04 executa comando e mostra resultado sem trocar de visão',async t=>{
+  const {page,origin}=await activeSessionFixture(t)
+  await commandFixture(page,'claude',[commandItem('review','Revisar mudanças','<arquivo>')])
+  await invokeSlashMenu(page)
+  await waitFor(page,s=>document.querySelector(s+' [role=option]'),slashMenu)
+  await page.key('Tab')
+  await page.type('arquivo.md')
+  await page.key('Enter')
+  await visibleTranscript(page,['Revisão de arquivo.md concluída'])
+  await t.waitFor(async()=>assert.ok((await transport(page)).some(row=>row.action==='nativeCommand'&&row.text==='/review arquivo.md')))
+  assert.equal((await packCommand(page,'session.view',origin)).terminalId,undefined)
+  assert.ok(await page.eval(s=>!!document.querySelector(s+'[aria-pressed=true]'),paneMode('chat')))
+})
+
+test('ACPX-UI CMD-05 oferece terminal e preserva a entrada',async t=>{
+  const {page,origin}=await activeSessionFixture(t)
+  const draft='/apenas-terminal com argumento'
+  await clickCenter(page,'.composer-field textarea')
+  await page.type(draft)
+  await page.key('Enter')
+  await waitFor(page,()=>document.querySelector('.composer-terminal-command button'))
+  await clickCenter(page,'.composer-terminal-command button')
+  await waitFor(page,s=>document.querySelector(s+':modal'),viewDialog)
+  await page.key('Escape')
+  assert.equal(await page.eval(()=>document.querySelector('.composer-field textarea').value),draft)
+  assert.equal((await packCommand(page,'session.view',origin)).terminalId,undefined)
+  assert.ok(await page.eval(s=>!!document.querySelector(s+'[aria-pressed=true]'),paneMode('chat')))
+})
+
+test('ACPX-UI CMD-06 envia caminho absoluto como texto',async t=>{
+  const {page}=await activeSessionFixture(t)
+  const text='/home/usuario/documentos/planilha.csv'
+  await commandFixture(page,'claude',[commandItem('home')])
+  await clickCenter(page,'.composer-field textarea')
+  await page.type(text)
+  await page.key('Enter')
+  await t.waitFor(async()=>assert.ok((await transport(page)).some(row=>row.action==='send'&&row.text===text)))
+  assert.ok((await transport(page)).every(row=>row.action!=='nativeCommand'||row.text!==text))
+})
+
+test('ACPX-UI ERR-01 ignora atualização de um contexto anterior',async t=>{
+  const {page,origin}=await activeSessionFixture(t)
+  const {target:next}=await packCommand(page,'session.create',page.scope,{provider:'claude'})
+  await packCommand(page,'session.rename',next,{title:'Catálogo atual'})
+  const first=(await packCommand(page,'chat.commands',origin,{connect:true})).context.threadId
+  const second=(await packCommand(page,'chat.commands',next,{connect:true})).context.threadId
+  const seed=async(thread,name)=>writeFile(join(page.dir,`session-view-commands-claude-${thread}-full-access`),JSON.stringify([commandItem(name)]))
+  await seed(first,'antigo')
+  await seed(second,'atual')
+  await packOpenSession(page,'Catálogo atual')
+  await invokeSlashMenu(page)
+  await t.waitFor(async()=>assert.deepEqual(await slashLabels(page),['/atual']))
+  await seed(first,'atrasado')
+  await writeFile(join(page.dir,'session-view-command-change-claude'),'atrasado')
+  await t.waitFor(async()=>assert.deepEqual(await slashLabels(page),['/atual']))
+})

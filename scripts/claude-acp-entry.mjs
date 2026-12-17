@@ -177,4 +177,11 @@ app.onRequest('_mirai/answer',{parse:value=>value},ctx=>{
     Object.values(answers).every(answer=>typeof answer==='string')))finish(answers)
   return {}
 })
+app.onRequest('_mirai/reload_commands',{parse:value=>value},async ctx=>{
+  const sessionId=ctx.params?.sessionId
+  if(typeof sessionId!=='string'||!Object.hasOwn(agent.sessions,sessionId))throw Error('Unknown Claude session')
+  await agent.sessions[sessionId].query.reloadSkills()
+  await agent.sendAvailableCommandsUpdate(sessionId)
+  return {}
+})
 app.connect(ndJsonStream(Writable.toWeb(process.stdout),Readable.toWeb(process.stdin)))

@@ -218,9 +218,10 @@ export class AcpxConversation implements ChatProvider {
   }
 
   async runCommand(thread:string,content:Content){
-    const name=providerCommandName(content.text.trimStart())
+    const text=content.text.trimStart()
+    const name=providerCommandName(text)
     if(!(await this.commands()).some(command=>command.name===name))throw appError('agentNativeCommandUnavailable')
-    return this.deliver(thread,content,true)
+    return this.deliver(thread,{...content,text},true)
   }
 
   async send(thread:string,content:Content,options?:{priority?:'now';composed?:boolean}){

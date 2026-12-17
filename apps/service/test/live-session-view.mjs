@@ -530,6 +530,7 @@ async function runProvider(provider){
     const {target:commandTarget}=await call('session.create',activity.target,{provider,accessMode:provider==='opencode'?'full-access':'ask-for-approval'})
     await send(commandTarget,prompts.command)
     const [name,text]=nativeCommands[provider]
+    if(provider==='claude')await call('chat.commands',commandTarget,{refresh:true})
     const catalogue=await poll(async()=>{
       const result=await call('chat.commands',commandTarget)
       return result.commands.some(command=>command.name===name)?result:undefined

@@ -973,10 +973,10 @@ export class Chats {
     const current=this.session(request.target)
     requireChatControl(this.store,current.id)
     if(!bound||this.connections.get(session.id)!==connection||
-      current.provider!==session.provider||current.thread_id!==thread||
+      current.provider!==session.provider||current.thread_id!==thread||current.accessMode!==session.accessMode||
       (session.thread_id!==null&&session.thread_id!==thread))
       throw appError('agentNativeCommandContextChanged')
-    const offered=native.map(({ name, description, argumentHint }) => ({ name, description, argumentHint }))
+    const offered=[...new Map(native.map(({name,description,argumentHint})=>[name,{name,description,argumentHint}])).values()]
     return {commands:offered,status:offered.length?'ready':'empty',context:this.commandContext(current,app)}
   }
 

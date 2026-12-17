@@ -111,6 +111,7 @@ export class ClaudeAcpx extends AcpxConversation {
   }
 
   override async commands(){return (await super.commands()).filter(command=>command.name!=='clear')}
+  async refreshCommands(){await this.metadata.refreshCommands(this.thread)}
   terminalCommands(){return this.nativeCommands().filter(command=>command.name==='clear')}
 
   override async setAccess(mode:AccessMode,mediated:boolean,note:string){

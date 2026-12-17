@@ -19,8 +19,8 @@ function trigger(draft: string, caret: number): Trigger | undefined {
   return undefined
 }
 
-export function providerCatalogKey(session: Session) {
-  return JSON.stringify([session.key, session.target.conversationId, session.provider ?? 'claude'])
+function providerCatalogKey(session: Session, kind?:Trigger['kind']) {
+  return JSON.stringify([session.key, session.target.conversationId, session.provider ?? 'claude',kind==='/'?session.accessMode:null])
 }
 
 async function loadCommands(session:Session,connect:boolean,refresh:boolean) {
@@ -89,12 +89,11 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
   const found = typed && !(typed.kind === '@' && onMention(caret)) ? typed : undefined
   const kind = found?.kind
   const connect=kind==='/' && allowProvider
-  const catalog = providerCatalogKey(session)
+  const catalog = providerCatalogKey(session,kind)
   const [loaded, setSource] = useState<{ catalog: string; revision?:number; kind: '/' | '@'; items: Item[]; pending: number; error?: string }>()
   const commandRevision=kind==='/' ? session.events.findLast(event=>event.kind==='chat.commands.changed'&&
     isRecord(event.payload.context)&&event.payload.context.provider===(session.provider??'claude'))?.sequence : undefined
   const source=loaded?.catalog===catalog&&loaded.kind===kind&&loaded.revision===commandRevision ? loaded : undefined
-  const catalogMode=catalog+session.accessMode
   // The highlighted item, back to the first whenever the query changes.
   const [pick, setPick] = useState({ query: '', index: 0 })
   const [closed, setClosed] = useState<string>()
@@ -109,8 +108,8 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
     if(!open||!kind){setSource(undefined);return}
     let live=true
     const current=latest.current
-    const refresh=connect&&refreshing.current!==catalogMode
-    if(kind==='/')refreshing.current=catalogMode
+    const refresh=connect&&refreshing.current!==catalog
+    if(kind==='/')refreshing.current=catalog
     const lists=kind==='/'
       ? [loadCommands(current,connect,refresh)]
       : [loadFiles(current),loadTerminals(current)].map(list=>list.then(items=>({items,pending:0})))
@@ -121,7 +120,7 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
       if(live)setSource(previous=>previous&&{...previous,error:errorText(error),pending:previous.pending-1})
     })
     return ()=>{live=false}
-  },[open,kind,connect,catalog,catalogMode,commandRevision])
+  },[open,kind,connect,catalog,commandRevision])
   const query = found?.query.toLowerCase() ?? ''
   const setActive = (index: number) => setPick({ query, index })
   useEffect(() => { if (!id) setClosed(undefined) }, [id])
