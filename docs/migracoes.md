@@ -120,7 +120,7 @@ O CI compara o esquema materializado de um perfil novo com
 `apps/service/test/fixtures/schema-vN.sql`. O teste preserva os snapshots
 anteriores e compara-os à revisão de base do CI. Ao acrescentar um módulo que
 cria tabelas, índices ou gatilhos, atualize também a preparação do perfil e
-o inventário em `apps/service/test/schema.ts`.
+o inventário em `apps/service/test/schema-scenarios.ts`.
 
 Para registrar uma nova versão depois de implementar e testar a migração,
 gere o snapshot pelo código de inicialização e confira o diff:
