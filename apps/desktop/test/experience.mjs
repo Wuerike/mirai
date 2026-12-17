@@ -616,7 +616,13 @@ const disabledAgentOptions=(page,selector)=>page.eval(selector=>[...document.que
   .filter(option=>option.value&&option.disabled).map(option=>[option.value,option.textContent]),selector)
 
 async function openAgentSettings(page){
-  await waitFor(page,()=>document.querySelector('.rail-settings'))
+  await waitFor(page,()=>{
+    const button=document.querySelector('.rail-settings')
+    if(!button)return false
+    const box=button.getBoundingClientRect()
+    return button.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2))
+  })
+  await page.eval(()=>document.fonts.ready.then(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))))
   await clickAgentControl(page,'.rail-settings')
   await waitFor(page,()=>document.querySelector('.settings-detail h1')?.textContent==='Sessões')
 }

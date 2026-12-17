@@ -334,7 +334,10 @@ export function App() {
   function toggleNavigation() {
     if (navCollapsed) {
       setDrawer(drawer === 'navigation' ? undefined : 'navigation')
-      if (drawer === 'navigation') requestAnimationFrame(()=>document.querySelector<HTMLElement>('.nav-toggle')?.focus())
+      if (drawer === 'navigation') requestAnimationFrame(()=>{
+        // A second shortcut may already have opened the other drawer.
+        if (!document.querySelector('.drawer-backdrop')) document.querySelector<HTMLElement>('.nav-toggle')?.focus()
+      })
     } else {
       setDrawer(undefined)
       setNavPinned(!navPinned)
