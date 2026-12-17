@@ -179,7 +179,7 @@ if (process.argv.includes('--verify-snapshot')) {
     const fixture = join(dir, 'snapshot.sql')
     const run = () => spawnSync(process.execPath, ['--import', './apps/service/test/fixtures/no-agent-sdks.mjs',
       'dist/schema-tests.mjs', '--verify-snapshot'], {
-      encoding: 'utf8', env: { ...process.env, MIRAI_SCHEMA_FIXTURE: fixture, MIRAI_SCHEMA_BASE: 'origin/main' }
+      encoding: 'utf8', env: { ...process.env, MIRAI_SCHEMA_FIXTURE: fixture, MIRAI_SCHEMA_BASE: 'HEAD' }
     })
     const absent = run()
     assert.notEqual(absent.status, 0)
