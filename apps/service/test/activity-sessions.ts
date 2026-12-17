@@ -326,28 +326,45 @@ function reserveTestTerminal(store: Store, target: Target) {
   return intent
 }
 
-test('MIRAI-SESSION-VIEW VIEW-09 reserva entrada à visão que tem posse', async t => {
-  const {store,chats,first,call,create,open,sent}=await fixture(t)
+test('MIRAI-SESSION-VIEW VIEW-09 reserva entrada à visão que tem posse', {timeout:30000}, async t => {
+  const {store,chats,first,call,create,finish,openings,sent,tool}=await sessionViewFixture(t)
   const sender=await create()
-  const block=reserveTestTerminal(store,first)
+  const {confirmation}=await call('session.view',first)
+  const active=await call('session.viewTerminal',first,{confirmedPolicy:true,confirmation})
+  assert.equal(active.view,'terminal')
+  const id=String(active.terminalId)
+  const terminal=managedTerminalStatus(store,first,id)
+  assert.ok(terminal && terminal.pid>0)
+  assert.equal(terminal.exitCode,undefined)
+  const thread=chats.session(first).thread_id
+  const connectionCount=openings.length
   const before=store.events(0)
   const issue={issue:{code:'agentTerminalHasControl',args:[]}}
   await assert.rejects(call('chat.send',first,{text:'Não envie'}),issue)
   await assert.rejects(call('chat.queue.sendNow',first,{id:'pending'}),issue)
+  await assert.rejects(call('chat.queue.resume',first),issue)
   await assert.rejects(call('chat.reconnect',first),issue)
-  await assert.rejects(chats.acceptSessionMessage(command('session.message',sender,{text:'Mantenha o destino'}),chats.session(first)),
+  await assert.rejects(tool(sender,'mirai_send_message',{id:first.sessionId,text:'Mantenha o destino'}),
     {issue:{code:'sessionDestinationUnavailable',args:[]}})
   assert.deepEqual(store.events(0),before)
-  assert.equal(open.mock.callCount(),0)
+  assert.equal(openings.length,connectionCount)
   assert.equal(sent.length,0)
-  finishSessionView(store,first.sessionId!,block.generation,'terminal')
+  assert.equal((await call('session.view',first)).terminalId,id)
+  await finish(id)
+  assert.equal((await call('session.viewChat',first)).view,'chat')
+  await assert.rejects(call('terminal.write',first,{id,input:'x'}),{issue:{code:'terminalUnavailableForThisTarget',args:[]}})
   await call('chat.send',first,{text:'Chat retomado'})
-  await t.waitFor(()=>assert.equal(sent.at(-1)?.text,'Chat retomado'))
+  await t.waitFor(()=>assert.deepEqual(sent,[{thread,text:'Chat retomado'}]))
 })
 
-test('MIRAI-SESSION-VIEW ERR-03 bloqueia encerramento enquanto TUI tem posse', async t => {
-  const {store,chats,first,call}=await fixture(t)
-  const intent=reserveTestTerminal(store,first)
+test('MIRAI-SESSION-VIEW ERR-03 bloqueia encerramento enquanto TUI tem posse', {timeout:30000}, async t => {
+  const {store,chats,first,call,finish}=await sessionViewFixture(t)
+  const {confirmation}=await call('session.view',first)
+  const active=await call('session.viewTerminal',first,{confirmedPolicy:true,confirmation})
+  const id=String(active.terminalId)
+  const terminal=managedTerminalStatus(store,first,id)
+  assert.ok(terminal && terminal.pid>0)
+  assert.equal(terminal.exitCode,undefined)
   await assert.rejects(call('session.end',first),(error: unknown)=>{
     assert.ok(error instanceof ApplicationError)
     assert.equal(error.issue.code,'cannotEnd')
@@ -355,8 +372,12 @@ test('MIRAI-SESSION-VIEW ERR-03 bloqueia encerramento enquanto TUI tem posse', a
     return true
   })
   assert.equal(chats.session(first).ended_at,null)
-  assert.equal(readSessionView(store,first.sessionId!)?.terminalId,'fixture-pty')
-  finishSessionView(store,first.sessionId!,intent.generation,'terminal')
+  const preserved=await call('session.view',first)
+  assert.equal(preserved.view,'terminal')
+  assert.equal(preserved.terminalId,id)
+  assert.deepEqual(managedTerminalStatus(store,first,id),terminal)
+  await finish(id)
+  assert.equal((await call('session.viewChat',first)).view,'chat')
   await call('session.end',first)
   assert.notEqual(chats.session(first,true).ended_at,null)
 })
