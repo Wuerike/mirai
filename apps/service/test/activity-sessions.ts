@@ -172,7 +172,16 @@ test('PACK-091 Esvaziar um lado reúne o espaço',()=>{
   assert.equal(validTabLayout(empty.tabs,layoutFor(empty)),true)
 })
 
-const fixtureProviders=()=>({...providerRegistry(),checkInstallation:undefined})
+// These service tests stub the protocol methods on these prototypes.
+function fixtureProviders():ProviderRegistry {
+  return {
+    terminalProviders:['claude','codex','opencode','copilot'],
+    claude:(cwd,emit,permissions)=>new Claude(cwd,emit,permissions),
+    codex:(cwd,emit,permissions)=>new Codex(cwd,emit,permissions),
+    opencode:(cwd,emit,permissions)=>new OpenCode(cwd,emit,permissions),
+    copilot:(cwd,emit,permissions)=>new Copilot(cwd,emit,permissions),
+  }
+}
 async function fixture(t:TestContext,{offline=false,accessMode='full-access',providers}:{offline?:boolean;accessMode?:AccessMode;providers?:ProviderRegistry}={}) {
   const dir=mkdtempSync(join(tmpdir(),'mirai-sessions-'))
   const open=t.mock.method(Claude.prototype,'open',async(id?:string)=>{
