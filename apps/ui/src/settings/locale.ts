@@ -1,3 +1,4 @@
+import {updateSettings} from "./profile"
 import { catalogs, resolveLocale, type Locale } from '@mirai/contracts'
 import { useSyncExternalStore } from 'react'
 
@@ -18,6 +19,7 @@ function subscribe(change: () => void) {
 
 export function setLocale(value: Locale) {
   localStorage.setItem(storageKey, value)
+  void updateSettings({"mirai.locale":value})
   document.documentElement.lang = value
   window.dispatchEvent(new Event('mirai-locale'))
   void window.mirai?.setLocale?.(value)

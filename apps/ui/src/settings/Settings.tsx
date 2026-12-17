@@ -1,3 +1,6 @@
+import {JsonSettings} from "./JsonSettings"
+import {PreferenceConflicts} from "./conflicts"
+import {updateSettings,useProfile} from "./profile"
 import { t } from './text'
 import { useState } from 'react'
 import { AccessModePicker, modeLabels } from '../sessions/AccessModePicker'
@@ -9,9 +12,10 @@ import { UpdateSettings } from '../updates/UpdateSettings'
 import { Appearance } from './AppearanceSettings'
 import { Shortcuts } from './Shortcuts'
 import {agentOptionLabel,agentOptions,selectableAgent,type useAgentInventory} from './useAgentInventory'
-export type SettingsPage = 'shortcuts'| 'appearance'| 'sessions'|'archive'|'updates'
+export type SettingsPage = 'preferences'| 'shortcuts'| 'appearance'| 'sessions'|'archive'|'updates'
 
 const pages:{id:SettingsPage;title:string;value:(defaults:SessionDefaults)=>string}[] = [
+  {id:'preferences',title:'Editor e terminal',value:()=> 'JSONC'},
   {id:'sessions',get title(){return t('sessions')},value:d=>modeLabels[d.accessMode]},
   {id:'shortcuts',get title(){return t('keyboardShortcuts')},value:()=>t('keyBindings')},
   {id:'appearance',get title(){return t('appearanceAndLanguage')},value:()=>t('themeAndColors')},
@@ -33,10 +37,12 @@ export function SettingsDetail({page,defaults,save,agents,configureAgents}:{
   page:SettingsPage;defaults:SessionDefaults;save:(defaults:SessionDefaults)=>void;
   agents:ReturnType<typeof useAgentInventory>;configureAgents?:()=>void
 }) {
-  function apply(value:SessionDefaults){ storeSessionDefaults(value); save(value) }
+  const {error}=useProfile()
+  function apply(value:SessionDefaults){ storeSessionDefaults(value); save(value); void updateSettings({"mirai.sessions.defaultAgent":value.provider,"mirai.sessions.archiveDays":value.archiveDays,"mirai.sessions.accessMode":value.accessMode,"mirai.sessions.toolCalls":value.toolCalls}) }
   const clients=agentOptions(agents.inventory)
   return <Page title={settingsTitle(page)} className="settings-detail">
-    {page==='updates' ? <UpdateSettings/> : page==='sessions' ? <>
+    <PreferenceConflicts/>{error&&<p role="alert">{error}</p>}
+    {page==='preferences'? <JsonSettings/> : page==='updates' ? <UpdateSettings/> : page==='sessions' ? <>
       <section className="field-group">
         <label>{t('defaultAgent')}<select aria-label={t('defaultAgent')} value={defaults.provider}
           onChange={e=>{

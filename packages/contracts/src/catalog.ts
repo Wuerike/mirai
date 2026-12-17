@@ -18,3 +18,12 @@ export function invalidSetting(values:Settings){
   return typeof v!==typeof fallback
  })
 }
+export const labels:Record<string,string>={
+ 'editor.fontFamily':'Fonte do editor','editor.fontSize':'Tamanho da fonte do editor',
+ 'editor.fontLigatures':'Ligaduras','editor.wordWrap':'Quebra de linha','editor.minimap.enabled':'Minimapa',
+ 'terminal.integrated.fontFamily':'Fonte do terminal','terminal.integrated.fontSize':'Tamanho da fonte do terminal'
+}
+export function findPreferences(search:string){
+ const normalize=(s:string)=>s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
+ return Object.keys(defaults).filter(key=>normalize(key+' '+(labels[key]??'')).includes(normalize(search.trim())))
+}

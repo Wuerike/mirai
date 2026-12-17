@@ -439,3 +439,11 @@ test('profile merges independent keybinding changes in file order',async t=>{
  const r=await p.save('keys',base,base.replace('"y"','"z"'))
  assert.deepEqual(JSON.parse(r.text),[{command:'a',key:'w'},{command:'b',key:'z'}])
 })
+import {findPreferences} from '../../../packages/contracts/src/catalog'
+test('preference search by key and localized title',()=>{
+ assert.deepEqual(findPreferences('EDITOR.FONTSIZE'),['editor.fontSize'])
+ assert.ok(findPreferences('tamanho da fonte').includes('terminal.integrated.fontSize'))
+})
+test('restore removes only selected override',()=>{
+ assert.deepEqual(readConfig(editConfig('{"editor.fontSize":14,"other":5}',["editor.fontSize"],undefined)),{other:5})
+})

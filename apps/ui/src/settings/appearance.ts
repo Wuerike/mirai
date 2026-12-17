@@ -1,3 +1,4 @@
+import {updateSettings} from "./profile"
 import { useSyncExternalStore } from 'react'
 
 export const presets={
@@ -49,7 +50,7 @@ function apply(value:Appearance){
   }else for(const surface of ['rail','side','field','raised','hover','line','field-line','line-strong'])root.style.removeProperty('--'+surface)
   for(const listener of listeners)listener()
 }
-export function saveAppearance(value:Appearance){localStorage.setItem(storage,JSON.stringify(value));apply(value)}
+export function saveAppearance(value:Appearance){localStorage.setItem(storage,JSON.stringify(value));apply(value);void updateSettings({"workbench.colorTheme":value.preset,"mirai.colors":value.colors})}
 function read(){
   try{
     const value=JSON.parse(localStorage.getItem(storage)??'null')
