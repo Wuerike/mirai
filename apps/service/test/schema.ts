@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { DatabaseSync } from 'node:sqlite'
 import { command } from '@mirai/contracts'
 import { Store } from '../src/storage/database'
 import { Chats } from '../src/sessions/chats'
@@ -153,9 +154,28 @@ if (process.argv.includes('--write-snapshot')) {
     git('add', '.')
     git('commit', '-m', 'base')
     const base = git('rev-parse', 'HEAD')
-    writeFileSync(join(fixtures, 'schema-v3.sql'), '-- user_version: 3\nCREATE TABLE x (id TEXT, nova TEXT);\n')
-    checkHistory(base, dir)
-    compareSnapshot(3, '-- user_version: 3\nCREATE TABLE x (id TEXT, nova TEXT);\n', join(fixtures, 'schema-v3.sql'))
+    const database = new DatabaseSync(':memory:')
+    try {
+      database.exec("CREATE TABLE x (id TEXT); INSERT INTO x VALUES ('preservado'); PRAGMA user_version=2")
+      database.exec('BEGIN; ALTER TABLE x ADD COLUMN nova TEXT; PRAGMA user_version=3; COMMIT')
+      assert.equal(database.prepare('SELECT id FROM x').get()?.id, 'preservado')
+      const version = Number(database.prepare('PRAGMA user_version').get()?.user_version)
+      const sql = String(database.prepare("SELECT sql FROM sqlite_master WHERE name='x'").get()?.sql)
+      const snapshot = `-- user_version: ${version}\n${sql};\n`
+      writeFileSync(join(fixtures, 'schema-v3.sql'), snapshot)
+      checkHistory(base, dir)
+      compareSnapshot(version, snapshot, join(fixtures, 'schema-v3.sql'))
+    } finally { database.close() }
+  })
+
+  test('CI exige as três verificações em cada entrada', () => {
+    const workflow = readFileSync('.github/workflows/ci.yml', 'utf8')
+    for (const value of ['pull_request:', 'workflow_call:', 'branches: [main]', 'fetch-depth: 0',
+      'github.event.pull_request.base.sha', 'github.event.before', 'MIRAI_SCHEMA_BASE',
+      'npm run check', 'npm run test:schema', 'npm run test:activity-sessions']) {
+      assert.ok(workflow.includes(value), `CI não contém ${value}`)
+    }
+    assert.ok(!workflow.includes('continue-on-error: true'))
   })
 
   test('Reproduz o snapshot em dois perfis novos', () => {
