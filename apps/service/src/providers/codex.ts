@@ -3,7 +3,7 @@ import { acpxAdapter } from './acpxAdapter'
 import manifest from '../../package.json'
 import { appError } from "@mirai/contracts"
 import {promisify} from 'node:util'
-import {execFile} from 'node:child_process'
+import {execFile,type ChildProcess} from 'node:child_process'
 import {once} from 'node:events'
 import {randomUUID} from 'node:crypto'
 import {isEffortLevel,isRecord,type AccessMode,type ChatModel,type Data,type EffortLevel} from '@mirai/contracts'
@@ -11,8 +11,10 @@ import {currentAccess,providerMessageText,ProviderRejected,type ChatProvider,typ
 import {LineRpc,RpcRequestError,type AgentLaunch} from './rpc'
 import {sessionMcp} from './mcp'
 import {isGlobalSessionTool} from '../sessions/permissions'
+import {CodexComposerRpc} from './codexComposerRpc'
+import {CodexComposerData,type CodexMcpSession} from './codexComposer'
 
-import {matchingNativeDirectory,resolveAgentProgram,startAgentProgram} from './program'
+import {matchingNativeDirectory,resolveAgentProgram,startAgentProgram,type AgentProgram} from './program'
 
 function codexRejection(data:unknown){
   const code=isRecord(data)?data.codexErrorInfo:data
@@ -20,12 +22,12 @@ function codexRejection(data:unknown){
   if(code==='usageLimitExceeded'||code==='rateLimitExceeded'||code==='sessionBudgetExceeded'||code==='apiKeySpendLimitExceeded')return 'quota'
 }
 
-const localOnly = {
+const restrictedFeatures = {
   'features.shell_tool':false, 'features.unified_exec':false, 'features.multi_agent':false, 'features.multi_agent_v2':false,
-  'features.apps':false, 'features.plugins':false, 'features.hooks':false, 'features.browser_use':false,
+  'features.hooks':false, 'features.browser_use':false,
   'features.computer_use':false, 'features.skill_mcp_dependency_install':false, web_search:'disabled',
-  mcp_servers:{},
 }
+const localOnly = {...restrictedFeatures, 'features.apps':false, 'features.plugins':false, mcp_servers:{}}
 
 export const launchCodex=async(cwd:string,env?:NodeJS.ProcessEnv,restricted=false,signal?:AbortSignal)=>{
   const program=await resolveAgentProgram('codex',cwd,env)
@@ -263,6 +265,31 @@ export class Codex implements ChatProvider {
 
 export class CodexAcpx extends AcpxConversation {
   readonly reopenOnAccessChange=true
+  private composerData?:CodexComposerData
+  private mcpManager?:{rpc:LineRpc; ready:Promise<CodexMcpSession>}
+  private readonly internalMcpName:string
+  private readonly composerRpc=new CodexComposerRpc((method,params)=>{
+    if(!this.thread)return
+    if(method==='skills/changed'){
+      this.composerData?.invalidateSkills()
+      this.emit({kind:'codexComposerChanged',threadId:this.thread,panel:'skills'})
+    }else if(method==='thread/tokenUsage/updated'){
+      if(params.threadId===this.thread)this.composerData?.tokenUsage(params.tokenUsage)
+    }else if((!params.threadId||params.threadId===this.thread)&&this.access().mode==='full-access'){
+      this.notifyMcp(method,params,()=>this.composerRpc.request('config/mcpServer/reload'))
+    }
+  })
+
+  private notifyMcp(method:string,params:Data,reload:()=>Promise<Data>){
+    if(!this.thread||params.name===this.internalMcpName||params.name==='mirai')return
+    if(method==='mcpServer/startupStatus/updated'){
+      this.emit({kind:'codexComposerChanged',threadId:this.thread,panel:'mcp'})
+    }else if(method==='mcpServer/oauthLogin/completed'){
+      const notify=(login:'complete'|'failed')=>this.emit({kind:'codexComposerChanged',threadId:this.thread,panel:'mcp',login})
+      if(params.success===true)void reload().then(()=>notify('complete'),()=>notify('failed'))
+      else notify('failed')
+    }
+  }
 
   constructor(cwd:string,emit:(event:ProviderEvent)=>void,permissions:Permissions,
     private source=(path:string)=>resolveAgentProgram('codex',path),adapter=acpxAdapter){
@@ -285,6 +312,12 @@ export class CodexAcpx extends AcpxConversation {
       })
       return {...launched,mcpName}
     },permissions)
+    this.internalMcpName=mcpName
+  }
+
+  protected override attachProcess(child:ChildProcess){
+    this.composerRpc.attach(child)
+    child.once('close',()=>{void this.closeMcpManager()})
   }
 
   override async open(id?:string,tools:Data[]=[],instructions='',options:OpenOptions={}){
@@ -293,7 +326,67 @@ export class CodexAcpx extends AcpxConversation {
     const thread=await super.open(id,tools,restricted?[instructions,guidance].filter(Boolean).join('\n'):instructions,options)
     try{await this.setNativeMode(restricted||options.summary?'read-only':'agent-full-access')}
     catch(error){await this.close();throw error}
+    this.composerData=new CodexComposerData(this.composerRpc,thread,this.program?.cwd??this.cwd,this.internalMcpName)
     return thread
+  }
+
+  async codexComposer(action:string,payload:Data){
+    const composer=this.composerData
+    if(!composer)throw appError('codexComposerUnavailable')
+    if(!action.startsWith('mcp.'))return composer.read(action,payload)
+    if(this.access().mode==='full-access')return composer.mcp(action,payload)
+    if(!this.program)throw appError('codexComposerUnavailable')
+    return composer.mcp(action,payload,await this.openMcpManager(this.program))
+  }
+
+  private openMcpManager(program:AgentProgram){
+    if(this.mcpManager)return this.mcpManager.ready
+    // Tool calls need a native thread. This one serves the panel and never runs a model turn.
+    const rpc=new LineRpc(startAgentProgram(program,['app-server']),'Codex',async(method,params,id)=>{
+      if(id!==undefined)throw appError('invalidAccess')
+      if(this.mcpManager?.rpc===rpc&&this.composerData)
+        this.notifyMcp(method,params,()=>rpc.request('config/mcpServer/reload',{},12_000))
+    },()=>{
+      if(this.mcpManager?.rpc===rpc)this.mcpManager=undefined
+    },false)
+    const ready=(async()=>{
+      await rpc.request('initialize',codexInitialize,8000)
+      rpc.notify('initialized')
+      const response=await rpc.request('thread/start',{cwd:program.cwd,ephemeral:true,sandbox:'read-only',
+        approvalPolicy:'never',config:restrictedFeatures},12_000)
+      if(!isRecord(response.thread)||response.thread.ephemeral!==true||typeof response.thread.id!=='string'||
+        !matchingNativeDirectory(program.cwd,response.thread.cwd))throw appError('codexComposerUnavailable')
+      return {threadId:response.thread.id,request:(method:string,params:Data={})=>rpc.request(method,params,12_000)}
+    })().catch(async error=>{
+      await rpc.closeAndWait({graceful:true})
+      if(this.mcpManager?.rpc===rpc)this.mcpManager=undefined
+      throw error
+    })
+    this.mcpManager={rpc,ready}
+    return ready
+  }
+
+  private async closeMcpManager(){
+    const manager=this.mcpManager
+    await manager?.rpc.closeAndWait({graceful:true})
+    if(this.mcpManager===manager)this.mcpManager=undefined
+  }
+
+  override async close(){
+    this.composerData=undefined
+    await Promise.all([super.close(),this.closeMcpManager()])
+  }
+
+  async validateCodexPrompt(text:string){return await this.composerData?.prompt(text)??text}
+
+  override async send(thread:string,content:Content,options?:{priority?:'now';composed?:boolean}){
+    const text=await this.validateCodexPrompt(content.text)
+    return super.send(thread,{...content,text},options)
+  }
+
+  override async runCommand(thread:string,content:Content){
+    const text=await this.validateCodexPrompt(content.text)
+    return super.runCommand(thread,{...content,text})
   }
 
   async history(threadId:string){

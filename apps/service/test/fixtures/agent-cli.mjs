@@ -20,6 +20,16 @@ const pickerOptions=()=>[
 ]
 let server,seq=100,activePrompt
 const installed=behavior==='installed'
+const composerFixture=installed&&name==='codex'&&process.env.MIRAI_FIXTURE_CODEX_COMPOSER==='1'
+const fixtureMcpState=composerFixture?join(process.env.MIRAI_TEST_AGENT_STATE,'mcp-enabled'):undefined
+const fixtureMcpEnabled=()=>!fixtureMcpState||!existsSync(fixtureMcpState)||readFileSync(fixtureMcpState,'utf8')==='true'
+const composerSkills=()=>['repo','user'].map(scope=>({name:'design-review',scope,enabled:true,
+  path:join(process.env.MIRAI_TEST_AGENT_STATE,scope,'design-review','SKILL.md'),description:'Review '+scope}))
+const composerConfig=()=>{
+  const source={type:'user',file:join(process.env.MIRAI_TEST_AGENT_STATE,'config.toml')}
+  const config={mcp_servers:{fixture:{enabled:fixtureMcpEnabled(),url:'https://example.invalid/mcp'}}}
+  return {config,layers:[{name:source,version:'fixture-1',config}],origins:{'mcp_servers.fixture.enabled':{name:source,version:'fixture-1'}}}
+}
 const tracePath=process.env.MIRAI_TEST_AGENT_TRACE
 const statePath=installed?join(process.env.MIRAI_TEST_AGENT_STATE,name+'.json'):undefined
 const previous=[]
@@ -148,7 +158,33 @@ async function handle({method,params,id,result,error}){
       ...delegatedEffort&&{sessionCapabilities:{delete:{}}}}})
   if(method==='account/read')reply(id,{account:{type:'chatgpt'}})
   if(installed&&name==='codex'){
-    if(method==='config/read')reply(id,{config:{},layers:[],origins:{}})
+    if(method==='config/read')reply(id,composerFixture?composerConfig():{config:{},layers:[],origins:{}})
+    if(composerFixture&&method==='skills/list')return reply(id,{data:[{cwd:process.cwd(),skills:composerSkills(),errors:[]}]})
+    if(composerFixture&&method==='mcpServerStatus/list'){
+      assert.equal(params.threadId,thread)
+      return reply(id,{data:[{name:'fixture',runtimeStatus:fixtureMcpEnabled()?'connected':'disabled',httpOrigin:'https://example.invalid',authStatus:'oAuth',
+        tools:{read:{name:'read',annotations:{readOnlyHint:true},inputSchema:{type:'object'}},write:{name:'write',annotations:{destructiveHint:true}}},
+        resources:[{uri:'fixture://index',name:'Index'}]}],nextCursor:null})
+    }
+    if(composerFixture&&method==='config/mcpServer/reload')return reply(id,{})
+    if(composerFixture&&method==='config/value/write'){
+      assert.equal(params.keyPath,'mcp_servers.fixture.enabled')
+      writeFileSync(fixtureMcpState,String(params.value))
+      return reply(id,{})
+    }
+    if(composerFixture&&method==='mcpServer/oauth/login'){
+      assert.equal(params.threadId,thread)
+      assert.equal(params.name,'fixture')
+      reply(id,{authorizationUrl:'https://example.invalid/authorize'})
+      notify('mcpServer/oauthLogin/completed',{name:'fixture',threadId:thread,success:true})
+      return
+    }
+    if(composerFixture&&['mcpServer/resource/read','mcpServer/tool/call'].includes(method)){
+      assert.equal(params.threadId,thread)
+      assert.equal(params.server,'fixture')
+      assert.equal(params.tool??params.uri,method==='mcpServer/tool/call'?'read':'fixture://index')
+      return reply(id,{contents:[{text:'Fixture read'}]})
+    }
     if(method==='configRequirements/read')reply(id,{requirements:null})
     if(['permissionProfile/list','skills/list','experimentalFeature/list','thread/list','thread/turns/list','thread/backgroundTerminals/list'].includes(method))
       reply(id,{data:[],nextCursor:null})
@@ -167,6 +203,13 @@ async function handle({method,params,id,result,error}){
   if(method==='model/list'&&behavior!=='effort'&&process.env.MIRAI_FIXTURE_PICKER_CATALOG)
     reply(id,{data:[{id:'fixture/codex',model:'fixture/codex',displayName:'Fixture Codex'}]})
   if(method==='thread/start'||method==='thread/resume'){
+    if(composerFixture&&params.ephemeral===true){
+      assert.equal(method,'thread/start')
+      assert.equal(params.sandbox,'read-only')
+      assert.equal(params.approvalPolicy,'never')
+      log({kind:'mcp-open',thread})
+      return reply(id,{thread:{id:thread,ephemeral:true,cwd:process.cwd()}})
+    }
     openingSandbox=params.sandbox;config=params.config;dynamicTools=params.dynamicTools
     server=Object.values(config?.mcp_servers??{}).find(item=>item.command)
     instructions=params.developerInstructions
@@ -261,7 +304,8 @@ async function handle({method,params,id,result,error}){
     }
     notify('turn/started',{threadId:thread,turn:{id:turnId,status:'inProgress',items:[]}})
     reply(id,{turn:{id:turnId,status:'inProgress',items:[]}})
-    const prompt=params.input.at(-1).text
+    const prompt=params.input.filter(item=>item.type==='text').at(-1).text
+    if(composerFixture)log({kind:'inputs',inputs:params.input})
     instructions??=params.input.length>1?params.input[0].text:undefined
     remember(prompt)
     let text

@@ -1,4 +1,4 @@
-import { appError, errorFields } from "@mirai/contracts"
+import { appError, decodeSkillMentions, errorFields } from "@mirai/contracts"
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -33,7 +33,8 @@ async function summarize(store:Store, workspace:string) {
     JOIN chat_sessions s ON s.id=json_extract(e.target,'$.sessionId')
     WHERE s.workspace=? AND (e.kind IN ('session.opened','session.reset','chat.message') OR (e.kind='chat.item'
       AND json_extract(e.payload,'$.kind')='text' AND json_extract(e.payload,'$.streaming')=0 AND json_extract(e.payload,'$.parentId') IS NULL))
-    ORDER BY e.sequence`).all(workspace)
+    ORDER BY e.sequence`).all(workspace).map(row=>row.papel==='user'&&typeof row.texto==='string'?
+      {...row,texto:decodeSkillMentions(row.texto).text}:row)
   const cwd=await mkdtemp(join(tmpdir(),'mirai-memory-'))
   let finish!:(draft:string)=>void, fail!:(error:Error)=>void
   const completed=new Promise<string>((resolve,reject)=>{finish=resolve;fail=reject})

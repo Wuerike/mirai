@@ -494,3 +494,83 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .picker-handoff-status > p { color: var(--text-soft); }
 .picker-handoff-status > p[role=alert]:last-child { color: var(--danger); }
 .picker-footer > button.primary:disabled { background: var(--raised); color: var(--faint); }
+
+/* Codex's composer panels share the field's left edge and leave the draft visible. */
+.codex-panel {
+  position: absolute; inset: auto auto calc(100% + 6px) 0; z-index: 6; margin: 0; padding: 0;
+  display: flex; flex-direction: column; width: min(54rem,100%); max-width: 100%; max-height: min(36rem,calc(100dvh - 15rem));
+  overflow: hidden; border: 1px solid var(--field-line); border-radius: var(--r-xl); color: var(--text);
+  background: var(--raised); box-shadow: var(--shadow-pop); font-size: var(--fs-sm);
+}
+.codex-panel.codex-skills { width: min(47rem,100%); }
+.codex-panel > header, .codex-panel > footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; padding: 10px 12px;
+}
+.codex-panel > header { border-bottom: 1px solid var(--line); }
+.codex-panel > footer { border-top: 1px solid var(--line); }
+.codex-panel h2, .codex-panel h3, .codex-panel p { margin: 0; }
+.codex-panel h3 { overflow-wrap: anywhere; }
+.codex-panel small, .codex-panel dt { color: var(--muted); }
+.codex-panel footer > div, .codex-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.codex-panel footer > div { justify-content: end; }
+.codex-panel kbd { padding: 1px 4px; border: 1px solid currentColor; border-radius: var(--r-sm); font-size: var(--fs-xs); }
+.codex-loading { display: flex; align-items: center; gap: 8px; padding: 14px 12px; color: var(--muted); }
+.codex-loading .icon { width: 15px; height: 15px; color: var(--accent); }
+@keyframes codex-loading-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  .codex-loading .icon { animation: codex-loading-spin 1.2s linear infinite; }
+}
+.codex-filter { display: flex; flex: none; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.codex-filter input { flex: 1; min-width: 0; }
+.codex-skill-origin-filter { min-width: 0; max-width: 55%; }
+.codex-skill-origin-filter > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.codex-skill-origin-filter > .icon { flex: none; }
+.codex-skill-origins > button { justify-content: flex-start; }
+.codex-skill-origins > button[aria-selected=true] { background: var(--selected); }
+.codex-skill-name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.codex-skill-name > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.composer-menu .codex-skill-name > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.codex-skill-origin { display: inline-flex; flex: none; color: var(--muted); }
+.codex-skill-origin > .icon { width: 14px; height: 14px; }
+.codex-split { display: grid; grid-template-columns: minmax(9rem,.8fr) minmax(0,1.55fr); height: 22rem; min-height: 0; }
+.codex-list, .codex-detail, .codex-status-grid { overflow: auto; min-height: 0; }
+.codex-list { background: var(--side); padding: 5px; border-right: 1px solid var(--line); }
+.codex-list > button {
+  display: grid; justify-content: stretch; justify-items: start; gap: 2px; width: 100%; text-align: left; padding: 7px 8px; border-color: transparent;
+  overflow-wrap: anywhere; background: transparent;
+}
+.codex-list > button[aria-selected=true], .codex-tabs button[aria-pressed=true] { background: var(--selected); color: var(--text); }
+.codex-detail { padding: 12px; overflow-wrap: anywhere; }
+.codex-detail > p, .codex-actions { margin-top: 8px; }
+.codex-detail > code { display: block; margin-top: 8px; }
+.codex-panel .codex-note { padding: 9px 12px; color: var(--muted); }
+.codex-detail > .codex-note { padding-inline: 0; }
+.codex-panel [role=alert] { color: var(--danger); }
+.codex-mcp .codex-list > button { display: flex; justify-content: flex-start; }
+.codex-mcp-name { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.codex-mcp-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: oklch(from var(--faint) l 0 0); }
+.codex-mcp-dot[data-state=connected] { background: var(--added); }
+.codex-mcp-dot[data-state=failed] { background: var(--danger); }
+.codex-panel button.codex-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.codex-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin: 10px 0 6px; padding: 0; border: 0; }
+.codex-tool { padding: 7px; margin-top: 5px; border: 1px solid var(--line); border-radius: var(--r-md); }
+.codex-tool summary { cursor: pointer; }
+.codex-tool label { display: grid; gap: 4px; }
+.codex-tool textarea, .codex-tool pre { width: 100%; padding: 6px; font-family: var(--mono); background: var(--code); }
+.codex-tool pre { max-height: 12rem; overflow: auto; white-space: pre-wrap; }
+.codex-tool p, .codex-tool label { margin: 5px 0; }
+.codex-status-grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.22fr); gap: 14px; padding: 12px; }
+.codex-status-grid > section + section { padding-left: 14px; border-left: 1px solid var(--line); }
+.codex-facts { display: grid; grid-template-columns: minmax(0,auto) minmax(0,1fr); gap: 6px 10px; margin: 8px 0; }
+.codex-facts dd { margin: 0; overflow-wrap: anywhere; }
+.codex-readings { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; margin-top: 8px; }
+.codex-metric { display: grid; gap: 3px; padding: 7px; border: 1px solid var(--line); border-radius: var(--r-md); }
+.codex-metric progress { width: 100%; accent-color: var(--accent); }
+.codex-context, .codex-readings > .codex-note { grid-column: 1 / -1; }
+.codex-panel .codex-detail .codex-actions:empty { display: none; }
+@container conversation (max-width: 38rem) {
+  .codex-split { display: block; overflow: auto; }
+  .codex-list { max-height: 9rem; border-right: 0; border-bottom: 1px solid var(--line); }
+  .codex-status-grid { grid-template-columns: minmax(0,1fr); }
+  .codex-status-grid > section + section { padding: 8px 0 0; border: 0; border-top: 1px solid var(--line); }
+}

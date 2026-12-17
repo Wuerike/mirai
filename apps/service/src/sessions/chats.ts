@@ -4,11 +4,12 @@ import {initHandoffs,cancelHandoff,confirmHandoff,reconcileHandoff,previewHandof
 import {isProviderName,providerNames} from '@mirai/contracts'
 import { createHash, randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import { accessModes, command, readResourceMention, sessionAccessMode, sessionKey, type AccessMode, type Command, type Data,
+import { accessModes, command, decodeSkillMentions, readResourceMention, sessionAccessMode, sessionKey, type AccessMode, type Command, type Data,
   type EffortLevel, type SessionCommandCatalog, type SessionCommandContext, type Target } from '@mirai/contracts'
 import { accessUnchanged, providerCommandName, providerMessageText, ProviderRejected,
   type ChatProvider, type Content, type OpenOptions, type ProviderAccess, type ProviderEvent, type ProviderId, type ProviderRegistry } from '../providers/provider'
 import { providerRegistry } from '../providers/registry'
+import { codexComposerActions, codexComposerReads } from '../providers/codexComposer'
 import type { ChatItem } from '../providers/translate'
 import { edit, enqueue, initQueue, next, pause, queued, recordRouteDecision, remove, resume, type MessageRoute, type Queued } from './queue'
 import { Requests, type Ask } from './requests'
@@ -486,6 +487,9 @@ export class Chats {
     const target = { ...this.target(session), ...(turnId ? { turnId } : {}) }
     const req = command('provider.event', target)
     if(event.kind==='commandsChanged')this.store.append(req,'chat.commands.changed',{context:this.commandContext(session,app)})
+    if(event.kind==='codexComposerChanged')this.store.append(req,'chat.codexComposer.changed',{
+      context:this.commandContext(session,app),panel:event.panel,login:event.login,
+    })
     if (event.kind === 'item') {
       this.recordItem(session, req, event.item, event.output)
       if (turnId && event.item.kind === 'tool' && ['Agent', 'Task'].includes(event.item.name)) this.launches.set(session.id + ':' + event.item.itemId, turnId)
@@ -583,13 +587,14 @@ export class Chats {
     session.thread_id=this.session(sent.target).thread_id
     const waiting = app.running || queued(this.store, request.target).some(item => !item.paused)
     if (!waiting) app = await this.applyPendingMode(session) ?? app
+    if(app.validateCodexPrompt)await app.validateCodexPrompt(text)
     const route=await this.commandRoute(app,text)
     let sequence=0
     let fresh = false
     const intent = this.store.once(request, () => {
       fresh = true
       if (request.action === 'chat.send' && !composed && text.trim() && route==='text' && /^Sessão \d+$/.test(session.title)) {
-        const words = text.trim().split(/\s+/u)
+        const words = decodeSkillMentions(text).text.trim().split(/\s+/u)
         const first = words.slice(0, 8).map(word=>readResourceMention(word)?.label ?? word).join(' ')
         const title = Array.from(first).slice(0, 64).join('') + (words.length > 8 || first.length > 64 ? '…' : '')
         const updated = this.store.sql.prepare('UPDATE chat_sessions SET title_suggestion=? WHERE id=? AND title_suggestion IS NULL AND title=?')
@@ -608,7 +613,7 @@ export class Chats {
     }
     // The lock is free once the turn is written, so a message sent before Claude answers joins the queue.
     const thread=session.thread_id??this.session(request.target).thread_id!
-    const content={text,images:images.map(({mediaType,data})=>({mediaType,data}))}
+    const content={text:session.provider==='codex'?text:decodeSkillMentions(text).text,images:images.map(({mediaType,data})=>({mediaType,data}))}
     const delivery=route==='native'?app.runCommand!(thread,content):app.send(thread,content,{composed})
     this.trackSend(delivery.then(() => {
       advanceNativeCursor(this.store,session,sequence)
@@ -671,7 +676,7 @@ export class Chats {
 
   private deliver(session: ChatSession, app: ChatProvider, item: Queued, sequence: number, steer = false) {
     const request = command('chat.send', this.target(session), {}, item.operation)
-    const content: Content = { text: item.text, images: loadImages(this.store, item.attachments),
+    const content: Content = { text: session.provider==='codex'?item.text:decodeSkillMentions(item.text).text, images: loadImages(this.store, item.attachments),
       ...(item.sender && { sessionMessage: { operation: item.operation, sender: item.sender } }) }
     const thread = session.thread_id ?? this.session(request.target).thread_id!
     this.trackSend(Promise.resolve().then(async()=>{
@@ -904,6 +909,30 @@ export class Chats {
       throw appError('agentNativeCommandContextChanged')
     const offered=[...new Map(native.map(({name,description,argumentHint})=>[name,{name,description,argumentHint}])).values()]
     return {commands:offered,status:offered.length?'ready':'empty',context:this.commandContext(current,app)}
+  }
+
+  async codexComposer(request: Command):Promise<Data> {
+    const {action,connectionId}=request.payload
+    if(typeof action!=='string'||!codexComposerActions.has(action))throw appError('codexComposerUnavailable')
+    const read=codexComposerReads.has(action)
+    const execute=async()=>{
+      const session=this.session(request.target)
+      if(session.provider!=='codex')throw appError('codexComposerUnavailable')
+      const app=await this.connect(session)
+      const connection=this.connections.get(session.id)
+      const current=this.session(request.target)
+      const context=this.commandContext(current,app)
+      const valid=()=>{
+        const latest=this.session(request.target)
+        return this.connections.get(session.id)===connection&&latest.provider==='codex'&&latest.accessMode===current.accessMode&&latest.thread_id===context.threadId
+      }
+      if(!app.codexComposer||!context.threadId||!connection||await connection!==app||!valid()||!read&&connectionId!==context.connectionId)
+        throw appError('agentNativeCommandContextChanged')
+      const result=await app.codexComposer(action,request.payload)
+      if(!valid())throw appError('agentNativeCommandContextChanged')
+      return {...result,context}
+    }
+    return read?execute():this.serial(request.target,execute)
   }
 
   /** The next turn uses the chosen model, and so does the session after reopening. */

@@ -9,6 +9,7 @@ import { mentionName, mentionParts } from './mentions'
 import type { HandoffReceipt } from './timeline'
 import { HandoffSummaryReceipt } from './HandoffStatus'
 import { clock, iso } from '../ui/format'
+import { decodeSkillMentions, skillParts } from './skillDraft'
 
 /** Above this height (24rem) a message folds behind "Mostrar mensagem inteira". */
 const tall = 384
@@ -27,19 +28,23 @@ function Transfer({receipt,text}:{receipt:HandoffReceipt;text:string}){
 export function UserMessage({ event, handoff, target }: {
   event: Event; handoff?: HandoffReceipt; target: Target
 }) {
-  const text = String(event.payload.text ?? ''), at = Number(event.payload.at)
+  const {text,mentions:skills} = decodeSkillMentions(String(event.payload.text ?? '')), at = Number(event.payload.at)
   const bubble = useRef<HTMLDivElement>(null)
   const [folded, setFolded] = useState<boolean>()
   const [copied, setCopied] = useState(false)
   useLayoutEffect(() => { if (folded === undefined && (bubble.current?.scrollHeight ?? 0) > tall) setFolded(true) }, [folded])
   const received = event.payload.role === 'session'
   const sender = received ? sessionMessageSender(event.payload.sender) : undefined
+  let offset=0
   return <div className="user-message" data-received={received || undefined} data-pending={event.payload.pending === true || undefined}>
     {handoff ? <Transfer receipt={handoff} text={text}/> : <div className={`user-bubble${folded ? ' folded' : ''}`} ref={bubble}><MessageImages attachments={event.payload.attachments} target={target}/>
       {received && <strong>{sender ? t('sessionMessageFrom', sender.title) : t('sessionMessageUnknownSender')}</strong>}
-      {mentionParts(text, mention => !!readResourceMention(mention) || mention.includes('/')).map((part, index) => part.mention
-        // biome-ignore lint/suspicious/noArrayIndexKey: the parts are the message's own order.
-        ? <span key={index} className="mention" data-resource={readResourceMention(part.text)?.kind} title={part.text}>{mentionName(part.text)}</span> : part.text)}</div>}
+      {mentionParts(text, mention => !!readResourceMention(mention) || mention.includes('/')).map(part => {
+        const start=offset
+        offset+=part.text.length
+        if(part.mention)return <span key={start} className="mention" data-resource={readResourceMention(part.text)?.kind} title={part.text}>{mentionName(part.text)}</span>
+        return skillParts(part.text,skills,start).map(piece=>piece.path?<span key={piece.start} className="mention" data-resource="skill" title={piece.path}>{piece.text}</span>:piece.text)
+      })}</div>}
     {event.payload.pending === true && <small role="status">{t('sendingMessage')}</small>}
     {typeof event.payload.failed === 'string' && <small role="alert">{t('sendFailedPrefix')} {isMessage(event.payload.issue) ? formatMessage(event.payload.issue,locale()) : event.payload.failed}</small>}
     {folded && <button type="button" className="ghost-button user-unfold" onClick={() => setFolded(false)}>{t('showEntireMessage')}</button>}

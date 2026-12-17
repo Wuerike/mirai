@@ -7,7 +7,7 @@ export * from './sessionMessage.ts'
 
 export const PROTOCOL_VERSION = 1 as const
 // Bump when the desktop requires new service commands or incompatible command semantics.
-export const SERVICE_API_REVISION = 27
+export const SERVICE_API_REVISION = 28
 
 export const accessModes = ['ask-for-approval','full-access'] as const
 export type AccessMode = typeof accessModes[number]
@@ -162,6 +162,7 @@ export * from './files.ts'
 export * from './git.ts'
 export * from './tabLayout.ts'
 export * from './resourceMentions.ts'
+export * from './codexComposer.ts'
 
 export const providerNames={claude:'Claude Code',codex:'Codex',opencode:'OpenCode',copilot:'GitHub Copilot'} as const
 export type ProviderName=keyof typeof providerNames

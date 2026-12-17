@@ -12,6 +12,7 @@ export type ProviderEvent = { threadId: string; turnId?: string; rejection?: Pro
   | { kind: 'tool'; requestId: string; callId: string; tool: string; args: Data }
   | { kind: 'disconnected'; text: string; issue?: Message }
   | { kind: 'compacted' }
+  | { kind: 'codexComposerChanged'; panel: 'skills' | 'mcp'; login?: 'complete' | 'failed' }
   | { kind: 'commandsChanged' })
 export interface Content {
   text: string
@@ -84,6 +85,8 @@ export interface ChatProvider {
   readModelCatalog?(signal:AbortSignal):Promise<ChatModel[]>
   commands():Promise<NativeCommand[]>
   refreshCommands?():Promise<void>
+  codexComposer?(action:string,payload:Data):Promise<Data>
+  validateCodexPrompt?(text:string):Promise<string>
   runCommand?(thread:string,content:Content):Promise<string>
   setModel(model?:string):Promise<void>
   setEffort?(effort?:EffortLevel):Promise<void>

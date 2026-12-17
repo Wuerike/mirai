@@ -90,6 +90,8 @@ export class AcpxConversation implements ChatProvider {
       approveAcpx(this.permissions,this.provider,id,approval,signal):Promise.resolve({outcome:'cancel'})
   }
 
+  protected attachProcess(_child:ChildProcess){}
+
   protected observeSessionUpdate(_sessionId:string,_update:Data){}
   protected observeForeignSessionUpdate(_sessionId:string,_update:Data){}
 
@@ -114,6 +116,7 @@ export class AcpxConversation implements ChatProvider {
         const child=launchProcess(command,args,spawnOptions)
         if(agent.program)mapAcpInput(child,message=>this.decorate(message,agent.program,
           agent.nativeInstructions?instructions:undefined,options.summary))
+        this.attachProcess(child)
         filterAcpOutput(child,message=>this.discardForeignUpdate(message,id))
         return this.trackProcess(child)
       },

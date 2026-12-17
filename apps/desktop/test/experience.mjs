@@ -732,8 +732,10 @@ test('PACK Compositor guarda a revisão quando o destino desaparece',async t=>{
 const fixtureActivityButton='.nav-activity-link'
 async function openFixtureActivity(page,title) {
   await waitFor(page,(selector,title)=>[...document.querySelectorAll(selector)].some(button=>button.textContent===title),fixtureActivityButton,title)
-  await clickAgentControl(page,fixtureActivityButton,title)
-  await waitFor(page,(selector,title)=>document.querySelector(selector+'[aria-current=page]')?.textContent===title,fixtureActivityButton,title)
+  const open=fixtureActivityButton+'[aria-current=page][aria-expanded=true]'
+  if(!await page.eval((selector,title)=>document.querySelector(selector)?.textContent===title,open,title))
+    await clickAgentControl(page,fixtureActivityButton,title)
+  await waitFor(page,(selector,title)=>document.querySelector(selector)?.textContent===title,open,title)
 }
 
 test('PACK Compositor vazio mantém a sessão e o rascunho no ambiente de origem',async t=>{
@@ -5880,12 +5882,12 @@ const visibleTranscript=(page,expected)=>waitFor(page,values=>{
 },expected)
 
 const activityEntry=title=>`.nav-activity:has(.nav-activity-link[title="${title}"])`
-const activityToggle=title=>activityEntry(title)+' .nav-activity-toggle'
+const activityButton=title=>activityEntry(title)+' .nav-activity-link'
 async function waitActivityExpansion(page,title,expanded){
-  await waitFor(page,(selector,expanded)=>document.querySelector(selector)?.getAttribute('aria-expanded')===String(expanded),activityToggle(title),expanded)
+  await waitFor(page,(selector,expanded)=>document.querySelector(selector)?.getAttribute('aria-expanded')===String(expanded),activityButton(title),expanded)
 }
 
-test('NAV-01 recolhe atividade sem alterar a aba',async t=>{
+test('NAV-01 recolhe pela linha da atividade preservando a aba e a barra direita',async t=>{
   const page=await desktop(t)
   await page.resize([1280,840])
   const {path}=await packCommand(page,'files.list',page.scope)
@@ -5893,34 +5895,71 @@ test('NAV-01 recolhe atividade sem alterar a aba',async t=>{
   await waitFor(page,()=>[...document.querySelectorAll('.tree-name')].some(node=>node.textContent==='aba-preservada.txt'))
   await clickAgentControl(page,'.tree-name','aba-preservada.txt')
   await waitPaneSelections(page,'aba-preservada.txt')
+  await clickCenter(page,'.explorer-tab[title="Verificações"]')
+  const rightTab='.explorer-tabs [aria-selected=true]'
+  await waitFor(page,s=>document.querySelector(s)?.title==='Verificações',rightTab)
   const tabs=await readTabs(page)
   await waitActivityExpansion(page,'Desktop test',true)
-  await clickCenter(page,activityToggle('Desktop test'))
+  const button=activityButton('Desktop test')
+  const openFolder=await page.eval(s=>document.querySelector(s+' .icon path').getAttribute('d'),button)
+  assert.equal(await page.eval(s=>document.querySelector(s).parentElement.querySelectorAll(':scope > button').length,button),1)
+  assert.equal(await page.eval(s=>{
+    const link=document.querySelector(s)
+    return getComputedStyle(link.parentElement).backgroundColor!=='rgba(0, 0, 0, 0)' &&
+      getComputedStyle(link).backgroundColor==='rgba(0, 0, 0, 0)'
+  },button),true)
+  await clickCenter(page,button)
   await waitActivityExpansion(page,'Desktop test',false)
+  assert.notEqual(await page.eval(s=>document.querySelector(s+' .icon path').getAttribute('d'),button),openFolder)
   assert.equal(await page.eval(s=>!!document.querySelector(s+' .nav-sessions'),activityEntry('Desktop test')),false)
+  assert.equal(await page.eval(s=>document.querySelector(s)?.title,rightTab),'Verificações')
   assert.deepEqual(await readTabs(page),tabs)
-  await clickCenter(page,activityToggle('Desktop test'))
+  await waitPaneSelections(page,'aba-preservada.txt')
+  await clickCenter(page,button)
   await waitFor(page,s=>document.querySelector(s+' .nav-sessions .nav-session'),activityEntry('Desktop test'))
   await waitPaneSelections(page,'aba-preservada.txt')
 })
 
-test('T21 recolhe pelo teclado sem fechar outra atividade',async t=>{
+test('T21 expande uma atividade por vez com mouse e teclado',async t=>{
   const page=await desktop(t,'scripted',{secondaryAgents:'scripted'})
   await page.resize([1280,840])
+  const {tabs:[first]}=await readTabs(page)
+  const {tabs:[second]}=await packCommand(page,'tabs.read',page.secondary.scope)
+  await packCommand(page,'session.rename',first.target,{title:'Sessão local'})
+  await packCommand(page,'session.rename',second.target,{title:'Sessão remota'})
   await openFixtureActivity(page,'Desktop test')
   await waitActivityExpansion(page,'Desktop test',true)
+  await waitActivityExpansion(page,'Outro ambiente',false)
+  await waitPaneSelections(page,'Sessão local')
+  const inactiveRow=activityEntry('Outro ambiente')+' .nav-activity-row'
+  const [x,y]=await page.eval(s=>{
+    const row=document.querySelector(s)
+    const icon=row.querySelector('.activity-manage').getBoundingClientRect()
+    return [icon.x+icon.width/2,icon.y+icon.height/2]
+  },inactiveRow)
+  await page.moveAt(x,y)
+  await waitFor(page,s=>getComputedStyle(document.querySelector(s)).backgroundColor!=='rgba(0, 0, 0, 0)',inactiveRow)
   await openFixtureActivity(page,'Outro ambiente')
-  await waitActivityExpansion(page,'Outro ambiente',true)
-  const before=await packCommand(page,'tabs.read',page.secondary.scope)
-  await page.eval(s=>document.querySelector(s).focus(),activityToggle('Desktop test'))
-  await page.chord('ArrowLeft')
   await waitActivityExpansion(page,'Desktop test',false)
   await waitActivityExpansion(page,'Outro ambiente',true)
+  await waitPaneSelections(page,'Sessão remota')
+  const before=await packCommand(page,'tabs.read',page.secondary.scope)
+  await page.eval(s=>document.querySelector(s).focus(),activityButton('Outro ambiente'))
+  await page.chord('ArrowLeft')
+  await waitActivityExpansion(page,'Desktop test',false)
+  await waitActivityExpansion(page,'Outro ambiente',false)
+  await waitPaneSelections(page,'Sessão remota')
+  assert.deepEqual(await packCommand(page,'tabs.read',page.secondary.scope),before)
+  await page.eval(s=>document.querySelector(s).focus(),activityButton('Desktop test'))
   await page.chord('ArrowRight')
   await waitActivityExpansion(page,'Desktop test',true)
+  await waitActivityExpansion(page,'Outro ambiente',false)
+  await waitPaneSelections(page,'Sessão local')
+  await openFixtureActivity(page,'Outro ambiente')
+  await waitActivityExpansion(page,'Desktop test',false)
   await waitActivityExpansion(page,'Outro ambiente',true)
   assert.deepEqual(await packCommand(page,'tabs.read',page.secondary.scope),before)
-  await waitPaneSelections(page,'Sessão 1')
+  await waitPaneSelections(page,'Sessão remota')
 })
 
 const nestedTasks=title=>`.nav-sessions > div:has(> .session-row .nav-session[title="${title}"]) .nav-subagents`
@@ -5959,12 +5998,12 @@ test('NAV-03 sinaliza subagente ativo no grupo recolhido',async t=>{
   await clickCenter(page,nestedToggle('Sessão 1'))
   const badge=nestedTasks('Sessão 1')+' .nav-subagent-running'
   assert.equal(await page.eval(s=>document.querySelector(s+' .sr-only')?.textContent,badge),'1 subagente rodando')
-  await clickCenter(page,activityToggle('Desktop test'))
+  await clickCenter(page,activityButton('Desktop test'))
   const activityBadge=activityEntry('Desktop test')+' .nav-activity-running'
   await waitFor(page,s=>document.querySelector(s+' .sr-only')?.textContent==='1 subagente rodando',activityBadge)
   await setNestedTask(page,session.target,'active','completed','Processar fila')
   await waitFor(page,s=>!document.querySelector(s),activityBadge)
-  await clickCenter(page,activityToggle('Desktop test'))
+  await clickCenter(page,activityButton('Desktop test'))
   await waitFor(page,s=>document.querySelector(s)?.getAttribute('aria-expanded')==='false',nestedToggle('Sessão 1'))
   assert.equal(await page.eval(s=>!!document.querySelector(s),badge),false)
 })
@@ -5998,7 +6037,7 @@ test('NAV-08 mostra bloqueio de encerramento na árvore',async t=>{
 })
 
 const activityResume=title=>activityEntry(title)+' .activity-resume'
-const activityResumeDialog='dialog[aria-label="Retomar sessão"]'
+const activityResumeDialog='dialog[aria-label="Sessões encerradas"]'
 async function resumeFromActivity(page,title){
   const button=activityResume(title)
   await waitFor(page,s=>document.querySelector(s+':enabled'),button)
@@ -6014,6 +6053,7 @@ test('NAV-05 retoma com todas as abas fechadas',async t=>{
   await waitPaneSelections(page)
   assert.deepEqual((await readTabs(page)).tabs,[])
   assert.equal(await page.eval(()=>document.querySelectorAll('.nav-sessions .session-row').length),0)
+  await waitFor(page,s=>document.querySelector(s)?.title==='Sessões encerradas' && getComputedStyle(document.querySelector(s)).opacity==='1',activityResume('Desktop test'))
   await resumeFromActivity(page,'Desktop test')
   assert.equal(await page.eval(s=>document.querySelector(s+' .picker-items button span')?.textContent,activityResumeDialog),'Sessão 1')
   await clickCenter(page,activityResumeDialog+' .picker-items button')
@@ -6043,6 +6083,16 @@ test('NAV-06 lista encerradas da atividade de origem',async t=>{
   const {tabs:[other]}=await packCommand(page,'tabs.read',page.secondary.scope)
   await packCommand(page,'session.rename',other.target,{title:'Encerrada em outro ambiente'})
   await packCommand(page,'session.end',other.target)
+  const inactiveButton=activityResume('Outra atividade local')
+  await waitFor(page,s=>document.querySelector(s)?.getAttribute('aria-label')==='Sessões encerradas em Outra atividade local',inactiveButton)
+  const [x,y]=await page.eval(s=>{
+    const bounds=document.querySelector(s).getBoundingClientRect()
+    return [bounds.x+bounds.width/2,bounds.y+bounds.height/2]
+  },inactiveButton)
+  await page.moveAt(x,0)
+  await waitFor(page,s=>getComputedStyle(document.querySelector(s)).opacity==='0',inactiveButton)
+  await page.moveAt(x,y)
+  await waitFor(page,s=>getComputedStyle(document.querySelector(s)).opacity==='1',inactiveButton)
   for(const [activity,expected] of [
     ['Desktop test',closedTitles],
     ['Outra atividade local',['Encerrada em outra atividade local']],
@@ -6144,7 +6194,7 @@ test('T25 encaminha nomes nativos e conserva controles da atividade',async t=>{
       assert.ok(log.trim().split('\n').map(row=>JSON.parse(row)).some(row=>row.action==='nativeCommand'&&row.text==='/'+name))
     })
   }
-  assert.equal(await page.eval(()=>!!document.querySelector('dialog[aria-label="Retomar sessão"]')),false)
+  assert.equal(await page.eval(s=>!!document.querySelector(s),activityResumeDialog),false)
   assert.deepEqual(await readTabs(page),before)
   await visibleTranscript(page,['AUTOR histórico antes dos comandos','Resposta de histórico antes dos comandos'])
   await newTab(page,'Nova sessão')
@@ -6174,27 +6224,219 @@ test('CMD-01 lista comandos do contexto atual',async t=>{
   await packCommand(page,'session.rename',second,{title:'Outra sessão Claude'})
   await packCommand(page,'session.rename',third,{title:'Sessão Codex'})
   const connect=async target=>(await packCommand(page,'chat.commands',target,{connect:true})).context.threadId
-  const seed=async(agent,thread,mode,name)=>writeFile(join(page.dir,`native-commands-${agent}-${thread}-${mode}`),
-    JSON.stringify([commandItem(name)]))
+  const seed=async(agent,thread,mode,...names)=>writeFile(join(page.dir,`native-commands-${agent}-${thread}-${mode}`),
+    JSON.stringify(names.map(name=>commandItem(name))))
   const firstThread=await connect(origin)
-  await seed('claude',firstThread,'full-access','analisar')
+  await seed('claude',firstThread,'full-access','analisar','compact')
   await seed('claude',firstThread,'ask-for-approval','verificar')
   await seed('claude',await connect(second),'full-access','revisar-segunda')
-  await seed('codex',await connect(third),'full-access','inspecionar-codex')
+  await seed('codex',await connect(third),'full-access','inspecionar-codex','plan','compact','goal','rename','logout')
 
-  async function expectCommand(name){
+  async function expectCommands(...names){
     await invokeSlashMenu(page)
-    await t.waitFor(async()=>assert.deepEqual(await slashLabels(page),['/'+name]))
+    await t.waitFor(async()=>assert.deepEqual(await slashLabels(page),names.map(name=>'/'+name)))
     await page.key('Escape')
   }
-  await expectCommand('analisar')
+  await expectCommands('analisar','compact')
   await packSelectAccess(page,'Pedir aprovação')
   await packWaitAccess(page,'Pedir aprovação')
-  await expectCommand('verificar')
+  await expectCommands('verificar')
   await packOpenSession(page,'Outra sessão Claude')
-  await expectCommand('revisar-segunda')
+  await expectCommands('revisar-segunda')
   await packOpenSession(page,'Sessão Codex')
-  await expectCommand('inspecionar-codex')
+  const hold=join(page.dir,'native-command-hold-codex')
+  await writeFile(hold,'')
+  await invokeSlashMenu(page)
+  await waitFor(page,s=>document.querySelector(s+' [role=status]')?.textContent==='Carregando…',slashMenu)
+  assert.deepEqual(await slashLabels(page),['/mcp','/skills','/status'])
+  assert.equal(await page.eval(s=>document.querySelector(s+' [role=status]').previousElementSibling.querySelector('strong').textContent,slashMenu),'/status')
+  await removeFile(hold)
+  await t.waitFor(async()=>assert.deepEqual(await slashLabels(page),['/mcp','/skills','/status','/inspecionar-codex']))
+  assert.equal(await page.eval(s=>!!document.querySelector(s+' [role=status]'),slashMenu),false)
+  assert.deepEqual(await page.eval(s=>[...document.querySelectorAll(s+' [role=option] small')].map(el=>el.textContent),slashMenu),[
+    'Manage the session’s connections and tools','Find and insert a skill','View the session, context, and limits',
+  ])
+  await page.key('Escape')
+  await page.type('compact')
+  await page.key('Enter')
+  await waitFor(page,()=>document.querySelector('.chat-composer .composer-error')?.textContent.includes('não está disponível'))
+  assert.equal(await page.eval(()=>document.querySelector('.composer-field textarea').value),'/compact')
+})
+
+test('CODEX-COMPOSER navega skills e abre os painéis sem criar mensagens',async t=>{
+  const {page}=await activeSessionFixture(t)
+  const {target}=await packCommand(page,'session.create',page.scope,{provider:'codex',accessMode:'full-access'})
+  await packCommand(page,'session.rename',target,{title:'Painéis Codex'})
+  await writeFile(join(page.dir,'codex-composer-skills'),JSON.stringify([
+    {name:'qa',path:'/fixture/qa/SKILL.md',scope:'repo',description:'Verificar o projeto'},
+    {name:'design-review',path:'/fixture/design-review/SKILL.md',scope:'user',description:'Revisar a interface'},
+  ]))
+  await packOpenSession(page,'Painéis Codex')
+  const composer='.composer-field textarea'
+  await clickCenter(page,composer)
+  await page.type('/skills')
+  await page.key('Enter')
+  await waitFor(page,()=>document.querySelector('.codex-skills input[type=search]')===document.activeElement)
+  assert.equal(await page.eval(()=>document.querySelector('.codex-skills header small')?.textContent),'Procurar e inserir uma skill')
+  await waitFor(page,()=>document.querySelectorAll('.codex-skills [role=option]').length===2)
+  const originIcons=await page.eval(()=>Object.fromEntries([...document.querySelectorAll('.codex-skills .codex-list button')].map(row=>{
+    const icon=row.querySelector('strong [role=img]')
+    return [icon.getAttribute('aria-label'),icon.querySelector('path').getAttribute('d')]
+  })))
+  assert.deepEqual(Object.keys(originIcons),['Projeto','Pessoal'])
+  assert.notEqual(originIcons.Projeto,originIcons.Pessoal)
+  await clickCenter(page,'.codex-skill-origin-filter')
+  await waitFor(page,()=>document.activeElement?.matches('.codex-skill-origins [aria-selected=true]'))
+  assert.deepEqual(await page.eval(()=>Object.fromEntries([...document.querySelectorAll('.codex-skill-origins [role=option]')]
+    .filter(option=>['Projeto','Pessoal'].includes(option.textContent))
+    .map(option=>[option.textContent,option.querySelector('path').getAttribute('d')]))),originIcons)
+  await page.chord('ArrowDown')
+  await page.chord('ArrowDown')
+  await page.key('Enter')
+  await waitFor(page,()=>document.querySelector('.codex-skill-origin-filter')?.getAttribute('aria-label').endsWith('Pessoal'))
+  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.codex-skills .codex-list strong')].map(item=>item.textContent)),['design-review'])
+  assert.equal(await page.eval(()=>document.querySelector('.codex-skill-origin-filter path').getAttribute('d')),originIcons.Pessoal)
+  await clickCenter(page,'.codex-skill-origin-filter')
+  await waitFor(page,()=>document.activeElement?.matches('.codex-skill-origins [aria-selected=true]'))
+  await page.key('Escape')
+  await waitFor(page,()=>!document.querySelector('.codex-skill-origins:popover-open'))
+  assert.equal(await page.eval(()=>!!document.querySelector('.codex-skills')),true)
+  await clickCenter(page,'.codex-skill-origin-filter')
+  await waitFor(page,()=>document.activeElement?.matches('.codex-skill-origins [aria-selected=true]'))
+  await page.chord('Home')
+  await page.key('Enter')
+  await waitFor(page,()=>document.querySelectorAll('.codex-skills .codex-list [role=option]').length===2)
+  await clickCenter(page,'.codex-skills input[type=search]')
+  await page.chord('ArrowDown')
+  await page.chord('ArrowDown')
+  await page.key('Enter')
+  await waitFor(page,()=>document.querySelector('.codex-skills .codex-detail h3')?.textContent==='design-review')
+  assert.equal(await page.eval(()=>document.querySelector('.codex-skills .codex-detail h3 [role=img] path').getAttribute('d')),originIcons.Pessoal)
+  assert.equal(await page.eval(s=>document.querySelector(s).value,composer),'')
+  await page.key('Enter')
+  await waitFor(page,s=>document.querySelector(s).value==='/design-review ',composer)
+  assert.equal(await page.eval(()=>document.querySelector('.composer-marks mark')?.textContent),'/design-review')
+  await page.chord('Mod+A')
+  await page.type('Use /q')
+  await waitFor(page,()=>[...document.querySelectorAll('.composer-menu [role=option] strong')].some(el=>el.textContent==='/qa'))
+  assert.equal(await page.eval(()=>document.querySelector('.composer-menu [role=option] strong [title="Projeto"] path').getAttribute('d')),originIcons.Projeto)
+  await page.key('Enter')
+  await waitFor(page,s=>document.querySelector(s).value==='Use /qa ',composer)
+  await page.chord('Mod+A')
+  await page.type('/status detalhes')
+  await page.key('Enter')
+  await waitFor(page,()=>document.querySelector('.composer-error')?.textContent.includes('abrir o painel'))
+  assert.equal(await page.eval(s=>document.querySelector(s).value,composer),'/status detalhes')
+  await page.chord('Mod+A')
+  await page.type('/status')
+  await page.key('Enter')
+  await waitFor(page,()=>document.querySelector('.codex-status')?.textContent.includes('0.178.0')).catch(async error=>{
+    const view=await page.eval(s=>({draft:document.querySelector(s)?.value,focus:document.activeElement?.outerHTML,
+      panel:document.querySelector('.codex-panel')?.textContent}),composer)
+    t.diagnostic(JSON.stringify({view,transport:await transport(page)}))
+    throw error
+  })
+  assert.equal(await page.eval(()=>document.querySelector('.codex-status details')),null)
+  await page.key('Escape')
+  await page.type('/mcp')
+  await page.key('Enter')
+  const mcpFooter='.codex-mcp footer'
+  await waitFor(page,s=>!!document.querySelector(s+' button:enabled'),mcpFooter)
+  assert.deepEqual(await page.eval(s=>[...document.querySelectorAll(s+' button')].map(button=>button.textContent),mcpFooter),['Recarregar MCP'])
+  const indicators=await page.eval(()=>[...document.querySelectorAll('.codex-mcp .codex-list button')].map(row=>{
+    const dot=row.querySelector('.codex-mcp-dot')
+    const name=dot.nextElementSibling.getBoundingClientRect()
+    const indicator=dot.getBoundingClientRect()
+    const {borderLeftWidth,paddingLeft}=getComputedStyle(row)
+    const left=row.getBoundingClientRect().left+parseFloat(borderLeftWidth)+parseFloat(paddingLeft)
+    return {state:dot.dataset.state,color:getComputedStyle(dot).backgroundColor,label:dot.getAttribute('aria-label'),
+      aligned:Math.abs(indicator.left-left)<1&&indicator.right<name.left}
+  }))
+  assert.deepEqual(indicators.map(({state,label})=>[state,label]),[
+    ['failed','Falha na conexão'],['connected','Conectado'],['notStarted','Ainda não iniciado'],
+  ])
+  assert.ok(indicators.every(indicator=>indicator.aligned))
+  assert.equal(new Set(indicators.map(indicator=>indicator.color)).size,3)
+  assert.equal(await page.eval(()=>getComputedStyle(document.querySelector('.codex-mcp h3 .codex-mcp-dot')).backgroundColor),indicators[0].color)
+  const mcpActions=async()=>(await transport(page)).filter(row=>row.action.startsWith('mcp.')).map(row=>row.action)
+  const beforeReload=(await mcpActions()).length
+  const holdReload=join(page.dir,'hold-codex-composer-mcp.reload')
+  await writeFile(holdReload,'')
+  await clickAgentControl(page,mcpFooter+' button','Recarregar MCP')
+  await t.waitFor(async()=>assert.deepEqual((await mcpActions()).slice(beforeReload),['mcp.reload']))
+  assert.equal(await page.eval(s=>document.querySelector(s+' button').disabled,mcpFooter),true)
+  await removeFile(holdReload)
+  await t.waitFor(async()=>assert.deepEqual((await mcpActions()).slice(beforeReload),['mcp.reload','mcp.list']))
+  await waitFor(page,s=>!!document.querySelector(s+' button:enabled'),mcpFooter)
+  await clickAgentControl(page,'.codex-mcp .codex-detail button','Tentar reconectar')
+  await t.waitFor(async()=>assert.deepEqual((await mcpActions()).slice(beforeReload),['mcp.reload','mcp.list','mcp.reload','mcp.list']))
+  await clickAgentControl(page,'.codex-mcp .codex-list button','fixture-search')
+  await waitFor(page,()=>document.querySelector('.codex-mcp h3 .codex-mcp-dot')?.dataset.state==='connected')
+  assert.equal(await page.eval(()=>getComputedStyle(document.querySelector('.codex-mcp h3 .codex-mcp-dot')).backgroundColor),indicators[1].color)
+  const beforeShortcut=(await mcpActions()).length
+  await page.key('Escape')
+  await page.type('/mcp reconnect')
+  await page.key('Enter')
+  await t.waitFor(async()=>assert.deepEqual((await mcpActions()).slice(beforeShortcut),['mcp.list','mcp.reload','mcp.list']))
+  assert.equal((await transport(page)).filter(row=>row.agent==='codex'&&row.action==='send').length,0)
+})
+
+test('CODEX-COMPOSER distingue carregamento, atualização e dados indisponíveis',async t=>{
+  const {page}=await activeSessionFixture(t)
+  const {target}=await packCommand(page,'session.create',page.scope,{provider:'codex',accessMode:'ask-for-approval'})
+  await packCommand(page,'session.rename',target,{title:'Carregamento Codex'})
+  const hold=action=>join(page.dir,'hold-codex-composer-'+action)
+  const actions=['skills.list','status.read','mcp.list']
+  await Promise.all(actions.map(action=>writeFile(hold(action),'')))
+  await writeFile(join(page.dir,'codex-composer-skills'),JSON.stringify([
+    {name:'qa',path:'/fixture/qa/SKILL.md',scope:'repo',description:'Verificar o projeto'},
+    {name:'design-review',path:'/fixture/design-review/SKILL.md',scope:'user',description:'Revisar a interface'},
+  ]))
+  await packOpenSession(page,'Carregamento Codex')
+  const initial=async name=>{
+    await page.type('/'+name)
+    await page.key('Enter')
+    await waitFor(page,s=>document.querySelector(s+' .codex-loading')?.textContent==='Carregando…','.codex-'+name)
+    assert.equal(await page.eval(s=>!!document.querySelector(s+' footer kbd'),'.codex-'+name),false)
+  }
+  const refreshing=panel=>waitFor(page,s=>document.querySelector(s+' footer [role=status]')?.textContent==='Atualizando…',panel)
+  await clickCenter(page,'.composer-field textarea')
+  await initial('skills')
+  assert.equal(await page.eval(()=>document.activeElement===document.querySelector('.codex-skills input[type=search]')),true)
+  await page.type('qa')
+  await removeFile(hold('skills.list'))
+  await waitFor(page,()=>document.querySelector('.codex-skills .codex-list strong')?.textContent==='qa')
+  assert.equal(await page.eval(()=>{
+    const row=document.querySelector('.codex-skills .codex-list button')
+    const style=getComputedStyle(row)
+    const left=row.getBoundingClientRect().left+parseFloat(style.borderLeftWidth)+parseFloat(style.paddingLeft)
+    return [...row.children].every(child=>Math.abs(child.getBoundingClientRect().left-left)<1)
+  }),true)
+  await writeFile(hold('skills.list'),'')
+  await clickAgentControl(page,'.codex-skills footer button','Recarregar catálogo')
+  await refreshing('.codex-skills')
+  assert.equal(await page.eval(()=>document.querySelector('.codex-skills .codex-list strong')?.textContent),'qa')
+  await removeFile(hold('skills.list'))
+  await page.key('Escape')
+  await initial('mcp')
+  assert.equal(await page.eval(()=>document.querySelector('.codex-mcp').textContent.includes('Nenhum servidor')),false)
+  await removeFile(hold('mcp.list'))
+  await waitFor(page,()=>!!document.querySelector('.codex-mcp .codex-list button'))
+  await page.key('Escape')
+  await initial('status')
+  assert.equal(await page.eval(()=>document.querySelector('.codex-status').textContent.match(/indisponível/i)),null)
+  assert.equal(await page.eval(()=>!!document.querySelector('.codex-status-grid')),false)
+  await removeFile(hold('status.read'))
+  await waitFor(page,()=>document.querySelector('.codex-status-grid')?.textContent.includes('0.178.0'))
+  assert.match(await page.eval(()=>document.querySelector('.codex-status-grid').textContent),/Cotas da conta indisponíveis/)
+  await writeFile(hold('status.read'),'')
+  await clickAgentControl(page,'.codex-status footer button','Atualizar')
+  await refreshing('.codex-status')
+  assert.match(await page.eval(()=>document.querySelector('.codex-status-grid').textContent),/0\.178\.0/)
+  await removeFile(hold('status.read'))
+  await waitFor(page,()=>document.querySelector('.codex-status footer [role=status]')?.textContent.includes('Leitura de'))
+  await page.key('Escape')
+  await waitFor(page,()=>!document.querySelector('.codex-status'))
 })
 
 test('CMD-02 substitui catálogo vazio por atualização',async t=>{
@@ -6263,18 +6505,18 @@ test('ERR-05 ignora catálogo atrasado de contexto anterior',async t=>{
       await t.waitFor(async()=>assert.ok((await transport(page)).some(row=>row.action==='commandHeld'&&row.thread===id)))
       await change()
       await invokeSlashMenu(page)
-      await t.waitFor(async()=>assert.deepEqual(await slashLabels(page),[expected]))
+      await t.waitFor(async()=>assert.deepEqual(await slashLabels(page),expected))
     }finally{
       await removeFile(hold)
     }
     await t.waitFor(async()=>assert.ok((await replies()).some(oldReply)))
     await page.eval(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
-    assert.deepEqual(await slashLabels(page),[expected])
+    assert.deepEqual(await slashLabels(page),expected)
     await page.key('Escape')
   }
-  await arrivingLate(firstThread,()=>packOpenSession(page,'Outro catálogo'),'/segunda-sessao',
+  await arrivingLate(firstThread,()=>packOpenSession(page,'Outro catálogo'),['/segunda-sessao'],
     row=>row.ok&&row.threadId===firstThread)
-  await arrivingLate(secondThread,()=>packCommand(page,'session.selectProvider',second,{provider:'codex'}),'/novo-provider',
+  await arrivingLate(secondThread,()=>packCommand(page,'session.selectProvider',second,{provider:'codex'}),['/mcp','/skills','/status','/novo-provider'],
     row=>!row.ok&&row.sessionId===second.sessionId)
 })
 

@@ -52,8 +52,8 @@ export function ActivityResume({title,sessions,connected,open}:{
   }
   return <>
     <button type="button" ref={trigger} className="session-icon activity-resume" aria-haspopup="dialog"
-      title={t('resumeSession')} aria-label={t('resumeSessionInActivity',title)} disabled={!connected}
-      onClick={()=>setShow(true)}><Icon name="play"/></button>
+      title={t('endedSessions')} aria-label={t('endedSessionsInActivity',title)} disabled={!connected}
+      onClick={()=>setShow(true)}><Icon name="archive"/></button>
     {show&&createPortal(<ResumeSession sessions={sessions} activityTitle={title} close={close} open={open}/>,document.body)}
   </>
 }
@@ -64,8 +64,8 @@ function ResumeSession({sessions,open,close,activityTitle}:{sessions:Session[];o
     const result=await run(()=>window.mirai!.command(command('session.resume',session.target)))
     if(result){close();open(result.target as Target)}
   }
-  return <Dialog label={t('resumeSession')} onClose={close}>
-    <h2>{t('resumeSession')}</h2>
+  return <Dialog label={t('endedSessions')} onClose={close}>
+    <h2>{t('endedSessions')}</h2>
     {activityTitle&&<p>{activityTitle}</p>}
     {sessions.length ? <div className="picker-items">{sessions.map(s=><button type="button" key={s.key} disabled={busy} onClick={()=>void resume(s)}>
       <span>{s.title}</span>{s.ended && <small>{t('sessionEndedAdjective')}</small>}</button>)}</div> : <p>{t('noOtherSessionsInThisActivity')}</p>}

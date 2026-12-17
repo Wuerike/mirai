@@ -123,6 +123,20 @@ Claude.prototype.commands = async () => []
 Claude.prototype.history = async () => []
 const original=Claude.prototype.send
 const trace=row=>appendFileSync(join(dir,'agent-transport.jsonl'),JSON.stringify(row)+'\n')
+if(nativeCommands)Codex.prototype.codexComposer=async function(action,payload){
+  trace({action,agent:'codex',thread:this.commandThread,refresh:payload.refresh})
+  const hold=join(dir,'hold-codex-composer-'+action)
+  while(existsSync(hold))await delay(25)
+  if(action==='skills.list'){
+    const file=join(dir,'codex-composer-skills')
+    return {skills:existsSync(file)?JSON.parse(readFileSync(file,'utf8')):[]}
+  }
+  if(action==='status.read')return {threadId:this.commandThread,version:'0.178.0',account:'chatgpt'}
+  if(action==='mcp.list')return {servers:[
+    {name:'fixture-docs',state:'failed'},{name:'fixture-search',state:'connected'},{name:'fixture-clock',state:'notStarted'},
+  ].map(server=>({...server,tools:[],resources:[],templates:[]}))}
+  return {}
+}
 for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:OpenCode,copilot:Copilot})){
   Agent.prototype.open=async function(id,_tools,_instructions,options={}){
     await delay(110)

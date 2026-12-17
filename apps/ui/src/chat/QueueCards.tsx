@@ -1,11 +1,12 @@
 import { t } from '../settings/text'
 import { useCallback, useId, useState, type KeyboardEvent } from 'react'
-import { command } from '@mirai/contracts'
+import { command, type SkillMention } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import type { QueueItem, Session } from '../navigation'
 import { errorText } from '../ui/useAction'
+import { decodeSkillMentions, encodeSkills, moveSkillMentions } from './skillDraft'
 
-interface Editing { id: string; text: string; error: string; busy: boolean }
+interface Editing { id: string; text: string; mentions: readonly SkillMention[]; error: string; busy: boolean }
 
 /**
  * Messages waiting for the next turn, above the composer: a "<N> na fila" header that folds the list, one line per
@@ -36,10 +37,10 @@ export function QueueCards({ session, connected, canExecute }: { session: Sessio
   }
   async function save() {
     if (!editing || editing.busy) return
-    const { id, text } = editing
+    const { id, text, mentions } = editing
     setEditing({ ...editing, busy: true, error: '' })
     try {
-      await window.mirai!.command(command('chat.queue.edit', session.target, { id, text }))
+      await window.mirai!.command(command('chat.queue.edit', session.target, { id, text:encodeSkills(text,mentions) }))
       setEditing(current => current?.id === id ? undefined : current)
     } catch (err) {
       setEditing(current => current?.id === id ? { ...current, busy: false, error: errorText(err) } : current)
@@ -53,20 +54,22 @@ export function QueueCards({ session, connected, canExecute }: { session: Sessio
   }
   const editor = (editing: Editing) => <li key={editing.id} className="queue-row editing">
     <textarea aria-label={t('editQueuedMessage')} ref={focus} value={editing.text}
-      onChange={e => setEditing({ ...editing, text: e.target.value, error: '' })} onKeyDown={keyDown}/>
+      onChange={e => setEditing({ ...editing, text: e.target.value, mentions:moveSkillMentions(editing.text,e.target.value,editing.mentions),error: '' })} onKeyDown={keyDown}/>
     {(editing.error || gone) && <p className="composer-error" role="alert">{editing.error || t('thisMessageWasAlreadySent')}</p>}
     <span className="queue-edit-actions">
       <button type="button" className="ghost-button" onClick={() => setEditing(undefined)}>{t('cancel')}</button>
       <button type="button" className="primary" disabled={!connected || editing.busy || gone} onClick={() => void save()}>{t('save')}</button>
     </span>
   </li>
-  const startEdit = (item: QueueItem) => setEditing({ id: item.id, text: item.text, error: '', busy: false })
-  const row = (item: QueueItem) => editing?.id === item.id ? editor(editing) : <li key={item.id} className="queue-row">
+  const startEdit = (item: QueueItem) => setEditing({ id: item.id, ...decodeSkillMentions(item.text), error: '', busy: false })
+  const row = (item: QueueItem) => {
+    const text=decodeSkillMentions(item.text).text
+    return editing?.id === item.id ? editor(editing) : <li key={item.id} className="queue-row">
     {item.sender
-      ? <span className="queue-text" title={item.text}><strong>{t('sessionMessageFrom', item.sender.title)}</strong>{' '}
-        {item.text.replace(/\s+/g, ' ').trim()}</span>
-      : <button type="button" className="queue-text" title={item.text} onClick={() => startEdit(item)}>
-        {item.text.replace(/\s+/g, ' ').trim() || t('image')}</button>}
+      ? <span className="queue-text" title={text}><strong>{t('sessionMessageFrom', item.sender.title)}</strong>{' '}
+        {text.replace(/\s+/g, ' ').trim()}</span>
+      : <button type="button" className="queue-text" title={text} onClick={() => startEdit(item)}>
+        {text.replace(/\s+/g, ' ').trim() || t('image')}</button>}
     {!!item.attachments.length && <ImageCount count={item.attachments.length}/>}
     <span className="queue-actions">
       {!item.sender && <>
@@ -78,7 +81,8 @@ export function QueueCards({ session, connected, canExecute }: { session: Sessio
       <button type="button" className="ghost-button" aria-label={t('remove')} title={t('remove')} disabled={!connected}
         onClick={() => void run('chat.queue.remove', { id: item.id })}><Icon name="x"/></button>
     </span>
-  </li>
+    </li>
+  }
   return <section className="queue" aria-label={t('queue')}>
     <header className="queue-head">
       <button type="button" className="queue-toggle" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>

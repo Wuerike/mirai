@@ -90,6 +90,7 @@ export function App() {
   }, [drawer])
   const { environments, loading } = useEnvironments()
   const [selected, select] = useState<string>()
+  const [collapsedActivity, setCollapsedActivity] = useState<string>()
   const focusComposer=useRef<string>(undefined)
   const focusNewFile=useRef<string>(undefined)
   const saveFile=useRef<(()=>void)|null>(null)
@@ -108,8 +109,10 @@ export function App() {
     .sort((a,b)=>Number(b.payload.time)-Number(a.payload.time) || b.sequence-a.sequence)[0],[environments])
   const wanted = selected ?? (home ? undefined : restored && stripKey(restored.target))
   function navigate(target:Target, page?:'manage', group?:TabGroupId) {
+    const destination=stripKey(target)
     if(target.sessionId)void update(target,{open:{kind:'session',target},group})
-    setDrawer(undefined);select(stripKey(target));setPanel(undefined);setHome(false)
+    if(!target.sessionId || wanted!==destination)setCollapsedActivity(undefined)
+    setDrawer(undefined);select(destination);setPanel(undefined);setHome(false)
     setSection(page ?? (activities.find(a=>a.id===target.workspaceId && a.target.environmentId===target.environmentId)?.archived ? 'archive' : 'activities'))
     const {environmentId,workspaceId}=target
     void window.mirai!.command(command('navigation.select',{environmentId,workspaceId})).catch(err=>console.error(String(err)))
@@ -136,10 +139,9 @@ export function App() {
   const settingsView = view==='settings'
   const scope=activity?.target
   const scopeId=scope && stripKey(scope)
-  const [activityExpansion,setActivityExpansion]=useState<Record<string,boolean>>({})
   const [subagentExpansion,setSubagentExpansion]=useState<Record<string,boolean>>({})
   useEffect(()=>{
-    if(scopeId)setActivityExpansion(current=>current[scopeId]===undefined ? {...current,[scopeId]:true} : current)
+    setCollapsedActivity(current=>current===scopeId ? current : undefined)
   },[scopeId])
   const strip=scopeId ? strips[scopeId] : undefined
   const layout=strip && layoutFor(strip)
@@ -253,8 +255,11 @@ export function App() {
   function entry(a:Activity) {
     const selected=!panel && !managing && activity===a
     const key=stripKey(a.target)
-    const expanded=activityExpansion[key] ?? activity===a
-    const setExpanded=(value:boolean)=>setActivityExpansion(current=>({...current,[key]:value}))
+    const expanded=activity===a && collapsedActivity!==key
+    function setExpanded(value:boolean) {
+      if(value && !selected)navigate(a.target)
+      else setCollapsedActivity(value ? undefined : key)
+    }
     const groupId='activity-sessions-'+encodeURIComponent(key)
     const group=sessionGroups.get(key)
     const env=environments.find(e=>e.id===a.target.environmentId)
@@ -267,13 +272,11 @@ export function App() {
     }
     return <div key={sessionKey(a.target)} className="nav-activity">
       <div className="nav-activity-row">
-        <button type="button" className="nav-activity-toggle"
-          aria-label={t(expanded?'collapseNamedActivity':'expandNamedActivity',a.title)}
-          aria-expanded={expanded} aria-controls={expanded ? groupId : undefined} onClick={()=>setExpanded(!expanded)} onKeyDown={event=>{
+        <button type="button" className="nav-activity-link" title={a.title} aria-current={selected?'page':undefined}
+          aria-expanded={expanded} aria-controls={expanded ? groupId : undefined} onClick={()=>setExpanded(!selected || !expanded)} onKeyDown={event=>{
             const next=treeExpansionForKey(event.key,expanded)
             if(next!==undefined){event.preventDefault();setExpanded(next)}
-          }}><Icon name={expanded ? 'chevron' : 'chevronRight'}/></button>
-        <button type="button" className={'nav-activity-link'+(selected?' active-workspace':'')} title={a.title} aria-current={selected?'page':undefined} onClick={()=>navigate(a.target)}>
+          }}>
           <Icon name={expanded ? 'folderOpen' : 'folder'}/>
           <span className="nav-activity-title">{a.title}
             {a.archived && a.expiresAt && <small>{t('deleteOn')} <time dateTime={iso(a.expiresAt)}>{day(a.expiresAt)}</time></small>}</span>{!expanded&&running>0&&<small className="nav-activity-running" title={runningLabel}><span aria-hidden="true">{running}</span><span className="sr-only">{runningLabel}</span></small>}</button>

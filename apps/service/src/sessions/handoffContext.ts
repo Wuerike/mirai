@@ -1,5 +1,5 @@
 import { attachmentList,loadImages,type Attachment } from './attachments'
-import type { Data } from '@mirai/contracts'
+import { decodeSkillMentions, type Data } from '@mirai/contracts'
 import type { Content } from '../providers/provider'
 import type { Store } from '../storage/database'
 import type { ChatSession } from './chats'
@@ -70,8 +70,9 @@ export function contextMessages(store:Store,session:ChatSession,from:number,to:n
     // The opening prompt usually precedes turn.started and has no turn ID in the event log.
     if(kind==='chat.message' && (p.role==='user'||p.role==='result'||full&&p.role==='session') && p.source!=='terminal' &&
       !p.steer && !starts.has(String(turn)))opener??=sequence
-    const text=p.kind==='tool'?JSON.stringify({tool:p.name,input:p.input,result:p.output,...full?{state:p.state,patch:p.patch}:{}})
+    const raw=p.kind==='tool'?JSON.stringify({tool:p.name,input:p.input,result:p.output,...full?{state:p.state,patch:p.patch}:{}})
       :String((p.kind==='orphan'?p.output:p.text)??'')
+    const text=kind==='chat.message'&&p.role==='user'?decodeSkillMentions(raw).text:raw
     const attachments=attachmentList(p.attachments)
     entries.push({sequence,role:kind==='chat.message'?String(p.role):String(p.provider??'claude'),text,
       ...attachments.length?{attachments}:{},

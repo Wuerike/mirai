@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join,resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import test, { type TestContext } from 'node:test'
-import { command,type Data,type Event,type Target } from '@mirai/contracts'
+import { command,skillReference,type CodexSkill,type Data,type Event,type Target } from '@mirai/contracts'
 import { discover,LineClient } from '../src/client'
 import { chatsFor,dispatch } from '../src/commands'
 import type { ProviderId } from '../src/providers/provider'
@@ -69,6 +69,57 @@ async function localFixture(t:TestContext,provider:ProviderId){
   const records=()=>store.events(0,2048).filter(event=>event.target.sessionId===target.sessionId)
   return {root,path:String(activity.path),target,call,chats,records}
 }
+
+test('CODEX-COMPOSER gerencia MCP nos dois modos e envia a origem correta da skill',async t=>{
+  env(t,'MIRAI_FIXTURE_CODEX_COMPOSER','1')
+  const {call,target,root,records}=await localFixture(t,'codex')
+  const panel=(action:string,params:Data={})=>call('chat.codexComposer',target,{action,...params})
+  const skills=(await panel('skills.list')).skills as CodexSkill[]
+  assert.equal(skills.length,2)
+  const personal=skills.find(skill=>skill.scope==='user')!
+  const status=await panel('status.read')
+  const mcp=await panel('mcp.list')
+  const {connectionId,threadId}=mcp.context as Data
+  assert.equal(status.threadId,threadId)
+  assert.match(JSON.stringify(mcp.servers),/"editable":true/)
+  const server={connectionId,name:'fixture'}
+  await assert.rejects(panel('mcp.reload',{connectionId:'old'}))
+  await assert.rejects(panel('mcp.tool',{...server,tool:'write',arguments:{}}))
+  assert.deepEqual((await panel('mcp.tool',{...server,tool:'read',arguments:{}})).contents,[{text:'Fixture read'}])
+  assert.deepEqual((await panel('mcp.resource',{...server,uri:'fixture://index'})).contents,[{text:'Fixture read'}])
+  await panel('mcp.toggle',{...server,enabled:false})
+  assert.match(JSON.stringify((await panel('mcp.list')).servers),/"state":"disabled"/)
+  assert.equal(records().filter(event=>event.kind==='chat.message').length,0)
+  await call('chat.send',target,{text:'Use a skill '+skillReference(personal.name,personal.path)+' aqui.'})
+  await t.waitFor(()=>assert.equal(records().findLast(event=>event.kind==='turn.completed')?.payload.status,'completed'),{timeout:8000})
+    .catch(async error=>{
+      t.diagnostic(JSON.stringify({events:records().slice(-8),native:await readFile(join(root,'protocol.jsonl'),'utf8')}))
+      throw error
+    })
+  const trace=(await readFile(join(root,'protocol.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(line))
+  const inputs=trace.find(row=>row.kind==='inputs').inputs
+  assert.deepEqual(inputs.filter((input:Data)=>input.type==='skill'),[{type:'skill',name:personal.name,path:personal.path}])
+  assert.ok(inputs.some((input:Data)=>input.type==='text'&&input.text==='Use a skill /design-review aqui.'))
+  await call('session.setAccessMode',target,{accessMode:'ask-for-approval'})
+  const restricted=await panel('mcp.list')
+  const context=restricted.context as Data
+  const management={connectionId:context.connectionId,name:'fixture'}
+  assert.equal(context.threadId,threadId)
+  assert.notEqual(context.connectionId,connectionId)
+  assert.match(JSON.stringify(restricted.servers),/"state":"disabled"/)
+  await panel('mcp.toggle',{...management,enabled:true})
+  await panel('mcp.reload',management)
+  assert.match(JSON.stringify((await panel('mcp.list')).servers),/"state":"connected"/)
+  await assert.rejects(panel('mcp.tool',{...management,tool:'write',arguments:{}}))
+  assert.deepEqual((await panel('mcp.tool',{...management,tool:'read',arguments:{}})).contents,[{text:'Fixture read'}])
+  assert.deepEqual((await panel('mcp.resource',{...management,uri:'fixture://index'})).contents,[{text:'Fixture read'}])
+  assert.equal((await panel('mcp.login',management)).url,'https://example.invalid/authorize')
+  await t.waitFor(()=>assert.ok(records().some(event=>event.kind==='chat.codexComposer.changed'&&event.payload.login==='complete')))
+  const managerLaunches=(await readFile(join(root,'protocol.jsonl'),'utf8')).trim().split('\n')
+    .map(line=>JSON.parse(line)).filter(row=>row.kind==='mcp-open')
+  assert.equal(managerLaunches.length,1)
+  assert.notEqual(managerLaunches[0].thread,threadId)
+})
 
 test('PACK-056 Cada sessão inicia o executável do ambiente',async t=>{
   const root=await realpath(await mkdtemp(join(tmpdir(),'mirai-session-environments-')))

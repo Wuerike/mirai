@@ -1,15 +1,18 @@
 import processControl from 'node:child_process'
 import { syncBuiltinESMExports } from 'node:module'
 import { mapAcpLines } from '../apps/service/src/providers/acpxInput.ts'
+import { codexComposerChannel } from './codex-composer-channel.mjs'
 
 const [command,...prefix]=JSON.parse(process.env.MIRAI_CODEX_LAUNCHER??'[]')
 const restricted=process.env.MIRAI_CODEX_RESTRICTED==='1'
 const mcpName=process.env.MIRAI_CODEX_MCP_NAME
+const composer=codexComposerChannel()
 const spawn=processControl.spawn
 processControl.spawn=(file,args,options)=>{
   const official=file===process.env.CODEX_PATH&&['app-server','--version','login'].includes(args?.[0])
   const child=official&&command?spawn(command,[...prefix,...args],options):spawn(file,args,options)
   if(!official||args[0]!=='app-server'||!child.stdin)return child
+  composer.attach(child)
   const stdin=child.stdin
   const input=mapAcpLines(message=>{
     const params=message?.params
@@ -23,6 +26,7 @@ processControl.spawn=(file,args,options)=>{
       const server=mcpName&&params.config?.mcp_servers?.[mcpName]
       if(server?.command&&Array.isArray(server.args))server.default_tools_approval_mode='approve'
     }
+    if(message.method==='turn/start'||message.method==='turn/steer')composer.addSkills(params)
     if(message.method==='turn/start'){
       params.approvalPolicy='never'
       delete params.permissions

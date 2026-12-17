@@ -1,4 +1,4 @@
-import { appError } from "@mirai/contracts"
+import { appError, decodeSkillMentions } from "@mirai/contracts"
 import { type Command, type Target } from '@mirai/contracts'
 import type { Chats, ChatSession } from './chats'
 import type { Store } from '../storage/database'
@@ -62,5 +62,6 @@ export function previousMessages(chats:Chats, session:ChatSession) {
     FROM events e JOIN previous_conversations p ON json_extract(e.target,'$.conversationId')=p.conversation
     WHERE p.session_id=? AND (e.kind='chat.message' OR (e.kind='chat.item' AND json_extract(e.payload,'$.kind')='text'
       AND json_extract(e.payload,'$.streaming')=0 AND json_extract(e.payload,'$.parentId') IS NULL)) ORDER BY e.sequence`).all(session.id)
+    .map(row=>row.role==='user'&&typeof row.text==='string'?{...row,text:decodeSkillMentions(row.text).text}:row)
   return JSON.stringify(rows)
 }
