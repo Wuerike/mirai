@@ -116,6 +116,26 @@ para atualizar os perfis publicados.
    uma encerrada. Se o serviço anterior ainda estiver ativo, confira também
    a troca de serviço.
 
+O CI compara o esquema materializado de um perfil novo com
+`apps/service/test/fixtures/schema-vN.sql`. O teste preserva os snapshots
+anteriores e compara-os à revisão de base do CI. Ao acrescentar um módulo que
+cria tabelas, índices ou gatilhos, atualize também a preparação do perfil e
+o inventário em `apps/service/test/schema.ts`.
+
+Para registrar uma nova versão depois de implementar e testar a migração,
+gere o snapshot pelo código de inicialização e confira o diff:
+
+```sh
+npm run test:schema
+node --import ./apps/service/test/fixtures/no-agent-sdks.mjs dist/schema-tests.mjs --write-snapshot
+npm run test:schema
+```
+
+O primeiro comando compila o teste e verifica a referência existente. Em uma
+nova versão, pode falhar até a referência ser gerada. Para comparar uma branch
+local com outra base, defina `MIRAI_SCHEMA_BASE` com a revisão anterior à
+mudança.
+
 Execute a regressão do serviço na raiz do repositório.
 
 ```sh

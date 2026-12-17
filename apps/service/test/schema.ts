@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -31,7 +31,8 @@ function schema() {
         .run(target.workspaceId, 'schema', dir, 1, 'schema')
       workspaceTabs(store, command('tabs.read', target))
       listDrafts(store, command('drafts.list', target))
-      try { deleteWorkspace(store, command('workspace.delete', target, { generation: 'schema' })) } catch {}
+      assert.throws(() => deleteWorkspace(store, command('workspace.delete', target, { generation: 'schema' })),
+        { issue: { code: 'archiveStateChanged', args: [] } })
       const version = Number(store.sql.prepare('PRAGMA user_version').get()?.user_version)
       const rows = store.sql.prepare(`SELECT type, name, sql FROM sqlite_master
         WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY type, name`).all()
@@ -75,7 +76,11 @@ function checkHistory(base: string, root = process.cwd()) {
   }
 }
 
-if (process.argv.includes('--write-snapshot')) {
+if (process.argv.includes('--verify-snapshot')) {
+  const result = schema()
+  compareSnapshot(result.version, result.dump, String(process.env.MIRAI_SCHEMA_FIXTURE))
+  checkHistory(process.env.MIRAI_SCHEMA_BASE ?? 'origin/main')
+} else if (process.argv.includes('--write-snapshot')) {
   const result = schema()
   writeFileSync(`apps/service/test/fixtures/schema-v${result.version}.sql`, result.dump)
 } else {
@@ -166,6 +171,44 @@ if (process.argv.includes('--write-snapshot')) {
       checkHistory(base, dir)
       compareSnapshot(version, snapshot, join(fixtures, 'schema-v3.sql'))
     } finally { database.close() }
+  })
+
+  test('O comando completo rejeita referência alterada e ausente', t => {
+    const dir = mkdtempSync(join(tmpdir(), 'mirai-command-'))
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    const fixture = join(dir, 'snapshot.sql')
+    const run = () => spawnSync(process.execPath, ['--import', './apps/service/test/fixtures/no-agent-sdks.mjs',
+      'dist/schema-tests.mjs', '--verify-snapshot'], {
+      encoding: 'utf8', env: { ...process.env, MIRAI_SCHEMA_FIXTURE: fixture, MIRAI_SCHEMA_BASE: 'origin/main' }
+    })
+    const absent = run()
+    assert.notEqual(absent.status, 0)
+    assert.match(absent.stderr, /Snapshot ausente/)
+    writeFileSync(fixture, schema().dump.replace('CREATE TABLE environment', 'CREATE TABLE alterada'))
+    const changed = run()
+    assert.notEqual(changed.status, 0)
+    assert.match(changed.stderr, /Schema divergente/)
+    assert.match(changed.stderr, /schemaVersion/)
+    writeFileSync(fixture, schema().dump)
+    assert.equal(run().status, 0)
+  })
+
+  test('Inventário aponta novos módulos com DDL persistente', () => {
+    const known = [
+      'files/drafts.ts', 'lifecycle/archive.ts', 'lifecycle/delete.ts', 'lifecycle/memory.ts',
+      'lifecycle/remove.ts', 'lifecycle/removeActivityDisk.ts', 'lifecycle/scheduler.ts',
+      'projects/catalog.ts', 'sessions/attachments.ts', 'sessions/chats.ts', 'sessions/handoff.ts',
+      'sessions/nativeConversations.ts', 'sessions/permissions.ts', 'sessions/queue.ts', 'sessions/restore.ts',
+      'storage/database.ts', 'storage/migrateProfile.ts', 'workspaces/create.ts', 'workspaces/tabs.ts',
+      'worktrees/prepare.ts',
+    ]
+    const root = 'apps/service/src/'
+    const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', root], { encoding: 'utf8' })
+      .trim().split('\n').filter(Boolean)
+    const actual = [...new Set(files.filter(file =>
+      /\b(?:create\s+(?:table|index|trigger)|alter\s+table)\b/i.test(readFileSync(file, 'utf8'))
+    ).map(file => file.slice(root.length)))].sort()
+    assert.deepEqual(actual, known, `Atualize o exercício dos módulos e o inventário. ${guidance}`)
   })
 
   test('CI exige as três verificações em cada entrada', () => {
