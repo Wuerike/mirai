@@ -1,5 +1,6 @@
 import { appError,isEffortLevel,isRecord,type AccessMode,type ChatModel,type Data,type EffortLevel } from '@mirai/contracts'
 import type { AcpJsonRpcMessage,AcpRuntime,AcpRuntimeEvent,AcpRuntimeHandle,AcpRuntimeOptions,AcpRuntimeTurn,AcpSessionRecord } from 'acpx/runtime'
+import { spawn,type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { join,resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -41,6 +42,7 @@ export class AcpxConversation implements ChatProvider {
   private handle?:AcpRuntimeHandle
   protected thread=''
   private closing?:Promise<void>
+  private processes=new Set<Promise<void>>()
   private active?:Turn
   private mcp?:Awaited<ReturnType<typeof sessionMcp>>
   private callbacks=new Map<string,(result:{text:string;success:boolean})=>void>()
@@ -67,7 +69,8 @@ export class AcpxConversation implements ChatProvider {
     const records=new Map<string,AcpSessionRecord>()
     if(tools.length&&this.permissions)this.mcp=await sessionMcp(tools,(tool,args)=>this.callTool(tool,args),!!agent.mcpFromWindows)
     const runtime=exports.createAcpRuntime({
-      cwd:agent.cwd,agentProcessEnv:agent.env,launchProcess:agent.launchProcess,
+      cwd:agent.cwd,agentProcessEnv:agent.env,
+      launchProcess:(command,args,options)=>this.trackProcess((agent.launchProcess??spawn)(command,args,options)),
       agentRegistry:exports.createAgentRegistry({overrides:{[this.provider]:agent.argv}}),
       sessionStore:{load:async key=>records.get(key),save:async record=>{records.set(record.acpxRecordId,record)}},
       permissionMode:'deny-all',fs:false,terminal:false,
@@ -105,6 +108,16 @@ export class AcpxConversation implements ChatProvider {
   private live(){
     if(!this.runtime||!this.handle||!this.thread)throw appError('agentAcpSessionUnavailable',this.provider)
     return {runtime:this.runtime,handle:this.handle}
+  }
+
+  private trackProcess(child:ChildProcess){
+    const exited=new Promise<void>(resolve=>{
+      child.once('exit',()=>resolve())
+      child.once('close',()=>resolve())
+    })
+    this.processes.add(exited)
+    void exited.then(()=>this.processes.delete(exited))
+    return child
   }
 
   private observe(message:AcpJsonRpcMessage){
@@ -319,7 +332,10 @@ export class AcpxConversation implements ChatProvider {
     this.handle=undefined
     const runtime=this.runtime
     this.runtime=undefined
-    this.closing=runtime?.shutdown?.()??Promise.resolve()
+    this.closing=(async()=>{
+      await runtime?.shutdown?.()
+      await Promise.all(this.processes)
+    })()
     return this.closing
   }
 }

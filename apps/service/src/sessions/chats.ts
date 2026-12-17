@@ -490,7 +490,7 @@ export class Chats {
     }) : open())
       .then(async thread => {
         if (this.closed || (stage ? !this.staging.has(connection) : this.connections.get(session.id)!==connection)) throw appError('connectionClosed')
-        if ((restore && !reallocated || options.strictResume && priorThread) && thread!==priorThread)
+        if (!reallocated && (restore || options.strictResume && priorThread) && thread!==priorThread)
           throw appError('agentTerminalOriginUnavailable')
         opened = true
         session.thread_id = thread

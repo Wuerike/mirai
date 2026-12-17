@@ -84,7 +84,8 @@ export interface SessionTerminalPlan {
 }
 
 /** A transfer can proceed only after the source transport has released its process. */
-export async function awaitAgentExit(closing: void | Promise<void>, timeoutMs=8000) {
+// The acpx cleanup budget is eight seconds. Allow the Windows host to report process exit afterwards.
+export async function awaitAgentExit(closing: void | Promise<void>, timeoutMs=process.platform==='win32'?12000:8000) {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     await Promise.race([closing,new Promise<never>((_,reject)=>{
