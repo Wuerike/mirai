@@ -84,12 +84,12 @@ if(installed){
     }
   }
 }
-const send=packet=>process.stdout.write(`${JSON.stringify(name==='codex'?packet:{jsonrpc:'2.0',...packet})}\n`)
+const send=packet=>process.stdout.write(`${JSON.stringify({jsonrpc:'2.0',...packet})}\n`)
 const reply=(id,result)=>send({id,result}),notify=(method,params)=>send({method,params})
 const slash=(sessionId,availableCommands)=>notify('session/update',{sessionId,update:{sessionUpdate:'available_commands_update',availableCommands}})
 const slashCatalog=[{name:'review',description:'Revisar alterações',input:{hint:'arquivo ou pasta'}}]
 async function file(args){
-  if(name==='codex'){
+  if(name==='codex'&&!server){
     const id=++seq
     return new Promise(resolve=>{pending.set(id,resolve);send({id,method:'item/tool/call',params:{threadId:thread,turnId,tool:'mirai_file',callId:String(id),arguments:args}})})
   }
@@ -117,8 +117,8 @@ async function scopedTool(tool,args){
 }
 async function rejectNative(tool){
   if(name==='codex'){
-    assert.equal(config['features.agent_message_board'],false)
-    assert.equal(config['features.agent_message_board_mcp'],false)
+    assert.equal(config.features?.agent_message_board??config['features.agent_message_board'],false)
+    assert.equal(config.features?.agent_message_board_mcp??config['features.agent_message_board_mcp'],false)
     const packet=await request('item/tool/call',{threadId:thread,turnId,tool,callId:String(seq),arguments:{}})
     return packet.result?.success===false || !!packet.error
   }
@@ -140,12 +140,24 @@ async function handle({method,params,id,result,error}){
   if(!method && pending.has(id)){if(!result.success)throw Error(result.contentItems[0].text);pending.get(id)(result.contentItems[0].text);pending.delete(id);return}
   if(trace&&method)appendFileSync(trace,JSON.stringify({method,params})+'\n')
   if(method==='initialize')reply(id,name==='codex'
-    ?behavior?.startsWith('compact')?{userAgent:'mirai/'+(behavior==='compact-old'?'0.177.3':'0.177.4')+' (fixture)'}:{}
+    ?behavior?.startsWith('compact')?{userAgent:'mirai/'+(behavior==='compact-old'?'0.177.3':'0.177.4')+' (fixture)'}:
+      installed?{userAgent:'codex/0.177.4 (fixture)',codexHome:process.env.MIRAI_TEST_AGENT_STATE,platformFamily:process.platform==='win32'?'windows':'unix',platformOs:process.platform}:{}
     :{protocolVersion:behavior==='protocol'?2:1,authMethods:[],
     agentInfo:{name:name==='copilot'?'Copilot':'OpenCode',version:agentVersion},
     agentCapabilities:{loadSession:behavior!=='no-resume',promptCapabilities:{image:true},
       ...delegatedEffort&&{sessionCapabilities:{delete:{}}}}})
   if(method==='account/read')reply(id,{account:{type:'chatgpt'}})
+  if(installed&&name==='codex'){
+    if(method==='config/read')reply(id,{config:{},layers:[],origins:{}})
+    if(method==='configRequirements/read')reply(id,{requirements:null})
+    if(['permissionProfile/list','skills/list','experimentalFeature/list','thread/list','thread/turns/list','thread/backgroundTerminals/list'].includes(method))
+      reply(id,{data:[],nextCursor:null})
+    if(method==='thread/settings/update')reply(id,{})
+    if(method==='thread/goal/get')reply(id,{goal:null})
+    if(method==='model/list'&&!process.env.MIRAI_FIXTURE_PICKER_CATALOG)
+      reply(id,{data:[{id:'fixture/codex',model:'fixture/codex',displayName:'Fixture Codex',
+        supportedReasoningEfforts:[{reasoningEffort:'medium',description:'Medium'}],defaultReasoningEffort:'medium',isDefault:true}],nextCursor:null})
+  }
   if(method==='model/list'&&behavior==='effort')reply(id,{data:[
     {id:'model-alpha',model:'alpha',displayName:'Alpha',supportedReasoningEfforts:[{reasoningEffort:'low'},{reasoningEffort:'high'}],defaultReasoningEffort:'low'},
     {id:'model-beta',model:'beta',displayName:'Beta',supportedReasoningEfforts:[{reasoningEffort:'medium'}],defaultReasoningEffort:'medium'},
@@ -155,9 +167,14 @@ async function handle({method,params,id,result,error}){
   if(method==='model/list'&&behavior!=='effort'&&process.env.MIRAI_FIXTURE_PICKER_CATALOG)
     reply(id,{data:[{id:'fixture/codex',model:'fixture/codex',displayName:'Fixture Codex'}]})
   if(method==='thread/start'||method==='thread/resume'){
-    openingSandbox=params.sandbox;config=params.config;dynamicTools=params.dynamicTools;server=config?.mcp_servers?.mirai;instructions=params.developerInstructions
-    thread=params.threadId??thread;openNative(params.threadId);reply(id,{thread:{id:thread},
-      ...(behavior==='effort'?{model:params.model??'beta',reasoningEffort:'medium'}:{})})
+    openingSandbox=params.sandbox;config=params.config;dynamicTools=params.dynamicTools
+    server=Object.values(config?.mcp_servers??{}).find(item=>item.command)
+    instructions=params.developerInstructions
+    thread=params.threadId??thread;openNative(params.threadId);reply(id,{thread:{id:thread,...installed&&{
+        cwd:process.cwd(),status:{type:'idle'},path:statePath,modelProvider:'openai',
+      }},
+      ...(behavior==='effort'||installed?{model:params.model??(installed?'fixture/codex':'beta'),reasoningEffort:'medium',
+        modelProvider:'openai',sandbox:{type:openingSandbox==='read-only'?'readOnly':'dangerFullAccess'},approvalPolicy:'never'}:{})})
   }
   if(method==='session/new'||method==='session/load'){
     if(behavior==='auth'){send({id,error:{code:-32000,message:'Authentication required'}});return}
@@ -200,9 +217,15 @@ async function handle({method,params,id,result,error}){
     assert.equal(params.value,'fixture/model')
     reply(id,{})
   }
-  if(method==='thread/read')reply(id,{thread:{id:thread,turns:previous.map(text=>({
-    id:randomUUID(),status:'completed',items:[{type:'userMessage',content:[{type:'text',text}]}],
-  }))}})
+  if(method==='thread/read'){
+    const saved=statePath&&existsSync(statePath)?JSON.parse(readFileSync(statePath,'utf8')):undefined
+    const matches=saved?.thread===params.threadId
+    reply(id,{thread:{id:matches?saved.thread:thread,...installed&&{
+      cwd:process.cwd(),status:{type:matches&&thread!==saved.thread?'notLoaded':'idle'},path:statePath,modelProvider:'openai',
+    },turns:(matches?saved.previous:previous).map(text=>({
+      id:randomUUID(),status:'completed',items:[{id:randomUUID(),type:'userMessage',content:[{type:'text',text}]}],
+    }))}})
+  }
   if(method==='thread/compact/start'){
     assert.equal(params.threadId,thread)
     if(behavior==='compact-unavailable'){send({id,error:{code:-32601,message:'Método indisponível'}});return}
@@ -236,9 +259,10 @@ async function handle({method,params,id,result,error}){
         {id:turnId,status:'completed'}}),40)
       return
     }
-    notify('turn/started',{threadId:thread,turn:{id:turnId}})
-    reply(id,{turn:{id:turnId}})
-    const prompt=params.input[0].text
+    notify('turn/started',{threadId:thread,turn:{id:turnId,status:'inProgress',items:[]}})
+    reply(id,{turn:{id:turnId,status:'inProgress',items:[]}})
+    const prompt=params.input.at(-1).text
+    instructions??=params.input.length>1?params.input[0].text:undefined
     remember(prompt)
     let text
     if(prompt.startsWith('MIRAI CODEX ACCESS ')){
@@ -249,18 +273,20 @@ async function handle({method,params,id,result,error}){
       assert.equal(params.sandboxPolicy.type,full?'dangerFullAccess':'readOnly')
       if(full){
         assert.equal(params.environments,undefined)
-        assert.equal(config['features.shell_tool'],true)
-        assert.equal(config.mcp_servers,undefined)
+        assert.equal(config.features?.shell_tool??config['features.shell_tool'],true)
+        if(server)assert.equal(server.default_tools_approval_mode,'approve')
         await nativeAccess(probe,async()=>true)
       }else{
-        assert.equal(config['features.shell_tool'],false)
+        assert.equal(config.features?.shell_tool??config['features.shell_tool'],false)
         assert.equal(params.sandboxPolicy.networkAccess,false)
         await mediatedAccess(probe,scopedTool)
       }
       text='Permissões conferidas'
     }else text=await draftsContext(prompt,instructions,()=>dynamicTools??mcp(),scopedTool)??await communication(prompt,scopedTool,rejectNative,requestNative)??await answer(prompt,file)
-    notify('item/completed',{threadId:thread,turnId,item:{id:randomUUID(),type:'agentMessage',text}})
-    notify('turn/completed',{threadId:thread,turn:{id:turnId,status:'completed'}})
+    const itemId=randomUUID()
+    if(installed)notify('item/agentMessage/delta',{threadId:thread,turnId,itemId,delta:text})
+    notify('item/completed',{threadId:thread,turnId,item:{id:itemId,type:'agentMessage',text}})
+    notify('turn/completed',{threadId:thread,turn:{id:turnId,status:'completed',items:[]}})
   }
   if(method==='session/prompt'){
     assert.equal(params.sessionId,thread)

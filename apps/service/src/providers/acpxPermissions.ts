@@ -14,7 +14,7 @@ export async function approveAcpx(permissions:Permissions,provider:ProviderId,tu
   const prohibited=identifiers.some(name=>isGlobalSessionTool(name)||
     provider==='copilot'&&(name==='write_agent'||name==='read_agent'))
   const before=currentAccess(permissions)
-  if(prohibited||before.mediated)return {outcome:'reject_once'}
+  if(prohibited||before.mediated||provider==='codex')return {outcome:'reject_once'}
   const kind=request.inferredKind
   const name=(kind&&nativeTools[kind])??String(toolName??tool.title??kind??'Tool')
   const raw=tool.rawInput

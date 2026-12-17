@@ -6,6 +6,7 @@ import './claude-cli'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {spawn} from 'node:child_process'
+import {randomUUID} from 'node:crypto'
 import {once} from 'node:events'
 import {mkdtemp,readFile,rm} from 'node:fs/promises'
 import {copyFileSync,existsSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,writeFileSync} from 'node:fs'
@@ -18,7 +19,8 @@ import {closeTerminals} from '../src/environment/terminal'
 import {probeAgentProgram,resolveAgentProgram,startAgentProgram} from '../src/providers/program'
 import {OpenCode,OpenCodeAcpx} from '../src/providers/opencode'
 import {providerRegistry} from '../src/providers/registry'
-import {Codex} from '../src/providers/codex'
+import {Codex,CodexAcpx} from '../src/providers/codex'
+import { acpxProgram } from '../src/providers/acpxProgram'
 import {LineRpc,type AgentLaunch} from '../src/providers/rpc'
 import {awaitAgentExit,type Permissions,type ProviderEvent} from '../src/providers/provider'
 import {controlledAgents} from './fixtures/agents'
@@ -619,4 +621,33 @@ test('ACPX-AGENT opencode usa acpx pelo fluxo padrão e conserva o perfil',{time
     {timeout:15000})
   const recorded=(await readFile(profile,'utf8')).trim().split('\n').map(line=>JSON.parse(line))
   assert.deepEqual(recorded,['Literal user message:\n\n'+raw,'/inspect file'])
+})
+
+test('ACPX-AGENT codex usa acpx pelo fluxo padrão e conserva o perfil',{timeout:55000},async t=>{
+  const cwd=await mkdtemp(join(tmpdir(),'mirai-acpx-codex-'))
+  const log=join(cwd,'prompt.jsonl')
+  const thread=randomUUID()
+  const events:ProviderEvent[]=[]
+  const permissions:Permissions={mode:'ask-for-approval',mediated:false,ask:async()=>({decision:'deny'})}
+  const create=providerRegistry().codex
+  assert.ok(create)
+  assert.ok(create(cwd,()=>{},permissions) instanceof CodexAcpx)
+  writeFileSync(log,'')
+  const app=new CodexAcpx(cwd,event=>events.push(event),permissions,async()=>({
+    command:process.execPath,binary:process.execPath,prefix:[resolve('apps/service/test/fixtures/acpx-agent.mjs')],cwd,processCwd:cwd,
+    env:{...process.env,CODEX_HOME:cwd,MIRAI_FIXTURE_ACPX_LOG:log,MIRAI_FIXTURE_ACPX_ID:thread},fromWindows:false,
+  }),async(program,filename,settings)=>{
+    assert.equal(filename,'codex-acp.mjs')
+    assert.equal(program.env.CODEX_HOME,cwd)
+    assert.equal(program.processCwd,cwd)
+    assert.equal(JSON.parse(settings.CODEX_CONFIG).sandbox_mode,'read-only')
+    assert.equal(JSON.parse(settings.CODEX_CONFIG)['features.shell_tool'],false)
+    return {...acpxProgram(program,[]),program}
+  })
+  t.after(async()=>{await app.close();await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})})
+  assert.equal(await app.open(thread,[],'',{strictResume:true}),thread)
+  const turn=await app.send(thread,{text:'Codex perfil recuperado'})
+  await t.waitFor(()=>assert.ok(events.some(event=>event.kind==='completed'&&event.turnId===turn&&event.status==='completed')),
+    {timeout:15000})
+  assert.equal(JSON.parse(await readFile(log,'utf8')),'Codex perfil recuperado')
 })

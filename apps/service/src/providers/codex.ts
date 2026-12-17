@@ -1,10 +1,14 @@
+import { AcpxConversation } from './acpx'
+import { acpxAdapter } from './acpxAdapter'
+import { AcpxMetadata } from './acpxMetadata'
 import manifest from '../../package.json'
 import { appError } from "@mirai/contracts"
 import {promisify} from 'node:util'
 import {execFile} from 'node:child_process'
 import {once} from 'node:events'
+import {randomUUID} from 'node:crypto'
 import {isEffortLevel,isRecord,type AccessMode,type ChatModel,type Data,type EffortLevel} from '@mirai/contracts'
-import {currentAccess,providerMessageText,ProviderRejected,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent,
+import {awaitAgentExit,currentAccess,providerMessageText,ProviderRejected,type ChatProvider,type Content,type OpenOptions,type Permissions,type ProviderEvent,
   type SessionTerminalContext} from './provider'
 import {LineRpc,RpcRequestError,type AgentLaunch} from './rpc'
 import {sessionMcp} from './mcp'
@@ -355,5 +359,108 @@ export class Codex implements ChatProvider {
     for (const id of this.results.keys()) this.toolResult(id,'Sessão encerrada',false)
     this.closing=rpc.closeAndWait({graceful:true})
     await this.closing
+  }
+}
+
+export class CodexAcpx extends AcpxConversation {
+  readonly reopenOnAccessChange=true
+  private readonly metadata:AcpxMetadata
+
+  constructor(cwd:string,emit:(event:ProviderEvent)=>void,permissions:Permissions,
+    private source=(path:string)=>resolveAgentProgram('codex',path),adapter=acpxAdapter){
+    const metadata=new AcpxMetadata()
+    const mcpName='mirai_'+randomUUID().replaceAll('-','').slice(0,16)
+    super(cwd,'codex',emit,async options=>{
+      const program=await source(cwd)
+      options.signal?.throwIfAborted()
+      const full=!options.summary&&currentAccess(permissions).mode==='full-access'
+      const config={
+        approval_policy:'never',sandbox_mode:full?'danger-full-access':'read-only',
+        'features.agent_message_board':false,'features.agent_message_board_mcp':false,
+        ...(full?{'features.shell_tool':true,'features.unified_exec':true}:localOnly),
+      }
+      const shim=!program.distribution&&program.command===process.execPath&&program.prefix.length>0
+      const launched=await adapter(program,'codex-acp.mjs',{
+        CODEX_PATH:shim?process.execPath:program.binary,CODEX_CONFIG:JSON.stringify(config),
+        MIRAI_CODEX_RESTRICTED:full?'0':'1',
+        MIRAI_CODEX_MCP_NAME:mcpName,
+        ...(shim&&{MIRAI_CODEX_LAUNCHER:JSON.stringify([program.command,...program.prefix])}),
+      })
+      const launch=launched.launchProcess
+      return {...launched,mcpName,launchProcess:launch&&((...args)=>metadata.attach(launch(...args)))}
+    },permissions)
+    this.metadata=metadata
+  }
+
+  override async open(id?:string,tools:Data[]=[],instructions='',options:OpenOptions={}){
+    const restricted=this.access().mode==='ask-for-approval'
+    const guidance='Use mirai_file for local reads, searches and edits. Use mirai_exec for terminal commands and network access. Mirai handles approvals for writes and commands.'
+    const thread=await super.open(id,tools,restricted?[instructions,guidance].filter(Boolean).join('\n'):instructions,options)
+    try{await this.setNativeMode(restricted||options.summary?'read-only':'agent-full-access')}
+    catch(error){await this.close();throw error}
+    return thread
+  }
+
+  private async native<T>(callback:(rpc:LineRpc,program:AgentProgram,profile:string)=>Promise<T>){
+    const program=this.program??await this.source(this.cwd)
+    const child=startAgentProgram(program,['app-server'])
+    const rpc=new LineRpc(child,'Codex',async()=>undefined,()=>{},false)
+    try{
+      const init=await rpc.request('initialize',codexInitialize,8000)
+      const profile=init.codexHome
+      if(typeof profile!=='string'||!profile)throw appError('agentTerminalOriginUnavailable')
+      rpc.notify('initialized')
+      return await callback(rpc,program,profile)
+    }finally{await rpc.closeAndWait({graceful:true})}
+  }
+
+  async prepareTerminal({threadId,title,model,effort}:SessionTerminalContext){
+    if(!this.program||threadId!==this.thread||!codexThreadId.test(threadId))throw appError('agentTerminalOriginUnavailable')
+    if(this.created&&!this.hasPrompted)await this.metadata.setTitle(threadId,title)
+    return this.native(async(rpc,program,profile)=>{
+      const messages=await codexTerminalMessages(rpc,program.cwd,threadId)
+      const policy=await codexTerminalPolicy(rpc,program.cwd,threadId)
+      const args=['--no-daemon','resume',threadId]
+      if(model)args.push('--model',model)
+      if(effort)args.push('--config',`model_reasoning_effort=${JSON.stringify(effort)}`)
+      return {
+        origin:{provider:'codex' as const,threadId,profile,cwd:this.cwd,checkpoint:messages.length?{id:messages.at(-1)!.id}:null},
+        program,args,
+        applyNativePolicy:async()=>{
+          await awaitAgentExit(this.close())
+          await this.native(async(assistant,source,activeProfile)=>{
+            if(activeProfile!==profile)throw appError('agentTerminalOriginUnavailable')
+            const {thread}=await assistant.request('thread/resume',{threadId,cwd:source.cwd,excludeTurns:true},8000)
+            if(!isRecord(thread)||thread.id!==threadId||!matchingNativeDirectory(source.cwd,thread.cwd))
+              throw appError('agentTerminalOriginUnavailable')
+            await assistant.request('thread/settings/update',policy,8000)
+          })
+        },
+      }
+    })
+  }
+
+  async readTerminalHistory(origin:SessionViewOrigin){
+    const {threadId,checkpoint:since}=origin
+    if(origin.provider!=='codex'||origin.cwd!==this.cwd||!codexThreadId.test(threadId))
+      throw appError('agentTerminalOriginUnavailable')
+    return this.native(async(rpc,program,profile)=>{
+      if(profile!==origin.profile)throw appError('agentTerminalOriginUnavailable')
+      const messages=await codexTerminalMessages(rpc,program.cwd,threadId)
+      const last=since===null?-1:messages.findIndex(message=>message.id===since.id)
+      if(since!==null&&last<0)throw appError('nativeHistoryUnverified')
+      return {...origin,since,checkpoint:messages.length?{id:messages.at(-1)!.id}:null,complete:true,messages:messages.slice(last+1)}
+    })
+  }
+
+  async history(threadId:string){
+    if(threadId!==this.thread||!codexThreadId.test(threadId))throw appError('invalidCodexConversation')
+    return this.native(async(rpc,program)=>{
+      const response=await rpc.request('thread/read',{threadId,includeTurns:true},8000)
+      const thread=response.thread
+      if(!isRecord(thread)||thread.id!==threadId||!matchingNativeDirectory(program.cwd,thread.cwd)||!Array.isArray(thread.turns))
+        throw appError('nativeHistoryUnverified')
+      return thread.turns.filter(isRecord)
+    })
   }
 }

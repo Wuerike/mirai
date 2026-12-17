@@ -32,10 +32,13 @@ if (import.meta.main) {
     bundle:true, format:'esm', platform:'node', target:'node24',
   })
   const digest=createHash('sha256').update(await readFile(runtime)).digest('hex')
+  const codex='dist/service/codex-acp.mjs'
+  await build({entryPoints:['scripts/codex-acp-entry.mjs'],outfile:codex,bundle:true,format:'esm',platform:'node',target:'node24'})
+  const codexDigest=createHash('sha256').update(await readFile(codex)).digest('hex')
   const { 'service/main':service, ...desktopEntries }=nodeBuildOptions.entryPoints
   await build({...nodeBuildOptions,entryPoints:desktopEntries})
   // The desktop compares the main bundle to decide whether it must replace a running service.
   await build({...nodeBuildOptions,entryPoints:{'service/main':service},
-    banner:{js:'// acpx-runtime '+digest}})
+    banner:{js:`// acpx-runtime ${digest}\n// codex-acp ${codexDigest}`}})
   if (process.platform === 'linux') await buildLinuxUpdate('dist/desktop/linux-update.cjs')
 }

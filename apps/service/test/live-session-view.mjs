@@ -500,8 +500,16 @@ async function runProvider(provider){
     stage='primeiro turno com política do Mirai restaurada'
     const last=(await history(target)).at(-1)?.sequence??0
     await call('chat.send',target,{text:prompts.restore})
-    const request=await poll(async()=>(await history(target,last)).find(event=>event.kind==='chat.request'&&
-      event.payload.state==='pending'&&event.payload.tool==='mirai_exec')?.payload,'cartão de aprovação do Mirai')
+    let restoreEvents=[]
+    const request=await poll(async()=>{
+      restoreEvents=await history(target,last)
+      return restoreEvents.find(event=>event.kind==='chat.request'&&
+        event.payload.state==='pending'&&event.payload.tool==='mirai_exec')?.payload
+    },'cartão de aprovação do Mirai').catch(error=>{
+      const events=restoreEvents.map(({kind,payload})=>({kind,tool:payload.tool??payload.name,state:payload.state??payload.status,
+        text:payload.text??payload.output}))
+      throw Error(String(error.message)+' · eventos '+JSON.stringify(events))
+    })
     assert.equal(request.input.command,deniedCommand)
     await call('chat.respond',target,{requestId:request.requestId,decision:'deny'})
     assert.ok(texts(await completed(target,last)).includes(replyFor('restore')))
@@ -601,6 +609,9 @@ async function runProvider(provider){
     assert.ifError(model.state.error)
   } catch(error){
     const diagnostic=` · invocações ao modelo: ${model.state.calls} · resultado da ferramenta nativa: ${model.state.nativeResult}`+
+      (model.state.restoreInvocation?` · ferramenta escolhida: ${model.state.restoreInvocation}`:'')+
+      (model.state.restoreResult?` · retorno da ferramenta de teste: ${JSON.stringify(model.state.restoreResult).slice(0,1200)}`:'')+
+      (model.state.restoreTools?` · ferramentas após a retomada: ${JSON.stringify(model.state.restoreTools)}`:'')+
       (model.state.error?` · erro do modelo de teste: ${String(model.state.error.message??model.state.error)}`:'')
     throw Error(provider+' em '+stage+': '+String(error.message??error)+diagnostic)
   } finally {

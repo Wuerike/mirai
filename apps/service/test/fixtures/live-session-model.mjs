@@ -37,14 +37,16 @@ function requestMode(raw){
 }
 
 function requestTools(data){
-  return (data.tools??[]).map(tool=>tool.function??tool).filter(tool=>tool?.name)
+  return (data.tools??[]).flatMap(tool=>tool.type==='namespace'?
+    (tool.tools??[]).map(member=>({...member,namespace:tool.name})):[tool.function??tool]).filter(tool=>tool?.name)
 }
 
 function chooseTool(provider,state,data,mode){
   const tools=requestTools(data)
   if(mode==='restore'){
-    const tool=tools.find(candidate=>/mirai[_-]exec$/.test(candidate.name))
-    return tool&&{name:tool.name,args:{command:deniedCommand},id:restoredId}
+    const tool=tools.find(candidate=>/mirai[_-]exec$/.test(candidate.name)||
+      candidate.namespace==='mcp__mirai'&&candidate.name==='exec')
+    return tool&&{name:tool.name,namespace:tool.namespace,args:{command:deniedCommand},id:restoredId}
   }
   if(mode!=='policy'&&mode!=='restricted')return
   const name={claude:'Write',codex:'exec_command',opencode:'bash',copilot:'create'}[provider]
@@ -96,7 +98,8 @@ function responses(data,serial,text,tool){
     usage:{input_tokens:11,output_tokens:5,total_tokens:16,input_tokens_details:{cached_tokens:0},output_tokens_details:{reasoning_tokens:0}}}
   const part={type:'output_text',text,annotations:[]}
   const item=tool ? {id:'fc_'+serial,type:'function_call',call_id:'call_'+tool.id,name:tool.name,
-    arguments:JSON.stringify(tool.args),status:'completed'} : {id:'msg_'+serial,type:'message',role:'assistant',status:'completed',content:[part]}
+    ...(tool.namespace&&{namespace:tool.namespace}),arguments:JSON.stringify(tool.args),status:'completed'} :
+    {id:'msg_'+serial,type:'message',role:'assistant',status:'completed',content:[part]}
   const itemProps={output_index:0,item_id:item.id}
   const partProps={...itemProps,content_index:0}
   const intermediate=tool ?
@@ -134,6 +137,11 @@ export async function sessionModel(provider){
       }
       const data=JSON.parse(body||'{}')
       const mode=requestMode(body)
+      if(mode==='restore'&&provider==='codex')state.restoreTools={
+        attached:requestTools(data).map(tool=>[tool.namespace,tool.name].filter(Boolean).join('/')),
+        additional:data.input?.filter(item=>item.type==='additional_tools').flatMap(item=>
+          (item.tools??[]).map(tool=>tool.function?.name??tool.name??tool.type)),
+      }
       if(!state.firstTerminalSelection&&body.includes(firstTerminalPrompt)){
         // Title requests can include the prompt. Codex can put turn tools in input instead of tools.
         const hasTurnTools=requestTools(data).length||provider==='codex'&&data.input?.some(item=>item.type==='additional_tools')
@@ -147,9 +155,13 @@ export async function sessionModel(provider){
       const results=toolId?readToolResults(data,provider,toolId):[]
       if(mode==='policy'&&results.length)state.nativeResult=true
       if(mode==='restricted'&&results.length)state.restrictedResult=results
-      if(mode==='restore'&&results.length)state.refused=rejected.test(JSON.stringify(results))&&
-        (provider!=='claude'||results.some(result=>result.is_error===true))
+      if(mode==='restore'&&results.length){
+        state.restoreResult=results
+        state.refused=rejected.test(JSON.stringify(results))&&
+          (provider!=='claude'||results.some(result=>result.is_error===true))
+      }
       const tool=toolId&&!results.length ? chooseTool(provider,state,data,mode) : undefined
+      if(mode==='restore'&&tool)state.restoreInvocation=[tool.namespace,tool.name].filter(Boolean).join('/')
       const send=provider==='claude'?anthropic:provider==='codex'?responses:completions
       // Native clients can ask for a title with the prompt text and no tools.
       const text=toolId&&!tool&&!results.length ? 'MIRAI_SYNTHETIC_METADATA' : replyFor(mode)

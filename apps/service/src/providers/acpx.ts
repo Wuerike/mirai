@@ -20,6 +20,7 @@ export interface AcpxAgent {
   env?:Record<string,string>
   launchProcess?:AcpRuntimeOptions['launchProcess']
   mcpFromWindows?:boolean
+  mcpName?:string
   program?:AgentProgram
 }
 
@@ -37,9 +38,13 @@ const toolNames:Record<string,string> = { execute:'Bash', edit:'Edit', fetch:'We
 const toolStates:Record<string,ToolState> = { pending:'running', in_progress:'running', completed:'completed', failed:'failed' }
 const hasRecords=(value:unknown)=>Array.isArray(value)?value.filter(isRecord):[]
 
-async function loadRuntime():Promise<typeof import('acpx/runtime')> {
+export function serviceAsset(name:string){
   const directory=typeof __dirname==='string'?__dirname:resolve('dist/service')
-  return import(pathToFileURL(join(directory,'acpx-runtime.mjs')).href)
+  return join(directory,name)
+}
+
+async function loadRuntime():Promise<typeof import('acpx/runtime')> {
+  return import(pathToFileURL(serviceAsset('acpx-runtime.mjs')).href)
 }
 
 export class AcpxConversation implements ChatProvider {
@@ -48,6 +53,7 @@ export class AcpxConversation implements ChatProvider {
   protected thread=''
   protected program?:AgentProgram
   protected created=false
+  protected hasPrompted=false
   private closing?:Promise<void>
   private processes=new Set<Promise<void>>()
   private active?:Turn
@@ -98,7 +104,7 @@ export class AcpxConversation implements ChatProvider {
       agentRegistry:exports.createAgentRegistry({overrides:{[this.provider]:agent.argv}}),
       sessionStore:{load:async key=>records.get(key),save:async record=>{records.set(record.acpxRecordId,record)}},
       permissionMode:'deny-all',fs:false,terminal:false,
-      mcpServers:this.mcp?[this.mcp.definition]:[],
+      mcpServers:this.mcp?[{...this.mcp.definition,name:agent.mcpName??this.mcp.definition.name}]:[],
       elicitationModes:this.permissions?['form']:[],
       onAcpMessage:(direction,message)=>{if(direction==='inbound')this.observe(message)},
     })
@@ -238,6 +244,7 @@ export class AcpxConversation implements ChatProvider {
       throw error
     }
     if(!composed)this.instructions=this.note=''
+    this.hasPrompted=true
     this.emit({kind:'started',threadId:thread,turnId:id,at})
     void this.consume(thread,turn,message)
     return id

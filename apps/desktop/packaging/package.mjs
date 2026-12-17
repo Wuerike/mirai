@@ -57,6 +57,7 @@ try {
   await mkdir(service)
   await cp('dist/service/main.cjs',join(service,'main.cjs'))
   await cp('dist/service/acpx-runtime.mjs',join(service,'acpx-runtime.mjs'))
+  await cp('dist/service/codex-acp.mjs',join(service,'codex-acp.mjs'))
   await cp('dist/service/prepare-root.cjs',join(service,'prepare-root.cjs'))
   for(const name of servicePackages(target))await install(name)
   const archive=join(temp,'node-runtime')
