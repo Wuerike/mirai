@@ -633,9 +633,18 @@ test('MIRAI-SESSION-VIEW ERR-04 envia comando homônimo ao provider ativo',async
 })
 
 test('MIRAI-SESSION-VIEW CMD-10 envia caminhos absolutos como texto',async t=>{
-  const {call,chats,first,sent}=await nativeCommandFixture(t)
-  await call('chat.send',first,{text:'/review/equipe/pedido.txt'})
-  assert.deepEqual(sent,[{provider:'claude',thread:chats.session(first).thread_id,text:'/review/equipe/pedido.txt',route:'text'}])
+  const {call,chats,first,sent,catalogues}=await nativeCommandFixture(t)
+  const paths=['/review/equipe/pedido.txt','Leia /tmp/saida.log','/var/lib/relatorio.json é o arquivo que quero discutir']
+  await call('chat.send',first,{text:paths[0]})
+  catalogues.claude=async()=>{throw appError('agentInvalidReply','Claude Code')}
+  await assert.rejects(call('chat.commands',first),{issue:{code:'agentInvalidReply',args:['Claude Code']}})
+  for(const text of paths.slice(1))await call('chat.send',first,{text})
+  assert.deepEqual(await call('chat.send',first,{text:'/terminal-setup'}),{
+    route:'terminal',confirmation:{target:first,provider:'claude'},
+  })
+  assert.deepEqual(sent,paths.map(text=>({
+    provider:'claude',thread:chats.session(first).thread_id,text,route:'text',
+  })))
 })
 
 test('MIRAI-SESSION-VIEW T17 orienta abrir a TUI e preserva a entrada',async t=>{

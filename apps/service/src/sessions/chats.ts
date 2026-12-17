@@ -621,7 +621,8 @@ export class Chats {
   private async commandRoute(session:ChatSession,app:ChatProvider,text:string) {
     const name=providerCommandName(text.trimStart())
     if(!name)return 'text'
-    if(app.runCommand&&(await app.commands()).some(command=>command.name===name))return 'native'
+    const commands = app.runCommand ? await app.commands().catch(() => []) : []
+    if(commands.some(command=>command.name===name))return 'native'
     if(this.supportsTerminal(session)&&(terminalCommands[session.provider??'claude'].includes(name)||
       app.terminalCommands?.().some(command=>command.name===name)))return 'terminal'
     return 'text'
