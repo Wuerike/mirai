@@ -375,3 +375,31 @@ test('O resolvedor distingue editor, árvore, terminal e condições opostas',as
   assert.equal(overlaps({...base,scope:'monaco',when:'editorFocus && readOnly'},{...base,scope:'monaco',when:'!readOnly && editorFocus'}),false)
   assert.equal(platformKey('shift+ctrl+k ctrl+left'),'Ctrl+Shift+K Ctrl+Left')
 })
+
+import {readConfig,editConfig} from '../../../packages/contracts/src/jsonc'
+import {mergeSettings} from '../../../packages/contracts/src/merge'
+import {invalidSetting} from '../../../packages/contracts/src/catalog'
+import {replaceProfileFile} from '../../desktop/src/profileFiles'
+test('VSC-03 AC-05 Concurrent edits',()=>{
+ const src='{\r\n  // manual\r\n  "x": [ 1, 2 ],\r\n  "editor.fontSize": 13,\r\n}'
+ assert.equal(editConfig(src,['editor.fontSize'],18),src.replace('13','18'))
+ assert.throws(()=>readConfig('{\n "foo": }'),/2:/)
+})
+test('VSC-03 AC-02 Concurrent edits',()=>{
+ const merged=mergeSettings({a:1,b:1},{a:2,b:1},{a:1,b:3})
+ assert.deepEqual(merged.value,{a:2,b:3})
+ assert.deepEqual(merged.conflicts,[])
+ assert.deepEqual(mergeSettings({a:1},{a:2},{a:3}).conflicts,['a'])
+})
+test('settings validate known properties and preserve extensions',()=>{
+ assert.equal(invalidSetting({'editor.fontSize':'13'}),'editor.fontSize')
+ assert.equal(invalidSetting({'editor.fontSize':13,'[markdown]':{}}),undefined)
+})
+test('profile write rejects stale revision without replacing user text',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'mirai-settings-'))
+ t.after(()=>rmSync(dir,{recursive:true,force:true}))
+ const file=join(dir,'settings.json')
+ await replaceProfileFile(file,null,'{}')
+ await assert.rejects(replaceProfileFile(file,'old','new'),/revision/)
+ assert.equal(readFileSync(file,'utf8'),'{}')
+})
