@@ -9,6 +9,8 @@ export const nodeBuildOptions = {
     'desktop/helper':'apps/desktop/src/updates/worker.mjs',
     'service/prepare-root': 'apps/service/src/workspaces/prepare-root.ts', 'service/main': 'apps/service/src/main.ts',
   },
+  // The UMD entry passes require as a parameter, hiding relative imports from esbuild.
+  alias: { 'jsonc-parser': 'jsonc-parser/lib/esm/main.js' },
   outdir: 'dist', outExtension: { '.js': '.cjs' }, bundle: true,
   platform: 'node', target: 'node24', external: ['electron','@lydell/node-pty','@duckdb/node-api'], sourcemap: true,
 }
