@@ -89,19 +89,20 @@ export class LineRpc {
       this.pending.set(id,{resolve:result=>{clearTimeout(timer);resolve(result)},reject:error=>{clearTimeout(timer);reject(error)}})
     })
   }
-  async closeAndWait() {
-    this.close()
+  async closeAndWait({graceful=false}:{graceful?:boolean}={}) {
+    this.close(undefined,graceful)
     const timeout=setTimeout(()=>this.child.kill('SIGKILL'),3000)
     timeout.unref()
     try { await this.exited } finally { clearTimeout(timeout) }
   }
 
-  close(reason:Error=appError('connectionClosed')){
+  close(reason:Error=appError('connectionClosed'),graceful=false){
     if(this.ended)return
     this.ended=true
     for(const task of this.pending.values())task.reject(reason)
     this.pending.clear()
     this.child.stdin.end()
+    if(!graceful){this.child.kill();return}
     // Closing stdin lets the agent flush its profile and release its writer.
     // On Windows kill() terminates the process without running exit handlers.
     const terminate=setTimeout(()=>{

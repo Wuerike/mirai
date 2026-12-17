@@ -353,7 +353,7 @@ export class Codex implements ChatProvider {
     this.mcp=undefined
     this.turn=''
     for (const id of this.results.keys()) this.toolResult(id,'Sessão encerrada',false)
-    this.closing=rpc.closeAndWait()
+    this.closing=rpc.closeAndWait({graceful:true})
     await this.closing
   }
 }
