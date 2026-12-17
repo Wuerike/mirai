@@ -73,6 +73,14 @@ export class AcpxConversation implements ChatProvider {
     return this.permissions?currentAccess(this.permissions):{mode:'ask-for-approval' as const,mediated:true}
   }
 
+  protected nativeCommands(){return this.catalog}
+
+  protected async setNativeMode(mode:string){
+    const {runtime,handle}=this.live()
+    if(!runtime.setMode)throw appError('agentAcpOperationUnavailable',this.provider)
+    await runtime.setMode({handle,mode})
+  }
+
   async open(id?:string,tools:Data[]=[],instructions='',options:OpenOptions={}){
     options.signal?.throwIfAborted()
     const [exports,agent]=await Promise.all([loadRuntime(),this.launch(options,tools)])

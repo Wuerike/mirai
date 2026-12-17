@@ -9,7 +9,7 @@ const nativeTools:Record<string,string> = { execute:'Bash',edit:'Edit',fetch:'We
 export async function approveAcpx(permissions:Permissions,provider:ProviderId,turnId:string,request:AcpPermissionRequest,
   signal:AbortSignal):Promise<AcpPermissionDecision>{
   const tool=request.raw.toolCall
-  const toolName='toolName' in tool?tool.toolName:undefined
+  const toolName=tool.name??('toolName' in tool?tool.toolName:undefined)
   const identifiers=[tool.title,tool.kind,toolName]
   const prohibited=identifiers.some(name=>isGlobalSessionTool(name)||
     provider==='copilot'&&(name==='write_agent'||name==='read_agent'))
@@ -18,8 +18,9 @@ export async function approveAcpx(permissions:Permissions,provider:ProviderId,tu
   const kind=request.inferredKind
   const name=(kind&&nativeTools[kind])??String(toolName??tool.title??kind??'Tool')
   const raw=tool.rawInput
+  const localRead=tool.kind==='read'||tool.kind==='search'&&['glob','grep','list'].includes(String(toolName))
   const answer=await permissions.ask(turnId,{kind:'approval',tool:name,input:{...tool,...(isRecord(raw)?raw:{})},signal,
-    ...(kind==='execute'?{access:'terminal'}:tool.kind==='read'?{access:'read'}:{})})
+    ...(kind==='execute'?{access:'terminal'}:localRead?{access:'read'}:{})})
   if(signal.aborted)return {outcome:'cancel'}
   const accepted=(answer.decision==='allow'||answer.decision==='allowSession')&&accessUnchanged(before,currentAccess(permissions))
   return {outcome:accepted?'allow_once':'reject_once'}

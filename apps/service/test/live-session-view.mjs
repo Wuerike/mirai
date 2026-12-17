@@ -600,7 +600,8 @@ async function runProvider(provider){
 
     assert.ifError(model.state.error)
   } catch(error){
-    const diagnostic=provider==='copilot' ? ' · invocações ao modelo: '+model.state.calls+' · resultado da ferramenta nativa: '+model.state.nativeResult : ''
+    const diagnostic=` · invocações ao modelo: ${model.state.calls} · resultado da ferramenta nativa: ${model.state.nativeResult}`+
+      (model.state.error?` · erro do modelo de teste: ${String(model.state.error.message??model.state.error)}`:'')
     throw Error(provider+' em '+stage+': '+String(error.message??error)+diagnostic)
   } finally {
     clearTimeout(timer)

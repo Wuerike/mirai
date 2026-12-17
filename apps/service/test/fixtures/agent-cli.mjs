@@ -6,7 +6,8 @@ import {spawn} from 'node:child_process'
 import assert from 'node:assert/strict'
 import {answer,communication,draftsContext,mediatedAccess,nativeAccess} from './agent-script.mjs'
 const [name,agentVersion='1.19.6',behavior,trace,allowed]=process.argv.slice(2),pending=new Map(),requests=new Map()
-let thread=randomUUID(), turnId, dynamicTools, config, instructions, openingSandbox, modeId, allowAll
+let thread=name==='opencode'?`ses_${randomUUID().replaceAll('-','')}`:randomUUID()
+let turnId,dynamicTools,config,instructions,openingSandbox,modeId,allowAll
 let pickerModel='reasoning', pickerEffort='low'
 const enhancedModel=process.env.MIRAI_FIXTURE_PICKER_CATALOG==='1'
 const delegatedEffort=process.env.MIRAI_FIXTURE_ACP_DEFAULT
@@ -56,7 +57,20 @@ function remember(text){
 if(installed){
   const flags=process.argv.slice(5)
   if(name==='codex')assert.ok(flags.includes('app-server'))
-  if(name==='opencode')assert.ok(flags.includes('acp'))
+  if(name==='opencode'){
+    if(flags[0]==='export'){
+      const saved=JSON.parse(readFileSync(statePath,'utf8'))
+      assert.equal(flags[1],saved.thread)
+      const messages=saved.previous.map((text,index)=>{
+        const id=`user-${index}`
+        return {info:{id,sessionID:saved.thread,role:'user',time:{created:index}},
+          parts:[{sessionID:saved.thread,messageID:id,type:'text',text}]}
+      })
+      console.log(JSON.stringify({info:{id:saved.thread,directory:process.cwd()},messages}))
+      process.exit(0)
+    }
+    assert.ok(flags.includes('acp'))
+  }
   if(name==='copilot'){
     assert.ok(flags.includes('--acp'))
     assert.ok(flags.includes('--stdio'))
@@ -293,10 +307,10 @@ async function handle({method,params,id,result,error}){
         await nativeAccess(probe,async(tool,rawInput)=>{
           const title=tool==='external'?'notes_save':tool
           const packet=await request('session/request_permission',{sessionId:thread,
-            toolCall:{kind:kinds[tool],title,rawInput,toolCallId:String(seq),...(tool==='search'&&{toolName:'grep'})},options:[
-              {kind:'allow_always',optionId:'provider-grant'},
-              {kind:'allow_once',optionId:'allow'},
-              {kind:'reject_once',optionId:'deny'},
+            toolCall:{kind:kinds[tool],title,rawInput,toolCallId:String(seq),...(tool==='search'&&{name:'grep',toolName:'grep'})},options:[
+              {kind:'allow_always',optionId:'provider-grant',name:'Allow always'},
+              {kind:'allow_once',optionId:'allow',name:'Allow'},
+              {kind:'reject_once',optionId:'deny',name:'Deny'},
             ]})
           const chosen=packet.result?.outcome?.optionId
           assert.ok(chosen==='allow'||chosen==='deny',title)

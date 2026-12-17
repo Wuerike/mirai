@@ -9,6 +9,7 @@ const profile = process.env.MIRAI_FIXTURE_ACPX_LOG
 const lines = createInterface({ input: process.stdin })
 const send = message => process.stdout.write(`${JSON.stringify({ jsonrpc:'2.0', ...message })}\n`)
 const event = update => send({ method:'session/update', params:{ sessionId, update } })
+const commands=()=>event({sessionUpdate:'available_commands_update',availableCommands:[{name:'inspect',description:'Inspect',input:{hint:'path'}}]})
 const say = text => event({ sessionUpdate:'agent_message_chunk', content:{type:'text',text} })
 const finish = (id,stopReason='end_turn') => send({ id, result:{ stopReason } })
 const option=(category,values)=>({id:category,category,name:category,type:'select',currentValue:values[0],
@@ -57,11 +58,14 @@ for await (const line of lines) {
   } else if (method === 'session/new') {
     if(profile)appendFileSync(profile,'')
     mcp=params.mcpServers[0]
-    event({sessionUpdate:'available_commands_update',availableCommands:[{name:'inspect',description:'Inspect',input:{hint:'path'}}]})
+    commands()
     send({ id, result:{ sessionId,configOptions:configs } })
   } else if (method === 'session/load' && params.sessionId === sessionId && (!profile||existsSync(profile))) {
     mcp=params.mcpServers[0]
     send({ id, result:{configOptions:configs} })
+    setTimeout(commands,20)
+  } else if(method==='session/set_mode'&&params.sessionId===sessionId){
+    send({id,result:{}})
   } else if(method==='session/close'&&params.sessionId===sessionId){
     send({id,result:{}})
     lines.close()

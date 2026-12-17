@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
-import {rm} from 'node:fs/promises'
+import {mkdtemp,readFile,rm} from 'node:fs/promises'
 import {copyFileSync,existsSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,writeFileSync} from 'node:fs'
 import {delimiter,join,resolve} from 'node:path'
 import {tmpdir} from 'node:os'
@@ -16,10 +16,11 @@ import {Store} from '../src/storage/database'
 import {chatsFor,dispatch} from '../src/commands'
 import {closeTerminals} from '../src/environment/terminal'
 import {probeAgentProgram,resolveAgentProgram,startAgentProgram} from '../src/providers/program'
-import {OpenCode} from '../src/providers/opencode'
+import {OpenCode,OpenCodeAcpx} from '../src/providers/opencode'
+import {providerRegistry} from '../src/providers/registry'
 import {Codex} from '../src/providers/codex'
 import {LineRpc,type AgentLaunch} from '../src/providers/rpc'
-import {awaitAgentExit,type ProviderEvent} from '../src/providers/provider'
+import {awaitAgentExit,type Permissions,type ProviderEvent} from '../src/providers/provider'
 import {controlledAgents} from './fixtures/agents'
 
 function codexTerminalFixture(t:import('node:test').TestContext,flavor='history') {
@@ -580,4 +581,42 @@ test('PACK OpenCode rejeita protocolo, capacidade de retomada ou ID incompatíve
     await assert.rejects(provider.send('saved-thread',{text:'não enviar'}),/sessão|ocupada/i)
     assert.ok(fixture.child.killed,behavior)
   }
+})
+
+test('ACPX-AGENT opencode usa acpx pelo fluxo padrão e conserva o perfil',{timeout:65000},async t=>{
+  const cwd=await mkdtemp(join(tmpdir(),'mirai-acpx-opencode-'))
+  const profile=join(cwd,'profile.jsonl')
+  const thread='ses_cvpersistida'
+  const produce=providerRegistry().opencode
+  assert.ok(produce)
+  const permissions:Permissions={mode:'ask-for-approval',mediated:false,ask:async()=>({decision:'deny'})}
+  assert.ok(produce(cwd,()=>{},permissions) instanceof OpenCodeAcpx)
+  const events:ProviderEvent[]=[]
+  const create=()=>new OpenCodeAcpx(cwd,event=>events.push(event),permissions,async()=>({
+    binary:process.execPath,command:process.execPath,prefix:[resolve('apps/service/test/fixtures/acpx-agent.mjs')],cwd,processCwd:cwd,
+    env:{...process.env,MIRAI_FIXTURE_ACPX_ID:thread,MIRAI_FIXTURE_ACPX_LOG:profile},fromWindows:false,
+  }))
+  const restricted=create(), full=create()
+  t.after(async()=>{
+    await Promise.all([restricted.close(),full.close()])
+    await rm(cwd,{recursive:true,force:true,maxRetries:8,retryDelay:100})
+  })
+  assert.equal(await restricted.open(),thread)
+  assert.deepEqual(await restricted.commands(),[])
+  assert.equal(restricted.terminalCommands()[0]?.name,'inspect')
+  await assert.rejects(restricted.runCommand(thread,{text:'/inspect file'}))
+  const raw='/home/user/file.txt'
+  const sent=await restricted.send(thread,{text:raw},{composed:true})
+  await t.waitFor(()=>assert.ok(events.some(event=>event.kind==='completed'&&event.turnId===sent&&event.status==='completed')),
+    {timeout:15000})
+  assert.ok((await readFile(profile,'utf8')).includes(JSON.stringify('Literal user message:\n\n'+raw)))
+  await restricted.close()
+  permissions.mode='full-access'
+  assert.equal(await full.open(thread,[],'',{strictResume:true}),thread)
+  await t.waitFor(async()=>assert.equal((await full.commands())[0]?.name,'inspect'),{timeout:10000})
+  const command=await full.runCommand(thread,{text:'/inspect file'})
+  await t.waitFor(()=>assert.ok(events.some(event=>event.kind==='completed'&&event.turnId===command&&event.status==='completed')),
+    {timeout:15000})
+  const recorded=(await readFile(profile,'utf8')).trim().split('\n').map(line=>JSON.parse(line))
+  assert.deepEqual(recorded,['Literal user message:\n\n'+raw,'/inspect file'])
 })

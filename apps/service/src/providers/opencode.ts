@@ -1,19 +1,19 @@
-import { appError,isRecord } from '@mirai/contracts'
+import { appError,isRecord,type Data } from '@mirai/contracts'
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { globalSessionTools } from '../sessions/permissions'
 import { AcpConversation,type AcpLaunch } from './acp'
+import { AcpxConversation } from './acpx'
+import { acpxProgram } from './acpxProgram'
 import { matchingNativeDirectory,resolveAgentProgram,runAgentProgram,startAgentProgram,type AgentProgram } from './program'
-import type { Permissions,ProviderEvent,SessionTerminalContext } from './provider'
+import { currentAccess,providerCommandName,type Content,type OpenOptions,type Permissions,type ProviderEvent,type SessionTerminalContext } from './provider'
 import type { NativeViewHistory } from '../sessions/importNativeHistory'
 import type { SessionViewOrigin } from '../sessions/sessionViewState'
 
 export function openCodeProgram(cwd=homedir()){
   return resolveAgentProgram('opencode',cwd)
 }
-export const launchOpenCode:AcpLaunch=async(cwd,_tools,{ accessMode, summary, signal, catalogProbe })=>{
-  const program=await openCodeProgram(cwd)
-  signal?.throwIfAborted()
+function openCodeEnvironment(program:AgentProgram,{accessMode,summary,catalogProbe}:Parameters<AcpLaunch>[2]){
   const denyCommunication = Object.fromEntries(globalSessionTools.map(tool => [tool, 'deny']))
   const full=accessMode==='full-access' && !summary
   const permission = full ? { '*':'allow',...denyCommunication } : {
@@ -30,8 +30,13 @@ export const launchOpenCode:AcpLaunch=async(cwd,_tools,{ accessMode, summary, si
     ...(catalogProbe&&{OPENCODE_DB:':memory:'}),
     ...(!full && {OPENCODE_DISABLE_PROJECT_CONFIG:'true'}),
   }
-  const env={...program.env,...overrides,WSLENV:[program.env.WSLENV,...Object.keys(overrides)].filter(Boolean).join(':')}
-  return {cwd:program.cwd,fromWindows:program.fromWindows,program,child:startAgentProgram(program,['acp'],env)}
+  return {...program.env,...overrides,WSLENV:[program.env.WSLENV,...Object.keys(overrides)].filter(Boolean).join(':')}
+}
+
+export const launchOpenCode:AcpLaunch=async(cwd,_tools,options)=>{
+  const program=await openCodeProgram(cwd)
+  options.signal?.throwIfAborted()
+  return {cwd:program.cwd,fromWindows:program.fromWindows,program,child:startAgentProgram(program,['acp'],openCodeEnvironment(program,options))}
 }
 
 const openCodeId=/^ses_[a-z\d]{1,64}$/i
@@ -74,23 +79,74 @@ export class OpenCode extends AcpConversation {
     private terminalSource=openCodeProgram){
     super(cwd,emit,permissions,launch,'OpenCode')
   }
-  async prepareTerminal({threadId,model}:SessionTerminalContext) {
-    const program=this.terminalProgram(threadId)
-    const messages=await readOpenCodeTerminal(program,threadId)
-    const args=['--session',threadId]
-    // An empty thread has no native message from which the TUI can recover the selected model.
-    if(model)args.push('--model',model)
-    return {origin:{provider:'opencode' as const,threadId,profile:openCodeProfile(program),cwd:this.cwd,
-      checkpoint:messages.length?{id:messages.at(-1)!.id}:null},program,args}
+  prepareTerminal(context:SessionTerminalContext) {
+    return prepareOpenCodeTerminal(this.cwd,this.terminalProgram(context.threadId),context)
   }
   async readTerminalHistory(origin:SessionViewOrigin) {
-    const program=await this.terminalSource(this.cwd)
-    const {threadId,checkpoint:since}=origin
-    if(origin.provider!=='opencode'||origin.cwd!==this.cwd||origin.profile!==openCodeProfile(program))
-      throw appError('agentTerminalOriginUnavailable')
-    const messages=await readOpenCodeTerminal(program,threadId)
-    const last=since===null?-1:messages.findIndex(m=>m.id===since.id)
-    if(since!==null&&last<0)throw appError('nativeHistoryUnverified')
-    return {...origin,since,checkpoint:messages.length?{id:messages.at(-1)!.id}:null,complete:true,messages:messages.slice(last+1)}
+    return readOpenCodeHistory(this.cwd,await this.terminalSource(this.cwd),origin)
+  }
+}
+
+async function prepareOpenCodeTerminal(cwd:string,program:AgentProgram,{threadId,model}:SessionTerminalContext) {
+  const messages=await readOpenCodeTerminal(program,threadId)
+  const args=['--session',threadId]
+  // An empty thread has no native message from which the TUI can recover the selected model.
+  if(model)args.push('--model',model)
+  return {origin:{provider:'opencode' as const,threadId,profile:openCodeProfile(program),cwd,
+    checkpoint:messages.length?{id:messages.at(-1)!.id}:null},program,args}
+}
+
+async function readOpenCodeHistory(cwd:string,program:AgentProgram,origin:SessionViewOrigin) {
+  const {threadId,checkpoint:since}=origin
+  if(origin.provider!=='opencode'||origin.cwd!==cwd||origin.profile!==openCodeProfile(program))
+    throw appError('agentTerminalOriginUnavailable')
+  const messages=await readOpenCodeTerminal(program,threadId)
+  const last=since===null?-1:messages.findIndex(m=>m.id===since.id)
+  if(since!==null&&last<0)throw appError('nativeHistoryUnverified')
+  return {...origin,since,checkpoint:messages.length?{id:messages.at(-1)!.id}:null,complete:true,messages:messages.slice(last+1)}
+}
+
+export class OpenCodeAcpx extends AcpxConversation {
+  readonly reopenOnAccessChange=true
+
+  constructor(cwd:string,emit:(event:ProviderEvent)=>void,permissions:Permissions,private source=openCodeProgram){
+    super(cwd,'opencode',emit,async options=>{
+      const program=await source(cwd)
+      options.signal?.throwIfAborted()
+      return acpxProgram(program,['acp'],openCodeEnvironment(program,{...options,accessMode:currentAccess(permissions).mode}))
+    },permissions)
+  }
+
+  override async open(thread?:string,tools:Data[]=[],instructions='',options:OpenOptions={}){
+    const id=await super.open(thread,tools,instructions,options)
+    if(!options.summary&&this.restricted()){
+      try{await this.setNativeMode('mirai_approval')}
+      catch(error){await this.close();throw error}
+    }
+    return id
+  }
+
+  private restricted(){return this.access().mode!=='full-access'}
+  override async commands(){return this.restricted()?[]:super.commands()}
+  terminalCommands(){return this.restricted()?this.nativeCommands():[]}
+
+  override send(thread:string,content:Content,options?:{priority?:'now';composed?:boolean}){
+    // OpenCode expands shell blocks in slash command templates before requesting tool permission.
+    const unrecognizedCommand=this.restricted()&&providerCommandName(content.text.trimStart())
+    return super.send(thread,unrecognizedCommand?{...content,text:`Literal user message:\n\n${content.text}`}:content,options)
+  }
+
+  async prepareTerminal(context:SessionTerminalContext){
+    if(!this.program||context.threadId!==this.thread)throw appError('agentTerminalOriginUnavailable')
+    return prepareOpenCodeTerminal(this.cwd,this.program,context)
+  }
+
+  async readTerminalHistory(origin:SessionViewOrigin){
+    return readOpenCodeHistory(this.cwd,await this.source(this.cwd),origin)
+  }
+
+  async history(thread:string){
+    if(!this.program||thread!==this.thread)throw appError('agentAcpInvalidConversation','opencode')
+    return this.userHistory(await readOpenCodeTerminal(this.program,thread))
   }
 }
