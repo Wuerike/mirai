@@ -1,4 +1,5 @@
 import './local-agent-registry'
+import './acpx-runtime'
 import './copilot-acp'
 import './claude-history'
 import './claude-cli'

@@ -1,0 +1,271 @@
+import { appError,isEffortLevel,isRecord,type ChatModel,type Data,type EffortLevel } from '@mirai/contracts'
+import type { AcpJsonRpcMessage,AcpRuntime,AcpRuntimeEvent,AcpRuntimeHandle,AcpRuntimeOptions,AcpRuntimeTurn,AcpSessionRecord } from 'acpx/runtime'
+import { randomUUID } from 'node:crypto'
+import { join,resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { isNativeCommandName,providerCommandName,providerMessageText,
+  type ChatProvider,type Content,type NativeCommand,type OpenOptions,type ProviderEvent,type ProviderId } from './provider'
+import { outputHead,type ChatItem,type ToolState } from './translate'
+
+export type AcpxLaunch = (options:OpenOptions) => AcpxAgent | Promise<AcpxAgent>
+export interface AcpxAgent {
+  argv:string[]
+  cwd:string
+  env?:Record<string,string>
+  launchProcess?:AcpRuntimeOptions['launchProcess']
+}
+
+type Turn = {
+  id:string
+  at:number
+  request:AcpRuntimeTurn
+  texts:Map<string,Extract<ChatItem,{kind:'text'|'thinking'}>>
+  tools:Map<string,Extract<ChatItem,{kind:'tool'}>>
+}
+
+const toolNames:Record<string,string> = { execute:'Bash', edit:'Edit', fetch:'WebFetch', read:'Read', search:'Grep' }
+const toolStates:Record<string,ToolState> = { pending:'running', in_progress:'running', completed:'completed', failed:'failed' }
+const hasRecords=(value:unknown)=>Array.isArray(value)?value.filter(isRecord):[]
+
+async function loadRuntime():Promise<typeof import('acpx/runtime')> {
+  const directory=typeof __dirname==='string'?__dirname:resolve('dist/service')
+  return import(pathToFileURL(join(directory,'acpx-runtime.mjs')).href)
+}
+
+export class AcpxConversation implements ChatProvider {
+  private runtime?:AcpRuntime
+  private handle?:AcpRuntimeHandle
+  protected thread=''
+  private closing?:Promise<void>
+  private active?:Turn
+  private catalog:NativeCommand[]=[]
+  private bufferedCatalog=new Map<string,NativeCommand[]>()
+  private commandUpdate=false
+  private config:Data[]=[]
+  private past:Data[]=[]
+  private instructions=''
+  private note=''
+  private steering=false
+  openedModel?:{model:string;effort?:EffortLevel}
+
+  constructor(protected cwd:string,protected provider:ProviderId,protected emit:(event:ProviderEvent)=>void,
+    private launch:AcpxLaunch){}
+
+  get running(){return this.active!==undefined}
+  get supportsSteering(){return this.steering}
+
+  async open(id?:string,_tools:Data[]=[],instructions='',options:OpenOptions={}){
+    options.signal?.throwIfAborted()
+    const [exports,agent]=await Promise.all([loadRuntime(),this.launch(options)])
+    options.signal?.throwIfAborted()
+    const records=new Map<string,AcpSessionRecord>()
+    const runtime=exports.createAcpRuntime({
+      cwd:agent.cwd,agentProcessEnv:agent.env,launchProcess:agent.launchProcess,
+      agentRegistry:exports.createAgentRegistry({overrides:{[this.provider]:agent.argv}}),
+      sessionStore:{load:async key=>records.get(key),save:async record=>{records.set(record.acpxRecordId,record)}},
+      permissionMode:'deny-all',fs:false,terminal:false,
+      onAcpMessage:(direction,message)=>{if(direction==='inbound')this.observe(message)},
+    })
+    this.runtime=runtime
+    try{
+      this.handle=await runtime.ensureSession({
+        agent:this.provider,mode:'persistent',sessionKey:id??randomUUID(),
+        ...(id?{resumeSessionId:id}:{}),
+      })
+      options.signal?.throwIfAborted()
+      const status=await runtime.getStatus?.({handle:this.handle})
+      const thread=status?.backendSessionId
+      if(!thread||id&&thread!==id)throw appError('agentAcpInvalidConversation',this.provider)
+      this.thread=thread
+      this.config=hasRecords(status.details?.configOptions)
+      this.steering=(await runtime.getCapabilities?.({handle:this.handle}))?.steer===true
+      this.instructions=instructions
+      const buffered=this.bufferedCatalog.get(thread)
+      this.bufferedCatalog.clear()
+      if(buffered)this.setCommands(buffered)
+      if(options.model)await this.setModel(options.model)
+      if(options.effort)await this.setEffort(options.effort)
+      this.openedModel=this.selection((await runtime.getStatus?.({handle:this.handle}))?.models?.currentModelId)
+      return thread
+    }catch(error){
+      await this.close()
+      throw error
+    }
+  }
+
+  private live(){
+    if(!this.runtime||!this.handle||!this.thread)throw appError('agentAcpSessionUnavailable',this.provider)
+    return {runtime:this.runtime,handle:this.handle}
+  }
+
+  private observe(message:AcpJsonRpcMessage){
+    if(!('method' in message)||message.method!=='session/update'||!isRecord(message.params))return
+    const {sessionId,update}=message.params
+    if(typeof sessionId!=='string'||!isRecord(update))return
+    if(update.sessionUpdate==='available_commands_update'){
+      const commands=hasRecords(update.availableCommands).flatMap(command=>{
+        const name=typeof command.name==='string'?command.name.replace(/^\//,''):''
+        return isNativeCommandName(name)?[{name,description:String(command.description??''),
+          argumentHint:isRecord(command.input)?String(command.input.hint??''):''}]:[]
+      })
+      if(!this.thread)this.bufferedCatalog.set(sessionId,commands)
+      else if(sessionId===this.thread)this.setCommands(commands)
+    }
+    if(sessionId===this.thread&&update.sessionUpdate==='config_option_update')
+      this.config=hasRecords(update.configOptions)
+  }
+
+  private setCommands(commands:NativeCommand[]){
+    this.catalog=commands
+    this.commandUpdate=true
+    this.emit({kind:'commandsChanged',threadId:this.thread})
+  }
+
+  async commands(){
+    if(this.commandUpdate)return this.catalog
+    const {runtime,handle}=this.live()
+    const status=await runtime.getStatus?.({handle})
+    if(this.commandUpdate)return this.catalog
+    return (status?.availableCommands??[]).flatMap(command=>{
+      const name=command.name.replace(/^\//,'')
+      return isNativeCommandName(name)?[{name,description:command.description??'',argumentHint:''}]:[]
+    })
+  }
+
+  async runCommand(thread:string,content:Content){
+    const name=providerCommandName(content.text.trimStart())
+    if(!(await this.commands()).some(command=>command.name===name))throw appError('agentNativeCommandUnavailable')
+    return this.deliver(thread,content,true)
+  }
+
+  async send(thread:string,content:Content,options?:{priority?:'now'}){
+    if(!this.active)return this.deliver(thread,content,false)
+    const {runtime,handle}=this.live()
+    if(thread!==this.thread||options?.priority!=='now'||!this.steering||!runtime.steerTurn)
+      throw appError('turnInProgress')
+    const active=this.active
+    await runtime.steerTurn({handle,text:providerMessageText(content),attachments:content.images,requestId:randomUUID()})
+    return active.id
+  }
+
+  private async deliver(thread:string,content:Content,command:boolean){
+    const {runtime,handle}=this.live()
+    if(thread!==this.thread||this.active)throw appError('agentAcpSessionUnavailable',this.provider)
+    const id=randomUUID(),at=Date.now(),message=providerMessageText(content)
+    const text=command?message:[this.instructions,this.note,message].filter(Boolean).join('\n\n')
+    const request=runtime.startTurn({handle,text,attachments:content.images,mode:'prompt',requestId:id})
+    const turn:Turn={id,at,request,texts:new Map(),tools:new Map()}
+    this.active=turn
+    try{await request.promptStarted}
+    catch(error){
+      if(this.active===turn)this.active=undefined
+      throw error
+    }
+    if(!command)this.instructions=this.note=''
+    this.emit({kind:'started',threadId:thread,turnId:id,at})
+    void this.consume(thread,turn,message)
+    return id
+  }
+
+  private async consume(thread:string,turn:Turn,message:string){
+    let status:'failed'|'completed'|'interrupted'='failed',error:string|undefined
+    try{
+      for await(const event of turn.request.events)
+        if(this.active===turn)this.publish(thread,turn,event)
+      const result=await turn.request.result
+      status=result.status==='cancelled'?'interrupted':result.status
+      if(result.status==='failed')error=result.error.message
+    }catch(failure){error=failure instanceof Error?failure.message:String(failure)}
+    if(this.active!==turn)return
+    const at=Date.now()
+    for(const item of turn.texts.values())
+      this.emit({kind:'item',threadId:thread,turnId:turn.id,item:item.kind==='text'?{...item,streaming:false}:{...item,endedAt:at}})
+    for(const item of turn.tools.values())if(item.state==='running')
+      this.emit({kind:'item',threadId:thread,turnId:turn.id,item:{...item,state:status==='interrupted'?'interrupted':'unfinished'}})
+    if(status==='completed'){
+      this.past.push({id:turn.id,status,items:[{type:'userMessage',content:[{type:'text',text:message}]}]})
+    }
+    this.active=undefined
+    this.emit({kind:'completed',threadId:thread,turnId:turn.id,status,at,durationMs:at-turn.at,text:error})
+  }
+
+  private publish(threadId:string,turn:Turn,event:AcpRuntimeEvent){
+    const at=Date.now(),turnId=turn.id
+    if(event.type==='text_delta'&&event.tag!=='user_message_chunk'){
+      const key=`${event.stream??'output'}:${event.messageId??''}`
+      const previous=turn.texts.get(key),text=(previous?.text??'')+event.text,itemId=`${turnId}:${key}`
+      const item=event.stream==='thought'?
+        {itemId,kind:'thinking' as const,text,startedAt:previous?.at??at,at:previous?.at??at}:
+        {itemId,kind:'text' as const,text,streaming:true,at:previous?.at??at}
+      turn.texts.set(key,item)
+      this.emit({kind:'item',threadId,turnId,item})
+    }
+    if(event.type==='tool_call'&&event.toolCallId){
+      const itemId=`${turnId}:${event.toolCallId}`,previous=turn.tools.get(itemId)
+      const result=event.content?.flatMap(part=>part.type==='content'&&part.content.type==='text'?[part.content.text]:[]).join('\n')
+      const output=result || (typeof event.rawOutput==='string'?event.rawOutput:previous?.output)
+      const item={
+        itemId,kind:'tool' as const,name:previous?.name??toolNames[event.kind??'']??event.title??event.text,
+        input:event.rawInput??previous?.input??{},state:toolStates[event.status??'']??previous?.state??'running' as const,
+        ...(output!==undefined&&{output:output.slice(0,outputHead)}), at:previous?.at??at,
+      }
+      turn.tools.set(itemId,item)
+      this.emit({kind:'item',threadId,turnId,item,...(output!==undefined&&{output})})
+    }
+    if(event.type==='status'&&event.compaction?.status==='completed')
+      this.emit({kind:'compacted',threadId,turnId})
+  }
+
+  async models():Promise<ChatModel[]>{
+    const status=await this.readStatus()
+    const efforts=this.efforts()
+    return (status?.models?.availableModels??status?.models?.availableModelIds.map(modelId=>({modelId,name:modelId}))??[])
+      .map(model=>({value:model.modelId,displayName:model.name,description:'',
+        ...(model.modelId===status?.models?.currentModelId&&efforts.length>0&&{efforts})}))
+  }
+  private async readStatus(){
+    const {runtime,handle}=this.live()
+    const status=await runtime.getStatus?.({handle})
+    if(status?.details?.configOptions!==undefined)this.config=hasRecords(status.details.configOptions)
+    return status
+  }
+  private effortControl(){
+    return this.config.find(item=>item.category==='thought_level'||item.id==='reasoning_effort')
+  }
+  private efforts(){
+    return hasRecords(this.effortControl()?.options).flatMap(item=>Array.isArray(item.options)?hasRecords(item.options):[item])
+      .map(item=>item.value).filter(isEffortLevel)
+  }
+  private selection(model?:string){
+    const effort=this.effortControl()?.currentValue
+    return model?{model,...(isEffortLevel(effort)&&{effort})}:undefined
+  }
+  async setModel(model?:string){
+    const {runtime,handle}=this.live()
+    if(model&&model!=='default')await runtime.setModel?.({handle,model})
+    this.openedModel=this.selection((await this.readStatus())?.models?.currentModelId)
+  }
+  async setEffort(effort?:EffortLevel){
+    const {runtime,handle}=this.live()
+    const control=this.effortControl()
+    if(effort&&effort!=='default'&&typeof control?.id==='string')
+      await runtime.setConfigOption?.({handle,key:control.id,value:effort})
+    this.openedModel=this.selection((await this.readStatus())?.models?.currentModelId)
+  }
+  async history(thread:string){
+    if(thread!==this.thread)throw appError('agentAcpInvalidConversation',this.provider)
+    return this.past
+  }
+  async interrupt(){await this.active?.request.cancel()}
+  setAccess(_mode:unknown,_mediated:boolean,note:string){this.note=note}
+  toolResult(_id:number|string,_text:string,_success:boolean){}
+  close(){
+    if(this.closing)return this.closing
+    this.active=undefined
+    this.handle=undefined
+    const runtime=this.runtime
+    this.runtime=undefined
+    this.closing=runtime?.shutdown?.()??Promise.resolve()
+    return this.closing
+  }
+}
