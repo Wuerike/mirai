@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -58,6 +59,21 @@ function compareSnapshot(version: number, dump: string, path: string) {
   }
 }
 
+function checkHistory(base: string, root = process.cwd()) {
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  git('rev-parse', '--verify', `${base}^{commit}`)
+  const prefix = 'apps/service/test/fixtures/'
+  const names = git('ls-tree', '-r', '--name-only', base, '--', prefix).split('\n')
+    .filter(name => /\/schema-v[0-9]+\.sql$/.test(name))
+  for (const name of names) {
+    const original = git('show', `${base}:${name}`)
+    const path = join(root, name)
+    if (!existsSync(path) || readFileSync(path, 'utf8').trimEnd() !== original) {
+      throw new Error(`Snapshot histórico alterado: ${name}. ${guidance}`)
+    }
+  }
+}
+
 if (process.argv.includes('--write-snapshot')) {
   const result = schema()
   writeFileSync(`apps/service/test/fixtures/schema-v${result.version}.sql`, result.dump)
@@ -71,6 +87,7 @@ if (process.argv.includes('--write-snapshot')) {
       assert.ok(names.includes(name), `Tabela ausente: ${name}`)
     }
     compareSnapshot(result.version, result.dump, `apps/service/test/fixtures/schema-v${result.version}.sql`)
+    checkHistory(process.env.MIRAI_SCHEMA_BASE ?? 'origin/main')
   })
 
   test('Rejeita referência ausente e cabeçalho incompatível', t => {
@@ -100,6 +117,45 @@ if (process.argv.includes('--write-snapshot')) {
       for (const word of ['schemaVersion', 'N → N+1', 'profile-upgrade.ts', 'regenere']) assert.ok(message.includes(word))
       return true
     })
+  })
+
+  test('Rejeita substituição commitada do snapshot na mesma versão', t => {
+    const dir = mkdtempSync(join(tmpdir(), 'mirai-history-'))
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: 'pipe' }).trim()
+    git('init')
+    git('config', 'user.email', 'schema@example.test')
+    git('config', 'user.name', 'Schema Test')
+    const fixtures = join(dir, 'apps/service/test/fixtures')
+    mkdirSync(fixtures, { recursive: true })
+    const path = join(fixtures, 'schema-v2.sql')
+    writeFileSync(path, '-- user_version: 2\nCREATE TABLE x (id TEXT);\n')
+    git('add', '.')
+    git('commit', '-m', 'base')
+    const base = git('rev-parse', 'HEAD')
+    writeFileSync(path, '-- user_version: 2\nCREATE TABLE x (id TEXT, nova TEXT);\n')
+    git('add', '.')
+    git('commit', '-m', 'alter schema')
+    git('commit', '--allow-empty', '-m', 'unrelated')
+    assert.throws(() => checkHistory(base, dir), /Snapshot histórico alterado/)
+  })
+
+  test('Aceita a referência da próxima versão com migração', t => {
+    const dir = mkdtempSync(join(tmpdir(), 'mirai-history-'))
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: 'pipe' }).trim()
+    git('init')
+    git('config', 'user.email', 'schema@example.test')
+    git('config', 'user.name', 'Schema Test')
+    const fixtures = join(dir, 'apps/service/test/fixtures')
+    mkdirSync(fixtures, { recursive: true })
+    writeFileSync(join(fixtures, 'schema-v2.sql'), '-- user_version: 2\nCREATE TABLE x (id TEXT);\n')
+    git('add', '.')
+    git('commit', '-m', 'base')
+    const base = git('rev-parse', 'HEAD')
+    writeFileSync(join(fixtures, 'schema-v3.sql'), '-- user_version: 3\nCREATE TABLE x (id TEXT, nova TEXT);\n')
+    checkHistory(base, dir)
+    compareSnapshot(3, '-- user_version: 3\nCREATE TABLE x (id TEXT, nova TEXT);\n', join(fixtures, 'schema-v3.sql'))
   })
 
   test('Reproduz o snapshot em dois perfis novos', () => {
