@@ -486,3 +486,19 @@ test('prefix expires or resets when focus moves',()=>{
  state.begin('ctrl+k',1,0)
  assert.equal(state.next('x',1,6000),'x')
 })
+import {planImport} from '../../../packages/contracts/src/importPlan'
+import {exportSettings} from '../../../packages/contracts/src/exportSettings'
+test('VSC-01 AC-01 Import preview',()=>{
+ const items=planImport('settings','{"editor.fontSize":15}','{"editor.fontSize":18,"unknown":true,"editor.wordWrap":"on"}',[])
+ assert.deepEqual(items.map(i=>i.status),['conflict','unsupported','ready'])
+})
+test('VSC-01 AC-02 Import preview',()=>{
+ const rows=planImport('keys','[{"key":"ctrl+w","command":"a"}]','[{"key":"ctrl+w","command":"b"}]',['a','b'])
+ assert.equal(rows[0].status,'conflict')
+ assert.equal(rows[0].selected,false)
+})
+test('VSC-05 AC-09 Settings and migration',()=>{
+ const result=exportSettings('settings','{"editor.fontSize":15,"mirai.locale":"en","unknown":1}',[])
+ assert.deepEqual(JSON.parse(result.text),{'editor.fontSize':15})
+ assert.deepEqual(result.omitted,['mirai.locale','unknown'])
+})

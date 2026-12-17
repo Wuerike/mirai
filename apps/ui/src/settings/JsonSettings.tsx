@@ -1,3 +1,4 @@
+import {ImportPreview} from "./ImportPreview"
 import {lazy,Suspense,useState} from 'react'
 import {defaults,findPreferences,labels} from '../../../../packages/contracts/src/catalog'
 import {saveDocument,updateSettings,useProfile} from './profile'
@@ -37,6 +38,7 @@ export function JsonSettings(){
  </section>
  return <section className="field-group">
  <div>{(['settings','keys'] as const).map(doc=><button data-json={doc} key={doc} type="button" onClick={()=>setFile({doc,base:state[doc],text:state[doc]})}>{doc==='settings'?'settings.json':'keybindings.json'}</button>)}</div>
+ <ImportPreview/>
  <label>Buscar configuração<input type="search" value={query} list="preference-keys" onChange={e=>search(e.target.value)}/></label>
  <datalist id="preference-keys">{matches.map(key=><option key={key} value={key}/>)}</datalist>
  {matches.map(key=><Property name={key} key={key+JSON.stringify(state.values[key])} value={state.values[key]}/>)}

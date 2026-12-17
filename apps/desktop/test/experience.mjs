@@ -6669,6 +6669,7 @@ async function settingsPage(t){
 async function evidence(page,name){
  if(process.env.MIRAI_EVIDENCE){
   await mkdir(process.env.MIRAI_EVIDENCE,{recursive:true})
+  await new Promise(resolve=>setTimeout(resolve,300))
   await page.capture(join(process.env.MIRAI_EVIDENCE,name+'.png'))
  }
 }
@@ -6758,4 +6759,47 @@ for(const ac of ['01','02','03','04','05','06','07','08','11','12'])test('VSC-05
   await waitFor(page,()=>document.querySelector('[data-restore="mirai.sessions.archiveDays"]'))
   assert.equal(JSON.parse(await readFile(page.settings,'utf8'))['mirai.sessions.archiveDays'],24)
  }
+})
+for(const ac of ['03','04','05','06','07'])test('VSC-01 AC-'+ac+' Import preview',async t=>{
+ const page=await settingsPage(t)
+ const base='{"editor.fontSize":18,"editor.wordWrap":"off"}'
+ await writeFile(page.settings,base)
+ await waitFor(page,()=>document.getElementById('editor.fontSize').value==='18')
+ const original='{"editor.fontSize":20,"editor.wordWrap":"on","editor.fontLigatures":true,"missing":1}'
+ await page.eval(text=>{
+  const input=document.querySelector('[data-import-file]')
+  const data=new DataTransfer()
+  data.items.add(new File([text],'settings.json'))
+  input.files=data.files;input.dispatchEvent(new Event('change',{bubbles:true}))
+ },original)
+ await waitFor(page,()=>document.querySelector('[data-import-item]'))
+ const choices=()=>page.eval(()=>[...document.querySelectorAll('[data-import-item]')].map(i=>i.checked))
+ assert.deepEqual(await choices(),[false,false,true,false])
+ if(ac==='03'){
+  await page.eval(()=>document.querySelector('[data-import-item]').click())
+  assert.deepEqual(await choices(),[true,false,true,false])
+  await evidence(page,'07-importacao')
+ }
+ if(ac==='04'){
+  await page.eval(()=>document.querySelector('[data-replace-all]').click())
+  assert.deepEqual(await choices(),[true,true,true,false])
+  await page.eval(()=>document.querySelector('[data-keep-all]').click())
+  assert.deepEqual(await choices(),[false,false,true,false])
+ }
+ await page.eval(()=>document.querySelector('[data-apply-import]').click())
+ await waitFor(page,()=>document.querySelector('[data-undo-import]'))
+ assert.deepEqual(JSON.parse(await readFile(page.settings,'utf8')),{'editor.fontSize':ac==='03'?20:18,'editor.wordWrap':'off','editor.fontLigatures':true})
+ if(ac==='06'){
+  await page.eval(()=>document.querySelector('[data-undo-import]').click())
+  await waitFor(page,()=>!document.querySelector('[data-undo-import]'))
+  assert.equal(await readFile(page.settings,'utf8'),base)
+ }
+ assert.equal(await page.eval(()=>document.querySelector('[data-import-file]').files[0].text()),original)
+})
+test('VSC-05 AC-10 Settings and migration',async t=>{
+ const page=await settingsPage(t)
+ await setControl(page,'mirai.sessions.archiveDays','33')
+ await waitFor(page,()=>document.querySelector('[data-restore="mirai.sessions.archiveDays"]'))
+ await page.eval(()=>document.querySelector('.preference-transfer summary').click());await page.eval(()=>document.querySelector('[data-export-preview]').click());await waitFor(page,()=>document.querySelector('[data-omitted]'))
+ assert.match(await page.eval(()=>document.querySelector('[data-omitted]').textContent),/mirai.sessions.archiveDays/)
 })

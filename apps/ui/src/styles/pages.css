@@ -176,3 +176,13 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .patch-layout.wrapped.split .patch-pane { display:contents; }
 .patch-layout.wrapped.split :is(.patch-line,.patch-meta,.patch-gap) { font:var(--fs-xs)/20px var(--mono); }
 .diff-card .patch-layout.wrapped.split { max-height:min(18rem,45vh); }
+
+.preference-transfer { border-block: 1px solid var(--line); padding-block: 12px; }
+.preference-transfer summary { cursor: pointer; font-weight: 600; }
+.preference-transfer[open] > :not(summary) { margin-block-start: 12px; }
+.preference-transfer label { display: grid; gap: 6px; overflow-wrap: anywhere; }
+.preference-transfer section label { grid-template-columns: auto 1fr; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.preference-transfer section label small { grid-column: 2; color: var(--muted); }
+.preference-transfer button { margin: 6px 6px 0 0; }
+.preference-transfer section { max-height: 45vh; overflow: auto; }
+.preference-transfer input[type=file] { width: 100%; }
