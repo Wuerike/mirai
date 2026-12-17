@@ -1,10 +1,11 @@
 import { createInterface } from 'node:readline'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { writeFileSync } from 'node:fs'
+import { appendFileSync,existsSync,writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const sessionId = 'native-fixture-session'
+const sessionId = process.env.MIRAI_FIXTURE_ACPX_ID ?? 'native-fixture-session'
+const profile = process.env.MIRAI_FIXTURE_ACPX_LOG
 const lines = createInterface({ input: process.stdin })
 const send = message => process.stdout.write(`${JSON.stringify({ jsonrpc:'2.0', ...message })}\n`)
 const event = update => send({ method:'session/update', params:{ sessionId, update } })
@@ -54,10 +55,11 @@ for await (const line of lines) {
       agentCapabilities:{ loadSession:true, promptCapabilities:{ image:true },sessionCapabilities:{close:{}} },
       _meta:{steering:{supported:true}} } })
   } else if (method === 'session/new') {
+    if(profile)appendFileSync(profile,'')
     mcp=params.mcpServers[0]
     event({sessionUpdate:'available_commands_update',availableCommands:[{name:'inspect',description:'Inspect',input:{hint:'path'}}]})
     send({ id, result:{ sessionId,configOptions:configs } })
-  } else if (method === 'session/load' && params.sessionId === sessionId) {
+  } else if (method === 'session/load' && params.sessionId === sessionId && (!profile||existsSync(profile))) {
     mcp=params.mcpServers[0]
     send({ id, result:{configOptions:configs} })
   } else if(method==='session/close'&&params.sessionId===sessionId){
@@ -75,6 +77,8 @@ for await (const line of lines) {
     held=undefined
   } else if (method === 'session/prompt' && params.sessionId === sessionId) {
     const text = params.prompt.filter(block=>block.type==='text').map(block=>block.text).join('\n')
+    if(profile)appendFileSync(profile,`${JSON.stringify(text)}\n`)
+    if(text.endsWith('lost-receipt'))process.exit(9)
     const operation=text.split('\n').at(-1)
     if(operation==='write'||operation==='execute'){
       const request=`approval-${id}`

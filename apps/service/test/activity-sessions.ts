@@ -18,7 +18,7 @@ import './terminal-shell'
 import assert from 'node:assert/strict'
 import { execFileSync,spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import fs from 'node:fs'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { rm } from 'node:fs/promises'
@@ -35,7 +35,8 @@ import { dispatch, chatsFor } from '../src/commands'
 import { closeTerminals, liveTerminalCount, managedTerminalStatus, openTerminals, spawnSessionTerminal } from '../src/environment/terminal'
 import { candidates, impediment } from '../src/lifecycle/eligibility'
 import { adoptLegacyFolder } from '../src/lifecycle/removeActivityDisk'
-import type { Content, NativeCommand, ProviderEvent, ProviderRegistry, SessionTerminalPlan } from '../src/providers/provider'
+import { AcpxConversation } from '../src/providers/acpx'
+import type { Content, NativeCommand, ProviderEvent, ProviderRegistry, SessionTerminalContext, SessionTerminalPlan } from '../src/providers/provider'
 import { providerMessageText } from '../src/providers/provider'
 import { providerRegistry } from '../src/providers/registry'
 import { resolveAgentProgram } from '../src/providers/program'
@@ -3906,4 +3907,144 @@ test('MIRAI-SESSION-VIEW T26 lê catálogo enquanto a conexão reserva o primeir
   assert.equal((original.context as Data).threadId,'first-native-command-thread')
   assert.deepEqual(current.context,original.context)
   assert.deepEqual(current.commands,original.commands)
+})
+
+async function acpxContinuity(t:TestContext){
+  const profiles=mkdtempSync(join(tmpdir(),'mirai-acpx-profiles-'))
+  t.after(()=>rm(profiles,{recursive:true,force:true,maxRetries:5,retryDelay:100}))
+  const terminalMessages=[{id:'terminal-prompt',role:'user' as const,text:'Pergunta no terminal',at:10},
+    {id:'terminal-answer',role:'assistant' as const,text:'Resposta no terminal',at:20}]
+  const profile=(provider:string)=>join(profiles,provider+'.jsonl')
+  const terminalProfile=(provider:string)=>join(profiles,provider+'-terminal.json')
+  const sent=(provider:string):string[]=>existsSync(profile(provider))?
+    readFileSync(profile(provider),'utf8').trim().split('\n').filter(Boolean).map(line=>JSON.parse(line)):[]
+  const ready=(provider:string)=>writeFileSync(profile(provider),'')
+  const providers:ProviderRegistry={terminalProviders:['claude']}
+  for(const provider of ['claude','copilot'] as const){
+    providers[provider]=(cwd,emit,permissions)=>{
+      const app=new AcpxConversation(cwd,provider,emit,()=>({
+        cwd,argv:[process.execPath,resolve('apps/service/test/fixtures/acpx-agent.mjs')],
+        env:{MIRAI_FIXTURE_ACPX_ID:'saved-'+provider,MIRAI_FIXTURE_ACPX_LOG:profile(provider)},
+      }),permissions)
+      return Object.assign(app,{
+        prepareTerminal:async({threadId}:SessionTerminalContext)=>{
+          const origin={provider,threadId,profile:profile(provider),cwd,checkpoint:null}
+          const script=[
+            'process.stdout.write("\\x1b[?2004h❯");process.stdin.resume()',
+            'process.stdin.on("data",()=>{require("node:fs").writeFileSync(process.argv[1],process.argv[2]);process.exit(0)})',
+          ].join(';')
+          return {origin,args:['-e',script,terminalProfile(provider),JSON.stringify(terminalMessages)],
+            program:{binary:process.execPath,command:process.execPath,prefix:[],cwd,processCwd:cwd,env:process.env,fromWindows:false}}
+        },
+        readTerminalHistory:async(origin:SessionViewOrigin)=>{
+          assert.deepEqual([origin.profile,origin.threadId,origin.cwd],[profile(provider),'saved-'+provider,cwd])
+          const messages=existsSync(terminalProfile(provider))?JSON.parse(readFileSync(terminalProfile(provider),'utf8')):[]
+          return {...origin,since:origin.checkpoint,complete:true,messages,checkpoint:messages.length?{id:messages.at(-1).id}:null}
+        },
+      })
+    }
+  }
+  const f=await fixture(t,{providers})
+  const history=(target=f.first)=>f.store.events(0).filter(event=>event.target.conversationId===target.conversationId)
+  const send=async(text:string,target=f.first)=>{
+    const count=history(target).filter(event=>event.kind==='turn.completed').length
+    await f.call('chat.send',target,{text})
+    await t.waitFor(()=>assert.equal(history(target).filter(event=>event.kind==='turn.completed').length,count+1),{timeout:20000})
+  }
+  const enter=async()=>{
+    const result=await f.call('session.viewTerminal',f.first,{confirmedPolicy:true,confirmation:{target:f.first,provider:'claude'}})
+    assert.equal(result.view,'terminal')
+    assert.equal(readSessionView(f.store,f.first.sessionId!)?.profile,profile('claude'))
+    return String(result.terminalId)
+  }
+  return {...f,send,history,enter,sent,ready,providers}
+}
+
+function seedAcpxConversation(f:Awaited<ReturnType<typeof acpxContinuity>>){
+  f.store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run('saved-claude',f.first.sessionId!)
+  f.store.append(command('chat.send',f.first),'chat.message',{role:'user',text:'Antes da atualização'})
+}
+
+test('ACPX-HIS-01 reabre perfil anterior com histórico e ID original',{timeout:65000},async t=>{
+  const f=await acpxContinuity(t)
+  seedAcpxConversation(f)
+  f.ready('claude')
+  const reopened=new Store(f.db,env.environmentId)
+  const service=chatsFor(reopened,f.providers)
+  try {
+    assert.ok(reopened.events(0).some(event=>event.payload.text==='Antes da atualização'))
+    assert.equal((await dispatch(reopened,command('chat.reconnect',f.first))).connected,true)
+    await dispatch(reopened,command('chat.send',f.first,{text:'Depois da atualização'}))
+    await t.waitFor(()=>assert.ok(reopened.events(0).some(event=>event.kind==='turn.completed'&&event.payload.status==='completed')),
+      {timeout:20000})
+    assert.equal(service.session(f.first).thread_id,'saved-claude')
+    assert.equal(f.sent('claude').filter(text=>text.endsWith('Depois da atualização')).length,1)
+  } finally {await service.close();reopened.close()}
+})
+
+test('ACPX-HIS-02 preserva histórico quando o vínculo não retoma',{timeout:50000},async t=>{
+  const f=await acpxContinuity(t)
+  seedAcpxConversation(f)
+  await assert.rejects(f.call('chat.reconnect',f.first))
+  assert.equal(f.chats.session(f.first).thread_id,'saved-claude')
+  assert.ok(f.history().some(event=>event.kind==='provider.intervention'))
+  assert.ok(f.history().some(event=>event.payload.text==='Antes da atualização'))
+  assert.equal(f.sent('claude').length,0)
+})
+
+test('ACPX-HIS-03 entrega a passagem confirmada com recibo na mesma conversa',{timeout:65000},async t=>{
+  const f=await acpxContinuity(t)
+  await f.send('Pergunta inicial')
+  const handoff=await f.call('handoff.prepare',f.first,{provider:'copilot',model:'model-a'})
+  const confirm=await f.call('handoff.confirm',f.first,{id:handoff.id,mode:'history'})
+  assert.equal(confirm.state,'delivered')
+  assert.equal(f.chats.session(f.first).thread_id,'saved-copilot')
+  assert.equal(f.store.sql.prepare('SELECT receipt FROM agent_handoffs WHERE id=?').get(String(handoff.id))?.receipt?.toString().startsWith('turn:'),true)
+  assert.ok(f.history().some(event=>event.kind==='chat.message'&&event.payload.text==='Pergunta inicial'))
+  await f.send('Continuação da conversa')
+  assert.ok(f.history().some(event=>event.kind==='chat.item'&&event.payload.provider==='copilot'&&
+    event.payload.streaming===false&&typeof event.payload.text==='string'&&event.payload.text.endsWith('Continuação da conversa')))
+  assert.equal(f.sent('copilot').filter(text=>text.startsWith(`Mirai handoff ${handoff.id}`)).length,1)
+})
+
+test('ACPX-HIS-04 incorpora a volta do terminal uma vez',{timeout:85000},async t=>{
+  const f=await acpxContinuity(t)
+  await f.send('Mensagem no chat')
+  const id=await f.enter()
+  await f.call('terminal.write',f.first,{id,input:'exit\r'})
+  await t.waitFor(()=>assert.equal(managedTerminalStatus(f.store,f.first,id)?.exitCode,0),{timeout:12000})
+  const restore=command('session.viewChat',f.first)
+  const result=await Promise.all([dispatch(f.store,restore),dispatch(f.store,restore)])
+  assert.ok(result.every(state=>state.view==='chat'))
+  assert.equal(f.chats.session(f.first).thread_id,'saved-claude')
+  assert.deepEqual(f.history().filter(event=>event.payload.source==='terminal').map(event=>event.payload.text),
+    ['Pergunta no terminal','Resposta no terminal'])
+})
+
+test('ACPX-HIS-05 impede envio concorrente enquanto o terminal detém a sessão',{timeout:65000},async t=>{
+  const f=await acpxContinuity(t)
+  await f.send('Mensagem no chat')
+  const id=await f.enter()
+  try{
+    await assert.rejects(f.call('chat.send',f.first,{text:'Envio indevido'}))
+    assert.equal(f.sent('claude').length,1)
+    assert.ok(f.history().every(event=>event.payload.text!=='Envio indevido'))
+  }finally{
+    await f.call('terminal.write',f.first,{id,input:'exit\r'})
+    await t.waitFor(()=>assert.equal(managedTerminalStatus(f.store,f.first,id)?.exitCode,0),{timeout:12000})
+  }
+})
+
+test('ACPX-ERR-02 mantém envio incerto recuperável e sem reenvio',{timeout:70000},async t=>{
+  const f=await acpxContinuity(t)
+  const destination=await f.create({provider:'copilot'})
+  const payload={id:destination.sessionId,text:'lost-receipt',operationId:'acpx-uncertain'}
+  await f.tool(f.first,'mirai_send_message',payload)
+  const delivery=()=>f.history(destination).findLast(event=>event.kind==='chat.messageDelivery')?.payload.state
+  await t.waitFor(()=>assert.equal(delivery(),'uncertain'),{timeout:20000})
+  assert.equal(JSON.parse(await f.tool(f.first,'mirai_send_message',payload)).delivery,'uncertain')
+  await f.call('chat.reconnect',destination)
+  assert.equal(delivery(),'uncertain')
+  assert.ok(f.history(destination).some(event=>event.kind==='chat.message'&&event.payload.text===payload.text))
+  assert.equal(f.sent('copilot').filter(text=>text.endsWith(payload.text)).length,1)
 })

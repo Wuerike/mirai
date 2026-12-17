@@ -490,7 +490,8 @@ export class Chats {
     }) : open())
       .then(async thread => {
         if (this.closed || (stage ? !this.staging.has(connection) : this.connections.get(session.id)!==connection)) throw appError('connectionClosed')
-        if (restore && !reallocated && thread!==priorThread) throw appError('agentTerminalOriginUnavailable')
+        if ((restore && !reallocated || options.strictResume && priorThread) && thread!==priorThread)
+          throw appError('agentTerminalOriginUnavailable')
         opened = true
         session.thread_id = thread
         if(persist&&!reallocated)this.store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run(thread, session.id)

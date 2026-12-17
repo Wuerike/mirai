@@ -24,6 +24,7 @@ type Turn = {
   request:AcpRuntimeTurn
   texts:Map<string,Extract<ChatItem,{kind:'text'|'thinking'}>>
   tools:Map<string,Extract<ChatItem,{kind:'tool'}>>
+  acknowledge?:(accepted:boolean)=>void
 }
 
 const toolNames:Record<string,string> = { execute:'Bash', edit:'Edit', fetch:'WebFetch', read:'Read', search:'Grep' }
@@ -146,8 +147,8 @@ export class AcpxConversation implements ChatProvider {
     return this.deliver(thread,content,true)
   }
 
-  async send(thread:string,content:Content,options?:{priority?:'now'}){
-    if(!this.active)return this.deliver(thread,content,false)
+  async send(thread:string,content:Content,options?:{priority?:'now';composed?:boolean}){
+    if(!this.active)return this.deliver(thread,content,options?.composed===true)
     const {runtime,handle}=this.live()
     if(thread!==this.thread||options?.priority!=='now'||!this.steering||!runtime.steerTurn)
       throw appError('turnInProgress')
@@ -156,11 +157,19 @@ export class AcpxConversation implements ChatProvider {
     return active.id
   }
 
-  private async deliver(thread:string,content:Content,command:boolean){
+  async sendReviewed(thread:string,text:string){
+    let acknowledge!:(accepted:boolean)=>void
+    const acknowledged=new Promise<boolean>(resolve=>{acknowledge=resolve})
+    const id=await this.deliver(thread,{text},true,acknowledge)
+    if(!await acknowledged)throw appError('agentDisconnected',this.provider)
+    return id
+  }
+
+  private async deliver(thread:string,content:Content,composed:boolean,acknowledge?:Turn['acknowledge']){
     const {runtime,handle}=this.live()
     if(thread!==this.thread||this.active)throw appError('agentAcpSessionUnavailable',this.provider)
     const id=randomUUID(),at=Date.now(),message=providerMessageText(content)
-    const text=command?message:[this.instructions,this.note,message].filter(Boolean).join('\n\n')
+    const text=composed?message:[this.instructions,this.note,message].filter(Boolean).join('\n\n')
     const permissions=this.permissions
     const request=runtime.startTurn({handle,text,attachments:content.images,mode:'prompt',requestId:id,...permissions&&{
       onPermissionRequest:(approval,{signal})=>this.active?.id===id&&approval.sessionId===thread
@@ -168,14 +177,14 @@ export class AcpxConversation implements ChatProvider {
       onElicitation:(form,{signal})=>this.active?.id===id&&'sessionId' in form&&form.sessionId===thread
         ? askAcpx(permissions,id,form,signal) : Promise.resolve({action:'cancel'}),
     }})
-    const turn:Turn={id,at,request,texts:new Map(),tools:new Map()}
+    const turn:Turn={id,at,request,texts:new Map(),tools:new Map(),acknowledge}
     this.active=turn
     try{await request.promptStarted}
     catch(error){
       if(this.active===turn)this.active=undefined
       throw error
     }
-    if(!command)this.instructions=this.note=''
+    if(!composed)this.instructions=this.note=''
     this.emit({kind:'started',threadId:thread,turnId:id,at})
     void this.consume(thread,turn,message)
     return id
@@ -191,6 +200,7 @@ export class AcpxConversation implements ChatProvider {
       if(result.status==='failed')error=result.error.message
     }catch(failure){error=failure instanceof Error?failure.message:String(failure)}
     if(this.active!==turn)return
+    turn.acknowledge?.(status==='completed')
     this.finishCallbacks()
     const at=Date.now()
     for(const item of turn.texts.values())
@@ -206,6 +216,7 @@ export class AcpxConversation implements ChatProvider {
 
   private publish(threadId:string,turn:Turn,event:AcpRuntimeEvent){
     const at=Date.now(),turnId=turn.id
+    if(event.type==='text_delta'||event.type==='tool_call')turn.acknowledge?.(true)
     if(event.type==='text_delta'&&event.tag!=='user_message_chunk'){
       const key=`${event.stream??'output'}:${event.messageId??''}`
       const previous=turn.texts.get(key),text=(previous?.text??'')+event.text,itemId=`${turnId}:${key}`
@@ -271,6 +282,12 @@ export class AcpxConversation implements ChatProvider {
     if(thread!==this.thread)throw appError('agentAcpInvalidConversation',this.provider)
     return this.past
   }
+  async findHandoffReceipt(thread:string,marker:string){
+    const matches=(await this.history(thread)).filter(turn=>turn.status==='completed'&&
+      Array.isArray(turn.items)&&turn.items.some(item=>isRecord(item)&&item.type==='userMessage'&&
+        hasRecords(item.content).some(part=>typeof part.text==='string'&&part.text.startsWith(marker))))
+    return matches.length===1&&typeof matches[0].id==='string'?matches[0].id:undefined
+  }
   async interrupt(){await this.active?.request.cancel()}
   setAccess(mode:AccessMode,mediated:boolean,note:string){
     if(this.permissions)Object.assign(this.permissions,{mode,mediated})
@@ -294,6 +311,7 @@ export class AcpxConversation implements ChatProvider {
   }
   close(){
     if(this.closing)return this.closing
+    this.active?.acknowledge?.(false)
     this.active=undefined
     this.finishCallbacks()
     this.mcp?.close()
