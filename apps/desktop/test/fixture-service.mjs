@@ -235,7 +235,7 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
       const messages=transcript(threadId)
       const origin={provider:agent,threadId,profile:dir,cwd:this.cwd,checkpoint:messages.length?{id:messages.at(-1).id}:null}
       return {origin,program:{binary:process.execPath,command:process.execPath,prefix:[],cwd:this.cwd,processCwd:this.cwd,env:process.env,fromWindows:false},
-        args:[resolve('apps/desktop/test/session-view-terminal.mjs'),join(dir,'session-view-'+threadId+'.jsonl'),join(dir,'session-view-hold')]}
+        args:[resolve('apps/desktop/test/session-view-terminal.mjs'),join(dir,'session-view-'+threadId+'.jsonl'),join(dir,'session-view-hold'),agent]}
     }
     Agent.prototype.readTerminalHistory=async function(origin){
       const failure=join(dir,'session-view-history-failure')

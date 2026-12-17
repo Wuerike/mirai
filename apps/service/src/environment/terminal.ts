@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, readlinkSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { stripVTControlCharacters } from 'node:util'
 import { spawn, type IPty } from '@lydell/node-pty'
-import type { Command,Data,Target } from '@mirai/contracts'
+import type { Command,Data,ProviderName,Target } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import type { AgentProgram } from '../providers/program'
 import { nativeTools } from './native'
@@ -203,10 +203,23 @@ export function abortSessionTerminalStartup(store: Store, target: Target, id: st
       view.terminalId===id && canAccess(session,target) && session.exitCode===undefined) session.pty.kill()
 }
 
-export function managedTerminalStatus(store: Store, target: Target, id: string) {
+function hasInteractiveDisplay(provider:ProviderName,output:string) {
+  // Copilot reports input state over OSC, including when it is waiting for a choice.
+  if(provider==='copilot')return output.includes('\x1b]7501;state=idle:app=copilot\x07')||
+    output.includes('\x1b]7501;state=idle:app=copilot\x1b\\')
+  // Ignore ConPTY's own focus reports, window titles, and plain startup diagnostics.
+  if(!output.includes('\x1b[?2004h'))return false
+  const display=stripVTControlCharacters(output)
+  if(provider==='claude')return display.includes('❯')
+  if(provider==='codex')return display.includes('›') || /do you trust|trust this (directory|folder)/i.test(display)
+  // OpenTUI paints the input and its footer in synchronized frames.
+  return output.includes('\x1b[?2026h')&&/(?:ask\s*anything|agents|commands)/i.test(display)
+}
+
+export function managedTerminalStatus(store: Store, target: Target, id: string, provider?:ProviderName) {
   const session=sessions.get(store)?.get(id)
   if (session?.managed && canAccess(session,target)) return {pid:session.pty.pid,exitCode:session.exitCode,
-    hasOutput:!!stripVTControlCharacters(session.history).trim()}
+    ...(provider&&{ready:hasInteractiveDisplay(provider,session.history)})}
 }
 export function openTerminals(store:Store,target:Target) {
   return Array.from(sessions.get(store)?.values() ?? []).filter(s=>sameScope(s,target) && s.exitCode===undefined && !s.closing).map(info)

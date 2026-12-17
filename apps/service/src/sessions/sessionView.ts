@@ -163,17 +163,16 @@ async function openSessionTerminal(chats: Chats, request: Command,session:ChatSe
     terminalId=terminal.id
     // Attach the emulator before waiting for visible output. A TUI can ask it for terminal settings first.
     publishView(chats,request,latest)
-    const deadline=Date.now()+15_000
+    const deadline=Date.now()+45_000
     let knownPid=0
     for (;;) {
-      const status=managedTerminalStatus(store,target,terminal.id)
+      const status=managedTerminalStatus(store,target,terminal.id,origin.provider)
       if (status?.exitCode!==undefined) throw appError('agentTerminalStartFailed')
       if (status && status.pid>0 && status.pid!==knownPid) {
         knownPid=status.pid
         recordSessionTerminalProcess(store,session.id,generation,terminal.id,knownPid)
       }
-      // A ConPTY control frame can precede a failed launch. Wait for the CLI to render text.
-      if (status?.hasOutput && status.pid>0) {
+      if (status?.ready && status.pid>0) {
         recordSessionViewTerminal(store,session.id,generation,{terminalId:terminal.id,processId:status.pid})
         return publishView(chats,request,latest)
       }

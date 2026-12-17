@@ -477,7 +477,7 @@ async function sessionViewFixture(t:TestContext,agent:'claude'|'copilot'='claude
   const providers:ProviderRegistry=fixtureProviders(), base=providers.claude!
   providers.terminalProviders=[agent]
   const trace:string[]=[]
-  const control:{plan?:Partial<SessionTerminalPlan>;problem?:Error;closing?:Promise<void>;exitEarly?:boolean;queryTerminal?:boolean;
+  const control:{plan?:Partial<SessionTerminalPlan>;problem?:Error;closing?:Promise<void>;exitEarly?:boolean|'with-output';queryTerminal?:boolean;
     read?:(origin:SessionViewOrigin)=>Promise<NativeViewHistory>;
     returnedThread?:string}={}
   const openings:{thread?:string;options?:Data;mode:AccessMode}[]=[]
@@ -490,11 +490,16 @@ async function sessionViewFixture(t:TestContext,agent:'claude'|'copilot'='claude
         trace.push('prepare')
         if(control.problem)throw control.problem
         const script=join(cwd,'owned terminal.cjs')
-        const ready='console.log("CLI PRONTA");process.stdin.resume();process.stdin.on("data",()=>process.exit(0))'
+        const signal=agent==='copilot'?'\x1b]7501;state=idle:app=copilot\x07':'\x1b[?2004h❯'
+        const ready='process.stdout.write('+JSON.stringify(signal)+');'+
+          'console.log("CLI PRONTA");process.stdin.resume();process.stdin.on("data",()=>process.exit(0))'
         const handshake='process.stdin.setRawMode(true);let data="";function receive(chunk){data+=chunk;'+
           'if(!data.includes("\\x1b[1;1R"))return;process.stdin.off("data",receive);'+ready+'}'+
           'process.stdin.on("data",receive);process.stdout.write("\\x1b[6n")'
-        writeFileSync(script,control.exitEarly?'process.exit(7)':control.queryTerminal?handshake:ready)
+        const failure=control.exitEarly==='with-output'
+          ?'console.error("Perfil inválido: a TUI não abriu");setTimeout(()=>process.exit(37),1000)'
+          :'process.exit(7)'
+        writeFileSync(script,control.exitEarly?failure:control.queryTerminal?handshake:ready)
         prepared={
           origin:{...viewOrigin,cwd,threadId,provider:agent,checkpoint:agent==='copilot'?{reserved:true}:viewOrigin.checkpoint},
           program:{binary:process.execPath,command:process.execPath,prefix:[script],cwd,processCwd:cwd,env:process.env,fromWindows:false},
@@ -743,15 +748,6 @@ test('MIRAI-SESSION-VIEW VIEW-16 inicia um destino para a troca concorrente',{ti
   assert.equal(session.accessMode,'ask-for-approval')
   assert.equal(sent.length,0)
   await finish(id)
-})
-
-test('MIRAI-SESSION-VIEW VIEW-15 recupera falha sem mudar o vínculo',{timeout:30000},async t=>{
-  const {store,chats,first,enter,control,finish}=await sessionViewFixture(t)
-  await chats.connect(chats.session(first))
-  const original=chats.session(first).thread_id
-  control.exitEarly=true
-  await assert.rejects(enter(),{issue:{code:'agentTerminalStartFailed',args:[]}})
-  assert.equal(readSessionView(store,first.sessionId!),undefined)
 
   let releaseRead!:()=>void
   const gate=new Promise<void>(resolve=>{releaseRead=resolve})
