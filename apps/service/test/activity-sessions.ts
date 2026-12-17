@@ -3759,24 +3759,47 @@ test('MIRAI-SESSION-VIEW T20 projeta sessões por ambiente e atividade',async t=
 })
 
 test('MIRAI-SESSION-VIEW CMD-06 retira os três atalhos próprios',async t=>{
-  const {call,first,create,store,chats,catalogues,sent}=await nativeCommandFixture(t)
+  const {call,scope,first,create,store,chats,catalogues,sent}=await nativeCommandFixture(t)
   const ended=await create()
+  await call('chat.send',ended,{text:'Conversa anterior da atividade'})
   await call('session.end',ended)
   const names=['new','clear','resume']
-  const originalMessages=store.events(0).filter(event=>event.kind==='session.reset').length
   catalogues.claude=async()=>[]
   assert.deepEqual((await call('chat.commands',first,{connect:false})).commands,[])
   assert.deepEqual((await call('chat.commands',first)).commands,[])
+  await call('chat.send',first,{text:'Conversa em andamento'})
+  const thread=chats.session(first).thread_id
+  assert.ok(thread)
+  const endedAt=chats.session(ended,true).ended_at
+  const endedThread=chats.session(ended,true).thread_id
+  assert.ok(endedAt&&endedThread)
+  const originalHistory=store.events(0).filter(event=>event.kind==='chat.message')
+  const tabs=await call('tabs.read',scope)
+  const resets=store.events(0).filter(event=>event.kind==='session.reset')
+  const originalSends=sent.length
+
   await call('chat.send',first,{text:'/new'})
-  assert.equal(sent.at(-1)?.route,'text')
+  for(const name of ['clear','resume']){
+    assert.deepEqual(await call('chat.send',first,{text:'/'+name}),{
+      route:'terminal',confirmation:{target:first,provider:'claude'},
+    })
+  }
+  assert.deepEqual(sent.slice(originalSends),[{provider:'claude',thread,text:'/new',route:'text'}])
+  assert.deepEqual(store.events(0).filter(event=>event.kind==='chat.message').map(event=>event.payload.text),
+    [...originalHistory.map(event=>event.payload.text),'/new'])
+  assert.equal(liveTerminalCount(store),0)
+
   catalogues.claude=async()=>names.map(name=>({name,description:'Nativo '+name,argumentHint:''}))
   assert.deepEqual((await call('chat.commands',first)).commands,await catalogues.claude())
-
   for(const name of names)await call('chat.send',first,{text:'/'+name})
-  assert.deepEqual(sent.slice(1).map(entry=>[entry.text,entry.route,entry.thread]),names.map(name=>['/'+name,'native',chats.session(first).thread_id]))
+  assert.deepEqual(sent.slice(originalSends+1),names.map(name=>({provider:'claude',thread,text:'/'+name,route:'native'})))
+  assert.equal(chats.session(first).thread_id,thread)
   assert.equal(chats.session(first).conversation,first.conversationId)
-  assert.notEqual(chats.session(ended,true).ended_at,null)
-  assert.equal(store.events(0).filter(event=>event.kind==='session.reset').length,originalMessages)
+  assert.equal(chats.session(ended,true).thread_id,endedThread)
+  assert.equal(chats.session(ended,true).ended_at,endedAt)
+  assert.deepEqual(await call('tabs.read',scope),tabs)
+  assert.deepEqual(store.events(0).filter(event=>event.kind==='session.reset'),resets)
+  assert.deepEqual(store.events(0).filter(event=>event.kind==='chat.message').slice(0,originalHistory.length),originalHistory)
 })
 
 test('MIRAI-SESSION-VIEW T26 lê catálogo enquanto a conexão reserva o primeiro ID',async t=>{

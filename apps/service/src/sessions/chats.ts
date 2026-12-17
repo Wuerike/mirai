@@ -53,7 +53,7 @@ export function textField(value: unknown, label: keyof typeof fieldCodes): strin
 const maxOutput = 1 << 20
 const catalogVersion = 6
 const terminalCommands:Record<ProviderId,readonly string[]>={
-  claude:['resume','exit','terminal-setup'],
+  claude:['clear','resume','exit','terminal-setup'],
   codex:['new','clear','resume','exit','quit'],
   copilot:['new','clear','resume','exit','quit'],
   opencode:['new','sessions'],
