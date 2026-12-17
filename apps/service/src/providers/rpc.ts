@@ -102,6 +102,12 @@ export class LineRpc {
     for(const task of this.pending.values())task.reject(reason)
     this.pending.clear()
     this.child.stdin.end()
-    this.child.kill()
+    // Closing stdin lets the agent flush its profile and release its writer.
+    // On Windows kill() terminates the process without running exit handlers.
+    const terminate=setTimeout(()=>{
+      if(this.child.exitCode===null&&this.child.signalCode===null)this.child.kill()
+    },750)
+    terminate.unref()
+    void this.exited.then(()=>clearTimeout(terminate))
   }
 }
