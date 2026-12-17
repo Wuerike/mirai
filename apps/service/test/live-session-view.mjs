@@ -11,9 +11,10 @@ import { command, providerNames } from '@mirai/contracts'
 import { discover, LineClient } from '../src/client.ts'
 import { officialAgentSource } from '../src/providers/installSources.ts'
 import { resolveAgentProgram } from '../src/providers/program.ts'
-import { allowedName, allowedText, deniedCommand, deniedName, prompts, replyFor, sessionModel } from './fixtures/live-session-model.mjs'
+import { allowedName, allowedText, deniedCommand, deniedName, prompts, replyFor, restrictedDir, restrictedMarker, restrictedName, sessionModel } from './fixtures/live-session-model.mjs'
 
 const run=promisify(execFile)
+const nativeTurnTimeout=60_000
 const standardEnv=['Path','PATH','PATHEXT','SystemRoot','SYSTEMROOT','WINDIR','ComSpec','TEMP','TMP','TMPDIR','SHELL','LANG']
 const cols=120,rows=38
 const terminalQueries=[
@@ -26,6 +27,11 @@ const nativeCommands={
   codex:['compact','/compact'],
   opencode:['mirai-probe','/mirai-probe FLAG-WALK'],
   copilot:['session','/session info'],
+}
+const nativeDenials={
+  claude:/denied by your permission settings/i,
+  codex:/approval policy is never; reject command/i,
+  opencode:/rule which prevents you from using/i,
 }
 const longPrompt=prompts.long+' '+('Mirai synthetic history. '.repeat(900)).trim()
 
@@ -54,7 +60,7 @@ async function profileFor(provider,root,url){
     Object.assign(env,{CLAUDE_CONFIG_DIR:profile,ENABLE_TOOL_SEARCH:'false',ANTHROPIC_BASE_URL:url,
       ANTHROPIC_AUTH_TOKEN:'synthetic-local-only',CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:'1',DISABLE_AUTOUPDATER:'1'})
     await writeFile(join(profile,'.claude.json'),JSON.stringify({theme:'dark',hasCompletedOnboarding:true}))
-    await writeFile(join(profile,'settings.json'),JSON.stringify({permissions:{defaultMode:'acceptEdits'}}))
+    await writeFile(join(profile,'settings.json'),JSON.stringify({permissions:{defaultMode:'acceptEdits',deny:['Edit(./'+restrictedDir+'/**)']}}))
   }
   if(provider==='codex'){
     Object.assign(env,{CODEX_HOME:profile,MIRAI_SYNTHETIC_MODEL_KEY:'synthetic'})
@@ -79,7 +85,8 @@ sandbox = "unelevated"
     const model='mirai-probe/probe'
     await writeFile(env.OPENCODE_CONFIG,JSON.stringify({provider:{'mirai-probe':{name:'Mirai probe',npm:'@ai-sdk/openai-compatible',
       options:{baseURL:url+'/v1',apiKey:'synthetic'},models:{probe:{name:'Synthetic model',limit:{context:32000,output:1024}}}}},
-      model,small_model:model,enabled_providers:['mirai-probe'],autoupdate:false,permission:{bash:'allow'}}))
+      model,small_model:model,enabled_providers:['mirai-probe'],autoupdate:false,
+      permission:{bash:{'*':'allow',['echo '+restrictedMarker+'*']:'deny'}}}))
   }
   if(provider==='copilot')Object.assign(env,{COPILOT_HOME:profile,XDG_CONFIG_HOME:profile,COPILOT_PROVIDER_TYPE:'openai',
     COPILOT_PROVIDER_BASE_URL:url+'/v1',COPILOT_PROVIDER_API_KEY:'synthetic',COPILOT_MODEL:'probe'})
@@ -119,11 +126,11 @@ async function terminalFor(call,target,provider){
     // The headless emulator has no focus to report when DECSET 1004 is enabled.
     if(input!=='\x1b[I'&&input!=='\x1b[O')codexReplies.push(input)
   })
-  let copilotIdle=false
+  let copilotState=''
   if(provider==='copilot')emulator.parser.registerOscHandler(7501,state=>{
     nativeStates.push(state)
     if(nativeStates.length>8)nativeStates.shift()
-    if(state.startsWith('state=')&&state.endsWith(':app=copilot'))copilotIdle=state==='state=idle:app=copilot'
+    if(/^state=[^:]+:app=copilot(?::|$)/.test(state))copilotState=state
     return true
   })
   const state=await call('session.view',target)
@@ -195,7 +202,7 @@ async function terminalFor(call,target,provider){
     await poll(async()=>{
       await frame()
       return emulator.modes.bracketedPasteMode&&emulator.buffer.active.cursorX<=2&&/^›(?: |$)/.test(cursorLine())&&
-        !/esc to interrupt|esc para interromper/i.test(screen().split('\n').slice(-rows).join('\n'))
+        !/esc to interrupt|esc para interromper|resuming session|^\s*loading\s*$/im.test(screen().split('\n').slice(-rows).join('\n'))
     },'entrada ociosa do Codex')
   }
   async function openCodeReady(){
@@ -213,7 +220,7 @@ async function terminalFor(call,target,provider){
   }
   async function see(text){
     try{
-      await poll(async()=>{await frame();return display().includes(text.replace(/\s+/g,''))},'texto da TUI: '+text)
+      await poll(async()=>{await frame();return display().includes(text.replace(/\s+/g,''))},'texto da TUI: '+text,nativeTurnTimeout)
     }catch(error){
       await terminalError(error)
     }
@@ -233,7 +240,14 @@ async function terminalFor(call,target,provider){
           await codexReady()
           await write('\x1b[200~'+text+'\x1b[201~')
           await poll(async()=>{await frame();return cursorLine().replace(/^› +/,'')===text},'eco do prompt do Codex')
+          // Codex can treat Enter within 120 ms of pasted input as part of the paste.
+          await delay(200)
           await write('\r')
+          await poll(async()=>{
+            await frame()
+            const draft=cursorLine()
+            return /^›(?:\s|$)/.test(draft)&&draft.replace(/^› +/,'')!==text
+          },'envio do prompt do Codex')
         }catch(error){
           await terminalError(error)
         }
@@ -241,7 +255,11 @@ async function terminalFor(call,target,provider){
       }
       if(provider==='copilot'){
         try{
-          await poll(async()=>{await frame();return copilotIdle},'estado ocioso do Copilot')
+          await poll(async()=>{
+            await frame()
+            return copilotState==='state=idle:app=copilot'||
+              copilotState==='state=done:app=copilot'&&cursorLine().trim()==='❯'
+          },'estado ocioso do Copilot')
           for(let attempt=0;attempt<3;attempt++){
             await write('\x1b[200~'+text+'\x1b[201~')
             const label='eco do prompt do Copilot'
@@ -263,6 +281,17 @@ async function terminalFor(call,target,provider){
       }
       await delay(1800)
       await typeText(text)
+    },
+    async rejectCopilotPath(){
+      try{
+        await poll(async()=>{
+          await frame()
+          return copilotState==='state=blocked:app=copilot:kind=permission'&&display().includes('3.No(Esc)')
+        },'pedido de acesso ao caminho no Copilot')
+        await write('\x1b')
+      }catch(error){
+        await terminalError(error)
+      }
     },
     see,
     async close(empty=false){
@@ -326,7 +355,7 @@ async function runProvider(provider){
       if(!finish)return
       assert.equal(finish.payload.status,'completed',String(finish.payload.text??''))
       return events
-    },'conclusão do turno')
+    },'conclusão do turno',nativeTurnTimeout)
   }
 
   async function send(target,text){
@@ -353,12 +382,15 @@ async function runProvider(provider){
       env:{...env,MIRAI_WORKSPACE_ROOT:workspace,['MIRAI_'+provider.toUpperCase()+'_PATH']:binary},stdio:'ignore',windowsHide:true,
     })
     stopped=new Promise(resolve=>{child.once('error',resolve);child.once('close',resolve)})
-    timer=setTimeout(()=>child.kill(),240000).unref()
+    timer=setTimeout(()=>child.kill(),360000).unref()
     const socket=await poll(()=>discover(serviceProfile),'conexão do serviço')
     client=new LineClient(socket,socket)
     const activity=await call('workspace.create',scope,{title:'Native session view',selection:[],accessMode:'ask-for-approval'})
     model.state.cwd=activity.path
     await configureDirectory(provider,profile,activity.path)
+    const restrictedRoot=join(provider==='copilot'?root:activity.path,restrictedDir)
+    await mkdir(restrictedRoot)
+    model.state.restrictedPath=join(restrictedRoot,restrictedName)
     const {target}=await call('session.create',activity.target,{provider,accessMode:'ask-for-approval'})
 
     stage='sessão vazia'
@@ -377,40 +409,6 @@ async function runProvider(provider){
     if(provider!=='copilot')assert.equal(emptyRestored.thread_id,initial.thread_id)
     console.log(provider+' — sessão vazia, abertura '+empty.duration+' ms')
 
-    stage='primeiro turno na TUI'
-    const {target:tuiTarget}=await call('session.create',activity.target,{provider,accessMode:'ask-for-approval'})
-    assert.notEqual(tuiTarget.sessionId,target.sessionId)
-    assert.notEqual(tuiTarget.conversationId,target.conversationId)
-    const unbound=readSession(serviceProfile,tuiTarget).session
-    assert.equal(unbound.thread_id,null)
-    assert.equal(unbound.cwd,activity.path)
-    assert.equal(unbound.conversation,tuiTarget.conversationId)
-    const tui=await terminalFor(call,tuiTarget,provider)
-    const bound=readSession(serviceProfile,tuiTarget).session
-    assert.ok(bound.thread_id)
-    assert.notEqual(bound.thread_id,initial.thread_id)
-    assert.deepEqual({...bound,thread_id:null},unbound)
-    assert.equal(verifyOrigin(tuiTarget,bound),profileId)
-    assert.equal(model.state.calls,0)
-    assert.deepEqual(texts(await history(tuiTarget)),[])
-    const firstPrompt=prompts.short+'_FIRST_TURN_IN_TERMINAL'
-    const firstReply=replyFor('short')
-    await tui.prompt(firstPrompt)
-    await tui.see(firstReply)
-    assert.ok(model.state.calls>0)
-    assert.deepEqual(texts(await history(tuiTarget)),[])
-    await tui.close()
-    const returning=performance.now()
-    const tuiRestored=await call('session.viewChat',tuiTarget)
-    assert.equal(tuiRestored.view,'chat')
-    assert.equal(tuiRestored.phase,'idle')
-    const tuiSync=Math.round(performance.now()-returning)
-    assert.deepEqual(readSession(serviceProfile,tuiTarget).session,bound)
-    assert.deepEqual(texts(await history(tuiTarget)),[firstPrompt,firstReply])
-    assert.deepEqual(texts(await history(target)),[])
-    await call('session.end',tuiTarget)
-    console.log(provider+' — primeiro turno iniciado na TUI, abertura '+tui.duration+' ms, sincronizar '+tuiSync+' ms')
-
     stage='primeiro turno no chat'
     assert.ok(texts(await send(target,prompts.short)).includes(replyFor('short')))
     const baseline=readSession(serviceProfile,target).session
@@ -422,8 +420,34 @@ async function runProvider(provider){
     await first.see(replyFor('policy'))
     assert.equal(await fileContents(join(activity.path,allowedName)),allowedText)
     assert.equal(model.state.nativeResult,true)
+    stage='recusa da política nativa'
+    await first.prompt(prompts.restricted,replyFor('policy'))
+    const restrictedHistory=[prompts.restricted]
+    if(provider==='copilot'){
+      await first.rejectCopilotPath()
+      await first.see('Operation cancelled by user')
+    }else{
+      const restrictedReply=replyFor('restricted')
+      await first.see(restrictedReply)
+      assert.match(JSON.stringify(model.state.restrictedResult??[]),nativeDenials[provider])
+      restrictedHistory.push(restrictedReply)
+    }
+    assert.equal(await fileContents(model.state.restrictedPath),undefined)
     assert.ok(!(await history(target)).some(event=>event.kind==='chat.request'))
     await first.close()
+    if(provider==='copilot'){
+      // The native No option cancels the turn without returning a new model response.
+      const transcript=await readFile(join(profile,'session-state',baseline.thread_id,'events.jsonl'),'utf8')
+      const events=transcript.split(/\r?\n/).filter(Boolean).map(line=>JSON.parse(line))
+      const promptIndex=events.findIndex(event=>event.type==='user.message'&&event.data.content===prompts.restricted)
+      assert.ok(promptIndex>=0)
+      const turn=events.slice(promptIndex+1)
+      const attempt=turn.find(event=>event.type==='tool.execution_start'&&event.data.toolName==='create')
+      assert.equal(typeof attempt?.data.toolCallId,'string')
+      assert.ok(turn.some(event=>event.type==='permission.completed'&&event.data.result?.kind==='denied-interactively-by-user'))
+      assert.ok(turn.some(event=>event.type==='tool.execution_complete'&&event.data.toolCallId===attempt.data.toolCallId&&
+        event.data.success===false&&event.data.error?.code==='rejected'))
+    }
 
     async function importHistory(label,terminal,expected){
       const started=performance.now()
@@ -442,7 +466,7 @@ async function runProvider(provider){
       console.log(provider+' — '+label+', abrir '+terminal.duration+' ms, ler o histórico local '+visible+' ms, sincronizar '+synced+' ms')
     }
 
-    await importHistory('histórico curto',first,[prompts.short,replyFor('short'),prompts.policy,replyFor('policy')])
+    await importHistory('histórico curto',first,[prompts.short,replyFor('short'),prompts.policy,replyFor('policy'),...restrictedHistory])
 
     stage='primeiro turno com política do Mirai restaurada'
     const last=(await history(target)).at(-1)?.sequence??0
@@ -462,7 +486,7 @@ async function runProvider(provider){
     await second.prompt(prompts.second,replyFor('long'))
     await second.see(replyFor('second'))
     await second.close()
-    await importHistory('histórico longo',second,[prompts.short,replyFor('short'),prompts.policy,replyFor('policy'),
+    await importHistory('histórico longo',second,[prompts.short,replyFor('short'),prompts.policy,replyFor('policy'),...restrictedHistory,
       prompts.restore,replyFor('restore'),longPrompt,replyFor('long'),prompts.second,replyFor('second')])
 
     stage='operação nativa do catálogo'
@@ -486,6 +510,45 @@ async function runProvider(provider){
       assert.equal(model.state.expanded,true)
     }else assert.ok(result.some(event=>event.kind==='thread.compacted'))
     console.log(provider+' — operação nativa '+text+' concluiu na conexão anunciada')
+
+    stage='primeiro turno na TUI'
+    await call('session.end',commandTarget)
+    await call('session.end',target)
+    const previousMessages=texts(await history(target))
+    const callsBeforeTui=model.state.calls
+    const {target:tuiTarget}=await call('session.create',activity.target,{provider,accessMode:'ask-for-approval'})
+    assert.notEqual(tuiTarget.sessionId,target.sessionId)
+    assert.notEqual(tuiTarget.conversationId,target.conversationId)
+    const unbound=readSession(serviceProfile,tuiTarget).session
+    assert.equal(unbound.thread_id,null)
+    assert.equal(unbound.cwd,activity.path)
+    assert.equal(unbound.conversation,tuiTarget.conversationId)
+    const tui=await terminalFor(call,tuiTarget,provider)
+    const bound=readSession(serviceProfile,tuiTarget).session
+    assert.ok(bound.thread_id)
+    assert.notEqual(bound.thread_id,initial.thread_id)
+    assert.deepEqual({...bound,thread_id:null},unbound)
+    assert.equal(verifyOrigin(tuiTarget,bound),profileId)
+    assert.equal(model.state.calls,callsBeforeTui)
+    assert.deepEqual(texts(await history(tuiTarget)),[])
+    const firstPrompt=prompts.short+'_FIRST_TURN_IN_TERMINAL'
+    const firstReply=replyFor('short')
+    await tui.prompt(firstPrompt)
+    await tui.see(firstReply)
+    assert.ok(model.state.calls>callsBeforeTui)
+    assert.deepEqual(texts(await history(tuiTarget)),[])
+    await tui.close()
+    const returning=performance.now()
+    const tuiRestored=await call('session.viewChat',tuiTarget)
+    assert.equal(tuiRestored.view,'chat')
+    assert.equal(tuiRestored.phase,'idle')
+    const tuiSync=Math.round(performance.now()-returning)
+    assert.deepEqual(readSession(serviceProfile,tuiTarget).session,bound)
+    assert.deepEqual(texts(await history(tuiTarget)),[firstPrompt,firstReply])
+    assert.deepEqual(texts(await history(target)),previousMessages)
+    await call('session.end',tuiTarget)
+    console.log(provider+' — primeiro turno iniciado na TUI, abertura '+tui.duration+' ms, sincronizar '+tuiSync+' ms')
+
     assert.ifError(model.state.error)
   } catch(error){
     const diagnostic=provider==='copilot' ? ' · invocações ao modelo: '+model.state.calls+' · resultado da ferramenta nativa: '+model.state.nativeResult : ''

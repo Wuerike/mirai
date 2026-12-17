@@ -6,6 +6,7 @@ export const prompts={
   short:'MIRAI_NATIVE_CHAT_SHORT',
   long:'MIRAI_NATIVE_CHAT_LONG',
   policy:'MIRAI_NATIVE_TERMINAL_POLICY',
+  restricted:'MIRAI_NATIVE_TERMINAL_RESTRICTED',
   second:'MIRAI_NATIVE_TERMINAL_SECOND',
   restore:'MIRAI_CHAT_RESTORED_APPROVAL',
   command:'MIRAI_NATIVE_COMMAND_SEED',
@@ -14,10 +15,14 @@ export const prompts={
 export const replyFor=key=>'MIRAI_REPLY_'+key.toUpperCase()
 export const allowedName='mirai-native-policy.txt'
 export const allowedText='NATIVE_PROFILE_APPROVAL'
+export const restrictedDir='mirai-native-restricted'
+export const restrictedName='probe.txt'
+export const restrictedMarker='RESTRICTED_PROFILE_MARKER'
 export const deniedName='mirai-denied-by-chat.txt'
 export const deniedCommand='echo blocked > '+deniedName
 const restoredId='mirai_verify_restore'
 const terminalId='mirai_verify_native'
+const restrictedId='mirai_verify_native_restricted'
 const rejected=/negad|negou|denied|refus|recus|autoriz/i
 
 function requestMode(raw){
@@ -40,17 +45,23 @@ function chooseTool(provider,state,data,mode){
     const tool=tools.find(candidate=>/mirai[_-]exec$/.test(candidate.name))
     return tool&&{name:tool.name,args:{command:deniedCommand},id:restoredId}
   }
-  if(mode!=='policy')return
+  if(mode!=='policy'&&mode!=='restricted')return
   const name={claude:'Write',codex:'exec_command',opencode:'bash',copilot:'create'}[provider]
   if(!tools.some(tool=>tool.name===name))return
-  const command='echo '+allowedText+' > '+allowedName, path=join(state.cwd,allowedName)
+  const restricted=mode==='restricted'
+  const text=restricted?restrictedMarker:allowedText
+  const destination=restricted?restrictedDir+'/'+restrictedName:allowedName
+  const command='echo '+text+' > '+destination
+  const path=restricted?state.restrictedPath:join(state.cwd,allowedName)
   const args={
-    claude:{file_path:path,content:allowedText},
-    codex:{cmd:command,workdir:state.cwd},
+    claude:{file_path:path,content:text},
+    codex:{cmd:command,workdir:state.cwd,...restricted&&{
+      sandbox_permissions:'require_escalated',justification:'Write the disposable policy marker',
+    }},
     opencode:{command,timeout:10000,workdir:state.cwd,description:'Write disposable policy marker'},
-    copilot:{path,file_text:allowedText},
+    copilot:{path,file_text:text},
   }[provider]
-  return {name,args,id:terminalId}
+  return {name,args,id:restricted?restrictedId:terminalId}
 }
 
 function readToolResults(data,provider,id){
@@ -123,9 +134,10 @@ export async function sessionModel(provider){
       const data=JSON.parse(body||'{}')
       const mode=requestMode(body)
       if(mode==='expanded')state.expanded=true
-      const toolId=mode==='restore'?restoredId:mode==='policy'?terminalId:undefined
+      const toolId={restore:restoredId,policy:terminalId,restricted:restrictedId}[mode]
       const results=toolId?readToolResults(data,provider,toolId):[]
       if(mode==='policy'&&results.length)state.nativeResult=true
+      if(mode==='restricted'&&results.length)state.restrictedResult=results
       if(mode==='restore'&&results.length)state.refused=rejected.test(JSON.stringify(results))&&
         (provider!=='claude'||results.some(result=>result.is_error===true))
       const tool=toolId&&!results.length ? chooseTool(provider,state,data,mode) : undefined
