@@ -545,6 +545,16 @@ test('RULE-PRESENTATION separates main selection and visual order from execution
  assert.deepEqual(result.settings.conflicts,[])
  assert.deepEqual(await p.open('{}','[]'),next)
 })
+test('shortcut filters combine categories context state and key',async ()=>{
+ const {shortcutActions,matchesShortcut,groupShortcuts}=await import('../../ui/src/settings/shortcutView')
+ const {appBindings,baseRules}=await import('../../ui/src/settings/keymap')
+ const rows=appBindings(),actions=shortcutActions(rows,baseRules(rows),[],{})
+ const action=actions.find(action=>action.id==='workbench.action.nextEditor')
+ assert.equal(action?.items.length,2)
+ assert.equal(groupShortcuts(actions).get('navigation')?.some(item=>item.id===action?.id),true)
+ assert.ok(action&&matchesShortcut(action,{query:'Ctrl+Tab',categories:['navigation','files'],origin:'mirai',state:'default',editable:'editable'}))
+ assert.ok(action&&!matchesShortcut(action,{query:'Ctrl+Tab',categories:['files'],origin:'mirai'}))
+})
 test('prefix expires or resets when focus moves',()=>{
  const state=new ChordState()
  state.begin('ctrl+k',1,0)

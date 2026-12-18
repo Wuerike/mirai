@@ -1,114 +1,165 @@
 import {MenuButton} from '../ui/Menu'
-import {diagnoseShortcut,modifyRule,userRules} from "./keyboard"
-import {commandId} from "./keymap"
-import { Dialog } from '../ui/Dialog'
-import { effective,eventKey,saveBindings,useBindings } from './keyboard'
-import { useEffect,useLayoutEffect,useRef,useState } from 'react'
-import { appBindings,overlaps,platformKey,scopes,type Binding } from './keymap'
-import { t } from './text'
-import { useLocale } from './locale'
+import {Dialog} from '../ui/Dialog'
+import {Icon} from '../Icon'
+import {useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {type Assignment,type Rule} from '../../../../packages/contracts/src/bindings'
+import {baseRules,overlaps,scopes,type Binding,type CommandCategory,type CommandOrigin,type Scope} from './keymap'
+import {canonicalRules,changeAssignment,commandRows,diagnoseShortcut,eventKey,keyPresentation,knownCommands,resetShortcutText,resolvedRules,useBindings} from './keyboard'
+import {savePreferencePair,useProfile} from './profile'
+import {bindingForAssignment,categoryOrder,duplicateAssignment,effectivePrimary,groupShortcuts,matchesShortcut,shortcutActions,shortcutStates,type ShortcutAction,type ShortcutFilters,type ShortcutState} from './shortcutView'
+import {t} from './text'
+import {useLocale} from './locale'
 
-export function Shortcuts(){
-  const [saved,setSaved]=useState(""),[diagnostic,report]=useState<{summary:string;detail:string}>()
-  const search=useRef<HTMLInputElement>(null)
-  const language=useLocale()
-  const overrides=useBindings()
-  const [editing,setEditing]=useState<Binding>(),[key,setKey]=useState(''),[busy,setBusy]=useState(false)
-  const captureInput=useRef<HTMLInputElement>(null)
-  const opener=useRef<HTMLButtonElement>(null)
-  const [captureNavigation,setCaptureNavigation]=useState(false)
-  useLayoutEffect(()=>{
-    if(editing)captureInput.current?.focus()
-    else if(opener.current){opener.current.focus();opener.current=null}
-  },[editing])
-  function closeRecorder(){
-    setCaptureNavigation(false)
-    setEditing(undefined)
-  }
-  function rowsForConflict(){return rows.filter(row=>{
-    const value=effective(row)
-    return row.id!==editing!.id&&!!value&&(value===key||value.startsWith(key+' ')||key.startsWith(value+' '))&&overlaps(row,editing!,key)
-  })}
-  async function save(next:Record<string,string>){
-    setBusy(true);setError('')
-    try{await saveBindings(next);closeRecorder()}catch(err){setError(String(err))}finally{setBusy(false)}
-  }
-  const [rows,setRows]=useState<Binding[]>([]),[filter,setFilter]=useState(''),[error,setError]=useState('')
-  const conflicts=editing&&key&&key!==effective(editing)?rowsForConflict():[]
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the catalog is read from the active renderer and native menu locale.
-  useEffect(()=>{
-    let live=true
-    Promise.all([import('./monacoBindings'),import('./markdownBindings'),window.mirai?.menuBindings?.()??[]]).then(([code,markdown,menu])=>{
-      const result:Binding[]=[...appBindings(),...code.monacoBindings(),...markdown.markdownBindings(),...menu.map(item=>({
-        id:'native.'+item.role,command:item.role,scope:'native' as const,label:item.label,defaultKey:item.accelerator?platformKey(item.accelerator):'',native:item.registered,
-      })),{id:'terminal.input',scope:'terminal',label:t('shellInput'),defaultKey:'',when:t('shellTextAndCommands'),readonly:true}]
-      if(live)setRows(result)
-    }).catch(err=>{if(live)setError(String(err))})
-    return ()=>{live=false}
-  },[language])
-  const term=filter.trim().toLowerCase()
-  const matches=rows.filter(row=>[row.label,row.command,scopes[row.scope].label,effective(row),row.when].join(' ').toLowerCase().includes(term))
-  const groups=new Map<Binding['scope'],Binding[]>()
-  for(const row of matches){
-    const group=groups.get(row.scope)
-    if(group)group.push(row)
-    else groups.set(row.scope,[row])
-  }
-  return <section className="shortcut-settings"><label>{t('searchCommands')}<input type="search" name="command-search" autoComplete="off" ref={search} value={filter} onChange={e=>setFilter(e.target.value)}/></label>
-    <button type="button" data-reset-keys aria-busy={busy} disabled={busy||!Object.keys(overrides).length} onClick={()=>void save({})}>{t('restoreDefaultShortcuts')}</button>
-    {editing&&<Dialog label={t('changeShortcut')} onClose={closeRecorder}>
-      <h2>{editing.label}</h2><p>{scopes[editing.scope].label}</p>
-      <label>{t('pressTheNewShortcut')}<input ref={captureInput} data-key-capture readOnly value={key} onKeyDown={event=>{
-        const navigation=!event.ctrlKey&&!event.altKey&&!event.metaKey
-        if(!captureNavigation && navigation){
-          if(event.key==='Tab'){event.preventDefault();event.stopPropagation();return}
-          if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeRecorder();return}
-        }
-        event.preventDefault();event.stopPropagation()
-        const next=eventKey(event.nativeEvent)
-        if(next){
-          setKey(editing.scope==='monaco'&&key&&!key.includes(' ')?key+' '+next:next)
-          setCaptureNavigation(false)
-        }
-      }}/></label>
-      {captureNavigation && <p role="status">{t('navigationKeyPrompt')}</p>}
-      {!!conflicts.length&&<p role="alert">{t('shortcutAlreadyAssigned',conflicts.map(row=>row.label+' ('+scopes[row.scope].label+')').join(', '))}</p>}
-      <div className="dialog-actions"><button type="button" onClick={closeRecorder}>{t('cancel')}</button>
-        <button type="button" aria-pressed={captureNavigation} onClick={()=>{setCaptureNavigation(true);captureInput.current?.focus()}}>{t('recordANavigationKey')}</button>
-        <button type="button" data-apply-key className="primary" disabled={!key||!!conflicts.length||busy} onClick={()=>void save({...overrides,[editing.id]:key})}>{t('apply')}</button></div>
-    </Dialog>}
-    {saved&&<small data-saved-rule role="status">{t('settingsSaved')} · {saved}</small>}
-    {diagnostic&&<div data-diagnostic>
-      <p role="status">{diagnostic.summary}</p>
-      <details><summary>{t('technicalInfo')}</summary><pre style={{whiteSpace:'pre-wrap',userSelect:'text'}}>{diagnostic.detail}</pre></details>
-    </div>}
-    {error&&<p role="alert">{error}</p>}
-    {!rows.length&&!error&&<p role="status">{t('loadingShortcuts')}</p>}
-    {!!rows.length && <p className="shortcut-count" role="status">{matches.length===0 ? t('noCommandsFound') :
-      matches.length===1 ? t('oneCommandFound') : t('commandsFoundCount',matches.length)}</p>}
-    {!!rows.length && !matches.length && <button type="button" onClick={()=>{setFilter('');search.current?.focus()}}>{t('clearSearch')}</button>}
-    {[...groups].map(([scope,entries])=><details key={scope} className="shortcut-group" open={!!term || scope==='app'}>
-      <summary>{scopes[scope].label} <small>({entries.length})</small></summary>
-      <table className="shortcut-table"><thead><tr><th>{t('action')}</th><th>{t('context')}</th><th>{t('shortcut')}</th></tr></thead>
-      <tbody>{entries.map(row=>
-        <tr key={row.id} data-command={row.id}><th scope="row">{row.label}</th><td>{scopes[row.scope].label}{row.when&&<small>{row.when}</small>}
-          {row.native===false&&<small>{t('nativeNavigation')}</small>}</td><td>{row.readonly?<kbd>—</kbd>:<button type="button" aria-label={t('changeNamedShortcut',row.label)} onClick={e=>{opener.current=e.currentTarget;setEditing(row);setKey('')}}><kbd>{effective(row)||'—'}</kbd></button>}
-          {!row.readonly&&<MenuButton role="menu" label={row.label} buttonLabel={row.label} button="…" className="shortcut-actions">
-          {close=><>
-           {(userRules().some(rule=>rule.command==='-'+commandId(row.id)&&!rule.key)?['enable'] as const:['primary','disable','remove'] as const).map(action=>
-             <button type="button" role="menuitem" key={action} data-rule-action={action} onClick={async()=>{
-               close()
-               try{if(await modifyRule(row,action))setSaved(row.label)}catch(err){setError(String(err))}
-             }}>{t(({primary:'rulePrimary',disable:'ruleDisable',enable:'ruleEnable',remove:'remove'} as const)[action])}</button>)}
-           <button type="button" role="menuitem" data-diagnose onClick={e=>{
-            close()
-            const {ctx,rule,candidates}=diagnoseShortcut(effective(row),e.currentTarget)
-            report({summary:[row.label,scopes[row.scope].label,effective(row)||t('noShortcut')].join(' · '),
-              detail:[commandId(row.id),(rule?.command??t('noShortcut')),
-                Object.entries(ctx).filter(([,active])=>active).map(([key])=>key).join(', '),
-                ...candidates.map(c=>[c.rule.when,c.rule.command,String(c.active)].filter(Boolean).join(' · '))].filter(Boolean).join('\n')})
-           }}>{t('shortcutDiagnostic')}</button></>}
-          </MenuButton>}</td></tr>)}</tbody>
-      </table></details>)}
-  </section>
+const categories:Record<CommandCategory,[string,string]>={
+ navigation:['Geral e navegação','General and navigation'],
+ activities:['Atividades e sessões','Activities and sessions'],
+ chat:['Chat e composer','Chat and composer'],
+ files:['Arquivos e explorador','Files and explorer'],
+ code:['Editor de código','Code editor'],
+ markdown:['Markdown','Markdown'],
+ terminal:['Terminal','Terminal'],
+ git:['Git e controle de versão','Git and version control'],
+}
+const subcategories:Record<string,[string,string]>={
+ window:['Janela','Window'],tabs:['Abas','Tabs'],menu:['Menus','Menus'],dialog:['Diálogos','Dialogs'],drawer:['Painéis','Panels'],resize:['Painéis','Panels'],
+ rename:['Renomeação','Renaming'],catalog:['Gerenciamento','Management'],branch:['Branches','Branches'],composer:['Mensagens','Messages'],suggest:['Sugestões','Suggestions'],
+ queue:['Fila','Queue'],question:['Aprovações','Approvals'],search:['Busca','Search'],explorer:['Explorador','Explorer'],editor:['Edição e navegação','Editing and navigation'],
+ editing:['Edição','Editing'],sql:['SQL','SQL'],formatting:['Formatação','Formatting'],blocks:['Blocos','Blocks'],execution:['Execução','Execution'],navigation:['Navegação','Navigation'],commits:['Commits','Commits'],
+}
+const origins:Record<CommandOrigin,string>={mirai:'Mirai',monaco:'Monaco',tiptap:'TipTap',electron:'Electron'}
+const terminalRow=():Binding=>({id:'terminal.input',scope:'terminal',label:t('shellInput'),defaultKey:'',when:t('shellTextAndCommands'),readonly:true})
+export function useShortcutActions(){
+ useBindings();useProfile();useLocale()
+ const rows=[...commandRows(),terminalRow()]
+ return shortcutActions(rows,resolvedRules(),canonicalRules(),keyPresentation())
+}
+export function KeyChips({value}:{value:string}){
+ return <span className="key-chips" data-key-display={value} aria-label={value}>
+  {value?value.split(' ').map((chord,i)=><span key={i} className="key-chord">{chord.split('+').map((key,j)=><span key={j}>{j>0&&<span className="key-plus" aria-hidden>+</span>}<kbd>{key||'+'}</kbd></span>)}</span>):<kbd>—</kbd>}
+ </span>
+}
+type Editing={action:ShortcutAction;item?:Assignment;opener:HTMLElement;duplicate?:boolean}
+const groupStorage='mirai.shortcutGroups'
+function initialGroups(){
+ try{return new Set<CommandCategory>(JSON.parse(localStorage.getItem(groupStorage)??'["navigation"]'))}
+ catch{return new Set<CommandCategory>(['navigation'])}
+}
+
+export function Shortcuts({only,embedded=false}:{only?:Set<string>;embedded?:boolean}={}){
+ const locale=useLocale(),lang=locale==='en'?1:0
+ const local=(pt:string,en:string)=>lang?en:pt
+ const actions=useShortcutActions()
+ const [query,setQuery]=useState(''),[categoryFilter,setCategories]=useState<CommandCategory[]>([])
+ const [scope,setScope]=useState<Scope>(),[origin,setOrigin]=useState<CommandOrigin>(),[state,setState]=useState<ShortcutState>(),[editability,setEditability]=useState<'editable'|'readonly'>()
+ const [expanded,setExpanded]=useState(initialGroups)
+ const [editing,setEditing]=useState<Editing>(),[key,setKey]=useState(''),[busy,setBusy]=useState(false)
+ const [captureSpecial,setCaptureSpecial]=useState(false),[captureSearch,setCaptureSearch]=useState(false)
+ const [saved,setSaved]=useState(''),[error,setError]=useState(''),[diagnostic,setDiagnostic]=useState<{summary:string;detail:string}>()
+ const capture=useRef<HTMLInputElement>(null),search=useRef<HTMLInputElement>(null),searchCapture=useRef<HTMLInputElement>(null)
+ useEffect(()=>{if(captureSearch)searchCapture.current?.focus()},[captureSearch])
+ const filters:ShortcutFilters={query,categories:categoryFilter,scope,origin,state,editable:editability}
+ const matching=actions.filter(action=>(!only||only.has(action.id))&&matchesShortcut(action,filters))
+ const groups=groupShortcuts(matching)
+ const categoryCounts=groupShortcuts(actions.filter(action=>(!only||only.has(action.id))&&matchesShortcut(action,{...filters,categories:[]})))
+ const states:Record<ShortcutState,string>={modified:t('modified'),default:local('Padrão','Default'),unassigned:local('Sem atribuição','Unassigned'),disabled:local('Desativado','Disabled'),conflict:local('Conflito','Conflict')}
+ function expandAll(open:boolean){const next=new Set(open?categoryOrder:[]);setExpanded(next);localStorage.setItem(groupStorage,JSON.stringify([...next]))}
+ function toggleGroup(category:CommandCategory,open:boolean){
+  setExpanded(previous=>{const next=new Set(previous);if(open)next.add(category);else next.delete(category);localStorage.setItem(groupStorage,JSON.stringify([...next]));return next})
+ }
+ function openEditor(action:ShortcutAction,item:Assignment|undefined,opener:HTMLElement,duplicate=false){
+  setEditing({action,item,opener,duplicate});setKey(item?.rule.key??'');setCaptureSpecial(false);setError('')
+ }
+ function closeEditor(){const opener=editing?.opener;setEditing(undefined);requestAnimationFrame(()=>opener?.focus())}
+ useLayoutEffect(()=>{if(editing)capture.current?.focus()},[editing])
+ const newRule:Rule|undefined=editing?{command:editing.action.id,key,when:editing.item?.rule.when??baseRules([editing.action.row])[0]?.when,args:editing.item?.rule.args}:undefined
+ const conflicts=editing&&newRule&&key?actions.filter(action=>action.id!==editing.action.id&&action.items.some(item=>!item.disabled&&item.rule.key===key&&overlaps(action.row,editing.action.row,key)&&action.row.scope===editing.action.row.scope)):[]
+ const duplicate=editing&&newRule&&duplicateAssignment(editing.action,newRule,editing.duplicate?undefined:editing.item?.id)
+ async function save(){
+  if(!editing||!newRule||!newRule.key||duplicate||conflicts.length)return
+  setBusy(true)
+  try{
+   const ok=await changeAssignment(editing.action.id,editing.item&&!editing.duplicate?'edit':'add',editing.duplicate?undefined:editing.item,newRule)
+   if(ok){setSaved(editing.action.row.label);closeEditor()}else setError(t('settingsSaveFailed'))
+  }finally{setBusy(false)}
+ }
+ async function operate(action:ShortcutAction,item:Assignment|undefined,op:'primary'|'disable'|'enable'|'remove'|'restore'){
+  setError('')
+  if(await changeAssignment(action.id,op,item))setSaved(action.row.label)
+  else setError(t('settingsSaveFailed'))
+ }
+ function diagnose(action:ShortcutAction,item:Assignment|undefined,target:Element){
+  const combo=item?.rule.key??'',result=diagnoseShortcut(combo,target)
+  setDiagnostic({summary:[action.row.label,scopes[action.row.scope].label,combo||t('noShortcut')].join(' · '),
+   detail:[action.id,local('Vencedor: ','Winner: ')+(result.rule?.command??t('noShortcut')),
+    ...Object.entries(result.ctx).map(([name,value])=>name+' = '+value),
+    ...result.candidates.map(candidate=>[candidate.rule.command,candidate.rule.when??local('Sempre','Always'),String(candidate.active)].join(' · '))].join('\n')})
+ }
+ return <section className="shortcut-settings">
+  {!embedded&&<>
+   <div className="shortcut-search">
+    <label>{t('searchCommands')}<input type="search" name="command-search" autoComplete="off" ref={search} value={query} onChange={e=>setQuery(e.target.value)}/></label>
+    <button type="button" className="icon-button" data-capture-search aria-label={local('Capturar combinação para busca','Record shortcut to search')} onClick={()=>setCaptureSearch(true)}><Icon name="search"/></button>
+    {captureSearch&&<input data-key-capture ref={searchCapture} readOnly aria-label={t('pressTheNewShortcut')} onKeyDown={event=>{event.preventDefault();event.stopPropagation();if(event.key!=='Escape'){const value=eventKey(event.nativeEvent);if(!value)return;setQuery(value)}setCaptureSearch(false);search.current?.focus()}}/>}
+   </div>
+   <details className="shortcut-filters"><summary>{local('Filtros','Filters')}</summary>
+    <div className="shortcut-category-filters">{categoryOrder.map(category=><label key={category}><input type="checkbox" data-category-filter={category} checked={categoryFilter.includes(category)} onChange={e=>setCategories(e.target.checked?[...categoryFilter,category]:categoryFilter.filter(item=>item!==category))}/>{categories[category][lang]} <small>{categoryCounts.get(category)?.length??0}</small></label>)}</div>
+    <div className="shortcut-filter-options">
+     <label>{t('context')}<select data-filter-scope value={scope??''} onChange={e=>setScope((e.target.value||undefined) as Scope|undefined)}><option value="">{local('Todos','All')}</option>{Object.entries(scopes).map(([id,value])=><option key={id} value={id}>{value.label}</option>)}</select></label>
+     <label>{local('Origem','Origin')}<select data-filter-origin value={origin??''} onChange={e=>setOrigin((e.target.value||undefined) as CommandOrigin|undefined)}><option value="">{local('Todos','All')}</option>{Object.entries(origins).map(([id,value])=><option key={id} value={id}>{value}</option>)}</select></label>
+     <label>{local('Estado','State')}<select data-filter-state value={state??''} onChange={e=>setState((e.target.value||undefined) as ShortcutState|undefined)}><option value="">{local('Todos','All')}</option>{Object.entries(states).map(([id,value])=><option key={id} value={id}>{value}</option>)}</select></label>
+     <label>{local('Editabilidade','Editability')}<select data-filter-editable value={editability??''} onChange={e=>setEditability((e.target.value||undefined) as 'editable'|'readonly'|undefined)}><option value="">{local('Todos','All')}</option><option value="editable">{local('Editável','Editable')}</option><option value="readonly">{local('Somente leitura','Read-only')}</option></select></label>
+    </div>
+   </details>
+   <div className="settings-actions"><button type="button" onClick={()=>expandAll(true)}>{local('Expandir todos','Expand all')}</button><button type="button" onClick={()=>expandAll(false)}>{local('Recolher todos','Collapse all')}</button>
+    <button type="button" data-reset-keys disabled={!actions.some(action=>action.modified)} onClick={async()=>{if(await savePreferencePair(resetShortcutText(knownCommands())))setSaved(t('settingsSaved'))}}>{t('restoreDefaultShortcuts')}</button></div>
+  </>}
+  {saved&&<small data-saved-rule role="status">{t('settingsSaved')} · {saved}</small>}
+  {error&&<p role="alert">{error}</p>}
+  {diagnostic&&<section data-diagnostic><p role="status">{diagnostic.summary}</p><details><summary>{t('technicalInfo')}</summary><pre>{diagnostic.detail}</pre></details></section>}
+  <p className="shortcut-count" role="status">{matching.length===0?t('noCommandsFound'):matching.length===1?t('oneCommandFound'):t('commandsFoundCount',matching.length)}</p>
+  {!matching.length&&!embedded&&<button type="button" onClick={()=>{setQuery('');setCategories([]);setScope(undefined);setOrigin(undefined);setState(undefined);setEditability(undefined);search.current?.focus()}}>{t('clearSearch')}</button>}
+  {[...groups].map(([category,entries])=><details key={category} data-shortcut-category={category} className="shortcut-group" open={query?true:expanded.has(category)||embedded} onToggle={event=>{if(!query&&!embedded)toggleGroup(category,event.currentTarget.open)}}>
+   <summary>{categories[category][lang]} <small>({entries.length})</small></summary>
+   {[...new Set(entries.map(action=>action.subcategory))].map(sub=><section className="shortcut-subcategory" key={sub}><h3>{subcategories[sub]?.[lang]??sub}</h3><div className="settings-card shortcut-card">
+   {entries.filter(action=>action.subcategory===sub).map(action=>{
+    const primary=effectivePrimary(action)
+    const status=shortcutStates(action)
+    return <div key={action.id} className="shortcut-row" data-command={action.row.id} data-command-id={action.id} title={action.id}>
+     <div className="shortcut-row-copy"><strong>{action.row.label}</strong><small>{origins[action.origin]} · {scopes[action.row.scope].label}</small>
+      <div className="shortcut-states">{status.filter(value=>value!=='default').map(value=><span key={value} data-shortcut-state={value}>{states[value]}</span>)}{action.readonly&&<span title={local('Somente leitura','Read-only')}>🔒</span>}</div>
+     </div>
+     <div className="shortcut-assignments">
+      {action.items.map(item=>{
+       const binding=bindingForAssignment(action,item)
+       return <div key={item.id} className="shortcut-assignment" data-binding-id={binding.id} data-command={binding.id===action.row.id?undefined:binding.id} data-assignment-id={item.id} data-disabled={item.disabled||undefined}>
+        <div className="shortcut-assignment-main">
+         {action.readonly?<KeyChips value={item.rule.key}/>:<button className="shortcut-chip" type="button" aria-label={t('changeNamedShortcut',action.row.label)} onClick={e=>openEditor(action,item,e.currentTarget)}><KeyChips value={item.rule.key}/></button>}
+         {action.items.length>1&&primary?.id===item.id&&<small data-primary>{t('rulePrimary')}</small>}
+        </div>
+        <small className="shortcut-condition" title={item.rule.when}>{scopes[binding.scope].label} · {item.rule.when||local('Sempre','Always')}</small>
+        {!action.readonly&&<div className="shortcut-row-actions"><MenuButton role="menu" label={action.row.label} buttonLabel={action.row.label} button="…" className="shortcut-actions">{close=><>
+         {(['primary',item.disabled?'enable':'disable','remove'] as const).map(op=><button type="button" role="menuitem" key={op} data-rule-action={op} onClick={()=>{close();void operate(action,item,op)}}>{t(({primary:'rulePrimary',enable:'ruleEnable',disable:'ruleDisable',remove:'remove'} as const)[op])}</button>)}
+         <button type="button" role="menuitem" data-rule-action="restore" onClick={()=>{close();void operate(action,item,'restore')}}>{t('restorePreference')}</button>
+         <button type="button" role="menuitem" data-diagnose onClick={event=>{close();diagnose(action,item,event.currentTarget)}}>{t('shortcutDiagnostic')}</button>
+        </>}</MenuButton></div>}
+       </div>
+      })}
+      {!action.items.length&&<KeyChips value=""/>}
+      {!action.readonly&&<div className="shortcut-row-actions shortcut-add-actions"><button type="button" data-add-shortcut className="ghost-button" onClick={event=>openEditor(action,undefined,event.currentTarget)}>{local('Adicionar atalho','Add shortcut')}</button>{action.modified&&<button type="button" data-restore-command className="icon-button" title={t('restorePreference')} aria-label={t('restorePreference')} onClick={()=>void operate(action,undefined,'restore')}><Icon name="restore"/></button>}</div>}
+     </div>
+    </div>
+   })}</div></section>)}
+  </details>)}
+  {editing&&<Dialog label={t('changeShortcut')} onClose={closeEditor}><h2>{editing.action.row.label}</h2>
+    <label>{t('pressTheNewShortcut')}<input data-key-capture readOnly ref={capture} value={key} onKeyDown={event=>{
+     if(!captureSpecial&&event.key==='Escape'){event.preventDefault();event.stopPropagation();closeEditor();return}
+     if(!captureSpecial&&event.key==='Tab')return
+     event.preventDefault();event.stopPropagation()
+     const next=eventKey(event.nativeEvent);if(next){setKey(next);setCaptureSpecial(false)}
+    }}/></label>
+    {!!conflicts.length&&<p role="alert">{t('shortcutAlreadyAssigned',conflicts.map(action=>action.row.label).join(', '))}</p>}
+    {duplicate&&<p role="alert">{local('Esta atribuição já existe.','This assignment already exists.')}</p>}
+    <div className="dialog-actions"><button type="button" onClick={closeEditor}>{t('cancel')}</button><button type="button" aria-pressed={captureSpecial} onClick={()=>{setCaptureSpecial(true);capture.current?.focus()}}>{t('recordANavigationKey')}</button><button type="button" data-apply-key className="primary" disabled={!key||busy||duplicate||!!conflicts.length} onClick={()=>void save()}>{t('apply')}</button></div>
+  </Dialog>}
+ </section>
 }
