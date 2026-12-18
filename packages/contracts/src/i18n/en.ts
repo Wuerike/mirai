@@ -377,6 +377,9 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    ruleEnable: "Enable",
+    ruleDisable: "Disable",
+    rulePrimary: "Primary",
     shortcutDiagnostic: "Diagnostics",
     noShortcut: "No shortcut",
     installFolder: "Installation folder",

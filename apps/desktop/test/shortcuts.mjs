@@ -397,6 +397,8 @@ for(const ac of ['08','09','10','11','12'])test('VSC-06 AC-'+ac+' Keyboard rules
   assert.equal(await page.eval(()=>document.querySelector('[data-key-capture]').value),'Ctrl+B')
   return
  }
+ await page.eval(s=>document.querySelector(s+' .shortcut-actions').click(),selector)
+ await waitFor(page,()=>document.querySelector('.menu:popover-open [data-diagnose]'))
  if(ac==='11'){
   await page.eval(()=>document.querySelector('[data-command="app.toggleNavigation"] [data-diagnose]').click())
   const report=await page.eval(()=>document.querySelector('[data-diagnostic]').textContent)

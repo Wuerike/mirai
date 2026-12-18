@@ -379,6 +379,9 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    ruleEnable: "Reativar",
+    ruleDisable: "Desativar",
+    rulePrimary: "Principal",
     shortcutDiagnostic: "Diagnóstico",
     noShortcut: "Sem atalho",
     installFolder: "Pasta de instalação",

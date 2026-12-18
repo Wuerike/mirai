@@ -1,4 +1,5 @@
-import {inspectShortcut,modifyRule} from "./keyboard"
+import {MenuButton} from '../ui/Menu'
+import {inspectShortcut,modifyRule,userRules} from "./keyboard"
 import {commandId} from "./keymap"
 import { Dialog } from '../ui/Dialog'
 import { effective,eventKey,saveBindings,useBindings } from './keyboard'
@@ -76,7 +77,7 @@ export function Shortcuts(){
         <button type="button" aria-pressed={captureNavigation} onClick={()=>{setCaptureNavigation(true);captureInput.current?.focus()}}>{t('recordANavigationKey')}</button>
         <button type="button" data-apply-key className="primary" disabled={!key||!!conflicts.length||busy} onClick={()=>void save({...overrides,[editing.id]:key})}>{t('apply')}</button></div>
     </Dialog>}
-    {saved&&<small data-saved-rule role="status">Salvo · {saved}</small>}
+    {saved&&<small data-saved-rule role="status">{t('settingsSaved')} · {saved}</small>}
     {diagnostic&&<div data-diagnostic>
       <p role="status">{diagnostic.summary}</p>
       <details><summary>{t('technicalInfo')}</summary><pre style={{whiteSpace:'pre-wrap',userSelect:'text'}}>{diagnostic.detail}</pre></details>
@@ -92,15 +93,22 @@ export function Shortcuts(){
       <tbody>{entries.map(row=>
         <tr key={row.id} data-command={row.id}><th scope="row">{row.label}</th><td>{scopes[row.scope].label}{row.when&&<small>{row.when}</small>}
           {row.native===false&&<small>{t('nativeNavigation')}</small>}</td><td>{row.readonly?<kbd>—</kbd>:<button type="button" aria-label={t('changeNamedShortcut',row.label)} onClick={e=>{opener.current=e.currentTarget;setEditing(row);setKey('')}}><kbd>{effective(row)||'—'}</kbd></button>}
-          {!row.readonly&&<details className="shortcut-actions"><summary aria-label={row.label}>…</summary><div className="settings-actions">
-           {['primary','disable','enable','remove'].map((action,i)=><button key={action} type="button" data-rule-action={action} onClick={async()=>{if(await modifyRule(row,action))setSaved(row.label)}}>{['Principal','Desativar','Reativar','Remover'][i]}</button>)}
-           <button type="button" data-diagnose onClick={e=>{
+          {!row.readonly&&<MenuButton role="menu" label={row.label} buttonLabel={row.label} button="…" className="shortcut-actions">
+          {close=><>
+           {(userRules().some(rule=>rule.command==='-'+commandId(row.id)&&!rule.key)?['enable'] as const:['primary','disable','remove'] as const).map(action=>
+             <button type="button" role="menuitem" key={action} data-rule-action={action} onClick={async()=>{
+               close()
+               try{if(await modifyRule(row,action))setSaved(row.label)}catch(err){setError(String(err))}
+             }}>{t(({primary:'rulePrimary',disable:'ruleDisable',enable:'ruleEnable',remove:'remove'} as const)[action])}</button>)}
+           <button type="button" role="menuitem" data-diagnose onClick={e=>{
+            close()
             const {ctx,rule,candidates}=inspectShortcut(effective(row),e.currentTarget)
             report({summary:[row.label,scopes[row.scope].label,effective(row)||t('noShortcut')].join(' · '),
               detail:[commandId(row.id),rule?.command!==commandId(row.id)&&rule?.command,
                 Object.entries(ctx).filter(([,active])=>active).map(([key])=>key).join(', '),
                 ...candidates.map(c=>[c.rule.when,c.rule.command,String(c.active)].filter(Boolean).join(' · '))].filter(Boolean).join('\n')})
-           }}>{t('shortcutDiagnostic')}</button></div></details>}</td></tr>)}</tbody>
+           }}>{t('shortcutDiagnostic')}</button></>}
+          </MenuButton>}</td></tr>)}</tbody>
       </table></details>)}
   </section>
 }
