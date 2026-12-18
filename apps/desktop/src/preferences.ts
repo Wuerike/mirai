@@ -6,6 +6,7 @@ import {mergeDocuments} from '../../../packages/contracts/src/merge'
 import {invalidSetting,type Settings} from '../../../packages/contracts/src/catalog'
 
 type Doc='settings'|'keys'
+type Documents=Record<Doc,string>
 function validate(doc:Doc,text:string){
  const model=readConfig(text,doc==='keys') as Settings
  if(doc==='settings'){
@@ -57,21 +58,43 @@ export class Preferences{
   })
  }
  close(){clearTimeout(this.timer);this.watcher?.close()}
+ private async prepare(doc:Doc,base:string,next:string){
+  const path=this.file(doc),raw=await readProfileFile(path)
+  const disk=raw??(doc==='keys'?'[]':'{}')
+  validate(doc,next)
+  if(base===disk||next===disk)return {path,raw,text:next,conflicts:[] as string[]}
+  validate(doc,base);validate(doc,disk)
+  const merged=mergeDocuments(doc,base,next,disk)
+  return {path,raw,text:merged.conflicts.length?disk:merged.text,conflicts:merged.conflicts.map(item=>item.id)}
+ }
  save(doc:Doc,base:string,next:string){
   return this.queue(async()=>{
    if(doc!=='keys'&&doc!=='settings')throw Error('Unknown document')
-   const path=this.file(doc),raw=await readProfileFile(path)
-   const disk=raw??(doc==='keys'?'[]':'{}')
-   validate(doc,next)
-   let text=next
-   if(base!==disk&&next!==disk){
-    validate(doc,base);validate(doc,disk)
-    const merged=mergeDocuments(doc,base,next,disk)
-    if(merged.conflicts.length)return {text:disk,conflicts:merged.conflicts.map(item=>item.id)}
-    text=merged.text
+   const {path,raw,text,conflicts}=await this.prepare(doc,base,next)
+   if(!conflicts.length&&text!==raw){await replaceProfileFile(path,raw,text);this.changed()}
+   return {text,conflicts}
+  })
+ }
+ savePair(base:Documents,next:Documents){
+  return this.queue(async()=>{
+   const settings=await this.prepare('settings',base.settings,next.settings)
+   const keys=await this.prepare('keys',base.keys,next.keys)
+   const documents={settings,keys}
+   if(!settings.conflicts.length&&!keys.conflicts.length){
+    if(settings.raw===null||keys.raw===null)throw Error('Missing profile document')
+    const written:typeof settings[]=[]
+    try{
+     for(const item of [settings,keys])if(item.text!==item.raw){
+      await replaceProfileFile(item.path,item.raw,item.text)
+      written.push(item)
+     }
+    }catch(error){
+     for(const item of written.reverse())await replaceProfileFile(item.path,item.text,item.raw as string)
+     throw error
+    }
+    if(written.length)this.changed()
    }
-   if(text!==raw){await replaceProfileFile(path,raw,text);this.changed()}
-   return {text,conflicts:[] as string[]}
+   return Object.fromEntries(Object.entries(documents).map(([doc,{text,conflicts}])=>[doc,{text,conflicts}])) as Record<Doc,{text:string,conflicts:string[]}>
   })
  }
 }

@@ -29,6 +29,7 @@ async function start() {
     }
     return prefs.save(doc,base,next)
   })
+  ipcMain.handle("preferences:pair",(_,base,next)=>{if(existsSync(join(dir,"fail-preference-save")))throw Error("write failed");return prefs.savePair(base,next)})
   app.once("will-quit",()=>prefs.close())
   const navigatorPlatform=process.env.MIRAI_FIXTURE_PLATFORM
   const preload=navigatorPlatform ? 'dist/desktop-test-preload.cjs' : 'dist/desktop/preload.cjs'

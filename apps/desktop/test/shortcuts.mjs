@@ -480,3 +480,17 @@ test('SET commands across editor and native menu',async t=>{
  await changeKey(page,native,'Ctrl+Alt+F6')
  assert.equal((await page.menuShortcuts()).find(row=>row.role==='reload').accelerator,'Ctrl+Alt+F6')
 })
+
+test('RULE-PRESENTATION persists primary and disabled metadata in the profile',async t=>{
+ const page=await desktop(t)
+ await shortcuts(page)
+ const row='[data-command="app.toggleNavigation"]'
+ await page.eval(row=>document.querySelector(row+' .shortcut-actions').click(),row)
+ await page.eval(row=>document.querySelector(row+' [data-rule-action=primary]').click(),row)
+ await waitFor(page,()=>document.querySelector('[data-saved-rule]'))
+ const settings=JSON.parse(await readFile(join(page.dir,'electron','settings.json'),'utf8'))
+ assert.ok(settings['mirai.keybindingsPresentation']['workbench.action.toggleSidebarVisibility'].primary)
+ await page.reload()
+ await shortcuts(page)
+ assert.match(await page.eval(row=>document.querySelector(row).textContent,row),/Ctrl\+B/)
+})

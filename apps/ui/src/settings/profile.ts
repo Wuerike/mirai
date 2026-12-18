@@ -8,7 +8,8 @@ import {editConfig,readConfig} from '../../../../packages/contracts/src/jsonc'
 import {mergeDocuments} from '../../../../packages/contracts/src/merge'
 
 type Doc='settings'|'keys'
-type Conflict={doc:Doc,base:string,next:string,disk:string,fields:string[]}
+type Documents=Record<Doc,string>
+type Conflict={doc:Doc,base:string,next:string,disk:string,fields:string[],pair?:{base:Documents,next:Documents}}
 type SaveStatus={phase:'saving'|'saved'|'failed',field:string,retry?:()=>void}
 let clearStatus:ReturnType<typeof setTimeout>|undefined
 let state={autosave:undefined as SaveStatus|undefined,settings:'{}',keys:'[]',values:{...defaults} as Settings,error:'',conflict:undefined as Conflict|undefined}
@@ -127,10 +128,26 @@ function submitSettings(base:string,text:string,field:string){
   return ok
  })
 }
+export async function savePreferencePair(next:Documents,base:Documents={settings:state.settings,keys:state.keys}){
+ try{
+  const result=await window.mirai?.savePreferencePair?.(base,next)
+  if(result)for(const doc of ['settings','keys'] as const){
+   if(result[doc].conflicts.length){
+    publish({conflict:{doc,base:base[doc],next:next[doc],disk:result[doc].text,fields:result[doc].conflicts,pair:{base,next}}})
+    return false
+   }
+  }
+  accept('settings',result?.settings.text??next.settings)
+  accept('keys',result?.keys.text??next.keys)
+  publish({conflict:undefined})
+  return true
+ }catch(error){publish({error:String(error)});return false}
+}
 export async function resolveConflict(choices:Record<string,boolean>){
  const c=state.conflict
  if(!c)return
  const merged=mergeDocuments(c.doc,c.base,c.next,c.disk,choices)
  if(merged.conflicts.length)return false
+ if(c.pair)return savePreferencePair({...c.pair.next,[c.doc]:merged.text},{...c.pair.base,[c.doc]:c.disk})
  return saveDocument(c.doc,merged.text,c.disk)
 }

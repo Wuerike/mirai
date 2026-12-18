@@ -127,6 +127,7 @@ export interface DesktopApi {
   writeDefaultFiles?: (settings:string,keys:string)=>Promise<void>
   openPreferences?: (settings:string,keys:string,initialize?:boolean)=>Promise<{settings:string,keys:string}>
   savePreferenceFile?: (doc:"settings"|"keys",base:string,next:string)=>Promise<{text:string,conflicts:string[]}>
+  savePreferencePair?: (base:Record<"settings"|"keys",string>,next:Record<"settings"|"keys",string>)=>Promise<Record<"settings"|"keys",{text:string,conflicts:string[]}>>
   watchPreferences?: (notify:()=>void)=>void
   updates?: {
     snapshot: () => Promise<UpdateSnapshot|undefined>

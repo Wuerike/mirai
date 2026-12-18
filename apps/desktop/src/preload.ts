@@ -7,6 +7,7 @@ const api = {
   writeDefaultFiles:(settings:string,keys:string)=>ipcRenderer.invoke('preferences:defaults',settings,keys),
   openPreferences:(settings:string,keys:string,initialize=true)=>ipcRenderer.invoke("preferences:open",settings,keys,initialize),
   savePreferenceFile:(doc:string,base:string,next:string)=>ipcRenderer.invoke("preferences:save",doc,base,next),
+  savePreferencePair:(base:Record<string,string>,next:Record<string,string>)=>ipcRenderer.invoke('preferences:pair',base,next),
   watchPreferences:(notify:()=>void)=>{ipcRenderer.on("preferences:changed",()=>notify())},
   updates: updateApi(ipcRenderer),
   initialLocale: resolveLocale(process.argv.find(arg => arg.startsWith('--mirai-locale='))?.slice('--mirai-locale='.length)),

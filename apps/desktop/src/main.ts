@@ -151,6 +151,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('preferences:defaults',(event,settings,keys)=>{verified(event);return preferences.writeDefaults(settings,keys)})
   ipcMain.handle("preferences:open",(event,settings,keys,initialize)=>{verified(event);return preferences.open(settings,keys,initialize)})
   ipcMain.handle("preferences:save",(event,doc,base,next)=>{verified(event);return preferences.save(doc,base,next)})
+  ipcMain.handle("preferences:pair",(event,base,next)=>{verified(event);return preferences.savePair(base,next)})
   registerUpdateIpc(ipcMain,verified,updates?.controller)
   ipcMain.handle('mirai:command', (event, request) => { verified(event); return gateway.commandResult(request, language.value) })
   ipcMain.handle('mirai:menuKeys',(event,value)=>{verified(event);language.keys(value)})

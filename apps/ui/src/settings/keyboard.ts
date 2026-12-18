@@ -1,7 +1,7 @@
 import {useSyncExternalStore} from 'react'
-import {profile,saveDocument} from './profile'
+import {profile,saveDocument,savePreferencePair,observeProfile} from './profile'
 import {readConfig,editConfig} from '../../../../packages/contracts/src/jsonc'
-import {validRule,effectiveRules,resolveKeys,normalizeKey,type Rule} from '../../../../packages/contracts/src/bindings'
+import {validRule,effectiveRules,resolveKeys,normalizeKey,assignmentId,presentAssignments,primaryAssignment,type KeyPresentation,type Rule,type Assignment} from '../../../../packages/contracts/src/bindings'
 import {conditionKeys,matchesWhen,type Context} from '../../../../packages/contracts/src/when'
 import {ChordState} from '../../../../packages/contracts/src/chords'
 import {appBindings,baseRules,commandId,platformKey,scopes,type Binding,type Scope,type Sidebar,type TabNavigation} from './keymap'
@@ -97,23 +97,106 @@ export async function saveBindings(value:Overrides){
  if(!await writeRules(next))throw Error('Não foi possível salvar os atalhos')
 }
 
-export async function modifyRule(row:Binding,action:string){
- const command=commandId(row.id)
- const rules=userRules()
- const meta=JSON.parse(localStorage.getItem('mirai.keyPresentation')??'{}')
- if(action==='primary')meta[command]={primary:effective(row)}
- else{
-  const saved=rules.filter(r=>canonicalCommand(r.command)===command)
-  const next=rules.filter(r=>canonicalCommand(r.command)!==command&&canonicalCommand(r.command)!=='-'+command)
-  if(action==='enable')next.push(...(meta[command]?.saved??[]))
-  else next.push({command:'-'+command,key:''})
-  if(!await writeRules(next))return false
-  meta[command]=action==='disable'?{saved}:undefined
- }
- localStorage.setItem('mirai.keyPresentation',JSON.stringify(meta))
- return true
+export const presentationKey='mirai.keybindingsPresentation'
+export function keyPresentation():KeyPresentation{
+ const value=profile().values[presentationKey]
+ return value&&typeof value==='object'&&!Array.isArray(value)?value as KeyPresentation:{}
 }
-
+export function assignments(command:string){
+ const rules=resolvedRules().filter(rule=>rule.command===command)
+ return presentAssignments(rules,keyPresentation()[command])
+}
+export function actionModified(command:string){
+ const meta=keyPresentation()[command]
+ return !!(meta?.primary||meta?.order?.length||meta?.disabled?.length||meta?.unassigned||canonicalRules().some(rule=>rule.command===command||rule.command==='-'+command))
+}
+export function knownCommands(){return new Set(commandRows().map(row=>commandId(row.id)))}
+export function ruleText(next:Rule[]){
+ let text=profile().keys
+ const original=readConfig(text,true) as unknown[]
+ for(let i=original.length-1;i>=0;i--){
+  const row=original[i]
+  if(validRule(row)&&!next.some(r=>JSON.stringify(r)===JSON.stringify(row)))text=editConfig(text,[i],undefined)
+ }
+ for(const row of next)if(!original.some(r=>JSON.stringify(r)===JSON.stringify(row)))text=editConfig(text,[-1],row)
+ return text
+}
+export function resetShortcutText(commands:Set<string>){
+ const next=userRules().filter(rule=>!commands.has(canonicalCommand(rule.command).replace(/^-/,'')))
+ const meta={...keyPresentation()}
+ for(const command of commands)delete meta[command]
+ return {keys:ruleText(next),settings:editConfig(profile().settings,[presentationKey],Object.keys(meta).length?meta:undefined)}
+}
+export type RuleAction='primary'|'disable'|'enable'|'remove'|'restore'|'add'|'edit'|'reorder'
+export async function changeAssignment(command:string,action:RuleAction,item?:Assignment,replacement?:Rule,order?:string[],reassign?:Assignment){
+ const raw=userRules()
+ let next=[...raw]
+ const meta={...keyPresentation()}
+ const previous=meta[command]??{}
+ let state={...previous,disabled:[...(previous.disabled??[])]}
+ const remove=(target:Assignment)=>{
+  if(target.disabled){
+   state.disabled=state.disabled.filter(rule=>assignmentId(rule)!==target.id)
+   return
+  }
+  const existing=next.findIndex(rule=>assignmentId(canonicalRules([rule])[0])===target.id)
+  if(existing>=0)next.splice(existing,1)
+  else next.push({command:'-'+target.rule.command,key:target.rule.key,when:target.rule.when})
+ }
+ if(action==='primary'&&item)state.primary=item.id
+ else if(action==='reorder'&&order)state.order=order
+ else if(action==='restore'&&!item){
+  const reset=resetShortcutText(new Set([command]))
+  return savePreferencePair(reset)
+ }else if(action==='restore'&&item){
+  remove(item)
+  const defaultRule=defaultRules().find(rule=>rule.command===command&&normalizeKey(rule.key)===normalizeKey(item.rule.key))??defaultRules().find(rule=>rule.command===command)
+  if(defaultRule){
+   next=next.filter(rule=>canonicalCommand(rule.command)!=='-'+command||!!rule.key&&normalizeKey(rule.key)!==normalizeKey(defaultRule.key))
+  }
+  state.unassigned=false
+ }else if(action==='enable'&&item){
+  state.disabled=state.disabled.filter(rule=>assignmentId(rule)!==item.id)
+  const standard=defaultRules().some(rule=>assignmentId(rule)===item.id)
+  next=next.filter(rule=>canonicalCommand(rule.command)!=='-'+command||!!rule.key&&normalizeKey(rule.key)!==normalizeKey(item.rule.key))
+  if(!standard)next.push(item.rule)
+  state.unassigned=false
+ }else if(action==='disable'&&item){
+  remove(item);state.disabled.push(item.rule)
+ }else if(action==='remove'&&item){
+  remove(item)
+  if(assignments(command).filter(assignment=>assignment.id!==item.id).length===0){
+   next=next.filter(rule=>canonicalCommand(rule.command)!==command&&canonicalCommand(rule.command)!=='-'+command)
+   next.push({command:'-'+command,key:''});state.unassigned=true
+  }
+ }else if(replacement&&(action==='add'||action==='edit')){
+  const id=assignmentId(replacement)
+  if(assignments(command).some(assignment=>assignment.id===id&&assignment.id!==item?.id))return false
+  if(item)remove(item)
+  if(reassign){
+   const rival=next.findIndex(rule=>assignmentId(canonicalRules([rule])[0])===reassign.id)
+   if(rival>=0)next.splice(rival,1)
+   else next.push({command:'-'+reassign.rule.command,key:reassign.rule.key,when:reassign.rule.when})
+  }
+  // A command without assignments still suppresses new defaults. Explicit
+  // additions are evaluated after the removal rule.
+  next.push(replacement);state.unassigned=false
+  if(item?.id===state.primary)state.primary=id
+  if(state.order&&item)state.order=state.order.map(value=>value===item.id?id:value)
+ }
+ if(!state.disabled.length)delete (state as {disabled?:Rule[]}).disabled
+ if(!state.primary&&!state.order?.length&&!state.disabled?.length&&!state.unassigned)delete meta[command]
+ else meta[command]=state
+ const settings=editConfig(profile().settings,[presentationKey],Object.keys(meta).length?meta:undefined)
+ return savePreferencePair({settings,keys:ruleText(next)})
+}
+export async function modifyRule(row:Binding,action:string){
+ const command=commandId(row.id),items=assignments(command)
+ const item=items.find(assignment=>normalizeKey(assignment.rule.key)===normalizeKey(effective(row)))??items[0]
+ if(action==='enable')return changeAssignment(command,'enable',items.find(assignment=>assignment.disabled))
+ if(!item)return false
+ return changeAssignment(command,action as RuleAction,item)
+}
 function refreshBindings(){
  const rows=commandRows(),rules=resolvedRules(rows),explicit=canonicalRules()
  contextNames=[...new Set([...defaultRules(),...explicit].flatMap(rule=>conditionKeys(rule.when)??[]))]
@@ -123,7 +206,8 @@ function refreshBindings(){
   const assigned=rules.filter(rule=>rule.command===command)
   const custom=assigned.filter(rule=>explicit.some(item=>item.command===rule.command&&normalizeKey(item.key)===normalizeKey(rule.key)&&item.when===rule.when))
   const same=assigned.find(rule=>normalizeKey(rule.key)===normalizeKey(row.defaultKey))
-  const value=custom[0]?.key??same?.key??assigned[0]?.key??''
+  const primary=primaryAssignment(presentAssignments(assigned,keyPresentation()[command]),keyPresentation()[command])
+  const value=(keyPresentation()[command]?.primary?primary?.rule.key:undefined)??custom[0]?.key??same?.key??assigned[0]?.key??''
   if(value!==row.defaultKey)next[row.id]=value
  }
  publish(next)
@@ -140,7 +224,8 @@ function syncMenuBindings(target:Element|null){
  const keys:Record<string,string>={}
  for(const row of native){
   const candidates=rules.filter(rule=>rule.command===commandId(row.id)&&rule.key&&!rule.key.includes(' '))
-  const rule=[...candidates].reverse().find(rule=>matchesWhen(rule.when,ctx))
+  const command=commandId(row.id)
+  const rule=primaryAssignment(presentAssignments(candidates,keyPresentation()[command]),keyPresentation()[command],ctx)?.rule
   if(rule&&rule.key!==row.defaultKey)keys[row.command??'']=rule.key
   else if(!candidates.length&&row.defaultKey)keys[row.command??'']=''
  }
@@ -242,7 +327,20 @@ function dispatchRule(rule:Rule,row:Binding,event:KeyboardEvent,target:Element,e
 }
 export function startKeyboard(){
  refreshBindings()
+ try{
+  const old=JSON.parse(localStorage.getItem('mirai.keyPresentation')??'{}') as Record<string,{primary?:string;saved?:Rule[]}>
+  if(Object.keys(old).length&&!Object.keys(keyPresentation()).length){
+   const meta:KeyPresentation={}
+   for(const [command,value] of Object.entries(old)){
+    const rule=resolvedRules().find(rule=>rule.command===command&&normalizeKey(rule.key)===normalizeKey(value.primary??''))
+    meta[command]={primary:rule?assignmentId(rule):undefined,disabled:value.saved}
+   }
+   void savePreferencePair({settings:editConfig(profile().settings,[presentationKey],meta),keys:profile().keys}).then(ok=>{if(ok)localStorage.removeItem('mirai.keyPresentation')})
+  }
+ }catch{/* Invalid legacy metadata is ignored. */}
  window.addEventListener('mirai-keys',refreshBindings)
+ let presentationRevision=profile().values[presentationKey]
+ observeProfile(()=>{const next=profile().values[presentationKey];if(next!==presentationRevision){presentationRevision=next;refreshBindings()}})
  window.addEventListener('mirai-locale',()=>{catalogCache=undefined;baseCache=undefined;refreshBindings()})
  // Catalog loading stays off the first renderer paint, while each editor also
  // registers its commands when constructed.

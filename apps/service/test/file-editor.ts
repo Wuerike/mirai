@@ -483,7 +483,7 @@ test('preference search by key and localized title',()=>{
 test('restore removes only selected override',()=>{
  assert.deepEqual(readConfig(editConfig('{"editor.fontSize":14,"other":5}',["editor.fontSize"],undefined)),{other:5})
 })
-import {normalizeKey,resolveKeys} from '../../../packages/contracts/src/bindings'
+import {assignmentId,normalizeKey,presentAssignments,primaryAssignment,resolveKeys} from '../../../packages/contracts/src/bindings'
 import {conditionKeys,matchesWhen} from '../../../packages/contracts/src/when'
 const shared=[{key:'ctrl+b',command:'global'},{key:'ctrl+b',command:'bold',when:'markdownFocus'}]
 function resolve(rules:typeof shared,keys='ctrl+b',base:typeof shared=[]){
@@ -530,6 +530,20 @@ test('COMMAND-CATALOG groups alternative technical IDs and contextual defaults',
   assert.deepEqual(conditionKeys('editorTextFocus && (!editorReadonly || editorLangId == markdown)'),['editorTextFocus','editorReadonly','editorLangId'])
   assert.equal(conditionKeys('editorTextFocus && ('),undefined)
  }finally{if(previous)Object.defineProperty(globalThis,'navigator',previous)}
+})
+test('RULE-PRESENTATION separates main selection and visual order from execution',async t=>{
+ const {p}=profileFixture(t)
+ const a={command:'a',key:'f7'},b={command:'a',key:'f8'}
+ const meta={order:[assignmentId(b),assignmentId(a)],primary:assignmentId(a),disabled:[{command:'a',key:'f9'}]}
+ const items=presentAssignments([a,b],meta)
+ assert.deepEqual(items.map(item=>[item.rule.key,item.disabled]),[['f8',false],['f7',false],['f9',true]])
+ assert.equal(primaryAssignment(items,meta)?.rule.key,'f7')
+ assert.equal(resolveKeys([], [a,b], 'f8', {}, new Set(['a'])).rule?.key,'f8')
+ await p.open('{}','[]')
+ const next={settings:JSON.stringify({'mirai.keybindingsPresentation':{a:meta}}),keys:JSON.stringify([a,b])}
+ const result=await p.savePair({settings:'{}',keys:'[]'},next)
+ assert.deepEqual(result.settings.conflicts,[])
+ assert.deepEqual(await p.open('{}','[]'),next)
 })
 test('prefix expires or resets when focus moves',()=>{
  const state=new ChordState()

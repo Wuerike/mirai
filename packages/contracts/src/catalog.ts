@@ -31,6 +31,7 @@ export const preferenceCatalog = {
  'workbench.iconTheme':{category:'appearance',group:'theme',title:localized('Ícones de arquivos','File icons'),description:localized('Tema dos ícones de arquivos e pastas.','File and folder icon theme.'),defaultValue:'vs-seti',validate:(value:unknown)=>value===null||typeof value==='string'},
  'workbench.colorCustomizations':{category:'appearance',group:'colors',title:localized('Personalizações de cores','Color customizations'),description:localized('Sobrescritas das cores compatíveis com VS Code.','Overrides of VS Code compatible colors.'),defaultValue:{}},
  'mirai.colors':{category:'appearance',group:'colors',title:localized('Cores','Colors'),description:localized('Cores personalizadas do Mirai.','Mirai custom colors.'),defaultValue:{},validate:(value:unknown)=>object(value)&&Object.values(value).every(color=>typeof color==='string'&&/^#[0-9a-f]{6}$/i.test(color))},
+ 'mirai.keybindingsPresentation':{category:'preferences',group:'internal',title:localized('Apresentação de atalhos','Shortcut presentation'),description:localized('Ordem, atalho principal e atribuições desativadas.','Order, primary shortcut and disabled assignments.'),defaultValue:{}},
  'mirai.locale':{category:'appearance',group:'language',title:localized('Idioma','Language'),description:localized('Idioma da interface.','Interface language.'),defaultValue:'en',options:supportedLocales},
  'mirai.sessions.defaultAgent':{category:'sessions',group:'agent',title:localized('Agente padrão','Default agent'),description:localized('Agente usado nas novas sessões.','Agent used for new sessions.'),defaultValue:'claude',options:Object.keys(providerNames)},
  'mirai.sessions.archiveDays':{category:'archive',group:'retention',title:localized('Prazo padrão de exclusão','Default deletion period'),description:localized('Quantidade de dias para retenção de atividades arquivadas.','Number of days to retain archived activities.'),defaultValue:15},
@@ -44,7 +45,7 @@ export const defaults=Object.fromEntries(entries.map(([key,definition])=>[key,de
  [Key in PreferenceKey]:(typeof preferenceCatalog)[Key]['defaultValue']
 }
 export const choices:Partial<Record<string,readonly string[]>>=Object.fromEntries(entries.filter(([,definition])=>definition.options).map(([key,definition])=>[key,definition.options]))
-export const labels:Record<string,string>=Object.fromEntries(entries.filter(([,definition])=>definition.category==='preferences').map(([key,definition])=>[key,definition.title['pt-BR']]))
+export const labels:Record<string,string>=Object.fromEntries(entries.filter(([,definition])=>definition.category==='preferences'&&definition.group!=='internal').map(([key,definition])=>[key,definition.title['pt-BR']]))
 
 export function invalidSetting(values:Settings){
  return Object.keys(values).find(key=>{
@@ -63,6 +64,6 @@ export function findPreferences(search:string,locale:Locale='pt-BR'){
  const terms=normalizePreferenceSearch(search.trim()).split(/\s+/)
  return entries.filter(([key,definition])=>{
   const text=normalizePreferenceSearch([key,definition.title[locale],definition.description[locale],definition.group].join(' '))
-  return terms.every(term=>text.includes(term))
+  return definition.group!=='internal'&&terms.every(term=>text.includes(term))
  }).map(([key])=>key)
 }

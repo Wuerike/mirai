@@ -29,3 +29,23 @@ export function resolveKeys(base:Rule[],rules:Rule[],keys:string,ctx:Context,kno
  const pending=!!winner&&normalizeKey(winner.key)!==combo
  return {rule:pending?undefined:winner,pending,candidates}
 }
+
+export interface CommandPresentation {
+ order?:string[]
+ primary?:string
+ disabled?:Rule[]
+ unassigned?:boolean
+}
+export type KeyPresentation=Record<string,CommandPresentation>
+export const assignmentId=(rule:Rule)=>JSON.stringify([rule.command,normalizeKey(rule.key),rule.when??'',rule.args??null])
+export interface Assignment {id:string;rule:Rule;disabled:boolean}
+export function presentAssignments(active:Rule[],meta:CommandPresentation={}):Assignment[]{
+ const merged=[...active.map(rule=>({id:assignmentId(rule),rule,disabled:false})),...(meta.disabled??[]).map(rule=>({id:assignmentId(rule),rule,disabled:true}))]
+ const unique=[...new Map(merged.map(item=>[item.id,item])).values()]
+ const position=(id:string)=>{const index=meta.order?.indexOf(id)??-1;return index<0?Infinity:index}
+ return unique.sort((a,b)=>position(a.id)-position(b.id))
+}
+export function primaryAssignment(assignments:Assignment[],meta:CommandPresentation={},context?:Context){
+ const active=assignments.filter(item=>!item.disabled&&(!context||matchesWhen(item.rule.when,context)))
+ return active.find(item=>item.id===meta.primary)??active[0]
+}
