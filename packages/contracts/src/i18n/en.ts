@@ -375,6 +375,11 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    diskVersion: "On disk",
+    copySaved: "Copy saved to {0}. The original draft was kept.",
+    compareDisk: "Compare with disk",
+    saveCopy: "Save a copy",
+    copySuffix: "copy",
     switchAfterBlock: "Choose a destination now and review the switch when the blocker clears.",
     freshThread: "New conversation",
     resumedThread: "Resumed conversation",

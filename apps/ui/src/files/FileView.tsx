@@ -1,6 +1,7 @@
 import { shortcut } from '../settings/keyboard'
 import { t } from '../settings/text'
 import { FileDraftEditor, unsavedKey, useUnsaved } from './editorDrafts'
+import { DraftRecovery } from './DraftRecovery'
 import { QueryView } from './QueryView'
 import { ImageView } from './ImageView'
 import { HtmlPreview } from '../chat/RichBlocks'
@@ -129,6 +130,7 @@ export function FileView({file,editorRef,saveRef}:{file:OpenFile;editorRef:Ref<E
         {mode==='image' && <ImageView tab={tab} target={file.target} path={file.path} onInfo={setImageInfo}/>}
         {mode==='query' && <QueryView file={file} dirty={unsaved.has(unsavedKey(file))}/>}
       </>}
+      {needsText&&changedOnDisk&&draft&&<DraftRecovery file={file} text={draft.content} disk={binary?undefined:draft.saved}/>}
       {error && <p className="file-error" role="alert">{error}</p>}
     </div>
     <footer className="file-status">

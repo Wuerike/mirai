@@ -377,6 +377,11 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    diskVersion: "No disco",
+    copySaved: "Cópia salva em {0}. O rascunho original foi mantido.",
+    compareDisk: "Comparar com o disco",
+    saveCopy: "Salvar uma cópia",
+    copySuffix: "copia",
     switchAfterBlock: "Você pode escolher o destino agora e revisar a troca quando a pendência terminar.",
     freshThread: "Nova conversa",
     resumedThread: "Conversa retomada",

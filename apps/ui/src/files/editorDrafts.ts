@@ -148,7 +148,7 @@ export class FileDraftEditor {
 
   async save() {
     const local=this.state.draft
-    if(this.state.saving || !local?.dirty)return
+    if(this.state.saving || !local?.dirty || local.conflict)return
     ++this.reading
     this.publish({...this.state,saving:true,error:undefined})
     try {
