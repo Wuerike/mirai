@@ -10,3 +10,97 @@ export function mergeSettings(base:Settings,local:Settings,disk:Settings){
  }
  return {value,conflicts}
 }
+
+// Diff the ordered array rather than indexing by command. A command can have
+// several rules, including repeated rules from an external configuration.
+interface RuleEdit {
+ start:number
+ end:number
+ values:unknown[]
+}
+const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b)
+
+export function diffRules(before:unknown[],after:unknown[]):RuleEdit[]{
+ const left=before.map(value=>JSON.stringify(value))
+ const right=after.map(value=>JSON.stringify(value))
+ const lengths=Array.from({length:left.length+1},()=>new Uint32Array(right.length+1))
+ for(let i=left.length-1;i>=0;i--){
+  for(let j=right.length-1;j>=0;j--){
+   lengths[i][j]=left[i]===right[j]?1+lengths[i+1][j+1]:Math.max(lengths[i+1][j],lengths[i][j+1])
+  }
+ }
+ const edits:RuleEdit[]=[]
+ let i=0,j=0
+ while(i<left.length||j<right.length){
+  if(i<left.length&&j<right.length&&left[i]===right[j]){i++;j++;continue}
+  const start=i,from=j
+  while(i<left.length||j<right.length){
+   if(i<left.length&&j<right.length&&left[i]===right[j])break
+   if(j<right.length&&(i===left.length||lengths[i][j+1]>lengths[i+1][j]))j++
+   else i++
+  }
+  // A replacement of consecutive entries can be reconciled one rule at a
+  // time when neither side changed the length of the span.
+  if(i-start===j-from){
+   for(let offset=0;offset<i-start;offset++)edits.push({start:start+offset,end:start+offset+1,values:[after[from+offset]]})
+  }else edits.push({start,end:i,values:after.slice(from,j)})
+ }
+ return edits
+}
+
+export interface RuleConflict {
+ id:string
+ before:unknown[]
+ local:unknown[]
+ disk:unknown[]
+}
+function overlaps(a:RuleEdit,b:RuleEdit){
+ if(a.start===a.end&&b.start===b.end)return a.start===b.start
+ if(a.start===a.end)return a.start>b.start&&a.start<b.end
+ if(b.start===b.end)return b.start>a.start&&b.start<a.end
+ return a.start<b.end&&b.start<a.end
+}
+function applyRuleEdits(base:unknown[],edits:RuleEdit[]){
+ const values=[...base]
+ for(const {start,end,values:replacement} of [...edits].sort((a,b)=>b.start-a.start||b.end-a.end))values.splice(start,end-start,...replacement)
+ return values
+}
+export function mergeRules(base:unknown[],local:unknown[],disk:unknown[],choices:Record<string,boolean>={}){
+ const order=(values:unknown[])=>values.map(value=>JSON.stringify(value))
+ const baseOrder=order(base),localOrder=order(local),diskOrder=order(disk)
+ const common=new Set(baseOrder.filter(value=>localOrder.includes(value)&&diskOrder.includes(value)))
+ const shared=(values:string[])=>values.filter(value=>common.has(value))
+ const beforeOrder=shared(baseOrder),localShared=shared(localOrder),diskShared=shared(diskOrder)
+ if(!equal(beforeOrder,localShared)&&!equal(beforeOrder,diskShared)&&!equal(localShared,diskShared)){
+  const id='rules:order'
+  return {value:choices[id]?local:disk,conflicts:Object.hasOwn(choices,id)?[]:[{id,before:base,local,disk}]}
+ }
+ const left=diffRules(base,local),right=diffRules(base,disk)
+ const edits:RuleEdit[]=[],conflicts:RuleConflict[]=[]
+ // Group intersecting edits before resolving them. Insertions at the same
+ // boundary are compatible and retain disk order followed by local order.
+ const pending=[...right.map(edit=>({edit,side:'disk'})),...left.map(edit=>({edit,side:'local'}))]
+ while(pending.length){
+  const group=pending.splice(0,1)
+  for(let i=0;i<pending.length;){
+   if(group.some(item=>overlaps(item.edit,pending[i].edit))){
+    group.push(...pending.splice(i,1));i=0
+   }else i++
+  }
+  const start=Math.min(...group.map(({edit})=>edit.start)),end=Math.max(...group.map(({edit})=>edit.end))
+  const localEdits=group.filter(item=>item.side==='local').map(item=>item.edit)
+  const diskEdits=group.filter(item=>item.side==='disk').map(item=>item.edit)
+  if(!localEdits.length||!diskEdits.length){edits.push(...group.map(item=>item.edit));continue}
+  const before=base.slice(start,end)
+  const within=(items:RuleEdit[])=>applyRuleEdits(before,items.map(edit=>({...edit,start:edit.start-start,end:edit.end-start})))
+  const l=within(localEdits),d=within(diskEdits)
+  if(equal(l,d))edits.push({start,end,values:d})
+  else if(start===end)edits.push({start,end,values:[...d,...l.filter(rule=>!d.some(existing=>equal(existing,rule)))]})
+  else {
+   const id=`rules:${start}:${end}`
+   if(!Object.hasOwn(choices,id))conflicts.push({id,before,local:l,disk:d})
+   edits.push({start,end,values:choices[id]?l:d})
+  }
+ }
+ return {value:applyRuleEdits(base,edits),conflicts}
+}

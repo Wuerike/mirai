@@ -377,8 +377,8 @@ test('O resolvedor distingue editor, árvore, terminal e condições opostas',as
 })
 
 import {readConfig,editConfig} from '../../../packages/contracts/src/jsonc'
-import {mergeSettings} from '../../../packages/contracts/src/merge'
-import {invalidSetting} from '../../../packages/contracts/src/catalog'
+import {mergeSettings,mergeRules} from '../../../packages/contracts/src/merge'
+import {invalidSetting,preferenceCatalog,defaults} from '../../../packages/contracts/src/catalog'
 import {replaceProfileFile} from '../../desktop/src/profileFiles'
 test('VSC-03 AC-05 Concurrent edits',()=>{
  const src='{\r\n  // manual\r\n  "x": [ 1, 2 ],\r\n  "editor.fontSize": 13,\r\n}'
@@ -390,6 +390,28 @@ test('VSC-03 AC-02 Concurrent edits',()=>{
  assert.deepEqual(merged.value,{a:2,b:3})
  assert.deepEqual(merged.conflicts,[])
  assert.deepEqual(mergeSettings({a:1},{a:2},{a:3}).conflicts,['a'])
+ const a={command:'a',key:'f7'},b={command:'b',key:'f8'}
+ assert.deepEqual(mergeRules([], [a], [b]),{value:[b,a],conflicts:[]})
+ assert.deepEqual(mergeRules([a,b],[{...a,key:'f9'},b],[a,{...b,key:'f10'}]),{value:[{...a,key:'f9'},{...b,key:'f10'}],conflicts:[]})
+ assert.deepEqual(mergeRules([a,b],[b],[a,{...b,key:'f10'}]),{value:[{...b,key:'f10'}],conflicts:[]})
+ const c={command:'c',key:'f6'}
+ assert.deepEqual(mergeRules([a,b,c],[b,a,c],[a,c,b]).conflicts.map(item=>item.id),['rules:order'])
+ const divergent=mergeRules([a,b],[{...a,key:'f9'},{...b,key:'f10'}],[{...a,key:'f11'},{...b,key:'f12'}])
+ assert.deepEqual(divergent.conflicts.map(item=>item.id),['rules:0:1','rules:1:2'])
+ assert.deepEqual(mergeRules([a,b],[{...a,key:'f9'},{...b,key:'f10'}],[{...a,key:'f11'},{...b,key:'f12'}],{'rules:0:1':true,'rules:1:2':false}).value,[{...a,key:'f9'},{...b,key:'f12'}])
+
+})
+test('CATALOG-PREF recognizes defaults and validates supported values',()=>{
+ for(const [key,definition] of Object.entries(preferenceCatalog)){
+  assert.deepEqual(defaults[key as keyof typeof defaults],definition.defaultValue)
+  assert.equal(invalidSetting({[key]:definition.defaultValue}),undefined)
+  assert.ok(definition.title.en&&definition.title['pt-BR']&&definition.description.en&&definition.description['pt-BR'])
+ }
+ assert.equal(invalidSetting({'mirai.locale':'invalid'}),'mirai.locale')
+ assert.equal(invalidSetting({'mirai.colors':{accent:'invalid'}}),'mirai.colors')
+ assert.equal(invalidSetting({'mirai.colors':{accent:'#AABBCC'},'[markdown]':{'custom.extension':true}}),undefined)
+ assert.equal(invalidSetting({'editor.fontSize':65}),'editor.fontSize')
+ assert.equal(invalidSetting({'terminal.integrated.fontSize':8}),undefined)
 })
 test('settings validate known properties and preserve extensions',()=>{
  assert.equal(invalidSetting({'editor.fontSize':'13'}),'editor.fontSize')

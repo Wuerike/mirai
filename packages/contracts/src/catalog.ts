@@ -1,40 +1,68 @@
 import {accessModes,providerNames} from './protocol.ts'
-export const choices:Partial<Record<string,readonly string[]>>={
- 'editor.wordWrap':['off','on'],
- 'mirai.sessions.defaultAgent':Object.keys(providerNames),
- 'mirai.sessions.accessMode':accessModes,
- 'mirai.sessions.toolCalls':['collapsed','expanded','hidden']
-}
-export const defaults={
- 'editor.fontFamily':'"JetBrains Mono Variable", ui-monospace, monospace',
- 'editor.fontSize':13,'editor.fontLigatures':false,'editor.wordWrap':'off','editor.minimap.enabled':true,
- 'terminal.integrated.fontFamily':'monospace','terminal.integrated.fontSize':13,
- 'workbench.colorTheme':'dark','workbench.iconTheme':'vs-seti','workbench.colorCustomizations':{},
- 'mirai.sessions.defaultAgent':'claude','mirai.sessions.archiveDays':15,
- 'mirai.sessions.accessMode':'full-access','mirai.sessions.toolCalls':'collapsed'
-}
+import {supportedLocales,type Locale} from './i18n/messages.ts'
+
 export type Settings=Record<string,unknown>
+export type PreferenceCategory='preferences'|'appearance'|'sessions'|'archive'
+type Localized = {en:string;'pt-BR':string}
+export interface PreferenceDefinition {
+ category:PreferenceCategory
+ group:string
+ title:Localized
+ description:Localized
+ defaultValue:unknown
+ options?:readonly string[]
+ validate?:(value:unknown)=>boolean
+}
 export const fontSizeRange = {min:8,max:64}
 export const isFontSize = (key:string) => key==='editor.fontSize'||key==='terminal.integrated.fontSize'
+const fontSize=(value:unknown)=>typeof value==='number'&&Number.isInteger(value)&&value>=fontSizeRange.min&&value<=fontSizeRange.max
+const object=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value)
+const localized=(pt:string,en:string):Localized=>({'pt-BR':pt,en})
+
+export const preferenceCatalog = {
+ 'editor.fontFamily':{category:'preferences',group:'editor',title:localized('Fonte do editor','Editor font'),description:localized('Família tipográfica usada no editor de código.','Font family used by the code editor.'),defaultValue:'"JetBrains Mono Variable", ui-monospace, monospace'},
+ 'editor.fontSize':{category:'preferences',group:'editor',title:localized('Tamanho da fonte do editor','Editor font size'),description:localized('Tamanho dos caracteres em pixels.','Character size in pixels.'),defaultValue:13,validate:fontSize},
+ 'editor.fontLigatures':{category:'preferences',group:'editor',title:localized('Ligaduras','Font ligatures'),description:localized('Combinar caracteres quando a fonte suporta ligaduras.','Combine characters when the font supports ligatures.'),defaultValue:false},
+ 'editor.wordWrap':{category:'preferences',group:'editor',title:localized('Quebra de linha','Word wrap'),description:localized('Ajustar linhas longas à largura do editor.','Wrap long lines to the editor width.'),defaultValue:'off',options:['off','on']},
+ 'editor.minimap.enabled':{category:'preferences',group:'editor',title:localized('Minimapa','Minimap'),description:localized('Exibir visão geral do documento.','Show an overview of the document.'),defaultValue:true},
+ 'terminal.integrated.fontFamily':{category:'preferences',group:'terminal',title:localized('Fonte do terminal','Terminal font'),description:localized('Família tipográfica usada no terminal.','Font family used by the terminal.'),defaultValue:'monospace'},
+ 'terminal.integrated.fontSize':{category:'preferences',group:'terminal',title:localized('Tamanho da fonte do terminal','Terminal font size'),description:localized('Tamanho dos caracteres no terminal em pixels.','Terminal character size in pixels.'),defaultValue:13,validate:fontSize},
+ 'workbench.colorTheme':{category:'appearance',group:'theme',title:localized('Tema','Color theme'),description:localized('Paleta de cores da interface e do editor.','Color palette for the interface and editor.'),defaultValue:'dark'},
+ 'workbench.iconTheme':{category:'appearance',group:'theme',title:localized('Ícones de arquivos','File icons'),description:localized('Tema dos ícones de arquivos e pastas.','File and folder icon theme.'),defaultValue:'vs-seti',validate:(value:unknown)=>value===null||typeof value==='string'},
+ 'workbench.colorCustomizations':{category:'appearance',group:'colors',title:localized('Personalizações de cores','Color customizations'),description:localized('Sobrescritas das cores compatíveis com VS Code.','Overrides of VS Code compatible colors.'),defaultValue:{}},
+ 'mirai.colors':{category:'appearance',group:'colors',title:localized('Cores','Colors'),description:localized('Cores personalizadas do Mirai.','Mirai custom colors.'),defaultValue:{},validate:(value:unknown)=>object(value)&&Object.values(value).every(color=>typeof color==='string'&&/^#[0-9a-f]{6}$/i.test(color))},
+ 'mirai.locale':{category:'appearance',group:'language',title:localized('Idioma','Language'),description:localized('Idioma da interface.','Interface language.'),defaultValue:'en',options:supportedLocales},
+ 'mirai.sessions.defaultAgent':{category:'sessions',group:'agent',title:localized('Agente padrão','Default agent'),description:localized('Agente usado nas novas sessões.','Agent used for new sessions.'),defaultValue:'claude',options:Object.keys(providerNames)},
+ 'mirai.sessions.archiveDays':{category:'archive',group:'retention',title:localized('Prazo padrão de exclusão','Default deletion period'),description:localized('Quantidade de dias para retenção de atividades arquivadas.','Number of days to retain archived activities.'),defaultValue:15},
+ 'mirai.sessions.accessMode':{category:'sessions',group:'access',title:localized('Modo de acesso padrão','Default access mode'),description:localized('Permissões de acesso de novas sessões.','Access permissions for new sessions.'),defaultValue:'full-access',options:accessModes},
+ 'mirai.sessions.toolCalls':{category:'sessions',group:'display',title:localized('Chamadas de ferramentas','Tool calls'),description:localized('Como as chamadas de ferramentas aparecem nas conversas.','How tool calls appear in conversations.'),defaultValue:'collapsed',options:['collapsed','expanded','hidden']},
+} satisfies Record<string,PreferenceDefinition>
+
+type PreferenceKey=keyof typeof preferenceCatalog
+const entries=Object.entries(preferenceCatalog) as [PreferenceKey,PreferenceDefinition][]
+export const defaults=Object.fromEntries(entries.map(([key,definition])=>[key,definition.defaultValue])) as {
+ [Key in PreferenceKey]:(typeof preferenceCatalog)[Key]['defaultValue']
+}
+export const choices:Partial<Record<string,readonly string[]>>=Object.fromEntries(entries.filter(([,definition])=>definition.options).map(([key,definition])=>[key,definition.options]))
+export const labels:Record<string,string>=Object.fromEntries(entries.filter(([,definition])=>definition.category==='preferences').map(([key,definition])=>[key,definition.title['pt-BR']]))
+
 export function invalidSetting(values:Settings){
  return Object.keys(values).find(key=>{
-  if(!Object.hasOwn(defaults,key))return false
-  const v=values[key], fallback=defaults[key as keyof typeof defaults]
-  if(key==='workbench.iconTheme')return v!==null&&typeof v!=='string'
-  const options=choices[key]
-  if(options)return typeof v!=='string'||!options.includes(v)
-  if(isFontSize(key))return typeof v!=='number'||!Number.isInteger(v)||v<fontSizeRange.min||v>fontSizeRange.max
-  if(typeof fallback==='number')return typeof v!=='number'||!Number.isSafeInteger(v)||v<=0
-  if(typeof fallback==='object')return !v||Array.isArray(v)||typeof v!=='object'
-  return typeof v!==typeof fallback
+  if(!Object.hasOwn(preferenceCatalog,key))return false
+  const definition:PreferenceDefinition=preferenceCatalog[key as PreferenceKey]
+  const value=values[key],fallback=definition.defaultValue
+  if(definition.validate)return !definition.validate(value)
+  if(definition.options)return typeof value!=='string'||!definition.options.includes(value)
+  if(typeof fallback==='number')return typeof value!=='number'||!Number.isSafeInteger(value)||value<=0
+  if(typeof fallback==='object')return !object(value)
+  return typeof value!==typeof fallback
  })
 }
-export const labels:Record<string,string>={
- 'editor.fontFamily':'Fonte do editor','editor.fontSize':'Tamanho da fonte do editor',
- 'editor.fontLigatures':'Ligaduras','editor.wordWrap':'Quebra de linha','editor.minimap.enabled':'Minimapa',
- 'terminal.integrated.fontFamily':'Fonte do terminal','terminal.integrated.fontSize':'Tamanho da fonte do terminal'
-}
-export function findPreferences(search:string){
- const normalize=(s:string)=>s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
- return Object.keys(defaults).filter(key=>normalize(key+' '+(labels[key]??'')).includes(normalize(search.trim())))
+export const normalizePreferenceSearch=(value:string)=>value.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
+export function findPreferences(search:string,locale:Locale='pt-BR'){
+ const terms=normalizePreferenceSearch(search.trim()).split(/\s+/)
+ return entries.filter(([key,definition])=>{
+  const text=normalizePreferenceSearch([key,definition.title[locale],definition.description[locale],definition.group].join(' '))
+  return terms.every(term=>text.includes(term))
+ }).map(([key])=>key)
 }
