@@ -1,7 +1,7 @@
 import { appError, command, type Data, type Target } from '@mirai/contracts'
 import { isAbsolute, join } from 'node:path'
 import { open, readdir } from 'node:fs/promises'
-import { constants } from 'node:fs'
+import { constants, lstatSync } from 'node:fs'
 import { activityFiles } from '../files/files'
 import { archived } from '../lifecycle/archive'
 import { type Chats, type ChatSession, textField } from './chats'
@@ -43,8 +43,12 @@ export async function sessionFile(chats:Chats,session:ChatSession,args:Data,call
   }
   if (operation!=='write' || typeof args.content!=='string') throw appError('invalidWrite')
   const destination=join(tree?.path ?? session.cwd,textField(path,'Arquivo'))
+  // Register the approval synchronously so an immediate stop can expire it.
+  let exists:boolean|undefined
+  try{exists=!!lstatSync(destination,{throwIfNoEntry:false})}
+  catch{ /* An unreadable destination must not be presented as a new file. */ }
   await chats.authorizeTool(session,turn,{
-    kind:'approval',tool:'mirai_file',input:{operation,path:destination,content:args.content},
+    kind:'approval',tool:'mirai_file',input:{operation,path:destination,content:args.content,exists,relativePath:path,project:tree?.name},
   })
   // The file it replaces, for the row's diff: Claude only learns that it was replaced.
   const before=await activityFiles(chats.store,command('files.read',target,{path}),root).then(r=>typeof r.content==='string' ? r.content : undefined,()=>undefined)

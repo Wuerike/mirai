@@ -70,13 +70,21 @@ function ApprovalCard({ payload, state, readOnly, busy, send }: CardProps) {
   const plan = tool === 'ExitPlanMode', pending = state === 'pending'
   const terminal=payload.access==='terminal'
   const name = terminal ? 'Terminal' : tool.startsWith('mcp__') ? tool.slice(5).replace('__', ' / ') : toolName(tool)
+  const writing=tool==='mirai_file'&&input.operation==='write'&&typeof input.content==='string'
+  const destination=[input.project,input.relativePath??input.path].filter(Boolean).join(' / ')
   const sessionGrant = !plan && payload.grantable === true
   const decide = (decision: string, message?: string) => void send('chat.respond', { decision, ...(message ? { message } : {}) })
   const buttons = pending || state === 'expired'
   return <section className={`request-card approval ${state}`} aria-label={plan ? t('requestToExitPlanMode') : t('requestToUseTool', name)}>
     <header className="request-header">{plan ? t('plan') : t('approval')}</header>
     <p className="request-title">{plan ? t('claudeExitPlanModePrompt') : <strong>{name}</strong>}</p>
-    <pre className="request-detail">{detail(tool, input)}</pre>
+    {writing?<div className="write-preview">
+      <strong>{t(input.exists===true?'replaceTextFile':input.exists===false?'createTextFile':'writeTextFile',destination)}</strong>
+      <details><summary>{t('previewFileContents')}</summary>
+        <code>{String(input.path)}</code>
+        <pre className="request-detail">{input.content===''?t('emptyWrite'):String(input.content)}</pre>
+      </details>
+    </div>:<pre className="request-detail">{detail(tool, input)}</pre>}
     {pending && sessionGrant && <p className="request-scope" id={scopeId}>
       {t('approvalOnceScope')} {terminal ? t('approvalTerminalScope') : t('approvalToolScope',name)}
     </p>}

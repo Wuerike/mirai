@@ -583,3 +583,6 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
   .codex-status-grid { grid-template-columns: minmax(0,1fr); }
   .codex-status-grid > section + section { padding: 8px 0 0; border: 0; border-top: 1px solid var(--line); }
 }
+
+.write-preview { overflow-wrap: anywhere; }
+.write-preview summary { color: var(--accent); margin-block: 4px; }

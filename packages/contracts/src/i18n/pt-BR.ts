@@ -375,6 +375,11 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    emptyWrite: "Arquivo vazio",
+    previewFileContents: "Ver destino e conteúdo proposto",
+    writeTextFile: "Gravar em {0}",
+    createTextFile: "Criar {0}",
+    replaceTextFile: "Substituir todo o conteúdo de {0}",
     chooseReadyAgent: "Escolher agente disponível",
     queryTarget: "Fonte · {0}. A consulta é temporária. {1} salva apenas as edições do arquivo.",
     editDataFile: "Editar {0}",

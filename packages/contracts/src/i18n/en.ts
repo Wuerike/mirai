@@ -373,6 +373,11 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    emptyWrite: "Empty file",
+    previewFileContents: "Show destination and proposed contents",
+    writeTextFile: "Write to {0}",
+    createTextFile: "Create {0}",
+    replaceTextFile: "Replace the entire contents of {0}",
     chooseReadyAgent: "Choose available agent",
     queryTarget: "Source · {0}. The query is temporary. {1} saves only file edits.",
     editDataFile: "Edit {0}",

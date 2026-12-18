@@ -2816,6 +2816,8 @@ test('APROV-03 Permitir uma vez executa a chamada e a repetição pede aprovaç�
   const args = {operation:'write',path:'dados.csv',content:'editado'}
   const firstCall = tool(first,'mirai_file',args)
   const firstCard=approvalCard(store,first)
+  const approval=store.events(0).findLast(event=>event.kind==='chat.request'&&event.payload.requestId===firstCard)
+  assert.deepEqual(approval?.payload.input,{operation:'write',path:file,relativePath:'dados.csv',exists:true,content:'editado'})
   assert.equal(readFileSync(file,'utf8'),'original')
   await call('chat.respond',first,{requestId:firstCard,decision:'allow'})
   await firstCall
