@@ -379,7 +379,9 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
         onBack={()=>{leaveReview();focusSearch()}} onConfirm={submitReview} disabled={disabled} error={blocked?t('switchUnavailablePrefix')+' '+blocked:error||selectionIssue}/>}
     </>}
   </MenuButton>
-  const status=<>{initialError&&<p id={issueId} className="composer-configuration-issue" role="alert">{initialError}</p>}<HandoffStatus attempt={attempt} disabled={!connected||session.ended||!!blocked&&attempt?.state!=='uncertain'}
+  const consultationError=!started&&session.initialConfiguration?catalogs[provider]?.error:undefined
+  const status=<>{initialError&&<p id={issueId} className="composer-configuration-issue" role="alert">{initialError}</p>}
+    {consultationError&&<div className="composer-configuration-query" role="status">{t('defaultModelCatalogError')} {consultationError} <button type="button" className="ghost-button" onClick={()=>void loadCatalog(provider,true)}>{t('pickerRetryCatalog')}</button></div>}<HandoffStatus attempt={attempt} disabled={!connected||session.ended||!!blocked&&attempt?.state!=='uncertain'}
     busy={checking||preparing} error={attempt?.state==='uncertain'?chatError:undefined} onRecover={recovery=>void recover(recovery)}/>
     {chatError&&attempt?.state!=='uncertain'&&<p className="chat-note composer-error" role="alert">{chatError}</p>}</>
   return {picker,status,configurationJob,transferBlocked,initialIssue}

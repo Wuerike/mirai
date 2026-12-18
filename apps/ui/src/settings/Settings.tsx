@@ -141,6 +141,9 @@ export function SessionFields({defaults,apply,agents,configureAgents,openGuide,f
      {clients.map(client=><option key={client.id} value={client.id} disabled={!selectableAgent(client)}>{agentOptionLabel(client)}</option>)}
     </select></PreferenceRow>}
     <DefaultModelFields key={defaults.provider} provider={defaults.provider} agents={agents} filter={filter}/>
+    {(agents.error||agents.inventory?.status==='failed')&&<div className="settings-group-notice" role="alert" data-agent-detection-error>
+      {t('agentSetupDetectionFailed')} {agents.error} <button type="button" className="ghost-button" disabled={agents.checking} onClick={()=>void agents.detect()}>{t('agentSetupDetectAgain')}</button>
+    </div>}
     {!filter&&configureAgents&&<SettingsRow title={t('agentSetupTitle')}><div className="agent-configuration"><button type="button" className="ghost-button" onClick={configureAgents}>{t('agentSetupTitle')}</button>{agents.checking&&<p role="status">{t('agentSetupChecking')}</p>}</div></SettingsRow>}
     {!filter&&openGuide&&<SettingsRow title={t('firstUseTitle')}><button type="button" className="ghost-button" data-open-first-use onClick={openGuide}>{t('firstUseOpen')}</button></SettingsRow>}
    </SettingsGroup>}

@@ -431,7 +431,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
       {!activity?.archived && <TitleSuggestion session={session} connected={!!scopeConnected}/>}
       {scopeConnected===false && <Notice tone="warn" className="main-notice" role="status">{t('serviceDisconnectedRetryHint')}</Notice>}
       <Conversation configure={setupKey?()=>setOpenSetup(setupKey):undefined} open={open} otherSessions={activitySessions.filter(s=>s.key!==session.key)} session={session}
-        connected={!!scopeConnected} archived={activity?.archived} inventory={agents.inventory} catalogRevisions={catalogRevisions} checkingAgents={agents.checking}
+        connected={!!scopeConnected} archived={activity?.archived} inventory={agents.inventory} catalogRevisions={catalogRevisions} checkingAgents={agents.checking} agentDetectionError={agents.error}
         previous={session.showPreviousConversations || session.archivedHistory?.length ? environmentEvents?.filter(e=>
           e.target.sessionId===session.target.sessionId && e.target.conversationId!==session.target.conversationId &&
           (session.showPreviousConversations || session.archivedHistory?.includes(e.target.conversationId ?? '')) &&

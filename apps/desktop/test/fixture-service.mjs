@@ -368,7 +368,7 @@ const close=await serve(env.environmentId,dir,agents,
       while(setup&&existsSync(join(dir,'agent-detect-pause')))await delay(25)
       if(mode==='setup-protocols')return inspectAgent(id,environment,async()=>fixtureProgram(environment,id,'signed-out'))
       const path=agentStatus(id)
-      if(setup&&existsSync(path))return {id,status:readFileSync(path,'utf8')}
+      if((setup||picker)&&existsSync(path))return {id,status:readFileSync(path,'utf8')}
       const status=!setup||existsSync(join(dir,'agent-present-'+id))?'ready':'missing'
       return {id,status,...picker&&status==='ready'?{version:'1.0.0',catalogIdentity:`picker-${id}-${id==='claude'?catalogProfile():'original'}`}:{}}
     },

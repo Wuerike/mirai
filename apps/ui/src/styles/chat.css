@@ -370,6 +370,7 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .composer-chip.picker-unavailable, .composer-chip.picker-unavailable:not(:disabled):hover, .composer-chip.picker-unavailable[aria-expanded=true] { border-color:var(--danger-line); background:var(--danger-soft); }
 .picker-issue-icon { display:flex; flex:none; color:var(--danger); }
 .composer-configuration-issue { margin:0 12px 6px; color:var(--danger); font-size:var(--fs-sm); }
+.composer-configuration-query { margin:0 12px 6px; color:var(--muted); font-size:var(--fs-sm); display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
 .picker-trigger-effort { font-weight: 600; color: var(--accent); }
 .picker-trigger[aria-expanded=true] > .icon:last-child { transform: rotate(180deg); }
 .picker-catalog { display: grid; grid-template-rows: auto minmax(0,1fr) auto; height: min(352px,calc(100dvh - 150px),var(--picker-room,100dvh)); }

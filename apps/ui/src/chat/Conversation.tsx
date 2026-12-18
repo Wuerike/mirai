@@ -47,7 +47,7 @@ function ChatStart() {
 }
 
 /** The session's chat: live timeline, queue and composer; archived sessions are read only. */
-export function Conversation({ configure, session, connected, inventory, catalogRevisions, checkingAgents, archived, previous, open, otherSessions }: { configure?:()=>void; open:(item:WorkspaceTab)=>void; archived?:boolean; previous?:Event[]; session: Session; otherSessions:Session[]; connected: boolean; inventory?:AgentInventoryState; catalogRevisions?:import('./useModelCatalog').CatalogRevisions; checkingAgents:boolean }) {
+export function Conversation({ configure, session, connected, inventory, catalogRevisions, checkingAgents, agentDetectionError, archived, previous, open, otherSessions }: { configure?:()=>void; open:(item:WorkspaceTab)=>void; archived?:boolean; previous?:Event[]; session: Session; otherSessions:Session[]; connected: boolean; inventory?:AgentInventoryState; catalogRevisions?:import('./useModelCatalog').CatalogRevisions; checkingAgents:boolean;agentDetectionError?:string }) {
   const conversation = composerKey(session.target)
   const messages = usePendingMessages(conversation, session.events)
   const provider=session.provider??'claude'
@@ -111,7 +111,7 @@ export function Conversation({ configure, session, connected, inventory, catalog
       <QueueCards session={session} connected={connected} canExecute={canExecute}/>
       <PendingDock session={session}/>
       {connected&&!canExecute&&!failure&&<p className="chat-note" role="status">
-        {checkingAgents?t('agentSetupChecking'):agent+t(client?.status==='login'?'signInRequiredSuffix':'providerUnavailableSuffix')}
+        {checkingAgents?t('agentSetupChecking'):agentDetectionError||client?.status==='failed'?t('agentSetupDetectionFailed')+(agentDetectionError?' '+agentDetectionError:''):agent+t(client?.status==='login'?'signInRequiredSuffix':'providerUnavailableSuffix')}
       </p>}
       {connected&&!canExecute&&!checkingAgents&&<div className="chat-note actions">
         {inventory?.clients.some(entry=>entry.status==='ready')&&<button type="button"
