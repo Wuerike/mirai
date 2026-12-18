@@ -103,14 +103,16 @@ export function FileView({file,editorRef,saveRef}:{file:OpenFile;editorRef:Ref<E
   },[draftEditor])
   const tab=tabKey(file)
   const parts=file.path.split('/')
+  const viewName=(item:ViewMode)=>item==='query'?t('sqlView'):item==='code'&&views.includes('query')
+    ? t('editDataFile',file.path.split('.').at(-1)?.toUpperCase()) : viewLabels[item]
   return <section className="file-view" ref={view}>
     <div className="file-bar">
       <nav className="file-crumbs" aria-label={t('filePath')} title={absolute || file.path}>
         {parts.map((part,index)=><span key={parts.slice(0,index+1).join('/')}>{part}</span>)}
       </nav>
       {views.length>1 && <fieldset className="segmented file-views"><legend className="sr-only">{t('viewMode')}</legend>
-        {views.map(item=><button type="button" key={item} aria-pressed={item===mode} title={t('viewSwitchShortcutHint', viewLabels[item],shortcut("file.mode","Mod+Shift+V"))}
-          onClick={()=>show(item)}>{viewLabels[item]}</button>)}
+        {views.map(item=><button type="button" key={item} aria-pressed={item===mode} title={t('viewSwitchShortcutHint', viewName(item),shortcut("file.mode","Mod+Shift+V"))}
+          onClick={()=>show(item)}>{viewName(item)}</button>)}
       </fieldset>}
     </div>
     <div className="file-body">

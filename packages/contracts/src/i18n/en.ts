@@ -373,6 +373,9 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    queryTarget: "Source · {0}. The query is temporary. {1} saves only file edits.",
+    editDataFile: "Edit {0}",
+    sqlView: "SQL query",
     trashNew: "Move to trash",
     trashNewPrompt: "Move {0} to the trash?",
     restoreDeleted: "Restore file",
@@ -1379,7 +1382,7 @@ export const en = {
     row: "Row",
     runQueryShortcut: "Run (Ctrl+Enter)",
     queryRunning: "Running…",
-    runQueryAction: "Run",
+    runQueryAction: "Run query",
     show: "Show",
     result: "Result",
     schema: "Schema",

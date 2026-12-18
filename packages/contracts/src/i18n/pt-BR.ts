@@ -375,6 +375,9 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    queryTarget: "Fonte · {0}. A consulta é temporária. {1} salva apenas as edições do arquivo.",
+    editDataFile: "Editar {0}",
+    sqlView: "Consulta SQL",
     trashNew: "Mover para a lixeira",
     trashNewPrompt: "Mover {0} para a lixeira?",
     restoreDeleted: "Restaurar arquivo",
@@ -1381,7 +1384,7 @@ export const ptBR = {
     row: "Linha",
     runQueryShortcut: "Executar (Ctrl+Enter)",
     queryRunning: "Executando…",
-    runQueryAction: "Executar",
+    runQueryAction: "Executar consulta",
     show: "Mostrar",
     result: "Resultado",
     schema: "Esquema",

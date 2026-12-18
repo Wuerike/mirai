@@ -112,3 +112,5 @@
 .image-view:not([data-actual]) .image-frame img { max-width: 100%; max-height: calc(100vh - 220px); object-fit: contain; }
 .image-view[data-actual] .image-frame { cursor: zoom-out; }
 .image-view[data-actual] .image-frame img { max-width: none; max-height: none; }
+
+.query-target { padding: 6px 12px; overflow-wrap: anywhere; }

@@ -88,6 +88,7 @@ export function QueryView({file,dirty}:{file:FileTab;dirty:boolean}) {
   useEffect(()=>{void runLatest.current()},[key])
   const count=result ? result.rows.length.toLocaleString(locale()) : ''
   return <div className="data-view">
+    <p className="data-note query-target">{t('queryTarget',file.path,shortcut('file.save','Mod+S'))}</p>
     <div className="data-query">
       <Suspense><CodeEditor tab={key} view="query-editor" path="consulta.sql" value={sql} compact onSubmit={()=>void runLatest.current()}
         onChange={text=>{setSql(text);queries.set(key,text)}}/></Suspense>
