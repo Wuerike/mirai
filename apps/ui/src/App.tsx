@@ -64,16 +64,6 @@ export function App() {
   const availableWidth=windowWidth-2*panelGap
   const navCollapsed=availableWidth-railWidth-sideWidth-panelGap<480
   const panelWidth=navPinned || navCollapsed ? sideWidth : 0
-  const explorerCollapsed=availableWidth-railWidth-panelWidth-explorerWidth-2*panelGap<480
-  useEffect(()=>{
-    const resize=()=>setWindowWidth(window.innerWidth)
-    window.addEventListener('resize',resize)
-    resize()
-    return ()=>window.removeEventListener('resize',resize)
-  },[])
-  useEffect(()=>{
-    if(drawer==='navigation' && !navCollapsed || drawer==='explorer' && !explorerCollapsed)setDrawer(undefined)
-  },[drawer,navCollapsed,explorerCollapsed])
   useEffect(() => {
     if (!drawer) return
     const container = window.document.getElementById(drawer === 'navigation' ? 'workspace-navigation' : 'workspace-explorer')
@@ -152,6 +142,17 @@ export function App() {
   },[scopeId])
   const strip=scopeId ? strips[scopeId] : undefined
   const layout=strip && layoutFor(strip)
+  const sideBySide=layout?.split?.axis==='columns'||(layout?.groups.length??0)>2
+  const explorerCollapsed=availableWidth-railWidth-panelWidth-explorerWidth-2*panelGap<(sideBySide?880:480)
+  useEffect(()=>{
+    const resize=()=>setWindowWidth(window.innerWidth)
+    window.addEventListener('resize',resize)
+    resize()
+    return ()=>window.removeEventListener('resize',resize)
+  },[])
+  useEffect(()=>{
+    if(drawer==='navigation' && !navCollapsed || drawer==='explorer' && !explorerCollapsed)setDrawer(undefined)
+  },[drawer,navCollapsed,explorerCollapsed])
   const tab=strip?.tabs.find(t=>tabKey(t)===strip.selected)
   const panelId=tab && tabPanelId(tabKey(tab))
   const current=tab?.kind==='session' ? sessions.find(s=>s.key===sessionKey(tab.target) && !s.ended) : undefined
@@ -484,6 +485,9 @@ export function App() {
               if(value.kind==='file') focusNewFile.current=tabKey(value)
               openTab(value,group)
             }}/>}
+          {last&&layout&&layout.groups.length>1&&<button type="button" className="icon-button" aria-controls="workspace-navigation"
+            aria-expanded={navCollapsed?drawer==='navigation':navPinned} aria-label={t('toggleLeftSidebar')}
+            title={t('toggleLeftSidebar')+' ('+shortcut('app.toggleNavigation','Mod+B')+')'} onClick={toggleNavigation}><Icon name="menu"/></button>}
           {last && !explorerVisible && <button type="button" className="icon-button explorer-toggle" aria-label={t('showExplorer')} title={t('showExplorer')+' ('+shortcut('app.toggleExplorer','Mod+Alt+B')+')'}
             aria-expanded={false} aria-controls="workspace-explorer" onClick={()=>toggleExplorer()}><Icon name="panel"/></button>}
         </>}/> : noTab ? null : connected ? <Home onActivity={()=>openPanel('activity')} onProjects={()=>openProjects(true)}/> : <EmptyState title={waiting ? t('connecting') : t('serviceDisconnected')}/>}
