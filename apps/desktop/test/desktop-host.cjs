@@ -175,9 +175,9 @@ async function start() {
       }
       if (action === 'type') await debug('Input.insertText', { text: value })
       if(action==='chord'){
-        const parts=value.split('+'),name=parts.pop(),key=name.length===1?name.toLowerCase():name
+        const parts=value.split('+'),name=parts.pop(),key=name==='Space'?' ':name.length===1?name.toLowerCase():name
         const code=/^[a-z]$/i.test(name)?'Key'+name.toUpperCase():/^\d$/.test(name)?'Digit'+name:name
-        const virtual=({Enter:13,Escape:27,Tab:9,ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40,PageUp:33,PageDown:34,
+        const virtual=({Space:32,Enter:13,Escape:27,Tab:9,ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40,PageUp:33,PageDown:34,
           Home:36,End:35,Backspace:8,Delete:46})[name]??(/^F\d+$/.test(name)?111+Number(name.slice(1)):name.toUpperCase().charCodeAt(0))
         const modifiers=parts.reduce((v,p)=>v|({Ctrl:2,Cmd:4,Alt:1,Shift:8,Mod:process.platform==='darwin'?4:2}[p]??0),0)
         const event={key,code,windowsVirtualKeyCode:virtual,modifiers}

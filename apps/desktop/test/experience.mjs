@@ -6786,6 +6786,7 @@ for(const ac of ['01','03','04','06','07'])test('VSC-03 AC-'+ac+' Concurrent edi
   await waitFor(page,()=>document.querySelector('.monaco-editor .view-lines'))
   await page.eval(()=>document.querySelector('.monaco-editor [role=textbox]')?.focus())
   await page.selectAll()
+  await page.chord('Backspace')
   await page.type('{"editor.fontSize":22,"terminal.integrated.fontSize":16}')
   await writeFile(page.settings,'{"editor.fontSize":20,"terminal.integrated.fontSize":15}')
   await page.eval(()=>document.querySelector('.settings-file .primary').click())
