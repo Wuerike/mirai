@@ -12,14 +12,15 @@ import { UpdateSettings } from '../updates/UpdateSettings'
 import { Appearance } from './AppearanceSettings'
 import { Shortcuts } from './Shortcuts'
 import {agentOptionLabel,agentOptions,selectableAgent,type useAgentInventory} from './useAgentInventory'
-export type SettingsPage = 'preferences'| 'shortcuts'| 'appearance'| 'sessions'|'archive'|'updates'
+export type SettingsPage = 'advanced'| 'preferences'| 'shortcuts'| 'appearance'| 'sessions'|'archive'|'updates'
 
 const pages:{id:SettingsPage;title:string;value:(defaults:SessionDefaults)=>string}[] = [
-  {id:'preferences',title:'Editor e terminal',value:()=> 'JSONC'},
+  {id:'preferences',title:'Editor e terminal',value:()=> 'Fontes e exibição'},
   {id:'sessions',get title(){return t('sessions')},value:d=>modeLabels[d.accessMode]},
   {id:'shortcuts',get title(){return t('keyboardShortcuts')},value:()=>t('keyBindings')},
   {id:'appearance',get title(){return t('appearanceAndLanguage')},value:()=>t('themeAndColors')},
   {id:'updates',get title(){return t('updates')},value:()=>t('updateCheckVersion')},
+  {id:'advanced',title:'Configuração avançada',value:()=> 'Arquivos JSONC e importação'},
   {id:'archive',get title(){return t('archiving')},value:d=>t(d.archiveDays===1 ? 'deleteAfterOneDay' : 'deleteAfterDays',d.archiveDays)},
 ]
 export const settingsTitle=(page:SettingsPage)=>pages.find(p=>p.id===page)!.title
@@ -42,7 +43,7 @@ export function SettingsDetail({page,defaults,save,agents,configureAgents}:{
   const clients=agentOptions(agents.inventory)
   return <Page title={settingsTitle(page)} className="settings-detail">
     <PreferenceConflicts/>{error&&<p role="alert">{error}</p>}
-    {page==='preferences'? <JsonSettings/> : page==='updates' ? <UpdateSettings/> : page==='sessions' ? <>
+    {page==='advanced'||page==='preferences'? <JsonSettings advanced={page==='advanced'}/> : page==='updates' ? <UpdateSettings/> : page==='sessions' ? <>
       <section className="field-group">
         <label>{t('defaultAgent')}<select aria-label={t('defaultAgent')} value={defaults.provider}
           onChange={e=>{
@@ -73,7 +74,7 @@ function ArchiveDays({defaults,apply}:{defaults:SessionDefaults;apply:(defaults:
   const days=Number(text)
   const valid=Number.isSafeInteger(days) && days>0
   return <section className="field-group">
-    <label>{t('defaultDeletionPeriodDays')}<input type="number" inputMode="numeric" min={1} step={1} required value={text}
+    <label>{t('defaultDeletionPeriodDays')}<input id="mirai.sessions.archiveDays" type="number" inputMode="numeric" min={1} step={1} required value={text}
       onChange={e=>{
         setText(e.target.value)
         const value=Number(e.target.value)

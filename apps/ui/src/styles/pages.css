@@ -260,3 +260,18 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
   .appearance-settings .appearance-colors { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .import-list { display: grid; gap: 12px; max-height: 40vh; overflow: auto; padding: 0 6px 6px; }
+
+.settings-document { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; padding-top: 18px; border-top: 1px solid var(--line); }
+.settings-document > div { flex: 1 1 18rem; }
+.settings-document p, .settings-file-heading p { color: var(--muted); margin-top: 6px; line-height: 1.5; }
+.settings-file-heading h3 { font: 600 var(--fs-md)/1.5 var(--mono); }
+.settings-code {
+  display: flex;
+  min-width: 0;
+  height: clamp(200px, 50vh, 720px);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+.settings-code > .code-editor { min-width: 0; height: 100%; }
+.settings-code:focus-within { border-color: var(--accent); }

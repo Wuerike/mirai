@@ -6734,13 +6734,21 @@ for(const ac of ['01','02','03','04','05','06','07','08','11','12'])test('VSC-05
  }else if(ac==='03'||ac==='05'){
   await setControl(page,'editor.fontSize','18')
   await waitFor(page,()=>document.getElementById('editor.fontSize')?.value==='18')
+  await waitFor(page,()=>document.querySelector('[data-restore="editor.fontSize"]'))
+  await page.eval(()=>document.querySelector('[data-settings-page=advanced]').click())
+  await evidence(page,'advanced')
   await page.eval(()=>document.querySelector('[data-json=settings]').click())
   await waitFor(page,()=>document.querySelector('.monaco-editor .view-lines'))
   assert.equal(await page.eval(()=>getComputedStyle(document.querySelector('.view-lines')).fontSize),'18px')
+  await waitFor(page,()=>[...document.querySelectorAll('.settings-code .view-line')].some(line=>line.textContent.includes('editor.fontSize')&&line.getBoundingClientRect().height>0))
+  assert.ok(await page.eval(()=>document.querySelector('.settings-code .monaco-editor').clientHeight>=180))
   await evidence(page,'04-jsonc')
   await page.eval(()=>document.querySelector('[data-close-json]').click())
   await page.eval(()=>document.querySelector('[data-json=keys]').click())
   await waitFor(page,()=>document.querySelector('.monaco-editor'))
+  await waitFor(page,()=>document.querySelector('.settings-code .view-line')?.textContent.includes('['))
+  assert.ok(await page.eval(()=>document.querySelector('.settings-code .monaco-editor').clientHeight>=180))
+  await evidence(page,'keybindings')
   assert.equal(await page.eval(()=>document.querySelector('.settings-detail h3').textContent),'keybindings.json')
  }else if(ac==='06'){
   await page.eval(()=>document.querySelector('.settings-detail [type=search]').focus());await page.type('editor.fontSize')
@@ -6761,8 +6769,12 @@ for(const ac of ['01','02','03','04','05','06','07','08','11','12'])test('VSC-05
   await assert.rejects(page.eval(text=>window.mirai.savePreferenceFile('settings',text,'{'),before))
   assert.equal(await readFile(page.settings,'utf8'),before)
  }else{
+  assert.equal(await page.eval(()=>document.querySelector('[id^="workbench."],[id^="mirai.sessions."]')),null)
+  await page.eval(()=>document.querySelector('[data-settings-page=archive]').click())
   await setControl(page,'mirai.sessions.archiveDays','24')
-  await waitFor(page,()=>document.querySelector('[data-restore="mirai.sessions.archiveDays"]'))
+  await waitFor(page,()=>JSON.parse(localStorage.getItem('mirai.sessionDefaults.v1')).archiveDays===24)
+  await page.eval(()=>document.querySelector('[data-settings-page=advanced]').click())
+  assert.equal(await page.eval(async()=>JSON.parse((await window.mirai.openPreferences('{}','[]')).settings)['mirai.sessions.archiveDays']),24)
   assert.equal(JSON.parse(await readFile(page.settings,'utf8'))['mirai.sessions.archiveDays'],24)
  }
 })
@@ -6771,6 +6783,7 @@ for(const ac of ['03','04','05','06','07'])test('VSC-01 AC-'+ac+' Import preview
  const base='{"editor.fontSize":18,"editor.wordWrap":"off"}'
  await writeFile(page.settings,base)
  await waitFor(page,()=>document.getElementById('editor.fontSize').value==='18')
+ await page.eval(()=>document.querySelector('[data-settings-page=advanced]').click())
  const original='{"editor.fontSize":20,"editor.wordWrap":"on","editor.fontLigatures":true,"missing":1}'
  await page.eval(text=>{
   const input=document.querySelector('[data-import-file]')
@@ -6804,8 +6817,12 @@ for(const ac of ['03','04','05','06','07'])test('VSC-01 AC-'+ac+' Import preview
 })
 test('VSC-05 AC-10 Settings and migration',async t=>{
  const page=await settingsPage(t)
+ assert.equal(await page.eval(()=>document.querySelector('[id^="workbench."],[id^="mirai.sessions."]')),null)
+ await page.eval(()=>document.querySelector('[data-settings-page=archive]').click())
  await setControl(page,'mirai.sessions.archiveDays','33')
- await waitFor(page,()=>document.querySelector('[data-restore="mirai.sessions.archiveDays"]'))
+ await waitFor(page,()=>JSON.parse(localStorage.getItem('mirai.sessionDefaults.v1')).archiveDays===33)
+ await page.eval(()=>document.querySelector('[data-settings-page=advanced]').click())
+ assert.equal(await page.eval(async()=>JSON.parse((await window.mirai.openPreferences('{}','[]')).settings)['mirai.sessions.archiveDays']),33)
  await page.eval(()=>document.querySelector('.preference-transfer summary').click());await page.eval(()=>document.querySelector('[data-export-preview]').click());await waitFor(page,()=>document.querySelector('[data-omitted]'))
  assert.match(await page.eval(()=>document.querySelector('[data-omitted]').textContent),/mirai.sessions.archiveDays/)
 })

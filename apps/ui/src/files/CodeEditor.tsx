@@ -68,8 +68,9 @@ export default function CodeEditor({path,value,onChange,onCursor,onSubmit,compac
         keybindings:[monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter],run:()=>callbacks.current.onSubmit?.()})
       editor.current=instance
       instance.updateOptions(options.current)
-      if(path==="settings.json"){
-        const provider=monaco.languages.registerCompletionItemProvider(id,{provideCompletionItems:(active,pos)=>({suggestions:active!==model?[]:Object.keys(defaults).map(label=>({label,kind:monaco.languages.CompletionItemKind.Property,insertText:JSON.stringify(label),range:new monaco.Range(pos.lineNumber,pos.column,pos.lineNumber,pos.column)}))})})
+      if(path==="settings.json"||path==="keybindings.json"){
+        const properties=path==="keybindings.json"?["key","command","when","args"]:Object.keys(defaults)
+        const provider=monaco.languages.registerCompletionItemProvider(id,{provideCompletionItems:(active,pos)=>({suggestions:active!==model?[]:properties.map(label=>({label,kind:monaco.languages.CompletionItemKind.Property,insertText:JSON.stringify(label),range:new monaco.Range(pos.lineNumber,pos.column,pos.lineNumber,pos.column)}))})})
         instance.onDidDispose(()=>provider.dispose())
       }
       const saved=tab && readTabView<monaco.editor.ICodeEditorViewState>(tab,view)

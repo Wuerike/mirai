@@ -24,20 +24,31 @@ function Property({name,value}:{name:string,value:unknown}){
  {JSON.stringify(value)!==JSON.stringify(defaults[name as keyof typeof defaults])&&<button data-restore={name} type="button" onClick={()=>void updateSettings({[name]:undefined})}>Restaurar padrão</button>}
  </div>
 }
-export function JsonSettings(){
+export function JsonSettings({advanced=false}:{advanced?:boolean}){
  const state=useProfile()
  const [query,search]=useState('')
  const [file,setFile]=useState<{doc:'settings'|'keys',base:string,text:string}>()
- const matches=findPreferences(query)
+ const matches=findPreferences(query).filter(key=>key.startsWith('editor.')||key.startsWith('terminal.integrated.'))
  if(file)return <section className="settings-file">
+ <header className="settings-file-heading">
  <h3>{file.doc==='keys'?'keybindings.json':'settings.json'}</h3>
- <div style={{height:'50vh',position:'relative'}}><Suspense fallback="…"><Editor path="settings.json" value={file.text} onChange={text=>setFile({...file,text})}/></Suspense></div>
+ <p>{file.doc==='keys'?'Edite seus atalhos personalizados. Uma lista vazia [] mantém os atalhos padrão.':'Edite as mesmas preferências das telas de configurações. Um objeto vazio {} mantém os valores padrão.'}</p>
+ <p>JSON com comentários (JSONC) · Ctrl+Espaço para sugestões</p>
+ </header>
+ <div className="settings-code"><Suspense fallback="Carregando editor…"><Editor path={file.doc==='keys'?'keybindings.json':'settings.json'} value={file.text} onChange={text=>setFile({...file,text})}/></Suspense></div>
  <div className="settings-actions"><button data-close-json type="button" onClick={()=>setFile(undefined)}>Cancelar</button>
  <button type="button" className="primary" onClick={async()=>{if(await saveDocument(file.doc,file.text,file.base))setFile(undefined)}}>Salvar</button></div>
  </section>
- return <section className="preferences-panel">
- <div className="settings-actions">{(['settings','keys'] as const).map(doc=><button data-json={doc} key={doc} type="button" onClick={()=>setFile({doc,base:state[doc],text:state[doc]})}>{doc==='settings'?'settings.json':'keybindings.json'}</button>)}</div>
+ if(advanced)return <section className="settings-file">
+ <p className="page-lede">Edite os arquivos do seu perfil no Mirai. As alterações também aparecem nas outras telas de configurações.</p>
+ {(['settings','keys'] as const).map(doc=><div className="settings-document" key={doc}>
+ <div><h2>{doc==='settings'?'Preferências':'Atalhos de teclado'}</h2>
+ <p>{doc==='settings'?'Ajustes de editor, terminal, aparência e sessões.':'Combinações de teclas, comandos e condições de foco.'}</p></div>
+ <button type="button" data-json={doc} onClick={()=>setFile({doc,base:state[doc],text:state[doc]})}>Editar {doc==='settings'?'settings.json':'keybindings.json'}</button>
+ </div>)}
  <ImportPreview/>
+ </section>
+ return <section className="preferences-panel">
  <label>Buscar configuração<input type="search" name="preference-search" autoComplete="off" placeholder="Ex. editor.fontSize…" value={query} list="preference-keys" onChange={e=>search(e.target.value)}/></label>
  <datalist id="preference-keys">{matches.map(key=><option key={key} value={key}/>)}</datalist>
  {!matches.length&&<p role="status">Nenhuma configuração encontrada.</p>}
