@@ -379,6 +379,8 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    jsonInvalidPosition: "JSONC inválido na linha {0}, coluna {1} de {2}.",
+    jsonInvalidSymbol: "Símbolo inválido na linha {0}, coluna {1} de {2}.",
     themeImportFailed: "Não foi possível carregar o tema.",
     themeFolderMissing: "Pasta de tema não encontrada. Escolha outra pasta.",
     themeSaved: "Tema salvo",

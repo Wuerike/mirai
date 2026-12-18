@@ -6667,6 +6667,21 @@ test('ACPX-UI POL-02 envia o formulário com o campo opcional em branco',async t
   assert.deepEqual((await answered()).map(row=>[row.thread,row.answers]),[[thread,{Formato:'JSON'}]])
 })
 
+test('FINDING-042 A preferência inválida é identificada antes de gravar o JSONC',async t=>{
+ const page=await settingsPage(t)
+ const original='{"editor.fontSize":800}'
+ await writeFile(page.settings,original)
+ await waitFor(page,()=>document.querySelector('.settings-detail [role=alert]')?.textContent.includes('editor.fontSize'))
+ await page.eval(()=>document.querySelector('[data-settings-page=advanced]').click())
+ await page.eval(()=>document.querySelector('[data-json=settings]').click())
+ await waitFor(page,()=>document.querySelector('.settings-code .view-line')?.textContent.includes('800'))
+ await page.eval(()=>document.querySelector('.settings-file .primary').click())
+ await waitFor(page,()=>document.querySelector('.json-save-error [role=alert]')?.textContent.includes('editor.fontSize'))
+ assert.match(await page.eval(()=>document.querySelector('.json-save-error').textContent),/8.*64/)
+ assert.equal(await readFile(page.settings,'utf8'),original)
+ await page.eval(()=>document.querySelector('[data-close-json]').click())
+ await waitFor(page,()=>!document.querySelector('.json-save-error'))
+})
 async function settingsPage(t){
  const page=await desktop(t)
  await waitFor(page,()=>document.querySelector('.rail-settings'))

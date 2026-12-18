@@ -2,7 +2,9 @@ import {Icon} from '../Icon'
 import {t} from './text'
 import {defaultFiles} from './defaultFiles'
 import {ImportPreview} from "./ImportPreview"
-import {lazy,Suspense,useState} from 'react'
+import type {EditorHandle} from '../files/editorTypes'
+import {readConfig} from '../../../../packages/contracts/src/jsonc'
+import {lazy,Suspense,useRef,useState} from 'react'
 import {choices,defaults,labels,fontSizeRange,isFontSize,invalidSetting} from '../../../../packages/contracts/src/catalog'
 import {saveDocument,updateSettings,useProfile} from './profile'
 const Editor=lazy(()=>import('../files/CodeEditor'))
@@ -57,6 +59,15 @@ export function JsonSettings({advanced=false}:{advanced?:boolean}){
  const [problem,setProblem]=useState('')
  const [loading,setLoading]=useState(false)
  const [saveError,setSaveError]=useState('')
+ const editor=useRef<EditorHandle>(null)
+ const invalidKey=Object.hasOwn(defaults,saveError)
+ const position=/\b(\d+):(\d+)\s+(\w+)/.exec(saveError)
+ function failure(error:unknown){
+   const text=String(error)
+   setSaveError(text)
+   const match=/\b(\d+):(\d+)\s+/.exec(text)
+   if(match)editor.current?.reveal?.(Number(match[1]),Number(match[2]))
+ }
  const [file,setFile]=useState<{reference?:boolean,doc:'settings'|'keys',base:string,text:string}>()
  async function showDefaults(doc:'settings'|'keys'){
   setLoading(true)
@@ -73,11 +84,23 @@ export function JsonSettings({advanced=false}:{advanced?:boolean}){
  {file.reference?<p>{t('defaultsReadOnly')}</p>:<p>{file.doc==='keys'?t('editKeysHelp'):t('editSettingsHelp')}</p>}
  <p>{file.reference?t('codeSearchHint'):t('jsonSuggestions')}</p>
  </header>
- <div className="settings-code"><Suspense fallback={t('loadingCodeEditor')}><Editor readOnly={file.reference} path={file.doc==='keys'?'keybindings.json':'settings.json'} value={file.text} onChange={text=>setFile({...file,text})}/></Suspense></div>
-  {saveError&&<p role="alert">{saveError}</p>}
+ <div className="settings-code"><Suspense fallback={t('loadingCodeEditor')}><Editor handle={editor} readOnly={file.reference} path={file.doc==='keys'?'keybindings.json':'settings.json'} value={file.text} onChange={text=>{setSaveError('');setFile({...file,text})}}/></Suspense></div>
+  {saveError&&<div className="json-save-error">
+    <p role="alert">{invalidKey?t(isFontSize(saveError)?'fontSizeInvalid':'invalidPreference',saveError):position?t(position[3]==='InvalidSymbol'?'jsonInvalidSymbol':'jsonInvalidPosition',position[1],position[2],file.doc==='keys'?'keybindings.json':'settings.json'):t('settingsSaveFailed')}</p>
+    {!invalidKey&&<details><summary>{t('technicalInfo')}</summary><code style={{userSelect:'text'}}>{saveError}</code>
+      <button type="button" onClick={()=>void navigator.clipboard.writeText(saveError)}>{t('codexStatusCopy')}</button>
+    </details>}
+  </div>}
  <div className="settings-actions"><button data-close-json type="button" onClick={()=>{setSaveError('');setFile(undefined)}}>{file.reference?t('returnSettings'):t('cancel')}</button>
  {!file.reference&&<button type="button" className="primary" onClick={async()=>{setSaveError('')
-  if(await saveDocument(file.doc,file.text,file.base,undefined,error=>setSaveError(String(error))))setFile(undefined)}}>{t('save')}</button>}</div>
+  try{
+   const parsed=readConfig(file.text,file.doc==='keys')
+   if(file.doc==='settings'){
+    const invalid=invalidSetting(parsed as Record<string,unknown>)
+    if(invalid){setSaveError(invalid);return}
+   }
+  }catch(err){failure(err);return}
+  if(await saveDocument(file.doc,file.text,file.base,undefined,failure))setFile(undefined)}}>{t('save')}</button>}</div>
  </section>
  if(advanced)return <section className="settings-file">
  <p className="page-lede">{t('customFilesHint')}</p>
