@@ -12,6 +12,15 @@ compartilhar a mesma migração.
 | Instalação limpa | Banco vazio | Inicializa o banco no esquema `2`. |
 | v0.5.1 ou perfil já migrado | `2` | Abre o banco existente sem migração ou novo backup. |
 
+### Perfil de desenvolvimento anterior à v0.6.0
+
+Uma compilação intermediária gravou a versão `4` antes da consolidação da
+v0.6.0 no esquema `2`. A abertura verifica a assinatura das definições SQL
+desse perfil e o ambiente, cria `mirai.sqlite.schema-4-<uuid>.bak` e ajusta
+`user_version` para `2` em transação. As tabelas e os eventos são preservados.
+Outras estruturas com versão `4` continuam bloqueadas. Não altere a versão
+manualmente.
+
 Use a **v0.3.0 como piso de atualização direta**. A recomendação é reavaliar
 esse piso na v1.0. Se o piso mudar, registre nas notas da versão a origem
 mais antiga suportada e a versão intermediária necessária para perfis mais

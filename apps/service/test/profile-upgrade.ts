@@ -274,3 +274,30 @@ test('Reabre o esquema da v0.5.1 com histórico no WAL sem criar backup', t => {
   } finally { v2.close() }
   assert.deepEqual(readdirSync(dir).filter(name=>name.endsWith('.bak') || name.endsWith('.pending')),[])
 })
+
+test('Reconhece apenas o perfil 4 de desenvolvimento e preserva o backup', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'mirai-dev4-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'mirai.sqlite')
+  const db = new DatabaseSync(file)
+  const ddl = readFileSync('apps/service/test/fixtures/schema-v2.sql', 'utf8')
+    .replace(/CREATE TABLE (deleted_workspaces|retired_operations).*;/g, '')
+    .replace('CREATE TABLE chat_sessions', 'CREATE TABLE "chat_sessions"')
+    .replace('error TEXT, error_issue TEXT, path TEXT, branch TEXT,', 'error TEXT, path TEXT, branch TEXT, error_issue TEXT,')
+  const tables = ddl.indexOf('CREATE TABLE')
+  db.exec(ddl.slice(tables) + ddl.slice(0, tables))
+  db.exec("INSERT INTO environment VALUES ('local'); PRAGMA user_version=4; CREATE TABLE future(id TEXT)")
+  db.close()
+  assert.throws(() => new Store(file,'local'), {issue:{code:'incompatibleDatabaseVersion',args:[]}})
+  const known = new DatabaseSync(file)
+  known.exec('DROP TABLE future')
+  known.close()
+  const store = new Store(file,'local')
+  try { assert.equal(store.sql.prepare('PRAGMA user_version').get()?.user_version, 2) }
+  finally { store.close() }
+  const backups = readdirSync(dir).filter(name => name.includes('.schema-4-'))
+  assert.equal(backups.length, 1)
+  const backup = new DatabaseSync(join(dir, backups[0]), {readOnly:true})
+  try { assert.equal(backup.prepare('PRAGMA user_version').get()?.user_version, 4) }
+  finally { backup.close() }
+})

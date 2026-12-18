@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { type Command, type Data, type Event, appError, parseEvent } from '@mirai/contracts'
-import { backupProfile, checkProfileEnvironment, migrateProfile } from './migrateProfile.ts'
+import { backupProfile, checkDevelopmentProfile, checkProfileEnvironment, migrateProfile } from './migrateProfile.ts'
 
 const schemaVersion = 2
 
@@ -21,10 +21,11 @@ export class Store {
     try {
       this.sql.exec('PRAGMA busy_timeout=5000')
       const existing = this.sql.prepare('PRAGMA user_version').get()?.user_version
-      if (existing !== 0 && existing !== 1 && existing !== schemaVersion) throw appError('incompatibleDatabaseVersion')
-      if (existing === 1) {
+      if (existing !== 0 && existing !== 1 && existing !== 4 && existing !== schemaVersion) throw appError('incompatibleDatabaseVersion')
+      if (existing === 1 || existing === 4) {
+        if (existing === 4) checkDevelopmentProfile(this.sql)
         checkProfileEnvironment(this.sql, environmentId)
-        backupProfile(this.sql, file)
+        backupProfile(this.sql, file, existing)
       }
       this.sql.exec('PRAGMA journal_mode=WAL')
       // Rebuilding the parent table must not cascade into native threads, queues and attachments.
@@ -46,6 +47,9 @@ export class Store {
         } else if (version === 1) {
           checkProfileEnvironment(this.sql, environmentId)
           migrateProfile(this.sql)
+          this.sql.exec(`PRAGMA user_version=${schemaVersion}`)
+        } else if (version === 4 && existing === 4) {
+          checkDevelopmentProfile(this.sql)
           this.sql.exec(`PRAGMA user_version=${schemaVersion}`)
         } else if (version !== schemaVersion) throw appError('incompatibleDatabaseVersion')
         if (this.sql.prepare('SELECT id FROM environment').get()?.id !== environmentId) throw appError('databaseBelongsToAnotherEnvironment')

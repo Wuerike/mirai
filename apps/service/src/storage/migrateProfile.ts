@@ -1,5 +1,5 @@
 import { appError } from '@mirai/contracts'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { renameSync, rmSync } from 'node:fs'
 import type { DatabaseSync } from 'node:sqlite'
 import { handoffContextPosition } from './handoffPosition.ts'
@@ -12,9 +12,19 @@ export function checkProfileEnvironment(sql: DatabaseSync, environmentId: string
     throw appError('databaseBelongsToAnotherEnvironment')
 }
 
-export function backupProfile(sql: DatabaseSync, file: string) {
+// Before the 0.6.0 release a development build numbered this schema 4.
+// Match its DDL only. A future public version 4 must still be rejected.
+export function checkDevelopmentProfile(sql: DatabaseSync) {
+  const rows = sql.prepare(`SELECT sql FROM sqlite_schema
+    WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' ORDER BY name`).all()
+  const ddl = rows.map(row => row.sql).join('').replace(/\s+/g, '')
+  if (createHash('sha256').update(ddl).digest('hex') !== '59425334cb1cf98588feaeb7edb2130a3f4e4a35cff75628973d489c777e71ad')
+    throw appError('incompatibleDatabaseVersion')
+}
+
+export function backupProfile(sql: DatabaseSync, file: string, version = 1) {
   // SQLite's snapshot includes changes still in the WAL. A new name keeps any earlier backup intact.
-  const backup = `${file}.schema-1-${randomUUID()}.bak`
+  const backup = `${file}.schema-${version}-${randomUUID()}.bak`
   const pending = `${backup}.pending`
   try {
     sql.prepare('VACUUM INTO ?').run(pending)
