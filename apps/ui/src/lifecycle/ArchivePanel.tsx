@@ -58,9 +58,11 @@ export function Cleanup({target}:{target:Target}) {
       <h3>{t('removalPreview')}</h3>
       {items.length ? <ul className="item-list">{items.map(row=><li key={row.id}>
         <span className="item-head"><strong>{row.name}</strong><span className={row.reason ? 'tag warn' : 'tag'}>{row.reason ? t('kept') : t('willBeRemoved')}</span></span>
-        <code className="path">{row.path ?? t('noCheckoutOnDisk')}</code>
-        {row.reason && <span className="field-hint">{cleanupReason(row.reason)}</span>}
-        {row.lastAutomaticReason && <span className="field-hint">{t('lastAutomaticCleanup')} {cleanupReason(row.lastAutomaticReason)}</span>}
+        {!individual&&<details><summary>{t('filePath')}</summary><code className="path">{row.path ?? t('noCheckoutOnDisk')}</code></details>}
+        {row.reason?.startsWith('Trabalho local: ')?<>
+          <strong>{t('keptLocalWork')}</strong><details><summary>{t('technicalInfo')}</summary>{cleanupReason(row.reason)}</details>
+        </>:row.reason&&<span className="field-hint">{cleanupReason(row.reason)}</span>}
+        {row.lastAutomaticReason && row.lastAutomaticReason!==row.reason && <span className="field-hint">{t('lastAutomaticCleanup')} {cleanupReason(row.lastAutomaticReason)}</span>}
       </li>)}</ul> : <p>{t('noWorktreesToCleanUp')}</p>}
       {items.some(row=>!row.reason) && <div className="actions"><button type="button" className="danger" disabled={busy} onClick={()=>void act(true)}>
         {individual?t('confirmRemoval'):t('confirmCleanup')}</button></div>}

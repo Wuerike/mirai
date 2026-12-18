@@ -377,6 +377,8 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    keptLocalWork: "Folder kept because of local changes.",
+    writeChecked: "Write access verified",
     jsonInvalidPosition: "Invalid JSONC at line {0}, column {1} in {2}.",
     jsonInvalidSymbol: "Invalid symbol at line {0}, column {1} in {2}.",
     themeImportFailed: "Could not load the theme.",

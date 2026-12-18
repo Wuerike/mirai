@@ -379,6 +379,8 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    keptLocalWork: "Pasta preservada por alterações locais.",
+    writeChecked: "Escrita verificada",
     jsonInvalidPosition: "JSONC inválido na linha {0}, coluna {1} de {2}.",
     jsonInvalidSymbol: "Símbolo inválido na linha {0}, coluna {1} de {2}.",
     themeImportFailed: "Não foi possível carregar o tema.",

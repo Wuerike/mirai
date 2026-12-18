@@ -72,7 +72,7 @@ function ManageProjects({activity,revision}:{activity:Activity;revision:number})
             <button type="button" className="ghost-button" aria-label={t('removeNamedProject', project.name)} aria-expanded={removing}
             onClick={()=>select(removing ? '' : project.worktreeId)}>{removing ? t('cancel') : t('remove')}</button></span>}</div>
         {!activity.archived && project.state==='Pronta' && <DirectoryAccess {...target} projectId={project.projectId} worktreeId={project.worktreeId}/>}
-        {removing && <div className="managed-project-removal"><code className="path">{project.path ?? t('noCheckoutOnDisk')}</code>
+        {removing && <div className="managed-project-removal"><details><summary>{t('filePath')}</summary><code className="path">{project.path ?? t('noCheckoutOnDisk')}</code></details>
           <Cleanup key={project.worktreeId} target={{...target,projectId:project.projectId,worktreeId:project.worktreeId}}/></div>}
       </li>
     })}</ul> : <p className="field-hint">{t('noProjectsInThisActivity')}</p>}

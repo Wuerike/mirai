@@ -19,5 +19,6 @@ export function DirectoryAccess({environmentId,workspaceId,projectId,worktreeId}
   if(result.error) return <div><p role="alert">{errorText(result.error)}</p>
     <p>{t('fixFolderAccess')}{workspaceId ? '' : t('changeWorkspaceRootHint')}</p>
     <button type="button" onClick={()=>retry(n=>n+1)}>{t('recheckAccess')}</button></div>
+  if(worktreeId&&result.path)return <p className="field-hint" role="status">{t('writeChecked')}</p>
   return <p className="field-hint" role="status">{result.path ? t('folderWriteAccessVerified', result.path) : t('checkingFolderAccess')}</p>
 }
