@@ -145,7 +145,7 @@ function PickerDemo({options}:{options:PickerDemo}){
         <p><strong>Claude Code</strong>O painel lateral reúne agentes, modelos e níveis de effort.</p>
         <div className="user-message"><div className="user-bubble">Depois de aplicar, mostre provider, modelo e effort em texto.</div></div>
         <p><strong>Claude Code</strong>O botão passa a mostrar a configuração aplicada com os campos separados por pontos.</p>
-        {delivered&&<HandoffSummaryReceipt text={'Objetivo: unificar agente, modelo e effort no composer.\n\nDecisões: usar o painel lateral e mostrar provider, modelo e effort em texto após aplicar.\n\nPróximo passo: continuar a revisão do fluxo de troca de agente.'}/>}
+        {delivered&&<HandoffSummaryReceipt receipt={{state:'delivered',source:'claude',destination:'codex',modelLabel:'GPT-5.4',resume:false}} text={'Objetivo: unificar agente, modelo e effort no composer.\n\nDecisões: usar o painel lateral e mostrar provider, modelo e effort em texto após aplicar.\n\nPróximo passo: continuar a revisão do fluxo de troca de agente.'}/>}
         <HandoffStatus attempt={attempt} onRecover={recover}/>
         {retried&&<output aria-label="Destino da nova tentativa">{selection.model.provider} · {selection.model.value} · {selection.effort}</output>}
       </div>}

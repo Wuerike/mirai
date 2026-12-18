@@ -375,6 +375,11 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    freshThread: "New conversation",
+    resumedThread: "Resumed conversation",
+    fromAgent: "From · {0}",
+    sentSummaryTo: "Summary sent to {0}",
+    sentHistoryTo: "History sent to {0}",
     retryQuery: "Try again",
     agentCommands: "Agent commands",
     sessionPanels: "Session panels",

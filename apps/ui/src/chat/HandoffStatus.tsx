@@ -1,4 +1,5 @@
 import {isEffortLevel,isProviderName,providerNames,type ChatConfiguration,type Event,type HandoffMode} from '@mirai/contracts'
+import type {HandoffReceipt} from './timeline'
 import {Icon} from '../Icon'
 import {t} from '../settings/text'
 
@@ -19,29 +20,32 @@ export function latestHandoff(events:Event[]):HandoffAttempt|undefined{
     mode:mode==='summary'||mode==='history'?mode:undefined,text:typeof text==='string'?text:undefined,reason,phase}
 }
 
-export function HandoffSummaryReceipt({text}:{text:string}){
+export function HandoffSummaryReceipt({text,receipt}:{text?:string;receipt:HandoffReceipt}){
+  const {source,destination,modelLabel,resume}=receipt
+  const agent=destination&&[providerNames[destination],modelLabel].filter(Boolean).join(' · ')
   return <div className="picker-handoff-status" data-state="delivered">
-    <p><Icon name="check"/>{t('pickerSummarySent')}</p>
-    <blockquote>{text}</blockquote>
+    <p><Icon name="check"/>{agent?t(text===undefined?'sentHistoryTo':'sentSummaryTo',agent):t(text===undefined?'pickerHistorySent':'pickerSummarySent')}</p>
+    <small>{[source&&t('fromAgent',providerNames[source]),resume!==undefined&&t(resume?'resumedThread':'freshThread')].filter(Boolean).join(' · ')}</small>
+    {text!==undefined&&<blockquote>{text}</blockquote>}
   </div>
 }
 
 export function HandoffStatus({attempt,disabled,busy,error,onRecover}:{attempt?:HandoffAttempt;disabled?:boolean;busy?:boolean;error?:string;onRecover:(action:HandoffRecovery)=>void}){
   if(!attempt)return null
   const {state,source,mode,phase,reason,text,configuration}=attempt
-  if(state==='delivered'&&mode!=='history'||!configuration&&state!=='uncertain')return null
+  if(state==='delivered'||!configuration&&state!=='uncertain')return null
   const sourceName=providerNames[source??'claude']
   const summaryFailed=state==='rejected'&&phase==='summary'
   const rejected=state==='rejected'||state==='resume_failed'
   const label=state==='pending'?(mode==='summary'?'pickerTransferringSummary':'pickerTransferringHistory'):
-    state==='uncertain'?'destinationDeliveryUnconfirmed':state==='delivered'?'pickerHistorySent':
+    state==='uncertain'?'destinationDeliveryUnconfirmed':
     state==='resume_failed'?'pickerResumeError':
     summaryFailed?(reason==='quota'?'pickerSummaryQuota':'pickerSummaryError'):
     phase==='delivery'?(reason==='context'&&mode==='history'?'pickerHistoryContext':'pickerDestinationError'):'pickerPreparationError'
   const action=(action:HandoffRecovery['action'],label:string)=>
     <button type="button" disabled={disabled||busy} onClick={()=>onRecover({attempt,action})}>{label}</button>
   return <section className="picker-handoff-status" data-state={state} aria-live="polite">
-    <p role={rejected?'alert':'status'}><Icon name={state==='delivered'?'check':state==='pending'?'refresh':'alert'}/>{t(label,sourceName)}</p>
+    <p role={rejected?'alert':'status'}><Icon name={state==='pending'?'refresh':'alert'}/>{t(label,sourceName)}</p>
     {(rejected||state==='uncertain')&&text&&label!=='pickerSummaryQuota'&&label!=='pickerHistoryContext'&&<p className="picker-handoff-detail">{text}</p>}
     {state==='uncertain'&&<div>{action('check',t('reviewDelivery'))}</div>}
     {state==='resume_failed'&&<div>{action('newConversation',t('reviewNewConversation'))}</div>}

@@ -377,6 +377,11 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    freshThread: "Nova conversa",
+    resumedThread: "Conversa retomada",
+    fromAgent: "Origem · {0}",
+    sentSummaryTo: "Resumo enviado a {0}",
+    sentHistoryTo: "Histórico enviado a {0}",
     retryQuery: "Tentar novamente",
     agentCommands: "Comandos do agente",
     sessionPanels: "Painéis da sessão",

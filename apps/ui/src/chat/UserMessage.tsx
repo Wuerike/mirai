@@ -16,7 +16,7 @@ const tall = 384
 
 function Transfer({receipt,text}:{receipt:HandoffReceipt;text:string}){
   const {state,source,destination}=receipt
-  if(receipt.configured&&state==='delivered')return <HandoffSummaryReceipt text={text}/>
+  if(receipt.configured&&state==='delivered')return <HandoffSummaryReceipt receipt={receipt} text={text}/>
   const status=state==='delivered'?t('delivered'):state==='uncertain'?t('uncertainDelivery'):state==='sending'?t('deliverySending'):t('statusUnavailable')
   const direction=destination && (source ? `${providerNames[source]} → ${providerNames[destination]}` : t('handoffDestination',providerNames[destination]))
   return <details className="handoff-receipt" data-state={state}>

@@ -12,6 +12,7 @@ import { SubagentRow } from './rows/Subagent'
 import { TurnFold, WorkGroup } from './rows/Folds'
 import { Thinking, Working } from './rows/Activity'
 import { Receipt } from './RequestCard'
+import { HandoffSummaryReceipt } from './HandoffStatus'
 import { UserMessage } from './UserMessage'
 import { clock } from '../ui/format'
 
@@ -36,6 +37,7 @@ interface RowContext { expanded:ReadonlySet<string>; cwd: string; target: Target
 function renderRow(row: Row, context: RowContext): ReactNode {
   const { cwd, target, markdown, toggle } = context
   switch (row.kind) {
+    case 'history': return <HandoffSummaryReceipt receipt={row.receipt}/>
     case 'outgoing': return markdown.outgoing?.(row.event)
     case 'user': return <UserMessage handoff={row.handoff} event={row.event} target={target}/>
     case 'text': return <><small className="assistant-author" data-provider={row.item.provider??'claude'}>{providerNames[row.item.provider??'claude']}</small><Markdown text={row.item.text} streaming={row.item.streaming} {...markdown}/></>

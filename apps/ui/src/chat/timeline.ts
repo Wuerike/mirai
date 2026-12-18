@@ -15,6 +15,8 @@ export interface HandoffReceipt {
   state:'sending'|'delivered'|'uncertain'|'unknown'
   source?:ProviderName
   configured?:boolean
+  modelLabel?:string
+  resume?:boolean
   destination?:ProviderName
 }
 export type Row =
@@ -23,6 +25,7 @@ export type Row =
   | { kind: 'thinking'; key: string; item: ThinkingItem; live: boolean }
   | { kind: 'tool'; key: string; item: ToolItem; subagent?: Subagent }
   | { kind: 'orphan'; key: string; item: OrphanItem }
+  | { kind: 'history'; key: string; receipt: HandoffReceipt }
   | { kind: 'outgoing'; key: string; event: Event }
   | { kind: 'receipt'; key: string; event: Event }
   | { kind: 'group'; key: string; rows: Row[]; sentence: string; live: boolean; open: boolean }
@@ -53,9 +56,12 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
   for (const event of events) {
     const turnId = event.target.turnId, p = event.payload
     if (typeof p.id === 'string' && ['handoff.pending','handoff.delivered','handoff.uncertain'].includes(event.kind)) {
+      if(event.kind==='handoff.delivered'&&p.mode==='history')entries.push({key:'history:'+p.id,event})
       const prior = handoffs.get(p.id)
       handoffs.set(p.id, {
         state: event.kind==='handoff.delivered' ? 'delivered' : event.kind==='handoff.uncertain' ? 'uncertain' : 'sending',
+        modelLabel:typeof p.modelLabel==='string'?p.modelLabel:typeof p.model==='string'?p.model:prior?.modelLabel,
+        resume:typeof p.resume==='boolean'?p.resume:prior?.resume,
         configured: typeof p.model==='string'||prior?.configured,
         source: isProviderName(p.source) ? p.source : prior?.source,
         destination: isProviderName(p.destination) ? p.destination : prior?.destination,
@@ -151,6 +157,7 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
   const units: Unit[] = top.flatMap((entry): Unit[] => {
     const { turn } = entry
     if (entry.event) {
+      if(entry.event.kind==='handoff.delivered')return [{row:{kind:'history',key:entry.key,receipt:handoffs.get(String(entry.event.payload.id))!}}]
       if(entry.event.kind==='chat.outgoing')return [{row:{kind:'outgoing',key:entry.key,event:entry.event}}]
       const id=entry.event.payload.handoffId
       const handoff=typeof id==='string' ? handoffs.get(id) ?? {state:'unknown' as const} : undefined

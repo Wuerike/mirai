@@ -155,7 +155,7 @@ const transferMarker=(id:string)=>`Mirai handoff ${id}\n`
 
 function appendHandoffState(store:Store,request:Command,row:Transfer,state:string,extra:Data={}){
   store.append(request,state==='resume_failed'?'handoff.resumeFailed':'handoff.'+state,{id:row.id,source:row.source,destination:row.destination,
-    model:row.selected_model,effort:row.selected_effort,mode:row.mode,...extra})
+    model:row.selected_model,modelLabel:row.selected_label,resume:!!row.requested_thread,effort:row.selected_effort,mode:row.mode,...extra})
 }
 
 type FailurePhase='prepare'|'summary'|'resume'|'delivery'
