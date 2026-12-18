@@ -2,13 +2,15 @@ import {validRule} from '../../../../packages/contracts/src/bindings'
 import {t} from './text'
 import {useState} from 'react'
 import {applyPlan,planImport,type Item} from '../../../../packages/contracts/src/importPlan'
-import {appBindings,commandId} from './keymap'
+import {appBindings,baseRules,commandId} from './keymap'
 import {profile,saveDocument} from './profile'
+import {commandRows} from './keyboard'
 import {ExportSettings} from './ExportSettings'
 type Doc='settings'|'keys'
 export async function commands(){
- const {monacoBindings}=await import('./monacoBindings')
- return [...appBindings().map(b=>commandId(b.id)),...monacoBindings().map(b=>b.command??''),'mirai.markdown.bold']
+ const [monaco,markdown]=await Promise.all([import('./monacoBindings'),import('./markdownBindings')])
+ monaco.installMonacoBindings();markdown.installMarkdownBindings()
+ return [...new Set(commandRows().map(row=>commandId(row.id)))]
 }
 export function ImportPreview(){
  const [plan,setPlan]=useState<{doc:Doc,base:string,items:(Item&{id:string})[]}>()
@@ -28,7 +30,7 @@ export function ImportPreview(){
    const input=await file.text()
    const doc=file.name.toLowerCase()==='keybindings.json'?'keys':'settings'
    const base=profile()[doc]
-   setPlan({doc,base,items:planImport(doc,base,input,doc==='keys'?await commands():[]).map(item=>({...item,id:crypto.randomUUID()}))})
+   setPlan({doc,base,items:planImport(doc,base,input,doc==='keys'?await commands():[],doc==='keys'?baseRules(commandRows()):[]).map(item=>({...item,id:crypto.randomUUID()}))})
   }catch(e){setError(String(e))}
  }
  function select(selected:boolean,index?:number){
@@ -37,8 +39,9 @@ export function ImportPreview(){
  async function apply(){
   if(!plan)return
   const {doc,base,items}=plan
-  if(await saveDocument(doc,applyPlan(doc,base,items),base)){
-   setUndo({doc,base,next:profile()[doc]});setPlan(undefined)
+  const applied=applyPlan(doc,base,items)
+  if(await saveDocument(doc,applied,base)){
+   setUndo({doc,base,next:applied});setPlan(undefined)
   }
  }
  return <details open={!!plan||!!undo||!!error} className="preference-transfer">

@@ -6970,6 +6970,7 @@ for(const ac of ['03','04','05','06','07'])test('VSC-01 AC-'+ac+' Import preview
   assert.deepEqual(await choices(),[true,false,true,false])
   await evidence(page,'07-importacao')
  }
+ if(ac==='06')await page.eval(()=>document.querySelector('[data-import-item]').click())
  if(ac==='04'){
   await page.eval(()=>document.querySelector('[data-replace-all]').click())
   assert.deepEqual(await choices(),[true,true,true,false])
@@ -6978,7 +6979,7 @@ for(const ac of ['03','04','05','06','07'])test('VSC-01 AC-'+ac+' Import preview
  }
  await page.eval(()=>document.querySelector('[data-apply-import]').click())
  await waitFor(page,()=>document.querySelector('[data-undo-import]'))
- assert.deepEqual(JSON.parse(await readFile(page.settings,'utf8')),{'editor.fontSize':ac==='03'?20:18,'editor.wordWrap':'off','editor.fontLigatures':true})
+ assert.deepEqual(JSON.parse(await readFile(page.settings,'utf8')),{'editor.fontSize':ac==='03'||ac==='06'?20:18,'editor.wordWrap':'off','editor.fontLigatures':true})
  if(ac==='06'){
   await page.eval(()=>document.querySelector('[data-undo-import]').click())
   await waitFor(page,()=>!document.querySelector('[data-undo-import]'))
@@ -6996,6 +6997,16 @@ test('VSC-05 AC-10 Settings and migration',async t=>{
  assert.equal(await page.eval(async()=>JSON.parse((await window.mirai.openPreferences('{}','[]')).settings)['mirai.sessions.archiveDays']),33)
  await page.eval(()=>document.querySelector('.preference-transfer summary').click());await page.eval(()=>document.querySelector('[data-export-preview]').click());await waitFor(page,()=>document.querySelector('[data-omitted]'))
  assert.match(await page.eval(()=>document.querySelector('[data-omitted]').textContent),/mirai.sessions.archiveDays/)
+ const keyfile=join(page.dir,'electron','keybindings.json')
+ const rules=[{key:'f7',command:'workbench.action.nextEditor'},{key:'f8',command:'mirai.markdown.bold'},{key:'f9',command:'workbench.action.nextEditor',when:'mirai.markdownFocus'}]
+ await page.eval(()=>{window.__exportKeysReady=false;window.addEventListener('mirai-keys',()=>{window.__exportKeysReady=true},{once:true})})
+ await writeFile(keyfile,JSON.stringify(rules))
+ await waitFor(page,()=>window.__exportKeysReady)
+ await page.eval(()=>document.querySelector('[data-export-preview=keys]').click())
+ await waitFor(page,()=>document.querySelector('a[download="keybindings.json"]'))
+ const exported=await page.eval(()=>JSON.parse(decodeURIComponent(document.querySelector('a[download="keybindings.json"]').href.split(',')[1])))
+ assert.deepEqual(exported,[rules[0]])
+ assert.match(await page.eval(()=>document.querySelector('[data-omitted]').textContent),/mirai.markdown.bold/)
 })
 
 async function demoTheme(page,version='1.0.0',manual=false){

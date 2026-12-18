@@ -559,16 +559,30 @@ import {exportSettings} from '../../../packages/contracts/src/exportSettings'
 test('VSC-01 AC-01 Import preview',()=>{
  const items=planImport('settings','{"editor.fontSize":15}','{"editor.fontSize":18,"unknown":true,"editor.wordWrap":"on"}',[])
  assert.deepEqual(items.map(i=>i.status),['conflict','unsupported','ready'])
+ const unknown=planImport('keys','[{"key":"f7","command":"a"}]','[{"key":"f7","command":"b","when":"extensionMissing"}]',['a','b'])
+ assert.equal(unknown[0].status,'unsupported')
+ assert.equal(unknown[0].selected,false)
 })
 test('VSC-01 AC-02 Import preview',()=>{
  const rows=planImport('keys','[{"key":"ctrl+w","command":"a"}]','[{"key":"ctrl+w","command":"b"}]',['a','b'])
  assert.equal(rows[0].status,'conflict')
  assert.equal(rows[0].selected,false)
+ const standard=[{key:'f7',command:'a',when:'editorTextFocus'}]
+ const conflict=planImport('keys','[]','[{"key":"f7","command":"b","when":"editorTextFocus"}]',['a','b'],standard)
+ assert.equal(conflict[0].status,'conflict')
+ assert.equal(conflict[0].selected,false)
+ const independent=planImport('keys','[]','[{"key":"f7","command":"b","when":"!editorTextFocus"}]',['a','b'],standard)
+ assert.equal(independent[0].status,'ready')
+ assert.equal(independent[0].selected,true)
 })
 test('VSC-05 AC-09 Settings and migration',()=>{
  const result=exportSettings('settings','{"editor.fontSize":15,"mirai.locale":"en","unknown":1}',[])
  assert.deepEqual(JSON.parse(result.text),{'editor.fontSize':15})
  assert.deepEqual(result.omitted,['mirai.locale','unknown'])
+ const rules=[{key:'f7',command:'workbench.action.nextEditor'},{key:'f8',command:'mirai.markdown.bold'},{key:'f9',command:'workbench.action.nextEditor',when:'mirai.markdownFocus'},{key:'',command:'-workbench.action.nextEditor'}]
+ const keys=exportSettings('keys',JSON.stringify(rules),['workbench.action.nextEditor','mirai.markdown.bold'])
+ assert.deepEqual(JSON.parse(keys.text),[rules[0]])
+ assert.deepEqual(keys.omitted,rules.slice(1).map(rule=>rule.command))
 })
 import {zipSync,strToU8} from 'fflate'
 import {loadThemes} from '../../desktop/src/themePackage'
