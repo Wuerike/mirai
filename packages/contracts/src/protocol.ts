@@ -205,6 +205,19 @@ export type ChatModelCatalogSnapshot=Omit<ChatModelCatalog,'models'>&{
   effortConfirmedAt?:Record<string,number>
 }
 
+/** A failed or stale catalog is not evidence that a saved choice was removed. */
+export function unavailableConfiguration(choice:{model?:string|null;effort?:EffortLevel|null},catalog?:ChatModelCatalogSnapshot,status?:AgentClient['status'],now=Date.now()):'agent'|'model'|'effort'|undefined {
+  if(status==='missing'||status==='login'||status==='incompatible')return 'agent'
+  const fresh=(time:number|undefined)=>time!==undefined&&now>=time&&now-time<modelCatalogRefreshMs
+  if(!catalog?.models||!fresh(catalog.catalogConfirmedAt))return
+  const explicit=choice.model&&choice.model!=='default'?choice.model:undefined
+  const id=explicit??catalog.current
+  if(!id||id==='default')return
+  const model=catalog.models.find(row=>row.value===id)
+  if(explicit&&!model)return 'model'
+  if(choice.effort&&choice.effort!=='default'&&model?.efforts&&fresh(catalog.effortConfirmedAt?.[id])&&!model.efforts.includes(choice.effort))return 'effort'
+}
+
 export type HandoffMode = 'summary' | 'history'
 export type HandoffStatus = 'ready' | 'preparing' | 'sending' | 'delivered' | 'rejected' | 'uncertain' | 'cancelled' | 'resume_failed'
 

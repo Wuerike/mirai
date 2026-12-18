@@ -74,6 +74,10 @@ class ProviderSetup {
     return {key,persistent,revision:`${this.catalogServiceId}:${epoch}`,current:()=>!this.closed&&this.revision(agentKey)===epoch}
   }
 
+  agentStatus(environment:AgentEnvironment,provider:ProviderName){
+    return this.inventory.read(environment.id)?.clients.find(client=>client.id===provider)?.status
+  }
+
   private catalogStatus(environment:AgentEnvironment){
     return Object.fromEntries(Object.keys(providerNames).map(id=>[id,`${this.catalogServiceId}:${this.revision(JSON.stringify([environment.id,id]))}`]))
   }

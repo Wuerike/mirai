@@ -1,6 +1,6 @@
-import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
-import {ApplicationError,command,isEffortLevel,isProviderName,isRecord,modelCatalogOutdatedMs,modelCatalogRefreshMs,providerNames,
-  type AgentInventoryState,type ChatConfiguration,type Data,type EffortLevel,type HandoffMode,type ProviderName} from '@mirai/contracts'
+import {useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react'
+import {ApplicationError,command,isEffortLevel,isProviderName,isRecord,modelCatalogOutdatedMs,modelCatalogRefreshMs,providerNames,unavailableConfiguration,
+  type AgentInventoryState,type ChatConfiguration,type ChatModelCatalogSnapshot,type Data,type EffortLevel,type HandoffMode,type ProviderName} from '@mirai/contracts'
 import {Icon} from '../Icon'
 import type {Session} from '../navigation'
 import {t} from '../settings/text'
@@ -94,6 +94,13 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
   const codexDefault=provider==='codex'&&(!session.model||session.model==='default')
   const resolved=codexDefault?catalogs.codex:undefined
   const actual:ChatConfiguration={provider,model:resolved?.current??session.model??'default',effort:session.effort??resolved?.currentEffort}
+  const started=session.events.some(event=>event.kind==='chat.message'||event.kind==='turn.started')
+  const currentCatalog=snapshots.get(modelCatalogKey(provider,catalogRevisions?.[provider]))
+  const initialIssue=!started&&!session.ended?unavailableConfiguration({model:session.model,effort:session.effort},
+    session.initialConfiguration&&!catalogs[provider]?.error?currentCatalog as ChatModelCatalogSnapshot|undefined:undefined,
+    inventory?.clients.find(client=>client.id===provider)?.status):undefined
+  const issueId=useId()
+  const initialError=initialIssue?t(initialIssue==='agent'?'defaultUnavailableAgent':initialIssue==='model'?'defaultUnavailableModel':'defaultUnavailableEffort'):undefined
   const detected=useMemo(()=>detectedAgents(inventory),[inventory])
   const agents:CatalogAgent[]=detected.map(client=>{
     const result=catalogs[client.id]
@@ -101,7 +108,8 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
     const identity={id:client.id,label,inventoryStatus:client.status,fullLabel:agentOptionLabel(client)}
     if(client.status!=='ready')return {...identity,state:'unavailable',message:agentOptionLabel(client).slice(providerNames[client.id].length).replace(/^ · /,'')||t('loading')}
     return {...identity,state:result?.models?'ready':result?.error?'error':'loading',
-      message:result?.error,models:result?.models,outdated:result?.confirmedAt!==undefined&&Date.now()-result.confirmedAt>=modelCatalogOutdatedMs}
+      message:result?.error,models:initialIssue&&result?.models&&!result.models.some(row=>row.value==='default')?
+        [{provider:client.id,value:'default',displayName:t('defaultFromProvider'),description:''},...result.models]:result?.models,outdated:result?.confirmedAt!==undefined&&Date.now()-result.confirmedAt>=modelCatalogOutdatedMs}
   })
   const makeSelection=(value:ChatConfiguration):PickerSelection=>({
     model:catalogs[value.provider]?.models?.find(model=>model.value===value.model)??{
@@ -119,7 +127,6 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
   const effortLoading=effortLookup?.key===effortKey&&effortLookup.loading===true
   const effortError=effortLookup?.key===effortKey?effortLookup.error:undefined
   const changed=modelKey(selection.model)!==modelKey(confirmed.model)||selection.effort!==confirmed.effort
-  const started=session.events.some(event=>event.kind==='chat.message'||event.kind==='turn.started')
   const needsHandoff=started&&selection.model.provider!==confirmed.model.provider
   const savedAttempt=latestHandoff(session.events)
   const attempt=localAttempt&&(!savedAttempt||savedAttempt.id!==localAttempt.id)?localAttempt:savedAttempt
@@ -152,6 +159,9 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
     if(!open||!connected)return
     for(const client of detected)if(client.status==='ready')void loadCatalog(client.id)
   },[open,connected,detected,loadCatalog])
+  useEffect(()=>{
+    if(connected&&session.initialConfiguration&&!started&&detected.some(client=>client.id===provider&&client.status==='ready'))void loadCatalog(provider)
+  },[connected,session.initialConfiguration,started,detected,provider,loadCatalog])
 
   useEffect(()=>{
     if(!open)return
@@ -190,10 +200,10 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
   },[target,catalogRevisions])
 
   useEffect(()=>{
-    if(!open||!connected||draft||!modelAvailable||!needsEffortRefresh(confirmed.model)||confirmedEffortDemand.current===effortKey)return
+    if((!open&&(!session.initialConfiguration||started||!session.effort))||!connected||draft||!modelAvailable||!needsEffortRefresh(confirmed.model)||confirmedEffortDemand.current===effortKey)return
     confirmedEffortDemand.current=effortKey
     discoverEffort(confirmed.model)
-  },[open,connected,draft,modelAvailable,confirmed.model,effortKey,discoverEffort])
+  },[open,connected,session.initialConfiguration,session.effort,started,draft,modelAvailable,confirmed.model,effortKey,discoverEffort])
 
   function focusSearch(){
     requestAnimationFrame(()=>element.current?.querySelector<HTMLInputElement>('.picker-search input')?.focus())
@@ -337,13 +347,14 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
   }
 
   const picker=<MenuButton label={t('pickerTitle')} placement="above" role="dialog"
-    menuClassName="model-catalog-menu" className="composer-chip picker-trigger" disabled={!canOpen} title={transferBlocked?blocked:undefined}
+    menuClassName="model-catalog-menu" className={`composer-chip picker-trigger${initialIssue?' picker-unavailable':''}`} disabled={!canOpen}
+    descriptionId={initialError?issueId:undefined} title={initialError??(transferBlocked?blocked:undefined)}
     popupRef={popup=>{element.current=popup}} onOpen={openPicker} onClose={closePicker} onEscape={()=>{
       if(!review&&!preparing)return false
       leaveReview()
       focusSearch()
       return true
-    }} button={<><PickerAgentMark provider={actual.provider}/><span>{providerNames[actual.provider]}</span>
+    }} button={<>{initialIssue&&<span className="picker-issue-icon"><Icon name="alert"/></span>}<PickerAgentMark provider={actual.provider}/><span>{providerNames[actual.provider]}</span>
       {(!codexDefault||actual.model!=='default')&&<><span className="picker-dot">·</span><b>{confirmed.model.displayName}</b></>}
       {actual.effort&&<><span className="picker-dot">·</span>
         <span className="picker-trigger-effort">{effortLabel(actual.effort)}</span></>}<Icon name="chevron"/></>}>
@@ -368,8 +379,8 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
         onBack={()=>{leaveReview();focusSearch()}} onConfirm={submitReview} disabled={disabled} error={blocked?t('switchUnavailablePrefix')+' '+blocked:error||selectionIssue}/>}
     </>}
   </MenuButton>
-  const status=<><HandoffStatus attempt={attempt} disabled={!connected||session.ended||!!blocked&&attempt?.state!=='uncertain'}
+  const status=<>{initialError&&<p id={issueId} className="composer-configuration-issue" role="alert">{initialError}</p>}<HandoffStatus attempt={attempt} disabled={!connected||session.ended||!!blocked&&attempt?.state!=='uncertain'}
     busy={checking||preparing} error={attempt?.state==='uncertain'?chatError:undefined} onRecover={recovery=>void recover(recovery)}/>
     {chatError&&attempt?.state!=='uncertain'&&<p className="chat-note composer-error" role="alert">{chatError}</p>}</>
-  return {picker,status,configurationJob,transferBlocked}
+  return {picker,status,configurationJob,transferBlocked,initialIssue}
 }

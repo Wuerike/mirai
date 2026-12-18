@@ -29,7 +29,7 @@ import { allowHistory, initRestore, previousMessages } from './restore'
 
 import { initMemory } from '../lifecycle/memory'
 import { archived, initArchive } from '../lifecycle/archive'
-import { closeSessionCatalog, configuration, initialSessionConfiguration, sessionCatalog, validateConfiguration, validateDelegation } from './catalog'
+import { closeSessionCatalog, configuration, initialSessionConfiguration, sessionCatalog, validateInitialAvailability, validateConfiguration, validateDelegation } from './catalog'
 
 export interface ChatSession {
   display_locale?: Locale
@@ -423,7 +423,7 @@ export class Chats {
       WHERE conversation=? AND provider=? AND thread=? AND version>=?`).get(session.conversation, provider, priorThread, catalogVersion)
     const connection = app.open(priorThread??undefined, sessionTools(!!hasPrevious),
       `${modeInstructions[session.accessMode]} ${historyInstructions} ${fileInstructions} ${sessionToolInstructions}`.trim(),
-      { model:session.model??undefined,effort:session.effort??undefined, legacyCatalog, ...provider==='claude'&&priorThread?{
+      { model:session.model==='default'?undefined:session.model??undefined,effort:session.effort??undefined, legacyCatalog, ...provider==='claude'&&priorThread?{
         strictResume:!!this.store.sql.prepare('SELECT 1 FROM native_conversations WHERE conversation=? AND provider=? AND last_sequence>0')
           .get(session.conversation,provider),
       }:{}, ...options })
@@ -582,6 +582,7 @@ export class Chats {
     const text = images.length ? String(request.payload.text ?? '') : textField(request.payload.text, 'Mensagem'), composed = request.payload.composed === true
     const previous=this.store.receipt(request)
     if(previous)return previous
+    await validateInitialAvailability(this,session)
     let app = await this.connect(session)
     session.thread_id=this.session(sent.target).thread_id
     const waiting = app.running || queued(this.store, request.target).some(item => !item.paused)
@@ -863,7 +864,8 @@ export class Chats {
         await validateDelegation(this,session,choice)
         this.session(request.target)
       }
-      if(switching){
+      const resetToDefault=choice.model==='default'&&session.model&&session.model!=='default'&&!this.store.sql.prepare("SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=? AND kind IN ('chat.message','turn.started') LIMIT 1").get(session.conversation)
+      if(switching||resetToDefault){
         await this.disconnectSession(session.id)
       }else if(app){
         while(app.running&&!this.closed&&this.connections.get(session.id)===connection)await delay(25)
@@ -886,6 +888,7 @@ export class Chats {
           this.store.sql.prepare('UPDATE chat_sessions SET provider=?,thread_id=NULL WHERE id=?').run(choice.provider,session.id)
           this.store.append(request,'session.provider',{provider:choice.provider})
         }
+        if(resetToDefault&&!switching)this.store.sql.prepare('UPDATE chat_sessions SET thread_id=NULL WHERE id=?').run(session.id)
         this.store.sql.prepare('UPDATE chat_sessions SET model=?,effort=? WHERE id=?').run(choice.model,choice.effort??null,session.id)
         this.store.append(request,'chat.model',{...choice,modelLabel:model?.displayName})
         return choice

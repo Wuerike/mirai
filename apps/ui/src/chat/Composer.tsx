@@ -64,13 +64,13 @@ function ModePicker({ session, disabled }: { session: Session; disabled: boolean
  * While a turn runs and the field is empty, "Parar" takes the place of "Enviar".
  */
 export function Composer({ session, connected, inventory, catalogRevisions, canExecute, failed, otherSessions }: { session: Session; otherSessions?:Session[]; connected: boolean; inventory?:AgentInventoryState; catalogRevisions?:import('./useModelCatalog').CatalogRevisions; canExecute: boolean; failed: boolean }) {
-  const {picker,status,configurationJob,transferBlocked}=useProviderModelPicker({session,connected,inventory,catalogRevisions})
+  const {picker,status,configurationJob,transferBlocked,initialIssue}=useProviderModelPicker({session,connected,inventory,catalogRevisions})
   const waitingToSend = useRef(false)
-  const canSend = canExecute && !failed && !transferBlocked
+  const canSend = canExecute && !failed && !transferBlocked && !initialIssue
   const conversation = composerKey(session.target)
   const fieldId = composerFieldId(session.key)
   const codex = session.provider==='codex'
-  const skillCatalog = useCodexSkills(session,codex&&canExecute&&!failed&&!transferBlocked)
+  const skillCatalog = useCodexSkills(session,codex&&canSend)
   const [panel,setPanel] = useState<{key:string;open:NonNullable<ReturnType<typeof codexPanelCommand>>}>()
   const panelKey = JSON.stringify([conversation,session.provider,session.accessMode])
   const openPanel = codex && canExecute && !transferBlocked && panel?.key===panelKey ? panel.open : undefined
@@ -107,7 +107,7 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
     setCaret(at)
     closePanel()
   }
-  const menus = useComposerMenus(session, draft, focused&&!openPanel ? caret : 0, canExecute&&!openPanel, (text, at) => {
+  const menus = useComposerMenus(session, draft, focused&&!openPanel ? caret : 0, canExecute&&!initialIssue&&!openPanel, (text, at) => {
     const before = shorten(text.slice(0, at), mentions.current), after = shorten(text.slice(at), mentions.current)
     pendingCaret.current=before.length
     setDraft(before + after); setCaret(before.length)

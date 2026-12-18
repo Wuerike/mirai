@@ -1,4 +1,4 @@
-import { appError, isEffortLevel, isProviderName, providerNames, type CatalogPolicy,type ChatConfiguration,type ChatModel,type ChatModelCatalogSnapshot,type Command,type Data,type ProviderName,type Target } from '@mirai/contracts'
+import { appError, command, unavailableConfiguration, isEffortLevel, isProviderName, providerNames, type CatalogPolicy,type ChatConfiguration,type ChatModel,type ChatModelCatalogSnapshot,type Command,type Data,type ProviderName,type Target } from '@mirai/contracts'
 import type { Chats, ChatSession } from './chats'
 import type { ChatProvider } from '../providers/provider'
 import {providerEnvironment,providerSetupFor} from '../providers/setup'
@@ -86,9 +86,9 @@ async function cachedCatalog(chats:Chats,request:Command,cwd:string,provider:Pro
   const model=request.payload.model
   if(model!==undefined&&(typeof model!=='string'||!model))throw appError('invalidModel')
   const isCurrent=provider===(session?.provider??'claude')
-  const useCodexDefault=!!session&&provider==='codex'&&isCurrent&&(!session.model||session.model==='default')
-  const observeDefault=!session||useCodexDefault
-  const thread=useCodexDefault?session?.thread_id??undefined:undefined
+  const useSessionDefault=!!session&&(provider==='codex'||!!session.effort)&&isCurrent&&(!session.model||session.model==='default')
+  const observeDefault=!session||useSessionDefault
+  const thread=useSessionDefault?session?.thread_id??undefined:undefined
   const defaults=observedDefaults.get(chats)??new Map<string,OpenedModel>()
   if(observeDefault)observedDefaults.set(chats,defaults)
   const currentKey=JSON.stringify([session?.conversation,thread,scope.key,scope.revision])
@@ -182,6 +182,25 @@ export async function sessionCatalog(chats:Chats,request:Command) {
   const effective=provider===(session.provider??'claude')&&!explicit?openedModel:undefined
   const currentEffort=latest.effort??effective?.effort
   return {provider,models,current:explicit??effective?.model??'default',...(currentEffort?{currentEffort}:{})}
+}
+
+/** Check inherited choices before the first prompt enters the execution queue. */
+export async function validateInitialAvailability(chats:Chats,session:ChatSession){
+  const {store}=chats,target=chats.target(session),provider=session.provider??'claude'
+  if(store.sql.prepare("SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=? AND kind IN ('chat.message','turn.started') LIMIT 1").get(session.conversation))return
+  const status=providerSetupFor(store).agentStatus(providerEnvironment(store,target),provider)
+  if(unavailableConfiguration({},undefined,status)==='agent')throw appError('providerUnavailable',providerNames[provider])
+  if((!session.model||session.model==='default')&&(!session.effort||session.effort==='default'))return
+  const inherited=store.sql.prepare("SELECT 1 FROM events WHERE json_extract(target,'$.conversationId')=? AND kind='session.opened' AND (json_extract(payload,'$.model') IS NOT NULL OR json_extract(payload,'$.effort') IS NOT NULL)").get(session.conversation)
+  if(!inherited)return
+  const request=command('chat.models',target,{provider,catalogPolicy:'refresh'})
+  let catalog=await cachedCatalog(chats,request,session.cwd,provider,'refresh',session).catch(()=>undefined)
+  if(unavailableConfiguration(session,catalog)==='model')throw appError('invalidModel')
+  const model=session.model&&session.model!=='default'?session.model:catalog?.current
+  if(session.effort&&session.effort!=='default'&&model&&catalog?.models?.some(row=>row.value===model)&&!catalogFresh(catalog.effortConfirmedAt?.[model])){
+    catalog=await cachedCatalog(chats,{...request,payload:{...request.payload,model}},session.cwd,provider,'refresh',session).catch(()=>undefined)
+  }
+  if(unavailableConfiguration(session,catalog)==='effort')throw appError('invalidEffort')
 }
 
 export function configuration(payload:Data):ChatConfiguration {

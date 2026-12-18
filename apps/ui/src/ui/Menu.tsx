@@ -4,8 +4,8 @@ import { useId, useRef, useState, type CSSProperties, type KeyboardEvent, type R
  * A button that opens a list in the top layer, anchored to it: Esc or a click outside closes it,
  * arrows and Home/End move between the enabled items, and the chosen (or first) item takes the focus.
  */
-export function MenuButton({label,button,buttonLabel,title,disabled,placement='below',className='',menuClassName='',role='listbox',onOpen,onClose,onEscape,children,popupRef}:{
-  label:string;button:ReactNode;buttonLabel?:string;title?:string;disabled?:boolean;placement?:'above'|'below';className?:string;menuClassName?:string
+export function MenuButton({label,button,buttonLabel,title,descriptionId,disabled,placement='below',className='',menuClassName='',role='listbox',onOpen,onClose,onEscape,children,popupRef}:{
+  label:string;button:ReactNode;buttonLabel?:string;title?:string;descriptionId?:string;disabled?:boolean;placement?:'above'|'below';className?:string;menuClassName?:string
   role?:'listbox'|'menu'|'dialog';onOpen?:()=>void;onClose?:()=>void;onEscape?:()=>boolean
   popupRef?:(element:HTMLDivElement|null)=>void;children:(close:()=>void)=>ReactNode
 }) {
@@ -44,7 +44,7 @@ export function MenuButton({label,button,buttonLabel,title,disabled,placement='b
           menu.current?.showPopover()
         }
       }}
-      aria-controls={id} aria-haspopup={role} aria-expanded={open} aria-label={buttonLabel} title={title}>{button}</button>
+      aria-controls={id} aria-haspopup={role} aria-expanded={open} aria-label={buttonLabel} aria-describedby={descriptionId} title={title}>{button}</button>
     {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useAriaPropsSupportedByRole: the role is a prop, listbox or menu, both interactive and labelled. */}
     <div ref={element=>{menu.current=element;popupRef?.(element)}} id={id} popover="auto" role={role} aria-label={label} className={`menu ${placement} ${menuClassName}`} style={anchor}
       onKeyDown={keyDown} onBeforeToggle={event=>{

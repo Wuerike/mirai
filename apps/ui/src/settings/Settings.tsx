@@ -1,5 +1,5 @@
 import {defaultModelKey,defaultEffortKey,findPreferences,labels,normalizePreferenceSearch,preferenceCatalog} from '../../../../packages/contracts/src/catalog'
-import {isProviderName} from '@mirai/contracts'
+import {isProviderName,unavailableConfiguration} from '@mirai/contracts'
 import {DefaultModelFields} from './DefaultModelFields'
 import {JsonSettings,PreferenceFields} from "./JsonSettings"
 import {PreferenceConflicts} from "./conflicts"
@@ -138,10 +138,11 @@ export function SettingsDetail({page,defaults,agents,configureAgents,search=empt
 
 export function SessionFields({defaults,apply,agents,configureAgents,filter}:{defaults:SessionDefaults;apply:(value:SessionDefaults)=>void;agents:ReturnType<typeof useAgentInventory>;configureAgents?:()=>void;filter?:Set<string>}){
  const clients=agentOptions(agents.inventory)
+ const agentUnavailable=unavailableConfiguration({},undefined,clients.find(client=>client.id===defaults.provider)?.status)==='agent'
  const show=(key:string)=>!filter||filter.has(key)
  return <>
    {(show('mirai.sessions.defaultAgent')||show(defaultModelKey(defaults.provider))||show(defaultEffortKey(defaults.provider)))&&<SettingsGroup group="agent">
-    {show('mirai.sessions.defaultAgent')&&<PreferenceRow name="mirai.sessions.defaultAgent" id="mirai.sessions.defaultAgent" title={t('defaultAgent')}><select id="mirai.sessions.defaultAgent" aria-label={t('defaultAgent')} value={defaults.provider}
+    {show('mirai.sessions.defaultAgent')&&<PreferenceRow name="mirai.sessions.defaultAgent" id="mirai.sessions.defaultAgent" title={t('defaultAgent')} error={agentUnavailable&&<p role="alert">{t('defaultUnavailableAgent')}</p>}><select id="mirai.sessions.defaultAgent" aria-label={t('defaultAgent')} value={defaults.provider}
       onChange={e=>{const client=clients.find(item=>item.id===e.target.value);if(client&&selectableAgent(client))apply({...defaults,provider:client.id})}}>
      {clients.map(client=><option key={client.id} value={client.id} disabled={!selectableAgent(client)}>{agentOptionLabel(client)}</option>)}
     </select></PreferenceRow>}

@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
-import {isEffortLevel,type EffortLevel,type ProviderName} from '@mirai/contracts'
+import {isEffortLevel,modelCatalogRefreshMs,unavailableConfiguration,type ChatModelCatalogSnapshot,type EffortLevel,type ProviderName} from '@mirai/contracts'
 import {defaultModelKey,defaultEffortKey} from '../../../../packages/contracts/src/catalog'
 import {catalogModels} from '../chat/ProviderModelPicker'
 import {effortLabel} from '../chat/ModelCatalogPanel'
@@ -14,7 +14,8 @@ import type {useAgentInventory} from './useAgentInventory'
 export function DefaultModelFields({provider,agents,filter}:{provider:ProviderName;agents:ReturnType<typeof useAgentInventory>;filter?:Set<string>}){
   const {target,catalogRevisions,inventory}=agents
   const revision=catalogRevisions?.[provider]
-  const ready=inventory?.clients.some(client=>client.id===provider&&client.status==='ready')===true
+  const agentStatus=inventory?.clients.find(client=>client.id===provider)?.status
+  const ready=agentStatus==='ready'
   const {values}=useProfile(),modelKey=defaultModelKey(provider),effortKey=defaultEffortKey(provider)
   const model=typeof values[modelKey]==='string'?String(values[modelKey]):'default'
   const effort=isEffortLevel(values[effortKey])?values[effortKey]:'default'
@@ -32,7 +33,7 @@ export function DefaultModelFields({provider,agents,filter}:{provider:ProviderNa
   const status=load?.key===key?load:undefined
   const effortTarget=selected?.value,effortScope=JSON.stringify([key,effortTarget])
   const specificEffort=provider==='opencode'||provider==='copilot'
-  const needsEfforts=!!effortTarget&&specificEffort&&selected?.efforts===undefined
+  const needsEfforts=!!effortTarget&&specificEffort&&(selected?.efforts===undefined||selected.effortConfirmedAt!==undefined&&Date.now()-selected.effortConfirmedAt>=modelCatalogRefreshMs)
   const effortStatus=effortLoad?.key===effortScope?effortLoad:undefined
 
   useEffect(()=>{
@@ -68,6 +69,7 @@ export function DefaultModelFields({provider,agents,filter}:{provider:ProviderNa
   const loading=ready&&(!status||status.loading)
   const visible=(name:string)=>!filter||filter.has(name)
   const modelInList=model==='default'||models.some(row=>row.value===model)
+  const issue=unavailableConfiguration({model,effort},status?.error?undefined:data as ChatModelCatalogSnapshot|undefined,agentStatus)
 
   async function chooseModel(value:string){
     const generation=++changeGeneration.current
@@ -82,7 +84,7 @@ export function DefaultModelFields({provider,agents,filter}:{provider:ProviderNa
   }
   const resetKeys=model!=='default'&&effort!=='default'&&!defaultRow?.efforts?.includes(effort)?[modelKey,effortKey]:[modelKey]
   return <>
-    {visible(modelKey)&&<PreferenceRow name={modelKey} id={modelKey} resetKeys={resetKeys}>
+    {visible(modelKey)&&<PreferenceRow name={modelKey} id={modelKey} resetKeys={resetKeys} error={issue==='model'&&<p role="alert">{t('defaultUnavailableModel')}</p>}>
       <select id={modelKey} aria-label={t('defaultModel')} value={model} onChange={event=>void chooseModel(event.target.value)}>
         <option value="default">{t('defaultFromProvider')}{modelDefaultName?' · '+modelDefaultName:''}</option>
         {!modelInList&&<option value={model} disabled>{model}</option>}
@@ -92,7 +94,7 @@ export function DefaultModelFields({provider,agents,filter}:{provider:ProviderNa
       {loading&&<p role="status">{t('defaultModelLoading')}</p>}
       {status?.error&&<div role="alert" className="save-failure">{t('defaultModelCatalogError')} {status.error} <button type="button" className="ghost-button" onClick={()=>setRetry(value=>value+1)}>{t('retryProjectPreparation')}</button></div>}
     </PreferenceRow>}
-    {visible(effortKey)&&<PreferenceRow name={effortKey} id={effortKey}>
+    {visible(effortKey)&&<PreferenceRow name={effortKey} id={effortKey} error={issue==='effort'&&<p role="alert">{t('defaultUnavailableEffort')}</p>}>
       <select id={effortKey} aria-label={t('defaultReasoning')} value={effort} onChange={event=>void updateSettings({[effortKey]:event.target.value==='default'?undefined:event.target.value as EffortLevel})}>
         <option value="default">{t('defaultFromProvider')}{effortDefault?' · '+effortLabel(effortDefault):''}</option>
         {effort!=='default'&&!levels.includes(effort)&&<option disabled value={effort}>{effortLabel(effort)}</option>}
