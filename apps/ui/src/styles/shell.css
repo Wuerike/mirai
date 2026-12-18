@@ -93,6 +93,8 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 .sidebar-panel nav .nav-search { width: 100%; min-height: 30px; margin: 0 0 8px; padding: 4px 10px; font-size: var(--fs-sm); }
 .sidebar-panel nav .nav-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: center; min-height: 40px; }
 .nav-entry-name, .nav-entry small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-panel nav .nav-entry[aria-current=page] { transition: none; }
+.sidebar-panel nav .nav-entry[aria-current=page] small { color: var(--text); }
 .nav-entry small { grid-column: 1; color: var(--faint); font-size: var(--fs-xs); }
 .nav-count { grid-column: 2; grid-row: 1 / span 2; color: var(--accent); font-size: var(--fs-xs); font-weight: 500; font-variant-numeric: tabular-nums; }
 
