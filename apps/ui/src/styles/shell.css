@@ -221,7 +221,7 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 .workspace-tab [role=tab] > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-tab [role=tab] .icon { width: 13px; height: 13px; color: var(--muted); }
 .workspace-tab[data-selected=true] [role=tab] .icon { color: var(--accent); }
-.workspace-tab .tab-close { width: 22px; min-height: 22px; opacity: 0; }
+.workspace-tab .tab-close { flex: none; width: 32px; min-height: 32px; opacity: 0; }
 .workspace-tab .tab-close .icon { width: 13px; height: 13px; }
 .workspace-tab:is(:hover, :focus-within, [data-selected=true]) .tab-close { opacity: 1; }
 .workspace-tab .tab-dirty { display: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-soft); }
