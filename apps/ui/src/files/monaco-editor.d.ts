@@ -10,3 +10,8 @@ declare module 'monaco-editor/esm/vs/editor/browser/editorExtensions.js' {
   export const EditorExtensionsRegistry:{getEditorActions():{id:string;label:string|{value:string}}[]}
 }
 declare module 'monaco-editor/esm/vs/base/common/keyCodes.js' {export const KeyCodeUtils:{fromUserSettings(key:string):number}}
+
+declare module 'monaco-editor/esm/vs/platform/actions/common/actions.js' {
+  export const MenuId:{EditorContext:unknown;SimpleEditorContext:unknown}
+  export const MenuRegistry:{getMenuItems(menu:unknown):{command?:{id:string;title:string}}[]}
+}

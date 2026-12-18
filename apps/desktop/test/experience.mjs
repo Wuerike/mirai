@@ -6676,6 +6676,25 @@ async function settingsPage(t){
  page.settings=join(page.dir,'electron','settings.json')
  return page
 }
+test('FINDING-029 O menu de contexto do editor acompanha o idioma sem recarregar',async t=>{
+ const page=await settingsPage(t)
+ await page.eval(()=>document.querySelector('[data-settings-page=advanced]').click())
+ await page.eval(()=>document.querySelector('[data-json=settings]').click())
+ await waitFor(page,()=>document.querySelector('.settings-code .view-line'))
+ for(const [language,expected] of [['pt-BR',/Alterar todas as ocorrências.*Recortar.*Copiar.*Colar.*Paleta de comandos/],['en',/Change All Occurrences.*Cut.*Copy.*Paste.*Command Palette/]]){
+  await page.eval(language=>{
+   localStorage.setItem('mirai.locale.v1',language)
+   window.dispatchEvent(new Event('mirai-locale'))
+   const line=document.querySelector('.settings-code .view-line')
+   const box=line.getBoundingClientRect()
+   line.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,button:2,clientX:box.left+8,clientY:box.top+6}))
+  },language)
+  await waitFor(page,()=>document.activeElement.shadowRoot?.querySelector('.monaco-menu'))
+  assert.match(await page.eval(()=>document.activeElement.shadowRoot.querySelector('.monaco-menu').textContent),expected)
+  await page.chord('Escape')
+  await waitFor(page,()=>!document.activeElement.shadowRoot?.querySelector('.monaco-menu'))
+ }
+})
 async function evidence(page,name){
  if(process.env.MIRAI_EVIDENCE){
   await mkdir(process.env.MIRAI_EVIDENCE,{recursive:true})

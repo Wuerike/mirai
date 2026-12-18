@@ -1,3 +1,4 @@
+import {useLocale} from '../settings/locale'
 import {useProfile} from "../settings/profile"
 import {defaults} from "../../../../packages/contracts/src/catalog"
 import { readTabView, writeTabView } from '../tabs/tabViewState'
@@ -44,6 +45,10 @@ export default function CodeEditor({readOnly=false,path,value,onChange,onCursor,
   callbacks.current={onChange,onCursor,onSubmit}
   const initial=useRef(value)
   const short=useRef(compact)
+  const language=useLocale()
+  useEffect(()=>{
+    if(language)editor.current?.updateOptions({ariaLabel:t('textEditor')+' · '+path})
+  },[path,language])
   const focusPending=useRef(false)
   useImperativeHandle(handle,()=>({focus(){if(editor.current)editor.current.focus();else focusPending.current=true}}),[])
 
@@ -55,7 +60,7 @@ export default function CodeEditor({readOnly=false,path,value,onChange,onCursor,
       if(disposed || !host.current) return
       const model=monaco.editor.createModel(emitted.current,id)
       const instance=monaco.editor.create(host.current,{
-        readOnly,wordWrap:latestWrap.current?'on':'off',model,ariaLabel:t('textEditor'),theme:'mirai',automaticLayout:true,fontFamily:'"JetBrains Mono Variable", ui-monospace, monospace',
+        readOnly,wordWrap:latestWrap.current?'on':'off',model,ariaLabel:t('textEditor')+' · '+path,theme:'mirai',automaticLayout:true,fontFamily:'"JetBrains Mono Variable", ui-monospace, monospace',
         fontSize:13,lineHeight:20,fontLigatures:false,minimap:{enabled:true,renderCharacters:false,maxColumn:80,showSlider:'mouseover'},
         scrollBeyondLastLine:false,smoothScrolling:true,cursorSmoothCaretAnimation:'on',cursorBlinking:'smooth',
         renderLineHighlight:'all',renderWhitespace:'selection',padding:{top:6},stickyScroll:{enabled:true},

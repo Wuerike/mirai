@@ -1,6 +1,7 @@
 import {syntaxTheme} from '../settings/themeResolution'
 import { appearance,onAppearance,colorOf } from '../settings/appearance'
 import * as monaco from 'monaco-editor/esm/vs/editor/edcore.main.js'
+import './monacoLocale'
 import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker.js?worker'
 import { createHighlighterCore, type HighlighterCore } from 'shiki/core'
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript'
