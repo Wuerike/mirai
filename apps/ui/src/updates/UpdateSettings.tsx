@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Icon } from '../Icon'
 import { locale } from '../settings/locale'
 import { t } from '../settings/text'
+import {SettingsGroup,SettingsRow} from '../settings/SettingsRow'
 import { updateCheckError } from './model'
 import { UpdateDetails } from './UpdateDetails'
 import { useUpdates } from './UpdateNotice'
@@ -27,15 +28,13 @@ export function UpdateSettings() {
     catch { setFailed(true) }
   }
   return <section className="update-settings" id="update-settings" tabIndex={-1} aria-label={t('updateTitle')}>
-    <div className="update-summary">
-      <div>
-        <h2>{t('updateInstalled',installed)}</h2>
-        <p className="field-hint">{t('updateAutomatic')}</p>
-      </div>
-      <button type="button" className="update-check" disabled={limited || busy || state.preparing} onClick={check}>
-        <Icon name="refresh"/>{t('updateManual')}
-      </button>
-    </div>
+    <SettingsGroup title={t('updateTitle')}>
+      <SettingsRow title={t('updateInstalled',installed)} description={t('updateAutomatic')}>
+        <button type="button" className="update-check" disabled={limited || busy || state.preparing} onClick={check}>
+          <Icon name="refresh"/>{t('updateManual')}
+        </button>
+      </SettingsRow>
+    </SettingsGroup>
     {status && <p role={error ? 'alert' : 'status'}>{status}</p>}
     {attempt?.result==='success' && attempt.version===installed &&
       <p role="status" className="update-success"><Icon name="checkCircle"/>{t('updateSuccess',installed)}</p>}

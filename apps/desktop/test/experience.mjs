@@ -7161,3 +7161,49 @@ test('Feedback de salvamento automático mostra espera, falha e nova tentativa',
  assert.equal(await page.eval(()=>!!document.querySelector('.save-failure')),false)
  await evidence(page,'autosave-success')
 })
+
+test('SET layout cards focus and narrow window',async t=>{
+ const page=await settingsPage(t)
+ assert.equal(await page.eval(()=>document.querySelectorAll('.settings-group .settings-card').length),2)
+ assert.equal(await page.eval(()=>document.querySelectorAll('.settings-card .settings-row').length),7)
+ assert.ok(await page.eval(()=>[...document.querySelectorAll('.settings-card')].every(card=>card.previousElementSibling?.querySelector('h3'))))
+ await setControl(page,'editor.fontSize','18')
+ await waitFor(page,()=>document.querySelector('[data-restore="editor.fontSize"]'))
+ for(const [width,height] of [[1600,840],[700,480]]){
+  await page.resize([width,height])
+  await page.eval(()=>document.getElementById('editor.fontSize').focus())
+  const measurement=await page.eval(()=>{
+   const row=document.querySelector('[data-setting-key="editor.fontSize"]'),copy=row.querySelector('.settings-row-copy').getBoundingClientRect(),control=row.querySelector('.settings-row-control').getBoundingClientRect()
+   return {copy:copy.toJSON(),control:control.toJSON(),width:row.clientWidth,overflow:row.scrollWidth>row.clientWidth,opacity:getComputedStyle(row.querySelector('.settings-row-actions')).opacity}
+  })
+  assert.equal(measurement.overflow,false)
+  assert.equal(measurement.opacity,'1')
+  if(width===700)assert.ok(measurement.control.top>=measurement.copy.bottom)
+  else assert.ok(measurement.control.left>=measurement.copy.right)
+  await evidence(page,'settings-layout-'+width)
+ }
+})
+test('SET-APPEARANCE cards keep theme and color controls',async t=>{
+ const page=await settingsPage(t)
+ await themeClick(page,'[data-settings-page=appearance]')
+ await waitFor(page,()=>document.querySelector('[data-choice=theme]'))
+ assert.ok(await page.eval(()=>document.querySelector('[data-setting-key="workbench.colorTheme"] .choice-trigger')))
+ assert.ok(await page.eval(()=>document.querySelector('[data-setting-key="mirai.colors.accent"] input[type=color]')))
+ assert.ok(await page.eval(()=>document.querySelector('[data-settings-group=colors] .settings-card')))
+})
+test('SET-SESSION-ROWS render shared preference controls',async t=>{
+ const page=await settingsPage(t)
+ await themeClick(page,'[data-settings-page=sessions]')
+ assert.ok(await page.eval(()=>document.querySelector('[data-setting-key="mirai.sessions.accessMode"] select')))
+ assert.ok(await page.eval(()=>document.querySelector('[data-setting-key="mirai.sessions.defaultAgent"] select')))
+ await themeClick(page,'[data-settings-page=archive]')
+ assert.ok(await page.eval(()=>document.querySelector('[data-setting-key="mirai.sessions.archiveDays"] input')))
+})
+test('SET operational settings states preserve controls',async t=>{
+ const page=await settingsPage(t)
+ await themeClick(page,'[data-settings-page=advanced]')
+ assert.ok(await page.eval(()=>document.querySelector('.settings-card [data-json=settings]')))
+ assert.ok(await page.eval(()=>document.querySelector('.settings-card [data-defaults=keys]')))
+ await themeClick(page,'[data-settings-page=updates]')
+ assert.ok(await page.eval(()=>document.querySelector('.settings-detail').textContent.trim()))
+})

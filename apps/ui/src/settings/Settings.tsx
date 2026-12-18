@@ -3,7 +3,7 @@ import {JsonSettings} from "./JsonSettings"
 import {PreferenceConflicts} from "./conflicts"
 import {updateSettings,useProfile} from "./profile"
 import { t } from './text'
-import { useState } from 'react'
+import { useEffect,useState } from 'react'
 import { AccessModePicker, modeLabels } from '../sessions/AccessModePicker'
 import { storeSessionDefaults, toolCallLabels, type SessionDefaults } from '../sessions/defaults'
 import type { ToolCalls } from '../chat/timeline'
@@ -12,6 +12,7 @@ import { Page } from '../ui/Page'
 import { UpdateSettings } from '../updates/UpdateSettings'
 import { Appearance } from './AppearanceSettings'
 import { Shortcuts } from './Shortcuts'
+import {PreferenceRow,SettingsGroup,SettingsRow} from './SettingsRow'
 import {agentOptionLabel,agentOptions,selectableAgent,type useAgentInventory} from './useAgentInventory'
 export type SettingsPage = 'advanced'| 'preferences'| 'shortcuts'| 'appearance'| 'sessions'|'archive'|'updates'
 
@@ -44,7 +45,6 @@ export function SettingsDetail({page,defaults,save,agents,configureAgents}:{
   const failed=autosave?.phase==='failed'
   const inline=page==='preferences'&&autosave&&Object.hasOwn(labels,autosave.field)
   function apply(value:SessionDefaults){ storeSessionDefaults(value); save(value); void updateSettings({"mirai.sessions.defaultAgent":value.provider,"mirai.sessions.archiveDays":value.archiveDays,"mirai.sessions.accessMode":value.accessMode,"mirai.sessions.toolCalls":value.toolCalls}) }
-  const clients=agentOptions(agents.inventory)
   return <Page title={settingsTitle(page)} className="settings-detail"
     lede={automatic?t('autosaveHint'):undefined}
     titleExtra={automatic&&<span role="status" className="save-status" data-save-state={autosave?.phase}>
@@ -53,44 +53,39 @@ export function SettingsDetail({page,defaults,save,agents,configureAgents}:{
     {automatic&&failed&&!inline&&<div className="save-failure" role="alert">{t('settingsSaveFailed')}
       <button type="button" onClick={autosave.retry}>{t('retryProjectPreparation')}</button></div>}
     <PreferenceConflicts/>{error&&<p role="alert">{error}</p>}
-    {page==='advanced'||page==='preferences'? <JsonSettings advanced={page==='advanced'}/> : page==='updates' ? <UpdateSettings/> : page==='sessions' ? <>
-      <section className="field-group">
-        <label>{t('defaultAgent')}<select aria-label={t('defaultAgent')} value={defaults.provider}
-          onChange={e=>{
-            const client=clients.find(item=>item.id===e.target.value)
-            if(client&&selectableAgent(client))apply({...defaults,provider:client.id})
-          }}>
-          {clients.map(client=><option key={client.id} value={client.id} disabled={!selectableAgent(client)}>{agentOptionLabel(client)}</option>)}
-        </select></label>
-        <AccessModePicker label={t('defaultAccessMode')}  value={defaults.accessMode} onChange={accessMode=>apply({...defaults,accessMode})}/>
-        <p className="field-hint">{t('defaultAccessModeHint')}</p>
-      </section>
-      {configureAgents&&<section className="field-group agent-configuration">
-        <button type="button" className="ghost-button" onClick={configureAgents}>{t('agentSetupTitle')}</button>
-        {agents.checking&&<p role="status">{t('agentSetupChecking')}</p>}
-      </section>}
-      <section className="field-group">
-        <label>{t('toolCalls')}<select value={defaults.toolCalls} onChange={e=>apply({...defaults,toolCalls:e.target.value as ToolCalls})}>
-          {Object.entries(toolCallLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
-        </select></label>
-        <p className="field-hint">{t('toolCallDisplayHint')}</p>
-      </section>
-    </> : page==='shortcuts' ? <Shortcuts/> : page==='appearance' ? <Appearance/> : <ArchiveDays defaults={defaults} apply={apply}/>}
+    {page==='advanced'||page==='preferences'? <JsonSettings advanced={page==='advanced'}/> : page==='updates' ? <UpdateSettings/> : page==='sessions' ? <SessionFields defaults={defaults} apply={apply} agents={agents} configureAgents={configureAgents}/> : page==='shortcuts' ? <Shortcuts/> : page==='appearance' ? <Appearance/> : <ArchiveDays defaults={defaults} apply={apply}/>}
   </Page>
 }
 
-function ArchiveDays({defaults,apply}:{defaults:SessionDefaults;apply:(defaults:SessionDefaults)=>void}) {
-  const [text,setText]=useState(String(defaults.archiveDays))
-  const days=Number(text)
-  const valid=Number.isSafeInteger(days) && days>0
-  return <section className="field-group">
-    <label>{t('defaultDeletionPeriodDays')}<input id="mirai.sessions.archiveDays" type="number" inputMode="numeric" min={1} step={1} required value={text}
-      onChange={e=>{
-        setText(e.target.value)
-        const value=Number(e.target.value)
-        if(Number.isSafeInteger(value) && value>0)apply({...defaults,archiveDays:value})
-      }}/></label>
-    {valid ? <p className="field-hint">{t('defaultDeletionPeriodHint')}</p> :
-      <p role="alert">{t('invalidDeletionPeriod')}</p>}
-  </section>
+export function SessionFields({defaults,apply,agents,configureAgents,filter}:{defaults:SessionDefaults;apply:(value:SessionDefaults)=>void;agents:ReturnType<typeof useAgentInventory>;configureAgents?:()=>void;filter?:Set<string>}){
+ const clients=agentOptions(agents.inventory)
+ const show=(key:string)=>!filter||filter.has(key)
+ return <>
+   {show('mirai.sessions.defaultAgent')&&<SettingsGroup title={t('defaultAgent')} group="agent">
+    <PreferenceRow name="mirai.sessions.defaultAgent" id="mirai.sessions.defaultAgent" title={t('defaultAgent')}><select id="mirai.sessions.defaultAgent" aria-label={t('defaultAgent')} value={defaults.provider}
+      onChange={e=>{const client=clients.find(item=>item.id===e.target.value);if(client&&selectableAgent(client))apply({...defaults,provider:client.id})}}>
+     {clients.map(client=><option key={client.id} value={client.id} disabled={!selectableAgent(client)}>{agentOptionLabel(client)}</option>)}
+    </select></PreferenceRow>
+    {!filter&&configureAgents&&<SettingsRow title={t('agentSetupTitle')}><button type="button" className="ghost-button" onClick={configureAgents}>{t('agentSetupTitle')}</button>{agents.checking&&<p role="status">{t('agentSetupChecking')}</p>}</SettingsRow>}
+   </SettingsGroup>}
+   {show('mirai.sessions.accessMode')&&<SettingsGroup title={t('defaultAccessMode')} group="access">
+    <PreferenceRow name="mirai.sessions.accessMode" title={t('defaultAccessMode')} description={t('defaultAccessModeHint')}><AccessModePicker label={t('defaultAccessMode')} value={defaults.accessMode} onChange={accessMode=>apply({...defaults,accessMode})}/></PreferenceRow>
+   </SettingsGroup>}
+   {show('mirai.sessions.toolCalls')&&<SettingsGroup title={t('toolCalls')} group="display">
+    <PreferenceRow name="mirai.sessions.toolCalls" id="mirai.sessions.toolCalls" title={t('toolCalls')} description={t('toolCallDisplayHint')}><select id="mirai.sessions.toolCalls" value={defaults.toolCalls} onChange={e=>apply({...defaults,toolCalls:e.target.value as ToolCalls})}>
+     {Object.entries(toolCallLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+    </select></PreferenceRow>
+   </SettingsGroup>}
+ </>
+}
+export function ArchiveDays({defaults,apply}:{defaults:SessionDefaults;apply:(defaults:SessionDefaults)=>void}) {
+ const [text,setText]=useState(String(defaults.archiveDays))
+ useEffect(()=>setText(String(defaults.archiveDays)),[defaults.archiveDays])
+ const days=Number(text),valid=Number.isSafeInteger(days)&&days>0
+ return <SettingsGroup title={t('archiving')} group="retention">
+  <PreferenceRow name="mirai.sessions.archiveDays" id="mirai.sessions.archiveDays" title={t('defaultDeletionPeriodDays')} description={t('defaultDeletionPeriodHint')} error={!valid&&<p role="alert">{t('invalidDeletionPeriod')}</p>}>
+   <input id="mirai.sessions.archiveDays" type="number" inputMode="numeric" min={1} step={1} required value={text}
+    onChange={e=>{setText(e.target.value);const value=Number(e.target.value);if(Number.isSafeInteger(value)&&value>0)apply({...defaults,archiveDays:value})}}/>
+  </PreferenceRow>
+ </SettingsGroup>
 }

@@ -1,12 +1,13 @@
-import {Icon} from '../Icon'
 import {t} from './text'
+import {useLocale} from './locale'
 import {defaultFiles} from './defaultFiles'
 import {ImportPreview} from "./ImportPreview"
 import type {EditorHandle} from '../files/editorTypes'
 import {readConfig} from '../../../../packages/contracts/src/jsonc'
-import {lazy,Suspense,useRef,useState} from 'react'
-import {choices,defaults,labels,fontSizeRange,isFontSize,invalidSetting} from '../../../../packages/contracts/src/catalog'
+import {lazy,Suspense,useEffect,useRef,useState} from 'react'
+import {choices,defaults,labels,preferenceCatalog,fontSizeRange,isFontSize,invalidSetting} from '../../../../packages/contracts/src/catalog'
 import {saveDocument,updateSettings,useProfile} from './profile'
+import {PreferenceRow,SettingsGroup,SettingsSection,SettingsRow,type PreferenceKey} from './SettingsRow'
 const Editor=lazy(()=>import('../files/CodeEditor'))
 const preferenceNames:Record<string,Parameters<typeof t>[0]>={
   'editor.fontFamily':'fontEditor',
@@ -17,42 +18,34 @@ const preferenceNames:Record<string,Parameters<typeof t>[0]>={
   'terminal.integrated.fontFamily':'fontShell',
   'terminal.integrated.fontSize':'sizeShell',
 }
-function Property({name,value}:{name:string,value:unknown}){
+export function Property({name,value}:{name:PreferenceKey,value:unknown}){
  const {autosave}=useProfile()
- const [draft,setDraft]=useState(typeof value==='object'?JSON.stringify(value):String(value))
- const title=preferenceNames[name]?t(preferenceNames[name]):name
- const fallback=defaults[name as keyof typeof defaults]
- const restoreLabel=t('restorePreference')+' · '+title
+ const formatted=typeof value==='object'?JSON.stringify(value):String(value)
+ const [draft,setDraft]=useState(formatted)
+ useEffect(()=>setDraft(formatted),[formatted])
+ const locale=useLocale()
+ const title=preferenceNames[name]?t(preferenceNames[name]):preferenceCatalog[name].title[locale]
  const font=isFontSize(name)
  const options=choices[name]??(typeof value==='boolean'?['true','false']:undefined)
  const [err,setErr]=useState('')
  function apply(){
   try{
    const input=typeof value==='number'?Number(draft):name==='workbench.colorCustomizations'?JSON.parse(draft):draft
-   if(font&&invalidSetting({[name]:input})){setErr(t('fontSizeInvalid',title));return}
+   if(invalidSetting({[name]:input})){setErr(t('fontSizeInvalid',title));return}
    setErr('')
    void updateSettings({[name]:input})
   }catch{setErr(t('invalidPreference',title))}
  }
- return <div className="preference-row">
- <label htmlFor={name}>{title}{labels[name]&&<small>{name}</small>}</label>
- <div className="preference-control">
- {options?<select id={name} name={name} autoComplete="off" spellCheck={false} value={String(value)} onChange={e=>void updateSettings({[name]:typeof value==='boolean'?e.target.value==='true':e.target.value})}>
- {options.map(o=><option key={o} value={o}>{o==='true'||o==='on'?t('settingOn'):o==='false'||o==='off'?t('settingOff'):o}</option>)}</select>:
- <input {...(font?fontSizeRange:{})} aria-invalid={!!err} id={name} name={name} autoComplete="off" spellCheck={false} type={typeof value==='number'?'number':'text'} value={draft} onChange={e=>setDraft(e.target.value)} onBlur={()=>{if(draft!==(typeof value==='object'?JSON.stringify(value):String(value)))apply()}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/>}
- {font&&<small>{fontSizeRange.min}–{fontSizeRange.max} px</small>}
- {(font||value!==fallback)&&<button className="icon-button" data-restore={name} type="button"
-  title={restoreLabel} aria-label={restoreLabel} onClick={async()=>{
-   if(await updateSettings({[name]:undefined})){
-    setDraft(String(fallback));setErr('');document.getElementById(name)?.focus()
-   }
-  }}><Icon name="restore"/></button>}
- </div>
+ return <PreferenceRow name={name} id={name} title={title} error={<>
  {autosave?.phase==='failed'&&autosave.field===name&&<div className="save-failure" role="alert">
  {t('settingsSaveFailed')} <button type="button" onClick={autosave.retry}>{t('retryProjectPreparation')}</button></div>}
  {err&&<span role="alert">{err}</span>}
-
- </div>
+ </>}>
+ {options?<select id={name} name={name} autoComplete="off" spellCheck={false} value={String(value)} onChange={e=>void updateSettings({[name]:typeof value==='boolean'?e.target.value==='true':e.target.value})}>
+ {options.map(o=><option key={o} value={o}>{o==='true'||o==='on'?t('settingOn'):o==='false'||o==='off'?t('settingOff'):o}</option>)}</select>:
+ <input {...(font?fontSizeRange:{})} aria-invalid={!!err} id={name} name={name} autoComplete="off" spellCheck={false} type={typeof value==='number'?'number':'text'} value={draft} onChange={e=>setDraft(e.target.value)} onBlur={()=>{if(draft!==formatted)apply()}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/>}
+ {font&&<small>{fontSizeRange.min}–{fontSizeRange.max} px</small>}
+ </PreferenceRow>
 }
 export function JsonSettings({advanced=false}:{advanced?:boolean}){
  const state=useProfile()
@@ -104,18 +97,25 @@ export function JsonSettings({advanced=false}:{advanced?:boolean}){
  </section>
  if(advanced)return <section className="settings-file">
  <p className="page-lede">{t('customFilesHint')}</p>
- {(['settings','keys'] as const).map(doc=><div className="settings-document" key={doc}>
- <div><h2>{doc==='settings'?t('preferencesHeading'):t('customKeysTitle')}</h2>
- <p>{doc==='settings'?t('settingsFileScope'):t('keysFileScope')}</p></div>
+ <SettingsGroup title={t('advancedSettings')}>
+ {(['settings','keys'] as const).map(doc=><SettingsRow key={doc} title={doc==='settings'?t('preferencesHeading'):t('customKeysTitle')} description={doc==='settings'?t('settingsFileScope'):t('keysFileScope')}>
  <div className="settings-actions">
  <button type="button" disabled={loading} data-defaults={doc} onClick={()=>void showDefaults(doc)}>{t('viewDefaults')}</button>
  <button type="button" disabled={loading} data-json={doc} onClick={()=>setFile({doc,base:state[doc],text:state[doc]})}>{t('editPreferenceFile')} {doc==='settings'?'settings.json':'keybindings.json'}</button></div>
- </div>)}
+ </SettingsRow>)}
+ </SettingsGroup>
  {loading&&<p role="status">{t('loadingDefaults')}</p>}
  {problem&&<p role="alert">{problem}</p>}
  <ImportPreview/>
  </section>
- return <section className="preferences-panel">
- {Object.keys(labels).map(key=><Property name={key} key={key+JSON.stringify(state.values[key])} value={state.values[key]}/>)}
- </section>
+ return <section className="preferences-panel"><PreferenceFields/></section>
+}
+export function PreferenceFields({filter}:{filter?:Set<string>}){
+ const {values}=useProfile()
+ return <SettingsSection>{(['editor','terminal'] as const).map(group=>{
+  const keys=(Object.keys(labels) as PreferenceKey[]).filter(key=>key.startsWith(group+'.')&&(!filter||filter.has(key)))
+  return keys.length>0&&<SettingsGroup key={group} group={group} title={t(group==='editor'?'codeEditor':'interactiveTerminal')}>
+    {keys.map(key=><Property key={key} name={key} value={values[key]}/>)}
+  </SettingsGroup>
+ })}</SettingsSection>
 }
