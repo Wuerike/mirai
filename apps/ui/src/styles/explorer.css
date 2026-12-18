@@ -146,13 +146,13 @@ code.tree-head-detail { font-family: var(--mono); }
 .git-D .tree-name { text-decoration: line-through; }
 .tree-error { color: var(--danger); cursor: default; }
 .tree-error > .icon { color: var(--danger); }
-.tree-input { z-index: 2; cursor: default; }
+.tree-input { height: auto; min-height: 26px; align-items: flex-start; padding-block: 2px; z-index: 2; cursor: default; }
 .tree-input:hover { background: none; }
 .tree-field { position: relative; flex: 1; min-width: 0; }
 .tree-field input { min-height: 22px; padding: 1px 6px; border-radius: var(--r-sm); font-size: var(--fs-sm); }
 .tree-field input[aria-invalid=true] { border-color: var(--danger); }
 .tree-field-error {
-  position: absolute; z-index: 2; top: calc(100% + 2px); left: 0; right: 0; padding: 4px 8px; border: 1px solid var(--danger-line);
+  display: block; margin-top: 2px; overflow-wrap: anywhere; padding: 4px 8px; border: 1px solid var(--danger-line);
   border-radius: var(--r-sm); background: color-mix(in oklch, var(--danger) 10%, var(--raised)); font-size: var(--fs-xs); white-space: normal;
 }
 .tree-note { padding: 6px 12px; color: var(--muted); }

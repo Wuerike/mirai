@@ -154,6 +154,7 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
   }, [scrollRef, shown])
   const virtualizer = useVirtualizer({
     count: shown ? rows.length : 0, getScrollElement: () => scrollRef.current, estimateSize: () => rowHeight, overscan: 12,
+    getItemKey: index=>rows[index].kind==='input'?'input:'+rows[index].path:rows[index].path,
     scrollMargin: margin, scrollPaddingStart: headHeight,
   })
   const baseId = useId()
@@ -543,11 +544,11 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
           const style = { transform: `translateY(${item.start - margin}px)`, paddingLeft: 6 + depth * indent, '--depth': depth } as CSSProperties
           if (row.kind === 'error') return <div key={row.path} id={rowId(row.path)} role="treeitem" tabIndex={-1} aria-level={row.depth + 1} aria-disabled className="tree-row tree-error" style={style}>
             <Icon name="alert"/><span className="tree-name">{row.message}</span></div>
-          if (row.kind === 'input') return <div key={row.path} className="tree-row tree-input" style={style}>
+          if (row.kind === 'input') return <div key={row.path} className="tree-row tree-input" data-index={item.index} ref={virtualizer.measureElement} style={style}>
             <span className="tree-twisty"/>
             <Icon name={row.mode === 'folder' ? 'folder' : row.mode === 'rename' ? 'edit' : 'file'}/>
             <NameField initial={row.name} label={row.mode === 'rename' ? t('renameEntryPrompt', row.name) : row.mode === 'folder' ? t('newFolderName') : t('newFileName')}
-              error={inputError} onChange={() => setInputError('')} onSubmit={name => void submitInput(name)}
+              error={inputError&&head.title+' · '+inputError} onChange={() => setInputError('')} onSubmit={name => void submitInput(name)}
               onCancel={() => { setInput(undefined); setInputError(''); treeRef.current?.focus({ preventScroll: true }) }}/>
           </div>
           const letter = !row.directory ? decor?.files.get(row.path) : undefined
@@ -610,11 +611,18 @@ function NameField({ initial, label, error, onChange, onSubmit, onCancel }: {
       el.setSelectionRange(0, dot > 0 ? dot : initial.length)
     })
   }, [initial])
+  const errorId=useId()
+  useLayoutEffect(()=>{
+    if(!error)return
+    field.current?.focus({preventScroll:true})
+    const frame=requestAnimationFrame(()=>field.current?.parentElement?.scrollIntoView({block:'center',inline:'nearest'}))
+    return ()=>cancelAnimationFrame(frame)
+  },[error])
   return <span className="tree-field">
-    <input ref={field} aria-label={label} aria-invalid={!!error} value={name} spellCheck={false} autoComplete="off"
+    <input ref={field} aria-label={label} aria-invalid={!!error} aria-describedby={error?errorId:undefined} value={name} spellCheck={false} autoComplete="off"
       onChange={e => { setName(e.target.value); onChange() }}
       onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); onSubmit(name) } if (e.key === 'Escape') { e.preventDefault(); onCancel() } }}
       onBlur={() => { if (!error && name === initial) onCancel() }}/>
-    {error && <span className="tree-field-error" role="alert">{error}</span>}
+    {error && <span id={errorId} className="tree-field-error" role="alert">{error}</span>}
   </span>
 }
