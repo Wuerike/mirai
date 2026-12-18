@@ -1,7 +1,7 @@
 import {sameAssignment,presentAssignments,normalizeKey,type Rule,type KeyPresentation,type Assignment} from '../../../../packages/contracts/src/bindings'
 import {normalizePreferenceSearch} from '../../../../packages/contracts/src/catalog'
-import {conditionKeys} from '../../../../packages/contracts/src/when'
-import {commandId,defaultCondition,describeBinding,scopes,type Binding,type CommandCategory,type CommandOrigin,type Scope} from './keymap'
+import {conditionKeys,conditionsOverlap} from '../../../../packages/contracts/src/when'
+import {commandId,defaultCondition,describeBinding,possibleShortcutFocus,scopes,type Binding,type CommandCategory,type CommandOrigin,type Scope} from './keymap'
 
 export type ShortcutAction={
  id:string
@@ -55,10 +55,14 @@ export interface ShortcutFilters{
  state?:ShortcutState
  editable?:'editable'|'readonly'
 }
+const focusAliases:Record<string,string[]>={terminal:['terminalFocus'],markdown:['mirai.markdownFocus','markdownFocus'],monaco:['editorTextFocus','editorFocus'],panel:['filesExplorerFocus']}
 export function matchesShortcut(action:ShortcutAction,filter:ShortcutFilters){
  if(filter.categories.length&&!filter.categories.includes(action.category))return false
  if(filter.scope){
-  const explicitScopes=action.items.flatMap(item=>(conditionKeys(item.rule.when)??[]).filter(key=>key.startsWith('mirai.scope.')).map(key=>key.slice('mirai.scope.'.length)))
+  const explicitScopes=action.items.flatMap(item=>Object.keys(scopes).filter(scope=>{
+   const keys=conditionKeys(item.rule.when)??[]
+   return ['mirai.scope.'+scope,...(focusAliases[scope]??[])].some(key=>keys.includes(key)&&conditionsOverlap(item.rule.when,key,possibleShortcutFocus))
+  }))
   if(explicitScopes.length?!explicitScopes.includes(filter.scope):!action.rows.some(row=>row.scope===filter.scope))return false
  }
  if(filter.origin&&action.origin!==filter.origin)return false

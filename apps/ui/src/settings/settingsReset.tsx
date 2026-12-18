@@ -56,13 +56,15 @@ export function ResetAction({keys,scope='item',label,tip,shortcuts=false}:{keys:
  useProfile();useBindings()
  const [plan,setPlan]=useState<ReturnType<typeof resetPlan>>()
  const [busy,setBusy]=useState(false)
+ const [failed,setFailed]=useState<ReturnType<typeof resetPlan>>()
  const current=resetPlan(keys,shortcuts)
  const title=scope==='global'?t('restoreAllSettings'):scope==='group'?t('restoreSettingsGroup'):scope==='page'?t('restoreSettingsPage'):t('restorePreference')
  async function restore(change:ReturnType<typeof resetPlan>){
-  setBusy(true)
+  setBusy(true);setFailed(undefined)
   const ok=shortcuts?await savePreferencePair(change.next,change.base):await saveDocument('settings',change.next.settings,change.base.settings)
   setBusy(false);setPlan(undefined)
   if(ok)report(scope==='item'?{undo:()=>saveDocument('settings',change.base.settings,change.next.settings)}:{})
+  else if(!profile().conflict)setFailed(change)
  }
  if(scope==='item'&&!current.count)return null
  return <>
@@ -71,6 +73,7 @@ export function ResetAction({keys,scope='item',label,tip,shortcuts=false}:{keys:
     aria-label={label?title+' · '+label:title} title={tip??title} onClick={()=>{if(scope!=='item'||current.expands)setPlan(current);else void restore(current)}}>
     {scope==='item'?<Icon name="restore"/>:title}
   </button>
+  {failed&&<div role="alert" className="save-failure" data-reset-failure>{t('settingsSaveFailed')} <button type="button" disabled={busy} onClick={()=>void restore(failed)}>{t('retryProjectPreparation')}</button></div>}
   {plan&&<ConfirmDialog title={title} confirm={title} busy={busy} onClose={()=>setPlan(undefined)} onConfirm={()=>void restore(plan)}>
     <p data-reset-count>{t('restoreSettingsCount',plan.count)}</p>
     {plan.expands&&<p role="alert">{t('restoreAccessWarning')}</p>}

@@ -2,14 +2,15 @@ import {MenuButton} from '../ui/Menu'
 import {Dialog} from '../ui/Dialog'
 import {Icon} from '../Icon'
 import {useEffect,useRef,useState} from 'react'
-import {assignmentId,normalizeKey,type Assignment,type Rule} from '../../../../packages/contracts/src/bindings'
-import {baseRules,overlaps,scopes,type Binding,type CommandCategory,type CommandOrigin,type Scope} from './keymap'
-import {canonicalRules,changeAssignment,commandRows,defaultForAssignment,diagnoseShortcut,eventKey,keyPresentation,knownCommands,resetShortcutText,resolvedRules,shortcutCatalogReady,useBindings} from './keyboard'
+import {assignmentId,normalizeKey,validRule,type Assignment,type Rule} from '../../../../packages/contracts/src/bindings'
+import {baseRules,overlaps,possibleShortcutFocus,scopes,type Binding,type CommandCategory,type CommandOrigin,type Scope} from './keymap'
+import {canonicalCommand,canonicalRules,changeAssignment,commandRows,defaultForAssignment,diagnoseShortcut,eventKey,keyPresentation,knownCommands,resetShortcutText,resolvedRules,shortcutCatalogReady,useBindings} from './keyboard'
 import {profile,savePreferencePair,useProfile} from './profile'
 import {bindingForAssignment,categoryOrder,duplicateAssignment,effectivePrimary,groupShortcuts,matchesShortcut,shortcutActions,shortcutStates,type ShortcutAction,type ShortcutFilters,type ShortcutState} from './shortcutView'
 import {t} from './text'
 import {useLocale} from './locale'
 import {ShortcutEditor} from './ShortcutEditor'
+import {mergeDocuments} from '../../../../packages/contracts/src/merge'
 import {conditionKeys,conditionsOverlap} from '../../../../packages/contracts/src/when'
 
 const categories:Record<CommandCategory,[string,string]>={
@@ -27,15 +28,19 @@ const subcategories:Record<string,[string,string]>={
  rename:['Renomeação','Renaming'],catalog:['Gerenciamento','Management'],branch:['Branches','Branches'],composer:['Mensagens','Messages'],suggest:['Sugestões','Suggestions'],
  queue:['Fila','Queue'],question:['Aprovações','Approvals'],search:['Busca','Search'],explorer:['Explorador','Explorer'],editor:['Edição e navegação','Editing and navigation'],
  editing:['Edição','Editing'],sql:['SQL','SQL'],formatting:['Formatação','Formatting'],blocks:['Blocos','Blocks'],execution:['Execução','Execution'],navigation:['Navegação','Navigation'],commits:['Commits','Commits'],
- panels:['Painéis','Panels'],tree:['Árvore','Tree'],fileOperations:['Manipulação de arquivos e pastas','File and folder operations'],selection:['Seleção','Selection'],refactor:['Refatoração','Refactoring'],diff:['Diff','Diff'],lists:['Listas','Lists'],tables:['Tabelas','Tables'],copy:['Cópia','Copy'],paste:['Colagem','Paste'],
+ creation:['Criação','Creation'],settings:['Configurações','Settings'],changes:['Alterações','Changes'],worktrees:['Worktrees','Worktrees'],panels:['Painéis','Panels'],tree:['Árvore','Tree'],fileOperations:['Manipulação de arquivos e pastas','File and folder operations'],selection:['Seleção','Selection'],refactor:['Refatoração','Refactoring'],diff:['Diff','Diff'],lists:['Listas','Lists'],tables:['Tabelas','Tables'],copy:['Cópia','Copy'],paste:['Colagem','Paste'],
 }
 const origins:Record<CommandOrigin,string>={mirai:'Mirai',monaco:'Monaco',tiptap:'TipTap',electron:'Electron'}
 const terminalRow=():Binding=>({id:'terminal.input',scope:'terminal',label:t('shellInput'),defaultKey:'',when:t('shellTextAndCommands'),readonly:true})
 export function useShortcutActions(){
- useBindings();useProfile();useLocale()
+ useBindings();const {conflict}=useProfile();useLocale()
  if(!shortcutCatalogReady())return []
  const rows=[...commandRows(),terminalRow()]
- return shortcutActions(rows,resolvedRules(),canonicalRules(),keyPresentation())
+ const actions=shortcutActions(rows,resolvedRules(),canonicalRules(),keyPresentation())
+ if(conflict?.doc!=='keys')return actions
+ const conflicts=mergeDocuments('keys',conflict.base,conflict.next,conflict.disk).conflicts
+ const ids=new Set(conflicts.flatMap(item=>[item.local,item.disk].flat().filter(validRule).map(rule=>canonicalCommand(rule.command).replace(/^-/,''))))
+ return actions.map(action=>({...action,conflict:ids.has(action.id)}))
 }
 export function KeyChips({value}:{value:string}){
  const chords=value.split(' ').map((chord,index)=>({
@@ -99,13 +104,13 @@ export function Shortcuts({only,embedded=false}:{only?:Set<string>;embedded?:boo
    return action.items.filter(item=>{
     const key=normalizeKey(item.rule.key),candidate=normalizeKey(rule.key)
     const prefix=key.startsWith(candidate+' ')||candidate.startsWith(key+' ')
-    return !item.disabled&&(prefix&&overlaps(action.row,owner.row,rule.key)||key===candidate&&action.row.scope===owner.row.scope)&&conditionsOverlap(item.rule.when,rule.when)
+    return !item.disabled&&(prefix&&overlaps(action.row,owner.row,rule.key)||key===candidate&&action.row.scope===owner.row.scope)&&conditionsOverlap(item.rule.when,rule.when,possibleShortcutFocus)
    }).map(item=>({action,item}))
   })
  }
  const conflicts=editing&&draft?.key?conflictsFor(editing.action,draft):[]
  const conflictIds=new Set(conflicts.flatMap(item=>[item.action.id,editing?.action.id]))
- const visibleActions=actions.map(action=>({...action,conflict:conflictIds.has(action.id)}))
+ const visibleActions=actions.map(action=>({...action,conflict:action.conflict||conflictIds.has(action.id)}))
  const matching=visibleActions.filter(action=>(!only||only.has(action.id))&&matchesShortcut(action,filters))
  const groups=groupShortcuts(matching)
  const categoryCounts=groupShortcuts(visibleActions.filter(action=>(!only||only.has(action.id))&&matchesShortcut(action,{...filters,categories:[]})))

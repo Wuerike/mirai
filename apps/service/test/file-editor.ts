@@ -528,12 +528,14 @@ test('VSC-06 AC-06 Keyboard rules',()=>{
  const rule={command:'global',key:'ctrl+b x',args:{n:42}}
  assert.deepEqual(resolve([rule],'ctrl+b x').rule,rule)
 })
-test('VSC-06 AC-07 Keyboard rules',()=>{
+test('VSC-06 AC-07 Keyboard rules',async()=>{
+ const {possibleShortcutFocus}=await import('../../ui/src/settings/keymap')
  const ctx={editorTextFocus:true,editorReadonly:false,editorLangId:'sql'}
  assert.ok(matchesWhen('editorTextFocus && (!editorReadonly || editorLangId == markdown) && editorLangId != javascript',ctx))
  assert.ok(!matchesWhen('!editorTextFocus || editorLangId == markdown',ctx))
  assert.ok(!matchesWhen('!extensionMissing || editorTextFocus',ctx))
  assert.equal(conditionsOverlap('editorTextFocus && !editorReadonly','editorReadonly'),false)
+ assert.equal(conditionsOverlap('mirai.scope.app','terminalFocus',possibleShortcutFocus),false)
  assert.equal(conditionsOverlap('editorTextFocus','editorTextFocus && editorLangId == sql'),true)
 })
 import {ChordState} from '../../../packages/contracts/src/chords'
@@ -562,7 +564,15 @@ test('RULE-PRESENTATION separates main selection and visual order from execution
  const items=presentAssignments([a,b],meta)
  assert.deepEqual(items.map(item=>[item.rule.key,item.disabled]),[['f8',false],['f7',false],['f9',true]])
  assert.equal(primaryAssignment(items,meta)?.rule.key,'f7')
+ const contextual=[{...a,when:'editorTextFocus'},{...b,when:'terminalFocus'}],selected={primary:assignmentId(contextual[0])}
+ assert.equal(primaryAssignment(presentAssignments(contextual,selected),selected,{editorTextFocus:false,terminalFocus:true})?.rule.key,'f8')
+ assert.equal(primaryAssignment(presentAssignments(contextual,selected),selected,{editorTextFocus:true,terminalFocus:false})?.rule.key,'f7')
  assert.equal(resolveKeys([], [a,b], 'f8', {}, new Set(['a'])).rule?.key,'f8')
+ const rival={command:'b',key:'f7'}
+ const ordered=[a,b,rival],known=new Set(['a','b'])
+ assert.equal(resolveKeys([],ordered,'f7',{},known).rule?.command,'b')
+ assert.equal(primaryAssignment(presentAssignments([a,b],{...meta,primary:assignmentId(b)}),{...meta,primary:assignmentId(b)})?.rule.key,'f8')
+ assert.equal(resolveKeys([],ordered,'f7',{},known).rule?.command,'b')
  await p.open('{}','[]')
  const next={settings:JSON.stringify({'mirai.keybindingsPresentation':{a:meta}}),keys:JSON.stringify([a,b])}
  const result=await p.savePair({settings:'{}',keys:'[]'},next)
@@ -579,10 +589,15 @@ test('shortcut filters combine categories context state and key',async ()=>{
  assert.ok(action&&matchesShortcut(action,{query:'Ctrl+Tab',categories:['navigation','files'],origin:'mirai',state:'default',editable:'editable'}))
  assert.ok(action&&!matchesShortcut(action,{query:'Ctrl+Tab',categories:['files'],origin:'mirai'}))
  assert.ok(action&&matchesShortcut(action,{query:'workbench.action.nextEditor',categories:['navigation'],scope:'app'}))
+ assert.ok(action&&matchesShortcut(action,{query:'Ctrl+Tab',categories:['navigation'],scope:'terminal'}))
  const typed={command:'cursorMove',key:'F9',when:'editorTextFocus',args:{to:'left'}}
  const cursor=shortcutActions([{id:'monaco:cursorMove:F9:editorTextFocus',scope:'monaco',label:'Move',defaultKey:'F9'}],[typed],[typed],{})[0]
  assert.equal(duplicateAssignment(cursor,{...typed,key:'f9',args:{to:'right'}}),true)
  assert.equal(duplicateAssignment(cursor,{...typed,when:'terminalFocus'}),false)
+ assert.ok(action&&matchesShortcut(action,{query:action.row.label.toUpperCase(),categories:[]}))
+ assert.ok(action&&matchesShortcut(action,{query:action.description,categories:[]}))
+ const sequenced=shortcutActions(cursor.rows,[{...typed,key:'F7 F8'}],[],{})[0]
+ assert.equal(matchesShortcut(sequenced,{query:'f7 f8',categories:[],origin:'monaco'}),true)
 })
 test('prefix expires or resets when focus moves',()=>{
  const state=new ChordState()

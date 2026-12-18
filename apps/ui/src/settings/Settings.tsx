@@ -85,7 +85,7 @@ export function SettingsDetail({page,defaults,save,agents,configureAgents,search
   const inline=page==='preferences'&&autosave&&Object.hasOwn(labels,autosave.field)
   function apply(value:SessionDefaults){ storeSessionDefaults(value); save(value); void updateSettings({"mirai.sessions.defaultAgent":value.provider,"mirai.sessions.archiveDays":value.archiveDays,"mirai.sessions.accessMode":value.accessMode,"mirai.sessions.toolCalls":value.toolCalls}) }
   return <Page title={searching?local('Resultados da busca','Search results'):settingsTitle(page)} className="settings-detail"
-    lede={automatic?t('autosaveHint'):undefined}
+    lede={automatic?t('autosaveHint'):page==='shortcuts'?local('Personalize as combinações de cada ação e suas condições de execução.','Customize each action’s shortcuts and activation conditions.'):undefined}
     actions={<>{automatic&&!searching&&<ResetAction keys={preferenceKeys(page)} scope="page"/>}<ResetAction keys={preferenceKeys()} scope="global" shortcuts/></>}
     titleExtra={automatic&&<span role="status" className="save-status" data-save-state={autosave?.phase}>
       {autosave?.phase==='saving'?t('saving'):autosave?.phase==='saved'&&page!=='appearance'?'✓ '+t('settingsSaved'):failed?t('unsaved'):''}

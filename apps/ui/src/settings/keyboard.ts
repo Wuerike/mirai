@@ -401,6 +401,7 @@ export function startKeyboard(){
   const terminal=target.closest('.xterm')
   const keys=sequence.next(combo,target)
   const {rule,pending,rows,ctx}=inspectShortcut(keys,target)
+  if(ctx['mirai.scope.app']||ctx.terminalFocus||ctx.editorTextFocus||ctx.filesExplorerFocus){lastContext={ctx,available:rows}}
   const stop=()=>{event.preventDefault();event.stopImmediatePropagation()}
   if(pending){sequence.begin(keys,target);stop();return}
   if(rule){
@@ -418,7 +419,10 @@ export function startKeyboard(){
  },true)
  let ignored=false
  const focus=(target:Element|null)=>{
-  if(target&&!target.closest('.settings-detail,.nav-group,dialog[open],:popover-open')){lastContext=contextFor(target,commandRows());if(Object.values(keyPresentation()).some(meta=>meta.primary))publish({...overrides})}
+  if(target&&!target.closest('.settings-detail,.nav-group,.activity-rail,.workspace-bar,dialog[open],:popover-open')){
+   const context=contextFor(target,commandRows())
+   if(context.ctx['mirai.scope.app']||context.ctx.terminalFocus||context.ctx.editorTextFocus||context.ctx.filesExplorerFocus){lastContext=context;if(Object.values(keyPresentation()).some(meta=>meta.primary))publish({...overrides})}
+  }
   syncMenuBindings(target)
   const next=!!target
   if(next!==ignored){ignored=next;void window.mirai?.ignoreMenuKeys?.(next)}

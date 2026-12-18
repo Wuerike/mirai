@@ -37,7 +37,7 @@ export function conditionKeys(expr:string|undefined){
 
 // The editor uses the same expression evaluator to distinguish independent
 // conditions from a possible overlap. Unknown or invalid input is validated first.
-export function conditionsOverlap(left:string|undefined,right:string|undefined){
+export function conditionsOverlap(left:string|undefined,right:string|undefined,possible:(context:Context)=>boolean=()=>true){
  const a=conditionKeys(left),b=conditionKeys(right)
  if(!a||!b)return false
  const keys=[...new Set([...a,...b])]
@@ -45,7 +45,7 @@ export function conditionsOverlap(left:string|undefined,right:string|undefined){
  const expression=(left??'')+' '+(right??'')
  const literals=[...expression.matchAll(/([\w.:-]+)\s*(?:==|!=)\s*('[^']*'|"[^"]*"|[\w.:-]+)/g)]
  function evaluate(index:number,context:Context):boolean{
-  if(index===keys.length)return matchesWhen(left,context)&&matchesWhen(right,context)
+  if(index===keys.length)return possible(context)&&matchesWhen(left,context)&&matchesWhen(right,context)
   const key=keys[index]
   const options=[...new Set<boolean|string>([false,true,...literals.filter(match=>match[1]===key).map(match=>match[2].replace(/^['"]|['"]$/g,''))])]
   return options.some(value=>evaluate(index+1,{...context,[key]:value}))

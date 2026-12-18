@@ -152,7 +152,7 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
       await rpc('pointer',{type:'mouseReleased',...press,buttons:0,...to})
     },
     dropAt:(x,y,items)=>rpc('dropAt',{x,y,items}), pixels:rect=>rpc('pixels',rect), clipboardText:()=>rpc('clipboardText'),
-    resize: size => rpc('resize',size), capture: path => rpc('capture', path), sends: options => rpc('sends', options), type: text => rpc('type', text), key: key => rpc('key', key), reload: () => rpc('reload'),
+    resize: size => rpc('resize',size), emulateTouch: enabled=>rpc('emulateTouch',enabled), capture: path => rpc('capture', path), sends: options => rpc('sends', options), type: text => rpc('type', text), key: key => rpc('key', key), reload: () => rpc('reload'),
   }
 }
 
