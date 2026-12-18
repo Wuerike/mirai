@@ -7512,3 +7512,67 @@ test('SET global search focus keyboard and priority',async t=>{
  await waitFor(page,()=>!document.querySelector('.settings-code .find-widget.visible'))
  assert.ok(await page.eval(()=>!!document.querySelector('[data-close-json]')))
 })
+
+const modelSettingsFile=page=>join(page.dir,'electron','settings.json')
+async function modelDefaultsOnDisk(page,patch){
+ const file=modelSettingsFile(page),current=JSON.parse(await readFile(file,'utf8'))
+ await writeFile(file,JSON.stringify({...current,...patch},null,2))
+ const provider=patch['mirai.sessions.defaultAgent']??current['mirai.sessions.defaultAgent']??'claude'
+ const model=patch[`mirai.sessions.defaultModel.${provider}`]??current[`mirai.sessions.defaultModel.${provider}`]
+ const effort=patch[`mirai.sessions.defaultEffort.${provider}`]??current[`mirai.sessions.defaultEffort.${provider}`]
+ await waitFor(page,(provider,model,effort)=>{
+  const value=JSON.parse(localStorage.getItem('mirai.sessionDefaults.v1')??'{}')
+  return value.provider===provider&&(value.model??'default')===(model??'default')&&(value.effort??'default')===(effort??'default')
+ },provider,model??'default',effort??'default')
+}
+const storedModelConfiguration=(page,target)=>withStore(page,store=>({...store.sql.prepare('SELECT provider,model,effort,accessMode FROM chat_sessions WHERE id=?').get(target.sessionId)}))
+
+test('MOD-CREATION herança e configuração independente',async t=>{
+ const page=await pickerConversation(t)
+ const global={provider:'codex',model:'gpt',effort:'high',accessMode:'ask-for-approval'}
+ await modelDefaultsOnDisk(page,{'mirai.sessions.defaultAgent':'codex','mirai.sessions.defaultModel.codex':'gpt','mirai.sessions.defaultEffort.codex':'high','mirai.sessions.accessMode':'ask-for-approval'})
+ let regular,activity,latest
+ await t.test('MOD-03 AC-01',async()=>{
+  await newTab(page,'Nova sessão')
+  await waitFor(page,()=>document.querySelector('.workspace-tab[data-selected=true]')?.textContent.includes('Sessão 2'))
+  regular=await selectedConversation(page)
+  assert.deepEqual(await storedModelConfiguration(page,regular),global)
+  assert.match(await triggerText(page),/Codex/)
+ })
+ await t.test('MOD-03 AC-02',async()=>{
+  await openActivityForm(page,'Configured new activity')
+  await waitFor(page,()=>document.querySelector('.form [type=submit]')?.disabled===false)
+  await clickAgentControl(page,'.form [type=submit]')
+  await waitFor(page,()=>document.querySelector('.nav-activity-link[aria-current=page] .nav-activity-title')?.textContent==='Configured new activity')
+  activity=await selectedConversation(page)
+  assert.notEqual(activity.workspaceId,regular.workspaceId)
+  assert.deepEqual(await storedModelConfiguration(page,activity),global)
+ })
+ await t.test('MOD-03 AC-04',async()=>{
+  await openRealPicker(page)
+  await selectRealModel(page,'codex','mini')
+  await applyPicker(page)
+  await waitFor(page,()=>!document.querySelector('.model-catalog-menu:popover-open')&&document.querySelector('.picker-trigger')?.textContent.includes('mini'))
+  assert.equal((await storedModelConfiguration(page,activity)).model,'mini')
+  assert.deepEqual(await storedModelConfiguration(page,regular),global)
+  assert.equal(JSON.parse(await readFile(modelSettingsFile(page),'utf8'))['mirai.sessions.defaultModel.codex'],'gpt')
+  await newTab(page,'Nova sessão')
+  await waitFor(page,()=>document.querySelector('.workspace-tab[data-selected=true]')?.textContent.includes('Sessão 2'))
+  assert.deepEqual(await storedModelConfiguration(page,await selectedConversation(page)),global)
+ })
+ await t.test('MOD-03 AC-05',async()=>{
+  await modelDefaultsOnDisk(page,{'mirai.sessions.defaultAgent':'claude','mirai.sessions.defaultModel.claude':'sonnet','mirai.sessions.defaultEffort.claude':'high'})
+  assert.deepEqual(await storedModelConfiguration(page,regular),global)
+  assert.equal((await storedModelConfiguration(page,activity)).model,'mini')
+  await newTab(page,'Nova sessão')
+  await waitFor(page,()=>document.querySelector('.workspace-tab[data-selected=true]')?.textContent.includes('Sessão 3'))
+  latest=await selectedConversation(page)
+  assert.deepEqual(await storedModelConfiguration(page,latest),{provider:'claude',model:'sonnet',effort:'high',accessMode:'ask-for-approval'})
+ })
+ await t.test('MOD-03 AC-06',async()=>{
+  await page.reload()
+  await waitFor(page,()=>document.querySelector('.workspace-tab[data-selected=true]')?.textContent.includes('Sessão 3')&&/Sonnet|sonnet/.test(document.querySelector('.picker-trigger')?.textContent??''))
+  assert.deepEqual(await storedModelConfiguration(page,latest),{provider:'claude',model:'sonnet',effort:'high',accessMode:'ask-for-approval'})
+  assert.match(await triggerText(page),/Claude Code/)
+ })
+})

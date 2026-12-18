@@ -35,7 +35,7 @@ export function projectActivities(events:Event[]) {
 }
 
 export function WorkspaceForm({environmentId, onOpen}: {environmentId: string; onOpen: (target: Target) => void}) {
-  const {accessMode,provider}=useContext(SessionDefaultsContext)
+  const {accessMode,provider,model,effort}=useContext(SessionDefaultsContext)
   const [title, setTitle] = useState('')
   const {catalog,loaded,error,setError,refresh} = useCatalog(environmentId)
   const [selection,setSelection] = useState<Selection[]>([])
@@ -54,11 +54,11 @@ export function WorkspaceForm({environmentId, onOpen}: {environmentId: string; o
   async function submit(e:FormEvent) {
     e.preventDefault()
     if (busy || !canCreate) return
-    const key = JSON.stringify([environmentId,title,selection,accessMode,provider])
+    const key = JSON.stringify([environmentId,title,selection,accessMode,provider,model,effort])
     if (previous.current?.key !== key) previous.current = {key,id:crypto.randomUUID()}
     setBusy(true)
     try {
-      const r = await window.mirai!.command(command('workspace.create',{environmentId},{title,selection,accessMode,provider},previous.current.id))
+      const r = await window.mirai!.command(command('workspace.create',{environmentId},{title,selection,accessMode,provider,...model&&{model},...effort&&{effort}},previous.current.id))
       onOpen(r.target as Target)
     } catch(err) {setError(errorText(err))} finally {setBusy(false)}
   }
