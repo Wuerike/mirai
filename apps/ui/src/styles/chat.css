@@ -58,7 +58,7 @@ p.chat-start { text-align: center; }
 @media (prefers-reduced-motion: reduce) { .shimmer { animation: none; background: none; color: var(--faint); } }
 
 /* Markdown */
-.chat-markdown { font-size: var(--fs-md); line-height: 1.65; white-space: normal; overflow-wrap: anywhere; }
+.chat-markdown { font-size: var(--fs-lg); line-height: 1.65; white-space: normal; overflow-wrap: anywhere; }
 .chat-markdown :is(p, ul, ol, blockquote, pre, table) { margin: .55em 0; }
 .chat-markdown :is(h1, h2, h3, h4) { margin: .9em 0 .4em; line-height: 1.35; }
 .chat-markdown h1 { font-size: 1.286em; }
@@ -163,7 +163,7 @@ p.chat-start { text-align: center; }
 /* User messages */
 .user-message { display: flex; flex-direction: column; align-items: flex-end; }
 .user-message[data-received] { align-items: flex-start; }
-.user-bubble { max-width: 80%; padding: 8px 14px; border-radius: var(--r-xl); background: var(--chat-user-bg, var(--raised)); font-size: var(--fs-md); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.user-bubble { max-width: 80%; padding: 8px 14px; border-radius: var(--r-xl); background: var(--chat-user-bg, var(--raised)); font-size: var(--fs-lg); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .user-bubble.folded { max-height: 24rem; overflow: hidden; mask-image: linear-gradient(#000 80%, transparent); }
 .user-bubble > strong { display: block; margin-bottom: 4px; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
 .user-unfold { align-self: flex-end; }
@@ -317,11 +317,11 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .composer-marks mark[data-resource=terminal], .user-bubble .mention[data-resource=terminal] { box-shadow: inset 0 -2px var(--accent); }
 .composer-marks mark[data-resource=session], .user-bubble .mention[data-resource=session] { box-shadow: inset 0 -2px var(--line); }
 .composer-error { color: var(--danger); font-size: var(--fs-xs); }
-.composer-bar { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: var(--h-lg); color: var(--faint); font-size: var(--fs-xs); }
+.composer-bar { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: var(--h-lg); color: var(--faint); font-size: var(--fs-xs); }
 .model-picker { display: inline-flex; align-items: center; gap: 6px; }
 .composer-mode { display: inline-flex; align-items: center; gap: 5px; margin-right: auto; }
 .composer-mode .icon { width: 14px; height: 14px; }
-.composer-chip { min-height: var(--h-sm); padding: 2px 8px; gap: 4px; border-color: transparent; background: transparent; color: var(--faint); font-size: var(--fs-xs); }
+.composer-chip { min-height: var(--h-sm); padding: 2px 8px; gap: 4px; border-color: transparent; background: transparent; color: var(--text-soft); font-size: var(--fs-md); }
 .composer-chip:not(:disabled):hover, .composer-chip[aria-expanded=true] { border-color: transparent; background: var(--hover); color: var(--text); }
 .composer-chip .icon { width: 13px; height: 13px; }
 .composer-menu { position: absolute; z-index: 5; bottom: calc(100% + 6px); left: 0; right: 0; max-height: 18rem; overflow: auto; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--shadow-pop); }
