@@ -133,7 +133,7 @@ type Slash = {from:number;to:number;query:string;top:number;left:number;index:nu
 
 /** Markdown edited as a rendered document; changes come back as Markdown text. */
 export default function MarkdownEditor({value,onChange,target,path,tab}:{tab:string;value:string;onChange:(text:string)=>void;target:Target;path:string}) {
-  const keymap=useBindings()
+  useBindings()
   const where=useRef({target,path})
   where.current={target,path}
   const emitted=useRef(value)
@@ -160,7 +160,6 @@ export default function MarkdownEditor({value,onChange,target,path,tab}:{tab:str
 
   const editor=useEditor({
     extensions:markdownExtensions(where),
-    onBeforeCreate:({editor})=>configureMarkdownKeys(editor),
     content:splitFrontMatter(value).body,
     contentType:'markdown',
     editorProps:{
@@ -190,7 +189,7 @@ export default function MarkdownEditor({value,onChange,target,path,tab}:{tab:str
         return false
       },
     },
-    onCreate({editor:instance}) {source.current=new MarkdownSource(instance,splitFrontMatter(emitted.current).body)},
+    onCreate({editor:instance}) {configureMarkdownKeys(instance);source.current=new MarkdownSource(instance,splitFrontMatter(emitted.current).body)},
     onUpdate({editor:instance,transaction}) {
       if(!transaction.docChanged || !source.current) return
       emitted.current=front.current+source.current.serialize(instance)
@@ -206,7 +205,7 @@ export default function MarkdownEditor({value,onChange,target,path,tab}:{tab:str
       const index=slashRef.current?.query===match[1] ? slashRef.current.index : 0
       setSlash({from,to:$from.pos,query:match[1],index,top:coords.bottom-box.top+scroller.current!.scrollTop+4,left:coords.left-box.left})
     },
-  },[keymap])
+  },[])
 
   const instanceRef=useRef(editor)
   instanceRef.current=editor

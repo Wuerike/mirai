@@ -446,7 +446,9 @@ test('SET contextual dispatch and diagnostic',async t=>{
  await waitFor(page,()=>document.querySelector('.md-document strong')?.textContent==='abcdef')
  assert.equal(await page.eval(()=>document.querySelector('.sidebar-panel').hidden),false)
  const rules=JSON.parse(await readFile(path,'utf8')).reverse()
+ await page.eval(()=>{window.__keysObserved=false;window.addEventListener('mirai-keys',()=>{window.__keysObserved=true},{once:true})})
  await writeFile(path,JSON.stringify(rules))
+ await waitFor(page,()=>window.__keysObserved)
  await page.eval(()=>document.querySelector('.md-document').focus())
  await page.chord('Ctrl+B')
  await waitFor(page,()=>document.querySelector('.sidebar-panel').hidden)
@@ -462,6 +464,7 @@ for(const ac of ['05','06'])test('VSC-06 AC-'+ac+' Keyboard rules in Electron',a
   {key:'f7',command:'workbench.action.toggleSidebarVisibility'},
   {key:'f7 f8',command:'cursorMove',when:'editorTextFocus',args:{to:'right',by:'character',value:3}}
  ]))
+ await waitFor(page,()=>Object.values(JSON.parse(localStorage.getItem('mirai.shortcuts.v1')??'{}')).includes('F7 F8'))
  await editFocus(page)
  await page.chord('Ctrl+Home')
  await page.chord('F7')

@@ -46,8 +46,11 @@ export function canonicalRules(rules=userRules()){
  canonicalCache=rules.map(rule=>({...rule,command:canonicalCommand(rule.command),key:platformKey(rule.key)}))
  return canonicalCache
 }
-export function commandRows(){return catalogCache??=[...appBindings(),...Array.from(sources.values()).flatMap(source=>source.rows)]}
-function defaultRules(){return baseCache??=baseRules(commandRows())}
+export function commandRows(){
+ catalogCache??=[...appBindings(),...Array.from(sources.values()).flatMap(source=>source.rows)]
+ return catalogCache
+}
+function defaultRules(){baseCache??=baseRules(commandRows());return baseCache}
 export function registerShortcutRows(source:string,rows:Binding[],execute?:Execute,context?:ContextProvider){
  sources.set(source,{rows,execute,context})
  catalogCache=undefined;baseCache=undefined
@@ -313,7 +316,7 @@ function dispatchRule(rule:Rule,row:Binding,event:KeyboardEvent,target:Element,e
  if(row.tabNavigation!==undefined)return navigateTabs?.(row.tabNavigation,target)??false
  // Native default keyboard handling owns editor-specific semantics (selection,
  // suggestions, and plugin predicates). User rules invoke the registered command.
- if(!explicit&&normalizeKey(row.defaultKey)===normalizeKey(combo)&&row.scope!=='native')return false
+ if(!explicit&&normalizeKey(row.defaultKey)===normalizeKey(combo)&&(row.scope!=='native'||['selectall','copy','cut','paste','undo','redo','delete'].includes(row.command??'')))return false
  if(row.id==='wrap.toggle'&&normalizeKey(rule.key)===normalizeKey(combo))return false
  const source=Array.from(sources.values()).find(item=>item.rows.includes(row))
  if(source?.execute)return source.execute(rule,row,target)
