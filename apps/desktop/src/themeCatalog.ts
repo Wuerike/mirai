@@ -38,11 +38,21 @@ export async function scanThemes(dir:string,root?:string){
  return mergeThemes(dir,await discover(root))
 }
 
-export function themeManager(dir:string,root?:string){
+export function themeManager(dir:string,root?:string,builtinDir?:string){
+ let bundled:LocalTheme[]|undefined
+ async function snapshot(sources:LocalTheme[]){
+  if(!bundled&&builtinDir){
+   const {loadThemes}=await import('./themePackage')
+   bundled=(await loadThemes(builtinDir)).map(theme=>({...theme,installed:true}))
+  }
+  const external=(item:LocalTheme)=>!bundled?.some(theme=>key(theme)===key(item))
+  const saved=await mergeThemes(dir,sources.filter(external))
+  return {items:[...bundled??[],...saved.filter(external)],pending}
+ }
  let pending:LocalTheme[]=[]
  let detected:LocalTheme[]|undefined
  async function run(action:string,id?:string,kind?:string,path?:string){
-  if(action==='cached')return {items:await mergeThemes(dir,[]),pending}
+  if(action==='cached')return snapshot([])
   if(action==='preview'&&path){
    const {loadThemes}=await import('./themePackage')
    pending=await loadThemes(path)
@@ -56,7 +66,7 @@ export function themeManager(dir:string,root?:string){
    if(item)await installThemes(dir,[item])
    pending=pending.filter(t=>t!==item)
   }
-  return {items:await mergeThemes(dir,detected??[]),pending}
+  return snapshot(detected??[])
  }
  // Windows share a profile. Serialize scans and imports to avoid lost writes.
  let queue=Promise.resolve()

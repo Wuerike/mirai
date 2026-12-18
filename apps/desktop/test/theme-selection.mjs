@@ -67,7 +67,7 @@ test('Background theme copy survives restart without the VS Code extension',asyn
  await page.restart()
  await open()
  assert.deepEqual(await page.eval(()=>Array.from(document.querySelectorAll('[data-preference=iconTheme] optgroup'),
-  group=>[group.label,...Array.from(group.children,option=>option.value)])),[['Mirai',''],['VS Code','offline-icons']])
+  group=>[group.label,...Array.from(group.children,option=>option.value)])),[['Mirai','vs-seti',''],['VS Code','offline-icons']])
  assert.notEqual(await page.eval(()=>document.querySelector('[data-preference=theme]').value),'Offline')
  await rm(dir,{recursive:true})
  await page.restart()
@@ -82,4 +82,32 @@ test('Background theme copy survives restart without the VS Code extension',asyn
  }
  await waitFor(page,()=>document.documentElement.style.getPropertyValue('--canvas')==='#193153')
  if(process.env.MIRAI_EVIDENCE)await page.capture(join(process.env.MIRAI_EVIDENCE,'offline-themes.png'))
+})
+
+test('Bundled Seti is the default without extensions and explicit classic icons survive restart',async t=>{
+ const page=await desktop(t)
+ async function open(){
+  await waitFor(page,()=>document.querySelector('.rail-settings'))
+  await page.eval(()=>document.querySelector('.rail-settings').click())
+  await waitFor(page,()=>document.querySelector('[data-settings-page=appearance]'))
+  await page.eval(()=>document.querySelector('[data-settings-page=appearance]').click())
+  await waitFor(page,()=>document.querySelector('[data-preference=iconTheme]'))
+ }
+ await open()
+ await waitFor(page,()=>document.querySelector('[data-preference=iconTheme]').value==='vs-seti')
+ assert.equal(await page.eval(()=>document.querySelectorAll('[data-theme-id="vs-seti"]').length),1)
+ assert.equal(await page.eval(async()=>{
+  const faces=await document.fonts.load('24px MiraiFileIcons','\ue099')
+  return faces.some(face=>face.status==='loaded')
+ }),true)
+ await page.eval(()=>{
+  const select=document.querySelector('[data-preference=iconTheme]')
+  select.value=''
+  select.dispatchEvent(new Event('change',{bubbles:true}))
+ })
+ await waitFor(page,()=>document.querySelector('[data-preference=iconTheme]').value==='')
+ assert.equal(JSON.parse(await readFile(join(page.dir,'electron','settings.json'),'utf8'))['workbench.iconTheme'],null)
+ await page.restart()
+ await open()
+ assert.equal(await page.eval(()=>document.querySelector('[data-preference=iconTheme]').value),'')
 })

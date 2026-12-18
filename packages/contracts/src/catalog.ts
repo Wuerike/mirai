@@ -9,7 +9,7 @@ export const defaults={
  'editor.fontFamily':'"JetBrains Mono Variable", ui-monospace, monospace',
  'editor.fontSize':13,'editor.fontLigatures':false,'editor.wordWrap':'off','editor.minimap.enabled':true,
  'terminal.integrated.fontFamily':'monospace','terminal.integrated.fontSize':13,
- 'workbench.colorTheme':'dark','workbench.iconTheme':null,'workbench.colorCustomizations':{},
+ 'workbench.colorTheme':'dark','workbench.iconTheme':'vs-seti','workbench.colorCustomizations':{},
  'mirai.sessions.defaultAgent':'claude','mirai.sessions.archiveDays':15,
  'mirai.sessions.accessMode':'full-access','mirai.sessions.toolCalls':'collapsed'
 }

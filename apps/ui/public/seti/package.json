@@ -1,0 +1,11 @@
+{
+  "name": "vscode-theme-seti",
+  "version": "10.0.0",
+  "license": "MIT",
+  "repository": "https://github.com/microsoft/vscode/tree/3ee08a1400c505258a5c2d06afb0d4d5da09e181/extensions/theme-seti",
+  "contributes": {
+    "iconThemes": [
+      { "id": "vs-seti", "label": "Seti", "path": "./vs-seti-icon-theme.json" }
+    ]
+  }
+}

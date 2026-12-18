@@ -137,7 +137,7 @@ app.whenReady().then(async () => {
     })
   }
   language=desktopLocale(profile)
-  const themes=themeManager(profile)
+  const themes=themeManager(profile,undefined,join(__dirname,'../ui/seti'))
   ipcMain.handle("themes",async(event,action,id,kind)=>{
     verified(event)
     if(action==="folder"||action==="vsix"){

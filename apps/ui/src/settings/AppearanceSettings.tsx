@@ -18,7 +18,7 @@ export function Appearance(){
   const custom=(values['mirai.colors']??{}) as Partial<Record<Slot,string>>
   const list=[...pending,...items.filter(item=>!pending.some(p=>p.id===item.id&&p.kind===item.kind))]
   const themes=list.filter(item=>item.kind==='color'&&!Object.hasOwn(presets,item.id))
-  const icons=list.filter(item=>item.kind==='icon')
+  const icons=list.filter(item=>item.kind==='icon'&&item.id!=='vs-seti')
   async function run(action:string,item?:LocalTheme){
     setBusy(true)
     try{await loadCatalog(action,item)}finally{setBusy(false)}
@@ -46,14 +46,15 @@ export function Appearance(){
       {!!themes.length&&<optgroup label="VS Code">{options(themes)}</optgroup>}
     </select></label>
     {color.missing&&<p role="status" data-missing="color">{String(values['workbench.colorTheme'])}{en?' unavailable. Using ':' indisponível. Usando '}{color.theme?.id??lastPreset}.</p>}
-    {(icons.length>0||icon.missing)&&<label>{en?'File icons':'Ícones de arquivos'}
+    <label>{en?'File icons':'Ícones de arquivos'}
       <select data-preference="iconTheme" disabled={busy} value={icon.theme?.id??''} onChange={e=>choose('icon',e.target.value)}>
         <optgroup label="Mirai">
-          <option value="">{en?'Mirai Default':'Padrão do Mirai'}</option>
+          <option value="vs-seti" data-theme-id="vs-seti">{en?'Seti (default)':'Seti (padrão)'}</option>
+          <option value="">{en?'Mirai Classic':'Mirai clássico'}</option>
         </optgroup>
         {!!icons.length&&<optgroup label="VS Code">{options(icons)}</optgroup>}
       </select>
-    </label>}
+    </label>
     {icon.missing&&<p role="status" data-missing="icon">{String(values['workbench.iconTheme'])}{en?' unavailable. Using ':' indisponível. Usando '}{icon.theme?.id??'Mirai'}.</p>}
     {list.filter(item=>item.update).map(item=><button key={item.kind+'/'+item.id} type="button" data-update-theme disabled={busy} onClick={()=>void run('install',item)}>
       {en?'Update and apply':'Atualizar e aplicar'} {item.id} · {item.update}
