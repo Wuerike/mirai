@@ -1208,6 +1208,7 @@ async function editorRuntime(index) {
         contents:'export const useCallback=fn=>fn,useState=value=>[value,()=>{}],useRef=current=>({current}),useLayoutEffect=()=>{},useSyncExternalStore=()=>{}'
       }))
     } }],
+    alias: { 'jsonc-parser': 'jsonc-parser/lib/esm/main.js' },
     platform:'node', format:'esm', bundle:true, write:false,
   })
   return import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].contents).toString('base64'))
