@@ -46,6 +46,14 @@ export async function loadThemes(root:string){
  const read=await source(root)
  const json=async(path:string)=>readConfig((await read(path)).toString('utf8'))
  const pkg=await json('package.json') as {displayName?:string;name?:string;version:string;contributes?:{themes?:Entry[];iconThemes?:Entry[]}}
+ const labels:Record<string,unknown>=(typeof pkg.displayName==='string'&&pkg.displayName.startsWith('%'))||[...pkg.contributes?.themes??[],...pkg.contributes?.iconThemes??[]].some(entry=>entry.label?.startsWith('%'))
+  ?await json('package.nls.json').catch(()=>({})) as Record<string,unknown>:{}
+ function label(text?:string){
+  if(typeof text!=='string')return
+  if(!text.startsWith('%'))return text
+  const value=labels[text.slice(1,-1)]
+  return typeof value==='string'?value:undefined
+ }
  const result:LocalTheme[]=[]
  async function load(path:string,depth=0):Promise<ThemeFile>{
   if(depth>8)throw Error('Herança circular')
@@ -56,18 +64,21 @@ export async function loadThemes(root:string){
  }
  for(const kind of ['color','icon'] as const){
   for(const entry of (kind==='color'?pkg.contributes?.themes:pkg.contributes?.iconThemes)??[]){
-   const id=kind==='color'?entry.id??entry.label:entry.id
+   const id=kind==='color'?entry.id??label(entry.label):entry.id
    if(!id||typeof id!=='string')continue
    const file=await load(entry.path)
    const images:Record<string,string>=Object.create(null)
-   for(const [key,def] of Object.entries(file.iconDefinitions??{})){
-    if(!def.iconPath||!/[.](svg|png)$/i.test(def.iconPath))continue
-    const bytes=await read(posix.join(posix.dirname(entry.path),def.iconPath))
-    const mime=def.iconPath.endsWith('.svg')?'svg+xml':'png'
-    images[key]='data:image/'+mime+';base64,'+bytes.toString('base64')
+   const icons=Object.entries(file.iconDefinitions??{})
+   for(let i=0;i<icons.length;i+=12){
+    await Promise.all(icons.slice(i,i+12).map(async ([key,def])=>{
+     if(!def.iconPath||!/[.](svg|png)$/i.test(def.iconPath))return
+     const bytes=await read(posix.join(posix.dirname(entry.path),def.iconPath))
+     const mime=def.iconPath.endsWith('.svg')?'svg+xml':'png'
+     images[key]='data:image/'+mime+';base64,'+bytes.toString('base64')
+    }))
    }
    const colors=Object.fromEntries(Object.entries(file.colors??{}).filter(([,v])=>typeof v==='string'&&/^#([a-f0-9]{3,4}|[a-f0-9]{6}|[a-f0-9]{8})$/i.test(v)))
-   result.push({id,kind,extension:typeof pkg.displayName==="string"&&!pkg.displayName.startsWith("%")?pkg.displayName:typeof pkg.name==="string"?pkg.name:undefined,version:String(pkg.version),light:entry.uiTheme==='vs',colors,images,
+   result.push({id,kind,label:label(entry.label),extension:label(pkg.displayName)??label(pkg.name),version:String(pkg.version),light:entry.uiTheme==='vs'||entry.uiTheme==='hc-light',colors,images,
     tokenColors:Array.isArray(file.tokenColors)?file.tokenColors:[],file:file.file,folder:file.folder,folderExpanded:file.folderExpanded,
     fileNames:file.fileNames,folderNames:file.folderNames,fileExtensions:file.fileExtensions})
   }

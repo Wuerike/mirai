@@ -542,3 +542,31 @@ test('rejects invalid session defaults before persisting the profile',()=>{
  }
  assert.equal(invalidSetting({'mirai.sessions.accessMode':'ask-for-approval','mirai.sessions.defaultAgent':'codex','mirai.sessions.toolCalls':'hidden'}),undefined)
 })
+
+import {discoverLocalThemes} from '../../desktop/src/themeSources'
+test('VS Code discovery merges versioned and classic installations with user extensions',async t=>{
+ const {dir}=profileFixture(t)
+ const user=join(dir,'user')
+ const classic=join(dir,'classic')
+ const versioned=join(dir,'versioned')
+ function add(root:string,id:string,version:string){
+  const ext=join(root,'theme-defaults')
+  mkdirSync(ext,{recursive:true})
+  writeFileSync(join(ext,'package.json'),JSON.stringify({version,contributes:{
+   themes:[{id,uiTheme:'hc-light',path:'theme.json'}],
+   iconThemes:[{id:'minimal',label:'%minimal%',path:'icons.json'}]
+  }}))
+  writeFileSync(join(ext,'package.nls.json'),'{"minimal":"Minimal Icons"}')
+  writeFileSync(join(ext,'theme.json'),'{"colors":{"editor.background":"#eeeeee"}}')
+  writeFileSync(join(ext,'icons.json'),'{"iconDefinitions":{"file":{"iconPath":"file.svg"}}}')
+  writeFileSync(join(ext,'file.svg'),'<svg/>')
+ }
+ add(user,'Modern','2.0.0')
+ add(join(classic,'resources/app/extensions'),'Classic','1.0.0')
+ add(join(versioned,'b0a88f1ae0/resources/app/extensions'),'Modern','10.0.0')
+ const themes=await discoverLocalThemes({users:[user],installs:[classic,versioned,join(dir,'missing')]})
+ assert.equal(themes.length,3)
+ assert.equal(themes.find(t=>t.id==='Modern')?.version,'10.0.0')
+ assert.equal(themes.find(t=>t.id==='Classic')?.light,true)
+ assert.equal(themes.find(t=>t.id==='minimal')?.label,'Minimal Icons')
+})

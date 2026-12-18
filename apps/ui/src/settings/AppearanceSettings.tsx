@@ -32,7 +32,7 @@ export function Appearance(){
   }
   function options(entries:LocalTheme[]){
     return entries.map(item=><option key={item.id} data-theme-id={item.id} value={item.id}>
-      {item.id}{item.extension&&' · '+item.extension}
+      {item.kind==='icon'?item.label??item.id:item.id}{item.extension&&item.extension!=='VS Code'&&' · '+item.extension}
     </option>)
   }
   return <section className="appearance-settings">
