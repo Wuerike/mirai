@@ -50,7 +50,17 @@ export default function CodeEditor({readOnly=false,path,value,onChange,onCursor,
     if(language)editor.current?.updateOptions({ariaLabel:t('textEditor')+' · '+path})
   },[path,language])
   const focusPending=useRef(false)
-  useImperativeHandle(handle,()=>({focus(){if(editor.current)editor.current.focus();else focusPending.current=true}}),[])
+  useImperativeHandle(handle,()=>({reveal(line:number,column?:number){
+    const instance=editor.current
+    const model=instance?.getModel()
+    if(!instance||!model)return
+    const lineNumber=Math.min(Math.max(1,line),model.getLineCount())
+    const end=model.getLineMaxColumn(lineNumber)
+    const start=Math.min(end,column??1)
+    instance.setSelection({startLineNumber:lineNumber,endLineNumber:lineNumber,startColumn:start,endColumn:column?Math.min(end,start+1):end})
+    instance.revealLineInCenter(lineNumber)
+    instance.focus()
+  },focus(){if(editor.current)editor.current.focus();else focusPending.current=true}}),[])
 
   useEffect(()=>{
     let disposed=false

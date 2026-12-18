@@ -377,6 +377,11 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    readDataAgain: "Reabrir arquivo",
+    queryFailedShort: "Não foi possível executar a consulta.",
+    queryLineError: "Erro na linha {0} da consulta.",
+    cannotReadData: "Não foi possível ler os dados do arquivo.",
+    invalidParquet: "O arquivo não é um Parquet válido.",
     unreadableImage: "Não foi possível ler a imagem.",
     technicalInfo: "Detalhes técnicos",
     fileMissingOpen: "O arquivo foi movido ou excluído. O texto continua aberto.",

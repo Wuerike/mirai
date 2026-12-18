@@ -375,6 +375,11 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    readDataAgain: "Reopen file",
+    queryFailedShort: "Could not run the query.",
+    queryLineError: "Error on line {0} of the query.",
+    cannotReadData: "Could not read the data file.",
+    invalidParquet: "The file is not valid Parquet.",
     unreadableImage: "Could not read the image.",
     technicalInfo: "Technical details",
     fileMissingOpen: "The file was moved or deleted. Your text is still open.",
