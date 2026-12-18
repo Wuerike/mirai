@@ -12,7 +12,7 @@ type FileTab = Extract<WorkspaceTab,{kind:'file'}>
 export function UnsavedDialog({file,onDone,onClose}:{file:FileTab;onDone:()=>void;onClose:()=>void}) {
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
-  const [conflict,setConflict]=useState<{content:string;saved:string}>()
+  const [conflict,setConflict]=useState<{content:string;saved:string;missing?:string}>()
   useEffect(()=>{
     let active=true
     void loadEditor(file).then(value=>{if(active)setConflict(value.conflict?value:undefined)}).catch(()=>{})
@@ -32,7 +32,7 @@ export function UnsavedDialog({file,onDone,onClose}:{file:FileTab;onDone:()=>voi
     <h2>{t('saveChangesToFile', name)}</h2>
     <p>{t('discardUnsavedChangesWarning')}</p>
     {error && <p role="alert">{error}</p>}
-    {conflict&&<DraftRecovery file={file} text={conflict.content} disk={conflict.saved}/>}
+    {conflict&&<DraftRecovery file={file} text={conflict.content} disk={conflict.missing?undefined:conflict.saved}/>}
     <div className="dialog-actions">
       <button type="button" onClick={onClose}>{t('cancel')}</button>
       <button type="button" className="danger" disabled={busy} onClick={()=>void finish(discardFile)}>{t('discardWithoutSaving')}</button>

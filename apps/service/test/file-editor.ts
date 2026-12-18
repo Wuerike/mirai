@@ -646,3 +646,23 @@ test('legacy icon snapshots gain mask and language metadata at the same version'
  assert.equal(theme.usesCurrentColor,true)
  assert.equal(resolveFileIcon(theme,'dark','package.json'),'json')
 })
+
+test('FINDING-027 excluído durante edição conserva o rascunho até copiar e descartar',async t=>{
+  const f=await fixture(t)
+  const path='relatorio.txt'
+  writeFileSync(join(f.root,path),'inicial')
+  const {revision,base}=await f.call('draft.read',f.scope,{path})
+  rmSync(join(f.root,path))
+  await f.call('draft.put',f.scope,{path,revision,base,content:'minha edição'})
+  const pending=await f.call('draft.read',f.scope,{path})
+  assert.equal(pending.conflict,true)
+  assert.match(String(pending.missing),/ENOENT/)
+  assert.equal(pending.content,'minha edição')
+  const copy={path:'copia.txt',content:pending.content}
+  await f.call('files.create',f.scope,copy)
+  await assert.rejects(f.call('files.create',f.scope,{...copy,content:'substituição'}),{code:'EEXIST'})
+  assert.equal(readFileSync(join(f.root,copy.path),'utf8'),pending.content)
+  await f.call('draft.put',f.scope,{path,revision:pending.revision,base,content:'',discard:true})
+  assert.deepEqual((await f.call('draft.list',f.scope)).drafts,[])
+  assert.throws(()=>readFileSync(join(f.root,path)),{code:'ENOENT'})
+})

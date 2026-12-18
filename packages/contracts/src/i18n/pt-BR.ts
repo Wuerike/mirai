@@ -377,6 +377,9 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    technicalInfo: "Detalhes técnicos",
+    fileMissingOpen: "O arquivo foi movido ou excluído. O texto continua aberto.",
+    fileMissing: "O arquivo foi movido ou excluído.",
     takenFileName: "Já existe um item chamado {0}. Escolha outro nome.",
     createOnDisk: "O arquivo será criado no disco em",
     createFileAction: "Criar arquivo",

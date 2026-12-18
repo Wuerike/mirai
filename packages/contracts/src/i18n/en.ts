@@ -375,6 +375,9 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    technicalInfo: "Technical details",
+    fileMissingOpen: "The file was moved or deleted. Your text is still open.",
+    fileMissing: "The file was moved or deleted.",
     takenFileName: "An item named {0} already exists. Choose another name.",
     createOnDisk: "The file will be created on disk in",
     createFileAction: "Create file",

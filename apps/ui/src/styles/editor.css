@@ -119,3 +119,5 @@
 .dialog.draft-comparison { width: min(90vw, 1060px); }
 .draft-comparison .dialog-body > div { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
 .draft-comparison pre { overflow: auto; max-height: 55vh; white-space: pre-wrap; user-select: text; }
+
+.file-error code { user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; }

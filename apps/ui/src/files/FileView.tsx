@@ -57,9 +57,10 @@ export function FileView({file,editorRef,saveRef}:{file:OpenFile;editorRef:Ref<E
   const binary=needsText && failure instanceof ApplicationError && failure.issue.code==='binaryFile'
   const unsupported=binary && !dirty
   const reveal=useAction()
+  const missing=needsText&&(!!draft?.missing||!!failure&&/\bENOENT\b/.test(errorText(failure)))
   const changedOnDisk=(binary && dirty) || (!failure && draft?.conflict)
   const cause=changedOnDisk ? appError('theFileChangedOnDiskYourDraftWas') : failure
-  const error=unsupported ? reveal.error : needsText && cause ? errorText(cause) : ''
+  const error=missing?'':unsupported ? reveal.error : needsText && cause ? errorText(cause) : ''
   const hold=useRef<Promise<unknown>>(Promise.resolve())
   useEffect(()=>{
     const editorId=crypto.randomUUID()
@@ -125,7 +126,12 @@ export function FileView({file,editorRef,saveRef}:{file:OpenFile;editorRef:Ref<E
         {mode==='image' && <ImageView tab={tab} target={file.target} path={file.path} onInfo={setImageInfo}/>}
         {mode==='query' && <QueryView file={file} dirty={unsaved.has(unsavedKey(file))}/>}
       </>}
-      {needsText&&changedOnDisk&&draft&&<DraftRecovery file={file} text={draft.content} disk={binary?undefined:draft.saved}/>}
+      {missing&&<div className="file-error">
+        <p role="alert">{t(content===undefined?'fileMissing':'fileMissingOpen')}</p>
+        {draft&&<DraftRecovery file={file} text={draft.content}/>}
+        <details><summary>{t('technicalInfo')}</summary><code>{draft?.missing??errorText(failure)}</code></details>
+      </div>}
+      {needsText&&!missing&&changedOnDisk&&draft&&<DraftRecovery file={file} text={draft.content} disk={binary?undefined:draft.saved}/>}
       {error && <p className="file-error" role="alert">{error}</p>}
     </div>
     <footer className="file-status">

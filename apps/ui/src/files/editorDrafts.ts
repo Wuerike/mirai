@@ -5,7 +5,7 @@ import { command,tabKey,type Target,type WorkspaceTab } from '@mirai/contracts'
 
 type FileTab = Extract<WorkspaceTab,{kind:'file'}>
 type DraftVersion = {revision:number;base:string}
-type Loaded = DraftVersion & {path:string;content:string;saved:string;dirty:boolean;diskBase:string;conflict:boolean}
+type Loaded = DraftVersion & {path:string;content:string;saved:string;dirty:boolean;diskBase:string;conflict:boolean;missing?:string}
 const queues=new Map<string,Promise<unknown>>()
 const unsent=new Map<string,DraftVersion & {file:FileTab;text:string;stored:boolean}>()
 
@@ -44,7 +44,7 @@ async function readEditor(file:FileTab):Promise<Loaded> {
   const pending=unsent.get(tabKey(file))
   if (!pending) return result
   return {...result,content:pending.text,base:pending.base,revision:pending.revision,dirty:true,
-    conflict:result.diskBase!==pending.base && result.saved!==pending.text}
+    conflict:!!result.missing||result.diskBase!==pending.base && result.saved!==pending.text}
 }
 
 export function loadEditor(file:FileTab) {
@@ -54,7 +54,7 @@ export function loadEditor(file:FileTab) {
     return loaded
   })
 }
-export function writeDraft(file:FileTab,text:string,version:DraftVersion,saved?:string) {
+export function writeDraft(file:FileTab,text:string,version:DraftVersion,saved?:string,discard=false) {
   const key=tabKey(file)
   const pending={file,text,...version,stored:false}
   unsent.set(key,pending)
@@ -62,7 +62,7 @@ export function writeDraft(file:FileTab,text:string,version:DraftVersion,saved?:
   return enqueue(file,async()=>{
     pending.revision=version.revision
     pending.base=version.base
-    const result=await window.mirai!.command(command('draft.put',file.target,{path:file.path,content:text,revision:version.revision,base:version.base}))
+    const result=await window.mirai!.command(command('draft.put',file.target,{path:file.path,content:text,...discard&&{discard},revision:version.revision,base:version.base}))
     version.revision=Number(result.revision)
     version.base=String(result.base)
     pending.stored=true
@@ -119,7 +119,7 @@ export class FileDraftEditor {
       let draft=disk
       if(local && (local.dirty || edit!==this.editing || unsent.has(tabKey(this.file)))) {
         draft={...disk,...this.version,content:local.content,dirty:local.dirty || local.content!==disk.saved,
-          conflict:disk.diskBase!==this.version.base && disk.saved!==local.content}
+          conflict:!!disk.missing||disk.diskBase!==this.version.base && disk.saved!==local.content}
       } else {
         this.version.revision=disk.revision
         this.version.base=disk.base
@@ -134,12 +134,13 @@ export class FileDraftEditor {
     const local=this.state.draft
     if(!local || local.content===text)return
     const edit=++this.editing
-    this.publish({...this.state,error:undefined,draft:{...local,content:text,dirty:text!==local.saved,
-      conflict:text!==local.saved && local.diskBase!==this.version.base}})
+    this.publish({...this.state,error:undefined,draft:{...local,content:text,dirty:!!local.missing||text!==local.saved,
+      conflict:!!local.missing||text!==local.saved && local.diskBase!==this.version.base}})
     try {
       const result=await writeDraft(this.file,text,this.version)
       const draft=this.state.draft
       if(draft && edit===this.editing)this.publish({...this.state,draft:{...draft,...this.version,
+        ...typeof result.missing==='string'&&{missing:result.missing,conflict:true},
         dirty:typeof result.dirty==='boolean' ? result.dirty : draft.dirty}})
     } catch(error) {
       if(edit===this.editing)this.publish({...this.state,error})
@@ -180,7 +181,7 @@ export async function saveFile(file:FileTab) {
 /** Drops a file's draft, leaving the file on disk as it was. */
 export async function discardFile(file:FileTab) {
   const loaded=await loadEditor(file)
-  if(loaded.dirty) await writeDraft(file,loaded.saved,{revision:loaded.revision,base:loaded.base},loaded.saved)
+  if(loaded.dirty) await writeDraft(file,loaded.saved,{revision:loaded.revision,base:loaded.base},loaded.saved,true)
 }
 
 declare global {interface Window { miraiFlushEdits?:(strict?:boolean)=>Promise<void> }}

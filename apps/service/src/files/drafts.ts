@@ -30,14 +30,20 @@ export async function fileDraft(store:Store, req:Command) {
   if(!queue){queue=new Map();pending.set(store,queue)}
   const id=JSON.stringify(key)
   const job=(queue.get(id) ?? Promise.resolve()).catch(()=>{}).then(async()=>{
-    const disk=await activityFiles(store,{...req,action:'files.read'})
-    const saved=String(disk.content), hash=digest(saved)
+    let missing:string|undefined
+    const disk=await activityFiles(store,{...req,action:'files.read'}).catch((error:NodeJS.ErrnoException)=>{
+      if(error.code!=='ENOENT'||req.action==='draft.save')throw error
+      missing=error.message
+      return {content:'',path}
+    })
+    const saved=String(disk.content), hash=missing?'missing':digest(saved)
     const row=store.sql.prepare('SELECT revision,base,content,operation FROM file_drafts WHERE workspace_id=? AND worktree_id=? AND path=?').get(...key)
     const revision=Number(row?.revision ?? 0)
     if(req.action==='draft.read') {
       const dirty=row?.content!=null
+      if(missing&&!dirty)throw Error(missing)
       return {revision,base:dirty ? row.base : hash,content:row?.content ?? saved,saved,dirty,path:disk.path,
-        diskBase:hash,conflict:dirty && row.base!==hash && row.content!==saved}
+        diskBase:hash,...missing&&{missing},conflict:dirty && (!!missing || row.base!==hash && row.content!==saved)}
     }
     if(row?.operation===req.operationId) return {revision,base:row.base,dirty:row.content!=null}
     if(req.payload.revision!==revision) throw appError('theDraftRevisionChanged')
@@ -50,11 +56,11 @@ export async function fileDraft(store:Store, req:Command) {
     } else {
       if(typeof req.payload.content!=='string' || typeof req.payload.base!=='string') throw appError('invalidDraft')
       base=typeof row?.content==='string' ? String(row.base) : req.payload.base
-      content=req.payload.content===saved ? null : req.payload.content
+      content=req.payload.discard===true||(!missing&&req.payload.content===saved) ? null : req.payload.content
     }
     store.sql.prepare(`INSERT INTO file_drafts VALUES(?,?,?,?,?,?,?) ON CONFLICT(workspace_id,worktree_id,path) DO UPDATE SET
       revision=excluded.revision,base=excluded.base,content=excluded.content,operation=excluded.operation`).run(...key,revision+1,base,content,req.operationId)
-    return {revision:revision+1,base,dirty:content!==null}
+    return {revision:revision+1,base,dirty:content!==null,...missing&&{missing}}
   })
   queue.set(id,job)
   try{return await job}finally{if(queue.get(id)===job)queue.delete(id)}
