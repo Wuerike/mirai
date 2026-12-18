@@ -6,11 +6,11 @@ compartilhar a mesma migração.
 
 ## Caminhos de atualização
 
-| Release de origem | Esquema | Na primeira abertura com a v0.6.0 |
+| Release de origem | Esquema | Na primeira abertura com a v0.7.0 |
 | --- | --- | --- |
 | v0.3.0, v0.3.1 e v0.4.0 | `1` | Faz backup e migra diretamente para `2`. |
 | Instalação limpa | Banco vazio | Inicializa o banco no esquema `2`. |
-| v0.5.1 ou perfil já migrado | `2` | Abre o banco existente sem migração ou novo backup. |
+| v0.5.1, v0.6.0 ou perfil já migrado | `2` | Abre o banco existente sem migração ou novo backup. |
 
 ### Perfil de desenvolvimento anterior à v0.6.0
 
