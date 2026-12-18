@@ -928,7 +928,6 @@ export const en = {
     readOnly: "Read only",
     askForApprovalMode: "Ask for approval",
     askForApprovalHint: "Reads freely. Asks before editing, running commands, or using the network.",
-    accessModeNextTurn: "Applies on the next turn.",
     fullAccess: "Full access",
     endedSessionsInActivity: "Ended sessions in {0}",
     endedSessions: "Ended sessions",

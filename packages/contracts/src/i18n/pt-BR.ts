@@ -930,7 +930,6 @@ export const ptBR = {
     readOnly: "Somente leitura",
     askForApprovalMode: "Pedir aprovação",
     askForApprovalHint: "Lê livremente. Pede aprovação para editar, executar comandos ou usar a rede.",
-    accessModeNextTurn: "Vale no próximo turno.",
     fullAccess: "Acesso total",
     endedSessionsInActivity: "Sessões encerradas em {0}",
     endedSessions: "Sessões encerradas",

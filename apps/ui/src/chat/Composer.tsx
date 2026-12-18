@@ -54,7 +54,6 @@ function ModePicker({ session, disabled }: { session: Session; disabled: boolean
         </button>
       })}
     </MenuButton>
-    {session.nextAccessMode && <small className="field-hint" role="status">{t('accessModeNextTurn')}</small>}
     {error && <span className="composer-error" role="alert">{error}</span>}
   </span>
 }

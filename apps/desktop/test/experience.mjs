@@ -1191,13 +1191,14 @@ test('PERM-05 Seleção de Acesso total pede zero confirmações adicionais',asy
   assert.equal(await page.eval(()=>document.querySelectorAll('dialog[open]').length),0)
 })
 
-test('PERM-06 Troca durante o turno mostra o próximo turno e preserva a política atual',async t=>{
+test('PERM-06 Troca durante o turno atualiza o seletor sem aviso e preserva a política atual',async t=>{
   const page=await desktop(t)
   await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   await message(page,'PACK manter turno aberto')
   await waitFor(page,()=>document.querySelector('.composer-stop'))
   await packSelectAccess(page,'Pedir aprovação')
-  await waitFor(page,()=>document.querySelector('.composer-mode [role=status]')?.textContent.includes('próximo turno'))
+  await packWaitAccess(page,'Pedir aprovação')
+  assert.equal(await page.eval(()=>document.querySelector('.composer-mode [role=status]')),null)
   await withStore(page,store=>assert.deepEqual({...store.sql.prepare('SELECT accessMode,next_access_mode FROM chat_sessions').get()},
     {accessMode:'full-access',next_access_mode:'ask-for-approval'}))
   await writeFile(join(page.dir,'pack-release'),'')
