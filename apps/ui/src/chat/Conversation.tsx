@@ -47,7 +47,7 @@ function ChatStart() {
 }
 
 /** The session's chat: live timeline, queue and composer; archived sessions are read only. */
-export function Conversation({ session, connected, inventory, catalogRevisions, checkingAgents, archived, previous, open, otherSessions }: { open:(item:WorkspaceTab)=>void; archived?:boolean; previous?:Event[]; session: Session; otherSessions:Session[]; connected: boolean; inventory?:AgentInventoryState; catalogRevisions?:import('./useModelCatalog').CatalogRevisions; checkingAgents:boolean }) {
+export function Conversation({ configure, session, connected, inventory, catalogRevisions, checkingAgents, archived, previous, open, otherSessions }: { configure?:()=>void; open:(item:WorkspaceTab)=>void; archived?:boolean; previous?:Event[]; session: Session; otherSessions:Session[]; connected: boolean; inventory?:AgentInventoryState; catalogRevisions?:import('./useModelCatalog').CatalogRevisions; checkingAgents:boolean }) {
   const conversation = composerKey(session.target)
   const messages = usePendingMessages(conversation, session.events)
   const provider=session.provider??'claude'
@@ -102,6 +102,13 @@ export function Conversation({ session, connected, inventory, catalogRevisions, 
       {connected&&!canExecute&&!failure&&<p className="chat-note" role="status">
         {checkingAgents?t('agentSetupChecking'):agent+t(client?.status==='login'?'signInRequiredSuffix':'providerUnavailableSuffix')}
       </p>}
+      {connected&&!canExecute&&!checkingAgents&&<div className="chat-note actions">
+        {inventory?.clients.some(entry=>entry.status==='ready')&&<button type="button"
+          onClick={event=>event.currentTarget.closest('.conversation-body')?.querySelector<HTMLButtonElement>('.picker-trigger')?.click()}>
+          {t('chooseReadyAgent')}
+        </button>}
+        {configure&&<button type="button" onClick={configure}>{t('agentSetupTitle')}</button>}
+      </div>}
       <Composer session={session} otherSessions={otherSessions} connected={connected} inventory={inventory} catalogRevisions={catalogRevisions} canExecute={canExecute} failed={!!failure}/>
     </>}
     {archived && <p className="composer-mode archived-mode"><Icon name="shield"/><output aria-label={t('sessionAccessMode')}>{modeLabels[session.accessMode]}</output></p>}

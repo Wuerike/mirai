@@ -375,6 +375,7 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    chooseReadyAgent: "Escolher agente disponível",
     queryTarget: "Fonte · {0}. A consulta é temporária. {1} salva apenas as edições do arquivo.",
     editDataFile: "Editar {0}",
     sqlView: "Consulta SQL",

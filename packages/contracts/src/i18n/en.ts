@@ -373,6 +373,7 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    chooseReadyAgent: "Choose available agent",
     queryTarget: "Source · {0}. The query is temporary. {1} saves only file edits.",
     editDataFile: "Edit {0}",
     sqlView: "SQL query",
