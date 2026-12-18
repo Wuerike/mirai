@@ -1624,7 +1624,7 @@ export const ptBR = {
     updateCheckRateLimit: "O GitHub limitou as consultas. Tente de novo mais tarde.",
     updateCheckResponse: "O servidor de atualizações retornou uma resposta inválida. Tente de novo mais tarde.",
     updateNoPackage: "Não há pacote verificado para esta instalação.",
-    updateRateLimit: "O GitHub limitou as consultas. Tente de novo após {0}.",
+    updateRateLimit: "Limite de consultas do GitHub atingido. Disponível às {0}.",
     updateCurrent: "Nenhuma atualização disponível.",
     updateSuccess: "Mirai {0} atualizado com sucesso.",
     updatePackaged: "As atualizações estão disponíveis no aplicativo instalado.",

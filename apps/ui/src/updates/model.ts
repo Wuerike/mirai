@@ -19,8 +19,13 @@ const resultKeys = {
 const checkFailureKeys = { certificate:'updateCheckCertificate', 'rate-limit':'updateCheckRateLimit',
   network:'updateCheckError', response:'updateCheckResponse' } as const
 
+function availableAt(time:number,language:Locale){
+  const date=new Date(time)
+  return date.toDateString()===new Date().toDateString()?date.toLocaleTimeString(language,{timeStyle:'short'}):
+    date.toLocaleString(language,{dateStyle:'short',timeStyle:'short'})
+}
 export function updateCheckError({checkFailure,retryAt}:UpdateSnapshot, language:Locale) {
-  if (retryAt && retryAt>Date.now()) return translate(language,'updateRateLimit',new Date(retryAt).toLocaleString(language))
+  if (retryAt && retryAt>Date.now()) return translate(language,'updateRateLimit',availableAt(retryAt,language))
   return translate(language,checkFailureKeys[checkFailure ?? 'network'])
 }
 
@@ -31,7 +36,7 @@ export function updateView(state:UpdateSnapshot, language:Locale):View {
   const view:View = { installed:t('updateInstalled',state.installed), title:t('updateTitle'), buttons }
   const close = (key:TextKey) => buttons.push({action:'close',label:t(key)})
   const retry = () => {
-    if (actions.includes('retry')) buttons.push({action:'retry',label:t('tryAgain'),disabled:state.checkState==='checking'})
+    if (actions.includes('retry')) buttons.push({action:'retry',label:t('tryAgain'),disabled:state.checkState==='checking'||!!state.retryAt&&state.retryAt>Date.now()})
   }
   if (attempt && attempt.result !== 'success') {
     view.title = t('updateIncomplete',attempt.version)
@@ -84,7 +89,7 @@ export function updateView(state:UpdateSnapshot, language:Locale):View {
   } else if (downloadState==='failed') {
     view.title = view.notice = t('updateFailed')
     view.error = state.retryAt && state.retryAt>Date.now() && state.failure==='network'
-      ? t('updateRateLimit',new Date(state.retryAt).toLocaleString(language))
+      ? t('updateRateLimit',availableAt(state.retryAt,language))
       : t(failureKeys[state.failure ?? 'disk'])
     retry()
   } else {

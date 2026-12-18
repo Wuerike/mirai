@@ -1,3 +1,4 @@
+import {useRetryDeadline} from './useRetryDeadline'
 import type { UpdateSnapshot } from '@mirai/contracts'
 import { useState } from 'react'
 import { Icon } from '../Icon'
@@ -14,6 +15,7 @@ type Props = {
 
 export function UpdateDetails({state,dismiss,panel}:Props) {
   const [failed,setFailed] = useState(false)
+  useRetryDeadline(state.retryAt)
   const view = updateView(state,locale())
   const controls = view.buttons.map(({label,action,disabled}) => {
     const primary = action==='install' || action==='download' || action==='retry'

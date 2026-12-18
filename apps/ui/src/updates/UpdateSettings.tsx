@@ -1,3 +1,4 @@
+import {useRetryDeadline} from './useRetryDeadline'
 import { useState } from 'react'
 import { Icon } from '../Icon'
 import { locale } from '../settings/locale'
@@ -10,6 +11,7 @@ export function UpdateSettings() {
   const state = useUpdates()
   const [hidden,setHidden] = useState<string>()
   const [failed,setFailed] = useState(false)
+  const limited=useRetryDeadline(state?.retryAt)
   if (!state) return <p className="field-hint">{t('updatePackaged')}</p>
   const { attempt,checkState,offer,installed } = state
   const busy = checkState==='checking'
@@ -30,7 +32,7 @@ export function UpdateSettings() {
         <h2>{t('updateInstalled',installed)}</h2>
         <p className="field-hint">{t('updateAutomatic')}</p>
       </div>
-      <button type="button" className="update-check" disabled={busy || state.preparing} onClick={check}>
+      <button type="button" className="update-check" disabled={limited || busy || state.preparing} onClick={check}>
         <Icon name="refresh"/>{t('updateManual')}
       </button>
     </div>

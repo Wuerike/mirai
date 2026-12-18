@@ -1622,7 +1622,7 @@ export const en = {
     updateCheckRateLimit: "GitHub is limiting requests. Try again later.",
     updateCheckResponse: "The update server returned an invalid response. Try again later.",
     updateNoPackage: "No verified package is available for this installation.",
-    updateRateLimit: "GitHub is limiting requests. Try again after {0}.",
+    updateRateLimit: "GitHub request limit reached. Available at {0}.",
     updateCurrent: "No updates available.",
     updateSuccess: "Mirai {0} updated successfully.",
     updatePackaged: "Updates are available in the installed app.",

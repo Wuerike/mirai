@@ -4302,7 +4302,8 @@ test('o painel comunica o limite do GitHub recebido durante a transferência',as
   await page.updates({response:'limited'})
   await clickUpdate(page,'download')
   await waitFor(page,()=>document.querySelector('.update-panel [data-update-action=retry]'))
-  assert.match(await updateText(page),/O GitHub limitou as consultas. Tente de novo após/)
+  assert.match(await updateText(page),/Limite de consultas do GitHub atingido\. Disponível às .*\d{2}:\d{2}/)
+  assert.equal(await page.eval(()=>document.querySelector('.update-panel [data-update-action=retry]').disabled),true)
 })
 
 test('FETCH-04 ocultar o painel mantém o download em curso', async t => {
