@@ -4,6 +4,7 @@ import type { Store } from './storage/database'
 
 import type { ProviderRegistry } from './providers/provider'
 import { Chats } from './sessions/chats'
+import {environmentCatalog} from './sessions/catalog'
 import {resolveFileLink} from './files/links'
 import { activityFiles, areaOf, readyCheckout, resolveInside } from './files/files'
 import { checkoutDiff } from './worktrees/diff'
@@ -58,6 +59,9 @@ export function chatsFor(store: Store, providers?:ProviderRegistry) {
 export async function dispatch(store: Store, request: Command, owner:object=store, desktop=false): Promise<Data> {
   store.checkTarget(request)
   switch (request.action) {
+    case 'providers.models':
+      if(!desktop)throw appError('invalidAccess')
+      return environmentCatalog(chatsFor(store),request)
     case 'providers.status':
     case 'providers.detect':
     case 'providers.cancelInstall':

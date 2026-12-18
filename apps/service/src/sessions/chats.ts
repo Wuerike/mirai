@@ -336,7 +336,7 @@ export class Chats {
     })
   }
 
-  async requireInstalled(session:ChatSession){
+  async requireInstalled(session:Pick<ChatSession,'provider'|'cwd'>){
     const provider=session.provider??'claude'
     const factory=this.providers[provider]
     if(!factory)throw appError('providerUnavailable',provider)
