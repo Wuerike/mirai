@@ -48,8 +48,10 @@ export function Appearance(){
     {color.missing&&<p role="status" data-missing="color">{String(values['workbench.colorTheme'])}{en?' unavailable. Using ':' indisponível. Usando '}{color.theme?.id??lastPreset}.</p>}
     {(icons.length>0||icon.missing)&&<label>{en?'File icons':'Ícones de arquivos'}
       <select data-preference="iconTheme" disabled={busy} value={icon.theme?.id??''} onChange={e=>choose('icon',e.target.value)}>
-        <option value="">Mirai</option>
-        {options(icons)}
+        <optgroup label="Mirai">
+          <option value="">{en?'Mirai Default':'Padrão do Mirai'}</option>
+        </optgroup>
+        {!!icons.length&&<optgroup label="VS Code">{options(icons)}</optgroup>}
       </select>
     </label>}
     {icon.missing&&<p role="status" data-missing="icon">{String(values['workbench.iconTheme'])}{en?' unavailable. Using ':' indisponível. Usando '}{icon.theme?.id??'Mirai'}.</p>}

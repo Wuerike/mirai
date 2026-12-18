@@ -66,6 +66,8 @@ test('Background theme copy survives restart without the VS Code extension',asyn
  }
  await page.restart()
  await open()
+ assert.deepEqual(await page.eval(()=>Array.from(document.querySelectorAll('[data-preference=iconTheme] optgroup'),
+  group=>[group.label,...Array.from(group.children,option=>option.value)])),[['Mirai',''],['VS Code','offline-icons']])
  assert.notEqual(await page.eval(()=>document.querySelector('[data-preference=theme]').value),'Offline')
  await rm(dir,{recursive:true})
  await page.restart()
