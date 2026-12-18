@@ -1,3 +1,4 @@
+import {Icon} from '../Icon'
 import {t} from './text'
 import {defaultFiles} from './defaultFiles'
 import {ImportPreview} from "./ImportPreview"
@@ -9,6 +10,8 @@ function Property({name,value}:{name:string,value:unknown}){
  const {autosave}=useProfile()
  const [draft,setDraft]=useState(typeof value==='object'?JSON.stringify(value):String(value))
  const title=labels[name]??name
+ const fallback=defaults[name as keyof typeof defaults]
+ const restoreLabel=t('restorePreference')+' · '+title
  const options=choices[name]??(typeof value==='boolean'?['true','false']:undefined)
  const [err,setErr]=useState('')
  function apply(){
@@ -20,13 +23,19 @@ function Property({name,value}:{name:string,value:unknown}){
  }
  return <div className="preference-row">
  <label htmlFor={name}>{title}{labels[name]&&<small>{name}</small>}</label>
+ <div className="preference-control">
  {options?<select id={name} name={name} autoComplete="off" spellCheck={false} value={String(value)} onChange={e=>void updateSettings({[name]:typeof value==='boolean'?e.target.value==='true':e.target.value})}>
  {options.map(o=><option key={o} value={o}>{o==='true'||o==='on'?'Ativado':o==='false'||o==='off'?'Desativado':o}</option>)}</select>:
  <input id={name} name={name} autoComplete="off" spellCheck={false} type={typeof value==='number'?'number':'text'} value={draft} onChange={e=>setDraft(e.target.value)} onBlur={()=>{if(draft!==(typeof value==='object'?JSON.stringify(value):String(value)))apply()}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/>}
+ {value!==fallback&&<button className="icon-button" data-restore={name} type="button"
+  title={restoreLabel} aria-label={restoreLabel} onClick={async()=>{
+   if(await updateSettings({[name]:undefined}))document.getElementById(name)?.focus()
+  }}><Icon name="restore"/></button>}
+ </div>
  {autosave?.phase==='failed'&&autosave.field===name&&<div className="save-failure" role="alert">
  {t('settingsSaveFailed')} <button type="button" onClick={autosave.retry}>{t('retryProjectPreparation')}</button></div>}
  {err&&<span role="alert">{err}</span>}
- {JSON.stringify(value)!==JSON.stringify(defaults[name as keyof typeof defaults])&&<button data-restore={name} type="button" onClick={()=>void updateSettings({[name]:undefined})}>Restaurar padrão</button>}
+
  </div>
 }
 export function JsonSettings({advanced=false}:{advanced?:boolean}){

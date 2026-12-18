@@ -76,9 +76,6 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
   .project-facts div:nth-child(n+3) { border-top: 1px solid var(--line); }
 }
 
-/* Settings */
-.settings-detail .field-group { max-width: 30rem; }
-
 /* Activity management and archive */
 .managed-projects { display: grid; margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: var(--r-lg); }
 .managed-projects > li { display: grid; gap: 10px; min-width: 0; padding: 10px 14px; overflow-wrap: anywhere; }
@@ -180,7 +177,7 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .preference-transfer input[type=file] { width: 100%; }
 
 /* Settings use the panel width, independent of the two sidebars. */
-.settings-detail { grid-template-columns: minmax(0, 1fr); }
+.page.settings-detail { width: 100%; grid-template-columns: minmax(0, 1fr); }
 .settings-detail > .field-group { gap: 16px; min-width: 0; }
 .settings-detail > .field-group > button { justify-self: start; }
 .settings-detail :is(button, summary, a, select, input):focus-visible {
@@ -196,13 +193,12 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 18px;
-  max-width: 52rem;
 }
 .preferences-panel { gap: 0; }
 .preferences-panel > .settings-actions button { font: var(--fs-sm)/1.4 var(--mono); }
 .preference-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   gap: 8px 24px;
   align-items: center;
   padding-block: 17px;
@@ -214,16 +210,23 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
   color: var(--muted);
   font: var(--fs-xs)/1.5 var(--mono);
 }
-.preference-row [data-restore] {
-  grid-column: 2;
-  justify-self: start;
-  color: var(--accent);
-  background: transparent;
-  border: 0;
-  padding: 4px 0;
-  font-size: var(--fs-sm);
+.preference-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--h-md);
+  align-items: center;
+  gap: 8px;
 }
-.preference-row [data-restore]:hover { text-decoration: underline; }
+.preference-control :is(input, select) { width: 100%; }
+.preference-control .icon-button { color: var(--text-soft); }
+.preference-control .icon-button:hover { color: var(--accent); background: var(--raised); }
+@container (min-width: 42rem) {
+  .settings-detail > .field-group > label, .appearance-settings > label {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 24px;
+    align-items: center;
+  }
+  .settings-detail > .field-group > .field-hint { max-width: 76ch; }
+}
 .preference-transfer { margin-top: 16px; padding: 14px 16px; background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-lg); }
 .preference-transfer summary { cursor: pointer; font-weight: 500; }
 .preference-transfer > * + * { margin-top: 18px; }
@@ -232,7 +235,7 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .import-choice input { flex: none; width: 16px; height: 16px; margin-top: 2px; }
 .import-choice small { margin-top: 4px; }
 .export-actions, .appearance-settings .appearance-settings, .theme-option { border-top: 1px solid var(--line); padding-top: 18px; }
-.appearance-settings > label { max-width: 30rem; }
+
 .appearance-settings > button, .shortcut-settings > button { justify-self: start; }
 .appearance-settings .appearance-colors { grid-template-columns: repeat(3, minmax(0, 1fr)); min-width: 0; padding: 18px; gap: 18px; border-radius: var(--r-lg); }
 .appearance-settings [data-theme-preview] { border-radius: var(--r-md); overflow-wrap: anywhere; }
@@ -249,7 +252,6 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .shortcut-settings [data-diagnostic] { padding: 14px; border-inline-start: 3px solid var(--accent); background: var(--raised); }
 @container (max-width: 36rem) {
   .preference-row { grid-template-columns: minmax(0, 1fr); }
-  .preference-row [data-restore] { grid-column: 1; }
   .shortcut-table tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-bottom: 1px solid var(--line); }
   .shortcut-settings .shortcut-table :is(th,td) { border: none; padding: 8px 4px; }
   .shortcut-table tr > :first-child { grid-column: 1 / -1; }

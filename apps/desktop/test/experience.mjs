@@ -6758,6 +6758,17 @@ for(const ac of ['01','02','03','04','05','06','07','08','11','12'])test('VSC-05
  }else if(ac==='07'){
   await setControl(page,'editor.fontSize','18')
   await waitFor(page,()=>document.querySelector('[data-restore="editor.fontSize"]'))
+  for(const width of [1600,700]){
+   await page.resize([width,840])
+   await waitFor(page,()=> {
+    const field=document.getElementById('editor.fontSize').getBoundingClientRect()
+    const button=document.querySelector('[data-restore="editor.fontSize"]')
+    const rect=button.getBoundingClientRect()
+    return rect.left>field.right&&Math.abs(rect.top+rect.height/2-field.top-field.height/2)<2&&rect.right<=innerWidth
+   })
+   assert.ok(await page.eval(()=>document.querySelector('[data-restore] svg')&&!!document.querySelector('[data-restore]').getAttribute('aria-label')))
+   await evidence(page,'restore-'+width)
+  }
   await page.eval(()=>document.querySelector('[data-restore="editor.fontSize"]').click())
   await waitFor(page,()=>document.getElementById('editor.fontSize')?.value==='13')
   assert.equal(JSON.parse(await readFile(page.settings,'utf8'))['editor.fontSize'],undefined)

@@ -389,6 +389,7 @@ export const ptBR = {
     shortcutAlreadyAssigned: "Atalho já atribuído a {0}",
     pressTheNewShortcut: "Pressione a nova combinação",
     changeShortcut: "Alterar atalho",
+    restorePreference: "Restaurar padrão",
     restoreDefaultShortcuts: "Restaurar atalhos padrão",
     titleAccepted: "Título aceito.",
     titleSaved: "Título salvo.",

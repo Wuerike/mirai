@@ -387,6 +387,7 @@ export const en = {
     shortcutAlreadyAssigned: "Shortcut already assigned to {0}",
     pressTheNewShortcut: "Press the new shortcut",
     changeShortcut: "Change shortcut",
+    restorePreference: "Restore default",
     restoreDefaultShortcuts: "Restore default shortcuts",
     titleAccepted: "Title accepted.",
     titleSaved: "Title saved.",
