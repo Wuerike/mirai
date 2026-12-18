@@ -294,3 +294,7 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 
 .archive-risks { overflow: auto; max-height: min(32vh, 24rem); overflow-wrap: anywhere; }
 .archive-risks summary { padding: 8px 0; cursor: pointer; }
+
+.import-list .import-choice { display: block; }
+.import-choice > label { display: flex; gap: 8px; }
+.import-choice pre { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }

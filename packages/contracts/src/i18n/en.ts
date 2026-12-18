@@ -377,6 +377,8 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    currentShortcut: "Current · {0}",
+    importConflictCount: "Conflicts · {0} total, {1} to replace",
     keepNoMemory: "Keep without memory",
     archivedMemoryFailed: "Activity archived. Could not generate memory.",
     archivedMemoryLogin: "Activity archived. Sign in to Claude Code to generate memory.",

@@ -379,6 +379,8 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    currentShortcut: "Atual · {0}",
+    importConflictCount: "Conflitos · {0} no total, {1} para substituir",
     keepNoMemory: "Manter sem memória",
     archivedMemoryFailed: "Atividade arquivada. Não foi possível gerar a memória.",
     archivedMemoryLogin: "Atividade arquivada. Entre no Claude Code para gerar a memória.",
