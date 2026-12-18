@@ -1,6 +1,6 @@
 import {useState,useSyncExternalStore} from 'react'
 import {defaults,preferenceCatalog} from '../../../../packages/contracts/src/catalog'
-import {editConfig} from '../../../../packages/contracts/src/jsonc'
+import {editConfig,readConfig} from '../../../../packages/contracts/src/jsonc'
 import {ConfirmDialog} from '../ui/Dialog'
 import {Icon} from '../Icon'
 import {t} from './text'
@@ -30,7 +30,13 @@ function resetPlan(keys:string[],shortcuts:boolean){
  const commands=shortcuts?knownCommands():new Set<string>()
  const start=shortcuts?resetShortcutText(commands):base
  let settings=start.settings
- for(const key of keys)settings=editConfig(settings,key.startsWith(prefix)?['mirai.colors',key.slice(prefix.length)]:[key],undefined)
+ const raw=readConfig(settings) as Record<string,unknown>
+ for(const key of keys){
+  if(key.startsWith(prefix)){
+   const colors=raw['mirai.colors']
+   if(colors&&typeof colors==='object'&&Object.hasOwn(colors,key.slice(prefix.length)))settings=editConfig(settings,['mirai.colors',key.slice(prefix.length)],undefined)
+  }else if(Object.hasOwn(raw,key))settings=editConfig(settings,[key],undefined)
+ }
  const count=keys.filter(key=>modifiedPreference(key)).length+[...commands].filter(actionModified).length
  const expands=keys.includes('mirai.sessions.accessMode')&&profile().values['mirai.sessions.accessMode']==='ask-for-approval'
  return {base,next:{settings,keys:start.keys},count,expands}

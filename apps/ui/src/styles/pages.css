@@ -296,7 +296,7 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 
 /* Shared Settings surfaces. The content width, rather than the window width,
    determines whether controls sit beside descriptions or below them. */
-.page.settings-detail { scrollbar-gutter:stable; padding-inline:max(clamp(16px,3vw,40px),50% - 384px); gap:24px; }
+.page.settings-detail { scrollbar-gutter:stable both-edges; padding-inline:max(clamp(16px,3vw,40px),50% - 384px); gap:24px; }
 .settings-section,.settings-group { display:grid; min-width:0; gap:12px; }
 .settings-section { gap:24px; }
 .settings-section > h2 { font-size:var(--fs-lg); }
@@ -325,3 +325,5 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
  .settings-card > .settings-row { grid-template-columns:minmax(0,1fr); padding:12px 14px; }
  .settings-group-heading { flex-wrap:wrap; }
 }
+.settings-row-control { align-items:start; }
+.settings-row-actions { align-self:start; align-items:center; min-height:calc(var(--h-md) + 5px); }
