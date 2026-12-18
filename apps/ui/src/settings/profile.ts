@@ -1,8 +1,11 @@
 import {t} from './text'
+import {resolveLocale} from '@mirai/contracts'
+import {commandId} from './keymap'
+import {readSessionDefaults} from '../sessions/defaults'
 import {useSyncExternalStore} from 'react'
 import {defaults,invalidSetting,isFontSize,type Settings} from '../../../../packages/contracts/src/catalog'
 import {editConfig,readConfig} from '../../../../packages/contracts/src/jsonc'
-import {mergeSettings} from '../../../../packages/contracts/src/merge'
+import {mergeDocuments} from '../../../../packages/contracts/src/merge'
 
 type Doc='settings'|'keys'
 type Conflict={doc:Doc,base:string,next:string,disk:string,fields:string[]}
@@ -22,15 +25,15 @@ function legacy(name:string){
  try{return JSON.parse(localStorage.getItem(name)??'{}')??{}}catch{return {}}
 }
 function seed(){
- const a=legacy('mirai.appearance'),s=legacy('mirai.sessionDefaults.v1')
+ const a=legacy('mirai.appearance'),s=legacy('mirai.sessionDefaults.v1'),session=readSessionDefaults()
  const prefs={'workbench.colorTheme':a.preset,'mirai.colors':a.colors,'mirai.locale':localStorage.getItem('mirai.locale.v1')??undefined,
- 'mirai.sessions.defaultAgent':s.provider,'mirai.sessions.archiveDays':s.archiveDays,'mirai.sessions.accessMode':s.accessMode,'mirai.sessions.toolCalls':s.toolCalls}
- const keys=Object.entries(legacy('mirai.shortcuts.v1')).filter(([,v])=>typeof v==='string').map(([id,key])=>({key,command:'mirai.'+id}))
+ 'mirai.sessions.defaultAgent':s.provider===undefined?undefined:session.provider,'mirai.sessions.archiveDays':s.archiveDays===undefined?undefined:session.archiveDays,'mirai.sessions.accessMode':s.accessMode===undefined?undefined:session.accessMode,'mirai.sessions.toolCalls':s.toolCalls===undefined?undefined:session.toolCalls}
+ const keys=Object.entries(legacy('mirai.shortcuts.v1')).filter(([,v])=>typeof v==='string').map(([id,key])=>({key,command:commandId(id==='app.tabNextNeighbor'?'app.tabNext':id==='app.tabPreviousNeighbor'?'app.tabPrevious':id)}))
  return [JSON.stringify(prefs,null,2),JSON.stringify(keys,null,2)] as const
 }
 function accept(doc:Doc,text:string,opening=false){
  const obj=readConfig(text,doc==='keys')
- if(doc==='keys'){publish({keys:text,error:''});window.dispatchEvent(new Event('mirai-keys'));return}
+ if(doc==='keys'){publish({keys:text});window.dispatchEvent(new Event('mirai-keys'));return}
  // Keep the original document as the edit base so an old invalid size can be repaired.
  const repaired:string[]=[]
  if(opening)for(const key of Object.keys(obj)){
@@ -42,12 +45,16 @@ function accept(doc:Doc,text:string,opening=false){
  }
  const invalid=invalidSetting(obj as Settings)
  if(invalid)throw Error(invalid)
- const values:Settings={...defaults,...obj}
+ const values:Settings={...defaults,'mirai.locale':resolveLocale(window.mirai?.initialLocale),...obj}
  publish({settings:text,values,error:''})
  const session={provider:values['mirai.sessions.defaultAgent'],archiveDays:values['mirai.sessions.archiveDays'],accessMode:values['mirai.sessions.accessMode'],toolCalls:values['mirai.sessions.toolCalls']}
  localStorage.setItem('mirai.sessionDefaults.v1',JSON.stringify(session))
  localStorage.setItem('mirai.appearance',JSON.stringify({preset:values['workbench.colorTheme'],colors:values['mirai.colors']??{}}))
- if(typeof values['mirai.locale']==='string')localStorage.setItem('mirai.locale.v1',values['mirai.locale'])
+ const locale=resolveLocale(values['mirai.locale'])
+ if(document.documentElement.lang!==locale||localStorage.getItem('mirai.locale.v1')!==locale){
+  localStorage.setItem('mirai.locale.v1',locale);document.documentElement.lang=locale
+  window.dispatchEvent(new Event('mirai-locale'));void window.mirai?.setLocale?.(locale)
+ }
  window.dispatchEvent(new StorageEvent('storage',{key:'mirai.appearance'}))
  window.dispatchEvent(new Event('mirai-defaults'))
  if(repaired.length)throw Error(t('fontSizeInvalid',repaired.join(', ')))
@@ -56,15 +63,18 @@ function accept(doc:Doc,text:string,opening=false){
 // recent submitted text so acknowledgements cannot rewind the active choice.
 let submitted:string|undefined
 let revision=0
+let refreshRevision=0
 export async function bootProfile(){
  const open=window.mirai?.openPreferences
  if(!open)return
  async function refresh(initial=false){
   try{
-   const started=revision
-   const files=await open!(...initial?seed():['{}','[]'] as const)
+   const started=revision,refreshId=++refreshRevision
+   const [settings,keys]=initial?seed():['{}','[]']
+   const files=await open!(settings,keys,initial)
+   if(refreshId!==refreshRevision)return
    const errors:string[]=[]
-   for(const doc of ['settings','keys'] as const)try{if(doc==='keys'||(started===revision&&submitted===undefined))accept(doc,files[doc],true)}catch(err){errors.push(doc+' '+String(err))}
+   for(const doc of ['settings','keys'] as const)try{if(doc==='keys'||(started===revision&&submitted===undefined))accept(doc,files[doc],initial)}catch(err){errors.push(doc+' '+String(err))}
    publish({error:errors.join('\n')})
   }catch(error){publish({error:String(error)})}
  }
@@ -116,16 +126,10 @@ function submitSettings(base:string,text:string,field:string){
   return ok
  })
 }
-export async function resolveConflict(local:boolean){
+export async function resolveConflict(choices:Record<string,boolean>){
  const c=state.conflict
  if(!c)return
- if(c.fields.includes('keybindings.json'))return saveDocument(c.doc,local?c.next:c.disk,c.disk)
- const [before,next,disk]=[c.base,c.next,c.disk].map(t=>readConfig(t,c.doc==='keys') as Settings)
- const {value}=mergeSettings(before,next,disk)
- if(local)for(const field of c.fields)value[field]=next[field]
- let text=c.disk
- for(const key of new Set([...Object.keys(disk),...Object.keys(value)])){
-  if(JSON.stringify(disk[key])!==JSON.stringify(value[key]))text=editConfig(text,[c.doc==='keys'?Number(key):key],value[key])
- }
- return saveDocument(c.doc,text,c.disk)
+ const merged=mergeDocuments(c.doc,c.base,c.next,c.disk,choices)
+ if(merged.conflicts.length)return false
+ return saveDocument(c.doc,merged.text,c.disk)
 }

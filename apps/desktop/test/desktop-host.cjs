@@ -19,9 +19,9 @@ async function start() {
   const {Preferences}=require("../src/preferences.ts")
   const themes=require("../src/themeCatalog.ts").themeManager(app.getPath("userData"),join(dir,"extensions"),resolve('dist/ui/seti'))
   ipcMain.handle("themes",(_,action,id,kind)=>action==="folder"?themes("preview",undefined,undefined,join(dir,"manual")):themes(action,id,kind))
-  const prefs=new Preferences(app.getPath("userData"),()=>window.webContents.send("preferences:changed"))
+  const prefs=new Preferences(app.getPath("userData"),()=>{for(const win of BrowserWindow.getAllWindows())win.webContents.send("preferences:changed")})
   ipcMain.handle('preferences:defaults',(_,settings,keys)=>prefs.writeDefaults(settings,keys))
-  ipcMain.handle("preferences:open",(_,settings,keys)=>prefs.open(settings,keys))
+  ipcMain.handle("preferences:open",(_,settings,keys,initialize)=>prefs.open(settings,keys,initialize))
   ipcMain.handle("preferences:save",async (_,doc,base,next)=>{
     if(existsSync(join(dir,'fail-preference-save'))){
       await new Promise(resolve=>setTimeout(resolve,600))
@@ -103,8 +103,8 @@ async function start() {
   ipcMain.handle('mirai:menuFocus',(event,value)=>event.sender.setIgnoreMenuShortcuts(value===true))
   ipcMain.handle('mirai:menuBindings',()=>menuBindings())
   ipcMain.handle('mirai:setLocale',(_event,value)=>language.set(value))
-  ipcMain.handle('mirai:subscribe', (_event, id, env, after) => {
-    streams.set(id, api.subscribe(env, after, update => { if(!window.isDestroyed() && !window.webContents.isDestroyed())window.webContents.send(`mirai:stream:${id}`, update) }))
+  ipcMain.handle('mirai:subscribe', (event, id, env, after) => {
+    streams.set(id, api.subscribe(env, after, update => { if(!event.sender.isDestroyed())event.sender.send(`mirai:stream:${id}`, update) }))
   })
   ipcMain.handle('mirai:unsubscribe', (_event, id) => { streams.get(id)?.(); streams.delete(id) })
   window.webContents.debugger.attach()
@@ -116,6 +116,7 @@ async function start() {
     await debug('Input.dispatchKeyEvent', { ...key, type: 'keyDown', text: value === 'Enter' ? '\r' : value === 'Escape' ? '' : value })
     await debug('Input.dispatchKeyEvent', { ...key, type: 'keyUp' })
   }
+  let secondWindow
   process.on('message', async ({ id, action, value }) => {
     if (action === 'quit') {
       await prefs.drain()
@@ -145,6 +146,11 @@ async function start() {
         } finally { probe.destroy() }
       }
       if (action === 'eval') result = await window.webContents.executeJavaScript(value, true)
+      if (action === 'secondWindow') {
+        secondWindow = new BrowserWindow({...options,show:false,webPreferences:{...options.webPreferences,backgroundThrottling:false,offscreen:true}})
+        await secondWindow.loadFile(resolve('dist/ui/index.html'))
+      }
+      if (action === 'secondEval') result = await secondWindow.webContents.executeJavaScript(value,true)
       if (action === 'resize') {
         if(process.env.MIRAI_PACK_CAPTURES)window.setMinimumSize(Math.min(value[0],options.minWidth),Math.min(value[1],options.minHeight))
         if(nativeFrame)window.setSize(...value)

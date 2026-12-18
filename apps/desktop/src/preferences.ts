@@ -1,8 +1,8 @@
 import {watch,type FSWatcher} from 'node:fs'
 import {join} from 'node:path'
 import {readProfileFile,replaceProfileFile} from './profileFiles'
-import {readConfig,editConfig} from '../../../packages/contracts/src/jsonc'
-import {mergeSettings} from '../../../packages/contracts/src/merge'
+import {readConfig} from '../../../packages/contracts/src/jsonc'
+import {mergeDocuments} from '../../../packages/contracts/src/merge'
 import {invalidSetting,type Settings} from '../../../packages/contracts/src/catalog'
 
 type Doc='settings'|'keys'
@@ -26,12 +26,15 @@ export class Preferences{
   this.tail=job.then(()=>{},()=>{})
   return job
  }
- open(settings:string,keys:string){
+ open(settings:string,keys:string,initialize=true){
   return this.queue(async()=>{
    const state={settings,keys}
    for(const doc of ['settings','keys'] as const){
     const path=this.file(doc),text=await readProfileFile(path)
-    if(text===null){validate(doc,state[doc]);await replaceProfileFile(path,null,state[doc])}
+    if(text===null){
+     if(!initialize)throw Error(`Missing profile document: ${doc}`)
+     validate(doc,state[doc]);await replaceProfileFile(path,null,state[doc])
+    }
     else state[doc]=text
    }
    this.watcher??=watch(this.dir,(_,name)=>{
@@ -59,22 +62,15 @@ export class Preferences{
    if(doc!=='keys'&&doc!=='settings')throw Error('Unknown document')
    const path=this.file(doc),raw=await readProfileFile(path)
    const disk=raw??(doc==='keys'?'[]':'{}')
-   const local=validate(doc,next)
+   validate(doc,next)
    let text=next
    if(base!==disk&&next!==disk){
-    const before=validate(doc,base),current=validate(doc,disk)
-    if(doc==='keys'){
-     const identities=(data:Settings)=>JSON.stringify(Object.values(data).map(rule=>(rule as {command:string})?.command))
-     if(identities(before)!==identities(current)||identities(before)!==identities(local))return {text:disk,conflicts:['keybindings.json']}
-    }
-    const {value,conflicts}=mergeSettings(before,local,current)
-    if(conflicts.length)return {text:disk,conflicts}
-    text=disk
-    for(const k of new Set([...Object.keys(current),...Object.keys(value)])){
-     if(JSON.stringify(current[k])!==JSON.stringify(value[k]))text=editConfig(text,[doc==='keys'?Number(k):k],value[k])
-    }
+    validate(doc,base);validate(doc,disk)
+    const merged=mergeDocuments(doc,base,next,disk)
+    if(merged.conflicts.length)return {text:disk,conflicts:merged.conflicts.map(item=>item.id)}
+    text=merged.text
    }
-   if(text!==raw)await replaceProfileFile(path,raw,text)
+   if(text!==raw){await replaceProfileFile(path,raw,text);this.changed()}
    return {text,conflicts:[] as string[]}
   })
  }

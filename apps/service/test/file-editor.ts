@@ -461,6 +461,20 @@ test('profile merges independent keybinding changes in file order',async t=>{
  const r=await p.save('keys',base,base.replace('"y"','"z"'))
  assert.deepEqual(JSON.parse(r.text),[{command:'a',key:'w'},{command:'b',key:'z'}])
 })
+test('profile merges independent inserted rules and preserves comments',async t=>{
+ const {p,dir}=profileFixture(t)
+ const base='[\n  // keep this rule\n  {"command":"a","key":"x","extension":true}\n]'
+ await p.open('{}',base)
+ const path=join(dir,'keybindings.json')
+ const disk=editConfig(base,[-1],{command:'b',key:'z'})
+ writeFileSync(path,disk)
+ const next=editConfig(base,[-1],{command:'c',key:'w'})
+ const result=await p.save('keys',base,next)
+ assert.deepEqual(result.conflicts,[])
+ assert.deepEqual(readConfig(result.text,true),[{command:'a',key:'x',extension:true},{command:'b',key:'z'},{command:'c',key:'w'}])
+ assert.match(result.text,/keep this rule/)
+ assert.equal(readFileSync(path,'utf8'),result.text)
+})
 import {findPreferences} from '../../../packages/contracts/src/catalog'
 test('preference search by key and localized title',()=>{
  assert.deepEqual(findPreferences('EDITOR.FONTSIZE'),['editor.fontSize'])

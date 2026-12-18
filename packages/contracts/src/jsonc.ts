@@ -10,7 +10,7 @@ export function readConfig(text:string,bindings=false){
  if(!value||typeof value!=='object'||Array.isArray(value)!==bindings)throw Error('1:1 '+(bindings?'Expected array':'Expected object'))
  return value
 }
-export function editConfig(text:string,path:(string|number)[],value:unknown){
+export function editConfig(text:string,path:(string|number)[],value:unknown,insert=false){
  const indent=text.match(/^([ \t]+)"/m)?.[1]??'  '
- return applyEdits(text,modify(text,path,value,{formattingOptions:{insertSpaces:!indent.includes('\t'),tabSize:indent.length,eol:text.includes('\r\n')?'\r\n':'\n'}}))
+ return applyEdits(text,modify(text,path,value,{isArrayInsertion:insert,formattingOptions:{insertSpaces:!indent.includes('\t'),tabSize:indent.length,eol:text.includes('\r\n')?'\r\n':'\n'}}))
 }

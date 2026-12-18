@@ -5,7 +5,7 @@ import { updateApi } from './updates/ipc'
 const api = {
   themes:(action:string,id?:string,kind?:string)=>ipcRenderer.invoke("themes",action,id,kind),
   writeDefaultFiles:(settings:string,keys:string)=>ipcRenderer.invoke('preferences:defaults',settings,keys),
-  openPreferences:(settings:string,keys:string)=>ipcRenderer.invoke("preferences:open",settings,keys),
+  openPreferences:(settings:string,keys:string,initialize=true)=>ipcRenderer.invoke("preferences:open",settings,keys,initialize),
   savePreferenceFile:(doc:string,base:string,next:string)=>ipcRenderer.invoke("preferences:save",doc,base,next),
   watchPreferences:(notify:()=>void)=>{ipcRenderer.on("preferences:changed",()=>notify())},
   updates: updateApi(ipcRenderer),

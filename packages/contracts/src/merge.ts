@@ -1,4 +1,5 @@
 import type {Settings} from './catalog'
+import {editConfig,readConfig} from './jsonc'
 export function mergeSettings(base:Settings,local:Settings,disk:Settings){
  const value={...disk},conflicts:string[]=[]
  for(const key of new Set([...Object.keys(base),...Object.keys(local)])){
@@ -103,4 +104,39 @@ export function mergeRules(base:unknown[],local:unknown[],disk:unknown[],choices
   }
  }
  return {value:applyRuleEdits(base,edits),conflicts}
+}
+
+export function mergeDocuments(doc:'settings'|'keys',base:string,local:string,disk:string,choices:Record<string,boolean>={}){
+ if(doc==='keys'){
+  const before=readConfig(base,true) as unknown[],next=readConfig(local,true) as unknown[],current=readConfig(disk,true) as unknown[]
+  const merged=mergeRules(before,next,current,choices)
+  let text=disk
+  for(const {start,end,values} of diffRules(current,merged.value).reverse()){
+   if(end-start===1&&values.length===1&&current[start]&&values[0]&&typeof current[start]==='object'&&typeof values[0]==='object'&&!Array.isArray(current[start])&&!Array.isArray(values[0])){
+    const previous=current[start] as Settings,replacement=values[0] as Settings
+    for(const key of new Set([...Object.keys(previous),...Object.keys(replacement)])){
+     if(!equal(previous[key],replacement[key]))text=editConfig(text,[start,key],replacement[key])
+    }
+   }else{
+    for(let i=end-1;i>=start;i--)text=editConfig(text,[i],undefined)
+    for(let i=0;i<values.length;i++)text=editConfig(text,[start+i],values[i],true)
+   }
+  }
+  return {text,conflicts:merged.conflicts}
+ }
+ const before=readConfig(base) as Settings,next=readConfig(local) as Settings,current=readConfig(disk) as Settings
+ const {value,conflicts}=mergeSettings(before,next,current)
+ const pending=[]
+ for(const id of conflicts){
+  if(!Object.hasOwn(choices,id))pending.push({id,before:before[id],local:next[id],disk:current[id]})
+  else if(choices[id]){
+   if(Object.hasOwn(next,id))Object.defineProperty(value,id,{value:next[id],enumerable:true,writable:true,configurable:true})
+   else delete value[id]
+  }
+ }
+ let text=disk
+ for(const key of new Set([...Object.keys(current),...Object.keys(value)])){
+  if(!equal(current[key],value[key]))text=editConfig(text,[key],value[key])
+ }
+ return {text,conflicts:pending}
 }

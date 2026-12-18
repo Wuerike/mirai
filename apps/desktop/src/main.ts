@@ -149,7 +149,7 @@ app.whenReady().then(async () => {
   preferences=new Preferences(profile,()=>{for(const win of BrowserWindow.getAllWindows())win.webContents.send("preferences:changed")})
   app.once("will-quit",()=>preferences.close())
   ipcMain.handle('preferences:defaults',(event,settings,keys)=>{verified(event);return preferences.writeDefaults(settings,keys)})
-  ipcMain.handle("preferences:open",(event,settings,keys)=>{verified(event);return preferences.open(settings,keys)})
+  ipcMain.handle("preferences:open",(event,settings,keys,initialize)=>{verified(event);return preferences.open(settings,keys,initialize)})
   ipcMain.handle("preferences:save",(event,doc,base,next)=>{verified(event);return preferences.save(doc,base,next)})
   registerUpdateIpc(ipcMain,verified,updates?.controller)
   ipcMain.handle('mirai:command', (event, request) => { verified(event); return gateway.commandResult(request, language.value) })
