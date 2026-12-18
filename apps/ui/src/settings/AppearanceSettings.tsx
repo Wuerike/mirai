@@ -27,7 +27,7 @@ export function Appearance(){
 
 import {loadCatalog,resolveCurrent,useThemes} from './themeResolution'
 import {useProfile} from './profile'
-import {useState} from 'react'
+import {useState,useEffect,useRef} from 'react'
 import type {LocalTheme} from '@mirai/contracts'
 function ThemeCatalog(){
  const {items,pending,error}=useThemes()
@@ -35,9 +35,12 @@ function ThemeCatalog(){
  const {color,icon,lastPreset}=resolveCurrent()
  const en=useLocale()==='en'
  const [preview,setPreview]=useState('')
+ const sample=useRef<HTMLDivElement>(null)
+ useEffect(()=>{if(preview)sample.current?.scrollIntoView({block:'nearest'})},[preview])
  const [busy,setBusy]=useState(false)
  const list=[...pending,...items.filter(item=>!pending.some(p=>p.id===item.id&&p.kind===item.kind))]
  async function run(action:string,item?:LocalTheme){
+  if(action==='list')return loadCatalog(action)
   setBusy(true)
   try{await loadCatalog(action,item)}finally{setBusy(false)}
  }
@@ -63,7 +66,7 @@ function ThemeCatalog(){
       {expanded?(en?'Close preview':'Fechar prévia'):(en?'Preview':'Ver prévia')}
      </button>
     </div>
-    {expanded&&<div className="theme-sample">
+    {expanded&&<div ref={sample} className="theme-sample">
      <ThemeSample item={item}/>
      {(!active||item.update)&&<button type="button" className="primary" data-install disabled={busy} onClick={()=>void run('install',item)}>
       {item.update?(en?'Update and apply':'Atualizar e aplicar'):item.installed?(en?'Apply':'Aplicar'):(en?'Install and apply':'Instalar e aplicar')}

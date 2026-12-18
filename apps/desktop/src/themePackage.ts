@@ -67,7 +67,7 @@ export async function loadThemes(root:string){
     images[key]='data:image/'+mime+';base64,'+bytes.toString('base64')
    }
    const colors=Object.fromEntries(Object.entries(file.colors??{}).filter(([,v])=>typeof v==='string'&&/^#([a-f0-9]{3,4}|[a-f0-9]{6}|[a-f0-9]{8})$/i.test(v)))
-   result.push({id,kind,extension:typeof pkg.displayName==="string"&&!pkg.displayName.startsWith("%")?pkg.displayName:pkg.name,version:String(pkg.version),light:entry.uiTheme==='vs',colors,images,
+   result.push({id,kind,extension:typeof pkg.displayName==="string"&&!pkg.displayName.startsWith("%")?pkg.displayName:typeof pkg.name==="string"?pkg.name:undefined,version:String(pkg.version),light:entry.uiTheme==='vs',colors,images,
     tokenColors:Array.isArray(file.tokenColors)?file.tokenColors:[],file:file.file,folder:file.folder,folderExpanded:file.folderExpanded,
     fileNames:file.fileNames,folderNames:file.folderNames,fileExtensions:file.fileExtensions})
   }
