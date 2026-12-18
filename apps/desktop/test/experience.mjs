@@ -7013,9 +7013,11 @@ test('VSC-05 AC-10 Settings and migration',async t=>{
  assert.match(await page.eval(()=>document.querySelector('[data-omitted]').textContent),/mirai.sessions.archiveDays/)
  const keyfile=join(page.dir,'electron','keybindings.json')
  const rules=[{key:'f7',command:'workbench.action.nextEditor'},{key:'f8',command:'mirai.markdown.bold'},{key:'f9',command:'workbench.action.nextEditor',when:'mirai.markdownFocus'}]
- await page.eval(()=>{window.__exportKeysReady=false;window.addEventListener('mirai-keys',()=>{window.__exportKeysReady=true},{once:true})})
  await writeFile(keyfile,JSON.stringify(rules))
- await waitFor(page,()=>window.__exportKeysReady)
+ await themeClick(page,'[data-settings-page=shortcuts]')
+ await waitFor(page,()=>document.querySelector('[data-command-id="workbench.action.nextEditor"] [data-key-display="F7"]'))
+ await themeClick(page,'[data-settings-page=advanced]')
+ await page.eval(()=>{const transfer=document.querySelector('.preference-transfer');if(!transfer.open)transfer.querySelector('summary').click()})
  await page.eval(()=>document.querySelector('[data-export-preview=keys]').click())
  await waitFor(page,()=>document.querySelector('a[download="keybindings.json"]'))
  const exported=await page.eval(()=>JSON.parse(decodeURIComponent(document.querySelector('a[download="keybindings.json"]').href.split(',')[1])))
