@@ -1,9 +1,13 @@
 import {useLocale} from '../settings/locale'
 import {useProfile} from "../settings/profile"
-import {preferenceCatalog} from "../../../../packages/contracts/src/catalog"
+import {preferenceCatalog,type PreferenceDefinition} from "../../../../packages/contracts/src/catalog"
 import { readTabView, writeTabView } from '../tabs/tabViewState'
 import { useWordWrap } from '../diff/Mode'
 import { t } from '../settings/text'
+import {commandRows} from '../settings/keyboard'
+import {baseRules,commandId} from '../settings/keymap'
+import {conditionKeys} from '../../../../packages/contracts/src/when'
+import {defaultPreference} from '../settings/settingsReset'
 import { useEffect, useMemo, useImperativeHandle, useRef, type Ref } from 'react'
 import { languageOf } from './languages'
 import { monaco, prepareLanguage } from './monaco'
@@ -86,14 +90,25 @@ export default function CodeEditor({readOnly=false,path,value,onChange,onCursor,
       editor.current=instance
       instance.updateOptions(options.current)
       if(path==="settings.json"||path==="keybindings.json"){
-        const properties=path==="keybindings.json"?[
-          ['key','Key combination or sequence'],['command','Command identifier'],['when','Activation condition'],['args','Command arguments']
-        ]:Object.entries(preferenceCatalog).map(([key,definition])=>[key,definition.description[languageRef.current]])
         const provider=monaco.languages.registerCompletionItemProvider(id,{provideCompletionItems:(active,pos)=>{
           if(active!==model)return {suggestions:[]}
           const word=active.getWordUntilPosition(pos)
           const range=new monaco.Range(pos.lineNumber,word.startColumn,pos.lineNumber,word.endColumn)
-          return {suggestions:properties.map(([label,documentation])=>({label,documentation,kind:monaco.languages.CompletionItemKind.Property,insertText:JSON.stringify(label),range}))}
+          const line=active.getLineContent(pos.lineNumber).slice(0,pos.column-1)
+          const en=languageRef.current==='en'
+          const rows=commandRows()
+          const keyFile=path==='keybindings.json'
+          const properties=keyFile?[
+            ['key',en?'Key combination or sequence':'Combinação ou sequência de teclas','string'],['command',en?'Command identifier':'Identificador do comando','string'],['when',en?'Activation condition':'Condição de ativação','string'],['args',en?'Command arguments':'Argumentos do comando','JSON']
+          ]:Object.entries(preferenceCatalog).map(([key,raw])=>{
+            const definition:PreferenceDefinition=raw, fallback=defaultPreference(key)
+            const detail=definition.options?.join(' | ')??(fallback===null?'null':typeof fallback)
+            return [key,definition.description[languageRef.current]+' · '+(en?'Default: ':'Padrão: ')+JSON.stringify(fallback),detail]
+          })
+          const property=line.match(/"([^"\\]+)"\s*:\s*[^,}]*$/)?.[1]
+          const definition=property?preferenceCatalog[property as keyof typeof preferenceCatalog] as PreferenceDefinition|undefined:undefined
+          const values=keyFile&&property==='command'?[...new Set(rows.map(row=>commandId(row.id)))]:keyFile&&property==='when'?[...new Set(baseRules(rows).flatMap(rule=>conditionKeys(rule.when)??[]))]:definition?.options??(definition&&typeof definition.defaultValue==='boolean'?['true','false']:undefined)
+          return {suggestions:values?values.map(label=>({label,kind:monaco.languages.CompletionItemKind.Value,insertText:definition&&typeof definition.defaultValue==='boolean'?label:JSON.stringify(label),range})):properties.map(([label,documentation,detail])=>({label,documentation,detail,kind:monaco.languages.CompletionItemKind.Property,insertText:JSON.stringify(label),range}))}
         }})
         instance.onDidDispose(()=>provider.dispose())
       }

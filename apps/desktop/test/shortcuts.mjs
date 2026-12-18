@@ -409,8 +409,11 @@ for(const ac of ['08','09','10','11','12'])test('VSC-06 AC-'+ac+' Keyboard rules
   await changeKey(page,'app.toggleNavigation','Ctrl+B',false)
   assert.equal(await page.eval(()=>document.querySelector('.sidebar-panel').hidden),false)
   assert.equal(await page.eval(()=>document.querySelector('[data-key-capture]').value),'Ctrl+B')
+  await page.eval(()=>{window.__captureMarker=crypto.randomUUID()})
+  const marker=await page.eval(()=>window.__captureMarker)
   await page.chord('Ctrl+R')
   assert.equal(await page.eval(()=>document.querySelector('[data-key-capture]').value),'Ctrl+R')
+  assert.equal(await page.eval(()=>window.__captureMarker),marker)
   assert.equal(await page.eval(()=>!!document.querySelector('[data-shortcut-editor]')),true)
   return
  }
@@ -533,7 +536,7 @@ test('RULE-PRESENTATION persists primary and disabled metadata in the profile',a
 test('SET shortcut categories combined filters and search',async t=>{
  const page=await desktop(t)
  await shortcuts(page)
- assert.ok(await page.eval(()=>!!document.querySelector('[data-shortcut-category=navigation]')))
+ assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('[data-shortcut-category]')].map(item=>item.dataset.shortcutCategory)),['navigation','activities','chat','files','code','markdown','terminal','git'])
  await page.eval(()=>document.querySelector('.shortcut-filters summary').click())
  await page.eval(()=>{document.querySelector('[data-category-filter=navigation]').click();document.querySelector('[data-category-filter=files]').click()})
  await page.eval(()=>{const field=document.querySelector('[data-filter-origin]');field.value='mirai';field.dispatchEvent(new Event('change',{bubbles:true}))})
@@ -543,6 +546,13 @@ test('SET shortcut categories combined filters and search',async t=>{
  await page.chord('Ctrl+B')
  await waitFor(page,()=>document.querySelector('[name=command-search]').value==='Ctrl+B')
  assert.ok(await page.eval(()=>!!document.querySelector('[data-command="app.toggleNavigation"]')))
+ await page.eval(()=>[...document.querySelectorAll('.settings-actions button')].find(button=>button.textContent==='Recolher todos').click())
+ await waitFor(page,()=>[...document.querySelectorAll('[data-shortcut-category]')].every(group=>!group.open))
+ await page.eval(()=>[...document.querySelectorAll('.settings-actions button')].find(button=>button.textContent==='Expandir todos').click())
+ await waitFor(page,()=>[...document.querySelectorAll('[data-shortcut-category]')].every(group=>group.open))
+ await page.eval(()=>{const field=document.querySelector('[data-filter-state]');field.value='modified';field.dispatchEvent(new Event('change',{bubbles:true}))})
+ await waitFor(page,()=>!document.querySelector('[data-shortcut-category]'))
+ assert.equal(await page.eval(()=>document.querySelector('[data-category-filter=navigation]').closest('label').querySelector('small').textContent),'0')
 })
 test('SET shortcut group state and execution independence',async t=>{
  const page=await desktop(t)
@@ -573,6 +583,12 @@ test('SET assignment disable removal undo and restore',async t=>{
  }
  await operate('disable')
  await waitFor(page,row=>document.querySelector(row+' [data-shortcut-state="disabled"]'),row)
+ for(const key of ['F9','Ctrl+B']){
+  await page.eval(row=>document.querySelector(row+' .shortcut-chip').click(),row)
+  await page.chord(key);await page.chord('Enter')
+  await waitFor(page,(row,key)=>document.querySelector(row+' [data-disabled=true] [data-key-display="'+key+'"]'),row,key)
+  assert.ok(await page.eval(row=>!!document.querySelector(row+' [data-shortcut-state=disabled]'),row))
+ }
  const rival='[data-command="app.toggleExplorer"]'
  await page.eval(rival=>document.querySelector(rival+' [data-add-shortcut]').click(),rival)
  await page.chord('Ctrl+B');await page.chord('Enter')
@@ -609,6 +625,15 @@ test('SET primary reorder and persistence',async t=>{
  assert.deepEqual(JSON.parse(await readFile(join(page.dir,'electron','keybindings.json'),'utf8')),[])
  await page.reload();await shortcuts(page)
  assert.deepEqual(await page.eval(row=>[...document.querySelectorAll(row+' [data-assignment-id]')].map(item=>item.dataset.assignmentId),row),before.slice().reverse())
+ const originalKey=await page.eval(row=>JSON.parse(document.querySelector(row+' [data-assignment-id]').dataset.assignmentId)[1],row)
+ await page.eval(row=>document.querySelector(row+' .shortcut-chip').click(),row)
+ await page.chord('F7');await page.chord('Enter')
+ await waitFor(page,row=>document.querySelector(row+' [data-key-display="F7"]'),row)
+ await page.eval(row=>[...document.querySelectorAll(row+' [data-assignment-id]')].find(item=>item.querySelector('[data-key-display="F7"]')).querySelector('.shortcut-actions').click(),row)
+ await page.eval(row=>document.querySelector(row+' [data-rule-action=restore]').click(),row)
+ await waitFor(page,(row,key)=>[...document.querySelectorAll(row+' [data-assignment-id]')].some(item=>JSON.parse(item.dataset.assignmentId)[1]===key)&&!document.querySelector(row+' [data-key-display="F7"]'),row,originalKey)
+ assert.equal(await page.eval(row=>document.querySelectorAll(row+' [data-assignment-id]').length,row),2)
+ assert.deepEqual(JSON.parse(await readFile(join(page.dir,'electron','keybindings.json'),'utf8')),[])
 })
 
 test('SET inline capture keys chords and drafts',async t=>{
@@ -624,6 +649,15 @@ test('SET inline capture keys chords and drafts',async t=>{
  await page.eval(()=>document.querySelector('[data-add-sequence]').click())
  await page.chord('F8')
  assert.equal(await page.eval(()=>document.querySelector('[data-key-capture]').value),'F7 F8')
+ await page.chord('Tab')
+ assert.equal(await page.eval(()=>document.activeElement.hasAttribute('data-add-sequence')),true)
+ assert.equal(await page.eval(()=>document.querySelector('[data-key-capture]').value),'F7 F8')
+ for(const key of ['Enter','Escape','Backspace']){
+  await page.eval(()=>document.querySelector('[data-special-key]').click())
+  await page.chord(key)
+  assert.equal(await page.eval(()=>document.querySelector('[data-key-capture]').value),key)
+ }
+ assert.deepEqual(JSON.parse(await readFile(join(page.dir,'electron','keybindings.json'),'utf8')),[])
  await page.eval(()=>document.querySelector('[data-special-key]').click())
  await page.chord('Tab')
  assert.equal(await page.eval(()=>document.querySelector('[data-key-capture]').value),'Tab')
@@ -653,6 +687,13 @@ test('SET inline save cancel undo and failure',async t=>{
  await page.chord('F7')
  await page.eval(()=>document.querySelector('.shortcut-count').click())
  assert.equal(await page.eval(()=>document.querySelector('[data-key-capture]').value),'F7')
+ await page.eval(()=>document.querySelector('[data-command="app.toggleExplorer"] .shortcut-chip').click())
+ await waitFor(page,()=>document.querySelector('dialog[open]'))
+ await page.eval(()=>document.querySelector('dialog[open] .dialog-actions button').click())
+ await waitFor(page,()=>!document.querySelector('dialog[open]'))
+ assert.equal(await page.eval(()=>document.querySelector('[data-key-capture]').value),'F7')
+ assert.equal(await page.eval(()=>document.querySelectorAll('[data-shortcut-editor]').length),1)
+ assert.deepEqual(JSON.parse(await readFile(join(page.dir,'electron','keybindings.json'),'utf8')),[])
  await writeFile(join(page.dir,'fail-preference-save'),'')
  await page.eval(()=>document.querySelector('[data-apply-key]').click())
  await waitFor(page,()=>document.querySelector('[data-shortcut-editor] [role=alert]'))
@@ -666,8 +707,14 @@ test('SET inline save cancel undo and failure',async t=>{
 test('SET conditions conflict validation and reassignment',async t=>{
  const page=await desktop(t)
  await shortcuts(page)
- const row='[data-command="app.toggleNavigation"]'
+ const row='[data-command="app.toggleNavigation"]',rival='[data-command="app.toggleExplorer"]'
+ await page.eval(rival=>document.querySelector(rival+' [data-add-shortcut]').click(),rival)
+ await page.chord('F10');await page.chord('Enter')
+ await waitFor(page,rival=>document.querySelector(rival+' [data-key-display="F10"]'),rival)
  await page.eval(row=>document.querySelector(row+' .shortcut-chip').click(),row)
+ await page.eval(()=>{const focus=document.querySelector('[data-when-focus]');focus.value='editorTextFocus';focus.dispatchEvent(new Event('change',{bubbles:true}))})
+ await page.eval(()=>{const state=document.querySelector('[data-when-state]');state.value='!editorReadonly';state.dispatchEvent(new Event('change',{bubbles:true}))})
+ assert.match(await page.eval(()=>document.querySelector('[data-shortcut-editor] .field-hint').textContent),/editorTextFocus && !editorReadonly/)
  await page.eval(()=>document.querySelector('[data-advanced-when]').click())
  await page.eval(()=>{const input=document.querySelector('[data-when-expression]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'editorTextFocus && (');input.dispatchEvent(new Event('input',{bubbles:true}))})
  assert.equal(await page.eval(()=>document.querySelector('[data-apply-key]').disabled),true)
@@ -679,4 +726,5 @@ test('SET conditions conflict validation and reassignment',async t=>{
  await page.eval(()=>document.querySelector('[data-reassign]').click())
  await waitFor(page,()=>!document.querySelector('[data-shortcut-editor]'))
  assert.equal(await page.eval(row=>document.querySelector(row+' [data-key-display]').dataset.keyDisplay,row),'Ctrl+Alt+B')
+ assert.deepEqual(await page.eval(rival=>[...document.querySelectorAll(rival+' [data-key-display]')].map(item=>item.dataset.keyDisplay),rival),['F10'])
 })

@@ -118,7 +118,7 @@ export function SessionFields({defaults,apply,agents,configureAgents,filter}:{de
       onChange={e=>{const client=clients.find(item=>item.id===e.target.value);if(client&&selectableAgent(client))apply({...defaults,provider:client.id})}}>
      {clients.map(client=><option key={client.id} value={client.id} disabled={!selectableAgent(client)}>{agentOptionLabel(client)}</option>)}
     </select></PreferenceRow>
-    {!filter&&configureAgents&&<SettingsRow title={t('agentSetupTitle')}><button type="button" className="ghost-button" onClick={configureAgents}>{t('agentSetupTitle')}</button>{agents.checking&&<p role="status">{t('agentSetupChecking')}</p>}</SettingsRow>}
+    {!filter&&configureAgents&&<SettingsRow title={t('agentSetupTitle')}><div className="agent-configuration"><button type="button" className="ghost-button" onClick={configureAgents}>{t('agentSetupTitle')}</button>{agents.checking&&<p role="status">{t('agentSetupChecking')}</p>}</div></SettingsRow>}
    </SettingsGroup>}
    {show('mirai.sessions.accessMode')&&<SettingsGroup title={t('defaultAccessMode')} group="access">
     <PreferenceRow name="mirai.sessions.accessMode" title={t('defaultAccessMode')} description={t('defaultAccessModeHint')}><AccessModePicker label={t('defaultAccessMode')} value={defaults.accessMode} onChange={accessMode=>apply({...defaults,accessMode})}/></PreferenceRow>

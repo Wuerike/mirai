@@ -1,6 +1,6 @@
 import {t} from './text'
 import {resolveLocale} from '@mirai/contracts'
-import {appBindings,commandId} from './keymap'
+import {appBindings,commandId,defaultCondition} from './keymap'
 import {readSessionDefaults} from '../sessions/defaults'
 import {useSyncExternalStore} from 'react'
 import {defaults,invalidSetting,isFontSize,type Settings} from '../../../../packages/contracts/src/catalog'
@@ -36,7 +36,8 @@ function seed(){
  const keys=Object.entries(legacy('mirai.shortcuts.v1')).flatMap(([id,key])=>{
   if(typeof key!=='string')return []
   const command=commandId(id),row=rows.find(item=>item.id===id)
-  return [...row?.defaultKey&&row.defaultKey!==key?[{key:row.defaultKey,command:'-'+command}]:[],...key?[{key,command}]:[]]
+  const when=row?defaultCondition(row):undefined
+  return [...row?.defaultKey&&row.defaultKey!==key?[{key:row.defaultKey,command:'-'+command,when}]:[],...key?[{key,command,when}]:[]]
  })
  return [JSON.stringify(prefs,null,2),JSON.stringify(keys,null,2)] as const
 }

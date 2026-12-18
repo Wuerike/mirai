@@ -395,3 +395,8 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .settings-search-results h2 small { color:var(--muted); font-size:var(--fs-sm); }
 .shortcut-states [data-shortcut-state=conflict] { color:var(--removed); }
 .shortcut-states svg,.setting-state svg { width:13px;height:13px; }
+
+.choice-preview { border-top:1px solid var(--line); padding:8px; }
+.theme-color-preview { display:grid; gap:6px; padding:10px; border-radius:var(--r-md); }
+.theme-icon-preview { display:flex; flex-wrap:wrap; gap:10px; color:var(--text); }
+.theme-icon-preview > span { display:flex; align-items:center; gap:4px; }

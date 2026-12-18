@@ -1,4 +1,6 @@
 import {SearchChoice} from '../ui/SearchChoice'
+import {resolveFileIcon} from '../explorer/FileIcon'
+import {Icon} from '../Icon'
 import {useState} from 'react'
 import type {LocalTheme} from '@mirai/contracts'
 import {loadCatalog,resolveCurrent,useThemes} from './themeResolution'
@@ -41,6 +43,18 @@ export function Appearance({filter}:{filter?:Set<string>}={}){
       item.kind==='icon'?item.label??item.id:item.id,item.extension!=='VS Code'&&item.extension
     ].filter(Boolean).join(' · ')}))
   }
+  function previewTheme(kind:LocalTheme['kind'],id:string){
+    const item=list.find(theme=>theme.kind===kind&&theme.id===id)
+    if(kind==='icon'){
+      return <div data-preview-id={id} className="theme-icon-preview">{['src','index.ts','README.md'].map((name,index)=>{
+        const iconId=item&&resolveFileIcon(item,lastPreset,name,index===0)
+        const src=iconId&&item?.images[iconId],glyph=iconId&&item?.glyphs?.[iconId]
+        return <span key={name}>{src?<img src={src} width="16" height="16" alt=""/>:glyph?<span style={{color:glyph.color}}>{glyph.character}</span>:id==='none'?null:<Icon name={index===0?'folder':'file'}/>} {name}</span>
+      })}</div>
+    }
+    const colors=item?.colors
+    return <div data-preview-id={id} data-theme={item?(item.light?'light':'dark'):id} className="theme-color-preview" style={{background:colors?.['editor.background']??'var(--canvas)',color:colors?.['editor.foreground']??'var(--text)'}}><strong style={{color:colors?.focusBorder??'var(--accent)'}}>{t('theme')}</strong><code>const value = 42;</code></div>
+  }
   const iconsLabel=en?'File icons':'Ícones de arquivos'
   function colorDefault(slot:Slot){
     const mapping:Partial<Record<Slot,string>>={background:'editor.background',text:'editor.foreground',accent:'focusBorder',modified:'gitDecoration.modifiedResourceForeground',added:'gitDecoration.addedResourceForeground',deleted:'gitDecoration.deletedResourceForeground'}
@@ -59,10 +73,10 @@ export function Appearance({filter}:{filter?:Set<string>}={}){
     </select></PreferenceRow></SettingsGroup>}
     {(show('workbench.colorTheme')||show('workbench.iconTheme'))&&<SettingsGroup title={t('theme')} group="theme">
      {show('workbench.colorTheme')&&<PreferenceRow name="workbench.colorTheme" title={t('theme')}><SearchChoice label={t('theme')} preference="theme" disabled={busy} value={color.theme?.id??value.preset}
-      change={id=>choose('color',id)} options={[...Object.entries(presets).map(([id,label])=>({value:id,label:t(label),group:'Mirai'})),...options(themes)]}/></PreferenceRow>}
+      change={id=>choose('color',id)} preview={id=>previewTheme('color',id)} options={[...Object.entries(presets).map(([id,label])=>({value:id,label:t(label),group:'Mirai'})),...options(themes)]}/></PreferenceRow>}
      {color.missing&&<p className="settings-group-notice" role="status" data-missing="color">{String(values['workbench.colorTheme'])}{en?' unavailable. Using ':' indisponível. Usando '}{color.theme?.id??lastPreset}.</p>}
      {show('workbench.iconTheme')&&<PreferenceRow name="workbench.iconTheme" title={iconsLabel}><SearchChoice label={iconsLabel} preference="iconTheme" disabled={busy} value={values['workbench.iconTheme']===null?'none':icon.theme?.id??'vs-seti'}
-      change={id=>choose('icon',id)} options={[{value:'none',label:en?'None':'Nenhum',group:'Mirai'},{value:'vs-seti',label:'Mirai Seti',group:'Mirai'},...options(icons)]}/></PreferenceRow>}
+      change={id=>choose('icon',id)} preview={id=>previewTheme('icon',id)} options={[{value:'none',label:en?'None':'Nenhum',group:'Mirai'},{value:'vs-seti',label:'Mirai Seti',group:'Mirai'},...options(icons)]}/></PreferenceRow>}
      {icon.missing&&<p className="settings-group-notice" role="status" data-missing="icon">{String(values['workbench.iconTheme'])}{en?' unavailable. Using ':' indisponível. Usando '}{icon.theme?.id==='vs-seti'?'Mirai Seti':icon.theme?.id??'Mirai Seti'}.</p>}
      {saved==='workbench.colorTheme'&&<small className="settings-group-notice" role="status">{t('themeSaved')}</small>}
     </SettingsGroup>}

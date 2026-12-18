@@ -44,7 +44,7 @@ export function ShortcutEditor({rule,onChange,onSave,onCancel,onRestore,valid,ch
    </div>
    {(special||sequence)&&<p role="status">{special?t('navigationKeyPrompt'):local('Pressione a próxima combinação.','Press the next key combination.')}</p>}
   </div>
-  <button type="button" className="ghost-button" data-advanced-when aria-pressed={advanced} onClick={()=>setAdvanced(value=>!value)}>{local('Condição avançada','Advanced condition')}</button>
+  <button type="button" className="ghost-button" data-advanced-when aria-pressed={advanced} onClick={()=>{if(advanced){const parts=(rule.when??'').split(' && ');setFocus(focusOptions.some(([key])=>key===parts[0])?parts[0]:'');setState(stateOptions.some(([key])=>key===parts[1])?parts[1]:'')}setAdvanced(value=>!value)}}>{local('Condição avançada','Advanced condition')}</button>
   {advanced?<label>{local('Condição (when)','Condition (when)')}<input data-when-expression value={rule.when??''} onChange={event=>onChange({...rule,when:event.target.value||undefined})}/></label>:
    <div className="shortcut-filter-options">
     <label>{local('Foco','Focus')}<select data-when-focus value={focus} onChange={event=>visual(event.target.value,state)}>{focusOptions.map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>

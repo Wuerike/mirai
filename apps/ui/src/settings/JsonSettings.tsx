@@ -71,6 +71,15 @@ export function JsonSettings({advanced=false}:{advanced?:boolean}){
   }catch{setProblem(t('defaultsError'))}
   finally{setLoading(false)}
  }
+ async function showFile(doc:'settings'|'keys'){
+  setLoading(true);setProblem('')
+  try{
+   const files=await window.mirai?.openPreferences?.('{}','[]',false)
+   const text=files?.[doc]??state[doc]
+   setFile({doc,base:text,text})
+  }catch(error){setProblem(String(error))}
+  finally{setLoading(false)}
+ }
  if(file)return <section className="settings-file">
  <header className="settings-file-heading">
  <h3>{file.reference?'default-':''}{file.doc==='keys'?'keybindings.json':'settings.json'}</h3>
@@ -101,7 +110,7 @@ export function JsonSettings({advanced=false}:{advanced?:boolean}){
  {(['settings','keys'] as const).map(doc=><SettingsRow key={doc} title={doc==='settings'?t('preferencesHeading'):t('customKeysTitle')} description={doc==='settings'?t('settingsFileScope'):t('keysFileScope')}>
  <div className="settings-actions">
  <button type="button" disabled={loading} data-defaults={doc} onClick={()=>void showDefaults(doc)}>{t('viewDefaults')}</button>
- <button type="button" disabled={loading} data-json={doc} onClick={()=>setFile({doc,base:state[doc],text:state[doc]})}>{t('editPreferenceFile')} {doc==='settings'?'settings.json':'keybindings.json'}</button></div>
+ <button type="button" disabled={loading} data-json={doc} onClick={()=>void showFile(doc)}>{t('editPreferenceFile')} {doc==='settings'?'settings.json':'keybindings.json'}</button></div>
  </SettingsRow>)}
  </SettingsGroup>
  {loading&&<p role="status">{t('loadingDefaults')}</p>}

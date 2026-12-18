@@ -1,7 +1,7 @@
 import {useSyncExternalStore} from 'react'
 import {profile,saveDocument,savePreferencePair,observeProfile} from './profile'
 import {readConfig,editConfig} from '../../../../packages/contracts/src/jsonc'
-import {validRule,effectiveRules,resolveKeys,normalizeKey,assignmentId,presentAssignments,primaryAssignment,type KeyPresentation,type Rule,type Assignment} from '../../../../packages/contracts/src/bindings'
+import {validRule,effectiveRules,resolveKeys,normalizeKey,assignmentId,sameAssignment,presentAssignments,primaryAssignment,type KeyPresentation,type Rule,type Assignment} from '../../../../packages/contracts/src/bindings'
 import {conditionKeys,matchesWhen,type Context} from '../../../../packages/contracts/src/when'
 import {diffRules,mergeDocuments} from '../../../../packages/contracts/src/merge'
 import {ChordState} from '../../../../packages/contracts/src/chords'
@@ -65,6 +65,14 @@ export const useBindings=()=>useSyncExternalStore(observeBindings,bindings)
 export const effective=(binding:Binding)=>overrides[binding.id]??binding.defaultKey
 export function shortcut(id:string,fallback:string){
  if(forwarding)return platformKey(fallback)
+ const command=commandId(id),meta=keyPresentation()[command]
+ if(meta?.primary&&lastContext){
+  const active=primaryAssignment(assignments(command),meta,lastContext.ctx)
+  if(active)return active.rule.key
+  const row=commandRows().find(item=>item.id===id)
+  const standard=assignments(command).find(item=>!item.disabled&&normalizeKey(item.rule.key)===normalizeKey(row?.defaultKey??fallback))
+  return standard?.rule.key??''
+ }
  return overrides[id]??platformKey(fallback)
 }
 function publish(next:Overrides){
@@ -128,13 +136,18 @@ export function resetShortcutText(commands:Set<string>){
  for(const command of commands)delete meta[command]
  return {keys:ruleText(next),settings:editConfig(profile().settings,[presentationKey],Object.keys(meta).length?meta:undefined)}
 }
+export function defaultForAssignment(command:string,item:Assignment){
+ const defaults=defaultRules().filter(rule=>rule.command===command)
+ const origin=keyPresentation()[command]?.origins?.[item.id]
+ return defaults.find(rule=>assignmentId(rule)===origin)||defaults.find(rule=>sameAssignment(rule,item.rule))||defaults.find(rule=>rule.when===item.rule.when)||defaults.find(rule=>normalizeKey(rule.key)===normalizeKey(item.rule.key))||defaults[0]
+}
 export type RuleAction='primary'|'disable'|'enable'|'remove'|'restore'|'add'|'edit'|'reorder'
 export async function changeAssignment(command:string,action:RuleAction,item?:Assignment,replacement?:Rule,order?:string[],reassign?:Assignment[]){
  const raw=userRules()
  let next=[...raw]
  const meta={...keyPresentation()}
  const previous=meta[command]??{}
- let state={...previous,disabled:[...(previous.disabled??[])]}
+ let state={...previous,origins:{...previous.origins},disabled:[...(previous.disabled??[])]}
  const remove=(target:Assignment)=>{
   if(target.disabled){
    state.disabled=state.disabled.filter(rule=>assignmentId(rule)!==target.id)
@@ -148,43 +161,54 @@ export async function changeAssignment(command:string,action:RuleAction,item?:As
  else if(action==='reorder'&&order)state.order=order
  else if(action==='restore'&&!item){
   next=next.filter(rule=>canonicalCommand(rule.command).replace(/^-/,'')!==command)
-  state={disabled:[]}
+  state={origins:{},disabled:[]}
  }else if(action==='restore'&&item){
   remove(item)
-  const defaultRule=defaultRules().find(rule=>rule.command===command&&normalizeKey(rule.key)===normalizeKey(item.rule.key))??defaultRules().find(rule=>rule.command===command)
+  const defaultRule=defaultForAssignment(command,item)
+  delete state.origins[item.id]
   if(defaultRule){
-   next=next.filter(rule=>canonicalCommand(rule.command)!=='-'+command||!!rule.key&&normalizeKey(rule.key)!==normalizeKey(defaultRule.key))
+   if(state.primary===item.id)state.primary=assignmentId(defaultRule)
+   if(state.order)state.order=state.order.map(id=>id===item.id?assignmentId(defaultRule):id)
+   next=next.filter(rule=>canonicalCommand(rule.command)!=='-'+command||!!rule.key&&(normalizeKey(rule.key)!==normalizeKey(defaultRule.key)||rule.when!==undefined&&rule.when!==defaultRule.when))
   }
   state.unassigned=false
  }else if(action==='enable'&&item){
   state.disabled=state.disabled.filter(rule=>assignmentId(rule)!==item.id)
   const standard=defaultRules().some(rule=>assignmentId(rule)===item.id)
-  next=next.filter(rule=>canonicalCommand(rule.command)!=='-'+command||!rule.key||normalizeKey(rule.key)!==normalizeKey(item.rule.key))
+  next=next.filter(rule=>canonicalCommand(rule.command)!=='-'+command||!rule.key||normalizeKey(rule.key)!==normalizeKey(item.rule.key)||rule.when!==undefined&&rule.when!==item.rule.when)
   if(!standard||next.some(rule=>canonicalCommand(rule.command)==='-'+command&&!rule.key))next.push(item.rule)
   state.unassigned=false
  }else if(action==='disable'&&item){
   remove(item);state.disabled.push(item.rule)
  }else if(action==='remove'&&item){
   remove(item)
+  delete state.origins[item.id]
   if(assignments(command).filter(assignment=>assignment.id!==item.id).length===0){
    next=next.filter(rule=>canonicalCommand(rule.command)!==command&&canonicalCommand(rule.command)!=='-'+command)
    next.push({command:'-'+command,key:''});state.unassigned=true
   }
  }else if(replacement&&(action==='add'||action==='edit')){
   const id=assignmentId(replacement)
-  if(assignments(command).some(assignment=>assignment.id===id&&assignment.id!==item?.id))return false
+  if(assignments(command).some(assignment=>sameAssignment(assignment.rule,replacement)&&assignment.id!==item?.id))return false
   let index=-1
   if(item&&!item.disabled)index=next.findIndex(rule=>assignmentId(canonicalRules([rule])[0])===item.id)
   if(item&&index<0)remove(item)
   // A command without assignments still suppresses new defaults. Explicit
   // additions are evaluated after the removal rule.
   const standard=defaultRules().find(rule=>assignmentId(rule)===id)
-  if(standard&&!next.some(rule=>canonicalCommand(rule.command)==='-'+command&&!rule.key)){
+  if(item?.disabled&&action==='edit'){
+   state.disabled.push(replacement)
+  }else if(standard&&!next.some(rule=>canonicalCommand(rule.command)==='-'+command&&!rule.key)){
    if(index>=0)next.splice(index,1)
    next=next.filter(rule=>canonicalCommand(rule.command)!=='-'+command||normalizeKey(rule.key)!==normalizeKey(standard.key)||rule.when!==undefined&&rule.when!==standard.when)
   }else if(index>=0)next[index]=replacement
   else next.push(replacement)
-  state.unassigned=false
+  if(!item?.disabled||action!=='edit')state.unassigned=false
+  if(item&&action==='edit'){
+   const origin=state.origins[item.id]??(defaultRules().some(rule=>assignmentId(rule)===item.id)?item.id:undefined)
+   delete state.origins[item.id]
+   if(origin&&origin!==id)state.origins[id]=origin
+  }
   if(item?.id===state.primary)state.primary=id
   if(state.order&&item)state.order=state.order.map(value=>value===item.id?id:value)
  }
@@ -199,8 +223,9 @@ export async function changeAssignment(command:string,action:RuleAction,item?:As
    meta[conflict.rule.command]={...meta[conflict.rule.command],unassigned:true}
   }
  }
+ if(!Object.keys(state.origins).length)delete (state as {origins?:Record<string,string>}).origins
  if(!state.disabled.length)delete (state as {disabled?:Rule[]}).disabled
- if(!state.primary&&!state.order?.length&&!state.disabled?.length&&!state.unassigned)delete meta[command]
+ if(!state.primary&&!state.order?.length&&!state.disabled?.length&&!state.unassigned&&!state.origins)delete meta[command]
  else meta[command]=state
  const settings=editConfig(profile().settings,[presentationKey],Object.keys(meta).length?meta:undefined)
  return savePreferencePair({settings,keys:ruleText(next)})
@@ -366,10 +391,6 @@ export function startKeyboard(){
  let presentationRevision=profile().values[presentationKey]
  observeProfile(()=>{const next=profile().values[presentationKey];if(next!==presentationRevision){presentationRevision=next;refreshBindings()}})
  window.addEventListener('mirai-locale',()=>{catalogCache=undefined;baseCache=undefined;refreshBindings();loadNativeRows()})
- // Catalog loading stays off the first renderer paint, while each editor also
- // registers its commands when constructed.
- void import('./monacoBindings').then(module=>module.installMonacoBindings())
- void import('./markdownBindings').then(module=>module.installMarkdownBindings())
  loadNativeRows()
  window.addEventListener('keydown',event=>{
   const target=event.target
@@ -397,7 +418,7 @@ export function startKeyboard(){
  },true)
  let ignored=false
  const focus=(target:Element|null)=>{
-  if(target&&!target.closest('.settings-detail,.nav-group,dialog[open],:popover-open'))lastContext=contextFor(target,commandRows())
+  if(target&&!target.closest('.settings-detail,.nav-group,dialog[open],:popover-open')){lastContext=contextFor(target,commandRows());if(Object.values(keyPresentation()).some(meta=>meta.primary))publish({...overrides})}
   syncMenuBindings(target)
   const next=!!target
   if(next!==ignored){ignored=next;void window.mirai?.ignoreMenuKeys?.(next)}

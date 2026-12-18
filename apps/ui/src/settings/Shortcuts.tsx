@@ -4,7 +4,7 @@ import {Icon} from '../Icon'
 import {useEffect,useRef,useState} from 'react'
 import {assignmentId,normalizeKey,type Assignment,type Rule} from '../../../../packages/contracts/src/bindings'
 import {baseRules,overlaps,scopes,type Binding,type CommandCategory,type CommandOrigin,type Scope} from './keymap'
-import {canonicalRules,changeAssignment,commandRows,diagnoseShortcut,eventKey,keyPresentation,knownCommands,resetShortcutText,resolvedRules,shortcutCatalogReady,useBindings} from './keyboard'
+import {canonicalRules,changeAssignment,commandRows,defaultForAssignment,diagnoseShortcut,eventKey,keyPresentation,knownCommands,resetShortcutText,resolvedRules,shortcutCatalogReady,useBindings} from './keyboard'
 import {profile,savePreferencePair,useProfile} from './profile'
 import {bindingForAssignment,categoryOrder,duplicateAssignment,effectivePrimary,groupShortcuts,matchesShortcut,shortcutActions,shortcutStates,type ShortcutAction,type ShortcutFilters,type ShortcutState} from './shortcutView'
 import {t} from './text'
@@ -57,9 +57,11 @@ export function Shortcuts({only,embedded=false}:{only?:Set<string>;embedded?:boo
  const locale=useLocale(),lang=locale==='en'?1:0
  const local=(pt:string,en:string)=>lang?en:pt
  const actions=useShortcutActions()
- const [query,setQuery]=useState(''),[categoryFilter,setCategories]=useState<CommandCategory[]>([])
+ const [query,setQueryState]=useState(''),[categoryFilter,setCategories]=useState<CommandCategory[]>([])
  const [scope,setScope]=useState<Scope>(),[origin,setOrigin]=useState<CommandOrigin>(),[state,setState]=useState<ShortcutState>(),[editability,setEditability]=useState<'editable'|'readonly'>()
  const [expanded,setExpanded]=useState(initialGroups)
+ const [searchExpanded,setSearchExpanded]=useState(()=>new Set(categoryOrder))
+ function setQuery(value:string){setQueryState(value);setSearchExpanded(new Set(categoryOrder))}
  const [editing,setEditing]=useState<Editing>(),[draft,setDraft]=useState<Rule>(),[pending,setPending]=useState<Editing>(),[busy,setBusy]=useState(false)
  const [captureSearch,setCaptureSearch]=useState(false)
  const [resetConfirm,setResetConfirm]=useState(false)
@@ -71,9 +73,10 @@ export function Shortcuts({only,embedded=false}:{only?:Set<string>;embedded?:boo
  useEffect(()=>{if(captureSearch)searchCapture.current?.focus()},[captureSearch])
  const filters:ShortcutFilters={query,categories:categoryFilter,scope,origin,state,editable:editability}
  const states:Record<ShortcutState,string>={modified:t('modified'),default:local('Padrão','Default'),unassigned:local('Sem atribuição','Unassigned'),disabled:local('Desativado','Disabled'),conflict:local('Conflito','Conflict')}
- function expandAll(open:boolean){const next=new Set(open?categoryOrder:[]);setExpanded(next);localStorage.setItem(groupStorage,JSON.stringify([...next]))}
+ function expandAll(open:boolean){const next=new Set(open?categoryOrder:[]);if(query){setSearchExpanded(next);return}setExpanded(next);localStorage.setItem(groupStorage,JSON.stringify([...next]))}
  function toggleGroup(category:CommandCategory,open:boolean){
-  setExpanded(previous=>{const next=new Set(previous);if(open)next.add(category);else next.delete(category);localStorage.setItem(groupStorage,JSON.stringify([...next]));return next})
+  const update=(previous:Set<CommandCategory>)=>{const next=new Set(previous);if(open)next.add(category);else next.delete(category);if(!query)localStorage.setItem(groupStorage,JSON.stringify([...next]));return next}
+  if(query)setSearchExpanded(update);else setExpanded(update)
  }
  function beginEditor(next:Editing){
   setEditing(next);setDraft({command:next.action.id,key:next.item?.rule.key??'',when:next.item?next.item.rule.when:baseRules([next.action.row])[0]?.when,args:next.item?.rule.args})
@@ -122,7 +125,7 @@ export function Shortcuts({only,embedded=false}:{only?:Set<string>;embedded?:boo
   setError('')
   if(!reassign&&(op==='enable'||op==='restore')){
    const defaults=baseRules(action.rows)
-   const candidates=op==='enable'&&item?[item.rule]:item?[defaults.find(rule=>normalizeKey(rule.key)===normalizeKey(item.rule.key))??defaults[0]].filter(rule=>!!rule):defaults
+   const candidates=op==='enable'&&item?[item.rule]:item?[defaultForAssignment(action.id,item)].filter(rule=>!!rule):defaults
    const conflicts=candidates.flatMap(rule=>conflictsFor(action,rule))
    const unique=[...new Map(conflicts.map(conflict=>[conflict.item.id,conflict])).values()]
    if(unique.length){setRestoreConflict({action,item,op,conflicts:unique});return}
@@ -169,7 +172,7 @@ export function Shortcuts({only,embedded=false}:{only?:Set<string>;embedded?:boo
   <p className="shortcut-count" role="status">{matching.length===0?t('noCommandsFound'):matching.length===1?t('oneCommandFound'):t('commandsFoundCount',matching.length)}</p>
   {!actions.length&&<p role="status">{t('loadingShortcuts')}</p>}
   {!!actions.length&&!matching.length&&!embedded&&<button type="button" onClick={()=>{setQuery('');setCategories([]);setScope(undefined);setOrigin(undefined);setState(undefined);setEditability(undefined);search.current?.focus()}}>{t('clearSearch')}</button>}
-  {[...groups].map(([category,entries])=><details key={category} data-shortcut-category={category} className="shortcut-group" open={query?true:expanded.has(category)||embedded} onToggle={event=>{if(!query&&!embedded)toggleGroup(category,event.currentTarget.open)}}>
+  {[...groups].map(([category,entries])=><details key={category} data-shortcut-category={category} className="shortcut-group" open={embedded||(query?searchExpanded:expanded).has(category)} onToggle={event=>{if(!embedded)toggleGroup(category,event.currentTarget.open)}}>
    <summary>{categories[category][lang]} <small>({entries.length})</small></summary>
    {[...new Set(entries.map(action=>action.subcategory))].map(sub=><section className="shortcut-subcategory" key={sub}><h3>{subcategories[sub]?.[lang]??sub}</h3><div className="settings-card shortcut-card">
    {entries.filter(action=>action.subcategory===sub).map(action=>{
@@ -209,7 +212,7 @@ export function Shortcuts({only,embedded=false}:{only?:Set<string>;embedded?:boo
       {!action.readonly&&<div className="shortcut-row-actions shortcut-add-actions"><button type="button" data-add-shortcut className="ghost-button" onClick={event=>openEditor(action,undefined,event.currentTarget)}>{local('Adicionar atalho','Add shortcut')}</button>{action.modified&&<button type="button" data-restore-command className="icon-button" title={t('restorePreference')} aria-label={t('restorePreference')} onClick={()=>void operate(action,undefined,'restore')}><Icon name="restore"/></button>}</div>}
      </div>
      {editing?.action.id===action.id&&draft&&<ShortcutEditor key={editing.item?.id??'new'} rule={draft} onChange={setDraft} valid={valid} changed={changed} busy={busy}
-       shared={draft?.key?actions.filter(other=>other.id!==action.id&&other.items.some(item=>normalizeKey(item.rule.key)===normalizeKey(draft.key))&&!conflicts.some(conflict=>conflict.action.id===other.id)).map(other=>other.row.label):[]} conflicts={conflicts.map(({action})=>action.row.label+' ('+scopes[action.row.scope].label+')')} error={!conditionValid?local('Condição inválida ou não suportada.','Invalid or unsupported condition.'):duplicate?local('Esta atribuição já existe.','This assignment already exists.'):error||undefined}
+       shared={draft?.key?actions.filter(other=>other.id!==action.id&&other.items.some(item=>normalizeKey(item.rule.key)===normalizeKey(draft.key))&&!conflicts.some(conflict=>conflict.action.id===other.id)).map(other=>other.row.label):[]} conflicts={conflicts.map(({action,item})=>action.row.label+' ('+scopes[action.row.scope].label+' · '+(item.rule.when??local('Sempre','Always'))+')')} error={!conditionValid?local('Condição inválida ou não suportada.','Invalid or unsupported condition.'):duplicate?local('Esta atribuição já existe.','This assignment already exists.'):error||undefined}
        onSave={()=>void save()} onReassign={()=>void save(true)} onCancel={closeEditor} onRestore={editing.item&&editing.action.rows.some(row=>row.defaultKey)?()=>{void operate(action,editing.item,'restore').then(ok=>{if(ok)closeEditor()})}:undefined}/>}
     </div>
    })}</div></section>)}

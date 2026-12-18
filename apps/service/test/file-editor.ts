@@ -395,6 +395,13 @@ test('VSC-03 AC-02 Concurrent edits',()=>{
  assert.deepEqual(mergeRules([], [a], [b]),{value:[b,a],conflicts:[]})
  assert.deepEqual(mergeRules([a,b],[{...a,key:'f9'},b],[a,{...b,key:'f10'}]),{value:[{...a,key:'f9'},{...b,key:'f10'}],conflicts:[]})
  assert.deepEqual(mergeRules([a,b],[b],[a,{...b,key:'f10'}]),{value:[{...b,key:'f10'}],conflicts:[]})
+ const deleted=mergeRules([a,b],[],[a,{...b,key:'f10'}])
+ assert.deepEqual(deleted.conflicts,[{id:'rules:1:2',before:[b],local:[],disk:[{...b,key:'f10'}]}])
+ assert.deepEqual(mergeRules([a,b],[],[a,{...b,key:'f10'}],{'rules:1:2':false}),{value:[{...b,key:'f10'}],conflicts:[]})
+ const document='[\n '+JSON.stringify(a)+',\n // retained\n '+JSON.stringify(b)+'\n]'
+ const deletion=editConfig(document,[0],undefined)
+ assert.match(deletion,/retained/)
+ assert.deepEqual(readConfig(deletion,true),[b])
  const c={command:'c',key:'f6'}
  assert.deepEqual(mergeRules([a,b,c],[b,a,c],[a,c,b]).conflicts.map(item=>item.id),['rules:order'])
  const divergent=mergeRules([a,b],[{...a,key:'f9'},{...b,key:'f10'}],[{...a,key:'f11'},{...b,key:'f12'}])
@@ -563,7 +570,7 @@ test('RULE-PRESENTATION separates main selection and visual order from execution
  assert.deepEqual(await p.open('{}','[]'),next)
 })
 test('shortcut filters combine categories context state and key',async ()=>{
- const {shortcutActions,matchesShortcut,groupShortcuts}=await import('../../ui/src/settings/shortcutView')
+ const {shortcutActions,matchesShortcut,groupShortcuts,duplicateAssignment}=await import('../../ui/src/settings/shortcutView')
  const {appBindings,baseRules}=await import('../../ui/src/settings/keymap')
  const rows=appBindings(),actions=shortcutActions(rows,baseRules(rows),[],{})
  const action=actions.find(action=>action.id==='workbench.action.nextEditor')
@@ -571,6 +578,11 @@ test('shortcut filters combine categories context state and key',async ()=>{
  assert.equal(groupShortcuts(actions).get('navigation')?.some(item=>item.id===action?.id),true)
  assert.ok(action&&matchesShortcut(action,{query:'Ctrl+Tab',categories:['navigation','files'],origin:'mirai',state:'default',editable:'editable'}))
  assert.ok(action&&!matchesShortcut(action,{query:'Ctrl+Tab',categories:['files'],origin:'mirai'}))
+ assert.ok(action&&matchesShortcut(action,{query:'workbench.action.nextEditor',categories:['navigation'],scope:'app'}))
+ const typed={command:'cursorMove',key:'F9',when:'editorTextFocus',args:{to:'left'}}
+ const cursor=shortcutActions([{id:'monaco:cursorMove:F9:editorTextFocus',scope:'monaco',label:'Move',defaultKey:'F9'}],[typed],[typed],{})[0]
+ assert.equal(duplicateAssignment(cursor,{...typed,key:'f9',args:{to:'right'}}),true)
+ assert.equal(duplicateAssignment(cursor,{...typed,when:'terminalFocus'}),false)
 })
 test('prefix expires or resets when focus moves',()=>{
  const state=new ChordState()

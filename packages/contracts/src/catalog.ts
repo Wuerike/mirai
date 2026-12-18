@@ -23,6 +23,7 @@ const localized=(pt:string,en:string):Localized=>({'pt-BR':pt,en})
 const presentation=(value:unknown)=>object(value)&&Object.values(value).every(item=>object(item)&&
  (item.primary===undefined||typeof item.primary==='string')&&
  (item.order===undefined||Array.isArray(item.order)&&item.order.every(id=>typeof id==='string'))&&
+ (item.origins===undefined||object(item.origins)&&Object.values(item.origins).every(id=>typeof id==='string'))&&
  (item.disabled===undefined||Array.isArray(item.disabled)&&item.disabled.every(validRule))&&
  (item.unassigned===undefined||typeof item.unassigned==='boolean'))
 

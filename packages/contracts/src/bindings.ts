@@ -33,11 +33,13 @@ export function resolveKeys(base:Rule[],rules:Rule[],keys:string,ctx:Context,kno
 export interface CommandPresentation {
  order?:string[]
  primary?:string
+ origins?:Record<string,string>
  disabled?:Rule[]
  unassigned?:boolean
 }
 export type KeyPresentation=Record<string,CommandPresentation>
 export const assignmentId=(rule:Rule)=>JSON.stringify([rule.command,normalizeKey(rule.key),rule.when??'',rule.args??null])
+export const sameAssignment=(left:Rule,right:Rule)=>left.command===right.command&&normalizeKey(left.key)===normalizeKey(right.key)&&(left.when??'')===(right.when??'')
 export interface Assignment {id:string;rule:Rule;disabled:boolean}
 export function presentAssignments(active:Rule[],meta:CommandPresentation={}):Assignment[]{
  const merged=[...active.map(rule=>({id:assignmentId(rule),rule,disabled:false})),...(meta.disabled??[]).map(rule=>({id:assignmentId(rule),rule,disabled:true}))]

@@ -1,12 +1,12 @@
-import {useId,useLayoutEffect,useRef,useState,type KeyboardEvent} from 'react'
+import {useId,useLayoutEffect,useRef,useState,type KeyboardEvent,type ReactNode} from 'react'
 import {Icon} from '../Icon'
 import {t} from '../settings/text'
 
 export interface Choice {value:string;label:string;group?:string}
 
-export function SearchChoice({label,value,options,disabled,change,preference,placeholder}:{
+export function SearchChoice({label,value,options,disabled,change,preference,placeholder,preview}:{
   label:string;value:string;options:Choice[];disabled?:boolean;change:(value:string)=>void
-  preference?:string;placeholder?:string
+  preference?:string;placeholder?:string;preview?:(value:string)=>ReactNode
 }){
   const id=useId()
   const trigger=useRef<HTMLButtonElement>(null)
@@ -112,9 +112,10 @@ export function SearchChoice({label,value,options,disabled,change,preference,pla
           {items.map(item=><button type="button" key={item.value} id={optionId(index++)} role="option" tabIndex={-1}
             value={item.value} data-theme-id={preference?item.value:undefined}
             aria-selected={value===item.value} data-active={cursor===item.value||undefined}
-            onMouseDown={event=>event.preventDefault()} onClick={()=>choose(item)}>{item.label}</button>)}
+            onMouseEnter={preview?()=>move(item.value):undefined} onMouseDown={event=>event.preventDefault()} onClick={()=>choose(item)}>{item.label}</button>)}
         </fieldset>)}
       </div>
+      {open&&cursor&&preview&&<div data-theme-preview className="choice-preview">{preview(cursor)}</div>}
     </div>
   </div>
 }

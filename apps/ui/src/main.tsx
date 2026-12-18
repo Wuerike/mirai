@@ -14,6 +14,9 @@ applyCurrent()
 window.addEventListener("mirai-defaults",applyCurrent)
 void loadCatalog('startup')
 startKeyboard()
+// Load command catalogs at the renderer entry point, independently of component bundles.
+void import('./settings/monacoBindings').then(module=>module.installMonacoBindings())
+void import('./settings/markdownBindings').then(module=>module.installMarkdownBindings())
 document.documentElement.lang = locale()
 // Keep editor catalog initialization off the first render.
 if(window.mirai?.writeDefaultFiles)setTimeout(()=>{

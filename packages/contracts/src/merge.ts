@@ -42,7 +42,9 @@ export function diffRules(before:unknown[],after:unknown[]):RuleEdit[]{
   }
   // A replacement of consecutive entries can be reconciled one rule at a
   // time when neither side changed the length of the span.
-  if(i-start===j-from){
+  if(j===from){
+   for(let offset=start;offset<i;offset++)edits.push({start:offset,end:offset+1,values:[]})
+  }else if(i-start===j-from){
    for(let offset=0;offset<i-start;offset++)edits.push({start:start+offset,end:start+offset+1,values:[after[from+offset]]})
   }else edits.push({start,end:i,values:after.slice(from,j)})
  }

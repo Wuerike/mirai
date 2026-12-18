@@ -1,5 +1,6 @@
-import {assignmentId,presentAssignments,normalizeKey,type Rule,type KeyPresentation,type Assignment} from '../../../../packages/contracts/src/bindings'
+import {sameAssignment,presentAssignments,normalizeKey,type Rule,type KeyPresentation,type Assignment} from '../../../../packages/contracts/src/bindings'
 import {normalizePreferenceSearch} from '../../../../packages/contracts/src/catalog'
+import {conditionKeys} from '../../../../packages/contracts/src/when'
 import {commandId,defaultCondition,describeBinding,scopes,type Binding,type CommandCategory,type CommandOrigin,type Scope} from './keymap'
 
 export type ShortcutAction={
@@ -56,7 +57,10 @@ export interface ShortcutFilters{
 }
 export function matchesShortcut(action:ShortcutAction,filter:ShortcutFilters){
  if(filter.categories.length&&!filter.categories.includes(action.category))return false
- if(filter.scope&&!action.rows.some(row=>row.scope===filter.scope))return false
+ if(filter.scope){
+  const explicitScopes=action.items.flatMap(item=>(conditionKeys(item.rule.when)??[]).filter(key=>key.startsWith('mirai.scope.')).map(key=>key.slice('mirai.scope.'.length)))
+  if(explicitScopes.length?!explicitScopes.includes(filter.scope):!action.rows.some(row=>row.scope===filter.scope))return false
+ }
  if(filter.origin&&action.origin!==filter.origin)return false
  if(filter.state&&!shortcutStates(action).includes(filter.state))return false
  if(filter.editable&&(filter.editable==='readonly')!==action.readonly)return false
@@ -80,5 +84,5 @@ export function effectivePrimary(action:ShortcutAction){
  return active.find(item=>item.id===action.primary)??active[0]
 }
 export function duplicateAssignment(action:ShortcutAction,rule:Rule,editing?:string){
- return action.items.some(item=>item.id!==editing&&assignmentId(item.rule)===assignmentId(rule))
+ return action.items.some(item=>item.id!==editing&&sameAssignment(item.rule,rule))
 }
