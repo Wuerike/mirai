@@ -375,6 +375,7 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    retryQuery: "Try again",
     agentCommands: "Agent commands",
     sessionPanels: "Session panels",
     sentToSession: "To session {0}",

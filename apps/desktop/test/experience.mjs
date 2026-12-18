@@ -6349,7 +6349,7 @@ test('CODEX-COMPOSER navega skills e abre os painéis sem criar mensagens',async
   await page.key('Enter')
   const mcpFooter='.codex-mcp footer'
   await waitFor(page,s=>!!document.querySelector(s+' button:enabled'),mcpFooter)
-  assert.deepEqual(await page.eval(s=>[...document.querySelectorAll(s+' button')].map(button=>button.textContent),mcpFooter),['Recarregar MCP'])
+  assert.deepEqual(await page.eval(s=>[...document.querySelectorAll(s+' button')].map(button=>button.textContent),mcpFooter),['Atualizar'])
   const indicators=await page.eval(()=>[...document.querySelectorAll('.codex-mcp .codex-list button')].map(row=>{
     const dot=row.querySelector('.codex-mcp-dot')
     const name=dot.nextElementSibling.getBoundingClientRect()
@@ -6369,7 +6369,7 @@ test('CODEX-COMPOSER navega skills e abre os painéis sem criar mensagens',async
   const beforeReload=(await mcpActions()).length
   const holdReload=join(page.dir,'hold-codex-composer-mcp.reload')
   await writeFile(holdReload,'')
-  await clickAgentControl(page,mcpFooter+' button','Recarregar MCP')
+  await clickAgentControl(page,mcpFooter+' button','Atualizar')
   await t.waitFor(async()=>assert.deepEqual((await mcpActions()).slice(beforeReload),['mcp.reload']))
   assert.equal(await page.eval(s=>document.querySelector(s+' button').disabled,mcpFooter),true)
   await removeFile(holdReload)
@@ -6420,7 +6420,7 @@ test('CODEX-COMPOSER distingue carregamento, atualização e dados indisponívei
     return [...row.children].every(child=>Math.abs(child.getBoundingClientRect().left-left)<1)
   }),true)
   await writeFile(hold('skills.list'),'')
-  await clickAgentControl(page,'.codex-skills footer button','Recarregar catálogo')
+  await clickAgentControl(page,'.codex-skills footer button','Atualizar')
   await refreshing('.codex-skills')
   assert.equal(await page.eval(()=>document.querySelector('.codex-skills .codex-list strong')?.textContent),'qa')
   await removeFile(hold('skills.list'))

@@ -377,6 +377,7 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    retryQuery: "Tentar novamente",
     agentCommands: "Comandos do agente",
     sessionPanels: "Painéis da sessão",
     sentToSession: "Para a sessão {0}",

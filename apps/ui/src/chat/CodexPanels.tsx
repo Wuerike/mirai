@@ -145,7 +145,7 @@ function Skills({catalog, insert}: {catalog: SkillCatalog; insert: (skill: Codex
         </> : visible.length > 0 && <p className="codex-note">{t('codexSkillDetails')}</p>}
       </div>
     </div>}
-    <Footer message={footer}><button type="button" disabled={catalog.loading} onClick={() => void catalog.refresh()}>{t('codexSkillReload')}</button></Footer>
+    <Footer message={footer}><button type="button" disabled={catalog.loading} onClick={() => void catalog.refresh()}>{t(catalog.error||catalog.errors?'retryQuery':'refresh')}</button></Footer>
   </>
 }
 
@@ -231,7 +231,7 @@ function Mcp({session, reconnect}: {session: Session; reconnect?: boolean}) {
     void act('mcp.reload')
   }, [act, busy, context])
   function reload() {
-    if (context) void act('mcp.reload')
+    if (context&&!loadError) void act('mcp.reload')
     else void refresh()
   }
   const initialLoading = busy && !value
@@ -296,7 +296,7 @@ function Mcp({session, reconnect}: {session: Session; reconnect?: boolean}) {
     </div> : value && <p className="codex-note">{t('codexMcpEmpty')}</p>}
     <Footer message={working ? t('loading') : busy && !initialLoading ? t('refreshing') :
       note || login || (server ? t('codexMcpServers',servers.length) : undefined)}>
-      <button type="button" disabled={working||busy} onClick={reload}>{t(!context&&loadError ? 'tryAgain' : 'codexMcpReload')}</button>
+      <button type="button" disabled={working||busy} onClick={reload}>{t(loadError||error ? 'retryQuery' : 'refresh')}</button>
     </Footer>
   </>
 }
@@ -395,7 +395,7 @@ function Status({session}: {session: Session}) {
     </div>}
     <Footer message={initialLoading ? undefined : snapshot.busy ? t('refreshing') :
       typeof snapshot.value?.updated==='number' ? t('readOn')+' '+clock(snapshot.value.updated) : undefined}>
-      <button type="button" disabled={snapshot.busy} onClick={() => {setCopied(false);void snapshot.refresh()}}>{t('refresh')}</button>
+      <button type="button" disabled={snapshot.busy} onClick={() => {setCopied(false);void snapshot.refresh()}}>{t(snapshot.error||snapshot.value?.error?'retryQuery':'refresh')}</button>
       <button type="button" disabled={!snapshot.value} onClick={copy}>{t(copied?'copied':'codexStatusCopy')}</button>
     </Footer>
   </>
