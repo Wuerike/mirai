@@ -24,7 +24,7 @@ export function CloneForm({environmentId,registered,onSaved,onCancel}:{environme
         try {
           const data=await invoke(environmentId,'project.branches',{path})
           return {path:String(data.path),name:String(data.name),branches:data.branches as string[],reference:String(data.defaultBranch)}
-        } catch(err) { return {path,name:path,branches:[],reference:'',error:errorText(err)} }
+        } catch(err) { return {path,name:path.split(/[\\/]/).filter(Boolean).at(-1)??path,branches:[],reference:'',error:errorText(err)} }
       }))
       setEntries(current=>{
         const seen=new Set([...registered,...savedPaths,...current.map(entry=>entry.path)])
@@ -51,7 +51,7 @@ export function CloneForm({environmentId,registered,onSaved,onCancel}:{environme
   return <form className="clone-form" onSubmit={save}>
     <button type="button" className="folder-trigger" disabled={busy} onClick={()=>void pick()}><Icon name="folder"/>{t('chooseFolders')}</button>
     {entries.map(entry=><div key={entry.path} className="clone-entry">
-      <div><strong>{entry.name}</strong><code>{entry.path}</code></div>
+      <div><strong>{entry.name}</strong>{entry.name!==entry.path&&<code>{entry.path}</code>}</div>
       {entry.error ? <p role="alert">{entry.error}</p> :
         <BranchPicker name={entry.name} branches={entry.branches} reference={entry.reference} disabled={busy}
           change={reference=>update(entry.path,{reference})}/>}

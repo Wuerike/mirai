@@ -289,3 +289,5 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 
 .theme-library { display: grid; gap: 12px; padding-top: 24px; border-top: 1px solid var(--line); }
 .theme-library > p { color: var(--muted); }
+
+.clone-entry :is(strong, code) { user-select: text; overflow-wrap: anywhere; }
