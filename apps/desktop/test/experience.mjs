@@ -6767,6 +6767,11 @@ for(const ac of ['01','02','03','04','05','06','07','08','11','12'])test('VSC-05
     return rect.left>field.right&&Math.abs(rect.top+rect.height/2-field.top-field.height/2)<2&&rect.right<=innerWidth
    })
    assert.ok(await page.eval(()=>document.querySelector('[data-restore] svg')&&!!document.querySelector('[data-restore]').getAttribute('aria-label')))
+   assert.ok(await page.eval(()=>{
+    const panel=document.querySelector('.settings-detail').getBoundingClientRect()
+    const content=document.querySelector('.preferences-panel').getBoundingClientRect()
+    return content.width<=800 && Math.abs(content.left-panel.left-(panel.right-content.right))<1
+   }))
    await evidence(page,'restore-'+width)
   }
   await page.eval(()=>document.querySelector('[data-restore="editor.fontSize"]').click())

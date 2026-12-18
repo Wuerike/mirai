@@ -177,7 +177,11 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .preference-transfer input[type=file] { width: 100%; }
 
 /* Settings use the panel width, independent of the two sidebars. */
-.page.settings-detail { width: 100%; grid-template-columns: minmax(0, 1fr); }
+.page.settings-detail {
+  width: 100%;
+  padding-inline: max(clamp(24px, 4vw, 48px), 50% - 400px);
+  grid-template-columns: minmax(0, 1fr);
+}
 .settings-detail > .field-group { gap: 16px; min-width: 0; }
 .settings-detail > .field-group > button { justify-self: start; }
 .settings-detail :is(button, summary, a, select, input):focus-visible {
