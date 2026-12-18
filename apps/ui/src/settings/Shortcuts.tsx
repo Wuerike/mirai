@@ -1,5 +1,5 @@
 import {MenuButton} from '../ui/Menu'
-import {inspectShortcut,modifyRule,userRules} from "./keyboard"
+import {diagnoseShortcut,modifyRule,userRules} from "./keyboard"
 import {commandId} from "./keymap"
 import { Dialog } from '../ui/Dialog'
 import { effective,eventKey,saveBindings,useBindings } from './keyboard'
@@ -102,9 +102,9 @@ export function Shortcuts(){
              }}>{t(({primary:'rulePrimary',disable:'ruleDisable',enable:'ruleEnable',remove:'remove'} as const)[action])}</button>)}
            <button type="button" role="menuitem" data-diagnose onClick={e=>{
             close()
-            const {ctx,rule,candidates}=inspectShortcut(effective(row),e.currentTarget)
+            const {ctx,rule,candidates}=diagnoseShortcut(effective(row),e.currentTarget)
             report({summary:[row.label,scopes[row.scope].label,effective(row)||t('noShortcut')].join(' · '),
-              detail:[commandId(row.id),rule?.command!==commandId(row.id)&&rule?.command,
+              detail:[commandId(row.id),(rule?.command??t('noShortcut')),
                 Object.entries(ctx).filter(([,active])=>active).map(([key])=>key).join(', '),
                 ...candidates.map(c=>[c.rule.when,c.rule.command,String(c.active)].filter(Boolean).join(' · '))].filter(Boolean).join('\n')})
            }}>{t('shortcutDiagnostic')}</button></>}

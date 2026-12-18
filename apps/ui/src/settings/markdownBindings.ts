@@ -2,17 +2,17 @@ import { Editor,getExtensionField,getSchemaTypeByName,type AnyConfig } from '@ti
 import { markdownExtensions } from '../files/MarkdownEditor'
 import { platformKey,mac,type Binding } from './keymap'
 import { t } from './text'
+import {registerShortcutRows} from './keyboard'
 
 export function markdownKey(key:string){
   return platformKey(key.replaceAll('-','+'))
 }
-export function markdownBindings():Binding[]{
-  const editor=new Editor({element:null,extensions:markdownExtensions({current:{target:{environmentId:''},path:''}})})
+export function collectMarkdownBindings(editor:Editor):Binding[]{
   const entries:Binding[]=[]
   const common:Record<string,string>={bold:t('bold'),italic:t('italic'),strike:t('strikethrough'),code:t('code'),heading:t('heading'),
     paragraph:t('text'),table:t('table'),blockquote:t('quote'),codeBlock:t('codeBlock'),taskList:t('tasks'),
     orderedList:t('numberedList'),bulletList:t('list'),hardBreak:t('lineBreak')}
-  try{
+  {
     for(const ext of editor.extensionManager.extensions){
       const context={editor,name:ext.name,options:ext.options,storage:ext.storage,type:getSchemaTypeByName(ext.name,editor.schema)}
       const get=getExtensionField<AnyConfig['addKeyboardShortcuts']>(ext,'addKeyboardShortcuts',context)
@@ -31,5 +31,25 @@ export function markdownBindings():Binding[]{
     plugin('gapCursor',arrows)
     if(mac())plugin('ProseMirror',['Ctrl+B','Ctrl+F','Ctrl+P','Ctrl+N','Ctrl+H','Ctrl+D'])
     return entries
-  }finally{editor.destroy()}
+  }
+}
+
+const editors=new Set<Editor>()
+function register(rows:Binding[]){
+ registerShortcutRows('markdown',rows,(rule,row,target)=>{
+  const editor=[...editors].find(item=>!item.isDestroyed&&item.view.dom.contains(target))
+  if(!editor)return false
+  if(rule.command==='mirai.markdown.bold')return editor.commands.toggleBold()
+  return editor.commands.keyboardShortcut(row.defaultKey.replaceAll('+','-').replace('Cmd-','Meta-'))
+ })
+}
+export function markdownBindings(){
+ const instance=new Editor({element:null,extensions:markdownExtensions({current:{target:{environmentId:''},path:''}})})
+ try{return collectMarkdownBindings(instance)}finally{instance.destroy()}
+}
+export function installMarkdownBindings(){register(markdownBindings())}
+export function registerMarkdownEditor(editor:Editor){
+ editors.add(editor)
+ register(collectMarkdownBindings(editor))
+ editor.on('destroy',()=>editors.delete(editor))
 }

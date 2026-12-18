@@ -1,4 +1,4 @@
-import { Menu, type MenuItem, type MenuItemConstructorOptions } from 'electron'
+import { BrowserWindow, Menu, type MenuItem, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { catalogs, resolveLocale, type Locale } from '@mirai/contracts'
@@ -39,7 +39,7 @@ export function installMenu(language:Locale,keys:Record<string,string>={}) {
   function configured(source:MenuItem):MenuItemConstructorOptions{
     const view=item(source),role=source.role?.toLowerCase()
     if(source.submenu)return {...view,submenu:source.submenu.items.map(configured)}
-    if(role&&Object.hasOwn(keys,role))return {...view,accelerator:keys[role].replaceAll('Cmd+','Command+'),registerAccelerator:true}
+    if(role&&Object.hasOwn(keys,role))return {...view,accelerator:keys[role]?keys[role].replaceAll('Cmd+','Command+'):undefined,registerAccelerator:!!keys[role]}
     return view
   }
   Menu.setApplicationMenu(Menu.buildFromTemplate(base.items.map(configured)))
@@ -54,7 +54,7 @@ export function desktopLocale(profile:string, initial?:Locale) {
   const keyFile=join(profile,'shortcuts.json')
   function checked(value:unknown){
     if(!value||typeof value!=='object')return {}
-    return Object.fromEntries(Object.entries(value).filter(([k,v])=>menuKeyByRole.has(k)&&typeof v==='string'&&/^(?:(?:Ctrl|Alt|Shift|Cmd)\+){0,4}(?:[A-Za-z0-9]+|[=+.,/;\[\]\\'`-])$/.test(v)))
+    return Object.fromEntries(Object.entries(value).filter(([k,v])=>menuKeyByRole.has(k)&&typeof v==='string'&&(v===''||/^(?:(?:Ctrl|Alt|Shift|Cmd)\+){0,4}(?:[A-Za-z0-9]+|[=+.,/;\[\]\\'`-])$/.test(v))))
   }
   let keys:Record<string,string>={}
   try{keys=checked(JSON.parse(readFileSync(keyFile,'utf8')))}catch{/* first launch */}
@@ -71,4 +71,11 @@ export function desktopLocale(profile:string, initial?:Locale) {
     current=choice
     installMenu(choice,keys)
   }}
+}
+
+export function runMenuCommand(role:string,contents:WebContents){
+ const leaves=(items:MenuItem[]):MenuItem[]=>items.flatMap(item=>item.submenu?leaves(item.submenu.items):[item])
+ const item=leaves(Menu.getApplicationMenu()?.items??[]).find(item=>item.role?.toLowerCase()===role&&item.enabled)
+ const window=BrowserWindow.fromWebContents(contents)
+ if(item&&window)item.click({},window,contents)
 }

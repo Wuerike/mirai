@@ -1,6 +1,6 @@
 import {writeFileSync} from 'node:fs'
 import { seedProjects } from './git-explorer.mjs'
-import {readFile} from 'node:fs/promises'
+import {readFile,writeFile} from 'node:fs/promises'
 import {join,resolve} from 'node:path'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -428,4 +428,55 @@ test('COMMAND-CATALOG includes Mirai Monaco TipTap and Electron actions',async t
  assert.ok(ids.some(id=>id.startsWith('monaco:')))
  assert.ok(ids.some(id=>id.startsWith('markdown:')))
  assert.ok(ids.some(id=>id.startsWith('native.')))
+})
+
+test('SET contextual dispatch and diagnostic',async t=>{
+ const page=await desktop(t)
+ await seedProjects(page,['Api'],{'context.md':'abcdef'})
+ await openFile(page,'context.md')
+ await waitFor(page,()=>document.querySelector('.md-document'))
+ const path=join(page.dir,'electron','keybindings.json')
+ await writeFile(path,JSON.stringify([
+   {key:'ctrl+b',command:'workbench.action.toggleSidebarVisibility'},
+   {key:'ctrl+b',command:'mirai.markdown.bold',when:'mirai.markdownFocus && !editorReadonly'}
+ ]))
+ await page.eval(()=>document.querySelector('.md-document').focus())
+ await page.selectAll()
+ await page.chord('Ctrl+B')
+ await waitFor(page,()=>document.querySelector('.md-document strong')?.textContent==='abcdef')
+ assert.equal(await page.eval(()=>document.querySelector('.sidebar-panel').hidden),false)
+ const rules=JSON.parse(await readFile(path,'utf8')).reverse()
+ await writeFile(path,JSON.stringify(rules))
+ await page.eval(()=>document.querySelector('.md-document').focus())
+ await page.chord('Ctrl+B')
+ await waitFor(page,()=>document.querySelector('.sidebar-panel').hidden)
+ assert.equal(await page.eval(()=>document.querySelector('.md-document strong')?.textContent),'abcdef')
+})
+for(const ac of ['05','06'])test('VSC-06 AC-'+ac+' Keyboard rules in Electron',async t=>{
+ const page=await desktop(t)
+ await seedProjects(page,['Api'],{'sequence.txt':'abcdef'})
+ await openFile(page,'sequence.txt')
+ await waitFor(page,()=>document.querySelector('.monaco-editor [role=textbox]'))
+ const path=join(page.dir,'electron','keybindings.json')
+ await writeFile(path,JSON.stringify([
+  {key:'f7',command:'workbench.action.toggleSidebarVisibility'},
+  {key:'f7 f8',command:'cursorMove',when:'editorTextFocus',args:{to:'right',by:'character',value:3}}
+ ]))
+ await editFocus(page)
+ await page.chord('Ctrl+Home')
+ await page.chord('F7')
+ assert.equal(await page.eval(()=>document.querySelector('.sidebar-panel').hidden),false)
+ await page.chord('F8')
+ await page.type('X')
+ await waitFor(page,()=>document.querySelector('.view-line')?.textContent.includes('abcXdef'))
+})
+test('SET commands across editor and native menu',async t=>{
+ const page=await desktop(t)
+ await shortcuts(page)
+ const native='native.reload'
+ await changeKey(page,native,'Ctrl+Alt+F6',false)
+ assert.equal(await page.eval(()=>document.querySelector('[data-key-capture]').value),'Ctrl+Alt+F6')
+ await page.key('Escape')
+ await changeKey(page,native,'Ctrl+Alt+F6')
+ assert.equal((await page.menuShortcuts()).find(row=>row.role==='reload').accelerator,'Ctrl+Alt+F6')
 })

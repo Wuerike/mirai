@@ -16,6 +16,7 @@ const api = {
   setMenuBindings: (bindings:Record<string,string>) => ipcRenderer.invoke('mirai:menuKeys',bindings),
   ignoreMenuKeys: (ignore:boolean) => ipcRenderer.invoke('mirai:menuFocus',ignore),
   menuBindings: () => ipcRenderer.invoke('mirai:menuBindings'),
+  runMenuCommand:(role:string)=>ipcRenderer.invoke('mirai:runMenuCommand',role),
   setLocale: (value: Locale) => ipcRenderer.invoke('mirai:setLocale',value),
   pickFolders: () => ipcRenderer.invoke('mirai:pickFolders'),
   clipboardFiles: () => ipcRenderer.invoke('mirai:clipboardFiles'),

@@ -215,14 +215,14 @@ export function describeBinding(binding:Binding){
 }
 export function defaultCondition(binding:Binding){
  const focus='mirai.scope.'+binding.scope
- if(binding.scope==='monaco')return binding.when?focus+' && ('+binding.when+')':focus
+ if(binding.scope==='monaco')return binding.when??focus
  if(binding.scope==='markdown')return 'mirai.markdownFocus && !editorReadonly'
  if(binding.scope==='app'&&binding.tabNavigation!==undefined&&(binding.id==='app.tabNext'||binding.id==='app.tabPrevious'||binding.id==='app.reopen'))return 'mirai.scope.app || terminalFocus'
  return focus
 }
 export function baseRules(rows:Binding[]){
  const depth=(scope:Scope):number=>scopes[scope].parent?1+depth(scopes[scope].parent as Scope):0
- return [...rows].sort((a,b)=>depth(a.scope)-depth(b.scope)).filter(row=>row.defaultKey&&!row.readonly).map(row=>({
+ return [...rows].sort((a,b)=>(a.scope==='native'?-1:depth(a.scope))-(b.scope==='native'?-1:depth(b.scope))).filter(row=>row.defaultKey&&!row.readonly).map(row=>({
   command:commandId(row.id),key:row.defaultKey,when:defaultCondition(row)
  }))
 }

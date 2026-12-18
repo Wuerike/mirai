@@ -135,6 +135,7 @@ export interface DesktopApi {
   }
   setMenuBindings?: (bindings:Record<string,string>) => Promise<void>
   ignoreMenuKeys?: (ignore:boolean) => Promise<void>
+  runMenuCommand?: (role:string)=>Promise<void>
   menuBindings?: () => Promise<{role:string;label:string;accelerator:string;registered:boolean}[]>
   initialLocale?: Locale
   setLocale?: (locale: Locale) => Promise<void>

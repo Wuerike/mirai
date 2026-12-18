@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url'
 import { parseClipboardFiles } from './clipboardFiles'
 import { desktopEnvironments } from './environments'
 import { assertSender, Gateway, windowOptions } from './gateway'
-import { desktopLocale,menuBindings } from './menu'
+import { desktopLocale,menuBindings,runMenuCommand } from './menu'
 import { pickFolders } from './folders'
 import { registerUpdateIpc } from './updates/ipc'
 import { packagedSource } from './updates/configuration'
@@ -156,6 +156,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('mirai:menuKeys',(event,value)=>{verified(event);language.keys(value)})
   ipcMain.handle('mirai:menuFocus',(event,value)=>{verified(event);event.sender.setIgnoreMenuShortcuts(value===true)})
   ipcMain.handle('mirai:menuBindings',event=>{verified(event);return menuBindings()})
+  ipcMain.handle('mirai:runMenuCommand',(event,role)=>{verified(event);runMenuCommand(role,event.sender)})
   ipcMain.handle('mirai:setLocale',(event,value)=>{ verified(event);language.set(value) })
   ipcMain.handle('mirai:pickFolders', event => {
     verified(event)
