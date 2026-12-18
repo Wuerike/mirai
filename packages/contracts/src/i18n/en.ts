@@ -373,6 +373,7 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    fontSizeInvalid: "Use a whole number from 8 to 64 px for {0}.",
     windowsExit: "Exit",
     diffLines: "Diff lines",
     textEditorAndDiffs: "Text editor and diffs",

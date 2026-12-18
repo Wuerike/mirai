@@ -375,6 +375,7 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    fontSizeInvalid: "Use um número inteiro de 8 a 64 px em {0}.",
     windowsExit: "Sair",
     diffLines: "Linhas do diff",
     textEditorAndDiffs: "Editor de texto e diffs",

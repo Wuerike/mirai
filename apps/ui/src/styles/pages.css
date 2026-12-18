@@ -221,6 +221,7 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
   gap: 8px;
 }
 .preference-control :is(input, select) { width: 100%; }
+.preference-control > small { grid-column: 1; grid-row: 2; }
 .preference-control .icon-button { color: var(--text-soft); }
 .preference-control .icon-button:hover { color: var(--accent); background: var(--raised); }
 @container (min-width: 42rem) {

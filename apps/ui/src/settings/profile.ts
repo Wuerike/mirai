@@ -1,5 +1,6 @@
+import {t} from './text'
 import {useSyncExternalStore} from 'react'
-import {defaults,invalidSetting,type Settings} from '../../../../packages/contracts/src/catalog'
+import {defaults,invalidSetting,isFontSize,type Settings} from '../../../../packages/contracts/src/catalog'
 import {editConfig,readConfig} from '../../../../packages/contracts/src/jsonc'
 import {mergeSettings} from '../../../../packages/contracts/src/merge'
 
@@ -27,9 +28,18 @@ function seed(){
  const keys=Object.entries(legacy('mirai.shortcuts.v1')).filter(([,v])=>typeof v==='string').map(([id,key])=>({key,command:'mirai.'+id}))
  return [JSON.stringify(prefs,null,2),JSON.stringify(keys,null,2)] as const
 }
-function accept(doc:Doc,text:string){
+function accept(doc:Doc,text:string,opening=false){
  const obj=readConfig(text,doc==='keys')
  if(doc==='keys'){publish({keys:text,error:''});window.dispatchEvent(new Event('mirai-keys'));return}
+ // Keep the original document as the edit base so an old invalid size can be repaired.
+ const repaired:string[]=[]
+ if(opening)for(const key of Object.keys(obj)){
+  const settings=obj as Settings
+  if(isFontSize(key)&&invalidSetting({[key]:settings[key]})){
+   settings[key]=state.values[key]
+   repaired.push(key)
+  }
+ }
  const invalid=invalidSetting(obj as Settings)
  if(invalid)throw Error(invalid)
  const values:Settings={...defaults,...obj}
@@ -40,6 +50,7 @@ function accept(doc:Doc,text:string){
  if(typeof values['mirai.locale']==='string')localStorage.setItem('mirai.locale.v1',values['mirai.locale'])
  window.dispatchEvent(new StorageEvent('storage',{key:'mirai.appearance'}))
  window.dispatchEvent(new Event('mirai-defaults'))
+ if(repaired.length)throw Error(t('fontSizeInvalid',repaired.join(', ')))
 }
 // The main process serializes writes. Chain rapid controls against the most
 // recent submitted text so acknowledgements cannot rewind the active choice.
@@ -53,7 +64,7 @@ export async function bootProfile(){
    const started=revision
    const files=await open!(...initial?seed():['{}','[]'] as const)
    const errors:string[]=[]
-   for(const doc of ['settings','keys'] as const)try{if(doc==='keys'||(started===revision&&submitted===undefined))accept(doc,files[doc])}catch(err){errors.push(doc+' '+String(err))}
+   for(const doc of ['settings','keys'] as const)try{if(doc==='keys'||(started===revision&&submitted===undefined))accept(doc,files[doc],true)}catch(err){errors.push(doc+' '+String(err))}
    publish({error:errors.join('\n')})
   }catch(error){publish({error:String(error)})}
  }

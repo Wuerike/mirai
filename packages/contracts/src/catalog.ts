@@ -14,6 +14,8 @@ export const defaults={
  'mirai.sessions.accessMode':'full-access','mirai.sessions.toolCalls':'collapsed'
 }
 export type Settings=Record<string,unknown>
+export const fontSizeRange = {min:8,max:64}
+export const isFontSize = (key:string) => key==='editor.fontSize'||key==='terminal.integrated.fontSize'
 export function invalidSetting(values:Settings){
  return Object.keys(values).find(key=>{
   if(!Object.hasOwn(defaults,key))return false
@@ -21,6 +23,7 @@ export function invalidSetting(values:Settings){
   if(key==='workbench.iconTheme')return v!==null&&typeof v!=='string'
   const options=choices[key]
   if(options)return typeof v!=='string'||!options.includes(v)
+  if(isFontSize(key))return typeof v!=='number'||!Number.isInteger(v)||v<fontSizeRange.min||v>fontSizeRange.max
   if(typeof fallback==='number')return typeof v!=='number'||!Number.isSafeInteger(v)||v<=0
   if(typeof fallback==='object')return !v||Array.isArray(v)||typeof v!=='object'
   return typeof v!==typeof fallback
