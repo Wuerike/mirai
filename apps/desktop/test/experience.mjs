@@ -1640,6 +1640,10 @@ async function chooseFromTabMenu(page,label,strip='.workspace-tabs'){
   },label)
   assert.ok(point,'O menu oferece '+label)
   await page.clickAt(...point)
+  if(label==='Novo arquivo'){
+    await waitFor(page,()=>document.querySelector('.new-file-form input')?.value)
+    await page.eval(()=>document.querySelector('.new-file-form').requestSubmit())
+  }
 }
 
 const splitFromMenu=page=>chooseFromTabMenu(page,'Dividir para a direita')

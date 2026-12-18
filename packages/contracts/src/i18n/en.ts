@@ -375,6 +375,9 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    takenFileName: "An item named {0} already exists. Choose another name.",
+    createOnDisk: "The file will be created on disk in",
+    createFileAction: "Create file",
     diskVersion: "On disk",
     copySaved: "Copy saved to {0}. The original draft was kept.",
     compareDisk: "Compare with disk",

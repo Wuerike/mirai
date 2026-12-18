@@ -174,4 +174,8 @@ export async function newTab(page, label) {
   await page.eval(() => document.querySelector('button[aria-label="Nova aba"]').click())
   await waitFor(page, () => document.querySelector('.new-tab-menu [role=menuitem]'))
   await page.eval(label => [...document.querySelectorAll('.new-tab-menu [role=menuitem]')].find(el => el.textContent === label).click(), label)
+  if(label==='Novo arquivo'){
+    await waitFor(page,()=>document.querySelector('.new-file-form input')?.value)
+    await page.eval(()=>document.querySelector('.new-file-form').requestSubmit())
+  }
 }

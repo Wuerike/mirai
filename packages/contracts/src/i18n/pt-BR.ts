@@ -377,6 +377,9 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    takenFileName: "Já existe um item chamado {0}. Escolha outro nome.",
+    createOnDisk: "O arquivo será criado no disco em",
+    createFileAction: "Criar arquivo",
     diskVersion: "No disco",
     copySaved: "Cópia salva em {0}. O rascunho original foi mantido.",
     compareDisk: "Comparar com o disco",

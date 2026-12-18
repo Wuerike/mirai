@@ -26,23 +26,18 @@ function directoryKey(target:Target, directory:string) {
   return JSON.stringify([target.environmentId,target.workspaceId,target.worktreeId,directory])
 }
 
-async function createFile(target:Target, path:string):Promise<OpenFile> {
+export async function createFile(target:Target, path:string):Promise<OpenFile> {
   await window.mirai!.command(command('files.create',target,{path}))
   directoryChanges.dispatchEvent(new Event(directoryKey(target,path.split('/').slice(0,-1).join('/'))))
   return {kind:'file',target,path}
 }
 
-export async function createUntitledFile(target:Target):Promise<OpenFile> {
-  const {entries}=await window.mirai!.command(command('files.list',target,{path:''}))
+export async function suggestFile(target:Target) {
+  const {entries,path}=await window.mirai!.command(command('files.list',target,{path:''}))
   const names=new Set((entries as Entry[]).map(entry=>entry.name))
   for(let number=1;;number++) {
     const name=t('untitledFileName', number)
-    if(names.has(name)) continue
-    try {return await createFile(target,name)}
-    catch(error) {
-      // Another window may have taken this name since files.list. files.create is exclusive.
-      if(!/\bEEXIST\b/.test(String(error))) throw error
-    }
+    if(!names.has(name))return {name,folder:String(path),target}
   }
 }
 
