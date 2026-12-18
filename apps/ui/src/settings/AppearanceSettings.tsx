@@ -68,7 +68,7 @@ export function Appearance({filter}:{filter?:Set<string>}={}){
   }
   const show=(key:string)=>!filter||filter.has(key)
   return <section className="appearance-settings">
-    {show('mirai.locale')&&<SettingsGroup title={t('language')} group="language"><PreferenceRow name="mirai.locale" id="mirai.locale" title={t('language')}><select id="mirai.locale" data-preference="locale" value={language} onChange={e=>setLocale(resolveLocale(e.target.value))} onKeyDown={event=>{if(!event.ctrlKey&&!event.altKey&&!event.metaKey&&(event.key==='Home'||event.key==='End')){event.preventDefault();setLocale(event.key==='Home'?supportedLocales[0]:supportedLocales.at(-1)??'en')}}}>
+    {show('mirai.locale')&&<SettingsGroup group="language"><PreferenceRow name="mirai.locale" id="mirai.locale" title={t('language')}><select id="mirai.locale" data-preference="locale" value={language} onChange={e=>setLocale(resolveLocale(e.target.value))} onKeyDown={event=>{if(!event.ctrlKey&&!event.altKey&&!event.metaKey&&(event.key==='Home'||event.key==='End')){event.preventDefault();setLocale(event.key==='Home'?supportedLocales[0]:supportedLocales.at(-1)??'en')}}}>
       {supportedLocales.map(value=><option key={value} value={value}>{languageName(value)}</option>)}
     </select></PreferenceRow></SettingsGroup>}
     {(show('workbench.colorTheme')||show('workbench.iconTheme'))&&<SettingsGroup title={t('theme')} group="theme">

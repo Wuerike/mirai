@@ -1,3 +1,4 @@
+import {preferenceKeys,ResetAction} from './settingsReset'
 import {t} from './text'
 import {useLocale} from './locale'
 import {defaultFiles} from './defaultFiles'
@@ -106,7 +107,7 @@ export function JsonSettings({advanced=false}:{advanced?:boolean}){
  </section>
  if(advanced)return <section className="settings-file">
  <p className="page-lede">{t('customFilesHint')}</p>
- <SettingsGroup title={t('advancedSettings')}>
+ <SettingsGroup title={t('preferenceFiles')}>
  {(['settings','keys'] as const).map(doc=><SettingsRow key={doc} title={doc==='settings'?t('preferencesHeading'):t('customKeysTitle')} description={doc==='settings'?t('settingsFileScope'):t('keysFileScope')}>
  <div className="settings-actions">
  <button type="button" disabled={loading} data-defaults={doc} onClick={()=>void showDefaults(doc)}>{t('viewDefaults')}</button>
@@ -116,6 +117,7 @@ export function JsonSettings({advanced=false}:{advanced?:boolean}){
  {loading&&<p role="status">{t('loadingDefaults')}</p>}
  {problem&&<p role="alert">{problem}</p>}
  <ImportPreview/>
+ <SettingsGroup title={t('settingsRestoration')}><SettingsRow title={t('restoreAllSettingsHint')}><ResetAction keys={preferenceKeys()} scope="global" shortcuts/></SettingsRow></SettingsGroup>
  </section>
  return <section className="preferences-panel"><PreferenceFields/></section>
 }

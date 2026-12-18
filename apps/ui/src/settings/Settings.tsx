@@ -4,30 +4,33 @@ import {PreferenceConflicts} from "./conflicts"
 import {updateSettings,useProfile} from "./profile"
 import { t } from './text'
 import { useEffect,useRef,useState } from 'react'
-import { AccessModePicker, modeLabels } from '../sessions/AccessModePicker'
+import { AccessModePicker } from '../sessions/AccessModePicker'
 import { storeSessionDefaults, toolCallLabels, type SessionDefaults } from '../sessions/defaults'
 import type { ToolCalls } from '../chat/timeline'
 import { Page } from '../ui/Page'
+import { MenuButton } from '../ui/Menu'
 
 import { UpdateSettings } from '../updates/UpdateSettings'
 import { Appearance } from './AppearanceSettings'
 import { Shortcuts,useShortcutActions } from './Shortcuts'
-import {matchesShortcut} from './shortcutView'
+import {matchesShortcut,type ShortcutFilters} from './shortcutView'
 import {useLocale} from './locale'
 import {slots,type Slot} from './appearance'
 import {PreferenceRow,SettingsGroup,SettingsRow} from './SettingsRow'
+import {eventKey} from './keyboard'
+import {Icon} from '../Icon'
 import {modifiedPreference,preferenceKeys,ResetAction,ResetFeedback} from './settingsReset'
 import {agentOptionLabel,agentOptions,selectableAgent,type useAgentInventory} from './useAgentInventory'
 export type SettingsPage = 'advanced'| 'preferences'| 'shortcuts'| 'appearance'| 'sessions'|'archive'|'updates'
 
-const pages:{id:SettingsPage;title:string;value:(defaults:SessionDefaults)=>string}[] = [
-  {id:'preferences',get title(){return t('editorAndTerminal')},value:()=>t('fontsDisplay')},
-  {id:'sessions',get title(){return t('sessions')},value:d=>modeLabels[d.accessMode]},
-  {id:'shortcuts',get title(){return t('keyboardShortcuts')},value:()=>t('keyBindings')},
-  {id:'appearance',get title(){return t('appearanceAndLanguage')},value:()=>t('themeAndColors')},
-  {id:'updates',get title(){return t('updates')},value:()=>t('updateCheckVersion')},
-  {id:'advanced',get title(){return t('advancedSettings')},value:()=>t('filesAndImports')},
-  {id:'archive',get title(){return t('archiving')},value:d=>t(d.archiveDays===1 ? 'deleteAfterOneDay' : 'deleteAfterDays',d.archiveDays)},
+const pages:{id:SettingsPage;title:string}[] = [
+  {id:'preferences',get title(){return t('editorAndTerminal')}},
+  {id:'sessions',get title(){return t('sessions')}},
+  {id:'shortcuts',get title(){return t('keyboardShortcuts')}},
+  {id:'appearance',get title(){return t('appearanceAndLanguage')}},
+  {id:'archive',get title(){return t('archiving')}},
+  {id:'updates',get title(){return t('updates')}},
+  {id:'advanced',get title(){return t('advancedSettings')}},
 ]
 export const settingsTitle=(page:SettingsPage)=>pages.find(p=>p.id===page)!.title
 
@@ -54,58 +57,78 @@ function useSettingResults(search:SettingsSearch){
  return groups
 }
 
-export function SettingsList({defaults,selected,select,search=emptySearch}:{defaults:SessionDefaults;selected:SettingsPage;select:(page:SettingsPage)=>void;search?:SettingsSearch}) {
-  const groups=useSettingResults(search)
-  return <section className="nav-group" aria-label={t('settings')}>
+export function SettingsList({selected,select,search,setSearch,showResults}:{selected:SettingsPage;select:(page:SettingsPage)=>void;search:SettingsSearch;setSearch:(value:SettingsSearch)=>void;showResults:()=>void}) {
+  const groups=useSettingResults(search),searching=activeSearch(search)
+  const locale=useLocale(),local=(pt:string,en:string)=>locale==='en'?en:pt
+  const input=useRef<HTMLInputElement>(null),capture=useRef<HTMLInputElement>(null)
+  const [capturing,setCapturing]=useState(false)
+  useEffect(()=>{if(capturing)capture.current?.focus()},[capturing])
+  const label=local('Buscar configurações e atalhos','Search settings and shortcuts')
+  const captureLabel=local('Capturar combinação para busca','Record shortcut to search')
+  const filterLabel=local('Filtrar configurações','Filter settings')
+  const modifiedLabel=local('Somente alteradas','Modified only')
+  const allLabel=local('Todas as configurações','All settings')
+  const filterTitle=search.modified?modifiedLabel:allLabel
+  return <section className="nav-group settings-navigation" aria-label={t('settings')}>
     <div className="nav-heading"><h2>{t('settings')}</h2></div>
-    {pages.map(page=><button type="button" key={page.id} data-settings-page={page.id} className="nav-entry" aria-current={page.id===selected&&!activeSearch(search) ? 'page' : undefined} onClick={()=>select(page.id)}>
-      <span className="nav-entry-name">{page.title}</span><small data-settings-count={activeSearch(search)?page.id:undefined}>{activeSearch(search)?groups.get(page.id)?.size??0:page.value(defaults)}</small>
+    <div className="settings-sidebar-search">
+      <input className="nav-search" type="search" data-settings-search ref={input} aria-label={label} placeholder={local('Buscar…','Search…')} title={label} value={search.query} onChange={event=>setSearch({...search,query:event.target.value})} onKeyDown={event=>{if(event.key==='Enter'&&searching)showResults()}} autoComplete="off"/>
+      <MenuButton label={filterLabel} buttonLabel={`${filterLabel} · ${filterTitle}`} title={`${filterLabel} · ${filterTitle}`} className={`icon-button settings-filter-trigger${search.modified?' active':''}`} button={<Icon name="filter"/>}>
+        {close=><>
+          <button type="button" role="option" aria-selected={!search.modified} data-settings-filter="all" onClick={()=>{close();setSearch({...search,modified:false});showResults()}}>{allLabel}</button>
+          <button type="button" role="option" aria-selected={search.modified} data-settings-filter="modified" onClick={()=>{close();setSearch({...search,modified:true});showResults()}}>{modifiedLabel}</button>
+        </>}
+      </MenuButton>
+      {selected==='shortcuts'&&<button type="button" className="icon-button" data-capture-search aria-label={captureLabel} title={captureLabel} onClick={()=>setCapturing(true)}><Icon name="search"/></button>}
+      {selected==='shortcuts'&&capturing&&<input data-key-capture ref={capture} readOnly aria-label={t('pressTheNewShortcut')} onKeyDown={event=>{event.preventDefault();event.stopPropagation();if(event.key!=='Escape'){const value=eventKey(event.nativeEvent);if(!value)return;setSearch({...search,query:value});showResults()}setCapturing(false);input.current?.focus()}}/>}
+    </div>
+    {pages.map(page=><button type="button" key={page.id} data-settings-page={page.id} className="nav-entry" aria-current={page.id===selected&&!searching ? 'page' : undefined} onClick={()=>select(page.id)}>
+      <span className="nav-entry-name">{page.title}</span>{searching&&<span className="nav-count" data-settings-count={page.id}>{groups.get(page.id)?.size??0}</span>}
     </button>)}
   </section>
 }
 
-export function SettingsDetail({page,defaults,save,agents,configureAgents,search=emptySearch,setSearch=()=>{}}:{
+export function SettingsDetail({page,defaults,save,agents,configureAgents,search=emptySearch,setSearch=()=>{},focusSearch}:{
   page:SettingsPage;defaults:SessionDefaults;save:(defaults:SessionDefaults)=>void;
-  agents:ReturnType<typeof useAgentInventory>;configureAgents?:()=>void;search?:SettingsSearch;setSearch?:(value:SettingsSearch)=>void
+  agents:ReturnType<typeof useAgentInventory>;configureAgents?:()=>void;search?:SettingsSearch;setSearch?:(value:SettingsSearch)=>void;focusSearch:()=>void
 }) {
   const {error,autosave}=useProfile()
+  const [shortcutFilters,setShortcutFilters]=useState<ShortcutFilters>({query:'',categories:[]})
   const locale=useLocale(),local=(pt:string,en:string)=>locale==='en'?en:pt
-  const results=useSettingResults(search),searching=activeSearch(search),searchInput=useRef<HTMLInputElement>(null)
+  const results=useSettingResults(search),searching=activeSearch(search)
   useEffect(()=>{
    function keydown(event:KeyboardEvent){
     const target=event.target
     if(!(target instanceof Element)||!target.closest('.settings-detail,.nav-group')||target.closest('[data-key-capture],[data-shortcut-editor],dialog[open],:popover-open,.settings-code'))return
-    if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='f'){event.preventDefault();event.stopImmediatePropagation();searchInput.current?.focus()}
+    if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='f'){event.preventDefault();event.stopImmediatePropagation();focusSearch()}
     else if(event.key==='Escape'&&searching){event.preventDefault();event.stopImmediatePropagation();setSearch(emptySearch)}
    }
    window.addEventListener('keydown',keydown,true);return ()=>window.removeEventListener('keydown',keydown,true)
-  },[searching,setSearch])
+  },[searching,setSearch,focusSearch])
   const automatic=searching||['preferences','archive','sessions','appearance'].includes(page)
   const failed=autosave?.phase==='failed'
-  const inline=page==='preferences'&&autosave&&Object.hasOwn(labels,autosave.field)
+  const inline=(page==='preferences'&&!searching||searching&&results.get('preferences')?.has(autosave?.field??''))&&autosave&&Object.hasOwn(labels,autosave.field)
   function apply(value:SessionDefaults){ storeSessionDefaults(value); save(value); void updateSettings({"mirai.sessions.defaultAgent":value.provider,"mirai.sessions.archiveDays":value.archiveDays,"mirai.sessions.accessMode":value.accessMode,"mirai.sessions.toolCalls":value.toolCalls}) }
   return <Page title={searching?local('Resultados da busca','Search results'):settingsTitle(page)} className="settings-detail"
-    lede={automatic?t('autosaveHint'):page==='shortcuts'?local('Personalize as combinações de cada ação e suas condições de execução.','Customize each action’s shortcuts and activation conditions.'):undefined}
-    actions={<>{automatic&&!searching&&<ResetAction keys={preferenceKeys(page)} scope="page"/>}<ResetAction keys={preferenceKeys()} scope="global" shortcuts/></>}
-    titleExtra={automatic&&<span role="status" className="save-status" data-save-state={autosave?.phase}>
-      {autosave?.phase==='saving'?t('saving'):autosave?.phase==='saved'&&page!=='appearance'?'✓ '+t('settingsSaved'):failed?t('unsaved'):''}
-    </span>}>
+    titleExtra={<>
+      {automatic&&autosave&&<span role="status" className="save-status" data-save-state={autosave.phase}>
+        {autosave.phase==='saving'?t('saving'):autosave.phase==='saved'?(page==='appearance'&&!searching?'':'✓ '+t('settingsSaved')):t('unsaved')}
+      </span>}
+      {!searching&&(automatic||page==='shortcuts')&&<ResetAction keys={page==='shortcuts'?[]:preferenceKeys(page)} scope="page" shortcuts={page==='shortcuts'} menu/>}
+    </>}>
     {automatic&&failed&&!inline&&<div className="save-failure" role="alert">{t('settingsSaveFailed')}
       <button type="button" onClick={autosave.retry}>{t('retryProjectPreparation')}</button></div>}
-    <div className="settings-search-bar">
-     <label className="settings-global-query">{local('Buscar configurações e atalhos','Search settings and shortcuts')}<input type="search" data-settings-search ref={searchInput} value={search.query} onChange={event=>setSearch({...search,query:event.target.value})} autoComplete="off"/></label>
-     <label className="settings-modified-filter"><input type="checkbox" data-settings-modified checked={search.modified} onChange={event=>setSearch({...search,modified:event.target.checked})}/>{local('Somente alteradas','Modified only')}</label>
-    </div>
+    {searching&&!!results.size&&<div className="settings-result-controls"><button type="button" className="ghost-button" onClick={()=>{setSearch(emptySearch);focusSearch()}}>{t('clearSearch')}</button></div>}
     <ResetFeedback/><PreferenceConflicts/>{error&&<p role="alert">{error}</p>}
     {searching?<section className="settings-search-results">
-      {!results.size&&<div role="status">{local('Nenhuma configuração encontrada','No settings found')} <button type="button" onClick={()=>setSearch(emptySearch)}>{t('clearSearch')}</button></div>}
+      {!results.size&&<div role="status">{local('Nenhuma configuração encontrada','No settings found')} <button type="button" onClick={()=>{setSearch(emptySearch);focusSearch()}}>{t('clearSearch')}</button></div>}
       {pages.filter(item=>results.has(item.id)).map(item=>{
        const filter=results.get(item.id)!
        return <section key={item.id} data-result-category={item.id}><h2>{item.title} <small>({filter.size})</small></h2>
-        {item.id==='preferences'?<PreferenceFields filter={filter}/>:item.id==='appearance'?<Appearance filter={filter}/>:item.id==='sessions'?<SessionFields defaults={defaults} apply={apply} agents={agents} filter={filter}/>:item.id==='archive'?<ArchiveDays defaults={defaults} apply={apply}/>:item.id==='shortcuts'?<Shortcuts only={filter} embedded/>:null}
+        {item.id==='preferences'?<PreferenceFields filter={filter}/>:item.id==='appearance'?<Appearance filter={filter}/>:item.id==='sessions'?<SessionFields defaults={defaults} apply={apply} agents={agents} filter={filter}/>:item.id==='archive'?<ArchiveDays defaults={defaults} apply={apply}/>:item.id==='shortcuts'?<Shortcuts only={filter} embedded filters={shortcutFilters} setFilters={setShortcutFilters}/>:null}
        </section>
       })}
-    </section>:page==='advanced'||page==='preferences'? <JsonSettings advanced={page==='advanced'}/> : page==='updates' ? <UpdateSettings/> : page==='sessions' ? <SessionFields defaults={defaults} apply={apply} agents={agents} configureAgents={configureAgents}/> : page==='shortcuts' ? <Shortcuts/> : page==='appearance' ? <Appearance/> : <ArchiveDays defaults={defaults} apply={apply}/>}
+    </section>:page==='advanced'||page==='preferences'? <JsonSettings advanced={page==='advanced'}/> : page==='updates' ? <UpdateSettings/> : page==='sessions' ? <SessionFields defaults={defaults} apply={apply} agents={agents} configureAgents={configureAgents}/> : page==='shortcuts' ? <Shortcuts filters={shortcutFilters} setFilters={setShortcutFilters}/> : page==='appearance' ? <Appearance/> : <ArchiveDays defaults={defaults} apply={apply}/>}
   </Page>
 }
 
@@ -113,17 +136,17 @@ export function SessionFields({defaults,apply,agents,configureAgents,filter}:{de
  const clients=agentOptions(agents.inventory)
  const show=(key:string)=>!filter||filter.has(key)
  return <>
-   {show('mirai.sessions.defaultAgent')&&<SettingsGroup title={t('defaultAgent')} group="agent">
+   {show('mirai.sessions.defaultAgent')&&<SettingsGroup group="agent">
     <PreferenceRow name="mirai.sessions.defaultAgent" id="mirai.sessions.defaultAgent" title={t('defaultAgent')}><select id="mirai.sessions.defaultAgent" aria-label={t('defaultAgent')} value={defaults.provider}
       onChange={e=>{const client=clients.find(item=>item.id===e.target.value);if(client&&selectableAgent(client))apply({...defaults,provider:client.id})}}>
      {clients.map(client=><option key={client.id} value={client.id} disabled={!selectableAgent(client)}>{agentOptionLabel(client)}</option>)}
     </select></PreferenceRow>
     {!filter&&configureAgents&&<SettingsRow title={t('agentSetupTitle')}><div className="agent-configuration"><button type="button" className="ghost-button" onClick={configureAgents}>{t('agentSetupTitle')}</button>{agents.checking&&<p role="status">{t('agentSetupChecking')}</p>}</div></SettingsRow>}
    </SettingsGroup>}
-   {show('mirai.sessions.accessMode')&&<SettingsGroup title={t('defaultAccessMode')} group="access">
+   {show('mirai.sessions.accessMode')&&<SettingsGroup group="access">
     <PreferenceRow name="mirai.sessions.accessMode" title={t('defaultAccessMode')} description={t('defaultAccessModeHint')}><AccessModePicker label={t('defaultAccessMode')} value={defaults.accessMode} onChange={accessMode=>apply({...defaults,accessMode})}/></PreferenceRow>
    </SettingsGroup>}
-   {show('mirai.sessions.toolCalls')&&<SettingsGroup title={t('toolCalls')} group="display">
+   {show('mirai.sessions.toolCalls')&&<SettingsGroup group="display">
     <PreferenceRow name="mirai.sessions.toolCalls" id="mirai.sessions.toolCalls" title={t('toolCalls')} description={t('toolCallDisplayHint')}><select id="mirai.sessions.toolCalls" value={defaults.toolCalls} onChange={e=>apply({...defaults,toolCalls:e.target.value as ToolCalls})}>
      {Object.entries(toolCallLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
     </select></PreferenceRow>
@@ -134,7 +157,7 @@ export function ArchiveDays({defaults,apply}:{defaults:SessionDefaults;apply:(de
  const [text,setText]=useState(String(defaults.archiveDays))
  useEffect(()=>setText(String(defaults.archiveDays)),[defaults.archiveDays])
  const days=Number(text),valid=Number.isSafeInteger(days)&&days>0
- return <SettingsGroup title={t('archiving')} group="retention">
+ return <SettingsGroup group="retention">
   <PreferenceRow name="mirai.sessions.archiveDays" id="mirai.sessions.archiveDays" title={t('defaultDeletionPeriodDays')} description={t('defaultDeletionPeriodHint')} error={!valid&&<p role="alert">{t('invalidDeletionPeriod')}</p>}>
    <input id="mirai.sessions.archiveDays" type="number" inputMode="numeric" min={1} step={1} required value={text}
     onChange={e=>{setText(e.target.value);const value=Number(e.target.value);if(Number.isSafeInteger(value)&&value>0)apply({...defaults,archiveDays:value})}}/>

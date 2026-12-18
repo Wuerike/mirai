@@ -4,7 +4,7 @@ import {useLocale} from './locale'
 import {useProfile} from './profile'
 import {t} from './text'
 import {Icon} from '../Icon'
-import {defaultPreference,modifiedPreference,preferenceKeys,ResetAction} from './settingsReset'
+import {defaultPreference,modifiedPreference,ResetAction} from './settingsReset'
 
 export function SettingsSection({title,description,children}:{title?:ReactNode;description?:ReactNode;children:ReactNode}){
  return <section className="settings-section">
@@ -12,9 +12,9 @@ export function SettingsSection({title,description,children}:{title?:ReactNode;d
   {children}
  </section>
 }
-export function SettingsGroup({title,children,actions,group}:{title:ReactNode;children:ReactNode;actions?:ReactNode;group?:string}){
+export function SettingsGroup({title,children,actions,group}:{title?:ReactNode;children:ReactNode;actions?:ReactNode;group?:string}){
  return <section className="settings-group" data-settings-group={group}>
-  <header className="settings-group-heading"><h3>{title}</h3>{actions??(group&&preferenceKeys(undefined,group).length>0&&<ResetAction keys={preferenceKeys(undefined,group)} scope="group"/>)}</header>
+  {(title||actions)&&<header className="settings-group-heading">{title&&<h3>{title}</h3>}{actions}</header>}
   <div className="settings-card">{children}</div>
  </section>
 }

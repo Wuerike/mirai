@@ -415,7 +415,7 @@ export function startKeyboard(){
    const removed=canonicalRules().some(rule=>rule.command==='-'+old.rule?.command&&(!rule.key||normalizeKey(rule.key)===normalizeKey(combo)))
    if(removed){stop();return}
   }
-  if(event.key==='Tab'&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!terminal&&!target.closest('.settings-detail,dialog[open],:popover-open'))event.preventDefault()
+  if(event.key==='Tab'&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!terminal&&!target.closest('.settings-detail,.settings-navigation,dialog[open],:popover-open'))event.preventDefault()
  },true)
  let ignored=false
  const focus=(target:Element|null)=>{

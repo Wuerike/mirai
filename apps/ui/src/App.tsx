@@ -425,7 +425,7 @@ export function App() {
           onClick={()=>{setNavPinned(true);setDrawer(undefined);setSection('settings')}}><Icon name="settings"/></button>
       </nav>
       <div className="sidebar-panel" hidden={!panelWidth}><nav aria-label={projectsView ? t('projects') : view==='archive' ? t('archiveSection') : settingsView ? t('settings') : t('activities')}><div key={view} className="nav-swap">
-        {settingsView ? <SettingsList defaults={defaults} selected={settingsPage} search={settingsSearch} select={page=>{setSettingsPage(page);setSettingsSearch({query:'',modified:false});setDrawer(undefined)}}/> :
+        {settingsView ? <SettingsList selected={settingsPage} search={settingsSearch} setSearch={setSettingsSearch} showResults={()=>setDrawer(undefined)} select={page=>{setSettingsPage(page);setSettingsSearch({query:'',modified:false});setDrawer(undefined)}}/> :
         projectsView ? <ProjectList projects={catalog.projects} selected={project?.id} adding={adding}
           select={id=>{setProjectId(id);setAdding(false);setDrawer(undefined)}} add={()=>openProjects(true)}/> :
         view==='archive' ? <section className="nav-group" aria-label={t('archiveSection')}><div className="nav-heading"><h2>{t('archiveSection')}</h2></div>
@@ -456,7 +456,7 @@ export function App() {
       {environments.filter(env=>env.error).map(env=><Notice key={env.id} className="main-notice" role="status">{env.issue ? formatMessage(env.issue,language) : env.error}</Notice>)}
       {tabError && <Notice tone="error" className="main-notice" role="alert">{tabError}</Notice>}
       {catalogError && projectsView && <Notice tone="error" className="main-notice" role="alert">{catalogError}</Notice>}
-      {settingsView ? <SettingsDetail key={settingsPage} page={settingsPage} defaults={defaults} save={setDefaults} search={settingsSearch} setSearch={setSettingsSearch}
+      {settingsView ? <SettingsDetail key={settingsPage} page={settingsPage} defaults={defaults} save={setDefaults} search={settingsSearch} setSearch={setSettingsSearch} focusSearch={()=>{setNavPinned(true);if(navCollapsed)setDrawer('navigation');else setDrawer(undefined);requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('[data-settings-search]')?.focus())}}
         agents={agents} configureAgents={setupKey?()=>setOpenSetup(setupKey):undefined}/> : projectsView ? loaded && (adding || !project ? <ProjectAdd environmentId={chosen.id} registered={catalog.projects.map(p=>p.path)}
           onSaved={async paths=>{
             const saved=(await refreshCatalog()).find(p=>p.path===paths.at(-1))
