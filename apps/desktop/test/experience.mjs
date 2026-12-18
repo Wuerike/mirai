@@ -7033,11 +7033,14 @@ for(const ac of ['01','02','03','04','05','06','07','08'])test('VSC-02 AC-'+ac+'
  await openThemes(page)
  if(ac==='08')await page.blockNetwork()
  if(ac==='02'){
+  await waitFor(page,()=>!document.querySelector('[data-import-theme]').disabled)
   await themeClick(page,'[data-import-theme]')
+  await waitFor(page,()=>!document.querySelector('[data-import-vsix]').disabled&&document.querySelector('[data-theme-id="Mirai Ocean"]'))
   const files=['package.json','main.js','colors.json','icons.json','dot.svg']
   const contents=Object.fromEntries(await Promise.all(files.map(async file=>['extension/'+file,new Uint8Array(await readFile(join(dir,file)))])))
   await writeFile(join(page.dir,'manual.vsix'),zipSync(contents))
   await themeClick(page,'[data-import-vsix]')
+  await waitFor(page,()=>!document.querySelector('[data-import-vsix]').disabled)
  }
  await waitFor(page,()=>document.querySelector('[data-theme-id="Mirai Ocean"]'))
  assert.ok(await page.eval(()=>!!document.querySelector('[data-theme-id="ocean-icons"]')))
@@ -7051,7 +7054,7 @@ for(const ac of ['01','02','03','04','05','06','07','08'])test('VSC-02 AC-'+ac+'
  assert.equal(JSON.parse(await readFile(join(page.dir,'electron','themes.json'),'utf8'))[0].colors['editor.background'],'#193153')
  if(['02','04','05','08'].includes(ac)){
   await page.eval(()=>document.querySelector('[data-choice=iconTheme] [value="ocean-icons"][role=option]').click())
-  await waitFor(page,()=>document.querySelector('[data-choice=iconTheme] [aria-selected=true]')?.getAttribute('value')==='ocean-icons'||document.querySelector('[data-choice=iconTheme]')?.textContent.includes('ocean-icons'))
+  await waitFor(page,()=>document.querySelector('[data-choice=iconTheme] .choice-trigger')?.value==='ocean-icons')
   const installed=JSON.parse(await readFile(join(page.dir,'electron','themes.json'),'utf8'))
   assert.ok(installed.some(item=>item.kind==='icon'&&item.id==='ocean-icons'))
   assert.equal(JSON.parse(await readFile(page.settings,'utf8'))['workbench.iconTheme'],'ocean-icons')
