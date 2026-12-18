@@ -6,10 +6,19 @@ import {lazy,Suspense,useState} from 'react'
 import {choices,defaults,labels,fontSizeRange,isFontSize,invalidSetting} from '../../../../packages/contracts/src/catalog'
 import {saveDocument,updateSettings,useProfile} from './profile'
 const Editor=lazy(()=>import('../files/CodeEditor'))
+const preferenceNames:Record<string,Parameters<typeof t>[0]>={
+  'editor.fontFamily':'fontEditor',
+  'editor.fontSize':'sizeEditor',
+  'editor.fontLigatures':'fontLiga',
+  'editor.wordWrap':'wrapEditor',
+  'editor.minimap.enabled':'editorMini',
+  'terminal.integrated.fontFamily':'fontShell',
+  'terminal.integrated.fontSize':'sizeShell',
+}
 function Property({name,value}:{name:string,value:unknown}){
  const {autosave}=useProfile()
  const [draft,setDraft]=useState(typeof value==='object'?JSON.stringify(value):String(value))
- const title=labels[name]??name
+ const title=preferenceNames[name]?t(preferenceNames[name]):name
  const fallback=defaults[name as keyof typeof defaults]
  const restoreLabel=t('restorePreference')+' · '+title
  const font=isFontSize(name)
@@ -21,13 +30,13 @@ function Property({name,value}:{name:string,value:unknown}){
    if(font&&invalidSetting({[name]:input})){setErr(t('fontSizeInvalid',title));return}
    setErr('')
    void updateSettings({[name]:input})
-  }catch(error){setErr(String(error))}
+  }catch{setErr(t('invalidPreference',title))}
  }
  return <div className="preference-row">
  <label htmlFor={name}>{title}{labels[name]&&<small>{name}</small>}</label>
  <div className="preference-control">
  {options?<select id={name} name={name} autoComplete="off" spellCheck={false} value={String(value)} onChange={e=>void updateSettings({[name]:typeof value==='boolean'?e.target.value==='true':e.target.value})}>
- {options.map(o=><option key={o} value={o}>{o==='true'||o==='on'?'Ativado':o==='false'||o==='off'?'Desativado':o}</option>)}</select>:
+ {options.map(o=><option key={o} value={o}>{o==='true'||o==='on'?t('settingOn'):o==='false'||o==='off'?t('settingOff'):o}</option>)}</select>:
  <input {...(font?fontSizeRange:{})} aria-invalid={!!err} id={name} name={name} autoComplete="off" spellCheck={false} type={typeof value==='number'?'number':'text'} value={draft} onChange={e=>setDraft(e.target.value)} onBlur={()=>{if(draft!==(typeof value==='object'?JSON.stringify(value):String(value)))apply()}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/>}
  {font&&<small>{fontSizeRange.min}–{fontSizeRange.max} px</small>}
  {(font||value!==fallback)&&<button className="icon-button" data-restore={name} type="button"
@@ -55,31 +64,31 @@ export function JsonSettings({advanced=false}:{advanced?:boolean}){
   try{
    const files=await defaultFiles()
    setFile({doc,reference:true,text:files[doc],base:files[doc]})
-  }catch(error){setProblem(String(error))}
+  }catch{setProblem(t('defaultsError'))}
   finally{setLoading(false)}
  }
  if(file)return <section className="settings-file">
  <header className="settings-file-heading">
  <h3>{file.reference?'default-':''}{file.doc==='keys'?'keybindings.json':'settings.json'}</h3>
- {file.reference?<p>Somente leitura · Padrões do Mirai para esta plataforma. Copie apenas os itens que deseja personalizar para o seu arquivo.</p>:<p>{file.doc==='keys'?'Edite seus atalhos personalizados. Uma lista vazia [] mantém os atalhos padrão.':'Edite as mesmas preferências das telas de configurações. Um objeto vazio {} mantém os valores padrão.'}</p>}
- <p>{file.reference?'Ctrl+F para pesquisar':'JSON com comentários (JSONC) · Ctrl+Espaço para sugestões'}</p>
+ {file.reference?<p>{t('defaultsReadOnly')}</p>:<p>{file.doc==='keys'?t('editKeysHelp'):t('editSettingsHelp')}</p>}
+ <p>{file.reference?t('codeSearchHint'):t('jsonSuggestions')}</p>
  </header>
- <div className="settings-code"><Suspense fallback="Carregando editor…"><Editor readOnly={file.reference} path={file.doc==='keys'?'keybindings.json':'settings.json'} value={file.text} onChange={text=>setFile({...file,text})}/></Suspense></div>
+ <div className="settings-code"><Suspense fallback={t('loadingCodeEditor')}><Editor readOnly={file.reference} path={file.doc==='keys'?'keybindings.json':'settings.json'} value={file.text} onChange={text=>setFile({...file,text})}/></Suspense></div>
   {saveError&&<p role="alert">{saveError}</p>}
- <div className="settings-actions"><button data-close-json type="button" onClick={()=>{setSaveError('');setFile(undefined)}}>{file.reference?'Voltar':'Cancelar'}</button>
+ <div className="settings-actions"><button data-close-json type="button" onClick={()=>{setSaveError('');setFile(undefined)}}>{file.reference?t('returnSettings'):t('cancel')}</button>
  {!file.reference&&<button type="button" className="primary" onClick={async()=>{setSaveError('')
-  if(await saveDocument(file.doc,file.text,file.base,undefined,error=>setSaveError(String(error))))setFile(undefined)}}>Salvar</button>}</div>
+  if(await saveDocument(file.doc,file.text,file.base,undefined,error=>setSaveError(String(error))))setFile(undefined)}}>{t('save')}</button>}</div>
  </section>
  if(advanced)return <section className="settings-file">
- <p className="page-lede">Seus arquivos guardam personalizações e valores migrados. Consulte os padrões separadamente para ver o que o Mirai usa quando uma opção não foi definida.</p>
+ <p className="page-lede">{t('customFilesHint')}</p>
  {(['settings','keys'] as const).map(doc=><div className="settings-document" key={doc}>
- <div><h2>{doc==='settings'?'Preferências':'Atalhos de teclado'}</h2>
- <p>{doc==='settings'?'Ajustes de editor, terminal, aparência e sessões.':'Combinações de teclas, comandos e condições de foco.'}</p></div>
+ <div><h2>{doc==='settings'?t('preferencesHeading'):t('customKeysTitle')}</h2>
+ <p>{doc==='settings'?t('settingsFileScope'):t('keysFileScope')}</p></div>
  <div className="settings-actions">
- <button type="button" disabled={loading} data-defaults={doc} onClick={()=>void showDefaults(doc)}>Ver padrões</button>
- <button type="button" disabled={loading} data-json={doc} onClick={()=>setFile({doc,base:state[doc],text:state[doc]})}>Editar {doc==='settings'?'settings.json':'keybindings.json'}</button></div>
+ <button type="button" disabled={loading} data-defaults={doc} onClick={()=>void showDefaults(doc)}>{t('viewDefaults')}</button>
+ <button type="button" disabled={loading} data-json={doc} onClick={()=>setFile({doc,base:state[doc],text:state[doc]})}>{t('editPreferenceFile')} {doc==='settings'?'settings.json':'keybindings.json'}</button></div>
  </div>)}
- {loading&&<p role="status">Carregando padrões…</p>}
+ {loading&&<p role="status">{t('loadingDefaults')}</p>}
  {problem&&<p role="alert">{problem}</p>}
  <ImportPreview/>
  </section>

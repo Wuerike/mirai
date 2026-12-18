@@ -1,3 +1,4 @@
+import {t} from './text'
 import {useState} from 'react'
 import {applyPlan,planImport,type Item} from '../../../../packages/contracts/src/importPlan'
 import {appBindings,commandId} from './keymap'
@@ -32,19 +33,19 @@ export function ImportPreview(){
   }
  }
  return <details open={!!plan||!!undo||!!error} className="preference-transfer">
- <summary>Importar e exportar</summary>
- <label>Importar settings.json ou keybindings.json<input data-import-file type="file" accept=".json,.jsonc" onChange={e=>{const file=e.target.files?.[0];if(file)void preview(file)}}/></label>
- {error&&<p role="alert">{error}</p>}
- {plan&&<section><h3>Revisar alterações</h3>
- <div className="settings-actions"><button type="button" data-keep-all onClick={()=>select(false)}>Manter atuais</button>
- <button type="button" data-replace-all onClick={()=>select(true)}>Substituir conflitos</button></div>
+ <summary>{t('transferSettings')}</summary>
+ <label>{t('importSettingsOrKeys')}<input data-import-file type="file" accept=".json,.jsonc" onChange={e=>{const file=e.target.files?.[0];if(file)void preview(file)}}/></label>
+ {error&&<div role="alert">{t('importInvalid')}<details><summary>{t('technicalInfo')}</summary>{error}</details></div>}
+ {plan&&<section><h3>{t('reviewImport')}</h3>
+ <div className="settings-actions"><button type="button" data-keep-all onClick={()=>select(false)}>{t('keepCurrentValues')}</button>
+ <button type="button" data-replace-all onClick={()=>select(true)}>{t('replaceConflicts')}</button></div>
  <div className="import-list">{plan.items.map((item,i)=><label className="import-choice" key={item.name+JSON.stringify(item.value)}>
  <input type="checkbox" data-import-item disabled={item.status==='unsupported'} checked={item.selected} onChange={e=>select(e.target.checked,i)}/>
- <span>{item.name} · {item.status==='unsupported'?'Sem suporte':item.status==='conflict'?'Conflito':'Compatível'}
+ <span>{item.name} · {item.status==='unsupported'?t('unsupportedItem'):item.status==='conflict'?t('conflictingItem'):t('supportedItem')}
  <small>{JSON.stringify(item.current)??'—'} → {JSON.stringify(item.value)}</small></span></label>)}</div>
- <div className="settings-actions"><button type="button" onClick={()=>setPlan(undefined)}>Cancelar</button>
- <button type="button" className="primary" data-apply-import onClick={()=>void apply()}>Importar</button></div></section>}
- {undo&&<button type="button" data-undo-import onClick={async()=>{if(await saveDocument(undo.doc,undo.base,undo.next))setUndo(undefined)}}>Desfazer importação</button>}
+ <div className="settings-actions"><button type="button" onClick={()=>setPlan(undefined)}>{t('cancel')}</button>
+ <button type="button" className="primary" data-apply-import onClick={()=>void apply()}>{t('applyImport')}</button></div></section>}
+ {undo&&<button type="button" data-undo-import onClick={async()=>{if(await saveDocument(undo.doc,undo.base,undo.next))setUndo(undefined)}}>{t('undoImport')}</button>}
  <ExportSettings commands={commands}/>
  </details>
 }

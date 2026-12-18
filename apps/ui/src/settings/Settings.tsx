@@ -16,12 +16,12 @@ import {agentOptionLabel,agentOptions,selectableAgent,type useAgentInventory} fr
 export type SettingsPage = 'advanced'| 'preferences'| 'shortcuts'| 'appearance'| 'sessions'|'archive'|'updates'
 
 const pages:{id:SettingsPage;title:string;value:(defaults:SessionDefaults)=>string}[] = [
-  {id:'preferences',title:'Editor e terminal',value:()=> 'Fontes e exibição'},
+  {id:'preferences',get title(){return t('editorAndTerminal')},value:()=>t('fontsDisplay')},
   {id:'sessions',get title(){return t('sessions')},value:d=>modeLabels[d.accessMode]},
   {id:'shortcuts',get title(){return t('keyboardShortcuts')},value:()=>t('keyBindings')},
   {id:'appearance',get title(){return t('appearanceAndLanguage')},value:()=>t('themeAndColors')},
   {id:'updates',get title(){return t('updates')},value:()=>t('updateCheckVersion')},
-  {id:'advanced',title:'Configuração avançada',value:()=> 'Arquivos JSONC e importação'},
+  {id:'advanced',get title(){return t('advancedSettings')},value:()=>t('filesAndImports')},
   {id:'archive',get title(){return t('archiving')},value:d=>t(d.archiveDays===1 ? 'deleteAfterOneDay' : 'deleteAfterDays',d.archiveDays)},
 ]
 export const settingsTitle=(page:SettingsPage)=>pages.find(p=>p.id===page)!.title
