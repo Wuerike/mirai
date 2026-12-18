@@ -375,6 +375,11 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    saveProjectsCount: "Salvar {0} projetos",
+    skipFolders: "{0} pastas serão ignoradas.",
+    skipFolder: "1 pasta será ignorada.",
+    registeredCount: "Projetos salvos neste lote · {0}",
+    finishImport: "Concluir",
     stopRequested: "Interrupção solicitada. Aguardando resposta do agente…",
     emptyWrite: "Arquivo vazio",
     previewFileContents: "Ver destino e conteúdo proposto",

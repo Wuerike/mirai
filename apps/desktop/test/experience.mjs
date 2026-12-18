@@ -330,7 +330,7 @@ test('PACK-110 Retorno seleciona cada projeto novo uma vez',async t=>{
   const first=await projectRepository(page,'Relatórios'),second=await projectRepository(page,'Documentos')
   await openProjectRegistration(page)
   await chooseRegistrationFolders(page,[first,first+'/.',project+'/.',second],['Relatórios','Documentos'])
-  await clickAgentControl(page,'.clone-form button[type=submit]','Salvar projetos')
+  await clickAgentControl(page,'.clone-form button[type=submit]','Salvar 2 projetos')
   await waitFor(page,()=>!document.querySelector('.clone-form')&&document.querySelectorAll('.picked-project').length===3)
   await waitFor(page,()=>{
     const branches=[...document.querySelectorAll('.picked-project select')]
@@ -360,13 +360,13 @@ test('PACK-121 Erro parcial indica a pasta e preserva o formulário',async t=>{
   await openProjectRegistration(page)
   await chooseRegistrationFolders(page,[working,stale],['Documentos','Pasta a corrigir'])
   git(stale,'branch','-m','nova-branch')
-  await clickAgentControl(page,'.clone-form button[type=submit]','Salvar projetos')
+  await clickAgentControl(page,'.clone-form button[type=submit]','Salvar 2 projetos')
   await waitFor(page,()=>document.querySelector('.clone-entry [role=alert]')?.textContent==='Selecione uma branch disponível no clone')
   assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.clone-entry code')].map(code=>code.textContent)),[stale])
   assert.deepEqual(await activityFormValues(page),values)
   assert.deepEqual((await packCommand(page,'catalog.list',projectEnvironment(page))).projects.map(p=>p.name),['Documentos','Revisão'])
   await clickAgentControl(page,'.clone-entry button','Remover')
-  await clickAgentControl(page,'.clone-form button[type=submit]','Salvar projeto')
+  await clickAgentControl(page,'.clone-form button[type=submit]','Concluir')
   await waitFor(page,()=>!document.querySelector('.clone-form')&&document.querySelectorAll('.picked-project').length===2)
   await waitFor(page,()=>{
     const branches=[...document.querySelectorAll('.picked-project select')]

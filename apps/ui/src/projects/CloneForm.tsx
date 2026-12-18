@@ -13,6 +13,7 @@ export function CloneForm({environmentId,registered,onSaved,onCancel}:{environme
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
   const valid=entries.filter(entry=>!entry.error)
+  const ignored=entries.length-valid.length
   const update=(path:string,change:Partial<Entry>)=>setEntries(current=>current.map(entry=>entry.path===path ? {...entry,...change} : entry))
   async function pick(){
     setError('')
@@ -56,8 +57,12 @@ export function CloneForm({environmentId,registered,onSaved,onCancel}:{environme
           change={reference=>update(entry.path,{reference})}/>}
       <button type="button" className="ghost-button" disabled={busy} onClick={()=>setEntries(current=>current.filter(item=>item.path!==entry.path))}>{t('remove')}</button>
     </div>)}
+    <div role="status">
+      {!!savedPaths.length&&<p>{t('registeredCount',savedPaths.length)}</p>}
+      {!!ignored&&<p>{ignored===1?t('skipFolder'):t('skipFolders',ignored)}</p>}
+    </div>
     {(entries.length>0 || savedPaths.length>0) && <button type="submit" className="primary" disabled={busy || (entries.length>0 && !valid.length) || valid.some(entry=>!entry.reference)}>
-      {valid.length>1 ? t('saveProjects') : t('saveProject')}</button>}
+      {busy?t('saving'):!entries.length?t('finishImport'):valid.length>1?t('saveProjectsCount',valid.length):t('saveProject')}</button>}
     {onCancel && <button type="button" disabled={busy} onClick={onCancel}>{t('cancel')}</button>}
     {error && <p role="alert">{error}</p>}
   </form>

@@ -373,6 +373,11 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    saveProjectsCount: "Save {0} projects",
+    skipFolders: "{0} folders will be skipped.",
+    skipFolder: "1 folder will be skipped.",
+    registeredCount: "Projects saved in this batch · {0}",
+    finishImport: "Finish",
     stopRequested: "Stop requested. Waiting for the agent…",
     emptyWrite: "Empty file",
     previewFileContents: "Show destination and proposed contents",
