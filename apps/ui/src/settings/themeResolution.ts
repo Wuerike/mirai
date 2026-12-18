@@ -16,13 +16,26 @@ export function useThemes(){
 }
 let priorColor:LocalTheme|undefined,priorIcon:LocalTheme|undefined
 let lastPreset:keyof typeof presets='dark'
+const historyKey='mirai.lastValidThemes'
+function themeHistory():{color?:string;icon?:string|null;preset?:keyof typeof presets}{
+ try{return JSON.parse(localStorage.getItem(historyKey)??'{}')}catch{return {}}
+}
 export function resolveCurrent(){
- const {values}=profile()
- const color=resolveTheme('color',String(values['workbench.colorTheme']),catalog.items,priorColor)
+ const {values}=profile(),history=themeHistory()
+ const previousColor=priorColor??catalog.items.find(item=>item.kind==='color'&&item.id===history.color)
+ const previousIcon=priorIcon??catalog.items.find(item=>item.kind==='icon'&&item.id===(history.icon??'vs-seti'))
+ const colorId=String(values['workbench.colorTheme'])
+ const iconId=values['workbench.iconTheme']===null?null:String(values['workbench.iconTheme']??'vs-seti')
+ const color=resolveTheme('color',colorId,catalog.items,previousColor)
  const seti=catalog.items.find(item=>item.kind==='icon'&&item.id==='vs-seti')
- const icon=resolveTheme('icon',String(values['workbench.iconTheme']??'vs-seti'),catalog.items,priorIcon??seti)
+ const icon=resolveTheme('icon',iconId,catalog.items,history.icon===null?undefined:previousIcon??seti)
  priorColor=color.theme;priorIcon=icon.theme
- if(!color.missing)lastPreset=color.theme?(color.theme.light?'light':'dark'):values['workbench.colorTheme'] as keyof typeof presets
+ if(!color.missing){
+  lastPreset=color.theme?(color.theme.light?'light':'dark'):colorId as keyof typeof presets
+  history.color=colorId;history.preset=lastPreset
+ }else if(history.preset&&Object.hasOwn(presets,history.preset))lastPreset=history.preset
+ if(!icon.missing)history.icon=iconId
+ try{localStorage.setItem(historyKey,JSON.stringify(history))}catch{/* Profile storage may be unavailable in a test renderer. */}
  return {color,icon,lastPreset}
 }
 export function applyCurrent(){

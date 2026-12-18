@@ -11,6 +11,7 @@ import { mkdir, readFile, readdir, realpath, rename, rm as removeFile, writeFile
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { build } from 'esbuild'
+import {zipSync} from 'fflate'
 import test, { before } from 'node:test'
 import { buildFixtures, desktop, newTab, waitFor } from './harness.mjs'
 import { watchAuthorization } from '../packaging/update-smoke.mjs'
@@ -7030,7 +7031,14 @@ for(const ac of ['01','02','03','04','05','06','07','08'])test('VSC-02 AC-'+ac+'
  const dir=await demoTheme(page,'1.0.0',ac==='02')
  const base=await readFile(page.settings,'utf8')
  await openThemes(page)
- if(ac==='02')await themeClick(page,'[data-import-theme]')
+ if(ac==='08')await page.blockNetwork()
+ if(ac==='02'){
+  await themeClick(page,'[data-import-theme]')
+  const files=['package.json','main.js','colors.json','icons.json','dot.svg']
+  const contents=Object.fromEntries(await Promise.all(files.map(async file=>['extension/'+file,new Uint8Array(await readFile(join(dir,file)))])))
+  await writeFile(join(page.dir,'manual.vsix'),zipSync(contents))
+  await themeClick(page,'[data-import-vsix]')
+ }
  await waitFor(page,()=>document.querySelector('[data-theme-id="Mirai Ocean"]'))
  assert.ok(await page.eval(()=>!!document.querySelector('[data-theme-id="ocean-icons"]')))
  assert.equal(await readFile(page.settings,'utf8'),base)
@@ -7041,11 +7049,19 @@ for(const ac of ['01','02','03','04','05','06','07','08'])test('VSC-02 AC-'+ac+'
  if(ac==='03')await evidence(page,'09-temas')
  assert.equal(JSON.parse(await readFile(page.settings,'utf8'))['workbench.colorTheme'],'Mirai Ocean')
  assert.equal(JSON.parse(await readFile(join(page.dir,'electron','themes.json'),'utf8'))[0].colors['editor.background'],'#193153')
+ if(['02','04','05','08'].includes(ac)){
+  await page.eval(()=>document.querySelector('[data-choice=iconTheme] [value="ocean-icons"][role=option]').click())
+  await waitFor(page,()=>document.querySelector('[data-choice=iconTheme] [aria-selected=true]')?.getAttribute('value')==='ocean-icons'||document.querySelector('[data-choice=iconTheme]')?.textContent.includes('ocean-icons'))
+  const installed=JSON.parse(await readFile(join(page.dir,'electron','themes.json'),'utf8'))
+  assert.ok(installed.some(item=>item.kind==='icon'&&item.id==='ocean-icons'))
+  assert.equal(JSON.parse(await readFile(page.settings,'utf8'))['workbench.iconTheme'],'ocean-icons')
+ }
  await assert.rejects(readFile(join(dir,'executed')),{code:'ENOENT'})
  if(ac==='05'){
   await removeFile(dir,{recursive:true});await page.reload()
   await waitFor(page,()=>getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim()==='#193153')
   assert.equal(await page.eval(()=>document.documentElement.style.getPropertyValue('--canvas')),'#193153')
+  assert.equal(JSON.parse(await readFile(page.settings,'utf8'))['workbench.iconTheme'],'ocean-icons')
  }
  if(ac==='06'){
   await demoTheme(page,'2.0.0');await themeClick(page,'[data-rescan]')
@@ -7056,11 +7072,15 @@ for(const ac of ['01','02','03','04','05','06','07','08'])test('VSC-02 AC-'+ac+'
 for(const ac of ['01','02','03','04','05','06'])test('VSC-04 AC-'+ac+' Missing themes',async t=>{
  const page=await settingsPage(t)
  const request='{"workbench.colorTheme":"Mirai Ocean","workbench.iconTheme":"absent"}'
+ if(ac==='02'){
+  await writeFile(page.settings,'{"workbench.colorTheme":"light","workbench.iconTheme":"vs-seti"}')
+  await waitFor(page,()=>document.documentElement.dataset.theme==='light')
+ }
  await writeFile(page.settings,request)
  await openThemes(page)
  await waitFor(page,()=>document.querySelector('[data-missing=color]'))
- assert.match(await page.eval(()=>document.querySelector('[data-missing=color]').textContent),/Mirai Ocean.*dark/)
- assert.equal(await page.eval(()=>document.documentElement.dataset.theme),'dark')
+ assert.match(await page.eval(()=>document.querySelector('[data-missing=color]').textContent),ac==='02'?/Mirai Ocean.*light/:/Mirai Ocean.*dark/)
+ assert.equal(await page.eval(()=>document.documentElement.dataset.theme),ac==='02'?'light':'dark')
  await demoTheme(page,'1.0.0',ac==='05')
  await themeClick(page,ac==='05'?'[data-import-theme]':'[data-rescan]')
  await waitFor(page,()=>document.documentElement.style.getPropertyValue('--canvas')==='#193153')

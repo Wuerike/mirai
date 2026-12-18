@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { platform, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -104,6 +105,10 @@ test('TERM-01 eco real do PTY aparece no p95 de até 50 ms', () => {
 test('VSC SQL compares TextMate engines in Electron', async t => {
   const { build } = await import('esbuild')
   const sql = await readFile('apps/service/test/fixtures/schema-v2.sql', 'utf8')
+  const reference=JSON.parse(await readFile('apps/service/test/fixtures/sql-textmate-reference.json','utf8'))
+  const lines=sql.trimEnd().split(/\r?\n/)
+  const sha=value=>createHash('sha256').update(value).digest('hex')
+  assert.equal(sha(lines.join('\n')),reference.inputSha256)
   const page = await desktop(t)
   const results = []
   for (const [engine, factory] of [
@@ -122,22 +127,29 @@ test('VSC SQL compares TextMate engines in Electron', async t => {
           const core = await createHighlighterCore({ langs:[sql], themes:[dark], engine:engine() })
           const grammar = core.getLanguage('sql')
           const ready = performance.now()
-          let state = null, tokens = 0
+          let state = null, tokens = 0, scopes=[]
           for (const line of lines) {
             const result = grammar.tokenizeLine(line, state, 500)
             if (result.stoppedEarly) throw Error('SQL timeout')
             state = result.ruleStack
             tokens += result.tokens.length
+            scopes.push(JSON.stringify(result.tokens.map(token=>[token.startIndex,token.endIndex,token.scopes])))
           }
           const end = performance.now()
           core.dispose()
-          return { openMs: ready-start, tokenizeMs: end-ready, tokens, lines: lines.length }
+          return { openMs: ready-start, tokenizeMs: end-ready, tokens, lines: lines.length, scopes }
         }` },
     })
     const sample = await page.probe(bundle.text + '\n globalThis.sqlProbe(' + JSON.stringify(sql.trimEnd().split(/\r?\n/)) + ')')
     assert.ok(sample.tokens > sample.lines)
-    results.push({ engine, bytes: bundle.contents.length, ...sample })
+    const {scopes,...metrics}=sample
+    assert.equal(scopes.length,reference.lines.length)
+    const differences=scopes.flatMap((line,index)=>sha(line)===reference.lines[index]?[]:[index+1])
+    assert.ok(Number.isFinite(metrics.openMs)&&metrics.openMs>=0&&Number.isFinite(metrics.tokenizeMs)&&metrics.tokenizeMs>=0)
+    results.push({ engine, bytes: bundle.contents.length, ...metrics,differences })
   }
-  t.diagnostic(JSON.stringify(results))
+  assert.equal(results.length,2)
+  assert.deepEqual(results.find(item=>item.engine==='oniguruma').differences,[])
+  t.diagnostic(JSON.stringify({reference:reference.revision,results,sizeDifference:results[1].bytes-results[0].bytes}))
   if (process.env.MIRAI_EVIDENCE) await writeFile(join(process.env.MIRAI_EVIDENCE, 'sql.json'), JSON.stringify(results, null, 2))
 })

@@ -18,7 +18,7 @@ async function start() {
   const language = desktopLocale(app.getPath('userData'),process.env.MIRAI_FIXTURE_LOCALE)
   const {Preferences}=require("../src/preferences.ts")
   const themes=require("../src/themeCatalog.ts").themeManager(app.getPath("userData"),join(dir,"extensions"),resolve('dist/ui/seti'))
-  ipcMain.handle("themes",(_,action,id,kind)=>action==="folder"?themes("preview",undefined,undefined,join(dir,"manual")):themes(action,id,kind))
+  ipcMain.handle("themes",(_,action,id,kind)=>action==="folder"?themes("preview",undefined,undefined,join(dir,"manual")):action==="vsix"?themes("preview",undefined,undefined,join(dir,"manual.vsix")):themes(action,id,kind))
   const prefs=new Preferences(app.getPath("userData"),()=>{for(const win of BrowserWindow.getAllWindows())win.webContents.send("preferences:changed")})
   ipcMain.handle('preferences:defaults',(_,settings,keys)=>prefs.writeDefaults(settings,keys))
   ipcMain.handle("preferences:open",(_,settings,keys,initialize)=>prefs.open(settings,keys,initialize))
@@ -147,6 +147,7 @@ async function start() {
           result = await probe.webContents.executeJavaScript(value)
         } finally { probe.destroy() }
       }
+      if(action==='blockNetwork')window.webContents.session.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*']},(_details,callback)=>callback({cancel:true}))
       if (action === 'eval') result = await window.webContents.executeJavaScript(value, true)
       if (action === 'secondWindow') {
         secondWindow = new BrowserWindow({...options,show:false,webPreferences:{...options.webPreferences,backgroundThrottling:false,offscreen:true}})

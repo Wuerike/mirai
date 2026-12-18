@@ -70,7 +70,7 @@ export function Appearance(){
         :(en?'Mirai saves a local copy of compatible VS Code themes when it starts.':'Ao iniciar, o Mirai salva uma cópia local dos temas compatíveis do VS Code.')}</p>
       <div className="settings-actions">
         <button type="button" disabled={busy} data-import-theme onClick={()=>void run('folder')}>{en?'Import folder':'Importar pasta'}</button>
-        <button type="button" disabled={busy} onClick={()=>void run('vsix')}>{en?'Import VSIX':'Importar VSIX'}</button>
+        <button type="button" disabled={busy} data-import-vsix onClick={()=>void run('vsix')}>{en?'Import VSIX':'Importar VSIX'}</button>
         <button type="button" className="ghost-button" disabled={busy} data-rescan onClick={()=>void loadCatalog()}>{en?'Scan again':'Procurar novamente'}</button>
       </div>
     </section>
