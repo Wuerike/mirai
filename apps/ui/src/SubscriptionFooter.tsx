@@ -37,7 +37,7 @@ function details(row:SubscriptionUsage){
 type Accounts=Partial<Record<ProviderName,SubscriptionUsage|null|'unavailable'>>
 type UsageView={key:string;accounts:Accounts;busy:boolean}
 
-export const SubscriptionFooter=memo(function SubscriptionFooter({target,inventory,checking}:{target?:Target;inventory?:AgentInventoryState;checking:boolean}){
+export const SubscriptionFooter=memo(function SubscriptionFooter({target,inventory,checking,updatesVisible}:{updatesVisible?:boolean;target?:Target;inventory?:AgentInventoryState;checking:boolean}){
   useLocale()
   const environmentId=target?.environmentId,workspaceId=target?.workspaceId
   const clients=useMemo(()=>detectedAgents(inventory),[inventory])
@@ -134,6 +134,6 @@ export const SubscriptionFooter=memo(function SubscriptionFooter({target,invento
         <Icon name="refresh"/>{busy?t('refreshing'):t('refresh')}
       </button></div>
     </dialog>}
-    <UpdateNotice/>
+    <UpdateNotice inline={updatesVisible}/>
   </footer>
 })

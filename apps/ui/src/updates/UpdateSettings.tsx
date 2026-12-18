@@ -24,7 +24,7 @@ export function UpdateSettings() {
     try { await window.mirai!.updates!.act('check') }
     catch { setFailed(true) }
   }
-  return <section className="update-settings">
+  return <section className="update-settings" id="update-settings" tabIndex={-1} aria-label={t('updateTitle')}>
     <div className="update-summary">
       <div>
         <h2>{t('updateInstalled',installed)}</h2>
@@ -38,7 +38,7 @@ export function UpdateSettings() {
     {attempt?.result==='success' && attempt.version===installed &&
       <p role="status" className="update-success"><Icon name="checkCircle"/>{t('updateSuccess',installed)}</p>}
     {details && (hidden && hidden===offer?.offerId ?
-      <button type="button" onClick={()=>setHidden(undefined)}>{t('updateShow')}</button> :
+      <button type="button" data-show-offer onClick={()=>setHidden(undefined)}>{t('updateShow')}</button> :
       <UpdateDetails state={state} dismiss={()=>setHidden(offer?.offerId)}/>)}
   </section>
 }

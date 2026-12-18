@@ -12,10 +12,18 @@ export function useUpdates() {
   return state
 }
 
-export function UpdateNotice() {
+export function UpdateNotice({inline}:{inline?:boolean}) {
   const state = useUpdates()
   const notice = state && updateView(state,locale()).notice
   if (!state || !notice) return null
+  if(inline)return <button type="button" className="update-notice" aria-controls="update-settings" onClick={()=>{
+    const target=document.getElementById('update-settings')
+    target?.querySelector<HTMLButtonElement>('[data-show-offer]')?.click()
+    target?.focus()
+    target?.scrollIntoView({block:'nearest'})
+  }}>
+    <Icon name={state.actions.includes('install')?'checkCircle':'pull'}/><span>{notice}</span>
+  </button>
   return <NoticePanel key={state.offer?.offerId} state={state} notice={notice}/>
 }
 
