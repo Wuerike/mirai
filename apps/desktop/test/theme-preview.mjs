@@ -19,7 +19,7 @@ test('Inline theme preview stays with the selected extension theme',async t=>{
  await click('.rail-settings')
  await click('[data-settings-page=appearance]')
  await click('[data-rescan]')
- const base=await readFile(page.settings,'utf8')
+ const base=await readFile(join(page.dir,'electron','settings.json'),'utf8')
  const toggle='[data-theme-id="Day"] [data-preview]'
  await click('[data-theme-id="Night"] [data-preview]')
  await click(toggle)
@@ -28,7 +28,7 @@ test('Inline theme preview stays with the selected extension theme',async t=>{
  assert.match(await page.eval(()=>document.querySelector('[data-theme-id="Day"]').textContent),/Demo Pair/)
  await click(toggle)
  await waitFor(page,()=>!document.querySelector('[data-theme-preview]'))
- assert.equal(await readFile(page.settings,'utf8'),base)
+ assert.equal(await readFile(join(page.dir,'electron','settings.json'),'utf8'),base)
  await click(toggle)
  await click('[data-theme-id="Day"] [data-install]')
  await waitFor(page,()=>document.querySelector('[data-preference="theme"]').value==='Day')
