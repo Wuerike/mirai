@@ -375,6 +375,8 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    agentCommands: "Agent commands",
+    sessionPanels: "Session panels",
     sentToSession: "To session {0}",
     emptyModelFavorites: "Star a model to see it here.",
     saveProjectsCount: "Save {0} projects",

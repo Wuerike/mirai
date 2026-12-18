@@ -6261,7 +6261,7 @@ test('CMD-01 lista comandos do contexto atual',async t=>{
   await t.waitFor(async()=>assert.deepEqual(await slashLabels(page),['/mcp','/skills','/status','/inspecionar-codex']))
   assert.equal(await page.eval(s=>!!document.querySelector(s+' [role=status]'),slashMenu),false)
   assert.deepEqual(await page.eval(s=>[...document.querySelectorAll(s+' [role=option] small')].map(el=>el.textContent),slashMenu),[
-    'Manage the session’s connections and tools','Find and insert a skill','View the session, context, and limits',
+    'Gerenciar conexões e ferramentas da sessão','Procurar e inserir uma skill','Ver sessão, contexto e limites',
   ])
   await page.key('Escape')
   await page.type('compact')

@@ -377,6 +377,8 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    agentCommands: "Comandos do agente",
+    sessionPanels: "Painéis da sessão",
     sentToSession: "Para a sessão {0}",
     emptyModelFavorites: "Marque a estrela de um modelo para vê-lo aqui.",
     saveProjectsCount: "Salvar {0} projetos",

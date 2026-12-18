@@ -1,4 +1,4 @@
-import { t, translate } from '../settings/text'
+import { t } from '../settings/text'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { appError, command, isRecord, providerNames, resourceMention, type CodexPanel, type CodexSkill, type MentionResource } from '@mirai/contracts'
 import { Icon } from '../Icon'
@@ -150,7 +150,7 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
   const sessions = kind!=='@' ? [] : otherSessions.filter(other=>!other.ended && other.target.sessionId)
     .map(other=>resourceItem('session',other.target.sessionId!,other.title))
   const panels:Item[]=codex&&kind==='/'&&!inline?(Object.keys(panelDescriptions) as CodexPanel[]).map(panel=>({
-    key:panel,label:'/'+panel,description:translate('en',panelDescriptions[panel]),insert:'',panel,
+    key:panel,label:'/'+panel,description:t(panelDescriptions[panel]),insert:'',panel,
   })):[]
   const skills:Item[]=codex&&kind==='/'?codex.skills.map(skill=>({key:skill.path,label:'/'+skill.name,
     description:skill.description,insert:'',skill})):[]
@@ -203,7 +203,10 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
   }
   const node = open && <div className="composer-menu mention" ref={menu} role="listbox" aria-label={kind==='/' ? t('commands') : t('mentions')}>
     {note && <p className="composer-menu-note">{note}</p>}
-    {kind==='/' ? <>{items.filter(item=>!item.skill).map(item=>option(item))}
+    {kind==='/' ? <>{items.some(item=>item.panel)&&<p className="composer-menu-note">{t('sessionPanels')}</p>}
+    {items.filter(item=>item.panel).map(item=>option(item))}
+    {items.some(item=>!item.skill&&!item.panel)&&<p className="composer-menu-note">{t('agentCommands')}</p>}
+    {items.filter(item=>!item.skill&&!item.panel).map(item=>option(item))}
     {codexCommandsLoading && <p className="composer-menu-note" role="status">{t('loading')}</p>}
     {items.some(item=>item.skill)&&<fieldset className="menu-group mention-group" key="skills">
       <legend className="composer-menu-note">{t('codexSkills')}</legend>{items.filter(item=>item.skill).map(item=>option(item))}
