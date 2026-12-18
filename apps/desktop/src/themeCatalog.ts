@@ -16,7 +16,9 @@ async function mergeThemes(dir:string,sources:LocalTheme[],replace=false){
  for(const theme of sources){
   const id=key(theme)
   const old=catalog.get(id)
-  if(old?.installed&&!replace){
+  // Refresh legacy copies once to retain language rules and light variants.
+  const upgrade=theme.kind==='icon'&&old?.version===theme.version&&!old.iconFormat&&theme.iconFormat
+  if(old?.installed&&!replace&&!upgrade){
    if(theme.version.localeCompare(old.version,undefined,{numeric:true})>0)updates.set(id,theme.version)
    continue
   }

@@ -71,7 +71,7 @@ export async function discoverLocalThemes({users,installs}=themeLocations()){
  ])
  const unique=new Map<string,LocalTheme>()
  for(const theme of lists.flat()){
-  if(theme.kind==='icon'&&!Object.keys(theme.images).length)continue
+  if(theme.kind==='icon'&&!theme.iconFont&&!Object.keys(theme.images).length)continue
   const key=theme.kind+'/'+theme.id
   const prior=unique.get(key)
   if(!prior||theme.version.localeCompare(prior.version,undefined,{numeric:true})>0)unique.set(key,theme)

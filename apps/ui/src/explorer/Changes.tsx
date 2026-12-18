@@ -1,3 +1,5 @@
+import {FileIcon} from './FileIcon'
+import {useAppearance} from '../settings/appearance'
 import {changeLabel} from '../diff/Mode'
 import { shortcut } from '../settings/keyboard'
 import { t } from '../settings/text'
@@ -8,7 +10,7 @@ import { ConfirmDialog } from '../ui/Dialog'
 import { useAction } from '../ui/useAction'
 import type { WorkspaceProject } from '../worktrees/ProjectRow'
 import { gitClass, gitLetterNames } from './rules'
-import { baseName, fileKind, kindIcons, parentPath } from './tree'
+import { baseName, fileKind, parentPath } from './tree'
 import type { StatusEntry } from './RightSidebar'
 
 const changePaths = (change: Change) => change.from ? [change.path,change.from] : [change.path]
@@ -18,6 +20,7 @@ export function Changes({ target, project, entry, archived, open, active, onStat
   active?: { file?: string; staged?: boolean }
   target: Target; project: WorkspaceProject; entry?: StatusEntry; archived: boolean; open: (tab: WorkspaceTab) => void; onStatus: (status: Status) => void
 }) {
+  useAppearance()
   const { busy, error, run } = useAction()
   const [message, setMessage] = useState('')
   const [confirm, setConfirm] = useState<{ kind: 'stageAll' } | { kind: 'discard'; paths: string[] }>()
@@ -116,7 +119,7 @@ function ChangeGroup({ title, activePath, changes, fileAction, onDiff, all, each
       return <li key={change.path} className={'change-row'+gitClass(change.letter)}>
         <button type="button" className={'change-file kind-'+kind} aria-current={activePath===change.path ? 'page' : undefined}
           title={rename ?? change.path} onClick={() => onDiff(change)}>
-          <Icon name={kindIcons[kind]}/><span className="tree-name">{name}</span>
+          <FileIcon name={name}/><span className="tree-name">{name}</span>
           <span className="tree-dir">{rename ?? parentPath(change.path)}</span>
         </button>
         <span className="change-actions">

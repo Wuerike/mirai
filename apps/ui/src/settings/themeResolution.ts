@@ -25,7 +25,8 @@ export function resolveCurrent(){
  return {color,icon,lastPreset}
 }
 export function applyCurrent(){
- const {color,lastPreset}=resolveCurrent()
+ const {color,icon,lastPreset}=resolveCurrent()
+ setIconFont(icon.theme?.iconFont?.url)
  const {values}=profile()
  const colors={...color.theme?.colors,...values['workbench.colorCustomizations'] as Record<string,string>}
  applyExternal(lastPreset,colors,values['mirai.colors'] as Record<string,string>|undefined)
@@ -67,11 +68,15 @@ export async function loadCatalog(action='list',theme?:LocalTheme){
  }catch(err){catalog={...catalog,error:String(err)}}
  for(const fn of listeners)fn()
 }
-export function fileImage(name:string,folder=false,expanded=false){
- const theme=priorIcon
- if(!theme)return
- const key=name.toLowerCase()
- const suffix=key.split('.').slice(1).map((_,i)=>key.split('.').slice(i+1).join('.')).find(s=>theme.fileExtensions?.[s])
- const id=folder?theme.folderNames?.[key]??(expanded?theme.folderExpanded:undefined)??theme.folder:theme.fileNames?.[key]??(suffix?theme.fileExtensions?.[suffix]:undefined)??theme.file
- return id?theme.images[id]:undefined
+export function fileIconTheme(){return priorIcon}
+let currentFont:FontFace|undefined
+let currentUrl:string|undefined
+function setIconFont(url?:string){
+ if(currentUrl===url)return
+ if(currentFont)document.fonts.delete(currentFont)
+ currentFont=undefined
+ currentUrl=url
+ if(!url||!/^data:font\/woff2?;base64,[a-zA-Z0-9+/]+=*$/.test(url))return
+ currentFont=new FontFace('MiraiFileIcons','url('+url+')')
+ document.fonts.add(currentFont)
 }

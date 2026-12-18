@@ -600,3 +600,49 @@ test('background scan keeps unselected colors and icons after VS Code removal',a
  assert.match(items[1].images.dot,/^data:image\/svg\+xml;base64,/)
  assert.ok(items.every(t=>t.installed))
 })
+
+import {resolveFileIcon} from '../../ui/src/explorer/FileIcon'
+test('Seti-style icons persist font data, variants and language mappings offline',async t=>{
+ const {dir}=profileFixture(t)
+ const root=join(dir,'extensions')
+ const ext=join(root,'icons')
+ mkdirSync(ext,{recursive:true})
+ writeFileSync(join(ext,'package.json'),JSON.stringify({version:'1',contributes:{iconThemes:[{id:'demo',path:'icons.json'}]}}))
+ writeFileSync(join(ext,'icons.json'),JSON.stringify({
+  fonts:[{id:'demo',src:[{path:'icons.woff'}],size:'150%'}],
+  iconDefinitions:{py:{fontCharacter:'\\\\E099',fontColor:'#519aba'},lightPy:{fontCharacter:'\\E099',fontColor:'#498ba7'}},
+  file:'fallback',languageIds:{python:'py',typescriptreact:'react',markdown:'md'},
+  fileExtensions:{'d.ts':'declaration',ts:'ts'},fileNames:{'readme.md':'info'},
+  light:{languageIds:{python:'lightPy'}},folderNamesExpanded:{src:'open'}
+ }))
+ writeFileSync(join(ext,'icons.woff'),'fixture')
+ const manager=themeManager(dir,root)
+ await manager('list')
+ rmSync(root,{recursive:true})
+ const [theme]=(await themeManager(dir,root)('list')).items
+ assert.match(theme.iconFont?.url??'',/^data:font\/woff;base64,/)
+ assert.equal(theme.iconFont?.size,150)
+ assert.deepEqual(theme.glyphs?.py,{character:'\ue099',color:'#519aba'})
+ assert.equal(resolveFileIcon(theme,'dark','test.py'),'py')
+ assert.equal(resolveFileIcon(theme,'amora-light','test.py'),'lightPy')
+ assert.equal(resolveFileIcon(theme,'dark','Panel.tsx'),'react')
+ assert.equal(resolveFileIcon(theme,'dark','README.md'),'info')
+ assert.equal(resolveFileIcon(theme,'dark','notes.md'),'md')
+ assert.equal(resolveFileIcon(theme,'dark','demo.d.ts'),'declaration')
+ assert.equal(resolveFileIcon(theme,'dark','src',true,true),'open')
+})
+
+test('legacy icon snapshots gain mask and language metadata at the same version',async t=>{
+ const {dir}=profileFixture(t)
+ const root=join(dir,'extensions')
+ const ext=join(root,'modern')
+ mkdirSync(ext,{recursive:true})
+ await installThemes(dir,[{id:'modern',kind:'icon',version:'1',light:false,colors:{},images:{},tokenColors:[]}])
+ writeFileSync(join(ext,'package.json'),JSON.stringify({version:'1',contributes:{iconThemes:[{id:'modern',path:'icons.json'}]}}))
+ writeFileSync(join(ext,'icons.json'),'{"usesCurrentColor":true,"languageIds":{"json":"json"},"iconDefinitions":{"json":{"iconPath":"json.svg"}}}')
+ writeFileSync(join(ext,'json.svg'),'<svg/>')
+ await scanThemes(dir,root)
+ const [theme]=(await themeManager(dir,root)('cached')).items
+ assert.equal(theme.usesCurrentColor,true)
+ assert.equal(resolveFileIcon(theme,'dark','package.json'),'json')
+})

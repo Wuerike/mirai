@@ -2,7 +2,7 @@ import {readFile,realpath,stat} from 'node:fs/promises'
 import {join,relative,isAbsolute,posix} from 'node:path'
 import {unzip,type Unzipped} from 'fflate'
 import {readConfig} from '../../../packages/contracts/src/jsonc'
-import type {LocalTheme} from '@mirai/contracts'
+import type {IconAssociations,LocalTheme} from '@mirai/contracts'
 
 const limit=64*1024*1024
 function checked(path:string){
@@ -17,7 +17,7 @@ async function source(root:string){
   const input=await readFile(root)
   const files=await new Promise<Unzipped>((resolve,reject)=>{
    unzip(input,{filter:entry=>{
-    if(!entry.name.startsWith('extension/')||!/[.](json|png|svg)$/i.test(entry.name))return false
+    if(!entry.name.startsWith('extension/')||!/[.](json|png|svg|woff2?)$/i.test(entry.name))return false
     remaining-=entry.originalSize
     return remaining>=0
    }},(err,result)=>err?reject(err):resolve(result))
@@ -41,7 +41,35 @@ async function source(root:string){
  }
 }
 interface Entry{label?:string;id?:string;path:string;uiTheme?:string}
-interface ThemeFile{include?:string;colors?:Record<string,string>;tokenColors?:unknown[];iconDefinitions?:Record<string,{iconPath?:string}>;file?:string;folder?:string;folderExpanded?:string;fileNames?:Record<string,string>;folderNames?:Record<string,string>;fileExtensions?:Record<string,string>}
+interface ThemeFile extends IconAssociations{
+ include?:string;colors?:Record<string,string>;tokenColors?:unknown[]
+ iconDefinitions?:Record<string,{iconPath?:string;fontCharacter?:string;fontColor?:string;fontId?:string}>
+ fonts?:{id:string;size?:string;src:{path:string}[]}[]
+ usesCurrentColor?:boolean;light?:IconAssociations;highContrast?:IconAssociations
+}
+function associations(file:IconAssociations):IconAssociations{
+ const {file:defaultFile,folder,folderExpanded,fileNames,folderNames,folderNamesExpanded,fileExtensions,languageIds}=file
+ return {file:defaultFile,folder,folderExpanded,fileNames,folderNames,folderNamesExpanded,fileExtensions,languageIds}
+}
+async function fontIcons(file:ThemeFile,path:string,read:(path:string)=>Promise<Uint8Array>){
+ const font=file.fonts?.[0]
+ const src=font?.src?.find(s=>/\.woff2?$/i.test(s.path))
+ if(!font||!src)return {}
+ const glyphs:NonNullable<LocalTheme['glyphs']>=Object.create(null)
+ for(const [key,def] of Object.entries(file.iconDefinitions??{})){
+  if(!def.fontCharacter||(def.fontId&&def.fontId!==font.id))continue
+  const hex=/^\\{1,2}([a-f\d]{1,6})$/i.exec(def.fontCharacter)?.[1]
+  if(!hex||Number.parseInt(hex,16)>0x10ffff)continue
+  const color=def.fontColor&&/^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(def.fontColor)?def.fontColor:undefined
+  glyphs[key]={character:String.fromCodePoint(Number.parseInt(hex,16)),color}
+ }
+ if(!Object.keys(glyphs).length)return {}
+ const bytes=await read(posix.join(posix.dirname(path),src.path))
+ const format=src.path.toLowerCase().endsWith('woff2')?'woff2':'woff'
+ const url='data:font/'+format+';base64,'+Buffer.from(bytes).toString('base64')
+ const size=font.size&&/^\d+%$/.test(font.size)?Math.min(200,Number.parseInt(font.size,10)):100
+ return {iconFont:{url,size},glyphs}
+}
 export async function loadThemes(root:string){
  const read=await source(root)
  const json=async(path:string)=>readConfig((await read(path)).toString('utf8'))
@@ -79,8 +107,12 @@ export async function loadThemes(root:string){
    }
    const colors=Object.fromEntries(Object.entries(file.colors??{}).filter(([,v])=>typeof v==='string'&&/^#([a-f0-9]{3,4}|[a-f0-9]{6}|[a-f0-9]{8})$/i.test(v)))
    result.push({id,kind,label:label(entry.label),extension:label(pkg.displayName)??label(pkg.name),version:String(pkg.version),light:entry.uiTheme==='vs'||entry.uiTheme==='hc-light',colors,images,
-    tokenColors:Array.isArray(file.tokenColors)?file.tokenColors:[],file:file.file,folder:file.folder,folderExpanded:file.folderExpanded,
-    fileNames:file.fileNames,folderNames:file.folderNames,fileExtensions:file.fileExtensions})
+    tokenColors:Array.isArray(file.tokenColors)?file.tokenColors:[],
+    ...(kind==='icon'?{
+     iconFormat:1,usesCurrentColor:file.usesCurrentColor===true,...associations(file),
+     lightIcons:file.light&&associations(file.light),contrastIcons:file.highContrast&&associations(file.highContrast),
+     ...await fontIcons(file,entry.path,read)
+    }:{})})
   }
  }
  return result

@@ -1,4 +1,5 @@
-import {fileImage,useThemes} from "../settings/themeResolution"
+import {FileIcon} from "./FileIcon"
+import {useThemes} from "../settings/themeResolution"
 import {useAppearance} from "../settings/appearance"
 import { shortcut } from '../settings/keyboard'
 import { t } from '../settings/text'
@@ -13,7 +14,7 @@ import { errorText } from '../ui/useAction'
 import { clipboard, systemFiles, useClip } from './clipboard'
 import { createdFile, createdFolder, duplicated, moved as movedOp, pasted, renamed } from './operations'
 import { gitClass, gitLetterNames, pathsType, menuItems, menuKeys, menuLabels, pasteSource, UndoStack, decorations, treeExpansionForKey, type MenuItem } from './rules'
-import { ancestors, baseName, clipboardPaths, fileKind, kindIcons, joinPath, parentPath, projectRows, searchFiles, selectRows, treeKey, typeahead, withDeletedPaths, type Cache, type Input, type Row } from './tree'
+import { ancestors, baseName, clipboardPaths, fileKind, joinPath, parentPath, projectRows, searchFiles, selectRows, treeKey, typeahead, withDeletedPaths, type Cache, type Input, type Row } from './tree'
 import { visibleFiles } from './visibleFiles'
 
 /** What the panel asks of each root: its toolbar actions, and the focus when the arrows cross from one root to the next. */
@@ -526,7 +527,7 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
       {!list ? <p className="tree-note">{t('searching')}</p> : list.error ? <p className="tree-note" role="alert">{list.error}</p> : <>
         {list.truncated && <p className="tree-note">{t('fileSearchResultLimit')}</p>}
         {results.length ? <ul aria-label={t('fileResultsInFolder', head.title)}>{results.map(path => <li key={path}><button type="button" className="tree-result" onClick={() => openFile(path)}>
-          {fileImage(baseName(path))?<img src={fileImage(baseName(path))} width="16" height="16" alt=""/>:<Icon name={kindIcons[fileKind(baseName(path))]}/>}<span className="tree-name">{baseName(path)}</span><span className="tree-dir">{parentPath(path)}</span>
+          <FileIcon name={baseName(path)}/><span className="tree-name">{baseName(path)}</span><span className="tree-dir">{parentPath(path)}</span>
         </button></li>)}</ul> : <p className="tree-note">{t('noMatchingFilePrefix')}{query.trim()}”</p>}
       </>}
     </div>}
@@ -567,7 +568,7 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
             onDragStart={event => dragStart(event, row)} onDragOver={event => dragOver(event, row)} onDrop={event => dropOn(event, row)}
             onDragEnd={() => { setDrop(undefined); clearTimeout(hover.current?.timer); hover.current = undefined }}>
             <span className="tree-twisty">{row.directory && <Icon name="chevronRight"/>}</span>
-            {fileImage(row.name,row.directory,row.expanded)?<img src={fileImage(row.name,row.directory,row.expanded)} width="16" height="16" alt=""/>:<Icon name={row.directory ? (row.expanded ? 'folderOpen' : 'folder') : kindIcons[kind ?? 'file']}/>}
+            <FileIcon name={row.name} folder={row.directory} expanded={row.expanded}/>
             <span className="tree-name">{row.name}</span>
             {row.loading && <span className="tree-dir">…</span>}
             {letter && <span className="tree-git" aria-hidden="true">{letter}</span>}

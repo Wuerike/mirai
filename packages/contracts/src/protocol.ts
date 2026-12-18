@@ -235,9 +235,16 @@ export interface AgentLoginView {
 
 export type {UsageWindow,UsageBalance,SubscriptionUsage} from './usage.ts'
 
-export interface LocalTheme{
- id:string;kind:'color'|'icon';label?:string;extension?:string;version:string;installed?:boolean;update?:string;light:boolean
- colors:Record<string,string>;images:Record<string,string>;tokenColors:unknown[]
+export interface IconAssociations{
  file?:string;folder?:string;folderExpanded?:string
  fileNames?:Record<string,string>;folderNames?:Record<string,string>;fileExtensions?:Record<string,string>
+ folderNamesExpanded?:Record<string,string>;languageIds?:Record<string,string>
+}
+export interface LocalTheme extends IconAssociations{
+ id:string;kind:'color'|'icon';label?:string;extension?:string;version:string;installed?:boolean;update?:string;light:boolean
+ colors:Record<string,string>;images:Record<string,string>;tokenColors:unknown[]
+ iconFormat?:number;usesCurrentColor?:boolean
+ lightIcons?:IconAssociations;contrastIcons?:IconAssociations
+ iconFont?:{url:string;size:number}
+ glyphs?:Record<string,{character:string;color?:string}>
 }
