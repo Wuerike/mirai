@@ -488,7 +488,8 @@ export function App() {
             aria-expanded={false} aria-controls="workspace-explorer" onClick={()=>toggleExplorer()}><Icon name="panel"/></button>}
         </>}/> : noTab ? null : connected ? <Home onActivity={()=>openPanel('activity')} onProjects={()=>openProjects(true)}/> : <EmptyState title={waiting ? t('connecting') : t('serviceDisconnected')}/>}
     </main>
-    {exploring && <aside id="workspace-explorer" aria-label={t('activityExplorer')} className="explorer" hidden={!explorerVisible}>
+    {exploring && <aside id="workspace-explorer" aria-labelledby="explorer-region-title" className="explorer" hidden={!explorerVisible}>
+      <h2 className="sr-only" id="explorer-region-title">{t('activityExplorer')}</h2>
       <RightSidebar key={sessionKey(activity.target)} activity={activity} revision={projectRevision} host={host} activeFile={activeFile}
         activeDiff={activeDocument?.kind==='diff' ? activeDocument : undefined}
         observing={explorerVisible} close={toggleExplorer} onManage={()=>navigate(activity.target,'manage')}/>
