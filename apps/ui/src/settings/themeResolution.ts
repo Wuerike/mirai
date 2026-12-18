@@ -19,7 +19,8 @@ let lastPreset:keyof typeof presets='dark'
 export function resolveCurrent(){
  const {values}=profile()
  const color=resolveTheme('color',String(values['workbench.colorTheme']),catalog.items,priorColor)
- const icon=resolveTheme('icon',values['workbench.iconTheme'] as string|null,catalog.items,priorIcon)
+ const seti=catalog.items.find(item=>item.kind==='icon'&&item.id==='vs-seti')
+ const icon=resolveTheme('icon',String(values['workbench.iconTheme']??'vs-seti'),catalog.items,priorIcon??seti)
  priorColor=color.theme;priorIcon=icon.theme
  if(!color.missing)lastPreset=color.theme?(color.theme.light?'light':'dark'):values['workbench.colorTheme'] as keyof typeof presets
  return {color,icon,lastPreset}

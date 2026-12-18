@@ -27,7 +27,7 @@ export function Appearance(){
     if(kind==='color'&&Object.hasOwn(presets,id))return saveAppearance({preset:id as Preset,colors:{}})
     const item=list.find(theme=>theme.kind===kind&&theme.id===id)
     if(item&&!item.installed)return void run('install',item)
-    if(kind==='icon')void updateSettings({'workbench.iconTheme':id||null})
+    if(kind==='icon')void updateSettings({'workbench.iconTheme':id})
     else if(item)void updateSettings({'workbench.colorTheme':id,'mirai.colors':{}})
   }
   function options(entries:LocalTheme[]){
@@ -47,15 +47,14 @@ export function Appearance(){
     </select></label>
     {color.missing&&<p role="status" data-missing="color">{String(values['workbench.colorTheme'])}{en?' unavailable. Using ':' indisponível. Usando '}{color.theme?.id??lastPreset}.</p>}
     <label>{en?'File icons':'Ícones de arquivos'}
-      <select data-preference="iconTheme" disabled={busy} value={icon.theme?.id??''} onChange={e=>choose('icon',e.target.value)}>
+      <select data-preference="iconTheme" disabled={busy} value={icon.theme?.id??'vs-seti'} onChange={e=>choose('icon',e.target.value)}>
         <optgroup label="Mirai">
-          <option value="vs-seti" data-theme-id="vs-seti">{en?'Seti (default)':'Seti (padrão)'}</option>
-          <option value="">{en?'Mirai Classic':'Mirai clássico'}</option>
+          <option value="vs-seti" data-theme-id="vs-seti">Mirai Seti</option>
         </optgroup>
         {!!icons.length&&<optgroup label="VS Code">{options(icons)}</optgroup>}
       </select>
     </label>
-    {icon.missing&&<p role="status" data-missing="icon">{String(values['workbench.iconTheme'])}{en?' unavailable. Using ':' indisponível. Usando '}{icon.theme?.id??'Mirai'}.</p>}
+    {icon.missing&&<p role="status" data-missing="icon">{String(values['workbench.iconTheme'])}{en?' unavailable. Using ':' indisponível. Usando '}{icon.theme?.id==='vs-seti'?'Mirai Seti':icon.theme?.id??'Mirai Seti'}.</p>}
     {list.filter(item=>item.update).map(item=><button key={item.kind+'/'+item.id} type="button" data-update-theme disabled={busy} onClick={()=>void run('install',item)}>
       {en?'Update and apply':'Atualizar e aplicar'} {item.id} · {item.update}
     </button>)}

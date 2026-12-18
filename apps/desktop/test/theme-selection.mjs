@@ -67,7 +67,7 @@ test('Background theme copy survives restart without the VS Code extension',asyn
  await page.restart()
  await open()
  assert.deepEqual(await page.eval(()=>Array.from(document.querySelectorAll('[data-preference=iconTheme] optgroup'),
-  group=>[group.label,...Array.from(group.children,option=>option.value)])),[['Mirai','vs-seti',''],['VS Code','offline-icons']])
+  group=>[group.label,...Array.from(group.children,option=>option.value)])),[['Mirai','vs-seti'],['VS Code','offline-icons']])
  assert.notEqual(await page.eval(()=>document.querySelector('[data-preference=theme]').value),'Offline')
  await rm(dir,{recursive:true})
  await page.restart()
@@ -84,7 +84,7 @@ test('Background theme copy survives restart without the VS Code extension',asyn
  if(process.env.MIRAI_EVIDENCE)await page.capture(join(process.env.MIRAI_EVIDENCE,'offline-themes.png'))
 })
 
-test('Bundled Seti is the default without extensions and explicit classic icons survive restart',async t=>{
+test('Bundled Seti is the only native option and replaces legacy classic icons',async t=>{
  const page=await desktop(t)
  async function open(){
   await waitFor(page,()=>document.querySelector('.rail-settings'))
@@ -100,14 +100,12 @@ test('Bundled Seti is the default without extensions and explicit classic icons 
   const faces=await document.fonts.load('24px MiraiFileIcons','\ue099')
   return faces.some(face=>face.status==='loaded')
  }),true)
- await page.eval(()=>{
-  const select=document.querySelector('[data-preference=iconTheme]')
-  select.value=''
-  select.dispatchEvent(new Event('change',{bubbles:true}))
- })
- await waitFor(page,()=>document.querySelector('[data-preference=iconTheme]').value==='')
- assert.equal(JSON.parse(await readFile(join(page.dir,'electron','settings.json'),'utf8'))['workbench.iconTheme'],null)
+ const options=()=>page.eval(()=>Array.from(document.querySelectorAll('[data-preference=iconTheme] option'),o=>o.textContent))
+ assert.deepEqual(await options(),['Mirai Seti'])
+ await writeFile(join(page.dir,'electron','settings.json'),'{"workbench.iconTheme":null}')
  await page.restart()
  await open()
- assert.equal(await page.eval(()=>document.querySelector('[data-preference=iconTheme]').value),'')
+ await waitFor(page,()=>Array.from(document.fonts).some(face=>face.family==='MiraiFileIcons'))
+ assert.deepEqual(await options(),['Mirai Seti'])
+ assert.equal(await page.eval(()=>document.querySelector('[data-preference=iconTheme]').value),'vs-seti')
 })
