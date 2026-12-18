@@ -75,17 +75,18 @@ export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,open
     onPointerDownCapture={focus} onFocusCapture={focus}><div role="tablist" ref={list} aria-label={label}>
     {tabs.map((tab,i)=>{
       const id=tabKey(tab),title=tabTitle(tab,sessions)
+      const terminal=tab.kind==='terminal'?[title,tab.target.worktreeId?tab.path.split(/[\\/]/).filter(Boolean).at(-1):t('drafts'),tab.path].filter(Boolean).join(' · '):undefined
       return <div key={id} className="workspace-tab" data-tab-key={id} data-selected={id===group.selected} data-dirty={dirty(tab) || undefined}
         data-dragging={preview?.key===id || undefined}
         onAuxClick={event=>{if(event.button===1){event.preventDefault();close(id)}}}>
-        <button id={tabButtonId(id)} role="tab" type="button" aria-controls={tabPanelId(id)} aria-selected={id===group.selected} tabIndex={id===group.selected?0:-1}
+        <button id={tabButtonId(id)} role="tab" type="button" aria-label={terminal} aria-controls={tabPanelId(id)} aria-selected={id===group.selected} tabIndex={id===group.selected?0:-1}
           onPointerDown={event=>drag(event,id)} onClick={()=>open(tab)} onKeyDown={event=>{
             if(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing)return
             const n=tabs.length
             const index=event.key==='ArrowLeft'?(i+n-1)%n:event.key==='ArrowRight'?(i+1)%n:event.key==='Home'?0:event.key==='End'?n-1:-1
             if(index>=0){event.preventDefault();open(tabs[index]);list.current?.querySelectorAll<HTMLElement>('[role=tab]')[index]?.focus({preventScroll:true})}
             if(event.key==='Delete'){event.preventDefault();close(id)}
-          }} title={tab.kind==='file'?tab.path+(dirty(tab)?t('unsavedTabSuffix'):''):tab.kind==='subagent'?t('subagentTabPrefix')+title:title}><Icon name={tabIcons[tab.kind]}/><span>{title}</span></button>
+          }} title={tab.kind==='file'?tab.path+(dirty(tab)?t('unsavedTabSuffix'):''):tab.kind==='subagent'?t('subagentTabPrefix')+title:terminal??title}><Icon name={tabIcons[tab.kind]}/><span>{title}</span></button>
         <button type="button" className="icon-button tab-close" aria-label={(dirty(tab) ? t('closeUnsavedTabPrefix') : t('closeTabPrefix'))+title} title={t('closeTabPrefix')+title}
           onClick={()=>close(id)}><Icon name="close"/><span className="tab-dirty" aria-hidden="true"/></button>
         {preview?.key===id && createPortal(<div aria-hidden="true" className="tab-drag-preview"
