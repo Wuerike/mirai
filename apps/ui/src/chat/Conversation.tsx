@@ -64,6 +64,17 @@ export function Conversation({ configure, session, connected, inventory, catalog
     return ()=>{active=false}
   },[session.target.environmentId,connected,archived])
   const markdown:MarkdownActions={languages,
+    outgoing:({operationId,payload})=>{
+      const peer=otherSessions.find(other=>other.target.sessionId===payload.destination)
+      const state=peer?.events.findLast(event=>event.operationId===operationId&&event.kind==='chat.messageDelivery')?.payload.state
+      const status=state==='delivered'?'delivered':state==='denied'?'denied':state==='unavailable'?'unavailable':
+        state==='uncertain'||!peer?'uncertainDelivery':'pending'
+      return <div className="chat-note" role="status">
+        <button type="button" disabled={!peer} onClick={()=>peer&&open({kind:'session',target:peer.target})}>
+          {t('sentToSession',peer?.title??String(payload.title))}
+        </button> · {t(status)}
+      </div>
+    },
     runCommand: async (content,intent)=>open(await createTerminal(session.target,false,{command:content,intent})),
     onFile: async (href,worktreeId)=>open(await window.mirai!.command(command('files.resolveLink',worktreeId ? {...session.target,worktreeId} : session.target,{href})) as WorkspaceTab)}
   const [error, setError] = useState('')

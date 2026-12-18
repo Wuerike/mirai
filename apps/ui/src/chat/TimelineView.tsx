@@ -16,6 +16,7 @@ import { UserMessage } from './UserMessage'
 import { clock } from '../ui/format'
 
 export interface MarkdownActions {
+  outgoing?:(event:Event)=>ReactNode
   languages: string[]; runCommand: (content: string, intent: 'review' | 'execute') => Promise<void>; onFile: (href: string, worktreeId?:string) => Promise<void>
 }
 
@@ -35,6 +36,7 @@ interface RowContext { expanded:ReadonlySet<string>; cwd: string; target: Target
 function renderRow(row: Row, context: RowContext): ReactNode {
   const { cwd, target, markdown, toggle } = context
   switch (row.kind) {
+    case 'outgoing': return markdown.outgoing?.(row.event)
     case 'user': return <UserMessage handoff={row.handoff} event={row.event} target={target}/>
     case 'text': return <><small className="assistant-author" data-provider={row.item.provider??'claude'}>{providerNames[row.item.provider??'claude']}</small><Markdown text={row.item.text} streaming={row.item.streaming} {...markdown}/></>
     case 'thinking': return <Thinking item={row.item} live={row.live}/>

@@ -23,6 +23,7 @@ export type Row =
   | { kind: 'thinking'; key: string; item: ThinkingItem; live: boolean }
   | { kind: 'tool'; key: string; item: ToolItem; subagent?: Subagent }
   | { kind: 'orphan'; key: string; item: OrphanItem }
+  | { kind: 'outgoing'; key: string; event: Event }
   | { kind: 'receipt'; key: string; event: Event }
   | { kind: 'group'; key: string; rows: Row[]; sentence: string; live: boolean; open: boolean }
   | { kind: 'fold'; key: string; turnId: string; durationMs: number; sentence: string; status: TurnStatus; open: boolean }
@@ -60,6 +61,7 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
         destination: isProviderName(p.destination) ? p.destination : prior?.destination,
       })
     }
+    if (event.kind==='chat.outgoing') entries.push({key:'outgoing:'+event.operationId,event})
     if (event.kind === 'chat.messageDelivery') deliveries.set(event.operationId,p)
     if (event.kind === 'chat.message' && (p.role === 'user' || p.role === 'session')) {
       // A steer enters the running turn, a message written after its turn started (a delivered result) carries it; any other opens the next one.
@@ -149,6 +151,7 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
   const units: Unit[] = top.flatMap((entry): Unit[] => {
     const { turn } = entry
     if (entry.event) {
+      if(entry.event.kind==='chat.outgoing')return [{row:{kind:'outgoing',key:entry.key,event:entry.event}}]
       const id=entry.event.payload.handoffId
       const handoff=typeof id==='string' ? handoffs.get(id) ?? {state:'unknown' as const} : undefined
       const delivery = deliveries.get(entry.event.operationId)

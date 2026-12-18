@@ -659,6 +659,7 @@ export class Chats {
       const destination = this.session(recipient)
       const title = activitySessionTitles(this.store, origin.workspace, resolveLocale(destination.display_locale)).get(sessionKey(request.target)) ?? origin.title
       fresh = true
+      this.store.append(request,'chat.outgoing',{destination:destination.id,title:destination.title})
       return { ...enqueue(this.store, { ...request, target: recipient }, textField(request.payload.text, 'Mensagem'), true, [],
         { sessionId: origin.id, title, route }), sessionId: destination.id }
     })

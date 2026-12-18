@@ -377,6 +377,7 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    sentToSession: "Para a sessão {0}",
     emptyModelFavorites: "Marque a estrela de um modelo para vê-lo aqui.",
     saveProjectsCount: "Salvar {0} projetos",
     skipFolders: "{0} pastas serão ignoradas.",
