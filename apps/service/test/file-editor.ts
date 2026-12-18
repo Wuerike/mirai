@@ -374,6 +374,7 @@ test('O resolvedor distingue editor, árvore, terminal e condições opostas',as
   assert.equal(overlaps({...base,scope:'native'},{...base,scope:'terminal'}),false)
   assert.equal(overlaps({...base,scope:'monaco',when:'editorFocus && readOnly'},{...base,scope:'monaco',when:'!readOnly && editorFocus'}),false)
   assert.equal(platformKey('shift+ctrl+k ctrl+left'),'Ctrl+Shift+K Ctrl+Left')
+  assert.equal(platformKey(''),'')
 })
 
 import {readConfig,editConfig} from '../../../packages/contracts/src/jsonc'

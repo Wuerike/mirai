@@ -142,7 +142,7 @@ export function appBindings():Binding[]{
   ]
 }
 export const mac=()=>/Mac/.test(navigator.platform)
-export function platformKey(value:string){return value.split(' ').map(chord=>{
+export function platformKey(value:string){if(!value.trim())return '';return value.trim().split(/\s+/).map(chord=>{
   const parts=chord.toLowerCase().replace(/cmdorctrl|commandorcontrol|ctrlcmd|mod/g,mac()?'cmd':'ctrl')
     .replace(/command|meta/g,'cmd').replace(/control/g,'ctrl').replace(/option/g,'alt').split('+')
   const raw=parts.pop()||'+'

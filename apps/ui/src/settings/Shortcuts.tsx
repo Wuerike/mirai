@@ -36,8 +36,12 @@ export function useShortcutActions(){
  return shortcutActions(rows,resolvedRules(),canonicalRules(),keyPresentation())
 }
 export function KeyChips({value}:{value:string}){
- return <span className="key-chips" data-key-display={value} aria-label={value}>
-  {value?value.split(' ').map((chord,i)=><span key={i} className="key-chord">{(chord.endsWith('+')?[...chord.slice(0,-1).split('+').filter(Boolean),'+']:chord.split('+')).map((key,j)=><span key={j}>{j>0&&<span className="key-plus" aria-hidden>+</span>}<kbd>{key||'+'}</kbd></span>)}</span>):<kbd>—</kbd>}
+ const chords=value.split(' ').map((chord,index)=>({
+  id:`${chord}:${index}`,
+  keys:(chord.endsWith('+')?[...chord.slice(0,-1).split('+').filter(Boolean),'+']:chord.split('+')).map((key,index)=>({id:`${key}:${index}`,key,separator:index>0}))
+ }))
+ return <span className="key-chips" data-key-display={value}>
+  {value?chords.map(chord=><span key={chord.id} className="key-chord">{chord.keys.map(item=><span key={item.id}>{item.separator&&<span className="key-plus" aria-hidden>+</span>}<kbd>{item.key||'+'}</kbd></span>)}</span>):<kbd>—</kbd>}
  </span>
 }
 type Editing={action:ShortcutAction;item?:Assignment;opener:HTMLElement;duplicate?:boolean}
@@ -161,12 +165,13 @@ export function Shortcuts({only,embedded=false}:{only?:Set<string>;embedded?:boo
      <div className="shortcut-assignments">
       {action.items.map(item=>{
        const binding=bindingForAssignment(action,item)
+       // biome-ignore lint/a11y/noStaticElementInteractions: the row is a drop target; the dedicated reorder button offers a keyboard equivalent.
        return <div key={item.id} className="shortcut-assignment" data-binding-id={binding.id} data-command={binding.id===action.row.id?undefined:binding.id} data-assignment-id={item.id} data-disabled={item.disabled||undefined} onDragOver={event=>{if(dragged?.command===action.id)event.preventDefault()}} onDrop={event=>{event.preventDefault();if(dragged?.command===action.id)void reorder(action,dragged.id,action.items.indexOf(item));setDragged(undefined)}}>
         <div className="shortcut-assignment-main">
          {action.items.length>1&&!action.readonly&&<button type="button" className="shortcut-drag icon-button" draggable aria-label={local('Reordenar atalho (Alt + setas)','Reorder shortcut (Alt + arrows)')} title={local('Arraste ou use Alt + setas','Drag or use Alt + arrows')}
           onDragStart={event=>{event.dataTransfer.setData('text/plain',item.id);setDragged({command:action.id,id:item.id})}} onDragEnd={()=>setDragged(undefined)}
           onKeyDown={event=>{if(event.altKey&&['ArrowUp','ArrowDown'].includes(event.key)){event.preventDefault();event.stopPropagation();void reorder(action,item.id,action.items.indexOf(item)+(event.key==='ArrowUp'?-1:1))}}}>⠿</button>}
-         {action.readonly?<KeyChips value={item.rule.key}/>:<button className="shortcut-chip" type="button" aria-label={t('changeNamedShortcut',action.row.label)} onClick={e=>openEditor(action,item,e.currentTarget)}><KeyChips value={item.rule.key}/></button>}
+         {action.readonly?<KeyChips value={item.rule.key}/>:<button className="shortcut-chip" type="button" aria-label={t('changeNamedShortcut',action.row.label)+' · '+item.rule.key} onClick={e=>openEditor(action,item,e.currentTarget)}><KeyChips value={item.rule.key}/></button>}
          {action.items.length>1&&primary?.id===item.id&&<small data-primary>{t('rulePrimary')}</small>}
         </div>
         <small className="shortcut-condition" title={item.rule.when}>{scopes[binding.scope].label} · {item.rule.when||local('Sempre','Always')}</small>

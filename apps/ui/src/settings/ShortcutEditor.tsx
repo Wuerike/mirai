@@ -21,14 +21,15 @@ export function ShortcutEditor({rule,onChange,onSave,onCancel,onRestore,valid,ch
   setFocus(nextFocus);setState(nextState);onChange({...rule,when:[nextFocus,nextState].filter(Boolean).join(' && ')||undefined})
  }
  const canSave=valid&&changed&&!busy&&!conflicts.length
- return <section className="shortcut-inline" data-shortcut-editor onKeyDown={event=>{
+ // biome-ignore lint/a11y/noStaticElementInteractions: Escape closes the editor from any of its interactive descendants.
+ return <section className="shortcut-inline" data-shortcut-editor aria-label={t("changeShortcut")} onKeyDown={event=>{
    if(event.key==='Escape'&&!event.defaultPrevented){event.preventDefault();event.stopPropagation();onCancel()}
   }}>
   <div className="shortcut-capture-field">
    <label>{t('pressTheNewShortcut')}<input readOnly ref={capture} data-key-capture value={rule.key} onKeyDown={event=>{
     const plain=!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.shiftKey
+    if(!special&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&event.key==='Tab')return
     if(!special&&plain){
-     if(event.key==='Tab')return
      if(event.key==='Escape'){event.preventDefault();event.stopPropagation();onCancel();return}
      if(event.key==='Enter'){event.preventDefault();event.stopPropagation();if(canSave)onSave();return}
      if(event.key==='Backspace'){event.preventDefault();event.stopPropagation();onChange({...rule,key:''});return}

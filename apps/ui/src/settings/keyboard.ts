@@ -179,6 +179,12 @@ export async function changeAssignment(command:string,action:RuleAction,item?:As
    const rival=next.findIndex(rule=>assignmentId(canonicalRules([rule])[0])===conflict.id)
    if(rival>=0){next.splice(rival,1);if(rival<index)index--}
    else next.push({command:'-'+conflict.rule.command,key:conflict.rule.key,when:conflict.rule.when})
+   if(assignments(conflict.rule.command).filter(item=>item.id!==conflict.id).length===0){
+    next=next.filter(rule=>canonicalCommand(rule.command)!=='-'+conflict.rule.command)
+    next.push({command:'-'+conflict.rule.command,key:''})
+    meta[conflict.rule.command]={...meta[conflict.rule.command],unassigned:true}
+    if(index>=0)index=next.findIndex(rule=>item&&assignmentId(canonicalRules([rule])[0])===item.id)
+   }
   }
   // A command without assignments still suppresses new defaults. Explicit
   // additions are evaluated after the removal rule.
