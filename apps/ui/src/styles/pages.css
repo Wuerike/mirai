@@ -375,3 +375,6 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
  .shortcut-card > .shortcut-row { grid-template-columns:minmax(0,1fr); }
  .shortcut-category-filters,.shortcut-filter-options { grid-template-columns:minmax(0,1fr); }
 }
+.shortcut-drag { cursor:grab; opacity:.55; }
+.shortcut-drag:active { cursor:grabbing; }
+.shortcut-assignment:focus-within .shortcut-drag,.shortcut-assignment:hover .shortcut-drag { opacity:1; }

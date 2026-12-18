@@ -5,7 +5,7 @@ import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {type Assignment,type Rule} from '../../../../packages/contracts/src/bindings'
 import {baseRules,overlaps,scopes,type Binding,type CommandCategory,type CommandOrigin,type Scope} from './keymap'
 import {canonicalRules,changeAssignment,commandRows,diagnoseShortcut,eventKey,keyPresentation,knownCommands,resetShortcutText,resolvedRules,useBindings} from './keyboard'
-import {savePreferencePair,useProfile} from './profile'
+import {profile,savePreferencePair,useProfile} from './profile'
 import {bindingForAssignment,categoryOrder,duplicateAssignment,effectivePrimary,groupShortcuts,matchesShortcut,shortcutActions,shortcutStates,type ShortcutAction,type ShortcutFilters,type ShortcutState} from './shortcutView'
 import {t} from './text'
 import {useLocale} from './locale'
@@ -54,6 +54,8 @@ export function Shortcuts({only,embedded=false}:{only?:Set<string>;embedded?:boo
  const [expanded,setExpanded]=useState(initialGroups)
  const [editing,setEditing]=useState<Editing>(),[key,setKey]=useState(''),[busy,setBusy]=useState(false)
  const [captureSpecial,setCaptureSpecial]=useState(false),[captureSearch,setCaptureSearch]=useState(false)
+ const [undo,setUndo]=useState<{base:{settings:string;keys:string};next:{settings:string;keys:string}}>()
+ const [dragged,setDragged]=useState<{command:string;id:string}>()
  const [saved,setSaved]=useState(''),[error,setError]=useState(''),[diagnostic,setDiagnostic]=useState<{summary:string;detail:string}>()
  const capture=useRef<HTMLInputElement>(null),search=useRef<HTMLInputElement>(null),searchCapture=useRef<HTMLInputElement>(null)
  useEffect(()=>{if(captureSearch)searchCapture.current?.focus()},[captureSearch])
@@ -82,10 +84,18 @@ export function Shortcuts({only,embedded=false}:{only?:Set<string>;embedded?:boo
    if(ok){setSaved(editing.action.row.label);closeEditor()}else setError(t('settingsSaveFailed'))
   }finally{setBusy(false)}
  }
+ function documents(){return {settings:profile().settings,keys:profile().keys}}
  async function operate(action:ShortcutAction,item:Assignment|undefined,op:'primary'|'disable'|'enable'|'remove'|'restore'){
   setError('')
-  if(await changeAssignment(action.id,op,item))setSaved(action.row.label)
+  const before=documents()
+  if(await changeAssignment(action.id,op,item)){setSaved(action.row.label);setUndo({base:before,next:documents()})}
   else setError(t('settingsSaveFailed'))
+ }
+ async function reorder(action:ShortcutAction,id:string,destination:number){
+  const order=action.items.map(item=>item.id),from=order.indexOf(id)
+  if(from<0||destination<0||destination>=order.length||destination===from)return
+  order.splice(from,1);order.splice(destination,0,id)
+  if(await changeAssignment(action.id,'reorder',undefined,undefined,order))setSaved(action.row.label)
  }
  function diagnose(action:ShortcutAction,item:Assignment|undefined,target:Element){
   const combo=item?.rule.key??'',result=diagnoseShortcut(combo,target)
@@ -113,7 +123,7 @@ export function Shortcuts({only,embedded=false}:{only?:Set<string>;embedded?:boo
    <div className="settings-actions"><button type="button" onClick={()=>expandAll(true)}>{local('Expandir todos','Expand all')}</button><button type="button" onClick={()=>expandAll(false)}>{local('Recolher todos','Collapse all')}</button>
     <button type="button" data-reset-keys disabled={!actions.some(action=>action.modified)} onClick={async()=>{if(await savePreferencePair(resetShortcutText(knownCommands())))setSaved(t('settingsSaved'))}}>{t('restoreDefaultShortcuts')}</button></div>
   </>}
-  {saved&&<small data-saved-rule role="status">{t('settingsSaved')} · {saved}</small>}
+  {saved&&<div className="settings-actions"><small data-saved-rule role="status">{t('settingsSaved')} · {saved}</small>{undo&&<button type="button" data-undo-shortcut onClick={async()=>{if(await savePreferencePair(undo.base,undo.next)){setUndo(undefined);setSaved('')}}}>{t('undoSetting')}</button>}</div>}
   {error&&<p role="alert">{error}</p>}
   {diagnostic&&<section data-diagnostic><p role="status">{diagnostic.summary}</p><details><summary>{t('technicalInfo')}</summary><pre>{diagnostic.detail}</pre></details></section>}
   <p className="shortcut-count" role="status">{matching.length===0?t('noCommandsFound'):matching.length===1?t('oneCommandFound'):t('commandsFoundCount',matching.length)}</p>
@@ -131,14 +141,22 @@ export function Shortcuts({only,embedded=false}:{only?:Set<string>;embedded?:boo
      <div className="shortcut-assignments">
       {action.items.map(item=>{
        const binding=bindingForAssignment(action,item)
-       return <div key={item.id} className="shortcut-assignment" data-binding-id={binding.id} data-command={binding.id===action.row.id?undefined:binding.id} data-assignment-id={item.id} data-disabled={item.disabled||undefined}>
+       return <div key={item.id} className="shortcut-assignment" data-binding-id={binding.id} data-command={binding.id===action.row.id?undefined:binding.id} data-assignment-id={item.id} data-disabled={item.disabled||undefined} onDragOver={event=>{if(dragged?.command===action.id)event.preventDefault()}} onDrop={event=>{event.preventDefault();if(dragged?.command===action.id)void reorder(action,dragged.id,action.items.indexOf(item));setDragged(undefined)}}>
         <div className="shortcut-assignment-main">
+         {action.items.length>1&&!action.readonly&&<button type="button" className="shortcut-drag icon-button" draggable aria-label={local('Reordenar atalho (Alt + setas)','Reorder shortcut (Alt + arrows)')} title={local('Arraste ou use Alt + setas','Drag or use Alt + arrows')}
+          onDragStart={event=>{event.dataTransfer.setData('text/plain',item.id);setDragged({command:action.id,id:item.id})}} onDragEnd={()=>setDragged(undefined)}
+          onKeyDown={event=>{if(event.altKey&&['ArrowUp','ArrowDown'].includes(event.key)){event.preventDefault();event.stopPropagation();void reorder(action,item.id,action.items.indexOf(item)+(event.key==='ArrowUp'?-1:1))}}}>⠿</button>}
          {action.readonly?<KeyChips value={item.rule.key}/>:<button className="shortcut-chip" type="button" aria-label={t('changeNamedShortcut',action.row.label)} onClick={e=>openEditor(action,item,e.currentTarget)}><KeyChips value={item.rule.key}/></button>}
          {action.items.length>1&&primary?.id===item.id&&<small data-primary>{t('rulePrimary')}</small>}
         </div>
         <small className="shortcut-condition" title={item.rule.when}>{scopes[binding.scope].label} · {item.rule.when||local('Sempre','Always')}</small>
         {!action.readonly&&<div className="shortcut-row-actions"><MenuButton role="menu" label={action.row.label} buttonLabel={action.row.label} button="…" className="shortcut-actions">{close=><>
          {(['primary',item.disabled?'enable':'disable','remove'] as const).map(op=><button type="button" role="menuitem" key={op} data-rule-action={op} onClick={()=>{close();void operate(action,item,op)}}>{t(({primary:'rulePrimary',enable:'ruleEnable',disable:'ruleDisable',remove:'remove'} as const)[op])}</button>)}
+         <button type="button" role="menuitem" data-rule-action="duplicate" onClick={event=>{close();openEditor(action,item,event.currentTarget,true)}}>{local('Duplicar','Duplicate')}</button>
+         {action.items.length>1&&<>
+          <button type="button" role="menuitem" data-move="up" disabled={action.items.indexOf(item)===0} onClick={()=>{close();void reorder(action,item.id,action.items.indexOf(item)-1)}}>{local('Mover para cima','Move up')}</button>
+          <button type="button" role="menuitem" data-move="down" disabled={action.items.indexOf(item)===action.items.length-1} onClick={()=>{close();void reorder(action,item.id,action.items.indexOf(item)+1)}}>{local('Mover para baixo','Move down')}</button>
+         </>}
          <button type="button" role="menuitem" data-rule-action="restore" onClick={()=>{close();void operate(action,item,'restore')}}>{t('restorePreference')}</button>
          <button type="button" role="menuitem" data-diagnose onClick={event=>{close();diagnose(action,item,event.currentTarget)}}>{t('shortcutDiagnostic')}</button>
         </>}</MenuButton></div>}

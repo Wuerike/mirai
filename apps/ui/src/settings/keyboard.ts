@@ -3,6 +3,7 @@ import {profile,saveDocument,savePreferencePair,observeProfile} from './profile'
 import {readConfig,editConfig} from '../../../../packages/contracts/src/jsonc'
 import {validRule,effectiveRules,resolveKeys,normalizeKey,assignmentId,presentAssignments,primaryAssignment,type KeyPresentation,type Rule,type Assignment} from '../../../../packages/contracts/src/bindings'
 import {conditionKeys,matchesWhen,type Context} from '../../../../packages/contracts/src/when'
+import {diffRules,mergeDocuments} from '../../../../packages/contracts/src/merge'
 import {ChordState} from '../../../../packages/contracts/src/chords'
 import {appBindings,baseRules,commandId,platformKey,scopes,type Binding,type Scope,type Sidebar,type TabNavigation} from './keymap'
 
@@ -70,17 +71,7 @@ function publish(next:Overrides){
  for(const notify of subscribers)notify()
 }
 
-export async function writeRules(next:Rule[]){
- let text=profile().keys
- const original=readConfig(text,true) as unknown[]
- // Use the same ordered edit operation as concurrent JSONC merging.
- for(let i=original.length-1;i>=0;i--){
-  const row=original[i]
-  if(validRule(row)&&!next.some(r=>JSON.stringify(r)===JSON.stringify(row)))text=editConfig(text,[i],undefined)
- }
- for(const row of next)if(!original.some(r=>JSON.stringify(r)===JSON.stringify(row)))text=editConfig(text,[-1],row)
- return saveDocument('keys',text)
-}
+export async function writeRules(next:Rule[]){return saveDocument('keys',ruleText(next))}
 
 export async function saveBindings(value:Overrides){
  const rows=commandRows()
@@ -115,14 +106,20 @@ export function actionModified(command:string){
 }
 export function knownCommands(){return new Set(commandRows().map(row=>commandId(row.id)))}
 export function ruleText(next:Rule[]){
- let text=profile().keys
+ const text=profile().keys
  const original=readConfig(text,true) as unknown[]
- for(let i=original.length-1;i>=0;i--){
-  const row=original[i]
-  if(validRule(row)&&!next.some(r=>JSON.stringify(r)===JSON.stringify(row)))text=editConfig(text,[i],undefined)
+ const indices=original.flatMap((rule,index)=>validRule(rule)?[index]:[])
+ const desired=[...original]
+ for(const edit of diffRules(original.filter(validRule),next).reverse()){
+  if(edit.end-edit.start===edit.values.length){
+   for(let i=0;i<edit.values.length;i++)desired[indices[edit.start+i]]=edit.values[i]
+  }else{
+   const start=indices[edit.start]??desired.length
+   for(let i=edit.end-1;i>=edit.start;i--)desired.splice(indices[i],1)
+   desired.splice(start,0,...edit.values)
+  }
  }
- for(const row of next)if(!original.some(r=>JSON.stringify(r)===JSON.stringify(row)))text=editConfig(text,[-1],row)
- return text
+ return mergeDocuments('keys',text,JSON.stringify(desired),text).text
 }
 export function resetShortcutText(commands:Set<string>){
  const next=userRules().filter(rule=>!commands.has(canonicalCommand(rule.command).replace(/^-/,'')))
@@ -161,8 +158,8 @@ export async function changeAssignment(command:string,action:RuleAction,item?:As
  }else if(action==='enable'&&item){
   state.disabled=state.disabled.filter(rule=>assignmentId(rule)!==item.id)
   const standard=defaultRules().some(rule=>assignmentId(rule)===item.id)
-  next=next.filter(rule=>canonicalCommand(rule.command)!=='-'+command||!!rule.key&&normalizeKey(rule.key)!==normalizeKey(item.rule.key))
-  if(!standard)next.push(item.rule)
+  next=next.filter(rule=>canonicalCommand(rule.command)!=='-'+command||!rule.key||normalizeKey(rule.key)!==normalizeKey(item.rule.key))
+  if(!standard||next.some(rule=>canonicalCommand(rule.command)==='-'+command&&!rule.key))next.push(item.rule)
   state.unassigned=false
  }else if(action==='disable'&&item){
   remove(item);state.disabled.push(item.rule)
@@ -175,15 +172,19 @@ export async function changeAssignment(command:string,action:RuleAction,item?:As
  }else if(replacement&&(action==='add'||action==='edit')){
   const id=assignmentId(replacement)
   if(assignments(command).some(assignment=>assignment.id===id&&assignment.id!==item?.id))return false
-  if(item)remove(item)
+  let index=-1
+  if(item&&!item.disabled)index=next.findIndex(rule=>assignmentId(canonicalRules([rule])[0])===item.id)
+  if(item&&index<0)remove(item)
   if(reassign){
    const rival=next.findIndex(rule=>assignmentId(canonicalRules([rule])[0])===reassign.id)
-   if(rival>=0)next.splice(rival,1)
+   if(rival>=0){next.splice(rival,1);if(rival<index)index--}
    else next.push({command:'-'+reassign.rule.command,key:reassign.rule.key,when:reassign.rule.when})
   }
   // A command without assignments still suppresses new defaults. Explicit
   // additions are evaluated after the removal rule.
-  next.push(replacement);state.unassigned=false
+  if(index>=0)next[index]=replacement
+  else next.push(replacement)
+  state.unassigned=false
   if(item?.id===state.primary)state.primary=id
   if(state.order&&item)state.order=state.order.map(value=>value===item.id?id:value)
  }
@@ -328,6 +329,14 @@ function dispatchRule(rule:Rule,row:Binding,event:KeyboardEvent,target:Element,e
  finally{forwarding=false}
  return true
 }
+function loadNativeRows(){
+ void window.mirai?.menuBindings?.().then(items=>{
+  registerShortcutRows('native',items.map(item=>({
+   id:'native.'+item.role,scope:'native',command:item.role,label:item.label,
+   defaultKey:item.accelerator?platformKey(item.accelerator):'',native:item.registered
+  })),(_rule,row)=>{void window.mirai?.runMenuCommand?.(row.command!);return true})
+ })
+}
 export function startKeyboard(){
  refreshBindings()
  try{
@@ -344,17 +353,12 @@ export function startKeyboard(){
  window.addEventListener('mirai-keys',refreshBindings)
  let presentationRevision=profile().values[presentationKey]
  observeProfile(()=>{const next=profile().values[presentationKey];if(next!==presentationRevision){presentationRevision=next;refreshBindings()}})
- window.addEventListener('mirai-locale',()=>{catalogCache=undefined;baseCache=undefined;refreshBindings()})
+ window.addEventListener('mirai-locale',()=>{catalogCache=undefined;baseCache=undefined;refreshBindings();loadNativeRows()})
  // Catalog loading stays off the first renderer paint, while each editor also
  // registers its commands when constructed.
  void import('./monacoBindings').then(module=>module.installMonacoBindings())
  void import('./markdownBindings').then(module=>module.installMarkdownBindings())
- void window.mirai?.menuBindings?.().then(items=>{
-  registerShortcutRows('native',items.map(item=>({
-   id:'native.'+item.role,scope:'native',command:item.role,label:item.label,
-   defaultKey:item.accelerator?platformKey(item.accelerator):'',native:item.registered
-  })),(_rule,row)=>{void window.mirai?.runMenuCommand?.(row.command!);return true})
- })
+ loadNativeRows()
  window.addEventListener('keydown',event=>{
   const target=event.target
   if(!(target instanceof Element)||forwarded.has(event)||target.closest('[data-key-capture]'))return

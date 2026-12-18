@@ -1,6 +1,6 @@
 import {t} from './text'
 import {resolveLocale} from '@mirai/contracts'
-import {commandId} from './keymap'
+import {appBindings,commandId} from './keymap'
 import {readSessionDefaults} from '../sessions/defaults'
 import {useSyncExternalStore} from 'react'
 import {defaults,invalidSetting,isFontSize,type Settings} from '../../../../packages/contracts/src/catalog'
@@ -30,7 +30,12 @@ function seed(){
  const a=legacy('mirai.appearance'),s=legacy('mirai.sessionDefaults.v1'),session=readSessionDefaults()
  const prefs={'workbench.colorTheme':a.preset,'mirai.colors':a.colors,'mirai.locale':localStorage.getItem('mirai.locale.v1')??undefined,
  'mirai.sessions.defaultAgent':s.provider===undefined?undefined:session.provider,'mirai.sessions.archiveDays':s.archiveDays===undefined?undefined:session.archiveDays,'mirai.sessions.accessMode':s.accessMode===undefined?undefined:session.accessMode,'mirai.sessions.toolCalls':s.toolCalls===undefined?undefined:session.toolCalls}
- const keys=Object.entries(legacy('mirai.shortcuts.v1')).filter(([,v])=>typeof v==='string').map(([id,key])=>({key,command:commandId(id==='app.tabNextNeighbor'?'app.tabNext':id==='app.tabPreviousNeighbor'?'app.tabPrevious':id)}))
+ const rows=appBindings()
+ const keys=Object.entries(legacy('mirai.shortcuts.v1')).flatMap(([id,key])=>{
+  if(typeof key!=='string')return []
+  const command=commandId(id),row=rows.find(item=>item.id===id)
+  return [...row?.defaultKey&&row.defaultKey!==key?[{key:row.defaultKey,command:'-'+command}]:[],...key?[{key,command}]:[]]
+ })
  return [JSON.stringify(prefs,null,2),JSON.stringify(keys,null,2)] as const
 }
 function accept(doc:Doc,text:string,opening=false){

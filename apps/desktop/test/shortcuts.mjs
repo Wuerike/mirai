@@ -36,7 +36,7 @@ test('KEYS-01 catálogo lista ação combinação efetiva e contexto do app e do
   await shortcuts(page)
   const rows=await page.eval(()=>[...document.querySelectorAll('[data-command]')].map(tr=>{
     const context=tr.cells[1]
-    return [tr.dataset.command,tr.cells[0].textContent,context.firstChild.textContent,tr.querySelector('kbd').textContent,
+    return [tr.dataset.command,tr.cells[0].textContent,context.firstChild.textContent,tr.querySelector('[data-key-display]')?.getAttribute('data-key-display'),
       [...context.querySelectorAll('small')].map(el=>el.textContent).join(' ')]
   }))
   const actual=new Map(rows.map(([id,label,scope,key,when])=>[inventoryId(id),[label,scope,inventoryKey(key),when]]))
@@ -122,7 +122,7 @@ test('KEYS-04 restauração aplica os atalhos originais',async t=>{
   const changes=[['file.mode','Ctrl+Alt+F8'],['markdown:bold.','Ctrl+Alt+F9'],
     ['monaco:actions.find:','Ctrl+Alt+F7'],['native.reload','Ctrl+Alt+F6']]
   const rendered=()=>page.eval(prefixes=>prefixes.map(prefix=>[...document.querySelectorAll('[data-command]')]
-    .find(row=>row.dataset.command.startsWith(prefix)).querySelector('kbd').textContent),changes.map(([id])=>id))
+    .find(row=>row.dataset.command.startsWith(prefix)).querySelector('[data-key-display]')?.getAttribute('data-key-display')),changes.map(([id])=>id))
   const originals=await rendered()
   for(const [id,chord] of changes)await changeKey(page,id,chord)
   assert.deepEqual(await rendered(),changes.map(([,key])=>key))
@@ -415,7 +415,7 @@ for(const ac of ['08','09','10','11','12'])test('VSC-06 AC-'+ac+' Keyboard rules
  if(ac==='08')assert.deepEqual(keys,[])
  else assert.ok(keys.some(r=>r.command==='-workbench.action.toggleSidebarVisibility'))
  await page.reload();await shortcuts(page)
- const result=await page.eval(s=>document.querySelector(s+' kbd').textContent,selector)
+ const result=await page.eval(s=>document.querySelector(s+' [data-key-display]')?.getAttribute('data-key-display')||'—',selector)
  assert.equal(result,ac==='08'?'Ctrl+B':'—')
 })
 
@@ -529,4 +529,41 @@ test('SET shortcut rows and persistent indicators',async t=>{
  assert.equal(await page.eval(row=>document.querySelectorAll(row+' [data-primary]').length,row),1)
  assert.ok(await page.eval(row=>document.querySelectorAll(row+' kbd').length>2,row))
  assert.ok(await page.eval(()=>!!document.querySelector('[data-command="terminal.input"] [title="Somente leitura"]')))
+})
+
+test('SET assignment disable removal undo and restore',async t=>{
+ const page=await desktop(t)
+ await shortcuts(page)
+ const row='[data-command="app.toggleNavigation"]'
+ const operate=async op=>{
+  await page.eval(row=>document.querySelector(row+' .shortcut-actions').click(),row)
+  await page.eval((row,op)=>document.querySelector(row+' [data-rule-action="'+op+'"]').click(),row,op)
+ }
+ await operate('disable')
+ await waitFor(page,row=>document.querySelector(row+' [data-shortcut-state="disabled"]'),row)
+ await operate('enable')
+ await waitFor(page,row=>!document.querySelector(row+' [data-shortcut-state="disabled"]'),row)
+ await operate('remove')
+ await waitFor(page,row=>document.querySelector(row+' [data-shortcut-state="unassigned"]'),row)
+ await page.eval(()=>document.querySelector('[data-undo-shortcut]').click())
+ await waitFor(page,row=>!document.querySelector(row+' [data-shortcut-state="unassigned"]'),row)
+ await operate('remove')
+ await waitFor(page,row=>document.querySelector(row+' [data-shortcut-state="unassigned"]'),row)
+ await page.eval(row=>document.querySelector(row+' [data-restore-command]').click(),row)
+ await waitFor(page,row=>document.querySelector(row+' [data-assignment-id]'),row)
+})
+test('SET primary reorder and persistence',async t=>{
+ const page=await desktop(t)
+ await shortcuts(page)
+ const row='[data-command-id="workbench.action.nextEditor"]'
+ const before=await page.eval(row=>[...document.querySelectorAll(row+' [data-assignment-id]')].map(item=>item.dataset.assignmentId),row)
+ await page.eval(row=>document.querySelectorAll(row+' .shortcut-drag')[1].focus(),row)
+ await page.chord('Alt+ArrowUp')
+ await waitFor(page,(row,before)=>document.querySelector(row+' [data-assignment-id]').dataset.assignmentId===before[1],row,before)
+ await page.eval(row=>document.querySelector(row+' .shortcut-actions').click(),row)
+ await page.eval(row=>document.querySelector(row+' [data-rule-action=primary]').click(),row)
+ await waitFor(page,row=>document.querySelector(row+' [data-assignment-id] [data-primary]'),row)
+ assert.deepEqual(JSON.parse(await readFile(join(page.dir,'electron','keybindings.json'),'utf8')),[])
+ await page.reload();await shortcuts(page)
+ assert.deepEqual(await page.eval(row=>[...document.querySelectorAll(row+' [data-assignment-id]')].map(item=>item.dataset.assignmentId),row),before.slice().reverse())
 })
