@@ -1,3 +1,4 @@
+import {labels} from '../../../../packages/contracts/src/catalog'
 import {JsonSettings} from "./JsonSettings"
 import {PreferenceConflicts} from "./conflicts"
 import {updateSettings,useProfile} from "./profile"
@@ -38,10 +39,19 @@ export function SettingsDetail({page,defaults,save,agents,configureAgents}:{
   page:SettingsPage;defaults:SessionDefaults;save:(defaults:SessionDefaults)=>void;
   agents:ReturnType<typeof useAgentInventory>;configureAgents?:()=>void
 }) {
-  const {error}=useProfile()
+  const {error,autosave}=useProfile()
+  const automatic=['preferences','archive','sessions','appearance'].includes(page)
+  const failed=autosave?.phase==='failed'
+  const inline=page==='preferences'&&autosave&&Object.hasOwn(labels,autosave.field)
   function apply(value:SessionDefaults){ storeSessionDefaults(value); save(value); void updateSettings({"mirai.sessions.defaultAgent":value.provider,"mirai.sessions.archiveDays":value.archiveDays,"mirai.sessions.accessMode":value.accessMode,"mirai.sessions.toolCalls":value.toolCalls}) }
   const clients=agentOptions(agents.inventory)
-  return <Page title={settingsTitle(page)} className="settings-detail">
+  return <Page title={settingsTitle(page)} className="settings-detail"
+    lede={automatic?t('autosaveHint'):undefined}
+    titleExtra={automatic&&<span role="status" className="save-status" data-save-state={autosave?.phase}>
+      {autosave?.phase==='saving'?t('saving'):autosave?.phase==='saved'?'✓ '+t('settingsSaved'):failed?t('unsaved'):''}
+    </span>}>
+    {automatic&&failed&&!inline&&<div className="save-failure" role="alert">{t('settingsSaveFailed')}
+      <button type="button" onClick={autosave.retry}>{t('retryProjectPreparation')}</button></div>}
     <PreferenceConflicts/>{error&&<p role="alert">{error}</p>}
     {page==='advanced'||page==='preferences'? <JsonSettings advanced={page==='advanced'}/> : page==='updates' ? <UpdateSettings/> : page==='sessions' ? <>
       <section className="field-group">

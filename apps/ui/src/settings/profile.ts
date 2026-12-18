@@ -5,7 +5,9 @@ import {mergeSettings} from '../../../../packages/contracts/src/merge'
 
 type Doc='settings'|'keys'
 type Conflict={doc:Doc,base:string,next:string,disk:string,fields:string[]}
-let state={settings:'{}',keys:'[]',values:{...defaults} as Settings,error:'',conflict:undefined as Conflict|undefined}
+type SaveStatus={phase:'saving'|'saved'|'failed',field:string,retry?:()=>void}
+let clearStatus:ReturnType<typeof setTimeout>|undefined
+let state={autosave:undefined as SaveStatus|undefined,settings:'{}',keys:'[]',values:{...defaults} as Settings,error:'',conflict:undefined as Conflict|undefined}
 const subscribers=new Set<()=>void>()
 function publish(patch:Partial<typeof state>){
  state={...state,...patch}
@@ -69,16 +71,33 @@ export async function saveDocument(doc:Doc,next:string,base=state[doc],request?:
   accept(doc,result?.text??next)
   publish({conflict:undefined})
   return true
- }catch(error){publish({error:String(error)});return false}
+ }catch(error){
+  if(request===undefined)publish({error:String(error)})
+  return false
+ }
 }
 export function updateSettings(patch:Settings){
  const base=submitted??state.settings
  let text=base
  for(const [key,value] of Object.entries(patch))text=editConfig(text,[key],value)
+ return submitSettings(base,text,Object.keys(patch)[0])
+}
+function submitSettings(base:string,text:string,field:string){
+ clearTimeout(clearStatus)
  const request=++revision
  submitted=text
- return saveDocument('settings',text,base,request).finally(()=>{
-  if(request===revision)submitted=undefined
+ publish({autosave:{phase:'saving',field}})
+ return saveDocument('settings',text,base,request).then(ok=>{
+  if(request!==revision)return ok
+  submitted=undefined
+  if(state.conflict)publish({autosave:undefined})
+  else if(ok){
+   publish({autosave:{phase:'saved',field}})
+   clearStatus=setTimeout(()=>publish({autosave:undefined}),3000)
+  }else{
+   publish({autosave:{phase:'failed',field,retry:()=>void submitSettings(base,text,field)}})
+  }
+  return ok
  })
 }
 export async function resolveConflict(local:boolean){

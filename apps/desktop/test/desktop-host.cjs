@@ -22,7 +22,13 @@ async function start() {
   const prefs=new Preferences(app.getPath("userData"),()=>window.webContents.send("preferences:changed"))
   ipcMain.handle('preferences:defaults',(_,settings,keys)=>prefs.writeDefaults(settings,keys))
   ipcMain.handle("preferences:open",(_,settings,keys)=>prefs.open(settings,keys))
-  ipcMain.handle("preferences:save",(_,doc,base,next)=>prefs.save(doc,base,next))
+  ipcMain.handle("preferences:save",async (_,doc,base,next)=>{
+    if(existsSync(join(dir,'fail-preference-save'))){
+      await new Promise(resolve=>setTimeout(resolve,600))
+      throw Error('write failed')
+    }
+    return prefs.save(doc,base,next)
+  })
   app.once("will-quit",()=>prefs.close())
   const navigatorPlatform=process.env.MIRAI_FIXTURE_PLATFORM
   const preload=navigatorPlatform ? 'dist/desktop-test-preload.cjs' : 'dist/desktop/preload.cjs'

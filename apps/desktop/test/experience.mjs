@@ -6939,3 +6939,22 @@ test('Editor e terminal salva quebra de linha e booleanos com seus valores JSON'
   assert.equal(await page.eval(()=>document.querySelector('.settings-detail [role=alert]')?.textContent??''),'')
  }
 })
+
+test('Feedback de salvamento automático mostra espera, falha e nova tentativa',async t=>{
+ const page=await settingsPage(t)
+ const flag=join(page.dir,'fail-preference-save')
+ const initial=await readFile(page.settings,'utf8')
+ assert.match(await page.eval(()=>document.querySelector('.settings-detail .page-lede').textContent),/automaticamente/)
+ await writeFile(flag,'')
+ await setControl(page,'editor.fontSize','19')
+ await waitFor(page,()=>document.querySelector('[data-save-state=saving]'))
+ await waitFor(page,()=>document.querySelector('.preference-row [role=alert] button'))
+ assert.equal(await readFile(page.settings,'utf8'),initial)
+ await evidence(page,'autosave-error')
+ await removeFile(flag)
+ await page.eval(()=>document.querySelector('.preference-row [role=alert] button').click())
+ await waitFor(page,()=>document.querySelector('[data-save-state=saved]'))
+ assert.equal(JSON.parse(await readFile(page.settings,'utf8'))['editor.fontSize'],19)
+ assert.equal(await page.eval(()=>!!document.querySelector('.save-failure')),false)
+ await evidence(page,'autosave-success')
+})

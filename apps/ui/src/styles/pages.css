@@ -274,3 +274,9 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 }
 .settings-code > .code-editor { min-width: 0; height: 100%; }
 .settings-code:focus-within { border-color: var(--accent); }
+
+.save-status { font-size: var(--fs-sm); color: var(--muted); }
+.save-status[data-save-state=saved] { color: var(--accent); }
+.save-status[data-save-state=failed], .save-failure { color: var(--danger); }
+.save-failure { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: var(--fs-sm); }
+.preference-row .save-failure { grid-column: 1 / -1; }
