@@ -71,7 +71,7 @@ export function useAgentInventory(target:Target|undefined,watch:boolean) {
       ...previous,installations:[...previous.installations.filter(item=>item.provider!==entry.provider),entry],
     }:previous)
   }
-  return {inventory:current?.error?undefined:current?.inventory,catalogRevisions:current?.catalogRevisions,installations:current?.installations??[],detect,acceptInstallation,
+  return {target:scope,inventory:current?.error?undefined:current?.inventory,catalogRevisions:current?.catalogRevisions,installations:current?.installations??[],detect,acceptInstallation,
     checking:!!scope&&(!current||current.checking||current.inventory?.status==='checking'),
     error:current?.error?errorText(current.error):''}
 }

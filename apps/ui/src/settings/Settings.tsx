@@ -1,4 +1,6 @@
-import {findPreferences,labels,normalizePreferenceSearch,preferenceCatalog} from '../../../../packages/contracts/src/catalog'
+import {defaultModelKey,defaultEffortKey,findPreferences,labels,normalizePreferenceSearch,preferenceCatalog} from '../../../../packages/contracts/src/catalog'
+import {isProviderName} from '@mirai/contracts'
+import {DefaultModelFields} from './DefaultModelFields'
 import {JsonSettings,PreferenceFields} from "./JsonSettings"
 import {PreferenceConflicts} from "./conflicts"
 import {updateSettings,useProfile} from "./profile"
@@ -38,7 +40,9 @@ const emptySearch:SettingsSearch={query:'',modified:false}
 function activeSearch(search:SettingsSearch){return !!search.query.trim()||search.modified}
 function useSettingResults(search:SettingsSearch){
  const locale=useLocale(),{values}=useProfile(),actions=useShortcutActions()
- const preferences=findPreferences(search.query,locale).filter(key=>key!=='mirai.colors') as string[]
+ const provider=isProviderName(values['mirai.sessions.defaultAgent'])?values['mirai.sessions.defaultAgent']:'claude'
+ const preferences=findPreferences(search.query,locale).filter(key=>key!=='mirai.colors'&&
+  (!key.startsWith('mirai.sessions.defaultModel.')&&!key.startsWith('mirai.sessions.defaultEffort.')||key===defaultModelKey(provider)||key===defaultEffortKey(provider))) as string[]
  const query=normalizePreferenceSearch(search.query.trim())
  const colorMatches=findPreferences(search.query,locale).includes('mirai.colors')
  for(const slot of Object.keys(slots) as Slot[]){
@@ -136,11 +140,12 @@ export function SessionFields({defaults,apply,agents,configureAgents,filter}:{de
  const clients=agentOptions(agents.inventory)
  const show=(key:string)=>!filter||filter.has(key)
  return <>
-   {show('mirai.sessions.defaultAgent')&&<SettingsGroup group="agent">
-    <PreferenceRow name="mirai.sessions.defaultAgent" id="mirai.sessions.defaultAgent" title={t('defaultAgent')}><select id="mirai.sessions.defaultAgent" aria-label={t('defaultAgent')} value={defaults.provider}
+   {(show('mirai.sessions.defaultAgent')||show(defaultModelKey(defaults.provider))||show(defaultEffortKey(defaults.provider)))&&<SettingsGroup group="agent">
+    {show('mirai.sessions.defaultAgent')&&<PreferenceRow name="mirai.sessions.defaultAgent" id="mirai.sessions.defaultAgent" title={t('defaultAgent')}><select id="mirai.sessions.defaultAgent" aria-label={t('defaultAgent')} value={defaults.provider}
       onChange={e=>{const client=clients.find(item=>item.id===e.target.value);if(client&&selectableAgent(client))apply({...defaults,provider:client.id})}}>
      {clients.map(client=><option key={client.id} value={client.id} disabled={!selectableAgent(client)}>{agentOptionLabel(client)}</option>)}
-    </select></PreferenceRow>
+    </select></PreferenceRow>}
+    <DefaultModelFields key={defaults.provider} provider={defaults.provider} agents={agents} filter={filter}/>
     {!filter&&configureAgents&&<SettingsRow title={t('agentSetupTitle')}><div className="agent-configuration"><button type="button" className="ghost-button" onClick={configureAgents}>{t('agentSetupTitle')}</button>{agents.checking&&<p role="status">{t('agentSetupChecking')}</p>}</div></SettingsRow>}
    </SettingsGroup>}
    {show('mirai.sessions.accessMode')&&<SettingsGroup group="access">

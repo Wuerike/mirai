@@ -34,12 +34,12 @@ export function SettingsRow({title,description,id,children,actions,modified=fals
  </div>
 }
 export type PreferenceKey=keyof typeof preferenceCatalog
-export function PreferenceRow({name,id,title,description,children,error}:{name:PreferenceKey;id?:string;title?:ReactNode;description?:ReactNode;children:ReactNode;error?:ReactNode}){
+export function PreferenceRow({name,id,title,description,children,error,resetKeys}:{name:PreferenceKey;id?:string;title?:ReactNode;description?:ReactNode;children:ReactNode;error?:ReactNode;resetKeys?:PreferenceKey[]}){
  const locale=useLocale(),{values}=useProfile()
  const definition=preferenceCatalog[name]
  const fallback=defaultPreference(name)
  const modified=modifiedPreference(name,values)
  const label=definition.title[locale]
  return <SettingsRow title={title??label} description={description??definition.description[locale]} id={id} technical={name} modified={modified} error={error}
-  actions={<ResetAction keys={[name]} label={label} tip={t('restorePreference')+' · '+JSON.stringify(fallback)}/>}>{children}</SettingsRow>
+  actions={<ResetAction keys={resetKeys??[name]} label={label} tip={t('restorePreference')+' · '+JSON.stringify(fallback)}/>}>{children}</SettingsRow>
 }

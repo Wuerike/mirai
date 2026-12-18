@@ -310,6 +310,7 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .settings-row-copy .field-hint { margin:0; line-height:1.45; font-size:var(--fs-xs); }
 .settings-row-control { display:grid; grid-template-columns:minmax(0,1fr) var(--h-md); align-items:center; gap:8px; min-width:0; }
 .settings-control-value { display:grid; gap:4px; min-width:0; }
+.setting-origin { color:var(--muted); font-size:var(--fs-sm); }
 .settings-control-value > input[type=color] { width:42px; justify-self:start; }
 .settings-control-value > label { display:grid; gap:4px; }
 .settings-control-value .choice { min-width:0; }

@@ -11,9 +11,9 @@ const targetKey=(target:Target)=>JSON.stringify([target.environmentId,target.wor
 export const modelCatalogKey=(provider:ProviderName,revision:string|undefined)=>JSON.stringify([provider,revision])
 function subscribe(update:()=>void){subscribers.add(update);return ()=>{subscribers.delete(update)}}
 
-export function useModelCatalog(target:Target){
-  const key=targetKey(target)
-  return useSyncExternalStore(subscribe,()=>snapshots.get(key)??empty,()=>empty)
+export function useModelCatalog(target:Target|undefined){
+  const key=target?targetKey(target):undefined
+  return useSyncExternalStore(subscribe,()=>key?snapshots.get(key)??empty:empty,()=>empty)
 }
 
 export function requestModelCatalog(target:Target,provider:ProviderName,revision:string|undefined,policy:CatalogPolicy,
@@ -22,7 +22,7 @@ export function requestModelCatalog(target:Target,provider:ProviderName,revision
   const pendingKey=JSON.stringify([key,provider,revision,policy==='snapshot',options.model,options.background===true])
   const pending=requests.get(pendingKey)
   if(pending)return pending
-  const request=window.mirai!.command(command('chat.models',target,{provider,catalogPolicy:policy,...options})).then(reply=>{
+  const request=window.mirai!.command(command(target.sessionId?'chat.models':'providers.models',target,{provider,catalogPolicy:policy,...options})).then(reply=>{
     if(revision!==undefined&&reply.catalogRevision!==revision)return reply
     const entry=modelCatalogKey(provider,typeof reply.catalogRevision==='string'?reply.catalogRevision:undefined)
     const next=new Map(snapshots.get(key))

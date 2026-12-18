@@ -17,7 +17,7 @@ type Catalog=CatalogLoad&{models?:PickerModel[];current?:string;currentEffort?:E
 type CatalogLoad={error?:string;revision?:string}
 type Options={session:Session;connected:boolean;inventory?:AgentInventoryState;catalogRevisions?:CatalogRevisions}
 
-function catalogModels(data:Data,provider:ProviderName):PickerModel[]{
+export function catalogModels(data:Data,provider:ProviderName):PickerModel[]{
   const confirmed=isRecord(data.effortConfirmedAt)?data.effortConfirmedAt:{}
   return Array.isArray(data.models)?data.models.filter(isRecord).flatMap(entry=>{
     if(typeof entry.value!=='string'||typeof entry.displayName!=='string')return []
