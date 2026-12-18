@@ -667,7 +667,7 @@ export const ptBR = {
     immediateDeletionWarning: "A atividade é excluída agora, sem esperar o prazo agendado. Não dá para desfazer.",
     activityMemory: "Memória da atividade",
     archivedContentAvailability: "Ao arquivar, as conversas e os arquivos continuam disponíveis.",
-    activityMemoryScope: "A memória usa todas as conversas desta atividade, inclusive as anteriores aos resets.",
+    activityMemoryScope: "Ao autorizar, você envia ao Claude os textos de todas as conversas desta atividade, inclusive as anteriores aos resets, para gerar um rascunho de memória.",
     authorizeAndGenerateMemory: "Autorizar e gerar memória",
     archiveWithoutMemory: "Arquivar sem memória",
     generatingDraft: "Gerando rascunho…",

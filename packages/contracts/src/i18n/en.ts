@@ -665,7 +665,7 @@ export const en = {
     immediateDeletionWarning: "The activity will be deleted immediately, before its scheduled date. This cannot be undone.",
     activityMemory: "Activity memory",
     archivedContentAvailability: "Conversations and files remain available after archiving.",
-    activityMemoryScope: "Memory uses every conversation in this activity, including conversations from before a reset.",
+    activityMemoryScope: "Authorizing sends the text of all conversations in this activity, including those before resets, to Claude to draft a memory.",
     authorizeAndGenerateMemory: "Authorize and generate memory",
     archiveWithoutMemory: "Archive without memory",
     generatingDraft: "Generating draft…",
