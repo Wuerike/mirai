@@ -9,6 +9,7 @@ export interface PreferenceDefinition {
  group:string
  title:Localized
  description:Localized
+ keywords?:Localized
  defaultValue:unknown
  options?:readonly string[]
  validate?:(value:unknown)=>boolean
@@ -20,10 +21,10 @@ const object=(value:unknown):value is Record<string,unknown>=>!!value&&typeof va
 const localized=(pt:string,en:string):Localized=>({'pt-BR':pt,en})
 
 export const preferenceCatalog = {
- 'editor.fontFamily':{category:'preferences',group:'editor',title:localized('Fonte do editor','Editor font'),description:localized('Família tipográfica usada no editor de código.','Font family used by the code editor.'),defaultValue:'"JetBrains Mono Variable", ui-monospace, monospace'},
+ 'editor.fontFamily':{category:'preferences',group:'editor',title:localized('Fonte do editor','Editor font'),description:localized('Família tipográfica usada no editor de código.','Font family used by the code editor.'),keywords:localized('tipografia letras fonte texto','typography typeface text'),defaultValue:'"JetBrains Mono Variable", ui-monospace, monospace'},
  'editor.fontSize':{category:'preferences',group:'editor',title:localized('Tamanho da fonte do editor','Editor font size'),description:localized('Tamanho dos caracteres em pixels.','Character size in pixels.'),defaultValue:13,validate:fontSize},
  'editor.fontLigatures':{category:'preferences',group:'editor',title:localized('Ligaduras','Font ligatures'),description:localized('Combinar caracteres quando a fonte suporta ligaduras.','Combine characters when the font supports ligatures.'),defaultValue:false},
- 'editor.wordWrap':{category:'preferences',group:'editor',title:localized('Quebra de linha','Word wrap'),description:localized('Ajustar linhas longas à largura do editor.','Wrap long lines to the editor width.'),defaultValue:'off',options:['off','on']},
+ 'editor.wordWrap':{category:'preferences',group:'editor',title:localized('Quebra de linha','Word wrap'),description:localized('Ajustar linhas longas à largura do editor.','Wrap long lines to the editor width.'),keywords:localized('quebra visual largura rolagem','wrap lines width scrolling'),defaultValue:'off',options:['off','on']},
  'editor.minimap.enabled':{category:'preferences',group:'editor',title:localized('Minimapa','Minimap'),description:localized('Exibir visão geral do documento.','Show an overview of the document.'),defaultValue:true},
  'terminal.integrated.fontFamily':{category:'preferences',group:'terminal',title:localized('Fonte do terminal','Terminal font'),description:localized('Família tipográfica usada no terminal.','Font family used by the terminal.'),defaultValue:'monospace'},
  'terminal.integrated.fontSize':{category:'preferences',group:'terminal',title:localized('Tamanho da fonte do terminal','Terminal font size'),description:localized('Tamanho dos caracteres no terminal em pixels.','Terminal character size in pixels.'),defaultValue:13,validate:fontSize},
@@ -63,7 +64,7 @@ export const normalizePreferenceSearch=(value:string)=>value.normalize('NFD').re
 export function findPreferences(search:string,locale:Locale='pt-BR'){
  const terms=normalizePreferenceSearch(search.trim()).split(/\s+/)
  return entries.filter(([key,definition])=>{
-  const text=normalizePreferenceSearch([key,definition.title[locale],definition.description[locale],definition.group].join(' '))
+  const text=normalizePreferenceSearch([key,definition.title[locale],definition.description[locale],definition.keywords?.[locale]??'',definition.group].join(' '))
   return definition.group!=='internal'&&terms.every(term=>text.includes(term))
  }).map(([key])=>key)
 }
