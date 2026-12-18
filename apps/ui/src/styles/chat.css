@@ -298,6 +298,7 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 
 /* Composer */
 .chat-composer {
+  grid-template-columns: minmax(0, 1fr);
   position: relative; flex: 0 0 auto; display: grid; gap: 6px; width: var(--chat-panel-width); margin: 8px auto 16px; padding: 10px 10px 8px 14px;
   border: 1px solid var(--field-line); border-radius: var(--r-xl); background: var(--raised);
 }
@@ -316,7 +317,7 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .composer-marks mark[data-resource=terminal], .user-bubble .mention[data-resource=terminal] { box-shadow: inset 0 -2px var(--accent); }
 .composer-marks mark[data-resource=session], .user-bubble .mention[data-resource=session] { box-shadow: inset 0 -2px var(--line); }
 .composer-error { color: var(--danger); font-size: var(--fs-xs); }
-.composer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: var(--h-lg); color: var(--faint); font-size: var(--fs-xs); }
+.composer-bar { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: var(--h-lg); color: var(--faint); font-size: var(--fs-xs); }
 .model-picker { display: inline-flex; align-items: center; gap: 6px; }
 .composer-mode { display: inline-flex; align-items: center; gap: 5px; margin-right: auto; }
 .composer-mode .icon { width: 14px; height: 14px; }
@@ -426,11 +427,19 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .picker-footer > button { flex: none; min-height: 29px; font-size: var(--fs-xs); }
 
 @container conversation (max-width: 555px) {
-  .composer-bar:has(.picker-trigger) { flex-wrap: nowrap; column-gap: 4px; }
+  .composer-bar:has(.picker-trigger) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto var(--h-lg);
+    column-gap: 4px;
+  }
+  .composer-bar :is(.composer-send, .composer-stop) { grid-area: 1 / 3; }
+  .composer-bar .context-ring { grid-area: 1 / 2; }
+  .composer-bar .composer-mode { grid-column: 1 / -1; flex-wrap: wrap; max-width: 100%; overflow-wrap: anywhere; }
+  .composer-mode > button { max-width: 100%; }
   .composer-bar:has(.picker-trigger) .composer-chip { min-width: 0; gap: 3px; padding-inline: 5px; }
-  .composer-bar:has(.picker-trigger) .picker-trigger { flex: none; max-width: calc(100% - 96px); font-size: 11px; }
+  .composer-bar:has(.picker-trigger) .picker-trigger { justify-self: start; max-width: 100%; }
   .composer-bar:has(.picker-trigger) .composer-mode { min-width: 0; }
-  .composer-bar:has(.picker-trigger) .composer-mode > .composer-chip { overflow: hidden; white-space: nowrap; }
+  .composer-bar:has(.picker-trigger) .composer-mode > .composer-chip { white-space: normal; }
   .picker-trigger > .picker-dot, .picker-trigger > .icon { flex: none; }
   .picker-trigger .icon { width: 11px; height: 11px; }
   .menu.model-catalog-menu { width: calc(100cqw - 16px); margin-left: -4px; }
