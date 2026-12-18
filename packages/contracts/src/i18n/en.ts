@@ -375,6 +375,7 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    switchAfterBlock: "Choose a destination now and review the switch when the blocker clears.",
     freshThread: "New conversation",
     resumedThread: "Resumed conversation",
     fromAgent: "From · {0}",

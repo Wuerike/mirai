@@ -355,16 +355,17 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
         effortError={modelAvailable?effortError:undefined}
         onEffortRetry={()=>discoverEffort(selection.model,true,changed&&selection.model.efforts===undefined)}
         onUseDefault={()=>{effortRequest.current++;setEffortLookup(undefined);setDraft({model:selection.model,useAgentDefault:true})}}
-        notice={needsHandoff&&<div className="picker-switch-notice"><span aria-hidden="true">⇄</span><div>
+        notice={(needsHandoff||!!blocked&&started)&&<div className="picker-switch-notice" role="status"><span aria-hidden="true">⇄</span><div>
           <strong>{blocked?`${t('switchUnavailablePrefix')} ${blocked}`:t('pickerContextRequired')}</strong>
-          <small>{t('pickerDestination',pickerAgentName(selection.model.provider),selection.model.displayName)}</small>
+          {needsHandoff&&<small>{t('pickerDestination',pickerAgentName(selection.model.provider),selection.model.displayName)}</small>}
+          {blocked&&<small>{t('switchAfterBlock')}</small>}
         </div></div>}
         action={<button type="button" className="primary" disabled={!changed||disabled} onClick={()=>{
           if(needsHandoff)void prepare(selection)
           else apply()
         }}>{preparing||applying?t('loading'):t(needsHandoff?'pickerReviewSwitch':'apply')}</button>}/>
       {review&&<PickerHandoffReview review={review} origin={confirmed} mode={mode} onMode={setMode}
-        onBack={()=>{leaveReview();focusSearch()}} onConfirm={submitReview} disabled={disabled} error={error||selectionIssue}/>}
+        onBack={()=>{leaveReview();focusSearch()}} onConfirm={submitReview} disabled={disabled} error={blocked?t('switchUnavailablePrefix')+' '+blocked:error||selectionIssue}/>}
     </>}
   </MenuButton>
   const status=<><HandoffStatus attempt={attempt} disabled={!connected||session.ended||!!blocked&&attempt?.state!=='uncertain'}

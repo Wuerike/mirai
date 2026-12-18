@@ -377,6 +377,7 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    switchAfterBlock: "Você pode escolher o destino agora e revisar a troca quando a pendência terminar.",
     freshThread: "Nova conversa",
     resumedThread: "Conversa retomada",
     fromAgent: "Origem · {0}",
