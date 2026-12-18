@@ -375,6 +375,7 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    emptyModelFavorites: "Star a model to see it here.",
     saveProjectsCount: "Save {0} projects",
     skipFolders: "{0} folders will be skipped.",
     skipFolder: "1 folder will be skipped.",

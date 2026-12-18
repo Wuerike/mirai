@@ -157,7 +157,9 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
           {agent.state!=='unavailable'&&<button type="button" data-retry={agent.id} onClick={()=>onRetry(agent.id)}>{t('pickerRetryCatalog')}</button>}
         </div>)}
         {!visible.length&&!legacy.length&&!loading&&!unavailable.some(agent=>agent.state==='error'||agent.state==='unavailable')&&
-          <p className="picker-note" role="status">{t('pickerNoResults')}</p>}
+          <p className="picker-note" role="status">{filter==='favorites'&&!query.trim()&&!favorites.size
+            ? <>{t('emptyModelFavorites')} <button type="button" onClick={()=>chooseFilter('all')}>{t('pickerAll')}</button></>
+            : t('pickerNoResults')}</p>}
       </div>
       {showEffort&&<div className="picker-effort">
         <h3>{t('pickerEffort')}</h3><p>{selection.model.displayName}</p>
