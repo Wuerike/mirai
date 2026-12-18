@@ -377,6 +377,9 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    themeImportFailed: "Could not load the theme.",
+    themeFolderMissing: "Theme folder not found. Choose another folder.",
+    themeSaved: "Theme saved",
     useDisk: "Use file",
     keepMirai: "Keep Mirai changes",
     fileSetting: "File",

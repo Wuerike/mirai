@@ -11,7 +11,8 @@ export function Appearance(){
   const value=useAppearance()
   const language=useLocale()
   const {items,pending,error}=useThemes()
-  const {values}=useProfile()
+  const {values,autosave}=useProfile()
+  const saved=autosave?.phase==='saved'?autosave.field:undefined
   const {color,icon,lastPreset}=resolveCurrent()
   const en=language==='en'
   const [busy,setBusy]=useState(false)
@@ -39,6 +40,7 @@ export function Appearance(){
     <label>{t('language')}<select data-preference="locale" value={language} onChange={e=>setLocale(resolveLocale(e.target.value))}>
       {supportedLocales.map(value=><option key={value} value={value}>{languageName(value)}</option>)}
     </select></label>
+    {saved==='workbench.colorTheme'&&<small role="status">{t('themeSaved')}</small>}
     <label>{t('theme')}<select data-preference="theme" disabled={busy} value={color.theme?.id??value.preset} onChange={e=>choose('color',e.target.value)}>
       <optgroup label="Mirai">
         {Object.entries(presets).map(([id,label])=><option key={id} value={id}>{t(label)}</option>)}
@@ -58,7 +60,7 @@ export function Appearance(){
     {list.filter(item=>item.update).map(item=><button key={item.kind+'/'+item.id} type="button" data-update-theme disabled={busy} onClick={()=>void run('install',item)}>
       {en?'Update and apply':'Atualizar e aplicar'} {item.id} · {item.update}
     </button>)}
-    {error&&<p role="alert">{error}</p>}
+    {saved&&saved!=='workbench.colorTheme'&&<small role="status">{t('settingsSaved')} · {saved}</small>}
     <fieldset className="appearance-colors"><legend>{t('colors')}</legend>
       {(Object.keys(slots) as Slot[]).map(id=><label key={id}>{t(slots[id][0])}
         <input type="color" data-color={id} value={colorOf(slots[id][1]).slice(0,7)} onChange={e=>updateThemeColor(id,e.target.value)}/>
@@ -67,6 +69,10 @@ export function Appearance(){
     <button type="button" disabled={!Object.keys(custom).length} onClick={()=>updateSettings({'mirai.colors':{}})}>{t('restoreThemeColors')}</button>
     <section className="theme-library">
       <h2>{en?'Import themes':'Importar temas'}</h2>
+      {error&&<div role="alert">
+        {t(/ENOENT/i.test(error)?'themeFolderMissing':'themeImportFailed')}
+        <details><summary>{t('technicalInfo')}</summary><code>{error}</code></details>
+      </div>}
       <p role="status">{pending.length
         ?(en?'Choose an imported theme above to apply it.':'Escolha o tema importado nos seletores acima para aplicá-lo.')
         :(en?'Mirai saves a local copy of compatible VS Code themes when it starts.':'Ao iniciar, o Mirai salva uma cópia local dos temas compatíveis do VS Code.')}</p>

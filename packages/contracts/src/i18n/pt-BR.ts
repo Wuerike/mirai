@@ -379,6 +379,9 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    themeImportFailed: "Não foi possível carregar o tema.",
+    themeFolderMissing: "Pasta de tema não encontrada. Escolha outra pasta.",
+    themeSaved: "Tema salvo",
     useDisk: "Usar arquivo",
     keepMirai: "Manter Mirai",
     fileSetting: "Arquivo",

@@ -48,7 +48,7 @@ export function SettingsDetail({page,defaults,save,agents,configureAgents}:{
   return <Page title={settingsTitle(page)} className="settings-detail"
     lede={automatic?t('autosaveHint'):undefined}
     titleExtra={automatic&&<span role="status" className="save-status" data-save-state={autosave?.phase}>
-      {autosave?.phase==='saving'?t('saving'):autosave?.phase==='saved'?'✓ '+t('settingsSaved'):failed?t('unsaved'):''}
+      {autosave?.phase==='saving'?t('saving'):autosave?.phase==='saved'&&page!=='appearance'?'✓ '+t('settingsSaved'):failed?t('unsaved'):''}
     </span>}>
     {automatic&&failed&&!inline&&<div className="save-failure" role="alert">{t('settingsSaveFailed')}
       <button type="button" onClick={autosave.retry}>{t('retryProjectPreparation')}</button></div>}
