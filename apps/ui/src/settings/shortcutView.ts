@@ -49,6 +49,7 @@ export function shortcutStates(action:ShortcutAction):ShortcutState[]{
 }
 export interface ShortcutFilters{
  query:string
+ keyQuery?:'exact'|'prefix'
  categories:CommandCategory[]
  scope?:Scope
  origin?:CommandOrigin
@@ -68,6 +69,13 @@ export function matchesShortcut(action:ShortcutAction,filter:ShortcutFilters){
  if(filter.origin&&action.origin!==filter.origin)return false
  if(filter.state&&!shortcutStates(action).includes(filter.state))return false
  if(filter.editable&&(filter.editable==='readonly')!==action.readonly)return false
+ if(filter.keyQuery){
+  const key=normalizeKey(filter.query)
+  return action.items.some(item=>{
+   const assigned=normalizeKey(item.rule.key)
+   return assigned===key||filter.keyQuery==='prefix'&&assigned.startsWith(key+' ')
+  })
+ }
  const term=normalizePreferenceSearch(filter.query.trim())
  const haystack=normalizePreferenceSearch([action.row.label,action.id,action.description,...action.rows.map(row=>scopes[row.scope].label),...action.items.flatMap(item=>[item.rule.key,item.rule.when??''])].join(' '))
  return term.split(/\s+/).every(part=>haystack.includes(part))||action.items.some(item=>normalizeKey(item.rule.key)===normalizeKey(filter.query))

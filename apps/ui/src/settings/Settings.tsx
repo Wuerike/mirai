@@ -3,7 +3,7 @@ import {JsonSettings,PreferenceFields} from "./JsonSettings"
 import {PreferenceConflicts} from "./conflicts"
 import {updateSettings,useProfile} from "./profile"
 import { t } from './text'
-import { useEffect,useRef,useState } from 'react'
+import { useEffect,useState } from 'react'
 import { AccessModePicker } from '../sessions/AccessModePicker'
 import { storeSessionDefaults, toolCallLabels, type SessionDefaults } from '../sessions/defaults'
 import type { ToolCalls } from '../chat/timeline'
@@ -17,7 +17,6 @@ import {matchesShortcut,type ShortcutFilters} from './shortcutView'
 import {useLocale} from './locale'
 import {slots,type Slot} from './appearance'
 import {PreferenceRow,SettingsGroup,SettingsRow} from './SettingsRow'
-import {eventKey} from './keyboard'
 import {Icon} from '../Icon'
 import {modifiedPreference,preferenceKeys,ResetAction,ResetFeedback} from './settingsReset'
 import {agentOptionLabel,agentOptions,selectableAgent,type useAgentInventory} from './useAgentInventory'
@@ -60,11 +59,7 @@ function useSettingResults(search:SettingsSearch){
 export function SettingsList({selected,select,search,setSearch,showResults}:{selected:SettingsPage;select:(page:SettingsPage)=>void;search:SettingsSearch;setSearch:(value:SettingsSearch)=>void;showResults:()=>void}) {
   const groups=useSettingResults(search),searching=activeSearch(search)
   const locale=useLocale(),local=(pt:string,en:string)=>locale==='en'?en:pt
-  const input=useRef<HTMLInputElement>(null),capture=useRef<HTMLInputElement>(null)
-  const [capturing,setCapturing]=useState(false)
-  useEffect(()=>{if(capturing)capture.current?.focus()},[capturing])
   const label=local('Buscar configurações e atalhos','Search settings and shortcuts')
-  const captureLabel=local('Capturar combinação para busca','Record shortcut to search')
   const filterLabel=local('Filtrar configurações','Filter settings')
   const modifiedLabel=local('Somente alteradas','Modified only')
   const allLabel=local('Todas as configurações','All settings')
@@ -72,15 +67,13 @@ export function SettingsList({selected,select,search,setSearch,showResults}:{sel
   return <section className="nav-group settings-navigation" aria-label={t('settings')}>
     <div className="nav-heading"><h2>{t('settings')}</h2></div>
     <div className="settings-sidebar-search">
-      <input className="nav-search" type="search" data-settings-search ref={input} aria-label={label} placeholder={local('Buscar…','Search…')} title={label} value={search.query} onChange={event=>setSearch({...search,query:event.target.value})} onKeyDown={event=>{if(event.key==='Enter'&&searching)showResults()}} autoComplete="off"/>
+      <input className="nav-search" type="search" data-settings-search aria-label={label} placeholder={local('Buscar…','Search…')} title={label} value={search.query} onChange={event=>setSearch({...search,query:event.target.value})} onKeyDown={event=>{if(event.key==='Enter'&&searching)showResults()}} autoComplete="off"/>
       <MenuButton label={filterLabel} buttonLabel={`${filterLabel} · ${filterTitle}`} title={`${filterLabel} · ${filterTitle}`} className={`icon-button settings-filter-trigger${search.modified?' active':''}`} button={<Icon name="filter"/>}>
         {close=><>
           <button type="button" role="option" aria-selected={!search.modified} data-settings-filter="all" onClick={()=>{close();setSearch({...search,modified:false});showResults()}}>{allLabel}</button>
           <button type="button" role="option" aria-selected={search.modified} data-settings-filter="modified" onClick={()=>{close();setSearch({...search,modified:true});showResults()}}>{modifiedLabel}</button>
         </>}
       </MenuButton>
-      {selected==='shortcuts'&&<button type="button" className="icon-button" data-capture-search aria-label={captureLabel} title={captureLabel} onClick={()=>setCapturing(true)}><Icon name="search"/></button>}
-      {selected==='shortcuts'&&capturing&&<input data-key-capture ref={capture} readOnly aria-label={t('pressTheNewShortcut')} onKeyDown={event=>{event.preventDefault();event.stopPropagation();if(event.key!=='Escape'){const value=eventKey(event.nativeEvent);if(!value)return;setSearch({...search,query:value});showResults()}setCapturing(false);input.current?.focus()}}/>}
     </div>
     {pages.map(page=><button type="button" key={page.id} data-settings-page={page.id} className="nav-entry" aria-current={page.id===selected&&!searching ? 'page' : undefined} onClick={()=>select(page.id)}>
       <span className="nav-entry-name">{page.title}</span>{searching&&<span className="nav-count" data-settings-count={page.id}>{groups.get(page.id)?.size??0}</span>}
@@ -125,7 +118,7 @@ export function SettingsDetail({page,defaults,save,agents,configureAgents,search
       {pages.filter(item=>results.has(item.id)).map(item=>{
        const filter=results.get(item.id)!
        return <section key={item.id} data-result-category={item.id}><h2>{item.title} <small>({filter.size})</small></h2>
-        {item.id==='preferences'?<PreferenceFields filter={filter}/>:item.id==='appearance'?<Appearance filter={filter}/>:item.id==='sessions'?<SessionFields defaults={defaults} apply={apply} agents={agents} filter={filter}/>:item.id==='archive'?<ArchiveDays defaults={defaults} apply={apply}/>:item.id==='shortcuts'?<Shortcuts only={filter} embedded filters={shortcutFilters} setFilters={setShortcutFilters}/>:null}
+        {item.id==='preferences'?<PreferenceFields filter={filter}/>:item.id==='appearance'?<Appearance filter={filter}/>:item.id==='sessions'?<SessionFields defaults={defaults} apply={apply} agents={agents} filter={filter}/>:item.id==='archive'?<ArchiveDays defaults={defaults} apply={apply}/>:item.id==='shortcuts'?<Shortcuts only={filter} embedded searchable={page==='shortcuts'} filters={shortcutFilters} setFilters={setShortcutFilters}/>:null}
        </section>
       })}
     </section>:page==='advanced'||page==='preferences'? <JsonSettings advanced={page==='advanced'}/> : page==='updates' ? <UpdateSettings/> : page==='sessions' ? <SessionFields defaults={defaults} apply={apply} agents={agents} configureAgents={configureAgents}/> : page==='shortcuts' ? <Shortcuts filters={shortcutFilters} setFilters={setShortcutFilters}/> : page==='appearance' ? <Appearance/> : <ArchiveDays defaults={defaults} apply={apply}/>}

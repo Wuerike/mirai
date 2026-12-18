@@ -3650,7 +3650,7 @@ async function shortcutPage(t){
   return page
 }
 async function searchShortcuts(page,text){
-  await page.eval(()=>document.querySelector('[data-settings-search]').focus())
+  await page.eval(()=>document.querySelector('[data-shortcut-search]').focus())
   await page.selectAll()
   await page.type(text)
 }
@@ -3675,7 +3675,7 @@ test('REV NAV-02 limpar busca sem resultados restaura lista e foco na pesquisa',
   const page=await shortcutPage(t)
   const count=await page.eval(()=>document.querySelectorAll('[data-command-id]').length)
   await searchShortcuts(page,'zzznenhumatalho')
-  await waitFor(page,()=>document.querySelector('.settings-search-results [role=status]')?.textContent.includes('Nenhuma configuração encontrada'))
+  await waitFor(page,()=>document.querySelector('.shortcut-count')?.textContent==='Nenhum comando encontrado')
   assert.equal(await page.eval(()=>document.querySelectorAll('[data-command-id]').length),0)
   await captureReview(page,'busca-atalhos.png')
   await page.eval(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='Limpar busca').click())
@@ -3897,8 +3897,8 @@ test('REV VIS-02 indicador de foco por teclado é visível em claro escuro e alt
     await captureReview(page,file)
     await settingsScreen(page,'shortcuts')
     await waitFor(page,()=>document.querySelector('.shortcut-group summary'))
-    await page.eval(()=>document.querySelector('[data-settings-search]').focus())
-    const search=await fieldContrast(page,'input[type=search]',true)
+    await page.eval(()=>document.querySelector('[data-shortcut-search]').focus())
+    const search=await fieldContrast(page,'[data-shortcut-search]',true)
     assert.ok(search.keyboard && search.width>=2 && search.line==='solid' && search.ratios.every(r=>r>=3),theme+' search')
   }
 })
@@ -4133,7 +4133,7 @@ test('REV LOC-03 novas ações contagens avisos e estados aparecem em inglês pr
   assert.deepEqual(await page.eval(()=>[document.querySelector('[data-command]').dataset.command,
     document.querySelector('.shortcut-count[role=status]').textContent]),['resize.left','1 command found'])
   await searchShortcuts(page,'zzzz-not-a-shortcut')
-  await waitFor(page,()=>document.querySelector('.settings-search-results [role=status]')?.textContent.includes('No settings found'))
+  await waitFor(page,()=>document.querySelector('.shortcut-count')?.textContent==='No commands found')
   await page.eval(()=>[...document.querySelectorAll('.settings-detail button')].find(el=>el.textContent==='Clear search').click())
   await page.eval(()=>document.querySelector('[data-command="tabs.next"] button').click())
   await page.eval(()=>document.querySelector('[data-special-key]').click())
@@ -6827,7 +6827,10 @@ for(const ac of ['01','03','04','06','07'])test('VSC-03 AC-'+ac+' Concurrent edi
    assert.equal(await page.eval(()=>document.querySelectorAll('.field-group[role=alert] fieldset').length),1)
    assert.match(await page.eval(()=>document.querySelector('.field-group[role=alert] fieldset').textContent),/f8.*f9/)
    await themeClick(page,'[data-settings-page=shortcuts]')
+   await themeClick(page,'.shortcut-filter-trigger')
+   await waitFor(page,()=>document.querySelector('[data-filter-state]'))
    await page.eval(()=>{const filter=document.querySelector('[data-filter-state]');filter.value='conflict';filter.dispatchEvent(new Event('change',{bubbles:true}))})
+   await themeClick(page,'[data-close-shortcut-filters]')
    await waitFor(page,()=>document.querySelector('[data-command-id="workbench.action.previousEditor"] [data-shortcut-state=conflict]'))
    assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('[data-command-id]')].map(row=>row.dataset.commandId)),['workbench.action.previousEditor'])
    await page.eval(()=>{document.querySelectorAll('input[name="rules:1:2"]')[1].click();document.querySelector('.field-group[role=alert] > button').click()})

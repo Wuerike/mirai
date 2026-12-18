@@ -1,10 +1,10 @@
 import {MenuButton} from '../ui/Menu'
 import {Dialog} from '../ui/Dialog'
 import {Icon} from '../Icon'
-import {useState} from 'react'
+import {useRef,useState} from 'react'
 import {assignmentId,normalizeKey,validRule,type Assignment,type Rule} from '../../../../packages/contracts/src/bindings'
 import {baseRules,overlaps,possibleShortcutFocus,scopes,type Binding,type CommandCategory,type CommandOrigin,type Scope} from './keymap'
-import {canonicalCommand,canonicalRules,changeAssignment,commandRows,defaultForAssignment,diagnoseShortcut,keyPresentation,resolvedRules,shortcutCatalogReady,useBindings} from './keyboard'
+import {canonicalCommand,canonicalRules,changeAssignment,commandRows,defaultForAssignment,diagnoseShortcut,eventKey,keyPresentation,resolvedRules,shortcutCatalogReady,useBindings} from './keyboard'
 import {profile,savePreferencePair,useProfile} from './profile'
 import {bindingForAssignment,categoryOrder,duplicateAssignment,effectivePrimary,groupShortcuts,matchesShortcut,shortcutActions,shortcutStates,type ShortcutAction,type ShortcutFilters,type ShortcutState} from './shortcutView'
 import {t} from './text'
@@ -58,22 +58,49 @@ function initialGroups(){
  catch{return new Set<CommandCategory>(['navigation'])}
 }
 
-export function Shortcuts({only,embedded=false,filters,setFilters}:{only?:Set<string>;embedded?:boolean;filters:ShortcutFilters;setFilters:(value:ShortcutFilters)=>void}){
+export function Shortcuts({only,embedded=false,searchable=!embedded,filters,setFilters}:{only?:Set<string>;embedded?:boolean;searchable?:boolean;filters:ShortcutFilters;setFilters:(value:ShortcutFilters)=>void}){
  const locale=useLocale(),lang=locale==='en'?1:0
  const local=(pt:string,en:string)=>lang?en:pt
  const actions=useShortcutActions()
  const {categories:categoryFilter,scope,origin,state,editable:editability}=filters
  const [expanded,setExpanded]=useState(()=>embedded?new Set(categoryOrder):initialGroups())
+ const [searchExpanded,setSearchExpanded]=useState(()=>new Set(categoryOrder))
+ const [capturing,setCapturing]=useState(false)
+ const searchInput=useRef<HTMLInputElement>(null)
+ const searchControls=useRef<HTMLDivElement>(null)
+ const captureSequence=useRef('')
+ const queryActive=!!filters.query.trim()
+ const temporaryGroups=embedded||queryActive
+ const openGroups=temporaryGroups?searchExpanded:expanded
+ const searchLabel=local('Buscar comandos ou atalhos','Search commands or shortcuts')
+ const captureLabel=local('Capturar combinação para busca','Record shortcut to search')
+ function search(value:string,keyQuery?:ShortcutFilters['keyQuery']){
+  setFilters({...filters,query:value,keyQuery})
+  setSearchExpanded(new Set(categoryOrder))
+ }
+ function finishCapture(){
+  setCapturing(false)
+  captureSequence.current=''
+  if(filters.keyQuery==='prefix')search(filters.query,'exact')
+ }
+ function record(next:string){
+  const sequence=captureSequence.current?`${captureSequence.current} ${next}`:next
+  const normalized=normalizeKey(sequence)
+  const prefix=actions.some(action=>action.items.some(item=>normalizeKey(item.rule.key).startsWith(normalized+' ')))
+  search(sequence,prefix?'prefix':'exact')
+  captureSequence.current=prefix?sequence:''
+  if(!prefix)setCapturing(false)
+ }
  const [editing,setEditing]=useState<Editing>(),[draft,setDraft]=useState<Rule>(),[pending,setPending]=useState<Editing>(),[busy,setBusy]=useState(false)
  const [restoreConflict,setRestoreConflict]=useState<{action:ShortcutAction;item?:Assignment;op:'enable'|'restore';conflicts:{action:ShortcutAction;item:Assignment}[]}>()
  const [undo,setUndo]=useState<{base:{settings:string;keys:string};next:{settings:string;keys:string}}>()
  const [dragged,setDragged]=useState<{command:string;id:string}>()
  const [saved,setSaved]=useState(''),[error,setError]=useState(''),[diagnostic,setDiagnostic]=useState<{summary:string;detail:string}>()
  const states:Record<ShortcutState,string>={modified:t('modified'),default:local('Padrão','Default'),unassigned:local('Sem atribuição','Unassigned'),disabled:local('Desativado','Disabled'),conflict:local('Conflito','Conflict')}
- function expandAll(open:boolean){const next=new Set(open?categoryOrder:[]);setExpanded(next);if(!embedded)localStorage.setItem(groupStorage,JSON.stringify([...next]))}
+ function expandAll(open:boolean){const next=new Set(open?categoryOrder:[]);if(temporaryGroups)setSearchExpanded(next);else{setExpanded(next);localStorage.setItem(groupStorage,JSON.stringify([...next]))}}
  function toggleGroup(category:CommandCategory,open:boolean){
-  const update=(previous:Set<CommandCategory>)=>{const next=new Set(previous);if(open)next.add(category);else next.delete(category);if(!embedded)localStorage.setItem(groupStorage,JSON.stringify([...next]));return next}
-  setExpanded(update)
+  const update=(previous:Set<CommandCategory>)=>{const next=new Set(previous);if(open)next.add(category);else next.delete(category);if(!temporaryGroups)localStorage.setItem(groupStorage,JSON.stringify([...next]));return next}
+  if(temporaryGroups)setSearchExpanded(update);else setExpanded(update)
  }
  function beginEditor(next:Editing){
   setEditing(next);setDraft({command:next.action.id,key:next.item?.rule.key??'',when:next.item?next.item.rule.when:baseRules([next.action.row])[0]?.when,args:next.item?.rule.args})
@@ -144,16 +171,76 @@ export function Shortcuts({only,embedded=false,filters,setFilters}:{only?:Set<st
     ...Object.entries(result.ctx).map(([name,value])=>name+' = '+value),
     ...result.candidates.map(candidate=>[candidate.rule.command,candidate.rule.when??local('Sempre','Always'),String(candidate.active)].join(' · '))].join('\n')})
  }
- return <section className="shortcut-settings">
-   <details className="shortcut-filters"><summary>{local('Filtros','Filters')}</summary>
-    <div className="shortcut-category-filters">{categoryOrder.map(category=><label key={category}><input type="checkbox" data-category-filter={category} checked={categoryFilter.includes(category)} onChange={e=>setFilters({...filters,categories:e.target.checked?[...categoryFilter,category]:categoryFilter.filter(item=>item!==category)})}/>{categories[category][lang]} <small>{categoryCounts.get(category)?.length??0}</small></label>)}</div>
+ const categoryLabel=local('Categoria','Category')
+ const originLabel=local('Origem','Origin')
+ const stateLabel=local('Estado','State')
+ const editableLabel=local('Editabilidade','Editability')
+ const filterLabel=local('Filtrar atalhos','Filter shortcuts')
+ const clearLabel=local('Limpar filtros','Clear filters')
+ const activeFilters=[
+  ...categoryFilter.map(category=>({id:`category-${category}`,label:`${categoryLabel}: ${categories[category][lang]}`,remove:()=>setFilters({...filters,categories:categoryFilter.filter(value=>value!==category)})})),
+  ...(scope?[{id:'scope',label:`${t('context')}: ${scopes[scope].label}`,remove:()=>setFilters({...filters,scope:undefined})}]:[]),
+  ...(origin?[{id:'origin',label:`${originLabel}: ${origins[origin]}`,remove:()=>setFilters({...filters,origin:undefined})}]:[]),
+  ...(state?[{id:'state',label:`${stateLabel}: ${states[state]}`,remove:()=>setFilters({...filters,state:undefined})}]:[]),
+  ...(editability?[{id:'editable',label:`${editableLabel}: ${editability==='editable'?local('Editável','Editable'):local('Somente leitura','Read-only')}`,remove:()=>setFilters({...filters,editable:undefined})}]:[]),
+ ]
+ function clearFilters(){setFilters({query:filters.query,keyQuery:filters.keyQuery,categories:[]})}
+ const filterMenu=<MenuButton label={filterLabel} buttonLabel={activeFilters.length?`${filterLabel} (${activeFilters.length})`:filterLabel}
+  title={filterLabel} role="dialog" className={`icon-button shortcut-filter-trigger${activeFilters.length?' active':''}`}
+  menuClassName="shortcut-filter-menu" button={<Icon name="filter"/>}>
+  {close=><>
+    <fieldset className="shortcut-category-filters">
+     <legend>{categoryLabel}</legend>
+     <div className="shortcut-category-options">
+      {categoryOrder.map(category=><label key={category}>
+       <input type="checkbox" data-menu-focus data-category-filter={category} checked={categoryFilter.includes(category)} onChange={e=>setFilters({...filters,categories:e.target.checked?[...categoryFilter,category]:categoryFilter.filter(item=>item!==category)})}/>
+       <span>{categories[category][lang]}</span>
+       <small>{categoryCounts.get(category)?.length??0}</small>
+      </label>)}
+     </div>
+    </fieldset>
     <div className="shortcut-filter-options">
      <label>{t('context')}<select data-filter-scope value={scope??''} onChange={e=>setFilters({...filters,scope:(e.target.value||undefined) as Scope|undefined})}><option value="">{local('Todos','All')}</option>{Object.entries(scopes).map(([id,value])=><option key={id} value={id}>{value.label}</option>)}</select></label>
-     <label>{local('Origem','Origin')}<select data-filter-origin value={origin??''} onChange={e=>setFilters({...filters,origin:(e.target.value||undefined) as CommandOrigin|undefined})}><option value="">{local('Todos','All')}</option>{Object.entries(origins).map(([id,value])=><option key={id} value={id}>{value}</option>)}</select></label>
-     <label>{local('Estado','State')}<select data-filter-state value={state??''} onChange={e=>setFilters({...filters,state:(e.target.value||undefined) as ShortcutState|undefined})}><option value="">{local('Todos','All')}</option>{Object.entries(states).filter(([id])=>id!=='modified').map(([id,value])=><option key={id} value={id}>{value}</option>)}</select></label>
-     <label>{local('Editabilidade','Editability')}<select data-filter-editable value={editability??''} onChange={e=>setFilters({...filters,editable:(e.target.value||undefined) as 'editable'|'readonly'|undefined})}><option value="">{local('Todos','All')}</option><option value="editable">{local('Editável','Editable')}</option><option value="readonly">{local('Somente leitura','Read-only')}</option></select></label>
+     <label>{originLabel}<select data-filter-origin value={origin??''} onChange={e=>setFilters({...filters,origin:(e.target.value||undefined) as CommandOrigin|undefined})}><option value="">{local('Todos','All')}</option>{Object.entries(origins).map(([id,value])=><option key={id} value={id}>{value}</option>)}</select></label>
+     <label>{stateLabel}<select data-filter-state value={state??''} onChange={e=>setFilters({...filters,state:(e.target.value||undefined) as ShortcutState|undefined})}><option value="">{local('Todos','All')}</option>{Object.entries(states).filter(([id])=>id!=='modified').map(([id,value])=><option key={id} value={id}>{value}</option>)}</select></label>
+     <label>{editableLabel}<select data-filter-editable value={editability??''} onChange={e=>setFilters({...filters,editable:(e.target.value||undefined) as 'editable'|'readonly'|undefined})}><option value="">{local('Todos','All')}</option><option value="editable">{local('Editável','Editable')}</option><option value="readonly">{local('Somente leitura','Read-only')}</option></select></label>
     </div>
-   </details>
+    <div className="shortcut-filter-actions">
+     <button type="button" className="ghost-button" data-clear-shortcut-filters disabled={!activeFilters.length} onClick={clearFilters}>{clearLabel}</button>
+     <button type="button" data-close-shortcut-filters onClick={close}>{local('Concluir','Done')}</button>
+    </div>
+  </>}
+ </MenuButton>
+ return <section className="shortcut-settings">
+   <div className="shortcut-search">
+    <div className="shortcut-search-controls" ref={searchControls}>
+     {searchable&&<>
+     <input type="search" name="command-search" data-shortcut-search ref={searchInput} autoComplete="off"
+      aria-label={capturing?local('Pressione a combinação para buscar','Press the key combination to search'):searchLabel}
+      placeholder={capturing?local('Pressione as teclas…','Press keys…'):searchLabel}
+      value={capturing&&!captureSequence.current?'':filters.query} readOnly={capturing} data-key-capture={capturing?'search':undefined}
+      onChange={event=>search(event.target.value)} onBlur={()=>{if(capturing)finishCapture()}}
+      onKeyDown={event=>{
+       if(!capturing)return
+       event.preventDefault();event.stopPropagation()
+       if(event.key==='Escape'&&!event.ctrlKey&&!event.altKey&&!event.shiftKey&&!event.metaKey){finishCapture();return}
+       const next=eventKey(event.nativeEvent)
+       if(next&&!event.repeat)record(next)
+      }}/>
+     <button type="button" className="icon-button" data-capture-search aria-label={captureLabel} title={captureLabel} aria-pressed={capturing}
+      onPointerDown={event=>{if(capturing)event.preventDefault()}}
+      onClick={()=>{if(capturing)finishCapture();else{captureSequence.current='';setCapturing(true);searchInput.current?.focus()}}}><Icon name="keyboard"/></button>
+     </>}
+     {filterMenu}
+    </div>
+    {capturing&&<small role="status" className="field-hint">{captureSequence.current?local('Pressione a próxima combinação ou Esc para concluir.','Press the next combination or Esc to finish.'):local('Pressione o atalho que deseja localizar. Esc para cancelar.','Press the shortcut to find. Esc to cancel.')}</small>}
+    {!!activeFilters.length&&<div className="shortcut-active-filters">
+     {activeFilters.map(filter=><button key={filter.id} type="button" className="shortcut-filter-chip" data-remove-filter={filter.id}
+      aria-label={`${local('Remover filtro','Remove filter')} · ${filter.label}`} onClick={()=>{filter.remove();searchControls.current?.querySelector<HTMLButtonElement>('.shortcut-filter-trigger')?.focus()}}>
+      <span>{filter.label}</span><Icon name="close"/>
+     </button>)}
+    </div>}
+   </div>
    <div className="settings-actions"><button type="button" onClick={()=>expandAll(true)}>{local('Expandir todos','Expand all')}</button><button type="button" onClick={()=>expandAll(false)}>{local('Recolher todos','Collapse all')}</button>
    </div>
   {saved&&<div className="settings-actions"><small data-saved-rule role="status">{t('settingsSaved')} · {saved}</small>{undo&&<button type="button" data-undo-shortcut onClick={async()=>{if(await savePreferencePair(undo.base,undo.next)){setUndo(undefined);setSaved('')}}}>{t('undoSetting')}</button>}</div>}
@@ -161,8 +248,8 @@ export function Shortcuts({only,embedded=false,filters,setFilters}:{only?:Set<st
   {diagnostic&&<section data-diagnostic><p role="status">{diagnostic.summary}</p><details><summary>{t('technicalInfo')}</summary><pre>{diagnostic.detail}</pre></details></section>}
   <p className="shortcut-count" role="status">{matching.length===0?t('noCommandsFound'):matching.length===1?t('oneCommandFound'):t('commandsFoundCount',matching.length)}</p>
   {!actions.length&&<p role="status">{t('loadingShortcuts')}</p>}
-  {!!actions.length&&!matching.length&&<button type="button" onClick={()=>{setFilters({query:'',categories:[]})}}>{local('Limpar filtros','Clear filters')}</button>}
-  {[...groups].map(([category,entries])=><details key={category} data-shortcut-category={category} className="shortcut-group" open={expanded.has(category)} onToggle={event=>{toggleGroup(category,event.currentTarget.open)}}>
+  {!!actions.length&&!matching.length&&<button type="button" onClick={()=>{finishCapture();setFilters({query:'',categories:[]});searchInput.current?.focus()}}>{filters.query?t('clearSearch'):local('Limpar filtros','Clear filters')}</button>}
+  {[...groups].map(([category,entries])=><details key={category} data-shortcut-category={category} className="shortcut-group" open={openGroups.has(category)} onToggle={event=>{toggleGroup(category,event.currentTarget.open)}}>
    <summary>{categories[category][lang]} <small>({entries.length})</small></summary>
    {[...new Set(entries.map(action=>action.subcategory))].map(sub=><section className="shortcut-subcategory" key={sub}><h3>{subcategories[sub]?.[lang]??sub}</h3><div className="settings-card shortcut-card">
    {entries.filter(action=>action.subcategory===sub).map(action=>{
