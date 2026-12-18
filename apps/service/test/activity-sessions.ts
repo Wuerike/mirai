@@ -3380,3 +3380,66 @@ test('MOD-CATALOG falha e retry',async t=>{
  list.mock.mockImplementation(async()=>catalogRows)
  assert.deepEqual((await environmentModels(store,env,{catalogPolicy:'retry'})).models,catalogRows)
 })
+
+test('MOD-CREATE-SERVICE persistência inicial',async t=>{
+ const {store,chats,create,call,open}=await fixture(t)
+ const settings={provider:'claude',model:'explicit-unlisted',effort:'high',accessMode:'ask-for-approval'}
+ const target=await create(settings)
+ const activity=await call('workspace.create',env,{title:'Configured activity',selection:[],...settings})
+ const initial=(await call('tabs.read',activity.target as Target)).tabs as WorkspaceTab[]
+ for(const scope of [target,initial[0].target]){
+  const session=chats.session(scope)
+  assert.deepEqual({provider:session.provider,model:session.model,effort:session.effort,accessMode:session.accessMode},settings)
+  const opened=store.events(0).find(event=>event.kind==='session.opened'&&event.target.sessionId===scope.sessionId)!
+  assert.deepEqual({provider:opened.payload.provider,model:opened.payload.model,effort:opened.payload.effort,accessMode:opened.payload.accessMode},settings)
+  await chats.connect(session)
+  assert.equal(open.mock.calls.at(-1)?.arguments[3]?.model,settings.model)
+  assert.equal(open.mock.calls.at(-1)?.arguments[3]?.effort,settings.effort)
+ }
+})
+test('MOD-CREATE-SERVICE validação e continuidade',async t=>{
+ const {store,call,scope,first,chats}=await fixture(t)
+ const before=store.sql.prepare('SELECT COUNT(*) AS n FROM workspaces').get()
+ const sessions=store.sql.prepare('SELECT COUNT(*) AS n FROM chat_sessions').get()
+ for(const payload of [{model:' '},{model:null},{effort:'wrong'},{provider:'unknown'}]){
+  await assert.rejects(call('workspace.create',env,{title:'Invalid',selection:[],...payload}))
+  await assert.rejects(call('session.create',scope,payload))
+ }
+ assert.deepEqual(store.sql.prepare('SELECT COUNT(*) AS n FROM workspaces').get(),before)
+ assert.deepEqual(store.sql.prepare('SELECT COUNT(*) AS n FROM chat_sessions').get(),sessions)
+ assert.equal(chats.session(first).model,null)
+ assert.equal(chats.session(first).effort,null)
+})
+test('MOD-03 AC-03',async t=>{
+ const {create,chats,open}=await fixture(t)
+ const target=await create({provider:'claude',model:'default',effort:'default'})
+ const session=chats.session(target)
+ assert.equal(session.model,null);assert.equal(session.effort,null)
+ await chats.connect(session)
+ assert.equal(open.mock.calls.at(-1)?.arguments[3]?.model,undefined)
+ assert.equal(open.mock.calls.at(-1)?.arguments[3]?.effort,undefined)
+})
+test('MOD-03 AC-07',async t=>{
+ const {call,scope,chats}=await fixture(t)
+ const choice={provider:'codex',model:'saved',effort:'medium'},id=randomUUID()
+ const first=await call('session.create',scope,choice,id)
+ assert.deepEqual(await call('session.create',scope,choice,id),first)
+ await assert.rejects(call('session.create',scope,{...choice,model:'other'},id),{issue:{code:'operationKeyAlreadyUsedForADifferentRequest',args:[]}})
+ assert.equal(chats.session(first.target as Target).model,'saved')
+ assert.equal(chats.session(first.target as Target).effort,'medium')
+ const activityId=randomUUID(),payload={title:'Same operation',selection:[],...choice}
+ const activity=await call('workspace.create',env,payload,activityId)
+ assert.deepEqual(await call('workspace.create',env,payload,activityId),activity)
+ const initial=(await call('tabs.read',activity.target as Target)).tabs as WorkspaceTab[]
+ assert.equal(initial.length,1)
+ assert.equal(chats.session(initial[0].target).model,'saved')
+ assert.equal(chats.session(initial[0].target).effort,'medium')
+})
+test('MOD-03 AC-08',async t=>{
+ const {create,chats,tool}=await fixture(t)
+ const origin=await create({provider:'codex',model:'parent-model',effort:'high',accessMode:'ask-for-approval'})
+ const {target}=JSON.parse(await tool(origin,'mirai_create_session',{operationId:'MOD-tool'})) as {target:Target}
+ const session=chats.session(target)
+ assert.equal(session.provider,'codex');assert.equal(session.accessMode,'ask-for-approval')
+ assert.equal(session.model,null);assert.equal(session.effort,null)
+})

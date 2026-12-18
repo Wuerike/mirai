@@ -192,6 +192,11 @@ export function configuration(payload:Data):ChatConfiguration {
   return {provider,model,...effort===undefined?{}:{effort}}
 }
 
+export function initialSessionConfiguration(payload:Data){
+  const {provider,model,effort}=configuration({provider:payload.provider??'claude',model:payload.model===undefined?'default':payload.model,effort:payload.effort})
+  return {provider,model:model==='default'?undefined:model,effort:effort==='default'?undefined:effort}
+}
+
 function validateModel(choice:ChatConfiguration,model:ChatModel|undefined){
   if(!model&&choice.model!=='default')throw appError('invalidModel')
   if(choice.effort&&!model?.efforts?.includes(choice.effort))throw appError('invalidEffort')

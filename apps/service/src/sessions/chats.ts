@@ -29,7 +29,7 @@ import { allowHistory, initRestore, previousMessages } from './restore'
 
 import { initMemory } from '../lifecycle/memory'
 import { archived, initArchive } from '../lifecycle/archive'
-import { closeSessionCatalog, configuration, sessionCatalog, validateConfiguration, validateDelegation } from './catalog'
+import { closeSessionCatalog, configuration, initialSessionConfiguration, sessionCatalog, validateConfiguration, validateDelegation } from './catalog'
 
 export interface ChatSession {
   display_locale?: Locale
@@ -256,14 +256,13 @@ export class Chats {
 
   private create(request: Command, cwd: string, title: string, workspace: string) {
     const accessMode = sessionAccessMode(request.payload.accessMode, 'full-access')
-    const provider=request.payload.provider ?? 'claude'
-    if(!isProviderName(provider))throw appError('invalidAgent')
+    const {provider,model,effort}=initialSessionConfiguration(request.payload)
     const session: ChatSession = {accessMode,provider,id:randomUUID(),workspace,conversation:randomUUID(),
-      title,cwd,thread_id:null,ended_at:null}
-    this.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,accessMode,provider,display_locale) VALUES(?,?,?,?,?,?,?,?)')
-      .run(session.id,workspace,session.conversation,cwd,title,accessMode,provider,resolveLocale(request.payload.displayLocale))
+      title,cwd,thread_id:null,ended_at:null,model,effort}
+    this.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,accessMode,provider,display_locale,model,effort) VALUES(?,?,?,?,?,?,?,?,?,?)')
+      .run(session.id,workspace,session.conversation,cwd,title,accessMode,provider,resolveLocale(request.payload.displayLocale),model??null,effort??null)
     const target=this.target(session)
-    this.store.append({...request,target},'session.opened',{title,cwd,accessMode,provider})
+    this.store.append({...request,target},'session.opened',{title,cwd,accessMode,provider,...model&&{model},...effort&&{effort}})
     return {target}
   }
 
