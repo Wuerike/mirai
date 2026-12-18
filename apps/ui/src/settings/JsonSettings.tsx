@@ -1,7 +1,7 @@
 import {defaultFiles} from './defaultFiles'
 import {ImportPreview} from "./ImportPreview"
 import {lazy,Suspense,useState} from 'react'
-import {choices,defaults,findPreferences,labels} from '../../../../packages/contracts/src/catalog'
+import {choices,defaults,labels} from '../../../../packages/contracts/src/catalog'
 import {saveDocument,updateSettings,useProfile} from './profile'
 const Editor=lazy(()=>import('../files/CodeEditor'))
 function Property({name,value}:{name:string,value:unknown}){
@@ -27,7 +27,6 @@ function Property({name,value}:{name:string,value:unknown}){
 }
 export function JsonSettings({advanced=false}:{advanced?:boolean}){
  const state=useProfile()
- const [query,search]=useState('')
  const [problem,setProblem]=useState('')
  const [loading,setLoading]=useState(false)
  const [file,setFile]=useState<{reference?:boolean,doc:'settings'|'keys',base:string,text:string}>()
@@ -40,7 +39,6 @@ export function JsonSettings({advanced=false}:{advanced?:boolean}){
   }catch(error){setProblem(String(error))}
   finally{setLoading(false)}
  }
- const matches=findPreferences(query).filter(key=>key.startsWith('editor.')||key.startsWith('terminal.integrated.'))
  if(file)return <section className="settings-file">
  <header className="settings-file-heading">
  <h3>{file.reference?'default-':''}{file.doc==='keys'?'keybindings.json':'settings.json'}</h3>
@@ -65,9 +63,6 @@ export function JsonSettings({advanced=false}:{advanced?:boolean}){
  <ImportPreview/>
  </section>
  return <section className="preferences-panel">
- <label>Buscar configuração<input type="search" name="preference-search" autoComplete="off" placeholder="Ex. editor.fontSize…" value={query} list="preference-keys" onChange={e=>search(e.target.value)}/></label>
- <datalist id="preference-keys">{matches.map(key=><option key={key} value={key}/>)}</datalist>
- {!matches.length&&<p role="status">Nenhuma configuração encontrada.</p>}
- {matches.map(key=><Property name={key} key={key+JSON.stringify(state.values[key])} value={state.values[key]}/>)}
+ {Object.keys(labels).map(key=><Property name={key} key={key+JSON.stringify(state.values[key])} value={state.values[key]}/>)}
  </section>
 }

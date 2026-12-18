@@ -200,7 +200,6 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 }
 .preferences-panel { gap: 0; }
 .preferences-panel > .settings-actions button { font: var(--fs-sm)/1.4 var(--mono); }
-.preferences-panel > label { margin-block: 22px 14px; }
 .preference-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);

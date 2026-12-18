@@ -6751,9 +6751,10 @@ for(const ac of ['01','02','03','04','05','06','07','08','11','12'])test('VSC-05
   await evidence(page,'keybindings')
   assert.equal(await page.eval(()=>document.querySelector('.settings-detail h3').textContent),'keybindings.json')
  }else if(ac==='06'){
-  await page.eval(()=>document.querySelector('.settings-detail [type=search]').focus());await page.type('editor.fontSize')
-  await waitFor(page,()=>!document.getElementById('editor.fontFamily'))
-  assert.ok(await page.eval(()=>!!document.getElementById('editor.fontSize')))
+  assert.equal(await page.eval(()=>document.querySelectorAll(".preferences-panel input[type=search],.nav-group input[type=search]").length),0)
+  assert.equal(await page.eval(()=>document.querySelectorAll(".preference-row").length),7)
+  assert.ok(await page.eval(()=>!!document.getElementById("editor.fontSize")))
+  await evidence(page,"editor-terminal")
  }else if(ac==='07'){
   await setControl(page,'editor.fontSize','18')
   await waitFor(page,()=>document.querySelector('[data-restore="editor.fontSize"]'))
