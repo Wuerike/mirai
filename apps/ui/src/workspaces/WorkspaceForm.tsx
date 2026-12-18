@@ -10,7 +10,7 @@ import { Dialog } from '../ui/Dialog'
 import { Page } from '../ui/Page'
 import { errorText } from '../ui/useAction'
 
-export interface Activity { archived?:boolean; expiresAt?:number; id:string; title:string; path:string; target:Target }
+export interface Activity { identifier?:string; archived?:boolean; expiresAt?:number; id:string; title:string; path:string; target:Target }
 export function projectActivities(events:Event[]) {
   const activities = new Map<string,Activity>()
   for (const event of events) {
@@ -109,7 +109,7 @@ export function RenameActivity({activity,disabled}: {activity:Activity;disabled?
     catch(err) {setError(errorText(err))}
   }
   return <>
-    <button className="session-icon" type="button" disabled={disabled} aria-label={t('renameNamedItem', activity.title)} title={t('renameActivity')}
+    <button className="session-icon" type="button" disabled={disabled} aria-label={t('renameNamedItem', activity.identifier?[activity.title,activity.identifier].join(' · '):activity.title)} title={t('renameActivity')}
       onClick={()=>{setTitle(activity.title);setError('');setRenaming(true)}}><Icon name="edit"/></button>
     {renaming && <Dialog label={t('renameActivity')} onClose={()=>setRenaming(false)}><form className="form" onSubmit={rename}>
       <h2>{t('renameActivity')}</h2>

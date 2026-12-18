@@ -118,7 +118,13 @@ export function App() {
     const {environmentId,workspaceId}=target
     void window.mirai!.command(command('navigation.select',{environmentId,workspaceId})).catch(err=>console.error(String(err)))
   }
-  const activities = useMemo(()=>environments.flatMap(env=>projectActivities(env.events)),[environments])
+  const activities = useMemo(()=>{
+    const all=environments.flatMap(env=>projectActivities(env.events))
+    const counts=new Map<string,number>()
+    for(const item of all)counts.set(item.title,(counts.get(item.title)??0)+1)
+    for(const item of all)if(counts.get(item.title)!>1)item.identifier=item.id.slice(-8)
+    return all
+  },[environments])
   useEffect(()=>{
     const archived = new Set(activities.filter(activity=>activity.archived).map(activity=>stripKey(activity.target)))
     const current = new Map(sessions.map(session=>[session.key,session]))
@@ -264,6 +270,7 @@ export function App() {
     const groupId='activity-sessions-'+encodeURIComponent(key)
     const group=sessionGroups.get(key)
     const env=environments.find(e=>e.id===a.target.environmentId)
+    const label=a.identifier?[a.title,a.identifier].join(' · '):a.title
     const running=group?.running ?? 0
     const runningLabel=running===1?t('oneSubagentRunning'):t('runningSubagentCount',running)
     function openActivityTab(item:WorkspaceTab){
@@ -273,18 +280,18 @@ export function App() {
     }
     return <div key={sessionKey(a.target)} className="nav-activity">
       <div className="nav-activity-row">
-        <button type="button" className="nav-activity-link" title={a.title} aria-current={selected?'page':undefined}
+        <button type="button" className="nav-activity-link" title={label} aria-current={selected?'page':undefined}
           aria-expanded={expanded} aria-controls={expanded ? groupId : undefined} onClick={()=>setExpanded(!selected || !expanded)} onKeyDown={event=>{
             const next=treeExpansionForKey(event.key,expanded)
             if(next!==undefined){event.preventDefault();setExpanded(next)}
           }}>
           <Icon name={expanded ? 'folderOpen' : 'folder'}/>
-          <span className="nav-activity-title">{a.title}
+          <span className="nav-activity-title">{a.title}{a.identifier&&<small>{a.identifier}</small>}
             {a.archived && a.expiresAt && <small>{t('deleteOn')} <time dateTime={iso(a.expiresAt)}>{day(a.expiresAt)}</time></small>}</span>{!expanded&&running>0&&<small className="nav-activity-running" title={runningLabel}><span aria-hidden="true">{running}</span><span className="sr-only">{runningLabel}</span></small>}</button>
         <div className="nav-activity-tools">
-          {!a.archived&&group&&<ActivityResume title={a.title} sessions={group.ended} connected={!!env?.connected} open={navigate}/>}
+          {!a.archived&&group&&<ActivityResume title={label} sessions={group.ended} connected={!!env?.connected} open={navigate}/>}
           <RenameActivity activity={a} disabled={!env?.connected}/>
-          <button type="button" className="session-icon activity-manage" disabled={!env?.connected} aria-label={t('manageNamedActivity', a.title)} title={t('manageActivity')}
+          <button type="button" className="session-icon activity-manage" disabled={!env?.connected} aria-label={t('manageNamedActivity', label)} title={t('manageActivity')}
             aria-current={managing && activity===a ? 'page' : undefined} onClick={()=>navigate(a.target,'manage')}><Icon name="settings"/></button>
         </div>
       </div>
@@ -437,7 +444,7 @@ export function App() {
       <button type="button" className="nav-toggle icon-button" aria-label={t('navigation')} aria-expanded={drawer==='navigation'} aria-controls="workspace-navigation" title={t('navigation')+' ('+shortcut('app.toggleNavigation','Mod+B')+')'} onClick={toggleNavigation}><Icon name="menu"/></button>
       <nav className="breadcrumbs" aria-label={t('breadcrumb')}>
         {settingsView ? <span>{t('settings')}</span> : projectsView ? <span>{t('projects')}</span> : panel ? <span>{t('activities')}</span> : archiveEmpty ? <span>{t('archiveSection')}</span> :
-          activity ? <><span>{activity.archived ? t('archiveSection') : t('activities')}</span><span>{activity.title}</span>
+          activity ? <><span>{activity.archived ? t('archiveSection') : t('activities')}</span><span>{[activity.title,activity.identifier].filter(Boolean).join(' · ')}</span>
             {managing ? <span>{t('manage')}</span> : viewTitle && <span>{viewTitle}</span>}
           </> : <span>{t('home')}</span>}
       </nav>

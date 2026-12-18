@@ -152,14 +152,16 @@ export function ActivityArchive({activity,revision}:{activity:Activity;revision:
         <span className="tag warn">{issueLabels[issue.kind] ?? issue.kind}</span></span></li>)}</ul>
       <div className="actions"><button type="button" className="primary" disabled={busy} onClick={()=>void decide(pending.action,pending.token)}>{t('confirmArchive')}</button>
         <button type="button" className="ghost-button" onClick={()=>setPending(undefined)}>{t('cancel')}</button></div></section>}
+    {activity.identifier&&<p>{activity.title} · {activity.identifier}</p>}
     {activity.archived && <section className="stack" aria-label={t('archivedActivityActions')}>
       {activity.expiresAt && <p>{t('scheduledForDeletionOn')} <time dateTime={new Date(activity.expiresAt).toISOString()}>{moment(activity.expiresAt)}</time>.</p>}
       <div className="actions">
         <button type="button" className="primary" disabled={busy || !generation} onClick={()=>void decide('workspace.restore')}>{t('unarchive')}</button>
         <button type="button" className="danger" disabled={busy || !generation} onClick={()=>setDeleting(true)}>{t('deleteNow')}</button>
       </div></section>}
-    {deleting && <ConfirmDialog title={t('confirmDeleteNamedActivity', activity.title)} confirm={t('deleteActivity')} tone="danger" busy={busy}
+    {deleting && <ConfirmDialog title={t('confirmDeleteNamedActivity', [activity.title,activity.identifier].filter(Boolean).join(' · '))} confirm={t('deleteActivity')} tone="danger" busy={busy}
       onClose={()=>setDeleting(false)} onConfirm={()=>void decide('workspace.delete')}>
+      <code>{activity.path}</code>
       <p>{t('immediateDeletionWarning')}</p>
     </ConfirmDialog>}
     {!pending && <section className="stack" aria-label={t('activityMemory')}>
