@@ -3,6 +3,8 @@ import { type DesktopApi, type Locale, resolveLocale, parseCommand, type StreamU
 import { updateApi } from './updates/ipc'
 
 const api = {
+  firstUse:(legacy=false)=>ipcRenderer.invoke("preferences:firstUse",legacy),
+  finishFirstUse:(status:"skipped"|"completed")=>ipcRenderer.invoke("preferences:finishFirstUse",status),
   themes:(action:string,id?:string,kind?:string)=>ipcRenderer.invoke("themes",action,id,kind),
   writeDefaultFiles:(settings:string,keys:string)=>ipcRenderer.invoke('preferences:defaults',settings,keys),
   openPreferences:(settings:string,keys:string,initialize=true)=>ipcRenderer.invoke("preferences:open",settings,keys,initialize),

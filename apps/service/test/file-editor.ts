@@ -846,3 +846,55 @@ test('MOD-02 AC-10',async t=>{
  assert.deepEqual(result.conflicts,[])
  assert.equal(readFileSync(join(dir,'settings.json'),'utf8'),original.replace('"old"','"new"'))
 })
+
+test('MOD-FIRSTUSE-STATE perfil novo',async t=>{
+ const {p,dir}=profileFixture(t)
+ assert.deepEqual(await p.firstUse(),{status:'pending',autoOpen:true})
+ await p.open('{}','[]')
+ assert.deepEqual(await p.firstUse(),{status:'pending',autoOpen:false})
+ const restarted=new Preferences(dir,()=>{})
+ t.after(()=>restarted.close())
+ assert.deepEqual(await restarted.firstUse(),{status:'pending',autoOpen:true})
+})
+test('MOD-FIRSTUSE-STATE perfil existente',async t=>{
+ for(const kind of ['settings','database','legacy'] as const){
+  const {p,dir}=profileFixture(t)
+  if(kind==='settings')await p.open('{"editor.fontSize":18}','[]')
+  if(kind==='database'){mkdirSync(join(dir,'service'));writeFileSync(join(dir,'service','mirai.sqlite'),'legacy')}
+  assert.deepEqual(await p.firstUse(kind==='legacy'),{status:'existing',autoOpen:false})
+  assert.deepEqual(await p.firstUse(),{status:'existing',autoOpen:false})
+ }
+})
+test('MOD-FIRSTUSE-STATE ciclo',async t=>{
+ const {p,dir}=profileFixture(t)
+ const claims=await Promise.all([p.firstUse(),p.firstUse()])
+ assert.equal(claims.filter(value=>value.autoOpen).length,1)
+ await p.open('{"mirai.sessions.defaultAgent":"codex"}','[]')
+ await p.finishFirstUse('skipped')
+ await p.save('settings','{"mirai.sessions.defaultAgent":"codex"}','{}')
+ const restarted=new Preferences(dir,()=>{})
+ t.after(()=>restarted.close())
+ assert.deepEqual(await restarted.firstUse(),{status:'skipped',autoOpen:false})
+ await restarted.finishFirstUse('completed')
+ const again=new Preferences(dir,()=>{})
+ t.after(()=>again.close())
+ assert.deepEqual(await again.firstUse(),{status:'completed',autoOpen:false})
+})
+test('MOD-FIRSTUSE-STATE falha e retry',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'mirai-first-use-'))
+ let fail=true
+ const p=new Preferences(dir,()=>{},async(path,base,next)=>{
+  if(path.endsWith('first-use.json')&&fail)throw Error('write failed')
+  return replaceProfileFile(path,base,next)
+ })
+ t.after(()=>{p.close();rmSync(dir,{recursive:true,force:true})})
+ await assert.rejects(p.firstUse(),/write failed/)
+ fail=false
+ assert.deepEqual(await p.firstUse(),{status:'pending',autoOpen:true})
+ fail=true
+ await assert.rejects(p.finishFirstUse('skipped'),/write failed/)
+ assert.deepEqual(await p.firstUse(),{status:'pending',autoOpen:false})
+ fail=false
+ await p.finishFirstUse('skipped')
+ assert.deepEqual(await p.firstUse(),{status:'skipped',autoOpen:false})
+})

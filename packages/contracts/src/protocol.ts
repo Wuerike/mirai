@@ -122,7 +122,12 @@ export interface UpdateSnapshot {
   actions:UpdateAction[]
 }
 
+export type FirstUseDisposition='pending'|'existing'|'skipped'|'completed'
+export type FirstUseState={status:FirstUseDisposition;autoOpen:boolean}
+
 export interface DesktopApi {
+  firstUse?: (legacy?:boolean)=>Promise<FirstUseState>
+  finishFirstUse?: (status:'skipped'|'completed')=>Promise<void>
   themes?: (action:string,id?:string,kind?:string)=>Promise<{items:LocalTheme[],pending:LocalTheme[]}>
   writeDefaultFiles?: (settings:string,keys:string)=>Promise<void>
   openPreferences?: (settings:string,keys:string,initialize?:boolean)=>Promise<{settings:string,keys:string}>

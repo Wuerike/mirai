@@ -49,7 +49,7 @@ async function quitChild(child){
   }finally{controller.abort()}
 }
 
-export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,secondaryAgents,navigatorPlatform,linuxReveal,visible=false,catalogPending,catalogClock}={}) {
+export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,secondaryAgents,navigatorPlatform,linuxReveal,visible=false,catalogPending,catalogClock,freshProfile=false}={}) {
   const dir = await mkdtemp(join(tmpdir(), 'mirai-desktop-test-'))
   const children = []
   t.after(async () => {
@@ -98,7 +98,7 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
     const scale = process.platform === 'win32' ? ['--force-device-scale-factor=1'] : []
     host = spawn(electron, ['dist/desktop-test-host.cjs', ...scale, dir], {stdio,env:{...process.env,...graphicalHost,MIRAI_FIXTURE_UPDATES:updates?'1':'',
       MIRAI_FIXTURE_LINUX_REVEAL:linuxReveal??'',MIRAI_FIXTURE_VISIBLE:visible?'1':'',
-      MIRAI_FIXTURE_LOCALE:locale??'',MIRAI_FIXTURE_SECONDARY:secondary?.dir??'',MIRAI_FIXTURE_PLATFORM:navigatorPlatform??''}})
+      MIRAI_FIXTURE_LOCALE:locale??'',MIRAI_FIXTURE_FRESH_PROFILE:freshProfile?'1':'',MIRAI_FIXTURE_SECONDARY:secondary?.dir??'',MIRAI_FIXTURE_PLATFORM:navigatorPlatform??''}})
     children.push(host)
     await ready(host)
     host.on('message', ({ id, result, error }) => {

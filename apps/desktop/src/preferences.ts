@@ -1,5 +1,6 @@
-import {watch,type FSWatcher} from 'node:fs'
+import {existsSync,watch,type FSWatcher} from 'node:fs'
 import {join} from 'node:path'
+import {appError,type FirstUseDisposition,type FirstUseState} from '@mirai/contracts'
 import {readProfileFile,replaceProfileFile} from './profileFiles'
 import {readConfig} from '../../../packages/contracts/src/jsonc'
 import {mergeDocuments} from '../../../packages/contracts/src/merge'
@@ -16,6 +17,7 @@ function validate(doc:Doc,text:string){
  return model
 }
 export class Preferences{
+ private guideClaimed=false
  private watcher?:FSWatcher
  private timer?:NodeJS.Timeout
  private tail=Promise.resolve()
@@ -26,6 +28,30 @@ export class Preferences{
   const job=this.tail.then(fn)
   this.tail=job.then(()=>{},()=>{})
   return job
+ }
+ firstUse(legacy=false):Promise<FirstUseState>{
+  return this.queue(async()=>{
+   const file=join(this.dir,'first-use.json'),raw=await readProfileFile(file)
+   let status:FirstUseDisposition
+   if(raw===null){
+    const existing=legacy||existsSync(this.file('settings'))||existsSync(this.file('keys'))||existsSync(join(this.dir,'service','mirai.sqlite'))
+    status=existing?'existing':'pending'
+    await this.write(file,null,JSON.stringify({status}))
+   }else{
+    status=JSON.parse(raw).status
+    if(!['pending','existing','skipped','completed'].includes(status))throw appError('invalidOperation')
+   }
+   const autoOpen=status==='pending'&&!this.guideClaimed
+   if(autoOpen)this.guideClaimed=true
+   return {status,autoOpen}
+  })
+ }
+ finishFirstUse(status:'skipped'|'completed'){
+  return this.queue(async()=>{
+   if(status!=='skipped'&&status!=='completed')throw appError('invalidOperation')
+   const file=join(this.dir,'first-use.json'),raw=await readProfileFile(file),next=JSON.stringify({status})
+   if(raw!==next)await this.write(file,raw,next)
+  })
  }
  open(settings:string,keys:string,initialize=true){
   return this.queue(async()=>{

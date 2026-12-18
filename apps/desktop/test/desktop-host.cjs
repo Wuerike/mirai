@@ -28,6 +28,8 @@ async function start() {
     return replaceProfileFile(path,base,next)
   })
   ipcMain.handle('preferences:defaults',(_,settings,keys)=>{if(existsSync(join(dir,'fail-defaults')))throw Error('defaults unavailable');return prefs.writeDefaults(settings,keys)})
+  ipcMain.handle("preferences:firstUse",(_,legacy)=>prefs.firstUse(legacy===true||!process.env.MIRAI_FIXTURE_FRESH_PROFILE))
+  ipcMain.handle("preferences:finishFirstUse",(_,status)=>prefs.finishFirstUse(status))
   ipcMain.handle("preferences:open",(_,settings,keys,initialize)=>prefs.open(settings,keys,initialize))
   ipcMain.handle("preferences:save",(_,doc,base,next)=>prefs.save(doc,base,next))
   ipcMain.handle("preferences:pair",(_,base,next)=>prefs.savePair(base,next))
