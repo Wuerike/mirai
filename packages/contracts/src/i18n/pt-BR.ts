@@ -379,6 +379,9 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    keepNoMemory: "Manter sem memória",
+    archivedMemoryFailed: "Atividade arquivada. Não foi possível gerar a memória.",
+    archivedMemoryLogin: "Atividade arquivada. Entre no Claude Code para gerar a memória.",
     keptLocalWork: "Pasta preservada por alterações locais.",
     writeChecked: "Escrita verificada",
     jsonInvalidPosition: "JSONC inválido na linha {0}, coluna {1} de {2}.",

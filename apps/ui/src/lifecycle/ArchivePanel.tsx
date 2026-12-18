@@ -167,6 +167,8 @@ export function ActivityArchive({activity,revision}:{activity:Activity;revision:
     catch(err){setError(errorText(err))}finally{setBusy(false)}
   }
   const state=memory?.state
+  const memoryError=memory?.issue?formatMessage(memory.issue,locale()):memory?.error
+  const loginRequired=!!memoryError&&/login|sign in|not logged|autentica|entre no|unauthorized|401/i.test(memoryError)
   const issueLabels:Record<string,string>={unchecked:t('fileOutsideGitVerification'),file:t('openFile'),draft:t('draft'),change:t('localChange'),
     branch:t('branchWithUnmergedCommits'),terminal:t('willBeClosed'),inspection:t('verificationUnavailable')}
   return <div className="stack archive-panel">
@@ -192,10 +194,13 @@ export function ActivityArchive({activity,revision}:{activity:Activity;revision:
       {state==='none' && !activity.archived && <p>{t('archivedContentAvailability')}</p>}
       {(state==='none' || state==='failed') && <>
         <p className="field-hint">{t('activityMemoryScope')}</p>
-        {memory?.error && <p role="alert">{memory.issue ? formatMessage(memory.issue,locale()) : memory.error}</p>}
+        {memoryError&&<div>
+          <p role="alert">{activity.archived?t(loginRequired?'archivedMemoryLogin':'archivedMemoryFailed'):memoryError}</p>
+          {activity.archived&&<details><summary>{t('technicalInfo')}</summary>{memoryError}</details>}
+        </div>}
         <div className="actions">
-          <button type="button" className="primary" disabled={busy} onClick={()=>void decide('memory.generate')}>{t('authorizeAndGenerateMemory')}</button>
-          <button type="button" disabled={busy} onClick={()=>void decide('memory.dismiss')}>{t('archiveWithoutMemory')}</button>
+          <button type="button" className="primary" disabled={busy} onClick={()=>void decide('memory.generate')}>{t(state==='failed'?'retryQuery':'authorizeAndGenerateMemory')}</button>
+          <button type="button" disabled={busy} onClick={()=>void decide('memory.dismiss')}>{t(activity.archived?'keepNoMemory':'archiveWithoutMemory')}</button>
         </div>
       </>}
       {state==='generating' && <p role="status">{t('generatingDraft')}</p>}

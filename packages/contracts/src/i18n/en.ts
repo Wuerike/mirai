@@ -377,6 +377,9 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    keepNoMemory: "Keep without memory",
+    archivedMemoryFailed: "Activity archived. Could not generate memory.",
+    archivedMemoryLogin: "Activity archived. Sign in to Claude Code to generate memory.",
     keptLocalWork: "Folder kept because of local changes.",
     writeChecked: "Write access verified",
     jsonInvalidPosition: "Invalid JSONC at line {0}, column {1} in {2}.",
