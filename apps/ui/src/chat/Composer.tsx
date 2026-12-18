@@ -144,6 +144,8 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
   const imageError=imageDraftError(images)
   const attachmentErrors=imageError && !refused.includes(imageError) ? [...refused,imageError] : refused
   const text = draft.trim()
+  const [stopRequested,setStopRequested]=useState(false)
+  useEffect(()=>{if(!session.running)setStopRequested(false)},[session.running])
   const stopping = session.running && !text && !images.length
 
   function attach(files: File[]) {
@@ -246,8 +248,9 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
   }
   async function stop() {
     setError('')
+    setStopRequested(true)
     try { await window.mirai!.command(command('chat.stop', session.target)) }
-    catch (err) { setError(errorText(err)) }
+    catch (err) { setStopRequested(false);setError(errorText(err)) }
   }
   function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if(event.key==='Enter'&&event.repeat&&!event.shiftKey){event.preventDefault();return}
@@ -285,6 +288,7 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
     {attachmentErrors.map(message => <p key={message} className="composer-error" role="alert">{message}</p>)}
     {session.status && !session.running && <span className="composer-status" role="status">{session.status}</span>}
     {error && <p className="composer-error" role="alert">{error}</p>}
+    {session.running&&stopRequested&&<span role="status" className="composer-status">{t('stopRequested')}</span>}
     <div className="composer-bar">
       {picker}
       <ModePicker session={session} disabled={!connected || failed || transferBlocked}/>

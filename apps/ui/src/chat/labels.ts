@@ -4,7 +4,7 @@ import { t } from '../settings/text'
 import type { Icon } from '../Icon'
 
 export type IconName = Parameters<typeof Icon>[0]['name']
-export type ToolState = 'running' | 'completed' | 'failed' | 'interrupted' | 'unfinished'
+export type ToolState = 'denied' | 'running' | 'completed' | 'failed' | 'interrupted' | 'unfinished'
 export interface ToolItem { itemId: string; kind: 'tool'; name: string; input: unknown; state: ToolState; output?: string; outputBytes?: number
   truncated?: boolean; exitCode?: number; patch?: unknown; before?: string; parentId?: string; at: number }
 
@@ -95,7 +95,7 @@ export function toolName(name: string) { return name.replace(/^mcp__.+?__/, '') 
 export function toolLabel(item: Pick<ToolItem, 'name' | 'input' | 'state'>, cwd: string) {
   const kind = category(item), w = words[kind], failed = item.state === 'failed'
   const name = toolName(item.name)
-  const verb = kind === 'other' ? (failed ? t('namedToolFailed', name) : name)
+  const verb = item.state==='denied' ? t('denied') : kind === 'other' ? (failed ? t('namedToolFailed', name) : name)
     : failed ? t('toolActionFailed', w.verb) : item.state === 'completed' ? w.did : w.doing
   return { icon: w.icon, verb, target: target(item, kind, cwd), failed }
 }
@@ -120,7 +120,7 @@ const interrupted = {
 export function runSentence(items: readonly { kind: string }[], live: boolean) {
   const counts = new Map<string, { kind: Category; state: 'done' | 'failed' | 'interrupted'; count: number }>()
   for (const item of items.filter(isTool)) {
-    const kind = category(item), state = live || item.state === 'completed' ? 'done' : item.state === 'failed' ? 'failed' : 'interrupted'
+    const kind = category(item), state = item.state==='denied' ? 'interrupted' : live || item.state === 'completed' ? 'done' : item.state === 'failed' ? 'failed' : 'interrupted'
     const entry = counts.get(state + kind) ?? { kind, state, count: 0 }
     entry.count++
     counts.set(state + kind, entry)

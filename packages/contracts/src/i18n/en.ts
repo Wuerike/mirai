@@ -373,6 +373,7 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    stopRequested: "Stop requested. Waiting for the agent…",
     emptyWrite: "Empty file",
     previewFileContents: "Show destination and proposed contents",
     writeTextFile: "Write to {0}",

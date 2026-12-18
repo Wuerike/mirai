@@ -92,6 +92,15 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
     }
   }
 
+  // ACPX prefixes each tool call with its turn. A denial can precede the final tool event.
+  for(const request of requests.values()){
+    const {input,state}=request.payload
+    if(state!=='denied'||!request.target.turnId||!input||typeof input!=='object'||!('toolCallId' in input))continue
+    const id=request.target.turnId+':'+input.toolCallId
+    const item=items.get(id)
+    if(item?.kind==='tool'&&item.state==='running')items.set(id,{...item,state:'denied'})
+  }
+
   const children = new Map<string, ChatItem[]>(), top: Entry[] = []
   for (const entry of entries) {
     const item = entry.itemId ? items.get(entry.itemId) : undefined

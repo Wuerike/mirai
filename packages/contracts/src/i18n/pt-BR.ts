@@ -375,6 +375,7 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    stopRequested: "Interrupção solicitada. Aguardando resposta do agente…",
     emptyWrite: "Arquivo vazio",
     previewFileContents: "Ver destino e conteúdo proposto",
     writeTextFile: "Gravar em {0}",
