@@ -483,8 +483,8 @@ test('preference search by key and localized title',()=>{
 test('restore removes only selected override',()=>{
  assert.deepEqual(readConfig(editConfig('{"editor.fontSize":14,"other":5}',["editor.fontSize"],undefined)),{other:5})
 })
-import {resolveKeys} from '../../../packages/contracts/src/bindings'
-import {matchesWhen} from '../../../packages/contracts/src/when'
+import {normalizeKey,resolveKeys} from '../../../packages/contracts/src/bindings'
+import {conditionKeys,matchesWhen} from '../../../packages/contracts/src/when'
 const shared=[{key:'ctrl+b',command:'global'},{key:'ctrl+b',command:'bold',when:'markdownFocus'}]
 function resolve(rules:typeof shared,keys='ctrl+b',base:typeof shared=[]){
  return resolveKeys(base,rules,keys,{markdownFocus:true},new Set(['global','bold']))
@@ -513,6 +513,24 @@ test('VSC-06 AC-07 Keyboard rules',()=>{
  assert.ok(!matchesWhen('!extensionMissing || editorTextFocus',ctx))
 })
 import {ChordState} from '../../../packages/contracts/src/chords'
+test('COMMAND-CATALOG groups alternative technical IDs and contextual defaults',async ()=>{
+ const {appBindings,baseRules,commandId,describeBinding}=await import('../../ui/src/settings/keymap')
+ const previous=Object.getOwnPropertyDescriptor(globalThis,'navigator')
+ try{
+  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{platform:'Linux'}})
+  const rows=appBindings()
+  assert.equal(commandId('app.tabNextNeighbor'),commandId('app.tabNext'))
+  assert.equal(commandId('tree.menu.2'),commandId('tree.menu'))
+  assert.equal(commandId('monaco:editor.action.formatDocument:Ctrl+K:'),'editor.action.formatDocument')
+  assert.equal(commandId('markdown:bold.Ctrl+B'),'mirai.markdown.bold')
+  assert.equal(describeBinding(rows.find(row=>row.id==='tree.copy')!).category,'files')
+  const defaults=baseRules(rows)
+  assert.equal(defaults.filter(rule=>rule.command==='workbench.action.nextEditor').length,2)
+  assert.equal(normalizeKey('shift+ctrl+k CTRL+ArrowLeft'),'ctrl+shift+k ctrl+left')
+  assert.deepEqual(conditionKeys('editorTextFocus && (!editorReadonly || editorLangId == markdown)'),['editorTextFocus','editorReadonly','editorLangId'])
+  assert.equal(conditionKeys('editorTextFocus && ('),undefined)
+ }finally{if(previous)Object.defineProperty(globalThis,'navigator',previous)}
+})
 test('prefix expires or resets when focus moves',()=>{
  const state=new ChordState()
  state.begin('ctrl+k',1,0)

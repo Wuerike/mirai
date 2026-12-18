@@ -1,7 +1,7 @@
 export type Context=Record<string,boolean|string|number>
-export function matchesWhen(expr:string|undefined,context:Context){
+function parseWhen(expr:string|undefined,context:Context|undefined,keys?:Set<string>){
  if(expr===undefined||expr==='')return true
- if(typeof expr!=='string'||expr.length>4096)return false
+ if(typeof expr!=='string'||expr.length>4096)return undefined
  const tokens=expr.match(/!=|==|&&|\|\||[!()]|'[^']*'|"[^"]*"|[\w.:-]+|\S/g)??[]
  let pos=0
  function take(s:string){if(tokens[pos]!==s)return false;pos++;return true}
@@ -13,8 +13,9 @@ export function matchesWhen(expr:string|undefined,context:Context){
    return result
   }
   const name=tokens[pos++]
-  if(!name||!Object.hasOwn(context,name))throw Error()
-  const value=context[name]
+  if(!name||!/^[-\w.:-]+$/.test(name)||(context&&!Object.hasOwn(context,name)))throw Error()
+  keys?.add(name)
+  const value=context?.[name]??false
   const negate=take('!=')
   if(negate||take('==')){
    const token=tokens[pos++]
@@ -25,5 +26,11 @@ export function matchesWhen(expr:string|undefined,context:Context){
  }
  function and(){let answer=atom();while(take('&&'))answer=atom()&&answer;return answer}
  function or(){let answer=and();while(take('||'))answer=and()||answer;return answer}
- try{return or()&&pos===tokens.length}catch{return false}
+ try{const value=or();return pos===tokens.length?value:undefined}catch{return undefined}
+}
+
+export function matchesWhen(expr:string|undefined,context:Context){return parseWhen(expr,context)===true}
+export function conditionKeys(expr:string|undefined){
+ const keys=new Set<string>()
+ return parseWhen(expr,undefined,keys)===undefined?undefined:[...keys]
 }

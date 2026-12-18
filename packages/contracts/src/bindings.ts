@@ -3,7 +3,18 @@ export interface Rule{command:string;key:string;when?:string;args?:unknown}
 export function validRule(v:unknown):v is Rule{
  return !!v&&typeof v==='object'&&'command'in v&&typeof v.command==='string'&&'key'in v&&typeof v.key==='string'&&(!('when'in v)||typeof v.when==='string')
 }
-export const normalizeKey=(value:string)=>value.toLowerCase().trim().replace(/\s+/g,' ').replace(/\besc\b/g,'escape').replace(/\barrow(left|right|up|down)\b/g,'$1')
+export function normalizeKey(value:string){
+ return value.toLowerCase().trim().replace(/\s+/g,' ').split(' ').map(chord=>{
+  const mods:string[]=[]
+  let key=chord.replace(/^(?:(?:ctrl|control|alt|shift|cmd|command|meta|win)\+)+/,prefix=>{
+   const aliases:Record<string,string>={control:'ctrl',command:'cmd',meta:'cmd',win:'cmd'}
+   mods.push(...prefix.slice(0,-1).split('+').map(mod=>aliases[mod]??mod))
+   return ''
+  })
+  key=key.replace(/^esc$/,'escape').replace(/^arrow(left|right|up|down)$/,'$1')
+  return [...['ctrl','alt','shift','cmd'].filter(mod=>mods.includes(mod)),key].join('+')
+ }).join(' ')
+}
 export function effectiveRules(base:Rule[],rules:Rule[]){
  const remove=rules.filter(r=>r.command.startsWith('-'))
  return [...base.filter(b=>!remove.some(r=>r.command==='-'+b.command&&(!r.key||normalizeKey(r.key)===normalizeKey(b.key))&&(!r.when||b.when===r.when))),...rules.filter(r=>!r.command.startsWith('-'))]

@@ -418,3 +418,14 @@ for(const ac of ['08','09','10','11','12'])test('VSC-06 AC-'+ac+' Keyboard rules
  const result=await page.eval(s=>document.querySelector(s+' kbd').textContent,selector)
  assert.equal(result,ac==='08'?'Ctrl+B':'—')
 })
+
+test('COMMAND-CATALOG includes Mirai Monaco TipTap and Electron actions',async t=>{
+ const page=await desktop(t)
+ await shortcuts(page)
+ await waitFor(page,()=>document.querySelector('[data-command^="monaco:"]'))
+ const ids=await page.eval(()=>[...document.querySelectorAll('[data-command]')].map(row=>row.dataset.command))
+ assert.ok(ids.includes('app.tabNext'))
+ assert.ok(ids.some(id=>id.startsWith('monaco:')))
+ assert.ok(ids.some(id=>id.startsWith('markdown:')))
+ assert.ok(ids.some(id=>id.startsWith('native.')))
+})

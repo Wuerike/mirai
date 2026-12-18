@@ -174,10 +174,55 @@ export const sharedCommands:Record<string,string>={
  'app.reopen':'workbench.action.reopenClosedEditor',
  'app.tabNext':'workbench.action.nextEditor',
  'app.tabPrevious':'workbench.action.previousEditor',
+ 'app.tabNextNeighbor':'workbench.action.nextEditor',
+ 'app.tabPreviousNeighbor':'workbench.action.previousEditor',
  'file.save':'workbench.action.files.save',
  'wrap.toggle':'editor.action.toggleWordWrap',
 }
-export function commandId(id:string){return sharedCommands[id]??'mirai.'+id}
+const alternateIds:Record<string,string>={
+ 'root.menu.2':'root.menu','tree.menu.2':'tree.menu','tree.redo.2':'tree.redo',
+ 'suggest.choose.2':'suggest.choose','menu.choose.2':'menu.choose','slash.choose.2':'slash.choose',
+}
+const markdownFormats=new Set(['bold','italic','strike','code','bulletList','orderedList','taskList','blockquote','codeBlock'])
+export function commandId(id:string){
+ if(id.startsWith('monaco:'))return id.split(':')[1]
+ if(id.startsWith('markdown:')){
+  const name=id.slice('markdown:'.length).split('.')[0]
+  return markdownFormats.has(name)?'mirai.markdown.'+name:'mirai.'+id
+ }
+ const canonical=alternateIds[id]??id
+ return sharedCommands[canonical]??'mirai.'+canonical
+}
 export function bindingId(command:string){
  return Object.keys(sharedCommands).find(id=>sharedCommands[id]===command)??command.replace(/^mirai\./,'')
+}
+export type CommandCategory='navigation'|'activities'|'chat'|'files'|'code'|'markdown'|'terminal'|'git'
+export type CommandOrigin='mirai'|'monaco'|'tiptap'|'electron'
+export function describeBinding(binding:Binding){
+ const {scope,id,command}=binding
+ const origin:CommandOrigin=scope==='monaco'?'monaco':scope==='markdown'?'tiptap':scope==='native'?'electron':'mirai'
+ let category:CommandCategory='navigation',subcategory='window'
+ if(scope==='terminal'||scope==='review'){category='terminal';subcategory=scope==='review'?'execution':'navigation'}
+ else if(scope==='commit'){category='git';subcategory='commits'}
+ else if(scope==='monaco'||scope==='sql'||scope==='wrap'){category='code';subcategory=scope==='sql'?'sql':scope==='wrap'?'editing':'editor'}
+ else if(scope==='markdown'||scope==='slash'){category='markdown';subcategory=scope==='slash'?'blocks':'formatting'}
+ else if(['panel','search','panelTabs','root','tree','name','file'].includes(scope)){category='files';subcategory=scope==='search'?'search':'explorer'}
+ else if(['composer','suggest','queue','question'].includes(scope)){category='chat';subcategory=scope}
+ else if(['rename','catalog','branch'].includes(scope)){category='activities';subcategory=scope}
+ else if(id.startsWith('app.tab')||scope==='tabs'){subcategory='tabs'}
+ else if(scope==='menu'||scope==='dialog'||scope==='drawer'||scope==='resize'){subcategory=scope}
+ return {id:commandId(id),origin,category,subcategory,description:binding.label+' · '+scopes[scope].label,technical:command??commandId(id)}
+}
+export function defaultCondition(binding:Binding){
+ const focus='mirai.scope.'+binding.scope
+ if(binding.scope==='monaco')return binding.when?focus+' && ('+binding.when+')':focus
+ if(binding.scope==='markdown')return 'mirai.markdownFocus && !editorReadonly'
+ if(binding.scope==='app'&&binding.tabNavigation!==undefined&&(binding.id==='app.tabNext'||binding.id==='app.tabPrevious'||binding.id==='app.reopen'))return 'mirai.scope.app || terminalFocus'
+ return focus
+}
+export function baseRules(rows:Binding[]){
+ const depth=(scope:Scope):number=>scopes[scope].parent?1+depth(scopes[scope].parent as Scope):0
+ return [...rows].sort((a,b)=>depth(a.scope)-depth(b.scope)).filter(row=>row.defaultKey&&!row.readonly).map(row=>({
+  command:commandId(row.id),key:row.defaultKey,when:defaultCondition(row)
+ }))
 }
