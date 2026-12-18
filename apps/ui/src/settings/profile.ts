@@ -28,7 +28,9 @@ function legacy(name:string){
 }
 function seed(){
  const a=legacy('mirai.appearance'),s=legacy('mirai.sessionDefaults.v1'),session=readSessionDefaults()
- const prefs={'workbench.colorTheme':a.preset,'mirai.colors':a.colors,'mirai.locale':localStorage.getItem('mirai.locale.v1')??undefined,
+ const legacyLanguage=localStorage.getItem('mirai.locale.v1')
+ const colors=a.colors&&typeof a.colors==='object'?Object.fromEntries(Object.entries(a.colors).filter(([,value])=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value))):undefined
+ const prefs={'workbench.colorTheme':typeof a.preset==='string'?a.preset:undefined,'mirai.colors':colors,'mirai.locale':legacyLanguage?resolveLocale(legacyLanguage):undefined,
  'mirai.sessions.defaultAgent':s.provider===undefined?undefined:session.provider,'mirai.sessions.archiveDays':s.archiveDays===undefined?undefined:session.archiveDays,'mirai.sessions.accessMode':s.accessMode===undefined?undefined:session.accessMode,'mirai.sessions.toolCalls':s.toolCalls===undefined?undefined:session.toolCalls}
  const rows=appBindings()
  const keys=Object.entries(legacy('mirai.shortcuts.v1')).flatMap(([id,key])=>{

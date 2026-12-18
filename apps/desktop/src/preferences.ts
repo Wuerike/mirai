@@ -20,7 +20,7 @@ export class Preferences{
  private timer?:NodeJS.Timeout
  private tail=Promise.resolve()
  drain(){return this.tail}
- constructor(private dir:string,private changed:()=>void){}
+ constructor(private dir:string,private changed:()=>void,private write=replaceProfileFile){}
  private file(doc:Doc){return join(this.dir,doc==='settings'?'settings.json':'keybindings.json')}
  private queue<T>(fn:()=>Promise<T>){
   const job=this.tail.then(fn)
@@ -34,7 +34,7 @@ export class Preferences{
     const path=this.file(doc),text=await readProfileFile(path)
     if(text===null){
      if(!initialize)throw Error(`Missing profile document: ${doc}`)
-     validate(doc,state[doc]);await replaceProfileFile(path,null,state[doc])
+     validate(doc,state[doc]);await this.write(path,null,state[doc])
     }
     else state[doc]=text
    }
@@ -53,7 +53,7 @@ export class Preferences{
    for(const [name,text] of [['default-settings.json',settings],['default-keybindings.json',keys]]){
     const path=join(this.dir,name)
     const previous=await readProfileFile(path)
-    if(previous!==text)await replaceProfileFile(path,previous,text)
+    if(previous!==text)await this.write(path,previous,text)
    }
   })
  }
@@ -71,7 +71,7 @@ export class Preferences{
   return this.queue(async()=>{
    if(doc!=='keys'&&doc!=='settings')throw Error('Unknown document')
    const {path,raw,text,conflicts}=await this.prepare(doc,base,next)
-   if(!conflicts.length&&text!==raw){await replaceProfileFile(path,raw,text);this.changed()}
+   if(!conflicts.length&&text!==raw){await this.write(path,raw,text);this.changed()}
    return {text,conflicts}
   })
  }
@@ -85,11 +85,11 @@ export class Preferences{
     const written:typeof settings[]=[]
     try{
      for(const item of [settings,keys])if(item.text!==item.raw){
-      await replaceProfileFile(item.path,item.raw,item.text)
+      await this.write(item.path,item.raw,item.text)
       written.push(item)
      }
     }catch(error){
-     for(const item of written.reverse())await replaceProfileFile(item.path,item.text,item.raw as string)
+     for(const item of written.reverse())await this.write(item.path,item.text,item.raw as string)
      throw error
     }
     if(written.length)this.changed()

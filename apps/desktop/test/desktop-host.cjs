@@ -19,17 +19,18 @@ async function start() {
   const {Preferences}=require("../src/preferences.ts")
   const themes=require("../src/themeCatalog.ts").themeManager(app.getPath("userData"),join(dir,"extensions"),resolve('dist/ui/seti'))
   ipcMain.handle("themes",(_,action,id,kind)=>action==="folder"?themes("preview",undefined,undefined,join(dir,"manual")):action==="vsix"?themes("preview",undefined,undefined,join(dir,"manual.vsix")):themes(action,id,kind))
-  const prefs=new Preferences(app.getPath("userData"),()=>{for(const win of BrowserWindow.getAllWindows())win.webContents.send("preferences:changed")})
-  ipcMain.handle('preferences:defaults',(_,settings,keys)=>prefs.writeDefaults(settings,keys))
-  ipcMain.handle("preferences:open",(_,settings,keys,initialize)=>prefs.open(settings,keys,initialize))
-  ipcMain.handle("preferences:save",async (_,doc,base,next)=>{
-    if(existsSync(join(dir,'fail-preference-save'))){
+  const {replaceProfileFile}=require("../src/profileFiles.ts")
+  const prefs=new Preferences(app.getPath("userData"),()=>{for(const win of BrowserWindow.getAllWindows())win.webContents.send("preferences:changed")},async(path,base,next)=>{
+    if(existsSync(join(dir,'fail-preference-save'))&&/[/\\](settings|keybindings)\.json$/.test(path)){
       await new Promise(resolve=>setTimeout(resolve,600))
       throw Error('write failed')
     }
-    return prefs.save(doc,base,next)
+    return replaceProfileFile(path,base,next)
   })
-  ipcMain.handle("preferences:pair",(_,base,next)=>{if(existsSync(join(dir,"fail-preference-save")))throw Error("write failed");return prefs.savePair(base,next)})
+  ipcMain.handle('preferences:defaults',(_,settings,keys)=>prefs.writeDefaults(settings,keys))
+  ipcMain.handle("preferences:open",(_,settings,keys,initialize)=>prefs.open(settings,keys,initialize))
+  ipcMain.handle("preferences:save",(_,doc,base,next)=>prefs.save(doc,base,next))
+  ipcMain.handle("preferences:pair",(_,base,next)=>prefs.savePair(base,next))
   app.once("will-quit",()=>prefs.close())
   const navigatorPlatform=process.env.MIRAI_FIXTURE_PLATFORM
   const preload=navigatorPlatform ? 'dist/desktop-test-preload.cjs' : 'dist/desktop/preload.cjs'

@@ -434,6 +434,18 @@ function profileFixture(t:TestContext){
  t.after(()=>{p.close();rmSync(dir,{recursive:true,force:true})})
  return {dir,p}
 }
+test('profile pair rolls back a settings write when keybinding write fails',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'mirai-pair-'))
+ const p=new Preferences(dir,()=>{},async(path,base,next)=>{
+  if(path.endsWith('keybindings.json')&&next.includes('fail'))throw Error('write failed')
+  return replaceProfileFile(path,base,next)
+ })
+ t.after(()=>{p.close();rmSync(dir,{recursive:true,force:true})})
+ const original={settings:'{"editor.fontSize":18}',keys:'[]'}
+ await p.open(original.settings,original.keys)
+ await assert.rejects(p.savePair(original,{settings:'{"editor.fontSize":20}',keys:'[{"key":"f7","command":"fail"}]'}),/write failed/)
+ assert.deepEqual(await p.open('{}','[]'),original)
+})
 test('profile migration preserves both initial files on retry',async t=>{
  const {p}=profileFixture(t)
  await p.open('{"editor.fontSize":16}','[{"key":"ctrl+b","command":"x"}]')
@@ -496,6 +508,8 @@ test('VSC-06 AC-01 Keyboard rules',()=>{
 })
 test('VSC-06 AC-03 Keyboard rules',()=>{
  assert.equal(resolve([{key:'ctrl+b',command:'-bold'}],'ctrl+b',shared).rule?.command,'global')
+ const updated=[...shared,{key:'f7',command:'bold'}]
+ assert.equal(resolveKeys(updated,[{key:'',command:'-bold'}],'f7',{markdownFocus:true},new Set(['bold','global'])).rule,undefined)
 })
 test('VSC-06 AC-04 Keyboard rules',()=>{
  assert.equal(resolve([...shared,{command:'unknown',key:'ctrl+b'},{command:'global',key:'ctrl+b',when:'!unknown'}]).rule?.command,'bold')

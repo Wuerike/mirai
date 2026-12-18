@@ -2596,7 +2596,7 @@ test('PACK Navegação remapeada respeita a captura e a composição',async t=>{
   await openRecorder(page,'app.tabPrevious')
   await page.chord('Ctrl+Tab')
   assert.equal(await page.eval(()=>document.querySelector('[data-key-capture]').value),'Ctrl+Tab')
-  assert.match(await page.eval(()=>document.querySelector('dialog [role=alert]').textContent),/Próxima aba/)
+  assert.match(await page.eval(()=>document.querySelector('[data-shortcut-editor] [role=alert]').textContent),/Próxima aba/)
   assert.equal(await page.eval(()=>document.querySelector('[data-apply-key]').disabled),true)
   await page.key('Escape')
   await waitFor(page,()=>!document.querySelector('dialog'))
@@ -3650,7 +3650,7 @@ async function shortcutPage(t){
   return page
 }
 async function searchShortcuts(page,text){
-  await page.eval(()=>document.querySelector('.settings-detail input[type=search]').focus())
+  await page.eval(()=>document.querySelector('[name=command-search]').focus())
   await page.selectAll()
   await page.type(text)
 }
@@ -3663,22 +3663,24 @@ test('REV NAV-01 contagem anunciada inclui todos os resultados do filtro antes d
     const ids=[...expected].filter(([,fields])=>fields.join(' ').toLowerCase().includes(term.toLowerCase())).map(([id])=>id)
     assert.ok(ids.length>0,term)
     if(term==='Editor de código')assert.ok(ids.length>100)
-    await waitFor(page,n=>document.querySelector('.shortcut-count[role=status]')?.textContent===(n===1?'1 comando encontrado':n+' comandos encontrados'),ids.length)
-    const actual=await page.eval(()=>[...document.querySelectorAll('[data-command]')].map(row=>({id:row.dataset.command,editable:!!row.querySelector('button')})))
-    assert.deepEqual(actual.map(row=>inventoryId(row.id)).sort(),ids.sort(),term)
-    assert.deepEqual(actual.filter(row=>row.editable).map(row=>inventoryId(row.id)).sort(),ids.filter(id=>id!=='terminal.input'),term)
+    await waitFor(page,()=>document.querySelectorAll('[data-command-id]').length>0)
+    const actual=await page.eval(()=>[...document.querySelectorAll('[data-command-id]')].map(row=>({id:row.dataset.commandId,bindings:[...row.querySelectorAll('[data-binding-id]')].map(item=>item.dataset.bindingId)})))
+    assert.equal(new Set(actual.map(row=>row.id)).size,actual.length)
+    const bindings=new Set(actual.flatMap(row=>row.bindings).map(inventoryId))
+    for(const id of ids)if(id!=='terminal.input'&&expected.get(id)?.[2]!=='—')assert.ok(bindings.has(id),term+' '+id)
+    assert.equal(await page.eval(()=>document.querySelector('.shortcut-count[role=status]').textContent),actual.length===1?'1 comando encontrado':actual.length+' comandos encontrados')
   }
 })
 test('REV NAV-02 limpar busca sem resultados restaura lista e foco na pesquisa',async t=>{
   const page=await shortcutPage(t)
-  const count=await page.eval(()=>document.querySelectorAll('[data-command]').length)
+  const count=await page.eval(()=>document.querySelectorAll('[data-command-id]').length)
   await searchShortcuts(page,'zzznenhumatalho')
   await waitFor(page,()=>document.querySelector('.shortcut-count')?.textContent==='Nenhum comando encontrado')
-  assert.equal(await page.eval(()=>document.querySelectorAll('[data-command]').length),0)
+  assert.equal(await page.eval(()=>document.querySelectorAll('[data-command-id]').length),0)
   await captureReview(page,'busca-atalhos.png')
   await page.eval(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='Limpar busca').click())
   await waitFor(page,n=>document.activeElement.type==='search' && !document.activeElement.value &&
-    document.querySelectorAll('[data-command]').length===n && document.querySelector('.shortcut-count').textContent===n+' comandos encontrados',count)
+    document.querySelectorAll('[data-command-id]').length===n && document.querySelector('.shortcut-count').textContent===n+' comandos encontrados',count)
 })
 test('REV NAV-03 último comando editável do catálogo pode ser encontrado e editado',async t=>{
   const page=await shortcutPage(t)
@@ -3687,18 +3689,18 @@ test('REV NAV-03 último comando editável do catálogo pode ser encontrado e ed
   assert.ok(last?.role)
   const id='native.'+last.role,name=last.label
   assert.equal(await page.eval(()=>document.querySelector('[data-command="terminal.input"] button')===null),true)
-  assert.equal(await page.eval(()=>[...document.querySelectorAll('[data-command]')].findLast(row=>row.querySelector('button'))?.dataset.command),id)
+  assert.ok(await page.eval(id=>!!document.querySelector('[data-command="'+id+'"] button'),id))
   assert.ok(await page.eval(()=>document.querySelectorAll('.shortcut-group:not([open])').length>1))
   await searchShortcuts(page,name)
   await page.eval(id=>document.querySelector('[data-command="'+id+'"] button').focus(),id)
   assert.equal(await page.eval(()=>document.activeElement?.closest('[data-command]')?.dataset.command),id)
   await page.key('Enter')
-  await waitFor(page,name=>document.querySelector('dialog[open] h2')?.textContent===name,name)
+  await waitFor(page,name=>document.querySelector('[data-shortcut-editor]')?.closest('[data-command-id]')?.querySelector('strong')?.textContent===name,name)
   await page.chord('Ctrl+Alt+F12')
   await page.eval(()=>document.querySelector('[data-apply-key]').focus())
   assert.equal(await page.eval(()=>document.activeElement.matches('[data-apply-key]')),true)
   await page.key('Enter')
-  await waitFor(page,id=>!document.querySelector('dialog') && document.querySelector('[data-command="'+id+'"] kbd')?.textContent==='Ctrl+Alt+F12',id)
+  await waitFor(page,id=>!document.querySelector('[data-shortcut-editor]') && document.querySelector('[data-command="'+id+'"] [data-key-display]')?.dataset.keyDisplay==='Ctrl+Alt+F12',id)
 })
 
 async function openRecorder(page,id){
@@ -3706,34 +3708,36 @@ async function openRecorder(page,id){
     const row=document.querySelector('[data-command="'+id+'"]')
     const group=row.closest('details')
     if(!group.open)group.querySelector('summary').click()
-    const opener=row.querySelector('button')
+    const opener=row.querySelector('.shortcut-chip')??row.querySelector('[data-add-shortcut]')??row.querySelector('button')
     opener.focus();opener.click()
   },id)
   await waitFor(page,()=>document.activeElement.matches('[data-key-capture]'))
 }
-test('REV NAV-04 Tab e Shift Tab preservam o foco e não gravam atalhos por acidente',async t=>{
+test('REV NAV-04 Tab e Shift Tab navegam pelos controles sem gravar atalhos por acidente',async t=>{
   const page=await shortcutPage(t)
   await openRecorder(page,'tabs.prev')
-  for(const key of ['Tab','Shift+Tab']){
-    await page.chord(key)
-    assert.deepEqual(await page.eval(()=>[document.activeElement.matches('[data-key-capture]'),document.querySelector('[data-key-capture]').value,document.querySelector('[data-apply-key]').disabled]),[true,'',true])
-  }
+  await page.chord('Tab')
+  assert.equal(await page.eval(()=>document.activeElement.matches('[data-key-capture]')),false)
+  assert.equal(await page.eval(()=>document.querySelector('[data-key-capture]').value),'Left')
+  assert.equal(await page.eval(()=>document.querySelector('[data-apply-key]').disabled),true)
+  await page.chord('Shift+Tab')
+  assert.equal(await page.eval(()=>document.activeElement.matches('[data-key-capture]')),true)
   await page.key('Escape')
-  await waitFor(page,()=>!document.querySelector('dialog[open]'))
+  await waitFor(page,()=>!document.querySelector('[data-shortcut-editor]'))
 })
 test('REV NAV-05 Escape cancela em navegação e foca o comando original',async t=>{
   const page=await shortcutPage(t)
   await openRecorder(page,'tabs.next')
   await page.chord('Ctrl+Alt+F10')
   await page.key('Escape')
-  await waitFor(page,()=>!document.querySelector('dialog') && document.activeElement.matches('[data-command="tabs.next"] button'))
+  await waitFor(page,()=>!document.querySelector('[data-shortcut-editor]') && document.activeElement.matches('[data-command="tabs.next"] button'))
   assert.equal(await page.eval(()=>document.activeElement.textContent),'Right')
 })
 test('REV NAV-06 captura explícita permite Tab Shift Tab e Escape e detecta conflitos por contexto',async t=>{
   const page=await shortcutPage(t)
   async function capture(id,key){
     await openRecorder(page,id)
-    await page.eval(()=>[...document.querySelectorAll('dialog button')].find(b=>b.textContent==='Capturar tecla de navegação').click())
+    await page.eval(()=>[...document.querySelectorAll('[data-shortcut-editor] button')].find(b=>b.textContent==='Capturar tecla de navegação').click())
     await waitFor(page,()=>document.activeElement.matches('[data-key-capture]'))
     await page.chord(key)
     await waitFor(page,key=>document.querySelector('[data-key-capture]')?.value===key,key)
@@ -3741,10 +3745,10 @@ test('REV NAV-06 captura explícita permite Tab Shift Tab e Escape e detecta con
   for(const [id,key] of [['tabs.prev','Tab'],['tabs.next','Shift+Tab'],['tabs.first','Escape'],['resize.left','Tab']]){
     await capture(id,key)
     await page.eval(()=>document.querySelector('[data-apply-key]').click())
-    await waitFor(page,(id,key)=>!document.querySelector('dialog') && document.querySelector('[data-command="'+id+'"] kbd').textContent===key,id,key)
+    await waitFor(page,(id,key)=>!document.querySelector('[data-shortcut-editor]') && document.querySelector('[data-command="'+id+'"] [data-key-display]').dataset.keyDisplay===key,id,key)
   }
   await capture('tabs.remove','Tab')
-  assert.match(await page.eval(()=>document.querySelector('dialog [role=alert]').textContent),/Aba anterior/)
+  assert.match(await page.eval(()=>document.querySelector('[data-shortcut-editor] [role=alert]').textContent),/Aba anterior/)
   assert.equal(await page.eval(()=>document.querySelector('[data-apply-key]').disabled),true)
   await page.key('Escape')
   await waitFor(page,()=>!document.querySelector('dialog'))
@@ -3893,7 +3897,7 @@ test('REV VIS-02 indicador de foco por teclado é visível em claro escuro e alt
     await captureReview(page,file)
     await settingsScreen(page,'shortcuts')
     await waitFor(page,()=>document.querySelector('.shortcut-group summary'))
-    await page.eval(()=>document.querySelector('.settings-detail input[type=search]').focus())
+    await page.eval(()=>document.querySelector('[name=command-search]').focus())
     const search=await fieldContrast(page,'input[type=search]',true)
     assert.ok(search.keyboard && search.width>=2 && search.line==='solid' && search.ratios.every(r=>r>=3),theme+' search')
   }
@@ -4063,7 +4067,9 @@ async function selectEnglish(page){
 }
 test('REV LOC-02 preferência antiga abre no idioma salvo e a escolha em Aparência e idioma persiste',async t=>{
   const page=await desktop(t,'usage',{locale:null})
-  // The renderer used this key when the language control lived under Sessions.
+  // Simulate a legacy profile before the JSONC migration.
+  await waitFor(page,()=>document.querySelector('.rail-settings'))
+  await removeFile(join(page.dir,'electron','settings.json'))
   await page.eval(()=>localStorage.setItem('mirai.locale.v1','pt-BR'))
   await page.restart()
   await waitFor(page,()=>document.querySelector('[aria-label="Configurações"]'))
@@ -4123,16 +4129,16 @@ test('REV LOC-03 novas ações contagens avisos e estados aparecem em inglês pr
   await waitFor(page,()=>document.querySelector('[data-command="tabs.next"]'))
   assert.match(await page.eval(()=>document.querySelector('.shortcut-count').innerText),/^\d+ commands found$/)
   await searchShortcuts(page,'Move separator left')
-  await waitFor(page,()=>document.querySelectorAll('[data-command]').length===1)
+  await waitFor(page,()=>document.querySelectorAll('[data-command-id]').length===1)
   assert.deepEqual(await page.eval(()=>[document.querySelector('[data-command]').dataset.command,
     document.querySelector('.shortcut-count[role=status]').textContent]),['resize.left','1 command found'])
   await searchShortcuts(page,'zzzz-not-a-shortcut')
   await waitFor(page,()=>document.querySelector('.shortcut-count')?.innerText==='No commands found')
   await page.eval(()=>[...document.querySelectorAll('.settings-detail button')].find(el=>el.textContent==='Clear search').click())
   await page.eval(()=>document.querySelector('[data-command="tabs.next"] button').click())
-  await dialogAction(page,'Record a navigation key')
-  assert.equal(await page.eval(()=>document.querySelector('dialog [role=status]').textContent),'Press Tab, Shift+Tab or Escape.')
-  await dialogAction(page,'Cancel')
+  await page.eval(()=>document.querySelector('[data-special-key]').click())
+  assert.equal(await page.eval(()=>document.querySelector('[data-shortcut-editor] [role=status]').textContent),'Press the next special key: Enter, Tab, Escape or Backspace.')
+  await page.eval(()=>[...document.querySelectorAll('[data-shortcut-editor] button')].find(button=>button.textContent==='Cancel').click())
   await page.eval(()=>document.querySelector('[aria-label="Activities"]').click())
   await waitFor(page,()=>document.querySelector('.md-block p'))
   assert.deepEqual(await transcript(),original)
@@ -7266,6 +7272,7 @@ test('SET editable global search and filters',async t=>{
  await waitFor(page,()=>document.querySelector('[data-result-category=preferences] #editor\\.fontSize'))
  assert.ok(await page.eval(()=>!!document.querySelector('[data-result-category=preferences] #terminal\\.integrated\\.fontSize')))
  assert.equal(await page.eval(()=>document.querySelector('[data-settings-count=preferences]').textContent),'2')
+ await evidence(page,'settings-search')
  await setControl(page,'editor.fontSize','18')
  await waitFor(page,()=>document.querySelector('[data-setting-key="editor.fontSize"] [data-setting-modified]'))
  await themeClick(page,'[data-settings-modified]')

@@ -1,4 +1,5 @@
 import {accessModes,providerNames} from './protocol.ts'
+import {validRule} from './bindings.ts'
 import {supportedLocales,type Locale} from './i18n/messages.ts'
 
 export type Settings=Record<string,unknown>
@@ -19,6 +20,11 @@ export const isFontSize = (key:string) => key==='editor.fontSize'||key==='termin
 const fontSize=(value:unknown)=>typeof value==='number'&&Number.isInteger(value)&&value>=fontSizeRange.min&&value<=fontSizeRange.max
 const object=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value)
 const localized=(pt:string,en:string):Localized=>({'pt-BR':pt,en})
+const presentation=(value:unknown)=>object(value)&&Object.values(value).every(item=>object(item)&&
+ (item.primary===undefined||typeof item.primary==='string')&&
+ (item.order===undefined||Array.isArray(item.order)&&item.order.every(id=>typeof id==='string'))&&
+ (item.disabled===undefined||Array.isArray(item.disabled)&&item.disabled.every(validRule))&&
+ (item.unassigned===undefined||typeof item.unassigned==='boolean'))
 
 export const preferenceCatalog = {
  'editor.fontFamily':{category:'preferences',group:'editor',title:localized('Fonte do editor','Editor font'),description:localized('Família tipográfica usada no editor de código.','Font family used by the code editor.'),keywords:localized('tipografia letras fonte texto','typography typeface text'),defaultValue:'"JetBrains Mono Variable", ui-monospace, monospace'},
@@ -32,7 +38,7 @@ export const preferenceCatalog = {
  'workbench.iconTheme':{category:'appearance',group:'theme',title:localized('Ícones de arquivos','File icons'),description:localized('Tema dos ícones de arquivos e pastas.','File and folder icon theme.'),defaultValue:'vs-seti',validate:(value:unknown)=>value===null||typeof value==='string'},
  'workbench.colorCustomizations':{category:'appearance',group:'colors',title:localized('Personalizações de cores','Color customizations'),description:localized('Sobrescritas das cores compatíveis com VS Code.','Overrides of VS Code compatible colors.'),defaultValue:{}},
  'mirai.colors':{category:'appearance',group:'colors',title:localized('Cores','Colors'),description:localized('Cores personalizadas do Mirai.','Mirai custom colors.'),defaultValue:{},validate:(value:unknown)=>object(value)&&Object.values(value).every(color=>typeof color==='string'&&/^#[0-9a-f]{6}$/i.test(color))},
- 'mirai.keybindingsPresentation':{category:'preferences',group:'internal',title:localized('Apresentação de atalhos','Shortcut presentation'),description:localized('Ordem, atalho principal e atribuições desativadas.','Order, primary shortcut and disabled assignments.'),defaultValue:{}},
+ 'mirai.keybindingsPresentation':{category:'preferences',group:'internal',title:localized('Apresentação de atalhos','Shortcut presentation'),description:localized('Ordem, atalho principal e atribuições desativadas.','Order, primary shortcut and disabled assignments.'),defaultValue:{},validate:presentation},
  'mirai.locale':{category:'appearance',group:'language',title:localized('Idioma','Language'),description:localized('Idioma da interface.','Interface language.'),defaultValue:'en',options:supportedLocales},
  'mirai.sessions.defaultAgent':{category:'sessions',group:'agent',title:localized('Agente padrão','Default agent'),description:localized('Agente usado nas novas sessões.','Agent used for new sessions.'),defaultValue:'claude',options:Object.keys(providerNames)},
  'mirai.sessions.archiveDays':{category:'archive',group:'retention',title:localized('Prazo padrão de exclusão','Default deletion period'),description:localized('Quantidade de dias para retenção de atividades arquivadas.','Number of days to retain archived activities.'),defaultValue:15},

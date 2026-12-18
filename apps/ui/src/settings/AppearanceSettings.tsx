@@ -29,6 +29,7 @@ export function Appearance({filter}:{filter?:Set<string>}={}){
     try{await loadCatalog(action,item)}finally{setBusy(false)}
   }
   function choose(kind:LocalTheme['kind'],id:string){
+    if(kind==='icon'&&id==='none')return void updateSettings({'workbench.iconTheme':null})
     if(kind==='color'&&Object.hasOwn(presets,id))return saveAppearance({preset:id as Preset,colors:{}})
     const item=list.find(theme=>theme.kind===kind&&theme.id===id)
     if(item&&!item.installed)return void run('install',item)
@@ -53,15 +54,15 @@ export function Appearance({filter}:{filter?:Set<string>}={}){
   }
   const show=(key:string)=>!filter||filter.has(key)
   return <section className="appearance-settings">
-    {show('mirai.locale')&&<SettingsGroup title={t('language')} group="language"><PreferenceRow name="mirai.locale" id="mirai.locale" title={t('language')}><select id="mirai.locale" data-preference="locale" value={language} onChange={e=>setLocale(resolveLocale(e.target.value))}>
+    {show('mirai.locale')&&<SettingsGroup title={t('language')} group="language"><PreferenceRow name="mirai.locale" id="mirai.locale" title={t('language')}><select id="mirai.locale" data-preference="locale" value={language} onChange={e=>setLocale(resolveLocale(e.target.value))} onKeyDown={event=>{if(!event.ctrlKey&&!event.altKey&&!event.metaKey&&(event.key==='Home'||event.key==='End')){event.preventDefault();setLocale(event.key==='Home'?supportedLocales[0]:supportedLocales.at(-1)??'en')}}}>
       {supportedLocales.map(value=><option key={value} value={value}>{languageName(value)}</option>)}
     </select></PreferenceRow></SettingsGroup>}
     {(show('workbench.colorTheme')||show('workbench.iconTheme'))&&<SettingsGroup title={t('theme')} group="theme">
      {show('workbench.colorTheme')&&<PreferenceRow name="workbench.colorTheme" title={t('theme')}><SearchChoice label={t('theme')} preference="theme" disabled={busy} value={color.theme?.id??value.preset}
       change={id=>choose('color',id)} options={[...Object.entries(presets).map(([id,label])=>({value:id,label:t(label),group:'Mirai'})),...options(themes)]}/></PreferenceRow>}
      {color.missing&&<p className="settings-group-notice" role="status" data-missing="color">{String(values['workbench.colorTheme'])}{en?' unavailable. Using ':' indisponível. Usando '}{color.theme?.id??lastPreset}.</p>}
-     {show('workbench.iconTheme')&&<PreferenceRow name="workbench.iconTheme" title={iconsLabel}><SearchChoice label={iconsLabel} preference="iconTheme" disabled={busy} value={icon.theme?.id??'vs-seti'}
-      change={id=>choose('icon',id)} options={[{value:'vs-seti',label:'Mirai Seti',group:'Mirai'},...options(icons)]}/></PreferenceRow>}
+     {show('workbench.iconTheme')&&<PreferenceRow name="workbench.iconTheme" title={iconsLabel}><SearchChoice label={iconsLabel} preference="iconTheme" disabled={busy} value={values['workbench.iconTheme']===null?'none':icon.theme?.id??'vs-seti'}
+      change={id=>choose('icon',id)} options={[{value:'none',label:en?'None':'Nenhum',group:'Mirai'},{value:'vs-seti',label:'Mirai Seti',group:'Mirai'},...options(icons)]}/></PreferenceRow>}
      {icon.missing&&<p className="settings-group-notice" role="status" data-missing="icon">{String(values['workbench.iconTheme'])}{en?' unavailable. Using ':' indisponível. Usando '}{icon.theme?.id==='vs-seti'?'Mirai Seti':icon.theme?.id??'Mirai Seti'}.</p>}
      {saved==='workbench.colorTheme'&&<small className="settings-group-notice" role="status">{t('themeSaved')}</small>}
     </SettingsGroup>}

@@ -5,7 +5,7 @@ import {useLocale} from './locale'
 import {t} from './text'
 import {scopes} from './keymap'
 
-export function ShortcutEditor({rule,onChange,onSave,onCancel,onRestore,valid,changed,busy,conflicts,onReassign,error}:{rule:Rule;onChange:(value:Rule)=>void;onSave:()=>void;onCancel:()=>void;onRestore?:()=>void;valid:boolean;changed:boolean;busy:boolean;conflicts:string[];onReassign:()=>void;error?:string}){
+export function ShortcutEditor({rule,onChange,onSave,onCancel,onRestore,valid,changed,busy,shared,conflicts,onReassign,error}:{rule:Rule;onChange:(value:Rule)=>void;onSave:()=>void;onCancel:()=>void;onRestore?:()=>void;valid:boolean;changed:boolean;busy:boolean;shared:string[];conflicts:string[];onReassign:()=>void;error?:string}){
  const locale=useLocale(),local=(pt:string,en:string)=>locale==='en'?en:pt
  const [sequence,setSequence]=useState(false),[special,setSpecial]=useState(false)
  const focusOptions=[['',local('Qualquer foco','Any focus')],['editorTextFocus',t('codeEditor')],['mirai.markdownFocus',t('markdownDocument')],['terminalFocus',t('interactiveTerminal')],['filesExplorerFocus',t('filesPanel')],['inputFocus',local('Campo de entrada','Input field')],...Object.entries(scopes).map(([scope,definition])=>['mirai.scope.'+scope,definition.label])]
@@ -51,6 +51,7 @@ export function ShortcutEditor({rule,onChange,onSave,onCancel,onRestore,valid,ch
     <label>{local('Estado','State')}<select data-when-state value={state} onChange={event=>visual(focus,event.target.value)}>{stateOptions.map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
    </div>}
   {rule.when&&<p className="field-hint">{rule.when}</p>}
+  {!!shared.length&&<p className="field-hint">{local('Combinação compartilhada; a última regra aplicável tem prioridade.','Shared combination; the last applicable rule takes priority.')} {shared.join(', ')}</p>}
   {!!conflicts.length&&<p role="alert">{t('shortcutAlreadyAssigned',conflicts.join(', '))}</p>}
   {error&&<p role="alert">{error}</p>}
   <div className="settings-actions">

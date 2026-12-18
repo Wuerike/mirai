@@ -47,6 +47,7 @@ export function canonicalRules(rules=userRules()){
  canonicalCache=rules.map(rule=>({...rule,command:canonicalCommand(rule.command),key:platformKey(rule.key)}))
  return canonicalCache
 }
+export function shortcutCatalogReady(){return sources.has('monaco')&&sources.has('markdown')&&(!window.mirai?.menuBindings||sources.has('native'))}
 export function commandRows(){
  catalogCache??=[...appBindings(),...Array.from(sources.values()).flatMap(source=>source.rows)]
  return catalogCache
@@ -188,7 +189,11 @@ export async function changeAssignment(command:string,action:RuleAction,item?:As
   }
   // A command without assignments still suppresses new defaults. Explicit
   // additions are evaluated after the removal rule.
-  if(index>=0)next[index]=replacement
+  const standard=defaultRules().find(rule=>assignmentId(rule)===id)
+  if(standard&&!next.some(rule=>canonicalCommand(rule.command)==='-'+command&&!rule.key)){
+   if(index>=0)next.splice(index,1)
+   next=next.filter(rule=>canonicalCommand(rule.command)!=='-'+command||normalizeKey(rule.key)!==normalizeKey(standard.key)||rule.when!==undefined&&rule.when!==standard.when)
+  }else if(index>=0)next[index]=replacement
   else next.push(replacement)
   state.unassigned=false
   if(item?.id===state.primary)state.primary=id
@@ -237,7 +242,7 @@ function syncMenuBindings(target:Element|null){
   const command=commandId(row.id)
   const rule=primaryAssignment(presentAssignments(candidates,keyPresentation()[command]),keyPresentation()[command],ctx)?.rule
   if(rule&&rule.key!==row.defaultKey)keys[row.command??'']=rule.key
-  else if(!candidates.length&&row.defaultKey)keys[row.command??'']=''
+  else if(!rule&&row.defaultKey)keys[row.command??'']=''
  }
  const signature=JSON.stringify(keys)
  if(signature===menuSignature)return
@@ -323,6 +328,7 @@ function dispatchRule(rule:Rule,row:Binding,event:KeyboardEvent,target:Element,e
  if(row.tabNavigation!==undefined)return navigateTabs?.(row.tabNavigation,target)??false
  // Native default keyboard handling owns editor-specific semantics (selection,
  // suggestions, and plugin predicates). User rules invoke the registered command.
+ if(row.scope==='monaco'&&rule.command==='editor.action.selectAll')return sources.get('monaco')?.execute?.(rule,row,target)??false
  if(!explicit&&normalizeKey(row.defaultKey)===normalizeKey(combo)&&(row.scope!=='native'||['selectall','copy','cut','paste','undo','redo','delete'].includes(row.command??'')))return false
  if(row.id==='wrap.toggle'&&normalizeKey(rule.key)===normalizeKey(combo))return false
  const source=Array.from(sources.values()).find(item=>item.rows.includes(row))
@@ -368,6 +374,7 @@ export function startKeyboard(){
  window.addEventListener('keydown',event=>{
   const target=event.target
   if(!(target instanceof Element)||forwarded.has(event)||target.closest('[data-key-capture]'))return
+  if(target instanceof HTMLSelectElement&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&['Home','End','ArrowUp','ArrowDown','PageUp','PageDown','Enter',' '].includes(event.key))return
   const combo=eventKey(event)
   if(!combo)return
   const terminal=target.closest('.xterm')

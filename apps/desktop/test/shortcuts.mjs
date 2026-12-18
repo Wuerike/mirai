@@ -42,8 +42,9 @@ test('KEYS-01 catálogo lista ação combinação efetiva e contexto do app e do
   const expected=expectedShortcuts(sources)
   for(const [id,fields] of expected){
     if(id==='terminal.input')continue
+    if(fields[2]==='—'){assert.ok(await page.eval(id=>!!document.querySelector('[data-command="'+id+'"]'),id),id);continue}
     const binding=actual.get(id)
-    assert.ok(binding,id)
+    assert.ok(binding,id+' '+JSON.stringify(fields))
     assert.equal(binding[2],fields[2],id)
     assert.ok(binding[1].includes(fields[1]),id)
   }
@@ -58,7 +59,12 @@ async function changeKey(page,id,chord,apply=true){
     const row=[...document.querySelectorAll('[data-command]')].find(row=>row.dataset.command.startsWith(prefix))
     const group=row.closest('details')
     if(group&&!group.open)group.querySelector('summary').click()
-    (row.querySelector('.shortcut-chip')??row.querySelector('[data-add-shortcut]')??row.querySelector('button')).click()
+  },id)
+  await waitFor(page,prefix=>[...document.querySelectorAll('[data-command]')].find(row=>row.dataset.command.startsWith(prefix))?.closest('details')?.open,id)
+  await page.eval(prefix=>{
+    const row=[...document.querySelectorAll('[data-command]')].find(row=>row.dataset.command.startsWith(prefix))
+    const opener=row.querySelector('.shortcut-chip')??row.querySelector('[data-add-shortcut]')??row.querySelector('button')
+    opener.focus();opener.click()
   },id)
   await waitFor(page,()=>document.activeElement?.hasAttribute('data-key-capture'))
   await page.chord(chord)
@@ -176,6 +182,8 @@ test('KEYS-04 restauração aplica os atalhos originais',async t=>{
   await reloadWithMenu('Ctrl+Alt+F6')
   await shortcuts(page)
   await page.eval(()=>document.querySelector('[data-reset-keys]').click())
+  await waitFor(page,()=>document.querySelector('dialog[open] .primary'))
+  await page.eval(()=>document.querySelector('dialog[open] .primary').click())
   await waitFor(page,()=>document.querySelector('[data-reset-keys][aria-busy=false]')?.disabled)
   assert.deepEqual(await rendered(),originals)
   assert.deepEqual((await page.menuShortcuts()).find(row=>row.role==='reload'),originalMenu)
@@ -401,6 +409,9 @@ for(const ac of ['08','09','10','11','12'])test('VSC-06 AC-'+ac+' Keyboard rules
   await changeKey(page,'app.toggleNavigation','Ctrl+B',false)
   assert.equal(await page.eval(()=>document.querySelector('.sidebar-panel').hidden),false)
   assert.equal(await page.eval(()=>document.querySelector('[data-key-capture]').value),'Ctrl+B')
+  await page.chord('Ctrl+R')
+  assert.equal(await page.eval(()=>document.querySelector('[data-key-capture]').value),'Ctrl+R')
+  assert.equal(await page.eval(()=>!!document.querySelector('[data-shortcut-editor]')),true)
   return
  }
  await page.eval(s=>document.querySelector(s+' .shortcut-actions').click(),selector)
@@ -411,6 +422,8 @@ for(const ac of ['08','09','10','11','12'])test('VSC-06 AC-'+ac+' Keyboard rules
   await new Promise(resolve=>setTimeout(resolve,300))
   if(process.env.MIRAI_EVIDENCE)await page.capture(join(process.env.MIRAI_EVIDENCE,'06-diagnostico.png'))
   assert.match(report,/Alternar barra lateral esquerda · Janela da atividade · Ctrl\+B.*workbench\.action\.toggleSidebarVisibility/i)
+  assert.match(report,/Vencedor:/)
+  assert.match(report,/mirai\.scope\.app = (true|false)/)
   return
  }
  const file=join(page.dir,'electron','keybindings.json')
@@ -423,7 +436,19 @@ for(const ac of ['08','09','10','11','12'])test('VSC-06 AC-'+ac+' Keyboard rules
  await page.reload();await shortcuts(page)
  const result=await page.eval(s=>document.querySelector(s+' [data-key-display]')?.getAttribute('data-key-display')||'—',selector)
  assert.equal(result,ac==='10'?'—':'Ctrl+B')
- if(ac==='09')assert.ok(await page.eval(s=>!!document.querySelector(s+' [data-shortcut-state=disabled]'),selector))
+ if(ac==='09'){
+  assert.ok(await page.eval(s=>!!document.querySelector(s+' [data-shortcut-state=disabled]'),selector))
+  await page.eval(()=>document.querySelector('[data-settings-page=advanced]').click())
+  await page.eval(()=>document.querySelector('.preference-transfer summary').click())
+  await page.eval(()=>document.querySelector('[data-export-preview=keys]').click())
+  await waitFor(page,()=>document.querySelector('a[download="keybindings.json"]'))
+  const exported=await page.eval(()=>JSON.parse(decodeURIComponent(document.querySelector('a[download="keybindings.json"]').href.split(',')[1])))
+  assert.equal(exported.some(rule=>rule.command==='workbench.action.toggleSidebarVisibility'),false)
+ }
+ if(ac==='10'){
+  assert.ok(keys.some(rule=>rule.command==='-workbench.action.toggleSidebarVisibility'&&rule.key===''))
+  assert.ok(await page.eval(s=>!!document.querySelector(s+' [data-shortcut-state=unassigned]'),selector))
+ }
 })
 
 test('COMMAND-CATALOG includes Mirai Monaco TipTap and Electron actions',async t=>{
@@ -583,6 +608,7 @@ test('SET inline capture keys chords and drafts',async t=>{
  await waitFor(page,()=>document.activeElement?.hasAttribute('data-key-capture'))
  assert.equal(await page.eval(()=>!!document.querySelector('[data-shortcut-editor]')),true)
  assert.equal(await page.eval(()=>!!document.querySelector('dialog[open]')),false)
+ if(process.env.MIRAI_EVIDENCE)await page.capture(join(process.env.MIRAI_EVIDENCE,'shortcut-inline.png'))
  await page.chord('F7')
  await page.eval(()=>document.querySelector('[data-add-sequence]').click())
  await page.chord('F8')
@@ -593,6 +619,19 @@ test('SET inline capture keys chords and drafts',async t=>{
  await page.chord('Escape')
  await waitFor(page,()=>!document.querySelector('[data-shortcut-editor]'))
  assert.equal(await page.eval(()=>document.activeElement?.classList.contains('shortcut-chip')),true)
+ await page.eval(row=>document.querySelector(row+' [data-add-shortcut]').click(),row)
+ await page.chord('F7')
+ await page.chord('Enter')
+ await waitFor(page,row=>document.querySelectorAll(row+' [data-assignment-id]').length===2,row)
+ await page.eval(row=>[...document.querySelectorAll(row+' [data-assignment-id]')].find(item=>item.querySelector('[data-key-display]').dataset.keyDisplay==='F7').querySelector('.shortcut-actions').click(),row)
+ await page.eval(row=>document.querySelector(row+' [data-rule-action=duplicate]').click(),row)
+ await waitFor(page,()=>document.querySelector('[data-shortcut-editor]'))
+ assert.equal(await page.eval(()=>document.querySelector('[data-apply-key]').disabled),true)
+ await page.chord('F8')
+ await page.eval(()=>document.querySelector('[data-apply-key]').click())
+ await waitFor(page,row=>document.querySelectorAll(row+' [data-assignment-id]').length===3,row)
+ await page.reload();await shortcuts(page)
+ assert.equal(await page.eval(row=>document.querySelectorAll(row+' [data-assignment-id]').length,row),3)
 })
 test('SET inline save cancel undo and failure',async t=>{
  const page=await desktop(t)

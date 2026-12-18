@@ -14,6 +14,7 @@ export type ShortcutAction={
  modified:boolean
  readonly:boolean
  primary?:string
+ conflict?:boolean
 }
 export const categoryOrder:CommandCategory[]=['navigation','activities','chat','files','code','markdown','terminal','git']
 export function shortcutActions(rows:Binding[],active:Rule[],explicit:Rule[],meta:KeyPresentation):ShortcutAction[]{
@@ -40,6 +41,7 @@ export function shortcutActions(rows:Binding[],active:Rule[],explicit:Rule[],met
 export type ShortcutState='modified'|'default'|'unassigned'|'disabled'|'conflict'
 export function shortcutStates(action:ShortcutAction):ShortcutState[]{
  const states:ShortcutState[]=[action.modified?'modified':'default']
+ if(action.conflict)states.push('conflict')
  if(!action.items.length&&!action.readonly)states.push('unassigned')
  if(action.items.length&&action.items.every(item=>item.disabled))states.push('disabled')
  return states

@@ -3,6 +3,7 @@ import {preferenceCatalog} from '../../../../packages/contracts/src/catalog'
 import {useLocale} from './locale'
 import {useProfile} from './profile'
 import {t} from './text'
+import {Icon} from '../Icon'
 import {defaultPreference,modifiedPreference,preferenceKeys,ResetAction} from './settingsReset'
 
 export function SettingsSection({title,description,children}:{title?:ReactNode;description?:ReactNode;children:ReactNode}){
@@ -23,7 +24,7 @@ export function SettingsRow({title,description,id,children,actions,modified=fals
    {id?<label htmlFor={id} title={technical}>{title}</label>:<strong title={technical}>{title}</strong>}
    {description&&<p className="field-hint">{description}</p>}
    {modified&&<small className="setting-state" data-setting-modified>{t('modified')}</small>}
-   {readonly&&<small title={t('defaultsReadOnly')} className="setting-state">🔒</small>}
+   {readonly&&<small title={t('defaultsReadOnly')} className="setting-state"><Icon name="lock"/></small>}
   </div>
   <div className="preference-control settings-row-control">
    <div className="settings-control-value">{children}</div>

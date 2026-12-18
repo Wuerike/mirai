@@ -33,7 +33,8 @@ export function installMonacoBindings(){
  registerShortcutRows('monaco',monacoBindings(),(rule,_row,target)=>{
   const editor=monaco.editor.getEditors().find(item=>item.getDomNode()?.contains(target))
   if(!editor)return false
-  editor.trigger('keyboard',rule.command,rule.args)
+  if(rule.command==='editor.action.selectAll'){const model=editor.getModel();if(model)editor.setSelection(model.getFullModelRange())}
+  else editor.trigger('keyboard',rule.command,rule.args)
   return true
  },(target,keys)=>{
   if(!target.closest('.monaco-editor'))return {}

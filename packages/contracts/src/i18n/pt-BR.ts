@@ -534,7 +534,7 @@ export const ptBR = {
     commandsFoundCount: "{0} comandos encontrados",
     clearSearch: "Limpar busca",
     recordANavigationKey: "Capturar tecla de navegação",
-    navigationKeyPrompt: "Pressione Tab, Shift+Tab ou Escape.",
+    navigationKeyPrompt: "Pressione a próxima tecla especial: Enter, Tab, Escape ou Backspace.",
     registerProject: "Cadastrar projeto",
     allProjectsAlreadyAdded: "Todos os projetos cadastrados já estão nesta atividade.",
     heading: "Título",

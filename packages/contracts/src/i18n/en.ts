@@ -532,7 +532,7 @@ export const en = {
     commandsFoundCount: "{0} commands found",
     clearSearch: "Clear search",
     recordANavigationKey: "Record a navigation key",
-    navigationKeyPrompt: "Press Tab, Shift+Tab or Escape.",
+    navigationKeyPrompt: "Press the next special key: Enter, Tab, Escape or Backspace.",
     registerProject: "Register project",
     allProjectsAlreadyAdded: "All registered projects are already in this activity.",
     heading: "Heading",

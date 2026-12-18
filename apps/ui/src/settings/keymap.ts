@@ -150,12 +150,7 @@ export function platformKey(value:string){if(!value.trim())return '';return valu
   const key=aliases[raw]??raw.charAt(0).toUpperCase()+raw.slice(1)
   return [...['ctrl','alt','shift','cmd'].filter(m=>parts.includes(m)).map(m=>m.charAt(0).toUpperCase()+m.slice(1)),key].join('+')
 }).join(' ')}
-// The rich Markdown editor keeps its bold shortcut even when the sidebar shortcut is restored.
-export function reservedForMarkdown(binding:Binding,key:string){
-  return binding.sidebar==='navigation' && key===platformKey('Mod+B')
-}
 export function overlaps(a:Binding,b:Binding,key=''){
-  if((a.scope==='markdown' && reservedForMarkdown(b,key)) || (b.scope==='markdown' && reservedForMarkdown(a,key)))return false
   const ancestors=(scope:Scope)=>{const result:Scope[]=[scope];while(scopes[scope].parent){scope=scopes[scope].parent as Scope;result.push(scope)}return result}
   if(a.scope==='terminal'||b.scope==='terminal')return a.scope===b.scope
   if(a.scope==='wrap'||b.scope==='wrap')return ['wrap','app','native','file','monaco','sql'].includes(a.scope==='wrap'?b.scope:a.scope)
