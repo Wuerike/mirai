@@ -378,3 +378,10 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .shortcut-drag { cursor:grab; opacity:.55; }
 .shortcut-drag:active { cursor:grabbing; }
 .shortcut-assignment:focus-within .shortcut-drag,.shortcut-assignment:hover .shortcut-drag { opacity:1; }
+.shortcut-inline { grid-column:1/-1; display:grid; gap:14px; border-top:1px solid var(--line); padding:14px 0 2px; }
+.shortcut-inline .shortcut-capture-field { display:grid; gap:8px; }
+.shortcut-inline input[data-key-capture] { width:100%; font-family:var(--mono); }
+.shortcut-inline > button { justify-self:start; }
+.shortcut-inline label { display:grid; gap:4px; }
+.shortcut-inline .shortcut-filter-options { margin-top:0; }
+.shortcut-inline p[role=alert] { color:var(--removed); }

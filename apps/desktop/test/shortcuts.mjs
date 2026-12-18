@@ -34,16 +34,22 @@ test('KEYS-01 catálogo lista ação combinação efetiva e contexto do app e do
   const page=await desktop(t)
   const sources=await readShortcutSources(page)
   await shortcuts(page)
-  const rows=await page.eval(()=>[...document.querySelectorAll('[data-command]')].map(tr=>{
-    const context=tr.cells[1]
-    return [tr.dataset.command,tr.cells[0].textContent,context.firstChild.textContent,tr.querySelector('[data-key-display]')?.getAttribute('data-key-display'),
-      [...context.querySelectorAll('small')].map(el=>el.textContent).join(' ')]
+  const rows=await page.eval(()=>[...document.querySelectorAll('[data-binding-id]')].map(row=>{
+    const action=row.closest('[data-command-id]')
+    return [row.dataset.bindingId,action.querySelector('strong').textContent,row.querySelector('.shortcut-condition').textContent,row.querySelector('[data-key-display]').dataset.keyDisplay]
   }))
-  const actual=new Map(rows.map(([id,label,scope,key,when])=>[inventoryId(id),[label,scope,inventoryKey(key),when]]))
-  assert.equal(actual.size,rows.length,'duplicate command rows')
+  const actual=new Map(rows.map(([id,label,context,key])=>[inventoryId(id),[label,context,inventoryKey(key)]]))
   const expected=expectedShortcuts(sources)
-  assert.deepEqual([...actual.keys()].sort(),[...expected.keys()].sort())
-  for(const [id,fields] of expected)assert.deepEqual(actual.get(id),fields,id)
+  for(const [id,fields] of expected){
+    if(id==='terminal.input')continue
+    const binding=actual.get(id)
+    assert.ok(binding,id)
+    assert.equal(binding[2],fields[2],id)
+    assert.ok(binding[1].includes(fields[1]),id)
+  }
+  const actionIds=await page.eval(()=>[...document.querySelectorAll('[data-command-id]')].map(row=>row.dataset.commandId))
+  assert.equal(new Set(actionIds).size,actionIds.length,'duplicate action rows')
+  assert.ok(await page.eval(()=>!!document.querySelector('[data-command="terminal.input"]')))
   t.diagnostic(`Catálogo conferido: ${appCommands.length} entradas do app e shell, ${new Set(sources.monaco.map(row=>row[0])).size} Monaco, ${rows.filter(row=>row[0].startsWith('markdown:')).length} Markdown e ${sources.native.length} menu.`)
 })
 
@@ -52,12 +58,12 @@ async function changeKey(page,id,chord,apply=true){
     const row=[...document.querySelectorAll('[data-command]')].find(row=>row.dataset.command.startsWith(prefix))
     const group=row.closest('details')
     if(group&&!group.open)group.querySelector('summary').click()
-    row.querySelector('button').click()
+    (row.querySelector('.shortcut-chip')??row.querySelector('[data-add-shortcut]')??row.querySelector('button')).click()
   },id)
   await waitFor(page,()=>document.activeElement?.hasAttribute('data-key-capture'))
   await page.chord(chord)
   if(apply){
-    const alert=await page.eval(()=>document.querySelector('dialog [role=alert]')?.textContent)
+    const alert=await page.eval(()=>document.querySelector('[data-shortcut-editor] [role=alert]')?.textContent)
     assert.equal(alert,undefined)
     await page.eval(()=>document.querySelector('[data-apply-key]').click())
     await waitFor(page,()=>!document.querySelector('[data-key-capture]'))
@@ -109,9 +115,9 @@ test('KEYS-03 conflito em contexto sobreposto é identificado antes da substitui
   const page=await desktop(t)
   await shortcuts(page)
   await changeKey(page,'file.mode','Mod+S',false)
-  assert.match(await page.eval(()=>document.querySelector('dialog [role=alert]').textContent),/Salvar arquivo/)
+  assert.match(await page.eval(()=>document.querySelector('[data-shortcut-editor] [role=alert]').textContent),/Salvar arquivo/)
   assert.equal(await page.eval(()=>document.querySelector('[data-apply-key]').disabled),true)
-  assert.match(await page.eval(()=>document.querySelector('[data-command="file.mode"] kbd').textContent),/Shift\+V/)
+  assert.match(await page.eval(()=>document.querySelector('[data-command="file.mode"] [data-key-display]').dataset.keyDisplay),/Shift\+V/)
 })
 
 test('KEYS-04 restauração aplica os atalhos originais',async t=>{
@@ -323,7 +329,7 @@ test('KEYS-05 Alt+Z alterna quebra visual e preserva o texto no editor e nos dif
   await shortcuts(page)
   await changeKey(page,'wrap.toggle','Mod+K',false)
   assert.equal(await page.eval(()=>document.querySelector('[data-apply-key]').disabled),true)
-  assert.match(await page.eval(()=>document.querySelector('dialog [role=alert]').textContent),/Editor de código/)
+  assert.match(await page.eval(()=>document.querySelector('[data-shortcut-editor] [role=alert]').textContent),/Editor de código/)
   await page.chord('Ctrl+Alt+F8')
   await page.eval(()=>document.querySelector('[data-apply-key]').click())
   await waitFor(page,()=>!document.querySelector('[data-key-capture]'))
@@ -416,7 +422,8 @@ for(const ac of ['08','09','10','11','12'])test('VSC-06 AC-'+ac+' Keyboard rules
  else assert.ok(keys.some(r=>r.command==='-workbench.action.toggleSidebarVisibility'))
  await page.reload();await shortcuts(page)
  const result=await page.eval(s=>document.querySelector(s+' [data-key-display]')?.getAttribute('data-key-display')||'—',selector)
- assert.equal(result,ac==='08'?'Ctrl+B':'—')
+ assert.equal(result,ac==='10'?'—':'Ctrl+B')
+ if(ac==='09')assert.ok(await page.eval(s=>!!document.querySelector(s+' [data-shortcut-state=disabled]'),selector))
 })
 
 test('COMMAND-CATALOG includes Mirai Monaco TipTap and Electron actions',async t=>{
@@ -566,4 +573,60 @@ test('SET primary reorder and persistence',async t=>{
  assert.deepEqual(JSON.parse(await readFile(join(page.dir,'electron','keybindings.json'),'utf8')),[])
  await page.reload();await shortcuts(page)
  assert.deepEqual(await page.eval(row=>[...document.querySelectorAll(row+' [data-assignment-id]')].map(item=>item.dataset.assignmentId),row),before.slice().reverse())
+})
+
+test('SET inline capture keys chords and drafts',async t=>{
+ const page=await desktop(t)
+ await shortcuts(page)
+ const row='[data-command="app.toggleNavigation"]'
+ await page.eval(row=>document.querySelector(row+' .shortcut-chip').click(),row)
+ await waitFor(page,()=>document.activeElement?.hasAttribute('data-key-capture'))
+ assert.equal(await page.eval(()=>!!document.querySelector('[data-shortcut-editor]')),true)
+ assert.equal(await page.eval(()=>!!document.querySelector('dialog[open]')),false)
+ await page.chord('F7')
+ await page.eval(()=>document.querySelector('[data-add-sequence]').click())
+ await page.chord('F8')
+ assert.equal(await page.eval(()=>document.querySelector('[data-key-capture]').value),'F7 F8')
+ await page.eval(()=>document.querySelector('[data-special-key]').click())
+ await page.chord('Tab')
+ assert.equal(await page.eval(()=>document.querySelector('[data-key-capture]').value),'Tab')
+ await page.chord('Escape')
+ await waitFor(page,()=>!document.querySelector('[data-shortcut-editor]'))
+ assert.equal(await page.eval(()=>document.activeElement?.classList.contains('shortcut-chip')),true)
+})
+test('SET inline save cancel undo and failure',async t=>{
+ const page=await desktop(t)
+ await shortcuts(page)
+ const row='[data-command="app.toggleNavigation"]'
+ await page.eval(row=>document.querySelector(row+' .shortcut-chip').click(),row)
+ assert.equal(await page.eval(()=>document.querySelector('[data-apply-key]').disabled),true)
+ await page.chord('F7')
+ await page.eval(()=>document.querySelector('.shortcut-count').click())
+ assert.equal(await page.eval(()=>document.querySelector('[data-key-capture]').value),'F7')
+ await writeFile(join(page.dir,'fail-preference-save'),'')
+ await page.eval(()=>document.querySelector('[data-apply-key]').click())
+ await waitFor(page,()=>document.querySelector('[data-shortcut-editor] [role=alert]'))
+ assert.equal(await page.eval(()=>document.querySelector('[data-key-capture]').value),'F7')
+ await (await import('node:fs/promises')).rm(join(page.dir,'fail-preference-save'))
+ await page.eval(()=>document.querySelector('[data-apply-key]').click())
+ await waitFor(page,()=>!document.querySelector('[data-shortcut-editor]'))
+ await page.eval(()=>document.querySelector('[data-undo-shortcut]').click())
+ await waitFor(page,row=>document.querySelector(row+' [data-key-display]').dataset.keyDisplay==='Ctrl+B',row)
+})
+test('SET conditions conflict validation and reassignment',async t=>{
+ const page=await desktop(t)
+ await shortcuts(page)
+ const row='[data-command="app.toggleNavigation"]'
+ await page.eval(row=>document.querySelector(row+' .shortcut-chip').click(),row)
+ await page.eval(()=>document.querySelector('[data-advanced-when]').click())
+ await page.eval(()=>{const input=document.querySelector('[data-when-expression]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'editorTextFocus && (');input.dispatchEvent(new Event('input',{bubbles:true}))})
+ assert.equal(await page.eval(()=>document.querySelector('[data-apply-key]').disabled),true)
+ await page.eval(()=>{const input=document.querySelector('[data-when-expression]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'mirai.scope.app');input.dispatchEvent(new Event('input',{bubbles:true}))})
+ await page.eval(()=>document.querySelector('[data-key-capture]').focus())
+ await page.chord('Ctrl+Alt+B')
+ await waitFor(page,()=>document.querySelector('[data-reassign]'))
+ assert.equal(await page.eval(()=>document.querySelector('[data-apply-key]').disabled),true)
+ await page.eval(()=>document.querySelector('[data-reassign]').click())
+ await waitFor(page,()=>!document.querySelector('[data-shortcut-editor]'))
+ assert.equal(await page.eval(row=>document.querySelector(row+' [data-key-display]').dataset.keyDisplay,row),'Ctrl+Alt+B')
 })

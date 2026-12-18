@@ -484,7 +484,7 @@ test('restore removes only selected override',()=>{
  assert.deepEqual(readConfig(editConfig('{"editor.fontSize":14,"other":5}',["editor.fontSize"],undefined)),{other:5})
 })
 import {assignmentId,normalizeKey,presentAssignments,primaryAssignment,resolveKeys} from '../../../packages/contracts/src/bindings'
-import {conditionKeys,matchesWhen} from '../../../packages/contracts/src/when'
+import {conditionKeys,conditionsOverlap,matchesWhen} from '../../../packages/contracts/src/when'
 const shared=[{key:'ctrl+b',command:'global'},{key:'ctrl+b',command:'bold',when:'markdownFocus'}]
 function resolve(rules:typeof shared,keys='ctrl+b',base:typeof shared=[]){
  return resolveKeys(base,rules,keys,{markdownFocus:true},new Set(['global','bold']))
@@ -511,6 +511,8 @@ test('VSC-06 AC-07 Keyboard rules',()=>{
  assert.ok(matchesWhen('editorTextFocus && (!editorReadonly || editorLangId == markdown) && editorLangId != javascript',ctx))
  assert.ok(!matchesWhen('!editorTextFocus || editorLangId == markdown',ctx))
  assert.ok(!matchesWhen('!extensionMissing || editorTextFocus',ctx))
+ assert.equal(conditionsOverlap('editorTextFocus && !editorReadonly','editorReadonly'),false)
+ assert.equal(conditionsOverlap('editorTextFocus','editorTextFocus && editorLangId == sql'),true)
 })
 import {ChordState} from '../../../packages/contracts/src/chords'
 test('COMMAND-CATALOG groups alternative technical IDs and contextual defaults',async ()=>{

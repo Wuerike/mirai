@@ -128,7 +128,7 @@ export function resetShortcutText(commands:Set<string>){
  return {keys:ruleText(next),settings:editConfig(profile().settings,[presentationKey],Object.keys(meta).length?meta:undefined)}
 }
 export type RuleAction='primary'|'disable'|'enable'|'remove'|'restore'|'add'|'edit'|'reorder'
-export async function changeAssignment(command:string,action:RuleAction,item?:Assignment,replacement?:Rule,order?:string[],reassign?:Assignment){
+export async function changeAssignment(command:string,action:RuleAction,item?:Assignment,replacement?:Rule,order?:string[],reassign?:Assignment[]){
  const raw=userRules()
  let next=[...raw]
  const meta={...keyPresentation()}
@@ -175,10 +175,10 @@ export async function changeAssignment(command:string,action:RuleAction,item?:As
   let index=-1
   if(item&&!item.disabled)index=next.findIndex(rule=>assignmentId(canonicalRules([rule])[0])===item.id)
   if(item&&index<0)remove(item)
-  if(reassign){
-   const rival=next.findIndex(rule=>assignmentId(canonicalRules([rule])[0])===reassign.id)
+  for(const conflict of reassign??[]){
+   const rival=next.findIndex(rule=>assignmentId(canonicalRules([rule])[0])===conflict.id)
    if(rival>=0){next.splice(rival,1);if(rival<index)index--}
-   else next.push({command:'-'+reassign.rule.command,key:reassign.rule.key,when:reassign.rule.when})
+   else next.push({command:'-'+conflict.rule.command,key:conflict.rule.key,when:conflict.rule.when})
   }
   // A command without assignments still suppresses new defaults. Explicit
   // additions are evaluated after the removal rule.

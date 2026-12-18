@@ -1,14 +1,16 @@
 import {MenuButton} from '../ui/Menu'
 import {Dialog} from '../ui/Dialog'
 import {Icon} from '../Icon'
-import {useEffect,useLayoutEffect,useRef,useState} from 'react'
-import {type Assignment,type Rule} from '../../../../packages/contracts/src/bindings'
+import {useEffect,useRef,useState} from 'react'
+import {assignmentId,normalizeKey,type Assignment,type Rule} from '../../../../packages/contracts/src/bindings'
 import {baseRules,overlaps,scopes,type Binding,type CommandCategory,type CommandOrigin,type Scope} from './keymap'
 import {canonicalRules,changeAssignment,commandRows,diagnoseShortcut,eventKey,keyPresentation,knownCommands,resetShortcutText,resolvedRules,useBindings} from './keyboard'
 import {profile,savePreferencePair,useProfile} from './profile'
 import {bindingForAssignment,categoryOrder,duplicateAssignment,effectivePrimary,groupShortcuts,matchesShortcut,shortcutActions,shortcutStates,type ShortcutAction,type ShortcutFilters,type ShortcutState} from './shortcutView'
 import {t} from './text'
 import {useLocale} from './locale'
+import {ShortcutEditor} from './ShortcutEditor'
+import {conditionKeys,conditionsOverlap} from '../../../../packages/contracts/src/when'
 
 const categories:Record<CommandCategory,[string,string]>={
  navigation:['Geral e navegação','General and navigation'],
@@ -35,7 +37,7 @@ export function useShortcutActions(){
 }
 export function KeyChips({value}:{value:string}){
  return <span className="key-chips" data-key-display={value} aria-label={value}>
-  {value?value.split(' ').map((chord,i)=><span key={i} className="key-chord">{chord.split('+').map((key,j)=><span key={j}>{j>0&&<span className="key-plus" aria-hidden>+</span>}<kbd>{key||'+'}</kbd></span>)}</span>):<kbd>—</kbd>}
+  {value?value.split(' ').map((chord,i)=><span key={i} className="key-chord">{(chord.endsWith('+')?[...chord.slice(0,-1).split('+').filter(Boolean),'+']:chord.split('+')).map((key,j)=><span key={j}>{j>0&&<span className="key-plus" aria-hidden>+</span>}<kbd>{key||'+'}</kbd></span>)}</span>):<kbd>—</kbd>}
  </span>
 }
 type Editing={action:ShortcutAction;item?:Assignment;opener:HTMLElement;duplicate?:boolean}
@@ -52,12 +54,12 @@ export function Shortcuts({only,embedded=false}:{only?:Set<string>;embedded?:boo
  const [query,setQuery]=useState(''),[categoryFilter,setCategories]=useState<CommandCategory[]>([])
  const [scope,setScope]=useState<Scope>(),[origin,setOrigin]=useState<CommandOrigin>(),[state,setState]=useState<ShortcutState>(),[editability,setEditability]=useState<'editable'|'readonly'>()
  const [expanded,setExpanded]=useState(initialGroups)
- const [editing,setEditing]=useState<Editing>(),[key,setKey]=useState(''),[busy,setBusy]=useState(false)
- const [captureSpecial,setCaptureSpecial]=useState(false),[captureSearch,setCaptureSearch]=useState(false)
+ const [editing,setEditing]=useState<Editing>(),[draft,setDraft]=useState<Rule>(),[pending,setPending]=useState<Editing>(),[busy,setBusy]=useState(false)
+ const [captureSearch,setCaptureSearch]=useState(false)
  const [undo,setUndo]=useState<{base:{settings:string;keys:string};next:{settings:string;keys:string}}>()
  const [dragged,setDragged]=useState<{command:string;id:string}>()
  const [saved,setSaved]=useState(''),[error,setError]=useState(''),[diagnostic,setDiagnostic]=useState<{summary:string;detail:string}>()
- const capture=useRef<HTMLInputElement>(null),search=useRef<HTMLInputElement>(null),searchCapture=useRef<HTMLInputElement>(null)
+ const search=useRef<HTMLInputElement>(null),searchCapture=useRef<HTMLInputElement>(null)
  useEffect(()=>{if(captureSearch)searchCapture.current?.focus()},[captureSearch])
  const filters:ShortcutFilters={query,categories:categoryFilter,scope,origin,state,editable:editability}
  const matching=actions.filter(action=>(!only||only.has(action.id))&&matchesShortcut(action,filters))
@@ -68,20 +70,38 @@ export function Shortcuts({only,embedded=false}:{only?:Set<string>;embedded?:boo
  function toggleGroup(category:CommandCategory,open:boolean){
   setExpanded(previous=>{const next=new Set(previous);if(open)next.add(category);else next.delete(category);localStorage.setItem(groupStorage,JSON.stringify([...next]));return next})
  }
- function openEditor(action:ShortcutAction,item:Assignment|undefined,opener:HTMLElement,duplicate=false){
-  setEditing({action,item,opener,duplicate});setKey(item?.rule.key??'');setCaptureSpecial(false);setError('')
+ function beginEditor(next:Editing){
+  setEditing(next);setDraft({command:next.action.id,key:next.item?.rule.key??'',when:next.item?.rule.when??baseRules([next.action.row])[0]?.when,args:next.item?.rule.args})
+  setPending(undefined);setError('')
  }
- function closeEditor(){const opener=editing?.opener;setEditing(undefined);requestAnimationFrame(()=>opener?.focus())}
- useLayoutEffect(()=>{if(editing)capture.current?.focus()},[editing])
- const newRule:Rule|undefined=editing?{command:editing.action.id,key,when:editing.item?.rule.when??baseRules([editing.action.row])[0]?.when,args:editing.item?.rule.args}:undefined
- const conflicts=editing&&newRule&&key?actions.filter(action=>action.id!==editing.action.id&&action.items.some(item=>!item.disabled&&item.rule.key===key&&overlaps(action.row,editing.action.row,key)&&action.row.scope===editing.action.row.scope)):[]
- const duplicate=editing&&newRule&&duplicateAssignment(editing.action,newRule,editing.duplicate?undefined:editing.item?.id)
- async function save(){
-  if(!editing||!newRule||!newRule.key||duplicate||conflicts.length)return
+ const changed=!!(editing&&draft&&(!editing.item||editing.duplicate||assignmentId(draft)!==editing.item.id))
+ function openEditor(action:ShortcutAction,item:Assignment|undefined,opener:HTMLElement,duplicate=false){
+  const next={action,item,opener,duplicate}
+  if(editing&&changed){setPending(next);return}
+  beginEditor(next)
+ }
+ function closeEditor(){const opener=editing?.opener;setEditing(undefined);setDraft(undefined);setPending(undefined);requestAnimationFrame(()=>opener?.focus())}
+ const knownContexts=new Set(['editorTextFocus','editorFocus','editorReadonly','editorLangId','terminalFocus','inputFocus','filesExplorerFocus','markdownFocus','mirai.markdownFocus','mirai.menuVisible','mirai.dialogVisible',...Object.keys(scopes).map(scope=>'mirai.scope.'+scope),...baseRules(commandRows()).flatMap(rule=>conditionKeys(rule.when)??[])])
+ const condition=draft?conditionKeys(draft.when):undefined
+ const conditionValid=!!condition&&condition.every(key=>knownContexts.has(key))
+ const duplicate=!!(editing&&draft&&duplicateAssignment(editing.action,draft,editing.duplicate?undefined:editing.item?.id))
+ const conflicts=editing&&draft?.key?actions.flatMap(action=>{
+  if(action.id===editing.action.id)return []
+  return action.items.filter(item=>{
+   const key=normalizeKey(item.rule.key),candidate=normalizeKey(draft.key)
+   const prefix=key.startsWith(candidate+' ')||candidate.startsWith(key+' ')
+   return !item.disabled&&(prefix&&overlaps(action.row,editing.action.row,draft.key)||key===candidate&&action.row.scope===editing.action.row.scope)&&conditionsOverlap(item.rule.when,draft.when)
+  }).map(item=>({action,item}))
+ }):[]
+ const valid=!!draft?.key&&conditionValid&&!duplicate
+ async function save(reassign=false,switchTo?:Editing){
+  if(!editing||!draft||!valid||!changed||conflicts.length&&!reassign)return
   setBusy(true)
+  const before=documents()
   try{
-   const ok=await changeAssignment(editing.action.id,editing.item&&!editing.duplicate?'edit':'add',editing.duplicate?undefined:editing.item,newRule)
-   if(ok){setSaved(editing.action.row.label);closeEditor()}else setError(t('settingsSaveFailed'))
+   const ok=await changeAssignment(editing.action.id,editing.item&&!editing.duplicate?'edit':'add',editing.duplicate?undefined:editing.item,draft,undefined,reassign?conflicts.map(conflict=>conflict.item):undefined)
+   if(ok){setSaved(editing.action.row.label);setUndo({base:before,next:documents()});if(switchTo)beginEditor(switchTo);else closeEditor()}
+   else setError(t('settingsSaveFailed'))
   }finally{setBusy(false)}
  }
  function documents(){return {settings:profile().settings,keys:profile().keys}}
@@ -152,7 +172,7 @@ export function Shortcuts({only,embedded=false}:{only?:Set<string>;embedded?:boo
         <small className="shortcut-condition" title={item.rule.when}>{scopes[binding.scope].label} · {item.rule.when||local('Sempre','Always')}</small>
         {!action.readonly&&<div className="shortcut-row-actions"><MenuButton role="menu" label={action.row.label} buttonLabel={action.row.label} button="…" className="shortcut-actions">{close=><>
          {(['primary',item.disabled?'enable':'disable','remove'] as const).map(op=><button type="button" role="menuitem" key={op} data-rule-action={op} onClick={()=>{close();void operate(action,item,op)}}>{t(({primary:'rulePrimary',enable:'ruleEnable',disable:'ruleDisable',remove:'remove'} as const)[op])}</button>)}
-         <button type="button" role="menuitem" data-rule-action="duplicate" onClick={event=>{close();openEditor(action,item,event.currentTarget,true)}}>{local('Duplicar','Duplicate')}</button>
+         <button type="button" role="menuitem" data-rule-action="duplicate" onClick={event=>{close();openEditor(action,item,event.currentTarget.closest('[data-assignment-id]')?.querySelector<HTMLElement>('.shortcut-chip')??event.currentTarget,true)}}>{local('Duplicar','Duplicate')}</button>
          {action.items.length>1&&<>
           <button type="button" role="menuitem" data-move="up" disabled={action.items.indexOf(item)===0} onClick={()=>{close();void reorder(action,item.id,action.items.indexOf(item)-1)}}>{local('Mover para cima','Move up')}</button>
           <button type="button" role="menuitem" data-move="down" disabled={action.items.indexOf(item)===action.items.length-1} onClick={()=>{close();void reorder(action,item.id,action.items.indexOf(item)+1)}}>{local('Mover para baixo','Move down')}</button>
@@ -165,19 +185,17 @@ export function Shortcuts({only,embedded=false}:{only?:Set<string>;embedded?:boo
       {!action.items.length&&<KeyChips value=""/>}
       {!action.readonly&&<div className="shortcut-row-actions shortcut-add-actions"><button type="button" data-add-shortcut className="ghost-button" onClick={event=>openEditor(action,undefined,event.currentTarget)}>{local('Adicionar atalho','Add shortcut')}</button>{action.modified&&<button type="button" data-restore-command className="icon-button" title={t('restorePreference')} aria-label={t('restorePreference')} onClick={()=>void operate(action,undefined,'restore')}><Icon name="restore"/></button>}</div>}
      </div>
+     {editing?.action.id===action.id&&draft&&<ShortcutEditor key={editing.item?.id??'new'} rule={draft} onChange={setDraft} valid={valid} changed={changed} busy={busy}
+       conflicts={conflicts.map(({action})=>action.row.label+' ('+scopes[action.row.scope].label+')')} error={!conditionValid?local('Condição inválida ou não suportada.','Invalid or unsupported condition.'):duplicate?local('Esta atribuição já existe.','This assignment already exists.'):error||undefined}
+       onSave={()=>void save()} onReassign={()=>void save(true)} onCancel={closeEditor} onRestore={editing.item&&editing.action.rows.some(row=>row.defaultKey)?()=>{void operate(action,editing.item,'restore').then(closeEditor)}:undefined}/>}
     </div>
    })}</div></section>)}
   </details>)}
-  {editing&&<Dialog label={t('changeShortcut')} onClose={closeEditor}><h2>{editing.action.row.label}</h2>
-    <label>{t('pressTheNewShortcut')}<input data-key-capture readOnly ref={capture} value={key} onKeyDown={event=>{
-     if(!captureSpecial&&event.key==='Escape'){event.preventDefault();event.stopPropagation();closeEditor();return}
-     if(!captureSpecial&&event.key==='Tab')return
-     event.preventDefault();event.stopPropagation()
-     const next=eventKey(event.nativeEvent);if(next){setKey(next);setCaptureSpecial(false)}
-    }}/></label>
-    {!!conflicts.length&&<p role="alert">{t('shortcutAlreadyAssigned',conflicts.map(action=>action.row.label).join(', '))}</p>}
-    {duplicate&&<p role="alert">{local('Esta atribuição já existe.','This assignment already exists.')}</p>}
-    <div className="dialog-actions"><button type="button" onClick={closeEditor}>{t('cancel')}</button><button type="button" aria-pressed={captureSpecial} onClick={()=>{setCaptureSpecial(true);capture.current?.focus()}}>{t('recordANavigationKey')}</button><button type="button" data-apply-key className="primary" disabled={!key||busy||duplicate||!!conflicts.length} onClick={()=>void save()}>{t('apply')}</button></div>
+  {pending&&<Dialog label={local('Alterações pendentes','Pending changes')} onClose={()=>setPending(undefined)}>
+   <h2>{local('Salvar alterações do atalho?','Save shortcut changes?')}</h2>
+   <div className="dialog-actions"><button type="button" onClick={()=>setPending(undefined)}>{local('Continuar editando','Continue editing')}</button>
+    <button type="button" onClick={()=>beginEditor(pending)}>{local('Descartar','Discard')}</button>
+    <button type="button" className="primary" disabled={!valid||busy||!!conflicts.length} onClick={()=>void save(false,pending)}>{t('save')}</button></div>
   </Dialog>}
  </section>
 }
