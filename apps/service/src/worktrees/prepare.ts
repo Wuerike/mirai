@@ -98,7 +98,11 @@ async function prepare(store:Store,id:string,operationId:string) {
   try {
     if (!commit) {
       const base = await resolveBase(String(row.clone),String(row.reference),id)
-      if (!base.commit) { setState('AguardaEscolha',null,base.localCommit!,null); return }
+      if (!base.commit) {
+        const failure=errorFields(appError(base.noRemote?'baseWithoutRemote':'baseFetchFailed',String(row.reference)))
+        setState('AguardaEscolha',null,base.localCommit!,failure.error,failure.issue)
+        return
+      }
       commit = base.commit
     }
     if (!store.sql.isOpen) return

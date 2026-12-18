@@ -320,7 +320,7 @@ function PendingRoot({ activity, project, open, toggle, onEdge }: {
     {open && <div className="root-detail">
       {project.state === 'Falhou' || waiting ? null : <p>{t('preparingProjectCheckout')}</p>}
       {project.error && <p role="alert">{project.error}</p>}
-      {waiting && project.localCommit && <p className="field-hint">{t('localCommitPrefix')} <code>{project.localCommit}</code></p>}
+      {waiting && project.localCommit && <p className="field-hint">{t('localCommitPrefix')} <code title={project.localCommit}>{project.localCommit.slice(0,8)}<span className="sr-only">{project.localCommit.slice(8)}</span></code></p>}
       {!activity.archived && (waiting || project.state === 'Falhou') && <div className="tool-actions">
         {waiting && <button type="button" disabled={busy} onClick={() => act('worktree.useLocal')}>{t('useLocalCommit')}</button>}
         <button type="button" disabled={busy} onClick={() => act('worktree.retry')}>{t('retryProjectPreparation')}</button>

@@ -328,6 +328,8 @@ export const enErrors = {
   providerUnavailable: "Provider unavailable: {0}",
   pullsUnavailable: "Could not list pull requests{0}",
   questionClosedBeforeSending: "This question is already closed. Check the conversation before sending another message.",
+  baseWithoutRemote: "No remote configured. Use the local version of {0} or configure a remote and retry.",
+  baseFetchFailed: "Could not fetch {0} from the remote. Check the reference, connection and access or use the local version.",
   refUnavailable: "Reference unavailable in the remote and clone: {0}",
   remoteGitFailed: "Could not run git {0}{1}",
   removeProbeFailed: "Could not remove the verification file in {0}: {1}",

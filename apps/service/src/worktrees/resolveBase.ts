@@ -27,7 +27,7 @@ export async function resolveBase(clone:string,reference:string,id:string) {
       qualified ? ['refs/remotes/'+remote+'/'+source,'refs/heads/'+source] :
         ['refs/heads/'+source,'refs/remotes/'+remote+'/'+source,'refs/tags/'+source]
     for (const ref of candidates) {
-      try { return {localCommit:await git(clone,'rev-parse','--verify','--end-of-options',ref+'^{commit}')} }
+      try { return {noRemote:!remotes.length,localCommit:await git(clone,'rev-parse','--verify','--end-of-options',ref+'^{commit}')} }
       catch { /* Try the next name for the selected base. */ }
     }
     throw appError('refUnavailable', reference)
