@@ -124,6 +124,7 @@ export interface UpdateSnapshot {
 
 export interface DesktopApi {
   themes?: (action:string,id?:string,kind?:string)=>Promise<{items:LocalTheme[],pending:LocalTheme[]}>
+  writeDefaultFiles?: (settings:string,keys:string)=>Promise<void>
   openPreferences?: (settings:string,keys:string)=>Promise<{settings:string,keys:string}>
   savePreferenceFile?: (doc:"settings"|"keys",base:string,next:string)=>Promise<{text:string,conflicts:string[]}>
   watchPreferences?: (notify:()=>void)=>void

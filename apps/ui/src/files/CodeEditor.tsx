@@ -17,7 +17,8 @@ function fontsReady() {
 }
 
 /** Monaco on one file: line numbers, find, folding, multi-cursor and the grammar of the file's language. */
-export default function CodeEditor({path,value,onChange,onCursor,onSubmit,compact,handle,tab,view="code"}:{
+export default function CodeEditor({readOnly=false,path,value,onChange,onCursor,onSubmit,compact,handle,tab,view="code"}:{
+  readOnly?:boolean
   path:string;value:string;onChange:(text:string)=>void;onCursor?:(cursor:Cursor)=>void
   /** Ctrl+Enter, such as running a query. */
   onSubmit?:()=>void
@@ -54,7 +55,7 @@ export default function CodeEditor({path,value,onChange,onCursor,onSubmit,compac
       if(disposed || !host.current) return
       const model=monaco.editor.createModel(emitted.current,id)
       const instance=monaco.editor.create(host.current,{
-        wordWrap:latestWrap.current?'on':'off',model,ariaLabel:t('textEditor'),theme:'mirai',automaticLayout:true,fontFamily:'"JetBrains Mono Variable", ui-monospace, monospace',
+        readOnly,wordWrap:latestWrap.current?'on':'off',model,ariaLabel:t('textEditor'),theme:'mirai',automaticLayout:true,fontFamily:'"JetBrains Mono Variable", ui-monospace, monospace',
         fontSize:13,lineHeight:20,fontLigatures:false,minimap:{enabled:true,renderCharacters:false,maxColumn:80,showSlider:'mouseover'},
         scrollBeyondLastLine:false,smoothScrolling:true,cursorSmoothCaretAnimation:'on',cursorBlinking:'smooth',
         renderLineHighlight:'all',renderWhitespace:'selection',padding:{top:6},stickyScroll:{enabled:true},
@@ -101,7 +102,7 @@ export default function CodeEditor({path,value,onChange,onCursor,onSubmit,compac
       instance?.getModel()?.dispose()
       instance?.dispose()
     }
-  },[path,tab,view])
+  },[path,tab,view,readOnly])
 
   useEffect(()=>{
     // Text that changed outside Monaco, such as the rendered Markdown view, replaces the model's while keeping undo.

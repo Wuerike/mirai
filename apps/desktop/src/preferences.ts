@@ -42,6 +42,17 @@ export class Preferences{
    return state
   })
  }
+ writeDefaults(settings:string,keys:string){
+  return this.queue(async()=>{
+   validate('settings',settings)
+   validate('keys',keys)
+   for(const [name,text] of [['default-settings.json',settings],['default-keybindings.json',keys]]){
+    const path=join(this.dir,name)
+    const previous=await readProfileFile(path)
+    if(previous!==text)await replaceProfileFile(path,previous,text)
+   }
+  })
+ }
  close(){clearTimeout(this.timer);this.watcher?.close()}
  save(doc:Doc,base:string,next:string){
   return this.queue(async()=>{

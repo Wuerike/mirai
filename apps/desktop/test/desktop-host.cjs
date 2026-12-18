@@ -20,6 +20,7 @@ async function start() {
   const themes=require("../src/themeCatalog.ts").themeManager(app.getPath("userData"),join(dir,"extensions"))
   ipcMain.handle("themes",(_,action,id,kind)=>action==="folder"?themes("preview",undefined,undefined,join(dir,"manual")):themes(action,id,kind))
   const prefs=new Preferences(app.getPath("userData"),()=>window.webContents.send("preferences:changed"))
+  ipcMain.handle('preferences:defaults',(_,settings,keys)=>prefs.writeDefaults(settings,keys))
   ipcMain.handle("preferences:open",(_,settings,keys)=>prefs.open(settings,keys))
   ipcMain.handle("preferences:save",(_,doc,base,next)=>prefs.save(doc,base,next))
   app.once("will-quit",()=>prefs.close())

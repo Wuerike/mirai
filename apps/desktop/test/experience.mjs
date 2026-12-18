@@ -6892,3 +6892,31 @@ test('VSC-05 AC-13 Settings and migration',async t=>{
  await waitFor(page,()=>document.documentElement.style.getPropertyValue('--canvas')==='#243423')
  assert.equal(await page.eval(()=>document.documentElement.style.getPropertyValue('--code')),'#243423')
 })
+
+test('settings defaults are separate, complete and read-only',async t=>{
+ const page=await settingsPage(t)
+ const dir=join(page.dir,'electron')
+ await writeFile(page.settings,'{"editor.fontSize":21}')
+ await waitFor(page,()=>document.getElementById('editor.fontSize')?.value==='21')
+ await page.eval(()=>document.querySelector('[data-settings-page=advanced]').click())
+ await evidence(page,'advanced-defaults')
+ for(const doc of ['settings','keys']){
+  await page.eval(d=>document.querySelector('[data-defaults='+d+']').click(),doc)
+  await waitFor(page,()=>document.querySelector('.settings-code .view-line'))
+  const name=doc==='settings'?'default-settings.json':'default-keybindings.json'
+  assert.equal(await page.eval(()=>document.querySelector('.settings-file h3').textContent),name)
+  assert.equal(await page.eval(()=>!!document.querySelector('.settings-file .primary')),false)
+  const values=JSON.parse(await readFile(join(dir,name),'utf8'))
+  if(doc==='settings'){
+   assert.equal(values['editor.fontSize'],13)
+   assert.equal(values['workbench.colorTheme'],'dark')
+   assert.equal(values['mirai.sessions.archiveDays'],15)
+  }else{
+   for(const scope of ['app','markdown','monaco','native'])assert.ok(values.some(row=>row.scope===scope&&row.key&&row.command),scope)
+  }
+  await evidence(page,'defaults-'+doc)
+  await page.eval(()=>document.querySelector('[data-close-json]').click())
+ }
+ assert.equal(await readFile(page.settings,'utf8'),'{"editor.fontSize":21}')
+ assert.deepEqual(JSON.parse(await readFile(join(dir,'keybindings.json'),'utf8')),[])
+})
