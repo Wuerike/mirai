@@ -476,9 +476,9 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     </header>
     <main id="workspace-main" inert={!!drawer}>
       {viewTitle && !(showChat && !activity?.archived) && <h1 className="sr-only">{viewTitle}</h1>}
-      {environments.filter(env=>env.error).map(env=><Notice key={env.id} className="main-notice" role="status">{env.issue ? formatMessage(env.issue,language) : env.error}</Notice>)}
-      {guideIssue&&<Notice tone="warn" role="alert" actions={guideIssue.status&&<button type="button" onClick={()=>void finishGuide(guideIssue.status!)}>{t('retryProjectPreparation')}</button>}>{t('firstUseStateFailed')} {guideIssue.message}</Notice>}
-      {tabError && <Notice tone="error" className="main-notice" role="alert">{tabError}</Notice>}
+      {(!settingsView||settingsPage==='sessions')&&environments.filter(env=>env.error).map(env=><Notice key={env.id} className="main-notice" role="status">{env.issue ? formatMessage(env.issue,language) : env.error}</Notice>)}
+      {guideIssue&&(!settingsView||settingsPage==='sessions')&&<Notice tone="warn" role="alert" actions={guideIssue.status&&<button type="button" onClick={()=>void finishGuide(guideIssue.status!)}>{t('retryProjectPreparation')}</button>}>{t('firstUseStateFailed')} {guideIssue.message}</Notice>}
+      {tabError && !settingsView && <Notice tone="error" className="main-notice" role="alert">{tabError}</Notice>}
       {catalogError && projectsView && <Notice tone="error" className="main-notice" role="alert">{catalogError}</Notice>}
       {settingsView ? <SettingsDetail key={settingsPage} page={settingsPage} defaults={defaults} search={settingsSearch} setSearch={setSettingsSearch} focusSearch={()=>{setNavPinned(true);if(navCollapsed)setDrawer('navigation');else setDrawer(undefined);requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('[data-settings-search]')?.focus())}}
         agents={agents} openGuide={openGuide} configureAgents={setupKey?()=>setOpenSetup(setupKey):undefined}/> : projectsView ? loaded && (adding || !project ? <ProjectAdd environmentId={chosen.id} registered={catalog.projects.map(p=>p.path)}

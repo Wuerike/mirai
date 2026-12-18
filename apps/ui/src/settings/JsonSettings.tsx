@@ -20,7 +20,7 @@ const preferenceNames:Record<string,Parameters<typeof t>[0]>={
   'terminal.integrated.fontSize':'sizeShell',
 }
 export function Property({name,value}:{name:PreferenceKey,value:unknown}){
- const {autosave}=useProfile()
+ const autosave=useProfile().autosaves.preferences
  const formatted=typeof value==='object'?JSON.stringify(value):String(value)
  const [draft,setDraft]=useState(formatted)
  useEffect(()=>setDraft(formatted),[formatted])
@@ -103,7 +103,7 @@ export function JsonSettings({advanced=false}:{advanced?:boolean}){
     if(invalid){setSaveError(invalid);return}
    }
   }catch(err){failure(err);return}
-  if(await saveDocument(file.doc,file.text,file.base,undefined,failure))setFile(undefined)}}>{t('save')}</button>}</div>
+  if(await saveDocument(file.doc,file.text,file.base,undefined,failure,'advanced'))setFile(undefined)}}>{t('save')}</button>}</div>
  </section>
  if(advanced)return <section className="settings-file">
  <p className="page-lede">{t('customFilesHint')}</p>

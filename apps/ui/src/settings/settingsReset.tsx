@@ -1,11 +1,11 @@
-import {useState,useSyncExternalStore} from 'react'
+import {useState} from 'react'
 import {defaults,preferenceCatalog} from '../../../../packages/contracts/src/catalog'
 import {editConfig,readConfig} from '../../../../packages/contracts/src/jsonc'
 import {ConfirmDialog} from '../ui/Dialog'
 import {MenuButton} from '../ui/Menu'
 import {Icon} from '../Icon'
 import {t} from './text'
-import {profile,saveDocument,savePreferencePair,useProfile} from './profile'
+import {profile,saveDocument,savePreferencePair,useProfile,preferenceScope} from './profile'
 import {actionModified,knownCommands,resetShortcutText,presentationKey,useBindings} from './keyboard'
 import {slots} from './appearance'
 
@@ -42,17 +42,6 @@ function resetPlan(keys:string[],shortcuts:boolean){
  const expands=keys.includes('mirai.sessions.accessMode')&&profile().values['mirai.sessions.accessMode']==='ask-for-approval'
  return {base,next:{settings,keys:start.keys},count,expands}
 }
-let feedback:{undo?:()=>Promise<boolean>}|undefined
-const listeners=new Set<()=>void>()
-function report(value:typeof feedback){feedback=value;for(const listener of listeners)listener()}
-export function ResetFeedback(){
- const value=useSyncExternalStore(fn=>{listeners.add(fn);return ()=>{listeners.delete(fn)}},()=>feedback)
- if(!value)return null
- return <div className="settings-actions settings-reset-feedback" role="status">{t('restoredSettings')}
-  {value.undo&&<button type="button" data-undo-reset onClick={async()=>{if(await value.undo?.())report(undefined)}}>{t('undoSetting')}</button>}
-  <button type="button" className="icon-button" aria-label={t('closeDialog')} onClick={()=>report(undefined)}><Icon name="close"/></button>
- </div>
-}
 export function ResetAction({keys,scope='item',label,tip,shortcuts=false,menu=false,disabled=false}:{keys:string[];scope?:Scope;label?:string;tip?:string;shortcuts?:boolean;menu?:boolean;disabled?:boolean}){
  useProfile();useBindings()
  const [plan,setPlan]=useState<ReturnType<typeof resetPlan>>()
@@ -62,10 +51,10 @@ export function ResetAction({keys,scope='item',label,tip,shortcuts=false,menu=fa
  const title=scope==='global'?t('restoreAllSettings'):scope==='page'?(shortcuts?t('restoreDefaultShortcuts'):t('restoreSettingsPage')):t('restorePreference')
  async function restore(change:ReturnType<typeof resetPlan>){
   setBusy(true);setFailed(undefined)
-  const ok=shortcuts?await savePreferencePair(change.next,change.base):await saveDocument('settings',change.next.settings,change.base.settings)
+  const page=scope==='global'?'advanced':shortcuts?'shortcuts':preferenceScope(keys[0]??'')
+  const ok=shortcuts?await savePreferencePair(change.next,change.base,page,()=>{}):await saveDocument('settings',change.next.settings,change.base.settings,undefined,()=>{},page)
   setBusy(false);setPlan(undefined)
-  if(ok)report(scope==='item'?{undo:()=>saveDocument('settings',change.base.settings,change.next.settings)}:{})
-  else if(!profile().conflict)setFailed(change)
+  if(!ok&&!profile().conflicts[page])setFailed(change)
  }
  if(scope==='item'&&!current.count)return null
  return <>

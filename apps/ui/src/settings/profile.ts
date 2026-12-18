@@ -3,16 +3,31 @@ import {resolveLocale} from '@mirai/contracts'
 import {appBindings,commandId,defaultCondition} from './keymap'
 import {readSessionDefaults,sessionDefaultsFromSettings,storeSessionDefaults} from '../sessions/defaults'
 import {useSyncExternalStore} from 'react'
-import {defaults,invalidSetting,isFontSize,type Settings} from '../../../../packages/contracts/src/catalog'
+import {defaults,invalidSetting,isFontSize,preferenceCatalog,type PreferenceCategory,type Settings} from '../../../../packages/contracts/src/catalog'
 import {editConfig,readConfig} from '../../../../packages/contracts/src/jsonc'
 import {mergeDocuments} from '../../../../packages/contracts/src/merge'
 
 type Doc='settings'|'keys'
+export type PreferenceScope=PreferenceCategory|'advanced'|'shortcuts'
+export function preferenceScope(field:string):PreferenceScope{
+ if(field==='mirai.keybindingsPresentation')return 'shortcuts'
+ if(field.startsWith('mirai.colors.'))return 'appearance'
+ return preferenceCatalog[field as keyof typeof preferenceCatalog]?.category??'advanced'
+}
 type Documents=Record<Doc,string>
-type Conflict={doc:Doc,base:string,next:string,disk:string,fields:string[],pair?:{base:Documents,next:Documents}}
+export type Conflict={doc:Doc,base:string,next:string,disk:string,fields:string[],pair?:{base:Documents,next:Documents}}
 type SaveStatus={phase:'saving'|'saved'|'failed',field:string,retry?:()=>void}
-let clearStatus:ReturnType<typeof setTimeout>|undefined
-let state={autosave:undefined as SaveStatus|undefined,settings:'{}',keys:'[]',values:{...defaults} as Settings,error:'',conflict:undefined as Conflict|undefined}
+type Scoped<T>=Partial<Record<PreferenceScope,T>>
+type Diagnostic={doc?:Doc;scope:PreferenceScope;message:string}
+const clearStatus:Scoped<ReturnType<typeof setTimeout>>={}
+let state={autosaves:{} as Scoped<SaveStatus>,settings:'{}',keys:'[]',values:{...defaults} as Settings,diagnostics:[] as Diagnostic[],conflicts:{} as Scoped<Conflict>}
+function clearConflict(scope:PreferenceScope){publish({conflicts:{...state.conflicts,[scope]:undefined},diagnostics:state.diagnostics.filter(item=>item.scope!==scope||item.doc!==undefined)})}
+function setConflict(scope:PreferenceScope,conflict:Conflict){publish({conflicts:{...state.conflicts,[scope]:conflict}})}
+function diagnostic(doc:Doc|undefined,error:unknown,scope?:PreferenceScope):Diagnostic{
+ const message=String(error)
+ const field=doc==='settings'?Object.keys(preferenceCatalog).find(key=>message.includes(key)):undefined
+ return {doc,scope:scope??(field?preferenceScope(field):'advanced'),message:doc?doc+' '+message:message}
+}
 const subscribers=new Set<()=>void>()
 function publish(patch:Partial<typeof state>){
  state={...state,...patch}
@@ -43,7 +58,7 @@ function seed(){
 }
 function accept(doc:Doc,text:string,opening=false){
  const obj=readConfig(text,doc==='keys')
- if(doc==='keys'){publish({keys:text});window.dispatchEvent(new Event('mirai-keys'));return}
+ if(doc==='keys'){publish({keys:text,diagnostics:state.diagnostics.filter(item=>item.doc!=='keys')});window.dispatchEvent(new Event('mirai-keys'));return}
  // Keep the original document as the edit base so an old invalid size can be repaired.
  const repaired:string[]=[]
  if(opening)for(const key of Object.keys(obj)){
@@ -56,7 +71,7 @@ function accept(doc:Doc,text:string,opening=false){
  const invalid=invalidSetting(obj as Settings)
  if(invalid)throw Error(invalid)
  const values:Settings={...defaults,'mirai.locale':resolveLocale(window.mirai?.defaultLocale),...obj}
- publish({settings:text,values,error:''})
+ publish({settings:text,values,diagnostics:state.diagnostics.filter(item=>item.doc!=='settings')})
  storeSessionDefaults(sessionDefaultsFromSettings(values))
  localStorage.setItem('mirai.appearance',JSON.stringify({preset:values['workbench.colorTheme'],colors:values['mirai.colors']??{}}))
  const locale=resolveLocale(values['mirai.locale'])
@@ -82,28 +97,28 @@ export async function bootProfile(){
    const [settings,keys]=initial?seed():['{}','[]']
    const files=await open!(settings,keys,initial)
    if(refreshId!==refreshRevision)return
-   const errors:string[]=[]
-   for(const doc of ['settings','keys'] as const)try{if(doc==='keys'||(started===revision&&submitted===undefined))accept(doc,files[doc],initial)}catch(err){errors.push(doc+' '+String(err))}
-   publish({error:errors.join('\n')})
-  }catch(error){publish({error:String(error)})}
+   const errors:Diagnostic[]=[]
+   for(const doc of ['settings','keys'] as const)try{if(doc==='keys'||(started===revision&&submitted===undefined))accept(doc,files[doc],initial)}catch(err){errors.push(diagnostic(doc,err))}
+   publish({diagnostics:errors})
+  }catch(error){publish({diagnostics:[diagnostic(undefined,error)]})}
  }
  window.mirai?.watchPreferences?.(()=>void refresh())
  await refresh(true)
 }
-export async function saveDocument(doc:Doc,next:string,base=state[doc],request?:number,onError?:(reason:unknown)=>void){
+export async function saveDocument(doc:Doc,next:string,base=state[doc],request?:number,onError?:(reason:unknown)=>void,scope:PreferenceScope=doc==='keys'?'shortcuts':'advanced'){
  try{
   const result=await window.mirai?.savePreferenceFile?.(doc,base,next)
   if(request!==undefined&&request!==revision)return !result?.conflicts.length
   if(result?.conflicts.length){
-   publish({conflict:{doc,base,next,disk:result.text,fields:result.conflicts}})
+   setConflict(scope,{doc,base,next,disk:result.text,fields:result.conflicts})
    return false
   }
   accept(doc,result?.text??next)
-  publish({conflict:undefined})
+  clearConflict(scope)
   return true
  }catch(error){
   if(onError)onError(error)
-  else if(request===undefined)publish({error:String(error)})
+  else if(request===undefined)publish({diagnostics:[...state.diagnostics.filter(item=>item.doc!==doc),diagnostic(doc,error,scope)]})
   return false
  }
 }
@@ -118,43 +133,45 @@ export function updateSettings(patch:Settings){
  return submitSettings(base,text,Object.keys(patch)[0])
 }
 function submitSettings(base:string,text:string,field:string){
- clearTimeout(clearStatus)
+ const scope=preferenceScope(field)
+ clearTimeout(clearStatus[scope])
  const request=++revision
  submitted=text
- publish({autosave:{phase:'saving',field}})
- return saveDocument('settings',text,base,request).then(ok=>{
-  if(request!==revision)return ok
-  submitted=undefined
-  if(state.conflict)publish({autosave:undefined})
-  else if(ok){
-   publish({autosave:{phase:'saved',field}})
-   clearStatus=setTimeout(()=>publish({autosave:undefined}),3000)
-  }else{
-   publish({autosave:{phase:'failed',field,retry:()=>void submitSettings(base,text,field)}})
-  }
+ const saving:SaveStatus={phase:'saving',field}
+ publish({autosaves:{...state.autosaves,[scope]:saving}})
+ return saveDocument('settings',text,base,request,undefined,scope).then(ok=>{
+  if(request===revision)submitted=undefined
+  if(state.autosaves[scope]!==saving)return ok
+  const status:SaveStatus|undefined=state.conflicts[scope]?undefined:ok?{phase:'saved',field}:{phase:'failed',field,retry:()=>void submitSettings(base,text,field)}
+  publish({autosaves:{...state.autosaves,[scope]:status}})
+  if(status?.phase==='saved')clearStatus[scope]=setTimeout(()=>publish({autosaves:{...state.autosaves,[scope]:undefined}}),3000)
   return ok
  })
 }
-export async function savePreferencePair(next:Documents,base:Documents={settings:state.settings,keys:state.keys}){
+export async function savePreferencePair(next:Documents,base:Documents={settings:state.settings,keys:state.keys},scope:PreferenceScope='shortcuts',onError?:(reason:unknown)=>void){
  try{
   const result=await window.mirai?.savePreferencePair?.(base,next)
   if(result)for(const doc of ['settings','keys'] as const){
    if(result[doc].conflicts.length){
-    publish({conflict:{doc,base:base[doc],next:next[doc],disk:result[doc].text,fields:result[doc].conflicts,pair:{base,next}}})
+    setConflict(scope,{doc,base:base[doc],next:next[doc],disk:result[doc].text,fields:result[doc].conflicts,pair:{base,next}})
     return false
    }
   }
   accept('settings',result?.settings.text??next.settings)
   accept('keys',result?.keys.text??next.keys)
-  publish({conflict:undefined})
+  clearConflict(scope)
   return true
- }catch(error){publish({error:String(error)});return false}
+ }catch(error){
+  if(onError)onError(error)
+  else publish({diagnostics:[...state.diagnostics.filter(item=>item.scope!==scope),diagnostic(undefined,error,scope)]})
+  return false
+ }
 }
-export async function resolveConflict(choices:Record<string,boolean>){
- const c=state.conflict
+export async function resolveConflict(scope:PreferenceScope,choices:Record<string,boolean>){
+ const c=state.conflicts[scope]
  if(!c)return
  const merged=mergeDocuments(c.doc,c.base,c.next,c.disk,choices)
  if(merged.conflicts.length)return false
- if(c.pair)return savePreferencePair({...c.pair.next,[c.doc]:merged.text},{...c.pair.base,[c.doc]:c.disk})
- return saveDocument(c.doc,merged.text,c.disk)
+ if(c.pair)return savePreferencePair({...c.pair.next,[c.doc]:merged.text},{...c.pair.base,[c.doc]:c.disk},scope)
+ return saveDocument(c.doc,merged.text,c.disk,undefined,undefined,scope)
 }

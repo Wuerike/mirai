@@ -33,13 +33,13 @@ const subcategories:Record<string,[string,string]>={
 const origins:Record<CommandOrigin,string>={mirai:'Mirai',monaco:'Monaco',tiptap:'TipTap',electron:'Electron'}
 const terminalRow=():Binding=>({id:'terminal.input',scope:'terminal',label:t('shellInput'),defaultKey:'',when:t('shellTextAndCommands'),readonly:true})
 export function useShortcutActions(){
- useBindings();const {conflict}=useProfile();useLocale()
+ useBindings();const {conflicts}=useProfile();useLocale()
  if(!shortcutCatalogReady())return []
  const rows=[...commandRows(),terminalRow()]
  const actions=shortcutActions(rows,resolvedRules(),canonicalRules(),keyPresentation())
- if(conflict?.doc!=='keys')return actions
- const conflicts=mergeDocuments('keys',conflict.base,conflict.next,conflict.disk).conflicts
- const ids=new Set(conflicts.flatMap(item=>[item.local,item.disk].flat().filter(validRule).map(rule=>canonicalCommand(rule.command).replace(/^-/,''))))
+ const keyConflicts=Object.values(conflicts).flatMap(conflict=>conflict?.doc==='keys'?mergeDocuments('keys',conflict.base,conflict.next,conflict.disk).conflicts:[])
+ if(!keyConflicts.length)return actions
+ const ids=new Set(keyConflicts.flatMap(item=>[item.local,item.disk].flat().filter(validRule).map(rule=>canonicalCommand(rule.command).replace(/^-/,''))))
  return actions.map(action=>({...action,conflict:ids.has(action.id)}))
 }
 export function KeyChips({value}:{value:string}){

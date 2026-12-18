@@ -17,7 +17,8 @@ export function Appearance({filter}:{filter?:Set<string>}={}){
   const value=useAppearance()
   const language=useLocale()
   const {items,pending,error}=useThemes()
-  const {values,autosave}=useProfile()
+  const {values,autosaves}=useProfile()
+  const autosave=autosaves.appearance
   const saved=autosave?.phase==='saved'?autosave.field:undefined
   const {color,icon,lastPreset}=resolveCurrent()
   const en=language==='en'

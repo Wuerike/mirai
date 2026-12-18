@@ -12,7 +12,7 @@ export function Dialog({label,onClose,className,children}:{label:string;onClose:
   // Esc reaches onCancel; the backdrop click is the pointer's equivalent of it.
   // biome-ignore lint/a11y/useKeyWithClickEvents: the keyboard closes the dialog through onCancel.
   return <dialog ref={ref} className={className ? `dialog ${className}` : 'dialog'} aria-label={label}
-    onCancel={event=>{event.preventDefault();onClose()}} onClick={event=>{if(event.target===ref.current)onClose()}}>
+    onCancel={event=>{if(event.target===ref.current){event.preventDefault();onClose()}}} onClick={event=>{if(event.target===ref.current)onClose()}}>
     <div className="dialog-body">{children}</div>
   </dialog>
 }

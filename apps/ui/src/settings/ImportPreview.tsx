@@ -40,7 +40,7 @@ export function ImportPreview(){
   if(!plan)return
   const {doc,base,items}=plan
   const applied=applyPlan(doc,base,items)
-  if(await saveDocument(doc,applied,base)){
+  if(await saveDocument(doc,applied,base,undefined,undefined,'advanced')){
    setUndo({doc,base,next:applied});setPlan(undefined)
   }
  }
@@ -61,7 +61,7 @@ export function ImportPreview(){
  </div>)}</div>
  <div className="settings-actions"><button type="button" onClick={()=>setPlan(undefined)}>{t('cancel')}</button>
  <button type="button" className="primary" data-apply-import onClick={()=>void apply()}>{t('applyImport')}</button></div></section>}
- {undo&&<button type="button" data-undo-import onClick={async()=>{if(await saveDocument(undo.doc,undo.base,undo.next))setUndo(undefined)}}>{t('undoImport')}</button>}
+ {undo&&<button type="button" data-undo-import onClick={async()=>{if(await saveDocument(undo.doc,undo.base,undo.next,undefined,undefined,'advanced'))setUndo(undefined)}}>{t('undoImport')}</button>}
  <ExportSettings commands={commands}/>
  </details>
 }

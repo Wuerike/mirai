@@ -3,7 +3,7 @@ import {isProviderName,unavailableConfiguration} from '@mirai/contracts'
 import {DefaultModelFields} from './DefaultModelFields'
 import {JsonSettings,PreferenceFields} from "./JsonSettings"
 import {PreferenceConflicts} from "./conflicts"
-import {updateSettings,useProfile} from "./profile"
+import {updateSettings,useProfile,type PreferenceScope} from "./profile"
 import { t } from './text'
 import { useEffect,useState } from 'react'
 import { AccessModePicker } from '../sessions/AccessModePicker'
@@ -20,7 +20,7 @@ import {useLocale} from './locale'
 import {slots,type Slot} from './appearance'
 import {PreferenceRow,SettingsGroup,SettingsRow} from './SettingsRow'
 import {Icon} from '../Icon'
-import {modifiedPreference,preferenceKeys,ResetAction,ResetFeedback} from './settingsReset'
+import {modifiedPreference,preferenceKeys,ResetAction} from './settingsReset'
 import {agentOptionLabel,agentOptions,selectableAgent,type useAgentInventory} from './useAgentInventory'
 export type SettingsPage = 'advanced'| 'preferences'| 'shortcuts'| 'appearance'| 'sessions'|'archive'|'updates'
 
@@ -89,7 +89,7 @@ export function SettingsDetail({page,defaults,agents,configureAgents,openGuide,s
   page:SettingsPage;defaults:SessionDefaults;
   agents:ReturnType<typeof useAgentInventory>;configureAgents?:()=>void;openGuide?:()=>void;search?:SettingsSearch;setSearch?:(value:SettingsSearch)=>void;focusSearch:()=>void
 }) {
-  const {error,autosave}=useProfile()
+  const {diagnostics,autosaves}=useProfile()
   const [shortcutFilters,setShortcutFilters]=useState<ShortcutFilters>({query:'',categories:[]})
   const locale=useLocale(),local=(pt:string,en:string)=>locale==='en'?en:pt
   const results=useSettingResults(search),searching=activeSearch(search)
@@ -103,20 +103,24 @@ export function SettingsDetail({page,defaults,agents,configureAgents,openGuide,s
    window.addEventListener('keydown',keydown,true);return ()=>window.removeEventListener('keydown',keydown,true)
   },[searching,setSearch,focusSearch])
   const automatic=searching||['preferences','archive','sessions','appearance'].includes(page)
+  const visibleScopes=searching?[...results.keys()]:[page]
+  const statuses=visibleScopes.flatMap(scope=>scope==='updates'?[]:autosaves[scope]?[autosaves[scope]!]:[])
+  const autosave=statuses.find(status=>status.phase==='saving')??statuses.find(status=>status.phase==='failed')??statuses[0]
   const failed=autosave?.phase==='failed'
   const inline=(page==='preferences'&&!searching||searching&&results.get('preferences')?.has(autosave?.field??''))&&autosave&&Object.hasOwn(labels,autosave.field)
   function apply(patch:Settings){void updateSettings(patch)}
   return <Page title={searching?local('Resultados da busca','Search results'):settingsTitle(page)} className="settings-detail"
     titleExtra={<>
-      {automatic&&autosave&&<span role="status" className="save-status" data-save-state={autosave.phase}>
-        {autosave.phase==='saving'?t('saving'):autosave.phase==='saved'?(page==='appearance'&&!searching?'':'✓ '+t('settingsSaved')):t('unsaved')}
+      {automatic&&autosave&&(autosave.phase!=='saved'||page!=='appearance'||searching)&&<span role="status" className="save-status" data-save-state={autosave.phase}>
+        {autosave.phase==='saving'?t('saving'):autosave.phase==='saved'?'✓ '+t('settingsSaved'):t('unsaved')}
       </span>}
       {!searching&&(automatic||page==='shortcuts')&&<ResetAction keys={page==='shortcuts'?[]:preferenceKeys(page)} scope="page" shortcuts={page==='shortcuts'} menu/>}
     </>}>
     {automatic&&failed&&!inline&&<div className="save-failure" role="alert">{t('settingsSaveFailed')}
       <button type="button" onClick={autosave.retry}>{t('retryProjectPreparation')}</button></div>}
     {searching&&!!results.size&&<div className="settings-result-controls"><button type="button" className="ghost-button" onClick={()=>{setSearch(emptySearch);focusSearch()}}>{t('clearSearch')}</button></div>}
-    <ResetFeedback/><PreferenceConflicts/>{error&&<p role="alert">{error}</p>}
+    {visibleScopes.filter((scope):scope is PreferenceScope=>scope!=='updates').map(scope=><PreferenceConflicts key={scope} scope={scope}/>)}
+    {diagnostics.filter(item=>visibleScopes.includes(item.scope)).map(item=><p key={item.scope+item.doc+item.message} role="alert">{item.message}</p>)}
     {searching?<section className="settings-search-results">
       {!results.size&&<div role="status">{local('Nenhuma configuração encontrada','No settings found')} <button type="button" onClick={()=>{setSearch(emptySearch);focusSearch()}}>{t('clearSearch')}</button></div>}
       {pages.filter(item=>results.has(item.id)).map(item=>{
@@ -131,7 +135,7 @@ export function SettingsDetail({page,defaults,agents,configureAgents,openGuide,s
 
 export function SessionFields({defaults,apply,agents,configureAgents,openGuide,filter}:{defaults:SessionDefaults;apply:(patch:Settings)=>void;agents:ReturnType<typeof useAgentInventory>;configureAgents?:()=>void;openGuide?:()=>void;filter?:Set<string>}){
  const clients=agentOptions(agents.inventory)
- const {autosave}=useProfile()
+ const autosave=useProfile().autosaves.sessions
  const agentUnavailable=unavailableConfiguration({},undefined,clients.find(client=>client.id===defaults.provider)?.status)==='agent'
  const show=(key:string)=>!filter||filter.has(key)
  return <>
@@ -141,10 +145,13 @@ export function SessionFields({defaults,apply,agents,configureAgents,openGuide,f
      {clients.map(client=><option key={client.id} value={client.id} disabled={!selectableAgent(client)}>{agentOptionLabel(client)}</option>)}
     </select></PreferenceRow>}
     <DefaultModelFields key={defaults.provider} provider={defaults.provider} agents={agents} filter={filter}/>
-    {(agents.error||agents.inventory?.status==='failed')&&<div className="settings-group-notice" role="alert" data-agent-detection-error>
-      {t('agentSetupDetectionFailed')} {agents.error} <button type="button" className="ghost-button" disabled={agents.checking} onClick={()=>void agents.detect()}>{t('agentSetupDetectAgain')}</button>
-    </div>}
-    {!filter&&configureAgents&&<SettingsRow title={t('agentSetupTitle')}><div className="agent-configuration"><button type="button" className="ghost-button" onClick={configureAgents}>{t('agentSetupTitle')}</button>{agents.checking&&<p role="status">{t('agentSetupChecking')}</p>}</div></SettingsRow>}
+    {!filter&&configureAgents&&<SettingsRow title={t('agentSetupTitle')}
+      description={agents.checking?<span role="status">{t('agentSetupChecking')}</span>:(agents.error||agents.inventory?.status==='failed')?<span role="status" data-agent-detection-error>{t('agentSetupDetectionFailed')} {agents.error}</span>:undefined}>
+      <div className="agent-configuration">
+        <button type="button" className="ghost-button" onClick={configureAgents}>{t('agentSetupTitle')}</button>
+        {(agents.error||agents.inventory?.status==='failed')&&<button type="button" data-agent-detect-retry className="ghost-button" disabled={agents.checking} onClick={()=>void agents.detect()}>{t('agentSetupDetectAgain')}</button>}
+      </div>
+    </SettingsRow>}
     {!filter&&openGuide&&<SettingsRow title={t('firstUseTitle')}><button type="button" className="ghost-button" data-open-first-use onClick={openGuide}>{t('firstUseOpen')}</button></SettingsRow>}
    </SettingsGroup>}
    {show('mirai.sessions.accessMode')&&<SettingsGroup group="access">
