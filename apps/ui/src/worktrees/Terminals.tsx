@@ -14,6 +14,12 @@ export async function createTerminal(target:Target,reattach=false,action?:{comma
 }
 export function Terminals({target,currentId,open,close}:{target:Target;currentId?:string;open:(item:WorkspaceTab)=>void;close:(id:string)=>void}) {
   const [items,setItems]=useState<Record[]>([])
+  const [closed,setClosed]=useState('')
+  useEffect(()=>{
+    if(!closed)return
+    const timer=setTimeout(()=>setClosed(''),4500)
+    return ()=>clearTimeout(timer)
+  },[closed])
   const [error,setError]=useState('')
   const {workspaceId,environmentId}=target
   useEffect(()=>{
@@ -30,14 +36,16 @@ export function Terminals({target,currentId,open,close}:{target:Target;currentId
   },[workspaceId,environmentId])
   async function terminate(item:Record){
     await window.mirai!.command(command('terminal.close',item.target,{id:item.id}))
+    setClosed(item.name)
     setItems(list=>list.filter(t=>t.id!==item.id));close(tabKey(terminalTab(item)))
   }
   async function rename(item:Record,name:string){
     await window.mirai!.command(command('terminal.rename',item.target,{id:item.id,name}))
     setItems(list=>list.map(t=>t.id===item.id ? {...t,name} : t))
   }
-  if(!items.length && !error)return null
+  if(!items.length && !error && !closed)return null
   return <section aria-label={t('openTerminals')}>
+    {closed&&<p className="field-hint" role="status">{t('shellEnded',closed)}</p>}
     {items.map(item=><ActivityItemRow kind="terminal" name={item.name} key={item.id} rename={name=>rename(item,name)} end={()=>terminate(item)}>
       <button type="button" className="nav-session" aria-current={currentId===item.id ? 'page' : undefined} title={item.path}
         onClick={()=>open(terminalTab(item))}><Icon name="terminal"/><span>{t('terminalPrefix')} {item.name}</span></button>

@@ -87,7 +87,7 @@ export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,open
             if(index>=0){event.preventDefault();open(tabs[index]);list.current?.querySelectorAll<HTMLElement>('[role=tab]')[index]?.focus({preventScroll:true})}
             if(event.key==='Delete'){event.preventDefault();close(id)}
           }} title={tab.kind==='file'?tab.path+(dirty(tab)?t('unsavedTabSuffix'):''):tab.kind==='subagent'?t('subagentTabPrefix')+title:terminal??title}><Icon name={tabIcons[tab.kind]}/><span>{title}</span></button>
-        <button type="button" className="icon-button tab-close" aria-label={(dirty(tab) ? t('closeUnsavedTabPrefix') : t('closeTabPrefix'))+title} title={t('closeTabPrefix')+title}
+        <button type="button" className="icon-button tab-close" aria-label={(dirty(tab) ? t('closeUnsavedTabPrefix') : t('closeTabPrefix'))+title} title={terminal?t('keepShellRunning',title):t('closeTabPrefix')+title}
           onClick={()=>close(id)}><Icon name="close"/><span className="tab-dirty" aria-hidden="true"/></button>
         {preview?.key===id && createPortal(<div aria-hidden="true" className="tab-drag-preview"
           style={{width:preview.width,height:preview.height,transform:`translate3d(${preview.x}px,${preview.y}px,0)`}}>
