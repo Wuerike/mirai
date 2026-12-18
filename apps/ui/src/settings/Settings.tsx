@@ -13,6 +13,7 @@ import { UpdateSettings } from '../updates/UpdateSettings'
 import { Appearance } from './AppearanceSettings'
 import { Shortcuts } from './Shortcuts'
 import {PreferenceRow,SettingsGroup,SettingsRow} from './SettingsRow'
+import {preferenceKeys,ResetAction,ResetFeedback} from './settingsReset'
 import {agentOptionLabel,agentOptions,selectableAgent,type useAgentInventory} from './useAgentInventory'
 export type SettingsPage = 'advanced'| 'preferences'| 'shortcuts'| 'appearance'| 'sessions'|'archive'|'updates'
 
@@ -47,12 +48,13 @@ export function SettingsDetail({page,defaults,save,agents,configureAgents}:{
   function apply(value:SessionDefaults){ storeSessionDefaults(value); save(value); void updateSettings({"mirai.sessions.defaultAgent":value.provider,"mirai.sessions.archiveDays":value.archiveDays,"mirai.sessions.accessMode":value.accessMode,"mirai.sessions.toolCalls":value.toolCalls}) }
   return <Page title={settingsTitle(page)} className="settings-detail"
     lede={automatic?t('autosaveHint'):undefined}
+    actions={<>{automatic&&<ResetAction keys={preferenceKeys(page)} scope="page"/>}<ResetAction keys={preferenceKeys()} scope="global" shortcuts/></>}
     titleExtra={automatic&&<span role="status" className="save-status" data-save-state={autosave?.phase}>
       {autosave?.phase==='saving'?t('saving'):autosave?.phase==='saved'&&page!=='appearance'?'✓ '+t('settingsSaved'):failed?t('unsaved'):''}
     </span>}>
     {automatic&&failed&&!inline&&<div className="save-failure" role="alert">{t('settingsSaveFailed')}
       <button type="button" onClick={autosave.retry}>{t('retryProjectPreparation')}</button></div>}
-    <PreferenceConflicts/>{error&&<p role="alert">{error}</p>}
+    <ResetFeedback/><PreferenceConflicts/>{error&&<p role="alert">{error}</p>}
     {page==='advanced'||page==='preferences'? <JsonSettings advanced={page==='advanced'}/> : page==='updates' ? <UpdateSettings/> : page==='sessions' ? <SessionFields defaults={defaults} apply={apply} agents={agents} configureAgents={configureAgents}/> : page==='shortcuts' ? <Shortcuts/> : page==='appearance' ? <Appearance/> : <ArchiveDays defaults={defaults} apply={apply}/>}
   </Page>
 }

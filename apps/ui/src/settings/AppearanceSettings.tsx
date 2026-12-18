@@ -8,6 +8,7 @@ import { useLocale, setLocale, languageName } from './locale'
 import { t } from './text'
 import {PreferenceRow,SettingsGroup,SettingsRow} from './SettingsRow'
 import {Property} from './JsonSettings'
+import {ResetAction} from './settingsReset'
 import { colorOf, presets,saveAppearance,slots,useAppearance,type Slot,type Preset } from './appearance'
 
 export function Appearance({filter}:{filter?:Set<string>}={}){
@@ -40,6 +41,16 @@ export function Appearance({filter}:{filter?:Set<string>}={}){
     ].filter(Boolean).join(' · ')}))
   }
   const iconsLabel=en?'File icons':'Ícones de arquivos'
+  function colorDefault(slot:Slot){
+    const mapping:Partial<Record<Slot,string>>={background:'editor.background',text:'editor.foreground',accent:'focusBorder',modified:'gitDecoration.modifiedResourceForeground',added:'gitDecoration.addedResourceForeground',deleted:'gitDecoration.deletedResourceForeground'}
+    const key=mapping[slot]
+    const overrides=values['workbench.colorCustomizations'] as Record<string,string>
+    const source=key?(overrides?.[key]??color.theme?.colors[key]):undefined
+    if(source)return source
+    const token=slots[slot][1],style=document.documentElement.style,previous=style.getPropertyValue(token)
+    try{style.removeProperty(token);return colorOf(token)}
+    finally{if(previous)style.setProperty(token,previous)}
+  }
   const show=(key:string)=>!filter||filter.has(key)
   return <section className="appearance-settings">
     {show('mirai.locale')&&<SettingsGroup title={t('language')} group="language"><PreferenceRow name="mirai.locale" id="mirai.locale" title={t('language')}><select id="mirai.locale" data-preference="locale" value={language} onChange={e=>setLocale(resolveLocale(e.target.value))}>
@@ -59,7 +70,7 @@ export function Appearance({filter}:{filter?:Set<string>}={}){
     </button>)}
     {saved&&saved!=='workbench.colorTheme'&&<small role="status">{t('settingsSaved')} · {saved}</small>}
     {(show('mirai.colors')||show('workbench.colorCustomizations')||(Object.keys(slots) as Slot[]).some(slot=>show('mirai.colors.'+slot)))&&<SettingsGroup title={t('colors')} group="colors">
-      {(Object.keys(slots) as Slot[]).filter(id=>show('mirai.colors')||show('mirai.colors.'+id)).map(id=><SettingsRow key={id} title={t(slots[id][0])} id={'mirai.colors.'+id} technical={'mirai.colors.'+id} modified={!!custom[id]}>
+      {(Object.keys(slots) as Slot[]).filter(id=>show('mirai.colors')||show('mirai.colors.'+id)).map(id=><SettingsRow key={id} title={t(slots[id][0])} id={'mirai.colors.'+id} technical={'mirai.colors.'+id} modified={!!custom[id]} actions={<ResetAction keys={['mirai.colors.'+id]} label={t(slots[id][0])} tip={t('restorePreference')+' · '+(custom[id]?colorDefault(id):colorOf(slots[id][1]))}/>}>
         <input id={'mirai.colors.'+id} type="color" data-color={id} value={colorOf(slots[id][1]).slice(0,7)} onChange={e=>updateThemeColor(id,e.target.value)}/>
       </SettingsRow>)}
       {show('workbench.colorCustomizations')&&<Property name="workbench.colorCustomizations" value={values['workbench.colorCustomizations']}/>}
