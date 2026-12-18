@@ -71,7 +71,7 @@ export async function bootProfile(){
  window.mirai?.watchPreferences?.(()=>void refresh())
  await refresh(true)
 }
-export async function saveDocument(doc:Doc,next:string,base=state[doc],request?:number){
+export async function saveDocument(doc:Doc,next:string,base=state[doc],request?:number,onError?:(reason:unknown)=>void){
  try{
   const result=await window.mirai?.savePreferenceFile?.(doc,base,next)
   if(request!==undefined&&request!==revision)return !result?.conflicts.length
@@ -83,7 +83,8 @@ export async function saveDocument(doc:Doc,next:string,base=state[doc],request?:
   publish({conflict:undefined})
   return true
  }catch(error){
-  if(request===undefined)publish({error:String(error)})
+  if(onError)onError(error)
+  else if(request===undefined)publish({error:String(error)})
   return false
  }
 }

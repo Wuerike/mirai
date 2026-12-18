@@ -47,6 +47,7 @@ export function JsonSettings({advanced=false}:{advanced?:boolean}){
  const state=useProfile()
  const [problem,setProblem]=useState('')
  const [loading,setLoading]=useState(false)
+ const [saveError,setSaveError]=useState('')
  const [file,setFile]=useState<{reference?:boolean,doc:'settings'|'keys',base:string,text:string}>()
  async function showDefaults(doc:'settings'|'keys'){
   setLoading(true)
@@ -64,8 +65,10 @@ export function JsonSettings({advanced=false}:{advanced?:boolean}){
  <p>{file.reference?'Ctrl+F para pesquisar':'JSON com comentários (JSONC) · Ctrl+Espaço para sugestões'}</p>
  </header>
  <div className="settings-code"><Suspense fallback="Carregando editor…"><Editor readOnly={file.reference} path={file.doc==='keys'?'keybindings.json':'settings.json'} value={file.text} onChange={text=>setFile({...file,text})}/></Suspense></div>
- <div className="settings-actions"><button data-close-json type="button" onClick={()=>setFile(undefined)}>{file.reference?'Voltar':'Cancelar'}</button>
- {!file.reference&&<button type="button" className="primary" onClick={async()=>{if(await saveDocument(file.doc,file.text,file.base))setFile(undefined)}}>Salvar</button>}</div>
+  {saveError&&<p role="alert">{saveError}</p>}
+ <div className="settings-actions"><button data-close-json type="button" onClick={()=>{setSaveError('');setFile(undefined)}}>{file.reference?'Voltar':'Cancelar'}</button>
+ {!file.reference&&<button type="button" className="primary" onClick={async()=>{setSaveError('')
+  if(await saveDocument(file.doc,file.text,file.base,undefined,error=>setSaveError(String(error))))setFile(undefined)}}>Salvar</button>}</div>
  </section>
  if(advanced)return <section className="settings-file">
  <p className="page-lede">Seus arquivos guardam personalizações e valores migrados. Consulte os padrões separadamente para ver o que o Mirai usa quando uma opção não foi definida.</p>
