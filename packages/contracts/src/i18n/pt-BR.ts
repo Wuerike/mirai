@@ -377,6 +377,7 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    unreadableImage: "Não foi possível ler a imagem.",
     technicalInfo: "Detalhes técnicos",
     fileMissingOpen: "O arquivo foi movido ou excluído. O texto continua aberto.",
     fileMissing: "O arquivo foi movido ou excluído.",

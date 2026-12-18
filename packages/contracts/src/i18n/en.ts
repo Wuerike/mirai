@@ -375,6 +375,7 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    unreadableImage: "Could not read the image.",
     technicalInfo: "Technical details",
     fileMissingOpen: "The file was moved or deleted. Your text is still open.",
     fileMissing: "The file was moved or deleted.",
