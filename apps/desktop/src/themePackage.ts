@@ -45,7 +45,7 @@ interface ThemeFile{include?:string;colors?:Record<string,string>;tokenColors?:u
 export async function loadThemes(root:string){
  const read=await source(root)
  const json=async(path:string)=>readConfig((await read(path)).toString('utf8'))
- const pkg=await json('package.json') as {version:string;contributes?:{themes?:Entry[];iconThemes?:Entry[]}}
+ const pkg=await json('package.json') as {displayName?:string;name?:string;version:string;contributes?:{themes?:Entry[];iconThemes?:Entry[]}}
  const result:LocalTheme[]=[]
  async function load(path:string,depth=0):Promise<ThemeFile>{
   if(depth>8)throw Error('Herança circular')
@@ -67,7 +67,7 @@ export async function loadThemes(root:string){
     images[key]='data:image/'+mime+';base64,'+bytes.toString('base64')
    }
    const colors=Object.fromEntries(Object.entries(file.colors??{}).filter(([,v])=>typeof v==='string'&&/^#([a-f0-9]{3,4}|[a-f0-9]{6}|[a-f0-9]{8})$/i.test(v)))
-   result.push({id,kind,version:String(pkg.version),light:entry.uiTheme==='vs',colors,images,
+   result.push({id,kind,extension:typeof pkg.displayName==="string"&&!pkg.displayName.startsWith("%")?pkg.displayName:pkg.name,version:String(pkg.version),light:entry.uiTheme==='vs',colors,images,
     tokenColors:Array.isArray(file.tokenColors)?file.tokenColors:[],file:file.file,folder:file.folder,folderExpanded:file.folderExpanded,
     fileNames:file.fileNames,folderNames:file.folderNames,fileExtensions:file.fileExtensions})
   }
