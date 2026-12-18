@@ -42,6 +42,12 @@ async function installTarget(environment:AgentEnvironment,signal:AbortSignal):Pr
   return {platform:process.platform,arch:process.arch,root:managedAgentRoot(home)}
 }
 
+export async function installationPreview(provider:ProviderName,environment:AgentEnvironment){
+  const {root,guest,platform}=await installTarget(environment,AbortSignal.timeout(15000))
+  return {environment:guest?'WSL · '+guest.distribution:platform+' · '+environment.id,
+    destination:guest?guest.root+'/'+provider:join(root,provider)}
+}
+
 async function unpackAgent(provider:ProviderName,target:InstallationTarget,directory:string,signal:AbortSignal){
   const {guest}=target
   const asset=join(dirname(directory),'download')

@@ -61,6 +61,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'providers.status':
     case 'providers.detect':
     case 'providers.cancelInstall':
+    case 'providers.installPreview':
     case 'providers.install':
     case 'providers.login':
     case 'providers.loginRead':

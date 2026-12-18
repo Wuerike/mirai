@@ -940,7 +940,7 @@ test('PACK-062 Adicionar e remover atualiza os três menus',async t=>{
   try{
     await clickAgentControl(page,manageAgents)
     await clickAgentButton(page,'Instalar Codex')
-    await clickAgentButton(page,'Confirmar instalação')
+    await clickAgentButton(page,'Instalar Codex')
     await waitAgentText(page,'Codex disponível')
     await clickAgentButton(page,'Concluir')
     assert.deepEqual(await agentOptions(page,defaultAgent),[['codex','Codex']])
@@ -993,7 +993,7 @@ test('PACK-070 Progresso impede uma segunda instalação',async t=>{
   const pause=join(page.dir,'agent-install-pause')
   await writeFile(pause,'pause')
   await clickAgentButton(page,'Instalar Codex')
-  await clickAgentButton(page,'Confirmar instalação')
+  await clickAgentButton(page,'Instalar Codex')
   await waitAgentText(page,'Instalando Codex…')
   assert.equal(await page.eval(dialog=>document.querySelector(dialog+' [data-install-agent="codex"]').disabled,agentDialog),true)
   await clickAgentControl(page,agentDialog+' [data-install-agent="codex"]')
@@ -1010,7 +1010,7 @@ test('PACK-072 Login oficial dispensa digitação de comandos',async t=>{
   const trace=join(page.dir,'agent-login.log')
   await writeFile(join(page.dir,'agent-install-login'),'pendente')
   await clickAgentButton(page,'Instalar Codex')
-  await clickAgentButton(page,'Confirmar instalação')
+  await clickAgentButton(page,'Instalar Codex')
   await waitAgentText(page,'Autenticação pendente')
   assert.deepEqual(await agentAttempts(page),[{id:'codex',environment:'test'}])
   await assert.rejects(readFile(trace),{code:'ENOENT'})
@@ -1026,9 +1026,9 @@ test('PACK-072 Login oficial dispensa digitação de comandos',async t=>{
 
 test('PACK-073 Falha traduzida permite tentar de novo ou continuar',async t=>{
   const runs=[
-    ['pt-BR','Instalar Codex','Confirmar instalação','O cliente instalado não conseguiu iniciar neste ambiente.',
+    ['pt-BR','Instalar Codex','Instalar Codex','O cliente instalado não conseguiu iniciar neste ambiente.',
       'Tentar instalar Codex novamente','Continuar sem agente','Codex disponível'],
-    ['en','Install Codex','Confirm installation','The installed client could not start in this environment.',
+    ['en','Install Codex','Install Codex','The installed client could not start in this environment.',
       'Retry installing Codex','Continue without an agent','Codex available'],
   ]
   for(const [locale,install,confirm,error,retry,proceed,complete] of runs){
@@ -1047,10 +1047,10 @@ test('PACK-073 Falha traduzida permite tentar de novo ou continuar',async t=>{
     assert.deepEqual(await agentAttempts(page),[{id:'codex',environment:'test'},{id:'codex',environment:'test'}])
   }
   for(const [locale,install,confirm,installing,cancel,cancelled,retry,integrity,proceed] of [
-    ['pt-BR','Instalar Codex','Confirmar instalação','Instalando Codex…','Cancelar instalação',
+    ['pt-BR','Instalar Codex','Instalar Codex','Instalando Codex…','Cancelar instalação',
       'A instalação foi interrompida.','Tentar instalar Codex novamente',
       'O cliente baixado falhou na verificação de integridade.','Continuar sem agente'],
-    ['en','Install Codex','Confirm installation','Installing Codex…','Cancel installation',
+    ['en','Install Codex','Install Codex','Installing Codex…','Cancel installation',
       'The installation was interrupted.','Retry installing Codex',
       'The downloaded client failed its integrity check.','Continue without an agent'],
   ]){

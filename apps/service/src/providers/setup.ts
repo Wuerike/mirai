@@ -3,7 +3,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import {homedir} from 'node:os'
 import type {Store} from '../storage/database'
 import {AgentInventory,type AgentEnvironment,type inspectAgent} from './inventory'
-import {installAgent} from './install'
+import {installAgent,installationPreview} from './install'
 import {wslLocation,type resolveAgentProgram} from './program'
 import {ProviderLogins} from './login'
 
@@ -149,6 +149,7 @@ class ProviderSetup {
     }
     const provider=payload.provider
     if(!isProviderName(provider))throw appError('unknownProvider')
+    if(request.action==='providers.installPreview')return installationPreview(provider,environment)
     const key=environment.id+'/'+provider
     const active=this.jobs.get(key)
     if(request.action==='providers.cancelInstall'){

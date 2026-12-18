@@ -377,6 +377,8 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    installFolder: "Installation folder",
+    installEnvironment: "Environment · {0}",
     shellEnded: "Terminal ended · {0}",
     keepShellRunning: "Close {0} and keep the process running",
     removeFromIndex: "Unstage",

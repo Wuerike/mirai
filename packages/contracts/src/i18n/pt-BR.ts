@@ -379,6 +379,8 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    installFolder: "Pasta de instalação",
+    installEnvironment: "Ambiente · {0}",
     shellEnded: "Terminal encerrado · {0}",
     keepShellRunning: "Fechar a aba {0} e manter o processo em execução",
     removeFromIndex: "Retirar do índice",
