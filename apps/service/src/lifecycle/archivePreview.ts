@@ -21,7 +21,8 @@ export function archivePreview(store:Store,target:Target) {
     for(const draft of store.sql.prepare('SELECT path,worktree_id FROM file_drafts WHERE workspace_id=? AND content IS NOT NULL').all(id))
       issues.push({kind:'draft',name:String(draft.path),project:String(draft.worktree_id) || undefined})
   }
-  for(const item of candidates(store,target)){
+  const projects=candidates(store,target)
+  for(const item of projects){
     for(const name of openFilePaths(store,item.id))issues.push({kind:'file',name,project:item.id})
     if(!item.path && ['Falhou','AguardaEscolha'].includes(item.state))continue
     try{
@@ -38,5 +39,5 @@ export function archivePreview(store:Store,target:Target) {
   const unique=[...new Map(issues.map(issue=>[JSON.stringify(issue),issue])).values()]
   const generation=store.sql.prepare("SELECT MAX(sequence) AS revision FROM events WHERE json_extract(target,'$.workspaceId')=? AND kind IN ('workspace.archived','workspace.restored')").get(id)?.revision
   const token=createHash('sha256').update(JSON.stringify([id,generation,unique])).digest('hex')
-  return {issues:unique,token}
+  return {issues:unique,token,projectNames:Object.fromEntries(projects.map(item=>[item.id,item.name]))}
 }

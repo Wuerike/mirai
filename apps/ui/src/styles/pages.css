@@ -291,3 +291,6 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .theme-library > p { color: var(--muted); }
 
 .clone-entry :is(strong, code) { user-select: text; overflow-wrap: anywhere; }
+
+.archive-risks { overflow: auto; max-height: min(32vh, 24rem); overflow-wrap: anywhere; }
+.archive-risks summary { padding: 8px 0; cursor: pointer; }

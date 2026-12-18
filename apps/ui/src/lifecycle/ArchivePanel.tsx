@@ -73,12 +73,35 @@ export function Cleanup({target}:{target:Target}) {
 }
 
 type Memory={state:string;draft:string|null;approved:string|null;error:string|null;issue?:Message}
+type ArchiveIssue={kind:string;name:string;project?:string}
+function ArchiveRisks({issues,names,labels}:{issues:ArchiveIssue[];names:Record<string,string>;labels:Record<string,string>}){
+  const priority=['branch','change','draft','unchecked','inspection','terminal','file']
+  const totals=priority.map(kind=>({kind,count:issues.filter(issue=>issue.kind===kind).length})).filter(item=>item.count)
+  const groups=new Map<string,ArchiveIssue[]>()
+  for(const issue of [...issues].sort((a,b)=>priority.indexOf(a.kind)-priority.indexOf(b.kind))){
+    const id=issue.kind==='terminal'?'terminals':issue.project??''
+    const group=groups.get(id)??[]
+    group.push(issue)
+    groups.set(id,group)
+  }
+  return <>
+    <p>{totals.map(({kind,count})=>labels[kind]+' ('+count+')').join(' · ')}</p>
+    <div className="archive-risks">
+      {[...groups].map(([id,items],index)=><details key={id} open={index===0}>
+        <summary>{id==='terminals'?t('openTerminals'):names[id]||id||t('drafts')} ({items.length})</summary>
+        <ul className="item-list">{items.map(issue=><li key={JSON.stringify(issue)}><span className="item-head">
+          <strong>{issue.name}</strong><span className="tag warn">{labels[issue.kind]??issue.kind}</span>
+        </span></li>)}</ul>
+      </details>)}
+    </div>
+  </>
+}
 export function ActivityArchive({activity,revision}:{activity:Activity;revision:number}) {
   const {target}=activity
   const {workspaceId,environmentId}=target
   const defaults=useContext(SessionDefaultsContext)
   const [retention,setRetention]=useState(String(defaults.archiveDays))
-  const [pending,setPending]=useState<{action:string;token:string;issues:{kind:string;name:string}[]}>()
+  const [pending,setPending]=useState<{action:string;token:string;issues:ArchiveIssue[];names:Record<string,string>}>()
   const [generation,setGeneration]=useState('')
   useEffect(()=>{
     if(!activity.archived){setGeneration('');return}
@@ -122,9 +145,9 @@ export function ActivityArchive({activity,revision}:{activity:Activity;revision:
         if(!Number.isSafeInteger(Number(retention)) || Number(retention)<1)throw appError('enterAPositiveWholeNumberOfDays')
         if(!token){
           const preview=await window.mirai!.command(command('archive.preview',target))
-          const issues=preview.issues as {kind:string;name:string}[]
+          const issues=preview.issues as ArchiveIssue[]
           token=String(preview.token)
-          if(issues.length){setPending({action,token,issues});return}
+          if(issues.length){setPending({action,token,issues,names:(preview.projectNames??{}) as Record<string,string>});return}
         }
         payload={token,days:Number(retention)}
       }
@@ -150,8 +173,7 @@ export function ActivityArchive({activity,revision}:{activity:Activity;revision:
     {!activity.archived && <label className="narrow-field">{t('deletionDelayDaysLabel')}<input type="number" inputMode="numeric" min={1} step={1} required disabled={!!pending}
       value={retention} onChange={event=>setRetention(event.target.value)}/></label>}
     {pending && <section className="notice warn" aria-label={t('pendingArchiveItems')}><h3 className="notice-title">{t('confirmArchive')}</h3>
-      <ul className="item-list">{pending.issues.map(issue=><li key={JSON.stringify(issue)}><span className="item-head"><strong>{issue.name}</strong>
-        <span className="tag warn">{issueLabels[issue.kind] ?? issue.kind}</span></span></li>)}</ul>
+      <ArchiveRisks issues={pending.issues} names={pending.names} labels={issueLabels}/>
       <div className="actions"><button type="button" className="primary" disabled={busy} onClick={()=>void decide(pending.action,pending.token)}>{t('confirmArchive')}</button>
         <button type="button" className="ghost-button" onClick={()=>setPending(undefined)}>{t('cancel')}</button></div></section>}
     {activity.identifier&&<p>{activity.title} · {activity.identifier}</p>}
