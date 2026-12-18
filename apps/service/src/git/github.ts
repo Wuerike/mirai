@@ -15,6 +15,7 @@ async function gh(cwd: string, args: string[]) {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw appError('installTheGithubCliGhToSeePull')
     const stderr = (error as {stderr?:string}).stderr ?? ''
+    if(/gh auth login|not logged (?:in|into)|bad credentials|HTTP 401/i.test(stderr))throw appError('githubSignIn')
     const detail = stderr.trim().split(/\r?\n/).filter(Boolean).pop()
     throw Object.assign(Error(detail || (error as Error).message), { stderr })
   }
@@ -30,7 +31,9 @@ const time = (value?: string) => value ? Date.parse(value) : undefined
 /** The Verificações tab: the pull request of the checkout's branch, its checks, comments and reviews. */
 export async function pullRequest(store: Store, { target }: Command) {
   const { path } = readyCheckout(store, target)
-  const remote = webUrl((await git(path, ['remote', 'get-url', 'origin']).catch(() => '')).trim())
+  const remotes=await git(path,['remote'])
+  if(!remotes.trim().split(/\s+/).includes('origin'))throw appError('githubOriginMissing')
+  const remote = webUrl((await git(path, ['remote', 'get-url', 'origin'])).trim())
   if (remote?.host !== 'github.com') throw appError('theOriginRemoteIsNotOnGithub')
   const branch = (await git(path, ['branch', '--show-current'])).trim()
   if (!branch) return { pr: null, branch: null, checks: [], comments: [] }

@@ -10,7 +10,7 @@ import { checkState, checkSummary, prStateLabel, sortChecks, type Check, type Ch
 export interface Comment { kind: 'comment' | 'review'; at?: number; body: string; state?: string; url: string | null; author: string; bot: boolean }
 export interface PullInfo {
   branch?: string | null; pr?: { number: number; title: string; state: string; draft: boolean; url: string; updatedAt?: number } | null
-  checks?: Check[]; comments?: Comment[]; error?: string; loading?: boolean; at?: number
+  checks?: Check[]; comments?: Comment[]; error?: string; reason?:string; loading?: boolean; at?: number
 }
 
 const stateIcons: Record<CheckState, 'x' | 'circle' | 'checkCircle' | 'minus'> = { failed: 'x', pending: 'circle', success: 'checkCircle', skipped: 'minus' }
@@ -31,10 +31,17 @@ function Summary({ checks }: { checks: Check[] }) {
 }
 
 /** One project's pull request: its state, the checks by state, and the comments and reviews with a people/bots filter. */
-export function Checks({ info, refresh }: { info?: PullInfo; refresh: () => void }) {
+export function Checks({ info, refresh,project }: { project:()=>void; info?: PullInfo; refresh: () => void }) {
   const [filter, setFilter] = useState<'all' | 'people' | 'bots'>('all')
   if (!info || (info.loading && !info.at)) return <p className="explorer-note" role="status">{t('loadingPullRequest')}</p>
-  if (info.error) return <div className="explorer-empty"><p role="alert">{info.error}</p><button type="button" onClick={refresh}><Icon name="refresh"/>{t('tryAgain')}</button></div>
+  if(info.error){
+    const remote=info.reason==='githubOriginMissing'||info.reason==='theOriginRemoteIsNotOnGithub'
+    const setup=info.reason==='githubSignIn'||info.reason==='installTheGithubCliGhToSeePull'
+    return <div className="explorer-empty"><p role="alert">{info.error}</p>
+      {remote?<button type="button" onClick={project}>{t('viewProjectSetup')}</button>:
+        !setup&&<button type="button" onClick={refresh}><Icon name="refresh"/>{t('retryQuery')}</button>}
+    </div>
+  }
   if (!info.pr) return <div className="explorer-empty"><p>{info.branch ? t('noPullRequestForBranch', info.branch) : t('theCheckoutIsNotOnABranch')}</p></div>
   const { pr } = info, checks = sortChecks(info.checks ?? []), comments = info.comments ?? []
   const people = comments.filter(c => !c.bot).length, bots = comments.length - people

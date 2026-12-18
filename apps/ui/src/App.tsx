@@ -492,7 +492,7 @@ export function App() {
       <h2 className="sr-only" id="explorer-region-title">{t('activityExplorer')}</h2>
       <RightSidebar key={sessionKey(activity.target)} activity={activity} revision={projectRevision} host={host} activeFile={activeFile}
         activeDiff={activeDocument?.kind==='diff' ? activeDocument : undefined}
-        observing={explorerVisible} close={toggleExplorer} onManage={()=>navigate(activity.target,'manage')}/>
+        observing={explorerVisible} onProject={id=>{setProjectId(id);openProjects()}} close={toggleExplorer} onManage={()=>navigate(activity.target,'manage')}/>
     </aside>}
     {explorerVisible && !explorerCollapsed && <ExplorerResizer width={explorerWidth} resize={setExplorerWidth}/>}
     {drawer && <button type="button" className="drawer-backdrop" aria-label={t('closePanel')} onClick={()=>setDrawer(undefined)}/>}

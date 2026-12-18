@@ -1,7 +1,7 @@
 import { shortcut } from '../settings/keyboard'
 import { t } from '../settings/text'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { changedCount, command, type Status, type Target } from '@mirai/contracts'
+import { ApplicationError, changedCount, command, type Status, type Target } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import { MenuButton } from '../ui/Menu'
 import { errorText, useAction } from '../ui/useAction'
@@ -88,7 +88,7 @@ function usePulls(activity: Activity, projects: WorkspaceProject[], observing: b
       try {
         const info = await window.mirai!.command(command('github.pr', checkoutTarget(latest.current.activity, project))) as unknown as PullInfo
         setPulls(s => ({ ...s, [project.projectId]: { ...info, at: Date.now() } }))
-      } catch (err) { setPulls(s => ({ ...s, [project.projectId]: { error: errorText(err), at: Date.now() } })) }
+      } catch (err) { setPulls(s => ({ ...s, [project.projectId]: { error: errorText(err), reason:err instanceof ApplicationError?err.issue.code:undefined, at: Date.now() } })) }
     }))
   }, [])
   const all = Object.values(pulls).flatMap(p => p.checks ?? [])
@@ -101,10 +101,10 @@ function usePulls(activity: Activity, projects: WorkspaceProject[], observing: b
  * The activity's right panel. Arquivos is one tree whose roots are the activity's own folder (Rascunhos) and each project's checkout;
  * Alterações and Verificações list the same projects, one group each. Nothing here depends on a project chosen elsewhere.
  */
-export function RightSidebar({ activity, revision, host, activeFile, activeDiff, observing, close, onManage }: {
+export function RightSidebar({ activity, revision, host, activeFile, activeDiff, observing, close, onManage, onProject }: {
   activity: Activity; revision: number; host: TreeHost; activeFile?: { target: Target; path: string }; observing:boolean
   activeDiff?: { target: Target; file?: string; staged?: boolean }
-  close: () => void; onManage: () => void
+  close: () => void; onManage: () => void; onProject?:(id:string)=>void
 }) {
   const { projects, error: projectsError } = useWorkspaceProjects(activity.target, revision)
   const [view, setView] = useState<SavedView>(() => readView(localStorage, activity.id))
@@ -259,7 +259,7 @@ export function RightSidebar({ activity, revision, host, activeFile, activeDiff,
               ? <Changes target={checkoutTarget(activity, p)} project={p} entry={statuses[p.projectId]} archived={!!activity.archived} open={host.open}
                 active={activeDiff && sameFolder(activeDiff.target, checkoutTarget(activity,p)) ? activeDiff : undefined}
                 onStatus={status => setStatus(p.projectId, status)}/>
-              : <Checks info={pulls[p.projectId]} refresh={() => void readPulls(p.projectId)}/>}
+              : <Checks project={()=>onProject?onProject(p.projectId):onManage()} info={pulls[p.projectId]} refresh={() => void readPulls(p.projectId)}/>}
           </Group>))}
       </div>
     </div>

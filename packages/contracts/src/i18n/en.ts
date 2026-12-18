@@ -241,6 +241,8 @@ export const enErrors = {
   theFileChangedOnDiskYourDraftWas: "The file changed on disk. Your draft was preserved.",
   theFolderChangedAfterCreationUndoWasCancelled: "The folder changed after creation. Undo was cancelled.",
   theMessageCannotBeEmpty: "The message cannot be empty",
+  githubOriginMissing: "Configure a GitHub remote named origin to see checks.",
+  githubSignIn: "Sign in to GitHub with gh auth login to see checks.",
   theOriginRemoteIsNotOnGithub: "The origin remote is not on GitHub",
   theOriginalFolderWasReplaced: "The original folder was replaced",
   theOriginatingConversationChangedReviewTheDestinationAnd: "The originating conversation changed. Review the destination and authorize again.",
@@ -375,6 +377,7 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    viewProjectSetup: "Open project",
     readDataAgain: "Reopen file",
     queryFailedShort: "Could not run the query.",
     queryLineError: "Error on line {0} of the query.",

@@ -854,7 +854,10 @@ test('comentários e reviews com bots separados', async t => {
 test('github.pr sem PR, sem gh e fora do GitHub', async t => {
   const f = await fixture(t)
   const { target, cwd } = f.checkout()
+  await assert.rejects(f.call('github.pr', target), /Configure o remoto origin do GitHub/)
+  gitIn(cwd,'remote','add','origin','https://gitlab.com/acme/api.git')
   await assert.rejects(f.call('github.pr', target), /O remote origin não está no GitHub/)
+  gitIn(cwd,'remote','remove','origin')
   gitIn(cwd, 'remote', 'add', 'origin', 'https://github.com/acme/api.git')
   const bin = join(f.dir, 'bin'); mkdirSync(bin)
   writeFileSync(join(bin, 'gh'), '#!/bin/sh\necho \'no pull requests found for branch "main"\' >&2\nexit 1\n', { mode: 0o755 })

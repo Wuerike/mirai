@@ -243,6 +243,8 @@ export const ptBRErrors = {
   theFileChangedOnDiskYourDraftWas: "O arquivo mudou no disco. O rascunho foi preservado.",
   theFolderChangedAfterCreationUndoWasCancelled: "A pasta mudou depois de criada; desfazer foi cancelado",
   theMessageCannotBeEmpty: "A mensagem não pode ficar vazia",
+  githubOriginMissing: "Configure o remoto origin do GitHub para ver verificações.",
+  githubSignIn: "Entre no GitHub usando gh auth login para ver verificações.",
   theOriginRemoteIsNotOnGithub: "O remote origin não está no GitHub",
   theOriginalFolderWasReplaced: "A pasta original foi substituída",
   theOriginatingConversationChangedReviewTheDestinationAnd: "A conversa de origem mudou. Confira o destino e autorize novamente.",
@@ -377,6 +379,7 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    viewProjectSetup: "Abrir projeto",
     readDataAgain: "Reabrir arquivo",
     queryFailedShort: "Não foi possível executar a consulta.",
     queryLineError: "Erro na linha {0} da consulta.",
