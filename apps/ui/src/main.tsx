@@ -12,7 +12,7 @@ await bootProfile()
 bootAppearance()
 applyCurrent()
 window.addEventListener("mirai-defaults",applyCurrent)
-void loadCatalog()
+void loadCatalog('startup')
 startKeyboard()
 document.documentElement.lang = locale()
 // Keep editor catalog initialization off the first render.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test,{before} from 'node:test'
-import {mkdir,writeFile,readFile} from 'node:fs/promises'
+import {mkdir,writeFile,readFile,rm} from 'node:fs/promises'
 import {join} from 'node:path'
 import {buildFixtures,desktop,waitFor} from './harness.mjs'
 
@@ -45,4 +45,39 @@ test('Unified themes apply directly and retain external selection during customi
  await choose('Day')
  await waitFor(page,()=>document.documentElement.style.getPropertyValue('--canvas')==='#193153')
  assert.equal((await settings())['workbench.colorTheme'],'Day')
+})
+
+test('Background theme copy survives restart without the VS Code extension',async t=>{
+ const page=await desktop(t)
+ const dir=join(page.dir,'extensions','offline')
+ await mkdir(dir,{recursive:true})
+ await writeFile(join(dir,'package.json'),JSON.stringify({version:'1.0.0',contributes:{
+  themes:[{label:'Offline',path:'colors.json'}],iconThemes:[{id:'offline-icons',path:'icons.json'}]
+ }}))
+ await writeFile(join(dir,'colors.json'),'{"colors":{"editor.background":"#193153"}}')
+ await writeFile(join(dir,'icons.json'),'{"file":"dot","iconDefinitions":{"dot":{"iconPath":"dot.svg"}}}')
+ await writeFile(join(dir,'dot.svg'),'<svg/>')
+ async function open(){
+  await waitFor(page,()=>document.querySelector('.rail-settings'))
+  await page.eval(()=>document.querySelector('.rail-settings').click())
+  await waitFor(page,()=>document.querySelector('[data-settings-page=appearance]'))
+  await page.eval(()=>document.querySelector('[data-settings-page=appearance]').click())
+  await waitFor(page,()=>document.querySelector('[data-theme-id="offline-icons"]'))
+ }
+ await page.restart()
+ await open()
+ assert.notEqual(await page.eval(()=>document.querySelector('[data-preference=theme]').value),'Offline')
+ await rm(dir,{recursive:true})
+ await page.restart()
+ await open()
+ for(const id of ['Offline','offline-icons']){
+  await page.eval(id=>{
+   const select=document.querySelector('[data-theme-id="'+id+'"]').closest('select')
+   select.value=id
+   select.dispatchEvent(new Event('change',{bubbles:true}))
+  },id)
+  await waitFor(page,id=>document.querySelector('[data-theme-id="'+id+'"]').closest('select').value===id,id)
+ }
+ await waitFor(page,()=>document.documentElement.style.getPropertyValue('--canvas')==='#193153')
+ if(process.env.MIRAI_EVIDENCE)await page.capture(join(process.env.MIRAI_EVIDENCE,'offline-themes.png'))
 })

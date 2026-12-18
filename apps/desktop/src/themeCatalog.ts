@@ -3,44 +3,64 @@ import type {LocalTheme} from '@mirai/contracts'
 import {discoverLocalThemes,discoverThemes} from './themeSources'
 import {readProfileFile,replaceProfileFile} from './profileFiles'
 const key=(t:LocalTheme)=>t.kind+'/'+t.id
-export async function installThemes(dir:string,themes:LocalTheme[]){
- const path=join(dir,'themes.json'),raw=await readProfileFile(path)
- const catalog=new Map((JSON.parse(raw??'[]') as LocalTheme[]).map(t=>[key(t),t]))
- for(const theme of themes)catalog.set(key(theme),{...theme,installed:true,update:undefined})
- await replaceProfileFile(path,raw,JSON.stringify([...catalog.values()]))
-}
 const discover=(root?:string)=>root?discoverThemes(root):discoverLocalThemes()
+
+// Persist only the normalized theme data. Update notices belong to this scan.
+async function mergeThemes(dir:string,sources:LocalTheme[],replace=false){
+ const path=join(dir,'themes.json')
+ const raw=await readProfileFile(path)
+ const installed=JSON.parse(raw??'[]') as LocalTheme[]
+ const catalog=new Map(installed.map(t=>[key(t),t]))
+ const updates=new Map<string,string>()
+ let changed=false
+ for(const theme of sources){
+  const id=key(theme)
+  const old=catalog.get(id)
+  if(old?.installed&&!replace){
+   if(theme.version.localeCompare(old.version,undefined,{numeric:true})>0)updates.set(id,theme.version)
+   continue
+  }
+  catalog.set(id,{...theme,installed:true,update:undefined})
+  changed=true
+ }
+ const items=[...catalog.values()]
+ if(changed)await replaceProfileFile(path,raw,JSON.stringify(items))
+ for(const item of items)item.update=updates.get(key(item))
+ return items
+}
+
+export async function installThemes(dir:string,themes:LocalTheme[]){
+ await mergeThemes(dir,themes,true)
+}
 export async function scanThemes(dir:string,root?:string){
  return mergeThemes(dir,await discover(root))
-}
-async function mergeThemes(dir:string,sources:LocalTheme[]){
- const installed=JSON.parse(await readProfileFile(join(dir,'themes.json'))??'[]') as LocalTheme[]
- const catalog=new Map(installed.map(t=>[key(t),t]))
- for(const theme of sources){
-  const old=catalog.get(key(theme))
-  if(old?.installed){
-   if(theme.version.localeCompare(old.version,undefined,{numeric:true})>0)old.update=theme.version
-  }else catalog.set(key(theme),theme)
- }
- return [...catalog.values()]
 }
 
 export function themeManager(dir:string,root?:string){
  let pending:LocalTheme[]=[]
  let detected:LocalTheme[]|undefined
- return async (action:string,id?:string,kind?:string,path?:string)=>{
+ async function run(action:string,id?:string,kind?:string,path?:string){
+  if(action==='cached')return {items:await mergeThemes(dir,[]),pending}
   if(action==='preview'&&path){
    const {loadThemes}=await import('./themePackage')
    pending=await loadThemes(path)
    if(!pending.length)throw Error('Nenhum tema compatível')
   }
-  if(!detected||action==='list')detected=await discover(root)
+  if(action==='list')detected=await discover(root)
   if(action==='install'){
+   detected??=await discover(root)
    const sources=[...pending,...detected]
    const item=sources.find(t=>t.kind===kind&&t.id===id)
    if(item)await installThemes(dir,[item])
    pending=pending.filter(t=>t!==item)
   }
-  return {items:await mergeThemes(dir,detected),pending}
+  return {items:await mergeThemes(dir,detected??[]),pending}
+ }
+ // Windows share a profile. Serialize scans and imports to avoid lost writes.
+ let queue=Promise.resolve()
+ return (...args:Parameters<typeof run>)=>{
+  const result=queue.then(()=>run(...args))
+  queue=result.then(()=>{},()=>{})
+  return result
  }
 }

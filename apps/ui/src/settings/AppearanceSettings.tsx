@@ -67,7 +67,7 @@ export function Appearance(){
       <h2>{en?'Import themes':'Importar temas'}</h2>
       <p role="status">{pending.length
         ?(en?'Choose an imported theme above to apply it.':'Escolha o tema importado nos seletores acima para aplicá-lo.')
-        :(en?'Themes from local VS Code extensions appear automatically.':'Os temas das extensões locais do VS Code aparecem automaticamente nos seletores acima.')}</p>
+        :(en?'Mirai saves a local copy of compatible VS Code themes when it starts.':'Ao iniciar, o Mirai salva uma cópia local dos temas compatíveis do VS Code.')}</p>
       <div className="settings-actions">
         <button type="button" disabled={busy} data-import-theme onClick={()=>void run('folder')}>{en?'Import folder':'Importar pasta'}</button>
         <button type="button" disabled={busy} onClick={()=>void run('vsix')}>{en?'Import VSIX':'Importar VSIX'}</button>

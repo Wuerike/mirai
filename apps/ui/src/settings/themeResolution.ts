@@ -38,6 +38,16 @@ export async function loadCatalog(action='list',theme?:LocalTheme){
  if(!api)return
  const seq=++request
  try{
+  if(action==='startup'){
+   const saved=await api('cached')
+   if(seq!==request)return
+   if(saved.items.length){
+    catalog={...saved,error:''}
+    applyCurrent()
+    for(const fn of listeners)fn()
+   }
+   action='list'
+  }
   let result=await api(action,theme?.id,theme?.kind)
   if(action==='folder'||action==='vsix'){
    const {values}=profile()

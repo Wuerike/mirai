@@ -504,7 +504,7 @@ test('VSC-05 AC-09 Settings and migration',()=>{
 })
 import {zipSync,strToU8} from 'fflate'
 import {loadThemes} from '../../desktop/src/themePackage'
-import {installThemes,scanThemes} from '../../desktop/src/themeCatalog'
+import {installThemes,scanThemes,themeManager} from '../../desktop/src/themeCatalog'
 import {resolveTheme} from '../../ui/src/settings/themeResolution'
 const manifest={version:'1.0.0',main:'main.js',contributes:{themes:[{label:'Demo',path:'themes/test.json'}]}}
 test('theme import reads declarative VSIX without running JavaScript',async t=>{
@@ -569,4 +569,34 @@ test('VS Code discovery merges versioned and classic installations with user ext
  assert.equal(themes.find(t=>t.id==='Modern')?.version,'10.0.0')
  assert.equal(themes.find(t=>t.id==='Classic')?.light,true)
  assert.equal(themes.find(t=>t.id==='minimal')?.label,'Minimal Icons')
+})
+
+test('background scan keeps unselected colors and icons after VS Code removal',async t=>{
+ const {dir}=profileFixture(t)
+ const root=join(dir,'extensions')
+ const ext=join(root,'demo')
+ mkdirSync(ext,{recursive:true})
+ const pkg={version:'1.0.0',contributes:{themes:[{label:'Unused',path:'theme.json'}],iconThemes:[{id:'icons',path:'icons.json'}]}}
+ writeFileSync(join(ext,'package.json'),JSON.stringify(pkg))
+ writeFileSync(join(ext,'theme.json'),'{"colors":{"editor.background":"#112233"},"tokenColors":[{"scope":"string"}]}')
+ writeFileSync(join(ext,'icons.json'),'{"file":"dot","iconDefinitions":{"dot":{"iconPath":"dot.svg"}}}')
+ writeFileSync(join(ext,'dot.svg'),'<svg/>')
+ const manager=themeManager(dir,root)
+ assert.equal((await manager('cached')).items.length,0)
+ await Promise.all([manager('list'),manager('list')])
+ const path=join(dir,'themes.json')
+ const first=await fs.stat(path)
+ writeFileSync(join(ext,'package.json'),JSON.stringify({...pkg,version:'2.0.0'}))
+ writeFileSync(join(ext,'theme.json'),'{"colors":{"editor.background":"#ffffff"}}')
+ assert.equal((await manager('list')).items[0].update,'2.0.0')
+ assert.equal((await fs.stat(path)).mtimeMs,first.mtimeMs)
+ rmSync(root,{recursive:true})
+ const restart=themeManager(dir,root)
+ const {items}=await restart('cached')
+ assert.deepEqual((await restart('list')).items,items)
+ assert.equal(items[0].colors['editor.background'],'#112233')
+ assert.equal(items[0].tokenColors.length,1)
+ assert.equal(items[0].update,undefined)
+ assert.match(items[1].images.dot,/^data:image\/svg\+xml;base64,/)
+ assert.ok(items.every(t=>t.installed))
 })
