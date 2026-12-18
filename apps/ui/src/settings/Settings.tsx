@@ -85,9 +85,9 @@ export function SettingsList({selected,select,search,setSearch,showResults}:{sel
   </section>
 }
 
-export function SettingsDetail({page,defaults,agents,configureAgents,search=emptySearch,setSearch=()=>{},focusSearch}:{
+export function SettingsDetail({page,defaults,agents,configureAgents,openGuide,search=emptySearch,setSearch=()=>{},focusSearch}:{
   page:SettingsPage;defaults:SessionDefaults;
-  agents:ReturnType<typeof useAgentInventory>;configureAgents?:()=>void;search?:SettingsSearch;setSearch?:(value:SettingsSearch)=>void;focusSearch:()=>void
+  agents:ReturnType<typeof useAgentInventory>;configureAgents?:()=>void;openGuide?:()=>void;search?:SettingsSearch;setSearch?:(value:SettingsSearch)=>void;focusSearch:()=>void
 }) {
   const {error,autosave}=useProfile()
   const [shortcutFilters,setShortcutFilters]=useState<ShortcutFilters>({query:'',categories:[]})
@@ -132,11 +132,11 @@ export function SettingsDetail({page,defaults,agents,configureAgents,search=empt
         {item.id==='preferences'?<PreferenceFields filter={filter}/>:item.id==='appearance'?<Appearance filter={filter}/>:item.id==='sessions'?<SessionFields defaults={defaults} apply={apply} agents={agents} filter={filter}/>:item.id==='archive'?<ArchiveDays defaults={defaults} apply={apply}/>:item.id==='shortcuts'?<Shortcuts only={filter} embedded searchable={page==='shortcuts'} filters={shortcutFilters} setFilters={setShortcutFilters}/>:null}
        </section>
       })}
-    </section>:page==='advanced'||page==='preferences'? <JsonSettings advanced={page==='advanced'}/> : page==='updates' ? <UpdateSettings/> : page==='sessions' ? <SessionFields defaults={defaults} apply={apply} agents={agents} configureAgents={configureAgents}/> : page==='shortcuts' ? <Shortcuts filters={shortcutFilters} setFilters={setShortcutFilters}/> : page==='appearance' ? <Appearance/> : <ArchiveDays defaults={defaults} apply={apply}/>}
+    </section>:page==='advanced'||page==='preferences'? <JsonSettings advanced={page==='advanced'}/> : page==='updates' ? <UpdateSettings/> : page==='sessions' ? <SessionFields defaults={defaults} apply={apply} agents={agents} configureAgents={configureAgents} openGuide={openGuide}/> : page==='shortcuts' ? <Shortcuts filters={shortcutFilters} setFilters={setShortcutFilters}/> : page==='appearance' ? <Appearance/> : <ArchiveDays defaults={defaults} apply={apply}/>}
   </Page>
 }
 
-export function SessionFields({defaults,apply,agents,configureAgents,filter}:{defaults:SessionDefaults;apply:(value:SessionDefaults)=>void;agents:ReturnType<typeof useAgentInventory>;configureAgents?:()=>void;filter?:Set<string>}){
+export function SessionFields({defaults,apply,agents,configureAgents,openGuide,filter}:{defaults:SessionDefaults;apply:(value:SessionDefaults)=>void;agents:ReturnType<typeof useAgentInventory>;configureAgents?:()=>void;openGuide?:()=>void;filter?:Set<string>}){
  const clients=agentOptions(agents.inventory)
  const agentUnavailable=unavailableConfiguration({},undefined,clients.find(client=>client.id===defaults.provider)?.status)==='agent'
  const show=(key:string)=>!filter||filter.has(key)
@@ -148,6 +148,7 @@ export function SessionFields({defaults,apply,agents,configureAgents,filter}:{de
     </select></PreferenceRow>}
     <DefaultModelFields key={defaults.provider} provider={defaults.provider} agents={agents} filter={filter}/>
     {!filter&&configureAgents&&<SettingsRow title={t('agentSetupTitle')}><div className="agent-configuration"><button type="button" className="ghost-button" onClick={configureAgents}>{t('agentSetupTitle')}</button>{agents.checking&&<p role="status">{t('agentSetupChecking')}</p>}</div></SettingsRow>}
+    {!filter&&openGuide&&<SettingsRow title={t('firstUseTitle')}><button type="button" className="ghost-button" data-open-first-use onClick={openGuide}>{t('firstUseOpen')}</button></SettingsRow>}
    </SettingsGroup>}
    {show('mirai.sessions.accessMode')&&<SettingsGroup group="access">
     <PreferenceRow name="mirai.sessions.accessMode" title={t('defaultAccessMode')} description={t('defaultAccessModeHint')}><AccessModePicker label={t('defaultAccessMode')} value={defaults.accessMode} onChange={accessMode=>apply({...defaults,accessMode})}/></PreferenceRow>

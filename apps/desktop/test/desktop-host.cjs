@@ -69,6 +69,7 @@ async function start() {
   let traceWatchReplies=false, fileSequence=0
   let pauseTabSave=false, resumeTabSave
   ipcMain.handle('mirai:command', async (_event, request) => {
+    if(request.action==='desktop.environments'&&existsSync(join(dir,'environment-unavailable')))return {ok:false,error:'Ambiente indisponível no ensaio'}
     if(request.action==='session.resume'&&existsSync(join(dir,'session-resume-failure')))
       return {ok:false,error:'Retomada interrompida no ensaio'}
     if (request.action==='usage.read' && existsSync(join(dir,'usage-error-'+request.payload.provider)))

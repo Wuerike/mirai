@@ -7837,3 +7837,243 @@ test('MOD-RECOVERY raciocínio confirmado incompatível',async t=>{
  assert.deepEqual(await storedModelConfiguration(page,target),{provider:'claude',model:'sonnet',effort:'high',accessMode:'full-access'})
  assert.equal(JSON.parse(await readFile(modelSettingsFile(page),'utf8'))['mirai.sessions.defaultEffort.claude'],'max')
 })
+
+const guideDialog='dialog.first-use-guide[open]',guideAgent=guideDialog+' select[aria-label="Agente padrão"]',guideModel=guideDialog+' select[aria-label="Modelo padrão"]',guideEffort=guideDialog+' select[aria-label="Raciocínio padrão"]',guideAccess=guideDialog+' select[aria-label="Modo de acesso padrão"]'
+const guideStep=(page,n)=>waitFor(page,(dialog,n)=>document.querySelector(`${dialog} [data-guide-step="${n}"]`),guideDialog,n)
+async function guideNext(page,n){
+ await waitFor(page,s=>document.querySelector(s+' [data-guide-next]')?.disabled===false,guideDialog)
+ await themeClick(page,guideDialog+' [data-guide-next]');if(n)await guideStep(page,n)
+}
+async function guideBack(page,n){await themeClick(page,guideDialog+' [data-guide-back]');await guideStep(page,n)}
+async function guideSkip(page){await themeClick(page,guideDialog+' [data-guide-skip]');await waitFor(page,s=>!document.querySelector(s),guideDialog)}
+async function guideOpenManually(page){
+ await openAgentSettings(page);await themeClick(page,'[data-open-first-use]');await guideStep(page,1)
+}
+async function guideToProject(page){await guideNext(page,2);await guideNext(page,3);await guideNext(page,4)}
+
+test('MOD-GUIDE novo perfil e conclusão',async t=>{
+ const page=await desktop(t,'picker',{freshProfile:true,catalogPending:'codex'})
+ t.after(()=>writeFile(join(page.dir,'liberar-catalogo-codex'),'').catch(()=>{}))
+ await t.test('MOD-05 AC-01',async()=>{
+  await guideStep(page,1)
+  assert.equal(await page.eval(s=>!!document.querySelector(s),guideDialog),true)
+  assert.equal(await page.eval(()=>!!document.querySelector('dialog.agent-setup[open]')),false)
+ })
+ await t.test('MOD-05 AC-03',async()=>{
+  assert.deepEqual(await page.eval(s=>[...document.querySelectorAll(s+' .first-use-steps li')].map(li=>li.textContent.slice(1)),guideDialog),['Agente','Modelo e raciocínio','Aprovação','Primeiro projeto'])
+  await waitFor(page,s=>document.querySelector(s+' option[value="claude"]')?.disabled===false,guideAgent)
+  assert.equal(await defaultValue(page,guideAgent),'claude')
+  await selectDefaultControl(page,guideAgent,'codex')
+  await guideNext(page,2)
+ })
+ await t.test('MOD-05 AC-07',async()=>{
+  await waitFor(page,s=>[...document.querySelectorAll(s+' [role=status]')].some(el=>el.textContent.includes('Consultando modelos')),guideDialog)
+  await writeFile(join(page.dir,'falhar-catalogo-codex'),'');await writeFile(join(page.dir,'liberar-catalogo-codex'),'')
+  await waitFor(page,s=>[...document.querySelectorAll(s+' [role=alert]')].some(el=>el.textContent.includes('Não foi possível consultar modelos')),guideDialog)
+  await removeFile(join(page.dir,'falhar-catalogo-codex'))
+  await themeClick(page,guideDialog+' [data-setting-key="mirai.sessions.defaultModel.codex"] .save-failure button')
+  await waitDefaultOptions(page,guideModel,['default','gpt','mini','shared'])
+  await selectDefaultControl(page,guideModel,'gpt');await waitDefaultOptions(page,guideEffort,['default','medium','high','xhigh'])
+  await selectDefaultControl(page,guideEffort,'high')
+ })
+ await t.test('MOD-05 AC-09',async()=>{
+  await guideBack(page,1);assert.equal(await defaultValue(page,guideAgent),'codex')
+  await guideNext(page,2);assert.equal(await defaultValue(page,guideModel),'gpt');assert.equal(await defaultValue(page,guideEffort),'high')
+  await guideNext(page,3)
+ })
+ await t.test('MOD-05 AC-08',async()=>{
+  assert.deepEqual(await optionValues(page,guideAccess),['ask-for-approval','full-access'])
+  await selectDefaultControl(page,guideAccess,'ask-for-approval')
+  await waitFor(page,s=>document.querySelector(s+' .first-use-content')?.textContent.includes('Pede aprovação para editar'),guideDialog)
+ })
+ await t.test('MOD-05 AC-06',async()=>{
+  const file=JSON.parse(await readFile(modelSettingsFile(page),'utf8'))
+  assert.equal(file['mirai.sessions.defaultAgent'],'codex')
+  assert.equal(file['mirai.sessions.defaultModel.codex'],'gpt');assert.equal(file['mirai.sessions.defaultEffort.codex'],'high')
+  assert.equal(file['mirai.sessions.accessMode'],'ask-for-approval')
+  await guideNext(page,4)
+ })
+ const repo=await projectRepository(page,'primeiro-projeto'),invalid=join(page.dir,'pasta-sem-git')
+ await mkdir(invalid,{recursive:true})
+ await t.test('MOD-06 AC-01',async()=>{
+  await waitFor(page,s=>document.querySelector(s+' .clone-form .folder-trigger'),guideDialog)
+  await page.folders([repo,invalid]);await themeClick(page,guideDialog+' .clone-form .folder-trigger')
+  await waitFor(page,s=>document.querySelectorAll(s+' .clone-entry').length===2,guideDialog)
+  assert.match(await page.eval(s=>document.querySelector(s+' .clone-form').textContent,guideDialog),/primeiro-projeto/)
+  assert.ok(await page.eval(s=>!!document.querySelector(s+' .clone-entry .choice-trigger'),guideDialog))
+ })
+ await t.test('MOD-06 AC-04',async()=>{
+  await themeClick(page,guideDialog+' .clone-form [type=submit]')
+  await waitFor(page,s=>document.querySelector(s+' .first-use-projects')?.textContent.includes('primeiro-projeto')&&document.querySelector(s+' .clone-entry [role=alert]'),guideDialog)
+  assert.ok(await page.eval(s=>!!document.querySelector(s+' .clone-entry [role=alert]'),guideDialog))
+  assert.match(await page.eval(s=>document.querySelector(s+' .first-use-projects').textContent,guideDialog),/primeiro-projeto/)
+  await themeClick(page,guideDialog+' .clone-entry button.ghost-button')
+ })
+ await t.test('MOD-06 AC-02',async()=>{
+  const projects=(await packCommand(page,'catalog.list',projectEnvironment(page))).projects
+  assert.ok(projects.some(project=>project.path===repo&&project.reference==='main'))
+ })
+ await t.test('MOD-GUIDE projeto salvo preservado ao pular',async()=>{
+  await guideSkip(page)
+  assert.ok((await packCommand(page,'catalog.list',projectEnvironment(page))).projects.some(project=>project.path===repo))
+  assert.equal(JSON.parse(await readFile(modelSettingsFile(page),'utf8'))['mirai.sessions.defaultEffort.codex'],'high')
+  await guideOpenManually(page);await guideToProject(page)
+  await waitFor(page,s=>document.querySelector(s+' .first-use-projects')?.textContent.includes('primeiro-projeto'),guideDialog)
+ })
+ await t.test('MOD-05 AC-12',async()=>{
+  await guideNext(page);await waitFor(page,s=>!document.querySelector(s),guideDialog)
+  await page.eval(()=>document.querySelector('button[aria-label^="Atividades"]').click())
+  await waitFor(page,()=>document.querySelector('.picker-trigger'))
+  await newTab(page,'Nova sessão')
+  await waitFor(page,()=>document.querySelector('.workspace-tab[data-selected=true]')?.textContent.includes('Sessão 2'))
+  assert.deepEqual(await storedModelConfiguration(page,await selectedConversation(page)),{provider:'codex',model:'gpt',effort:'high',accessMode:'ask-for-approval'})
+  assert.equal(JSON.parse(await readFile(join(page.dir,'electron','first-use.json'),'utf8')).status,'completed')
+  await page.restart();await waitFor(page,()=>document.querySelector('.picker-trigger'))
+  assert.equal(await page.eval(s=>!!document.querySelector(s),guideDialog),false)
+ })
+})
+
+test('MOD-GUIDE agentes indisponíveis, pular e reabrir',async t=>{
+ const page=await desktop(t,'setup',{freshProfile:true})
+ await guideStep(page,1)
+ await t.test('MOD-05 AC-05',async()=>{
+  await waitFor(page,s=>document.querySelectorAll(s+' [data-agent-status="missing"]').length===4,guideDialog)
+  assert.deepEqual(await optionValues(page,guideAgent),[])
+  assert.equal(await page.eval(s=>document.querySelector(s+' [data-guide-next]').disabled,guideDialog),true)
+ })
+ await t.test('MOD-05 AC-10',async()=>{
+  await writeFile(join(page.dir,'agent-status-claude'),'failed');await writeFile(join(page.dir,'agent-status-opencode'),'login');await writeFile(join(page.dir,'agent-status-copilot'),'incompatible')
+  await themeClick(page,guideDialog+' .first-use-agent-actions button.ghost-button')
+  await waitFor(page,s=>!!document.querySelector(s+' [data-agent-status="failed"]')&&!!document.querySelector(s+' [data-agent-status="login"]'),guideDialog)
+  assert.ok(await page.eval(s=>!document.querySelector(s+' [data-guide-skip]').disabled&&!document.querySelector(s+' .first-use-agent-actions button.ghost-button').disabled,guideDialog))
+ })
+ await t.test('MOD-05 AC-04',async()=>{
+  assert.ok(await page.eval(s=>!!document.querySelector(s+' [data-agent-status="incompatible"]')&&!!document.querySelector(s+' [data-agent-status="missing"]'),guideDialog))
+  await themeClick(page,guideDialog+' .first-use-agent-actions button:not(.ghost-button)')
+  await waitAgentText(page,'Configurar agentes')
+  assert.ok(await page.eval(()=>!!document.querySelector('[data-install-agent="codex"]:not(:disabled)')))
+  assert.match(await page.eval(()=>document.querySelector('dialog.agent-setup').textContent),/Entrar no OpenCode|Autenticar OpenCode|Autenticação pendente/)
+  await clickAgentButton(page,'Continuar sem agente')
+  await writeFile(join(page.dir,'agent-present-codex'),'installed')
+  await themeClick(page,guideDialog+' .first-use-agent-actions button.ghost-button')
+  await waitFor(page,s=>document.querySelector(s+' option[value="codex"]')?.disabled===false,guideAgent)
+  await selectDefaultControl(page,guideAgent,'codex')
+  await waitFor(page,s=>!document.querySelector(s+' [data-guide-next]').disabled,guideDialog)
+ })
+ await t.test('MOD-05 AC-11',async()=>{
+  await guideSkip(page)
+  assert.equal(JSON.parse(await readFile(modelSettingsFile(page),'utf8'))['mirai.sessions.defaultAgent'],'codex')
+  assert.equal(await page.eval(()=>!!document.querySelector('dialog.agent-setup[open]')),false)
+  await waitFor(page,()=>document.querySelector('button[aria-label="Nova aba"]'))
+  await newTab(page,'Nova sessão');await waitFor(page,()=>document.querySelector('.workspace-tab[data-selected=true]')?.textContent.includes('Sessão 2'))
+  assert.equal((await storedModelConfiguration(page,await selectedConversation(page))).provider,'codex')
+ })
+ await t.test('MOD-05 AC-13',async()=>{
+  await page.restart();await waitFor(page,()=>document.querySelector('.picker-trigger'))
+  assert.equal(await page.eval(s=>!!document.querySelector(s),guideDialog),false)
+  assert.equal(JSON.parse(await readFile(join(page.dir,'electron','first-use.json'),'utf8')).status,'skipped')
+ })
+ await t.test('MOD-05 AC-14',async()=>{
+  await guideOpenManually(page)
+  assert.equal(await defaultValue(page,guideAgent),'codex')
+  await guideNext(page,2)
+  assert.equal(await defaultValue(page,guideModel),'default')
+  assert.equal(await defaultValue(page,guideEffort),'default')
+  await guideSkip(page)
+ })
+ await t.test('MOD-06 AC-05',async()=>{
+  assert.deepEqual((await packCommand(page,'catalog.list',projectEnvironment(page))).projects,[])
+  await clickAgentControl(page,'.activity-rail button[aria-label="Projetos"]')
+  await waitFor(page,()=>document.querySelector('.clone-form .folder-trigger'))
+  assert.ok(await page.eval(()=>!!document.querySelector('.clone-form .folder-trigger')))
+ })
+})
+
+test('MOD-GUIDE perfil anterior e projeto cadastrado',async t=>{
+ const page=await pickerConversation(t)
+ await t.test('MOD-05 AC-02',async()=>{
+  assert.equal(await page.eval(s=>!!document.querySelector(s),guideDialog),false)
+  await guideOpenManually(page);assert.ok(await page.eval(s=>!!document.querySelector(s),guideDialog))
+ })
+ await guideSkip(page)
+ const repo=await projectRepository(page,'projeto-existente')
+ await packCommand(page,'project.save',projectEnvironment(page),{path:repo,reference:'main'})
+ // The guide reads the existing catalog again when re-opened.
+ await themeClick(page,'[data-open-first-use]');await guideStep(page,1)
+ await guideToProject(page)
+ await t.test('MOD-06 AC-03',async()=>{
+  await waitFor(page,s=>document.querySelector(s+' .first-use-projects')?.textContent.includes('projeto-existente'),guideDialog)
+  assert.equal(await page.eval(s=>document.querySelector(s+' [data-guide-next]').disabled,guideDialog),false)
+  await guideNext(page);await waitFor(page,s=>!document.querySelector(s),guideDialog)
+ })
+})
+
+test('MOD-GUIDE controles responsivos e idiomas',async t=>{
+ const page=await desktop(t,'picker',{freshProfile:true})
+ await guideStep(page,1);await guideNext(page,2)
+ await t.test('MOD-06 AC-06',async()=>{
+  for(const size of [[1280,840],[700,480]]){
+   await page.resize(size)
+   for(const selector of [guideModel,guideEffort,guideDialog+' [data-guide-back]',guideDialog+' [data-guide-skip]',guideDialog+' [data-guide-next]']){
+    const reachable=await page.eval(s=>{const el=document.querySelector(s);el.scrollIntoView({block:'nearest'});el.focus();const r=el.getBoundingClientRect();return document.activeElement===el&&r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth},selector)
+    assert.equal(reachable,true,selector+' '+size)
+   }
+   await evidence(page,`guia-configuracao-${size[0]}`)
+  }
+  await page.eval(s=>document.querySelector(s).focus(),guideModel);await page.key('Tab')
+  assert.ok(await page.eval(s=>document.querySelector(s).contains(document.activeElement),guideDialog))
+ })
+ await t.test('MOD-06 AC-07',async()=>{
+  const file=modelSettingsFile(page),values=JSON.parse(await readFile(file,'utf8'))
+  await writeFile(file,JSON.stringify({...values,'mirai.locale':'en'}))
+  await waitFor(page,s=>document.documentElement.lang==='en'&&document.querySelector(s)?.getAttribute('aria-label')==='Initial setup',guideDialog)
+  assert.ok(await page.eval(s=>!!document.querySelector(s+' select[aria-label="Default model"]')&&!!document.querySelector(s+' select[aria-label="Default reasoning"]'),guideDialog))
+  assert.equal(await page.eval(s=>document.querySelector(s+' [data-guide-skip]').textContent,guideDialog),'Skip guide')
+  await writeFile(file,JSON.stringify({...values,'mirai.locale':'pt-BR'}))
+  await waitFor(page,s=>document.querySelector(s)?.getAttribute('aria-label')==='Configuração inicial',guideDialog)
+  await guideSkip(page)
+ })
+})
+
+
+test('MOD-GUIDE retry de descoberta do ambiente',async t=>{
+ const page=await desktop(t,'picker',{freshProfile:true,environmentUnavailable:true})
+ await guideStep(page,1)
+ await waitFor(page,s=>document.querySelector(s+' .first-use-content')?.textContent.includes('Aguardando um ambiente disponível'),guideDialog)
+ assert.equal(await page.eval(s=>document.querySelector(s+' [data-guide-skip]').disabled,guideDialog),false)
+ await removeFile(join(page.dir,'environment-unavailable'))
+ await themeClick(page,guideDialog+' .first-use-content button')
+ await waitFor(page,s=>document.querySelector(s+' option[value="claude"]')?.disabled===false,guideAgent)
+ await guideNext(page,2);await guideSkip(page)
+})
+
+test('MOD-GUIDE Settings e correção acessíveis em janela estreita',async t=>{
+ const page=await pickerConversation(t)
+ await openAgentSettings(page)
+ for(const size of [[1280,840],[700,480]]){
+  await page.resize(size)
+  for(const selector of [defaultAgent,settingsModel,settingsEffort]){
+   assert.ok(await page.eval(s=>{const el=document.querySelector(s);el.scrollIntoView({block:'nearest'});el.focus();const r=el.getBoundingClientRect();return document.activeElement===el&&r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth},selector))
+  }
+ }
+ await page.resize([1280,840]);await modelDefaultsOnDisk(page,{'mirai.sessions.defaultModel.claude':'removed'})
+ await page.eval(()=>document.querySelector('button[aria-label^="Atividades"]').click())
+ await newTab(page,'Nova sessão');await waitFor(page,()=>document.querySelector('.picker-trigger.picker-unavailable'))
+ for(const size of [[1280,840],[700,480]]){
+  await page.resize(size);await openRealPicker(page)
+  assert.ok(await page.eval(()=>{const r=document.querySelector('.model-catalog-menu:popover-open').getBoundingClientRect();return r.top>=-1&&r.bottom<=innerHeight+1&&r.left>=-1&&r.right<=innerWidth+1}))
+  await page.key('Escape')
+  await evidence(page,`picker-configuracao-indisponivel-${size[0]}`)
+ }
+})
+
+
+test('MOD-GUIDE pular sem ambiente e reiniciar',async t=>{
+ const page=await desktop(t,'setup',{freshProfile:true,environmentUnavailable:true})
+ await guideStep(page,1);await guideSkip(page)
+ await removeFile(join(page.dir,'environment-unavailable'));await page.restart()
+ await waitFor(page,()=>document.querySelector('.picker-trigger'))
+ await openAgentSettings(page)
+ await waitFor(page,()=>[...document.querySelectorAll('.settings-detail [role=alert]')].some(el=>el.textContent.includes('O agente configurado não está disponível')))
+ assert.equal(await page.eval(()=>!!document.querySelector('dialog.agent-setup[open],dialog.first-use-guide[open]')),false)
+})

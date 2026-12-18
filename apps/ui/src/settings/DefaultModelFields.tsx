@@ -11,7 +11,7 @@ import {updateSettings,useProfile} from './profile'
 import {t} from './text'
 import type {useAgentInventory} from './useAgentInventory'
 
-export function DefaultModelFields({provider,agents,filter}:{provider:ProviderName;agents:ReturnType<typeof useAgentInventory>;filter?:Set<string>}){
+export function DefaultModelFields({provider,agents,filter,onValidity}:{provider:ProviderName;agents:ReturnType<typeof useAgentInventory>;filter?:Set<string>;onValidity?:(valid:boolean)=>void}){
   const {target,catalogRevisions,inventory}=agents
   const revision=catalogRevisions?.[provider]
   const agentStatus=inventory?.clients.find(client=>client.id===provider)?.status
@@ -63,13 +63,15 @@ export function DefaultModelFields({provider,agents,filter}:{provider:ProviderNa
 
   const levels=orderedEfforts(selected?.efforts??[]).filter(value=>value!=='default')
   const modelDefaultName=defaultRow?.displayName??effective
-  const effortDefault=selected?.defaultEffort??(model==='default'&&isEffortLevel(data?.currentEffort)?data.currentEffort:undefined)
+  const effortDefault=model==='default'&&isEffortLevel(data?.currentEffort)?data.currentEffort:selected?.defaultEffort
   const modelOrigin=model==='default'?t('defaultFromProvider')+(modelDefaultName?' · '+modelDefaultName:''):t('defaultFromUser')
   const effortOrigin=effort==='default'?t('defaultFromProvider')+(effortDefault?' · '+effortLabel(effortDefault):''):t('defaultFromUser')
   const loading=ready&&(!status||status.loading)
   const visible=(name:string)=>!filter||filter.has(name)
   const modelInList=model==='default'||models.some(row=>row.value===model)
   const issue=unavailableConfiguration({model,effort},status?.error?undefined:data as ChatModelCatalogSnapshot|undefined,agentStatus)
+  const valid=ready&&!issue&&(model==='default'||modelInList&&!loading&&!status?.error)&&(effort==='default'||levels.includes(effort))
+  useEffect(()=>onValidity?.(valid),[onValidity,valid])
 
   async function chooseModel(value:string){
     const generation=++changeGeneration.current

@@ -31,6 +31,7 @@ import { SessionDefaultsContext, readSessionDefaults } from './sessions/defaults
 import { ActivityResume, SessionRow, TitleSuggestion } from './sessions/SessionActions'
 import { SettingsDetail, SettingsList, settingsTitle, type SettingsPage } from './settings/Settings'
 import { AgentSetup } from './settings/AgentSetup'
+import {FirstUseGuide} from './settings/FirstUseGuide'
 import { useAgentInventory } from './settings/useAgentInventory'
 import { preloadModelCatalog } from './chat/useModelCatalog'
 import { ExplorerResizer, SidebarResizer, panelGap, rail as railWidth, useExplorerWidth, useSidebarWidth } from './SidebarResizer'
@@ -48,7 +49,11 @@ import './styles/editor.css'
 
 import { useLocale } from './settings/locale'
 
-export function App() {
+export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseError=''}:{autoOpenGuide?:boolean;skipInitialAgentSetup?:boolean;firstUseError?:string}={}) {
+  const [guideOpen,setGuideOpen]=useState(autoOpenGuide)
+  const [guideFinishing,setGuideFinishing]=useState(false)
+  const [guideIssue,setGuideIssue]=useState<{message:string;status?:'skipped'|'completed'}|undefined>(firstUseError?{message:firstUseError}:undefined)
+  const suppressNextSetup=useRef(skipInitialAgentSetup)
   const language = useLocale()
   const [endIssue, setEndIssue] = useState<{row:string; target:Target; error:unknown}>()
   const [resolution, setResolution] = useState<string>()
@@ -79,7 +84,7 @@ export function App() {
       window.removeEventListener('keydown', dismiss)
     }
   }, [drawer])
-  const { environments, loading } = useEnvironments()
+  const { environments, loading, retry:retryEnvironments } = useEnvironments()
   const [selected, select] = useState<string>()
   const [collapsedActivity, setCollapsedActivity] = useState<string>()
   const focusComposer=useRef<string>(undefined)
@@ -180,7 +185,7 @@ export function App() {
   const setupKey=setupTarget&&stripKey(setupTarget)
   const [openSetup,setOpenSetup]=useState<string>()
   const assessedSetups=useRef(new Set<string>())
-  const agents=useAgentInventory(setupTarget,!!setupKey&&openSetup===setupKey)
+  const agents=useAgentInventory(setupTarget,guideOpen||!!setupKey&&openSetup===setupKey)
   const activeTarget=useRef(current?.target)
   activeTarget.current=current?.target
   const activeSessionKey=current?.key,activeProvider=current?.provider??'claude'
@@ -193,12 +198,18 @@ export function App() {
   },[activeSessionKey,activeProvider,scopeConnected,activity?.archived,inventory,catalogRevisions])
   const inventoryId=agents.inventory?.environmentId
   useEffect(()=>{
-    if(!setupKey||agents.checking||(!inventoryId&&!agents.error))return
+    if(guideOpen||!setupKey||agents.checking||(!inventoryId&&!agents.error))return
     const id=inventoryId??setupKey
+    if(suppressNextSetup.current){
+      suppressNextSetup.current=false
+      assessedSetups.current.add(id)
+      localStorage.setItem('mirai:agent-setup:'+id,'continued')
+      return
+    }
     if(assessedSetups.current.has(id))return
     if(agents.inventory?.clients.some(client=>client.status==='ready') || localStorage.getItem('mirai:agent-setup:'+id))assessedSetups.current.add(id)
     else setOpenSetup(setupKey)
-  },[setupKey,agents.inventory,agents.error,agents.checking,inventoryId])
+  },[guideOpen,setupKey,agents.inventory,agents.error,agents.checking,inventoryId])
   function dismissAgentSetup(){
     const id=inventoryId??setupKey
     if(id){
@@ -206,6 +217,18 @@ export function App() {
       localStorage.setItem('mirai:agent-setup:'+id,'continued')
     }
     setOpenSetup(undefined)
+  }
+  function openGuide(){setOpenSetup(undefined);setGuideOpen(true)}
+  async function finishGuide(status:'skipped'|'completed'){
+    if(guideFinishing)return
+    setGuideFinishing(true)
+    try{await window.mirai?.finishFirstUse?.(status);setGuideIssue(undefined)}
+    catch(error){setGuideIssue({message:errorText(error),status})}
+    finally{
+      if(!inventoryId)suppressNextSetup.current=true
+      dismissAgentSetup()
+      setGuideOpen(false);setGuideFinishing(false)
+    }
   }
   const environmentEvents=currentEnv?.events
   const sessionGroups=useMemo(()=>projectActivitySessionGroups(sessions,environments.flatMap(env=>env.events)),[sessions,environments])
@@ -454,10 +477,11 @@ export function App() {
     <main id="workspace-main" inert={!!drawer}>
       {viewTitle && !(showChat && !activity?.archived) && <h1 className="sr-only">{viewTitle}</h1>}
       {environments.filter(env=>env.error).map(env=><Notice key={env.id} className="main-notice" role="status">{env.issue ? formatMessage(env.issue,language) : env.error}</Notice>)}
+      {guideIssue&&<Notice tone="warn" role="alert" actions={guideIssue.status&&<button type="button" onClick={()=>void finishGuide(guideIssue.status!)}>{t('retryProjectPreparation')}</button>}>{t('firstUseStateFailed')} {guideIssue.message}</Notice>}
       {tabError && <Notice tone="error" className="main-notice" role="alert">{tabError}</Notice>}
       {catalogError && projectsView && <Notice tone="error" className="main-notice" role="alert">{catalogError}</Notice>}
       {settingsView ? <SettingsDetail key={settingsPage} page={settingsPage} defaults={defaults} search={settingsSearch} setSearch={setSettingsSearch} focusSearch={()=>{setNavPinned(true);if(navCollapsed)setDrawer('navigation');else setDrawer(undefined);requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('[data-settings-search]')?.focus())}}
-        agents={agents} configureAgents={setupKey?()=>setOpenSetup(setupKey):undefined}/> : projectsView ? loaded && (adding || !project ? <ProjectAdd environmentId={chosen.id} registered={catalog.projects.map(p=>p.path)}
+        agents={agents} openGuide={openGuide} configureAgents={setupKey?()=>setOpenSetup(setupKey):undefined}/> : projectsView ? loaded && (adding || !project ? <ProjectAdd environmentId={chosen.id} registered={catalog.projects.map(p=>p.path)}
           onSaved={async paths=>{
             const saved=(await refreshCatalog()).find(p=>p.path===paths.at(-1))
             if(saved){setProjectId(saved.id);setAdding(false)}
@@ -502,6 +526,7 @@ export function App() {
     {explorerVisible && !explorerCollapsed && <ExplorerResizer width={explorerWidth} resize={setExplorerWidth}/>}
     {drawer && <button type="button" className="drawer-backdrop" aria-label={t('closePanel')} onClick={()=>setDrawer(undefined)}/>}
   </div><SubscriptionFooter updatesVisible={settingsView&&settingsPage==='updates'} target={setupTarget} inventory={agents.inventory} checking={agents.checking}/>
-    {setupTarget&&openSetup===setupKey&&<AgentSetup key={setupKey} target={setupTarget} state={agents} dismiss={dismissAgentSetup}/>}
+    {guideOpen&&<FirstUseGuide defaults={defaults} agents={agents} onRetryEnvironment={retryEnvironments} finishing={guideFinishing} onClose={status=>void finishGuide(status)} onProjectsChanged={()=>void refreshCatalog().catch(()=>{})}/>}
+    {!guideOpen&&setupTarget&&openSetup===setupKey&&<AgentSetup key={setupKey} target={setupTarget} state={agents} dismiss={dismissAgentSetup}/>}
   </div></SessionDefaultsContext.Provider>
 }

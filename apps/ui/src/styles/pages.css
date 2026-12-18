@@ -415,3 +415,26 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .theme-color-preview { display:grid; gap:6px; padding:10px; border-radius:var(--r-md); }
 .theme-icon-preview { display:flex; flex-wrap:wrap; gap:10px; color:var(--text); }
 .theme-icon-preview > span { display:flex; align-items:center; gap:4px; }
+
+.first-use-guide { width:min(640px,calc(100vw - 32px)); max-height:min(88dvh,720px); }
+.first-use-guide .dialog-body { gap:18px; }
+.first-use-header h2 { font-size:var(--fs-xl); }
+.first-use-steps { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; margin:0; padding:0; list-style:none; }
+.first-use-steps li { display:grid; gap:5px; justify-items:start; color:var(--muted); font-size:var(--fs-sm); }
+.first-use-steps li > span { display:grid; place-items:center; border:1px solid var(--line); border-radius:50%; width:24px; height:24px; font-weight:600; }
+.first-use-steps li[aria-current=step] { color:var(--text); font-weight:600; }
+.first-use-steps li[aria-current=step] > span { color:var(--accent); border-color:var(--accent); background:var(--accent-soft); }
+.first-use-steps li[data-complete] > span { color:var(--accent); }
+.first-use-steps .icon { width:13px; height:13px; }
+.first-use-content { display:grid; gap:12px; min-width:0; }
+.first-use-content > label { display:grid; gap:5px; }
+.first-use-agent-list,.first-use-projects { display:grid; list-style:none; padding:0; margin:0; border:1px solid var(--line); border-radius:var(--r-md); }
+.first-use-agent-list li,.first-use-projects li { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 12px; padding:9px 12px; }
+.first-use-agent-list li + li,.first-use-projects li + li { border-top:1px solid var(--line); }
+.first-use-agent-list small,.first-use-projects small { color:var(--muted); font-size:var(--fs-sm); overflow-wrap:anywhere; }
+.first-use-projects li { justify-content:flex-start; }
+.first-use-projects li > div { display:grid; min-width:0; gap:3px; }
+.first-use-agent-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
+.first-use-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; border-top:1px solid var(--line); padding-top:12px; }
+.first-use-footer .dialog-actions { margin:0; }
+@media(max-width:750px) { .first-use-guide .dialog-body { padding:14px; gap:12px; } .first-use-steps { gap:4px; } }

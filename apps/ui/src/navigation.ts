@@ -150,6 +150,9 @@ interface EnvironmentView { id: string; connected?: boolean; error?:string; issu
 export function useEnvironments() {
   const [environments, setEnvironments] = useState<EnvironmentView[]>([])
   const [loading, setLoading] = useState(true)
+  const [attempt,setAttempt]=useState(0)
+  // Retry reattaches subscriptions after a failed environment discovery.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt restarts the discovery and subscriptions.
   useEffect(() => {
     let active = true
     const stops: (() => void)[] = []
@@ -161,7 +164,7 @@ export function useEnvironments() {
         if (!active || !Array.isArray(raw)) return
         const entries = raw.flatMap(env => isRecord(env) && typeof env.id === 'string'
           ? [{ id: env.id, events: [] }] : [])
-        setEnvironments(entries)
+        setEnvironments(current=>entries.map(entry=>current.find(item=>item.id===entry.id)??entry))
         for (const env of entries) stops.push(api.subscribe(env.id, 0, update => {
           if (!active || update.environmentId !== env.id) return
           setEnvironments(current => current.map(item => {
@@ -174,11 +177,11 @@ export function useEnvironments() {
               (!removed.has(e.target.workspaceId) && !(isRecord(e.payload.destination) && removed.has(String(e.payload.destination.workspaceId))))):history }
           }))
         }))
-      } catch { if (active) setEnvironments([]) }
+      } catch { if (active) setEnvironments(current=>current.map(item=>({...item,connected:false}))) }
       finally { if (active) setLoading(false) }
     }
     void attach()
     return () => { active = false; for (const stop of stops) stop() }
-  }, [])
-  return { environments, loading }
+  }, [attempt])
+  return { environments, loading, retry:()=>{setLoading(true);setAttempt(value=>value+1)} }
 }
