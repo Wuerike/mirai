@@ -802,3 +802,47 @@ test('FINDING-027 excluído durante edição conserva o rascunho até copiar e d
   assert.deepEqual((await f.call('draft.list',f.scope)).drafts,[])
   assert.throws(()=>readFileSync(join(f.root,path)),{code:'ENOENT'})
 })
+
+import {defaultModelKey,defaultEffortKey} from '../../../packages/contracts/src/catalog'
+import {sessionDefaultsFromSettings} from '../../ui/src/sessions/defaults'
+
+test('MOD-PROFILE tipos e defaults',()=>{
+ for(const provider of ['claude','codex','opencode','copilot'] as const){
+  const model=defaultModelKey(provider),effort=defaultEffortKey(provider)
+  assert.equal(defaults[model],'default')
+  assert.equal(defaults[effort],'default')
+  assert.equal(invalidSetting({[model]:'retired-model',[effort]:'high'}),undefined)
+  assert.equal(invalidSetting({[model]:'  '}),model)
+  assert.equal(invalidSetting({[model]:12}),model)
+  assert.equal(invalidSetting({[effort]:'unsupported'}),effort)
+  assert.ok(preferenceCatalog[model].title['pt-BR'])
+  assert.ok(preferenceCatalog[effort].title.en)
+ }
+})
+test('MOD-PROFILE projeção e seleção',()=>{
+ const settings={'mirai.sessions.defaultAgent':'codex','mirai.sessions.defaultModel.codex':'gpt-custom',
+  'mirai.sessions.defaultEffort.codex':'high','mirai.sessions.defaultModel.claude':'sonnet-custom','mirai.sessions.defaultEffort.claude':'low',
+  'mirai.sessions.accessMode':'ask-for-approval'}
+ assert.deepEqual(sessionDefaultsFromSettings(settings),{provider:'codex',model:'gpt-custom',effort:'high',accessMode:'ask-for-approval',archiveDays:15,toolCalls:'collapsed'})
+ assert.deepEqual(sessionDefaultsFromSettings({...settings,'mirai.sessions.defaultAgent':'claude'}),{provider:'claude',model:'sonnet-custom',effort:'low',accessMode:'ask-for-approval',archiveDays:15,toolCalls:'collapsed'})
+ assert.deepEqual(sessionDefaultsFromSettings({...settings,'mirai.sessions.defaultAgent':'copilot'}),{provider:'copilot',accessMode:'ask-for-approval',archiveDays:15,toolCalls:'collapsed'})
+ assert.deepEqual(sessionDefaultsFromSettings({'mirai.sessions.defaultAgent':'codex','mirai.sessions.defaultModel.codex':'default','mirai.sessions.defaultEffort.codex':'default'}),{provider:'codex',accessMode:'full-access',archiveDays:15,toolCalls:'collapsed'})
+})
+test('MOD-02 AC-08',async t=>{
+ const {p,dir}=profileFixture(t)
+ await p.open('{}','[]')
+ const [first,second]=await Promise.all([
+  p.save('settings','{}','{"mirai.sessions.defaultModel.codex":"gpt","mirai.sessions.defaultEffort.codex":"high"}'),
+  p.save('settings','{}','{"mirai.sessions.defaultModel.claude":"sonnet","mirai.sessions.defaultEffort.claude":"low"}')])
+ assert.deepEqual(first.conflicts,[]);assert.deepEqual(second.conflicts,[])
+ assert.deepEqual(readConfig(readFileSync(join(dir,'settings.json'),'utf8')),{'mirai.sessions.defaultModel.codex':'gpt','mirai.sessions.defaultEffort.codex':'high','mirai.sessions.defaultModel.claude':'sonnet','mirai.sessions.defaultEffort.claude':'low'})
+})
+test('MOD-02 AC-10',async t=>{
+ const {p,dir}=profileFixture(t)
+ const original='{\n  // keep formatting\n  "unknown.extension": { "enabled": true },\n  "mirai.sessions.defaultModel.codex": "old"\n}'
+ await p.open(original,'[]')
+ const edited=editConfig(original,['mirai.sessions.defaultModel.codex'],'new')
+ const result=await p.save('settings',original,edited)
+ assert.deepEqual(result.conflicts,[])
+ assert.equal(readFileSync(join(dir,'settings.json'),'utf8'),original.replace('"old"','"new"'))
+})

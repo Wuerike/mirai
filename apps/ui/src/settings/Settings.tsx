@@ -5,7 +5,7 @@ import {updateSettings,useProfile} from "./profile"
 import { t } from './text'
 import { useEffect,useState } from 'react'
 import { AccessModePicker } from '../sessions/AccessModePicker'
-import { storeSessionDefaults, toolCallLabels, type SessionDefaults } from '../sessions/defaults'
+import { toolCallLabels, type SessionDefaults } from '../sessions/defaults'
 import type { ToolCalls } from '../chat/timeline'
 import { Page } from '../ui/Page'
 import { MenuButton } from '../ui/Menu'
@@ -81,8 +81,8 @@ export function SettingsList({selected,select,search,setSearch,showResults}:{sel
   </section>
 }
 
-export function SettingsDetail({page,defaults,save,agents,configureAgents,search=emptySearch,setSearch=()=>{},focusSearch}:{
-  page:SettingsPage;defaults:SessionDefaults;save:(defaults:SessionDefaults)=>void;
+export function SettingsDetail({page,defaults,agents,configureAgents,search=emptySearch,setSearch=()=>{},focusSearch}:{
+  page:SettingsPage;defaults:SessionDefaults;
   agents:ReturnType<typeof useAgentInventory>;configureAgents?:()=>void;search?:SettingsSearch;setSearch?:(value:SettingsSearch)=>void;focusSearch:()=>void
 }) {
   const {error,autosave}=useProfile()
@@ -101,7 +101,14 @@ export function SettingsDetail({page,defaults,save,agents,configureAgents,search
   const automatic=searching||['preferences','archive','sessions','appearance'].includes(page)
   const failed=autosave?.phase==='failed'
   const inline=(page==='preferences'&&!searching||searching&&results.get('preferences')?.has(autosave?.field??''))&&autosave&&Object.hasOwn(labels,autosave.field)
-  function apply(value:SessionDefaults){ storeSessionDefaults(value); save(value); void updateSettings({"mirai.sessions.defaultAgent":value.provider,"mirai.sessions.archiveDays":value.archiveDays,"mirai.sessions.accessMode":value.accessMode,"mirai.sessions.toolCalls":value.toolCalls}) }
+  function apply(value:SessionDefaults){
+    const patch:Record<string,unknown>={}
+    if(value.provider!==defaults.provider)patch['mirai.sessions.defaultAgent']=value.provider
+    if(value.archiveDays!==defaults.archiveDays)patch['mirai.sessions.archiveDays']=value.archiveDays
+    if(value.accessMode!==defaults.accessMode)patch['mirai.sessions.accessMode']=value.accessMode
+    if(value.toolCalls!==defaults.toolCalls)patch['mirai.sessions.toolCalls']=value.toolCalls
+    if(Object.keys(patch).length)void updateSettings(patch)
+  }
   return <Page title={searching?local('Resultados da busca','Search results'):settingsTitle(page)} className="settings-detail"
     titleExtra={<>
       {automatic&&autosave&&<span role="status" className="save-status" data-save-state={autosave.phase}>

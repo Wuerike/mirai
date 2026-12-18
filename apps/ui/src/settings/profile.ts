@@ -1,7 +1,7 @@
 import {t} from './text'
 import {resolveLocale} from '@mirai/contracts'
 import {appBindings,commandId,defaultCondition} from './keymap'
-import {readSessionDefaults} from '../sessions/defaults'
+import {readSessionDefaults,sessionDefaultsFromSettings,storeSessionDefaults} from '../sessions/defaults'
 import {useSyncExternalStore} from 'react'
 import {defaults,invalidSetting,isFontSize,type Settings} from '../../../../packages/contracts/src/catalog'
 import {editConfig,readConfig} from '../../../../packages/contracts/src/jsonc'
@@ -57,8 +57,7 @@ function accept(doc:Doc,text:string,opening=false){
  if(invalid)throw Error(invalid)
  const values:Settings={...defaults,'mirai.locale':resolveLocale(window.mirai?.defaultLocale),...obj}
  publish({settings:text,values,error:''})
- const session={provider:values['mirai.sessions.defaultAgent'],archiveDays:values['mirai.sessions.archiveDays'],accessMode:values['mirai.sessions.accessMode'],toolCalls:values['mirai.sessions.toolCalls']}
- localStorage.setItem('mirai.sessionDefaults.v1',JSON.stringify(session))
+ storeSessionDefaults(sessionDefaultsFromSettings(values))
  localStorage.setItem('mirai.appearance',JSON.stringify({preset:values['workbench.colorTheme'],colors:values['mirai.colors']??{}}))
  const locale=resolveLocale(values['mirai.locale'])
  if(document.documentElement.lang!==locale||localStorage.getItem('mirai.locale.v1')!==locale){

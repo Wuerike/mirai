@@ -1,4 +1,4 @@
-import {accessModes,providerNames} from './protocol.ts'
+import {accessModes,effortLevels,providerNames,type ProviderName} from './protocol.ts'
 import {validRule} from './bindings.ts'
 import {supportedLocales,type Locale} from './i18n/messages.ts'
 
@@ -27,7 +27,18 @@ const presentation=(value:unknown)=>object(value)&&Object.values(value).every(it
  (item.disabled===undefined||Array.isArray(item.disabled)&&item.disabled.every(validRule))&&
  (item.unassigned===undefined||typeof item.unassigned==='boolean'))
 
+export const defaultModelKey=(provider:ProviderName)=>`mirai.sessions.defaultModel.${provider}` as const
+export const defaultEffortKey=(provider:ProviderName)=>`mirai.sessions.defaultEffort.${provider}` as const
+type AgentPreferenceKey=ReturnType<typeof defaultModelKey>|ReturnType<typeof defaultEffortKey>
+const agentPreferences=Object.fromEntries((Object.keys(providerNames) as ProviderName[]).flatMap(provider=>[
+ [defaultModelKey(provider),{category:'sessions',group:'agent',title:localized('Modelo padrão','Default model'),
+  description:localized(`Modelo usado nas novas sessões de ${providerNames[provider]}.`,`Model used in new ${providerNames[provider]} sessions.`),defaultValue:'default',validate:(value:unknown)=>typeof value==='string'&&!!value.trim()}],
+ [defaultEffortKey(provider),{category:'sessions',group:'agent',title:localized('Raciocínio padrão','Default reasoning'),
+  description:localized(`Nível de raciocínio nas novas sessões de ${providerNames[provider]}.`,`Reasoning level in new ${providerNames[provider]} sessions.`),defaultValue:'default',options:effortLevels}]
+])) as Record<AgentPreferenceKey,PreferenceDefinition>
+
 export const preferenceCatalog = {
+ ...agentPreferences,
  'editor.fontFamily':{category:'preferences',group:'editor',title:localized('Fonte do editor','Editor font'),description:localized('Família tipográfica usada no editor de código.','Font family used by the code editor.'),keywords:localized('tipografia letras fonte texto','typography typeface text'),defaultValue:'"JetBrains Mono Variable", ui-monospace, monospace'},
  'editor.fontSize':{category:'preferences',group:'editor',title:localized('Tamanho da fonte do editor','Editor font size'),description:localized('Tamanho dos caracteres em pixels.','Character size in pixels.'),defaultValue:13,validate:fontSize},
  'editor.fontLigatures':{category:'preferences',group:'editor',title:localized('Ligaduras','Font ligatures'),description:localized('Combinar caracteres quando a fonte suporta ligaduras.','Combine characters when the font supports ligatures.'),defaultValue:false},
