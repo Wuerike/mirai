@@ -117,9 +117,9 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
     })
   }
   function agentButtons(){
-    return agents.map(agent=><button key={agent.id} type="button" data-filter={agent.id} data-agent-status={agent.inventoryStatus} title={agent.fullLabel} aria-pressed={filter===agent.id}
+    return agents.map(agent=><button key={agent.id} type="button" data-filter={agent.id} data-agent-status={agent.inventoryStatus} title={agent.fullLabel} aria-label={agent.label} aria-pressed={filter===agent.id}
       onClick={event=>{const summary=event.currentTarget.closest('details')?.querySelector('summary');chooseFilter(agent.id);summary?.focus()}}>
-      <PickerAgentMark provider={agent.id}/>{agent.label}
+      <PickerAgentMark provider={agent.id}/><span className="picker-agent-label">{agent.label}</span>
     </button>)
   }
   return <div ref={catalog} className="picker-catalog" inert={hidden} aria-hidden={hidden||undefined} data-hidden={hidden||undefined}>

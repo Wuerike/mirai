@@ -586,3 +586,5 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 
 .write-preview { overflow-wrap: anywhere; }
 .write-preview summary { color: var(--accent); margin-block: 4px; }
+
+.picker-agent-label { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }

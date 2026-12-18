@@ -97,7 +97,7 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
   const detected=useMemo(()=>detectedAgents(inventory),[inventory])
   const agents:CatalogAgent[]=detected.map(client=>{
     const result=catalogs[client.id]
-    const label=client.id==='claude'?'Claude':client.id==='copilot'?'Copilot':providerNames[client.id]
+    const label=providerNames[client.id]
     const identity={id:client.id,label,inventoryStatus:client.status,fullLabel:agentOptionLabel(client)}
     if(client.status!=='ready')return {...identity,state:'unavailable',message:agentOptionLabel(client).slice(providerNames[client.id].length).replace(/^ · /,'')||t('loading')}
     return {...identity,state:result?.models?'ready':result?.error?'error':'loading',
