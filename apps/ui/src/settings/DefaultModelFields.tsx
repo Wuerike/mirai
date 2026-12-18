@@ -16,18 +16,20 @@ export function DefaultModelFields({provider,agents,filter,onValidity}:{provider
   const revision=catalogRevisions?.[provider]
   const agentStatus=inventory?.clients.find(client=>client.id===provider)?.status
   const ready=agentStatus==='ready'
-  const {values}=useProfile(),modelKey=defaultModelKey(provider),effortKey=defaultEffortKey(provider)
+  const {values,autosave}=useProfile(),modelKey=defaultModelKey(provider),effortKey=defaultEffortKey(provider)
   const model=typeof values[modelKey]==='string'?String(values[modelKey]):'default'
   const effort=isEffortLevel(values[effortKey])?values[effortKey]:'default'
   const snapshots=useModelCatalog(target),data=snapshots.get(modelCatalogKey(provider,revision))
   const models=data?catalogModels(data,provider):[]
   const effective=typeof data?.current==='string'&&data.current!=='default'?data.current:undefined
-  const selected=models.find(row=>row.value===(model==='default'?effective:model))
-  const defaultRow=models.find(row=>row.value===effective)
+  const selected=models.find(row=>row.value===(model==='default'?effective??'default':model))
+  const defaultRow=models.find(row=>row.value===(effective??'default'))
   const key=JSON.stringify([target,provider,revision])
   const [load,setLoad]=useState<{key:string;loading?:boolean;error?:string}>()
   const [retry,setRetry]=useState(0)
   const changeGeneration=useRef(0)
+  const [choosing,setChoosing]=useState(false)
+  const busy=choosing||autosave?.phase==='saving'
   const [effortRetry,setEffortRetry]=useState(0)
   const [effortLoad,setEffortLoad]=useState<{key:string;loading?:boolean;error?:string}>()
   const status=load?.key===key?load:undefined
@@ -37,6 +39,7 @@ export function DefaultModelFields({provider,agents,filter,onValidity}:{provider
   const effortStatus=effortLoad?.key===effortScope?effortLoad:undefined
 
   useEffect(()=>{
+    setChoosing(false)
     if(!target||!ready)return
     let active=true
     setLoad({key,loading:true})
@@ -70,24 +73,28 @@ export function DefaultModelFields({provider,agents,filter,onValidity}:{provider
   const visible=(name:string)=>!filter||filter.has(name)
   const modelInList=model==='default'||models.some(row=>row.value===model)
   const issue=unavailableConfiguration({model,effort},status?.error?undefined:data as ChatModelCatalogSnapshot|undefined,agentStatus)
-  const valid=ready&&!issue&&(model==='default'||modelInList&&!loading&&!status?.error)&&(effort==='default'||levels.includes(effort))
+  const valid=ready&&!busy&&!issue&&(model==='default'||modelInList&&!loading&&!status?.error)&&(effort==='default'||levels.includes(effort))
   useEffect(()=>onValidity?.(valid),[onValidity,valid])
 
   async function chooseModel(value:string){
+    if(busy)return
     const generation=++changeGeneration.current
-    const id=value==='default'?effective:value
-    let row=models.find(item=>item.value===id)
-    if(effort!=='default'&&id&&row?.efforts===undefined&&target&&specificEffort){
-      try{const reply=await requestModelCatalog(target,provider,revision,'refresh',{model:id});row=catalogModels(reply,provider).find(item=>item.value===id)}catch{}
-    }
-    if(generation!==changeGeneration.current)return
-    const nextEffort=effort==='default'||row?.efforts?.includes(effort)?effort:'default'
-    await updateSettings({[modelKey]:value,...nextEffort!==effort&&{[effortKey]:nextEffort==='default'?undefined:nextEffort}})
+    setChoosing(true)
+    try{
+      const id=value==='default'?effective??'default':value
+      let row=models.find(item=>item.value===id)
+      if(effort!=='default'&&row&&row.efforts===undefined&&target&&specificEffort){
+        try{const reply=await requestModelCatalog(target,provider,revision,'refresh',{model:id});row=catalogModels(reply,provider).find(item=>item.value===id)}catch{}
+      }
+      if(generation!==changeGeneration.current)return
+      const nextEffort=effort==='default'||row?.efforts?.includes(effort)?effort:'default'
+      await updateSettings({[modelKey]:value,...nextEffort!==effort&&{[effortKey]:nextEffort==='default'?undefined:nextEffort}})
+    }finally{if(generation===changeGeneration.current)setChoosing(false)}
   }
   const resetKeys=model!=='default'&&effort!=='default'&&!defaultRow?.efforts?.includes(effort)?[modelKey,effortKey]:[modelKey]
   return <>
-    {visible(modelKey)&&<PreferenceRow name={modelKey} id={modelKey} resetKeys={resetKeys} error={issue==='model'&&<p role="alert">{t('defaultUnavailableModel')}</p>}>
-      <select id={modelKey} aria-label={t('defaultModel')} value={model} onChange={event=>void chooseModel(event.target.value)}>
+    {visible(modelKey)&&<PreferenceRow name={modelKey} id={modelKey} resetKeys={resetKeys} resetDisabled={busy} error={issue==='model'&&<p role="alert">{t('defaultUnavailableModel')}</p>}>
+      <select id={modelKey} aria-label={t('defaultModel')} value={model} disabled={busy} onChange={event=>void chooseModel(event.target.value)}>
         <option value="default">{t('defaultFromProvider')}{modelDefaultName?' · '+modelDefaultName:''}</option>
         {!modelInList&&<option value={model} disabled>{model}</option>}
         {models.filter(row=>row.value!=='default').map(row=><option key={row.value} value={row.value} disabled={!ready}>{row.displayName}</option>)}
@@ -96,8 +103,8 @@ export function DefaultModelFields({provider,agents,filter,onValidity}:{provider
       {loading&&<p role="status">{t('defaultModelLoading')}</p>}
       {status?.error&&<div role="alert" className="save-failure">{t('defaultModelCatalogError')} {status.error} <button type="button" className="ghost-button" onClick={()=>setRetry(value=>value+1)}>{t('retryProjectPreparation')}</button></div>}
     </PreferenceRow>}
-    {visible(effortKey)&&<PreferenceRow name={effortKey} id={effortKey} error={issue==='effort'&&<p role="alert">{t('defaultUnavailableEffort')}</p>}>
-      <select id={effortKey} aria-label={t('defaultReasoning')} value={effort} onChange={event=>void updateSettings({[effortKey]:event.target.value==='default'?undefined:event.target.value as EffortLevel})}>
+    {visible(effortKey)&&<PreferenceRow name={effortKey} id={effortKey} resetDisabled={busy} error={issue==='effort'&&<p role="alert">{t('defaultUnavailableEffort')}</p>}>
+      <select id={effortKey} aria-label={t('defaultReasoning')} value={effort} disabled={busy} onChange={event=>void updateSettings({[effortKey]:event.target.value==='default'?undefined:event.target.value as EffortLevel})}>
         <option value="default">{t('defaultFromProvider')}{effortDefault?' · '+effortLabel(effortDefault):''}</option>
         {effort!=='default'&&!levels.includes(effort)&&<option disabled value={effort}>{effortLabel(effort)}</option>}
         {levels.map(value=><option key={value} value={value} disabled={!ready}>{effortLabel(value)}</option>)}

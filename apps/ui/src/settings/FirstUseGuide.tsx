@@ -64,7 +64,7 @@ export function FirstUseGuide({defaults,agents,onClose,onProjectsChanged,onRetry
         {agents.checking&&<p role="status">{t('agentSetupChecking')}</p>}
         {agents.error&&<p role="alert">{agents.error}</p>}
         <label className="first-use-agent-select">{t('defaultAgent')}
-          <select aria-label={t('defaultAgent')} value={defaults.provider} onChange={event=>{
+          <select aria-label={t('defaultAgent')} value={defaults.provider} disabled={saving} onChange={event=>{
             const provider=event.target.value
             if(isProviderName(provider)&&clients.some(client=>client.id===provider&&client.status==='ready'))void updateSettings({'mirai.sessions.defaultAgent':provider})
           }}>

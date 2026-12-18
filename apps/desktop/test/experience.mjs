@@ -7553,9 +7553,10 @@ test('MOD-CREATION herança e configuração independente',async t=>{
   await selectRealModel(page,'codex','mini')
   await applyPicker(page)
   await waitFor(page,()=>!document.querySelector('.model-catalog-menu:popover-open')&&document.querySelector('.picker-trigger')?.textContent.includes('mini'))
-  assert.equal((await storedModelConfiguration(page,activity)).model,'mini')
+  assert.deepEqual(await storedModelConfiguration(page,activity),{...global,model:'mini',effort:'medium'})
   assert.deepEqual(await storedModelConfiguration(page,regular),global)
   assert.equal(JSON.parse(await readFile(modelSettingsFile(page),'utf8'))['mirai.sessions.defaultModel.codex'],'gpt')
+  assert.equal(JSON.parse(await readFile(modelSettingsFile(page),'utf8'))['mirai.sessions.defaultEffort.codex'],'high')
   await newTab(page,'Nova sessão')
   await waitFor(page,()=>document.querySelector('.workspace-tab[data-selected=true]')?.textContent.includes('Sessão 2'))
   assert.deepEqual(await storedModelConfiguration(page,await selectedConversation(page)),global)
@@ -7573,14 +7574,14 @@ test('MOD-CREATION herança e configuração independente',async t=>{
   await page.reload()
   await waitFor(page,()=>document.querySelector('.workspace-tab[data-selected=true]')?.textContent.includes('Sessão 3')&&/Sonnet|sonnet/.test(document.querySelector('.picker-trigger')?.textContent??''))
   assert.deepEqual(await storedModelConfiguration(page,latest),{provider:'claude',model:'sonnet',effort:'high',accessMode:'ask-for-approval'})
-  assert.match(await triggerText(page),/Claude Code/)
+  assert.match(await triggerText(page),/Claude Code.*Alto/)
  })
 })
 
 const settingsModel='select[aria-label="Modelo padrão"]',settingsEffort='select[aria-label="Raciocínio padrão"]'
 const optionValues=(page,selector)=>page.eval(s=>[...document.querySelector(s).options].filter(option=>!option.disabled).map(option=>option.value),selector)
 async function selectDefaultControl(page,selector,value){
- await waitFor(page,(s,v)=>[...document.querySelector(s)?.options??[]].some(option=>option.value===v&&!option.disabled),selector,value)
+ await waitFor(page,(s,v)=>!!document.querySelector(s)&&!document.querySelector(s).disabled&&[...document.querySelector(s).options].some(option=>option.value===v&&!option.disabled),selector,value)
  await page.eval((s,v)=>{const element=document.querySelector(s);element.value=v;element.dispatchEvent(new Event('change',{bubbles:true}))},selector,value)
  await waitFor(page,(s,v)=>document.querySelector(s)?.value===v&&!document.querySelector('.settings-detail [data-save-state="saving"]'),selector,value)
 }
@@ -7650,12 +7651,16 @@ test('MOD-SETTINGS escolhas por agente e origem',async t=>{
 test('MOD-SETTINGS persistência e restauração',async t=>{
  const page=await pickerConversation(t)
  const existing=await selectedConversation(page)
+ await modelDefaultsOnDisk(page,{'mirai.sessions.accessMode':'ask-for-approval','mirai.sessions.archiveDays':23,'mirai.sessions.toolCalls':'expanded'})
  await openAgentSettings(page)
  const settings=modelSettingsFile(page)
  await t.test('MOD-02 AC-09',async()=>{
   assert.equal(await defaultValue(page,defaultAgent),'claude')
   assert.equal(await defaultValue(page,settingsModel),'default');assert.equal(await defaultValue(page,settingsEffort),'default')
   assert.deepEqual(await storedModelConfiguration(page,existing),{provider:'claude',model:null,effort:null,accessMode:'full-access'})
+  await waitFor(page,()=>document.querySelector('.settings-detail select[aria-label="Modo de acesso padrão"]')?.value==='ask-for-approval')
+  assert.equal(await defaultValue(page,'.settings-detail select[aria-label="Modo de acesso padrão"]'),'ask-for-approval')
+  const saved=JSON.parse(await readFile(settings,'utf8'));assert.equal(saved['mirai.sessions.archiveDays'],23);assert.equal(saved['mirai.sessions.toolCalls'],'expanded')
  })
  await t.test('MOD-02 AC-01',async()=>{
   await selectDefaultModel(page,'opus');await selectDefaultEffort(page,'medium')
@@ -7670,7 +7675,7 @@ test('MOD-SETTINGS persistência e restauração',async t=>{
   await page.eval(()=>document.querySelector('button[aria-label^="Atividades"]').click())
   await newTab(page,'Nova sessão')
   await waitFor(page,()=>document.querySelector('.workspace-tab[data-selected=true]')?.textContent.includes('Sessão 2'))
-  assert.deepEqual(await storedModelConfiguration(page,await selectedConversation(page)),{provider:'codex',model:'mini',effort:'low',accessMode:'full-access'})
+  assert.deepEqual(await storedModelConfiguration(page,await selectedConversation(page)),{provider:'codex',model:'mini',effort:'low',accessMode:'ask-for-approval'})
   await openAgentSettings(page)
  })
  await t.test('MOD-02 AC-03',async()=>{
@@ -7709,6 +7714,8 @@ test('MOD-SETTINGS persistência e restauração',async t=>{
   const fault=join(page.dir,'fail-preference-save');await writeFile(fault,'')
   await waitFor(page,s=>[...document.querySelector(s).options].some(o=>o.value==='sonnet'),settingsModel)
   await page.eval(s=>{const el=document.querySelector(s);el.value='sonnet';el.dispatchEvent(new Event('change',{bubbles:true}))},settingsModel)
+  await waitFor(page,()=>document.querySelector('.settings-detail [data-save-state="saving"]'))
+  assert.ok(await page.eval((...selectors)=>selectors.every(s=>document.querySelector(s)?.disabled),defaultAgent,settingsModel,settingsEffort,'[data-restore="mirai.sessions.defaultModel.claude"]'))
   await waitFor(page,()=>document.querySelector('.settings-detail [data-save-state="failed"]'))
   assert.equal(JSON.parse(await readFile(settings,'utf8'))['mirai.sessions.defaultModel.claude'],'opus')
   await removeFile(fault);await themeClick(page,'.settings-detail .save-failure button')
@@ -7741,12 +7748,23 @@ test('MOD-SETTINGS carregamento e recuperação de consulta',async t=>{
  })
 })
 
+async function rescanModelAgents(page){
+ await waitFor(page,s=>!!document.querySelector(s),manageAgents)
+ await themeClick(page,manageAgents)
+ await waitAgentText(page,'Configurar agentes')
+ await waitFor(page,d=>[...document.querySelectorAll(d+' button')].some(b=>b.textContent==='Detectar novamente'&&!b.disabled),agentDialog)
+ await page.eval(d=>[...document.querySelectorAll(d+' button')].find(b=>b.textContent==='Detectar novamente').click(),agentDialog)
+ await waitFor(page,d=>[...document.querySelectorAll(d+' button')].some(b=>b.textContent==='Detectar novamente'&&!b.disabled)&&document.querySelector(d)?.textContent.includes('Claude Code disponível'),agentDialog)
+ await page.eval(d=>[...document.querySelectorAll(d+' button')].find(b=>b.textContent==='Concluir').click(),agentDialog)
+ await waitFor(page,d=>!document.querySelector(d),agentDialog)
+}
+
 test('MOD-RECOVERY modelo indisponível e correção na sessão',async t=>{
  const page=await pickerConversation(t)
  await openAgentSettings(page)
  await selectDefaultModel(page,'opus');await selectDefaultEffort(page,'high')
  await writeFile(join(page.dir,'catalog-profile'),'removed-choice')
- await rescanAgents(page,manageAgents,'Claude Code disponível','Concluir')
+ await rescanModelAgents(page)
  const file=modelSettingsFile(page)
  await t.test('MOD-04 AC-01',async()=>{
   await waitFor(page,()=>[...document.querySelectorAll('.settings-detail [role=alert]')].some(el=>el.textContent.includes('O modelo configurado não está disponível')))
@@ -7789,7 +7807,7 @@ test('MOD-RECOVERY modelo indisponível e correção na sessão',async t=>{
  await t.test('MOD-04 AC-07',async()=>{
   await writeFile(join(page.dir,'catalog-profile'),'temporary-failure')
   await writeFile(join(page.dir,'falhar-catalogo-claude'),'')
-  await rescanAgents(page,manageAgents,'Claude Code disponível','Concluir')
+  await rescanModelAgents(page)
   await waitFor(page,()=>[...document.querySelectorAll('.settings-detail [role=alert]')].some(el=>el.textContent.includes('Não foi possível consultar modelos')))
   assert.equal(await defaultValue(page,settingsModel),'opus')
   assert.equal(await page.eval(()=>[...document.querySelectorAll('.settings-detail [role=alert]')].some(el=>el.textContent.includes('O modelo configurado não está disponível'))),false)
@@ -7797,7 +7815,7 @@ test('MOD-RECOVERY modelo indisponível e correção na sessão',async t=>{
  })
  await t.test('MOD-04 AC-06',async()=>{
   await removeFile(join(page.dir,'falhar-catalogo-claude'));await writeFile(join(page.dir,'catalog-profile'),'original')
-  await rescanAgents(page,manageAgents,'Claude Code disponível','Concluir')
+  await rescanModelAgents(page)
   await waitDefaultOptions(page,settingsModel,['default','opus','sonnet','shared'])
   assert.equal(await defaultValue(page,settingsModel),'opus')
   assert.equal(await page.eval(()=>[...document.querySelectorAll('.settings-detail [role=alert]')].some(el=>el.textContent.includes('O modelo configurado não está disponível'))),false)
@@ -7946,6 +7964,7 @@ test('MOD-GUIDE agentes indisponíveis, pular e reabrir',async t=>{
   await themeClick(page,guideDialog+' .first-use-agent-actions button.ghost-button')
   await waitFor(page,s=>!!document.querySelector(s+' [data-agent-status="failed"]')&&!!document.querySelector(s+' [data-agent-status="login"]'),guideDialog)
   assert.ok(await page.eval(s=>!document.querySelector(s+' [data-guide-skip]').disabled&&!document.querySelector(s+' .first-use-agent-actions button.ghost-button').disabled,guideDialog))
+  assert.deepEqual(await optionValues(page,guideAgent),[])
  })
  await t.test('MOD-05 AC-04',async()=>{
   assert.ok(await page.eval(s=>!!document.querySelector(s+' [data-agent-status="incompatible"]')&&!!document.querySelector(s+' [data-agent-status="missing"]'),guideDialog))
@@ -8076,4 +8095,22 @@ test('MOD-GUIDE pular sem ambiente e reiniciar',async t=>{
  await openAgentSettings(page)
  await waitFor(page,()=>[...document.querySelectorAll('.settings-detail [role=alert]')].some(el=>el.textContent.includes('O agente configurado não está disponível')))
  assert.equal(await page.eval(()=>!!document.querySelector('dialog.agent-setup[open],dialog.first-use-guide[open]')),false)
+})
+
+
+test('MOD-SETTINGS alias padrão permite raciocínio confirmado',async t=>{
+ const page=await pickerConversation(t,{catalogPending:'claude'})
+ t.after(()=>writeFile(join(page.dir,'liberar-catalogo-claude'),'').catch(()=>{}))
+ await writeFile(join(page.dir,'catalog-default-alias-claude'),'');await writeFile(join(page.dir,'liberar-catalogo-claude'),'')
+ await openAgentSettings(page)
+ await waitDefaultOptions(page,settingsEffort,['default','medium','high'])
+ assert.equal(await defaultValue(page,settingsModel),'default')
+ assert.match(await page.eval(()=>document.querySelector('[data-model-origin]').textContent),/Padrão do provedor.*Claude padrão/)
+ await selectDefaultEffort(page,'high')
+ await page.eval(()=>document.querySelector('button[aria-label^="Atividades"]').click())
+ await newTab(page,'Nova sessão');await waitFor(page,()=>document.querySelector('.workspace-tab[data-selected=true]')?.textContent.includes('Sessão 2'))
+ assert.deepEqual(await storedModelConfiguration(page,await selectedConversation(page)),{provider:'claude',model:null,effort:'high',accessMode:'full-access'})
+ await message(page,'AUTOR modelo padrão com raciocínio')
+ await waitFor(page,()=>document.querySelector('.assistant-author[data-provider="claude"]'))
+ assert.equal((await transport(page)).find(row=>row.text==='AUTOR modelo padrão com raciocínio')?.effort,'high')
 })

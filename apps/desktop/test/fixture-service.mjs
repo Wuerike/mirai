@@ -213,6 +213,7 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
       {value:'opus',displayName:'Opus 4.6',description:'Tarefas complexas e análise profunda',efforts:['low','medium','high','max'],defaultEffort:'high'},
       {value:'sonnet',displayName:'Sonnet 4.6',description:'Equilíbrio entre velocidade e qualidade',efforts:['medium','high'],defaultEffort:'medium'},
       {value:'shared',displayName:'Shared Claude',description:''},
+      ...existsSync(join(dir,'catalog-default-alias-claude'))?[{value:'default',displayName:'Claude padrão',description:'',efforts:['medium','high'],defaultEffort:'medium'}]:[],
     ].filter(model=>model.value!=='opus'||!existsSync(join(dir,'catalog-removed-opus')))
     if(picker&&agent==='codex')return [
       {value:'gpt',displayName:'GPT-5.4',description:'Programação e mudanças em vários arquivos',efforts:['medium','high','xhigh'],defaultEffort:'xhigh'},

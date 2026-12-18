@@ -1,4 +1,4 @@
-import {defaultModelKey,defaultEffortKey,findPreferences,labels,normalizePreferenceSearch,preferenceCatalog} from '../../../../packages/contracts/src/catalog'
+import {defaultModelKey,defaultEffortKey,findPreferences,labels,normalizePreferenceSearch,preferenceCatalog,type Settings} from '../../../../packages/contracts/src/catalog'
 import {isProviderName,unavailableConfiguration} from '@mirai/contracts'
 import {DefaultModelFields} from './DefaultModelFields'
 import {JsonSettings,PreferenceFields} from "./JsonSettings"
@@ -105,14 +105,7 @@ export function SettingsDetail({page,defaults,agents,configureAgents,openGuide,s
   const automatic=searching||['preferences','archive','sessions','appearance'].includes(page)
   const failed=autosave?.phase==='failed'
   const inline=(page==='preferences'&&!searching||searching&&results.get('preferences')?.has(autosave?.field??''))&&autosave&&Object.hasOwn(labels,autosave.field)
-  function apply(value:SessionDefaults){
-    const patch:Record<string,unknown>={}
-    if(value.provider!==defaults.provider)patch['mirai.sessions.defaultAgent']=value.provider
-    if(value.archiveDays!==defaults.archiveDays)patch['mirai.sessions.archiveDays']=value.archiveDays
-    if(value.accessMode!==defaults.accessMode)patch['mirai.sessions.accessMode']=value.accessMode
-    if(value.toolCalls!==defaults.toolCalls)patch['mirai.sessions.toolCalls']=value.toolCalls
-    if(Object.keys(patch).length)void updateSettings(patch)
-  }
+  function apply(patch:Settings){void updateSettings(patch)}
   return <Page title={searching?local('Resultados da busca','Search results'):settingsTitle(page)} className="settings-detail"
     titleExtra={<>
       {automatic&&autosave&&<span role="status" className="save-status" data-save-state={autosave.phase}>
@@ -136,14 +129,15 @@ export function SettingsDetail({page,defaults,agents,configureAgents,openGuide,s
   </Page>
 }
 
-export function SessionFields({defaults,apply,agents,configureAgents,openGuide,filter}:{defaults:SessionDefaults;apply:(value:SessionDefaults)=>void;agents:ReturnType<typeof useAgentInventory>;configureAgents?:()=>void;openGuide?:()=>void;filter?:Set<string>}){
+export function SessionFields({defaults,apply,agents,configureAgents,openGuide,filter}:{defaults:SessionDefaults;apply:(patch:Settings)=>void;agents:ReturnType<typeof useAgentInventory>;configureAgents?:()=>void;openGuide?:()=>void;filter?:Set<string>}){
  const clients=agentOptions(agents.inventory)
+ const {autosave}=useProfile()
  const agentUnavailable=unavailableConfiguration({},undefined,clients.find(client=>client.id===defaults.provider)?.status)==='agent'
  const show=(key:string)=>!filter||filter.has(key)
  return <>
    {(show('mirai.sessions.defaultAgent')||show(defaultModelKey(defaults.provider))||show(defaultEffortKey(defaults.provider)))&&<SettingsGroup group="agent">
-    {show('mirai.sessions.defaultAgent')&&<PreferenceRow name="mirai.sessions.defaultAgent" id="mirai.sessions.defaultAgent" title={t('defaultAgent')} error={agentUnavailable&&<p role="alert">{t('defaultUnavailableAgent')}</p>}><select id="mirai.sessions.defaultAgent" aria-label={t('defaultAgent')} value={defaults.provider}
-      onChange={e=>{const client=clients.find(item=>item.id===e.target.value);if(client&&selectableAgent(client))apply({...defaults,provider:client.id})}}>
+    {show('mirai.sessions.defaultAgent')&&<PreferenceRow name="mirai.sessions.defaultAgent" id="mirai.sessions.defaultAgent" title={t('defaultAgent')} error={agentUnavailable&&<p role="alert">{t('defaultUnavailableAgent')}</p>}><select id="mirai.sessions.defaultAgent" aria-label={t('defaultAgent')} value={defaults.provider} disabled={autosave?.phase==='saving'}
+      onChange={e=>{const client=clients.find(item=>item.id===e.target.value);if(client&&selectableAgent(client))apply({'mirai.sessions.defaultAgent':client.id})}}>
      {clients.map(client=><option key={client.id} value={client.id} disabled={!selectableAgent(client)}>{agentOptionLabel(client)}</option>)}
     </select></PreferenceRow>}
     <DefaultModelFields key={defaults.provider} provider={defaults.provider} agents={agents} filter={filter}/>
@@ -151,23 +145,23 @@ export function SessionFields({defaults,apply,agents,configureAgents,openGuide,f
     {!filter&&openGuide&&<SettingsRow title={t('firstUseTitle')}><button type="button" className="ghost-button" data-open-first-use onClick={openGuide}>{t('firstUseOpen')}</button></SettingsRow>}
    </SettingsGroup>}
    {show('mirai.sessions.accessMode')&&<SettingsGroup group="access">
-    <PreferenceRow name="mirai.sessions.accessMode" title={t('defaultAccessMode')} description={t('defaultAccessModeHint')}><AccessModePicker label={t('defaultAccessMode')} value={defaults.accessMode} onChange={accessMode=>apply({...defaults,accessMode})}/></PreferenceRow>
+    <PreferenceRow name="mirai.sessions.accessMode" title={t('defaultAccessMode')} description={t('defaultAccessModeHint')}><AccessModePicker label={t('defaultAccessMode')} value={defaults.accessMode} onChange={accessMode=>apply({'mirai.sessions.accessMode':accessMode})}/></PreferenceRow>
    </SettingsGroup>}
    {show('mirai.sessions.toolCalls')&&<SettingsGroup group="display">
-    <PreferenceRow name="mirai.sessions.toolCalls" id="mirai.sessions.toolCalls" title={t('toolCalls')} description={t('toolCallDisplayHint')}><select id="mirai.sessions.toolCalls" value={defaults.toolCalls} onChange={e=>apply({...defaults,toolCalls:e.target.value as ToolCalls})}>
+    <PreferenceRow name="mirai.sessions.toolCalls" id="mirai.sessions.toolCalls" title={t('toolCalls')} description={t('toolCallDisplayHint')}><select id="mirai.sessions.toolCalls" value={defaults.toolCalls} onChange={e=>apply({'mirai.sessions.toolCalls':e.target.value as ToolCalls})}>
      {Object.entries(toolCallLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
     </select></PreferenceRow>
    </SettingsGroup>}
  </>
 }
-export function ArchiveDays({defaults,apply}:{defaults:SessionDefaults;apply:(defaults:SessionDefaults)=>void}) {
+export function ArchiveDays({defaults,apply}:{defaults:SessionDefaults;apply:(patch:Settings)=>void}) {
  const [text,setText]=useState(String(defaults.archiveDays))
  useEffect(()=>setText(String(defaults.archiveDays)),[defaults.archiveDays])
  const days=Number(text),valid=Number.isSafeInteger(days)&&days>0
  return <SettingsGroup group="retention">
   <PreferenceRow name="mirai.sessions.archiveDays" id="mirai.sessions.archiveDays" title={t('defaultDeletionPeriodDays')} description={t('defaultDeletionPeriodHint')} error={!valid&&<p role="alert">{t('invalidDeletionPeriod')}</p>}>
    <input id="mirai.sessions.archiveDays" type="number" inputMode="numeric" min={1} step={1} required value={text}
-    onChange={e=>{setText(e.target.value);const value=Number(e.target.value);if(Number.isSafeInteger(value)&&value>0)apply({...defaults,archiveDays:value})}}/>
+    onChange={e=>{setText(e.target.value);const value=Number(e.target.value);if(Number.isSafeInteger(value)&&value>0)apply({'mirai.sessions.archiveDays':value})}}/>
   </PreferenceRow>
  </SettingsGroup>
 }

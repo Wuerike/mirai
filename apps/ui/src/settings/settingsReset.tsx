@@ -53,7 +53,7 @@ export function ResetFeedback(){
   <button type="button" className="icon-button" aria-label={t('closeDialog')} onClick={()=>report(undefined)}><Icon name="close"/></button>
  </div>
 }
-export function ResetAction({keys,scope='item',label,tip,shortcuts=false,menu=false}:{keys:string[];scope?:Scope;label?:string;tip?:string;shortcuts?:boolean;menu?:boolean}){
+export function ResetAction({keys,scope='item',label,tip,shortcuts=false,menu=false,disabled=false}:{keys:string[];scope?:Scope;label?:string;tip?:string;shortcuts?:boolean;menu?:boolean;disabled?:boolean}){
  useProfile();useBindings()
  const [plan,setPlan]=useState<ReturnType<typeof resetPlan>>()
  const [busy,setBusy]=useState(false)
@@ -70,9 +70,9 @@ export function ResetAction({keys,scope='item',label,tip,shortcuts=false,menu=fa
  if(scope==='item'&&!current.count)return null
  return <>
   {menu?<div className="settings-page-menu"><MenuButton label={t('moreActions')} buttonLabel={t('moreActions')} title={t('moreActions')} className="icon-button" role="menu" button={<Icon name="more"/>}>
-    {close=><button type="button" role="menuitem" data-reset-scope={scope} disabled={busy||!current.count} onClick={()=>{close();setPlan(current)}}>{title}</button>}
+    {close=><button type="button" role="menuitem" data-reset-scope={scope} disabled={disabled||busy||!current.count} onClick={()=>{close();setPlan(current)}}>{title}</button>}
   </MenuButton></div>:<button type="button" className={scope==='item'?'icon-button':'ghost-button settings-reset-action'}
-    data-restore={scope==='item'?keys[0]:undefined} data-reset-scope={scope} disabled={busy||!current.count}
+    data-restore={scope==='item'?keys[0]:undefined} data-reset-scope={scope} disabled={disabled||busy||!current.count}
     aria-label={label?title+' · '+label:title} title={tip??title} onClick={()=>{if(scope!=='item'||current.expands)setPlan(current);else void restore(current)}}>
     {scope==='item'?<Icon name="restore"/>:title}
   </button>}

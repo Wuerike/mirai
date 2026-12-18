@@ -216,8 +216,7 @@ export function unavailableConfiguration(choice:{model?:string|null;effort?:Effo
   const fresh=(time:number|undefined)=>time!==undefined&&now>=time&&now-time<modelCatalogRefreshMs
   if(!catalog?.models||!fresh(catalog.catalogConfirmedAt))return
   const explicit=choice.model&&choice.model!=='default'?choice.model:undefined
-  const id=explicit??catalog.current
-  if(!id||id==='default')return
+  const id=explicit??catalog.current??'default'
   const model=catalog.models.find(row=>row.value===id)
   if(explicit&&!model)return 'model'
   if(choice.effort&&choice.effort!=='default'&&model?.efforts&&fresh(catalog.effortConfirmedAt?.[id])&&!model.efforts.includes(choice.effort))return 'effort'

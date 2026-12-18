@@ -3486,3 +3486,15 @@ test('MOD-AVAILABILITY falha e recuperação',async t=>{
  await assert.rejects(call('chat.send',blocked,{text:'agent unavailable'}),{issue:{code:'providerUnavailable',args:['Claude Code']}})
  assert.equal(sent.some(row=>row.text==='agent unavailable'),false)
 })
+
+test('MOD-AVAILABILITY alias padrão com raciocínio explícito',async t=>{
+ const {create,call,sent,open}=await fixture(t)
+ t.mock.method(Claude.prototype,'models',async()=>[{value:'default',displayName:'Provider default',description:'',efforts:['medium','high']}])
+ const invalid=await create({model:'default',effort:'low'})
+ await assert.rejects(call('chat.send',invalid,{text:'invalid alias effort'}),{issue:{code:'invalidEffort',args:[]}})
+ const valid=await create({model:'default',effort:'high'})
+ await call('chat.send',valid,{text:'valid alias effort'})
+ assert.deepEqual(sent.map(row=>row.text),['valid alias effort'])
+ assert.equal(open.mock.calls.at(-1)?.arguments[3]?.model,undefined)
+ assert.equal(open.mock.calls.at(-1)?.arguments[3]?.effort,'high')
+})
