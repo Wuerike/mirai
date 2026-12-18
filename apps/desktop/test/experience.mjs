@@ -627,13 +627,13 @@ test('PACK-066 Execução indisponível preserva o texto',async t=>{
   assert.deepEqual(await agentAttempts(page),[])
 })
 
-const defaultAgent='.settings-detail select[aria-label="Agente padrão"]'
-const manageAgents='.settings-detail .agent-configuration button'
-const agentOptions=(page,selector)=>page.eval(selector=>[...document.querySelector(selector).options].filter(option=>!option.disabled)
-  .map(option=>[option.value,option.textContent]),selector)
-const disabledAgentOptions=(page,selector)=>page.eval(selector=>[...document.querySelector(selector).options]
-  .filter(option=>option.value&&option.disabled).map(option=>[option.value,option.textContent]),selector)
-
+const settingsAgentList='.settings-detail .agent-selection-list'
+const settingsAgentRow='.settings-detail [data-setting-key="mirai.sessions.defaultAgent"]'
+const defaultAgent=settingsAgentList+' input:checked'
+const detectAgents=settingsAgentRow+' [data-agent-detect-retry]'
+const agentOptions=page=>page.eval(selector=>[...document.querySelectorAll(selector+' input:not(:disabled)')].map(input=>[input.value,input.getAttribute('aria-label')]),settingsAgentList)
+const disabledAgentOptions=page=>page.eval(selector=>[...document.querySelectorAll(selector+' input:disabled')].map(input=>[input.value,input.closest('li').dataset.agentStatus]),settingsAgentList)
+const waitSettingsAgent=(page,provider,status)=>waitFor(page,(s,p,status)=>document.querySelector(s+` [data-agent-provider="${p}"]`)?.dataset.agentStatus===status,settingsAgentList,provider,status)
 async function openAgentSettings(page){
   await waitFor(page,()=>{
     const button=document.querySelector('.rail-settings')
@@ -646,31 +646,28 @@ async function openAgentSettings(page){
   await waitFor(page,()=>document.querySelector('.settings-detail h1')?.textContent==='Sessões')
 }
 
-async function rescanAgents(page,button,status,done){
-  await clickAgentControl(page,button)
-  await waitAgentText(page,'Configurar agentes')
-  await clickAgentButton(page,'Detectar novamente')
-  await waitAgentText(page,status)
-  await clickAgentButton(page,done)
-  await waitFor(page,dialog=>!document.querySelector(dialog),agentDialog)
+async function rescanAgents(page){
+  await waitFor(page,s=>document.querySelector(s)?.disabled===false,detectAgents)
+  const generation=await page.eval(s=>document.querySelector(s).dataset.inventoryGeneration,settingsAgentList)
+  await themeClick(page,detectAgents)
+  await waitFor(page,(list,button,generation)=>document.querySelector(button)?.disabled===false&&document.querySelector(list)?.dataset.inventoryGeneration!==generation,settingsAgentList,detectAgents,generation)
 }
 
-test('PACK-067 Configuração oferece instalação em separado',async t=>{
+test('PACK-067 Configuração oferece seleção e instalação na mesma lista',async t=>{
   const page=await desktop(t,'setup')
   await continueWithoutAgent(page)
   await openAgentSettings(page)
-  assert.deepEqual(await agentOptions(page,defaultAgent),[])
-  assert.equal(await page.eval(selector=>document.querySelector(selector).disabled,defaultAgent),false)
-  await waitFor(page,selector=>document.querySelector(selector),manageAgents)
-  await clickAgentControl(page,manageAgents)
-  await waitAgentText(page,'Nenhum cliente de agente encontrado')
-  await clickAgentButton(page,'Instalar Codex')
+  assert.deepEqual(await agentOptions(page),[])
+  assert.equal(await page.eval(selector=>document.querySelector(selector).disabled,defaultAgent),true)
+  assert.equal(await page.eval(s=>document.querySelectorAll(s+' input:checked').length,settingsAgentList),1)
+  await waitFor(page,s=>document.querySelector(s+' [data-install-agent="codex"]:not(:disabled)'),settingsAgentList)
+  await clickAgentControl(page,settingsAgentList+' [data-install-agent="codex"]')
   await waitAgentText(page,'Instalar Codex neste ambiente?')
   await clickAgentButton(page,'Cancelar')
-  await clickAgentButton(page,'Continuar sem agente')
   await waitFor(page,dialog=>!document.querySelector(dialog),agentDialog)
+  assert.ok(await page.eval(s=>!!document.querySelector(s),settingsAgentList))
   assert.deepEqual(await agentAttempts(page),[])
-  assert.deepEqual(await agentOptions(page,defaultAgent),[])
+  assert.deepEqual(await agentOptions(page),[])
 })
 
 test('PACK Preferência de agente reaparece com o cliente e mantém login pendente visível',async t=>{
@@ -680,23 +677,22 @@ test('PACK Preferência de agente reaparece com o cliente e mantém login penden
   await writeFile(join(page.dir,'agent-present-codex'),'externo')
   await writeFile(join(page.dir,'agent-status-opencode'),'login')
   await writeFile(join(page.dir,'agent-status-copilot'),'incompatible')
-  await rescanAgents(page,manageAgents,'Codex disponível','Concluir')
-  assert.deepEqual(await agentOptions(page,defaultAgent),[['codex','Codex'],['opencode','OpenCode · Autenticação pendente']])
-  await page.eval(selector=>document.querySelector(selector).focus(),defaultAgent)
-  await page.key('Enter')
-  await page.chord('Home')
-  await page.key('Enter')
+  await rescanAgents(page)
+  assert.deepEqual(await agentOptions(page),[['codex','Codex']])
+  assert.ok(await page.eval(s=>document.querySelector(s+' [data-agent-provider=opencode] button')?.textContent==='Entrar em OpenCode',settingsAgentList))
+  await page.eval(s=>document.querySelector(s+' input[value=codex]').focus(),settingsAgentList)
+  await page.chord('Space')
   await waitFor(page,selector=>document.querySelector(selector)?.value==='codex',defaultAgent)
   await removeFile(join(page.dir,'agent-present-codex'))
-  await rescanAgents(page,manageAgents,'CodexAusente','Continuar sem agente')
-  assert.deepEqual(await agentOptions(page,defaultAgent),[['opencode','OpenCode · Autenticação pendente']])
+  await rescanAgents(page)
+  assert.deepEqual(await agentOptions(page),[])
   assert.equal(await page.eval(selector=>document.querySelector(selector).value,defaultAgent),'codex')
   await page.restart()
   await openAgentSettings(page)
-  await waitFor(page,selector=>[...document.querySelector(selector).options].some(option=>option.value==='opencode'),defaultAgent)
+  await waitSettingsAgent(page,'opencode','login')
   assert.equal(await page.eval(selector=>document.querySelector(selector).value,defaultAgent),'codex')
   await writeFile(join(page.dir,'agent-present-codex'),'externo')
-  await rescanAgents(page,manageAgents,'Codex disponível','Concluir')
+  await rescanAgents(page)
   assert.equal(await page.eval(selector=>document.querySelector(selector).value,defaultAgent),'codex')
   assert.deepEqual(await agentAttempts(page),[])
 })
@@ -839,13 +835,12 @@ test('PACK-059 Verificação pendente é distinta de ausência',async t=>{
   const page=await desktop(t,'setup')
   await continueWithoutAgent(page)
   await openAgentSettings(page)
-  await clickAgentControl(page,manageAgents)
-  await waitAgentText(page,'Nenhum cliente de agente encontrado')
+  await waitFor(page,s=>document.querySelector(s)?.textContent.includes('Nenhum cliente de agente encontrado'),settingsAgentRow)
   const pause=join(page.dir,'agent-detect-pause')
   await writeFile(pause,'pause')
   try{
-    await clickAgentButton(page,'Detectar novamente')
-    await waitAgentText(page,'Verificando clientes de agentes…')
+    await themeClick(page,detectAgents)
+    await waitFor(page,s=>document.querySelector(s)?.textContent.includes('Verificando clientes de agentes…'),settingsAgentRow)
     await t.waitFor(async()=>{
       const {inventory}=await packCommand(page,'providers.status',page.scope)
       assert.equal(inventory.status,'checking')
@@ -855,14 +850,13 @@ test('PACK-059 Verificação pendente é distinta de ausência',async t=>{
       const form=document.querySelector(dialog)
       return !form.textContent.includes('Nenhum cliente de agente encontrado')&&
         [...form.querySelectorAll('[data-install-agent]')].every(button=>button.disabled)
-    },agentDialog))
+    },settingsAgentRow))
   }finally{await removeFile(pause,{force:true})}
-  await waitAgentText(page,'Nenhum cliente de agente encontrado')
+  await waitFor(page,s=>document.querySelector(s)?.textContent.includes('Nenhum cliente de agente encontrado'),settingsAgentRow)
   const {inventory}=await packCommand(page,'providers.status',page.scope)
   assert.equal(inventory.status,'checked')
   assert.deepEqual(inventory.clients.map(client=>client.status),Array(4).fill('missing'))
-  await clickAgentButton(page,'Continuar sem agente')
-  assert.deepEqual(await agentOptions(page,defaultAgent),[])
+  assert.deepEqual(await agentOptions(page),[])
   assert.deepEqual(await agentAttempts(page),[])
 })
 
@@ -873,14 +867,14 @@ test('PACK-060 Falha permite nova tentativa sem vazar ambiente',async t=>{
   await openFixtureActivity(page,'Desktop test')
   await writeFile(join(page.dir,'agent-present-claude'),'externo')
   await openAgentSettings(page)
-  await rescanAgents(page,manageAgents,'Claude Code disponível','Concluir')
-  assert.deepEqual(await agentOptions(page,defaultAgent),[['claude','Claude Code']])
+  await rescanAgents(page)
+  assert.deepEqual(await agentOptions(page),[['claude','Claude Code']])
   await showComposer(page)
   await waitComposerAgents(page,['claude'])
   const failed=join(page.secondary.dir,'agent-status-codex')
   await writeFile(failed,'failed')
   await openFixtureActivity(page,'Outro ambiente')
-  await waitAgentText(page,'Não foi possível verificar todos os clientes. Você pode detectar novamente.')
+  await waitAgentText(page,'Não foi possível verificar todos os agentes.')
   assert.equal(await page.eval(dialog=>[...document.querySelectorAll(dialog+' li')].find(row=>
     row.querySelector('strong')?.textContent==='Codex')?.querySelector('p')?.textContent,agentDialog),'Falha na verificação')
   await waitComposerAgents(page,[])
@@ -898,7 +892,7 @@ test('PACK-060 Falha permite nova tentativa sem vazar ambiente',async t=>{
   await expectUsageAgents(page,['codex'])
   await page.key('Escape')
   await openAgentSettings(page)
-  assert.deepEqual(await agentOptions(page,defaultAgent),[['codex','Codex']])
+  assert.deepEqual(await agentOptions(page),[['codex','Codex']])
   await showComposer(page)
   await openFixtureActivity(page,'Desktop test')
   await waitComposerAgents(page,['claude'])
@@ -913,14 +907,12 @@ test('PACK-061 Cliente sem login sinaliza autenticação',async t=>{
   const signedOut=[['claude','Claude Code'],['codex','Codex'],['copilot','GitHub Copilot']]
   const options=[...signedOut.slice(0,2).map(([id,name])=>[id,name+' · Autenticação pendente']),ready,
     ['copilot','GitHub Copilot · Autenticação pendente']]
-  await waitFor(page,(selector,expected)=>JSON.stringify([...document.querySelector(selector).options].filter(option=>!option.disabled).map(option=>option.value))===
-    JSON.stringify(expected),defaultAgent,options.map(([id])=>id))
-  assert.deepEqual(await agentOptions(page,defaultAgent),options)
-  await clickAgentControl(page,manageAgents)
-  await waitAgentText(page,'OpenCode disponível')
-  for(const [_id,name] of signedOut)assert.ok(await page.eval((dialog,label)=>
-    [...document.querySelectorAll(dialog+' button')].some(button=>button.textContent===label&&!button.disabled),agentDialog,'Entrar em '+name))
-  await clickAgentButton(page,'Concluir')
+  await waitSettingsAgent(page,'opencode','ready')
+  assert.deepEqual(await agentOptions(page),[ready])
+  for(const [id,name] of signedOut)assert.ok(await page.eval((s,id,label)=>{
+    const row=document.querySelector(s+` [data-agent-provider="${id}"]`)
+    return row.querySelector('input').disabled&&[...row.querySelectorAll('button')].some(button=>button.textContent===label&&!button.disabled)
+  },settingsAgentList,id,'Entrar em '+name))
   await showComposer(page)
   await waitComposerAgents(page,options.map(([id])=>id))
   assert.deepEqual(await composerAgentOptions(page),options)
@@ -941,11 +933,12 @@ test('PACK-057 Configurações lista todos os agentes e o composer e o rodapé e
   await writeFile(join(page.dir,'agent-status-opencode'),'login')
   await writeFile(join(page.dir,'agent-status-copilot'),'failed')
   await writeFile(join(page.dir,'agent-status-codex'),'incompatible')
-  await rescanAgents(page,manageAgents,'Claude Code disponível','Concluir')
+  await rescanAgents(page)
   const options=[['claude','Claude Code'],['opencode','OpenCode · Autenticação pendente']]
-  const disabled=[['codex','Codex · versão incompatível'],['copilot','GitHub Copilot · falha ao verificar']]
-  assert.deepEqual(await agentOptions(page,defaultAgent),options)
-  assert.deepEqual(await disabledAgentOptions(page,defaultAgent),disabled)
+  const disabled=[['codex','incompatible'],['opencode','login'],['copilot','failed']]
+  assert.deepEqual(await agentOptions(page),[['claude','Claude Code']])
+  assert.deepEqual(await disabledAgentOptions(page),disabled)
+  await evidence(page,'settings-agents-inline')
   await showComposer(page)
   await waitComposerAgents(page,['claude','opencode'])
   assert.deepEqual(await composerAgentOptions(page),options)
@@ -964,12 +957,16 @@ test('PACK-062 Adicionar e remover atualiza os três menus',async t=>{
   const blocked=join(page.dir,'usage-block-codex')
   await writeFile(blocked,'pause')
   try{
-    await clickAgentControl(page,manageAgents)
+    await writeFile(join(page.dir,'agent-install-login'),'pendente')
+    await clickAgentControl(page,settingsAgentList+' [data-install-agent=codex]')
     await clickAgentButton(page,'Instalar Codex')
-    await clickAgentButton(page,'Instalar Codex')
-    await waitAgentText(page,'Codex disponível')
-    await clickAgentButton(page,'Concluir')
-    assert.deepEqual(await agentOptions(page,defaultAgent),[['codex','Codex']])
+    await waitSettingsAgent(page,'codex','login')
+    assert.ok(await page.eval(s=>document.querySelector(s+' [data-agent-provider=codex] input').disabled,settingsAgentList))
+    await clickAgentControl(page,settingsAgentList+' [data-agent-provider=codex] button','Entrar em Codex')
+    await waitAgentText(page,'Autenticação concluída.')
+    await clickAgentButton(page,'Fechar')
+    await waitSettingsAgent(page,'codex','ready')
+    assert.deepEqual(await agentOptions(page),[['codex','Codex']])
     await showComposer(page)
     await waitComposerAgents(page,['codex'])
     await openUsage(page)
@@ -980,9 +977,10 @@ test('PACK-062 Adicionar e remover atualiza os três menus',async t=>{
     await waitFor(page,()=>!document.querySelector('.subscription-detail'))
     await openAgentSettings(page)
     await removeFile(join(page.dir,'agent-present-codex'))
+    await removeFile(join(page.dir,'agent-status-codex'))
     await writeFile(join(page.dir,'agent-present-copilot'),'externo')
-    await rescanAgents(page,manageAgents,'GitHub Copilot disponível','Concluir')
-    assert.deepEqual(await agentOptions(page,defaultAgent),[['copilot','GitHub Copilot']])
+    await rescanAgents(page)
+    assert.deepEqual(await agentOptions(page),[['copilot','GitHub Copilot']])
     await showComposer(page)
     await waitComposerAgents(page,['copilot'])
     await openUsage(page)
@@ -3188,9 +3186,7 @@ test('AGENT-01 seleção inicial exibe o padrão e permite trocar antes do prime
     assert.ok(await page.eval(name=>document.querySelector('.conversation-body').textContent.includes('Resposta de '+name),name))
   }
   await openAgentSettings(page)
-  await waitFor(page,selector=>document.querySelector(selector+' option[value=opencode]:enabled'),defaultAgent)
-  await page.eval(selector=>{const el=document.querySelector(selector);el.value='opencode';el.dispatchEvent(new Event('change',{bubbles:true}))},defaultAgent)
-  await waitFor(page,selector=>document.querySelector(selector).value==='opencode',defaultAgent)
+  await selectDefaultAgent(page,'opencode')
   await page.reload()
   await waitFor(page,()=>document.querySelector('button[aria-label^="Atividades"]'))
   await page.eval(()=>document.querySelector('button[aria-label^="Atividades"]').click())
@@ -3202,8 +3198,7 @@ test('AGENT-01 seleção inicial exibe o padrão e permite trocar antes do prime
 test('Composer mostra o modelo efetivo do Codex antes de abrir o seletor ou enviar',async t=>{
   const page=await pickerConversation(t)
   await openAgentSettings(page)
-  await waitFor(page,selector=>document.querySelector(selector+' option[value=codex]:enabled'),defaultAgent)
-  await page.eval(selector=>{const el=document.querySelector(selector);el.value='codex';el.dispatchEvent(new Event('change',{bubbles:true}))},defaultAgent)
+  await selectDefaultAgent(page,'codex')
   await showComposer(page)
   await newTab(page,'Nova sessão')
   await waitFor(page,()=>document.querySelector('.picker-trigger b')?.textContent==='GPT-5.4 mini')
@@ -7311,7 +7306,7 @@ test('SET-SESSION-ROWS render shared preference controls',async t=>{
  const page=await settingsPage(t)
  await themeClick(page,'[data-settings-page=sessions]')
  assert.ok(await page.eval(()=>!!document.querySelector('[data-setting-key="mirai.sessions.accessMode"] select')))
- assert.ok(await page.eval(()=>!!document.querySelector('[data-setting-key="mirai.sessions.defaultAgent"] select')))
+ assert.ok(await page.eval(()=>!!document.querySelector('[data-setting-key="mirai.sessions.defaultAgent"] input[type=radio]')))
  await themeClick(page,'[data-settings-page=archive]')
  assert.ok(await page.eval(()=>!!document.querySelector('[data-setting-key="mirai.sessions.archiveDays"] input')))
 })
@@ -7591,7 +7586,12 @@ async function selectDefaultControl(page,selector,value){
  await page.eval((s,v)=>{const element=document.querySelector(s);element.value=v;element.dispatchEvent(new Event('change',{bubbles:true}))},selector,value)
  await waitFor(page,(s,v)=>document.querySelector(s)?.value===v&&!document.querySelector('.settings-detail [data-save-state="saving"]'),selector,value)
 }
-const selectDefaultAgent=(page,provider)=>selectDefaultControl(page,defaultAgent,provider)
+async function selectDefaultAgent(page,provider){
+ const selector=settingsAgentList+` input[value="${provider}"]`
+ await waitFor(page,s=>document.querySelector(s)?.disabled===false,selector)
+ await themeClick(page,selector)
+ await waitFor(page,s=>document.querySelector(s)?.checked&&!document.querySelector(s).disabled,selector)
+}
 const selectDefaultModel=(page,model)=>selectDefaultControl(page,settingsModel,model)
 const selectDefaultEffort=(page,effort)=>selectDefaultControl(page,settingsEffort,effort)
 const defaultValue=(page,selector)=>page.eval(s=>document.querySelector(s).value,selector)
@@ -7601,7 +7601,7 @@ test('MOD-SETTINGS escolhas por agente e origem',async t=>{
  const page=await pickerConversation(t)
  await openAgentSettings(page)
  await t.test('MOD-01 AC-01',async()=>{
-  assert.ok(await page.eval(()=>[...document.querySelectorAll('.settings-detail [data-setting-key]')].filter(row=>row.querySelector('select')).some(row=>row.querySelector('select[aria-label="Agente padrão"]'))))
+  assert.ok(await page.eval(s=>!!document.querySelector(s+' input[type=radio]')&&!document.querySelector(s+' select'),settingsAgentRow))
   assert.ok(await page.eval(s=>!!document.querySelector(s)?.closest('[data-setting-key]'),settingsModel))
   assert.ok(await page.eval(s=>!!document.querySelector(s)?.closest('[data-setting-key]'),settingsEffort))
  })
@@ -7782,16 +7782,7 @@ test('MOD-SETTINGS carregamento e recuperação de consulta',async t=>{
  })
 })
 
-async function rescanModelAgents(page){
- await waitFor(page,s=>!!document.querySelector(s),manageAgents)
- await themeClick(page,manageAgents)
- await waitAgentText(page,'Configurar agentes')
- await waitFor(page,d=>[...document.querySelectorAll(d+' button')].some(b=>b.textContent==='Detectar novamente'&&!b.disabled),agentDialog)
- await page.eval(d=>[...document.querySelectorAll(d+' button')].find(b=>b.textContent==='Detectar novamente').click(),agentDialog)
- await waitFor(page,d=>[...document.querySelectorAll(d+' button')].some(b=>b.textContent==='Detectar novamente'&&!b.disabled)&&document.querySelector(d)?.textContent.includes('Claude Code disponível'),agentDialog)
- await page.eval(d=>[...document.querySelectorAll(d+' button')].find(b=>b.textContent==='Concluir').click(),agentDialog)
- await waitFor(page,d=>!document.querySelector(d),agentDialog)
-}
+const rescanModelAgents=rescanAgents
 
 test('MOD-RECOVERY modelo indisponível e correção na sessão',async t=>{
  const page=await pickerConversation(t)
@@ -7863,11 +7854,8 @@ test('MOD-RECOVERY orientação de agente ausente',async t=>{
  await continueWithoutAgent(page);await openAgentSettings(page)
  await t.test('MOD-04 AC-08',async()=>{
   await waitFor(page,()=>[...document.querySelectorAll('.settings-detail [role=alert]')].some(el=>el.textContent.includes('O agente configurado não está disponível')))
-  await clickAgentControl(page,manageAgents)
-  await waitAgentText(page,'Configurar agentes')
-  assert.ok(await page.eval(()=>!!document.querySelector('[data-install-agent="claude"]:not(:disabled)')))
-  assert.match(await page.eval(()=>document.querySelector('.agent-setup').textContent),/Detectar novamente/)
-  await clickAgentButton(page,'Continuar sem agente')
+  assert.ok(await page.eval(s=>!!document.querySelector(s+' [data-install-agent="claude"]:not(:disabled)'),settingsAgentRow))
+  assert.ok(await page.eval(s=>!!document.querySelector(s+':not(:disabled)'),detectAgents))
  })
 })
 
@@ -8226,17 +8214,13 @@ test('MOD-RECOVERY agente explícito indisponível, correção e retorno',async 
  await writeFile(marker,'missing');await rescanModelAgents(page)
  await waitFor(page,()=>[...document.querySelectorAll('.settings-detail [role=alert]')].some(el=>el.textContent.includes('O agente configurado não está disponível')))
  assert.equal(await defaultValue(page,defaultAgent),'codex')
- assert.match(await page.eval(s=>document.querySelector(s+' option[value="codex"]').textContent,defaultAgent),/não instalado/)
+ assert.ok(await page.eval(s=>document.querySelector(s+' [data-agent-provider=codex][data-agent-status=missing] input:checked')?.disabled,settingsAgentList))
  const saved=JSON.parse(await readFile(modelSettingsFile(page),'utf8'))
  assert.equal(saved['mirai.sessions.defaultAgent'],'codex');assert.equal(saved['mirai.sessions.defaultModel.codex'],'gpt');assert.equal(saved['mirai.sessions.defaultEffort.codex'],'high')
  // The configuration action must also offer authentication when the state changes.
  await writeFile(marker,'login');await rescanModelAgents(page)
- assert.match(await page.eval(s=>document.querySelector(s+' option[value="codex"]').textContent,defaultAgent),/Autenticação pendente/)
- await themeClick(page,manageAgents);await waitAgentText(page,'Configurar agentes')
- await waitFor(page,d=>[...document.querySelectorAll(d+' button')].some(b=>b.textContent==='Entrar em Codex'&&!b.disabled),agentDialog)
- assert.ok(await page.eval(d=>[...document.querySelectorAll(d+' button')].some(b=>b.textContent==='Entrar em Codex'&&!b.disabled),agentDialog))
- await page.eval(d=>[...document.querySelectorAll(d+' button')].find(b=>b.textContent==='Concluir').click(),agentDialog)
- await waitFor(page,d=>!document.querySelector(d),agentDialog)
+ assert.ok(await page.eval(s=>document.querySelector(s+' [data-agent-provider=codex][data-agent-status=login] input:checked')?.disabled,settingsAgentList))
+ assert.ok(await page.eval(s=>[...document.querySelectorAll(s+' button')].some(b=>b.textContent==='Entrar em Codex'&&!b.disabled),settingsAgentList))
  await page.eval(()=>document.querySelector('button[aria-label^="Atividades"]').click())
  await newTab(page,'Nova sessão')
  await waitFor(page,()=>document.querySelector('.workspace-tab[data-selected=true]')?.textContent.includes('Sessão 2')&&document.querySelector('.picker-trigger.picker-unavailable'))
@@ -8273,17 +8257,15 @@ test('MOD-RECOVERY falha transitória de inventário e catálogo na sessão',asy
  const page=await pickerConversation(t)
  await openAgentSettings(page);await selectDefaultModel(page,'opus');await selectDefaultEffort(page,'high')
  const detector=join(page.dir,'agent-detection-failure');await writeFile(detector,'')
- await themeClick(page,manageAgents);await waitAgentText(page,'Configurar agentes')
- await waitFor(page,d=>[...document.querySelectorAll(d+' button')].some(b=>b.textContent==='Detectar novamente'&&!b.disabled),agentDialog)
- await page.eval(d=>[...document.querySelectorAll(d+' button')].find(b=>b.textContent==='Detectar novamente').click(),agentDialog)
- await waitAgentText(page,'Falha de detecção no ensaio')
- await page.eval(d=>[...document.querySelectorAll(d+' button')].find(b=>b.textContent==='Continuar sem agente').click(),agentDialog)
+ await themeClick(page,detectAgents)
  await waitFor(page,()=>document.querySelector('[data-agent-detection-error]')?.textContent.includes('Falha de detecção no ensaio'))
  assert.equal(await page.eval(()=>document.querySelector('[data-agent-detection-error]').getAttribute('role')),'status')
  assert.ok(await page.eval(()=>document.querySelector('[data-agent-detection-error]').closest('.settings-row').contains(document.querySelector('[data-agent-detect-retry]'))))
  await themeClick(page,'[data-settings-page=appearance]')
+ await waitFor(page,()=>document.querySelector('.appearance-settings'))
  assert.equal(await page.eval(()=>!!document.querySelector('[data-agent-detection-error]')),false)
  await themeClick(page,'[data-settings-page=sessions]')
+ await waitFor(page,s=>document.querySelector(s),settingsAgentList)
  assert.equal(await defaultValue(page,settingsModel),'opus')
  assert.equal(await defaultValue(page,defaultAgent),'claude')
  assert.equal(await page.eval(()=>[...document.querySelectorAll('.settings-detail [role=alert]')].some(el=>el.textContent.includes('O agente configurado não está disponível'))),false)

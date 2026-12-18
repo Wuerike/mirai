@@ -185,7 +185,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   const setupKey=setupTarget&&stripKey(setupTarget)
   const [openSetup,setOpenSetup]=useState<string>()
   const assessedSetups=useRef(new Set<string>())
-  const agents=useAgentInventory(setupTarget,guideOpen||!!setupKey&&openSetup===setupKey)
+  const agents=useAgentInventory(setupTarget,guideOpen||settingsView&&settingsPage==='sessions'||!!setupKey&&openSetup===setupKey)
   const activeTarget=useRef(current?.target)
   activeTarget.current=current?.target
   const activeSessionKey=current?.key,activeProvider=current?.provider??'claude'
@@ -198,7 +198,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   },[activeSessionKey,activeProvider,scopeConnected,activity?.archived,inventory,catalogRevisions])
   const inventoryId=agents.inventory?.environmentId
   useEffect(()=>{
-    if(guideOpen||!setupKey||agents.checking||(!inventoryId&&!agents.error))return
+    if(guideOpen||settingsView||!setupKey||agents.checking||(!inventoryId&&!agents.error))return
     const id=inventoryId??setupKey
     if(suppressNextSetup.current){
       suppressNextSetup.current=false
@@ -209,7 +209,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     if(assessedSetups.current.has(id))return
     if(agents.inventory?.clients.some(client=>client.status==='ready') || localStorage.getItem('mirai:agent-setup:'+id))assessedSetups.current.add(id)
     else setOpenSetup(setupKey)
-  },[guideOpen,setupKey,agents.inventory,agents.error,agents.checking,inventoryId])
+  },[guideOpen,settingsView,setupKey,agents.inventory,agents.error,agents.checking,inventoryId])
   function dismissAgentSetup(){
     const id=inventoryId??setupKey
     if(id){
@@ -481,7 +481,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
       {tabError && !settingsView && <Notice tone="error" className="main-notice" role="alert">{tabError}</Notice>}
       {catalogError && projectsView && <Notice tone="error" className="main-notice" role="alert">{catalogError}</Notice>}
       {settingsView ? <SettingsDetail key={settingsPage} page={settingsPage} defaults={defaults} search={settingsSearch} setSearch={setSettingsSearch} focusSearch={()=>{setNavPinned(true);if(navCollapsed)setDrawer('navigation');else setDrawer(undefined);requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('[data-settings-search]')?.focus())}}
-        agents={agents} openGuide={openGuide} configureAgents={setupKey?()=>setOpenSetup(setupKey):undefined}/> : projectsView ? loaded && (adding || !project ? <ProjectAdd environmentId={chosen.id} registered={catalog.projects.map(p=>p.path)}
+        agents={agents} openGuide={openGuide}/> : projectsView ? loaded && (adding || !project ? <ProjectAdd environmentId={chosen.id} registered={catalog.projects.map(p=>p.path)}
           onSaved={async paths=>{
             const saved=(await refreshCatalog()).find(p=>p.path===paths.at(-1))
             if(saved){setProjectId(saved.id);setAdding(false)}

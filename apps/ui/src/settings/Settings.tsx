@@ -21,7 +21,8 @@ import {slots,type Slot} from './appearance'
 import {PreferenceRow,SettingsGroup,SettingsRow} from './SettingsRow'
 import {Icon} from '../Icon'
 import {modifiedPreference,preferenceKeys,ResetAction} from './settingsReset'
-import {agentOptionLabel,agentOptions,selectableAgent,type useAgentInventory} from './useAgentInventory'
+import type {useAgentInventory} from './useAgentInventory'
+import {AgentSetupList} from './AgentSetup'
 export type SettingsPage = 'advanced'| 'preferences'| 'shortcuts'| 'appearance'| 'sessions'|'archive'|'updates'
 
 const pages:{id:SettingsPage;title:string}[] = [
@@ -85,9 +86,9 @@ export function SettingsList({selected,select,search,setSearch,showResults}:{sel
   </section>
 }
 
-export function SettingsDetail({page,defaults,agents,configureAgents,openGuide,search=emptySearch,setSearch=()=>{},focusSearch}:{
+export function SettingsDetail({page,defaults,agents,openGuide,search=emptySearch,setSearch=()=>{},focusSearch}:{
   page:SettingsPage;defaults:SessionDefaults;
-  agents:ReturnType<typeof useAgentInventory>;configureAgents?:()=>void;openGuide?:()=>void;search?:SettingsSearch;setSearch?:(value:SettingsSearch)=>void;focusSearch:()=>void
+  agents:ReturnType<typeof useAgentInventory>;openGuide?:()=>void;search?:SettingsSearch;setSearch?:(value:SettingsSearch)=>void;focusSearch:()=>void
 }) {
   const {diagnostics,autosaves}=useProfile()
   const [shortcutFilters,setShortcutFilters]=useState<ShortcutFilters>({query:'',categories:[]})
@@ -129,29 +130,21 @@ export function SettingsDetail({page,defaults,agents,configureAgents,openGuide,s
         {item.id==='preferences'?<PreferenceFields filter={filter}/>:item.id==='appearance'?<Appearance filter={filter}/>:item.id==='sessions'?<SessionFields defaults={defaults} apply={apply} agents={agents} filter={filter}/>:item.id==='archive'?<ArchiveDays defaults={defaults} apply={apply}/>:item.id==='shortcuts'?<Shortcuts only={filter} embedded searchable={page==='shortcuts'} filters={shortcutFilters} setFilters={setShortcutFilters}/>:null}
        </section>
       })}
-    </section>:page==='advanced'||page==='preferences'? <JsonSettings advanced={page==='advanced'}/> : page==='updates' ? <UpdateSettings/> : page==='sessions' ? <SessionFields defaults={defaults} apply={apply} agents={agents} configureAgents={configureAgents} openGuide={openGuide}/> : page==='shortcuts' ? <Shortcuts filters={shortcutFilters} setFilters={setShortcutFilters}/> : page==='appearance' ? <Appearance/> : <ArchiveDays defaults={defaults} apply={apply}/>}
+    </section>:page==='advanced'||page==='preferences'? <JsonSettings advanced={page==='advanced'}/> : page==='updates' ? <UpdateSettings/> : page==='sessions' ? <SessionFields defaults={defaults} apply={apply} agents={agents} openGuide={openGuide}/> : page==='shortcuts' ? <Shortcuts filters={shortcutFilters} setFilters={setShortcutFilters}/> : page==='appearance' ? <Appearance/> : <ArchiveDays defaults={defaults} apply={apply}/>}
   </Page>
 }
 
-export function SessionFields({defaults,apply,agents,configureAgents,openGuide,filter}:{defaults:SessionDefaults;apply:(patch:Settings)=>void;agents:ReturnType<typeof useAgentInventory>;configureAgents?:()=>void;openGuide?:()=>void;filter?:Set<string>}){
- const clients=agentOptions(agents.inventory)
+export function SessionFields({defaults,apply,agents,openGuide,filter}:{defaults:SessionDefaults;apply:(patch:Settings)=>void;agents:ReturnType<typeof useAgentInventory>;openGuide?:()=>void;filter?:Set<string>}){
  const autosave=useProfile().autosaves.sessions
- const agentUnavailable=unavailableConfiguration({},undefined,clients.find(client=>client.id===defaults.provider)?.status)==='agent'
+ const agentUnavailable=unavailableConfiguration({},undefined,agents.inventory?.clients.find(client=>client.id===defaults.provider)?.status)==='agent'
  const show=(key:string)=>!filter||filter.has(key)
  return <>
    {(show('mirai.sessions.defaultAgent')||show(defaultModelKey(defaults.provider))||show(defaultEffortKey(defaults.provider)))&&<SettingsGroup group="agent">
-    {show('mirai.sessions.defaultAgent')&&<PreferenceRow name="mirai.sessions.defaultAgent" id="mirai.sessions.defaultAgent" title={t('defaultAgent')} error={agentUnavailable&&<p role="alert">{t('defaultUnavailableAgent')}</p>}><select id="mirai.sessions.defaultAgent" aria-label={t('defaultAgent')} value={defaults.provider} disabled={autosave?.phase==='saving'}
-      onChange={e=>{const client=clients.find(item=>item.id===e.target.value);if(client&&selectableAgent(client))apply({'mirai.sessions.defaultAgent':client.id})}}>
-     {clients.map(client=><option key={client.id} value={client.id} disabled={!selectableAgent(client)}>{agentOptionLabel(client)}</option>)}
-    </select></PreferenceRow>}
+    {show('mirai.sessions.defaultAgent')&&<PreferenceRow name="mirai.sessions.defaultAgent" title={t('defaultAgent')} resetDisabled={autosave?.phase==='saving'} error={agentUnavailable&&<p role="alert">{t('defaultUnavailableAgent')}</p>}>
+      <AgentSetupList key={JSON.stringify(agents.target)} target={agents.target} state={agents} selection={{name:'settings-default-agent',provider:defaults.provider,disabled:autosave?.phase==='saving',preserveUnavailable:true,choose:provider=>apply({'mirai.sessions.defaultAgent':provider})}}/>
+      <div className="settings-agent-actions"><button type="button" data-agent-detect-retry className="ghost-button" disabled={!agents.target||agents.checking} onClick={()=>void agents.detect()}>{t('agentSetupDetectAgain')}</button></div>
+    </PreferenceRow>}
     <DefaultModelFields key={defaults.provider} provider={defaults.provider} agents={agents} filter={filter}/>
-    {!filter&&configureAgents&&<SettingsRow title={t('agentSetupTitle')}
-      description={agents.checking?<span role="status">{t('agentSetupChecking')}</span>:(agents.error||agents.inventory?.status==='failed')?<span role="status" data-agent-detection-error>{t('agentSetupDetectionFailed')} {agents.error}</span>:undefined}>
-      <div className="agent-configuration">
-        <button type="button" className="ghost-button" onClick={configureAgents}>{t('agentSetupTitle')}</button>
-        {(agents.error||agents.inventory?.status==='failed')&&<button type="button" data-agent-detect-retry className="ghost-button" disabled={agents.checking} onClick={()=>void agents.detect()}>{t('agentSetupDetectAgain')}</button>}
-      </div>
-    </SettingsRow>}
     {!filter&&openGuide&&<SettingsRow title={t('firstUseTitle')}><button type="button" className="ghost-button" data-open-first-use onClick={openGuide}>{t('firstUseOpen')}</button></SettingsRow>}
    </SettingsGroup>}
    {show('mirai.sessions.accessMode')&&<SettingsGroup group="access">
