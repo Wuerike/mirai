@@ -49,7 +49,7 @@ export async function loadCatalog(action='list',theme?:LocalTheme){
   }
   if(seq!==request)return
   catalog={...result,error:''}
-  if(action==='install'&&theme)await updateSettings({[theme.kind==='color'?'workbench.colorTheme':'workbench.iconTheme']:theme.id})
+  if(action==='install'&&theme)await updateSettings(theme.kind==='color'?{'workbench.colorTheme':theme.id,'mirai.colors':{}}:{'workbench.iconTheme':theme.id})
   applyCurrent()
   clearTimeout(retry)
   const {color,icon}=resolveCurrent()

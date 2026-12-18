@@ -242,8 +242,6 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 
 .appearance-settings > button, .shortcut-settings > button { justify-self: start; }
 .appearance-settings .appearance-colors { grid-template-columns: repeat(3, minmax(0, 1fr)); min-width: 0; padding: 18px; gap: 18px; border-radius: var(--r-lg); }
-.appearance-settings [data-theme-preview] { border-radius: var(--r-md); overflow-wrap: anywhere; }
-.appearance-settings [data-theme-preview] pre { white-space: pre-wrap; }
 .shortcut-settings { gap: 14px; }
 .shortcut-settings .shortcut-group > summary { padding-block: 14px; }
 .shortcut-settings .shortcut-table :is(th,td) { padding: 12px 8px; }
@@ -289,16 +287,4 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 
 
 .theme-library { display: grid; gap: 12px; padding-top: 24px; border-top: 1px solid var(--line); }
-.theme-library > p, .theme-row small { color: var(--muted); }
-.theme-row small { display: block; margin-top: 4px; font-size: var(--fs-sm); }
-.theme-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
-.theme-option { padding-block: 14px; border-bottom: 1px solid var(--line); min-width: 0; }
-.theme-active { margin-left: 12px; color: var(--accent); }
-.theme-sample { display: grid; gap: 12px; margin-top: 12px; min-width: 0; }
-.theme-sample > button { justify-self: end; }
-.theme-editor, .theme-images { border: 1px solid var(--line); overflow: hidden; font: 14px/1.6 var(--mono); }
-.theme-editor > div { padding: 6px 16px; border-bottom: 1px solid currentColor; }
-.theme-editor pre { margin: 0; padding: 14px; font: inherit; }
-.theme-editor pre span { margin-right: 20px; color: inherit; }
-.theme-images { display: flex; gap: 16px; padding: 16px; flex-wrap: wrap; }
-.theme-images span { display: flex; gap: 8px; align-items: center; overflow-wrap: anywhere; }
+.theme-library > p { color: var(--muted); }

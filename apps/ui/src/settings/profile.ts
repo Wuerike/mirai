@@ -76,6 +76,10 @@ export async function saveDocument(doc:Doc,next:string,base=state[doc],request?:
   return false
  }
 }
+export function updateThemeColor(slot:string,color:string){
+ const base=submitted??state.settings
+ return submitSettings(base,editConfig(base,["mirai.colors",slot],color),"mirai.colors")
+}
 export function updateSettings(patch:Settings){
  const base=submitted??state.settings
  let text=base
