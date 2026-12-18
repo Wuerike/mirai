@@ -8,7 +8,7 @@ import { t } from './text'
 import { useLocale } from './locale'
 
 export function Shortcuts(){
-  const [saved,setSaved]=useState(""),[diagnostic,report]=useState("")
+  const [saved,setSaved]=useState(""),[diagnostic,report]=useState<{summary:string;detail:string}>()
   const search=useRef<HTMLInputElement>(null)
   const language=useLocale()
   const overrides=useBindings()
@@ -77,7 +77,10 @@ export function Shortcuts(){
         <button type="button" data-apply-key className="primary" disabled={!key||!!conflicts.length||busy} onClick={()=>void save({...overrides,[editing.id]:key})}>{t('apply')}</button></div>
     </Dialog>}
     {saved&&<small data-saved-rule role="status">Salvo · {saved}</small>}
-    {diagnostic&&<p role="status" data-diagnostic>{diagnostic}</p>}
+    {diagnostic&&<div data-diagnostic>
+      <p role="status">{diagnostic.summary}</p>
+      <details><summary>{t('technicalInfo')}</summary><pre style={{whiteSpace:'pre-wrap',userSelect:'text'}}>{diagnostic.detail}</pre></details>
+    </div>}
     {error&&<p role="alert">{error}</p>}
     {!rows.length&&!error&&<p role="status">{t('loadingShortcuts')}</p>}
     {!!rows.length && <p className="shortcut-count" role="status">{matches.length===0 ? t('noCommandsFound') :
@@ -93,8 +96,11 @@ export function Shortcuts(){
            {['primary','disable','enable','remove'].map((action,i)=><button key={action} type="button" data-rule-action={action} onClick={async()=>{if(await modifyRule(row,action))setSaved(row.label)}}>{['Principal','Desativar','Reativar','Remover'][i]}</button>)}
            <button type="button" data-diagnose onClick={e=>{
             const {ctx,rule,candidates}=inspectShortcut(effective(row),e.currentTarget)
-            report('Foco · '+(Object.entries(ctx).filter(([,v])=>v).map(([k])=>k).join(', ')||'global')+' · '+candidates.map(c=>(c.rule.when||'global')+' '+c.active).join(', ')+' → '+(rule?.command??commandId(row.id)))
-           }}>Diagnóstico</button></div></details>}</td></tr>)}</tbody>
+            report({summary:[row.label,scopes[row.scope].label,effective(row)||t('noShortcut')].join(' · '),
+              detail:[commandId(row.id),rule?.command!==commandId(row.id)&&rule?.command,
+                Object.entries(ctx).filter(([,active])=>active).map(([key])=>key).join(', '),
+                ...candidates.map(c=>[c.rule.when,c.rule.command,String(c.active)].filter(Boolean).join(' · '))].filter(Boolean).join('\n')})
+           }}>{t('shortcutDiagnostic')}</button></div></details>}</td></tr>)}</tbody>
       </table></details>)}
   </section>
 }

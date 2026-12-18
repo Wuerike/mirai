@@ -377,6 +377,8 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    shortcutDiagnostic: "Diagnostics",
+    noShortcut: "No shortcut",
     installFolder: "Installation folder",
     installEnvironment: "Environment · {0}",
     shellEnded: "Terminal ended · {0}",

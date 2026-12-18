@@ -402,7 +402,7 @@ for(const ac of ['08','09','10','11','12'])test('VSC-06 AC-'+ac+' Keyboard rules
   const report=await page.eval(()=>document.querySelector('[data-diagnostic]').textContent)
   await new Promise(resolve=>setTimeout(resolve,300))
   if(process.env.MIRAI_EVIDENCE)await page.capture(join(process.env.MIRAI_EVIDENCE,'06-diagnostico.png'))
-  assert.match(report,/Foco.*global.*workbench.action.toggleSidebarVisibility/i)
+  assert.match(report,/Alternar barra lateral esquerda · Janela da atividade · Ctrl\+B.*workbench\.action\.toggleSidebarVisibility/i)
   return
  }
  const file=join(page.dir,'electron','keybindings.json')

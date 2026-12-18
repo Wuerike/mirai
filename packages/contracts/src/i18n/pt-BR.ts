@@ -379,6 +379,8 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    shortcutDiagnostic: "Diagnóstico",
+    noShortcut: "Sem atalho",
     installFolder: "Pasta de instalação",
     installEnvironment: "Ambiente · {0}",
     shellEnded: "Terminal encerrado · {0}",
