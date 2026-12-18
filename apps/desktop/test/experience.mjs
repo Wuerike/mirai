@@ -6784,7 +6784,7 @@ for(const ac of ['01','03','04','06','07'])test('VSC-03 AC-'+ac+' Concurrent edi
   await page.eval(()=>document.querySelector('[data-settings-page=advanced]').click())
   await page.eval(()=>document.querySelector('[data-json=settings]').click())
   await waitFor(page,()=>document.querySelector('.monaco-editor .view-lines'))
-  await page.eval(()=>document.querySelector('.monaco-editor textarea')?.focus())
+  await page.eval(()=>document.querySelector('.monaco-editor [role=textbox]')?.focus())
   await page.selectAll()
   await page.type('{"editor.fontSize":22,"terminal.integrated.fontSize":16}')
   await writeFile(page.settings,'{"editor.fontSize":20,"terminal.integrated.fontSize":15}')
@@ -6832,21 +6832,52 @@ for(const ac of ['01','02','03','04','05','06','07','08','11','12'])test('VSC-05
   assert.equal(await readFile(keys,'utf8'),changedKeys)
   if(ac==='02')assert.equal(await readFile(page.settings,'utf8'),changedSettings)
  }else if(ac==='04'){
-  await writeFile(page.settings,'{"terminal.integrated.fontSize":19,"terminal.integrated.fontFamily":"monospace"}')
+  await setControl(page,'terminal.integrated.fontSize','19')
+  await setControl(page,'terminal.integrated.fontFamily','monospace')
   await waitFor(page,()=>document.getElementById('terminal.integrated.fontSize')?.value==='19')
   await page.eval(()=>document.querySelector('.activity-rail button:nth-child(2)').click())
   await newTab(page,'Novo terminal')
   await waitFor(page,()=>document.querySelector('.xterm-rows'))
   assert.equal(await page.eval(()=>getComputedStyle(document.querySelector('.xterm-rows')).fontSize),'19px')
+  assert.match(await page.eval(()=>getComputedStyle(document.querySelector('.xterm-rows')).fontFamily),/monospace/)
+  await writeFile(page.settings,'{"terminal.integrated.fontSize":21,"terminal.integrated.fontFamily":"Courier New"}')
+  await waitFor(page,()=>getComputedStyle(document.querySelector('.xterm-rows')).fontSize==='21px')
+  assert.match(await page.eval(()=>getComputedStyle(document.querySelector('.xterm-rows')).fontFamily),/Courier New/)
+
  }else if(ac==='03'||ac==='05'){
   await setControl(page,'editor.fontSize','18')
   await waitFor(page,()=>document.getElementById('editor.fontSize')?.value==='18')
+  if(ac==='03'){
+   await setControl(page,'editor.fontFamily','Courier New')
+   for(const [id,value] of [['editor.fontLigatures','true'],['editor.wordWrap','on'],['editor.minimap.enabled','false']]){
+    await page.eval((id,value)=>{const control=document.getElementById(id);control.value=value;control.dispatchEvent(new Event('change',{bubbles:true}))},id,value)
+    await waitFor(page,(id,value)=>document.getElementById(id)?.value===value,id,value)
+   }
+  }
   await waitFor(page,()=>document.querySelector('[data-restore="editor.fontSize"]'))
   await page.eval(()=>document.querySelector('[data-settings-page=advanced]').click())
   await evidence(page,'advanced')
   await page.eval(()=>document.querySelector('[data-json=settings]').click())
   await waitFor(page,()=>document.querySelector('.monaco-editor .view-lines'))
   assert.equal(await page.eval(()=>getComputedStyle(document.querySelector('.view-lines')).fontSize),'18px')
+  if(ac==='03'){
+   await waitFor(page,()=>document.querySelector('.code-editor')?.dataset.wrap==='true')
+   assert.match(await page.eval(()=>getComputedStyle(document.querySelector('.view-lines')).fontFamily),/Courier New/)
+   assert.equal(await page.eval(()=>document.querySelector('.minimap').getBoundingClientRect().width),0)
+   const features=await page.eval(()=>getComputedStyle(document.querySelector('.view-lines')).fontFeatureSettings)
+   await writeFile(page.settings,'{"editor.fontSize":20,"editor.fontFamily":"monospace","editor.fontLigatures":false,"editor.wordWrap":"off","editor.minimap.enabled":true}')
+   await waitFor(page,()=>getComputedStyle(document.querySelector('.view-lines')).fontSize==='20px'&&document.querySelector('.code-editor')?.dataset.wrap==='false')
+   assert.match(await page.eval(()=>getComputedStyle(document.querySelector('.view-lines')).fontFamily),/monospace/)
+   assert.notEqual(await page.eval(()=>getComputedStyle(document.querySelector('.view-lines')).fontFeatureSettings),features)
+   assert.ok(await page.eval(()=>document.querySelector('.minimap').getBoundingClientRect().width>0))
+  }else{
+   await page.eval(()=>document.querySelector('.monaco-editor [role=textbox]').focus())
+   await page.chord('Ctrl+Space')
+   await waitFor(page,()=>document.querySelector('.suggest-widget.visible'))
+   assert.match(await page.eval(()=>document.querySelector('.suggest-widget.visible').textContent),/editor\./)
+   await page.chord('Escape')
+  }
+
   await waitFor(page,()=>[...document.querySelectorAll('.settings-code .view-line')].some(line=>line.textContent.includes('editor.fontSize')&&line.getBoundingClientRect().height>0))
   assert.ok(await page.eval(()=>document.querySelector('.settings-code .monaco-editor').clientHeight>=180))
   await evidence(page,'04-jsonc')
@@ -6857,6 +6888,14 @@ for(const ac of ['01','02','03','04','05','06','07','08','11','12'])test('VSC-05
   assert.ok(await page.eval(()=>document.querySelector('.settings-code .monaco-editor').clientHeight>=180))
   await evidence(page,'keybindings')
   assert.equal(await page.eval(()=>document.querySelector('.settings-detail h3').textContent),'keybindings.json')
+  if(ac==='05'){
+   await page.eval(()=>document.querySelector('.monaco-editor [role=textbox]').focus())
+   await page.chord('Ctrl+Space')
+   await waitFor(page,()=>document.querySelector('.suggest-widget.visible'))
+   assert.match(await page.eval(()=>document.querySelector('.suggest-widget.visible').textContent),/command|when|key/)
+   await page.chord('Escape')
+  }
+
  }else if(ac==='06'){
   assert.equal(await page.eval(()=>document.querySelectorAll(".preferences-panel input[type=search],.nav-group input[type=search]").length),0)
   assert.equal(await page.eval(()=>document.querySelectorAll(".preference-row").length),7)

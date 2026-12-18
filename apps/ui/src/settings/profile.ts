@@ -21,6 +21,7 @@ export function useProfile(){
  return useSyncExternalStore(fn=>{subscribers.add(fn);return ()=>{subscribers.delete(fn)}},()=>state)
 }
 export const profile=()=>state
+export function observeProfile(fn:()=>void){subscribers.add(fn);return ()=>{subscribers.delete(fn)}}
 function legacy(name:string){
  try{return JSON.parse(localStorage.getItem(name)??'{}')??{}}catch{return {}}
 }

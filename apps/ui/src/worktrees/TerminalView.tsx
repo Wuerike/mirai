@@ -1,4 +1,4 @@
-import {profile} from "../settings/profile"
+import {profile,observeProfile} from "../settings/profile"
 import { shortcut } from '../settings/keyboard'
 import { onAppearance,colorOf } from '../settings/appearance'
 import { t } from '../settings/text'
@@ -35,7 +35,7 @@ export default function TerminalView({target,terminalId,focused=true}:{target:Ta
     let after=0, firstRead=true
     Terminal.strings.promptLabel=t('terminalInput')
     const emulator = new Terminal({disableStdin:true,screenReaderMode:true,fontSize:14,theme:terminalTheme()})
-    const unsubscribe=onAppearance(()=>{emulator.options.theme=terminalTheme();applyFont()})
+    const unsubscribe=onAppearance(()=>{emulator.options.theme=terminalTheme()})
     const fit = new FitAddon()
     emulator.loadAddon(fit)
     emulator.open(host.current)
@@ -43,6 +43,10 @@ export default function TerminalView({target,terminalId,focused=true}:{target:Ta
     const mono=getComputedStyle(document.documentElement).getPropertyValue('--mono').trim()
     function applyFont(){const {values}=profile();emulator.options.fontFamily=String(values["terminal.integrated.fontFamily"]||mono);emulator.options.fontSize=Number(values["terminal.integrated.fontSize"]);fit.fit()}
     applyFont()
+    const unsubscribeProfile=observeProfile(()=>{
+      const {values}=profile()
+      if(emulator.options.fontFamily!==String(values["terminal.integrated.fontFamily"]||mono)||emulator.options.fontSize!==Number(values["terminal.integrated.fontSize"]))applyFont()
+    })
     if(mono)void document.fonts.load(`14px ${mono}`).then(()=>{if(active)applyFont()},()=>{})
     const api = (action:string,payload:Data={})=>window.mirai!.command(command(action,scope,{id,...payload}))
     const onError = (error:unknown)=>{if(active) setStatus(errorText(error))}
@@ -90,7 +94,7 @@ export default function TerminalView({target,terminalId,focused=true}:{target:Ta
     return ()=>{
       active=false;clearTimeout(timer)
       if (id) void api('terminal.cancelRead', { reader }).catch(() => {})
-      unsubscribe();observer.disconnect();input.dispose();resized.dispose();emulator.dispose()
+      unsubscribe();unsubscribeProfile();observer.disconnect();input.dispose();resized.dispose();emulator.dispose()
     }
   },[destination,terminalId])
   async function submit(){

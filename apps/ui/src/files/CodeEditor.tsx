@@ -1,6 +1,6 @@
 import {useLocale} from '../settings/locale'
 import {useProfile} from "../settings/profile"
-import {defaults} from "../../../../packages/contracts/src/catalog"
+import {preferenceCatalog} from "../../../../packages/contracts/src/catalog"
 import { readTabView, writeTabView } from '../tabs/tabViewState'
 import { useWordWrap } from '../diff/Mode'
 import { t } from '../settings/text'
@@ -46,6 +46,7 @@ export default function CodeEditor({readOnly=false,path,value,onChange,onCursor,
   const initial=useRef(value)
   const short=useRef(compact)
   const language=useLocale()
+  const languageRef=useRef(language);languageRef.current=language
   useEffect(()=>{
     if(language)editor.current?.updateOptions({ariaLabel:t('textEditor')+' · '+path})
   },[path,language])
@@ -85,8 +86,15 @@ export default function CodeEditor({readOnly=false,path,value,onChange,onCursor,
       editor.current=instance
       instance.updateOptions(options.current)
       if(path==="settings.json"||path==="keybindings.json"){
-        const properties=path==="keybindings.json"?["key","command","when","args"]:Object.keys(defaults)
-        const provider=monaco.languages.registerCompletionItemProvider(id,{provideCompletionItems:(active,pos)=>({suggestions:active!==model?[]:properties.map(label=>({label,kind:monaco.languages.CompletionItemKind.Property,insertText:JSON.stringify(label),range:new monaco.Range(pos.lineNumber,pos.column,pos.lineNumber,pos.column)}))})})
+        const properties=path==="keybindings.json"?[
+          ['key','Key combination or sequence'],['command','Command identifier'],['when','Activation condition'],['args','Command arguments']
+        ]:Object.entries(preferenceCatalog).map(([key,definition])=>[key,definition.description[languageRef.current]])
+        const provider=monaco.languages.registerCompletionItemProvider(id,{provideCompletionItems:(active,pos)=>{
+          if(active!==model)return {suggestions:[]}
+          const word=active.getWordUntilPosition(pos)
+          const range=new monaco.Range(pos.lineNumber,word.startColumn,pos.lineNumber,word.endColumn)
+          return {suggestions:properties.map(([label,documentation])=>({label,documentation,kind:monaco.languages.CompletionItemKind.Property,insertText:JSON.stringify(label),range}))}
+        }})
         instance.onDidDispose(()=>provider.dispose())
       }
       const saved=tab && readTabView<monaco.editor.ICodeEditorViewState>(tab,view)
