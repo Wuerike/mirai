@@ -375,6 +375,10 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    trashNew: "Mover para a lixeira",
+    trashNewPrompt: "Mover {0} para a lixeira?",
+    restoreDeleted: "Restaurar arquivo",
+    restoreDeletedPrompt: "Restaurar {0} a partir do índice?",
     fontSizeInvalid: "Use um número inteiro de 8 a 64 px em {0}.",
     windowsExit: "Sair",
     diffLines: "Linhas do diff",

@@ -23,7 +23,7 @@ export function Changes({ target, project, entry, archived, open, active, onStat
   useAppearance()
   const { busy, error, run } = useAction()
   const [message, setMessage] = useState('')
-  const [confirm, setConfirm] = useState<{ kind: 'stageAll' } | { kind: 'discard'; paths: string[] }>()
+  const [confirm, setConfirm] = useState<{ kind: 'stageAll' } | { kind: 'discard'; change: Change }>()
   const status = entry?.status
   if (!status) return entry?.error ? <p className="explorer-error" role="alert">{entry.error}</p> : <p className="explorer-note" role="status">{t('readingStatus')}</p>
   const git = async (action: string, payload = {}) => {
@@ -89,13 +89,14 @@ export function Changes({ target, project, entry, archived, open, active, onStat
       each={writable ? [{ label: 'Unstage', icon: 'minus', run: c => void git('git.unstage', { paths: changePaths(c) }) }] : []} busy={busy}/>
     <ChangeGroup title={changeLabel(false)} changes={status.changes} activePath={active?.staged ? undefined : active?.file} fileAction={fileAction} onDiff={c => showDiff(c, false)}
       all={writable ? { label: t('stageAll'), icon: 'add', run: () => void git('git.stage',{paths:status.changes.flatMap(changePaths)}) } : undefined}
-      each={writable ? [{ label: t('discard'), icon: 'rewind', run: c => setConfirm({ kind: 'discard', paths: changePaths(c) }) },
+      each={writable ? [{ label: t('discard'), icon: 'rewind', run: c => setConfirm({ kind: 'discard', change: c }) },
         { label: 'Stage', icon: 'add', run: c => void git('git.stage', { paths: changePaths(c) }) }] : []} busy={busy}/>
     {confirm?.kind === 'stageAll' && <ConfirmDialog title={t('stageAllBeforeCommitPrompt')} confirm={t('stageAndCommit')}
       busy={busy} onClose={() => setConfirm(undefined)} onConfirm={() => { setConfirm(undefined); void commit(true) }}/>}
-    {confirm?.kind === 'discard' && <ConfirmDialog title={t('confirmDiscardFileChanges', baseName(confirm.paths[0]))} confirm={t('discard')} tone="danger"
-      busy={busy} onClose={() => setConfirm(undefined)} onConfirm={() => { const paths = confirm.paths; setConfirm(undefined); void git('git.discard', { paths }) }}>
-      <p>{t('untrackedFileTrashWarning')}</p>
+    {confirm?.kind === 'discard' && <ConfirmDialog title={t(confirm.change.letter==='D'?'restoreDeletedPrompt':confirm.change.letter==='U'?'trashNewPrompt':'confirmDiscardFileChanges',confirm.change.path)}
+      confirm={t(confirm.change.letter==='D'?'restoreDeleted':confirm.change.letter==='U'?'trashNew':'discard')} tone={confirm.change.letter==='D'?'primary':'danger'}
+      busy={busy} onClose={() => setConfirm(undefined)} onConfirm={() => { const paths = changePaths(confirm.change); setConfirm(undefined); void git('git.discard', { paths }) }}>
+      {confirm.change.letter==='U'&&<p>{t('untrackedFileTrashWarning')}</p>}
     </ConfirmDialog>}
   </div>
 }

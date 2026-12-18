@@ -373,6 +373,10 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    trashNew: "Move to trash",
+    trashNewPrompt: "Move {0} to the trash?",
+    restoreDeleted: "Restore file",
+    restoreDeletedPrompt: "Restore {0} from the index?",
     fontSizeInvalid: "Use a whole number from 8 to 64 px for {0}.",
     windowsExit: "Exit",
     diffLines: "Diff lines",
