@@ -83,14 +83,14 @@ export function Changes({ target, project, entry, archived, open, active, onStat
     {empty && <div className="explorer-empty"><p><strong>{t('noChanges')}</strong></p>
       <p>{status.upstream ? (status.ahead ? t('commitsToPush', status.ahead, status.ahead > 1 ? 's' : '', status.upstream) : t('nothingAheadOfBranch', status.upstream)) : t('nothingToPush')}</p></div>}
     <ChangeGroup title={t('conflicts')} changes={status.conflicts} activePath={active?.staged ? undefined : active?.file} fileAction={fileAction} onDiff={c => showDiff(c, false)}
-      each={writable ? [{label:'Stage',icon:'add',run:c=>void git('git.stage',{paths:changePaths(c)})}] : []} busy={busy}/>
+      each={writable ? [{label:t('addToIndex'),icon:'add',run:c=>void git('git.stage',{paths:changePaths(c)})}] : []} busy={busy}/>
     <ChangeGroup title={changeLabel(true)} changes={status.staged} activePath={active?.staged ? active.file : undefined} fileAction={fileAction} onDiff={c => showDiff(c, true)}
       all={writable ? { label: t('unstageAll'), icon: 'minus', run: () => void git('git.unstage',{paths:status.staged.flatMap(changePaths)}) } : undefined}
-      each={writable ? [{ label: 'Unstage', icon: 'minus', run: c => void git('git.unstage', { paths: changePaths(c) }) }] : []} busy={busy}/>
+      each={writable ? [{ label: t('removeFromIndex'), icon: 'minus', run: c => void git('git.unstage', { paths: changePaths(c) }) }] : []} busy={busy}/>
     <ChangeGroup title={changeLabel(false)} changes={status.changes} activePath={active?.staged ? undefined : active?.file} fileAction={fileAction} onDiff={c => showDiff(c, false)}
       all={writable ? { label: t('stageAll'), icon: 'add', run: () => void git('git.stage',{paths:status.changes.flatMap(changePaths)}) } : undefined}
       each={writable ? [{ label: t('discard'), icon: 'rewind', run: c => setConfirm({ kind: 'discard', change: c }) },
-        { label: 'Stage', icon: 'add', run: c => void git('git.stage', { paths: changePaths(c) }) }] : []} busy={busy}/>
+        { label: t('addToIndex'), icon: 'add', run: c => void git('git.stage', { paths: changePaths(c) }) }] : []} busy={busy}/>
     {confirm?.kind === 'stageAll' && <ConfirmDialog title={t('stageAllBeforeCommitPrompt')} confirm={t('stageAndCommit')}
       busy={busy} onClose={() => setConfirm(undefined)} onConfirm={() => { setConfirm(undefined); void commit(true) }}/>}
     {confirm?.kind === 'discard' && <ConfirmDialog title={t(confirm.change.letter==='D'?'restoreDeletedPrompt':confirm.change.letter==='U'?'trashNewPrompt':'confirmDiscardFileChanges',confirm.change.path)}
@@ -126,7 +126,7 @@ function ChangeGroup({ title, activePath, changes, fileAction, onDiff, all, each
         <span className="change-actions">
           <button type="button" className="icon-button" aria-label={t('openFileAction')+' '+change.path}
             title={openFile ? t('openFileAction') : t('deletedFile')} disabled={!openFile} onClick={openFile}><Icon name="openFile"/></button>
-          {each.map(a => <button key={a.label} type="button" className="icon-button" aria-label={a.label+' '+change.path} title={a.label}
+          {each.map(a => <button key={a.label} type="button" className="icon-button" aria-label={a.label+' '+change.path} title={a.label+' · '+change.path} data-search-alias={a.icon==='add'?'Stage':a.icon==='minus'?'Unstage':undefined}
             disabled={busy} onClick={() => a.run(change)}><Icon name={a.icon}/></button>)}
         </span>
         <span className="change-letter" title={gitLetterNames[change.letter]}>{change.letter}</span>

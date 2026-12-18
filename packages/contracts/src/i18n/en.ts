@@ -377,6 +377,8 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    removeFromIndex: "Unstage",
+    addToIndex: "Stage",
     viewProjectSetup: "Open project",
     readDataAgain: "Reopen file",
     queryFailedShort: "Could not run the query.",

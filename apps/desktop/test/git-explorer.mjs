@@ -206,8 +206,8 @@ test('GIT-08 grupos Git apresentam contagens caminhos ações e confirmação de
   await waitFor(page,r=>!document.querySelector(r),row)
   assert.equal(readFileSync(join(path,'src/nota.txt'),'utf8'),'índice\n')
   assert.equal(readFileSync(join(site.path,'src/nota.txt'),'utf8'),'site\n')
-  await click(page,group+' [aria-label="Unstage de tudo"]')
-  await click(page,group+' [aria-label="Stage de tudo"]')
+  await click(page,group+' [aria-label="Retirar tudo do índice"]')
+  await click(page,group+' [aria-label="Adicionar tudo ao índice"]')
   await waitFor(page,g=>document.querySelector(g+' [aria-label="No índice"] .change-file')?.title==='src/nota.txt',group)
   assert.ok(git(path,'ls-files','-u','--','conflito.txt').length>0)
   assert.equal(git(site.path,'diff','--cached','--name-only'),'')
@@ -221,7 +221,7 @@ test('GIT-09 stage e unstage da renomeação operam sobre os dois caminhos',asyn
   await showExplorer(page)
   await tab(page,'Alterações')
   const pair=from+' → '+to
-  for(const [title,next] of [['Alterações locais','Stage'],['No índice','Unstage'],['Alterações locais',null]]){
+  for(const [title,next] of [['Alterações locais','Adicionar ao índice'],['No índice','Retirar do índice'],['Alterações locais',null]]){
     const row=`.change-group[aria-label="${title}"] .change-row`
     await waitFor(page,(sel,pair)=>document.querySelector(sel+' .tree-dir')?.textContent===pair,row,pair)
     assert.equal(await page.eval(s=>document.querySelector(s+' .change-letter').textContent,row),'R')
