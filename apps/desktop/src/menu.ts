@@ -47,7 +47,8 @@ export function installMenu(language:Locale,keys:Record<string,string>={}) {
 
 export function desktopLocale(profile:string, initial?:Locale) {
   const file=join(profile,'language.json')
-  let current=resolveLocale(initial)
+  const defaultLocale=resolveLocale(initial)
+  let current=defaultLocale
   if(existsSync(file)) {
     try { current=resolveLocale(JSON.parse(readFileSync(file,'utf8'))) } catch {current='en'}
   }
@@ -64,7 +65,7 @@ export function desktopLocale(profile:string, initial?:Locale) {
     writeFileSync(keyFile+'.tmp',JSON.stringify(next),{mode:0o600})
     renameSync(keyFile+'.tmp',keyFile);keys=next
     installMenu(current,keys)
-  },get value(){return current},set(value:unknown) {
+  },defaultLocale,get value(){return current},set(value:unknown) {
     const choice=resolveLocale(value)
     writeFileSync(file+'.tmp',JSON.stringify(choice),{mode:0o600})
     renameSync(file+'.tmp',file)

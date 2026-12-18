@@ -197,15 +197,24 @@ export function describeBinding(binding:Binding){
  const {scope,id,command}=binding
  const origin:CommandOrigin=scope==='monaco'?'monaco':scope==='markdown'?'tiptap':scope==='native'?'electron':'mirai'
  let category:CommandCategory='navigation',subcategory='window'
- if(scope==='terminal'||scope==='review'){category='terminal';subcategory=scope==='review'?'execution':'navigation'}
- else if(scope==='commit'){category='git';subcategory='commits'}
- else if(scope==='monaco'||scope==='sql'||scope==='wrap'){category='code';subcategory=scope==='sql'?'sql':scope==='wrap'?'editing':'editor'}
- else if(scope==='markdown'||scope==='slash'){category='markdown';subcategory=scope==='slash'?'blocks':'formatting'}
- else if(['panel','search','panelTabs','root','tree','name','file'].includes(scope)){category='files';subcategory=scope==='search'?'search':'explorer'}
- else if(['composer','suggest','queue','question'].includes(scope)){category='chat';subcategory=scope}
- else if(['rename','catalog','branch'].includes(scope)){category='activities';subcategory=scope}
- else if(id.startsWith('app.tab')||scope==='tabs'){subcategory='tabs'}
- else if(scope==='menu'||scope==='dialog'||scope==='drawer'||scope==='resize'){subcategory=scope}
+ if(scope==='terminal'||scope==='review'){
+  category='terminal';subcategory=scope==='review'||id==='terminal.input'?'execution':/copy/i.test(id)?'copy':/paste/i.test(id)?'paste':/select/i.test(id)?'selection':'navigation'
+ }else if(scope==='commit'||scope==='branch'){category='git';subcategory=scope==='commit'?'commits':'branch'}
+ else if(scope==='monaco'||scope==='sql'||scope==='wrap'){
+  category='code'
+  const name=command??id
+  subcategory=scope==='sql'?'sql':/diff/i.test(name)?'diff':/find|search|replace/i.test(name)?'search':/rename|refactor|codeAction|organizeImports/i.test(name)?'refactor':/select|selection|cursor.*select/i.test(name)?'selection':/cursor|goto|reveal|scroll|navigate|fold|peek|definition/i.test(name)?'navigation':'editing'
+ }else if(scope==='markdown'||scope==='slash'){
+  category='markdown'
+  const name=command??id
+  subcategory=scope==='slash'?'blocks':/table/i.test(name)?'tables':/list/i.test(name)?'lists':/cursor|arrow|gap|ProseMirror/i.test(name)?'navigation':/heading|paragraph|blockquote|codeBlock|hardBreak/i.test(name)?'blocks':'formatting'
+ }else if(['panel','search','panelTabs','root','tree','name','file'].includes(scope)){
+  category='files';subcategory=scope==='search'||id==='panel.find'?'search':scope==='file'||scope==='name'||/undo|redo|copy|cut|paste|rename|delete/.test(id)?'fileOperations':'tree'
+ }else if(['composer','suggest','queue','question'].includes(scope)){category='chat';subcategory=scope==='composer'&&id.endsWith('newline')?'editing':scope}
+ else if(['rename','catalog'].includes(scope)){category='activities';subcategory=scope}
+ else if(id.startsWith('app.tab')||id==='app.close'||id==='app.reopen'||scope==='tabs'){subcategory='tabs'}
+ else if(id.startsWith('app.toggle')||scope==='drawer'||scope==='resize'){subcategory='panels'}
+ else if(scope==='menu'||scope==='dialog'){subcategory=scope}
  return {id:commandId(id),origin,category,subcategory,description:binding.label+' · '+scopes[scope].label,technical:command??commandId(id)}
 }
 export function defaultCondition(binding:Binding){

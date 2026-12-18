@@ -10,7 +10,7 @@ import {slots} from './appearance'
 
 const prefix='mirai.colors.'
 export function defaultPreference(key:string){
- if(key==='mirai.locale')return window.mirai?.initialLocale??'en'
+ if(key==='mirai.locale')return window.mirai?.defaultLocale??'en'
  if(key.startsWith(prefix))return undefined
  return defaults[key as keyof typeof defaults]
 }

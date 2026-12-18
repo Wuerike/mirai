@@ -11,6 +11,7 @@ const api = {
   watchPreferences:(notify:()=>void)=>{ipcRenderer.on("preferences:changed",()=>notify())},
   updates: updateApi(ipcRenderer),
   initialLocale: resolveLocale(process.argv.find(arg => arg.startsWith('--mirai-locale='))?.slice('--mirai-locale='.length)),
+  defaultLocale: resolveLocale(process.argv.find(arg => arg.startsWith('--mirai-default-locale='))?.slice('--mirai-default-locale='.length)),
   request: (request: Parameters<DesktopApi['command']>[0]) => ipcRenderer.invoke('mirai:command', parseCommand(request)).catch(error => {
     throw Error(String(error.message).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
   }),

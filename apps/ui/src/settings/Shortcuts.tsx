@@ -27,6 +27,7 @@ const subcategories:Record<string,[string,string]>={
  rename:['Renomeação','Renaming'],catalog:['Gerenciamento','Management'],branch:['Branches','Branches'],composer:['Mensagens','Messages'],suggest:['Sugestões','Suggestions'],
  queue:['Fila','Queue'],question:['Aprovações','Approvals'],search:['Busca','Search'],explorer:['Explorador','Explorer'],editor:['Edição e navegação','Editing and navigation'],
  editing:['Edição','Editing'],sql:['SQL','SQL'],formatting:['Formatação','Formatting'],blocks:['Blocos','Blocks'],execution:['Execução','Execution'],navigation:['Navegação','Navigation'],commits:['Commits','Commits'],
+ panels:['Painéis','Panels'],tree:['Árvore','Tree'],fileOperations:['Manipulação de arquivos e pastas','File and folder operations'],selection:['Seleção','Selection'],refactor:['Refatoração','Refactoring'],diff:['Diff','Diff'],lists:['Listas','Lists'],tables:['Tabelas','Tables'],copy:['Cópia','Copy'],paste:['Colagem','Paste'],
 }
 const origins:Record<CommandOrigin,string>={mirai:'Mirai',monaco:'Monaco',tiptap:'TipTap',electron:'Electron'}
 const terminalRow=():Binding=>({id:'terminal.input',scope:'terminal',label:t('shellInput'),defaultKey:'',when:t('shellTextAndCommands'),readonly:true})
@@ -62,6 +63,7 @@ export function Shortcuts({only,embedded=false}:{only?:Set<string>;embedded?:boo
  const [editing,setEditing]=useState<Editing>(),[draft,setDraft]=useState<Rule>(),[pending,setPending]=useState<Editing>(),[busy,setBusy]=useState(false)
  const [captureSearch,setCaptureSearch]=useState(false)
  const [resetConfirm,setResetConfirm]=useState(false)
+ const [restoreConflict,setRestoreConflict]=useState<{action:ShortcutAction;item?:Assignment;op:'enable'|'restore';conflicts:{action:ShortcutAction;item:Assignment}[]}>()
  const [undo,setUndo]=useState<{base:{settings:string;keys:string};next:{settings:string;keys:string}}>()
  const [dragged,setDragged]=useState<{command:string;id:string}>()
  const [saved,setSaved]=useState(''),[error,setError]=useState(''),[diagnostic,setDiagnostic]=useState<{summary:string;detail:string}>()
@@ -88,14 +90,17 @@ export function Shortcuts({only,embedded=false}:{only?:Set<string>;embedded?:boo
  const condition=draft?conditionKeys(draft.when):undefined
  const conditionValid=!!condition&&condition.every(key=>knownContexts.has(key))
  const duplicate=!!(editing&&draft&&duplicateAssignment(editing.action,draft,editing.duplicate?undefined:editing.item?.id))
- const conflicts=editing&&draft?.key?actions.flatMap(action=>{
-  if(action.id===editing.action.id)return []
-  return action.items.filter(item=>{
-   const key=normalizeKey(item.rule.key),candidate=normalizeKey(draft.key)
-   const prefix=key.startsWith(candidate+' ')||candidate.startsWith(key+' ')
-   return !item.disabled&&(prefix&&overlaps(action.row,editing.action.row,draft.key)||key===candidate&&action.row.scope===editing.action.row.scope)&&conditionsOverlap(item.rule.when,draft.when)
-  }).map(item=>({action,item}))
- }):[]
+ function conflictsFor(owner:ShortcutAction,rule:Rule){
+  return actions.flatMap(action=>{
+   if(action.id===owner.id)return []
+   return action.items.filter(item=>{
+    const key=normalizeKey(item.rule.key),candidate=normalizeKey(rule.key)
+    const prefix=key.startsWith(candidate+' ')||candidate.startsWith(key+' ')
+    return !item.disabled&&(prefix&&overlaps(action.row,owner.row,rule.key)||key===candidate&&action.row.scope===owner.row.scope)&&conditionsOverlap(item.rule.when,rule.when)
+   }).map(item=>({action,item}))
+  })
+ }
+ const conflicts=editing&&draft?.key?conflictsFor(editing.action,draft):[]
  const conflictIds=new Set(conflicts.flatMap(item=>[item.action.id,editing?.action.id]))
  const visibleActions=actions.map(action=>({...action,conflict:conflictIds.has(action.id)}))
  const matching=visibleActions.filter(action=>(!only||only.has(action.id))&&matchesShortcut(action,filters))
@@ -113,11 +118,18 @@ export function Shortcuts({only,embedded=false}:{only?:Set<string>;embedded?:boo
   }finally{setBusy(false)}
  }
  function documents(){return {settings:profile().settings,keys:profile().keys}}
- async function operate(action:ShortcutAction,item:Assignment|undefined,op:'primary'|'disable'|'enable'|'remove'|'restore'){
+ async function operate(action:ShortcutAction,item:Assignment|undefined,op:'primary'|'disable'|'enable'|'remove'|'restore',reassign?:Assignment[]){
   setError('')
+  if(!reassign&&(op==='enable'||op==='restore')){
+   const defaults=baseRules(action.rows)
+   const candidates=op==='enable'&&item?[item.rule]:item?[defaults.find(rule=>normalizeKey(rule.key)===normalizeKey(item.rule.key))??defaults[0]].filter(rule=>!!rule):defaults
+   const conflicts=candidates.flatMap(rule=>conflictsFor(action,rule))
+   const unique=[...new Map(conflicts.map(conflict=>[conflict.item.id,conflict])).values()]
+   if(unique.length){setRestoreConflict({action,item,op,conflicts:unique});return}
+  }
   const before=documents()
-  if(await changeAssignment(action.id,op,item)){setSaved(action.row.label);setUndo({base:before,next:documents()})}
-  else setError(t('settingsSaveFailed'))
+  if(await changeAssignment(action.id,op,item,undefined,undefined,reassign)){setSaved(action.row.label);setUndo({base:before,next:documents()});return true}
+  setError(t('settingsSaveFailed'));return false
  }
  async function reorder(action:ShortcutAction,id:string,destination:number){
   const order=action.items.map(item=>item.id),from=order.indexOf(id)
@@ -198,10 +210,15 @@ export function Shortcuts({only,embedded=false}:{only?:Set<string>;embedded?:boo
      </div>
      {editing?.action.id===action.id&&draft&&<ShortcutEditor key={editing.item?.id??'new'} rule={draft} onChange={setDraft} valid={valid} changed={changed} busy={busy}
        shared={draft?.key?actions.filter(other=>other.id!==action.id&&other.items.some(item=>normalizeKey(item.rule.key)===normalizeKey(draft.key))&&!conflicts.some(conflict=>conflict.action.id===other.id)).map(other=>other.row.label):[]} conflicts={conflicts.map(({action})=>action.row.label+' ('+scopes[action.row.scope].label+')')} error={!conditionValid?local('Condição inválida ou não suportada.','Invalid or unsupported condition.'):duplicate?local('Esta atribuição já existe.','This assignment already exists.'):error||undefined}
-       onSave={()=>void save()} onReassign={()=>void save(true)} onCancel={closeEditor} onRestore={editing.item&&editing.action.rows.some(row=>row.defaultKey)?()=>{void operate(action,editing.item,'restore').then(closeEditor)}:undefined}/>}
+       onSave={()=>void save()} onReassign={()=>void save(true)} onCancel={closeEditor} onRestore={editing.item&&editing.action.rows.some(row=>row.defaultKey)?()=>{void operate(action,editing.item,'restore').then(ok=>{if(ok)closeEditor()})}:undefined}/>}
     </div>
    })}</div></section>)}
   </details>)}
+  {restoreConflict&&<Dialog label={local('Conflito de atalhos','Shortcut conflict')} onClose={()=>setRestoreConflict(undefined)}>
+   <h2>{local('Conflito de atalhos','Shortcut conflict')}</h2>
+   <p role="alert">{t('shortcutAlreadyAssigned',restoreConflict.conflicts.map(({action,item})=>action.row.label+' · '+item.rule.key+' · '+(item.rule.when??local('Sempre','Always'))).join(', '))}</p>
+   <div className="dialog-actions"><button type="button" onClick={()=>setRestoreConflict(undefined)}>{t('cancel')}</button><button type="button" className="primary" data-reassign-restore onClick={async()=>{const {action,item,op,conflicts}=restoreConflict;setRestoreConflict(undefined);if(await operate(action,item,op,conflicts.map(conflict=>conflict.item))&&editing?.action.id===action.id)closeEditor()}}>{local('Reatribuir','Reassign')}</button></div>
+  </Dialog>}
   {resetConfirm&&<Dialog label={t('restoreDefaultShortcuts')} onClose={()=>setResetConfirm(false)}>
    <h2>{t('restoreDefaultShortcuts')}</h2><p>{t('restoreSettingsCount',actions.filter(action=>action.modified).length)}</p>
    <div className="dialog-actions"><button type="button" onClick={()=>setResetConfirm(false)}>{t('cancel')}</button><button type="button" className="primary" onClick={async()=>{setBusy(true);if(await savePreferencePair(resetShortcutText(knownCommands())))setSaved(t('settingsSaved'));setBusy(false);setResetConfirm(false)}}>{t('restoreDefaultShortcuts')}</button></div>

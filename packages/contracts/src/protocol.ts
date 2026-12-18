@@ -139,6 +139,7 @@ export interface DesktopApi {
   runMenuCommand?: (role:string)=>Promise<void>
   menuBindings?: () => Promise<{role:string;label:string;accelerator:string;registered:boolean}[]>
   initialLocale?: Locale
+  defaultLocale?: Locale
   setLocale?: (locale: Locale) => Promise<void>
   command: (request: Command) => Promise<Data>
   pickFolders: () => Promise<string[]>

@@ -39,7 +39,7 @@ function verified(event: IpcMainInvokeEvent) {
 }
 function openWindow() {
   const window = new BrowserWindow({
-    ...windowOptions(join(__dirname, 'preload.cjs'), language.value),
+    ...windowOptions(join(__dirname, 'preload.cjs'), language.value, language.defaultLocale),
     icon: join(__dirname, '../ui/mirai.png'),
   })
   // No menu bar; the menu stays behind it for its shortcuts (zoom, reload, developer tools).

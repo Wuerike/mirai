@@ -76,7 +76,6 @@ export function Appearance({filter}:{filter?:Set<string>}={}){
       </SettingsRow>)}
       {show('workbench.colorCustomizations')&&<Property name="workbench.colorCustomizations" value={values['workbench.colorCustomizations']}/>}
     </SettingsGroup>}
-    {!filter&&<button type="button" disabled={!Object.keys(custom).length} onClick={()=>updateSettings({'mirai.colors':{}})}>{t('restoreThemeColors')}</button>}
     {!filter&&<section className="theme-library">
       <h2>{en?'Import themes':'Importar temas'}</h2>
       {error&&<div role="alert">

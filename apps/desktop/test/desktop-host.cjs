@@ -34,7 +34,7 @@ async function start() {
   app.once("will-quit",()=>prefs.close())
   const navigatorPlatform=process.env.MIRAI_FIXTURE_PLATFORM
   const preload=navigatorPlatform ? 'dist/desktop-test-preload.cjs' : 'dist/desktop/preload.cjs'
-  const options = windowOptions(resolve(preload),language.value)
+  const options = windowOptions(resolve(preload),language.value,language.defaultLocale)
   if(navigatorPlatform)options.webPreferences.additionalArguments.push(`--mirai-fixture-platform=${navigatorPlatform}`)
   const visible=process.env.MIRAI_FIXTURE_VISIBLE==='1'
   const nativeFrame=visible && process.env.MIRAI_PACK_NATIVE_FRAME==='1'

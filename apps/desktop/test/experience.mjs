@@ -6817,9 +6817,16 @@ for(const ac of ['01','03','04','06','07'])test('VSC-03 AC-'+ac+' Concurrent edi
 for(const ac of ['01','02','03','04','05','06','07','08','11','12'])test('VSC-05 AC-'+ac+' Settings and migration',async t=>{
  const page=await settingsPage(t)
  if(ac==='01'||ac==='02'){
-  await page.eval(()=>{localStorage.setItem('mirai.shortcuts.v1',JSON.stringify({'app.tabNext':'Alt+A','app.tabNextNeighbor':'Alt+B'}));localStorage.setItem('mirai.sessionDefaults.v1','{"archiveDays":26,"provider":"codex","accessMode":"ask-for-approval","toolCalls":"expanded"}');localStorage.setItem('mirai.locale.v1','en');localStorage.setItem('mirai.appearance','{"preset":"light","colors":{"accent":"#123456"}}')})
+  // Wait for the current renderer to finish discovering its command catalog before
+  // simulating an old profile. Otherwise asynchronous catalog updates can replace
+  // the legacy localStorage values before the next renderer reads them.
+  await themeClick(page,'[data-settings-page=shortcuts]')
+  await waitFor(page,()=>document.querySelector('[data-command="app.toggleNavigation"]'))
+  await themeClick(page,'[data-settings-page=preferences]')
   const keys=join(page.dir,'electron','keybindings.json')
   await removeFile(keys);await removeFile(page.settings)
+  await waitFor(page,()=>document.querySelector('.settings-detail [role=alert]')?.textContent.includes('Missing profile document'))
+  await page.eval(()=>{localStorage.setItem('mirai.shortcuts.v1',JSON.stringify({'app.tabNext':'Alt+A','app.tabNextNeighbor':'Alt+B'}));localStorage.setItem('mirai.sessionDefaults.v1','{"archiveDays":26,"provider":"codex","accessMode":"ask-for-approval","toolCalls":"expanded"}');localStorage.setItem('mirai.locale.v1','en');localStorage.setItem('mirai.appearance','{"preset":"light","colors":{"accent":"#123456"}}')})
   await page.reload()
   await waitFor(page,()=>document.querySelector('.rail-settings'))
   const first=await readFile(keys,'utf8')
@@ -7175,8 +7182,9 @@ test('SET layout cards focus and narrow window',async t=>{
  assert.ok(await page.eval(()=>[...document.querySelectorAll('.settings-card')].every(card=>card.previousElementSibling?.querySelector('h3'))))
  await setControl(page,'editor.fontSize','18')
  await waitFor(page,()=>document.querySelector('[data-restore="editor.fontSize"]'))
- for(const [width,height] of [[1600,840],[700,480]]){
+ for(const [width,height] of [[1600,840],[960,640],[700,480]]){
   await page.resize([width,height])
+  await waitFor(page,width=>Math.abs(innerWidth-width)<5&&document.querySelector('.shell').hasAttribute('data-nav-collapsed')===(width===700),width)
   await page.eval(()=>document.getElementById('editor.fontSize').focus())
   const measurement=await page.eval(()=>{
    const row=document.querySelector('[data-setting-key="editor.fontSize"]'),copy=row.querySelector('.settings-row-copy').getBoundingClientRect(),control=row.querySelector('.settings-row-control').getBoundingClientRect()
@@ -7184,7 +7192,7 @@ test('SET layout cards focus and narrow window',async t=>{
   })
   assert.equal(measurement.overflow,false)
   assert.equal(measurement.opacity,'1')
-  if(width===700)assert.ok(measurement.control.top>=measurement.copy.bottom)
+  if(width===960){assert.ok(measurement.width<512);assert.ok(measurement.control.top>=measurement.copy.bottom)}
   else assert.ok(measurement.control.left>=measurement.copy.right)
   await evidence(page,'settings-layout-'+width)
  }
@@ -7237,6 +7245,16 @@ test('SET individual reset undo and access confirmation',async t=>{
  assert.match(await page.eval(()=>document.querySelector('dialog[open] [role=alert]').textContent),/Acesso completo/i)
  await page.eval(()=>document.querySelector('dialog[open] .dialog-actions button:not(.primary)').click())
  assert.equal(JSON.parse(await readFile(page.settings,'utf8'))['mirai.sessions.accessMode'],'ask-for-approval')
+ await writeFile(page.settings,'{"mirai.locale":"en"}')
+ await waitFor(page,()=>document.documentElement.lang==='en')
+ await page.restart()
+ await waitFor(page,()=>document.querySelector('.rail-settings'))
+ await themeClick(page,'.rail-settings')
+ await themeClick(page,'[data-settings-page=appearance]')
+ await waitFor(page,()=>document.querySelector('[data-restore="mirai.locale"]'))
+ await themeClick(page,'[data-restore="mirai.locale"]')
+ await waitFor(page,()=>document.documentElement.lang==='pt-BR')
+ assert.equal(JSON.parse(await readFile(page.settings,'utf8'))['mirai.locale'],undefined)
 })
 test('SET scoped and global reset with rollback',async t=>{
  const page=await settingsPage(t)

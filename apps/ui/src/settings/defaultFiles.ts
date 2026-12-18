@@ -13,7 +13,7 @@ async function generate(){
     const row=rows.find(binding=>commandId(binding.id)===rule.command&&binding.defaultKey===rule.key&&defaultCondition(binding)===rule.when)
     return {...rule,scope:row?.scope,registered:row?.native}
   })
-  const settings={...defaults,'mirai.colors':{},'mirai.locale':window.mirai?.initialLocale??'en'}
+  const settings={...defaults,'mirai.colors':{},'mirai.locale':window.mirai?.defaultLocale??'en'}
   const files={settings:JSON.stringify(settings,null,2)+'\n',keys:JSON.stringify(keys,null,2)+'\n'}
   await window.mirai?.writeDefaultFiles?.(files.settings,files.keys)
   return files

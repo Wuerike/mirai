@@ -147,8 +147,8 @@ export async function changeAssignment(command:string,action:RuleAction,item?:As
  if(action==='primary'&&item)state.primary=item.id
  else if(action==='reorder'&&order)state.order=order
  else if(action==='restore'&&!item){
-  const reset=resetShortcutText(new Set([command]))
-  return savePreferencePair(reset)
+  next=next.filter(rule=>canonicalCommand(rule.command).replace(/^-/,'')!==command)
+  state={disabled:[]}
  }else if(action==='restore'&&item){
   remove(item)
   const defaultRule=defaultRules().find(rule=>rule.command===command&&normalizeKey(rule.key)===normalizeKey(item.rule.key))??defaultRules().find(rule=>rule.command===command)
@@ -176,17 +176,6 @@ export async function changeAssignment(command:string,action:RuleAction,item?:As
   let index=-1
   if(item&&!item.disabled)index=next.findIndex(rule=>assignmentId(canonicalRules([rule])[0])===item.id)
   if(item&&index<0)remove(item)
-  for(const conflict of reassign??[]){
-   const rival=next.findIndex(rule=>assignmentId(canonicalRules([rule])[0])===conflict.id)
-   if(rival>=0){next.splice(rival,1);if(rival<index)index--}
-   else next.push({command:'-'+conflict.rule.command,key:conflict.rule.key,when:conflict.rule.when})
-   if(assignments(conflict.rule.command).filter(item=>item.id!==conflict.id).length===0){
-    next=next.filter(rule=>canonicalCommand(rule.command)!=='-'+conflict.rule.command)
-    next.push({command:'-'+conflict.rule.command,key:''})
-    meta[conflict.rule.command]={...meta[conflict.rule.command],unassigned:true}
-    if(index>=0)index=next.findIndex(rule=>item&&assignmentId(canonicalRules([rule])[0])===item.id)
-   }
-  }
   // A command without assignments still suppresses new defaults. Explicit
   // additions are evaluated after the removal rule.
   const standard=defaultRules().find(rule=>assignmentId(rule)===id)
@@ -198,6 +187,17 @@ export async function changeAssignment(command:string,action:RuleAction,item?:As
   state.unassigned=false
   if(item?.id===state.primary)state.primary=id
   if(state.order&&item)state.order=state.order.map(value=>value===item.id?id:value)
+ }
+ const removed=new Set((reassign??[]).map(item=>item.id))
+ for(const conflict of reassign??[]){
+  const rival=next.findIndex(rule=>assignmentId(canonicalRules([rule])[0])===conflict.id)
+  if(rival>=0)next.splice(rival,1)
+  else next.push({command:'-'+conflict.rule.command,key:conflict.rule.key,when:conflict.rule.when})
+  if(assignments(conflict.rule.command).every(item=>removed.has(item.id))){
+   next=next.filter(rule=>canonicalCommand(rule.command)!=='-'+conflict.rule.command)
+   next.push({command:'-'+conflict.rule.command,key:''})
+   meta[conflict.rule.command]={...meta[conflict.rule.command],unassigned:true}
+  }
  }
  if(!state.disabled.length)delete (state as {disabled?:Rule[]}).disabled
  if(!state.primary&&!state.order?.length&&!state.disabled?.length&&!state.unassigned)delete meta[command]

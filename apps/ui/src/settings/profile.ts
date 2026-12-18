@@ -54,7 +54,7 @@ function accept(doc:Doc,text:string,opening=false){
  }
  const invalid=invalidSetting(obj as Settings)
  if(invalid)throw Error(invalid)
- const values:Settings={...defaults,'mirai.locale':resolveLocale(window.mirai?.initialLocale),...obj}
+ const values:Settings={...defaults,'mirai.locale':resolveLocale(window.mirai?.defaultLocale),...obj}
  publish({settings:text,values,error:''})
  const session={provider:values['mirai.sessions.defaultAgent'],archiveDays:values['mirai.sessions.archiveDays'],accessMode:values['mirai.sessions.accessMode'],toolCalls:values['mirai.sessions.toolCalls']}
  localStorage.setItem('mirai.sessionDefaults.v1',JSON.stringify(session))

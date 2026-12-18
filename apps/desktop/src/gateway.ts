@@ -5,9 +5,9 @@ import type { LineClient } from '../../service/src/client'
 
 export interface Environment { id: string; connect: () => Promise<LineClient>; reveal?: (path:string) => Promise<void> }
 
-export function windowOptions(preload: string, locale:Locale='en') {
+export function windowOptions(preload: string, locale:Locale='en', defaultLocale:Locale=locale) {
   return { width: 1280, height: 840, minWidth: 700, minHeight: 480,
-    webPreferences: { preload, additionalArguments:['--mirai-locale='+locale], sandbox: true, contextIsolation: true, nodeIntegration: false } }
+    webPreferences: { preload, additionalArguments:['--mirai-locale='+locale,'--mirai-default-locale='+defaultLocale], sandbox: true, contextIsolation: true, nodeIntegration: false } }
 }
 export function assertSender(frame: { url: string } | null, mainFrame: { url: string }, url: string) {
   if (!frame || frame !== mainFrame || frame.url.split('#')[0] !== url) throw appError('invalidIpcOrigin')
