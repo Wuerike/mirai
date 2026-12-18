@@ -379,6 +379,9 @@ export const ptBRErrors = {
 export const ptBR = {
   name: "Português (Brasil)",
   ui: {
+    choiceCount: "Opções · {0}",
+    noChoicesFound: "Nenhuma opção encontrada.",
+    filterChoices: "Filtrar opções",
     currentShortcut: "Atual · {0}",
     importConflictCount: "Conflitos · {0} no total, {1} para substituir",
     keepNoMemory: "Manter sem memória",

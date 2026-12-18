@@ -25,9 +25,7 @@ test('Unified themes apply directly and retain external selection during customi
  assert.equal(await page.eval(()=>document.querySelectorAll('[data-preview]').length),0)
  async function choose(id){
   await page.eval(id=>{
-   const select=document.querySelector('[data-preference=theme]')
-   select.value=id
-   select.dispatchEvent(new Event('change',{bubbles:true}))
+   document.querySelector('[data-choice=theme] [value="'+id+'"][role=option]').click()
   },id)
   await waitFor(page,id=>document.querySelector('[data-preference=theme]:enabled')?.value===id,id)
  }
@@ -66,19 +64,17 @@ test('Background theme copy survives restart without the VS Code extension',asyn
  }
  await page.restart()
  await open()
- assert.deepEqual(await page.eval(()=>Array.from(document.querySelectorAll('[data-preference=iconTheme] optgroup'),
-  group=>[group.label,...Array.from(group.children,option=>option.value)])),[['Mirai','vs-seti'],['VS Code','offline-icons']])
+ assert.deepEqual(await page.eval(()=>Array.from(document.querySelectorAll('[data-choice=iconTheme] fieldset'),
+  group=>[group.querySelector('legend').textContent,...Array.from(group.querySelectorAll('button'),option=>option.value)])),[['Mirai','vs-seti'],['VS Code','offline-icons']])
  assert.notEqual(await page.eval(()=>document.querySelector('[data-preference=theme]').value),'Offline')
  await rm(dir,{recursive:true})
  await page.restart()
  await open()
  for(const id of ['Offline','offline-icons']){
   await page.eval(id=>{
-   const select=document.querySelector('[data-theme-id="'+id+'"]').closest('select')
-   select.value=id
-   select.dispatchEvent(new Event('change',{bubbles:true}))
+   document.querySelector('[data-theme-id="'+id+'"]').click()
   },id)
-  await waitFor(page,id=>document.querySelector('[data-theme-id="'+id+'"]').closest('select').value===id,id)
+  await waitFor(page,id=>document.querySelector('[data-theme-id="'+id+'"]').closest('.choice').querySelector('.choice-trigger').value===id,id)
  }
  await waitFor(page,()=>document.documentElement.style.getPropertyValue('--canvas')==='#193153')
  if(process.env.MIRAI_EVIDENCE)await page.capture(join(process.env.MIRAI_EVIDENCE,'offline-themes.png'))
@@ -100,7 +96,7 @@ test('Bundled Seti is the only native option and replaces legacy classic icons',
   const faces=await document.fonts.load('24px MiraiFileIcons','\ue099')
   return faces.some(face=>face.status==='loaded')
  }),true)
- const options=()=>page.eval(()=>Array.from(document.querySelectorAll('[data-preference=iconTheme] option'),o=>o.textContent))
+ const options=()=>page.eval(()=>Array.from(document.querySelectorAll('[data-choice=iconTheme] [role=option]'),o=>o.textContent))
  assert.deepEqual(await options(),['Mirai Seti'])
  await writeFile(join(page.dir,'electron','settings.json'),'{"workbench.iconTheme":null}')
  await page.restart()

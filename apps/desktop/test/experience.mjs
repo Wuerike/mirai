@@ -283,7 +283,7 @@ const activityFormValues=page=>page.eval(()=>({
   path:document.querySelector('.form .path-preview output').textContent,
   query:document.querySelector('.form input[type=search]').value,
   selected:[...document.querySelectorAll('.form .picked-project')].map(row=>[
-    row.querySelector('span').textContent,row.querySelector('input, select').value,
+    row.querySelector('span').textContent,row.querySelector('.choice-trigger').value,
   ]),
 }))
 
@@ -302,7 +302,7 @@ async function activityDraftWithProject(t) {
   await packCommand(page,'project.save',projectEnvironment(page),{path:project,reference:'revisao'})
   await openActivityForm(page)
   await addProjectMatch(page,'Revisão')
-  await waitFor(page,()=>document.querySelector('.picked-project input, .picked-project select')?.value==='revisao')
+  await waitFor(page,()=>document.querySelector('.picked-project .choice-trigger')?.value==='revisao')
   return {page,project,values:await activityFormValues(page)}
 }
 
@@ -333,7 +333,7 @@ test('PACK-110 Retorno seleciona cada projeto novo uma vez',async t=>{
   await clickAgentControl(page,'.clone-form button[type=submit]','Salvar 2 projetos')
   await waitFor(page,()=>!document.querySelector('.clone-form')&&document.querySelectorAll('.picked-project').length===3)
   await waitFor(page,()=>{
-    const branches=[...document.querySelectorAll('.picked-project select')]
+    const branches=[...document.querySelectorAll('.picked-project .choice-trigger')]
     return branches.length===3 && branches.every(select=>!!select.value)
   })
   assert.deepEqual(await activityFormValues(page),{...values,selected:[...values.selected,['Relatórios','main'],['Documentos','main']]})
@@ -369,7 +369,7 @@ test('PACK-121 Erro parcial indica a pasta e preserva o formulário',async t=>{
   await clickAgentControl(page,'.clone-form button[type=submit]','Concluir')
   await waitFor(page,()=>!document.querySelector('.clone-form')&&document.querySelectorAll('.picked-project').length===2)
   await waitFor(page,()=>{
-    const branches=[...document.querySelectorAll('.picked-project select')]
+    const branches=[...document.querySelectorAll('.picked-project .choice-trigger')]
     return branches.length===2 && branches.every(select=>!!select.value)
   })
   assert.deepEqual(await activityFormValues(page),{...values,selected:[...values.selected,['Documentos','main']]})
@@ -474,29 +474,47 @@ test('PACK-115 Filtro vazio de resultados exibe mensagem localizada',async t=>{
   }
 })
 
-const pickedBranch='.picked-project select'
+const pickedBranch='.picked-project .choice-trigger'
 async function branchOptions(page,selector=pickedBranch) {
   await waitFor(page,selector=>document.querySelector(selector),selector)
-  return page.eval(selector=>[...document.querySelector(selector).options].map(option=>option.value),selector)
+  return page.eval(selector=>[...document.querySelector(selector).parentElement.querySelectorAll('[role=option]')].map(option=>option.value),selector)
 }
 
 test('PACK-105 Projeto inicia com branch padrão disponível',async t=>{
   const {page}=await activityDraftWithProject(t)
-  assert.deepEqual(await branchOptions(page),['','main','revisao'])
+  assert.deepEqual(await branchOptions(page),['main','revisao'])
   assert.deepEqual(await page.eval(selector=>{
     const select=document.querySelector(selector)
-    return [select.getAttribute('aria-label'),select.value,select.selectedOptions[0].textContent]
-  },pickedBranch),['Referência de Revisão','revisao','revisao'])
+    return [select.getAttribute('aria-label'),select.value,select.parentElement.querySelector('[aria-selected=true]').textContent]
+  },pickedBranch),['Referência de Revisão · revisao','revisao','revisao'])
 })
 
 async function selectReviewBranch(page,branch) {
-  assert.deepEqual(await branchOptions(page),['','main',branch])
-  await page.eval(selector=>document.querySelector(selector).focus(),pickedBranch)
-  await page.key('x')
-  assert.deepEqual(await page.eval(selector=>[document.activeElement===document.querySelector(selector),document.querySelector(selector).value],pickedBranch),[true,'main'])
+  assert.deepEqual(await branchOptions(page),['main',branch])
+  await clickCenter(page,pickedBranch)
+  await waitFor(page,()=>document.activeElement.matches('.choice-popup input'))
   await page.chord('ArrowDown')
+  assert.equal(await page.eval(selector=>document.querySelector(selector).value,pickedBranch),'main')
+  await page.key('Enter')
   await waitFor(page,(selector,branch)=>document.querySelector(selector).value===branch,pickedBranch,branch)
 }
+
+test('FINDING-050 Enter não confirma um prefixo ambíguo e Escape não salva',async t=>{
+  const page=await desktop(t)
+  const path=await projectRepository(page,'Branches',{branches:['rel-01','rel-02']})
+  await packCommand(page,'project.save',projectEnvironment(page),{path,reference:'main'})
+  await openActivityForm(page)
+  await addProjectMatch(page,'Branches')
+  await waitFor(page,selector=>document.querySelector(selector)?.value==='main',pickedBranch)
+  await clickCenter(page,pickedBranch)
+  await waitFor(page,()=>document.activeElement.matches('.choice-popup input'))
+  await page.type('rel')
+  await page.key('Enter')
+  assert.equal(await page.eval(()=>document.querySelectorAll('.choice-popup:popover-open [role=option]').length),2)
+  await page.chord('ArrowDown')
+  await page.key('Escape')
+  assert.deepEqual(await page.eval(s=>[document.activeElement===document.querySelector(s),document.querySelector(s).value],pickedBranch),[true,'main'])
+})
 
 test('PACK-116 Criação e inclusão aceitam apenas branch disponível',async t=>{
   const page=await desktop(t)
@@ -562,7 +580,7 @@ test('PACK-065 Sem agente preserva operações locais',async t=>{
   await clickAgentControl(page,'.activity-rail button[aria-label="Projetos"]')
   await waitFor(page,()=>document.querySelector('.clone-form .folder-trigger'))
   await clickAgentControl(page,'.clone-form .folder-trigger')
-  await waitFor(page,()=>document.querySelector('.clone-entry select')?.value==='main')
+  await waitFor(page,()=>document.querySelector('.clone-entry .choice-trigger')?.value==='main')
   await clickAgentControl(page,'.clone-form [type=submit]')
   await waitFor(page,()=>document.querySelector('.sidebar-panel .nav-entry-name')?.textContent==='projeto-local')
   await clickAgentControl(page,'.activity-rail button[aria-label="Atividades"]')
@@ -664,7 +682,9 @@ test('PACK Preferência de agente reaparece com o cliente e mantém login penden
   await rescanAgents(page,manageAgents,'Codex disponível','Concluir')
   assert.deepEqual(await agentOptions(page,defaultAgent),[['codex','Codex'],['opencode','OpenCode · Autenticação pendente']])
   await page.eval(selector=>document.querySelector(selector).focus(),defaultAgent)
+  await page.key('Enter')
   await page.chord('Home')
+  await page.key('Enter')
   await waitFor(page,selector=>document.querySelector(selector)?.value==='codex',defaultAgent)
   await removeFile(join(page.dir,'agent-present-codex'))
   await rescanAgents(page,manageAgents,'CodexAusente','Continuar sem agente')
@@ -696,10 +716,15 @@ async function waitComposerAgents(page,expected){
     return
   }
   await openRealPicker(page)
-  await waitFor(page,expected=>['wide','narrow'].every(layout=>{
-    const buttons=[...document.querySelectorAll(`.picker-${layout}-agents [data-filter]`)]
-    return JSON.stringify(buttons.map(button=>button.dataset.filter))===JSON.stringify(expected)
-  }),expected)
+  await waitFor(page,expected=>JSON.stringify([...document.querySelectorAll('.picker-wide-agents [data-filter]')]
+    .map(button=>button.dataset.filter))===JSON.stringify(expected),expected)
+  if(expected.length){
+    await page.eval(()=>document.querySelector('.picker-narrow-agents').click())
+    await waitFor(page,expected=>JSON.stringify([...document.querySelectorAll('.narrow-agent-options:popover-open [data-filter]')]
+      .map(button=>button.dataset.filter))===JSON.stringify(expected),expected)
+    await page.key('Escape')
+    await waitFor(page,()=>!document.querySelector('.narrow-agent-options:popover-open'))
+  }else assert.equal(await page.eval(()=>document.querySelector('.picker-narrow-agents')),null)
   await page.key('Escape')
   await waitFor(page,()=>!document.querySelector('.model-catalog-menu:popover-open'))
 }
@@ -3756,7 +3781,7 @@ test('REV NAV-08 salvar ou cancelar retorna à atividade e a inclusão aguarda c
   for(const action of ['Cancelar','Salvar projeto']){
     await clickProjectAction(page,'Cadastrar projeto')
     await clickProjectAction(page,'Escolher pastas')
-    await waitFor(page,()=>document.querySelector('.clone-entry select')?.value==='main')
+    await waitFor(page,()=>document.querySelector('.clone-entry .choice-trigger')?.value==='main')
     await clickProjectAction(page,action)
     await waitFor(page,()=>!document.querySelector('.clone-form') && document.querySelector('form[aria-label="Acrescentar projeto"]'))
     assert.equal((await request('workspace.projects',page.scope)).projects.length,0)
@@ -3767,7 +3792,7 @@ test('REV NAV-08 salvar ou cancelar retorna à atividade e a inclusão aguarda c
   await page.type('Relatorios')
   await waitFor(page,()=>document.querySelector('.project-matches strong')?.textContent==='Relatorios')
   await page.key('Enter')
-  await waitFor(page,()=>document.querySelector('.picked-project select')?.value==='main')
+  await waitFor(page,()=>document.querySelector('.picked-project .choice-trigger')?.value==='main')
   assert.equal((await request('workspace.projects',page.scope)).projects.length,0)
   await clickProjectAction(page,'Confirmar inclusão')
   await waitFor(page,()=>document.querySelector('.managed-project strong')?.textContent==='Relatorios')
@@ -3789,9 +3814,7 @@ async function settingsScreen(page,id) {
 async function reviewTheme(page,theme) {
   await settingsScreen(page,'appearance')
   await page.eval(theme=>{
-    const select=document.querySelector('[data-preference=theme]')
-    select.value=theme
-    select.dispatchEvent(new Event('change',{bubbles:true}))
+    document.querySelector('[data-choice=theme] [value="'+theme+'"][role=option]').click()
   },theme)
   await waitFor(page,theme=>document.documentElement.dataset.theme===theme,theme)
 }
@@ -4817,10 +4840,10 @@ test('PICKER-C02 Painel estreito preserva o cabeçalho e exibe agentes no menu c
       getComputedStyle(design.querySelector('.picker-wide-agents')).display]
   },picker),[352,true,true,true,true,true,'none'])
   await pickerCapture(page,'painel-lateral-estreito',368)
-  await pick(page,picker+' summary')
-  assert.equal(await page.eval(()=>document.querySelector('.picker-narrow-agents[open]').querySelectorAll('button').length),8)
-  await pick(page,picker+' .picker-narrow-agents [data-filter=codex]')
-  await waitFor(page,()=>document.querySelector('.picker-narrow-agents:not([open])')&&!!document.querySelector('.picker-model-list'))
+  await pick(page,picker+' .picker-narrow-agents')
+  await waitFor(page,()=>document.querySelectorAll('.narrow-agent-options:popover-open button').length===8)
+  await pick(page,picker+' .narrow-agent-options [data-filter=codex]')
+  await waitFor(page,()=>document.querySelector('.picker-narrow-agents[aria-expanded=false]')&&!!document.querySelector('.picker-model-list'))
   assert.deepEqual(await pickerNames(page),['GPT-5.4'])
 })
 
@@ -5096,14 +5119,12 @@ async function openRealPicker(page){
   await waitFor(page,selector=>document.querySelector(selector),pickerSearch)
 }
 async function choosePickerFilter(page,id){
-  await page.eval(id=>{
-    const panel=document.querySelector('.model-catalog-menu:popover-open')
-    const wide=panel.querySelector('.picker-wide-agents')
-    if(wide.getClientRects().length){wide.querySelector(`[data-filter=${id}]`).click();return}
-    const narrow=panel.querySelector('.picker-narrow-agents')
-    narrow.open=true
-    narrow.querySelector(`[data-filter=${id}]`).click()
-  },id)
+  const panel='.model-catalog-menu:popover-open '
+  const wide=await page.eval(s=>!!document.querySelector(s+'.picker-wide-agents').getClientRects().length,panel)
+  if(!wide)await pick(page,panel+'.picker-narrow-agents')
+  const selector=panel+(wide?'.picker-wide-agents':'.narrow-agent-options:popover-open')+' [data-filter="'+id+'"]'
+  await waitFor(page,s=>document.querySelector(s),selector)
+  await page.eval(s=>document.querySelector(s).click(),selector)
 }
 async function selectRealModel(page,provider,id){
   const selector=pickerModel(provider,id)
@@ -6909,9 +6930,7 @@ for(const ac of ['01','02','03','04','05','06','07','08'])test('VSC-02 AC-'+ac+'
  assert.ok(await page.eval(()=>!!document.querySelector('[data-theme-id="ocean-icons"]')))
  assert.equal(await readFile(page.settings,'utf8'),base)
  await page.eval(()=>{
-  const select=document.querySelector('[data-preference=theme]')
-  select.value='Mirai Ocean'
-  select.dispatchEvent(new Event('change',{bubbles:true}))
+  document.querySelector('[data-choice=theme] [value="Mirai Ocean"][role=option]').click()
  })
  await waitFor(page,()=>getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim()==='#193153')
  if(ac==='03')await evidence(page,'09-temas')

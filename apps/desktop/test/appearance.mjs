@@ -12,9 +12,7 @@ export async function appearance(page) {
   await page.eval(()=>document.querySelector('[data-settings-page="appearance"]').click())
 }
 const choose=(page,value)=>page.eval(value=>{
-  const select=document.querySelector('[data-preference=theme]')
-  select.value=value
-  select.dispatchEvent(new Event('change',{bubbles:true}))
+  document.querySelector('[data-choice=theme] [value="'+value+'"][role=option]').click()
 },value)
 const color=(page,key,value)=>page.eval((key,value)=>{
   const input=document.querySelector('[data-color="'+key+'"]')
@@ -26,13 +24,15 @@ const color=(page,key,value)=>page.eval((key,value)=>{
 const portugueseThemes=['Escuro','Claro','Alto contraste','Amora clara','Amora escura','Pétala clara','Pétala escura','Pitaya clara','Pitaya escura']
 const englishThemes=['Dark','Light','High contrast','Amora Light','Amora Dark','Pétala Light','Pétala Dark','Pitaya Light','Pitaya Dark']
 export const themeIds=['dark','light','contrast','amora-light','amora-dark','petala-light','petala-dark','pitaya-light','pitaya-dark']
-const themeOptions=page=>page.eval(()=>[...document.querySelectorAll('[data-preference=theme] option')].map(o=>o.textContent))
+const themeOptions=page=>page.eval(()=>[...document.querySelectorAll('[data-choice=theme] [role=option]')].map(o=>o.textContent))
 
 export async function selectTheme(page,id){
   await waitFor(page,()=>document.querySelector('[data-preference=theme]'))
-  await page.eval(()=>document.querySelector('[data-preference=theme]').focus())
+  await page.eval(()=>document.querySelector('[data-preference=theme]').click())
+  await waitFor(page,()=>document.activeElement.matches('.choice-popup input'))
   await page.chord('Home')
   for(let index=0;index<themeIds.indexOf(id);index++)await page.chord('ArrowDown')
+  await page.key('Enter')
   await waitFor(page,value=>document.documentElement.dataset.theme===value,id)
 }
 
@@ -374,7 +374,9 @@ test('PACK-084 Aparência lista exatamente os nove temas',async t=>{
   await appearance(page)
   assert.deepEqual(await themeOptions(page),portugueseThemes)
   await page.eval(()=>document.querySelector('[data-preference=locale]').focus())
+  await page.key('Enter')
   await page.chord('Home')
+  await page.key('Enter')
   await waitFor(page,()=>document.documentElement.lang==='en')
   assert.deepEqual(await themeOptions(page),englishThemes)
 })
@@ -387,7 +389,7 @@ test('PACK-085 Seis novas escolhas persistem no reinício',async t=>{
     await page.restart()
     await waitFor(page,value=>document.documentElement.dataset.theme===value,id)
     await appearance(page)
-    assert.equal(await page.eval(()=>document.querySelector('[data-preference=theme]').selectedOptions[0].textContent),portugueseThemes[themeIds.indexOf(id)])
+    assert.equal(await page.eval(()=>document.querySelector('[data-choice=theme] [aria-selected=true]').textContent),portugueseThemes[themeIds.indexOf(id)])
     await page.eval(()=>document.querySelector('.rail-settings').click())
   }
 })

@@ -377,6 +377,9 @@ export const enErrors = {
 export const en = {
   name: "English",
   ui: {
+    choiceCount: "Options · {0}",
+    noChoicesFound: "No matching options.",
+    filterChoices: "Filter options",
     currentShortcut: "Current · {0}",
     importConflictCount: "Conflicts · {0} total, {1} to replace",
     keepNoMemory: "Keep without memory",

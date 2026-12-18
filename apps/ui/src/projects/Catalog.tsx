@@ -39,9 +39,11 @@ export function ProjectPicker({catalog, selection, change}: {
   const search=useRef<HTMLInputElement>(null)
   const picker=useRef<HTMLDivElement>(null)
   const menu=useRef<HTMLDivElement>(null)
+  const [expanded,setExpanded]=useState(false)
+  const [active,setActive]=useState(-1)
   const {eligible,matches}=projectMatches(catalog,selection,query)
-  function show(){if(menu.current && !menu.current.matches(':popover-open'))menu.current.showPopover()}
-  const close=useCallback(()=>{if(menu.current?.matches(':popover-open'))menu.current.hidePopover()},[])
+  function show(){setExpanded(true);if(menu.current && !menu.current.matches(':popover-open'))menu.current.showPopover()}
+  const close=useCallback(()=>{setExpanded(false);setActive(-1);if(menu.current?.matches(':popover-open'))menu.current.hidePopover()},[])
   useEffect(()=>{
     const dismiss=(event:PointerEvent)=>{if(event.target instanceof Node && !picker.current?.contains(event.target))close()}
     document.addEventListener('pointerdown',dismiss,true)
@@ -59,12 +61,19 @@ export function ProjectPicker({catalog, selection, change}: {
       event.preventDefault();event.stopPropagation();search.current?.focus();close()
     }
     if(event.target!==search.current)return
+    if(event.nativeEvent.isComposing)return
     if(event.key==='Enter'){
       event.preventDefault()
-      if(menu.current?.matches(':popover-open') && matches[0])add(matches[0])
+      const exact=matches.filter(project=>project.name.toLowerCase()===query.trim().toLowerCase())
+      const choice=matches[active]??(matches.length===1?matches[0]:exact.length===1?exact[0]:undefined)
+      if(menu.current?.matches(':popover-open')&&choice)add(choice)
     }
-    if(event.key==='ArrowDown'){
-      event.preventDefault();show();menu.current?.querySelector<HTMLButtonElement>('button')?.focus()
+    if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+      event.preventDefault();show()
+      if(!matches.length)return
+      const index=event.key==='ArrowDown'?(active+1)%matches.length:active<1?matches.length-1:active-1
+      setActive(index)
+      document.getElementById(id+'-'+index)?.scrollIntoView({block:'nearest'})
     }
   }
   return <fieldset className="project-picker"><legend>{t('projects')}</legend>
@@ -82,12 +91,15 @@ export function ProjectPicker({catalog, selection, change}: {
       <div className="project-search" ref={picker} onKeyDown={keyDown} onBlur={event=>{
         if(event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))close()
       }}>
-        <input ref={search} type="search" className="menu-trigger" style={anchor} aria-controls={id}
+        <input ref={search} type="search" role="combobox" aria-expanded={expanded}
+          aria-autocomplete="list" aria-activedescendant={active>=0?id+'-'+active:undefined} className="menu-trigger" style={anchor} aria-controls={id}
           aria-label={t('searchProjects')} placeholder={t('searchForAProjectToAdd')} autoComplete="off" value={query}
-          onChange={event=>{setQuery(event.target.value);show()}} onFocus={show} onClick={show}/>
-        <div ref={menu} id={id} popover="manual" className="menu below project-matches" style={anchor}>
-          {matches.map(project=><button type="button" key={project.id} onClick={()=>add(project)}>
+          onChange={event=>{setQuery(event.target.value);setActive(-1);show()}} onFocus={show} onClick={show}/>
+        <div ref={menu} id={id} role="listbox" aria-label={t('projects')} popover="manual" className="menu below project-matches" style={anchor}>
+          {matches.map((project,index)=><button type="button" role="option" tabIndex={-1} id={id+'-'+index} aria-selected={false}
+            data-active={active===index||undefined} onMouseDown={event=>event.preventDefault()} key={project.id} onClick={()=>add(project)}>
             <strong>{project.name}</strong><code>{project.path}</code></button>)}
+          <span className="sr-only" role="status">{t('choiceCount',matches.length)}</span>
           {!matches.length && <p className="field-hint" role="status">{t(query.trim() || eligible.length ? 'projectSearchEmpty' : 'allProjectsAlreadyAdded')}</p>}
         </div>
       </div> : <p className="field-hint">{t('noRegisteredProjects')}</p>}
@@ -151,33 +163,6 @@ interface Details {
 }
 interface Pull { number:number; title:string; author:string; branch:string; url:string; draft:boolean; updatedAt:number }
 
-function BranchField({label,value,branches,disabled,save}:{label:string;value:string;branches:string[];disabled:boolean;save:(branch:string)=>void}) {
-  const id=useId()
-  const input=useRef<HTMLInputElement>(null)
-  const [text,setText]=useState<string>()
-  function pick(branch:string){ input.current?.blur(); if(branch!==value)save(branch) }
-  return <div className="branch-field" style={{width:`min(100%, calc(${Math.max(value.length,12)}ch + 54px))`}}>
-    <input ref={input} list={id} aria-label={label} title={value} placeholder={value} value={text ?? value} disabled={disabled}
-      spellCheck={false} autoComplete="off" onFocus={()=>setText('')} onBlur={()=>setText(undefined)}
-      onChange={e=>{
-        const typed=e.target.value
-        if(branches.includes(typed) && (e.nativeEvent as InputEvent).inputType!=='insertText')pick(typed)
-        else setText(typed)
-      }}
-      onKeyDown={e=>{
-        if(e.key==='Escape')e.currentTarget.blur()
-        if(e.key!=='Enter')return
-        e.preventDefault()
-        const term=(text ?? '').trim().toLowerCase()
-        const match=term && (branches.find(b=>b.toLowerCase()===term) ?? branches.find(b=>b.toLowerCase().includes(term)))
-        if(match)pick(match)
-      }}/>
-    <button type="button" className="branch-toggle" aria-label={t('showBranches')} tabIndex={-1} disabled={disabled}
-      onMouseDown={e=>e.preventDefault()} onClick={()=>{input.current?.focus();try { input.current?.showPicker() } catch { input.current?.focus() }}}><Icon name="chevron"/></button>
-    <datalist id={id}>{branches.map(branch=><option key={branch} value={branch}/>)}</datalist>
-  </div>
-}
-
 export function ProjectDetail({project,environmentId,refresh,activities,openActivity}:{
   project:Project; environmentId:string; refresh:()=>Promise<unknown>; activities:Activity[]; openActivity:(activity:Activity)=>void
 }) {
@@ -229,8 +214,8 @@ export function ProjectDetail({project,environmentId,refresh,activities,openActi
       <div className="project-main">
         <section><h2>{t('defaultBranch')}</h2>
           <p>{t('defaultBranchHint')}</p>
-          <BranchField label={t('defaultBranchForProject')+project.name} value={project.reference} branches={branches} disabled={!!busy}
-            save={reference=>void run('save',()=>invoke(environmentId,'project.save',{path:project.path,reference}))}/>
+          <BranchPicker name={project.name} label={t('defaultBranchForProject')+project.name} reference={project.reference} branches={branches} disabled={!!busy}
+            change={reference=>void run('save',()=>invoke(environmentId,'project.save',{path:project.path,reference}))}/>
         </section>
         {github && <section><div className="section-heading"><h2>{t('recentPullRequests')}</h2>
             <a href={remote!.url+'/pulls'} target="_blank" rel="noreferrer">{t('viewOnGithub')}</a></div>

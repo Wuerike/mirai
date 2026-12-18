@@ -1,3 +1,4 @@
+import {MenuButton} from '../ui/Menu'
 import {useLayoutEffect,useRef,useState,type KeyboardEvent,type ReactNode} from 'react'
 import type {AgentClient,EffortLevel} from '@mirai/contracts'
 import {Icon} from '../Icon'
@@ -37,7 +38,6 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
   const catalog=useRef<HTMLDivElement>(null)
   const list=useRef<HTMLDivElement>(null)
   const search=useRef<HTMLInputElement>(null)
-  const agentList=useRef<HTMLDetailsElement>(null)
   const models=agents.flatMap(agent=>agent.state==='ready'?agent.models??[]:[])
   const filter=view!==undefined&&(view==='all'||view==='favorites'||agents.some(agent=>agent.id===view))
     ? view : initialPickerFilter(models,favorites)
@@ -79,7 +79,6 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
   function chooseFilter(value:PickerFilter){
     setView(value)
     if(list.current)list.current.scrollTop=0
-    if(agentList.current)agentList.current.open=false
   }
   function navigateModels(event:KeyboardEvent){
     if(event.key!=='ArrowDown'&&event.key!=='ArrowUp')return
@@ -118,7 +117,7 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
   }
   function agentButtons(){
     return agents.map(agent=><button key={agent.id} type="button" data-filter={agent.id} data-agent-status={agent.inventoryStatus} title={agent.fullLabel} aria-label={agent.label} aria-pressed={filter===agent.id}
-      onClick={event=>{const summary=event.currentTarget.closest('details')?.querySelector('summary');chooseFilter(agent.id);summary?.focus()}}>
+      onClick={()=>chooseFilter(agent.id)}>
       <PickerAgentMark provider={agent.id}/><span className="picker-agent-label">{agent.label}</span>
     </button>)
   }
@@ -136,10 +135,13 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
           <button type="button" aria-pressed={filter==='all'} data-filter="all" onClick={()=>chooseFilter('all')}><Icon name="unified"/>{t('pickerAll')}</button>
         </div>
         <div className="picker-wide-agents">{agentButtons()}</div>
-        {agents.length>0&&<details className="picker-narrow-agents" ref={agentList}>
-          <summary>{agents.find(agent=>agent.id===filter)?.label??t('pickerAgents')} <Icon name="chevron"/></summary>
-          <div>{agentButtons()}</div>
-        </details>}
+        {agents.length>0&&<MenuButton className="picker-narrow-agents" menuClassName="narrow-agent-options"
+          label={t('pickerAgents')} button={<><span>{agents.find(agent=>agent.id===filter)?.label??t('pickerAgents')}</span><Icon name="chevron"/></>}>
+          {close=>agents.map(agent=><button type="button" key={agent.id} role="option" aria-selected={filter===agent.id}
+            title={agent.fullLabel} data-filter={agent.id} onClick={()=>{chooseFilter(agent.id);close()}}>
+            <PickerAgentMark provider={agent.id}/>{agent.label}
+          </button>)}
+        </MenuButton>}
       </nav>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Delegates arrow navigation to the model buttons. */}
       <div className="picker-model-list" ref={list} onKeyDown={event=>{
