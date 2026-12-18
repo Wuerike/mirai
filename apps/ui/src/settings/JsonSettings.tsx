@@ -19,7 +19,7 @@ function Property({name,value}:{name:string,value:unknown}){
  return <div className="preference-row">
  <label htmlFor={name}>{title}{labels[name]&&<small>{name}</small>}</label>
  {options?<select id={name} name={name} autoComplete="off" spellCheck={false} value={String(value)} onChange={e=>void updateSettings({[name]:typeof value==='boolean'?e.target.value==='true':e.target.value})}>
- {options.map(o=><option key={o}>{o==='true'||o==='on'?'Ativado':o==='false'||o==='off'?'Desativado':o}</option>)}</select>:
+ {options.map(o=><option key={o} value={o}>{o==='true'||o==='on'?'Ativado':o==='false'||o==='off'?'Desativado':o}</option>)}</select>:
  <input id={name} name={name} autoComplete="off" spellCheck={false} type={typeof value==='number'?'number':'text'} value={draft} onChange={e=>setDraft(e.target.value)} onBlur={()=>{if(draft!==(typeof value==='object'?JSON.stringify(value):String(value)))apply()}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/>}
  {err&&<span role="alert">{err}</span>}
  {JSON.stringify(value)!==JSON.stringify(defaults[name as keyof typeof defaults])&&<button data-restore={name} type="button" onClick={()=>void updateSettings({[name]:undefined})}>Restaurar padrão</button>}

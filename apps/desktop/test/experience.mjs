@@ -6921,3 +6921,21 @@ test('settings defaults are separate, complete and read-only',async t=>{
  assert.equal(await readFile(page.settings,'utf8'),'{"editor.fontSize":21}')
  assert.deepEqual(JSON.parse(await readFile(join(dir,'keybindings.json'),'utf8')),[])
 })
+
+test('Editor e terminal salva quebra de linha e booleanos com seus valores JSON',async t=>{
+ const page=await settingsPage(t)
+ for(const [key,index,expected] of [
+  ['editor.wordWrap',1,'on'],['editor.wordWrap',0,'off'],
+  ['editor.fontLigatures',0,true],['editor.minimap.enabled',1,false]
+ ]){
+  await page.eval((name,i)=>{
+   const select=document.getElementById(name)
+   select.selectedIndex=i
+   select.dispatchEvent(new Event('change',{bubbles:true}))
+  },key,index)
+  const saved=await page.eval(async()=>JSON.parse((await window.mirai.openPreferences('{}','[]')).settings))
+  assert.equal(saved[key],expected,key)
+  await waitFor(page,(name,value)=>document.getElementById(name).value===String(value),key,expected)
+  assert.equal(await page.eval(()=>document.querySelector('.settings-detail [role=alert]')?.textContent??''),'')
+ }
+})
