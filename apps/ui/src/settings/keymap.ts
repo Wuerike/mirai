@@ -2,6 +2,7 @@ import { t } from "./text"
 import type {Context} from '../../../../packages/contracts/src/when'
 export const scopes={
   app:{get label(){return t('activityWindow')},selector:"body:has(.workspace-tabs)",parent:""},
+  creation:{get label(){return t("activityWindow")},selector:"body:has(.new-tab-menu)",parent:"app"},
   tabs:{get label(){return t('activityTabs')},selector:".workspace-tab [role=tab]",parent:"app"},
   file:{get label(){return t('fileView')},selector:".file-view",parent:"app"},
   sql:{get label(){return t('sqlQuery')},selector:".data-query .monaco-editor",parent:"monaco"},
@@ -45,6 +46,9 @@ export function appBindings():Binding[]{
     {id:"wrap.toggle",scope:"wrap",label:t('toggleWordWrap'),defaultKey:"Alt+Z"},
     {id:"app.toggleNavigation",scope:"app",label:t('toggleLeftSidebar'),defaultKey:platformKey("Mod+B"),sidebar:"navigation"},
     {id:"app.toggleExplorer",scope:"app",label:t('toggleRightSidebar'),defaultKey:platformKey("Mod+Alt+B"),sidebar:"explorer"},
+    {id:"app.newSession",scope:"creation",label:t("newSession"),defaultKey:platformKey("Mod+N 1"),guided:true},
+    {id:"app.newTerminal",scope:"creation",label:t("newTerminal"),defaultKey:platformKey("Mod+N 2"),guided:true},
+    {id:"app.newFile",scope:"creation",label:t("newFile"),defaultKey:platformKey("Mod+N 3"),guided:true},
     {id:"app.close",scope:"app",label:t('closeTab'),defaultKey:platformKey("Mod+W")},
     {id:"app.reopen",scope:"app",label:t('reopenClosedTab'),defaultKey:platformKey("Mod+Shift+T"),tabNavigation:"reopen"},
     {id:"app.tabNext",scope:"app",label:t('nextTab'),defaultKey:"Ctrl+Tab",tabNavigation:"next"},
@@ -221,7 +225,7 @@ export function describeBinding(binding:Binding){
  }else if(['panel','search','panelTabs','root','tree','name','file'].includes(scope)){
   category='files';subcategory=scope==='search'||id==='panel.find'?'search':scope==='file'||scope==='name'||/undo|redo|copy|cut|paste|rename|delete/.test(id)?'fileOperations':'tree'
  }else if(['composer','suggest','queue','question'].includes(scope)){category='chat';subcategory=scope==='composer'&&id.endsWith('newline')?'editing':scope}
- else if(['rename','catalog'].includes(scope)){category='activities';subcategory=scope==='catalog'?'creation':scope}
+ else if(['creation','rename','catalog'].includes(scope)){category='activities';subcategory=scope==='catalog'?'creation':scope}
  else if(id.startsWith('app.tab')||id==='app.close'||id==='app.reopen'||scope==='tabs'){subcategory='tabs'}
  else if(id.startsWith('app.toggle')||scope==='drawer'||scope==='resize'){subcategory='panels'}
  else if(scope==='menu'||scope==='dialog'){subcategory=scope}

@@ -133,6 +133,7 @@ kbd {
 .menu-note[role=alert] { color: var(--danger); }
 .new-tab-menu > button { justify-content: flex-start; }
 .new-tab-menu > button > .icon { color: var(--muted); }
+.new-tab-menu > button[data-shortcut]:not([data-shortcut=""])::after { content: attr(data-shortcut); margin-inline-start: auto; color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
 
 /* Notice (src/ui/Page.tsx) */
 .notice {

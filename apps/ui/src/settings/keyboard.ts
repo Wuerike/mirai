@@ -20,10 +20,25 @@ const subscribers=new Set<()=>void>()
 const sources=new Map<string,{rows:Binding[],execute?:Execute,context?:ContextProvider}>()
 const sequence=new ChordState()
 const guidedSequence=new GuidedChord<Element>()
-let openGuidedMenu:((target:Element)=>HTMLElement|undefined)|undefined
-export function registerGuidedMenu(open:(target:Element)=>HTMLElement|undefined){
- openGuidedMenu=open
- return ()=>{if(openGuidedMenu===open)openGuidedMenu=undefined}
+type GuidedMenu={open:(origin:Element)=>void;choose:(id:string)=>void}
+const guidedMenus=new Map<HTMLElement,GuidedMenu>()
+export function registerGuidedMenu(menu:HTMLElement,actions:GuidedMenu){
+ guidedMenus.set(menu,actions)
+ return ()=>{guidedMenus.delete(menu)}
+}
+export function cancelGuidedMenu(){guidedSequence.cancel()}
+function guidedMenu(target:Element){
+ const pane=target.closest<HTMLElement>('[data-pane]')?.dataset.pane
+ const strip=[...document.querySelectorAll<HTMLElement>('.workspace-tabs')].find(strip=>pane?strip.dataset.pane===pane:strip.dataset.focused==='true')
+ const menu=strip?.querySelector<HTMLElement>('.new-tab-menu')
+ const actions=menu&&guidedMenus.get(menu)
+ return menu&&actions?{menu,actions}:undefined
+}
+export function guidedMenuKey(id:string,origin:Element){
+ const {ctx,available}=contextFor(origin,commandRows())
+ const command=commandId(id),known=new Set(available.map(row=>commandId(row.id)))
+ const candidates=assignments(command).filter(item=>!item.disabled&&resolveKeys(defaultRules(),canonicalRules(),item.rule.key,ctx,known).rule?.command===command)
+ return primaryAssignment(candidates,keyPresentation()[command],ctx)?.rule.key??''
 }
 let toggleSidebar:((side:Sidebar,target:Element)=>boolean)|undefined
 let navigateTabs:((navigation:TabNavigation,source:Element)=>boolean)|undefined
@@ -294,7 +309,9 @@ function contextFor(target:Element,rows:Binding[]){
   ctx['mirai.scope.'+scope]=!!target.closest(definition.selector)&&(!(terminal||modal)||!['app','native'].includes(scope))
  }
  for(const source of sources.values())if(source.context)Object.assign(ctx,source.context(target,contextNames))
+ ctx['mirai.scope.creation']=!!guidedMenu(target)&&!modal&&!document.querySelector('dialog[open]')
  const available=rows.filter(row=>{
+  if(row.scope==='creation')return !!ctx['mirai.scope.creation']
   if(terminal)return row.scope==='terminal'||['app.tabNext','app.tabPrevious','app.reopen'].includes(row.id)
   if(modal&&['app','native'].includes(row.scope))return false
   return !!ctx['mirai.scope.'+row.scope]
@@ -355,6 +372,12 @@ function browserAction(b:Binding,target:Element){
 
 function dispatchRule(rule:Rule,row:Binding,event:KeyboardEvent,target:Element,explicit:boolean){
  const combo=eventKey(event)
+ if(row.guided){
+  const guided=guidedMenu(target)
+  if(!guided)return false
+  if(!event.repeat)guided.actions.choose(row.id)
+  return true
+ }
  if(row.sidebar){if(!event.repeat)toggleSidebar?.(row.sidebar,target);return true}
  if(row.tabNavigation!==undefined)return navigateTabs?.(row.tabNavigation,target)??false
  // Native default keyboard handling owns editor-specific semantics (selection,
@@ -405,6 +428,10 @@ export function startKeyboard(){
   const combo=eventKey(event)
   if(!combo)return
   const terminal=target.closest('.xterm')
+  const menu=document.querySelector<HTMLElement>('.new-tab-menu:popover-open')
+  if(menu&&normalizeKey(combo)==='escape'){
+   guidedSequence.cancel();menu.hidePopover();event.preventDefault();event.stopImmediatePropagation();return
+  }
   const keys=sequence.next(combo,target)
   const guided=guidedSequence.resolve(defaultRules(),canonicalRules(),combo,target)
   const origin=guided?.origin??target
@@ -417,8 +444,12 @@ export function startKeyboard(){
    if(!guided){
     const winner=candidates.find(candidate=>candidate.active)?.rule
     const row=rows.find(row=>commandId(row.id)===winner?.command)
-    const menu=row?.guided?openGuidedMenu?.(target):undefined
-    if(menu)guidedSequence.begin(keys,target,ctx,new Set(rows.map(row=>commandId(row.id))),focus=>menu.contains(focus),()=>menu.isConnected&&menu.matches(':popover-open'))
+    const open=row?.guided?guidedMenu(target):undefined
+    if(open){
+     const {menu,actions}=open
+     actions.open(target)
+     guidedSequence.begin(keys,target,ctx,new Set(rows.map(row=>commandId(row.id))),focus=>menu.contains(focus),()=>menu.isConnected&&menu.matches(':popover-open'))
+    }
     else sequence.begin(keys,target)
    }
    stop();return
