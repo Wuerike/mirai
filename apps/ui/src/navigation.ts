@@ -64,7 +64,6 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
     }
     if (event.kind === 'queue.updated' || event.kind === 'chat.message' && event.payload.role === 'user') session.promptEvents?.push(event)
     if (event.target.conversationId !== session.target.conversationId) continue
-    if (event.kind==='session.titleSuggested') session.titleSuggestion=String(event.payload.title)
     if (event.kind==='session.titleDecided' || event.kind==='session.renamed') session.titleSuggestion=undefined
     if (event.kind==='session.ended' || event.kind==='session.resumed') session.ended=event.kind==='session.ended'
     if (event.kind === 'session.historyArchived' && typeof event.payload.conversationId === 'string') {

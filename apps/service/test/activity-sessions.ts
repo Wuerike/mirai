@@ -3498,3 +3498,35 @@ test('MOD-AVAILABILITY alias padrão com raciocínio explícito',async t=>{
  assert.equal(open.mock.calls.at(-1)?.arguments[3]?.model,undefined)
  assert.equal(open.mock.calls.at(-1)?.arguments[3]?.effort,'high')
 })
+
+test('NAME-04 AC-01 sessões sem nome são elegíveis e localizadas pelo número de abertura',async t=>{
+  const {store,chats,first,create,tool}=await fixture(t)
+  const manual=await create()
+  const {target:agent}=JSON.parse(await tool(first,'mirai_create_session',{operationId:'without-title'})) as {target:Target}
+  for (const [index,target] of [first,manual,agent].entries()) {
+    const row=chats.session(target)
+    assert.equal(row.title_is_default,1)
+    assert.equal(row.title_suggestion,null)
+    const opened=store.events(0).find(e=>e.kind==='session.opened'&&e.target.sessionId===target.sessionId)!
+    assert.equal(opened.payload.titleIsDefault,true)
+    assert.equal(opened.payload.defaultTitleNumber,index+1)
+    for(const [language,label] of [['en','Session'],['pt-BR','Sessão']] as const)
+      assert.equal(projectSessions(store.events(0),language).find(s=>s.key===sessionKey(target))?.title,label+' '+(index+1))
+  }
+})
+
+test('NAME-04 AC-02 nomes explícitos com grafia padrão permanecem literais e encerrados',async t=>{
+  const {store,chats,first,create,tool}=await fixture(t)
+  const manual=await create({title:'Sessão 2'})
+  const {target:agent}=JSON.parse(await tool(first,'mirai_create_session',{operationId:'explicit-title',title:'Sessão 3'})) as {target:Target}
+  for(const [index,target] of [manual,agent].entries()){
+    const title='Sessão '+(index+2)
+    assert.equal(chats.session(target).title,title)
+    assert.equal(chats.session(target).title_is_default,0)
+    assert.equal(chats.session(target).title_suggestion,'')
+    const opened=store.events(0).find(e=>e.kind==='session.opened'&&e.target.sessionId===target.sessionId)!
+    assert.equal(opened.payload.titleIsDefault,false)
+    assert.equal(opened.payload.defaultTitleNumber,undefined)
+    assert.equal(projectSessions(store.events(0),'en').find(s=>s.key===sessionKey(target))?.title,title)
+  }
+})

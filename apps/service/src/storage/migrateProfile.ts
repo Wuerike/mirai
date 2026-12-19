@@ -202,3 +202,32 @@ function archiveHistoricalRewinds(sql: DatabaseSync) {
     marker.run(conversation,rewind.sequence)
   }
 }
+
+/** Version 2 inferred titles from their text, except for an explicit name in the creation receipt. */
+export function migrateSessionTitles(sql: DatabaseSync) {
+  if (!hasTable(sql, 'chat_sessions')) return
+  sql.exec('ALTER TABLE chat_sessions ADD COLUMN title_is_default INTEGER NOT NULL DEFAULT 0')
+  const openings = sql.prepare(`SELECT e.sequence, json_extract(e.target,'$.sessionId') AS id, e.payload,
+    json_extract(o.request,'$.action') AS action, json_extract(o.request,'$.payload.title') AS requested_title
+    FROM events e LEFT JOIN operations o ON o.id=e.operation_id WHERE e.kind='session.opened' ORDER BY e.sequence`).all()
+  const origins = new Map<string, boolean>()
+  const updateOpening = sql.prepare('UPDATE events SET payload=? WHERE sequence=?')
+  for (const row of openings) {
+    const payload = JSON.parse(String(row.payload))
+    const explicit = row.action === 'session.createFromSession' && typeof row.requested_title === 'string'
+    const counter = !explicit && /^Sessão (\d+)$/.exec(String(payload.title))
+    payload.titleIsDefault = Boolean(counter)
+    if (counter) payload.defaultTitleNumber = Number(counter[1])
+    origins.set(String(row.id), payload.titleIsDefault)
+    updateOpening.run(JSON.stringify(payload), row.sequence)
+  }
+  const history = sql.prepare(`SELECT kind,json_extract(payload,'$.decision') AS decision FROM events
+    WHERE json_extract(target,'$.sessionId')=? AND kind IN ('session.renamed','session.titleDecided')`)
+  const update = sql.prepare('UPDATE chat_sessions SET title_is_default=?, title_suggestion=? WHERE id=?')
+  for (const row of sql.prepare('SELECT id,title FROM chat_sessions').all()) {
+    const decisions = history.all(row.id)
+    const named = decisions.some(e => e.kind === 'session.renamed' || e.decision === 'accept' || e.decision === 'edit')
+    const isDefault = !named && (origins.get(String(row.id)) ?? /^Sessão \d+$/.test(String(row.title)))
+    update.run(Number(isDefault), isDefault && !decisions.length ? null : '', row.id)
+  }
+}

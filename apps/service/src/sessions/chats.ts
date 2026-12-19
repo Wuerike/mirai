@@ -4,7 +4,7 @@ import {initHandoffs,cancelHandoff,confirmHandoff,reconcileHandoff,previewHandof
 import {isProviderName,providerNames} from '@mirai/contracts'
 import { createHash, randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import { accessModes, command, decodeSkillMentions, readResourceMention, sessionAccessMode, sessionKey, type AccessMode, type Command, type Data,
+import { accessModes, command, decodeSkillMentions, sessionAccessMode, sessionKey, type AccessMode, type Command, type Data,
   type EffortLevel, type SessionCommandCatalog, type SessionCommandContext, type Target } from '@mirai/contracts'
 import { accessUnchanged, providerCommandName, providerMessageText, ProviderRejected,
   type ChatProvider, type Content, type OpenOptions, type ProviderAccess, type ProviderEvent, type ProviderId, type ProviderRegistry } from '../providers/provider'
@@ -37,6 +37,7 @@ export interface ChatSession {
   accessMode:AccessMode
   next_access_mode?: AccessMode | null
   title_suggestion?:string|null
+  title_is_default?:number
   id: string; workspace: string; conversation: string; cwd: string; title: string
   thread_id: string | null; model?: string | null; effort?: EffortLevel | null; ended_at: number | null
 }
@@ -89,16 +90,13 @@ export class Chats {
     if (!store.sql.prepare("SELECT 1 FROM pragma_table_info('chat_sessions') WHERE name='display_locale'").get())
       store.sql.exec("ALTER TABLE chat_sessions ADD COLUMN display_locale TEXT NOT NULL DEFAULT 'en'")
     store.sql.exec('CREATE INDEX IF NOT EXISTS chat_sessions_workspace ON chat_sessions(workspace)')
-    if (!store.sql.prepare('PRAGMA table_info(chat_sessions)').all().some(column => column.name === 'title_suggestion')) {
-      // NULL awaits a first prompt, a nonempty value awaits a decision, and an empty value closes the suggestion.
-      store.sql.exec(`ALTER TABLE chat_sessions ADD COLUMN title_suggestion TEXT;
-        UPDATE chat_sessions SET title_suggestion='' WHERE id IN (
-          SELECT json_extract(target,'$.sessionId') FROM events WHERE kind='session.renamed' OR
-          (kind='chat.message' AND json_extract(payload,'$.role')='user'))`)
-    }
+    if (!store.sql.prepare("SELECT 1 FROM pragma_table_info('chat_sessions') WHERE name='title_suggestion'").get())
+      store.sql.exec('ALTER TABLE chat_sessions ADD COLUMN title_suggestion TEXT')
     initMemory(store)
     initArchive(store)
     initRestore(store)
+    if (!store.sql.prepare("SELECT 1 FROM pragma_table_info('chat_sessions') WHERE name='title_is_default'").get())
+      store.sql.exec('ALTER TABLE chat_sessions ADD COLUMN title_is_default INTEGER NOT NULL DEFAULT 0')
     store.sql.exec(`CREATE TABLE IF NOT EXISTS native_session_tool_catalogs (
       conversation TEXT NOT NULL, provider TEXT NOT NULL, thread TEXT NOT NULL,
       PRIMARY KEY(conversation,provider,thread),
@@ -216,14 +214,16 @@ export class Chats {
       const workspace=textField(request.target.workspaceId,'Atividade')
       if(request.payload.worktreeId!==undefined || request.payload.projectId!==undefined || request.target.worktreeId || request.target.projectId)
         throw appError('newIndependentSessionsStartAtTheActivityRoot')
-      return this.insertSession(request,workspace,this.activityRoot(workspace))
+      return this.insertSession(request,workspace,this.activityRoot(workspace),
+        request.payload.title === undefined ? undefined : textField(request.payload.title,'Título').trim())
     })
   }
 
   /** Called inside the transaction that creates the session or its activity. */
   insertSession(request:Command,workspace:string,cwd:string,title?:string) {
     const count=this.store.sql.prepare("SELECT COUNT(*) AS n FROM chat_sessions WHERE workspace=?").get(workspace)!
-    return this.create(request,cwd,title??'Sessão '+(Number(count.n)+1),workspace)
+    const defaultTitleNumber = title === undefined ? Number(count.n)+1 : undefined
+    return this.create(request,cwd,title??'Sessão '+defaultTitleNumber,workspace,defaultTitleNumber)
   }
 
   private activityRoot(workspace:string) {
@@ -254,15 +254,16 @@ export class Chats {
     })
   }
 
-  private create(request: Command, cwd: string, title: string, workspace: string) {
+  private create(request: Command, cwd: string, title: string, workspace: string, defaultTitleNumber?:number) {
     const accessMode = sessionAccessMode(request.payload.accessMode, 'full-access')
     const {provider,model,effort}=initialSessionConfiguration(request.payload)
     const session: ChatSession = {accessMode,provider,id:randomUUID(),workspace,conversation:randomUUID(),
       title,cwd,thread_id:null,ended_at:null,model,effort}
-    this.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,accessMode,provider,display_locale,model,effort) VALUES(?,?,?,?,?,?,?,?,?,?)')
-      .run(session.id,workspace,session.conversation,cwd,title,accessMode,provider,resolveLocale(request.payload.displayLocale),model??null,effort??null)
+    const titleIsDefault = defaultTitleNumber !== undefined
+    this.store.sql.prepare('INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,accessMode,provider,display_locale,model,effort,title_is_default,title_suggestion) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run(session.id,workspace,session.conversation,cwd,title,accessMode,provider,resolveLocale(request.payload.displayLocale),model??null,effort??null,Number(titleIsDefault),titleIsDefault?null:'')
     const target=this.target(session)
-    this.store.append({...request,target},'session.opened',{title,cwd,accessMode,provider,...model&&{model},...effort&&{effort}})
+    this.store.append({...request,target},'session.opened',{title,titleIsDefault,...titleIsDefault&&{defaultTitleNumber},cwd,accessMode,provider,...model&&{model},...effort&&{effort}})
     return {target}
   }
 
@@ -593,14 +594,6 @@ export class Chats {
     let fresh = false
     const intent = this.store.once(request, () => {
       fresh = true
-      if (request.action === 'chat.send' && !composed && text.trim() && route==='text' && /^Sessão \d+$/.test(session.title)) {
-        const words = decodeSkillMentions(text).text.trim().split(/\s+/u)
-        const first = words.slice(0, 8).map(word=>readResourceMention(word)?.label ?? word).join(' ')
-        const title = Array.from(first).slice(0, 64).join('') + (words.length > 8 || first.length > 64 ? '…' : '')
-        const updated = this.store.sql.prepare('UPDATE chat_sessions SET title_suggestion=? WHERE id=? AND title_suggestion IS NULL AND title=?')
-          .run(title, session.id, session.title)
-        if (updated.changes) this.store.append(request, 'session.titleSuggested', { title })
-      }
       const attachments = saveImages(this.store, session.id, images)
       if (waiting) return enqueue(this.store, request, text, composed, attachments)
       sequence=this.store.append(request, 'chat.message', { role: 'user', text, at: Date.now(), ...(attachments.length ? { attachments } : {}) }).sequence

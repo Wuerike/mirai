@@ -112,7 +112,7 @@ if (process.argv.includes('--write-snapshot')) {
       assert.ok(names.includes(name), `Objeto ausente: ${name}`)
     }
     for (const [group, expected] of Object.entries({
-      sessions: ['model', 'effort', 'display_locale', 'title_suggestion', 'provider', 'ended_at'],
+      sessions: ['model', 'effort', 'display_locale', 'title_suggestion', 'title_is_default', 'provider', 'ended_at'],
       handoffs: ['baseline', 'selected_model', 'selected_effort', 'selected_label', 'mode', 'turn_id'],
       archive: ['expires_at', 'generation'],
       tabs: ['layout'],
