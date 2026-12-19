@@ -1,5 +1,5 @@
 import { t } from '../settings/text'
-import type { TabSide, Target, WorkspaceTab } from '@mirai/contracts'
+import type { Target, WorkspaceTab } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import {useLayoutEffect,useRef,useState} from 'react'
 import {cancelGuidedMenu,guidedMenuKey,registerGuidedMenu,useBindings} from '../settings/keyboard'
@@ -11,11 +11,9 @@ import { createTerminal } from '../worktrees/Terminals'
 import { MenuButton } from '../ui/Menu'
 import { useAction } from '../ui/useAction'
 
-type Props = {activity:Target; resourceTarget:Target; open:(tab:WorkspaceTab)=>void; split?:{side:TabSide;run:()=>void}[]}
+type Props = {activity:Target; resourceTarget:Target; open:(tab:WorkspaceTab)=>void}
 
-const splitLabels={left:'splitLeft',right:'splitRight',top:'splitUp',bottom:'splitDown'} as const
-
-export function NewTabMenu({activity,resourceTarget,open,split}:Props) {
+export function NewTabMenu({activity,resourceTarget,open}:Props) {
   const {busy,error,setError,run}=useAction()
   const menu=useRef<HTMLDivElement|null>(null),origin=useRef<HTMLElement|null>(null),chosen=useRef(false)
   useBindings()
@@ -76,7 +74,6 @@ export function NewTabMenu({activity,resourceTarget,open,split}:Props) {
       <button type="button" role="menuitem" disabled={busy} data-shortcut={key("app.newSession")} onClick={()=>{chosen.current=true;void create('session',close)}}><Icon name="chat"/>{t('newSession')}</button>
       <button type="button" role="menuitem" disabled={busy} data-shortcut={key("app.newTerminal")} onClick={()=>{chosen.current=true;void create('terminal',close)}}><Icon name="terminal"/>{t('newTerminal')}</button>
       <button type="button" role="menuitem" disabled={busy} data-shortcut={key("app.newFile")} onClick={()=>{chosen.current=true;void nameFile(close)}}><Icon name="file"/>{t('newFile')}</button>
-      {split?.map(({side,run})=><button key={side} type="button" role="menuitem" disabled={busy} onClick={()=>{close();run()}}><Icon name="panel"/>{t(splitLabels[side])}</button>)}
       {error && <p className="menu-note" role="alert">{error}</p>}
     </>}
   </MenuButton>

@@ -1892,7 +1892,18 @@ async function chooseFromTabMenu(page,label,strip='.workspace-tabs'){
   }
 }
 
-const splitFromMenu=page=>chooseFromTabMenu(page,'Dividir para a direita')
+async function splitByDrag(page,side='right',strip='.workspace-tabs'){
+  await waitFor(page,selector=>document.querySelector(selector+' [role=tab][aria-selected=true]'),strip)
+  const points=await page.eval((selector,side)=>{
+    const tabs=document.querySelector(selector)
+    const tab=tabs.querySelector('[role=tab][aria-selected=true]')
+    const pane=document.querySelector('.workspace-pane-content[data-pane="'+tabs.dataset.pane+'"]')
+    const source=tab.getBoundingClientRect(),target=pane.getBoundingClientRect()
+    return [{x:source.left+source.width/2,y:source.top+source.height/2},
+      {x:side==='right'?target.right-8:target.left+target.width/2,y:side==='bottom'?target.bottom-8:target.top+target.height/2}]
+  },strip,side)
+  await page.drag(...points)
+}
 const paneSelections=page=>page.eval(()=>[...document.querySelectorAll('.workspace-tabs [role=tab][aria-selected=true]')].map(tab=>tab.textContent))
 
 async function waitPaneSelections(page,...titles){
@@ -1903,7 +1914,7 @@ async function waitPaneSelections(page,...titles){
 test('Reabrir aba restaura a ordem, o painel e a proporção após fechamentos consecutivos',async t=>{
   const page=await activityWithSessions(t,4)
   await resizeView(page,1600,900)
-  await splitFromMenu(page)
+  await splitByDrag(page)
   await waitPaneSelections(page,'Sessão 3','Sessão 4')
   await dragDivider(page,.62)
   await t.waitFor(async()=>assert.ok(Math.abs((await readTabs(page)).layout.ratio-.62)<.01))
@@ -2150,7 +2161,7 @@ test('Reabrir aba preserva a conversa do subagente e descarta o histórico ao re
 test('PACK-092 Reabrir restaura divisão proporção ordem e seleção',async t=>{
   const page=await activityWithSessions(t,4)
   await resizeView(page,1600,900)
-  await splitFromMenu(page)
+  await splitByDrag(page)
   await waitPaneSelections(page,'Sessão 3','Sessão 4')
   const [one,two,three,four]=(await readTabs(page)).tabs.map(tabKey)
   await page.drag(await tabPoint(page,'Sessão 3'),await tabPoint(page,'Sessão 1',.2))
@@ -2207,7 +2218,15 @@ test('PACK-081 Divisão monta duas áreas distintas',async t=>{
   await chooseFromTabMenu(page,'Novo arquivo')
   await waitFor(page,()=>document.querySelector('.file-view .monaco-editor'))
   const file=await page.eval(()=>document.querySelector('.file-crumbs').textContent)
-  await splitFromMenu(page)
+  const creationLabels=['Nova sessão','Novo terminal','Novo arquivo']
+  for(const open of [()=>clickCenter(page,'.workspace-tabs button[aria-label="Nova aba"]'),()=>page.chord('Mod+N')]){
+    await open()
+    await waitFor(page,()=>document.querySelector('.new-tab-menu:popover-open [role=menuitem]'))
+    assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.new-tab-menu:popover-open [role=menuitem]')].map(item=>item.textContent)),creationLabels)
+    await page.key('Escape')
+    await waitFor(page,()=>!document.querySelector('.new-tab-menu:popover-open'))
+  }
+  await splitByDrag(page)
   await waitPaneSelections(page,'Sessão 1',file)
   await waitFor(page,()=>document.querySelector('.composer-field textarea')&&document.querySelector('.file-view .monaco-editor'))
   const geometry=await page.eval(()=>[...document.querySelectorAll('#workspace-main [role=tabpanel]')].map(pane=>{
@@ -2222,20 +2241,19 @@ test('PACK-081 Divisão monta duas áreas distintas',async t=>{
   assert.deepEqual([left.top,left.bottom],[right.top,right.bottom])
   await clickCenter(page,'.workspace-tabs[data-pane="secondary"] button[aria-label="Nova aba"]')
   await waitFor(page,()=>document.querySelector('.new-tab-menu:popover-open [role=menuitem]'))
-  assert.equal(await page.eval(()=>[...document.querySelectorAll('.new-tab-menu:popover-open [role=menuitem]')]
-    .some(option=>option.textContent==='Dividir para a direita'&&!option.disabled)),false)
+  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.new-tab-menu:popover-open [role=menuitem]')].map(item=>item.textContent)),creationLabels)
 })
 
 test('As abas formam e restauram quatro painéis com divisores nos dois eixos',async t=>{
   const page=await activityWithSessions(t,5)
   await resizeView(page,1440,900)
-  await splitFromMenu(page)
+  await splitByDrag(page)
   await waitPaneSelections(page,'Sessão 4','Sessão 5')
   await page.drag(await tabPoint(page,'Sessão 3'),await tabPoint(page,'Sessão 5',.8))
   await waitPaneSelections(page,'Sessão 4','Sessão 3')
-  await chooseFromTabMenu(page,'Dividir abaixo','.workspace-tabs[data-pane="primary"]')
+  await splitByDrag(page,'bottom','.workspace-tabs[data-pane="primary"]')
   await waitPaneSelections(page,'Sessão 2','Sessão 4','Sessão 3')
-  await chooseFromTabMenu(page,'Dividir abaixo','.workspace-tabs[data-pane="secondary"]')
+  await splitByDrag(page,'bottom','.workspace-tabs[data-pane="secondary"]')
   await waitPaneSelections(page,'Sessão 2','Sessão 4','Sessão 5','Sessão 3')
   const positions=await page.eval(()=>[...document.querySelectorAll('.workspace-pane-content')].map(el=>{
     const {x,y}=el.getBoundingClientRect()
@@ -2254,7 +2272,7 @@ test('As abas formam e restauram quatro painéis com divisores nos dois eixos',a
 
 test('PACK-100 Cada painel mantém sua seleção',async t=>{
   const page=await activityWithSessions(t,3)
-  await splitFromMenu(page)
+  await splitByDrag(page)
   await waitPaneSelections(page,'Sessão 2','Sessão 3')
   await waitFor(page,()=>document.querySelectorAll('#workspace-main [role=tabpanel] textarea').length===2)
   await page.eval(()=>{window.packRightComposer=document.querySelectorAll('#workspace-main [role=tabpanel] textarea')[1]})
@@ -2284,7 +2302,7 @@ async function dragDivider(page,position){
 test('PACK-089 Divisor mantém as duas seleções',async t=>{
   const page=await activityWithSessions(t,3)
   await resizeView(page,1440,900)
-  await splitFromMenu(page)
+  await splitByDrag(page)
   await waitPaneSelections(page,'Sessão 2','Sessão 3')
   const before=await paneWidths(page)
   await dragDivider(page,.62)
@@ -2306,7 +2324,7 @@ test('PACK-089 Divisor mantém as duas seleções',async t=>{
 test('PACK Divisor respeita os dois limites na janela mínima',async t=>{
   const page=await activityWithSessions(t,2)
   await resizeView(page,700,480)
-  await splitFromMenu(page)
+  await splitByDrag(page)
   await waitPaneSelections(page,'Sessão 1','Sessão 2')
   for(const [position,narrow] of [[.02,0],[.98,1]]){
     await dragDivider(page,position)
@@ -2480,7 +2498,7 @@ test('PACK-090 Mover entre lados preserva conteúdo e processo',async t=>{
   const file=(await readTabs(page)).tabs.find(tab=>tab.kind==='file')
   assert.ok(file)
   const fileTitle=(await paneSelections(page))[0]
-  await splitFromMenu(page)
+  await splitByDrag(page)
   await waitPaneSelections(page,terminalTitle,fileTitle)
   const draft='Edição local ainda pendente'
   await waitFor(page,()=>document.querySelector('.file-view .view-lines'))
@@ -2530,7 +2548,7 @@ async function typeInPane(page,selector,text){
 test('PACK-083 Navegação preserva texto por sessão',async t=>{
   const page=await activityWithSessions(t,3)
   await resizeView(page,1440,900)
-  await splitFromMenu(page)
+  await splitByDrag(page)
   await waitPaneSelections(page,'Sessão 2','Sessão 3')
   await typeInPane(page,paneComposer('secondary'),'Rascunho da coluna direita')
   await typeInPane(page,paneComposer('primary'),'Rascunho da sessão 2')
@@ -2548,7 +2566,7 @@ test('PACK-099 Salvar fechar e enviar atingem só o destino',async t=>{
   const page=await activityWithSessions(t,2)
   await resizeView(page,1440,900)
   const {tabs:[leftSession,rightSession]}=await readTabs(page)
-  await splitFromMenu(page)
+  await splitByDrag(page)
   await waitPaneSelections(page,'Sessão 1','Sessão 2')
   for(const group of ['primary','secondary']){
     await chooseFromTabMenu(page,'Novo arquivo',`.workspace-tabs[data-pane="${group}"]`)
@@ -3104,7 +3122,7 @@ test('PACK-054 Dois arquivos visíveis atualizam sem troca de foco',async t=>{
   await waitFileText(page,'Esquerda antes')
   await clickDraftEntry(page,right)
   await waitFileText(page,'Direita antes')
-  await splitFromMenu(page)
+  await splitByDrag(page)
   await waitPaneSelections(page,left,right)
   await clickCenter(page,'button[aria-label="Recolher explorador"]')
   await waitFor(page,()=>document.querySelector('#workspace-explorer').hidden)
@@ -3730,8 +3748,9 @@ async function wideNavigation(t){
 }
 test('Painéis têm contornos separados e puxadores alinhados aos espaços',async t=>{
   const page=await activityWithSessions(t,2)
-  await resizeView(page,1600,900)
-  await splitFromMenu(page)
+  // Os dois painéis de trabalho e as duas barras laterais precisam caber na janela.
+  await resizeView(page,1920,900)
+  await splitByDrag(page)
   await waitPaneSelections(page,'Sessão 1','Sessão 2')
   const handles=await page.eval(()=>{
     const panels=[...document.querySelectorAll('.sidebar,.workspace-pane-content,.explorer')].map(el=>el.getBoundingClientRect())
@@ -8581,7 +8600,7 @@ test('Foco limita busca e seleção aos chats em painéis divididos',async t=>{
   await clickTabLabel(page,'Sessão 1')
   await message(page,'mensagem exclusiva esquerda')
   await clickTabLabel(page,'Sessão 2')
-  await splitFromMenu(page)
+  await splitByDrag(page)
   await waitPaneSelections(page,'Sessão 1','Sessão 2')
   for(const [pane,word,other] of [['primary','esquerda','direita'],['secondary','direita','esquerda']]){
     await page.eval(pane=>document.querySelector('.workspace-pane-content[data-pane="'+pane+'"]').focus(),pane)
@@ -8756,7 +8775,7 @@ test('NAME-06 AC-10 PT-BR e EN mantêm todos os controles navegáveis em janela 
   await resizeView(page,1280,840)
   await newTab(page,'Nova sessão')
   await verifyTitle(page,'Sessão 2')
-  await splitFromMenu(page)
+  await splitByDrag(page)
   await waitPaneSelections(page,'Sessão 1','Sessão 2')
   await nameCard(page)
   async function checkEditor({another,save,cancel,label}){
@@ -9016,7 +9035,7 @@ test('NAME-01 AC-01 prefixo abre mesmo menu ancorado ao + sem criar recurso incl
  assert.equal((await packCommand(page,'terminal.list',page.scope)).terminals.length,1)
 })
 test('NAME-01 AC-02 opções ordenadas e atalhos no mesmo menu com painéis divididos',async t=>{
- const page=await activityWithSessions(t,2);await splitFromMenu(page)
+ const page=await activityWithSessions(t,2);await splitByDrag(page)
  await waitPaneSelections(page,'Sessão 1','Sessão 2')
  await page.eval(()=>document.querySelector('.workspace-pane-content[data-pane=primary] textarea').focus())
  await creationMenu(page)
@@ -9029,7 +9048,7 @@ test('NAME-01 AC-02 opções ordenadas e atalhos no mesmo menu com painéis divi
  assert.equal(await page.eval(()=>[...document.querySelectorAll('.new-tab-menu:popover-open [data-shortcut]')].every(item=>!item.disabled)),true)
 })
 test('NAME-CREATE números selecionam ações ao abrir menu pelo botão +',async t=>{
- const page=await activityWithSessions(t,2);await splitFromMenu(page)
+ const page=await activityWithSessions(t,2);await splitByDrag(page)
  await waitPaneSelections(page,'Sessão 1','Sessão 2')
  async function choose(key){
   await clickCenter(page,'.workspace-tabs[data-pane=secondary] button[aria-label="Nova aba"]')
@@ -9054,7 +9073,7 @@ test('NAME-CREATE números selecionam ações ao abrir menu pelo botão +',async
  assert.equal(await sessionCount(page),3)
 })
 test('NAME-01 AC-03 sequência e clique criam sessões únicas com preferências no painel de origem',async t=>{
- const page=await activityWithSessions(t,2);await splitFromMenu(page)
+ const page=await activityWithSessions(t,2);await splitByDrag(page)
  await waitPaneSelections(page,'Sessão 1','Sessão 2')
  const {path:root}=await packCommand(page,'files.list',page.scope)
  const originalSessions=(await readTabs(page)).tabs.filter(tab=>tab.kind==='session')
@@ -9077,7 +9096,7 @@ test('NAME-01 AC-03 sequência e clique criam sessões únicas com preferências
  assert.ok(sessions.every(tab=>tab.target.workspaceId===page.scope.workspaceId&&!tab.target.worktreeId))
 })
 test('NAME-01 AC-04 sequência e clique criam um terminal no mesmo painel e diretório',async t=>{
- const page=await activityWithSessions(t,2);await splitFromMenu(page)
+ const page=await activityWithSessions(t,2);await splitByDrag(page)
  await waitPaneSelections(page,'Sessão 1','Sessão 2')
  const {path:root}=await packCommand(page,'files.list',page.scope)
  const selectedTerminal=()=>page.eval(()=>document.querySelector('.workspace-tabs[data-pane=primary] .workspace-tab[data-selected=true]')?.dataset.tabKey)
@@ -9115,7 +9134,7 @@ test('NAME-01 AC-05 terceira opção abre diálogo editável sem gravar arquivo'
  assert.equal((await readTabs(page)).tabs.length,1)
 })
 test('NAME-01 AC-06 confirmação cria arquivo com nome digitado e abre no painel',async t=>{
- const page=await activityWithSessions(t,2);await splitFromMenu(page)
+ const page=await activityWithSessions(t,2);await splitByDrag(page)
  await waitPaneSelections(page,'Sessão 1','Sessão 2')
  await page.eval(()=>document.querySelector('.workspace-pane-content[data-pane=primary] textarea').focus())
  await createWithKey(page,'3');await waitFor(page,()=>document.querySelector('.new-file-form input:focus'))

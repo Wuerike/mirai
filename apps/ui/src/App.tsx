@@ -13,7 +13,7 @@ import { SubagentView } from './chat/SubagentView'
 import { SessionSubagents } from './chat/SessionSubagents'
 import {SubscriptionFooter} from './SubscriptionFooter'
 import { Home } from './Home'
-import { canSplitTab, formatMessage, command, isInside, layoutFor, tabKey, type TabGroupId, type WorkspaceTab, type Target } from '@mirai/contracts'
+import { formatMessage, command, isInside, layoutFor, tabKey, type TabGroupId, type WorkspaceTab, type Target } from '@mirai/contracts'
 import { ProjectAdd, ProjectDetail, ProjectList, useCatalog } from './projects/Catalog'
 import { WorkspaceForm, RenameActivity, projectActivities, type Activity } from './workspaces/WorkspaceForm'
 import { RightSidebar } from './explorer/RightSidebar'
@@ -528,8 +528,6 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
         actions={(group,item,last)=><>
           {scopeConnected && !activity.archived && <NewTabMenu activity={scope}
             resourceTarget={item?.kind!=='subagent' && item?.target.worktreeId ? item.target : scope}
-            split={item && layout ? (['right','bottom','left','top'] as const).filter(side=>canSplitTab(layout,tabKey(item),side))
-              .map(side=>({side,run:()=>void update(scope,{split:tabKey(item),side})})) : undefined}
             open={value=>{
               if(value.kind==='session') return openNewSession(value.target,group)
               if(value.kind==='file') focusNewFile.current=tabKey(value)
