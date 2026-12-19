@@ -9,6 +9,7 @@ import { chatsFor, dispatch } from '../src/commands'
 import { AcpxConversation } from '../src/providers/acpx'
 import type { ProviderRegistry } from '../src/providers/provider'
 import { Store } from '../src/storage/database'
+import { migrateProfile } from '../src/storage/migrateProfile'
 import { projectSessions } from '../../ui/src/navigation'
 
 test('Atualiza um perfil da v0.3/v0.4 com sessões, histórico e abas', async t => {
@@ -339,6 +340,53 @@ function namingProfile(t: TestContext) {
   return {dir,file,legacy,add}
 }
 
+// The numbered session, assignment and terminal adoption paths recorded by v0.3/v0.4.
+function legacyNamedSessions(t:TestContext,sourceVersion:1|2) {
+  const dir=mkdtempSync(join(tmpdir(),'mirai-v1-naming-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const file=join(dir,'mirai.sqlite'),sql=new DatabaseSync(file)
+  const scope={environmentId:'local',workspaceId:'activity'}
+  const parent={...scope,sessionId:'parent',conversationId:'main'}
+  const child={...scope,sessionId:'assignment',conversationId:'assigned',delegationId:'job'}
+  const adopted={...scope,sessionId:'adopted',conversationId:'adopted-chat'}
+  try{
+    sql.exec(`PRAGMA user_version=1;
+      CREATE TABLE environment (id TEXT PRIMARY KEY);
+      INSERT INTO environment VALUES ('local');
+      CREATE TABLE operations (id TEXT PRIMARY KEY,request TEXT NOT NULL,result TEXT NOT NULL);
+      CREATE TABLE events (sequence INTEGER PRIMARY KEY AUTOINCREMENT, operation_id TEXT NOT NULL,target TEXT NOT NULL,kind TEXT NOT NULL,payload TEXT NOT NULL);
+      CREATE TABLE chat_sessions (id TEXT PRIMARY KEY,workspace TEXT NOT NULL,conversation TEXT NOT NULL UNIQUE,
+        cwd TEXT NOT NULL,title TEXT NOT NULL,role TEXT NOT NULL,parent TEXT REFERENCES chat_sessions(id),delegation TEXT UNIQUE,
+        thread_id TEXT,accessMode TEXT NOT NULL,model TEXT,display_locale TEXT NOT NULL DEFAULT 'en',
+        title_suggestion TEXT,access_source TEXT NOT NULL DEFAULT 'explicit',access_sequence INTEGER NOT NULL DEFAULT 0,
+        ended_at INTEGER,provider TEXT NOT NULL DEFAULT 'claude');
+      CREATE TABLE assignments (id TEXT PRIMARY KEY,session_id TEXT NOT NULL REFERENCES chat_sessions(id));
+      INSERT INTO chat_sessions(id,workspace,conversation,cwd,title,role,parent,delegation,accessMode)
+        VALUES('parent','activity','main','.','Sessão 1','independent',NULL,NULL,'full-access'),
+        ('assignment','activity','assigned','.','Sessão 17','additional','parent','job','full-access'),
+        ('adopted','activity','adopted-chat','.','Sessão 23','branch',NULL,NULL,'full-access');
+      INSERT INTO assignments VALUES('job','assignment')`)
+    const operations=[
+      [command('workspace.create',scope,{title:'Sessão 1'},'create'),parent,'Sessão 1','independent'],
+      [command('assignment.start',parent,{title:'Sessão 17',instruction:'Investigar a busca'},'job'),child,'Sessão 17','additional'],
+      [command('chat.adopt',scope,{terminalId:'terminal'},'adopt'),adopted,'Sessão 23','branch'],
+    ] as const
+    for(const [request,target,title,role] of operations){
+      sql.prepare('INSERT INTO operations VALUES(?,?,?)').run(request.operationId,JSON.stringify(request),JSON.stringify({target}))
+      const add=sql.prepare('INSERT INTO events(operation_id,target,kind,payload) VALUES(?,?,?,?)')
+      add.run(request.operationId,JSON.stringify(target),'session.opened',JSON.stringify({title,role,cwd:'.',accessMode:'full-access'}))
+      add.run(request.operationId,JSON.stringify(target),'chat.message',JSON.stringify({role:'user',text:'Histórico '+target.sessionId}))
+    }
+    if(sourceVersion===2) {
+      // Simulate the historical v1→v2 upgrade so the role and delegation metadata are already gone.
+      sql.exec('PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE')
+      migrateProfile(sql)
+      sql.exec('PRAGMA user_version=2; COMMIT')
+    }
+  }finally{sql.close()}
+  return {file,dir,parent,child,adopted}
+}
+
 test('NAME-07 AC-07 migração preserva nomes explícitos, decisões, identidade e histórico',t=>{
   const {file,add}=namingProfile(t)
   const explicit=add('explicit','Sessão 1',null,undefined,true)
@@ -360,6 +408,33 @@ test('NAME-07 AC-07 migração preserva nomes explícitos, decisões, identidade
       assert.equal(session.titleOffer,undefined)
     }
   }finally{store.close()}
+  for(const version of [1,2] as const){
+    const {file,dir,parent,child,adopted}=legacyNamedSessions(t,version)
+    const migrated=new Store(file,'local')
+    try{
+      assert.equal(migrated.sql.prepare('PRAGMA user_version').get()?.user_version,3)
+      const events=migrated.events(0,2048)
+      const sessions=projectSessions(events,'en')
+      for(const [target,storedTitle,projectedTitle,origin,suggestion] of [
+        [parent,'Sessão 1','Session 1',1,null],
+        [child,'Sessão 17','Sessão 17',0,''],
+        [adopted,'Sessão 23','Sessão 23',0,''],
+      ] as const){
+        const row=migrated.sql.prepare('SELECT title,title_is_default,title_suggestion FROM chat_sessions WHERE id=?').get(target.sessionId)
+        assert.deepEqual({...row},{title:storedTitle,title_is_default:origin,title_suggestion:suggestion})
+        const session=sessions.find(s=>s.target.sessionId===target.sessionId)!
+        assert.equal(session.target.conversationId,target.conversationId)
+        assert.equal(session.title,projectedTitle)
+        assert.equal(session.titleOffer,undefined)
+        assert.equal(session.events[0].payload.text,'Histórico '+target.sessionId)
+        const opening=events.find(e=>e.kind==='session.opened'&&e.target.sessionId===target.sessionId)!
+        assert.equal(opening.payload.titleIsDefault,origin===1)
+        assert.equal(opening.payload.defaultTitleNumber,origin===1?1:undefined)
+      }
+      assert.deepEqual(migrated.sql.prepare('PRAGMA foreign_key_check').all(),[])
+    }finally{migrated.close()}
+    assert.equal(readdirSync(dir).filter(name=>name.includes(`.schema-${version}-`)&&name.endsWith('.bak')).length,1)
+  }
 })
 
 test('NAME-07 AC-08 migração retira sugestão mecânica pendente e preserva evento',t=>{

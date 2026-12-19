@@ -46,7 +46,7 @@ export type TitleDecision = 'accept' | 'edit' | 'dismiss'
 /** Names are validated by Unicode code point and normalized only at their outer whitespace. */
 export function sessionNameOptions(value: unknown): string[] | undefined {
   if (!Array.isArray(value) || value.length < 1 || value.length > 3) return
-  if (value.some(name => typeof name !== 'string' || /[\r\n\u2028\u2029]/u.test(name) ||
+  if (value.some(name => typeof name !== 'string' || /[\r\n\v\f\u0085\u2028\u2029]/u.test(name) ||
     !name.trim() || Array.from(name.trim()).length > 50)) return
   const names = value.map(name => name.trim())
   if (new Set(names).size !== names.length) return

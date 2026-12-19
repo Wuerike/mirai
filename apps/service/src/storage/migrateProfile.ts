@@ -214,7 +214,9 @@ export function migrateSessionTitles(sql: DatabaseSync) {
   const updateOpening = sql.prepare('UPDATE events SET payload=? WHERE sequence=?')
   for (const row of openings) {
     const payload = JSON.parse(String(row.payload))
-    const explicit = row.action === 'session.createFromSession' && typeof row.requested_title === 'string'
+    // Assignment titles and imported/forked conversations were named independently of the session counter.
+    const explicit = ['assignment.start','chat.adopt','chat.fork'].includes(String(row.action)) ||
+      row.action === 'session.createFromSession' && typeof row.requested_title === 'string'
     const counter = !explicit && /^Sessão (\d+)$/.exec(String(payload.title))
     payload.titleIsDefault = Boolean(counter)
     if (counter) payload.defaultTitleNumber = Number(counter[1])

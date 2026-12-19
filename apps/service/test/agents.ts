@@ -669,6 +669,9 @@ async function nameProviderJourney(t:import('node:test').TestContext, checkModel
     // Preserve the effective choice on a previously configured session, independently of provider model discovery.
     if(model)store.sql.prepare('UPDATE chat_sessions SET model=? WHERE id=?').run(model,target.sessionId!)
     await call('chat.send',target,{text:'NAME-PROBE'})
+    return verifyResponse(target,provider,model)
+  }
+  async function verifyResponse(target:Target,provider:string,model?:string){
     const events=()=>store.events(0,2048).filter(e=>e.target.sessionId===target.sessionId)
     assert.equal((await awaitRecord(()=>events().find(e=>e.kind==='turn.completed'))).payload.status,'completed',provider)
     const response=JSON.parse(String(events().findLast(e=>e.kind==='chat.item'&&e.payload.kind==='text')?.payload.text))
@@ -698,6 +701,31 @@ async function nameProviderJourney(t:import('node:test').TestContext, checkModel
   assert.deepEqual(sent.map(s=>s.provider),['claude','codex','opencode','copilot','codex'])
   assert.deepEqual(sent.map(s=>s.text),Array(5).fill('NAME-PROBE'))
   if(checkModels)assert.deepEqual(opens.map(o=>o.model),[...cases.map(c=>c[1]),'fixture-legacy'])
+  else {
+    // A session that receives its first prompt from another agent still receives the
+    // catalog and contextual instructions in its first structured turn.
+    const sender=(await call('session.create',scope,{provider:'claude',accessMode:'full-access',title:'Origem'})).target as Target
+    for(const [provider] of cases){
+      const recipient=(await call('session.create',scope,{provider,accessMode:'full-access'})).target as Target
+      assert.equal(chats.session(recipient).thread_id,null)
+      assert.equal(chats.session(recipient).title_suggestion,null)
+      assert.equal(store.events(0,2048).filter(e=>e.target.sessionId===recipient.sessionId&&e.kind==='chat.message').length,0)
+      await call('chat.send',sender,{text:'NAME-FORWARD '+recipient.sessionId})
+      await verifyResponse(recipient,provider)
+      const events=store.events(0,2048).filter(e=>e.target.sessionId===recipient.sessionId)
+      const messages=events.filter(e=>e.kind==='chat.message')
+      assert.equal(messages.length,1,provider)
+      assert.equal(messages[0].payload.role,'session',provider)
+      assert.equal(messages[0].payload.text,'NAME-PROBE',provider)
+      assert.equal((messages[0].payload.sender as {sessionId:string}).sessionId,sender.sessionId)
+      assert.equal(events.filter(e=>e.kind==='turn.started').length,1,provider)
+      assert.deepEqual(JSON.parse(chats.session(recipient).title_suggestion!).names,['Busca nos chats','Nomes de sessões'])
+      const forwarded=store.events(0,2048).findLast(e=>e.target.sessionId===sender.sessionId&&e.kind==='chat.message'&&
+        e.payload.text==='NAME-FORWARD '+recipient.sessionId)!
+      await awaitRecord(()=>store.events(0,2048).find(e=>e.target.sessionId===sender.sessionId&&
+        e.kind==='turn.completed'&&e.sequence>forwarded.sequence&&e.payload.status==='completed'))
+    }
+  }
 }
 
 test('NAME-04 AC-03 quatro transportes recebem instruções e ferramenta para contexto suficiente',t=>nameProviderJourney(t,false))

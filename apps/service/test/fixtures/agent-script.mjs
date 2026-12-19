@@ -43,6 +43,13 @@ export async function answer(prompt,call) {
 }
 
 export async function communication(prompt, call, rejectNative, requestNative) {
+  if(prompt.startsWith('NAME-FORWARD ')){
+    const id=prompt.slice('NAME-FORWARD '.length)
+    const result=JSON.parse(await call('mirai_send_message',{id,text:'NAME-PROBE',operationId:prompt}))
+    assert.equal(result.accepted,true)
+    assert.equal(result.sessionId,id)
+    return 'Mensagem de nomeação entregue'
+  }
   if(prompt==='PACK REGISTRY primeiro'){
     await call('mirai_file',{operation:'write',path:'retomada.txt',content:'primeiro'})
     return 'Gravação autorizada'

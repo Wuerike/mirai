@@ -17,7 +17,7 @@ import './terminal-shell'
 import assert from 'node:assert/strict'
 import { execFileSync,spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { rm } from 'node:fs/promises'
@@ -3583,14 +3583,32 @@ test('NAME-07 AC-05 retomada e nova conversa mantêm decisão encerrada',async t
 })
 
 test('NAME-EDGE-02 nome manual vazio preserva título, estado, eventos e recibos',async t=>{
-  const {first,call,store,chats}=await fixture(t)
-  const offer=putTitleOffer(store,first),before=chats.session(first),events=store.events(0)
-  for(const [action,payload] of [['session.rename',{title:' '}],['session.decideTitle',{offerId:offer.id,decision:'edit',title:'  \t '}]] as const){
-    await assert.rejects(call(action,first,payload,'invalid-'+action),{issue:{code:'invalidName',args:[]}})
-    assert.deepEqual(chats.session(first),before)
-    assert.deepEqual(store.events(0),events)
-    assert.equal(store.sql.prepare('SELECT 1 FROM operations WHERE id=?').get('invalid-'+action),undefined)
+  const {first,create,scope,call,store,chats}=await fixture(t)
+  const eligible=await create(),terminal=await call('terminal.create',scope)
+  const offer=putTitleOffer(store,first),before=chats.session(first),eligibleBefore=chats.session(eligible)
+  const activityBefore=store.sql.prepare('SELECT * FROM workspaces WHERE id=?').get(scope.workspaceId!)
+  const terminalsBefore=await call('terminal.list',scope),events=store.events(0)
+  const operations=store.sql.prepare('SELECT COUNT(*) AS n FROM operations').get()
+  for(const title of ['', '  \t ']){
+    const attempts=[
+      ['session.rename',first,{title},'invalidName'],
+      ['session.rename',eligible,{title},'invalidName'],
+      ['session.decideTitle',first,{offerId:offer.id,decision:'edit',title},'invalidName'],
+      ['workspace.rename',scope,{title},'invalidTitle'],
+      ['terminal.rename',scope,{id:terminal.id,name:title},'invalidTerminalName'],
+    ] as const
+    for(const [action,target,payload,code] of attempts){
+      const id=randomUUID()
+      await assert.rejects(call(action,target,payload,id),{issue:{code,args:[]}})
+      assert.deepEqual(chats.session(first),before)
+      assert.deepEqual(chats.session(eligible),eligibleBefore)
+      assert.deepEqual(store.sql.prepare('SELECT * FROM workspaces WHERE id=?').get(scope.workspaceId!),activityBefore)
+      assert.deepEqual(await call('terminal.list',scope),terminalsBefore)
+      assert.deepEqual(store.events(0),events)
+      assert.equal(store.sql.prepare('SELECT 1 FROM operations WHERE id=?').get(id),undefined)
+    }
   }
+  assert.deepEqual(store.sql.prepare('SELECT COUNT(*) AS n FROM operations').get(),operations)
 })
 
 test('NAME-STATE aceitar, editar e dispensar persistem decisão e nome correspondente',async t=>{
@@ -3670,10 +3688,35 @@ test('NAME-04 AC-08 proposta destinada a outra sessão é recusada sem mudar nen
   assert.equal(store.events(0).filter(e=>e.kind==='session.titleSuggested').length,0)
 })
 
-test('NAME-04 AC-09 proposta fora de turno estruturado é recusada e sessão permanece elegível',async t=>{
-  const runtime=packProviders(), {first,call,chats,store}=await fixture(t,{providers:runtime.providers})
-  // Native terminal usage does not open a chat provider or its catalog.
+test('NAME-04 AC-09 uso da CLI nativa pelo terminal não gera oferta antes do chat estruturado',async t=>{
+  const runtime=packProviders(), {first,call,chats,store,dir}=await fixture(t,{providers:runtime.providers})
+  const cli=join(dir,'claude-fixture.cjs')
+  writeFileSync(cli,`const readline=require('node:readline')
+const io=readline.createInterface({input:process.stdin,output:process.stdout,terminal:true})
+console.log('NATIVE READY')
+io.on('line',line=>{
+  if(line==='/exit'){io.close();return}
+  console.log('NATIVE ANSWER: '+line)
+})
+`)
+  const terminal=await call('terminal.create',first,{command:`"${process.execPath}" "${cli}" --session-id ${first.conversationId}`,intent:'execute'})
+  const terminalText=async()=>String((await call('terminal.read',first,{id:terminal.id,after:0})).output)
+  await t.waitFor(async()=>assert.match(await terminalText(),/NATIVE READY/),{timeout:10000})
+  if(process.platform==='linux'){
+    await t.waitFor(async()=>{
+      const terminals=(await call('terminal.list',first)).terminals as {id:string;claude?:{sessionId?:string}}[]
+      assert.equal(terminals.find(item=>item.id===terminal.id)?.claude?.sessionId,first.conversationId)
+    },{timeout:10000})
+  }
+  await call('terminal.write',first,{id:terminal.id,input:'Investigar a busca no terminal\r'})
+  await t.waitFor(async()=>assert.match(await terminalText(),/NATIVE ANSWER: Investigar a busca no terminal/),{timeout:10000})
   assert.equal(runtime.opens.length,0)
+  assert.equal(chats.session(first).title,'Sessão 1')
+  assert.equal(chats.session(first).title_is_default,1)
+  assert.equal(chats.session(first).title_suggestion,null)
+  assert.equal(namingState(store,first).titleOffer,undefined)
+  assert.equal(store.events(0).filter(e=>e.kind==='turn.started'||e.kind==='session.titleSuggested').length,0)
+  await call('terminal.write',first,{id:terminal.id,input:'/exit\r'})
   await call('chat.reconnect',first)
   const thread=chats.session(first).thread_id!
   assert.equal((await runtime.invoke(thread,'mirai_suggest_session_names',{names:['Assunto de teste']})).success,false)
@@ -3682,6 +3725,10 @@ test('NAME-04 AC-09 proposta fora de turno estruturado é recusada e sessão per
   await call('chat.send',first,{text:'Vamos tratar a busca nos chats'})
   await packWait(()=>!!runtime.connections.get(thread)?.turn)
   assert.equal((await runtime.invoke(thread,'mirai_suggest_session_names',{names:['Busca nos chats']})).success,true)
+  runtime.finish(thread)
+  assert.deepEqual(namingState(store,first).titleOffer?.names,['Busca nos chats'])
+  assert.equal(chats.session(first).title,'Sessão 1')
+  assert.equal(store.events(0).filter(e=>e.kind==='session.titleSuggested').length,1)
 })
 
 test('NAME-05 AC-01 catálogo recebido orienta 1–3 opções nominais e máximo de 50 caracteres',async t=>{
@@ -3711,20 +3758,31 @@ test('NAME-05 AC-03 catálogo recebido orienta assunto central e diversidade sem
 })
 
 test('NAME-05 AC-04 valida quantidade, espaços, duplicidade, quebras e 50 caracteres Unicode',async t=>{
-  const {first,chats,store,propose}=await namingTurn(t)
+  const {first,chats,store,propose,runtime,thread,call}=await namingTurn(t)
   const before=chats.session(first)
-  for(const names of [null,[],['a','b','c','d'],['  '],['Mesmo nome',' Mesmo nome '],['duas\nlinhas'],['linha\u2028nova'],
+  for(const names of [null,[],['a','b','c','d'],[''],['  '],['Mesmo nome',' Mesmo nome '],['duas\nlinhas'],['linha\u2028nova'],['linha\u2029nova'],['Busca\u0085nos chats'],
+    ['Busca\vnos chats'],['Busca\fnos chats'],['\vNome'],['Nome\f'],['\u0085Nome'],
     ['𐐀'.repeat(51)],[42]]){
     assert.equal((await propose(names)).success,false,JSON.stringify(names))
     assert.deepEqual(chats.session(first),before)
     assert.equal(store.events(0).filter(e=>e.kind==='session.titleSuggested').length,0)
   }
+  runtime.finish(thread)
+  assert.equal(chats.session(first).title,before.title)
+  assert.equal(chats.session(first).title_suggestion,null)
+  assert.equal(namingState(store,first).titleOffer,undefined)
+  await call('chat.send',first,{text:'Proposta corrigida'})
+  await packWait(()=>!!runtime.connections.get(thread)?.turn)
   const names=['𐐀'.repeat(50),' Revisão de OAuth ','Busca de chats']
   assert.equal((await propose(names)).success,true)
   assert.equal((await propose(names)).success,true)
   assert.equal((await propose(['Mudança concorrente'])).success,false)
   assert.deepEqual(chats.session(first),before)
   assert.equal(store.events(0).filter(e=>e.kind==='session.titleSuggested').length,0)
+  runtime.finish(thread)
+  assert.deepEqual(namingState(store,first).titleOffer?.names,[names[0],names[1].trim(),names[2]])
+  assert.equal(chats.session(first).title,before.title)
+  assert.equal(store.events(0).filter(e=>e.kind==='session.titleSuggested').length,1)
 })
 
 function namingState(store:Store,target:Target){
@@ -3839,11 +3897,19 @@ test('NAME-07 AC-02 prompt humano já enfileirado impede oferta, mensagem de ses
 
 test('NAME-EDGE-01 falha, interrupção e proposta inválida não consomem oportunidade',async t=>{
   const {first,call,store,chats,runtime,thread,propose}=await namingTurn(t)
+  const originalTitle=chats.session(first).title
+  const originalProjectedTitle=namingState(store,first).title
+  function unchanged(){
+    assert.equal(chats.session(first).title,originalTitle)
+    assert.equal(chats.session(first).title_is_default,1)
+    assert.equal(namingState(store,first).title,originalProjectedTitle)
+    assert.equal(chats.session(first).title_suggestion,null)
+    assert.equal(namingState(store,first).titleOffer,undefined)
+  }
   for(const status of ['interrupted','failed'] as const){
     assert.equal((await propose(['Busca nos chats'])).success,true)
     runtime.finish(thread,status)
-    assert.equal(chats.session(first).title_suggestion,null)
-    assert.equal(namingState(store,first).titleOffer,undefined)
+    unchanged()
     await call('chat.send',first,{text:'Tentativa após '+status})
     await packWait(()=>!!runtime.connections.get(thread)?.turn)
   }
@@ -3852,18 +3918,19 @@ test('NAME-EDGE-01 falha, interrupção e proposta inválida não consomem oport
   assert.equal((await propose(['Proposta após cancelamento'])).success,false)
   // A successful result racing the cancellation still cannot publish a cancelled proposal.
   runtime.finish(thread)
-  assert.equal(chats.session(first).title_suggestion,null)
-  assert.equal(namingState(store,first).titleOffer,undefined)
+  unchanged()
   await call('chat.send',first,{text:'Tentativa após cancelamento'})
   await packWait(()=>!!runtime.connections.get(thread)?.turn)
   assert.equal((await propose([' '])).success,false)
   runtime.finish(thread)
-  assert.equal(chats.session(first).title_suggestion,null)
+  unchanged()
   await call('chat.send',first,{text:'Tentativa final'})
   await packWait(()=>!!runtime.connections.get(thread)?.turn)
   assert.equal((await propose(['Busca nos chats'])).success,true)
   runtime.finish(thread)
   assert.deepEqual(namingState(store,first).titleOffer?.names,['Busca nos chats'])
+  assert.equal(chats.session(first).title,originalTitle)
+  assert.equal(namingState(store,first).title,originalProjectedTitle)
   assert.equal(store.events(0).filter(e=>e.kind==='session.titleSuggested').length,1)
 })
 
@@ -3894,7 +3961,7 @@ test('NAME-EDGE-04 proposta tardia e decisão obsoleta respeitam nome manual e d
 })
 
 test('NAME-EDGE-05 repetição de proposta, conclusão, decisão e criação não duplica registros',async t=>{
-  const {first,call,store,chats,runtime,thread,propose,scope}=await namingTurn(t)
+  const {first,call,store,chats,runtime,thread,propose,scope,path}=await namingTurn(t)
   const turnId=runtime.connections.get(thread)?.turn
   assert.ok(turnId)
   const names=['Busca nos chats']
@@ -3913,4 +3980,18 @@ test('NAME-EDGE-05 repetição de proposta, conclusão, decisão e criação nã
   const created=await call('session.create',scope,{},'retry-create')
   assert.deepEqual(await call('session.create',scope,{},'retry-create'),created)
   assert.equal(store.events(0).filter(e=>e.kind==='session.opened').length,2)
+  const terminal=await call('terminal.create',scope,{},'retry-terminal')
+  assert.deepEqual(await call('terminal.create',scope,{},'retry-terminal'),terminal)
+  assert.deepEqual((await call('terminal.list',scope)).terminals,[terminal])
+  assert.equal(store.events(0).filter(e=>e.kind==='terminal.created').length,1)
+  const filePayload={path:'retry.txt',content:'Original'}
+  const file=await call('files.create',scope,filePayload,'retry-file')
+  assert.equal(file.path,join(path,filePayload.path))
+  // Files use exclusive creation at their resolved path; a retry reports the
+  // existing file and cannot overwrite it or create a second copy.
+  await assert.rejects(call('files.create',scope,filePayload,'retry-file'),{code:'EEXIST'})
+  assert.equal(readFileSync(join(path,filePayload.path),'utf8'),'Original')
+  assert.deepEqual(readdirSync(path).filter(name=>name.startsWith('retry')),['retry.txt'])
+  await assert.rejects(call('files.create',scope,{...filePayload,content:'Substituição'},'different-file-operation'),{code:'EEXIST'})
+  assert.equal(readFileSync(join(path,filePayload.path),'utf8'),'Original')
 })
