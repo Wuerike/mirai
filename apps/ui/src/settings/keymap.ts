@@ -36,6 +36,7 @@ export type Sidebar='navigation'|'explorer'
 export type TabNavigation='next'|'previous'|'last'|'reopen'|number
 export interface Binding {
   id:string;scope:Scope;label:string;defaultKey:string;when?:string;command?:string;native?:boolean;readonly?:boolean
+  guided?:boolean
   sidebar?:Sidebar
   tabNavigation?:TabNavigation
 }

@@ -898,3 +898,41 @@ test('MOD-FIRSTUSE-STATE falha e retry',async t=>{
  await p.finishFirstUse('skipped')
  assert.deepEqual(await p.firstUse(),{status:'skipped',autoOpen:false})
 })
+
+import {GuidedChord} from '../../../packages/contracts/src/chords'
+const creationRules=[{key:'Ctrl+N 1',command:'session',when:'creation'},{key:'Ctrl+N 2',command:'terminal',when:'creation'},{key:'Ctrl+N 3',command:'file',when:'creation'}]
+const creationKnown=new Set(['session','terminal','file','other'])
+test('NAME-PREFIX resolves only applicable effective creation prefixes',()=>{
+ assert.equal(resolveKeys(creationRules,[],'Ctrl+N',{creation:true,terminalFocus:true},creationKnown).pending,true)
+ assert.equal(resolveKeys(creationRules,[],'Ctrl+N',{creation:false},creationKnown).pending,false)
+ assert.equal(resolveKeys(creationRules,[],'Ctrl+T',{creation:true,terminalFocus:true},creationKnown).pending,false)
+})
+test('NAME-PREFIX retains terminal origin through menu focus without normal timeout',()=>{
+ const state=new GuidedChord<string>()
+ state.begin('Ctrl+N','shell',{creation:true,terminalFocus:true},creationKnown,focus=>focus==='menu',()=>true)
+ assert.equal(state.resolve(creationRules,[],'ArrowDown','menu'),undefined)
+ const result=state.resolve(creationRules,[],'2','menu')
+ assert.equal(result?.origin,'shell')
+ assert.equal(result?.rule?.command,'terminal')
+ assert.equal(state.resolve(creationRules,[],'2','menu'),undefined)
+})
+test('NAME-PREFIX cancels on Escape, menu closure or unrelated focus',()=>{
+ for(const [key,focus,open] of [['Escape','menu',true],['1','menu',false],['1','elsewhere',true]] as const){
+  const state=new GuidedChord<string>()
+  state.begin('Ctrl+N','shell',{creation:true},creationKnown,f=>f==='menu',()=>open)
+  assert.equal(state.resolve(creationRules,[],key,focus),undefined)
+  assert.equal(state.resolve(creationRules,[],'1','menu'),undefined)
+ }
+})
+test('NAME-PREFIX resolves remapped suffixes, removed assignments and conflicts',()=>{
+ const custom=[...creationRules.map(rule=>({...rule,command:'-'+rule.command})),{command:'session',key:'Ctrl+J S',when:'creation'}]
+ const ctx={creation:true}
+ assert.equal(resolveKeys(creationRules,custom,'Ctrl+N',ctx,creationKnown).pending,false)
+ assert.equal(resolveKeys(creationRules,custom,'Ctrl+J',ctx,creationKnown).pending,true)
+ const state=new GuidedChord<string>()
+ state.begin('Ctrl+J','editor',ctx,creationKnown,f=>f==='menu',()=>true)
+ assert.equal(state.resolve(creationRules,custom,'1','menu'),undefined)
+ assert.equal(state.resolve(creationRules,custom,'S','menu')?.rule?.command,'session')
+ assert.equal(resolveKeys(creationRules,[...custom,{command:'other',key:'Ctrl+J'}],'Ctrl+J',ctx,creationKnown).rule?.command,'other')
+ assert.equal(resolveKeys(creationRules,[],'Ctrl+N',ctx,creationKnown).pending,true)
+})

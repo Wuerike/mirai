@@ -4,7 +4,7 @@ import {readConfig,editConfig} from '../../../../packages/contracts/src/jsonc'
 import {validRule,effectiveRules,resolveKeys,normalizeKey,assignmentId,sameAssignment,presentAssignments,primaryAssignment,type KeyPresentation,type Rule,type Assignment} from '../../../../packages/contracts/src/bindings'
 import {conditionKeys,matchesWhen,type Context} from '../../../../packages/contracts/src/when'
 import {diffRules,mergeDocuments} from '../../../../packages/contracts/src/merge'
-import {ChordState} from '../../../../packages/contracts/src/chords'
+import {ChordState,GuidedChord} from '../../../../packages/contracts/src/chords'
 import {appBindings,baseRules,commandId,platformKey,scopes,type Binding,type Scope,type Sidebar,type TabNavigation} from './keymap'
 
 type Overrides=Record<string,string>
@@ -19,6 +19,12 @@ let contextNames:string[]=[]
 const subscribers=new Set<()=>void>()
 const sources=new Map<string,{rows:Binding[],execute?:Execute,context?:ContextProvider}>()
 const sequence=new ChordState()
+const guidedSequence=new GuidedChord<Element>()
+let openGuidedMenu:((target:Element)=>HTMLElement|undefined)|undefined
+export function registerGuidedMenu(open:(target:Element)=>HTMLElement|undefined){
+ openGuidedMenu=open
+ return ()=>{if(openGuidedMenu===open)openGuidedMenu=undefined}
+}
 let toggleSidebar:((side:Sidebar,target:Element)=>boolean)|undefined
 let navigateTabs:((navigation:TabNavigation,source:Element)=>boolean)|undefined
 const forwarded=new WeakSet<Event>()
@@ -400,15 +406,28 @@ export function startKeyboard(){
   if(!combo)return
   const terminal=target.closest('.xterm')
   const keys=sequence.next(combo,target)
-  const {rule,pending,rows,ctx}=inspectShortcut(keys,target)
+  const guided=guidedSequence.resolve(defaultRules(),canonicalRules(),combo,target)
+  const origin=guided?.origin??target
+  const inspected=inspectShortcut(keys,origin)
+  const {rows,ctx}=inspected
+  const {rule,pending,candidates}=guided??inspected
   if(ctx['mirai.scope.app']||ctx.terminalFocus||ctx.editorTextFocus||ctx.filesExplorerFocus){lastContext={ctx,available:rows}}
   const stop=()=>{event.preventDefault();event.stopImmediatePropagation()}
-  if(pending){sequence.begin(keys,target);stop();return}
+  if(pending){
+   if(!guided){
+    const winner=candidates.find(candidate=>candidate.active)?.rule
+    const row=rows.find(row=>commandId(row.id)===winner?.command)
+    const menu=row?.guided?openGuidedMenu?.(target):undefined
+    if(menu)guidedSequence.begin(keys,target,ctx,new Set(rows.map(row=>commandId(row.id))),focus=>menu.contains(focus),()=>menu.isConnected&&menu.matches(':popover-open'))
+    else sequence.begin(keys,target)
+   }
+   stop();return
+  }
   if(rule){
    const candidates=rows.filter(row=>commandId(row.id)===rule.command)
    const row=candidates.find(row=>normalizeKey(row.defaultKey)===normalizeKey(rule.key))??candidates[0]
    const explicit=canonicalRules().some(item=>item.command===rule.command&&normalizeKey(item.key)===normalizeKey(rule.key)&&item.when===rule.when)
-   if(row&&dispatchRule(rule,row,event,target,explicit)){stop();return}
+   if(row&&dispatchRule(rule,row,event,origin,explicit)){stop();return}
   }else{
    // A removed assignment must not leak through to a legacy component handler.
    const old=resolveKeys(baseRules(rows),[],combo,ctx,new Set(rows.map(row=>commandId(row.id))))
