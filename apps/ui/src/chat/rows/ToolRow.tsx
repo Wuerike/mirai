@@ -2,7 +2,7 @@ import { t } from '../../settings/text'
 import { useState } from 'react'
 import type { Target } from '@mirai/contracts'
 import { Icon } from '../../Icon'
-import { isMiraiFile, relativePath, toolLabel, toolPath, type ToolItem } from '../labels'
+import { isMiraiFile, relativePath, resourceToolInput, toolLabel, toolPath, type ToolItem } from '../labels'
 import type { OrphanItem } from '../timeline'
 import { hasToolDiff } from '../diff'
 import { CommandOutput, DiffCard } from './Detail'
@@ -13,7 +13,7 @@ function input(item: ToolItem, cwd: string) {
   const value = item.input as Record<string, unknown> | undefined
   if (item.name === 'Bash' && typeof value?.command === 'string') return value.command
   const path = toolPath(item)
-  return path ? relativePath(path, cwd) : JSON.stringify(item.input, null, 2)
+  return path ? relativePath(path, cwd) : JSON.stringify(resourceToolInput(item), null, 2)
 }
 
 /** One tool call: icon, verb and target; expands to its input and output. */

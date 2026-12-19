@@ -238,6 +238,10 @@ async function scopedCommunication(deny: boolean) {
     for (const target of [destination, external]) await call('session.rename', target, { title: 'Destino PACK' })
     if(!deny)await call('terminal.create',scope)
     const records = () => store.events(0, 2048)
+    if(!deny){
+      await call('chat.send',destination,{text:'AUTOR claude'})
+      await awaitRecord(()=>records().find(e=>e.target.sessionId===destination.sessionId&&e.kind==='turn.completed'))
+    }
     for (const provider of ['claude', 'codex', 'opencode', 'copilot']) {
       const origin = (await call('session.create', scope, { provider, accessMode: 'full-access' })).target as Target
       if (!deny && provider === 'codex') {
@@ -804,3 +808,29 @@ test('NAME-PROVIDER comando nativo ACP recebe descrição da ferramenta e pode p
 })
 
 test('CTXMENT-CTX-01 contexto em quatro providers',()=>exerciseDrafts('activity'))
+
+
+test('NATURAL-04 OpenCode solicita e Codex devolve um resumo sem nova intervenção humana',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'mirai-natural-reply-')),previous=process.env.MIRAI_WORKSPACE_ROOT
+  process.env.MIRAI_WORKSPACE_ROOT=join(dir,'activities')
+  const env={environmentId:'test'},store=new Store(join(dir,'db.sqlite'),env.environmentId),chats=chatsFor(store,controlledAgents())
+  const call=(action:string,target:Target,payload={})=>dispatch(store,command(action,target,payload))
+  try {
+    const scope=(await call('workspace.create',env,{title:'Origem',selection:[],accessMode:'full-access'})).target as Target
+    const origin=(await call('session.create',scope,{provider:'opencode',accessMode:'full-access'})).target as Target
+    const peer=(await call('session.create',scope,{provider:'codex',accessMode:'full-access'})).target as Target
+    await call('session.rename',origin,{title:'Origem OpenCode'})
+    await call('session.rename',peer,{title:'Combos da Briar e alternativas'})
+    await call('chat.send',origin,{text:'NATURAL-ASK'})
+    const events=()=>store.events(0,2048)
+    await awaitRecord(()=>events().find(e=>e.target.sessionId===origin.sessionId&&e.kind==='chat.item'&&e.payload.text==='Resumo recebido: combo Q W E'))
+    assert.deepEqual(events().filter(e=>e.kind==='chat.message'&&e.payload.role==='session').map(e=>[e.target.sessionId,e.payload.text]),[
+      [peer.sessionId,'NATURAL-REPLY Resuma o que foi trabalhado e envie de volta à origem.'],[origin.sessionId,'Resumo: combo Q W E'],
+    ])
+    assert.equal(events().filter(e=>e.kind==='chat.request').length,0)
+  }finally{
+    chats.close();store.close()
+    if(previous===undefined)delete process.env.MIRAI_WORKSPACE_ROOT;else process.env.MIRAI_WORKSPACE_ROOT=previous
+    await rm(dir,{recursive:true,force:true,maxRetries:8,retryDelay:100})
+  }
+})

@@ -89,10 +89,47 @@ function target(item: Pick<ToolItem, 'name' | 'input'>, kind: Category, cwd: str
 }
 
 /** Tool name without the MCP server prefix. */
-export function toolName(name: string) { return name.replace(/^mcp__.+?__/, '') }
+export function toolName(name: string) { return name.replace(/^mcp__.+?__/, '').replace(/^mirai[_-](?=mirai_)/,'') }
+
+const resourceLabels={
+  mirai_list_sessions:'activityToolListSessions',mirai_session_status:'activityToolSessionStatus',
+  mirai_session_history:'activityToolSessionHistory',mirai_send_message:'activityToolSendMessage',
+  mirai_create_session:'activityToolCreateSession',mirai_list_terminals:'activityToolListTerminals',
+  mirai_terminal:'activityToolTerminal',mirai_worktrees:'activityToolWorktrees',
+} as const satisfies Record<string,TextKey>
+
+function resourceTool(name:string) {
+  const normalized=toolName(name)
+  return Object.hasOwn(resourceLabels,normalized)?normalized as keyof typeof resourceLabels:undefined
+}
+
+const internalResourceFields=new Set(['id','sessionId','operationId','worktreeId','projectId','conversationId','environmentId','threadId'])
+
+export function resourceToolInput(item:Pick<ToolItem,'name'|'input'>) {
+  if(!resourceTool(item.name)||typeof item.input!=='object'||item.input===null)return item.input
+  return Object.fromEntries(Object.entries(item.input).filter(([key])=>!internalResourceFields.has(key)))
+}
+
+export function resourceToolOutput(name:string,output:string) {
+  if(!resourceTool(name))return output
+  try {
+    return JSON.stringify(JSON.parse(output),(key,value)=>internalResourceFields.has(key)?undefined:value,2)
+  }catch{
+    // A truncated JSON preview may end inside a value. Hide structural identifiers there too.
+    return output.replace(/"(?:id|sessionId|operationId|worktreeId|projectId|conversationId|environmentId|threadId)"\s*:\s*"[^"\n]*(?:"|$)/g,'')
+  }
+}
 
 /** Icon, verb and target of a tool row: gerund while running, past once done, "Falhou ao …" on error. */
-export function toolLabel(item: Pick<ToolItem, 'name' | 'input' | 'state'>, cwd: string) {
+export function toolLabel(item: Pick<ToolItem, 'name' | 'input' | 'state' | 'output'>, cwd: string) {
+  const resource=resourceTool(item.name)
+  if(resource){
+    let title=field(item.input,'name')??field(item.input,'title')
+    if(!title&&item.output){try{title=field(JSON.parse(item.output),'title')}catch{/* Output may be incomplete. */}}
+    const label=t(resourceLabels[resource]),failed=item.state==='failed'
+    return {icon:resource==='mirai_terminal'?'terminal' as const:'chat' as const,
+      verb:item.state==='denied'?t('denied'):failed?t('namedToolFailed',label):label,target:title??'',failed}
+  }
   const kind = category(item), w = words[kind], failed = item.state === 'failed'
   const name = toolName(item.name)
   const verb = item.state==='denied' ? t('denied') : kind === 'other' ? (failed ? t('namedToolFailed', name) : name)

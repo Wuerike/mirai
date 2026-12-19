@@ -330,7 +330,7 @@ async function handle({method,params,id,result,error}){
         await mediatedAccess(probe,scopedTool)
       }
       text='Permissões conferidas'
-    }else text=await namingContext(prompt,instructions,()=>dynamicTools??mcp(),scopedTool,params.model??model)??await draftsContext(prompt,[instructions,...params.input.filter(item=>item.type==='text').slice(0,-1).map(item=>item.text)].filter(Boolean).join('\n'),()=>dynamicTools??mcp(),scopedTool)??await communication(prompt,scopedTool,rejectNative,requestNative)??await answer(prompt,file)
+    }else text=await namingContext(prompt,instructions,()=>dynamicTools??mcp(),scopedTool,params.model??model)??await draftsContext(prompt,[instructions,...params.input.filter(item=>item.type==='text').slice(0,-1).map(item=>item.text)].filter(Boolean).join('\n'),()=>dynamicTools??mcp(),scopedTool)??await communication(prompt,scopedTool,rejectNative,requestNative,[instructions,...params.input.filter(item=>item.type==='text').slice(0,-1).map(item=>item.text)].filter(Boolean).join('\n'))??await answer(prompt,file)
     const itemId=randomUUID()
     if(installed)notify('item/agentMessage/delta',{threadId:thread,turnId,itemId,delta:text})
     notify('item/completed',{threadId:thread,turnId,item:{id:itemId,type:'agentMessage',text}})
@@ -401,7 +401,7 @@ async function handle({method,params,id,result,error}){
       text='Mirai,1'
     }else text=await namingContext(prompt,params.prompt.find(block=>block.annotations?.audience?.includes('assistant'))?.text,()=>mcp(),scopedTool,model)??(behavior==='config'?'Resposta à conversa '+thread:
       await draftsContext(prompt,params.prompt.find(block=>block.annotations?.audience?.includes('assistant'))?.text,()=>mcp(),scopedTool)??
-      await communication(prompt,scopedTool,rejectNative,requestNative)??await answer(prompt,file))
+      await communication(prompt,scopedTool,rejectNative,requestNative,params.prompt.find(block=>block.annotations?.audience?.includes('assistant'))?.text)??await answer(prompt,file))
     notify('session/update',{sessionId:thread,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text}}})
     reply(id,{stopReason:'end_turn'})
   }

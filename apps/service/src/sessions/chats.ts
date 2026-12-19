@@ -18,7 +18,7 @@ import { clearGrants, initGrants } from './permissions'
 import { initAttachments, loadImages, readImages, saveImages, withoutImages } from './attachments'
 import { changeSession } from './lifecycle'
 import { checkDirectoryScope, listSessions } from './directory'
-import { mentionedSessionStatus, mentionedTerminal, listTerminals } from './mentionedResources'
+import { mentionedSessionStatus, mentionedTerminal, listTerminals, sessionHistory } from './mentionedResources'
 import { confirmInHistory, sendSessionMessage } from './message'
 import { activitySessionTitles, expirePendingTitleOffer, publishTitleOffer } from './titles'
 import { sessionTools, sessionToolInstructions, sessionNamingInstructions } from './toolCatalog'
@@ -51,7 +51,7 @@ export function textField(value: unknown, label: keyof typeof fieldCodes): strin
 
 /** Bytes of a tool output kept in chat_outputs. */
 const maxOutput = 1 << 20
-const catalogVersion = 8
+const catalogVersion = 9
 const modeInstructions: Record<AccessMode,string> = {
   'ask-for-approval': 'This turn uses Ask for approval. Reading and searching local files is allowed. Mirai asks before edits, commands, network access or external tool calls that still require approval.',
   'full-access': 'This turn uses Full access. Use native tools to edit files and run commands beyond the activity when the task calls for it. Mirai does not require tool approval in this mode.',
@@ -561,6 +561,7 @@ export class Chats {
     if (event.tool==='mirai_list_terminals') return JSON.stringify(listTerminals(this,origin,args))
     if (event.tool==='mirai_terminal')
       return JSON.stringify(await mentionedTerminal(this,origin,event.turnId,args))
+    if (event.tool==='mirai_session_history') return JSON.stringify(sessionHistory(this,origin,event.turnId,args))
     if (event.tool==='mirai_session_status') return JSON.stringify(mentionedSessionStatus(this,origin,event.turnId,args))
     if (event.tool==='mirai_send_message') return JSON.stringify(await sendSessionMessage(this, this.target(origin), args, event.callId))
     if (event.tool==='mirai_file') return sessionFile(this,origin,args,event.callId,event.turnId)
@@ -716,7 +717,9 @@ export class Chats {
       ...(item.sender && { sessionMessage: { operation: item.operation, sender: item.sender } }) }
     const thread = session.thread_id ?? this.session(request.target).thread_id!
     this.trackSend(Promise.resolve().then(async()=>{
-      if(!steer)content.turnInstructions=activityTurnInstructions(this,this.session(request.target),item.text)
+      if(!steer)content.turnInstructions=[activityTurnInstructions(this,this.session(request.target),item.text),
+        item.sender&&'This turn is an incoming message from another Mirai session. If it asks for a response or the result of work, reply using mirai_send_message to the sender identified in miraiSessionMessage, without asking for another human request. A regular chat answer here does not deliver the reply. Respect any approval required by the service. If this message is a result of work you requested for the user, report that result to the user in the chat. Do not reply to a mere acknowledgment or create message loops.'
+      ].filter(Boolean).join('\n\n')
       if(item.sender&&app.sendReviewed)return app.sendReviewed(thread,providerMessageText(content),content.turnInstructions)
       const route=item.sender?'text':await this.commandRoute(app,content.text)
       if(route==='native'){

@@ -8,7 +8,7 @@ import type { ToolDiff } from '../diff'
 import { ModePicker, useDiffMode,useWordWrap } from '../../diff/Mode'
 import { TabViewContext } from '../../tabs/tabViewState'
 import { PatchView } from '../../diff/PatchView'
-import type { ToolItem } from '../labels'
+import { resourceToolOutput, type ToolItem } from '../labels'
 import type { OrphanItem } from '../timeline'
 import { errorText } from '../../ui/useAction'
 
@@ -36,7 +36,7 @@ export function CommandOutput({ item, target }: { item: ToolItem | OrphanItem; t
   }
   if (!item.output && !full) return null
   return <>
-    <Ansi text={full?.output ?? item.output ?? ''}/>
+    <Ansi text={'name' in item?resourceToolOutput(item.name,full?.output??item.output??''):full?.output??item.output??''}/>
     {full?.cut && <p className="tool-note">{t('outputTruncatedAt1Mb')}</p>}
     {'truncated' in item && item.truncated && !full && <button type="button" className="ghost-button" onClick={() => void load()}>{t('showFullOutput')}</button>}
     {error && <p role="alert">{error}</p>}

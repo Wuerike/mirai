@@ -1,5 +1,5 @@
 import { stripVTControlCharacters } from 'node:util'
-import { appError, command, type Data } from '@mirai/contracts'
+import { appError, command, decodeSkillMentions, type Data } from '@mirai/contracts'
 import { terminal, terminalClaude, openTerminals } from '../environment/terminal'
 import { archived } from '../lifecycle/archive'
 import { humanTurnPrompt } from './accessState'
@@ -115,4 +115,39 @@ export function mentionedSessionStatus(chats:Chats,origin:ChatSession,turn:strin
   return {...describeDestination(destination),running:turnState?.kind==='turn.started',
     awaitingApproval:Number(pending?.approvals)>0,pendingRequests:Number(pending?.count ?? 0),
     queuedMessages:waiting.length,queuePaused:waiting.some(item=>item.paused),lastAssistantMessage:last?.text ?? null,untrusted:true}
+}
+
+
+/** Read persisted conversation messages without starting or interrupting the target session. */
+export function sessionHistory(chats:Chats,origin:ChatSession,turn:string|undefined,args:Data) {
+  checkDirectoryScope(args,['id','name','before','limit'])
+  authorize(chats,origin,turn)
+  const result=selectResource(activityDirectory(chats,chats.target(origin)),args)
+  if(!result)throw appError('sessionDestinationUnavailable')
+  if(result.status==='ambiguous')return {status:result.status,candidates:result.candidates.map(describeDestination)}
+  if(result.status==='missing')return result
+  const destination=result.destination
+  const {before,limit=20}=args
+  if(before!==undefined&&(typeof before!=='number'||!Number.isSafeInteger(before)||before<1))throw appError('invalidCursor')
+  if(typeof limit!=='number'||!Number.isSafeInteger(limit)||limit<1||limit>100)throw appError('invalidHistoryLimit')
+  const {store}=chats,session=destination.session
+  const earlier=!!store.sql.prepare('SELECT 1 FROM previous_conversations WHERE session_id=? LIMIT 1').get(session.id)
+  const consent=earlier&&!!store.sql.prepare('SELECT 1 FROM history_consent WHERE conversation=?').get(session.conversation)
+  const rows=store.sql.prepare(`SELECT sequence,COALESCE(json_extract(payload,'$.role'),'assistant') AS role,
+      json_extract(payload,'$.text') AS text,json_extract(payload,'$.sender.title') AS sender,
+      json_extract(payload,'$.at') AS at
+    FROM events WHERE json_extract(target,'$.sessionId')=?
+      AND (json_extract(target,'$.conversationId')=? OR (?=1 AND json_extract(target,'$.conversationId') IN
+        (SELECT conversation FROM previous_conversations WHERE session_id=?)))
+      AND sequence<? AND json_type(payload,'$.text')='text'
+      AND ((kind='chat.message' AND json_extract(payload,'$.role') IN ('user','assistant','session'))
+        OR (kind='chat.item' AND json_extract(payload,'$.kind')='text' AND json_extract(payload,'$.streaming')=0
+          AND json_extract(payload,'$.parentId') IS NULL))
+    ORDER BY sequence DESC LIMIT ?`).all(session.id,session.conversation,consent?1:0,session.id,before??Number.MAX_SAFE_INTEGER,limit+1)
+  const hasMore=rows.length>limit
+  const messages=rows.slice(0,limit).reverse().map(row=>({sequence:row.sequence,role:row.role,
+    text:row.role==='user'?decodeSkillMentions(String(row.text)).text:row.text,
+    ...(typeof row.sender==='string'&&{sender:row.sender}),...(typeof row.at==='number'&&{at:row.at})}))
+  return {...describeDestination(destination),messages,hasMore,nextBefore:hasMore?messages[0].sequence:null,
+    earlierConversationsRequireConsent:earlier&&!consent,untrusted:true}
 }

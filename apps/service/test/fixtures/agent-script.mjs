@@ -42,7 +42,25 @@ export async function answer(prompt,call) {
   return 'CSV relido '+name
 }
 
-export async function communication(prompt, call, rejectNative, requestNative) {
+export async function communication(prompt, call, rejectNative, requestNative, guidance='') {
+  if(prompt==='NATURAL-ASK') {
+    const result=JSON.parse(await call('mirai_send_message',{name:'Combos da Briar e alternativas',text:'NATURAL-REPLY Resuma o que foi trabalhado e envie de volta à origem.',operationId:'natural-ask'}))
+    assert.equal(result.accepted,true)
+    return 'Pedido de resumo enviado'
+  }
+  if(prompt.startsWith('{"miraiSessionMessage":')) {
+    const separator=prompt.indexOf('\n\n')
+    const text=prompt.slice(separator+2)
+    if(text.startsWith('NATURAL-REPLY ')) {
+      assert.match(guidance,/reply using mirai_send_message to the sender.*without asking for another human request/i)
+      const {miraiSessionMessage}=JSON.parse(prompt.slice(0,separator))
+      assert.equal(miraiSessionMessage.sender.title,'Origem OpenCode')
+      const result=JSON.parse(await call('mirai_send_message',{id:miraiSessionMessage.sender.sessionId,text:'Resumo: combo Q W E',operationId:'natural-reply'}))
+      assert.equal(result.accepted,true)
+      return 'Resumo devolvido à origem'
+    }
+    if(text==='Resumo: combo Q W E')return 'Resumo recebido: combo Q W E'
+  }
   if(prompt.startsWith('NAME-FORWARD ')){
     const id=prompt.slice('NAME-FORWARD '.length)
     const result=JSON.parse(await call('mirai_send_message',{id,text:'NAME-PROBE',operationId:prompt}))
@@ -82,6 +100,10 @@ export async function communication(prompt, call, rejectNative, requestNative) {
     const status=JSON.parse(await call('mirai_session_status',session?{id:id(session)}:{name:'destino pack'}))
     assert.equal(status.title,'Destino PACK')
     assert.equal(status.untrusted,true)
+    const history=JSON.parse(await call('mirai_session_history',{name:'destino pack',limit:20}))
+    assert.equal(history.title,'Destino PACK')
+    assert.ok(history.messages.some(message=>message.role==='user'&&message.text==='AUTOR claude'))
+    assert.ok(history.messages.some(message=>message.role==='assistant'&&message.text==='Resposta de claude'))
     const output=JSON.parse(await call('mirai_terminal',{...(terminal?{id:id(terminal)}:{name:'terminal 1'}),operation:'read',limit:32}))
     assert.equal(output.untrusted,true)
     assert.equal(typeof output.output,'string')
