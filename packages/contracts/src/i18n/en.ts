@@ -1123,6 +1123,7 @@ export const en = {
     fullAccessWarning: "The agent will be able to run any tool without asking, including outside the activity folder.",
     message: "Message",
     composerPlaceholder: "Write a message, / for commands or @ for files…",
+    composerKeyboardHint: "Tab and Shift+Tab indent or unindent. Press Escape, then Tab or Shift+Tab, to move focus.",
     stop: "Stop",
     send: "Send",
     noCommands: "No commands",

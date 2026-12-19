@@ -20,10 +20,10 @@ export function encodeSkills(text: string, mentions: readonly SkillMention[]) {
   return encoded + text.slice(offset)
 }
 
-/** Move occurrences by the actual edit when available, preserving homonymous selections. */
-export function moveSkillMentions(previous: string, next: string, mentions: readonly SkillMention[],
+/** Move ranges by the actual edit when available, preserving unaffected occurrences. */
+export function moveTextRanges<T extends {start: number; end: number}>(previous: string, next: string, ranges: readonly T[],
   edit?: {start: number; end: number; caret: number}) {
-  if (previous === next || !mentions.length) return mentions
+  if (previous === next || !ranges.length) return ranges
   const change = next.length - previous.length
   let start = edit ? Math.min(edit.start, edit.caret) : 0
   let end = edit ? Math.max(edit.end, edit.caret - change) : previous.length
@@ -36,12 +36,14 @@ export function moveSkillMentions(previous: string, next: string, mentions: read
     while (start < end && start < nextEnd && previous[start] === next[start]) start++
     while (end > start && nextEnd > start && previous[end - 1] === next[nextEnd - 1]) { end--; nextEnd-- }
   }
-  return mentions.flatMap(mention => {
-    if (mention.end <= start) return [mention]
-    if (mention.start >= end) return [{...mention, start: mention.start + change, end: mention.end + change}]
+  return ranges.flatMap(range => {
+    if (range.end <= start) return [range]
+    if (range.start >= end) return [{...range, start: range.start + change, end: range.end + change}]
     return []
   })
 }
+
+export const moveSkillMentions = moveTextRanges<SkillMention>
 
 export function skillParts(text: string, mentions: readonly SkillMention[], offset: number) {
   const end = offset + text.length

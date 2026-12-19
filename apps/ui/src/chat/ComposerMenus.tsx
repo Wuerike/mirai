@@ -175,7 +175,7 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
   function keyDown(event: KeyboardEvent) {
     if (!open || !id) return false
     if (event.key === 'Escape') { setClosed(id); return true }
-    if (!items.length) return false
+    if (!items.length) return event.key === 'ArrowDown' || event.key === 'ArrowUp'
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       const step = event.key === 'ArrowDown' ? 1 : -1
       const next=(active+step+items.length)%items.length

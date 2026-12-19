@@ -1125,6 +1125,7 @@ export const ptBR = {
     fullAccessWarning: "O agente poderá rodar qualquer ferramenta sem pedir, inclusive fora da pasta da atividade.",
     message: "Mensagem",
     composerPlaceholder: "Escreva uma mensagem, / para comandos ou @ para arquivos…",
+    composerKeyboardHint: "Tab e Shift+Tab indentam ou desindentam. Pressione Esc e depois Tab ou Shift+Tab para mover o foco.",
     stop: "Parar",
     send: "Enviar",
     noCommands: "Nenhum comando",

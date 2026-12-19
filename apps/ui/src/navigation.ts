@@ -11,6 +11,8 @@ export interface QueueItem { id: string; text: string; attachments: unknown[]; s
 export interface Session { provider?:ProviderName; titleSuggestion?:string; ended?:boolean; accessMode:AccessMode; nextAccessMode?:AccessMode; key: string; target: Target; title: string;
   /** Conversation events the timeline projects: chat.*, turn.* and queue.updated. */
   events: Event[]; queue: { items: QueueItem[]; paused: boolean }; pendingRequests: Event[]; running: boolean
+  /** Submitted prompts can be recalled even after a new conversation starts in the same session. */
+  promptEvents?: Event[]
   /** The conversation's Claude subagents, last state of each. */
   tasks: SubagentTask[]
   initialConfiguration?:boolean; model?: string; modelLabel?: string; effort?: EffortLevel; context?: { used: number; window?: number }; status?: string; cwd?: string; showPreviousConversations?: boolean; archivedHistory?: string[]; historyAllowed?: boolean; failure?: string }
@@ -26,7 +28,7 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
       const previous = sessions.get(key)
       sessions.set(key, { key,provider:isProviderName(event.payload.provider)?event.payload.provider:previous?.provider??'claude', target: event.target, title: titles.get(key) ?? event.target.sessionId, titleSuggestion:previous?.titleSuggestion,
         accessMode:sessionAccessMode(event.payload.accessMode,'full-access'),
-        cwd: String(event.payload.cwd ?? ''), events: previous?.events ?? [],
+        cwd: String(event.payload.cwd ?? ''), events: previous?.events ?? [], promptEvents: previous?.promptEvents ?? [],
         queue: previous?.queue ?? { items: [], paused: false }, pendingRequests: previous?.pendingRequests ?? [], running: previous?.running ?? false, tasks: [],
         initialConfiguration:typeof event.payload.model==='string'||isEffortLevel(event.payload.effort),
         model: typeof event.payload.model === 'string' ? event.payload.model : previous?.model,
@@ -60,6 +62,7 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
     if (event.kind==='session.accessModePending') {
       session.nextAccessMode=event.payload.accessMode === null ? undefined : sessionAccessMode(event.payload.accessMode,session.accessMode)
     }
+    if (event.kind === 'queue.updated' || event.kind === 'chat.message' && event.payload.role === 'user') session.promptEvents?.push(event)
     if (event.target.conversationId !== session.target.conversationId) continue
     if (event.kind==='session.titleSuggested') session.titleSuggestion=String(event.payload.title)
     if (event.kind==='session.titleDecided' || event.kind==='session.renamed') session.titleSuggestion=undefined

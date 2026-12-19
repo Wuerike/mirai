@@ -16,7 +16,11 @@ import { composerFieldId, composerFills, composerKey, fillComposer, readComposer
 import { composerImages, finishComposerImages, setComposerImages, takeComposerImages, useComposerImages } from './composerImages'
 import { CodexPanels } from './CodexPanels'
 import { codexPanelCommand, startsWithCodexPanel, useCodexSkills } from './useCodexComposer'
-import { decodeSkillMentions, encodeSkills, moveSkillMentions, skillMentionsFor, skillParts } from './skillDraft'
+import { decodeSkillMentions, encodeSkills, moveSkillMentions, moveTextRanges, skillMentionsFor, skillParts } from './skillDraft'
+import { atHistoryBoundary, bulletAtCaret, bulletMarkers, indentLines, listBreak, moveSelection, syncComposerScroll, type TextEdit, type TextRange } from './composerEditing'
+import { promptHistory } from './composerHistory'
+
+interface DraftSnapshot { text: string; skills: readonly SkillMention[]; literalBullets: readonly TextRange[]; paths: Mentions; start: number; end: number; direction: 'forward' | 'backward' | 'none' }
 
 const thousands = (tokens: number) => t('compactThousands',Math.round(tokens / 1000))
 
@@ -75,13 +79,20 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
   const openPanel = codex && canExecute && !transferBlocked && panel?.key===panelKey ? panel.open : undefined
   // The draft keeps mentions short; `mentions` holds their full paths, and the stored draft is the full text.
   const mentions = useRef<Mentions>(new Map())
-  const [{text:draft,mentions:explicitSkills}, setDraftState] = useState(() => decodeSkillMentions(shorten(readComposerDraft(session.target),mentions.current)))
+  const [{text:draft,mentions:explicitSkills,literalBullets}, setDraftState] = useState(() => ({
+    ...decodeSkillMentions(shorten(readComposerDraft(session.target),mentions.current)), literalBullets: [] as readonly TextRange[],
+  }))
   const beforeEdit = useRef<{start:number;end:number}>(undefined)
+  const history = useRef<{prompts: string[]; index: number; drafts: Map<number, DraftSnapshot>}>(undefined)
+  const releaseTab = useRef(false)
+  function saveDraft(text: string, selected: readonly SkillMention[], literal: readonly TextRange[]) {
+    writeComposerDraft(conversation, expand(encodeSkills(text,selected), mentions.current))
+    setDraftState({text,mentions:[...selected],literalBullets:literal})
+  }
   function setDraft(text:string, addedSkill?:SkillMention, edit?:{start:number;end:number;caret:number}) {
     const shifted=moveSkillMentions(draft,text,explicitSkills,edit)
     const selected=addedSkill?[...shifted,addedSkill]:shifted
-    writeComposerDraft(conversation, expand(encodeSkills(text,selected), mentions.current))
-    setDraftState({text,mentions:[...selected]})
+    saveDraft(text, selected, moveTextRanges(draft,text,literalBullets,edit))
   }
   const [error, setError] = useState('')
   const images = useComposerImages(session.target)
@@ -91,6 +102,7 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
   const field = useRef<HTMLTextAreaElement>(null)
   const marks = useRef<HTMLDivElement>(null)
   const pendingCaret = useRef<number>(undefined)
+  const pendingSelection = useRef<Pick<DraftSnapshot, 'start' | 'end' | 'direction'>>(undefined)
   const closePanel=useCallback(()=>{setPanel(undefined);field.current?.focus()},[])
   const visibleSkills=codex?skillMentionsFor(draft,explicitSkills,skillCatalog.skills):[]
   function insertSkill(skill:CodexSkill,start=field.current?.selectionStart??caret,end=field.current?.selectionEnd??start){
@@ -121,7 +133,8 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
   useEffect(() => {
     const fill = (event: globalThis.Event) => {
       const {text,focus} = (event as CustomEvent<{text:string;focus:boolean}>).detail
-      setDraftState(decodeSkillMentions(shorten(text, mentions.current)))
+      const next = decodeSkillMentions(shorten(text, mentions.current))
+      setDraftState(previous => ({...next, literalBullets: moveTextRanges(previous.text,next.text,previous.literalBullets)}))
       if(focus)field.current?.focus()
     }
     composerFills.addEventListener(conversation, fill)
@@ -129,17 +142,27 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
   }, [conversation])
   useLayoutEffect(() => {
     const el = field.current
-    if(el&&pendingCaret.current!==undefined){
-      el.setSelectionRange(pendingCaret.current,pendingCaret.current)
-      pendingCaret.current=undefined
-    }
-  })
-  useLayoutEffect(() => {
-    const el = field.current
     if (!el) return
+    const scrollTop = el.scrollTop
     el.style.height = 'auto'
     if (draft) el.style.height = `${el.scrollHeight}px`
+    el.scrollTop = scrollTop
+    if (!pendingSelection.current && pendingCaret.current === undefined) syncComposerScroll(el, marks.current)
   }, [draft])
+  useLayoutEffect(() => {
+    const el = field.current
+    if(el&&pendingSelection.current){
+      const {start,end,direction}=pendingSelection.current
+      el.setSelectionRange(start,end,direction)
+      pendingSelection.current=undefined
+      pendingCaret.current=undefined
+      syncComposerScroll(el, marks.current)
+    } else if(el&&pendingCaret.current!==undefined){
+      el.setSelectionRange(pendingCaret.current,pendingCaret.current)
+      pendingCaret.current=undefined
+      syncComposerScroll(el, marks.current)
+    }
+  })
   const imageError=imageDraftError(images)
   const attachmentErrors=imageError && !refused.includes(imageError) ? [...refused,imageError] : refused
   const text = draft.trim()
@@ -206,7 +229,7 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
     event?.preventDefault()
     if ((!text && !images.length) || !canSend) return
     const action=codex&&!explicitSkills.length?codexPanelCommand(text):undefined
-    if(action){setError('');setDraft('');setCaret(0);setPanel({key:panelKey,open:action});return}
+    if(action){history.current=undefined;setError('');setDraft('');setCaret(0);setPanel({key:panelKey,open:action});return}
     if(codex&&!explicitSkills.length&&startsWithCodexPanel(text)){
       setError(t('codexPanelArguments'))
       return
@@ -225,6 +248,7 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
     }
     if (imageDraftError(currentImages)) return
     const sent = takeComposerImages(session.target)
+    history.current=undefined
     setError(''); setRefused([]); setDraft('')
     const parsed=decodeSkillMentions(submitted)
     const prompt=codex?encodeSkills(parsed.text,skillMentionsFor(parsed.text,parsed.mentions,skillCatalog.skills)):submitted
@@ -251,12 +275,106 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
     try { await window.mirai!.command(command('chat.stop', session.target)) }
     catch (err) { setStopRequested(false);setError(errorText(err)) }
   }
+  function navigateHistory(el: HTMLTextAreaElement, previous: boolean) {
+    if (!atHistoryBoundary(el, marks.current, previous)) return false
+    if (!history.current) {
+      if (!previous) return false
+      const prompts = promptHistory(session.promptEvents ?? session.events)
+      if (!prompts.length) return false
+      history.current = { prompts, index: prompts.length, drafts: new Map() }
+    }
+    const navigation = history.current
+    const next = navigation.index + (previous ? -1 : 1)
+    if (next < 0) return true
+    navigation.drafts.set(navigation.index, { text: draft, skills: explicitSkills, literalBullets, paths: new Map(mentions.current),
+      start: el.selectionStart, end: el.selectionEnd, direction: el.selectionDirection })
+    const saved = navigation.drafts.get(next)
+    mentions.current = saved ? new Map(saved.paths) : new Map()
+    const restored = saved ? { text: saved.text, mentions: saved.skills } : decodeSkillMentions(shorten(navigation.prompts[next], mentions.current))
+    navigation.index = next
+    const selection = next === navigation.prompts.length && saved ? saved : { start: restored.text.length, end: restored.text.length, direction: 'none' as const }
+    if (next === navigation.prompts.length) history.current = undefined
+    pendingSelection.current = selection
+    saveDraft(restored.text, restored.mentions, saved?.literalBullets ?? [])
+    setCaret(selection.start)
+    return true
+  }
+  function editLines(edits: TextEdit[], el: HTMLTextAreaElement, collapse = false) {
+    let text = draft, skills: readonly SkillMention[] = explicitSkills, literal = literalBullets
+    let start = el.selectionStart, end = el.selectionEnd
+    for (const edit of edits) {
+      const next = text.slice(0, edit.start) + edit.text + text.slice(edit.end)
+      const change = { start: edit.start, end: edit.end, caret: edit.start + edit.text.length }
+      skills = moveSkillMentions(text, next, skills, change)
+      literal = moveTextRanges(text, next, literal, change)
+      text = next
+      start = moveSelection(start, edit)
+      end = moveSelection(end, edit)
+    }
+    if (collapse) start = end
+    pendingSelection.current = { start, end, direction: el.selectionDirection }
+    beforeEdit.current = undefined
+    saveDraft(text, skills, literal)
+    setCaret(start)
+  }
   function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    const plain = !event.ctrlKey && !event.metaKey && !event.altKey
+    if (plain && event.key === 'Escape') {
+      releaseTab.current = true
+      menus.keyDown(event)
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
+    if (plain && event.key === 'Tab' && releaseTab.current) {
+      releaseTab.current = false
+      return
+    }
+    if (event.key !== 'Shift') releaseTab.current = false
     if(event.key==='Enter'&&event.repeat&&!event.shiftKey){event.preventDefault();return}
-    if (!event.nativeEvent.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey && menus.keyDown(event)) { event.preventDefault(); return }
-    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (plain && menus.keyDown(event)) { event.preventDefault(); return }
+    const el = event.currentTarget
+    if (plain && !event.shiftKey && el.selectionStart === el.selectionEnd &&
+        (event.key === 'Backspace' || event.key === 'Delete' && (el.selectionEnd === draft.length || draft[el.selectionEnd] === '\n'))) {
+      const marker = bulletAtCaret(draft, el.selectionStart, literalBullets)
+      if (marker) {
+        event.preventDefault()
+        setDraftState(previous => ({...previous, literalBullets: [...previous.literalBullets, marker]}))
+        return
+      }
+    }
+    if (plain && !event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown') && navigateHistory(el, event.key === 'ArrowUp')) {
+      event.preventDefault(); return
+    }
+    if (plain && event.key === 'Tab') {
+      event.preventDefault()
+      editLines(indentLines(draft, el.selectionStart, el.selectionEnd, event.shiftKey), el)
+      return
+    }
+    if (plain && event.key === 'Enter' && event.shiftKey) {
+      const edit = listBreak(draft, el.selectionStart, el.selectionEnd, literalBullets)
+      event.preventDefault()
+      if (edit) editLines([edit], el, true)
+      else document.execCommand('insertText', false, '\n')
+      return
+    }
+    if (event.key !== 'Enter' || event.shiftKey) return
     event.preventDefault()
     void send()
+  }
+  const bulletOffsets = bulletMarkers(draft, literalBullets)
+  function renderBullets(text: string, start: number) {
+    const parts = []
+    let at = 0
+    for (const position of bulletOffsets) {
+      const index = position - start
+      if (index < 0 || index >= text.length) continue
+      parts.push(text.slice(at, index), <span className="composer-bullet" key={position}>{text.slice(index,index+2)}</span>)
+      at = index + 2
+    }
+    parts.push(text.slice(at))
+    return parts
   }
   let offset=0
   return <>{status}<form className={dragging ? 'chat-composer dropping' : 'chat-composer'} onSubmit={send}>
@@ -264,26 +382,28 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
     <DraftImages images={images} remove={remove}/>
     <label className="sr-only" htmlFor={fieldId}>{t('message')}</label>
     <div className="composer-field">
-      {/* The same text behind the field, with the mentions marked: the field itself stays a plain textarea. */}
+      {/* The same text behind the field, with mentions and bullet markers styled. */}
       <div className="composer-marks" ref={marks} aria-hidden="true">
         {mentionParts(draft, mention => mentions.current.has(mention)).map(part => {
           const start=offset
           offset+=part.text.length
           if(part.mention)return <mark key={start} title={mentions.current.get(part.text)} data-resource={readResourceMention(mentions.current.get(part.text)??'')?.kind}>{part.text}</mark>
-          return skillParts(part.text,visibleSkills,start).map(piece=>piece.path?<mark key={piece.start} data-resource="skill" title={piece.path}>{piece.text}</mark>:piece.text)
+          return skillParts(part.text,visibleSkills,start).map(piece=>piece.path?<mark key={piece.start} data-resource="skill" title={piece.path}>{piece.text}</mark>:renderBullets(piece.text,piece.start))
         })}{'\u200b'}
       </div>
-      <textarea id={fieldId} ref={field} rows={2} placeholder={t('composerPlaceholder')}
+      <textarea id={fieldId} ref={field} rows={2} placeholder={t('composerPlaceholder')} aria-describedby={`${fieldId}-keyboard`}
         value={draft} onBeforeInput={() => {if(field.current)beforeEdit.current={start:field.current.selectionStart,end:field.current.selectionEnd}}}
         onChange={e => {
           setDraft(e.target.value,undefined,beforeEdit.current&&{...beforeEdit.current,caret:e.target.selectionStart})
           beforeEdit.current=undefined
           setCaret(e.target.selectionStart)
         }} onSelect={e => setCaret(e.currentTarget.selectionStart)}
-        onFocus={e => { setFocused(true); setCaret(e.currentTarget.selectionStart) }} onBlur={() => setFocused(false)}
+        onFocus={e => { setFocused(true); setCaret(e.currentTarget.selectionStart) }} onBlur={() => { releaseTab.current=false; setFocused(false) }}
+        onPointerDown={() => { releaseTab.current=false }}
         onScroll={e => { if (marks.current) marks.current.scrollTop = e.currentTarget.scrollTop }}
         onKeyDown={keyDown} onPaste={paste}/>
     </div>
+    <span id={`${fieldId}-keyboard`} className="sr-only">{t('composerKeyboardHint')}</span>
     {attachmentErrors.map(message => <p key={message} className="composer-error" role="alert">{message}</p>)}
     {session.status && !session.running && <span className="composer-status" role="status">{session.status}</span>}
     {error && <p className="composer-error" role="alert">{error}</p>}
