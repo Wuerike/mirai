@@ -1140,7 +1140,7 @@ export const ptBR = {
     terminals: "Terminais",
     terminalNumber: "Terminal {0}",
     mentions: "Menções",
-    noMentionMatches: "Nenhum arquivo, terminal ou sessão correspondente",
+    noMentionMatches: "Nenhum projeto, arquivo, terminal ou sessão correspondente",
     mentionTerminalHistory: "Ao mencionar este terminal, o agente poderá ler a saída visível",
     noFiles: "Nenhum arquivo",
     commands: "Comandos",

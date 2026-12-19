@@ -5,15 +5,15 @@ import {Icon} from '../Icon'
 import { ActivityItemRow } from '../ActivityItemRow'
 import { errorText } from '../ui/useAction'
 
-interface Record {target:Target;name:string;path:string;id:string}
-export function terminalTab(record:Record):WorkspaceTab {
+export interface TerminalRecord {target:Target;name:string;path:string;id:string}
+export function terminalTab(record:TerminalRecord):WorkspaceTab {
   return {kind:'terminal',target:record.target,name:record.name,path:record.path,terminalId:record.id}
 }
 export async function createTerminal(target:Target,reattach=false,action?:{command:string;intent:'review'|'execute'}) {
-  return terminalTab(await window.mirai!.command(command(reattach?'terminal.open':'terminal.create',target,action)) as unknown as Record)
+  return terminalTab(await window.mirai!.command(command(reattach?'terminal.open':'terminal.create',target,action)) as unknown as TerminalRecord)
 }
 export function Terminals({target,currentId,open,close}:{target:Target;currentId?:string;open:(item:WorkspaceTab)=>void;close:(id:string)=>void}) {
-  const [items,setItems]=useState<Record[]>([])
+  const [items,setItems]=useState<TerminalRecord[]>([])
   const [closed,setClosed]=useState('')
   useEffect(()=>{
     if(!closed)return
@@ -27,19 +27,19 @@ export function Terminals({target,currentId,open,close}:{target:Target;currentId
     async function refresh(){
       try{
         const result=await window.mirai!.command(command('terminal.list',{workspaceId,environmentId}))
-        if(active)setItems(result.terminals as Record[])
+        if(active)setItems(result.terminals as TerminalRecord[])
       }catch(err){if(active)setError(errorText(err))}
       if(active)timer=setTimeout(()=>void refresh(),750)
     }
     void refresh()
     return ()=>{active=false;clearTimeout(timer)}
   },[workspaceId,environmentId])
-  async function terminate(item:Record){
+  async function terminate(item:TerminalRecord){
     await window.mirai!.command(command('terminal.close',item.target,{id:item.id}))
     setClosed(item.name)
     setItems(list=>list.filter(t=>t.id!==item.id));close(tabKey(terminalTab(item)))
   }
-  async function rename(item:Record,name:string){
+  async function rename(item:TerminalRecord,name:string){
     await window.mirai!.command(command('terminal.rename',item.target,{id:item.id,name}))
     setItems(list=>list.map(t=>t.id===item.id ? {...t,name} : t))
   }

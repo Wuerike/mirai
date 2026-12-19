@@ -1138,7 +1138,7 @@ export const en = {
     terminals: "Terminals",
     terminalNumber: "Terminal {0}",
     mentions: "Mentions",
-    noMentionMatches: "No matching files, terminals, or sessions",
+    noMentionMatches: "No matching projects, files, terminals, or sessions",
     mentionTerminalHistory: "Sharing this terminal lets the agent read its visible output",
     noFiles: "No files",
     commands: "Commands",

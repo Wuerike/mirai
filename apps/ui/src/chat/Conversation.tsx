@@ -18,6 +18,7 @@ import { composerKey } from './composerTarget'
 import { SessionDefaultsContext } from '../sessions/defaults'
 import { Notice } from '../ui/Page'
 import { errorText } from '../ui/useAction'
+import { MentionDirectoryContext, useMentionDirectory } from './mentionDirectory'
 
 function ConnectionError({agent,failure,error,busy,connected,reconnect}:{agent:string;failure:string;error:string;busy:boolean;connected:boolean;reconnect:()=>void}) {
   const [copied,setCopied]=useState(false)
@@ -48,7 +49,8 @@ function ChatStart() {
 }
 
 /** The session's chat: live timeline, queue and composer; archived sessions are read only. */
-export function Conversation({ configure, session, connected, inventory, catalogRevisions, checkingAgents, agentDetectionError, archived, previous, open, otherSessions }: { configure?:()=>void; open:(item:WorkspaceTab)=>void; archived?:boolean; previous?:Event[]; session: Session; otherSessions:Session[]; connected: boolean; inventory?:AgentInventoryState; catalogRevisions?:import('./useModelCatalog').CatalogRevisions; checkingAgents:boolean;agentDetectionError?:string }) {
+export function Conversation({ configure, session, connected, inventory, catalogRevisions, checkingAgents, agentDetectionError, archived, previous, open, otherSessions, projectRevision=0, revealProject=()=>{} }: { configure?:()=>void; open:(item:WorkspaceTab)=>void; archived?:boolean; previous?:Event[]; session: Session; otherSessions:Session[]; projectRevision?:number; revealProject?:(id:string)=>void; connected: boolean; inventory?:AgentInventoryState; catalogRevisions?:import('./useModelCatalog').CatalogRevisions; checkingAgents:boolean;agentDetectionError?:string }) {
+  const directory=useMentionDirectory(session.target,[session,...otherSessions],projectRevision,connected,open,revealProject)
   const conversation = composerKey(session.target)
   const messages = usePendingMessages(conversation, session.events)
   const provider=session.provider??'claude'
@@ -96,7 +98,7 @@ export function Conversation({ configure, session, connected, inventory, catalog
     catch (err) {setError(errorText(err))} finally {setBusy(false)}
   }
   const cwd=session.cwd ?? ''
-  return <section className="conversation-body" aria-label={t('conversation')}>
+  return <MentionDirectoryContext.Provider value={directory}><section className="conversation-body" aria-label={t('conversation')}>
     {!archived && session.showPreviousConversations && !session.historyAllowed && <Notice tone="warn" className="chat-notice" actions={
       <button type="button" disabled={!connected || busy} onClick={()=>void sessionAction('chat.allowHistory')}>{t('allowReading')}</button>}>
       <p>{t('earlierConversationAccessHint')}</p>
@@ -125,5 +127,5 @@ export function Conversation({ configure, session, connected, inventory, catalog
       <Composer session={session} otherSessions={otherSessions} connected={connected} inventory={inventory} catalogRevisions={catalogRevisions} canExecute={canExecute} failed={!!failure}/>
     </>}
     {archived && <p className="composer-mode archived-mode"><Icon name="shield"/><output aria-label={t('sessionAccessMode')}>{modeLabels[session.accessMode]}</output></p>}
-  </section>
+  </section></MentionDirectoryContext.Provider>
 }

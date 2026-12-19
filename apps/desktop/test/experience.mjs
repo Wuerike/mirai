@@ -1834,7 +1834,7 @@ test('O menu de menções diferencia terminal e sessão com o mesmo nome',async 
   }
   await choose('Terminais')
   await choose('Sessões')
-  assert.equal(await page.eval(()=>document.querySelector('.composer-field textarea').value),'@"Revisão de dados" @"Revisão de dados (2)" ')
+  assert.equal(await page.eval(()=>document.querySelector('.composer-field textarea').value),'@Revisão\u00a0de\u00a0dados @Revisão\u00a0de\u00a0dados\u00a0(2) ')
   await page.key('Enter')
   await t.waitFor(async()=>withStore(page,store=>{
     const text=store.events(0).findLast(event=>event.kind==='chat.message' && event.payload.role==='user')?.payload.text
@@ -9713,4 +9713,91 @@ test('NAME-01 AC-11 Settings permite editar remover e restaurar novas ações de
   await page.eval(row=>document.querySelector(row+' [data-restore-command]').click(),row)
   await waitFor(page,(row,expected)=>[...document.querySelectorAll(row+' [data-key-display]')].map(chip=>chip.dataset.keyDisplay).join('|')===expected.join('|'),row,expected)
  }
+})
+
+
+test('CTXMENT-UI jornada de menções na mesma atividade',async t=>{
+  const page=await activityWithSessions(t,3)
+  const {tabs}=await readTabs(page)
+  const peer=tabs[1].target,other=tabs[2].target
+  await packCommand(page,'session.rename',peer,{title:'Revisão de código'})
+  await packCommand(page,'session.rename',other,{title:'Revisao de codigo'})
+  const terminal=await packCommand(page,'terminal.create',page.scope)
+  await packCommand(page,'terminal.rename',page.scope,{id:terminal.id,name:'Terminal de análise'})
+  const path=await projectRepository(page,'Projeto revisão')
+  git(path,'remote','add','origin',path)
+  const project=await packCommand(page,'project.save',projectEnvironment(page),{path,reference:'main'})
+  await packCommand(page,'workspace.addProjects',page.scope,{selection:[{projectId:project.id,reference:'main'}]})
+  await t.waitFor(async()=>assert.equal((await packCommand(page,'workspace.projects',page.scope)).projects[0]?.state,'Pronta'),{timeout:10000})
+  await clickCenter(page,'.nav-session[title="Sessão 1"]')
+  await waitFor(page,()=>!!document.querySelector('.composer-field textarea'))
+  const textarea='.composer-field textarea', options='.composer-menu [role=option]'
+  await page.eval(sel=>document.querySelector(sel).focus(),textarea)
+  await page.type('@')
+  await t.test('CTXMENT-MEN-01',async()=>{
+    await waitFor(page,()=>['Projetos','Terminais','Sessões'].every(name=>[...document.querySelectorAll('.mention-group legend')].some(el=>el.textContent===name)))
+  })
+  await page.type('revisao')
+  await t.test('CTXMENT-MEN-02',async()=>{
+    await waitFor(page,()=>[...document.querySelectorAll('.composer-menu [role=option] strong')].some(el=>el.textContent.includes('Revisão de código')))
+  })
+  await t.test('CTXMENT-MEN-03',async()=>{
+    await waitFor(page,()=>[...document.querySelectorAll('.composer-menu [role=option] strong small')].length>=2)
+    assert.ok((await page.eval(()=>[...document.querySelectorAll('.composer-menu [role=option] strong small')].map(el=>el.textContent))).some(text=>text.includes(peer.sessionId.slice(0,8))))
+  })
+  await page.eval((sel,id)=>[...document.querySelectorAll(sel)].find(el=>el.querySelector('small[title="'+id+'"]'))?.click(),options,peer.sessionId)
+  await t.test('CTXMENT-MEN-04',async()=>{
+    await waitFor(page,()=>document.querySelector('.composer-marks mark[data-resource=session]')?.textContent.replaceAll('\u00a0',' ')==='@Revisão de código')
+    assert.ok(!(await page.eval(sel=>document.querySelector(sel).value,textarea)).includes('"'))
+  })
+  await packCommand(page,'session.rename',peer,{title:'Revisão atualizada'})
+  await waitFor(page,()=>document.querySelector('.composer-marks mark[data-resource=session]')?.textContent.replaceAll('\u00a0',' ')==='@Revisão atualizada')
+  await page.type('@terminal')
+  await waitFor(page,()=>[...document.querySelectorAll('.composer-menu [role=option] strong')].some(el=>el.textContent==='Terminal de análise'))
+  await page.key('Enter')
+  await page.type('@projeto')
+  await waitFor(page,()=>[...document.querySelectorAll('.composer-menu [role=option] strong')].some(el=>el.textContent==='Projeto revisão'))
+  await page.key('Enter')
+  await page.key('Enter')
+  await t.test('CTXMENT-MEN-09',async()=>{
+    await waitFor(page,()=>document.querySelectorAll('.user-bubble .resource-mention').length===3)
+    const values=await page.eval(()=>[...document.querySelectorAll('.user-bubble .resource-mention')].map(el=>el.textContent))
+    assert.deepEqual(values,['@Revisão atualizada','@Terminal de análise','@Projeto revisão'])
+  })
+  await packCommand(page,'session.rename',peer,{title:'Revisão final'})
+  await packCommand(page,'terminal.rename',page.scope,{id:terminal.id,name:'Análise final'})
+  await t.test('CTXMENT-MEN-10',async()=>await waitFor(page,()=>document.querySelector('.resource-mention[data-resource=session]')?.textContent==='@Revisão final'&&document.querySelector('.resource-mention[data-resource=terminal]')?.textContent==='@Análise final'))
+  await t.test('CTXMENT-MEN-12',async()=>{
+    await clickCenter(page,'.resource-mention[data-resource=session]')
+    await waitFor(page,()=>[...document.querySelectorAll('[role=tab][aria-selected=true]')].some(el=>el.textContent==='Revisão final'))
+  })
+  await clickCenter(page,'.nav-session[title="Sessão 1"]')
+  await waitFor(page,()=>!!document.querySelector('.composer-field textarea'))
+  await t.test('CTXMENT-MEN-13',async()=>{
+    await clickCenter(page,'.resource-mention[data-resource=terminal]')
+    await waitFor(page,()=>!!document.querySelector('.terminal-host'))
+  })
+  await clickCenter(page,'.nav-session[title="Sessão 1"]')
+  await waitFor(page,()=>!!document.querySelector('.composer-field textarea'))
+  await t.test('CTXMENT-MEN-14',async()=>{
+    await clickCenter(page,'.resource-mention[data-resource=project]')
+    await waitFor(page,id=>{const root=document.querySelector('#workspace-explorer [data-root="'+id+'"]');return root?.getBoundingClientRect().height>0&&root.querySelector('.tree-head-toggle')===document.activeElement},project.id)
+  })
+  await packCommand(page,'terminal.close',page.scope,{id:terminal.id})
+  await t.test('CTXMENT-MEN-11',async()=>await waitFor(page,()=>{const el=document.querySelector('.resource-mention[data-resource=terminal]');return el?.disabled&&el.textContent==='@Terminal de análise'}))
+  await t.test('CTXMENT-MEN-18',async()=>{
+    await page.eval(sel=>document.querySelector(sel).focus(),textarea)
+    await page.type('@zzzz-inexistente')
+    await waitFor(page,()=>document.querySelector('.composer-menu-note')?.textContent==='Nenhum projeto, arquivo, terminal ou sessão correspondente'&&!document.querySelector('.composer-menu [role=option]'))
+    await page.key('Escape')
+    await page.selectAll()
+    await page.chord('Backspace')
+  })
+  await t.test('CTXMENT-MEN-19',async()=>{
+    await page.resize([700,480])
+    await waitFor(page,()=>!!document.querySelector('.resource-mention[data-resource=session]'))
+    await page.eval(()=>document.querySelector('.resource-mention[data-resource=session]').focus())
+    await page.key('Enter')
+    await waitFor(page,()=>[...document.querySelectorAll('[role=tab][aria-selected=true]')].some(el=>el.textContent==='Revisão final'))
+  })
 })

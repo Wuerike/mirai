@@ -1,6 +1,6 @@
 import { t } from '../settings/text'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
-import { accessModes, appError, type AccessMode, type AgentInventoryState, type CodexSkill, type SkillMention, command, readResourceMention } from '@mirai/contracts'
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
+import { accessModes, appError, type AccessMode, type AgentInventoryState, type CodexSkill, type SkillMention, command, readResourceMention, resourceMention } from '@mirai/contracts'
 import { sending, sendFailed } from './pending'
 import { Icon } from '../Icon'
 import { useProviderModelPicker } from './ProviderModelPicker'
@@ -19,6 +19,7 @@ import { codexPanelCommand, startsWithCodexPanel, useCodexSkills } from './useCo
 import { decodeSkillMentions, encodeSkills, moveSkillMentions, moveTextRanges, skillMentionsFor, skillParts } from './skillDraft'
 import { atHistoryBoundary, bulletAtCaret, bulletMarkers, indentLines, listBreak, moveSelection, syncComposerScroll, type TextEdit, type TextRange } from './composerEditing'
 import { promptHistory } from './composerHistory'
+import { MentionDirectoryContext } from './mentionDirectory'
 
 interface DraftSnapshot { text: string; skills: readonly SkillMention[]; literalBullets: readonly TextRange[]; paths: Mentions; start: number; end: number; direction: 'forward' | 'backward' | 'none' }
 
@@ -78,6 +79,7 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
   const panelKey = JSON.stringify([conversation,session.provider,session.accessMode])
   const openPanel = codex && canExecute && !transferBlocked && panel?.key===panelKey ? panel.open : undefined
   // The draft keeps mentions short; `mentions` holds their full paths, and the stored draft is the full text.
+  const directory=useContext(MentionDirectoryContext)
   const mentions = useRef<Mentions>(new Map())
   const [{text:draft,mentions:explicitSkills,literalBullets}, setDraftState] = useState(() => ({
     ...decodeSkillMentions(shorten(readComposerDraft(session.target),mentions.current)), literalBullets: [] as readonly TextRange[],
@@ -95,6 +97,28 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
     const selected=addedSkill?[...shifted,addedSkill]:shifted
     saveDraft(text, selected, moveTextRanges(draft,text,literalBullets,edit))
   }
+  useEffect(()=>{
+    let next=draft, offset=0
+    let skills:readonly SkillMention[]=explicitSkills, bullets=literalBullets
+    for(const part of mentionParts(draft,token=>mentions.current.has(token))){
+      const start=offset
+      offset+=part.text.length
+      if(!part.mention)continue
+      const resource=readResourceMention(mentions.current.get(part.text)??'')
+      if(!resource)continue
+      const current=directory(resource.kind,resource.id)
+      if(!current||current.name===resource.label)continue
+      const replacement=shorten(resourceMention(resource.kind,resource.id,current.name),mentions.current)
+      const end=start+part.text.length
+      const changed=next.slice(0,start)+replacement+next.slice(end)
+      const edit={start,end,caret:start+replacement.length}
+      skills=moveSkillMentions(next,changed,skills,edit)
+      bullets=moveTextRanges(next,changed,bullets,edit)
+      offset+=replacement.length-part.text.length
+      next=changed
+    }
+    if(next!==draft)saveDraft(next,skills,bullets)
+  },[directory,draft,explicitSkills,literalBullets])
   const [error, setError] = useState('')
   const images = useComposerImages(session.target)
   const [refused, setRefused] = useState<string[]>([])

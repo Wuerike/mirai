@@ -1,6 +1,6 @@
 import { t } from '../settings/text'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { appError, command, isRecord, providerNames, resourceMention, type CodexPanel, type CodexSkill, type MentionResource } from '@mirai/contracts'
+import { appError, command, isRecord, providerNames, resourceMention, mentionNameKey, type CodexPanel, type CodexSkill, type MentionResource } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import type { Session } from '../navigation'
 import { relativePath } from './labels'
@@ -70,14 +70,14 @@ async function loadFiles(session: Session) {
     ...projects.map(p => listing({ ...own, projectId: String(p.projectId), worktreeId: String(p.worktreeId) }, String(p.name)))])
   if (first.status === 'rejected') throw first.reason
   const cwd = session.cwd ?? String(first.value.result.path)
-  return [first, ...rest].flatMap(entry => {
+  return projects.map(p=>resourceItem('project',String(p.projectId),String(p.name))).concat([first, ...rest].flatMap(entry => {
     if (entry.status !== 'fulfilled') return []
     const { result, name } = entry.value, root = String(result.path)
     return (Array.isArray(result.files) ? result.files : []).map((file):Item => {
       const path = relativePath(`${root}/${String(file)}`, cwd)
       return { group:'file', key: path, label: name ? `${name}/${String(file)}` : path, insert: `@${path.includes(' ') ? `"${path}"` : path} ` }
     })
-  })
+  }))
 }
 
 function resourceItem(kind:MentionResource,id:string,label:string):Item {
@@ -94,7 +94,7 @@ async function loadTerminals(session:Session) {
     .map(item=>resourceItem('terminal',String(item.id),/^\d+$/.test(String(item.name)) ? t('terminalNumber',String(item.name)) : String(item.name)))
 }
 
-const mentionGroups=[{id:'file',label:'files',icon:'file'},{id:'terminal',label:'terminals',icon:'terminal'},
+const mentionGroups=[{id:'project',label:'projects',icon:'project'},{id:'file',label:'files',icon:'file'},{id:'terminal',label:'terminals',icon:'terminal'},
   {id:'session',label:'sessions',icon:'chat'}] as const
 const panelDescriptions={mcp:'codexMcpHint',skills:'codexSkillsHint',status:'codexStatusHint'} as const
 type CodexMenu = {skills:readonly CodexSkill[]; open:(panel:CodexPanel)=>void; insert:(skill:CodexSkill,start:number,end:number)=>void}
@@ -143,7 +143,7 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
     })
     return ()=>{live=false}
   },[open,kind,connect,catalog,commandRevision,inline])
-  const query = found?.query.toLowerCase() ?? ''
+  const query = kind==='@' ? mentionNameKey(found?.query??'') : found?.query.toLowerCase() ?? ''
   const setActive = (index: number) => setPick({ query, index })
   useEffect(() => { if (!id) setClosed(undefined) }, [id])
 
@@ -158,7 +158,7 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
     .concat(skills)
     .concat(sessions)
     .filter(() => kind!=='/' || allowProvider)
-    .filter(item => kind==='/' ? item.label.slice(1).toLowerCase().startsWith(query) : item.label.toLowerCase().includes(query))
+    .filter(item => kind==='/' ? item.label.slice(1).toLowerCase().startsWith(query) : mentionNameKey(item.label).includes(query))
   const groups=kind==='@' ? mentionGroups.map(group=>({...group,items:matches.filter(item=>item.group===group.id).slice(0,20)})) : []
   const items=kind==='@' ? groups.flatMap(group=>group.items) : matches
   const active = pick.query===query && items.length ? Math.min(pick.index,items.length-1) :
@@ -189,9 +189,9 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
   const pending = !source || source.pending > 0
   const codexCommandsLoading = !!codex && connect && pending
   const note = !items.length && !codexCommandsLoading && (inline?t('codexSkillEmpty'):pending ? t('loading') : source.error ?? (kind==='/' ? t('noCommands') : t('noMentionMatches')))
-  function option(item:Item,icon?:'file'|'terminal'|'chat') {
+  function option(item:Item,icon?:'file'|'terminal'|'chat'|'project') {
     const index=items.indexOf(item)
-    const duplicate=item.group && item.group!=='file' && items.some(other=>other!==item && other.group===item.group && other.label===item.label)
+    const duplicate=item.group && item.group!=='file' && items.some(other=>other!==item && other.group===item.group && mentionNameKey(other.label)===mentionNameKey(item.label))
     const id=duplicate ? item.key.split(':').at(-1) : undefined
     return <button key={item.key} type="button" role="option" aria-selected={index===active} tabIndex={-1}
       onMouseDown={event=>event.preventDefault()} onMouseEnter={()=>setActive(index)} onClick={()=>choose(item)}>

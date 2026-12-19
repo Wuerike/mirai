@@ -104,6 +104,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   const [settingsPage, setSettingsPage] = useState<SettingsPage>('sessions')
   const [settingsSearch,setSettingsSearch] = useState({query:'',modified:false})
   const [projectId, setProjectId] = useState<string>()
+  const [revealedProject,setRevealedProject]=useState<{id:string;request:number;scope?:string}>()
   const [adding, setAdding] = useState(false)
   const chosen = environments.find(env => env.connected)
   const {catalog,loaded,error:catalogError,refresh:refreshCatalog} = useCatalog(chosen?.id)
@@ -241,7 +242,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   const sessionGroups=useMemo(()=>projectActivitySessionGroups(sessions,environments.flatMap(env=>env.events)),[sessions,environments])
   const activityGroup=scopeId ? sessionGroups.get(scopeId) : undefined
   const lastTabChange=currentEnv?.events.findLast(e=>e.target.workspaceId===workspaceId && (e.kind==='session.ended' || e.kind==='terminal.renamed'))?.sequence
-  const projectRevision=currentEnv?.events.findLast(e=>e.target.workspaceId===workspaceId && e.kind.startsWith('worktree.'))?.sequence ?? 0
+  const projectRevision=currentEnv?.events.findLast(e=>e.target.workspaceId===workspaceId && (e.kind.startsWith('worktree.')||e.kind.startsWith('project.')))?.sequence ?? 0
   // biome-ignore lint/correctness/useExhaustiveDependencies: sessions can end and terminals can be renamed in another window.
   useEffect(()=>{
     if(environmentId && workspaceId && scopeConnected)void update({environmentId,workspaceId})
@@ -472,6 +473,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     return <Fragment key={composerKey(session.target)}>
       {scopeConnected===false && <Notice tone="warn" className="main-notice" role="status">{t('serviceDisconnectedRetryHint')}</Notice>}
       <Conversation configure={setupKey?()=>setOpenSetup(setupKey):undefined} open={open} otherSessions={activitySessions.filter(s=>s.key!==session.key)} session={session}
+        projectRevision={projectRevision} revealProject={id=>{setRevealedProject(previous=>({id,request:(previous?.request??0)+1,scope:scopeId}));if(!explorerVisible)toggleExplorer(false)}}
         connected={!!scopeConnected} archived={activity?.archived} inventory={agents.inventory} catalogRevisions={catalogRevisions} checkingAgents={agents.checking} agentDetectionError={agents.error}
         previous={session.showPreviousConversations || session.archivedHistory?.length ? environmentEvents?.filter(e=>
           e.target.sessionId===session.target.sessionId && e.target.conversationId!==session.target.conversationId &&
@@ -561,7 +563,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
       <h2 className="sr-only" id="explorer-region-title">{t('activityExplorer')}</h2>
       <RightSidebar key={sessionKey(activity.target)} activity={activity} revision={projectRevision} host={host} activeFile={activeFile}
         activeDiff={activeDocument?.kind==='diff' ? activeDocument : undefined}
-        observing={explorerVisible} onProject={id=>{setProjectId(id);openProjects()}} close={toggleExplorer} onManage={()=>navigate(activity.target,'manage')}/>
+        observing={explorerVisible} revealedProject={revealedProject?.scope===scopeId?revealedProject:undefined} onProject={id=>{setProjectId(id);openProjects()}} close={toggleExplorer} onManage={()=>navigate(activity.target,'manage')}/>
     </aside>}
     {explorerVisible && !explorerCollapsed && <ExplorerResizer width={explorerWidth} resize={setExplorerWidth}/>}
     {drawer && <button type="button" className="drawer-backdrop" aria-label={t('closePanel')} onClick={()=>setDrawer(undefined)}/>}

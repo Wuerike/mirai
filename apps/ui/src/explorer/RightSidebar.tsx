@@ -101,10 +101,10 @@ function usePulls(activity: Activity, projects: WorkspaceProject[], observing: b
  * The activity's right panel. Arquivos is one tree whose roots are the activity's own folder (Rascunhos) and each project's checkout;
  * Alterações and Verificações list the same projects, one group each. Nothing here depends on a project chosen elsewhere.
  */
-export function RightSidebar({ activity, revision, host, activeFile, activeDiff, observing, close, onManage, onProject }: {
+export function RightSidebar({ activity, revision, host, activeFile, activeDiff, observing, close, onManage, onProject, revealedProject }: {
   activity: Activity; revision: number; host: TreeHost; activeFile?: { target: Target; path: string }; observing:boolean
   activeDiff?: { target: Target; file?: string; staged?: boolean }
-  close: () => void; onManage: () => void; onProject?:(id:string)=>void
+  close: () => void; onManage: () => void; onProject?:(id:string)=>void; revealedProject?:{id:string;request:number}
 }) {
   const { projects, error: projectsError } = useWorkspaceProjects(activity.target, revision)
   const [view, setView] = useState<SavedView>(() => readView(localStorage, activity.id))
@@ -131,6 +131,13 @@ export function RightSidebar({ activity, revision, host, activeFile, activeDiff,
     openRoot(activeRoot, true)
   }, [activeRoot, activeFile?.path, openRoot])
 
+  useEffect(()=>{
+    if(!revealedProject)return
+    const id=revealedProject.id
+    save(v=>({...toggleCollapsed(v,id,true),tab:'files'}))
+    setCurrentRoot(id)
+    requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>(`#workspace-explorer [data-root="${CSS.escape(id)}"] .tree-head-toggle`)?.focus())
+  },[revealedProject,save])
   const controls = useRef<Record<string, TreeControls>>({})
   const panel = useRef<HTMLDivElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
