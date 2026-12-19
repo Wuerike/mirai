@@ -2458,7 +2458,7 @@ test('PACK-008 Nome ausente gera zero tentativas', async t => {
   await call('session.rename', peer, { title: 'Relatório contábil' })
   await call('chat.reconnect', first)
   const thread = chats.session(first).thread_id!
-  for (const name of ['Relatório', 'relatorio-contabil', 'Relatório contabil', 'Relatório  contábil', 'Outro']) {
+  for (const name of ['relatorio-contabil', 'Relatório  contábil', 'Outro']) {
     const result = await runtime.result(thread, 'mirai_list_sessions', { name })
     assert.equal(result.status, 'missing')
     assert.ok(!JSON.stringify(result).includes(peer.sessionId!))
@@ -4035,4 +4035,58 @@ test('Contexto atualizado por turno', async t => {
   await t.test('CTXMENT-CTX-06',()=>assert.match(runtime.guidance.at(-1)??'',/Activity worktrees: \[\]/))
   await t.test('CTXMENT-EDGE-03',()=>assert.match(runtime.guidance.at(-1)??'',/ask the user/i))
   runtime.finish(thread)
+})
+
+
+test('Comunicação por nome parcial',async t=>{
+  const runtime=packProviders()
+  const f=await fixture(t,{providers:runtime.providers})
+  const a=await f.create(),b=await f.create(),c=await f.create()
+  for(const [target,title] of [[a,'Revisão'],[b,'Revisão de código'],[c,'Revisão de arquitetura']] as const)
+    await f.call('session.rename',target,{title})
+  const outside=(await f.call('workspace.create',env,{title:'Outra',selection:[]})).target as Target
+  const external=(await f.call('session.create',outside,{})).target as Target
+  await f.call('session.rename',external,{title:'Revisão de código'})
+  await f.call('chat.send',f.first,{text:'Envie uma mensagem para a revisão'})
+  const thread=f.chats.session(f.first).thread_id!
+  const list=(name:unknown)=>runtime.result(thread,'mirai_list_sessions',{name})
+  const send=(name:unknown,operationId:string)=>runtime.invoke(thread,'mirai_send_message',{name,text:'Olá',operationId})
+  await t.test('CTXMENT-COM-01',()=>assert.match(runtime.connections.get(thread)?.instructions??'',/mirai_list_sessions.*mirai_send_message.*ID/i))
+  await t.test('CTXMENT-COM-02',async()=>assert.deepEqual((await list('  REVISAO ')).candidates.map((item:Data)=>item.id),[a.sessionId,b.sessionId,c.sessionId]))
+  await t.test('CTXMENT-COM-03',async()=>assert.deepEqual(await list('codigo'),{status:'unique',destination:{id:b.sessionId,title:'Revisão de código',available:true}}))
+  await t.test('CTXMENT-COM-04',async()=>assert.deepEqual(await list('Revisão'),{status:'ambiguous',candidates:[{id:a.sessionId,title:'Revisão',available:true},{id:b.sessionId,title:'Revisão de código',available:true},{id:c.sessionId,title:'Revisão de arquitetura',available:true}]}))
+  await t.test('CTXMENT-COM-05',async()=>assert.deepEqual(await list('financeiro'),{status:'missing'}))
+  await t.test('CTXMENT-COM-06',()=>assert.match(runtime.connections.get(thread)?.instructions??'',/ambiguous or missing.*ask the user.*short IDs/i))
+  await t.test('CTXMENT-COM-07',async()=>{
+    const before=runtime.sends.length
+    const reply=await send('revisao','ambiguous')
+    assert.equal(JSON.parse(reply.text).status,'ambiguous')
+    assert.equal((await send('financeiro','missing')).success,false)
+    assert.equal(runtime.sends.length,before)
+  })
+  await t.test('CTXMENT-COM-08',async()=>{
+    assert.equal((await send('codigo','delivery')).success,true)
+    await packWait(()=>runtime.sends.some(item=>item.text==='Olá'))
+    assert.equal(runtime.sends.find(item=>item.text==='Olá')?.thread,f.chats.session(b).thread_id)
+  })
+  await t.test('CTXMENT-COM-09',async()=>{
+    assert.equal((await list('codigo')).destination.id,b.sessionId)
+    assert.equal((await runtime.invoke(thread,'mirai_send_message',{id:external.sessionId,text:'Não enviar',operationId:'foreign'})).success,false)
+  })
+  await t.test('CTXMENT-COM-10',async()=>{
+    for(const name of ['  ',23]){
+      assert.equal((await runtime.invoke(thread,'mirai_list_sessions',{name})).success,false)
+      assert.equal((await send(name,'invalid-'+name)).success,false)
+    }
+  })
+  await t.test('CTXMENT-EDGE-04',async()=>{
+    await f.call('session.rename',b,{title:'Implementação'})
+    assert.equal((await send('codigo','delivery')).success,true)
+    assert.equal(runtime.sends.filter(item=>item.text==='Olá').length,1)
+  })
+  await t.test('CTXMENT-COM-11',async()=>{
+    await f.call('session.end',c)
+    assert.equal((await send('arquitetura','unavailable')).success,false)
+    assert.equal(runtime.sends.filter(item=>item.text==='Olá').length,1)
+  })
 })

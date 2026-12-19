@@ -16,3 +16,8 @@ export function mentionsResource(text:string,kind:MentionResource,id:string) {
     return mention?.kind===kind && mention.id===id
   })
 }
+
+
+export function mentionNameKey(name:string) {
+  return name.trim().normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
+}
