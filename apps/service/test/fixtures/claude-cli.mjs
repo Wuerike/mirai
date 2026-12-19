@@ -92,7 +92,7 @@ async function agent(frame){
     const approval=await approve('Bash',{command:'printf fixture'})
     return approval.response.behavior==='allow'
   }
-  const text=await namingContext(prompt,instructions,()=>mcp(async call=>(await call('tools/list',{})).tools),scoped,value('--model'))??await draftsContext(prompt,instructions,()=>mcp(async call=>(await call('tools/list',{})).tools),scoped)??
+  const text=await namingContext(prompt,instructions,()=>mcp(async call=>(await call('tools/list',{})).tools),scoped,value('--model'))??await draftsContext(prompt,[instructions,...(Array.isArray(frame.message.content)?frame.message.content.slice(0,-1).filter(block=>block.type==='text').map(block=>block.text):[])].filter(Boolean).join('\n'),()=>mcp(async call=>(await call('tools/list',{})).tools),scoped)??
     await communication(prompt,scoped,deny,native)??await answer(prompt,async args=>mcp(async call=>{
     const id=randomUUID()
     assistant([{type:'tool_use',id,name:'mcp__mirai__mirai_file',input:args}])

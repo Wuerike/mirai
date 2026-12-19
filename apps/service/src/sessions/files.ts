@@ -5,12 +5,13 @@ import { constants, lstatSync } from 'node:fs'
 import { activityFiles } from '../files/files'
 import { archived } from '../lifecycle/archive'
 import { type Chats, type ChatSession, textField } from './chats'
+import { namingInstructionsForTurn } from './toolCatalog'
 
-export interface SessionWorktree {id:string;name:string;path:string;projectId:string}
+export interface SessionWorktree {id:string;name:string;path:string;projectId:string;branch:string|null;reference:string}
 
 export function readyTrees(chats:Chats,workspace:string):SessionWorktree[] {
   if (!chats.store.sql.prepare("SELECT 1 FROM sqlite_master WHERE name='worktrees'").get()) return []
-  return chats.store.sql.prepare(`SELECT w.id,w.project_id AS projectId,p.name,w.path FROM worktrees w JOIN inclusions i USING(workspace_id,project_id)
+  return chats.store.sql.prepare(`SELECT w.id,w.project_id AS projectId,p.name,w.path,w.branch,i.reference FROM worktrees w JOIN inclusions i USING(workspace_id,project_id)
     JOIN projects p ON p.id=w.project_id WHERE w.workspace_id=? AND i.state='Pronta'`).all(workspace) as unknown as SessionWorktree[]
 }
 
@@ -86,4 +87,16 @@ export function draftsInstructions(chats:Chats,session:ChatSession) {
     relativePaths,
     'The tool mirai_file writes only UTF-8 text. To create a ZIP in the activity, use an authorized binary tool within the activity scope.',
   ].join(' ')
+}
+
+
+export function activityTurnInstructions(chats:Chats,session:ChatSession) {
+  const root=chats.store.sql.prepare('SELECT path FROM workspaces WHERE id=? AND ready=1').get(session.workspace)?.path
+  if(typeof root!=='string')throw appError('activityUnavailable')
+  return [
+    `Activity root: ${JSON.stringify(root)}`,
+    `Activity worktrees: ${JSON.stringify(readyTrees(chats,session.workspace))}`,
+    'Use the worktrees listed here for this activity’s projects. Do not search for other clones outside the activity. Consult mirai_worktrees for current checkout information; if you cannot identify an available project, ask the user.',
+    namingInstructionsForTurn(session),
+  ].filter(Boolean).join('\n')
 }

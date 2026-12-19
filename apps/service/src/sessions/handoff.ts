@@ -10,7 +10,7 @@ import { handoffContextPosition } from '../storage/handoffPosition'
 
 import {contextMessages,handoffHistory} from './handoffContext'
 import {configuration,validateConfiguration} from './catalog'
-import { namingInstructionsForTurn } from './toolCatalog'
+import { activityTurnInstructions } from './files'
 export type {ContextMessage} from './handoffContext'
 export function initHandoffs(store:Store){
   store.sql.exec(`CREATE TABLE IF NOT EXISTS agent_handoffs(
@@ -318,7 +318,7 @@ export async function confirmHandoff(chats:Chats,request:Command){
     })
   }catch(error){await chats.disconnectSession(session.id);throw error}
   try{
-    const turnInstructions=namingInstructionsForTurn(chats.session(request.target))
+    const turnInstructions=activityTurnInstructions(chats,chats.session(request.target))
     const id=await (app.sendReviewed?app.sendReviewed(target.thread_id!,text,turnInstructions):app.send(target.thread_id!,{text,turnInstructions},{composed:true}))
     return receipt(chats,request,row,'ack:'+id)
   }catch{

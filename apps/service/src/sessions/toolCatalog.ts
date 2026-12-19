@@ -29,7 +29,7 @@ const mentionedTools = [
 
 const historyTool = { type: 'function', name: 'mirai_history', description: 'Read previous conversations of this session after explicit permission in Mirai.',
   inputSchema: { type: 'object', additionalProperties: false, properties: {} } }
-const worktreesTool = {type:'function',name:'mirai_worktrees',description:'List ready worktrees in this activity with their names, paths and IDs.',
+const worktreesTool = {type:'function',name:'mirai_worktrees',description:'List ready worktrees in this activity with their names, paths, project and worktree IDs, branches and source references.',
   inputSchema:{type:'object',properties:{},additionalProperties:false}}
 
 export const sessionNamingInstructions = 'When the session is eligible for automatic naming, evaluate the available conversation context in every normal chat turn, including native commands and messages from other sessions. Only when there is enough context to identify a representative subject or goal, call mirai_suggest_session_names once before completing your response. Do not wait for the work to finish or for the person to request a title. If the topic is genuinely unclear, wait for another turn. An offer is only made once and the person decides whether to use it.'

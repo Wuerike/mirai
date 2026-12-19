@@ -279,7 +279,7 @@ async function awaitRecord<T>(read: () => T | undefined) {
   return assert.fail('Registro esperado não chegou')
 }
 
-async function exerciseDrafts(mode: 'context' | 'zip' | 'description') {
+async function exerciseDrafts(mode: 'context' | 'zip' | 'description' | 'activity') {
   const dir = mkdtempSync(join(tmpdir(), 'mirai-agents-drafts-')), previous = process.env.MIRAI_WORKSPACE_ROOT
   process.env.MIRAI_WORKSPACE_ROOT = join(dir, 'activities')
   const env = { environmentId: 'test' }
@@ -301,6 +301,10 @@ async function exerciseDrafts(mode: 'context' | 'zip' | 'description') {
       await call('chat.send',origin,{text:mode==='zip'?'Crie um ZIP em Rascunhos.':'PACK ctx '+mode})
       const result = await outcome(origin)
       assert.deepEqual(result.root,{path:root,entries:[]},provider)
+      if(mode==='activity') {
+        assert.ok(result.instructions.includes('Activity root: '+JSON.stringify(root)),provider)
+        assert.ok(result.instructions.includes('Activity worktrees: []'),provider)
+      }
       if (mode === 'context' || mode === 'zip')
         assert.ok(result.instructions.includes(`"Rascunhos" ("Drafts") is the activity file root: ${JSON.stringify(root)}`),provider)
       if (mode === 'zip') {
@@ -799,3 +803,5 @@ test('NAME-PROVIDER comando nativo ACP recebe descrição da ferramenta e pode p
   assert.match(response.tool.description,/Only when there is enough context/)
   assert.deepEqual(response.result,{accepted:true})
 })
+
+test('CTXMENT-CTX-01 contexto em quatro providers',()=>exerciseDrafts('activity'))

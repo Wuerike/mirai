@@ -2476,6 +2476,7 @@ function packProviders(allowStop=false) {
   const connections = new Map<string, Active>()
   const opens: string[] = []
   const sends: { thread: string; text: string; priority?: string; sessionMessage?: Content['sessionMessage'] }[] = []
+  const guidance:string[] = []
   const providers: ProviderRegistry = { claude: (cwd, receive) => {
     const state: Active = { receive, closed: false, tools: [], replies: new Map() }
     return {
@@ -2488,8 +2489,9 @@ function packProviders(allowStop=false) {
         connections.set(id, state)
         return id
       },
-      send: async (thread, { text, sessionMessage }, options) => {
+      send: async (thread, { text, sessionMessage, turnInstructions }, options) => {
         sends.push({ thread, text, priority: options?.priority, ...(sessionMessage && {sessionMessage}) })
+        guidance.push(turnInstructions ?? '')
         if (state.turn) throw Error('Turn already running')
         state.turn = randomUUID()
         receive({ kind: 'started', threadId: thread, turnId: state.turn, at: Date.now() })
@@ -2524,7 +2526,7 @@ function packProviders(allowStop=false) {
     assert.equal(response.success, true, response.text)
     return JSON.parse(response.text)
   }
-  return { providers, opens, sends, finish, connections, invoke, result }
+  return { providers, opens, sends, guidance, finish, connections, invoke, result }
 }
 
 async function packWait(predicate: () => boolean) {
@@ -3994,4 +3996,43 @@ test('NAME-EDGE-05 repetição de proposta, conclusão, decisão e criação nã
   assert.deepEqual(readdirSync(path).filter(name=>name.startsWith('retry')),['retry.txt'])
   await assert.rejects(call('files.create',scope,{...filePayload,content:'Substituição'},'different-file-operation'),{code:'EEXIST'})
   assert.equal(readFileSync(join(path,filePayload.path),'utf8'),'Original')
+})
+
+
+test('Contexto atualizado por turno', async t => {
+  const runtime=packProviders()
+  const f=await fixture(t,{providers:runtime.providers})
+  const a=f.checkout(), b=f.checkout('pending')
+  const foreign=(await f.call('workspace.create',env,{title:'Externa',selection:[]})).target as Target
+  const external=f.checkout('Pronta',foreign.workspaceId!,join(f.dir,'externa'))
+  const project=String(f.store.sql.prepare('SELECT project_id FROM worktrees WHERE id=?').get(a.tree)?.project_id)
+  f.store.sql.prepare('UPDATE worktrees SET branch=? WHERE id=?').run('mirai/test',a.tree)
+  f.store.sql.prepare('UPDATE projects SET name=? WHERE id=?').run('Mirai',project)
+  await f.call('chat.send',f.first,{text:'Analise o projeto'})
+  const thread=f.chats.session(f.first).thread_id!
+  const expected={id:a.tree,projectId:project,name:'Mirai',path:a.cwd,branch:'mirai/test',reference:'main'}
+  await t.test('CTXMENT-CTX-02',()=>{
+    assert.ok(runtime.guidance[0].includes(JSON.stringify(expected)))
+    assert.ok(!runtime.guidance[0].includes(b.cwd))
+    assert.ok(!runtime.guidance[0].includes(external.cwd))
+  })
+  await t.test('CTXMENT-CTX-04',()=>assert.match(runtime.guidance[0],/use the worktrees.*mirai_worktrees.*ask the user/i))
+  await t.test('CTXMENT-CTX-05',async()=>assert.deepEqual(await runtime.result(thread,'mirai_worktrees'),[expected]))
+  await t.test('CTXMENT-CTX-07',async()=>{
+    const file=join(f.dir,'externo.txt');writeFileSync(file,'teste')
+    assert.equal((await runtime.result(thread,'mirai_file',{operation:'read',path:file})).content,'teste')
+  })
+  runtime.finish(thread)
+  f.store.sql.prepare('UPDATE projects SET name=? WHERE id=?').run('Mirai novo',project)
+  await f.call('chat.send',f.first,{text:'Continue'})
+  await t.test('CTXMENT-CTX-03',()=>{
+    assert.equal(runtime.opens.length,1)
+    assert.ok(runtime.guidance.at(-1)?.includes(JSON.stringify({...expected,name:'Mirai novo'})))
+  })
+  runtime.finish(thread)
+  f.store.sql.prepare('UPDATE inclusions SET state=? WHERE workspace_id=?').run('pending',f.scope.workspaceId!)
+  await f.call('chat.send',f.first,{text:'Continue'})
+  await t.test('CTXMENT-CTX-06',()=>assert.match(runtime.guidance.at(-1)??'',/Activity worktrees: \[\]/))
+  await t.test('CTXMENT-EDGE-03',()=>assert.match(runtime.guidance.at(-1)??'',/ask the user/i))
+  runtime.finish(thread)
 })

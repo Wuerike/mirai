@@ -330,7 +330,7 @@ async function handle({method,params,id,result,error}){
         await mediatedAccess(probe,scopedTool)
       }
       text='Permissões conferidas'
-    }else text=await namingContext(prompt,instructions,()=>dynamicTools??mcp(),scopedTool,params.model??model)??await draftsContext(prompt,instructions,()=>dynamicTools??mcp(),scopedTool)??await communication(prompt,scopedTool,rejectNative,requestNative)??await answer(prompt,file)
+    }else text=await namingContext(prompt,instructions,()=>dynamicTools??mcp(),scopedTool,params.model??model)??await draftsContext(prompt,[instructions,...params.input.filter(item=>item.type==='text').slice(0,-1).map(item=>item.text)].filter(Boolean).join('\n'),()=>dynamicTools??mcp(),scopedTool)??await communication(prompt,scopedTool,rejectNative,requestNative)??await answer(prompt,file)
     const itemId=randomUUID()
     if(installed)notify('item/agentMessage/delta',{threadId:thread,turnId,itemId,delta:text})
     notify('item/completed',{threadId:thread,turnId,item:{id:itemId,type:'agentMessage',text}})
