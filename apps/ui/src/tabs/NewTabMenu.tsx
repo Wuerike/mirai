@@ -34,7 +34,7 @@ export function NewTabMenu({activity,resourceTarget,open,split}:Props) {
   })
   const key=(id:string)=>{
     const trigger=menu.current?.previousElementSibling
-    return trigger?guidedMenuKey(id,origin.current??trigger):''
+    return trigger?guidedMenuKey(id,origin.current??trigger).split(' ').at(-1)??'':''
   }
   const [draft,setDraft]=useState<Awaited<ReturnType<typeof suggestFile>>>()
   async function nameFile(close:()=>void){

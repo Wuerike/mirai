@@ -432,18 +432,27 @@ export function startKeyboard(){
   const combo=eventKey(event)
   if(!combo)return
   const terminal=target.closest('.xterm')
+  const stop=()=>{event.preventDefault();event.stopImmediatePropagation()}
   const menu=document.querySelector<HTMLElement>('.new-tab-menu:popover-open')
   if(menu&&normalizeKey(combo)==='escape'){
-   guidedSequence.cancel();menu.hidePopover();event.preventDefault();event.stopImmediatePropagation();return
+   guidedSequence.cancel();menu.hidePopover();stop();return
   }
   const keys=sequence.next(combo,target)
   const guided=guidedSequence.resolve(defaultRules(),canonicalRules(),combo,target)
+  if(!guided&&menu&&(menu.contains(target)||target===menu.previousElementSibling)){
+   const options=[...menu.querySelectorAll<HTMLButtonElement>('button[data-shortcut]:not(:disabled)')]
+     .filter(button=>button.dataset.shortcut&&normalizeKey(button.dataset.shortcut)===normalizeKey(combo))
+   if(options.length===1){
+    guidedSequence.cancel()
+    if(!event.repeat)options[0].click()
+    stop();return
+   }
+  }
   const origin=guided?.origin??target
   const inspected=inspectShortcut(keys,origin)
   const {rows,ctx}=inspected
   const {rule,pending,candidates}=guided??inspected
   if(ctx['mirai.scope.app']||ctx.terminalFocus||ctx.editorTextFocus||ctx.filesExplorerFocus){lastContext={ctx,available:rows}}
-  const stop=()=>{event.preventDefault();event.stopImmediatePropagation()}
   if(pending){
    if(!guided){
     const winner=candidates.find(candidate=>candidate.active)?.rule
