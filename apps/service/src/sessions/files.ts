@@ -1,4 +1,4 @@
-import { appError, command, readResourceMention, type Data, type Target } from '@mirai/contracts'
+import { appError, command, resourceMentions, type Data, type Target } from '@mirai/contracts'
 import { isAbsolute, join } from 'node:path'
 import { open, readdir } from 'node:fs/promises'
 import { constants, lstatSync } from 'node:fs'
@@ -94,9 +94,8 @@ export function activityTurnInstructions(chats:Chats,session:ChatSession,text:st
   const root=chats.store.sql.prepare('SELECT path FROM workspaces WHERE id=? AND ready=1').get(session.workspace)?.path
   if(typeof root!=='string')throw appError('activityUnavailable')
   const trees=readyTrees(chats,session.workspace)
-  const mentioned=text.split(/\s+/).flatMap(token=>{
-    const item=readResourceMention(token)
-    if(item?.kind!=='project')return []
+  const mentioned=resourceMentions(text).flatMap(item=>{
+    if(item.kind!=='project')return []
     const tree=trees.find(tree=>tree.projectId===item.id)
     return [`Mentioned project ${item.id}: ${tree?JSON.stringify(tree):'unavailable'}`]
   })

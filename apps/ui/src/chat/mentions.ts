@@ -1,4 +1,4 @@
-import { readResourceMention } from '@mirai/contracts'
+import { readResourceMention, resourceMentionSyntax } from '@mirai/contracts'
 
 /**
  * File mentions shown short in the composer: `@ElasticSearchProbe.cs` stands for
@@ -7,7 +7,10 @@ import { readResourceMention } from '@mirai/contracts'
  */
 export type Mentions = Map<string, string>
 
-const token = /(^|[\t\n\r ])(@"[^"\n]+"|@[^\t\n\r "]+)/g
+// A word joiner distinguishes a selected resource from identical ordinary text in the textarea.
+// Unlike the persisted markup, it occupies no visible space and keeps punctuation outside the chip.
+const marker='\u2060'
+const token = /(^|[\t\n\r ])(@[^\t\n\r ]*?\u2060|@(?:terminal|session|project)\[id=[\w-]+,label=[^\s\]]*\](?=$|[\s.,!?;:)}\]])|@"[^"\n]+"|@[^\t\n\r "]+)/g
 const pathOf = (mention: string) => mention.startsWith('@"') ? mention.slice(2, -1) : mention.slice(1)
 const tokenOf = (path: string) => path.includes(' ') ? `@"${path}"` : `@${path}`
 
@@ -17,13 +20,14 @@ export function shorten(text: string, mentions: Mentions) {
     if (mentions.has(mention)) return whole
     const resource = readResourceMention(mention)
     if (resource) {
-      const name = resource.label.replace(/["\r\n]/g, ' ').trim() || resource.kind
-      const resourceToken = (label:string) => '@'+label.replace(/\s/g,'\u00a0')
+      const name = resource.label.replace(/[\r\n]/g, ' ').trim() || resource.kind
+      const resourceToken = (label:string) => '@'+label.replace(/\s/g,'\u00a0')+marker
       let short = resourceToken(name)
       for (let number=2; mentions.has(short) && mentions.get(short)!==mention; number++) short=resourceToken(`${name} (${number})`)
       mentions.set(short,mention)
       return lead + short
     }
+    if(resourceMentionSyntax(mention))return whole
     const path = pathOf(mention), folder = path.endsWith('/') ? '/' : ''
     if (!path.replace(/\/+$/, '').includes('/')) return whole
     const parts = path.replace(/\/+$/, '').split('/')
@@ -40,7 +44,7 @@ export function shorten(text: string, mentions: Mentions) {
 export function expand(text: string, mentions: Mentions) {
   return text.replace(token, (whole, lead: string, mention: string) => {
     const full = mentions.get(mention)
-    return full ? lead + full : whole
+    return full ? lead + full : lead + mention.replaceAll(marker,'')
   })
 }
 

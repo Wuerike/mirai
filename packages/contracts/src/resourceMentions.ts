@@ -10,11 +10,17 @@ export function readResourceMention(token:string) {
   try{return {kind:match[1] as MentionResource,id:match[2],label:decodeURIComponent(match[3])}}catch{return}
 }
 
+export function resourceMentionSyntax(token:string) {
+  return /^@(terminal|session|project)\[/.test(token)
+}
+
+export function resourceMentions(text:string) {
+  return [...text.matchAll(/(?:^|\s)(@(terminal|session|project)\[id=[\w-]+,label=[^\s\]]*\])(?=$|[\s.,!?;:)}\]])/g)]
+    .flatMap(match=>{const mention=readResourceMention(match[1]);return mention?[mention]:[]})
+}
+
 export function mentionsResource(text:string,kind:MentionResource,id:string) {
-  return text.split(/\s+/).some(token=>{
-    const mention=readResourceMention(token)
-    return mention?.kind===kind && mention.id===id
-  })
+  return resourceMentions(text).some(mention=>mention.kind===kind&&mention.id===id)
 }
 
 

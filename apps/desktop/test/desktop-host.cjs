@@ -75,6 +75,10 @@ async function start() {
       return {ok:false,error:'Retomada interrompida no ensaio'}
     if (request.action==='usage.read' && existsSync(join(dir,'usage-error-'+request.payload.provider)))
       return {ok:false,error:'Conexão de uso interrompida no ensaio'}
+    if(request.action==='files.list'&&request.payload.recursive&&existsSync(join(dir,'mention-list-failure'))){
+      await new Promise(resolve=>setTimeout(resolve,300))
+      return {ok:false,error:'Falha de menções no ensaio'}
+    }
     const fileRequest=fileRequests && ['files.watch','files.list','draft.read','files.reveal','git.status','github.pr'].includes(request.action)
       ? {action:request.action,target:request.target,payload:request.payload}
       : undefined

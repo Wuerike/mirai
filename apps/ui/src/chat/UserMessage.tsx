@@ -1,4 +1,4 @@
-import { readResourceMention } from '@mirai/contracts'
+import { readResourceMention, resourceMentionSyntax } from '@mirai/contracts'
 import { locale } from '../settings/locale'
 import { t } from '../settings/text'
 import { useContext, useLayoutEffect, useRef, useState } from 'react'
@@ -41,7 +41,7 @@ export function UserMessage({ event, handoff, target }: {
   return <div className="user-message" data-received={received || undefined} data-pending={event.payload.pending === true || undefined}>
     {handoff ? <Transfer receipt={handoff} text={text}/> : <div className={`user-bubble${folded ? ' folded' : ''}`} ref={bubble}><MessageImages attachments={event.payload.attachments} target={target}/>
       {received && <strong>{sender ? t('sessionMessageFrom', sender.title) : t('sessionMessageUnknownSender')}</strong>}
-      {mentionParts(text, mention => !!readResourceMention(mention) || mention.includes('/')).map(part => {
+      {mentionParts(text, mention => !!readResourceMention(mention) || (!resourceMentionSyntax(mention) && mention.includes('/'))).map(part => {
         const start=offset
         offset+=part.text.length
         if(part.mention){

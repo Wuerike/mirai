@@ -442,7 +442,7 @@ test('Menções com nomes iguais preservam IDs ao encurtar e expandir o rascunho
   const names=[resourceMention('terminal','abc','Revisão de código'),resourceMention('session','def','Revisão de código')]
   const full=names.join(' ')
   const short=shorten(full,mentions)
-  assert.equal(short,'@Revisão\u00a0de\u00a0código @Revisão\u00a0de\u00a0código\u00a0(2)')
+  assert.equal(short.replaceAll('\u2060',''),'@Revisão\u00a0de\u00a0código @Revisão\u00a0de\u00a0código\u00a0(2)')
   assert.equal(expand(short,mentions),full)
 })
 
@@ -2354,15 +2354,16 @@ test('PACK-001 Lista só a atividade da conexão', async t => {
   await assert.rejects(tool(first, 'mirai_list_sessions', { workspaceId: foreign.workspaceId }))
 })
 
-test('Autoriza somente recursos mencionados no turno humano e pede aprovação ao escrever',async t=>{
+test('CTXMENT-MEN-16 Autoriza somente recursos mencionados no turno humano e pede aprovação ao escrever',async t=>{
   const runtime=packProviders()
   const {call,first,scope,chats,store,create}=await fixture(t,{providers:runtime.providers,accessMode:'ask-for-approval'})
   const peer=await create()
   const foreign=(await call('workspace.create',env,{title:'Outra atividade',selection:[]})).target as Target
   const {id}=await call('terminal.create',scope)
   const {id:foreignId}=await call('terminal.create',foreign)
+  const foreignSession=(await call('session.create',foreign)).target as Target
   const text=[resourceMention('session',peer.sessionId!,'Sessão 2'),resourceMention('terminal',String(id),'Terminal 1'),
-    resourceMention('terminal',String(foreignId),'Outro terminal')].join(' ')
+    resourceMention('terminal',String(foreignId),'Outro terminal'),resourceMention('session',foreignSession.sessionId!,'Outra sessão')].join(' ')
   await call('chat.send',first,{text})
   const thread=chats.session(first).thread_id!
   await packWait(()=>!!runtime.connections.get(thread)?.turn)
@@ -2373,6 +2374,7 @@ test('Autoriza somente recursos mencionados no turno humano e pede aprovação a
   assert.equal(status.running,true)
   assert.equal(status.untrusted,true)
   assert.equal((await runtime.invoke(thread,'mirai_terminal',{id:foreignId,operation:'read'})).success,false)
+  assert.equal((await runtime.invoke(thread,'mirai_session_status',{id:foreignSession.sessionId})).success,false)
   assert.equal((await runtime.invoke(thread,'mirai_session_status',{id:first.sessionId})).success,false)
   const read=await runtime.result(thread,'mirai_terminal',{id,operation:'read',limit:16})
   assert.equal(read.untrusted,true)
@@ -4021,19 +4023,32 @@ test('Contexto atualizado por turno', async t => {
   await t.test('CTXMENT-CTX-07',async()=>{
     const file=join(f.dir,'externo.txt');writeFileSync(file,'teste')
     assert.equal((await runtime.result(thread,'mirai_file',{operation:'read',path:file})).content,'teste')
+    await f.call('session.setAccessMode',f.first,{accessMode:'ask-for-approval'})
+    runtime.finish(thread)
+    await f.call('chat.send',f.first,{text:'Escreva o arquivo'})
+    const writing=runtime.invoke(thread,'mirai_file',{operation:'write',path:'prova.txt',content:'nova'})
+    await packWait(()=>f.store.events(0).some(e=>e.kind==='chat.request'&&e.payload.state==='pending'))
+    const pending=f.store.events(0).findLast(e=>e.kind==='chat.request'&&e.payload.state==='pending')!
+    assert.ok(!existsSync(join(f.path,'prova.txt')))
+    await f.call('chat.respond',f.first,{requestId:pending.payload.requestId,decision:'deny'})
+    assert.equal((await writing).success,false)
+    assert.ok(!existsSync(join(f.path,'prova.txt')))
+    await f.call('session.setAccessMode',f.first,{accessMode:'full-access'})
   })
   runtime.finish(thread)
   f.store.sql.prepare('UPDATE projects SET name=? WHERE id=?').run('Mirai novo',project)
+  f.store.sql.prepare('UPDATE inclusions SET state=? WHERE project_id=(SELECT project_id FROM worktrees WHERE id=?)').run('Pronta',b.tree)
   await f.call('chat.send',f.first,{text:'Continue'})
   await t.test('CTXMENT-CTX-03',()=>{
     assert.equal(runtime.opens.length,1)
     assert.ok(runtime.guidance.at(-1)?.includes(JSON.stringify({...expected,name:'Mirai novo'})))
+    assert.ok(runtime.guidance.at(-1)?.includes(b.cwd))
+    assert.ok(!runtime.guidance.at(-1)?.includes(external.cwd))
   })
   runtime.finish(thread)
   f.store.sql.prepare('UPDATE inclusions SET state=? WHERE workspace_id=?').run('pending',f.scope.workspaceId!)
   await f.call('chat.send',f.first,{text:'Continue'})
   await t.test('CTXMENT-CTX-06',()=>assert.match(runtime.guidance.at(-1)??'',/Activity worktrees: \[\]/))
-  await t.test('CTXMENT-EDGE-03',()=>assert.match(runtime.guidance.at(-1)??'',/ask the user/i))
   runtime.finish(thread)
 })
 
@@ -4056,7 +4071,7 @@ test('Comunicação por nome parcial',async t=>{
   await t.test('CTXMENT-COM-03',async()=>assert.deepEqual(await list('codigo'),{status:'unique',destination:{id:b.sessionId,title:'Revisão de código',available:true}}))
   await t.test('CTXMENT-COM-04',async()=>assert.deepEqual(await list('Revisão'),{status:'ambiguous',candidates:[{id:a.sessionId,title:'Revisão',available:true},{id:b.sessionId,title:'Revisão de código',available:true},{id:c.sessionId,title:'Revisão de arquitetura',available:true}]}))
   await t.test('CTXMENT-COM-05',async()=>assert.deepEqual(await list('financeiro'),{status:'missing'}))
-  await t.test('CTXMENT-COM-06',()=>assert.match(runtime.connections.get(thread)?.instructions??'',/ambiguous or missing.*ask the user.*short IDs/i))
+  await t.test('CTXMENT-COM-06',()=>assert.match(runtime.connections.get(thread)?.instructions??'',/ambiguous or missing.*ask the user.*candidate names and short IDs/i))
   await t.test('CTXMENT-COM-07',async()=>{
     const before=runtime.sends.length
     const reply=await send('revisao','ambiguous')
@@ -4064,14 +4079,29 @@ test('Comunicação por nome parcial',async t=>{
     assert.equal((await send('financeiro','missing')).success,false)
     assert.equal(runtime.sends.length,before)
   })
+  let originalDelivery:Data
   await t.test('CTXMENT-COM-08',async()=>{
-    assert.equal((await send('codigo','delivery')).success,true)
+    const reply=await send('codigo','delivery')
+    assert.equal(reply.success,true)
+    originalDelivery=JSON.parse(reply.text)
     await packWait(()=>runtime.sends.some(item=>item.text==='Olá'))
     assert.equal(runtime.sends.find(item=>item.text==='Olá')?.thread,f.chats.session(b).thread_id)
   })
   await t.test('CTXMENT-COM-09',async()=>{
     assert.equal((await list('codigo')).destination.id,b.sessionId)
     assert.equal((await runtime.invoke(thread,'mirai_send_message',{id:external.sessionId,text:'Não enviar',operationId:'foreign'})).success,false)
+    await f.call('session.setAccessMode',f.first,{accessMode:'ask-for-approval'})
+    runtime.finish(thread)
+    await f.call('chat.send',f.first,{text:'Envie para arquitetura'})
+    const before=runtime.sends.length
+    const request=await send('arquitetura','restricted')
+    assert.equal(request.success,true)
+    await packWait(()=>f.store.events(0).some(e=>e.kind==='chat.request'&&e.payload.state==='pending'))
+    await f.call('chat.respond',f.first,{requestId:approvalCard(f.store,f.first),decision:'deny'})
+    await packWait(()=>queued(f.store,c).length===0)
+    const repeated=await send('arquitetura','restricted')
+    assert.equal(JSON.parse(repeated.text).delivery,'denied')
+    assert.equal(runtime.sends.length,before)
   })
   await t.test('CTXMENT-COM-10',async()=>{
     for(const name of ['  ',23]){
@@ -4081,7 +4111,10 @@ test('Comunicação por nome parcial',async t=>{
   })
   await t.test('CTXMENT-EDGE-04',async()=>{
     await f.call('session.rename',b,{title:'Implementação'})
-    assert.equal((await send('codigo','delivery')).success,true)
+    const retry=await send('codigo','delivery')
+    assert.equal(retry.success,true)
+    const result=JSON.parse(retry.text)
+    assert.deepEqual({...result,delivery:undefined},{...originalDelivery,delivery:undefined})
     assert.equal(runtime.sends.filter(item=>item.text==='Olá').length,1)
   })
   await t.test('CTXMENT-COM-11',async()=>{
@@ -4102,8 +4135,18 @@ test('Identidade de menções', async t=>{
   await t.test('CTXMENT-MEN-05',()=>{
     assert.deepEqual(readResourceMention(project),{kind:'project',id:'id-a',label:'Mirai versão'})
     assert.equal(expand(short,map),full)
+    const literal='Literal @Review and '+resourceMention('session','one','Review')
+    const mixed:Mentions=new Map()
+    assert.equal(expand(shorten(literal,mixed),mixed),literal)
+    const punctuation=resourceMention('session','one','Review')+','
+    const punctuated:Mentions=new Map()
+    assert.equal(expand(shorten(punctuation,punctuated),punctuated),punctuation)
+    assert.ok(mentionsResource(punctuation,'session','one'))
   })
   await t.test('CTXMENT-MEN-07',()=>{
+    const duplicate=resourceMention('session','id-d','Mirai versão')
+    const both:Mentions=new Map()
+    assert.equal(expand(shorten(session+' '+duplicate,both),both),session+' '+duplicate)
     const stored=expand('Antes '+short+' depois',map), restored:Mentions=new Map()
     assert.equal(expand(shorten(stored,restored),restored),stored)
     assert.equal(restored.size,3)
@@ -4119,7 +4162,7 @@ test('Identidade de menções', async t=>{
     const legacyMap:Mentions=new Map()
     assert.equal(expand(shorten(legacy,legacyMap),legacyMap),legacy)
   })
-  await t.test('CTXMENT-MEN-16',()=>{
+  await t.test('Codec distingue identidade e tipo',()=>{
     assert.ok(mentionsResource(session,'session','id-b'))
     assert.ok(!mentionsResource(project,'session','id-a'))
     assert.ok(!mentionsResource(terminal,'terminal','id-b'))
@@ -4130,10 +4173,11 @@ test('Identidade de menções', async t=>{
     assert.equal(expand(shorten(files,fileMap),fileMap),files)
   })
   await t.test('CTXMENT-EDGE-02',()=>{
-    const invalid='@session[id=abc,label=%ZZ]'
-    assert.equal(readResourceMention(invalid),undefined)
-    assert.equal(mentionsResource(invalid,'session','abc'),false)
-    assert.equal(shorten(invalid,new Map()),invalid)
+    for(const invalid of ['@session[id=abc,label=%ZZ]','@session[id=abc,label=%ZZ/foo]','@session[id=abc,label=bad label]']){
+      assert.equal(readResourceMention(invalid),undefined)
+      assert.equal(mentionsResource(invalid,'session','abc'),false)
+      assert.equal(shorten(invalid,new Map()),invalid)
+    }
   })
   const runtime=packProviders(),f=await fixture(t,{providers:runtime.providers})
   const checkout=f.checkout(),id=String(f.store.sql.prepare('SELECT project_id FROM worktrees WHERE id=?').get(checkout.tree)?.project_id)
@@ -4142,7 +4186,11 @@ test('Identidade de menções', async t=>{
   const outsideId=String(f.store.sql.prepare('SELECT project_id FROM worktrees WHERE id=?').get(outside.tree)?.project_id)
   const text=resourceMention('project',id,'Nome antigo')+' '+resourceMention('project',outsideId,'Externa')
   await f.call('chat.send',f.first,{text})
-  await t.test('CTXMENT-MEN-06',()=>assert.match(runtime.guidance[0],new RegExp('Mentioned project '+id+': .*'+checkout.tree)))
+  await t.test('CTXMENT-MEN-06',()=>{
+    assert.ok(runtime.guidance[0].includes('Mentioned project '+id+': '+JSON.stringify({id:checkout.tree,projectId:id,name:'api',path:checkout.cwd,branch:null,reference:'main'})))
+    assert.equal(runtime.sends[0].text,text)
+    assert.equal(f.store.events(0).findLast(e=>e.kind==='chat.message'&&e.payload.role==='user')?.payload.text,text)
+  })
   await t.test('CTXMENT-EDGE-01',()=>{
     assert.ok(!runtime.guidance[0].includes(outside.cwd))
     assert.ok(runtime.guidance[0].includes('Mentioned project '+outsideId+': unavailable'))
@@ -4151,5 +4199,8 @@ test('Identidade de menções', async t=>{
   runtime.finish(thread)
   f.store.sql.prepare('UPDATE inclusions SET state=? WHERE project_id=?').run('pending',id)
   await f.call('chat.send',f.first,{text})
-  assert.ok(runtime.guidance.at(-1)?.includes('Mentioned project '+id+': unavailable'))
+  await t.test('CTXMENT-EDGE-03',()=>{
+    assert.ok(runtime.guidance.at(-1)?.includes('Mentioned project '+id+': unavailable'))
+    assert.ok(!runtime.guidance.at(-1)?.includes(checkout.cwd))
+  })
 })
