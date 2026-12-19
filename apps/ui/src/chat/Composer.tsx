@@ -412,7 +412,10 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
         {mentionParts(draft, mention => mentions.current.has(mention)).map(part => {
           const start=offset
           offset+=part.text.length
-          if(part.mention)return <mark key={start} title={mentions.current.get(part.text)} data-resource={readResourceMention(mentions.current.get(part.text)??'')?.kind}>{part.text}</mark>
+          if(part.mention){
+            const full=mentions.current.get(part.text), resource=readResourceMention(full??'')
+            return <mark key={start} title={resource?.label??full} data-resource={resource?.kind}>{part.text}</mark>
+          }
           return skillParts(part.text,visibleSkills,start).map(piece=>piece.path?<mark key={piece.start} data-resource="skill" title={piece.path}>{piece.text}</mark>:renderBullets(piece.text,piece.start))
         })}{'\u200b'}
       </div>

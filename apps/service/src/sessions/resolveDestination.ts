@@ -1,7 +1,7 @@
 import { appError, mentionNameKey } from '@mirai/contracts'
 import type { DirectoryDestination } from './directory'
 
-export function resolveDestination<T extends DirectoryDestination>(destinations: T[], name: unknown) {
+export function resolveDestination<T extends Pick<DirectoryDestination,'title'>>(destinations: T[], name: unknown) {
   if (typeof name !== 'string' || !name.trim()) throw appError('invalidName')
   const key = mentionNameKey(name)
   const candidates = destinations.filter(destination => mentionNameKey(destination.title).includes(key))

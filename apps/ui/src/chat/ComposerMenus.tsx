@@ -191,13 +191,13 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
   const note = !items.length && !codexCommandsLoading && (inline?t('codexSkillEmpty'):pending ? t('loading') : source.error ?? (kind==='/' ? t('noCommands') : t('noMentionMatches')))
   function option(item:Item,icon?:'file'|'terminal'|'chat'|'project') {
     const index=items.indexOf(item)
-    const duplicate=item.group && item.group!=='file' && items.some(other=>other!==item && other.group===item.group && mentionNameKey(other.label)===mentionNameKey(item.label))
-    const id=duplicate ? item.key.split(':').at(-1) : undefined
+    const matchesByName=item.group&&item.group!=='file'?items.filter(other=>other.group===item.group&&mentionNameKey(other.label)===mentionNameKey(item.label)):[]
+    const position=matchesByName.length>1?matchesByName.indexOf(item)+1:undefined
     return <button key={item.key} type="button" role="option" aria-selected={index===active} tabIndex={-1}
       onMouseDown={event=>event.preventDefault()} onMouseEnter={()=>setActive(index)} onClick={()=>choose(item)}>
       {icon && <Icon name={icon}/>}<span>{item.skill ?
         <strong className="codex-skill-name"><span>{item.label}</span><SkillOriginIcon skill={item.skill}/></strong> :
-        <strong>{item.label}{id && <small title={id}>{' · '+id.slice(0,8)}</small>}</strong>}
+        <strong>{item.label}{position!==undefined && <small>{' · '+position}</small>}</strong>}
         {item.description && <small>{item.description}</small>}{item.argumentHint && <small className="command-argument">{item.argumentHint}</small>}</span>
     </button>
   }

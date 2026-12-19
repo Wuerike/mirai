@@ -3,6 +3,7 @@ import type { en, enErrors } from './en.ts'
 export const ptBRErrors = {
   invalidSessionDestination: "Escolha uma sessão pelo ID ou pelo nome completo exibido",
   sessionDestinationNotFound: "Nenhum destino correspondente nesta atividade",
+  resourceHumanTurnRequired: "Esta operação exige um pedido direto do usuário no turno atual",
   resourceMentionRequired: "Mencione este terminal ou sessão na mensagem atual para conceder acesso",
   sessionMessageDenied: "O envio foi negado antes do início do turno no destino",
   sessionToolDenied: "Aprovação negada para a ferramenta {0}",

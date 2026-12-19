@@ -78,11 +78,11 @@ export async function communication(prompt, call, rejectNative, requestNative) {
     assert.equal(list.status, 'unique')
     const [provider,session,terminal]=prompt.slice(10).split(' ')
     const id=token=>/\[id=([^,]+)/.exec(token)?.[1]
-    assert.equal(id(session),list.destination.id)
-    const status=JSON.parse(await call('mirai_session_status',{id:id(session)}))
+    if(session)assert.equal(id(session),list.destination.id)
+    const status=JSON.parse(await call('mirai_session_status',session?{id:id(session)}:{name:'destino pack'}))
     assert.equal(status.title,'Destino PACK')
     assert.equal(status.untrusted,true)
-    const output=JSON.parse(await call('mirai_terminal',{id:id(terminal),operation:'read',limit:32}))
+    const output=JSON.parse(await call('mirai_terminal',{...(terminal?{id:id(terminal)}:{name:'terminal 1'}),operation:'read',limit:32}))
     assert.equal(output.untrusted,true)
     assert.equal(typeof output.output,'string')
     const text = 'Comprovante ' + provider

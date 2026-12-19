@@ -1,18 +1,37 @@
 import { stripVTControlCharacters } from 'node:util'
-import { appError, command, mentionsResource, type Data, type MentionResource } from '@mirai/contracts'
-import { terminal, terminalClaude } from '../environment/terminal'
+import { appError, command, type Data } from '@mirai/contracts'
+import { terminal, terminalClaude, openTerminals } from '../environment/terminal'
 import { archived } from '../lifecycle/archive'
 import { humanTurnPrompt } from './accessState'
 import type { Chats, ChatSession } from './chats'
 import { activityDirectory, checkDirectoryScope, describeDestination } from './directory'
 import { queued } from './queue'
+import { resolveDestination } from './resolveDestination'
 
-function authorize(chats:Chats,origin:ChatSession,turn:string|undefined,kind:MentionResource,id:unknown) {
+function authorize(chats:Chats,origin:ChatSession,turn:string|undefined) {
   if(archived(chats.store,origin.workspace))throw appError('activityArchived')
-  const prompt=humanTurnPrompt(chats.store,origin,turn,true)
-  if(typeof id!=='string' || !prompt || !mentionsResource(prompt.text,kind,id))
-    throw appError('resourceMentionRequired')
-  return id
+  if(!humanTurnPrompt(chats.store,origin,turn,true))throw appError('resourceHumanTurnRequired')
+}
+
+function selectResource<T extends {id:string;title:string}>(destinations:T[],args:Data) {
+  const {id,name}=args
+  if((id===undefined)===(name===undefined)||(id!==undefined&&(typeof id!=='string'||!id.trim())))
+    throw appError('invalidSessionDestination')
+  if(name!==undefined)return resolveDestination(destinations,name)
+  const destination=destinations.find(item=>item.id===id)
+  return destination?{status:'unique' as const,destination}:undefined
+}
+
+function terminalDirectory(chats:Chats,origin:ChatSession) {
+  if(archived(chats.store,origin.workspace))throw appError('activityArchived')
+  return openTerminals(chats.store,chats.target(origin)).map(item=>({id:item.id,title:/^\d+$/.test(item.name)?`Terminal ${item.name}`:item.name,path:item.path}))
+}
+
+export function listTerminals(chats:Chats,origin:ChatSession,args:Data) {
+  checkDirectoryScope(args,['name'])
+  const terminals=terminalDirectory(chats,origin)
+  if(args.name===undefined)return {terminals}
+  return resolveDestination(terminals,args.name)
 }
 
 /** Terminal cursors count UTF-16 units, as they do for the UI terminal stream. */
@@ -40,8 +59,12 @@ export function terminalOutput(output:string,end:number,after?:number,limit=8192
 }
 
 export async function mentionedTerminal(chats:Chats,origin:ChatSession,turn:string|undefined,args:Data) {
-  checkDirectoryScope(args,['id','operation','input','after','limit'])
-  const id=authorize(chats,origin,turn,'terminal',args.id)
+  checkDirectoryScope(args,['id','name','operation','input','after','limit'])
+  authorize(chats,origin,turn)
+  const result=selectResource(terminalDirectory(chats,origin),args)
+  if(!result)throw appError('terminalUnavailableForThisTarget')
+  if(result.status!=='unique')return result
+  const id=result.destination.id
   const target=chats.target(origin)
   if(args.operation==='read') {
     const {after,limit}=args
@@ -58,16 +81,20 @@ export async function mentionedTerminal(chats:Chats,origin:ChatSession,turn:stri
   await chats.authorizeTool(origin,turn,{
     kind:'approval',tool:'mirai_terminal',access:'terminal',input:{terminal:name,id,input:args.input},
   })
-  authorize(chats,chats.session(target),turn,'terminal',id)
+  authorize(chats,chats.session(target),turn)
   await terminal(chats.store,command('terminal.write',target,{id,input:args.input}))
   return {written:true}
 }
 
 export function mentionedSessionStatus(chats:Chats,origin:ChatSession,turn:string|undefined,args:Data) {
-  checkDirectoryScope(args,['id'])
-  const id=authorize(chats,origin,turn,'session',args.id)
-  const destination=activityDirectory(chats,chats.target(origin)).find(item=>item.id===id)
-  if(id===origin.id || !destination?.session || !destination.available)throw appError('sessionDestinationUnavailable')
+  checkDirectoryScope(args,['id','name'])
+  authorize(chats,origin,turn)
+  const result=selectResource(activityDirectory(chats,chats.target(origin)),args)
+  if(!result)throw appError('sessionDestinationUnavailable')
+  if(result.status==='ambiguous')return {status:result.status,candidates:result.candidates.map(describeDestination)}
+  if(result.status==='missing')return result
+  const destination=result.destination,id=destination.id
+  if(id===origin.id || !destination.session || !destination.available)throw appError('sessionDestinationUnavailable')
   const {store}=chats
   const recipient=chats.target(destination.session)
   const turnState=store.sql.prepare(`SELECT kind FROM events WHERE json_extract(target,'$.sessionId')=? AND

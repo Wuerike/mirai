@@ -18,7 +18,7 @@ import { clearGrants, initGrants } from './permissions'
 import { initAttachments, loadImages, readImages, saveImages, withoutImages } from './attachments'
 import { changeSession } from './lifecycle'
 import { checkDirectoryScope, listSessions } from './directory'
-import { mentionedSessionStatus, mentionedTerminal } from './mentionedResources'
+import { mentionedSessionStatus, mentionedTerminal, listTerminals } from './mentionedResources'
 import { confirmInHistory, sendSessionMessage } from './message'
 import { activitySessionTitles, expirePendingTitleOffer, publishTitleOffer } from './titles'
 import { sessionTools, sessionToolInstructions, sessionNamingInstructions } from './toolCatalog'
@@ -51,7 +51,7 @@ export function textField(value: unknown, label: keyof typeof fieldCodes): strin
 
 /** Bytes of a tool output kept in chat_outputs. */
 const maxOutput = 1 << 20
-const catalogVersion = 7
+const catalogVersion = 8
 const modeInstructions: Record<AccessMode,string> = {
   'ask-for-approval': 'This turn uses Ask for approval. Reading and searching local files is allowed. Mirai asks before edits, commands, network access or external tool calls that still require approval.',
   'full-access': 'This turn uses Full access. Use native tools to edit files and run commands beyond the activity when the task calls for it. Mirai does not require tool approval in this mode.',
@@ -558,6 +558,7 @@ export class Chats {
     if (event.tool==='mirai_suggest_session_names') return this.proposeTitle(origin,event)
     if (event.tool==='mirai_create_session') return JSON.stringify(this.createFromSession(origin,args))
     if (event.tool==='mirai_list_sessions') return JSON.stringify(listSessions(this, this.target(origin), args))
+    if (event.tool==='mirai_list_terminals') return JSON.stringify(listTerminals(this,origin,args))
     if (event.tool==='mirai_terminal')
       return JSON.stringify(await mentionedTerminal(this,origin,event.turnId,args))
     if (event.tool==='mirai_session_status') return JSON.stringify(mentionedSessionStatus(this,origin,event.turnId,args))

@@ -2354,7 +2354,7 @@ test('PACK-001 Lista só a atividade da conexão', async t => {
   await assert.rejects(tool(first, 'mirai_list_sessions', { workspaceId: foreign.workspaceId }))
 })
 
-test('CTXMENT-MEN-16 Autoriza somente recursos mencionados no turno humano e pede aprovação ao escrever',async t=>{
+test('CTXMENT-MEN-16 Autoriza recursos no turno humano e pede aprovação ao escrever',async t=>{
   const runtime=packProviders()
   const {call,first,scope,chats,store,create}=await fixture(t,{providers:runtime.providers,accessMode:'ask-for-approval'})
   const peer=await create()
@@ -4071,7 +4071,7 @@ test('Comunicação por nome parcial',async t=>{
   await t.test('CTXMENT-COM-03',async()=>assert.deepEqual(await list('codigo'),{status:'unique',destination:{id:b.sessionId,title:'Revisão de código',available:true}}))
   await t.test('CTXMENT-COM-04',async()=>assert.deepEqual(await list('Revisão'),{status:'ambiguous',candidates:[{id:a.sessionId,title:'Revisão',available:true},{id:b.sessionId,title:'Revisão de código',available:true},{id:c.sessionId,title:'Revisão de arquitetura',available:true}]}))
   await t.test('CTXMENT-COM-05',async()=>assert.deepEqual(await list('financeiro'),{status:'missing'}))
-  await t.test('CTXMENT-COM-06',()=>assert.match(runtime.connections.get(thread)?.instructions??'',/ambiguous or missing.*ask the user.*candidate names and short IDs/i))
+  await t.test('CTXMENT-COM-06',()=>assert.match(runtime.connections.get(thread)?.instructions??'',/ambiguous or missing.*ask the user.*numbered options/i))
   await t.test('CTXMENT-COM-07',async()=>{
     const before=runtime.sends.length
     const reply=await send('revisao','ambiguous')
@@ -4203,4 +4203,56 @@ test('Identidade de menções', async t=>{
     assert.ok(runtime.guidance.at(-1)?.includes('Mentioned project '+id+': unavailable'))
     assert.ok(!runtime.guidance.at(-1)?.includes(checkout.cwd))
   })
+})
+
+
+test('NATURAL-01 usa nomes em consultas e interações com sessões e terminais',async t=>{
+  const runtime=packProviders(),f=await fixture(t,{providers:runtime.providers,accessMode:'ask-for-approval'})
+  const peer=await f.create(),other=await f.create()
+  await f.call('session.rename',peer,{title:'Sessão 4'})
+  await f.call('session.rename',other,{title:'Sessão 40'})
+  const a=await f.call('terminal.create',f.scope),b=await f.call('terminal.create',f.scope)
+  await f.call('terminal.rename',f.scope,{id:b.id,name:'Revisão de logs'})
+  const outside=(await f.call('workspace.create',env,{title:'Outra atividade',selection:[]})).target as Target
+  const external=(await f.call('session.create',outside,{title:'Externa'})).target as Target
+  const externalTerminal=await f.call('terminal.create',outside)
+  await f.call('chat.send',peer,{text:'Trabalho em andamento'})
+  const peerThread=f.chats.session(peer).thread_id!
+  runtime.connections.get(peerThread)!.receive({kind:'item',threadId:peerThread,turnId:runtime.connections.get(peerThread)!.turn!,item:{kind:'text',itemId:'status-natural',text:'Analisando os testes',streaming:false,at:Date.now()}})
+  await f.call('chat.send',f.first,{text:'O que tem na sessão 4? Leia o terminal 1 e o de revisão de logs.'})
+  const thread=f.chats.session(f.first).thread_id!
+  const status=async(args:Data)=>runtime.result(thread,'mirai_session_status',args)
+  const read=async(args:Data)=>runtime.result(thread,'mirai_terminal',{...args,operation:'read'})
+  const ambiguous=await status({name:'SESSAO 4'})
+  assert.equal(ambiguous.status,'ambiguous')
+  assert.deepEqual(ambiguous.candidates.map((item:Data)=>item.title),['Sessão 4','Sessão 40'])
+  assert.deepEqual(await status({name:'inexistente'}),{status:'missing'})
+  await f.call('session.rename',other,{title:'Outra revisão'})
+  const found=await status({name:'sessao 4'})
+  assert.equal(found.title,'Sessão 4')
+  assert.equal(found.running,true)
+  assert.equal(found.lastAssistantMessage,'Analisando os testes')
+  assert.deepEqual(await status({id:peer.sessionId}),found)
+  assert.equal((await runtime.invoke(thread,'mirai_session_status',{id:external.sessionId})).success,false)
+  assert.equal((await runtime.invoke(thread,'mirai_terminal',{id:externalTerminal.id,operation:'read'})).success,false)
+  assert.equal((await read({name:'terminal 1'})).untrusted,true)
+  assert.equal((await read({name:'REVISAO DE LOGS'})).untrusted,true)
+  const terminals=await runtime.result(thread,'mirai_list_terminals')
+  assert.deepEqual(terminals.terminals.map((item:Data)=>[item.id,item.title]),[[a.id,'Terminal 1'],[b.id,'Revisão de logs']])
+  await f.call('terminal.rename',f.scope,{id:a.id,name:'Revisão'})
+  assert.equal((await read({name:'revisao'})).status,'ambiguous')
+  assert.deepEqual(await read({name:'inexistente'}),{status:'missing'})
+  for(const decision of ['deny','allow']){
+    const write=runtime.invoke(thread,'mirai_terminal',{name:'revisao de logs',operation:'write',input:'teste'})
+    await packWait(()=>f.store.events(0).findLast(e=>e.kind==='chat.request')?.payload.state==='pending')
+    const card=f.store.events(0).findLast(e=>e.kind==='chat.request'&&e.payload.state==='pending')!
+    assert.equal((card.payload.input as Data).id,b.id)
+    await f.call('chat.respond',f.first,{requestId:card.payload.requestId,decision})
+    assert.equal((await write).success,decision==='allow')
+  }
+  assert.match(runtime.connections.get(thread)?.instructions??'',/never (?:show|expose).*IDs/i)
+  runtime.finish(thread)
+  await f.call('chat.send',f.first,{text:'Leia a revisão de logs',composed:true})
+  assert.equal((await runtime.invoke(thread,'mirai_terminal',{name:'revisao de logs',operation:'read'})).success,false)
+  assert.equal((await runtime.invoke(thread,'mirai_session_status',{name:'sessao 4'})).success,false)
 })

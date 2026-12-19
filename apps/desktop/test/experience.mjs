@@ -9754,10 +9754,10 @@ test('CTXMENT-UI jornada de menções na mesma atividade',async t=>{
   })
   await t.test('CTXMENT-MEN-03',async()=>{
     await waitFor(page,()=>[...document.querySelectorAll('.composer-menu [role=option] strong small')].length>=2)
-    const ids=await page.eval(()=>[...document.querySelectorAll('.composer-menu [role=option] strong small')].map(el=>el.title))
-    assert.ok(ids.includes(peer.sessionId)&&ids.includes(other.sessionId))
+    const labels=await page.eval(()=>[...document.querySelectorAll('.composer-menu [role=option] strong small')].map(el=>({text:el.textContent,title:el.title})))
+    assert.deepEqual(labels,[{text:' · 1',title:''},{text:' · 2',title:''}])
   })
-  await page.eval((sel,id)=>[...document.querySelectorAll(sel)].find(el=>el.querySelector('small[title="'+id+'"]'))?.click(),options,peer.sessionId)
+  await page.eval(sel=>[...document.querySelectorAll(sel)].find(el=>el.querySelector('strong')?.textContent==='Revisão de código · 1')?.click(),options)
   await t.test('CTXMENT-MEN-04',async()=>{
     await waitFor(page,()=>document.querySelector('.composer-marks mark[data-resource=session]')?.textContent.replaceAll('\u00a0',' ').replaceAll('\u2060','')==='@Revisão de código')
     assert.ok(!(await page.eval(sel=>document.querySelector(sel).value,textarea)).includes('"'))

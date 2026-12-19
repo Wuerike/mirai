@@ -12,7 +12,7 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises'
 import {copyFileSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,writeFileSync} from 'node:fs'
 import {delimiter,join,resolve} from 'node:path'
 import {tmpdir} from 'node:os'
-import {command,resourceMention,type Target} from '@mirai/contracts'
+import {command,type Target} from '@mirai/contracts'
 import {Store} from '../src/storage/database'
 import {chatsFor,dispatch} from '../src/commands'
 import {closeTerminals} from '../src/environment/terminal'
@@ -236,8 +236,7 @@ async function scopedCommunication(deny: boolean) {
     const destination = (await call('session.create', scope, { title: 'Destino' })).target as Target
     const external = (await call('session.create', outside, {})).target as Target
     for (const target of [destination, external]) await call('session.rename', target, { title: 'Destino PACK' })
-    const terminal = deny ? '' : String((await call('terminal.create',scope)).id)
-    const mentions = deny ? '' : ' '+resourceMention('session',destination.sessionId!,'Destino PACK')+' '+resourceMention('terminal',terminal,'Terminal 1')
+    if(!deny)await call('terminal.create',scope)
     const records = () => store.events(0, 2048)
     for (const provider of ['claude', 'codex', 'opencode', 'copilot']) {
       const origin = (await call('session.create', scope, { provider, accessMode: 'full-access' })).target as Target
@@ -245,7 +244,7 @@ async function scopedCommunication(deny: boolean) {
         // A resumed conversation created by an older Mirai only has its old dynamic tools.
         store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run('codex-legado', origin.sessionId!)
       }
-      await call('chat.send', origin, { text: deny ? 'PACK-DENY' : 'PACK-SEND ' + provider + mentions })
+      await call('chat.send', origin, { text: deny ? 'PACK-DENY' : 'PACK-SEND ' + provider })
       const outcome = () => records().find(e => e.target.sessionId === origin.sessionId && e.kind === 'turn.completed')
       for (let i = 0; i < 100 && !outcome(); i++) await new Promise(resolve => setTimeout(resolve, 20))
       assert.equal(outcome()?.payload.status, 'completed', provider)
