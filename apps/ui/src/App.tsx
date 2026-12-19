@@ -56,7 +56,9 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   const [guideIssue,setGuideIssue]=useState<{message:string;status?:'skipped'|'completed'}|undefined>(firstUseError?{message:firstUseError}:undefined)
   const suppressNextSetup=useRef(skipInitialAgentSetup)
   const language = useLocale()
-  const [activityMenu,setActivityMenu]=useState<{key:string;x:number;y:number;origin:HTMLElement}>()
+  // A close notification can arrive after another gesture has opened the same activity menu.
+  const menuOpening=useRef(0)
+  const [activityMenu,setActivityMenu]=useState<{opening:number;key:string;x:number;y:number;origin:HTMLElement}>()
   const [activityMenuError,setActivityMenuError]=useState<{key:string;message:string}>()
   const [endIssue, setEndIssue] = useState<{row:string; target:Target; error:unknown}>()
   const [resolution, setResolution] = useState<string>()
@@ -309,7 +311,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     function showMenu(origin:HTMLElement,x:number,y:number){
       origin.focus({preventScroll:true})
       setActivityMenuError(undefined)
-      setActivityMenu({key,x,y,origin})
+      setActivityMenu({opening:++menuOpening.current,key,x,y,origin})
     }
     return <div key={sessionKey(a.target)} className="nav-activity">
       <RenameActivity activity={a} disabled={!env?.connected} onContextMenu={event=>{
@@ -337,8 +339,8 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
             aria-current={managing && activity===a ? 'page' : undefined} onClick={()=>navigate(a.target,'manage')}><Icon name="settings"/></button>
         </div>
       </>}</RenameActivity>
-      {activityMenu?.key===key&&<ActivityContextMenu activity={a} connected={!!env?.connected} hasEnded={!!group?.ended.length}
-        position={activityMenu} close={()=>setActivityMenu(undefined)} error={message=>setActivityMenuError({key,message})}
+      {activityMenu?.key===key&&<ActivityContextMenu key={activityMenu.opening} activity={a} connected={!!env?.connected} hasEnded={!!group?.ended.length}
+        position={activityMenu} close={()=>setActivityMenu(current=>current===activityMenu?undefined:current)} error={message=>setActivityMenuError({key,message})}
         open={item=>{
           if(item.kind==='session'){focusComposer.current=sessionKey(item.target);navigate(item.target)}
           else {navigate(a.target);void update(a.target,{open:item})}

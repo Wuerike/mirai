@@ -9131,7 +9131,8 @@ async function openActivityMenu(page,selector=otherActivityLink,key){
   const [x,y]=await page.eval(selector=>{const r=document.querySelector(selector).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]},selector)
   await page.clickAt(x,y,1,'right')
  }
- await waitFor(page,()=>document.querySelector('.context-menu:popover-open'))
+ try{await waitFor(page,()=>document.querySelector('.context-menu:popover-open'))}
+ catch(cause){throw Error(`Menu de atividade não abriu com ${key??'clique direito'}`,{cause})}
 }
 const activityMenuItems=page=>page.eval(()=>[...document.querySelectorAll('.context-menu:popover-open [role=menuitem]')].map(button=>[button.textContent,button.disabled]))
 async function activityMenuAction(page,label){
@@ -9144,12 +9145,26 @@ async function endOtherSession(page,other){await packCommand(page,'session.end',
 
 test('NAME-02 AC-01 menu por clique direito, Shift+F10 e tecla Menu de contexto',async t=>{
  const {page,original}=await twoNamingActivities(t)
+ const expected=[['Nova sessão',false],['Novo terminal',false],['Ver sessões encerradas',true],['Renomear atividade',false],['Gerenciar atividade',false]]
  for(const key of [undefined,'Shift+F10','ContextMenu']){
   await openActivityMenu(page,otherActivityLink,key)
-  assert.deepEqual(await activityMenuItems(page),[['Nova sessão',false],['Novo terminal',false],['Ver sessões encerradas',true],['Renomear atividade',false],['Gerenciar atividade',false]])
+  assert.deepEqual(await activityMenuItems(page),expected)
   assert.ok(await page.eval(original=>document.querySelector('.workspace-bar').textContent.includes(original),original))
   await page.key('Escape');await waitFor(page,()=>!document.querySelector('.context-menu:popover-open'))
  }
+ // Reopen at the same anchor before the previous popover's asynchronous close notification.
+ await openActivityMenu(page,otherActivityLink,'Shift+F10')
+ const closed=await page.eval(selector=>{
+  document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))
+  const closed=!document.querySelector('.context-menu:popover-open')
+  const link=document.querySelector(selector);link.focus()
+  link.dispatchEvent(new KeyboardEvent('keydown',{key:'ContextMenu',bubbles:true,cancelable:true}))
+  return closed
+ },otherActivityLink)
+ assert.equal(closed,true,'Escape closes the previous popover synchronously')
+ await waitFor(page,()=>document.querySelector('.context-menu:popover-open'))
+ assert.deepEqual(await activityMenuItems(page),expected)
+ assert.ok(await page.eval(original=>document.querySelector('.workspace-bar').textContent.includes(original),original))
 })
 test('NAME-02 AC-02 sessão criada na atividade inativa com preferências e aba selecionada',async t=>{
  const {page,other}=await twoNamingActivities(t)
