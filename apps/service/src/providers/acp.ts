@@ -190,7 +190,7 @@ export class AcpConversation implements ChatProvider {
     const turnId=randomUUID(),at=Date.now()
     this.turn=turnId
     const message=providerMessageText(content)
-    const context=command?'':[this.instructions,this.note].filter(Boolean).join('\n\n')
+    const context=command?'':[this.instructions,this.note,content.turnInstructions].filter(Boolean).join('\n\n')
     const prompt=[...context?[{type:'text',text:context,annotations:{audience:['assistant']}}]:[],
       ...(content.images??[]).map(i=>({type:'image',mimeType:i.mediaType,data:i.data})),{type:'text',text:message}]
     if(!command)this.instructions=this.note=''
@@ -209,11 +209,11 @@ export class AcpConversation implements ChatProvider {
       ?appError('githubCopilotRequiresSignInAuthenticateTheCopilot').message:String(error),error instanceof RpcRequestError?'other':undefined))
     return turnId
   }
-  async sendReviewed(thread:string,text:string){
+  async sendReviewed(thread:string,text:string,turnInstructions?:string){
     let resolve!:()=>void,reject!:(e:Error)=>void
     const receipt=new Promise<void>((ok,no)=>{resolve=ok;reject=no})
     this.acknowledge={resolve,reject}
-    try{const [id]=await Promise.all([this.send(thread,{text}),receipt]);return id}
+    try{const [id]=await Promise.all([this.send(thread,{text,turnInstructions}),receipt]);return id}
     finally{this.acknowledge=undefined}
   }
   async interrupt(){this.rpc?.notify('session/cancel',{sessionId:this.thread})}

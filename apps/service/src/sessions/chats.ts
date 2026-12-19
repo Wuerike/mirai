@@ -21,7 +21,7 @@ import { checkDirectoryScope, listSessions } from './directory'
 import { mentionedSessionStatus, mentionedTerminal } from './mentionedResources'
 import { confirmInHistory, sendSessionMessage } from './message'
 import { activitySessionTitles, expirePendingTitleOffer, publishTitleOffer } from './titles'
-import { sessionTools, sessionToolInstructions, sessionNamingInstructions } from './toolCatalog'
+import { sessionTools, sessionToolInstructions, sessionNamingInstructions, namingInstructionsForTurn } from './toolCatalog'
 import type { Store } from '../storage/database'
 
 import { advanceNativeCursor } from './nativeConversations'
@@ -645,7 +645,8 @@ export class Chats {
     }
     // The lock is free once the turn is written, so a message sent before Claude answers joins the queue.
     const thread=session.thread_id??this.session(request.target).thread_id!
-    const content={text:session.provider==='codex'?text:decodeSkillMentions(text).text,images:images.map(({mediaType,data})=>({mediaType,data}))}
+    const content:Content={text:session.provider==='codex'?text:decodeSkillMentions(text).text,
+      images:images.map(({mediaType,data})=>({mediaType,data})),turnInstructions:namingInstructionsForTurn(this.session(request.target))}
     const delivery=route==='native'?app.runCommand!(thread,content):app.send(thread,content,{composed})
     this.trackSend(delivery.then(() => {
       advanceNativeCursor(this.store,session,sequence)
@@ -714,7 +715,8 @@ export class Chats {
       ...(item.sender && { sessionMessage: { operation: item.operation, sender: item.sender } }) }
     const thread = session.thread_id ?? this.session(request.target).thread_id!
     this.trackSend(Promise.resolve().then(async()=>{
-      if(item.sender&&app.sendReviewed)return app.sendReviewed(thread,providerMessageText(content))
+      if(!steer)content.turnInstructions=namingInstructionsForTurn(this.session(request.target))
+      if(item.sender&&app.sendReviewed)return app.sendReviewed(thread,providerMessageText(content),content.turnInstructions)
       const route=item.sender?'text':await this.commandRoute(app,content.text)
       if(route==='native'){
         if(steer)throw appError('turnInProgress')

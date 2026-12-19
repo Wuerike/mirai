@@ -254,7 +254,7 @@ export class Claude implements ChatProvider {
     if(providerCommandName(text.trimStart())==='clear')throw appError('agentNativeCommandUnavailable')
     const joined=this.waiting ?? this.active
     if(joined && priority!=='now') throw appError('turnInProgress')
-    const note=this.note
+    const note=[this.note,priority==='now'?undefined:prompt.turnInstructions].filter(Boolean).join('\n\n')
     this.note=undefined
     const id=randomUUID()
     // Claude reads images before the text block. The note is a block of its own ahead of both: Claude Code reads a "/" command

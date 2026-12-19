@@ -728,6 +728,51 @@ async function nameProviderJourney(t:import('node:test').TestContext, checkModel
   }
 }
 
+test('NAME-ACPX reforça nomeação em turnos seguintes e encerra a instrução após a oferta',{timeout:55000},async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'mirai-name-retry-')),previous=process.env.MIRAI_WORKSPACE_ROOT
+  process.env.MIRAI_WORKSPACE_ROOT=join(dir,'activities')
+  const log=join(dir,'prompt.jsonl'),thread=randomUUID()
+  const store=new Store(join(dir,'db.sqlite'),'test')
+  const chats=chatsFor(store,{codex:(cwd,emit,permissions)=>new CodexAcpx(cwd,emit,permissions,async()=>({
+    command:process.execPath,binary:process.execPath,prefix:[resolve('apps/service/test/fixtures/acpx-agent.mjs')],cwd,processCwd:cwd,
+    env:{...process.env,CODEX_HOME:dir,MIRAI_FIXTURE_ACPX_LOG:log,MIRAI_FIXTURE_ACPX_ID:thread},fromWindows:false,
+  }),async program=>({...acpxProgram(program,[]),program}))})
+  t.after(async()=>{
+    await chats.close();store.close()
+    if(previous===undefined)delete process.env.MIRAI_WORKSPACE_ROOT
+    else process.env.MIRAI_WORKSPACE_ROOT=previous
+    await rm(dir,{recursive:true,force:true,maxRetries:8,retryDelay:100})
+  })
+  const call=(action:string,target:Target,payload={})=>dispatch(store,command(action,target,payload))
+  const scope=(await call('workspace.create',{environmentId:'test'},{title:'Naming retry',selection:[]})).target as Target
+  const target=(await call('session.create',scope,{provider:'codex',accessMode:'full-access'})).target as Target
+  const events=()=>store.events(0,2048).filter(event=>event.target.sessionId===target.sessionId)
+  let count=0
+  async function send(text:string,composed=false){
+    const expected=++count
+    await call('chat.send',target,{text,composed})
+    await t.waitFor(()=>assert.equal(events().filter(event=>event.kind==='turn.completed').length,expected),{timeout:15000})
+    assert.equal(events().findLast(event=>event.kind==='turn.completed')?.payload.status,'completed')
+    assert.equal(events().findLast(event=>event.kind==='chat.item'&&event.payload.kind==='text')?.payload.text,'Resposta: '+text)
+  }
+  await send('NAME-WAIT')
+  assert.equal(chats.session(target).title_suggestion,null)
+  await send('NAME-WAIT',true)
+  assert.equal(chats.session(target).title_suggestion,null)
+  await send('/inspect NAME-NATIVE')
+  assert.equal(chats.session(target).title_suggestion,null)
+  await send('NAME-READY')
+  const offer=JSON.parse(chats.session(target).title_suggestion!)
+  assert.deepEqual(offer.names,['Correção da autenticação OAuth','Revisão de autenticação'])
+  assert.equal(chats.session(target).title_is_default,1)
+  assert.equal(events().filter(event=>event.kind==='session.titleSuggested').length,1)
+  await send('NAME-CLOSED')
+  assert.equal(chats.session(target).title_suggestion,'')
+  assert.equal(events().filter(event=>event.kind==='session.titleSuggested').length,1)
+  assert.deepEqual((await readFile(log,'utf8')).trim().split('\n').map(line=>JSON.parse(line)),['NAME-WAIT','NAME-WAIT','/inspect NAME-NATIVE','NAME-READY','NAME-CLOSED'])
+  assert.equal(events().filter(event=>event.kind==='chat.message').length,5)
+})
+
 test('NAME-04 AC-03 quatro transportes recebem instruções e ferramenta para contexto suficiente',t=>nameProviderJourney(t,false))
 test('NAME-04 AC-04 quatro agentes e modelos efetivos processam proposta no próprio turno',t=>nameProviderJourney(t,true))
 

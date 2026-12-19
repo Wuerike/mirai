@@ -293,7 +293,7 @@ async function handle({method,params,id,result,error}){
   if(method==='turn/start'){
     turnId=randomUUID()
     if(behavior==='handoff-codex'){
-      const prompt=params.input[0].text
+      const prompt=params.input.filter(item=>item.type==='text').at(-1).text
       if(prompt==='recusa-rpc'){
         send({id,error:{code:-32000,message:'Provider rejected',data:{codexErrorInfo:'usageLimitExceeded'}}})
         return

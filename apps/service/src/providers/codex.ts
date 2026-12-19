@@ -165,7 +165,9 @@ export class Codex implements ChatProvider {
   get running(){return this.sending||!!this.turn}
   async send(thread:string,content:Content,options:{priority?:'now'}={}){
     if(!this.rpc||thread!==this.thread)throw appError('codexSessionUnavailable')
-    const input=[{type:'text',text:providerMessageText(content),text_elements:[]},...(content.images??[]).map(i=>({type:'image',url:'data:'+i.mediaType+';base64,'+i.data}))]
+    const guidance=!this.running && content.turnInstructions
+    const input=[...guidance?[{type:'text',text:guidance,text_elements:[]}]:[],
+      {type:'text',text:providerMessageText(content),text_elements:[]},...(content.images??[]).map(i=>({type:'image',url:'data:'+i.mediaType+';base64,'+i.data}))]
     if(this.running){
       if(!this.turn||options.priority!=='now')throw appError('codexTurnInProgress')
       await this.rpc.request('turn/steer',{threadId:thread,expectedTurnId:this.turn,input})

@@ -237,7 +237,8 @@ export class AcpxConversation implements ChatProvider {
     const text=content.text.trimStart()
     const name=providerCommandName(text)
     if(!(await this.commands()).some(command=>command.name===name))throw appError('agentNativeCommandUnavailable')
-    return this.deliver(thread,{...content,text},true)
+    // Native ACP commands are identified from the first prompt block, so leave the command literal.
+    return this.deliver(thread,{...content,text,turnInstructions:undefined},true)
   }
 
   async send(thread:string,content:Content,options?:{priority?:'now';composed?:boolean}){
@@ -250,10 +251,10 @@ export class AcpxConversation implements ChatProvider {
     return active.id
   }
 
-  async sendReviewed(thread:string,text:string){
+  async sendReviewed(thread:string,text:string,turnInstructions?:string){
     let acknowledge!:(accepted:boolean)=>void
     const acknowledged=new Promise<boolean>(resolve=>{acknowledge=resolve})
-    const id=await this.deliver(thread,{text},true,acknowledge)
+    const id=await this.deliver(thread,{text,turnInstructions},true,acknowledge)
     if(!await acknowledged)throw appError('agentDisconnected',this.provider)
     return id
   }
@@ -262,7 +263,7 @@ export class AcpxConversation implements ChatProvider {
     const {runtime,handle}=this.live()
     if(thread!==this.thread||this.active)throw appError('agentAcpSessionUnavailable',this.provider)
     const id=randomUUID(),at=Date.now(),message=providerMessageText(content)
-    const context=composed?'':[this.instructions,this.note].filter(Boolean).join('\n\n')
+    const context=[...(composed?[]:[this.instructions,this.note]),content.turnInstructions].filter(Boolean).join('\n\n')
     const text=this.program?message:[context,message].filter(Boolean).join('\n\n')
     const permissions=this.permissions
     const request=runtime.startTurn({handle,text,attachments:content.images,mode:'prompt',requestId:id,...permissions&&{

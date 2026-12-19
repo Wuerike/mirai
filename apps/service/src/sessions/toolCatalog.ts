@@ -32,7 +32,13 @@ const historyTool = { type: 'function', name: 'mirai_history', description: 'Rea
 const worktreesTool = {type:'function',name:'mirai_worktrees',description:'List ready worktrees in this activity with their names, paths and IDs.',
   inputSchema:{type:'object',properties:{},additionalProperties:false}}
 
-export const sessionNamingInstructions = 'When the session is eligible for automatic naming, evaluate the available conversation context in every normal chat turn, including native commands and messages from other sessions. Only when there is enough context to identify a representative subject or goal, optionally call mirai_suggest_session_names. If the topic is unclear, wait for another turn. An offer is only made once and the person decides whether to use it.'
+export const sessionNamingInstructions = 'When the session is eligible for automatic naming, evaluate the available conversation context in every normal chat turn, including native commands and messages from other sessions. Only when there is enough context to identify a representative subject or goal, call mirai_suggest_session_names once before completing your response. Do not wait for the work to finish or for the person to request a title. If the topic is genuinely unclear, wait for another turn. An offer is only made once and the person decides whether to use it.'
+
+const namingTurnReminder = 'Mirai session naming: this session is still eligible for its one automatic title offer. Evaluate the conversation so far on this turn. If its subject or goal is identifiable, you must call mirai_suggest_session_names with 1–3 representative names before completing your response (the tool may be prefixed by the Mirai MCP server name). Even if the details are evolving, propose a useful broad title when the subject is clear. Only defer if there is genuinely insufficient context. Do not ask the person for permission or put the suggestions in your ordinary answer; the Mirai interface will show the options for their approval. Continue the requested work normally.'
+
+export function namingInstructionsForTurn(session:{title_is_default?:number;title_suggestion?:string|null}) {
+  return session.title_is_default===1 && session.title_suggestion===null ? namingTurnReminder : undefined
+}
 
 const namingTool = {type:'function',name:'mirai_suggest_session_names',
   description:sessionNamingInstructions+' Produce 1–3 distinct descriptive, impersonal nominal phrases, preferably 3–6 words, at most 50 Unicode characters each, on one line. Use the predominant language of the conversation and its natural capitalization. Preserve acronyms, identifiers and technical names. Avoid final sentence punctuation, emojis and generic prefixes. Represent the central subject or goal, varying meaning or specificity among options. Examples: Busca nos chats; Correção da autenticação OAuth; Nomeação de sessões.',

@@ -99,6 +99,23 @@ for await (const line of lines) {
   } else if (method === 'session/prompt' && params.sessionId === sessionId) {
     const text = params.prompt.filter(block=>block.type==='text'&&!block.annotations?.audience?.includes('assistant')).map(block=>block.text).join('\n')
     if(profile)appendFileSync(profile,`${JSON.stringify(text)}\n`)
+    if(text==='/inspect NAME-NATIVE'){
+      if(params.prompt[0]?.text!==text)throw Error('A instrução deslocou o comando nativo')
+      say('Resposta: '+text);finish(id);continue
+    }
+    if(['NAME-WAIT','NAME-READY','NAME-CLOSED'].includes(text)){
+      const guidance=params.prompt.filter(block=>block.type==='text'&&block.annotations?.audience?.includes('assistant'))
+        .map(block=>block.text).join('\n')
+      const reminder=guidance.includes('Mirai session naming: this session is still eligible')
+      if(text==='NAME-CLOSED'?reminder:!reminder||!guidance.includes('must call mirai_suggest_session_names'))
+        throw Error('Instrução de nomeação incorreta para '+text)
+      if(text==='NAME-READY'){
+        const result=await withMcp(invoke=>invoke('mirai_suggest_session_names',1,undefined,{names:['Correção da autenticação OAuth','Revisão de autenticação']}))
+        if(result.result?.isError||JSON.parse(result.result?.content[0]?.text??'{}').accepted!==true)
+          throw Error('O serviço não aceitou a proposta de nome')
+      }
+      say('Resposta: '+text);finish(id);continue
+    }
     if(text==='claude-background'){
       background=true
       event({sessionUpdate:'tool_call',toolCallId:'launch-task-a',title:'Agent',kind:'other',status:'in_progress'})

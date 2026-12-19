@@ -16,6 +16,8 @@ export type ProviderEvent = { threadId: string; turnId?: string; rejection?: Pro
   | { kind: 'commandsChanged' })
 export interface Content {
   text: string
+  /** Internal guidance for this turn, separate from the person's text and message receipts. */
+  turnInstructions?:string
   images?: { mediaType: string; data: string }[]
   sessionMessage?: { operation: string; sender: SessionMessageSender }
 }
@@ -73,7 +75,7 @@ export interface ChatProvider {
   readonly reopenOnAccessChange?:boolean
   open(thread?:string,tools?:Data[],instructions?:string,options?:OpenOptions):Promise<string>
   send(thread:string,content:Content,options?:{priority?:'now';composed?:boolean}):Promise<string>
-  sendReviewed?(thread:string,text:string):Promise<string>
+  sendReviewed?(thread:string,text:string,turnInstructions?:string):Promise<string>
   history(thread:string):Promise<Data[]>
   findHandoffReceipt?(thread:string,marker:string,turnId?:string):Promise<string|undefined>
   interrupt():Promise<void>
