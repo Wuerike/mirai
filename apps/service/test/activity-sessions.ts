@@ -3530,3 +3530,120 @@ test('NAME-04 AC-02 nomes explícitos com grafia padrão permanecem literais e e
     assert.equal(projectSessions(store.events(0),'en').find(s=>s.key===sessionKey(target))?.title,title)
   }
 })
+
+function putTitleOffer(store:Store,target:Target,names=['Busca de chats','Nomes de sessões']) {
+  const offer={id:randomUUID(),turnId:randomUUID(),conversationId:target.conversationId!,names}
+  store.transaction(()=>{
+    store.sql.prepare('UPDATE chat_sessions SET title_suggestion=? WHERE id=?').run(JSON.stringify(offer),target.sessionId!)
+    store.append(command('provider.event',{...target,turnId:offer.turnId}),'session.titleSuggested',{offer})
+  })
+  return offer
+}
+
+test('NAME-05 AC-05 nome manual conserva regras existentes sem o limite de 50 caracteres',async t=>{
+  const {first,call,store,chats}=await fixture(t)
+  const title='  Nome manual com os detalhes completos da investigação e mais de cinquenta caracteres! 🎉  '
+  await call('session.rename',first,{title})
+  assert.equal(chats.session(first).title,title.trim())
+  const second=(await call('session.create', {environmentId:first.environmentId,workspaceId:first.workspaceId})).target as Target
+  const offer=putTitleOffer(store,second)
+  await call('session.decideTitle',second,{offerId:offer.id,decision:'edit',title})
+  assert.equal(chats.session(second).title,title.trim())
+  assert.equal(projectSessions(store.events(0),'en').find(s=>s.key===sessionKey(second))?.title,title.trim())
+})
+
+test('NAME-07 AC-03 renomear o mesmo título encerra oferta futura e pendente',async t=>{
+  const {first,create,call,store,chats}=await fixture(t)
+  const second=await create()
+  putTitleOffer(store,second)
+  for(const target of [first,second]){
+    const title=chats.session(target).title
+    await call('session.rename',target,{title})
+    assert.equal(chats.session(target).title_is_default,0)
+    assert.equal(chats.session(target).title_suggestion,'')
+    assert.equal(projectSessions(store.events(0),'en').find(s=>s.key===sessionKey(target))?.title,title)
+    assert.equal(store.events(0).findLast(e=>e.kind==='session.titleDecided'&&e.target.sessionId===target.sessionId)?.payload.decision,'renamed')
+  }
+})
+
+test('NAME-07 AC-05 retomada e nova conversa mantêm decisão encerrada',async t=>{
+  const {first,call,store,chats}=await fixture(t)
+  const {legacyConversation}=await import('./fixtures/legacy-conversation')
+  const offer=putTitleOffer(store,first)
+  await call('session.decideTitle',first,{offerId:offer.id,decision:'dismiss'})
+  await call('session.end',first)
+  await call('session.resume',first)
+  const next=legacyConversation(store,first,'/new','Conversa anterior')
+  assert.equal(chats.session(next).title_suggestion,'')
+  assert.equal(chats.session(next).title_is_default,1)
+  assert.equal(projectSessions(store.events(0),'en').find(s=>s.key===sessionKey(next))?.title,'Session 1')
+  await assert.rejects(call('session.decideTitle',next,{offerId:offer.id,decision:'accept',title:offer.names[0]}),
+    {issue:{code:'theTitleSuggestionIsAlreadyClosed',args:[]}})
+})
+
+test('NAME-EDGE-02 nome manual vazio preserva título, estado, eventos e recibos',async t=>{
+  const {first,call,store,chats}=await fixture(t)
+  const offer=putTitleOffer(store,first),before=chats.session(first),events=store.events(0)
+  for(const [action,payload] of [['session.rename',{title:' '}],['session.decideTitle',{offerId:offer.id,decision:'edit',title:'  \t '}]] as const){
+    await assert.rejects(call(action,first,payload,'invalid-'+action),{issue:{code:'invalidName',args:[]}})
+    assert.deepEqual(chats.session(first),before)
+    assert.deepEqual(store.events(0),events)
+    assert.equal(store.sql.prepare('SELECT 1 FROM operations WHERE id=?').get('invalid-'+action),undefined)
+  }
+})
+
+test('NAME-STATE aceitar, editar e dispensar persistem decisão e nome correspondente',async t=>{
+  const {first,create,call,store,chats}=await fixture(t)
+  for (const [index,decision] of ['accept','edit','dismiss'].entries()){
+    const target=index===0?first:await create()
+    const offer=putTitleOffer(store,target)
+    const previous=chats.session(target).title
+    const title=decision==='accept'?offer.names[1]:'Nome próprio'
+    await call('session.decideTitle',target,{offerId:offer.id,decision,title})
+    const row=chats.session(target)
+    assert.equal(row.title,decision==='dismiss'?previous:title)
+    assert.equal(row.title_suggestion,'')
+    assert.equal(row.title_is_default,decision==='dismiss'?1:0)
+    const event=store.events(0).findLast(e=>e.kind==='session.titleDecided'&&e.target.sessionId===target.sessionId)!
+    assert.deepEqual(event.payload,{offerId:offer.id,decision})
+    assert.equal(projectSessions(store.events(0),'pt-BR').find(s=>s.key===sessionKey(target))?.title,row.title)
+  }
+})
+
+test('NAME-STATE oferta alheia, nome não oferecido e decisão obsoleta são rejeitados',async t=>{
+  const {first,create,call,store,chats}=await fixture(t)
+  const second=await create(),offer=putTitleOffer(store,first),other=putTitleOffer(store,second)
+  const before=chats.session(first),events=store.events(0)
+  for(const payload of [{offerId:other.id,decision:'accept',title:other.names[0]},
+    {offerId:offer.id,decision:'accept',title:'Outro nome'},{offerId:offer.id,decision:'overwrite'}]){
+    await assert.rejects(call('session.decideTitle',first,payload))
+    assert.deepEqual(chats.session(first),before)
+    assert.deepEqual(store.events(0),events)
+  }
+  const results=await Promise.allSettled([
+    call('session.decideTitle',first,{offerId:offer.id,decision:'accept',title:offer.names[1]}),
+    call('session.decideTitle',first,{offerId:offer.id,decision:'dismiss'})
+  ])
+  assert.deepEqual(results.map(r=>r.status),['fulfilled','rejected'])
+  assert.equal(chats.session(first).title,offer.names[1])
+  assert.equal(chats.session(second).title_suggestion,JSON.stringify(other))
+  assert.equal(store.events(0).filter(e=>e.kind==='session.titleDecided'&&e.target.sessionId===first.sessionId).length,1)
+})
+
+test('NAME-STATE rollback de decisão preserva dados e recibo repete operação confirmada',async t=>{
+  const {first,call,store,chats}=await fixture(t)
+  const offer=putTitleOffer(store,first),before=chats.session(first),events=store.events(0)
+  const payload={offerId:offer.id,decision:'accept',title:offer.names[0]}
+  store.sql.exec(`CREATE TRIGGER fail_decision BEFORE INSERT ON events WHEN NEW.kind='session.renamed'
+    BEGIN SELECT RAISE(ABORT,'write failure'); END`)
+  await assert.rejects(call('session.decideTitle',first,payload,'recoverable-decision'),/write failure/)
+  assert.deepEqual(chats.session(first),before)
+  assert.deepEqual(store.events(0),events)
+  assert.equal(store.sql.prepare("SELECT 1 FROM operations WHERE id='recoverable-decision'").get(),undefined)
+  store.sql.exec('DROP TRIGGER fail_decision')
+  const confirmed=await call('session.decideTitle',first,payload,'recoverable-decision'),after=store.events(0)
+  assert.deepEqual(await call('session.decideTitle',first,payload,'recoverable-decision'),confirmed)
+  assert.deepEqual(store.events(0),after)
+  assert.equal(chats.session(first).title,offer.names[0])
+  assert.equal(chats.session(first).title_suggestion,'')
+})

@@ -3,6 +3,7 @@ import type { Command } from '@mirai/contracts'
 import { archived } from '../lifecycle/archive'
 import type { Store } from '../storage/database'
 import { removeSessionTab } from '../workspaces/tabs'
+import {pendingTitleOffer} from './titles'
 import { clearGrants } from './permissions'
 import { type Chats, type ChatSession, textField } from './chats'
 
@@ -36,17 +37,24 @@ export function changeSession(chats:Chats,req:Command) {
     if(archived(chats.store,s.workspace)) throw appError('activityArchived')
     const sql=chats.store.sql
     if(req.action==='session.decideTitle') {
-      if (!s.title_suggestion || req.payload.suggestion !== s.title_suggestion) throw appError('theTitleSuggestionIsAlreadyClosed')
+      const offer = pendingTitleOffer(s)
+      if (!offer || req.payload.offerId !== offer.id) throw appError('theTitleSuggestionIsAlreadyClosed')
+      const decision = req.payload.decision
       let title = s.title
-      if (req.payload.decision === 'accept') title = s.title_suggestion
-      else if (req.payload.decision === 'edit') title = textField(req.payload.title,'Nome').trim()
-      else if (req.payload.decision !== 'dismiss') throw appError('invalidTitleDecision')
-      sql.prepare("UPDATE chat_sessions SET title=?, title_suggestion='' WHERE id=?").run(title,s.id)
-      chats.store.append(req,'session.titleDecided',{ decision:req.payload.decision })
-      if (title !== s.title) chats.store.append(req,'session.renamed',{title})
+      if (decision === 'accept') {
+        if (typeof req.payload.title !== 'string' || !offer.names.includes(req.payload.title)) throw appError('invalidTitleDecision')
+        title = req.payload.title
+      } else if (decision === 'edit') title = textField(req.payload.title,'Nome').trim()
+      else if (decision !== 'dismiss') throw appError('invalidTitleDecision')
+      sql.prepare("UPDATE chat_sessions SET title=?, title_is_default=?, title_suggestion='' WHERE id=?")
+        .run(title,decision==='dismiss'?1:0,s.id)
+      chats.store.append(req,'session.titleDecided',{offerId:offer.id,decision})
+      if (decision !== 'dismiss') chats.store.append(req,'session.renamed',{title})
     } else if(req.action==='session.rename') {
       const title=textField(req.payload.title,'Nome').trim()
-      sql.prepare("UPDATE chat_sessions SET title=?, title_suggestion='' WHERE id=?").run(title,s.id)
+      const offer = pendingTitleOffer(s)
+      sql.prepare("UPDATE chat_sessions SET title=?, title_is_default=0, title_suggestion='' WHERE id=?").run(title,s.id)
+      if (s.title_suggestion !== '') chats.store.append(req,'session.titleDecided',{...offer&&{offerId:offer.id},decision:'renamed'})
       chats.store.append(req,'session.renamed',{title})
     } else if(req.action==='session.resume') {
       if(s.ended_at!==null) {
