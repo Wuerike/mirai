@@ -4,7 +4,7 @@ import {initHandoffs,cancelHandoff,confirmHandoff,reconcileHandoff,previewHandof
 import {isProviderName,providerNames} from '@mirai/contracts'
 import { createHash, randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import { accessModes, command, decodeSkillMentions, sessionAccessMode, sessionKey, type AccessMode, type Command, type Data,
+import { accessModes, command, decodeSkillMentions, sessionAccessMode, sessionKey, sessionNameOptions, type TitleOffer, type AccessMode, type Command, type Data,
   type EffortLevel, type SessionCommandCatalog, type SessionCommandContext, type Target } from '@mirai/contracts'
 import { accessUnchanged, providerCommandName, providerMessageText, ProviderRejected,
   type ChatProvider, type Content, type OpenOptions, type ProviderAccess, type ProviderEvent, type ProviderId, type ProviderRegistry } from '../providers/provider'
@@ -21,7 +21,7 @@ import { checkDirectoryScope, listSessions } from './directory'
 import { mentionedSessionStatus, mentionedTerminal } from './mentionedResources'
 import { confirmInHistory, sendSessionMessage } from './message'
 import { activitySessionTitles } from './titles'
-import { sessionTools, sessionToolInstructions } from './toolCatalog'
+import { sessionTools, sessionToolInstructions, sessionNamingInstructions } from './toolCatalog'
 import type { Store } from '../storage/database'
 
 import { advanceNativeCursor } from './nativeConversations'
@@ -51,7 +51,7 @@ export function textField(value: unknown, label: keyof typeof fieldCodes): strin
 
 /** Bytes of a tool output kept in chat_outputs. */
 const maxOutput = 1 << 20
-const catalogVersion = 6
+const catalogVersion = 7
 const modeInstructions: Record<AccessMode,string> = {
   'ask-for-approval': 'This turn uses Ask for approval. Reading and searching local files is allowed. Mirai asks before edits, commands, network access or external tool calls that still require approval.',
   'full-access': 'This turn uses Full access. Use native tools to edit files and run commands beyond the activity when the task calls for it. Mirai does not require tool approval in this mode.',
@@ -76,6 +76,7 @@ export class Chats {
   readonly replaced = new Map<string, string>()
   /** The turn each subagent call ran in, by session and call. */
   private launches = new Map<string, string>()
+  private titleCandidates = new Map<string, TitleOffer>()
   constructor(readonly store: Store, private providers:ProviderRegistry=providerRegistry()) {
     if (store.sql.prepare('PRAGMA table_info(chat_outputs)').all().some(column => column.name === 'session_id' && column.pk === 0)) store.sql.exec('DROP TABLE chat_outputs')
     store.sql.exec(`CREATE TABLE IF NOT EXISTS chat_sessions (
@@ -122,6 +123,8 @@ export class Chats {
    * or for one session whose Claude process was lost (they end interrupted).
    */
   private endTurns(sessionId?: string, toolState: 'unfinished' | 'interrupted' = 'unfinished') {
+    if (sessionId) this.titleCandidates.delete(sessionId)
+    else this.titleCandidates.clear()
     const sql = this.store.sql, now = Date.now(), scope = sessionId ?? null
     const running = sql.prepare(`SELECT target,payload FROM events WHERE sequence IN (SELECT MAX(sequence) FROM events
       WHERE kind='chat.item' AND (? IS NULL OR json_extract(target,'$.sessionId')=?) GROUP BY json_extract(payload,'$.itemId'))
@@ -422,8 +425,9 @@ export class Chats {
     const priorThread = session.thread_id
     const legacyCatalog = provider === 'codex' && !!priorThread && !this.store.sql.prepare(`SELECT 1 FROM native_session_tool_catalogs
       WHERE conversation=? AND provider=? AND thread=? AND version>=?`).get(session.conversation, provider, priorThread, catalogVersion)
+    const namingInstructions = session.title_is_default === 1 && session.title_suggestion === null ? sessionNamingInstructions : ''
     const connection = app.open(priorThread??undefined, sessionTools(!!hasPrevious),
-      `${modeInstructions[session.accessMode]} ${historyInstructions} ${fileInstructions} ${sessionToolInstructions}`.trim(),
+      `${modeInstructions[session.accessMode]} ${historyInstructions} ${fileInstructions} ${sessionToolInstructions} ${namingInstructions}`.trim(),
       { model:session.model==='default'?undefined:session.model??undefined,effort:session.effort??undefined, legacyCatalog, ...provider==='claude'&&priorThread?{
         strictResume:!!this.store.sql.prepare('SELECT 1 FROM native_conversations WHERE conversation=? AND provider=? AND last_sequence>0')
           .get(session.conversation,provider),
@@ -503,6 +507,8 @@ export class Chats {
       this.store.append(req, 'turn.started', { at: event.at, ...(event.initiator ? { initiator: event.initiator } : {}) })
     }
     if (event.kind === 'completed') {
+      const candidate = this.titleCandidates.get(session.id)
+      if (candidate?.turnId === turnId) this.titleCandidates.delete(session.id)
       if (turnId && this.store.sql.prepare(`SELECT 1 FROM events WHERE kind='turn.completed' AND json_extract(target,'$.sessionId')=?
         AND json_extract(target,'$.turnId')=? LIMIT 1`).get(session.id, turnId)) return
       // The main agent's cards end with the turn; a subagent still running keeps its own until it ends.
@@ -538,6 +544,7 @@ export class Chats {
     if(this.update)throw appError('operationInProgress')
     const origin=this.session(this.target(session))
     const args = event.args ?? {}
+    if (event.tool==='mirai_suggest_session_names') return this.proposeTitle(origin,event)
     if (event.tool==='mirai_create_session') return JSON.stringify(this.createFromSession(origin,args))
     if (event.tool==='mirai_list_sessions') return JSON.stringify(listSessions(this, this.target(origin), args))
     if (event.tool==='mirai_terminal')
@@ -549,6 +556,26 @@ export class Chats {
     if (event.tool==='mirai_worktrees') return JSON.stringify(readyTrees(this,origin.workspace))
     if (event.tool==='mirai_history') return previousMessages(this,origin)
     throw appError('unknownCommand',event.tool)
+  }
+
+  private proposeTitle(session:ChatSession,event:Extract<ProviderEvent,{kind:'tool'}>) {
+    const turnId = event.turnId
+    if (session.title_is_default !== 1 || session.title_suggestion !== null || archived(this.store,session.workspace))
+      throw appError('theTitleSuggestionIsAlreadyClosed')
+    if (!turnId || event.threadId !== session.thread_id || !this.connections.has(session.id) ||
+      !this.store.sql.prepare(`SELECT 1 FROM events WHERE kind='turn.started' AND json_extract(target,'$.sessionId')=?
+        AND json_extract(target,'$.conversationId')=? AND json_extract(target,'$.turnId')=?
+        AND NOT EXISTS (SELECT 1 FROM events finish WHERE finish.kind='turn.completed'
+          AND json_extract(finish.target,'$.sessionId')=? AND json_extract(finish.target,'$.conversationId')=?
+          AND json_extract(finish.target,'$.turnId')=?)`).get(session.id,session.conversation,turnId,session.id,session.conversation,turnId))
+      throw appError('titleProposalOutsideTurn')
+    const names = sessionNameOptions(event.args.names)
+    if (!names || Object.keys(event.args).some(key=>key!=='names')) throw appError('invalidTitleProposal')
+    const candidate = this.titleCandidates.get(session.id)
+    if (candidate?.turnId === turnId && candidate.conversationId === session.conversation) {
+      if (JSON.stringify(candidate.names) !== JSON.stringify(names)) throw appError('invalidTitleProposal')
+    } else this.titleCandidates.set(session.id,{id:randomUUID(),turnId,conversationId:session.conversation,names})
+    return JSON.stringify({accepted:true})
   }
 
   send(request: Command): Promise<Data> {

@@ -2,6 +2,14 @@ import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {existsSync,readFileSync,writeFileSync} from 'node:fs'
 
+export async function namingContext(prompt, instructions, listTools, call, model) {
+  if (!prompt.includes('NAME-PROBE')) return
+  const tool = (await listTools()).find(tool=>tool.name==='mirai_suggest_session_names')
+  assert.ok(tool)
+  const result = JSON.parse(await call(tool.name,{names:['Busca nos chats','Nomes de sessões']}))
+  return JSON.stringify({instructions,tool,result,model})
+}
+
 export async function draftsContext(prompt, instructions, listTools, call) {
   if (!prompt.startsWith('PACK ctx ') && prompt !== 'Crie um ZIP em Rascunhos.') return
   const description = (await listTools()).find(tool => tool.name === 'mirai_file')?.description

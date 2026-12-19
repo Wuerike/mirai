@@ -2472,7 +2472,7 @@ test('PACK-008 Nome ausente gera zero tentativas', async t => {
 
 function packProviders() {
   type ToolReply = { text: string; success: boolean }
-  type Active = { receive: (event: ProviderEvent) => void; turn?: string; closed: boolean; tools: string[]; replies: Map<string, ToolReply> }
+  type Active = { receive: (event: ProviderEvent) => void; turn?: string; closed: boolean; tools: string[]; definitions?:Data[]; instructions?:string; replies: Map<string, ToolReply> }
   const connections = new Map<string, Active>()
   const opens: string[] = []
   const sends: { thread: string; text: string; priority?: string; sessionMessage?: Content['sessionMessage'] }[] = []
@@ -2480,7 +2480,8 @@ function packProviders() {
     const state: Active = { receive, closed: false, tools: [], replies: new Map() }
     return {
       get running() { return !!state.turn },
-      open: async (thread, tools = []) => {
+      open: async (thread, tools = [], instructions) => {
+        state.definitions=tools;state.instructions=instructions
         const id = thread ?? randomUUID()
         opens.push(id)
         state.tools = tools.map(tool => String(tool.name))
@@ -3646,4 +3647,79 @@ test('NAME-STATE rollback de decisão preserva dados e recibo repete operação 
   assert.deepEqual(store.events(0),after)
   assert.equal(chats.session(first).title,offer.names[0])
   assert.equal(chats.session(first).title_suggestion,'')
+})
+
+async function namingTurn(t:TestContext){
+  const runtime=packProviders()
+  const fixtureData=await fixture(t,{providers:runtime.providers})
+  const {first,call,chats}=fixtureData
+  await call('chat.send',first,{text:'Estamos revisando a busca nos chats'})
+  const thread=chats.session(first).thread_id!
+  await packWait(()=>!!runtime.connections.get(thread)?.turn)
+  return {...fixtureData,runtime,thread,propose:(names:unknown)=>runtime.invoke(thread,'mirai_suggest_session_names',{names})}
+}
+
+test('NAME-04 AC-08 proposta destinada a outra sessão é recusada sem mudar nenhum título',async t=>{
+  const {first,create,chats,store,runtime,thread}=await namingTurn(t)
+  const other=await create(),before=[chats.session(first),chats.session(other)]
+  for(const args of [{names:['Busca nos chats'],sessionId:other.sessionId},
+    {names:['Busca nos chats'],target:other},{names:['Busca nos chats'],terminalId:'elsewhere'}]){
+    assert.equal((await runtime.invoke(thread,'mirai_suggest_session_names',args)).success,false)
+    assert.deepEqual([chats.session(first),chats.session(other)],before)
+  }
+  assert.equal(store.events(0).filter(e=>e.kind==='session.titleSuggested').length,0)
+})
+
+test('NAME-04 AC-09 proposta fora de turno estruturado é recusada e sessão permanece elegível',async t=>{
+  const runtime=packProviders(), {first,call,chats,store}=await fixture(t,{providers:runtime.providers})
+  // Native terminal usage does not open a chat provider or its catalog.
+  assert.equal(runtime.opens.length,0)
+  await call('chat.reconnect',first)
+  const thread=chats.session(first).thread_id!
+  assert.equal((await runtime.invoke(thread,'mirai_suggest_session_names',{names:['Assunto de teste']})).success,false)
+  assert.equal(chats.session(first).title_suggestion,null)
+  assert.equal(store.events(0).filter(e=>e.kind==='session.titleSuggested').length,0)
+  await call('chat.send',first,{text:'Vamos tratar a busca nos chats'})
+  await packWait(()=>!!runtime.connections.get(thread)?.turn)
+  assert.equal((await runtime.invoke(thread,'mirai_suggest_session_names',{names:['Busca nos chats']})).success,true)
+})
+
+test('NAME-05 AC-01 catálogo recebido orienta 1–3 opções nominais e máximo de 50 caracteres',async t=>{
+  const {runtime,thread}=await namingTurn(t)
+  const definition=runtime.connections.get(thread)?.definitions?.find(tool=>tool.name==='mirai_suggest_session_names')!
+  assert.match(String(definition.description),/1–3 distinct descriptive, impersonal nominal phrases, preferably 3–6 words, at most 50 Unicode characters/)
+  assert.deepEqual(definition.inputSchema,{type:'object',additionalProperties:false,required:['names'],properties:{
+    names:{type:'array',minItems:1,maxItems:3,uniqueItems:true,items:{type:'string',minLength:1,maxLength:50}}}})
+})
+
+test('NAME-05 AC-02 catálogo recebido orienta idioma, capitalização, siglas e pontuação',async t=>{
+  const {runtime,thread}=await namingTurn(t)
+  const definition=runtime.connections.get(thread)?.definitions?.find(tool=>tool.name==='mirai_suggest_session_names')!
+  assert.match(String(definition.description),/predominant language of the conversation and its natural capitalization/)
+  assert.match(String(definition.description),/Preserve acronyms, identifiers and technical names. Avoid final sentence punctuation, emojis and generic prefixes/)
+})
+
+test('NAME-05 AC-03 catálogo recebido orienta assunto central e diversidade semântica',async t=>{
+  const {runtime,thread}=await namingTurn(t)
+  const definition=runtime.connections.get(thread)?.definitions?.find(tool=>tool.name==='mirai_suggest_session_names')!
+  assert.match(String(definition.description),/Represent the central subject or goal, varying meaning or specificity among options/)
+  for(const example of ['Busca nos chats','Correção da autenticação OAuth','Nomeação de sessões'])
+    assert.ok(String(definition.description).includes(example))
+})
+
+test('NAME-05 AC-04 valida quantidade, espaços, duplicidade, quebras e 50 caracteres Unicode',async t=>{
+  const {first,chats,store,propose}=await namingTurn(t)
+  const before=chats.session(first)
+  for(const names of [null,[],['a','b','c','d'],['  '],['Mesmo nome',' Mesmo nome '],['duas\nlinhas'],['linha\u2028nova'],
+    ['𐐀'.repeat(51)],[42]]){
+    assert.equal((await propose(names)).success,false,JSON.stringify(names))
+    assert.deepEqual(chats.session(first),before)
+    assert.equal(store.events(0).filter(e=>e.kind==='session.titleSuggested').length,0)
+  }
+  const names=['𐐀'.repeat(50),' Revisão de OAuth ','Busca de chats']
+  assert.equal((await propose(names)).success,true)
+  assert.equal((await propose(names)).success,true)
+  assert.equal((await propose(['Mudança concorrente'])).success,false)
+  assert.deepEqual(chats.session(first),before)
+  assert.equal(store.events(0).filter(e=>e.kind==='session.titleSuggested').length,0)
 })

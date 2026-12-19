@@ -167,6 +167,8 @@ export const ptBRErrors = {
   invalidTerminalName: "Nome do terminal inválido",
   invalidTerminalReader: "Leitor de terminal inválido",
   invalidTitle: "Título inválido",
+  invalidTitleProposal: "Proposta de nomes da sessão inválida",
+  titleProposalOutsideTurn: "Uma proposta de nomes requer um turno ativo no chat",
   invalidTitleDecision: "Decisão de título inválida",
   invalidWatcher: "Observador inválido",
   invalidWorktreeIdentity: "Identidade de worktree inválida",

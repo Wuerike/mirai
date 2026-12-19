@@ -165,6 +165,8 @@ export const enErrors = {
   invalidTerminalName: "Invalid terminal name",
   invalidTerminalReader: "Invalid terminal reader",
   invalidTitle: "Invalid title",
+  invalidTitleProposal: "Invalid session name proposal",
+  titleProposalOutsideTurn: "A name proposal requires an active chat turn",
   invalidTitleDecision: "Invalid title decision",
   invalidWatcher: "Invalid watcher",
   invalidWorktreeIdentity: "Invalid worktree identity",

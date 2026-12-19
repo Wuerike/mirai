@@ -638,3 +638,91 @@ test('ACPX-WSL inicia o runtime do pacote e media ferramentas no host',
     event.item.text.includes('Resultado do host')))
   assert.equal(JSON.parse((await readFile(profile,'utf8')).trim()),'mcp')
 })
+
+async function nameProviderJourney(t:import('node:test').TestContext, checkModels:boolean) {
+  const dir=mkdtempSync(join(tmpdir(),'mirai-name-transport-')),previous=process.env.MIRAI_WORKSPACE_ROOT
+  process.env.MIRAI_WORKSPACE_ROOT=join(dir,'activities')
+  const env={environmentId:'test'}, store=new Store(join(dir,'db.sqlite'),env.environmentId)
+  const base=controlledAgents(), providers:import('../src/providers/provider').ProviderRegistry={}
+  const opens:{provider:string;summary?:boolean;model?:string}[]=[]
+  const sent:{provider:string;text:string}[]=[]
+  for(const provider of ['claude','codex','opencode','copilot'] as const){
+    providers[provider]=(cwd,emit,permissions)=>{
+      const app=base[provider]!(cwd,emit,permissions),open=app.open.bind(app),send=app.send.bind(app)
+      app.open=(thread,tools,instructions,options)=>{
+        opens.push({provider,summary:options?.summary,model:options?.model});return open(thread,tools,instructions,options)
+      }
+      app.send=(thread,content,options)=>{sent.push({provider,text:content.text});return send(thread,content,options)}
+      return app
+    }
+  }
+  const chats=chatsFor(store,providers)
+  t.after(async()=>{
+    await chats.close();store.close()
+    if(previous===undefined)delete process.env.MIRAI_WORKSPACE_ROOT
+    else process.env.MIRAI_WORKSPACE_ROOT=previous
+    await rm(dir,{recursive:true,force:true,maxRetries:8,retryDelay:100})
+  })
+  const call=(action:string,target:Target,payload={})=>dispatch(store,command(action,target,payload))
+  const {target:scope}=await call('workspace.create',env,{title:'Naming test',selection:[]}) as {target:Target}
+  async function verify(target:Target,provider:string,model?:string){
+    // Preserve the effective choice on a previously configured session, independently of provider model discovery.
+    if(model)store.sql.prepare('UPDATE chat_sessions SET model=? WHERE id=?').run(model,target.sessionId!)
+    await call('chat.send',target,{text:'NAME-PROBE'})
+    const events=()=>store.events(0,2048).filter(e=>e.target.sessionId===target.sessionId)
+    assert.equal((await awaitRecord(()=>events().find(e=>e.kind==='turn.completed'))).payload.status,'completed',provider)
+    const response=JSON.parse(String(events().findLast(e=>e.kind==='chat.item'&&e.payload.kind==='text')?.payload.text))
+    assert.equal(response.tool.name,'mirai_suggest_session_names',provider)
+    assert.match(response.tool.description,/Only when there is enough context/)
+    assert.match(response.tool.description,/wait for another turn/)
+    assert.match(response.instructions,/evaluate the available conversation context in every normal chat turn, including native commands and messages from other sessions/)
+    assert.deepEqual(response.result,{accepted:true},provider)
+    assert.equal(response.tool.inputSchema.properties.names.maxItems,3)
+    assert.equal(response.tool.inputSchema.properties.names.items.maxLength,50)
+    if(model)assert.equal(response.model,model,provider)
+    assert.equal(events().filter(e=>e.kind==='chat.request').length,0,provider)
+  }
+  const cases=[['claude','fixture-model'],['codex','fixture-codex'],['opencode','fixture-open'],['copilot','fixture-copilot']] as const
+  for(const [provider,model] of cases){
+    const target=(await call('session.create',scope,{provider,accessMode:'full-access'})).target as Target
+    await verify(target,provider,checkModels?model:undefined)
+  }
+  const legacy=(await call('session.create',scope,{provider:'codex'})).target as Target
+  store.sql.prepare('UPDATE chat_sessions SET thread_id=? WHERE id=?').run('previous-thread',legacy.sessionId!)
+  store.sql.prepare('INSERT INTO native_session_tool_catalogs(conversation,provider,thread,version) VALUES(?,?,?,6)')
+    .run(legacy.conversationId!,'codex','previous-thread')
+  await verify(legacy,'codex',checkModels?'fixture-legacy':undefined)
+  assert.equal(chats.session(legacy).thread_id,'previous-thread')
+  assert.equal(opens.length,5)
+  assert.ok(opens.every(open=>!open.summary))
+  assert.deepEqual(sent.map(s=>s.provider),['claude','codex','opencode','copilot','codex'])
+  assert.deepEqual(sent.map(s=>s.text),Array(5).fill('NAME-PROBE'))
+  if(checkModels)assert.deepEqual(opens.map(o=>o.model),[...cases.map(c=>c[1]),'fixture-legacy'])
+}
+
+test('NAME-04 AC-03 quatro transportes recebem instruções e ferramenta para contexto suficiente',t=>nameProviderJourney(t,false))
+test('NAME-04 AC-04 quatro agentes e modelos efetivos processam proposta no próprio turno',t=>nameProviderJourney(t,true))
+
+test('NAME-PROVIDER comando nativo ACP recebe descrição da ferramenta e pode propor no primeiro turno',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'mirai-name-native-')),previous=process.env.MIRAI_WORKSPACE_ROOT
+  process.env.MIRAI_WORKSPACE_ROOT=join(dir,'activities')
+  const store=new Store(join(dir,'db.sqlite'),'test')
+  const providers={opencode:(cwd:string,emit:(event:ProviderEvent)=>void,permissions:Permissions)=>new OpenCode(cwd,emit,permissions,
+    path=>({cwd:path,child:spawn(process.execPath,[resolve('apps/service/test/fixtures/agent-cli.mjs'),'opencode','1.19.6','slash-early'],{cwd:path,stdio:'pipe'})}))}
+  const chats=chatsFor(store,providers)
+  t.after(async()=>{
+    await chats.close();store.close()
+    if(previous===undefined)delete process.env.MIRAI_WORKSPACE_ROOT
+    else process.env.MIRAI_WORKSPACE_ROOT=previous
+    await rm(dir,{recursive:true,force:true,maxRetries:8,retryDelay:100})
+  })
+  const call=(action:string,target:Target,payload={})=>dispatch(store,command(action,target,payload))
+  const scope=(await call('workspace.create',{environmentId:'test'},{title:'Native',selection:[]})).target as Target
+  const target=(await call('session.create',scope,{provider:'opencode',accessMode:'full-access'})).target as Target
+  await call('chat.send',target,{text:'/review NAME-PROBE'})
+  const events=()=>store.events(0,2048).filter(e=>e.target.sessionId===target.sessionId)
+  assert.equal((await awaitRecord(()=>events().find(e=>e.kind==='turn.completed'))).payload.status,'completed')
+  const response=JSON.parse(String(events().findLast(e=>e.kind==='chat.item'&&e.payload.kind==='text')?.payload.text))
+  assert.match(response.tool.description,/Only when there is enough context/)
+  assert.deepEqual(response.result,{accepted:true})
+})

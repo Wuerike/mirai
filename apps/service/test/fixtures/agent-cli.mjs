@@ -4,10 +4,10 @@ import {appendFileSync,existsSync,mkdirSync,readFileSync,unlinkSync,writeFileSyn
 import {join} from 'node:path'
 import {spawn} from 'node:child_process'
 import assert from 'node:assert/strict'
-import {answer,communication,draftsContext,mediatedAccess,nativeAccess} from './agent-script.mjs'
+import {answer,communication,draftsContext,namingContext,mediatedAccess,nativeAccess} from './agent-script.mjs'
 const [name,agentVersion='1.19.6',behavior,trace,allowed]=process.argv.slice(2),pending=new Map(),requests=new Map()
 let thread=name==='opencode'?`ses_${randomUUID().replaceAll('-','')}`:randomUUID()
-let turnId,dynamicTools,config,instructions,openingSandbox,modeId,allowAll
+let turnId,dynamicTools,config,instructions,openingSandbox,modeId,allowAll,model
 let pickerModel='reasoning', pickerEffort='low'
 const enhancedModel=process.env.MIRAI_FIXTURE_PICKER_CATALOG==='1'
 const delegatedEffort=process.env.MIRAI_FIXTURE_ACP_DEFAULT
@@ -212,7 +212,7 @@ async function handle({method,params,id,result,error}){
     }
     openingSandbox=params.sandbox;config=params.config;dynamicTools=params.dynamicTools
     server=Object.values(config?.mcp_servers??{}).find(item=>item.command)
-    instructions=params.developerInstructions
+    instructions=params.developerInstructions;model=params.model
     thread=params.threadId??thread;openNative(params.threadId);reply(id,{thread:{id:thread,...installed&&{
         cwd:process.cwd(),status:{type:'idle'},path:statePath,modelProvider:'openai',
       }},
@@ -240,7 +240,11 @@ async function handle({method,params,id,result,error}){
   }
   if(method==='session/set_mode'){modeId=params.modeId;reply(id,{})}
   if(method==='session/delete'&&delegatedEffort){assert.equal(params.sessionId,thread);reply(id,{})}
-  if(method==='session/set_model'&&behavior==='config')send({id,error:{code:-32601,message:'Use session/set_config_option'}})
+  if(method==='session/set_model'){
+    model=params.modelId
+    if(behavior==='config')send({id,error:{code:-32601,message:'Use session/set_config_option'}})
+    else reply(id,{})
+  }
   if(method==='session/set_config_option'){
     assert.equal(params.sessionId,thread)
     if(behavior==='acp-effort'){
@@ -326,7 +330,7 @@ async function handle({method,params,id,result,error}){
         await mediatedAccess(probe,scopedTool)
       }
       text='Permissões conferidas'
-    }else text=await draftsContext(prompt,instructions,()=>dynamicTools??mcp(),scopedTool)??await communication(prompt,scopedTool,rejectNative,requestNative)??await answer(prompt,file)
+    }else text=await namingContext(prompt,instructions,()=>dynamicTools??mcp(),scopedTool,params.model??model)??await draftsContext(prompt,instructions,()=>dynamicTools??mcp(),scopedTool)??await communication(prompt,scopedTool,rejectNative,requestNative)??await answer(prompt,file)
     const itemId=randomUUID()
     if(installed)notify('item/agentMessage/delta',{threadId:thread,turnId,itemId,delta:text})
     notify('item/completed',{threadId:thread,turnId,item:{id:itemId,type:'agentMessage',text}})
@@ -339,7 +343,7 @@ async function handle({method,params,id,result,error}){
       if(prompt==='Atualize catálogo')slash(thread,slashCatalog)
       if(prompt==='Catálogo alheio')slash('other-thread',[{name:'foreign',description:'Outra sessão'}])
       if(prompt==='Limpe catálogo')slash(thread,[])
-      const response=prompt.startsWith('/review ')?'Revisão nativa concluída':'Texto recebido'
+      const response=await namingContext(prompt,undefined,()=>mcp(),scopedTool,model)??(prompt.startsWith('/review ')?'Revisão nativa concluída':'Texto recebido')
       notify('session/update',{sessionId:thread,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:response}}})
       reply(id,{stopReason:'end_turn'})
       return
@@ -395,9 +399,9 @@ async function handle({method,params,id,result,error}){
       assert.equal(JSON.parse(await file({operation:'read',path:'resultado.csv'})).content,data)
       assert.equal(await requestNative(),false)
       text='Mirai,1'
-    }else text=behavior==='config'?'Resposta à conversa '+thread:
+    }else text=await namingContext(prompt,params.prompt.find(block=>block.annotations?.audience?.includes('assistant'))?.text,()=>mcp(),scopedTool,model)??(behavior==='config'?'Resposta à conversa '+thread:
       await draftsContext(prompt,params.prompt.find(block=>block.annotations?.audience?.includes('assistant'))?.text,()=>mcp(),scopedTool)??
-      await communication(prompt,scopedTool,rejectNative,requestNative)??await answer(prompt,file)
+      await communication(prompt,scopedTool,rejectNative,requestNative)??await answer(prompt,file))
     notify('session/update',{sessionId:thread,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text}}})
     reply(id,{stopReason:'end_turn'})
   }

@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto'
 import {appendFileSync,existsSync,mkdirSync} from 'node:fs'
 import {join} from 'node:path'
 import {createInterface} from 'node:readline'
-import {answer,communication,draftsContext,nativeAccess} from './agent-script.mjs'
+import {answer,communication,draftsContext,namingContext,nativeAccess} from './agent-script.mjs'
 
 const [behavior,...args]=process.argv.slice(2)
 const value=flag=>args.includes(flag)?args[args.indexOf(flag)+1]:args.find(arg=>arg.startsWith(flag+'='))?.slice(flag.length+1)
@@ -92,7 +92,7 @@ async function agent(frame){
     const approval=await approve('Bash',{command:'printf fixture'})
     return approval.response.behavior==='allow'
   }
-  const text=await draftsContext(prompt,instructions,()=>mcp(async call=>(await call('tools/list',{})).tools),scoped)??
+  const text=await namingContext(prompt,instructions,()=>mcp(async call=>(await call('tools/list',{})).tools),scoped,value('--model'))??await draftsContext(prompt,instructions,()=>mcp(async call=>(await call('tools/list',{})).tools),scoped)??
     await communication(prompt,scoped,deny,native)??await answer(prompt,async args=>mcp(async call=>{
     const id=randomUUID()
     assistant([{type:'tool_use',id,name:'mcp__mirai__mirai_file',input:args}])
