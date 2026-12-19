@@ -1,6 +1,7 @@
 import { t } from '../settings/text'
 import { eventKey,shortcut } from '../settings/keyboard'
 import { useState,useSyncExternalStore,type KeyboardEvent } from 'react'
+import { readTabView,writeTabView } from '../tabs/tabViewState'
 import { Icon } from '../Icon'
 import type { DiffMode } from '../chat/diff'
 
@@ -15,12 +16,12 @@ function subscribe(listener: () => void) {
 }
 export const useDiffMode = () => useSyncExternalStore(subscribe, (): DiffMode => localStorage.getItem(key)==='split' ? 'split' : 'unified')
 
-export function useWordWrap(){
-  const [wrap,setWrap]=useState(false)
+export function useWordWrap(tab:string|undefined,view="wrap"){
+  const [wrap,setWrap]=useState(()=>tab?readTabView<boolean>(tab,view)??false:false)
   function onKeyDownCapture(event:KeyboardEvent){
     if(eventKey(event.nativeEvent)!==shortcut('wrap.toggle','Alt+Z'))return
     event.preventDefault();event.stopPropagation()
-    if(!event.repeat)setWrap(value=>!value)
+    if(!event.repeat){if(tab)writeTabView(tab,view,!wrap);setWrap(!wrap)}
   }
   return {wrap,onKeyDownCapture}
 }

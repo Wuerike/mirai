@@ -7434,6 +7434,7 @@ test('settings defaults are separate, complete and read-only',async t=>{
   const values=JSON.parse(await readFile(join(dir,name),'utf8'))
   if(doc==='settings'){
    assert.equal(values['editor.fontSize'],13)
+   assert.equal(values['editor.wordWrap'],'on')
    assert.equal(values['workbench.colorTheme'],'dark')
    assert.equal(values['mirai.sessions.archiveDays'],15)
   }else{
@@ -7449,7 +7450,7 @@ test('settings defaults are separate, complete and read-only',async t=>{
 test('Editor e terminal salva quebra de linha e booleanos com seus valores JSON',async t=>{
  const page=await settingsPage(t)
  for(const [key,index,expected] of [
-  ['editor.wordWrap',1,'on'],['editor.wordWrap',0,'off'],
+  ['editor.wordWrap',0,'off'],['editor.wordWrap',1,'on'],
   ['editor.fontLigatures',0,true],['editor.minimap.enabled',1,false]
  ]){
   await page.eval((name,i)=>{
@@ -8571,4 +8572,29 @@ test('MOD-GUIDE localização das etapas, carregamento e diagnósticos',async t=
  assert.match(await page.eval(()=>document.querySelector('.composer-configuration-issue').textContent),/O modelo configurado não está disponível/)
  await translate('en')
  assert.match(await page.eval(()=>document.querySelector('.composer-configuration-issue').textContent),/The configured model is unavailable/)
+})
+
+test('Foco limita busca e seleção aos chats em painéis divididos',async t=>{
+  const page=await activityWithSessions(t,2)
+  await message(page,'mensagem exclusiva direita')
+  await clickTabLabel(page,'Sessão 1')
+  await message(page,'mensagem exclusiva esquerda')
+  await clickTabLabel(page,'Sessão 2')
+  await splitFromMenu(page)
+  await waitPaneSelections(page,'Sessão 1','Sessão 2')
+  for(const [pane,word,other] of [['primary','esquerda','direita'],['secondary','direita','esquerda']]){
+    await page.eval(pane=>document.querySelector('.workspace-pane-content[data-pane="'+pane+'"]').focus(),pane)
+    await page.chord('Mod+A')
+    const selection=await page.eval(()=>window.getSelection().toString())
+    assert.ok(selection.includes('mensagem exclusiva '+word))
+    assert.ok(!selection.includes('mensagem exclusiva '+other))
+    await page.chord('Mod+F')
+    await waitFor(page,pane=>document.activeElement?.closest('.workspace-pane-content')?.dataset.pane===pane&&document.activeElement.matches('.content-find input'),pane)
+    await page.type('mensagem exclusiva '+word)
+    await waitFor(page,()=>/^1\/[1-9]\d*$/.test(document.querySelector('.content-find [role=status]')?.textContent??''))
+    await page.key('Escape')
+  }
+  await page.eval(()=>{window.getSelection().removeAllRanges();document.querySelector('.rail-settings').focus()})
+  await page.chord('Mod+A')
+  assert.equal(await page.eval(()=>window.getSelection().toString()),'')
 })

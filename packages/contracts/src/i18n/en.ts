@@ -569,6 +569,7 @@ export const en = {
     closeThisTab: "Close this tab",
     saveFile: "Save file",
     switchViewMode: "Switch view mode",
+    findInContent: "Find in content",
     closeSearch: "Close search",
     previousExplorerTab: "Previous explorer tab",
     nextExplorerTab: "Next explorer tab",

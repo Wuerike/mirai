@@ -1,3 +1,4 @@
+import { useContentFind } from '../ui/ContentFind'
 import { useTabScroll } from '../tabs/tabViewState'
 import { configureMarkdownKeys } from './markdownKeys'
 import { shortcut,useBindings } from '../settings/keyboard'
@@ -221,10 +222,12 @@ export default function MarkdownEditor({value,onChange,target,path,tab}:{tab:str
   },[editor,value])
 
   useTabScroll(scroller,tab,'rich',!!editor)
+  const find=useContentFind(scroller,scroller,!!editor)
   if(!editor) return null
   return <div className="md-editor">
     <Toolbar editor={editor}/>
-    <div className="md-scroll" ref={scroller}>
+    {find.bar}
+    <div className="md-scroll" ref={scroller} tabIndex={-1}>
       {front.current && <pre className="md-front" title={t('frontMatterCodeModeHint')}>{front.current.trimEnd()}</pre>}
       <EditorContent editor={editor}/>
       {slash && matches.length>0 && <div className="md-slash" role="listbox" aria-label={t('insertBlock')} style={{top:slash.top,left:slash.left}}>

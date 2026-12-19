@@ -25,7 +25,7 @@ function DiffView(item:CheckoutTool) {
   const tab=tabKey({...item,kind:'diff'})
   const body=useRef<HTMLDivElement>(null)
   const mode=useDiffMode()
-  const {wrap,onKeyDownCapture}=useWordWrap()
+  const {wrap,onKeyDownCapture}=useWordWrap(tab)
   const [revision,refresh] = useState(0)
   const [sections,setSections] = useState<Section[]>()
   const [error,setError] = useState('')

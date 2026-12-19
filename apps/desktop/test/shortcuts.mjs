@@ -296,6 +296,7 @@ test('KEYS-09 o editor distingue Ctrl+B da segunda tecla de Ctrl+K Ctrl+B',async
 
 test('KEYS-05 Alt+Z alterna quebra visual e preserva o texto no editor e nos diffs',async t=>{
   const page=await desktop(t)
+  await writeFile(join(page.dir,'electron','settings.json'),'{"editor.wordWrap":"off"}')
   const before='prefixo-'+'12345'.repeat(110)+'-antigo\nfim'
   const after='prefixo-'+'12345'.repeat(125)+'-novo\nfim'
   const [{path}]=await seedProjects(page,['Api'],{'longo.txt':before})
@@ -905,4 +906,29 @@ test('SET conditions conflict validation and reassignment',async t=>{
  assert.equal(await page.eval(row=>document.querySelector(row+' [data-key-display]').dataset.keyDisplay,row),'Ctrl+Alt+B')
  assert.deepEqual(await page.eval(rival=>[...document.querySelectorAll(rival+' [data-key-display]')].map(item=>item.dataset.keyDisplay),rival),['F10'])
  assert.ok(JSON.parse(await readFile(join(page.dir,'electron','keybindings.json'),'utf8')).some(rule=>rule.command==='workbench.action.toggleSidebarVisibility'&&rule.when==='mirai.scope.app && (!editorReadonly || editorLangId == markdown) && editorLangId != sql'))
+})
+
+test('Busca no Markdown renderizado e quebra visual restaurada por aba',async t=>{
+  const page=await desktop(t)
+  await seedProjects(page,['Api'],{'nota.md':'# Busca\n\nTexto **encontrado** aqui.\n\nOutro texto encontrado.','longo.txt':'linha '+ 'abcdef'.repeat(200)})
+  await openFile(page,'nota.md')
+  await waitFor(page,()=>document.querySelector('.md-document'))
+  await page.eval(()=>document.querySelector('.md-document').focus())
+  await page.chord('Mod+F')
+  await waitFor(page,()=>document.activeElement?.matches('.content-find input'))
+  await page.type('texto encontrado')
+  await waitFor(page,()=>document.querySelector('.content-find [role=status]')?.textContent==='1/2')
+  await page.key('Enter')
+  await waitFor(page,()=>document.querySelector('.content-find [role=status]')?.textContent==='2/2')
+  await page.key('Escape')
+  await openFile(page,'longo.txt')
+  await waitFor(page,()=>document.querySelector('.code-editor .monaco-editor'))
+  await waitFor(page,()=>document.querySelector('.code-editor')?.dataset.wrap==='true')
+  await editFocus(page)
+  await page.chord('Alt+Z')
+  await waitFor(page,()=>document.querySelector('.code-editor')?.dataset.wrap==='false')
+  await openFile(page,'nota.md')
+  await waitFor(page,()=>document.querySelector('.md-document'))
+  await openFile(page,'longo.txt')
+  await waitFor(page,()=>document.querySelector('.code-editor')?.dataset.wrap==='false')
 })

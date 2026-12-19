@@ -1,11 +1,12 @@
 import {useLocale} from '../../settings/locale'
 import { t } from '../../settings/text'
-import { useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import { command, type Target } from '@mirai/contracts'
 import { Icon } from '../../Icon'
 import { ansiSpans } from '../ansi'
 import type { ToolDiff } from '../diff'
 import { ModePicker, useDiffMode,useWordWrap } from '../../diff/Mode'
+import { TabViewContext } from '../../tabs/tabViewState'
 import { PatchView } from '../../diff/PatchView'
 import type { ToolItem } from '../labels'
 import type { OrphanItem } from '../timeline'
@@ -44,7 +45,7 @@ export function CommandOutput({ item, target }: { item: ToolItem | OrphanItem; t
 
 /** The lines an edit added and removed, under the file name and "+N −M". */
 export function DiffCard({ item, verb, name }: { item: ToolItem; verb: string; name: string }) {
-  const {wrap,onKeyDownCapture}=useWordWrap()
+  const {wrap,onKeyDownCapture}=useWordWrap(useContext(TabViewContext),"wrap:"+item.itemId)
   const mode=useDiffMode(),language=useLocale()
   const [diff,setDiff]=useState<ToolDiff>()
   const [failed,setFailed]=useState(false)

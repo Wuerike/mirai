@@ -34,7 +34,7 @@ export default function CodeEditor({readOnly=false,path,value,onChange,onCursor,
   handle?:Ref<EditorHandle>
 }) {
   const {values}=useProfile()
-  const {wrap:toggle,onKeyDownCapture}=useWordWrap()
+  const {wrap:toggle,onKeyDownCapture}=useWordWrap(tab,"wrap:"+view)
   const wrap=toggle!==(values["editor.wordWrap"]==="on")
   const font=useMemo(()=>({fontFamily:String(values["editor.fontFamily"]),fontSize:Number(values["editor.fontSize"]),fontLigatures:!!values["editor.fontLigatures"],minimap:{enabled:!compact&&!!values["editor.minimap.enabled"]}}),[values,compact])
   const options=useRef(font);options.current=font

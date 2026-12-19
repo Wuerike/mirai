@@ -571,6 +571,7 @@ export const ptBR = {
     closeThisTab: "Fechar esta aba",
     saveFile: "Salvar arquivo",
     switchViewMode: "Alternar modo de exibição",
+    findInContent: "Buscar no conteúdo",
     closeSearch: "Fechar busca",
     previousExplorerTab: "Guia anterior",
     nextExplorerTab: "Próxima guia",

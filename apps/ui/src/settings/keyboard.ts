@@ -415,6 +415,7 @@ export function startKeyboard(){
    const removed=canonicalRules().some(rule=>rule.command==='-'+old.rule?.command&&(!rule.key||normalizeKey(rule.key)===normalizeKey(combo)))
    if(removed){stop();return}
   }
+  if((event.ctrlKey||event.metaKey)&&!event.altKey&&!event.shiftKey&&event.key.toLowerCase()==='a'&&!terminal&&!target.closest('.chat-view,input,textarea,[contenteditable=true],.monaco-editor,.tree-rows'))event.preventDefault()
   if(event.key==='Tab'&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!terminal&&!target.closest('.chat-composer,.settings-detail,.settings-navigation,dialog[open],:popover-open'))event.preventDefault()
  },true)
  let ignored=false

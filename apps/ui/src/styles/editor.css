@@ -121,3 +121,9 @@
 .draft-comparison pre { overflow: auto; max-height: 55vh; white-space: pre-wrap; user-select: text; }
 
 .file-error code { user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.content-find { display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding: 4px 8px; border-bottom: 1px solid var(--line); background: var(--raised); flex: none; }
+.content-find input { min-width: 0; width: 220px; }
+.content-find button { min-width: 28px; }
+.content-find span { font-size: var(--fs-xs); white-space: nowrap; }
+.workspace-pane-content:focus, .timeline-frame:focus, .md-scroll:focus { outline: none; }

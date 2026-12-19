@@ -1,4 +1,6 @@
-import { useLayoutEffect, type RefObject } from 'react'
+import { createContext,useLayoutEffect, type RefObject } from 'react'
+
+export const TabViewContext=createContext<string|undefined>(undefined)
 
 const views = new Map<string,Map<string,unknown>>()
 

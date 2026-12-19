@@ -1,3 +1,5 @@
+import { flushSync } from 'react-dom'
+import { useContentFind } from '../ui/ContentFind'
 import {useLocale} from '../settings/locale'
 import { t } from '../settings/text'
 import {providerNames} from '@mirai/contracts'
@@ -87,12 +89,16 @@ export function Timeline({ conversation, events, cwd, target, toolCalls = 'colla
   // biome-ignore lint/correctness/useExhaustiveDependencies: derived tool summaries use the selected language.
   const rows = useMemo(() => project(events, toolCalls, expanded), [events, toolCalls, expanded, language])
   const scroll = useRef<HTMLDivElement>(null)
+  const frame=useRef<HTMLDivElement>(null)
+  const find=useContentFind(scroll,frame)
+  const [selecting,setSelecting]=useState(false)
   const virtualizer = useVirtualizer({
     count: rows.length, getScrollElement: () => scroll.current, estimateSize: () => 40, getItemKey: index => rows[index]?.key ?? index,
     overscan: 6, paddingStart: 22, paddingEnd: 16, anchorTo: 'end', followOnAppend: true, scrollEndThreshold: followPx,
     initialMeasurementsCache: saved?.measurements, initialOffset: saved && !saved.end ? saved.offset : undefined,
     // The last row stays mounted so the working timer and the newest text keep their size.
     rangeExtractor: range => {
+      if(find.open||selecting)return Array.from({length:range.count},(_,i)=>i)
       const indexes = defaultRangeExtractor(range)
       return range.count && !indexes.includes(range.count - 1) ? [...indexes, range.count - 1] : indexes
     },
@@ -130,8 +136,33 @@ export function Timeline({ conversation, events, cwd, target, toolCalls = 'colla
     else if (added.length && far) setFresh(current => current ?? added[0].key)
   }, [rows, far])
 
+  useEffect(()=>{
+    function select(event:KeyboardEvent){
+      const target=event.target
+      if(!(target instanceof Element)||target.closest('input,textarea,[contenteditable=true],.monaco-editor,dialog,[popover]:popover-open'))return
+      if(target.closest('.workspace-pane-content')!==frame.current?.closest('.workspace-pane-content'))return
+      if(!(event.ctrlKey||event.metaKey)||event.altKey||event.shiftKey||event.key.toLowerCase()!=='a')return
+      event.preventDefault();event.stopImmediatePropagation()
+      flushSync(()=>setSelecting(true))
+      const content=scroll.current
+      if(content){
+        const range=document.createRange()
+        range.selectNodeContents(content)
+        const selection=window.getSelection()
+        selection?.removeAllRanges();selection?.addRange(range)
+      }
+    }
+    function clear(){
+      const selection=window.getSelection()
+      if(!selection?.rangeCount||selection.isCollapsed||!scroll.current?.contains(selection.anchorNode))setSelecting(false)
+    }
+    window.addEventListener('keydown',select,true)
+    document.addEventListener('selectionchange',clear)
+    return ()=>{window.removeEventListener('keydown',select,true);document.removeEventListener('selectionchange',clear)}
+  },[])
   const items = virtualizer.getVirtualItems()
-  return <div className="timeline-frame">
+  return <div className="timeline-frame" ref={frame} tabIndex={-1}>
+    {find.bar}
     <div className="history-scroll" ref={scroll}>
       {rows.length ? <div className="timeline" style={{ height: virtualizer.getTotalSize() }} role="log" aria-label={t('messages')}>
         {items.map(item => {
