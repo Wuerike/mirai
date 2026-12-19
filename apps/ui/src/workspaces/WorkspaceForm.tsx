@@ -1,7 +1,7 @@
 import { t } from '../settings/text'
 import { DirectoryAccess } from './DirectoryAccess'
 import { Icon } from '../Icon'
-import { useContext, useEffect, useRef, useState, type FormEvent, type ReactNode, type MouseEventHandler } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type MouseEventHandler } from 'react'
 import { command, type Event, type Target } from '@mirai/contracts'
 import { invoke, ProjectPicker, type Selection, useCatalog } from '../projects/Catalog'
 import { CloneForm } from '../projects/CloneForm'
@@ -100,12 +100,15 @@ export function WorkspaceForm({environmentId, onOpen}: {environmentId: string; o
 /** Activity names use the same inline editor as sessions and terminals. */
 export function RenameActivity({activity,disabled,children,onContextMenu}: {activity:Activity;disabled?:boolean;children:(pencil:ReactNode)=>ReactNode;onContextMenu?:MouseEventHandler<HTMLDivElement>}) {
   const [renaming,setRenaming]=useState(false)
-  const row=useRef<HTMLDivElement>(null),restore=useRef('[data-rename-item]')
+  const row=useRef<HTMLDivElement>(null),restore=useRef('[data-rename-item]'),restorePending=useRef(false)
+  useLayoutEffect(()=>{
+    if(!renaming&&restorePending.current){restorePending.current=false;row.current?.querySelector<HTMLElement>(restore.current)?.focus()}
+  },[renaming])
   function start(){
     restore.current=document.activeElement?.matches('.nav-activity-link')?'.nav-activity-link':'[data-rename-item]'
     setRenaming(true)
   }
-  function finish(){setRenaming(false);requestAnimationFrame(()=>row.current?.querySelector<HTMLElement>(restore.current)?.focus())}
+  function finish(){restorePending.current=true;setRenaming(false)}
   const pencil=<button data-rename-item className="session-icon" type="button" disabled={disabled} aria-label={t('renameNamedItem', activity.identifier?[activity.title,activity.identifier].join(' · '):activity.title)} title={t('renameActivity')}
     onClick={start}><Icon name="edit"/></button>
   // biome-ignore lint/a11y/noStaticElementInteractions: the activity row opens the same context menu as its link.

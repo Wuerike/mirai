@@ -32,8 +32,11 @@ type Props = {
 export function ActivityItemRow({kind,name,disabled,children,rename,end}:Props) {
   const [editing,setEditing]=useState(false)
   const {busy,error,setError,run}=useAction()
-  const row=useRef<HTMLDivElement>(null),restore=useRef('[data-rename-item]')
-  function finish(){setEditing(false);requestAnimationFrame(()=>row.current?.querySelector<HTMLElement>(restore.current)?.focus())}
+  const row=useRef<HTMLDivElement>(null),restore=useRef('[data-rename-item]'),restorePending=useRef(false)
+  useLayoutEffect(()=>{
+    if(!editing&&restorePending.current){restorePending.current=false;row.current?.querySelector<HTMLElement>(restore.current)?.focus()}
+  },[editing])
+  function finish(){restorePending.current=true;setEditing(false)}
   function start(){
     restore.current=document.activeElement?.matches('.nav-session')?'.nav-session':'[data-rename-item]'
     setError('');setEditing(true)

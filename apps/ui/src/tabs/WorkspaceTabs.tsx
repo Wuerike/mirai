@@ -28,8 +28,11 @@ type Props = {group:TabGroup;tabs:WorkspaceTab[];area:string;label:string;focuse
 
 export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,editable,open,close:remove,children,drag,preview,drop}:Props) {
   const list=useRef<HTMLDivElement>(null),strip=useRef<HTMLDivElement>(null)
-  const [editing,setEditing]=useState<string>()
-  function finish(id:string){setEditing(undefined);requestAnimationFrame(()=>document.getElementById(tabButtonId(id))?.focus({preventScroll:true}))}
+  const [editing,setEditing]=useState<string>(),restore=useRef<string|undefined>(undefined)
+  useLayoutEffect(()=>{
+    if(!editing&&restore.current){document.getElementById(tabButtonId(restore.current))?.focus({preventScroll:true});restore.current=undefined}
+  },[editing])
+  function finish(id:string){restore.current=id;setEditing(undefined)}
   // Scroll only this strip. Revealing the tab must preserve focus and the workspace scroll position.
   // biome-ignore lint/correctness/useExhaustiveDependencies: selection and membership change the DOM nodes to observe.
   useLayoutEffect(()=>{
