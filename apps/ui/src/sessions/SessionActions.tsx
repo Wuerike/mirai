@@ -1,6 +1,6 @@
 import { Icon } from '../Icon'
 import { t } from '../settings/text'
-import { command, type Target } from '@mirai/contracts'
+import { command, type Target, type TitleDecision } from '@mirai/contracts'
 import { createPortal } from 'react-dom'
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ActivityItemRow } from '../ActivityItemRow'
@@ -76,48 +76,59 @@ function ResumeSession({sessions,open,close,activityTitle}:{sessions:Session[];o
 
 
 export function TitleSuggestion({session, connected}: {session:Session; connected:boolean}) {
-  const suggestion = session.titleSuggestion
+  const offer = session.titleOffer
   const [editing, setEditing] = useState(false)
-  const [title, setTitle] = useState(suggestion ?? '')
+  const [title, setTitle] = useState('')
   const input = useRef<HTMLInputElement>(null)
   const editButton = useRef<HTMLButtonElement>(null)
   const restoreEditFocus = useRef(false)
-  const header = useRef<HTMLElement>(null)
   const [announcement,setAnnouncement] = useState('')
-  const {busy, error, run} = useAction()
+  const {busy, error, run, setError} = useAction()
   useLayoutEffect(()=>{
     if(editing){input.current?.focus();input.current?.select()}
     else if(restoreEditFocus.current){restoreEditFocus.current=false;editButton.current?.focus()}
   },[editing])
   function cancelEdit(){
     restoreEditFocus.current=true
+    setError('')
     setEditing(false)
   }
-  async function decide(decision: 'accept' | 'edit' | 'dismiss'){
-    const result=await run(()=>window.mirai!.command(command('session.decideTitle',session.target,{suggestion,decision,title})))
-    if(result && header.current){
+  async function decide(decision: TitleDecision, name?:string){
+    if(!offer || busy || !connected)return
+    const result=await run(()=>window.mirai!.command(command('session.decideTitle',session.target,{offerId:offer.id,decision,...name!==undefined&&{title:name}})))
+    if(result){
       setEditing(false)
       setAnnouncement(decision==='dismiss' ? t('suggestionDismissed') : decision==='edit' ? t('titleSaved') : t('titleAccepted'))
       document.getElementById(composerFieldId(session.key))?.focus()
     }
   }
-  return <header ref={header} className={suggestion ? 'session-title-heading' : 'sr-only'}>
-    <h1>{session.title}</h1>
+  const visible = offer && !session.ended && !session.pendingRequests.length
+  return <>
+    <h1 className="sr-only">{session.title}</h1>
     <span className="sr-only" role="status">{announcement}</span>
-    {suggestion && <section className="title-suggestion" aria-label={t('titleSuggestion')}>
-      {editing ? <form className="dialog-actions" onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();cancelEdit()}}}
-        onSubmit={e=>{e.preventDefault();void decide('edit')}}>
-        <label>{t('sessionName')} <input ref={input} value={title} onChange={e=>setTitle(e.target.value)} required /></label>
-        <button type="submit" disabled={busy || !connected || !title.trim()}>{t('save')}</button>
-        <button type="button" onClick={cancelEdit}>{t('cancel')}</button>
-      </form> : <>
-        <p>{t('suggestedTitle')} <strong>{suggestion}</strong></p>
-        <div className="dialog-actions">
-          <button type="button" disabled={!connected || busy} onClick={()=>void decide('accept')}>{t('accept')}</button>
-          <button type="button" ref={editButton} disabled={!connected || busy} onClick={()=>{setTitle(suggestion);setEditing(true)}}>{t('edit')}</button>
-          <button type="button" disabled={!connected || busy} onClick={()=>void decide('dismiss')}>{t('dismiss')}</button>
-        </div></>}
-      {error && <p role="alert">{error}</p>}
-    </section>}
-  </header>
+    {visible && <div className="pending-dock">
+      <section className="request-card question pending title-suggestion" aria-label={t('titleSuggestion')}>
+        <header className="request-header">{t('titleSuggestion')}</header>
+        {editing ? <form className="title-name-form" onKeyDown={e=>{if(e.key==='Escape'&&!busy){e.preventDefault();e.stopPropagation();cancelEdit()}}}
+          onSubmit={e=>{e.preventDefault();void decide('edit',title)}}>
+          <label>{t('sessionName')} <input ref={input} value={title} onChange={e=>setTitle(e.target.value)} required disabled={busy||!connected}/></label>
+          <div className="request-actions">
+            <button type="submit" className="primary" disabled={busy || !connected || !title.trim()}>{t('save')}</button>
+            <button type="button" className="ghost-button" disabled={busy} onClick={cancelEdit}>{t('cancel')}</button>
+          </div>
+        </form> : <>
+          <div className="request-options">
+            {offer.names.map(name=><button key={name} type="button" className="request-option" disabled={!connected || busy}
+              onClick={()=>void decide('accept',name)}>{name}</button>)}
+          </div>
+          <div className="request-actions">
+            <button type="button" ref={editButton} className="ghost-button" disabled={!connected || busy}
+              onClick={()=>{setError('');setTitle(offer.names[0]);setEditing(true)}}>{t('setAnotherName')}</button>
+            <button type="button" className="ghost-button" disabled={!connected || busy} onClick={()=>void decide('dismiss')}>{t('dismiss')}</button>
+          </div>
+        </>}
+        {error && <p className="request-error" role="alert">{error}</p>}
+      </section>
+    </div>}
+  </>
 }

@@ -118,6 +118,8 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
     await quitChild(host)
     await launch()
   }
+  const stopService=()=>quitChild(primary.service)
+  const resumeService=async()=>{primary=startService(dir,agents,'test',true);await primary.ready}
   const restartService=async()=>{
     await quitChild(host)
     const previous=primary.service.pid
@@ -139,7 +141,7 @@ export async function desktop(t,agents='scripted',{locale='pt-BR',updates=false,
     tabSaveGate:action=>rpc('tabSaveGate',action),
     paintKey:options=>rpc('paintKey',options),versions:()=>rpc('versions'),
     blockNetwork:()=>rpc('blockNetwork'), secondWindow:()=>rpc('secondWindow'), secondEvaluate:source=>rpc('secondEval',source), secondEval:(fn,...args)=>rpc('secondEval',`(${fn.toString()})(...${JSON.stringify(args)})`),
-    scope, dir, probe: source => rpc('probe',source), secondary, restart,restartService, chord:key=>rpc('chord',key), menu:()=>rpc('menu'), menuShortcuts:()=>rpc('menuShortcuts'), menuKey:key=>rpc('menuKey',key), evaluate: source => rpc('eval', source), eval: (fn, ...args) => rpc('eval', `(${fn.toString()})(...${JSON.stringify(args)})`),
+    scope, dir, stopService,resumeService, probe: source => rpc('probe',source), secondary, restart,restartService, chord:key=>rpc('chord',key), menu:()=>rpc('menu'), menuShortcuts:()=>rpc('menuShortcuts'), menuKey:key=>rpc('menuKey',key), evaluate: source => rpc('eval', source), eval: (fn, ...args) => rpc('eval', `(${fn.toString()})(...${JSON.stringify(args)})`),
     pointer:event=>rpc('pointer',event),
     wheel: (x,y,deltaX,deltaY) => rpc('pointer',{type:'mouseWheel',x,y,deltaX,deltaY}),
     clickAt: (x,y,count=1,button='left') => rpc('clickAt',{x,y,count,button}), selectAll: () => rpc('selectAll'),

@@ -25,7 +25,7 @@ if(existsSync(catalogClock))Date.now=()=>Number(readFileSync(catalogClock,'utf8'
 process.env.MIRAI_FIXTURE_PICKER_CATALOG='1'
 const picker=mode==='picker'
 const nativeCommands=mode==='native-commands'
-const scripted=nativeCommands||picker||mode==='scripted'||mode==='usage-scripted'||mode==='reveal-files'
+const scripted=nativeCommands||picker||mode==='scripted'||mode==='naming'||mode==='usage-scripted'||mode==='reveal-files'
 const setup=mode==='setup'||mode==='setup-history'||mode==='setup-protocols'||mode==='usage-inventory'
 const catalogProfile=()=>{
   const path=join(dir,'catalog-profile')
@@ -42,11 +42,81 @@ const originalRunning = Object.getOwnPropertyDescriptor(Claude.prototype, 'runni
 Object.defineProperty(Claude.prototype, 'running', { get() { return this.packWaiting || originalRunning.call(this) } })
 const originalToolResult = Claude.prototype.toolResult
 Claude.prototype.toolResult = function(id, output, success) {
+  if(this.namingCall?.id===id){
+    const call=this.namingCall
+    this.namingCall=undefined
+    appendFileSync(join(dir,'naming-proposals.jsonl'),JSON.stringify({success,output})+'\n')
+    call.finish()
+    return
+  }
   const result = this.packAccessCall?.id === id ? this.packAccessCall : undefined
   if (!result) return originalToolResult.call(this,id,output,success)
   this.packAccessCall = undefined
   appendFileSync(join(dir,'pack-access-results.jsonl'),JSON.stringify({ path:result.path,success,output })+'\n')
   result.finish()
+}
+const namingOptions={
+  'Organizar notas da reunião':['Organizar notas da reunião'],
+  'Escrever testes':['Cobertura de testes'],
+  'Conferir o relatório':['Conferência do relatório'],
+  'Sugestão seguinte':['Sugestão seguinte'],
+  'novo assunto':['Novo assunto'],
+  'Possível sugestão atrasada':['Análise da proposta atrasada'],
+  '/var/log/app.log cresceu hoje. Investigue o volume.':['Investigação do volume de logs'],
+  'AUTOR relatório de vendas':['Relatório de vendas'],
+  'AUTOR literal':['Análise da atividade arquivada'],
+  'AUTOR sugestão Edit':['Edição de nome'],
+  'AUTOR sugestão Dismiss':['Dispensa de nome'],
+  'NAME one':['Busca nos chats'],
+  'NAME three':['Busca nos chats','Correção da autenticação OAuth','Nomeação de sessões'],
+  'NAME hold':['Busca nos chats','Correção da autenticação OAuth','Nomeação de sessões'],
+  'NAME invalid':['','nome'],
+  'NAME fail':['Busca nos chats'],
+  'NAME question':['Busca nos chats'],
+  'NAME approval':['Busca nos chats'],
+}
+function scriptedNaming(agent,threadId,turnId,text){
+  const names=namingOptions[text]
+  if(!names&&text!=='NAME none')return false
+  const at=Date.now(),id=randomUUID()
+  const event=(kind,data)=>agent.emit({kind,threadId,turnId,at,...data})
+  const end=()=>{
+    agent.packWaiting=false
+    event('completed',{status:text==='NAME fail'?'failed':'completed',durationMs:1})
+  }
+  const finish=()=>{
+    event('item',{item:{kind:'tool',itemId:id,name:'mcp__mirai__mirai_suggest_session_names',input:{names},output:'Proposal recorded',state:'completed',at}})
+    event('item',{item:{kind:'text',itemId:randomUUID(),text:text==='AUTOR literal'?'Atividade arquivada':
+      text.startsWith('AUTOR ')?'Resposta de '+text.slice(6):'Resposta do agente',streaming:false,at}})
+    if(text==='NAME hold'){
+      const timer=setInterval(()=>{
+        if(!existsSync(join(dir,'release-name-offer')))return
+        clearInterval(timer)
+        end()
+      },20).unref()
+    }else if(text==='NAME question'||text==='NAME approval'){
+      const taskId=randomUUID(),task={taskId,description:'Revisão em segundo plano',background:true,state:'running',startedAt:at,at}
+      event('task',{task})
+      const ask=text==='NAME question'?{kind:'question',tool:'AskUserQuestion',input:{},agentId:taskId,
+        questions:[{question:'Formato?',options:[{label:'Texto'},{label:'JSON'}],required:true,multiSelect:false}]}:
+        {kind:'approval',tool:'Write',input:{path:'notes.txt'},agentId:taskId,grantable:false}
+      void agent.permissions.ask(turnId,ask).then(()=>event('task',{task:{...task,state:'completed',endedAt:Date.now()}}))
+      end()
+    }else end()
+  }
+  agent.packWaiting=true
+  setTimeout(()=>{
+    event('started',{})
+    if(!names){
+      event('item',{item:{kind:'text',itemId:randomUUID(),text:'Preciso de mais contexto.',streaming:false,at}})
+      end()
+      return
+    }
+    event('item',{item:{kind:'tool',itemId:id,name:'mcp__mirai__mirai_suggest_session_names',input:{names},state:'running',at}})
+    agent.namingCall={id,finish}
+    event('tool',{tool:'mirai_suggest_session_names',args:{names},requestId:id,callId:id})
+  },30)
+  return true
 }
 Claude.prototype.open = async (id) => { await delay(160); return id ?? randomUUID() }
 Claude.prototype.send = async function(threadId, {text}) {
@@ -285,6 +355,7 @@ for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:Op
         while(!existsSync(join(dir,'picker-release-delivery')))await delay(20)
       }
     }
+    if(!this.summary&&agent==='claude'&&scriptedNaming(this,threadId,turnId,content.text))return turnId
     if(!this.summary&&agent==='claude'&&!content.text.startsWith('Mirai handoff ')&&!content.text.startsWith('AUTOR ')&&!content.text.startsWith('AGUARDAR ')&&!content.text.startsWith('Objetivo: ')&&!['retornar','nova referência autorizada'].includes(content.text))
       return original.call(this,threadId,content)
     if(picker&&this.summary&&existsSync(join(dir,'picker-quota'))){

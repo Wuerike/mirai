@@ -10,6 +10,7 @@ import { PastTimeline, Timeline, type MarkdownActions } from './TimelineView'
 import { QueueCards } from './QueueCards'
 import { SubagentStrip } from './SubagentStrip'
 import { subagentTab } from './subagents'
+import { TitleSuggestion } from '../sessions/SessionActions'
 import { PendingDock } from './PendingDock'
 import { usePendingMessages } from './pending'
 import { Composer } from './Composer'
@@ -120,6 +121,7 @@ export function Conversation({ configure, session, connected, inventory, catalog
         </button>}
         {configure&&<button type="button" onClick={configure}>{t('agentSetupTitle')}</button>}
       </div>}
+      <TitleSuggestion session={session} connected={connected}/>
       <Composer session={session} otherSessions={otherSessions} connected={connected} inventory={inventory} catalogRevisions={catalogRevisions} canExecute={canExecute} failed={!!failure}/>
     </>}
     {archived && <p className="composer-mode archived-mode"><Icon name="shield"/><output aria-label={t('sessionAccessMode')}>{modeLabels[session.accessMode]}</output></p>}

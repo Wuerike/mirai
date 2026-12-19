@@ -940,6 +940,7 @@ export const ptBR = {
     noOtherSessionsInThisActivity: "Nenhuma outra sessão nesta atividade.",
     titleSuggestion: "Sugestão de título",
     save: "Salvar",
+    setAnotherName: "Definir outro nome",
     suggestedTitle: "Título sugerido:",
     accept: "Aceitar",
     edit: "Editar",

@@ -325,13 +325,13 @@ async function verifyTitle(page, expected) {
     [...document.querySelectorAll('.session-row')].some(row => row.textContent.includes(expected)), expected)
 }
 
-test('TITLE-01 primeiro prompt gera uma única sugestão contextual com três ações', async t => {
+test('TITLE-01 proposta contextual aparece uma vez, expira ao continuar e aguarda novo contexto', async t => {
   const page = await titlePage(t,undefined,'native-commands')
-  assert.equal(await page.eval(selector => document.querySelector(selector + ' strong').textContent, suggestion), 'Organizar notas da reunião')
-  assert.deepEqual(await page.eval(selector => [...document.querySelectorAll(selector + ' button')].map(el => el.textContent), suggestion), ['Aceitar', 'Editar', 'Dispensar'])
+  assert.equal(await page.eval(selector => document.querySelector(selector + ' .request-option').textContent, suggestion), 'Organizar notas da reunião')
+  assert.deepEqual(await page.eval(selector => [...document.querySelectorAll(selector + ' button')].map(el => el.textContent), suggestion), ['Organizar notas da reunião', 'Definir outro nome', 'Dispensar'])
   await message(page, 'segunda mensagem')
   await waitFor(page, () => document.querySelectorAll('.user-message:not([data-pending])').length === 2)
-  assert.deepEqual(await page.eval(selector => [...document.querySelectorAll(selector + ' strong')].map(el=>el.textContent), suggestion), ['Organizar notas da reunião'])
+  await waitFor(page,selector=>!document.querySelector(selector),suggestion)
   await newTab(page, 'Nova sessão')
   await waitFor(page, () => document.querySelector('.workspace-tab[data-selected=true] [role=tab]')?.textContent === 'Sessão 2')
   await commandFixture(page,'claude',[commandItem('plugin:review')])
@@ -340,13 +340,13 @@ test('TITLE-01 primeiro prompt gera uma única sugestão contextual com três a�
   assert.equal(await page.eval(selector => !!document.querySelector(selector), suggestion), false)
   const prompt='/var/log/app.log cresceu hoje. Investigue o volume.'
   await message(page,prompt)
-  await waitFor(page, selector => document.querySelector(selector+' strong'), suggestion)
-  assert.equal(await page.eval(selector=>document.querySelector(selector+' strong').textContent,suggestion),prompt)
+  await waitFor(page, selector => document.querySelector(selector+' .request-option'), suggestion)
+  assert.equal(await page.eval(selector=>document.querySelector(selector+' .request-option').textContent,suggestion),'Investigação do volume de logs')
 })
 
 test('TITLE-02 aceitar ou editar título atualiza aba e lateral após reabertura', async t => {
   const page = await titlePage(t)
-  await decideTitle(page, 'Aceitar')
+  await decideTitle(page, 'Organizar notas da reunião')
   await verifyTitle(page, 'Organizar notas da reunião')
   await page.reload()
   await verifyTitle(page, 'Organizar notas da reunião')
@@ -354,7 +354,7 @@ test('TITLE-02 aceitar ou editar título atualiza aba e lateral após reabertura
   await waitFor(page, () => document.querySelector('.workspace-tab[data-selected=true] [role=tab]')?.textContent === 'Sessão 2')
   await message(page, 'Escrever testes')
   await waitFor(page, selector => document.querySelector(selector), suggestion)
-  await decideTitle(page, 'Editar')
+  await decideTitle(page, 'Definir outro nome')
   await page.eval(selector => document.querySelector(selector+' input').select(), suggestion)
   await page.type('Testes do serviço')
   await decideTitle(page, 'Salvar')
@@ -377,13 +377,14 @@ test('TITLE-03 dispensar título mantém o nome e encerra a sugestão', async t 
 test('TITLE-04 sugestão atrasada preserva título manual', async t => {
   const page = await desktop(t)
   await waitFor(page, () => document.querySelector('.composer-field textarea'))
-  await page.sends({delay:800})
-  await message(page, 'Possível sugestão atrasada')
+  await message(page, 'NAME hold')
+  await waitFor(page,()=>document.querySelector('.history-scroll')?.textContent.includes('Resposta do agente'))
   await page.eval(async scope => {
     const call = (action,target,payload={}) => window.mirai.command({version:1,operationId:crypto.randomUUID(),action,target,payload})
     const {tabs} = await call('tabs.read',scope)
     await call('session.rename',tabs[0].target,{title:'Escolhido manualmente'})
   }, page.scope)
+  await writeFile(join(page.dir,'release-name-offer'),'')
   await waitFor(page, () => document.querySelector('.user-message:not([data-pending])'))
   await page.reload()
   await verifyTitle(page, 'Escolhido manualmente')
@@ -3648,7 +3649,7 @@ test('USAGE-05 executável isolado não aparece como assinatura',async t=>{
     assert.ok(await usageClientState(page,id,label,'Nenhuma assinatura identificada'))
 })
 
-test('REV CHAT-06 sugestão junto ao nome preserva o foco e o rascunho', async t=>{
+test('REV CHAT-06 card de nomeação preserva o foco e o rascunho', async t=>{
   const page=await desktop(t)
   await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   await page.sends({delay:1000})
@@ -3657,28 +3658,28 @@ test('REV CHAT-06 sugestão junto ao nome preserva o foco e o rascunho', async t
   assert.equal(await page.eval(selector=>!!document.querySelector(selector),suggestion),false)
   await waitFor(page,selector=>document.querySelector(selector),suggestion)
   assert.deepEqual(await page.eval(selector=>[
-    document.querySelector(selector).closest('header')?.querySelector('h1')?.textContent,
+    document.querySelector(selector).closest('.conversation-body')?.querySelector('h1')?.textContent,
     document.activeElement===document.querySelector('.composer-field textarea'),document.activeElement.value,
   ],suggestion),['Sessão 1',true,'Rascunho em andamento'])
   await captureReview(page,'titulo.png')
 })
 test('REV CHAT-07 editar seleciona todo o título sugerido no campo focado',async t=>{
   const page=await titlePage(t)
-  await decideTitle(page,'Editar')
+  await decideTitle(page,'Definir outro nome')
   assert.deepEqual(await page.eval(()=>{const e=document.activeElement;return [e.tagName,e.value.slice(e.selectionStart,e.selectionEnd)]}),['INPUT','Organizar notas da reunião'])
 })
-test('REV CHAT-08 Escape preserva a sugestão e devolve o foco a Editar',async t=>{
+test('REV CHAT-08 Escape preserva a sugestão e devolve o foco ao controle de outro nome',async t=>{
   const page=await titlePage(t)
-  await decideTitle(page,'Editar')
+  await decideTitle(page,'Definir outro nome')
   await page.type('Outra versão')
   await page.key('Escape')
-  assert.deepEqual(await page.eval(selector=>[document.activeElement.textContent,document.querySelector(selector+' strong')?.textContent],suggestion),['Editar','Organizar notas da reunião'])
-  await decideTitle(page,'Editar')
+  assert.deepEqual(await page.eval(selector=>[document.activeElement.textContent,document.querySelector(selector+' .request-option')?.textContent],suggestion),['Definir outro nome','Organizar notas da reunião'])
+  await decideTitle(page,'Definir outro nome')
   assert.equal(await page.eval(()=>document.activeElement.value),'Organizar notas da reunião')
 })
 async function titleDecisions(page,check) {
   for(const [i,[action,status,title]] of [
-    ['Aceitar','Título aceito.','Organizar notas da reunião'],
+    ['Organizar notas da reunião','Título aceito.','Organizar notas da reunião'],
     ['Salvar','Título salvo.','Título editado'],
     ['Dispensar','Sugestão dispensada.','Sessão 3'],
   ].entries()){
@@ -3689,7 +3690,7 @@ async function titleDecisions(page,check) {
       await waitFor(page,s=>document.querySelector(s),suggestion)
     }
     if(action==='Salvar'){
-      await decideTitle(page,'Editar')
+      await decideTitle(page,'Definir outro nome')
       await page.type(title)
     }
     await decideTitle(page,action)
@@ -3858,7 +3859,7 @@ test('REV JAN-05 a 782 por 542 resposta compositor e ações de título cabem se
     return {visible,scroll:document.documentElement.scrollWidth-innerWidth}
   }
   assert.deepEqual(await page.eval(geometry),{visible:[true,true,true,true,true],scroll:0})
-  await decideTitle(page,'Editar')
+  await decideTitle(page,'Definir outro nome')
   await waitFor(page,()=>document.activeElement.matches('.title-suggestion input'))
   assert.deepEqual(await page.eval(geometry),{visible:[true,true,true,true],scroll:0})
 })
@@ -4312,25 +4313,25 @@ test('REV LOC-02 preferência antiga abre no idioma salvo e a escolha em Aparên
 
 async function verifyEnglishTitleAnnouncements(page) {
   const suggestion='[aria-label="Title suggestion"]'
-  for(const [action,announcement] of [['Accept','Title accepted.'],['Edit','Title saved.'],['Dismiss','Suggestion dismissed.']]){
-    if(action!=='Accept'){
+  for(const [action,announcement] of [['Análise da atividade arquivada','Title accepted.'],['Set another name','Title saved.'],['Dismiss','Suggestion dismissed.']]){
+    if(action!=='Análise da atividade arquivada'){
       await page.eval(()=>document.querySelector('button[aria-label="New tab"]').click())
       await waitFor(page,()=>document.querySelector('.new-tab-menu [role=menuitem]'))
       await page.eval(()=>[...document.querySelectorAll('.new-tab-menu [role=menuitem]')].find(el=>el.innerText==='New session').click())
       await waitFor(page,()=>document.querySelector('.chat-start'))
-      await message(page,'AUTOR sugestão '+action)
+      await message(page,'AUTOR sugestão '+(action==='Set another name'?'Edit':action))
     }
     await waitFor(page,s=>document.querySelector(s),suggestion)
     await page.eval((s,label)=>[...document.querySelectorAll(s+' button')].find(el=>el.innerText===label).click(),suggestion,action)
-    if(action==='Edit'){
+    if(action==='Set another name'){
       await waitFor(page,s=>document.activeElement.matches(s+' input'),suggestion)
       await page.type('Nome editado')
       await page.eval(s=>document.querySelector(s+' button[type=submit]').click(),suggestion)
     }
     await waitFor(page,()=>!document.querySelector('.title-suggestion') && document.activeElement===document.querySelector('.composer-field textarea'))
-    assert.equal(await page.eval(()=>document.querySelector('header [role=status]').textContent),announcement)
+    assert.equal(await page.eval(announcement=>[...document.querySelectorAll('.conversation-body [role=status]')].find(el=>el.textContent===announcement)?.textContent,announcement),announcement)
   }
-  await page.eval(()=>[...document.querySelectorAll('.workspace-tab [role=tab]')].find(tab=>tab.title==='AUTOR literal').click())
+  await page.eval(()=>[...document.querySelectorAll('.workspace-tab [role=tab]')].find(tab=>tab.title==='Análise da atividade arquivada').click())
   await waitFor(page,()=>document.querySelector('.user-bubble')?.textContent==='AUTOR literal')
 }
 
@@ -8597,4 +8598,316 @@ test('Foco limita busca e seleção aos chats em painéis divididos',async t=>{
   await page.eval(()=>{window.getSelection().removeAllRanges();document.querySelector('.rail-settings').focus()})
   await page.chord('Mod+A')
   assert.equal(await page.eval(()=>window.getSelection().toString()),'')
+})
+
+const nameOptions=['Busca nos chats','Correção da autenticação OAuth','Nomeação de sessões']
+const offerNames=page=>page.eval(()=>[...document.querySelectorAll('.title-suggestion .request-option')].map(button=>button.textContent))
+const nameCard=page=>waitFor(page,()=>document.querySelector('.title-suggestion'))
+const noNameCard=page=>waitFor(page,()=>!document.querySelector('.title-suggestion'))
+async function namingPage(t,prompt='NAME three'){
+  const {page,origin}=await packActivityPage(t,'naming')
+  await message(page,prompt)
+  await nameCard(page)
+  return {page,origin}
+}
+async function clickName(page,name){
+  const point=await page.eval(name=>{
+    const button=[...document.querySelectorAll('.title-suggestion button')].find(button=>button.textContent===name)
+    if(!button)throw Error('Missing name control '+name)
+    button.scrollIntoView({block:'nearest'})
+    const r=button.getBoundingClientRect()
+    return [r.x+r.width/2,r.y+r.height/2]
+  },name)
+  await page.clickAt(...point)
+}
+function nameRow(page,target){
+  return withStore(page,store=>({...store.sql.prepare('SELECT title,title_is_default,title_suggestion FROM chat_sessions WHERE id=?').get(target.sessionId)}))
+}
+
+test('NAME-06 AC-01 card com três opções aparece após a conclusão acima do composer',async t=>{
+  const {page,origin}=await packActivityPage(t,'naming')
+  await modelDefaultsOnDisk(page,{'mirai.sessions.toolCalls':'expanded'})
+  await waitFor(page,()=>JSON.parse(localStorage.getItem('mirai.sessionDefaults.v1')).toolCalls==='expanded')
+  await message(page,'NAME hold')
+  await waitFor(page,()=>document.querySelector('.history-scroll')?.textContent.includes('Resposta do agente'))
+  assert.equal(await page.eval(()=>!!document.querySelector('.title-suggestion')),false)
+  assert.equal(await page.eval(names=>names.some(name=>document.querySelector('.history-scroll').textContent.includes(name)),nameOptions),false)
+  assert.equal((await nameRow(page,origin)).title_suggestion,null)
+  assert.ok(await withStore(page,store=>store.events(0,2048).some(e=>e.kind==='chat.item'&&e.payload.name==='mcp__mirai__mirai_suggest_session_names'&&e.payload.state==='completed')))
+  await writeFile(join(page.dir,'release-name-offer'),'')
+  await nameCard(page)
+  assert.deepEqual(await offerNames(page),nameOptions)
+  assert.deepEqual(await page.eval(()=>{
+    const card=document.querySelector('.title-suggestion'),composer=document.querySelector('.chat-composer'),history=document.querySelector('.history-scroll')
+    return [card.matches('.request-card.question.pending'),!!card.closest('.pending-dock'),history.compareDocumentPosition(card)&Node.DOCUMENT_POSITION_FOLLOWING,
+      card.getBoundingClientRect().bottom<=composer.getBoundingClientRect().top,
+      [...card.querySelectorAll('.request-actions button')].map(button=>button.textContent)]
+  }),[true,true,4,true,['Definir outro nome','Dispensar']])
+  assert.deepEqual(JSON.parse((await nameRow(page,origin)).title_suggestion).names,nameOptions)
+})
+
+test('NAME-06 AC-02 clique em opção aplica nome exato de uma única vez em aba e lateral',async t=>{
+  const {page,origin}=await namingPage(t,'NAME three')
+  await clickName(page,nameOptions[1])
+  await verifyTitle(page,nameOptions[1])
+  await noNameCard(page)
+  assert.deepEqual(await nameRow(page,origin),{title:nameOptions[1],title_is_default:0,title_suggestion:''})
+  const decisions=await withStore(page,store=>store.events(0,2048).filter(event=>event.target.sessionId===origin.sessionId&&event.kind==='session.titleDecided'))
+  assert.equal(decisions.length,1)
+  assert.equal(decisions[0].payload.decision,'accept')
+})
+
+test('NAME-06 AC-03 definir outro nome abre campo e controles de salvar/cancelar',async t=>{
+  const {page}=await namingPage(t,'NAME one')
+  assert.deepEqual(await offerNames(page),[nameOptions[0]])
+  await clickName(page,'Definir outro nome')
+  assert.deepEqual(await page.eval(()=>{const input=document.querySelector('.title-suggestion input')
+    return [input?.value,document.activeElement===input,[...document.querySelectorAll('.title-suggestion button')].map(b=>b.textContent)]}),
+    [nameOptions[0],true,['Salvar','Cancelar']])
+})
+
+test('NAME-06 AC-04 Enter e Salvar persistem nome próprio e fecham a oferta',async t=>{
+  const {page,origin}=await namingPage(t)
+  await clickName(page,'Definir outro nome')
+  await page.type('Minha pesquisa técnica')
+  await page.key('Enter')
+  await verifyTitle(page,'Minha pesquisa técnica')
+  await noNameCard(page)
+  assert.deepEqual(await nameRow(page,origin),{title:'Minha pesquisa técnica',title_is_default:0,title_suggestion:''})
+  await newTab(page,'Nova sessão')
+  await verifyTitle(page,'Sessão 2')
+  await message(page,'NAME one')
+  await nameCard(page)
+  await clickName(page,'Definir outro nome')
+  await page.type('Revisão própria')
+  await clickName(page,'Salvar')
+  await verifyTitle(page,'Revisão própria')
+  await noNameCard(page)
+})
+
+test('NAME-06 AC-05 Escape e Cancelar retornam às mesmas opções sem renomear',async t=>{
+  const {page,origin}=await namingPage(t)
+  const before=await nameRow(page,origin)
+  for (const control of ['Esc','Cancelar']){
+    await clickName(page,'Definir outro nome')
+    await page.type('Nome não confirmado')
+    if(control==='Esc')await page.key('Escape')
+    else await clickName(page,control)
+    await waitFor(page,()=>document.activeElement.textContent==='Definir outro nome')
+    assert.deepEqual(await offerNames(page),nameOptions)
+    await verifyTitle(page,'Sessão 1')
+    assert.deepEqual(await nameRow(page,origin),before)
+  }
+})
+
+test('NAME-06 AC-06 dispensar fecha a oferta e mantém o título atual',async t=>{
+  const {page,origin}=await namingPage(t,'NAME one')
+  await clickName(page,'Dispensar')
+  await noNameCard(page)
+  await verifyTitle(page,'Sessão 1')
+  assert.deepEqual(await nameRow(page,origin),{title:'Sessão 1',title_is_default:1,title_suggestion:''})
+})
+
+test('NAME-06 AC-07 pergunta e aprovação do agente têm prioridade sobre oferta válida',async t=>{
+  const {page,origin}=await packActivityPage(t,'naming')
+  await message(page,'NAME question')
+  await waitFor(page,()=>document.querySelector('.pending-dock .request-card.question:not(.title-suggestion)'))
+  await t.waitFor(async()=>assert.ok((await nameRow(page,origin)).title_suggestion))
+  assert.equal(await page.eval(()=>!!document.querySelector('.title-suggestion')),false)
+  await clickCenter(page,'.pending-dock .request-option')
+  await nameCard(page)
+  assert.deepEqual(await offerNames(page),[nameOptions[0]])
+  await newTab(page,'Nova sessão')
+  await verifyTitle(page,'Sessão 2')
+  const second=(await readTabs(page)).tabs.find(tab=>tab.target.sessionId!==origin.sessionId).target
+  await packCommand(page,'session.setAccessMode',second,{accessMode:'ask-for-approval'})
+  await message(page,'NAME approval')
+  await waitFor(page,()=>document.querySelector('.pending-dock .request-card.approval'))
+  await t.waitFor(async()=>assert.ok((await nameRow(page,second)).title_suggestion))
+  assert.equal(await page.eval(()=>!!document.querySelector('.title-suggestion')),false)
+  await clickCenter(page,'.pending-dock .approval .request-actions .primary')
+  await nameCard(page)
+  assert.deepEqual(await offerNames(page),[nameOptions[0]])
+})
+
+test('NAME-06 AC-08 composer aceita composição e envio enquanto oferta está pendente',async t=>{
+  const {page,origin}=await namingPage(t)
+  await page.eval(()=>document.querySelector('.composer-field textarea').focus())
+  await page.type('Continue com a investigação')
+  assert.equal(await page.eval(()=>document.querySelector('.composer-field textarea').value),'Continue com a investigação')
+  assert.deepEqual(await offerNames(page),nameOptions)
+  await page.key('Enter')
+  await waitFor(page,()=>[...document.querySelectorAll('.user-message:not([data-pending]) .user-bubble')].some(el=>el.textContent==='Continue com a investigação'))
+  await noNameCard(page)
+  await verifyTitle(page,'Sessão 1')
+  assert.equal((await nameRow(page,origin)).title_suggestion,'')
+})
+
+test('NAME-06 AC-09 aceitar, salvar e dispensar devolvem foco ao composer',async t=>{
+  const page=await titlePage(t)
+  await titleDecisions(page,async(status)=>{
+    await waitFor(page,status=>document.activeElement===document.querySelector('.composer-field textarea')&&
+      [...document.querySelectorAll('.conversation-body [role=status]')].some(e=>e.textContent===status),status)
+  })
+})
+
+test('NAME-06 AC-10 PT-BR e EN mantêm todos os controles navegáveis em janela mínima e painéis divididos',async t=>{
+  const {page}=await namingPage(t)
+  await resizeView(page,1280,840)
+  await newTab(page,'Nova sessão')
+  await verifyTitle(page,'Sessão 2')
+  await splitFromMenu(page)
+  await waitPaneSelections(page,'Sessão 1','Sessão 2')
+  await nameCard(page)
+  for(const [width,height] of [[1280,840],[700,480]]){
+    await resizeView(page,width,height)
+    assert.deepEqual(await offerNames(page),nameOptions)
+    const buttons=await page.eval(()=>[...document.querySelectorAll('.title-suggestion button')].map(b=>b.textContent))
+    assert.deepEqual(buttons,[...nameOptions,'Definir outro nome','Dispensar'])
+    await page.eval(()=>document.querySelector('.title-suggestion').closest('.conversation-body').querySelector('.composer-field textarea').focus())
+    await page.chord('Escape')
+    await page.chord('Shift+Tab')
+    await waitFor(page,()=>document.activeElement.textContent==='Dispensar')
+    for(const name of buttons.slice(0,-1).reverse()){
+      await page.chord('Shift+Tab')
+      await waitFor(page,name=>document.activeElement.textContent===name,name)
+    }
+    for(const name of buttons){
+      await waitFor(page,name=>document.activeElement.textContent===name,name)
+      assert.equal(await page.eval(()=>{
+        const el=document.activeElement,box=el.getBoundingClientRect(),r=el.closest('[role=tabpanel]').getBoundingClientRect()
+        return box.width>0&&box.left>=r.left&&box.right<=r.right+1&&box.top>=0&&box.bottom<=innerHeight+1
+      }),true)
+      await page.chord('Tab')
+    }
+  }
+  await resizeView(page,1280,840)
+  await languageSettings(page)
+  await selectEnglish(page)
+  await page.eval(()=>document.querySelector('[aria-label="Activities"]').click())
+  await waitFor(page,()=>document.querySelector('[aria-label="Title suggestion"]'))
+  for(const [width,height] of [[1280,840],[700,480]]){
+    await resizeView(page,width,height)
+    assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.title-suggestion button')].map(b=>b.textContent)),
+      [...nameOptions,'Set another name','Dismiss'])
+    await page.eval(()=>document.querySelector('.title-suggestion button').focus())
+    for(const name of [...nameOptions,'Set another name','Dismiss']){
+      await waitFor(page,name=>document.activeElement.textContent===name,name)
+      assert.equal(await page.eval(()=>{
+        const el=document.activeElement,r=el.getBoundingClientRect(),pane=el.closest('[role=tabpanel]').getBoundingClientRect()
+        return r.width>0&&r.left>=pane.left&&r.right<=pane.right+1&&r.top>=0&&r.bottom<=innerHeight+1
+      }),true)
+      await page.chord('Tab')
+    }
+  }
+  await clickName(page,'Set another name')
+  assert.equal(await page.eval(()=>document.activeElement.value),nameOptions[0])
+  await page.key('Escape')
+  assert.equal(await page.eval(()=>document.activeElement.textContent),'Set another name')
+})
+
+test('NAME-06 AC-11 conversa sem contexto, proposta inválida ou turno falho não mostra card nem banner',async t=>{
+  const {page,origin}=await packActivityPage(t,'naming')
+  const empty=()=>page.eval(()=>!document.querySelector('.title-suggestion,.session-title-heading'))
+  assert.equal(await empty(),true)
+  for(const [index,prompt] of ['NAME none','NAME invalid','NAME fail'].entries()){
+    await message(page,prompt)
+    await t.waitFor(async()=>assert.equal(await withStore(page,store=>store.events(0,2048).filter(e=>e.kind==='turn.completed').length),index+1))
+    assert.equal(await empty(),true)
+    assert.equal((await nameRow(page,origin)).title_suggestion,null)
+  }
+  await message(page,'NAME one')
+  await nameCard(page)
+  await clickName(page,'Dispensar')
+  await noNameCard(page)
+  assert.equal(await empty(),true)
+})
+
+test('NAME-07 AC-04 trocar aba, reabrir janela e reiniciar serviço preserva as opções sem outro turno',async t=>{
+  const {page,origin}=await namingPage(t)
+  const before=await nameRow(page,origin)
+  await newTab(page,'Nova sessão')
+  await verifyTitle(page,'Sessão 2')
+  await noNameCard(page)
+  await clickTabLabel(page,'Sessão 1')
+  await nameCard(page)
+  assert.deepEqual(await offerNames(page),nameOptions)
+  await page.restart()
+  await nameCard(page)
+  assert.deepEqual(await offerNames(page),nameOptions)
+  await page.restartService()
+  await nameCard(page)
+  assert.deepEqual(await offerNames(page),nameOptions)
+  assert.deepEqual(await nameRow(page,origin),before)
+  assert.equal((await readFile(join(page.dir,'naming-proposals.jsonl'),'utf8')).trim().split('\n').length,1)
+})
+
+test('NAME-07 AC-06 sessões encerradas e atividades arquivadas ocultam oferta e restauram ao retomar',async t=>{
+  const {page,origin}=await namingPage(t)
+  const before=await nameRow(page,origin)
+  await page.eval(()=>document.querySelector('.session-row:has([title="Sessão 1"]) .end-session').click())
+  await waitFor(page,()=>!document.querySelector('.nav-session[title="Sessão 1"]'))
+  await noNameCard(page)
+  assert.deepEqual(await nameRow(page,origin),before)
+  await resumePicker(page,'Sessão 1')
+  await page.eval(()=>[...document.querySelectorAll('dialog .picker-items button')].find(b=>b.textContent.includes('Sessão 1')).click())
+  await nameCard(page)
+  assert.deepEqual(await offerNames(page),nameOptions)
+  const preview=await packCommand(page,'archive.preview',page.scope)
+  const archived=await packCommand(page,'workspace.archive',page.scope,{days:15,token:preview.token})
+  await page.eval(()=>document.querySelector('[aria-label="Arquivo"]').click())
+  await waitFor(page,()=>document.querySelector('.nav-activity-link'))
+  await page.eval(()=>{const link=document.querySelector('.nav-activity-link');if(link.getAttribute('aria-expanded')!=='true')link.click()})
+  await waitFor(page,()=>document.querySelector('.nav-session[title="Sessão 1"]'))
+  await page.eval(()=>document.querySelector('.nav-session[title="Sessão 1"]').click())
+  await waitFor(page,()=>document.querySelector('.archived-mode'))
+  await noNameCard(page)
+  assert.deepEqual(await nameRow(page,origin),before)
+  await packCommand(page,'workspace.restore',page.scope,{generation:archived.generation})
+  await page.eval(()=>document.querySelector('[aria-label="Atividades"]').click())
+  await packOpenSession(page,'Sessão 1')
+  await nameCard(page)
+  assert.deepEqual(await offerNames(page),nameOptions)
+})
+
+test('NAME-EDGE-03 NAME-CARD falha de persistência conserva card, erro e nome até nova tentativa',async t=>{
+  const {page,origin}=await namingPage(t)
+  const before=await nameRow(page,origin)
+  await withStore(page,store=>store.sql.exec(`CREATE TRIGGER fail_naming BEFORE INSERT ON events WHEN NEW.kind='session.titleDecided'
+    BEGIN SELECT RAISE(ABORT,'Falha de gravação no ensaio'); END`))
+  try{
+    await clickName(page,nameOptions[1])
+    await waitFor(page,()=>document.querySelector('.title-suggestion [role=alert]')?.textContent.includes('Falha de gravação no ensaio'))
+    assert.deepEqual(await nameRow(page,origin),before)
+    assert.deepEqual(await offerNames(page),nameOptions)
+    await verifyTitle(page,'Sessão 1')
+  }finally{await withStore(page,store=>store.sql.exec('DROP TRIGGER fail_naming'))}
+  await clickName(page,nameOptions[1])
+  await verifyTitle(page,nameOptions[1])
+  await noNameCard(page)
+})
+
+test('NAME-EDGE-06 desconexão desabilita decisões e reabertura recupera oferta persistida',async t=>{
+  const {page,origin}=await namingPage(t)
+  const before=await nameRow(page,origin)
+  await page.stopService()
+  await waitFor(page,()=>document.querySelector('.title-suggestion')&&[...document.querySelectorAll('.title-suggestion button')].every(b=>b.disabled))
+  assert.deepEqual(await nameRow(page,origin),before)
+  await page.resumeService()
+  await waitFor(page,()=>document.querySelector('.title-suggestion')&&[...document.querySelectorAll('.title-suggestion button')].every(b=>!b.disabled))
+  assert.deepEqual(await offerNames(page),nameOptions)
+  assert.deepEqual(await nameRow(page,origin),before)
+})
+
+test('NAME-CARD duas janelas recebem a oferta e respeitam o primeiro nome confirmado',async t=>{
+  const {page,origin}=await namingPage(t)
+  await page.secondWindow()
+  const second={eval:page.secondEval,evaluate:page.secondEvaluate}
+  await nameCard(second)
+  assert.deepEqual(await offerNames(second),nameOptions)
+  await clickName(page,nameOptions[0])
+  await verifyTitle(page,nameOptions[0])
+  await verifyTitle(second,nameOptions[0])
+  await noNameCard(second)
+  assert.equal((await nameRow(page,origin)).title,nameOptions[0])
 })

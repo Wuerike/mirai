@@ -8,7 +8,7 @@ import { stripKey } from './tabs/useTabStrips'
 
 declare global { interface Window { mirai?: DesktopApi } }
 export interface QueueItem { id: string; text: string; attachments: unknown[]; sender?: SessionMessageSender }
-export interface Session { provider?:ProviderName; titleSuggestion?:string; titleOffer?:TitleOffer; ended?:boolean; accessMode:AccessMode; nextAccessMode?:AccessMode; key: string; target: Target; title: string;
+export interface Session { provider?:ProviderName; titleOffer?:TitleOffer; ended?:boolean; accessMode:AccessMode; nextAccessMode?:AccessMode; key: string; target: Target; title: string;
   /** Conversation events the timeline projects: chat.*, turn.* and queue.updated. */
   events: Event[]; queue: { items: QueueItem[]; paused: boolean }; pendingRequests: Event[]; running: boolean
   /** Submitted prompts can be recalled even after a new conversation starts in the same session. */

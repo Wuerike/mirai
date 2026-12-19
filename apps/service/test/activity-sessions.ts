@@ -3686,7 +3686,8 @@ test('NAME-04 AC-09 proposta fora de turno estruturado é recusada e sessão per
 
 test('NAME-05 AC-01 catálogo recebido orienta 1–3 opções nominais e máximo de 50 caracteres',async t=>{
   const {runtime,thread}=await namingTurn(t)
-  const definition=runtime.connections.get(thread)?.definitions?.find(tool=>tool.name==='mirai_suggest_session_names')!
+  const definition=runtime.connections.get(thread)?.definitions?.find(tool=>tool.name==='mirai_suggest_session_names')
+  assert.ok(definition)
   assert.match(String(definition.description),/1–3 distinct descriptive, impersonal nominal phrases, preferably 3–6 words, at most 50 Unicode characters/)
   assert.deepEqual(definition.inputSchema,{type:'object',additionalProperties:false,required:['names'],properties:{
     names:{type:'array',minItems:1,maxItems:3,uniqueItems:true,items:{type:'string',minLength:1,maxLength:50}}}})
@@ -3694,14 +3695,16 @@ test('NAME-05 AC-01 catálogo recebido orienta 1–3 opções nominais e máximo
 
 test('NAME-05 AC-02 catálogo recebido orienta idioma, capitalização, siglas e pontuação',async t=>{
   const {runtime,thread}=await namingTurn(t)
-  const definition=runtime.connections.get(thread)?.definitions?.find(tool=>tool.name==='mirai_suggest_session_names')!
+  const definition=runtime.connections.get(thread)?.definitions?.find(tool=>tool.name==='mirai_suggest_session_names')
+  assert.ok(definition)
   assert.match(String(definition.description),/predominant language of the conversation and its natural capitalization/)
   assert.match(String(definition.description),/Preserve acronyms, identifiers and technical names. Avoid final sentence punctuation, emojis and generic prefixes/)
 })
 
 test('NAME-05 AC-03 catálogo recebido orienta assunto central e diversidade semântica',async t=>{
   const {runtime,thread}=await namingTurn(t)
-  const definition=runtime.connections.get(thread)?.definitions?.find(tool=>tool.name==='mirai_suggest_session_names')!
+  const definition=runtime.connections.get(thread)?.definitions?.find(tool=>tool.name==='mirai_suggest_session_names')
+  assert.ok(definition)
   assert.match(String(definition.description),/Represent the central subject or goal, varying meaning or specificity among options/)
   for(const example of ['Busca nos chats','Correção da autenticação OAuth','Nomeação de sessões'])
     assert.ok(String(definition.description).includes(example))
@@ -3892,7 +3895,8 @@ test('NAME-EDGE-04 proposta tardia e decisão obsoleta respeitam nome manual e d
 
 test('NAME-EDGE-05 repetição de proposta, conclusão, decisão e criação não duplica registros',async t=>{
   const {first,call,store,chats,runtime,thread,propose,scope}=await namingTurn(t)
-  const turnId=runtime.connections.get(thread)?.turn!
+  const turnId=runtime.connections.get(thread)?.turn
+  assert.ok(turnId)
   const names=['Busca nos chats']
   assert.equal((await propose(names)).success,true)
   assert.equal((await propose(names)).success,true)

@@ -938,6 +938,7 @@ export const en = {
     noOtherSessionsInThisActivity: "No other sessions in this activity.",
     titleSuggestion: "Title suggestion",
     save: "Save",
+    setAnotherName: "Set another name",
     suggestedTitle: "Suggested title:",
     accept: "Accept",
     edit: "Edit",

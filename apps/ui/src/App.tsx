@@ -28,7 +28,7 @@ import { SessionLink } from './sessions/SessionActions'
 import { ActivityManagement } from './workspaces/ActivityManagement'
 import { Icon } from './Icon'
 import { SessionDefaultsContext, readSessionDefaults } from './sessions/defaults'
-import { ActivityResume, SessionRow, TitleSuggestion } from './sessions/SessionActions'
+import { ActivityResume, SessionRow } from './sessions/SessionActions'
 import { SettingsDetail, SettingsList, settingsTitle, type SettingsPage } from './settings/Settings'
 import { AgentSetup } from './settings/AgentSetup'
 import {FirstUseGuide} from './settings/FirstUseGuide'
@@ -428,7 +428,6 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     const session=visibleSessions.find(s=>s.key===sessionKey(item.target))
     if(!session)return null
     return <Fragment key={composerKey(session.target)}>
-      {!activity?.archived && <TitleSuggestion session={session} connected={!!scopeConnected}/>}
       {scopeConnected===false && <Notice tone="warn" className="main-notice" role="status">{t('serviceDisconnectedRetryHint')}</Notice>}
       <Conversation configure={setupKey?()=>setOpenSetup(setupKey):undefined} open={open} otherSessions={activitySessions.filter(s=>s.key!==session.key)} session={session}
         connected={!!scopeConnected} archived={activity?.archived} inventory={agents.inventory} catalogRevisions={catalogRevisions} checkingAgents={agents.checking} agentDetectionError={agents.error}

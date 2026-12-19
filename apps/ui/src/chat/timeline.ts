@@ -80,6 +80,7 @@ export function projectTimeline(events: Event[], { toolCalls, expanded }: { tool
       entries.push({ key, turn: steer, event })
     }
     if (event.kind === 'chat.item' && typeof p.itemId === 'string') {
+      if(p.kind==='tool' && ['mirai_suggest_session_names','mcp__mirai__mirai_suggest_session_names','mirai-mirai_suggest_session_names','mirai_mirai_suggest_session_names'].includes(String(p.name))) continue
       if (!items.has(p.itemId)) entries.push({ key: `item:${p.itemId}`, turn: turnId, itemId: p.itemId })
       items.set(p.itemId, p as unknown as ChatItem)
     }

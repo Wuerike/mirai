@@ -357,7 +357,7 @@ test('NAME-07 AC-07 migração preserva nomes explícitos, decisões, identidade
       assert.deepEqual(session.target,target)
       assert.equal(session.title,title)
       assert.equal(session.events[0].payload.text,'Histórico de '+target.sessionId)
-      assert.equal(session.titleSuggestion,undefined)
+      assert.equal(session.titleOffer,undefined)
     }
   }finally{store.close()}
 })
@@ -370,7 +370,7 @@ test('NAME-07 AC-08 migração retira sugestão mecânica pendente e preserva ev
     const row=store.sql.prepare('SELECT title,title_is_default,title_suggestion FROM chat_sessions').get()
     assert.deepEqual({...row},{title:'Sessão 1',title_is_default:1,title_suggestion:null})
     assert.equal(store.events(0).find(e=>e.kind==='session.titleSuggested')?.payload.title,'Palavras antigas')
-    assert.equal(projectSessions(store.events(0),'en').find(s=>s.target.sessionId===target.sessionId)?.titleSuggestion,undefined)
+    assert.equal(projectSessions(store.events(0),'en').find(s=>s.target.sessionId===target.sessionId)?.titleOffer,undefined)
   }finally{store.close()}
 })
 

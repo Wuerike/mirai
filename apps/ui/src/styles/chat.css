@@ -9,13 +9,6 @@
 .conversation-body > * { flex: none; }
 .history-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; overscroll-behavior: contain; }
 .chat-notice { width: var(--chat-panel-width); margin: 12px auto 0; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-.session-title-heading { flex: none; padding: 6px 12px; border-bottom: 1px solid var(--line); }
-.session-title-heading h1 { margin: 0 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
-.title-suggestion { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-.title-suggestion p { flex: 1; margin: 0; min-width: 8rem; overflow-wrap: anywhere; font-size: var(--fs-sm); color: var(--muted); }
-.title-suggestion .dialog-actions { flex-wrap: wrap; align-items: center; margin: 0; }
-.title-suggestion button { min-height: var(--h-sm); padding-block: 2px; }
-.title-suggestion label { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); }
 .chat-notice > .actions { margin: 0; }
 .chat-note { width: var(--chat-panel-width); margin: 8px auto 0; color: var(--muted); font-size: var(--fs-sm); }
 
@@ -219,6 +212,11 @@ p.chat-start { text-align: center; }
 .request-option[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); }
 .request-option > span:last-child { display: grid; gap: 2px; }
 .request-option small { color: var(--faint); font-size: var(--fs-xs); }
+.title-suggestion .request-option { min-height: var(--h-md); padding-block: 4px; white-space: normal; overflow-wrap: anywhere; }
+.title-name-form { display: grid; gap: 8px; min-width: 0; }
+.title-name-form label { display: grid; gap: 4px; font-size: var(--fs-sm); }
+.title-name-form input { width: 100%; min-width: 0; }
+.title-suggestion .request-actions button { white-space: normal; }
 .request-number { flex: none; }
 .request-other { width: auto; min-height: 0; padding: 6px 10px; font-size: var(--fs-sm); resize: vertical; }
 .request-error { margin: 6px 0 0; color: var(--danger); font-size: var(--fs-xs); }
