@@ -304,7 +304,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
       void update(a.target,{open:item})
     }
     return <div key={sessionKey(a.target)} className="nav-activity">
-      <div className="nav-activity-row">
+      <RenameActivity activity={a} disabled={!env?.connected}>{pencil=><>
         <button type="button" className="nav-activity-link" title={label} aria-current={selected?'page':undefined}
           aria-expanded={expanded} aria-controls={expanded ? groupId : undefined} onClick={()=>setExpanded(!selected || !expanded)} onKeyDown={event=>{
             const next=treeExpansionForKey(event.key,expanded)
@@ -315,11 +315,11 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
             {a.archived && a.expiresAt && <small>{t('deleteOn')} <time dateTime={iso(a.expiresAt)}>{day(a.expiresAt)}</time></small>}</span>{!expanded&&running>0&&<small className="nav-activity-running" title={runningLabel}><span aria-hidden="true">{running}</span><span className="sr-only">{runningLabel}</span></small>}</button>
         <div className="nav-activity-tools">
           {!a.archived&&group&&<ActivityResume title={label} sessions={group.ended} connected={!!env?.connected} open={navigate}/>}
-          <RenameActivity activity={a} disabled={!env?.connected}/>
+          {pencil}
           <button type="button" className="session-icon activity-manage" disabled={!env?.connected} aria-label={t('manageNamedActivity', label)} title={t('manageActivity')}
             aria-current={managing && activity===a ? 'page' : undefined} onClick={()=>navigate(a.target,'manage')}><Icon name="settings"/></button>
         </div>
-      </div>
+      </>}</RenameActivity>
       {expanded && <div className="nav-sessions" id={groupId}>
         {group?.open.map(session=>{
           const tasks=group.tasks.get(session.key)

@@ -1,7 +1,25 @@
 import { t } from './settings/text'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from './Icon'
 import { useAction } from './ui/useAction'
+
+export function InlineName({name,label,disabled,rename,finish}:{name:string;label:string;disabled?:boolean;rename:(name:string)=>Promise<unknown>;finish:()=>void}) {
+  const [draft,setDraft]=useState(name)
+  const {busy,error,setError,run}=useAction()
+  const input=useRef<HTMLInputElement>(null)
+  useLayoutEffect(()=>{input.current?.focus();input.current?.select()},[])
+  return <form className="session-rename" onSubmit={async event=>{
+    event.preventDefault()
+    if(!busy&&!disabled&&draft.trim()&&await run(async()=>{await rename(draft.trim());return true}))finish()
+  }}>
+    <input ref={input} aria-label={label} value={draft} required disabled={busy||disabled}
+      autoComplete="off" spellCheck={false} onChange={event=>{setError('');setDraft(event.target.value)}}
+      onKeyDown={event=>{if(event.key==='Escape'&&!busy){event.preventDefault();finish()}}}/>
+    <button className="session-icon" type="submit" disabled={busy||disabled||!draft.trim()} aria-label={t('saveName')} title={t('saveName')}><Icon name="check"/></button>
+    <button className="session-icon" type="button" disabled={busy} onClick={finish} aria-label={t('cancel')} title={t('cancel')}><Icon name="close"/></button>
+    {error&&<p role="alert">{error}</p>}
+  </form>
+}
 
 type Props = {
   kind:'sessão'|'terminal'; name:string; disabled?:boolean; children:ReactNode
@@ -9,27 +27,20 @@ type Props = {
 }
 
 export function ActivityItemRow({kind,name,disabled,children,rename,end}:Props) {
-  const [editing,setEditing]=useState(false),[draft,setDraft]=useState('')
+  const [editing,setEditing]=useState(false)
   const {busy,error,setError,run}=useAction()
-  const input=useRef<HTMLInputElement>(null),pencil=useRef<HTMLButtonElement>(null)
-  useEffect(()=>{if(editing) input.current?.select()},[editing])
-  function finish(){setEditing(false);requestAnimationFrame(()=>pencil.current?.focus())}
-  async function act(action:()=>Promise<unknown>) {
-    const wasEditing=editing
-    if(await run(async()=>{await action();return true}) && wasEditing) finish()
+  const row=useRef<HTMLDivElement>(null),restore=useRef('[data-rename-item]')
+  function finish(){setEditing(false);requestAnimationFrame(()=>row.current?.querySelector<HTMLElement>(restore.current)?.focus())}
+  function start(){
+    restore.current=document.activeElement?.matches('.nav-session')?'.nav-session':'[data-rename-item]'
+    setError('');setEditing(true)
   }
   const kindName=kind==='terminal' ? kind : t('sessionNoun')
-  return <div className="session-row">{editing && rename ? <form className="session-rename" onSubmit={event=>{
-      event.preventDefault();if(!busy && !disabled && draft.trim()) void act(()=>rename(draft.trim()))
-    }}>
-      <input ref={input} aria-label={kind==='terminal' ? t('terminalName') : t('sessionName')} value={draft} required disabled={busy}
-        autoComplete="off" spellCheck={false} onChange={event=>setDraft(event.target.value)} onKeyDown={event=>{if(event.key==='Escape') finish()}}/>
-      <button className="session-icon" type="submit" disabled={busy || disabled || !draft.trim()} aria-label={t('saveName')} title={t('saveName')}><Icon name="check"/></button>
-      <button className="session-icon" type="button" disabled={busy} onClick={finish} aria-label={t('cancel')} title={t('cancel')}><Icon name="close"/></button>
-    </form> : <>{children}{(rename || end) && <div className="session-row-tools">
-      {rename && <button ref={pencil} type="button" className="session-icon" disabled={busy || disabled}
-        onClick={()=>{setError('');setDraft(name);setEditing(true)}} aria-label={t('renameItemOfType', kindName, name)} title={t('renameNamedItem', kindName)}><Icon name="edit"/></button>}
-      {end && <button type="button" className="session-icon end-session" disabled={busy || disabled} onClick={()=>void act(end)}
+  return <div className="session-row" ref={row}>{editing&&rename ? <InlineName name={name} label={kind==='terminal'?t('terminalName'):t('sessionName')}
+    disabled={disabled} rename={rename} finish={finish}/> : <>{children}{(rename || end) && <div className="session-row-tools">
+      {rename && <button data-rename-item type="button" className="session-icon" disabled={busy || disabled}
+        onClick={start} aria-label={t('renameItemOfType', kindName, name)} title={t('renameNamedItem', kindName)}><Icon name="edit"/></button>}
+      {end && <button type="button" className="session-icon end-session" disabled={busy || disabled} onClick={()=>void run(end)}
         aria-label={t('endItemOfType', kindName, name)} title={t('endNamedItem', kindName)}><Icon name="stop"/></button>}
     </div>}</>}
     {error && <p role="alert">{error}</p>}

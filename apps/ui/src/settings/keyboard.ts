@@ -466,7 +466,7 @@ export function startKeyboard(){
    if(removed){stop();return}
   }
   if((event.ctrlKey||event.metaKey)&&!event.altKey&&!event.shiftKey&&event.key.toLowerCase()==='a'&&!terminal&&!target.closest('.chat-view,input,textarea,[contenteditable=true],.monaco-editor,.tree-rows'))event.preventDefault()
-  if(event.key==='Tab'&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!terminal&&!target.closest('.chat-composer,.title-suggestion,.settings-detail,.settings-navigation,dialog[open],:popover-open'))event.preventDefault()
+  if(event.key==='Tab'&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!terminal&&!target.closest('.chat-composer,.title-suggestion,.session-rename,.settings-detail,.settings-navigation,dialog[open],:popover-open'))event.preventDefault()
  },true)
  let ignored=false
  const focus=(target:Element|null)=>{

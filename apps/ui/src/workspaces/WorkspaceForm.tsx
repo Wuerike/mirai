@@ -1,12 +1,12 @@
 import { t } from '../settings/text'
 import { DirectoryAccess } from './DirectoryAccess'
 import { Icon } from '../Icon'
-import { useContext, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { command, type Event, type Target } from '@mirai/contracts'
 import { invoke, ProjectPicker, type Selection, useCatalog } from '../projects/Catalog'
 import { CloneForm } from '../projects/CloneForm'
 import { SessionDefaultsContext } from '../sessions/defaults'
-import { Dialog } from '../ui/Dialog'
+import { InlineName } from '../ActivityItemRow'
 import { Page } from '../ui/Page'
 import { errorText } from '../ui/useAction'
 
@@ -97,25 +97,18 @@ export function WorkspaceForm({environmentId, onOpen}: {environmentId: string; o
   </Page>
 }
 
-/** The pencil that renames an activity, with its dialog. */
-export function RenameActivity({activity,disabled}: {activity:Activity;disabled?:boolean}) {
-  const [renaming,setRenaming] = useState(false)
-  const [title,setTitle] = useState(activity.title)
-  const [error,setError] = useState('')
-  const {id,target:{environmentId}} = activity
-  async function rename(e:FormEvent) {
-    e.preventDefault()
-    try { await window.mirai!.command(command('workspace.rename',{environmentId,workspaceId:id},{title})); setRenaming(false) }
-    catch(err) {setError(errorText(err))}
+/** Activity names use the same inline editor as sessions and terminals. */
+export function RenameActivity({activity,disabled,children}: {activity:Activity;disabled?:boolean;children:(pencil:ReactNode)=>ReactNode}) {
+  const [renaming,setRenaming]=useState(false)
+  const row=useRef<HTMLDivElement>(null),restore=useRef('[data-rename-item]')
+  function start(){
+    restore.current=document.activeElement?.matches('.nav-activity-link')?'.nav-activity-link':'[data-rename-item]'
+    setRenaming(true)
   }
-  return <>
-    <button className="session-icon" type="button" disabled={disabled} aria-label={t('renameNamedItem', activity.identifier?[activity.title,activity.identifier].join(' · '):activity.title)} title={t('renameActivity')}
-      onClick={()=>{setTitle(activity.title);setError('');setRenaming(true)}}><Icon name="edit"/></button>
-    {renaming && <Dialog label={t('renameActivity')} onClose={()=>setRenaming(false)}><form className="form" onSubmit={rename}>
-      <h2>{t('renameActivity')}</h2>
-      <label>{t('newTitle')}<input required value={title} autoComplete="off" onChange={e=>setTitle(e.target.value)}/></label>
-      {error && <p role="alert">{error}</p>}
-      <div className="dialog-actions"><button type="button" onClick={()=>setRenaming(false)}>{t('cancel')}</button><button type="submit" className="primary">{t('saveTitle')}</button></div>
-    </form></Dialog>}
-  </>
+  function finish(){setRenaming(false);requestAnimationFrame(()=>row.current?.querySelector<HTMLElement>(restore.current)?.focus())}
+  const pencil=<button data-rename-item className="session-icon" type="button" disabled={disabled} aria-label={t('renameNamedItem', activity.identifier?[activity.title,activity.identifier].join(' · '):activity.title)} title={t('renameActivity')}
+    onClick={start}><Icon name="edit"/></button>
+  return <div className="nav-activity-row" ref={row}>{renaming?
+    <InlineName name={activity.title} label={t('newTitle')} disabled={disabled} finish={finish}
+      rename={title=>window.mirai!.command(command('workspace.rename',activity.target,{title}))}/>:children(pencil)}</div>
 }

@@ -9073,3 +9073,45 @@ test('NAME-CREATE Cmd+N no perfil macOS abre e executa sequência',async t=>{
  assert.deepEqual(await creationOptions(page),[['Nova sessão','Cmd+N 1'],['Novo terminal','Cmd+N 2'],['Novo arquivo','Cmd+N 3']])
  await page.key('1');await waitPaneSelections(page,'Sessão 2')
 })
+
+const activityPencil='.nav-activity-row [data-rename-item]'
+async function editActivityName(page){
+ await clickCenter(page,activityPencil)
+ await waitFor(page,()=>document.activeElement.matches('.nav-activity-row .session-rename input'))
+}
+async function activityName(page){return page.eval(()=>document.querySelector('.nav-activity-title').firstChild.textContent)}
+
+test('NAME-ACTIVITY lápis edita inline e salva atividade atualizando cabeçalho',async t=>{
+ const page=await creationPage(t),original=await activityName(page)
+ await editActivityName(page)
+ assert.deepEqual(await page.eval(()=>[document.activeElement.value,document.activeElement.selectionStart,document.activeElement.selectionEnd]),[original,0,original.length])
+ assert.equal(await page.eval(()=>!!document.querySelector('dialog[open]')),false)
+ await page.type('Atividade renomeada');await page.key('Enter')
+ await waitFor(page,()=>document.querySelector('.nav-activity-title')?.textContent==='Atividade renomeada')
+ assert.ok(await page.eval(()=>document.querySelector('.workspace-bar')?.textContent.includes('Atividade renomeada')))
+ assert.equal(await withStore(page,store=>store.sql.prepare('SELECT title FROM workspaces WHERE id=?').get(page.scope.workspaceId).title),'Atividade renomeada')
+})
+test('NAME-ACTIVITY cancelar e vazio mantêm título e restauram foco',async t=>{
+ const page=await creationPage(t),original=await activityName(page)
+ await editActivityName(page);await page.type('   ')
+ assert.equal(await page.eval(()=>document.querySelector('.nav-activity-row .session-rename button[type=submit]').disabled),true)
+ await page.key('Enter');assert.equal(await page.eval(()=>!!document.querySelector('.nav-activity-row .session-rename')),true)
+ await page.key('Escape');await waitFor(page,()=>document.activeElement.matches('.nav-activity-row [data-rename-item]'))
+ assert.equal(await activityName(page),original)
+ await editActivityName(page);await page.type('Descartar')
+ await clickCenter(page,'.nav-activity-row .session-rename button[type=button]')
+ await waitFor(page,()=>document.activeElement.matches('.nav-activity-row [data-rename-item]'))
+ assert.equal(await activityName(page),original)
+})
+test('NAME-ACTIVITY falha de persistência conserva título e permite repetir',async t=>{
+ const page=await creationPage(t),original=await activityName(page)
+ await withStore(page,store=>store.sql.exec(`CREATE TRIGGER fail_activity_name BEFORE INSERT ON events WHEN NEW.kind='workspace.renamed' BEGIN SELECT RAISE(ABORT,'Falha ao salvar atividade'); END`))
+ try{
+  await editActivityName(page);await page.type('Nova atividade');await page.key('Enter')
+  await waitFor(page,()=>document.querySelector('.nav-activity-row [role=alert]')?.textContent.includes('Falha ao salvar atividade'))
+  assert.equal(await withStore(page,store=>store.sql.prepare('SELECT title FROM workspaces WHERE id=?').get(page.scope.workspaceId).title),original)
+  assert.equal(await page.eval(()=>document.querySelector('.nav-activity-row .session-rename input').value),'Nova atividade')
+ }finally{await withStore(page,store=>store.sql.exec('DROP TRIGGER fail_activity_name'))}
+ await clickCenter(page,'.nav-activity-row .session-rename button[type=submit]')
+ await waitFor(page,()=>document.querySelector('.nav-activity-title')?.textContent==='Nova atividade')
+})
