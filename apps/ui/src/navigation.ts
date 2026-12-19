@@ -2,13 +2,13 @@ import {translate} from './settings/text'
 import {locale} from './settings/locale'
 import {type Message,eventErrorText, isEffortLevel,isProviderName,type EffortLevel,type ProviderName} from '@mirai/contracts'
 import { useEffect, useState } from 'react'
-import { projectSessionTitles, sessionKey, sessionAccessMode, sessionMessageSender, type SessionMessageSender, type AccessMode, command, type DesktopApi, type Event, isRecord, type Target } from '@mirai/contracts'
+import { projectSessionTitles, readTitleOffer, type TitleOffer, sessionKey, sessionAccessMode, sessionMessageSender, type SessionMessageSender, type AccessMode, command, type DesktopApi, type Event, isRecord, type Target } from '@mirai/contracts'
 import { latestTasks, type SubagentTask } from './chat/subagents'
 import { stripKey } from './tabs/useTabStrips'
 
 declare global { interface Window { mirai?: DesktopApi } }
 export interface QueueItem { id: string; text: string; attachments: unknown[]; sender?: SessionMessageSender }
-export interface Session { provider?:ProviderName; titleSuggestion?:string; ended?:boolean; accessMode:AccessMode; nextAccessMode?:AccessMode; key: string; target: Target; title: string;
+export interface Session { provider?:ProviderName; titleSuggestion?:string; titleOffer?:TitleOffer; ended?:boolean; accessMode:AccessMode; nextAccessMode?:AccessMode; key: string; target: Target; title: string;
   /** Conversation events the timeline projects: chat.*, turn.* and queue.updated. */
   events: Event[]; queue: { items: QueueItem[]; paused: boolean }; pendingRequests: Event[]; running: boolean
   /** Submitted prompts can be recalled even after a new conversation starts in the same session. */
@@ -26,7 +26,7 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
     const key = sessionKey(event.target)
     if (event.kind === 'session.opened') {
       const previous = sessions.get(key)
-      sessions.set(key, { key,provider:isProviderName(event.payload.provider)?event.payload.provider:previous?.provider??'claude', target: event.target, title: titles.get(key) ?? event.target.sessionId, titleSuggestion:previous?.titleSuggestion,
+      sessions.set(key, { key,provider:isProviderName(event.payload.provider)?event.payload.provider:previous?.provider??'claude', target: event.target, title: titles.get(key) ?? event.target.sessionId, titleOffer:previous?.titleOffer,
         accessMode:sessionAccessMode(event.payload.accessMode,'full-access'),
         cwd: String(event.payload.cwd ?? ''), events: previous?.events ?? [], promptEvents: previous?.promptEvents ?? [],
         queue: previous?.queue ?? { items: [], paused: false }, pendingRequests: previous?.pendingRequests ?? [], running: previous?.running ?? false, tasks: [],
@@ -63,8 +63,13 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
       session.nextAccessMode=event.payload.accessMode === null ? undefined : sessionAccessMode(event.payload.accessMode,session.accessMode)
     }
     if (event.kind === 'queue.updated' || event.kind === 'chat.message' && event.payload.role === 'user') session.promptEvents?.push(event)
+    // Naming belongs to the session, including across conversation resets.
+    if (event.kind==='session.titleSuggested') {
+      const offer=readTitleOffer(event.payload.offer)
+      if (offer)session.titleOffer=offer
+    }
+    if (event.kind==='session.titleDecided' || event.kind==='session.renamed') session.titleOffer=undefined
     if (event.target.conversationId !== session.target.conversationId) continue
-    if (event.kind==='session.titleDecided' || event.kind==='session.renamed') session.titleSuggestion=undefined
     if (event.kind==='session.ended' || event.kind==='session.resumed') session.ended=event.kind==='session.ended'
     if (event.kind === 'session.historyArchived' && typeof event.payload.conversationId === 'string') {
       session.archivedHistory ??= []

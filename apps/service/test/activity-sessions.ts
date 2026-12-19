@@ -2470,7 +2470,7 @@ test('PACK-008 Nome ausente gera zero tentativas', async t => {
   assert.deepEqual(runtime.opens, [thread])
 })
 
-function packProviders() {
+function packProviders(allowStop=false) {
   type ToolReply = { text: string; success: boolean }
   type Active = { receive: (event: ProviderEvent) => void; turn?: string; closed: boolean; tools: string[]; definitions?:Data[]; instructions?:string; replies: Map<string, ToolReply> }
   const connections = new Map<string, Active>()
@@ -2498,10 +2498,10 @@ function packProviders() {
       history: async () => [], models: async () => [], commands: async () => [], setModel: async () => {},
       setAccess: () => {},
       toolResult: (id, text, success) => { state.replies.set(String(id), { text, success }) },
-      interrupt: async () => assert.fail('interrupted an active turn'), close: () => { state.closed = true },
+      interrupt: async () => { if(!allowStop)assert.fail('interrupted an active turn') }, close: () => { state.closed = true },
     }
   } }
-  function finish(thread: string, status: 'completed' | 'interrupted' = 'completed', lastAssistantUuid?: string) {
+  function finish(thread: string, status: 'completed' | 'interrupted' | 'failed' = 'completed', lastAssistantUuid?: string) {
     const state = connections.get(thread)
     assert.ok(state?.turn && !state.closed)
     const turnId = state.turn
@@ -3650,7 +3650,7 @@ test('NAME-STATE rollback de decisão preserva dados e recibo repete operação 
 })
 
 async function namingTurn(t:TestContext){
-  const runtime=packProviders()
+  const runtime=packProviders(true)
   const fixtureData=await fixture(t,{providers:runtime.providers})
   const {first,call,chats}=fixtureData
   await call('chat.send',first,{text:'Estamos revisando a busca nos chats'})
@@ -3722,4 +3722,191 @@ test('NAME-05 AC-04 valida quantidade, espaços, duplicidade, quebras e 50 carac
   assert.equal((await propose(['Mudança concorrente'])).success,false)
   assert.deepEqual(chats.session(first),before)
   assert.equal(store.events(0).filter(e=>e.kind==='session.titleSuggested').length,0)
+})
+
+function namingState(store:Store,target:Target){
+  return projectSessions(store.events(0,2048),'en').find(s=>s.key===sessionKey(target))!
+}
+
+test('NAME-04 AC-05 turno sem proposta segue elegível sem extrair palavras do prompt',async t=>{
+  const {first,store,chats,runtime,thread,call,propose}=await namingTurn(t)
+  runtime.finish(thread)
+  assert.equal(chats.session(first).title_suggestion,null)
+  assert.equal(namingState(store,first).title,'Session 1')
+  assert.equal(namingState(store,first).titleOffer,undefined)
+  assert.equal(store.events(0).filter(e=>e.kind==='session.titleSuggested').length,0)
+  await call('chat.send',first,{text:'O objetivo é agora corrigir a autenticação OAuth'})
+  await packWait(()=>!!runtime.connections.get(thread)?.turn)
+  assert.equal((await propose(['Correção da autenticação OAuth'])).success,true)
+  runtime.finish(thread)
+  assert.deepEqual(namingState(store,first).titleOffer?.names,['Correção da autenticação OAuth'])
+})
+
+test('NAME-04 AC-06 proposta fica pendente somente ao terminar com sucesso, vinculada a sessão e turno',async t=>{
+  const {first,store,chats,runtime,thread,propose}=await namingTurn(t)
+  const turnId=runtime.connections.get(thread)?.turn
+  const names=['Busca nos chats','Revisão da pesquisa']
+  assert.equal((await propose(names)).success,true)
+  assert.equal(namingState(store,first).titleOffer,undefined)
+  assert.equal(chats.session(first).title_suggestion,null)
+  runtime.finish(thread)
+  const events=store.events(0),published=events.filter(e=>e.kind==='session.titleSuggested')
+  assert.equal(published.length,1)
+  assert.deepEqual(published[0].target,{...first,turnId})
+  const offer=JSON.parse(chats.session(first).title_suggestion!)
+  assert.deepEqual(offer,{id:offer.id,conversationId:first.conversationId,turnId,names})
+  assert.ok(typeof offer.id==='string'&&offer.id.length>0)
+  assert.deepEqual(published[0].payload,{offer})
+  assert.ok(published[0].sequence>events.find(e=>e.kind==='turn.completed')!.sequence)
+  assert.deepEqual(namingState(store,first).titleOffer,offer)
+  assert.equal(chats.session(first).title,'Sessão 1')
+})
+
+test('NAME-04 AC-07 ofertas pendentes e encerradas impedem publicação adicional',async t=>{
+  const {first,create,call,tool,store,chats,runtime,thread,propose}=await namingTurn(t)
+  assert.equal((await propose(['Busca nos chats'])).success,true)
+  runtime.finish(thread)
+  const offer=namingState(store,first).titleOffer!
+  const sender=await create()
+  // A session message can run a new turn without expiring the human offer.
+  await tool(sender,'mirai_send_message',{id:first.sessionId,operationId:'agent-msg',text:'Outra sessão'})
+  await packWait(()=>!!runtime.connections.get(thread)?.turn)
+  assert.equal((await propose(['Outra proposta'])).success,false)
+  runtime.finish(thread)
+  assert.deepEqual(namingState(store,first).titleOffer,offer)
+  await call('session.decideTitle',first,{offerId:offer.id,decision:'dismiss'})
+  await call('chat.send',first,{text:'Novo turno'})
+  await packWait(()=>!!runtime.connections.get(thread)?.turn)
+  assert.equal((await propose(['Outra proposta'])).success,false)
+  runtime.finish(thread)
+  assert.equal(chats.session(first).title_suggestion,'')
+  assert.equal(namingState(store,first).titleOffer,undefined)
+  assert.equal(store.events(0).filter(e=>e.kind==='session.titleSuggested').length,1)
+})
+
+test('NAME-07 AC-01 mensagem humana aceita ou enfileirada encerra oferta, preservando o título',async t=>{
+  const {first,create,call,tool,store,chats,runtime,thread,propose}=await namingTurn(t)
+  assert.equal((await propose(['Busca nos chats'])).success,true)
+  runtime.finish(thread)
+  const offer=namingState(store,first).titleOffer!
+  await call('chat.send',first,{text:'Continue sem mudar o nome'})
+  assert.equal(chats.session(first).title_suggestion,'')
+  assert.equal(namingState(store,first).title,'Session 1')
+  assert.equal(namingState(store,first).titleOffer,undefined)
+  assert.deepEqual(store.events(0).findLast(e=>e.kind==='session.titleDecided')?.payload,{offerId:offer.id,decision:'ignored'})
+  runtime.finish(thread)
+  const second=await create(),sender=await create()
+  await call('chat.send',second,{text:'Primeiro'})
+  const secondThread=chats.session(second).thread_id!
+  await packWait(()=>!!runtime.connections.get(secondThread)?.turn)
+  assert.equal((await runtime.invoke(secondThread,'mirai_suggest_session_names',{names:['Outro assunto']})).success,true)
+  runtime.finish(secondThread)
+  await tool(sender,'mirai_send_message',{id:second.sessionId,operationId:'agent-msg',text:'Mensagem de outra sessão'})
+  await packWait(()=>!!runtime.connections.get(secondThread)?.turn)
+  assert.ok(namingState(store,second).titleOffer)
+  const result=await call('chat.send',second,{text:'Segue conversa humana'})
+  assert.equal(result.queued,true)
+  assert.equal(namingState(store,second).titleOffer,undefined)
+  assert.equal(chats.session(second).title_suggestion,'')
+  assert.equal(namingState(store,second).title,'Session 2')
+})
+
+test('NAME-07 AC-02 prompt humano já enfileirado impede oferta, mensagem de sessão não impede',async t=>{
+  const {first,create,call,tool,store,chats,runtime,thread,propose}=await namingTurn(t)
+  assert.equal((await propose(['Busca nos chats'])).success,true)
+  assert.equal((await call('chat.send',first,{text:'Continuar a conversa'})).queued,true)
+  runtime.finish(thread)
+  assert.equal(chats.session(first).title_suggestion,'')
+  assert.equal(namingState(store,first).titleOffer,undefined)
+  assert.equal(store.events(0).filter(e=>e.kind==='session.titleSuggested').length,0)
+  assert.equal(store.events(0).findLast(e=>e.kind==='session.titleDecided')?.payload.decision,'ignored')
+  await packWait(()=>!!runtime.connections.get(thread)?.turn)
+  assert.equal((await propose(['Outra proposta'])).success,false)
+  runtime.finish(thread)
+  const peer=await create()
+  await call('chat.send',peer,{text:'Busca'})
+  const peerThread=chats.session(peer).thread_id!
+  await packWait(()=>!!runtime.connections.get(peerThread)?.turn)
+  assert.equal((await runtime.invoke(peerThread,'mirai_suggest_session_names',{names:['Pesquisa dos chats']})).success,true)
+  await tool(first,'mirai_send_message',{id:peer.sessionId,operationId:'peer-msg',text:'Outra sessão na fila'})
+  assert.ok(queued(store,peer)[0]?.sender)
+  runtime.finish(peerThread)
+  assert.deepEqual(namingState(store,peer).titleOffer?.names,['Pesquisa dos chats'])
+})
+
+test('NAME-EDGE-01 falha, interrupção e proposta inválida não consomem oportunidade',async t=>{
+  const {first,call,store,chats,runtime,thread,propose}=await namingTurn(t)
+  for(const status of ['interrupted','failed'] as const){
+    assert.equal((await propose(['Busca nos chats'])).success,true)
+    runtime.finish(thread,status)
+    assert.equal(chats.session(first).title_suggestion,null)
+    assert.equal(namingState(store,first).titleOffer,undefined)
+    await call('chat.send',first,{text:'Tentativa após '+status})
+    await packWait(()=>!!runtime.connections.get(thread)?.turn)
+  }
+  assert.equal((await propose(['Busca nos chats'])).success,true)
+  await call('chat.stop',first)
+  assert.equal((await propose(['Proposta após cancelamento'])).success,false)
+  // A successful result racing the cancellation still cannot publish a cancelled proposal.
+  runtime.finish(thread)
+  assert.equal(chats.session(first).title_suggestion,null)
+  assert.equal(namingState(store,first).titleOffer,undefined)
+  await call('chat.send',first,{text:'Tentativa após cancelamento'})
+  await packWait(()=>!!runtime.connections.get(thread)?.turn)
+  assert.equal((await propose([' '])).success,false)
+  runtime.finish(thread)
+  assert.equal(chats.session(first).title_suggestion,null)
+  await call('chat.send',first,{text:'Tentativa final'})
+  await packWait(()=>!!runtime.connections.get(thread)?.turn)
+  assert.equal((await propose(['Busca nos chats'])).success,true)
+  runtime.finish(thread)
+  assert.deepEqual(namingState(store,first).titleOffer?.names,['Busca nos chats'])
+  assert.equal(store.events(0).filter(e=>e.kind==='session.titleSuggested').length,1)
+})
+
+test('NAME-EDGE-04 proposta tardia e decisão obsoleta respeitam nome manual e decisões confirmadas',async t=>{
+  const {first,create,call,store,chats,runtime,thread,propose}=await namingTurn(t)
+  assert.equal((await propose(['Busca nos chats'])).success,true)
+  await call('session.rename',first,{title:'Nome confirmado'})
+  runtime.finish(thread)
+  assert.equal(namingState(store,first).titleOffer,undefined)
+  assert.equal(chats.session(first).title,'Nome confirmado')
+  assert.equal(chats.session(first).title_suggestion,'')
+  assert.equal((await propose(['Proposta tardia'])).success,false)
+  for(const decision of ['accept','dismiss','ignored'] as const){
+    const target=await create()
+    await call('chat.send',target,{text:'Início'})
+    const targetThread=chats.session(target).thread_id!
+    await packWait(()=>!!runtime.connections.get(targetThread)?.turn)
+    assert.equal((await runtime.invoke(targetThread,'mirai_suggest_session_names',{names:['Novo assunto']})).success,true)
+    runtime.finish(targetThread)
+    const offer=namingState(store,target).titleOffer!
+    if(decision==='ignored')await call('chat.send',target,{text:'Continuar'})
+    else await call('session.decideTitle',target,{offerId:offer.id,decision,title:offer.names[0]})
+    const before=chats.session(target)
+    await assert.rejects(call('session.decideTitle',target,{offerId:offer.id,decision:'edit',title:'Nome antigo'}))
+    assert.deepEqual(chats.session(target),before)
+    assert.equal(namingState(store,target).titleOffer,undefined)
+  }
+})
+
+test('NAME-EDGE-05 repetição de proposta, conclusão, decisão e criação não duplica registros',async t=>{
+  const {first,call,store,chats,runtime,thread,propose,scope}=await namingTurn(t)
+  const turnId=runtime.connections.get(thread)?.turn!
+  const names=['Busca nos chats']
+  assert.equal((await propose(names)).success,true)
+  assert.equal((await propose(names)).success,true)
+  runtime.finish(thread)
+  runtime.connections.get(thread)!.receive({kind:'completed',threadId:thread,turnId,status:'completed',at:Date.now(),durationMs:1})
+  const offer=namingState(store,first).titleOffer!
+  assert.equal(store.events(0).filter(e=>e.kind==='session.titleSuggested').length,1)
+  assert.equal(store.events(0).filter(e=>e.kind==='turn.completed'&&e.target.turnId===turnId).length,1)
+  const payload={offerId:offer.id,decision:'accept',title:names[0]}
+  const receipt=await call('session.decideTitle',first,payload,'retry-title')
+  assert.deepEqual(await call('session.decideTitle',first,payload,'retry-title'),receipt)
+  assert.equal(store.events(0).filter(e=>e.kind==='session.titleDecided').length,1)
+  assert.equal(chats.session(first).title,names[0])
+  const created=await call('session.create',scope,{},'retry-create')
+  assert.deepEqual(await call('session.create',scope,{},'retry-create'),created)
+  assert.equal(store.events(0).filter(e=>e.kind==='session.opened').length,2)
 })

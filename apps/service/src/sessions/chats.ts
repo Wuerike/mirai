@@ -20,7 +20,7 @@ import { changeSession } from './lifecycle'
 import { checkDirectoryScope, listSessions } from './directory'
 import { mentionedSessionStatus, mentionedTerminal } from './mentionedResources'
 import { confirmInHistory, sendSessionMessage } from './message'
-import { activitySessionTitles } from './titles'
+import { activitySessionTitles, expirePendingTitleOffer, publishTitleOffer } from './titles'
 import { sessionTools, sessionToolInstructions, sessionNamingInstructions } from './toolCatalog'
 import type { Store } from '../storage/database'
 
@@ -77,6 +77,7 @@ export class Chats {
   /** The turn each subagent call ran in, by session and call. */
   private launches = new Map<string, string>()
   private titleCandidates = new Map<string, TitleOffer>()
+  private cancelledNaming = new Set<string>()
   constructor(readonly store: Store, private providers:ProviderRegistry=providerRegistry()) {
     if (store.sql.prepare('PRAGMA table_info(chat_outputs)').all().some(column => column.name === 'session_id' && column.pk === 0)) store.sql.exec('DROP TABLE chat_outputs')
     store.sql.exec(`CREATE TABLE IF NOT EXISTS chat_sessions (
@@ -125,6 +126,8 @@ export class Chats {
   private endTurns(sessionId?: string, toolState: 'unfinished' | 'interrupted' = 'unfinished') {
     if (sessionId) this.titleCandidates.delete(sessionId)
     else this.titleCandidates.clear()
+    if(sessionId)this.cancelledNaming.delete(sessionId)
+    else this.cancelledNaming.clear()
     const sql = this.store.sql, now = Date.now(), scope = sessionId ?? null
     const running = sql.prepare(`SELECT target,payload FROM events WHERE sequence IN (SELECT MAX(sequence) FROM events
       WHERE kind='chat.item' AND (? IS NULL OR json_extract(target,'$.sessionId')=?) GROUP BY json_extract(payload,'$.itemId'))
@@ -503,19 +506,27 @@ export class Chats {
       if (event.task.state !== 'running') this.requests.expire({ sessionId: session.id }, p => p.agentId === event.task.taskId)
     }
     if (event.kind === 'started') {
+      this.cancelledNaming.delete(session.id)
       if(this.update)this.update.started=true
       this.store.append(req, 'turn.started', { at: event.at, ...(event.initiator ? { initiator: event.initiator } : {}) })
     }
     if (event.kind === 'completed') {
-      const candidate = this.titleCandidates.get(session.id)
-      if (candidate?.turnId === turnId) this.titleCandidates.delete(session.id)
       if (turnId && this.store.sql.prepare(`SELECT 1 FROM events WHERE kind='turn.completed' AND json_extract(target,'$.sessionId')=?
         AND json_extract(target,'$.turnId')=? LIMIT 1`).get(session.id, turnId)) return
       // The main agent's cards end with the turn; a subagent still running keeps its own until it ends.
       const running = new Set(this.runningTasks(session.id).map(row => String(JSON.parse(String(row.payload)).taskId)))
       this.requests.expire({ sessionId: session.id }, p => !p.queuedMessage && (typeof p.agentId !== 'string' || !running.has(p.agentId)))
       const { status, at, durationMs, usage, contextWindow, resetsAt, lastAssistantUuid, text } = event
-      const completed=this.store.append(req,'turn.completed',{status,at,durationMs,usage,contextWindow,resetsAt,lastAssistantUuid,text})
+      const candidate = this.titleCandidates.get(session.id)
+      const completed=this.store.transaction(()=>{
+        const completion=this.store.append(req,'turn.completed',{status,at,durationMs,usage,contextWindow,resetsAt,lastAssistantUuid,text})
+        if (status==='completed' && !this.cancelledNaming.has(session.id) && candidate && candidate.turnId===turnId &&
+          candidate.conversationId===session.conversation && !archived(this.store,session.workspace))
+          publishTitleOffer(this.store,session,req,candidate,queued(this.store,target).some(item=>!item.sender))
+        return completion
+      })
+      if(candidate?.turnId===turnId)this.titleCandidates.delete(session.id)
+      this.cancelledNaming.delete(session.id)
       advanceNativeCursor(this.store,session,completed.sequence)
       // A completed turn sends the next queued message; an interrupted or failed one holds the queue.
       if (status === 'completed') void this.drain(this.target(session)).catch(() => {})
@@ -562,7 +573,7 @@ export class Chats {
     const turnId = event.turnId
     if (session.title_is_default !== 1 || session.title_suggestion !== null || archived(this.store,session.workspace))
       throw appError('theTitleSuggestionIsAlreadyClosed')
-    if (!turnId || event.threadId !== session.thread_id || !this.connections.has(session.id) ||
+    if (!turnId || this.cancelledNaming.has(session.id) || event.threadId !== session.thread_id || !this.connections.has(session.id) ||
       !this.store.sql.prepare(`SELECT 1 FROM events WHERE kind='turn.started' AND json_extract(target,'$.sessionId')=?
         AND json_extract(target,'$.conversationId')=? AND json_extract(target,'$.turnId')=?
         AND NOT EXISTS (SELECT 1 FROM events finish WHERE finish.kind='turn.completed'
@@ -622,6 +633,7 @@ export class Chats {
     const intent = this.store.once(request, () => {
       fresh = true
       const attachments = saveImages(this.store, session.id, images)
+      expirePendingTitleOffer(this.store,session,request)
       if (waiting) return enqueue(this.store, request, text, composed, attachments)
       sequence=this.store.append(request, 'chat.message', { role: 'user', text, at: Date.now(), ...(attachments.length ? { attachments } : {}) }).sequence
       return { accepted: true }
@@ -690,6 +702,7 @@ export class Chats {
   /** Records the prompt in the same transaction that removes it from the queue. */
   private recordQueued(session: ChatSession, item: Queued, steer = false) {
     const request = command('chat.send', this.target(session), {}, item.operation)
+    if(!item.sender)expirePendingTitleOffer(this.store,session,request)
     return this.store.append(request, 'chat.message', { role: item.sender ? 'session' : 'user', text: item.text, at: Date.now(),
       ...(item.sender && { sender: item.sender }), ...(item.route && { route: item.route }),
       ...(item.attachments.length ? { attachments: item.attachments } : {}), ...(steer ? { steer: true } : {}) })
@@ -1063,6 +1076,7 @@ export class Chats {
     const session = this.session(request.target)
     let fresh = false
     const result = this.store.once(request, () => { fresh = true; return { stopped: true } })
+    if(fresh){this.titleCandidates.delete(session.id);this.cancelledNaming.add(session.id)}
     const app = fresh ? await this.connections.get(session.id)?.catch(() => undefined) : undefined
     if (fresh) { this.requests.expire({ sessionId: session.id }); this.endTasks(session.id) }
     if (app?.running) await app.interrupt()
