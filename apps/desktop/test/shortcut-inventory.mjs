@@ -3,6 +3,8 @@ export const appCommands = [
   ['wrap.toggle','Alternar quebra visual','Editor de texto e diffs','Alt+Z'],
   ['app.toggleNavigation','Alternar barra lateral esquerda','Janela da atividade','Mod+B'],
   ['app.toggleExplorer','Alternar barra lateral direita','Janela da atividade','Mod+Alt+B'],
+  ['activity.menu','Abrir menu contextual','Atividade','Shift+F10'],
+  ['activity.menu.2','Abrir menu contextual','Atividade','ContextMenu'],
   ['app.newSession','Nova sessão','Janela da atividade','Mod+N 1'],
   ['app.newTerminal','Novo terminal','Janela da atividade','Mod+N 2'],
   ['app.newFile','Novo arquivo','Janela da atividade','Mod+N 3'],

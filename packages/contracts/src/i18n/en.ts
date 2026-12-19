@@ -933,6 +933,8 @@ export const en = {
     askForApprovalHint: "Reads freely. Asks before editing, running commands, or using the network.",
     fullAccess: "Full access",
     endedSessionsInActivity: "Ended sessions in {0}",
+    activityItem: "Activity",
+    viewEndedSessions: "View ended sessions",
     endedSessions: "Ended sessions",
     sessionEndedAdjective: "ended",
     noOtherSessionsInThisActivity: "No other sessions in this activity.",

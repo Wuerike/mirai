@@ -22,19 +22,20 @@ import type { TreeHost } from './explorer/FileTree'
 import { appendToComposer, composerFieldId, composerKey } from './chat/composerTarget'
 import { discardComposerImages } from './chat/composerImages'
 import { FileView } from './files/FileView'
-import { Terminals } from './worktrees/Terminals'
+import { Terminals,createTerminal } from './worktrees/Terminals'
 import { Tools } from './worktrees/Tools'
 import { SessionLink } from './sessions/SessionActions'
 import { ActivityManagement } from './workspaces/ActivityManagement'
 import { Icon } from './Icon'
 import { SessionDefaultsContext, readSessionDefaults } from './sessions/defaults'
-import { ActivityResume, SessionRow } from './sessions/SessionActions'
+import { ActivityResume, SessionRow,useCreateSession } from './sessions/SessionActions'
 import { SettingsDetail, SettingsList, settingsTitle, type SettingsPage } from './settings/Settings'
 import { AgentSetup } from './settings/AgentSetup'
 import {FirstUseGuide} from './settings/FirstUseGuide'
 import { useAgentInventory } from './settings/useAgentInventory'
 import { preloadModelCatalog } from './chat/useModelCatalog'
 import { ExplorerResizer, SidebarResizer, panelGap, rail as railWidth, useExplorerWidth, useSidebarWidth } from './SidebarResizer'
+import { ContextMenu } from './ui/ContextMenu'
 import { EmptyState, Notice } from './ui/Page'
 import { day, iso } from './ui/format'
 import '@fontsource-variable/instrument-sans'
@@ -55,6 +56,8 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   const [guideIssue,setGuideIssue]=useState<{message:string;status?:'skipped'|'completed'}|undefined>(firstUseError?{message:firstUseError}:undefined)
   const suppressNextSetup=useRef(skipInitialAgentSetup)
   const language = useLocale()
+  const [activityMenu,setActivityMenu]=useState<{key:string;x:number;y:number;origin:HTMLElement}>()
+  const [activityMenuError,setActivityMenuError]=useState<{key:string;message:string}>()
   const [endIssue, setEndIssue] = useState<{row:string; target:Target; error:unknown}>()
   const [resolution, setResolution] = useState<string>()
   const endAttempt = useRef(0)
@@ -303,10 +306,24 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
       navigate(a.target)
       void update(a.target,{open:item})
     }
+    function showMenu(origin:HTMLElement,x:number,y:number){
+      origin.focus({preventScroll:true})
+      setActivityMenuError(undefined)
+      setActivityMenu({key,x,y,origin})
+    }
     return <div key={sessionKey(a.target)} className="nav-activity">
-      <RenameActivity activity={a} disabled={!env?.connected}>{pencil=><>
+      <RenameActivity activity={a} disabled={!env?.connected} onContextMenu={event=>{
+        const origin=event.currentTarget.querySelector<HTMLElement>('.nav-activity-link')
+        if(origin){event.preventDefault();showMenu(origin,event.clientX,event.clientY)}
+      }}>{pencil=><>
         <button type="button" className="nav-activity-link" title={label} aria-current={selected?'page':undefined}
           aria-expanded={expanded} aria-controls={expanded ? groupId : undefined} onClick={()=>setExpanded(!selected || !expanded)} onKeyDown={event=>{
+            if((event.key==='F10'&&event.shiftKey)||event.key==='ContextMenu'){
+              event.preventDefault()
+              const box=event.currentTarget.getBoundingClientRect()
+              showMenu(event.currentTarget,box.left+24,box.bottom)
+              return
+            }
             const next=treeExpansionForKey(event.key,expanded)
             if(next!==undefined){event.preventDefault();setExpanded(next)}
           }}>
@@ -320,6 +337,13 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
             aria-current={managing && activity===a ? 'page' : undefined} onClick={()=>navigate(a.target,'manage')}><Icon name="settings"/></button>
         </div>
       </>}</RenameActivity>
+      {activityMenu?.key===key&&<ActivityContextMenu activity={a} connected={!!env?.connected} hasEnded={!!group?.ended.length}
+        position={activityMenu} close={()=>setActivityMenu(undefined)} error={message=>setActivityMenuError({key,message})}
+        open={item=>{
+          if(item.kind==='session'){focusComposer.current=sessionKey(item.target);navigate(item.target)}
+          else {navigate(a.target);void update(a.target,{open:item})}
+        }}/>}
+      {activityMenuError?.key===key&&<p role="alert">{activityMenuError.message}</p>}
       {expanded && <div className="nav-sessions" id={groupId}>
         {group?.open.map(session=>{
           const tasks=group.tasks.get(session.key)
@@ -528,4 +552,27 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     {guideOpen&&<FirstUseGuide defaults={defaults} agents={agents} onRetryEnvironment={retryEnvironments} finishing={guideFinishing} onClose={status=>void finishGuide(status)} onProjectsChanged={()=>void refreshCatalog().catch(()=>{})}/>}
     {!guideOpen&&setupTarget&&openSetup===setupKey&&<AgentSetup key={setupKey} target={setupTarget} state={agents} dismiss={dismissAgentSetup}/>}
   </div></SessionDefaultsContext.Provider>
+}
+
+function ActivityContextMenu({activity,connected,hasEnded,position,close,error,open}:{
+  activity:Activity;connected:boolean;hasEnded:boolean;position:{x:number;y:number;origin:HTMLElement}
+  close:()=>void;error:(message:string)=>void;open:(tab:WorkspaceTab)=>void
+}){
+  const createSession=useCreateSession(activity.target)
+  async function create(kind:'session'|'terminal'){
+    try{open(kind==='session'?{kind,target:await createSession()}:await createTerminal(activity.target))}
+    catch(err){error(errorText(err))}
+  }
+  function fromIcon(selector:string){
+    const button=position.origin.closest('.nav-activity-row')?.querySelector<HTMLButtonElement>(selector)
+    position.origin.focus({preventScroll:true})
+    button?.click()
+  }
+  return <ContextMenu x={position.x} y={position.y} label={t('actionsForEntry',activity.title)} onClose={close}>
+    <button type="button" role="menuitem" disabled={!connected||activity.archived} onClick={()=>void create('session')}><Icon name="chat"/>{t('newSession')}</button>
+    <button type="button" role="menuitem" disabled={!connected||activity.archived} onClick={()=>void create('terminal')}><Icon name="terminal"/>{t('newTerminal')}</button>
+    <button type="button" role="menuitem" disabled={!connected||activity.archived||!hasEnded} onClick={()=>fromIcon('.activity-resume')}><Icon name="archive"/>{t('viewEndedSessions')}</button>
+    <button type="button" role="menuitem" disabled={!connected} onClick={()=>fromIcon('[data-rename-item]')}><Icon name="edit"/>{t('renameActivity')}</button>
+    <button type="button" role="menuitem" disabled={!connected} onClick={()=>fromIcon('.activity-manage')}><Icon name="settings"/>{t('manageActivity')}</button>
+  </ContextMenu>
 }

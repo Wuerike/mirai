@@ -1,7 +1,7 @@
 import { t } from '../settings/text'
 import { DirectoryAccess } from './DirectoryAccess'
 import { Icon } from '../Icon'
-import { useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useContext, useEffect, useRef, useState, type FormEvent, type ReactNode, type MouseEventHandler } from 'react'
 import { command, type Event, type Target } from '@mirai/contracts'
 import { invoke, ProjectPicker, type Selection, useCatalog } from '../projects/Catalog'
 import { CloneForm } from '../projects/CloneForm'
@@ -98,7 +98,7 @@ export function WorkspaceForm({environmentId, onOpen}: {environmentId: string; o
 }
 
 /** Activity names use the same inline editor as sessions and terminals. */
-export function RenameActivity({activity,disabled,children}: {activity:Activity;disabled?:boolean;children:(pencil:ReactNode)=>ReactNode}) {
+export function RenameActivity({activity,disabled,children,onContextMenu}: {activity:Activity;disabled?:boolean;children:(pencil:ReactNode)=>ReactNode;onContextMenu?:MouseEventHandler<HTMLDivElement>}) {
   const [renaming,setRenaming]=useState(false)
   const row=useRef<HTMLDivElement>(null),restore=useRef('[data-rename-item]')
   function start(){
@@ -108,7 +108,8 @@ export function RenameActivity({activity,disabled,children}: {activity:Activity;
   function finish(){setRenaming(false);requestAnimationFrame(()=>row.current?.querySelector<HTMLElement>(restore.current)?.focus())}
   const pencil=<button data-rename-item className="session-icon" type="button" disabled={disabled} aria-label={t('renameNamedItem', activity.identifier?[activity.title,activity.identifier].join(' · '):activity.title)} title={t('renameActivity')}
     onClick={start}><Icon name="edit"/></button>
-  return <div className="nav-activity-row" ref={row}>{renaming?
+  // biome-ignore lint/a11y/noStaticElementInteractions: the activity row opens the same context menu as its link.
+  return <div className="nav-activity-row" ref={row} onContextMenu={onContextMenu}>{renaming?
     <InlineName name={activity.title} label={t('newTitle')} disabled={disabled} finish={finish}
       rename={title=>window.mirai!.command(command('workspace.rename',activity.target,{title}))}/>:children(pencil)}</div>
 }
