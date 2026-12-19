@@ -942,7 +942,7 @@ export const ptBR = {
     endedSessions: "Sessões encerradas",
     sessionEndedAdjective: "encerrada",
     noOtherSessionsInThisActivity: "Nenhuma outra sessão nesta atividade.",
-    titleSuggestion: "Sugestão de título",
+    titleSuggestion: "Renomeie a sua sessão",
     save: "Salvar",
     setAnotherName: "Definir outro nome",
     suggestedTitle: "Título sugerido:",

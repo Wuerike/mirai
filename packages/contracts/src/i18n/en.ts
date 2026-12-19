@@ -940,7 +940,7 @@ export const en = {
     endedSessions: "Ended sessions",
     sessionEndedAdjective: "ended",
     noOtherSessionsInThisActivity: "No other sessions in this activity.",
-    titleSuggestion: "Title suggestion",
+    titleSuggestion: "Rename your session",
     save: "Save",
     setAnotherName: "Set another name",
     suggestedTitle: "Suggested title:",

@@ -309,7 +309,7 @@ test('TERM-02 digitação e colagem chegam em ordem com e sem eco', async t => {
   }
 })
 
-const suggestion = '[aria-label="Sugestão de título"]'
+const suggestion = '[aria-label="Renomeie a sua sessão"]'
 async function titlePage(t, prompt = 'Organizar notas da reunião', mode='scripted') {
   const page = await desktop(t,mode)
   await waitFor(page, () => document.querySelector('.composer-field textarea'))
@@ -4330,7 +4330,7 @@ test('REV LOC-02 preferência antiga abre no idioma salvo e a escolha em Aparên
 })
 
 async function verifyEnglishTitleAnnouncements(page) {
-  const suggestion='[aria-label="Title suggestion"]'
+  const suggestion='[aria-label="Rename your session"]'
   for(const [action,announcement] of [['Análise da atividade arquivada','Title accepted.'],['Set another name','Title saved.'],['Dismiss','Suggestion dismissed.']]){
     if(action!=='Análise da atividade arquivada'){
       await page.eval(()=>document.querySelector('button[aria-label="New tab"]').click())
@@ -8826,7 +8826,7 @@ test('NAME-06 AC-10 PT-BR e EN mantêm todos os controles navegáveis em janela 
   await languageSettings(page)
   await selectEnglish(page)
   await page.eval(()=>document.querySelector('[aria-label="Activities"]').click())
-  await waitFor(page,()=>document.querySelector('[aria-label="Title suggestion"]'))
+  await waitFor(page,()=>document.querySelector('[aria-label="Rename your session"]'))
   for(const [width,height] of [[1280,840],[700,480]]){
     await resizeView(page,width,height)
     assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.title-suggestion button')].map(b=>b.textContent)),
