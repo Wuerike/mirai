@@ -87,6 +87,7 @@ export async function dispatch(store: Store, request: Command, owner:object=stor
     case 'draft.list': return listDrafts(store,request)
     case 'draft.put':
     case 'draft.save':
+    case 'draft.saveUntitled':
       if(request.target.workspaceId && archived(store,request.target.workspaceId))throw appError('activityArchived')
       return fileDraft(store,request)
     case 'files.hold':

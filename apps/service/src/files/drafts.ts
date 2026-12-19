@@ -1,8 +1,9 @@
-import { appError } from "@mirai/contracts"
+import { appError, isTarget, isUntitledDraftPath, tabKey, untitledContentTitle, untitledDraftPath, type WorkspaceTab } from "@mirai/contracts"
 import { createHash } from 'node:crypto'
 import type { Command } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { activityFiles } from './files'
+import { readTabs, replaceUntitledTab } from '../workspaces/tabs'
 
 const pending=new WeakMap<Store,Map<string,Promise<unknown>>>()
 function digest(value:string) {return createHash('sha256').update(value).digest('hex')}
@@ -17,8 +18,11 @@ function draftTable(store:Store) {
 export function listDrafts(store:Store, req:Command) {
   if(!req.target.workspaceId) throw appError('invalidActivity')
   draftTable(store)
-  const rows=store.sql.prepare('SELECT worktree_id,path FROM file_drafts WHERE workspace_id=? AND content IS NOT NULL').all(req.target.workspaceId)
-  return {drafts:rows.map(row=>({worktreeId:String(row.worktree_id),path:String(row.path)}))}
+  const rows=store.sql.prepare("SELECT worktree_id,path,CASE WHEN path LIKE '../untitled/%' THEN substr(content,1,400) END AS content FROM file_drafts WHERE workspace_id=? AND content IS NOT NULL").all(req.target.workspaceId)
+  const drafts=rows.map(row=>({worktreeId:String(row.worktree_id),path:String(row.path)}))
+  return {drafts:drafts.filter(row=>!isUntitledDraftPath(row.path)),
+    untitled:rows.filter(row=>isUntitledDraftPath(String(row.path))).map(row=>({
+      worktreeId:String(row.worktree_id),path:String(row.path),title:untitledContentTitle(String(row.content))}))}
 }
 
 export async function fileDraft(store:Store, req:Command) {
@@ -30,8 +34,17 @@ export async function fileDraft(store:Store, req:Command) {
   if(!queue){queue=new Map();pending.set(store,queue)}
   const id=JSON.stringify(key)
   const job=(queue.get(id) ?? Promise.resolve()).catch(()=>{}).then(async()=>{
+    const untitled=isUntitledDraftPath(path)
+    if(req.action==='draft.saveUntitled' && !untitled)throw appError('invalidFile')
+    if(req.action==='draft.saveUntitled'){
+      const previous=store.receipt(req)
+      if(previous)return previous
+    }
+    const tab=untitled ? readTabs(store,workspaceId).tabs.find(tab=>tab.kind==='untitled' &&
+      untitledDraftPath(tab.id)===path && tab.target.worktreeId===worktreeId && tab.target.projectId===req.target.projectId) : undefined
+    if(untitled && !tab)throw appError('invalidFile')
     let missing:string|undefined
-    const disk=await activityFiles(store,{...req,action:'files.read'}).catch((error:NodeJS.ErrnoException)=>{
+    const disk=untitled ? {content:'',path} : await activityFiles(store,{...req,action:'files.read'}).catch((error:NodeJS.ErrnoException)=>{
       if(error.code!=='ENOENT'||req.action==='draft.save')throw error
       missing=error.message
       return {content:'',path}
@@ -48,7 +61,24 @@ export async function fileDraft(store:Store, req:Command) {
     if(row?.operation===req.operationId) return {revision,base:row.base,dirty:row.content!=null}
     if(req.payload.revision!==revision) throw appError('theDraftRevisionChanged')
     let base:string, content:string|null
+    if(req.action==='draft.saveUntitled') {
+      if(!tab || !untitled)throw appError('invalidFile')
+      const destination=req.payload.destination
+      if(!isTarget(destination) || destination.environmentId!==store.environmentId || destination.workspaceId!==workspaceId ||
+        typeof req.payload.filePath!=='string')throw appError('invalidFile')
+      const target={environmentId:destination.environmentId,workspaceId,
+        ...destination.projectId&&{projectId:destination.projectId},...destination.worktreeId&&{worktreeId:destination.worktreeId}}
+      const file:Extract<WorkspaceTab,{kind:'file'}>={kind:'file',target,path:req.payload.filePath}
+      if(readTabs(store,workspaceId).tabs.some(item=>tabKey(item)===tabKey(file)))throw appError('invalidTabSelection')
+      await activityFiles(store,{...req,action:'files.create',target,payload:{path:file.path,content:row?.content??''}})
+      return store.once(req,()=>{
+        replaceUntitledTab(store,workspaceId,tabKey(tab),file)
+        store.sql.prepare('DELETE FROM file_drafts WHERE workspace_id=? AND worktree_id=? AND path=?').run(...key)
+        return {file}
+      })
+    }
     if(req.action==='draft.save') {
+      if(untitled)throw appError('invalidFile')
       if(typeof row?.content!=='string') throw appError('noDraftToSave')
       if(hash!==row.base && saved!==row.content) throw appError('theFileChangedOnDiskYourDraftWas')
       if(saved!==row.content) await activityFiles(store,{...req,action:'files.replace',payload:{path,content:row.content,expectedContent:saved}})

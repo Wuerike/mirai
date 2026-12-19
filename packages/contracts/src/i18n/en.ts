@@ -1501,6 +1501,8 @@ export const en = {
     runQuery: "Run query",
     indentationSpaces: "Spaces: {0}",
     tabSize: "Tab size: {0}",
+    saveFileLocation: "Location",
+    saveUntitledAs: "Save As",
     untitledFileName: "Untitled-{0}",
     filePath: "File path",
     viewMode: "View mode",

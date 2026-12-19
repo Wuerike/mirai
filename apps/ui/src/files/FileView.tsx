@@ -19,28 +19,6 @@ const CodeEditor=lazy(()=>import('./CodeEditor'))
 const MarkdownEditor=lazy(()=>import('./MarkdownEditor'))
 
 export interface OpenFile { kind:'file'; target:Target; path:string }
-type Entry = {name:string; directory:boolean}
-
-const directoryChanges = new EventTarget()
-function directoryKey(target:Target, directory:string) {
-  return JSON.stringify([target.environmentId,target.workspaceId,target.worktreeId,directory])
-}
-
-export async function createFile(target:Target, path:string):Promise<OpenFile> {
-  await window.mirai!.command(command('files.create',target,{path}))
-  directoryChanges.dispatchEvent(new Event(directoryKey(target,path.split('/').slice(0,-1).join('/'))))
-  return {kind:'file',target,path}
-}
-
-export async function suggestFile(target:Target) {
-  const {entries,path}=await window.mirai!.command(command('files.list',target,{path:''}))
-  const names=new Set((entries as Entry[]).map(entry=>entry.name))
-  for(let number=1;;number++) {
-    const name=t('untitledFileName', number)
-    if(!names.has(name))return {name,folder:String(path),target}
-  }
-}
-
 export function FileView({file,editorRef,saveRef}:{file:OpenFile;editorRef:Ref<EditorHandle>;saveRef?:Ref<()=>void>}) {
   const [draftEditor] = useState(()=>new FileDraftEditor(file))
   const {draft,error:failure,saving:busy} = useSyncExternalStore(draftEditor.subscribe,draftEditor.snapshot)

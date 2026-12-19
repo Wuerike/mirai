@@ -1,4 +1,4 @@
-import { appError } from "@mirai/contracts"
+import { appError, isUntitledDraftPath, untitledContentTitle, untitledDraftPath, type WorkspaceTab } from "@mirai/contracts"
 import { createHash } from 'node:crypto'
 import type { Target } from '@mirai/contracts'
 import { openTerminals } from '../environment/terminal'
@@ -13,13 +13,17 @@ export function archivePreview(store:Store,target:Target) {
   if(!store.sql.prepare('SELECT 1 FROM workspaces WHERE id=? AND ready=1').get(id))throw appError('activityUnavailable')
   const issues:ArchiveIssue[]=[]
   const table=(name:string)=>store.sql.prepare('SELECT 1 FROM sqlite_master WHERE type=\'table\' AND name=?').get(name)
+  const untitled=new Map<string,number>()
   if(table('workspace_tabs')){
     const tabs=store.sql.prepare('SELECT tabs FROM workspace_tabs WHERE workspace_id=?').get(id)
-    for(const tab of JSON.parse(String(tabs?.tabs ?? '[]')))if(tab.kind==='file')issues.push({kind:'file',name:tab.path,project:tab.target.worktreeId})
+    for(const tab of JSON.parse(String(tabs?.tabs ?? '[]')) as WorkspaceTab[]){
+      if(tab.kind==='file')issues.push({kind:'file',name:tab.path,project:tab.target.worktreeId})
+      if(tab.kind==='untitled')untitled.set(untitledDraftPath(tab.id),tab.number)
+    }
   }
   if(table('file_drafts')){
-    for(const draft of store.sql.prepare('SELECT path,worktree_id FROM file_drafts WHERE workspace_id=? AND content IS NOT NULL').all(id))
-      issues.push({kind:'draft',name:String(draft.path),project:String(draft.worktree_id) || undefined})
+    for(const draft of store.sql.prepare("SELECT path,worktree_id,CASE WHEN path LIKE '../untitled/%' THEN substr(content,1,400) END AS content FROM file_drafts WHERE workspace_id=? AND content IS NOT NULL").all(id))
+      issues.push({kind:'draft',name:isUntitledDraftPath(String(draft.path)) ? untitledContentTitle(String(draft.content))||'Untitled-'+(untitled.get(String(draft.path))??1) : String(draft.path),project:String(draft.worktree_id) || undefined})
   }
   const projects=candidates(store,target)
   for(const item of projects){

@@ -1,5 +1,6 @@
 import { hasTabAxis, layoutFor, tabKey, type TabAxis, type TabGroupId, type TabSplit, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { OpenFile } from '../files/FileView'
 import { loadUnsaved } from '../files/editorDrafts'
 import type { Session } from '../navigation'
 import { eventKey, registerTabNavigation, shortcut } from '../settings/keyboard'
@@ -13,7 +14,7 @@ import type { TabEdit } from './useTabStrips'
 
 type Props = {
   activity:Target; strip:TabStrip; sessions:Session[]; editable:boolean; edit:(edit:TabEdit)=>void; select:(tab:WorkspaceTab)=>void
-  save:()=>boolean
+  save:()=>boolean; saved:(file:OpenFile)=>void
   actions:(group:TabGroupId, selected:WorkspaceTab|undefined, last:boolean)=>ReactNode
   content:(tab:WorkspaceTab, group:TabGroupId, focused:boolean)=>ReactNode
 }
@@ -47,7 +48,7 @@ function paneLabel({top,left,bottom,right}:GridBounds,columns:boolean,rows:boole
   return t(column==='left'?'leftActivityTabs':column==='right'?'rightActivityTabs':'activityTabs')
 }
 
-export function WorkspacePane({activity,strip,sessions,editable,edit,select,save,actions,content}:Props) {
+export function WorkspacePane({activity,strip,sessions,editable,edit,select,save,saved,actions,content}:Props) {
   const [preview,setPreview]=useState<Partial<Record<TabAxis,number>>>({})
   const frame=useRef<HTMLDivElement>(null)
   const {layout,panes,columns,rows,dividers}=useMemo(()=>{
@@ -118,7 +119,7 @@ export function WorkspacePane({activity,strip,sessions,editable,edit,select,save
     {panes.map(({group,items,bounds,focused,selected},index)=>
       <WorkspaceTabs key={group.id} group={group} tabs={items} area={area({...bounds,bottom:bounds.top+1})} sessions={sessions} editable={editable}
         label={paneLabel(bounds,columns,rows)}
-        focused={focused} focus={()=>focus(group.id)} open={select} close={key=>edit({close:key,remember:true})}
+        focused={focused} focus={()=>focus(group.id)} open={select} close={key=>edit({close:key,remember:true})} saved={saved}
         drag={dragging.begin} preview={dragging.feedback?.preview} drop={drop?.group===group.id && 'anchor' in drop ? drop.anchor : undefined}>
         {actions(group.id,selected,index===panes.length-1)}
       </WorkspaceTabs>

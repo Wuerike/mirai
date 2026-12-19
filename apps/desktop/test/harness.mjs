@@ -174,12 +174,26 @@ export function waitUntil(predicate, ...args) {
 
 export const waitFor = (page, fn, ...args) => page.evaluate(`(${waitUntil.toString()})((${fn.toString()}), ...${JSON.stringify(args)})`)
 
+// Tests which need a real file explicitly perform the first save of its temporary editor.
+export async function firstFileSave(page){
+  await waitFor(page,()=>JSON.parse(document.querySelector('.workspace-tabs[data-focused=true] .workspace-tab[data-selected=true]')?.dataset.tabKey??'[]')[0]==='untitled' &&
+    document.querySelector('.workspace-pane-content[data-focused=true] .file-view .monaco-editor [role=textbox]'))
+  await page.eval(()=>document.querySelector('.workspace-pane-content[data-focused=true] .file-view .monaco-editor [role=textbox]').focus())
+  await page.chord('Mod+S')
+  await waitFor(page,()=>document.querySelector('.new-file-form input:focus')?.value)
+}
+export async function saveNewFile(page){
+  await firstFileSave(page)
+  await page.eval(()=>document.querySelector('.new-file-form').requestSubmit())
+  await waitFor(page,()=>!document.querySelector('.new-file-form') &&
+    JSON.parse(document.querySelector('.workspace-tabs[data-focused=true] .workspace-tab[data-selected=true]')?.dataset.tabKey??'[]')[0]==='file')
+}
+
 export async function newTab(page, label) {
   await page.eval(() => document.querySelector('button[aria-label="Nova aba"]').click())
   await waitFor(page, () => document.querySelector('.new-tab-menu [role=menuitem]'))
   await page.eval(label => [...document.querySelectorAll('.new-tab-menu [role=menuitem]')].find(el => el.textContent === label).click(), label)
   if(label==='Novo arquivo'){
-    await waitFor(page,()=>document.querySelector('.new-file-form input')?.value)
-    await page.eval(()=>document.querySelector('.new-file-form').requestSubmit())
+    await saveNewFile(page)
   }
 }

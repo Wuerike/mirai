@@ -65,7 +65,8 @@ export default function CodeEditor({readOnly=false,path,value,onChange,onCursor,
     instance.setSelection({startLineNumber:lineNumber,endLineNumber:lineNumber,startColumn:start,endColumn:column?Math.min(end,start+1):end})
     instance.revealLineInCenter(lineNumber)
     instance.focus()
-  },focus(){if(editor.current)editor.current.focus();else focusPending.current=true}}),[])
+  },focus(){if(editor.current)editor.current.focus();else focusPending.current=true},
+  copyViewState(nextTab){if(editor.current)writeTabView(nextTab,view,editor.current.saveViewState())}}),[view])
 
   useEffect(()=>{
     let disposed=false

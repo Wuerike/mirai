@@ -21,7 +21,9 @@ import { mentionText, retarget, treeExpansionForKey } from './explorer/rules'
 import type { TreeHost } from './explorer/FileTree'
 import { appendToComposer, composerFieldId, composerKey } from './chat/composerTarget'
 import { discardComposerImages } from './chat/composerImages'
-import { FileView } from './files/FileView'
+import { UntitledView } from './files/UntitledView'
+import { useUnsaved } from './files/editorDrafts'
+import { FileView, type OpenFile } from './files/FileView'
 import { Terminals,createTerminal } from './worktrees/Terminals'
 import { Tools } from './worktrees/Tools'
 import { SessionLink } from './sessions/SessionActions'
@@ -387,6 +389,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     if(showSession && showSession===focusComposer.current){document.getElementById(composerFieldId(showSession))?.focus();focusComposer.current=undefined}
   },[showSession])
   // The page's h1 for a session, file or terminal; management pages and the home bring their own.
+  useUnsaved()
   const viewTitle = !settingsView && !projectsView && !panel && !archiveEmpty && activity && !managing && !noTab
     ? (activeDocument ? tabTitle(activeDocument,sessions) : current?.title) : undefined
   function toggleNavigation() {
@@ -443,8 +446,21 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     openPaths:target=>strip?.tabs.flatMap(t=>t.kind==='file' && sameArea(t.target,target) ? [t.path] : []) ?? [],
   }
   const activeFile = activeDocument?.kind==='file' ? {target:activeDocument.target,path:activeDocument.path} : undefined
+  async function savedUntitled(file:OpenFile,close=false){
+    if(!scope)return
+    if(close){
+      await update(scope,{close:tabKey(file),remember:true})
+    }else{
+      focusNewFile.current=tabKey(file)
+      await update(scope)
+    }
+  }
   function paneContent(item:WorkspaceTab, group:TabGroupId, focused:boolean){
     const open=(value:WorkspaceTab)=>openTab(value,group)
+    if(item.kind==='untitled')return <UntitledView file={item} saveRef={focused ? saveFile : undefined}
+      onSaved={file=>void savedUntitled(file)} editorRef={editor=>{
+        if(editor && focusNewFile.current===tabKey(item)){focusNewFile.current=undefined;editor.focus()}
+      }}/>
     if(item.kind==='file')return <FileView file={item} saveRef={focused ? saveFile : undefined} editorRef={editor=>{
       if(editor && focusNewFile.current===tabKey(item)){focusNewFile.current=undefined;editor.focus()}
     }}/>
@@ -519,6 +535,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
         <p>{archived.length ? t('archivedActivitySelectionHint') : t('archiveRetentionHint')}</p>
       </EmptyState> : scope && strip && browsing ? <WorkspacePane key={scopeId} activity={scope} strip={strip}
         sessions={visibleSessions} editable={!!scopeConnected&&!activity.archived} edit={value=>void update(scope,value)} select={selectTab} content={paneContent}
+        saved={file=>void savedUntitled(file,true)}
         save={()=>{
           const save=saveFile.current
           if(!save)return false
@@ -526,11 +543,11 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
           return true
         }}
         actions={(group,item,last)=><>
-          {scopeConnected && !activity.archived && <NewTabMenu activity={scope}
+          {scopeConnected && !activity.archived && <NewTabMenu activity={scope} tabs={strip.tabs}
             resourceTarget={item?.kind!=='subagent' && item?.target.worktreeId ? item.target : scope}
             open={value=>{
               if(value.kind==='session') return openNewSession(value.target,group)
-              if(value.kind==='file') focusNewFile.current=tabKey(value)
+              if(value.kind==='file'||value.kind==='untitled') focusNewFile.current=tabKey(value)
               openTab(value,group)
             }}/>}
           {last&&layout&&layout.groups.length>1&&<button type="button" className="icon-button" aria-controls="workspace-navigation"

@@ -7,7 +7,7 @@ export * from './sessionMessage.ts'
 
 export const PROTOCOL_VERSION = 1 as const
 // Bump when the desktop requires new service commands or incompatible command semantics.
-export const SERVICE_API_REVISION = 30
+export const SERVICE_API_REVISION = 31
 
 export const accessModes = ['ask-for-approval','full-access'] as const
 export type AccessMode = typeof accessModes[number]
@@ -155,9 +155,12 @@ export interface DesktopApi {
   pathForFile?: (file: File) => string
 }
 
+export type UntitledTab = {kind:'untitled'; target:Target; id:string; number:number}
+
 export type WorkspaceTab =
   | {kind:'session'; target:Target}
   | {kind:'file'; target:Target; path:string}
+  | UntitledTab
   | {kind:'terminal'; target:Target; name:string; path:string; terminalId?:string}
   /** A checkout's changes: the whole worktree, or one `file` on one side (`staged`). */
   | {kind:'diff'; target:Target; name:string; path:string; file?:string; staged?:boolean}
@@ -167,7 +170,7 @@ export type WorkspaceTab =
 export function tabKey(tab:WorkspaceTab) {
   const {environmentId,workspaceId,projectId,worktreeId,sessionId}=tab.target
   return JSON.stringify([tab.kind,environmentId,workspaceId,projectId,worktreeId,
-    tab.kind==='session' ? sessionId : tab.kind==='file' ? tab.path : tab.kind==='subagent' ? `${sessionId}:${tab.toolUseId}`
+    tab.kind==='session' ? sessionId : tab.kind==='file' ? tab.path : tab.kind==='untitled' ? tab.id : tab.kind==='subagent' ? `${sessionId}:${tab.toolUseId}`
       : tab.kind==='diff' ? (tab.file === undefined ? undefined : `${tab.staged ? 'staged' : 'working'}:${tab.file}`) : tab.terminalId])
 }
 

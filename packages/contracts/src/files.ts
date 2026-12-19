@@ -40,3 +40,13 @@ export function copyName(name: string, taken: (candidate: string) => boolean, fo
 export function isInside(path: string, folder: string) {
   return !folder || path === folder || path.startsWith(`${folder}/`)
 }
+
+/** Untitled buffers use the existing draft store with a key that cannot be a path inside any file area. */
+export const untitledDraftPath=(id:string)=>'../untitled/'+id
+export const isUntitledId=(id:unknown):id is string=>typeof id==='string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)
+export const isUntitledDraftPath=(path:string)=>path.startsWith('../untitled/') && isUntitledId(path.slice('../untitled/'.length))
+
+export function untitledContentTitle(content:string) {
+  const first=content.split(/\r?\n/,1)[0].trim().replace(/\s+/g,' ')
+  return /[\p{L}\p{N}]/u.test(first) ? Array.from(first).slice(0,40).join('') : ''
+}

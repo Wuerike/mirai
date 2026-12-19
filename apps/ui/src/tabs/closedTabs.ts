@@ -13,7 +13,7 @@ export function updateHistory(history:ClosedTab[],before:TabStrip,after:TabStrip
     const tab=before.tabs.find(tab=>tabKey(tab)===closed)
     const previous=layoutFor(before), current=layoutFor(after)
     const group=previous.groups.find(group=>group.keys.includes(closed))
-    if(tab && group)remaining.push({tab,group:group.id,index:group.keys.indexOf(closed),
+    if(tab && tab.kind!=='untitled' && group)remaining.push({tab,group:group.id,index:group.keys.indexOf(closed),
       collapsed:current.groups.some(item=>item.id===group.id) ? undefined : {before:previous,after:current}})
   }
   return remaining.slice(-20)

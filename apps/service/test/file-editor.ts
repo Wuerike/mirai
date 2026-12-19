@@ -1,12 +1,12 @@
 import './fixtures/portuguese'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import test, { type TestContext } from 'node:test'
-import { ApplicationError, command, type Command, type Data, type Target } from '@mirai/contracts'
+import { ApplicationError, command, tabKey, untitledDraftPath, type UntitledTab, type TabStrip, type Command, type Data, type Target } from '@mirai/contracts'
 import { languageOf } from '../../ui/src/files/languages'
 import { FileDraftEditor } from '../../ui/src/files/editorDrafts'
 import { parseGitPatch, projectPatch, toolDiff } from '../../ui/src/chat/diff'
@@ -48,6 +48,52 @@ test('draft.list lista só os arquivos com rascunho diferente do disco', async t
   // Writing the saved text back is how "Não salvar" drops a draft.
   await f.call('draft.put', f.scope, { path: 'b.txt', content: 'b', revision: put.revision, base: put.base })
   assert.deepEqual((await f.call('draft.list', f.scope)).drafts, [{ worktreeId: '', path: 'a.txt' }])
+})
+
+test('Untitled persiste separado do disco, salva no lugar da aba e descarta sem criar arquivo', async t=>{
+  const f=await fixture(t), original=await f.call('tabs.read',f.scope) as TabStrip
+  const file:UntitledTab={kind:'untitled',target:f.scope,id:crypto.randomUUID(),number:1}
+  const key=tabKey(file), path=untitledDraftPath(file.id)
+  const before=readdirSync(f.root)
+  const opened=await f.call('tabs.save',f.scope,{revision:original.revision,tabs:[...original.tabs,file],selected:key}) as TabStrip
+  const blank=await f.call('draft.read',f.scope,{path})
+  assert.equal(blank.content,'');assert.equal(blank.dirty,false)
+  assert.deepEqual(readdirSync(f.root),before)
+  const created=await f.call('draft.put',f.scope,{path,revision:blank.revision,base:blank.base,content:'Minha nota\nMais texto'})
+  assert.equal(created.dirty,true)
+  assert.deepEqual(readdirSync(f.root),before)
+  const list=await f.call('draft.list',f.scope)
+  assert.deepEqual(list.drafts,[])
+  assert.deepEqual(list.untitled,[{worktreeId:'',path,title:'Minha nota'}])
+  const stored=await f.call('draft.read',f.scope,{path})
+  assert.equal(stored.content,'Minha nota\nMais texto')
+  writeFileSync(join(f.root,'existente.txt'),'original')
+  const save={path,revision:created.revision,destination:f.scope,filePath:'existente.txt'}
+  await assert.rejects(f.call('draft.saveUntitled',f.scope,save),/EEXIST/)
+  assert.equal(readFileSync(join(f.root,'existente.txt'),'utf8'),'original')
+  assert.equal((await f.call('draft.read',f.scope,{path})).content,stored.content)
+  mkdirSync(join(f.root,'notas'))
+  const {file:saved}=await f.call('draft.saveUntitled',f.scope,{...save,filePath:'notas/nota.txt'})
+  assert.deepEqual(saved,{kind:'file',target:f.scope,path:'notas/nota.txt'})
+  assert.equal(readFileSync(join(f.root,'notas','nota.txt'),'utf8'),stored.content)
+  const state=await f.call('tabs.read',f.scope) as TabStrip
+  assert.equal(state.revision,opened.revision+1)
+  assert.deepEqual(state.tabs,[...original.tabs,saved])
+  assert.equal(state.selected,tabKey(saved as TabStrip['tabs'][number]))
+  assert.deepEqual((await f.call('draft.list',f.scope)).untitled,[])
+  await assert.rejects(f.call('draft.read',f.scope,{path}))
+  const temporary:UntitledTab={...file,id:crypto.randomUUID()}
+  const next=await f.call('tabs.save',f.scope,{revision:state.revision,tabs:[...state.tabs,temporary],selected:tabKey(temporary)}) as TabStrip
+  const tempPath=untitledDraftPath(temporary.id)
+  const temp=await f.call('draft.read',f.scope,{path:tempPath})
+  const edited=await f.call('draft.put',f.scope,{path:tempPath,revision:temp.revision,base:temp.base,content:'descartar'})
+  const empty=await f.call('draft.put',f.scope,{path:tempPath,revision:edited.revision,base:edited.base,content:''})
+  assert.equal(empty.dirty,false)
+  await f.call('draft.put',f.scope,{path:tempPath,revision:empty.revision,base:empty.base,content:'descartar novamente'})
+  await f.call('tabs.save',f.scope,{revision:next.revision,tabs:state.tabs,selected:state.selected})
+  assert.deepEqual((await f.call('draft.list',f.scope)).untitled,[])
+  await assert.rejects(f.call('draft.read',f.scope,{path:tempPath}))
+  assert.deepEqual(readdirSync(f.root).sort(),[...before,'existente.txt','notas'].sort())
 })
 
 type EditorFixture = Awaited<ReturnType<typeof fixture>>

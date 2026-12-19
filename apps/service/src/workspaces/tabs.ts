@@ -1,4 +1,4 @@
-import { appError, isRecord, isTarget, layoutFor, removeTab, tabKey, validTabLayout, withTabLayout,
+import { appError, isRecord, isTarget, isUntitledId, untitledDraftPath, layoutFor, removeTab, tabKey, validTabLayout, withTabLayout,
   type Command, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
 import type { Store } from '../storage/database'
 import { readyCheckout } from '../files/files'
@@ -15,7 +15,7 @@ function withTerminalNames(store:Store,workspace:string,tabs:WorkspaceTab[]) {
   })
 }
 
-function readTabs(store:Store,workspace:string):TabStrip {
+export function readTabs(store:Store,workspace:string):TabStrip {
   store.sql.exec(`CREATE TABLE IF NOT EXISTS workspace_tabs (
     workspace_id TEXT PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE,
     revision INTEGER NOT NULL, tabs TEXT NOT NULL, selected TEXT, layout TEXT)`)
@@ -71,6 +71,8 @@ export function workspaceTabs(store:Store, request:Command) {
       } else {
         if(tab.kind==='file') {
           if(typeof tab.path!=='string' || /[\\\0]/.test(tab.path) || tab.path.split('/').some(part=>!part || part==='.' || part==='..' || part.toLowerCase()==='.git')) throw appError('invalidTabPath')
+        } else if(tab.kind==='untitled') {
+          if(!isUntitledId(tab.id) || typeof tab.number!=='number' || !Number.isSafeInteger(tab.number) || tab.number<1)throw appError('invalidTabType')
         } else if (!['diff','terminal'].includes(String(tab.kind)) || typeof tab.name!=='string' || typeof tab.path!=='string') throw appError('invalidTabType')
         if(tab.kind==='diff' && (tab.file!==undefined && (typeof tab.file!=='string' || /[\\\0]/.test(tab.file) ||
           tab.file.split('/').some(part=>!part || part==='.' || part==='..')) || (tab.staged!==undefined && typeof tab.staged!=='boolean'))) throw appError('invalidDiffTab')
@@ -84,10 +86,29 @@ export function workspaceTabs(store:Store, request:Command) {
     if(new Set(keys).size!==keys.length || (keys.length ? typeof selected!=='string' || !keys.includes(selected) : selected!==null))
       throw appError('invalidTabSelection')
     const state={tabs:withTerminalNames(store,workspace,tabs),selected:selected as string|null,revision:current.revision+1}
+    // Closing a temporary document removes its persisted buffer in the same transaction.
+    if(store.sql.prepare("SELECT 1 FROM sqlite_master WHERE name='file_drafts'").get()){
+      for(const old of current.tabs)if(old.kind==='untitled' && !keys.includes(tabKey(old)))
+        store.sql.prepare('DELETE FROM file_drafts WHERE workspace_id=? AND worktree_id=? AND path=?')
+          .run(workspace,old.target.worktreeId??'',untitledDraftPath(old.id))
+    }
     if(layout===undefined)return saveTabs(store,workspace,state)
     if(!validTabLayout(tabs,layout))throw appError('invalidTabSelection')
     const next=withTabLayout(state,layout)
     if(next.selected!==selected)throw appError('invalidTabSelection')
     return saveTabs(store,workspace,next)
   })
+}
+
+/** Save As changes the resource of the existing tab while keeping its position and pane. */
+export function replaceUntitledTab(store:Store,workspace:string,from:string,file:Extract<WorkspaceTab,{kind:'file'}>) {
+  const state=readTabs(store,workspace)
+  if(!state.tabs.some(tab=>tabKey(tab)===from))return
+  const key=tabKey(file)
+  if(state.tabs.some(tab=>tabKey(tab)===key))throw appError('invalidTabSelection')
+  const layout=layoutFor(state)
+  const groups=layout.groups.map(group=>({...group,keys:group.keys.map(id=>id===from?key:id),
+    selected:group.selected===from?key:group.selected}))
+  const tabs=state.tabs.map(tab=>tabKey(tab)===from?file:tab)
+  return saveTabs(store,workspace,withTabLayout({...state,tabs,revision:state.revision+1},{...layout,groups}))
 }

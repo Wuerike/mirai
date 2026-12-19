@@ -1503,6 +1503,8 @@ export const ptBR = {
     runQuery: "Executar consulta",
     indentationSpaces: "Espaços: {0}",
     tabSize: "Tabulação: {0}",
+    saveFileLocation: "Local",
+    saveUntitledAs: "Salvar como",
     untitledFileName: "Sem título-{0}",
     filePath: "Caminho do arquivo",
     viewMode: "Modo de exibição",

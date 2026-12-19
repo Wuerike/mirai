@@ -7,15 +7,18 @@ import { command,tabKey,type TabAnchor,type TabGroup,type WorkspaceTab } from '@
 import { InlineName } from '../ActivityItemRow'
 import { Icon } from '../Icon'
 import { sessionKey,type Session } from '../navigation'
-import { unsavedKey, useUnsaved } from '../files/editorDrafts'
+import { loadEditor, unsavedKey, untitledTitle, useUnsaved, type DocumentTab } from '../files/editorDrafts'
+import type { OpenFile } from '../files/FileView'
 import { UnsavedDialog } from '../files/UnsavedDialog'
+import { flushTabs } from './useTabStrips'
 
-const tabIcons = { session:'chat', file:'file', terminal:'terminal', diff:'diff', subagent:'tasks' } as const
+const tabIcons = { session:'chat', file:'file', untitled:'file', terminal:'terminal', diff:'diff', subagent:'tasks' } as const
 export const tabButtonId = (key:string)=>'workspace-tab-'+encodeURIComponent(key)
 export const tabPanelId = (key:string)=>'workspace-panel-'+encodeURIComponent(key)
 
 export function tabTitle(tab:WorkspaceTab,sessions:Session[]) {
   if(tab.kind==='file') return tab.path.split('/').at(-1)!
+  if(tab.kind==='untitled') return untitledTitle(tab)||t('untitledFileName',tab.number)
   if(tab.kind==='session') return sessions.find(s=>s.key===sessionKey(tab.target))?.title ?? t('session')
   if(tab.kind==='subagent') return tab.name || t('subagent')
   if(tab.kind==='diff' && tab.file) return 'Diff · '+tab.file.split('/').at(-1)
@@ -23,10 +26,10 @@ export function tabTitle(tab:WorkspaceTab,sessions:Session[]) {
 }
 
 type Props = {group:TabGroup;tabs:WorkspaceTab[];area:string;label:string;focused:boolean;focus:()=>void;
-  sessions:Session[];editable:boolean;open:(tab:WorkspaceTab)=>void;close:(key:string)=>void;children:ReactNode
+  sessions:Session[];editable:boolean;open:(tab:WorkspaceTab)=>void;close:(key:string)=>void;saved:(file:OpenFile)=>void;children:ReactNode
   drag:(event:PointerEvent<HTMLButtonElement>,key:string)=>void;preview?:TabPreview;drop?:TabAnchor}
 
-export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,editable,open,close:remove,children,drag,preview,drop}:Props) {
+export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,editable,open,close:remove,saved,children,drag,preview,drop}:Props) {
   const list=useRef<HTMLDivElement>(null),strip=useRef<HTMLDivElement>(null)
   const [editing,setEditing]=useState<string>(),restore=useRef<string|undefined>(undefined)
   useLayoutEffect(()=>{
@@ -53,7 +56,7 @@ export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,edit
     return ()=>observer.disconnect()
   },[group.selected,tabs,editing])
   const unsaved=useUnsaved()
-  const [asking,setAsking]=useState<Extract<WorkspaceTab,{kind:'file'}>>()
+  const [asking,setAsking]=useState<DocumentTab>()
   const selectedClose=useRef<(()=>void)|undefined>(undefined)
   const selected=group.selected
   selectedClose.current=focused && selected ? ()=>close(selected) : undefined
@@ -70,10 +73,16 @@ export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,edit
     window.addEventListener('keydown',keys,true)
     return ()=>window.removeEventListener('keydown',keys,true)
   },[])
-  const dirty=(tab:WorkspaceTab)=>tab.kind==='file' && unsaved.has(unsavedKey(tab))
+  const dirty=(tab:WorkspaceTab)=>(tab.kind==='file'||tab.kind==='untitled') && unsaved.has(unsavedKey(tab))
   function close(id:string) {
     const tab=tabs.find(t=>tabKey(t)===id)
-    if(tab?.kind==='file' && dirty(tab)) setAsking(tab)
+    if(tab?.kind==='untitled'){
+      // A background buffer can be restored before the initial dirty-state list arrives.
+      // Wait for its stored contents and any queued edits before allowing a clean close.
+      void flushTabs().then(()=>loadEditor(tab)).then(
+        value=>{if(value.dirty)setAsking(tab);else remove(id)},
+        ()=>setAsking(tab))
+    }else if(tab?.kind==='file'&&dirty(tab))setAsking(tab)
     else remove(id)
   }
   // biome-ignore lint/a11y/noStaticElementInteractions: pressing or focusing a control chooses its column for workspace commands.
@@ -98,7 +107,7 @@ export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,edit
             const index=event.key==='ArrowLeft'?(i+n-1)%n:event.key==='ArrowRight'?(i+1)%n:event.key==='Home'?0:event.key==='End'?n-1:-1
             if(index>=0){event.preventDefault();open(tabs[index]);list.current?.querySelectorAll<HTMLElement>('[role=tab]')[index]?.focus({preventScroll:true})}
             if(event.key==='Delete'){event.preventDefault();close(id)}
-          }} title={tab.kind==='file'?tab.path+(dirty(tab)?t('unsavedTabSuffix'):''):tab.kind==='subagent'?t('subagentTabPrefix')+title:terminal??title}><Icon name={tabIcons[tab.kind]}/><span>{title}</span></button>
+          }} title={tab.kind==='file'?tab.path+(dirty(tab)?t('unsavedTabSuffix'):''):tab.kind==='untitled'?t('untitledFileName',tab.number)+(dirty(tab)?t('unsavedTabSuffix'):''):tab.kind==='subagent'?t('subagentTabPrefix')+title:terminal??title}><Icon name={tabIcons[tab.kind]}/><span>{title}</span></button>
         <button type="button" className="icon-button tab-close" aria-label={(dirty(tab) ? t('closeUnsavedTabPrefix') : t('closeTabPrefix'))+title} title={terminal?t('keepShellRunning',title):t('closeTabPrefix')+title}
           onClick={()=>close(id)}><Icon name="close"/><span className="tab-dirty" aria-hidden="true"/></button></>}
         {preview?.key===id && createPortal(<div aria-hidden="true" className="tab-drag-preview"
@@ -109,6 +118,6 @@ export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,edit
         {drop?.key===id && <span className="tab-drop-marker" data-edge={drop.edge} aria-hidden="true"/>}
       </div>})}
     </div>{children}
-    {asking && <UnsavedDialog file={asking} onClose={()=>setAsking(undefined)} onDone={()=>{setAsking(undefined);remove(tabKey(asking))}}/>}
+    {asking && <UnsavedDialog file={asking} onClose={()=>setAsking(undefined)} onDone={()=>{setAsking(undefined);remove(tabKey(asking))}} onSaved={file=>{setAsking(undefined);saved(file)}}/>}
   </div>
 }

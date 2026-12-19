@@ -118,7 +118,15 @@ async function accessFile(store: Store, {action, target, payload}: Pick<Command,
   try {
     const stat = await file.stat()
     if (!stat.isFile()) throw appError('selectARegularFile')
-    if (action === 'files.create' && typeof payload.content==='string') await file.writeFile(payload.content,'utf8')
+    if (action === 'files.create' && typeof payload.content==='string') {
+      try {await file.writeFile(payload.content,'utf8')}
+      catch(error) {
+        await file.close()
+        const remaining=await lstat(full).catch(()=>undefined)
+        if(remaining?.dev===stat.dev && remaining.ino===stat.ino)await unlink(full).catch(()=>{})
+        throw error
+      }
+    }
     if (action === 'files.save') {
       if (typeof payload.content !== 'string') throw appError('invalidContent')
       await file.truncate(0)
