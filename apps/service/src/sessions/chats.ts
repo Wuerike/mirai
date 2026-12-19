@@ -646,7 +646,7 @@ export class Chats {
     // The lock is free once the turn is written, so a message sent before Claude answers joins the queue.
     const thread=session.thread_id??this.session(request.target).thread_id!
     const content:Content={text:session.provider==='codex'?text:decodeSkillMentions(text).text,
-      images:images.map(({mediaType,data})=>({mediaType,data})),turnInstructions:activityTurnInstructions(this,this.session(request.target))}
+      images:images.map(({mediaType,data})=>({mediaType,data})),turnInstructions:activityTurnInstructions(this,this.session(request.target),text)}
     const delivery=route==='native'?app.runCommand!(thread,content):app.send(thread,content,{composed})
     this.trackSend(delivery.then(() => {
       advanceNativeCursor(this.store,session,sequence)
@@ -715,7 +715,7 @@ export class Chats {
       ...(item.sender && { sessionMessage: { operation: item.operation, sender: item.sender } }) }
     const thread = session.thread_id ?? this.session(request.target).thread_id!
     this.trackSend(Promise.resolve().then(async()=>{
-      if(!steer)content.turnInstructions=activityTurnInstructions(this,this.session(request.target))
+      if(!steer)content.turnInstructions=activityTurnInstructions(this,this.session(request.target),item.text)
       if(item.sender&&app.sendReviewed)return app.sendReviewed(thread,providerMessageText(content),content.turnInstructions)
       const route=item.sender?'text':await this.commandRoute(app,content.text)
       if(route==='native'){

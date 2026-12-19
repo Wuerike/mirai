@@ -1,11 +1,11 @@
-export type MentionResource = 'terminal'|'session'
+export type MentionResource = 'terminal'|'session'|'project'
 
 export function resourceMention(kind:MentionResource,id:string,label:string) {
   return `@${kind}[id=${id},label=${encodeURIComponent(label)}]`
 }
 
 export function readResourceMention(token:string) {
-  const match=/^@(terminal|session)\[id=([\w-]+),label=([^\s\]]*)\]$/.exec(token)
+  const match=/^@(terminal|session|project)\[id=([\w-]+),label=([^\s\]]*)\]$/.exec(token)
   if(!match)return
   try{return {kind:match[1] as MentionResource,id:match[2],label:decodeURIComponent(match[3])}}catch{return}
 }

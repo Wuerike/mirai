@@ -1,4 +1,4 @@
-import { appError, command, type Data, type Target } from '@mirai/contracts'
+import { appError, command, readResourceMention, type Data, type Target } from '@mirai/contracts'
 import { isAbsolute, join } from 'node:path'
 import { open, readdir } from 'node:fs/promises'
 import { constants, lstatSync } from 'node:fs'
@@ -90,13 +90,21 @@ export function draftsInstructions(chats:Chats,session:ChatSession) {
 }
 
 
-export function activityTurnInstructions(chats:Chats,session:ChatSession) {
+export function activityTurnInstructions(chats:Chats,session:ChatSession,text:string) {
   const root=chats.store.sql.prepare('SELECT path FROM workspaces WHERE id=? AND ready=1').get(session.workspace)?.path
   if(typeof root!=='string')throw appError('activityUnavailable')
+  const trees=readyTrees(chats,session.workspace)
+  const mentioned=text.split(/\s+/).flatMap(token=>{
+    const item=readResourceMention(token)
+    if(item?.kind!=='project')return []
+    const tree=trees.find(tree=>tree.projectId===item.id)
+    return [`Mentioned project ${item.id}: ${tree?JSON.stringify(tree):'unavailable'}`]
+  })
   return [
     `Activity root: ${JSON.stringify(root)}`,
-    `Activity worktrees: ${JSON.stringify(readyTrees(chats,session.workspace))}`,
+    `Activity worktrees: ${JSON.stringify(trees)}`,
     'Use the worktrees listed here for this activity’s projects. Do not search for other clones outside the activity. Consult mirai_worktrees for current checkout information; if you cannot identify an available project, ask the user.',
+    ...mentioned,
     namingInstructionsForTurn(session),
   ].filter(Boolean).join('\n')
 }

@@ -318,7 +318,7 @@ export async function confirmHandoff(chats:Chats,request:Command){
     })
   }catch(error){await chats.disconnectSession(session.id);throw error}
   try{
-    const turnInstructions=activityTurnInstructions(chats,chats.session(request.target))
+    const turnInstructions=activityTurnInstructions(chats,chats.session(request.target),text)
     const id=await (app.sendReviewed?app.sendReviewed(target.thread_id!,text,turnInstructions):app.send(target.thread_id!,{text,turnInstructions},{composed:true}))
     return receipt(chats,request,row,'ack:'+id)
   }catch{

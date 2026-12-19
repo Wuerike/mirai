@@ -1,6 +1,6 @@
 import {initialPickerFilter,readModelFavorites,saveModelFavorite} from "../../ui/src/settings/modelFavorites"
 import { terminalOutput } from '../src/sessions/mentionedResources'
-import { expand, shorten, type Mentions } from '../../ui/src/chat/mentions'
+import { expand, shorten, pruneResourceMentions, type Mentions } from '../../ui/src/chat/mentions'
 import './fixtures/portuguese'
 import './subscription-usage'
 import './provider-inventory'
@@ -25,7 +25,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test, { type TestContext } from 'node:test'
-import { ApplicationError, appError, command, layoutFor, moveTab, removeTab, resourceMention, SERVICE_API_REVISION, splitTab, tabKey, validTabLayout, type AccessMode, type Data, type Event as MiraiEvent, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
+import { ApplicationError, appError, readResourceMention, mentionsResource, command, layoutFor, moveTab, removeTab, resourceMention, SERVICE_API_REVISION, splitTab, tabKey, validTabLayout, type AccessMode, type Data, type Event as MiraiEvent, type TabStrip, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { stripKey } from '../../ui/src/tabs/useTabStrips'
 import { projectActivitySessionGroups, projectSessions, sessionKey } from '../../ui/src/navigation'
 import { projectMatches } from '../../ui/src/projects/projectMatches'
@@ -442,7 +442,7 @@ test('Menções com nomes iguais preservam IDs ao encurtar e expandir o rascunho
   const names=[resourceMention('terminal','abc','Revisão de código'),resourceMention('session','def','Revisão de código')]
   const full=names.join(' ')
   const short=shorten(full,mentions)
-  assert.equal(short,'@"Revisão de código" @"Revisão de código (2)"')
+  assert.equal(short,'@Revisão\u00a0de\u00a0código @Revisão\u00a0de\u00a0código\u00a0(2)')
   assert.equal(expand(short,mentions),full)
 })
 
@@ -4089,4 +4089,67 @@ test('Comunicação por nome parcial',async t=>{
     assert.equal((await send('arquitetura','unavailable')).success,false)
     assert.equal(runtime.sends.filter(item=>item.text==='Olá').length,1)
   })
+})
+
+
+test('Identidade de menções', async t=>{
+  const project=resourceMention('project','id-a','Mirai versão')
+  const session=resourceMention('session','id-b','Mirai versão')
+  const terminal=resourceMention('terminal','id-c','Terminal 1')
+  const full=[project,session,terminal].join(' ')
+  const map:Mentions=new Map()
+  const short=shorten(full,map)
+  await t.test('CTXMENT-MEN-05',()=>{
+    assert.deepEqual(readResourceMention(project),{kind:'project',id:'id-a',label:'Mirai versão'})
+    assert.equal(expand(short,map),full)
+  })
+  await t.test('CTXMENT-MEN-07',()=>{
+    const stored=expand('Antes '+short+' depois',map), restored:Mentions=new Map()
+    assert.equal(expand(shorten(stored,restored),restored),stored)
+    assert.equal(restored.size,3)
+  })
+  await t.test('CTXMENT-MEN-08',()=>{
+    const edited=short.slice(short.indexOf(' ')+1)
+    pruneResourceMentions(edited,map)
+    assert.equal(expand(edited,map),session+' '+terminal)
+    assert.ok(!expand(short,map).includes(project))
+  })
+  await t.test('CTXMENT-MEN-15',()=>{
+    const legacy='@session[id=abc,label=Sess%C3%A3o%2011] @terminal[id=123,label=Terminal%201]'
+    const legacyMap:Mentions=new Map()
+    assert.equal(expand(shorten(legacy,legacyMap),legacyMap),legacy)
+  })
+  await t.test('CTXMENT-MEN-16',()=>{
+    assert.ok(mentionsResource(session,'session','id-b'))
+    assert.ok(!mentionsResource(project,'session','id-a'))
+    assert.ok(!mentionsResource(terminal,'terminal','id-b'))
+  })
+  await t.test('CTXMENT-MEN-17',()=>{
+    const files='@"worktrees/api/Arquivo com espaço.ts" /review'
+    const fileMap:Mentions=new Map()
+    assert.equal(expand(shorten(files,fileMap),fileMap),files)
+  })
+  await t.test('CTXMENT-EDGE-02',()=>{
+    const invalid='@session[id=abc,label=%ZZ]'
+    assert.equal(readResourceMention(invalid),undefined)
+    assert.equal(mentionsResource(invalid,'session','abc'),false)
+    assert.equal(shorten(invalid,new Map()),invalid)
+  })
+  const runtime=packProviders(),f=await fixture(t,{providers:runtime.providers})
+  const checkout=f.checkout(),id=String(f.store.sql.prepare('SELECT project_id FROM worktrees WHERE id=?').get(checkout.tree)?.project_id)
+  const external=(await f.call('workspace.create',env,{title:'Externa',selection:[]})).target as Target
+  const outside=f.checkout('Pronta',external.workspaceId!,join(f.dir,'externa'))
+  const outsideId=String(f.store.sql.prepare('SELECT project_id FROM worktrees WHERE id=?').get(outside.tree)?.project_id)
+  const text=resourceMention('project',id,'Nome antigo')+' '+resourceMention('project',outsideId,'Externa')
+  await f.call('chat.send',f.first,{text})
+  await t.test('CTXMENT-MEN-06',()=>assert.match(runtime.guidance[0],new RegExp('Mentioned project '+id+': .*'+checkout.tree)))
+  await t.test('CTXMENT-EDGE-01',()=>{
+    assert.ok(!runtime.guidance[0].includes(outside.cwd))
+    assert.ok(runtime.guidance[0].includes('Mentioned project '+outsideId+': unavailable'))
+  })
+  const thread=f.chats.session(f.first).thread_id!
+  runtime.finish(thread)
+  f.store.sql.prepare('UPDATE inclusions SET state=? WHERE project_id=?').run('pending',id)
+  await f.call('chat.send',f.first,{text})
+  assert.ok(runtime.guidance.at(-1)?.includes('Mentioned project '+id+': unavailable'))
 })

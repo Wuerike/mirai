@@ -7,7 +7,7 @@ import { readResourceMention } from '@mirai/contracts'
  */
 export type Mentions = Map<string, string>
 
-const token = /(^|\s)(@"[^"\n]+"|@[^\s"]+)/g
+const token = /(^|[\t\n\r ])(@"[^"\n]+"|@[^\t\n\r "]+)/g
 const pathOf = (mention: string) => mention.startsWith('@"') ? mention.slice(2, -1) : mention.slice(1)
 const tokenOf = (path: string) => path.includes(' ') ? `@"${path}"` : `@${path}`
 
@@ -18,8 +18,9 @@ export function shorten(text: string, mentions: Mentions) {
     const resource = readResourceMention(mention)
     if (resource) {
       const name = resource.label.replace(/["\r\n]/g, ' ').trim() || resource.kind
-      let short = tokenOf(name)
-      for (let number=2; mentions.has(short) && mentions.get(short)!==mention; number++) short=tokenOf(`${name} (${number})`)
+      const resourceToken = (label:string) => '@'+label.replace(/\s/g,'\u00a0')
+      let short = resourceToken(name)
+      for (let number=2; mentions.has(short) && mentions.get(short)!==mention; number++) short=resourceToken(`${name} (${number})`)
       mentions.set(short,mention)
       return lead + short
     }
@@ -64,4 +65,10 @@ export function mentionName(mention: string) {
   if(resource)return '@'+resource.label
   const path = pathOf(mention).replace(/\/+$/, '')
   return `@${path.split('/').at(-1)}`
+}
+
+
+export function pruneResourceMentions(text:string,mentions:Mentions) {
+  const used=new Set(mentionParts(text).filter(part=>part.mention).map(part=>part.text))
+  for(const [short,full] of mentions)if(readResourceMention(full)&&!used.has(short))mentions.delete(short)
 }

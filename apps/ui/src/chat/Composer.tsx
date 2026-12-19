@@ -11,7 +11,7 @@ import { modeLabels } from '../sessions/AccessModePicker'
 import { MenuButton } from '../ui/Menu'
 import { errorText } from '../ui/useAction'
 import { draggedPaths, mentionText, pathsType } from '../explorer/rules'
-import { expand, mentionParts, shorten, type Mentions } from './mentions'
+import { expand, mentionParts, shorten, pruneResourceMentions, type Mentions } from './mentions'
 import { composerFieldId, composerFills, composerKey, fillComposer, readComposerDraft, writeComposerDraft } from './composerTarget'
 import { composerImages, finishComposerImages, setComposerImages, takeComposerImages, useComposerImages } from './composerImages'
 import { CodexPanels } from './CodexPanels'
@@ -86,6 +86,7 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
   const history = useRef<{prompts: string[]; index: number; drafts: Map<number, DraftSnapshot>}>(undefined)
   const releaseTab = useRef(false)
   function saveDraft(text: string, selected: readonly SkillMention[], literal: readonly TextRange[]) {
+    pruneResourceMentions(text,mentions.current)
     writeComposerDraft(conversation, expand(encodeSkills(text,selected), mentions.current))
     setDraftState({text,mentions:[...selected],literalBullets:literal})
   }
