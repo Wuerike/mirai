@@ -935,6 +935,8 @@ export const ptBR = {
     askForApprovalHint: "Lê livremente. Pede aprovação para editar, executar comandos ou usar a rede.",
     fullAccess: "Acesso total",
     endedSessionsInActivity: "Sessões encerradas em {0}",
+    namedItem: "Atividade, sessão ou terminal",
+    renameFocusedItem: "Renomear item em foco",
     activityItem: "Atividade",
     viewEndedSessions: "Ver sessões encerradas",
     endedSessions: "Sessões encerradas",

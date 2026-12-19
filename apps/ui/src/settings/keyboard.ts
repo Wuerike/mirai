@@ -372,6 +372,10 @@ function browserAction(b:Binding,target:Element){
 
 function dispatchRule(rule:Rule,row:Binding,event:KeyboardEvent,target:Element,explicit:boolean){
  const combo=eventKey(event)
+ if(row.id==='item.rename'){
+  const button=target.closest('.nav-activity-row,.session-row')?.querySelector<HTMLButtonElement>('[data-rename-item]:not(:disabled)')
+  if(button){if(!event.repeat)button.click();return true}
+ }
  if(row.guided){
   const guided=guidedMenu(target)
   if(!guided)return false

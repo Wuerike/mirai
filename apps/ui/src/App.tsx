@@ -516,7 +516,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
          memoryRevision={environmentEvents?.findLast(e=>e.target.workspaceId===workspaceId && e.kind==='memory.updated')?.sequence ?? 0}/> : archiveEmpty ? <EmptyState title={archived.length ? t('chooseAnArchivedActivity') : t('nothingArchived')}>
         <p>{archived.length ? t('archivedActivitySelectionHint') : t('archiveRetentionHint')}</p>
       </EmptyState> : scope && strip && browsing ? <WorkspacePane key={scopeId} activity={scope} strip={strip}
-        sessions={visibleSessions} edit={value=>void update(scope,value)} select={selectTab} content={paneContent}
+        sessions={visibleSessions} editable={!!scopeConnected&&!activity.archived} edit={value=>void update(scope,value)} select={selectTab} content={paneContent}
         save={()=>{
           const save=saveFile.current
           if(!save)return false

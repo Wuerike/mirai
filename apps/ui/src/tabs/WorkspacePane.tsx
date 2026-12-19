@@ -12,7 +12,7 @@ import { useTabDrag } from './useTabDrag'
 import type { TabEdit } from './useTabStrips'
 
 type Props = {
-  activity:Target; strip:TabStrip; sessions:Session[]; edit:(edit:TabEdit)=>void; select:(tab:WorkspaceTab)=>void
+  activity:Target; strip:TabStrip; sessions:Session[]; editable:boolean; edit:(edit:TabEdit)=>void; select:(tab:WorkspaceTab)=>void
   save:()=>boolean
   actions:(group:TabGroupId, selected:WorkspaceTab|undefined, last:boolean)=>ReactNode
   content:(tab:WorkspaceTab, group:TabGroupId, focused:boolean)=>ReactNode
@@ -47,7 +47,7 @@ function paneLabel({top,left,bottom,right}:GridBounds,columns:boolean,rows:boole
   return t(column==='left'?'leftActivityTabs':column==='right'?'rightActivityTabs':'activityTabs')
 }
 
-export function WorkspacePane({activity,strip,sessions,edit,select,save,actions,content}:Props) {
+export function WorkspacePane({activity,strip,sessions,editable,edit,select,save,actions,content}:Props) {
   const [preview,setPreview]=useState<Partial<Record<TabAxis,number>>>({})
   const frame=useRef<HTMLDivElement>(null)
   const {layout,panes,columns,rows,dividers}=useMemo(()=>{
@@ -116,7 +116,7 @@ export function WorkspacePane({activity,strip,sessions,edit,select,save,actions,
     {dividers.map(({axis,bounds})=><PaneDivider key={area(bounds)} axis={axis} area={area(bounds)} ratio={axis==='columns'?width:height}
       preview={value=>setPreview(current=>({...current,[axis]:value}))} resize={value=>edit({resize:value,axis})}/>)}
     {panes.map(({group,items,bounds,focused,selected},index)=>
-      <WorkspaceTabs key={group.id} group={group} tabs={items} area={area({...bounds,bottom:bounds.top+1})} sessions={sessions}
+      <WorkspaceTabs key={group.id} group={group} tabs={items} area={area({...bounds,bottom:bounds.top+1})} sessions={sessions} editable={editable}
         label={paneLabel(bounds,columns,rows)}
         focused={focused} focus={()=>focus(group.id)} open={select} close={key=>edit({close:key,remember:true})}
         drag={dragging.begin} preview={dragging.feedback?.preview} drop={drop?.group===group.id && 'anchor' in drop ? drop.anchor : undefined}>

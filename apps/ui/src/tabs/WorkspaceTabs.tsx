@@ -3,7 +3,8 @@ import type { TabPreview } from './useTabDrag'
 import { eventKey, shortcut } from '../settings/keyboard'
 import { t } from '../settings/text'
 import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
-import { tabKey,type TabAnchor,type TabGroup,type WorkspaceTab } from '@mirai/contracts'
+import { command,tabKey,type TabAnchor,type TabGroup,type WorkspaceTab } from '@mirai/contracts'
+import { InlineName } from '../ActivityItemRow'
 import { Icon } from '../Icon'
 import { sessionKey,type Session } from '../navigation'
 import { unsavedKey, useUnsaved } from '../files/editorDrafts'
@@ -22,11 +23,13 @@ export function tabTitle(tab:WorkspaceTab,sessions:Session[]) {
 }
 
 type Props = {group:TabGroup;tabs:WorkspaceTab[];area:string;label:string;focused:boolean;focus:()=>void;
-  sessions:Session[];open:(tab:WorkspaceTab)=>void;close:(key:string)=>void;children:ReactNode
+  sessions:Session[];editable:boolean;open:(tab:WorkspaceTab)=>void;close:(key:string)=>void;children:ReactNode
   drag:(event:PointerEvent<HTMLButtonElement>,key:string)=>void;preview?:TabPreview;drop?:TabAnchor}
 
-export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,open,close:remove,children,drag,preview,drop}:Props) {
-  const list=useRef<HTMLDivElement>(null)
+export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,editable,open,close:remove,children,drag,preview,drop}:Props) {
+  const list=useRef<HTMLDivElement>(null),strip=useRef<HTMLDivElement>(null)
+  const [editing,setEditing]=useState<string>()
+  function finish(id:string){setEditing(undefined);requestAnimationFrame(()=>document.getElementById(tabButtonId(id))?.focus({preventScroll:true}))}
   // Scroll only this strip. Revealing the tab must preserve focus and the workspace scroll position.
   // biome-ignore lint/correctness/useExhaustiveDependencies: selection and membership change the DOM nodes to observe.
   useLayoutEffect(()=>{
@@ -45,7 +48,7 @@ export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,open
     observer.observe(tabs)
     for(const item of tabs.children)observer.observe(item)
     return ()=>observer.disconnect()
-  },[group.selected,tabs])
+  },[group.selected,tabs,editing])
   const unsaved=useUnsaved()
   const [asking,setAsking]=useState<Extract<WorkspaceTab,{kind:'file'}>>()
   const selectedClose=useRef<(()=>void)|undefined>(undefined)
@@ -71,24 +74,30 @@ export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,open
     else remove(id)
   }
   // biome-ignore lint/a11y/noStaticElementInteractions: pressing or focusing a control chooses its column for workspace commands.
-  return <div className="workspace-tabs" data-pane={group.id} data-focused={focused} style={{gridArea:area}}
+  return <div ref={strip} className="workspace-tabs" data-pane={group.id} data-focused={focused} style={{gridArea:area}}
     onPointerDownCapture={focus} onFocusCapture={focus}><div role="tablist" ref={list} aria-label={label}>
     {tabs.map((tab,i)=>{
       const id=tabKey(tab),title=tabTitle(tab,sessions)
       const terminal=tab.kind==='terminal'?[title,tab.target.worktreeId?tab.path.split(/[\\/]/).filter(Boolean).at(-1):t('drafts'),tab.path].filter(Boolean).join(' · '):undefined
-      return <div key={id} className="workspace-tab" data-tab-key={id} data-selected={id===group.selected} data-dirty={dirty(tab) || undefined}
+      const session=tab.kind==='session'?sessions.find(s=>s.key===sessionKey(tab.target)):undefined
+      const renameable=editable&&(tab.kind==='terminal'||!!session&&!session.ended)
+      return <div key={id} className="workspace-tab" data-renameable={renameable} data-tab-key={id} data-selected={id===group.selected} data-dirty={dirty(tab) || undefined}
         data-dragging={preview?.key===id || undefined}
         onAuxClick={event=>{if(event.button===1){event.preventDefault();close(id)}}}>
+        {editing===id&&(tab.kind==='session'||tab.kind==='terminal')?<InlineName name={tab.kind==='session'?title:tab.name}
+          label={tab.kind==='session'?t('sessionName'):t('terminalName')} disabled={!renameable} errorHost={strip.current} finish={()=>finish(id)}
+          rename={name=>window.mirai!.command(tab.kind==='session'?command('session.rename',tab.target,{title:name}):command('terminal.rename',tab.target,{id:tab.terminalId,name}))}/>:<>
         <button id={tabButtonId(id)} role="tab" type="button" aria-label={terminal} aria-controls={tabPanelId(id)} aria-selected={id===group.selected} tabIndex={id===group.selected?0:-1}
           onPointerDown={event=>drag(event,id)} onClick={()=>open(tab)} onKeyDown={event=>{
             if(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing)return
+            if(event.key==='F2'&&renameable){event.preventDefault();setEditing(id);return}
             const n=tabs.length
             const index=event.key==='ArrowLeft'?(i+n-1)%n:event.key==='ArrowRight'?(i+1)%n:event.key==='Home'?0:event.key==='End'?n-1:-1
             if(index>=0){event.preventDefault();open(tabs[index]);list.current?.querySelectorAll<HTMLElement>('[role=tab]')[index]?.focus({preventScroll:true})}
             if(event.key==='Delete'){event.preventDefault();close(id)}
           }} title={tab.kind==='file'?tab.path+(dirty(tab)?t('unsavedTabSuffix'):''):tab.kind==='subagent'?t('subagentTabPrefix')+title:terminal??title}><Icon name={tabIcons[tab.kind]}/><span>{title}</span></button>
         <button type="button" className="icon-button tab-close" aria-label={(dirty(tab) ? t('closeUnsavedTabPrefix') : t('closeTabPrefix'))+title} title={terminal?t('keepShellRunning',title):t('closeTabPrefix')+title}
-          onClick={()=>close(id)}><Icon name="close"/><span className="tab-dirty" aria-hidden="true"/></button>
+          onClick={()=>close(id)}><Icon name="close"/><span className="tab-dirty" aria-hidden="true"/></button></>}
         {preview?.key===id && createPortal(<div aria-hidden="true" className="tab-drag-preview"
           style={{width:preview.width,height:preview.height,transform:`translate3d(${preview.x}px,${preview.y}px,0)`}}>
           <Icon name={tabIcons[tab.kind]}/><span>{title}</span>

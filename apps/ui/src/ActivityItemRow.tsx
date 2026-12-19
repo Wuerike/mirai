@@ -1,23 +1,26 @@
+import {createPortal} from 'react-dom'
 import { t } from './settings/text'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from './Icon'
 import { useAction } from './ui/useAction'
 
-export function InlineName({name,label,disabled,rename,finish}:{name:string;label:string;disabled?:boolean;rename:(name:string)=>Promise<unknown>;finish:()=>void}) {
+export function InlineName({name,label,disabled,rename,finish,errorHost}:{name:string;label:string;disabled?:boolean;rename:(name:string)=>Promise<unknown>;finish:()=>void;errorHost?:HTMLElement|null}) {
   const [draft,setDraft]=useState(name)
   const {busy,error,setError,run}=useAction()
   const input=useRef<HTMLInputElement>(null)
   useLayoutEffect(()=>{input.current?.focus();input.current?.select()},[])
   return <form className="session-rename" onSubmit={async event=>{
     event.preventDefault()
-    if(!busy&&!disabled&&draft.trim()&&await run(async()=>{await rename(draft.trim());return true}))finish()
+    if(busy||disabled||!draft.trim())return
+    if(await run(async()=>{await rename(draft.trim());return true}))finish()
+    else requestAnimationFrame(()=>input.current?.focus())
   }}>
     <input ref={input} aria-label={label} value={draft} required disabled={busy||disabled}
       autoComplete="off" spellCheck={false} onChange={event=>{setError('');setDraft(event.target.value)}}
       onKeyDown={event=>{if(event.key==='Escape'&&!busy){event.preventDefault();finish()}}}/>
     <button className="session-icon" type="submit" disabled={busy||disabled||!draft.trim()} aria-label={t('saveName')} title={t('saveName')}><Icon name="check"/></button>
     <button className="session-icon" type="button" disabled={busy} onClick={finish} aria-label={t('cancel')} title={t('cancel')}><Icon name="close"/></button>
-    {error&&<p role="alert">{error}</p>}
+    {error&&(errorHost?createPortal(<p className="tab-rename-error" role="alert">{error}</p>,errorHost):<p role="alert">{error}</p>)}
   </form>
 }
 
