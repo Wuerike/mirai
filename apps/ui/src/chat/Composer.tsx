@@ -87,11 +87,11 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
   const beforeEdit = useRef<{start:number;end:number}>(undefined)
   const history = useRef<{prompts: string[]; index: number; drafts: Map<number, DraftSnapshot>}>(undefined)
   const releaseTab = useRef(false)
-  function saveDraft(text: string, selected: readonly SkillMention[], literal: readonly TextRange[]) {
+  const saveDraft=useCallback((text: string, selected: readonly SkillMention[], literal: readonly TextRange[]) => {
     pruneResourceMentions(text,mentions.current)
     writeComposerDraft(conversation, expand(encodeSkills(text,selected), mentions.current))
     setDraftState({text,mentions:[...selected],literalBullets:literal})
-  }
+  },[conversation])
   function setDraft(text:string, addedSkill?:SkillMention, edit?:{start:number;end:number;caret:number}) {
     const shifted=moveSkillMentions(draft,text,explicitSkills,edit)
     const selected=addedSkill?[...shifted,addedSkill]:shifted
@@ -118,7 +118,7 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
       next=changed
     }
     if(next!==draft)saveDraft(next,skills,bullets)
-  },[directory,draft,explicitSkills,literalBullets])
+  },[directory,draft,explicitSkills,literalBullets,saveDraft])
   const [error, setError] = useState('')
   const images = useComposerImages(session.target)
   const [refused, setRefused] = useState<string[]>([])
