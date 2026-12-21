@@ -36,6 +36,11 @@ export function FileView({file,editorRef,saveRef,destinations:getDestinations,on
   const views=viewsOf(file.path)
   const unsaved=useUnsaved()
   const [mode,setMode] = useState<ViewMode>(()=>rememberedView(tabKey(file),file.path))
+  // Load Mermaid in parallel with the lazy Markdown editor on first open.
+  const hasDiagram=mode==='rich' && !!content && /^[ \t]*(?:`{3,}|~{3,})[ \t]*mermaid\b/im.test(content)
+  useEffect(()=>{
+    if(hasDiagram) void import('mermaid').catch(()=>{}) // The preview handles import failures.
+  },[hasDiagram])
   const snippet=mode==='code' ? cursor?.snippet : mode==='rich' && richSelection && content
     ? ()=>markdownSnippet(content,richSelection.text) : undefined
   const [picker,setPicker]=useState<{point:SelectionAnchor;selection:Snippet;actions:boolean}>()

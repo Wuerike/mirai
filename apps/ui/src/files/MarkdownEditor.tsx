@@ -4,7 +4,7 @@ import { configureMarkdownKeys } from './markdownKeys'
 import { shortcut,useBindings } from '../settings/keyboard'
 import { platformKey } from '../settings/keymap'
 import { t } from '../settings/text'
-import { useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { EditorContent, NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps, useEditor, useEditorState, type Editor } from '@tiptap/react'
 import { Mermaid } from '../chat/RichBlocks'
 import StarterKit from '@tiptap/starter-kit'
@@ -121,7 +121,10 @@ function documentImage(where:{current:{target:Target;path:string}}) {
   })
 }
 
+const DiagramTab=createContext('')
+
 function DiagramPreview({editor,node,getPos}:NodeViewProps) {
+  const tab=useContext(DiagramTab)
   const editing=useEditorState({editor,selector:({editor})=>
     editor.isFocused && editor.state.selection.$head.parent===node
   })
@@ -131,7 +134,8 @@ function DiagramPreview({editor,node,getPos}:NodeViewProps) {
     if(pos!==undefined) editor.chain().setTextSelection(pos+1).focus().run()
   }
   return <div contentEditable={false} onMouseDown={event=>event.preventDefault()}>
-    <Mermaid code={node.textContent} fallback={null} onEdit={edit}/>
+    <Mermaid code={node.textContent} fallback={<div className="mermaid-loading" aria-busy="true">{t('loading')}</div>}
+      documentBlock={{tab,pos:getPos()}} onEdit={edit}/>
   </div>
 }
 
@@ -266,11 +270,13 @@ export default function MarkdownEditor({value,onChange,target,path,tab,onSelecti
     {find.bar}
     <div className="md-scroll" ref={scroller} tabIndex={-1}>
       {front.current && <pre className="md-front" title={t('frontMatterCodeModeHint')}>{front.current.trimEnd()}</pre>}
-      <EditorContent editor={editor} onContextMenu={event=>{
-        if(!onSelectionMenu || editor.state.selection.empty)return
-        event.preventDefault()
-        onSelectionMenu({x:event.clientX,y:event.clientY})
-      }}/>
+      <DiagramTab.Provider value={tab}>
+        <EditorContent editor={editor} onContextMenu={event=>{
+          if(!onSelectionMenu || editor.state.selection.empty)return
+          event.preventDefault()
+          onSelectionMenu({x:event.clientX,y:event.clientY})
+        }}/>
+      </DiagramTab.Provider>
       {slash && matches.length>0 && <div className="md-slash" role="listbox" aria-label={t('insertBlock')} style={{top:slash.top,left:slash.left}}>
         {matches.map((block,index)=><button type="button" role="option" key={block.label} aria-selected={index===slash.index}
           onMouseDown={event=>{event.preventDefault();choose(editor,block)}}><span>{block.label}</span><small>{block.hint}</small></button>)}

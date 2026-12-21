@@ -8,23 +8,63 @@ type PluggableList = NonNullable<Options['remarkPlugins']>
 
 let diagrams = 0
 
-/** A mermaid block drawn as a diagram, with its code on request; mermaid loads only when the first one appears. */
-export function Mermaid({ code, fallback, onEdit }: { code: string; fallback: ReactNode; onEdit?: () => void }) {
+type Palette=ReturnType<typeof useAppearance>
+type DocumentBlock={tab:string;pos:number|undefined}
+const drawings=new Map<string,string>()
+let initialized:Palette|undefined
+
+async function draw(code:string,palette:Palette) {
+  const {default:mermaid}=await import('mermaid')
+  if(initialized!==palette) {
+    mermaid.initialize({ startOnLoad: false, theme: 'base', themeVariables:{darkMode:palette.preset!=='light',background:colorOf('--canvas'),primaryColor:colorOf('--raised'),primaryTextColor:colorOf('--text'),primaryBorderColor:colorOf('--accent'),lineColor:colorOf('--muted')}, securityLevel: 'strict', suppressErrorRendering: true })
+    initialized=palette
+  }
+  return (await mermaid.render(`mirai-diagram-${++diagrams}`,code)).svg
+}
+
+// Publish blocks mounted together in one React update so the document only reflows once.
+type Pending={drawing:Promise<string>;publish:(svg:string|null)=>void}
+const batches=new Map<string,Pending[]>()
+function enqueue(tab:string,item:Pending) {
+  const batch=batches.get(tab)
+  if(batch) {batch.push(item);return}
+  const items=[item]
+  batches.set(tab,items)
+  queueMicrotask(async()=>{
+    batches.delete(tab)
+    const results=await Promise.allSettled(items.map(item=>item.drawing))
+    results.forEach((result,i)=>items[i].publish(result.status==='fulfilled' ? result.value : null))
+  })
+}
+
+export function Mermaid({ code, fallback, onEdit, documentBlock }: {
+  code:string;fallback:ReactNode;onEdit?:()=>void;documentBlock?:DocumentBlock
+}) {
   const palette=useAppearance()
-  const [svg, setSvg] = useState<string>()
-  const [failed, setFailed] = useState(false)
-  const [showCode, setShowCode] = useState(false)
-  useEffect(() => {
-    let live = true
-    setFailed(false)
-    void import('mermaid').then(async ({ default: mermaid }) => {
-      mermaid.initialize({ startOnLoad: false, theme: 'base', themeVariables:{darkMode:palette.preset!=='light',background:colorOf('--canvas'),primaryColor:colorOf('--raised'),primaryTextColor:colorOf('--text'),primaryBorderColor:colorOf('--accent'),lineColor:colorOf('--muted')}, securityLevel: 'strict', suppressErrorRendering: true })
-      const { svg } = await mermaid.render(`mirai-diagram-${++diagrams}`, code)
-      if (live) setSvg(svg)
-    }).catch(() => { if (live) setFailed(true) })
-    return () => { live = false }
-  }, [code,palette])
-  if (failed) return <>{fallback}<p className="rich-note" role="alert">{t('invalidDiagram')}</p></>
+  // Keep SVG ids distinct for identical diagrams in different blocks.
+  const tab=documentBlock?.tab
+  const key=documentBlock && JSON.stringify([tab,documentBlock.pos,palette,code])
+  const cached=key && drawings.get(key)
+  const [result,setResult]=useState<{code:string;palette:Palette;svg:string|null}>()
+  const svg=cached || (result?.code===code && result.palette===palette ? result.svg : undefined)
+  const [showCode,setShowCode]=useState(false)
+  useEffect(()=>{
+    if(svg!==undefined) return
+    let live=true
+    const drawing=draw(code,palette)
+    function publish(value:string|null) {
+      if(!live) return
+      if(key && value) {
+        drawings.set(key,value)
+        if(drawings.size>48) drawings.delete(drawings.keys().next().value!)
+      }
+      setResult({code,palette,svg:value})
+    }
+    if(tab!==undefined) enqueue(tab,{drawing,publish})
+    else void drawing.then(publish,()=>publish(null))
+    return ()=>{live=false}
+  },[code,palette,key,tab,svg])
+  if (svg===null) return <>{!documentBlock && fallback}<p className="rich-note" role="alert">{t('invalidDiagram')}</p></>
   return <div className="mermaid-block">
     <button type="button" className="ghost-button" onClick={onEdit ?? (() => setShowCode(!showCode))}>{showCode ? t('viewDiagram') : t('viewCode')}</button>
     {/* mermaid's strict security level sanitizes the SVG it returns. */}
