@@ -133,7 +133,7 @@ function DiagramPreview({editor,node,getPos}:NodeViewProps) {
     const pos=getPos()
     if(pos!==undefined) editor.chain().setTextSelection(pos+1).focus().run()
   }
-  return <div contentEditable={false} onMouseDown={event=>event.preventDefault()}>
+  return <div contentEditable={false}>
     <Mermaid code={node.textContent} fallback={<div className="mermaid-loading" aria-busy="true">{t('loading')}</div>}
       documentBlock={{tab,pos:getPos()}} onEdit={edit}/>
   </div>

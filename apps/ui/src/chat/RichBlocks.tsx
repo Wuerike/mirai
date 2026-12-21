@@ -33,7 +33,7 @@ function enqueue(tab:string,item:Pending) {
   queueMicrotask(async()=>{
     batches.delete(tab)
     const results=await Promise.allSettled(items.map(item=>item.drawing))
-    results.forEach((result,i)=>items[i].publish(result.status==='fulfilled' ? result.value : null))
+    results.forEach((result,i)=>{items[i].publish(result.status==='fulfilled' ? result.value : null)})
   })
 }
 
@@ -65,11 +65,13 @@ export function Mermaid({ code, fallback, onEdit, documentBlock }: {
     return ()=>{live=false}
   },[code,palette,key,tab,svg])
   if (svg===null) return <>{!documentBlock && fallback}<p className="rich-note" role="alert">{t('invalidDiagram')}</p></>
+  const Diagram=onEdit?'button':'div'
   return <div className="mermaid-block">
-    <button type="button" className="ghost-button" onClick={onEdit ?? (() => setShowCode(!showCode))}>{showCode ? t('viewDiagram') : t('viewCode')}</button>
+    <button type="button" className="ghost-button" onMouseDown={onEdit?event=>event.preventDefault():undefined} onClick={onEdit ?? (() => setShowCode(!showCode))}>{showCode ? t('viewDiagram') : t('viewCode')}</button>
     {/* mermaid's strict security level sanitizes the SVG it returns. */}
-    {showCode || !svg ? fallback : <div className="mermaid-diagram" onClick={onEdit} role="img" aria-label={t('diagram')}
-      ref={el => { if (el && el.innerHTML !== svg) el.innerHTML = svg }}/>}
+    {showCode || !svg ? fallback : <Diagram className="mermaid-diagram"
+      {...onEdit?{type:'button' as const,onClick:onEdit,onMouseDown:(event:React.MouseEvent)=>event.preventDefault()}:{role:'img'}} aria-label={t('diagram')}
+      ref={(el:HTMLElement|null) => { if (el && el.innerHTML !== svg) el.innerHTML = svg }}/>}
   </div>
 }
 
