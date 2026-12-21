@@ -1205,7 +1205,7 @@ async function editorRuntime(index) {
     plugins:[{ name:'hooks', setup(builder) {
       builder.onResolve({filter:/^react$/}, () => ({path:'react',namespace:'hooks'}))
       builder.onLoad({filter:/.*/,namespace:'hooks'}, () => ({
-        contents:'export const useCallback=fn=>fn,useState=value=>[value,()=>{}],useRef=current=>({current}),useLayoutEffect=()=>{},useSyncExternalStore=()=>{}'
+        contents:'export const createContext=value=>({value}),useContext=context=>context.value,useCallback=fn=>fn,useState=value=>[value,()=>{}],useRef=current=>({current}),useLayoutEffect=()=>{},useSyncExternalStore=()=>{}'
       }))
     } }],
     alias: { 'jsonc-parser': 'jsonc-parser/lib/esm/main.js' },

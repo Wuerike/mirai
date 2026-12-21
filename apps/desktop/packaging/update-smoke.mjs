@@ -294,6 +294,13 @@ async function transition({from,to,revision,out,deny=false}) {
     const exit=once(app,'exit')
     console.log('Abrindo A',config.version)
     page=await connect(startPort,ui,signal)
+    // The disposable profile may open the guide with agent radio buttons.
+    // Finish onboarding before watching for credential fields during the update.
+    if (await page.evaluate('!!document.querySelector("dialog.first-use-guide")')) {
+      await page.click('dialog.first-use-guide[open] [data-guide-skip]:enabled')
+      await page.wait('!document.querySelector("dialog.first-use-guide")')
+      assert.equal(await page.evaluate('window.mirai.firstUse().then(state=>state.status)'),'skipped')
+    }
     servicePid=(await page.request('system.info')).pid
     const prior=await seed(page,profile)
     const before=await observe(page,resources,profile,prior,false)
