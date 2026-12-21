@@ -101,7 +101,7 @@ for await (const line of lines) {
     if(profile)appendFileSync(profile,`${JSON.stringify(text)}\n`)
     if(text.startsWith('cost-fixture ')){
       const amount=Number(text.split(' ')[1])
-      event({sessionUpdate:'usage_update',used:70,size:1000,cost:{currency:'USD',amount}})
+      if(Number.isFinite(amount))event({sessionUpdate:'usage_update',used:70,size:1000,cost:{currency:'USD',amount}})
       send({id,result:{stopReason:'end_turn',usage:{inputTokens:50,cachedReadTokens:10,outputTokens:10,totalTokens:70}}})
       continue
     }

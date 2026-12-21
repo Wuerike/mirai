@@ -215,3 +215,15 @@ test('ACPX preserva tokens do prompt e converte custo acumulado em custo do turn
     assert.deepEqual(result.usage,{inputTokens:60,outputTokens:10,cachedReadTokens:10,cachedWriteTokens:0,contextTokens:70,costUsd:delta})
   }
 })
+
+test('Copilot prioriza USD informado, inclusive zero, e estima quando ausente',async t=>{
+  const f=await fixture(t),app=f.create(),thread=await app.open()
+  app.openedModel={model:'claude-sonnet-4.6'}
+  for(const amount of ['0','unknown']){
+    const turn=await app.send(thread,{text:'cost-fixture '+amount})
+    const result=await f.next(done(turn))
+    assert.ok(result.kind==='completed')
+    assert.equal(result.usage?.costUsd,amount==='0'?0:.000303)
+    assert.equal(result.usage?.apiEstimate,amount==='0'?undefined:true)
+  }
+})

@@ -1098,6 +1098,7 @@ export const ptBR = {
     usageRemaining: "Restante",
     usageResetIn: "Reinicia em",
     sessionCost: "Custo estimado da sessão",
+    apiEstimate: "Inclui estimativa de API",
     activityCost: "Custo estimado da atividade",
     partialCost: "parcial",
     subscriptionUsage: "Uso das assinaturas",

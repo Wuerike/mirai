@@ -1096,6 +1096,7 @@ export const en = {
     usageRemaining: "Remaining",
     usageResetIn: "Resets in",
     sessionCost: "Estimated session cost",
+    apiEstimate: "Includes API estimate",
     activityCost: "Estimated activity cost",
     partialCost: "partial",
     subscriptionUsage: "Subscription usage",

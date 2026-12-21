@@ -204,7 +204,7 @@ export class AcpxConversation implements ChatProvider {
 
   private observe(message:AcpJsonRpcMessage){
     if(this.active&&'result' in message&&isRecord(message.result)&&typeof message.result.stopReason==='string'){
-      const usage=promptUsage(message.result.usage,this.provider==='codex'?this.openedModel?.model:undefined)
+      const usage=promptUsage(message.result.usage,this.openedModel?.model)
       if(usage)this.active.usage={...this.active.usage,...usage}
     }
     if(!('method' in message)||message.method!=='session/update'||!isRecord(message.params))return
@@ -317,6 +317,7 @@ export class AcpxConversation implements ChatProvider {
     this.active=undefined
     const costUsd=this.meter.finish(turn.amountUsd)
     if(costUsd!==undefined)turn.usage={...turn.usage,costUsd}
+    else if(turn.usage?.costUsd!==undefined)turn.usage.apiEstimate=true
     this.emit({kind:'completed',threadId:thread,turnId:turn.id,status,at,durationMs:at-turn.at,text:error,
       usage:turn.usage,contextWindow:turn.contextWindow})
   }
@@ -351,7 +352,7 @@ export class AcpxConversation implements ChatProvider {
       if(event.cost?.currency?.toUpperCase()==='USD'&&typeof event.cost.amount==='number')
         turn.amountUsd=event.cost.amount
       if(typeof event.size==='number')turn.contextWindow=event.size
-      const usage=promptUsage(event.breakdown,this.provider==='codex'?this.openedModel?.model:undefined)
+      const usage=promptUsage(event.breakdown,this.openedModel?.model)
       turn.usage={...turn.usage,...usage,...event.used!==undefined&&{contextTokens:event.used}}
     }
   }

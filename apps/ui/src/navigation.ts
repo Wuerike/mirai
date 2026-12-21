@@ -72,9 +72,10 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
     if (event.kind==='session.titleDecided' || event.kind==='session.renamed') session.titleOffer=undefined
     // A conversation reset clears the timeline but retains the session's spend.
     if(event.kind==='turn.completed'){
-      const amount=isRecord(event.payload.usage)?event.payload.usage.costUsd:undefined
+      const usage=isRecord(event.payload.usage)?event.payload.usage:undefined
+      const amount=usage?.costUsd
       const usd=typeof amount==='number'&&Number.isFinite(amount)&&amount>=0?amount:undefined
-      session.cost=addCost(session.cost,{usd,partial:usd===undefined})
+      session.cost=addCost(session.cost,{usd,partial:usd===undefined,apiEstimate:usage?.apiEstimate===true})
     }
     if (event.target.conversationId !== session.target.conversationId) continue
     if (event.kind==='session.ended' || event.kind==='session.resumed') session.ended=event.kind==='session.ended'
