@@ -9,7 +9,7 @@ import {activityFiles} from './files'
 export function resolveLinkPath(cwd:string,href:string){
   let value=href.replace(/#L\d+(?:C\d+)?(?:-L?\d+)?$/i,'')
   value=value.startsWith('file:') ? fileURLToPath(value) : decodeURIComponent(value)
-  if(!value || value.includes('\0') || /^[A-Za-z]:[\\/]/.test(value))throw appError('invalidPath')
+  if(!value || value.includes('\0') || (!isAbsolute(value) && /^[A-Za-z]:[\\/]/.test(value)))throw appError('invalidPath')
   return resolve(cwd,value)
 }
 

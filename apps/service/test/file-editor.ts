@@ -257,6 +257,19 @@ test('PACK-049 Falta de acesso não é formato incompatível',async t=>{
   await assert.rejects(f.call('files.read',f.scope,{path:'ausente.zip'}),{code:'ENOENT'})
 })
 
+test('link absoluto do chat abre um arquivo de Rascunhos apenas dentro da atividade',async t=>{
+  const f=await fixture(t)
+  const path='diagramas mermaid.md'
+  const absolute=join(f.root,path)
+  writeFileSync(absolute,'# Diagramas')
+  const link=(href:string)=>f.call('files.resolveLink',f.session,{href})
+  for(const href of [absolute,encodeURI(absolute.replaceAll('\\','/'))+'#L1',encodeURIComponent(absolute)]) {
+    assert.deepEqual(await link(href),{kind:'file',path,target:f.scope})
+  }
+  await assert.rejects(link(join(f.root,'..',path)),error=>
+    error instanceof ApplicationError && error.issue.code==='fileOutsideTheActivity')
+})
+
 test('PACK binário sem leitor tem classificação própria e pode abrir por link',async t=>{
   const f=await fixture(t)
   const examples=[['invalido.zip',Buffer.from([0x50,0x4b,0xff])],['nulo.formato-local',Buffer.from([0x41,0x00])]] as const
