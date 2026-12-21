@@ -1,3 +1,4 @@
+import { TabViewContext, readTabView, writeTabView } from '../tabs/tabViewState'
 import { t } from '../settings/text'
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
 import { accessModes, appError, type AccessMode, type AgentInventoryState, type CodexSkill, type SkillMention, command, readResourceMention, resourceMention } from '@mirai/contracts'
@@ -160,7 +161,10 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
       const {text,focus} = (event as CustomEvent<{text:string;focus:boolean}>).detail
       const next = decodeSkillMentions(shorten(text, mentions.current))
       setDraftState(previous => ({...next, literalBullets: moveTextRanges(previous.text,next.text,previous.literalBullets)}))
-      if(focus)field.current?.focus()
+      if(focus){
+        pendingCaret.current=next.text.length
+        field.current?.focus()
+      }
     }
     composerFills.addEventListener(conversation, fill)
     return () => composerFills.removeEventListener(conversation, fill)
@@ -188,6 +192,25 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
       syncComposerScroll(el, marks.current)
     }
   })
+  const tab=useContext(TabViewContext)
+  useLayoutEffect(()=>{
+    const el=field.current
+    if(!tab || !el)return
+    const key='composer:'+conversation
+    type Position=Pick<DraftSnapshot,'start'|'end'|'direction'> & {top:number;value:string}
+    const saved=readTabView<Position>(tab,key)
+    if(saved && saved.value===el.value){
+      el.setSelectionRange(saved.start,saved.end,saved.direction)
+      el.scrollTop=saved.top
+    }else{
+      el.setSelectionRange(el.value.length,el.value.length)
+      el.scrollTop=el.scrollHeight
+    }
+    if(marks.current)marks.current.scrollTop=el.scrollTop
+    return ()=>writeTabView(tab,key,{
+      value:el.value,start:el.selectionStart,end:el.selectionEnd,direction:el.selectionDirection,top:el.scrollTop
+    } satisfies Position)
+  },[tab,conversation])
   const imageError=imageDraftError(images)
   const attachmentErrors=imageError && !refused.includes(imageError) ? [...refused,imageError] : refused
   const text = draft.trim()

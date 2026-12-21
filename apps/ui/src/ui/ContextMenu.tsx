@@ -1,7 +1,7 @@
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
 
 /** A menu at a point (right click, Shift+F10), in the top layer; Esc or a click outside closes it and the focus returns. */
-export function ContextMenu({x,y,label,onClose,children}:{x:number;y:number;label:string;onClose:()=>void;children:ReactNode}) {
+export function ContextMenu({x,y,backward,top,label,onClose,children}:{x:number;y:number;backward?:boolean;top?:number;label:string;onClose:()=>void;children:ReactNode}) {
   const menu=useRef<HTMLDivElement>(null)
   useEffect(()=>{
     const element=menu.current!
@@ -10,8 +10,10 @@ export function ContextMenu({x,y,label,onClose,children}:{x:number;y:number;labe
     // Keep the menu inside the window when the click was near an edge.
     function place(){
       const box=element.getBoundingClientRect()
-      element.style.left=Math.max(8,Math.min(x,window.innerWidth-box.width-8))+'px'
-      element.style.top=Math.max(8,Math.min(y,window.innerHeight-box.height-8))+'px'
+      const left=backward ? x-box.width : x
+      const above=top!==undefined && y+box.height>window.innerHeight-8 && top-box.height>=8
+      element.style.left=Math.max(8,Math.min(left,window.innerWidth-box.width-8))+'px'
+      element.style.top=Math.max(8,Math.min(above ? top-box.height : y,window.innerHeight-box.height-8))+'px'
     }
     place()
     window.addEventListener('resize',place)
@@ -23,7 +25,7 @@ export function ContextMenu({x,y,label,onClose,children}:{x:number;y:number;labe
       const now=document.activeElement
       if(!now || now===document.body || element.contains(now)) opener?.focus()
     }
-  },[x,y])
+  },[x,y,backward,top])
   function keyDown(event:KeyboardEvent) {
     if(event.key==='Escape'||event.key==='Tab'){
       event.stopPropagation()

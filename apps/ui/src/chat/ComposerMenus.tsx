@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { appError, command, isRecord, providerNames, resourceMention, mentionNameKey, type CodexPanel, type CodexSkill, type MentionResource } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import type { Session } from '../navigation'
-import { relativePath } from './labels'
+import { workspacePath } from './mentions'
 import { errorText } from '../ui/useAction'
 import { SkillOriginIcon } from './CodexPanels'
 
@@ -55,7 +55,7 @@ async function loadCommands(session:Session,connect:boolean,refresh:boolean) {
 
 /**
  * The activity's files and those of its ready projects, read again each time the "@" menu opens.
- * The inserted path is relative to the session folder; a project's files show under the project's name.
+ * The inserted path is relative to the activity folder; a project's files show under the project's name.
  */
 async function loadFiles(session: Session) {
   const { environmentId, workspaceId } = session.target
@@ -69,13 +69,13 @@ async function loadFiles(session: Session) {
   const [first, ...rest] = await Promise.allSettled([listing(own),
     ...projects.map(p => listing({ ...own, projectId: String(p.projectId), worktreeId: String(p.worktreeId) }, String(p.name)))])
   if (first.status === 'rejected') throw first.reason
-  const cwd = session.cwd ?? String(first.value.result.path)
+  const cwd = String(first.value.result.path)
   return projects.map(p=>resourceItem('project',String(p.projectId),String(p.name))).concat([first, ...rest].flatMap(entry => {
     if (entry.status !== 'fulfilled') return []
-    const { result, name } = entry.value, root = String(result.path)
+    const { result, name } = entry.value, root = String(result.path).replace(/[/\\]+$/, '')
     return (Array.isArray(result.files) ? result.files : []).map((file):Item => {
-      const path = relativePath(`${root}/${String(file)}`, cwd)
-      return { group:'file', key: path, label: name ? `${name}/${String(file)}` : path, insert: `@${path.includes(' ') ? `"${path}"` : path} ` }
+      const path = workspacePath(`${root}/${String(file)}`, cwd)
+      return { group:'file', key: path, label: path, description: name, insert: `@${path.includes(' ') ? `"${path}"` : path} ` }
     })
   }))
 }
@@ -158,7 +158,7 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
     .concat(skills)
     .concat(sessions)
     .filter(() => kind!=='/' || allowProvider)
-    .filter(item => kind==='/' ? item.label.slice(1).toLowerCase().startsWith(query) : mentionNameKey(item.label).includes(query))
+    .filter(item => kind==='/' ? item.label.slice(1).toLowerCase().startsWith(query) : mentionNameKey(item.label).includes(query) || item.group==='file' && !!item.description && mentionNameKey(item.description).includes(query))
   const groups=kind==='@' ? mentionGroups.map(group=>({...group,items:matches.filter(item=>item.group===group.id).slice(0,20)})) : []
   const items=kind==='@' ? groups.flatMap(group=>group.items) : matches
   const active = pick.query===query && items.length ? Math.min(pick.index,items.length-1) :
@@ -191,14 +191,16 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
   const note = !items.length && !codexCommandsLoading && (inline?t('codexSkillEmpty'):pending ? t('loading') : source.error ?? (kind==='/' ? t('noCommands') : t('noMentionMatches')))
   function option(item:Item,icon?:'file'|'terminal'|'chat'|'project') {
     const index=items.indexOf(item)
+    const folder=item.group==='file' ? item.label.slice(0,item.label.lastIndexOf('/')+1) : ''
+    const detail=[item.description,folder].filter(Boolean).join(' · ')
     const matchesByName=item.group&&item.group!=='file'?items.filter(other=>other.group===item.group&&mentionNameKey(other.label)===mentionNameKey(item.label)):[]
     const position=matchesByName.length>1?matchesByName.indexOf(item)+1:undefined
-    return <button key={item.key} type="button" role="option" aria-selected={index===active} tabIndex={-1}
+    return <button key={item.key} type="button" role="option" title={item.group==='file' ? item.label : undefined} aria-selected={index===active} tabIndex={-1}
       onMouseDown={event=>event.preventDefault()} onMouseEnter={()=>setActive(index)} onClick={()=>choose(item)}>
       {icon && <Icon name={icon}/>}<span>{item.skill ?
         <strong className="codex-skill-name"><span>{item.label}</span><SkillOriginIcon skill={item.skill}/></strong> :
-        <strong>{item.label}{position!==undefined && <small>{' · '+position}</small>}</strong>}
-        {item.description && <small>{item.description}</small>}{item.argumentHint && <small className="command-argument">{item.argumentHint}</small>}</span>
+        <strong>{item.label.slice(folder.length)}{position!==undefined && <small>{' · '+position}</small>}</strong>}
+        {detail && <small>{detail}</small>}{item.argumentHint && <small className="command-argument">{item.argumentHint}</small>}</span>
     </button>
   }
   const node = open && <div className="composer-menu mention" ref={menu} role="listbox" aria-label={kind==='/' ? t('commands') : t('mentions')}>

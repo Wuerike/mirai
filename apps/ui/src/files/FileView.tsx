@@ -1,3 +1,6 @@
+import { ContextMenu } from '../ui/ContextMenu'
+import type { Session } from '../navigation'
+import { markdownSnippet, type Snippet } from './snippets'
 import { shortcut } from '../settings/keyboard'
 import { t } from '../settings/text'
 import { FileDraftEditor, unsavedKey, useUnsaved } from './editorDrafts'
@@ -9,7 +12,7 @@ import { lazy, Suspense, useEffect, useImperativeHandle, useRef, useState, useSy
 import { ApplicationError, appError, command, tabKey, type Target } from '@mirai/contracts'
 import { errorText, useAction } from '../ui/useAction'
 import { Icon } from '../Icon'
-import type { Cursor, EditorHandle } from './editorTypes'
+import type { Cursor, EditorHandle, SelectionAnchor } from './editorTypes'
 import { languageLabel } from './languages'
 import { rememberedView, rememberView, viewLabels, viewsOf, type ViewMode } from './views'
 import { visibleFiles } from '../explorer/visibleFiles'
@@ -19,17 +22,29 @@ const CodeEditor=lazy(()=>import('./CodeEditor'))
 const MarkdownEditor=lazy(()=>import('./MarkdownEditor'))
 
 export interface OpenFile { kind:'file'; target:Target; path:string }
-export function FileView({file,editorRef,saveRef}:{file:OpenFile;editorRef:Ref<EditorHandle>;saveRef?:Ref<()=>void>}) {
+export function FileView({file,editorRef,saveRef,destinations:getDestinations,onSnippet}:{
+  destinations:()=>Session[];onSnippet:(session:Session,path:string,snippet:Snippet)=>void
+  file:OpenFile;editorRef:Ref<EditorHandle>;saveRef?:Ref<()=>void>}) {
   const [draftEditor] = useState(()=>new FileDraftEditor(file))
   const {draft,error:failure,saving:busy} = useSyncExternalStore(draftEditor.subscribe,draftEditor.snapshot)
   const content=draft?.content
   const absolute=draft?.path
   const dirty=!!draft?.dirty
   const [cursor,setCursor] = useState<Cursor>()
+  const [richSelection,setRichSelection]=useState<{text:string;anchor:()=>SelectionAnchor}>()
   const [imageInfo,setImageInfo] = useState('')
   const views=viewsOf(file.path)
   const unsaved=useUnsaved()
   const [mode,setMode] = useState<ViewMode>(()=>rememberedView(tabKey(file),file.path))
+  const snippet=mode==='code' ? cursor?.snippet : mode==='rich' && richSelection && content
+    ? ()=>markdownSnippet(content,richSelection.text) : undefined
+  const [picker,setPicker]=useState<{point:SelectionAnchor;selection:Snippet;actions:boolean}>()
+  const destinations=snippet || picker ? getDestinations() : []
+  function chooseSession(point?:SelectionAnchor,actions=false){
+    if(!snippet || !destinations.length)return
+    const anchor=point ?? (mode==='code' ? cursor?.anchor?.() : richSelection?.anchor())
+    if(anchor)setPicker({point:anchor,selection:snippet(),actions})
+  }
   // Only the text views read the file; a Parquet file or a large CSV in a query never loads into memory.
   const needsText=mode!=='query' && mode!=='image'
   const binary=needsText && failure instanceof ApplicationError && failure.issue.code==='binaryFile'
@@ -58,6 +73,10 @@ export function FileView({file,editorRef,saveRef}:{file:OpenFile;editorRef:Ref<E
     return ()=>{active=false;observation.close();draftEditor.cancelReads()}
   },[draftEditor,needsText])
   function show(next:ViewMode) {
+    if(next===mode)return
+    setPicker(undefined)
+    setRichSelection(undefined)
+    setCursor(undefined)
     rememberView(tabKey(file),next);setMode(next)
   }
   const edit=(text:string)=>void draftEditor.edit(text)
@@ -80,7 +99,27 @@ export function FileView({file,editorRef,saveRef}:{file:OpenFile;editorRef:Ref<E
   const parts=file.path.split('/')
   const viewName=(item:ViewMode)=>item==='query'?t('sqlView'):item==='code'&&views.includes('query')
     ? t('editDataFile',file.path.split('.').at(-1)?.toUpperCase()) : viewLabels[item]
-  return <section className="file-view" ref={view}>
+  return <section className="file-view" ref={view} onKeyDownCapture={event=>{
+    if(!snippet || !destinations.length || picker || unsupported || !(event.target as Element).closest('.monaco-editor,.ProseMirror'))return
+    if((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && event.key.toLowerCase()==='j'){
+      event.preventDefault()
+      event.stopPropagation()
+      if(!event.repeat)chooseSession()
+    }
+  }}>
+    {picker?.actions && <ContextMenu key="actions" {...picker.point} label={t('sendSelection')} onClose={()=>setPicker(undefined)}>
+      <button type="button" role="menuitem" onClick={()=>setPicker({...picker,actions:false})}>
+        {t('sendSelection')}<kbd>{shortcut('file.sendSelection','Mod+Shift+J')}</kbd>
+      </button>
+      <button type="button" role="menuitem" onClick={()=>void navigator.clipboard.writeText(picker.selection.text)}>{t('copy')}</button>
+    </ContextMenu>}
+    {picker && !picker.actions && <ContextMenu key="sessions" {...picker.point} label={t('sendSelection')} onClose={()=>setPicker(undefined)}>
+      <p className="composer-menu-note">{t('selectionDraft')}</p>
+      {destinations.map(session=><button type="button" role="menuitem" key={session.key}
+        onClick={()=>{setPicker(undefined);onSnippet(session,absolute || file.path,picker.selection)}}>
+        {session.title}{destinations.some(other=>other!==session && other.title===session.title) && ' · '+session.target.sessionId?.slice(-8)}
+      </button>)}
+    </ContextMenu>}
     <div className="file-bar">
       <nav className="file-crumbs" aria-label={t('filePath')} title={absolute || file.path}>
         {parts.map((part,index)=><span key={parts.slice(0,index+1).join('/')}>{part}</span>)}
@@ -98,8 +137,9 @@ export function FileView({file,editorRef,saveRef}:{file:OpenFile;editorRef:Ref<E
           <Icon name="folderOpen"/>{t('revealInFileManager')}
         </button>
       </div> : <>
-        {content!==undefined && mode==='code' && <Suspense><CodeEditor tab={tab} path={file.path} value={content} onChange={edit} onCursor={setCursor} handle={editorRef}/></Suspense>}
-        {content!==undefined && mode==='rich' && <Suspense><MarkdownEditor tab={tab} value={content} onChange={edit} target={file.target} path={file.path}/></Suspense>}
+        {content!==undefined && mode==='code' && <Suspense><CodeEditor tab={tab} path={file.path} value={content} onChange={edit} onCursor={setCursor} onSendSelection={destinations.length && snippet ? chooseSession : undefined} handle={editorRef}/></Suspense>}
+        {content!==undefined && mode==='rich' && <Suspense><MarkdownEditor onSelection={setRichSelection}
+          onSelectionMenu={snippet && destinations.length ? point=>chooseSession(point,true) : undefined} tab={tab} value={content} onChange={edit} target={file.target} path={file.path}/></Suspense>}
         {content!==undefined && mode==='preview' && <HtmlPreview tab={tab} code={content}/>}
         {mode==='image' && <ImageView tab={tab} target={file.target} path={file.path} onInfo={setImageInfo}/>}
         {mode==='query' && <QueryView file={file} dirty={unsaved.has(unsavedKey(file))}/>}

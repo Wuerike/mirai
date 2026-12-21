@@ -72,6 +72,7 @@ export function appBindings():Binding[]{
     {id:"tabs.last",scope:"tabs",label:t('lastTab'),defaultKey:platformKey("End")},
     {id:"tabs.remove",scope:"tabs",label:t('closeThisTab'),defaultKey:platformKey("Delete")},
     {id:"file.save",scope:"file",label:t('saveFile'),defaultKey:platformKey("Mod+S")},
+    {id:"file.sendSelection",scope:"file",label:t('sendSelection'),defaultKey:platformKey("Mod+Shift+J")},
     {id:"file.mode",scope:"file",label:t('switchViewMode'),defaultKey:platformKey("Mod+Shift+V")},
     {id:"sql.submit",scope:"sql",label:t('runQuery'),defaultKey:platformKey("Mod+Enter")},
     {id:"panel.find",scope:"panel",label:t('searchFiles'),defaultKey:platformKey("Mod+F")},

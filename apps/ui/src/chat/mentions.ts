@@ -10,14 +10,15 @@ export type Mentions = Map<string, string>
 // A word joiner distinguishes a selected resource from identical ordinary text in the textarea.
 // Unlike the persisted markup, it occupies no visible space and keeps punctuation outside the chip.
 const marker='\u2060'
-const token = /(^|[\t\n\r ])(@[^\t\n\r ]*?\u2060|@(?:terminal|session|project)\[id=[\w-]+,label=[^\s\]]*\](?=$|[\s.,!?;:)}\]])|@"[^"\n]+"|@[^\t\n\r "]+)/g
+// Skip fenced excerpts so a literal @name cannot expand to a file mentioned elsewhere.
+const token = /(^|[\t\n\r ])(@[^\t\n\r ]*?\u2060|@(?:terminal|session|project)\[id=[\w-]+,label=[^\s\]]*\](?=$|[\s.,!?;:)}\]])|@"[^"\n]+"|@[^\t\n\r "]+)|^(`{3,})\r?\n[\s\S]*?^\3\r?$/gm
 const pathOf = (mention: string) => mention.startsWith('@"') ? mention.slice(2, -1) : mention.slice(1)
 const tokenOf = (path: string) => path.includes(' ') ? `@"${path}"` : `@${path}`
 
 /** The text with each `@path/with/folders` replaced by its short form, recorded in `mentions`. */
 export function shorten(text: string, mentions: Mentions) {
   return text.replace(token, (whole, lead: string, mention: string) => {
-    if (mentions.has(mention)) return whole
+    if (!mention || mentions.has(mention)) return whole
     const resource = readResourceMention(mention)
     if (resource) {
       const name = resource.label.replace(/[\r\n]/g, ' ').trim() || resource.kind
@@ -43,6 +44,7 @@ export function shorten(text: string, mentions: Mentions) {
 /** The text the agent receives: every short mention back to its full path. */
 export function expand(text: string, mentions: Mentions) {
   return text.replace(token, (whole, lead: string, mention: string) => {
+    if (!mention) return whole
     const full = mentions.get(mention)
     return full ? lead + full : lead + mention.replaceAll(marker,'')
   })
@@ -53,6 +55,7 @@ export function mentionParts(text: string, known?: (mention: string) => boolean)
   const parts: { text: string; mention?: true }[] = []
   let last = 0
   for (const match of text.matchAll(token)) {
+    if (!match[2]) continue
     const start = match.index + match[1].length
     if (known && !known(match[2])) continue
     if (start > last) parts.push({ text: text.slice(last, start) })
@@ -75,4 +78,15 @@ export function mentionName(mention: string) {
 export function pruneResourceMentions(text:string,mentions:Mentions) {
   const used=new Set(mentionParts(text).filter(part=>part.mention).map(part=>part.text))
   for(const [short,full] of mentions)if(readResourceMention(full)&&!used.has(short))mentions.delete(short)
+}
+
+/** The desktop service returns native paths, including drive letters on Windows. */
+export function workspacePath(absolute:string,workspace:string) {
+  const path=absolute.replaceAll('\\','/')
+  if(!workspace)return path
+  const prefix=workspace.replaceAll('\\','/').replace(/\/+$/,'')+'/'
+  const parent=path.slice(0,prefix.length)
+  const inside=/^[a-z]:\//i.test(prefix) || prefix.startsWith('//') ?
+    parent.toLowerCase()===prefix.toLowerCase() : parent===prefix
+  return inside ? path.slice(prefix.length) : path
 }

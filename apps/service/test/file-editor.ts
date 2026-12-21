@@ -11,7 +11,8 @@ import { languageOf } from '../../ui/src/files/languages'
 import { FileDraftEditor } from '../../ui/src/files/editorDrafts'
 import { parseGitPatch, projectPatch, toolDiff } from '../../ui/src/chat/diff'
 import { relativePath } from '../../ui/src/files/ImageView'
-import { expand, mentionName, mentionParts, shorten } from '../../ui/src/chat/mentions'
+import { formatSnippet, markdownSnippet, sourceSnippet } from '../../ui/src/files/snippets'
+import { expand, mentionName, mentionParts, shorten, workspacePath } from '../../ui/src/chat/mentions'
 import { imageType, viewsOf } from '../../ui/src/files/views'
 import { keepLayout } from '../../ui/src/files/markdownSource'
 import { splitFrontMatter } from '../../ui/src/files/MarkdownEditor'
@@ -981,4 +982,27 @@ test('NAME-PREFIX resolves remapped suffixes, removed assignments and conflicts'
  assert.equal(state.resolve(creationRules,custom,'S','menu')?.rule?.command,'session')
  assert.equal(resolveKeys(creationRules,[...custom,{command:'other',key:'Ctrl+J'}],'Ctrl+J',ctx,creationKnown).rule?.command,'other')
  assert.equal(resolveKeys(creationRules,[],'Ctrl+N',ctx,creationKnown).pending,true)
+})
+
+test('trechos preservam indentação, cercas e a última linha com texto selecionado',()=>{
+  assert.equal(formatSnippet('src/a.ts',sourceSnippet('  a\nb\n',7)), 'src/a.ts:7-8\n```\n  a\nb\n```\n')
+  assert.equal(formatSnippet('a.md',sourceSnippet('```',2)), 'a.md:2\n````\n```\n````\n')
+  assert.deepEqual(markdownSnippet('a\r\nb','b'),{text:'b',first:2,last:2})
+  assert.deepEqual(markdownSnippet('a\na','a'),{text:'a'})
+})
+
+test('menções usam a raiz da atividade e distinguem worktrees e arquivos externos',()=>{
+  assert.equal(workspacePath('C:\\Users\\Ana\\repo\\src/a.ts','c:\\Users\\Ana\\repo\\'),'src/a.ts')
+  assert.equal(workspacePath('/app/worktrees/api/src/a.ts','/app'),'worktrees/api/src/a.ts')
+  assert.equal(workspacePath('/app2/a.ts','/app'),'/app2/a.ts')
+})
+
+test('o texto de um trecho não é reescrito pelas menções do rascunho',()=>{
+  const mentions=new Map<string,string>()
+  const snippet=formatSnippet('script.ts',sourceSnippet('@sample @scope/pkg',5))
+  const full='@docs/sample\n'+snippet
+  const short=shorten(full,mentions)
+  assert.equal(short,'@sample\n'+snippet)
+  assert.equal(expand(short,mentions),full)
+  assert.equal(mentionParts(short).filter(part=>part.mention).length,1)
 })

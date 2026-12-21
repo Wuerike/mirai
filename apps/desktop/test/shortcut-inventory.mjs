@@ -23,6 +23,7 @@ export const appCommands = [
   ['tabs.last','Última aba','Abas da atividade','End'],
   ['tabs.remove','Fechar esta aba','Abas da atividade','Delete'],
   ['file.save','Salvar arquivo','Visualização de arquivo','Mod+S'],
+  ['file.sendSelection','Enviar seleção para sessão','Visualização de arquivo','Mod+Shift+J'],
   ['file.mode','Alternar modo de exibição','Visualização de arquivo','Mod+Shift+V'],
   ['sql.submit','Executar consulta','Consulta SQL','Mod+Enter'],
   ['panel.find','Buscar arquivos','Painel de arquivos','Mod+F'],

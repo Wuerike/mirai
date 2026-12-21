@@ -1598,6 +1598,8 @@ export const en = {
     openingTerminal: "Opening terminal…",
     balanceSuffix: " · Balance",
     compactThousands: "{0}k",
+    sendSelection: "Send selection to session",
+    selectionDraft: "Append to the session draft",
     selectionCount: "{0} selected",
     itemCount: "{0} items",
     itemsCut: "Cut",

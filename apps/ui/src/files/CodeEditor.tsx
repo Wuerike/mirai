@@ -12,7 +12,8 @@ import { useEffect, useMemo, useImperativeHandle, useRef, type Ref } from 'react
 import { languageOf } from './languages'
 import { monaco, prepareLanguage } from './monaco'
 
-import type { Cursor, EditorHandle } from './editorTypes'
+import { sourceSnippet } from './snippets'
+import type { Cursor, EditorHandle, SelectionAnchor } from './editorTypes'
 
 let fonts:Promise<unknown>|undefined
 function fontsReady() {
@@ -22,11 +23,12 @@ function fontsReady() {
 }
 
 /** Monaco on one file: line numbers, find, folding, multi-cursor and the grammar of the file's language. */
-export default function CodeEditor({readOnly=false,path,value,onChange,onCursor,onSubmit,compact,handle,tab,view="code"}:{
+export default function CodeEditor({readOnly=false,path,value,onChange,onCursor,onSubmit,onSendSelection,compact,handle,tab,view="code"}:{
   readOnly?:boolean
   path:string;value:string;onChange:(text:string)=>void;onCursor?:(cursor:Cursor)=>void
   /** Ctrl+Enter, such as running a query. */
   onSubmit?:()=>void
+  onSendSelection?:(point?:SelectionAnchor)=>void
   /** A short field: no minimap, gutter or sticky scroll. */
   compact?:boolean
   tab?:string
@@ -45,8 +47,10 @@ export default function CodeEditor({readOnly=false,path,value,onChange,onCursor,
   const editor=useRef<monaco.editor.IStandaloneCodeEditor>(undefined)
   const emitted=useRef(value)
   const replacing=useRef(false)
-  const callbacks=useRef({onChange,onCursor,onSubmit})
-  callbacks.current={onChange,onCursor,onSubmit}
+  const callbacks=useRef({onChange,onCursor,onSubmit,onSendSelection})
+  callbacks.current={onChange,onCursor,onSubmit,onSendSelection}
+  const canSend=useRef<monaco.editor.IContextKey<boolean>>(undefined)
+  useEffect(()=>{canSend.current?.set(!!onSendSelection)},[onSendSelection])
   const initial=useRef(value)
   const short=useRef(compact)
   const language=useLocale()
@@ -88,6 +92,20 @@ export default function CodeEditor({readOnly=false,path,value,onChange,onCursor,
       })
       if(callbacks.current.onSubmit) instance.addAction({id:'mirai.submit',label:t('runQuery'),
         keybindings:[monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter],run:()=>callbacks.current.onSubmit?.()})
+      if(callbacks.current.onCursor){
+        canSend.current=instance.createContextKey('miraiCanSendSelection',!!callbacks.current.onSendSelection)
+        let contextPoint:SelectionAnchor|undefined
+        instance.onContextMenu(({event})=>{
+          const {clientX:x,clientY:y}=event.browserEvent
+          contextPoint=x || y ? {x,y} : undefined
+        })
+        const action=instance.addAction({
+          id:'mirai.sendSelection',label:t('sendSelection'),precondition:'miraiCanSendSelection && editorHasSelection',
+          contextMenuGroupId:'navigation',contextMenuOrder:1,
+          run:()=>callbacks.current.onSendSelection?.(contextPoint)
+        })
+        instance.onDidDispose(()=>{action.dispose();canSend.current=undefined})
+      }
       editor.current=instance
       instance.updateOptions(options.current)
       if(path==="settings.json"||path==="keybindings.json"){
@@ -117,8 +135,17 @@ export default function CodeEditor({readOnly=false,path,value,onChange,onCursor,
       if(saved)instance.restoreViewState(saved)
       const report=()=>{
         const position=instance.getPosition(), options=model.getOptions()
-        const selected=instance.getSelections()?.reduce((sum,s)=>sum+model.getValueLengthInRange(s),0) ?? 0
+        const ranges=instance.getSelections() ?? []
+        const selected=ranges.reduce((sum,s)=>sum+model.getValueLengthInRange(s),0)
         if(position) callbacks.current.onCursor?.({line:position.lineNumber,column:position.column,selected,
+          anchor:()=>{
+            const box=instance.getDomNode()?.getBoundingClientRect()
+            const caret=instance.getScrolledVisiblePosition(position)
+            if(!box || !caret)return
+            const top=box.top+caret.top
+            return {x:box.left+caret.left,top,y:top+caret.height,backward:ranges[0].getDirection()===monaco.SelectionDirection.RTL}
+          },
+          snippet:selected && ranges.length===1 ? ()=>sourceSnippet(model.getValueInRange(ranges[0]),ranges[0].startLineNumber) : undefined,
           indent:options.insertSpaces ? t('indentationSpaces', options.indentSize) : t('tabSize', options.tabSize),
           eol:model.getEOL()==='\r\n' ? 'CRLF' : 'LF',language:id})
       }

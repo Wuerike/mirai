@@ -1600,6 +1600,8 @@ export const ptBR = {
     openingTerminal: "Abrindo terminal…",
     balanceSuffix: " · Saldo",
     compactThousands: "{0} mil",
+    sendSelection: "Enviar seleção para sessão",
+    selectionDraft: "Adicionar ao rascunho da sessão",
     selectionCount: "{0} selecionados",
     itemCount: "{0} itens",
     itemsCut: "Recortados",

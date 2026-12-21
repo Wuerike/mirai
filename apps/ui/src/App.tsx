@@ -1,3 +1,4 @@
+import { orderedItems, readOrder } from './workspaces/sidebarOrder'
 import { OrderedSection, useSidebarOrder } from './workspaces/OrderedSection'
 import {costLabel} from './workCost'
 import { registerSidebarToggle, shortcut } from './settings/keyboard'
@@ -21,7 +22,9 @@ import { WorkspaceForm, RenameActivity, projectActivities, type Activity } from 
 import { RightSidebar } from './explorer/RightSidebar'
 import { mentionText, retarget, treeExpansionForKey } from './explorer/rules'
 import type { TreeHost } from './explorer/FileTree'
-import { appendToComposer, composerFieldId, composerKey } from './chat/composerTarget'
+import { formatSnippet } from './files/snippets'
+import { workspacePath } from './chat/mentions'
+import { fillComposer, readComposerDraft, appendToComposer, composerFieldId, composerKey } from './chat/composerTarget'
 import { discardComposerImages } from './chat/composerImages'
 import { UntitledView } from './files/UntitledView'
 import { useUnsaved } from './files/editorDrafts'
@@ -438,6 +441,19 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   const lastSession = useRef(new Map<string,string>())
   if(scopeId && current) lastSession.current.set(scopeId,current.key)
   const mentionTo = visibleSessions.find(s=>s.key===(scopeId && lastSession.current.get(scopeId))) ?? visibleSessions[0]
+  const recent=useRef<string[]>([])
+  useEffect(()=>{
+    if(activeSessionKey)recent.current=[activeSessionKey,...recent.current.filter(key=>key!==activeSessionKey)]
+  },[activeSessionKey])
+  function snippetDestinations(){
+    if(activity?.archived || !scopeId)return []
+    const shown=new Set(layout?.groups.map(group=>group.selected))
+    const order=readOrder(localStorage,`mirai.sessions.order.v1.${scopeId}`)
+    const sessions=orderedItems(visibleSessions,order,session=>session.key)
+    const byRecency=orderedItems(sessions,recent.current,session=>session.key)
+    const inPane=(session:Session)=>Number(shown.has(tabKey({kind:'session',target:session.target})))
+    return byRecency.sort((a,b)=>inPane(b)-inPane(a))
+  }
   const sameArea = (a:Target,b:Target)=>a.environmentId===b.environmentId && a.workspaceId===b.workspaceId && a.projectId===b.projectId && a.worktreeId===b.worktreeId
   const host:TreeHost = {
     archived:activity?.archived,
@@ -474,7 +490,14 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
       onSaved={file=>void savedUntitled(file)} editorRef={editor=>{
         if(editor && focusNewFile.current===tabKey(item)){focusNewFile.current=undefined;editor.focus()}
       }}/>
-    if(item.kind==='file')return <FileView file={item} saveRef={focused ? saveFile : undefined} editorRef={editor=>{
+    if(item.kind==='file')return <FileView file={item} destinations={snippetDestinations}
+      onSnippet={(session,absolute,snippet)=>{
+        const path=item.target.worktreeId ? workspacePath(absolute,session.cwd ?? '') : item.path
+        const draft=readComposerDraft(session.target)
+        fillComposer(session.target,draft+(draft ? '\n\n' : '')+formatSnippet(path,snippet))
+        focusComposer.current=session.key
+        navigate(session.target)
+      }} saveRef={focused ? saveFile : undefined} editorRef={editor=>{
       if(editor && focusNewFile.current===tabKey(item)){focusNewFile.current=undefined;editor.focus()}
     }}/>
     if(item.kind==='subagent')return <SubagentView tab={item} open={open} events={environmentEvents ?? []}

@@ -14,6 +14,7 @@ import { TaskItem, TaskList } from '@tiptap/extension-list'
 import { TableKit } from '@tiptap/extension-table'
 import { Markdown } from '@tiptap/markdown'
 import { common, createLowlight } from 'lowlight'
+import type { SelectionAnchor } from './editorTypes'
 import { MarkdownSource } from './markdownSource'
 import type { Target } from '@mirai/contracts'
 import { readImage, relativePath } from './ImageView'
@@ -133,7 +134,9 @@ export function markdownExtensions(where:{current:{target:Target;path:string}}){
 type Slash = {from:number;to:number;query:string;top:number;left:number;index:number}
 
 /** Markdown edited as a rendered document; changes come back as Markdown text. */
-export default function MarkdownEditor({value,onChange,target,path,tab}:{tab:string;value:string;onChange:(text:string)=>void;target:Target;path:string}) {
+export default function MarkdownEditor({value,onChange,target,path,tab,onSelection,onSelectionMenu}:{
+  onSelectionMenu?:(point:SelectionAnchor)=>void
+  onSelection?:(selection?:{text:string;anchor:()=>SelectionAnchor})=>void;tab:string;value:string;onChange:(text:string)=>void;target:Target;path:string}) {
   useBindings()
   const where=useRef({target,path})
   where.current={target,path}
@@ -196,6 +199,15 @@ export default function MarkdownEditor({value,onChange,target,path,tab}:{tab:str
       emitted.current=front.current+source.current.serialize(instance)
       latest.current(emitted.current)
     },
+    onSelectionUpdate({editor:instance}) {
+      const {from,to,head,anchor}=instance.state.selection
+      const text=instance.state.doc.textBetween(from,to,'\n')
+      onSelection?.(text ? {text,anchor:()=>{
+        const backward=head<anchor
+        const rect=instance.view.coordsAtPos(head,backward ? 1 : -1)
+        return {x:rect.left,y:rect.bottom,top:rect.top,backward}
+      }} : undefined)
+    },
     onTransaction({editor:instance}) {
       const {state}=instance, {$from,empty}=state.selection
       const before=empty && $from.parent.isTextblock && !instance.isActive('codeBlock') ? $from.parent.textBetween(0,$from.parentOffset,undefined,'\ufffc') : ''
@@ -229,7 +241,11 @@ export default function MarkdownEditor({value,onChange,target,path,tab}:{tab:str
     {find.bar}
     <div className="md-scroll" ref={scroller} tabIndex={-1}>
       {front.current && <pre className="md-front" title={t('frontMatterCodeModeHint')}>{front.current.trimEnd()}</pre>}
-      <EditorContent editor={editor}/>
+      <EditorContent editor={editor} onContextMenu={event=>{
+        if(!onSelectionMenu || editor.state.selection.empty)return
+        event.preventDefault()
+        onSelectionMenu({x:event.clientX,y:event.clientY})
+      }}/>
       {slash && matches.length>0 && <div className="md-slash" role="listbox" aria-label={t('insertBlock')} style={{top:slash.top,left:slash.left}}>
         {matches.map((block,index)=><button type="button" role="option" key={block.label} aria-selected={index===slash.index}
           onMouseDown={event=>{event.preventDefault();choose(editor,block)}}><span>{block.label}</span><small>{block.hint}</small></button>)}
