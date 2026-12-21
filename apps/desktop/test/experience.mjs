@@ -3047,6 +3047,26 @@ test('Imagem, consulta e prévia HTML recuperam a posição da aba aberta',async
   await waitFor(page,()=>window.htmlPreviewScroll===600)
 })
 
+test('Preview de Markdown permite editar Mermaid e mostra o código de diagramas inválidos',async t=>{
+  const name='fluxo.md'
+  const {page}=await draftTestPage(t,{[name]:'```mermaid\ngraph TD; A-->B\n```\n\nFim'})
+  await clickDraftEntry(page,name)
+  await waitFor(page,()=>document.querySelector('.md-document .mermaid-diagram svg'))
+  await clickCenter(page,'.md-document .mermaid-diagram')
+  await waitFor(page,()=>document.querySelector('.md-document pre')?.offsetHeight>0)
+  await page.chord('End')
+  await page.type('C')
+  await clickCenter(page,'.md-document p')
+  await waitFor(page,()=>document.querySelector('.md-document .mermaid-diagram svg')?.textContent.includes('BC'))
+  await clickCenter(page,'.md-document .mermaid-block button')
+  await waitFor(page,()=>document.querySelector('.md-document pre')?.offsetHeight>0)
+  await page.chord('Home')
+  await page.type('!!!')
+  await clickCenter(page,'.md-document p')
+  await waitFor(page,()=>document.querySelector('.md-document [role=alert]'))
+  assert.equal(await page.eval(()=>document.querySelector('.md-document pre').innerText),'!!!graph TD; A-->BC')
+})
+
 test('PACK-044 Substituição externa atualiza aba sem trocar modo',async t=>{
   const name='guia.md'
   const {page,root}=await draftTestPage(t,{[name]:'# Guia original\n\nPrimeiro parágrafo.'})

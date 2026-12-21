@@ -9,7 +9,7 @@ type PluggableList = NonNullable<Options['remarkPlugins']>
 let diagrams = 0
 
 /** A mermaid block drawn as a diagram, with its code on request; mermaid loads only when the first one appears. */
-export function Mermaid({ code, fallback }: { code: string; fallback: ReactNode }) {
+export function Mermaid({ code, fallback, onEdit }: { code: string; fallback: ReactNode; onEdit?: () => void }) {
   const palette=useAppearance()
   const [svg, setSvg] = useState<string>()
   const [failed, setFailed] = useState(false)
@@ -26,9 +26,9 @@ export function Mermaid({ code, fallback }: { code: string; fallback: ReactNode 
   }, [code,palette])
   if (failed) return <>{fallback}<p className="rich-note" role="alert">{t('invalidDiagram')}</p></>
   return <div className="mermaid-block">
-    <button type="button" className="ghost-button" onClick={() => setShowCode(!showCode)}>{showCode ? t('viewDiagram') : t('viewCode')}</button>
+    <button type="button" className="ghost-button" onClick={onEdit ?? (() => setShowCode(!showCode))}>{showCode ? t('viewDiagram') : t('viewCode')}</button>
     {/* mermaid's strict security level sanitizes the SVG it returns. */}
-    {showCode || !svg ? fallback : <div className="mermaid-diagram" role="img" aria-label={t('diagram')}
+    {showCode || !svg ? fallback : <div className="mermaid-diagram" onClick={onEdit} role="img" aria-label={t('diagram')}
       ref={el => { if (el && el.innerHTML !== svg) el.innerHTML = svg }}/>}
   </div>
 }

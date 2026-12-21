@@ -5,7 +5,8 @@ import { shortcut,useBindings } from '../settings/keyboard'
 import { platformKey } from '../settings/keymap'
 import { t } from '../settings/text'
 import { useEffect, useRef, useState } from 'react'
-import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react'
+import { EditorContent, NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps, useEditor, useEditorState, type Editor } from '@tiptap/react'
+import { Mermaid } from '../chat/RichBlocks'
 import StarterKit from '@tiptap/starter-kit'
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight'
 import HardBreak from '@tiptap/extension-hard-break'
@@ -120,11 +121,35 @@ function documentImage(where:{current:{target:Target;path:string}}) {
   })
 }
 
+function DiagramPreview({editor,node,getPos}:NodeViewProps) {
+  const editing=useEditorState({editor,selector:({editor})=>
+    editor.isFocused && editor.state.selection.$head.parent===node
+  })
+  if(editing) return null
+  function edit() {
+    const pos=getPos()
+    if(pos!==undefined) editor.chain().setTextSelection(pos+1).focus().run()
+  }
+  return <div contentEditable={false} onMouseDown={event=>event.preventDefault()}>
+    <Mermaid code={node.textContent} fallback={null} onEdit={edit}/>
+  </div>
+}
+
+function DocumentCodeBlock(props:NodeViewProps) {
+  const language=props.node.attrs.language
+  return <NodeViewWrapper className="md-code-block">
+    {language?.toLowerCase()==='mermaid' && <DiagramPreview {...props}/>}
+    <pre><NodeViewContent<"code"> as="code" className={language ? 'language-'+language : undefined} style={{whiteSpace:'inherit'}}/></pre>
+  </NodeViewWrapper>
+}
+
 export function markdownExtensions(where:{current:{target:Target;path:string}}){return [
       StarterKit.configure({codeBlock:false,hardBreak:false,trailingNode:false,link:{openOnClick:false,autolink:true,linkOnPaste:true}}),
       // A soft line break typed over stays a newline in the text, not a hard break ("  " at the end of the line).
       HardBreak.extend({linebreakReplacement:false}),
-      CodeBlockLowlight.configure({lowlight,defaultLanguage:null}),
+      CodeBlockLowlight.extend({
+        addNodeView:()=>ReactNodeViewRenderer(DocumentCodeBlock,{contentDOMElementTag:'span'}),
+      }).configure({lowlight,defaultLanguage:null}),
       TaskList,TaskItem.configure({nested:true}),
       TableKit.configure({table:{resizable:false}}),
       documentImage(where),
