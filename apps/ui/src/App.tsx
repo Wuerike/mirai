@@ -1,3 +1,4 @@
+import { OrderedSection, useSidebarOrder } from './workspaces/OrderedSection'
 import {costLabel} from './workCost'
 import { registerSidebarToggle, shortcut } from './settings/keyboard'
 import type { Sidebar } from './settings/keymap'
@@ -270,7 +271,8 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   }
   const activitySessions = sessions.filter(s=>s.target.workspaceId===workspaceId && s.target.environmentId===environmentId)
   const visibleSessions = activityGroup?.open ?? []
-  const active = activities.filter(a=>!a.archived), archived = activities.filter(a=>a.archived)
+  const {sorted:active,controls}=useSidebarOrder('mirai.activityOrder.v1',activities.filter(a=>!a.archived),a=>stripKey(a.target))
+  const archived = activities.filter(a=>a.archived)
   const connected = environments.some(env => env.connected)
   const waiting = loading || environments.some(env => env.connected === undefined)
   function openPanel(value:'activity') {
@@ -317,13 +319,17 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
       setActivityMenuError(undefined)
       setActivityMenu({opening:++menuOpening.current,key,x,y,origin})
     }
-    return <div key={sessionKey(a.target)} className="nav-activity">
+    const reorder=a.archived ? {} : controls(key)
+    return <div key={sessionKey(a.target)} className="nav-activity" data-drop={reorder['data-drop']}>
       <RenameActivity activity={a} disabled={!env?.connected} onContextMenu={event=>{
         const origin=event.currentTarget.querySelector<HTMLElement>('.nav-activity-link')
         if(origin){event.preventDefault();showMenu(origin,event.clientX,event.clientY)}
       }}>{pencil=><>
-        <button type="button" className="nav-activity-link" title={label} aria-current={selected?'page':undefined}
+        <button type="button" className="nav-activity-link" {...reorder}
+          title={reorder.draggable?label+' (Alt+↑ / Alt+↓)':label} aria-current={selected?'page':undefined}
           aria-expanded={expanded} aria-controls={expanded ? groupId : undefined} onClick={()=>setExpanded(!selected || !expanded)} onKeyDown={event=>{
+            reorder.onKeyDown?.(event)
+            if(event.defaultPrevented)return
             if((event.key==='F10'&&event.shiftKey)||event.key==='ContextMenu'){
               event.preventDefault()
               const box=event.currentTarget.getBoundingClientRect()
@@ -354,11 +360,12 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
         }}/>}
       {activityMenuError?.key===key&&<p role="alert">{activityMenuError.message}</p>}
       {expanded && <div className="nav-sessions" id={groupId}>
-        {group?.open.map(session=>{
+        {group && <OrderedSection scope={key} kind="sessions" items={group.open} identify={session=>session.key}>
+          {(session,props)=>{
           const tasks=group.tasks.get(session.key)
           return <div key={session.key}>
             <SessionRow session={session} archived={a.archived} connected={!!env?.connected} end={()=>endSession(session)}>
-                <SessionLink session={session} current={session.key===showSession} open={()=>navigate(session.target)}/>
+                <SessionLink reorder={props} session={session} current={session.key===showSession} open={()=>navigate(session.target)}/>
             </SessionRow>
             {endReason && endIssue?.row === session.key && <div className="session-end-issue" role="alert">
               <p>{endReason}</p>
@@ -372,7 +379,8 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
               expanded={subagentExpansion[session.key]??true} expand={value=>setSubagentExpansion(current=>({...current,[session.key]:value}))}
               open={openActivityTab}/>}
           </div>
-        })}
+        }}
+        </OrderedSection>}
         {env?.connected && <Terminals target={a.target} currentId={activity===a&&tab?.kind==='terminal' ? tab.terminalId : undefined}
           open={openActivityTab} close={key=>void update(a.target,{close:key})}/>}
       </div>}

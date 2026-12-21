@@ -1,3 +1,4 @@
+import { moveItem, orderedItems, readOrder } from '../../ui/src/workspaces/sidebarOrder'
 import './fixtures/portuguese'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -12,7 +13,7 @@ import test, { type TestContext } from 'node:test'
 import { ApplicationError, command, copyName, fileNameError, formatMessage, parseStatus, changedCount, tabKey, type Data, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { ancestors, clipboardPaths, fileKind, projectRows, searchFiles, selectRows, sortEntries, treeKey, typeahead, type Cache, type Row } from '../../ui/src/explorer/tree'
 import { badgeText, checkState, checkSummary, checksDot, checksRefresh, clampExplorerWidth, decorations, mentionText, menuItems, pasteSource, prStateLabel,
-  readExplorerWidth, toggleCollapsed, readView, retarget, saveExplorerWidth, sortChecks, undoCreatedFile, UndoStack, writeView } from '../../ui/src/explorer/rules'
+  readExplorerWidth, rootOpen, toggleCollapsed, readView, retarget, saveExplorerWidth, sortChecks, undoCreatedFile, UndoStack, writeView } from '../../ui/src/explorer/rules'
 import { createdFile, createdFolder, duplicated, moved, pasted, renamed, type Call } from '../../ui/src/explorer/operations'
 import { VisibleFiles } from '../../ui/src/explorer/visibleFiles'
 import { parseClipboardFiles } from '../../desktop/src/clipboardFiles'
@@ -169,14 +170,27 @@ test('visão salva volta por atividade, com as raízes fechadas e as pastas aber
   assert.deepEqual(readView(storage, 'a4'), { tab: 'files', expanded: {}, collapsed: [] })
 })
 
-test('abrir e fechar uma raiz', () => {
+test('abrir e fechar a pasta da atividade', () => {
   const view = { tab: 'files' as const, expanded: {}, collapsed: [] as string[] }
-  const closed = toggleCollapsed(view, 'p1')
-  assert.deepEqual(closed.collapsed, ['p1'])
-  assert.deepEqual(toggleCollapsed(closed, 'p1').collapsed, [])
-  assert.equal(toggleCollapsed(view, 'p1', true), view)
-  assert.equal(toggleCollapsed(closed, 'p1', false), closed)
-  assert.deepEqual(toggleCollapsed(closed, 'p1', true).collapsed, [])
+  const closed = toggleCollapsed(view, '')
+  assert.deepEqual(closed.collapsed, [''])
+  assert.equal(toggleCollapsed(view, '', true), view)
+  assert.equal(toggleCollapsed(closed, '', false), closed)
+  assert.deepEqual(toggleCollapsed(closed, ''), view)
+})
+
+test('projetos novos começam recolhidos e os abertos são lembrados por atividade', () => {
+  const data = new Map<string,string>()
+  const storage = {getItem:(k:string)=>data.get(k)??null,setItem:(k:string,v:string)=>data.set(k,v)}
+  const view = readView(storage,'a')
+  assert.equal(rootOpen(view,'p1'),false)
+  assert.equal(rootOpen(view,'changes:p1'),true)
+  writeView(storage,'a',toggleCollapsed(view,'p1'))
+  const restored = readView(storage,'a')
+  assert.equal(rootOpen(restored,'p1'),true)
+  assert.equal(rootOpen(restored,'p2'),false)
+  assert.equal(rootOpen(readView(storage,'b'),'p1'),false)
+  assert.equal(rootOpen(toggleCollapsed(restored,'p1'),'p1'),false)
 })
 
 test('ordem da árvore: pastas primeiro e nome sem caixa', () => {
@@ -1353,4 +1367,28 @@ test('versões do diff distinguem lado ausente, vazio e binário no índice e na
   assert.deepEqual(await versions('bytes.bin',true),{kind:'binary'})
   for(const file of ['../fora','C:\\fora.txt','/fora','.git/config'])
     await assert.rejects(versions(file),/Arquivo inválido/)
+})
+
+test('ordem manual persiste, permite subir e descer e coloca novas atividades no fim', () => {
+  let saved = ''
+  const storage = {getItem:()=>saved,setItem:(_:string,value:string)=>{saved=value}}
+  const keys = ['a','b','c']
+  assert.deepEqual(readOrder(storage,'activities'),[])
+  assert.deepEqual(moveItem(storage,'activities',keys,'a','c'),['b','c','a'])
+  const restored = orderedItems(['d',...keys],readOrder(storage,'activities'),key=>key)
+  assert.deepEqual(restored,['b','c','a','d'])
+  assert.deepEqual(moveItem(storage,'activities',restored,'a','b'),[...keys,'d'])
+  assert.equal(moveItem(storage,'activities',keys,'missing','b'),undefined)
+})
+
+test('ordens de sessões e terminais são independentes por atividade e sobrevivem à atualização dos itens', () => {
+  const data = new Map<string,string>()
+  const storage = {getItem:(key:string)=>data.get(key)??null,setItem:(key:string,value:string)=>data.set(key,value)}
+  const keys = ['a','b','c']
+  moveItem(storage,'sessions.1',keys,'c','a')
+  moveItem(storage,'terminals.1',keys,'b','c')
+  const refresh = (scope:string)=>orderedItems(keys.map(id=>({id})),readOrder(storage,scope),item=>item.id).map(item=>item.id)
+  assert.deepEqual(refresh('sessions.1'),['c','a','b'])
+  assert.deepEqual(refresh('terminals.1'),['a','c','b'])
+  assert.deepEqual(refresh('sessions.2'),keys)
 })

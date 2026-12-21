@@ -6258,7 +6258,7 @@ test('T21 expande uma atividade por vez com mouse e teclado',async t=>{
   await waitPaneSelections(page,'Sessão remota')
 })
 
-const nestedTasks=title=>`.nav-sessions > div:has(> .session-row .nav-session[title="${title}"]) .nav-subagents`
+const nestedTasks=title=>`.nav-sessions > .nav-item-section > div:has(> .session-row .nav-session[title="${title}"]) .nav-subagents`
 const nestedToggle=title=>nestedTasks(title)+' .nav-subagents-toggle'
 const endSessionButton=title=>`.session-row:has(.nav-session[title="${title}"]) .end-session`
 

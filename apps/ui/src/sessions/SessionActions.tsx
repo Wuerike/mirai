@@ -1,3 +1,4 @@
+import type { ReorderProps } from '../workspaces/OrderedSection'
 import { Icon } from '../Icon'
 import { t } from '../settings/text'
 import { command, type Target, type TitleDecision } from '@mirai/contracts'
@@ -22,10 +23,10 @@ export function useCreateSession(target:Target) {
   }
 }
 
-export function SessionLink({session,current,open}:{session:Session;current:boolean;open:()=>void}) {
+export function SessionLink({session,current,open,reorder}:{reorder:ReorderProps;session:Session;current:boolean;open:()=>void}) {
   const approval=session.pendingRequests.some(request=>request.payload.kind==='approval')
   const question=session.pendingRequests.some(request=>request.payload.kind==='question')
-  return <button type="button" className="nav-session" title={session.title} aria-current={current ? 'page' : undefined} onClick={open}>
+  return <button type="button" className="nav-session" {...reorder} title={session.title} aria-current={current ? 'page' : undefined} onClick={open}>
     <Icon name="chat"/><span className="nav-session-title">{session.title}</span>
     {(approval || question) && <small className="nav-status">
       {approval && <span className="attention">{t('approvalPending')}</span>}

@@ -1,3 +1,5 @@
+import { OrderedSection } from '../workspaces/OrderedSection'
+import { stripKey } from '../tabs/useTabStrips'
 import { t } from '../settings/text'
 import {useEffect,useState} from 'react'
 import {command,tabKey,type Target,type WorkspaceTab} from '@mirai/contracts'
@@ -44,11 +46,13 @@ export function Terminals({target,currentId,open,close}:{target:Target;currentId
     setItems(list=>list.map(t=>t.id===item.id ? {...t,name} : t))
   }
   if(!items.length && !error && !closed)return null
-  return <section aria-label={t('openTerminals')}>
+  return <>
     {closed&&<p className="field-hint" role="status">{t('shellEnded',closed)}</p>}
-    {items.map(item=><ActivityItemRow kind="terminal" name={item.name} key={item.id} rename={name=>rename(item,name)} end={()=>terminate(item)}>
-      <button type="button" className="nav-session" aria-current={currentId===item.id ? 'page' : undefined} title={item.path}
+    <OrderedSection scope={stripKey(target)} kind="terminals" items={items} identify={item=>item.id}>
+    {(item,props)=><ActivityItemRow kind="terminal" name={item.name} key={item.id} rename={name=>rename(item,name)} end={()=>terminate(item)}>
+      <button type="button" className="nav-session" {...props} aria-current={currentId===item.id ? 'page' : undefined} title={item.path}
         onClick={()=>open(terminalTab(item))}><Icon name="terminal"/><span>{t('terminalPrefix')} {item.name}</span></button>
-    </ActivityItemRow>)}
-    {error && <p role="alert">{error}</p>}</section>
+    </ActivityItemRow>}
+    </OrderedSection>
+    {error && <p role="alert">{error}</p>}</>
 }

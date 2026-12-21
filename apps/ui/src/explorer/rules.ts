@@ -10,13 +10,13 @@ import { isInside } from '@mirai/contracts'
  * The explorer shows every folder of the activity at once, as roots of one tree: the activity's own folder (key "")
  * and each project's checkout (key: the project's id). `collapsed` holds the closed roots and groups, `expanded` each root's open folders.
  */
-export interface SavedView { tab: 'files' | 'changes' | 'checks'; expanded: Record<string, string[]>; collapsed: string[] }
+export interface SavedView { tab: 'files' | 'changes' | 'checks'; expanded: Record<string, string[]>; collapsed: string[]; openedProjects?: string[] }
 type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem'>
 const viewKey = (activityId: string) => `mirai.explorer.${activityId}`
 const fresh = (): SavedView => ({ tab: 'files', expanded: {}, collapsed: [] })
 export const draftsKey = ''
 
-/** The view saved for an activity; anything unreadable falls back to all roots open on Arquivos. */
+/** The view saved for an activity; anything unreadable falls back to only the activity folder open on Arquivos. */
 export function readView(storage: Pick<Storage, 'getItem'>, activityId: string): SavedView {
   let saved: Partial<SavedView>
   try { saved = JSON.parse(storage.getItem(viewKey(activityId)) ?? 'null') ?? {} } catch { saved = {} }
@@ -24,15 +24,25 @@ export function readView(storage: Pick<Storage, 'getItem'>, activityId: string):
   if (saved.tab && ['files', 'changes', 'checks'].includes(saved.tab)) view.tab = saved.tab
   if (saved.expanded && typeof saved.expanded === 'object') view.expanded = saved.expanded
   if (Array.isArray(saved.collapsed)) view.collapsed = saved.collapsed.filter(k => typeof k === 'string')
+  if (Array.isArray(saved.openedProjects)) view.openedProjects = saved.openedProjects.filter(k => typeof k === 'string')
   return view
 }
 export function writeView(storage: Pick<Storage, 'setItem'>, activityId: string, view: SavedView) {
   storage.setItem(viewKey(activityId), JSON.stringify(view))
 }
+const projectRoot = (key:string) => key !== draftsKey && !key.startsWith('changes:') && !key.startsWith('checks:')
+export const rootOpen = (view:SavedView,key:string) => projectRoot(key)
+  ? !!view.openedProjects?.includes(key)
+  : !view.collapsed.includes(key)
+
 /** Opens or closes one root (or group, with a prefix like "changes:"). */
 export const toggleCollapsed = (view: SavedView, key: string, open?: boolean): SavedView => {
-  const closed = view.collapsed.includes(key), opening = open ?? closed
+  const closed = !rootOpen(view,key), opening = open ?? closed
   if (opening === !closed) return view
+  if (projectRoot(key)) {
+    const projects = view.openedProjects ?? []
+    return { ...view, openedProjects: opening ? [...projects,key] : projects.filter(id=>id!==key) }
+  }
   return { ...view, collapsed: opening ? view.collapsed.filter(k => k !== key) : [...view.collapsed, key] }
 }
 

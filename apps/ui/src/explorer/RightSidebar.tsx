@@ -11,7 +11,7 @@ import type { Activity } from '../workspaces/WorkspaceForm'
 import { Changes } from './Changes'
 import { Checks, type PullInfo } from './Checks'
 import { FileTree, type TreeControls, type TreeHost } from './FileTree'
-import { badgeText, checksDot, checksRefresh, decorations, draftsKey, readView, toggleCollapsed, writeView, type SavedView } from './rules'
+import { badgeText, checksDot, checksRefresh, decorations, draftsKey, readView, rootOpen, toggleCollapsed, writeView, type SavedView } from './rules'
 
 export type ExplorerTab = SavedView['tab']
 export type StatusEntry = { status?: Status; error?: string }
@@ -110,7 +110,7 @@ export function RightSidebar({ activity, revision, host, activeFile, activeDiff,
   const [view, setView] = useState<SavedView>(() => readView(localStorage, activity.id))
   const save = useCallback((change: (view: SavedView) => SavedView) =>
     setView(v => { const next = change(v); if (next !== v) writeView(localStorage, activity.id, next); return next }), [activity.id])
-  const isOpen = (key: string) => !view.collapsed.includes(key)
+  const isOpen = (key: string) => rootOpen(view,key)
   const openRoot = useCallback((key: string, open?: boolean) => save(v => toggleCollapsed(v, key, open)), [save])
 
   const { statuses, set: setStatus, read: readStatus } = useStatuses(activity, projects ?? [], observing, view.tab !== 'checks')
