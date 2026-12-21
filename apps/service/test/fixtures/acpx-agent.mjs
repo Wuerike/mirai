@@ -99,6 +99,12 @@ for await (const line of lines) {
   } else if (method === 'session/prompt' && params.sessionId === sessionId) {
     const text = params.prompt.filter(block=>block.type==='text'&&!block.annotations?.audience?.includes('assistant')).map(block=>block.text).join('\n')
     if(profile)appendFileSync(profile,`${JSON.stringify(text)}\n`)
+    if(text.startsWith('cost-fixture ')){
+      const amount=Number(text.split(' ')[1])
+      event({sessionUpdate:'usage_update',used:70,size:1000,cost:{currency:'USD',amount}})
+      send({id,result:{stopReason:'end_turn',usage:{inputTokens:50,cachedReadTokens:10,outputTokens:10,totalTokens:70}}})
+      continue
+    }
     if(text==='/inspect NAME-NATIVE'){
       if(params.prompt[0]?.text!==text)throw Error('A instrução deslocou o comando nativo')
       say('Resposta: '+text);finish(id);continue

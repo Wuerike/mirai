@@ -1,3 +1,4 @@
+import {costLabel} from './workCost'
 import { registerSidebarToggle, shortcut } from './settings/keyboard'
 import type { Sidebar } from './settings/keymap'
 import { t } from './settings/text'
@@ -333,8 +334,11 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
             if(next!==undefined){event.preventDefault();setExpanded(next)}
           }}>
           <Icon name={expanded ? 'folderOpen' : 'folder'}/>
-          <span className="nav-activity-title">{a.title}{a.identifier&&<small>{a.identifier}</small>}
-            {a.archived && a.expiresAt && <small>{t('deleteOn')} <time dateTime={iso(a.expiresAt)}>{day(a.expiresAt)}</time></small>}</span>{!expanded&&running>0&&<small className="nav-activity-running" title={runningLabel}><span aria-hidden="true">{running}</span><span className="sr-only">{runningLabel}</span></small>}</button>
+          <span className="nav-activity-info">
+            <span className="nav-activity-title">{a.title}{a.identifier&&<small>{a.identifier}</small>}
+              {a.archived && a.expiresAt && <small>{t('deleteOn')} <time dateTime={iso(a.expiresAt)}>{day(a.expiresAt)}</time></small>}</span>
+            <small className="work-cost" title={t('activityCost')}><span className="sr-only">{t('activityCost')} </span>{costLabel(group?.cost)}</small>
+          </span>{!expanded&&running>0&&<small className="nav-activity-running" title={runningLabel}><span aria-hidden="true">{running}</span><span className="sr-only">{runningLabel}</span></small>}</button>
         <div className="nav-activity-tools">
           {!a.archived&&group&&<ActivityResume title={label} sessions={group.ended} connected={!!env?.connected} open={navigate}/>}
           {pencil}

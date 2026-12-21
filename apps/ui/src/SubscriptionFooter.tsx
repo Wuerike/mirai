@@ -22,13 +22,31 @@ function Time({at}:{at:number}){
   const date=new Date(at)
   return <time dateTime={date.toISOString()}>{date.toLocaleString(locale())}</time>
 }
-function details(row:SubscriptionUsage){
+const marks={claude:'claudeMark',codex:'terminal',opencode:'code',copilot:'copilotMark'} as const
+function Bar({used,remaining=false}:{used:number;remaining?:boolean}){
+  const width=Math.max(0,Math.min(100,remaining?100-used:used))
+  return <span aria-hidden="true" className="usage-bar" data-level={used>=90?'critical':used>=80?'warning':'normal'}>
+    <span style={{width:width+'%'}}/>
+  </span>
+}
+function Reset({at,now}:{at:number;now:number}){
+  const minutes=Math.ceil((at-now)/60000)
+  if(minutes<=0)return <Time at={at}/>
+  const days=Math.floor(minutes/1440),hours=Math.floor(minutes/60)%24
+  const duration=days?days+'d '+hours+'h':(hours?hours+'h ':'')+minutes%60+'m'
+  return <time dateTime={new Date(at).toISOString()} title={new Date(at).toLocaleString(locale())}>{t('usageResetIn')} {duration}</time>
+}
+function details(row:SubscriptionUsage,remaining:boolean,now:number){
   return <section key={row.provider} data-provider={row.provider} aria-label={providerNames[row.provider]}>
     <h3>{providerNames[row.provider]}{row.publicName && ' · '+row.publicName}</h3>
     {row.status==='unavailable'?<p>{t('unavailable')}</p>:<>
-      {row.status==='stale'&&<p className="attention-text">{t('outOfDate')}</p>}
+      {row.status==='stale'&&<p className="attention-text"><Icon name="alert"/> {t('outOfDate')}</p>}
       <dl>{[...row.windows,...row.balances].map(m=><div key={JSON.stringify([m.label,'unit' in m?m.unit:'percent',m.resetsAt])}>
-        <dt>{'labelKind' in m && m.labelKind==='resets'?t('resets'):m.label}{'value' in m?t('balanceSuffix'):''}</dt><dd>{metric(m)}{m.resetsAt!==undefined&&<small>{t('resetsOn')} <Time at={m.resetsAt}/></small>}</dd>
+        <dt>{'labelKind' in m && m.labelKind==='resets'?t('resets'):m.label}{'value' in m?t('balanceSuffix'):''}</dt>
+        <dd>{metric(remaining&&'percent' in m?{...m,percent:Math.max(0,100-m.percent)}:m)}
+          {m.resetsAt!==undefined&&<small><Reset at={m.resetsAt} now={now}/></small>}
+          {'percent' in m&&<Bar used={m.percent} remaining={remaining}/>}
+        </dd>
       </div>)}</dl>
       {row.updatedAt!==null&&<p className="usage-read-at">{t('readOn')} <Time at={row.updatedAt}/></p>}
     </>}
@@ -44,6 +62,13 @@ export const SubscriptionFooter=memo(function SubscriptionFooter({target,invento
   const scope=JSON.stringify([environmentId,workspaceId])
   const key=JSON.stringify([scope,inventory?.environmentId,inventory?.generation,inventory?.status])
   const [view,setView]=useState<UsageView>(),[open,setOpen]=useState(false)
+  const [remaining,setRemaining]=useState(false),[now,setNow]=useState(Date.now)
+  useEffect(()=>{
+    if(!open)return
+    setNow(Date.now())
+    const timer=setInterval(()=>setNow(Date.now()),30000)
+    return ()=>clearInterval(timer)
+  },[open])
   const current=view?.key===key?view:undefined
   const busy=checking||!!current?.busy||(clients.some(client=>client.status==='ready')&&!current)
   const login=clients.filter(client=>client.status==='login')
@@ -105,24 +130,35 @@ export const SubscriptionFooter=memo(function SubscriptionFooter({target,invento
   })
   descriptions.push(...login.map(client=>`${providerNames[client.id]} · ${t('agentSetupLoginPending')}`))
   descriptions.push(...unconfirmed.map(client=>`${providerNames[client.id]} · ${client.status}`))
+  const pending=unconfirmed.filter(({id})=>current?.accounts[id]!==null)
+  const count=rows.length+login.length+pending.length
   function close(){setOpen(false);trigger.current?.focus()}
   return <footer className="subscription-footer" aria-busy={!!environmentId && busy}>
     {environmentId&&<button ref={trigger} type="button" aria-label={open?t('closeSubscriptionUsage'):t('openSubscriptionUsage')} aria-description={descriptions.join('. ')||empty} aria-haspopup="dialog" aria-expanded={open} aria-controls={open?"subscription-usage":undefined} onClick={()=>setOpen(!open)}>
-      <span className="usage-title">{t('subscriptions')}</span>
       {rows.map(r=><span className="usage-chip" data-provider={r.provider} data-warning={urgency(r)>=80} key={r.provider}>
         {urgency(r)>=80 && <span className="usage-warning" title={t('highUsage')}><Icon name="alert"/></span>}
-        {providerNames[r.provider]} <strong>{summaryMetric(r.summary)}</strong>{r.status==='stale'&&' · '+t('outOfDate')}
+        <Icon name={marks[r.provider]}/><span className="usage-name">{providerNames[r.provider]} </span>
+        <strong>{r.summary?summaryMetric(r.summary):'--'}</strong>
+        {r.summary&&'percent' in r.summary&&<Bar used={r.summary.percent}/>}
+        {r.status==='stale'&&<span title={t('outOfDate')}><Icon name="alert"/><span className="sr-only">{t('outOfDate')}</span></span>}
       </span>)}
       {login.map(client=><span className="usage-chip" data-provider={client.id} key={client.id}>
-        {providerNames[client.id]} <strong>{t('agentSetupLoginPending')}</strong>
+        <Icon name={marks[client.id]}/><span className="usage-name">{providerNames[client.id]} </span><strong title={t('agentSetupLoginPending')}>--</strong>
       </span>)}
-      {rows.length+login.length>1&&<span className="usage-more">+{rows.length+login.length-1}</span>}
-      {!rows.length&&!login.length&&<span>{empty}</span>}<Icon name="chevron"/>
+      {pending.map(({id,status})=><span className="usage-chip" key={id} title={status}>
+        <Icon name={marks[id]}/><span className="usage-name">{providerNames[id]} </span><strong>{current?.accounts[id]===undefined?'···':'--'}</strong>
+      </span>)}
+      {count>1&&<span className="usage-more">+{count-1}</span>}
+      {!count&&<span>{busy?'···':empty}</span>}<Icon name="chevron"/>
     </button>}
     {environmentId&&open&&<dialog open ref={panel} id="subscription-usage" aria-label={t('subscriptionUsage')} className="subscription-detail"
       onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close()}}}>
       <header><h2>{t('subscriptionUsage')}</h2><button ref={dismiss} className="icon-button" type="button" aria-label={t('close')} onClick={close}><Icon name="close"/></button></header>
-      {rows.map(details)}
+      {rows.some(row=>row.windows.length>0)&&<div className="usage-switch">
+        <button type="button" aria-pressed={!remaining} onClick={()=>setRemaining(false)}>{t('usageUsed')}</button>
+        <button type="button" aria-pressed={remaining} onClick={()=>setRemaining(true)}>{t('usageRemaining')}</button>
+      </div>}
+      {rows.map(row=>details(row,remaining,now))}
       {login.map(client=><section key={client.id} data-provider={client.id} aria-label={providerNames[client.id]}>
         <h3>{providerNames[client.id]}</h3><p>{t('agentSetupLoginPending')}</p>
       </section>)}

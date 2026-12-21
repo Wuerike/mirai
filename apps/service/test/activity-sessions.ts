@@ -1,3 +1,4 @@
+import './work-cost'
 import {initialPickerFilter,readModelFavorites,saveModelFavorite} from "../../ui/src/settings/modelFavorites"
 import { terminalOutput } from '../src/sessions/mentionedResources'
 import { expand, shorten, pruneResourceMentions, type Mentions } from '../../ui/src/chat/mentions'

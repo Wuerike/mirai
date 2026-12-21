@@ -205,3 +205,13 @@ test('ACPX-POL-04 aplica a mudança de acesso às operações seguintes',{timeou
   await assert.rejects(access(join(f.cwd,'execute')),{code:'ENOENT'})
   await assert.rejects(access(join(f.cwd,'write')),{code:'ENOENT'})
 })
+
+test('ACPX preserva tokens do prompt e converte custo acumulado em custo do turno',{timeout:15000},async t=>{
+  const f=await fixture(t),app=f.create(),thread=await app.open()
+  for(const [total,delta] of [[1,1],[1.25,.25],[.5,.5]]){
+    const turn=await app.send(thread,{text:'cost-fixture '+total})
+    const result=await f.next(done(turn))
+    assert.ok(result.kind==='completed')
+    assert.deepEqual(result.usage,{inputTokens:60,outputTokens:10,cachedReadTokens:10,cachedWriteTokens:0,contextTokens:70,costUsd:delta})
+  }
+})

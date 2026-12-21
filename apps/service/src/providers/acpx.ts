@@ -1,3 +1,4 @@
+import {promptUsage,UsageMeter} from './turnUsage'
 import { appError,isEffortLevel,isRecord,type AccessMode,type ChatModel,type Data,type EffortLevel } from '@mirai/contracts'
 import type { AcpJsonRpcMessage,AcpPermissionDecision,AcpPermissionRequest,AcpRuntime,AcpRuntimeEvent,AcpRuntimeHandle,AcpRuntimeOptions,AcpRuntimeTurn,AcpSessionRecord } from 'acpx/runtime'
 import { spawn,type ChildProcess } from 'node:child_process'
@@ -33,6 +34,7 @@ type Turn = {
   tools:Map<string,Extract<ChatItem,{kind:'tool'}>>
   acknowledge?:(accepted:boolean)=>void
   leadingContext?:string
+  amountUsd?:number
   usage?:Usage
   contextWindow?:number
 }
@@ -68,6 +70,7 @@ export class AcpxConversation implements ChatProvider {
   private past:Data[]=[]
   private instructions=''
   private note=''
+  private meter=new UsageMeter()
   private steering=false
   openedModel?:{model:string;effort?:EffortLevel}
 
@@ -131,6 +134,7 @@ export class AcpxConversation implements ChatProvider {
       onPermissionRequest:(approval,{signal})=>this.authorizePermission(approval,signal),
       onAcpMessage:(direction,message)=>{if(direction==='inbound')this.observe(message)},
     })
+    this.meter=new UsageMeter()
     this.runtime=runtime
     try{
       this.handle=await runtime.ensureSession({
@@ -199,6 +203,10 @@ export class AcpxConversation implements ChatProvider {
   }
 
   private observe(message:AcpJsonRpcMessage){
+    if(this.active&&'result' in message&&isRecord(message.result)&&typeof message.result.stopReason==='string'){
+      const usage=promptUsage(message.result.usage,this.provider==='codex'?this.openedModel?.model:undefined)
+      if(usage)this.active.usage={...this.active.usage,...usage}
+    }
     if(!('method' in message)||message.method!=='session/update'||!isRecord(message.params))return
     const {sessionId,update}=message.params
     if(typeof sessionId!=='string'||!isRecord(update))return
@@ -307,6 +315,8 @@ export class AcpxConversation implements ChatProvider {
       this.past.push({id:turn.id,status,items:[{type:'userMessage',content:[{type:'text',text:message}]}]})
     }
     this.active=undefined
+    const costUsd=this.meter.finish(turn.amountUsd)
+    if(costUsd!==undefined)turn.usage={...turn.usage,costUsd}
     this.emit({kind:'completed',threadId:thread,turnId:turn.id,status,at,durationMs:at-turn.at,text:error,
       usage:turn.usage,contextWindow:turn.contextWindow})
   }
@@ -338,11 +348,11 @@ export class AcpxConversation implements ChatProvider {
     if(event.type==='status'&&event.compaction?.status==='completed')
       this.emit({kind:'compacted',threadId,turnId})
     if(event.type==='status'&&event.tag==='usage_update'){
-      const {breakdown}=event
+      if(event.cost?.currency?.toUpperCase()==='USD'&&typeof event.cost.amount==='number')
+        turn.amountUsd=event.cost.amount
       if(typeof event.size==='number')turn.contextWindow=event.size
-      if(breakdown&&(breakdown.inputTokens!==undefined||breakdown.outputTokens!==undefined))
-        turn.usage={inputTokens:(breakdown.inputTokens??0)+(breakdown.cachedReadTokens??0)+(breakdown.cachedWriteTokens??0),
-          outputTokens:breakdown.outputTokens??0,contextTokens:event.used}
+      const usage=promptUsage(event.breakdown,this.provider==='codex'?this.openedModel?.model:undefined)
+      turn.usage={...turn.usage,...usage,...event.used!==undefined&&{contextTokens:event.used}}
     }
   }
 

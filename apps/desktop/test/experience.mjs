@@ -3588,6 +3588,18 @@ async function usageState(page,state){
   await page.eval(()=>document.querySelector('dialog button[aria-label="Atualizar assinaturas"]').click())
   await waitFor(page,()=>document.querySelector('dialog button[aria-label="Atualizar assinaturas"][aria-disabled=false]'))
 }
+test('COST-01 exibe estimativas na conversa e na atividade após recarregar',async t=>{
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('.session-cost')?.textContent.includes('--'))
+  await withStore(page,store=>{
+    const {target}=store.events(0).find(event=>event.kind==='session.opened')
+    store.append({operationId:'sample-cost',target:{...target,turnId:'sample-turn'}},'turn.completed',{status:'completed',usage:{costUsd:1.25}})
+  })
+  await page.reload()
+  await waitFor(page,()=>document.querySelector('.session-cost')?.textContent.includes('≈ USD 1,25')&&
+    document.querySelector('.nav-activity-info .work-cost')?.textContent.includes('≈ USD 1,25'))
+})
+
 test('USAGE-01 rodapé mostra maior percentual da conta ou seus créditos',async t=>{
   const page=await usagePage(t,'usage-slow')
   await waitFor(page,()=>document.querySelector('footer [data-provider="claude"]')?.textContent.includes('87%'))
@@ -3615,6 +3627,10 @@ test('USAGE-02 detalhe reproduz janelas renovações e saldos da conta',async t=
   assert.ok(detail.text.includes('5h')&&detail.text.includes('19%')&&detail.text.includes('7d')&&detail.text.includes('87%'))
   assert.ok(detail.dates.includes('2031-03-01T12:00:00.000Z')&&detail.dates.includes('2031-03-07T12:00:00.000Z'))
   assert.ok(detail.focus && detail.fits)
+  assert.deepEqual(await page.eval(s=>[...document.querySelectorAll(s+' .usage-bar > span')].map(el=>el.style.width),row('claude')),['19%','87%'])
+  await page.eval(()=>document.querySelector('.usage-switch button:last-child').click())
+  await waitFor(page,s=>document.querySelector(s+' dd').textContent.includes('81%'),row('claude'))
+  assert.deepEqual(await page.eval(s=>[...document.querySelectorAll(s+' .usage-bar > span')].map(el=>el.style.width),row('claude')),['81%','13%'])
   assert.ok(await page.eval(s=>document.querySelector(s).innerText.includes('13 créditos'),row('codex')))
   await usageState(page,'fractional')
   assert.ok(await page.eval(s=>document.querySelector(s).innerText.includes('0 créditos'),row('copilot')))
@@ -4200,11 +4216,12 @@ test('REV VIS-05 zero válido indisponível e desatualizado têm apresentações
   await openUsage(page)
   await usageState(page,'failed')
   assert.match(await description(),/Claude Code 87% · Desatualizado/)
-  assert.match(await page.eval(s=>document.querySelector(s).innerText,chip('claude')),/87%.*Desatualizado/)
+  assert.ok(await page.eval(s=>document.querySelector(s+' strong').textContent==='87%' &&
+    !!document.querySelector(s+' [title="Desatualizado"] svg'),chip('claude')))
   await usageState(page,'mismatch')
   assert.match(await description(),/GitHub Copilot Indisponível/)
   assert.doesNotMatch(await description(),/0 créditos/)
-  assert.match(await page.eval(s=>document.querySelector(s).innerText,chip('copilot')),/Indisponível/)
+  assert.equal(await page.eval(s=>document.querySelector(s+' strong').textContent,chip('copilot')),'--')
 })
 
 async function clickCenter(page,selector){

@@ -12,7 +12,7 @@ export type TurnStatus = 'completed' | 'failed' | 'interrupted'
 /** A subagent Claude launched, whole state; `at` is its latest activity. */
 export type ChatTask = { taskId: string; toolUseId?: string; description: string; subagentType?: string; background: boolean
   state: 'running' | 'completed' | 'failed' | 'stopped' | 'unfinished'; startedAt: number; endedAt?: number; summary?: string; at: number }
-export type Usage = { inputTokens: number; outputTokens: number; contextTokens?: number }
+export type Usage = { inputTokens?: number; outputTokens?: number; contextTokens?: number; cachedReadTokens?:number; cachedWriteTokens?:number; costUsd?:number }
 export type TimelineEvent =
   | { kind: 'item'; item: ChatItem; output?: string }
   | { kind: 'task'; task: ChatTask }
