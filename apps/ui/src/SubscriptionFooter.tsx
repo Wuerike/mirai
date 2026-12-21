@@ -149,7 +149,7 @@ export const SubscriptionFooter=memo(function SubscriptionFooter({target,invento
         <Icon name={marks[id]}/><span className="usage-name">{providerNames[id]} </span><strong>{current?.accounts[id]===undefined?'···':'--'}</strong>
       </span>)}
       {count>1&&<span className="usage-more">+{count-1}</span>}
-      {!count&&<span>{busy?'···':empty}</span>}<Icon name="chevron"/>
+      {!count&&<span>{busy?'···':empty}</span>}
     </button>}
     {environmentId&&open&&<dialog open ref={panel} id="subscription-usage" aria-label={t('subscriptionUsage')} className="subscription-detail"
       onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close()}}}>
