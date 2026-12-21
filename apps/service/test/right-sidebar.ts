@@ -547,7 +547,7 @@ test('Revelar resolve arquivo e pasta com espaços para o desktop autenticado',a
   assert.deepEqual(f.revealed,[])
 })
 
-if(process.platform==='linux')test('Gio recebe a pasta como um argumento e herda a sessão gráfica do lançador',async t=>{
+if(process.platform==='linux')test('xdg-open tem prioridade e Gio recebe a pasta como um argumento e herda a sessão gráfica do lançador',async t=>{
   const f=await fixture(t)
   const folder=join(f.root,'Pasta de revisão'),log=join(f.dir,'gio.txt')
   mkdirSync(folder)
@@ -557,6 +557,10 @@ if(process.platform==='linux')test('Gio recebe a pasta como um argumento e herda
   t.after(()=>{for(const [name,value] of Object.entries(previous)){if(value===undefined)delete process.env[name];else process.env[name]=value}})
   Object.assign(process.env,graphical)
   writeFileSync(join(f.dir,'gio'),'#!/bin/sh\nprintf "%s\\n" "$#" "$@" "$DISPLAY" "$WAYLAND_DISPLAY" "$DBUS_SESSION_BUS_ADDRESS" "$GTK_THEME" "$QT_STYLE_OVERRIDE" "$XDG_CURRENT_DESKTOP" > "$MIRAI_TEST_GIO_LOG"\n',{mode:0o700})
+  writeFileSync(join(f.dir,'xdg-open'),'#!/bin/sh\nprintf "%s\\n" "$#" "$@" > "$MIRAI_TEST_GIO_LOG"\n',{mode:0o700})
+  await revealFolder(folder)
+  assert.deepEqual(readFileSync(log,'utf8').trimEnd().split('\n'),['1',folder])
+  rmSync(join(f.dir,'xdg-open'))
   await revealFolder(folder)
   assert.deepEqual(readFileSync(log,'utf8').trimEnd().split('\n'),['3','open','--',folder,graphical.DISPLAY,graphical.WAYLAND_DISPLAY,
     graphical.DBUS_SESSION_BUS_ADDRESS,graphical.GTK_THEME,graphical.QT_STYLE_OVERRIDE,graphical.XDG_CURRENT_DESKTOP])

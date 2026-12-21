@@ -3291,7 +3291,7 @@ function closeLinuxManager(script,next='native') {
 async function waitLinuxReveal(t,page,folder,count=1){
   await t.waitFor(async()=>{
     const log=await readFile(join(page.dir,'gio.log'),'utf8')
-    const expected=['open','--',folder,process.env.DISPLAY??'',process.env.DBUS_SESSION_BUS_ADDRESS??'',process.env.GTK_THEME??''].join('\t')
+    const expected=[folder,process.env.DISPLAY??'',process.env.DBUS_SESSION_BUS_ADDRESS??'',process.env.GTK_THEME??''].join('\t')
     assert.deepEqual(log.split('\n').filter(Boolean),Array(count).fill(expected))
   },{timeout:8000})
 }
@@ -3344,7 +3344,7 @@ if(process.platform==='linux')test('PACK-107 Linux revela na sessão gráfica at
   const fromMirai=script && join(dirname(script),'linux.from-mirai.png')
   if(script){
     assert.match(execFileSync('gio',['mime','inode/directory'],{encoding:'utf8'}),/^.+: org\.gnome\.Nautilus\.desktop$/m)
-    execFileSync('gio',['open','--',folder])
+    execFileSync('xdg-open',[folder])
     captureLinuxFolder(t,script,folder,direct,'Abertura direta')
     closeLinuxManager(script)
   }

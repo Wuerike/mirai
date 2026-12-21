@@ -66,7 +66,7 @@ export async function trashPaths(paths:string[]):Promise<{count:number;error?:st
   return {count:paths.length}
 }
 
-// PLATFORM(linux): gio open. Windows: Explorer. macOS: open routes the directory to Finder.
+// PLATFORM(linux): xdg-open, then gio. Windows: Explorer. macOS: open routes the directory to Finder.
 /** Starts the file manager with the calling process's desktop environment. */
 export async function revealFolder(path:string) {
   try {
@@ -80,7 +80,12 @@ export async function revealFolder(path:string) {
     } else if (process.platform === 'darwin') {
       await run('/usr/bin/open',[path])
     } else {
-      await run('gio',['open','--',path])
+      try {
+        await run('xdg-open',[path])
+      } catch (error) {
+        if (!(error as {missing?:boolean}).missing) throw error
+        await run('gio',['open','--',path])
+      }
     }
   }
   catch(error) {
