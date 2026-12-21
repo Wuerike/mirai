@@ -1,7 +1,7 @@
 const {appendFileSync,writeFileSync}=require('node:fs')
 const {createInterface}=require('node:readline')
 const [provider, behavior, ...args] = process.argv.slice(2)
-const versions={claude:'2.1.337 (Claude Code)',codex:'0.98.0',copilot:'1.0.126',opencode:'2.5.1'}
+const versions={antigravity:'1.6.1',claude:'2.1.337 (Claude Code)',codex:'0.98.0',copilot:'1.0.126',opencode:'2.5.1'}
 const signedIn=behavior==='signed-in'
 function log(data){
   if(process.env.MIRAI_TEST_INVENTORY_TRACE)
@@ -48,6 +48,8 @@ if (behavior === 'login-fixture') {
 } else if (args.join(' ') === '--version') {
   if (behavior === 'broken') process.exit(2)
   console.log(behavior==='prefixed' ? 'opencode v2.5.1' : behavior==='no-version' ? 'opencode (development build)' : versions[provider])
+} else if(provider==='antigravity'&&args.join(' ')==='login --status'){
+  if(!signedIn){console.error('not signed in');process.exitCode=1}
 } else if (provider === 'claude' && args.join(' ') === 'auth status --json') {
   if (behavior === 'old') process.exit(2)
   console.log(JSON.stringify({loggedIn:signedIn}))
@@ -61,8 +63,8 @@ if (behavior === 'login-fixture') {
     {id:'disabled',name:'Disabled',policy:{state:'disabled'}},
   ]}}},true)
 } else if(provider==='copilot'&&args.join(' ')==='--acp --stdio --no-auto-update --disable-builtin-mcps'||
-  provider==='opencode'&&args.join(' ')==='acp'){
-  rpc({initialize:{protocolVersion:1,agentInfo:{name:provider==='opencode'?'OpenCode':provider},agentCapabilities:{loadSession:behavior!=='old'}}})
+  (provider==='antigravity'||provider==='opencode')&&args.join(' ')==='acp'){
+  rpc({initialize:{protocolVersion:1,agentInfo:{name:provider==='antigravity'?'Antigravity ACP Server':provider==='opencode'?'OpenCode':provider},agentCapabilities:{loadSession:behavior!=='old'}}})
 } else {
   process.exitCode = 2
 }

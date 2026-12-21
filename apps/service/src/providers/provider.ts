@@ -66,7 +66,7 @@ export function accessUnchanged(before: ProviderAccess, after: ProviderAccess) {
   return before.mode === after.mode && before.mediated === after.mediated && before.revision === after.revision
 }
 
-export type ProviderId = 'claude' | 'codex' | 'opencode' | 'copilot'
+export type ProviderId = 'claude' | 'codex' | 'opencode' | 'copilot' | 'antigravity'
 
 export interface ChatProvider {
   readonly running:boolean

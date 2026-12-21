@@ -24,7 +24,7 @@ test('PACK-059 Verificação pendente é distinta de ausência',async()=>{
   probe.resolve({id:'codex',status:'missing'})
   const result=await detection
   assert.equal(result.status,'checked')
-  assert.deepEqual(result.clients.map(c=>c.status),Array(4).fill('missing'))
+  assert.deepEqual(result.clients.map(c=>c.status),Array(5).fill('missing'))
 })
 
 test('PACK-060 Falha permite nova tentativa sem vazar ambiente',async()=>{
@@ -70,7 +70,7 @@ test('PACK-061 Cliente sem login sinaliza autenticação',async t=>{
   assert.equal((await missing).status,'missing')
   const failed=inspectAgent('claude',here,async()=>{throw new ApplicationError({code:'invalidAccess',args:[]})})
   assert.equal((await failed).status,'failed')
-  for(const [id,version] of [['codex','0.98.0'],['copilot','1.0.126']] as const){
+  for(const [id,version] of [['codex','0.98.0'],['copilot','1.0.126'],['antigravity','1.6.1']] as const){
     assert.deepEqual(await probe('signed-out',id),{id,status:'login',version})
     assert.deepEqual(await probe('signed-in',id),{id,status:'ready',version})
   }
@@ -88,6 +88,7 @@ test('PACK-061 Cliente sem login sinaliza autenticação',async t=>{
     ['copilot',['--version','--acp --stdio --no-auto-update --disable-builtin-mcps','initialize',
       '--headless --stdio --no-auto-update --disable-client-telemetry','ping','auth.getStatus']],
     ['opencode',['--version','acp','initialize']],
+    ['antigravity',['--version','acp','initialize','login --status']],
   ] as const)assert.deepEqual(signedOut(id).map(frame=>frame.method??frame.args.join(' ')),expected)
   assert.deepEqual(signedOut('codex').find(frame=>frame.method==='account/read')?.params,{refreshToken:false})
 })

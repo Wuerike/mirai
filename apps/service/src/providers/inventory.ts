@@ -80,9 +80,18 @@ async function agentAuthenticated(id:ProviderName,program:AgentProgram):Promise<
       return {ready:!!auth.account||!auth.requiresOpenaiAuth,...account?{account:identity(account)}:{}}
     }
     const hello=await rpc.request('initialize',{protocolVersion:1,clientCapabilities:{},clientInfo},5000)
-    if(hello.protocolVersion!==1||!isRecord(hello.agentInfo)||hello.agentInfo.name?.toString().toLowerCase()!==id||
+    if(hello.protocolVersion!==1||!isRecord(hello.agentInfo)||hello.agentInfo.name?.toString().toLowerCase()!==(id==='antigravity'?'antigravity acp server':id)||
       !isRecord(hello.agentCapabilities)||hello.agentCapabilities.loadSession!==true)throw unsupported()
   }finally{rpc.close()}
+  if(id==='antigravity'){
+    try{
+      const status=await runAgentProgram(program,['login','--status'])
+      return {ready:true,...status?{account:identity(status)}:{}}
+    }catch(error){
+      if(isRecord(error)&&error.code===1&&/not signed in/i.test(String(error.stderr)))return {ready:false}
+      throw error
+    }
+  }
   // OpenCode can open conversations using its built-in models without a provider account.
   if(id==='opencode')return {ready:true}
   const usage=await openCopilotUsage(async()=>program)

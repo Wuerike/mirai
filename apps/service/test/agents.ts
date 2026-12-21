@@ -834,3 +834,39 @@ test('NATURAL-04 OpenCode solicita e Codex devolve um resumo sem nova intervenç
     await rm(dir,{recursive:true,force:true,maxRetries:8,retryDelay:100})
   }
 })
+
+test('Antigravity usa agy acp, recupera mensagens e bloqueia envios restritos',async t=>{
+  const {AntigravityAcpx}=await import('../src/providers/antigravity')
+  const {antigravityUsage}=await import('../src/providers/antigravityUsage')
+  const cwd=await mkdtemp(join(tmpdir(),'mirai-agy-'))
+  const events:ProviderEvent[]=[]
+  const permissions:Permissions={mode:'full-access',mediated:false,ask:async()=>({decision:'deny'})}
+  const app=new AntigravityAcpx(cwd,event=>events.push(event),permissions,async()=>({
+    binary:process.execPath,command:process.execPath,prefix:[resolve('apps/service/test/fixtures/acpx-agent.mjs')],cwd,processCwd:cwd,
+    env:{...process.env,MIRAI_FIXTURE_REPLAY:'1'},fromWindows:false,
+  }))
+  t.after(async()=>{await app.close();await rm(cwd,{recursive:true,force:true})})
+  const thread=await app.open('native-fixture-session',[{name:'mirai_file',description:'Read file',inputSchema:{type:'object'}}])
+  assert.equal((await app.history(thread)).length,1)
+  assert.deepEqual((await app.models())[0].efforts,['low','high'])
+  await app.setModel('model-b')
+  await app.setEffort('high')
+  assert.deepEqual(app.openedModel,{model:'model-b',effort:'high'})
+  const id=await app.send(thread,{text:'mcp'})
+  const pending=()=>events.find(e=>e.kind==='tool')
+  await t.waitFor(()=>assert.ok(pending()),{timeout:10000})
+  const tool=pending()
+  assert.ok(tool?.kind==='tool'&&tool.tool==='mirai_file'&&tool.turnId===id)
+  app.toolResult(tool.requestId,'host response',true)
+  await t.waitFor(()=>assert.ok(events.some(e=>e.kind==='completed'&&e.turnId===id&&e.status==='completed')),{timeout:10000})
+  assert.ok(events.some(e=>e.kind==='item'&&e.item.kind==='text'&&e.item.text.includes('host response')))
+  const held=await app.send(thread,{text:'hold'})
+  await t.waitFor(()=>assert.ok(events.some(e=>e.kind==='item'&&e.turnId===held)),{timeout:10000})
+  await app.interrupt()
+  await t.waitFor(()=>assert.ok(events.some(e=>e.kind==='completed'&&e.turnId===held&&e.status==='interrupted')),{timeout:10000})
+  permissions.mode='ask-for-approval'
+  await assert.rejects(app.send(thread,{text:'blocked'}),/Antigravity/)
+  await assert.rejects(app.sendReviewed(thread,'blocked'),/Antigravity/)
+  const quota=antigravityUsage({quota_buckets:[{group_name:'Gemini',remaining_fraction:0.25}]},'account')
+  assert.deepEqual(quota.windows,[{label:'Gemini',percent:75}])
+})

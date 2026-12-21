@@ -8,8 +8,9 @@ import { promisify } from 'node:util'
 import type { ProviderId } from './provider'
 
 const exec = promisify(execFile)
-const names = {codex:'Codex',claude:'Claude Code',copilot:'GitHub Copilot',opencode:'OpenCode'}
+const names = {codex:'Codex',claude:'Claude Code',copilot:'GitHub Copilot',opencode:'OpenCode',antigravity:'Google Antigravity'}
 const packages = {
+  antigravity:[],
   codex:['@openai/codex'],
   claude:['@anthropic-ai/claude-code'],
   copilot:['@github/copilot'],
@@ -28,7 +29,8 @@ export interface AgentProgram {
 }
 
 export const managedAgentRoot=(home:string)=>join(home,'.local','share','mirai','agents')
-export const managedAgentEntry=(id:ProviderId,platform:string)=>(id==='codex'?'bin/':'')+id+(platform==='win32'?'.exe':'')
+const executableName=(id:ProviderId)=>id==='antigravity'?'agy':id
+export const managedAgentEntry=(id:ProviderId,platform:string)=>(id==='codex'?'bin/':'')+executableName(id)+(platform==='win32'?'.exe':'')
 export const wslLocation=(cwd:string)=>process.platform==='win32'?/^\\\\(?:wsl\$|wsl\.localhost)\\([^\\]+)(.*)$/i.exec(cwd):null
 
 // Ask the guest user's login profile for PATH. Its banner must stay off the RPC stream.
@@ -102,7 +104,7 @@ export async function resolveAgentProgram(id:ProviderId,cwd:string,environment:N
     const guestCwd=suffix?.replaceAll('\\','/')||'/'
     const prefix=['--distribution',distribution,'--cd',guestCwd,'--exec']
     const managed=override?'':id+'/'+managedAgentEntry(id,'linux')
-    const result=await exec('wsl.exe',[...prefix,'sh','-c',wslProfile,'mirai',override||id,managed],{env,timeout:12_000,windowsHide:true})
+    const result=await exec('wsl.exe',[...prefix,'sh','-c',wslProfile,'mirai',override||executableName(id),managed],{env,timeout:12_000,windowsHide:true})
       .catch(error=>{if(error.code===43)throw missing();throw error})
     const [binary,path]=result.stdout.trim().split(/\r?\n/)
     if(!binary?.startsWith('/')||!path)throw missing()
@@ -114,6 +116,7 @@ export async function resolveAgentProgram(id:ProviderId,cwd:string,environment:N
   const paths=(env.PATH??env.Path??'').split(delimiter).filter(isAbsolute)
   const home=(windows?env.USERPROFILE:env.HOME)||homedir()
   const folders=[...new Set([...paths,join(home,'.local','bin'),join(home,'.opencode','bin'),
+    ...windows&&id==='antigravity'&&env.LOCALAPPDATA?[join(env.LOCALAPPDATA,'agy','bin')]:[],
     ...windows&&env.APPDATA?[join(env.APPDATA,'npm')]:[]])]
   const native=async(path:string)=>{
     if(!await executable(path))return
@@ -131,7 +134,7 @@ export async function resolveAgentProgram(id:ProviderId,cwd:string,environment:N
   }else{
     found=await native(join(managedAgentRoot(home),id,managedAgentEntry(id,process.platform)))
     for(const folder of found?[]:folders){
-      found=await native(join(folder,windows?id+'.exe':id))
+      found=await native(join(folder,windows?executableName(id)+'.exe':executableName(id)))
       if(wsl&&found){
         const location=(await exec('/usr/bin/wslpath',['-w',found.binary],{env,timeout:5000})).stdout.trim()
         if(/^[a-z]:/i.test(location))found=undefined
@@ -146,7 +149,7 @@ export async function resolveAgentProgram(id:ProviderId,cwd:string,environment:N
       const profile=await loginPaths(environment,home)
       for(const folder of new Set(profile)){
         if(folders.includes(folder))continue
-        found=await native(join(folder,id))
+        found=await native(join(folder,executableName(id)))
         if(found){
           // npm launchers may also need the profile's Node on PATH.
           env.PATH=[...new Set([...profile,...paths])].join(delimiter)

@@ -21,7 +21,7 @@ const effortLabels={
 } as const
 export const effortLabel=(effort:EffortLevel)=>t(effortLabels[effort])
 
-const marks={claude:'claudeMark',codex:'terminal',opencode:'code',copilot:'copilotMark',gemini:'compassStar'} as const
+const marks={claude:'claudeMark',codex:'terminal',opencode:'code',antigravity:'compassStar',copilot:'copilotMark',gemini:'compassStar'} as const
 export function PickerAgentMark({provider}:{provider:string}){
   const icon=Object.hasOwn(marks,provider)?marks[provider as keyof typeof marks]:undefined
   return <span aria-hidden="true" className="picker-agent-mark" data-provider={provider}>

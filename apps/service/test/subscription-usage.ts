@@ -128,7 +128,7 @@ test('PACK Leituras tardias de uso preservam a conta de cada ambiente',async()=>
   let finish=()=>{}
   const wait=new Promise<void>(resolve=>{finish=resolve})
   const none=async()=>null
-  const usage=new Subscriptions({claude:none,copilot:none,opencode:none,codex:async(_hold,environment)=>{
+  const usage=new Subscriptions({antigravity:none,claude:none,copilot:none,opencode:none,codex:async(_hold,environment)=>{
     if(environment?.id==='test')await wait
     return reading(environment?.id??'indefinido',[],[{label:'Créditos',unit:'credits',value:environment?.id==='test'?1:2}])
   }})
@@ -156,7 +156,7 @@ test('leituras concorrentes preservam um retrato por conta e respeitam Retry-Aft
     if(attempt===2)return {...failed(account),retryAt:Date.now()+120000}
     return reading(account)
   }
-  subscriptionsFor(store,{codex:source,claude:async()=>null,copilot:async()=>{throw Error('private-error')},opencode:async()=>reading('go',[],[{label:'Zen',unit:'USD',value:0}])})
+  subscriptionsFor(store,{antigravity:async()=>null,codex:source,claude:async()=>null,copilot:async()=>{throw Error('private-error')},opencode:async()=>reading('go',[],[{label:'Zen',unit:'USD',value:0}])})
   const read=(provider:string)=>dispatch(store,command('usage.read',{environmentId:'usage'},{provider}))
   const first=read('codex'),also=read('codex')
   assert.equal((await read('copilot')).subscription,null)
@@ -208,7 +208,7 @@ test('uma credencial ainda sem assinatura identificada respeita a espera da font
   t.after(()=>store.close())
   let attempts=0
   const empty=async()=>null
-  subscriptionsFor(store,{claude:empty,codex:empty,copilot:empty,opencode:async hold=>{
+  subscriptionsFor(store,{antigravity:empty,claude:empty,codex:empty,copilot:empty,opencode:async hold=>{
     const existing=hold?.('fixture')
     if(existing)return existing
     attempts++
@@ -226,7 +226,7 @@ test('o contrato público associa o login Copilot à mesma conta em leituras atu
   let login='first-person',cachedLogin=login,offline=false
   const identity=()=>({isAuthenticated:true,login,host:'https://github.com'})
   const empty=async()=>null
-  subscriptionsFor(store,{claude:empty,codex:empty,opencode:empty,copilot:()=>readCopilotUsage(async()=>({
+  subscriptionsFor(store,{antigravity:empty,claude:empty,codex:empty,opencode:empty,copilot:()=>readCopilotUsage(async()=>({
     start:async()=>{},active:async()=>identity(),close:async()=>{},
     live:async()=>{
       if(offline)throw Error('offline')

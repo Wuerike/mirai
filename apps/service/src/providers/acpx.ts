@@ -137,8 +137,10 @@ export class AcpxConversation implements ChatProvider {
     this.meter=new UsageMeter()
     this.runtime=runtime
     try{
+      const appendPrompt=this.provider==='antigravity'&&!id&&instructions
       this.handle=await runtime.ensureSession({
         agent:this.provider,mode:'persistent',sessionKey:id??randomUUID(),
+        ...(appendPrompt?{sessionOptions:{systemPrompt:{append:instructions}}}:{}),
         ...(id?{resumeSessionId:id}:{}),
       })
       options.signal?.throwIfAborted()
@@ -149,7 +151,7 @@ export class AcpxConversation implements ChatProvider {
       this.program=agent.program
       this.config=hasRecords(status.details?.configOptions)
       this.steering=(await runtime.getCapabilities?.({handle:this.handle}))?.steer===true
-      this.instructions=agent.nativeInstructions?'':instructions
+      this.instructions=agent.nativeInstructions||appendPrompt?'':instructions
       const buffered=this.bufferedCatalog.get(thread)
       this.bufferedCatalog.clear()
       if(buffered)this.setCommands(buffered)
@@ -171,6 +173,8 @@ export class AcpxConversation implements ChatProvider {
   private decorate(message:Data,program?:AgentProgram,instructions?:string,summary=false){
     if(!isRecord(message.params))return
     const params=message.params
+    // Request replay for handoff receipts even when the server advertises fast resume.
+    if(this.provider==='antigravity'&&message.method==='session/resume')message.method='session/load'
     if(program&&['session/new','session/load','session/resume'].includes(String(message.method))){
       params.cwd=program.cwd
       if(instructions)params._meta={...(isRecord(params._meta)?params._meta:{}),
@@ -251,6 +255,7 @@ export class AcpxConversation implements ChatProvider {
 
   async send(thread:string,content:Content,options?:{priority?:'now';composed?:boolean}){
     if(!this.active)return this.deliver(thread,content,options?.composed===true)
+    this.checkTurn()
     const {runtime,handle}=this.live()
     if(thread!==this.thread||options?.priority!=='now'||!this.steering||!runtime.steerTurn)
       throw appError('turnInProgress')
@@ -267,7 +272,10 @@ export class AcpxConversation implements ChatProvider {
     return id
   }
 
+  protected checkTurn(){}
+
   private async deliver(thread:string,content:Content,composed:boolean,acknowledge?:Turn['acknowledge']){
+    this.checkTurn()
     const {runtime,handle}=this.live()
     if(thread!==this.thread||this.active)throw appError('agentAcpSessionUnavailable',this.provider)
     const id=randomUUID(),at=Date.now(),message=providerMessageText(content)

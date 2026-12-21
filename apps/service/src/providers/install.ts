@@ -64,6 +64,7 @@ async function unpackAgent(provider:ProviderName,target:InstallationTarget,direc
     const tar=target.platform==='win32'?join(process.env.SystemRoot??'C:\\Windows','System32','tar.exe'):'/usr/bin/tar'
     await exec(tar,['-xf',asset,'-C',directory],{signal,timeout:120_000,windowsHide:true})
   }
+  if(provider==='antigravity'&&source.format==='tar')await rename(join(directory,'antigravity'),join(directory,source.entry))
 }
 
 export async function installAgent(provider:ProviderName,environment:AgentEnvironment,confirmed:boolean,abort:AbortSignal,options:InstallationOptions={}){

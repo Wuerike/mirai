@@ -1,3 +1,4 @@
+import {readAntigravityUsage} from './antigravityUsage'
 import type {ProviderName,SubscriptionUsage} from '@mirai/contracts'
 import {openClaudeUsage,readClaudeUsage} from './claudeUsage'
 import {launchCodex} from './codex'
@@ -10,6 +11,7 @@ import {resolveAgentProgram} from './program'
 
 export type UsageSources=Record<ProviderName,(hold?:HoldUsage,environment?:AgentEnvironment)=>Promise<UsageReading|null>>
 const defaultSources:UsageSources={
+  antigravity:(_,env)=>readAntigravityUsage(env),
   claude:(hold,env)=>readClaudeUsage(env?()=>openClaudeUsage(()=>resolveAgentProgram('claude',env.cwd,env.env)):undefined,hold),
   codex:(hold,env)=>readCodexUsage(env?()=>launchCodex(env.cwd,env.env):undefined,hold),
   opencode:(hold,env)=>readOpenCodeUsage(undefined,undefined,hold,env?.cwd),

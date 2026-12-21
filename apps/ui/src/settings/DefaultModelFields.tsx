@@ -34,7 +34,7 @@ export function DefaultModelFields({provider,agents,filter,onValidity}:{provider
   const [effortLoad,setEffortLoad]=useState<{key:string;loading?:boolean;error?:string}>()
   const status=load?.key===key?load:undefined
   const effortTarget=selected?.value,effortScope=JSON.stringify([key,effortTarget])
-  const specificEffort=provider==='opencode'||provider==='copilot'
+  const specificEffort=provider==='antigravity'||provider==='opencode'||provider==='copilot'
   const needsEfforts=!!effortTarget&&specificEffort&&(selected?.efforts===undefined||selected.effortConfirmedAt!==undefined&&Date.now()-selected.effortConfirmedAt>=modelCatalogRefreshMs)
   const effortStatus=effortLoad?.key===effortScope?effortLoad:undefined
 
@@ -126,7 +126,7 @@ export function usePreloadDefaultModels({target,inventory,catalogRevisions}:Retu
       await requestModelCatalog(target,provider,revision,'snapshot').catch(()=>{})
       if(!active)return
       const reply=await requestModelCatalog(target,provider,revision,'refresh')
-      if(!active||provider!=='opencode'&&provider!=='copilot')return
+      if(!active||provider!=='antigravity'&&provider!=='opencode'&&provider!=='copilot')return
       const models=catalogModels(reply,provider)
       // Prefer the effective model, then warm the other models one at a time.
       models.sort((a,b)=>Number(b.value===reply.current)-Number(a.value===reply.current))

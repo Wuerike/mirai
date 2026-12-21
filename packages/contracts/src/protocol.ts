@@ -180,7 +180,7 @@ export * from './tabLayout.ts'
 export * from './resourceMentions.ts'
 export * from './codexComposer.ts'
 
-export const providerNames={claude:'Claude Code',codex:'Codex',opencode:'OpenCode',copilot:'GitHub Copilot'} as const
+export const providerNames={claude:'Claude Code',codex:'Codex',opencode:'OpenCode',antigravity:'Google Antigravity',copilot:'GitHub Copilot'} as const
 export type ProviderName=keyof typeof providerNames
 export const isProviderName=(value:unknown):value is ProviderName=>typeof value==='string' && Object.hasOwn(providerNames,value)
 

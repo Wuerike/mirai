@@ -99,6 +99,7 @@ export const enErrors = {
   imageNotFound: "Image not found",
   imagesExceedMb: "Images exceed 64 MB",
   incompatibleDatabaseVersion: "Incompatible database version",
+  antigravityPermissions: "Antigravity can skip approvals based on local CLI rules. Mirai can only send messages with full access.",
   agentAcpIncompatible: "{0} ACP version is incompatible",
   agentAcpResumeUnsupported: "{0} does not support resume",
   agentAcpInvalidConversation: "Invalid {0} conversation",

@@ -101,6 +101,7 @@ export const ptBRErrors = {
   imageNotFound: "Imagem não encontrada",
   imagesExceedMb: "As imagens passam de 64 MB",
   incompatibleDatabaseVersion: "Versão do banco incompatível",
+  antigravityPermissions: "O Antigravity pode dispensar aprovações conforme as regras locais do CLI. O Mirai só pode enviar mensagens com acesso total.",
   agentAcpIncompatible: "Versão ACP do {0} incompatível",
   agentAcpResumeUnsupported: "{0} não oferece retomada",
   agentAcpInvalidConversation: "Conversa {0} inválida",

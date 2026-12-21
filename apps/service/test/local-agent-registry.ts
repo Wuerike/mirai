@@ -10,10 +10,10 @@ import test, { type TestContext } from 'node:test'
 import { command,skillReference,type CodexSkill,type Data,type Event,type Target } from '@mirai/contracts'
 import { discover,LineClient } from '../src/client'
 import { chatsFor,dispatch } from '../src/commands'
-import type { ProviderId } from '../src/providers/provider'
 import { Store } from '../src/storage/database'
 
 const providers={codex:'@openai/codex',claude:'@anthropic-ai/claude-code',copilot:'@github/copilot',opencode:'@opencode/cli'}
+type ProviderId=keyof typeof providers
 const scope={environmentId:'test'}
 const env=(t:TestContext,key:string,value:string)=>{
   const old=process.env[key]

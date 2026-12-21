@@ -24,9 +24,14 @@ See the [guide to reviewing and approving an activity memory](docs/memoria-no-ar
 
 ## Supported agents
 
-You can work with Claude Code, Codex, OpenCode, or GitHub Copilot. If you hand
+You can work with Claude Code, Codex, OpenCode, GitHub Copilot, or Google Antigravity. If you hand
 a conversation over to another agent, you can review the handoff first and
 keep both agents' replies in the same chat.
+
+For Antigravity, install and sign in to the official `agy` CLI in Agent settings.
+Local CLI rules can skip approval requests, so Mirai requires full access to
+send messages. Use history for handoffs from Antigravity, since automatic
+summaries run with restricted access.
 
 ## Installation
 

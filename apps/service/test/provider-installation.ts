@@ -17,9 +17,10 @@ import type {AgentEnvironment} from '../src/providers/inventory'
 
 const issue=(code:string)=>(error:unknown)=>error instanceof ApplicationError&&error.issue.code===code
 
-test('PACK Receitas oficiais cobrem os quatro clientes nos quatro destinos',()=>{
+test('PACK Receitas oficiais cobrem os cinco clientes nos quatro destinos',()=>{
   const builds=[['win32','x64'],['linux','x64'],['darwin','x64'],['darwin','arm64']]
   const origins={
+    antigravity:'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.1-5833254750781440/',
     claude:'https://downloads.claude.ai/claude-code-releases/2.1.337/',
     codex:'https://github.com/openai/codex/releases/download/rust-v0.177.4/',
     copilot:'https://github.com/github/copilot-cli/releases/download/v1.0.126/',
@@ -31,7 +32,7 @@ test('PACK Receitas oficiais cobrem os quatro clientes nos quatro destinos',()=>
     for(const [index,source] of sources.entries()){
       assert.ok(source.url.startsWith(origin))
       assert.match(source.sha256,/^[a-f0-9]{64}$/)
-      assert.equal(source.entry.split('/').at(-1),id+(index===0?'.exe':''))
+      assert.equal(source.entry.split('/').at(-1),(id==='antigravity'?'agy':id)+(index===0?'.exe':''))
     }
   }
 })
@@ -250,7 +251,7 @@ async function loginFixture(t:TestContext,requiresInstall=false){
 test('PACK-072 Login oficial dispensa digitação de comandos',async t=>{
   const {call,trace}=await loginFixture(t,true)
   assert.ok(((await call('providers.detect')).inventory as AgentInventoryState).clients.every(client=>client.status==='missing'))
-  const flows={claude:'auth login',codex:'login',copilot:'login',opencode:'auth login'}
+  const flows={antigravity:'acp --login',claude:'auth login',codex:'login',copilot:'login',opencode:'auth login'}
   for(const [provider,args] of Object.entries(flows)){
     const {installation}=await call('providers.install',{provider,confirmed:true})
     const operation=installation as AgentInstallation

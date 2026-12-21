@@ -58,8 +58,9 @@ for await (const line of lines) {
     continue
   }
   if (method === 'initialize') {
+    if(process.env.MIRAI_FIXTURE_REPLAY&&process.argv.at(-1)!=='acp')throw Error('Expected agy acp')
     send({ id, result:{ protocolVersion:1, authMethods:[], agentInfo:{ name:'fixture', version:'1' },
-      agentCapabilities:{ loadSession:true, promptCapabilities:{ image:true },sessionCapabilities:{close:{}} },
+      agentCapabilities:{ loadSession:true, promptCapabilities:{ image:true },sessionCapabilities:{close:{},...(process.env.MIRAI_FIXTURE_REPLAY?{resume:{}}:{})} },
       _meta:{steering:{supported:true}} } })
   } else if (method === 'session/new') {
     if(profile)appendFileSync(profile,'')
@@ -67,6 +68,7 @@ for await (const line of lines) {
     commands()
     send({ id, result:{ sessionId,configOptions:configs } })
   } else if (method === 'session/load' && params.sessionId === sessionId && (!profile||existsSync(profile))) {
+    if(process.env.MIRAI_FIXTURE_REPLAY)event({sessionUpdate:'user_message_chunk',content:{type:'text',text:'previous'}})
     mcp=params.mcpServers[0]
     send({ id, result:{configOptions:configs} })
     setTimeout(commands,20)

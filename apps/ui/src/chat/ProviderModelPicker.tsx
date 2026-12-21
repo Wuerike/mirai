@@ -29,7 +29,7 @@ export function catalogModels(data:Data,provider:ProviderName):PickerModel[]{
   }):[]
 }
 
-const hasModelSpecificEffort=(provider:string)=>provider==='opencode'||provider==='copilot'
+const hasModelSpecificEffort=(provider:string)=>provider==='antigravity'||provider==='opencode'||provider==='copilot'
 const needsEffortRefresh=(model:PickerModel)=>model.efforts===undefined
   ? hasModelSpecificEffort(model.provider)
   : model.effortConfirmedAt!==undefined&&Date.now()-model.effortConfirmedAt>=modelCatalogRefreshMs

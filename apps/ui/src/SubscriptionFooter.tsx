@@ -22,7 +22,7 @@ function Time({at}:{at:number}){
   const date=new Date(at)
   return <time dateTime={date.toISOString()}>{date.toLocaleString(locale())}</time>
 }
-const marks={claude:'claudeMark',codex:'terminal',opencode:'code',copilot:'copilotMark'} as const
+const marks={claude:'claudeMark',codex:'terminal',opencode:'code',antigravity:'compassStar',copilot:'copilotMark'} as const
 function Bar({used,remaining=false}:{used:number;remaining?:boolean}){
   const width=Math.max(0,Math.min(100,remaining?100-used:used))
   return <span aria-hidden="true" className="usage-bar" data-level={used>=90?'critical':used>=80?'warning':'normal'}>

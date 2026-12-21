@@ -4,7 +4,7 @@ import type {AgentEnvironment} from './inventory'
 import {resolveAgentProgram} from './program'
 
 const maxOutput=16384
-const loginArgs=(id:ProviderName,guest:boolean)=>id==='claude'||id==='opencode'?['auth','login']:
+const loginArgs=(id:ProviderName,guest:boolean)=>id==='antigravity'?['acp','--login']:id==='claude'||id==='opencode'?['auth','login']:
   id==='copilot'&&guest?['login','--device-code']:['login']
 
 interface Login {
