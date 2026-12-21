@@ -5,6 +5,7 @@ import { t } from '../settings/text'
 import { useEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
+import { terminalInteractions } from './terminalInteractions'
 import { command, type Data, type Target } from '@mirai/contracts'
 import '@xterm/xterm/css/xterm.css'
 import { errorText } from '../ui/useAction'
@@ -50,6 +51,7 @@ export default function TerminalView({target,terminalId,focused=true}:{target:Ta
     if(mono)void document.fonts.load(`14px ${mono}`).then(()=>{if(active)applyFont()},()=>{})
     const api = (action:string,payload:Data={})=>window.mirai!.command(command(action,scope,{id,...payload}))
     const onError = (error:unknown)=>{if(active) setStatus(errorText(error))}
+    const disposeInteractions = terminalInteractions(emulator, onError)
     async function poll() {
       try {
         const result = await api('terminal.read',{after, reader, wait: !firstRead})
@@ -94,7 +96,7 @@ export default function TerminalView({target,terminalId,focused=true}:{target:Ta
     return ()=>{
       active=false;clearTimeout(timer)
       if (id) void api('terminal.cancelRead', { reader }).catch(() => {})
-      unsubscribe();unsubscribeProfile();observer.disconnect();input.dispose();resized.dispose();emulator.dispose()
+      unsubscribe();unsubscribeProfile();observer.disconnect();input.dispose();resized.dispose();disposeInteractions();emulator.dispose()
     }
   },[destination,terminalId])
   async function submit(){
