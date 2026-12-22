@@ -1,9 +1,9 @@
+import { DialogFooter, Button, Dialog } from '../ui'
 import { t } from '../settings/text'
 import {DraftRecovery} from './DraftRecovery'
 import {useEffect, useState} from 'react'
 import type { OpenFile } from './FileView'
 import { SaveUntitledDialog } from './SaveUntitledDialog'
-import { Dialog } from '../ui/Dialog'
 import { errorText } from '../ui/useAction'
 import { loadEditor, discardFile, saveFile, untitledTitle, type DocumentTab } from './editorDrafts'
 
@@ -34,10 +34,10 @@ export function UnsavedDialog({file,onDone,onClose,onSaved}:{file:DocumentTab;on
     <p>{t('discardUnsavedChangesWarning')}</p>
     {error && <p role="alert">{error}</p>}
     {file.kind==='file'&&conflict&&<DraftRecovery file={file} text={conflict.content} disk={conflict.missing?undefined:conflict.saved}/>}
-    <div className="dialog-actions">
-      <button type="button" disabled={busy} onClick={onClose}>{t('cancel')}</button>
-      <button type="button" className="danger" disabled={busy} onClick={()=>void finish(()=>discardFile(file))}>{t('discardWithoutSaving')}</button>
-      <button type="button" className="primary" disabled={busy||!!conflict} onClick={()=>file.kind==='untitled'?setNaming(true):void finish(()=>saveFile(file))}>{busy ? t('saving') : t('save')}</button>
-    </div>
+    <DialogFooter>
+      <Button disabled={busy} onClick={onClose}>{t('cancel')}</Button>
+      <Button variant="danger" disabled={busy} onClick={()=>void finish(()=>discardFile(file))}>{t('discardWithoutSaving')}</Button>
+      <Button variant="primary" disabled={busy||!!conflict} onClick={()=>file.kind==='untitled'?setNaming(true):void finish(()=>saveFile(file))}>{busy ? t('saving') : t('save')}</Button>
+    </DialogFooter>
   </Dialog>
 }

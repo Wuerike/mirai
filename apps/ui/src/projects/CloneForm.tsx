@@ -1,3 +1,4 @@
+import { Button } from '../ui'
 import { t } from '../settings/text'
 import {useEffect,useState} from 'react'
 import {invoke} from './request'
@@ -54,21 +55,21 @@ export function CloneForm({environmentId,registered,onSaved,onCancel,formId,onSt
     catch(err) { setError(errorText(err)) } finally { setBusy(false) }
   }
   return <form id={formId} className="clone-form" onSubmit={save}>
-    <button type="button" className="folder-trigger" disabled={busy||picking} onClick={()=>void pick()}><Icon name="folder"/>{t('chooseFolders')}</button>
+    <Button data-folder-trigger disabled={busy||picking} onClick={()=>void pick()}><Icon name="folder"/>{t('chooseFolders')}</Button>
     {entries.map(entry=><div key={entry.path} className="clone-entry">
       <div><strong>{entry.name}</strong>{entry.name!==entry.path&&<code>{entry.path}</code>}</div>
       {entry.error ? <p role="alert">{entry.error}</p> :
         <BranchPicker name={entry.name} branches={entry.branches} reference={entry.reference} disabled={busy}
           change={reference=>update(entry.path,{reference})}/>}
-      <button type="button" className="ghost-button" disabled={busy} onClick={()=>setEntries(current=>current.filter(item=>item.path!==entry.path))}>{t('remove')}</button>
+      <Button variant="ghost" disabled={busy} onClick={()=>setEntries(current=>current.filter(item=>item.path!==entry.path))}>{t('remove')}</Button>
     </div>)}
     <div role="status">
       {!!savedPaths.length&&<p>{t('registeredCount',savedPaths.length)}</p>}
       {!!ignored&&<p>{ignored===1?t('skipFolder'):t('skipFolders',ignored)}</p>}
     </div>
-    {!formId&&pending&&<button type="submit" className="primary" disabled={!canSubmit}>
-      {busy?t('saving'):!entries.length?t('finishImport'):valid.length>1?t('saveProjectsCount',valid.length):t('saveProject')}</button>}
-    {onCancel && <button type="button" disabled={busy} onClick={onCancel}>{t('cancel')}</button>}
+    {!formId&&pending&&<Button variant="primary" type="submit" disabled={!canSubmit}>
+      {busy?t('saving'):!entries.length?t('finishImport'):valid.length>1?t('saveProjectsCount',valid.length):t('saveProject')}</Button>}
+    {onCancel && <Button disabled={busy} onClick={onCancel}>{t('cancel')}</Button>}
     {error && <p role="alert">{error}</p>}
   </form>
 }

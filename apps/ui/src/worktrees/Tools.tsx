@@ -1,9 +1,9 @@
+import { IconButton } from '../ui'
 import { useTabScroll } from '../tabs/tabViewState'
 import { t } from '../settings/text'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { command, tabKey, type FileDiffVersions, type Target } from '@mirai/contracts'
 import type { OpenFile } from '../files/FileView'
-import { Icon } from '../Icon'
 import { errorText } from '../ui/useAction'
 
 import { parseGitPatch, type PatchBlock } from '../chat/diff'
@@ -54,8 +54,7 @@ function DiffView(item:CheckoutTool) {
     <header className="file-bar diff-bar">
       <h2 title={title}><span>{title}</span></h2>
       <ModePicker mode={mode} compact/>
-      <button className="icon-button" type="button" title={t('refreshDiff')} aria-label={t('refreshDiff')}
-        onClick={()=>refresh(n=>n+1)}><Icon name="refresh"/></button>
+      <IconButton icon="refresh" title={t('refreshDiff')} label={t('refreshDiff')} onClick={()=>refresh(n=>n+1)}/>
     </header>
     {error && <p role="alert">{error}</p>}
     {!sections && !error && <p role="status">{t('loadingDiff')}</p>}

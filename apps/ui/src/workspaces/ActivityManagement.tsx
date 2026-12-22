@@ -1,3 +1,4 @@
+import { Button, IconButton, Page } from '../ui'
 import { t } from '../settings/text'
 import { useState, type FormEvent } from 'react'
 import { command, type Target } from '@mirai/contracts'
@@ -5,7 +6,6 @@ import { ActivityArchive, Cleanup } from '../lifecycle/ArchivePanel'
 import { CloneForm } from '../projects/CloneForm'
 import { ProjectPicker, useCatalog, type Selection } from '../projects/Catalog'
 import { useWorkspaceProjects, type WorkspaceProject } from '../worktrees/ProjectRow'
-import { Page } from '../ui/Page'
 import { Icon } from '../Icon'
 import { errorText, useAction } from '../ui/useAction'
 import { DirectoryAccess } from './DirectoryAccess'
@@ -39,10 +39,10 @@ function AddProjects({target,projects}:{target:Target;projects:WorkspaceProject[
   return <form className="form" onSubmit={add} aria-label={t('addProject')}>
     <h3>{t('addProject')}</h3>
     {loaded && (candidates.length ? <><ProjectPicker catalog={{projects:candidates}} selection={available} change={setSelection}/>
-      <button type="submit" className="primary" disabled={busy || !canAdd}>{t('confirmAddition')}</button></> :
+      <Button variant="primary" type="submit" disabled={busy || !canAdd}>{t('confirmAddition')}</Button></> :
       catalog.projects.length ? <p className="field-hint">{t('allProjectsAlreadyAdded')}</p> : <>
         <p className="field-hint">{t('noRegisteredProjects')}</p>
-        <button type="button" onClick={()=>setRegistering(true)}>{t('registerProject')}</button>
+        <Button onClick={()=>setRegistering(true)}>{t('registerProject')}</Button>
       </>)}
     {error && <p role="alert">{error}</p>}
   </form>
@@ -67,10 +67,9 @@ function ManageProjects({activity,revision}:{activity:Activity;revision:number})
       return <li key={project.projectId}>
         <div className="managed-project"><span><strong>{project.name}</strong> <code>{project.reference}</code></span>
           {!activity.archived && <span className="actions">
-            <button type="button" disabled={ordering.busy || index===0} aria-label={t('moveProjectUp', project.name)} onClick={()=>move(index,-1)}>↑</button>
-            <button type="button" disabled={ordering.busy || index===projects.length-1} aria-label={t('moveProjectDown', project.name)} onClick={()=>move(index,1)}>↓</button>
-            <button type="button" className="ghost-button" aria-label={t('removeNamedProject', project.name)} aria-expanded={removing}
-            onClick={()=>select(removing ? '' : project.worktreeId)}>{removing ? t('cancel') : t('remove')}</button></span>}</div>
+            <IconButton icon="up" disabled={ordering.busy || index===0} label={t('moveProjectUp', project.name)} onClick={()=>move(index,-1)}/>
+            <IconButton icon="down" disabled={ordering.busy || index===projects.length-1} label={t('moveProjectDown', project.name)} onClick={()=>move(index,1)}/>
+            <Button variant="ghost" aria-label={t('removeNamedProject', project.name)} aria-expanded={removing} onClick={()=>select(removing ? '' : project.worktreeId)}>{removing ? t('cancel') : t('remove')}</Button></span>}</div>
         {!activity.archived && project.state==='Pronta' && <DirectoryAccess {...target} projectId={project.projectId} worktreeId={project.worktreeId}/>}
         {removing && <div className="managed-project-removal"><details><summary>{t('filePath')}</summary><code className="path">{project.path ?? t('noCheckoutOnDisk')}</code></details>
           <Cleanup key={project.worktreeId} target={{...target,projectId:project.projectId,worktreeId:project.worktreeId}}/></div>}
@@ -85,7 +84,7 @@ export function ActivityManagement({activity,connected,projectRevision,memoryRev
   activity:Activity;connected:boolean;projectRevision:number;memoryRevision:number;back:()=>void
 }) {
   return <Page title={activity.archived ? t('activityArchived') : t('manageActivity')} className="activity-management"
-    actions={<button type="button" onClick={back}>{t('backToActivity')}</button>}>
+    actions={<Button onClick={back}>{t('backToActivity')}</Button>}>
     {connected ? <>
       {!activity.archived && <DirectoryAccess {...activity.target}/>}
       <ManageProjects activity={activity} revision={projectRevision}/>

@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
 import {desktop,newTab,waitFor} from './harness.mjs'
-import {git,seedConflict,seedProjects} from './git-explorer.mjs'
+import {expandProject,git,seedConflict,seedProjects} from './git-explorer.mjs'
 
 export async function appearance(page) {
   await waitFor(page,()=>document.querySelector('.rail-settings'))
@@ -116,9 +116,10 @@ test('PACK Editor, diff e terminal mantêm a luminosidade e o contraste nos nove
   writeFileSync(join(path,'nota.js'),'export const valor = 2;\n')
   for(const id of themeIds){
     await switchTheme(page,id)
-    await waitFor(page,()=>document.querySelector('.explorer-toggle, .explorer:not([hidden])'))
-    await page.eval(()=>document.querySelector('.explorer-toggle')?.click())
+    await waitFor(page,()=>document.querySelector('[data-explorer-toggle], .explorer:not([hidden])'))
+    await page.eval(()=>document.querySelector('[data-explorer-toggle]')?.click())
     await page.eval(()=>document.querySelector('[role=tab][title="Arquivos"]').click())
+    await expandProject(page,'Api')
     await waitFor(page,()=>document.querySelector('.tree-row.git-M .tree-name'))
     await page.eval(()=>document.querySelector('.tree-row.git-M .tree-name').click())
     const editor='.code-editor .monaco-editor'
@@ -140,7 +141,7 @@ test('PACK Editor, diff e terminal mantêm a luminosidade e o contraste nos nove
     assert.ok(diff.every(ink=>ink!=='rgba(0, 0, 0, 0)'),id+' visible diff marks')
     const title='Terminal · 1'
     if(id==='dark')await newTab(page,'Novo terminal')
-    else await page.eval(title=>document.querySelector('.workspace-tab [title="'+title+'"]').click(),title)
+    else await page.eval(title=>[...document.querySelectorAll('.workspace-tab [role=tab]')].find(tab=>tab.textContent===title).click(),title)
     await waitFor(page,()=>document.querySelector('.xterm-rows')?.textContent.trim())
     const terminal=await sampleColors(page,{
       bg:['.xterm-scrollable-element','background-color'],fg:['.xterm-rows','color'],
@@ -278,7 +279,7 @@ async function composerWithMention(t){
   await writeFile(join(path,'revisao','relatorio.md'),'Conteúdo de teste\n')
   await clickAtSelector(page,chatField)
   await page.type(plainLine+'\nLer @relat')
-  await waitFor(page,()=>document.querySelector('.composer-menu [role=option]')?.textContent.includes('revisao/relatorio.md'))
+  await waitFor(page,()=>document.querySelector('.composer-menu [role=option]')?.title.endsWith('revisao/relatorio.md'))
   await page.key('Enter')
   await waitFor(page,(s,draft)=>document.querySelector(s)?.value===draft,chatField,mentionDraft)
   return page
@@ -309,14 +310,20 @@ async function assertSelection(page,start,end){
 }
 
 async function assertPaintedSelection(page,rect,colors,label){
-  await page.eval(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))))
-  const pixels=Buffer.from(await page.pixels(rect),'base64')
-  let highlighted=0,ink=0
+  // The compositor can still return the previous frame after the DOM selection changes.
   const matches=(r,g,b,color)=>[r,g,b].every((channel,index)=>Math.abs(channel-color[index])<=9)
-  for(let index=0;index<pixels.length;index+=4){
-    const [b,g,r]=pixels.subarray(index,index+3)
-    if(matches(r,g,b,colors.highlight))highlighted++
-    if(matches(r,g,b,colors.ink))ink++
+  let highlighted,ink,pixels
+  for(let frame=0;frame<6;frame++){
+    await page.eval(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve())))
+    pixels=Buffer.from(await page.pixels(rect),'base64')
+    highlighted=0
+    ink=0
+    for(let index=0;index<pixels.length;index+=4){
+      const [b,g,r]=pixels.subarray(index,index+3)
+      if(matches(r,g,b,colors.highlight))highlighted++
+      if(matches(r,g,b,colors.ink))ink++
+    }
+    if(highlighted>pixels.length/20 && ink>5)break
   }
   assert.ok(highlighted>pixels.length/20,label+' highlight pixels '+highlighted)
   assert.ok(ink>5,label+' glyph pixels '+ink)
@@ -335,7 +342,7 @@ test('PACK-076 Seleção legível por mouse e teclado nos nove temas',async t=>{
     await assertSelection(page,0,plainLine.length)
     await assertPaintedSelection(page,word,colors,id+' keyboard plain')
     await page.clickAt(double.x,double.y,2)
-    await assertSelection(page,0,8)
+    await assertSelection(page,0,process.platform==='win32'?9:8)
     await assertPaintedSelection(page,word,colors,id+' mouse plain')
     await page.selectAll()
     await assertSelection(page,0,mentionDraft.length)
@@ -432,6 +439,7 @@ test('THEME-02 tema e ajustes persistem na interface editor diff e terminal',asy
     })),row,marker)
     for(const [name,[letter,color]] of Object.entries(decorations))assert.deepEqual(entries[name],[letter,color,color],row+' '+name)
   }
+  await expandProject(page,'Api')
   await checkDecorations('.tree-row','.tree-git')
   await page.eval(()=>document.querySelector('.tree-row.git-M .tree-name').click())
   await waitFor(page,()=>document.querySelector('.code-editor .monaco-editor .margin'))

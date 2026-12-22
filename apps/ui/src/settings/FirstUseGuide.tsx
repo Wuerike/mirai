@@ -1,6 +1,6 @@
+import { Select, Button, DialogFooter, Dialog } from '../ui'
 import {useEffect,useState,useRef} from 'react'
 import {resolveLocale,supportedLocales} from '@mirai/contracts'
-import {Dialog} from '../ui/Dialog'
 import {Icon} from '../Icon'
 import {errorText} from '../ui/useAction'
 import {AccessModePicker} from '../sessions/AccessModePicker'
@@ -29,7 +29,7 @@ function FirstProject({environmentId,onReady,onProjectsChanged,onFormState,onFin
   return <>
     <p>{t('firstUseProjectHint')}</p>
     {!loaded&&!error&&<p role="status">{t('loading')}</p>}
-    {error&&<div role="alert" className="save-failure">{error} <button type="button" onClick={()=>{setError('');void refresh().catch(err=>setError(errorText(err)))}}>{t('retryProjectPreparation')}</button></div>}
+    {error&&<div role="alert" className="save-failure">{error} <Button onClick={()=>{setError('');void refresh().catch(err=>setError(errorText(err)))}}>{t('retryProjectPreparation')}</Button></div>}
     {ready&&<ul className="first-use-projects" aria-label={t('projects')}>
       {catalog.projects.map(project=><li key={project.id}><Icon name="check"/><div><strong>{project.name}</strong><small>{project.path}</small></div></li>)}
     </ul>}
@@ -79,11 +79,11 @@ export function FirstUseGuide({defaults,agents,onClose,onProjectsChanged,onRetry
     </ol>
     <section className="first-use-content" aria-label={t(steps[step])} data-guide-step={step+1}>
       {step===0&&<label className="first-use-language">{t('language')}
-          <select data-guide-language value={locale} disabled={saving} onChange={event=>void updateSettings({'mirai.locale':resolveLocale(event.target.value)})}>
+          <Select data-guide-language value={locale} disabled={saving} onChange={event=>void updateSettings({'mirai.locale':resolveLocale(event.target.value)})}>
             {supportedLocales.map(value=><option key={value} value={value}>{languageName(value)}</option>)}
-          </select>
+          </Select>
         </label>}
-      {!target?<><p role="status">{t('firstUseEnvironmentUnavailable')}</p><button type="button" onClick={onRetryEnvironment}>{t('retryProjectPreparation')}</button></>:step===0?<>
+      {!target?<><p role="status">{t('firstUseEnvironmentUnavailable')}</p><Button onClick={onRetryEnvironment}>{t('retryProjectPreparation')}</Button></>:step===0?<>
         <p>{t('firstUseAgentHint')}</p>
         <AgentSetupList key={JSON.stringify(target)} target={target} state={agents} selection={{provider:defaults.provider,disabled:saving,choose:provider=>void updateSettings({'mirai.sessions.defaultAgent':provider})}}/>
       </>:step===1?<>
@@ -96,17 +96,17 @@ export function FirstUseGuide({defaults,agents,onClose,onProjectsChanged,onRetry
       </>:<FirstProject key={target.environmentId} environmentId={target.environmentId} onReady={setProjectReady} onProjectsChanged={onProjectsChanged} onFormState={setProjectForm} onFinish={()=>onClose('completed')}/>}
       {step>0&&target&&!agents.checking&&!agentReady&&<p role="alert">{t('defaultUnavailableAgent')}</p>}
       {saving&&<p role="status">{t('saving')}</p>}
-      {failed&&<div role="alert" className="save-failure">{t('settingsSaveFailed')} <button type="button" onClick={failed.retry}>{t('retryProjectPreparation')}</button></div>}
+      {failed&&<div role="alert" className="save-failure">{t('settingsSaveFailed')} <Button onClick={failed.retry}>{t('retryProjectPreparation')}</Button></div>}
       {error&&<p role="alert">{error}</p>}
       <PreferenceConflicts scope="appearance"/><PreferenceConflicts scope="sessions"/>
     </section>
     <footer className="first-use-footer">
-      <button type="button" className="ghost-button" data-guide-skip disabled={finishing||projectForm.busy} onClick={()=>onClose('skipped')}>{t('firstUseSkip')}</button>
-      <div className="dialog-actions">
-        {step>0&&<button type="button" data-guide-back disabled={finishing||projectForm.busy} onClick={()=>navigate(step-1)}>{t('firstUseBack')}</button>}
-        {step===0&&target&&<button type="button" data-guide-detect className="ghost-button" disabled={agents.checking} onClick={()=>void agents.detect()}>{t('agentSetupDetectAgain')}</button>}
-        <button type={step===3&&projectForm.pending?'submit':'button'} form={step===3&&projectForm.pending?projectFormId:undefined} className="primary" data-guide-next disabled={!canAdvance||finishing} onClick={()=>{if(step!==3)navigate(step+1);else if(!projectForm.pending)onClose('completed')}}>{t(step===steps.length-1?'firstUseFinish':'firstUseNext')}</button>
-      </div>
+      <Button variant="ghost" data-guide-skip disabled={finishing||projectForm.busy} onClick={()=>onClose('skipped')}>{t('firstUseSkip')}</Button>
+      <DialogFooter>
+        {step>0&&<Button data-guide-back disabled={finishing||projectForm.busy} onClick={()=>navigate(step-1)}>{t('firstUseBack')}</Button>}
+        {step===0&&target&&<Button variant="ghost" data-guide-detect disabled={agents.checking} onClick={()=>void agents.detect()}>{t('agentSetupDetectAgain')}</Button>}
+        <Button variant="primary" type={step===3&&projectForm.pending?'submit':'button'} form={step===3&&projectForm.pending?projectFormId:undefined} data-guide-next disabled={!canAdvance||finishing} onClick={()=>{if(step!==3)navigate(step+1);else if(!projectForm.pending)onClose('completed')}}>{t(step===steps.length-1?'firstUseFinish':'firstUseNext')}</Button>
+      </DialogFooter>
     </footer>
   </Dialog>
 }

@@ -1,4 +1,5 @@
-import { useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { moveMenuFocus } from './moveMenuFocus'
+import { useId, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 
 /**
  * A button that opens a list in the top layer, anchored to it: Esc or a click outside closes it,
@@ -30,11 +31,7 @@ export function MenuButton({label,button,buttonLabel,title,descriptionId,disable
     }
     if(role==='dialog')return
     if(event.key==='Tab'){close();return}
-    const list=items(), at=list.indexOf(document.activeElement as HTMLButtonElement)
-    const next=event.key==='ArrowDown' ? (at+1)%list.length : event.key==='ArrowUp' ? (at-1+list.length)%list.length
-      : event.key==='Home' ? 0 : event.key==='End' ? list.length-1 : -1
-    if(next<0 || !list.length) return
-    event.preventDefault();list[next].focus()
+    moveMenuFocus(event,items())
   }
   return <>
     <button ref={trigger} type="button" className={`menu-trigger ${className}`} style={anchor} popoverTarget={id} disabled={disabled}
@@ -66,4 +63,16 @@ export function MenuButton({label,button,buttonLabel,title,descriptionId,disable
       {open && children(close)}
     </div>
   </>
+}
+
+/** Ação em MenuButton ou ContextMenu. O contêiner controla o foco e o fechamento. */
+export function MenuItem({danger, ...props}: Pick<ComponentProps<'button'>,
+  'children'|'disabled'|'onClick'|'title'|'aria-label'|'ref'> & {danger?:boolean}) {
+  return <button {...props} type="button" role="menuitem" className={danger?'menu-danger':undefined}/>
+}
+
+/** Valor de uma lista simples. MenuButton controla as setas e o foco. */
+export function MenuOption({selected,...props}:Pick<ComponentProps<'button'>,
+  'children'|'disabled'|'title'|'onClick'> & {selected:boolean}) {
+  return <button {...props} type="button" role="option" aria-selected={selected}/>
 }

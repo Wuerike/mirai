@@ -1,3 +1,4 @@
+import { Button } from '../ui'
 import { t } from '../settings/text'
 import { appError } from "@mirai/contracts"
 import { useState } from 'react'
@@ -38,8 +39,8 @@ export function Checks({ info, refresh,project }: { project:()=>void; info?: Pul
     const remote=info.reason==='githubOriginMissing'||info.reason==='theOriginRemoteIsNotOnGithub'
     const setup=info.reason==='githubSignIn'||info.reason==='installTheGithubCliGhToSeePull'
     return <div className="explorer-empty"><p role="alert">{info.error}</p>
-      {remote?<button type="button" onClick={project}>{t('viewProjectSetup')}</button>:
-        !setup&&<button type="button" onClick={refresh}><Icon name="refresh"/>{t('retryQuery')}</button>}
+      {remote?<Button onClick={project}>{t('viewProjectSetup')}</Button>:
+        !setup&&<Button onClick={refresh}><Icon name="refresh"/>{t('retryQuery')}</Button>}
     </div>
   }
   if (!info.pr) return <div className="explorer-empty"><p>{info.branch ? t('noPullRequestForBranch', info.branch) : t('theCheckoutIsNotOnABranch')}</p></div>
@@ -71,7 +72,7 @@ export function Checks({ info, refresh,project }: { project:()=>void; info?: Pul
       <header className="change-group-head"><h2>{t('comments')} <span className="explorer-count">{comments.length}</span></h2></header>
       {comments.length > 0 && <fieldset className="segmented"><legend className="sr-only">{t('filterComments')}</legend>
         {([['all', t('allCommentsCount', comments.length)], ['people', t('peopleCommentsCount', people)], ['bots', `Bots ${bots}`]] as const).map(([id, label]) =>
-          <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}</button>)}
+          <Button key={id} aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}</Button>)}
       </fieldset>}
       {!comments.length && <p className="explorer-note">{t('noComments')}</p>}
       {shown.map(c => <article key={`${c.kind}-${c.author}-${c.at}-${c.url}`} className="pr-comment">

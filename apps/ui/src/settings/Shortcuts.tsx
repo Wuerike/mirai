@@ -1,5 +1,4 @@
-import {MenuButton} from '../ui/Menu'
-import {Dialog} from '../ui/Dialog'
+import { Check, Select, Input, MenuItem, Button, IconButton, DialogFooter, MenuButton, Dialog } from '../ui'
 import {Icon} from '../Icon'
 import {useRef,useState} from 'react'
 import {assignmentId,normalizeKey,validRule,type Assignment,type Rule} from '../../../../packages/contracts/src/bindings'
@@ -193,21 +192,21 @@ export function Shortcuts({only,embedded=false,searchable=!embedded,filters,setF
      <legend>{categoryLabel}</legend>
      <div className="shortcut-category-options">
       {categoryOrder.map(category=><label key={category}>
-       <input type="checkbox" data-menu-focus data-category-filter={category} checked={categoryFilter.includes(category)} onChange={e=>setFilters({...filters,categories:e.target.checked?[...categoryFilter,category]:categoryFilter.filter(item=>item!==category)})}/>
+       <Check data-menu-focus data-category-filter={category} checked={categoryFilter.includes(category)} onChange={e=>setFilters({...filters,categories:e.target.checked?[...categoryFilter,category]:categoryFilter.filter(item=>item!==category)})}/>
        <span>{categories[category][lang]}</span>
        <small>{categoryCounts.get(category)?.length??0}</small>
       </label>)}
      </div>
     </fieldset>
     <div className="shortcut-filter-options">
-     <label>{t('context')}<select data-filter-scope value={scope??''} onChange={e=>setFilters({...filters,scope:(e.target.value||undefined) as Scope|undefined})}><option value="">{local('Todos','All')}</option>{Object.entries(scopes).map(([id,value])=><option key={id} value={id}>{value.label}</option>)}</select></label>
-     <label>{originLabel}<select data-filter-origin value={origin??''} onChange={e=>setFilters({...filters,origin:(e.target.value||undefined) as CommandOrigin|undefined})}><option value="">{local('Todos','All')}</option>{Object.entries(origins).map(([id,value])=><option key={id} value={id}>{value}</option>)}</select></label>
-     <label>{stateLabel}<select data-filter-state value={state??''} onChange={e=>setFilters({...filters,state:(e.target.value||undefined) as ShortcutState|undefined})}><option value="">{local('Todos','All')}</option>{Object.entries(states).filter(([id])=>id!=='modified').map(([id,value])=><option key={id} value={id}>{value}</option>)}</select></label>
-     <label>{editableLabel}<select data-filter-editable value={editability??''} onChange={e=>setFilters({...filters,editable:(e.target.value||undefined) as 'editable'|'readonly'|undefined})}><option value="">{local('Todos','All')}</option><option value="editable">{local('Editável','Editable')}</option><option value="readonly">{local('Somente leitura','Read-only')}</option></select></label>
+     <label>{t('context')}<Select data-filter-scope value={scope??''} onChange={e=>setFilters({...filters,scope:(e.target.value||undefined) as Scope|undefined})}><option value="">{local('Todos','All')}</option>{Object.entries(scopes).map(([id,value])=><option key={id} value={id}>{value.label}</option>)}</Select></label>
+     <label>{originLabel}<Select data-filter-origin value={origin??''} onChange={e=>setFilters({...filters,origin:(e.target.value||undefined) as CommandOrigin|undefined})}><option value="">{local('Todos','All')}</option>{Object.entries(origins).map(([id,value])=><option key={id} value={id}>{value}</option>)}</Select></label>
+     <label>{stateLabel}<Select data-filter-state value={state??''} onChange={e=>setFilters({...filters,state:(e.target.value||undefined) as ShortcutState|undefined})}><option value="">{local('Todos','All')}</option>{Object.entries(states).filter(([id])=>id!=='modified').map(([id,value])=><option key={id} value={id}>{value}</option>)}</Select></label>
+     <label>{editableLabel}<Select data-filter-editable value={editability??''} onChange={e=>setFilters({...filters,editable:(e.target.value||undefined) as 'editable'|'readonly'|undefined})}><option value="">{local('Todos','All')}</option><option value="editable">{local('Editável','Editable')}</option><option value="readonly">{local('Somente leitura','Read-only')}</option></Select></label>
     </div>
     <div className="shortcut-filter-actions">
-     <button type="button" className="ghost-button" data-clear-shortcut-filters disabled={!activeFilters.length} onClick={clearFilters}>{clearLabel}</button>
-     <button type="button" data-close-shortcut-filters onClick={close}>{local('Concluir','Done')}</button>
+     <Button variant="ghost" data-clear-shortcut-filters disabled={!activeFilters.length} onClick={clearFilters}>{clearLabel}</Button>
+     <Button data-close-shortcut-filters onClick={close}>{local('Concluir','Done')}</Button>
     </div>
   </>}
  </MenuButton>
@@ -215,7 +214,7 @@ export function Shortcuts({only,embedded=false,searchable=!embedded,filters,setF
    <div className="shortcut-search">
     <div className="shortcut-search-controls" ref={searchControls}>
      {searchable&&<>
-     <input type="search" name="command-search" data-shortcut-search ref={searchInput} autoComplete="off"
+     <Input type="search" name="command-search" data-shortcut-search ref={searchInput} autoComplete="off"
       aria-label={capturing?local('Pressione a combinação para buscar','Press the key combination to search'):searchLabel}
       placeholder={capturing?local('Pressione as teclas…','Press keys…'):searchLabel}
       value={capturing&&!captureSequence.current?'':filters.query} readOnly={capturing} data-key-capture={capturing?'search':undefined}
@@ -227,9 +226,7 @@ export function Shortcuts({only,embedded=false,searchable=!embedded,filters,setF
        const next=eventKey(event.nativeEvent)
        if(next&&!event.repeat)record(next)
       }}/>
-     <button type="button" className="icon-button" data-capture-search aria-label={captureLabel} title={captureLabel} aria-pressed={capturing}
-      onPointerDown={event=>{if(capturing)event.preventDefault()}}
-      onClick={()=>{if(capturing)finishCapture();else{captureSequence.current='';setCapturing(true);searchInput.current?.focus()}}}><Icon name="keyboard"/></button>
+     <IconButton icon="keyboard" data-capture-search label={captureLabel} title={captureLabel} aria-pressed={capturing} onPointerDown={event=>{if(capturing)event.preventDefault()}} onClick={()=>{if(capturing)finishCapture();else{captureSequence.current='';setCapturing(true);searchInput.current?.focus()}}}/>
      </>}
      {filterMenu}
     </div>
@@ -241,14 +238,14 @@ export function Shortcuts({only,embedded=false,searchable=!embedded,filters,setF
      </button>)}
     </div>}
    </div>
-   <div className="settings-actions"><button type="button" onClick={()=>expandAll(true)}>{local('Expandir todos','Expand all')}</button><button type="button" onClick={()=>expandAll(false)}>{local('Recolher todos','Collapse all')}</button>
+   <div className="settings-actions"><Button onClick={()=>expandAll(true)}>{local('Expandir todos','Expand all')}</Button><Button onClick={()=>expandAll(false)}>{local('Recolher todos','Collapse all')}</Button>
    </div>
-  {saved&&<div className="settings-actions"><small data-saved-rule role="status">{t('settingsSaved')} · {saved}</small>{undo&&<button type="button" data-undo-shortcut onClick={async()=>{if(await savePreferencePair(undo.base,undo.next)){setUndo(undefined);setSaved('')}}}>{t('undoSetting')}</button>}</div>}
+  {saved&&<div className="settings-actions"><small data-saved-rule role="status">{t('settingsSaved')} · {saved}</small>{undo&&<Button data-undo-shortcut onClick={async()=>{if(await savePreferencePair(undo.base,undo.next)){setUndo(undefined);setSaved('')}}}>{t('undoSetting')}</Button>}</div>}
   {error&&<p role="alert">{error}</p>}
   {diagnostic&&<section data-diagnostic><p role="status">{diagnostic.summary}</p><details><summary>{t('technicalInfo')}</summary><pre>{diagnostic.detail}</pre></details></section>}
   <p className="shortcut-count" role="status">{matching.length===0?t('noCommandsFound'):matching.length===1?t('oneCommandFound'):t('commandsFoundCount',matching.length)}</p>
   {!actions.length&&<p role="status">{t('loadingShortcuts')}</p>}
-  {!!actions.length&&!matching.length&&<button type="button" onClick={()=>{finishCapture();setFilters({query:'',categories:[]});searchInput.current?.focus()}}>{filters.query?t('clearSearch'):local('Limpar filtros','Clear filters')}</button>}
+  {!!actions.length&&!matching.length&&<Button onClick={()=>{finishCapture();setFilters({query:'',categories:[]});searchInput.current?.focus()}}>{filters.query?t('clearSearch'):local('Limpar filtros','Clear filters')}</Button>}
   {[...groups].map(([category,entries])=><details key={category} data-shortcut-category={category} className="shortcut-group" open={openGroups.has(category)} onToggle={event=>{toggleGroup(category,event.currentTarget.open)}}>
    <summary>{categories[category][lang]} <small>({entries.length})</small></summary>
    {[...new Set(entries.map(action=>action.subcategory))].map(sub=><section className="shortcut-subcategory" key={sub}><h3>{subcategories[sub]?.[lang]??sub}</h3><div className="settings-card shortcut-card">
@@ -274,19 +271,19 @@ export function Shortcuts({only,embedded=false,searchable=!embedded,filters,setF
         </div>
         <small className="shortcut-condition" title={item.rule.when}>{scopes[binding.scope].label} · {item.rule.when||local('Sempre','Always')}</small>
         {!action.readonly&&<div className="shortcut-row-actions"><MenuButton role="menu" label={action.row.label} buttonLabel={action.row.label} button="…" className="shortcut-actions">{close=><>
-         {(['primary',item.disabled?'enable':'disable','remove'] as const).map(op=><button type="button" role="menuitem" key={op} data-rule-action={op} onClick={()=>{close();void operate(action,item,op)}}>{t(({primary:'rulePrimary',enable:'ruleEnable',disable:'ruleDisable',remove:'remove'} as const)[op])}</button>)}
-         <button type="button" role="menuitem" data-rule-action="duplicate" onClick={event=>{close();openEditor(action,item,event.currentTarget.closest('[data-assignment-id]')?.querySelector<HTMLElement>('.shortcut-chip')??event.currentTarget,true)}}>{local('Duplicar','Duplicate')}</button>
+         {(['primary',item.disabled?'enable':'disable','remove'] as const).map(op=><MenuItem key={op} data-rule-action={op} onClick={()=>{close();void operate(action,item,op)}}>{t(({primary:'rulePrimary',enable:'ruleEnable',disable:'ruleDisable',remove:'remove'} as const)[op])}</MenuItem>)}
+         <MenuItem data-rule-action="duplicate" onClick={event=>{close();openEditor(action,item,event.currentTarget.closest('[data-assignment-id]')?.querySelector<HTMLElement>('.shortcut-chip')??event.currentTarget,true)}}>{local('Duplicar','Duplicate')}</MenuItem>
          {action.items.length>1&&<>
-          <button type="button" role="menuitem" data-move="up" disabled={action.items.indexOf(item)===0} onClick={()=>{close();void reorder(action,item.id,action.items.indexOf(item)-1)}}>{local('Mover para cima','Move up')}</button>
-          <button type="button" role="menuitem" data-move="down" disabled={action.items.indexOf(item)===action.items.length-1} onClick={()=>{close();void reorder(action,item.id,action.items.indexOf(item)+1)}}>{local('Mover para baixo','Move down')}</button>
+          <MenuItem data-move="up" disabled={action.items.indexOf(item)===0} onClick={()=>{close();void reorder(action,item.id,action.items.indexOf(item)-1)}}>{local('Mover para cima','Move up')}</MenuItem>
+          <MenuItem data-move="down" disabled={action.items.indexOf(item)===action.items.length-1} onClick={()=>{close();void reorder(action,item.id,action.items.indexOf(item)+1)}}>{local('Mover para baixo','Move down')}</MenuItem>
          </>}
-         {action.rows.some(row=>row.defaultKey)&&<button type="button" role="menuitem" data-rule-action="restore" onClick={()=>{close();void operate(action,item,'restore')}}>{t('restorePreference')}</button>}
-         <button type="button" role="menuitem" data-diagnose onClick={event=>{close();diagnose(action,item,event.currentTarget)}}>{t('shortcutDiagnostic')}</button>
+         {action.rows.some(row=>row.defaultKey)&&<MenuItem data-rule-action="restore" onClick={()=>{close();void operate(action,item,'restore')}}>{t('restorePreference')}</MenuItem>}
+         <MenuItem data-diagnose onClick={event=>{close();diagnose(action,item,event.currentTarget)}}>{t('shortcutDiagnostic')}</MenuItem>
         </>}</MenuButton></div>}
        </div>
       })}
       {!action.items.length&&<KeyChips value=""/>}
-      {!action.readonly&&<div className="shortcut-row-actions shortcut-add-actions"><button type="button" data-add-shortcut className="ghost-button" onClick={event=>openEditor(action,undefined,event.currentTarget)}>{local('Adicionar atalho','Add shortcut')}</button>{action.modified&&<button type="button" data-restore-command className="icon-button" title={t('restorePreference')} aria-label={t('restorePreference')} onClick={()=>void operate(action,undefined,'restore')}><Icon name="restore"/></button>}</div>}
+      {!action.readonly&&<div className="shortcut-row-actions shortcut-add-actions"><Button variant="ghost" data-add-shortcut onClick={event=>openEditor(action,undefined,event.currentTarget)}>{local('Adicionar atalho','Add shortcut')}</Button>{action.modified&&<IconButton icon="restore" data-restore-command title={t('restorePreference')} label={t('restorePreference')} onClick={()=>void operate(action,undefined,'restore')}/>}</div>}
      </div>
      {editing?.action.id===action.id&&draft&&<ShortcutEditor key={editing.item?.id??'new'} rule={draft} onChange={setDraft} valid={valid} changed={changed} busy={busy}
        shared={draft?.key?actions.filter(other=>other.id!==action.id&&other.items.some(item=>normalizeKey(item.rule.key)===normalizeKey(draft.key))&&!conflicts.some(conflict=>conflict.action.id===other.id)).map(other=>other.row.label):[]} conflicts={conflicts.map(({action,item})=>action.row.label+' ('+scopes[action.row.scope].label+' · '+(item.rule.when??local('Sempre','Always'))+')')} error={!conditionValid?local('Condição inválida ou não suportada.','Invalid or unsupported condition.'):duplicate?local('Esta atribuição já existe.','This assignment already exists.'):error||undefined}
@@ -297,13 +294,13 @@ export function Shortcuts({only,embedded=false,searchable=!embedded,filters,setF
   {restoreConflict&&<Dialog label={local('Conflito de atalhos','Shortcut conflict')} onClose={()=>setRestoreConflict(undefined)}>
    <h2>{local('Conflito de atalhos','Shortcut conflict')}</h2>
    <p role="alert">{t('shortcutAlreadyAssigned',restoreConflict.conflicts.map(({action,item})=>action.row.label+' · '+item.rule.key+' · '+(item.rule.when??local('Sempre','Always'))).join(', '))}</p>
-   <div className="dialog-actions"><button type="button" onClick={()=>setRestoreConflict(undefined)}>{t('cancel')}</button><button type="button" className="primary" data-reassign-restore onClick={async()=>{const {action,item,op,conflicts}=restoreConflict;setRestoreConflict(undefined);if(await operate(action,item,op,conflicts.map(conflict=>conflict.item))&&editing?.action.id===action.id)closeEditor()}}>{local('Reatribuir','Reassign')}</button></div>
+   <DialogFooter><Button onClick={()=>setRestoreConflict(undefined)}>{t('cancel')}</Button><Button variant="primary" data-reassign-restore onClick={async()=>{const {action,item,op,conflicts}=restoreConflict;setRestoreConflict(undefined);if(await operate(action,item,op,conflicts.map(conflict=>conflict.item))&&editing?.action.id===action.id)closeEditor()}}>{local('Reatribuir','Reassign')}</Button></DialogFooter>
   </Dialog>}
   {pending&&<Dialog label={local('Alterações pendentes','Pending changes')} onClose={()=>setPending(undefined)}>
    <h2>{local('Salvar alterações do atalho?','Save shortcut changes?')}</h2>
-   <div className="dialog-actions"><button type="button" onClick={()=>setPending(undefined)}>{local('Continuar editando','Continue editing')}</button>
-    <button type="button" onClick={()=>beginEditor(pending)}>{local('Descartar','Discard')}</button>
-    <button type="button" className="primary" disabled={!valid||busy||!!conflicts.length} onClick={()=>void save(false,pending)}>{t('save')}</button></div>
+   <DialogFooter><Button onClick={()=>setPending(undefined)}>{local('Continuar editando','Continue editing')}</Button>
+    <Button onClick={()=>beginEditor(pending)}>{local('Descartar','Discard')}</Button>
+    <Button variant="primary" disabled={!valid||busy||!!conflicts.length} onClick={()=>void save(false,pending)}>{t('save')}</Button></DialogFooter>
   </Dialog>}
  </section>
 }

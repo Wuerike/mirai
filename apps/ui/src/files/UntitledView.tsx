@@ -1,3 +1,4 @@
+import { Button } from '../ui'
 import { lazy, Suspense, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type Ref } from 'react'
 import { tabKey, type UntitledTab } from '@mirai/contracts'
 import { t } from '../settings/text'
@@ -46,7 +47,7 @@ export function UntitledView({file,editorRef,saveRef,onSaved}:{file:UntitledTab;
   }}>
     <div className="file-bar">
       <nav className="file-crumbs" aria-label={t('filePath')}><span>{name}</span></nav>
-      <button type="button" className="file-save" disabled={!draft||naming} onClick={()=>setNaming(true)}>{t('save')}</button>
+      <Button size="xs" disabled={!draft||naming} onClick={()=>setNaming(true)}>{t('save')}</Button>
     </div>
     <div className="file-body">
       {draft&&<Suspense><CodeEditor tab={tabKey(file)} path={name} value={draft.content} onChange={text=>void editor.edit(text)} onCursor={setCursor} handle={value=>{
@@ -55,7 +56,7 @@ export function UntitledView({file,editorRef,saveRef,onSaved}:{file:UntitledTab;
         else if(editorRef)editorRef.current=value
       }}/></Suspense>}
       {!!error&&<p className="file-error" role="alert">{errorText(error)}
-        {!draft&&<button type="button" onClick={()=>void editor.refresh()}>{t('tryAgain')}</button>}
+        {!draft&&<Button onClick={()=>void editor.refresh()}>{t('tryAgain')}</Button>}
       </p>}
     </div>
     <footer className="file-status">

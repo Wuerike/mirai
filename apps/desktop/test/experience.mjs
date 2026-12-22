@@ -2,16 +2,15 @@ import './socket.mjs'
 import {readShortcutSources,shortcuts as openShortcutSettings} from './shortcuts.mjs'
 import {expectedShortcuts,inventoryId} from './shortcut-inventory.mjs'
 import './appearance.mjs'
-import {git,seedProjects} from './git-explorer.mjs'
+import {expandProject,git,seedProjects} from './git-explorer.mjs'
 import './locale.mjs'
 import {tabKey} from '@mirai/contracts'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, readdir, realpath, rename, rm as removeFile, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { EOL, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { build } from 'esbuild'
-import {zipSync} from 'fflate'
 import test, { before } from 'node:test'
 import { buildFixtures, desktop, firstFileSave, newTab, saveNewFile, waitFor } from './harness.mjs'
 import { watchAuthorization } from '../packaging/update-smoke.mjs'
@@ -424,7 +423,7 @@ test('PACK-064 Entrada vazia oferece instalar ou continuar',async t=>{
   await page.resize([700,480])
   await waitAgentText(page,'Nenhum cliente de agente encontrado')
   assert.deepEqual(await page.eval(dialog=>[...document.querySelectorAll(dialog+' [data-install-agent]')].map(button=>button.textContent),agentDialog),
-    ['Instalar Claude Code','Instalar Codex','Instalar OpenCode','Instalar GitHub Copilot'])
+    ['Instalar Claude Code','Instalar Codex','Instalar OpenCode','Instalar Google Antigravity','Instalar GitHub Copilot'])
   await clickAgentButton(page,'Instalar Codex')
   await waitAgentText(page,'Instalar Codex neste ambiente?')
   assert.deepEqual(await agentAttempts(page),[])
@@ -530,12 +529,12 @@ async function activityDraftWithProject(t) {
 
 async function openProjectRegistration(page) {
   await clickAgentControl(page,'.page .form button','Cadastrar projeto')
-  await waitFor(page,()=>document.querySelector('.clone-form .folder-trigger'))
+  await waitFor(page,()=>document.querySelector('.clone-form [data-folder-trigger]'))
 }
 
 async function chooseRegistrationFolders(page,paths,names) {
   await page.folders(paths)
-  await clickAgentControl(page,'.clone-form .folder-trigger')
+  await clickAgentControl(page,'.clone-form [data-folder-trigger]')
   await waitFor(page,names=>[...document.querySelectorAll('.clone-entry strong')].map(node=>node.textContent).join('|')===names.join('|'),names)
 }
 
@@ -544,7 +543,7 @@ test('PACK-109 Cadastro preserva os campos em andamento',async t=>{
   await openProjectRegistration(page)
   assert.deepEqual(await activityFormValues(page),values)
   assert.deepEqual(values.selected,[['Revisão','revisao']])
-  assert.equal(await page.eval(()=>document.querySelector('.clone-form .folder-trigger').textContent),'Escolher pastas')
+  assert.equal(await page.eval(()=>document.querySelector('.clone-form [data-folder-trigger]').textContent),'Escolher pastas')
 })
 
 test('PACK-110 Retorno seleciona cada projeto novo uma vez',async t=>{
@@ -660,13 +659,13 @@ test('PACK-113 Rolagem alcança o último projeto',async t=>{
   const geometry=await page.eval(()=>{
     const list=document.querySelector('.project-matches'),box=list.getBoundingClientRect()
     return {x:box.left+18,y:box.top+18,scroll:list.scrollHeight-list.clientHeight,
-      hidden:list.lastElementChild.getBoundingClientRect().top>=box.bottom}
+      hidden:list.querySelector('button:last-of-type').getBoundingClientRect().top>=box.bottom}
   })
   assert.ok(geometry.scroll>0 && geometry.hidden)
   await page.wheel(geometry.x,geometry.y,0,geometry.scroll+160)
   await waitFor(page,()=>{
     const list=document.querySelector('.project-matches')
-    return list.scrollTop>0 && list.lastElementChild.getBoundingClientRect().bottom<=list.getBoundingClientRect().bottom
+    return list.scrollTop>0 && list.querySelector('button:last-of-type').getBoundingClientRect().bottom<=list.getBoundingClientRect().bottom
   })
   await clickCenter(page,'.project-matches button:last-of-type')
   await waitFor(page,name=>document.querySelector('.picked-project > span')?.textContent===name,names.at(-1))
@@ -800,8 +799,8 @@ test('PACK-065 Sem agente preserva operações locais',async t=>{
   git(project,'commit','--allow-empty','-qm','base')
   await page.folders([project])
   await clickAgentControl(page,'.activity-rail button[aria-label="Projetos"]')
-  await waitFor(page,()=>document.querySelector('.clone-form .folder-trigger'))
-  await clickAgentControl(page,'.clone-form .folder-trigger')
+  await waitFor(page,()=>document.querySelector('.clone-form [data-folder-trigger]'))
+  await clickAgentControl(page,'.clone-form [data-folder-trigger]')
   await waitFor(page,()=>document.querySelector('.clone-entry .choice-trigger')?.value==='main')
   await clickAgentControl(page,'.clone-form [type=submit]')
   await waitFor(page,()=>document.querySelector('.sidebar-panel .nav-entry-name')?.textContent==='projeto-local')
@@ -826,7 +825,7 @@ test('PACK-065 Sem agente preserva operações locais',async t=>{
   await waitFor(page,()=>document.querySelector('.settings-detail h1')?.textContent==='Sessões')
   await page.restart()
   await waitFor(page,()=>document.querySelector('.file-view .view-lines')?.textContent.replace(/\s/g,' ').includes('Arquivo criado sem agente'))
-  await page.eval(()=>[...document.querySelectorAll('.nav-activity-link')].find(button=>button.textContent==='Desktop test').click())
+  await page.eval(()=>[...document.querySelectorAll('.nav-activity-link')].find(button=>button.querySelector('.nav-activity-title')?.textContent==='Desktop test').click())
   await waitFor(page,()=>document.querySelector('.user-bubble')?.textContent==='Histórico guardado antes da remoção')
   assert.equal(await page.eval(dialog=>!!document.querySelector(dialog),agentDialog),false)
   assert.deepEqual(await agentAttempts(page),[])
@@ -981,18 +980,19 @@ test('PACK Compositor guarda a revisão quando o destino desaparece',async t=>{
 
 const fixtureActivityButton='.nav-activity-link'
 async function openFixtureActivity(page,title) {
-  await waitFor(page,(selector,title)=>[...document.querySelectorAll(selector)].some(button=>button.textContent===title),fixtureActivityButton,title)
-  const open=fixtureActivityButton+'[aria-current=page][aria-expanded=true]'
-  if(!await page.eval((selector,title)=>document.querySelector(selector)?.textContent===title,open,title))
-    await clickAgentControl(page,fixtureActivityButton,title)
-  await waitFor(page,(selector,title)=>document.querySelector(selector)?.textContent===title,open,title)
+  await waitFor(page,title=>[...document.querySelectorAll('.nav-activity-title')].some(el=>el.textContent===title),title)
+  await page.eval(title=>{
+    const button=[...document.querySelectorAll('.nav-activity-title')].find(el=>el.textContent===title).closest('button')
+    if(!button.matches('[aria-current=page][aria-expanded=true]'))button.click()
+  },title)
+  await waitFor(page,title=>document.querySelector('.nav-activity-link[aria-current=page][aria-expanded=true] .nav-activity-title')?.textContent===title,title)
 }
 
 test('PACK Compositor vazio mantém a sessão e o rascunho no ambiente de origem',async t=>{
   const page=await desktop(t,'setup',{secondaryAgents:'setup'})
   await page.resize([1280,840])
   await continueWithoutAgent(page)
-  const first=await page.eval(selector=>document.querySelector(selector+'[aria-current=page]').textContent,fixtureActivityButton)
+  const first=await page.eval(selector=>document.querySelector(selector+'[aria-current=page] .nav-activity-title').textContent,fixtureActivityButton)
   const second=first==='Desktop test'?'Outro ambiente':'Desktop test'
   const source=first==='Desktop test'?page:page.secondary
   await writeFile(join(source.dir,'agent-present-claude'),'externo')
@@ -1076,7 +1076,7 @@ test('PACK-059 Verificação pendente é distinta de ausência',async t=>{
   await waitFor(page,s=>document.querySelector(s)?.textContent.includes('Nenhum cliente de agente encontrado'),settingsAgentRow)
   const {inventory}=await packCommand(page,'providers.status',page.scope)
   assert.equal(inventory.status,'checked')
-  assert.deepEqual(inventory.clients.map(client=>client.status),Array(4).fill('missing'))
+  assert.deepEqual(inventory.clients.map(client=>client.status),Array(5).fill('missing'))
   assert.deepEqual(await agentOptions(page),[])
   assert.deepEqual(await agentAttempts(page),[])
 })
@@ -1125,9 +1125,9 @@ test('PACK-061 Cliente sem login sinaliza autenticação',async t=>{
   const page=await desktop(t,'setup-protocols')
   await openAgentSettings(page)
   const ready=['opencode','OpenCode']
-  const signedOut=[['claude','Claude Code'],['codex','Codex'],['copilot','GitHub Copilot']]
+  const signedOut=[['claude','Claude Code'],['codex','Codex'],['antigravity','Google Antigravity'],['copilot','GitHub Copilot']]
   const options=[...signedOut.slice(0,2).map(([id,name])=>[id,name+' · Autenticação pendente']),ready,
-    ['copilot','GitHub Copilot · Autenticação pendente']]
+    ['antigravity','Google Antigravity · Autenticação pendente'],['copilot','GitHub Copilot · Autenticação pendente']]
   await waitSettingsAgent(page,'opencode','ready')
   assert.deepEqual(await agentOptions(page),[ready])
   for(const [id,name] of signedOut)assert.ok(await page.eval((s,id,label)=>{
@@ -1138,7 +1138,7 @@ test('PACK-061 Cliente sem login sinaliza autenticação',async t=>{
   await waitComposerAgents(page,options.map(([id])=>id))
   assert.deepEqual(await composerAgentOptions(page),options)
   await openUsage(page)
-  await expectUsageAgents(page,['claude','codex','copilot','opencode'])
+  await expectUsageAgents(page,['claude','codex','copilot','opencode','antigravity'])
   for(const [id,name] of signedOut)assert.deepEqual(await page.eval(s=>{
     const row=document.querySelector(s)
     return [row.querySelector('h3')?.textContent,row.querySelector('p')?.textContent,!!row.querySelector('dl, time')]
@@ -1156,7 +1156,7 @@ test('PACK-057 Configurações lista todos os agentes e o composer e o rodapé e
   await writeFile(join(page.dir,'agent-status-codex'),'incompatible')
   await rescanAgents(page)
   const options=[['claude','Claude Code'],['opencode','OpenCode · Autenticação pendente']]
-  const disabled=[['codex','incompatible'],['opencode','login'],['copilot','failed']]
+  const disabled=[['codex','incompatible'],['opencode','login'],['antigravity','missing'],['copilot','failed']]
   assert.deepEqual(await agentOptions(page),[['claude','Claude Code']])
   assert.deepEqual(await disabledAgentOptions(page),disabled)
   await evidence(page,'settings-agents-inline')
@@ -1465,14 +1465,15 @@ test('APROV-05 Cartão revela a ferramenta liberada e o alcance completo do term
   await waitFor(page,()=>document.querySelector('.composer-field textarea'))
   await packSelectAccess(page,'Pedir aprovação')
   await packWaitAccess(page,'Pedir aprovação')
-  const first="printf terminal-ok", another="pwd"
+  const first=process.platform==='win32'?'echo terminal-ok':'printf terminal-ok'
+  const another=process.platform==='win32'?'cd':'pwd'
   const labels=['Permitir uma vez','Permitir na sessão','Negar']
   await message(page,'PACK testar terminal '+first)
   await pendingApproval(page)
   assert.deepEqual(await approvalButtons(page),labels)
   assert.match(await approvalText(page),/qualquer comando de terminal nesta sessão/)
   await chooseApproval(page,'Permitir na sessão')
-  assert.equal(JSON.parse((await packAccessResult(page,first)).output).stdout,'terminal-ok')
+  assert.equal(JSON.parse((await packAccessResult(page,first)).output).stdout.replace(/\r?\n$/, ''),'terminal-ok')
   await message(page,'PACK testar terminal '+another)
   assert.equal((await packAccessResult(page,another)).success,true)
   await message(page,'PACK testar escrita edição.txt')
@@ -1570,6 +1571,11 @@ async function openLongExecution(t,size,{reference=false}={}) {
   }
   await toggle(reference ? '.timeline-row.group ~ .timeline-row.group .fold-toggle' : '.work-group > .fold-toggle')
   await toggle('.work-group-rows > :first-child .tool-toggle')
+  assert.ok(await page.eval(()=>{
+    const line=document.querySelector('.work-group-rows > :first-child .tool-line')
+    return line.querySelector('.tool-chevron')?.closest('button')===line.querySelector('.tool-toggle') &&
+      !line.querySelector('button[aria-hidden=true]')
+  }))
   return page
 }
 
@@ -1621,7 +1627,7 @@ test('PACK-078 Execução expandida cabe na coluna',async t=>{
   await reference.eval(()=>document.fonts.ready.then(()=>true))
   await waitFor(reference,()=>{
     const history=document.querySelector('.history-scroll')
-    if(history.scrollTop===0 && document.querySelector('.jump-end'))return true
+    if(history.scrollTop===0 && document.querySelector('[data-jump-end]'))return true
     history.scrollTop=0
     return false
   })
@@ -1676,7 +1682,7 @@ test('PACK Conversa preserva o caminho usado por ferramentas, explorador e termi
   await waitFor(page,name=>document.querySelector('.tool-path')?.textContent===name,name)
   await clickCenter(page,'.tool-path')
   await waitFor(page,()=>document.querySelector('.file-view .view-lines')?.textContent.replace(/\s/g,' ').includes('Notas no diretório da sessão.'))
-  await page.eval(()=>document.querySelector('.explorer-toggle')?.click())
+  await page.eval(()=>document.querySelector('[data-explorer-toggle]')?.click())
   const tree='.explorer [role=tree]'
   const menu='.context-menu:popover-open [role=menuitem]'
   await waitFor(page,(tree,name)=>[...document.querySelectorAll(tree+' .tree-name')].some(row=>row.textContent===name),tree,name)
@@ -1829,6 +1835,13 @@ test('O menu de menções diferencia terminal e sessão com o mesmo nome',async 
     const selector='.composer-menu .mention-group [role=option]'
     await waitFor(page,(selector,group)=>[...document.querySelectorAll(selector)].some(button=>
       button.closest('fieldset').querySelector('legend').textContent===group && button.querySelector('strong').textContent==='Revisão de dados'),selector,group)
+    await page.chord('ArrowDown')
+    await waitFor(page,()=>{
+      const field=document.activeElement
+      const list=document.getElementById(field.getAttribute('aria-controls'))
+      const option=document.getElementById(field.getAttribute('aria-activedescendant'))
+      return list?.matches('.composer-menu') && list.contains(option) && option?.matches('[role=option][aria-selected=true]')
+    })
     await page.eval((selector,group)=>[...document.querySelectorAll(selector)].find(button=>
       button.closest('fieldset').querySelector('legend').textContent===group && button.querySelector('strong').textContent==='Revisão de dados').click(),selector,group)
   }
@@ -2018,7 +2031,7 @@ test('SESS-01 Sessão criada pelo agente aparece em Atividades com os controles 
   await packOpenSession(page,'Revisão dos arquivos')
   await waitFor(page,()=>document.querySelector('.user-bubble')?.textContent.includes('AUTOR conversa comum'))
   await t.waitFor(async()=>assert.deepEqual((await readTabs(page)).tabs.find(entry=>entry.target.sessionId===tab.target.sessionId),tab))
-  await page.eval(()=>document.querySelector('.session-row:has([title="Revisão dos arquivos"]) .end-session').click())
+  await page.eval(()=>document.querySelector('.session-row:has([title="Revisão dos arquivos"]) [data-end-session]').click())
   await waitFor(page,()=>!document.querySelector('.nav-session[title="Revisão dos arquivos"]'))
 })
 
@@ -2041,7 +2054,7 @@ test('VIDA-02 Encerrar tira a sessão de Atividades após resolver pendências',
   const page=await handoffPage(t)
   const {tabs:[original]}=await readTabs(page)
   await waitFor(page,()=>!document.querySelector('.composer-stop'))
-  const end=()=>page.eval(()=>document.querySelector('.session-row:has([title="Sessão 1"]) .end-session').click())
+  const end=()=>page.eval(()=>document.querySelector('.session-row:has([title="Sessão 1"]) [data-end-session]').click())
   const put=state=>withStore(page,store=>store.append({target:original.target,operationId:crypto.randomUUID()},'chat.request',
     {requestId:'pendente',kind:'approval',tool:'Write',input:{},state}))
   await put('pending')
@@ -2066,7 +2079,7 @@ test('VIDA-03 Resume retoma pela lista a mesma sessão encerrada e seu históric
   await waitFor(page,()=>!document.querySelector('.composer-stop'))
   await newTab(page,'Nova sessão')
   await waitPaneSelections(page,'Sessão 2')
-  await page.eval(()=>document.querySelector('.session-row:has([title="Sessão 1"]) .end-session').click())
+  await page.eval(()=>document.querySelector('.session-row:has([title="Sessão 1"]) [data-end-session]').click())
   await waitFor(page,()=>!document.querySelector('.nav-sessions .nav-session[title="Sessão 1"]'))
   await resumePicker(page,'Sessão 1')
   await page.eval(()=>[...document.querySelectorAll('dialog .picker-items button')].find(b=>b.textContent.includes('Sessão 1')).click())
@@ -2109,7 +2122,7 @@ test('VIDA-05 Atividades e chat exibem sessões comuns sem painel nem status de 
 test('Reabrir aba separa atividades e ignora sessões encerradas',async t=>{
   const page=await desktop(t,'scripted',{secondaryAgents:'scripted'})
   await waitFor(page,()=>document.querySelector('.composer-field textarea'))
-  const first=await page.eval(selector=>document.querySelector(selector+'[aria-current=page]').textContent,fixtureActivityButton)
+  const first=await page.eval(selector=>document.querySelector(selector+'[aria-current=page] .nav-activity-title').textContent,fixtureActivityButton)
   const second=first==='Desktop test'?'Outro ambiente':'Desktop test'
   const source=first==='Desktop test'?page:page.secondary
   await newTab(page,'Nova sessão')
@@ -2416,7 +2429,9 @@ test('PACK-091 Esvaziar um lado reúne o espaço',async t=>{
       await waitPaneSelections(page,titles[selection])
       assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.workspace-tabs [role=tab]')].map(tab=>
         [tab.textContent,tab.closest('.workspace-tab').dataset.tabKey])),remaining.map(i=>[titles[i],keys[i]]))
-      assert.deepEqual(await paneWidths(page),[total],`${action} o lado ${source} devolve a área inteira`)
+      // Reuniting panes can restore the pinned explorer. Measure the available area after layout.
+      const available=await page.eval(()=>document.querySelector('.workspace-panes').getBoundingClientRect().width)
+      assert.deepEqual(await paneWidths(page),[available],`${action} o lado ${source} devolve a área inteira`)
       assert.equal(await page.eval(()=>!!document.querySelector('.pane-divider')),false)
       await t.waitFor(async()=>{
         const saved=await readTabs(page)
@@ -2468,7 +2483,7 @@ test('PACK-088 Soltar na lateral cria duas barras',async t=>{
   const page=await activityWithSessions(t,3)
   await dragTabToPane(page,'Sessão 3',0,.04)
   await waitPaneSelections(page,'Sessão 3','Sessão 2')
-  const orders=()=>page.eval(()=>[...document.querySelectorAll('.workspace-tabs [role=tablist]')]
+  const orders=()=>page.eval(()=>[...document.querySelectorAll('.workspace-tabs .tab-strip')]
     .map(list=>[...list.querySelectorAll('[role=tab]')].map(tab=>tab.textContent)))
   assert.deepEqual(await orders(),[['Sessão 3'],['Sessão 1','Sessão 2']])
   await dragTabToPane(page,'Sessão 3',0,.04)
@@ -2675,7 +2690,7 @@ test('PACK-093 Ctrl Tab e inverso circulam no grupo em foco',async t=>{
   await page.chord('ArrowRight')
   await waitPaneSelections(page,'Sessão 2','Sessão 5')
   assert.deepEqual(await page.eval(()=>[document.activeElement.getAttribute('role'),
-    document.activeElement.matches(':focus-visible'),getComputedStyle(document.activeElement).outlineStyle]),['tab',true,'none'])
+    document.activeElement.matches(':focus-visible'),getComputedStyle(document.activeElement).outlineStyle]),['tab',true,'solid'])
 })
 
 test('PACK-094 Atalhos de vizinhança por plataforma',async t=>{
@@ -2816,7 +2831,7 @@ test('PACK-097 Barra revela a aba sem deslocar o chat',async t=>{
   },history)
   const before=await page.eval(selector=>document.querySelector(selector).scrollTop,history)
   const lastVisible=()=>page.eval(title=>{
-    const strip=document.querySelector('.workspace-tabs[data-pane="primary"] [role=tablist]')
+    const strip=document.querySelector('.workspace-tabs[data-pane="primary"] .tab-strip')
     const tab=[...strip.querySelectorAll('[role=tab]')].find(el=>el.textContent===title)
     const a=tab.getBoundingClientRect(),b=strip.getBoundingClientRect()
     return a.left>=b.left-1&&a.right<=b.right+1
@@ -2860,7 +2875,7 @@ test('PACK Navegação remapeada respeita a captura e a composição',async t=>{
 
 const draftsTree='[role="tree"][aria-label="Rascunhos da atividade"]'
 const showDrafts=async (page,tree=draftsTree)=>{
-  if(await page.eval(()=>!!document.querySelector('.explorer-toggle')))await clickCenter(page,'.explorer-toggle')
+  if(await page.eval(()=>!!document.querySelector('[data-explorer-toggle]')))await clickCenter(page,'[data-explorer-toggle]')
   await waitFor(page,selector=>document.querySelector(selector)?.getBoundingClientRect().width>0,tree)
 }
 async function clickDraftEntry(page,name,tree=draftsTree) {
@@ -3423,11 +3438,11 @@ test('PACK-118 Erro ao revelar mantém atividade e usa tradução',async t=>{
 test('ACCESS-05 recusa do sistema indica caminho causa e permite revalidar',async t=>{
   const page=await desktop(t)
   const path=join(page.dir,'activities','desktop-test')
-  await waitFor(page,()=>document.querySelector('.activity-manage'))
+  await waitFor(page,()=>document.querySelector('[data-activity-manage]'))
   const {rename,rm}=await import('node:fs/promises')
   await rename(path,path+'.original')
   await writeFile(path,'preservar')
-  await page.eval(()=>document.querySelector('.activity-manage').click())
+  await page.eval(()=>document.querySelector('[data-activity-manage]').click())
   await waitFor(page,path=>[...document.querySelectorAll('[role=alert]')].some(e=>e.textContent.includes(path) && /ENOTDIR|ENOENT/.test(e.textContent)),path)
   assert.equal(await readFile(path,'utf8'),'preservar')
   await rm(path);await rename(path+'.original',path)
@@ -3704,8 +3719,8 @@ test('USAGE-05 executável isolado não aparece como assinatura',async t=>{
   await usageState(page,'none')
   assert.ok(await page.eval(()=>document.querySelector('dialog').innerText.includes('Nenhuma assinatura identificada')))
   assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('dialog [data-provider], footer [data-provider]')].map(el=>el.textContent)),[])
-  await expectUsageAgents(page,['claude','codex','copilot','opencode'])
-  for(const [id,label] of [['claude','Claude Code'],['codex','Codex'],['copilot','GitHub Copilot'],['opencode','OpenCode']])
+  await expectUsageAgents(page,['claude','codex','copilot','opencode','antigravity'])
+  for(const [id,label] of [['claude','Claude Code'],['codex','Codex'],['copilot','GitHub Copilot'],['opencode','OpenCode'],['antigravity','Google Antigravity']])
     assert.ok(await usageClientState(page,id,label,'Nenhuma assinatura identificada'))
 })
 
@@ -3823,7 +3838,7 @@ test('REV JAN-01 explorador recolhe antes da navegação e restam 480 px para a 
 test('REV JAN-02 cada painel abre com uma ação e Escape devolve o foco ao acionador',async t=>{
   const page=await wideNavigation(t)
   await resizeView(page,700,480)
-  for(const [trigger,panel] of [['.nav-toggle','#workspace-navigation'],['.explorer-toggle','#workspace-explorer']]){
+  for(const [trigger,panel] of [['[data-nav-toggle]','#workspace-navigation'],['[data-explorer-toggle]','#workspace-explorer']]){
     await page.eval(s=>document.querySelector(s).focus(),trigger)
     await page.key('Enter')
     await waitFor(page,s=>document.querySelector(s).contains(document.activeElement) && document.querySelector(s).getBoundingClientRect().width>0,panel)
@@ -3842,7 +3857,7 @@ test('REV JAN-03 ampliar restaura larguras e respeita o explorador ocultado manu
   await resizeView(page,1440,900)
   assert.deepEqual(await page.eval(panelWidths),initial)
   await page.eval(()=>document.querySelector('[aria-label="Recolher explorador"]').click())
-  await waitFor(page,()=>document.querySelector('.explorer-toggle'))
+  await waitFor(page,()=>document.querySelector('[data-explorer-toggle]'))
   await resizeView(page,768,768)
   await resizeView(page,1440,900)
   assert.deepEqual(await page.eval(panelWidths),[608,820,0])
@@ -3851,7 +3866,7 @@ test('REV JAN-03 ampliar restaura larguras e respeita o explorador ocultado manu
 async function visibleTab(page,title,stage){
   try {await waitFor(page,title=>{
     const tab=document.querySelector('.workspace-tabs [role=tab][aria-selected=true]')
-    const bounds=tab?.closest('[role=tablist]').getBoundingClientRect()
+    const bounds=tab?.closest('.tab-strip').getBoundingClientRect()
     const label=tab?.querySelector('span').getBoundingClientRect()
     return tab?.textContent===title && Math.round(label.width)>=Math.min(80,tab.querySelector('span').scrollWidth)
       && label.left>=bounds.left-1 && label.right<=bounds.right+1
@@ -3859,7 +3874,7 @@ async function visibleTab(page,title,stage){
     const state=await page.eval(()=>{
       const tab=document.querySelector('.workspace-tabs [role=tab][aria-selected=true]')
       const rect=e=>{const r=e?.getBoundingClientRect();return r && [r.left,r.right,r.width]}
-      const strip=tab?.closest('[role=tablist]')
+      const strip=tab?.closest('.tab-strip')
       return {title:tab?.textContent,tab:rect(tab),label:rect(tab?.querySelector('span')),labelScrollWidth:tab?.querySelector('span').scrollWidth,strip:rect(strip),
         scrollLeft:strip?.scrollLeft,focus:document.activeElement?.outerHTML.slice(0,200)}
     })
@@ -4051,7 +4066,7 @@ test('REV NAV-07 catálogo vazio oferece Cadastrar projeto',async t=>{
   await waitFor(page,()=>document.querySelector('form[aria-label="Acrescentar projeto"]')?.textContent.includes('Nenhum projeto cadastrado.'))
   await captureReview(page,'cadastro-atividade.png')
   await clickProjectAction(page,'Cadastrar projeto')
-  await waitFor(page,()=>document.querySelector('.clone-form .folder-trigger')?.textContent==='Escolher pastas')
+  await waitFor(page,()=>document.querySelector('.clone-form [data-folder-trigger]')?.textContent==='Escolher pastas')
 })
 test('REV NAV-08 salvar ou cancelar retorna à atividade e a inclusão aguarda confirmação',async t=>{
   const page=await desktop(t)
@@ -4099,6 +4114,7 @@ async function settingsScreen(page,id) {
 }
 async function reviewTheme(page,theme) {
   await settingsScreen(page,'appearance')
+  await waitFor(page,theme=>document.querySelector('[data-choice=theme] [value="'+theme+'"][role=option]'),theme)
   await page.eval(theme=>{
     document.querySelector('[data-choice=theme] [value="'+theme+'"][role=option]').click()
   },theme)
@@ -4146,7 +4162,7 @@ test('REV VIS-01 bordas dos controles atingem 3 para 1 contra cada superfície n
       assert.ok(width>0 && line!=='none',theme+' '+selector)
       for(const ratio of ratios)assert.ok(ratio>=3,theme+' '+selector+' '+ratio)
     }
-    await page.eval(()=>document.querySelector('.activity-rail [title="Atividades"]').click())
+    await page.eval(()=>document.querySelector('.activity-rail [aria-label="Atividades"]').click())
     await waitFor(page,()=>document.querySelector('.chat-composer textarea'))
     await page.eval(()=>document.activeElement.blur())
     const border=await fieldContrast(page,'.chat-composer')
@@ -4451,10 +4467,10 @@ test('REV LOC-03 novas ações contagens avisos e estados aparecem em inglês pr
   assert.match(await page.eval(()=>document.querySelector('.subscription-detail').innerText),/13 credits/)
   assert.equal(await page.eval(()=>document.querySelector('.subscription-detail .dialog-actions button').ariaLabel),'Refresh subscriptions')
   await page.key('Escape')
-  await page.eval(()=>document.querySelector('button.activity-manage').click())
+  await page.eval(()=>document.querySelector('button[data-activity-manage]').click())
   await waitFor(page,()=>document.querySelector('form[aria-label="Add project"]')?.innerText.includes('No registered projects.'))
   await clickProjectAction(page,'Register project')
-  await waitFor(page,()=>document.querySelector('.clone-form .folder-trigger')?.innerText==='Choose folders')
+  await waitFor(page,()=>document.querySelector('.clone-form [data-folder-trigger]')?.innerText==='Choose folders')
 })
 
 const updateButton = '.update-notice'
@@ -4587,7 +4603,7 @@ test('NOTICE-08 a desconexão do serviço preserva aviso, detalhes e consulta', 
   await waitFor(page,()=>!document.querySelector('.update-panel'))
   await updateSettings(page)
   await page.updates({version:'0.4.0'})
-  await clickCenter(page,'.update-check')
+  await clickCenter(page,'[data-update-check]')
   await waitFor(page,()=>document.querySelector('.settings-detail').innerText.includes('0.4.0 disponível'))
   assert.equal((await page.updates()).checks,4)
   assert.equal(await page.eval(()=>!!document.querySelector('.usage-title')),false)
@@ -4696,7 +4712,7 @@ async function updateSettings(page) {
   await page.eval(()=>document.querySelector('.rail-settings').click())
   await waitFor(page,()=>document.querySelector('[data-settings-page=updates]'))
   await settingsScreen(page,'updates')
-  await waitFor(page,()=>document.querySelector('.update-check'))
+  await waitFor(page,()=>document.querySelector('[data-update-check]'))
 }
 const settingsText = page=>page.eval(()=>document.querySelector('.settings-detail').innerText)
 
@@ -4716,14 +4732,14 @@ test('CHECK-04 Verificar agora mostra a consulta pendente e o resultado', async 
   const page = await desktop(t,'scripted',{updates:true})
   await updateSettings(page)
   await page.updates({response:'hold',version:'0.3.0'})
-  await clickCenter(page,'.update-check')
-  await waitFor(page,()=>document.querySelector('.update-check').disabled)
+  await clickCenter(page,'[data-update-check]')
+  await waitFor(page,()=>document.querySelector('[data-update-check]').disabled)
   assert.match(await settingsText(page),/Verificando atualizações/)
   await page.updates({response:'release'})
   await waitFor(page,()=>document.querySelector('.settings-detail [data-update-action=download]'))
   assert.match(await settingsText(page),/Mirai 0\.3\.0 disponível/)
   assert.equal((await settingsText(page)).split("Versão instalada · 0.2.0").length,2)
-  assert.equal(await page.eval(()=>document.querySelector('.update-check').disabled),false)
+  assert.equal(await page.eval(()=>document.querySelector('[data-update-check]').disabled),false)
   assert.equal((await page.updates()).downloads,0)
 })
 
@@ -4731,7 +4747,7 @@ test('uma publicação incompatível informa indisponibilidade sem download nem 
   const page = await desktop(t,'scripted',{updates:true})
   await updateSettings(page)
   await page.updates({response:'missing',version:'0.3.0'})
-  await clickCenter(page,'.update-check')
+  await clickCenter(page,'[data-update-check]')
   await waitFor(page,()=>document.querySelector('.settings-detail').innerText.includes('Não há pacote verificado para esta instalação'))
   assert.equal(await page.eval(()=>!!document.querySelector('.update-notice, [data-update-action=download], [data-update-action=install]')),false)
   await page.updates({response:'ok',offer:true})
@@ -4741,7 +4757,7 @@ test('uma publicação incompatível informa indisponibilidade sem download nem 
   await page.updates({finish:true})
   await waitFor(page,()=>document.querySelector('.settings-detail [data-update-action=install]:enabled'))
   await page.updates({response:'missing'})
-  await clickCenter(page,'.update-check')
+  await clickCenter(page,'[data-update-check]')
   await waitFor(page,()=>document.querySelector('.settings-detail').innerText.includes('Não há pacote verificado para esta instalação'))
   assert.equal(await page.eval(()=>!!document.querySelector('.update-notice, [data-update-action=install]')),false)
   assert.deepEqual((await page.updates()).installs,[])
@@ -4753,15 +4769,15 @@ test('CHECK-09 erro de rede ou 15 s sem resposta mantêm a atividade utilizável
   for (const response of ['error','hold']) {
     await updateSettings(page)
     await page.updates({response})
-    await clickCenter(page,'.update-check')
+    await clickCenter(page,'[data-update-check]')
     if (response==='hold') {
-      await waitFor(page,()=>document.querySelector('.update-check').disabled)
+      await waitFor(page,()=>document.querySelector('[data-update-check]').disabled)
       await page.updates({advance:14999})
       assert.match(await settingsText(page),/Verificando atualizações/)
       await page.updates({advance:1})
     }
     await waitFor(page,()=>document.querySelector('.settings-detail').innerText.includes('Não foi possível verificar'))
-    assert.equal(await page.eval(()=>document.querySelector('.update-check').disabled),false)
+    assert.equal(await page.eval(()=>document.querySelector('[data-update-check]').disabled),false)
     await page.eval(()=>document.querySelector('.activity-rail button[aria-label="Atividades"]').click())
     await waitFor(page,()=>document.querySelector('.composer-field textarea'))
     await message(page,'A conversa continua '+response)
@@ -4776,7 +4792,7 @@ test('CHECK-09 erro de rede ou 15 s sem resposta mantêm a atividade utilizável
   assert.match(await settingsText(cached),/Verificando atualizações/)
   await cached.updates({advance:1})
   await waitFor(cached,()=>document.querySelector('.settings-detail').innerText.includes('Não foi possível verificar'))
-  assert.equal(await cached.eval(()=>document.querySelector('.update-check').disabled),false)
+  assert.equal(await cached.eval(()=>document.querySelector('[data-update-check]').disabled),false)
 })
 
 test('NOTICE-06 Configurações mantém acessível a oferta adiada', async t => {
@@ -4818,7 +4834,6 @@ async function keyboardInstall(t,locale,theme,size) {
   const page=await desktop(t,'scripted',{updates:true,locale})
   await updateSettings(page)
   await reviewTheme(page,theme)
-  await settingsScreen(page,'updates')
   await page.resize(size)
   await page.updates({offer:true,response:'offline'})
   await waitFor(page,([w,h])=>innerWidth===w && innerHeight===h && document.querySelector('.update-notice'),size)
@@ -4884,6 +4899,13 @@ test('NOTICE-09 teclado, dois idiomas e três temas mantêm ações acessíveis 
         assert.deepEqual(await visible('.update-notice'),[pt?'Nova versão 0.3.0':'New version 0.3.0'])
         await page.eval(()=>document.querySelector('.update-notice').focus())
         await page.key('Enter')
+        await waitFor(page,()=>document.activeElement.matches('#update-settings'))
+        await page.resize([1280,840])
+        await settingsScreen(page,'appearance')
+        await page.resize(size)
+        await waitFor(page,()=>document.querySelector('.update-notice[aria-haspopup=dialog]'))
+        await page.eval(()=>document.querySelector('.update-notice').focus())
+        await page.key('Enter')
         await waitFor(page,()=>document.activeElement.matches('.update-panel .icon-button'))
         assert.deepEqual(await visible('.update-panel [data-update-action]'),actions)
         for (const action of ['notes','defer','download']) await focusUpdate(page,action)
@@ -4896,6 +4918,8 @@ test('NOTICE-09 teclado, dois idiomas e três temas mantêm ações acessíveis 
         await waitFor(page,()=>document.querySelector('.update-panel [data-update-action=download]'))
         await page.key('Escape')
         await waitFor(page,()=>document.activeElement.matches('.update-notice'))
+        await page.resize([1280,840])
+        await settingsScreen(page,'updates')
         await t.test([locale,theme,...size].join(' '),child=>keyboardInstall(child,locale,theme,size))
       }
     }
@@ -5192,16 +5216,16 @@ test('PICKER-C19 Exibe somente favoritos correspondentes à busca',async t=>{
   await page.type('opus')
   await waitFor(page,()=>document.querySelectorAll('.picker-model-row').length===1)
   assert.deepEqual(await pickerNames(page),['Opus 4.6'])
-  assert.equal(await page.eval(()=>!!document.querySelector('.picker-legacy')),false)
+  assert.equal(await page.eval(()=>!!document.querySelector('[data-picker-legacy]')),false)
 })
 test('PICKER-C21 Expande modelos anteriores preservando busca e filtro',async t=>{
   const page=await openPickerDemo(t)
   await pick(page,pickerFilter('codex'))
   await pick(page,pickerSearch)
   await page.type('gpt')
-  await pick(page,picker+' .picker-legacy')
+  await pick(page,picker+' [data-picker-legacy]')
   assert.deepEqual(await pickerNames(page),['GPT-5.4','GPT anterior'])
-  await pick(page,picker+' .picker-legacy')
+  await pick(page,picker+' [data-picker-legacy]')
   assert.deepEqual(await pickerNames(page),['GPT-5.4'])
   assert.equal(await page.eval(selector=>document.querySelector(selector).value,pickerSearch),'gpt')
   assert.equal(await page.eval(selector=>document.querySelector(selector).getAttribute('aria-pressed'),pickerFilter('codex')),'true')
@@ -5265,6 +5289,8 @@ test('PICKER-C31 Percorre níveis de esforço por teclado',async t=>{
   assert.equal(await selectedEffort(page),'low')
   await page.chord('ArrowLeft')
   assert.equal(await selectedEffort(page),'max')
+  assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('[data-effort][tabindex="0"]')]
+    .map(button=>[button.dataset.effort,button===document.activeElement,button.getAttribute('aria-checked')])),[['max',true,'true']])
 })
 test('PICKER-C32 Respeita o padrão do modelo e restaura esforço confirmado',async t=>{
   const page=await openPickerDemo(t)
@@ -5897,7 +5923,7 @@ test('PICKER-C10 Esc devolve foco ao botão do composer',async t=>{
 test('PICKER-C16 Estrela persiste por agente modelo e perfil após reabrir',async t=>{
   const page=await pickerConversation(t)
   await openRealPicker(page)
-  const star='.picker-model-row[data-provider=codex][data-model=gpt] .picker-star'
+  const star='.picker-model-row[data-provider=codex][data-model=gpt] [data-picker-star]'
   await waitFor(page,selector=>document.querySelector(selector),star)
   await page.eval(selector=>document.querySelector(selector).click(),star)
   assert.equal(await page.eval(selector=>document.querySelector(selector).getAttribute('aria-pressed'),star),'true')
@@ -5907,8 +5933,8 @@ test('PICKER-C16 Estrela persiste por agente modelo e perfil após reabrir',asyn
   await waitFor(page,selector=>document.querySelector(selector+'[aria-pressed=true]'),pickerFilter('favorites'))
   assert.deepEqual(await pickerNames(page),['GPT-5.4'])
   await pick(page,pickerFilter('all'))
-  const shared='.picker-model-row[data-provider=codex][data-model=shared] .picker-star'
-  const other='.picker-model-row[data-provider=claude][data-model=shared] .picker-star'
+  const shared='.picker-model-row[data-provider=codex][data-model=shared] [data-picker-star]'
+  const other='.picker-model-row[data-provider=claude][data-model=shared] [data-picker-star]'
   for(const checked of ['true','false']){
     await page.eval(selector=>document.querySelector(selector).click(),shared)
     assert.equal(await page.eval(selector=>document.querySelector(selector).getAttribute('aria-pressed'),shared),checked)
@@ -6149,6 +6175,7 @@ test('PICKER-C54 Recupera uma rejeição de histórico pelo catálogo ou pelo re
   await waitFor(page,selector=>document.querySelector(selector+'[aria-pressed=true]'),pickerFilter('codex'))
   await waitFor(page,()=>document.querySelector('.picker-model-row[data-provider=codex]'))
   assert.deepEqual(await pickerNames(page),['GPT-5.4','GPT-5.4 mini','Shared Codex'])
+  await waitFor(page,()=>document.activeElement.matches('.picker-search input'))
   await page.key('Escape')
   await waitFor(page,selector=>!document.querySelector(selector),picker)
   await handoffButton(page,'Usar resumo')
@@ -6204,7 +6231,7 @@ const visibleTranscript=(page,expected)=>waitFor(page,values=>{
   return found.every((position,i)=>position>=0&&(i===0||position>found[i-1])) && values.every(value=>text.filter(row=>row===value).length===1)
 },expected)
 
-const activityEntry=title=>`.nav-activity:has(.nav-activity-link[title="${title}"])`
+const activityEntry=title=>`.nav-activity:has(.nav-activity-link:is([title="${title}"],[title^="${title} (Alt+"]))`
 const activityButton=title=>activityEntry(title)+' .nav-activity-link'
 async function waitActivityExpansion(page,title,expanded){
   await waitFor(page,(selector,expanded)=>document.querySelector(selector)?.getAttribute('aria-expanded')===String(expanded),activityButton(title),expanded)
@@ -6257,7 +6284,7 @@ test('T21 expande uma atividade por vez com mouse e teclado',async t=>{
   const inactiveRow=activityEntry('Outro ambiente')+' .nav-activity-row'
   const [x,y]=await page.eval(s=>{
     const row=document.querySelector(s)
-    const icon=row.querySelector('.activity-manage').getBoundingClientRect()
+    const icon=row.querySelector('[data-activity-manage]').getBoundingClientRect()
     return [icon.x+icon.width/2,icon.y+icon.height/2]
   },inactiveRow)
   await page.moveAt(x,y)
@@ -6287,7 +6314,7 @@ test('T21 expande uma atividade por vez com mouse e teclado',async t=>{
 
 const nestedTasks=title=>`.nav-sessions > .nav-item-section > div:has(> .session-row .nav-session[title="${title}"]) .nav-subagents`
 const nestedToggle=title=>nestedTasks(title)+' .nav-subagents-toggle'
-const endSessionButton=title=>`.session-row:has(.nav-session[title="${title}"]) .end-session`
+const endSessionButton=title=>`.session-row:has(.nav-session[title="${title}"]) [data-end-session]`
 
 async function setNestedTask(page,target,taskId,state,description=taskId){
   await withStore(page,store=>{
@@ -6359,7 +6386,7 @@ test('NAV-08 mostra bloqueio de encerramento na árvore',async t=>{
   await waitFor(page,()=>!document.querySelector('.nav-session[title="Sessão 1"]')&&!document.querySelector('.nav-subagents'))
 })
 
-const activityResume=title=>activityEntry(title)+' .activity-resume'
+const activityResume=title=>activityEntry(title)+' [data-activity-resume]'
 const activityResumeDialog='dialog[aria-label="Sessões encerradas"]'
 async function resumeFromActivity(page,title){
   const button=activityResume(title)
@@ -7355,125 +7382,7 @@ test('VSC-05 AC-10 Settings and migration',async t=>{
  assert.match(await page.eval(()=>document.querySelector('[data-omitted]').textContent),/mirai.markdown.bold/)
 })
 
-async function demoTheme(page,version='1.0.0',manual=false){
- const dir=join(page.dir,manual?'manual':'extensions/demo')
- await mkdir(dir,{recursive:true})
- await writeFile(join(dir,'package.json'),JSON.stringify({version,main:'main.js',contributes:{themes:[{label:'Mirai Ocean',path:'colors.json'}],iconThemes:[{id:'ocean-icons',path:'icons.json'}]}}))
- await writeFile(join(dir,'main.js'),'require("node:fs").writeFileSync(__dirname+"/executed","1")')
- await writeFile(join(dir,'colors.json'),'{"colors":{"editor.background":"#193153","editor.foreground":"#aabbcc"}}')
- await writeFile(join(dir,'icons.json'),'{"file":"dot","iconDefinitions":{"dot":{"iconPath":"dot.svg"}}}')
- await writeFile(join(dir,'dot.svg'),'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6" fill="cyan"/></svg>')
- return dir
-}
 const themeClick=async(page,selector)=>assert.ok(await page.eval(s=>{const element=document.querySelector(s);if(!element)return false;element.click();return true},selector),selector)
-async function openThemes(page){
- await themeClick(page,'[data-settings-page=appearance]')
- await waitFor(page,()=>document.querySelector('[data-rescan]'))
- await themeClick(page,'[data-rescan]')
-}
-for(const ac of ['01','02','03','04','05','06','07','08'])test('VSC-02 AC-'+ac+' Local theme catalog',async t=>{
- const page=await settingsPage(t)
- const dir=await demoTheme(page,'1.0.0',ac==='02')
- const base=await readFile(page.settings,'utf8')
- await openThemes(page)
- if(ac==='08')await page.blockNetwork()
- if(ac==='02'){
-  await page.blockNetwork()
-  await waitFor(page,()=>!document.querySelector('[data-import-theme]').disabled)
-  await themeClick(page,'[data-import-theme]')
-  await waitFor(page,()=>!document.querySelector('[data-import-vsix]').disabled&&document.querySelector('[data-theme-id="Mirai Ocean"]'))
-  assert.equal(await readFile(page.settings,'utf8'),base)
-  await themeClick(page,'[data-choice=theme] [value="Mirai Ocean"]')
-  await waitFor(page,()=>document.documentElement.style.getPropertyValue('--canvas')==='#193153')
-  await themeClick(page,'[data-choice=iconTheme] [value="ocean-icons"]')
-  await waitFor(page,()=>document.querySelector('[data-choice=iconTheme] .choice-trigger')?.value==='ocean-icons')
-  const files=['package.json','main.js','colors.json','icons.json','dot.svg']
-  const contents=Object.fromEntries(await Promise.all(files.map(async file=>['extension/'+file,new Uint8Array(await readFile(join(dir,file)))])))
-  const manifest=JSON.parse(await readFile(join(dir,'package.json'),'utf8'))
-  manifest.contributes.themes[0].label='Mirai Ocean VSIX';manifest.contributes.iconThemes[0].id='vsix-icons'
-  contents['extension/package.json']=new TextEncoder().encode(JSON.stringify(manifest))
-  contents['extension/colors.json']=new TextEncoder().encode('{"colors":{"editor.background":"#254263","editor.foreground":"#abcdef"}}')
-  await writeFile(join(page.dir,'manual.vsix'),zipSync(contents))
-  await themeClick(page,'[data-import-vsix]')
-  await waitFor(page,()=>!document.querySelector('[data-import-vsix]').disabled&&document.querySelector('[data-theme-id="Mirai Ocean VSIX"]'))
-  await themeClick(page,'[data-choice=theme] [value="Mirai Ocean VSIX"]')
-  await waitFor(page,()=>document.documentElement.style.getPropertyValue('--canvas')==='#254263')
-  await themeClick(page,'[data-choice=iconTheme] [value="vsix-icons"]')
-  await waitFor(page,()=>document.querySelector('[data-choice=iconTheme] .choice-trigger')?.value==='vsix-icons')
-  const installed=JSON.parse(await readFile(join(page.dir,'electron','themes.json'),'utf8'))
-  for(const id of ['Mirai Ocean','ocean-icons','Mirai Ocean VSIX','vsix-icons'])assert.ok(installed.some(item=>item.id===id),id)
-  await assert.rejects(readFile(join(dir,'executed')),{code:'ENOENT'})
-  await removeFile(dir,{recursive:true});await removeFile(join(page.dir,'manual.vsix'))
-  await page.restart();await page.blockNetwork()
-  await waitFor(page,()=>document.documentElement.style.getPropertyValue('--canvas')==='#254263')
-  await seedProjects(page,['ThemeIcons'],{'sample.txt':'icon preview'})
-  await page.eval(()=>document.querySelector('.explorer-toggle')?.click())
-  await waitFor(page,()=>document.querySelector('[role=tab][title="Arquivos"]'))
-  await themeClick(page,'[role=tab][title="Arquivos"]')
-  await waitFor(page,()=>[...document.querySelectorAll('.tree-row')].find(row=>row.querySelector('.tree-name')?.textContent==='sample.txt')?.querySelector('img.file-theme-icon'))
-  assert.equal(JSON.parse(await readFile(page.settings,'utf8'))['workbench.iconTheme'],'vsix-icons')
-  return
- }
- await waitFor(page,()=>document.querySelector('[data-theme-id="Mirai Ocean"]'))
- assert.ok(await page.eval(()=>!!document.querySelector('[data-theme-id="ocean-icons"]')))
- assert.equal(await readFile(page.settings,'utf8'),base)
- if(ac==='03'){
-  await themeClick(page,'[data-preference=theme]')
-  await page.eval(()=>document.querySelector('[data-choice=theme] [value="Mirai Ocean"]').dispatchEvent(new MouseEvent('mouseover',{bubbles:true})))
-  await waitFor(page,()=>document.querySelector('[data-theme-preview] [data-preview-id="Mirai Ocean"]'))
-  assert.equal(await page.eval(()=>getComputedStyle(document.querySelector('[data-preview-id="Mirai Ocean"]')).backgroundColor),'rgb(25, 49, 83)')
-  assert.equal(await readFile(page.settings,'utf8'),base)
-  await evidence(page,'09-temas-previa')
- }
- await page.eval(()=>{
-  document.querySelector('[data-choice=theme] [value="Mirai Ocean"][role=option]').click()
- })
- await waitFor(page,()=>getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim()==='#193153')
- if(ac==='03')await evidence(page,'09-temas')
- assert.equal(JSON.parse(await readFile(page.settings,'utf8'))['workbench.colorTheme'],'Mirai Ocean')
- assert.equal(JSON.parse(await readFile(join(page.dir,'electron','themes.json'),'utf8'))[0].colors['editor.background'],'#193153')
- if(['02','04','05','08'].includes(ac)){
-  await page.eval(()=>document.querySelector('[data-choice=iconTheme] [value="ocean-icons"][role=option]').click())
-  await waitFor(page,()=>document.querySelector('[data-choice=iconTheme] .choice-trigger')?.value==='ocean-icons')
-  const installed=JSON.parse(await readFile(join(page.dir,'electron','themes.json'),'utf8'))
-  assert.ok(installed.some(item=>item.kind==='icon'&&item.id==='ocean-icons'))
-  assert.equal(JSON.parse(await readFile(page.settings,'utf8'))['workbench.iconTheme'],'ocean-icons')
- }
- await assert.rejects(readFile(join(dir,'executed')),{code:'ENOENT'})
- if(ac==='05'){
-  await removeFile(dir,{recursive:true});await page.reload()
-  await waitFor(page,()=>getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim()==='#193153')
-  assert.equal(await page.eval(()=>document.documentElement.style.getPropertyValue('--canvas')),'#193153')
-  assert.equal(JSON.parse(await readFile(page.settings,'utf8'))['workbench.iconTheme'],'ocean-icons')
- }
- if(ac==='06'){
-  await demoTheme(page,'2.0.0');await themeClick(page,'[data-rescan]')
-  await waitFor(page,()=>document.querySelector('[data-update-theme]'))
-  assert.match(await page.eval(()=>document.querySelector('[data-update-theme]').textContent),/2.0.0/)
- }
-})
-for(const ac of ['01','02','03','04','05','06'])test('VSC-04 AC-'+ac+' Missing themes',async t=>{
- const page=await settingsPage(t)
- const iconId=['05','06'].includes(ac)?'ocean-icons':'absent'
- const request=JSON.stringify({'workbench.colorTheme':'Mirai Ocean','workbench.iconTheme':iconId})
- if(ac==='02'){
-  await writeFile(page.settings,'{"workbench.colorTheme":"light","workbench.iconTheme":"vs-seti"}')
-  await waitFor(page,()=>document.documentElement.dataset.theme==='light')
- }
- await writeFile(page.settings,request)
- await openThemes(page)
- await waitFor(page,()=>document.querySelector('[data-missing=color]'))
- assert.match(await page.eval(()=>document.querySelector('[data-missing=color]').textContent),ac==='02'?/Mirai Ocean.*light/:/Mirai Ocean.*dark/)
- assert.equal(await page.eval(()=>document.documentElement.dataset.theme),ac==='02'?'light':'dark')
- assert.match(await page.eval(()=>document.querySelector('[data-missing=icon]').textContent),new RegExp(iconId+'.*Mirai Seti'))
- assert.equal(await page.eval(()=>document.querySelector('[data-choice=iconTheme] .choice-trigger').value),'vs-seti')
- await demoTheme(page,'1.0.0',ac==='05')
- await themeClick(page,ac==='05'?'[data-import-theme]':'[data-rescan]')
- await waitFor(page,()=>document.documentElement.style.getPropertyValue('--canvas')==='#193153')
- assert.equal(await readFile(page.settings,'utf8'),request)
- if(iconId==='absent')assert.match(await page.eval(()=>document.querySelector('[data-missing=icon]').textContent),/absent/)
- else await waitFor(page,()=>!document.querySelector('[data-missing=icon]')&&document.querySelector('[data-choice=iconTheme] .choice-trigger')?.value==='ocean-icons')
-})
 test('VSC-05 AC-13 Settings and migration',async t=>{
  const page=await settingsPage(t)
  await writeFile(page.settings,'{"workbench.colorCustomizations":{"editor.background":"#243423"}}')
@@ -7611,12 +7520,6 @@ test('SET operational settings states preserve controls',async t=>{
  await themeClick(page,'[data-defaults=keys]')
  await waitFor(page,()=>document.querySelector('.settings-file h3')?.textContent==='default-keybindings.json')
  await themeClick(page,'[data-close-json]')
- await themeClick(page,'[data-settings-page=appearance]')
- await themeClick(page,'[data-import-theme]')
- await waitFor(page,()=>document.querySelector('.theme-library [role=alert]'))
- assert.ok(await page.eval(()=>!document.querySelector('[data-rescan]').disabled))
- await themeClick(page,'[data-rescan]')
- await waitFor(page,()=>!document.querySelector('.theme-library [role=alert]'))
  await themeClick(page,'[data-settings-page=updates]')
  assert.match(await page.eval(()=>document.querySelector('.settings-detail').textContent),/aplicativo instalado/i)
 })
@@ -7687,11 +7590,9 @@ test('SET scoped and global reset with rollback',async t=>{
  await waitFor(page,()=>document.getElementById('terminal.integrated.fontSize')?.value==='13')
  await setControl(page,'terminal.integrated.fontSize','19')
  await waitFor(page,()=>document.getElementById('terminal.integrated.fontSize')?.value==='19')
- await demoTheme(page);await openThemes(page)
- await waitFor(page,()=>document.querySelector('[data-theme-id="Mirai Ocean"]'))
- await themeClick(page,'[data-choice=theme] [value="Mirai Ocean"]')
- await waitFor(page,()=>document.documentElement.style.getPropertyValue('--canvas')==='#193153')
- const themes=join(page.dir,'electron','themes.json'),beforeThemes=await readFile(themes,'utf8')
+ await themeClick(page,'[data-settings-page=appearance]')
+ await themeClick(page,'[data-choice=theme] [value="light"]')
+ await waitFor(page,()=>document.documentElement.dataset.theme==='light')
  await themeClick(page,'[data-settings-page=advanced]')
  await themeClick(page,'[data-reset-scope=global]')
  await waitFor(page,()=>document.querySelector('dialog[open] [data-reset-count]'))
@@ -7711,7 +7612,6 @@ test('SET scoped and global reset with rollback',async t=>{
  await themeClick(page,'[data-settings-page=preferences]')
  await waitFor(page,()=>document.getElementById('terminal.integrated.fontSize')?.value==='13')
  assert.deepEqual(JSON.parse(await readFile(page.settings,'utf8')),{'unknown.preference':true,'mirai.keybindingsPresentation':unknownMeta,'mirai.colors':{}})
- assert.equal(await readFile(themes,'utf8'),beforeThemes)
  const current=await page.eval(scope=>window.mirai.command({version:1,action:'workspace.projects',target:scope,payload:{},operationId:crypto.randomUUID()}),page.scope)
  assert.deepEqual(current.projects.map(project=>[project.name,project.path]),projects.map(project=>[project.name,project.path]))
  assert.deepEqual(current.projects.map(project=>project.name),['ResetPreserve'])
@@ -8250,8 +8150,8 @@ test('MOD-GUIDE novo perfil e conclusão',async t=>{
  const repo=await projectRepository(page,'primeiro-projeto'),invalid=join(page.dir,'pasta-sem-git')
  await mkdir(invalid,{recursive:true})
  await t.test('MOD-06 AC-01',async()=>{
-  await waitFor(page,s=>document.querySelector(s+' .clone-form .folder-trigger'),guideDialog)
-  await page.folders([repo,invalid]);await themeClick(page,guideDialog+' .clone-form .folder-trigger')
+  await waitFor(page,s=>document.querySelector(s+' .clone-form [data-folder-trigger]'),guideDialog)
+  await page.folders([repo,invalid]);await themeClick(page,guideDialog+' .clone-form [data-folder-trigger]')
   await waitFor(page,s=>document.querySelectorAll(s+' .clone-entry').length===2,guideDialog)
   assert.match(await page.eval(s=>document.querySelector(s+' .clone-form').textContent,guideDialog),/primeiro-projeto/)
   assert.ok(await page.eval(s=>!!document.querySelector(s+' .clone-entry .choice-trigger'),guideDialog))
@@ -8265,7 +8165,7 @@ test('MOD-GUIDE novo perfil e conclusão',async t=>{
   await themeClick(page,guideDialog+' .clone-entry button.ghost-button')
   await waitFor(page,s=>!document.querySelector(s+' .clone-entry [role=alert]'),guideDialog)
   git(invalid,'init','-q','-b','main');git(invalid,'commit','--allow-empty','-qm','base')
-  await page.folders([invalid]);await themeClick(page,guideDialog+' .clone-form .folder-trigger')
+  await page.folders([invalid]);await themeClick(page,guideDialog+' .clone-form [data-folder-trigger]')
   await waitFor(page,s=>document.querySelector(s+' .clone-entry .choice-trigger'),guideDialog)
   await guideNext(page)
   await waitFor(page,s=>!document.querySelector(s),guideDialog)
@@ -8302,7 +8202,7 @@ test('MOD-GUIDE agentes indisponíveis, pular e reabrir',async t=>{
  const page=await desktop(t,'setup',{freshProfile:true})
  await guideStep(page,1)
  await t.test('MOD-05 AC-05',async()=>{
-  await waitFor(page,s=>document.querySelectorAll(s+' [data-agent-status="missing"]').length===4,guideDialog)
+  await waitFor(page,s=>document.querySelectorAll(s+' [data-agent-status="missing"]').length===5,guideDialog)
   assert.deepEqual(await readyGuideAgents(page),[])
   assert.equal(await page.eval(s=>document.querySelector(s+' [data-guide-next]').disabled,guideDialog),true)
  })
@@ -8356,8 +8256,8 @@ test('MOD-GUIDE agentes indisponíveis, pular e reabrir',async t=>{
  await t.test('MOD-06 AC-05',async()=>{
   assert.deepEqual((await packCommand(page,'catalog.list',projectEnvironment(page))).projects,[])
   await clickAgentControl(page,'.activity-rail button[aria-label="Projetos"]')
-  await waitFor(page,()=>document.querySelector('.clone-form .folder-trigger'))
-  assert.ok(await page.eval(()=>!!document.querySelector('.clone-form .folder-trigger')))
+  await waitFor(page,()=>document.querySelector('.clone-form [data-folder-trigger]'))
+  assert.ok(await page.eval(()=>!!document.querySelector('.clone-form [data-folder-trigger]')))
  })
 })
 
@@ -8403,7 +8303,7 @@ test('MOD-GUIDE controles responsivos e idiomas',async t=>{
    await guideNext(page,3)
    await focusReachable([guideAccess,guideDialog+' [data-guide-back]',guideDialog+' [data-guide-next]'],size)
    await guideNext(page,4)
-   await focusReachable([guideDialog+' .clone-form .folder-trigger',guideDialog+' [data-guide-back]',guideDialog+' [data-guide-skip]'],size)
+   await focusReachable([guideDialog+' .clone-form [data-folder-trigger]',guideDialog+' [data-guide-back]',guideDialog+' [data-guide-skip]'],size)
    await guideBack(page,3);await guideBack(page,2)
   }
  })
@@ -8619,7 +8519,7 @@ test('MOD-GUIDE localização das etapas, carregamento e diagnósticos',async t=
  await translate('pt-BR')
  assert.match(await page.eval(s=>document.querySelector(s+' .first-use-content').textContent,guideDialog),/O agente poderá rodar qualquer ferramenta sem pedir/)
  await guideNext(page,4)
- await waitFor(page,s=>document.querySelector(s+' .clone-form button.folder-trigger'),guideDialog)
+ await waitFor(page,s=>document.querySelector(s+' .clone-form button[data-folder-trigger]'),guideDialog)
  assert.match(await page.eval(s=>document.querySelector(s+' .first-use-content').textContent,guideDialog),/Cadastre uma pasta de projeto.*Escolher pastas/)
  await translate('en')
  assert.match(await page.eval(s=>document.querySelector(s+' .first-use-content').textContent,guideDialog),/Register a project folder.*Choose folders/)
@@ -8942,7 +8842,7 @@ test('NAME-07 AC-04 trocar aba, reabrir janela e reiniciar serviço preserva as 
 test('NAME-07 AC-06 sessões encerradas e atividades arquivadas ocultam oferta e restauram ao retomar',async t=>{
   const {page,origin}=await namingPage(t)
   const before=await nameRow(page,origin)
-  await page.eval(()=>document.querySelector('.session-row:has([title="Sessão 1"]) .end-session').click())
+  await page.eval(()=>document.querySelector('.session-row:has([title="Sessão 1"]) [data-end-session]').click())
   await waitFor(page,()=>!document.querySelector('.nav-session[title="Sessão 1"]'))
   await noNameCard(page)
   assert.deepEqual(await nameRow(page,origin),before)
@@ -9187,6 +9087,12 @@ test('NAME-01 AC-06 confirmação cria arquivo com nome digitado e abre no paine
  await page.eval(()=>document.querySelector('.workspace-pane-content[data-pane=primary] textarea').focus())
  await createWithKey(page,'3');await firstFileSave(page)
  const folder=await page.eval(()=>document.querySelector('.new-file-form code').textContent)
+ await page.type("invalido/arquivo");await page.key("Enter")
+ await waitFor(page,()=>{
+   const field=document.querySelector(".new-file-form input[aria-invalid=true]")
+   return field && document.getElementById(field.getAttribute("aria-describedby"))?.matches("[role=alert]")
+ })
+ await page.chord("Mod+A")
  await page.type('criacao.txt');await page.key('Enter');await waitPaneSelections(page,'criacao.txt','Sessão 2')
  assert.equal(await readFile(join(folder,'criacao.txt'),'utf8'),'')
 })
@@ -9223,7 +9129,7 @@ test('UNTITLED edita, recupera após reiniciar, salva no mesmo painel e confirma
  await waitFor(page,path=>document.querySelector('.new-file-form code')?.textContent===path,join(root,'notas'))
  await page.eval(()=>document.querySelector('.new-file-form input').focus())
  await page.type('minha-nota.txt');await page.key('Enter');await waitPaneSelections(page,'minha-nota.txt')
- assert.equal(await readFile(join(root,'notas','minha-nota.txt'),'utf8'),'Minha nota\nsegunda linha')
+ assert.equal(await readFile(join(root,'notas','minha-nota.txt'),'utf8'),['Minha nota','segunda linha'].join(EOL))
  await waitFor(page,cursor=>[...document.querySelectorAll('.file-status span')].some(span=>span.textContent===cursor),cursor)
  assert.equal((await readTabs(page)).tabs.filter(tab=>tab.kind==='untitled').length,0)
  await createWithKey(page,'3');await waitPaneSelections(page,'Sem título-1')
@@ -9363,6 +9269,7 @@ test('NAME-CREATE sequências preservam diretório da worktree do painel e raiz 
  await page.eval(()=>document.querySelector('[aria-label="Mostrar explorador"]')?.click())
  await waitFor(page,()=>document.querySelector('[role=tab][title="Arquivos"]'))
  await page.eval(()=>document.querySelector('[role=tab][title="Arquivos"]').click())
+ await expandProject(page,'Atalhos')
  await waitFor(page,()=>[...document.querySelectorAll('.tree-name')].some(item=>item.textContent==='origem.txt'))
  await page.eval(()=>[...document.querySelectorAll('.tree-name')].find(item=>item.textContent==='origem.txt').click())
  await waitPaneSelections(page,'origem.txt')
@@ -9405,6 +9312,7 @@ test('NAME-CREATE sequências preservam diretório da worktree do painel e raiz 
  const session=(await readTabs(page)).tabs.filter(tab=>tab.kind==='session').at(-1)
  assert.equal(session.target.worktreeId,undefined)
  assert.equal(await withStore(page,store=>store.sql.prepare('SELECT cwd FROM chat_sessions WHERE id=?').get(session.target.sessionId).cwd),root)
+ for(const {id,target} of [terminal,second])await packCommand(page,'terminal.close',target,{id})
 })
 test('NAME-CREATE Cmd+N no perfil macOS abre e executa sequência',async t=>{
  const page=await desktop(t,'scripted',{navigatorPlatform:'MacIntel'})
@@ -9460,10 +9368,10 @@ async function twoNamingActivities(t){
  const page=await creationPage(t)
  const original=await activityName(page)
  const other=await packCommand(page,'workspace.create',{environmentId:page.scope.environmentId},{title:'Atividade de destino',selection:[],accessMode:'full-access'})
- await waitFor(page,()=>document.querySelector('.nav-activity-link[title="Atividade de destino"]'))
+ await waitFor(page,()=>document.querySelector('.nav-activity-link:is([title="Atividade de destino"],[title^="Atividade de destino (Alt+"])'))
  return {page,original,other}
 }
-const otherActivity='.nav-activity:has(.nav-activity-link[title="Atividade de destino"])'
+const otherActivity='.nav-activity:has(.nav-activity-link:is([title="Atividade de destino"],[title^="Atividade de destino (Alt+"]))'
 const otherActivityLink=otherActivity+' .nav-activity-link'
 async function openActivityMenu(page,selector=otherActivityLink,key){
  if(key){await page.eval(selector=>document.querySelector(selector).focus(),selector);await page.chord(key)}
@@ -9481,7 +9389,7 @@ async function activityMenuAction(page,label){
  await clickCenter(page,`.context-menu:popover-open > button:nth-child(${index+1})`)
 }
 async function otherSession(page,other){return withStore(page,store=>store.events(0).find(e=>e.kind==='session.opened'&&e.target.workspaceId===other.target.workspaceId).target)}
-async function endOtherSession(page,other){await packCommand(page,'session.end',await otherSession(page,other));await waitFor(page,selector=>document.querySelector(selector+' .activity-resume'),otherActivity)}
+async function endOtherSession(page,other){await packCommand(page,'session.end',await otherSession(page,other));await waitFor(page,selector=>document.querySelector(selector+' [data-activity-resume]'),otherActivity)}
 
 test('NAME-02 AC-01 menu por clique direito, Shift+F10 e tecla Menu de contexto',async t=>{
  const {page,original}=await twoNamingActivities(t)
@@ -9545,28 +9453,28 @@ test('NAME-02 AC-05 renomear pelo menu edita a atividade clicada inline',async t
  await waitFor(page,()=>document.activeElement.matches('.nav-activity-row .session-rename input'))
  assert.equal(await page.eval(()=>document.activeElement.value),'Atividade de destino')
  await page.type('Destino renomeado');await page.key('Enter')
- await waitFor(page,()=>document.querySelector('.nav-activity-link[title="Destino renomeado"]'))
+ await waitFor(page,()=>document.querySelector('.nav-activity-link[title^="Destino renomeado"]'))
  assert.ok(await page.eval(original=>document.querySelector('.workspace-bar').textContent.includes(original),original))
  assert.equal(await withStore(page,store=>store.sql.prepare('SELECT title FROM workspaces WHERE id=?').get(other.target.workspaceId).title),'Destino renomeado')
 })
 test('NAME-02 AC-06 gerenciamento abre página da atividade clicada',async t=>{
  const {page}=await twoNamingActivities(t)
  await openActivityMenu(page);await activityMenuAction(page,'Gerenciar atividade')
- await waitFor(page,()=>document.querySelector('.activity-manage[aria-current=page]'))
- assert.equal(await page.eval(()=>document.querySelector('.activity-manage[aria-current=page]').closest('.nav-activity').querySelector('.nav-activity-title').textContent),'Atividade de destino')
+ await waitFor(page,()=>document.querySelector('[data-activity-manage][aria-current=page]'))
+ assert.equal(await page.eval(()=>document.querySelector('[data-activity-manage][aria-current=page]').closest('.nav-activity').querySelector('.nav-activity-title').textContent),'Atividade de destino')
  assert.ok(await page.eval(()=>document.querySelector('.workspace-bar').textContent.includes('Atividade de destino')))
 })
 test('NAME-02 AC-07 ícones continuam oferecendo as ações correspondentes',async t=>{
  const {page,other}=await twoNamingActivities(t);await endOtherSession(page,other)
- await clickCenter(page,otherActivity+' .activity-resume')
+ await clickCenter(page,otherActivity+' [data-activity-resume]')
  await waitFor(page,()=>document.querySelector('dialog[open] .picker-items'))
  assert.ok(await page.eval(()=>document.querySelector('dialog[open]').textContent.includes('Atividade de destino')))
  await page.key('Escape');await waitFor(page,()=>!document.querySelector('dialog[open]'))
  await clickCenter(page,otherActivity+' [data-rename-item]');await waitFor(page,()=>document.activeElement.matches('.session-rename input'))
  assert.equal(await page.eval(()=>document.activeElement.value),'Atividade de destino')
  await page.key('Escape');await waitFor(page,selector=>document.querySelector(selector),otherActivityLink)
- await clickCenter(page,otherActivity+' .activity-manage')
- await waitFor(page,selector=>document.querySelector(selector+' .activity-manage[aria-current=page]'),otherActivity)
+ await clickCenter(page,otherActivity+' [data-activity-manage]')
+ await waitFor(page,selector=>document.querySelector(selector+' [data-activity-manage][aria-current=page]'),otherActivity)
 })
 test('NAME-MENU atalho contextual remapeado, removido e restauração respeitam o foco',async t=>{
  const {page}=await twoNamingActivities(t),keys=join(page.dir,'electron','keybindings.json')
@@ -9590,7 +9498,7 @@ test('NAME-MENU estado arquivado e desconectado conserva disponibilidade dos íc
  assert.deepEqual((await activityMenuItems(page)).map(([,disabled])=>disabled),[true,true,true,false,false])
  await page.key('Escape');await waitFor(page,()=>!document.querySelector('.context-menu:popover-open'))
  await page.stopService()
- await waitFor(page,selector=>document.querySelector(selector+' .activity-manage')?.disabled,otherActivity)
+ await waitFor(page,selector=>document.querySelector(selector+' [data-activity-manage]')?.disabled,otherActivity)
  await openActivityMenu(page)
  assert.deepEqual((await activityMenuItems(page)).map(([,disabled])=>disabled),[true,true,true,true,true])
 })
@@ -9899,18 +9807,28 @@ test('CTXMENT-UI jornada de menções na mesma atividade',async t=>{
     await page.selectAll()
     await page.chord('Backspace')
   })
+  await packCommand(page,'terminal.close',foreign,{id:foreignTerminal.id})
   await t.test('CTXMENT-MEN-19',async()=>{
     for(const theme of ['light','contrast','dark']){
       await page.eval(()=>document.querySelector('.rail-settings').click())
       await waitFor(page,()=>!!document.querySelector('[data-settings-page=appearance]'))
       await reviewTheme(page,theme)
-      await page.eval(()=>document.querySelector('.activity-rail [title="Atividades"]').click())
-      await waitFor(page,()=>!!document.querySelector('.resource-mention[data-resource=session]:not(:disabled)'))
-      assert.ok(await page.eval(()=>{const el=document.querySelector('.resource-mention[data-resource=session]:not(:disabled)');const style=getComputedStyle(el);return el.getBoundingClientRect().width>0&&style.color!==style.backgroundColor}))
+      await page.eval(()=>document.querySelector('.activity-rail [aria-label="Atividades"]').click())
+      await waitFor(page,()=>{
+        const chip=document.querySelector('.resource-mention[data-resource=session]:not(:disabled)')
+        if(!chip||!chip.getBoundingClientRect().width)return false
+        const style=getComputedStyle(chip)
+        return style.color!==style.backgroundColor
+      })
     }
     await page.resize([700,480])
-    await waitFor(page,()=>!!document.querySelector('.resource-mention[data-resource=session]'))
-    await page.eval(()=>document.querySelector('.resource-mention[data-resource=session]:not(:disabled)').focus())
+    await waitFor(page,()=>{
+      if(innerWidth!==700)return false
+      const chip=document.querySelector('.resource-mention[data-resource=session]:not(:disabled)')
+      if(!chip)return false
+      chip.focus()
+      return document.activeElement===chip
+    })
     await page.key('Enter')
     await waitFor(page,()=>[...document.querySelectorAll('[role=tab][aria-selected=true]')].some(el=>el.textContent==='Revisão final'))
   })

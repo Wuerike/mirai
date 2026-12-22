@@ -23,8 +23,9 @@ export function SearchChoice({label,value,options,disabled,change,preference,pla
   const groups=new Map<string,Choice[]>()
   for(const item of matches){
     const group=item.group??''
-    if(!groups.has(group))groups.set(group,[])
-    groups.get(group)!.push(item)
+    const entries=groups.get(group)
+    if(entries)entries.push(item)
+    else groups.set(group,[item])
   }
   function close(){
     popup.current?.hidePopover()

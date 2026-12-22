@@ -1,3 +1,4 @@
+import { Button } from '../ui'
 import { t } from '../settings/text'
 import { useId, useState } from 'react'
 import { tabKey, type WorkspaceTab } from '@mirai/contracts'
@@ -40,6 +41,6 @@ export function SessionSubagents({ tasks, sessionTitle, selected, expanded, expa
         </button>
       </li>
     })}</ul>
-    {expanded && tasks.length > recent && <button type="button" className="nav-more" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t('showLess') : t('showAllWithCount', tasks.length)}</button>}
+    {expanded && tasks.length > recent && <Button data-nav-more variant="ghost" size="xs" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t('showLess') : t('showAllWithCount', tasks.length)}</Button>}
   </div>
 }

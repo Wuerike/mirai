@@ -1,4 +1,5 @@
-import { useContentFind } from '../ui/ContentFind'
+import { Select } from '../ui'
+import { useContentFind } from '../ui'
 import { useTabScroll } from '../tabs/tabViewState'
 import { configureMarkdownKeys } from './markdownKeys'
 import { shortcut,useBindings } from '../settings/keyboard'
@@ -61,13 +62,13 @@ function Toolbar({editor}:{editor:Editor}) {
   }
   const chain=()=>editor.chain().focus()
   return <div className="md-toolbar" role="toolbar" aria-label={t('formatting')}>
-    <select aria-label={t('blockStyle')} value={state.block} onChange={event=>{
+    <Select aria-label={t('blockStyle')} value={state.block} onChange={event=>{
       const value=event.target.value
       if(value==='p') chain().setParagraph().run()
       else chain().setHeading({level:Number(value.slice(1)) as 1|2|3}).run()
     }}>
       <option value="p">{t('text')}</option><option value="h1">{t('headingOne')}</option><option value="h2">{t('headingTwo')}</option><option value="h3">{t('headingThree')}</option>
-    </select>
+    </Select>
     <span className="md-tool-gap"/>
     {button(t('bold'),'B',state.bold,()=>chain().toggleBold().run(),shortcut('markdown:bold.'+platformKey('Mod+B'),'Mod+B'))}
     {button(t('italic'),'I',state.italic,()=>chain().toggleItalic().run(),shortcut('markdown:italic.'+platformKey('Mod+I'),'Mod+I'),'md-italic')}

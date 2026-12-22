@@ -1,3 +1,4 @@
+import { Button } from '../ui'
 import { t } from '../settings/text'
 import { useEffect, useState } from 'react'
 import { command, type Target } from '@mirai/contracts'
@@ -18,7 +19,7 @@ export function DirectoryAccess({environmentId,workspaceId,projectId,worktreeId}
   },[environmentId,workspaceId,projectId,worktreeId,revision])
   if(result.error) return <div><p role="alert">{errorText(result.error)}</p>
     <p>{t('fixFolderAccess')}{workspaceId ? '' : t('changeWorkspaceRootHint')}</p>
-    <button type="button" onClick={()=>retry(n=>n+1)}>{t('recheckAccess')}</button></div>
+    <Button onClick={()=>retry(n=>n+1)}>{t('recheckAccess')}</Button></div>
   if(worktreeId&&result.path)return <p className="field-hint" role="status">{t('writeChecked')}</p>
   return <p className="field-hint" role="status">{result.path ? t('folderWriteAccessVerified', result.path) : t('checkingFolderAccess')}</p>
 }

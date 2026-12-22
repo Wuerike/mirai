@@ -1,5 +1,6 @@
 import { t } from '../../settings/text'
 import { useEffect, useState } from 'react'
+import { Disclosure } from '../../ui'
 import { Icon } from '../../Icon'
 import { duration } from '../labels'
 import type { ThinkingItem } from '../timeline'
@@ -9,12 +10,13 @@ export function Thinking({ item, live }: { item: ThinkingItem; live: boolean }) 
   const [open, setOpen] = useState(false)
   const preview = live ? item.text.trim().split('\n').at(-1) : ''
   const label = live ? t('thinking') : item.endedAt ? t('thoughtDuration', duration(item.endedAt - item.startedAt)) : t('thought')
-  return <div className="thinking-row">
-    <button type="button" className="fold-toggle" aria-expanded={item.text ? open : undefined} onClick={() => item.text && setOpen(!open)}>
+  const summary=<>
       <Icon name="brain"/><span className={live ? 'shimmer' : undefined}>{label}</span>
       {preview && !open && <span className="thinking-preview">{preview}</span>}
-      {!!item.text && <Icon name="chevronRight"/>}
-    </button>
+  </>
+  return <div className="thinking-row">
+    {item.text ? <Disclosure expanded={open} onToggle={()=>setOpen(!open)}>{summary}</Disclosure>
+      : <span className="fold-toggle" role="status">{summary}</span>}
     {open && <div className="thinking-text">{item.text}</div>}
   </div>
 }

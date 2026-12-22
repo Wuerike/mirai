@@ -85,9 +85,13 @@ export function WorkspaceTabs({group,tabs,area,label,focused,focus,sessions,edit
     }else if(tab?.kind==='file'&&dirty(tab))setAsking(tab)
     else remove(id)
   }
+  // Close buttons and the inline editor share the scrolling surface but are not tabs.
+  const ownedTabs=tabs.map(tabKey).filter(key=>key!==editing).map(tabButtonId).join(' ')
   // biome-ignore lint/a11y/noStaticElementInteractions: pressing or focusing a control chooses its column for workspace commands.
   return <div ref={strip} className="workspace-tabs" data-pane={group.id} data-focused={focused} style={{gridArea:area}}
-    onPointerDownCapture={focus} onFocusCapture={focus}><div role="tablist" ref={list} aria-label={label}>
+    onPointerDownCapture={focus} onFocusCapture={focus}>
+    {ownedTabs&&<div className="sr-only" role="tablist" aria-label={label} aria-owns={ownedTabs}/>}
+    <div className="tab-strip" ref={list}>
     {tabs.map((tab,i)=>{
       const id=tabKey(tab),title=tabTitle(tab,sessions)
       const terminal=tab.kind==='terminal'?[title,tab.target.worktreeId?tab.path.split(/[\\/]/).filter(Boolean).at(-1):t('drafts'),tab.path].filter(Boolean).join(' · '):undefined

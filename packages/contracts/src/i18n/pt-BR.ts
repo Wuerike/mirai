@@ -396,8 +396,6 @@ export const ptBR = {
     writeChecked: "Escrita verificada",
     jsonInvalidPosition: "JSONC inválido na linha {0}, coluna {1} de {2}.",
     jsonInvalidSymbol: "Símbolo inválido na linha {0}, coluna {1} de {2}.",
-    themeImportFailed: "Não foi possível carregar o tema.",
-    themeFolderMissing: "Pasta de tema não encontrada. Escolha outra pasta.",
     themeSaved: "Tema salvo",
     useDisk: "Usar arquivo",
     keepMirai: "Manter Mirai",

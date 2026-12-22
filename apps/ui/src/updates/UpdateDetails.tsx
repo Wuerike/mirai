@@ -1,3 +1,4 @@
+import { Button, IconButton } from '../ui'
 import {useRetryDeadline} from './useRetryDeadline'
 import type { UpdateSnapshot } from '@mirai/contracts'
 import { useState } from 'react'
@@ -19,7 +20,7 @@ export function UpdateDetails({state,dismiss,panel}:Props) {
   const view = updateView(state,locale())
   const controls = view.buttons.map(({label,action,disabled}) => {
     const primary = action==='install' || action==='download' || action==='retry'
-    const style = primary ? 'primary' : action==='notes' ? 'update-notes' : action==='defer' ? 'ghost-button' : undefined
+    const variant = primary ? 'primary' : action==='notes' ? 'link' : action==='defer' ? 'ghost' : undefined
     const invoke = async () => {
       if (action==='close') return dismiss()
       setFailed(false)
@@ -29,15 +30,15 @@ export function UpdateDetails({state,dismiss,panel}:Props) {
         setFailed(true)
       }
     }
-    return <button key={action} type="button" data-update-action={action} className={style} disabled={disabled} onClick={invoke}>
+    return <Button key={action} data-update-action={action} variant={variant} disabled={disabled} onClick={invoke}>
       {action==='download' && <Icon name="pull"/>}{label}{action==='notes' && <Icon name="external"/>}
-    </button>
+    </Button>
   })
   return <div className="update-details">
     <header>
       <img src="./mirai.svg" width="40" height="40" alt=""/>
       <div><h2 aria-live="polite">{view.title}</h2>{panel && <p>{view.installed}</p>}</div>
-      {panel && <button type="button" className="icon-button" aria-label={t('close')} onClick={dismiss}><Icon name="close"/></button>}
+      {panel && <IconButton data-panel-focus icon="close" label={t('close')} onClick={dismiss}/>}
     </header>
     {view.file && <p className="update-file"><Icon name="files"/>{view.file}</p>}
     {view.progress && <>

@@ -1,9 +1,9 @@
+import { Button, IconButton } from '../ui'
 import { readResourceMention, resourceMentionSyntax } from '@mirai/contracts'
 import { locale } from '../settings/locale'
 import { t } from '../settings/text'
 import { useContext, useLayoutEffect, useRef, useState } from 'react'
 import { formatMessage,isMessage,providerNames,sessionMessageSender, type Event, type Target } from '@mirai/contracts'
-import { Icon } from '../Icon'
 import { MessageImages } from './Attachments'
 import { mentionName, mentionParts } from './mentions'
 import type { HandoffReceipt } from './timeline'
@@ -57,11 +57,10 @@ export function UserMessage({ event, handoff, target }: {
       })}</div>}
     {event.payload.pending === true && <small role="status">{t('sendingMessage')}</small>}
     {typeof event.payload.failed === 'string' && <small role="alert">{t('sendFailedPrefix')} {isMessage(event.payload.issue) ? formatMessage(event.payload.issue,locale()) : event.payload.failed}</small>}
-    {folded && <button type="button" className="ghost-button user-unfold" onClick={() => setFolded(false)}>{t('showEntireMessage')}</button>}
+    {folded && <Button variant="ghost" data-unfold onClick={() => setFolded(false)}>{t('showEntireMessage')}</Button>}
     <div className="user-actions">
       {Number.isFinite(at) && <time dateTime={iso(at)}>{clock(at)}</time>}
-      <button type="button" className="ghost-button" aria-label={t('copyMessage')} title={copied ? t('copied') : t('copy')}
-        onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}><Icon name={copied ? 'check' : 'copy'}/></button>
+      <IconButton icon={copied ? 'check' : 'copy'} label={t('copyMessage')} title={copied ? t('copied') : t('copy')} onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}/>
     </div>
   </div>
 }

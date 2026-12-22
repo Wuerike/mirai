@@ -1,14 +1,16 @@
+import { moveMenuFocus } from './moveMenuFocus'
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
 
 /** A menu at a point (right click, Shift+F10), in the top layer; Esc or a click outside closes it and the focus returns. */
 export function ContextMenu({x,y,backward,top,label,onClose,children}:{x:number;y:number;backward?:boolean;top?:number;label:string;onClose:()=>void;children:ReactNode}) {
   const menu=useRef<HTMLDivElement>(null)
   useEffect(()=>{
-    const element=menu.current!
+    const element=menu.current
+    if(!element)return
     const opener=document.activeElement as HTMLElement|null
     element.showPopover()
     // Keep the menu inside the window when the click was near an edge.
-    function place(){
+    const place=()=>{
       const box=element.getBoundingClientRect()
       const left=backward ? x-box.width : x
       const above=top!==undefined && y+box.height>window.innerHeight-8 && top-box.height>=8
@@ -32,12 +34,7 @@ export function ContextMenu({x,y,backward,top,label,onClose,children}:{x:number;
       menu.current?.hidePopover()
       return
     }
-    const items=[...menu.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []]
-    const at=items.indexOf(document.activeElement as HTMLButtonElement)
-    const next=event.key==='ArrowDown' ? (at+1)%items.length : event.key==='ArrowUp' ? (at-1+items.length)%items.length
-      : event.key==='Home' ? 0 : event.key==='End' ? items.length-1 : -1
-    if(next<0 || !items.length) return
-    event.preventDefault();items[next].focus()
+    moveMenuFocus(event,[...menu.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []])
   }
   return <div ref={menu} popover="auto" role="menu" aria-label={label} className="menu context-menu" style={{left:x,top:y}}
     onToggle={event=>{if(event.newState==='closed')onClose()}} onKeyDown={keyDown} onClick={event=>{

@@ -1,3 +1,4 @@
+@font-face { font-family: MiraiFileIcons; src: url("./seti.woff") format("woff"); font-display: block; }
 /* The right sidebar: tabs, a toolbar, and one scroll area with a root per folder of the activity (Arquivos) or a group per project (Alterações, Verificações). */
 
 .right-sidebar { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: var(--fs-sm); container: explorer / inline-size; }
@@ -5,7 +6,7 @@
 
 /* Heading: the three tabs and the close button, on the shared 48px line. Labels show when they fit; the chosen tab keeps its label. */
 .explorer-heading { display: flex; align-items: center; gap: 4px; height: var(--bar-h); padding: 0 8px; border-bottom: 1px solid var(--line); }
-.explorer-heading > .icon-button { margin-left: auto; width: var(--h-sm); min-height: var(--h-sm); }
+.explorer-heading > .icon-button { margin-left: auto; }
 .explorer-tabs { display: flex; gap: 2px; min-width: 0; }
 .explorer-tab { gap: 6px; min-width: 34px; min-height: 32px; padding: 0 9px; border-color: transparent; background: transparent; color: var(--faint); font-size: var(--fs-sm); white-space: nowrap; }
 .explorer-tab:not(:disabled):hover { border-color: transparent; background: var(--hover); color: var(--text); }
@@ -25,10 +26,6 @@
 /* Toolbar under the tabs: the activity's name (or the search field) and the tab's tools */
 .explorer-toolbar { flex: none; display: flex; align-items: center; gap: 6px; min-height: 38px; padding: 4px 6px 4px 12px; border-bottom: 1px solid color-mix(in oklch, var(--line) 55%, transparent); }
 .explorer-toolbar-title { flex: 1; min-width: 0; overflow: hidden; color: var(--faint); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
-.explorer-tools { flex: none; display: flex; align-items: center; gap: 1px; margin-left: auto; }
-.explorer-tools .icon-button { width: 26px; min-height: 26px; }
-.explorer-tools .icon-button[aria-pressed=true] { background: var(--raised); color: var(--text); }
-.explorer-tools .icon { width: 15px; height: 15px; }
 .explorer-search { position: relative; flex: 1; min-width: 0; margin-left: -6px; }
 .explorer-search > .icon { position: absolute; top: 8px; left: 9px; width: 14px; height: 14px; color: var(--faint); pointer-events: none; }
 .explorer-search input { min-height: 30px; padding: 4px 8px 4px 28px; font-size: var(--fs-sm); }
@@ -36,27 +33,18 @@
 .explorer-error { padding: 6px 12px; color: var(--danger); overflow-wrap: anywhere; }
 .explorer-empty { display: grid; gap: 8px; justify-items: start; padding: 10px 12px; color: var(--muted); text-wrap: pretty; }
 .explorer-empty button { min-height: var(--h-sm); padding: 3px 10px; font-size: var(--fs-xs); }
-.link-button { display: inline; min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); font-size: inherit; text-decoration: underline; text-underline-offset: 2px; }
-.link-button:not(:disabled):hover { background: none; color: var(--accent-hover); }
 .explorer-count { margin-left: auto; color: var(--faint); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 
 /* One scroll area for every root, so the roots read as one tree */
 .explorer-scroll { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .explorer-column { position: relative; display: flex; flex-direction: column; padding-bottom: 24px; }
-.explorer-add {
-  justify-content: flex-start; gap: 6px; min-height: 30px; margin: 10px 6px 0; padding: 0 8px; border-color: transparent; background: transparent;
-  color: var(--faint); font-size: var(--fs-xs);
-}
-.explorer-add:not(:disabled):hover { border-color: transparent; background: var(--hover); color: var(--text); }
-.explorer-add .icon { width: 14px; height: 14px; }
+.explorer-add { margin: var(--space-4) var(--space-3) 0; }
 .explorer-notice {
   position: absolute; z-index: 5; left: 8px; right: 8px; bottom: 8px; display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px;
   border: 1px solid var(--line); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--shadow-pop); font-size: var(--fs-xs);
 }
 .explorer-notice > span { flex: 1; }
 .explorer-notice.error { border-color: var(--danger-line); color: var(--danger); }
-.explorer-notice .icon-button { width: 22px; min-height: 22px; }
-.explorer-notice .icon { width: 12px; height: 12px; }
 
 /* A root: a heading that stays on top while its rows scroll, then the rows */
 .tree-root { position: relative; }
@@ -90,9 +78,7 @@ code.tree-head-detail { font-family: var(--mono); }
 .root-dot.failed { background: var(--danger); }
 .root-dot.pending { background: var(--warn); }
 /* The heading's tools: on the root being worked in, on hover and on keyboard focus; always on touch screens. */
-.tree-head-tools { flex: none; display: flex; align-items: center; gap: 1px; }
-.tree-head-tools .icon-button { width: 24px; min-height: 24px; }
-.tree-head-tools .icon { width: 14px; height: 14px; }
+.tree-head-tools { flex: none; display: flex; align-items: center; gap: var(--control-gap); }
 .tree-root:not(.current) > .tree-head > .tree-head-tools { opacity: 0; }
 .tree-root > .tree-head:is(:hover, :focus-within) > .tree-head-tools, .tree-root.empty > .tree-head > .tree-head-tools { opacity: 1; }
 @media (hover: none) { .tree-root > .tree-head > .tree-head-tools { opacity: 1; } }
@@ -105,7 +91,7 @@ code.tree-head-detail { font-family: var(--mono); }
 .tree-rows:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
 .tree-rows.drop { background: var(--accent-soft); }
 .tree-row {
-  position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 5px; height: 26px; padding-right: 8px;
+  position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: var(--space-2); height: var(--h-xs); padding-right: var(--space-4);
   color: var(--text-soft); cursor: pointer; user-select: none; white-space: nowrap;
 }
 /* Indent guides: one hairline per level, under the twisty of each ancestor; brighter while the pointer is on the tree. */
@@ -146,10 +132,10 @@ code.tree-head-detail { font-family: var(--mono); }
 .git-D .tree-name { text-decoration: line-through; }
 .tree-error { color: var(--danger); cursor: default; }
 .tree-error > .icon { color: var(--danger); }
-.tree-input { height: auto; min-height: 26px; align-items: flex-start; padding-block: 2px; z-index: 2; cursor: default; }
+.tree-input { height: auto; min-height: var(--h-xs); align-items: flex-start; padding-block: 0; z-index: 2; cursor: default; }
 .tree-input:hover { background: none; }
 .tree-field { position: relative; flex: 1; min-width: 0; }
-.tree-field input { min-height: 22px; padding: 1px 6px; border-radius: var(--r-sm); font-size: var(--fs-sm); }
+.tree-field input { min-height: var(--h-xs); padding: 1px var(--space-3); border-radius: var(--r-sm); font-size: var(--fs-sm); }
 .tree-field input[aria-invalid=true] { border-color: var(--danger); }
 .tree-field-error {
   display: block; margin-top: 2px; overflow-wrap: anywhere; padding: 4px 8px; border: 1px solid var(--danger-line);
@@ -159,38 +145,30 @@ code.tree-head-detail { font-family: var(--mono); }
 .tree-search { padding-bottom: 6px; }
 .tree-search ul { margin: 0; padding: 0 6px 0 20px; list-style: none; }
 .tree-search .tree-note { padding-left: 26px; font-size: var(--fs-xs); }
-.tree-result { display: flex; justify-content: flex-start; gap: 6px; width: 100%; min-height: 26px; padding: 2px 8px; border-color: transparent; background: transparent; color: var(--text-soft); text-align: left; }
+.tree-result { display: flex; justify-content: flex-start; gap: 6px; width: 100%; min-height: var(--h-xs); padding: 2px 8px; border-color: transparent; background: transparent; color: var(--text-soft); text-align: left; }
 .tree-result:not(:disabled):hover { border-color: transparent; background: var(--hover); color: var(--text); }
 .tree-result .icon { width: 14px; height: 14px; color: var(--faint); }
 .tree-result .tree-name { flex: none; max-width: 60%; }
-.context-menu { position: fixed; inset: auto; min-width: 16rem; max-width: 22rem; max-height: calc(100vh - 8px); }
-.context-menu .menu-group > button { min-height: var(--h-sm); justify-content: space-between; }
-.context-menu .menu-group > button > span { white-space: nowrap; }
-.context-menu kbd { height: 18px; color: var(--faint); }
-.context-menu .menu-danger { color: var(--danger); }
-.menu-separator { height: 0; margin: 4px 6px; border: 0; border-top: 1px solid var(--line); }
 
 /* Source control */
 .changes { padding-bottom: 8px; }
-.changes-sync { display: flex; align-items: center; gap: 6px; min-height: 26px; margin: 0 8px 4px 12px; color: var(--muted); font-size: var(--fs-xs); }
+.changes-sync { display: flex; align-items: center; gap: 6px; min-height: var(--h-xs); margin: 0 8px 4px 12px; color: var(--muted); font-size: var(--fs-xs); }
 .changes-sync > .icon { width: 14px; height: 14px; color: var(--faint); }
 .changes-upstream { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .changes-counts { flex: none; font-variant-numeric: tabular-nums; }
 .changes-sync-actions { display: flex; align-items: center; margin-left: auto; gap: 2px; }
-.changes .icon-button { flex: none; width: 24px; min-height: 24px; border-radius: var(--r-sm); }
-.changes .icon-button .icon { width: 16px; height: 16px; }
 .changes-sync-actions .icon-button[aria-current] { background: var(--selected); color: var(--accent); }
 .changes-commit { display: grid; gap: 5px; margin: 0 10px 8px; }
 .changes-commit textarea {
   field-sizing: content; min-height: 30px; max-height: 10em; padding: 5px 8px; font-size: var(--fs-sm); line-height: 18px;
   border-radius: var(--r-sm); resize: vertical;
 }
-.changes-commit button { gap: 5px; min-height: 26px; padding: 2px 8px; border-radius: var(--r-sm); font-size: var(--fs-sm); }
+.changes-commit button { gap: 5px; min-height: var(--h-xs); padding: 2px 8px; border-radius: var(--r-sm); font-size: var(--fs-sm); }
 .changes-commit .icon { width: 16px; height: 16px; }
 .change-group-head { position: relative; display: flex; align-items: center; padding-right: 9px; }
 .change-group-head .icon-button { position: absolute; right: 31px; }
 .change-group-toggle {
-  flex: 1; justify-content: flex-start; gap: 5px; min-height: 26px; padding: 0 0 0 10px; border: 0; background: none;
+  flex: 1; justify-content: flex-start; gap: 5px; min-height: var(--h-xs); padding: 0 0 0 10px; border: 0; background: none;
   color: var(--text-soft); font-size: var(--fs-sm); font-weight: 600;
 }
 .change-group-toggle:not(:disabled):hover, .change-file:not(:disabled):hover { background: none; color: var(--text); }
@@ -226,7 +204,7 @@ code.tree-head-detail { font-family: var(--mono); }
 .pr-head { display: flex; align-items: center; gap: 8px; }
 .pr-number { color: var(--text); font: 600 var(--fs-sm) var(--mono); text-decoration: none; }
 .pr-number:hover { color: var(--accent); }
-.pr-head .icon-button { margin-left: auto; width: 26px; min-height: 26px; }
+.pr-head .icon-button { margin-left: auto; }
 .pr-head .icon { width: 14px; height: 14px; }
 .pr-state { padding: 1px 8px; border: 1px solid var(--accent-line); border-radius: var(--r-pill); color: var(--accent); font-size: var(--fs-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .pr-state.draft, .pr-state.closed { border-color: var(--line); color: var(--muted); }
@@ -246,11 +224,9 @@ code.tree-head-detail { font-family: var(--mono); }
 .state-skipped .check-icon { color: var(--faint); }
 .check-row .tree-name { flex: 1; }
 .check-row .tree-dir { direction: ltr; font-variant-numeric: tabular-nums; }
-.check-row .icon-button { width: 24px; min-height: 24px; }
-.check-row .icon-button .icon { width: 13px; height: 13px; }
 .pr-comments { display: grid; gap: 10px; }
 .segmented { display: flex; gap: 2px; margin: 0; padding: 2px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--side); }
-.segmented button { flex: 1; min-height: 26px; padding: 2px 8px; border-color: transparent; background: transparent; color: var(--muted); font-size: var(--fs-xs); }
+.segmented button { flex: 1; min-height: var(--h-xs); padding: 2px 8px; border-color: transparent; background: transparent; color: var(--muted); font-size: var(--fs-xs); }
 .segmented button[aria-pressed=true] { background: var(--raised); color: var(--text); }
 .pr-comment { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--raised); min-width: 0; }
 .pr-comment > header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

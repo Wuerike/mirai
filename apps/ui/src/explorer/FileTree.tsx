@@ -1,5 +1,5 @@
+import { MenuItem, Input, IconButton, ConfirmDialog, ContextMenu } from '../ui'
 import {FileIcon} from "./FileIcon"
-import {useThemes} from "../settings/themeResolution"
 import {useAppearance} from "../settings/appearance"
 import { shortcut } from '../settings/keyboard'
 import { t } from '../settings/text'
@@ -8,13 +8,11 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import { command, fileNameIssue, isInside, type Data, type Status, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import { loadEditor } from '../files/editorDrafts'
-import { ConfirmDialog } from '../ui/Dialog'
-import { ContextMenu } from '../ui/ContextMenu'
 import { errorText } from '../ui/useAction'
 import { clipboard, systemFiles, useClip } from './clipboard'
 import { createdFile, createdFolder, duplicated, moved as movedOp, pasted, renamed } from './operations'
-import { gitClass, gitLetterNames, pathsType, menuItems, menuKeys, menuLabels, pasteSource, UndoStack, decorations, treeExpansionForKey, type MenuItem } from './rules'
-import { ancestors, baseName, clipboardPaths, fileKind, joinPath, parentPath, projectRows, searchFiles, selectRows, treeKey, typeahead, withDeletedPaths, type Cache, type Input, type Row } from './tree'
+import { gitClass, gitLetterNames, pathsType, menuItems, menuKeys, menuLabels, pasteSource, UndoStack, decorations, treeExpansionForKey, type MenuItem as TreeAction } from './rules'
+import { ancestors, baseName, clipboardPaths, fileKind, joinPath, parentPath, projectRows, searchFiles, selectRows, treeKey, typeahead, withDeletedPaths, type Cache, type Input as TreeInput, type Row } from './tree'
 import { visibleFiles } from './visibleFiles'
 
 /** What the panel asks of each root: its toolbar actions, and the focus when the arrows cross from one root to the next. */
@@ -38,7 +36,7 @@ export interface TreeHead {
   collapsed: boolean; toggle: (open?: boolean) => void
 }
 
-const rowHeight = 26
+const rowHeight = 24 // Estimate for --h-xs. The virtualizer measures expanded inline editors.
 const indent = 14
 const headHeight = 32
 /** One stack per window: undo works across roots, each operation carrying its own target. */
@@ -59,7 +57,7 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
   onEdge: (direction: 'up' | 'down') => void
   say: (text: string, error?: boolean) => void
 }) {
-  useThemes();useAppearance()
+  useAppearance()
   const scope = JSON.stringify(target)
   const call = useCallback((action: string, payload: Data = {}) => window.mirai!.command(command(action, JSON.parse(scope) as Target, payload)), [scope])
   const [cache, setCache] = useState<Cache>({})
@@ -126,7 +124,7 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
     subscription.current?.setPaths(['', ...(collapsed || query.trim() ? [] : expanded.filter(reachable))])
   }, [collapsed,expanded,cache,query,observing,scope,reload])
 
-  const [input, setInput] = useState<Input>()
+  const [input, setInput] = useState<TreeInput>()
   const [inputError, setInputError] = useState('')
   const [selection, setSelection] = useState<{ paths: string[]; anchor?: string }>({ paths: [] })
   const [focus, setFocus] = useState<string>()
@@ -349,7 +347,7 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
   }
 
   const selected = selection.paths.length ? selection.paths : focus ? [focus] : []
-  function act(item: MenuItem, row?: Extract<Row, { kind: 'entry' }>) {
+  function act(item: TreeAction, row?: Extract<Row, { kind: 'entry' }>) {
     const folder = folderOf(row)
     // Without a row the item acts on the root itself.
     const paths = row && selection.paths.includes(row.path) ? selection.paths : row ? [row.path] : ['']
@@ -518,8 +516,8 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
       {head.meta}
       <span className="tree-head-tools">
         {!host.archived && <>
-          <button type="button" className="icon-button" aria-label={t('newFileInFolder', head.title)} title={t('newFile')} onClick={() => startCreate('file')}><Icon name="newFile"/></button>
-          <button type="button" className="icon-button" aria-label={t('newFolderInFolder', head.title)} title={t('newFolder')} onClick={() => startCreate('folder')}><Icon name="newFolder"/></button>
+          <IconButton icon="newFile" label={t('newFileInFolder', head.title)} title={t('newFile')} onClick={() => startCreate('file')}/>
+          <IconButton icon="newFolder" label={t('newFolderInFolder', head.title)} title={t('newFolder')} onClick={() => startCreate('folder')}/>
         </>}
         {head.tools}
       </span>
@@ -583,9 +581,9 @@ export function FileTree({ target, project, label, host, expanded, setExpanded, 
     {menu && <ContextMenu x={menu.x} y={menu.y} label={menu.row ? t('actionsForEntry', menu.row.name) : t('actionsForEntry', head.title)} onClose={() => setMenu(undefined)}>
       {menuItems(menu.row, !!host.archived).map((group, i) => <div key={group.join()} className="menu-group">
         {i > 0 && <hr className="menu-separator"/>}
-        {group.map(item => <button key={item} type="button" role="menuitem" className={item === 'trash' ? 'menu-danger' : undefined}
+        {group.map(item => <MenuItem key={item} danger={item === 'trash'}
           disabled={item === 'mention' && !host.mention} title={item === 'mention' && !host.mention ? t('mentionRequiresOpenSession') : undefined}
-          onClick={() => act(item, menu.row)}><span>{menuLabels[item]}</span>{menuKeys[item] && <kbd>{menuKeys[item]}</kbd>}</button>)}
+          onClick={() => act(item, menu.row)}><span>{menuLabels[item]}</span>{menuKeys[item] && <kbd>{menuKeys[item]}</kbd>}</MenuItem>)}
       </div>)}
     </ContextMenu>}
     {trash && <ConfirmDialog title={trash.paths.length === 1 ? t('confirmTrashItem', baseName(trash.paths[0])) : t('confirmTrashItems', trash.paths.length)}
@@ -619,7 +617,7 @@ function NameField({ initial, label, error, onChange, onSubmit, onCancel }: {
     return ()=>cancelAnimationFrame(frame)
   },[error])
   return <span className="tree-field">
-    <input ref={field} aria-label={label} aria-invalid={!!error} aria-describedby={error?errorId:undefined} value={name} spellCheck={false} autoComplete="off"
+    <Input ref={field} aria-label={label} aria-invalid={!!error} aria-describedby={error?errorId:undefined} value={name} spellCheck={false} autoComplete="off"
       onChange={e => { setName(e.target.value); onChange() }}
       onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); onSubmit(name) } if (e.key === 'Escape') { e.preventDefault(); onCancel() } }}
       onBlur={() => { if (!error && name === initial) onCancel() }}/>

@@ -1,4 +1,4 @@
-import {applyCurrent,loadCatalog} from "./settings/themeResolution"
+import {applyCurrent} from "./settings/themeResolution"
 import {bootProfile} from "./settings/profile"
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
@@ -19,7 +19,6 @@ await bootProfile()
 bootAppearance()
 applyCurrent()
 window.addEventListener("mirai-defaults",applyCurrent)
-void loadCatalog('startup')
 startKeyboard()
 // Load command catalogs at the renderer entry point, independently of component bundles.
 void import('./settings/monacoBindings').then(module=>module.installMonacoBindings())

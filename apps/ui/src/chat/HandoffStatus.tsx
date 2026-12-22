@@ -1,3 +1,4 @@
+import { Button } from '../ui'
 import {isEffortLevel,isProviderName,providerNames,type ChatConfiguration,type Event,type HandoffMode} from '@mirai/contracts'
 import type {HandoffReceipt} from './timeline'
 import {Icon} from '../Icon'
@@ -43,8 +44,8 @@ export function HandoffStatus({attempt,disabled,busy,error,onRecover}:{attempt?:
     summaryFailed?(reason==='quota'?'pickerSummaryQuota':'pickerSummaryError'):
     phase==='delivery'?(reason==='context'&&mode==='history'?'pickerHistoryContext':'pickerDestinationError'):'pickerPreparationError'
   const action=(action:HandoffRecovery['action'],label:string)=>
-    <button type="button" disabled={disabled||busy} onClick={()=>onRecover({attempt,action})}>{label}</button>
-  return <section className="picker-handoff-status" data-state={state} aria-live="polite">
+    <Button disabled={disabled||busy} onClick={()=>onRecover({attempt,action})}>{label}</Button>
+  return <section data-density="compact" className="picker-handoff-status" data-state={state} aria-live="polite">
     <p role={rejected?'alert':'status'}><Icon name={state==='pending'?'refresh':'alert'}/>{t(label,sourceName)}</p>
     {(rejected||state==='uncertain')&&text&&label!=='pickerSummaryQuota'&&label!=='pickerHistoryContext'&&<p className="picker-handoff-detail">{text}</p>}
     {state==='uncertain'&&<div>{action('check',t('reviewDelivery'))}</div>}

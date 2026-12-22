@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { join,resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { appError, command } from '@mirai/contracts'
+import {AntigravityAcpx} from '../../service/src/providers/antigravity.ts'
 import {Codex} from '../../service/src/providers/codex.ts'
 import {Copilot} from '../../service/src/providers/copilot.ts'
 import {OpenCode} from '../../service/src/providers/opencode.ts'
@@ -207,7 +208,7 @@ if(nativeCommands)Codex.prototype.codexComposer=async function(action,payload){
   ].map(server=>({...server,tools:[],resources:[],templates:[]}))}
   return {}
 }
-for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:OpenCode,copilot:Copilot})){
+for(const [agent,Agent] of Object.entries({claude:Claude,codex:Codex,opencode:OpenCode,antigravity:AntigravityAcpx,copilot:Copilot})){
   Agent.prototype.open=async function(id,_tools,_instructions,options={}){
     await delay(110)
     this.summary=options.summary

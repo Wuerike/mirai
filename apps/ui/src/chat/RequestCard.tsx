@@ -1,3 +1,4 @@
+import { Textarea, Input, Button } from '../ui'
 import { t } from '../settings/text'
 import { useId, useState, type KeyboardEvent } from 'react'
 import { command, isRecord, type Data, type Event, type Target } from '@mirai/contracts'
@@ -90,14 +91,13 @@ function ApprovalCard({ payload, state, readOnly, busy, send }: CardProps) {
     </p>}
     {!pending && <p className={`request-state ${state}`}>{stateLabels[state] ?? state}{typeof payload.message === 'string' && ` · ${payload.message}`}</p>}
     {buttons && !readOnly && (denying && pending ? <form className="request-deny" onSubmit={e => { e.preventDefault(); decide('deny', reason.trim()) }}>
-      <input aria-label={t('reasonForDenial')} placeholder={t('optionalDenialReason')} autoComplete="off" value={reason} onChange={e => setReason(e.target.value)}/>
-      <button type="submit" className="danger" disabled={busy}>{t('deny')}</button>
-      <button type="button" className="ghost-button" disabled={busy} onClick={() => setDenying(false)}>{t('cancel')}</button>
+      <Input aria-label={t('reasonForDenial')} placeholder={t('optionalDenialReason')} autoComplete="off" value={reason} onChange={e => setReason(e.target.value)}/>
+      <Button variant="danger" type="submit" disabled={busy}>{t('deny')}</Button>
+      <Button variant="ghost" disabled={busy} onClick={() => setDenying(false)}>{t('cancel')}</Button>
     </form> : <div className="request-actions">
-      <button type="button" className="primary" disabled={!pending || busy} onClick={() => decide('allow')}>{t('allowOnce')}</button>
-      {sessionGrant && <button type="button" className="ghost-button" aria-describedby={pending?scopeId:undefined}
-        disabled={!pending || busy} onClick={() => decide('allowSession')}>{t('allowForThisSession')}</button>}
-      <button type="button" className="ghost-button" disabled={!pending || busy} onClick={() => setDenying(true)}>{t('deny')}</button>
+      <Button variant="primary" disabled={!pending || busy} onClick={() => decide('allow')}>{t('allowOnce')}</Button>
+      {sessionGrant && <Button variant="ghost" aria-describedby={pending?scopeId:undefined} disabled={!pending || busy} onClick={() => decide('allowSession')}>{t('allowForThisSession')}</Button>}
+      <Button variant="ghost" disabled={!pending || busy} onClick={() => setDenying(true)}>{t('deny')}</Button>
     </div>)}
   </section>
 }
@@ -139,17 +139,17 @@ function QuestionCard({ payload, state, readOnly, busy, send }: CardProps) {
       <p className="request-text">{q.required?q.question:t('optionalQuestion',q.question)}</p>
       {!pending ? <p className={`request-answer ${state}`}>{typeof answers[q.question] === 'string' ? String(answers[q.question]) : stateLabels[state] ?? state}</p> : <>
         {!!q.options.length && <fieldset className="request-options" aria-label={q.question}>
-          {q.options.map((o, i) => <button key={o.label} type="button" disabled={busy}
-            aria-pressed={(picked[q.question] ?? []).includes(o.label)} className="request-option" onClick={() => pick(q, o.label)}>
+          {q.options.map((o, i) => <Button key={o.label} disabled={busy}
+            aria-pressed={(picked[q.question] ?? []).includes(o.label)} variant="option" onClick={() => pick(q, o.label)}>
             {numbered && i < 9 && <kbd className="request-number" title={t('answerShortcutKey', i + 1)}>{i + 1}</kbd>}<span><strong>{o.label}</strong>{o.description && <small>{o.description}</small>}</span>
-          </button>)}
+          </Button>)}
         </fieldset>}
-        <textarea className="request-other" rows={q.options.length ? 1 : 3} aria-label={q.options.length ? t('otherAnswer') : t('answerNoun')} placeholder={q.options.length ? t('otherAnswerPlaceholder') : t('writeYourAnswer')}
+        <Textarea data-request-other rows={q.options.length ? 1 : 3} aria-label={q.options.length ? t('otherAnswer') : t('answerNoun')} placeholder={q.options.length ? t('otherAnswerPlaceholder') : t('writeYourAnswer')}
           value={other[q.question] ?? ''} onChange={e => setOther(current => ({ ...current, [q.question]: e.target.value }))}/>
       </>}
     </div>)}
     {pending && (questions.length > 1 || questions.some(q => !q.required || q.multiSelect || !q.options.length) || Object.values(other).some(v => v.trim())) &&
-      <div className="request-actions"><button type="button" className="primary" disabled={busy || !complete} onClick={() => submit(collect())}>
-        <Icon name="send"/>{t('submitAnswer')}</button></div>}
+      <div className="request-actions"><Button variant="primary" disabled={busy || !complete} onClick={() => submit(collect())}>
+        <Icon name="send"/>{t('submitAnswer')}</Button></div>}
   </section>
 }

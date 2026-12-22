@@ -1,3 +1,4 @@
+import { Input, Select, Button, Page, MenuButton, MenuOption } from '../ui'
 import {defaultModelKey,defaultEffortKey,findPreferences,labels,normalizePreferenceSearch,preferenceCatalog,type Settings} from '../../../../packages/contracts/src/catalog'
 import {isProviderName,unavailableConfiguration} from '@mirai/contracts'
 import {DefaultModelFields} from './DefaultModelFields'
@@ -9,8 +10,6 @@ import { useEffect,useState } from 'react'
 import { AccessModePicker } from '../sessions/AccessModePicker'
 import { toolCallLabels, type SessionDefaults } from '../sessions/defaults'
 import type { ToolCalls } from '../chat/timeline'
-import { Page } from '../ui/Page'
-import { MenuButton } from '../ui/Menu'
 
 import { UpdateSettings } from '../updates/UpdateSettings'
 import { Appearance } from './AppearanceSettings'
@@ -72,11 +71,11 @@ export function SettingsList({selected,select,search,setSearch,showResults}:{sel
   return <section className="nav-group settings-navigation" aria-label={t('settings')}>
     <div className="nav-heading"><h2>{t('settings')}</h2></div>
     <div className="settings-sidebar-search">
-      <input className="nav-search" type="search" data-settings-search aria-label={label} placeholder={local('Buscar…','Search…')} title={label} value={search.query} onChange={event=>setSearch({...search,query:event.target.value})} onKeyDown={event=>{if(event.key==='Enter'&&searching)showResults()}} autoComplete="off"/>
+      <Input data-nav-search type="search" data-settings-search aria-label={label} placeholder={local('Buscar…','Search…')} title={label} value={search.query} onChange={event=>setSearch({...search,query:event.target.value})} onKeyDown={event=>{if(event.key==='Enter'&&searching)showResults()}} autoComplete="off"/>
       <MenuButton label={filterLabel} buttonLabel={`${filterLabel} · ${filterTitle}`} title={`${filterLabel} · ${filterTitle}`} className={`icon-button settings-filter-trigger${search.modified?' active':''}`} button={<Icon name="filter"/>}>
         {close=><>
-          <button type="button" role="option" aria-selected={!search.modified} data-settings-filter="all" onClick={()=>{close();setSearch({...search,modified:false});showResults()}}>{allLabel}</button>
-          <button type="button" role="option" aria-selected={search.modified} data-settings-filter="modified" onClick={()=>{close();setSearch({...search,modified:true});showResults()}}>{modifiedLabel}</button>
+          <MenuOption selected={!search.modified} data-settings-filter="all" onClick={()=>{close();setSearch({...search,modified:false});showResults()}}>{allLabel}</MenuOption>
+          <MenuOption selected={search.modified} data-settings-filter="modified" onClick={()=>{close();setSearch({...search,modified:true});showResults()}}>{modifiedLabel}</MenuOption>
         </>}
       </MenuButton>
     </div>
@@ -111,6 +110,7 @@ export function SettingsDetail({page,defaults,agents,openGuide,search=emptySearc
   const inline=(page==='preferences'&&!searching||searching&&results.get('preferences')?.has(autosave?.field??''))&&autosave&&Object.hasOwn(labels,autosave.field)
   function apply(patch:Settings){void updateSettings(patch)}
   return <Page title={searching?local('Resultados da busca','Search results'):settingsTitle(page)} className="settings-detail"
+    lede={page==='preferences'&&!searching?t('autosaveHint'):undefined}
     titleExtra={<>
       {automatic&&autosave&&(autosave.phase!=='saved'||page!=='appearance'||searching)&&<span role="status" className="save-status" data-save-state={autosave.phase}>
         {autosave.phase==='saving'?t('saving'):autosave.phase==='saved'?'✓ '+t('settingsSaved'):t('unsaved')}
@@ -118,12 +118,12 @@ export function SettingsDetail({page,defaults,agents,openGuide,search=emptySearc
       {!searching&&(automatic||page==='shortcuts')&&<ResetAction keys={page==='shortcuts'?[]:preferenceKeys(page)} scope="page" shortcuts={page==='shortcuts'} menu/>}
     </>}>
     {automatic&&failed&&!inline&&<div className="save-failure" role="alert">{t('settingsSaveFailed')}
-      <button type="button" onClick={autosave.retry}>{t('retryProjectPreparation')}</button></div>}
-    {searching&&!!results.size&&<div className="settings-result-controls"><button type="button" className="ghost-button" onClick={()=>{setSearch(emptySearch);focusSearch()}}>{t('clearSearch')}</button></div>}
+      <Button onClick={autosave.retry}>{t('retryProjectPreparation')}</Button></div>}
+    {searching&&!!results.size&&<div className="settings-result-controls"><Button variant="ghost" onClick={()=>{setSearch(emptySearch);focusSearch()}}>{t('clearSearch')}</Button></div>}
     {visibleScopes.filter((scope):scope is PreferenceScope=>scope!=='updates').map(scope=><PreferenceConflicts key={scope} scope={scope}/>)}
     {diagnostics.filter(item=>visibleScopes.includes(item.scope)).map(item=><p key={item.scope+item.doc+item.message} role="alert">{item.message}</p>)}
     {searching?<section className="settings-search-results">
-      {!results.size&&<div role="status">{local('Nenhuma configuração encontrada','No settings found')} <button type="button" onClick={()=>{setSearch(emptySearch);focusSearch()}}>{t('clearSearch')}</button></div>}
+      {!results.size&&<div role="status">{local('Nenhuma configuração encontrada','No settings found')} <Button onClick={()=>{setSearch(emptySearch);focusSearch()}}>{t('clearSearch')}</Button></div>}
       {pages.filter(item=>results.has(item.id)).map(item=>{
        const filter=results.get(item.id)!
        return <section key={item.id} data-result-category={item.id}><h2>{item.title} <small>({filter.size})</small></h2>
@@ -142,18 +142,18 @@ export function SessionFields({defaults,apply,agents,openGuide,filter}:{defaults
    {(show('mirai.sessions.defaultAgent')||show(defaultModelKey(defaults.provider))||show(defaultEffortKey(defaults.provider)))&&<SettingsGroup group="agent">
     {show('mirai.sessions.defaultAgent')&&<PreferenceRow name="mirai.sessions.defaultAgent" title={t('defaultAgent')} resetDisabled={autosave?.phase==='saving'} error={agentUnavailable&&<p role="alert">{t('defaultUnavailableAgent')}</p>}>
       <AgentSetupList key={JSON.stringify(agents.target)} target={agents.target} state={agents} selection={{name:'settings-default-agent',provider:defaults.provider,disabled:autosave?.phase==='saving',preserveUnavailable:true,choose:provider=>apply({'mirai.sessions.defaultAgent':provider})}}/>
-      <div className="settings-agent-actions"><button type="button" data-agent-detect-retry className="ghost-button" disabled={!agents.target||agents.checking} onClick={()=>void agents.detect()}>{t('agentSetupDetectAgain')}</button></div>
+      <div className="settings-agent-actions"><Button variant="ghost" data-agent-detect-retry disabled={!agents.target||agents.checking} onClick={()=>void agents.detect()}>{t('agentSetupDetectAgain')}</Button></div>
     </PreferenceRow>}
     <DefaultModelFields key={defaults.provider} provider={defaults.provider} agents={agents} filter={filter}/>
-    {!filter&&openGuide&&<SettingsRow title={t('firstUseTitle')}><button type="button" className="ghost-button" data-open-first-use onClick={openGuide}>{t('firstUseOpen')}</button></SettingsRow>}
+    {!filter&&openGuide&&<SettingsRow title={t('firstUseTitle')}><Button variant="ghost" data-open-first-use onClick={openGuide}>{t('firstUseOpen')}</Button></SettingsRow>}
    </SettingsGroup>}
    {show('mirai.sessions.accessMode')&&<SettingsGroup group="access">
     <PreferenceRow name="mirai.sessions.accessMode" title={t('defaultAccessMode')} description={t('defaultAccessModeHint')}><AccessModePicker label={t('defaultAccessMode')} value={defaults.accessMode} onChange={accessMode=>apply({'mirai.sessions.accessMode':accessMode})}/></PreferenceRow>
    </SettingsGroup>}
    {show('mirai.sessions.toolCalls')&&<SettingsGroup group="display">
-    <PreferenceRow name="mirai.sessions.toolCalls" id="mirai.sessions.toolCalls" title={t('toolCalls')} description={t('toolCallDisplayHint')}><select id="mirai.sessions.toolCalls" value={defaults.toolCalls} onChange={e=>apply({'mirai.sessions.toolCalls':e.target.value as ToolCalls})}>
+    <PreferenceRow name="mirai.sessions.toolCalls" id="mirai.sessions.toolCalls" title={t('toolCalls')} description={t('toolCallDisplayHint')}><Select id="mirai.sessions.toolCalls" value={defaults.toolCalls} onChange={e=>apply({'mirai.sessions.toolCalls':e.target.value as ToolCalls})}>
      {Object.entries(toolCallLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
-    </select></PreferenceRow>
+    </Select></PreferenceRow>
    </SettingsGroup>}
  </>
 }
@@ -163,7 +163,7 @@ export function ArchiveDays({defaults,apply}:{defaults:SessionDefaults;apply:(pa
  const days=Number(text),valid=Number.isSafeInteger(days)&&days>0
  return <SettingsGroup group="retention">
   <PreferenceRow name="mirai.sessions.archiveDays" id="mirai.sessions.archiveDays" title={t('defaultDeletionPeriodDays')} description={t('defaultDeletionPeriodHint')} error={!valid&&<p role="alert">{t('invalidDeletionPeriod')}</p>}>
-   <input id="mirai.sessions.archiveDays" type="number" inputMode="numeric" min={1} step={1} required value={text}
+   <Input id="mirai.sessions.archiveDays" type="number" inputMode="numeric" min={1} step={1} required value={text}
     onChange={e=>{setText(e.target.value);const value=Number(e.target.value);if(Number.isSafeInteger(value)&&value>0)apply({'mirai.sessions.archiveDays':value})}}/>
   </PreferenceRow>
  </SettingsGroup>

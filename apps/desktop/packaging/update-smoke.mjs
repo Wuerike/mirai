@@ -146,7 +146,7 @@ async function connect(port,ui,signal) {
     await evaluate(element+'.click()')
   }
   const request=(action,target=local,payload={})=>evaluate('window.mirai.command('+JSON.stringify(command(action,target,payload))+')')
-  await wait('!!window.mirai?.updates && !!document.querySelector(".nav-add:enabled")')
+  await wait('!!window.mirai?.updates && !!document.querySelector("[data-nav-add]:enabled")')
   return {request,wait,click,evaluate,close:()=>socket.close()}
 }
 

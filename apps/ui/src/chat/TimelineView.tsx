@@ -1,5 +1,6 @@
+import { Button } from '../ui'
 import { flushSync } from 'react-dom'
-import { useContentFind } from '../ui/ContentFind'
+import { useContentFind } from '../ui'
 import {useLocale} from '../settings/locale'
 import { t } from '../settings/text'
 import {providerNames} from '@mirai/contracts'
@@ -175,6 +176,6 @@ export function Timeline({ conversation, events, cwd, target, toolCalls = 'colla
         })}
       </div> : empty}
     </div>
-    {far && !!rows.length && <button type="button" className="jump-end" onClick={() => virtualizer.scrollToEnd()}>{t('goToEnd')}<Icon name="chevron"/></button>}
+    {far && !!rows.length && <Button data-jump-end size="sm" onClick={() => virtualizer.scrollToEnd()}>{t('goToEnd')}<Icon name="chevron"/></Button>}
   </div>
 }

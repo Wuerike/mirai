@@ -1,7 +1,8 @@
+import { AnchoredPanel, Button, IconButton, DialogFooter } from './ui'
 import { formats } from './ui/format'
 import {locale,useLocale} from './settings/locale'
 import { t } from './settings/text'
-import {memo,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
+import {memo,useCallback,useEffect,useMemo,useRef,useState} from 'react'
 import {command,providerNames,type AgentInventoryState,type ProviderName,type SubscriptionUsage,type Target,type UsageBalance,type UsageWindow} from '@mirai/contracts'
 import {UpdateNotice} from './updates/UpdateNotice'
 import {Icon} from './Icon'
@@ -73,17 +74,6 @@ export const SubscriptionFooter=memo(function SubscriptionFooter({target,invento
   const busy=checking||!!current?.busy||(clients.some(client=>client.status==='ready')&&!current)
   const login=clients.filter(client=>client.status==='login')
   const generation=useRef(0),trigger=useRef<HTMLButtonElement>(null)
-  const panel=useRef<HTMLDialogElement>(null)
-  const dismiss=useRef<HTMLButtonElement>(null)
-  useLayoutEffect(()=>{
-    if(!open)return
-    dismiss.current?.focus()
-    const outside=(event:PointerEvent)=>{
-      if(event.target instanceof Node && !panel.current?.contains(event.target) && !trigger.current?.contains(event.target))setOpen(false)
-    }
-    document.addEventListener('pointerdown',outside,true)
-    return ()=>document.removeEventListener('pointerdown',outside,true)
-  },[open])
   const refresh=useCallback(()=>{
     if(!environmentId)return
     const id=++generation.current
@@ -134,7 +124,7 @@ export const SubscriptionFooter=memo(function SubscriptionFooter({target,invento
   const count=rows.length+login.length+pending.length
   function close(){setOpen(false);trigger.current?.focus()}
   return <footer className="subscription-footer" aria-busy={!!environmentId && busy}>
-    {environmentId&&<button ref={trigger} type="button" aria-label={open?t('closeSubscriptionUsage'):t('openSubscriptionUsage')} aria-description={descriptions.join('. ')||empty} aria-haspopup="dialog" aria-expanded={open} aria-controls={open?"subscription-usage":undefined} onClick={()=>setOpen(!open)}>
+    {environmentId&&<Button ref={trigger} aria-label={open?t('closeSubscriptionUsage'):t('openSubscriptionUsage')} aria-description={descriptions.join('. ')||empty} aria-haspopup="dialog" aria-expanded={open} aria-controls={open?"subscription-usage":undefined} onClick={()=>setOpen(!open)}>
       {rows.map(r=><span className="usage-chip" data-provider={r.provider} data-warning={urgency(r)>=80} key={r.provider}>
         {urgency(r)>=80 && <span className="usage-warning" title={t('highUsage')}><Icon name="alert"/></span>}
         <Icon name={marks[r.provider]}/><span className="usage-name">{providerNames[r.provider]} </span>
@@ -150,13 +140,13 @@ export const SubscriptionFooter=memo(function SubscriptionFooter({target,invento
       </span>)}
       {count>1&&<span className="usage-more">+{count-1}</span>}
       {!count&&<span>{busy?'···':empty}</span>}
-    </button>}
-    {environmentId&&open&&<dialog open ref={panel} id="subscription-usage" aria-label={t('subscriptionUsage')} className="subscription-detail"
-      onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close()}}}>
-      <header><h2>{t('subscriptionUsage')}</h2><button ref={dismiss} className="icon-button" type="button" aria-label={t('close')} onClick={close}><Icon name="close"/></button></header>
+    </Button>}
+    {environmentId&&open&&<AnchoredPanel trigger={trigger} id="subscription-usage" label={t('subscriptionUsage')} className="subscription-detail"
+      onDismiss={reason=>reason==='outside'?setOpen(false):close()}>
+      <header><h2>{t('subscriptionUsage')}</h2><IconButton icon="close" data-panel-focus label={t('close')} onClick={close}/></header>
       {rows.some(row=>row.windows.length>0)&&<div className="usage-switch">
-        <button type="button" aria-pressed={!remaining} onClick={()=>setRemaining(false)}>{t('usageUsed')}</button>
-        <button type="button" aria-pressed={remaining} onClick={()=>setRemaining(true)}>{t('usageRemaining')}</button>
+        <Button aria-pressed={!remaining} onClick={()=>setRemaining(false)}>{t('usageUsed')}</Button>
+        <Button aria-pressed={remaining} onClick={()=>setRemaining(true)}>{t('usageRemaining')}</Button>
       </div>}
       {rows.map(row=>details(row,remaining,now))}
       {login.map(client=><section key={client.id} data-provider={client.id} aria-label={providerNames[client.id]}>
@@ -166,10 +156,10 @@ export const SubscriptionFooter=memo(function SubscriptionFooter({target,invento
         <h3>{providerNames[id]}</h3><p>{status}</p>
       </section>)}
       {!clients.length&&<p>{empty}</p>}
-      <div className="dialog-actions"><button type="button" aria-label={t('refreshSubscriptions')} onClick={()=>{if(!busy)refresh()}} aria-disabled={busy}>
+      <DialogFooter><Button aria-label={t('refreshSubscriptions')} onClick={()=>{if(!busy)refresh()}} aria-disabled={busy}>
         <Icon name="refresh"/>{busy?t('refreshing'):t('refresh')}
-      </button></div>
-    </dialog>}
+      </Button></DialogFooter>
+    </AnchoredPanel>}
     <UpdateNotice inline={updatesVisible}/>
   </footer>
 })

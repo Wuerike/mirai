@@ -39,7 +39,7 @@ export async function seedProjects(page, names, files={'README.md':'projeto\n'})
 
 const tab = (page,title)=>click(page,`[role="tab"][title="${title}"]`)
 async function showExplorer(page) {
-  await waitFor(page,()=>document.querySelector('.activity-manage'))
+  await waitFor(page,()=>document.querySelector('[data-activity-manage]'))
   if(await page.eval(()=>!!document.querySelector('[aria-label="Mostrar explorador"]')))await click(page,'[aria-label="Mostrar explorador"]')
 }
 test('GIT painel recolhido pausa consultas e atualiza o status e o PR ao reabrir',async t=>{
@@ -61,11 +61,11 @@ test('GIT painel recolhido pausa consultas e atualiza o status e o PR ao reabrir
 test('ORDER-01 reordenação persiste nas três listas da atividade mantendo a raiz fixa',async t=>{
   const page=await desktop(t)
   await seedProjects(page,['Api','Site'])
-  await click(page,'button.activity-manage')
+  await click(page,'button[data-activity-manage]')
   await click(page,'button[aria-label="Subir Site"]')
   await waitFor(page,()=>document.querySelector('.managed-project strong')?.textContent==='Site')
   await page.reload()
-  await click(page,'button.activity-manage')
+  await click(page,'button[data-activity-manage]')
   await waitFor(page,()=>document.querySelector('.managed-project strong')?.textContent==='Site')
   await page.eval(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='Voltar à atividade').click())
   await showExplorer(page)
@@ -75,6 +75,13 @@ test('ORDER-01 reordenação persiste nas três listas da atividade mantendo a r
   }
 })
 
+export async function expandProject(page,name){
+  await waitFor(page,name=>[...document.querySelectorAll('.tree-root:not(.pending) .tree-head-name')].some(el=>name?el.textContent===name:!!el.closest('button').querySelector('.tree-head-detail')),name)
+  await page.eval(name=>{
+    const toggle=[...document.querySelectorAll('.tree-root:not(.pending) .tree-head-name')].find(el=>name?el.textContent===name:!!el.closest('button').querySelector('.tree-head-detail')).closest('button')
+    if(toggle.ariaExpanded==='false')toggle.click()
+  },name)
+}
 async function treeClick(page,name){
   await waitFor(page,name=>[...document.querySelectorAll('.tree-row .tree-name')].some(el=>el.textContent===name),name)
   await page.eval(name=>[...document.querySelectorAll('.tree-row .tree-name')].find(el=>el.textContent===name).click(),name)
@@ -87,6 +94,7 @@ async function deletedTree(t,staged=false){
   if(staged)git(path,'add','-u')
   await showExplorer(page)
   await tab(page,'Arquivos')
+  await expandProject(page,'Api')
   await treeClick(page,'pasta antiga')
   await treeClick(page,'interna')
   await waitFor(page,()=>document.querySelector('.tree-row.git-D .tree-name')?.textContent==='nota velha.txt')
@@ -163,6 +171,7 @@ test('GIT-04 as duas listas aplicam a mesma cor e o mesmo marcador de status',as
     excluido:['D','oklch(0.74 0.14 25)'],destino:['R','oklch(0.84 0.065 160)'],conflito:['C','oklch(0.74 0.14 25)']}
   for(const [title,row,marker] of [['Arquivos','.tree-row','.tree-git'],['Alterações','.change-row','.change-letter']]){
     await tab(page,title)
+    if(title==='Arquivos')await expandProject(page,'Api')
     await waitFor(page,marker=>document.querySelectorAll(marker).length===6,marker)
     const rows=await page.eval((row,marker)=>Object.fromEntries([...document.querySelectorAll(row)].filter(el=>el.querySelector(marker)).map(el=>{
       const name=el.querySelector('.tree-name'), badge=el.querySelector(marker)
@@ -274,7 +283,7 @@ test('diff de arquivo usa as duas versões e o diff de projeto exibe os blocos d
     return {height:bar.height,top:editor.top-view.top,width:view.width-editor.width,bottom:view.bottom-editor.bottom,
       selected:document.querySelector('.change-file[aria-current="page"]')?.title}
   })
-  assert.deepEqual(layout,{height:30,top:30,width:0,bottom:0,selected:'nota.txt'})
+  assert.deepEqual(layout,{height:32,top:32,width:0,bottom:0,selected:'nota.txt'})
   await click(page,'button[data-diff-mode="split"]')
   await waitFor(page,()=>[...document.querySelectorAll('.monaco-diff-editor.side-by-side .editor.modified .view-line')].some(e=>e.innerText.replaceAll('\u00a0',' ')==='nova primeira'))
   assert.ok(await page.eval(()=>document.querySelector('.editor.original .view-lines').textContent.includes('linha\u00a05')))

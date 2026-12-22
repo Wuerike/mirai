@@ -1,14 +1,13 @@
 /* File views: the code editor, the rendered Markdown and the query over data files. */
 .file-view { flex: 1; display: flex; flex-direction: column; min-height: 0; background: var(--canvas); }
-.file-bar { flex: none; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--line); }
+.file-bar { --control-height: var(--h-xs); --control-icon: 14px; flex: none; display: flex; align-items: center; gap: var(--space-4); min-height: var(--h-md); padding: 0 var(--space-4) 0 var(--space-6); border-bottom: 1px solid var(--line); }
 .new-file-form code { overflow-wrap: anywhere; }
-.file-save { min-height: 22px; padding: 0 10px; font-size: var(--fs-xs); }
 .file-crumbs { flex: 1; display: flex; align-items: center; min-width: 0; overflow: hidden; color: var(--faint); font-size: var(--fs-xs); white-space: nowrap; }
 .file-crumbs span { overflow: hidden; text-overflow: ellipsis; }
 .file-crumbs span:last-child { flex: none; color: var(--text-soft); }
 .file-crumbs span + span::before { content: "›"; margin: 0 6px; color: var(--faint); }
 .file-views { flex: none; padding: 1px; }
-.file-views button { flex: none; min-height: 20px; padding: 0 10px; font-size: var(--fs-2xs); }
+.file-views button { flex: none; min-height: var(--h-xs); padding: 0 var(--space-4); font-size: var(--fs-2xs); }
 .file-body { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .file-no-preview { flex: 1; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 16px; text-align: center; }
 .file-no-preview > p { margin: 0; color: var(--text-soft); }
@@ -19,9 +18,9 @@
 
 /* Rendered Markdown */
 .md-editor { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.md-toolbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px 12px; border-bottom: 1px solid var(--line); background: var(--canvas); }
+.md-toolbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-5); border-bottom: 1px solid var(--line); background: var(--canvas); }
 .md-toolbar select { flex: none; width: auto; min-height: var(--h-xs); padding: 0 6px; font-size: var(--fs-xs); }
-.md-tool { min-width: 28px; min-height: var(--h-xs); padding: 0 6px; border-color: transparent; background: transparent; color: var(--muted); font: 600 var(--fs-xs) var(--sans); }
+.md-tool { min-width: var(--h-xs); min-height: var(--h-xs); padding: 0 6px; border-color: transparent; background: transparent; color: var(--muted); font: 600 var(--fs-xs) var(--sans); }
 .md-tool.md-italic { font-style: italic; }
 .md-tool.md-strike { text-decoration: line-through; }
 .md-tool.md-code { font-family: var(--mono); font-weight: 500; }
@@ -83,7 +82,7 @@
 .data-query { flex: none; display: flex; height: 110px; min-height: 52px; max-height: 60vh; overflow: hidden; resize: vertical; border-bottom: 1px solid var(--line); }
 .data-bar { flex: none; display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
 .data-bar .primary { min-height: var(--h-xs); padding: 0 12px; font-size: var(--fs-xs); }
-.data-bar .segmented button { min-height: 20px; padding: 0 10px; }
+.data-bar .segmented button { min-height: var(--h-xs); padding: 0 var(--space-4); }
 .data-note { color: var(--faint); font-size: var(--fs-xs); white-space: nowrap; }
 .data-warn { margin-left: auto; color: var(--warn); }
 .data-error { flex: none; margin: 0; padding: 8px 12px; max-height: 30%; overflow: auto; border-bottom: 1px solid var(--danger-line); background: var(--danger-soft); color: var(--danger); font: var(--fs-xs)/1.5 var(--mono); white-space: pre-wrap; }
@@ -129,6 +128,5 @@
 
 .content-find { display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding: 4px 8px; border-bottom: 1px solid var(--line); background: var(--raised); flex: none; }
 .content-find input { min-width: 0; width: 220px; }
-.content-find button { min-width: 28px; }
 .content-find span { font-size: var(--fs-xs); white-space: nowrap; }
 .workspace-pane-content:focus, .timeline-frame:focus, .md-scroll:focus { outline: none; }

@@ -14,7 +14,7 @@ function destination(frame:HTMLElement,layout:TabLayout,key:string,x:number,y:nu
   const group=layout.groups.find(group=>group.id===area.dataset.pane)
   if(!group)return
   if(area.classList.contains('workspace-tabs')){
-    const list=area.querySelector<HTMLElement>('[role=tablist]')
+    const list=area.querySelector<HTMLElement>('.tab-strip')
     if(!list)return
     if(autoScroll){
       const bounds=list.getBoundingClientRect()
@@ -79,7 +79,13 @@ export function useTabDrag(layout:TabLayout,edit:(edit:TabEdit)=>void) {
     if('side' in drop)edit({split:active.key,side:drop.side,group:drop.group})
     else edit({move:active.key,group:drop.group,anchor:drop.anchor})
     if('side' in drop || !layout.groups.find(group=>group.id===drop.group)?.keys.includes(active.key)){
-      requestAnimationFrame(()=>document.getElementById(tabButtonId(active.key))?.focus({preventScroll:true}))
+      const previous = document.activeElement
+      requestAnimationFrame(() => {
+        // A divider or editor may already have taken focus after the drop.
+        if (document.activeElement === previous || document.activeElement === document.body) {
+          document.getElementById(tabButtonId(active.key))?.focus({preventScroll:true})
+        }
+      })
     }
   }
   function cancel(event:PointerEvent<HTMLDivElement>){

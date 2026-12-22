@@ -1,7 +1,7 @@
+import { Select, Input, DialogFooter, Button, Dialog } from '../ui'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { command, fileNameIssue, type Target, type UntitledTab } from '@mirai/contracts'
 import { t } from '../settings/text'
-import { Dialog } from '../ui/Dialog'
 import { useAction, errorText } from '../ui/useAction'
 import { saveUntitledFile, untitledTitle } from './editorDrafts'
 import type { OpenFile } from './FileView'
@@ -23,6 +23,7 @@ export function SaveUntitledDialog({file,onClose,onSaved}:{file:UntitledTab;onCl
   const [listingError,setListingError]=useState('')
   const [name,setName]=useState('')
   const [initialized,setInitialized]=useState(false)
+  const [nameError,setNameError]=useState('')
   const input=useRef<HTMLInputElement>(null)
   const {busy,error,setError,run}=useAction()
   useEffect(()=>{
@@ -66,38 +67,42 @@ export function SaveUntitledDialog({file,onClose,onSaved}:{file:UntitledTab;onCl
   async function save(){
     if(busy || !listing || !target)return
     const issue=fileNameIssue(name,!target.worktreeId&&!directory)
-    if(issue){setError(issue);return}
+    setError('')
+    if(issue){setNameError(errorText(issue));return}
+    setNameError('')
     const saved=await run(async()=>{
       try{return await saveUntitledFile(file,target,directory?directory+'/'+name:name)}
-      catch(err){if(/EEXIST/.test(String(err)))throw Error(t('takenFileName',name));throw err}
+      catch(err){if(/EEXIST/.test(String(err))){setNameError(t('takenFileName',name));return}throw err}
     })
     if(saved)onSaved(saved)
   }
   function changeDirectory(value:string){
-    setListing(undefined);setListingError('');setError('');setDirectory(value)
+    setListing(undefined);setListingError('');setError('');setNameError('');setDirectory(value)
   }
   return <Dialog label={t('saveUntitledAs')} onClose={()=>{if(!busy)onClose()}}>
     <form className="stack new-file-form" onSubmit={event=>{event.preventDefault();void save()}}>
       <h2>{t('saveUntitledAs')}</h2>
       {listing&&<p>{t('createOnDisk')} <code>{listing.path}</code></p>}
-      <label>{t('newFileName')}<input ref={input} required disabled={busy||!initialized} value={name}
-        onFocus={event=>event.currentTarget.select()} onChange={event=>{setError('');setName(event.target.value)}}/></label>
-      {areas.length>1&&<label>{t('saveFileLocation')}<select disabled={busy} value={area} onChange={event=>{
-        setArea(event.target.value);setListing(undefined);setListingError('');setError('');setDirectory('')
-      }}>{areas.map(item=><option key={item.target.worktreeId??''} value={item.target.worktreeId??''}>{item.name}</option>)}</select></label>}
-      <label>{t('folder')}<select value="" disabled={busy||!listing} onChange={event=>{
+      <label htmlFor="new-file-name">{t('newFileName')}<Input id="new-file-name" aria-invalid={!!nameError}
+        aria-describedby={nameError?'new-file-error':undefined} ref={input} required disabled={busy||!initialized} value={name}
+        onFocus={event=>event.currentTarget.select()} onChange={event=>{setError('');setNameError('');setName(event.target.value)}}/></label>
+      {nameError&&<p id="new-file-error" role="alert">{nameError}</p>}
+      {areas.length>1&&<label>{t('saveFileLocation')}<Select disabled={busy} value={area} onChange={event=>{
+        setArea(event.target.value);setListing(undefined);setListingError('');setError('');setNameError('');setDirectory('')
+      }}>{areas.map(item=><option key={item.target.worktreeId??''} value={item.target.worktreeId??''}>{item.name}</option>)}</Select></label>}
+      <label>{t('folder')}<Select value="" disabled={busy||!listing} onChange={event=>{
         const child=event.target.value
         changeDirectory(child==='..' ? directory.split('/').slice(0,-1).join('/') : directory?directory+'/'+child:child)
       }}>
         <option value="">/ {directory}</option>
         {directory&&<option value="..">..</option>}
         {listing?.entries.filter(entry=>entry.directory).map(entry=><option key={entry.name} value={entry.name}>{entry.name}/</option>)}
-      </select></label>
+      </Select></label>
       {(error||listingError)&&<p role="alert">{error||listingError}</p>}
-      <div className="dialog-actions">
-        <button type="button" disabled={busy} onClick={onClose}>{t('cancel')}</button>
-        <button type="submit" disabled={busy||!listing||!name} className="primary">{busy?t('saving'):t('save')}</button>
-      </div>
+      <DialogFooter>
+        <Button disabled={busy} onClick={onClose}>{t('cancel')}</Button>
+        <Button variant="primary" type="submit" disabled={busy||!listing||!name}>{busy?t('saving'):t('save')}</Button>
+      </DialogFooter>
     </form>
   </Dialog>
 }

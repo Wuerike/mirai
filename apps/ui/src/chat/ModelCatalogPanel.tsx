@@ -1,4 +1,4 @@
-import {MenuButton} from '../ui/Menu'
+import { Input, IconButton, Button, MenuButton, MenuOption } from '../ui'
 import {useLayoutEffect,useRef,useState,type KeyboardEvent,type ReactNode} from 'react'
 import type {AgentClient,EffortLevel} from '@mirai/contracts'
 import {Icon} from '../Icon'
@@ -20,6 +20,24 @@ const effortLabels={
   high:'pickerEffortHigh',xhigh:'pickerEffortXhigh',max:'pickerEffortMax',ultra:'pickerEffortUltra',default:'pickerEffortDefault',
 } as const
 export const effortLabel=(effort:EffortLevel)=>t(effortLabels[effort])
+
+export function EffortOptions({efforts,selected,fallback,onEffort}:{
+  efforts:EffortLevel[];selected?:EffortLevel;fallback?:EffortLevel;onEffort:(effort:EffortLevel)=>void
+}){
+  const active=Math.max(0,efforts.indexOf(selected??fallback??efforts[0]))
+  function moveEffort(event:KeyboardEvent<HTMLDivElement>){
+    const step=event.key==='ArrowDown'||event.key==='ArrowRight'?1:event.key==='ArrowUp'||event.key==='ArrowLeft'?-1:0
+    if(!step)return
+    event.preventDefault()
+    const next=(active+step+efforts.length)%efforts.length
+    onEffort(efforts[next])
+    event.currentTarget.querySelectorAll('button')[next]?.focus()
+  }
+  return <div className="picker-effort-options" role="radiogroup" aria-label={t('pickerEffort')} onKeyDown={moveEffort}>
+    {efforts.map((effort,index)=><Button variant="ghost" role="radio" aria-checked={effort===selected} tabIndex={index===active?0:-1}
+      data-effort={effort} key={effort} onClick={()=>onEffort(effort)}>{effortLabel(effort)}</Button>)}
+  </div>
+}
 
 const marks={claude:'claudeMark',codex:'terminal',opencode:'code',antigravity:'compassStar',copilot:'copilotMark',gemini:'compassStar'} as const
 export function PickerAgentMark({provider}:{provider:string}){
@@ -89,15 +107,6 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
     event.preventDefault()
     options[next]?.focus()
   }
-  function moveEffort(event:KeyboardEvent<HTMLDivElement>){
-    const step=event.key==='ArrowDown'||event.key==='ArrowRight'?1:event.key==='ArrowUp'||event.key==='ArrowLeft'?-1:0
-    if(!step)return
-    event.preventDefault()
-    const index=efforts.indexOf(selection.effort??selection.model.defaultEffort??efforts[0])
-    const next=(index+step+efforts.length)%efforts.length
-    onEffort(efforts[next])
-    event.currentTarget.querySelectorAll('button')[next]?.focus()
-  }
   function rows(items:PickerModel[]){
     return items.map(model=>{
       const key=modelKey(model),selected=key===modelKey(selection.model),favorite=favorites.has(key)
@@ -109,38 +118,37 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
           </span>
           {selected&&<Icon name="check"/>}
         </button>
-        <button type="button" className="picker-star" aria-pressed={favorite}
-          aria-label={t(favorite?'pickerUnfavoriteModel':'pickerFavoriteModel',model.displayName)}
-          onClick={()=>{setView(filter);toggleModelFavorite(model)}}>{favorite?'★':'☆'}</button>
+        <IconButton icon="star" size="sm" data-picker-star aria-pressed={favorite}
+          label={t(favorite?'pickerUnfavoriteModel':'pickerFavoriteModel',model.displayName)}
+          onClick={()=>{setView(filter);toggleModelFavorite(model)}}/>
       </div>
     })
   }
   function agentButtons(){
-    return agents.map(agent=><button key={agent.id} type="button" data-filter={agent.id} data-agent-status={agent.inventoryStatus} title={agent.fullLabel} aria-label={agent.label} aria-pressed={filter===agent.id}
-      onClick={()=>chooseFilter(agent.id)}>
+    return agents.map(agent=><Button variant="ghost" key={agent.id} data-filter={agent.id} data-agent-status={agent.inventoryStatus} title={agent.fullLabel} aria-label={agent.label} aria-pressed={filter===agent.id} onClick={()=>chooseFilter(agent.id)}>
       <PickerAgentMark provider={agent.id}/><span className="picker-agent-label">{agent.label}</span>
-    </button>)
+    </Button>)
   }
-  return <div ref={catalog} className="picker-catalog" inert={hidden} aria-hidden={hidden||undefined} data-hidden={hidden||undefined}>
+  return <div ref={catalog} className="picker-catalog" data-density="header" inert={hidden} aria-hidden={hidden||undefined} data-hidden={hidden||undefined}>
     <label className="picker-search">
       <Icon name="search"/>
-      <input ref={search} data-menu-focus type="search" aria-label={t('pickerSearch')} placeholder={t('pickerSearch')}
+      <Input ref={search} data-menu-focus type="search" aria-label={t('pickerSearch')} placeholder={t('pickerSearch')}
         value={query} onChange={event=>{setView(filter);setQuery(event.target.value);if(list.current)list.current.scrollTop=0}} onKeyDown={event=>{if(event.key==='Enter')event.preventDefault();else navigateModels(event)}}/>
       <kbd>Esc</kbd>
     </label>
     <div className={`picker-columns${showEffort?' has-effort':''}`}>
       <nav className="picker-filters" aria-label={t('pickerAgents')}>
         <div className="picker-common-filters">
-          <button type="button" aria-pressed={filter==='favorites'} data-filter="favorites" onClick={()=>chooseFilter('favorites')}>☆ {t('pickerFavorites')}</button>
-          <button type="button" aria-pressed={filter==='all'} data-filter="all" onClick={()=>chooseFilter('all')}><Icon name="unified"/>{t('pickerAll')}</button>
+          <Button variant="ghost" aria-pressed={filter==='favorites'} data-filter="favorites" onClick={()=>chooseFilter('favorites')}>☆ {t('pickerFavorites')}</Button>
+          <Button variant="ghost" aria-pressed={filter==='all'} data-filter="all" onClick={()=>chooseFilter('all')}><Icon name="unified"/>{t('pickerAll')}</Button>
         </div>
         <div className="picker-wide-agents">{agentButtons()}</div>
         {agents.length>0&&<MenuButton className="picker-narrow-agents" menuClassName="narrow-agent-options"
           label={t('pickerAgents')} button={<><span>{agents.find(agent=>agent.id===filter)?.label??t('pickerAgents')}</span><Icon name="chevron"/></>}>
-          {close=>agents.map(agent=><button type="button" key={agent.id} role="option" aria-selected={filter===agent.id}
+          {close=>agents.map(agent=><MenuOption key={agent.id} selected={filter===agent.id}
             title={agent.fullLabel} data-filter={agent.id} onClick={()=>{chooseFilter(agent.id);close()}}>
             <PickerAgentMark provider={agent.id}/>{agent.label}
-          </button>)}
+          </MenuOption>)}
         </MenuButton>}
       </nav>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Delegates arrow navigation to the model buttons. */}
@@ -149,36 +157,29 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
       }}>
         <h3>{filter==='favorites'?t('pickerFavoriteModels'):filter==='all'?t('pickerAllModels'):pickerAgentName(filter)}</h3>
         {rows(visible)}
-        {legacy.length>0&&<><button type="button" className="picker-legacy" aria-expanded={legacyOpen} onClick={()=>setLegacyOpen(!legacyOpen)}>
+        {legacy.length>0&&<><Button variant="ghost" size="sm" data-picker-legacy aria-expanded={legacyOpen} onClick={()=>setLegacyOpen(!legacyOpen)}>
           <Icon name={legacyOpen?'chevron':'chevronRight'}/>{t('pickerLegacy')}
-        </button>{legacyOpen&&rows(legacy)}</>}
+        </Button>{legacyOpen&&rows(legacy)}</>}
         {loading&&<p className="picker-note" role="status">{t('pickerLoadingModels')}</p>}
         {outdated.map(agent=><p key={agent.id} className="picker-note" role="status" data-catalog-stale={agent.id}>{agent.label} · {t('pickerCatalogOutdated')}</p>)}
         {unavailable.filter(agent=>agent.state==='unavailable'||!!agent.message).map(agent=><div className="picker-note" key={agent.id}>
           <p role={agent.state==='unavailable'?'status':'alert'}>{agent.label} · {agent.message}</p>
-          {agent.state!=='unavailable'&&<button type="button" data-retry={agent.id} onClick={()=>onRetry(agent.id)}>{t('pickerRetryCatalog')}</button>}
+          {agent.state!=='unavailable'&&<Button data-retry={agent.id} onClick={()=>onRetry(agent.id)}>{t('pickerRetryCatalog')}</Button>}
         </div>)}
         {!visible.length&&!legacy.length&&!loading&&!unavailable.some(agent=>agent.state==='error'||agent.state==='unavailable')&&
           <p className="picker-note" role="status">{filter==='favorites'&&!query.trim()&&!favorites.size
-            ? <>{t('emptyModelFavorites')} <button type="button" onClick={()=>chooseFilter('all')}>{t('pickerAll')}</button></>
+            ? <>{t('emptyModelFavorites')} <Button onClick={()=>chooseFilter('all')}>{t('pickerAll')}</Button></>
             : t('pickerNoResults')}</p>}
       </div>
       {showEffort&&<div className="picker-effort">
         <h3>{t('pickerEffort')}</h3><p>{selection.model.displayName}</p>
         {effortOutdated&&<p role="status" data-effort-stale>{t('pickerEffortOutdated')}</p>}
         {loadingEffort&&<p role="status">{t('loading')}</p>}
-        {!!efforts.length&&<div className="picker-effort-options" role="radiogroup" aria-label={t('pickerEffort')} onKeyDown={moveEffort}>
-          {efforts.map((effort,index)=>{
-            const checked=effort===selection.effort
-            // biome-ignore lint/a11y/useSemanticElements: The roving radio buttons retain focus while announcing the selected effort.
-            return <button type="button" role="radio" aria-checked={checked} tabIndex={checked||(!selection.effort&&index===0)?0:-1}
-              data-effort={effort} key={effort} onClick={()=>onEffort(effort)}>{effortLabel(effort)}</button>
-          })}
-        </div>}
+        {!!efforts.length&&<EffortOptions efforts={efforts} selected={selection.effort} fallback={selection.model.defaultEffort} onEffort={onEffort}/>}
         {effortError&&<div className="picker-note picker-effort-error">
           <p role="alert">{effortError}</p>
-          <button type="button" data-effort-retry onClick={onEffortRetry}>{t('pickerRetryCatalog')}</button>
-          <button type="button" data-effort-default onClick={onUseDefault}>{t('pickerUseAgentDefault')}</button>
+          <Button data-effort-retry onClick={onEffortRetry}>{t('pickerRetryCatalog')}</Button>
+          <Button data-effort-default onClick={onUseDefault}>{t('pickerUseAgentDefault')}</Button>
         </div>}
       </div>}
     </div>

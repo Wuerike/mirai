@@ -1,5 +1,5 @@
 import { t } from '../settings/text'
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useId, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { appError, command, isRecord, providerNames, resourceMention, mentionNameKey, type CodexPanel, type CodexSkill, type MentionResource } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import type { Session } from '../navigation'
@@ -120,6 +120,7 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
   const [pick, setPick] = useState({ query: '', index: 0 })
   const [closed, setClosed] = useState<string>()
   const id = found && `${found.kind}${found.start}`
+  const menuId=useId()
   const open=!!found&&closed!==id
   const latest = useRef(session)
   latest.current = session
@@ -195,7 +196,7 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
     const detail=[item.description,folder].filter(Boolean).join(' · ')
     const matchesByName=item.group&&item.group!=='file'?items.filter(other=>other.group===item.group&&mentionNameKey(other.label)===mentionNameKey(item.label)):[]
     const position=matchesByName.length>1?matchesByName.indexOf(item)+1:undefined
-    return <button key={item.key} type="button" role="option" title={item.group==='file' ? item.label : undefined} aria-selected={index===active} tabIndex={-1}
+    return <button key={item.key} id={menuId+'-'+index} type="button" role="option" title={item.group==='file' ? item.label : undefined} aria-selected={index===active} tabIndex={-1}
       onMouseDown={event=>event.preventDefault()} onMouseEnter={()=>setActive(index)} onClick={()=>choose(item)}>
       {icon && <Icon name={icon}/>}<span>{item.skill ?
         <strong className="codex-skill-name"><span>{item.label}</span><SkillOriginIcon skill={item.skill}/></strong> :
@@ -203,7 +204,7 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
         {detail && <small>{detail}</small>}{item.argumentHint && <small className="command-argument">{item.argumentHint}</small>}</span>
     </button>
   }
-  const node = open && <div className="composer-menu mention" ref={menu} role="listbox" aria-label={kind==='/' ? t('commands') : t('mentions')}>
+  const node = open && <div id={menuId} className="composer-menu mention" ref={menu} role="listbox" aria-label={kind==='/' ? t('commands') : t('mentions')}>
     {note && <p className="composer-menu-note">{note}</p>}
     {kind==='/' ? <>{items.some(item=>item.panel)&&<p className="composer-menu-note">{t('sessionPanels')}</p>}
     {items.filter(item=>item.panel).map(item=>option(item))}
@@ -218,5 +219,9 @@ export function useComposerMenus(session: Session, draft: string, caret: number,
         {group.items.map(item=>option(item,group.icon))}
       </fieldset>)}
   </div>
-  return { node, keyDown }
+  return { node, keyDown, fieldProps: open ? {
+    'aria-controls': menuId,
+    'aria-autocomplete': 'list' as const,
+    'aria-activedescendant': items.length ? menuId+'-'+active : undefined,
+  } : {} }
 }

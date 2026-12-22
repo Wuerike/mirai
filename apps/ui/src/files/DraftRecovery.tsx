@@ -1,6 +1,6 @@
+import { Button, Dialog } from '../ui'
 import {useState} from 'react'
 import {command, type WorkspaceTab} from '@mirai/contracts'
-import {Dialog} from '../ui/Dialog'
 import {errorText} from '../ui/useAction'
 import {t} from '../settings/text'
 
@@ -28,15 +28,15 @@ export function DraftRecovery({file,text,disk}:{file:FileTab;text:string;disk?:s
     finally{setBusy(false)}
   }
   return <div className="draft-recovery">
-    <button type="button" disabled={busy} onClick={()=>void copy()}>{t('saveCopy')}</button>
-    {disk!==undefined&&<button type="button" onClick={()=>setCompare(true)}>{t('compareDisk')}</button>}
+    <Button disabled={busy} onClick={()=>void copy()}>{t('saveCopy')}</Button>
+    {disk!==undefined&&<Button onClick={()=>setCompare(true)}>{t('compareDisk')}</Button>}
     {saved&&<span role="status">{t('copySaved',saved)}</span>}
     {error&&<span role="alert">{error}</span>}
     {compare&&<Dialog label={t('compareDisk')} className="draft-comparison" onClose={()=>setCompare(false)}>
       <h2>{t('compareDisk')}</h2>
       <div><section><h3>{t('diskVersion')}</h3><pre>{disk}</pre></section>
         <section><h3>{t('draft')}</h3><pre>{text}</pre></section></div>
-      <button type="button" onClick={()=>setCompare(false)}>{t('close')}</button>
+      <Button onClick={()=>setCompare(false)}>{t('close')}</Button>
     </Dialog>}
   </div>
 }

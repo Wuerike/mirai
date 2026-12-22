@@ -1,4 +1,3 @@
-import {syntaxTheme} from '../settings/themeResolution'
 import { appearance,onAppearance,colorOf } from '../settings/appearance'
 import * as monaco from 'monaco-editor/esm/vs/editor/edcore.main.js'
 import './monacoLocale'
@@ -28,15 +27,7 @@ function highlighter() {
     const refresh=()=>{
     const {preset}=appearance()
     const light=preset==='light'||preset.endsWith('-light')
-    const imported=syntaxTheme()
-    let themeName=light?'light-plus':preset==='contrast'?'github-dark-high-contrast':'dark-plus'
-    if(imported?.tokenColors.length){
-      const name='mirai-'+imported.id+'-'+imported.version
-      try{
-        if(!core.getLoadedThemes().includes(name))core.loadThemeSync({name,type:imported.light?'light':'dark',colors:imported.colors,tokenColors:imported.tokenColors as ReturnType<typeof core.getTheme>['tokenColors']})
-        themeName=name
-      }catch{/* Retain the built-in syntax palette for unsupported token rules. */}
-    }
+    const themeName=light?'light-plus':preset==='contrast'?'github-dark-high-contrast':'dark-plus'
     const {colorMap}=core.setTheme(themeName)
     const theme=core.getTheme(themeName)
     const token=colorOf

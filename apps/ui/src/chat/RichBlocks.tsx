@@ -1,3 +1,4 @@
+import { Button } from '../ui'
 import { readTabView, writeTabView } from '../tabs/tabViewState'
 import { useAppearance,colorOf } from '../settings/appearance'
 import { t } from '../settings/text'
@@ -67,7 +68,7 @@ export function Mermaid({ code, fallback, onEdit, documentBlock }: {
   if (svg===null) return <>{!documentBlock && fallback}<p className="rich-note" role="alert">{t('invalidDiagram')}</p></>
   const Diagram=onEdit?'button':'div'
   return <div className="mermaid-block">
-    <button type="button" className="ghost-button" onMouseDown={onEdit?event=>event.preventDefault():undefined} onClick={onEdit ?? (() => setShowCode(!showCode))}>{showCode ? t('viewDiagram') : t('viewCode')}</button>
+    <Button variant="ghost" onMouseDown={onEdit?event=>event.preventDefault():undefined} onClick={onEdit ?? (() => setShowCode(!showCode))}>{showCode ? t('viewDiagram') : t('viewCode')}</Button>
     {/* mermaid's strict security level sanitizes the SVG it returns. */}
     {showCode || !svg ? fallback : <Diagram className="mermaid-diagram"
       {...onEdit?{type:'button' as const,onClick:onEdit,onMouseDown:(event:React.MouseEvent)=>event.preventDefault()}:{role:'img'}} aria-label={t('diagram')}

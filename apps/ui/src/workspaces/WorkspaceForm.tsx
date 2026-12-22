@@ -1,13 +1,12 @@
+import { Input, IconButton, Button, Page } from '../ui'
 import { t } from '../settings/text'
 import { DirectoryAccess } from './DirectoryAccess'
-import { Icon } from '../Icon'
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type MouseEventHandler } from 'react'
 import { command, type Event, type Target } from '@mirai/contracts'
 import { invoke, ProjectPicker, type Selection, useCatalog } from '../projects/Catalog'
 import { CloneForm } from '../projects/CloneForm'
 import { SessionDefaultsContext } from '../sessions/defaults'
 import { InlineName } from '../ActivityItemRow'
-import { Page } from '../ui/Page'
 import { errorText } from '../ui/useAction'
 
 export interface Activity { identifier?:string; archived?:boolean; expiresAt?:number; id:string; title:string; path:string; target:Target }
@@ -83,13 +82,13 @@ export function WorkspaceForm({environmentId, onOpen}: {environmentId: string; o
     lede={t(registering ? 'projectFolderSelectionHint' : loaded && !catalog.projects.length ? 'activityDraftsSetupHint' : 'activitySetupHint')}>
     <form className="form" onSubmit={submit} style={registering ? {display:'none'} : undefined}>
       <div className="field-group">
-        <label>{t('activityTitle')}<input required value={title} autoComplete="off" placeholder={t('activityTitlePlaceholder')} onChange={e=>setTitle(e.target.value)}/></label>
+        <label htmlFor="activity-title">{t('activityTitle')}<Input id="activity-title" required value={title} autoComplete="off" placeholder={t('activityTitlePlaceholder')} onChange={e=>setTitle(e.target.value)}/></label>
         <p className="field-hint path-preview">{path ? <>{t('folder')} <output aria-label={t('creationPath')}>{path}</output></> : t('activityFolderPreviewHint')}</p>
       </div>
       <DirectoryAccess environmentId={environmentId}/>
       <ProjectPicker catalog={catalog} selection={selection} change={setSelection}/>
-      {loaded && <button type="button" disabled={busy} onClick={()=>setRegistering(true)}>{t('registerProject')}</button>}
-      <button type="submit" className="primary" disabled={busy || !canCreate}>{busy ? t('creating') : t('createActivity')}</button>
+      {loaded && <Button disabled={busy} onClick={()=>setRegistering(true)}>{t('registerProject')}</Button>}
+      <Button variant="primary" type="submit" disabled={busy || !canCreate}>{busy ? t('creating') : t('createActivity')}</Button>
       {error && <p role="alert">{error}</p>}
     </form>
     {registering && <CloneForm environmentId={environmentId} registered={catalog.projects.map(project=>project.path)} onSaved={registered}
@@ -109,8 +108,7 @@ export function RenameActivity({activity,disabled,children,onContextMenu}: {acti
     setRenaming(true)
   }
   function finish(){restorePending.current=true;setRenaming(false)}
-  const pencil=<button data-rename-item className="session-icon" type="button" disabled={disabled} aria-label={t('renameNamedItem', activity.identifier?[activity.title,activity.identifier].join(' · '):activity.title)} title={t('renameActivity')}
-    onClick={start}><Icon name="edit"/></button>
+  const pencil=<IconButton icon="edit" data-rename-item disabled={disabled} label={t('renameNamedItem', activity.identifier?[activity.title,activity.identifier].join(' · '):activity.title)} title={t('renameActivity')} onClick={start}/>
   // biome-ignore lint/a11y/noStaticElementInteractions: the activity row opens the same context menu as its link.
   return <div className="nav-activity-row" ref={row} onContextMenu={onContextMenu}>{renaming?
     <InlineName name={activity.title} label={t('newTitle')} disabled={disabled} finish={finish}

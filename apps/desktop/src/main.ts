@@ -1,4 +1,3 @@
-import {themeManager} from "./themeCatalog"
 import {Preferences} from "./preferences"
 import { appError, translate } from "@mirai/contracts"
 import { app, BrowserWindow, clipboard, dialog, ipcMain, powerMonitor, session, shell, type IpcMainInvokeEvent } from 'electron'
@@ -137,15 +136,6 @@ app.whenReady().then(async () => {
     })
   }
   language=desktopLocale(profile)
-  const themes=themeManager(profile,undefined,join(__dirname,'../ui/seti'))
-  ipcMain.handle("themes",async(event,action,id,kind)=>{
-    verified(event)
-    if(action==="folder"||action==="vsix"){
-      const result=await dialog.showOpenDialog({properties:[action==="folder"?"openDirectory":"openFile"],filters:[{name:"VSIX",extensions:["vsix"]}]})
-      return themes("preview",undefined,undefined,result.filePaths[0])
-    }
-    return themes(action,id,kind)
-  })
   preferences=new Preferences(profile,()=>{for(const win of BrowserWindow.getAllWindows())win.webContents.send("preferences:changed")})
   app.once("will-quit",()=>preferences.close())
   ipcMain.handle('preferences:defaults',(event,settings,keys)=>{verified(event);return preferences.writeDefaults(settings,keys)})

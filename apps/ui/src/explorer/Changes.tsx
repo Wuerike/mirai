@@ -1,3 +1,4 @@
+import { Textarea, IconButton, Button, ConfirmDialog } from '../ui'
 import {FileIcon} from './FileIcon'
 import {useAppearance} from '../settings/appearance'
 import {changeLabel} from '../diff/Mode'
@@ -6,7 +7,6 @@ import { t } from '../settings/text'
 import { useState } from 'react'
 import { command, type Change, type Status, type Target, type WorkspaceTab } from '@mirai/contracts'
 import { Icon } from '../Icon'
-import { ConfirmDialog } from '../ui/Dialog'
 import { useAction } from '../ui/useAction'
 import type { WorkspaceProject } from '../worktrees/ProjectRow'
 import { gitClass, gitLetterNames } from './rules'
@@ -57,16 +57,10 @@ export function Changes({ target, project, entry, archived, open, active, onStat
       </span>}
       <div className="changes-sync-actions">
         {writable && <>
-          <button type="button" className="icon-button" aria-label="Pull" disabled={busy || !status.upstream}
-            title={status.upstream ? t('pullFromBranchWithoutMerge', status.upstream) : t('theBranchHasNoRemoteBranch')}
-            onClick={() => void git('git.pull')}><Icon name="pull"/></button>
-          <button type="button" className="icon-button" aria-label="Push" disabled={busy || !status.branch}
-            title={status.upstream ? t('pushToBranch', status.upstream) : t('publishTheBranchToOrigin')}
-            onClick={() => void git('git.push')}><Icon name="send"/></button>
+          <IconButton icon="pull" label="Pull" disabled={busy || !status.upstream} title={status.upstream ? t('pullFromBranchWithoutMerge', status.upstream) : t('theBranchHasNoRemoteBranch')} onClick={() => void git('git.pull')}/>
+          <IconButton icon="send" label="Push" disabled={busy || !status.branch} title={status.upstream ? t('pushToBranch', status.upstream) : t('publishTheBranchToOrigin')} onClick={() => void git('git.push')}/>
         </>}
-        <button type="button" className="icon-button" aria-label={t('openNamedProjectDiff', project.name)} title={t('projectDiff')}
-          aria-current={active && !active.file ? 'page' : undefined}
-          onClick={()=>open({kind:'diff',target,name:project.name,path:project.path??''})}><Icon name="compare"/></button>
+        <IconButton icon="compare" label={t('openNamedProjectDiff', project.name)} title={t('projectDiff')} aria-current={active && !active.file ? 'page' : undefined} onClick={()=>open({kind:'diff',target,name:project.name,path:project.path??''})}/>
       </div>
     </div>
     {writable && !empty && <form className="changes-commit" onSubmit={event => {
@@ -75,9 +69,9 @@ export function Changes({ target, project, entry, archived, open, active, onStat
       if (!status.staged.length) setConfirm({ kind: 'stageAll' }); else void commit()
     }}>
       <label className="sr-only" htmlFor={`commit-${project.worktreeId}`}>{t('commitMessage')}</label>
-      <textarea id={`commit-${project.worktreeId}`} rows={1} placeholder={t('commitMessagePlaceholder')} value={message} onChange={e => setMessage(e.target.value)}
+      <Textarea id={`commit-${project.worktreeId}`} rows={1} placeholder={t('commitMessagePlaceholder')} value={message} onChange={e => setMessage(e.target.value)}
         onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }}/>
-      <button type="submit" className="primary" disabled={busy || !message.trim()} title={"Commit ("+shortcut("commit.submit","Mod+Enter")+")"}><Icon name="check"/>Commit</button>
+      <Button variant="primary" type="submit" disabled={busy || !message.trim()} title={"Commit ("+shortcut("commit.submit","Mod+Enter")+")"}><Icon name="check"/>Commit</Button>
     </form>}
     {error && <p className="explorer-error" role="alert">{error}</p>}
     {empty && <div className="explorer-empty"><p><strong>{t('noChanges')}</strong></p>
@@ -111,7 +105,7 @@ function ChangeGroup({ title, activePath, changes, fileAction, onDiff, all, each
   return <section className="change-group" aria-label={title}>
     <header className="change-group-head">
       <button type="button" className="change-group-toggle" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="chevronRight"/>{title}<span className="explorer-count">{changes.length}</span></button>
-      {all && <button type="button" className="icon-button" aria-label={all.label} title={all.label} disabled={busy} onClick={all.run}><Icon name={all.icon}/></button>}
+      {all && <IconButton icon={all.icon} label={all.label} title={all.label} disabled={busy} onClick={all.run}/>}
     </header>
     {open && <ul>{changes.map(change => {
       const openFile = fileAction(change)
@@ -124,10 +118,8 @@ function ChangeGroup({ title, activePath, changes, fileAction, onDiff, all, each
           <span className="tree-dir">{rename ?? parentPath(change.path)}</span>
         </button>
         <span className="change-actions">
-          <button type="button" className="icon-button" aria-label={t('openFileAction')+' '+change.path}
-            title={openFile ? t('openFileAction') : t('deletedFile')} disabled={!openFile} onClick={openFile}><Icon name="openFile"/></button>
-          {each.map(a => <button key={a.label} type="button" className="icon-button" aria-label={a.label+' '+change.path} title={a.label+' · '+change.path} data-search-alias={a.icon==='add'?'Stage':a.icon==='minus'?'Unstage':undefined}
-            disabled={busy} onClick={() => a.run(change)}><Icon name={a.icon}/></button>)}
+          <IconButton icon="openFile" label={t('openFileAction')+' '+change.path} title={openFile ? t('openFileAction') : t('deletedFile')} disabled={!openFile} onClick={openFile}/>
+          {each.map(a => <IconButton icon={a.icon} key={a.label} label={a.label+' '+change.path} title={a.label+' · '+change.path} data-search-alias={a.icon==='add'?'Stage':a.icon==='minus'?'Unstage':undefined} disabled={busy} onClick={() => a.run(change)}/>)}
         </span>
         <span className="change-letter" title={gitLetterNames[change.letter]}>{change.letter}</span>
       </li>

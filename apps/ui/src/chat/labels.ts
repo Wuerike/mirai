@@ -41,8 +41,11 @@ function category({ name, input }: Pick<ToolItem, 'name' | 'input'>): Category {
 
 /** A path inside the session folder, relative to it. */
 export function relativePath(path: string, cwd: string) {
-  const root = cwd.replace(/\/+$/, '')
-  return root && path.startsWith(root + '/') ? path.slice(root.length + 1) : path
+  const windows = /^[A-Za-z]:[\\/]|^\\\\/.test(cwd)
+  const normalize = (value: string) => windows ? value.replaceAll('\\', '/') : value
+  const root = normalize(cwd).replace(/\/+$/, '')
+  const file = normalize(path)
+  return root && file.startsWith(root + '/') ? file.slice(root.length + 1) : path
 }
 
 /**

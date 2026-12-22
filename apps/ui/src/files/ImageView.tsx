@@ -1,3 +1,4 @@
+import { Button } from '../ui'
 import { readTabView, useTabScroll, writeTabView } from '../tabs/tabViewState'
 import { t } from '../settings/text'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
@@ -60,9 +61,9 @@ export function ImageView({target,path,onInfo,tab}:{tab:string;target:Target;pat
   if(error||url&&broken===url)return <div className="file-no-preview">
     <p role="alert">{t('unreadableImage')}</p>
     {error&&<details><summary>{t('technicalInfo')}</summary>{error}</details>}
-    <button type="button" onClick={()=>{reveal.setError('');retry(value=>value+1)}}>{t('retryQuery')}</button>
-    <button type="button" disabled={reveal.busy} onClick={()=>void reveal.run(()=>
-      window.mirai!.command(command('files.reveal',target,{path})))}>{t('revealInFileManager')}</button>
+    <Button onClick={()=>{reveal.setError('');retry(value=>value+1)}}>{t('retryQuery')}</Button>
+    <Button disabled={reveal.busy} onClick={()=>void reveal.run(()=>
+      window.mirai!.command(command('files.reveal',target,{path})))}>{t('revealInFileManager')}</Button>
     {reveal.error&&<p role="alert">{reveal.error}</p>}
   </div>
   return <div className="image-view" ref={scroller} data-actual={actual || undefined}>

@@ -1,6 +1,7 @@
 const paths = {
   claudeMark: 'M12 2v20M2 12h20M5 5l14 14M5 19 19 5M8 3l8 18M3 16l18-8',
   copilotMark: 'M8 7V5m8 2V5M5 7h14v12H5ZM3 10h2m14 0h2m-12 1v2m6-2v2',
+  star: 'M12 2.5l2.96 6 6.62.96-4.79 4.67 1.13 6.59L12 17.6l-5.92 3.12 1.13-6.59-4.79-4.67 6.62-.96Z',
   compassStar: 'M12 3c0 5-4 9-9 9 5 0 9 4 9 9 0-5 4-9 9-9-5 0-9-4-9-9Z',
   summaryCard: 'M3 4h18v16H3zM7 8h10M7 12h7M7 16h10',
   historyFolder: 'M3 5h6l2 2h10v5H3ZM3 16h18v4H3Z',
@@ -51,6 +52,7 @@ const paths = {
   branchFrom: 'M6 3v12m12-6a3 3 0 1 0 0-6a3 3 0 1 0 0 6Zm0 0a9 9 0 0 1-9 9m0 0a3 3 0 1 1-6 0a3 3 0 1 1 6 0',
   shield: 'M12 3 5 6v5c0 4.5 3 8.2 7 10 4-1.8 7-5.5 7-10V6Z',
   up: 'M12 19V5m-6 6 6-6 6 6',
+  down: 'M12 5v14m-6-6 6 6 6-6',
   unified: 'M3 4h18v16H3zM3 12h18',
   split: 'M3 4h18v16H3zM12 4v16',
   compare: 'M3 4h18v16H3zM12 4v16M5.5 12h4m5 0h4m-2-2v4',

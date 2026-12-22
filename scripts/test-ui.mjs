@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { extname, resolve, sep } from 'node:path'
+import { chromium } from 'playwright-core'
+import axe from 'axe-core'
+
+const root = resolve('dist/storybook')
+const types = {'.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.woff':'font/woff','.woff2':'font/woff2','.svg':'image/svg+xml'}
+const server = createServer(async (req,res)=>{
+  try {
+    const path = resolve(root,'.'+decodeURIComponent(new URL(req.url,'http://localhost').pathname))
+    assert(path.startsWith(root+sep))
+    const data = await readFile(path)
+    res.setHeader('Content-Type',types[extname(path)] ?? 'application/octet-stream')
+    res.end(data)
+  } catch { res.writeHead(404).end() }
+})
+const entries = JSON.parse(await readFile(resolve(root,'index.json'),'utf8')).entries
+const stories = Object.values(entries).filter(entry=>entry.type==='story')
+assert(stories.length)
+const browser = await chromium.launch({channel:'chrome'})
+try {
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  const page = await browser.newPage({reducedMotion:'reduce'})
+  page.setDefaultTimeout(8000)
+  const issues=[]
+  page.on('pageerror',error=>issues.push(error.message))
+  const find = selector=>page.locator('#storybook-root '+selector)
+  const key = value=>page.keyboard.press(value)
+  async function focused(selector){
+    await page.waitForFunction(selector=>document.activeElement.matches(selector),selector)
+  }
+  async function audit(id){
+    const failures = await page.evaluate(async ()=>{
+      const result = await window.axe.run('#storybook-root',{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa']}})
+      return result.violations.flatMap(rule=>rule.nodes.map(node=>[rule.id,node.target,node.failureSummary]))
+    })
+    for(const failure of failures)issues.push([id,...failure])
+  }
+  const interactions = {
+    async variantes(){
+      const option=find('.request-option')
+      await option.press('Enter')
+      assert.equal(await option.getAttribute('aria-pressed'),'true')
+      assert(await find('[aria-busy=true]').evaluateAll(nodes=>nodes.length>0 && nodes.every(node=>node.disabled)))
+    },
+    async trabalho(){
+      const tabs=find('[role=tab]')
+      const ids=await tabs.evaluateAll(nodes=>nodes.map(node=>node.id))
+      assert.equal(await find('[role=tablist]').getAttribute('aria-owns'),ids.join(' '))
+      await tabs.first().press('ArrowRight')
+      await focused('[role=tab][aria-selected=true]')
+      assert.equal(await page.evaluate(()=>document.activeElement.id),ids[1])
+      await key('Delete')
+      assert.equal(await tabs.count(),ids.length-1)
+    },
+    async menus(){
+      const choice=find('[aria-haspopup=listbox]')
+      await choice.click()
+      await focused('[role=option][aria-selected=true]')
+      await key('ArrowDown')
+      await key('Enter')
+      await focused('[aria-haspopup=listbox]')
+      assert.equal(await choice.textContent(),'20')
+      for(const trigger of ['[aria-haspopup="menu"]','button[data-action="text"]']){
+        await find(trigger).click()
+        await focused('[role=menuitem]:first-child')
+        await key('ArrowDown')
+        await focused('[role=menuitem]:last-child')
+        await key('Home')
+        await focused('[role=menuitem]:first-child')
+        await audit('menu')
+        await key('Escape')
+        await focused(trigger)
+      }
+    },
+    async confirmacao(){
+      const trigger=find('button.danger').first()
+      await trigger.click()
+      await focused('dialog button:first-child')
+      await key('Escape')
+      await focused('button.danger')
+      await trigger.click()
+      await find('dialog button.danger').click()
+      await focused('dialog h2')
+      await key('Escape')
+      await find('dialog [role=alert]').waitFor()
+      await audit('confirmacao')
+      await find('dialog button.danger').click()
+      await find('dialog').waitFor({state:'detached'})
+      assert(await trigger.isDisabled())
+    },
+    async preferencias(){
+      await find('#font').fill('14')
+      assert.equal(await find('#font').getAttribute('aria-invalid'),'false')
+      await find('.choice-trigger').click()
+      await focused('[role=combobox]')
+      await key('ArrowDown')
+      await audit('escolhas')
+      await key('Escape')
+      await focused('.choice-trigger')
+    },
+    async explorador(){
+      await find('[aria-pressed=false]').click()
+      await focused('input[type=search]')
+      await key('Escape')
+      await focused('button[aria-pressed=false]')
+    },
+    async 'navegacao-e-painel'(){
+      await find('[aria-haspopup=dialog]').click()
+      await focused('[data-panel-focus]')
+      await key('Escape')
+      await focused('[aria-haspopup=dialog]')
+    },
+    async 'controles-da-conversa'(){
+      for(const selector of ['.fold-toggle','.tool-toggle']){
+        await find(selector).press('Space')
+        assert.equal(await find(selector).getAttribute('aria-expanded'),'true')
+      }
+      await find('[role=radio][aria-checked=true]').press('ArrowRight')
+      await focused('[role=radio][aria-checked=true]')
+    }
+  }
+  const pending=new Set(Object.keys(interactions))
+  for(const [width,locale,theme] of [[320,'en','contrast'],[1200,'pt-BR','light']]){
+    await page.setViewportSize({width,height:800})
+    for(const {id} of stories){
+      console.log(width,id)
+      await page.goto(`http://127.0.0.1:${server.address().port}/iframe.html?viewMode=story&id=${encodeURIComponent(id)}&globals=theme:${theme};locale:${locale}`)
+      await find('> *').first().waitFor()
+      await page.waitForFunction(([theme,locale])=>document.documentElement.dataset.theme===theme && document.documentElement.lang===locale,[theme,locale])
+      await page.addScriptTag({content:axe.source})
+      await audit(id)
+      const name=id.split('--')[1]
+      if(Object.hasOwn(interactions,name)){
+        await interactions[name]()
+        pending.delete(name)
+      }
+    }
+  }
+  assert.deepEqual([...pending],[])
+  assert.deepEqual(issues,[])
+} finally {
+  server.close()
+  await browser.close()
+}

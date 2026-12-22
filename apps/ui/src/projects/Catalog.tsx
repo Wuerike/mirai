@@ -1,3 +1,4 @@
+import { Input, IconButton, Button, Page, ConfirmDialog } from '../ui'
 import { t } from '../settings/text'
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type Dispatch, type KeyboardEvent, type SetStateAction } from 'react'
 import {invoke} from './request'
@@ -6,8 +7,6 @@ import {BranchPicker} from './BranchPicker'
 import {projectMatches} from './projectMatches'
 import {Icon} from '../Icon'
 import type {Activity} from '../workspaces/WorkspaceForm'
-import {Page} from '../ui/Page'
-import {ConfirmDialog} from '../ui/Dialog'
 import {ago,iso,plural} from '../ui/format'
 import {errorText} from '../ui/useAction'
 export {invoke} from './request'
@@ -82,8 +81,7 @@ export function ProjectPicker({catalog, selection, change}: {
       return project && <div key={projectId} className="picked-project">
         <span>{project.name}</span>
         <ProjectReference project={project} reference={reference} change={selectReference}/>
-        <button type="button" className="icon-button" aria-label={t('removeProjectPrefix')+project.name}
-          onClick={()=>change(current=>current.filter(entry=>entry.projectId!==projectId))}><Icon name="close"/></button>
+        <IconButton icon="close" label={t('removeProjectPrefix')+project.name} onClick={()=>change(current=>current.filter(entry=>entry.projectId!==projectId))}/>
       </div>
     })}
     {catalog.projects.length ?
@@ -138,8 +136,8 @@ export function ProjectList({projects,selected,adding,select,add}:{
   const shown=term ? projects.filter(p=>p.name.toLowerCase().includes(term) || p.path.toLowerCase().includes(term)) : projects
   return <section className="nav-group" aria-label={t('projects')}>
     <div className="nav-heading"><h2>{t('projects')}</h2>
-      <button type="button" className="nav-add" aria-label={t('addProjects')} title={t('addProjects')} aria-current={adding ? 'page' : undefined} onClick={add}><Icon name="add"/></button></div>
-    {projects.length>0 && <input type="search" className="nav-search" aria-label={t('searchProjects')} placeholder={t('searchInProject', plural(projects.length,t('projectNoun'),t('projectsNoun')))} autoComplete="off"
+      <IconButton data-nav-add size="xs" label={t('addProjects')} title={t('addProjects')} aria-current={adding ? 'page' : undefined} onClick={add} icon="add"/></div>
+    {projects.length>0 && <Input type="search" data-nav-search aria-label={t('searchProjects')} placeholder={t('searchInProject', plural(projects.length,t('projectNoun'),t('projectsNoun')))} autoComplete="off"
       value={query} onChange={e=>setQuery(e.target.value)}/>}
     {!projects.length && <p className="nav-empty">{t('noProjectsYet')}</p>}
     {shown.map(p=><button type="button" key={p.id} className="nav-entry" aria-current={!adding && p.id===selected ? 'page' : undefined} onClick={()=>select(p.id)}>
@@ -195,13 +193,12 @@ export function ProjectDetail({project,environmentId,refresh,activities,openActi
       title={t('latestTagOnBranch')+project.reference}>{info.tag}</a> : <span className="project-tag" title={t('latestTagOnBranch')+project.reference}>{info.tag}</span>)}
     actions={<>
       {remote ? <a className="button-link" href={remote.url} target="_blank" rel="noreferrer"><Icon name="external"/>{github ? 'GitHub' : remote.host}</a> :
-        <button type="button" disabled title={t('missingOriginRemote')}><Icon name="external"/>GitHub</button>}
-      <button type="button" disabled={!!busy} onClick={()=>void run('editor',()=>invoke(environmentId,'project.editor',{path:project.path}),false)}>
-        <Icon name="code"/>{busy==='editor' ? t('openingProject') : 'VS Code'}</button>
-      <button type="button" disabled={!!busy} onClick={()=>void run('fetch',()=>load('project.fetch'),false)}>
-        <Icon name="refresh"/>{busy==='fetch' ? t('searching') : 'Git fetch'}</button>
-      <button type="button" disabled={!!busy || !info?.upstream} title={info && !info.upstream ? t('currentBranchHasNoRemote') : t('pullCommitsFromPrefix')+(info?.upstream ?? 'origin')+t('fastForwardOnlySuffix')}
-        onClick={()=>void run('pull',()=>load('project.pull'),false)}><Icon name="pull"/>{busy==='pull' ? t('pulling') : 'Git pull'}</button>
+        <Button disabled title={t('missingOriginRemote')}><Icon name="external"/>GitHub</Button>}
+      <Button disabled={!!busy} onClick={()=>void run('editor',()=>invoke(environmentId,'project.editor',{path:project.path}),false)}>
+        <Icon name="code"/>{busy==='editor' ? t('openingProject') : 'VS Code'}</Button>
+      <Button disabled={!!busy} onClick={()=>void run('fetch',()=>load('project.fetch'),false)}>
+        <Icon name="refresh"/>{busy==='fetch' ? t('searching') : 'Git fetch'}</Button>
+      <Button disabled={!!busy || !info?.upstream} title={info && !info.upstream ? t('currentBranchHasNoRemote') : t('pullCommitsFromPrefix')+(info?.upstream ?? 'origin')+t('fastForwardOnlySuffix')} onClick={()=>void run('pull',()=>load('project.pull'),false)}><Icon name="pull"/>{busy==='pull' ? t('pulling') : 'Git pull'}</Button>
     </>}>
     <dl className="project-facts">
       <div><dt>{t('currentBranch')}</dt><dd>{info ? info.current || t('detachedHead') : '…'}</dd></div>
@@ -234,7 +231,7 @@ export function ProjectDetail({project,environmentId,refresh,activities,openActi
       <aside className="project-side">
         <section><h2>{used.length ? t('projectUsedInPrefix')+plural(used.length,t('activityNoun'),t('activitiesNoun')) : t('activities')}</h2>
           {used.length ? <div className="project-activities">
-            {used.map(a=><button type="button" key={a.id} onClick={()=>openActivity(a)}><span>{a.title}</span>{a.archived && <small>{t('archived')}</small>}</button>)}
+            {used.map(a=><Button key={a.id} onClick={()=>openActivity(a)}><span>{a.title}</span>{a.archived && <small>{t('archived')}</small>}</Button>)}
           </div> : <p>{t('noActivitiesUseThisProject')}</p>}
         </section>
         {github && <section><h2>{t('onGithub')}</h2>
@@ -245,7 +242,7 @@ export function ProjectDetail({project,environmentId,refresh,activities,openActi
         </section>}
         <section className="project-remove"><h2>{t('removeProject')}</h2>
           <p>{used.length ? t('removeProjectFromActivitiesHint') : t('unregisterProjectHint')}</p>
-          <button type="button" className="danger" disabled={!!busy || used.length>0} onClick={()=>setRemoving(true)}>{t('removeProject')}</button>
+          <Button variant="danger" disabled={!!busy || used.length>0} onClick={()=>setRemoving(true)}>{t('removeProject')}</Button>
         </section>
       </aside>
     </div>

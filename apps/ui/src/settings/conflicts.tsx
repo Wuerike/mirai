@@ -1,3 +1,4 @@
+import { Check, Button } from '../ui'
 import {useState} from 'react'
 import {t} from './text'
 import {resolveConflict,useProfile,type PreferenceScope,type Conflict} from './profile'
@@ -13,9 +14,9 @@ function ConflictChoices({scope,conflict:c}:{scope:PreferenceScope;conflict:Conf
   <h3>{t('simultaneousEdit')}</h3>
   {conflicts.map(item=><fieldset key={item.id}><legend>{item.id}</legend>
    {([['previousSetting',item.before],['keepMirai',item.local],['fileSetting',item.disk]] as const).map(([label,value])=><p key={label}>{t(label)} · {JSON.stringify(value)??'—'}</p>)}
-   <label><input type="radio" name={item.id} checked={choices[item.id]===true} onChange={()=>setChoices({...choices,[item.id]:true})}/>{t('keepMirai')}</label>
-   <label><input type="radio" name={item.id} checked={choices[item.id]===false} onChange={()=>setChoices({...choices,[item.id]:false})}/>{t('useDisk')}</label>
+   <label><Check type="radio" name={item.id} checked={choices[item.id]===true} onChange={()=>setChoices({...choices,[item.id]:true})}/>{t('keepMirai')}</label>
+   <label><Check type="radio" name={item.id} checked={choices[item.id]===false} onChange={()=>setChoices({...choices,[item.id]:false})}/>{t('useDisk')}</label>
   </fieldset>)}
-  <button type="button" disabled={conflicts.some(item=>!Object.hasOwn(choices,item.id))} onClick={()=>void resolveConflict(scope,choices)}>{t('apply')}</button>
+  <Button disabled={conflicts.some(item=>!Object.hasOwn(choices,item.id))} onClick={()=>void resolveConflict(scope,choices)}>{t('apply')}</Button>
  </section>
 }

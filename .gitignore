@@ -2,4 +2,7 @@ node_modules/
 dist/
 .human/
 .specs/
-.agents
+.agents/*
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/ui-review/

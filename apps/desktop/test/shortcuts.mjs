@@ -1,5 +1,5 @@
 import {writeFileSync} from 'node:fs'
-import { seedProjects } from './git-explorer.mjs'
+import { expandProject, seedProjects } from './git-explorer.mjs'
 import {readFile,writeFile} from 'node:fs/promises'
 import {join,resolve} from 'node:path'
 import assert from 'node:assert/strict'
@@ -76,13 +76,14 @@ async function changeKey(page,id,chord,apply=true){
   }
 }
 async function activity(page){
-  await page.eval(()=>document.querySelector('.activity-rail [title="Atividades"]').click())
-  await waitFor(page,()=>document.querySelector('.activity-manage'))
+  await page.eval(()=>document.querySelector('.activity-rail [aria-label="Atividades"]').click())
+  await waitFor(page,()=>document.querySelector('[data-activity-manage]'))
 }
 async function openFile(page,name){
   await page.eval(()=>document.querySelector('[aria-label="Mostrar explorador"]')?.click())
   await waitFor(page,()=>document.querySelector('[role=tab][title="Arquivos"]'))
   await page.eval(()=>document.querySelector('[role=tab][title="Arquivos"]').click())
+  await expandProject(page)
   await waitFor(page,name=>[...document.querySelectorAll('.tree-name')].some(e=>e.textContent===name),name)
   await page.eval(name=>[...document.querySelectorAll('.tree-name')].find(e=>e.textContent===name).click(),name)
 }
@@ -577,7 +578,7 @@ test('SET commands across editor and native menu',async t=>{
  await waitFor(page,row=>document.querySelector(row+' [data-key-display="Ctrl+Alt+F5"]').closest('[data-assignment-id]').querySelector('[data-primary]'),row)
  await activity(page)
  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
- await page.eval(()=>document.querySelector('.activity-manage').focus())
+ await page.eval(()=>document.querySelector('[data-activity-manage]').focus())
  await t.waitFor(async()=>assert.equal((await page.menuShortcuts()).find(row=>row.role==='reload').accelerator,'Ctrl+Alt+F6'))
  await page.eval(()=>{document.querySelector('.composer-field textarea').focus();window.__nativeExecution=crypto.randomUUID()})
  await t.waitFor(async()=>assert.equal((await page.menuShortcuts()).find(row=>row.role==='reload').accelerator,'Ctrl+Alt+F5'))

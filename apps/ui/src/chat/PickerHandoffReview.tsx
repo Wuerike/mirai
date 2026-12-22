@@ -1,3 +1,4 @@
+import { Check, Button } from '../ui'
 import {useLayoutEffect,useRef} from 'react'
 import type {HandoffMode} from '@mirai/contracts'
 import {Icon} from '../Icon'
@@ -25,8 +26,8 @@ export function PickerHandoffReview({review,origin,mode,onMode,onBack,onConfirm,
   const heading=useRef<HTMLHeadingElement>(null)
   useLayoutEffect(()=>{heading.current?.focus()},[])
   return <div className="picker-review">
-    <header>
-      <button type="button" className="ghost-button" onClick={onBack}><span aria-hidden="true">←</span>{t('pickerBack')}</button>
+    <header data-density="header">
+      <Button variant="ghost" onClick={onBack}><span aria-hidden="true">←</span>{t('pickerBack')}</Button>
       <h2 ref={heading} tabIndex={-1} data-menu-focus>{t('pickerReviewTitle')}</h2>
     </header>
     <div className="picker-review-body">
@@ -40,12 +41,12 @@ export function PickerHandoffReview({review,origin,mode,onMode,onBack,onConfirm,
         {modes.map(item=><label key={item.value} className="picker-review-mode">
           <span className="picker-model-icon"><Icon name={item.icon}/></span>
           <span><strong>{t(item.title)}</strong><small>{t(item.description)}</small></span>
-          <input type="radio" name="handoff-mode" value={item.value} checked={mode===item.value} onChange={()=>onMode(item.value)}/>
+          <Check type="radio" name="handoff-mode" value={item.value} checked={mode===item.value} onChange={()=>onMode(item.value)}/>
         </label>)}
       </fieldset>
     </div>
     <footer className="picker-footer"><div>{error&&<p role="alert">{error}</p>}</div>
-      <button type="button" className="primary" disabled={!mode||disabled} onClick={onConfirm}>{t('pickerConfirmSwitch')}</button>
+      <Button variant="primary" disabled={!mode||disabled} onClick={onConfirm}>{t('pickerConfirmSwitch')}</Button>
     </footer>
   </div>
 }

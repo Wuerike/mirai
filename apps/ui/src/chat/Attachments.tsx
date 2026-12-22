@@ -1,3 +1,4 @@
+import { IconButton } from '../ui'
 import { t } from '../settings/text'
 import { useEffect, useState } from 'react'
 import { command, isRecord, type Target } from '@mirai/contracts'
@@ -47,7 +48,7 @@ export function DraftImages({ images, remove }: { images: DraftImage[]; remove: 
   if (!images.length) return null
   return <ul className="attachments" aria-label={t('attachedImages')}>{images.map(image => <li key={image.url} className="attachment">
     <img src={image.url} alt={image.file.name}/>
-    <button type="button" className="attachment-remove" aria-label={t('removeNamedAttachment', image.file.name)} title={t('remove')} onClick={() => remove(image)}><Icon name="x"/></button>
+    <IconButton icon="x" size="xs" data-attachment-remove label={t('removeNamedAttachment', image.file.name)} title={t('remove')} onClick={() => remove(image)}/>
   </li>)}</ul>
 }
 

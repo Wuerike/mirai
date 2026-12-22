@@ -1,3 +1,4 @@
+import { MenuItem, MenuButton } from '../ui'
 import { t } from '../settings/text'
 import type { Target, WorkspaceTab } from '@mirai/contracts'
 import { Icon } from '../Icon'
@@ -5,7 +6,6 @@ import {useLayoutEffect,useRef} from 'react'
 import {cancelGuidedMenu,guidedMenuKey,registerGuidedMenu,useBindings} from '../settings/keyboard'
 import { useCreateSession } from '../sessions/SessionActions'
 import { createTerminal } from '../worktrees/Terminals'
-import { MenuButton } from '../ui/Menu'
 import { useAction } from '../ui/useAction'
 
 type Props = {activity:Target; resourceTarget:Target; tabs:WorkspaceTab[]; open:(tab:WorkspaceTab)=>void}
@@ -60,9 +60,9 @@ export function NewTabMenu({activity,resourceTarget,tabs,open}:Props) {
       chosen.current=false
     }}>
     {close=><>
-      <button type="button" role="menuitem" disabled={busy} data-shortcut={key("app.newSession")} onClick={()=>{chosen.current=true;void create('session',close)}}><Icon name="chat"/>{t('newSession')}</button>
-      <button type="button" role="menuitem" disabled={busy} data-shortcut={key("app.newTerminal")} onClick={()=>{chosen.current=true;void create('terminal',close)}}><Icon name="terminal"/>{t('newTerminal')}</button>
-      <button type="button" role="menuitem" disabled={busy} data-shortcut={key("app.newFile")} onClick={()=>{chosen.current=true;newFile(close)}}><Icon name="file"/>{t('newFile')}</button>
+      <MenuItem disabled={busy} data-shortcut={key("app.newSession")} onClick={()=>{chosen.current=true;void create('session',close)}}><Icon name="chat"/>{t('newSession')}</MenuItem>
+      <MenuItem disabled={busy} data-shortcut={key("app.newTerminal")} onClick={()=>{chosen.current=true;void create('terminal',close)}}><Icon name="terminal"/>{t('newTerminal')}</MenuItem>
+      <MenuItem disabled={busy} data-shortcut={key("app.newFile")} onClick={()=>{chosen.current=true;newFile(close)}}><Icon name="file"/>{t('newFile')}</MenuItem>
       {error && <p className="menu-note" role="alert">{error}</p>}
     </>}
   </MenuButton>

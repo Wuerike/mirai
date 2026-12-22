@@ -1,9 +1,10 @@
+import { ExplorerToolbar } from './ExplorerToolbar'
+import { MenuItem, IconButton, Button, MenuButton } from '../ui'
 import { shortcut } from '../settings/keyboard'
 import { t } from '../settings/text'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ApplicationError, changedCount, command, type Status, type Target } from '@mirai/contracts'
 import { Icon } from '../Icon'
-import { MenuButton } from '../ui/Menu'
 import { errorText, useAction } from '../ui/useAction'
 import { createTerminal } from '../worktrees/Terminals'
 import { useWorkspaceProjects, type WorkspaceProject } from '../worktrees/ProjectRow'
@@ -169,8 +170,8 @@ export function RightSidebar({ activity, revision, host, activeFile, activeDiff,
   const projectTools = (target: Target, name: string, vscode: boolean) =>
     <MenuButton label={t('moreActionsForItem', name)} className="icon-button" buttonLabel={t('moreActionsForItem', name)} title={t('moreActions')} role="menu" button={<Icon name="more"/>}>
       {close => <>
-        {!activity.archived && <button type="button" role="menuitem" disabled={tool.busy} onClick={() => { close(); void tool.run(async () => host.open(await createTerminal(target))) }}><span>{t('openTerminalHere')}</span><Icon name="terminal"/></button>}
-        {vscode && <button type="button" role="menuitem" disabled={tool.busy} onClick={() => { close(); void tool.run(() => window.mirai!.command(command('editor.open', target))) }}><span>{t('openInVsCode')}</span><Icon name="code"/></button>}
+        {!activity.archived && <MenuItem disabled={tool.busy} onClick={() => { close(); void tool.run(async () => host.open(await createTerminal(target))) }}><span>{t('openTerminalHere')}</span><Icon name="terminal"/></MenuItem>}
+        {vscode && <MenuItem disabled={tool.busy} onClick={() => { close(); void tool.run(() => window.mirai!.command(command('editor.open', target))) }}><span>{t('openInVsCode')}</span><Icon name="code"/></MenuItem>}
       </>}
     </MenuButton>
   const gitMeta = (p: WorkspaceProject) => {
@@ -223,25 +224,18 @@ export function RightSidebar({ activity, revision, host, activeFile, activeDiff,
           {tab.id === 'changes' && badgeText(changed) && <span className="explorer-badge">{badgeText(changed)}</span>}
         </button>)}
       </div>
-      <button type="button" aria-label={t('collapseExplorer')} title={t('collapseExplorer')+' ('+shortcut('app.toggleExplorer','Mod+Alt+B')+')'} className="icon-button" onClick={close}><Icon name="close"/></button>
+      <IconButton icon="close" label={t('collapseExplorer')} title={t('collapseExplorer')+' ('+shortcut('app.toggleExplorer','Mod+Alt+B')+')'} onClick={close}/>
     </header>
 
-    <div className="explorer-toolbar">
-      {view.tab === 'files' && searching ? <div className="explorer-search">
-        <Icon name="search"/>
-        <input ref={searchField} type="search" aria-label={t('searchAllRootsHint')} placeholder={t('fileSearchPlaceholder')} value={query}
-          autoComplete="off" spellCheck={false} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); endFind() } }}/>
-      </div> : <p className="explorer-toolbar-title">{activity.title}</p>}
-      <div className="explorer-tools">
-        {view.tab === 'files' ? <>
-          <button type="button" className="icon-button" aria-label={searching ? t('closeFileSearch') : t('searchFiles')} title={searching ? t('closeFileSearch')+" ("+shortcut("search.close","Escape")+")" : t('searchFiles')+" ("+shortcut("panel.find","Mod+F")+")"}
-            aria-pressed={searching} onClick={() => searching ? endFind() : find()}><Icon name={searching ? 'close' : 'search'}/></button>
-          <button type="button" className="icon-button" aria-label={t('refresh')} title={t('refresh')} onClick={() => { for (const c of Object.values(controls.current)) c.refresh() }}><Icon name="refresh"/></button>
-          <button type="button" className="icon-button" aria-label={t('collapseFolders')} title={t('collapseFolders')} onClick={() => { for (const c of Object.values(controls.current)) c.collapseAll() }}><Icon name="collapse"/></button>
-        </> : <button type="button" className="icon-button" aria-label={t('refresh')} title={t('refresh')}
-          onClick={() => view.tab === 'changes' ? void readStatus() : void readPulls()}><Icon name="refresh"/></button>}
-      </div>
-    </div>
+    <ExplorerToolbar title={activity.title} refresh={() => {
+      if (view.tab === 'changes') void readStatus()
+      else if (view.tab === 'files') {
+        for (const control of Object.values(controls.current)) control.refresh()
+      } else void readPulls()
+    }} search={view.tab === 'files' ? {
+      field: searchField, open: searching, query, change: setQuery, start: find, close: endFind,
+      collapse: () => { for (const control of Object.values(controls.current)) control.collapseAll() }
+    } : undefined}/>
     {tool.error && <p className="explorer-error" role="alert">{tool.error}</p>}
     {projectsError && <p className="explorer-error" role="alert">{projectsError}</p>}
 
@@ -253,13 +247,13 @@ export function RightSidebar({ activity, revision, host, activeFile, activeDiff,
             : <PendingRoot key={p.projectId} activity={activity} project={p} open={isOpen(p.projectId)} toggle={open => openRoot(p.projectId, open)}
               onEdge={direction => edge(p.projectId, direction)}/>)}
           {!projects && <p className="explorer-note">{t('loadingProjects')}</p>}
-          {projects && !activity.archived && <button type="button" className="explorer-add" onClick={onManage}>
-            <Icon name="add"/>{projects.length ? t('addOrRemoveProjects') : t('addProject')}</button>}
+          {projects && !activity.archived && <div className="explorer-add"><Button variant="ghost" size="sm" onClick={onManage}>
+            <Icon name="add"/>{projects.length ? t('addOrRemoveProjects') : t('addProject')}</Button></div>}
         </>}
 
         {view.tab !== 'files' && (!projects ? <p className="explorer-note">{t('loadingProjects')}</p> : !ready.length
           ? <div className="explorer-empty"><p>{projects.length ? t('noReadyProjects') : t('noProjectsInThisActivity')}</p>
-            {!activity.archived && !projects.length && <button type="button" className="link-button" onClick={onManage}>{t('addProject')}</button>}</div>
+            {!activity.archived && !projects.length && <Button variant="link" onClick={onManage}>{t('addProject')}</Button>}</div>
           : ready.map(p => <Group key={p.projectId} id={`${view.tab}:${p.projectId}`} title={p.name} branch={branchOf(p)} meta={gitMeta(p)}
             open={isOpen(`${view.tab}:${p.projectId}`)} toggle={() => openRoot(`${view.tab}:${p.projectId}`)}>
             {view.tab === 'changes'
@@ -273,7 +267,7 @@ export function RightSidebar({ activity, revision, host, activeFile, activeDiff,
 
     <output className="sr-only">{notice && !notice.error ? notice.text : ''}</output>
     {notice && <p className={`explorer-notice${notice.error ? ' error' : ''}`} role={notice.error ? 'alert' : undefined}>
-      <span>{notice.text}</span><button type="button" className="icon-button" aria-label={t('closeNotice')} onClick={() => setNotice(undefined)}><Icon name="close"/></button></p>}
+      <span>{notice.text}</span><IconButton icon="close" label={t('closeNotice')} onClick={() => setNotice(undefined)}/></p>}
   </div>
 }
 
@@ -329,8 +323,8 @@ function PendingRoot({ activity, project, open, toggle, onEdge }: {
       {project.error && <p role="alert">{project.error}</p>}
       {waiting && project.localCommit && <p className="field-hint">{t('localCommitPrefix')} <code title={project.localCommit}>{project.localCommit.slice(0,8)}<span className="sr-only">{project.localCommit.slice(8)}</span></code></p>}
       {!activity.archived && (waiting || project.state === 'Falhou') && <div className="tool-actions">
-        {waiting && <button type="button" disabled={busy} onClick={() => act('worktree.useLocal')}>{t('useLocalCommit')}</button>}
-        <button type="button" disabled={busy} onClick={() => act('worktree.retry')}>{t('retryProjectPreparation')}</button>
+        {waiting && <Button disabled={busy} onClick={() => act('worktree.useLocal')}>{t('useLocalCommit')}</Button>}
+        <Button disabled={busy} onClick={() => act('worktree.retry')}>{t('retryProjectPreparation')}</Button>
       </div>}
       {error && <p role="alert">{error}</p>}
     </div>}

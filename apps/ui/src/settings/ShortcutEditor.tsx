@@ -1,3 +1,4 @@
+import { Input, Select, Button } from '../ui'
 import {useLayoutEffect,useRef,useState} from 'react'
 import type {Rule} from '../../../../packages/contracts/src/bindings'
 import {eventKey} from './keyboard'
@@ -26,7 +27,7 @@ export function ShortcutEditor({rule,onChange,onSave,onCancel,onRestore,valid,ch
    if(event.key==='Escape'&&!event.defaultPrevented){event.preventDefault();event.stopPropagation();onCancel()}
   }}>
   <div className="shortcut-capture-field">
-   <label>{t('pressTheNewShortcut')}<input readOnly ref={capture} data-key-capture value={rule.key} onKeyDown={event=>{
+   <label>{t('pressTheNewShortcut')}<Input wrapped readOnly ref={capture} data-key-capture value={rule.key} onKeyDown={event=>{
     const plain=!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.shiftKey
     if(!special&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&event.key==='Tab')return
     if(!special&&plain){
@@ -39,26 +40,26 @@ export function ShortcutEditor({rule,onChange,onSave,onCancel,onRestore,valid,ch
     if(next){onChange({...rule,key:sequence&&rule.key?rule.key+' '+next:next});setSpecial(false);setSequence(false)}
    }}/></label>
    <div className="settings-actions">
-    <button type="button" data-add-sequence disabled={!rule.key} aria-pressed={sequence} onClick={()=>{setSequence(true);capture.current?.focus()}}>{local('Adicionar sequência','Add sequence')}</button>
-    <button type="button" data-special-key aria-pressed={special} onClick={()=>{setSpecial(true);capture.current?.focus()}}>{t('recordANavigationKey')}</button>
+    <Button data-add-sequence disabled={!rule.key} aria-pressed={sequence} onClick={()=>{setSequence(true);capture.current?.focus()}}>{local('Adicionar sequência','Add sequence')}</Button>
+    <Button data-special-key aria-pressed={special} onClick={()=>{setSpecial(true);capture.current?.focus()}}>{t('recordANavigationKey')}</Button>
    </div>
    {(special||sequence)&&<p role="status">{special?t('navigationKeyPrompt'):local('Pressione a próxima combinação.','Press the next key combination.')}</p>}
   </div>
-  <button type="button" className="ghost-button" data-advanced-when aria-pressed={advanced} onClick={()=>{if(advanced){const parts=(rule.when??'').split(' && ');setFocus(focusOptions.some(([key])=>key===parts[0])?parts[0]:'');setState(stateOptions.some(([key])=>key===parts[1])?parts[1]:'')}setAdvanced(value=>!value)}}>{local('Condição avançada','Advanced condition')}</button>
-  {advanced?<label>{local('Condição (when)','Condition (when)')}<input data-when-expression value={rule.when??''} onChange={event=>onChange({...rule,when:event.target.value||undefined})}/></label>:
+  <Button variant="ghost" data-advanced-when aria-pressed={advanced} onClick={()=>{if(advanced){const parts=(rule.when??'').split(' && ');setFocus(focusOptions.some(([key])=>key===parts[0])?parts[0]:'');setState(stateOptions.some(([key])=>key===parts[1])?parts[1]:'')}setAdvanced(value=>!value)}}>{local('Condição avançada','Advanced condition')}</Button>
+  {advanced?<label>{local('Condição (when)','Condition (when)')}<Input wrapped data-when-expression value={rule.when??''} onChange={event=>onChange({...rule,when:event.target.value||undefined})}/></label>:
    <div className="shortcut-filter-options">
-    <label>{local('Foco','Focus')}<select data-when-focus value={focus} onChange={event=>visual(event.target.value,state)}>{focusOptions.map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
-    <label>{local('Estado','State')}<select data-when-state value={state} onChange={event=>visual(focus,event.target.value)}>{stateOptions.map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+    <label>{local('Foco','Focus')}<Select data-when-focus value={focus} onChange={event=>visual(event.target.value,state)}>{focusOptions.map(([key,label])=><option key={key} value={key}>{label}</option>)}</Select></label>
+    <label>{local('Estado','State')}<Select data-when-state value={state} onChange={event=>visual(focus,event.target.value)}>{stateOptions.map(([key,label])=><option key={key} value={key}>{label}</option>)}</Select></label>
    </div>}
   {rule.when&&<p className="field-hint">{rule.when}</p>}
   {!!shared.length&&<p className="field-hint">{local('Combinação compartilhada; a última regra aplicável tem prioridade.','Shared combination; the last applicable rule takes priority.')} {shared.join(', ')}</p>}
   {!!conflicts.length&&<p role="alert">{t('shortcutAlreadyAssigned',conflicts.join(', '))}</p>}
   {error&&<p role="alert">{error}</p>}
   <div className="settings-actions">
-   <button type="button" onClick={onCancel}>{t('cancel')}</button>
-   {onRestore&&<button type="button" onClick={onRestore}>{t('restorePreference')}</button>}
-   {!!conflicts.length&&<button type="button" data-reassign disabled={!valid||!changed||busy} onClick={onReassign}>{local('Reatribuir','Reassign')}</button>}
-   <button type="button" className="primary" data-apply-key disabled={!canSave} onClick={onSave}>{t('save')}</button>
+   <Button onClick={onCancel}>{t('cancel')}</Button>
+   {onRestore&&<Button onClick={onRestore}>{t('restorePreference')}</Button>}
+   {!!conflicts.length&&<Button data-reassign disabled={!valid||!changed||busy} onClick={onReassign}>{local('Reatribuir','Reassign')}</Button>}
+   <Button variant="primary" data-apply-key disabled={!canSave} onClick={onSave}>{t('save')}</Button>
   </div>
  </section>
 }

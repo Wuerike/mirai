@@ -1,3 +1,4 @@
+import { Button } from '../ui'
 import {useRetryDeadline} from './useRetryDeadline'
 import { useState } from 'react'
 import { Icon } from '../Icon'
@@ -30,16 +31,16 @@ export function UpdateSettings() {
   return <section className="update-settings" id="update-settings" tabIndex={-1} aria-label={t('updateTitle')}>
     <SettingsGroup title={t('updateTitle')}>
       <SettingsRow title={t('updateInstalled',installed)} description={t('updateAutomatic')}>
-        <button type="button" className="update-check" disabled={limited || busy || state.preparing} onClick={check}>
+        <Button data-update-check disabled={limited || busy || state.preparing} onClick={check}>
           <Icon name="refresh"/>{t('updateManual')}
-        </button>
+        </Button>
       </SettingsRow>
     </SettingsGroup>
     {status && <p role={error ? 'alert' : 'status'}>{status}</p>}
     {attempt?.result==='success' && attempt.version===installed &&
       <p role="status" className="update-success"><Icon name="checkCircle"/>{t('updateSuccess',installed)}</p>}
     {details && (hidden && hidden===offer?.offerId ?
-      <button type="button" data-show-offer onClick={()=>setHidden(undefined)}>{t('updateShow')}</button> :
+      <Button data-show-offer onClick={()=>setHidden(undefined)}>{t('updateShow')}</Button> :
       <UpdateDetails state={state} dismiss={()=>setHidden(offer?.offerId)}/>)}
   </section>
 }

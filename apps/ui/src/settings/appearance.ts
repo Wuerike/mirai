@@ -1,3 +1,4 @@
+import type { officialThemes } from '../../../../packages/contracts/src/catalog'
 import {updateSettings} from "./profile"
 import { useSyncExternalStore } from 'react'
 
@@ -6,7 +7,7 @@ export const presets={
   'amora-light':'amoraLight','amora-dark':'amoraDark',
   'petala-light':'petalaLight','petala-dark':'petalaDark',
   'pitaya-light':'pitayaLight','pitaya-dark':'pitayaDark',
-} as const
+} as const satisfies Record<typeof officialThemes[number],string>
 export const slots={
   background:['background','--canvas'],text:['text','--text'],accent:['accent','--accent'],
   modified:['modified','--git-modified'],added:['added','--added'],deleted:['deleted','--removed'],
@@ -28,10 +29,19 @@ export function colorOf(token:string){
   const [r,g,b,a]=ctx.getImageData(0,0,1,1).data
   return '#'+[r,g,b,...(a<255?[a]:[])].map(v=>v.toString(16).padStart(2,'0')).join('')
 }
+let themeFrame=0
 function apply(value:Appearance){
   current=value
   const root=document.documentElement
-  root.dataset.theme=value.preset
+  if(root.dataset.theme!==value.preset){
+    // Keep ink, borders and surfaces on the same palette during a switch.
+    root.dataset.switchingTheme=''
+    cancelAnimationFrame(themeFrame)
+    themeFrame=requestAnimationFrame(()=>{
+      themeFrame=requestAnimationFrame(()=>{delete root.dataset.switchingTheme})
+    })
+    root.dataset.theme=value.preset
+  }
   for(const [id,[,token]] of Object.entries(slots)){
     const color=value.colors[id as Slot]
     if(color)root.style.setProperty(token,color)
@@ -63,7 +73,7 @@ function read(){
 }
 export function bootAppearance(){read();window.addEventListener('storage',event=>{if(event.key===storage||event.key===null)read()})}
 
-export function applyExternal(preset:Preset,source:Record<string,string>,custom?:Record<string,string>){
+export function applyColors(preset:Preset,source:Record<string,string>,custom?:Record<string,string>){
  const colors:Appearance['colors']={}
  for(const [slot,key] of Object.entries({background:'editor.background',text:'editor.foreground',accent:'focusBorder',added:'gitDecoration.addedResourceForeground',deleted:'gitDecoration.deletedResourceForeground',modified:'gitDecoration.modifiedResourceForeground'})){
   const v=source[key]

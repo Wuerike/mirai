@@ -128,7 +128,6 @@ export type FirstUseState={status:FirstUseDisposition;autoOpen:boolean}
 export interface DesktopApi {
   firstUse?: (legacy?:boolean)=>Promise<FirstUseState>
   finishFirstUse?: (status:'skipped'|'completed')=>Promise<void>
-  themes?: (action:string,id?:string,kind?:string)=>Promise<{items:LocalTheme[],pending:LocalTheme[]}>
   writeDefaultFiles?: (settings:string,keys:string)=>Promise<void>
   openPreferences?: (settings:string,keys:string,initialize?:boolean)=>Promise<{settings:string,keys:string}>
   savePreferenceFile?: (doc:"settings"|"keys",base:string,next:string)=>Promise<{text:string,conflicts:string[]}>
@@ -257,17 +256,3 @@ export interface AgentLoginView {
 }
 
 export type {UsageWindow,UsageBalance,SubscriptionUsage} from './usage.ts'
-
-export interface IconAssociations{
- file?:string;folder?:string;folderExpanded?:string
- fileNames?:Record<string,string>;folderNames?:Record<string,string>;fileExtensions?:Record<string,string>
- folderNamesExpanded?:Record<string,string>;languageIds?:Record<string,string>
-}
-export interface LocalTheme extends IconAssociations{
- id:string;kind:'color'|'icon';label?:string;extension?:string;version:string;installed?:boolean;update?:string;light:boolean
- colors:Record<string,string>;images:Record<string,string>;tokenColors:unknown[]
- iconFormat?:number;usesCurrentColor?:boolean
- lightIcons?:IconAssociations;contrastIcons?:IconAssociations
- iconFont?:{url:string;size:number}
- glyphs?:Record<string,{character:string;color?:string}>
-}

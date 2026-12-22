@@ -1,3 +1,4 @@
+import { Button, Notice } from '../ui'
 import {costLabel} from '../workCost'
 import { t } from '../settings/text'
 import {providerNames} from '@mirai/contracts'
@@ -17,7 +18,6 @@ import { usePendingMessages } from './pending'
 import { Composer } from './Composer'
 import { composerKey } from './composerTarget'
 import { SessionDefaultsContext } from '../sessions/defaults'
-import { Notice } from '../ui/Page'
 import { errorText } from '../ui/useAction'
 import { MentionDirectoryContext, useMentionDirectory } from './mentionDirectory'
 
@@ -25,12 +25,12 @@ function ConnectionError({agent,failure,error,busy,connected,reconnect}:{agent:s
   const [copied,setCopied]=useState(false)
   const detail=failure
   return <Notice tone="warn" className="connection-error" role="alert" label={t('connectionFailurePrefix')+agent} actions={
-    <button type="button" className="primary" disabled={!connected || busy} onClick={reconnect}><Icon name="refresh"/>{busy ? t('reconnecting') : t('reconnect')}</button>}>
+    <Button variant="primary" disabled={!connected || busy} onClick={reconnect}><Icon name="refresh"/>{busy ? t('reconnecting') : t('reconnect')}</Button>}>
     <h2 className="notice-title"><Icon name="alert"/>{t('couldNotConnectPrefix')} {agent}</h2>
     <p>{/login|sign[ -]?in|authenticat|autentica/i.test(detail)?agent+t('signInRequiredSuffix'):agent+t('providerUnavailableSuffix')} {t('savedConversationHint')}</p>
     <details><summary>{t('errorDetails')}</summary>
       <pre>{detail}</pre>
-      <button type="button" className="ghost-button" onClick={()=>void navigator.clipboard.writeText(detail).then(()=>setCopied(true))}><Icon name={copied ? 'check' : 'copy'}/>{copied ? t('copied') : t('copy')}</button>
+      <Button variant="ghost" onClick={()=>void navigator.clipboard.writeText(detail).then(()=>setCopied(true))}><Icon name={copied ? 'check' : 'copy'}/>{copied ? t('copied') : t('copy')}</Button>
     </details>
     {error && <p className="attention-text">{t('theRetryAlsoFailed')} {error}</p>}
   </Notice>
@@ -74,9 +74,9 @@ export function Conversation({ configure, session, connected, inventory, catalog
       const status=state==='delivered'?'delivered':state==='denied'?'denied':state==='unavailable'?'unavailable':
         state==='uncertain'||!peer?'uncertainDelivery':'pending'
       return <div className="chat-note" role="status">
-        <button type="button" disabled={!peer} onClick={()=>peer&&open({kind:'session',target:peer.target})}>
+        <Button disabled={!peer} onClick={()=>peer&&open({kind:'session',target:peer.target})}>
           {t('sentToSession',peer?.title??String(payload.title))}
-        </button> · {t(status)}
+        </Button> · {t(status)}
       </div>
     },
     runCommand: async (content,intent)=>open(await createTerminal(session.target,false,{command:content,intent})),
@@ -102,7 +102,7 @@ export function Conversation({ configure, session, connected, inventory, catalog
   return <MentionDirectoryContext.Provider value={directory}><section className="conversation-body" aria-label={t('conversation')}>
     <div className="work-cost session-cost">{t('sessionCost')} · {costLabel(session.cost)}</div>
     {!archived && session.showPreviousConversations && !session.historyAllowed && <Notice tone="warn" className="chat-notice" actions={
-      <button type="button" disabled={!connected || busy} onClick={()=>void sessionAction('chat.allowHistory')}>{t('allowReading')}</button>}>
+      <Button disabled={!connected || busy} onClick={()=>void sessionAction('chat.allowHistory')}>{t('allowReading')}</Button>}>
       <p>{t('earlierConversationAccessHint')}</p>
     </Notice>}
     <Timeline conversation={conversation} events={messages} cwd={cwd} target={session.target} markdown={markdown} toolCalls={toolCalls}
@@ -119,11 +119,10 @@ export function Conversation({ configure, session, connected, inventory, catalog
         {checkingAgents?t('agentSetupChecking'):agentDetectionError||client?.status==='failed'?t('agentSetupDetectionFailed')+(agentDetectionError?' '+agentDetectionError:''):agent+t(client?.status==='login'?'signInRequiredSuffix':'providerUnavailableSuffix')}
       </p>}
       {connected&&!canExecute&&!checkingAgents&&<div className="chat-note actions">
-        {inventory?.clients.some(entry=>entry.status==='ready')&&<button type="button"
-          onClick={event=>event.currentTarget.closest('.conversation-body')?.querySelector<HTMLButtonElement>('.picker-trigger')?.click()}>
+        {inventory?.clients.some(entry=>entry.status==='ready')&&<Button onClick={event=>event.currentTarget.closest('.conversation-body')?.querySelector<HTMLButtonElement>('.picker-trigger')?.click()}>
           {t('chooseReadyAgent')}
-        </button>}
-        {configure&&<button type="button" onClick={configure}>{t('agentSetupTitle')}</button>}
+        </Button>}
+        {configure&&<Button onClick={configure}>{t('agentSetupTitle')}</Button>}
       </div>}
       <TitleSuggestion session={session} connected={connected}/>
       <Composer session={session} otherSessions={otherSessions} connected={connected} inventory={inventory} catalogRevisions={catalogRevisions} canExecute={canExecute} failed={!!failure}/>

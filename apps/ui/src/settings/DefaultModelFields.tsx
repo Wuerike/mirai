@@ -1,3 +1,4 @@
+import { Select, Button } from '../ui'
 import {useEffect,useRef,useState} from 'react'
 import {isEffortLevel,modelCatalogRefreshMs,unavailableConfiguration,type ChatModelCatalogSnapshot,type EffortLevel,type ProviderName} from '@mirai/contracts'
 import {defaultModelKey,defaultEffortKey} from '../../../../packages/contracts/src/catalog'
@@ -94,22 +95,22 @@ export function DefaultModelFields({provider,agents,filter,onValidity}:{provider
   const resetKeys=model!=='default'&&effort!=='default'&&!defaultRow?.efforts?.includes(effort)?[modelKey,effortKey]:[modelKey]
   return <>
     {visible(modelKey)&&<PreferenceRow name={modelKey} id={modelKey} resetKeys={resetKeys} resetDisabled={busy} error={issue==='model'&&<p role="alert">{t('defaultUnavailableModel')}</p>}>
-      <select id={modelKey} title={modelOrigin} aria-label={t('defaultModel')} value={model} disabled={busy} onChange={event=>void chooseModel(event.target.value)}>
+      <Select id={modelKey} title={modelOrigin} aria-label={t('defaultModel')} value={model} disabled={busy} onChange={event=>void chooseModel(event.target.value)}>
         <option value="default">{t('defaultFromProvider')}{modelDefaultName?' · '+modelDefaultName:''}</option>
         {!modelInList&&<option value={model} disabled>{model}</option>}
         {models.filter(row=>row.value!=='default').map(row=><option key={row.value} value={row.value} disabled={!ready}>{row.displayName}</option>)}
-      </select>
+      </Select>
       {loading&&<p role="status">{t('defaultModelLoading')}</p>}
-      {status?.error&&<div role="alert" className="save-failure">{t('defaultModelCatalogError')} {status.error} <button type="button" className="ghost-button" onClick={()=>setRetry(value=>value+1)}>{t('retryProjectPreparation')}</button></div>}
+      {status?.error&&<div role="alert" className="save-failure">{t('defaultModelCatalogError')} {status.error} <Button variant="ghost" onClick={()=>setRetry(value=>value+1)}>{t('retryProjectPreparation')}</Button></div>}
     </PreferenceRow>}
     {visible(effortKey)&&<PreferenceRow name={effortKey} id={effortKey} resetDisabled={busy} error={issue==='effort'&&<p role="alert">{t('defaultUnavailableEffort')}</p>}>
-      <select id={effortKey} title={effortOrigin} aria-label={t('defaultReasoning')} value={effort} disabled={busy} onChange={event=>void updateSettings({[effortKey]:event.target.value==='default'?undefined:event.target.value as EffortLevel})}>
+      <Select id={effortKey} title={effortOrigin} aria-label={t('defaultReasoning')} value={effort} disabled={busy} onChange={event=>void updateSettings({[effortKey]:event.target.value==='default'?undefined:event.target.value as EffortLevel})}>
         <option value="default">{t('defaultFromProvider')}{effortDefault?' · '+effortLabel(effortDefault):''}</option>
         {effort!=='default'&&!levels.includes(effort)&&<option disabled value={effort}>{effortLabel(effort)}</option>}
         {levels.map(value=><option key={value} value={value} disabled={!ready}>{effortLabel(value)}</option>)}
-      </select>
+      </Select>
       {needsEfforts&&effortStatus?.loading&&<p role="status">{t('defaultReasoningLoading')}</p>}
-      {effortStatus?.error&&<div role="alert" className="save-failure">{effortStatus.error} <button type="button" className="ghost-button" onClick={()=>setEffortRetry(value=>value+1)}>{t('retryProjectPreparation')}</button></div>}
+      {effortStatus?.error&&<div role="alert" className="save-failure">{effortStatus.error} <Button variant="ghost" onClick={()=>setEffortRetry(value=>value+1)}>{t('retryProjectPreparation')}</Button></div>}
     </PreferenceRow>}
   </>
 }

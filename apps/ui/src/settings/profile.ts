@@ -3,7 +3,7 @@ import {resolveLocale} from '@mirai/contracts'
 import {appBindings,commandId,defaultCondition} from './keymap'
 import {readSessionDefaults,sessionDefaultsFromSettings,storeSessionDefaults} from '../sessions/defaults'
 import {useSyncExternalStore} from 'react'
-import {defaults,invalidSetting,isFontSize,preferenceCatalog,type PreferenceCategory,type Settings} from '../../../../packages/contracts/src/catalog'
+import {defaults,isOfficialTheme,invalidSetting,isFontSize,preferenceCatalog,type PreferenceCategory,type Settings} from '../../../../packages/contracts/src/catalog'
 import {editConfig,readConfig} from '../../../../packages/contracts/src/jsonc'
 import {mergeDocuments} from '../../../../packages/contracts/src/merge'
 
@@ -41,11 +41,15 @@ export function observeProfile(fn:()=>void){subscribers.add(fn);return ()=>{subs
 function legacy(name:string){
  try{return JSON.parse(localStorage.getItem(name)??'{}')??{}}catch{return {}}
 }
+function previousPreset(){
+ const {preset}=legacy('mirai.lastValidThemes')
+ return isOfficialTheme(preset)?preset:defaults['workbench.colorTheme']
+}
 function seed(){
  const a=legacy('mirai.appearance'),s=legacy('mirai.sessionDefaults.v1'),session=readSessionDefaults()
  const legacyLanguage=localStorage.getItem('mirai.locale.v1')
  const colors=a.colors&&typeof a.colors==='object'?Object.fromEntries(Object.entries(a.colors).filter(([,value])=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value))):undefined
- const prefs={'workbench.colorTheme':typeof a.preset==='string'?a.preset:undefined,'mirai.colors':colors,'mirai.locale':legacyLanguage?resolveLocale(legacyLanguage):undefined,
+ const prefs={'workbench.colorTheme':isOfficialTheme(a.preset)?a.preset:typeof a.preset==='string'?previousPreset():undefined,'mirai.colors':colors,'mirai.locale':legacyLanguage?resolveLocale(legacyLanguage):undefined,
  'mirai.sessions.defaultAgent':s.provider===undefined?undefined:session.provider,'mirai.sessions.archiveDays':s.archiveDays===undefined?undefined:session.archiveDays,'mirai.sessions.accessMode':s.accessMode===undefined?undefined:session.accessMode,'mirai.sessions.toolCalls':s.toolCalls===undefined?undefined:session.toolCalls}
  const rows=appBindings()
  const keys=Object.entries(legacy('mirai.shortcuts.v1')).flatMap(([id,key])=>{
@@ -88,6 +92,19 @@ function accept(doc:Doc,text:string,opening=false){
 let submitted:string|undefined
 let revision=0
 let refreshRevision=0
+// Rewrite only legacy string identifiers. Keep comments, unrelated settings and explicit null.
+async function migrateThemes(text:string){
+ const values=readConfig(text,false) as Settings
+ const color=values['workbench.colorTheme'],icons=values['workbench.iconTheme']
+ let next=text
+ if(typeof color==='string'&&!isOfficialTheme(color)){
+  next=editConfig(next,['workbench.colorTheme'],previousPreset())
+ }
+ if(typeof icons==='string'&&icons!=='vs-seti')next=editConfig(next,['workbench.iconTheme'],'vs-seti')
+ if(next===text)return text
+ const result=await window.mirai?.savePreferenceFile?.('settings',text,next)
+ return result?.text??next
+}
 export async function bootProfile(){
  const open=window.mirai?.openPreferences
  if(!open)return
@@ -98,7 +115,19 @@ export async function bootProfile(){
    const files=await open!(settings,keys,initial)
    if(refreshId!==refreshRevision)return
    const errors:Diagnostic[]=[]
-   for(const doc of ['settings','keys'] as const)try{if(doc==='keys'||(started===revision&&submitted===undefined))accept(doc,files[doc],initial)}catch(err){errors.push(diagnostic(doc,err))}
+   let text=files.settings
+   if(initial){
+    try{text=await migrateThemes(text)}
+    catch(error){errors.push(diagnostic('settings',error))}
+   }
+   if(refreshId!==refreshRevision)return
+   if(!errors.length&&started===revision&&submitted===undefined){
+    try{
+     accept('settings',text,initial)
+     if(initial)localStorage.removeItem('mirai.lastValidThemes')
+    }catch(error){errors.push(diagnostic('settings',error))}
+   }
+   try{accept('keys',files.keys,initial)}catch(error){errors.push(diagnostic('keys',error))}
    publish({diagnostics:errors})
   }catch(error){publish({diagnostics:[diagnostic(undefined,error)]})}
  }

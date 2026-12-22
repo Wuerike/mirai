@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { AnchoredPanel, Textarea, Input, Button, IconButton, MenuButton, MenuOption } from '../ui'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { command, isEffortLevel, isRecord, type CodexMcpServer, type CodexPanel, type CodexSkill, type Data,
   type SubscriptionUsage, type TextKey } from '@mirai/contracts'
 import { Icon } from '../Icon'
 import type { Session } from '../navigation'
 import { modeLabels } from '../sessions/AccessModePicker'
 import { t } from '../settings/text'
-import { MenuButton } from '../ui/Menu'
 import { clock, formats } from '../ui/format'
 import { errorText } from '../ui/useAction'
 import { requestCodex, type SkillCatalog } from './useCodexComposer'
@@ -38,38 +38,17 @@ type OpenPanel = {panel: CodexPanel; reconnect?: boolean}
 export function CodexPanels({open, session, catalog, close, insert}: {
   open: OpenPanel; session: Session; catalog: SkillCatalog; close: () => void; insert: (skill: CodexSkill) => void
 }) {
-  const panel = useRef<HTMLDialogElement>(null)
-  useLayoutEffect(() => {
-    panel.current?.querySelector<HTMLElement>(open.panel === 'skills' ? 'input[type=search]' : '.codex-close')?.focus()
-  }, [open.panel])
-  useEffect(() => {
-    function outside(event: PointerEvent) {
-      if (event.target instanceof Node && panel.current && !panel.current.contains(event.target)) close()
-    }
-    function dismissOnEscape(event: globalThis.KeyboardEvent) {
-      if (event.key !== 'Escape' || event.isComposing || document.querySelector(':popover-open, dialog:modal')) return
-      event.preventDefault()
-      event.stopPropagation()
-      close()
-    }
-    document.addEventListener('pointerdown', outside, true)
-    document.addEventListener('keydown', dismissOnEscape, true)
-    return () => {
-      document.removeEventListener('pointerdown', outside, true)
-      document.removeEventListener('keydown', dismissOnEscape, true)
-    }
-  }, [close])
   const title = t(panelTitles[open.panel])
-  return <dialog open ref={panel} className={`codex-panel codex-${open.panel}`} aria-label={title}
+  return <AnchoredPanel key={open.panel} onDismiss={close} className={`codex-panel codex-${open.panel}`} label={title}
     onKeyDown={event => {
       if (event.key === 'Enter' && !event.nativeEvent.isComposing && (event.repeat || event.target instanceof HTMLInputElement)) event.preventDefault()
     }}>
     <header><div><h2>{title}</h2><small>{t(panelDescriptions[open.panel])}</small></div>
-      <button type="button" className="icon-button codex-close" aria-label={t('close')} onClick={close}><Icon name="close"/></button>
+      <IconButton icon="close" data-codex-close data-panel-focus={open.panel!=='skills'||undefined} label={t('close')} onClick={close}/>
     </header>
     {open.panel === 'skills' ? <Skills catalog={catalog} insert={insert}/> :
       open.panel === 'mcp' ? <Mcp session={session} reconnect={open.reconnect}/> : <Status session={session}/>}
-  </dialog>
+  </AnchoredPanel>
 }
 
 function Footer({message, children}: {message?: string; children?: ReactNode}) {
@@ -114,15 +93,15 @@ function Skills({catalog, insert}: {catalog: SkillCatalog; insert: (skill: Codex
     catalog.updated!==undefined ? t('codexSkillCount', visible.length)+' · '+t('readOn')+' '+clock(catalog.updated) : undefined
   return <>
     <div className="codex-filter">
-      <input type="search" ref={search} aria-label={t('codexSkillSearch')} placeholder={t('codexSkillSearch')}
+      <Input data-panel-focus type="search" ref={search} aria-label={t('codexSkillSearch')} placeholder={t('codexSkillSearch')}
         value={query} onChange={event => {setQuery(event.target.value);setPath(undefined)}} onKeyDown={event => navigate(event, -1)}/>
       <MenuButton label={originLabel} buttonLabel={originLabel+' · '+t(selectedOrigin.label)}
         className="codex-skill-origin-filter" menuClassName="codex-skill-origins"
         button={<><Icon name={selectedOrigin.icon}/><span>{t(selectedOrigin.label)}</span><Icon name="chevron"/></>}>
-        {close => originChoices.map(origin => <button type="button" key={origin} role="option" aria-selected={scope===origin}
+        {close => originChoices.map(origin => <MenuOption key={origin} selected={scope===origin}
           onClick={() => {setScope(origin);setPath(undefined);close()}}>
           <Icon name={origins[origin].icon}/>{t(origins[origin].label)}
-        </button>)}
+        </MenuOption>)}
       </MenuButton>
     </div>
     {(catalog.error || !!catalog.errors) && <p className="codex-note" role="status">{catalog.error ?? t('codexSkillErrors',catalog.errors)}</p>}
@@ -139,13 +118,13 @@ function Skills({catalog, insert}: {catalog: SkillCatalog; insert: (skill: Codex
           <h3 className="codex-skill-name"><span>{selected.name}</span><SkillOriginIcon skill={selected}/></h3>
           <p>{selected.description}</p><code>{selected.path}</code>
           <div className="codex-actions">
-            <button type="button" className="codex-primary" aria-label={t('codexSkillInsert')} onClick={() => insert(selected)}>{t('codexSkillInsert')} <kbd>Enter</kbd></button>
-            <button type="button" onClick={() => void navigator.clipboard.writeText(selected.path).then(() => setCopied(true))}>{t(copied?'copied':'copyPath')}</button>
+            <Button variant="primary" aria-label={t('codexSkillInsert')} onClick={() => insert(selected)}>{t('codexSkillInsert')} <kbd>Enter</kbd></Button>
+            <Button onClick={() => void navigator.clipboard.writeText(selected.path).then(() => setCopied(true))}>{t(copied?'copied':'copyPath')}</Button>
           </div>
         </> : visible.length > 0 && <p className="codex-note">{t('codexSkillDetails')}</p>}
       </div>
     </div>}
-    <Footer message={footer}><button type="button" disabled={catalog.loading} onClick={() => void catalog.refresh()}>{t(catalog.error||catalog.errors?'retryQuery':'refresh')}</button></Footer>
+    <Footer message={footer}><Button disabled={catalog.loading} onClick={() => void catalog.refresh()}>{t(catalog.error||catalog.errors?'retryQuery':'refresh')}</Button></Footer>
   </>
 }
 
@@ -260,22 +239,20 @@ function Mcp({session, reconnect}: {session: Session; reconnect?: boolean}) {
         {server.origin && <small>{server.origin}</small>}
         {server.error && <p role="status">{server.error}</p>}
         <div className="codex-actions">
-          {server.state==='failed' && <button type="button" disabled={working||busy} onClick={reload}>{t('codexMcpReconnect')}</button>}
+          {server.state==='failed' && <Button disabled={working||busy} onClick={reload}>{t('codexMcpReconnect')}</Button>}
           {(server.state==='authenticationRequired' || server.auth==='oAuth' || server.auth==='notLoggedIn') &&
-            <button type="button" disabled={working} onClick={() => void act('mcp.login')}>{t('codexMcpLogin')}</button>}
+            <Button disabled={working} onClick={() => void act('mcp.login')}>{t('codexMcpLogin')}</Button>}
           {link && link.key===selectedKey && !login && <a href={link.url} target="_blank" rel="noreferrer">{t('codexMcpOpenLogin')}</a>}
         </div>
         <fieldset className="codex-tabs" aria-label={t('codexMcpConfig')}>
-          {(Object.keys(tabs) as McpTab[]).map(item => <button key={item} type="button" aria-pressed={tab===item}
-            onClick={() => {setTab(item);setResult(undefined)}}>{t(tabs[item])}</button>)}
+          {(Object.keys(tabs) as McpTab[]).map(item => <Button key={item} aria-pressed={tab===item} onClick={() => {setTab(item);setResult(undefined)}}>{t(tabs[item])}</Button>)}
         </fieldset>
         {tab==='config' ? <>
           <dl className="codex-facts">
             <dt>{t('codexMcpOrigin')}</dt><dd>{server.plugin || (server.editable?t('codexMcpProfile'):t('codexMcpManaged'))}</dd>
             {server.origin && <><dt>{t('codexMcpTransport')}</dt><dd>{server.origin}</dd></>}
           </dl>
-          {server.editable && <div className="codex-actions"><button type="button" disabled={working}
-            onClick={() => void act('mcp.toggle',{enabled:server.state==='disabled'})}>{t(server.state==='disabled'?'codexMcpEnable':'codexMcpDisable')}</button>
+          {server.editable && <div className="codex-actions"><Button disabled={working} onClick={() => void act('mcp.toggle',{enabled:server.state==='disabled'})}>{t(server.state==='disabled'?'codexMcpEnable':'codexMcpDisable')}</Button>
             <small>{t('codexMcpProfileChange')}</small></div>}
         </> : tab==='tools' ? server.tools.length ? server.tools.map(tool => (
           <Tool key={selectedKey+tool.name} tool={tool} busy={working} result={result?.key===tool.name ? result.text : undefined}
@@ -283,8 +260,7 @@ function Mcp({session, reconnect}: {session: Session; reconnect?: boolean}) {
         )) : <p className="codex-note">{t('codexMcpNoTools')}</p> : <>
           {server.resources.map(resource => <details className="codex-tool" key={resource.uri}><summary>{resource.name}</summary>
             <code>{resource.uri}</code>{resource.description && <p>{resource.description}</p>}
-            <div className="codex-actions"><button type="button" disabled={working}
-              onClick={() => void act('mcp.resource',{uri:resource.uri},resource.uri)}>{t('codexMcpReadResource')}</button></div>
+            <div className="codex-actions"><Button disabled={working} onClick={() => void act('mcp.resource',{uri:resource.uri},resource.uri)}>{t('codexMcpReadResource')}</Button></div>
             {result?.key===resource.uri && <pre>{result.text}</pre>}
           </details>)}
           {server.templates.map(resource => <details className="codex-tool" key={resource.uri}><summary>{resource.name}</summary>
@@ -296,7 +272,7 @@ function Mcp({session, reconnect}: {session: Session; reconnect?: boolean}) {
     </div> : value && <p className="codex-note">{t('codexMcpEmpty')}</p>}
     <Footer message={working ? t('loading') : busy && !initialLoading ? t('refreshing') :
       note || login || (server ? t('codexMcpServers',servers.length) : undefined)}>
-      <button type="button" disabled={working||busy} onClick={reload}>{t(loadError||error ? 'retryQuery' : 'refresh')}</button>
+      <Button disabled={working||busy} onClick={reload}>{t(loadError||error ? 'retryQuery' : 'refresh')}</Button>
     </Footer>
   </>
 }
@@ -316,8 +292,8 @@ function Tool({tool,busy,result,run}: {tool: CodexMcpServer['tools'][number]; bu
     {tool.description && <p>{tool.description}</p>}
     {tool.schema!==undefined && <pre>{JSON.stringify(tool.schema,null,2)}</pre>}
     {tool.readOnly && <>
-      <label>{t('codexMcpArguments')}<textarea rows={2} value={args} onChange={event => setArgs(event.target.value)}/></label>
-      <button type="button" disabled={busy} onClick={execute}>{t('codexMcpReadTool')}</button>
+      <label>{t('codexMcpArguments')}<Textarea wrapped rows={2} value={args} onChange={event => setArgs(event.target.value)}/></label>
+      <Button disabled={busy} onClick={execute}>{t('codexMcpReadTool')}</Button>
       {error && <p role="alert">{t('codexMcpInvalidArguments')}</p>}
       {result && <pre>{result}</pre>}
     </>}
@@ -395,8 +371,8 @@ function Status({session}: {session: Session}) {
     </div>}
     <Footer message={initialLoading ? undefined : snapshot.busy ? t('refreshing') :
       typeof snapshot.value?.updated==='number' ? t('readOn')+' '+clock(snapshot.value.updated) : undefined}>
-      <button type="button" disabled={snapshot.busy} onClick={() => {setCopied(false);void snapshot.refresh()}}>{t(snapshot.error||snapshot.value?.error?'retryQuery':'refresh')}</button>
-      <button type="button" disabled={!snapshot.value} onClick={copy}>{t(copied?'copied':'codexStatusCopy')}</button>
+      <Button disabled={snapshot.busy} onClick={() => {setCopied(false);void snapshot.refresh()}}>{t(snapshot.error||snapshot.value?.error?'retryQuery':'refresh')}</Button>
+      <Button disabled={!snapshot.value} onClick={copy}>{t(copied?'copied':'codexStatusCopy')}</Button>
     </Footer>
   </>
 }

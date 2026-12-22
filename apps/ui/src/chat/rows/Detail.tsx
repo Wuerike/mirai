@@ -1,3 +1,4 @@
+import { Button } from '../../ui'
 import {useLocale} from '../../settings/locale'
 import { t } from '../../settings/text'
 import { useContext, useEffect, useMemo, useState } from 'react'
@@ -38,7 +39,7 @@ export function CommandOutput({ item, target }: { item: ToolItem | OrphanItem; t
   return <>
     <Ansi text={'name' in item?resourceToolOutput(item.name,full?.output??item.output??''):full?.output??item.output??''}/>
     {full?.cut && <p className="tool-note">{t('outputTruncatedAt1Mb')}</p>}
-    {'truncated' in item && item.truncated && !full && <button type="button" className="ghost-button" onClick={() => void load()}>{t('showFullOutput')}</button>}
+    {'truncated' in item && item.truncated && !full && <Button variant="ghost" onClick={() => void load()}>{t('showFullOutput')}</Button>}
     {error && <p role="alert">{error}</p>}
   </>
 }

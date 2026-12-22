@@ -1,3 +1,4 @@
+import { Textarea, Input, Check, Button, ConfirmDialog } from '../ui'
 import { t } from '../settings/text'
 import { locale } from '../settings/locale'
 import { appError,formatMessage,type Message } from "@mirai/contracts"
@@ -5,7 +6,6 @@ import { SessionDefaultsContext } from '../sessions/defaults'
 import { useContext,useCallback,useEffect,useRef,useState } from 'react'
 import { command,type Target } from '@mirai/contracts'
 import type { Activity } from '../workspaces/WorkspaceForm'
-import { ConfirmDialog } from '../ui/Dialog'
 import { moment } from '../ui/format'
 import { errorText } from '../ui/useAction'
 
@@ -53,7 +53,7 @@ export function Cleanup({target}:{target:Target}) {
     } catch(err) {setError(errorText(err))} finally {setBusy(false)}
   }
   return <section className="stack" aria-label={t('worktreeCleanup')}>
-    <div className="actions"><button type="button" disabled={busy} onClick={()=>void act(false)}>{individual?t('checkRemoval'):t('previewCleanup')}</button></div>
+    <div className="actions"><Button disabled={busy} onClick={()=>void act(false)}>{individual?t('checkRemoval'):t('previewCleanup')}</Button></div>
     {items && <>
       <h3>{t('removalPreview')}</h3>
       {items.length ? <ul className="item-list">{items.map(row=><li key={row.id}>
@@ -64,8 +64,8 @@ export function Cleanup({target}:{target:Target}) {
         </>:row.reason&&<span className="field-hint">{cleanupReason(row.reason)}</span>}
         {row.lastAutomaticReason && row.lastAutomaticReason!==row.reason && <span className="field-hint">{t('lastAutomaticCleanup')} {cleanupReason(row.lastAutomaticReason)}</span>}
       </li>)}</ul> : <p>{t('noWorktreesToCleanUp')}</p>}
-      {items.some(row=>!row.reason) && <div className="actions"><button type="button" className="danger" disabled={busy} onClick={()=>void act(true)}>
-        {individual?t('confirmRemoval'):t('confirmCleanup')}</button></div>}
+      {items.some(row=>!row.reason) && <div className="actions"><Button variant="danger" disabled={busy} onClick={()=>void act(true)}>
+        {individual?t('confirmRemoval'):t('confirmCleanup')}</Button></div>}
     </>}
     {feedback && <p className="pre-line" role="status">{feedback}</p>}
     {error && <p role="alert">{error}</p>}
@@ -172,18 +172,18 @@ export function ActivityArchive({activity,revision}:{activity:Activity;revision:
   const issueLabels:Record<string,string>={unchecked:t('fileOutsideGitVerification'),file:t('openFile'),draft:t('draft'),change:t('localChange'),
     branch:t('branchWithUnmergedCommits'),terminal:t('willBeClosed'),inspection:t('verificationUnavailable')}
   return <div className="stack archive-panel">
-    {!activity.archived && <label className="narrow-field">{t('deletionDelayDaysLabel')}<input type="number" inputMode="numeric" min={1} step={1} required disabled={!!pending}
+    {!activity.archived && <label className="narrow-field">{t('deletionDelayDaysLabel')}<Input wrapped type="number" inputMode="numeric" min={1} step={1} required disabled={!!pending}
       value={retention} onChange={event=>setRetention(event.target.value)}/></label>}
     {pending && <section className="notice warn" aria-label={t('pendingArchiveItems')}><h3 className="notice-title">{t('confirmArchive')}</h3>
       <ArchiveRisks issues={pending.issues} names={pending.names} labels={issueLabels}/>
-      <div className="actions"><button type="button" className="primary" disabled={busy} onClick={()=>void decide(pending.action,pending.token)}>{t('confirmArchive')}</button>
-        <button type="button" className="ghost-button" onClick={()=>setPending(undefined)}>{t('cancel')}</button></div></section>}
+      <div className="actions"><Button variant="primary" disabled={busy} onClick={()=>void decide(pending.action,pending.token)}>{t('confirmArchive')}</Button>
+        <Button variant="ghost" onClick={()=>setPending(undefined)}>{t('cancel')}</Button></div></section>}
     {activity.identifier&&<p>{activity.title} · {activity.identifier}</p>}
     {activity.archived && <section className="stack" aria-label={t('archivedActivityActions')}>
       {activity.expiresAt && <p>{t('scheduledForDeletionOn')} <time dateTime={new Date(activity.expiresAt).toISOString()}>{moment(activity.expiresAt)}</time>.</p>}
       <div className="actions">
-        <button type="button" className="primary" disabled={busy || !generation} onClick={()=>void decide('workspace.restore')}>{t('unarchive')}</button>
-        <button type="button" className="danger" disabled={busy || !generation} onClick={()=>setDeleting(true)}>{t('deleteNow')}</button>
+        <Button variant="primary" disabled={busy || !generation} onClick={()=>void decide('workspace.restore')}>{t('unarchive')}</Button>
+        <Button variant="danger" disabled={busy || !generation} onClick={()=>setDeleting(true)}>{t('deleteNow')}</Button>
       </div></section>}
     {deleting && <ConfirmDialog title={t('confirmDeleteNamedActivity', [activity.title,activity.identifier].filter(Boolean).join(' · '))} confirm={t('deleteActivity')} tone="danger" busy={busy}
       onClose={()=>setDeleting(false)} onConfirm={()=>void decide('workspace.delete')}>
@@ -199,29 +199,29 @@ export function ActivityArchive({activity,revision}:{activity:Activity;revision:
           {activity.archived&&<details><summary>{t('technicalInfo')}</summary>{memoryError}</details>}
         </div>}
         <div className="actions">
-          <button type="button" className="primary" disabled={busy} onClick={()=>void decide('memory.generate')}>{t(state==='failed'?'retryQuery':'authorizeAndGenerateMemory')}</button>
-          <button type="button" disabled={busy} onClick={()=>void decide('memory.dismiss')}>{t(activity.archived?'keepNoMemory':'archiveWithoutMemory')}</button>
+          <Button variant="primary" disabled={busy} onClick={()=>void decide('memory.generate')}>{t(state==='failed'?'retryQuery':'authorizeAndGenerateMemory')}</Button>
+          <Button disabled={busy} onClick={()=>void decide('memory.dismiss')}>{t(activity.archived?'keepNoMemory':'archiveWithoutMemory')}</Button>
         </div>
       </>}
       {state==='generating' && <p role="status">{t('generatingDraft')}</p>}
       {state==='review' && <>
-        <label>{t('memoryDraft')}<textarea rows={8} value={text} onChange={e=>setText(e.target.value)}/></label>
+        <label>{t('memoryDraft')}<Textarea wrapped rows={8} value={text} onChange={e=>setText(e.target.value)}/></label>
         <div className="actions">
-          <button type="button" className="primary" disabled={busy || !text.trim()} onClick={()=>void decide('memory.approve')}>{t('approveMemory')}</button>
-          <button type="button" className="ghost-button" disabled={busy} onClick={()=>void decide('memory.dismiss')}>{t('discardDraft')}</button>
+          <Button variant="primary" disabled={busy || !text.trim()} onClick={()=>void decide('memory.approve')}>{t('approveMemory')}</Button>
+          <Button variant="ghost" disabled={busy} onClick={()=>void decide('memory.dismiss')}>{t('discardDraft')}</Button>
         </div>
       </>}
       {state==='approved' && <><h3>{t('approvedMemory')}</h3><p className="pre-line">{memory?.approved}</p></>}
       {state==='dismissed' && activity.archived && <p>{t('archivedWithoutMemory')}</p>}
       {!activity.archived && (state==='approved' || state==='dismissed') && <div className="actions">
-        <button type="button" className="primary" disabled={busy} onClick={()=>void decide('workspace.archive')}>{t('archiveActivity')}</button></div>}
+        <Button variant="primary" disabled={busy} onClick={()=>void decide('workspace.archive')}>{t('archiveActivity')}</Button></div>}
     </section>}
     {activity.archived && <Cleanup target={{workspaceId,environmentId}}/>}
     <form onSubmit={policy}><fieldset className="stack"><legend>{t('automaticCleanupInThisEnvironment')}</legend>
-      <label><input type="checkbox" checked={enabled} onChange={e=>{setEnabled(e.target.checked);setPolicySaved(false)}}/>{t('enableScheduledCleanup')}</label>
-      {enabled && <label className="narrow-field">{t('daysAfterArchiving')}<input type="number" inputMode="numeric" min={1} step={1} required value={days}
+      <label><Check checked={enabled} onChange={e=>{setEnabled(e.target.checked);setPolicySaved(false)}}/>{t('enableScheduledCleanup')}</label>
+      {enabled && <label className="narrow-field">{t('daysAfterArchiving')}<Input wrapped type="number" inputMode="numeric" min={1} step={1} required value={days}
         onChange={e=>{setDays(e.target.value);setPolicySaved(false)}}/></label>}
-      <div className="actions"><button type="submit" disabled={busy}>{t('saveRetentionPeriod')}</button>
+      <div className="actions"><Button type="submit" disabled={busy}>{t('saveRetentionPeriod')}</Button>
         {policySaved && <span className="field-hint" role="status">{t('preferenceSaved')}</span>}</div>
     </fieldset></form>
     {error && <p role="alert">{error}</p>}

@@ -1,3 +1,4 @@
+import { DialogFooter, Button } from '../ui'
 import {Terminal} from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import {command,formatMessage,type AgentLoginView,type Target} from '@mirai/contracts'
@@ -48,6 +49,6 @@ export function AgentSignIn({target,operationId,back}:{target:Target;operationId
     <div className="agent-setup-terminal" ref={host}/>
     {status==='complete'&&<p role="status">{t('agentSetupSignedIn')}</p>}
     {error&&<p role="alert">{error}</p>}
-    <div className="dialog-actions"><button type="button" onClick={back}>{t(status==='running'?'cancel':'close')}</button></div>
+    <DialogFooter><Button onClick={back}>{t(status==='running'?'cancel':'close')}</Button></DialogFooter>
   </>
 }

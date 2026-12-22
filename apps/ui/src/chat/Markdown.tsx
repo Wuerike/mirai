@@ -1,3 +1,4 @@
+import { Button, IconButton } from '../ui'
 import { t } from '../settings/text'
 import {memo,useMemo,useRef,useState} from 'react'
 import {Fragment,jsx,jsxs} from 'react/jsx-runtime'
@@ -6,7 +7,6 @@ import ReactMarkdown,{defaultUrlTransform,type Components} from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {createLowlight,common} from 'lowlight'
 import type {Element,ElementContent,Root} from 'hast'
-import {Icon} from '../Icon'
 import {HtmlPreview,Mermaid,useMath} from './RichBlocks'
 import { errorText } from '../ui/useAction'
 
@@ -64,12 +64,11 @@ function CodeBlock({node,languages,runCommand,open}:CommandActions & {node?:Elem
   }
   const html=!open && language.toLowerCase()==='html'
   const view=<div className="code-block"><div className="code-controls"><span>{language}</span>
-    {html && <button type="button" className="ghost-button" aria-pressed={preview} onClick={()=>setPreview(!preview)}>{preview ? t('viewCode') : t('preview')}</button>}
-    <button className="icon-button" type="button"
-    aria-label={t('copy')} title={t('copy')} onClick={()=>void copy()}><Icon name="copy"/></button>
+    {html && <Button variant="ghost" aria-pressed={preview} onClick={()=>setPreview(!preview)}>{preview ? t('viewCode') : t('preview')}</Button>}
+    <IconButton icon="copy" label={t('copy')} title={t('copy')} onClick={()=>void copy()}/>
     {languages.includes(language.toLowerCase()) && <>
-      <button type="button" className="icon-button" aria-label={t('reviewInTerminal')} title={t('reviewInTerminal')} onClick={()=>void run('review')}><Icon name="edit"/></button>
-      <button type="button" className="icon-button" aria-label={t('runInTerminal')} title={t('runInTerminal')} onClick={()=>void run('execute')}><Icon name="play"/></button>
+      <IconButton icon="edit" label={t('reviewInTerminal')} title={t('reviewInTerminal')} onClick={()=>void run('review')}/>
+      <IconButton icon="play" label={t('runInTerminal')} title={t('runInTerminal')} onClick={()=>void run('execute')}/>
     </>}</div>
     {html && preview ? <HtmlPreview code={content}/> : <pre><code>{language && highlighter.registered(language)?toJsxRuntime(highlighter.highlight(language,content),{Fragment,jsx,jsxs}):content}</code></pre>}
     {status && <span role="status">{status}</span>}</div>

@@ -2,8 +2,5 @@
   "name": "@mirai/desktop",
   "version": "0.8.0",
   "private": true,
-  "type": "module",
-  "dependencies": {
-    "fflate": "^0.8.2"
-  }
+  "type": "module"
 }

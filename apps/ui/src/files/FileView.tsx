@@ -1,4 +1,4 @@
-import { ContextMenu } from '../ui/ContextMenu'
+import { MenuItem, Button, ContextMenu } from '../ui'
 import type { Session } from '../navigation'
 import { markdownSnippet, type Snippet } from './snippets'
 import { shortcut } from '../settings/keyboard'
@@ -8,7 +8,7 @@ import { DraftRecovery } from './DraftRecovery'
 import { QueryView } from './QueryView'
 import { ImageView } from './ImageView'
 import { HtmlPreview } from '../chat/RichBlocks'
-import { lazy, Suspense, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type Ref } from 'react'
+import { lazy, Suspense, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type ComponentProps, type Ref } from 'react'
 import { ApplicationError, appError, command, tabKey, type Target } from '@mirai/contracts'
 import { errorText, useAction } from '../ui/useAction'
 import { Icon } from '../Icon'
@@ -19,7 +19,21 @@ import { visibleFiles } from '../explorer/visibleFiles'
 
 // Monaco, the grammars and the Markdown editor load with the first file that needs them, not with the app.
 const CodeEditor=lazy(()=>import('./CodeEditor'))
-const MarkdownEditor=lazy(()=>import('./MarkdownEditor'))
+// A large document must mount independently of Suspense retries from the workspace.
+function MarkdownEditor(props: ComponentProps<typeof import('./MarkdownEditor').default>) {
+  const [Editor,setEditor]=useState<typeof import('./MarkdownEditor').default>()
+  const [failure,setFailure]=useState('')
+  useEffect(()=>{
+    let active=true
+    void import('./MarkdownEditor').then(
+      module=>{if(active)setEditor(()=>module.default)},
+      error=>{if(active)setFailure(errorText(error))},
+    )
+    return ()=>{active=false}
+  },[])
+  if(failure)return <p role="alert">{failure}</p>
+  return Editor?<Editor {...props}/>:<p role="status">{t('loadingCodeEditor')}</p>
+}
 
 export interface OpenFile { kind:'file'; target:Target; path:string }
 export function FileView({file,editorRef,saveRef,destinations:getDestinations,onSnippet}:{
@@ -113,38 +127,37 @@ export function FileView({file,editorRef,saveRef,destinations:getDestinations,on
     }
   }}>
     {picker?.actions && <ContextMenu key="actions" {...picker.point} label={t('sendSelection')} onClose={()=>setPicker(undefined)}>
-      <button type="button" role="menuitem" onClick={()=>setPicker({...picker,actions:false})}>
+      <MenuItem onClick={()=>setPicker({...picker,actions:false})}>
         {t('sendSelection')}<kbd>{shortcut('file.sendSelection','Mod+Shift+J')}</kbd>
-      </button>
-      <button type="button" role="menuitem" onClick={()=>void navigator.clipboard.writeText(picker.selection.text)}>{t('copy')}</button>
+      </MenuItem>
+      <MenuItem onClick={()=>void navigator.clipboard.writeText(picker.selection.text)}>{t('copy')}</MenuItem>
     </ContextMenu>}
     {picker && !picker.actions && <ContextMenu key="sessions" {...picker.point} label={t('sendSelection')} onClose={()=>setPicker(undefined)}>
       <p className="composer-menu-note">{t('selectionDraft')}</p>
-      {destinations.map(session=><button type="button" role="menuitem" key={session.key}
+      {destinations.map(session=><MenuItem key={session.key}
         onClick={()=>{setPicker(undefined);onSnippet(session,absolute || file.path,picker.selection)}}>
         {session.title}{destinations.some(other=>other!==session && other.title===session.title) && ' · '+session.target.sessionId?.slice(-8)}
-      </button>)}
+      </MenuItem>)}
     </ContextMenu>}
     <div className="file-bar">
       <nav className="file-crumbs" aria-label={t('filePath')} title={absolute || file.path}>
         {parts.map((part,index)=><span key={parts.slice(0,index+1).join('/')}>{part}</span>)}
       </nav>
       {views.length>1 && <fieldset className="segmented file-views"><legend className="sr-only">{t('viewMode')}</legend>
-        {views.map(item=><button type="button" key={item} aria-pressed={item===mode} title={t('viewSwitchShortcutHint', viewName(item),shortcut("file.mode","Mod+Shift+V"))}
-          onClick={()=>show(item)}>{viewName(item)}</button>)}
+        {views.map(item=><Button key={item} aria-pressed={item===mode} title={t('viewSwitchShortcutHint', viewName(item),shortcut("file.mode","Mod+Shift+V"))} onClick={()=>show(item)}>{viewName(item)}</Button>)}
       </fieldset>}
     </div>
     <div className="file-body">
       {unsupported ? <div className="file-no-preview">
         <p role="status">{t('noPreviewForFileFormat')}</p>
-        <button type="button" disabled={reveal.busy} onClick={()=>void reveal.run(()=>
+        <Button disabled={reveal.busy} onClick={()=>void reveal.run(()=>
           window.mirai!.command(command('files.reveal',file.target,{path:file.path})))}>
           <Icon name="folderOpen"/>{t('revealInFileManager')}
-        </button>
+        </Button>
       </div> : <>
         {content!==undefined && mode==='code' && <Suspense><CodeEditor tab={tab} path={file.path} value={content} onChange={edit} onCursor={setCursor} onSendSelection={destinations.length && snippet ? chooseSession : undefined} handle={editorRef}/></Suspense>}
-        {content!==undefined && mode==='rich' && <Suspense><MarkdownEditor onSelection={setRichSelection}
-          onSelectionMenu={snippet && destinations.length ? point=>chooseSession(point,true) : undefined} tab={tab} value={content} onChange={edit} target={file.target} path={file.path}/></Suspense>}
+        {content!==undefined && mode==='rich' && <MarkdownEditor onSelection={setRichSelection}
+          onSelectionMenu={snippet && destinations.length ? point=>chooseSession(point,true) : undefined} tab={tab} value={content} onChange={edit} target={file.target} path={file.path}/>}
         {content!==undefined && mode==='preview' && <HtmlPreview tab={tab} code={content}/>}
         {mode==='image' && <ImageView tab={tab} target={file.target} path={file.path} onInfo={setImageInfo}/>}
         {mode==='query' && <QueryView file={file} dirty={unsaved.has(unsavedKey(file))}/>}

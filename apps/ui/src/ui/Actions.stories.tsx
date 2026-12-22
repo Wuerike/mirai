@@ -1,0 +1,161 @@
+import type { EffortLevel } from '@mirai/contracts'
+import { EffortOptions } from '../chat/ModelCatalogPanel'
+import { ToolToggle } from '../chat/rows/ToolToggle'
+import { ExplorerToolbar } from '../explorer/ExplorerToolbar'
+import {useRef,useState} from 'react'
+import { Disclosure, RailAction, AnchoredPanel, MenuOption, MenuItem, Check,Select,Button,IconButton,ConfirmDialog,MenuButton,ContextMenu} from './index'
+import {t} from '../settings/text'
+import {locale} from '../settings/locale'
+
+export default {title:'Ações'}
+
+export function Variantes(){
+  const [picked,pick]=useState(false)
+  const en=locale()==='en'
+  return <div className="stack">
+    <div className="actions">
+      <Button variant="primary">{en?'Save':'Salvar'}</Button>
+      <Button>{t('cancel')}</Button>
+      <Button variant="danger">{en?'Delete':'Excluir'}</Button>
+      <Button variant="ghost">{en?'More':'Mais'}</Button>
+      <Button variant="link">{en?'Learn more':'Saiba mais'}</Button>
+    </div>
+    <Button variant="option" aria-pressed={picked} onClick={()=>pick(!picked)}>
+      <span><strong>README.md</strong><small>{en?'Project overview':'Visão geral do projeto'}</small></span>
+    </Button>
+    {(['xs','sm','md','lg'] as const).map(size=><div className="actions" key={size}>
+      <code>{size}</code>
+      <Button size={size}>{t('refresh')}</Button>
+      <IconButton size={size} icon="refresh" label={t('refresh')}/>
+      <IconButton size={size} icon="search" label={t('searchFiles')} aria-pressed/>
+      <IconButton size={size} icon="refresh" label={t('refresh')} loading/>
+      <Button size={size} disabled>{t('cancel')}</Button>
+      <Button size={size} loading>{en?'Saving':'Salvando'}</Button>
+    </div>)}
+  </div>
+}
+
+export function Explorador(){
+  const field=useRef<HTMLInputElement>(null)
+  const [query,setQuery]=useState('')
+  const [open,setOpen]=useState(false)
+  const [status,setStatus]=useState('')
+  return <div style={{width:300,maxWidth:'100%',resize:'horizontal',overflow:'auto',background:'var(--side)'}}>
+    <ExplorerToolbar title="mirai / desktop / components" refresh={()=>setStatus(t('refresh'))} search={{
+      field,open,query,change:setQuery,
+      start:()=>{setOpen(true);requestAnimationFrame(()=>field.current?.select())},
+      close:()=>{setOpen(false);setQuery('');field.current?.closest('.explorer-toolbar')?.querySelector('button')?.focus()},
+      collapse:()=>setStatus(t('collapseFolders'))
+    }}/>
+    <p role="status">{status}</p>
+  </div>
+}
+
+export function Confirmacao(){
+  const [open,setOpen]=useState(false)
+  const [removed,setRemoved]=useState(false)
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState<string>()
+  const en=locale()==='en'
+  const action=en?'Remove project':'Remover projeto'
+  function confirm(){
+    setBusy(true)
+    setTimeout(()=>{
+      setBusy(false)
+      if(!error)setError(en?'Project in use. Try again.':'Projeto em uso. Tente novamente.')
+      else {setOpen(false);setRemoved(true)}
+    },800)
+  }
+  return <>
+    <Button variant="danger" disabled={removed} onClick={()=>{setError(undefined);setOpen(true)}}>{action}</Button>
+    {open&&<ConfirmDialog title={action+'?'} tone="danger" confirm={action} onClose={()=>setOpen(false)} busy={busy} error={error} onConfirm={confirm}>
+      <p>{en?'The files will remain on disk.':'Os arquivos continuarão no disco.'}</p>
+    </ConfirmDialog>}
+    {removed&&<p role="status">{en?'Project removed':'Projeto removido'}</p>}
+  </>
+}
+
+export function Menus(){
+  const [point,setPoint]=useState<{x:number;y:number}>()
+  const [limit,setLimit]=useState(10)
+  const label=t('moreActions')
+  const items=(close:()=>void)=><>
+    <MenuItem onClick={close}>{t('refresh')}<kbd>F5</kbd></MenuItem>
+    <MenuItem disabled>{t('collapseFolders')}</MenuItem>
+    <MenuItem onClick={close}>{t('searchFiles')}<kbd>Ctrl F</kbd></MenuItem>
+  </>
+  return <div className="actions">
+    <MenuButton role="menu" label={label} button={label}>{items}</MenuButton>
+    <Button onClick={e=>{const rect=e.currentTarget.getBoundingClientRect();setPoint({x:rect.left,y:rect.bottom})}}>
+      {locale()==='en'?'Context menu':'Menu de contexto'}
+    </Button>
+    <MenuButton label={locale()==='en'?'Limit':'Limite'} button={String(limit)}>
+      {close=>[10,20].map(value=><MenuOption key={value} selected={limit===value} onClick={()=>{setLimit(value);close()}}>{value}</MenuOption>)}
+    </MenuButton>
+    {point&&<ContextMenu {...point} label={label} onClose={()=>setPoint(undefined)}>{items(()=>setPoint(undefined))}</ContextMenu>}
+  </div>
+}
+
+export function Escolhas(){
+  const en=locale()==='en'
+  const [enabled,setEnabled]=useState(true)
+  const [days,setDays]=useState('15')
+  const [scope,setScope]=useState('project')
+  return <div className="stack">
+    <fieldset className="stack">
+      <legend>{en?'Apply to':'Aplicar a'}</legend>
+      {['project','all'].map((id,i)=><label key={id}>
+        <Check type="radio" name="scope" checked={scope===id} value={id} onChange={()=>setScope(id)}/>
+        {(en?['Current project','All projects']:['Projeto atual','Todos os projetos'])[i]}
+      </label>)}
+    </fieldset>
+    <label><Check checked={enabled} onChange={event=>setEnabled(event.target.checked)}/>
+      {en?'Enable scheduled cleanup':'Ativar limpeza programada'}
+    </label>
+    <label>{en?'Days after archiving':'Dias após arquivar'}
+      <Select value={days} disabled={!enabled} onChange={event=>setDays(event.target.value)}>
+        {[7,15,30].map(n=><option key={n}>{n}</option>)}
+      </Select>
+    </label>
+  </div>
+}
+
+export function ControlesDaConversa(){
+  const [expanded,expand]=useState(false)
+  const [effort,setEffort]=useState<EffortLevel>('medium')
+  const [open,setOpen]=useState(false)
+  const en=locale()==='en'
+  return <div className="stack" data-density="header">
+    <Disclosure turn expanded={expanded} onToggle={()=>expand(!expanded)}><span>{en?'Worked':'Trabalhou'}</span></Disclosure>
+    {expanded&&<p>README.md</p>}
+    <EffortOptions efforts={['low','medium','high']} selected={effort} onEffort={setEffort}/>
+    <div className="tool-line">
+      <ToolToggle open={open} toggle={()=>setOpen(!open)}>
+        <span className="tool-verb">{en?'Read':'Leu'}</span><span className="tool-target">README.md</span>
+      </ToolToggle>
+    </div>
+    {open&&<pre># Mirai</pre>}
+  </div>
+}
+
+export function NavegacaoEPainel(){
+  const trigger=useRef<HTMLButtonElement>(null)
+  const [open,setOpen]=useState(false)
+  const [settings,setSettings]=useState(false)
+  function close(){setOpen(false);trigger.current?.focus()}
+  return <div style={{display:'flex',gap:12,minHeight:180,alignItems:'flex-end',position:'relative'}}>
+    <nav style={{alignSelf:'stretch'}} className="activity-rail" aria-label={t('sections')}>
+      <RailAction icon="tasks" label={t('activitiesNeedAttention')} current={!settings} badge onClick={()=>setSettings(false)}/>
+      <RailAction icon="project" label={t('projects')} current={false} disabled onClick={()=>{}}/>
+      <RailAction icon="settings" label={t('settings')} current={settings} onClick={()=>setSettings(true)}/>
+    </nav>
+    <div style={{position:'relative',flex:1}} data-density="header">
+      <Button ref={trigger} aria-haspopup="dialog" aria-expanded={open} aria-controls={open?'example-panel':undefined}
+        onClick={()=>setOpen(!open)}>{t('subscriptionUsage')}</Button>
+      {open&&<AnchoredPanel id="example-panel" className="subscription-detail" trigger={trigger}
+        label={t('subscriptionUsage')} onDismiss={reason=>reason==='outside'?setOpen(false):close()}>
+        <header><h2>{t('subscriptionUsage')}</h2><IconButton data-panel-focus icon="close" label={t('close')} onClick={close}/></header>
+      </AnchoredPanel>}
+    </div>
+  </div>
+}

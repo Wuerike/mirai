@@ -1,3 +1,4 @@
+import { Textarea, Button, IconButton } from '../ui'
 import { t } from '../settings/text'
 import { useCallback, useId, useState, type KeyboardEvent } from 'react'
 import { command, type SkillMention } from '@mirai/contracts'
@@ -53,12 +54,12 @@ export function QueueCards({ session, connected, canExecute }: { session: Sessio
     void save()
   }
   const editor = (editing: Editing) => <li key={editing.id} className="queue-row editing">
-    <textarea aria-label={t('editQueuedMessage')} ref={focus} value={editing.text}
+    <Textarea aria-label={t('editQueuedMessage')} ref={focus} value={editing.text}
       onChange={e => setEditing({ ...editing, text: e.target.value, mentions:moveSkillMentions(editing.text,e.target.value,editing.mentions),error: '' })} onKeyDown={keyDown}/>
     {(editing.error || gone) && <p className="composer-error" role="alert">{editing.error || t('thisMessageWasAlreadySent')}</p>}
     <span className="queue-edit-actions">
-      <button type="button" className="ghost-button" onClick={() => setEditing(undefined)}>{t('cancel')}</button>
-      <button type="button" className="primary" disabled={!connected || editing.busy || gone} onClick={() => void save()}>{t('save')}</button>
+      <Button variant="ghost" onClick={() => setEditing(undefined)}>{t('cancel')}</Button>
+      <Button variant="primary" disabled={!connected || editing.busy || gone} onClick={() => void save()}>{t('save')}</Button>
     </span>
   </li>
   const startEdit = (item: QueueItem) => setEditing({ id: item.id, ...decodeSkillMentions(item.text), error: '', busy: false })
@@ -73,13 +74,10 @@ export function QueueCards({ session, connected, canExecute }: { session: Sessio
     {!!item.attachments.length && <ImageCount count={item.attachments.length}/>}
     <span className="queue-actions">
       {!item.sender && <>
-        <button type="button" className="ghost-button" aria-label={t('edit')} title={t('edit')}
-          onClick={() => startEdit(item)}><Icon name="edit"/></button>
-        <button type="button" className="ghost-button" aria-label={t('sendNow')} title={t('sendNow')} disabled={!canExecute}
-          onClick={() => void run('chat.queue.sendNow', { id: item.id })}><Icon name="send"/></button>
+        <IconButton icon="edit" label={t('edit')} title={t('edit')} onClick={() => startEdit(item)}/>
+        <IconButton icon="send" label={t('sendNow')} title={t('sendNow')} disabled={!canExecute} onClick={() => void run('chat.queue.sendNow', { id: item.id })}/>
       </>}
-      <button type="button" className="ghost-button" aria-label={t('remove')} title={t('remove')} disabled={!connected}
-        onClick={() => void run('chat.queue.remove', { id: item.id })}><Icon name="x"/></button>
+      <IconButton icon="x" label={t('remove')} title={t('remove')} disabled={!connected} onClick={() => void run('chat.queue.remove', { id: item.id })}/>
     </span>
     </li>
   }
@@ -87,8 +85,7 @@ export function QueueCards({ session, connected, canExecute }: { session: Sessio
     <header className="queue-head">
       <button type="button" className="queue-toggle" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
         {items.length} {t('inQueue')}<Icon name="chevron"/></button>
-      {paused && <span className="queue-paused">{t('queuePaused')} <button type="button" className="ghost-button" disabled={!canExecute}
-        onClick={() => void run('chat.queue.resume')}>{t('resume')}</button></span>}
+      {paused && <span className="queue-paused">{t('queuePaused')} <Button variant="ghost" disabled={!canExecute} onClick={() => void run('chat.queue.resume')}>{t('resume')}</Button></span>}
     </header>
     {open && <ul className="queue-list" id={listId}>
       {items.map(row)}

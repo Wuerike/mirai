@@ -1,3 +1,4 @@
+import { Button } from '../ui'
 import type {EditorHandle} from './editorTypes'
 import { readTabView, useTabScroll, writeTabView } from '../tabs/tabViewState'
 import { shortcut } from '../settings/keyboard'
@@ -109,10 +110,10 @@ export function QueryView({file,dirty}:{file:FileTab;dirty:boolean}) {
         onChange={text=>{setSql(text);queries.set(key,text)}}/></Suspense>
     </div>
     <div className="data-bar">
-      <button type="button" className="primary" disabled={running} onClick={()=>void run()} title={t('runQueryAction')+" ("+shortcut("sql.submit","Mod+Enter")+")"}>{running ? t('queryRunning') : t('runQueryAction')}</button>
+      <Button variant="primary" disabled={running} onClick={()=>void run()} title={t('runQueryAction')+" ("+shortcut("sql.submit","Mod+Enter")+")"}>{running ? t('queryRunning') : t('runQueryAction')}</Button>
       <fieldset className="segmented"><legend className="sr-only">{t('show')}</legend>
-        <button type="button" aria-pressed={tab==='rows'} onClick={()=>show('rows')}>{t('result')}</button>
-        <button type="button" aria-pressed={tab==='schema'} onClick={()=>show('schema')} disabled={!schema}>{t('schema')}</button>
+        <Button aria-pressed={tab==='rows'} onClick={()=>show('rows')}>{t('result')}</Button>
+        <Button aria-pressed={tab==='schema'} onClick={()=>show('schema')} disabled={!schema}>{t('schema')}</Button>
       </fieldset>
       <span className="data-note" role="status">
         {result && !error && `${count}${result.more ? '+' : ''} ${result.rows.length===1 ? t('rowNoun') : t('rowsNoun')} · ${result.elapsed} ms${result.more ? t('queryResultLimitPrefix') : ''}`}
@@ -121,7 +122,7 @@ export function QueryView({file,dirty}:{file:FileTab;dirty:boolean}) {
     </div>
     {error&&<div className="data-error">
       <p role="alert">{summary}</p>
-      {dataFailure&&<button type="button" disabled={running} onClick={()=>void run()}>{t('readDataAgain')}</button>}
+      {dataFailure&&<Button disabled={running} onClick={()=>void run()}>{t('readDataAgain')}</Button>}
       <details><summary>{t('technicalInfo')}</summary><pre>{error}</pre></details>
     </div>}
     {tab==='schema' && schema ? <div className="data-grid" ref={schemaScroll}><table className="data-schema">

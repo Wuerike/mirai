@@ -1,3 +1,4 @@
+import { Textarea } from '../ui'
 import {profile,observeProfile} from "../settings/profile"
 import { shortcut } from '../settings/keyboard'
 import { onAppearance,colorOf } from '../settings/appearance'
@@ -107,7 +108,7 @@ export default function TerminalView({target,terminalId,focused=true}:{target:Ta
     }catch(err){setStatus(errorText(err))}
   }
   return <div className="terminal-view">{review!==undefined && <label className="terminal-review">{t('commandToReview')}
-    <textarea ref={reviewRef} spellCheck={false} value={review} onChange={e=>setReview(e.target.value)} onKeyDown={e=>{
+    <Textarea wrapped ref={reviewRef} spellCheck={false} value={review} onChange={e=>setReview(e.target.value)} onKeyDown={e=>{
       if(e.key==='Enter' && !e.shiftKey && !e.nativeEvent.isComposing){e.preventDefault();void submit()}
     }}/><small className="field-hint">{t('terminalInputShortcuts',shortcut("review.submit","Enter"),shortcut("review.newline","Shift+Enter"))}</small></label>}<section ref={host} className="terminal-host" aria-label={t('interactiveTerminal')}/>
     {status && <p role="status">{status}</p>}</div>

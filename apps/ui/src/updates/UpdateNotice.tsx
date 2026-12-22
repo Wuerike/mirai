@@ -1,5 +1,6 @@
+import { AnchoredPanel } from '../ui'
 import type { UpdateSnapshot } from '@mirai/contracts'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../Icon'
 import { locale } from '../settings/locale'
 import { t } from '../settings/text'
@@ -30,20 +31,6 @@ export function UpdateNotice({inline}:{inline?:boolean}) {
 function NoticePanel({state,notice}:{state:UpdateSnapshot; notice:string}) {
   const [open,setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
-  const panel = useRef<HTMLDialogElement>(null)
-  useLayoutEffect(()=>{
-    if (!open) return
-    panel.current?.querySelector<HTMLButtonElement>('.icon-button')?.focus()
-    function outside(event:PointerEvent) {
-      if (event.target instanceof Node && !panel.current?.contains(event.target) && !trigger.current?.contains(event.target)) setOpen(false)
-    }
-    document.addEventListener('pointerdown',outside,true)
-    return () => document.removeEventListener('pointerdown',outside,true)
-  },[open])
-  useLayoutEffect(()=>{
-    // A state change can remove the button that held the focus.
-    if (open && document.activeElement===document.body) panel.current?.querySelector<HTMLButtonElement>('.icon-button')?.focus()
-  })
   function close() {
     setOpen(false)
     trigger.current?.focus()
@@ -53,15 +40,9 @@ function NoticePanel({state,notice}:{state:UpdateSnapshot; notice:string}) {
       aria-controls={open?'update-panel':undefined} onClick={()=>open ? close() : setOpen(true)}>
       <Icon name={state.actions.includes('install')?'checkCircle':'pull'}/><span>{notice}</span>
     </button>
-    {open && <dialog open ref={panel} id="update-panel" className="update-panel" aria-label={t('updateTitle')}
-      onKeyDown={event=>{
-        if (event.key==='Escape') {
-          event.preventDefault()
-          event.stopPropagation()
-          close()
-        }
-      }}>
+    {open && <AnchoredPanel trigger={trigger} id="update-panel" className="update-panel" label={t('updateTitle')}
+      onDismiss={reason=>reason==='outside'?setOpen(false):close()}>
       <UpdateDetails state={state} dismiss={close} panel/>
-    </dialog>}
+    </AnchoredPanel>}
   </>
 }

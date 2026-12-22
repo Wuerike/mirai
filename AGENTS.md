@@ -7,3 +7,7 @@ perfil ou preparar uma release.
   arquivos envolvidos, backups e como implementar e testar uma migração.
 - [Notas de release](docs/releases/) — mudanças publicadas e instruções de
   atualização por versão.
+
+## Interface
+
+Consulte o [Design System](apps/ui/src/ui/README.md), as [instruções de UI](apps/ui/AGENTS.md) e o [método de revisão](docs/design-system-ia.md) antes de alterar telas.

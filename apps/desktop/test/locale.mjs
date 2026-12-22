@@ -174,6 +174,7 @@ test('alerta do serviço usa o idioma atual ao adiar reinício',async t=>{
   await waitFor(page,()=>[...document.querySelectorAll('.main-notice')].some(e=>e.textContent.includes('Reopen Mirai')))
   await settings(page)
   await changeLanguage(page,'pt-BR')
+  await page.eval(()=>document.querySelector('[aria-label="Atividades"]').click())
   await waitFor(page,()=>[...document.querySelectorAll('.main-notice')].some(e=>e.textContent.includes('Reabra o Mirai')))
 })
 
@@ -198,7 +199,7 @@ test('sessão ativa, sessões homônimas e imagens na fila nos dois idiomas',asy
   const counts=()=>page.eval(()=>[...document.querySelectorAll('.queue-images')].map(el=>[el.title,el.querySelector('.sr-only').textContent]))
   assert.deepEqual(await counts(),[['1 image','1 image'],['2 images','2 images']])
   assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.nav-session-title')].map(el=>el.textContent)),['Sessão 1','Relatório','Relatório'])
-  await page.eval(()=>document.querySelector('.end-session').click())
+  await page.eval(()=>document.querySelector('[data-end-session]').click())
   await waitFor(page,()=>document.querySelector('.session-end-issue'))
   assert.match(await page.eval(()=>document.querySelector('.session-end-issue p').textContent),/Cannot end: turn in progress\./)
   await settings(page)

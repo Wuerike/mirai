@@ -1,4 +1,4 @@
-import {SearchChoice} from '../ui/SearchChoice'
+import { SearchChoice } from '../ui'
 import {t} from '../settings/text'
 
 export function BranchPicker({name,label,branches,reference,disabled,change}:{

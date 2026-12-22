@@ -1,0 +1,54 @@
+{
+  "overrides": [
+    {
+      "includes": [
+        "apps/ui/src/**/*.tsx"
+      ],
+      "linter": {
+        "rules": {
+          "a11y": {
+            "noLabelWithoutControl": {
+              "level": "error",
+              "options": {
+                "inputComponents": [
+                  "Input",
+                  "Textarea",
+                  "Check",
+                  "Select"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "apps/ui/src/**/*.ts",
+        "apps/ui/src/**/*.tsx",
+        "!apps/ui/src/ui/**"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**/ui/*",
+                      "!**/ui/format",
+                      "!**/ui/useAction"
+                    ],
+                    "message": "Importe os componentes pela entrada pública de ui."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

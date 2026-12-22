@@ -1,5 +1,6 @@
+import { Input } from './Input'
+import { IconButton } from './Button'
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { Icon } from '../Icon'
 import { t } from '../settings/text'
 
 let nextId=0
@@ -91,14 +92,14 @@ function ContentFind({root,input,close}:{root:RefObject<HTMLElement|null>;input:
   },[id])
   function move(step:number){if(matches.length)setIndex((active+step+matches.length)%matches.length)}
   return <div className="content-find">
-    <input ref={input} type="search" aria-label={t('findInContent')} placeholder={t('findInContent')} value={query}
+    <Input ref={input} type="search" aria-label={t('findInContent')} placeholder={t('findInContent')} value={query}
       onChange={event=>{setQuery(event.target.value);setIndex(0)}} onKeyDown={event=>{
         if(event.key==='Enter'){event.preventDefault();move(event.shiftKey?-1:1)}
         if(event.key==='Escape'){event.preventDefault();close()}
       }}/>
     <span role="status">{matches.length?active+1:0}/{matches.length}</span>
-    <button type="button" title={t('previous')} aria-label={t('previous')} disabled={!matches.length} onClick={()=>move(-1)}>↑</button>
-    <button type="button" title={t('next')} aria-label={t('next')} disabled={!matches.length} onClick={()=>move(1)}>↓</button>
-    <button type="button" title={t('closeSearch')} aria-label={t('closeSearch')} onClick={close}><Icon name="close"/></button>
+    <IconButton icon="up" label={t('previous')} disabled={!matches.length} onClick={()=>move(-1)}/>
+    <IconButton icon="down" label={t('next')} disabled={!matches.length} onClick={()=>move(1)}/>
+    <IconButton icon="close" title={t('closeSearch')} label={t('closeSearch')} onClick={close}/>
   </div>
 }

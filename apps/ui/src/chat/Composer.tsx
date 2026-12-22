@@ -1,3 +1,4 @@
+import { MenuButton, MenuOption } from '../ui'
 import { TabViewContext, readTabView, writeTabView } from '../tabs/tabViewState'
 import { t } from '../settings/text'
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
@@ -9,7 +10,6 @@ import { type Session } from '../navigation'
 import { addImages, DraftImages, encodeImages, imageDraftError, type DraftImage } from './Attachments'
 import { removedComposerCommand, useComposerMenus } from './ComposerMenus'
 import { modeLabels } from '../sessions/AccessModePicker'
-import { MenuButton } from '../ui/Menu'
 import { errorText } from '../ui/useAction'
 import { draggedPaths, mentionText, pathsType } from '../explorer/rules'
 import { expand, mentionParts, shorten, pruneResourceMentions, type Mentions } from './mentions'
@@ -55,9 +55,9 @@ function ModePicker({ session, disabled }: { session: Session; disabled: boolean
     <MenuButton label={t('accessMode')} className="composer-chip" placement="above" disabled={disabled} onOpen={() => setError('')}
       buttonLabel={t('currentSessionAccessMode', modeLabels[current])} button={<><Icon name="shield"/>{modeLabels[current]}<Icon name="chevron"/></>}>
       {close => accessModes.map(mode => {
-        return <button key={mode} type="button" role="option" aria-selected={mode === current} onClick={() => { close(); if(mode!==current)void apply(mode) }}>
+        return <MenuOption key={mode} selected={mode === current} onClick={() => { close(); if(mode!==current)void apply(mode) }}>
           <span><strong>{modeLabels[mode]}</strong><small>{t(mode==='full-access' ? 'fullAccessWarning' : 'askForApprovalHint')}</small></span>{mode === current && <Icon name="check"/>}
-        </button>
+        </MenuOption>
       })}
     </MenuButton>
     {error && <span className="composer-error" role="alert">{error}</span>}
@@ -442,7 +442,7 @@ export function Composer({ session, connected, inventory, catalogRevisions, canE
           return skillParts(part.text,visibleSkills,start).map(piece=>piece.path?<mark key={piece.start} data-resource="skill" title={piece.path}>{piece.text}</mark>:renderBullets(piece.text,piece.start))
         })}{'\u200b'}
       </div>
-      <textarea id={fieldId} ref={field} rows={2} placeholder={t('composerPlaceholder')} aria-describedby={`${fieldId}-keyboard`}
+      <textarea {...menus.fieldProps} id={fieldId} ref={field} rows={2} placeholder={t('composerPlaceholder')} aria-describedby={`${fieldId}-keyboard`}
         value={draft} onBeforeInput={() => {if(field.current)beforeEdit.current={start:field.current.selectionStart,end:field.current.selectionEnd}}}
         onChange={e => {
           setDraft(e.target.value,undefined,beforeEdit.current&&{...beforeEdit.current,caret:e.target.selectionStart})

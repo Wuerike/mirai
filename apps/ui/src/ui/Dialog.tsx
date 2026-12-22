@@ -1,3 +1,4 @@
+import { DialogFooter, Button } from './Button'
 import { t } from '../settings/text'
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 
@@ -5,7 +6,8 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react'
 export function Dialog({label,onClose,className,children}:{label:string;onClose:()=>void;className?:string;children:ReactNode}) {
   const ref=useRef<HTMLDialogElement>(null)
   useLayoutEffect(()=>{
-    const dialog=ref.current!
+    const dialog=ref.current
+    if(!dialog)return
     dialog.showModal()
     return ()=>dialog.close()
   },[])
@@ -21,13 +23,20 @@ export function Dialog({label,onClose,className,children}:{label:string;onClose:
 export function ConfirmDialog({title,children,confirm,tone='primary',busy,error,onConfirm,onClose}:{
   title:string;children?:ReactNode;confirm:string;tone?:'primary'|'danger';busy?:boolean;error?:string;onConfirm:()=>void;onClose:()=>void
 }) {
-  return <Dialog label={title} onClose={onClose}>
-    <h2>{title}</h2>
+  const heading=useRef<HTMLHeadingElement>(null)
+  const cancel=useRef<HTMLButtonElement>(null)
+  useLayoutEffect(()=>{
+    if(busy)heading.current?.focus()
+    else cancel.current?.focus()
+  },[busy])
+  return <Dialog label={title} onClose={()=>{if(!busy)onClose()}}>
+    <h2 ref={heading} tabIndex={-1}>{title}</h2>
+    {busy && <span className="sr-only" role="status">{t('loading')}</span>}
     {children}
     {error && <p role="alert">{error}</p>}
-    <div className="dialog-actions">
-      <button type="button" onClick={onClose}>{t('cancel')}</button>
-      <button type="button" className={tone} disabled={busy} onClick={onConfirm}>{confirm}</button>
-    </div>
+    <DialogFooter>
+      <Button ref={cancel} disabled={busy} onClick={onClose}>{t('cancel')}</Button>
+      <Button variant={tone} loading={busy} onClick={onConfirm}>{confirm}</Button>
+    </DialogFooter>
   </Dialog>
 }

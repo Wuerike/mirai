@@ -1,3 +1,4 @@
+import { Button, MenuButton } from '../ui'
 import {useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react'
 import {ApplicationError,command,isEffortLevel,isProviderName,isRecord,modelCatalogOutdatedMs,modelCatalogRefreshMs,providerNames,unavailableConfiguration,
   type AgentInventoryState,type ChatConfiguration,type ChatModelCatalogSnapshot,type Data,type EffortLevel,type HandoffMode,type ProviderName} from '@mirai/contracts'
@@ -5,7 +6,6 @@ import {Icon} from '../Icon'
 import type {Session} from '../navigation'
 import {t} from '../settings/text'
 import {detectedAgents,agentOptionLabel} from '../settings/useAgentInventory'
-import {MenuButton} from '../ui/Menu'
 import {errorText} from '../ui/useAction'
 import {HandoffStatus,latestHandoff,type HandoffAttempt,type HandoffRecovery} from './HandoffStatus'
 import {effortLabel,ModelCatalogPanel,PickerAgentMark,type CatalogAgent,type PickerSelection} from './ModelCatalogPanel'
@@ -371,17 +371,17 @@ export function useProviderModelPicker({session,connected,inventory,catalogRevis
           {needsHandoff&&<small>{t('pickerDestination',pickerAgentName(selection.model.provider),selection.model.displayName)}</small>}
           {blocked&&<small>{t('switchAfterBlock')}</small>}
         </div></div>}
-        action={<button type="button" className="primary" disabled={!changed||disabled} onClick={()=>{
+        action={<Button variant="primary" disabled={!changed||disabled} onClick={()=>{
           if(needsHandoff)void prepare(selection)
           else apply()
-        }}>{preparing||applying?t('loading'):t(needsHandoff?'pickerReviewSwitch':'apply')}</button>}/>
+        }}>{preparing||applying?t('loading'):t(needsHandoff?'pickerReviewSwitch':'apply')}</Button>}/>
       {review&&<PickerHandoffReview review={review} origin={confirmed} mode={mode} onMode={setMode}
         onBack={()=>{leaveReview();focusSearch()}} onConfirm={submitReview} disabled={disabled} error={blocked?t('switchUnavailablePrefix')+' '+blocked:error||selectionIssue}/>}
     </>}
   </MenuButton>
   const consultationError=!started&&session.initialConfiguration?catalogs[provider]?.error:undefined
   const status=<>{initialError&&<p id={issueId} className="composer-configuration-issue" role="alert">{initialError}</p>}
-    {consultationError&&<div className="composer-configuration-query" role="status">{t('defaultModelCatalogError')} {consultationError} <button type="button" className="ghost-button" onClick={()=>void loadCatalog(provider,true)}>{t('pickerRetryCatalog')}</button></div>}<HandoffStatus attempt={attempt} disabled={!connected||session.ended||!!blocked&&attempt?.state!=='uncertain'}
+    {consultationError&&<div className="composer-configuration-query" role="status">{t('defaultModelCatalogError')} {consultationError} <Button variant="ghost" onClick={()=>void loadCatalog(provider,true)}>{t('pickerRetryCatalog')}</Button></div>}<HandoffStatus attempt={attempt} disabled={!connected||session.ended||!!blocked&&attempt?.state!=='uncertain'}
     busy={checking||preparing} error={attempt?.state==='uncertain'?chatError:undefined} onRecover={recovery=>void recover(recovery)}/>
     {chatError&&attempt?.state!=='uncertain'&&<p className="chat-note composer-error" role="alert">{chatError}</p>}</>
   return {picker,status,configurationJob,transferBlocked,initialIssue}

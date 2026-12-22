@@ -1,3 +1,4 @@
+import { Button } from '../ui'
 import { t } from '../settings/text'
 import { eventKey,shortcut } from '../settings/keyboard'
 import { useState,useSyncExternalStore,type KeyboardEvent } from 'react'
@@ -32,8 +33,7 @@ export function ModePicker({mode,compact=false}:{mode:DiffMode;compact?:boolean}
     {value:'split',label:t('sideBySide'),icon:'split'},
   ] as const
   return <fieldset className={compact?'segmented file-views':'diff-modes'}><legend className="sr-only">{t('diffLayout')}</legend>
-    {choices.map(({value,label,icon})=><button key={value} type="button" data-diff-mode={value} title={label} aria-label={label} aria-pressed={mode===value}
-      onClick={()=>{localStorage.setItem(key,value);changed.dispatchEvent(new Event('change'))}}>
-      {compact && <Icon name={icon}/>}<span>{label}</span></button>)}
+    {choices.map(({value,label,icon})=><Button key={value} data-diff-mode={value} title={label} aria-label={label} aria-pressed={mode===value} onClick={()=>{localStorage.setItem(key,value);changed.dispatchEvent(new Event('change'))}}>
+      {compact && <Icon name={icon}/>}<span>{label}</span></Button>)}
   </fieldset>
 }

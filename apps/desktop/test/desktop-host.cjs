@@ -17,8 +17,6 @@ async function start() {
   await app.whenReady()
   const language = desktopLocale(app.getPath('userData'),process.env.MIRAI_FIXTURE_LOCALE)
   const {Preferences}=require("../src/preferences.ts")
-  const themes=require("../src/themeCatalog.ts").themeManager(app.getPath("userData"),join(dir,"extensions"),resolve('dist/ui/seti'))
-  ipcMain.handle("themes",(_,action,id,kind)=>action==="folder"?themes("preview",undefined,undefined,join(dir,"manual")):action==="vsix"?themes("preview",undefined,undefined,join(dir,"manual.vsix")):themes(action,id,kind))
   const {replaceProfileFile}=require("../src/profileFiles.ts")
   const prefs=new Preferences(app.getPath("userData"),()=>{for(const win of BrowserWindow.getAllWindows())win.webContents.send("preferences:changed")},async(path,base,next)=>{
     if(existsSync(join(dir,'fail-preference-save'))&&/[/\\](settings|keybindings)\.json$/.test(path)||existsSync(join(dir,'fail-preference-keys'))&&/[/\\]keybindings\.json$/.test(path)){

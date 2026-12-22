@@ -1,3 +1,4 @@
+import { ToolToggle } from './ToolToggle'
 import { t } from '../../settings/text'
 import { useState } from 'react'
 import type { Target } from '@mirai/contracts'
@@ -25,15 +26,14 @@ export function ToolRow({ item, cwd, target, onFile, open, toggle }: { open:bool
   const diff = open && item.state==='completed' && hasToolDiff(item)
   return <div className={`tool-row${item.state === 'running' ? ' running' : ''}${label.failed ? ' failed' : ''}`}>
     <div className="tool-line">
-      <button type="button" className="tool-toggle" aria-expanded={open} onClick={toggle}>
+      <ToolToggle open={open} toggle={toggle}>
         <Icon name={label.icon}/><span className={item.state === 'running' ? 'tool-verb shimmer' : 'tool-verb'}>{label.verb}</span>
         {!path && label.target && <span className="tool-target">{label.target}</span>}
-      </button>
+      </ToolToggle>
       {path && <button type="button" className="tool-target tool-path" title={path}
         onClick={() => { setFailure(''); void onFile(encodeURIComponent(path),checkout).catch(() => setFailure(t('fileUnavailableDetail', label.target))) }}>{label.target}</button>}
       {label.failed && <span className="tool-failed"><Icon name="x"/>{item.exitCode ? t('processExitCode', item.exitCode) : ''}</span>}
       {badge && <span className="tool-badge">{badge}</span>}
-      <button type="button" className="tool-chevron" tabIndex={-1} aria-hidden="true" onClick={toggle}><Icon name="chevronRight"/></button>
     </div>
     {failure && <p role="alert">{failure}</p>}
     {open && <div className="tool-detail">
@@ -48,10 +48,9 @@ export function OrphanRow({ item, target }: { item: OrphanItem; target: Target }
   const [open, setOpen] = useState(false)
   return <div className="tool-row">
     <div className="tool-line">
-      <button type="button" className="tool-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <ToolToggle open={open} toggle={() => setOpen(!open)}>
         <Icon name="code"/><span className="tool-verb">{t('resultWithoutACall')}</span>
-      </button>
-      <button type="button" className="tool-chevron" tabIndex={-1} aria-hidden="true" onClick={() => setOpen(!open)}><Icon name="chevronRight"/></button>
+      </ToolToggle>
     </div>
     {open && <div className="tool-detail"><CommandOutput item={item} target={target}/></div>}
   </div>

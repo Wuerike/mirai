@@ -1,3 +1,4 @@
+import { Select, Input, Button } from '../ui'
 import {preferenceKeys,ResetAction} from './settingsReset'
 import {t} from './text'
 import {useLocale} from './locale'
@@ -39,12 +40,12 @@ export function Property({name,value}:{name:PreferenceKey,value:unknown}){
  }
  return <PreferenceRow name={name} id={name} title={title} error={<>
  {autosave?.phase==='failed'&&autosave.field===name&&<div className="save-failure" role="alert">
- {t('settingsSaveFailed')} <button type="button" onClick={autosave.retry}>{t('retryProjectPreparation')}</button></div>}
+ {t('settingsSaveFailed')} <Button onClick={autosave.retry}>{t('retryProjectPreparation')}</Button></div>}
  {err&&<span role="alert">{err}</span>}
  </>}>
- {options?<select id={name} name={name} autoComplete="off" spellCheck={false} value={String(value)} onChange={e=>void updateSettings({[name]:typeof value==='boolean'?e.target.value==='true':e.target.value})}>
- {options.map(o=><option key={o} value={o}>{o==='true'||o==='on'?t('settingOn'):o==='false'||o==='off'?t('settingOff'):o}</option>)}</select>:
- <input {...(font?fontSizeRange:{})} aria-invalid={!!err} id={name} name={name} autoComplete="off" spellCheck={false} type={typeof value==='number'?'number':'text'} value={draft} onChange={e=>setDraft(e.target.value)} onBlur={()=>{if(draft!==formatted)apply()}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/>}
+ {options?<Select id={name} name={name} autoComplete="off" spellCheck={false} value={String(value)} onChange={e=>void updateSettings({[name]:typeof value==='boolean'?e.target.value==='true':e.target.value})}>
+ {options.map(o=><option key={o} value={o}>{o==='true'||o==='on'?t('settingOn'):o==='false'||o==='off'?t('settingOff'):o}</option>)}</Select>:
+ <Input {...(font?fontSizeRange:{})} aria-invalid={!!err} id={name} name={name} autoComplete="off" spellCheck={false} type={typeof value==='number'?'number':'text'} value={draft} onChange={e=>setDraft(e.target.value)} onBlur={()=>{if(draft!==formatted)apply()}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/>}
  {font&&<small>{fontSizeRange.min}–{fontSizeRange.max} px</small>}
  </PreferenceRow>
 }
@@ -91,11 +92,11 @@ export function JsonSettings({advanced=false}:{advanced?:boolean}){
   {saveError&&<div className="json-save-error">
     <p role="alert">{invalidKey?t(isFontSize(saveError)?'fontSizeInvalid':'invalidPreference',saveError):position?t(position[3]==='InvalidSymbol'?'jsonInvalidSymbol':'jsonInvalidPosition',position[1],position[2],file.doc==='keys'?'keybindings.json':'settings.json'):t('settingsSaveFailed')}</p>
     {!invalidKey&&<details><summary>{t('technicalInfo')}</summary><code style={{userSelect:'text'}}>{saveError}</code>
-      <button type="button" onClick={()=>void navigator.clipboard.writeText(saveError)}>{t('codexStatusCopy')}</button>
+      <Button onClick={()=>void navigator.clipboard.writeText(saveError)}>{t('codexStatusCopy')}</Button>
     </details>}
   </div>}
- <div className="settings-actions"><button data-close-json type="button" onClick={()=>{setSaveError('');setFile(undefined)}}>{file.reference?t('returnSettings'):t('cancel')}</button>
- {!file.reference&&<button type="button" className="primary" onClick={async()=>{setSaveError('')
+ <div className="settings-actions"><Button data-close-json onClick={()=>{setSaveError('');setFile(undefined)}}>{file.reference?t('returnSettings'):t('cancel')}</Button>
+ {!file.reference&&<Button variant="primary" onClick={async()=>{setSaveError('')
   try{
    const parsed=readConfig(file.text,file.doc==='keys')
    if(file.doc==='settings'){
@@ -103,15 +104,15 @@ export function JsonSettings({advanced=false}:{advanced?:boolean}){
     if(invalid){setSaveError(invalid);return}
    }
   }catch(err){failure(err);return}
-  if(await saveDocument(file.doc,file.text,file.base,undefined,failure,'advanced'))setFile(undefined)}}>{t('save')}</button>}</div>
+  if(await saveDocument(file.doc,file.text,file.base,undefined,failure,'advanced'))setFile(undefined)}}>{t('save')}</Button>}</div>
  </section>
  if(advanced)return <section className="settings-file">
  <p className="page-lede">{t('customFilesHint')}</p>
  <SettingsGroup title={t('preferenceFiles')}>
  {(['settings','keys'] as const).map(doc=><SettingsRow key={doc} title={doc==='settings'?t('preferencesHeading'):t('customKeysTitle')} description={doc==='settings'?t('settingsFileScope'):t('keysFileScope')}>
  <div className="settings-actions">
- <button type="button" disabled={loading} data-defaults={doc} onClick={()=>void showDefaults(doc)}>{t('viewDefaults')}</button>
- <button type="button" disabled={loading} data-json={doc} onClick={()=>void showFile(doc)}>{t('editPreferenceFile')} {doc==='settings'?'settings.json':'keybindings.json'}</button></div>
+ <Button disabled={loading} data-defaults={doc} onClick={()=>void showDefaults(doc)}>{t('viewDefaults')}</Button>
+ <Button disabled={loading} data-json={doc} onClick={()=>void showFile(doc)}>{t('editPreferenceFile')} {doc==='settings'?'settings.json':'keybindings.json'}</Button></div>
  </SettingsRow>)}
  </SettingsGroup>
  {loading&&<p role="status">{t('loadingDefaults')}</p>}

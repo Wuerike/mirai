@@ -1,8 +1,7 @@
+import { MenuItem, Button, IconButton, ConfirmDialog, MenuButton } from '../ui'
 import {useState} from 'react'
 import {defaults,preferenceCatalog} from '../../../../packages/contracts/src/catalog'
 import {editConfig,readConfig} from '../../../../packages/contracts/src/jsonc'
-import {ConfirmDialog} from '../ui/Dialog'
-import {MenuButton} from '../ui/Menu'
 import {Icon} from '../Icon'
 import {t} from './text'
 import {profile,saveDocument,savePreferencePair,useProfile,preferenceScope} from './profile'
@@ -57,15 +56,18 @@ export function ResetAction({keys,scope='item',label,tip,shortcuts=false,menu=fa
   if(!ok&&!profile().conflicts[page])setFailed(change)
  }
  if(scope==='item'&&!current.count)return null
+ const action={
+  'data-reset-scope':scope,disabled:disabled||busy||!current.count,title:tip??title,
+  onClick:()=>{if(scope!=='item'||current.expands)setPlan(current);else void restore(current)},
+ }
+ const accessibleName=label?title+' · '+label:title
  return <>
   {menu?<div className="settings-page-menu"><MenuButton label={t('moreActions')} buttonLabel={t('moreActions')} title={t('moreActions')} className="icon-button" role="menu" button={<Icon name="more"/>}>
-    {close=><button type="button" role="menuitem" data-reset-scope={scope} disabled={disabled||busy||!current.count} onClick={()=>{close();setPlan(current)}}>{title}</button>}
-  </MenuButton></div>:<button type="button" className={scope==='item'?'icon-button':'ghost-button settings-reset-action'}
-    data-restore={scope==='item'?keys[0]:undefined} data-reset-scope={scope} disabled={disabled||busy||!current.count}
-    aria-label={label?title+' · '+label:title} title={tip??title} onClick={()=>{if(scope!=='item'||current.expands)setPlan(current);else void restore(current)}}>
-    {scope==='item'?<Icon name="restore"/>:title}
-  </button>}
-  {failed&&<div role="alert" className="save-failure" data-reset-failure>{t('settingsSaveFailed')} <button type="button" disabled={busy} onClick={()=>void restore(failed)}>{t('retryProjectPreparation')}</button></div>}
+    {close=><MenuItem data-reset-scope={scope} disabled={disabled||busy||!current.count} onClick={()=>{close();setPlan(current)}}>{title}</MenuItem>}
+  </MenuButton></div>:scope==='item'
+    ? <IconButton {...action} data-restore={keys[0]} icon="restore" label={accessibleName}/>
+    : <Button {...action} variant="ghost" aria-label={accessibleName}>{title}</Button>}
+  {failed&&<div role="alert" className="save-failure" data-reset-failure>{t('settingsSaveFailed')} <Button disabled={busy} onClick={()=>void restore(failed)}>{t('retryProjectPreparation')}</Button></div>}
   {plan&&<ConfirmDialog title={title} confirm={title} busy={busy} onClose={()=>setPlan(undefined)} onConfirm={()=>void restore(plan)}>
     <p data-reset-count>{t('restoreSettingsCount',plan.count)}</p>
     {plan.expands&&<p role="alert">{t('restoreAccessWarning')}</p>}

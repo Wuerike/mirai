@@ -1,3 +1,4 @@
+import { MenuItem, RailAction, Button, IconButton, ContextMenu, EmptyState, Notice } from './ui'
 import { orderedItems, readOrder } from './workspaces/sidebarOrder'
 import { OrderedSection, useSidebarOrder } from './workspaces/OrderedSection'
 import {costLabel} from './workCost'
@@ -42,18 +43,8 @@ import {FirstUseGuide} from './settings/FirstUseGuide'
 import { useAgentInventory } from './settings/useAgentInventory'
 import { preloadModelCatalog } from './chat/useModelCatalog'
 import { ExplorerResizer, SidebarResizer, panelGap, rail as railWidth, useExplorerWidth, useSidebarWidth } from './SidebarResizer'
-import { ContextMenu } from './ui/ContextMenu'
-import { EmptyState, Notice } from './ui/Page'
 import { day, iso } from './ui/format'
-import '@fontsource-variable/instrument-sans'
-import '@fontsource-variable/jetbrains-mono'
-import './styles/tokens.css'
-import './styles/base.css'
-import './styles/shell.css'
-import './styles/pages.css'
-import './styles/chat.css'
-import './styles/explorer.css'
-import './styles/editor.css'
+import './styles'
 
 import { useLocale } from './settings/locale'
 
@@ -88,7 +79,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     function dismiss(event: KeyboardEvent) {
       if (event.key === 'Escape' && !window.document.querySelector('dialog[open], :popover-open')) {
         setDrawer(undefined)
-        requestAnimationFrame(()=>document.querySelector<HTMLElement>(drawer==='navigation' ? '.nav-toggle' : '.explorer-toggle')?.focus())
+        requestAnimationFrame(()=>document.querySelector<HTMLElement>(drawer==='navigation' ? '[data-nav-toggle]' : '[data-explorer-toggle]')?.focus())
       }
     }
     window.addEventListener('keydown', dismiss)
@@ -351,8 +342,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
         <div className="nav-activity-tools">
           {!a.archived&&group&&<ActivityResume title={label} sessions={group.ended} connected={!!env?.connected} open={navigate}/>}
           {pencil}
-          <button type="button" className="session-icon activity-manage" disabled={!env?.connected} aria-label={t('manageNamedActivity', label)} title={t('manageActivity')}
-            aria-current={managing && activity===a ? 'page' : undefined} onClick={()=>navigate(a.target,'manage')}><Icon name="settings"/></button>
+          <IconButton icon="settings" data-activity-manage disabled={!env?.connected} label={t('manageNamedActivity', label)} title={t('manageActivity')} aria-current={managing && activity===a ? 'page' : undefined} onClick={()=>navigate(a.target,'manage')}/>
         </div>
       </>}</RenameActivity>
       {activityMenu?.key===key&&<ActivityContextMenu key={activityMenu.opening} activity={a} connected={!!env?.connected} hasEnded={!!group?.ended.length}
@@ -372,11 +362,11 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
             </SessionRow>
             {endReason && endIssue?.row === session.key && <div className="session-end-issue" role="alert">
               <p>{endReason}</p>
-              <button type="button" className="ghost-button" onClick={()=>{
+              <Button variant="ghost" onClick={()=>{
                 setResolution(sessionKey(endIssue.target))
                 navigate(endIssue.target)
                 setEndIssue(undefined)
-              }}>{t('resolvePendingItem')}</button>
+              }}>{t('resolvePendingItem')}</Button>
             </div>}
             {tasks && <SessionSubagents tasks={tasks} sessionTitle={session.title} selected={activity===a ? strip?.selected : undefined}
               expanded={subagentExpansion[session.key]??true} expand={value=>setSubagentExpansion(current=>({...current,[session.key]:value}))}
@@ -413,7 +403,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
       setDrawer(drawer === 'navigation' ? undefined : 'navigation')
       if (drawer === 'navigation') requestAnimationFrame(()=>{
         // A second shortcut may already have opened the other drawer.
-        if (!document.querySelector('.drawer-backdrop')) document.querySelector<HTMLElement>('.nav-toggle')?.focus()
+        if (!document.querySelector('.drawer-backdrop')) document.querySelector<HTMLElement>('[data-nav-toggle]')?.focus()
       })
     } else {
       setDrawer(undefined)
@@ -428,11 +418,11 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     if (explorerCollapsed) setDrawer(drawer === 'explorer' ? undefined : 'explorer')
     else setExplorerPinned(!explorerPinned)
     // Keep focus in the editor or composer when a shortcut changes the layout.
-    if (moveFocus) requestAnimationFrame(()=>window.document.querySelector<HTMLElement>(hiding ? '.explorer-toggle' : '#workspace-explorer .explorer-heading button')?.focus())
+    if (moveFocus) requestAnimationFrame(()=>window.document.querySelector<HTMLElement>(hiding ? '[data-explorer-toggle]' : '#workspace-explorer .explorer-heading button')?.focus())
   }
   const onSidebarShortcut = useEffectEvent((side: Sidebar, source: Element) => {
     if (side === 'navigation') toggleNavigation()
-    else if (exploring) toggleExplorer(!!source.closest('#workspace-explorer,.explorer-toggle,.explorer-resizer'))
+    else if (exploring) toggleExplorer(!!source.closest('#workspace-explorer,[data-explorer-toggle],.explorer-resizer'))
     else return false
     return true
   })
@@ -520,10 +510,10 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     <aside className="sidebar" id="workspace-navigation" inert={drawer==='explorer'} aria-label={t('navigation')}>
       <nav className="activity-rail" aria-label={t('sections')}>
         <button type="button" className="rail-brand" aria-label={t('miraiHome')} title="Mirai" onClick={goHome}><img src="./mirai.svg" width="28" height="28" alt=""/></button>
-        {rail.map(item=><button type="button" key={item.id} aria-label={item.label} title={item.label} aria-current={view===item.id ? 'page' : undefined}
-          disabled={item.disabled} onClick={()=>{setNavPinned(true);item.open()}}><Icon name={item.icon}/>{item.badge && <span className="rail-badge" aria-hidden="true"/>}</button>)}
-        <button type="button" className="rail-settings" aria-label={t('settings')} title={t('settings')} aria-current={settingsView ? 'page' : undefined}
-          onClick={()=>{setNavPinned(true);setDrawer(undefined);setSection('settings')}}><Icon name="settings"/></button>
+        {rail.map(item=><RailAction key={item.id} label={item.label} icon={item.icon} current={view===item.id}
+          disabled={item.disabled} badge={item.badge} onClick={()=>{setNavPinned(true);item.open()}}/>)}
+        <RailAction icon="settings" label={t('settings')} current={settingsView}
+          onClick={()=>{setNavPinned(true);setDrawer(undefined);setSection('settings')}}/>
       </nav>
       <div className="sidebar-panel" hidden={!panelWidth}><nav aria-label={projectsView ? t('projects') : view==='archive' ? t('archiveSection') : settingsView ? t('settings') : t('activities')}><div key={view} className="nav-swap">
         {settingsView ? <SettingsList selected={settingsPage} search={settingsSearch} setSearch={setSettingsSearch} showResults={()=>setDrawer(undefined)} select={page=>{setSettingsPage(page);setSettingsSearch({query:'',modified:false});setDrawer(undefined)}}/> :
@@ -534,8 +524,8 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
           {archived.map(entry)}
         </section> :
         <section className="nav-group" aria-label={t('activities')}><div className="nav-heading"><h2>{t('activities')}</h2>
-          <button type="button" className="nav-add" aria-label={t('newActivity')} title={t('newActivity')} aria-current={panel==='activity' ? 'page' : undefined}
-            disabled={!connected} onClick={() => openPanel('activity')}><Icon name="add"/></button></div>
+          <IconButton data-nav-add size="xs" label={t('newActivity')} title={t('newActivity')} aria-current={panel==='activity' ? 'page' : undefined}
+            disabled={!connected} onClick={() => openPanel('activity')} icon="add"/></div>
           {!active.length && <p className="nav-empty">{t('noActivitiesYet')}</p>}
           {active.map(entry)}
         </section>}
@@ -544,7 +534,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     {navPinned && <SidebarResizer width={sideWidth} resize={setSideWidth}/>}
     {/* Only narrow windows show this bar: it opens the navigation drawer and says where the person is. */}
     <header className="workspace-bar">
-      <button type="button" className="nav-toggle icon-button" aria-label={t('navigation')} aria-expanded={drawer==='navigation'} aria-controls="workspace-navigation" title={t('navigation')+' ('+shortcut('app.toggleNavigation','Mod+B')+')'} onClick={toggleNavigation}><Icon name="menu"/></button>
+      <IconButton data-nav-toggle size="sm" label={t('navigation')} aria-expanded={drawer==='navigation'} aria-controls="workspace-navigation" title={t('navigation')+' ('+shortcut('app.toggleNavigation','Mod+B')+')'} onClick={toggleNavigation} icon="menu"/>
       <nav className="breadcrumbs" aria-label={t('breadcrumb')}>
         {settingsView ? <span>{t('settings')}</span> : projectsView ? <span>{t('projects')}</span> : panel ? <span>{t('activities')}</span> : archiveEmpty ? <span>{t('archiveSection')}</span> :
           activity ? <><span>{activity.archived ? t('archiveSection') : t('activities')}</span><span>{[activity.title,activity.identifier].filter(Boolean).join(' · ')}</span>
@@ -555,7 +545,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     <main id="workspace-main" inert={!!drawer}>
       {viewTitle && !(showChat && !activity?.archived) && <h1 className="sr-only">{viewTitle}</h1>}
       {(!settingsView||settingsPage==='sessions')&&environments.filter(env=>env.error).map(env=><Notice key={env.id} className="main-notice" role="status">{env.issue ? formatMessage(env.issue,language) : env.error}</Notice>)}
-      {guideIssue&&(!settingsView||settingsPage==='sessions')&&<Notice tone="warn" role="alert" actions={guideIssue.status&&<button type="button" onClick={()=>void finishGuide(guideIssue.status!)}>{t('retryProjectPreparation')}</button>}>{t('firstUseStateFailed')} {guideIssue.message}</Notice>}
+      {guideIssue&&(!settingsView||settingsPage==='sessions')&&<Notice tone="warn" role="alert" actions={guideIssue.status&&<Button onClick={()=>void finishGuide(guideIssue.status!)}>{t('retryProjectPreparation')}</Button>}>{t('firstUseStateFailed')} {guideIssue.message}</Notice>}
       {tabError && !settingsView && <Notice tone="error" className="main-notice" role="alert">{tabError}</Notice>}
       {catalogError && projectsView && <Notice tone="error" className="main-notice" role="alert">{catalogError}</Notice>}
       {settingsView ? <SettingsDetail key={settingsPage} page={settingsPage} defaults={defaults} search={settingsSearch} setSearch={setSettingsSearch} focusSearch={()=>{setNavPinned(true);if(navCollapsed)setDrawer('navigation');else setDrawer(undefined);requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('[data-settings-search]')?.focus())}}
@@ -587,11 +577,9 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
               if(value.kind==='file'||value.kind==='untitled') focusNewFile.current=tabKey(value)
               openTab(value,group)
             }}/>}
-          {last&&layout&&layout.groups.length>1&&<button type="button" className="icon-button" aria-controls="workspace-navigation"
-            aria-expanded={navCollapsed?drawer==='navigation':navPinned} aria-label={t('toggleLeftSidebar')}
-            title={t('toggleLeftSidebar')+' ('+shortcut('app.toggleNavigation','Mod+B')+')'} onClick={toggleNavigation}><Icon name="menu"/></button>}
-          {last && !explorerVisible && <button type="button" className="icon-button explorer-toggle" aria-label={t('showExplorer')} title={t('showExplorer')+' ('+shortcut('app.toggleExplorer','Mod+Alt+B')+')'}
-            aria-expanded={false} aria-controls="workspace-explorer" onClick={()=>toggleExplorer()}><Icon name="panel"/></button>}
+          {last&&layout&&layout.groups.length>1&&<IconButton icon="menu" aria-controls="workspace-navigation" aria-expanded={navCollapsed?drawer==='navigation':navPinned} label={t('toggleLeftSidebar')} title={t('toggleLeftSidebar')+' ('+shortcut('app.toggleNavigation','Mod+B')+')'} onClick={toggleNavigation}/>}
+          {last && !explorerVisible && <IconButton data-explorer-toggle size="sm" label={t('showExplorer')} title={t('showExplorer')+' ('+shortcut('app.toggleExplorer','Mod+Alt+B')+')'}
+            aria-expanded={false} aria-controls="workspace-explorer" onClick={()=>toggleExplorer()} icon="panel"/>}
         </>}/> : noTab ? null : connected ? <Home onActivity={()=>openPanel('activity')} onProjects={()=>openProjects(true)}/> : <EmptyState title={waiting ? t('connecting') : t('serviceDisconnected')}/>}
     </main>
     {exploring && <aside id="workspace-explorer" aria-labelledby="explorer-region-title" className="explorer" hidden={!explorerVisible}>
@@ -623,10 +611,10 @@ function ActivityContextMenu({activity,connected,hasEnded,position,close,error,o
     button?.click()
   }
   return <ContextMenu x={position.x} y={position.y} label={t('actionsForEntry',activity.title)} onClose={close}>
-    <button type="button" role="menuitem" disabled={!connected||activity.archived} onClick={()=>void create('session')}><Icon name="chat"/>{t('newSession')}</button>
-    <button type="button" role="menuitem" disabled={!connected||activity.archived} onClick={()=>void create('terminal')}><Icon name="terminal"/>{t('newTerminal')}</button>
-    <button type="button" role="menuitem" disabled={!connected||activity.archived||!hasEnded} onClick={()=>fromIcon('.activity-resume')}><Icon name="archive"/>{t('viewEndedSessions')}</button>
-    <button type="button" role="menuitem" disabled={!connected} onClick={()=>fromIcon('[data-rename-item]')}><Icon name="edit"/>{t('renameActivity')}</button>
-    <button type="button" role="menuitem" disabled={!connected} onClick={()=>fromIcon('.activity-manage')}><Icon name="settings"/>{t('manageActivity')}</button>
+    <MenuItem disabled={!connected||activity.archived} onClick={()=>void create('session')}><Icon name="chat"/>{t('newSession')}</MenuItem>
+    <MenuItem disabled={!connected||activity.archived} onClick={()=>void create('terminal')}><Icon name="terminal"/>{t('newTerminal')}</MenuItem>
+    <MenuItem disabled={!connected||activity.archived||!hasEnded} onClick={()=>fromIcon('[data-activity-resume]')}><Icon name="archive"/>{t('viewEndedSessions')}</MenuItem>
+    <MenuItem disabled={!connected} onClick={()=>fromIcon('[data-rename-item]')}><Icon name="edit"/>{t('renameActivity')}</MenuItem>
+    <MenuItem disabled={!connected} onClick={()=>fromIcon('[data-activity-manage]')}><Icon name="settings"/>{t('manageActivity')}</MenuItem>
   </ContextMenu>
 }

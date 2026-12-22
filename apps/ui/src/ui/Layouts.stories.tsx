@@ -1,0 +1,108 @@
+import {tabKey, type WorkspaceTab} from '@mirai/contracts'
+import {WorkspaceTabs, tabButtonId, tabPanelId} from '../tabs/WorkspaceTabs'
+import {useState} from 'react'
+import { Textarea, Input, Button, IconButton, EmptyState, Notice, Page, SearchChoice} from './index'
+import {SettingsGroup,SettingsRow} from '../settings/SettingsRow'
+import {locale} from '../settings/locale'
+import {t} from '../settings/text'
+import {presets} from '../settings/appearance'
+
+export default {title:'Composições'}
+
+export function Preferencias(){
+  const [filter,search]=useState('')
+  const [font,setFont]=useState('-1')
+  const invalid=!Number.isSafeInteger(Number(font))||Number(font)<1
+  const [preset,select]=useState('dark')
+  const en=locale()==='en'
+  const rows=[t('theme'),en?'Font size':'Tamanho da fonte']
+  const show=(i:number)=>rows[i].toLowerCase().includes(filter.toLowerCase())
+  return <Page className="settings-detail" title={en?'Preferences':'Preferências'}>
+    <Input type="search" value={filter} aria-label={en?'Filter preferences':'Filtrar preferências'} placeholder={en?'Filter preferences':'Filtrar preferências'} onChange={e=>search(e.target.value)}/>
+    {show(0)||show(1)?<SettingsGroup title={en?'Appearance':'Aparência'}>
+      {show(0)&&<SettingsRow title={rows[0]} description={en?'Palette for the workspace and editor.':'Paleta da área de trabalho e do editor.'}>
+        <SearchChoice label={rows[0]} options={Object.entries(presets).map(([value,key])=>({value,label:t(key)}))} value={preset} change={select}/>
+      </SettingsRow>}
+      {show(1)&&<SettingsRow id="font" title={rows[1]} description={en?'Adjust text in the integrated terminal without changing the editor or conversation.':'Ajuste o texto do terminal integrado sem alterar o tamanho da fonte do editor ou da conversa.'}
+        error={invalid&&<p id="font-error" role="alert">{en?'Enter a positive integer.':'Informe um inteiro positivo.'}</p>}>
+        <Input id="font" type="number" aria-invalid={invalid} aria-describedby={invalid?'font-error':undefined} value={font} onChange={e=>setFont(e.target.value)}/>
+      </SettingsRow>}
+    </SettingsGroup>:<EmptyState level={2} title={en?'No results':'Nenhum resultado'}/>}
+  </Page>
+}
+
+export function Conversa(){
+  const en=locale()==='en'
+  const [failed,setFailed]=useState(false)
+  const [sending,setSending]=useState(false)
+  const [messages,setMessages]=useState<{id:string;text:string}[]>([])
+  const [draft,setDraft]=useState('')
+  const prompt=en?'Write a message':'Escreva uma mensagem'
+  function submit(){
+    if(!draft.trim()||sending)return
+    setSending(true)
+    const text=draft
+    setTimeout(()=>{
+      setSending(false)
+      if(!messages.length&&!failed){setFailed(true);return}
+      setFailed(false)
+      setMessages(items=>[...items,{id:crypto.randomUUID(),text}])
+      setDraft('')
+    },700)
+  }
+  return <div className="conversation-body" style={{display:'grid',gridTemplateRows:'1fr auto',height:'70vh',maxWidth:760,margin:'auto'}}>
+    <div style={{overflow:'auto',overflowWrap:'anywhere'}} aria-live="polite">
+      {!messages.length&&!failed&&<EmptyState title={en?'Start a conversation':'Comece a conversa'}/>}
+      {messages.map(({id,text})=><div key={id} className="user-message"><p className="user-bubble">{text}</p></div>)}
+      {failed&&<Notice role="alert" tone="error" title={en?'Message not sent':'Falha no envio'}>
+        {en?'Your draft is still here. Try again.':'Seu rascunho foi mantido. Tente novamente.'}
+      </Notice>}
+    </div>
+    <form className="chat-composer" onSubmit={e=>{e.preventDefault();submit()}}>
+      <Textarea readOnly={sending} rows={3} aria-label={prompt} placeholder={prompt} value={draft} onChange={e=>setDraft(e.target.value)}/>
+      <div className="composer-bar"><span>Claude Code</span><Button type="submit" loading={sending} disabled={!draft.trim()} variant="primary">{t('send')}</Button></div>
+    </form>
+  </div>
+}
+
+const files=['README.md','index.ts'].map(path=>({kind:'file',path,target:{environmentId:'demo'}} as const))
+
+export function Trabalho(){
+  const en=locale()==='en'
+  const [tabs,setTabs]=useState<WorkspaceTab[]>(files)
+  const [selected,select]=useState<string|null>(tabKey(files[0]))
+  const [panel,toggle]=useState(true)
+  const [pending,load]=useState(false)
+  const current=files.find(file=>tabKey(file)===selected)
+  function open(file:WorkspaceTab){
+    const key=tabKey(file)
+    if(!tabs.some(tab=>tabKey(tab)===key))setTabs([...tabs,file])
+    select(key)
+  }
+  function close(key:string){
+    const remaining=tabs.filter(tab=>tabKey(tab)!==key)
+    setTabs(remaining)
+    if(selected===key)select(remaining.length?tabKey(remaining[0]):null)
+  }
+  return <div style={{display:'flex',minHeight:340,flexWrap:'wrap',gap:'var(--space-2)',background:'var(--rail)'}}>
+    <nav className="stack" aria-label={t('searchFiles')} style={{alignContent:'start',padding:'var(--space-4)',background:'var(--side)'}}>
+      {files.map(file=><Button key={file.path} variant="ghost" aria-pressed={file===current} onClick={()=>open(file)}>{file.path}</Button>)}
+    </nav>
+    <div className="workspace-panes" style={{flex:'1 1 260px'}}>
+      <WorkspaceTabs group={{id:'primary',keys:tabs.map(tabKey),selected}} tabs={tabs}
+        area="auto" label={en?'Open files':'Arquivos abertos'} focused focus={()=>{}} sessions={[]}
+        editable={false} open={open} close={close} saved={()=>{}} drag={()=>{}}>
+        <IconButton size="sm" icon="panel" label={en?'Git panel':'Painel Git'} aria-pressed={panel} onClick={()=>toggle(!panel)}/>
+      </WorkspaceTabs>
+      {current?<section className="workspace-pane-content" role="tabpanel" id={tabPanelId(tabKey(current))} aria-labelledby={tabButtonId(tabKey(current))}>
+        <pre style={{whiteSpace:'pre-wrap',padding:'var(--space-4)'}}>{current.path==='README.md'?'# Mirai':'export const version = 1'}</pre>
+      </section>:<div className="workspace-pane-content"><EmptyState title={en?'No open files':'Nenhum arquivo aberto'}>{en?'Select a file.':'Selecione um arquivo.'}</EmptyState></div>}
+    </div>
+    {panel&&<aside style={{resize:'horizontal',overflow:'auto',width:260,maxWidth:'100%',background:'var(--side)',padding:'var(--space-4)'}}>
+      <div className="actions"><strong>Git</strong><IconButton size="xs" icon="refresh" label={t('refresh')} loading={pending}
+        onClick={()=>{load(true);setTimeout(()=>load(false),900)}}/></div>
+      {pending?<p role="status">{en?'Checking changes…':'Verificando alterações…'}</p>:
+        <Notice role="alert" tone="error" title={en?'Repository unavailable':'Repositório indisponível'}>{en?'Check the folder path.':'Confira o caminho da pasta.'}</Notice>}
+    </aside>}
+  </div>
+}

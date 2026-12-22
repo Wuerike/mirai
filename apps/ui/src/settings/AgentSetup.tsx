@@ -1,7 +1,6 @@
+import { Check, Button, DialogFooter, Dialog } from '../ui'
 import {appError,command,formatMessage,providerNames,type AgentClient,type AgentInstallation,type ProviderName,type Target} from '@mirai/contracts'
 import {useState} from 'react'
-import {Icon} from '../Icon'
-import {Dialog} from '../ui/Dialog'
 import {useAction} from '../ui/useAction'
 import {AgentSignIn} from './AgentSignIn'
 import {locale} from './locale'
@@ -60,8 +59,7 @@ export function AgentSetupList({target,state,selection,dismiss}:Omit<SetupProps,
         return <li key={provider} className="agent-setup-client" data-agent-provider={provider} data-agent-status={client?.status??(checking||!target?'checking':'missing')}>
           <div className="agent-setup-identity">
             {selection?<label className="agent-selection-choice">
-              <input type="radio" name={selection.name??"first-use-agent"} aria-label={name} value={provider} checked={(ready||selection.preserveUnavailable===true)&&selection.provider===provider} disabled={!target||!ready||selection.disabled} onChange={()=>selection.choose(provider)}/>
-              <span className="agent-selection-check" aria-hidden="true"><Icon name="check"/></span>
+              <Check type="radio" name={selection.name??"first-use-agent"} aria-label={name} value={provider} checked={(ready||selection.preserveUnavailable===true)&&selection.provider===provider} disabled={!target||!ready||selection.disabled} onChange={()=>selection.choose(provider)}/>
               <strong>{name}</strong>
               {!checking&&!installing&&ready&&client?.version&&<small>{client.version}</small>}
             </label>:<strong>{name}</strong>}
@@ -70,9 +68,9 @@ export function AgentSetupList({target,state,selection,dismiss}:Omit<SetupProps,
             {operation?.status==='failed'&&!ready&&operation.issue&&<p role="alert">{formatMessage(operation.issue,locale())}</p>}
           </div>
           <div className="agent-setup-actions">
-            {status==='login'&&!installing&&<button type="button" disabled={!target||install.busy} onClick={()=>void startSignIn(provider)}>{t('agentSetupSignIn',name)}</button>}
-            {!ready&&status!=='login'&&<button type="button" data-install-agent={provider} disabled={!target||checking||installing||install.busy} onClick={()=>void review(provider)}>{t(operation?.status==='failed'?'agentSetupRetryInstall':'agentSetupInstall',name)}</button>}
-            {installing&&target&&<button type="button" disabled={install.busy} onClick={()=>void install.run(()=>window.mirai!.command(command('providers.cancelInstall',target,{provider,operationId:operation.operationId})))}>{t('agentSetupCancelInstall')}</button>}
+            {status==='login'&&!installing&&<Button disabled={!target||install.busy} onClick={()=>void startSignIn(provider)}>{t('agentSetupSignIn',name)}</Button>}
+            {!ready&&status!=='login'&&<Button data-install-agent={provider} disabled={!target||checking||installing||install.busy} onClick={()=>void review(provider)}>{t(operation?.status==='failed'?'agentSetupRetryInstall':'agentSetupInstall',name)}</Button>}
+            {installing&&target&&<Button disabled={install.busy} onClick={()=>void install.run(()=>window.mirai!.command(command('providers.cancelInstall',target,{provider,operationId:operation.operationId})))}>{t('agentSetupCancelInstall')}</Button>}
           </div>
         </li>
       })}
@@ -85,14 +83,14 @@ export function AgentSetupList({target,state,selection,dismiss}:Omit<SetupProps,
       <p>{t('installEnvironment',preview.environment)}</p>
       <p>{t('installFolder')} <code style={{overflowWrap:'anywhere',userSelect:'text'}}>{preview.destination}</code></p>
       {install.error&&<p role="alert">{install.error}</p>}
-      <div className="dialog-actions"><button type="button" onClick={close}>{t('cancel')}</button><button type="button" className="primary" disabled={install.busy} onClick={()=>void confirm(preview.provider)}>{t('agentSetupInstall',providerNames[preview.provider])}</button></div>
+      <DialogFooter><Button onClick={close}>{t('cancel')}</Button><Button variant="primary" disabled={install.busy} onClick={()=>void confirm(preview.provider)}>{t('agentSetupInstall',providerNames[preview.provider])}</Button></DialogFooter>
     </>:signIn&&target?<AgentSignIn target={target} operationId={signIn.operationId} back={close}/>:null
   if(selection)return <>{list}{details&&<Dialog label={title} className="agent-setup" onClose={close}><h2>{title}</h2>{details}</Dialog>}</>
   return <Dialog label={title} className="agent-setup" onClose={close}>
     <h2>{title}</h2>
-    {details??<>{list}<div className="dialog-actions">
-      <button type="button" disabled={state.checking} onClick={()=>void state.detect()}>{t('agentSetupDetectAgain')}</button>
-      <button type="button" className="primary" onClick={close}>{t(inventory?.clients.some(client=>client.status==='ready')?'agentSetupDone':'agentSetupContinue')}</button>
-    </div></>}
+    {details??<>{list}<DialogFooter>
+      <Button disabled={state.checking} onClick={()=>void state.detect()}>{t('agentSetupDetectAgain')}</Button>
+      <Button variant="primary" onClick={close}>{t(inventory?.clients.some(client=>client.status==='ready')?'agentSetupDone':'agentSetupContinue')}</Button>
+    </DialogFooter></>}
   </Dialog>
 }
