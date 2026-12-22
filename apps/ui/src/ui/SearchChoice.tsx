@@ -12,21 +12,35 @@ export function SearchChoice({label,value,options,disabled,change,preference,pla
   const trigger=useRef<HTMLButtonElement>(null)
   const popup=useRef<HTMLDivElement>(null)
   const field=useRef<HTMLInputElement>(null)
+  const restoreFocus=useRef(false)
+  useLayoutEffect(()=>{
+    const button=trigger.current
+    if(!button)return
+    if(disabled){
+      restoreFocus.current=restoreFocus.current||document.activeElement===button
+      const cancel=()=>{if(document.activeElement!==button)restoreFocus.current=false}
+      document.addEventListener('focusin',cancel)
+      return ()=>document.removeEventListener('focusin',cancel)
+    }
+    if(restoreFocus.current&&document.activeElement===document.body)button.focus({preventScroll:true})
+    restoreFocus.current=false
+  },[disabled])
   const [open,setOpen]=useState(false)
   const [query,setQuery]=useState('')
   const [cursor,move]=useState<string>()
   const current=options.find(item=>item.value===value)?.label??value
   const term=query.trim().toLowerCase()
-  const matches=term?options.filter(item=>(item.label+' '+item.value).toLowerCase().includes(term)):options
-  const active=matches.findIndex(item=>item.value===cursor)
+  const filtered=term?options.filter(item=>(item.label+' '+item.value).toLowerCase().includes(term)):options
   const optionId=(index:number)=>id+'-item-'+index
   const groups=new Map<string,Choice[]>()
-  for(const item of matches){
+  for(const item of filtered){
     const group=item.group??''
     const entries=groups.get(group)
     if(entries)entries.push(item)
     else groups.set(group,[item])
   }
+  const matches=[...groups.values()].flat()
+  const active=matches.findIndex(item=>item.value===cursor)
   function close(){
     popup.current?.hidePopover()
     trigger.current?.focus({preventScroll:true})
@@ -34,7 +48,11 @@ export function SearchChoice({label,value,options,disabled,change,preference,pla
   function choose(item:Choice){
     if(disabled)return
     close()
-    if(item.value!==value)change(item.value)
+    if(item.value!==value){
+      restoreFocus.current=true
+      change(item.value)
+      requestAnimationFrame(()=>{if(!trigger.current?.disabled)restoreFocus.current=false})
+    }
   }
   useLayoutEffect(()=>{
     const panel=popup.current,button=trigger.current
@@ -113,7 +131,7 @@ export function SearchChoice({label,value,options,disabled,change,preference,pla
           {items.map(item=><button type="button" key={item.value} id={optionId(index++)} role="option" tabIndex={-1}
             value={item.value} data-theme-id={preference?item.value:undefined}
             aria-selected={value===item.value} data-active={cursor===item.value||undefined}
-            onMouseEnter={preview?()=>move(item.value):undefined} onMouseDown={event=>event.preventDefault()} onClick={()=>choose(item)}>{item.label}</button>)}
+            onMouseMove={preview?()=>move(item.value):undefined} onMouseDown={event=>event.preventDefault()} onClick={()=>choose(item)}>{item.label}</button>)}
         </fieldset>)}
       </div>
       {open&&cursor&&preview&&<div data-theme-preview className="choice-preview">{preview(cursor)}</div>}

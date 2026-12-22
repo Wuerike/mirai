@@ -163,8 +163,8 @@ code.tree-head-detail { font-family: var(--mono); }
   field-sizing: content; min-height: 30px; max-height: 10em; padding: 5px 8px; font-size: var(--fs-sm); line-height: 18px;
   border-radius: var(--r-sm); resize: vertical;
 }
-.changes-commit button { gap: 5px; min-height: var(--h-xs); padding: 2px 8px; border-radius: var(--r-sm); font-size: var(--fs-sm); }
-.changes-commit .icon { width: 16px; height: 16px; }
+.changes-commit button { gap: 5px; min-height: var(--control-height); padding: 2px 8px; border-radius: var(--r-sm); font-size: var(--fs-sm); }
+.changes-commit .icon { width: var(--control-icon); height: var(--control-icon); }
 .change-group-head { position: relative; display: flex; align-items: center; padding-right: 9px; }
 .change-group-head .icon-button { position: absolute; right: 31px; }
 .change-group-toggle {

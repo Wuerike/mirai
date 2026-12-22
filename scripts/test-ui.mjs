@@ -96,12 +96,17 @@ try {
     async preferencias(){
       await find('#font').fill('14')
       assert.equal(await find('#font').getAttribute('aria-invalid'),'false')
-      await find('.choice-trigger').click()
+      await find('.choice-trigger').first().click()
       await focused('[role=combobox]')
       await key('ArrowDown')
       await audit('escolhas')
       await key('Escape')
-      await focused('.choice-trigger')
+      await focused('.choice-trigger:first-of-type')
+      await find('.choice-trigger').nth(1).click()
+      await key('ArrowDown')
+      assert.equal(await find('[role=combobox]:visible').evaluate(el=>document.getElementById(el.getAttribute('aria-activedescendant')).textContent),'A2')
+      await key('Enter')
+      assert.equal(await find('.choice-trigger').nth(1).getAttribute('value'),'a2')
     },
     async explorador(){
       await find('[aria-pressed=false]').click()

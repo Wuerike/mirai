@@ -91,7 +91,15 @@ export function Timeline({ conversation, events, cwd, target, toolCalls = 'colla
   const rows = useMemo(() => project(events, toolCalls, expanded), [events, toolCalls, expanded, language])
   const scroll = useRef<HTMLDivElement>(null)
   const frame=useRef<HTMLDivElement>(null)
-  const find=useContentFind(scroll,frame)
+  const [searchRows,setSearchRows]=useState(0)
+  const find=useContentFind(scroll,frame,true,searchRows>=rows.length)
+  const searching=find.open&&!!find.query
+  useEffect(()=>{
+    if(!searching){setSearchRows(0);return}
+    if(searchRows>=rows.length)return
+    const frame=requestAnimationFrame(()=>setSearchRows(current=>Math.min(rows.length,current+48)))
+    return ()=>cancelAnimationFrame(frame)
+  },[searching,searchRows,rows.length])
   const [selecting,setSelecting]=useState(false)
   const virtualizer = useVirtualizer({
     count: rows.length, getScrollElement: () => scroll.current, estimateSize: () => 40, getItemKey: index => rows[index]?.key ?? index,
@@ -99,7 +107,8 @@ export function Timeline({ conversation, events, cwd, target, toolCalls = 'colla
     initialMeasurementsCache: saved?.measurements, initialOffset: saved && !saved.end ? saved.offset : undefined,
     // The last row stays mounted so the working timer and the newest text keep their size.
     rangeExtractor: range => {
-      if(find.open||selecting)return Array.from({length:range.count},(_,i)=>i)
+      if(selecting)return Array.from({length:range.count},(_,i)=>i)
+      if(searching&&searchRows)return [...new Set([...Array.from({length:searchRows},(_,i)=>i),...defaultRangeExtractor(range),range.count-1])].sort((a,b)=>a-b).filter(index=>index>=0&&index<range.count)
       const indexes = defaultRangeExtractor(range)
       return range.count && !indexes.includes(range.count - 1) ? [...indexes, range.count - 1] : indexes
     },

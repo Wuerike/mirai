@@ -1,5 +1,6 @@
 import { readTabView, writeTabView } from '../tabs/tabViewState'
 import { t } from '../settings/text'
+import { useLocale } from '../settings/locale'
 import { useEffect, useRef } from 'react'
 import type { DiffMode } from '../chat/diff'
 import { languageOf } from '../files/languages'
@@ -8,6 +9,8 @@ import { monaco, prepareLanguage } from '../files/monaco'
 export default function FileDiff({original,modified,path,previousPath,mode,wrap,tab}:{
   original:string;modified:string;path:string;previousPath?:string;mode:DiffMode;wrap:boolean;tab:string
 }) {
+  useLocale()
+  const originalLabel=t('originalFile'),modifiedLabel=t('modifiedFile')
   const host=useRef<HTMLDivElement>(null)
   const editor=useRef<monaco.editor.IStandaloneDiffEditor>(undefined)
   const currentWrap=useRef(wrap)
@@ -30,6 +33,8 @@ export default function FileDiff({original,modified,path,previousPath,mode,wrap,
         stopRenderingLineAfter:-1,originalAriaLabel:t('originalFile'),modifiedAriaLabel:t('modifiedFile'),
       })
       instance.setModel({original:before,modified:after})
+      instance.getOriginalEditor().updateOptions({ariaLabel:t('originalFile')})
+      instance.getModifiedEditor().updateOptions({ariaLabel:t('modifiedFile')})
       editor.current=instance
       const saved=readTabView<monaco.editor.IDiffEditorViewState>(tab,'diff-editor')
       if(saved) {
@@ -46,6 +51,12 @@ export default function FileDiff({original,modified,path,previousPath,mode,wrap,
       models?.modified.dispose()
     }
   },[original,modified,path,previousPath,tab])
-  useEffect(()=>{editor.current?.updateOptions({renderSideBySide:mode==='split',wordWrap:wrap?'on':'off',diffWordWrap:wrap?'on':'off'})},[mode,wrap])
+  useEffect(()=>{
+    const instance=editor.current
+    if(!instance)return
+    instance.updateOptions({renderSideBySide:mode==='split',wordWrap:wrap?'on':'off',diffWordWrap:wrap?'on':'off'})
+    instance.getOriginalEditor().updateOptions({ariaLabel:originalLabel})
+    instance.getModifiedEditor().updateOptions({ariaLabel:modifiedLabel})
+  },[mode,wrap,originalLabel,modifiedLabel])
   return <div className="file-diff-editor" ref={host}/>
 }

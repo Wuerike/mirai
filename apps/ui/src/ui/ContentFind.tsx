@@ -36,8 +36,9 @@ function findRanges(root:HTMLElement,query:string) {
   return matches
 }
 
-export function useContentFind(root:RefObject<HTMLElement|null>,scope:RefObject<HTMLElement|null>,ready=true) {
+export function useContentFind(root:RefObject<HTMLElement|null>,scope:RefObject<HTMLElement|null>,ready=true,searchReady=true) {
   const [open,setOpen]=useState(false)
+  const [query,setQuery]=useState('')
   const input=useRef<HTMLInputElement>(null)
   useEffect(()=>{
     if(!ready)return
@@ -54,24 +55,23 @@ export function useContentFind(root:RefObject<HTMLElement|null>,scope:RefObject<
     window.addEventListener('keydown',key,true)
     return ()=>window.removeEventListener('keydown',key,true)
   },[scope,ready])
-  return {open,bar:open?<ContentFind root={root} input={input} close={()=>{setOpen(false);scope.current?.focus({preventScroll:true})}}/>:null}
+  return {open,query,bar:open?<ContentFind root={root} input={input} query={query} setQuery={setQuery} searchReady={searchReady} close={()=>{setOpen(false);setQuery('');scope.current?.focus({preventScroll:true})}}/>:null}
 }
 
-function ContentFind({root,input,close}:{root:RefObject<HTMLElement|null>;input:RefObject<HTMLInputElement|null>;close:()=>void}){
-  const [query,setQuery]=useState('')
+function ContentFind({root,input,close,query,setQuery,searchReady}:{root:RefObject<HTMLElement|null>;input:RefObject<HTMLInputElement|null>;close:()=>void;query:string;setQuery:(query:string)=>void;searchReady:boolean}){
   const [matches,setMatches]=useState<Range[]>([])
   const [index,setIndex]=useState(0)
   const [id]=useState(()=>++nextId)
   useLayoutEffect(()=>{
     const element=root.current
-    if(!element)return
+    if(!element||!searchReady){setMatches([]);return}
     let frame=0
     const refresh=()=>setMatches(findRanges(element,query))
     const observer=new MutationObserver(()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(refresh)})
     observer.observe(element,{childList:true,characterData:true,subtree:true})
     refresh()
     return ()=>{observer.disconnect();cancelAnimationFrame(frame)}
-  },[root,query])
+  },[root,query,searchReady])
   const active=matches.length?index%matches.length:0
   useLayoutEffect(()=>{
     const all='mirai-find-'+id,current=all+'-active'
@@ -97,7 +97,7 @@ function ContentFind({root,input,close}:{root:RefObject<HTMLElement|null>;input:
         if(event.key==='Enter'){event.preventDefault();move(event.shiftKey?-1:1)}
         if(event.key==='Escape'){event.preventDefault();close()}
       }}/>
-    <span role="status">{matches.length?active+1:0}/{matches.length}</span>
+    <span role="status" aria-busy={!!query&&!searchReady}>{query&&!searchReady?t('loading'):`${matches.length?active+1:0}/${matches.length}`}</span>
     <IconButton icon="up" label={t('previous')} disabled={!matches.length} onClick={()=>move(-1)}/>
     <IconButton icon="down" label={t('next')} disabled={!matches.length} onClick={()=>move(1)}/>
     <IconButton icon="close" title={t('closeSearch')} label={t('closeSearch')} onClick={close}/>

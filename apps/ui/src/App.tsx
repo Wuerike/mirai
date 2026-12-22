@@ -144,6 +144,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     section==='projects' && !chosen ? 'activities' : section
   const projectsView = view==='projects' && !!chosen
   const settingsView = view==='settings'
+  const activityFormVisible=view==='activities'&&!!panel&&!!chosen
   const scope=activity?.target
   const scopeId=scope && stripKey(scope)
   const [subagentExpansion,setSubagentExpansion]=useState<Record<string,boolean>>({})
@@ -290,7 +291,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   }
   const endReason=endIssue ? errorText(endIssue.error) : undefined
   function entry(a:Activity) {
-    const selected=!panel && !managing && activity===a
+    const selected=!activityFormVisible && !managing && activity===a
     const key=stripKey(a.target)
     const expanded=activity===a && collapsedActivity!==key
     function setExpanded(value:boolean) {
@@ -387,16 +388,16 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
   ]
   const archiveEmpty = view==='archive' && !activity?.archived
   const browsing = !managing && (view==='activities' || (view==='archive' && !!activity?.archived))
-  const exploring = !!activity && !panel && browsing
+  const exploring = !!activity && !activityFormVisible && browsing
   const explorerVisible = exploring && (explorerCollapsed ? drawer === 'explorer' : explorerPinned)
-  const showChat = !panel && browsing && !activeDocument && !noTab && !!current
+  const showChat = !activityFormVisible && browsing && !activeDocument && !noTab && !!current
   const showSession = showChat && current?.key
   useEffect(()=>{
     if(showSession && showSession===focusComposer.current){document.getElementById(composerFieldId(showSession))?.focus();focusComposer.current=undefined}
   },[showSession])
   // The page's h1 for a session, file or terminal; management pages and the home bring their own.
   useUnsaved()
-  const viewTitle = !settingsView && !projectsView && !panel && !archiveEmpty && activity && !managing && !noTab
+  const viewTitle = !settingsView && !projectsView && !activityFormVisible && !archiveEmpty && activity && !managing && !noTab
     ? (activeDocument ? tabTitle(activeDocument,sessions) : current?.title) : undefined
   function toggleNavigation() {
     if (navCollapsed) {
@@ -536,7 +537,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
     <header className="workspace-bar">
       <IconButton data-nav-toggle size="sm" label={t('navigation')} aria-expanded={drawer==='navigation'} aria-controls="workspace-navigation" title={t('navigation')+' ('+shortcut('app.toggleNavigation','Mod+B')+')'} onClick={toggleNavigation} icon="menu"/>
       <nav className="breadcrumbs" aria-label={t('breadcrumb')}>
-        {settingsView ? <span>{t('settings')}</span> : projectsView ? <span>{t('projects')}</span> : panel ? <span>{t('activities')}</span> : archiveEmpty ? <span>{t('archiveSection')}</span> :
+        {settingsView ? <span>{t('settings')}</span> : projectsView ? <span>{t('projects')}</span> : activityFormVisible ? <span>{t('activities')}</span> : archiveEmpty ? <span>{t('archiveSection')}</span> :
           activity ? <><span>{activity.archived ? t('archiveSection') : t('activities')}</span><span>{[activity.title,activity.identifier].filter(Boolean).join(' · ')}</span>
             {managing ? <span>{t('manage')}</span> : viewTitle && <span>{viewTitle}</span>}
           </> : <span>{t('home')}</span>}
@@ -548,6 +549,9 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
       {guideIssue&&(!settingsView||settingsPage==='sessions')&&<Notice tone="warn" role="alert" actions={guideIssue.status&&<Button onClick={()=>void finishGuide(guideIssue.status!)}>{t('retryProjectPreparation')}</Button>}>{t('firstUseStateFailed')} {guideIssue.message}</Notice>}
       {tabError && !settingsView && <Notice tone="error" className="main-notice" role="alert">{tabError}</Notice>}
       {catalogError && projectsView && <Notice tone="error" className="main-notice" role="alert">{catalogError}</Notice>}
+      {panel && chosen && <div style={{display:activityFormVisible?'contents':'none'}} inert={!activityFormVisible}>
+        <WorkspaceForm environmentId={chosen.id} onOpen={navigate}/>
+      </div>}
       {settingsView ? <SettingsDetail key={settingsPage} page={settingsPage} defaults={defaults} search={settingsSearch} setSearch={setSettingsSearch} focusSearch={()=>{setNavPinned(true);if(navCollapsed)setDrawer('navigation');else setDrawer(undefined);requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('[data-settings-search]')?.focus())}}
         agents={agents} openGuide={openGuide}/> : projectsView ? loaded && (adding || !project ? <ProjectAdd environmentId={chosen.id} registered={catalog.projects.map(p=>p.path)}
           onSaved={async paths=>{
@@ -556,7 +560,7 @@ export function App({autoOpenGuide=false,skipInitialAgentSetup=false,firstUseErr
           }}/> :
           <ProjectDetail key={project.id} project={project} environmentId={chosen.id} refresh={refreshCatalog} activities={activities}
              openActivity={a=>navigate(a.target)}/>) :
-       panel && chosen ? <WorkspaceForm environmentId={chosen.id} onOpen={navigate}/> : managing ? <ActivityManagement key={scopeId} activity={activity}
+       activityFormVisible ? null : managing ? <ActivityManagement key={scopeId} activity={activity}
          connected={!!scopeConnected} projectRevision={projectRevision} back={()=>navigate(activity.target)}
          memoryRevision={environmentEvents?.findLast(e=>e.target.workspaceId===workspaceId && e.kind==='memory.updated')?.sequence ?? 0}/> : archiveEmpty ? <EmptyState title={archived.length ? t('chooseAnArchivedActivity') : t('nothingArchived')}>
         <p>{archived.length ? t('archivedActivitySelectionHint') : t('archiveRetentionHint')}</p>

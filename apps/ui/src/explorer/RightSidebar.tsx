@@ -209,7 +209,8 @@ export function RightSidebar({ activity, revision, host, activeFile, activeDiff,
     <header className="explorer-heading">
       <div role="tablist" aria-label={t('activityPanel')} className="explorer-tabs">
         {tabs.map((tab, i) => <button key={tab.id} ref={el => { tabRefs.current[i] = el }} type="button" role="tab" aria-selected={view.tab === tab.id}
-          tabIndex={view.tab === tab.id ? 0 : -1} aria-label={tab.id === 'changes' && changed ? t('projectChangedFileCount', tab.label, changed) : tab.id === 'checks' && dot ? `${tab.label}: ${dot === 'failed' ? t('someChecksFailed') : t('checksRunning')}` : tab.label}
+          tabIndex={view.tab === tab.id ? 0 : -1} aria-label={tab.id === 'changes' && changed ? tab.label+' '+badgeText(changed) : tab.id === 'checks' && dot ? `${tab.label}: ${dot === 'failed' ? t('someChecksFailed') : t('checksRunning')}` : tab.label}
+          aria-description={tab.id==='changes'&&changed?changed+' '+t(changed===1?'changedFile':'changedFiles'):undefined}
           title={tab.label} className="explorer-tab" onClick={() => save(v => ({ ...v, tab: tab.id }))}
           onKeyDown={event => {
             const next = event.key === 'ArrowRight' ? (i + 1) % tabs.length : event.key === 'ArrowLeft' ? (i + tabs.length - 1) % tabs.length : -1
@@ -221,7 +222,7 @@ export function RightSidebar({ activity, revision, host, activeFile, activeDiff,
             {tab.id === 'checks' && dot && <span className={`explorer-dot ${dot}`} aria-hidden="true"/>}
           </span>
           <span className="explorer-tab-label">{tab.label}</span>
-          {tab.id === 'changes' && badgeText(changed) && <span className="explorer-badge">{badgeText(changed)}</span>}
+          {tab.id === 'changes' && badgeText(changed) && <>{' '}<span className="explorer-badge" aria-hidden="true">{badgeText(changed)}</span></>}
         </button>)}
       </div>
       <IconButton icon="close" label={t('collapseExplorer')} title={t('collapseExplorer')+' ('+shortcut('app.toggleExplorer','Mod+Alt+B')+')'} onClick={close}/>

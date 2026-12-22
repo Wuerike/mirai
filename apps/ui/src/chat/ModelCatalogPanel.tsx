@@ -43,7 +43,7 @@ const marks={claude:'claudeMark',codex:'terminal',opencode:'code',antigravity:'c
 export function PickerAgentMark({provider}:{provider:string}){
   const icon=Object.hasOwn(marks,provider)?marks[provider as keyof typeof marks]:undefined
   return <span aria-hidden="true" className="picker-agent-mark" data-provider={provider}>
-    {icon?<Icon name={icon}/>:provider.slice(0,1).toUpperCase()}
+    <Icon name={icon??'unified'}/>
   </span>
 }
 
@@ -77,7 +77,8 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
       if(!panel||!composer||!conversation)return
       const top=Math.max(0,conversation.getBoundingClientRect().top,heading?.getBoundingClientRect().bottom??0)
       const height=Math.floor(composer.getBoundingClientRect().top-top-8)
-      panel.style.setProperty('--picker-room',`${Math.max(136,height)}px`)
+      panel.style.setProperty('--picker-room',`${Math.max(0,height)}px`)
+      panel.toggleAttribute('data-compact-height',height<240)
     }
     resize()
     const observer=new ResizeObserver(resize)
@@ -91,6 +92,7 @@ export function ModelCatalogPanel({agents,confirmed,selection,onSelect,onEffort,
       window.removeEventListener('resize',resize)
       window.removeEventListener('scroll',resize,true)
       panel.style.removeProperty('--picker-room')
+      panel.removeAttribute('data-compact-height')
     }
   },[])
 

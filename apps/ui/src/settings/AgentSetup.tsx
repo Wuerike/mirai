@@ -60,8 +60,10 @@ export function AgentSetupList({target,state,selection,dismiss}:Omit<SetupProps,
           <div className="agent-setup-identity">
             {selection?<label className="agent-selection-choice">
               <Check type="radio" name={selection.name??"first-use-agent"} aria-label={name} value={provider} checked={(ready||selection.preserveUnavailable===true)&&selection.provider===provider} disabled={!target||!ready||selection.disabled} onChange={()=>selection.choose(provider)}/>
-              <strong>{name}</strong>
-              {!checking&&!installing&&ready&&client?.version&&<small>{client.version}</small>}
+              <span className="agent-selection-name">
+                <strong>{name}</strong>
+                {!checking&&!installing&&ready&&client?.version&&<small>{client.version}</small>}
+              </span>
             </label>:<strong>{name}</strong>}
             {!checking&&!installing&&!selection&&<p>{t(labels[status],name)}{client?.version&&' · '+client.version}</p>}
             {installing&&<p role="status">{t('agentSetupInstalling',name)}</p>}

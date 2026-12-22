@@ -36,6 +36,7 @@ export function MenuButton({label,button,buttonLabel,title,descriptionId,disable
   return <>
     <button ref={trigger} type="button" className={`menu-trigger ${className}`} style={anchor} popoverTarget={id} disabled={disabled}
       onKeyDown={event=>{
+        if(event.key==='Tab'&&role!=='dialog'&&menu.current?.matches(':popover-open'))close()
         if(event.key==='ArrowDown'||event.key==='ArrowUp'){
           event.preventDefault()
           menu.current?.showPopover()

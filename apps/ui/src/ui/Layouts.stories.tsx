@@ -16,12 +16,18 @@ export function Preferencias(){
   const [preset,select]=useState('dark')
   const en=locale()==='en'
   const rows=[t('theme'),en?'Font size':'Tamanho da fonte']
+  const [grouped,setGrouped]=useState('a1')
   const show=(i:number)=>rows[i].toLowerCase().includes(filter.toLowerCase())
   return <Page className="settings-detail" title={en?'Preferences':'Preferências'}>
     <Input type="search" value={filter} aria-label={en?'Filter preferences':'Filtrar preferências'} placeholder={en?'Filter preferences':'Filtrar preferências'} onChange={e=>search(e.target.value)}/>
     {show(0)||show(1)?<SettingsGroup title={en?'Appearance':'Aparência'}>
       {show(0)&&<SettingsRow title={rows[0]} description={en?'Palette for the workspace and editor.':'Paleta da área de trabalho e do editor.'}>
         <SearchChoice label={rows[0]} options={Object.entries(presets).map(([value,key])=>({value,label:t(key)}))} value={preset} change={select}/>
+      </SettingsRow>}
+      {show(0)&&<SettingsRow title={en?'Grouped choices':'Escolhas agrupadas'}>
+        <SearchChoice label={en?'Grouped choices':'Escolhas agrupadas'} value={grouped} options={[
+          {value:'a1',label:'A1',group:'A'},{value:'b1',label:'B1',group:'B'},{value:'a2',label:'A2',group:'A'},
+        ]} change={setGrouped}/>
       </SettingsRow>}
       {show(1)&&<SettingsRow id="font" title={rows[1]} description={en?'Adjust text in the integrated terminal without changing the editor or conversation.':'Ajuste o texto do terminal integrado sem alterar o tamanho da fonte do editor ou da conversa.'}
         error={invalid&&<p id="font-error" role="alert">{en?'Enter a positive integer.':'Informe um inteiro positivo.'}</p>}>

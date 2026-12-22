@@ -21,6 +21,36 @@ class State implements monaco.languages.IState {
   equals(other:monaco.languages.IState){return other instanceof State && other.stack===this.stack}
 }
 
+const rgb=(hex:string)=>[1,3,5].map(index=>parseInt(hex.slice(index,index+2),16))
+const hex=(channels:number[])=>'#'+channels.map(value=>Math.round(value).toString(16).padStart(2,'0')).join('')
+function blend(a:string,b:string,amount:number){
+  const target=rgb(b)
+  return hex(rgb(a).map((channel,index)=>channel*(1-amount)+target[index]*amount))
+}
+function luminance(value:string){
+  return rgb(value).reduce((sum,channel,index)=>{
+    const n=channel/255
+    return sum+[0.2126,0.7152,0.0722][index]*(n<=0.04045?n/12.92:((n+0.055)/1.055)**2.4)
+  },0)
+}
+
+// Preserve syntax colors when possible, adjusting their ink for the canvas
+// and both layers of diff highlighting.
+function readableSyntax(color:string,backgrounds:number[]) {
+  const meets=(value:string)=>{
+    const light=luminance(value)
+    return backgrounds.every(background=>(Math.max(light,background)+0.05)/(Math.min(light,background)+0.05)>=4.6)
+  }
+  if(meets(color))return color
+  for(let step=1;step<=20;step++){
+    for(const ink of ['#000000','#ffffff']){
+      const candidate=blend(color,ink,step/20)
+      if(meets(candidate))return candidate
+    }
+  }
+  return color
+}
+
 function highlighter() {
   void import('../settings/monacoBindings').then(m=>m.installMonacoBindings())
   ready??=createHighlighterCore({themes:[import('@shikijs/themes/dark-plus'),import('@shikijs/themes/light-plus'),import('@shikijs/themes/github-dark-high-contrast')],langs:[],engine:createJavaScriptRegexEngine({forgiving:true})}).then(core=>{
@@ -34,17 +64,19 @@ function highlighter() {
     // Shiki can include palette arrays, while Monaco accepts one color per key.
     const colors=Object.fromEntries(Object.entries(theme.colors??{}).filter(([,value])=>typeof value==='string'))
     // One Monaco token per color of the theme, with a variant per combination of font styles.
-    const rules:monaco.editor.ITokenThemeRule[]=[{token:'',foreground:theme.fg.slice(1)}]
+    const canvas=token('--canvas')
+    const backgrounds=[canvas,...['--added','--removed'].flatMap(slot=>[blend(canvas,token(slot),24/255),blend(canvas,token(slot),1-(1-24/255)*(1-48/255))])].map(luminance)
+    const rules:monaco.editor.ITokenThemeRule[]=[{token:'',foreground:readableSyntax(theme.fg,backgrounds).slice(1)}]
     colorMap.forEach((color,index)=>{
       if(!color) return
-      rules.push({token:'t'+index,foreground:color.slice(1,7)})
+      rules.push({token:'t'+index,foreground:readableSyntax(color.slice(0,7),backgrounds).slice(1)})
       for(let style=1;style<16;style++)
         rules.push({token:`t${index}.f${style}`,fontStyle:fontStyles.filter((_,bit)=>style & (1<<bit)).join(' ')})
     })
     monaco.editor.defineTheme('mirai',{base:light?'vs':preset==='contrast'?'hc-black':'vs-dark',inherit:true,rules,colors:{
       ...colors,
-      'diffEditor.insertedLineBackground':token('--added')+'38','diffEditor.removedLineBackground':token('--removed')+'38',
-      'diffEditor.insertedTextBackground':token('--added')+'66','diffEditor.removedTextBackground':token('--removed')+'66',
+      'diffEditor.insertedLineBackground':token('--added')+'18','diffEditor.removedLineBackground':token('--removed')+'18',
+      'diffEditor.insertedTextBackground':token('--added')+'30','diffEditor.removedTextBackground':token('--removed')+'30',
       'editor.background':token('--canvas'),'editor.foreground':token('--text-soft'),
       'editorGutter.background':token('--canvas'),'editorLineNumber.foreground':token('--faint'),
       'editorLineNumber.activeForeground':token('--text'),'editor.lineHighlightBackground':token('--field'),

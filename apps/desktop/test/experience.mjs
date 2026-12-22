@@ -877,6 +877,16 @@ test('PACK-067 Configuração oferece seleção e instalação na mesma lista',a
   const page=await desktop(t,'setup')
   await continueWithoutAgent(page)
   await openAgentSettings(page)
+  for(const size of [[1280,840],[700,480]]){
+    await page.resize(size)
+    await waitFor(page,([width,height])=>innerWidth===width&&innerHeight===height,size)
+    const rows=await page.eval(s=>[...document.querySelectorAll(s+' label.agent-selection-choice')].map(label=>{
+      const radio=label.querySelector('input').getBoundingClientRect(),name=label.querySelector('strong').getBoundingClientRect()
+      return {width:radio.width,height:radio.height,left:radio.left,inline:radio.right<name.left&&radio.top<name.bottom&&name.top<radio.bottom}
+    }),settingsAgentList)
+    assert.equal(rows.length,5)
+    assert.ok(rows.every(row=>row.width===16&&row.height===16&&row.left===rows[0].left&&row.inline),JSON.stringify(rows))
+  }
   assert.deepEqual(await agentOptions(page),[])
   assert.equal(await page.eval(selector=>document.querySelector(selector).disabled,defaultAgent),true)
   assert.equal(await page.eval(s=>document.querySelectorAll(s+' input:checked').length,settingsAgentList),1)
@@ -4248,7 +4258,7 @@ test('REV VIS-04 acionador focado comunica ação métrica e estado para percent
   await waitFor(page,()=>document.querySelector('footer')?.getAttribute('aria-busy')==='false')
   await page.eval(s=>document.querySelector(s).focus(),meter)
   const accessible=await page.eval(()=>[document.activeElement.getAttribute('aria-label'),document.activeElement.getAttribute('aria-description')])
-  assert.equal(accessible[0],'Abrir uso das assinaturas')
+  assert.match(accessible[0],/Claude Code 87%.*Abrir uso das assinaturas/)
   for(const text of ['Claude Code 87% · Atual · Uso elevado','Codex 13 créditos · Atual','GitHub Copilot 0 créditos · Atual'])assert.ok(accessible[1].includes(text),accessible)
 })
 test('REV VIS-05 zero válido indisponível e desatualizado têm apresentações distintas',async t=>{
@@ -4521,7 +4531,7 @@ test('NOTICE-02 clicar no rodapé abre acima dele versões, plataforma, MB e aç
     const panel=document.querySelector('.update-panel'),button=document.querySelector('.update-notice')
     const box=panel.getBoundingClientRect()
     return box.bottom < button.getBoundingClientRect().top && box.left>0 && box.right<=innerWidth && box.top>0 &&
-      !panel.matches(':modal') && !!document.querySelector('.composer-field textarea') && !!document.querySelector('footer [aria-label="Abrir uso das assinaturas"]')
+      !panel.matches(':modal') && !!document.querySelector('.composer-field textarea') && !!document.querySelector('footer [aria-label$="Abrir uso das assinaturas"]')
   }))
 })
 
@@ -9854,4 +9864,114 @@ test('NATURAL-UI ferramentas de comunicação exibem nomes sem identificadores i
   const expanded=await page.eval(()=>document.querySelector('.work-group-rows').textContent)
   assert.ok(expanded.includes('Combo Q W E')&&expanded.includes('Envie o resumo'))
   assert.ok(!expanded.includes(id)&&!expanded.includes(operationId))
+})
+
+test('UI-REVIEW tema mantém navegação por teclado sob o ponteiro parado e Tab fecha menu bloqueado',async t=>{
+  const page=await desktop(t)
+  await page.resize([1200,800])
+  await waitFor(page,()=>document.querySelector('.rail-settings'))
+  await themeClick(page,'.rail-settings')
+  await waitFor(page,()=>document.querySelector('[data-settings-page=appearance]'))
+  await themeClick(page,'[data-settings-page=appearance]')
+  await waitFor(page,()=>document.querySelector('[data-choice=theme] .choice-trigger'))
+  await themeClick(page,'[data-choice=theme] .choice-trigger')
+  await waitFor(page,()=>document.activeElement.matches('.choice-popup input'))
+  const point=await page.eval(()=>{
+    const r=document.querySelector('[data-choice=theme] [role=option][value=light]').getBoundingClientRect()
+    return [Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)]
+  })
+  await page.moveAt(...point)
+  await page.chord('End')
+  await page.chord('Home')
+  await waitFor(page,()=>document.querySelector('[data-choice=theme] [data-active]')?.value==='dark')
+  await page.key('Escape')
+  await clickCenter(page,'.settings-page-menu button')
+  await waitFor(page,()=>document.querySelector('.menu:popover-open button:disabled'))
+  await page.chord('Tab')
+  await waitFor(page,()=>!document.querySelector('.menu:popover-open'))
+})
+
+test('UI-REVIEW menu de atalhos mantém todas as opções na janela após abrir junto à borda',async t=>{
+  const page=await desktop(t)
+  await page.resize([700,480])
+  await waitFor(page,()=>document.querySelector('.rail-settings'))
+  await themeClick(page,'.rail-settings')
+  await waitFor(page,()=>document.querySelector('[data-settings-page=shortcuts]'))
+  await themeClick(page,'[data-settings-page=shortcuts]')
+  await waitFor(page,()=>document.querySelector('.shortcut-actions'))
+  const target=await page.eval(()=>{
+    const buttons=[...document.querySelectorAll('button.shortcut-actions')]
+    const r=buttons.map(b=>b.getBoundingClientRect()).filter(r=>r.top>0&&r.bottom<innerHeight-4).at(-1)
+    return [Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)]
+  })
+  await page.clickAt(...target)
+  await waitFor(page,()=>document.querySelector('.menu:popover-open'))
+  await page.chord('End')
+  const visible=()=>page.eval(()=>[...document.querySelectorAll('.menu:popover-open button')].every(b=>{
+    const r=b.getBoundingClientRect()
+    return r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight
+  }))
+  assert.ok(await visible())
+  await page.resize([790,498])
+  assert.ok(await visible())
+  await page.key('Escape')
+})
+
+test('UI-REVIEW Arquivo mostra sua seção e conserva o formulário de atividade',async t=>{
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  await themeClick(page,'[data-nav-add]')
+  await waitFor(page,()=>document.querySelector('#activity-title'))
+  await page.eval(()=>document.querySelector('#activity-title').focus())
+  await page.type('Rascunho preservado')
+  await themeClick(page,'[aria-label="Arquivo"]')
+  await waitFor(page,()=>document.querySelector('main')?.innerText.includes('Nada arquivado'))
+  await themeClick(page,'button[aria-label^="Atividades"]')
+  await waitFor(page,()=>document.querySelector('#activity-title')?.getClientRects().length)
+  assert.equal(await page.eval(()=>document.querySelector('#activity-title').value),'Rascunho preservado')
+})
+
+test('UI-REVIEW branch padrão devolve foco após salvar',async t=>{
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  const path=await projectRepository(page,'Revisão',{branches:['review']})
+  await packCommand(page,'project.save',projectEnvironment(page),{path,reference:'main'})
+  await waitFor(page,()=>document.querySelector('button[aria-label="Projetos"]'))
+  await themeClick(page,'button[aria-label="Projetos"]')
+  await waitFor(page,()=>document.querySelector('.sidebar-panel .nav-entry'))
+  await themeClick(page,'.sidebar-panel .nav-entry')
+  const trigger='.project-detail .choice-trigger'
+  await waitFor(page,()=>document.querySelector('.project-detail [role=option][value=review]'))
+  await page.eval(s=>document.querySelector(s).focus(),trigger)
+  await page.chord('ArrowDown')
+  await waitFor(page,()=>document.activeElement.matches('.choice-popup input')&&document.querySelector('.choice-popup [data-active]')?.value==='main')
+  await page.chord('End')
+  await waitFor(page,()=>document.querySelector('.choice-popup [data-active]')?.value==='review')
+  await page.key('Enter')
+  await waitFor(page,s=>document.querySelector(s)?.value==='review'&&!document.querySelector(s).disabled,trigger)
+  assert.ok(await page.eval(s=>document.activeElement===document.querySelector(s),trigger))
+})
+
+test('UI-REVIEW busca em conversa longa monta linhas só após consulta e preserva todos os resultados',async t=>{
+  const page=await desktop(t)
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  await withStore(page,store=>{
+    const target=store.events(0).find(event=>event.kind==='session.opened').target
+    for(let i=0;i<200;i++){
+      store.append({target,operationId:crypto.randomUUID()},'chat.message',{role:'user',text:'Registro '+i,at:Date.now()})
+      store.append({target,operationId:crypto.randomUUID()},'chat.item',{kind:'text',itemId:crypto.randomUUID(),provider:'claude',text:'Resposta '+i,streaming:false,at:Date.now()})
+    }
+  })
+  await page.reload()
+  await waitFor(page,()=>document.querySelector('.timeline-row'))
+  await page.eval(()=>document.querySelector('.workspace-pane-content').focus())
+  await page.chord('Mod+F')
+  await waitFor(page,()=>document.activeElement.matches('.content-find input'))
+  assert.ok(await page.eval(()=>document.querySelectorAll('.timeline-row').length<50))
+  await page.type('Registro')
+  await waitFor(page,()=>document.querySelector('.content-find [role=status]')?.textContent==='1/200')
+  await page.key('Enter')
+  await waitFor(page,()=>document.querySelector('.content-find [role=status]')?.textContent==='2/200')
+  await page.key('Escape')
+  await waitFor(page,()=>document.querySelectorAll('.timeline-row').length<50)
 })

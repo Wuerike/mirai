@@ -122,9 +122,12 @@ export const SubscriptionFooter=memo(function SubscriptionFooter({target,invento
   descriptions.push(...unconfirmed.map(client=>`${providerNames[client.id]} · ${client.status}`))
   const pending=unconfirmed.filter(({id})=>current?.accounts[id]!==null)
   const count=rows.length+login.length+pending.length
+  const visibleLabel=[...rows.map(r=>providerNames[r.provider]+' '+(r.summary?summaryMetric(r.summary):'--')+(r.status==='stale'?' '+t('outOfDate'):'')),
+    ...login.map(client=>providerNames[client.id]+' --'),...pending.map(({id})=>providerNames[id]+' '+(current?.accounts[id]===undefined?'···':'--')),
+    ...(count>1?['+'+(count-1)]:[]),...(!count?[busy?'···':empty]:[])].join(' ')
   function close(){setOpen(false);trigger.current?.focus()}
   return <footer className="subscription-footer" aria-busy={!!environmentId && busy}>
-    {environmentId&&<Button ref={trigger} aria-label={open?t('closeSubscriptionUsage'):t('openSubscriptionUsage')} aria-description={descriptions.join('. ')||empty} aria-haspopup="dialog" aria-expanded={open} aria-controls={open?"subscription-usage":undefined} onClick={()=>setOpen(!open)}>
+    {environmentId&&<Button ref={trigger} aria-label={visibleLabel+' · '+t(open?'closeSubscriptionUsage':'openSubscriptionUsage')} aria-description={descriptions.join('. ')||empty} aria-haspopup="dialog" aria-expanded={open} aria-controls={open?"subscription-usage":undefined} onClick={()=>setOpen(!open)}>
       {rows.map(r=><span className="usage-chip" data-provider={r.provider} data-warning={urgency(r)>=80} key={r.provider}>
         {urgency(r)>=80 && <span className="usage-warning" title={t('highUsage')}><Icon name="alert"/></span>}
         <Icon name={marks[r.provider]}/><span className="usage-name">{providerNames[r.provider]} </span>

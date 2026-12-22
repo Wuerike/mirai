@@ -213,7 +213,7 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
   align-items: center;
   gap: 8px;
 }
-.preference-control :is(input, select) { width: 100%; }
+.preference-control :is(input:not([type=checkbox],[type=radio]), select) { width: 100%; }
 .preference-control > small { grid-column: 1; grid-row: 2; }
 .preference-control .icon-button { color: var(--text-soft); }
 .preference-control .icon-button:hover { color: var(--accent); background: var(--raised); }
@@ -393,7 +393,7 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .shortcut-inline p[role=alert] { color:var(--removed); }
 .settings-sidebar-search { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:8px; }
 .sidebar-panel nav .settings-sidebar-search [data-nav-search] { flex:1; width:auto; min-width:0; margin:0; }
-.sidebar-panel nav .settings-sidebar-search .icon-button { flex:none; width:var(--h-md); padding:0; justify-content:center; }
+.sidebar-panel nav .settings-sidebar-search .icon-button { flex:none; width:var(--control-height); padding:0; justify-content:center; }
 .sidebar-panel nav .settings-filter-trigger.active { background:var(--accent-soft); color:var(--accent); }
 .sidebar-panel nav .settings-filter-trigger.active .icon { color:var(--accent); }
 .settings-page-menu { margin-inline-start:auto; }
@@ -433,7 +433,8 @@ a.project-tag:hover { background: color-mix(in oklch, var(--accent) 20%, transpa
 .first-use-footer .dialog-actions { margin:0; }
 @media(max-width:750px) { .first-use-guide .dialog-body { padding:14px; gap:12px; } .first-use-steps { gap:4px; } }
 .agent-selection-list .agent-setup-identity { min-width:0; display:grid; gap:3px; }
-.agent-selection-list .agent-selection-choice { display:flex; gap:var(--space-4); align-items:center; flex-wrap:wrap; cursor:pointer; position:relative; }
+.agent-selection-list .agent-selection-choice { display:flex; gap:var(--space-4); align-items:center; cursor:pointer; position:relative; }
+.agent-selection-name { display:flex; align-items:baseline; flex-wrap:wrap; min-width:0; gap:var(--space-2); }
 .agent-selection-list li:not([data-agent-status=ready]) .agent-selection-choice { color:var(--muted); cursor:default; }
 .agent-selection-list li:has(input:checked) { background:var(--accent-soft); }
 .agent-selection-list li:has(input:checked):first-child { border-radius:var(--r-md) var(--r-md) 0 0; }

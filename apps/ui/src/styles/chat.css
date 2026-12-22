@@ -364,7 +364,7 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .picker-issue-icon { display:flex; flex:none; color:var(--danger); }
 .composer-configuration-issue { margin:0 12px 6px; color:var(--danger); font-size:var(--fs-sm); }
 .composer-configuration-query { margin:0 12px 6px; color:var(--muted); font-size:var(--fs-sm); display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
-.picker-trigger-effort { font-weight: 600; color: var(--accent); }
+.picker-trigger-effort { font-weight: 600; color: var(--text); }
 .picker-trigger[aria-expanded=true] > .icon:last-child { transform: rotate(180deg); }
 .picker-catalog { display: grid; grid-template-rows: auto minmax(0,1fr) auto; height: min(352px,calc(100dvh - 150px),var(--picker-room,100dvh)); }
 .picker-catalog[data-hidden] { visibility: hidden; }
@@ -398,6 +398,7 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .picker-agent-mark[data-provider=copilot] { color: var(--provider-copilot); }
 .picker-model-copy { flex: 1; min-width: 0; display: grid; }
 .picker-model-copy > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-model-row[data-selected=true] .picker-model-copy small { color: var(--text-soft); }
 .picker-model-copy strong { color: var(--text); font-size: var(--fs-sm); font-weight: 600; }
 [data-picker-star][aria-pressed=true] { color: var(--warn); background: transparent; }
 [data-picker-star][aria-pressed=true] .icon { fill: currentColor; }
@@ -409,7 +410,7 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .picker-effort-error p, .picker-effort [data-effort-stale] { white-space: normal; overflow-wrap: anywhere; }
 .picker-effort-options { display: grid; gap: 1px; }
 .picker-effort-options > button::before { content: ''; width: 9px; height: 9px; border: 1px solid var(--faint); border-radius: 50%; }
-.picker-effort-options > button[aria-checked=true] { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.picker-effort-options > button[aria-checked=true] { color: var(--text); background: var(--accent-soft); font-weight: 600; }
 .picker-effort-options > button[aria-checked=true]::before { border-color: var(--accent); background: var(--accent); box-shadow: inset 0 0 0 2px var(--raised); }
 .picker-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 46px; padding: 7px 9px; background: var(--side); }
 .picker-footer > div { display: flex; align-items: center; gap: 6px; color: var(--text-soft); font-size: var(--fs-xs); }
@@ -445,7 +446,18 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
   .picker-effort-options > button::before { display: none; }
 }
 
+/* When the anchored space cannot fit the controls, use the viewport and scroll the catalog. */
+.menu.model-catalog-menu.above[data-compact-height] { top: 8px; bottom: auto; max-height: calc(100dvh - 16px); overflow: auto; overscroll-behavior: contain; }
+[data-compact-height] .picker-catalog { height: auto; min-height: 0; grid-template-rows: auto auto auto; }
+[data-compact-height] .picker-columns { grid-template-rows: auto; }
+[data-compact-height] .picker-model-list { min-height: 60px; max-height: 180px; }
+[data-compact-height] .picker-filters, [data-compact-height] .picker-effort { overflow: visible; }
+@container conversation (max-width: 555px) {
+  [data-compact-height] .picker-columns { grid-template-rows: auto auto auto; }
+}
 .picker-review { position: absolute; inset: 0; display: grid; grid-template-rows: auto minmax(0,1fr) auto; background: var(--raised); }
+[data-compact-height] .picker-review { position: relative; inset: auto; grid-template-rows: auto auto auto; }
+[data-compact-height] .picker-catalog[data-hidden] { display: none; }
 .picker-review > header { display: flex; align-items: center; gap: 4px; min-height: 45px; padding: 5px 10px; border-bottom: 1px solid var(--line); background: var(--side); }
 .picker-review h2 { margin: 0; font-size: var(--fs-md); outline: none; }
 .picker-review-body { display: grid; align-content: start; gap: 12px; min-height: 0; padding: 12px; overflow: auto; }
