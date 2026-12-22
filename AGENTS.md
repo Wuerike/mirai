@@ -10,4 +10,14 @@ perfil ou preparar uma release.
 
 ## Interface
 
-Consulte o [Design System](apps/ui/src/ui/README.md), as [instruções de UI](apps/ui/AGENTS.md) e o [método de revisão](docs/design-system-ia.md) antes de alterar telas.
+Antes de alterar o renderer ou uma interação do Electron, consulte o
+[guia de desenvolvimento](docs/desenvolvimento-ui.md) e os
+[contratos e exemplos](docs/design-system.md). Procure uma composição
+existente e importe os controles pela [API pública](apps/ui/src/ui/index.ts).
+Preserve densidade, tokens semânticos, teclado e foco.
+
+Use a [skill ui-review](.agents/skills/ui-review/SKILL.md) no menor alcance
+que cubra a mudança. Para um ajuste local, confira o estado renderizado e
+uma interação vizinha. Para uma mudança compartilhada, compare consumidores
+em regiões distintas e inclua alto contraste. Atualize contrato, história e
+teste quando o comportamento mudar.

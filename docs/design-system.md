@@ -1,0 +1,190 @@
+# Design System do Mirai
+
+Para implementar uma mudança, siga o [guia de desenvolvimento](desenvolvimento-ui.md).
+
+## Contratos e exemplos
+
+A [entrada pública](../apps/ui/src/ui/index.ts) reúne as primitivas do renderer. Na raiz,
+`npm run storybook` abre o catálogo local na porta 6006. Escolha a paleta e o
+idioma na barra superior. Compare em largura normal e em 320 px. As histórias
+usam a [mesma entrada de estilos](../apps/ui/src/styles.ts) do aplicativo e dados locais.
+Os exemplos de tela demonstram estrutura e estados. Integrações com Git,
+Monaco, xterm e o perfil são exercitadas pelos testes Electron.
+
+| Contrato e exemplo | Uso e verificação |
+|---|---|
+| [Tokens](../apps/ui/src/styles/tokens.css) · [Fundamentos](../apps/ui/src/ui/Foundations.stories.tsx) | Use canvas para conteúdo, side para navegação, raised para controles e selected para seleção. Reserve accent para foco e ação. Combine avisos com texto. Use sans para leitura e mono para código. Compare as nove paletas em Aparência. |
+| [Button e IconButton](../apps/ui/src/ui/Button.tsx) · [Variantes](../apps/ui/src/ui/Actions.stories.tsx) | Use texto para decisões e ícone para ações reconhecíveis. label obrigatório no ícone. title pode incluir o atalho. Enter e Espaço ativam. Tab mostra foco. Use aria-pressed em alternâncias. disabled ou loading impede ativação. type padrão button, submit explícito em [formulários](../apps/ui/src/workspaces/WorkspaceForm.tsx). Preserve ref e eventos tipados. |
+| [Toolbar](../apps/ui/src/ui/Button.tsx) · [Explorador](../apps/ui/src/ui/Actions.stories.tsx) | Grupo nomeado com Tab nativo. A [barra do explorador](../apps/ui/src/explorer/ExplorerToolbar.tsx) deixa o título ceder espaço para ações e busca. Teste com busca aberta, Escape e atalhos. O estado `aria-pressed` do botão de busca acompanha a abertura do campo. Ele permanece ativo com a consulta vazia ou preenchida e volta a inativo ao fechar. |
+| [Input](../apps/ui/src/ui/Input.tsx) · [Preferências](../apps/ui/src/ui/Layouts.stories.tsx) | Campo simples com label vinculado ou aria-label, texto livre, número, URL ou busca. Use aria-invalid com mensagem de erro. Preserve onChange e ref como em [Salvar arquivo](../apps/ui/src/files/SaveUntitledDialog.tsx). |
+| [Textarea](../apps/ui/src/ui/Input.tsx) · [Conversa](../apps/ui/src/ui/Layouts.stories.tsx) | Texto de várias linhas. Vincule label por id ou use aria-label. Em campos dentro de label, use wrapped. O formulário escolhe o atalho para enviar, como em [Commit](../apps/ui/src/explorer/Changes.tsx). |
+| [Check e Select](../apps/ui/src/ui/Input.tsx) · [Escolhas](../apps/ui/src/ui/Actions.stories.tsx) | Para uma decisão independente use Check, como na [limpeza automática](../apps/ui/src/lifecycle/ArchivePanel.tsx). Para um único valor entre opções visíveis use type radio, mesmo name e labels diferentes. Use Select para listas curtas, como no [guia](../apps/ui/src/settings/FirstUseGuide.tsx). Confira Tab, setas, Espaço e o estado desabilitado. |
+| [SearchChoice](../apps/ui/src/ui/SearchChoice.tsx) · [Preferências](../apps/ui/src/ui/Layouts.stories.tsx) | Seleção com pesquisa e prévia opcional. Cada [Choice](../apps/ui/src/ui/SearchChoice.tsx) tem value único, label e group opcional. Compare opção ativa, prévia e confirmação ao filtrar ou intercalar grupos. Veja as opções passadas a SearchChoice em [Aparência](../apps/ui/src/settings/AppearanceSettings.tsx). Filtre até zerar opções, navegue com setas, confirme com Enter e cancele com Escape. Verifique a volta ao gatilho. |
+| [MenuButton](../apps/ui/src/ui/Menu.tsx) e [ContextMenu](../apps/ui/src/ui/ContextMenu.tsx) com [MenuItem](../apps/ui/src/ui/Menu.tsx) · [Menus](../apps/ui/src/ui/Actions.stories.tsx) | Use menu para ações, listbox para valores e dialog para conteúdo interativo. O primeiro ancora no [gatilho de nova aba](../apps/ui/src/tabs/NewTabMenu.tsx) e o segundo em coordenadas, como na [árvore de arquivos](../apps/ui/src/explorer/FileTree.tsx). Teste nas bordas, setas, Home, End, Escape, clique externo e itens bloqueados. Um destino explicitamente focado pela ação tem prioridade. |
+| [AnchoredPanel](../apps/ui/src/ui/AnchoredPanel.tsx) · [Navegação e painel](../apps/ui/src/ui/Actions.stories.tsx) | Monte enquanto estiver aberto. Marque o foco inicial com data-panel-focus. O painel é não modal. Em [assinaturas](../apps/ui/src/SubscriptionFooter.tsx) e [atualizações](../apps/ui/src/updates/UpdateNotice.tsx), passe trigger e restaure o foco ao fechar por Escape ou botão. Clique externo preserva o destino. Nos comandos do Codex, o compositor gerencia o retorno e Escape vale no documento. Teste pesquisa, troca de ações e menus sobrepostos. |
+| [RailAction](../apps/ui/src/ui/Button.tsx) · [Navegação e painel](../apps/ui/src/ui/Actions.stories.tsx) | Na [barra principal](../apps/ui/src/App.tsx), use label, icon e current. Confira a seção ativa, o indicador de atenção e os destinos desabilitados. A barra reserva 44 px por destino e 22 px para o ícone de navegação. A marca abre o início com a imagem do produto. |
+| [Dialog e ConfirmDialog](../apps/ui/src/ui/Dialog.tsx) · [Confirmação](../apps/ui/src/ui/Actions.stories.tsx) | Use ConfirmDialog com title, confirm, onClose e onConfirm para uma decisão binária. tone danger indica remoção, como em [Projetos](../apps/ui/src/projects/Catalog.tsx). Passe mensagens em children e falha em error. Para mais opções use Dialog e [DialogFooter](../apps/ui/src/ui/Button.tsx), como em [Alterações não salvas](../apps/ui/src/files/UnsavedDialog.tsx). Cancelar vem primeiro nas confirmações simples. Enquanto a operação está em andamento, o título recebe o foco e o diálogo bloqueia outro envio, Escape e clique externo. Confira foco inicial e retorno, Escape, busy e quebra sem inversão da ordem. |
+| [Page, EmptyState e Notice](../apps/ui/src/ui/Page.tsx) · [Composições](../apps/ui/src/ui/Layouts.stories.tsx) | Uma página tem título e ações. EmptyState explica a ausência e o próximo passo. Notice separa informação, aviso e falha com texto e role adequado. Compare [Configurações](../apps/ui/src/settings/Settings.tsx), [Conversa](../apps/ui/src/chat/Conversation.tsx) e [área de trabalho](../apps/ui/src/App.tsx). |
+| [SettingsGroup e SettingsRow](../apps/ui/src/settings/SettingsRow.tsx) · [Preferências](../apps/ui/src/ui/Layouts.stories.tsx) | A linha associa nome, descrição, valor, erro e restauração. Confirme empilhamento no contêiner estreito, rótulos longos e busca sem resultados. |
+
+A história Explorador usa Toolbar via ExplorerToolbar. A história Confirmação
+mostra Dialog e DialogFooter por meio de ConfirmDialog. Para a busca no
+conteúdo, consulte os [cenários de useContentFind](#evolução-e-custo-das-verificações).
+
+## Tamanho e composição
+
+| Região | Altura mínima | Desenho | Intervalo |
+|---|---:|---:|---:|
+| Ferramentas e árvore | 24 | 14 | 4 |
+| Ações de cabeçalho (data-density="header") | 28 | 16 | conforme o grupo |
+| Formulário comum | 32 | 16 | 8 |
+| Rodapé de diálogo | 36 | 18 | 12 |
+
+A unidade é px. Use size xs, sm, md ou lg somente para demonstrar a escala
+ou quando o papel da ação difere do grupo. Um texto longo pode aumentar a
+altura. Ações de ícone são quadradas. Button usa secondary por padrão,
+primary para a decisão principal, danger para remoção, ghost para baixo
+destaque e link para uma ação em texto. A tela cuida do posicionamento
+externo. O componente controla a caixa e o desenho.
+
+As abas arrastáveis, o fechamento com marca de edição, os itens de árvore
+e de seleção, o envio e a interrupção do compositor mantêm controles próprios
+por causa da semântica, eventos ou conteúdo interno. Reavalie ao mudar
+essas interações. Preserve os eventos da janela e os atalhos dos editores.
+
+## Como testar as composições
+
+- Em [Trabalho](../apps/ui/src/ui/Layouts.stories.tsx), percorra as [abas reais](../apps/ui/src/tabs/WorkspaceTabs.tsx) com setas e feche todas com Delete. Reabra pelo navegador de arquivos. Redimensione o painel e atualize Git para ver espera e falha. Arraste, divisores e persistência dependem do Electron.
+- Em [Conversa](../apps/ui/src/ui/Layouts.stories.tsx), envie uma mensagem. A primeira tentativa simula uma falha e mantém o texto. Tente novamente e acrescente mensagens até rolar o histórico. No aplicativo o compositor mantém o textarea próprio para menções, colagem de anexos, IME e histórico.
+- Em [Preferências](../apps/ui/src/ui/Layouts.stories.tsx), corrija o tamanho de fonte, filtre e remova o filtro. Em [Confirmação](../apps/ui/src/ui/Actions.stories.tsx), cancele, abra novamente e confirme duas vezes. A primeira resposta simula falha recuperável.
+- Em [Explorador](../apps/ui/src/ui/Actions.stories.tsx), compare busca aberta e fechada. O aplicativo devolve o foco à raiz da árvore e a história usa a ferramenta de busca como destino. Compare a navegação de [Menus](../apps/ui/src/ui/Actions.stories.tsx) no gatilho e no contexto.
+
+Use controles nativos diretamente para cor, arquivo e a caixa de combinação ancorada de [projetos](../apps/ui/src/projects/Catalog.tsx). O seletor de formato de Markdown mantém botões próprios para mostrar negrito, itálico e outros estilos. Os editores e a grade virtual de dados têm métricas de linha próprias. As ações ao redor deles seguem a escala compartilhada.
+
+Em [Controles da conversa](../apps/ui/src/ui/Actions.stories.tsx), [ToolToggle](../apps/ui/src/chat/rows/ToolToggle.tsx) reúne verbo, alvo e seta numa ação de 24 px. Confira expansão por teclado e clique na seta em chamadas, resultados avulsos e subagentes. O caminho de arquivo continua como ação irmã para abrir o arquivo sem expandir a linha.
+
+No [catálogo de modelos](../apps/ui/src/chat/ModelCatalogPanel.tsx), os filtros herdam a densidade de cabeçalho. As linhas com descrição e favorito separado mantêm 44 px de altura mínima. Os níveis de esforço usam Button com role="radio", uma única parada de Tab e navegação por setas.
+
+## Composição de menus
+
+Use [MenuOption](../apps/ui/src/ui/Menu.tsx) dentro de MenuButton com a função padrão de
+lista. Passe selected para o valor atual. Use MenuItem para executar uma
+ação em um menu. Em [Menus](../apps/ui/src/ui/Actions.stories.tsx), escolha o limite com
+as setas e Enter, reabra e confira o foco no valor escolhido. Compare com
+o [filtro de configurações](../apps/ui/src/settings/Settings.tsx), a origem de skills e o modo de acesso do chat.
+Uma lista com busca usa SearchChoice. Para sugestões do compositor, o
+textarea mantém o foco e aponta para a lista e a opção ativa por
+aria-controls e aria-activedescendant enquanto a lista estiver aberta.
+
+A [superfície](../apps/ui/src/styles/base.css) usa raised, line e shadow-pop. Reserve
+8 px até a borda da janela. Os itens comuns têm altura mínima de 32 px.
+Os grupos de contexto do explorador usam 28 px. Mantenha o ícone antes
+do rótulo, a descrição em small dentro do mesmo span e o atalho em kbd
+no fim. Use hr.menu-separator entre grupos de ações. Use o indicador
+automático de seleção ou um ícone de confirmação após o span. Tab e
+Escape fecham o menu de ações. As setas, Home e End pulam itens
+desabilitados. Um painel com campos usa a função de diálogo e mantém
+Tab disponível dentro do formulário.
+
+## Histórico, respostas e abas
+
+- [Disclosure](../apps/ui/src/ui/Button.tsx) em [Controles da conversa](../apps/ui/src/ui/Actions.stories.tsx)
+  reúne resumo e seta para [grupos](../apps/ui/src/chat/rows/Folds.tsx) e pensamentos. Use turn para a divisão
+  entre turnos. Um pensamento sem conteúdo expansível é um estado textual.
+- [Button](../apps/ui/src/ui/Button.tsx) com variant="option" em [Variantes](../apps/ui/src/ui/Actions.stories.tsx)
+  aceita texto e descrição. Use aria-pressed quando a pergunta permitir
+  marcar respostas. Uma sugestão de título aplica a escolha imediatamente.
+- Em [Trabalho](../apps/ui/src/ui/Layouts.stories.tsx), a lista de abas referencia somente as
+  abas por aria-owns. Fechar e renomear têm controles próprios na mesma
+  faixa de rolagem. Verifique a ordem após arrastar e ao editar o nome.
+- As cores dos provedores vêm de --provider-claude, --provider-opencode
+  e --provider-copilot em [tokens.css](../apps/ui/src/styles/tokens.css). O nome do
+  agente acompanha a marca.
+
+## Limites dos controles locais
+
+Aplique o componente público a ações independentes. Reavalie as exceções
+ao alterar o comportamento que as justifica.
+
+| Região | Motivo do controle local |
+|---|---|
+| Navegação e projetos | Marca com imagem, fundo clicável da gaveta, linhas reordenáveis, contadores, seleção de página e árvore de sessões |
+| Chat | Envio, interrupção, medidor de contexto, menções, fila editável, navegação de subagentes e caminhos de ferramentas com ação independente |
+| Modelos e Codex | Linha de modelo com favorito separado e listas com navegação e detalhe sincronizado |
+| Explorador e Git | Abas com foco móvel, expansão de grupos, resultados com caminhos e linhas de arquivo com estado Git |
+| Arquivos e atalhos | Ampliação da imagem, símbolos de formatação, opções de comandos no editor, teclas compostas, remoção de filtros e reordenação |
+| Atualizações | Aviso com conteúdo de estado e destino diferente na página e no rodapé |
+
+## Verificação na integração
+
+O [workflow da interface](../.github/workflows/ui.yml) roda nos
+PRs que afetam a interface ou suas dependências e nos pushes para main.
+Os comandos abaixo partem da raiz após npm ci.
+
+1. Execute `npm run check`. O Biome verifica rótulos e restringe imports
+   internos de ui fora da biblioteca. format e useAction são utilitários
+   permitidos. Para a busca no conteúdo, importe useContentFind de ui.
+2. Execute `npm run build:storybook` e `npm run test:ui` com Google Chrome
+   instalado. O teste abre o catálogo local em porta temporária, verifica
+   as histórias com axe-core e exercita interações em inglês a 320 px em
+   alto contraste e em português a 1200 px no tema claro.
+3. Após o build do aplicativo, execute `npm run test:ui:desktop` em sessão
+   gráfica. Os testes usam perfis temporários. Para a validação dos nove
+   temas, execute `npm run test:ui:themes`.
+4. O agendamento semanal, a execução manual e o workflow de release também
+   executam a suíte `npm run test:desktop` com os benchmarks. A publicação
+   depende do sucesso dos trabalhos de interface. A revisão visual continua
+   seguindo a [skill ui-review](../.agents/skills/ui-review/SKILL.md).
+
+## Tokens e layout
+
+A escala em [tokens.css](../apps/ui/src/styles/tokens.css) dá as medidas. Os papéis
+semânticos dão a finalidade. As regras de [base.css](../apps/ui/src/styles/base.css)
+aplicam a densidade e controlam a geometria interna dos componentes.
+
+- Para novos estilos de tela, use papéis públicos adequados à região. Os
+  usos diretos existentes de `--space-*` exigem revisão antes de servir
+  como exemplo. Se faltar um papel, identifique a finalidade, quem a define,
+  os consumidores e o valor em cada tema aplicável.
+- Selecione `data-density` no grupo conforme a [tabela de tamanhos](#tamanho-e-composição).
+  Evite redefinir `--control-height`, `--control-icon` ou estilos internos
+  por classe da tela. Preserve a caixa do controle e ajuste o contêiner.
+  Verifique a caixa e o peso óptico do desenho antes de deslocar um ícone.
+- Compare a distância entre ações, o espaço interno de cada botão e o recuo
+  do menu. Se precisarem variar separadamente, dê a cada finalidade seu
+  próprio papel mesmo quando a medida inicial coincidir. Altere um valor
+  temporariamente e confirme quais caixas realmente mudam.
+- Para alinhamentos recorrentes, procure Toolbar, DialogFooter ou SettingsRow.
+  Extraia uma nova composição quando consumidores reais compartilharem
+  as mesmas regras de distribuição, quebra e foco. Trate as diferenças
+  exclusivas da funcionalidade junto dela.
+- Aplique paletas por [Aparência](../apps/ui/src/settings/appearance.ts) e pelos papéis
+  de cor compartilhados. Preserve cores individuais, seleção e persistência.
+  Ao mudar opções salvas, confira perfil novo e anterior após reabrir.
+
+## Evolução e custo das verificações
+
+Ao alterar a [API](../apps/ui/src/ui/index.ts), mantenha o vínculo entre exportação, contrato,
+história e consumidor. Registre finalidade, alternativas, limites, combinações
+válidas, propriedades, eventos, teclado, nome, foco e estados. Demonstre os
+casos relevantes em pouco espaço, com textos extremos e nas densidades e
+paletas afetadas. Confirme que o tipo protege combinações inválidas e que
+os atributos repassados preservam a interação e o encapsulamento.
+
+Para [useContentFind](../apps/ui/src/ui/ContentFind.tsx), confira Ctrl/Cmd+F, Enter, Shift+Enter
+e Escape no painel ativo de [Markdown](../apps/ui/src/files/MarkdownEditor.tsx) e da
+[conversa](../apps/ui/src/chat/TimelineView.tsx). Preserve o foco dos diálogos abertos.
+Ainda falta uma história própria para o hook. Use esses dois fluxos no Electron.
+
+Durante a edição, prefira tipos, lint e o caso afetado. Ao concluir, confira
+o resultado renderizado. Na integração use os [testes existentes](#verificação-na-integração).
+Para a release, percorra os fluxos críticos no Electron e as paletas com
+a [revisão completa](../.agents/skills/ui-review/SKILL.md).
+
+Quando um desvio voltar, investigue a causa compartilhada. Melhore a API,
+o exemplo ou o roteiro de revisão. Para falha objetiva recorrente ou de alto
+impacto, considere um teste dirigido. Antes de incluir uma regra no caminho
+rápido, teste usos válidos, inválidos e especializados. Compare a primeira
+execução e repetições com e sem a regra na mesma máquina. A meta local é
+até cinco segundos adicionais no conjunto das verificações rápidas. Se
+exceder, simplifique, reduza o alcance ou separe o trabalho na integração.

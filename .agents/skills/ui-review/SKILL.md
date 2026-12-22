@@ -1,39 +1,123 @@
 ---
 name: ui-review
-description: Revisar a interface do Mirai no Storybook e no Electron, por alteração, fluxo, tela, componente, categoria, tema ou release.
+description: Revisar mudanças, fluxos, componentes, categorias e temas do Mirai no Storybook e no Electron. Use ao verificar a adoção do Design System, investigar inconsistências visuais ou de interação e preparar a revisão de uma release.
 ---
 
 # Revisão de UI do Mirai
 
-Consulte [instruções da UI](../../../apps/ui/AGENTS.md), [contratos](../../../apps/ui/src/ui/README.md)
-e [método](../../../docs/design-system-ia.md#review). Leia o pedido e o diff.
-Informe o modo e os estados escolhidos antes da inspeção.
+Consulte o [guia de desenvolvimento](../../../docs/desenvolvimento-ui.md),
+os [contratos e exemplos](../../../docs/design-system.md) e a
+[API pública](../../../apps/ui/src/ui/index.ts). Siga os
+[comandos de integração](../../../docs/design-system.md#verificação-na-integração)
+pertinentes ao risco.
 
-| Modo | Alcance |
+## Contexto do Mirai
+
+- Na raiz, use `npm run storybook` para a biblioteca e o
+  [harness do Electron](../../../apps/desktop/test/harness.mjs) com perfil
+  temporário para integrações, janelas, atalhos, arraste e persistência.
+  Use serviços simulados. Preserve o perfil pessoal.
+- Para telas, compare PT e EN. Para mudanças compartilhadas, varie região
+  e densidade e inclua alto contraste. Compare ações equivalentes, como
+  fechar no chat, abas, editor, explorador e ajustes. Para escala, escolha
+  100%, 125%, 150% ou 200% pelo risco.
+- Para temas, percorra chat, área densa, formulário, Git, editor, diff e
+  terminal. Em `full`, cubra as nove paletas de [Aparência](../../../apps/ui/src/settings/appearance.ts).
+- No desktop, considere cliques central e direito, IME, arraste, atalhos,
+  janela inativa e transições de foco entre editor, terminal e painéis.
+  Para desempenho, inclua árvores, editores e conversas longas.
+- Para [tokens e layout](../../../docs/design-system.md#tokens-e-layout),
+  inspecione CSS e TS. Em auditoria de seletores de valor, por exemplo,
+  cruze a busca abaixo com ações traduzidas, testes e usos indiretos.
+
+```sh
+rg -n 'SearchChoice|MenuOption|<Select|<select|combobox|listbox|aria-selected|data-active' apps/ui/src
+rg -n 'choice|option|listbox|aria-selected' scripts/test-ui.mjs apps/desktop/test
+```
+
+## Escolha do alcance
+
+Reconstrua a tarefa e o resultado esperado a partir do pedido, das decisões
+aprovadas, dos exemplos e de uma região equivalente. Retome achados e
+cobertura anterior. Consulte as mudanças relevantes, inclusive arquivos novos.
+Em auditoria, investigue também fora do diff. Prefira uma segunda leitura em
+contexto limpo quando possível.
+
+Informe modo, estados e limites. Use o menor alcance que cubra o pedido.
+Amplie por risco ou mudança compartilhada e explique o motivo.
+
+| Modo | Pergunta e condição de saída |
 |---|---|
-| quick | Mudança recente e interação vizinha. Uma passagem e uma rechecagem. |
-| feature | Fluxo da entrada à conclusão, cancelamento, vazio e erro. |
-| screen | Tela completa com janela e painéis estreitos e largos, PT e EN. |
-| component | História e consumidores em pelo menos duas regiões. |
-| category | Todas as implementações equivalentes, inclusive controles locais. |
-| theme | Superfícies, foco, estados, Git, editor, diff e terminal na paleta escolhida. |
-| full | Inventário completo, nove temas e os seis focos do método. Registre o que faltar. |
+| `quick` | O ajuste preserva a interação? Confira o estado afetado e uma interação vizinha em uma passagem. Recheque uma vez se houver correção. |
+| `feature` | A pessoa consegue concluir a tarefa? Percorra entrada, resultado, cancelamento, espera, vazio, bloqueio, erro, recuperação e reabertura aplicáveis. Confira foco e estado final. |
+| `screen` | A tela continua utilizável? Compare hierarquia, ações, rolagem e sobreposições em larguras crítica e ampla, com painéis reduzidos e textos longos nos idiomas relevantes. |
+| `component` | A mudança compartilhada funciona em outros usos? Compare contrato, exemplo, variantes e pelo menos dois consumidores em regiões ou densidades distintas. Inclua alto contraste quando disponível. Se houver menos usos, confira todos e informe o limite. |
+| `category` | Quais equivalentes escapam ao padrão? Inventarie por finalidade em todo o escopo, incluindo alternativas locais e nativas. Classifique a cobertura de cada ocorrência e justifique exceções. |
+| `theme` | O tema preserva os papéis de cor? Percorra as superfícies representativas nos temas solicitados. Confira seleção, foco, bordas, avisos, bloqueio e personalizações. Relate lacunas por tema. |
+| `full` | Que inconsistências atravessam áreas? Liste áreas, estados e riscos. Percorra os seis focos, os fluxos críticos na plataforma real e todos os temas suportados. Registre evidência ou lacuna por superfície e tema. |
 
-1. Localize o padrão por finalidade e compare com uma tela equivalente.
-   Procure também elementos nativos. Confira tipos, tokens e seletores.
-2. Rode o catálogo e abra o exemplo. Use o harness de apps/desktop/test
-   com perfil temporário para janela, atalhos, arraste, menus e persistência.
-   Leitura de código sozinha deixa a revisão visual pendente.
-3. Confira hierarquia, geometria, cortes, legibilidade, movimento reduzido,
-   nomes acessíveis, Tab, setas e Escape. Compare fechamento no chat, abas,
-   editor, explorador e ajustes. Teste retorno entre terminal, editor e painéis.
-   Em tela estreita, repita com texto longo. Meça caixas e estilos se necessário.
-4. Em full, percorra reutilização, geometria, idioma, interação desktop,
-   acessibilidade e coerência. Selecione zoom e idiomas conforme o risco.
-   Teste os nove temas de appearance.ts no aplicativo. Compare o mesmo estado
-   antes e depois das correções. Não versione capturas temporárias.
-5. Registre tela, estado, passos, resultado, contrato e lacunas. Separe
-   defeito reproduzível, identidade em aberto e sugestão opcional. Em uma
-   implementação corrija a causa compartilhada, reveja e atualize o exemplo.
-   Em auditoria somente de leitura relate. Registre decisões duráveis nos
-   contratos e pendências no plano da sessão.
+## Passagem comum
+
+1. Localize o uso real, o contrato e o exemplo. Para inventários, siga
+   exportações, imports, aliases e wrappers. Cruze com uma busca independente
+   por ação, rótulo traduzido, ícone, controle nativo, papel acessível,
+   evento ou estilo. Confronte contagens, exceções e testes.
+2. Abra o estado afetado com dados seguros. Compare o resultado renderizado
+   com o exemplo e o uso equivalente. Exercite integrações no ambiente real.
+   Se só houver código, registre a validação visual pendente.
+3. Reproduza a tarefa. Observe legibilidade, cortes, foco e resposta à ação.
+   Distinga texto visível exigido, dica, nome acessível, estado anunciado e
+   comando executado. Inspecione árvore acessível, caixas e estilos computados
+   se houver dúvida. Preserve evidências sem dados pessoais.
+4. Em implementação, corrija a causa dentro do escopo e repita o cenário.
+   Em auditoria somente de leitura, relate. Separe quebra de contrato,
+   decisão visual em aberto e sugestão. Consulte referências aprovadas e
+   leve escolhas novas de identidade ao responsável.
+
+## Seis focos conforme o risco
+
+Em `quick`, escolha só os itens ligados à mudança. Em `full`, percorra os seis.
+
+1. **Reutilização.** Compare API, variantes e estilos locais. Rastreie medidas
+   da escala ao papel semântico e ao controle. Procure redefinições, seletores
+   internos e valores duplicados. Ao investigar acoplamento, varie um papel
+   em cópia descartável e compare um consumidor afetado e outro independente.
+2. **Geometria e densidade.** Meça alvo, desenho, alinhamento óptico,
+   grupos e colunas. Teste menus nas bordas e após redimensionar.
+   Diferencie zoom da aplicação, emulação e escala do sistema.
+3. **Hierarquia e idioma.** Confira prioridade, truncamento e quebras com
+   textos longos. Varie a largura do conteúdo além da janela.
+4. **Interação.** Confira ponteiro, teclado, toque e gestos aplicáveis.
+   Teste tabulação, setas, Home, End, Escape, confirmação, bloqueio de
+   envio duplo e retorno de foco. Em listas, intercale grupos, filtre,
+   esvazie e reabra. Compare ordem renderizada, destaque, rolagem, opção
+   referenciada, prévia, seleção persistida e valor confirmado.
+5. **Temas e acessibilidade.** Use WCAG 2.2 AA como referência. Confira
+   contraste, sinais além da cor, alvos, foco, ordem de leitura e movimento
+   reduzido. Compare normal, hover, foco, pressionado, desabilitado e espera.
+   Diferencie automação, inspeção da árvore e uso de tecnologia assistiva.
+6. **Coerência entre áreas.** Compare ações equivalentes. Confirme o motivo
+   de diferenças intencionais. Retome casos antigos afetados por mudanças
+   compartilhadas mesmo fora da área de origem.
+
+Para risco de desempenho, observe listas extensas, digitação, troca de tema
+e redimensionamento. Se houver lentidão ou mudança estrutural relevante,
+investigue renderizações, quantidade de elementos e tamanho do pacote.
+
+## Resultado e continuidade
+
+Encerre ao percorrer os focos definidos ou identificar impedimentos.
+Registre na tarefa, de forma proporcional ao alcance, os seguintes dados.
+
+- Modo, escopo e ambiente relevante (plataforma, tema, idioma, largura e escala).
+- Usos encontrados, só inspecionados, exercitados e pendentes, com limites da amostra.
+- Para cada achado, classificação, local, estado, passos, observado, esperado
+  com referência, impacto, evidência, correção proposta ou aplicada e rechecagem.
+- Lacunas e próximo cenário reproduzível. Uma revisão curta pode caber em
+  poucas linhas. Evite concluir conformidade geral por uma amostra.
+
+Transfira decisões duráveis para contratos e exemplos. Se um problema
+escapar ou voltar, investigue a causa, melhore o exemplo ou este roteiro
+e teste a mudança em caso conhecido e controle válido. Ao mudar o alcance
+da skill, exercite uma alteração pequena e uma auditoria de categoria.
+Confira se outra sessão consegue identificar a cobertura e retomar lacunas.
