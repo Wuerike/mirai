@@ -33,7 +33,7 @@
     "build:storybook": "storybook build -o dist/storybook",
     "test:ui": "node scripts/test-ui.mjs",
     "test:ui:desktop": "node --test --test-concurrency=1 --test-name-pattern=\"CODEX-COMPOSER navega|NAME-06 AC-02|PERM-03|REV VIS-02|REV VIS-10|REV JAN-04|PACK-087|PACK-088|PACK-097|NAME-01 AC-06|O menu de menções|PACK-084|Theme migration\" apps/desktop/test/experience.mjs apps/desktop/test/theme-selection.mjs",
-    "test:ui:themes": "node --test --test-name-pattern=\"PACK Editor, diff|PACK-076|PACK-085|PACK-086|PACK-101|THEME-0|SET-APPEARANCE\" apps/desktop/test/experience.mjs"
+    "test:ui:themes": "node --test --test-concurrency=1 --test-name-pattern=\"PACK Editor, diff|PACK-076|PACK-084|PACK-085|PACK-086|PACK-101|THEME-0|SET-APPEARANCE\" apps/desktop/test/experience.mjs"
   },
   "devDependencies": {
     "@agentclientprotocol/claude-agent-acp": "0.100.0",

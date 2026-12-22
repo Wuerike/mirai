@@ -45,7 +45,7 @@ export function UntitledView({file,editorRef,saveRef,onSaved}:{file:UntitledTab;
       event.preventDefault();event.stopPropagation();setNaming(true)
     }
   }}>
-    <div className="file-bar">
+    <div className="file-bar" data-density="compact">
       <nav className="file-crumbs" aria-label={t('filePath')}><span>{name}</span></nav>
       <Button size="xs" disabled={!draft||naming} onClick={()=>setNaming(true)}>{t('save')}</Button>
     </div>

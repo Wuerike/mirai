@@ -1,6 +1,6 @@
 /* File views: the code editor, the rendered Markdown and the query over data files. */
 .file-view { flex: 1; display: flex; flex-direction: column; min-height: 0; background: var(--canvas); }
-.file-bar { --control-height: var(--h-xs); --control-icon: 14px; flex: none; display: flex; align-items: center; gap: var(--space-4); min-height: var(--h-md); padding: 0 var(--space-4) 0 var(--space-6); border-bottom: 1px solid var(--line); }
+.file-bar { flex: none; display: flex; align-items: center; gap: var(--space-4); min-height: var(--h-md); padding: 0 var(--space-4) 0 var(--space-6); border-bottom: 1px solid var(--line); }
 .new-file-form code { overflow-wrap: anywhere; }
 .file-crumbs { flex: 1; display: flex; align-items: center; min-width: 0; overflow: hidden; color: var(--faint); font-size: var(--fs-xs); white-space: nowrap; }
 .file-crumbs span { overflow: hidden; text-overflow: ellipsis; }

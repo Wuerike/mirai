@@ -139,7 +139,7 @@ export function FileView({file,editorRef,saveRef,destinations:getDestinations,on
         {session.title}{destinations.some(other=>other!==session && other.title===session.title) && ' · '+session.target.sessionId?.slice(-8)}
       </MenuItem>)}
     </ContextMenu>}
-    <div className="file-bar">
+    <div className="file-bar" data-density="compact">
       <nav className="file-crumbs" aria-label={t('filePath')} title={absolute || file.path}>
         {parts.map((part,index)=><span key={parts.slice(0,index+1).join('/')}>{part}</span>)}
       </nav>

@@ -286,7 +286,6 @@ button.queue-text:not(:disabled):hover { background: transparent; color: var(--t
 .queue-row.editing { display: grid; grid-template-rows: minmax(0, 1fr); grid-auto-rows: auto; gap: 6px; height: calc(3 * 32px); }
 .queue-row.editing textarea { width: 100%; height: 100%; min-height: 0; padding: 4px 8px; border-radius: var(--r-md); background: var(--code); font-size: var(--fs-sm); line-height: 1.5; resize: none; }
 .queue-edit-actions { display: flex; justify-content: flex-end; gap: 6px; }
-.queue-edit-actions { --control-height: var(--h-sm); }
 
 /* Composer */
 .chat-composer {

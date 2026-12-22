@@ -51,7 +51,7 @@ function DiffView(item:CheckoutTool) {
   const title=file===undefined ? name : sections?.[0]?.label ?? file+' · '+changeLabel(!!staged)
   // biome-ignore lint/a11y/noStaticElementInteractions: descendants include keyboard-focusable diff panes and mode buttons.
   return <div className={file===undefined?'diff-view':'diff-view diff-section'} data-wrap={wrap} onKeyDownCapture={onKeyDownCapture}>
-    <header className="file-bar diff-bar">
+    <header className="file-bar diff-bar" data-density="compact">
       <h2 title={title}><span>{title}</span></h2>
       <ModePicker mode={mode} compact/>
       <IconButton icon="refresh" title={t('refreshDiff')} label={t('refreshDiff')} onClick={()=>refresh(n=>n+1)}/>

@@ -57,7 +57,7 @@ export function QueueCards({ session, connected, canExecute }: { session: Sessio
     <Textarea aria-label={t('editQueuedMessage')} ref={focus} value={editing.text}
       onChange={e => setEditing({ ...editing, text: e.target.value, mentions:moveSkillMentions(editing.text,e.target.value,editing.mentions),error: '' })} onKeyDown={keyDown}/>
     {(editing.error || gone) && <p className="composer-error" role="alert">{editing.error || t('thisMessageWasAlreadySent')}</p>}
-    <span className="queue-edit-actions">
+    <span className="queue-edit-actions" data-density="header">
       <Button variant="ghost" onClick={() => setEditing(undefined)}>{t('cancel')}</Button>
       <Button variant="primary" disabled={!connected || editing.busy || gone} onClick={() => void save()}>{t('save')}</Button>
     </span>
