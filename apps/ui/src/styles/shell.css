@@ -104,8 +104,8 @@ main:not(:has(> .workspace-panes)) { background: var(--canvas); }
 .nav-activity-row:hover:not(:has([aria-current=page])) { background: var(--hover); }
 .sidebar-panel nav .nav-activity-row .nav-activity-link { gap: 6px; min-width: 0; background: transparent; }
 .nav-activity-running { color: var(--accent); margin-inline-start: auto; }
-.nav-activity-info, .nav-activity-title { display: grid; min-width: 0; }
-.nav-activity-info small { color: var(--faint); font-size: var(--fs-xs); font-weight: 400; }
+.nav-activity-title { display: grid; min-width: 0; }
+.nav-activity-title small { color: var(--faint); font-size: var(--fs-xs); font-weight: 400; }
 .nav-activity-tools { display: flex; gap: var(--space-2); align-items: center; }
 .nav-activity-tools > button { opacity: 0; }
 .nav-activity-row:is(:hover, :focus-within, :has([aria-current=page])) .nav-activity-tools > button { opacity: 1; }

@@ -1,4 +1,3 @@
-import {addCost,type WorkCost} from './workCost'
 import {translate} from './settings/text'
 import {locale} from './settings/locale'
 import {type Message,eventErrorText, isEffortLevel,isProviderName,type EffortLevel,type ProviderName} from '@mirai/contracts'
@@ -9,7 +8,7 @@ import { stripKey } from './tabs/useTabStrips'
 
 declare global { interface Window { mirai?: DesktopApi } }
 export interface QueueItem { id: string; text: string; attachments: unknown[]; sender?: SessionMessageSender }
-export interface Session { cost?:WorkCost; provider?:ProviderName; titleOffer?:TitleOffer; ended?:boolean; accessMode:AccessMode; nextAccessMode?:AccessMode; key: string; target: Target; title: string;
+export interface Session { provider?:ProviderName; titleOffer?:TitleOffer; ended?:boolean; accessMode:AccessMode; nextAccessMode?:AccessMode; key: string; target: Target; title: string;
   /** Conversation events the timeline projects: chat.*, turn.* and queue.updated. */
   events: Event[]; queue: { items: QueueItem[]; paused: boolean }; pendingRequests: Event[]; running: boolean
   /** Submitted prompts can be recalled even after a new conversation starts in the same session. */
@@ -27,7 +26,7 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
     const key = sessionKey(event.target)
     if (event.kind === 'session.opened') {
       const previous = sessions.get(key)
-      sessions.set(key, { key,cost:previous?.cost,provider:isProviderName(event.payload.provider)?event.payload.provider:previous?.provider??'claude', target: event.target, title: titles.get(key) ?? event.target.sessionId, titleOffer:previous?.titleOffer,
+      sessions.set(key, { key,provider:isProviderName(event.payload.provider)?event.payload.provider:previous?.provider??'claude', target: event.target, title: titles.get(key) ?? event.target.sessionId, titleOffer:previous?.titleOffer,
         accessMode:sessionAccessMode(event.payload.accessMode,'full-access'),
         cwd: String(event.payload.cwd ?? ''), events: previous?.events ?? [], promptEvents: previous?.promptEvents ?? [],
         queue: previous?.queue ?? { items: [], paused: false }, pendingRequests: previous?.pendingRequests ?? [], running: previous?.running ?? false, tasks: [],
@@ -70,13 +69,6 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
       if (offer)session.titleOffer=offer
     }
     if (event.kind==='session.titleDecided' || event.kind==='session.renamed') session.titleOffer=undefined
-    // A conversation reset clears the timeline but retains the session's spend.
-    if(event.kind==='turn.completed'){
-      const usage=isRecord(event.payload.usage)?event.payload.usage:undefined
-      const amount=usage?.costUsd
-      const usd=typeof amount==='number'&&Number.isFinite(amount)&&amount>=0?amount:undefined
-      session.cost=addCost(session.cost,{usd,partial:usd===undefined,apiEstimate:usage?.apiEstimate===true})
-    }
     if (event.target.conversationId !== session.target.conversationId) continue
     if (event.kind==='session.ended' || event.kind==='session.resumed') session.ended=event.kind==='session.ended'
     if (event.kind === 'session.historyArchived' && typeof event.payload.conversationId === 'string') {
@@ -123,7 +115,6 @@ export function projectSessions(events: Event[], language=locale()): Session[] {
   return [...sessions.values()]
 }
 export interface ActivitySessionGroup {
-  cost?:WorkCost
   open:Session[]
   ended:Session[]
   tasks:Map<string,SubagentTask[]>
@@ -139,7 +130,6 @@ export function projectActivitySessionGroups(sessions:Session[],events:Event[]) 
     if(!group){group={open:[],ended:[],tasks:new Map(),running:0};groups.set(key,group)}
     const items=session.ended ? group.ended : group.open
     items.push(session)
-    if(session.cost)group.cost=addCost(group.cost,session.cost)
   }
   const eventsByActivity=new Map<string,Event[]>()
   for(const event of events) {

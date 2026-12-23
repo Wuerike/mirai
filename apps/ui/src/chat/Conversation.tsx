@@ -1,5 +1,4 @@
 import { Button, Notice } from '../ui'
-import {costLabel} from '../workCost'
 import { t } from '../settings/text'
 import {providerNames} from '@mirai/contracts'
 import {createTerminal} from '../worktrees/Terminals'
@@ -100,7 +99,6 @@ export function Conversation({ configure, session, connected, inventory, catalog
   }
   const cwd=session.cwd ?? ''
   return <MentionDirectoryContext.Provider value={directory}><section className="conversation-body" aria-label={t('conversation')}>
-    <div className="work-cost session-cost">{t('sessionCost')} · {costLabel(session.cost)}</div>
     {!archived && session.showPreviousConversations && !session.historyAllowed && <Notice tone="warn" className="chat-notice" actions={
       <Button disabled={!connected || busy} onClick={()=>void sessionAction('chat.allowHistory')}>{t('allowReading')}</Button>}>
       <p>{t('earlierConversationAccessHint')}</p>

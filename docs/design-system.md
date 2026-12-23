@@ -88,6 +88,7 @@ Tab disponível dentro do formulário.
 
 ## Histórico, respostas e abas
 
+- A linha da atividade e a [conversa](../apps/ui/src/chat/Conversation.tsx) não exibem estimativas de custo, mesmo em sessões reabertas. O uso de contexto fica no compositor e as cotas das assinaturas ficam no rodapé.
 - [Disclosure](../apps/ui/src/ui/Button.tsx) em [Controles da conversa](../apps/ui/src/ui/Actions.stories.tsx)
   reúne resumo e seta para [grupos](../apps/ui/src/chat/rows/Folds.tsx) e pensamentos. Use turn para a divisão
   entre turnos. Um pensamento sem conteúdo expansível é um estado textual.

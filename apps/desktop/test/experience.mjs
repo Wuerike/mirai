@@ -3640,16 +3640,25 @@ async function usageState(page,state){
   await page.eval(()=>document.querySelector('dialog button[aria-label="Atualizar assinaturas"]').click())
   await waitFor(page,()=>document.querySelector('dialog button[aria-label="Atualizar assinaturas"][aria-disabled=false]'))
 }
-test('COST-01 exibe estimativas na conversa e na atividade após recarregar',async t=>{
+test('COST-01 omite custos na atividade e na conversa e preserva o uso de contexto',async t=>{
   const page=await desktop(t)
-  await waitFor(page,()=>document.querySelector('.session-cost')?.textContent.includes('--'))
+  const checkCosts=async()=>{
+    const [activity,conversation]=await page.eval(()=>[
+      document.querySelector('.nav-activity-link[aria-current=page]').textContent,
+      document.querySelector('.conversation-body').textContent,
+    ])
+    assert.equal(activity.trim(),'Desktop test')
+    assert.doesNotMatch(conversation,/Custo estimado|USD|--/)
+  }
+  await waitFor(page,()=>document.querySelector('.composer-field textarea'))
+  await checkCosts()
   await withStore(page,store=>{
     const {target}=store.events(0).find(event=>event.kind==='session.opened')
-    store.append({operationId:'sample-cost',target:{...target,turnId:'sample-turn'}},'turn.completed',{status:'completed',usage:{costUsd:1.25}})
+    store.append({operationId:'sample-cost',target:{...target,turnId:'sample-turn'}},'turn.completed',{status:'completed',usage:{costUsd:1.25,contextTokens:12000}})
   })
   await page.reload()
-  await waitFor(page,()=>document.querySelector('.session-cost')?.textContent.includes('≈ USD 1,25')&&
-    document.querySelector('.nav-activity-info .work-cost')?.textContent.includes('≈ USD 1,25'))
+  await waitFor(page,()=>document.querySelector('.context-ring')?.getAttribute('aria-label').includes('12 mil'))
+  await checkCosts()
 })
 
 test('USAGE-01 rodapé mostra maior percentual da conta ou seus créditos',async t=>{

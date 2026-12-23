@@ -37,6 +37,7 @@ export function Preferencias(){
   </Page>
 }
 
+/** O histórico ocupa o espaço acima do compositor, sem uma faixa de custo da sessão. */
 export function Conversa(){
   const en=locale()==='en'
   const [failed,setFailed]=useState(false)

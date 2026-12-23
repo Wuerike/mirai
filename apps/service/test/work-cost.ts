@@ -6,15 +6,12 @@ import test from 'node:test'
 import {command} from '@mirai/contracts'
 import {Store} from '../src/storage/database'
 import {promptUsage} from '../src/providers/turnUsage'
-import {projectActivitySessionGroups,projectSessions} from '../../ui/src/navigation'
-import {costLabel} from '../../ui/src/workCost'
 
 test('Codex cobra cache separado e mantém preços desconhecidos sem valor',()=>{
   const tokens={inputTokens:1000,cachedReadTokens:2000,outputTokens:100,thoughtTokens:50}
   assert.equal(promptUsage(tokens,'gpt-5.4')?.costUsd,.0045)
   assert.equal(promptUsage(tokens,'default')?.costUsd,undefined)
   assert.equal(promptUsage({inputTokens:2},'gpt-5.4'),undefined)
-  assert.equal(costLabel({partial:true}),'--')
 })
 
 test('custos sobrevivem ao reinício, com delegação, conversa nova e turno sem valor',t=>{
@@ -35,11 +32,10 @@ test('custos sobrevivem ao reinício, com delegação, conversa nova e turno sem
   }finally{db.close()}
   const reopened=new Store(file,environmentId)
   try{
-    const events=reopened.events(0)
-    const [group]=projectActivitySessionGroups(projectSessions(events),events).values()
-    assert.deepEqual(group.open[0].cost,{usd:1,partial:true})
-    assert.deepEqual(group.ended[0].cost,{usd:2,partial:false,apiEstimate:true})
-    assert.deepEqual(group.cost,{usd:3,partial:true,apiEstimate:true})
+    const turns=reopened.events(0).filter(event=>event.kind==='turn.completed')
+    assert.deepEqual(turns.map(event=>event.payload.usage),[
+      {costUsd:1,apiEstimate:false},{costUsd:2,apiEstimate:true},undefined,
+    ])
   }finally{reopened.close()}
 })
 
@@ -50,5 +46,4 @@ test('Claude e OpenCode distinguem leitura e gravação de cache e preservam mod
   assert.equal(promptUsage(tokens,'local/claude-sonnet-4-6')?.costUsd,undefined)
   assert.equal(promptUsage(tokens,'openai/gpt-5.4')?.costUsd,undefined)
   assert.equal(promptUsage({...tokens,cachedWriteTokens:0},'openai/gpt-5.4')?.costUsd,.0045)
-  assert.match(costLabel({usd:1,partial:true,apiEstimate:true}),/API/)
 })
